@@ -68,6 +68,7 @@ const analysisKind = z.enum(["EVENT", "BOOKING_OBJECT", "ROOM", "BUILDING", "DEP
 
 type Risk = "read" | "write" | "critical";
 interface Op {
+  server_idempotent?: true;
   /** Name der Teiloperation. */
   op: string;
   method: ComvenioHttpMethod;
@@ -291,7 +292,7 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     // (money_account_required) und Beleg oder Eigenbeleg-Begründung
     // (receipt_required). cai.finance.16 kennt beides nicht — in einem Verein
     // mit Geldkonten nimmt der Dienst dort keine Buchung an.
-    { op: "auction_record", method: "POST", template: auctionRoute, path: auctionPath, risk: "write", shape: { event_id: uuid, data: auctionCommand }, body: payload, check: clubAuctionOnly },
+    { op: "auction_record", method: "POST", template: auctionRoute, path: auctionPath, risk: "write", server_idempotent: true, shape: { event_id: uuid, data: auctionCommand }, body: payload, check: clubAuctionOnly },
     { op: "entry_create", method: "POST", template: "/positions/{position_id}/entries", path: (i) => `/positions/${str(i, "position_id")}/entries`, risk: "write", shape: { position_id: uuid, data }, body: payload, preflight: positionOwn },
     // bereich-als-sicht-04 §4.3: ungeplant buchen — der Dienst legt beim ersten
     // Mal den Posten „Ungeplant · <Rubrik>“ an (D46); die Vorschau sagt, ob.
@@ -533,6 +534,7 @@ function scopes(risk: Risk): OAuthScope[] { return [risk === "read" ? "finance.r
 function operationDefinition(op: Op): K14OperationDefinition {
   return {
     operation: op.op,
+    ...(op.server_idempotent && { server_idempotent: op.server_idempotent }),
     required_scopes: scopes(op.risk),
     permission_policy: policy(op.risk),
     risk_class: actionRisk(op.risk),

@@ -37,6 +37,7 @@ export interface DomainStateStore {
     payloadHash: string,
     ownerToken: string,
     ttlMs: number,
+    replayOnServer?: boolean,
   ): Promise<WriteAcquireResult>;
   completeWrite(
     key: string,
@@ -61,7 +62,7 @@ interface MemoryWrite {
   payload_hash: string;
   owner_token: string;
   state: "running" | "completed";
-  result: JsonValue | null;
+  result?: JsonValue;
   expires_at: number;
 }
 
@@ -239,6 +240,7 @@ export class InMemoryDomainStateStore implements DomainStateStore {
     payloadHash: string,
     ownerToken: string,
     ttlMs: number,
+    replayOnServer = false,
   ): Promise<WriteAcquireResult> {
     this.#prune();
     const ttl = ttlMilliseconds(ttlMs);
@@ -248,14 +250,19 @@ export class InMemoryDomainStateStore implements DomainStateStore {
         payload_hash: payloadHash,
         owner_token: ownerToken,
         state: "running",
-        result: null,
         expires_at: this.now() + ttl,
       });
       return { status: "acquired" };
     }
     if (existing.payload_hash !== payloadHash) return { status: "conflict" };
-    if (existing.state === "running" || existing.result === null) {
+    if (existing.state === "running" || existing.result === undefined) {
       return { status: "running" };
+    }
+    if (replayOnServer) {
+      existing.state = "running";
+      existing.owner_token = ownerToken;
+      existing.expires_at = this.now() + ttl;
+      return { status: "acquired" };
     }
     return { status: "completed", result: safeClone(existing.result) };
   }
@@ -299,7 +306,9 @@ export class InMemoryDomainStateStore implements DomainStateStore {
       && existing.payload_hash === payloadHash
       && existing.owner_token === ownerToken
     ) {
-      this.#writes.delete(key);
+      // Keep the original payload binding if a repeat fails upstream.
+      if (existing.result === undefined) this.#writes.delete(key);
+      else existing.state = "completed";
     }
   }
 
@@ -334,6 +343,12 @@ if record.payload_hash ~= ARGV[1] then return {'conflict'} end
 if record.state == 'running' or record.result_ciphertext == cjson.null then
   return {'running'}
 end
+if ARGV[5] == 'replay' then
+  record.state = 'running'
+  record.owner_token = ARGV[2]
+  redis.call('SET', KEYS[1], cjson.encode(record), 'PX', ARGV[4])
+  return {'acquired'}
+end
 return {'completed', record.result_ciphertext}
 `;
 
@@ -355,6 +370,11 @@ if not encoded then return 0 end
 local record = cjson.decode(encoded)
 if record.payload_hash == ARGV[1] and record.owner_token == ARGV[2]
   and record.state == 'running' then
+  if record.result_ciphertext ~= cjson.null then
+    record.state = 'completed'
+    redis.call('SET', KEYS[1], cjson.encode(record), 'KEEPTTL')
+    return 1
+  end
   return redis.call('DEL', KEYS[1])
 end
 return 0
@@ -422,6 +442,7 @@ export class RedisDomainStateStore implements DomainStateStore {
     payloadHash: string,
     ownerToken: string,
     ttlMs: number,
+    replayOnServer = false,
   ): Promise<WriteAcquireResult> {
     const ttl = ttlMilliseconds(ttlMs);
     const running = JSON.stringify({
@@ -439,6 +460,7 @@ export class RedisDomainStateStore implements DomainStateStore {
       ownerToken,
       running,
       ttl,
+      replayOnServer ? "replay" : "cache",
     );
     if (!Array.isArray(value) || typeof value[0] !== "string") {
       throw new Error("Redis lieferte keinen gültigen Schreibzustand.");
