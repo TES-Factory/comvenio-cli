@@ -45,3 +45,25 @@ test("[christbaumversteigerung-01/TC-05] records an advance lot once when the CL
   expect(replay).toEqual(first);
   expect(lots.size).toBe(1);
 });
+
+test("[christbaumversteigerung-01/TC-05] sends a cash donation with its earlier receipt date and the existing entry, identical on redelivery", async () => {
+  const event = crypto.randomUUID();
+  const key = crypto.randomUUID();
+  const entry = crypto.randomUUID();
+  const options = { event, stand: "1", idempotencyKey: key, date: "2026-11-12", revenue: "2000", entry };
+  const expected = {
+    action_id: "cai.finance.25.entry_correction",
+    idempotency_key: key,
+    input: { event_id: event, operation: "auction_record", data: {
+      kind: "donation", request_id: key, expected_version: 1, date: "2026-11-12", amount_cents: 2000, existing_entry_id: entry,
+    } },
+  };
+  const calls: unknown[] = [];
+  const client = { async callAction(call: unknown) { calls.push(call); return {}; } } as CliConnectorClient;
+
+  await runAuction(client, "geldspende", options);
+  await runAuction(client, "geldspende", options);
+  // The server decides about once-only booking (finance-service tests/test_auction.py); the CLI must
+  // deliver the same identity and payload on every redelivery.
+  expect(calls).toEqual([expected, expected]);
+});
