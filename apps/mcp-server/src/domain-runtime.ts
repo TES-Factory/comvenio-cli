@@ -149,7 +149,7 @@ interface DomainToolSet {
 
 interface DomainMutationRequest {
   definition: { action_id: string };
-  operation?: { operation: string };
+  operation?: { operation: string; server_idempotent?: true };
   input: JsonValue;
   context: RequestContext;
 }
@@ -289,7 +289,7 @@ function digest(value: JsonValue): string {
   return createHash("sha256").update(canonical(withoutConfirmation(value))).digest("hex");
 }
 
-class DomainWriteCoordinator {
+export class DomainWriteCoordinator {
   readonly #calls = new AsyncLocalStorage<DomainCallSafety>();
   readonly #ttlMs = 24 * 60 * 60 * 1_000;
 
@@ -333,6 +333,7 @@ class DomainWriteCoordinator {
       payloadHash,
       ownerToken,
       this.#ttlMs,
+      request.operation?.server_idempotent,
     );
     if (acquired.status === "conflict") {
       throw createConnectorError({
