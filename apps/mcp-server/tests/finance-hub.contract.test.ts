@@ -1,4 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { domainToolName, registerFullDomainRuntime } from "../src/domain-runtime.ts";
+import { InMemoryDomainStateStore } from "../src/domain-state-store.ts";
 import { createHash } from "node:crypto";
 
 import type { JsonValue, RequestContext } from "@comvenio/connector-contracts";
@@ -84,6 +89,50 @@ describe("Finance Hub: Inventar", () => {
 });
 
 describe("Finance Hub: Mandant und Vorprüfung", () => {
+  test("auction_record liefert bei Wiederholung nach einer zweiten Spende den aktuellen Stand", async () => {
+    const entries = new Set<string>();
+    const { calls, client } = recording((request) => {
+      expect(request.path).toBe(`/clubs/${clubId}/events/${entryId}/auction`);
+      const body = request.body as { request_id: string; expected_version: number };
+      if (!entries.has(body.request_id)) {
+        expect(body.expected_version).toBe(entries.size);
+        entries.add(body.request_id);
+      }
+      return { version: entries.size, lots: {}, awards: {}, donations: [] };
+    });
+    const server = new McpServer({ name: "finance", version: "1" });
+    registerFullDomainRuntime({
+      server, client, context, capability_snapshot: manager, environment: "development",
+      public_origin: "https://mcp.example.test", state_store: new InMemoryDomainStateStore(),
+      advertised_security_schemes: new Map(),
+    });
+    const [caller, runtime] = InMemoryTransport.createLinkedPair();
+    await server.connect(runtime);
+    const mcp = new Client({ name: "test", version: "1" });
+    await mcp.connect(caller);
+    const donate = async (key: string, requestId: string, expectedVersion: number) => {
+      const response = await mcp.callTool({
+        name: domainToolName("cai.finance.25.entry_correction"),
+        arguments: { idempotency_key: key, input: {
+          event_id: entryId, operation: "auction_record", data: {
+            kind: "donation", date: "2026-11-15", amount_cents: 2000,
+            request_id: requestId, expected_version: expectedVersion,
+          },
+        } },
+      });
+      expect(response.isError).not.toBe(true);
+      return response.structuredContent;
+    };
+    try {
+      expect(await donate(planId, reportId, 0)).toMatchObject({ result: { version: 1 } });
+      expect(await donate(accountId, entryId, 1)).toMatchObject({ result: { version: 2 } });
+      expect(await donate(planId, reportId, 0)).toMatchObject({ result: { version: 2 } });
+      expect(calls).toHaveLength(3);
+      expect(entries.size).toBe(2);
+    } finally {
+      await mcp.close();
+    }
+  });
   test("Versteigerung bindet Schreibziel und Vorabspende an den Vereinstermin", async () => {
     const { calls, client } = recording(() => ({version:1, lots:{}, awards:{}, donations:[]}));
     const finance = createK14ToolSet({client, write_safety:allowWrites, confirmation:confirmAll});

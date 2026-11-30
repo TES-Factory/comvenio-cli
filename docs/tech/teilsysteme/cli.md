@@ -417,6 +417,7 @@ Genutzt von: mcp-server
 | need | src/commands/finance-connector.ts |
 | ohneDatei | src/commands/finance-connector.ts |
 | renderPruefbericht | src/commands/finance-connector.ts |
+| runAuction | src/commands/finance-connector.ts |
 | runBelege | src/commands/finance-connector.ts |
 | runHub | src/commands/finance-connector.ts |
 | runPruefung | src/commands/finance-connector.ts |

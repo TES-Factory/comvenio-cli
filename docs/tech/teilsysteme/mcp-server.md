@@ -63,6 +63,8 @@ Der MCP-Server ist der Comvenio AI Connector: Er macht die Vereinsfunktionen, di
 
 ## Funktionsweise
 
+**Wiederholte Schreibaktionen.** Bei `auction_record` führt der Finanzdienst das Protokoll je Eingabekennung. Wird eine abgeschlossene Spende mit gleichem Schlüssel und Inhalt erneut aufgerufen, fragt der Connector den Finanzdienst mit derselben `request_id` ab. Die Antwort enthält auch inzwischen erfasste Aktionen. Während einer laufenden Ausführung sperrt der Connector denselben Aufruf. Bei Schreiboperationen ohne diese Zusicherung des Dienstes liefert er das gespeicherte Ergebnis. <!-- q: code:apps/mcp-server/src/domain-runtime.ts#registerFullDomainRuntime; code:apps/mcp-server/src/domain-state-store.ts#redisDomainStateStore; code:apps/mcp-server/src/tools/finance/hub.ts#operationDefinition -->
+
 **Katalog und Freigabe.** Der Werkzeugkatalog entsteht aus geprüften Operationsverträgen; veröffentlicht werden nur extern freigegebene Werkzeuge. Der kanonische Review-Katalog bleibt stabil, weil Clients Werkzeuglisten zwischenspeichern; Sichtbarkeit je Nutzer entsteht durch Filtern. <!-- q: code:apps/mcp-server/src/runtime-tools.ts#createRuntimeToolCatalog; code:apps/mcp-server/src/domain-runtime.ts#fullDomainOperationContracts; comvenio-ai-connector-02; comvenio-ai-connector-04 -->
 
 **Rechte und Mandant.** Der Server ermittelt Vereine, Scopes und Rechte-Version; nach der Vereinswahl lädt er die wirksamen Rechte und filtert Werkzeuge und Widget-Aktionen. Ein Nutzer mit mehreren Vereinen muss vor der privaten Werkzeugsuche einen Verein nennen; fremde Mandanten und unbekannte Werkzeuge werden abgewiesen, bevor ein Handler aufgelöst wird; auch zwischengespeicherte Aufrufe werden erneut geprüft. Die native CLI-Route ist von der Anbieter-Identität getrennt. <!-- q: code:apps/mcp-server/src/runtime-tools.ts#createRuntimeAccessPolicy; code:apps/mcp-server/src/http/context.ts#requestRisk; comvenio-ai-connector-04 -->
@@ -688,8 +690,10 @@ Genutzt von: cli, pakete-und-integrationen
 | string | apps/mcp-server/src/tools/finance/handlers.ts |
 | valuesFor | apps/mcp-server/src/tools/finance/handlers.ts |
 | actionRisk | apps/mcp-server/src/tools/finance/hub.ts |
+| auctionPath | apps/mcp-server/src/tools/finance/hub.ts |
 | byId | apps/mcp-server/src/tools/finance/hub.ts |
 | club | apps/mcp-server/src/tools/finance/hub.ts |
+| clubAuctionOnly | apps/mcp-server/src/tools/finance/hub.ts |
 | gate | apps/mcp-server/src/tools/finance/hub.ts |
 | grantPath | apps/mcp-server/src/tools/finance/hub.ts |
 | hubOperationCount | apps/mcp-server/src/tools/finance/hub.ts |
