@@ -16,7 +16,7 @@ const internalPatterns: [string, RegExp][] = [
   ["Quellspur", /<!--|quelle_|docs\/tech\/|code:/i],
   ["Dienstname", /\b[a-z]+(?:-[a-z]+)*-service\b/i],
   ["Route", /\/(?:api|v\d+|roadmap|devops)\/|\/[^\s]*\{[^}\n]+\}/i],
-  ["Dateipfad", /\b(?:app|src|docs|scripts|Frontend|Backend)\/[\w./-]+|\.(?:py|tsx?|jsx|mjs|yaml|json)\b/i],
+  ["Dateipfad", /(?<![\w.-])(?:app|src|docs|scripts|Frontend|Backend)\/[\w./-]+|\.(?:py|tsx?|jsx|mjs|yaml|json)\b/i],
   ["Tabelle, Modell, Feld", /`+[^`\n]*\b[a-z]\w*_[a-z]\w*[^`\n]*`+/],
   ["Kennung", /\b(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|D-[A-Z]+-\d+|hs\d+|TC-\d+|AK-)/i],
   ["Fehlercode", /\b[A-Z]{2,}_[A-Z_]+/],
@@ -32,21 +32,33 @@ function checkPair(item: Pair, category: string) {
   };
   if (/[*\r\n]/.test(item.frage) || /^\*\*[^*\n]+\*\*\s*$/m.test(item.antwort)) fail("Frageformat");
   const unsupported = () => fail("fremdes Element");
-  for (const value of [item.frage, item.antwort]) {
-    for (const [name, pattern] of internalPatterns) if (pattern.test(value)) fail(name);
-    Bun.markdown.render(value, {
-      heading: unsupported, hr: unsupported, code: unsupported, html: unsupported,
+  const checkText = (text: string) => {
+    for (const [name, pattern] of internalPatterns) if (pattern.test(text)) fail(name);
+  };
+  const checkMarkdown = (value: string, answer: boolean) => {
+    checkText(value);
+    const visible = Bun.markdown.render(value, {
+      heading: (text, { level }) => answer && level === 3 ? text + "\n" : unsupported(),
+      paragraph: text => text + "\n",
+      strong: text => text, emphasis: text => text,
+      hr: unsupported, code: unsupported, html: unsupported,
       blockquote: unsupported, table: unsupported, image: unsupported, strikethrough: unsupported,
-      listItem: (value, meta) => meta.checked === undefined ? value : unsupported(),
+      list: text => text,
+      listItem: (text, meta) => meta.checked === undefined ? text + "\n" : unsupported(),
       codespan: value => allowedCommands.has(value) ? value : unsupported(),
-      link: (label, { href }) => {
+      link: (label, { href, title }) => {
         const url = URL.parse(href);
         if (!url || url.protocol !== "https:" || url.username || url.password || url.port ||
             !/(^|\.)(comvenio\.app|comvenio\.de)$/.test(url.hostname)) unsupported();
+        checkText(href);
+        if (title) checkText(title);
         return label;
       },
     }, { autolinks: true });
-  }
+    checkText(visible);
+  };
+  checkMarkdown(item.frage, false);
+  checkMarkdown(item.antwort, true);
 }
 
 function replaceSection(source: string, lang: Lang, items: Pair[], label: string) {
