@@ -41,6 +41,8 @@ export interface K14BackendRoute {
   purpose: "read" | "mutation" | "preflight" | "job_input";
 }
 export interface K14OperationDefinition {
+  /** A repeated request returns current server state without a second write. */
+  server_idempotent?: true;
   operation: string;
   required_scopes: readonly OAuthScope[];
   permission_policy: PermissionPolicy;
