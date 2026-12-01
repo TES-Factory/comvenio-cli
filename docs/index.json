@@ -499,6 +499,31 @@
       }
     },
     {
+      "id": "fehler/mcp-host-unreachable",
+      "kategorie": "fehler",
+      "title": {
+        "de": "MCP_HOST_UNREACHABLE — Verbindung zu Comvenio fehlgeschlagen",
+        "en": "MCP_HOST_UNREACHABLE — Could not connect to Comvenio"
+      },
+      "stichwoerter": {
+        "de": [
+          "Anmeldung",
+          "Verbindung",
+          "Adresse"
+        ],
+        "en": [
+          "sign-in",
+          "connection",
+          "address"
+        ]
+      },
+      "domaenen": [],
+      "pfad": {
+        "de": "docs/fehler/mcp-host-unreachable.md",
+        "en": "docs/en/fehler/mcp-host-unreachable.md"
+      }
+    },
+    {
       "id": "fehler/not-found",
       "kategorie": "fehler",
       "title": {
