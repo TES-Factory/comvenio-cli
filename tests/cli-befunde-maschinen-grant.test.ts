@@ -61,13 +61,22 @@ describe("hidden whoami tool", () => {
 });
 
 describe("unreachable connector", () => {
-  test("a DNS failure is UPSTREAM_UNAVAILABLE, not UNKNOWN_ERROR", async () => {
+  test.each([
+    new TypeError("getaddrinfo ENOTFOUND"),
+    new TypeError("fetch failed", { cause: Object.assign(new Error(), { code: "ENOTFOUND" }) }),
+    Object.assign(new Error("Unable to connect"), { code: "ConnectionRefused" }),
+  ])("[e2420aa7/TC-2] whoami reports the configured MCP host when it cannot connect (%#)", async (failureCause) => {
     const fetchImpl = (async () => {
-      throw new TypeError("getaddrinfo ENOTFOUND mcpdev.comvenio.app");
+      throw failureCause;
     }) as unknown as typeof fetch;
 
-    const error = await failure(() => client(fetchImpl).whoami());
-    expect(toPublicError(error, { lang: "de" }).code).toBe("UPSTREAM_UNAVAILABLE");
+    const connector = new CliConnectorClient({
+      endpoint: "https://mcpdev.comvenio.app/cli", access_token: "test-token", fetch: fetchImpl,
+    });
+    const error = toPublicError(await failure(() => connector.whoami()), { lang: "de" });
+    expect(error.code).toBe("MCP_HOST_UNREACHABLE");
+    expect(error.detail).toContain("mcpdev.comvenio.app");
+    expect(JSON.stringify(error)).not.toContain("test-token");
   });
 
   test("only a connection that never opened counts; a timeout after sending does not", () => {

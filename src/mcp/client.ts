@@ -75,9 +75,12 @@ export function connectorToolActionId(tool: ConnectorTool): string | null {
 /** DNS failure or refused connection: the request was never sent. */
 export function connectionNeverOpened(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
-  const code = (error as { code?: unknown }).code;
-  const text = `${typeof code === "string" ? code : ""} ${error.message}`;
-  return /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ConnectionRefused|getaddrinfo/u.test(text);
+  return [error, error.cause].some((cause) => {
+    if (!(cause instanceof Error)) return false;
+    const code = (cause as { code?: unknown }).code;
+    return /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ConnectionRefused|getaddrinfo/u
+      .test(`${typeof code === "string" ? code : ""} ${cause.message}`);
+  });
 }
 
 export class ConnectorClientError extends Error {
@@ -180,14 +183,11 @@ export class CliConnectorClient {
         }),
       });
     } catch (error) {
-      // The request never reached the connector (name not resolvable,
-      // connection refused): nothing can have run, so this is a plain
-      // UPSTREAM_UNAVAILABLE, not an unknown error. Anything else — a timeout
-      // after sending included — stays as it is.
       if (connectionNeverOpened(error)) {
         throw new ConnectorClientError("Der Comvenio-Connector ist nicht erreichbar.", {
-          error: "upstream_unavailable",
-          code: "UPSTREAM_UNAVAILABLE",
+          error: "mcp_host_unreachable",
+          code: "MCP_HOST_UNREACHABLE",
+          detail: new URL(this.#endpoint).hostname,
           retryable: true,
         });
       }

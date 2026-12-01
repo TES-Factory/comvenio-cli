@@ -215,6 +215,18 @@
     "next_command": "comvenio action call <action-id> --input '<json>'",
     "help": "fehler/outcome-unknown"
   },
+  "MCP_HOST_UNREACHABLE": {
+    "de": {
+      "message": "Der Connector-Host ist nicht erreichbar.",
+      "cause": "Der Hostname konnte nicht aufgelöst werden oder der Host hat die Verbindung abgelehnt."
+    },
+    "en": {
+      "message": "The connector host is unreachable.",
+      "cause": "The host name could not be resolved or the host refused the connection."
+    },
+    "next_command": null,
+    "help": "fehler/mcp-host-unreachable"
+  },
   "UPSTREAM_UNAVAILABLE": {
     "de": {
       "message": "Comvenio ist gerade nicht erreichbar.",
