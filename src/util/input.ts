@@ -1,4 +1,4 @@
-// The --input value of `action call|confirm` and `finance run` in one of three forms:
+// The --input value of `action call` and `finance run` in one of three forms:
 //   '{…}'      JSON text (the original form),
 //   @<path>    a UTF-8 JSON file — for inputs beyond the command-line limit
 //              (about 32 KB on Windows, e.g. a whole homepage for cai.homepage.02.apply),
@@ -62,19 +62,22 @@ export function inputText(raw: string, source: InputSource = {}): string {
  * The --input value as a JSON object, or `undefined` when the option is absent.
  * Throws a plain Error naming the source when the text is no JSON or no object.
  */
-export function readInputObject(raw: string | undefined, source: InputSource = {}): Record<string, unknown> | undefined {
-  if (raw === undefined || raw === "") return undefined;
+export function readInputObject(value: unknown, source: InputSource = {}): Record<string, unknown> | undefined {
+  if (value === undefined || value === "") return undefined;
+  // The option parser turns a numeric value such as `--input 42` into a number: back to text,
+  // so it gets the "no JSON object" message instead of a TypeError.
+  const raw = String(value);
   const text = inputText(raw, source);
-  let value: unknown;
+  let parsed: unknown;
   try {
-    value = JSON.parse(text) as unknown;
+    parsed = JSON.parse(text) as unknown;
   } catch {
     throw new Error(`Die Eingabe aus ${origin(raw)} ist kein gültiges JSON.`);
   }
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new Error(`Die Eingabe aus ${origin(raw)} muss ein JSON-Objekt sein.`);
   }
-  return value as Record<string, unknown>;
+  return parsed as Record<string, unknown>;
 }
 
 /** Help text shared by every --input option. */
