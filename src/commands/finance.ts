@@ -4,6 +4,7 @@ import { PublicCliError } from "../errors.ts";
 import { output } from "../format.ts";
 import { connector } from "./action.ts";
 import { callFinance, checkClubChoice, mapClassic, runBelege, runHub, runPruefung } from "./finance-connector.ts";
+import { INPUT_OPTION_HELP } from "../util/input.ts";
 
 // Vereins-Buchhaltung des finance-service: Jahresplan, Budgetposten, Buchungen,
 // der ganze Finance Hub. Seit dem Geräte-Token-Abbau (geraetetoken-abbau-04)
@@ -100,7 +101,7 @@ export function registerFinanceCommands(cli: CAC): void {
     .option("--event <id>", "beleg-event: das Event, zu dem der Beleg gehört")
     .option("--none", "beleg-event: das Event des Belegs entfernen")
     .option("--event-posten", "beleg-buchen: statt --position auf den Hauptposten des Events buchen — fehlt er, wird er im Vereinsplan des Eventjahrs angelegt")
-    .option("--input <json>", "finance run: Eingabe als JSON-Objekt (ohne club_id — der Verein kommt aus der Anmeldung)")
+    .option("--input <json>", `finance run: Eingabe als ${INPUT_OPTION_HELP} (ohne club_id — der Verein kommt aus der Anmeldung)`)
     .option("--out <datei>", "finance run audit-export download: den Prüfexport als Datei schreiben (Prüfsumme wird geprüft); finance pruefung: Basisname für <name>.md und <name>.json")
     .option("--no-confirm", "Kritische Schritte nicht selbst bestätigen, sondern die Vorschau ausgeben")
     .option("--idempotency-key <uuid>", "finance run: fester Schlüssel eines Schreibschritts — ein Wiederholungslauf mit demselben Schlüssel und derselben Eingabe liefert 24 Stunden lang das erste Ergebnis statt einer zweiten Wirkung")
