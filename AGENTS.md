@@ -107,8 +107,15 @@ comvenio login --scopes club.read,role.read.self          # bewusst nur lesen
 comvenio action list                                      # was diese Verbindung darf
 comvenio action show <cai.…-id>                           # Eingabefelder je Teilaktion
 comvenio action call <cai.…-id> --input '{…}' --json      # lesen oder Vorschau erzeugen
+comvenio action call <cai.…-id> --input @eingabe.json --json  # große Eingabe aus einer Datei
 comvenio action confirm --preview-id … --confirmation-token=… --idempotency-key …
 ```
+
+- **Große Eingaben aus Datei oder Standardeingabe.** `--input` nimmt JSON-Text, `@<datei>`
+  (UTF-8-JSON) oder `@-` (Standardeingabe) — bei `action call` und `finance run`.
+  Unter Windows ist die Befehlszeile auf rund 32 KB begrenzt; eine ganze Homepage für
+  `cai.homepage.02.apply` passt nur über `@<datei>`. `--file` ist bei `action call` der Datei-Upload,
+  keine JSON-Eingabe.
 
 - **`confirm` mit demselben Schlüssel wie `call`.** Ohne `--idempotency-key` erzeugt `call` einen;
   die Textausgabe druckt den fertigen `confirm`-Befehl, `--json` das Feld `confirmation`.
