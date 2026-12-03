@@ -30,7 +30,7 @@ zeigt `comvenio action list --json`.
   `confirm_object_bookings`.
 - Statistiken zu Gastgebühren erfordern `confirm_object_bookings` oder `manage_objects`.
 - `--json` gibt die Antwort unverändert aus; umfangreiche Eingaben lassen sich statt `--input '<json>'`
-  auch mit `--input @<pfad>` (UTF-8-JSON) oder `--input -` (Standardeingabe) übergeben.
+  auch mit `--input @<pfad>` (UTF-8-JSON) oder `--input @-` (Standardeingabe) übergeben.
 
 Jede Teilaktion einer mehrteiligen Action wird über `"operation": "<name>"` in `--input` gewählt. Eine
 kritische (`critical_write`) Teilaktion liefert zuerst eine Vorschau mit `preview_id` und
