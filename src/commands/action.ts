@@ -19,6 +19,7 @@ import {
 } from "./action-file-upload.ts";
 import { formatActionDescription, formatCallText, inputVariants, saveScreenshots } from "./action-output.ts";
 import { withFeedbackClient } from "./feedback-client.ts";
+import { INPUT_OPTION_HELP, readInputObject } from "../util/input.ts";
 
 type Options = {
   file?: string;
@@ -31,17 +32,8 @@ type Options = {
 };
 
 function parseInput(options: Options): Record<string, unknown> {
-  let value: unknown = {};
-  if (options.input) {
-    try {
-      value = JSON.parse(options.input) as unknown;
-    } catch {
-      throw new Error("--input ist kein gültiges JSON.");
-    }
-  }
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("Die Action-Eingabe muss ein JSON-Objekt sein.");
-  }
+  // JSON text, @<file> or - (stdin): large inputs do not fit on the command line.
+  const value = readInputObject(options.input) ?? {};
   if (
     Object.hasOwn(value, "club_id")
     || Object.hasOwn(value, "subject_id")
@@ -124,7 +116,7 @@ export function registerActionCommands(cli: CAC): void {
         + "(list | show <id>: Eingabefelder | call <id> | confirm)",
     )
     .option("--file <path>", `Lokale Datei hochladen (nur für ${Object.keys(FILE_UPLOAD_ACTIONS).join(", ")})`)
-    .option("--input <json>", "Strikt typisierte Action-Eingabe als JSON-Objekt")
+    .option("--input <json>", `Strikt typisierte Action-Eingabe: ${INPUT_OPTION_HELP}`)
     .option("--idempotency-key <uuid>", "Stabiler Schlüssel für Schreibaktionen")
     .option("--preview-id <uuid>", "Vorschau-ID für action confirm")
     .option("--confirmation-token <token>", "Einmaliges Bestätigungstoken")

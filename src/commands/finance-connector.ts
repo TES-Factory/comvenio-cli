@@ -16,6 +16,7 @@ import { join } from "node:path";
 
 import type { CliConnectorClient } from "../mcp/client.ts";
 import { readJsonFile } from "../util/file.ts";
+import { readInputObject } from "../util/input.ts";
 import type { FinanceCommandOpts } from "./finance.ts";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -513,11 +514,9 @@ export async function runHub(client: CliConnectorClient, area: string | undefine
     throw new Error(`finance run <bereich> <operation> — Bereiche: ${Object.keys(FINANCE_AREAS).join(", ")}.`);
   }
   let input: JsonObject = fileInput(opts);
-  if (opts.input) {
-    const parsed: unknown = JSON.parse(opts.input);
-    if (!isObject(parsed)) throw new Error("--input muss ein JSON-Objekt sein.");
-    input = { ...input, ...parsed };
-  }
+  // JSON text, @<file> or - (stdin), as in `action call`.
+  const parsed = readInputObject(opts.input);
+  if (parsed) input = { ...input, ...(parsed as JsonObject) };
   if ("club_id" in input) throw new Error("Der Verein kommt aus der OAuth-Anmeldung; club_id gehört nicht in die Eingabe.");
   const write = !READ_OPERATIONS.has(operation);
   if (opts.idempotencyKey !== undefined && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(opts.idempotencyKey)) {
