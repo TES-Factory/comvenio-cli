@@ -66,6 +66,14 @@ describe("--input aus Datei und Standardeingabe", () => {
     expect(() => readInputObject("42")).toThrow("muss ein JSON-Objekt sein");
   });
 
+  test("[AK-3] eine Zahl, die der Parser schon umgewandelt hat, bekommt die Objekt-Meldung statt eines TypeError", async () => {
+    expect(() => readInputObject(42)).toThrow("Die Eingabe aus --input muss ein JSON-Objekt sein.");
+    const cli = cac("comvenio");
+    registerActionCommands(cli);
+    cli.parse(["node", "comvenio", "action", "call", "cai.homepage.03.show", "--input", "42"], { run: false });
+    await expect(Promise.resolve(cli.runMatchedCommand())).rejects.toThrow("muss ein JSON-Objekt sein");
+  });
+
   test("[AK-3] action call lehnt club_id auch aus einer Datei ab, bevor die Anmeldung gelesen wird", async () => {
     const pfad = join(ordner, "mit-verein.json");
     writeFileSync(pfad, JSON.stringify({ club_id: "x", operation: "private" }), "utf8");
