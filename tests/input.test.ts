@@ -10,7 +10,7 @@ import { runHub } from "../src/commands/finance-connector.ts";
 import type { CliConnectorClient } from "../src/mcp/client.ts";
 import { readInputObject } from "../src/util/input.ts";
 
-// --input in three forms: JSON text, @<file> and - (stdin). Large inputs such as a whole
+// --input in three forms: JSON text, @<file> and @- (stdin). Large inputs such as a whole
 // homepage for cai.homepage.02.apply exceed the command-line limit of Windows (~32 KB).
 
 const ordner = mkdtempSync(join(tmpdir(), "comvenio-input-"));
@@ -30,8 +30,19 @@ describe("--input aus Datei und Standardeingabe", () => {
     expect(readInputObject(`@${pfad}`)).toEqual(eingabe);
   });
 
-  test("[AK-2] - liest die Standardeingabe", () => {
-    expect(readInputObject("-", { readStdin: () => '{"operation":"private"}\n' })).toEqual({ operation: "private" });
+  test("[AK-2] @- liest die Standardeingabe, --input=- ebenso", () => {
+    expect(readInputObject("@-", { readStdin: () => '{"operation":"private"}\n' })).toEqual({ operation: "private" });
+    expect(readInputObject("-", { readStdin: () => '{"operation":"public"}' })).toEqual({ operation: "public" });
+  });
+
+  test("[AK-2] der Parser reicht @- und --input=- als Wert durch", () => {
+    for (const [argv, wert] of [[["--input", "@-"], "@-"], [["--input=-"], "-"]] as const) {
+      const cli = cac("comvenio");
+      let gelesen: unknown;
+      cli.command("probe").option("--input <json>", "").action((o: { input?: unknown }) => { gelesen = o.input; });
+      cli.parse(["node", "comvenio", "probe", ...argv]);
+      expect(gelesen).toBe(wert);
+    }
   });
 
   test("[AK-2] eine leere Standardeingabe wird abgelehnt", () => {

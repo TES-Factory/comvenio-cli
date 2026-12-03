@@ -112,7 +112,7 @@ comvenio action confirm --preview-id … --confirmation-token=… --idempotency-
 ```
 
 - **Große Eingaben aus Datei oder Standardeingabe.** `--input` nimmt JSON-Text, `@<datei>`
-  (UTF-8-JSON) oder `-` (Standardeingabe) — bei `action call`, `action confirm` und `finance run`.
+  (UTF-8-JSON) oder `@-` (Standardeingabe) — bei `action call`, `action confirm` und `finance run`.
   Unter Windows ist die Befehlszeile auf rund 32 KB begrenzt; eine ganze Homepage für
   `cai.homepage.02.apply` passt nur über `@<datei>`. `--file` ist bei `action call` der Datei-Upload,
   keine JSON-Eingabe.

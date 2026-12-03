@@ -251,7 +251,7 @@ comvenio action call cai.event.01.list --input '{"range":{"from":"2026-07-24","t
 
 # Große Eingaben (z. B. eine ganze Homepage) aus einer Datei oder der Standardeingabe
 comvenio action call cai.homepage.01.preview --input @homepage.json --json
-cat homepage.json | comvenio action call cai.homepage.01.preview --input - --json
+cat homepage.json | comvenio action call cai.homepage.01.preview --input @- --json
 
 # Aktuellen Login prüfen
 comvenio whoami

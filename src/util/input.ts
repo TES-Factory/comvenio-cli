@@ -2,7 +2,9 @@
 //   '{…}'      JSON text (the original form),
 //   @<path>    a UTF-8 JSON file — for inputs beyond the command-line limit
 //              (about 32 KB on Windows, e.g. a whole homepage for cai.homepage.02.apply),
-//   -          standard input, e.g. `… | comvenio action call <id> --input -`.
+//   @-         standard input, e.g. `… | comvenio action call <id> --input @-` (as in curl);
+//              `--input=-` means the same. A bare `--input -` never arrives: the option
+//              parser takes the lone "-" for a missing value.
 // No JSON text starts with "@", and "-" alone is no JSON object, so the forms never overlap.
 import { existsSync, readFileSync } from "node:fs";
 
@@ -20,18 +22,22 @@ function stripBom(text: string): string {
 }
 
 /** Where the JSON came from, for the error messages. */
+function istStdin(raw: string): boolean {
+  return raw === "@-" || raw === "-";
+}
+
 function origin(raw: string): string {
-  if (raw === "-") return "der Standardeingabe";
+  if (istStdin(raw)) return "der Standardeingabe";
   if (raw.startsWith("@")) return `der Datei ${raw.slice(1)}`;
   return "--input";
 }
 
 /** The raw JSON text behind an --input value, read from a file or stdin if asked for. */
 export function inputText(raw: string, source: InputSource = {}): string {
-  if (raw === "-") {
+  if (istStdin(raw)) {
     const text = (source.readStdin ?? (() => readFileSync(0, "utf8")))();
     if (text.trim().length === 0) {
-      throw new Error("--input -: Die Standardeingabe ist leer.");
+      throw new Error("--input @-: Die Standardeingabe ist leer.");
     }
     return stripBom(text);
   }
@@ -72,4 +78,4 @@ export function readInputObject(raw: string | undefined, source: InputSource = {
 }
 
 /** Help text shared by every --input option. */
-export const INPUT_OPTION_HELP = "JSON-Objekt, @<datei> (UTF-8-JSON) oder - (Standardeingabe)";
+export const INPUT_OPTION_HELP = "JSON-Objekt, @<datei> (UTF-8-JSON) oder @- (Standardeingabe)";
