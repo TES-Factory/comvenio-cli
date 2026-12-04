@@ -3075,6 +3075,72 @@ describe("K9 meeting and tournament tenant/RBAC isolation", () => {
     expect(requests).toHaveLength(0);
   });
 
+  test("draw sends the tournament-service strategies; random/seeded are refused before the backend (Turnier-Analyse D5)", async () => {
+    const requests: ComvenioApiRequest[] = [];
+    const tournament = createK9ToolSets({
+      client: adapterClient(async (request) => { requests.push(request); return { id: tournamentId, status: "not_started" }; }),
+      write_safety: { async execute(_request, mutation) { return mutation(); } },
+    }).tournament;
+    const draw = (draw_plan: Record<string, import("@comvenio/connector-contracts").JsonValue>) => tournament.execute({
+      action_id: "cai.tournament.26.draw",
+      input: { club_id: clubId, tournament_id: tournamentId, draw_plan },
+      context: { ...context, scopes: ["event.write"] },
+      capability_snapshot: { ...capabilitySnapshot, permissions: { manage_tournaments: true } },
+    });
+    const participant = "77777777-7777-4777-8777-777777777777";
+    await draw({
+      strategy: "groups", group_count: 2, random_seed: "probe",
+      fixed_assignments: [{ participant_id: participant, group_key: "A" }],
+      knockout_config: { qualified_per_group: 2, third_place_match: true, placement_mode: "direct" },
+    });
+    expect(requests.map((item) => [item.method, item.path, item.body])).toEqual([[
+      "POST", `/tournaments/${tournamentId}/draw-sessions`, {
+        strategy: "groups", group_count: 2, random_seed: "probe",
+        fixed_assignments: [{ participant_id: participant, group_key: "A" }],
+        knockout_config: { qualified_per_group: 2, third_place_match: true, placement_mode: "direct" },
+      },
+    ]]);
+    requests.length = 0;
+    await expect(draw({ strategy: "seeded" })).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+    await expect(draw({ strategy: "bracket", fixed_assignments: [{ participant_id: "Max Muster" }] })).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+    expect(requests).toHaveLength(0);
+  });
+
+  test("draw_confirm completes an open draw before confirming it; a completed draw is confirmed directly", async () => {
+    for (const [status, expected] of [
+      ["not_started", ["GET current", "POST steps complete", "POST confirm"]],
+      ["running", ["GET current", "POST steps complete", "POST confirm"]],
+      ["completed", ["GET current", "POST confirm"]],
+    ] as const) {
+      const calls: string[] = [];
+      const sessionId = "66666666-6666-4666-8666-666666666666";
+      const tournament = createK9ToolSets({
+        client: adapterClient(async (request) => {
+          // The preview reads the tournament first (preview.ts); only the draw session read counts here.
+          if (request.method === "GET" && request.path.endsWith("/draw-sessions/current")) { calls.push("GET current"); return { id: sessionId, status }; }
+          if (request.method === "GET") return { id: tournamentId, status: "registration" };
+          if (request.path === `/draw-sessions/${sessionId}/steps`) {
+            calls.push(`POST steps ${String((request.body as { action?: string }).action)}`);
+            return { id: sessionId, status: "completed" };
+          }
+          expect(request.path).toBe(`/draw-sessions/${sessionId}/confirm`);
+          calls.push("POST confirm");
+          return { id: sessionId, status: "confirmed" };
+        }),
+        write_safety: { async execute(_request, mutation) { return mutation(); } },
+        // The confirmation itself is covered by the agenda policy tests; here the user has confirmed.
+        agenda_confirmation: { async confirmOrPreview(_request, mutation) { return mutation(); } },
+      }).tournament;
+      await tournament.execute({
+        action_id: "cai.tournament.27.draw_confirm",
+        input: { club_id: clubId, tournament_id: tournamentId },
+        context: { ...context, scopes: ["event.write"] },
+        capability_snapshot: { ...capabilitySnapshot, permissions: { manage_tournaments: true } },
+      });
+      expect(calls).toEqual([...expected]);
+    }
+  });
+
   test("TC-03: hides tournament writes while preserving permitted reads", () => {
     const tournament = createK9ToolSets({
       client: adapterClient(async () => []),
