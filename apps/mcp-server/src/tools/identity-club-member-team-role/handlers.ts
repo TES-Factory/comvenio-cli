@@ -704,7 +704,44 @@ const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
   async "cai.chronicle.01.backfill"(_input, context, client) {
     return request(client, context, "POST", "user", "/chronicle/admin/backfill");
   },
+  async "cai.profile.01.show"(_input, context, client) {
+    const userId = signedInUser(context);
+    const profile = record(await request(client, context, "GET", "user", "/profile/me"));
+    let header: JsonValue = null;
+    try {
+      header = await request(client, context, "GET", "content", `/avatars/user/${encodeURIComponent(userId)}/header/download-url`);
+    } catch (error) {
+      // No header image is a valid state, not a failure.
+      if ((error as { code?: string }).code !== "NOT_FOUND") throw error;
+    }
+    return { user_id: userId, design: storedDesign(profile.profile_data ?? null), header_image: header };
+  },
+  async "cai.profile.02.design_update"(input, context, client) {
+    const userId = signedInUser(context);
+    const profile = record(await request(client, context, "PUT", "user", "/profile/me/design", { body: nested(input, "design") }));
+    return { user_id: userId, design: storedDesign(profile.profile_data ?? null) ?? nested(input, "design") };
+  },
+  async "cai.profile.04.header_remove"(_input, context, client) {
+    const userId = signedInUser(context);
+    return request(client, context, "DELETE", "content", `/avatars/user/${encodeURIComponent(userId)}/header`);
+  },
 };
+
+/** The signed-in person; profile actions never act on anyone else. */
+function signedInUser(context: RequestContext): string {
+  if (!context.subject_id) throw new Error("Die Anmeldung nennt keine Person.");
+  return context.subject_id;
+}
+
+/** profile_data.design as stored by the user-service, or null. */
+export function storedDesign(profileData: JsonValue): JsonValue {
+  if (profileData === null || Array.isArray(profileData) || typeof profileData !== "object") return null;
+  const design = profileData.design;
+  if (design === null || Array.isArray(design) || typeof design !== "object") return null;
+  const farbe = typeof design.farbe === "string" && /^#[0-9a-f]{6}$/iu.test(design.farbe) ? design.farbe : null;
+  const muster = design.muster === "punkte" || design.muster === "keins" ? design.muster : "streifen";
+  return { farbe, muster };
+}
 
 // "cli/<agent> <version>" shows the team that an agent entered the feedback through the CLI (task 15c9ab96).
 export function feedbackContext(surface: string, client: JsonValue): string {
