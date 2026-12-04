@@ -340,7 +340,8 @@ Abgleich läuft über alle Vereine und ist deshalb nur für die Rolle
 `MasterAdmin` frei; alle anderen bekommen `FORBIDDEN`. Er legt nur fehlende
 Einträge an, ein zweiter Lauf ändert nichts. Der Aufruf liefert eine Vorschau,
 gestartet wird erst mit `comvenio action confirm`. Die Antwort nennt nur Zahlen
-(`members`, `created`, `failed`, `users`).
+(`members`, `created`, `updated`, `failed`, `users`). Ein zweiter Lauf
+korrigiert Titel und Datum der Einträge, die der Abgleich selbst angelegt hat.
 
 ## Beispiele
 

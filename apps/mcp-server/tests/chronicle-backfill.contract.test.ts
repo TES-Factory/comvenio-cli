@@ -39,4 +39,11 @@ describe("Chronicle backfill over the CLI (cai.chronicle.01.backfill, task ee970
     }) as Record<string, unknown>;
     expect(out).toEqual({ status: "ok", members: 12, created: 30, failed: 0, users: 9 });
   });
+
+  test("output keeps the corrections of a second run", () => {
+    const out = K7_ACTION_SCHEMAS["cai.chronicle.01.backfill"].output.parse({
+      status: "ok", members: 83, created: 4, updated: 61, failed: 0, users: 40,
+    }) as Record<string, unknown>;
+    expect(out.updated).toBe(61);
+  });
 });
