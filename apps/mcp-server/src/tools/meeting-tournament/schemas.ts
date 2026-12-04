@@ -84,8 +84,19 @@ const tournamentParticipant = single({
   registration_status: z.enum(["pending", "confirmed", "withdrawn", "rejected"]).default("confirmed"), seed: z.number().int().min(1).max(10_000).optional(), member_id: uuid.optional(),
 });
 const tournamentMatches = single({ tournament_id: uuid, timezone: timezone.default("Europe/Berlin"), limit: z.number().int().min(1).max(500).default(100) });
+// tournament-service app/schemas/draw_session.py TournamentDrawSessionCreate (Turnier-Analyse D5):
+// the strategies of TournamentDrawStrategyEnum; the presentation fields of the draw show stay out.
+const drawFixedAssignment = z.object({
+  participant_id: uuid, group_key: z.string().trim().min(1).max(10).optional(), bracket_slot: z.number().int().min(0).max(1_023).optional(),
+}).strict().refine((value) => (value.group_key === undefined) !== (value.bracket_slot === undefined), "Genau eines von group_key oder bracket_slot angeben.");
+const knockoutConfig = z.object({
+  qualified_per_group: z.number().int().min(1).max(32).optional(), play_all_placements: z.boolean().optional(), third_place_match: z.boolean().optional(),
+  ko_round_order: z.array(z.enum(["placement", "semifinal", "third_place", "final"])).max(4).optional(), placement_mode: z.enum(["cross", "direct"]).optional(),
+}).strict();
 const drawPlan = z.object({
-  strategy: z.enum(["random", "seeded", "manual"]), fixed_assignments: z.array(safeObject).max(1_000).optional(), knockout_config: safeObject.optional(),
+  strategy: z.enum(["bracket", "groups", "round_robin", "manual"]), group_count: z.number().int().min(1).max(32).optional(),
+  random_seed: z.string().trim().min(1).max(80).optional(), fixed_assignments: z.array(drawFixedAssignment).max(1_000).optional(),
+  double_round: z.boolean().optional(), auto_separate_same_club: z.boolean().optional(), knockout_config: knockoutConfig.optional(),
 }).strict();
 
 export const K9_ACTION_SCHEMAS: Readonly<Record<K9ActionId, K9ActionSchemaContract>> = Object.freeze({
