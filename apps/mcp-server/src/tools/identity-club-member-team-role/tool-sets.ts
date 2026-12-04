@@ -273,6 +273,11 @@ export class ChronicleToolSet extends K7ToolSet {
   constructor(dependencies: K7ExecutionDependencies) { super("chronicle", dependencies); }
 }
 
+// Header of the own public profile: show, design, header image (task a9cc471d).
+export class ProfileToolSet extends K7ToolSet {
+  constructor(dependencies: K7ExecutionDependencies) { super("profile", dependencies); }
+}
+
 export interface K7ToolSets {
   identity: IdentityToolSet;
   club: ClubToolSet;
@@ -282,6 +287,7 @@ export interface K7ToolSets {
   role: RoleToolSet;
   feedback: FeedbackToolSet;
   chronicle: ChronicleToolSet;
+  profile: ProfileToolSet;
 }
 
 export function createK7ToolSets(dependencies: K7ExecutionDependencies): K7ToolSets {
@@ -294,5 +300,6 @@ export function createK7ToolSets(dependencies: K7ExecutionDependencies): K7ToolS
     role: new RoleToolSet(dependencies),
     feedback: new FeedbackToolSet(dependencies),
     chronicle: new ChronicleToolSet(dependencies),
+    profile: new ProfileToolSet(dependencies),
   };
 }

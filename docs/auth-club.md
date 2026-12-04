@@ -1,8 +1,8 @@
 ---
 id: auth-club
 kategorie: thema
-domaenen: [login, logout, whoami, action, club, feedback, chronicle]
-stichwoerter: [login, anmeldung, verein, club, scopes, rechte, maschinen-grant, automation, ci, feedback, wunsch, chronik]
+domaenen: [login, logout, whoami, action, club, feedback, chronicle, profile]
+stichwoerter: [login, anmeldung, verein, club, scopes, rechte, maschinen-grant, automation, ci, feedback, wunsch, chronik, profil, titelbild]
 ---
 
 # Anmeldung und Vereinskontext
@@ -343,6 +343,22 @@ gestartet wird erst mit `comvenio action confirm`. Die Antwort nennt nur Zahlen
 (`members`, `created`, `updated`, `failed`, `users`). Ein zweiter Lauf
 korrigiert Titel und Datum der Einträge, die der Abgleich selbst angelegt hat.
 
+### Kopf des eigenen Profils gestalten
+
+Der Kopf des öffentlichen Profils zeigt ein Titelbild oder, ohne Bild, eine
+Farbe mit Muster. Die `cai.profile.*`-Actions gelten immer für die angemeldete
+Person, nie für andere — ein Vereinsrecht ist nicht nötig.
+
+- `cai.profile.01.show` zeigt Gestaltung und Titelbild (`design`,
+  `header_image`; beides `null`, solange nichts gesetzt ist).
+- `cai.profile.02.design_update` setzt `farbe` (`#rrggbb`, `null` = Farbe des
+  Vereins) und `muster` (`streifen`, `punkte` oder `keins`).
+- `cai.profile.03.header_upload` lädt mit `--file` ein JPEG, PNG oder WebP bis
+  10 MB als Titelbild hoch; es ersetzt das vorige. Dafür braucht die Anmeldung
+  zusätzlich `files.import` und `files.write`.
+- `cai.profile.04.header_remove` entfernt das Titelbild (Vorschau, dann
+  `comvenio action confirm`); danach zeigt der Kopf wieder Farbe und Muster.
+
 ## Beispiele
 
 Anmeldung mit eingeschränkten Scopes, danach Identität prüfen:
@@ -376,6 +392,14 @@ comvenio action call cai.feedback.01.create \
   --input '{"feedback":{"kind":"WISHLIST","subject":"Jahresserien","message":"Bitte Serien auf vorhandenen Vorlagen anlegen können."}}' \
   --json
 comvenio action call cai.feedback.02.list --json
+```
+
+Kopf des eigenen Profils: Gestaltung setzen, Titelbild hochladen, ansehen:
+
+```bash
+comvenio action call cai.profile.02.design_update --input '{"design":{"farbe":"#1f5f3a","muster":"punkte"}}' --json
+comvenio action call cai.profile.03.header_upload --file ./titelbild.jpg --json
+comvenio action call cai.profile.01.show --json
 ```
 
 ## Befehle und Actions
@@ -431,6 +455,13 @@ comvenio action call cai.feedback.02.list --json
 **chronicle**
 
 - `cai.chronicle.01.backfill` — chronicle backfill (ändern mit Bestätigung) · Scopes: `admin.write`
+
+**profile**
+
+- `cai.profile.01.show` — profile show (lesen) · Scopes: `club.read`
+- `cai.profile.02.design_update` — profile design (ändern) · Scopes: `club.write`
+- `cai.profile.03.header_upload` — profile header-upload (ändern) · Scopes: `club.write`, `files.import`, `files.write`
+- `cai.profile.04.header_remove` — profile header-remove (ändern mit Bestätigung) · Scopes: `club.write`
 <!-- /gen:docs -->
 
 ## Fehler
