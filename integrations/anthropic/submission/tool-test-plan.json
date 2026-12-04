@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "tool_sync_version": "48e4f9d285138278be67115ee4a07ff8c80e970934dea4663eab932675c54adc",
+  "tool_sync_version": "731ac5bf1602a4df2837891219e2e55c31f5360f1fd10a7c955865b8d557b375",
   "coverage": "every_published_tool",
   "cases": [
     {
@@ -217,6 +217,21 @@
       "tool_name": "cv_booking_object_widget_read",
       "happy_path_prompt": "Führe „Comvenio: Buchungskalender öffnen“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
       "permission_denied_prompt": "Prüfe „Comvenio: Buchungskalender öffnen“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
+      "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
+      "required_clients": [
+        "mcp_inspector",
+        "claude_custom_connector"
+      ],
+      "required_surfaces": [
+        "web",
+        "desktop",
+        "mobile"
+      ]
+    },
+    {
+      "tool_name": "cv_chronicle_01_backfill",
+      "happy_path_prompt": "Führe „Comvenio: chronicle – chronicle backfill“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
+      "permission_denied_prompt": "Prüfe „Comvenio: chronicle – chronicle backfill“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
       "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
       "required_clients": [
         "mcp_inspector",
@@ -1325,8 +1340,8 @@
     },
     {
       "tool_name": "cv_event_08_series_list_show_create_materialize_promote_56c35d49",
-      "happy_path_prompt": "Führe „Comvenio: Veranstaltungen – series list show create update delete materialize next promote recurring promote yearly“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
-      "permission_denied_prompt": "Prüfe „Comvenio: Veranstaltungen – series list show create update delete materialize next promote recurring promote yearly“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
+      "happy_path_prompt": "Führe „Comvenio: Veranstaltungen – series list show create update delete materialize next promote recurring promote yearly assi“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
+      "permission_denied_prompt": "Prüfe „Comvenio: Veranstaltungen – series list show create update delete materialize next promote recurring promote yearly assi“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
       "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
       "required_clients": [
         "mcp_inspector",

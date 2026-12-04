@@ -120,10 +120,11 @@ export const K7_ACTION_IDS = [
   "cai.role.15.effective",
   "cai.feedback.01.create",
   "cai.feedback.02.list",
+  "cai.chronicle.01.backfill",
 ] as const;
 
 export type K7ActionId = (typeof K7_ACTION_IDS)[number];
-export type K7Domain = "whoami" | "club" | "member" | "team" | "teams" | "role" | "feedback";
+export type K7Domain = "whoami" | "club" | "member" | "team" | "teams" | "role" | "feedback" | "chronicle";
 export type K7ExecutionGate = "inline" | "write_safety" | "job" | "blocked";
 export type K7PublicationState = "implemented" | "blocked";
 

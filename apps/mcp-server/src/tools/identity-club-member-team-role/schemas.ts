@@ -44,6 +44,14 @@ const feedbackOutput = z.object({
   replied_at: z.string().max(64).nullable().optional(),
   created_at: z.string().max(64),
 }).strip();
+// Chronicle backfill (user-service POST /chronicle/admin/backfill): counts only, no personal data.
+const chronicleBackfillOutput = z.object({
+  status: z.string().max(40),
+  members: z.number().int().nonnegative(),
+  created: z.number().int().nonnegative(),
+  failed: z.number().int().nonnegative(),
+  users: z.number().int().nonnegative(),
+}).strip();
 const entityContext = (field: string) => z.object({ club_id: uuid, [field]: uuid }).strict();
 const deleted = z.object({ deleted: z.literal(true), id: uuid }).strict();
 // Forum (message-service): GET /forum/boards?flat=true and GET /forum/threads.
@@ -1178,4 +1186,5 @@ export const K7_ACTION_SCHEMAS: Readonly<Record<K7ActionId, K7ActionSchemaContra
   "cai.role.15.effective": contract(z.object({ club_id: uuid, department_id: uuid.optional() }).strict(), z.object({ club_id: uuid, department_id: uuid.nullable(), permissions: z.array(permissionOutput) }).strict()),
   "cai.feedback.01.create": contract(feedbackCreate, feedbackOutput),
   "cai.feedback.02.list": contract(clubContext, z.array(feedbackOutput)),
+  "cai.chronicle.01.backfill": contract(clubContext, chronicleBackfillOutput),
 });

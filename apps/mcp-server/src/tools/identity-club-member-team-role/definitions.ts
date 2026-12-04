@@ -24,6 +24,7 @@ const sourcePath: Record<K7Domain, string> = {
   teams: "src/commands/teams.ts",
   role: "src/commands/role.ts",
   feedback: "src/commands/action.ts",
+  chronicle: "src/commands/action.ts",
 };
 
 const route = (
@@ -622,6 +623,14 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
   "cai.feedback.02.list": definition({
     action_id: "cai.feedback.02.list", domain: "feedback", source_action: "feedback list", scopes: CLUB_READ,
     permission: policy([], "optional", true), routes: [route(null, "GET", "user", "/users/me/feedback")],
+  }),
+  // Chronicle backfill (user-service, Tom 2026-12-04): memberships, honors and positions from the
+  // member-service become chronicle entries — for every club, so only a MasterAdmin may start it
+  // (the user-service checks the role). Idempotent; confirmed because it writes across clubs.
+  "cai.chronicle.01.backfill": definition({
+    action_id: "cai.chronicle.01.backfill", domain: "chronicle", source_action: "chronicle backfill", scopes: ADMIN_WRITE,
+    permission: policy([], "optional", true), risk: "critical_write",
+    routes: [route(null, "POST", "user", "/chronicle/admin/backfill")],
   }),
 });
 
