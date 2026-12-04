@@ -51,7 +51,8 @@
           "automation",
           "ci",
           "feedback",
-          "wunsch"
+          "wunsch",
+          "chronik"
         ],
         "en": [
           "login",
@@ -63,7 +64,8 @@
           "automation",
           "ci",
           "feedback",
-          "wish"
+          "wish",
+          "chronicle"
         ]
       },
       "domaenen": [
@@ -72,7 +74,8 @@
         "whoami",
         "action",
         "club",
-        "feedback"
+        "feedback",
+        "chronicle"
       ],
       "pfad": {
         "de": "docs/auth-club.md",
