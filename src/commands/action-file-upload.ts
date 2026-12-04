@@ -33,6 +33,9 @@ export const FILE_UPLOAD_SCOPES = ["files.import", "files.write"] as const;
 /** Club font upload of the design contract (homepage-generator 18). */
 export const FONT_UPLOAD_ACTION_ID = "cai.club.15.font_upload";
 const CLUB_FONT_MAX_BYTES = 2_097_152;
+/** Header image of the own public profile (task a9cc471d). */
+export const PROFILE_HEADER_ACTION_ID = "cai.profile.03.header_upload";
+const PROFILE_HEADER_MAX_BYTES = 10 * 1024 * 1024;
 
 /**
  * Actions that take a local file via --file. Each names the scopes its job
@@ -55,6 +58,12 @@ export const FILE_UPLOAD_ACTIONS: Readonly<Record<string, {
     step: "Lade die Vereinsschrift hoch und trage sie ein …",
     check: "Mit cai.club.03.settings prüfen, ob die Schrift in design_settings.fonts steht, statt neu hochzuladen.",
     max_bytes: CLUB_FONT_MAX_BYTES,
+  },
+  [PROFILE_HEADER_ACTION_ID]: {
+    scopes: ["club.write", ...FILE_UPLOAD_SCOPES],
+    step: "Lade das Titelbild deines Profils hoch …",
+    check: "Mit cai.profile.01.show prüfen, ob das Titelbild gesetzt ist, statt neu hochzuladen.",
+    max_bytes: PROFILE_HEADER_MAX_BYTES,
   },
 };
 
@@ -352,11 +361,28 @@ export function clubFontResult(job: Record<string, unknown>): Record<string, unk
   return { kind: "club_font", font_id: result.font_id, family: result.family, format: result.format, size_bytes: result.size_bytes };
 }
 
+/** The header image a finished cai.profile.03.header_upload job reports, or null. */
+export function profileHeaderResult(job: Record<string, unknown>): Record<string, unknown> | null {
+  const result = object(job.result);
+  if (result?.kind !== "profile_header" || typeof result.file_id !== "string" || typeof result.size_bytes !== "number") return null;
+  return { kind: "profile_header", file_id: result.file_id, size_bytes: result.size_bytes };
+}
+
 /** Human-readable summary of a finished upload (the non-JSON output). */
 export function formatFileUploadResult(result: Record<string, unknown>): string {
   const file = object(result.file) ?? {};
   const job = object(result.job) ?? {};
   const stored = object(result.result);
+  if (result.action_id === PROFILE_HEADER_ACTION_ID) {
+    return [
+      `Hochgeladen: ${String(file.filename)} (${String(file.content_type)}, ${String(file.size_bytes)} Bytes)`,
+      `Hintergrundauftrag: ${String(job.job_id)} — ${String(job.state)}`,
+      stored
+        ? `Titelbild gesetzt: Datei-ID ${String(stored.file_id)}; es ersetzt das vorige Titelbild deines Profils`
+        : "Titelbild: Der Server hat keine Datei-ID gemeldet; mit cai.profile.01.show nachsehen.",
+      `Idempotenzschlüssel: ${String(result.idempotency_key)}`,
+    ].join("\n");
+  }
   if (result.action_id === FONT_UPLOAD_ACTION_ID) {
     return [
       `Hochgeladen: ${String(file.filename)} (${String(file.content_type)}, ${String(file.size_bytes)} Bytes)`,
@@ -571,7 +597,9 @@ export async function runFileUpload(
     status: "succeeded",
     job,
     // The stored file (DataShare file or club font); null when the server does not report it.
-    result: actionId === FONT_UPLOAD_ACTION_ID ? clubFontResult(job) : dataShareFileResult(job),
+    result: actionId === FONT_UPLOAD_ACTION_ID
+      ? clubFontResult(job)
+      : actionId === PROFILE_HEADER_ACTION_ID ? profileHeaderResult(job) : dataShareFileResult(job),
     file: {
       source_file_id: fileId,
       filename: file.filename,

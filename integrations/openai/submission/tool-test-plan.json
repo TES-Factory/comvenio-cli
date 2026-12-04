@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "catalog_source_hash_sha256": "731ac5bf1602a4df2837891219e2e55c31f5360f1fd10a7c955865b8d557b375",
+  "catalog_source_hash_sha256": "d2aa3cf2ae6fdd00f59b8ba859cc24e4f284a2d260ae6bf90dcfa26b86df147b",
   "coverage": "every_published_tool",
   "cases": [
     {
@@ -3726,6 +3726,66 @@
     {
       "tool_name": "cv_plan_13_compose",
       "prompt": "Prüfe „Comvenio: Lagepläne – compose“ mit synthetischen Daten im ausgewählten Testverein.",
+      "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
+      "required_surfaces": [
+        "web",
+        "mobile"
+      ],
+      "verifies": [
+        "schema",
+        "security_schemes",
+        "annotations",
+        "rbac_recheck"
+      ]
+    },
+    {
+      "tool_name": "cv_profile_01_show",
+      "prompt": "Prüfe „Comvenio: profile – profile show“ mit synthetischen Daten im ausgewählten Testverein.",
+      "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
+      "required_surfaces": [
+        "web",
+        "mobile"
+      ],
+      "verifies": [
+        "schema",
+        "security_schemes",
+        "annotations",
+        "rbac_recheck"
+      ]
+    },
+    {
+      "tool_name": "cv_profile_02_design_update",
+      "prompt": "Prüfe „Comvenio: profile – profile design“ mit synthetischen Daten im ausgewählten Testverein.",
+      "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
+      "required_surfaces": [
+        "web",
+        "mobile"
+      ],
+      "verifies": [
+        "schema",
+        "security_schemes",
+        "annotations",
+        "rbac_recheck"
+      ]
+    },
+    {
+      "tool_name": "cv_profile_03_header_upload",
+      "prompt": "Prüfe „Comvenio: profile – profile header upload“ mit synthetischen Daten im ausgewählten Testverein.",
+      "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
+      "required_surfaces": [
+        "web",
+        "mobile"
+      ],
+      "verifies": [
+        "schema",
+        "security_schemes",
+        "annotations",
+        "rbac_recheck"
+      ]
+    },
+    {
+      "tool_name": "cv_profile_04_header_remove",
+      "prompt": "Prüfe „Comvenio: profile – profile header remove“ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",

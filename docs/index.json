@@ -52,7 +52,9 @@
           "ci",
           "feedback",
           "wunsch",
-          "chronik"
+          "chronik",
+          "profil",
+          "titelbild"
         ],
         "en": [
           "login",
@@ -75,7 +77,8 @@
         "action",
         "club",
         "feedback",
-        "chronicle"
+        "chronicle",
+        "profile"
       ],
       "pfad": {
         "de": "docs/auth-club.md",
