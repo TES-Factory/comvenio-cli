@@ -332,7 +332,8 @@ their member records: memberships, honors and positions. It runs across all
 clubs and is therefore open only to the `MasterAdmin` role; everyone else gets
 `FORBIDDEN`. It only creates missing entries, so a second run changes nothing.
 The call returns a preview; it starts only with `comvenio action confirm`. The
-answer carries counts only (`members`, `created`, `failed`, `users`).
+answer carries counts only (`members`, `created`, `updated`, `failed`, `users`). A second run
+corrects title and date of the entries the backfill created itself.
 
 ## Examples
 

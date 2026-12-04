@@ -49,6 +49,8 @@ const chronicleBackfillOutput = z.object({
   status: z.string().max(40),
   members: z.number().int().nonnegative(),
   created: z.number().int().nonnegative(),
+  // corrected entries of an earlier run (user-service #45); older services do not send it
+  updated: z.number().int().nonnegative().optional(),
   failed: z.number().int().nonnegative(),
   users: z.number().int().nonnegative(),
 }).strip();
