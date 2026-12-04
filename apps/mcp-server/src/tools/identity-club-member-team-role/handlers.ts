@@ -701,6 +701,9 @@ const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
   async "cai.feedback.02.list"(_input, context, client) {
     return request(client, context, "GET", "user", "/users/me/feedback");
   },
+  async "cai.chronicle.01.backfill"(_input, context, client) {
+    return request(client, context, "POST", "user", "/chronicle/admin/backfill");
+  },
 };
 
 // "cli/<agent> <version>" shows the team that an agent entered the feedback through the CLI (task 15c9ab96).

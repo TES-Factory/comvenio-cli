@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "catalog_source_hash_sha256": "48e4f9d285138278be67115ee4a07ff8c80e970934dea4663eab932675c54adc",
+  "catalog_source_hash_sha256": "731ac5bf1602a4df2837891219e2e55c31f5360f1fd10a7c955865b8d557b375",
   "coverage": "every_published_tool",
   "cases": [
     {
@@ -216,6 +216,21 @@
     {
       "tool_name": "cv_booking_object_widget_read",
       "prompt": "Prüfe „Comvenio: Buchungskalender öffnen“ mit synthetischen Daten im ausgewählten Testverein.",
+      "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
+      "required_surfaces": [
+        "web",
+        "mobile"
+      ],
+      "verifies": [
+        "schema",
+        "security_schemes",
+        "annotations",
+        "rbac_recheck"
+      ]
+    },
+    {
+      "tool_name": "cv_chronicle_01_backfill",
+      "prompt": "Prüfe „Comvenio: chronicle – chronicle backfill“ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",
@@ -1325,7 +1340,7 @@
     },
     {
       "tool_name": "cv_event_08_series_list_show_create_materialize_promote_56c35d49",
-      "prompt": "Prüfe „Comvenio: Veranstaltungen – series list show create update delete materialize next promote recurring promote yearly“ mit synthetischen Daten im ausgewählten Testverein.",
+      "prompt": "Prüfe „Comvenio: Veranstaltungen – series list show create update delete materialize next promote recurring promote yearly assi“ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",
