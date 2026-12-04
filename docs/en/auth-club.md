@@ -1,8 +1,8 @@
 ---
 id: auth-club
 kategorie: thema
-domaenen: [login, logout, whoami, action, club, feedback]
-stichwoerter: [login, sign-in, club, scopes, permissions, machine-grant, automation, ci, feedback, wish]
+domaenen: [login, logout, whoami, action, club, feedback, chronicle]
+stichwoerter: [login, sign-in, club, scopes, permissions, machine-grant, automation, ci, feedback, wish, chronicle]
 ---
 
 # Sign-in and club context
@@ -325,6 +325,15 @@ action confirm`. The CLI notes which AI assistant and which CLI version the
 feedback came through; neither the club nor any person is sent along. Read
 your own feedback with its state and the team's answer with `cai.feedback.02.list`.
 
+### Chronicle backfill (platform admins only)
+
+`cai.chronicle.01.backfill` adds to people's chronicles what the clubs keep in
+their member records: memberships, honors and positions. It runs across all
+clubs and is therefore open only to the `MasterAdmin` role; everyone else gets
+`FORBIDDEN`. It only creates missing entries, so a second run changes nothing.
+The call returns a preview; it starts only with `comvenio action confirm`. The
+answer carries counts only (`members`, `created`, `failed`, `users`).
+
 ## Examples
 
 Sign in with restricted scopes, then check identity:
@@ -409,6 +418,10 @@ comvenio action call cai.feedback.02.list --json
 
 - `cai.feedback.01.create` — feedback create (change with confirmation) · Scopes: `club.write`
 - `cai.feedback.02.list` — feedback list (read) · Scopes: `club.read`
+
+**chronicle**
+
+- `cai.chronicle.01.backfill` — chronicle backfill (change with confirmation) · Scopes: `admin.write`
 <!-- /gen:docs -->
 
 ## Errors

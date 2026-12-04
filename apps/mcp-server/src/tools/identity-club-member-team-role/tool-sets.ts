@@ -268,6 +268,11 @@ export class FeedbackToolSet extends K7ToolSet {
   constructor(dependencies: K7ExecutionDependencies) { super("feedback", dependencies); }
 }
 
+// Chronicle backfill for platform admins (Tom 2026-12-04).
+export class ChronicleToolSet extends K7ToolSet {
+  constructor(dependencies: K7ExecutionDependencies) { super("chronicle", dependencies); }
+}
+
 export interface K7ToolSets {
   identity: IdentityToolSet;
   club: ClubToolSet;
@@ -276,6 +281,7 @@ export interface K7ToolSets {
   teams: TeamsSeasonToolSet;
   role: RoleToolSet;
   feedback: FeedbackToolSet;
+  chronicle: ChronicleToolSet;
 }
 
 export function createK7ToolSets(dependencies: K7ExecutionDependencies): K7ToolSets {
@@ -287,5 +293,6 @@ export function createK7ToolSets(dependencies: K7ExecutionDependencies): K7ToolS
     teams: new TeamsSeasonToolSet(dependencies),
     role: new RoleToolSet(dependencies),
     feedback: new FeedbackToolSet(dependencies),
+    chronicle: new ChronicleToolSet(dependencies),
   };
 }

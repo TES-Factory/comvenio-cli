@@ -1,8 +1,8 @@
 ---
 id: auth-club
 kategorie: thema
-domaenen: [login, logout, whoami, action, club, feedback]
-stichwoerter: [login, anmeldung, verein, club, scopes, rechte, maschinen-grant, automation, ci, feedback, wunsch]
+domaenen: [login, logout, whoami, action, club, feedback, chronicle]
+stichwoerter: [login, anmeldung, verein, club, scopes, rechte, maschinen-grant, automation, ci, feedback, wunsch, chronik]
 ---
 
 # Anmeldung und Vereinskontext
@@ -332,6 +332,16 @@ confirm`. Das CLI vermerkt, über welchen KI-Assistenten und welche
 CLI-Version das Feedback kam; Verein und Personen werden nicht mitgeschickt.
 Eigene Feedbacks mit Stand und Antwort des Teams liest `cai.feedback.02.list`.
 
+### Chronik-Abgleich (nur Plattform-Admins)
+
+`cai.chronicle.01.backfill` trägt in der Chronik der Personen nach, was die
+Vereine im Mitgliederbestand führen: Mitgliedschaften, Ehrungen und Ämter. Der
+Abgleich läuft über alle Vereine und ist deshalb nur für die Rolle
+`MasterAdmin` frei; alle anderen bekommen `FORBIDDEN`. Er legt nur fehlende
+Einträge an, ein zweiter Lauf ändert nichts. Der Aufruf liefert eine Vorschau,
+gestartet wird erst mit `comvenio action confirm`. Die Antwort nennt nur Zahlen
+(`members`, `created`, `failed`, `users`).
+
 ## Beispiele
 
 Anmeldung mit eingeschränkten Scopes, danach Identität prüfen:
@@ -416,6 +426,10 @@ comvenio action call cai.feedback.02.list --json
 
 - `cai.feedback.01.create` — feedback create (ändern mit Bestätigung) · Scopes: `club.write`
 - `cai.feedback.02.list` — feedback list (lesen) · Scopes: `club.read`
+
+**chronicle**
+
+- `cai.chronicle.01.backfill` — chronicle backfill (ändern mit Bestätigung) · Scopes: `admin.write`
 <!-- /gen:docs -->
 
 ## Fehler

@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "entity": "ProviderResponseContractMatrix",
   "release_scope": "full_connector_v1",
-  "runtime_tool_catalog_sha256": "48e4f9d285138278be67115ee4a07ff8c80e970934dea4663eab932675c54adc",
+  "runtime_tool_catalog_sha256": "731ac5bf1602a4df2837891219e2e55c31f5360f1fd10a7c955865b8d557b375",
   "synthetic_data_only": true,
   "cases": [
     {
@@ -294,6 +294,25 @@
         "secret_or_token_echo_forbidden": true,
         "delegated_capability_confirmation": false,
         "provider_retry_contract": "safe_repeat"
+      }
+    },
+    {
+      "tool_name": "cv_chronicle_01_backfill",
+      "risk_class": "critical_write",
+      "required_scopes": [
+        "admin.write"
+      ],
+      "expected_outcome": "confirmation_required_or_actionable_denial",
+      "oauth_bound_club_context": true,
+      "backend_rbac_recheck_required": true,
+      "confirmation_contract": true,
+      "response_contract": {
+        "structured_content_required": true,
+        "safe_text_summary_required": true,
+        "provider_specific_payload_forbidden": true,
+        "secret_or_token_echo_forbidden": true,
+        "delegated_capability_confirmation": false,
+        "provider_retry_contract": "idempotent_by_key"
       }
     },
     {
