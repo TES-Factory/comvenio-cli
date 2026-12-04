@@ -25,6 +25,7 @@ const sourcePath: Record<K7Domain, string> = {
   role: "src/commands/role.ts",
   feedback: "src/commands/action.ts",
   chronicle: "src/commands/action.ts",
+  profile: "src/commands/action.ts",
 };
 
 const route = (
@@ -631,6 +632,35 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
     action_id: "cai.chronicle.01.backfill", domain: "chronicle", source_action: "chronicle backfill", scopes: ADMIN_WRITE,
     permission: policy([], "optional", true), risk: "critical_write",
     routes: [route(null, "POST", "user", "/chronicle/admin/backfill")],
+  }),
+  // Header of the own public profile (task a9cc471d, Tom 2026-12-04: "header bild … sowie design
+  // hintergrund etc per cli tool anbieten"). Always the signed-in person (context.subject_id): the
+  // user-service and content-service accept only the own profile, so no club right is involved.
+  "cai.profile.01.show": definition({
+    action_id: "cai.profile.01.show", domain: "profile", source_action: "profile show", scopes: CLUB_READ,
+    permission: policy([], "optional", true),
+    routes: [route(null, "GET", "user", "/profile/me"), route(null, "GET", "content", "/avatars/user/{user_id}/header/download-url")],
+  }),
+  "cai.profile.02.design_update": definition({
+    action_id: "cai.profile.02.design_update", domain: "profile", source_action: "profile design", scopes: CLUB_WRITE,
+    permission: policy([], "optional", true), risk: "reversible_write",
+    routes: [route(null, "PUT", "user", "/profile/me/design")],
+  }),
+  // The image comes as a connector upload (--file) and is moved by a job, like cai.club.15.font_upload.
+  "cai.profile.03.header_upload": definition({
+    action_id: "cai.profile.03.header_upload", domain: "profile", source_action: "profile header-upload",
+    scopes: [...CLUB_WRITE, "files.import", "files.write"],
+    permission: { ...policy([], "optional", true), any_of: [...k12FilePermissionPolicy("file_write").any_of] },
+    risk: "reversible_write", gate: "job",
+    routes: [
+      route(null, "POST", "content", "/avatars/user/{user_id}/header/presign-upload"),
+      route(null, "POST", "content", "/avatars/header/{file_id}/finalize"),
+    ],
+  }),
+  "cai.profile.04.header_remove": definition({
+    action_id: "cai.profile.04.header_remove", domain: "profile", source_action: "profile header-remove", scopes: CLUB_WRITE,
+    permission: policy([], "optional", true), risk: "critical_write",
+    routes: [route(null, "DELETE", "content", "/avatars/user/{user_id}/header")],
   }),
 });
 

@@ -1,8 +1,8 @@
 ---
 id: auth-club
 kategorie: thema
-domaenen: [login, logout, whoami, action, club, feedback, chronicle]
-stichwoerter: [login, sign-in, club, scopes, permissions, machine-grant, automation, ci, feedback, wish, chronicle]
+domaenen: [login, logout, whoami, action, club, feedback, chronicle, profile]
+stichwoerter: [login, sign-in, club, scopes, permissions, machine-grant, automation, ci, feedback, wish, chronicle, profile, header-image]
 ---
 
 # Sign-in and club context
@@ -335,6 +335,22 @@ The call returns a preview; it starts only with `comvenio action confirm`. The
 answer carries counts only (`members`, `created`, `updated`, `failed`, `users`). A second run
 corrects title and date of the entries the backfill created itself.
 
+### Design the header of your own profile
+
+The header of the public profile shows a header image or, without one, a
+colour with a pattern. The `cai.profile.*` actions always apply to the
+signed-in person, never to anyone else — no club permission is needed.
+
+- `cai.profile.01.show` shows design and header image (`design`,
+  `header_image`; both `null` while nothing is set).
+- `cai.profile.02.design_update` sets `farbe` (`#rrggbb`, `null` = the club's
+  colour) and `muster` (`streifen`, `punkte` or `keins`).
+- `cai.profile.03.header_upload` uploads a JPEG, PNG or WebP up to 10 MB with
+  `--file` as the header image; it replaces the previous one. The sign-in also
+  needs `files.import` and `files.write`.
+- `cai.profile.04.header_remove` removes the header image (preview, then
+  `comvenio action confirm`); the header shows colour and pattern again.
+
 ## Examples
 
 Sign in with restricted scopes, then check identity:
@@ -368,6 +384,14 @@ comvenio action call cai.feedback.01.create \
   --input '{"feedback":{"kind":"WISHLIST","subject":"Yearly series","message":"Please allow series on existing templates."}}' \
   --json
 comvenio action call cai.feedback.02.list --json
+```
+
+Header of your own profile: set the design, upload a header image, look at it:
+
+```bash
+comvenio action call cai.profile.02.design_update --input '{"design":{"farbe":"#1f5f3a","muster":"punkte"}}' --json
+comvenio action call cai.profile.03.header_upload --file ./header.jpg --json
+comvenio action call cai.profile.01.show --json
 ```
 
 ## Commands and actions
@@ -423,6 +447,13 @@ comvenio action call cai.feedback.02.list --json
 **chronicle**
 
 - `cai.chronicle.01.backfill` — chronicle backfill (change with confirmation) · Scopes: `admin.write`
+
+**profile**
+
+- `cai.profile.01.show` — profile show (read) · Scopes: `club.read`
+- `cai.profile.02.design_update` — profile design (change) · Scopes: `club.write`
+- `cai.profile.03.header_upload` — profile header-upload (change) · Scopes: `club.write`, `files.import`, `files.write`
+- `cai.profile.04.header_remove` — profile header-remove (change with confirmation) · Scopes: `club.write`
 <!-- /gen:docs -->
 
 ## Errors

@@ -53,9 +53,17 @@ export const CLUB_FONT_JOB_RESULT_SCHEMA = z.object({
   size_bytes: z.number().int().positive().max(2_097_152),
 }).strict();
 
+/** Header image of the own public profile (task a9cc471d); at most 10 MB. */
+export const PROFILE_HEADER_JOB_RESULT_SCHEMA = z.object({
+  kind: z.literal("profile_header"),
+  file_id: uuid,
+  size_bytes: z.number().int().positive().max(10_485_760),
+}).strict();
+
 export const ASYNC_JOB_RESULT_SCHEMA = z.discriminatedUnion("kind", [
   DATASHARE_FILE_JOB_RESULT_SCHEMA,
   CLUB_FONT_JOB_RESULT_SCHEMA,
+  PROFILE_HEADER_JOB_RESULT_SCHEMA,
 ]);
 
 export const ASYNC_JOB_HANDLE_SCHEMA = z.object({

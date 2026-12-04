@@ -24,6 +24,21 @@ const emailOrEmpty = z.union([z.string().email().max(320), z.literal("")]);
 const urlOrEmpty = z.union([z.string().url().max(2_048), z.literal("")]);
 
 const clubContext = z.object({ club_id: uuid }).strict();
+// Header of the own public profile (task a9cc471d): colour null = colour of the person's club.
+const profileDesign = z.object({ farbe: color.nullable(), muster: z.enum(["streifen", "punkte", "keins"]) }).strict();
+const profileShowOutput = z.object({
+  user_id: uuid,
+  design: profileDesign.nullable(),
+  header_image: z.object({ url: z.string().url().max(4_096), expires_in: z.number().int().nonnegative() }).strip().nullable(),
+}).strict();
+export const PROFILE_HEADER_MAX_BYTES = 10 * 1024 * 1024;
+const profileHeaderUpload = z.object({
+  club_id: uuid,
+  source_file_id: uuid,
+  filename: z.string().trim().min(1).max(255),
+  content_type: z.enum(["image/jpeg", "image/png", "image/webp"]),
+  expected_size: z.number().int().min(1).max(PROFILE_HEADER_MAX_BYTES),
+}).strict();
 // Feedback to Comvenio (user-service /users/me/feedback → RTS product intake, task 15c9ab96).
 // "client" names the agent and CLI version; the CLI fills it, the handler turns it into the context.
 const feedbackKind = z.enum(["FEEDBACK", "IMPROVEMENT", "WISHLIST", "ERROR"]);
@@ -1189,4 +1204,8 @@ export const K7_ACTION_SCHEMAS: Readonly<Record<K7ActionId, K7ActionSchemaContra
   "cai.feedback.01.create": contract(feedbackCreate, feedbackOutput),
   "cai.feedback.02.list": contract(clubContext, z.array(feedbackOutput)),
   "cai.chronicle.01.backfill": contract(clubContext, chronicleBackfillOutput),
+  "cai.profile.01.show": contract(clubContext, profileShowOutput),
+  "cai.profile.02.design_update": contract(z.object({ club_id: uuid, design: profileDesign }).strict(), z.object({ user_id: uuid, design: profileDesign }).strict()),
+  "cai.profile.03.header_upload": contract(profileHeaderUpload, ASYNC_JOB_HANDLE_SCHEMA),
+  "cai.profile.04.header_remove": contract(clubContext, z.object({ removed: z.number().int().nonnegative() }).strip()),
 });

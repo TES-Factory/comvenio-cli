@@ -26,7 +26,14 @@ export interface ClubFontJobResult {
   size_bytes: number;
 }
 
-export type AsyncJobResult = DataShareFileJobResult | ClubFontJobResult;
+/** Header image of the own public profile the job uploaded (task a9cc471d). */
+export interface ProfileHeaderJobResult {
+  kind: "profile_header";
+  file_id: UUID;
+  size_bytes: number;
+}
+
+export type AsyncJobResult = DataShareFileJobResult | ClubFontJobResult | ProfileHeaderJobResult;
 
 export interface AsyncJobHandle {
   job_id: UUID;
