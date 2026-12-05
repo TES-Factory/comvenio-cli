@@ -270,6 +270,10 @@ simple(turnier(6, "pairings"), "set", "tournament", "POST", (i) => `/v2/tourname
 simple(turnier(7, "games"), "list", "tournament", "GET", v2("/tournaments/", "tournament_id", "/games"), { query: (i) => query(i, ["club_id", "round"]) });
 simple(turnier(8, "result"), "set", "tournament", "PUT", v2("/games/", "game_id", "/result"), { query: clubQuery, body: pick(["home", "away", "confirm"]) });
 simple(turnier(8, "result"), "confirm", "tournament", "POST", v2("/games/", "game_id", "/confirm"), { query: clubQuery });
+// The result slip of the hall: tournament and table number (default: the current round).
+const table = (suffix: string) => (i: JsonObject) => `/v2/tournaments/${encodeURIComponent(string(i, "tournament_id"))}/tables/${Number(i.table_no)}/${suffix}`;
+simple(turnier(8, "result"), "table_set", "tournament", "PUT", table("result"), { query: (i) => query(i, ["club_id", "round"]), body: pick(["home", "away", "confirm"]) });
+simple(turnier(8, "result"), "table_confirm", "tournament", "POST", table("confirm"), { query: (i) => query(i, ["club_id", "round"]) });
 simple(turnier(9, "evaluate"), "standings", "tournament", "GET", v2("/tournaments/", "tournament_id", "/standings"), { query: clubQuery });
 simple(turnier(9, "evaluate"), "summary", "tournament", "GET", v2("/tournaments/", "tournament_id", "/summary"), { query: clubQuery });
 simple(turnier(10, "scoresheet"), "create", "tournament", "POST", fixed("/v2/scoresheets"), {

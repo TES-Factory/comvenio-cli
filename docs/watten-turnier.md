@@ -25,7 +25,7 @@ Das Ergebnis der Begegnung entsteht dann von selbst, die Turnierleitung bestäti
 
 ### Turnier anlegen
 
-1. Voreinstellungen ansehen: `comvenio action call cai.turnier.01.presets --input '{"club_id":"<club-id>"}'`.
+1. Voreinstellungen ansehen: `comvenio action call cai.turnier.01.presets`.
 2. Turnier anlegen, etwa mit der Voreinstellung `preiswatten` (3 Durchgänge, 4 Partien je
    Begegnung, Partie bis 15, gespannt ab 13): `cai.turnier.03.tournament` mit `operation: create`.
 3. Teams eintragen, alle auf einmal: `cai.turnier.04.entries` mit `operation: add` und einer Liste
@@ -36,8 +36,10 @@ Das Ergebnis der Begegnung entsteht dann von selbst, die Turnierleitung bestäti
 1. Anmeldung öffnen und starten: `cai.turnier.05.control` mit `operation: open`, dann `start`. Beim
    Start wird Durchgang 1 ausgelost, die Tischnummern vergibt die App.
 2. Begegnungen ansehen: `cai.turnier.07.games` (optional mit `round`).
-3. Ergebnis eintragen: `cai.turnier.08.result` mit `operation: set`, Siege und Punkte je Team.
-   Mit `confirm: true` ist es sofort bestätigt, sonst später mit `operation: confirm`.
+3. Ergebnis eintragen, am einfachsten wie auf dem Zettel per Tisch: `cai.turnier.08.result` mit
+   `operation: table_set`, `tournament_id`, `table_no` und Siegen und Punkten je Team. Es gilt der
+   laufende Durchgang, ein anderer mit `round`. Mit `confirm: true` ist es sofort bestätigt, sonst
+   später mit `operation: table_confirm`. Über die ID der Begegnung geht es mit `set` und `confirm`.
 4. Ist jede Begegnung bestätigt, kommt der nächste Durchgang: `cai.turnier.05.control` mit
    `operation: next_round`.
 5. Nach dem letzten Durchgang abschließen: `operation: finish`. Das schreibt Platzierung und Preise
@@ -49,8 +51,11 @@ Die Einstellung `draw` legt fest, wie jeder Durchgang gelost wird:
 
 - `random_avoid_repeat` (Vorgabe): zufällig, zwei Teams spielen möglichst nicht zweimal gegeneinander.
 - `random`: jeder Durchgang wird unabhängig gelost, Wiederholungen sind erlaubt.
-- `manual`: Die Lose werden im Saal gezogen und mit `cai.turnier.06.pairings` eingetragen. Jedes Team
-  kommt genau einmal vor, bei ungerader Zahl gibt es genau ein Freilos.
+- `manual`: Die Lose werden im Saal gezogen und mit `cai.turnier.06.pairings` eingetragen, je Tisch
+  mit den Startnummern (`home_start_no`, `away_start_no`; ohne Gegner ein Freilos). Jedes Team kommt
+  genau einmal vor, bei ungerader Zahl gibt es genau ein Freilos. Solange die Lose fehlen, melden
+  `start`, `next_round` und `cai.turnier.07.games` `pairings_missing: true`. Eine falsche Liste nennt
+  die Startnummer, die doppelt steht oder fehlt.
 
 ### Partie mitschreiben (Punktezettel)
 
@@ -71,19 +76,31 @@ Ein Zettel ohne `game_id` ist eine freie Partie, etwa am Stammtisch.
 Turnier mit Voreinstellung und eigenen Preisen anlegen:
 
 ```bash
-comvenio action call cai.turnier.03.tournament --input '{"club_id":"<club-id>","operation":"create","title":"Preiswatten Januar","preset":"preiswatten","settings":{"prizes":[200,120,80]}}'
+comvenio action call cai.turnier.03.tournament --input '{"operation":"create","title":"Preiswatten Januar","preset":"preiswatten","settings":{"prizes":[200,120,80]}}'
 ```
 
 Ergebnis einer Begegnung eintragen und gleich bestätigen:
 
 ```bash
-comvenio action call cai.turnier.08.result --input '{"club_id":"<club-id>","operation":"set","game_id":"<game-id>","home":{"wins":3,"points":52},"away":{"wins":1,"points":34},"confirm":true}'
+comvenio action call cai.turnier.08.result --input '{"operation":"set","game_id":"<game-id>","home":{"wins":3,"points":52},"away":{"wins":1,"points":34},"confirm":true}'
+```
+
+Lose eines Durchgangs von Hand eintragen (Startnummern, Paar 3 hat ein Freilos):
+
+```bash
+comvenio action call cai.turnier.06.pairings --input '{"tournament_id":"<tournament-id>","round":1,"pairings":[{"home_start_no":5,"away_start_no":1},{"home_start_no":2,"away_start_no":4},{"home_start_no":3}]}'
+```
+
+Ergebnis vom Zettel an Tisch 2 eintragen:
+
+```bash
+comvenio action call cai.turnier.08.result --input '{"operation":"table_set","tournament_id":"<tournament-id>","table_no":2,"home":{"wins":2,"points":51},"away":{"wins":2,"points":48},"confirm":true}'
 ```
 
 Rangliste lesen:
 
 ```bash
-comvenio action call cai.turnier.09.evaluate --input '{"club_id":"<club-id>","operation":"standings","tournament_id":"<tournament-id>"}'
+comvenio action call cai.turnier.09.evaluate --input '{"operation":"standings","tournament_id":"<tournament-id>"}'
 ```
 
 ## Begriffe und Zusammenhänge
@@ -171,7 +188,7 @@ Web-App-Führung folgt, sobald UI-Spezifikationen mit Code-Ankern vorliegen.
 - `cai.turnier.05.control` — open, draft, start, next_round, finish, cancel, reset (ändern, ändern mit Bestätigung) · Scopes: `event.write`
 - `cai.turnier.06.pairings` — set (ändern) · Scopes: `event.write`
 - `cai.turnier.07.games` — list (lesen) · Scopes: `event.read`
-- `cai.turnier.08.result` — set, confirm (ändern) · Scopes: `event.write`
+- `cai.turnier.08.result` — set, confirm, table_set, table_confirm (ändern) · Scopes: `event.write`
 - `cai.turnier.09.evaluate` — standings, summary (lesen) · Scopes: `event.read`
 - `cai.turnier.10.scoresheet` — create, show, entry, list (ändern, lesen) · Scopes: `event.write`, `event.read`
 <!-- /gen:docs -->
