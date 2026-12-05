@@ -1,0 +1,6 @@
+# State, log and VAT shadow of a local run — none of it is versioned.
+state.json
+log.jsonl
+befunde.jsonl
+*.log
+berichte/
