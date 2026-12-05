@@ -419,7 +419,12 @@ function runtimeServerFactory(
   return async (context) => {
     const exposesClubAgent = config.release_scope === "club_agent_bridge_v1"
       || config.release_scope === "full_connector_v1";
-    const actor = context.request.club_id && context.backend_actor_token
+    // The Club-Agent lookups cost the ai-service an org context with ~40 role checks each time
+    // (scenario W 2026-12-05). A request that only calls ordinary actions never needs them:
+    // fetch them for tool lists and for calls of a Club-Agent tool only.
+    const agentToolsNeeded = context.called_tools == null
+      || context.called_tools.some((name) => name === "cv_club_agent_converse" || name.startsWith("cv_fn_"));
+    const actor = agentToolsNeeded && context.request.club_id && context.backend_actor_token
       ? { context: context.request, backend_actor_token: context.backend_actor_token }
       : null;
     const agentsStarted = Date.now();
