@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "catalog_source_hash_sha256": "2241e29e4c1e263ce051bf114aca22ac2084e8794115d058455b30b1a7d3578c",
+  "catalog_source_hash_sha256": "62e28ed57a46157966b96ccb86f57496adf51d5826ddb8f84ecb8fc5370aba27",
   "coverage": "every_published_tool",
   "cases": [
     {
@@ -2241,6 +2241,21 @@
     {
       "tool_name": "cv_finance_39_budget_period",
       "prompt": "Prüfe „Comvenio: Finanzen – budget period“ mit synthetischen Daten im ausgewählten Testverein.",
+      "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
+      "required_surfaces": [
+        "web",
+        "mobile"
+      ],
+      "verifies": [
+        "schema",
+        "security_schemes",
+        "annotations",
+        "rbac_recheck"
+      ]
+    },
+    {
+      "tool_name": "cv_finance_40_crypto",
+      "prompt": "Prüfe „Comvenio: Finanzen – crypto“ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",

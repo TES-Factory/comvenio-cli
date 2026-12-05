@@ -27,6 +27,24 @@ Ausgabeform.
 
 ## Abläufe
 
+### Gerät für die Finanzdaten koppeln (Datenhoheit)
+
+Die Finanzdaten eines Vereins mit eingerichteter Verschlüsselung öffnen sich nur mit dem
+Geräteschlüssel eines gekoppelten Geräts. Das CLI entsperrt vor jedem `comvenio finance`-Befehl
+selbst; einmal koppeln genügt.
+
+1. Gerät anmelden: `comvenio finance pair` (wahlweise `--label "<Name>"`, Action:
+   `cai.finance.40.crypto`, Operation `device_register`). Der private Schlüssel entsteht auf
+   diesem Rechner und liegt nur im Schlüsselbund des Betriebssystems — nie in einer Datei.
+2. Zugang geben: in der Web-App → Admin-Bereich → Datenhoheit → Verschlüsselung unter
+   „Deine Geräte" auf „Koppeln" — oder ein Kassier gibt dem Gerät „Zugang".
+3. Stand ansehen: `comvenio finance key-status` (gekoppelt, Zugang, entsperrt bis).
+4. Gerät abmelden: `comvenio finance unpair` (Operation `device_revoke`, löscht den Schlüssel
+   aus dem Schlüsselbund).
+
+Das CLI sperrt nach einem Befehl nicht wieder: Das würde die Browser-Sitzung derselben Person
+beenden. Der Finanzdienst vergisst den Schlüssel nach 30 Minuten ohne Aktivität.
+
 ### Jahresplan führen
 
 1. Pläne ansehen: `comvenio finance plan-list` (Action: `cai.finance.01.plan_list`).
@@ -475,6 +493,7 @@ Zweck: Der Arbeitsplatz des Kassiers für alles, was als Beleg hereinkommt: zuor
 - `cai.finance.37.budget_season` — seasons, season_tree, season_frame_set, season_frame_versions, frame_proposal (lesen, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.38.entry_detail` — entry, open_items (lesen) · Scopes: `finance.read`
 - `cai.finance.39.budget_period` — show, set, tree, frame_set, frame_versions, statement, window_position_create, window_position_update (lesen, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
+- `cai.finance.40.crypto` — status, devices, device_register, device_revoke, grant_mine, unlock (lesen, ändern) · Scopes: `finance.read`, `finance.write`
 <!-- /gen:docs -->
 
 ## Fehler

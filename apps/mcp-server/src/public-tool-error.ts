@@ -35,6 +35,15 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   // of the sign-in (COMMUNITY_NOT_IN_CLUB) before any call; the ids are the caller's own tabs.
   "TAB_VERSION_CONFLICT",
   "DESIGN_VERSION_CONFLICT",
+  // finance-service app/routes/finance_crypto.py and app/crypto (Datenhoheit Stufe 2): the
+  // state of the caller's own club key. They answer only after the finance right of the
+  // caller in the club of the sign-in (cai.finance.40.crypto, the K14 club check) and say
+  // nothing about any other club or person. The CLI turns them into its next step.
+  "finance_locked",
+  "club_encryption_not_set_up",
+  "unlock_invalid",
+  "device_revoked",
+  "public_key_invalid",
 ]);
 
 /**

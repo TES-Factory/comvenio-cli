@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "entity": "ProviderResponseContractMatrix",
   "release_scope": "full_connector_v1",
-  "runtime_tool_catalog_sha256": "2241e29e4c1e263ce051bf114aca22ac2084e8794115d058455b30b1a7d3578c",
+  "runtime_tool_catalog_sha256": "62e28ed57a46157966b96ccb86f57496adf51d5826ddb8f84ecb8fc5370aba27",
   "synthetic_data_only": true,
   "cases": [
     {
@@ -2899,6 +2899,26 @@
       "oauth_bound_club_context": true,
       "backend_rbac_recheck_required": true,
       "confirmation_contract": true,
+      "response_contract": {
+        "structured_content_required": true,
+        "safe_text_summary_required": true,
+        "provider_specific_payload_forbidden": true,
+        "secret_or_token_echo_forbidden": true,
+        "delegated_capability_confirmation": false,
+        "provider_retry_contract": "idempotent_by_key"
+      }
+    },
+    {
+      "tool_name": "cv_finance_40_crypto",
+      "risk_class": "reversible_write",
+      "required_scopes": [
+        "finance.read",
+        "finance.write"
+      ],
+      "expected_outcome": "idempotent_success_or_actionable_denial",
+      "oauth_bound_club_context": true,
+      "backend_rbac_recheck_required": true,
+      "confirmation_contract": false,
       "response_contract": {
         "structured_content_required": true,
         "safe_text_summary_required": true,
