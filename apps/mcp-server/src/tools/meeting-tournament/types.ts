@@ -51,6 +51,17 @@ export const K9_TOURNAMENT_ACTION_IDS = [
   "cai.tournament.30.match_delete",
   "cai.tournament.31.match_result",
   "cai.tournament.32.deadline",
+  // Turnier-Kern v2 (/v2 of the tournament-service, kern-v2/vorgabe.md): one action per area, operations inside.
+  "cai.turnier.01.presets",
+  "cai.turnier.02.series",
+  "cai.turnier.03.tournament",
+  "cai.turnier.04.entries",
+  "cai.turnier.05.control",
+  "cai.turnier.06.pairings",
+  "cai.turnier.07.games",
+  "cai.turnier.08.result",
+  "cai.turnier.09.evaluate",
+  "cai.turnier.10.scoresheet",
 ] as const;
 
 export const K9_ACTION_IDS = [...K9_MEETING_ACTION_IDS, ...K9_TOURNAMENT_ACTION_IDS] as const;

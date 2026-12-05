@@ -18,7 +18,8 @@ function label(value: JsonValue, fallback: string): string {
 async function subject(input: JsonObject, definition: K9ActionDefinition, context: RequestContext, client: ComvenioApiClient): Promise<{ label: string; state: JsonValue | null }> {
   try {
     if (typeof input.tournament_id === "string") {
-      const current = await client.request<JsonValue>({ method: "GET", service: "tournament", path: `/tournaments/${input.tournament_id}`, context });
+      const v2 = definition.action_id.startsWith("cai.turnier.");
+      const current = await client.request<JsonValue>({ method: "GET", service: "tournament", path: v2 ? `/v2/tournaments/${input.tournament_id}` : `/tournaments/${input.tournament_id}`, context, ...(v2 && typeof input.club_id === "string" ? { query: { club_id: input.club_id } } : {}) });
       return { label: label(current, `Turnier ${input.tournament_id}`), state: { status: record(current).status ?? null } };
     }
     if (typeof input.protocol_id === "string") {

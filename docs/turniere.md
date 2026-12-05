@@ -401,6 +401,16 @@ Web-App-Führung folgt, sobald UI-Spezifikationen mit Code-Ankern vorliegen.
 - `cai.tournament.30.match_delete` — delete (ändern mit Bestätigung) · Scopes: `event.write`
 - `cai.tournament.31.match_result` — set (ändern) · Scopes: `event.write`
 - `cai.tournament.32.deadline` — show, set_deadline, set_policy (lesen, ändern) · Scopes: `event.read`, `event.write`
+- `cai.turnier.01.presets` — list (lesen) · Scopes: `event.read`
+- `cai.turnier.02.series` — list, show, create (lesen, ändern) · Scopes: `event.read`, `event.write`
+- `cai.turnier.03.tournament` — list, show, create, update, delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
+- `cai.turnier.04.entries` — add, update, withdraw, reinstate (ändern, ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.turnier.05.control` — open, draft, start, next_round, finish, cancel, reset (ändern, ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.turnier.06.pairings` — set (ändern) · Scopes: `event.write`
+- `cai.turnier.07.games` — list (lesen) · Scopes: `event.read`
+- `cai.turnier.08.result` — set, confirm (ändern) · Scopes: `event.write`
+- `cai.turnier.09.evaluate` — standings, summary (lesen) · Scopes: `event.read`
+- `cai.turnier.10.scoresheet` — create, show, entry, list (ändern, lesen) · Scopes: `event.write`, `event.read`
 <!-- /gen:docs -->
 
 ## Fehler

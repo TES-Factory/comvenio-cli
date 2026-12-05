@@ -239,6 +239,46 @@ add(tournament(32, "deadline"), "set_policy", async (input, context, client) => 
   return redactMeetingTournamentValue(await client.request({ method: "PATCH", service: "tournament", path: `/tournaments/${string(input, "tournament_id")}`, context, body: { rules_config: rules } }));
 });
 
+// Turnier-Kern v2 (/v2). Every call carries club_id as query: the v2 routes refuse an
+// object of another club with 404 (tenant check beside the role check of the service).
+const turnier = (number: number, suffix: string) => `cai.turnier.${String(number).padStart(2, "0")}.${suffix}` as K9ActionId;
+const clubQuery = (i: JsonObject) => ({ club_id: string(i, "club_id") });
+const v2 = (prefix: string, field: string, suffix = "") => by(`/v2${prefix}`, field, suffix);
+const pick = (keys: readonly string[]) => (i: JsonObject) => Object.fromEntries(keys.flatMap((k) => (i[k] === undefined ? [] : [[k, i[k]!]])));
+simple(turnier(1, "presets"), "list", "tournament", "GET", fixed("/v2/presets"));
+simple(turnier(2, "series"), "list", "tournament", "GET", fixed("/v2/series"), { query: clubQuery });
+simple(turnier(2, "series"), "show", "tournament", "GET", v2("/series/", "series_id"), { query: clubQuery });
+simple(turnier(2, "series"), "create", "tournament", "POST", fixed("/v2/series"), { body: pick(["club_id", "title", "sport", "description"]) });
+simple(turnier(3, "tournament"), "list", "tournament", "GET", fixed("/v2/tournaments"), { query: (i) => query(i, ["club_id", "status", "series_id"]) });
+simple(turnier(3, "tournament"), "show", "tournament", "GET", v2("/tournaments/", "tournament_id"), { query: clubQuery });
+simple(turnier(3, "tournament"), "create", "tournament", "POST", fixed("/v2/tournaments"), {
+  body: pick(["club_id", "title", "preset", "sport", "format", "settings", "series_id", "starts_at", "venue", "notes", "is_public"]),
+});
+simple(turnier(3, "tournament"), "update", "tournament", "PATCH", v2("/tournaments/", "tournament_id"), { query: clubQuery, body: nested("changes") });
+simple(turnier(3, "tournament"), "delete", "tournament", "DELETE", v2("/tournaments/", "tournament_id"), { query: clubQuery });
+simple(turnier(4, "entries"), "add", "tournament", "POST", v2("/tournaments/", "tournament_id", "/entries"), { query: clubQuery, body: pick(["entries"]) });
+const entryPath = (i: JsonObject) => `/v2/tournaments/${encodeURIComponent(string(i, "tournament_id"))}/entries/${encodeURIComponent(string(i, "entry_id"))}`;
+simple(turnier(4, "entries"), "update", "tournament", "PATCH", entryPath, { query: clubQuery, body: nested("changes") });
+simple(turnier(4, "entries"), "withdraw", "tournament", "PATCH", entryPath, { query: clubQuery, body: () => ({ status: "withdrawn" }) });
+simple(turnier(4, "entries"), "reinstate", "tournament", "PATCH", entryPath, { query: clubQuery, body: () => ({ status: "confirmed" }) });
+for (const [operation, segment] of [["open", "open"], ["draft", "draft"], ["start", "start"], ["next_round", "next-round"], ["finish", "finish"], ["cancel", "cancel"], ["reset", "reset"]] as const) {
+  simple(turnier(5, "control"), operation, "tournament", "POST", v2("/tournaments/", "tournament_id", `/${segment}`), { query: clubQuery, body: pick(["seed", "early"]) });
+}
+simple(turnier(6, "pairings"), "set", "tournament", "POST", (i) => `/v2/tournaments/${encodeURIComponent(string(i, "tournament_id"))}/rounds/${Number(i.round)}/pairings`, {
+  query: clubQuery, body: pick(["pairings"]),
+});
+simple(turnier(7, "games"), "list", "tournament", "GET", v2("/tournaments/", "tournament_id", "/games"), { query: (i) => query(i, ["club_id", "round"]) });
+simple(turnier(8, "result"), "set", "tournament", "PUT", v2("/games/", "game_id", "/result"), { query: clubQuery, body: pick(["home", "away", "confirm"]) });
+simple(turnier(8, "result"), "confirm", "tournament", "POST", v2("/games/", "game_id", "/confirm"), { query: clubQuery });
+simple(turnier(9, "evaluate"), "standings", "tournament", "GET", v2("/tournaments/", "tournament_id", "/standings"), { query: clubQuery });
+simple(turnier(9, "evaluate"), "summary", "tournament", "GET", v2("/tournaments/", "tournament_id", "/summary"), { query: clubQuery });
+simple(turnier(10, "scoresheet"), "create", "tournament", "POST", fixed("/v2/scoresheets"), {
+  query: clubQuery, body: pick(["club_id", "game_id", "partie_no", "home_label", "away_label", "target_points", "tense_at"]),
+});
+simple(turnier(10, "scoresheet"), "show", "tournament", "GET", v2("/scoresheets/", "scoresheet_id"), { query: clubQuery });
+simple(turnier(10, "scoresheet"), "entry", "tournament", "POST", v2("/scoresheets/", "scoresheet_id", "/entries"), { query: clubQuery, body: pick(["side", "points", "kind", "note"]) });
+simple(turnier(10, "scoresheet"), "list", "tournament", "GET", v2("/games/", "game_id", "/scoresheets"), { query: clubQuery });
+
 export function hasK9OperationHandler(actionId: K9ActionId, operation: string): boolean {
   return handlers.has(key(actionId, operation));
 }

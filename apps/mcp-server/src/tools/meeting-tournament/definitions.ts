@@ -78,7 +78,7 @@ function action(action_id: K9ActionId, domain: K9Domain, source_action: string, 
     action_id,
     domain,
     source_action,
-    source_path: domain === "meeting" ? "src/commands/meeting.ts" : "src/commands/tournament.ts",
+    source_path: domain === "meeting" ? "src/commands/meeting.ts" : action_id.startsWith("cai.turnier.") ? "src/commands/turnier.ts" : "src/commands/tournament.ts",
     operations: Object.freeze(Object.fromEntries(operations.map((operation) => [operation.operation, operation]))),
     publication_state: "implemented",
     blocker: null,
@@ -176,6 +176,42 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
   "cai.tournament.32.deadline": action("cai.tournament.32.deadline", "tournament", "deadline", [
     op({ name: "show", domain: "tournament", permission: "tournament_view", risk: "read", routes: [route("GET", "tournament", "/tournaments/{tournament_id}"), route("GET", "tournament", "/tournaments/{tournament_id}/matches")] }), tournamentWrite("set_deadline", "PATCH", "/tournaments/{tournament_id}/matches/deadline", "tournament_manage"),
     op({ name: "set_policy", domain: "tournament", permission: "tournament_manage", risk: "reversible_write", routes: [route("GET", "tournament", "/tournaments/{tournament_id}", "preflight"), route("PATCH", "tournament", "/tournaments/{tournament_id}")] }),
+  ]),
+
+  // Turnier-Kern v2: every route below lives under /v2 of the tournament-service.
+  "cai.turnier.01.presets": action("cai.turnier.01.presets", "tournament", "turnier presets", [tournamentRead("list", "/v2/presets")]),
+  "cai.turnier.02.series": action("cai.turnier.02.series", "tournament", "turnier series list|show|create", [
+    tournamentRead("list", "/v2/series?club_id={club_id}"), tournamentRead("show", "/v2/series/{series_id}"), tournamentWrite("create", "POST", "/v2/series"),
+  ]),
+  "cai.turnier.03.tournament": action("cai.turnier.03.tournament", "tournament", "turnier tournament list|show|create|update|delete", [
+    tournamentRead("list", "/v2/tournaments?club_id={club_id}"), tournamentRead("show", "/v2/tournaments/{tournament_id}"),
+    tournamentWrite("create", "POST", "/v2/tournaments"), tournamentWrite("update", "PATCH", "/v2/tournaments/{tournament_id}"),
+    tournamentWrite("delete", "DELETE", "/v2/tournaments/{tournament_id}", "tournament_manage", true),
+  ]),
+  "cai.turnier.04.entries": action("cai.turnier.04.entries", "tournament", "turnier entries add|update|withdraw|reinstate", [
+    tournamentWrite("add", "POST", "/v2/tournaments/{tournament_id}/entries", "tournament_participants"),
+    tournamentWrite("update", "PATCH", "/v2/tournaments/{tournament_id}/entries/{entry_id}", "tournament_participants"),
+    tournamentWrite("withdraw", "PATCH", "/v2/tournaments/{tournament_id}/entries/{entry_id}", "tournament_participants", true),
+    tournamentWrite("reinstate", "PATCH", "/v2/tournaments/{tournament_id}/entries/{entry_id}", "tournament_participants"),
+  ]),
+  "cai.turnier.05.control": action("cai.turnier.05.control", "tournament", "turnier control open|draft|start|next_round|finish|cancel|reset", [
+    tournamentWrite("open", "POST", "/v2/tournaments/{tournament_id}/open"), tournamentWrite("draft", "POST", "/v2/tournaments/{tournament_id}/draft"),
+    tournamentWrite("start", "POST", "/v2/tournaments/{tournament_id}/start"), tournamentWrite("next_round", "POST", "/v2/tournaments/{tournament_id}/next-round"),
+    tournamentWrite("finish", "POST", "/v2/tournaments/{tournament_id}/finish", "tournament_manage", true),
+    tournamentWrite("cancel", "POST", "/v2/tournaments/{tournament_id}/cancel", "tournament_manage", true),
+    tournamentWrite("reset", "POST", "/v2/tournaments/{tournament_id}/reset", "tournament_manage", true),
+  ]),
+  "cai.turnier.06.pairings": action("cai.turnier.06.pairings", "tournament", "turnier pairings", [tournamentWrite("set", "POST", "/v2/tournaments/{tournament_id}/rounds/{round}/pairings")]),
+  "cai.turnier.07.games": action("cai.turnier.07.games", "tournament", "turnier games", [tournamentRead("list", "/v2/tournaments/{tournament_id}/games")]),
+  "cai.turnier.08.result": action("cai.turnier.08.result", "tournament", "turnier result set|confirm", [
+    tournamentWrite("set", "PUT", "/v2/games/{game_id}/result", "tournament_results"), tournamentWrite("confirm", "POST", "/v2/games/{game_id}/confirm", "tournament_results"),
+  ]),
+  "cai.turnier.09.evaluate": action("cai.turnier.09.evaluate", "tournament", "turnier evaluate standings|summary", [
+    tournamentRead("standings", "/v2/tournaments/{tournament_id}/standings"), tournamentRead("summary", "/v2/tournaments/{tournament_id}/summary"),
+  ]),
+  "cai.turnier.10.scoresheet": action("cai.turnier.10.scoresheet", "tournament", "turnier scoresheet create|show|entry|list", [
+    tournamentWrite("create", "POST", "/v2/scoresheets", "tournament_results"), tournamentRead("show", "/v2/scoresheets/{scoresheet_id}"),
+    tournamentWrite("entry", "POST", "/v2/scoresheets/{scoresheet_id}/entries", "tournament_results"), tournamentRead("list", "/v2/games/{game_id}/scoresheets"),
   ]),
 });
 

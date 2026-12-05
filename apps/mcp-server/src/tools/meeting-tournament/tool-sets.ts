@@ -40,6 +40,20 @@ function operationFor(definition: K9ActionDefinition, input: JsonValue): K9Opera
   return operation;
 }
 
+/**
+ * Turnier-Kern v2 schemas are strict objects without free keys, so the path of the first
+ * issue names only schema fields and list positions; it says which field to fix.
+ */
+function turnierIssue(actionId: K9ActionId, error: z.ZodError): string {
+  if (!actionId.startsWith("cai.turnier.")) return "";
+  const issue = error.issues[0];
+  if (!issue) return "";
+  const path = issue.path.filter((part) => typeof part === "number" || (typeof part === "string" && /^[a-z_]{1,40}$/u.test(part))).join(".");
+  const keys = issue.code === "unrecognized_keys" ? (issue.keys ?? []).filter((key) => /^[a-z_]{1,40}$/u.test(key)).slice(0, 5) : [];
+  if (keys.length) return ` Unbekanntes Feld: ${keys.join(", ")}${path ? ` (in ${path})` : ""}.`;
+  return path ? ` Feld: ${path}.` : "";
+}
+
 function targetDepartmentIds(value: JsonValue): string[] {
   if (value === null || typeof value !== "object") return [];
   if (Array.isArray(value)) return value.flatMap(targetDepartmentIds);
@@ -118,7 +132,7 @@ export abstract class K9ToolSet {
     try {
       input = K9_ACTION_SCHEMAS[definition.action_id].input.parse(requestInput.input);
     } catch (error) {
-      if (error instanceof z.ZodError) throw connectorError(context, "VALIDATION_FAILED", "Die Tool-Eingabe entspricht nicht dem freigegebenen Meeting-/Turnier-Schema.");
+      if (error instanceof z.ZodError) throw connectorError(context, "VALIDATION_FAILED", `Die Tool-Eingabe entspricht nicht dem freigegebenen Meeting-/Turnier-Schema.${turnierIssue(definition.action_id, error)}`);
       throw error;
     }
     assertJson(input, context);
