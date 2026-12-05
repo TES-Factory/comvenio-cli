@@ -40,6 +40,12 @@ Das Ergebnis der Begegnung entsteht dann von selbst, die Turnierleitung bestäti
    `operation: table_set`, `tournament_id`, `table_no` und Siegen und Punkten je Team. Es gilt der
    laufende Durchgang, ein anderer mit `round`. Mit `confirm: true` ist es sofort bestätigt, sonst
    später mit `operation: table_confirm`. Über die ID der Begegnung geht es mit `set` und `confirm`.
+
+   **Ein Schreiber je Tisch:** Wer an einem Tisch schreibt, wählt sich mit `operation: table_claim` ein
+   (`tournament_id`, `table_no`, optional `name`), oder er wird es mit seinem ersten Eintrag. Danach ist der
+   Tisch für alle anderen gesperrt („Tisch 7 ist gesperrt …“), bis er ihn mit `table_release` freigibt. Die
+   Turnierleitung schreibt an jedem Tisch, gibt frei und übernimmt mit `table_claim` und `takeover: true`.
+   `07.games` zeigt je Begegnung `claimed` und `writer_name`.
 4. Ist jede Begegnung bestätigt, kommt der nächste Durchgang: `cai.turnier.05.control` mit
    `operation: next_round`.
 5. Nach dem letzten Durchgang abschließen: `operation: finish`. Das schreibt Platzierung und Preise
@@ -196,7 +202,7 @@ Web-App-Führung folgt, sobald UI-Spezifikationen mit Code-Ankern vorliegen.
 - `cai.turnier.05.control` — open, draft, start, next_round, finish, cancel, reset (ändern, ändern mit Bestätigung) · Scopes: `event.write`
 - `cai.turnier.06.pairings` — set (ändern) · Scopes: `event.write`
 - `cai.turnier.07.games` — list (lesen) · Scopes: `event.read`
-- `cai.turnier.08.result` — set, confirm, table_set, table_confirm (ändern) · Scopes: `event.write`
+- `cai.turnier.08.result` — set, confirm, table_set, table_confirm, claim, release, table_claim, table_release (ändern) · Scopes: `event.write`
 - `cai.turnier.09.evaluate` — standings, summary (lesen) · Scopes: `event.read`
 - `cai.turnier.10.scoresheet` — create, show, entry, list (ändern, lesen) · Scopes: `event.write`, `event.read`
 <!-- /gen:docs -->

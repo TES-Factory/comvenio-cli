@@ -274,6 +274,11 @@ simple(turnier(8, "result"), "confirm", "tournament", "POST", v2("/games/", "gam
 const table = (suffix: string) => (i: JsonObject) => `/v2/tournaments/${encodeURIComponent(string(i, "tournament_id"))}/tables/${Number(i.table_no)}/${suffix}`;
 simple(turnier(8, "result"), "table_set", "tournament", "PUT", table("result"), { query: (i) => query(i, ["club_id", "round"]), body: pick(["home", "away", "confirm"]) });
 simple(turnier(8, "result"), "table_confirm", "tournament", "POST", table("confirm"), { query: (i) => query(i, ["club_id", "round"]) });
+// One writer per table (Tom 2026-12-05): check in, release; the management may take over.
+simple(turnier(8, "result"), "claim", "tournament", "POST", v2("/games/", "game_id", "/claim"), { query: clubQuery, body: pick(["name", "takeover"]) });
+simple(turnier(8, "result"), "release", "tournament", "POST", v2("/games/", "game_id", "/release"), { query: clubQuery });
+simple(turnier(8, "result"), "table_claim", "tournament", "POST", table("claim"), { query: (i) => query(i, ["club_id", "round"]), body: pick(["name", "takeover"]) });
+simple(turnier(8, "result"), "table_release", "tournament", "POST", table("release"), { query: (i) => query(i, ["club_id", "round"]) });
 simple(turnier(9, "evaluate"), "standings", "tournament", "GET", v2("/tournaments/", "tournament_id", "/standings"), { query: clubQuery });
 simple(turnier(9, "evaluate"), "summary", "tournament", "GET", v2("/tournaments/", "tournament_id", "/summary"), { query: clubQuery });
 simple(turnier(10, "scoresheet"), "create", "tournament", "POST", fixed("/v2/scoresheets"), {

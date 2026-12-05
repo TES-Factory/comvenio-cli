@@ -145,6 +145,7 @@ const oTeamRef = z.object({ entry_id: uuid, start_no: oInt.nullable(), name: oSt
 const oGame = z.object({
   id: uuid, round: oInt.nullable(), table_no: oInt, home: oTeamRef, away: oTeamRef.nullable(), is_bye: z.boolean(),
   result: oResult.nullable(), result_source: oStr.nullable(), status: oStr, label: oStr,
+  claimed: z.boolean(), writer_name: oStr.nullable(), claimed_at: oStr.nullable(),
 }).partial().strip();
 const oTournament = {
   id: uuid, club_id: uuid, title: oStr, sport: oStr, format: oStr, status: oStr, allowed_next: z.array(oStr).max(10), settings: oSettings,
@@ -252,6 +253,10 @@ const turnierSchemas = {
     grouped("confirm", { game_id: uuid }),
     grouped("table_set", { ...turnierTournament, table_no: z.number().int().min(1).max(500), round: z.number().int().min(1).max(20).optional(), home: turnierSide, away: turnierSide, confirm: z.boolean().default(false) }),
     grouped("table_confirm", { ...turnierTournament, table_no: z.number().int().min(1).max(500), round: z.number().int().min(1).max(20).optional() }),
+    grouped("claim", { game_id: uuid, name: z.string().trim().min(1).max(120).optional(), takeover: z.boolean().default(false) }),
+    grouped("release", { game_id: uuid }),
+    grouped("table_claim", { ...turnierTournament, table_no: z.number().int().min(1).max(500), round: z.number().int().min(1).max(20).optional(), name: z.string().trim().min(1).max(120).optional(), takeover: z.boolean().default(false) }),
+    grouped("table_release", { ...turnierTournament, table_no: z.number().int().min(1).max(500), round: z.number().int().min(1).max(20).optional() }),
   ])),
   "cai.turnier.09.evaluate": tcontract(turnierOutputs["cai.turnier.09.evaluate"], union([grouped("standings", turnierTournament), grouped("summary", turnierTournament)])),
   "cai.turnier.10.scoresheet": tcontract(turnierOutputs["cai.turnier.10.scoresheet"], union([

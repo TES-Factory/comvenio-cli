@@ -6260,7 +6260,7 @@
     },
     {
       "tool_name": "cv_turnier_08_result",
-      "prompt": "Prüfe „Comvenio: Turniere – turnier result set confirm table set table confirm“ mit synthetischen Daten im ausgewählten Testverein.",
+      "prompt": "Prüfe „Comvenio: Turniere – turnier result set confirm table set table confirm claim release table claim table release“ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",

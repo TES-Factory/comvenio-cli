@@ -130,7 +130,7 @@ const TOURNAMENT_DETAIL_FORMS: readonly { pattern: RegExp; sentence: (match: Reg
  */
 const V2_INTEGER_FIELDS: ReadonlySet<string> = new Set([
   "round", "open_games", "round_count", "done", "planned", "games_per_match", "wins", "min_points", "max_points",
-  "needed", "have", "need", "start_no", "partie_no", "current", "missing", "unknown", "byes",
+  "needed", "have", "need", "start_no", "partie_no", "current", "missing", "unknown", "byes", "table_no",
 ]);
 const V2_WORDS: Readonly<Record<string, ReadonlySet<string>>> = {
   t2_status: new Set(["draft", "open", "running", "finished", "cancelled"]),
@@ -200,6 +200,7 @@ const V2_SENTENCES: Readonly<Record<string, (x: V2Extras) => string | null>> = {
   game_result_missing: () => "Zum Bestätigen fehlt noch ein eingetragenes Ergebnis.",
   game_already_confirmed: () => "Das Ergebnis ist schon bestätigt; nur noch Korrekturen am Punktezettel sind möglich.",
   partien_complete: (x) => `Alle ${x.games_per_match ?? "?"} Partien dieser Begegnung haben schon einen Punktezettel.`,
+  table_claimed: (x) => `Tisch ${x.table_no ?? "?"} ist gesperrt: Dort schreibt schon jemand anderes. Freigeben kann nur er selbst (release) oder die Turnierleitung.`,
   partie_exists: (x) => `Für Partie ${x.partie_no ?? "?"} gibt es schon einen Punktezettel.`,
   preset_unknown: () => "Unbekannte Voreinstellung; erlaubt: preiswatten, preiswatten_11, watten_abend_6.",
   sport_not_supported: () => "Diese Sportart gibt es im neuen Turnierkern noch nicht (zurzeit: watten).",
