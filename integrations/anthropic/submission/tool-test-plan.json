@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "tool_sync_version": "62e28ed57a46157966b96ccb86f57496adf51d5826ddb8f84ecb8fc5370aba27",
+  "tool_sync_version": "032b07cc8b4acd187deceff58920154b20e498ac36289a395eefbdf708be0af3",
   "coverage": "every_published_tool",
   "cases": [
     {
@@ -6307,6 +6307,36 @@
       "tool_name": "cv_turnier_10_scoresheet",
       "happy_path_prompt": "Führe „Comvenio: Turniere – turnier scoresheet create show entry list“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
       "permission_denied_prompt": "Prüfe „Comvenio: Turniere – turnier scoresheet create show entry list“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
+      "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
+      "required_clients": [
+        "mcp_inspector",
+        "claude_custom_connector"
+      ],
+      "required_surfaces": [
+        "web",
+        "desktop",
+        "mobile"
+      ]
+    },
+    {
+      "tool_name": "cv_turnier_11_registration",
+      "happy_path_prompt": "Führe „Comvenio: Turniere – turnier registration status configure list pair remove solo register mine invite accept withdraw“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
+      "permission_denied_prompt": "Prüfe „Comvenio: Turniere – turnier registration status configure list pair remove solo register mine invite accept withdraw“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
+      "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
+      "required_clients": [
+        "mcp_inspector",
+        "claude_custom_connector"
+      ],
+      "required_surfaces": [
+        "web",
+        "desktop",
+        "mobile"
+      ]
+    },
+    {
+      "tool_name": "cv_turnier_12_play",
+      "happy_path_prompt": "Führe „Comvenio: Turniere – turnier play games standings claim release set sheet create sheet entry sheet list“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
+      "permission_denied_prompt": "Prüfe „Comvenio: Turniere – turnier play games standings claim release set sheet create sheet entry sheet list“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
       "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
       "required_clients": [
         "mcp_inspector",

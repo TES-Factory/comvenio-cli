@@ -98,6 +98,8 @@ const CONTENT: Record<string, { fields: readonly string[]; why: string }> = {
   "cai.turnier.07.games": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (meeting-tournament/preview.ts)" },
   "cai.turnier.08.result": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (meeting-tournament/preview.ts)" },
   "cai.turnier.09.evaluate": { fields: [".rows[].note", ".tournament.notes", ".preview.summary"], why: "notes entered by the tournament leaders, the fixed word zurückgezogen of app/v2/service.py, and the connector's fixed sentence of the confirmation preview (meeting-tournament/preview.ts)" },
+  "cai.turnier.11.registration": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (meeting-tournament/preview.ts)" },
+  "cai.turnier.12.play": { fields: [".entries[].note", ".scoresheets[].entries[].note", ".rows[].note", ".preview.summary"], why: "notes entered at the table, the fixed word zurückgezogen of app/v2/service.py, and the connector's fixed sentence of the confirmation preview (meeting-tournament/preview.ts)" },
   "cai.turnier.10.scoresheet": { fields: [".entries[].note", ".scoresheets[].entries[].note", ".preview.summary"], why: "notes entered by the tournament leaders, the fixed word zurückgezogen of app/v2/service.py, and the connector's fixed sentence of the confirmation preview (meeting-tournament/preview.ts)" },
 };
 
