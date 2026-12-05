@@ -256,10 +256,16 @@ describe("connector customer errors (01-fehlermodell)", () => {
     expect(reason("VALIDATION_FAILED", "result_invalid (games_per_match: 4, t2_reason: wins_sum)")).toBe("Die Siege beider Teams müssen zusammen 4 ergeben.");
     expect(reason("VALIDATION_FAILED", "result_invalid (wins: 3, min_points: 45, max_points: 59, t2_reason: points_range)")).toBe("Mit 3 Siegen sind 45 bis 59 Punkte möglich.");
     expect(reason("VALIDATION_FAILED", "raise_exceeds_target (needed: 2)")).toBe("Überreizt: Es fehlen nur noch 2 Punkte. Für den Gegner als Strafe (kind: penalty) buchen.");
-    expect(reason("CONFLICT", "tournament_status_invalid (t2_status: draft)")).toBe("Im Status „Entwurf“ ist das nicht möglich.");
+    expect(reason("CONFLICT", "tournament_status_invalid (t2_status: draft)")).toBe("Im Status „Entwurf“ ist das nicht möglich. Zuerst die Anmeldung öffnen (operation: open).");
+    expect(reason("VALIDATION_FAILED", "result_invalid (wins: 2, min_points: 30, max_points: 30, t2_reason: points_range)")).toBe("Mit 2 Siegen sind genau 30 Punkte möglich.");
     expect(reason("CONFLICT", "settings_locked (t2_status: running, t2_setting: games_per_match)")).toBe("Die Einstellung games_per_match lässt sich im Status „läuft“ nicht mehr ändern.");
     expect(reason("CONFLICT", "round_limit_reached (round_count: 3)")).toBe("Alle 3 Durchgänge sind gespielt; jetzt abschließen (finish).");
     expect(reason("VALIDATION_FAILED", "pairings_invalid (missing: 1, unknown: 0, t2_reason: entries_mismatch)")).toBe("Die Paarungen passen nicht zu den Teams: 1 fehlen, 0 sind unbekannt.");
+    // Saalbetrieb: the start numbers the leaders hold in their hands.
+    expect(reason("VALIDATION_FAILED", "pairings_invalid (start_no: 2, t2_reason: entry_twice)")).toBe("Startnummer 2 steht doppelt in den Paarungen.");
+    expect(reason("VALIDATION_FAILED", "pairings_invalid (missing: 3, unknown: 0, t2_reason: entries_mismatch, missing_start_nos: 3,4,5)"))
+      .toBe("Die Paarungen passen nicht zu den Teams: 3 fehlen, 0 sind unbekannt. Es fehlen die Startnummern 3, 4, 5.");
+    expect(reason("VALIDATION_FAILED", "pairings_invalid (start_no: 99, t2_reason: start_no_unknown)")).toBe("Startnummer 99 gehört zu keinem angemeldeten Team.");
     // Unknown words, names, unreviewed fields: nothing of it reaches the customer.
     for (const detail of [
       "tournament_status_invalid (t2_status: Verein B)",
@@ -267,6 +273,7 @@ describe("connector customer errors (01-fehlermodell)", () => {
       "round_not_complete (round: zwei)",
       "round_not_complete (round: 2, field: Max)",
       "settings_invalid (t2_setting: Verein_B)",
+      "pairings_invalid (t2_reason: entries_mismatch, missing_start_nos: 3,Max)",
       "t2_unknown_code (round: 2)",
     ]) {
       const result = answer("CONFLICT", detail);

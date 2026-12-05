@@ -203,8 +203,10 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
   ]),
   "cai.turnier.06.pairings": action("cai.turnier.06.pairings", "tournament", "turnier pairings", [tournamentWrite("set", "POST", "/v2/tournaments/{tournament_id}/rounds/{round}/pairings")]),
   "cai.turnier.07.games": action("cai.turnier.07.games", "tournament", "turnier games", [tournamentRead("list", "/v2/tournaments/{tournament_id}/games")]),
-  "cai.turnier.08.result": action("cai.turnier.08.result", "tournament", "turnier result set|confirm", [
+  "cai.turnier.08.result": action("cai.turnier.08.result", "tournament", "turnier result set|confirm|table_set|table_confirm", [
     tournamentWrite("set", "PUT", "/v2/games/{game_id}/result", "tournament_results"), tournamentWrite("confirm", "POST", "/v2/games/{game_id}/confirm", "tournament_results"),
+    tournamentWrite("table_set", "PUT", "/v2/tournaments/{tournament_id}/tables/{table_no}/result", "tournament_results"),
+    tournamentWrite("table_confirm", "POST", "/v2/tournaments/{tournament_id}/tables/{table_no}/confirm", "tournament_results"),
   ]),
   "cai.turnier.09.evaluate": action("cai.turnier.09.evaluate", "tournament", "turnier evaluate standings|summary", [
     tournamentRead("standings", "/v2/tournaments/{tournament_id}/standings"), tournamentRead("summary", "/v2/tournaments/{tournament_id}/summary"),

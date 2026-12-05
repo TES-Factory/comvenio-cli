@@ -149,7 +149,7 @@ const oGame = z.object({
 const oTournament = {
   id: uuid, club_id: uuid, title: oStr, sport: oStr, format: oStr, status: oStr, allowed_next: z.array(oStr).max(10), settings: oSettings,
   series_id: uuid.nullable(), starts_at: oStr.nullable(), venue: oStr.nullable(), notes: oText.nullable(), is_public: z.boolean(),
-  current_round: oInt, version: oInt, created_at: oStr.nullable(), round: oInt,
+  current_round: oInt, version: oInt, created_at: oStr.nullable(), round: oInt, pairings_missing: z.boolean(),
 } as const;
 const oTournamentObject = z.object(oTournament).partial().strip();
 const oPreview = {
@@ -194,7 +194,7 @@ const turnierOutputs = {
   "cai.turnier.04.entries": { id: uuid, start_no: oInt, name: oStr, kind: oStr, status: oStr, members: oEntry.shape.members, entries: z.array(oEntry).max(500) },
   "cai.turnier.05.control": oTournament,
   "cai.turnier.06.pairings": { round: oRound, games: z.array(oGame).max(300) },
-  "cai.turnier.07.games": { tournament_id: uuid, current_round: oInt, games: z.array(oGame).max(3000) },
+  "cai.turnier.07.games": { tournament_id: uuid, current_round: oInt, pairings_missing: z.boolean(), games: z.array(oGame).max(3000) },
   "cai.turnier.08.result": oGame.shape,
   "cai.turnier.09.evaluate": {
     tournament_id: uuid, status: oStr, ranking: z.array(oStr).max(10), rows: z.array(oRow).max(500),
@@ -240,12 +240,18 @@ const turnierSchemas = {
   ])),
   "cai.turnier.06.pairings": tcontract(turnierOutputs["cai.turnier.06.pairings"], single({
     ...turnierTournament, round: z.number().int().min(1).max(20),
-    pairings: z.array(z.object({ home_entry_id: uuid, away_entry_id: uuid.nullable().optional() }).strict()).min(1).max(200),
+    // Each table by entry ids or by start numbers (the lots drawn in the hall); no away side = bye.
+    pairings: z.array(z.union([
+      z.object({ home_entry_id: uuid, away_entry_id: uuid.nullable().optional() }).strict(),
+      z.object({ home_start_no: z.number().int().min(1).max(9999), away_start_no: z.number().int().min(1).max(9999).nullable().optional() }).strict(),
+    ])).min(1).max(200),
   })),
   "cai.turnier.07.games": tcontract(turnierOutputs["cai.turnier.07.games"], single({ ...turnierTournament, round: z.number().int().min(1).max(20).optional() })),
   "cai.turnier.08.result": tcontract(turnierOutputs["cai.turnier.08.result"], union([
     grouped("set", { game_id: uuid, home: turnierSide, away: turnierSide, confirm: z.boolean().default(false) }),
     grouped("confirm", { game_id: uuid }),
+    grouped("table_set", { ...turnierTournament, table_no: z.number().int().min(1).max(500), round: z.number().int().min(1).max(20).optional(), home: turnierSide, away: turnierSide, confirm: z.boolean().default(false) }),
+    grouped("table_confirm", { ...turnierTournament, table_no: z.number().int().min(1).max(500), round: z.number().int().min(1).max(20).optional() }),
   ])),
   "cai.turnier.09.evaluate": tcontract(turnierOutputs["cai.turnier.09.evaluate"], union([grouped("standings", turnierTournament), grouped("summary", turnierTournament)])),
   "cai.turnier.10.scoresheet": tcontract(turnierOutputs["cai.turnier.10.scoresheet"], union([
