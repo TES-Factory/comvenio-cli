@@ -3,7 +3,8 @@
 // Runs: (none) 2024+2025 · 2026 · saison · korrektur · abteilungen · invest · export <jahr> · bereich-als-sicht
 // State, log and audit exports live in FINANCE_SIM_DIR (default scripts/finance-sim/, not versioned);
 // the report of the run bereich-als-sicht lies in scripts/finance-sim/berichte/ (bereich-als-sicht-05 §4.3).
-// Only the Comvenio club — `comvenio whoami` must name 0ec34e70-999a-47c4-a1b1-bdb293110fa5.
+// Only the Comvenio club — `comvenio whoami` must name 0ec34e70-999a-47c4-a1b1-bdb293110fa5 (PROD)
+// or, with COMVENIO_CLI_PROFILE=dev and FINANCE_SIM_DEPARTMENT, 57eb2f95-238c-4f3f-a932-aa8e20959510 (DEV).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -53,7 +54,9 @@ async function step<T>(key: string, fn: () => T): Promise<T> {
 }
 
 // ── Stammdaten ──────────────────────────────────────────────────────────
-const DEFAULT_DEPARTMENT = "9b66e0e9-2ed9-4d2b-80ab-b38a779aea7a"; // "Verein"
+// Department "Verein" of the Comvenio club; on DEV it has another id (FINANCE_SIM_DEPARTMENT).
+const DEFAULT_DEPARTMENT = process.env.FINANCE_SIM_DEPARTMENT ?? "9b66e0e9-2ed9-4d2b-80ab-b38a779aea7a";
+const COMVENIO_CLUBS = new Set(["0ec34e70-999a-47c4-a1b1-bdb293110fa5", "57eb2f95-238c-4f3f-a932-aa8e20959510"]);
 const YEARS = [2024, 2025] as const;
 const PREFIX = "[Finanz-Simulation]";
 
@@ -111,6 +114,10 @@ const EVENTS: Record<string, (y: number) => object> = {
 
 // ── Ablauf ──────────────────────────────────────────────────────────────
 async function main() {
+  // Club restriction: refuse to write anywhere but in the Comvenio club.
+  const who = cli(["whoami", "--json"]);
+  const club = JSON.stringify(who).match(/"club_?[iI]d":"([0-9a-f-]{36})"/)?.[1];
+  if (!club || !COMVENIO_CLUBS.has(club)) throw new Error(`Angemeldet ist nicht der Comvenio-Verein (${club ?? "unbekannt"}) — Abbruch.`);
   // Verfahrensdokumentation (GoBD) — once, first.
   await step("procedure_doc", () => fin("procedure-doc", "save", { data: {
     base_version_no: 0,
