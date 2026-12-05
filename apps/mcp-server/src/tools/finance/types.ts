@@ -30,6 +30,9 @@ export const K14_FINANCE_ACTION_IDS = [
   "cai.finance.38.entry_detail",
   // bereich-als-sicht-04: Zeitraum einer Abteilung, Sicht, Rahmen je Fenster, Posten im Fenster.
   "cai.finance.39.budget_period",
+  // Datenhoheit Stufe 2 (R-06, D-08): status, own device key, own grant and unlock —
+  // the CLI unlocks before each finance command with its paired device key.
+  "cai.finance.40.crypto",
 ] as const;
 
 export type K14ActionId = (typeof K14_FINANCE_ACTION_IDS)[number];

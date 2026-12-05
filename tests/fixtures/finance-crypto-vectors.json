@@ -1,0 +1,17 @@
+{
+ "club_id": "57eb2f95-238c-4f3f-a932-aa8e20959510",
+ "club_sk_pkcs8": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgz6gb8rfZXhH7cEiT2iwIrOJrCEXxhoSfQ-Kih6o7WtqhRANCAAS5Xkxv0AeZrCND2qfu7hYfjquEGc2_dP1AiYNyWYOOoQLzWpK7XS1XKYwM0wYQpKWwlFEAawJjLVFA1ysmTDUv",
+ "club_pk": "BLleTG_QB5msI0Pap-7uFh-Oq4QZzb90_UCJg3JZg46hAvNakrtdLVcpjAzTBhCkpbCUUQBrAmMtUUDXKyZMNS8",
+ "dek": "ka65FB65IcNeegww7yuB5fE5nsY34G57KI8586EIZxs",
+ "check_value": "AS-5QQSa-PqnQEQaBPutUCWFWxtcsxJJW9CHDVwolPd2XhM3mnP3NYY8wEHCUF8",
+ "sym_amount": "AboMV8bfNoC1eVWs5V4OuWbIdEZjiwClpP17GS37C77gCA",
+ "sealed_amount": "AgTua7KIe0xiYhzhzHCB2FXiHLVtRtA_5IAa4Q__KngPvxDURTraRPLoQRNTofU_E7eebU40-tKWM-g5wJ_vzWkE-IOHjH2IW-pJ1Ow0g-7f_qui1TFkKbL0QsrIbRSoS_31",
+ "hkdf_ikm": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE",
+ "hkdf_salt": "AgICAgICAgICAgICAgICAg",
+ "hkdf_info": "fin-grant-passkey-v1",
+ "hkdf_out": "uH1bQ9V62_wq9a18Irr8KAJfHFp8dxR-FsAdGPd38MQ",
+ "hkdf_nosalt_out": "KAvgPMahR118M_dK70VVafl35AfInJ1d-WT-HQmd38w",
+ "device_id": "0b7c2f7e-1111-4a2b-9c3d-222233334444",
+ "device_sk_pkcs8": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQguW--nBDVcb0hffpgsiqcc6YIN1GHHoqo8-Cz9JjseyWhRANCAASflp__TNffJPLH6JVfbK_mUVp6tdiIKs3LLMb85R20IPrWZktrChCrwkY-lxjfbcpkIfr2r9jZXEBv2Q3TGGpW",
+ "member_copy": "AgQiDPf9-t4yWdXANYnY5jpMRWyzg6ONSuE_9Kz6QA2JZUCS84VoySmrdgFsLTGP84SE_29bV-U_htQ12wXyo0R8LHF96S534BpBVOvmpFsHsbx-QORIJsyXlVhQ5hRPxvxlz4Y-tLOP7peU5F-EhQ"
+}

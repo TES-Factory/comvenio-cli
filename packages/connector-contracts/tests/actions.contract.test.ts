@@ -195,6 +195,7 @@ describe("Comvenio connector inventory contract", () => {
 
     // +1 budget-organigramm-04 (cai.finance.36.budget_organigram), +1 budget-saison-03 (cai.finance.37.budget_season), +1 buchhaltung-13-04 (cai.finance.38.entry_detail),
     // +1 bereich-als-sicht-04 (cai.finance.39.budget_period),
+    // +1 Datenhoheit Stufe 2: device key and unlock of the CLI (cai.finance.40.crypto),
     // +2 mannschaftstermine-05 over OAuth (cai.teams.30.termin_list, cai.teams.31.termin_create),
     // +2 Wochenvorschau over OAuth (cai.club.11.weekly_preview_create, cai.club.12.weekly_preview_list),
     // +2 forum read access (cai.club.13.forum_board_list, cai.club.14.forum_thread_list),
@@ -208,8 +209,8 @@ describe("Comvenio connector inventory contract", () => {
     // +1 chronicle backfill for platform admins (task ee9703ef, cai.chronicle.01.backfill),
     // +4 header of the own public profile (task a9cc471d, cai.profile.01..04),
     // +10 Turnier-Kern v2 with Preiswatten (cai.turnier.01..10, /v2 of the tournament-service).
-    expect(directActionIds).toHaveLength(418);
-    expect(new Set(directActionIds).size).toBe(418);
+    expect(directActionIds).toHaveLength(419);
+    expect(new Set(directActionIds).size).toBe(419);
     expect(additiveActionIds).toEqual([
       // Chronicle backfill (user-service, task ee9703ef): no legacy command; MasterAdmin only.
       "cai.chronicle.01.backfill",
@@ -295,6 +296,7 @@ describe("Comvenio connector inventory contract", () => {
       "cai.finance.37.budget_season",
       "cai.finance.38.entry_detail",
       "cai.finance.39.budget_period",
+      "cai.finance.40.crypto",
       // Kein Legacy-Gegenstueck: Der Weg vom Vorschau-Datensatz zum Bild
       // entstand erst, als ein entferntes Modell die Homepage bauen sollte.
       "cai.homepage.04.screenshot",
@@ -373,8 +375,8 @@ describe("Comvenio connector inventory contract", () => {
     expect(Object.keys(definitions).sort()).toEqual([...directActionIds].sort());
     expect(Object.keys(schemas).sort()).toEqual([...directActionIds].sort());
     expect(summary).toMatchObject({
-      discovered_actions: 418,
-      published_domain_actions: 416,
+      discovered_actions: 419,
+      published_domain_actions: 417,
       blocked_action_ids: [
         "cai.club.01.info",
         "cai.role.15.effective",
