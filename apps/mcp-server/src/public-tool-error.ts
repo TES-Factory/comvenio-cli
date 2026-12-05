@@ -146,6 +146,7 @@ const V2_WORDS: Readonly<Record<string, ReadonlySet<string>>> = {
   t2_reason: new Set([
     "shape", "wins_sum", "points_range", "side", "kind", "game_min_2", "penalty_range", "correction_range",
     "entry_twice", "entries_mismatch", "bye_count", "name_missing", "start_no_unknown",
+    "display_name", "team_name", "as", "settings", "solo_unknown",
   ]),
   t2_setting: new Set([
     "round_count", "games_per_match", "target_points", "tense_at", "draw", "bye_result", "ranking", "penalty_rule_break",
@@ -197,6 +198,7 @@ const V2_SENTENCES: Readonly<Record<string, (x: V2Extras) => string | null>> = {
     entries_mismatch: `Die Paarungen passen nicht zu den Teams: ${x.missing ?? "?"} ${x.missing === "1" ? "fehlt" : "fehlen"}, ${x.unknown ?? "?"} ${x.unknown === "1" ? "ist" : "sind"} unbekannt.`
       + (x.missing_start_nos ? ` Es fehlen die Startnummern ${x.missing_start_nos.split(",").join(", ")}.` : ""),
     start_no_unknown: `Startnummer ${x.start_no ?? "?"} gehört zu keinem angemeldeten Team.`,
+    solo_unknown: "Ein Einzelspieler der Paarung ist nicht (mehr) offen; die offene Liste zeigt die Operation list.",
     bye_count: `Freilose: ${x.byes ?? "?"}; erlaubt ist genau eines bei ungerader Teamzahl, sonst keines.`,
   } as Record<string, string>)[x.t2_reason ?? ""] ?? "Die Paarungen sind ungültig.",
   settings_invalid: (x) => `Die Einstellung ${x.t2_setting ?? "settings"} ist ungültig.`,
@@ -209,6 +211,18 @@ const V2_SENTENCES: Readonly<Record<string, (x: V2Extras) => string | null>> = {
   game_result_missing: () => "Zum Bestätigen fehlt noch ein eingetragenes Ergebnis.",
   game_already_confirmed: () => "Das Ergebnis ist schon bestätigt; nur noch Korrekturen am Punktezettel sind möglich.",
   partien_complete: (x) => `Alle ${x.games_per_match ?? "?"} Partien dieser Begegnung haben schon einen Punktezettel.`,
+  // Self-registration (app/v2/registration.py)
+  registration_closed: () => "Die Anmeldung ist geschlossen: ausgeschaltet, Anmeldeschluss vorbei oder das Turnier läuft schon.",
+  already_registered: () => "Du bist für dieses Turnier schon angemeldet; deine Anmeldung zeigt die Operation mine.",
+  invite_invalid: () => "Dieser Einladungslink gilt nicht mehr: schon benutzt, abgelaufen oder unbekannt. Der Kapitän kann einen neuen erzeugen (invite).",
+  invite_own_team: () => "Das ist der Einladungslink deines eigenen Teams; annehmen muss ihn dein Partner.",
+  team_complete: () => "Dein Team ist schon vollständig; ein neuer Einladungslink ist nicht nötig.",
+  registration_invalid: (x) => ({
+    display_name: "Der Name für die Anmeldung fehlt oder ist zu lang (höchstens 120 Zeichen).",
+    team_name: "Der Teamname fehlt oder ist zu lang.",
+    as: "Anmelden geht als team oder als solo.",
+    settings: "Die Einstellungen der Anmeldung sind ungültig (max_entries 2–500, partner_mode draw oder organizer).",
+  } as Record<string, string>)[x.t2_reason ?? ""] ?? "Die Anmeldung ist ungültig.",
   table_claimed: (x) => `Tisch ${x.table_no ?? "?"} ist gesperrt: Dort schreibt schon jemand anderes. Freigeben kann nur er selbst (release) oder die Turnierleitung.`,
   partie_exists: (x) => `Für Partie ${x.partie_no ?? "?"} gibt es schon einen Punktezettel.`,
   preset_unknown: () => "Unbekannte Voreinstellung; erlaubt: preiswatten, preiswatten_11, watten_abend_6.",
