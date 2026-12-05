@@ -1,3 +1,4 @@
+import { recordTiming } from "./http/request-timing.ts";
 import type { HttpsUrl, OAuthEnvironment } from "@comvenio/auth";
 import {
   parseConnectorReleaseScope,
@@ -421,6 +422,7 @@ function runtimeServerFactory(
     const actor = context.request.club_id && context.backend_actor_token
       ? { context: context.request, backend_actor_token: context.backend_actor_token }
       : null;
+    const agentsStarted = Date.now();
     // Both lookups are independent: run them side by side instead of one after the other.
     const [releasedAgentCapabilities, releasedAgentFunctions] = await Promise.all([
       exposesClubAgent && actor && context.request.scopes.includes("club.read")
@@ -433,6 +435,8 @@ function runtimeServerFactory(
         ? agentCapabilities.resolveFunctions(actor)
         : Promise.resolve([]),
     ]);
+    recordTiming(context, "agents", Date.now() - agentsStarted);
+    const buildStarted = Date.now();
     const server = createRuntimeServer({
       environment: config.environment,
       api_base_url: config.api_base_url,
@@ -444,6 +448,7 @@ function runtimeServerFactory(
       release_scope: config.release_scope,
       job_files: jobFiles,
     });
+    recordTiming(context, "build", Date.now() - buildStarted);
     return server;
   };
 }

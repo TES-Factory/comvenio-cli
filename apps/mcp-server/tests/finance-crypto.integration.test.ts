@@ -158,7 +158,7 @@ describe("cai.finance.40.crypto — the club secret goes only to the finance-ser
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
     });
     await response.text();
-    expect(response.headers.get("server-timing")).toMatch(/^ctx;dur=\d+, factory;dur=\d+$/);
+    expect(response.headers.get("server-timing")).toMatch(/^ctx;dur=\d+, factory;dur=\d+(, [a-z]+;dur=\d+)*$/);
   });
 
   test("unlock sends the secret only in the body to the finance-service and stores nothing", async () => {

@@ -16,6 +16,7 @@ import {
 import type { ProviderId, UUID } from "@comvenio/connector-contracts";
 
 import { StatelessTransportContextFactory } from "./context.ts";
+import { timingsOf } from "./request-timing.ts";
 import { jsonRpcErrorBody, runtimeError, toHttpError } from "./errors.ts";
 import { HealthReadinessProbe } from "./health.ts";
 import { createSafeTelemetryRecord } from "./telemetry.ts";
@@ -468,7 +469,8 @@ export class McpHttpServer {
       // Durations only, no content (W3C Server-Timing): where a slow call spends its time.
       response.setHeader(
         "server-timing",
-        `ctx;dur=${factoryStarted - contextStarted}, factory;dur=${Date.now() - factoryStarted}`,
+        [`ctx;dur=${factoryStarted - contextStarted}`, `factory;dur=${Date.now() - factoryStarted}`,
+          ...timingsOf(context).map(([name, ms]) => `${name};dur=${ms}`)].join(", "),
       );
       transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
