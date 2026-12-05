@@ -393,8 +393,9 @@ async function simulateYear(year: number, accounts: { bank: string; cash: string
           return fin("plan-period", "position_create", { plan_id: planId, data: rest }).id;
         }
       }
-      // A copy from next_period: link it to this year's event (the copy points at last year's).
-      if (p.event) soft(`pos_${p.key}_${year}_event`, "finanzen", () => fin("plan-period", "position_update", { plan_id: planId, position_id: copy.id, data: { context_type: "EVENT", context_id: events[p.event!] } }) && true);
+      // A copy from next_period keeps context_type EVENT but no context_id: link it to
+      // this year's event (the spawned CLI call runs synchronously inside soft).
+      if (p.event) void soft(`pos_${p.key}_${year}_event`, "finanzen", () => act("cai.finance.11.position_update", { position_id: copy.id, changes: { context_type: "EVENT", context_id: events[p.event!] } }) && true);
       return copy.id;
     });
   }
