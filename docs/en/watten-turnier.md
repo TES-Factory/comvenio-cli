@@ -34,8 +34,10 @@ Optionally a table records every game digitally (scoresheet), and the match resu
 1. Open and start: `cai.turnier.05.control` with `operation: open`, then `start`. Start draws round 1
    and numbers the tables.
 2. See the matches: `cai.turnier.07.games` (optionally with `round`).
-3. Enter a result: `cai.turnier.08.result` with `operation: set`, wins and points per team; with
-   `confirm: true` it is confirmed at once, otherwise later with `operation: confirm`.
+3. Enter a result, easiest by table as on the slip: `cai.turnier.08.result` with `operation: table_set`,
+   `tournament_id`, `table_no`, wins and points per team (current round, another with `round`); with
+   `confirm: true` it is confirmed at once, otherwise later with `operation: table_confirm`. By match id:
+   `set` and `confirm`.
 4. When every match is confirmed: `cai.turnier.05.control` with `operation: next_round`.
 5. After the last round: `operation: finish` writes placements and prizes; it needs a confirmation.
 
@@ -45,8 +47,10 @@ The setting `draw` decides how each round is drawn:
 
 - `random_avoid_repeat` (default): random, two teams meet at most once where possible.
 - `random`: each round is drawn on its own; repeats are allowed.
-- `manual`: lots are drawn in the hall and entered with `cai.turnier.06.pairings`. Every team appears
-  exactly once; with an odd number exactly one bye.
+- `manual`: lots are drawn in the hall and entered with `cai.turnier.06.pairings`, per table by start
+  number (`home_start_no`, `away_start_no`; no opponent = bye). Every team appears exactly once; with an
+  odd number exactly one bye. While lots are missing, `start`, `next_round` and `cai.turnier.07.games`
+  report `pairings_missing: true`. A wrong list names the start number drawn twice or missing.
 
 ### Record a game (scoresheet)
 
@@ -61,9 +65,11 @@ A sheet without `game_id` is a free game, for example at the regulars' table.
 ## Examples
 
 ```bash
-comvenio action call cai.turnier.03.tournament --input '{"club_id":"<club-id>","operation":"create","title":"Preiswatten January","preset":"preiswatten","settings":{"prizes":[200,120,80]}}'
-comvenio action call cai.turnier.08.result --input '{"club_id":"<club-id>","operation":"set","game_id":"<game-id>","home":{"wins":3,"points":52},"away":{"wins":1,"points":34},"confirm":true}'
-comvenio action call cai.turnier.09.evaluate --input '{"club_id":"<club-id>","operation":"standings","tournament_id":"<tournament-id>"}'
+comvenio action call cai.turnier.03.tournament --input '{"operation":"create","title":"Preiswatten January","preset":"preiswatten","settings":{"prizes":[200,120,80]}}'
+comvenio action call cai.turnier.08.result --input '{"operation":"set","game_id":"<game-id>","home":{"wins":3,"points":52},"away":{"wins":1,"points":34},"confirm":true}'
+comvenio action call cai.turnier.06.pairings --input '{"tournament_id":"<tournament-id>","round":1,"pairings":[{"home_start_no":5,"away_start_no":1},{"home_start_no":2,"away_start_no":4},{"home_start_no":3}]}'
+comvenio action call cai.turnier.08.result --input '{"operation":"table_set","tournament_id":"<tournament-id>","table_no":2,"home":{"wins":2,"points":51},"away":{"wins":2,"points":48},"confirm":true}'
+comvenio action call cai.turnier.09.evaluate --input '{"operation":"standings","tournament_id":"<tournament-id>"}'
 ```
 
 ## Concepts and how they connect
@@ -144,7 +150,7 @@ The web app guide follows as soon as interface specifications with code anchors 
 - `cai.turnier.05.control` — open, draft, start, next_round, finish, cancel, reset (change, change with confirmation) · Scopes: `event.write`
 - `cai.turnier.06.pairings` — set (change) · Scopes: `event.write`
 - `cai.turnier.07.games` — list (read) · Scopes: `event.read`
-- `cai.turnier.08.result` — set, confirm (change) · Scopes: `event.write`
+- `cai.turnier.08.result` — set, confirm, table_set, table_confirm (change) · Scopes: `event.write`
 - `cai.turnier.09.evaluate` — standings, summary (read) · Scopes: `event.read`
 - `cai.turnier.10.scoresheet` — create, show, entry, list (change, read) · Scopes: `event.write`, `event.read`
 <!-- /gen:docs -->

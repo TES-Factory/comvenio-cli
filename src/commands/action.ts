@@ -7,6 +7,7 @@ import { PublicCliError } from "../errors.ts";
 import { output, renderTable } from "../format.ts";
 import {
   CliConnectorClient,
+  ConnectorClientError,
   connectorActionToolName,
   connectorToolActionId,
 } from "../mcp/client.ts";
@@ -19,6 +20,7 @@ import {
 } from "./action-file-upload.ts";
 import { formatActionDescription, formatCallText, inputVariants, saveScreenshots } from "./action-output.ts";
 import { withFeedbackClient } from "./feedback-client.ts";
+import { findTool, forgetTools } from "./tool-cache.ts";
 import { INPUT_OPTION_HELP, readInputObject } from "../util/input.ts";
 
 type Options = {
@@ -138,6 +140,8 @@ export function registerActionCommands(cli: CAC): void {
         await uploadFile(actionId, options);
         return;
       }
+      // A wrong input (not an object, a club_id) fails before the sign-in is even read (AK-3).
+      const callInput = verb === "call" && actionId ? withFeedbackClient(actionId, parseInput(options)) : undefined;
       const client = await connector();
       if (verb === "list") {
         const actions = (await client.listTools())
@@ -163,28 +167,38 @@ export function registerActionCommands(cli: CAC): void {
         if (!actionId) {
           throw new Error("action call benötigt eine kanonische Action-ID.");
         }
-        const input = withFeedbackClient(actionId, parseInput(options));
-        const tools = await client.listTools();
+        const input = callInput!;
         const toolName = connectorActionToolName(actionId);
-        const tool = tools.find((entry) => entry.name === toolName);
-        if (!tool) {
-          throw new PublicCliError(
-            "ACTION_NOT_LISTED",
-            "Diese Action ist im aktuellen OAuth-, Vereins- und Rechtekontext nicht freigegeben.",
-          );
-        }
-        const annotations = tool.annotations !== null && typeof tool.annotations === "object"
-          ? tool.annotations as Record<string, unknown>
-          : {};
-        const readOnly = annotations.readOnlyHint === true;
-        const idempotencyKey = readOnly
+        const state = await loadState();
+        const cacheKey = { endpoint: state.oauth?.resource ?? "", token: state.connectorToken };
+        const notListed = () => new PublicCliError(
+          "ACTION_NOT_LISTED",
+          "Diese Action ist im aktuellen OAuth-, Vereins- und Rechtekontext nicht freigegeben.",
+        );
+        const found = await findTool(client, toolName, cacheKey);
+        if (!found.tool) throw notListed();
+        const idempotencyKey = found.tool.read_only
           ? undefined
           : options.idempotencyKey ?? randomUUID();
-        const answer = await client.callActionWithImages({
-          action_id: actionId,
-          input,
-          ...(idempotencyKey ? { idempotency_key: idempotencyKey } : {}),
-        });
+        let answer: Awaited<ReturnType<typeof client.callActionWithImages>>;
+        try {
+          answer = await client.callActionWithImages({
+            action_id: actionId,
+            input,
+            ...(idempotencyKey ? { idempotency_key: idempotencyKey } : {}),
+          });
+        } catch (error) {
+          // A coded answer is the action's own refusal: the hint was right. Anything else after
+          // a cached hint may mean the action is no longer listed — check the live list once.
+          const coded = error instanceof ConnectorClientError
+            && error.details !== null && typeof error.details === "object"
+            && typeof (error.details as Record<string, unknown>).code === "string";
+          if (found.cached && !coded) {
+            await forgetTools();
+            if (!(await findTool(client, toolName, cacheKey)).tool) throw notListed();
+          }
+          throw error;
+        }
         const result = saveScreenshots(answer.result, answer.images, {
           cwd: process.cwd(),
           ...(options.screenshots ? { dir: options.screenshots } : {}),

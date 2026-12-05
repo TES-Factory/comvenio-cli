@@ -3160,9 +3160,15 @@ describe("K9 meeting and tournament tenant/RBAC isolation", () => {
     });
     await run("cai.turnier.07.games", { tournament_id: tournamentId, round: 2 });
     const result = await run("cai.turnier.08.result", { operation: "set", game_id: gameId, home: { wins: 3, points: 52 }, away: { wins: 1, points: 34 } });
+    await run("cai.turnier.08.result", { operation: "table_set", tournament_id: tournamentId, table_no: 3, home: { wins: 3, points: 52 }, away: { wins: 1, points: 34 }, confirm: true });
+    await run("cai.turnier.08.result", { operation: "table_confirm", tournament_id: tournamentId, table_no: 3, round: 1 });
+    await run("cai.turnier.06.pairings", { tournament_id: tournamentId, round: 1, pairings: [{ home_start_no: 5, away_start_no: 1 }, { home_start_no: 3 }] });
     expect(seen).toEqual([
       `GET /v2/tournaments/${tournamentId}/games {"club_id":"${clubId}","round":"2"}`,
       `PUT /v2/games/${gameId}/result {"club_id":"${clubId}"}`,
+      `PUT /v2/tournaments/${tournamentId}/tables/3/result {"club_id":"${clubId}"}`,
+      `POST /v2/tournaments/${tournamentId}/tables/3/confirm {"club_id":"${clubId}","round":"1"}`,
+      `POST /v2/tournaments/${tournamentId}/rounds/1/pairings {"club_id":"${clubId}"}`,
     ]);
     expect(result.result).toMatchObject({ id: gameId, status: "entered", result: { home: { wins: 3, points: 52 } } });
     expect(result.result).not.toHaveProperty("secret_hint");

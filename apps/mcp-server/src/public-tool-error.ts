@@ -136,7 +136,7 @@ const V2_WORDS: Readonly<Record<string, ReadonlySet<string>>> = {
   t2_status: new Set(["draft", "open", "running", "finished", "cancelled"]),
   t2_reason: new Set([
     "shape", "wins_sum", "points_range", "side", "kind", "game_min_2", "penalty_range", "correction_range",
-    "entry_twice", "entries_mismatch", "bye_count", "name_missing",
+    "entry_twice", "entries_mismatch", "bye_count", "name_missing", "start_no_unknown",
   ]),
   t2_setting: new Set([
     "round_count", "games_per_match", "target_points", "tense_at", "draw", "bye_result", "ranking", "penalty_rule_break",
@@ -144,10 +144,21 @@ const V2_WORDS: Readonly<Record<string, ReadonlySet<string>>> = {
     "bye_points_out_of_range", "ranking_not_distinct", "bye_result.wins", "bye_result.points",
   ]),
 };
+// Lists of start numbers, as app/v2/draw.py start_no_list writes them.
+const V2_LIST_FIELDS: Readonly<Record<string, RegExp>> = { missing_start_nos: /^[0-9]{1,4}(?:,[0-9]{1,4}){0,19}$/u };
 const STATUS_DE: Readonly<Record<string, string>> = { draft: "Entwurf", open: "Anmeldung offen", running: "läuft", finished: "abgeschlossen", cancelled: "abgesagt" };
 type V2Extras = Readonly<Record<string, string>>;
+// The next step from a status, so a refused step tells what to do instead.
+const STATUS_NEXT: Readonly<Record<string, string>> = {
+  draft: " Zuerst die Anmeldung öffnen (operation: open).",
+  open: " Erst starten (operation: start) oder zurück in den Entwurf (operation: draft).",
+  running: " Das Turnier läuft; ändern lässt es sich nur noch über Ergebnisse, Abschluss (finish) oder Zurücksetzen (reset).",
+  finished: " Das Turnier ist abgeschlossen; zum Üben mit operation: reset neu beginnen.",
+  cancelled: " Das Turnier ist abgesagt.",
+};
+
 const V2_SENTENCES: Readonly<Record<string, (x: V2Extras) => string | null>> = {
-  tournament_status_invalid: (x) => `Im Status „${STATUS_DE[x.t2_status ?? ""] ?? "?"}“ ist das nicht möglich.`,
+  tournament_status_invalid: (x) => `Im Status „${STATUS_DE[x.t2_status ?? ""] ?? "?"}“ ist das nicht möglich.${STATUS_NEXT[x.t2_status ?? ""] ?? ""}`,
   not_enough_entries: (x) => `Zu wenige Teams: ${x.have ?? "?"} von mindestens ${x.need ?? 2}.`,
   round_not_complete: (x) => `Durchgang ${x.round ?? "?"}: noch ${x.open_games ?? "?"} Begegnungen ohne bestätigtes Ergebnis.`,
   round_pairings_missing: (x) => `Für Durchgang ${x.round ?? "?"} fehlen die Paarungen (Auslosung manuell: pairings eintragen).`,
@@ -157,7 +168,10 @@ const V2_SENTENCES: Readonly<Record<string, (x: V2Extras) => string | null>> = {
   round_has_results: (x) => `Durchgang ${x.round ?? "?"} hat schon Ergebnisse; die Paarungen lassen sich nicht mehr ändern.`,
   result_invalid: (x) => {
     if (x.t2_reason === "wins_sum") return `Die Siege beider Teams müssen zusammen ${x.games_per_match ?? "?"} ergeben.`;
-    if (x.t2_reason === "points_range") return `Mit ${x.wins ?? "?"} Siegen sind ${x.min_points ?? "?"} bis ${x.max_points ?? "?"} Punkte möglich.`;
+    if (x.t2_reason === "points_range") {
+      if (x.min_points !== undefined && x.min_points === x.max_points) return `Mit ${x.wins ?? "?"} Siegen sind genau ${x.min_points} Punkte möglich.`;
+      return `Mit ${x.wins ?? "?"} Siegen sind ${x.min_points ?? "?"} bis ${x.max_points ?? "?"} Punkte möglich.`;
+    }
     return "Das Ergebnis braucht Siege und Punkte für beide Teams.";
   },
   raise_exceeds_target: (x) => `Überreizt: Es fehlen nur noch ${x.needed ?? "?"} Punkte. Für den Gegner als Strafe (kind: penalty) buchen.`,
@@ -167,8 +181,10 @@ const V2_SENTENCES: Readonly<Record<string, (x: V2Extras) => string | null>> = {
     correction_range: "Eine Korrektur darf nicht 0 sein und höchstens das Partieziel betragen.",
   } as Record<string, string>)[x.t2_reason ?? ""] ?? "Der Eintrag passt nicht zum Punktezettel.",
   pairings_invalid: (x) => ({
-    entry_twice: "Ein Team steht doppelt in den Paarungen.",
-    entries_mismatch: `Die Paarungen passen nicht zu den Teams: ${x.missing ?? "?"} fehlen, ${x.unknown ?? "?"} sind unbekannt.`,
+    entry_twice: x.start_no ? `Startnummer ${x.start_no} steht doppelt in den Paarungen.` : "Ein Team steht doppelt in den Paarungen.",
+    entries_mismatch: `Die Paarungen passen nicht zu den Teams: ${x.missing ?? "?"} fehlen, ${x.unknown ?? "?"} sind unbekannt.`
+      + (x.missing_start_nos ? ` Es fehlen die Startnummern ${x.missing_start_nos.split(",").join(", ")}.` : ""),
+    start_no_unknown: `Startnummer ${x.start_no ?? "?"} gehört zu keinem angemeldeten Team.`,
     bye_count: `Freilose: ${x.byes ?? "?"}; erlaubt ist genau eines bei ungerader Teamzahl, sonst keines.`,
   } as Record<string, string>)[x.t2_reason ?? ""] ?? "Die Paarungen sind ungültig.",
   settings_invalid: (x) => `Die Einstellung ${x.t2_setting ?? "settings"} ist ungültig.`,
@@ -201,6 +217,8 @@ function turnierDetail(detail: string): string | null {
     const value = part.slice(separator + 2);
     if (V2_INTEGER_FIELDS.has(field)) {
       if (!DETAIL_EXTRA_INTEGER.test(value) || !Number.isSafeInteger(Number(value))) return null;
+    } else if (V2_LIST_FIELDS[field]) {
+      if (!V2_LIST_FIELDS[field]!.test(value)) return null;
     } else if (!V2_WORDS[field]?.has(value)) return null;
     extras[field] = value;
   }
