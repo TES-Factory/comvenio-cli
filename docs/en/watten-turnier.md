@@ -18,6 +18,8 @@ Optionally a table records every game digitally (scoresheet), and the match resu
 - Sign in with `comvenio login`. Reading needs `event.read`; creating and running needs `event.write`.
 - A club role that may manage tournaments. Results and scoresheets may also be entered by anyone who
   may manage tournament results.
+- Players only need their own account: registering (`cai.turnier.11.registration`) and writing at
+  their own table (`cai.turnier.12.play`) need no club permission. Confirming stays with the leaders.
 
 ## Workflows
 
@@ -67,6 +69,27 @@ The setting `draw` decides how each round is drawn:
 4. When all games of the match are decided, the result is entered and the leaders confirm it.
 
 A sheet without `game_id` is a free game, for example at the regulars' table.
+
+### Registration by QR code
+
+The leaders open registration; the QR code on the notice leads to the tournament's registration
+page. Everyone registers with their own account.
+
+1. Set it up: `cai.turnier.11.registration` with `operation: configure`, for example `open: true`,
+   `max_entries: 40` (teams), `closes_at` and `partner_mode` (`draw` or `organizer`).
+2. As a team: `operation: register` with `as: team`, `display_name` and `team_name`. The answer shows
+   `invite_token` once; the partner accepts it with `operation: accept` and `token`. Only then is the
+   team confirmed.
+3. Alone: `operation: register` with `as: solo`. The leaders draw the open solos with
+   `operation: pair` (`seed`) or pair them by hand (`pairs`); with an odd number one stays open.
+4. Once the limit is reached, further registrations go on the waitlist. When a team withdraws
+   (`operation: withdraw`), the oldest waitlist registration moves up.
+5. `operation: status` shows the counts without names, `mine` one's own registration, `list`
+   (leaders) all registrations.
+
+On the day, a player of the match checks in at their own table with `cai.turnier.12.play` and
+`operation: claim`; from then on only they write: the result (`set`) or the sheets (`sheet_create`,
+`sheet_entry`). Watching (`games`, `standings`) is free.
 
 ## Examples
 
@@ -167,6 +190,8 @@ The web app guide follows as soon as interface specifications with code anchors 
 - `cai.turnier.08.result` — set, confirm, table_set, table_confirm, claim, release, table_claim, table_release (change) · Scopes: `event.write`
 - `cai.turnier.09.evaluate` — standings, summary (read) · Scopes: `event.read`
 - `cai.turnier.10.scoresheet` — create, show, entry, list (change, read) · Scopes: `event.write`, `event.read`
+- `cai.turnier.11.registration` — status, configure, list, pair, remove_solo, register, mine, invite, accept, withdraw (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
+- `cai.turnier.12.play` — games, standings, claim, release, set, sheet_create, sheet_entry, sheet_list (read, change) · Scopes: `event.read`, `event.write`
 <!-- /gen:docs -->
 
 ## Errors
