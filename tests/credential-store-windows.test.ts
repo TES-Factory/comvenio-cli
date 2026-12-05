@@ -63,3 +63,19 @@ test.skipIf(!onWindows)("writes, reads, deletes and deletes again without an err
   expect(powershellCredentialCommand("read", undefined, PROFILE)).toBe("");
   expect(powershellCredentialCommand("delete", undefined, PROFILE)).toBe("");
 }, 30_000); // seven powershell.exe starts, about one second each
+
+// Turnier-Testserie 2026-12-05: ten CLI processes at once failed with "WriteAllText … wird von
+// einem anderen Prozess verwendet". Writes now go through a temp file and a retried move.
+test.skipIf(!onWindows)("parallel writers and readers neither fail nor read a half-written file", async () => {
+  const { spawn } = await import("node:child_process");
+  const script = (n: number) =>
+    `import { powershellCredentialCommand as c } from ${JSON.stringify(join(import.meta.dir, "../src/oauth/credential-store.ts"))};` +
+    `const v = JSON.stringify({ accessToken: "a${n}".padEnd(64, "x"), refreshToken: "r", accessExpiresAt: ${n} });` +
+    `for (let i = 0; i < 3; i++) { c("write", v, ${JSON.stringify(PROFILE)}); const r = c("read", undefined, ${JSON.stringify(PROFILE)}); JSON.parse(r); }`;
+  const runs = Array.from({ length: 6 }, (_, n) => new Promise<number>((resolve) => {
+    const child = spawn(process.execPath, ["-e", script(n)], { env: { ...process.env, APPDATA: appData }, stdio: "ignore" });
+    child.on("close", (code) => resolve(code ?? 1));
+  }));
+  expect(await Promise.all(runs)).toEqual([0, 0, 0, 0, 0, 0]);
+  expect(() => JSON.parse(powershellCredentialCommand("read", undefined, PROFILE))).not.toThrow();
+}, 120_000);

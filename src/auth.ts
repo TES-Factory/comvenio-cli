@@ -233,23 +233,43 @@ async function resolveOAuthCredentials(
     throw new AuthError(`OAuth-Credentials fehlen oder sind nicht lesbar: ${(error as Error).message}`);
   }
   const runtime = runtimeForState(state);
+  // A valid token is used as stored: no write, no refresh. Before, every call wrote the store
+  // and refreshed when that write failed; with several CLI processes at once (Turnier-
+  // Testserie 2026-12-05, 10 tables) the writes collided on the locked DPAPI file and the
+  // needless refreshes could rotate the refresh token away from the other processes.
+  if (credentials.accessExpiresAt > Date.now() + EXPIRY_SKEW_MS) return credentials;
+  return refreshShared(runtime, credentials);
+}
+
+/** Whether another process has stored a token that is still valid. */
+function freshFromStore(): OAuthCredentials | null {
   try {
-    if (credentials.accessExpiresAt <= Date.now() + EXPIRY_SKEW_MS) {
-      credentials = await refreshOAuthCredentials(runtime, credentials);
-    }
-    saveOAuthCredentials(credentials);
-    return credentials;
-  } catch (firstError) {
+    const latest = loadOAuthCredentials();
+    return latest && latest.accessExpiresAt > Date.now() + EXPIRY_SKEW_MS ? latest : null;
+  } catch {
+    return null;
+  }
+}
+
+async function refreshShared(runtime: OAuthRuntime, credentials: OAuthCredentials): Promise<OAuthCredentials> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      credentials = await refreshOAuthCredentials(runtime, credentials);
-      saveOAuthCredentials(credentials);
-      return credentials;
-    } catch {
-      throw new AuthError(
-        `Die OAuth-Sitzung ist abgelaufen oder wurde widerrufen. Bitte erneut anmelden. (${(firstError as Error).message})`,
-      );
+      const refreshed = await refreshOAuthCredentials(runtime, credentials);
+      // The new refresh token must reach the store, or the next call cannot refresh.
+      saveOAuthCredentials(refreshed);
+      return refreshed;
+    } catch (error) {
+      lastError = error;
+      // A parallel process may have refreshed first (and rotated the refresh token):
+      // its stored result is as good as ours.
+      const latest = freshFromStore();
+      if (latest) return latest;
     }
   }
+  throw new AuthError(
+    `Die OAuth-Sitzung ist abgelaufen oder wurde widerrufen. Bitte erneut anmelden. (${(lastError as Error).message})`,
+  );
 }
 
 export const MACHINE_CLIENT_ID_ENV = "COMVENIO_CLIENT_ID";

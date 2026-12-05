@@ -262,6 +262,7 @@ describe("connector customer errors (01-fehlermodell)", () => {
     expect(reason("CONFLICT", "round_limit_reached (round_count: 3)")).toBe("Alle 3 Durchgänge sind gespielt; jetzt abschließen (finish).");
     expect(reason("VALIDATION_FAILED", "pairings_invalid (missing: 1, unknown: 0, t2_reason: entries_mismatch)")).toBe("Die Paarungen passen nicht zu den Teams: 1 fehlt, 0 sind unbekannt.");
     expect(reason("CONFLICT", "round_not_complete (round: 1, open_games: 1)")).toBe("Durchgang 1: noch 1 Begegnung ohne bestätigtes Ergebnis.");
+    expect(reason("CONFLICT", "table_claimed (table_no: 7)")).toBe("Tisch 7 ist gesperrt: Dort schreibt schon jemand anderes. Freigeben kann nur er selbst (release) oder die Turnierleitung.");
     // Saalbetrieb: the start numbers the leaders hold in their hands.
     expect(reason("VALIDATION_FAILED", "pairings_invalid (start_no: 2, t2_reason: entry_twice)")).toBe("Startnummer 2 steht doppelt in den Paarungen.");
     expect(reason("VALIDATION_FAILED", "pairings_invalid (missing: 3, unknown: 0, t2_reason: entries_mismatch, missing_start_nos: 3,4,5)"))

@@ -38,6 +38,12 @@ Optionally a table records every game digitally (scoresheet), and the match resu
    `tournament_id`, `table_no`, wins and points per team (current round, another with `round`); with
    `confirm: true` it is confirmed at once, otherwise later with `operation: table_confirm`. By match id:
    `set` and `confirm`.
+
+   **One writer per table:** whoever writes at a table checks in with `operation: table_claim`
+   (`tournament_id`, `table_no`, optional `name`), or by their first entry. The table is then locked for
+   everyone else until they release it with `table_release`. The tournament management writes at every
+   table, releases, and takes over with `table_claim` and `takeover: true`. `07.games` shows `claimed` and
+   `writer_name` per match.
 4. When every match is confirmed: `cai.turnier.05.control` with `operation: next_round`.
 5. After the last round: `operation: finish` writes placements and prizes; it needs a confirmation.
 
@@ -158,7 +164,7 @@ The web app guide follows as soon as interface specifications with code anchors 
 - `cai.turnier.05.control` — open, draft, start, next_round, finish, cancel, reset (change, change with confirmation) · Scopes: `event.write`
 - `cai.turnier.06.pairings` — set (change) · Scopes: `event.write`
 - `cai.turnier.07.games` — list (read) · Scopes: `event.read`
-- `cai.turnier.08.result` — set, confirm, table_set, table_confirm (change) · Scopes: `event.write`
+- `cai.turnier.08.result` — set, confirm, table_set, table_confirm, claim, release, table_claim, table_release (change) · Scopes: `event.write`
 - `cai.turnier.09.evaluate` — standings, summary (read) · Scopes: `event.read`
 - `cai.turnier.10.scoresheet` — create, show, entry, list (change, read) · Scopes: `event.write`, `event.read`
 <!-- /gen:docs -->
