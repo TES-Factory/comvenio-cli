@@ -131,6 +131,12 @@ Durchgang wird das Team nicht mehr gelost.
 Solange das Turnier läuft, lässt sich jedes Ergebnis mit `operation: set` neu eintragen. Die
 Rangliste rechnet sofort neu.
 
+**Was passiert bei Gleichstand auf einem Preisrang?**
+Teams mit gleichen Werten in allen Kriterien von `ranking` teilen sich den Rang und die Preise der Plätze,
+die sie zusammen belegen: Zwei Teams auf Rang 1 bekommen je die Hälfte von 1. und 2. Preis, das nächste Team
+ist Dritter. Abgerundet wird auf ganze Euro; `prizes_paid` in der Zusammenfassung zeigt die Summe. Soll ein
+weiteres Kriterium entscheiden, kommt es in `ranking`, etwa `["points","wins","diff"]`.
+
 **Kann man ein Turnier zum Üben zurücksetzen?**
 Ja, `cai.turnier.05.control` mit `operation: reset` löscht Durchgänge und Ergebnisse. Die Teams
 bleiben, das Turnier steht wieder auf „Anmeldung offen“.
