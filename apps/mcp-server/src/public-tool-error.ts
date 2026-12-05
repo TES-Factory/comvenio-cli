@@ -157,10 +157,13 @@ const STATUS_NEXT: Readonly<Record<string, string>> = {
   cancelled: " Das Turnier ist abgesagt.",
 };
 
+// "1 Begegnung" / "3 Begegnungen": the counts are integers as strings.
+const count = (n: string | undefined, one: string, many: string): string => `${n ?? "?"} ${n === "1" ? one : many}`;
+
 const V2_SENTENCES: Readonly<Record<string, (x: V2Extras) => string | null>> = {
   tournament_status_invalid: (x) => `Im Status „${STATUS_DE[x.t2_status ?? ""] ?? "?"}“ ist das nicht möglich.${STATUS_NEXT[x.t2_status ?? ""] ?? ""}`,
   not_enough_entries: (x) => `Zu wenige Teams: ${x.have ?? "?"} von mindestens ${x.need ?? 2}.`,
-  round_not_complete: (x) => `Durchgang ${x.round ?? "?"}: noch ${x.open_games ?? "?"} Begegnungen ohne bestätigtes Ergebnis.`,
+  round_not_complete: (x) => `Durchgang ${x.round ?? "?"}: noch ${count(x.open_games, "Begegnung", "Begegnungen")} ohne bestätigtes Ergebnis.`,
   round_pairings_missing: (x) => `Für Durchgang ${x.round ?? "?"} fehlen die Paarungen (Auslosung manuell: pairings eintragen).`,
   round_limit_reached: (x) => `Alle ${x.round_count ?? "?"} Durchgänge sind gespielt; jetzt abschließen (finish).`,
   rounds_missing: (x) => `Erst ${x.done ?? "?"} von ${x.planned ?? "?"} Durchgängen gespielt; vorzeitig abschließen nur mit early: true.`,
@@ -182,7 +185,7 @@ const V2_SENTENCES: Readonly<Record<string, (x: V2Extras) => string | null>> = {
   } as Record<string, string>)[x.t2_reason ?? ""] ?? "Der Eintrag passt nicht zum Punktezettel.",
   pairings_invalid: (x) => ({
     entry_twice: x.start_no ? `Startnummer ${x.start_no} steht doppelt in den Paarungen.` : "Ein Team steht doppelt in den Paarungen.",
-    entries_mismatch: `Die Paarungen passen nicht zu den Teams: ${x.missing ?? "?"} fehlen, ${x.unknown ?? "?"} sind unbekannt.`
+    entries_mismatch: `Die Paarungen passen nicht zu den Teams: ${x.missing ?? "?"} ${x.missing === "1" ? "fehlt" : "fehlen"}, ${x.unknown ?? "?"} ${x.unknown === "1" ? "ist" : "sind"} unbekannt.`
       + (x.missing_start_nos ? ` Es fehlen die Startnummern ${x.missing_start_nos.split(",").join(", ")}.` : ""),
     start_no_unknown: `Startnummer ${x.start_no ?? "?"} gehört zu keinem angemeldeten Team.`,
     bye_count: `Freilose: ${x.byes ?? "?"}; erlaubt ist genau eines bei ungerader Teamzahl, sonst keines.`,
