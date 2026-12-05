@@ -131,6 +131,11 @@ export interface StatelessTransportContext {
   capability_snapshot: CapabilitySnapshot | null;
   backend_actor_token: string | null;
   risk: RequestRisk;
+  /**
+   * Names of the called tools when the request holds only tools/call messages; null for any
+   * other request (tools/list, initialize, …). Lets the factory skip work a call does not need.
+   */
+  called_tools?: readonly string[] | null;
 }
 
 export type McpServerFactory = (

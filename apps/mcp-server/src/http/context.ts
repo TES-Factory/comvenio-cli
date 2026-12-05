@@ -38,6 +38,19 @@ function messages(body: unknown): JsonObject[] {
   return values.map(object).filter((value): value is JsonObject => value !== null);
 }
 
+/** Tool names when every message is a tools/call with a string name, else null. */
+export function calledTools(body: unknown): string[] | null {
+  const list = messages(body);
+  if (list.length === 0) return null;
+  const names: string[] = [];
+  for (const message of list) {
+    const params = message.params as JsonObject | undefined;
+    if (message.method !== "tools/call" || typeof params?.name !== "string") return null;
+    names.push(params.name);
+  }
+  return names;
+}
+
 function requestRisk(body: unknown): RequestRisk {
   return messages(body).some((message) => message.method === "tools/call") ? "write" : "read";
 }
@@ -258,6 +271,7 @@ export class StatelessTransportContextFactory {
       capability_snapshot: capabilitySnapshot,
       backend_actor_token: principal?.backend_actor_token ?? null,
       risk,
+      called_tools: calledTools(input.body),
     };
   }
 }
