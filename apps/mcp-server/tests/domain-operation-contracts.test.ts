@@ -88,3 +88,21 @@ test("deadline inventory covers both reads performed by its real handler", async
   expect(row.risk_class).toBe("read");
   expect(row.required_scopes).toEqual(["event.read"]);
 });
+
+test("the invitation code reaches the captain, every other token-like key stays redacted", async () => {
+  const { executeK9Operation } = await import("../src/tools/meeting-tournament/handlers.ts");
+  type Args = Parameters<typeof executeK9Operation>;
+  const client = { request: async () => ({
+    kind: "team", role: "captain", invite_token: "abcdefghijklmnopqrstuvwxyz012345", access_token: "must-not-leak",
+    entry: { id: "e1", members: [{ name: "Anna", user_id: "u1" }] },
+  }) } as unknown as Args[4];
+  const tournamentId = "11111111-1111-4111-8111-111111111111";
+  for (const operation of ["register", "invite"]) {
+    const out = await executeK9Operation("cai.turnier.11.registration", operation, { tournament_id: tournamentId, as: "team", display_name: "Anna" }, {} as Args[3], client) as Record<string, unknown>;
+    expect(out.invite_token).toBe("abcdefghijklmnopqrstuvwxyz012345");
+    expect(out.access_token).toBeUndefined();
+    expect(JSON.stringify(out)).not.toContain("u1");
+  }
+  const mine = await executeK9Operation("cai.turnier.11.registration", "mine", { tournament_id: tournamentId }, {} as Args[3], client) as Record<string, unknown>;
+  expect(mine.invite_token).toBeUndefined();
+});
