@@ -332,3 +332,34 @@ describe("connector customer errors (01-fehlermodell)", () => {
     expect(hasWriteAuthority(["files.import"])).toBe(true);
   });
 });
+
+describe("finance-service reasons (Vereinsjahr-Simulation, Bericht 1)", () => {
+  const refused = (code: "VALIDATION_FAILED" | "CONFLICT", detail: string) => publicToolError(context, origin, createConnectorError({
+    code,
+    message: "intern",
+    request_id: context.request_id,
+    retryable: false,
+    detail,
+  }), "write");
+
+  test("a reviewed finance code reaches the customer as the bare code", () => {
+    expect(refused("VALIDATION_FAILED", "plan_not_closed").structuredContent).toMatchObject({ detail: "plan_not_closed" });
+    expect(refused("CONFLICT", "report_stale").structuredContent).toMatchObject({ detail: "report_stale" });
+    expect((refused("VALIDATION_FAILED", "audit_errors").content[0] as { text: string }).text).toContain("\nGrund: audit_errors\n");
+  });
+
+  test("the text after '<code>:' never passes — it can name an account or a person", () => {
+    const granted = refused("VALIDATION_FAILED", "money_account_not_granted: The account Girokonto belongs to Verein; grant it first");
+    expect(granted.structuredContent).toMatchObject({ detail: "money_account_not_granted" });
+    expect(JSON.stringify(granted)).not.toContain("Girokonto");
+    const opening = refused("VALIDATION_FAILED", "booking_before_opening: 2023-01-01 is before the opening of Kasse Max Mustermann");
+    expect(opening.structuredContent).toMatchObject({ detail: "booking_before_opening" });
+    expect(JSON.stringify(opening)).not.toContain("Mustermann");
+  });
+
+  test("an unknown or longer word stays out", () => {
+    expect(refused("VALIDATION_FAILED", "plan_not_closedx: anders").structuredContent).not.toHaveProperty("detail");
+    expect(refused("VALIDATION_FAILED", "Finance plan is DRAFT — no changes possible").structuredContent).not.toHaveProperty("detail");
+    expect(refused("VALIDATION_FAILED", "internal: boom").structuredContent).not.toHaveProperty("detail");
+  });
+});
