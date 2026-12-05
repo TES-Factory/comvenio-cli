@@ -397,6 +397,16 @@ The web app guide follows as soon as interface specifications with code anchors 
 - `cai.tournament.30.match_delete` — delete (change with confirmation) · Scopes: `event.write`
 - `cai.tournament.31.match_result` — set (change) · Scopes: `event.write`
 - `cai.tournament.32.deadline` — show, set_deadline, set_policy (read, change) · Scopes: `event.read`, `event.write`
+- `cai.turnier.01.presets` — list (read) · Scopes: `event.read`
+- `cai.turnier.02.series` — list, show, create (read, change) · Scopes: `event.read`, `event.write`
+- `cai.turnier.03.tournament` — list, show, create, update, delete (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
+- `cai.turnier.04.entries` — add, update, withdraw, reinstate (change, change with confirmation) · Scopes: `event.write`
+- `cai.turnier.05.control` — open, draft, start, next_round, finish, cancel, reset (change, change with confirmation) · Scopes: `event.write`
+- `cai.turnier.06.pairings` — set (change) · Scopes: `event.write`
+- `cai.turnier.07.games` — list (read) · Scopes: `event.read`
+- `cai.turnier.08.result` — set, confirm (change) · Scopes: `event.write`
+- `cai.turnier.09.evaluate` — standings, summary (read) · Scopes: `event.read`
+- `cai.turnier.10.scoresheet` — create, show, entry, list (change, read) · Scopes: `event.write`, `event.read`
 <!-- /gen:docs -->
 
 ## Errors
