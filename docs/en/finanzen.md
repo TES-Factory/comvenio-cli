@@ -474,6 +474,7 @@ Purpose: Der Arbeitsplatz des Kassiers für alles, was als Beleg hereinkommt: zu
 - `cai.finance.37.budget_season` — seasons, season_tree, season_frame_set, season_frame_versions, frame_proposal (read, change with confirmation) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.38.entry_detail` — entry, open_items (read) · Scopes: `finance.read`
 - `cai.finance.39.budget_period` — show, set, tree, frame_set, frame_versions, statement, window_position_create, window_position_update (read, change with confirmation) · Scopes: `finance.read`, `finance.write`
+- `cai.finance.40.crypto` — status, devices, device_register, device_revoke, grant_mine, unlock (read, change) · Scopes: `finance.read`, `finance.write`
 <!-- /gen:docs -->
 
 ## Errors

@@ -66,6 +66,19 @@ const linkTarget = z.enum(["EVENT", "EVENT_SERIES", "BOOKING_OBJECT", "ROOM", "B
 // buchhaltung-10-05: the kinds of the analysis over the years.
 const analysisKind = z.enum(["EVENT", "BOOKING_OBJECT", "ROOM", "BUILDING", "DEPARTMENT"]);
 
+// Datenhoheit Stufe 2: a P-256 point (65 bytes) and the club secret as b64u.
+const deviceLabel = z.string().trim().min(1).max(120);
+const publicKey = z.string().regex(/^[A-Za-z0-9_-]{87}$/u, "Erwartet wird ein P-256-Schlüssel (65 Bytes, base64url).");
+const clubSecret = z.string().regex(/^[A-Za-z0-9_-]{40,4096}$/u, "Erwartet wird das Vereinsgeheimnis als base64url.");
+// The unlock answer passes only the time and the count of waiting jobs.
+function unlockAnswer(value: JsonValue): JsonValue {
+  const row = value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
+  return {
+    unlocked_until: typeof row.unlocked_until === "string" ? row.unlocked_until : null,
+    deferred_pending: typeof row.deferred_pending === "number" ? row.deferred_pending : 0,
+  };
+}
+
 type Risk = "read" | "write" | "critical";
 interface Op {
   /** Name der Teiloperation. */
@@ -88,6 +101,8 @@ interface Op {
   check?: (input: JsonObject, context: RequestContext) => void;
   /** Ergänzt Standardwerte der Eingabe vor Vorprüfung und Pfad (04 DC-5). */
   prepare?: (input: JsonObject, context: RequestContext, client: ComvenioApiClient) => Promise<void>;
+  /** Formt die Antwort nach dem Vereinsabgleich (Positivliste statt Durchreichen). */
+  map?: (value: JsonValue) => JsonValue;
 }
 
 function str(input: JsonObject, key: string): string { const value = input[key]; if (typeof value !== "string") throw new Error(`${key} fehlt.`); return value; }
@@ -499,6 +514,22 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     { op: "window_position_create", method: "POST", template: `${PERIOD}/{window_start}/positions`, path: (i) => `${windowPath(i)}/positions`, risk: "critical", shape: { node_kind: nodeKind.optional(), node_id: nodeId, window_start: windowStart.optional(), data }, body: payload, multiDepartment: true, prepare: (i, c, cl) => periodDefaults(i, c, cl, true) },
     { op: "window_position_update", method: "PATCH", template: "/clubs/{club_id}/budget-positions/groups/{window_group_id}", path: (i) => `${club(i)}/budget-positions/groups/${str(i, "window_group_id")}`, risk: "critical", shape: { window_group_id: uuid, data }, body: payload, multiDepartment: true },
   ] },
+  // Datenhoheit Stufe 2 (comvenio-tools …/datenhoheit/stufe-2-kryptovertrag.md §7):
+  // the CLI's own device key and the unlock of the club (D-04, D-08). The club secret
+  // travels only in `unlock`, as `secret`, straight to the finance-service: the
+  // operation is inline (no write safety, so neither the input nor its hash is
+  // stored), its answer carries only the time, and a refusal only a reviewed code.
+  // `unlock` changes no record — it fills the service's process memory for this
+  // user — and a reading member (view_finances) needs it as much as a treasurer,
+  // so it is a read with finance.read.
+  "cai.finance.40.crypto": { source: "crypto", ops: [
+    { op: "status", method: "GET", template: "/finance-crypto/clubs/{club_id}/status", path: (i) => `/finance-crypto${club(i)}/status`, risk: "read", shape: {} },
+    { op: "devices", method: "GET", template: "/finance-crypto/me/devices", path: () => "/finance-crypto/me/devices", risk: "read", shape: {} },
+    { op: "device_register", method: "POST", template: "/finance-crypto/me/devices", path: () => "/finance-crypto/me/devices", risk: "write", shape: { label: deviceLabel, public_key: publicKey }, body: (i) => ({ kind: "cli", label: str(i, "label"), public_key: str(i, "public_key"), club_id: str(i, "club_id") }) },
+    { op: "device_revoke", method: "DELETE", template: "/finance-crypto/me/devices/{device_id}", path: (i) => `/finance-crypto/me/devices/${str(i, "device_id")}`, risk: "write", shape: { device_id: uuid } },
+    { op: "grant_mine", method: "GET", template: "/finance-crypto/clubs/{club_id}/grants/mine", path: (i) => `/finance-crypto${club(i)}/grants/mine`, risk: "read", shape: { device_id: uuid }, query: (i) => ({ kind: "device", device_id: str(i, "device_id") }) },
+    { op: "unlock", method: "POST", template: "/finance-crypto/clubs/{club_id}/unlock", path: (i) => `/finance-crypto${club(i)}/unlock`, risk: "read", shape: { secret: clubSecret }, body: (i) => ({ secret: str(i, "secret") }), map: unlockAnswer },
+  ] },
   "cai.finance.38.entry_detail": { source: "entry-detail", ops: [
     { op: "entry", method: "GET", template: "/entries/{entry_id}/detail", path: (i) => `/entries/${str(i, "entry_id")}/detail`, risk: "read", shape: { entry_id: uuid }, preflight: entryOwn },
     { op: "open_items", method: "GET", template: "/clubs/{club_id}/finance/open-items", path: (i) => `${club(i)}/finance/open-items`, risk: "read", shape: { plan_id: uuid.optional() }, query: (i) => optional(i, ["plan_id"]), multiDepartment: true },
@@ -536,11 +567,27 @@ export const HUB_ACTION_DEFINITIONS: Readonly<Record<string, K14ActionDefinition
   } satisfies K14ActionDefinition]),
 ));
 
+// Typed output of cai.finance.40.crypto: every answer of the key routes, nothing open
+// (open-output ratchet, BUG da6abb50). Strict variants, so an answer that fits none of
+// them is refused instead of passed through.
+const isoTime = z.string().max(64);
+const cryptoGrant = z.object({ id: uuid, kind: z.enum(["passkey", "device", "recovery"]), user_id: uuid.nullable(), device_id: uuid.nullable(), created_at: isoTime.nullable() }).strip();
+const cryptoDevice = z.object({ id: uuid, user_id: uuid, kind: z.enum(["cli", "mobile", "browser"]), label: z.string().max(120), public_key: z.string().max(200), created_at: isoTime.nullable() }).strip();
+const CRYPTO_OUTPUT = z.union([
+  z.object({ club_id: uuid, set_up: z.boolean(), public_key: z.string().max(200).nullable(), unlocked: z.boolean(), unlocked_until: isoTime.nullable(), can_set_up: z.boolean(), deferred_pending: z.number().int().min(0), my_grants: z.array(cryptoGrant).max(100) }).strict(),
+  z.object({ devices: z.array(cryptoDevice).max(100) }).strict(),
+  z.object({ grants: z.array(cryptoGrant.extend({ salt: z.string().max(200).nullable(), wrapped: z.string().max(4096) }).strip()).max(20) }).strict(),
+  z.object({ unlocked_until: isoTime.nullable(), deferred_pending: z.number().int().min(0) }).strict(),
+  z.object({ deleted: z.literal(true) }).strict(),
+  cryptoDevice,
+]);
+const TYPED_OUTPUTS: Readonly<Record<string, z.ZodType>> = { "cai.finance.40.crypto": CRYPTO_OUTPUT };
+
 export const HUB_ACTION_SCHEMAS: Readonly<Record<string, K14ActionSchemaContract>> = Object.freeze(Object.fromEntries(
   Object.entries(ACTIONS).map(([id, spec]) => {
     const variants = spec.ops.map((op) => z.object({ ...base, operation: z.literal(op.op), ...op.shape }).strict());
     const input = variants.length === 1 ? variants[0]! : z.discriminatedUnion("operation", variants as never);
-    return [id, { input, output: z.json() }];
+    return [id, { input, output: TYPED_OUTPUTS[id] ?? z.json() }];
   }),
 ));
 
@@ -569,7 +616,8 @@ for (const [id, spec] of Object.entries(ACTIONS)) {
         ...(query && Object.keys(query).length ? { query } : {}),
       });
       if (op.method === "DELETE" && value === null) return { deleted: true };
-      return redactFinanceValue(assertTenant(value, context, !op.multiDepartment));
+      const safe = redactFinanceValue(assertTenant(value, context, !op.multiDepartment));
+      return op.map ? op.map(safe) : safe;
     });
   }
 }

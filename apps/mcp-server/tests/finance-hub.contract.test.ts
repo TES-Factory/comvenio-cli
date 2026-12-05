@@ -60,10 +60,10 @@ function recording(answer: (request: ComvenioApiRequest) => JsonValue, bytes?: C
 }
 
 describe("Finance Hub: Inventar", () => {
-  test("19 Aktionen mit ihren Teiloperationen, keine davon öffnet einen Plan wieder", () => {
+  test("20 Aktionen mit ihren Teiloperationen, keine davon öffnet einen Plan wieder", () => {
     // +1 budget-saison-03 (cai.finance.37.budget_season), +1 buchhaltung-13-04 (cai.finance.38.entry_detail),
-    // +1 bereich-als-sicht-04 (cai.finance.39.budget_period).
-    expect(Object.keys(HUB_ACTION_DEFINITIONS)).toHaveLength(19);
+    // +1 bereich-als-sicht-04 (cai.finance.39.budget_period), +1 Datenhoheit Stufe 2 (cai.finance.40.crypto).
+    expect(Object.keys(HUB_ACTION_DEFINITIONS)).toHaveLength(20);
     expect(hubOperationCount()).toBeGreaterThan(70);
     const routes = Object.values(HUB_ACTION_DEFINITIONS).flatMap((definition) => Object.values(definition.operations).flatMap((operation) => operation.backend_routes));
     expect(routes.some((route) => route.normalized_path_template.includes("reopen"))).toBe(false);
