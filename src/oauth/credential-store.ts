@@ -87,7 +87,15 @@ export function powershellCredentialCommand(
       `$path='${escapedPath}'`,
       "$directory=Split-Path -Parent $path",
       "New-Item -ItemType Directory -Force -Path $directory | Out-Null",
-      "[IO.File]::WriteAllText($path,[Console]::In.ReadToEnd().Trim(),[Text.Encoding]::ASCII)",
+      // Write a temp file, then move it over the store: a parallel reader sees the old or the
+      // new file, never a half-written one. A move onto a file another process holds open
+      // fails for a moment; retry for up to two seconds before giving up.
+      "$value=[Console]::In.ReadToEnd().Trim()",
+      "$tmp=$path+'.'+[Guid]::NewGuid().ToString('N')+'.tmp'",
+      "[IO.File]::WriteAllText($tmp,$value,[Text.Encoding]::ASCII)",
+      "$done=$false",
+      "for($i=0;$i -lt 40 -and -not $done;$i++){try{Move-Item -LiteralPath $tmp -Destination $path -Force -ErrorAction Stop;$done=$true}catch{Start-Sleep -Milliseconds 50}}",
+      "if(-not $done){Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue;throw 'credential store locked'}",
     ].join(";");
     execFileSync(
       "powershell.exe",
@@ -118,7 +126,8 @@ export function powershellCredentialCommand(
     "$ErrorActionPreference='Stop'",
     `$path='${escapedPath}'`,
     "if (-not (Test-Path -LiteralPath $path)) { exit 44 }",
-    "[IO.File]::ReadAllText($path,[Text.Encoding]::ASCII)",
+    // Retry a read that meets the moment of a parallel move.
+    "for($i=0;$i -lt 40;$i++){try{[IO.File]::ReadAllText($path,[Text.Encoding]::ASCII);break}catch{if($i -eq 39){throw};Start-Sleep -Milliseconds 50}}",
   ].join(";");
   try {
     const cipherText = execFileSync(
