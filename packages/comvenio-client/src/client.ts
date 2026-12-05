@@ -290,6 +290,9 @@ function errorForStatus(status: number): { code: ConnectorErrorCode; retryable: 
   if (status === 403) return { code: "PERMISSION_DENIED", retryable: false };
   if (status === 404) return { code: "NOT_FOUND", retryable: false };
   if (status === 409) return { code: "CONFLICT", retryable: false };
+  // finance-service 423 finance_locked (Datenhoheit Stufe 2, R-09): the club's
+  // finance data are locked for this user — a state to resolve, not an outage.
+  if (status === 423) return { code: "CONFLICT", retryable: false };
   if (status === 429) return { code: "RATE_LIMITED", retryable: true };
   if (status === 400 || status === 422) return { code: "VALIDATION_FAILED", retryable: false };
   return { code: "UPSTREAM_UNAVAILABLE", retryable: status >= 500 };

@@ -4,6 +4,8 @@ import { PublicCliError } from "../errors.ts";
 import { output } from "../format.ts";
 import { connector } from "./action.ts";
 import { callFinance, checkClubChoice, mapClassic, runBelege, runHub, runPruefung } from "./finance-connector.ts";
+import { DeviceKeyStore } from "../finance-key/keystore.ts";
+import { ensureFinanceUnlocked, explainKeyRefusal, keyStatus, pairDevice, unpairDevice } from "../finance-key/unlock.ts";
 import { INPUT_OPTION_HELP } from "../util/input.ts";
 
 // Vereins-Buchhaltung des finance-service: Jahresplan, Budgetposten, Buchungen,
@@ -52,7 +54,15 @@ export type FinanceCommandOpts = {
   out?: string;
   confirm?: boolean;
   idempotencyKey?: string;
+  // finance pair: the device label shown in the web app (default "CLI · <hostname>").
+  label?: string;
 };
+
+/**
+ * Datenhoheit Stufe 2: the device key of this CLI. These three commands manage it and
+ * need no unlock; every other finance command unlocks with it first (D-08).
+ */
+export const FINANCE_KEY_ACTIONS = new Set(["pair", "unpair", "key-status"]);
 
 /**
  * Receipt uploads sent the file to the content-service with the device token
@@ -105,7 +115,10 @@ export function registerFinanceCommands(cli: CAC): void {
     .option("--out <datei>", "finance run audit-export download: den Prüfexport als Datei schreiben (Prüfsumme wird geprüft); finance pruefung: Basisname für <name>.md und <name>.json")
     .option("--no-confirm", "Kritische Schritte nicht selbst bestätigen, sondern die Vorschau ausgeben")
     .option("--idempotency-key <uuid>", "finance run: fester Schlüssel eines Schreibschritts — ein Wiederholungslauf mit demselben Schlüssel und derselben Eingabe liefert 24 Stunden lang das erste Ergebnis statt einer zweiten Wirkung")
+    .option("--label <text>", "finance pair: Name des Geräts in der Web-App (Vorgabe: CLI · <Rechnername>)")
     .option("--json", "Maschinenlesbare JSON-Ausgabe")
+    .example("  $ comvenio finance pair")
+    .example("  $ comvenio finance key-status")
     .example("  $ comvenio finance run money-account list")
     .example("  $ comvenio finance run cash-report create --input '{\"data\": {\"period_start\": \"2026-01-01\", \"period_end\": \"2026-01-31\", \"money_account_id\": \"…\"}}'")
     .example("  $ comvenio finance pruefung --year 2025 --out pruefung-2025")
@@ -125,7 +138,21 @@ export function registerFinanceCommands(cli: CAC): void {
       const state = await loadState();
       checkClubChoice(opts.club, state.oauth.clubId);
       const via = await connector();
-      const result = action === "run"
+      const keys = new DeviceKeyStore(state.environment);
+      const write = (actionId: string, input: Parameters<typeof callFinance>[2]) =>
+        callFinance(via, actionId, input, { write: true, confirm: opts.confirm !== false });
+      if (FINANCE_KEY_ACTIONS.has(action)) {
+        const result = action === "pair"
+          ? await pairDevice(write, keys, opts.label)
+          : action === "unpair"
+          ? await unpairDevice(write, keys)
+          : await keyStatus(via, keys);
+        output(result, opts.json, () => JSON.stringify(result, null, 2));
+        return;
+      }
+      // Datenhoheit Stufe 2 (AK-08): finance data only with the paired device key.
+      await ensureFinanceUnlocked(via, keys);
+      const run = async () => action === "run"
         ? await runHub(via, id, operation, opts)
         : action === "pruefung"
         ? await runPruefung(via, opts, id)
@@ -135,6 +162,8 @@ export function registerFinanceCommands(cli: CAC): void {
           const call = mapClassic(action, id, opts);
           return callFinance(via, call.actionId, call.input, { write: call.write, confirm: opts.confirm !== false });
         })();
+      // A lock that set in between (30 minutes, a restart of the service) gets its next step.
+      const result = await run().catch((error: unknown) => { throw explainKeyRefusal(error); });
       output(result, opts.json, () => JSON.stringify(result, null, 2));
     });
 }
