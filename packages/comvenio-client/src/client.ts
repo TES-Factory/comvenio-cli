@@ -192,7 +192,7 @@ const DETAIL_EXTRA_FIELDS = [
   "live_version", "limit", "paused_reason", "field",
   // Turnier-Kern v2 (tournament-service app/v2): counts, and words from fixed sets prefixed t2_.
   "round", "open_games", "round_count", "done", "planned", "games_per_match", "wins", "min_points", "max_points",
-  "needed", "have", "need", "start_no", "partie_no", "current", "missing", "unknown", "byes",
+  "needed", "have", "need", "start_no", "partie_no", "current", "missing", "unknown", "byes", "table_no",
   "t2_reason", "t2_status", "t2_setting", "missing_start_nos",
 ] as const;
 const DETAIL_EXTRA_WORD = /^[A-Za-z0-9_.:-]{1,80}$/u;
