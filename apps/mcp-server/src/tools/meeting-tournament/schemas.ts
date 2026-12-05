@@ -167,7 +167,7 @@ const oSheet = {
   winner: oStr.nullable(), score: z.object({ home: oInt, away: oInt }).strip(), tense: z.object({ home: z.boolean(), away: z.boolean() }).strip(),
   needed: z.object({ home: oInt, away: oInt }).strip(), finished: z.boolean(),
   entries: z.array(z.object({ seq: oInt, side: oStr, points: oInt, kind: oStr, note: oStr.nullable() }).partial().strip()).max(500),
-  game_result: oResult.nullable(),
+  game_result: oResult.nullable(), game_status: oStr,
 } as const;
 const oSheetObject = z.object(oSheet).partial().strip();
 const oPodium = z.object({ rank: oInt, name: oStr.nullable(), points: oInt, wins: oInt, prize: oInt.nullable() }).partial().strip();
