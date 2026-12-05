@@ -247,6 +247,35 @@ describe("connector customer errors (01-fehlermodell)", () => {
     }
   });
 
+  test("the Turnier-Kern v2 codes pass as fixed German sentences from counts and fixed words", () => {
+    const answer = (code: "CONFLICT" | "VALIDATION_FAILED", detail: string) => publicToolError(context, origin, createConnectorError({
+      code, message: "intern", request_id: context.request_id, retryable: false, detail,
+    }), "write");
+    const reason = (code: "CONFLICT" | "VALIDATION_FAILED", detail: string) => (answer(code, detail).structuredContent as { detail?: string }).detail;
+    expect(reason("CONFLICT", "round_not_complete (round: 2, open_games: 3)")).toBe("Durchgang 2: noch 3 Begegnungen ohne bestätigtes Ergebnis.");
+    expect(reason("VALIDATION_FAILED", "result_invalid (games_per_match: 4, t2_reason: wins_sum)")).toBe("Die Siege beider Teams müssen zusammen 4 ergeben.");
+    expect(reason("VALIDATION_FAILED", "result_invalid (wins: 3, min_points: 45, max_points: 59, t2_reason: points_range)")).toBe("Mit 3 Siegen sind 45 bis 59 Punkte möglich.");
+    expect(reason("VALIDATION_FAILED", "raise_exceeds_target (needed: 2)")).toBe("Überreizt: Es fehlen nur noch 2 Punkte. Für den Gegner als Strafe (kind: penalty) buchen.");
+    expect(reason("CONFLICT", "tournament_status_invalid (t2_status: draft)")).toBe("Im Status „Entwurf“ ist das nicht möglich.");
+    expect(reason("CONFLICT", "settings_locked (t2_status: running, t2_setting: games_per_match)")).toBe("Die Einstellung games_per_match lässt sich im Status „läuft“ nicht mehr ändern.");
+    expect(reason("CONFLICT", "round_limit_reached (round_count: 3)")).toBe("Alle 3 Durchgänge sind gespielt; jetzt abschließen (finish).");
+    expect(reason("VALIDATION_FAILED", "pairings_invalid (missing: 1, unknown: 0, t2_reason: entries_mismatch)")).toBe("Die Paarungen passen nicht zu den Teams: 1 fehlen, 0 sind unbekannt.");
+    // Unknown words, names, unreviewed fields: nothing of it reaches the customer.
+    for (const detail of [
+      "tournament_status_invalid (t2_status: Verein B)",
+      "result_invalid (t2_reason: Max Mustermann)",
+      "round_not_complete (round: zwei)",
+      "round_not_complete (round: 2, field: Max)",
+      "settings_invalid (t2_setting: Verein_B)",
+      "t2_unknown_code (round: 2)",
+    ]) {
+      const result = answer("CONFLICT", detail);
+      expect(result.structuredContent).not.toHaveProperty("detail");
+      expect((result.content[0] as { text: string }).text).not.toContain("Verein B");
+      expect((result.content[0] as { text: string }).text).not.toContain("Max");
+    }
+  });
+
   test("TC-03: a foreign error becomes UNKNOWN_ERROR with the request ID", () => {
     const result = publicToolError(context, origin, new TypeError("boom"), "read");
     expect(result.structuredContent).toMatchObject({

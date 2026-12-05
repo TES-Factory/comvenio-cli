@@ -1,0 +1,189 @@
+---
+id: watten-turnier
+kategorie: thema
+domaenen: [tournament]
+stichwoerter: [watten, preiswatten, partnerwatten, kartenturnier, durchgang, punktezettel, rangliste]
+---
+
+# Watten-Turnier (Preiswatten)
+
+## Wozu
+
+Mit den Actions `cai.turnier.*` führt ein Verein ein Preiswatten durch: feste Paare mit Startnummer,
+mehrere Durchgänge mit neuer Auslosung, je Begegnung mehrere Partien. Es zählen Siege und Punkte, am
+Ende stehen Rangliste und Preise. Wahlweise schreibt ein Tisch jede Partie digital mit (Punktezettel).
+Das Ergebnis der Begegnung entsteht dann von selbst, die Turnierleitung bestätigt es nur noch.
+
+## Voraussetzungen und Rechte
+
+- Anmeldung mit `comvenio login`. Zum Lesen genügt `event.read`, zum Anlegen und Steuern braucht es
+  `event.write`.
+- Vereinsrolle mit dem Recht, Turniere zu verwalten. Ergebnisse und Punktezettel darf auch eintragen,
+  wer Turnierergebnisse verwalten darf.
+
+## Abläufe
+
+### Turnier anlegen
+
+1. Voreinstellungen ansehen: `comvenio action call cai.turnier.01.presets --input '{"club_id":"<club-id>"}'`.
+2. Turnier anlegen, etwa mit der Voreinstellung `preiswatten` (3 Durchgänge, 4 Partien je
+   Begegnung, Partie bis 15, gespannt ab 13): `cai.turnier.03.tournament` mit `operation: create`.
+3. Teams eintragen, alle auf einmal: `cai.turnier.04.entries` mit `operation: add` und einer Liste
+   `entries`. Ohne `start_no` vergibt die App die nächste freie Startnummer.
+
+### Turnier durchführen
+
+1. Anmeldung öffnen und starten: `cai.turnier.05.control` mit `operation: open`, dann `start`. Beim
+   Start wird Durchgang 1 ausgelost, die Tischnummern vergibt die App.
+2. Begegnungen ansehen: `cai.turnier.07.games` (optional mit `round`).
+3. Ergebnis eintragen: `cai.turnier.08.result` mit `operation: set`, Siege und Punkte je Team.
+   Mit `confirm: true` ist es sofort bestätigt, sonst später mit `operation: confirm`.
+4. Ist jede Begegnung bestätigt, kommt der nächste Durchgang: `cai.turnier.05.control` mit
+   `operation: next_round`.
+5. Nach dem letzten Durchgang abschließen: `operation: finish`. Das schreibt Platzierung und Preise
+   und braucht eine Bestätigung.
+
+### Auslosung wählen
+
+Die Einstellung `draw` legt fest, wie jeder Durchgang gelost wird:
+
+- `random_avoid_repeat` (Vorgabe): zufällig, zwei Teams spielen möglichst nicht zweimal gegeneinander.
+- `random`: jeder Durchgang wird unabhängig gelost, Wiederholungen sind erlaubt.
+- `manual`: Die Lose werden im Saal gezogen und mit `cai.turnier.06.pairings` eingetragen. Jedes Team
+  kommt genau einmal vor, bei ungerader Zahl gibt es genau ein Freilos.
+
+### Partie mitschreiben (Punktezettel)
+
+1. Zettel zu einer Begegnung anlegen: `cai.turnier.10.scoresheet` mit `operation: create` und
+   `game_id`. Die Partienummer zählt die App hoch.
+2. Jedes Spiel eintragen: `operation: entry` mit `side` (`home`/`away`) und `points`, zum Beispiel 2,
+   oder 3 und 4 nach einer Erhöhung. Strafen trägt man mit `kind: penalty` ein, Fehler mit
+   `kind: correction`, etwa `points: -2`.
+3. Ab `tense_at` zeigt der Zettel „gespannt“. Ein Eintrag über das Ziel hinaus wird als Überreizen
+   abgelehnt.
+4. Sind alle Partien der Begegnung entschieden, steht das Ergebnis als eingetragen bereit. Die
+   Leitung bestätigt es mit `cai.turnier.08.result`.
+
+Ein Zettel ohne `game_id` ist eine freie Partie, etwa am Stammtisch.
+
+## Beispiele
+
+Turnier mit Voreinstellung und eigenen Preisen anlegen:
+
+```bash
+comvenio action call cai.turnier.03.tournament --input '{"club_id":"<club-id>","operation":"create","title":"Preiswatten Januar","preset":"preiswatten","settings":{"prizes":[200,120,80]}}'
+```
+
+Ergebnis einer Begegnung eintragen und gleich bestätigen:
+
+```bash
+comvenio action call cai.turnier.08.result --input '{"club_id":"<club-id>","operation":"set","game_id":"<game-id>","home":{"wins":3,"points":52},"away":{"wins":1,"points":34},"confirm":true}'
+```
+
+Rangliste lesen:
+
+```bash
+comvenio action call cai.turnier.09.evaluate --input '{"club_id":"<club-id>","operation":"standings","tournament_id":"<tournament-id>"}'
+```
+
+## Begriffe und Zusammenhänge
+
+- **Durchgang:** eine Runde des Turniers. Jedes Team spielt darin genau eine Begegnung oder hat ein
+  Freilos.
+- **Begegnung:** zwei Teams an einem Tisch, `games_per_match` Partien (Vorgabe 4).
+- **Partie:** endet, sobald ein Team `target_points` erreicht (Vorgabe 15). Der Sieger bekommt genau
+  `target_points`, der Verlierer behält seine Punkte.
+- **Ergebnis:** je Team Siege und Punkte. Die Siege ergeben zusammen die Partienzahl. Wer alle
+  Partien gewinnt, hat die Höchstpunktzahl, etwa 60 bei 4 × 15.
+- **Rangliste:** nach `ranking`, Vorgabe erst Punkte, dann Siege. Bei vollem Gleichstand teilen sich
+  Teams einen Rang.
+- **Freilos:** zählt nach `bye_result`. Ohne Einstellung gilt die halbe Partienzahl als gewonnen,
+  die verlorenen Partien zählen 0 Punkte.
+
+## Häufige Fragen
+
+**Kann man das Partieziel ändern, etwa auf 11?**
+Ja, mit `target_points` und `tense_at` beim Anlegen, oder mit der Voreinstellung `preiswatten_11`.
+Nach dem Start lassen sich nur noch Preise, Startgeld und Rangliste ändern.
+
+**Was passiert, wenn ein Team während des Turniers ausfällt?**
+`cai.turnier.04.entries` mit `operation: withdraw`. Bisherige Ergebnisse bleiben, ab dem nächsten
+Durchgang wird das Team nicht mehr gelost.
+
+**Ein Ergebnis war falsch eingetragen. Was nun?**
+Solange das Turnier läuft, lässt sich jedes Ergebnis mit `operation: set` neu eintragen. Die
+Rangliste rechnet sofort neu.
+
+**Kann man ein Turnier zum Üben zurücksetzen?**
+Ja, `cai.turnier.05.control` mit `operation: reset` löscht Durchgänge und Ergebnisse. Die Teams
+bleiben, das Turnier steht wieder auf „Anmeldung offen“.
+
+## So geht's in der Web-App
+
+<!-- gen:docs web-app -->
+
+Web-App-Führung folgt, sobald UI-Spezifikationen mit Code-Ankern vorliegen.
+
+<!-- /gen:docs web-app -->
+
+## Befehle und Actions
+
+<!-- gen:docs befehle -->
+
+**tournament**
+
+- `cai.tournament.01.series_list` — list (lesen) · Scopes: `event.read`
+- `cai.tournament.02.series_show` — show (lesen) · Scopes: `event.read`
+- `cai.tournament.03.series_create` — create (ändern) · Scopes: `event.write`
+- `cai.tournament.04.series_update` — update (ändern) · Scopes: `event.write`
+- `cai.tournament.05.series_delete` — delete (ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.tournament.06.execution_create` — create (ändern) · Scopes: `event.write`
+- `cai.tournament.07.execution_link` — link (ändern) · Scopes: `event.write`
+- `cai.tournament.08.list` — list (lesen) · Scopes: `event.read`
+- `cai.tournament.09.show` — show (lesen) · Scopes: `event.read`
+- `cai.tournament.10.update` — update (ändern) · Scopes: `event.write`
+- `cai.tournament.11.delete` — delete (ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.tournament.12.status` — set (ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.tournament.13.participants` — list (lesen) · Scopes: `event.read`
+- `cai.tournament.14.mannschaft` — create (ändern) · Scopes: `event.write`
+- `cai.tournament.15.participant` — create (ändern) · Scopes: `event.write`
+- `cai.tournament.16.participant_withdraw` — withdraw (ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.tournament.17.participant_reinstate` — reinstate (ändern) · Scopes: `event.write`
+- `cai.tournament.18.participant_remove` — remove (ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.tournament.19.start` — start (ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.tournament.20.matches` — list (lesen) · Scopes: `event.read`
+- `cai.tournament.21.matches_clear` — clear (ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.tournament.22.reset` — reset (ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.tournament.23.redraw` — redraw (ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.tournament.24.standings` — show (lesen) · Scopes: `event.read`
+- `cai.tournament.25.preview` — export (ändern mit Bestätigung) · Scopes: `event.read`, `files.export`
+- `cai.tournament.26.draw` — create (ändern) · Scopes: `event.write`
+- `cai.tournament.27.draw_confirm` — confirm (ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.tournament.28.schedule_generate` — generate (ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.tournament.29.match_schedule` — set (ändern) · Scopes: `event.write`
+- `cai.tournament.30.match_delete` — delete (ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.tournament.31.match_result` — set (ändern) · Scopes: `event.write`
+- `cai.tournament.32.deadline` — show, set_deadline, set_policy (lesen, ändern) · Scopes: `event.read`, `event.write`
+- `cai.turnier.01.presets` — list (lesen) · Scopes: `event.read`
+- `cai.turnier.02.series` — list, show, create (lesen, ändern) · Scopes: `event.read`, `event.write`
+- `cai.turnier.03.tournament` — list, show, create, update, delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
+- `cai.turnier.04.entries` — add, update, withdraw, reinstate (ändern, ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.turnier.05.control` — open, draft, start, next_round, finish, cancel, reset (ändern, ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.turnier.06.pairings` — set (ändern) · Scopes: `event.write`
+- `cai.turnier.07.games` — list (lesen) · Scopes: `event.read`
+- `cai.turnier.08.result` — set, confirm (ändern) · Scopes: `event.write`
+- `cai.turnier.09.evaluate` — standings, summary (lesen) · Scopes: `event.read`
+- `cai.turnier.10.scoresheet` — create, show, entry, list (ändern, lesen) · Scopes: `event.write`, `event.read`
+<!-- /gen:docs -->
+
+## Fehler
+
+- `VALIDATION_FAILED`: Eine Eingabe passt nicht. Die Meldung nennt das Feld, etwa
+  „Feld: entries.0.name“, oder den Grund, etwa „Die Siege beider Teams müssen zusammen 4 ergeben.“
+  Siehe `comvenio help fehler VALIDATION_FAILED`.
+- `CONFLICT`: Der Schritt passt nicht zum Turnierstand, etwa „Durchgang 2: noch 3 Begegnungen ohne
+  bestätigtes Ergebnis.“ Siehe `comvenio help fehler CONFLICT`.
+- `NOT_FOUND`: Die ID gehört zu keinem Turnier, keiner Begegnung und keinem Zettel des Vereins. Siehe
+  `comvenio help fehler NOT_FOUND`.
+- `PERMISSION_DENIED`: Der Vereinsrolle fehlt das Recht zum Verwalten von Turnieren oder Ergebnissen.
+  Siehe `comvenio help fehler PERMISSION_DENIED`.

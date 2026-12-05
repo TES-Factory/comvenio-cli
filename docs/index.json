@@ -1251,6 +1251,40 @@
       }
     },
     {
+      "id": "watten-turnier",
+      "kategorie": "thema",
+      "title": {
+        "de": "Watten-Turnier (Preiswatten)",
+        "en": "Watten tournament (Preiswatten)"
+      },
+      "stichwoerter": {
+        "de": [
+          "watten",
+          "preiswatten",
+          "partnerwatten",
+          "kartenturnier",
+          "durchgang",
+          "punktezettel",
+          "rangliste"
+        ],
+        "en": [
+          "watten",
+          "card tournament",
+          "prize tournament",
+          "round",
+          "scoresheet",
+          "ranking"
+        ]
+      },
+      "domaenen": [
+        "tournament"
+      ],
+      "pfad": {
+        "de": "docs/watten-turnier.md",
+        "en": "docs/en/watten-turnier.md"
+      }
+    },
+    {
       "id": "wochenvorschau",
       "kategorie": "thema",
       "title": {

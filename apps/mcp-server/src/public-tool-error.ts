@@ -121,7 +121,95 @@ const TOURNAMENT_DETAIL_FORMS: readonly { pattern: RegExp; sentence: (match: Reg
   },
 ];
 
+/**
+ * Turnier-Kern v2 (tournament-service app/v2/errors.py): a snake_case code with named
+ * extras, as packages/comvenio-client/src/client.ts (detailExtras) writes them. Counts pass
+ * as integers, the t2_ words only from the fixed sets of the service; the sentence is
+ * rebuilt from those parts alone. Any other field or value: null (the code alone is not
+ * in PUBLIC_DETAIL_CODES, so nothing of it reaches the customer).
+ */
+const V2_INTEGER_FIELDS: ReadonlySet<string> = new Set([
+  "round", "open_games", "round_count", "done", "planned", "games_per_match", "wins", "min_points", "max_points",
+  "needed", "have", "need", "start_no", "partie_no", "current", "missing", "unknown", "byes",
+]);
+const V2_WORDS: Readonly<Record<string, ReadonlySet<string>>> = {
+  t2_status: new Set(["draft", "open", "running", "finished", "cancelled"]),
+  t2_reason: new Set([
+    "shape", "wins_sum", "points_range", "side", "kind", "game_min_2", "penalty_range", "correction_range",
+    "entry_twice", "entries_mismatch", "bye_count", "name_missing",
+  ]),
+  t2_setting: new Set([
+    "round_count", "games_per_match", "target_points", "tense_at", "draw", "bye_result", "ranking", "penalty_rule_break",
+    "penalty_tense", "prizes", "entry_fee", "settings", "tense_at_not_below_target", "bye_wins_above_games",
+    "bye_points_out_of_range", "ranking_not_distinct", "bye_result.wins", "bye_result.points",
+  ]),
+};
+const STATUS_DE: Readonly<Record<string, string>> = { draft: "Entwurf", open: "Anmeldung offen", running: "läuft", finished: "abgeschlossen", cancelled: "abgesagt" };
+type V2Extras = Readonly<Record<string, string>>;
+const V2_SENTENCES: Readonly<Record<string, (x: V2Extras) => string | null>> = {
+  tournament_status_invalid: (x) => `Im Status „${STATUS_DE[x.t2_status ?? ""] ?? "?"}“ ist das nicht möglich.`,
+  not_enough_entries: (x) => `Zu wenige Teams: ${x.have ?? "?"} von mindestens ${x.need ?? 2}.`,
+  round_not_complete: (x) => `Durchgang ${x.round ?? "?"}: noch ${x.open_games ?? "?"} Begegnungen ohne bestätigtes Ergebnis.`,
+  round_pairings_missing: (x) => `Für Durchgang ${x.round ?? "?"} fehlen die Paarungen (Auslosung manuell: pairings eintragen).`,
+  round_limit_reached: (x) => `Alle ${x.round_count ?? "?"} Durchgänge sind gespielt; jetzt abschließen (finish).`,
+  rounds_missing: (x) => `Erst ${x.done ?? "?"} von ${x.planned ?? "?"} Durchgängen gespielt; vorzeitig abschließen nur mit early: true.`,
+  round_not_current: (x) => `Paarungen gehen nur für den laufenden Durchgang ${x.current ?? "?"}.`,
+  round_has_results: (x) => `Durchgang ${x.round ?? "?"} hat schon Ergebnisse; die Paarungen lassen sich nicht mehr ändern.`,
+  result_invalid: (x) => {
+    if (x.t2_reason === "wins_sum") return `Die Siege beider Teams müssen zusammen ${x.games_per_match ?? "?"} ergeben.`;
+    if (x.t2_reason === "points_range") return `Mit ${x.wins ?? "?"} Siegen sind ${x.min_points ?? "?"} bis ${x.max_points ?? "?"} Punkte möglich.`;
+    return "Das Ergebnis braucht Siege und Punkte für beide Teams.";
+  },
+  raise_exceeds_target: (x) => `Überreizt: Es fehlen nur noch ${x.needed ?? "?"} Punkte. Für den Gegner als Strafe (kind: penalty) buchen.`,
+  scoresheet_finished: () => "Die Partie ist schon entschieden; möglich ist nur noch eine Korrektur (kind: correction).",
+  score_entry_invalid: (x) => ({
+    game_min_2: "Ein Spiel zählt mindestens 2 Punkte.", penalty_range: "Eine Strafe zählt 1 bis 10 Punkte.",
+    correction_range: "Eine Korrektur darf nicht 0 sein und höchstens das Partieziel betragen.",
+  } as Record<string, string>)[x.t2_reason ?? ""] ?? "Der Eintrag passt nicht zum Punktezettel.",
+  pairings_invalid: (x) => ({
+    entry_twice: "Ein Team steht doppelt in den Paarungen.",
+    entries_mismatch: `Die Paarungen passen nicht zu den Teams: ${x.missing ?? "?"} fehlen, ${x.unknown ?? "?"} sind unbekannt.`,
+    bye_count: `Freilose: ${x.byes ?? "?"}; erlaubt ist genau eines bei ungerader Teamzahl, sonst keines.`,
+  } as Record<string, string>)[x.t2_reason ?? ""] ?? "Die Paarungen sind ungültig.",
+  settings_invalid: (x) => `Die Einstellung ${x.t2_setting ?? "settings"} ist ungültig.`,
+  settings_locked: (x) => `Die Einstellung ${x.t2_setting ?? "?"} lässt sich im Status „${STATUS_DE[x.t2_status ?? ""] ?? "?"}“ nicht mehr ändern.`,
+  entry_invalid: () => "Jedes Team braucht einen Namen.",
+  entry_duplicate_name: () => "Ein Team mit diesem Namen ist schon angemeldet.",
+  entry_start_no_taken: (x) => `Die Startnummer ${x.start_no ?? "?"} ist schon vergeben.`,
+  entry_start_no_locked: () => "Startnummern lassen sich nach dem Start nicht mehr ändern.",
+  game_is_bye: () => "Das ist ein Freilos; es hat kein Ergebnis zum Eintragen.",
+  game_result_missing: () => "Zum Bestätigen fehlt noch ein eingetragenes Ergebnis.",
+  game_already_confirmed: () => "Das Ergebnis ist schon bestätigt; nur noch Korrekturen am Punktezettel sind möglich.",
+  partien_complete: (x) => `Alle ${x.games_per_match ?? "?"} Partien dieser Begegnung haben schon einen Punktezettel.`,
+  partie_exists: (x) => `Für Partie ${x.partie_no ?? "?"} gibt es schon einen Punktezettel.`,
+  preset_unknown: () => "Unbekannte Voreinstellung; erlaubt: preiswatten, preiswatten_11, watten_abend_6.",
+  sport_not_supported: () => "Diese Sportart gibt es im neuen Turnierkern noch nicht (zurzeit: watten).",
+  format_not_supported: () => "Dieses Format gibt es im neuen Turnierkern noch nicht (zurzeit: rounds).",
+  club_id_missing: () => "Ein freier Punktezettel braucht den Verein.",
+  draw_mode_manual: () => "Bei manueller Auslosung trägt die Leitung die Paarungen ein (pairings).",
+};
+
+function turnierDetail(detail: string): string | null {
+  const match = /^([a-z][a-z0-9_]{2,63})(?: \((.*)\))?$/u.exec(detail);
+  const sentence = match ? V2_SENTENCES[match[1]!] : undefined;
+  if (!match || !sentence) return null;
+  const extras: Record<string, string> = {};
+  for (const part of match[2] ? match[2].split(", ") : []) {
+    const separator = part.indexOf(": ");
+    if (separator < 0) return null;
+    const field = part.slice(0, separator);
+    const value = part.slice(separator + 2);
+    if (V2_INTEGER_FIELDS.has(field)) {
+      if (!DETAIL_EXTRA_INTEGER.test(value) || !Number.isSafeInteger(Number(value))) return null;
+    } else if (!V2_WORDS[field]?.has(value)) return null;
+    extras[field] = value;
+  }
+  return sentence(extras);
+}
+
 function tournamentDetail(detail: string): string | null {
+  const v2 = turnierDetail(detail);
+  if (v2 !== null) return v2;
   for (const form of TOURNAMENT_DETAIL_FORMS) {
     const match = form.pattern.exec(detail);
     if (match) return form.sentence(match);
