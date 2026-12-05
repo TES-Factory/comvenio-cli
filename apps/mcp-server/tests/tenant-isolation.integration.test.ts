@@ -4538,3 +4538,30 @@ describe("event programme items carry club and area (vereinsjahr simulation 2026
     expect(posts).toHaveLength(1);
   });
 });
+
+test("reuses a successful Club-Agent answer for 30 s per person, club and scopes, never a failed one", async () => {
+  let calls = 0;
+  let status = 503;
+  let now = 1_000_000;
+  const resolver = new HttpAgentCapabilityResolver({
+    api_base_url: "https://api.comvenio.app",
+    now: () => now,
+    async fetch() {
+      calls += 1;
+      return status === 200 ? Response.json([releasedAgentCapability]) : Response.json({ error: "x" }, { status });
+    },
+  });
+  const ask = (ctx = context) => resolver.resolve({ context: ctx, backend_actor_token: "t" });
+  expect(await ask()).toEqual([]);
+  expect(await ask()).toEqual([]);
+  expect(calls).toBe(2); // a failure is never kept
+  status = 200;
+  expect(await ask()).toEqual([releasedAgentCapability]);
+  expect(await ask()).toEqual([releasedAgentCapability]);
+  expect(calls).toBe(3);
+  await ask({ ...context, subject_id: "abababab-abab-4bab-8bab-abababababab" });
+  expect(calls).toBe(4); // another person asks again
+  now += 30_001;
+  await ask();
+  expect(calls).toBe(5); // expired
+});
