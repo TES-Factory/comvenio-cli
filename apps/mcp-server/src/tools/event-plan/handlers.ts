@@ -146,6 +146,9 @@ specs.get(key("cai.event.12.area_note_list_add_update_delete", "add"))!.path = b
 crudGroup("cai.event.13.program_list_add_update_delete_reorder", "event_id", "item_id", "/events/", "/events/program-items/", "item");
 specs.get(key("cai.event.13.program_list_add_update_delete_reorder", "list"))!.path = by("/events/", "event_id", "/program-items");
 specs.get(key("cai.event.13.program_list_add_update_delete_reorder", "add"))!.path = by("/events/", "event_id", "/program-items");
+// The event-service needs the club and the area of a programme item (EventProgramItemCreate);
+// without them every add ended in 422 (vereinsjahr simulation on DEV, 2026-12-05).
+specs.get(key("cai.event.13.program_list_add_update_delete_reorder", "add"))!.body = nested("item", (i) => ({ club_id: string(i, "club_id") }));
 simple("cai.event.13.program_list_add_update_delete_reorder", "reorder", "PUT", by("/events/", "event_id", "/program-items/reorder"), { body: (i) => ({ item_ids: i.item_ids! }) });
 crudGroup("cai.event.14.contact_list_add_update_delete", "event_id", "contact_id", "/events/", "/events/contacts/", "contact");
 specs.get(key("cai.event.14.contact_list_add_update_delete", "list"))!.path = by("/events/", "event_id", "/contacts");
