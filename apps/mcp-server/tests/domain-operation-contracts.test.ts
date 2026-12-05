@@ -106,3 +106,13 @@ test("the invitation code reaches the captain, every other token-like key stays 
   const mine = await executeK9Operation("cai.turnier.11.registration", "mine", { tournament_id: tournamentId }, {} as Args[3], client) as Record<string, unknown>;
   expect(mine.invite_token).toBeUndefined();
 });
+
+test("test personas exist only on DEV: absent from the production catalog and the submissions", async () => {
+  const { createRuntimeToolCatalog } = await import("../src/runtime-tools.ts");
+  const { availableIn } = await import("../src/domain-runtime.ts");
+  const names = (env: "production" | "development") => createRuntimeToolCatalog(env, "full_connector_v1").protected_tools.map((t) => t.tool_name);
+  expect(names("production").some((n) => n.includes("persona"))).toBe(false);
+  expect(names("development").filter((n) => n.includes("persona")).length).toBe(3);
+  expect(availableIn("cai.persona.01.create", "production")).toBe(false);
+  expect(availableIn("cai.turnier.11.registration", "production")).toBe(true);
+});

@@ -1,8 +1,8 @@
 ---
 id: auth-club
 kategorie: thema
-domaenen: [login, logout, whoami, action, club, feedback, chronicle, profile]
-stichwoerter: [login, sign-in, club, scopes, permissions, machine-grant, automation, ci, feedback, wish, chronicle, profile, header-image]
+domaenen: [login, logout, whoami, action, club, feedback, chronicle, profile, persona]
+stichwoerter: [login, sign-in, club, scopes, permissions, machine-grant, automation, ci, feedback, wish, chronicle, profile, header-image, persona, test-account]
 ---
 
 # Sign-in and club context
@@ -335,6 +335,21 @@ The call returns a preview; it starts only with `comvenio action confirm`. The
 answer carries counts only (`members`, `created`, `updated`, `failed`, `users`). A second run
 corrects title and date of the entries the backfill created itself.
 
+### Test personas (development environment only)
+
+On the development environment (`--env dev`) a club admin creates a test person
+with `cai.persona.01.create` and `first_name`: an account, a membership with the
+member role and a machine grant that acts as that person. The answer shows
+`client_id` and `client_secret` once. With them the CLI acts as the persona:
+
+```bash
+COMVENIO_ENV=dev COMVENIO_CLIENT_ID=… COMVENIO_CLIENT_SECRET=… comvenio action call …
+```
+
+`cai.persona.02.list` shows the club's personas, `cai.persona.03.delete` revokes
+the grant, ends the membership and removes the account. Personas exist only in
+approved clubs; on production the actions are absent.
+
 ### Design the header of your own profile
 
 The header of the public profile shows a header image or, without one, a
@@ -454,6 +469,12 @@ comvenio action call cai.profile.01.show --json
 - `cai.profile.02.design_update` — profile design (change) · Scopes: `club.write`
 - `cai.profile.03.header_upload` — profile header-upload (change) · Scopes: `club.write`, `files.import`, `files.write`
 - `cai.profile.04.header_remove` — profile header-remove (change with confirmation) · Scopes: `club.write`
+
+**persona**
+
+- `cai.persona.01.create` — persona create (change) · Scopes: `club.write`
+- `cai.persona.02.list` — persona list (read) · Scopes: `club.read`
+- `cai.persona.03.delete` — persona delete (change with confirmation) · Scopes: `club.write`
 <!-- /gen:docs -->
 
 ## Errors
