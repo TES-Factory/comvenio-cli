@@ -294,9 +294,16 @@ simple(t11, "configure", "tournament", "PUT", v2("/tournaments/", "tournament_id
 simple(t11, "list", "tournament", "GET", v2("/tournaments/", "tournament_id", "/registrations"), { query: clubQuery });
 simple(t11, "pair", "tournament", "POST", v2("/tournaments/", "tournament_id", "/solos/pair"), { query: clubQuery, body: pick(["seed", "pairs"]) });
 simple(t11, "remove_solo", "tournament", "DELETE", (i) => `/v2/tournaments/${encodeURIComponent(string(i, "tournament_id"))}/solos/${encodeURIComponent(string(i, "solo_id"))}`, { query: clubQuery });
-simple(t11, "register", "tournament", "POST", v2("/tournaments/", "tournament_id", "/register"), { body: pick(["as", "display_name", "team_name"]) });
+// The invitation code is the one secret meant for the caller: the captain passes it to the partner.
+// It is shown once (the service keeps only its hash); every other token-like key stays redacted.
+const withInvite = (value: JsonValue): JsonValue => {
+  const code = value !== null && typeof value === "object" && !Array.isArray(value) ? value.invite_token : undefined;
+  const rest = redactMeetingTournamentValue(value);
+  return typeof code === "string" && rest !== null && typeof rest === "object" && !Array.isArray(rest) ? { ...rest, invite_token: code } : rest;
+};
+simple(t11, "register", "tournament", "POST", v2("/tournaments/", "tournament_id", "/register"), { body: pick(["as", "display_name", "team_name"]), response: withInvite });
 simple(t11, "mine", "tournament", "GET", v2("/tournaments/", "tournament_id", "/register"));
-simple(t11, "invite", "tournament", "POST", v2("/tournaments/", "tournament_id", "/register/invite"));
+simple(t11, "invite", "tournament", "POST", v2("/tournaments/", "tournament_id", "/register/invite"), { response: withInvite });
 simple(t11, "accept", "tournament", "POST", fixed("/v2/invites/accept"), { body: pick(["token", "display_name"]) });
 simple(t11, "withdraw", "tournament", "POST", v2("/tournaments/", "tournament_id", "/register/withdraw"));
 // Play at one's own table: no club query, the service checks the player of this game.
