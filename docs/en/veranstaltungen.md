@@ -71,7 +71,7 @@ A `403` means the permission is missing. A `404` can intentionally appear instea
 
 ### Maintain program and contacts
 
-1. Create a program item: `comvenio action call cai.event.13.program_list_add_update_delete_reorder --input '{"operation":"add","event_id":"<event-id>","item":{"title":"Eröffnung","description":"Begrüßung durch den Vorstand","start_time":"2026-08-15T18:00:00+02:00","end_time":"2026-08-15T18:15:00+02:00","location":"Hauptbühne","sort_order":10}}'`.
+1. Create a program item: `comvenio action call cai.event.13.program_list_add_update_delete_reorder --input '{"operation":"add","event_id":"<event-id>","item":{"area_id":"<area-id>","title":"Eröffnung","description":"Begrüßung durch den Vorstand","start_time":"2026-08-15T18:00:00+02:00","end_time":"2026-08-15T18:15:00+02:00","location":"Hauptbühne","sort_order":10}}'`.
 2. Change the order (critical): `--input '{"operation":"reorder","event_id":"<event-id>","item_ids":["<program-item-1>","<program-item-2>"]}'` — `item_ids` holds the new order, then `comvenio action confirm …`.
 3. Create a contact: `comvenio action call cai.event.14.contact_list_add_update_delete --input '{"operation":"add","event_id":"<event-id>","contact":{"name":"Max Mustermann","role":"Technik","email":"max@example.org","phone_number":"+49...","is_public":false}}'`.
 
@@ -167,6 +167,7 @@ Program item (`item` field of `cai.event.13…`, `operation=add`):
 
 ```json
 {
+  "area_id": "<area-id>",
   "title": "Live-Musik",
   "description": "Band auf der Hauptbühne",
   "start_time": "2026-08-15T18:00:00+02:00",
