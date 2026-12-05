@@ -52,3 +52,12 @@ describe("tool hints for action call", () => {
     expect(lists()).toBe(2);
   });
 });
+
+test("a machine grant keys the cache on its client id, a sign-in on its token", async () => {
+  const { toolCacheIdentity } = await import("../src/commands/tool-cache.ts");
+  const a = toolCacheIdentity({ connectorToken: "t1", machineGrant: true, oauth: { clientId: "cvg_client_1" } });
+  const b = toolCacheIdentity({ connectorToken: "t2", machineGrant: true, oauth: { clientId: "cvg_client_1" } });
+  expect(a).toBe(b);
+  expect(toolCacheIdentity({ connectorToken: "t2", machineGrant: true, oauth: { clientId: "cvg_client_2" } })).not.toBe(a);
+  expect(toolCacheIdentity({ connectorToken: "t1", oauth: { clientId: "comvenio-cli" } })).toBe("t1");
+});
