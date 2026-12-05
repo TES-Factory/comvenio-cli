@@ -855,7 +855,13 @@ function externalDomainInputSchema(inputSchema: z.ZodType): z.ZodType {
     const shape: Record<string, z.ZodType> = { ...inputSchema.shape };
     delete shape.club_id;
     delete shape.confirmation;
-    return z.strictObject(shape);
+    // The object-level rules (refine/superRefine, e.g. plan_copy: source and
+    // target year differ) go with the rebuilt shape, so the SDK's input check
+    // names them like any field error (B21). No rule reads club_id or
+    // confirmation (domain-input-rules.test.ts).
+    const rebuilt = z.strictObject(shape);
+    const checks = inputSchema.def.checks ?? [];
+    return checks.length > 0 ? rebuilt.with(...checks) : rebuilt;
   }
   throw new Error(
     `Nicht unterstütztes Domain-Eingabeschema: ${inputSchema.constructor.name}`,
@@ -1392,7 +1398,18 @@ export function registerFullDomainRuntime(input: {
           confirmation: input_.confirmation,
         })
       : input_.parsed_input;
-    input_.runtime.schema.input.parse(executionInput);
+    // Second boundary behind the SDK's input check (and the only one for a
+    // confirmation): a failed domain rule is the caller's input. Thrown bare, the
+    // ZodError reached the caller as UNKNOWN_ERROR (Vereinsjahr-Simulation B21).
+    // The issue texts stay internal: they may quote the input.
+    if (!input_.runtime.schema.input.safeParse(executionInput).success) {
+      throw createConnectorError({
+        code: "VALIDATION_FAILED",
+        message: "Die Eingabe verletzt eine Regel der Aktion.",
+        request_id: input.context.request_id,
+        retryable: false,
+      });
+    }
     const operation = selectedOperation(definition, executionInput);
     if (!operation) {
       throw createConnectorError({
