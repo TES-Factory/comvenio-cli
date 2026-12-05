@@ -287,6 +287,28 @@ simple(turnier(10, "scoresheet"), "create", "tournament", "POST", fixed("/v2/sco
 simple(turnier(10, "scoresheet"), "show", "tournament", "GET", v2("/scoresheets/", "scoresheet_id"), { query: clubQuery });
 simple(turnier(10, "scoresheet"), "entry", "tournament", "POST", v2("/scoresheets/", "scoresheet_id", "/entries"), { query: clubQuery, body: pick(["side", "points", "kind", "note"]) });
 simple(turnier(10, "scoresheet"), "list", "tournament", "GET", v2("/games/", "game_id", "/scoresheets"), { query: clubQuery });
+// Self-registration (no tenant check in the service: players may come from any club).
+const t11 = turnier(11, "registration");
+simple(t11, "status", "tournament", "GET", v2("/public/tournaments/", "tournament_id", "/registration"));
+simple(t11, "configure", "tournament", "PUT", v2("/tournaments/", "tournament_id", "/registration"), { query: clubQuery, body: pick(["open", "max_entries", "closes_at", "partner_mode"]) });
+simple(t11, "list", "tournament", "GET", v2("/tournaments/", "tournament_id", "/registrations"), { query: clubQuery });
+simple(t11, "pair", "tournament", "POST", v2("/tournaments/", "tournament_id", "/solos/pair"), { query: clubQuery, body: pick(["seed", "pairs"]) });
+simple(t11, "remove_solo", "tournament", "DELETE", (i) => `/v2/tournaments/${encodeURIComponent(string(i, "tournament_id"))}/solos/${encodeURIComponent(string(i, "solo_id"))}`, { query: clubQuery });
+simple(t11, "register", "tournament", "POST", v2("/tournaments/", "tournament_id", "/register"), { body: pick(["as", "display_name", "team_name"]) });
+simple(t11, "mine", "tournament", "GET", v2("/tournaments/", "tournament_id", "/register"));
+simple(t11, "invite", "tournament", "POST", v2("/tournaments/", "tournament_id", "/register/invite"));
+simple(t11, "accept", "tournament", "POST", fixed("/v2/invites/accept"), { body: pick(["token", "display_name"]) });
+simple(t11, "withdraw", "tournament", "POST", v2("/tournaments/", "tournament_id", "/register/withdraw"));
+// Play at one's own table: no club query, the service checks the player of this game.
+const t12 = turnier(12, "play");
+simple(t12, "games", "tournament", "GET", v2("/tournaments/", "tournament_id", "/games"), { query: (i) => query(i, ["round"]) });
+simple(t12, "standings", "tournament", "GET", v2("/tournaments/", "tournament_id", "/standings"));
+simple(t12, "claim", "tournament", "POST", v2("/games/", "game_id", "/claim"), { body: pick(["name"]) });
+simple(t12, "release", "tournament", "POST", v2("/games/", "game_id", "/release"));
+simple(t12, "set", "tournament", "PUT", v2("/games/", "game_id", "/result"), { body: pick(["home", "away"]) });
+simple(t12, "sheet_create", "tournament", "POST", fixed("/v2/scoresheets"), { body: pick(["game_id", "partie_no"]) });
+simple(t12, "sheet_entry", "tournament", "POST", v2("/scoresheets/", "scoresheet_id", "/entries"), { body: pick(["side", "points", "kind", "note"]) });
+simple(t12, "sheet_list", "tournament", "GET", v2("/games/", "game_id", "/scoresheets"));
 
 export function hasK9OperationHandler(actionId: K9ActionId, operation: string): boolean {
   return handlers.has(key(actionId, operation));

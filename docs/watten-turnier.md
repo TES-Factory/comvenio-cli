@@ -20,6 +20,9 @@ Das Ergebnis der Begegnung entsteht dann von selbst, die Turnierleitung bestäti
   `event.write`.
 - Vereinsrolle mit dem Recht, Turniere zu verwalten. Ergebnisse und Punktezettel darf auch eintragen,
   wer Turnierergebnisse verwalten darf.
+- Für Spielerinnen und Spieler genügt das eigene Konto: anmelden (`cai.turnier.11.registration`) und
+  am eigenen Tisch schreiben (`cai.turnier.12.play`) geht ohne Vereinsrecht. Bestätigen bleibt bei
+  der Turnierleitung.
 
 ## Abläufe
 
@@ -76,6 +79,30 @@ Die Einstellung `draw` legt fest, wie jeder Durchgang gelost wird:
    Leitung bestätigt es mit `cai.turnier.08.result`.
 
 Ein Zettel ohne `game_id` ist eine freie Partie, etwa am Stammtisch.
+
+### Anmeldung per QR-Code
+
+Die Leitung öffnet die Anmeldung, und der QR-Code am Aushang führt auf die Anmeldeseite des
+Turniers. Jede Person meldet sich mit dem eigenen Konto an.
+
+1. Anmeldung einstellen: `cai.turnier.11.registration` mit `operation: configure`, zum Beispiel
+   `open: true`, `max_entries: 40` (Teams), `closes_at` und `partner_mode` (`draw` = zulosen,
+   `organizer` = die Leitung paart).
+2. Als Team: `operation: register` mit `as: team`, `display_name` und `team_name`. Die Antwort
+   enthält einmalig `invite_token`. Diesen Link schickt man dem Partner, der ihn mit
+   `operation: accept` und `token` annimmt. Erst dann ist das Team bestätigt.
+3. Allein: `operation: register` mit `as: solo`. Die Leitung lost die offenen Einzelspieler mit
+   `operation: pair` zu (`seed`) oder paart sie von Hand (`pairs`). Bei ungerader Zahl bleibt
+   einer übrig.
+4. Ist das Limit erreicht, kommt jede weitere Anmeldung auf die Warteliste. Zieht ein Team zurück
+   (`operation: withdraw`), rückt die älteste Anmeldung der Warteliste nach.
+5. `operation: status` zeigt die Zahlen ohne Namen, `mine` die eigene Anmeldung und `list` (Leitung)
+   alle Anmeldungen.
+
+Am Turniertag wählt sich ein Spieler der Begegnung mit `cai.turnier.12.play` und
+`operation: claim` am eigenen Tisch ein. Danach schreibt nur er. Er trägt das Ergebnis ein
+(`set`) oder führt die Zettel (`sheet_create`, `sheet_entry`). Zuschauen (`games`, `standings`)
+ist frei.
 
 ## Beispiele
 
@@ -205,6 +232,8 @@ Web-App-Führung folgt, sobald UI-Spezifikationen mit Code-Ankern vorliegen.
 - `cai.turnier.08.result` — set, confirm, table_set, table_confirm, claim, release, table_claim, table_release (ändern) · Scopes: `event.write`
 - `cai.turnier.09.evaluate` — standings, summary (lesen) · Scopes: `event.read`
 - `cai.turnier.10.scoresheet` — create, show, entry, list (ändern, lesen) · Scopes: `event.write`, `event.read`
+- `cai.turnier.11.registration` — status, configure, list, pair, remove_solo, register, mine, invite, accept, withdraw (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
+- `cai.turnier.12.play` — games, standings, claim, release, set, sheet_create, sheet_entry, sheet_list (lesen, ändern) · Scopes: `event.read`, `event.write`
 <!-- /gen:docs -->
 
 ## Fehler

@@ -12,9 +12,12 @@ import {
   type K9OperationDefinition,
 } from "./types.ts";
 
-type PermissionProfile = "meeting_view" | "meeting_manage" | "agenda_add" | "agenda_manage" | "notes_add" | "vote" | "validate" | "tournament_view" | "tournament_manage" | "tournament_participants" | "tournament_results";
+type PermissionProfile = "player" | "meeting_view" | "meeting_manage" | "agenda_add" | "agenda_manage" | "notes_add" | "vote" | "validate" | "tournament_view" | "tournament_manage" | "tournament_participants" | "tournament_results";
 
 const permissions: Record<PermissionProfile, string[]> = {
+  // A player acts with their own account and needs no club permission; the tournament-service
+  // decides (registered and confirmed player of this game, or club rights).
+  player: [],
   meeting_view: ["meeting_view", "can_view", "manage_meetings"],
   meeting_manage: ["meeting_manage", "can_manage_protocol", "manage_meetings"],
   agenda_add: ["meeting_manage", "can_add_agenda_items", "can_manage_agenda_items", "manage_meetings"],
@@ -32,7 +35,7 @@ function policy(profile: PermissionProfile): PermissionPolicy {
   return {
     all_of: [],
     any_of: [...permissions[profile]],
-    owner_or_self_allowed: false,
+    owner_or_self_allowed: profile === "player",
     department_scope: "optional",
     backend_audit_refs: [`k9:${profile}`],
   };
@@ -71,6 +74,8 @@ function op(input: OpInput): K9OperationDefinition {
 const meetingRead = (name: string, path: string, permission: PermissionProfile = "meeting_view") => op({ name, domain: "meeting", method: "GET", path, permission });
 const meetingWrite = (name: string, method: ComvenioHttpMethod, path: string, permission: PermissionProfile = "meeting_manage", critical = false) => op({ name, domain: "meeting", method, path, permission, ...(critical ? { risk: "critical_write" as const } : {}) });
 const tournamentRead = (name: string, path: string) => op({ name, domain: "tournament", method: "GET", path, permission: "tournament_view" });
+const playerRead = (name: string, path: string) => op({ name, domain: "tournament", method: "GET", path, permission: "player" });
+const playerWrite = (name: string, method: ComvenioHttpMethod, path: string, critical = false) => op({ name, domain: "tournament", method, path, permission: "player", ...(critical ? { risk: "critical_write" as const } : {}) });
 const tournamentWrite = (name: string, method: ComvenioHttpMethod, path: string, permission: PermissionProfile = "tournament_manage", critical = false) => op({ name, domain: "tournament", method, path, permission, ...(critical ? { risk: "critical_write" as const } : {}) });
 
 function action(action_id: K9ActionId, domain: K9Domain, source_action: string, operations: K9OperationDefinition[]): K9ActionDefinition {
@@ -218,6 +223,26 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
   "cai.turnier.10.scoresheet": action("cai.turnier.10.scoresheet", "tournament", "turnier scoresheet create|show|entry|list", [
     tournamentWrite("create", "POST", "/v2/scoresheets", "tournament_results"), tournamentRead("show", "/v2/scoresheets/{scoresheet_id}"),
     tournamentWrite("entry", "POST", "/v2/scoresheets/{scoresheet_id}/entries", "tournament_results"), tournamentRead("list", "/v2/games/{game_id}/scoresheets"),
+  ]),
+  "cai.turnier.11.registration": action("cai.turnier.11.registration", "tournament", "turnier registration status|configure|list|pair|remove_solo|register|mine|invite|accept|withdraw", [
+    playerRead("status", "/v2/public/tournaments/{tournament_id}/registration"),
+    tournamentWrite("configure", "PUT", "/v2/tournaments/{tournament_id}/registration"),
+    tournamentRead("list", "/v2/tournaments/{tournament_id}/registrations"),
+    tournamentWrite("pair", "POST", "/v2/tournaments/{tournament_id}/solos/pair", "tournament_participants"),
+    tournamentWrite("remove_solo", "DELETE", "/v2/tournaments/{tournament_id}/solos/{solo_id}", "tournament_participants", true),
+    playerWrite("register", "POST", "/v2/tournaments/{tournament_id}/register"),
+    playerRead("mine", "/v2/tournaments/{tournament_id}/register"),
+    playerWrite("invite", "POST", "/v2/tournaments/{tournament_id}/register/invite"),
+    playerWrite("accept", "POST", "/v2/invites/accept"),
+    playerWrite("withdraw", "POST", "/v2/tournaments/{tournament_id}/register/withdraw", true),
+  ]),
+  // A registered player at their own table: check in, enter, keep the sheets; confirming stays with the club side.
+  "cai.turnier.12.play": action("cai.turnier.12.play", "tournament", "turnier play games|standings|claim|release|set|sheet_create|sheet_entry|sheet_list", [
+    playerRead("games", "/v2/tournaments/{tournament_id}/games"), playerRead("standings", "/v2/tournaments/{tournament_id}/standings"),
+    playerWrite("claim", "POST", "/v2/games/{game_id}/claim"), playerWrite("release", "POST", "/v2/games/{game_id}/release"),
+    playerWrite("set", "PUT", "/v2/games/{game_id}/result"),
+    playerWrite("sheet_create", "POST", "/v2/scoresheets"), playerWrite("sheet_entry", "POST", "/v2/scoresheets/{scoresheet_id}/entries"),
+    playerRead("sheet_list", "/v2/games/{game_id}/scoresheets"),
   ]),
 });
 
