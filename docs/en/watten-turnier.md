@@ -79,7 +79,9 @@ comvenio action call cai.turnier.09.evaluate --input '{"operation":"standings","
 - **Game:** ends as soon as a team reaches `target_points` (default 15). The winner counts exactly
   `target_points`; the loser keeps the points reached.
 - **Result:** wins and points per team. Wins add up to the number of games.
-- **Ranking:** by `ranking`, default points then wins; a full tie shares a rank.
+- **Ranking:** by `ranking`, default games won, then points, then point difference (`["wins","points","diff"]`);
+  equal in all three shares a rank. Each tournament may set its own order, also while it runs, from `wins`,
+  `points`, `diff` and `matches_won` (matches won).
 - **Bye:** counts as `bye_result`; without a setting half the games are won and the lost ones count 0.
 
 ## Frequently asked questions
@@ -98,7 +100,7 @@ While the tournament runs, enter it again with `operation: set`; the ranking fol
 Teams equal in every criterion of `ranking` share the rank and the prizes of the places they occupy
 together: two teams on rank 1 get half of 1st plus 2nd prize each; the next team is third. Rounded down to
 whole euros; `prizes_paid` in the summary shows the total. Another criterion goes into `ranking`, for
-example `["points","wins","diff"]`.
+example `["wins","points","diff","matches_won"]`.
 
 **Can a practice tournament be reset?**
 Yes, `cai.turnier.05.control` with `operation: reset` removes rounds and results; teams stay.
