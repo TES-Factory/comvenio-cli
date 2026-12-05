@@ -7,6 +7,7 @@ import {
   MemoryAtomicSafetyStore,
   WriteSafetyService,
   createConnectorError,
+  type JsonValue,
   type RequestContext,
 } from "@comvenio/connector-contracts";
 import type {
@@ -3139,6 +3140,62 @@ describe("K9 meeting and tournament tenant/RBAC isolation", () => {
       });
       expect(calls).toEqual([...expected]);
     }
+  });
+
+  test("Turnier-Kern v2: every call goes to /v2 with the club as query; typed answers pass", async () => {
+    const seen: string[] = [];
+    const gameId = "77777777-7777-4777-8777-777777777777";
+    const tournament = createK9ToolSets({
+      client: adapterClient(async (request): Promise<JsonValue> => {
+        seen.push(`${request.method} ${request.path} ${JSON.stringify(request.query ?? {})}`);
+        if (request.path.endsWith("/result")) return { id: gameId, table_no: 3, status: "entered", is_bye: false, result: { home: { wins: 3, points: 52 }, away: { wins: 1, points: 34 } }, label: "Team 15 - Team 21", secret_hint: "x" };
+        return { tournament_id: tournamentId, current_round: 1, games: [] };
+      }),
+      write_safety: { async execute(_request, mutation) { return mutation(); } },
+    }).tournament;
+    const run = (action_id: string, input: Record<string, unknown>) => tournament.execute({
+      action_id: action_id as never, input: { club_id: clubId, ...input },
+      context: { ...context, scopes: ["event.read", "event.write"] },
+      capability_snapshot: { ...capabilitySnapshot, permissions: { manage_tournaments: true } },
+    });
+    await run("cai.turnier.07.games", { tournament_id: tournamentId, round: 2 });
+    const result = await run("cai.turnier.08.result", { operation: "set", game_id: gameId, home: { wins: 3, points: 52 }, away: { wins: 1, points: 34 } });
+    expect(seen).toEqual([
+      `GET /v2/tournaments/${tournamentId}/games {"club_id":"${clubId}","round":"2"}`,
+      `PUT /v2/games/${gameId}/result {"club_id":"${clubId}"}`,
+    ]);
+    expect(result.result).toMatchObject({ id: gameId, status: "entered", result: { home: { wins: 3, points: 52 } } });
+    expect(result.result).not.toHaveProperty("secret_hint");
+  });
+
+  test("Turnier-Kern v2: a wrong input names the field to fix, before any backend call", async () => {
+    let calls = 0;
+    const tournament = createK9ToolSets({ client: adapterClient(async () => { calls++; return {}; }), write_safety: { async execute(_request, mutation) { return mutation(); } } }).tournament;
+    const run = (input: Record<string, unknown>) => tournament.execute({
+      action_id: "cai.turnier.04.entries", input: { club_id: clubId, operation: "add", tournament_id: tournamentId, ...input },
+      context: { ...context, scopes: ["event.write"] },
+      capability_snapshot: { ...capabilitySnapshot, permissions: { manage_tournaments: true } },
+    });
+    await expect(run({ entries: [{ name: "" }] })).rejects.toMatchObject({ code: "VALIDATION_FAILED", message: expect.stringContaining("Feld: entries.0.name.") });
+    await expect(run({ entries: [{ name: "Paar 1", farbe: "rot" }] })).rejects.toMatchObject({ message: expect.stringContaining("Unbekanntes Feld: farbe (in entries.0).") });
+    expect(calls).toBe(0);
+  });
+
+  test("Turnier-Kern v2: a critical step keeps its confirmation preview in the typed answer", async () => {
+    const tournament = createK9ToolSets({
+      client: adapterClient(async () => ({ id: tournamentId, title: "Probe", status: "running" })),
+      write_safety: { async execute(_request, mutation) { return mutation(); } },
+      agenda_confirmation: { async confirmOrPreview(request) {
+        return { confirmation_required: true, preview: { preview_id: "88888888-8888-4888-8888-888888888888", confirmation_token: "t".repeat(43), action_id: "cai.turnier.05.control", operation: "finish", subject: request.subject, summary: request.summary, effects: request.effects, expires_at: "2026-12-05T20:00:00Z" } };
+      } },
+    }).tournament;
+    const result = await tournament.execute({
+      action_id: "cai.turnier.05.control", input: { club_id: clubId, operation: "finish", tournament_id: tournamentId },
+      context: { ...context, scopes: ["event.write"] },
+      capability_snapshot: { ...capabilitySnapshot, permissions: { manage_tournaments: true } },
+    });
+    expect(result.status).toBe("confirmation_required");
+    expect(result.result).toMatchObject({ confirmation_required: true, preview: { preview_id: "88888888-8888-4888-8888-888888888888", subject: "Probe", operation: "finish" } });
   });
 
   test("TC-03: hides tournament writes while preserving permitted reads", () => {

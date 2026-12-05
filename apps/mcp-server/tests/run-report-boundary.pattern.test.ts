@@ -88,6 +88,17 @@ const CONTENT: Record<string, { fields: readonly string[]; why: string }> = {
   "cai.teams.29.clarification_resolve": { fields: [".clarification.reason"], why: "the decided clarification of the club's own season" },
   "cai.teams.31.termin_create": { fields: ["$.note"], why: "the team appointment's note entered by the club" },
   "cai.teams.32.termin_update": { fields: ["$.note"], why: "the team appointment's note entered by the club" },
+  // Turnier-Kern v2 (tournament-service app/v2): the club's own tournament texts.
+  "cai.turnier.01.presets": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (meeting-tournament/preview.ts)" },
+  "cai.turnier.02.series": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (meeting-tournament/preview.ts)" },
+  "cai.turnier.03.tournament": { fields: ["$.notes", ".tournaments[].notes", ".preview.summary"], why: "notes entered by the tournament leaders, the fixed word zurückgezogen of app/v2/service.py, and the connector's fixed sentence of the confirmation preview (meeting-tournament/preview.ts)" },
+  "cai.turnier.04.entries": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (meeting-tournament/preview.ts)" },
+  "cai.turnier.05.control": { fields: ["$.notes", ".preview.summary"], why: "notes entered by the tournament leaders, the fixed word zurückgezogen of app/v2/service.py, and the connector's fixed sentence of the confirmation preview (meeting-tournament/preview.ts)" },
+  "cai.turnier.06.pairings": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (meeting-tournament/preview.ts)" },
+  "cai.turnier.07.games": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (meeting-tournament/preview.ts)" },
+  "cai.turnier.08.result": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (meeting-tournament/preview.ts)" },
+  "cai.turnier.09.evaluate": { fields: [".rows[].note", ".tournament.notes", ".preview.summary"], why: "notes entered by the tournament leaders, the fixed word zurückgezogen of app/v2/service.py, and the connector's fixed sentence of the confirmation preview (meeting-tournament/preview.ts)" },
+  "cai.turnier.10.scoresheet": { fields: [".entries[].note", ".scoresheets[].entries[].note", ".preview.summary"], why: "notes entered by the tournament leaders, the fixed word zurückgezogen of app/v2/service.py, and the connector's fixed sentence of the confirmation preview (meeting-tournament/preview.ts)" },
 };
 
 /** Open outputs of run-like tools that are guarded in their handler (canary test below). */

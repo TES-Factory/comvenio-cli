@@ -1,0 +1,161 @@
+---
+id: watten-turnier
+kategorie: thema
+domaenen: [tournament]
+stichwoerter: [watten, card tournament, prize tournament, round, scoresheet, ranking]
+---
+
+# Watten tournament (Preiswatten)
+
+## Purpose
+
+The `cai.turnier.*` actions run a Preiswatten: fixed pairs with a start number, several rounds with a
+new draw each, several games per match. Wins and points count; the end brings a ranking and prizes.
+Optionally a table records every game digitally (scoresheet), and the match result follows from it.
+
+## Requirements and permissions
+
+- Sign in with `comvenio login`. Reading needs `event.read`; creating and running needs `event.write`.
+- A club role that may manage tournaments. Results and scoresheets may also be entered by anyone who
+  may manage tournament results.
+
+## Workflows
+
+### Create a tournament
+
+1. Look at the presets: `cai.turnier.01.presets`.
+2. Create the tournament, for example with the preset `preiswatten` (3 rounds, 4 games per match,
+   games to 15, tense from 13): `cai.turnier.03.tournament` with `operation: create`.
+3. Add all teams at once: `cai.turnier.04.entries` with `operation: add` and a list `entries`.
+   Without `start_no` the next free start number is used.
+
+### Run the tournament
+
+1. Open and start: `cai.turnier.05.control` with `operation: open`, then `start`. Start draws round 1
+   and numbers the tables.
+2. See the matches: `cai.turnier.07.games` (optionally with `round`).
+3. Enter a result: `cai.turnier.08.result` with `operation: set`, wins and points per team; with
+   `confirm: true` it is confirmed at once, otherwise later with `operation: confirm`.
+4. When every match is confirmed: `cai.turnier.05.control` with `operation: next_round`.
+5. After the last round: `operation: finish` writes placements and prizes; it needs a confirmation.
+
+### Choose the draw
+
+The setting `draw` decides how each round is drawn:
+
+- `random_avoid_repeat` (default): random, two teams meet at most once where possible.
+- `random`: each round is drawn on its own; repeats are allowed.
+- `manual`: lots are drawn in the hall and entered with `cai.turnier.06.pairings`. Every team appears
+  exactly once; with an odd number exactly one bye.
+
+### Record a game (scoresheet)
+
+1. Create a sheet for a match: `cai.turnier.10.scoresheet` with `operation: create` and `game_id`.
+2. Enter every hand: `operation: entry` with `side` (`home`/`away`) and `points`. Penalties use
+   `kind: penalty`, mistakes `kind: correction` (for example `points: -2`).
+3. From `tense_at` the sheet shows "tense"; an entry beyond the target is refused as overbidding.
+4. When all games of the match are decided, the result is entered and the leaders confirm it.
+
+A sheet without `game_id` is a free game, for example at the regulars' table.
+
+## Examples
+
+```bash
+comvenio action call cai.turnier.03.tournament --input '{"club_id":"<club-id>","operation":"create","title":"Preiswatten January","preset":"preiswatten","settings":{"prizes":[200,120,80]}}'
+comvenio action call cai.turnier.08.result --input '{"club_id":"<club-id>","operation":"set","game_id":"<game-id>","home":{"wins":3,"points":52},"away":{"wins":1,"points":34},"confirm":true}'
+comvenio action call cai.turnier.09.evaluate --input '{"club_id":"<club-id>","operation":"standings","tournament_id":"<tournament-id>"}'
+```
+
+## Concepts and how they connect
+
+- **Round:** every team plays exactly one match or has a bye.
+- **Match:** two teams at a table, `games_per_match` games (default 4).
+- **Game:** ends as soon as a team reaches `target_points` (default 15). The winner counts exactly
+  `target_points`; the loser keeps the points reached.
+- **Result:** wins and points per team. Wins add up to the number of games.
+- **Ranking:** by `ranking`, default points then wins; a full tie shares a rank.
+- **Bye:** counts as `bye_result`; without a setting half the games are won and the lost ones count 0.
+
+## Frequently asked questions
+
+**Can the target be 11?**
+Yes, with `target_points` and `tense_at`, or the preset `preiswatten_11`. After the start only
+prizes, entry fee and ranking can still change.
+
+**A team drops out during the tournament.**
+`cai.turnier.04.entries` with `operation: withdraw`. Its results stay; it is not drawn any more.
+
+**A result was wrong.**
+While the tournament runs, enter it again with `operation: set`; the ranking follows at once.
+
+**Can a practice tournament be reset?**
+Yes, `cai.turnier.05.control` with `operation: reset` removes rounds and results; teams stay.
+
+## How it works in the web app
+
+<!-- gen:docs web-app -->
+
+The web app guide follows as soon as interface specifications with code anchors are available.
+
+<!-- /gen:docs web-app -->
+
+## Commands and actions
+
+<!-- gen:docs befehle -->
+
+**tournament**
+
+- `cai.tournament.01.series_list` — list (read) · Scopes: `event.read`
+- `cai.tournament.02.series_show` — show (read) · Scopes: `event.read`
+- `cai.tournament.03.series_create` — create (change) · Scopes: `event.write`
+- `cai.tournament.04.series_update` — update (change) · Scopes: `event.write`
+- `cai.tournament.05.series_delete` — delete (change with confirmation) · Scopes: `event.write`
+- `cai.tournament.06.execution_create` — create (change) · Scopes: `event.write`
+- `cai.tournament.07.execution_link` — link (change) · Scopes: `event.write`
+- `cai.tournament.08.list` — list (read) · Scopes: `event.read`
+- `cai.tournament.09.show` — show (read) · Scopes: `event.read`
+- `cai.tournament.10.update` — update (change) · Scopes: `event.write`
+- `cai.tournament.11.delete` — delete (change with confirmation) · Scopes: `event.write`
+- `cai.tournament.12.status` — set (change with confirmation) · Scopes: `event.write`
+- `cai.tournament.13.participants` — list (read) · Scopes: `event.read`
+- `cai.tournament.14.mannschaft` — create (change) · Scopes: `event.write`
+- `cai.tournament.15.participant` — create (change) · Scopes: `event.write`
+- `cai.tournament.16.participant_withdraw` — withdraw (change with confirmation) · Scopes: `event.write`
+- `cai.tournament.17.participant_reinstate` — reinstate (change) · Scopes: `event.write`
+- `cai.tournament.18.participant_remove` — remove (change with confirmation) · Scopes: `event.write`
+- `cai.tournament.19.start` — start (change with confirmation) · Scopes: `event.write`
+- `cai.tournament.20.matches` — list (read) · Scopes: `event.read`
+- `cai.tournament.21.matches_clear` — clear (change with confirmation) · Scopes: `event.write`
+- `cai.tournament.22.reset` — reset (change with confirmation) · Scopes: `event.write`
+- `cai.tournament.23.redraw` — redraw (change with confirmation) · Scopes: `event.write`
+- `cai.tournament.24.standings` — show (read) · Scopes: `event.read`
+- `cai.tournament.25.preview` — export (change with confirmation) · Scopes: `event.read`, `files.export`
+- `cai.tournament.26.draw` — create (change) · Scopes: `event.write`
+- `cai.tournament.27.draw_confirm` — confirm (change with confirmation) · Scopes: `event.write`
+- `cai.tournament.28.schedule_generate` — generate (change with confirmation) · Scopes: `event.write`
+- `cai.tournament.29.match_schedule` — set (change) · Scopes: `event.write`
+- `cai.tournament.30.match_delete` — delete (change with confirmation) · Scopes: `event.write`
+- `cai.tournament.31.match_result` — set (change) · Scopes: `event.write`
+- `cai.tournament.32.deadline` — show, set_deadline, set_policy (read, change) · Scopes: `event.read`, `event.write`
+- `cai.turnier.01.presets` — list (read) · Scopes: `event.read`
+- `cai.turnier.02.series` — list, show, create (read, change) · Scopes: `event.read`, `event.write`
+- `cai.turnier.03.tournament` — list, show, create, update, delete (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
+- `cai.turnier.04.entries` — add, update, withdraw, reinstate (change, change with confirmation) · Scopes: `event.write`
+- `cai.turnier.05.control` — open, draft, start, next_round, finish, cancel, reset (change, change with confirmation) · Scopes: `event.write`
+- `cai.turnier.06.pairings` — set (change) · Scopes: `event.write`
+- `cai.turnier.07.games` — list (read) · Scopes: `event.read`
+- `cai.turnier.08.result` — set, confirm (change) · Scopes: `event.write`
+- `cai.turnier.09.evaluate` — standings, summary (read) · Scopes: `event.read`
+- `cai.turnier.10.scoresheet` — create, show, entry, list (change, read) · Scopes: `event.write`, `event.read`
+<!-- /gen:docs -->
+
+## Errors
+
+- `VALIDATION_FAILED` — an input does not fit; the message names the field or the reason. See
+  `comvenio help fehler VALIDATION_FAILED`.
+- `CONFLICT` — the step does not fit the state of the tournament, for example open matches in the
+  round. See `comvenio help fehler CONFLICT`.
+- `NOT_FOUND` — the id belongs to no tournament, match or sheet of the club. See
+  `comvenio help fehler NOT_FOUND`.
+- `PERMISSION_DENIED` — the club role lacks the right to manage tournaments or results. See
+  `comvenio help fehler PERMISSION_DENIED`.

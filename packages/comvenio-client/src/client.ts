@@ -188,7 +188,13 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
  * does not say which version is current. Only these fields, only integers or
  * code-like words; anything else stays out of the customer's line.
  */
-const DETAIL_EXTRA_FIELDS = ["live_version", "limit", "paused_reason", "field"] as const;
+const DETAIL_EXTRA_FIELDS = [
+  "live_version", "limit", "paused_reason", "field",
+  // Turnier-Kern v2 (tournament-service app/v2): counts, and words from fixed sets prefixed t2_.
+  "round", "open_games", "round_count", "done", "planned", "games_per_match", "wins", "min_points", "max_points",
+  "needed", "have", "need", "start_no", "partie_no", "current", "missing", "unknown", "byes",
+  "t2_reason", "t2_status", "t2_setting",
+] as const;
 const DETAIL_EXTRA_WORD = /^[A-Za-z0-9_.:-]{1,80}$/u;
 
 function detailExtras(body: Record<string, unknown>): string {
