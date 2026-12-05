@@ -8,6 +8,7 @@ import {
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
 import { insufficientScopeToolResult } from "./oauth-tool-challenge.ts";
+import { FINANCE_DETAIL_CODES } from "./finance-detail-codes.ts";
 
 /**
  * Service codes whose reason may reach the customer, each reviewed for what it
@@ -322,6 +323,9 @@ function publicDetail(detail: string): string | null {
     const tabs = colon.tabs ? reviewedTabs(tail, cut) : null;
     return tabs === null ? code : `${code}: ${text}${tabs}`;
   }
+  // finance-service "<code>: <text>" or {"code": …}: the bare code only, never the text.
+  const financeCode = word.endsWith(":") ? word.slice(0, -1) : word;
+  if (FINANCE_DETAIL_CODES.has(financeCode)) return financeCode;
   if (!PUBLIC_DETAIL_CODES.has(word)) return null;
   const rest = detail.slice(word.length);
   if (rest === "" || !shaped) return word;
