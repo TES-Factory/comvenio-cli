@@ -149,6 +149,15 @@ describe("ComvenioApiClient public error mapping", () => {
     expect(error.detail).toBe("automation_changed (live_version: 4)");
   });
 
+  test("a list of start numbers passes only as digits and commas (Turnier-Kern v2)", async () => {
+    const detail = async (missing_start_nos: string) => (await failure(createComvenioApiClient(
+      { gatewayBaseUrl: "https://api.comvenio.app" },
+      { fetch: async () => new Response(JSON.stringify({ detail: "pairings_invalid", t2_reason: "entries_mismatch", missing: 3, missing_start_nos }), { status: 422 }) },
+    ).request({ method: "POST", service: "tournament", path: "/v2/x", context }))).detail;
+    expect(await detail("3,4,5")).toBe("pairings_invalid (missing: 3, t2_reason: entries_mismatch, missing_start_nos: 3,4,5)");
+    expect(await detail("3,Max")).toBe("pairings_invalid (missing: 3, t2_reason: entries_mismatch)");
+  });
+
   test("control characters of a detail never reach the terminal", async () => {
     const client = createComvenioApiClient(
       { gatewayBaseUrl: "https://api.comvenio.app" },

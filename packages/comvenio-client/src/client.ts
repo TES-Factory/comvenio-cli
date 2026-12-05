@@ -193,16 +193,18 @@ const DETAIL_EXTRA_FIELDS = [
   // Turnier-Kern v2 (tournament-service app/v2): counts, and words from fixed sets prefixed t2_.
   "round", "open_games", "round_count", "done", "planned", "games_per_match", "wins", "min_points", "max_points",
   "needed", "have", "need", "start_no", "partie_no", "current", "missing", "unknown", "byes",
-  "t2_reason", "t2_status", "t2_setting",
+  "t2_reason", "t2_status", "t2_setting", "missing_start_nos",
 ] as const;
 const DETAIL_EXTRA_WORD = /^[A-Za-z0-9_.:-]{1,80}$/u;
+// A list of start numbers ("3,4,7", at most 20) is the only extra with commas.
+const DETAIL_EXTRA_LIST: Partial<Record<(typeof DETAIL_EXTRA_FIELDS)[number], RegExp>> = { missing_start_nos: /^[0-9]{1,4}(?:,[0-9]{1,4}){0,19}$/u };
 
 function detailExtras(body: Record<string, unknown>): string {
   const parts: string[] = [];
   for (const key of DETAIL_EXTRA_FIELDS) {
     const value = body[key];
     if (typeof value === "number" && Number.isSafeInteger(value)) parts.push(`${key}: ${value}`);
-    else if (typeof value === "string" && DETAIL_EXTRA_WORD.test(value)) parts.push(`${key}: ${value}`);
+    else if (typeof value === "string" && (DETAIL_EXTRA_LIST[key] ?? DETAIL_EXTRA_WORD).test(value)) parts.push(`${key}: ${value}`);
   }
   return parts.length ? ` (${parts.join(", ")})` : "";
 }
