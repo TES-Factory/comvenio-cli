@@ -26,6 +26,7 @@ const sourcePath: Record<K7Domain, string> = {
   feedback: "src/commands/action.ts",
   chronicle: "src/commands/action.ts",
   profile: "src/commands/action.ts",
+  persona: "src/commands/action.ts",
 };
 
 const route = (
@@ -632,6 +633,23 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
     action_id: "cai.chronicle.01.backfill", domain: "chronicle", source_action: "chronicle backfill", scopes: ADMIN_WRITE,
     permission: policy([], "optional", true), risk: "critical_write",
     routes: [route(null, "POST", "user", "/chronicle/admin/backfill")],
+  }),
+  // Test personas on DEV (Tom 2026-12-05: "so könntest du ganze vereine simulieren"): account,
+  // membership and a machine grant that acts as the persona. Club admins only; the auth-service
+  // route exists only on DEV and only for clubs in PERSONAS_CLUBS (gate club-restriction).
+  "cai.persona.01.create": definition({
+    action_id: "cai.persona.01.create", domain: "persona", source_action: "persona create", scopes: CLUB_WRITE,
+    permission: policy(["manage_club_settings"]), risk: "reversible_write",
+    routes: [route(null, "POST", "auth", "/dev/personas")],
+  }),
+  "cai.persona.02.list": definition({
+    action_id: "cai.persona.02.list", domain: "persona", source_action: "persona list", scopes: CLUB_READ,
+    permission: policy(["manage_club_settings"]), routes: [route(null, "GET", "auth", "/dev/personas")],
+  }),
+  "cai.persona.03.delete": definition({
+    action_id: "cai.persona.03.delete", domain: "persona", source_action: "persona delete", scopes: CLUB_WRITE,
+    permission: policy(["manage_club_settings"]), risk: "critical_write",
+    routes: [route(null, "DELETE", "auth", "/dev/personas/{user_id}")],
   }),
   // Header of the own public profile (task a9cc471d, Tom 2026-12-04: "header bild … sowie design
   // hintergrund etc per cli tool anbieten"). Always the signed-in person (context.subject_id): the

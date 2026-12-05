@@ -342,7 +342,7 @@ export function createRuntimeToolCatalog(
         : []),
       ...(releaseScope === "full_connector_v1"
         ? [
-            ...fullDomainProtectedToolDescriptors(),
+            ...fullDomainProtectedToolDescriptors(environment),
             ...fullWidgetProtectedToolDescriptors(),
           ]
         : []),
@@ -419,7 +419,7 @@ export function publishedRuntimeCatalog(
       : []),
     ...(releaseScope === "full_connector_v1"
       ? [
-          ...fullDomainReviewToolSummaries(),
+          ...fullDomainReviewToolSummaries(environment),
           ...fullWidgetReviewToolSummaries(),
         ].map((tool) => ({
           name: tool.name,

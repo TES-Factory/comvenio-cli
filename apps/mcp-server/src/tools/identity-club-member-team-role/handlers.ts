@@ -704,6 +704,18 @@ const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
   async "cai.chronicle.01.backfill"(_input, context, client) {
     return request(client, context, "POST", "user", "/chronicle/admin/backfill");
   },
+  async "cai.persona.01.create"(input, context, client) {
+    const source = record(input);
+    const body = Object.fromEntries((["first_name", "last_name"] as const).flatMap((k) => (source[k] === undefined ? [] : [[k, source[k]!]])));
+    return request(client, context, "POST", "auth", "/dev/personas", { body });
+  },
+  async "cai.persona.02.list"(_input, context, client) {
+    return request(client, context, "GET", "auth", "/dev/personas");
+  },
+  async "cai.persona.03.delete"(input, context, client) {
+    await request(client, context, "DELETE", "auth", `/dev/personas/${encodeURIComponent(string(input, "user_id"))}`);
+    return { deleted: true, id: string(input, "user_id") };
+  },
   async "cai.profile.01.show"(_input, context, client) {
     const userId = signedInUser(context);
     const profile = record(await request(client, context, "GET", "user", "/profile/me"));
