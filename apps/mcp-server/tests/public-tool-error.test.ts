@@ -357,6 +357,15 @@ describe("finance-service reasons (Vereinsjahr-Simulation, Bericht 1)", () => {
     expect(JSON.stringify(opening)).not.toContain("Mustermann");
   });
 
+  test("the refusals that had only a sentence pass with their new code (Bericht 3, B20)", () => {
+    const linked = refused("VALIDATION_FAILED", "position_not_linked_to_event: This EVENT position is not linked to an event — link it first");
+    expect(linked.structuredContent).toMatchObject({ detail: "position_not_linked_to_event" });
+    expect(refused("VALIDATION_FAILED", "plan_read_only: Finance plan is CLOSED — no changes possible").structuredContent)
+      .toMatchObject({ detail: "plan_read_only" });
+    expect(refused("CONFLICT", "entry_already_approved: Booking entry already approved").structuredContent)
+      .toMatchObject({ detail: "entry_already_approved" });
+  });
+
   test("an unknown or longer word stays out", () => {
     expect(refused("VALIDATION_FAILED", "plan_not_closedx: anders").structuredContent).not.toHaveProperty("detail");
     expect(refused("VALIDATION_FAILED", "Finance plan is DRAFT — no changes possible").structuredContent).not.toHaveProperty("detail");
