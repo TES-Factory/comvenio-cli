@@ -4,7 +4,7 @@ import { PublicCliError } from "../src/errors.ts";
 import { ConnectorClientError } from "../src/mcp/client.ts";
 import * as f from "../src/finance-key/formats.ts";
 import { DeviceKeyStore, type SecretBackend } from "../src/finance-key/keystore.ts";
-import { ensureFinanceUnlocked, explainKeyRefusal, keyStatus, pairDevice, unpairDevice } from "../src/finance-key/unlock.ts";
+import { ensureFinanceUnlocked, explainKeyRefusal, keyStatus, pairDevice, unlockIfSetUp, unpairDevice } from "../src/finance-key/unlock.ts";
 import { FINANCE_KEY_ACTIONS } from "../src/commands/finance.ts";
 import vectors from "./fixtures/finance-crypto-vectors.json" with { type: "json" };
 
@@ -146,6 +146,38 @@ describe("Entsperren vor jedem finance-Befehl (D-08, AK-08)", () => {
     expect(notSetUp.detail).toContain("Finance Hub");
     const other = refusal("CONFLICT", "tab_changed");
     expect(explainKeyRefusal(other)).toBe(other);
+  });
+});
+
+describe("Entsperren nur, wo der Verein eingerichtet ist", () => {
+  test("ein Dienst ohne Stufe 2 (NOT_FOUND) lässt den Befehl wie bisher laufen — auch ungekoppelt", async () => {
+    const store = new DeviceKeyStore("dev", () => memoryBackend());
+    const calls: Call[] = [];
+    const client = { async callAction(c: Call) { calls.push(c); throw refusal("NOT_FOUND"); } };
+    expect(await unlockIfSetUp(client as never, store)).toEqual({ unlocked_until: null, skipped: "not_available" });
+    expect(calls.map((c) => c.input.operation)).toEqual(["status"]);
+  });
+
+  test("ein Verein ohne Einrichtung entsperrt nichts", async () => {
+    const store = new DeviceKeyStore("dev", () => memoryBackend());
+    const calls: Call[] = [];
+    const client = { async callAction(c: Call) { calls.push(c); return { result: { set_up: false } }; } };
+    expect(await unlockIfSetUp(client as never, store)).toEqual({ unlocked_until: null, skipped: "not_set_up" });
+    expect(calls).toHaveLength(1);
+  });
+
+  test("ein eingerichteter Verein verlangt das gekoppelte Gerät (AK-08)", async () => {
+    const store = new DeviceKeyStore("dev", () => memoryBackend());
+    const client = { async callAction() { return { result: { set_up: true } }; } };
+    const error = await unlockIfSetUp(client as never, store).catch((e: unknown) => e);
+    expect((error as PublicCliError).detail).toContain("comvenio finance pair");
+  });
+
+  test("andere Fehler beim Status werden nicht verschluckt", async () => {
+    const store = new DeviceKeyStore("dev", () => memoryBackend());
+    const client = { async callAction() { throw refusal("UPSTREAM_UNAVAILABLE"); } };
+    const error = await unlockIfSetUp(client as never, store).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ConnectorClientError);
   });
 });
 

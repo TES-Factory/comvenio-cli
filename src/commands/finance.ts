@@ -5,7 +5,7 @@ import { output } from "../format.ts";
 import { connector } from "./action.ts";
 import { callFinance, checkClubChoice, mapClassic, runBelege, runHub, runPruefung } from "./finance-connector.ts";
 import { DeviceKeyStore } from "../finance-key/keystore.ts";
-import { ensureFinanceUnlocked, explainKeyRefusal, keyStatus, pairDevice, unpairDevice } from "../finance-key/unlock.ts";
+import { explainKeyRefusal, keyStatus, pairDevice, unlockIfSetUp, unpairDevice } from "../finance-key/unlock.ts";
 import { INPUT_OPTION_HELP } from "../util/input.ts";
 
 // Vereins-Buchhaltung des finance-service: Jahresplan, Budgetposten, Buchungen,
@@ -151,7 +151,7 @@ export function registerFinanceCommands(cli: CAC): void {
         return;
       }
       // Datenhoheit Stufe 2 (AK-08): finance data only with the paired device key.
-      await ensureFinanceUnlocked(via, keys);
+      await unlockIfSetUp(via, keys);
       const run = async () => action === "run"
         ? await runHub(via, id, operation, opts)
         : action === "pruefung"

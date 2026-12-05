@@ -97,6 +97,24 @@ export async function ensureFinanceUnlocked(client: Client, store: DeviceKeyStor
   }
 }
 
+/**
+ * Before a finance command: unlock where the club has set up its key (AK-08), run as
+ * before where it has not. A connector or finance-service without Stufe 2 (PROD until
+ * its release) answers NOT_FOUND — then there is no key state to honour, and a CLI
+ * release must not break every finance command there.
+ */
+export async function unlockIfSetUp(client: Client, store: DeviceKeyStore): Promise<{ unlocked_until: string | null; skipped?: "not_available" | "not_set_up" }> {
+  let status: JsonObject;
+  try {
+    status = inner(await client.callAction({ action_id: CRYPTO_ACTION, input: { operation: "status" } }) as JsonObject);
+  } catch (error) {
+    if (publicCode(error) === "NOT_FOUND") return { unlocked_until: null, skipped: "not_available" };
+    throw explainKeyRefusal(error);
+  }
+  if (status.set_up !== true) return { unlocked_until: null, skipped: "not_set_up" };
+  return ensureFinanceUnlocked(client, store);
+}
+
 type WriteCall = (actionId: string, input: JsonObject) => Promise<JsonObject>;
 
 /** comvenio finance pair: create the device key, keep it in the OS key store, register it. */
