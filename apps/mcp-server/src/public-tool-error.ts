@@ -77,6 +77,58 @@ const TAB_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MAX_DETAIL_CHARS = 300;
 const CUT_MARK = "...";
 
+/** tournament-service app/models/tournament.py TournamentStatusEnum. */
+const TOURNAMENT_STATUS = "(?:TournamentStatusEnum\\.)?(draft|registration|draw|scheduled|active|completed|archived|cancelled)";
+const TOURNAMENT_STATUS_LIST = "(none|(?:draft|registration|draw|scheduled|active|completed|archived|cancelled)(?:, (?:draft|registration|draw|scheduled|active|completed|archived|cancelled)){0,7})";
+const SMALL_COUNT = "(0|[1-9][0-9]{0,5})";
+
+/**
+ * The tournament lifecycle refusals of the tournament-service (Turnier-Analyse
+ * 2026-12-05, D3): fixed English texts whose only variable parts are status values
+ * and counts. Each passes as a fixed German sentence rebuilt from those parts alone,
+ * never as the service's text; any other form stays out. They answer only after
+ * the club check of the tournament tools (tool-sets.ts) and name no person or club.
+ * Sources: routes/tournaments.py start, crud/tournament.py
+ * validate_tournament_status_transition, crud/draw_session.py.
+ */
+const TOURNAMENT_DETAIL_FORMS: readonly { pattern: RegExp; sentence: (match: RegExpExecArray) => string }[] = [
+  {
+    pattern: new RegExp(`^Cannot start tournament\\. Status: ${TOURNAMENT_STATUS}$`, "u"),
+    sentence: (m) => `Start im Status ${m[1]} nicht möglich; erst die Anmeldung öffnen (Status registration).`,
+  },
+  {
+    pattern: new RegExp(`^Not enough confirmed participants\\. Need ${SMALL_COUNT}, have ${SMALL_COUNT}$`, "u"),
+    sentence: (m) => `Zu wenige bestätigte Teilnehmer: ${m[2]} von mindestens ${m[1]}.`,
+  },
+  {
+    pattern: new RegExp(
+      `^Invalid tournament status transition: ${TOURNAMENT_STATUS} -> ${TOURNAMENT_STATUS}\\. Allowed next states: ${TOURNAMENT_STATUS_LIST}$`,
+      "u",
+    ),
+    sentence: (m) => `Statuswechsel ${m[1]} → ${m[2]} ist nicht erlaubt. Möglich: ${m[3] === "none" ? "keiner" : m[3]}.`,
+  },
+  {
+    pattern: /^Draw session must be completed before confirmation$/u,
+    sentence: () => "Die Auslosung ist noch nicht abgeschlossen; erst alle Ziehungen ausführen.",
+  },
+  {
+    pattern: /^At least two confirmed participants are required for a draw$/u,
+    sentence: () => "Für die Auslosung braucht es mindestens zwei bestätigte Teilnehmer.",
+  },
+  {
+    pattern: /^A completed or archived tournament cannot be reset for re-draw\.$/u,
+    sentence: () => "Ein abgeschlossenes oder archiviertes Turnier lässt sich nicht neu auslosen.",
+  },
+];
+
+function tournamentDetail(detail: string): string | null {
+  for (const form of TOURNAMENT_DETAIL_FORMS) {
+    const match = form.pattern.exec(detail);
+    if (match) return form.sentence(match);
+  }
+  return null;
+}
+
 /** " (live_version: 4, limit: 5)" exactly as detailExtras writes it. */
 function reviewedExtras(rest: string): boolean {
   if (!rest.startsWith(" (") || !rest.endsWith(")")) return false;
@@ -120,6 +172,8 @@ function reviewedTabs(rest: string, cut: boolean): string | null {
  * first word; it ends at a space or '(', for the version conflicts also at ':'.
  */
 function publicDetail(detail: string): string | null {
+  const tournament = tournamentDetail(detail);
+  if (tournament !== null) return tournament;
   const word = detail.split(/[\s(]/u)[0] ?? "";
   // Longer than the client's line, or cut without its mark: not a form the client wrote.
   const cut = detail.length === MAX_DETAIL_CHARS && detail.endsWith(CUT_MARK);

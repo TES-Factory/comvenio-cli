@@ -204,6 +204,49 @@ describe("connector customer errors (01-fehlermodell)", () => {
     expect(cutByClient.startsWith(kept.slice(0, -1))).toBe(true);
   });
 
+  test("the tournament lifecycle refusals keep their reason as a fixed German sentence (Turnier-Analyse D3)", () => {
+    const answer = (code: "CONFLICT" | "VALIDATION_FAILED", detail: string) => publicToolError(context, origin, createConnectorError({
+      code,
+      message: "intern",
+      request_id: context.request_id,
+      retryable: false,
+      detail,
+    }), "write");
+    const reason = (code: "CONFLICT" | "VALIDATION_FAILED", detail: string) =>
+      (answer(code, detail).structuredContent as { detail?: string }).detail;
+    // The tournament-service texts, rebuilt only from enum values and integers.
+    expect(reason("VALIDATION_FAILED", "Cannot start tournament. Status: draft"))
+      .toBe("Start im Status draft nicht möglich; erst die Anmeldung öffnen (Status registration).");
+    // Python 3.11+ formats a str-mixin enum with its class name.
+    expect(reason("VALIDATION_FAILED", "Cannot start tournament. Status: TournamentStatusEnum.completed"))
+      .toBe("Start im Status completed nicht möglich; erst die Anmeldung öffnen (Status registration).");
+    expect(reason("VALIDATION_FAILED", "Not enough confirmed participants. Need 4, have 3"))
+      .toBe("Zu wenige bestätigte Teilnehmer: 3 von mindestens 4.");
+    expect(reason("VALIDATION_FAILED", "Invalid tournament status transition: draft -> active. Allowed next states: cancelled, registration"))
+      .toBe("Statuswechsel draft → active ist nicht erlaubt. Möglich: cancelled, registration.");
+    expect(reason("VALIDATION_FAILED", "Invalid tournament status transition: archived -> draft. Allowed next states: none"))
+      .toBe("Statuswechsel archived → draft ist nicht erlaubt. Möglich: keiner.");
+    expect(reason("CONFLICT", "Draw session must be completed before confirmation"))
+      .toBe("Die Auslosung ist noch nicht abgeschlossen; erst alle Ziehungen ausführen.");
+    expect(reason("VALIDATION_FAILED", "At least two confirmed participants are required for a draw"))
+      .toBe("Für die Auslosung braucht es mindestens zwei bestätigte Teilnehmer.");
+    expect(reason("CONFLICT", "A completed or archived tournament cannot be reset for re-draw."))
+      .toBe("Ein abgeschlossenes oder archiviertes Turnier lässt sich nicht neu auslosen.");
+    // Anything but the exact form stays out: names, other values, trailing text.
+    for (const detail of [
+      "Cannot start tournament. Status: Verein B",
+      "Cannot start tournament. Status: draft und mehr",
+      "Not enough confirmed participants. Need 4, have Max",
+      "Not enough confirmed participants. Need 99999999999999999999, have 3",
+      "Invalid tournament status transition: draft -> active. Allowed next states: Verein B",
+      "Draw session must be completed before confirmation von Max",
+    ]) {
+      const result = answer("VALIDATION_FAILED", detail);
+      expect(result.structuredContent).not.toHaveProperty("detail");
+      expect((result.content[0] as { text: string }).text).not.toContain(detail);
+    }
+  });
+
   test("TC-03: a foreign error becomes UNKNOWN_ERROR with the request ID", () => {
     const result = publicToolError(context, origin, new TypeError("boom"), "read");
     expect(result.structuredContent).toMatchObject({
