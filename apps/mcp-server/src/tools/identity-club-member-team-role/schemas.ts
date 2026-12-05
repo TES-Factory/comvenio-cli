@@ -69,6 +69,15 @@ const chronicleBackfillOutput = z.object({
   failed: z.number().int().nonnegative(),
   users: z.number().int().nonnegative(),
 }).strip();
+// Test personas (auth-service /dev/personas, DEV only). The secret is the persona's own sign-in
+// for the CLI (COMVENIO_CLIENT_ID/SECRET); it is shown once and stored only as a hash.
+const personaItem = z.object({
+  user_id: uuid, name: z.string().max(130), email: z.string().max(200), grant_id: uuid.nullable().optional(), expires_at: z.string().max(64).nullable().optional(),
+}).strip();
+const personaCreated = personaItem.extend({
+  club_id: uuid, member_id: z.string().max(64).nullable().optional(),
+  client_id: z.string().regex(/^cvg_client_[a-f0-9]{24}$/u), client_secret: z.string().regex(/^cvgs_[A-Za-z0-9_-]{20,120}$/u),
+}).strip();
 const entityContext = (field: string) => z.object({ club_id: uuid, [field]: uuid }).strict();
 const deleted = z.object({ deleted: z.literal(true), id: uuid }).strict();
 // Forum (message-service): GET /forum/boards?flat=true and GET /forum/threads.
@@ -1204,6 +1213,9 @@ export const K7_ACTION_SCHEMAS: Readonly<Record<K7ActionId, K7ActionSchemaContra
   "cai.feedback.01.create": contract(feedbackCreate, feedbackOutput),
   "cai.feedback.02.list": contract(clubContext, z.array(feedbackOutput)),
   "cai.chronicle.01.backfill": contract(clubContext, chronicleBackfillOutput),
+  "cai.persona.01.create": contract(z.object({ club_id: uuid, first_name: z.string().trim().min(1).max(60), last_name: z.string().trim().min(1).max(60).optional() }).strict(), personaCreated),
+  "cai.persona.02.list": contract(clubContext, z.array(personaItem).max(500)),
+  "cai.persona.03.delete": contract(entityContext("user_id"), deleted),
   "cai.profile.01.show": contract(clubContext, profileShowOutput),
   "cai.profile.02.design_update": contract(z.object({ club_id: uuid, design: profileDesign }).strict(), z.object({ user_id: uuid, design: profileDesign }).strict()),
   "cai.profile.03.header_upload": contract(profileHeaderUpload, ASYNC_JOB_HANDLE_SCHEMA),

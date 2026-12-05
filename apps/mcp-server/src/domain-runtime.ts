@@ -1056,10 +1056,21 @@ function highestRisk(operations: DomainOperation[]): ActionRisk {
   return "read";
 }
 
-export function fullDomainReviewToolSummaries(): DomainToolSummary[] {
+/**
+ * Actions that exist only on DEV (Test-Personas, Tom 2026-12-05): never in the production
+ * catalog, never in the provider submissions, never registered on a production connector.
+ * The backend route is closed on production as well (auth-service /dev/personas).
+ */
+export const DEVELOPMENT_ONLY_ACTION_IDS: ReadonlySet<string> = new Set(["cai.persona.01.create", "cai.persona.02.list", "cai.persona.03.delete"]);
+
+export function availableIn(actionId: string, environment: OAuthEnvironment): boolean {
+  return environment !== "production" || !DEVELOPMENT_ONLY_ACTION_IDS.has(actionId);
+}
+
+export function fullDomainReviewToolSummaries(environment: OAuthEnvironment = "production"): DomainToolSummary[] {
   const summaries = ALL_DEFINITION_MAPS
     .flatMap((items) => Object.values(items))
-    .filter((definition) => definition.publication_state === "implemented")
+    .filter((definition) => definition.publication_state === "implemented" && availableIn(definition.action_id, environment))
     .map((definition) => {
       const operations = definitionOperations(definition);
       return {
@@ -1192,11 +1203,11 @@ export function fullDomainCatalogSummary(): {
   };
 }
 
-export function fullDomainProtectedToolDescriptors(): Array<{
+export function fullDomainProtectedToolDescriptors(environment: OAuthEnvironment = "production"): Array<{
   tool_name: string;
   required_scopes: OAuthScope[];
 }> {
-  const summaries = fullDomainReviewToolSummaries();
+  const summaries = fullDomainReviewToolSummaries(environment);
   const names = summaries.map((summary) => summary.name);
   if (new Set(names).size !== names.length) {
     throw new Error("Der vollständige Domain-Katalog enthält kollidierende Toolnamen.");
@@ -1428,6 +1439,7 @@ export function registerFullDomainRuntime(input: {
       for (const definition of visible.sort((left, right) =>
         left.action_id.localeCompare(right.action_id))) {
         if (registered.has(definition.action_id)) continue;
+        if (!availableIn(definition.action_id, input.environment)) continue;
         const schema = group.schemas[definition.action_id];
         const canonicalDefinition = group.definitions[definition.action_id];
         if (!schema || !canonicalDefinition) {

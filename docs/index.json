@@ -54,7 +54,9 @@
           "wunsch",
           "chronik",
           "profil",
-          "titelbild"
+          "titelbild",
+          "persona",
+          "testkonto"
         ],
         "en": [
           "login",
@@ -69,7 +71,9 @@
           "wish",
           "chronicle",
           "profile",
-          "header-image"
+          "header-image",
+          "persona",
+          "test-account"
         ]
       },
       "domaenen": [
@@ -80,7 +84,8 @@
         "club",
         "feedback",
         "chronicle",
-        "profile"
+        "profile",
+        "persona"
       ],
       "pfad": {
         "de": "docs/auth-club.md",
