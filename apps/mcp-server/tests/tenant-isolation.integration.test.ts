@@ -4508,3 +4508,33 @@ describe("K23 aggregate tenant isolation release evidence", () => {
     expect(report.results.map((result) => result.id).sort()).toEqual([...REQUIRED_TENANT_SCENARIOS].sort());
   });
 });
+
+describe("event programme items carry club and area (vereinsjahr simulation 2026-12-05)", () => {
+  test("add sends club_id and area_id; without area_id the input is refused before any call", async () => {
+    const eventId = "77777777-7777-4777-8777-777777777777";
+    const areaId = "88888888-8888-4888-8888-888888888888";
+    const posts: ComvenioApiRequest[] = [];
+    const event = createK8ToolSets({
+      client: {
+        timeout_ms: 15000,
+        async request(request: ComvenioApiRequest) {
+          if (request.method === "POST") posts.push(request);
+          return { id: "99999999-9999-4999-8999-999999999999", event_id: eventId, area_id: areaId, club_id: clubId, title: "Ehrung" } as any;
+        },
+      } as any,
+      write_safety: { async execute(_request, mutation) { return mutation(); } },
+    }).event;
+    const call = (item: Record<string, unknown>) => event.execute({
+      action_id: "cai.event.13.program_list_add_update_delete_reorder",
+      input: { club_id: clubId, operation: "add", event_id: eventId, item } as any,
+      context: { ...context, scopes: ["event.read", "event.write"] },
+      capability_snapshot: { ...capabilitySnapshot, permissions: { view_events: true, manage_events: true, create_events: true } },
+    });
+    await call({ title: "Ehrung", area_id: areaId, start_time: "2023-07-15T18:00:00+02:00" });
+    expect(posts).toHaveLength(1);
+    expect(posts[0]!.path).toBe(`/events/${eventId}/program-items`);
+    expect(posts[0]!.body).toMatchObject({ club_id: clubId, area_id: areaId, title: "Ehrung" });
+    await expect(call({ title: "Ohne Bereich" })).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+    expect(posts).toHaveLength(1);
+  });
+});
