@@ -24,6 +24,11 @@ import type {
 } from "./types.ts";
 
 const UPSTREAM_TIMEOUT_MS = 1_500;
+// The sign-in checks (introspect, actor token, capabilities) gate every request. Under parallel
+// load the event loop is busy building servers; a 1.5 s timer then fired before an answer that
+// had already arrived was read (scenario W 2026-12-05: AUTH_TEMPORARILY_UNAVAILABLE with 11
+// parallel calls). They get more room; optional lookups keep the short limit.
+const AUTH_TIMEOUT_MS = 5_000;
 const CAPABILITY_TTL_MS = 30_000;
 const agentCapabilityProjectionSchema = z.object({
   key: z.string().trim().min(1),
@@ -102,9 +107,14 @@ async function jsonResponse(response: Response): Promise<unknown> {
   }
 }
 
-async function timedFetch(fetchImpl: FetchLike, input: string, init: RequestInit): Promise<Response> {
+async function timedFetch(
+  fetchImpl: FetchLike,
+  input: string,
+  init: RequestInit,
+  timeoutMs: number = UPSTREAM_TIMEOUT_MS,
+): Promise<Response> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await fetchImpl(input, { ...init, signal: controller.signal });
   } finally {
@@ -156,7 +166,7 @@ export class HttpIntrospectionPort implements IntrospectionPort {
         token_type_hint: "access_token",
         resource: input.audience,
       }),
-    });
+    }, AUTH_TIMEOUT_MS);
     if (!response.ok) {
       await response.body?.cancel().catch(() => undefined);
       throw new Error(`Introspection fehlgeschlagen (${response.status}).`);
@@ -195,7 +205,7 @@ export class HttpActorTokenPort implements ActorTokenPort {
         token_type_hint: "access_token",
         resource: input.audience,
       }),
-    });
+    }, AUTH_TIMEOUT_MS);
     if (!response.ok) {
       await response.body?.cancel().catch(() => undefined);
       throw new Error(`Actor-Token-Austausch fehlgeschlagen (${response.status}).`);
@@ -342,6 +352,7 @@ export class HttpCapabilityContextResolver implements CapabilityContextResolver 
             "x-request-id": input.context.request_id,
           },
         },
+        AUTH_TIMEOUT_MS,
       );
     } catch {
       throw runtimeError({
