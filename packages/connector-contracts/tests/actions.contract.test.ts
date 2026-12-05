@@ -209,9 +209,10 @@ describe("Comvenio connector inventory contract", () => {
     // +1 chronicle backfill for platform admins (task ee9703ef, cai.chronicle.01.backfill),
     // +4 header of the own public profile (task a9cc471d, cai.profile.01..04),
     // +10 Turnier-Kern v2 with Preiswatten (cai.turnier.01..10, /v2 of the tournament-service),
-    // +2 self-registration by QR code and play at one's own table (cai.turnier.11..12).
-    expect(directActionIds).toHaveLength(421);
-    expect(new Set(directActionIds).size).toBe(421);
+    // +2 self-registration by QR code and play at one's own table (cai.turnier.11..12),
+    // +3 test personas, DEV only (cai.persona.01..03, auth-service /dev/personas).
+    expect(directActionIds).toHaveLength(424);
+    expect(new Set(directActionIds).size).toBe(424);
     expect(additiveActionIds).toEqual([
       // Chronicle backfill (user-service, task ee9703ef): no legacy command; MasterAdmin only.
       "cai.chronicle.01.backfill",
@@ -306,6 +307,10 @@ describe("Comvenio connector inventory contract", () => {
       // migriert wurde. cai.homepage.05.convert (comvenio-cli-doku 06 §4.3,
       // 2026-09-29) uebernimmt seinen Algorithmus additiv ins Werkzeug.
       "cai.homepage.05.convert",
+      // Test personas (auth-service /dev/personas, Tom 2026-12-05): DEV only, no legacy command.
+      "cai.persona.01.create",
+      "cai.persona.02.list",
+      "cai.persona.03.delete",
       // Header of the own public profile (task a9cc471d): user-service /profile/me/design and the
       // content-service header routes; always the signed-in person, no legacy command.
       "cai.profile.01.show",
@@ -378,8 +383,8 @@ describe("Comvenio connector inventory contract", () => {
     expect(Object.keys(definitions).sort()).toEqual([...directActionIds].sort());
     expect(Object.keys(schemas).sort()).toEqual([...directActionIds].sort());
     expect(summary).toMatchObject({
-      discovered_actions: 421,
-      published_domain_actions: 419,
+      discovered_actions: 424,
+      published_domain_actions: 422,
       blocked_action_ids: [
         "cai.club.01.info",
         "cai.role.15.effective",
@@ -550,10 +555,10 @@ function k7Dependencies(client: ComvenioApiClient): K7ExecutionDependencies {
 }
 
 describe("K7 identity, club, member, team and role contract", () => {
-  test("TC-01/TC-02: maps all seven domains and exactly 108 inventoried actions", () => {
-    expect(K7_ACTION_IDS).toHaveLength(108);
-    expect(Object.keys(K7_ACTION_DEFINITIONS)).toHaveLength(108);
-    expect(Object.keys(K7_ACTION_SCHEMAS)).toHaveLength(108);
+  test("TC-01/TC-02: maps all seven domains and exactly 111 inventoried actions", () => {
+    expect(K7_ACTION_IDS).toHaveLength(111);
+    expect(Object.keys(K7_ACTION_DEFINITIONS)).toHaveLength(111);
+    expect(Object.keys(K7_ACTION_SCHEMAS)).toHaveLength(111);
 
     const sets = createK7ToolSets(k7Dependencies(k7Client(async () => null)));
     expect({

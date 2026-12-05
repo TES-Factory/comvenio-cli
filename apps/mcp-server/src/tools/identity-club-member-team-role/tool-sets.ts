@@ -278,6 +278,11 @@ export class ProfileToolSet extends K7ToolSet {
   constructor(dependencies: K7ExecutionDependencies) { super("profile", dependencies); }
 }
 
+// Test personas, DEV only (Tom 2026-12-05).
+export class PersonaToolSet extends K7ToolSet {
+  constructor(dependencies: K7ExecutionDependencies) { super("persona", dependencies); }
+}
+
 export interface K7ToolSets {
   identity: IdentityToolSet;
   club: ClubToolSet;
@@ -288,6 +293,7 @@ export interface K7ToolSets {
   feedback: FeedbackToolSet;
   chronicle: ChronicleToolSet;
   profile: ProfileToolSet;
+  persona: PersonaToolSet;
 }
 
 export function createK7ToolSets(dependencies: K7ExecutionDependencies): K7ToolSets {
@@ -301,5 +307,6 @@ export function createK7ToolSets(dependencies: K7ExecutionDependencies): K7ToolS
     feedback: new FeedbackToolSet(dependencies),
     chronicle: new ChronicleToolSet(dependencies),
     profile: new ProfileToolSet(dependencies),
+    persona: new PersonaToolSet(dependencies),
   };
 }

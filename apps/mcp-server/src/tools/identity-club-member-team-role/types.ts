@@ -121,6 +121,10 @@ export const K7_ACTION_IDS = [
   "cai.feedback.01.create",
   "cai.feedback.02.list",
   "cai.chronicle.01.backfill",
+  // Test personas, DEV only (domain-runtime DEVELOPMENT_ONLY_ACTION_IDS; auth-service /dev/personas).
+  "cai.persona.01.create",
+  "cai.persona.02.list",
+  "cai.persona.03.delete",
   "cai.profile.01.show",
   "cai.profile.02.design_update",
   "cai.profile.03.header_upload",
@@ -128,14 +132,14 @@ export const K7_ACTION_IDS = [
 ] as const;
 
 export type K7ActionId = (typeof K7_ACTION_IDS)[number];
-export type K7Domain = "whoami" | "club" | "member" | "team" | "teams" | "role" | "feedback" | "chronicle" | "profile";
+export type K7Domain = "whoami" | "club" | "member" | "team" | "teams" | "role" | "feedback" | "chronicle" | "profile" | "persona";
 export type K7ExecutionGate = "inline" | "write_safety" | "job" | "blocked";
 export type K7PublicationState = "implemented" | "blocked";
 
 export interface K7BackendRoute {
   route_id: `route.${number}` | null;
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
-  service: "user" | "club" | "member" | "role" | "event" | "ai" | "message" | "content";
+  service: "user" | "club" | "member" | "role" | "event" | "ai" | "message" | "content" | "auth";
   normalized_path_template: string;
   purpose: "read" | "mutation" | "preflight";
 }
