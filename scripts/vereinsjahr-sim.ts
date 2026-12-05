@@ -310,7 +310,20 @@ async function simulateYear(year: number, accounts: { bank: string; cash: string
   const events: Partial<Record<EventKey, string>> = {};
   for (const [key, make] of Object.entries(EVENTS) as [EventKey, (y: number) => any][]) {
     const e = make(year);
-    events[key] = await step(`event_${key}_${year}`, () => act("cai.event.03.create", { event: { department_id: DEPT[e.dept as keyof typeof DEPT], visibility_scope: "member", organizer_type: "member", status: "confirmed", ...e.data } }).id);
+    events[key] = await step(`event_${key}_${year}`, () => {
+      try {
+        return act("cai.event.03.create", { event: { department_id: DEPT[e.dept as keyof typeof DEPT], visibility_scope: "member", organizer_type: "member", status: "confirmed", ...e.data } }).id;
+      } catch (error: any) {
+        // A slow create ends in OUTCOME_UNKNOWN and may have happened anyway (B18):
+        // look for the event on its day before anything is repeated.
+        if (!String(error.message).includes("OUTCOME_UNKNOWN")) throw error;
+        const day = String(e.data.start_time).slice(0, 10);
+        const found = unwrap(cli(["action", "call", "cai.event.01.list", "--input", JSON.stringify({ range: { from: day, to: day }, limit: 100 }), "--json"]));
+        const match = (found?.items ?? []).find((item: any) => item.title === e.data.title);
+        if (!match) throw error;
+        return match.event_id ?? match.id;
+      }
+    });
   }
   const fest = events.sommerfest!;
   for (const area of SOMMERFEST_AREAS) {
@@ -344,15 +357,6 @@ async function simulateYear(year: number, accounts: { bank: string; cash: string
   };
   const listeFest = await einkauf("Sommerfest", fest, SOMMERFEST_EINKAUF);
   await einkauf("Weihnachtsfeier", events.weihnacht!, WEIHNACHT_EINKAUF);
-  // Mark the festival's items purchased with the actual price.
-  const listeShow: string[] | null = listeFest ? await soft(`einkauf_Sommerfest_${year}_items`, "einkauf", () => {
-    const shown = act("cai.shopping.06.show", { operation: "show", shopping_list_id: listeFest.id ?? listeFest });
-    return (shown.items ?? []).map((it: any) => it.id);
-  }) : null;
-  for (const [i, itemId] of (listeShow ?? []).entries()) {
-    await soft(`einkauf_Sommerfest_${year}_gekauft_${i}`, "einkauf", () => act("cai.shopping.13.purchased", { item_id: itemId, purchased: true }) && true);
-  }
-
   // ── Books ────────────────────────────────────────────────────────────
   const planId = await step(`plan_${year}`, () => {
     const existing = (fin("plan-period", "list") as any[]).find((p) => p.year === year && !p.department_id);
@@ -484,6 +488,18 @@ async function simulateYear(year: number, accounts: { bank: string; cash: string
   await soft(`pruefung_${year}`, "abschluss", () => { writeFileSync(join(berichte, `pruefung-${year}.json`), JSON.stringify(fin("plan-period", "audit_check", { plan_id: planId }), null, 2)); return true; });
   await soft(`abgleich_${year}`, "abschluss", () => { writeFileSync(join(berichte, `kontenabgleich-${year}.json`), JSON.stringify(fin("money-account", "reconciliation", { plan_id: planId }), null, 2)); return true; });
   await soft(`close_${year}`, "abschluss", () => fin("plan-lifecycle", "close", { plan_id: planId, note: `Jahresabschluss ${year} nach Kassenprüfung` }) && true);
+  // The festival's items bought at their actual price (B22: the list answers with
+  // shopping_items, not items). Only after the close: the supply poll books a purchase
+  // dated today into an ACTIVE plan, on top of the festival's own expense bookings.
+  const gekauft: { id: string; estimated_cost: string }[] | null = listeFest && state[`close_${year}`] ? await soft(`einkauf_Sommerfest_${year}_posten`, "einkauf", () => {
+    const shown = act("cai.shopping.06.show", { operation: "show", shopping_list_id: listeFest.id ?? listeFest });
+    return (shown.shopping_items ?? shown.items ?? []).map((it: any) => ({ id: it.id, estimated_cost: it.estimated_cost }));
+  }) : null;
+  for (const [i, item] of (gekauft ?? []).entries()) {
+    const actual = Math.round(Number(item.estimated_cost) * (0.94 + 0.02 * (i % 4)) * 100) / 100;
+    await soft(`einkauf_Sommerfest_${year}_preis_${i}`, "einkauf", () => act("cai.shopping.11.item_update", { item_id: item.id, changes: { actual_cost: actual } }) && true);
+    await soft(`einkauf_Sommerfest_${year}_gekauft_${i}`, "einkauf", () => act("cai.shopping.13.purchased", { item_id: item.id, purchased: true }) && true);
+  }
   await soft(`sphaeren_${year}`, "steuer", () => { writeFileSync(join(berichte, `sphaeren-${year}.json`), JSON.stringify(fin("plan-period", "sphere_report", { plan_id: planId }), null, 2)); return true; });
   await soft(`steuerbericht_${year}`, "steuer", () => { writeFileSync(join(berichte, `steuerbericht-${year}.json`), JSON.stringify(fin("cash-report", "tax_report", { year }), null, 2)); return true; });
   const exp = await soft(`export_${year}`, "abschluss", () => fin("audit-export", "create", { plan_id: planId }).id);
