@@ -25,6 +25,16 @@ export function toolCacheFile(): string {
   return join(stateHome(), `.comvenio-cli-tools${profileSuffix()}.json`);
 }
 
+/**
+ * What the cache is keyed on. A machine grant fetches a fresh access token in every process,
+ * so a key on the token never hit and every call listed all tools again (about 1 MB, scenario W
+ * 2026-12-05). The grant is the stable identity: key on its client id. The cache holds tool hints
+ * only, and a failed call still forgets it and lists again.
+ */
+export function toolCacheIdentity(state: { connectorToken: string; machineGrant?: true; oauth?: { clientId?: string } }): string {
+  return state.machineGrant ? `machine-grant:${state.oauth?.clientId ?? ""}` : state.connectorToken;
+}
+
 function tokenHash(token: string): string {
   return createHash("sha256").update(token).digest("hex").slice(0, 32);
 }

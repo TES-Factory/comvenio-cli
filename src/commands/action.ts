@@ -20,7 +20,7 @@ import {
 } from "./action-file-upload.ts";
 import { formatActionDescription, formatCallText, inputVariants, saveScreenshots } from "./action-output.ts";
 import { withFeedbackClient } from "./feedback-client.ts";
-import { findTool, forgetTools } from "./tool-cache.ts";
+import { findTool, forgetTools, toolCacheIdentity } from "./tool-cache.ts";
 import { INPUT_OPTION_HELP, readInputObject } from "../util/input.ts";
 
 type Options = {
@@ -170,7 +170,7 @@ export function registerActionCommands(cli: CAC): void {
         const input = callInput!;
         const toolName = connectorActionToolName(actionId);
         const state = await loadState();
-        const cacheKey = { endpoint: state.oauth?.resource ?? "", token: state.connectorToken };
+        const cacheKey = { endpoint: state.oauth?.resource ?? "", token: toolCacheIdentity(state) };
         const notListed = () => new PublicCliError(
           "ACTION_NOT_LISTED",
           "Diese Action ist im aktuellen OAuth-, Vereins- und Rechtekontext nicht freigegeben.",
