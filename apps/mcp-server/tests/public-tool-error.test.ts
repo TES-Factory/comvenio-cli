@@ -260,7 +260,8 @@ describe("connector customer errors (01-fehlermodell)", () => {
     expect(reason("VALIDATION_FAILED", "result_invalid (wins: 2, min_points: 30, max_points: 30, t2_reason: points_range)")).toBe("Mit 2 Siegen sind genau 30 Punkte möglich.");
     expect(reason("CONFLICT", "settings_locked (t2_status: running, t2_setting: games_per_match)")).toBe("Die Einstellung games_per_match lässt sich im Status „läuft“ nicht mehr ändern.");
     expect(reason("CONFLICT", "round_limit_reached (round_count: 3)")).toBe("Alle 3 Durchgänge sind gespielt; jetzt abschließen (finish).");
-    expect(reason("VALIDATION_FAILED", "pairings_invalid (missing: 1, unknown: 0, t2_reason: entries_mismatch)")).toBe("Die Paarungen passen nicht zu den Teams: 1 fehlen, 0 sind unbekannt.");
+    expect(reason("VALIDATION_FAILED", "pairings_invalid (missing: 1, unknown: 0, t2_reason: entries_mismatch)")).toBe("Die Paarungen passen nicht zu den Teams: 1 fehlt, 0 sind unbekannt.");
+    expect(reason("CONFLICT", "round_not_complete (round: 1, open_games: 1)")).toBe("Durchgang 1: noch 1 Begegnung ohne bestätigtes Ergebnis.");
     // Saalbetrieb: the start numbers the leaders hold in their hands.
     expect(reason("VALIDATION_FAILED", "pairings_invalid (start_no: 2, t2_reason: entry_twice)")).toBe("Startnummer 2 steht doppelt in den Paarungen.");
     expect(reason("VALIDATION_FAILED", "pairings_invalid (missing: 3, unknown: 0, t2_reason: entries_mismatch, missing_start_nos: 3,4,5)"))
