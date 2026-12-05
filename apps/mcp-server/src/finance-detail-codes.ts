@@ -1,0 +1,60 @@
+/**
+ * Reasons of the finance-service (app/routes, app/crud) that may reach the customer
+ * as their bare code. The service writes them as {"code": "<code>"} or as
+ * "<code>: <english text>"; the text can name an account, a position or a person of
+ * the club, so only the code passes — never the text after it (BUG 8916dcef).
+ *
+ * Every finance action answers only after the finance right of the caller in the
+ * club of the sign-in (the K14 club check in the connector), so the codes speak of
+ * the caller's own club. Each code is a fixed snake_case word of the service; a new
+ * code is added here after a look at what its route checks first.
+ *
+ * Source: git grep of detail codes in finance-service origin/dev, 2026-12-05.
+ * The Datenhoheit codes (finance_locked, …) stay in PUBLIC_DETAIL_CODES.
+ */
+export const FINANCE_DETAIL_CODES: ReadonlySet<string> = new Set([
+  "account_has_bookings", "account_has_open_transfer", "account_method_mismatch", "already_labeled",
+  "already_set_up", "amount_invalid", "amount_mismatch", "analysis_limit_reached", "audit_errors",
+  "audit_export_not_found", "audit_export_too_large", "bank_details_required", "booking_before_opening",
+  "booking_date_outside_period", "cash_negative", "cash_report_in_kind", "cash_report_invalid",
+  "change_reason_required", "check_value_invalid", "child_node_outside_parent", "claim_action_pending",
+  "claim_missing", "claim_not_allowed", "claim_not_approved", "claim_not_submitted", "claim_required",
+  "claim_status_invalid", "closed_plan_confirmation_required", "club_admin_required",
+  "correction_reason_required", "default_department_missing", "default_department_plan",
+  "department_is_default", "department_plans_retired", "department_transfer_invalid",
+  "department_transfer_not_found", "device_unknown", "document_file_forbidden", "document_file_invalid",
+  "document_file_taken", "document_label_invalid", "document_node_required", "document_not_found",
+  "document_plan_mismatch", "document_window_invalid", "encryption_migration_pending",
+  "entry_already_reversed", "entry_delete_not_allowed", "entry_locked", "entry_not_found", "entry_objected",
+  "entry_part_of_transfer", "entry_read_only", "entry_reversal_fixed", "event_in_other_plan",
+  "event_not_found", "event_required", "expense_claim_not_found", "finance_or_event_permission_required",
+  "finance_or_object_permission_required", "finance_permission_required", "grant_exists", "grant_invalid",
+  "grant_manage_required", "grant_node_is_owner", "grant_not_found", "iban_invalid",
+  "journal_number_conflict", "link_kind_invalid", "lock_target_required", "money_account_archived",
+  "money_account_default_not_bank", "money_account_invalid", "money_account_kept_elsewhere",
+  "money_account_name_taken", "money_account_not_granted", "money_account_other_department",
+  "money_account_required", "money_account_stripe_not_provider", "money_account_stripe_taken",
+  "money_account_stripe_unknown", "no_grant", "node_filter_incomplete", "node_not_found", "node_not_in_plan",
+  "not_a_member", "note_required", "objection_not_own", "objection_open", "objection_reason_required",
+  "objection_resolved", "objections_open", "open_item_invalid", "open_item_not_found",
+  "opening_after_bookings", "opening_derived", "opening_fixed", "opening_mismatch", "opening_provisional",
+  "opening_stale", "own_submission", "period_invalid", "period_not_on_department", "period_reported",
+  "personal_grant_required", "plan_audited", "plan_closed", "plan_not_bookable", "plan_not_closed",
+  "plan_not_found", "plan_scope_locked", "planned_period_invalid", "position_conflict",
+  "position_not_in_period", "position_outside_subtree", "position_required", "presale_has_no_shopping_list",
+  "procedure_doc_conflict", "procedure_doc_invalid", "procedure_doc_version_not_found", "reason_required",
+  "receipt_action_pending", "receipt_already_set", "receipt_file_in_use", "receipt_file_invalid",
+  "receipt_file_type", "receipt_file_unavailable", "receipt_forbidden", "receipt_move_refused",
+  "receipt_not_attached", "receipt_plan_fixed", "receipt_required", "receipt_scan_kind",
+  "receipt_scan_not_found", "receipt_scan_open", "receipt_scan_processed", "receipt_scan_status_invalid",
+  "receipt_too_large", "recovery_grant_required", "rejection_reason_required", "report_approved",
+  "report_stale", "resolution_invalid", "resolution_not_found", "reversal_of_reversal",
+  "reversal_reason_required", "role_only_for_event", "rubric_not_found", "rubric_not_in_catalog",
+  "rubric_required", "settlement_account_invalid", "setup_grants_for_self_only", "split_child_has_entries",
+  "split_node_ambiguous", "split_node_is_parent", "split_node_twice", "split_total_changed",
+  "successor_report_approved", "takeover_positions_required", "target_has_no_finance_right",
+  "tax_sphere_invalid", "team_department_mismatch", "transfer_account_changed", "transfer_account_required",
+  "transfer_entry_reversed", "transfer_no_active_plan", "transfer_not_confirmed", "transfer_not_pending",
+  "transfer_plan_not_active", "transfer_unclear", "unapproved_entries_in_period", "use_recovery_route",
+  "window_group_not_found", "window_invalid", "window_part_negative",
+]);
