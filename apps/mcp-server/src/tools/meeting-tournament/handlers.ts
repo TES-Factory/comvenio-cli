@@ -205,6 +205,11 @@ add(tournament(27, "draw_confirm"), "confirm", async (input, context, client) =>
   const current = await client.request<JsonValue>({ method: "GET", service: "tournament", path: `/tournaments/${string(input, "tournament_id")}/draw-sessions/current`, context });
   const drawSessionId = record(current).id;
   if (typeof drawSessionId !== "string") throw new Error("Keine aktuelle Auslosung zum Bestätigen gefunden.");
+  // A draw with reveal steps stays open until the show ends; confirm would answer 409
+  // (crud/draw_session.py). Over the CLI there is no show: reveal all steps, then confirm.
+  if (record(current).status !== "completed") {
+    await client.request({ method: "POST", service: "tournament", path: `/draw-sessions/${drawSessionId}/steps`, body: { action: "complete" }, context });
+  }
   return redactMeetingTournamentValue(await client.request({ method: "POST", service: "tournament", path: `/draw-sessions/${drawSessionId}/confirm`, context }));
 });
 add(tournament(29, "match_schedule"), "set", async (input, context, client) => {
