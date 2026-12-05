@@ -200,7 +200,7 @@ const turnierOutputs = {
     tournament_id: uuid, status: oStr, ranking: z.array(oStr).max(10), rows: z.array(oRow).max(500),
     tournament: oTournamentObject, entries: oInt, rounds_done: oInt, rounds_planned: oInt, games_total: oInt, games_confirmed: oInt, byes: oInt,
     repeat_pairings: oInt, best_match_points: z.object({ points: oInt, name: oStr.nullable() }).partial().strip().nullable(), podium: z.array(oPodium).max(50),
-    shared_ranks: z.array(oInt).max(500), prize_pool: oInt.nullable(), entry_fee_total: oInt.nullable(),
+    shared_ranks: z.array(oInt).max(500), prize_pool: oInt.nullable(), prizes_paid: oInt.nullable(), entry_fee_total: oInt.nullable(),
   },
   "cai.turnier.10.scoresheet": { ...oSheet, scoresheets: z.array(oSheetObject).max(20) },
 } as const;
