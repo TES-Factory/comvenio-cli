@@ -112,8 +112,10 @@ comvenio action call cai.turnier.09.evaluate --input '{"operation":"standings","
   `target_points`, der Verlierer behält seine Punkte.
 - **Ergebnis:** je Team Siege und Punkte. Die Siege ergeben zusammen die Partienzahl. Wer alle
   Partien gewinnt, hat die Höchstpunktzahl, etwa 60 bei 4 × 15.
-- **Rangliste:** nach `ranking`, Vorgabe erst Punkte, dann Siege. Bei vollem Gleichstand teilen sich
-  Teams einen Rang.
+- **Rangliste:** nach `ranking`, Vorgabe erst Siege (gewonnene Spiele), dann Punkte (Augen), dann
+  Punktedifferenz (`["wins","points","diff"]`). Erst bei Gleichstand in allen drei teilen sich Teams einen
+  Rang. Jedes Turnier kann eine eigene Reihenfolge setzen, auch während es läuft; möglich sind
+  `wins`, `points`, `diff` und `matches_won` (gewonnene Begegnungen).
 - **Freilos:** zählt nach `bye_result`. Ohne Einstellung gilt die halbe Partienzahl als gewonnen,
   die verlorenen Partien zählen 0 Punkte.
 
@@ -135,7 +137,7 @@ Rangliste rechnet sofort neu.
 Teams mit gleichen Werten in allen Kriterien von `ranking` teilen sich den Rang und die Preise der Plätze,
 die sie zusammen belegen: Zwei Teams auf Rang 1 bekommen je die Hälfte von 1. und 2. Preis, das nächste Team
 ist Dritter. Abgerundet wird auf ganze Euro; `prizes_paid` in der Zusammenfassung zeigt die Summe. Soll ein
-weiteres Kriterium entscheiden, kommt es in `ranking`, etwa `["points","wins","diff"]`.
+weiteres Kriterium entscheiden, kommt es in `ranking`, etwa `["wins","points","diff","matches_won"]`.
 
 **Kann man ein Turnier zum Üben zurücksetzen?**
 Ja, `cai.turnier.05.control` mit `operation: reset` löscht Durchgänge und Ergebnisse. Die Teams
