@@ -393,11 +393,22 @@ export class HttpCapabilityContextResolver implements CapabilityContextResolver 
   }
 }
 
+/** How long a successful Club-Agent answer is reused for the same person, club and scopes. */
+const AGENT_CAPABILITY_TTL_MS = 30_000;
+const AGENT_CAPABILITY_CACHE_MAX = 1_000;
+
 export class HttpAgentCapabilityResolver {
   readonly #apiBaseUrl: HttpsUrl;
   readonly #fetch: FetchLike;
+  readonly #now: () => number;
+  // Both answers cost a round trip to the ai-service on EVERY connector request (about 3 s on
+  // DEV, scenario W 2026-12-05), also for calls that never touch the Club-Agent. Only successful
+  // answers are kept, per kind, club, person and scopes, for 30 s; the ai-service still checks
+  // every Club-Agent call itself.
+  readonly #cache = new Map<string, { at: number; value: unknown }>();
 
-  constructor(input: { api_base_url: string; fetch?: FetchLike }) {
+  constructor(input: { api_base_url: string; fetch?: FetchLike; now?: () => number }) {
+    this.#now = input.now ?? Date.now;
     this.#apiBaseUrl = normalizeBaseUrl(
       input.api_base_url,
       "COMVENIO_API_BASE_URL",
@@ -410,11 +421,36 @@ export class HttpAgentCapabilityResolver {
     this.#fetch = input.fetch ?? globalThis.fetch.bind(globalThis);
   }
 
+  #key(kind: string, context: RequestContext): string {
+    return [kind, context.club_id, context.subject_id, [...context.scopes].sort().join(",")].join("|");
+  }
+
+  #cached<T>(key: string): T | null {
+    const hit = this.#cache.get(key);
+    if (!hit) return null;
+    if (this.#now() - hit.at > AGENT_CAPABILITY_TTL_MS || this.#now() < hit.at) {
+      this.#cache.delete(key);
+      return null;
+    }
+    return structuredClone(hit.value) as T;
+  }
+
+  #remember(key: string, value: unknown): void {
+    if (this.#cache.size >= AGENT_CAPABILITY_CACHE_MAX) {
+      const oldest = this.#cache.keys().next().value;
+      if (oldest !== undefined) this.#cache.delete(oldest);
+    }
+    this.#cache.set(key, { at: this.#now(), value: structuredClone(value) });
+  }
+
   async resolve(input: {
     context: RequestContext;
     backend_actor_token: string;
   }): Promise<AgentCapabilityProjection[]> {
     if (!input.context.club_id || !input.context.subject_id) return [];
+    const key = this.#key("capabilities", input.context);
+    const hit = this.#cached<AgentCapabilityProjection[]>(key);
+    if (hit) return hit;
     const parameters = new URLSearchParams({
       hub: "club_agent_dm",
       channel: "mcp",
@@ -445,6 +481,7 @@ export class HttpAgentCapabilityResolver {
         if (!parsed.success || !parsed.data.channels.includes("mcp")) continue;
         capabilities.push(parsed.data);
       }
+      this.#remember(key, capabilities);
       return capabilities;
     } catch {
       // The Club-Agent bridge is optional relative to direct data tools. Any
@@ -459,6 +496,9 @@ export class HttpAgentCapabilityResolver {
     backend_actor_token: string;
   }): Promise<AgentFunctionDescriptor[]> {
     if (!input.context.club_id || !input.context.subject_id) return [];
+    const key = this.#key("functions", input.context);
+    const hit = this.#cached<AgentFunctionDescriptor[]>(key);
+    if (hit) return hit;
     try {
       const response = await timedFetch(
         this.#fetch,
@@ -483,6 +523,7 @@ export class HttpAgentCapabilityResolver {
         if (!parsed.success) continue;
         functions.push({ ...parsed.data, input_schema_hash: parsed.data.input_schema_hash ?? null });
       }
+      this.#remember(key, functions);
       return functions;
     } catch {
       return [];

@@ -418,26 +418,21 @@ function runtimeServerFactory(
   return async (context) => {
     const exposesClubAgent = config.release_scope === "club_agent_bridge_v1"
       || config.release_scope === "full_connector_v1";
-    const releasedAgentCapabilities = exposesClubAgent
-      && context.request.club_id
-      && context.backend_actor_token
-      && context.request.scopes.includes("club.read")
-      ? await agentCapabilities.resolve({
-        context: context.request,
-        backend_actor_token: context.backend_actor_token,
-      })
-      : [];
-    // A token with only club.write may call write functions (R1+); the server filters the list
-    // by the scope it carries, so either club scope loads it.
-    const releasedAgentFunctions = exposesClubAgent
-      && context.request.club_id
-      && context.backend_actor_token
-      && (context.request.scopes.includes("club.read") || context.request.scopes.includes("club.write"))
-      ? await agentCapabilities.resolveFunctions({
-        context: context.request,
-        backend_actor_token: context.backend_actor_token,
-      })
-      : [];
+    const actor = context.request.club_id && context.backend_actor_token
+      ? { context: context.request, backend_actor_token: context.backend_actor_token }
+      : null;
+    // Both lookups are independent: run them side by side instead of one after the other.
+    const [releasedAgentCapabilities, releasedAgentFunctions] = await Promise.all([
+      exposesClubAgent && actor && context.request.scopes.includes("club.read")
+        ? agentCapabilities.resolve(actor)
+        : Promise.resolve([]),
+      // A token with only club.write may call write functions (R1+); the server filters the list
+      // by the scope it carries, so either club scope loads it.
+      exposesClubAgent && actor
+        && (context.request.scopes.includes("club.read") || context.request.scopes.includes("club.write"))
+        ? agentCapabilities.resolveFunctions(actor)
+        : Promise.resolve([]),
+    ]);
     const server = createRuntimeServer({
       environment: config.environment,
       api_base_url: config.api_base_url,
