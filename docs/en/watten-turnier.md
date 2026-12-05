@@ -94,6 +94,12 @@ prizes, entry fee and ranking can still change.
 **A result was wrong.**
 While the tournament runs, enter it again with `operation: set`; the ranking follows at once.
 
+**What happens on a tie for a prize?**
+Teams equal in every criterion of `ranking` share the rank and the prizes of the places they occupy
+together: two teams on rank 1 get half of 1st plus 2nd prize each; the next team is third. Rounded down to
+whole euros; `prizes_paid` in the summary shows the total. Another criterion goes into `ranking`, for
+example `["points","wins","diff"]`.
+
 **Can a practice tournament be reset?**
 Yes, `cai.turnier.05.control` with `operation: reset` removes rounds and results; teams stay.
 
