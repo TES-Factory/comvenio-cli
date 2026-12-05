@@ -425,6 +425,7 @@ export class McpHttpServer {
         });
       }
       const body = normalizeOptionalToolArguments(request.body);
+      const contextStarted = Date.now();
       context = await contextFactory.create({
         authorization: request.get("authorization"),
         host: request.get("host"),
@@ -462,7 +463,13 @@ export class McpHttpServer {
         });
       }
       response.setHeader("x-request-id", context.request.request_id);
+      const factoryStarted = Date.now();
       mcpServer = await this.#options.server_factory(context);
+      // Durations only, no content (W3C Server-Timing): where a slow call spends its time.
+      response.setHeader(
+        "server-timing",
+        `ctx;dur=${factoryStarted - contextStarted}, factory;dur=${Date.now() - factoryStarted}`,
+      );
       transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
         enableJsonResponse: true,

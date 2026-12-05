@@ -151,6 +151,16 @@ describe("cai.finance.40.crypto — the club secret goes only to the finance-ser
     return { status: response.status, text: await response.text() };
   }
 
+  test("a /cli answer names where it spent its time (Server-Timing, durations only)", async () => {
+    const response = await fetch(`${baseUrl}/cli`, {
+      method: "POST",
+      headers: { Accept: "application/json, text/event-stream", "Content-Type": "application/json", "MCP-Protocol-Version": "2025-06-18", Authorization: "Bearer cli-token" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+    });
+    await response.text();
+    expect(response.headers.get("server-timing")).toMatch(/^ctx;dur=\d+, factory;dur=\d+$/);
+  });
+
   test("unlock sends the secret only in the body to the finance-service and stores nothing", async () => {
     const before = store.calls.length;
     const answer = await call({ operation: "unlock", secret: SENTINEL });
