@@ -57,4 +57,16 @@ export const FINANCE_DETAIL_CODES: ReadonlySet<string> = new Set([
   "transfer_entry_reversed", "transfer_no_active_plan", "transfer_not_confirmed", "transfer_not_pending",
   "transfer_plan_not_active", "transfer_unclear", "unapproved_entries_in_period", "use_recovery_route",
   "window_group_not_found", "window_invalid", "window_part_negative",
+  // Refusals that carried only an English sentence until finance-service fix/finance-codes-ohne-code
+  // (Vereinsjahr-Simulation B20): bookings, positions, plans, investments, cash reports.
+  "actual_requires_completed", "context_id_required", "copy_same_year", "core_fields_frozen",
+  "date_range_invalid", "entry_already_approved", "entry_amount_missing", "entry_type_unknown",
+  "festival_nesting_depth", "four_eyes_self_approval", "generated_line_not_deletable",
+  "generated_line_read_only", "investment_plan_read_only", "item_status_unknown", "loan_detail_exists",
+  "loan_detail_present", "monthly_payment_required", "nothing_to_generate", "parent_has_children",
+  "parent_in_other_plan", "parent_is_self", "plan_not_active", "plan_read_only", "position_has_entries",
+  "position_not_linked_to_event", "repayment_terms_loan_only", "repayment_type_unknown",
+  "report_not_approvable", "report_not_rejectable", "report_not_submittable", "shopping_import_needs_event",
+  "source_type_unknown", "status_transition_invalid", "status_unknown", "use_close_route",
+  "year_range_invalid",
 ]);
