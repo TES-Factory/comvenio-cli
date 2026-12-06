@@ -92,6 +92,11 @@ describe("cai.finance.42.tax_profile through the runtime", () => {
         // The profile of 2028 cannot be read (third reading 6); 2025 answers a set with free text in warnings (5).
         if (url.pathname === `/finance/clubs/${clubId}/tax-profiles/2028`) return Response.json({ detail: "down" }, { status: 503 });
         if (url.pathname === `/finance/clubs/${clubId}/tax-profiles/2025` && request.method === "GET") return Response.json(profile(2025));
+        // 2024 answers a set with free text in updated_at (fourth reading 4).
+        if (url.pathname === `/finance/clubs/${clubId}/tax-profiles/2024` && request.method === "GET") return Response.json(profile(2024));
+        if (url.pathname === `/finance/clubs/${clubId}/tax-profiles/2024` && request.method === "PUT") {
+          return Response.json(profile(2024, { ...(JSON.parse(body) as Record<string, JsonValue>), updated_at: "interner Vermerk" }));
+        }
         if (url.pathname === `/finance/clubs/${clubId}/tax-profiles/2025` && request.method === "PUT") {
           return Response.json(profile(2025, { ...(JSON.parse(body) as Record<string, JsonValue>), warnings: ["Freitext mit Leerzeichen"] }));
         }
@@ -177,18 +182,26 @@ describe("cai.finance.42.tax_profile through the runtime", () => {
     expect(upstream.filter((entry) => entry.method === "POST")).toHaveLength(0);
   });
 
-  test("a set answer outside the contract never reaches the replay store (third reading 5)", async () => {
-    const before = store.calls.length;
-    const answer = await call({
-      operation: "set", year: 2025, legal_form: "EV", nonprofit: true, vat_regime: "REGULAR", input_tax: "PARTIAL",
-      input_tax_share_bp: 2500, filing_period: "MONTH", profit_method: "EUER",
-    }, "42345678-1234-4234-8234-123456789012");
-    const body = JSON.parse(answer.text) as { result: { isError?: boolean } };
-    expect(body.result.isError).toBe(true);
-    const kept = store.calls.slice(before);
-    expect(kept.some((entry) => entry.method === "completeWrite")).toBe(false);
-    expect(JSON.stringify(kept)).not.toContain("Freitext");
-    expect(answer.text).not.toContain("Freitext");
+  test("a set answer outside the contract never reaches the replay store, and the key keeps the write (third and fourth reading)", async () => {
+    for (const [year, text] of [[2025, "Freitext"], [2024, "interner Vermerk"]] as const) {
+      const key = `4234567${year - 2020}-1234-4234-8234-123456789012`;
+      const input = {
+        operation: "set", year, legal_form: "EV", nonprofit: true, vat_regime: "REGULAR", input_tax: "PARTIAL",
+        input_tax_share_bp: 2500, filing_period: "MONTH", profit_method: "EUER",
+      };
+      const before = store.calls.length;
+      const first = await call(input, key);
+      // The same key again: the write already ran, so no second PUT — the same refusal instead.
+      const again = await call(input, key);
+      for (const answer of [first, again]) {
+        const body = JSON.parse(answer.text) as { result: { isError?: boolean; structuredContent: Record<string, JsonValue> } };
+        expect(body.result.isError).toBe(true);
+        expect(body.result.structuredContent.code).toBe("OUTCOME_UNKNOWN");
+        expect(answer.text).not.toContain(text);
+      }
+      expect(upstream.filter((entry) => entry.method === "PUT" && entry.path.endsWith(`/${year}`))).toHaveLength(1);
+      expect(JSON.stringify(store.calls.slice(before))).not.toContain(text);
+    }
   });
 
   test("set sends the full numbers to the service only — answer, text and replay store see them masked", async () => {
