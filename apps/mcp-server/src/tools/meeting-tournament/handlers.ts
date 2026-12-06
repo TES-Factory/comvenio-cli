@@ -315,7 +315,7 @@ const withInvite = (value: JsonValue): JsonValue => {
   const rest = redactMeetingTournamentValue(value);
   return typeof code === "string" && rest !== null && typeof rest === "object" && !Array.isArray(rest) ? { ...rest, invite_token: code } : rest;
 };
-simple(t11, "register", "tournament", "POST", v2("/tournaments/", "tournament_id", "/register"), { body: pick(["as", "display_name", "team_name", "competition_id", "invitation_token"]), response: withInvite });
+simple(t11, "register", "tournament", "POST", v2("/tournaments/", "tournament_id", "/register"), { body: pick(["as", "display_name", "team_name", "competition_id", "invitation_token", "gender"]), response: withInvite });
 simple(t11, "mine", "tournament", "GET", v2("/tournaments/", "tournament_id", "/register"));
 simple(t11, "invite", "tournament", "POST", v2("/tournaments/", "tournament_id", "/register/invite"), { response: withInvite });
 simple(t11, "accept", "tournament", "POST", fixed("/v2/invites/accept"), { body: pick(["token", "display_name"]) });
