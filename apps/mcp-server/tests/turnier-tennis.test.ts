@@ -98,7 +98,30 @@ describe("tennis-core v1: customer sentences", () => {
     expect(reason("PERMISSION_DENIED", "result_entry_not_allowed")).toBe("Bei diesem Turnier darfst du dieses Ergebnis nicht eintragen oder bestätigen; das regelt die Turnierleitung (result_entry).");
     expect(reason("VALIDATION_FAILED", "setting_not_available (t2_setting: knockout.consolation)")).toBe("Die Einstellung knockout.consolation kommt mit einer späteren Ausbaustufe des Tennis-Kerns.");
     expect(reason("VALIDATION_FAILED", "settings_invalid (t2_setting: scoring.best_of)")).toBe("Die Einstellung scoring.best_of ist ungültig.");
+    expect(reason("VALIDATION_FAILED", "seeds_invalid (expected: 2, t2_reason: count)")).toBe("Die Setzliste ist zu lang: Dieses Feld hat höchstens 2 Gesetzte.");
     // An unknown reason word never reaches the customer as text.
     expect(reason("VALIDATION_FAILED", "result_invalid (reason: <b>x</b>)")).toBeNull();
+  });
+});
+
+describe("tennis-core v2: single registration, account link, limits, placement matches", () => {
+  const registration = K9_ACTION_SCHEMAS["cai.turnier.11.registration"];
+  const entries = K9_ACTION_SCHEMAS["cai.turnier.04.entries"];
+  test("a single registers alone and the management links an account", () => {
+    expect(registration.input.safeParse({ club_id, operation: "register", tournament_id: T, as: "single", display_name: "Anna" }).success).toBe(true);
+    const add = { club_id, operation: "add", tournament_id: T, entries: [{ name: "Anna", kind: "single", members: [{ name: "Anna", user_id: E }] }] };
+    expect(entries.input.safeParse(add).success).toBe(true);
+    expect(entries.input.safeParse({ ...add, entries: [{ name: "Anna", members: [{ name: "Anna", user_id: "x" }] }] }).success).toBe(false);
+  });
+
+  test("a long match tiebreak, the open set of a retirement and the filters", () => {
+    const long = { club_id, operation: "set", match_id: M, winner: "home", sets: [{ home: 6, away: 3 }, { home: 3, away: 6 }, { home: 100, away: 98, match_tiebreak: true }] };
+    expect(matches.input.safeParse(long).success).toBe(true);
+    expect(matches.input.safeParse({ ...long, sets: [{ home: 251, away: 0 }] }).success).toBe(false);
+    expect(matches.input.safeParse({ club_id, operation: "set", match_id: M, type: "retired", winner: "home", retired_at: { set_no: 1, home: 3, away: 2 } }).success).toBe(true);
+    expect(matches.input.safeParse({ club_id, operation: "list", tournament_id: T, bracket: "play_off", phase: "knockout" }).success).toBe(true);
+    expect(draw.input.safeParse({ club_id, operation: "bracket", tournament_id: T, bracket: "third_place" }).success).toBe(true);
+    const shown = draw.output.parse({ competition_id: T, rounds: [], third_place: null, play_off: [{ id: M, bracket: "play_off", label: "Spiel um Platz 5" }] }) as { play_off: unknown[] };
+    expect(shown.play_off).toHaveLength(1);
   });
 });
