@@ -230,6 +230,9 @@ describe("comvenio finance --idempotency-key where nothing takes it", () => {
     expect(() => assertKeyOptionTaken("pruefung", { idempotencyKey: key, kennzeichnen: true })).not.toThrow();
     expect(() => assertKeyOptionTaken("run", { idempotencyKey: key })).not.toThrow();
     expect(() => assertKeyOptionTaken("entry-create", { idempotencyKey: key })).not.toThrow();
+    // The receipt short commands keep taking it (Gegenlesen 15a7280d, 1).
+    expect(() => assertKeyOptionTaken("beleg-liste", { idempotencyKey: key })).not.toThrow();
+    expect(() => assertKeyOptionTaken("beleg-buchen", { idempotencyKey: key })).not.toThrow();
     expect(() => assertKeyOptionTaken("pair", {})).not.toThrow();
   });
 });
