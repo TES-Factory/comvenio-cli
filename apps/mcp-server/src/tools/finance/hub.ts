@@ -28,13 +28,13 @@
 // geschaffen, die auseinanderlaufen; die Felder, die über Verein und
 // Abteilung entscheiden, sieht der Abgleich des ToolSets trotzdem.
 import type { ComvenioApiClient, ComvenioHttpMethod } from "@comvenio/comvenio-client";
-import { createConnectorError, type JsonValue, type OAuthScope, type RequestContext } from "@comvenio/connector-contracts";
+import { createConnectorError, isConnectorError, type JsonValue, type OAuthScope, type RequestContext } from "@comvenio/connector-contracts";
 import type { ActionRisk, PermissionPolicy } from "@comvenio/tool-catalog";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 
 import { addK14Handler, assertHerkunft, assertTenant, request } from "./handlers.ts";
-import { accountTransferShow, periodDefaults, transferAccounts, transferCheck, transferDateDefault, unplannedCheck } from "./preview.ts";
+import { accountTransferShow, periodDefaults, readTaxProfile, transferAccounts, transferCheck, transferDateDefault, unplannedCheck } from "./preview.ts";
 import { redactFinanceValue } from "./privacy.ts";
 import type { K14ActionDefinition, K14ActionId, K14ActionSchemaContract, K14BackendRoute, K14ExecutionGate, K14OperationDefinition } from "./types.ts";
 
@@ -46,9 +46,10 @@ const FINANCE_PERMISSIONS = ["manage_finances", "manage_club_settings"] as const
 // buchhaltung-16-01: view_finances reads (tax auditor, tax advisor) and never
 // writes — the finance-service decides the same by the kind of request.
 const READ_PERMISSIONS = [...FINANCE_PERMISSIONS, "view_finances"] as const;
-function policy(risk: Risk): PermissionPolicy {
-  const any_of = risk === "read" ? [...READ_PERMISSIONS] : [...FINANCE_PERMISSIONS];
-  return { all_of: [], any_of, owner_or_self_allowed: false, department_scope: "optional", backend_audit_refs: ["k14:finance-hub"] };
+function policy(op: Pick<Op, "risk" | "access" | "clubWide">): PermissionPolicy {
+  // Law, not data of the club: the sign-in suffices (steuerprofil v1 § 2).
+  const any_of = op.access === "signed_in" ? [] : op.risk === "read" ? [...READ_PERMISSIONS] : [...FINANCE_PERMISSIONS];
+  return { all_of: [], any_of, owner_or_self_allowed: false, department_scope: op.clubWide ? "forbidden" : "optional", backend_audit_refs: ["k14:finance-hub"] };
 }
 function route(method: ComvenioHttpMethod, path: string, purpose?: K14BackendRoute["purpose"]): K14BackendRoute {
   return { method, service: "finance", normalized_path_template: path, purpose: purpose ?? (method === "GET" ? "read" : "mutation") };
@@ -91,6 +92,12 @@ interface Op {
   shape: z.ZodRawShape;
   body?: (input: JsonObject) => JsonValue;
   query?: (input: JsonObject, context?: RequestContext) => Record<string, string>;
+  /** Who may call it: a finance right (default) or anyone signed in (no club right, no finance scope). */
+  access?: "signed_in";
+  /** Belongs to the club, never to a department: no department_id in the input, hidden in a department context. */
+  clubWide?: true;
+  /** A route read before the call outside the handler (the preview), named in the route contract. */
+  reads?: string;
   /** Vorprüfung der Herkunft vor dem eigentlichen Aufruf. */
   preflight?: { template: string; check: (input: JsonObject, context: RequestContext, client: ComvenioApiClient) => Promise<void> };
   /** Antwort ist eine Datei (Prüfexport). */
@@ -101,8 +108,16 @@ interface Op {
   check?: (input: JsonObject, context: RequestContext) => void;
   /** Ergänzt Standardwerte der Eingabe vor Vorprüfung und Pfad (04 DC-5). */
   prepare?: (input: JsonObject, context: RequestContext, client: ComvenioApiClient) => Promise<void>;
+  /**
+   * Once the request was sent and not refused with a 4xx, the idempotency key keeps the write:
+   * every later failure (unreadable answer, another club, a refused shape) yields the
+   * content-free marker instead of an error that would free the key for a second write.
+   */
+  keepsKeyAfterSend?: true;
+  /** Follow no redirect: a 3xx after a sent write is an unknown outcome, never a second request. */
+  noRedirect?: true;
   /** Formt die Antwort nach dem Vereinsabgleich (Positivliste statt Durchreichen). */
-  map?: (value: JsonValue) => JsonValue;
+  map?: (value: JsonValue, input: JsonObject, context: RequestContext) => JsonValue;
 }
 
 function str(input: JsonObject, key: string): string { const value = input[key]; if (typeof value !== "string") throw new Error(`${key} fehlt.`); return value; }
@@ -221,6 +236,187 @@ function journalQuery(input: JsonObject, context?: RequestContext): Record<strin
   }
   return optional(input, ["after_journal_number", "limit", "node_kind", "node_id", "order", "before_journal_number", "filter"]);
 }
+
+// Contract steuerprofil v1 § 1: the tax profile of the club per calendar year. The fields are
+// typed so `action show` names the allowed values; the rules between them (share, regime,
+// waiver, VAT id pattern) stay with the service, which answers with their codes — so the
+// schema leaves those values open instead of refusing them without a code (finding 7).
+const taxYear = z.number().int().min(1900).max(2999);
+const legalForm = z.enum(["EV", "NEV", "GMBH", "GGMBH", "UG", "AG", "EINZELUNTERNEHMEN", "GBR", "STIFTUNG", "KDOER", "SONSTIGE"]);
+const vatRegime = z.enum(["REGULAR", "SMALL_BUSINESS", "EXEMPT_ONLY"]);
+const inputTax = z.enum(["FULL", "NONE", "PARTIAL"]);
+const filingPeriod = z.enum(["MONTH", "QUARTER", "YEAR"]);
+const profitMethod = z.enum(["EUER"]);
+const taxProfileFields = {
+  legal_form: legalForm,
+  nonprofit: z.boolean(),
+  vat_regime: vatRegime,
+  // REGULAR and not after the year: tax_profile_opt_out_invalid. The same range as the answer
+  // (any year the service holds); a year before 1900 the check refuses with that code.
+  small_business_opt_out_since: z.number().int().nullable().optional(),
+  input_tax: inputTax,
+  // 1–9999 with PARTIAL, else null: tax_profile_share_invalid.
+  input_tax_share_bp: z.number().int().nullable().optional(),
+  filing_period: filingPeriod,
+  profit_method: profitMethod,
+  // The service's own bound (pydantic max_length 32).
+  tax_number: z.string().max(32).nullable().optional(),
+  // The pattern alone decides, a too long value included: tax_profile_vat_id_invalid — locally
+  // too, by the check, so the schema sets no bound that would refuse without the code.
+  vat_id: z.string().nullable().optional(),
+} as const;
+const TAX_PROFILE_FIELDS = Object.keys(taxProfileFields);
+// The optional fields of § 1. PUT replaces the whole profile, so `set` reads the stored profile
+// of the year first and sends what the caller did not name (finding 1): only an explicit null
+// clears a field.
+const OPTIONAL_TAX_FIELDS = ["small_business_opt_out_since", "input_tax_share_bp", "tax_number", "vat_id"] as const;
+const MASKED_TAX_FIELDS = new Set<string>(["tax_number", "vat_id"]);
+// What the connector itself refuses before any call, each with the code of its rule (second
+// reading 6086287a, findings 5, 8, 11): a value in the mask format of the answer (copied from
+// `show`, it would replace the full number), an empty or blank one, a VAT id beyond any pattern,
+// a waiver year before 1900. tax_profile_tax_number_invalid is the connector's own code.
+const MASK_FORMAT = /^\.\.\./u;
+// Exactly the characters Python's str.strip() removes (str.isspace()): the service strips the
+// value with it before storing (fourth reading 1). JavaScript's trim() differs — it keeps
+// U+0085 and U+001C–U+001F and removes U+FEFF.
+// One pass from each end to the first other character: a regex anchored at the end would
+// backtrack over every inner run of blanks and take quadratic time (fifth reading 1).
+const PY_SPACE_SET = new Set([0x9, 0xa, 0xb, 0xc, 0xd, 0x1c, 0x1d, 0x1e, 0x1f, 0x20, 0x85, 0xa0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200a, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000].map((point) => String.fromCharCode(point)));
+function pyStrip(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && PY_SPACE_SET.has(value[start]!)) start++;
+  while (end > start && PY_SPACE_SET.has(value[end - 1]!)) end--;
+  return value.slice(start, end);
+}
+// A tax number or VAT id as the service would store it: blank or in the mask form of the answer.
+function unusableTaxId(value: string): boolean {
+  const stored = pyStrip(value);
+  return stored === "" || MASK_FORMAT.test(stored);
+}
+function taxProfileCheck(input: JsonObject, context: RequestContext): void {
+  const refuse = (detail: string, message: string): never => {
+    throw createConnectorError({ code: "VALIDATION_FAILED", message, detail, request_id: context.request_id, retryable: false });
+  };
+  // The service strips the value before it stores it (crud/tax_profile.py validate): the check
+  // looks at the value as stored, so a mask behind blanks is a mask too (third reading 1).
+  const text = (key: string) => (typeof input[key] === "string" ? input[key] as string : null);
+  const taxNumber = text("tax_number");
+  if (taxNumber !== null && unusableTaxId(taxNumber)) {
+    refuse("tax_profile_tax_number_invalid", "tax_number ist leer oder in der gekürzten Anzeigeform („...“). Die vollständige Nummer aus den Unterlagen eintragen oder null zum Leeren.");
+  }
+  const vatId = text("vat_id");
+  // The length first, so a long value never reaches the stripping.
+  if (vatId !== null && (vatId.length > 1000 || unusableTaxId(vatId))) {
+    refuse("tax_profile_vat_id_invalid", "vat_id ist leer, in der gekürzten Anzeigeform („...“) oder passt nicht zum Muster. Die vollständige USt-IdNr. aus den Unterlagen eintragen oder null zum Leeren.");
+  }
+  const optOut = input.small_business_opt_out_since;
+  if (typeof optOut === "number" && optOut < 1900) refuse("tax_profile_opt_out_invalid", "small_business_opt_out_since muss ein Jahr ab 1900 sein.");
+}
+interface TaxProfileMerge { body: JsonObject; kept: string[]; inherited: { source_year: JsonValue; fields: string[]; values: JsonObject } | null }
+const taxProfileMerges = new WeakMap<JsonObject, TaxProfileMerge>();
+// Tax number and VAT id leave the connector only masked — the last four characters, as the
+// service's change log writes them (app/crud/tax_profile.py mask(); finding 2).
+function maskTaxId(value: JsonValue | undefined): JsonValue {
+  if (typeof value !== "string" || value === "") return null;
+  return value.length > 4 ? `...${value.slice(-4)}` : "...";
+}
+// Only the fields of TaxProfileRead v1 leave the handler, so nothing else reaches the replay
+// store of `set` either (second reading 9: a v2 note or amount stays out).
+const TAX_PROFILE_READ_FIELDS = [
+  "club_id", "year", "legal_form", "nonprofit", "vat_regime", "small_business_opt_out_since", "input_tax", "input_tax_share_bp",
+  "filing_period", "profit_method", "tax_number", "vat_id", "stored", "source_year", "warnings", "updated_at",
+] as const;
+function maskTaxProfile(value: JsonValue): JsonValue {
+  if (Array.isArray(value)) return value.map(maskTaxProfile);
+  if (value === null || typeof value !== "object") return value;
+  return Object.fromEntries(TAX_PROFILE_READ_FIELDS.filter((key) => value[key] !== undefined)
+    .map((key) => [key, MASKED_TAX_FIELDS.has(key) ? maskTaxId(value[key]) : value[key]!]));
+}
+// What set takes over from the read must be there and typed: a missing `stored` would turn
+// the own profile into an inherited one and clear its numbers (third reading 4). A read that
+// does not fit writes nothing.
+const TAX_PROFILE_MERGE_READ = z.object({
+  year: z.number().int(), stored: z.boolean(), source_year: z.number().int(),
+  small_business_opt_out_since: z.number().int().nullable(), input_tax_share_bp: z.number().int().nullable(),
+  tax_number: z.string().nullable(), vat_id: z.string().nullable(),
+}).passthrough();
+// set stops before the PUT: nothing was written. The error says so with a code — a conflict
+// with the state, never an unanswered write that would read as an unknown outcome (fifth
+// reading 3): tax_profile_read_failed when the read did not answer, tax_profile_stored_invalid
+// when its answer cannot be taken over.
+function notWritten(context: RequestContext, detail: "tax_profile_read_failed" | "tax_profile_stored_invalid", retryable: boolean): Error {
+  const message = detail === "tax_profile_read_failed"
+    ? "Das Steuerprofil des Jahres ließ sich vor dem Schreiben nicht lesen; es wurde nichts geschrieben."
+    : "Das gespeicherte Steuerprofil des Jahres ist unvollständig oder trägt eine unbrauchbare Kennnummer; es wurde nichts geschrieben.";
+  return createConnectorError({ code: "CONFLICT", message, detail, request_id: context.request_id, retryable });
+}
+async function mergeStoredTaxProfile(input: JsonObject, context: RequestContext, client: ComvenioApiClient): Promise<void> {
+  const year = int(input, "year");
+  let stored: JsonObject | null;
+  try {
+    stored = await readTaxProfile(client, context, year);
+  } catch (cause) {
+    if (isConnectorError(cause) && (cause.code === "UPSTREAM_UNAVAILABLE" || cause.code === "UPSTREAM_TIMEOUT")) throw notWritten(context, "tax_profile_read_failed", true);
+    throw cause;
+  }
+  const checked = stored === null ? null : TAX_PROFILE_MERGE_READ.safeParse(stored);
+  if (checked && (!checked.success || checked.data.year !== year || (checked.data.stored ? checked.data.source_year !== year : checked.data.source_year >= year))) {
+    throw notWritten(context, "tax_profile_stored_invalid", false);
+  }
+  const body: JsonObject = Object.fromEntries(TAX_PROFILE_FIELDS.map((key) => [key, input[key] ?? null]));
+  const kept: string[] = [];
+  const hint: string[] = [];
+  const values: JsonObject = {};
+  for (const key of OPTIONAL_TAX_FIELDS) {
+    if (input[key] !== undefined) continue;
+    const value = stored?.[key];
+    if (value === undefined || value === null) continue;
+    // Only the profile stored for this very year counts; an inherited one of an earlier year
+    // carries nothing over silently — every value it holds stands in the answer as a hint.
+    if (stored?.stored !== true) { hint.push(key); values[key] = MASKED_TAX_FIELDS.has(key) ? maskTaxId(value) : value; continue; }
+    // A stored share without PARTIAL or a stored waiver without REGULAR is not cleared silently
+    // (second reading 4): the caller names it as null, or the change is refused with its code.
+    if (key === "input_tax_share_bp" && input.input_tax !== "PARTIAL") {
+      throw createConnectorError({ code: "VALIDATION_FAILED", message: "Der gespeicherte Vorsteueranteil gilt nur bei input_tax PARTIAL. Zum Wechsel input_tax_share_bp ausdrücklich auf null setzen.", detail: "tax_profile_share_invalid", request_id: context.request_id, retryable: false });
+    }
+    if (key === "small_business_opt_out_since" && input.vat_regime !== "REGULAR") {
+      throw createConnectorError({ code: "VALIDATION_FAILED", message: "Das gespeicherte Verzichtsjahr gilt nur bei vat_regime REGULAR. Zum Wechsel small_business_opt_out_since ausdrücklich auf null setzen.", detail: "tax_profile_opt_out_invalid", request_id: context.request_id, retryable: false });
+    }
+    // A stored number that is blank or a mask would be written back as such (fourth reading 3).
+    if (MASKED_TAX_FIELDS.has(key) && (typeof value !== "string" || value.length > 1000 || unusableTaxId(value))) {
+      throw notWritten(context, "tax_profile_stored_invalid", false);
+    }
+    body[key] = value;
+    kept.push(key);
+  }
+  taxProfileMerges.set(input, { body, kept, inherited: hint.length ? { source_year: stored?.source_year ?? null, fields: hint, values } : null });
+}
+function taxProfileBody(input: JsonObject): JsonValue {
+  const merge = taxProfileMerges.get(input);
+  if (!merge) throw new Error("Das gespeicherte Steuerprofil wurde nicht gelesen.");
+  return merge.body;
+}
+// The answer of set is checked against the output schema here, before the replay store keeps
+// it (third reading 5): free text in an allowed field never stays for 24 hours. The PUT has
+// run by then, so the key must keep the write (fourth reading 2): instead of throwing — which
+// would free the key for a second PUT — the answer becomes a marker without content. It fails
+// the output schema like the answer would, so every call with this key reports the same
+// unknown outcome, and none writes again.
+const ANSWER_WITHHELD = { answer_withheld: true } as const;
+function taxProfileAnswer(value: JsonValue, input: JsonObject): JsonValue {
+  const masked = maskTaxProfile(value);
+  const merge = taxProfileMerges.get(input);
+  const answer = !merge || masked === null || typeof masked !== "object" || Array.isArray(masked) ? masked : {
+    ...masked,
+    ...(merge.kept.length ? { kept_from_stored: merge.kept } : {}),
+    ...(merge.inherited ? { not_carried_over: merge.inherited } : {}),
+  };
+  return TAX_PROFILE_READ.safeParse(answer).success ? answer : { ...ANSWER_WITHHELD };
+}
+const taxProfilePath = (input: JsonObject) => `${club(input)}/tax-profiles/${int(input, "year")}`;
+const TAX_PROFILE = "/clubs/{club_id}/tax-profiles/{year}";
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u, "on als YYYY-MM-DD");
 
 // ── Die Aktionen ─────────────────────────────────────────────────────────
 const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
@@ -534,23 +730,50 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     { op: "entry", method: "GET", template: "/entries/{entry_id}/detail", path: (i) => `/entries/${str(i, "entry_id")}/detail`, risk: "read", shape: { entry_id: uuid }, preflight: entryOwn },
     { op: "open_items", method: "GET", template: "/clubs/{club_id}/finance/open-items", path: (i) => `${club(i)}/finance/open-items`, risk: "read", shape: { plan_id: uuid.optional() }, query: (i) => optional(i, ["plan_id"]), multiDepartment: true },
   ] },
+  // Contract steuerprofil v1 §§ 1 and 3.3. The profile belongs to the club, not to a
+  // department: no department_id in the input, hidden in a department context (finding 5).
+  "cai.finance.42.tax_profile": { source: "tax-profile", ops: [
+    { op: "list", method: "GET", template: "/clubs/{club_id}/tax-profiles", path: (i) => `${club(i)}/tax-profiles`, risk: "read", shape: {}, clubWide: true, map: maskTaxProfile },
+    // A year without its own profile answers the latest earlier one (stored = false).
+    { op: "show", method: "GET", template: TAX_PROFILE, path: taxProfilePath, risk: "read", shape: { year: taxYear }, clubWide: true, map: maskTaxProfile },
+    // Replaceable by the next set and logged by the service — no preview, like the finance
+    // settings and the tax sphere of a position. It does not recalculate: the answer warns
+    // recalculate_needed while open entries of the year carry a VAT statement. It reads the
+    // stored profile of the year first and keeps what the caller did not name.
+    { op: "set", method: "PUT", template: TAX_PROFILE, path: taxProfilePath, risk: "write", shape: { year: taxYear, ...taxProfileFields }, clubWide: true, check: taxProfileCheck, keepsKeyAfterSend: true, noRedirect: true,
+      preflight: { template: TAX_PROFILE, check: mergeStoredTaxProfile }, body: taxProfileBody, map: taxProfileAnswer },
+    // Rewrites vat_cents and input_tax_cents of every open entry of the year with a VAT
+    // statement, one version per changed entry. A critical write with preview and confirmation —
+    // a deliberate deviation from v1 § 7 („umkehrbar, mit Vorschau“): the preview reads the
+    // profile and binds the confirmation to it (findings 3, 4, 8).
+    { op: "recalculate", method: "POST", template: `${TAX_PROFILE}/recalculate`, path: (i) => `${taxProfilePath(i)}/recalculate`, risk: "critical", shape: { year: taxYear }, clubWide: true, reads: TAX_PROFILE, noRedirect: true },
+  ] },
+  // Contract steuerprofil v1 § 2: rates, limits and allowances with their validity — law, not
+  // data of a club: the sign-in suffices, no finance right, also in a department context.
+  "cai.finance.43.tax_values": { source: "tax-values", ops: [
+    { op: "list", method: "GET", template: "/tax-values", path: () => "/tax-values", risk: "read", access: "signed_in", shape: { on: day.optional() }, query: (i) => optional(i, ["on"]) },
+  ] },
 };
 
 // ── Definitionen, Schemas, Handler ───────────────────────────────────────
 function gate(risk: Risk): K14ExecutionGate { return risk === "read" ? "inline" : risk === "critical" ? "confirmation" : "write_safety"; }
 function actionRisk(risk: Risk): ActionRisk { return risk === "read" ? "read" : risk === "critical" ? "critical_write" : "reversible_write"; }
-function scopes(risk: Risk): OAuthScope[] { return [risk === "read" ? "finance.read" : "finance.write"]; }
+function scopes(op: Pick<Op, "risk" | "access">): OAuthScope[] { return [op.access === "signed_in" ? "club.read" : op.risk === "read" ? "finance.read" : "finance.write"]; }
 
 function operationDefinition(op: Op): K14OperationDefinition {
   return {
     operation: op.op,
-    required_scopes: scopes(op.risk),
-    permission_policy: policy(op.risk),
+    required_scopes: scopes(op),
+    permission_policy: policy(op),
     risk_class: actionRisk(op.risk),
     execution_gate: gate(op.risk),
     // The purpose follows the risk, not the method: a GET that stores
     // something (tax_report) is a mutation (16-01 R2-2).
-    backend_routes: [...(op.preflight ? [route("GET", op.preflight.template, "preflight")] : []), route(op.method, op.template, op.risk === "read" ? "read" : "mutation")],
+    backend_routes: [
+      ...(op.preflight ? [route("GET", op.preflight.template, "preflight")] : []),
+      ...(op.reads ? [route("GET", op.reads, "preflight")] : []),
+      route(op.method, op.template, op.risk === "read" ? "read" : "mutation"),
+    ],
     external_effect: op.risk === "read" ? "none" : "comvenio_private",
   };
 }
@@ -581,17 +804,88 @@ const CRYPTO_OUTPUT = z.union([
   z.object({ deleted: z.literal(true) }).strict(),
   cryptoDevice,
 ]);
-const TYPED_OUTPUTS: Readonly<Record<string, z.ZodType>> = { "cai.finance.40.crypto": CRYPTO_OUTPUT };
+// Typed outputs of steuerprofil v1: TaxProfileRead (updated_by is dropped by the privacy
+// filter), the recalculation counts, the confirmation preview of recalculate and the rows of
+// the tax values. Warnings and keys are codes, never sentences.
+const code = (max: number) => z.string().regex(new RegExp(`^[A-Za-z][A-Za-z0-9_]{0,${max - 1}}$`, "u"));
+const count = z.number().int().min(0);
+// The enums of an answer stay open for the values contract v2 brings (NOT_ENTREPRENEUR,
+// EXEMPT, OUTSIDE_HUB, …): a code, never a sentence. Tax number and VAT id only masked.
+const enumCode = z.string().regex(/^[A-Z][A-Z0-9_]{0,63}$/u);
+const masked = z.string().regex(/^\.\.\.[\s\S]{0,4}$/u);
+// A timestamp, with or without offset, as the service writes it — never free text (fourth
+// reading 4). A pattern, not `format: date-time`: the exported schema must take the form
+// without offset too (fifth reading 4).
+// The pattern bounds month, day, hour, minute and second; the refinement adds the calendar
+// (no 31 February) for the local check (sixth reading 4).
+const TIMESTAMP_PATTERN = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,9})?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)?$/u;
+function realCalendarDay(value: string): boolean {
+  const [year, month, day] = value.slice(0, 10).split("-").map(Number) as [number, number, number];
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+const timestamp = z.string().regex(TIMESTAMP_PATTERN).refine(realCalendarDay);
+const share = z.number().int().min(0).max(10_000);
+const TAX_PROFILE_READ = z.object({
+  club_id: uuid, year: taxYear, legal_form: enumCode, nonprofit: z.boolean(), vat_regime: enumCode,
+  small_business_opt_out_since: z.number().int().nullable().optional(), input_tax: enumCode.nullable().optional(),
+  input_tax_share_bp: share.nullable().optional(), filing_period: enumCode, profit_method: enumCode,
+  tax_number: masked.nullable().optional(), vat_id: masked.nullable().optional(),
+  stored: z.boolean(), source_year: taxYear, warnings: z.array(code(64)).max(20), updated_at: timestamp.nullable().optional(),
+  // set: what was kept from the stored profile of the year, and what an inherited one held.
+  kept_from_stored: z.array(z.enum(OPTIONAL_TAX_FIELDS)).max(4).optional(),
+  not_carried_over: z.object({
+    source_year: taxYear.nullable(), fields: z.array(z.enum(OPTIONAL_TAX_FIELDS)).max(4),
+    values: z.object({ small_business_opt_out_since: z.number().int().optional(), input_tax_share_bp: z.number().int().optional(), tax_number: masked.optional(), vat_id: masked.optional() }).strict(),
+  }).strict().optional(),
+}).strip();
+const TAX_RECALCULATION_EFFECT = z.object({
+  type: z.enum(["backend_mutation", "vat_recalculation"]), action_id: z.literal("cai.finance.42.tax_profile"), operation: z.literal("recalculate"),
+  target: z.string().max(64), external_effect: z.enum(["none", "comvenio_private", "comvenio_public"]),
+  year: taxYear, profile_read: z.boolean(), profile_found: z.boolean(), stored: z.boolean().nullable(), source_year: taxYear.nullable(),
+  profile_updated_at: timestamp.nullable(), vat_regime: enumCode.nullable(), input_tax: enumCode.nullable(), input_tax_share_bp: share.nullable(),
+  entries: z.literal("open_entries_with_vat_treatment"), locked_entries_skipped: z.boolean(), reversals_follow_across_years: z.boolean(),
+  writes_vat_versions: z.boolean(), gross_amounts_unchanged: z.boolean(),
+}).partial().strip();
+const TAX_PROFILE_OUTPUT = z.union([
+  z.object({
+    confirmation_required: z.literal(true),
+    preview: z.object({
+      preview_id: uuid, confirmation_token: z.string().min(32).max(512), action_id: z.literal("cai.finance.42.tax_profile"), operation: z.literal("recalculate"),
+      subject: z.string().max(64), summary: z.literal("tax-profile: recalculate"), effects: z.array(TAX_RECALCULATION_EFFECT).max(10),
+      safe_summary: z.string().min(1).max(1000), affected_known: z.literal(false).optional(), expires_at: isoTime,
+    }).strip(),
+  }).strip(),
+  z.object({ recalculated: count, unchanged: count, locked_skipped: count }).strip(),
+  TAX_PROFILE_READ,
+  z.array(TAX_PROFILE_READ).max(1100),
+]);
+const TAX_VALUES_OUTPUT = z.array(z.object({
+  key: code(64), value: z.number().int(), valid_from: day, valid_until: day.nullable(),
+  source: z.string().max(300),
+  // The explanation the value carries in the service's table of legal values.
+  note: z.string().max(2000).nullable().optional(),
+}).strip()).max(1000);
+const TYPED_OUTPUTS: Readonly<Record<string, z.ZodType>> = {
+  "cai.finance.40.crypto": CRYPTO_OUTPUT,
+  "cai.finance.42.tax_profile": TAX_PROFILE_OUTPUT,
+  "cai.finance.43.tax_values": TAX_VALUES_OUTPUT,
+};
 
 export const HUB_ACTION_SCHEMAS: Readonly<Record<string, K14ActionSchemaContract>> = Object.freeze(Object.fromEntries(
   Object.entries(ACTIONS).map(([id, spec]) => {
-    const variants = spec.ops.map((op) => z.object({ ...base, operation: z.literal(op.op), ...op.shape }).strict());
+    const variants = spec.ops.map((op) => {
+      const { department_id: _department, ...clubBase } = base;
+      return z.object({ ...(op.clubWide ? clubBase : base), operation: z.literal(op.op), ...op.shape }).strict();
+    });
     const input = variants.length === 1 ? variants[0]! : z.discriminatedUnion("operation", variants as never);
     return [id, { input, output: TYPED_OUTPUTS[id] ?? z.json() }];
   }),
 ));
 
 const MAX_EXPORT_BYTES = 20 * 1024 * 1024;
+// Codes that mean the service refused the request (4xx) or the client never sent it.
+const REFUSED_BEFORE_WRITE = new Set<string>(["CONFIG_INVALID", "AUTH_REQUIRED", "AUTH_TEMPORARILY_UNAVAILABLE", "SCOPE_REQUIRED", "PERMISSION_DENIED", "NOT_FOUND", "CONFLICT", "RATE_LIMITED", "VALIDATION_FAILED"]);
 
 for (const [id, spec] of Object.entries(ACTIONS)) {
   for (const op of spec.ops) {
@@ -611,13 +905,32 @@ for (const [id, spec] of Object.entries(ACTIONS)) {
           content_base64: Buffer.from(file.bytes).toString("base64"),
         };
       }
-      const value = await request(client, context, op.method, op.path(input), {
-        ...(op.body ? { body: op.body(input) } : {}),
+      const body = op.body ? { body: op.body(input) } : {};
+      const send = () => request(client, context, op.method, op.path(input), {
+        ...body,
         ...(query && Object.keys(query).length ? { query } : {}),
+        ...(op.noRedirect ? { redirect: "manual" as const } : {}),
       });
-      if (op.method === "DELETE" && value === null) return { deleted: true };
-      const safe = redactFinanceValue(assertTenant(value, context, !op.multiDepartment));
-      return op.map ? op.map(safe) : safe;
+      const shape = (value: JsonValue): JsonValue => {
+        if (op.method === "DELETE" && value === null) return { deleted: true };
+        const safe = redactFinanceValue(assertTenant(value, context, !op.multiDepartment));
+        return op.map ? op.map(safe, input, context) : safe;
+      };
+      if (!op.keepsKeyAfterSend) return shape(await send());
+      // Only a refusal of the service (4xx) or a client error before sending shows that
+      // nothing was written; every other failure may follow a write (fifth reading 2).
+      let value: JsonValue;
+      try {
+        value = await send();
+      } catch (cause) {
+        if (isConnectorError(cause) && REFUSED_BEFORE_WRITE.has(cause.code)) throw cause;
+        return { ...ANSWER_WITHHELD };
+      }
+      try {
+        return shape(value);
+      } catch {
+        return { ...ANSWER_WITHHELD };
+      }
     });
   }
 }

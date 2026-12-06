@@ -355,28 +355,32 @@ class DomainWriteCoordinator {
       return structuredClone(acquired.result);
     }
 
+    let result: JsonValue;
     try {
-      const result = await mutation();
-      const completed = await this.stateStore.completeWrite(
-        key,
-        payloadHash,
-        ownerToken,
-        result,
-        this.#ttlMs,
-      );
-      if (!completed) {
-        throw createConnectorError({
-          code: "CONFLICT",
-          message: "Der Schreibnachweis ist während der Ausführung abgelaufen.",
-          request_id: request.context.request_id,
-          retryable: false,
-        });
-      }
-      return result;
+      result = await mutation();
     } catch (error) {
       await this.stateStore.abortWrite(key, payloadHash, ownerToken);
       throw error;
     }
+    // The handler returned: the write happened. A store that fails to keep the result must
+    // not free the key — the reservation stays until it expires, and a repeat with the same
+    // key meets "running" instead of writing a second time (sixth reading 636c3ca6, 1).
+    const completed = await this.stateStore.completeWrite(
+      key,
+      payloadHash,
+      ownerToken,
+      result,
+      this.#ttlMs,
+    );
+    if (!completed) {
+      throw createConnectorError({
+        code: "CONFLICT",
+        message: "Der Schreibnachweis ist während der Ausführung abgelaufen.",
+        request_id: request.context.request_id,
+        retryable: false,
+      });
+    }
+    return result;
   }
 }
 
@@ -708,6 +712,9 @@ function confirmationWidgetResult(input: {
     }
   }
   const copy = actionCopy(input.definition, [input.operation.operation]);
+  // A domain preview may bring its own sentence: what exactly the person confirms (steuerprofil:
+  // year, profile, regime, input tax). The projector still refuses unmasked raw values in it.
+  const ownSummary = typeof input.preview.safe_summary === "string" ? input.preview.safe_summary.trim() : "";
   const challenge = {
     preview: {
       preview_id: input.preview.preview_id,
@@ -720,8 +727,13 @@ function confirmationWidgetResult(input: {
         id: null,
         label: copy.title,
       },
-      impact: impactFor(input.definition, input.operation),
-      safe_summary: `${copy.title} wird erst nach deiner Bestätigung ausgeführt.`,
+      // A preview that cannot know the count says so instead of a fixed 1 (steuerprofil recalculate).
+      impact: input.preview.affected_known === false
+        ? { creates: 0, updates: 0, deletes: 0, publishes: 0, imports: 0, exports: 0, affected_total: 0, affected_known: false as const, summary: "Eine kritische Comvenio-Wirkung wird ausgeführt. Anzahl erst nach Ausführung bekannt." }
+        : impactFor(input.definition, input.operation),
+      safe_summary: ownSummary.length > 0 && ownSummary.length <= 1_000
+        ? ownSummary
+        : `${copy.title} wird erst nach deiner Bestätigung ausgeführt.`,
       masked_fields: [],
       expires_at: input.preview.expires_at,
     },
@@ -1014,8 +1026,9 @@ function executionError(
   publicOrigin: string,
   error: unknown,
   effect: "read" | "write",
+  actionId?: string,
 ): CallToolResult {
-  return publicToolError(context, publicOrigin, error, effect);
+  return publicToolError(context, publicOrigin, error, effect, actionId);
 }
 
 function asToolSet(value: unknown): DomainToolSet {
@@ -1600,12 +1613,16 @@ export function registerFullDomainRuntime(input: {
             return toMcpResult(input.context, result);
           } catch (error) {
             // The selected operation decides the effect; an unknown one is treated as writing.
+            // An operation behind a confirmation only builds its preview on this path — it never
+            // writes here, so a failed preview is a failed read, not an unknown outcome (the write
+            // runs in action_confirm).
             const operation = selectedOperation(canonicalDefinition, parsedInput);
             return executionError(
               input.context,
               input.public_origin,
               error,
-              operation?.risk_class === "read" ? "read" : "write",
+              operation?.risk_class === "read" || operation?.execution_gate === "confirmation" ? "read" : "write",
+              canonicalDefinition.action_id,
             );
           }
         });

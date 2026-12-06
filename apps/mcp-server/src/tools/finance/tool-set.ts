@@ -4,7 +4,7 @@ import { z } from "zod";
 import { K14_ACTION_DEFINITIONS, validateK14Definitions } from "./definitions.ts";
 import { executeK14Operation, hasK14OperationHandler } from "./handlers.ts";
 import { FinanceConfirmationPolicy } from "./policies.ts";
-import { buildK14Preview } from "./preview.ts";
+import { buildK14Preview, detailCode, TAX_PROFILE_MISSING } from "./preview.ts";
 import { RECEIPT_UPLOAD_ACTION_ID, readReceiptTarget } from "./receipt-upload.ts";
 import { K14_ACTION_SCHEMAS } from "./schemas.ts";
 import type { K14ActionDefinition, K14ActionResult, K14ExecutionDependencies, K14ExecutionRequest, K14MutationRequest, K14OperationDefinition } from "./types.ts";
@@ -14,6 +14,9 @@ const PLAN_ACTIONS = new Set<string>([
   "cai.finance.01.plan_list", "cai.finance.02.plan_show", "cai.finance.03.plan_create",
   "cai.finance.04.plan_update", "cai.finance.05.plan_close", "cai.finance.07.plan_copy",
 ]);
+// Previews that bind the confirmation to the state they read: the confirmed call reads it
+// again, and a changed state stops it (steuerprofil, second reading c13a79a9 finding 4).
+const REREAD_ON_CONFIRM = new Set<string>(["cai.finance.42.tax_profile:recalculate"]);
 
 export interface K14VisibilityRequest { context: RequestContext; capability_snapshot: CapabilitySnapshot | null; provider_tool_updates?: ProviderToolUpdateMode; }
 function error(context: RequestContext, code: Parameters<typeof createConnectorError>[0]["code"], message: string): Error { return createConnectorError({ code, message, request_id: context.request_id, retryable: false }); }
@@ -98,6 +101,11 @@ export class FinanceToolSet {
     if (PLAN_ACTIONS.has(definition.action_id) && context.department_id) {
       throw error(context, "TENANT_MISMATCH", "Der Jahresplan gehört dem Verein, nicht einer Abteilung. Wechsle in den vereinsweiten Kontext.");
     }
+    // The same for the tax profile (steuerprofil v1 § 1): its regime and input tax decide the
+    // VAT of the entries of every department, and it carries the club's tax number.
+    if (definition.action_id === "cai.finance.42.tax_profile" && context.department_id) {
+      throw error(context, "TENANT_MISMATCH", "Das Steuerprofil gehört dem Verein, nicht einer Abteilung. Wechsle in den vereinsweiten Kontext.");
+    }
     // Ein Posten ohne Abteilung ist vereinsweit. Im Abteilungskontext angelegt,
     // entstünde er ausserhalb der eigenen Grenze — deshalb wird sie hier
     // gesetzt statt stillschweigend weggelassen.
@@ -132,8 +140,10 @@ export class FinanceToolSet {
       else {
         if (!this.#dependencies.write_safety) throw error(context, "CONFIG_INVALID", "Der Write-Safety-Flow ist nicht konfiguriert.");
         // The preview reads (sub positions, the frame so far) only for the call
-        // that shows it; the confirmed call needs no second read.
-        const preview = await buildK14Preview(definition, operation, input, context, confirmationFrom(input) ? undefined : this.#dependencies.client);
+        // that shows it; the confirmed call needs no second read — unless the preview
+        // binds the confirmation to what it read.
+        const reread = REREAD_ON_CONFIRM.has(`${definition.action_id}:${operation.operation}`);
+        const preview = await buildK14Preview(definition, operation, input, context, confirmationFrom(input) && !reread ? undefined : this.#dependencies.client);
         result = await this.#confirmation.confirmOrPreview({ mutation: mutationRequest, ...preview, confirmation: confirmationFrom(input) }, () => this.#dependencies.write_safety!.execute(safeMutationRequest, mutation));
         if (result !== null && typeof result === "object" && !Array.isArray(result) && result.confirmation_required === true) status = "confirmation_required";
       }
@@ -143,7 +153,12 @@ export class FinanceToolSet {
       return { action_id: definition.action_id, operation: operation.operation, status, result: parsed.data };
     } catch (cause) {
       if (isConnectorError(cause) && cause.code === "PERMISSION_DENIED") { await this.#dependencies.on_backend_forbidden?.({ action_id: definition.action_id, operation: operation.operation, context }); throw error(context, "PERMISSION_DENIED", "Der Finance-Service hat die Buchhaltungs-Aktion im aktuellen Kontext abgelehnt."); }
-      if (isConnectorError(cause) && cause.code === "NOT_FOUND") throw error(context, "NOT_FOUND", "Der angeforderte Finanz-Datensatz wurde nicht gefunden.");
+      if (isConnectorError(cause) && cause.code === "NOT_FOUND") {
+        // One reason of a 404 names nothing foreign: the club of the sign-in has no tax profile
+        // (steuerprofil v1 § 1, finding 7). Every other 404 keeps saying nothing.
+        if (definition.action_id === "cai.finance.42.tax_profile" && detailCode(cause.detail) === TAX_PROFILE_MISSING) throw createConnectorError({ code: "NOT_FOUND", message: "Der Verein hat noch kein Steuerprofil, auch keines aus einem Vorjahr.", detail: TAX_PROFILE_MISSING, request_id: context.request_id, retryable: false });
+        throw error(context, "NOT_FOUND", "Der angeforderte Finanz-Datensatz wurde nicht gefunden.");
+      }
       throw cause;
     }
   }

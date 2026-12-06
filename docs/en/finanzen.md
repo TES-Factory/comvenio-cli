@@ -2,7 +2,7 @@
 id: finanzen
 kategorie: thema
 domaenen: [finance]
-stichwoerter: [finance, accounting, annual plan, budget position, entry, cents]
+stichwoerter: [finance, accounting, annual plan, budget position, entry, cents, tax profile, vat, tax values]
 ---
 
 # Club accounting
@@ -109,6 +109,85 @@ override individual fields from the file.
 **Amounts are cents, always whole numbers.** €45.50 is `4550`. Writing `45.50` means euros — the
 CLI rejects that instead of silently creating a 45-cent entry.
 
+### Managing the tax profile
+
+The tax profile states how the club is set up for tax, per calendar year. A year without its own
+profile takes over the latest earlier one.
+
+1. View the profiles: `comvenio finance run tax-profile list` (action: `cai.finance.42.tax_profile`,
+   operation `list`).
+2. View the profile of a year: `comvenio finance run tax-profile show --input '{"year": 2026}'`
+   (operation `show`). `stored: false` means: taken over from the year `source_year`; `year` is
+   always the year asked for. If there is neither an own nor an earlier profile, the command ends
+   with `NOT_FOUND` and the reason `tax_profile_missing`.
+3. Create or change the profile: `comvenio finance run tax-profile set --input @tax-profile.json`
+   (operation `set`). The file names the required fields and whatever should change:
+
+   ```json
+   { "year": 2026, "legal_form": "EV", "nonprofit": true, "vat_regime": "REGULAR",
+     "input_tax": "PARTIAL", "input_tax_share_bp": 2500, "filing_period": "QUARTER",
+     "profit_method": "EUER" }
+   ```
+
+   Required are `legal_form`, `nonprofit`, `vat_regime`, `input_tax`, `filing_period` and
+   `profit_method` (only `EUER` today). Shares are basis points, 2500 is 25 %. An optional field
+   left out (`tax_number`, `vat_id`, `input_tax_share_bp`, `small_business_opt_out_since`) keeps
+   the value stored for this year; the answer names them under `kept_from_stored`. Only an
+   explicit `null` clears a field, for example `"tax_number": null`. If a stored value no longer
+   fits the change, `set` refuses instead of clearing it silently: a share when moving away from
+   `PARTIAL` (`tax_profile_share_invalid`), a waiver year when moving away from `REGULAR`
+   (`tax_profile_opt_out_invalid`). Then set the field to `null` explicitly. If the year has no
+   profile of its own yet, fields left out stay empty, even when an earlier year holds them: the
+   answer then names them under `not_carried_over` with the year they come from. To take them
+   over, write them into the file from the original documents (the tax office's notice, the
+   confirmation of the Federal Central Tax Office), not from the display: the answer shows only
+   shortened values. `set` refuses a value in that shortened form (starting with `...`, also after
+   blanks) and an empty one (`tax_profile_tax_number_invalid`, `tax_profile_vat_id_invalid`), and a waiver year
+   before 1900 (`tax_profile_opt_out_invalid`). If the stored profile of the year cannot be read
+   or taken over before writing, `set` writes nothing and ends with `CONFLICT`
+   (`tax_profile_read_failed` or `tax_profile_stored_invalid`). If the service wrote but its answer
+   was unreadable, `set` reports an unknown outcome; the same call does not write again. Call
+   `show` first, then decide.
+4. Recalculate the VAT: `comvenio finance run tax-profile recalculate --input '{"year": 2026}'`
+   (operation `recalculate`). `set` does not recalculate by itself; its answer then carries the
+   warning `recalculate_needed`. Recalculating is a critical step with preview and confirmation.
+   The preview names the year, the profile that applies and its year of origin, the taxation and
+   the input tax deduction with its share. It also says: locked entries are skipped, the gross
+   amounts never change, and a reversal follows its entry, even when it is booked in another
+   year. The service knows the number of entries only while recalculating; the preview says
+   "Anzahl erst nach Ausführung bekannt" (count known only after the run). Unlike other critical
+   steps, the command does not confirm this preview itself: it ends with the preview and names
+   under `next_step` the command `comvenio action confirm …` that confirms it. If the profile
+   changes between preview and confirmation, the confirmation ends with `CONFLICT` and nothing is
+   recalculated. The answer counts `recalculated`, `unchanged` and
+   `locked_skipped`.
+5. View the tax values: `comvenio finance run tax-values list --input '{"on": "2026-07-01"}'`
+   (action: `cai.finance.43.tax_values`): VAT rates, limits and allowances valid on that day, with
+   validity and legal source; without `on` all rows. The values are law, not data of the club:
+   you need a sign-in with a club (`comvenio login`), but no finance right, and the finance data
+   are not unlocked for it.
+
+The values of the profile:
+
+| Field | Values |
+|---|---|
+| `legal_form` | `EV`, `NEV`, `GMBH`, `GGMBH`, `UG`, `AG`, `EINZELUNTERNEHMEN`, `GBR`, `STIFTUNG`, `KDOER`, `SONSTIGE` |
+| `vat_regime` | `REGULAR` (standard taxation), `SMALL_BUSINESS` (small business, § 19 UStG), `EXEMPT_ONLY` (only exempt or non-taxable sales) |
+| `input_tax` | `FULL`, `NONE`, `PARTIAL` (then `input_tax_share_bp` 1–9999) |
+| `filing_period` | `MONTH`, `QUARTER`, `YEAR` |
+| `small_business_opt_out_since` | year of the waiver of § 19 UStG, only with `REGULAR` |
+| `tax_number`, `vat_id` | tax number (up to 32 characters) and VAT id (two letters, then 2–12 letters or digits) |
+
+`list`, `show` and `set` show the tax number and the VAT id only shortened: `...` and the last four
+characters, with four characters or fewer only `...`. The service stores them in full.
+
+Reading needs "view finances", writing and recalculating "manage finances". The profile belongs
+to the whole club; it is not offered in a sign-in for a department, and the CLI refuses a
+`department_id` in the input as well as the option `--department`. The warning `small_business_option_binding` means: the return to the
+small business rule comes less than five years after the waiver; the profile is stored anyway.
+Since 1 January 2025 the binding is in § 19 (3) sentence 3 UStG; for years up to 2024 it is in
+§ 19 (2) UStG as in force until 31 December 2024.
+
 ### What this does not (yet) cover
 
 | Area | Status |
@@ -117,6 +196,7 @@ CLI rejects that instead of silently creating a 45-cent entry.
 | Event finances, purchasing bridge, sponsoring deal | exists read-only, coming here later |
 | Investment planning, funding sources, scenarios | exists, intentionally not planned here |
 | Stripe: Connect, invoices, payouts, subscriptions | exists, intentionally not planned here |
+| VAT per entry, VAT default of a budget position | exists, coming here later |
 | Membership fees, donations, club invoices, chart of accounts | not implemented yet — there is nothing to operate there |
 
 ## Examples
@@ -484,18 +564,31 @@ Purpose: Der Arbeitsplatz des Kassiers für alles, was als Beleg hereinkommt: zu
 - `cai.finance.39.budget_period` — show, set, tree, frame_set, frame_versions, statement, window_position_create, window_position_update (read, change with confirmation) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.40.crypto` — status, devices, device_register, device_revoke, grant_mine, unlock (read, change) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.41.receipt_upload` — upload (change) · Scopes: `finance.write`, `files.import`, `files.write`
+- `cai.finance.42.tax_profile` — list, show, set, recalculate (read, change, change with confirmation) · Scopes: `finance.read`, `finance.write`
+- `cai.finance.43.tax_values` — list (read) · Scopes: `club.read`
 <!-- /gen:docs -->
 
 ## Errors
 
 - `CONFLICT` — the year is closed; the service rejects changes to positions and entries until it
-  is reopened. More: `comvenio help fehler CONFLICT`.
+  is reopened. For the tax profile the reason is `tax_profile_year_closed`: the year, or a later
+  closed year that takes over this profile, is closed. When recalculating, `CONFLICT` also means:
+  the tax profile changed since the preview; call again and check the new preview. For `set`,
+  `tax_profile_read_failed` or `tax_profile_stored_invalid` means the stored profile could not be
+  read or taken over beforehand; nothing was written. More:
+  `comvenio help fehler CONFLICT`.
 - `USAGE_ERROR` — the CLI checks before calling: an amount is not a whole number of cents (`45.50`),
   an entry is neither income nor expense or both, `--year` or an id is missing. Nothing was sent.
   More: `comvenio help fehler USAGE_ERROR`.
 - `VALIDATION_FAILED` — the service rejects the input, for example because a required field is
-  missing or a value does not fit. More: `comvenio help fehler VALIDATION_FAILED`.
-- `NOT_FOUND` — plan, position or entry are not known under the given identifier. More:
+  missing or a value does not fit. For the tax profile the reason names the rule:
+  `tax_profile_share_invalid` (a share only with `PARTIAL`, then 1–9999),
+  `tax_profile_regime_input_tax` (small business or only exempt sales require `input_tax` `NONE`),
+  `tax_profile_opt_out_invalid` (a waiver only with `REGULAR` and not after the year),
+  `tax_profile_vat_id_invalid` (the VAT id does not fit the pattern). More:
+  `comvenio help fehler VALIDATION_FAILED`.
+- `NOT_FOUND` — plan, position or entry are not known under the given identifier, or there is
+  neither an own nor an earlier tax profile for the year (reason `tax_profile_missing`). More:
   `comvenio help fehler NOT_FOUND`.
 - `PERMISSION_DENIED` — the club role does not allow the accounting action. More:
   `comvenio help fehler PERMISSION_DENIED`.

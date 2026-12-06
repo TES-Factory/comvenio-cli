@@ -1,8 +1,8 @@
 import type { ComvenioApiClient } from "@comvenio/comvenio-client";
 import type { JsonValue, RequestContext } from "@comvenio/connector-contracts";
-import { createConnectorError } from "@comvenio/connector-contracts";
+import { createConnectorError, isConnectorError } from "@comvenio/connector-contracts";
 import { request } from "./handlers.ts";
-import type { K14ActionDefinition, K14OperationDefinition } from "./types.ts";
+import type { K14ActionDefinition, K14OperationDefinition, K14PreviewContent } from "./types.ts";
 
 type JsonObject = { [key: string]: JsonValue };
 function record(value: JsonValue): JsonObject { return value !== null && typeof value === "object" && !Array.isArray(value) ? value : {}; }
@@ -86,6 +86,56 @@ async function positionShow(client: ComvenioApiClient, context: RequestContext, 
   } catch {
     return null;
   }
+}
+
+// steuerprofil v1 § 1: the profile of a year — its own or the latest earlier one (stored =
+// false). null only when the club has none at all (404 with the code tax_profile_missing);
+// any other failure and a profile of another club stop the caller (second reading c13a79a9
+// finding 4): a preview or a merge must not stand on a profile it could not read.
+export const TAX_PROFILE_MISSING = "tax_profile_missing";
+export function detailCode(detail: string | undefined): string | null {
+  return detail ? detail.split(/[\s:(]/u)[0] ?? null : null;
+}
+export async function readTaxProfile(client: ComvenioApiClient, context: RequestContext, year: number): Promise<JsonObject | null> {
+  if (!context.club_id) throw createConnectorError({ code: "CLUB_SELECTION_REQUIRED", message: "Bitte wähle zuerst einen Verein aus.", request_id: context.request_id, retryable: false });
+  let profile: JsonObject;
+  try {
+    profile = record(await request(client, context, "GET", `/clubs/${context.club_id}/tax-profiles/${year}`));
+  } catch (cause) {
+    if (isConnectorError(cause) && cause.code === "NOT_FOUND" && detailCode(cause.detail) === TAX_PROFILE_MISSING) return null;
+    throw cause;
+  }
+  if (profile.club_id !== context.club_id) {
+    throw createConnectorError({ code: "TENANT_MISMATCH", message: "Das gelesene Steuerprofil gehört nicht zum ausgewählten Verein.", request_id: context.request_id, retryable: false });
+  }
+  return profile;
+}
+
+const REGIME_TEXT: Record<string, string> = { REGULAR: "Regelbesteuerung", SMALL_BUSINESS: "Kleinunternehmerregelung (§ 19 UStG)", EXEMPT_ONLY: "nur steuerfreie Umsätze" };
+function inputTaxText(profile: JsonObject): string {
+  if (profile.input_tax === "FULL") return "Vorsteuerabzug voll";
+  if (profile.input_tax === "NONE") return "kein Vorsteuerabzug";
+  if (profile.input_tax === "PARTIAL" && typeof profile.input_tax_share_bp === "number") {
+    return `Vorsteuerabzug anteilig ${(profile.input_tax_share_bp / 100).toFixed(2).replace(".", ",")} %`;
+  }
+  return `Vorsteuer ${String(profile.input_tax ?? "unbekannt")}`;
+}
+// The sentence of the confirmation view: what the person confirms, in their words (finding 3).
+function recalculationText(year: number, profile: JsonObject | null): string {
+  const source = profile === null
+    ? `Für ${year} gibt es kein Steuerprofil, auch keines aus einem Vorjahr: Die Buchungen erhalten offene USt-Beträge.`
+    : `Grundlage ist das Steuerprofil ${profile.stored === true ? `von ${year}` : `von ${String(profile.source_year)} (für ${year} übernommen)`}: `
+      + `${REGIME_TEXT[String(profile.vat_regime)] ?? String(profile.vat_regime)}, ${inputTaxText(profile)}.`;
+  return `USt neu berechnen für ${year}. ${source} Betroffen sind alle offenen Buchungen des Jahres mit USt-Angabe; `
+    + "jede geänderte Buchung erhält eine Version, Bruttobeträge bleiben. Gesperrte Buchungen werden übersprungen. "
+    + "Ein Storno folgt seiner Buchung, auch wenn es in einem anderen Jahr gebucht ist. "
+    + "Anzahl erst nach Ausführung bekannt.";
+}
+// What the confirmation binds: the profile as the preview showed it.
+function profileBinding(profile: JsonObject | null): string {
+  if (profile === null) return "tax_profile:none";
+  const fields = ["year", "stored", "source_year", "vat_regime", "input_tax", "input_tax_share_bp", "updated_at"] as const;
+  return `tax_profile:${JSON.stringify(fields.map((key) => profile[key] ?? null))}`;
 }
 
 // ── buchhaltung-14-02: Übertrag zwischen zwei Konten des Vereins ──────
@@ -319,7 +369,7 @@ async function unplannedPosition(client: ComvenioApiClient, context: RequestCont
 
 export const PERIOD_WINDOW_OPS = new Set(["tree", "frame_set", "frame_versions", "statement", "window_position_create"]);
 
-export async function buildK14Preview(definition: K14ActionDefinition, operation: K14OperationDefinition, input: JsonValue, context: RequestContext, client?: ComvenioApiClient): Promise<{ subject: string; summary: string; effects: JsonValue[] }> {
+export async function buildK14Preview(definition: K14ActionDefinition, operation: K14OperationDefinition, input: JsonValue, context: RequestContext, client?: ComvenioApiClient): Promise<K14PreviewContent> {
   const data = record(input);
   if (definition.action_id === "cai.finance.39.budget_period") await periodDefaults(data, context, client, PERIOD_WINDOW_OPS.has(operation.operation));
   const effects: JsonValue[] = [{ type: "backend_mutation", action_id: definition.action_id, operation: operation.operation, target: identifier(data), external_effect: operation.external_effect }];
@@ -444,6 +494,25 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
     const creates = client ? await unplannedPosition(client, context, data) : null;
     effects.push({ type: "unplanned_entry", plan_id: data.plan_id ?? null, node_kind: body.node_kind ?? null, node_id: body.node_id ?? null, rubric_id: body.rubric_id ?? null, category: body.category ?? null, money_account_id: body.money_account_id ?? null, creates_position: creates, expense_cents: body.expense_cents ?? null, revenue_cents: body.revenue_cents ?? null });
   }
+  // steuerprofil v1 § 3.3: the recalculation rewrites the VAT amounts of every open entry of
+  // the year with a VAT statement — the preview names the profile that will apply and binds
+  // the confirmation to it (findings 3, 4). The confirmed call reads it again (tool-set).
+  let taxRecalculation: { safe_summary?: string; binding?: string; affected_known?: false } = {};
+  if (definition.action_id === "cai.finance.42.tax_profile" && operation.operation === "recalculate") {
+    const year = typeof data.year === "number" ? data.year : null;
+    if (client && year !== null) {
+      const profile = await readTaxProfile(client, context, year);
+      effects.push({
+        type: "vat_recalculation", year, profile_read: true, profile_found: profile !== null,
+        stored: profile?.stored ?? null, source_year: profile?.source_year ?? null, profile_updated_at: profile?.updated_at ?? null,
+        vat_regime: profile?.vat_regime ?? null, input_tax: profile?.input_tax ?? null, input_tax_share_bp: profile?.input_tax_share_bp ?? null,
+        entries: "open_entries_with_vat_treatment", locked_entries_skipped: true, reversals_follow_across_years: true,
+        writes_vat_versions: true, gross_amounts_unchanged: true,
+      });
+      // The service counts only while it recalculates: no number before (second reading 3).
+      taxRecalculation = { safe_summary: recalculationText(year, profile), binding: profileBinding(profile), affected_known: false };
+    }
+  }
   // Eine Korrektur nennt die geänderten Felder und ihren Grund.
   if (definition.action_id === "cai.finance.18.entry_update") {
     const changes = record(data.changes ?? null);
@@ -451,5 +520,5 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
   }
   if (definition.action_id === "cai.finance.19.entry_delete") effects.push({ type: "booking_removal", entry_id: data.entry_id ?? null, changes_actual_totals: true });
   if (definition.action_id === "cai.finance.20.entry_approve") effects.push({ type: "booking_approval", entry_id: data.entry_id ?? null, marks_entry_as_verified: true });
-  return { subject: identifier(data), summary: `${definition.source_action}: ${operation.operation}`, effects };
+  return { subject: identifier(data), summary: `${definition.source_action}: ${operation.operation}`, effects, ...taxRecalculation };
 }

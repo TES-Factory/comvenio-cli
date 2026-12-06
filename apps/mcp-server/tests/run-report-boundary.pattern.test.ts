@@ -103,6 +103,11 @@ const CONTENT: Record<string, { fields: readonly string[]; why: string }> = {
   "cai.turnier.09.evaluate": { fields: [".rows[].note", ".tournament.notes", ".preview.summary"], why: "notes entered by the tournament leaders, the fixed word zurückgezogen of app/v2/service.py, and the connector's fixed sentence of the confirmation preview (meeting-tournament/preview.ts)" },
   "cai.turnier.11.registration": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (meeting-tournament/preview.ts)" },
   "cai.turnier.13.competitions": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (meeting-tournament/preview.ts)" },
+  // Contract steuerprofil v1 §§ 1, 2, 3.3: warnings are typed as codes (small_business_option_binding,
+  // recalculate_needed) — what the club has to decide, no sentence; the preview summary is the
+  // connector's fixed "tax-profile: recalculate" (a literal in the schema).
+  "cai.finance.42.tax_profile": { fields: ["$.warnings", "[].warnings", ".preview.summary"], why: "the codes of the service's profile warnings and the connector's fixed sentence of the confirmation preview (finance/preview.ts)" },
+  "cai.finance.43.tax_values": { fields: ["[].note"], why: "the explanation of a legal value (rate, limit, allowance) in the service's table of tax values — law, no report" },
   "cai.turnier.14.tennis_draw": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (meeting-tournament/preview.ts)" },
   "cai.turnier.15.matches": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (meeting-tournament/preview.ts)" },
   "cai.turnier.12.play": { fields: [".entries[].note", ".scoresheets[].entries[].note", ".rows[].note", ".preview.summary"], why: "notes entered at the table, the fixed word zurückgezogen of app/v2/service.py, and the connector's fixed sentence of the confirmation preview (meeting-tournament/preview.ts)" },

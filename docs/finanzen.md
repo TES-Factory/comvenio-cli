@@ -2,7 +2,7 @@
 id: finanzen
 kategorie: thema
 domaenen: [finance]
-stichwoerter: [finanzen, buchhaltung, jahresplan, budgetposten, buchung, cent]
+stichwoerter: [finanzen, buchhaltung, jahresplan, budgetposten, buchung, cent, steuerprofil, umsatzsteuer, steuerwerte]
 ---
 
 # Vereins-Buchhaltung
@@ -130,6 +130,87 @@ Für seltenere Felder (`position_number`, `context_type`, `context_id`, `parent_
 **Beträge sind Cent, immer ganze Zahlen.** 45,50 € sind `4550`. Wer `45.50` schreibt, meint Euro —
 die CLI lehnt das ab, statt klaglos eine Buchung über 45 Cent anzulegen.
 
+### Steuerprofil führen
+
+Das Steuerprofil sagt, wie der Verein steuerlich aufgestellt ist, je Kalenderjahr. Ein Jahr ohne
+eigenes Profil übernimmt das letzte frühere.
+
+1. Profile ansehen: `comvenio finance run tax-profile list` (Action: `cai.finance.42.tax_profile`,
+   Operation `list`).
+2. Profil eines Jahres ansehen: `comvenio finance run tax-profile show --input '{"year": 2026}'`
+   (Operation `show`). `stored: false` heißt: übernommen aus dem Jahr `source_year`; `year` ist
+   immer das gefragte Jahr. Gibt es weder ein eigenes noch ein früheres Profil, endet der Befehl
+   mit `NOT_FOUND` und dem Grund `tax_profile_missing`.
+3. Profil anlegen oder ändern: `comvenio finance run tax-profile set --input @steuerprofil.json`
+   (Operation `set`). Die Datei nennt die Pflichtfelder und, was sich ändern soll:
+
+   ```json
+   { "year": 2026, "legal_form": "EV", "nonprofit": true, "vat_regime": "REGULAR",
+     "input_tax": "PARTIAL", "input_tax_share_bp": 2500, "filing_period": "QUARTER",
+     "profit_method": "EUER" }
+   ```
+
+   Pflicht sind `legal_form`, `nonprofit`, `vat_regime`, `input_tax`, `filing_period` und
+   `profit_method` (heute nur `EUER`). Anteile stehen in Basispunkten, 2500 sind 25 %. Ein
+   weggelassenes freiwilliges Feld (`tax_number`, `vat_id`, `input_tax_share_bp`,
+   `small_business_opt_out_since`) behält den Wert, der für dieses Jahr gespeichert ist; die
+   Antwort nennt sie unter `kept_from_stored`. Nur ein ausdrückliches `null` leert ein Feld, etwa
+   `"tax_number": null`. Passt ein gespeicherter Wert nicht mehr zur Änderung, lehnt `set` ab,
+   statt ihn still zu leeren: ein Vorsteueranteil beim Wechsel weg von `PARTIAL`
+   (`tax_profile_share_invalid`), ein Verzichtsjahr beim Wechsel weg von `REGULAR`
+   (`tax_profile_opt_out_invalid`). Dann das Feld ausdrücklich auf `null` setzen. Hat das Jahr
+   noch kein eigenes Profil, bleiben weggelassene Felder leer, auch wenn ein früheres Jahr sie
+   belegt: Die Antwort nennt sie dann unter `not_carried_over` mit dem Jahr, aus dem sie stammen.
+   Wer sie übernehmen will, schreibt sie in die Datei, und zwar aus den Originalunterlagen
+   (Bescheid des Finanzamts, Bestätigung des Bundeszentralamts für Steuern), nicht aus der
+   Anzeige: Die Antwort zeigt nur gekürzte Werte. Einen Wert in dieser gekürzten Form
+   (`...` am Anfang, auch nach Leerzeichen) und einen leeren Wert lehnt `set` ab (`tax_profile_tax_number_invalid`,
+   `tax_profile_vat_id_invalid`). Ein Verzichtsjahr vor 1900 ebenso (`tax_profile_opt_out_invalid`).
+   Lässt sich das gespeicherte Profil des Jahres vor dem Schreiben nicht lesen oder nicht übernehmen,
+   schreibt `set` nichts und endet mit `CONFLICT` (`tax_profile_read_failed` bzw.
+   `tax_profile_stored_invalid`). Hat der Dienst geschrieben, die Antwort aber nicht lesbar
+   geliefert, meldet `set` ein unbekanntes Ergebnis; derselbe Aufruf schreibt dann nicht noch
+   einmal. Erst `show` aufrufen, dann entscheiden.
+4. Umsatzsteuer nachrechnen: `comvenio finance run tax-profile recalculate --input '{"year": 2026}'`
+   (Operation `recalculate`). `set` rechnet nicht von selbst nach; seine Antwort trägt dann die
+   Warnung `recalculate_needed`. Das Nachrechnen ist ein kritischer Schritt mit Vorschau und
+   Bestätigung. Die Vorschau nennt das Jahr, das geltende Profil und sein Ursprungsjahr, die
+   Besteuerung und den Vorsteuerabzug samt Anteil. Sie sagt auch: Gesperrte Buchungen werden
+   übersprungen, die Bruttobeträge ändern sich nie, und ein Storno folgt seiner Buchung, auch wenn
+   es in einem anderen Jahr gebucht ist. Die Zahl der Buchungen kennt der Dienst erst beim
+   Nachrechnen; die Vorschau sagt „Anzahl erst nach Ausführung bekannt“. Anders als andere
+   kritische Schritte bestätigt der Befehl diese Vorschau nicht selbst: Er endet mit der Vorschau
+   und nennt unter `next_step` den Befehl `comvenio action confirm …`, mit dem du sie bestätigst.
+   Ändert sich das Profil zwischen Vorschau und Bestätigung, endet die Bestätigung mit
+   `CONFLICT`, und nichts wird nachgerechnet. Die Antwort zählt `recalculated`, `unchanged` und
+   `locked_skipped`.
+5. Steuerwerte ansehen: `comvenio finance run tax-values list --input '{"on": "2026-07-01"}'`
+   (Action: `cai.finance.43.tax_values`): Steuersätze, Grenzen und Pauschalen mit Gültigkeit und
+   Rechtsquelle, die am Tag gelten; ohne `on` alle Zeilen. Die Werte sind Gesetz, keine Daten des
+   Vereins: Du brauchst eine Anmeldung mit Verein (`comvenio login`), aber kein Finanzrecht, und
+   die Finanzdaten werden dafür nicht entsperrt.
+
+Die Werte des Profils:
+
+| Feld | Werte |
+|---|---|
+| `legal_form` | `EV`, `NEV`, `GMBH`, `GGMBH`, `UG`, `AG`, `EINZELUNTERNEHMEN`, `GBR`, `STIFTUNG`, `KDOER`, `SONSTIGE` |
+| `vat_regime` | `REGULAR` (Regelbesteuerung), `SMALL_BUSINESS` (Kleinunternehmer, § 19 UStG), `EXEMPT_ONLY` (nur steuerfreie oder nicht steuerbare Umsätze) |
+| `input_tax` | `FULL`, `NONE`, `PARTIAL` (dann `input_tax_share_bp` 1–9999) |
+| `filing_period` | `MONTH`, `QUARTER`, `YEAR` |
+| `small_business_opt_out_since` | Jahr des Verzichts auf § 19 UStG, nur bei `REGULAR` |
+| `tax_number`, `vat_id` | Steuernummer (bis 32 Zeichen) und USt-IdNr. (zwei Buchstaben, dann 2–12 Buchstaben oder Ziffern) |
+
+Steuernummer und USt-IdNr. zeigen `list`, `show` und `set` nur gekürzt: `...` und die letzten vier
+Zeichen, bei vier oder weniger Zeichen nur `...`. Der Dienst speichert sie vollständig.
+
+Lesen erlaubt „Finanzen sehen“, Schreiben und Nachrechnen „Finanzen verwalten“. Das Profil gehört
+dem ganzen Verein; in einer Anmeldung für eine Abteilung wird es nicht angeboten, und eine
+`department_id` in der Eingabe wie die Option `--department` lehnt die CLI ab. Die Warnung `small_business_option_binding`
+heißt: Der Wechsel zurück zur Kleinunternehmerregelung liegt weniger als fünf Jahre nach dem
+Verzicht; gespeichert wird trotzdem. Die Bindung steht seit dem 1.1.2025 in § 19 Abs. 3 Satz 3
+UStG, für Jahre bis 2024 in § 19 Abs. 2 UStG in der bis zum 31.12.2024 geltenden Fassung.
+
 ### Was hier (noch) nicht geht
 
 | Bereich | Lage |
@@ -138,6 +219,7 @@ die CLI lehnt das ab, statt klaglos eine Buchung über 45 Cent anzulegen.
 | Event-Finanzen, Einkaufs-Brücke, Sponsoring-Deal | lesend vorhanden, folgt hier später |
 | Investitionsplanung, Förderquellen, Szenarien | vorhanden, hier bewusst nicht vorgesehen |
 | Stripe: Connect, Rechnungen, Auszahlungen, Abos | vorhanden, hier bewusst nicht vorgesehen |
+| Umsatzsteuer je Buchung, USt-Vorgabe am Budgetposten | vorhanden, folgt hier später |
 | Beiträge, Spenden, Vereinsrechnungen, Kontenrahmen | noch nicht umgesetzt — es gibt dort nichts zu bedienen |
 
 ## Beispiele
@@ -504,19 +586,31 @@ Zweck: Der Arbeitsplatz des Kassiers für alles, was als Beleg hereinkommt: zuor
 - `cai.finance.39.budget_period` — show, set, tree, frame_set, frame_versions, statement, window_position_create, window_position_update (lesen, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.40.crypto` — status, devices, device_register, device_revoke, grant_mine, unlock (lesen, ändern) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.41.receipt_upload` — upload (ändern) · Scopes: `finance.write`, `files.import`, `files.write`
+- `cai.finance.42.tax_profile` — list, show, set, recalculate (lesen, ändern, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
+- `cai.finance.43.tax_values` — list (lesen) · Scopes: `club.read`
 <!-- /gen:docs -->
 
 ## Fehler
 
 - `CONFLICT` — das Jahr ist abgeschlossen; Änderungen an Positionen und Buchungen weist der Dienst
-  ab, bis es wieder geöffnet ist. Mehr: `comvenio help fehler CONFLICT`.
+  ab, bis es wieder geöffnet ist. Beim Steuerprofil heißt der Grund `tax_profile_year_closed`: Das
+  Jahr oder ein späteres abgeschlossenes Jahr, das dieses Profil übernimmt, ist abgeschlossen.
+  Beim Nachrechnen heißt `CONFLICT` auch: Das Steuerprofil hat sich seit der Vorschau geändert;
+  neu aufrufen, die neue Vorschau prüfen. Bei `set` heißt `tax_profile_read_failed` bzw.
+  `tax_profile_stored_invalid`: Das gespeicherte Profil ließ sich vorher nicht lesen bzw. nicht
+  übernehmen; es wurde nichts geschrieben. Mehr: `comvenio help fehler CONFLICT`.
 - `USAGE_ERROR` — die CLI prüft vor dem Aufruf: ein Betrag ist keine ganze Zahl in Cent (`45.50`),
   eine Buchung ist weder Einnahme noch Ausgabe oder beides, `--year` oder eine Kennung fehlt.
   Nichts wurde gesendet. Mehr: `comvenio help fehler USAGE_ERROR`.
 - `VALIDATION_FAILED` — der Dienst lehnt die Eingabe ab, etwa weil ein Pflichtfeld fehlt oder ein
-  Wert nicht passt. Mehr: `comvenio help fehler VALIDATION_FAILED`.
-- `NOT_FOUND` — Plan, Posten oder Buchung sind unter der angegebenen Kennung nicht bekannt. Mehr:
-  `comvenio help fehler NOT_FOUND`.
+  Wert nicht passt. Beim Steuerprofil nennt der Grund die Regel: `tax_profile_share_invalid`
+  (Anteil nur bei `PARTIAL`, dann 1–9999), `tax_profile_regime_input_tax` (Kleinunternehmer oder
+  nur steuerfreie Umsätze verlangen `input_tax` `NONE`), `tax_profile_opt_out_invalid` (Verzicht
+  nur bei `REGULAR` und nicht nach dem Jahr), `tax_profile_vat_id_invalid` (USt-IdNr. passt nicht
+  zum Muster). Mehr: `comvenio help fehler VALIDATION_FAILED`.
+- `NOT_FOUND` — Plan, Posten oder Buchung sind unter der angegebenen Kennung nicht bekannt, oder
+  für das Jahr gibt es weder ein eigenes noch ein früheres Steuerprofil (Grund
+  `tax_profile_missing`). Mehr: `comvenio help fehler NOT_FOUND`.
 - `PERMISSION_DENIED` — die Vereinsrolle erlaubt die Buchhaltungsaktion nicht. Mehr:
   `comvenio help fehler PERMISSION_DENIED`.
 

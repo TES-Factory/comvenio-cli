@@ -36,6 +36,9 @@ export const K14_FINANCE_ACTION_IDS = [
   // Receipt for a booking entry from a local file (--file): connector upload, then a job that
   // stores it as a finance receipt of the entry's plan and attaches it to the entry.
   "cai.finance.41.receipt_upload",
+  // Contract steuerprofil v1 § 7: the tax profile of the club per year with the recalculation
+  // of the VAT of its entries, and the year dependent tax values.
+  "cai.finance.42.tax_profile", "cai.finance.43.tax_values",
 ] as const;
 
 export type K14ActionId = (typeof K14_FINANCE_ACTION_IDS)[number];
@@ -69,8 +72,24 @@ export interface K14ActionSchemaContract { input: z.ZodType; output: z.ZodType; 
 export interface K14ExecutionRequest { action_id: K14ActionId; input: unknown; context: RequestContext; capability_snapshot: CapabilitySnapshot | null; }
 export interface K14MutationRequest { definition: K14ActionDefinition; operation: K14OperationDefinition; input: JsonValue; context: RequestContext; capability_snapshot: CapabilitySnapshot; }
 export interface K14WriteSafetyPort { execute(request: K14MutationRequest, mutation: () => Promise<JsonValue>): Promise<JsonValue>; }
+/** What a preview shows and binds (buildK14Preview). */
+export interface K14PreviewContent {
+  subject: string;
+  summary: string;
+  effects: JsonValue[];
+  /** A sentence for the confirmation view; without it the view keeps its generic sentence. */
+  safe_summary?: string;
+  /** The state the preview read; the confirmation reads it again and refuses a changed one. */
+  binding?: string;
+  /** false: the number of affected records is known only after the run. */
+  affected_known?: false;
+}
+export interface K14ConfirmationRequest extends K14PreviewContent {
+  mutation: K14MutationRequest;
+  confirmation: { preview_id: string; confirmation_token: string } | null;
+}
 export interface K14ConfirmationPort {
-  confirmOrPreview(request: { mutation: K14MutationRequest; subject: string; summary: string; effects: JsonValue[]; confirmation: { preview_id: string; confirmation_token: string } | null }, mutation: () => Promise<JsonValue>): Promise<JsonValue>;
+  confirmOrPreview(request: K14ConfirmationRequest, mutation: () => Promise<JsonValue>): Promise<JsonValue>;
 }
 export interface K14JobStartPort {
   /** True only for an operation with a registered background executor; others stay hidden (D-CAI-023). */
