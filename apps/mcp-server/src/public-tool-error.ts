@@ -171,6 +171,7 @@ const V2_WORDS: Readonly<Record<string, ReadonlySet<string>>> = {
     "match_tiebreak_not_allowed", "match_tiebreak_score", "set_after_decision", "retired_after_decision", "match_not_decided",
     "winner_mismatch", "winner_missing", "winner", "sets_missing", "sets_count", "completed_not_allowed", "retired_at", "type",
     "own_side", "no_report", "confirmed", "next_match_played", "round_closed",
+    "goals", "extra_time_not_allowed", "extra_time_missing", "penalties_not_allowed", "penalties_missing", "penalties_level", "draw_in_knockout",
   ]),
   reported_side: new Set(["home", "away"]),
   rule: new Set(["tense_bid", "overbid"]),
@@ -185,6 +186,8 @@ const V2_WORDS: Readonly<Record<string, ReadonlySet<string>>> = {
     "knockout", "knockout.third_place", "knockout.consolation", "knockout.placement", "walkover_score",
     // tennis-core v3
     "groups", "groups.count", "groups.advance", "groups.crossover", "groups.ranking", "groups.allocation", "groups.placement",
+    // fussball-core v1
+    "points", "points.win", "points.draw", "points.loss", "knockout_tiebreak",
     // tennis-core v5
     "schleiferl", "schleiferl.rounds", "schleiferl.play", "schleiferl.match", "schleiferl.match.mode", "schleiferl.match.games",
     "schleiferl.avoid_repeat", "schleiferl.mixed", "schleiferl.sit_out", "schleiferl.sit_out_score", "schleiferl.ranking", "schleiferl.courts",
@@ -323,6 +326,14 @@ const MATCH_REASONS: Readonly<Record<string, string>> = {
   sets_missing: "Es fehlen die Sätze.",
   sets_count: "Das sind mehr Sätze, als das Turnier spielt.",
   type: "Die Ergebnisart ist unbekannt (played, walkover, retired, no_show, no_contest).",
+  // fussball-core v1
+  goals: "Tore sind ganze Zahlen von 0 bis 99, je home und away.",
+  extra_time_not_allowed: "Eine Verlängerung gibt es hier nicht (nur im K.-o. bei Gleichstand, je nach knockout_tiebreak).",
+  extra_time_missing: "Bei Gleichstand im K.-o. braucht dieses Turnier die Verlängerung (extra_time).",
+  penalties_not_allowed: "Ein Elfmeterschießen gibt es hier nicht (nur im K.-o. bei Gleichstand, je nach knockout_tiebreak).",
+  penalties_missing: "Bei Gleichstand im K.-o. braucht es das Elfmeterschießen (penalties).",
+  penalties_level: "Das Elfmeterschießen braucht einen Sieger.",
+  draw_in_knockout: "Im K.-o. braucht es einen Sieger; die Verlängerung endete unentschieden.",
 };
 const DISPUTE_REASONS: Readonly<Record<string, string>> = {
   own_side: "Der eigenen Meldung kann man nicht widersprechen.",
