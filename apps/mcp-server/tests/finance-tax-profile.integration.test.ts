@@ -16,6 +16,8 @@ import {
 import { createRuntimeAccessPolicy, createRuntimeServer } from "../src/runtime-tools.ts";
 import { InMemoryDomainStateStore } from "../src/domain-state-store.ts";
 import { domainToolName } from "../src/domain-runtime.ts";
+import { formatCliError, toPublicError } from "../../../src/errors.ts";
+import { ConnectorClientError } from "../../../src/mcp/client.ts";
 
 const clubId = "0ec34e70-999a-47c4-a1b1-bdb293110fa5";
 const subjectId = "77777777-7777-4777-8777-777777777777";
@@ -240,12 +242,18 @@ describe("cai.finance.42.tax_profile through the runtime", () => {
       operation: "set", year: 2021, legal_form: "EV", nonprofit: true, vat_regime: "REGULAR", input_tax: "PARTIAL",
       input_tax_share_bp: 2500, filing_period: "MONTH", profit_method: "EUER",
     }, "52345678-1234-4234-8234-123456789012");
-    const body = JSON.parse(answer.text) as { result: { isError?: boolean; structuredContent: Record<string, JsonValue> } };
+    const body = JSON.parse(answer.text) as { result: { isError?: boolean; structuredContent: Record<string, JsonValue>; content: { type: string; text: string }[] } };
     expect(body.result.isError).toBe(true);
     expect(body.result.structuredContent).toMatchObject({ code: "CONFLICT", detail: "tax_profile_stored_invalid" });
-    // The public answer says it in words, not only by the code (sixth reading 3).
+    // The public answer says it in words, not only by the code (sixth reading 3) — in the
+    // structured message and, checked on its own, in the text content (review 1edc32a6, 3).
     expect(String(body.result.structuredContent.message)).toContain("Es wurde nichts geschrieben.");
-    expect(answer.text).toContain("Es wurde nichts geschrieben.");
+    const text = body.result.content.filter((part) => part.type === "text").map((part) => part.text).join(" ");
+    expect(text).toContain("Es wurde nichts geschrieben.");
+    // The CLI reads code and detail of this answer: terminal text and --json say it too.
+    const rendered = toPublicError(new ConnectorClientError("x", body.result.structuredContent), { lang: "de" });
+    expect(formatCliError(rendered)).toContain("Es wurde nichts geschrieben.");
+    expect(JSON.stringify(rendered)).toContain("Es wurde nichts geschrieben.");
     expect(upstream.filter((entry) => entry.method === "PUT" && entry.path.endsWith("/2021"))).toHaveLength(0);
   });
 

@@ -419,6 +419,60 @@ describe("steuerprofil v1 § 7: set keeps what is not named (finding 1)", () => 
     }
   });
 
+  // Review 1edc32a6, finding 5: the exported pattern bounds the calendar itself — a provider that
+  // checks only the exported schema refuses the same days as the local check.
+  const exportedStampPatterns = (): RegExp[] => {
+    const row = fullDomainOperationContracts().find((entry) => entry.action_id === PROFILE)!;
+    const patterns: RegExp[] = [];
+    const walk = (node: unknown): void => {
+      if (Array.isArray(node)) { node.forEach(walk); return; }
+      if (node === null || typeof node !== "object") return;
+      const record = node as Record<string, unknown>;
+      for (const key of ["updated_at", "profile_updated_at"]) {
+        const stamp = (record.properties as Record<string, Record<string, unknown>> | undefined)?.[key];
+        if (!stamp) continue;
+        for (const option of (stamp.anyOf as Record<string, unknown>[] | undefined) ?? [stamp]) {
+          if (typeof option.pattern === "string") patterns.push(new RegExp(option.pattern, "u"));
+        }
+      }
+      Object.values(record).forEach(walk);
+    };
+    walk(row.output_schema);
+    expect(patterns.length).toBeGreaterThan(1);
+    return patterns;
+  };
+  const showsStamp = async (stamp: string) => {
+    const { client } = recording(() => profile({ updated_at: stamp }));
+    return createK14ToolSet({ client, write_safety: allowWrites })
+      .execute({ action_id: PROFILE, input: { club_id: clubId, operation: "show", year: 2026 }, context: context(), capability_snapshot: auditor });
+  };
+
+  test("31 February with a valid time: refused by the exported pattern and the local check", async () => {
+    for (const pattern of exportedStampPatterns()) expect(pattern.test("2026-02-31T10:00:00")).toBe(false);
+    await expect(showsStamp("2026-02-31T10:00:00")).rejects.toMatchObject({ code: "UPSTREAM_UNAVAILABLE" });
+  });
+
+  test("29 February of a leap year (2028): taken by the exported pattern and the local check", async () => {
+    for (const pattern of exportedStampPatterns()) expect(pattern.test("2028-02-29T10:00:00")).toBe(true);
+    await expect(showsStamp("2028-02-29T10:00:00")).resolves.toMatchObject({ status: "completed" });
+  });
+
+  test("29 February of a common year (2027): refused by the exported pattern and the local check", async () => {
+    for (const pattern of exportedStampPatterns()) expect(pattern.test("2027-02-29T10:00:00")).toBe(false);
+    await expect(showsStamp("2027-02-29T10:00:00")).rejects.toMatchObject({ code: "UPSTREAM_UNAVAILABLE" });
+  });
+
+  test("the century rule: 2000 is a leap year, 1900 and 2100 are not", () => {
+    for (const pattern of exportedStampPatterns()) {
+      expect(pattern.test("2000-02-29T10:00:00")).toBe(true);
+      expect(pattern.test("1900-02-29T10:00:00")).toBe(false);
+      expect(pattern.test("2100-02-29T10:00:00")).toBe(false);
+      for (const day of ["2026-04-30", "2026-04-31", "2026-06-31", "2026-09-31", "2026-11-31", "2026-12-31", "2026-02-28"]) {
+        expect(pattern.test(`${day}T10:00:00`), day).toBe(!["2026-04-31", "2026-06-31", "2026-09-31", "2026-11-31"].includes(day));
+      }
+    }
+  });
+
   test("updated_at must be a timestamp — free text there is not an answer (fourth reading 4)", async () => {
     // Free text, impossible times and impossible calendar days are refused (sixth reading 4).
     for (const stamp of ["interner Vermerk", "2026-02-31T25:00:00", "2026-02-31T10:00:00", "2026-13-01T10:00:00Z", "2026-12-06T10:60:00", "2026-12-06T10:00:61"]) {
