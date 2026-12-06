@@ -51,6 +51,17 @@ describe("ComvenioApiClient public error mapping", () => {
     expect(error.required_scope).toBe("club.write");
   });
 
+  test("a 410 (expired or revoked invitation) is a CONFLICT with its code, not an outage", async () => {
+    const client = createComvenioApiClient(
+      { gatewayBaseUrl: "https://api.comvenio.app" },
+      { fetch: async () => new Response(JSON.stringify({ detail: "invitation_expired" }), { status: 410 }) },
+    );
+    const error = await failure(client.request({ method: "POST", service: "tournament", path: "/v2/tournaments/x/register", context, body: {} }));
+    expect(error.code).toBe("CONFLICT");
+    expect(error.retryable).toBe(false);
+    expect(error.message).toContain("invitation_expired");
+  });
+
   test("any other 403 stays PERMISSION_DENIED", async () => {
     const client = createComvenioApiClient(
       { gatewayBaseUrl: "https://api.comvenio.app" },

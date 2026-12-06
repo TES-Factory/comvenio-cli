@@ -252,7 +252,7 @@ simple(turnier(2, "series"), "create", "tournament", "POST", fixed("/v2/series")
 simple(turnier(3, "tournament"), "list", "tournament", "GET", fixed("/v2/tournaments"), { query: (i) => query(i, ["club_id", "status", "series_id"]) });
 simple(turnier(3, "tournament"), "show", "tournament", "GET", v2("/tournaments/", "tournament_id"), { query: clubQuery });
 simple(turnier(3, "tournament"), "create", "tournament", "POST", fixed("/v2/tournaments"), {
-  body: pick(["club_id", "title", "preset", "sport", "format", "settings", "series_id", "starts_at", "venue", "notes", "is_public"]),
+  body: pick(["club_id", "title", "preset", "sport", "format", "settings", "frame_settings", "series_id", "starts_at", "venue", "notes", "is_public"]),
 });
 simple(turnier(3, "tournament"), "update", "tournament", "PATCH", v2("/tournaments/", "tournament_id"), { query: clubQuery, body: nested("changes") });
 simple(turnier(3, "tournament"), "delete", "tournament", "DELETE", v2("/tournaments/", "tournament_id"), { query: clubQuery });
@@ -290,7 +290,7 @@ simple(turnier(10, "scoresheet"), "list", "tournament", "GET", v2("/games/", "ga
 // Self-registration (no tenant check in the service: players may come from any club).
 const t11 = turnier(11, "registration");
 simple(t11, "status", "tournament", "GET", v2("/public/tournaments/", "tournament_id", "/registration"));
-simple(t11, "configure", "tournament", "PUT", v2("/tournaments/", "tournament_id", "/registration"), { query: clubQuery, body: pick(["open", "max_entries", "closes_at", "partner_mode"]) });
+simple(t11, "configure", "tournament", "PUT", v2("/tournaments/", "tournament_id", "/registration"), { query: clubQuery, body: pick(["open", "entry_mode", "max_entries", "closes_at", "partner_mode"]) });
 simple(t11, "list", "tournament", "GET", v2("/tournaments/", "tournament_id", "/registrations"), { query: clubQuery });
 simple(t11, "pair", "tournament", "POST", v2("/tournaments/", "tournament_id", "/solos/pair"), { query: clubQuery, body: pick(["seed", "pairs"]) });
 simple(t11, "remove_solo", "tournament", "DELETE", (i) => `/v2/tournaments/${encodeURIComponent(string(i, "tournament_id"))}/solos/${encodeURIComponent(string(i, "solo_id"))}`, { query: clubQuery });
@@ -301,11 +301,28 @@ const withInvite = (value: JsonValue): JsonValue => {
   const rest = redactMeetingTournamentValue(value);
   return typeof code === "string" && rest !== null && typeof rest === "object" && !Array.isArray(rest) ? { ...rest, invite_token: code } : rest;
 };
-simple(t11, "register", "tournament", "POST", v2("/tournaments/", "tournament_id", "/register"), { body: pick(["as", "display_name", "team_name"]), response: withInvite });
+simple(t11, "register", "tournament", "POST", v2("/tournaments/", "tournament_id", "/register"), { body: pick(["as", "display_name", "team_name", "competition_id", "invitation_token"]), response: withInvite });
 simple(t11, "mine", "tournament", "GET", v2("/tournaments/", "tournament_id", "/register"));
 simple(t11, "invite", "tournament", "POST", v2("/tournaments/", "tournament_id", "/register/invite"), { response: withInvite });
 simple(t11, "accept", "tournament", "POST", fixed("/v2/invites/accept"), { body: pick(["token", "display_name"]) });
 simple(t11, "withdraw", "tournament", "POST", v2("/tournaments/", "tournament_id", "/register/withdraw"));
+// Invitations of the management: the tokens are meant for the caller to hand out and are shown
+// only here (the service keeps their hashes); everything else stays redacted.
+const withInvitationTokens = (value: JsonValue): JsonValue => {
+  const rows = Array.isArray(value) ? value : [];
+  return { invitations: rows.map((row) => {
+    const data = row !== null && typeof row === "object" && !Array.isArray(row) ? row : {};
+    const rest = redactMeetingTournamentValue(data);
+    return typeof data.token === "string" && rest !== null && typeof rest === "object" && !Array.isArray(rest) ? { ...rest, token: data.token } : rest;
+  }) };
+};
+simple(t11, "invitations_create", "tournament", "POST", v2("/tournaments/", "tournament_id", "/invitations"), {
+  query: clubQuery, body: pick(["count", "label", "competition_id", "expires_at", "max_uses"]), response: withInvitationTokens,
+});
+simple(t11, "invitations_list", "tournament", "GET", v2("/tournaments/", "tournament_id", "/invitations"), {
+  query: clubQuery, response: (value) => ({ invitations: redactMeetingTournamentValue(Array.isArray(value) ? value : []) }),
+});
+simple(t11, "invitation_revoke", "tournament", "POST", v2("/invitations/", "invitation_id", "/revoke"), { query: clubQuery });
 // Play at one's own table: no club query, the service checks the player of this game.
 const t12 = turnier(12, "play");
 simple(t12, "games", "tournament", "GET", v2("/tournaments/", "tournament_id", "/games"), { query: (i) => query(i, ["round"]) });
@@ -316,6 +333,14 @@ simple(t12, "set", "tournament", "PUT", v2("/games/", "game_id", "/result"), { b
 simple(t12, "sheet_create", "tournament", "POST", fixed("/v2/scoresheets"), { body: pick(["game_id", "partie_no"]) });
 simple(t12, "sheet_entry", "tournament", "POST", v2("/scoresheets/", "scoresheet_id", "/entries"), { body: pick(["side", "points", "kind", "note", "rule", "value_before"]) });
 simple(t12, "sheet_list", "tournament", "GET", v2("/games/", "game_id", "/scoresheets"));
+// Competitions of a tournament (turnier-rahmen v1).
+const t13 = turnier(13, "competitions");
+simple(t13, "list", "tournament", "GET", v2("/tournaments/", "tournament_id", "/competitions"), { query: clubQuery });
+simple(t13, "create", "tournament", "POST", v2("/tournaments/", "tournament_id", "/competitions"), {
+  query: clubQuery, body: pick(["key", "title", "format", "entry_kind", "settings"]),
+});
+simple(t13, "update", "tournament", "PATCH", v2("/competitions/", "competition_id"), { query: clubQuery, body: nested("changes") });
+simple(t13, "delete", "tournament", "DELETE", v2("/competitions/", "competition_id"), { query: clubQuery, deleted_id: "competition_id" });
 
 export function hasK9OperationHandler(actionId: K9ActionId, operation: string): boolean {
   return handlers.has(key(actionId, operation));

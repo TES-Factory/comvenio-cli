@@ -65,6 +65,8 @@ export const K9_TOURNAMENT_ACTION_IDS = [
   // Self-registration by QR code and play at one's own table (kern-v2/anmeldung.md).
   "cai.turnier.11.registration",
   "cai.turnier.12.play",
+  // Competitions of a tournament (contract turnier-rahmen v1).
+  "cai.turnier.13.competitions",
 ] as const;
 
 export const K9_ACTION_IDS = [...K9_MEETING_ACTION_IDS, ...K9_TOURNAMENT_ACTION_IDS] as const;
