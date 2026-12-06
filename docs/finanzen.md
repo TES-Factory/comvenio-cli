@@ -170,20 +170,26 @@ eigenes Profil übernimmt das letzte frühere.
    schreibt `set` nichts und endet mit `CONFLICT` (`tax_profile_read_failed` bzw.
    `tax_profile_stored_invalid`); die Meldung sagt dazu „Es wurde nichts geschrieben.“ Hat der Dienst geschrieben, die Antwort aber nicht lesbar
    geliefert, meldet `set` ein unbekanntes Ergebnis; derselbe Aufruf schreibt dann nicht noch
-   einmal. Erst `show` aufrufen, dann entscheiden.
+   einmal. Erst `show` aufrufen, dann entscheiden. `set` schreibt nur auf den Stand, den es gelesen
+   hat: Hat inzwischen jemand anderes das Profil oder eine Angabe mit Wirkung auf das Jahr
+   geändert, endet es mit `CONFLICT` (`tax_profile_revision_mismatch`), und nichts wird
+   geschrieben; dann `show` aufrufen und neu entscheiden. Liefert der Dienst zum Profil keine
+   gültige Fassungsmarke, schreibt `set` ebenfalls nichts (`tax_profile_mark_missing`).
 4. Umsatzsteuer nachrechnen: `comvenio finance run tax-profile recalculate --input '{"year": 2026}'`
    (Operation `recalculate`). `set` rechnet nicht von selbst nach; seine Antwort trägt dann die
    Warnung `recalculate_needed`. Das Nachrechnen ist ein kritischer Schritt mit Vorschau und
    Bestätigung. Die Vorschau nennt das Jahr, das geltende Profil und sein Ursprungsjahr, die
    Besteuerung und den Vorsteuerabzug samt Anteil. Sie sagt auch: Gesperrte Buchungen werden
    übersprungen, die Bruttobeträge ändern sich nie, und ein Storno folgt seiner Buchung, auch wenn
-   es in einem anderen Jahr gebucht ist. Die Zahl der Buchungen kennt der Dienst erst beim
-   Nachrechnen; die Vorschau sagt „Anzahl erst nach Ausführung bekannt“. Anders als andere
+   es in einem anderen Jahr gebucht ist. Der Dienst zählt vorab genau, ohne etwas zu ändern: Die
+   Vorschau nennt, wie viele Buchungen neu berechnet werden, wie viele unverändert bleiben, wie
+   viele gesperrt sind und wie viele Stornos in anderen Jahren folgen. Anders als andere
    kritische Schritte bestätigt der Befehl diese Vorschau nicht selbst: Er endet mit der Vorschau
    und nennt unter `next_step` den Befehl `comvenio action confirm …`, mit dem du sie bestätigst.
-   Ändert sich das Profil zwischen Vorschau und Bestätigung, endet die Bestätigung mit
-   `CONFLICT`, und nichts wird nachgerechnet. Die Antwort zählt `recalculated`, `unchanged` und
-   `locked_skipped`.
+   Ändern sich das Profil oder Buchungen des Jahres zwischen Vorschau und Bestätigung, endet die
+   Bestätigung mit `CONFLICT` (beim Dienst `tax_profile_revision_mismatch` bzw.
+   `tax_recalculate_preview_stale`), und nichts wird nachgerechnet; dann eine neue Vorschau
+   erstellen. Die Antwort zählt `recalculated`, `unchanged` und `locked_skipped`.
 5. Steuerwerte ansehen: `comvenio finance run tax-values list --input '{"on": "2026-07-01"}'`
    (Action: `cai.finance.43.tax_values`): Steuersätze, Grenzen und Pauschalen mit Gültigkeit und
    Rechtsquelle, die am Tag gelten; ohne `on` alle Zeilen. Die Werte sind Gesetz, keine Daten des

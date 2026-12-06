@@ -34,7 +34,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 
 import { ANSWER_WITHHELD, addK14Handler, assertHerkunft, assertTenant, request, sendKeepingKey } from "./handlers.ts";
-import { accountTransferShow, periodDefaults, readTaxProfile, transferAccounts, transferCheck, transferDateDefault, unplannedCheck } from "./preview.ts";
+import { accountTransferShow, periodDefaults, readTaxProfileMarked, recalculationTokens, transferAccounts, transferCheck, transferDateDefault, unplannedCheck } from "./preview.ts";
 import { redactFinanceValue } from "./privacy.ts";
 import type { K14ActionDefinition, K14ActionId, K14ActionSchemaContract, K14BackendRoute, K14ExecutionGate, K14OperationDefinition } from "./types.ts";
 
@@ -90,7 +90,7 @@ interface Op {
   path: (input: JsonObject) => string;
   risk: Risk;
   shape: z.ZodRawShape;
-  body?: (input: JsonObject) => JsonValue;
+  body?: (input: JsonObject, context: RequestContext) => JsonValue;
   query?: (input: JsonObject, context?: RequestContext) => Record<string, string>;
   /** Who may call it: a finance right (default) or anyone signed in (no club right, no finance scope). */
   access?: "signed_in";
@@ -98,6 +98,8 @@ interface Op {
   clubWide?: true;
   /** A route read before the call outside the handler (the preview), named in the route contract. */
   reads?: string;
+  /** A POST of the service's own preview, which writes nothing (steuerprofil v2 § 3.6), named in the route contract. */
+  previews?: string;
   /** Vorprüfung der Herkunft vor dem eigentlichen Aufruf. */
   preflight?: { template: string; check: (input: JsonObject, context: RequestContext, client: ComvenioApiClient) => Promise<void> };
   /** Antwort ist eine Datei (Prüfexport). */
@@ -116,6 +118,8 @@ interface Op {
   keepsKeyAfterSend?: true;
   /** Follow no redirect: a 3xx after a sent write is an unknown outcome, never a second request. */
   noRedirect?: true;
+  /** The mark of a conditional write, sent as If-Match (steuerprofil v2 § 3.4); throws before sending without one. */
+  ifMatch?: (input: JsonObject, context: RequestContext) => string;
   /** Formt die Antwort nach dem Vereinsabgleich (Positivliste statt Durchreichen). */
   map?: (value: JsonValue, input: JsonObject, context: RequestContext) => JsonValue;
 }
@@ -313,7 +317,7 @@ function taxProfileCheck(input: JsonObject, context: RequestContext): void {
   const optOut = input.small_business_opt_out_since;
   if (typeof optOut === "number" && optOut < 1900) refuse("tax_profile_opt_out_invalid", "small_business_opt_out_since muss ein Jahr ab 1900 sein.");
 }
-interface TaxProfileMerge { body: JsonObject; kept: string[]; inherited: { source_year: JsonValue; fields: string[]; values: JsonObject } | null }
+interface TaxProfileMerge { mark: string; body: JsonObject; kept: string[]; inherited: { source_year: JsonValue; fields: string[]; values: JsonObject } | null }
 const taxProfileMerges = new WeakMap<JsonObject, TaxProfileMerge>();
 // Tax number and VAT id leave the connector only masked — the last four characters, as the
 // service's change log writes them (app/crud/tax_profile.py mask(); finding 2).
@@ -345,17 +349,20 @@ const TAX_PROFILE_MERGE_READ = z.object({
 // with the state, never an unanswered write that would read as an unknown outcome (fifth
 // reading 3): tax_profile_read_failed when the read did not answer, tax_profile_stored_invalid
 // when its answer cannot be taken over.
-function notWritten(context: RequestContext, detail: "tax_profile_read_failed" | "tax_profile_stored_invalid", retryable: boolean): Error {
+function notWritten(context: RequestContext, detail: "tax_profile_read_failed" | "tax_profile_stored_invalid" | "tax_profile_mark_missing", retryable: boolean): Error {
   const message = detail === "tax_profile_read_failed"
     ? "Das Steuerprofil des Jahres ließ sich vor dem Schreiben nicht lesen; es wurde nichts geschrieben."
-    : "Das gespeicherte Steuerprofil des Jahres ist unvollständig oder trägt eine unbrauchbare Kennnummer; es wurde nichts geschrieben.";
+    : detail === "tax_profile_mark_missing"
+      ? "Der Dienst hat zum Steuerprofil keine gültige Fassungsmarke geliefert; ohne sie wird nicht geschrieben."
+      : "Das gespeicherte Steuerprofil des Jahres ist unvollständig oder trägt eine unbrauchbare Kennnummer; es wurde nichts geschrieben.";
   return createConnectorError({ code: "CONFLICT", message, detail, request_id: context.request_id, retryable });
 }
 async function mergeStoredTaxProfile(input: JsonObject, context: RequestContext, client: ComvenioApiClient): Promise<void> {
   const year = int(input, "year");
   let stored: JsonObject | null;
+  let mark: string | null;
   try {
-    stored = await readTaxProfile(client, context, year);
+    ({ profile: stored, mark } = await readTaxProfileMarked(client, context, year));
   } catch (cause) {
     if (isConnectorError(cause) && (cause.code === "UPSTREAM_UNAVAILABLE" || cause.code === "UPSTREAM_TIMEOUT")) throw notWritten(context, "tax_profile_read_failed", true);
     throw cause;
@@ -364,6 +371,9 @@ async function mergeStoredTaxProfile(input: JsonObject, context: RequestContext,
   if (checked && (!checked.success || checked.data.year !== year || (checked.data.stored ? checked.data.source_year !== year : checked.data.source_year >= year))) {
     throw notWritten(context, "tax_profile_stored_invalid", false);
   }
+  // steuerprofil v2 § 3.7: the PUT is conditional on the mark of this very read; without a
+  // usable mark nothing is written (a missing header must not make the write unprotected).
+  if (mark === null) throw notWritten(context, "tax_profile_mark_missing", false);
   const body: JsonObject = Object.fromEntries(TAX_PROFILE_FIELDS.map((key) => [key, input[key] ?? null]));
   const kept: string[] = [];
   const hint: string[] = [];
@@ -390,7 +400,19 @@ async function mergeStoredTaxProfile(input: JsonObject, context: RequestContext,
     body[key] = value;
     kept.push(key);
   }
-  taxProfileMerges.set(input, { body, kept, inherited: hint.length ? { source_year: stored?.source_year ?? null, fields: hint, values } : null });
+  taxProfileMerges.set(input, { mark, body, kept, inherited: hint.length ? { source_year: stored?.source_year ?? null, fields: hint, values } : null });
+}
+function taxProfileMarkOf(input: JsonObject): string {
+  const merge = taxProfileMerges.get(input);
+  if (!merge) throw new Error("Das gespeicherte Steuerprofil wurde nicht gelesen.");
+  return merge.mark;
+}
+// The run sends the token of the preview the confirmation showed (steuerprofil v2 § 3.7); the
+// service refuses it when profile or entries changed since. Without it nothing is sent.
+function recalculationBody(input: JsonObject, context: RequestContext): JsonValue {
+  const token = recalculationTokens.get(input);
+  if (token === undefined) throw createConnectorError({ code: "CONFLICT", message: "Zum Nachrechnen fehlt die bestätigte Vorschau. Bitte erstelle eine neue Vorschau.", request_id: context.request_id, retryable: false });
+  return { preview_token: token };
 }
 function taxProfileBody(input: JsonObject): JsonValue {
   const merge = taxProfileMerges.get(input);
@@ -745,14 +767,15 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     // recalculate_needed while open entries of the year carry a VAT statement. It reads the
     // stored profile of the year first and keeps what the caller did not name.
     { op: "set", method: "PUT", template: TAX_PROFILE, path: taxProfilePath, risk: "write", shape: { year: taxYear, ...taxProfileFields }, clubWide: true, check: taxProfileCheck, keepsKeyAfterSend: true, noRedirect: true,
-      preflight: { template: TAX_PROFILE, check: mergeStoredTaxProfile }, body: taxProfileBody, map: taxProfileAnswer },
+      preflight: { template: TAX_PROFILE, check: mergeStoredTaxProfile }, body: taxProfileBody, ifMatch: taxProfileMarkOf, map: taxProfileAnswer },
     // Rewrites vat_cents and input_tax_cents of every open entry of the year with a VAT
     // statement, one version per changed entry. A critical write with preview and confirmation —
     // a deliberate deviation from v1 § 7 („umkehrbar, mit Vorschau“): the preview reads the
-    // profile and binds the confirmation to it (findings 3, 4, 8).
+    // profile and the exact counters of the service's preview and binds the confirmation to its
+    // token; the run sends the token (steuerprofil v2 § 3.7).
     // Once sent, the key keeps the POST: a new preview and a second confirmation with the same
     // key replay the unknown outcome instead of recalculating again (review 1edc32a6, finding 1).
-    { op: "recalculate", method: "POST", template: `${TAX_PROFILE}/recalculate`, path: (i) => `${taxProfilePath(i)}/recalculate`, risk: "critical", shape: { year: taxYear }, clubWide: true, reads: TAX_PROFILE, keepsKeyAfterSend: true, noRedirect: true },
+    { op: "recalculate", method: "POST", template: `${TAX_PROFILE}/recalculate`, path: (i) => `${taxProfilePath(i)}/recalculate`, risk: "critical", shape: { year: taxYear }, clubWide: true, reads: TAX_PROFILE, previews: `${TAX_PROFILE}/recalculate`, keepsKeyAfterSend: true, noRedirect: true, body: recalculationBody },
   ] },
   // Contract steuerprofil v1 § 2: rates, limits and allowances with their validity — law, not
   // data of a club: the sign-in suffices, no finance right, also in a department context.
@@ -778,6 +801,7 @@ function operationDefinition(op: Op): K14OperationDefinition {
     backend_routes: [
       ...(op.preflight ? [route("GET", op.preflight.template, "preflight")] : []),
       ...(op.reads ? [route("GET", op.reads, "preflight")] : []),
+      ...(op.previews ? [route("POST", op.previews, "preflight")] : []),
       route(op.method, op.template, op.risk === "read" ? "read" : "mutation"),
     ],
     external_effect: op.risk === "read" ? "none" : "comvenio_private",
@@ -852,6 +876,9 @@ const TAX_RECALCULATION_EFFECT = z.object({
   profile_updated_at: timestamp.nullable(), vat_regime: enumCode.nullable(), input_tax: enumCode.nullable(), input_tax_share_bp: share.nullable(),
   entries: z.literal("open_entries_with_vat_treatment"), locked_entries_skipped: z.boolean(), reversals_follow_across_years: z.boolean(),
   writes_vat_versions: z.boolean(), gross_amounts_unchanged: z.boolean(),
+  // steuerprofil v2 § 3.6/3.7: the exact counters of the service's preview and what they bind to.
+  would_recalculate: count, unchanged: count, locked_skipped: count, cross_year_reversals: count,
+  profile_etag: z.string().regex(/^t\d{4}-p(?:\d+|none)-s(?:\d{4}|none)-r\d+-f\d+$/u).max(80), data_revision: count,
 }).partial().strip();
 const TAX_PROFILE_OUTPUT = z.union([
   z.object({
@@ -859,7 +886,7 @@ const TAX_PROFILE_OUTPUT = z.union([
     preview: z.object({
       preview_id: uuid, confirmation_token: z.string().min(32).max(512), action_id: z.literal("cai.finance.42.tax_profile"), operation: z.literal("recalculate"),
       subject: z.string().max(64), summary: z.literal("tax-profile: recalculate"), effects: z.array(TAX_RECALCULATION_EFFECT).max(10),
-      safe_summary: z.string().min(1).max(1000), affected_known: z.literal(false).optional(), expires_at: isoTime,
+      safe_summary: z.string().min(1).max(1000), affected_known: z.literal(false).optional(), affected_count: count.optional(), expires_at: isoTime,
     }).strip(),
   }).strip(),
   z.object({ recalculated: count, unchanged: count, locked_skipped: count }).strip(),
@@ -909,11 +936,13 @@ for (const [id, spec] of Object.entries(ACTIONS)) {
           content_base64: Buffer.from(file.bytes).toString("base64"),
         };
       }
-      const body = op.body ? { body: op.body(input) } : {};
+      const body = op.body ? { body: op.body(input, context) } : {};
+      const ifMatch = op.ifMatch?.(input, context);
       const send = () => request(client, context, op.method, op.path(input), {
         ...body,
         ...(query && Object.keys(query).length ? { query } : {}),
         ...(op.noRedirect ? { redirect: "manual" as const } : {}),
+        ...(ifMatch !== undefined ? { if_match: ifMatch } : {}),
       });
       const shape = (value: JsonValue): JsonValue => {
         if (op.method === "DELETE" && value === null) return { deleted: true };

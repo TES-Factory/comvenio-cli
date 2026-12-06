@@ -33,6 +33,21 @@ export interface ComvenioApiRequest {
    * `request` and `requestBytes` honour it.
    */
   redirect?: "manual";
+  /**
+   * The mark of a conditional write, sent as `If-Match` exactly as read (steuerprofil v2
+   * § 3.4/3.7). `request` only; the caller never sends `*`.
+   */
+  if_match?: string;
+  /**
+   * Receives the `ETag` header of every answer of `request`, refusals included (a 404 of a
+   * year without profile carries the mark of its first write), null when there is none.
+   */
+  on_etag?: (etag: string | null) => void;
+  /**
+   * A POST that writes nothing (the service's own preview, steuerprofil v2 § 3.6): its success is
+   * no written step of the running call, so a later refusal still frees the idempotency key.
+   */
+  writes_nothing?: true;
 }
 
 export interface ComvenioApiBinary {
@@ -439,6 +454,7 @@ export function createComvenioApiClient(
       };
       if (token) headers.Authorization = `Bearer ${token}`;
       if (request.body !== undefined) headers["Content-Type"] = "application/json";
+      if (request.if_match !== undefined) headers["If-Match"] = request.if_match;
       const payload = request.form ?? (request.body === undefined ? undefined : JSON.stringify(request.body));
 
       const canRetry = request.method === "GET";
@@ -458,6 +474,7 @@ export function createComvenioApiClient(
             signal: controller.signal,
             ...(request.redirect ? { redirect: request.redirect } : {}),
           });
+          request.on_etag?.(response.headers.get("etag"));
 
           if (!response.ok) {
             const willRetry = canRetry && RETRYABLE_STATUS.has(response.status) && attempt < MAX_ATTEMPTS;

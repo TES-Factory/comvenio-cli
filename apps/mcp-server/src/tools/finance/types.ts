@@ -83,6 +83,8 @@ export interface K14PreviewContent {
   binding?: string;
   /** false: the number of affected records is known only after the run. */
   affected_known?: false;
+  /** The exact number of records the run changes, counted by the service's preview. */
+  affected_count?: number;
 }
 export interface K14ConfirmationRequest extends K14PreviewContent {
   mutation: K14MutationRequest;
