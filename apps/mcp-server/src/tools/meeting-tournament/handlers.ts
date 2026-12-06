@@ -78,7 +78,8 @@ simple(protocol, "show", "meeting", "GET", by("/protocols/", "protocol_id", "/vi
 simple(protocol, "create", "meeting", "POST", fixed("/protocols/"), { body: (i) => ({ ...object(i, "protocol"), club_id: i.club_id! }) });
 simple(protocol, "update", "meeting", "PATCH", by("/protocols/", "protocol_id"), { body: nested("changes") });
 simple(protocol, "delete", "meeting", "DELETE", by("/protocols/", "protocol_id"), { deleted_id: "protocol_id" });
-simple(protocol, "advance", "meeting", "POST", by("/protocol-management/", "protocol_id", "/advance-phase"));
+// expected_status: the phase the caller saw; a phase advanced meanwhile is refused (409), not skipped twice.
+simple(protocol, "advance", "meeting", "POST", by("/protocol-management/", "protocol_id", "/advance-phase"), { query: (i) => query(i, ["expected_status"]) });
 simple(protocol, "revert", "meeting", "POST", by("/protocol-management/", "protocol_id", "/revert-phase"));
 simple(protocol, "updates", "meeting", "GET", by("/protocol-management/", "protocol_id", "/updates"), { query: (i) => query(i, ["since"]) });
 simple(protocol, "validation", "meeting", "GET", by("/protocol-validation/protocols/", "protocol_id", "/validation-status"));
@@ -115,7 +116,8 @@ simple(meetingParticipants, "validate", "meeting", "POST", by("/protocol-validat
 simple(meetingParticipants, "unvalidate", "meeting", "DELETE", by("/protocol-validation/participants/", "participant_id", "/validate"), { deleted_id: "participant_id" });
 
 const decision = "cai.meeting.06.decision_create_agenda_update_cancel_option_add_options_add_promote" as const;
-simple(decision, "create", "meeting", "POST", by("/decisions/agenda-item/", "agenda_item_id"), { body: nested("decision") });
+// The service needs the club of the decision; it comes from the sign-in, never from the decision object.
+simple(decision, "create", "meeting", "POST", by("/decisions/agenda-item/", "agenda_item_id"), { body: (i) => ({ ...object(i, "decision"), agenda_item_id: string(i, "agenda_item_id"), club_id: string(i, "club_id") }) });
 simple(decision, "agenda", "meeting", "GET", by("/decisions/", "decision_id", "/agenda-item"));
 simple(decision, "update", "meeting", "PATCH", by("/decisions/", "decision_id"), { body: nested("changes") });
 simple(decision, "cancel", "meeting", "POST", by("/decisions/", "decision_id", "/cancel"), { query: (i) => ({ cancel_reason: string(i, "cancel_reason") }) });
