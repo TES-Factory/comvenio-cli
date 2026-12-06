@@ -644,6 +644,8 @@ describe("steuerprofil v1 § 7: recalculate (findings 3, 4)", () => {
       { ...free, service: "member" }, { ...free, path: `/clubs/${otherClubId}/tax-profiles/2027/recalculate` },
       { ...free, method: "PUT" as const }, { ...free, body: { preview: true, preview_token: "x" } },
       { ...free, redirect: undefined }, { ...free, query: { a: "1" } }, { ...free, writes_nothing: undefined },
+      // Only the club id ignores case, never the route (5dc333d0, 1).
+      { ...free, path: `/clubs/${clubId}/tax-profiles/2027/RECALCULATE` }, { ...free, path: `/CLUBS/${clubId}/tax-profiles/2027/recalculate` },
     ]) expect(writesNothing(other)).toBe(false);
   });
 
