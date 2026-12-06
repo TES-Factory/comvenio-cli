@@ -138,9 +138,10 @@ describe("cai.profile.* handlers", () => {
   });
 });
 
-function harness(options: { subject?: string | null; mime?: string; size?: number } = {}) {
+function harness(options: { subject?: string | null; mime?: string; size?: number; putStatus?: number } = {}) {
   const calls: ComvenioApiRequest[] = [];
   const puts: string[] = [];
+  const redirects: Array<RequestInit["redirect"]> = [];
   let consumed = 0;
   const client: ComvenioApiClient = {
     timeout_ms: 15000,
@@ -176,13 +177,14 @@ function harness(options: { subject?: string | null; mime?: string; size?: numbe
     fetch: async (url: string, init?: RequestInit) => {
       if (init?.method === "PUT") {
         puts.push(url);
-        return new Response(null, { status: 200 });
+        redirects.push(init.redirect);
+        return new Response(null, { status: options.putStatus ?? 200 });
       }
       return new Response(png, { status: 200 });
     },
     async reportProgress() {},
   } as unknown as JobExecutionContext;
-  return { job, calls, puts, consumed: () => consumed };
+  return { job, calls, puts, redirects, consumed: () => consumed };
 }
 
 describe("cai.profile.03.header_upload job", () => {
@@ -196,10 +198,20 @@ describe("cai.profile.03.header_upload job", () => {
     ]);
     expect(h.calls[0]!.body).toEqual({ filename: "titel.png", content_type: "image/png" });
     expect(h.puts).toEqual(["https://s3.test/put/header"]);
+    expect(h.redirects).toEqual(["manual"]);
     const result = PROFILE_HEADER_UPLOAD_EXECUTOR.projectResult!(output);
     expect(result).toEqual({ kind: "profile_header", file_id: headerFileId, size_bytes: png.byteLength });
     expect(ASYNC_JOB_RESULT_SCHEMA.safeParse(result).success).toBe(true);
     expect(profileHeaderResult({ result }) as unknown).toEqual(result);
+  });
+
+  test("a redirected PUT is no success: nothing is finalized (Gegenlesen 17f8052e, 1)", async () => {
+    for (const status of [307, 308]) {
+      const h = harness({ putStatus: status });
+      await expect(PROFILE_HEADER_UPLOAD_EXECUTOR.execute(h.job)).rejects.toBeDefined();
+      expect(h.puts).toEqual(["https://s3.test/put/header"]);
+      expect(h.calls.some((c) => c.path.endsWith("/finalize"))).toBe(false);
+    }
   });
 
   test("refuses a job without the signed-in person before consuming the file", async () => {
