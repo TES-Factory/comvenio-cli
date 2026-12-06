@@ -164,6 +164,8 @@ interface DomainCallSafety {
   action_id: string;
   operation: string;
   idempotency_key: string | null;
+  /** The checked input of the call; the job starter compares a held job against it. */
+  input: JsonValue;
   phase: DomainCallPhase;
 }
 
@@ -296,6 +298,9 @@ function digest(value: JsonValue): string {
   return createHash("sha256").update(canonical(withoutConfirmation(value))).digest("hex");
 }
 
+/** Connector reason: the write ran, its result was not kept (sentence in PUBLIC_REASON_SENTENCES). */
+const WRITE_RESULT_NOT_STORED = "write_result_not_stored";
+
 class DomainWriteCoordinator {
   readonly #calls = new AsyncLocalStorage<DomainCallSafety>();
   readonly #ttlMs = 24 * 60 * 60 * 1_000;
@@ -378,15 +383,28 @@ class DomainWriteCoordinator {
       throw error;
     }
     // The handler returned: the write happened. A store that fails to keep the result must
-    // not free the key — the reservation stays until it expires, and a repeat with the same
-    // key meets "running" instead of writing a second time (sixth reading 636c3ca6, 1).
-    const completed = await this.stateStore.completeWrite(
-      key,
-      payloadHash,
-      ownerToken,
-      result,
-      this.#ttlMs,
-    );
+    // not free the key — the reservation stays until it expires, 24 hours after acquireWrite
+    // took it, and a repeat with the same key meets "running" instead of writing a second time
+    // (sixth reading 636c3ca6, 1). The caller hears an unknown outcome that names the lock,
+    // not an unexpected error (review 1edc32a6, finding 2).
+    let completed: boolean;
+    try {
+      completed = await this.stateStore.completeWrite(
+        key,
+        payloadHash,
+        ownerToken,
+        result,
+        this.#ttlMs,
+      );
+    } catch {
+      throw createConnectorError({
+        code: "UPSTREAM_UNAVAILABLE",
+        message: "Das Ergebnis der Schreibaktion konnte nicht gespeichert werden.",
+        detail: WRITE_RESULT_NOT_STORED,
+        request_id: request.context.request_id,
+        retryable: false,
+      });
+    }
     if (!completed) {
       throw createConnectorError({
         code: "CONFLICT",
@@ -1500,6 +1518,7 @@ export function registerFullDomainRuntime(input: {
       action_id: definition.action_id,
       operation: operation.operation,
       idempotency_key: input_.idempotency_key,
+      input: executionInput,
       phase: input_.phase ?? { write_dispatched: false },
     }, async () => {
       // A key that already holds a job puts the call past its last read before any pre-read of
