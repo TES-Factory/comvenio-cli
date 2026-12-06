@@ -145,7 +145,8 @@ profile takes over the latest earlier one.
    blanks) and an empty one (`tax_profile_tax_number_invalid`, `tax_profile_vat_id_invalid`), and a waiver year
    before 1900 (`tax_profile_opt_out_invalid`). If the stored profile of the year cannot be read
    or taken over before writing, `set` writes nothing and ends with `CONFLICT`
-   (`tax_profile_read_failed` or `tax_profile_stored_invalid`). If the service wrote but its answer
+   (`tax_profile_read_failed` or `tax_profile_stored_invalid`); the message adds “Nothing was
+   written.” If the service wrote but its answer
    was unreadable, `set` reports an unknown outcome; the same call does not write again. Call
    `show` first, then decide.
 4. Recalculate the VAT: `comvenio finance run tax-profile recalculate --input '{"year": 2026}'`
