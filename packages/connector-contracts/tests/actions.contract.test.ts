@@ -212,10 +212,12 @@ describe("Comvenio connector inventory contract", () => {
     // +2 self-registration by QR code and play at one's own table (cai.turnier.11..12),
     // +3 test personas, DEV only (cai.persona.01..03, auth-service /dev/personas),
     // +1 receipt for a booking entry from a local file (cai.finance.41.receipt_upload),
-    // +2 sync duplicates of a calendar subscription (contract calendar-sync-duplicates v1, cai.teams.33..34).
-    // +1 competitions of a tournament (cai.turnier.13, contract turnier-rahmen v1).
-    expect(directActionIds).toHaveLength(428);
-    expect(new Set(directActionIds).size).toBe(428);
+    // +2 sync duplicates of a calendar subscription (contract calendar-sync-duplicates v1, cai.teams.33..34),
+    // +1 competitions of a tournament (cai.turnier.13, contract turnier-rahmen v1),
+    // +10 follow requests of the signed-in person (contract folgeanfragen v1, cai.follow.01..10),
+    // +1 own notification inbox, also without a club (contract notify-ohne-verein v1, cai.notification.01.inbox).
+    expect(directActionIds).toHaveLength(439);
+    expect(new Set(directActionIds).size).toBe(439);
     expect(additiveActionIds).toEqual([
       // Chronicle backfill (user-service, task ee9703ef): no legacy command; MasterAdmin only.
       "cai.chronicle.01.backfill",
@@ -305,6 +307,18 @@ describe("Comvenio connector inventory contract", () => {
       // The classic `finance beleg-hochladen` left with the device token; the receipt now comes
       // as a connector upload (--file) and a job attaches it to the entry.
       "cai.finance.41.receipt_upload",
+      // Follow requests (user-service /follows, contract folgeanfragen v1): always the signed-in
+      // person, no legacy command.
+      "cai.follow.01.request",
+      "cai.follow.02.unfollow",
+      "cai.follow.03.status",
+      "cai.follow.04.requests",
+      "cai.follow.05.requests_sent",
+      "cai.follow.06.accept",
+      "cai.follow.07.reject",
+      "cai.follow.08.follower_remove",
+      "cai.follow.09.followers",
+      "cai.follow.10.following",
       // Kein Legacy-Gegenstueck: Der Weg vom Vorschau-Datensatz zum Bild
       // entstand erst, als ein entferntes Modell die Homepage bauen sollte.
       "cai.homepage.04.screenshot",
@@ -313,6 +327,9 @@ describe("Comvenio connector inventory contract", () => {
       // migriert wurde. cai.homepage.05.convert (comvenio-cli-doku 06 §4.3,
       // 2026-09-29) uebernimmt seinen Algorithmus additiv ins Werkzeug.
       "cai.homepage.05.convert",
+      // Own notification inbox (notify-service /notifications/inbox): the signed-in person only,
+      // entries without a club included; no legacy command.
+      "cai.notification.01.inbox",
       // Test personas (auth-service /dev/personas, Tom 2026-12-05): DEV only, no legacy command.
       "cai.persona.01.create",
       "cai.persona.02.list",
@@ -393,8 +410,8 @@ describe("Comvenio connector inventory contract", () => {
     expect(Object.keys(definitions).sort()).toEqual([...directActionIds].sort());
     expect(Object.keys(schemas).sort()).toEqual([...directActionIds].sort());
     expect(summary).toMatchObject({
-      discovered_actions: 428,
-      published_domain_actions: 426,
+      discovered_actions: 439,
+      published_domain_actions: 437,
       blocked_action_ids: [
         "cai.club.01.info",
         "cai.role.15.effective",
@@ -565,10 +582,10 @@ function k7Dependencies(client: ComvenioApiClient): K7ExecutionDependencies {
 }
 
 describe("K7 identity, club, member, team and role contract", () => {
-  test("TC-01/TC-02: maps all seven domains and exactly 113 inventoried actions", () => {
-    expect(K7_ACTION_IDS).toHaveLength(113);
-    expect(Object.keys(K7_ACTION_DEFINITIONS)).toHaveLength(113);
-    expect(Object.keys(K7_ACTION_SCHEMAS)).toHaveLength(113);
+  test("TC-01/TC-02: maps all seven domains and exactly 124 inventoried actions", () => {
+    expect(K7_ACTION_IDS).toHaveLength(124);
+    expect(Object.keys(K7_ACTION_DEFINITIONS)).toHaveLength(124);
+    expect(Object.keys(K7_ACTION_SCHEMAS)).toHaveLength(124);
 
     const sets = createK7ToolSets(k7Dependencies(k7Client(async () => null)));
     expect({
@@ -581,7 +598,9 @@ describe("K7 identity, club, member, team and role contract", () => {
       feedback: sets.feedback.listDefinitions().length,
       chronicle: sets.chronicle.listDefinitions().length,
       profile: sets.profile.listDefinitions().length,
-    }).toEqual({ identity: 1, club: 25, member: 21, team: 7, teams: 34, role: 15, feedback: 2, chronicle: 1, profile: 4 });
+      follow: sets.follow.listDefinitions().length,
+      notification: sets.notification.listDefinitions().length,
+    }).toEqual({ identity: 1, club: 25, member: 21, team: 7, teams: 34, role: 15, feedback: 2, chronicle: 1, profile: 4, follow: 10, notification: 1 });
     expect(K7_ACTION_IDS.some((id) => /login|logout|log_service|master.?admin/iu.test(id))).toBe(false);
   });
 
