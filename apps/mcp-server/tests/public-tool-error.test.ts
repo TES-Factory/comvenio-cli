@@ -91,6 +91,22 @@ describe("connector customer errors (01-fehlermodell)", () => {
     expect((conflict.content[0] as { text: string }).text).toContain("\nGrund: tab_changed\n");
   });
 
+  test("the sync duplicate conflicts keep their code as reason (calendar-sync-duplicates v1 §3)", () => {
+    for (const detail of ["DUPLICATES_CHANGED", "CALENDAR_SYNC_ALREADY_RUNNING"]) {
+      const conflict = publicToolError(context, origin, createConnectorError({
+        code: "CONFLICT",
+        message: "intern",
+        request_id: context.request_id,
+        retryable: false,
+        detail,
+      }), "write");
+      expect(conflict.structuredContent).toMatchObject({ code: "CONFLICT", detail });
+      expect((conflict.content[0] as { text: string }).text).toContain(`
+Grund: ${detail}
+`);
+    }
+  });
+
   test("the community version conflicts keep their reason, code followed by ':' (community-hub 14 DC-3, BUG 947fd9fc)", () => {
     const conflict = (detail: string) => publicToolError(context, origin, createConnectorError({
       code: "CONFLICT",

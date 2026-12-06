@@ -211,9 +211,10 @@ describe("Comvenio connector inventory contract", () => {
     // +10 Turnier-Kern v2 with Preiswatten (cai.turnier.01..10, /v2 of the tournament-service),
     // +2 self-registration by QR code and play at one's own table (cai.turnier.11..12),
     // +3 test personas, DEV only (cai.persona.01..03, auth-service /dev/personas),
-    // +1 receipt for a booking entry from a local file (cai.finance.41.receipt_upload).
-    expect(directActionIds).toHaveLength(425);
-    expect(new Set(directActionIds).size).toBe(425);
+    // +1 receipt for a booking entry from a local file (cai.finance.41.receipt_upload),
+    // +2 sync duplicates of a calendar subscription (contract calendar-sync-duplicates v1, cai.teams.33..34).
+    expect(directActionIds).toHaveLength(427);
+    expect(new Set(directActionIds).size).toBe(427);
     expect(additiveActionIds).toEqual([
       // Chronicle backfill (user-service, task ee9703ef): no legacy command; MasterAdmin only.
       "cai.chronicle.01.backfill",
@@ -363,6 +364,9 @@ describe("Comvenio connector inventory contract", () => {
       "cai.teams.30.termin_list",
       "cai.teams.31.termin_create",
       "cai.teams.32.termin_update",
+      // Sync duplicates (contract calendar-sync-duplicates v1): preview and confirmed cleanup.
+      "cai.teams.33.sync_duplicates",
+      "cai.teams.34.sync_duplicates_cleanup",
       // Turnier-Kern v2 (tournament-service /v2): new core beside the frozen legacy tournament code.
       "cai.turnier.01.presets",
       "cai.turnier.02.series",
@@ -387,8 +391,8 @@ describe("Comvenio connector inventory contract", () => {
     expect(Object.keys(definitions).sort()).toEqual([...directActionIds].sort());
     expect(Object.keys(schemas).sort()).toEqual([...directActionIds].sort());
     expect(summary).toMatchObject({
-      discovered_actions: 425,
-      published_domain_actions: 423,
+      discovered_actions: 427,
+      published_domain_actions: 425,
       blocked_action_ids: [
         "cai.club.01.info",
         "cai.role.15.effective",
@@ -559,10 +563,10 @@ function k7Dependencies(client: ComvenioApiClient): K7ExecutionDependencies {
 }
 
 describe("K7 identity, club, member, team and role contract", () => {
-  test("TC-01/TC-02: maps all seven domains and exactly 111 inventoried actions", () => {
-    expect(K7_ACTION_IDS).toHaveLength(111);
-    expect(Object.keys(K7_ACTION_DEFINITIONS)).toHaveLength(111);
-    expect(Object.keys(K7_ACTION_SCHEMAS)).toHaveLength(111);
+  test("TC-01/TC-02: maps all seven domains and exactly 113 inventoried actions", () => {
+    expect(K7_ACTION_IDS).toHaveLength(113);
+    expect(Object.keys(K7_ACTION_DEFINITIONS)).toHaveLength(113);
+    expect(Object.keys(K7_ACTION_SCHEMAS)).toHaveLength(113);
 
     const sets = createK7ToolSets(k7Dependencies(k7Client(async () => null)));
     expect({
@@ -575,7 +579,7 @@ describe("K7 identity, club, member, team and role contract", () => {
       feedback: sets.feedback.listDefinitions().length,
       chronicle: sets.chronicle.listDefinitions().length,
       profile: sets.profile.listDefinitions().length,
-    }).toEqual({ identity: 1, club: 25, member: 21, team: 7, teams: 32, role: 15, feedback: 2, chronicle: 1, profile: 4 });
+    }).toEqual({ identity: 1, club: 25, member: 21, team: 7, teams: 34, role: 15, feedback: 2, chronicle: 1, profile: 4 });
     expect(K7_ACTION_IDS.some((id) => /login|logout|log_service|master.?admin/iu.test(id))).toBe(false);
   });
 

@@ -7,6 +7,7 @@ import {
   publicAutomationRun,
   publicCalendarSubscription,
   publicClarification,
+  publicDuplicatePlan,
   publicSyncRun,
   publicWeeklyPreviewEntry,
   publicWeeklyPreviewRun,
@@ -777,6 +778,39 @@ const clarificationOutput = z.object({
   title: z.string(),
   reason: z.string(),
 }).strip().overwrite(publicClarification);
+// Contract calendar-sync-duplicates v1 §2/§3 (event-service DuplicatePlanRead, DuplicateCleanupResult).
+const count = z.number().int().nonnegative();
+const duplicateCounts = {
+  fixtures: count,
+  keep_count: count,
+  remove_count: count,
+  remove_cancelled_count: count,
+  skipped_count: count,
+  ambiguous_fixtures: count,
+};
+const duplicatePlanOutput = z.object({
+  subscription_id: uuid,
+  team_season_id: uuid,
+  ...duplicateCounts,
+  fingerprint: z.string().regex(/^[0-9a-f]{64}$/u),
+  sample: z.array(z.object({
+    event_id: uuid,
+    start_time: isoDateTime.nullable(),
+    title: z.string().max(500).nullable().optional(),
+    status: z.string(),
+    keep_event_id: uuid,
+  }).strip()).max(20),
+  skipped: z.array(z.object({ event_id: uuid, reason: z.string() }).strip()).max(50),
+}).strip().overwrite(publicDuplicatePlan);
+// already_clean: the preview had nothing left to remove (contract v1 §3, second cleanup).
+const duplicateCleanupOutput = z.object({
+  subscription_id: uuid,
+  removed_count: count,
+  skipped_count: count,
+  dismissed_clarifications: count,
+  already_clean: z.boolean(),
+  preview: z.object(duplicateCounts).strip(),
+}).strip();
 const clarificationResolution = z.discriminatedUnion("type", [
   z.object({ type: z.literal("UNKNOWN_COMPETITION"), action: z.enum(["CREATE_COMPETITION", "DISMISS"]) }).strict(),
   z.object({ type: z.literal("AMBIGUOUS_HOME_ROLE"), action: z.enum(["CONFIRM_HOME", "CONFIRM_AWAY"]), trigger_resource_reconcile: z.boolean() }).strict(),
@@ -1180,6 +1214,8 @@ export const K7_ACTION_SCHEMAS: Readonly<Record<K7ActionId, K7ActionSchemaContra
     z.object({ club_id: uuid, team_season_id: uuid, event_id: uuid, termin: terminUpdateInput }).strict(),
     terminOutput,
   ),
+  "cai.teams.33.sync_duplicates": contract(entityContext("subscription_id"), duplicatePlanOutput),
+  "cai.teams.34.sync_duplicates_cleanup": contract(entityContext("subscription_id"), duplicateCleanupOutput),
 
   "cai.role.01.list": contract(clubContext, z.array(roleOutput)),
   "cai.role.02.show": contract(entityContext("role_id"), roleOutput),
