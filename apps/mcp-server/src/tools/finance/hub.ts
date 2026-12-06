@@ -114,6 +114,8 @@ interface Op {
    * content-free marker instead of an error that would free the key for a second write.
    */
   keepsKeyAfterSend?: true;
+  /** Follow no redirect: a 3xx after a sent write is an unknown outcome, never a second request. */
+  noRedirect?: true;
   /** Formt die Antwort nach dem Vereinsabgleich (Positivliste statt Durchreichen). */
   map?: (value: JsonValue, input: JsonObject, context: RequestContext) => JsonValue;
 }
@@ -738,13 +740,13 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     // settings and the tax sphere of a position. It does not recalculate: the answer warns
     // recalculate_needed while open entries of the year carry a VAT statement. It reads the
     // stored profile of the year first and keeps what the caller did not name.
-    { op: "set", method: "PUT", template: TAX_PROFILE, path: taxProfilePath, risk: "write", shape: { year: taxYear, ...taxProfileFields }, clubWide: true, check: taxProfileCheck, keepsKeyAfterSend: true,
+    { op: "set", method: "PUT", template: TAX_PROFILE, path: taxProfilePath, risk: "write", shape: { year: taxYear, ...taxProfileFields }, clubWide: true, check: taxProfileCheck, keepsKeyAfterSend: true, noRedirect: true,
       preflight: { template: TAX_PROFILE, check: mergeStoredTaxProfile }, body: taxProfileBody, map: taxProfileAnswer },
     // Rewrites vat_cents and input_tax_cents of every open entry of the year with a VAT
     // statement, one version per changed entry. A critical write with preview and confirmation —
     // a deliberate deviation from v1 § 7 („umkehrbar, mit Vorschau“): the preview reads the
     // profile and binds the confirmation to it (findings 3, 4, 8).
-    { op: "recalculate", method: "POST", template: `${TAX_PROFILE}/recalculate`, path: (i) => `${taxProfilePath(i)}/recalculate`, risk: "critical", shape: { year: taxYear }, clubWide: true, reads: TAX_PROFILE },
+    { op: "recalculate", method: "POST", template: `${TAX_PROFILE}/recalculate`, path: (i) => `${taxProfilePath(i)}/recalculate`, risk: "critical", shape: { year: taxYear }, clubWide: true, reads: TAX_PROFILE, noRedirect: true },
   ] },
   // Contract steuerprofil v1 § 2: rates, limits and allowances with their validity — law, not
   // data of a club: the sign-in suffices, no finance right, also in a department context.
@@ -814,7 +816,15 @@ const masked = z.string().regex(/^\.\.\.[\s\S]{0,4}$/u);
 // A timestamp, with or without offset, as the service writes it — never free text (fourth
 // reading 4). A pattern, not `format: date-time`: the exported schema must take the form
 // without offset too (fifth reading 4).
-const timestamp = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})?$/u);
+// The pattern bounds month, day, hour, minute and second; the refinement adds the calendar
+// (no 31 February) for the local check (sixth reading 4).
+const TIMESTAMP_PATTERN = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,9})?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)?$/u;
+function realCalendarDay(value: string): boolean {
+  const [year, month, day] = value.slice(0, 10).split("-").map(Number) as [number, number, number];
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+const timestamp = z.string().regex(TIMESTAMP_PATTERN).refine(realCalendarDay);
 const share = z.number().int().min(0).max(10_000);
 const TAX_PROFILE_READ = z.object({
   club_id: uuid, year: taxYear, legal_form: enumCode, nonprofit: z.boolean(), vat_regime: enumCode,
@@ -899,6 +909,7 @@ for (const [id, spec] of Object.entries(ACTIONS)) {
       const send = () => request(client, context, op.method, op.path(input), {
         ...body,
         ...(query && Object.keys(query).length ? { query } : {}),
+        ...(op.noRedirect ? { redirect: "manual" as const } : {}),
       });
       const shape = (value: JsonValue): JsonValue => {
         if (op.method === "DELETE" && value === null) return { deleted: true };

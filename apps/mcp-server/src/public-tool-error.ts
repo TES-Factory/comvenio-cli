@@ -276,6 +276,8 @@ const REVIEWED_REFUSALS: ReadonlySet<string> = new Set(["invitation_required"]);
 // profile at all (steuerprofil v1 § 1). The club comes from the sign-in, so the reason tells
 // nothing about another club.
 const REVIEWED_NOT_FOUND: ReadonlyMap<string, string> = new Map([["tax_profile_missing", "cai.finance.42.tax_profile"]]);
+// Reasons of a CONFLICT that mean the write never sent its request (tax profile set).
+const NOTHING_WRITTEN: ReadonlySet<string> = new Set(["tax_profile_read_failed", "tax_profile_stored_invalid"]);
 
 function turnierDetail(detail: string): string | null {
   const match = /^([a-z][a-z0-9_]{2,63})(?: \((.*)\))?$/u.exec(detail);
@@ -407,9 +409,13 @@ export function publicToolError(
     required_scopes: requiredScopes,
     granted_scopes: context.scopes,
   });
+  // Two connector reasons mean the write stopped before its request: the answer says so in
+  // words, not only by the code (steuerprofil v1 § 7, sixth reading 636c3ca6, 3).
+  const nothingWritten = connectorError?.code === "CONFLICT" && connectorError.detail !== undefined
+    && NOTHING_WRITTEN.has(connectorError.detail);
   const publicFields = {
     code: rendered.code,
-    message: rendered.message,
+    message: nothingWritten ? `${rendered.message} Es wurde nichts geschrieben.` : rendered.message,
     cause: rendered.cause,
     next_command: rendered.next_command,
     help: rendered.help,
@@ -434,7 +440,7 @@ export function publicToolError(
     : null;
   // Assistants read the article through the public help tool (05-ki-zugang).
   const assistantHint = `Hilfe: comvenio_hilfe mit operation "fehler" und code "${rendered.code}".`;
-  const reason = detail ? `\nGrund: ${detail}` : "";
+  const reason = (detail ? `\nGrund: ${detail}` : "") + (nothingWritten ? "\nEs wurde nichts geschrieben." : "");
   const content = [{ type: "text" as const, text: `${formatPublicError(rendered)}${reason}\n${assistantHint}` }];
   if (connectorError?.code === "SCOPE_REQUIRED" && requiredScopes.length > 0) {
     return insufficientScopeToolResult({

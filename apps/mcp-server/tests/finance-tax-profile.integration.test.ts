@@ -31,7 +31,13 @@ class RecordingStateStore extends InMemoryDomainStateStore {
   #record(method: string, args: unknown[]) { this.calls.push({ method, args: JSON.stringify(args) }); }
   override async putConfirmation(...args: Parameters<InMemoryDomainStateStore["putConfirmation"]>) { this.#record("putConfirmation", args); return super.putConfirmation(...args); }
   override async acquireWrite(...args: Parameters<InMemoryDomainStateStore["acquireWrite"]>) { this.#record("acquireWrite", args); return super.acquireWrite(...args); }
-  override async completeWrite(...args: Parameters<InMemoryDomainStateStore["completeWrite"]>) { this.#record("completeWrite", args); return super.completeWrite(...args); }
+  /** Lets the next completeWrite fail once, as a store outage after the write. */
+  failNextComplete = false;
+  override async completeWrite(...args: Parameters<InMemoryDomainStateStore["completeWrite"]>) {
+    this.#record("completeWrite", args);
+    if (this.failNextComplete) { this.failNextComplete = false; throw new Error("store down"); }
+    return super.completeWrite(...args);
+  }
 }
 
 function principal(): AuthenticatedConnectorPrincipal {
@@ -97,6 +103,15 @@ describe("cai.finance.42.tax_profile through the runtime", () => {
         if (url.pathname.endsWith("/tax-profiles/2023") && request.method === "PUT") return new Response("{kaputt", { status: 200, headers: { "content-type": "application/json" } });
         if (url.pathname.endsWith("/tax-profiles/2022") && request.method === "GET") return Response.json(profile(2022));
         if (url.pathname.endsWith("/tax-profiles/2022") && request.method === "PUT") return Response.json(profile(2022, { club_id: "11111111-1111-4111-8111-111111111111" }));
+        // 2020: a normal PUT whose result the store fails to keep (sixth reading 1).
+        if (url.pathname.endsWith("/tax-profiles/2020") && request.method === "GET") return Response.json(profile(2020));
+        if (url.pathname.endsWith("/tax-profiles/2020") && request.method === "PUT") return Response.json(profile(2020, JSON.parse(body) as Record<string, JsonValue>));
+        // 2019 answers the PUT with 303 to a 404, 2018 with 307 to a second PUT (sixth reading 2).
+        if (url.pathname.endsWith("/tax-profiles/2019") && request.method === "GET") return Response.json(profile(2019));
+        if (url.pathname.endsWith("/tax-profiles/2019") && request.method === "PUT") return new Response(null, { status: 303, headers: { location: `${url.origin}/finance/clubs/${clubId}/moved/2019` } });
+        if (url.pathname.endsWith("/tax-profiles/2018") && request.method === "GET") return Response.json(profile(2018));
+        if (url.pathname.endsWith("/tax-profiles/2018") && request.method === "PUT") return new Response(null, { status: 307, headers: { location: `${url.origin}/finance/clubs/${clubId}/moved/2018` } });
+        if (url.pathname.endsWith("/moved/2018") && request.method === "PUT") return Response.json(profile(2018, JSON.parse(body) as Record<string, JsonValue>));
         // 2021: the stored number is a mask — the set stops before the PUT (fifth reading 3).
         if (url.pathname.endsWith("/tax-profiles/2021") && request.method === "GET") return Response.json(profile(2021, { tax_number: "...0001" }));
         // 2024 answers a set with free text in updated_at (fourth reading 4).
@@ -219,7 +234,41 @@ describe("cai.finance.42.tax_profile through the runtime", () => {
     const body = JSON.parse(answer.text) as { result: { isError?: boolean; structuredContent: Record<string, JsonValue> } };
     expect(body.result.isError).toBe(true);
     expect(body.result.structuredContent).toMatchObject({ code: "CONFLICT", detail: "tax_profile_stored_invalid" });
+    // The public answer says it in words, not only by the code (sixth reading 3).
+    expect(String(body.result.structuredContent.message)).toContain("Es wurde nichts geschrieben.");
+    expect(answer.text).toContain("Es wurde nichts geschrieben.");
     expect(upstream.filter((entry) => entry.method === "PUT" && entry.path.endsWith("/2021"))).toHaveLength(0);
+  });
+
+  const setYear = (year: number) => ({
+    operation: "set", year, legal_form: "EV", nonprofit: true, vat_regime: "REGULAR", input_tax: "PARTIAL",
+    input_tax_share_bp: 2500, filing_period: "MONTH", profit_method: "EUER",
+  });
+  const puts = (year: number) => upstream.filter((entry) => entry.method === "PUT" && entry.path.endsWith(`/${year}`)).length;
+
+  test("a store that fails to keep the result after the PUT keeps the reservation — the same key never writes twice (sixth reading 1)", async () => {
+    store.failNextComplete = true;
+    const key = "62345678-1234-4234-8234-123456789012";
+    const first = await call(setYear(2020), key);
+    expect((JSON.parse(first.text) as { result: { isError?: boolean } }).result.isError).toBe(true);
+    const again = await call(setYear(2020), key);
+    const body = JSON.parse(again.text) as { result: { isError?: boolean; structuredContent: Record<string, JsonValue> } };
+    expect(body.result.isError).toBe(true);
+    expect(body.result.structuredContent.code).toBe("CONFLICT");
+    expect(puts(2020)).toBe(1);
+  });
+
+  test("a redirect after the sent PUT is followed by nothing: unknown outcome, key kept, one PUT (sixth reading 2)", async () => {
+    for (const [year, key] of [[2019, "72345678-1234-4234-8234-123456789012"], [2018, "82345678-1234-4234-8234-123456789012"]] as const) {
+      for (let round = 0; round < 2; round++) {
+        const answer = await call(setYear(year), key);
+        const body = JSON.parse(answer.text) as { result: { isError?: boolean; structuredContent: Record<string, JsonValue> } };
+        expect(body.result.isError).toBe(true);
+        expect(body.result.structuredContent.code).toBe("OUTCOME_UNKNOWN");
+      }
+      expect(puts(year)).toBe(1);
+      expect(upstream.filter((entry) => entry.path.includes("/moved/"))).toHaveLength(0);
+    }
   });
 
   test("set sends the full numbers to the service only — answer, text and replay store see them masked", async () => {

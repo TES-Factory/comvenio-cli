@@ -355,28 +355,32 @@ class DomainWriteCoordinator {
       return structuredClone(acquired.result);
     }
 
+    let result: JsonValue;
     try {
-      const result = await mutation();
-      const completed = await this.stateStore.completeWrite(
-        key,
-        payloadHash,
-        ownerToken,
-        result,
-        this.#ttlMs,
-      );
-      if (!completed) {
-        throw createConnectorError({
-          code: "CONFLICT",
-          message: "Der Schreibnachweis ist während der Ausführung abgelaufen.",
-          request_id: request.context.request_id,
-          retryable: false,
-        });
-      }
-      return result;
+      result = await mutation();
     } catch (error) {
       await this.stateStore.abortWrite(key, payloadHash, ownerToken);
       throw error;
     }
+    // The handler returned: the write happened. A store that fails to keep the result must
+    // not free the key — the reservation stays until it expires, and a repeat with the same
+    // key meets "running" instead of writing a second time (sixth reading 636c3ca6, 1).
+    const completed = await this.stateStore.completeWrite(
+      key,
+      payloadHash,
+      ownerToken,
+      result,
+      this.#ttlMs,
+    );
+    if (!completed) {
+      throw createConnectorError({
+        code: "CONFLICT",
+        message: "Der Schreibnachweis ist während der Ausführung abgelaufen.",
+        request_id: request.context.request_id,
+        retryable: false,
+      });
+    }
+    return result;
   }
 }
 
