@@ -514,6 +514,13 @@ export function publicToolError(
 ): CallToolResult {
   const connectorError = isConnectorError(error) ? error : null;
   const code = connectorError ? publicErrorCode({ ...connectorError, effect }) : "UNKNOWN_ERROR";
+  // The reason as the reviewed code: a finance-service conflict arrives as "<code>: <text>",
+  // and its fixed sentence belongs to the code (Gegenlesen 98d46ef7, 1).
+  const reviewedReason = connectorError?.detail === undefined
+    ? null
+    : connectorError.code === "CONFLICT"
+    ? publicDetail(connectorError.detail) ?? connectorError.detail
+    : connectorError.detail;
   const requiredScopes = connectorError?.required_scopes
     ?? (connectorError?.required_scope ? [connectorError.required_scope] : []);
   const rendered = renderPublicError({
@@ -525,14 +532,11 @@ export function publicToolError(
     // Two connector reasons mean the write stopped before its request: the shared error model
     // adds "Es wurde nichts geschrieben." to the message, so the text, the CLI's terminal text
     // and its --json say it too (steuerprofil v1 § 7, review 1edc32a6, finding 3).
-    reason: connectorError?.detail ?? null,
+    reason: reviewedReason,
   });
   // A connector reason with its own sentence (write_result_not_stored) travels as `detail`, so
   // the CLI renders the same sentence in its language.
-  const reasonDetail = connectorError?.detail !== undefined
-    && publicReasonSentence(code, connectorError.detail, "de") !== null
-    ? connectorError.detail
-    : null;
+  const reasonDetail = reviewedReason !== null && publicReasonSentence(code, reviewedReason, "de") !== null ? reviewedReason : null;
   const publicFields = {
     code: rendered.code,
     message: rendered.message,
