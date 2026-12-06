@@ -18,7 +18,7 @@ export interface ConfirmationWidgetTelemetry {
   widget: "confirmation";
   phase: ConfirmationWidgetPhase;
   effect_kind: "public" | "destructive" | "bulk" | "file" | "other";
-  affected_count_bucket: "0" | "1" | "2-20" | "21-100" | ">100";
+  affected_count_bucket: "unknown" | "0" | "1" | "2-20" | "21-100" | ">100";
   render_duration_ms: number;
   outcome: "success" | "rejected" | "failed";
 }

@@ -292,6 +292,10 @@ describe("steuerprofil v1 § 7: set keeps what is not named (finding 1)", () => 
       [{ tax_number: "..." }, "tax_profile_tax_number_invalid"],
       [{ tax_number: "" }, "tax_profile_tax_number_invalid"],
       [{ tax_number: "   " }, "tax_profile_tax_number_invalid"],
+      // The service strips the value before storing it: a mask behind blanks is still a mask (third reading 1).
+      [{ tax_number: " ...0001" }, "tax_profile_tax_number_invalid"],
+      [{ tax_number: "\t...0001\n" }, "tax_profile_tax_number_invalid"],
+      [{ vat_id: " ...9001" }, "tax_profile_vat_id_invalid"],
       [{ vat_id: "...9001" }, "tax_profile_vat_id_invalid"],
       [{ vat_id: " " }, "tax_profile_vat_id_invalid"],
       [{ vat_id: "D".repeat(1001) }, "tax_profile_vat_id_invalid"],
@@ -323,6 +327,26 @@ describe("steuerprofil v1 § 7: set keeps what is not named (finding 1)", () => 
     expect(calls[1]!.body).toMatchObject({ tax_number: null, vat_id: null, input_tax_share_bp: null, small_business_opt_out_since: null });
     expect(answer.result).toMatchObject({ not_carried_over: { source_year: 2024, fields: ["small_business_opt_out_since", "input_tax_share_bp", "tax_number", "vat_id"] } });
     expect(JSON.stringify(answer)).not.toContain(TAX_NUMBER);
+  });
+
+  test("an incomplete or foreign read answer writes nothing — a missing stored would turn the own profile into an inherited one (third reading 4)", async () => {
+    const { stored: _stored, ...withoutStored } = profile();
+    const { tax_number: _number, ...withoutNumber } = profile();
+    const answers: Record<string, JsonValue>[] = [withoutStored, withoutNumber, profile({ year: 2025 }), profile({ source_year: "2026" }), profile({ stored: "true" }), profile({ vat_id: 42 })];
+    for (const answer of answers) {
+      const { calls, client } = recording((request) => (request.method === "GET" ? answer : profile()));
+      const finance = createK14ToolSet({ client, write_safety: allowWrites });
+      await expect(finance.execute({ action_id: PROFILE, input: setInput, context: context(), capability_snapshot: treasurer }))
+        .rejects.toMatchObject({ code: "UPSTREAM_UNAVAILABLE" });
+      expect(calls.filter((call) => call.method === "PUT")).toHaveLength(0);
+    }
+  });
+
+  test("a set answer outside the contract is refused before it is kept — no free text in warnings (third reading 5)", async () => {
+    const { client } = recording((request) => (request.method === "GET" ? profile() : profile({ warnings: ["Freitext mit Leerzeichen"] })));
+    const finance = createK14ToolSet({ client, write_safety: allowWrites });
+    await expect(finance.execute({ action_id: PROFILE, input: setInput, context: context(), capability_snapshot: treasurer }))
+      .rejects.toMatchObject({ code: "UPSTREAM_UNAVAILABLE" });
   });
 
   test("a read that fails for another reason writes nothing", async () => {

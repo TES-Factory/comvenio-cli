@@ -109,7 +109,7 @@ interface Op {
   /** Ergänzt Standardwerte der Eingabe vor Vorprüfung und Pfad (04 DC-5). */
   prepare?: (input: JsonObject, context: RequestContext, client: ComvenioApiClient) => Promise<void>;
   /** Formt die Antwort nach dem Vereinsabgleich (Positivliste statt Durchreichen). */
-  map?: (value: JsonValue, input: JsonObject) => JsonValue;
+  map?: (value: JsonValue, input: JsonObject, context: RequestContext) => JsonValue;
 }
 
 function str(input: JsonObject, key: string): string { const value = input[key]; if (typeof value !== "string") throw new Error(`${key} fehlt.`); return value; }
@@ -272,13 +272,15 @@ function taxProfileCheck(input: JsonObject, context: RequestContext): void {
   const refuse = (detail: string, message: string): never => {
     throw createConnectorError({ code: "VALIDATION_FAILED", message, detail, request_id: context.request_id, retryable: false });
   };
-  const text = (key: string) => (typeof input[key] === "string" ? input[key] as string : null);
+  // The service strips the value before it stores it (crud/tax_profile.py validate): the check
+  // looks at the value as stored, so a mask behind blanks is a mask too (third reading 1).
+  const text = (key: string) => (typeof input[key] === "string" ? (input[key] as string).trim() : null);
   const taxNumber = text("tax_number");
-  if (taxNumber !== null && (taxNumber.trim() === "" || MASK_FORMAT.test(taxNumber))) {
+  if (taxNumber !== null && (taxNumber === "" || MASK_FORMAT.test(taxNumber))) {
     refuse("tax_profile_tax_number_invalid", "tax_number ist leer oder in der gekürzten Anzeigeform („...“). Die vollständige Nummer aus den Unterlagen eintragen oder null zum Leeren.");
   }
   const vatId = text("vat_id");
-  if (vatId !== null && (vatId.trim() === "" || MASK_FORMAT.test(vatId) || vatId.length > 1000)) {
+  if (vatId !== null && (vatId === "" || MASK_FORMAT.test(vatId) || (input.vat_id as string).length > 1000)) {
     refuse("tax_profile_vat_id_invalid", "vat_id ist leer, in der gekürzten Anzeigeform („...“) oder passt nicht zum Muster. Die vollständige USt-IdNr. aus den Unterlagen eintragen oder null zum Leeren.");
   }
   const optOut = input.small_business_opt_out_since;
@@ -304,8 +306,21 @@ function maskTaxProfile(value: JsonValue): JsonValue {
   return Object.fromEntries(TAX_PROFILE_READ_FIELDS.filter((key) => value[key] !== undefined)
     .map((key) => [key, MASKED_TAX_FIELDS.has(key) ? maskTaxId(value[key]) : value[key]!]));
 }
+// What set takes over from the read must be there and typed: a missing `stored` would turn
+// the own profile into an inherited one and clear its numbers (third reading 4). A read that
+// does not fit writes nothing.
+const TAX_PROFILE_MERGE_READ = z.object({
+  year: z.number().int(), stored: z.boolean(), source_year: z.number().int(),
+  small_business_opt_out_since: z.number().int().nullable(), input_tax_share_bp: z.number().int().nullable(),
+  tax_number: z.string().nullable(), vat_id: z.string().nullable(),
+}).passthrough();
 async function mergeStoredTaxProfile(input: JsonObject, context: RequestContext, client: ComvenioApiClient): Promise<void> {
-  const stored = await readTaxProfile(client, context, int(input, "year"));
+  const year = int(input, "year");
+  const stored = await readTaxProfile(client, context, year);
+  const checked = stored === null ? null : TAX_PROFILE_MERGE_READ.safeParse(stored);
+  if (checked && (!checked.success || checked.data.year !== year || (checked.data.stored ? checked.data.source_year !== year : checked.data.source_year >= year))) {
+    throw createConnectorError({ code: "UPSTREAM_UNAVAILABLE", message: "Das gespeicherte Steuerprofil kam unvollständig zurück; es wurde nichts geschrieben.", request_id: context.request_id, retryable: true });
+  }
   const body: JsonObject = Object.fromEntries(TAX_PROFILE_FIELDS.map((key) => [key, input[key] ?? null]));
   const kept: string[] = [];
   const hint: string[] = [];
@@ -335,15 +350,20 @@ function taxProfileBody(input: JsonObject): JsonValue {
   if (!merge) throw new Error("Das gespeicherte Steuerprofil wurde nicht gelesen.");
   return merge.body;
 }
-function taxProfileAnswer(value: JsonValue, input: JsonObject): JsonValue {
+// The answer of set is checked against the output schema here, before the replay store keeps
+// it (third reading 5): free text in an allowed field never stays for 24 hours.
+function taxProfileAnswer(value: JsonValue, input: JsonObject, context: RequestContext): JsonValue {
   const masked = maskTaxProfile(value);
   const merge = taxProfileMerges.get(input);
-  if (!merge || masked === null || typeof masked !== "object" || Array.isArray(masked)) return masked;
-  return {
+  const answer = !merge || masked === null || typeof masked !== "object" || Array.isArray(masked) ? masked : {
     ...masked,
     ...(merge.kept.length ? { kept_from_stored: merge.kept } : {}),
     ...(merge.inherited ? { not_carried_over: merge.inherited } : {}),
   };
+  if (!TAX_PROFILE_READ.safeParse(answer).success) {
+    throw createConnectorError({ code: "UPSTREAM_UNAVAILABLE", message: "Der Fachservice hat keine freigegebene Antwort geliefert.", request_id: context.request_id, retryable: false });
+  }
+  return answer;
 }
 const taxProfilePath = (input: JsonObject) => `${club(input)}/tax-profiles/${int(input, "year")}`;
 const TAX_PROFILE = "/clubs/{club_id}/tax-profiles/{year}";
@@ -828,7 +848,7 @@ for (const [id, spec] of Object.entries(ACTIONS)) {
       });
       if (op.method === "DELETE" && value === null) return { deleted: true };
       const safe = redactFinanceValue(assertTenant(value, context, !op.multiDepartment));
-      return op.map ? op.map(safe, input) : safe;
+      return op.map ? op.map(safe, input, context) : safe;
     });
   }
 }
