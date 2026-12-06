@@ -358,6 +358,14 @@ const REVIEWED_NOT_FOUND: ReadonlyMap<string, string> = new Map([["tax_profile_m
 // Reasons of a CONFLICT that mean the write never sent its request (tax profile set).
 const NOTHING_WRITTEN: ReadonlySet<string> = new Set(["tax_profile_read_failed", "tax_profile_stored_invalid"]);
 
+// Fixed sentences of the meeting service, passed only when the reason is exactly one of them:
+// they name the state of a meeting (a vote running, the phase already moved on) and carry no
+// data of the caller or of another club. Any other meeting text stays cut (BUG 8916dcef).
+const MEETING_SENTENCES: ReadonlySet<string> = new Set([
+  "Das Meeting kann nicht beendet werden, solange eine Abstimmung läuft.",
+  "Die Phase wurde inzwischen schon weitergeschaltet. Bitte die Seite prüfen.",
+]);
+
 function turnierDetail(detail: string): string | null {
   const match = /^([a-z][a-z0-9_]{2,63})(?: \((.*)\))?$/u.exec(detail);
   const sentence = match ? V2_SENTENCES[match[1]!] : undefined;
@@ -431,6 +439,7 @@ function reviewedTabs(rest: string, cut: boolean): string | null {
  * first word; it ends at a space or '(', for the version conflicts also at ':'.
  */
 function publicDetail(detail: string): string | null {
+  if (MEETING_SENTENCES.has(detail)) return detail;
   const tournament = tournamentDetail(detail);
   if (tournament !== null) return tournament;
   const word = detail.split(/[\s(]/u)[0] ?? "";

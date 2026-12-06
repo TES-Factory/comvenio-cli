@@ -13,12 +13,12 @@
   },
   "PERMISSION_DENIED": {
     "de": {
-      "message": "Dir fehlt im Verein das Recht für diese Aktion.",
-      "cause": "Deine Anmeldung trägt die nötigen Scopes, aber deine Rolle im Verein erlaubt die Aktion nicht. Das Recht vergibt ein Administrator deines Vereins."
+      "message": "Dir fehlt das Recht für diese Aktion.",
+      "cause": "Deine Anmeldung trägt die nötigen Scopes, aber dein Recht reicht nicht: im Verein oder am Objekt selbst, etwa an einer Sitzung, einem Protokoll oder einem Turnier. Das Recht vergibt, wer den Verein oder das Objekt verwaltet."
     },
     "en": {
-      "message": "You lack the club permission for this action.",
-      "cause": "Your sign-in has the required scopes, but your role in the club does not allow the action. An administrator of your club grants this permission."
+      "message": "You lack the permission for this action.",
+      "cause": "Your sign-in has the required scopes, but your permission is not enough: in the club or on the object itself, such as a meeting, a protocol or a tournament. Whoever manages the club or the object grants it."
     },
     "next_command": "comvenio action list",
     "help": "fehler/permission-denied"
