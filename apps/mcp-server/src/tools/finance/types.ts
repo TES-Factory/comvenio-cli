@@ -36,6 +36,9 @@ export const K14_FINANCE_ACTION_IDS = [
   // Receipt for a booking entry from a local file (--file): connector upload, then a job that
   // stores it as a finance receipt of the entry's plan and attaches it to the entry.
   "cai.finance.41.receipt_upload",
+  // Contract steuerprofil v1 § 7: the tax profile of the club per year with the recalculation
+  // of the VAT of its entries, and the year dependent tax values.
+  "cai.finance.42.tax_profile", "cai.finance.43.tax_values",
 ] as const;
 
 export type K14ActionId = (typeof K14_FINANCE_ACTION_IDS)[number];

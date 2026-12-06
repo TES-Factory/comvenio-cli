@@ -44,6 +44,11 @@ describe("finance über OAuth: Zuordnung", () => {
     expect(() => mapClassic("kassenbuch", undefined, {})).toThrow(/finance run/);
     expect(Object.keys(FINANCE_AREAS)).toContain("audit-export");
   });
+
+  test("steuerprofil v1 § 7: tax-profile and tax-values are areas of finance run", () => {
+    expect(FINANCE_AREAS["tax-profile"]).toBe("cai.finance.42.tax_profile");
+    expect(FINANCE_AREAS["tax-values"]).toBe("cai.finance.43.tax_values");
+  });
 });
 
 describe("finance über OAuth: Vereinswahl", () => {

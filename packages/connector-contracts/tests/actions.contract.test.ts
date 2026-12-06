@@ -214,8 +214,9 @@ describe("Comvenio connector inventory contract", () => {
     // +1 receipt for a booking entry from a local file (cai.finance.41.receipt_upload),
     // +2 sync duplicates of a calendar subscription (contract calendar-sync-duplicates v1, cai.teams.33..34).
     // +1 competitions of a tournament (cai.turnier.13, contract turnier-rahmen v1).
-    expect(directActionIds).toHaveLength(428);
-    expect(new Set(directActionIds).size).toBe(428);
+    // +2 tax profile and tax values (contract steuerprofil v1 § 7, cai.finance.42..43).
+    expect(directActionIds).toHaveLength(430);
+    expect(new Set(directActionIds).size).toBe(430);
     expect(additiveActionIds).toEqual([
       // Chronicle backfill (user-service, task ee9703ef): no legacy command; MasterAdmin only.
       "cai.chronicle.01.backfill",
@@ -305,6 +306,9 @@ describe("Comvenio connector inventory contract", () => {
       // The classic `finance beleg-hochladen` left with the device token; the receipt now comes
       // as a connector upload (--file) and a job attaches it to the entry.
       "cai.finance.41.receipt_upload",
+      // Contract steuerprofil v1 § 7: tax profile per year and the tax values — new in the service.
+      "cai.finance.42.tax_profile",
+      "cai.finance.43.tax_values",
       // Kein Legacy-Gegenstueck: Der Weg vom Vorschau-Datensatz zum Bild
       // entstand erst, als ein entferntes Modell die Homepage bauen sollte.
       "cai.homepage.04.screenshot",
@@ -393,8 +397,8 @@ describe("Comvenio connector inventory contract", () => {
     expect(Object.keys(definitions).sort()).toEqual([...directActionIds].sort());
     expect(Object.keys(schemas).sort()).toEqual([...directActionIds].sort());
     expect(summary).toMatchObject({
-      discovered_actions: 428,
-      published_domain_actions: 426,
+      discovered_actions: 430,
+      published_domain_actions: 428,
       blocked_action_ids: [
         "cai.club.01.info",
         "cai.role.15.effective",

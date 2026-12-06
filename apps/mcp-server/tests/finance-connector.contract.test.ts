@@ -201,7 +201,7 @@ describe("K14: was der Dienst im Rumpf verlangt", () => {
     const finance = createK14ToolSet({ client: client(async () => null), write_safety: allowWrites });
     const ids = finance.listDefinitions().map((definition) => definition.action_id);
     // 19 aus K14, 16 aus dem vollständigen Finance Hub (hub.ts) — keine davon öffnet wieder.
-    expect(ids).toHaveLength(40); // +1 budget-organigramm-04 (cai.finance.36), +1 budget-saison-03 (cai.finance.37), +1 buchhaltung-13-04 (cai.finance.38), +1 bereich-als-sicht-04 (cai.finance.39), +1 Datenhoheit Stufe 2 (cai.finance.40), +1 Beleg-Upload (cai.finance.41)
+    expect(ids).toHaveLength(42); // +1 budget-organigramm-04 (cai.finance.36), +1 budget-saison-03 (cai.finance.37), +1 buchhaltung-13-04 (cai.finance.38), +1 bereich-als-sicht-04 (cai.finance.39), +1 Datenhoheit Stufe 2 (cai.finance.40), +1 Beleg-Upload (cai.finance.41), +2 steuerprofil v1 (cai.finance.42, .43)
     expect(ids.some((id) => id.includes("reopen"))).toBe(false);
   });
 
