@@ -860,7 +860,9 @@ function externalDomainInputSchema(inputSchema: z.ZodType): z.ZodType {
     // names them like any field error (B21). No rule reads club_id or
     // confirmation (domain-input-rules.test.ts).
     const rebuilt = z.strictObject(shape);
-    const checks = inputSchema.def.checks ?? [];
+    // The checks are typed for the original output; the rebuilt shape only
+    // lacks fields no rule reads, so they apply unchanged.
+    const checks = (inputSchema.def.checks ?? []) as z.core.$ZodCheck<z.output<typeof rebuilt>>[];
     return checks.length > 0 ? rebuilt.with(...checks) : rebuilt;
   }
   throw new Error(
