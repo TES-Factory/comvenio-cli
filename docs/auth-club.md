@@ -1,8 +1,8 @@
 ---
 id: auth-club
 kategorie: thema
-domaenen: [login, logout, whoami, action, club, feedback, chronicle, profile, persona]
-stichwoerter: [login, anmeldung, verein, club, scopes, rechte, maschinen-grant, automation, ci, feedback, wunsch, chronik, profil, titelbild, persona, testkonto]
+domaenen: [login, logout, whoami, action, club, feedback, chronicle, profile, persona, follow, notification]
+stichwoerter: [login, anmeldung, verein, club, scopes, rechte, maschinen-grant, automation, ci, feedback, wunsch, chronik, profil, titelbild, persona, testkonto, folgen, folgeanfrage, benachrichtigung]
 ---
 
 # Anmeldung und Vereinskontext
@@ -388,6 +388,39 @@ Person, nie für andere — ein Vereinsrecht ist nicht nötig.
 - `cai.profile.04.header_remove` entfernt das Titelbild (Vorschau, dann
   `comvenio action confirm`); danach zeigt der Kopf wieder Farbe und Muster.
 
+### Folgen und Folgeanfragen
+
+Wer einer Person folgen will, stellt eine Folgeanfrage; erst wenn die Person
+sie annimmt, gilt der Follow. Die `cai.follow.*`-Actions gelten immer für die
+angemeldete Person — ein Vereinsrecht ist nicht nötig. Personen werden mit
+ihrer Kennung (`user_id` bzw. `follower_id`) angegeben.
+
+- `cai.follow.01.request` stellt eine Folgeanfrage (`status` `pending`).
+- `cai.follow.02.unfollow` zieht eine offene Anfrage zurück oder entfolgt
+  (Vorschau, dann `comvenio action confirm`).
+- `cai.follow.03.status` zeigt den eigenen Stand zu einer Person
+  (`follow_status` `none`, `pending` oder `accepted`) und ihre Zähler.
+- `cai.follow.04.requests` listet offene Anfragen an dich,
+  `cai.follow.05.requests_sent` deine gesendeten; `user` nennt Kennung, Vor-
+  und Nachname der anderen Person.
+- `cai.follow.06.accept` nimmt die Anfrage einer Person an;
+  `cai.follow.07.reject` lehnt sie ab und `cai.follow.08.follower_remove`
+  entfernt einen Follower (beide mit Vorschau und Bestätigung).
+- `cai.follow.09.followers` und `cai.follow.10.following` listen die
+  bestätigten Follower bzw. Gefolgten einer Person.
+
+Listen nehmen `limit` (1–200) und `offset`. Der Dienst antwortet mit klaren
+Gründen, zum Beispiel „Follow request already pending“, wenn schon eine
+Anfrage offen ist.
+
+### Eigene Benachrichtigungen lesen
+
+`cai.notification.01.inbox` zeigt deine Benachrichtigungen, neueste zuerst —
+auch solche ohne Verein wie Folgeanfragen (`club_id` ist dann `null`). Jeder
+Eintrag nennt Thema (`kind`), `title`, `body`, `is_unread` und `created_at`;
+`data` trägt bei Folgeanfragen die Kennung und den Namen der anderen Person. Mit `unread_only: true` kommen nur ungelesene, `limit` (1–200)
+begrenzt die Anzahl.
+
 ## Beispiele
 
 Anmeldung mit eingeschränkten Scopes, danach Identität prüfen:
@@ -497,6 +530,23 @@ comvenio action call cai.profile.01.show --json
 - `cai.persona.01.create` — persona create (ändern) · Scopes: `club.write`
 - `cai.persona.02.list` — persona list (lesen) · Scopes: `club.read`
 - `cai.persona.03.delete` — persona delete (ändern mit Bestätigung) · Scopes: `club.write`
+
+**follow**
+
+- `cai.follow.01.request` — follow request (ändern) · Scopes: `club.write`
+- `cai.follow.02.unfollow` — follow unfollow (ändern mit Bestätigung) · Scopes: `club.write`
+- `cai.follow.03.status` — follow status (lesen) · Scopes: `club.read`
+- `cai.follow.04.requests` — follow requests (lesen) · Scopes: `club.read`
+- `cai.follow.05.requests_sent` — follow requests-sent (lesen) · Scopes: `club.read`
+- `cai.follow.06.accept` — follow accept (ändern) · Scopes: `club.write`
+- `cai.follow.07.reject` — follow reject (ändern mit Bestätigung) · Scopes: `club.write`
+- `cai.follow.08.follower_remove` — follow follower-remove (ändern mit Bestätigung) · Scopes: `club.write`
+- `cai.follow.09.followers` — follow followers (lesen) · Scopes: `club.read`
+- `cai.follow.10.following` — follow following (lesen) · Scopes: `club.read`
+
+**notification**
+
+- `cai.notification.01.inbox` — notification inbox (lesen) · Scopes: `club.read`
 <!-- /gen:docs -->
 
 ## Fehler
