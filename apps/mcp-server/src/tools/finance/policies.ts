@@ -3,7 +3,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createConnectorError, type JsonValue } from "@comvenio/connector-contracts";
 
 import { confirmationMatchHash, InMemoryDomainStateStore, type DomainStateStore } from "../../domain-state-store.ts";
-import type { K14ConfirmationPort, K14MutationRequest } from "./types.ts";
+import type { K14ConfirmationPort, K14ConfirmationRequest } from "./types.ts";
 
 // Hinweis für später: Diese Klasse ist die fünfte fast gleiche Bestätigungs-
 // Policy im Baum (sponsor, supply, content, meeting). Sie unterscheiden sich
@@ -34,13 +34,7 @@ export class FinanceConfirmationPolicy implements K14ConfirmationPort {
   }
 
   async confirmOrPreview(
-    request: {
-      mutation: K14MutationRequest;
-      subject: string;
-      summary: string;
-      effects: JsonValue[];
-      confirmation: { preview_id: string; confirmation_token: string } | null;
-    },
+    request: K14ConfirmationRequest,
     mutation: () => Promise<JsonValue>,
   ): Promise<JsonValue> {
     const actor = request.mutation.context.subject_id;
@@ -55,13 +49,21 @@ export class FinanceConfirmationPolicy implements K14ConfirmationPort {
       const previewId = randomUUID();
       const token = randomBytes(32).toString("base64url");
       const expiresAt = Date.now() + this.ttlMs;
-      const stored = await this.#store.putConfirmation("finance", previewId, { match_hash: confirmationMatchHash(actionId, operation, actor, club, payloadDigest, token) }, this.ttlMs);
+      // The binding (a digest of the state the preview read) rides along, sealed like the record.
+      const stored = await this.#store.putConfirmation("finance", previewId, {
+        match_hash: confirmationMatchHash(actionId, operation, actor, club, payloadDigest, token),
+        ...(request.binding !== undefined ? { binding: request.binding } : {}),
+      }, this.ttlMs);
       if (!stored) {
         throw createConnectorError({ code: "CONFLICT", message: "Die Finanz-Vorschau konnte nicht atomar gespeichert werden.", request_id: request.mutation.context.request_id, retryable: true });
       }
       return {
         confirmation_required: true,
-        preview: { preview_id: previewId, confirmation_token: token, action_id: actionId, operation, subject: request.subject, summary: request.summary, effects: request.effects, expires_at: new Date(expiresAt).toISOString() },
+        preview: {
+          preview_id: previewId, confirmation_token: token, action_id: actionId, operation, subject: request.subject, summary: request.summary, effects: request.effects,
+          ...(request.safe_summary !== undefined ? { safe_summary: request.safe_summary } : {}),
+          expires_at: new Date(expiresAt).toISOString(),
+        },
       };
     }
     const pending = await this.#store.consumeConfirmation(
@@ -71,6 +73,11 @@ export class FinanceConfirmationPolicy implements K14ConfirmationPort {
     );
     if (!pending) {
       throw createConnectorError({ code: "CONFIRMATION_MISMATCH", message: "Die Bestätigung ist ungültig, abgelaufen oder gehört zu einer anderen Wirkung.", request_id: request.mutation.context.request_id, retryable: false });
+    }
+    // The state the preview showed has changed since (steuerprofil: another profile, a later
+    // update): the confirmed preview no longer describes the effect. The preview is used up.
+    if ((pending.binding ?? null) !== (request.binding ?? null)) {
+      throw createConnectorError({ code: "CONFLICT", message: "Der Stand hat sich seit der Vorschau geändert. Bitte erstelle eine neue Vorschau.", request_id: request.mutation.context.request_id, retryable: false });
     }
     return mutation();
   }

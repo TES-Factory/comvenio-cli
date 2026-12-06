@@ -604,7 +604,9 @@ describe("K14: der Routenvertrag nennt die Vorpruefungen", () => {
       // buchhaltung-13-04: das Detail trägt nur die nackte Kennung der Buchung.
       "cai.finance.38.entry_detail",
       // Beleg-Upload: die Buchung wird vor dem Jobstart und im Job vor dem Verbrauch der Datei gelesen.
-      "cai.finance.41.receipt_upload"];
+      "cai.finance.41.receipt_upload",
+      // steuerprofil v1: set liest das gespeicherte Profil des Jahres, die Vorschau von recalculate das geltende.
+      "cai.finance.42.tax_profile"];
     for (const definition of finance.listDefinitions()) {
       const routen = Object.values(definition.operations).flatMap((operation) => operation.backend_routes);
       const hatPreflight = routen.some((route) => route.purpose === "preflight");
@@ -620,7 +622,11 @@ describe("K16-01: das Leserecht Finanzen einsehen", () => {
 
   test("jede lesende Operation öffnet sich mit view_finances, keine schreibende", async () => {
     const { K14_ACTION_DEFINITIONS, HUB_ACTION_DEFINITIONS } = await import("../src/tools/finance/index.ts");
-    const operationen = [...Object.values(K14_ACTION_DEFINITIONS), ...Object.values(HUB_ACTION_DEFINITIONS)]
+    // steuerprofil v1 § 2: the tax values are law and need only the sign-in — no finance right at all.
+    const offen = new Set(["cai.finance.43.tax_values"]);
+    const definitionen = [...Object.values(K14_ACTION_DEFINITIONS), ...Object.values(HUB_ACTION_DEFINITIONS)];
+    for (const id of offen) expect(Object.values(definitionen.find((definition) => definition.action_id === id)!.operations).every((operation) => operation.permission_policy.any_of.length === 0)).toBe(true);
+    const operationen = definitionen.filter((definition) => !offen.has(definition.action_id))
       .flatMap((definition) => Object.values(definition.operations));
     expect(operationen.length).toBeGreaterThan(20);
     for (const operation of operationen) {

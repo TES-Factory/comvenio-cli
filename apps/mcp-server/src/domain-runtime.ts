@@ -708,6 +708,9 @@ function confirmationWidgetResult(input: {
     }
   }
   const copy = actionCopy(input.definition, [input.operation.operation]);
+  // A domain preview may bring its own sentence: what exactly the person confirms (steuerprofil:
+  // year, profile, regime, input tax). The projector still refuses unmasked raw values in it.
+  const ownSummary = typeof input.preview.safe_summary === "string" ? input.preview.safe_summary.trim() : "";
   const challenge = {
     preview: {
       preview_id: input.preview.preview_id,
@@ -721,7 +724,9 @@ function confirmationWidgetResult(input: {
         label: copy.title,
       },
       impact: impactFor(input.definition, input.operation),
-      safe_summary: `${copy.title} wird erst nach deiner Bestätigung ausgeführt.`,
+      safe_summary: ownSummary.length > 0 && ownSummary.length <= 1_000
+        ? ownSummary
+        : `${copy.title} wird erst nach deiner Bestätigung ausgeführt.`,
       masked_fields: [],
       expires_at: input.preview.expires_at,
     },
