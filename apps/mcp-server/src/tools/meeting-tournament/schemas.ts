@@ -112,6 +112,11 @@ const turnierSettings = z.object({
   ranking: z.array(z.enum(["points", "wins", "diff", "matches_won"])).min(1).max(4).optional(),
   penalty_rule_break: z.number().int().min(1).max(10).optional(),
   penalty_tense: z.number().int().min(1).max(10).optional(),
+  // Penalty rules per tournament (contract watten-penalty-rules v1); fixed once the tournament runs.
+  tense_bid_rule: z.enum(["game_lost", "penalty"]).optional(),
+  overbid_rule: z.enum(["reject", "game_lost", "penalty"]).optional(),
+  tense_penalty_hand: z.enum(["played", "void"]).optional(),
+  overbid_game_value: z.enum(["bid", "before_bid"]).optional(),
   prizes: z.array(z.number().int().min(0).max(1_000_000)).max(20).optional(),
   entry_fee: z.number().int().min(0).max(100_000).nullable().optional(),
 }).strict();
@@ -122,6 +127,13 @@ const turnierEntry = z.object({
 }).strict();
 const turnierSide = z.object({ wins: z.number().int().min(0).max(9), points: z.number().int().min(0).max(300) }).strict();
 const turnierTournament = { tournament_id: uuid } as const;
+// One scoresheet entry. kind "violation" reports a rule break: side is the side that broke the
+// rule, the service books the tournament's consequence for the opponent (watten-penalty-rules v1).
+const sheetEntryInput = {
+  scoresheet_id: uuid, side: z.enum(["home", "away"]), points: z.number().int().min(-30).max(30).optional(),
+  kind: z.enum(["game", "penalty", "correction", "violation"]).default("game"), note: z.string().trim().max(200).optional(),
+  rule: z.enum(["tense_bid", "overbid"]).optional(), value_before: z.number().int().min(2).max(30).optional(),
+} as const;
 // Outputs of the v2 core: typed and stripped (ratchet BUG da6abb50). A critical operation
 // answers first with the confirmation preview of AgendaActionPolicy, so every output also
 // carries its typed form.
@@ -132,7 +144,8 @@ const oSide = z.object({ wins: oInt, points: oInt }).strip();
 const oResult = z.object({ home: oSide, away: oSide.nullable() }).strip();
 const oSettings = z.object({
   round_count: oInt, games_per_match: oInt, target_points: oInt, tense_at: oInt, draw: oStr, bye_result: oSide.nullable(),
-  ranking: z.array(oStr).max(10), penalty_rule_break: oInt, penalty_tense: oInt, prizes: z.array(oInt).max(20), entry_fee: oInt.nullable(),
+  ranking: z.array(oStr).max(10), penalty_rule_break: oInt, penalty_tense: oInt,
+  tense_bid_rule: oStr, overbid_rule: oStr, tense_penalty_hand: oStr, overbid_game_value: oStr, prizes: z.array(oInt).max(20), entry_fee: oInt.nullable(),
 }).partial().strip();
 const oEntry = z.object({
   id: uuid, start_no: oInt, name: oStr, kind: oStr, status: oStr,
@@ -173,8 +186,9 @@ const oSheet = {
   id: uuid, game_id: uuid.nullable(), partie_no: oInt, home_label: oStr, away_label: oStr, target_points: oInt, tense_at: oInt, status: oStr,
   winner: oStr.nullable(), score: z.object({ home: oInt, away: oInt }).strip(), tense: z.object({ home: z.boolean(), away: z.boolean() }).strip(),
   needed: z.object({ home: oInt, away: oInt }).strip(), finished: z.boolean(),
-  entries: z.array(z.object({ seq: oInt, side: oStr, points: oInt, kind: oStr, note: oStr.nullable() }).partial().strip()).max(500),
+  entries: z.array(z.object({ seq: oInt, side: oStr, points: oInt, kind: oStr, note: oStr.nullable(), rule: oStr.nullable() }).partial().strip()).max(500),
   game_result: oResult.nullable(), game_status: oStr,
+  violation: z.object({ rule: oStr, booked_side: oStr, booked_kind: oStr, booked_points: oInt, hand: oStr.nullable() }).partial().strip().nullable(),
 } as const;
 const oSheetObject = z.object(oSheet).partial().strip();
 const oPodium = z.object({ rank: oInt, name: oStr.nullable(), points: oInt, wins: oInt, prize: oInt.nullable() }).partial().strip();
@@ -294,7 +308,7 @@ const turnierSchemas = {
     grouped("release", { game_id: uuid }),
     grouped("set", { game_id: uuid, home: turnierSide, away: turnierSide }),
     grouped("sheet_create", { game_id: uuid, partie_no: z.number().int().min(1).max(9).optional() }),
-    grouped("sheet_entry", { scoresheet_id: uuid, side: z.enum(["home", "away"]), points: z.number().int().min(-30).max(30), kind: z.enum(["game", "penalty", "correction"]).default("game"), note: z.string().trim().max(200).optional() }),
+    grouped("sheet_entry", { ...sheetEntryInput }),
     grouped("sheet_list", { game_id: uuid }),
   ])),
   "cai.turnier.10.scoresheet": tcontract(turnierOutputs["cai.turnier.10.scoresheet"], union([
@@ -303,7 +317,7 @@ const turnierSchemas = {
       away_label: z.string().trim().max(200).optional(), target_points: z.number().int().min(5).max(30).optional(), tense_at: z.number().int().min(1).max(29).optional(),
     }),
     grouped("show", { scoresheet_id: uuid }),
-    grouped("entry", { scoresheet_id: uuid, side: z.enum(["home", "away"]), points: z.number().int().min(-30).max(30), kind: z.enum(["game", "penalty", "correction"]).default("game"), note: z.string().trim().max(200).optional() }),
+    grouped("entry", { ...sheetEntryInput }),
     grouped("list", { game_id: uuid }),
   ])),
 } as const;

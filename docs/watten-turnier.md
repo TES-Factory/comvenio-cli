@@ -73,9 +73,21 @@ Die Einstellung `draw` legt fest, wie jeder Durchgang gelost wird:
 2. Jedes Spiel eintragen: `operation: entry` mit `side` (`home`/`away`) und `points`, zum Beispiel 2,
    oder 3 und 4 nach einer Erhöhung. Strafen trägt man mit `kind: penalty` ein, Fehler mit
    `kind: correction`, etwa `points: -2`.
-3. Ab `tense_at` zeigt der Zettel „gespannt“. Ein Eintrag über das Ziel hinaus wird als Überreizen
-   abgelehnt.
-4. Sind alle Partien der Begegnung entschieden, steht das Ergebnis als eingetragen bereit. Die
+3. Ab `tense_at` zeigt der Zettel „gespannt“. Ein Spiel zählt höchstens so viel, wie die bietende
+   Seite noch braucht; ein höherer Wert wird abgelehnt.
+4. Regelverstöße meldet man mit `kind: violation`, `rule` und `side` = die Seite, die verstoßen hat.
+   Was gebucht wird, legt das Turnier fest (Einstellungen, nur vor dem Start änderbar):
+   - `rule: tense_bid` (gespannt geboten): `tense_bid_rule` `game_lost` (Standard; der Gegner bekommt
+     das Spiel, `points` = Wert, um den gespielt wurde) oder `penalty` (der Gegner bekommt
+     `penalty_tense` Punkte; `tense_penalty_hand` sagt, ob die Hand noch gespielt wird: `played`
+     oder `void`).
+   - `rule: overbid` (Überreizen, `points` = gebotener Wert): `overbid_rule` `reject` (Standard; kein
+     Verstoß, der Zettel nimmt nur den Bedarf an), `game_lost` (der Gegner bekommt den gebotenen Wert
+     oder mit `overbid_game_value: before_bid` den Wert vor dem Bieten, `value_before`) oder
+     `penalty` (der Gegner bekommt `penalty_rule_break` Punkte).
+
+   Die Antwort nennt unter `violation`, was gebucht wurde.
+5. Sind alle Partien der Begegnung entschieden, steht das Ergebnis als eingetragen bereit. Die
    Leitung bestätigt es mit `cai.turnier.08.result`.
 
 Ein Zettel ohne `game_id` ist eine freie Partie, etwa am Stammtisch.
