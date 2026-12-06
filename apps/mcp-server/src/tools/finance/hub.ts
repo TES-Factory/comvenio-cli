@@ -243,7 +243,8 @@ const taxProfileFields = {
   legal_form: legalForm,
   nonprofit: z.boolean(),
   vat_regime: vatRegime,
-  // REGULAR and not after the year: tax_profile_opt_out_invalid.
+  // REGULAR and not after the year: tax_profile_opt_out_invalid. The same range as the answer
+  // (any year the service holds); a year before 1900 the check refuses with that code.
   small_business_opt_out_since: z.number().int().nullable().optional(),
   input_tax: inputTax,
   // 1–9999 with PARTIAL, else null: tax_profile_share_invalid.
@@ -252,8 +253,9 @@ const taxProfileFields = {
   profit_method: profitMethod,
   // The service's own bound (pydantic max_length 32).
   tax_number: z.string().max(32).nullable().optional(),
-  // The pattern alone decides, a too long value included: tax_profile_vat_id_invalid.
-  vat_id: z.string().max(1000).nullable().optional(),
+  // The pattern alone decides, a too long value included: tax_profile_vat_id_invalid — locally
+  // too, by the check, so the schema sets no bound that would refuse without the code.
+  vat_id: z.string().nullable().optional(),
 } as const;
 const TAX_PROFILE_FIELDS = Object.keys(taxProfileFields);
 // The optional fields of § 1. PUT replaces the whole profile, so `set` reads the stored profile
@@ -261,6 +263,27 @@ const TAX_PROFILE_FIELDS = Object.keys(taxProfileFields);
 // clears a field.
 const OPTIONAL_TAX_FIELDS = ["small_business_opt_out_since", "input_tax_share_bp", "tax_number", "vat_id"] as const;
 const MASKED_TAX_FIELDS = new Set<string>(["tax_number", "vat_id"]);
+// What the connector itself refuses before any call, each with the code of its rule (second
+// reading 6086287a, findings 5, 8, 11): a value in the mask format of the answer (copied from
+// `show`, it would replace the full number), an empty or blank one, a VAT id beyond any pattern,
+// a waiver year before 1900. tax_profile_tax_number_invalid is the connector's own code.
+const MASK_FORMAT = /^\.\.\./u;
+function taxProfileCheck(input: JsonObject, context: RequestContext): void {
+  const refuse = (detail: string, message: string): never => {
+    throw createConnectorError({ code: "VALIDATION_FAILED", message, detail, request_id: context.request_id, retryable: false });
+  };
+  const text = (key: string) => (typeof input[key] === "string" ? input[key] as string : null);
+  const taxNumber = text("tax_number");
+  if (taxNumber !== null && (taxNumber.trim() === "" || MASK_FORMAT.test(taxNumber))) {
+    refuse("tax_profile_tax_number_invalid", "tax_number ist leer oder in der gekürzten Anzeigeform („...“). Die vollständige Nummer aus den Unterlagen eintragen oder null zum Leeren.");
+  }
+  const vatId = text("vat_id");
+  if (vatId !== null && (vatId.trim() === "" || MASK_FORMAT.test(vatId) || vatId.length > 1000)) {
+    refuse("tax_profile_vat_id_invalid", "vat_id ist leer, in der gekürzten Anzeigeform („...“) oder passt nicht zum Muster. Die vollständige USt-IdNr. aus den Unterlagen eintragen oder null zum Leeren.");
+  }
+  const optOut = input.small_business_opt_out_since;
+  if (typeof optOut === "number" && optOut < 1900) refuse("tax_profile_opt_out_invalid", "small_business_opt_out_since muss ein Jahr ab 1900 sein.");
+}
 interface TaxProfileMerge { body: JsonObject; kept: string[]; inherited: { source_year: JsonValue; fields: string[]; values: JsonObject } | null }
 const taxProfileMerges = new WeakMap<JsonObject, TaxProfileMerge>();
 // Tax number and VAT id leave the connector only masked — the last four characters, as the
@@ -269,10 +292,17 @@ function maskTaxId(value: JsonValue | undefined): JsonValue {
   if (typeof value !== "string" || value === "") return null;
   return value.length > 4 ? `...${value.slice(-4)}` : "...";
 }
+// Only the fields of TaxProfileRead v1 leave the handler, so nothing else reaches the replay
+// store of `set` either (second reading 9: a v2 note or amount stays out).
+const TAX_PROFILE_READ_FIELDS = [
+  "club_id", "year", "legal_form", "nonprofit", "vat_regime", "small_business_opt_out_since", "input_tax", "input_tax_share_bp",
+  "filing_period", "profit_method", "tax_number", "vat_id", "stored", "source_year", "warnings", "updated_at",
+] as const;
 function maskTaxProfile(value: JsonValue): JsonValue {
   if (Array.isArray(value)) return value.map(maskTaxProfile);
   if (value === null || typeof value !== "object") return value;
-  return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, MASKED_TAX_FIELDS.has(key) ? maskTaxId(entry) : entry]));
+  return Object.fromEntries(TAX_PROFILE_READ_FIELDS.filter((key) => value[key] !== undefined)
+    .map((key) => [key, MASKED_TAX_FIELDS.has(key) ? maskTaxId(value[key]) : value[key]!]));
 }
 async function mergeStoredTaxProfile(input: JsonObject, context: RequestContext, client: ComvenioApiClient): Promise<void> {
   const stored = await readTaxProfile(client, context, int(input, "year"));
@@ -284,13 +314,19 @@ async function mergeStoredTaxProfile(input: JsonObject, context: RequestContext,
     if (input[key] !== undefined) continue;
     const value = stored?.[key];
     if (value === undefined || value === null) continue;
-    // A share without PARTIAL or a waiver without REGULAR would only bring the service's refusal.
-    if (key === "input_tax_share_bp" && input.input_tax !== "PARTIAL") continue;
-    if (key === "small_business_opt_out_since" && input.vat_regime !== "REGULAR") continue;
     // Only the profile stored for this very year counts; an inherited one of an earlier year
-    // carries nothing over silently — its values stand in the answer as a hint.
-    if (stored?.stored === true) { body[key] = value; kept.push(key); }
-    else { hint.push(key); values[key] = MASKED_TAX_FIELDS.has(key) ? maskTaxId(value) : value; }
+    // carries nothing over silently — every value it holds stands in the answer as a hint.
+    if (stored?.stored !== true) { hint.push(key); values[key] = MASKED_TAX_FIELDS.has(key) ? maskTaxId(value) : value; continue; }
+    // A stored share without PARTIAL or a stored waiver without REGULAR is not cleared silently
+    // (second reading 4): the caller names it as null, or the change is refused with its code.
+    if (key === "input_tax_share_bp" && input.input_tax !== "PARTIAL") {
+      throw createConnectorError({ code: "VALIDATION_FAILED", message: "Der gespeicherte Vorsteueranteil gilt nur bei input_tax PARTIAL. Zum Wechsel input_tax_share_bp ausdrücklich auf null setzen.", detail: "tax_profile_share_invalid", request_id: context.request_id, retryable: false });
+    }
+    if (key === "small_business_opt_out_since" && input.vat_regime !== "REGULAR") {
+      throw createConnectorError({ code: "VALIDATION_FAILED", message: "Das gespeicherte Verzichtsjahr gilt nur bei vat_regime REGULAR. Zum Wechsel small_business_opt_out_since ausdrücklich auf null setzen.", detail: "tax_profile_opt_out_invalid", request_id: context.request_id, retryable: false });
+    }
+    body[key] = value;
+    kept.push(key);
   }
   taxProfileMerges.set(input, { body, kept, inherited: hint.length ? { source_year: stored?.source_year ?? null, fields: hint, values } : null });
 }
@@ -635,7 +671,7 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     // settings and the tax sphere of a position. It does not recalculate: the answer warns
     // recalculate_needed while open entries of the year carry a VAT statement. It reads the
     // stored profile of the year first and keeps what the caller did not name.
-    { op: "set", method: "PUT", template: TAX_PROFILE, path: taxProfilePath, risk: "write", shape: { year: taxYear, ...taxProfileFields }, clubWide: true,
+    { op: "set", method: "PUT", template: TAX_PROFILE, path: taxProfilePath, risk: "write", shape: { year: taxYear, ...taxProfileFields }, clubWide: true, check: taxProfileCheck,
       preflight: { template: TAX_PROFILE, check: mergeStoredTaxProfile }, body: taxProfileBody, map: taxProfileAnswer },
     // Rewrites vat_cents and input_tax_cents of every open entry of the year with a VAT
     // statement, one version per changed entry. A critical write with preview and confirmation —
@@ -711,7 +747,7 @@ const masked = z.string().regex(/^\.\.\.[\s\S]{0,4}$/u);
 const share = z.number().int().min(0).max(10_000);
 const TAX_PROFILE_READ = z.object({
   club_id: uuid, year: taxYear, legal_form: enumCode, nonprofit: z.boolean(), vat_regime: enumCode,
-  small_business_opt_out_since: taxYear.nullable().optional(), input_tax: enumCode.nullable().optional(),
+  small_business_opt_out_since: z.number().int().nullable().optional(), input_tax: enumCode.nullable().optional(),
   input_tax_share_bp: share.nullable().optional(), filing_period: enumCode, profit_method: enumCode,
   tax_number: masked.nullable().optional(), vat_id: masked.nullable().optional(),
   stored: z.boolean(), source_year: taxYear, warnings: z.array(code(64)).max(20), updated_at: isoTime.nullable().optional(),
@@ -736,7 +772,7 @@ const TAX_PROFILE_OUTPUT = z.union([
     preview: z.object({
       preview_id: uuid, confirmation_token: z.string().min(32).max(512), action_id: z.literal("cai.finance.42.tax_profile"), operation: z.literal("recalculate"),
       subject: z.string().max(64), summary: z.literal("tax-profile: recalculate"), effects: z.array(TAX_RECALCULATION_EFFECT).max(10),
-      safe_summary: z.string().min(1).max(1000), expires_at: isoTime,
+      safe_summary: z.string().min(1).max(1000), affected_known: z.literal(false).optional(), expires_at: isoTime,
     }).strip(),
   }).strip(),
   z.object({ recalculated: count, unchanged: count, locked_skipped: count }).strip(),

@@ -723,7 +723,10 @@ function confirmationWidgetResult(input: {
         id: null,
         label: copy.title,
       },
-      impact: impactFor(input.definition, input.operation),
+      // A preview that cannot know the count says so instead of a fixed 1 (steuerprofil recalculate).
+      impact: input.preview.affected_known === false
+        ? { creates: 0, updates: 0, deletes: 0, publishes: 0, imports: 0, exports: 0, affected_total: 0, affected_known: false as const, summary: "Eine kritische Comvenio-Wirkung wird ausgeführt. Anzahl erst nach Ausführung bekannt." }
+        : impactFor(input.definition, input.operation),
       safe_summary: ownSummary.length > 0 && ownSummary.length <= 1_000
         ? ownSummary
         : `${copy.title} wird erst nach deiner Bestätigung ausgeführt.`,
@@ -1019,8 +1022,9 @@ function executionError(
   publicOrigin: string,
   error: unknown,
   effect: "read" | "write",
+  actionId?: string,
 ): CallToolResult {
-  return publicToolError(context, publicOrigin, error, effect);
+  return publicToolError(context, publicOrigin, error, effect, actionId);
 }
 
 function asToolSet(value: unknown): DomainToolSet {
@@ -1611,6 +1615,7 @@ export function registerFullDomainRuntime(input: {
               input.public_origin,
               error,
               operation?.risk_class === "read" ? "read" : "write",
+              canonicalDefinition.action_id,
             );
           }
         });

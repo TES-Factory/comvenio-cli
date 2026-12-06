@@ -72,8 +72,9 @@ export const FINANCE_DETAIL_CODES: ReadonlySet<string> = new Set([
   "year_range_invalid",
   // Contract steuerprofil v1 §§ 1–5 (finance-service PR #135): tax profile, VAT per entry and
   // the VAT default of a position. entry_reversal_fixed stands above. tax_profile_missing is a
-  // 404 and stays a NOT_FOUND for the customer; the code is listed for a later 404 detail.
-  "tax_profile_missing", "tax_profile_opt_out_invalid", "tax_profile_regime_input_tax",
+  // 404: public-tool-error passes it only for cai.finance.42.tax_profile.
+  // tax_profile_tax_number_invalid is the connector's own: a masked or blank tax number.
+  "tax_profile_missing", "tax_profile_opt_out_invalid", "tax_profile_regime_input_tax", "tax_profile_tax_number_invalid",
   "tax_profile_share_invalid", "tax_profile_vat_id_invalid", "tax_profile_year_closed",
   "vat_rate_not_allowed", "vat_rate_required", "vat_rate_unknown", "vat_treatment_invalid",
 ]);

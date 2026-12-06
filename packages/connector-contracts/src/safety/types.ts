@@ -18,6 +18,8 @@ export interface ActionImpact {
   imports: number;
   exports: number;
   affected_total: number;
+  /** false: the count is known only after the run; affected_total is then 0 and not shown. */
+  affected_known?: false;
   summary: string;
 }
 

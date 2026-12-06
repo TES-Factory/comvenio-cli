@@ -156,7 +156,7 @@ export class FinanceToolSet {
       if (isConnectorError(cause) && cause.code === "NOT_FOUND") {
         // One reason of a 404 names nothing foreign: the club of the sign-in has no tax profile
         // (steuerprofil v1 § 1, finding 7). Every other 404 keeps saying nothing.
-        if (detailCode(cause.detail) === TAX_PROFILE_MISSING) throw createConnectorError({ code: "NOT_FOUND", message: "Der Verein hat noch kein Steuerprofil, auch keines aus einem Vorjahr.", detail: TAX_PROFILE_MISSING, request_id: context.request_id, retryable: false });
+        if (definition.action_id === "cai.finance.42.tax_profile" && detailCode(cause.detail) === TAX_PROFILE_MISSING) throw createConnectorError({ code: "NOT_FOUND", message: "Der Verein hat noch kein Steuerprofil, auch keines aus einem Vorjahr.", detail: TAX_PROFILE_MISSING, request_id: context.request_id, retryable: false });
         throw error(context, "NOT_FOUND", "Der angeforderte Finanz-Datensatz wurde nicht gefunden.");
       }
       throw cause;
