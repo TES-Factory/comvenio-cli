@@ -26,8 +26,8 @@ describe("watten-penalty-rules v1", () => {
 
   test("the four rule settings are accepted when creating and kept in the output", () => {
     const settings = { tense_bid_rule: "penalty", overbid_rule: "game_lost", tense_penalty_hand: "void", overbid_game_value: "before_bid" };
-    expect(tournament.input.safeParse({ club_id, operation: "create", title: "Probe", settings }).success).toBe(true);
-    expect(tournament.input.safeParse({ club_id, operation: "create", title: "Probe", settings: { overbid_rule: "maybe" } }).success).toBe(false);
+    expect(tournament.input.safeParse({ club_id, operation: "create", title: "Probe", preset: "preiswatten", settings }).success).toBe(true);
+    expect(tournament.input.safeParse({ club_id, operation: "create", title: "Probe", preset: "preiswatten", settings: { overbid_rule: "maybe" } }).success).toBe(false);
   });
 
   test("the answer keeps what was booked and the rule of each entry", () => {
