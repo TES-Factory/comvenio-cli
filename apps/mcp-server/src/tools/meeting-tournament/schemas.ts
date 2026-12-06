@@ -142,6 +142,15 @@ const tennisSettings = z.object({
     ranking: z.union([z.literal("tennis_standard"), z.array(z.enum(["wins", "sets_diff", "sets_ratio", "games_diff", "games_ratio", "head_to_head"])).min(1).max(6)]).optional(),
     allocation: z.enum(["snake", "rows", "random", "manual"]).optional(), placement: z.enum(["shared", "per_group", "overall"]).optional(),
   }).strict().optional(),
+  // Schleiferl (tennis-core v5): single players, new pairs every round, ranking per person.
+  schleiferl: z.object({
+    rounds: z.number().int().min(1).max(12).optional(), play: z.enum(["doubles", "singles"]).optional(),
+    match: z.object({ mode: z.enum(["first_to", "fixed_games"]).optional(), games: z.number().int().min(3).max(12).optional() }).strict().optional(),
+    avoid_repeat: z.enum(["partner", "partner_and_opponent"]).optional(), mixed: z.enum(["off", "prefer", "required"]).optional(),
+    sit_out_score: z.enum(["none", "average", "win"]).optional(),
+    ranking: z.array(z.enum(["wins", "games_diff", "games_won", "points"])).min(1).max(4).optional(),
+    courts: z.number().int().min(1).max(64).nullable().optional(),
+  }).strict().optional(),
   walkover_score: z.array(z.tuple([z.number().int().min(0).max(7), z.number().int().min(0).max(7)])).min(1).max(3).nullable().optional(),
   prizes: z.array(z.number().int().min(0).max(1_000_000)).max(20).optional(),
   entry_fee: z.number().int().min(0).max(100_000).nullable().optional(),
@@ -149,7 +158,7 @@ const tennisSettings = z.object({
 const turnierAnySettings = z.union([turnierSettings, tennisSettings]);
 // Group A..P (groups.count up to 16); group rounds count before the knockout rounds.
 const groupName = z.string().regex(/^[A-P]$/u);
-const matchPhase = z.enum(["knockout", "group"]);
+const matchPhase = z.enum(["knockout", "group", "schleiferl"]);
 const matchRound = z.number().int().min(1).max(64);
 // Games and points 0..250: a long match tiebreak (100:98) passes (tennis-core v2 Ä9).
 const tennisPoints = z.number().int().min(0).max(250);
@@ -162,7 +171,9 @@ const tennisResultInput = {
   retired_at: z.object({ set_no: z.number().int().min(1).max(5).optional(), home: tennisPoints, away: tennisPoints }).strict().optional(),
 };
 // user_id: the person's account; it then acts for this entry (report a result, tennis-core v2 Ä13).
-const turnierMember = z.object({ name: z.string().trim().min(1).max(120), member_id: uuid.optional(), user_id: uuid.optional() }).strict();
+// gender only for mixed pairs (turnier-rahmen v3): f, m or d, optional.
+const turnierGender = z.enum(["f", "m", "d"]);
+const turnierMember = z.object({ name: z.string().trim().min(1).max(120), member_id: uuid.optional(), user_id: uuid.optional(), gender: turnierGender.optional() }).strict();
 const turnierEntry = z.object({
   name: z.string().trim().min(1).max(200), start_no: z.number().int().min(1).max(9999).optional(),
   // Without kind the service decides: Watten takes pair, tennis the kind of the competition (tennis-core v2).
@@ -196,13 +207,17 @@ const oSettings = z.object({
   scoring: z.object({ best_of: oInt, set_games: oInt, final_set: oStr, match_tiebreak_to: oInt, no_ad: z.boolean() }).partial().strip(),
   knockout: z.object({ third_place: z.boolean(), consolation: oStr, placement: oStr }).partial().strip(),
   groups: z.object({ count: oInt, advance: oInt, crossover: z.boolean(), ranking: z.union([oStr, z.array(oStr).max(6)]), allocation: oStr, placement: oStr }).partial().strip(),
+  schleiferl: z.object({
+    rounds: oInt, play: oStr, match: z.object({ mode: oStr, games: oInt }).partial().strip(), avoid_repeat: oStr, mixed: oStr,
+    sit_out_score: oStr, ranking: z.array(oStr).max(4), courts: oInt.nullable(),
+  }).partial().strip(),
   walkover_score: z.array(z.array(oInt).max(2)).max(5).nullable(),
   ranking: z.array(oStr).max(10), penalty_rule_break: oInt, penalty_tense: oInt,
   tense_bid_rule: oStr, overbid_rule: oStr, tense_penalty_hand: oStr, overbid_game_value: oStr, prizes: z.array(oInt).max(20), entry_fee: oInt.nullable(),
 }).partial().strip();
 const oEntry = z.object({
   id: uuid, start_no: oInt, name: oStr, kind: oStr, status: oStr,
-  members: z.array(z.object({ name: oStr, member_id: uuid.nullable().optional(), role: oStr.optional(), confirmed_at: oStr.optional() }).strip()).max(12),
+  members: z.array(z.object({ name: oStr, member_id: uuid.nullable().optional(), role: oStr.optional(), confirmed_at: oStr.optional(), gender: oStr.optional() }).strip()).max(12),
   competition_id: uuid.nullable(),
 }).partial().strip();
 const oCompetitionFields = {
@@ -274,13 +289,20 @@ const oRow = z.object({
   rank_to: oInt, prize: oInt.nullable(), competition_id: uuid, reached_round: oInt, out: z.boolean(),
   // Tennis groups (tennis-core v3): the table of a group before the end, the group with per_group.
   group: oStr, complete: z.boolean(), played: oInt, losses: oInt, sets_won: oInt, sets_lost: oInt, games_won: oInt, games_lost: oInt,
+  // Schleiferl (tennis-core v5): pauses, draws and the values after pause scoring (two decimals).
+  sat_out: oInt, draws: oInt,
+  score: z.object({ wins: z.number(), games_won: z.number(), games_lost: z.number(), games_diff: z.number(), points: z.number() }).partial().strip(),
   per_round: z.array(z.object({ round: oInt.nullable(), points: oInt, wins: oInt }).strip()).max(20),
 }).partial().strip();
 const tcontract = (output: Record<string, z.ZodType>, input: z.ZodType): K9ActionSchemaContract => ({ input, output: z.object({ ...output, ...oPreview }).partial().strip() });
 // Tennis match (tennis-core v1, sections 5 and 8).
 const oSet = z.object({ home: oInt, away: oInt, tiebreak: z.array(oInt).max(2), match_tiebreak: z.boolean(), completed: oStr }).partial().strip();
 const oMatchResult = z.object({ type: oStr, winner: oStr.nullable(), sets: z.array(oSet).max(5), retired_at: z.object({ set_no: oInt, home: oInt, away: oInt }).partial().strip() }).partial().strip();
-const oMatchRef = z.object({ entry_id: uuid.nullable(), name: oStr.nullable(), start_no: oInt.nullable(), placeholder: oStr }).partial().strip();
+// A schleiferl side lists its persons; its name is "Anna / Ben" (tennis-core v5).
+const oMatchRef = z.object({
+  entry_id: uuid.nullable(), name: oStr.nullable(), start_no: oInt.nullable(), placeholder: oStr,
+  players: z.array(z.object({ entry_id: uuid, name: oStr.nullable(), start_no: oInt.nullable() }).partial().strip()).max(2),
+}).partial().strip();
 const oMatchFields = {
   id: uuid, competition_id: uuid, bracket: oStr, phase: oStr, group: oStr.nullable(), round: oInt, slot: oInt, match_no: oInt.nullable(), label: oStr.nullable(), is_bye: z.boolean(),
   home: oMatchRef.nullable(), away: oMatchRef.nullable(), result: oMatchResult.nullable(),
@@ -351,9 +373,9 @@ const turnierSchemas = {
     grouped("create", {
       // Every tournament comes from a preset of its sport (contract turnier-rahmen v2).
       title: z.string().trim().min(1).max(200),
-      preset: z.enum(["preiswatten", "preiswatten_11", "watten_abend_6", "tennis_ko", "tennis_ko_classic", "tennis_kurz", "tennis_gruppen", "tennis_liga"]),
+      preset: z.enum(["preiswatten", "preiswatten_11", "watten_abend_6", "tennis_ko", "tennis_ko_classic", "tennis_kurz", "tennis_gruppen", "tennis_liga", "tennis_schleiferl"]),
       // Sport and format come from the preset; the service replaces what is sent here.
-      sport: z.enum(["watten", "tennis"]).optional(), format: z.enum(["rounds", "knockout", "groups", "groups_knockout"]).optional(), settings: turnierAnySettings.default({}),
+      sport: z.enum(["watten", "tennis"]).optional(), format: z.enum(["rounds", "knockout", "groups", "groups_knockout", "schleiferl"]).optional(), settings: turnierAnySettings.default({}),
       frame_settings: turnierFrameSettings.optional(),
       series_id: uuid.optional(), starts_at: dateTime.optional(), venue: z.string().trim().max(200).optional(), notes: z.string().max(4000).optional(), is_public: z.boolean().default(false),
     }),
@@ -405,7 +427,7 @@ const turnierSchemas = {
     grouped("remove_solo", { ...turnierTournament, solo_id: uuid }),
     grouped("register", {
       ...turnierTournament, as: z.enum(["team", "solo", "single"]), display_name: z.string().trim().min(1).max(120), team_name: z.string().trim().min(1).max(200).optional(),
-      competition_id: uuid.optional(), invitation_token: z.string().trim().min(20).max(200).optional(),
+      competition_id: uuid.optional(), invitation_token: z.string().trim().min(20).max(200).optional(), gender: turnierGender.optional(),
     }),
     grouped("mine", turnierTournament), grouped("invite", turnierTournament),
     grouped("accept", { token: z.string().trim().min(20).max(200), display_name: z.string().trim().min(1).max(120) }),

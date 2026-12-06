@@ -199,3 +199,48 @@ describe("tennis-core v3: groups", () => {
     expect(reason("VALIDATION_FAILED", "settings_invalid (t2_setting: groups.ranking)")).toBe("Die Einstellung groups.ranking ist ungültig.");
   });
 });
+
+describe("tennis-core v5: schleiferl, turnier-rahmen v3: gender", () => {
+  const context = { request_id: T, surface: "cli", provider: null, subject_id: E, oauth_grant_id: M, club_id, department_id: null, scopes: ["club.read"],
+    capability_version: null, locale: "de-DE", timezone: "Europe/Berlin" } as RequestContext;
+  const reason = (code: "CONFLICT" | "VALIDATION_FAILED", detail: string) => (publicToolError(context, "https://mcp.comvenio.app",
+    createConnectorError({ code, message: "intern", request_id: T, retryable: false, detail }), "write").structuredContent as { detail?: string }).detail ?? null;
+  const entries = K9_ACTION_SCHEMAS["cai.turnier.04.entries"];
+  const registration = K9_ACTION_SCHEMAS["cai.turnier.11.registration"];
+
+  test("schleiferl preset, format and settings", () => {
+    const create = { club_id, operation: "create", title: "Schleiferl", preset: "tennis_schleiferl" };
+    expect(tournament.input.safeParse(create).success).toBe(true);
+    const full = { schleiferl: { rounds: 5, play: "doubles", match: { mode: "fixed_games", games: 8 }, avoid_repeat: "partner_and_opponent", mixed: "required", sit_out_score: "win", ranking: ["points", "wins"], courts: 3 } };
+    expect(tournament.input.safeParse({ ...create, settings: full }).success).toBe(true);
+    for (const bad of [{ rounds: 13 }, { match: { games: 2 } }, { mixed: "sometimes" }, { ranking: ["goals"] }, { courts: 0 }]) {
+      expect(tournament.input.safeParse({ ...create, settings: { schleiferl: bad } }).success).toBe(false);
+    }
+    const shown = tournament.output.parse({ id: T, settings: full }) as { settings: { schleiferl: Record<string, unknown> } };
+    expect(shown.settings.schleiferl).toMatchObject({ rounds: 5, courts: 3, match: { mode: "fixed_games", games: 8 } });
+    expect(matches.input.safeParse({ club_id, operation: "list", tournament_id: T, phase: "schleiferl", round: 3 }).success).toBe(true);
+  });
+
+  test("gender on entries and the single registration", () => {
+    expect(entries.input.safeParse({ club_id, operation: "add", tournament_id: T, entries: [{ name: "Anna", kind: "single", members: [{ name: "Anna", gender: "f" }] }] }).success).toBe(true);
+    expect(entries.input.safeParse({ club_id, operation: "add", tournament_id: T, entries: [{ name: "Anna", members: [{ name: "Anna", gender: "w" }] }] }).success).toBe(false);
+    expect(registration.input.safeParse({ club_id, operation: "register", tournament_id: T, as: "single", display_name: "Ben", gender: "m" }).success).toBe(true);
+  });
+
+  test("outputs keep the persons of a side and the schleiferl ranking", () => {
+    const side = { entry_id: null, name: "Anna / Ben", players: [{ entry_id: E, name: "Anna", start_no: 1 }, { entry_id: M, name: "Ben", start_no: 2 }] };
+    const shown = matches.output.parse({ tournament_id: T, matches: [{ id: M, phase: "schleiferl", label: "Runde 2", home: side, away: side }] }) as { matches: { home: { players: unknown[] } }[] };
+    expect(shown.matches[0]!.home.players).toHaveLength(2);
+    const evaluate = K9_ACTION_SCHEMAS["cai.turnier.09.evaluate"];
+    const row = { entry_id: E, name: "Anna", rank: 3, rank_to: 4, played: 3, sat_out: 1, wins: 2, draws: 0, losses: 1, games_won: 16, games_lost: 12, points: 4,
+      score: { wins: 2.67, games_won: 21.33, games_lost: 16, games_diff: 5.33, points: 5.33 } };
+    expect((evaluate.output.parse({ rows: [row] }) as { rows: Record<string, unknown>[] }).rows[0]).toMatchObject({ sat_out: 1, score: { wins: 2.67 } });
+  });
+
+  test("schleiferl and gender sentences", () => {
+    expect(reason("CONFLICT", "rounds_complete (rounds: 4)")).toBe("Alle 4 Runden sind ausgelost; jetzt abschließen (operation: finish).");
+    expect(reason("CONFLICT", "rounds_open (current: 2, rounds: 4)")).toBe("Es sind erst 2 von 4 Runden ausgelost; zuerst die nächste Runde (operation: next_round).");
+    expect(reason("VALIDATION_FAILED", "entry_invalid (t2_reason: gender)")).toBe("Das Geschlecht ist f, m oder d (nur für Mixed, freiwillig).");
+    expect(reason("VALIDATION_FAILED", "settings_invalid (t2_setting: schleiferl.courts)")).toBe("Die Einstellung schleiferl.courts ist ungültig.");
+  });
+});

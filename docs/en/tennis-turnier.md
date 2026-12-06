@@ -2,17 +2,17 @@
 id: tennis-turnier
 kategorie: thema
 domaenen: [tournament]
-stichwoerter: [tennis, knockout, seeding, bye, club championship, set, tiebreak, retirement, group, league, round robin]
+stichwoerter: [tennis, knockout, seeding, bye, club championship, set, tiebreak, retirement, group, league, round robin, schleiferl, mixed, rotating partners]
 ---
 
-# Tennis tournament (knockout, groups, league)
+# Tennis tournament (knockout, groups, league, schleiferl)
 
 ## Purpose
 
 With the `cai.turnier.*` actions a club runs a knockout tennis tournament, such as a club
 championship: singles or doubles, a seed list, byes, a match for third place and, if wanted,
-placement matches for places 5 to 8. Instead of a plain knockout, a league (each against each) or
-groups followed by a knockout work too. Players report their own result, the other side confirms; the
+placement matches for places 5 to 8. Instead of a plain knockout, a league (each against each),
+groups followed by a knockout or a schleiferl with new pairs every round work too. Players report their own result, the other side confirms; the
 management decides a dispute. The bracket with placeholders such as "Sieger Spiel 5" (winner of
 match 5) is visible to everyone.
 
@@ -32,7 +32,8 @@ match 5) is visible to everyone.
 1. Look at the presets: `comvenio action call cai.turnier.01.presets`. For tennis there are
    `tennis_ko` (match tiebreak as third set), `tennis_ko_classic` (full third set),
    `tennis_kurz` (short sets to 4), `tennis_gruppen` (two groups, the best two of each into a
-   knockout) and `tennis_liga` (one group, each against each).
+   knockout), `tennis_liga` (one group, each against each) and `tennis_schleiferl` (doubles, rotating
+   partners, 4 rounds).
 2. Create it: `cai.turnier.03.tournament` with `operation: create` and `preset`. `settings` changes
    single values; a group such as `scoring` is merged field by field, the preset's other values stay.
 3. Add the players: `cai.turnier.04.entries` with `operation: add` and `kind: single`. To let a
@@ -89,6 +90,22 @@ match is open). What the management confirms or sets is final.
 - Final placement without knockout (`placement`): `shared` (group winners share the first places),
   `per_group` (each group on its own) or `overall` (one ranking by group place and record). After a
   knockout, those out in the groups follow behind every knockout place.
+
+### Schleiferl
+
+- Everyone registers alone (`kind: single`). Each round draws new partners and opponents; repeated
+  partners are avoided (`avoid_repeat: partner_and_opponent` also avoids repeated opponents).
+- Settings under `settings.schleiferl`: `rounds` (1 to 12), `play` (`doubles` or `singles`), `match`
+  (`first_to` `games` games or `fixed_games` with exactly `games` games, a draw is possible then),
+  `courts` (how many courts; whoever gets none sits out), `mixed` (`prefer` or `required`, needs
+  `members[].gender` with `f`, `m` or `d`).
+- Round 1 is drawn at the start, every further round with `cai.turnier.05.control`, `operation:
+  next_round`, once every match of the round is confirmed. Pauses go round in turn.
+- Result: one set, e.g. `{"winner": "home", "sets": [{"home": 6, "away": 3}]}`. Any person of a side
+  may report, any of the other side confirms.
+- Ranking per person by `ranking` (default wins, game difference, games won). A pause counts by
+  `sit_out_score` (default `average`: the own average). A full tie shares the place.
+- Late arrivals and those who stop are taken into account from the next round (`cai.turnier.04.entries`).
 
 ## Examples
 

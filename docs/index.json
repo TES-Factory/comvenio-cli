@@ -1169,8 +1169,8 @@
       "id": "tennis-turnier",
       "kategorie": "thema",
       "title": {
-        "de": "Tennis-Turnier (K.-o., Gruppen, Liga)",
-        "en": "Tennis tournament (knockout, groups, league)"
+        "de": "Tennis-Turnier (K.-o., Gruppen, Liga, Schleiferl)",
+        "en": "Tennis tournament (knockout, groups, league, schleiferl)"
       },
       "stichwoerter": {
         "de": [
@@ -1185,7 +1185,10 @@
           "aufgabe",
           "gruppe",
           "liga",
-          "jeder gegen jeden"
+          "jeder gegen jeden",
+          "schleiferl",
+          "mixed",
+          "partner wechseln"
         ],
         "en": [
           "tennis",
@@ -1198,7 +1201,10 @@
           "retirement",
           "group",
           "league",
-          "round robin"
+          "round robin",
+          "schleiferl",
+          "mixed",
+          "rotating partners"
         ]
       },
       "domaenen": [
