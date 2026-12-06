@@ -492,8 +492,9 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     // Ein Storno ist eine neue, festgeschriebene Gegenbuchung — nicht umkehrbar.
     { op: "reverse", method: "POST", template: "/entries/{entry_id}/reverse", path: (i) => `/entries/${str(i, "entry_id")}/reverse`, risk: "critical", shape: { entry_id: uuid, data }, body: payload, preflight: entryOwn },
     { op: "receipt", method: "PUT", template: "/entries/{entry_id}/receipt", path: (i) => `/entries/${str(i, "entry_id")}/receipt`, risk: "write", shape: { entry_id: uuid, data }, body: payload, preflight: entryOwn,
-      // A 307/308 would send the PUT a second time (Gegenlesen 649702f4, 3).
-      noRedirect: true },
+      // A 307/308 would send the PUT a second time (Gegenlesen 649702f4, 3); once sent, the key
+      // keeps the write, so a repeated call never sends it again (Gegenlesen e440dfc4, 3).
+      keepsKeyAfterSend: true, noRedirect: true },
     { op: "versions", method: "GET", template: "/entries/{entry_id}/versions", path: (i) => `/entries/${str(i, "entry_id")}/versions`, risk: "read", shape: { entry_id: uuid }, preflight: entryOwn },
     // buchhaltung-16-02: the receipt of an entry as a file.
     // belegerfassung-01/-03: the receipt inbox of the club — create a receipt
