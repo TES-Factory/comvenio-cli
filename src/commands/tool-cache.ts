@@ -6,15 +6,19 @@ import { stateHome } from "../auth.ts";
 import { profileSuffix } from "../profile.ts";
 
 /**
- * What `action call` needs from the tool list: is the action listed, and is it read-only
- * (a read-only action gets no idempotency key). Fetching the full list before every call
- * took about two thirds of a call's time (tools/list ~7 s, tools/call ~4 s on DEV,
- * Turnier-Testserie 2026-12-05), so the two facts are kept for a short time.
+ * A hint for `action call`: is an action read-only (a read-only action gets no idempotency key)?
  *
- * Only names and the read-only flag are stored, bound to the connector endpoint and a hash
- * of the access token: a new sign-in, another profile or another connector never reuses
- * them. The connector still checks every call itself; a stale entry is dropped when a call
- * fails (`forget`).
+ * `action call` never lists the tools: the connector checks the one called action itself (scope,
+ * release, the member's rights) and answers "Tool … not found" for one it does not offer. Listing
+ * before a call made the connector build its whole catalog, club-agent lookups and their rights
+ * checks included, for every new sign-in; many parallel sign-ins slowed every call down
+ * (tournament load test 2026-12-06: rights checks 1-3 s each).
+ *
+ * The hints are written by the commands that list anyway (`action list`, `action show`). Without a
+ * hint a call sends an idempotency key, which the connector ignores for a read.
+ *
+ * Only names and the read-only flag are stored, bound to the connector endpoint and a hash of the
+ * access token: a new sign-in, another profile or another connector never reuses them.
  */
 export type ToolHint = { name: string; read_only: boolean };
 type CacheFile = { endpoint: string; token: string; at: number; tools: ToolHint[] };
@@ -27,9 +31,8 @@ export function toolCacheFile(): string {
 
 /**
  * What the cache is keyed on. A machine grant fetches a fresh access token in every process,
- * so a key on the token never hit and every call listed all tools again (about 1 MB, scenario W
- * 2026-12-05). The grant is the stable identity: key on its client id. The cache holds tool hints
- * only, and a failed call still forgets it and lists again.
+ * so a key on the token never hit (scenario W 2026-12-05). The grant is the stable identity: key
+ * on its client id.
  */
 export function toolCacheIdentity(state: { connectorToken: string; machineGrant?: true; oauth?: { clientId?: string } }): string {
   return state.machineGrant ? `machine-grant:${state.oauth?.clientId ?? ""}` : state.connectorToken;
@@ -39,7 +42,6 @@ function tokenHash(token: string): string {
   return createHash("sha256").update(token).digest("hex").slice(0, 32);
 }
 
-type Lister = { listTools(): Promise<Array<{ name: string; annotations?: unknown }>> };
 type Options = { endpoint: string; token: string; file?: string; now?: () => number; ttlMs?: number };
 
 async function readCache(file: string): Promise<CacheFile | null> {
@@ -58,27 +60,30 @@ function hint(tool: { name: string; annotations?: unknown }): ToolHint {
   return { name: tool.name, read_only: annotations.readOnlyHint === true };
 }
 
-/** The hint for one tool: from the cache while fresh, else from a new tools/list. */
-export async function findTool(client: Lister, name: string, options: Options): Promise<{ tool: ToolHint | null; cached: boolean }> {
-  const file = options.file ?? toolCacheFile();
+/** The hint for one tool from a fresh cache; never asks the connector. */
+export async function peekTool(name: string, options: Options): Promise<ToolHint | null> {
+  const cache = await readCache(options.file ?? toolCacheFile());
   const now = (options.now ?? Date.now)();
-  const token = tokenHash(options.token);
-  const cache = await readCache(file);
-  if (cache && cache.endpoint === options.endpoint && cache.token === token && now - cache.at < (options.ttlMs ?? TOOL_CACHE_TTL_MS)) {
-    const tool = cache.tools.find((entry) => entry.name === name);
-    // A tool missing from a fresh cache may just have been published: ask again.
-    if (tool) return { tool, cached: true };
-  }
-  const tools = (await client.listTools()).map(hint);
-  try {
-    await writeFile(file, JSON.stringify({ endpoint: options.endpoint, token, at: now, tools } satisfies CacheFile), { mode: 0o600 });
-  } catch {
-    // Without a writable home the CLI just lists every time.
-  }
-  return { tool: tools.find((entry) => entry.name === name) ?? null, cached: false };
+  if (!cache || cache.endpoint !== options.endpoint || cache.token !== tokenHash(options.token)
+    || now - cache.at >= (options.ttlMs ?? TOOL_CACHE_TTL_MS)) return null;
+  return cache.tools.find((entry) => entry.name === name) ?? null;
 }
 
-/** Drop the cache after a failed call, so the next call lists again. */
+/** Keep the hints of a tool list a command fetched anyway. */
+export async function rememberTools(
+  tools: ReadonlyArray<{ name: string; annotations?: unknown }>,
+  options: Options,
+): Promise<void> {
+  const file = options.file ?? toolCacheFile();
+  const entry: CacheFile = { endpoint: options.endpoint, token: tokenHash(options.token), at: (options.now ?? Date.now)(), tools: tools.map(hint) };
+  try {
+    await writeFile(file, JSON.stringify(entry), { mode: 0o600 });
+  } catch {
+    // Without a writable home every call just sends an idempotency key.
+  }
+}
+
+/** Drop the hints, e.g. when the connector no longer offers a tool. */
 export async function forgetTools(file: string = toolCacheFile()): Promise<void> {
   try {
     await writeFile(file, "{}", { mode: 0o600 });
