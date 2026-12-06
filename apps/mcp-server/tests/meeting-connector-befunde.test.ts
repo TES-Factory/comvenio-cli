@@ -127,7 +127,7 @@ describe("meeting-flow v2", () => {
     expect(K9_ACTION_SCHEMAS[agendaAction].input.safeParse({ club_id: club, operation: "next", protocol_id: id }).success).toBe(false);
   });
 
-  test("the six fixed sentences pass as reason", () => {
+  test("the fixed meeting-flow sentences pass as reason", () => {
     for (const [code, sentence] of [
       ["CONFLICT", "Der TOP wurde inzwischen schon gewechselt. Bitte die Seite prüfen."],
       ["CONFLICT", "Der TOP kann nicht gewechselt werden, solange eine Abstimmung läuft."],
@@ -135,6 +135,8 @@ describe("meeting-flow v2", () => {
       ["VALIDATION_FAILED", "Der Sprecher nimmt an dieser Sitzung nicht teil."],
       ["PERMISSION_DENIED", "Du kannst nur deine eigenen Notizen ändern."],
       ["VALIDATION_FAILED", "Nachtragen geht nur für Sitzungen, die schon stattgefunden haben."],
+      ["CONFLICT", "Für diese Abstimmung sind schon Stimmen mit Namen erfasst; Handzeichen als Zahl gehen dann nicht mehr."],
+      ["CONFLICT", "Für diese Abstimmung sind schon Handzeichen als Zahl erfasst; Stimmen mit Namen gehen dann nicht mehr."],
     ] as const) {
       const result = publicToolError(context, "https://example.invalid", createConnectorError({ code, message: "intern", detail: sentence, request_id: "req-meeting", retryable: false }), "write", agendaAction);
       expect((result.content[0] as { text: string }).text).toContain(`Grund: ${sentence}`);

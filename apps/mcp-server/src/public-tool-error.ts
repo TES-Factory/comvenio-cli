@@ -421,6 +421,9 @@ const MEETING_SENTENCES: ReadonlySet<string> = new Set([
   "Der Sprecher nimmt an dieser Sitzung nicht teil.",
   "Du kannst nur deine eigenen Notizen ändern.",
   "Nachtragen geht nur für Sitzungen, die schon stattgefunden haben.",
+  // meeting-flow v2: a public vote counted by show of hands, not mixed with named votes.
+  "Für diese Abstimmung sind schon Stimmen mit Namen erfasst; Handzeichen als Zahl gehen dann nicht mehr.",
+  "Für diese Abstimmung sind schon Handzeichen als Zahl erfasst; Stimmen mit Namen gehen dann nicht mehr.",
 ]);
 
 function turnierDetail(detail: string): string | null {
