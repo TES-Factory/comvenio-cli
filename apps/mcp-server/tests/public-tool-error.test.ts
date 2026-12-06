@@ -299,6 +299,7 @@ Grund: ${detail}
     expect(reason("VALIDATION_FAILED", "registration_invalid (t2_reason: team_name)")).toBe("Der Teamname fehlt oder ist zu lang.");
     expect(reason("VALIDATION_FAILED", "pairings_invalid (t2_reason: solo_unknown)")).toBe("Ein Einzelspieler der Paarung ist nicht (mehr) offen; die offene Liste zeigt die Operation list.");
     // Frame of the tournament (contract turnier-rahmen v1): the cause, not the general prefix.
+    expect(reason("VALIDATION_FAILED", "preset_required")).toBe("Ein Turnier entsteht immer aus einer Vorlage (preset); die Vorlagen zeigt cai.turnier.01.presets.");
     expect(reason("CONFLICT", "competition_in_use")).toBe("Der Wettbewerb lässt sich nicht löschen: Er hat Teilnehmende oder ist der Hauptwettbewerb main.");
     expect(reason("CONFLICT", "competition_key_taken")).toBe("Ein Wettbewerb mit diesem Schlüssel (key) besteht in diesem Turnier schon.");
     expect(reason("VALIDATION_FAILED", "entry_kind_not_allowed")).toBe("Diese Art von Teilnehmenden (pair, team, single) passt nicht zum Wettbewerb.");

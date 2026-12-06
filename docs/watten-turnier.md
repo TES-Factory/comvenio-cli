@@ -31,6 +31,7 @@ Das Ergebnis der Begegnung entsteht dann von selbst, die Turnierleitung bestäti
 1. Voreinstellungen ansehen: `comvenio action call cai.turnier.01.presets`.
 2. Turnier anlegen, etwa mit der Voreinstellung `preiswatten` (3 Durchgänge, 4 Partien je
    Begegnung, Partie bis 15, gespannt ab 13): `cai.turnier.03.tournament` mit `operation: create`.
+   Jedes Turnier entsteht aus einer Vorlage (`preset`); `settings` ändert nur einzelne Werte.
 3. Teams eintragen, alle auf einmal: `cai.turnier.04.entries` mit `operation: add` und einer Liste
    `entries`. Ohne `start_no` vergibt die App die nächste freie Startnummer.
 

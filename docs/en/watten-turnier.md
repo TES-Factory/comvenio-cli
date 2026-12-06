@@ -28,6 +28,7 @@ Optionally a table records every game digitally (scoresheet), and the match resu
 1. Look at the presets: `cai.turnier.01.presets`.
 2. Create the tournament, for example with the preset `preiswatten` (3 rounds, 4 games per match,
    games to 15, tense from 13): `cai.turnier.03.tournament` with `operation: create`.
+   Every tournament comes from a preset (`preset`); `settings` only changes single values.
 3. Add all teams at once: `cai.turnier.04.entries` with `operation: add` and a list `entries`.
    Without `start_no` the next free start number is used.
 
