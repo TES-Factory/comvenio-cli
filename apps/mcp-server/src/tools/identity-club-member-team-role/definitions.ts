@@ -27,6 +27,8 @@ const sourcePath: Record<K7Domain, string> = {
   chronicle: "src/commands/action.ts",
   profile: "src/commands/action.ts",
   persona: "src/commands/action.ts",
+  follow: "src/commands/action.ts",
+  notification: "src/commands/action.ts",
 };
 
 const route = (
@@ -693,6 +695,61 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
     action_id: "cai.profile.04.header_remove", domain: "profile", source_action: "profile header-remove", scopes: CLUB_WRITE,
     permission: policy([], "optional", true), risk: "critical_write",
     routes: [route(null, "DELETE", "content", "/avatars/user/{user_id}/header")],
+  }),
+  // Follow requests (contract folgeanfragen v1, user-service #70): always the signed-in person
+  // (the JWT subject), so no club right is involved. Asking and accepting can be undone
+  // (withdraw, remove follower); unfollowing, rejecting and removing a follower delete the
+  // follow, so they show a preview and need a confirmation.
+  "cai.follow.01.request": definition({
+    action_id: "cai.follow.01.request", domain: "follow", source_action: "follow request", scopes: CLUB_WRITE,
+    permission: policy([], "optional", true), risk: "reversible_write",
+    routes: [route(null, "POST", "user", "/follows/{user_id}")],
+  }),
+  "cai.follow.02.unfollow": definition({
+    action_id: "cai.follow.02.unfollow", domain: "follow", source_action: "follow unfollow", scopes: CLUB_WRITE,
+    permission: policy([], "optional", true), risk: "critical_write",
+    routes: [route(null, "DELETE", "user", "/follows/{user_id}")],
+  }),
+  "cai.follow.03.status": definition({
+    action_id: "cai.follow.03.status", domain: "follow", source_action: "follow status", scopes: CLUB_READ,
+    permission: policy([], "optional", true), routes: [route(null, "GET", "user", "/follows/{user_id}/status")],
+  }),
+  "cai.follow.04.requests": definition({
+    action_id: "cai.follow.04.requests", domain: "follow", source_action: "follow requests", scopes: CLUB_READ,
+    permission: policy([], "optional", true), routes: [route(null, "GET", "user", "/follows/me/requests")],
+  }),
+  "cai.follow.05.requests_sent": definition({
+    action_id: "cai.follow.05.requests_sent", domain: "follow", source_action: "follow requests-sent", scopes: CLUB_READ,
+    permission: policy([], "optional", true), routes: [route(null, "GET", "user", "/follows/me/requests/sent")],
+  }),
+  "cai.follow.06.accept": definition({
+    action_id: "cai.follow.06.accept", domain: "follow", source_action: "follow accept", scopes: CLUB_WRITE,
+    permission: policy([], "optional", true), risk: "reversible_write",
+    routes: [route(null, "POST", "user", "/follows/me/requests/{follower_id}/accept")],
+  }),
+  "cai.follow.07.reject": definition({
+    action_id: "cai.follow.07.reject", domain: "follow", source_action: "follow reject", scopes: CLUB_WRITE,
+    permission: policy([], "optional", true), risk: "critical_write",
+    routes: [route(null, "POST", "user", "/follows/me/requests/{follower_id}/reject")],
+  }),
+  "cai.follow.08.follower_remove": definition({
+    action_id: "cai.follow.08.follower_remove", domain: "follow", source_action: "follow follower-remove", scopes: CLUB_WRITE,
+    permission: policy([], "optional", true), risk: "critical_write",
+    routes: [route(null, "DELETE", "user", "/follows/me/followers/{follower_id}")],
+  }),
+  "cai.follow.09.followers": definition({
+    action_id: "cai.follow.09.followers", domain: "follow", source_action: "follow followers", scopes: CLUB_READ,
+    permission: policy([], "optional", true), routes: [route(null, "GET", "user", "/follows/{user_id}/followers")],
+  }),
+  "cai.follow.10.following": definition({
+    action_id: "cai.follow.10.following", domain: "follow", source_action: "follow following", scopes: CLUB_READ,
+    permission: policy([], "optional", true), routes: [route(null, "GET", "user", "/follows/{user_id}/following")],
+  }),
+  // Own inbox as the web app reads it (notify-service /notifications/inbox): every entry of the
+  // signed-in person, also those without a club (follow requests, contract notify-ohne-verein v1).
+  "cai.notification.01.inbox": definition({
+    action_id: "cai.notification.01.inbox", domain: "notification", source_action: "notification inbox", scopes: CLUB_READ,
+    permission: policy([], "optional", true), routes: [route(null, "GET", "notify", "/notifications/inbox")],
   }),
 });
 
