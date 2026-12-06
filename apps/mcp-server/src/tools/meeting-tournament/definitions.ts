@@ -224,7 +224,7 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
     tournamentWrite("create", "POST", "/v2/scoresheets", "tournament_results"), tournamentRead("show", "/v2/scoresheets/{scoresheet_id}"),
     tournamentWrite("entry", "POST", "/v2/scoresheets/{scoresheet_id}/entries", "tournament_results"), tournamentRead("list", "/v2/games/{game_id}/scoresheets"),
   ]),
-  "cai.turnier.11.registration": action("cai.turnier.11.registration", "tournament", "turnier registration status|configure|list|pair|remove_solo|register|mine|invite|accept|withdraw", [
+  "cai.turnier.11.registration": action("cai.turnier.11.registration", "tournament", "turnier registration status|configure|list|pair|remove_solo|register|mine|invite|accept|withdraw|invitations_create|invitations_list|invitation_revoke", [
     playerRead("status", "/v2/public/tournaments/{tournament_id}/registration"),
     tournamentWrite("configure", "PUT", "/v2/tournaments/{tournament_id}/registration"),
     tournamentRead("list", "/v2/tournaments/{tournament_id}/registrations"),
@@ -235,6 +235,10 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
     playerWrite("invite", "POST", "/v2/tournaments/{tournament_id}/register/invite"),
     playerWrite("accept", "POST", "/v2/invites/accept"),
     playerWrite("withdraw", "POST", "/v2/tournaments/{tournament_id}/register/withdraw", true),
+    // Invitations of the management (turnier-rahmen v1): the tokens are shown once on creation.
+    tournamentWrite("invitations_create", "POST", "/v2/tournaments/{tournament_id}/invitations", "tournament_participants"),
+    tournamentRead("invitations_list", "/v2/tournaments/{tournament_id}/invitations"),
+    tournamentWrite("invitation_revoke", "POST", "/v2/invitations/{invitation_id}/revoke", "tournament_participants", true),
   ]),
   // A registered player at their own table: check in, enter, keep the sheets; confirming stays with the club side.
   "cai.turnier.12.play": action("cai.turnier.12.play", "tournament", "turnier play games|standings|claim|release|set|sheet_create|sheet_entry|sheet_list", [
@@ -243,6 +247,13 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
     playerWrite("set", "PUT", "/v2/games/{game_id}/result"),
     playerWrite("sheet_create", "POST", "/v2/scoresheets"), playerWrite("sheet_entry", "POST", "/v2/scoresheets/{scoresheet_id}/entries"),
     playerRead("sheet_list", "/v2/games/{game_id}/scoresheets"),
+  ]),
+  // Competitions of a tournament (turnier-rahmen v1): every tournament has `main`.
+  "cai.turnier.13.competitions": action("cai.turnier.13.competitions", "tournament", "turnier competitions list|create|update|delete", [
+    tournamentRead("list", "/v2/tournaments/{tournament_id}/competitions"),
+    tournamentWrite("create", "POST", "/v2/tournaments/{tournament_id}/competitions"),
+    tournamentWrite("update", "PATCH", "/v2/competitions/{competition_id}"),
+    tournamentWrite("delete", "DELETE", "/v2/competitions/{competition_id}", "tournament_manage", true),
   ]),
 });
 

@@ -79,6 +79,17 @@ describe("connector customer errors (01-fehlermodell)", () => {
     expect((missing.content[0] as { text: string }).text).not.toContain("automation_not_found");
   });
 
+  test("a tournament open only by invitation names that cause, other refusals and 404s keep the catalog sentence (turnier-rahmen v1)", () => {
+    const refusal = (code: "PERMISSION_DENIED" | "NOT_FOUND", detail: string) => publicToolError(context, origin, createConnectorError({
+      code, message: "intern", request_id: context.request_id, retryable: false, detail,
+    }), "write");
+    const invitation = refusal("PERMISSION_DENIED", "invitation_required");
+    expect(invitation.structuredContent).toMatchObject({ code: "PERMISSION_DENIED", detail: "Für dieses Turnier braucht die Anmeldung eine Einladung der Turnierleitung (invitation_token)." });
+    expect(refusal("PERMISSION_DENIED", "Tournament permission required").structuredContent).not.toHaveProperty("detail");
+    expect(refusal("NOT_FOUND", "invitation_not_found").structuredContent).not.toHaveProperty("detail");
+    expect(refusal("NOT_FOUND", "competition_not_found").structuredContent).not.toHaveProperty("detail");
+  });
+
   test("a stale base on club_page publish keeps tab_changed as reason (community-hub 15 DC-3, BUG 15339d90)", () => {
     const conflict = publicToolError(context, origin, createConnectorError({
       code: "CONFLICT",
@@ -287,6 +298,17 @@ Grund: ${detail}
     expect(reason("CONFLICT", "invite_invalid")).toBe("Dieser Einladungslink gilt nicht mehr: schon benutzt, abgelaufen oder unbekannt. Der Kapitän kann einen neuen erzeugen (invite).");
     expect(reason("VALIDATION_FAILED", "registration_invalid (t2_reason: team_name)")).toBe("Der Teamname fehlt oder ist zu lang.");
     expect(reason("VALIDATION_FAILED", "pairings_invalid (t2_reason: solo_unknown)")).toBe("Ein Einzelspieler der Paarung ist nicht (mehr) offen; die offene Liste zeigt die Operation list.");
+    // Frame of the tournament (contract turnier-rahmen v1): the cause, not the general prefix.
+    expect(reason("CONFLICT", "competition_in_use")).toBe("Der Wettbewerb lässt sich nicht löschen: Er hat Teilnehmende oder ist der Hauptwettbewerb main.");
+    expect(reason("CONFLICT", "competition_key_taken")).toBe("Ein Wettbewerb mit diesem Schlüssel (key) besteht in diesem Turnier schon.");
+    expect(reason("VALIDATION_FAILED", "entry_kind_not_allowed")).toBe("Diese Art von Teilnehmenden (pair, team, single) passt nicht zum Wettbewerb.");
+    expect(reason("CONFLICT", "invitation_used")).toBe("Diese Einladung ist schon aufgebraucht; die Turnierleitung kann eine neue ausstellen.");
+    expect(reason("CONFLICT", "invitation_expired")).toBe("Diese Einladung ist abgelaufen; die Turnierleitung kann eine neue ausstellen (invitations_create).");
+    expect(reason("CONFLICT", "invitation_revoked")).toBe("Diese Einladung wurde von der Turnierleitung zurückgezogen.");
+    expect(reason("VALIDATION_FAILED", "invitation_competition_mismatch")).toBe("Die Einladung gilt für einen anderen Wettbewerb; competition_id weglassen oder passend wählen.");
+    expect(reason("VALIDATION_FAILED", "invitation_invalid (t2_reason: expires_at)")).toBe("Das Ablaufdatum der Einladung (expires_at) muss in der Zukunft liegen.");
+    expect(reason("VALIDATION_FAILED", "frame_settings_invalid (t2_reason: result_entry)")).toBe("result_entry erlaubt organizer, report_confirm oder report_final.");
+    expect(reason("CONFLICT", "settings_locked (t2_status: running, t2_setting: result_entry)")).toBe("Die Einstellung result_entry lässt sich im Status „läuft“ nicht mehr ändern.");
     expect(reason("CONFLICT", "table_claimed (table_no: 7)")).toBe("Tisch 7 ist gesperrt: Dort schreibt schon jemand anderes. Freigeben kann nur er selbst (release) oder die Turnierleitung.");
     // Saalbetrieb: the start numbers the leaders hold in their hands.
     expect(reason("VALIDATION_FAILED", "pairings_invalid (start_no: 2, t2_reason: entry_twice)")).toBe("Startnummer 2 steht doppelt in den Paarungen.");
