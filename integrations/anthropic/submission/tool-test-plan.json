@@ -2810,8 +2810,8 @@
     },
     {
       "tool_name": "cv_meeting_03_agenda_list_show_create_update_delete_reo_81fa0e6b",
-      "happy_path_prompt": "Führe „Comvenio: Sitzungen – agenda list show create update delete reorder start complete skip approve“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
-      "permission_denied_prompt": "Prüfe „Comvenio: Sitzungen – agenda list show create update delete reorder start complete skip approve“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
+      "happy_path_prompt": "Führe „Comvenio: Sitzungen – agenda list show create update delete reorder start complete skip approve next“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
+      "permission_denied_prompt": "Prüfe „Comvenio: Sitzungen – agenda list show create update delete reorder start complete skip approve next“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
       "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
       "required_clients": [
         "mcp_inspector",

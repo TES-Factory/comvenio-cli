@@ -106,12 +106,13 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
     meetingRead("updates", "/protocol-management/{protocol_id}/updates"), meetingRead("validation", "/protocol-validation/protocols/{protocol_id}/validation-status"),
     meetingWrite("publish", "POST", "/protocol-validation/protocols/{protocol_id}/publish", "meeting_manage", true),
   ]),
-  "cai.meeting.03.agenda_list_show_create_update_delete_reorder_start_complete_skip_appr": action("cai.meeting.03.agenda_list_show_create_update_delete_reorder_start_complete_skip_appr", "meeting", "agenda list|show|create|update|delete|reorder|start|complete|skip|approve", [
+  "cai.meeting.03.agenda_list_show_create_update_delete_reorder_start_complete_skip_appr": action("cai.meeting.03.agenda_list_show_create_update_delete_reorder_start_complete_skip_appr", "meeting", "agenda list|show|create|update|delete|reorder|start|complete|skip|approve|next", [
     meetingRead("list", "/agenda-items/protocol/{protocol_id}"), meetingRead("show", "/agenda-items/{agenda_item_id}"),
     meetingWrite("create", "POST", "/agenda-items/protocol/{protocol_id}", "agenda_add", true), meetingWrite("update", "PATCH", "/agenda-items/{agenda_item_id}", "agenda_manage", true),
     meetingWrite("delete", "DELETE", "/agenda-items/{agenda_item_id}", "agenda_manage", true), meetingWrite("reorder", "POST", "/agenda-management/protocol/{protocol_id}/reorder", "agenda_manage", true),
     meetingWrite("start", "POST", "/agenda-management/{agenda_item_id}/start", "agenda_manage", true), meetingWrite("complete", "POST", "/agenda-management/{agenda_item_id}/complete", "agenda_manage", true),
     meetingWrite("skip", "POST", "/agenda-management/{agenda_item_id}/skip", "agenda_manage", true), meetingWrite("approve", "POST", "/agenda-management/{agenda_item_id}/approve", "validate", true),
+    meetingWrite("next", "POST", "/agenda-management/protocol/{protocol_id}/next", "agenda_manage", true),
   ]),
   "cai.meeting.04.note_list_list_protocol_create_update_delete": action("cai.meeting.04.note_list_list_protocol_create_update_delete", "meeting", "note list|list-protocol|create|update|delete", [
     meetingRead("list", "/agenda-notes/agenda-item/{agenda_item_id}"), meetingRead("list_protocol", "/agenda-notes/protocol/{protocol_id}"),

@@ -403,6 +403,13 @@ const MEETING_SENTENCES: ReadonlySet<string> = new Set([
   "Zum Veröffentlichen brauchst du das Recht, das Protokoll zu verwalten.",
   "Das Protokoll ist nicht in der Freigabe und kann deshalb nicht veröffentlicht werden.",
   "Veröffentlichen nicht möglich: Es gibt keine Teilnehmer mit Freigaberolle (Schriftführer, Moderator, Vorsitzender).",
+  // meeting-flow v2: "Weiter", the speaker of a note, own notes, the late record.
+  "Der TOP wurde inzwischen schon gewechselt. Bitte die Seite prüfen.",
+  "Der TOP kann nicht gewechselt werden, solange eine Abstimmung läuft.",
+  "Dieser TOP gehört nicht zur Tagesordnung dieser Sitzung.",
+  "Der Sprecher nimmt an dieser Sitzung nicht teil.",
+  "Du kannst nur deine eigenen Notizen ändern.",
+  "Nachtragen geht nur für Sitzungen, die schon stattgefunden haben.",
 ]);
 
 function turnierDetail(detail: string): string | null {
