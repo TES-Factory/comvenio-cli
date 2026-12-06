@@ -121,6 +121,11 @@ export class AsyncJobService {
     }
   }
 
+  /** True when a job with this id exists, in any state. */
+  async holds(jobId: UUID): Promise<boolean> {
+    return (await this.queue.get(jobId)) !== null;
+  }
+
   async status(input: { context: RequestContext; club_id: UUID; job_id: UUID }): Promise<AsyncJobHandle> {
     const parsed = JOB_STATUS_INPUT_SCHEMA.parse({ club_id: input.club_id, job_id: input.job_id });
     const binding = bound(input.context, parsed.club_id);
