@@ -152,3 +152,61 @@ describe("CLI customer errors (01-fehlermodell)", () => {
     expect(formatCliError(english)).toContain("More: comvenio help fehler ACTION_NOT_LISTED");
   });
 });
+
+// Review 1edc32a6, finding 3: when set stops before its PUT, the CLI says that nothing was written
+// — in the terminal text and in --json, in both languages, as the connector answer does.
+describe("a tax profile set that stopped before the PUT", () => {
+  const context: RequestContext = {
+    request_id: requestId,
+    surface: "cli",
+    provider: null,
+    subject_id: "22222222-2222-4222-8222-222222222222",
+    oauth_grant_id: "55555555-5555-4555-8555-555555555555",
+    club_id: "33333333-3333-4333-8333-333333333333",
+    department_id: null,
+    scopes: ["club.read", "finance.write"],
+    capability_version: null,
+    locale: "de-DE",
+    timezone: "Europe/Berlin",
+  };
+  for (const reason of ["tax_profile_read_failed", "tax_profile_stored_invalid"]) {
+    const tool = publicToolError(context, "https://mcp.comvenio.app", createConnectorError({
+      code: "CONFLICT",
+      message: "intern",
+      request_id: requestId,
+      retryable: false,
+      detail: reason,
+    }), "write", "cai.finance.42.tax_profile");
+
+    test(`${reason}: the connector answer says it once in its message and once in its text`, () => {
+      expect(tool.structuredContent).toMatchObject({ code: "CONFLICT", detail: reason });
+      expect(String(tool.structuredContent!.message).split("Es wurde nichts geschrieben.")).toHaveLength(2);
+      const text = tool.content.map((part) => (part.type === "text" ? part.text : "")).join("\n");
+      expect(text.split("Es wurde nichts geschrieben.")).toHaveLength(2);
+    });
+
+    test(`${reason}: the terminal text says nothing was written`, () => {
+      const rendered = toPublicError(new ConnectorClientError("x", tool.structuredContent), { lang: "de" });
+      expect(formatCliError(rendered)).toContain("Es wurde nichts geschrieben.");
+      expect(formatCliError(toPublicError(new ConnectorClientError("x", tool.structuredContent), { lang: "en" }))).toContain("Nothing was written.");
+    });
+
+    test(`${reason}: --json says nothing was written`, () => {
+      const rendered = toPublicError(new ConnectorClientError("x", tool.structuredContent), { lang: "de" });
+      const json = JSON.parse(JSON.stringify(rendered, null, 2)) as { code: string; message: string; detail?: string };
+      expect(json).toMatchObject({ code: "CONFLICT", detail: reason });
+      expect(json.message).toContain("Es wurde nichts geschrieben.");
+      const english = toPublicError(new ConnectorClientError("x", tool.structuredContent), { lang: "en" });
+      expect(english.message).toContain("Nothing was written.");
+      expect(english.message).not.toContain("geschrieben");
+    });
+  }
+
+  test("another conflict gets no such sentence", () => {
+    const tool = publicToolError(context, "https://mcp.comvenio.app", createConnectorError({
+      code: "CONFLICT", message: "intern", request_id: requestId, retryable: false, detail: "tax_profile_year_closed",
+    }), "write", "cai.finance.42.tax_profile");
+    const rendered = toPublicError(new ConnectorClientError("x", tool.structuredContent), { lang: "de" });
+    expect(formatCliError(rendered)).not.toContain("nichts geschrieben");
+  });
+});
