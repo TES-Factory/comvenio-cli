@@ -294,6 +294,9 @@ describe("cai.finance.41.receipt_upload: job", () => {
       context_type: "finance_receipt", context_id: planId, expected_size: pdf.byteLength,
     });
     expect(h.calls[3]!.body).toEqual({ receipt_file_id: receiptFileId });
+    // A redirect after a sent write would send it a second time (Gegenlesen 455a784d, 5): the
+    // three writes of the job follow none, the read of the entry may.
+    expect(h.calls.map((c) => c.redirect)).toEqual([undefined, "manual", "manual", "manual"]);
     expect(h.puts).toEqual(["https://s3.test/put/receipt"]);
     const result = FINANCE_RECEIPT_UPLOAD_EXECUTOR.projectResult!(output);
     expect(result).toEqual({ kind: "finance_receipt", entry_id: entryId, file_id: receiptFileId, size_bytes: pdf.byteLength });
