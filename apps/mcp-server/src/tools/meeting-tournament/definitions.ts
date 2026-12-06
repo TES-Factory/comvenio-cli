@@ -18,7 +18,10 @@ const permissions: Record<PermissionProfile, string[]> = {
   // A player acts with their own account and needs no club permission; the tournament-service
   // decides (registered and confirmed player of this game, or club rights).
   player: [],
-  meeting_view: ["meeting_view", "can_view", "manage_meetings"],
+  // Reading needs no club permission: can_view is granted per protocol, not per club, so a club
+  // right would hide every meeting from people who only hold protocol rights. The meeting service
+  // checks can_view (or participation) on each read route and filters every list.
+  meeting_view: [],
   meeting_manage: ["meeting_manage", "can_manage_protocol", "manage_meetings"],
   agenda_add: ["meeting_manage", "can_add_agenda_items", "can_manage_agenda_items", "manage_meetings"],
   agenda_manage: ["meeting_manage", "can_manage_agenda_items", "can_manage_protocol", "manage_meetings"],
@@ -35,7 +38,7 @@ function policy(profile: PermissionProfile): PermissionPolicy {
   return {
     all_of: [],
     any_of: [...permissions[profile]],
-    owner_or_self_allowed: profile === "player",
+    owner_or_self_allowed: profile === "player" || profile === "meeting_view",
     department_scope: "optional",
     backend_audit_refs: [`k9:${profile}`],
   };
