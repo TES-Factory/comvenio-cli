@@ -31,7 +31,8 @@ die Gegenseite bestätigt; die Turnierleitung entscheidet bei Streit. Der Baum m
 
 1. Vorlagen ansehen: `comvenio action call cai.turnier.01.presets`. Für Tennis gibt es
    `tennis_ko` (Match-Tiebreak im dritten Satz), `tennis_ko_classic` (voller dritter Satz),
-   `tennis_kurz` (Kurzsätze bis 4), `tennis_gruppen` (zwei Gruppen, die besten zwei je Gruppe im
+   `tennis_kurz` (Kurzsätze bis 4), `tennis_ko_trost` (K.-o. mit Trostrunde für die Verlierer der ersten
+   Runde), `tennis_gruppen` (zwei Gruppen, die besten zwei je Gruppe im
    K.-o.), `tennis_liga` (eine Gruppe, jeder gegen jeden) und `tennis_schleiferl` (Doppel, Partner wechseln,
    4 Runden).
 2. Turnier anlegen: `cai.turnier.03.tournament` mit `operation: create` und `preset`. `settings`
@@ -95,6 +96,14 @@ solange das Folgespiel offen ist). Was die Leitung bestätigt oder setzt, gilt e
 - Endplatzierung ohne K.-o. (`placement`): `shared` (die Gruppenersten teilen sich die ersten Plätze),
   `per_group` (jede Gruppe für sich) oder `overall` (eine Rangliste nach Gruppenplatz und Bilanz).
   Nach einem K.-o. folgen die in der Gruppe Ausgeschiedenen hinter allen K.-o.-Plätzen.
+
+### Trostrunde
+
+- `knockout.consolation`: `first_round_losers` (die Verlierer der ersten Runde) oder `first_match_losers`
+  (dazu wer nach einem Freilos sein erstes Spiel verliert).
+- Die Trostrunde wird mit `cai.turnier.05.control`, `operation: next_round`, ausgelost, sobald ihr Feld
+  feststeht. Sie ist ein eigener Baum (`bracket: consolation`) mit eigener Platzierung, ohne Preise.
+- Danach lässt sich ein Ergebnis der ersten Runde nur ändern, wenn das Feld der Trostrunde gleich bleibt.
 
 ### Schleiferl
 

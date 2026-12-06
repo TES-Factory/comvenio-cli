@@ -287,6 +287,8 @@ const oRow = z.object({
   byes: oInt, diff: oInt, rank: oInt, rank_shared: z.boolean(), note: oStr,
   // Tennis (tennis-core v1): shared places run from rank to rank_to; before the end how far an entry came.
   rank_to: oInt, prize: oInt.nullable(), competition_id: uuid, reached_round: oInt, out: z.boolean(),
+  // main or consolation (tennis-core v6): the consolation has its own placement.
+  bracket: oStr,
   // Tennis groups (tennis-core v3): the table of a group before the end, the group with per_group.
   group: oStr, complete: z.boolean(), played: oInt, losses: oInt, sets_won: oInt, sets_lost: oInt, games_won: oInt, games_lost: oInt,
   // Schleiferl (tennis-core v5): pauses, draws and the values after pause scoring (two decimals).
@@ -357,6 +359,8 @@ const turnierOutputs = {
   "cai.turnier.14.tennis_draw": {
     competition_id: uuid, seeds: z.array(z.object({ entry_id: uuid, seed: oInt }).strip()).max(128), byes: z.array(uuid).max(64),
     rounds: z.array(oBracketRound).max(10), third_place: oMatch.nullable(), play_off: z.array(oMatch).max(4), ...oGroups,
+    // The consolation of a knockout (tennis-core v6): its own rounds.
+    consolation: z.array(oBracketRound).max(10),
   },
   "cai.turnier.15.matches": { ...oMatchFields, tournament_id: uuid, matches: z.array(oMatch).max(500), ...oGroups },
 } as const;
@@ -373,7 +377,7 @@ const turnierSchemas = {
     grouped("create", {
       // Every tournament comes from a preset of its sport (contract turnier-rahmen v2).
       title: z.string().trim().min(1).max(200),
-      preset: z.enum(["preiswatten", "preiswatten_11", "watten_abend_6", "tennis_ko", "tennis_ko_classic", "tennis_kurz", "tennis_gruppen", "tennis_liga", "tennis_schleiferl"]),
+      preset: z.enum(["preiswatten", "preiswatten_11", "watten_abend_6", "tennis_ko", "tennis_ko_classic", "tennis_kurz", "tennis_ko_trost", "tennis_gruppen", "tennis_liga", "tennis_schleiferl"]),
       // Sport and format come from the preset; the service replaces what is sent here.
       sport: z.enum(["watten", "tennis"]).optional(), format: z.enum(["rounds", "knockout", "groups", "groups_knockout", "schleiferl"]).optional(), settings: turnierAnySettings.default({}),
       frame_settings: turnierFrameSettings.optional(),
@@ -456,11 +460,11 @@ const turnierSchemas = {
     grouped("byes_set", { ...turnierTournament, competition_id: uuid.optional(), byes: z.array(uuid).max(64) }),
     // Groups set by hand before the start (groups.allocation = manual); whoever is not named is drawn.
     grouped("groups_set", { ...turnierTournament, competition_id: uuid.optional(), groups: z.array(z.object({ name: groupName, entry_ids: z.array(uuid).max(128) }).strict()).max(16) }),
-    grouped("bracket", { ...turnierTournament, competition_id: uuid.optional(), bracket: z.enum(["main", "third_place", "play_off"]).optional() }),
+    grouped("bracket", { ...turnierTournament, competition_id: uuid.optional(), bracket: z.enum(["main", "third_place", "play_off", "consolation"]).optional() }),
   ])),
   "cai.turnier.15.matches": tcontract(turnierOutputs["cai.turnier.15.matches"], union([
     grouped("list", {
-      ...turnierTournament, competition_id: uuid.optional(), bracket: z.enum(["main", "third_place", "play_off"]).optional(),
+      ...turnierTournament, competition_id: uuid.optional(), bracket: z.enum(["main", "third_place", "play_off", "consolation"]).optional(),
       phase: matchPhase.optional(), group: groupName.optional(), round: matchRound.optional(),
     }),
     grouped("groups", { ...turnierTournament, competition_id: uuid.optional() }),

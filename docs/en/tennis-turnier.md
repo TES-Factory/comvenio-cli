@@ -31,7 +31,8 @@ match 5) is visible to everyone.
 
 1. Look at the presets: `comvenio action call cai.turnier.01.presets`. For tennis there are
    `tennis_ko` (match tiebreak as third set), `tennis_ko_classic` (full third set),
-   `tennis_kurz` (short sets to 4), `tennis_gruppen` (two groups, the best two of each into a
+   `tennis_kurz` (short sets to 4), `tennis_ko_trost` (knockout with a consolation for the first-round
+   losers), `tennis_gruppen` (two groups, the best two of each into a
    knockout), `tennis_liga` (one group, each against each) and `tennis_schleiferl` (doubles, rotating
    partners, 4 rounds).
 2. Create it: `cai.turnier.03.tournament` with `operation: create` and `preset`. `settings` changes
@@ -90,6 +91,14 @@ match is open). What the management confirms or sets is final.
 - Final placement without knockout (`placement`): `shared` (group winners share the first places),
   `per_group` (each group on its own) or `overall` (one ranking by group place and record). After a
   knockout, those out in the groups follow behind every knockout place.
+
+### Consolation
+
+- `knockout.consolation`: `first_round_losers` (the losers of the first round) or `first_match_losers`
+  (also whoever loses the first match after a bye).
+- The consolation is drawn with `cai.turnier.05.control`, `operation: next_round`, once its field is known.
+  It is a bracket of its own (`bracket: consolation`) with its own placement and no prizes.
+- After that a first-round result can change only while the consolation field stays the same.
 
 ### Schleiferl
 
