@@ -4,10 +4,12 @@ import { z } from "zod";
 import { K14_ACTION_DEFINITIONS, validateK14Definitions } from "./definitions.ts";
 import { executeK14Operation, hasK14OperationHandler, isAnswerWithheld } from "./handlers.ts";
 import { FinanceConfirmationPolicy } from "./policies.ts";
-import { buildK14Preview, detailCode, TAX_PROFILE_MISSING } from "./preview.ts";
+import { buildK14Preview, detailCode, recalculationTokens, TAX_PROFILE_MISSING } from "./preview.ts";
 import { RECEIPT_UPLOAD_ACTION_ID, readReceiptTarget } from "./receipt-upload.ts";
 import { K14_ACTION_SCHEMAS } from "./schemas.ts";
 import type { K14ActionDefinition, K14ActionResult, K14ExecutionDependencies, K14ExecutionRequest, K14MutationRequest, K14OperationDefinition } from "./types.ts";
+
+type JsonObject = { [key: string]: JsonValue };
 
 // Alles, was am Plan selbst haengt — Lesen wie Schreiben.
 const PLAN_ACTIONS = new Set<string>([
@@ -144,7 +146,11 @@ export class FinanceToolSet {
         // binds the confirmation to what it read.
         const reread = REREAD_ON_CONFIRM.has(`${definition.action_id}:${operation.operation}`);
         const preview = await buildK14Preview(definition, operation, input, context, confirmationFrom(input) && !reread ? undefined : this.#dependencies.client);
-        result = await this.#confirmation.confirmOrPreview({ mutation: mutationRequest, ...preview, confirmation: confirmationFrom(input) }, () => this.#dependencies.write_safety!.execute(safeMutationRequest, mutation));
+        // The token of the confirmed service preview belongs to the effect: a key that ran with
+        // one preview never answers another one with its stored result (review d3ed9f2a, 3).
+        const previewToken = recalculationTokens.get(input as JsonObject);
+        const keyed = previewToken === undefined ? safeMutationRequest : { ...safeMutationRequest, input: { ...(safeMutationRequest.input as JsonObject), preview_token: previewToken } };
+        result = await this.#confirmation.confirmOrPreview({ mutation: mutationRequest, ...preview, confirmation: confirmationFrom(input) }, () => this.#dependencies.write_safety!.execute(keyed, mutation));
         if (result !== null && typeof result === "object" && !Array.isArray(result) && result.confirmation_required === true) status = "confirmation_required";
       }
       // A sent write whose outcome is unknown (sendKeepingKey): the key keeps it, the answer is

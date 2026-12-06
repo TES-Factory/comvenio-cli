@@ -81,6 +81,8 @@ const profile = (year: number, extra: Record<string, JsonValue> = {}) => ({
 // steuerprofil v2 § 3.4/3.6: every answer of a year carries its mark in ETag, and
 // `{"preview": true}` is the free preview of the service (writes nothing), counted at that mark.
 const previews: { path: string }[] = [];
+// Review d3ed9f2a, 6: the shown scope for 0, 1,000,000 and 1,000,001 changes.
+const COUNTED: Record<number, number> = { 2050: 0, 2051: 1_000_000, 2052: 1_000_001 };
 async function withTaxMark(request: Request, answer: (request: Request) => Promise<Response>): Promise<Response> {
   const url = new URL(request.url);
   const year = /\/tax-profiles\/(\d{4})/u.exec(url.pathname)?.[1];
@@ -92,7 +94,7 @@ async function withTaxMark(request: Request, answer: (request: Request) => Promi
       previews.push({ path: url.pathname });
       return Response.json({
         preview_token: `${mark}-d4`, profile_etag: mark, data_revision: 4,
-        would_recalculate: 12, unchanged: 3, locked_skipped: 1, cross_year_reversals: 0, sample: [],
+        would_recalculate: COUNTED[Number(year)] ?? 12, unchanged: 3, locked_skipped: 1, cross_year_reversals: 0, sample: [],
       }, { headers: { ETag: `"${mark}"` } });
     }
   }
@@ -127,6 +129,8 @@ describe("cai.finance.42.tax_profile through the runtime", () => {
           return Response.json(profile(2027, { stored: false, source_year: 2026 }));
         }
         if (url.pathname === `/finance/clubs/${clubId}/tax-profiles/2026` && request.method === "GET") return Response.json(profile(2026));
+        const counted = /\/tax-profiles\/(205\d)$/u.exec(url.pathname)?.[1];
+        if (counted && Number(counted) in COUNTED && request.method === "GET") return Response.json(profile(Number(counted)));
         // The profile of 2028 cannot be read (third reading 6); 2025 answers a set with free text in warnings (5).
         if (url.pathname === `/finance/clubs/${clubId}/tax-profiles/2028`) return Response.json({ detail: "down" }, { status: 503 });
         if (url.pathname === `/finance/clubs/${clubId}/tax-profiles/2025` && request.method === "GET") return Response.json(profile(2025));
@@ -235,6 +239,16 @@ describe("cai.finance.42.tax_profile through the runtime", () => {
     // Only the free preview of the service before the confirmation, no write.
     expect(previews.map((entry) => entry.path)).toEqual([`/finance/clubs/${clubId}/tax-profiles/2027/recalculate`]);
     expect(upstream.filter((entry) => entry.method === "POST")).toHaveLength(0);
+  });
+
+  test("review d3ed9f2a, 6: the confirmation shows the exact counted scope, also above one million", async () => {
+    for (const [year, count] of Object.entries(COUNTED)) {
+      const answer = await call({ operation: "recalculate", year: Number(year) }, `1234567${year.slice(-1)}-1234-4234-8234-12345678${year}`);
+      const body = JSON.parse(answer.text) as { result: { structuredContent: { widget: string; data: { preview: { impact: Record<string, JsonValue> } } } } };
+      expect(body.result.structuredContent.widget).toBe("confirmation");
+      expect(body.result.structuredContent.data.preview.impact).toMatchObject({ updates: count, affected_total: count });
+      expect(String(body.result.structuredContent.data.preview.impact.summary)).toContain(`${count} Datensätze werden geändert`);
+    }
   });
 
   test("a preview whose read fails is a failed read, not an unknown outcome — and nothing is posted (third reading 6)", async () => {

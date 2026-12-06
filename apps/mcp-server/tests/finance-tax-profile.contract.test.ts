@@ -613,9 +613,43 @@ describe("steuerprofil v1 § 7: recalculate (findings 3, 4)", () => {
     const finance = createK14ToolSet({ client, write_safety: allowWrites, confirmation: new FinanceConfirmationPolicy() });
     const first = await finance.execute({ action_id: PROFILE, input, context: context(), capability_snapshot: treasurer });
     data = 5;
+    // The connector names the reason as the service would (review d3ed9f2a, 5).
     await expect(finance.execute({ action_id: PROFILE, input: confirmWith((first.result as { preview: Preview }).preview), context: context(), capability_snapshot: treasurer }))
-      .rejects.toMatchObject({ code: "CONFLICT" });
+      .rejects.toMatchObject({ code: "CONFLICT", detail: "tax_recalculate_preview_stale", message: expect.stringContaining("neue Vorschau") });
     expect(writes(calls)).toHaveLength(0);
+  });
+
+  test("counters that changed under the same token stop the confirmed run (review d3ed9f2a, 1)", async () => {
+    let counts = PREVIEW_COUNTS;
+    const { calls, client } = recording(() => profile(), {
+      preview: (_request, mark) => ({ preview_token: `${mark.slice(1, -1)}-d4`, profile_etag: mark.slice(1, -1), data_revision: 4, ...counts }),
+    });
+    const finance = createK14ToolSet({ client, write_safety: allowWrites, confirmation: new FinanceConfirmationPolicy() });
+    const first = await finance.execute({ action_id: PROFILE, input, context: context(), capability_snapshot: treasurer });
+    // A reversal in the next year: the service counts one more change, its token stays.
+    counts = { ...PREVIEW_COUNTS, would_recalculate: 13 };
+    await expect(finance.execute({ action_id: PROFILE, input: confirmWith((first.result as { preview: Preview }).preview), context: context(), capability_snapshot: treasurer }))
+      .rejects.toMatchObject({ code: "CONFLICT", detail: "tax_recalculate_preview_stale" });
+    expect(writes(calls)).toHaveLength(0);
+  });
+
+  test("the preview POST follows no redirect (review d3ed9f2a, 2)", async () => {
+    const { calls, client } = recording(() => profile());
+    const finance = createK14ToolSet({ client, write_safety: allowWrites, confirmation: new FinanceConfirmationPolicy() });
+    await finance.execute({ action_id: PROFILE, input, context: context(), capability_snapshot: treasurer });
+    const previews = calls.filter(isPreview);
+    expect(previews).toHaveLength(1);
+    expect(previews[0]).toMatchObject({ redirect: "manual", writes_nothing: true });
+  });
+
+  test("the idempotency key of the run is bound to the confirmed token (review d3ed9f2a, 3)", async () => {
+    const keyed: JsonValue[] = [];
+    const recordingWrites = { async execute(request: { input: JsonValue }, mutation: () => Promise<JsonValue>) { keyed.push(request.input); return mutation(); } };
+    const { client } = recording((request) => (request.method === "GET" ? profile() : { recalculated: 12, unchanged: 3, locked_skipped: 1 }));
+    const finance = createK14ToolSet({ client, write_safety: recordingWrites, confirmation: new FinanceConfirmationPolicy() });
+    const first = await finance.execute({ action_id: PROFILE, input, context: context(), capability_snapshot: treasurer });
+    await finance.execute({ action_id: PROFILE, input: confirmWith((first.result as { preview: Preview }).preview), context: context(), capability_snapshot: treasurer });
+    expect(keyed).toEqual([expect.objectContaining({ operation: "recalculate", year: 2027, preview_token: "t2027-p1-snone-r0-f0-d4" })]);
   });
 
   test("a preview counted at another mark than the read, or outside its form, gives no confirmable preview and posts nothing", async () => {
@@ -656,7 +690,7 @@ describe("steuerprofil v1 § 7: recalculate (findings 3, 4)", () => {
     const first = await finance.execute({ action_id: PROFILE, input, context: context(), capability_snapshot: treasurer });
     inputTax = "NONE";
     await expect(finance.execute({ action_id: PROFILE, input: confirmWith((first.result as { preview: Preview }).preview), context: context(), capability_snapshot: treasurer }))
-      .rejects.toMatchObject({ code: "CONFLICT" });
+      .rejects.toMatchObject({ code: "CONFLICT", detail: "tax_profile_revision_mismatch", message: expect.stringContaining("Steuerprofil") });
     expect(writes(calls)).toHaveLength(0);
   });
 

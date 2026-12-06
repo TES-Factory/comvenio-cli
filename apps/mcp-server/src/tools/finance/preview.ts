@@ -132,13 +132,32 @@ interface RecalculationPreview { preview_token: string; profile_etag: string; da
 const COUNT = (value: JsonValue | undefined): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0;
 /** The token of the preview a confirmation showed, per input of the confirmed call; read by the handler. */
 export const recalculationTokens = new WeakMap<JsonObject, string>();
-function stalePreview(context: RequestContext): Error {
-  return createConnectorError({ code: "CONFLICT", message: "Der Stand hat sich seit der Vorschau geändert. Bitte erstelle eine neue Vorschau.", request_id: context.request_id, retryable: false });
+// The same reason the service gives when it notices the change itself, with its fixed sentence
+// (public-errors), so an early refusal of the connector names it as well (review d3ed9f2a, 5).
+const PROFILE_CHANGED = "tax_profile_revision_mismatch";
+const ENTRIES_CHANGED = "tax_recalculate_preview_stale";
+function stalePreview(context: RequestContext, reason: typeof PROFILE_CHANGED | typeof ENTRIES_CHANGED): Error {
+  const message = reason === PROFILE_CHANGED
+    ? "Es wurde nichts geschrieben. Das Steuerprofil wurde inzwischen geändert; bitte neu lesen."
+    : "Es wurde nichts geschrieben. Buchungen des Jahres wurden seit der Vorschau geändert; bitte eine neue Vorschau erstellen.";
+  return createConnectorError({ code: "CONFLICT", message, detail: reason, request_id: context.request_id, retryable: false });
+}
+/**
+ * The binding of a confirmed recalculation: the service's token and the four counters the person
+ * saw. A change of the counters refuses the run even where the token stays (review d3ed9f2a, 1).
+ */
+function recalculationBinding(counts: RecalculationPreview): string {
+  return `tax_recalculate:${counts.preview_token}:${counts.would_recalculate}-${counts.unchanged}-${counts.locked_skipped}-${counts.cross_year_reversals}`;
+}
+/** Which part moved since the confirmed preview: the profile mark, else the entries of the year. */
+export function recalculationStale(confirmed: string | null, current: RecalculationPreview, context: RequestContext): Error {
+  const mark = /^tax_recalculate:(.+)-d\d+:/u.exec(confirmed ?? "")?.[1];
+  return stalePreview(context, mark !== current.profile_etag ? PROFILE_CHANGED : ENTRIES_CHANGED);
 }
 async function recalculationPreview(client: ComvenioApiClient, context: RequestContext, year: number, mark: string | null): Promise<RecalculationPreview> {
   // Without a usable mark of the read the preview could not be bound to the profile it names.
   if (mark === null) throw createConnectorError({ code: "CONFLICT", message: "Der Dienst hat zum Steuerprofil keine gültige Fassungsmarke geliefert; ohne sie gibt es keine Vorschau.", detail: "tax_profile_mark_missing", request_id: context.request_id, retryable: false });
-  const answer = record(await request(client, context, "POST", `/clubs/${context.club_id}/tax-profiles/${year}/recalculate`, { body: { preview: true }, writes_nothing: true }));
+  const answer = record(await request(client, context, "POST", `/clubs/${context.club_id}/tax-profiles/${year}/recalculate`, { body: { preview: true }, writes_nothing: true, redirect: "manual" }));
   const { preview_token, profile_etag, data_revision } = answer;
   if (typeof preview_token !== "string" || typeof profile_etag !== "string" || !COUNT(data_revision)
     || !COUNT(answer.would_recalculate) || !COUNT(answer.unchanged) || !COUNT(answer.locked_skipped) || !COUNT(answer.cross_year_reversals)
@@ -146,7 +165,7 @@ async function recalculationPreview(client: ComvenioApiClient, context: RequestC
     throw createConnectorError({ code: "UPSTREAM_UNAVAILABLE", message: "Der Fachservice hat keine freigegebene Vorschau geliefert.", request_id: context.request_id, retryable: false });
   }
   // The profile the sentence names is the one the counters were made with: the same mark.
-  if (mark === null || `"${profile_etag}"` !== mark) throw stalePreview(context);
+  if (mark === null || `"${profile_etag}"` !== mark) throw stalePreview(context, PROFILE_CHANGED);
   return {
     preview_token, profile_etag, data_revision, would_recalculate: answer.would_recalculate as number, unchanged: answer.unchanged as number,
     locked_skipped: answer.locked_skipped as number, cross_year_reversals: answer.cross_year_reversals as number,
@@ -536,7 +555,7 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
   // the confirmation to it (findings 3, 4). The confirmed call reads it again (tool-set).
   // steuerprofil v2 § 3.7: the preview of the service counts exactly; the confirmation binds its
   // token, and the run sends it, so a later change of profile or entries refuses the run.
-  let taxRecalculation: { safe_summary?: string; binding?: string; affected_count?: number } = {};
+  let taxRecalculation: Pick<K14PreviewContent, "safe_summary" | "binding" | "binding_stale" | "affected_count"> = {};
   if (definition.action_id === "cai.finance.42.tax_profile" && operation.operation === "recalculate") {
     const year = typeof data.year === "number" ? data.year : null;
     if (client && year !== null) {
@@ -552,7 +571,10 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
         cross_year_reversals: counts.cross_year_reversals, profile_etag: counts.profile_etag, data_revision: counts.data_revision,
       });
       recalculationTokens.set(data, counts.preview_token);
-      taxRecalculation = { safe_summary: recalculationText(year, profile, counts), binding: `tax_recalculate:${counts.preview_token}`, affected_count: counts.would_recalculate };
+      taxRecalculation = {
+        safe_summary: recalculationText(year, profile, counts), binding: recalculationBinding(counts), affected_count: counts.would_recalculate,
+        binding_stale: (confirmed) => recalculationStale(confirmed, counts, context),
+      };
     }
   }
   // Eine Korrektur nennt die geänderten Felder und ihren Grund.
