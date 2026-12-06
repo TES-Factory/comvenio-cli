@@ -133,19 +133,29 @@ profile takes over the latest earlier one.
    `profit_method` (only `EUER` today). Shares are basis points, 2500 is 25 %. An optional field
    left out (`tax_number`, `vat_id`, `input_tax_share_bp`, `small_business_opt_out_since`) keeps
    the value stored for this year; the answer names them under `kept_from_stored`. Only an
-   explicit `null` clears a field, for example `"tax_number": null`. A share without `PARTIAL` and
-   a waiver without `REGULAR` are not kept. If the year has no profile of its own yet, fields left
-   out stay empty, even when an earlier year holds them: the answer then names them under
-   `not_carried_over` with the year they come from. To take them over, write them into the file.
+   explicit `null` clears a field, for example `"tax_number": null`. If a stored value no longer
+   fits the change, `set` refuses instead of clearing it silently: a share when moving away from
+   `PARTIAL` (`tax_profile_share_invalid`), a waiver year when moving away from `REGULAR`
+   (`tax_profile_opt_out_invalid`). Then set the field to `null` explicitly. If the year has no
+   profile of its own yet, fields left out stay empty, even when an earlier year holds them: the
+   answer then names them under `not_carried_over` with the year they come from. To take them
+   over, write them into the file from the original documents (the tax office's notice, the
+   confirmation of the Federal Central Tax Office), not from the display: the answer shows only
+   shortened values. `set` refuses a value in that shortened form (starting with `...`) and an
+   empty one (`tax_profile_tax_number_invalid`, `tax_profile_vat_id_invalid`), and a waiver year
+   before 1900 (`tax_profile_opt_out_invalid`).
 4. Recalculate the VAT: `comvenio finance run tax-profile recalculate --input '{"year": 2026}'`
    (operation `recalculate`). `set` does not recalculate by itself; its answer then carries the
    warning `recalculate_needed`. Recalculating is a critical step with preview and confirmation.
    The preview names the year, the profile that applies and its year of origin, the taxation and
    the input tax deduction with its share. It also says: locked entries are skipped, the gross
    amounts never change, and a reversal follows its entry, even when it is booked in another
-   year. The command confirms the preview itself; with `--no-confirm` it stops before and shows
-   it. If the profile changes between preview and confirmation, the confirmation ends with
-   `CONFLICT` and nothing is recalculated. The answer counts `recalculated`, `unchanged` and
+   year. The service knows the number of entries only while recalculating; the preview says
+   "Anzahl erst nach Ausführung bekannt" (count known only after the run). Unlike other critical
+   steps, the command does not confirm this preview itself: it ends with the preview and names
+   under `next_step` the command `comvenio action confirm …` that confirms it. If the profile
+   changes between preview and confirmation, the confirmation ends with `CONFLICT` and nothing is
+   recalculated. The answer counts `recalculated`, `unchanged` and
    `locked_skipped`.
 5. View the tax values: `comvenio finance run tax-values list --input '{"on": "2026-07-01"}'`
    (action: `cai.finance.43.tax_values`): VAT rates, limits and allowances valid on that day, with
@@ -168,7 +178,7 @@ characters, with four characters or fewer only `...`. The service stores them in
 
 Reading needs "view finances", writing and recalculating "manage finances". The profile belongs
 to the whole club; it is not offered in a sign-in for a department, and the CLI refuses a
-`department_id` in the input. The warning `small_business_option_binding` means: the return to the
+`department_id` in the input as well as the option `--department`. The warning `small_business_option_binding` means: the return to the
 small business rule comes less than five years after the waiver; the profile is stored anyway.
 Since 1 January 2025 the binding is in § 19 (3) sentence 3 UStG; for years up to 2024 it is in
 § 19 (2) UStG as in force until 31 December 2024.
