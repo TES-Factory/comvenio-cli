@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "catalog_source_hash_sha256": "032b07cc8b4acd187deceff58920154b20e498ac36289a395eefbdf708be0af3",
+  "catalog_source_hash_sha256": "7fd8e55e6cf137c7a6705c6eb15620fa121486535ce36cfc95f82ecbbc0f590d",
   "coverage": "every_published_tool",
   "cases": [
     {
@@ -2256,6 +2256,21 @@
     {
       "tool_name": "cv_finance_40_crypto",
       "prompt": "Prüfe „Comvenio: Finanzen – crypto“ mit synthetischen Daten im ausgewählten Testverein.",
+      "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
+      "required_surfaces": [
+        "web",
+        "mobile"
+      ],
+      "verifies": [
+        "schema",
+        "security_schemes",
+        "annotations",
+        "rbac_recheck"
+      ]
+    },
+    {
+      "tool_name": "cv_finance_41_receipt_upload",
+      "prompt": "Prüfe „Comvenio: Finanzen – receipt upload“ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",

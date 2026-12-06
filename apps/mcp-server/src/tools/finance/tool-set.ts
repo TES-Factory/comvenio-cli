@@ -5,6 +5,7 @@ import { K14_ACTION_DEFINITIONS, validateK14Definitions } from "./definitions.ts
 import { executeK14Operation, hasK14OperationHandler } from "./handlers.ts";
 import { FinanceConfirmationPolicy } from "./policies.ts";
 import { buildK14Preview } from "./preview.ts";
+import { RECEIPT_UPLOAD_ACTION_ID, readReceiptTarget } from "./receipt-upload.ts";
 import { K14_ACTION_SCHEMAS } from "./schemas.ts";
 import type { K14ActionDefinition, K14ActionResult, K14ExecutionDependencies, K14ExecutionRequest, K14MutationRequest, K14OperationDefinition } from "./types.ts";
 
@@ -43,7 +44,8 @@ function decisionError(operation: K14OperationDefinition, context: RequestContex
 function validateRuntime(): void {
   for (const definition of Object.values(K14_ACTION_DEFINITIONS)) {
     if (!K14_ACTION_SCHEMAS[definition.action_id]) throw new Error(`${definition.action_id}: Schema fehlt.`);
-    for (const operation of Object.values(definition.operations)) if (!hasK14OperationHandler(definition.action_id, operation.operation)) throw new Error(`${definition.action_id}:${operation.operation}: Handler fehlt.`);
+    // A job operation has no inline handler: a registered background executor carries it out.
+    for (const operation of Object.values(definition.operations)) if (operation.execution_gate !== "job" && !hasK14OperationHandler(definition.action_id, operation.operation)) throw new Error(`${definition.action_id}:${operation.operation}: Handler fehlt.`);
   }
 }
 
@@ -59,6 +61,8 @@ export class FinanceToolSet {
     return this.listDefinitions().flatMap((definition) => {
       const operations = Object.fromEntries(Object.values(definition.operations).filter((operation) => {
         if (["write_safety", "confirmation"].includes(operation.execution_gate) && !this.#dependencies.write_safety) return false;
+        // A job operation shows only where a background executor is registered for it (D-CAI-023).
+        if (operation.execution_gate === "job" && !this.#dependencies.job_starter?.supports(definition.action_id, operation.operation)) return false;
         return visibilityDecision(this.#visibility, definition, operation, context, input.capability_snapshot, input.provider_tool_updates ?? "dynamic").visible;
       }).map((operation) => [operation.operation, operation]));
       return Object.keys(operations).length ? [{ ...definition, operations }] : [];
@@ -117,7 +121,13 @@ export class FinanceToolSet {
     const mutation = () => executeK14Operation(definition.action_id, operation.operation, input, context, this.#dependencies.client);
     try {
       let result: JsonValue; let status: K14ActionResult["status"] = "completed";
-      if (operation.execution_gate === "inline") result = await mutation();
+      if (operation.execution_gate === "job") {
+        if (!this.#dependencies.job_starter) throw error(context, "CONFIG_INVALID", "Der sichere Datei-Job-Start ist nicht konfiguriert.");
+        // A receipt the service would refuse is refused here, where the caller sees the reason;
+        // the job checks again before it consumes the file.
+        if (definition.action_id === RECEIPT_UPLOAD_ACTION_ID) await readReceiptTarget(this.#dependencies.client, context, String((input as { entry_id: string }).entry_id));
+        result = await this.#dependencies.job_starter.start(mutationRequest);
+      } else if (operation.execution_gate === "inline") result = await mutation();
       else if (operation.execution_gate === "write_safety") { if (!this.#dependencies.write_safety) throw error(context, "CONFIG_INVALID", "Der Write-Safety-Flow ist nicht konfiguriert."); result = await this.#dependencies.write_safety.execute(safeMutationRequest, mutation); }
       else {
         if (!this.#dependencies.write_safety) throw error(context, "CONFIG_INVALID", "Der Write-Safety-Flow ist nicht konfiguriert.");

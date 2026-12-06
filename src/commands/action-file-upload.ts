@@ -36,6 +36,9 @@ const CLUB_FONT_MAX_BYTES = 2_097_152;
 /** Header image of the own public profile (task a9cc471d). */
 export const PROFILE_HEADER_ACTION_ID = "cai.profile.03.header_upload";
 const PROFILE_HEADER_MAX_BYTES = 10 * 1024 * 1024;
+/** Receipt for a booking entry (Finanzen): PDF or photo up to 20 MB. */
+export const FINANCE_RECEIPT_ACTION_ID = "cai.finance.41.receipt_upload";
+const FINANCE_RECEIPT_MAX_BYTES = 20 * 1024 * 1024;
 
 /**
  * Actions that take a local file via --file. Each names the scopes its job
@@ -47,6 +50,8 @@ export const FILE_UPLOAD_ACTIONS: Readonly<Record<string, {
   step: string;
   check: string;
   max_bytes?: number;
+  /** Upload purpose; without it the purpose follows the input's context_type. */
+  purpose?: UploadPurpose;
 }>> = {
   [FILE_UPLOAD_ACTION_ID]: {
     scopes: FILE_UPLOAD_SCOPES,
@@ -64,6 +69,14 @@ export const FILE_UPLOAD_ACTIONS: Readonly<Record<string, {
     step: "Lade das Titelbild deines Profils hoch …",
     check: "Mit cai.profile.01.show prüfen, ob das Titelbild gesetzt ist, statt neu hochzuladen.",
     max_bytes: PROFILE_HEADER_MAX_BYTES,
+  },
+  // The finance right of the club opens a receipt's upload, not the general file right.
+  [FINANCE_RECEIPT_ACTION_ID]: {
+    scopes: ["finance.write", ...FILE_UPLOAD_SCOPES],
+    step: "Lege den Beleg ab und hänge ihn an die Buchung …",
+    check: "Mit cai.finance.17.entry_show prüfen, ob die Buchung einen Beleg hat (receipt_file_id), statt neu hochzuladen.",
+    max_bytes: FINANCE_RECEIPT_MAX_BYTES,
+    purpose: "finance_receipt",
   },
 };
 
@@ -368,11 +381,35 @@ export function profileHeaderResult(job: Record<string, unknown>): Record<string
   return { kind: "profile_header", file_id: result.file_id, size_bytes: result.size_bytes };
 }
 
+/** The receipt a finished cai.finance.41.receipt_upload job reports, or null. */
+export function financeReceiptResult(job: Record<string, unknown>): Record<string, unknown> | null {
+  const result = object(job.result);
+  if (
+    result?.kind !== "finance_receipt"
+    || typeof result.entry_id !== "string"
+    || typeof result.file_id !== "string"
+    || typeof result.size_bytes !== "number"
+  ) {
+    return null;
+  }
+  return { kind: "finance_receipt", entry_id: result.entry_id, file_id: result.file_id, size_bytes: result.size_bytes };
+}
+
 /** Human-readable summary of a finished upload (the non-JSON output). */
 export function formatFileUploadResult(result: Record<string, unknown>): string {
   const file = object(result.file) ?? {};
   const job = object(result.job) ?? {};
   const stored = object(result.result);
+  if (result.action_id === FINANCE_RECEIPT_ACTION_ID) {
+    return [
+      `Hochgeladen: ${String(file.filename)} (${String(file.content_type)}, ${String(file.size_bytes)} Bytes)`,
+      `Hintergrundauftrag: ${String(job.job_id)} — ${String(job.state)}`,
+      stored
+        ? `Beleg angehängt: Buchung ${String(stored.entry_id)}, Datei-ID ${String(stored.file_id)}`
+        : "Beleg: Der Server hat keine Datei-ID gemeldet; mit cai.finance.17.entry_show nachsehen.",
+      `Idempotenzschlüssel: ${String(result.idempotency_key)}`,
+    ].join("\n");
+  }
   if (result.action_id === PROFILE_HEADER_ACTION_ID) {
     return [
       `Hochgeladen: ${String(file.filename)} (${String(file.content_type)}, ${String(file.size_bytes)} Bytes)`,
@@ -470,7 +507,7 @@ export async function runFileUpload(
     filename: file.filename,
     mime_type: file.mime_type,
     size_bytes: file.size_bytes,
-    purpose: purposeFor(request.input.context_type),
+    purpose: target.purpose ?? purposeFor(request.input.context_type),
   });
   const uploadId = typeof started.upload_id === "string" ? started.upload_id : null;
   const uploadUrl = typeof started.upload_url === "string" ? started.upload_url : null;
@@ -599,7 +636,8 @@ export async function runFileUpload(
     // The stored file (DataShare file or club font); null when the server does not report it.
     result: actionId === FONT_UPLOAD_ACTION_ID
       ? clubFontResult(job)
-      : actionId === PROFILE_HEADER_ACTION_ID ? profileHeaderResult(job) : dataShareFileResult(job),
+      : actionId === PROFILE_HEADER_ACTION_ID ? profileHeaderResult(job)
+        : actionId === FINANCE_RECEIPT_ACTION_ID ? financeReceiptResult(job) : dataShareFileResult(job),
     file: {
       source_file_id: fileId,
       filename: file.filename,
