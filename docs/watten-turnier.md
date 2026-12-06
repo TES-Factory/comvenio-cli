@@ -98,8 +98,10 @@ Die Leitung öffnet die Anmeldung, und der QR-Code am Aushang führt auf die Anm
 Turniers. Jede Person meldet sich mit dem eigenen Konto an.
 
 1. Anmeldung einstellen: `cai.turnier.11.registration` mit `operation: configure`, zum Beispiel
-   `open: true`, `max_entries: 40` (Teams), `closes_at` und `partner_mode` (`draw` = zulosen,
-   `organizer` = die Leitung paart).
+   `entry_mode: open`, `max_entries: 40` (Teams), `closes_at` und `partner_mode` (`draw` = zulosen,
+   `organizer` = die Leitung paart). `entry_mode` ist `open` (jede Person mit Zugang zum Verein),
+   `invitation` (nur mit Einladung der Leitung) oder `closed` (nur die Leitung trägt ein). Das
+   frühere `open: true` bzw. `open: false` gilt weiter als `open` bzw. `closed`.
 2. Als Team: `operation: register` mit `as: team`, `display_name` und `team_name`. Die Antwort
    enthält einmalig `invite_token`. Diesen Link schickt man dem Partner, der ihn mit
    `operation: accept` und `token` annimmt. Erst dann ist das Team bestätigt.
@@ -110,6 +112,39 @@ Turniers. Jede Person meldet sich mit dem eigenen Konto an.
    (`operation: withdraw`), rückt die älteste Anmeldung der Warteliste nach.
 5. `operation: status` zeigt die Zahlen ohne Namen, `mine` die eigene Anmeldung und `list` (Leitung)
    alle Anmeldungen.
+
+### Anmeldung nur mit Einladung
+
+Mit `entry_mode: invitation` meldet sich nur an, wer eine Einladung der Leitung hat. So kommen auch
+Gäste ohne Zugang zum Verein ins Turnier.
+
+1. Einladungen ausstellen: `cai.turnier.11.registration` mit `operation: invitations_create`,
+   `count` (1–200), optional `label` (etwa der Name), `competition_id`, `expires_at` und
+   `max_uses` (wie oft eine Einladung gilt, Standard 1). Die Antwort zeigt jeden Code genau einmal.
+2. Die eingeladene Person meldet sich mit `operation: register` und `invitation_token` an.
+3. `operation: invitations_list` zeigt alle Einladungen mit Nutzungen, ohne Codes.
+   `operation: invitation_revoke` zieht eine Einladung zurück.
+
+### Wettbewerbe
+
+Ein Turnier kann mehrere Wettbewerbe haben, etwa einen eigenen für die Jugend. Jedes Turnier hat
+den Hauptwettbewerb `main`; Teams ohne Angabe gehören zu ihm.
+
+- `cai.turnier.13.competitions` mit `operation: list` zeigt die Wettbewerbe mit der Zahl der
+  Teilnehmenden.
+- `operation: create` legt einen an: `key` (a–z, 0–9, _), `title`, optional `entry_kind` (`pair`,
+  `team`, `single`) und eigene `settings`. Das geht nur vor dem Start.
+- Beim Eintragen (`cai.turnier.04.entries`) und bei der Anmeldung (`register`) wählt
+  `competition_id` den Wettbewerb.
+- `operation: update` ändert Titel, Reihenfolge und Einstellungen; nach dem Start nur noch Preise,
+  Startgeld und Wertung. `operation: delete` löscht einen leeren Wettbewerb, `main` nie.
+
+### Wer Ergebnisse einträgt
+
+`frame_settings.result_entry` legt beim Anlegen oder vor dem Start fest, wer Ergebnisse einträgt:
+`organizer` (nur die Leitung), `report_confirm` (eine Seite meldet, die Gegenseite oder die Leitung
+bestätigt) oder `report_final` (die Meldung gilt sofort, die Leitung kann korrigieren). Die
+Watten-Vorlagen schlagen `report_confirm` vor. Nach dem Start ist die Einstellung fest.
 
 Am Turniertag wählt sich ein Spieler der Begegnung mit `cai.turnier.12.play` und
 `operation: claim` am eigenen Tisch ein. Danach schreibt nur er. Er trägt das Ergebnis ein
@@ -244,8 +279,9 @@ Web-App-Führung folgt, sobald UI-Spezifikationen mit Code-Ankern vorliegen.
 - `cai.turnier.08.result` — set, confirm, table_set, table_confirm, claim, release, table_claim, table_release (ändern) · Scopes: `event.write`
 - `cai.turnier.09.evaluate` — standings, summary (lesen) · Scopes: `event.read`
 - `cai.turnier.10.scoresheet` — create, show, entry, list (ändern, lesen) · Scopes: `event.write`, `event.read`
-- `cai.turnier.11.registration` — status, configure, list, pair, remove_solo, register, mine, invite, accept, withdraw (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
+- `cai.turnier.11.registration` — status, configure, list, pair, remove_solo, register, mine, invite, accept, withdraw, invitations_create, invitations_list, invitation_revoke (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.12.play` — games, standings, claim, release, set, sheet_create, sheet_entry, sheet_list (lesen, ändern) · Scopes: `event.read`, `event.write`
+- `cai.turnier.13.competitions` — list, create, update, delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 <!-- /gen:docs -->
 
 ## Fehler
@@ -258,4 +294,5 @@ Web-App-Führung folgt, sobald UI-Spezifikationen mit Code-Ankern vorliegen.
 - `NOT_FOUND`: Die ID gehört zu keinem Turnier, keiner Begegnung und keinem Zettel des Vereins. Siehe
   `comvenio help fehler NOT_FOUND`.
 - `PERMISSION_DENIED`: Der Vereinsrolle fehlt das Recht zum Verwalten von Turnieren oder Ergebnissen.
+  Bei einer Anmeldung nennt die Meldung auch, wenn das Turnier nur mit Einladung offen ist.
   Siehe `comvenio help fehler PERMISSION_DENIED`.
