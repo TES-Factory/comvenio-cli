@@ -62,6 +62,13 @@ const EXPLICIT_CONFIRMATION = new Set<string>(["cai.finance.42.tax_profile:recal
 // instead of ignored (second reading 6086287a finding 6).
 const CLUB_WIDE_AREAS = new Set<string>(["tax-profile"]);
 
+/** --department for a club-wide area: refused, before the sign-in or the key store is touched. */
+export function assertClubWideOptions(area: string | undefined, opts: Pick<FinanceCommandOpts, "department">): void {
+  if (opts.department !== undefined && area !== undefined && CLUB_WIDE_AREAS.has(area)) {
+    throw new Error(`finance run ${area} gilt für den ganzen Verein — --department ist hier nicht zulässig.`);
+  }
+}
+
 // Actions that read no data of the club: the tax values are law (steuerprofil v1 § 2), so
 // the sign-in suffices and the device key of the club stays out of it.
 const UNLOCK_FREE_ACTIONS = new Set<string>(["cai.finance.43.tax_values"]);
@@ -540,9 +547,7 @@ export async function runHub(client: CliConnectorClient, area: string | undefine
   const parsed = readInputObject(opts.input);
   if (parsed) input = { ...input, ...(parsed as JsonObject) };
   if ("club_id" in input) throw new Error("Der Verein kommt aus der OAuth-Anmeldung; club_id gehört nicht in die Eingabe.");
-  if (opts.department !== undefined && CLUB_WIDE_AREAS.has(area!)) {
-    throw new Error(`finance run ${area} gilt für den ganzen Verein — --department ist hier nicht zulässig.`);
-  }
+  assertClubWideOptions(area, opts);
   const write = !READ_OPERATIONS.has(operation);
   if (write && EXPLICIT_CONFIRMATION.has(`${actionId}:${operation}`)) {
     const result = await callFinance(client, actionId, { ...input, operation }, { write, confirm: false, key: opts.idempotencyKey });

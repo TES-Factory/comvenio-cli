@@ -3,7 +3,7 @@ import { loadState } from "../auth.ts";
 import { PublicCliError } from "../errors.ts";
 import { output } from "../format.ts";
 import { connector } from "./action.ts";
-import { callFinance, checkClubChoice, FINANCE_AREAS, mapClassic, needsFinanceUnlock, runBelege, runHub, runPruefung } from "./finance-connector.ts";
+import { assertClubWideOptions, callFinance, checkClubChoice, FINANCE_AREAS, mapClassic, needsFinanceUnlock, runBelege, runHub, runPruefung } from "./finance-connector.ts";
 import { DeviceKeyStore } from "../finance-key/keystore.ts";
 import { explainKeyRefusal, keyStatus, pairDevice, unlockIfSetUp, unpairDevice } from "../finance-key/unlock.ts";
 import { INPUT_OPTION_HELP } from "../util/input.ts";
@@ -136,6 +136,8 @@ export function registerFinanceCommands(cli: CAC): void {
     .example("  $ comvenio finance beleg-buchen <beleg-id> --position <posten-id> --expense 45900 --date 2026-07-01 --account <konto-id> --description \"Getränke Maifest\"")
     .action(async (action: string, id: string | undefined, operation: string | undefined, opts: FinanceCommandOpts) => {
       if (REMOVED_FINANCE_ACTIONS.has(action)) throw removedFinanceActionError(action);
+      // A wrong option fails before the sign-in, the key status or an unlock (third reading 2).
+      if (action === "run") assertClubWideOptions(id, opts);
       const state = await loadState();
       checkClubChoice(opts.club, state.oauth.clubId);
       const via = await connector();

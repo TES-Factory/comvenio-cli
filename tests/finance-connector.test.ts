@@ -195,6 +195,21 @@ describe("Beleg-Eingang über das CLI (belegerfassung-01/-03)", () => {
   });
 });
 
+// Third reading 2e8a3185, finding 2: the registered command refuses --department before it
+// reads the sign-in or asks the key store anything.
+describe("comvenio finance run tax-profile --department", () => {
+  test("is refused before the sign-in, the key status or an unlock is touched", async () => {
+    const { cac } = await import("cac");
+    const { registerFinanceCommands } = await import("../src/commands/finance.ts");
+    for (const operation of ["list", "show", "set", "recalculate"]) {
+      const cli = cac("comvenio");
+      registerFinanceCommands(cli);
+      cli.parse(["bun", "comvenio", "finance", "run", "tax-profile", operation, "--department", "22222222-2222-4222-8222-222222222222", "--input", '{"year": 2026}'], { run: false });
+      await expect(Promise.resolve().then(() => cli.runMatchedCommand())).rejects.toThrow("--department ist hier nicht zulässig");
+    }
+  });
+});
+
 // Second reading 6086287a, findings 3 and 6: the tax profile through `finance run`.
 describe("finance run tax-profile: Bestätigung und Abteilung", () => {
   const token = "t".repeat(43);
