@@ -17,8 +17,16 @@ function policy(risk: ActionRisk): PermissionPolicy {
   const any_of = risk === "read" ? [...READ_PERMISSIONS] : [...FINANCE_PERMISSIONS];
   return { all_of: [], any_of, owner_or_self_allowed: false, department_scope: "optional", backend_audit_refs: ["k14:finance"] };
 }
-function route(method: ComvenioHttpMethod, path: string, purpose?: K14BackendRoute["purpose"]): K14BackendRoute {
-  return { method, service: "finance", normalized_path_template: path, purpose: purpose ?? (method === "GET" ? "read" : "mutation") };
+/**
+ * The club rights of a finance write. The connector file authorization uses it for the
+ * upload purpose finance_receipt, so a treasurer can hand in a receipt without the
+ * general file right (cai.finance.41.receipt_upload).
+ */
+export function k14FinanceWritePolicy(): PermissionPolicy {
+  return policy("reversible_write");
+}
+function route(method: ComvenioHttpMethod, path: string, purpose?: K14BackendRoute["purpose"], service: K14BackendRoute["service"] = "finance"): K14BackendRoute {
+  return { method, service, normalized_path_template: path, purpose: purpose ?? (method === "GET" ? "read" : "mutation") };
 }
 function operation(input: { name: string; scopes: OAuthScope[]; risk: ActionRisk; gate?: K14ExecutionGate; routes: K14BackendRoute[] }): K14OperationDefinition {
   const gate = input.gate ?? (input.risk === "read" ? "inline" : input.risk === "critical_write" ? "confirmation" : "write_safety");
@@ -74,6 +82,30 @@ export const K14_ACTION_DEFINITIONS: Readonly<Record<K14ActionId, K14ActionDefin
 
   // Finance Hub vollständig (hub.ts).
   ...(HUB_ACTION_DEFINITIONS as Record<string, K14ActionDefinition>),
+
+  // Receipt for a booking entry from a local file (`comvenio action call … --file`). The file
+  // arrives as a connector upload; a job stores it as a finance receipt of the entry's plan
+  // (content-service) and attaches it (PUT /entries/{entry_id}/receipt).
+  // Risk class: an attached receipt is never replaced, so the step is not reversible in the
+  // strict sense. It is still no critical write: it changes no amount, date or account, the
+  // service allows it in every plan state as the one documented exception from immutability,
+  // and it only adds the document the books ask for. The job refuses before it consumes the
+  // file when the entry already has a receipt or is a reversal. A confirmation would sit in
+  // front of a step whose only effect is the one the caller asked for with the file.
+  "cai.finance.41.receipt_upload": action("cai.finance.41.receipt_upload", "receipt-upload", [operation({
+    name: "upload",
+    scopes: ["finance.write", "files.import", "files.write"],
+    risk: "reversible_write",
+    gate: "job",
+    routes: [
+      route("GET", "/entries/{entry_id}", "preflight"),
+      // Only for an entry that does not name its plan itself.
+      route("GET", "/positions/{budget_position_id}", "preflight"),
+      route("POST", "/files/presign-upload", "job_input", "content"),
+      route("POST", "/files/{file_id}/finalize", "job_input", "content"),
+      route("PUT", "/entries/{entry_id}/receipt", "job_input"),
+    ],
+  })]),
 }) as Readonly<Record<K14ActionId, K14ActionDefinition>>;
 
 export function validateK14Definitions(): void {

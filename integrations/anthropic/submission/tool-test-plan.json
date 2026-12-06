@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "tool_sync_version": "032b07cc8b4acd187deceff58920154b20e498ac36289a395eefbdf708be0af3",
+  "tool_sync_version": "7fd8e55e6cf137c7a6705c6eb15620fa121486535ce36cfc95f82ecbbc0f590d",
   "coverage": "every_published_tool",
   "cases": [
     {
@@ -2257,6 +2257,21 @@
       "tool_name": "cv_finance_40_crypto",
       "happy_path_prompt": "Führe „Comvenio: Finanzen – crypto“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
       "permission_denied_prompt": "Prüfe „Comvenio: Finanzen – crypto“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
+      "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
+      "required_clients": [
+        "mcp_inspector",
+        "claude_custom_connector"
+      ],
+      "required_surfaces": [
+        "web",
+        "desktop",
+        "mobile"
+      ]
+    },
+    {
+      "tool_name": "cv_finance_41_receipt_upload",
+      "happy_path_prompt": "Führe „Comvenio: Finanzen – receipt upload“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
+      "permission_denied_prompt": "Prüfe „Comvenio: Finanzen – receipt upload“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
       "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
       "required_clients": [
         "mcp_inspector",
