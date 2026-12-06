@@ -149,10 +149,15 @@ specs.get(key("cai.event.13.program_list_add_update_delete_reorder", "add"))!.pa
 // The event-service needs the club and the area of a programme item (EventProgramItemCreate);
 // without them every add ended in 422 (vereinsjahr simulation on DEV, 2026-12-05).
 specs.get(key("cai.event.13.program_list_add_update_delete_reorder", "add"))!.body = nested("item", (i) => ({ club_id: string(i, "club_id") }));
-simple("cai.event.13.program_list_add_update_delete_reorder", "reorder", "PUT", by("/events/", "event_id", "/program-items/reorder"), { body: (i) => ({ item_ids: i.item_ids! }) });
+// EventProgramItemReorder wants [{id, sort_order}]; item_ids carries the new order (gaps of 10 leave room).
+simple("cai.event.13.program_list_add_update_delete_reorder", "reorder", "PUT", by("/events/", "event_id", "/program-items/reorder"), {
+  body: (i) => ({ items: (i.item_ids as string[]).map((id, index) => ({ id, sort_order: (index + 1) * 10 })) }),
+});
 crudGroup("cai.event.14.contact_list_add_update_delete", "event_id", "contact_id", "/events/", "/events/contacts/", "contact");
 specs.get(key("cai.event.14.contact_list_add_update_delete", "list"))!.path = by("/events/", "event_id", "/contacts");
 specs.get(key("cai.event.14.contact_list_add_update_delete", "add"))!.path = by("/events/", "event_id", "/contacts");
+// EventContactCreate needs the club (from OAuth) and the area of the contact.
+specs.get(key("cai.event.14.contact_list_add_update_delete", "add"))!.body = nested("contact", (i) => ({ club_id: string(i, "club_id") }));
 
 const resource = "cai.event.15.resource_list_add_set_remove_link_show_link_update_link_delete_usage_u" as const;
 simple(resource, "list", "GET", by("/events/", "event_id", "/resources"));
