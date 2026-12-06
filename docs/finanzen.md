@@ -598,7 +598,9 @@ Zweck: Der Arbeitsplatz des Kassiers für alles, was als Beleg hereinkommt: zuor
   Beim Nachrechnen heißt `CONFLICT` auch: Das Steuerprofil hat sich seit der Vorschau geändert;
   neu aufrufen, die neue Vorschau prüfen. Bei `set` heißt `tax_profile_read_failed` bzw.
   `tax_profile_stored_invalid`: Das gespeicherte Profil ließ sich vorher nicht lesen bzw. nicht
-  übernehmen; es wurde nichts geschrieben. Mehr: `comvenio help fehler CONFLICT`.
+  übernehmen; es wurde nichts geschrieben. `tax_profile_needs_v2` heißt: Das Jahr enthält Angaben
+  aus Steuerprofil v2, die die bisherige Form nicht darstellen kann (etwa ein Wechsel der
+  Besteuerung im Jahr); die Vereinsdaten blieben unverändert. Mehr: `comvenio help fehler CONFLICT`.
 - `USAGE_ERROR` — die CLI prüft vor dem Aufruf: ein Betrag ist keine ganze Zahl in Cent (`45.50`),
   eine Buchung ist weder Einnahme noch Ausgabe oder beides, `--year` oder eine Kennung fehlt.
   Nichts wurde gesendet. Mehr: `comvenio help fehler USAGE_ERROR`.
