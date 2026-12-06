@@ -366,6 +366,9 @@ const MEETING_SENTENCES: ReadonlySet<string> = new Set([
   "Die Phase wurde inzwischen schon weitergeschaltet. Bitte die Seite prüfen.",
   // A refusal that names the missing approval role, not a club right (B21 retest 2).
   "Dazu brauchst du eine Freigaberolle (Schriftführer, Moderator, Vorsitzender).",
+  // Cancelling a decision that is closed already (meeting-phase-conflicts v2).
+  "Die Entscheidung ist bereits storniert.",
+  "Die Entscheidung ist bereits abgeschlossen und kann nicht mehr storniert werden.",
 ]);
 
 function turnierDetail(detail: string): string | null {

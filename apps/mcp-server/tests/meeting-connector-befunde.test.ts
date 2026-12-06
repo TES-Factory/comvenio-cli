@@ -65,6 +65,13 @@ describe("meeting connector findings", () => {
     expect(K9_ACTION_SCHEMAS[decisionAction].input.safeParse({ club_id: club, operation: "create", agenda_item_id: id, decision: { title: "B" } }).success).toBe(false);
   });
 
+  test("cancel of a closed decision names its reason (meeting-phase-conflicts v2)", () => {
+    for (const sentence of ["Die Entscheidung ist bereits storniert.", "Die Entscheidung ist bereits abgeschlossen und kann nicht mehr storniert werden."]) {
+      const result = publicToolError(context, "https://example.invalid", createConnectorError({ code: "CONFLICT", message: "intern", detail: sentence, request_id: "req-meeting", retryable: false }), "write", decisionAction);
+      expect((result.content[0] as { text: string }).text).toContain(sentence);
+    }
+  });
+
   test("B21 retest: the refusal names the missing approval role", () => {
     const sentence = "Dazu brauchst du eine Freigaberolle (Schriftführer, Moderator, Vorsitzender).";
     const result = publicToolError(context, "https://example.invalid", createConnectorError({ code: "PERMISSION_DENIED", message: "intern", detail: sentence, request_id: "req-meeting", retryable: false }), "write", protocolAction);
