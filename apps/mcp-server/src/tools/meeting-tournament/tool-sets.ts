@@ -185,7 +185,16 @@ export abstract class K9ToolSet {
     } catch (error) {
       if (isConnectorError(error) && error.code === "PERMISSION_DENIED") {
         await this.#dependencies.on_backend_forbidden?.({ action_id: definition.action_id, operation: operation.operation, context });
-        throw connectorError(context, "PERMISSION_DENIED", "Der Fachservice hat die Meeting-/Turnier-Aktion im aktuellen Kontext abgelehnt.");
+        // The service's reason stays on the error: publicToolError lets only the reviewed
+        // sentences (MEETING_SENTENCES, REVIEWED_REFUSALS) reach the customer, any other text
+        // stays cut. Dropping it here hid the reviewed refusal behind the catalog sentence.
+        throw createConnectorError({
+          code: "PERMISSION_DENIED",
+          message: "Der Fachservice hat die Meeting-/Turnier-Aktion im aktuellen Kontext abgelehnt.",
+          request_id: context.request_id,
+          retryable: false,
+          ...(error.detail !== undefined ? { detail: error.detail } : {}),
+        });
       }
       if (isConnectorError(error) && error.code === "NOT_FOUND") throw connectorError(context, "NOT_FOUND", "Die angeforderte Meeting-/Turnier-Ressource wurde nicht gefunden.");
       throw error;
