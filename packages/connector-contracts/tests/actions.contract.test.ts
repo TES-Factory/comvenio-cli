@@ -216,9 +216,10 @@ describe("Comvenio connector inventory contract", () => {
     // +1 competitions of a tournament (cai.turnier.13, contract turnier-rahmen v1),
     // +10 follow requests of the signed-in person (contract folgeanfragen v1, cai.follow.01..10),
     // +1 own notification inbox, also without a club (contract notify-ohne-verein v1, cai.notification.01.inbox),
+    // +2 tax profile and tax values (contract steuerprofil v1 § 7, cai.finance.42..43),
     // +2 tennis core: draw and matches (contract tennis-core v1, cai.turnier.14..15).
-    expect(directActionIds).toHaveLength(441);
-    expect(new Set(directActionIds).size).toBe(441);
+    expect(directActionIds).toHaveLength(443);
+    expect(new Set(directActionIds).size).toBe(443);
     expect(additiveActionIds).toEqual([
       // Chronicle backfill (user-service, task ee9703ef): no legacy command; MasterAdmin only.
       "cai.chronicle.01.backfill",
@@ -308,6 +309,9 @@ describe("Comvenio connector inventory contract", () => {
       // The classic `finance beleg-hochladen` left with the device token; the receipt now comes
       // as a connector upload (--file) and a job attaches it to the entry.
       "cai.finance.41.receipt_upload",
+      // Contract steuerprofil v1 § 7: tax profile per year and the tax values — new in the service.
+      "cai.finance.42.tax_profile",
+      "cai.finance.43.tax_values",
       // Follow requests (user-service /follows, contract folgeanfragen v1): always the signed-in
       // person, no legacy command.
       "cai.follow.01.request",
@@ -413,8 +417,8 @@ describe("Comvenio connector inventory contract", () => {
     expect(Object.keys(definitions).sort()).toEqual([...directActionIds].sort());
     expect(Object.keys(schemas).sort()).toEqual([...directActionIds].sort());
     expect(summary).toMatchObject({
-      discovered_actions: 441,
-      published_domain_actions: 439,
+      discovered_actions: 443,
+      published_domain_actions: 441,
       blocked_action_ids: [
         "cai.club.01.info",
         "cai.role.15.effective",

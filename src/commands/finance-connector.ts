@@ -9,7 +9,9 @@
 // Kassenberichts, Prüfexport, Löschen) antworten zuerst mit einer Vorschau. Das
 // CLI bestätigt sie selbst — der Befehl, den ein Mensch eintippt, IST seine
 // Bestätigung. Die Vorschau steht mit `--json` in der Ausgabe; `--no-confirm`
-// hält vor der Bestätigung an und gibt sie aus.
+// hält vor der Bestätigung an und gibt sie aus. Ausnahme: Das Nachrechnen der Umsatzsteuer
+// eines Jahres (`run tax-profile recalculate`) endet immer mit der Vorschau und dem Befehl
+// `comvenio action confirm …` — die Bestätigung gibt der Mensch ausdrücklich.
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -47,7 +49,34 @@ export const FINANCE_AREAS: Record<string, string> = {
   detail: "cai.finance.38.entry_detail",
   // bereich-als-sicht-04: Zeitraum der Abteilung, Sicht, Rahmen, Abrechnung, Posten im Fenster.
   period: "cai.finance.39.budget_period",
+  // steuerprofil v1 § 7: tax profile per year (set, recalculate) and the tax values.
+  "tax-profile": "cai.finance.42.tax_profile",
+  "tax-values": "cai.finance.43.tax_values",
 };
+
+// Critical steps the typed command does NOT confirm by itself: the person sees the preview and
+// confirms it with `comvenio action confirm`, as after `action call` (steuerprofil, second
+// reading 6086287a finding 3 — the recalculation rewrites the VAT of a whole year).
+const EXPLICIT_CONFIRMATION = new Set<string>(["cai.finance.42.tax_profile:recalculate"]);
+// Areas that belong to the club as a whole: --department has no meaning there and is refused
+// instead of ignored (second reading 6086287a finding 6).
+const CLUB_WIDE_AREAS = new Set<string>(["tax-profile"]);
+
+/** --department for a club-wide area: refused, before the sign-in or the key store is touched. */
+export function assertClubWideOptions(area: string | undefined, opts: Pick<FinanceCommandOpts, "department">): void {
+  if (opts.department !== undefined && area !== undefined && CLUB_WIDE_AREAS.has(area)) {
+    throw new Error(`finance run ${area} gilt für den ganzen Verein — --department ist hier nicht zulässig.`);
+  }
+}
+
+// Actions that read no data of the club: the tax values are law (steuerprofil v1 § 2), so
+// the sign-in suffices and the device key of the club stays out of it.
+const UNLOCK_FREE_ACTIONS = new Set<string>(["cai.finance.43.tax_values"]);
+
+/** Whether a call needs the club's finance data open (Datenhoheit Stufe 2, AK-08). */
+export function needsFinanceUnlock(actionId: string | undefined): boolean {
+  return actionId !== undefined && actionId.startsWith("cai.finance.") && !UNLOCK_FREE_ACTIONS.has(actionId);
+}
 
 function isObject(value: unknown): value is JsonObject {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -518,7 +547,17 @@ export async function runHub(client: CliConnectorClient, area: string | undefine
   const parsed = readInputObject(opts.input);
   if (parsed) input = { ...input, ...(parsed as JsonObject) };
   if ("club_id" in input) throw new Error("Der Verein kommt aus der OAuth-Anmeldung; club_id gehört nicht in die Eingabe.");
+  assertClubWideOptions(area, opts);
   const write = !READ_OPERATIONS.has(operation);
+  if (write && EXPLICIT_CONFIRMATION.has(`${actionId}:${operation}`)) {
+    const result = await callFinance(client, actionId, { ...input, operation }, { write, confirm: false, key: opts.idempotencyKey });
+    const challenge = findConfirmation(result);
+    if (!challenge || typeof result.idempotency_key !== "string") return result;
+    return {
+      ...result,
+      next_step: `comvenio action confirm --preview-id ${challenge.preview_id} --confirmation-token=${challenge.confirmation_token} --idempotency-key ${result.idempotency_key}`,
+    };
+  }
   if (opts.idempotencyKey !== undefined && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(opts.idempotencyKey)) {
     throw new Error("--idempotency-key muss eine UUID sein.");
   }

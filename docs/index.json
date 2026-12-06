@@ -924,7 +924,10 @@
           "jahresplan",
           "budgetposten",
           "buchung",
-          "cent"
+          "cent",
+          "steuerprofil",
+          "umsatzsteuer",
+          "steuerwerte"
         ],
         "en": [
           "finance",
@@ -932,7 +935,10 @@
           "annual plan",
           "budget position",
           "entry",
-          "cents"
+          "cents",
+          "tax profile",
+          "vat",
+          "tax values"
         ]
       },
       "domaenen": [
