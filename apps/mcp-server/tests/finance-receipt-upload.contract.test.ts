@@ -11,6 +11,7 @@ import type { JobExecutionContext } from "../src/jobs/executors.ts";
 import { FINANCE_RECEIPT_UPLOAD_EXECUTOR } from "../src/jobs/finance-receipt-upload-executor.ts";
 import { K14_ACTION_DEFINITIONS, K14_ACTION_SCHEMAS, createK14ToolSet } from "../src/tools/finance/index.ts";
 import type { K14MutationRequest } from "../src/tools/finance/types.ts";
+import { readReceiptTarget } from "../src/tools/finance/receipt-upload.ts";
 
 // Receipt for a booking entry over the CLI (Vereinsjahr-Simulation R2).
 const ACTION = "cai.finance.41.receipt_upload" as const;
@@ -173,6 +174,38 @@ describe("cai.finance.41.receipt_upload: start", () => {
       .rejects.toMatchObject({ code: "PERMISSION_DENIED" });
     expect(calls).toHaveLength(0);
     expect(jobs.started).toHaveLength(0);
+  });
+});
+
+describe("cai.finance.41.receipt_upload: department boundary", () => {
+  const departmentId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  const otherDepartmentId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+  const inDepartment: RequestContext = { ...context, department_id: departmentId };
+  const answers = (positionDepartment: string | null) => (request: ComvenioApiRequest): JsonValue =>
+    request.path === `/entries/${entryId}`
+      ? entry()
+      : { id: positionId, finance_plan_id: planId, club_id: clubId, department_id: positionDepartment };
+
+  test("in a department context the position decides, even when the entry names its plan", async () => {
+    const { client: adapter, calls } = client(answers(departmentId));
+    expect(await readReceiptTarget(adapter, inDepartment, entryId)).toEqual({ entry_id: entryId, plan_id: planId });
+    expect(calls.map((c) => c.path)).toEqual([`/entries/${entryId}`, `/positions/${positionId}`]);
+  });
+
+  test("an entry whose position belongs to another department is refused", async () => {
+    const { client: adapter } = client(answers(otherDepartmentId));
+    await expect(readReceiptTarget(adapter, inDepartment, entryId)).rejects.toMatchObject({ code: "TENANT_MISMATCH" });
+  });
+
+  test("a club-wide position lies outside a department context", async () => {
+    const { client: adapter } = client(answers(null));
+    await expect(readReceiptTarget(adapter, inDepartment, entryId)).rejects.toMatchObject({ code: "TENANT_MISMATCH" });
+  });
+
+  test("club-wide, an entry with its plan needs no position read", async () => {
+    const { client: adapter, calls } = client(answers(otherDepartmentId));
+    expect(await readReceiptTarget(adapter, context, entryId)).toEqual({ entry_id: entryId, plan_id: planId });
+    expect(calls.map((c) => c.path)).toEqual([`/entries/${entryId}`]);
   });
 });
 
