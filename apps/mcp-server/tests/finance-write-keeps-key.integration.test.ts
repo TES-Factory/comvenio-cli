@@ -291,6 +291,8 @@ describe("a sent write keeps its idempotency key (review 1edc32a6, findings 1 an
       const answer = await callTool(correctionTool, { input: receiptInput(entryId), idempotency_key: key });
       expect(answer.result.isError).toBe(true);
       expect(answer.result.structuredContent.code).toBe("CONFLICT");
+      // The reviewed reason reaches the caller (Gegenlesen 64853538, 1).
+      expect(answer.result.structuredContent.detail).toBe("receipt_already_set");
     }
     expect(puts(`/entries/${entryId}/receipt`)).toBe(2);
   });

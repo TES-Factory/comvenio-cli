@@ -192,16 +192,20 @@ describe("cai.club.15.font_upload executor", () => {
   // Location sends the font nowhere else and registers nothing.
   for (const status of [307, 308]) {
     test(`with the real client a ${status} sends one form POST, follows nothing and registers nothing`, async () => {
-      const seen: Array<{ method: string; url: string; redirect?: RequestInit["redirect"] }> = [];
+      const seen: Array<{ method: string; url: string; redirect?: RequestInit["redirect"]; body?: unknown }> = [];
       const real = createComvenioApiClient({ gatewayBaseUrl: "https://apidev.comvenio.app" }, {
         fetch: async (url, init) => {
           const target = String(url);
-          seen.push({ method: init?.method ?? "GET", url: target, redirect: init?.redirect });
+          seen.push({ method: init?.method ?? "GET", url: target, redirect: init?.redirect, body: init?.body });
           if ((init?.method ?? "GET") === "GET" && target.endsWith(`/clubs/${clubId}/settings`)) {
             return Response.json({ design_settings: {} });
           }
           if (target.endsWith(`/fonts/club/${clubId}/upload`)) {
-            return new Response(null, { status, headers: { location: "https://elsewhere.example/upload" } });
+            // A body the job would take as success: only the status may stop it (Gegenlesen 64853538, 3).
+            return Response.json(
+              { font_id: newFontId, family: "Jaga Serif", format: "ttf", size_bytes: ttf.byteLength },
+              { status, headers: { location: "https://elsewhere.example/upload" } },
+            );
           }
           return Response.json({ font_id: newFontId, family: "Jaga Serif", format: "ttf", size_bytes: ttf.byteLength });
         },
@@ -211,6 +215,13 @@ describe("cai.club.15.font_upload executor", () => {
       expect(consumed()).toBe(1);
       const posts = seen.filter((request) => request.method === "POST");
       expect(posts.map((request) => [new URL(request.url).pathname.endsWith(`/fonts/club/${clubId}/upload`), request.redirect])).toEqual([[true, "manual"]]);
+      // The form itself went out with the font (Gegenlesen 64853538, 2).
+      const form = posts[0]!.body;
+      expect(form).toBeInstanceOf(FormData);
+      const file = (form as FormData).get("file");
+      expect(file).toBeInstanceOf(Blob);
+      expect(new Uint8Array(await (file as Blob).arrayBuffer())).toEqual(ttf);
+      expect((form as FormData).get("family")).toBe("Jaga Serif");
       expect(seen.some((request) => request.url.startsWith("https://elsewhere.example"))).toBe(false);
       expect(seen.some((request) => request.url.endsWith("/settings/fonts"))).toBe(false);
     });
