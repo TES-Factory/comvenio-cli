@@ -214,6 +214,14 @@ changes data is critical and goes through a preview and `comvenio action confirm
    with `limit`, `offset`), list open clarifications (`cai.teams.28.clarification_list`) and decide them
    (`cai.teams.29.clarification_resolve` with `resolution`, for example
    `{"type":"POSSIBLE_DUPLICATE","action":"KEEP_EXISTING"}`).
+   Copies from before the UID move (a subscription created every match again on each run): preview
+   them with `cai.teams.33.sync_duplicates` (per match the appointment delivered last stays; counts
+   `remove_count`, `remove_cancelled_count`, `skipped_count`, `ambiguous_fixtures`, plus up to 20
+   examples). Clean up with `cai.teams.34.sync_duplicates_cleanup` (only `subscription_id`, with
+   confirmation): the action fetches the preview and removes exactly that set (soft delete). Copies the
+   club edited and copies with invitations, registrations or other linked data stay (`skipped`). When
+   nothing is left to remove it reports `already_clean: true`. If the set changed in the meantime you get
+   `CONFLICT` with reason `DUPLICATES_CHANGED`; while a sync runs, `CALENDAR_SYNC_ALREADY_RUNNING`.
 7. List team appointments (`cai.teams.30.termin_list`) and create one (`cai.teams.31.termin_create`,
    `kind` `MATCH`, `TRAINING`, `EXCURSION`, `OTHER`, plus `start_time`; a match needs `opponent`;
    repeat with weekdays via `repeat`). Change a hand-made appointment (`cai.teams.32.termin_update` with
@@ -368,6 +376,8 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
 - `cai.teams.30.termin_list` — termin list (read) · Scopes: `club.read`
 - `cai.teams.31.termin_create` — termin create (change with confirmation) · Scopes: `club.write`
 - `cai.teams.32.termin_update` — termin update (change with confirmation) · Scopes: `club.write`
+- `cai.teams.33.sync_duplicates` — sync duplicates (read) · Scopes: `club.read`
+- `cai.teams.34.sync_duplicates_cleanup` — sync duplicates remove (change with confirmation) · Scopes: `admin.write`
 - Fields and values: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"team"}'` (the sign-in sets `club_id` — never in `--input`)
 <!-- /gen:docs -->
 

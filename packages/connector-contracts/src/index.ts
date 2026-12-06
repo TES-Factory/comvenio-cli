@@ -203,13 +203,23 @@ function normalizeNullableUuid(
   return value.trim();
 }
 
+// Zones that Intl accepted once. The answer depends only on the string and the
+// runtime's time zone data, so it holds for the life of the process. Building a
+// DateTimeFormat costs ~0.1 ms, and the visibility check normalizes the context
+// once per tool and operation: several hundred times per connector request.
+// Only accepted zones are kept, and only a few: callers cannot grow the set.
+const KNOWN_TIME_ZONES = new Set<string>();
+const KNOWN_TIME_ZONES_LIMIT = 32;
+
 function isIanaTimeZone(value: string): boolean {
+  if (KNOWN_TIME_ZONES.has(value)) return true;
   try {
     new Intl.DateTimeFormat("de-DE", { timeZone: value }).format(0);
-    return true;
   } catch {
     return false;
   }
+  if (KNOWN_TIME_ZONES.size < KNOWN_TIME_ZONES_LIMIT) KNOWN_TIME_ZONES.add(value);
+  return true;
 }
 
 export function createConnectorError(input: ConnectorError): Error & ConnectorError {

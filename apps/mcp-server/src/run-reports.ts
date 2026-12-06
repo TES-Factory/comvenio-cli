@@ -230,6 +230,34 @@ export function publicClarification<T>(clarification: T): T {
   return report as T;
 }
 
+/** app/models/event.py EventStatus. */
+export const EVENT_STATUSES: ReadonlySet<string> = new Set(["draft", "planned", "confirmed", "archived", "cancelled"]);
+/** Contract calendar-sync-duplicates v1 §2, utils/calendar_sync_duplicates.py. */
+export const DUPLICATE_SKIP_REASONS: ReadonlySet<string> = new Set(["EDITED_BY_CLUB", "LINKED_DATA"]);
+
+/** Duplicate preview of a subscription: the copies' status and skip reason only as known words. */
+export function publicDuplicatePlan<T>(plan: T): T {
+  const report = { ...(plan as Report) };
+  if (Array.isArray(report.sample)) {
+    report.sample = report.sample.map((entry) => {
+      if (!isRecord(entry)) return entry;
+      const copy = { ...entry };
+      assign(copy, "status", known(copy.status, EVENT_STATUSES, UNKNOWN));
+      assignShaped(copy, ["start_time"], INSTANT);
+      return copy;
+    });
+  }
+  if (Array.isArray(report.skipped)) {
+    report.skipped = report.skipped.map((entry) => {
+      if (!isRecord(entry)) return entry;
+      const copy = { ...entry };
+      assign(copy, "reason", known(copy.reason, DUPLICATE_SKIP_REASONS, "UNKNOWN"));
+      return copy;
+    });
+  }
+  return report as T;
+}
+
 /** utils/ical_parse.py warnings name a feed UID in a fixed sentence; only their kind passes. */
 export function publicActivationPreview<T>(preview: T): T {
   const report = { ...(preview as Report) };
