@@ -113,3 +113,31 @@ describe("B15: the confirmation names its object", () => {
     expect(targetIdOf({ operation: "x", backend_routes: [] } as never, { protocol_id: id })).toBeNull();
   });
 });
+
+describe("meeting-flow v2", () => {
+  const agendaAction = "cai.meeting.03.agenda_list_show_create_update_delete_reorder_start_complete_skip_appr";
+  test("next sends the item the caller sees, also null, and the optional fields", async () => {
+    const { sent, client } = recorder();
+    await executeK9Operation(agendaAction, "next", { club_id: club, operation: "next", protocol_id: id, expected_current_item_id: null }, context, client);
+    expect(sent[0]).toMatchObject({ method: "POST", path: `/agenda-management/protocol/${id}/next`, body: { expected_current_item_id: null } });
+    const other = "6b3f1a2e-9c4d-4e5f-8a7b-1c2d3e4f5a6b";
+    const { sent: s2, client: c2 } = recorder();
+    await executeK9Operation(agendaAction, "next", { club_id: club, operation: "next", protocol_id: id, expected_current_item_id: other, close_status: "ongoing", next_item_id: other }, context, c2);
+    expect(s2[0]!.body).toEqual({ expected_current_item_id: other, close_status: "ongoing", next_item_id: other });
+    expect(K9_ACTION_SCHEMAS[agendaAction].input.safeParse({ club_id: club, operation: "next", protocol_id: id }).success).toBe(false);
+  });
+
+  test("the six fixed sentences pass as reason", () => {
+    for (const [code, sentence] of [
+      ["CONFLICT", "Der TOP wurde inzwischen schon gewechselt. Bitte die Seite prüfen."],
+      ["CONFLICT", "Der TOP kann nicht gewechselt werden, solange eine Abstimmung läuft."],
+      ["VALIDATION_FAILED", "Dieser TOP gehört nicht zur Tagesordnung dieser Sitzung."],
+      ["VALIDATION_FAILED", "Der Sprecher nimmt an dieser Sitzung nicht teil."],
+      ["PERMISSION_DENIED", "Du kannst nur deine eigenen Notizen ändern."],
+      ["VALIDATION_FAILED", "Nachtragen geht nur für Sitzungen, die schon stattgefunden haben."],
+    ] as const) {
+      const result = publicToolError(context, "https://example.invalid", createConnectorError({ code, message: "intern", detail: sentence, request_id: "req-meeting", retryable: false }), "write", agendaAction);
+      expect((result.content[0] as { text: string }).text).toContain(`Grund: ${sentence}`);
+    }
+  });
+});

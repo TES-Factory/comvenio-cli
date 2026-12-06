@@ -43,6 +43,11 @@ const meetingAgenda = union([
   grouped("reorder", { protocol_id: uuid, agenda_item_ids: z.array(uuid).min(1).max(300) }),
   grouped("start", { protocol_id: uuid, agenda_item_id: uuid }), grouped("complete", { protocol_id: uuid, agenda_item_id: uuid, result: safeObject.optional() }),
   grouped("skip", { protocol_id: uuid, agenda_item_id: uuid, reason: short.optional() }), grouped("approve", { agenda_item_id: uuid }),
+  // "Weiter" in one call (meeting-flow v2 section 1): end the running item, start the next.
+  grouped("next", {
+    protocol_id: uuid, expected_current_item_id: uuid.nullable(),
+    close_status: z.enum(["closed", "ongoing", "monitoring"]).optional(), next_item_id: uuid.nullable().optional(),
+  }),
 ]);
 const meetingNotes = union([
   grouped("list", { agenda_item_id: uuid }), grouped("list_protocol", { protocol_id: uuid }), grouped("create", { note: safeObject }),
