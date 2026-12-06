@@ -34,7 +34,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 
 import { addK14Handler, assertHerkunft, assertTenant, request } from "./handlers.ts";
-import { accountTransferShow, periodDefaults, transferAccounts, transferCheck, transferDateDefault, unplannedCheck } from "./preview.ts";
+import { accountTransferShow, periodDefaults, readTaxProfile, transferAccounts, transferCheck, transferDateDefault, unplannedCheck } from "./preview.ts";
 import { redactFinanceValue } from "./privacy.ts";
 import type { K14ActionDefinition, K14ActionId, K14ActionSchemaContract, K14BackendRoute, K14ExecutionGate, K14OperationDefinition } from "./types.ts";
 
@@ -46,9 +46,10 @@ const FINANCE_PERMISSIONS = ["manage_finances", "manage_club_settings"] as const
 // buchhaltung-16-01: view_finances reads (tax auditor, tax advisor) and never
 // writes — the finance-service decides the same by the kind of request.
 const READ_PERMISSIONS = [...FINANCE_PERMISSIONS, "view_finances"] as const;
-function policy(risk: Risk): PermissionPolicy {
-  const any_of = risk === "read" ? [...READ_PERMISSIONS] : [...FINANCE_PERMISSIONS];
-  return { all_of: [], any_of, owner_or_self_allowed: false, department_scope: "optional", backend_audit_refs: ["k14:finance-hub"] };
+function policy(op: Pick<Op, "risk" | "access" | "clubWide">): PermissionPolicy {
+  // Law, not data of the club: the sign-in suffices (steuerprofil v1 § 2).
+  const any_of = op.access === "signed_in" ? [] : op.risk === "read" ? [...READ_PERMISSIONS] : [...FINANCE_PERMISSIONS];
+  return { all_of: [], any_of, owner_or_self_allowed: false, department_scope: op.clubWide ? "forbidden" : "optional", backend_audit_refs: ["k14:finance-hub"] };
 }
 function route(method: ComvenioHttpMethod, path: string, purpose?: K14BackendRoute["purpose"]): K14BackendRoute {
   return { method, service: "finance", normalized_path_template: path, purpose: purpose ?? (method === "GET" ? "read" : "mutation") };
@@ -91,6 +92,12 @@ interface Op {
   shape: z.ZodRawShape;
   body?: (input: JsonObject) => JsonValue;
   query?: (input: JsonObject, context?: RequestContext) => Record<string, string>;
+  /** Who may call it: a finance right (default) or anyone signed in (no club right, no finance scope). */
+  access?: "signed_in";
+  /** Belongs to the club, never to a department: no department_id in the input, hidden in a department context. */
+  clubWide?: true;
+  /** A route read before the call outside the handler (the preview), named in the route contract. */
+  reads?: string;
   /** Vorprüfung der Herkunft vor dem eigentlichen Aufruf. */
   preflight?: { template: string; check: (input: JsonObject, context: RequestContext, client: ComvenioApiClient) => Promise<void> };
   /** Antwort ist eine Datei (Prüfexport). */
@@ -102,7 +109,7 @@ interface Op {
   /** Ergänzt Standardwerte der Eingabe vor Vorprüfung und Pfad (04 DC-5). */
   prepare?: (input: JsonObject, context: RequestContext, client: ComvenioApiClient) => Promise<void>;
   /** Formt die Antwort nach dem Vereinsabgleich (Positivliste statt Durchreichen). */
-  map?: (value: JsonValue) => JsonValue;
+  map?: (value: JsonValue, input: JsonObject) => JsonValue;
 }
 
 function str(input: JsonObject, key: string): string { const value = input[key]; if (typeof value !== "string") throw new Error(`${key} fehlt.`); return value; }
@@ -224,7 +231,8 @@ function journalQuery(input: JsonObject, context?: RequestContext): Record<strin
 
 // Contract steuerprofil v1 § 1: the tax profile of the club per calendar year. The fields are
 // typed so `action show` names the allowed values; the rules between them (share, regime,
-// waiver, VAT id pattern) stay with the service, which answers with their codes.
+// waiver, VAT id pattern) stay with the service, which answers with their codes — so the
+// schema leaves those values open instead of refusing them without a code (finding 7).
 const taxYear = z.number().int().min(1900).max(2999);
 const legalForm = z.enum(["EV", "NEV", "GMBH", "GGMBH", "UG", "AG", "EINZELUNTERNEHMEN", "GBR", "STIFTUNG", "KDOER", "SONSTIGE"]);
 const vatRegime = z.enum(["REGULAR", "SMALL_BUSINESS", "EXEMPT_ONLY"]);
@@ -235,21 +243,71 @@ const taxProfileFields = {
   legal_form: legalForm,
   nonprofit: z.boolean(),
   vat_regime: vatRegime,
-  small_business_opt_out_since: taxYear.nullable().optional(),
+  // REGULAR and not after the year: tax_profile_opt_out_invalid.
+  small_business_opt_out_since: z.number().int().nullable().optional(),
   input_tax: inputTax,
-  // 1–9999 with PARTIAL, else null: the service decides (tax_profile_share_invalid).
-  input_tax_share_bp: z.number().int().min(0).max(10_000).nullable().optional(),
+  // 1–9999 with PARTIAL, else null: tax_profile_share_invalid.
+  input_tax_share_bp: z.number().int().nullable().optional(),
   filing_period: filingPeriod,
   profit_method: profitMethod,
+  // The service's own bound (pydantic max_length 32).
   tax_number: z.string().max(32).nullable().optional(),
-  // The pattern is the service's (tax_profile_vat_id_invalid).
-  vat_id: z.string().max(64).nullable().optional(),
+  // The pattern alone decides, a too long value included: tax_profile_vat_id_invalid.
+  vat_id: z.string().max(1000).nullable().optional(),
 } as const;
 const TAX_PROFILE_FIELDS = Object.keys(taxProfileFields);
-// PUT replaces the whole profile: an omitted optional field is sent as null, so the body
-// says what the service will store.
+// The optional fields of § 1. PUT replaces the whole profile, so `set` reads the stored profile
+// of the year first and sends what the caller did not name (finding 1): only an explicit null
+// clears a field.
+const OPTIONAL_TAX_FIELDS = ["small_business_opt_out_since", "input_tax_share_bp", "tax_number", "vat_id"] as const;
+const MASKED_TAX_FIELDS = new Set<string>(["tax_number", "vat_id"]);
+interface TaxProfileMerge { body: JsonObject; kept: string[]; inherited: { source_year: JsonValue; fields: string[]; values: JsonObject } | null }
+const taxProfileMerges = new WeakMap<JsonObject, TaxProfileMerge>();
+// Tax number and VAT id leave the connector only masked — the last four characters, as the
+// service's change log writes them (app/crud/tax_profile.py mask(); finding 2).
+function maskTaxId(value: JsonValue | undefined): JsonValue {
+  if (typeof value !== "string" || value === "") return null;
+  return value.length > 4 ? `...${value.slice(-4)}` : "...";
+}
+function maskTaxProfile(value: JsonValue): JsonValue {
+  if (Array.isArray(value)) return value.map(maskTaxProfile);
+  if (value === null || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, MASKED_TAX_FIELDS.has(key) ? maskTaxId(entry) : entry]));
+}
+async function mergeStoredTaxProfile(input: JsonObject, context: RequestContext, client: ComvenioApiClient): Promise<void> {
+  const stored = await readTaxProfile(client, context, int(input, "year"));
+  const body: JsonObject = Object.fromEntries(TAX_PROFILE_FIELDS.map((key) => [key, input[key] ?? null]));
+  const kept: string[] = [];
+  const hint: string[] = [];
+  const values: JsonObject = {};
+  for (const key of OPTIONAL_TAX_FIELDS) {
+    if (input[key] !== undefined) continue;
+    const value = stored?.[key];
+    if (value === undefined || value === null) continue;
+    // A share without PARTIAL or a waiver without REGULAR would only bring the service's refusal.
+    if (key === "input_tax_share_bp" && input.input_tax !== "PARTIAL") continue;
+    if (key === "small_business_opt_out_since" && input.vat_regime !== "REGULAR") continue;
+    // Only the profile stored for this very year counts; an inherited one of an earlier year
+    // carries nothing over silently — its values stand in the answer as a hint.
+    if (stored?.stored === true) { body[key] = value; kept.push(key); }
+    else { hint.push(key); values[key] = MASKED_TAX_FIELDS.has(key) ? maskTaxId(value) : value; }
+  }
+  taxProfileMerges.set(input, { body, kept, inherited: hint.length ? { source_year: stored?.source_year ?? null, fields: hint, values } : null });
+}
 function taxProfileBody(input: JsonObject): JsonValue {
-  return Object.fromEntries(TAX_PROFILE_FIELDS.map((key) => [key, input[key] ?? null]));
+  const merge = taxProfileMerges.get(input);
+  if (!merge) throw new Error("Das gespeicherte Steuerprofil wurde nicht gelesen.");
+  return merge.body;
+}
+function taxProfileAnswer(value: JsonValue, input: JsonObject): JsonValue {
+  const masked = maskTaxProfile(value);
+  const merge = taxProfileMerges.get(input);
+  if (!merge || masked === null || typeof masked !== "object" || Array.isArray(masked)) return masked;
+  return {
+    ...masked,
+    ...(merge.kept.length ? { kept_from_stored: merge.kept } : {}),
+    ...(merge.inherited ? { not_carried_over: merge.inherited } : {}),
+  };
 }
 const taxProfilePath = (input: JsonObject) => `${club(input)}/tax-profiles/${int(input, "year")}`;
 const TAX_PROFILE = "/clubs/{club_id}/tax-profiles/{year}";
@@ -568,41 +626,49 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     { op: "open_items", method: "GET", template: "/clubs/{club_id}/finance/open-items", path: (i) => `${club(i)}/finance/open-items`, risk: "read", shape: { plan_id: uuid.optional() }, query: (i) => optional(i, ["plan_id"]), multiDepartment: true },
   ] },
   // Contract steuerprofil v1 §§ 1 and 3.3. The profile belongs to the club, not to a
-  // department (the ToolSet refuses it in a department context, like the year plan).
+  // department: no department_id in the input, hidden in a department context (finding 5).
   "cai.finance.42.tax_profile": { source: "tax-profile", ops: [
-    { op: "list", method: "GET", template: "/clubs/{club_id}/tax-profiles", path: (i) => `${club(i)}/tax-profiles`, risk: "read", shape: {} },
+    { op: "list", method: "GET", template: "/clubs/{club_id}/tax-profiles", path: (i) => `${club(i)}/tax-profiles`, risk: "read", shape: {}, clubWide: true, map: maskTaxProfile },
     // A year without its own profile answers the latest earlier one (stored = false).
-    { op: "show", method: "GET", template: TAX_PROFILE, path: taxProfilePath, risk: "read", shape: { year: taxYear } },
+    { op: "show", method: "GET", template: TAX_PROFILE, path: taxProfilePath, risk: "read", shape: { year: taxYear }, clubWide: true, map: maskTaxProfile },
     // Replaceable by the next set and logged by the service — no preview, like the finance
     // settings and the tax sphere of a position. It does not recalculate: the answer warns
-    // recalculate_needed while open entries of the year carry a VAT statement.
-    { op: "set", method: "PUT", template: TAX_PROFILE, path: taxProfilePath, risk: "write", shape: { year: taxYear, ...taxProfileFields }, body: taxProfileBody },
+    // recalculate_needed while open entries of the year carry a VAT statement. It reads the
+    // stored profile of the year first and keeps what the caller did not name.
+    { op: "set", method: "PUT", template: TAX_PROFILE, path: taxProfilePath, risk: "write", shape: { year: taxYear, ...taxProfileFields }, clubWide: true,
+      preflight: { template: TAX_PROFILE, check: mergeStoredTaxProfile }, body: taxProfileBody, map: taxProfileAnswer },
     // Rewrites vat_cents and input_tax_cents of every open entry of the year with a VAT
-    // statement, one version per changed entry: the preview names the profile that applies.
-    { op: "recalculate", method: "POST", template: `${TAX_PROFILE}/recalculate`, path: (i) => `${taxProfilePath(i)}/recalculate`, risk: "critical", shape: { year: taxYear } },
+    // statement, one version per changed entry. A critical write with preview and confirmation —
+    // a deliberate deviation from v1 § 7 („umkehrbar, mit Vorschau“): the preview reads the
+    // profile and binds the confirmation to it (findings 3, 4, 8).
+    { op: "recalculate", method: "POST", template: `${TAX_PROFILE}/recalculate`, path: (i) => `${taxProfilePath(i)}/recalculate`, risk: "critical", shape: { year: taxYear }, clubWide: true, reads: TAX_PROFILE },
   ] },
   // Contract steuerprofil v1 § 2: rates, limits and allowances with their validity — law, not
-  // data of a club, so open in a department context too.
+  // data of a club: the sign-in suffices, no finance right, also in a department context.
   "cai.finance.43.tax_values": { source: "tax-values", ops: [
-    { op: "list", method: "GET", template: "/tax-values", path: () => "/tax-values", risk: "read", shape: { on: day.optional() }, query: (i) => optional(i, ["on"]) },
+    { op: "list", method: "GET", template: "/tax-values", path: () => "/tax-values", risk: "read", access: "signed_in", shape: { on: day.optional() }, query: (i) => optional(i, ["on"]) },
   ] },
 };
 
 // ── Definitionen, Schemas, Handler ───────────────────────────────────────
 function gate(risk: Risk): K14ExecutionGate { return risk === "read" ? "inline" : risk === "critical" ? "confirmation" : "write_safety"; }
 function actionRisk(risk: Risk): ActionRisk { return risk === "read" ? "read" : risk === "critical" ? "critical_write" : "reversible_write"; }
-function scopes(risk: Risk): OAuthScope[] { return [risk === "read" ? "finance.read" : "finance.write"]; }
+function scopes(op: Pick<Op, "risk" | "access">): OAuthScope[] { return [op.access === "signed_in" ? "club.read" : op.risk === "read" ? "finance.read" : "finance.write"]; }
 
 function operationDefinition(op: Op): K14OperationDefinition {
   return {
     operation: op.op,
-    required_scopes: scopes(op.risk),
-    permission_policy: policy(op.risk),
+    required_scopes: scopes(op),
+    permission_policy: policy(op),
     risk_class: actionRisk(op.risk),
     execution_gate: gate(op.risk),
     // The purpose follows the risk, not the method: a GET that stores
     // something (tax_report) is a mutation (16-01 R2-2).
-    backend_routes: [...(op.preflight ? [route("GET", op.preflight.template, "preflight")] : []), route(op.method, op.template, op.risk === "read" ? "read" : "mutation")],
+    backend_routes: [
+      ...(op.preflight ? [route("GET", op.preflight.template, "preflight")] : []),
+      ...(op.reads ? [route("GET", op.reads, "preflight")] : []),
+      route(op.method, op.template, op.risk === "read" ? "read" : "mutation"),
+    ],
     external_effect: op.risk === "read" ? "none" : "comvenio_private",
   };
 }
@@ -638,26 +704,39 @@ const CRYPTO_OUTPUT = z.union([
 // the tax values. Warnings and keys are codes, never sentences.
 const code = (max: number) => z.string().regex(new RegExp(`^[A-Za-z][A-Za-z0-9_]{0,${max - 1}}$`, "u"));
 const count = z.number().int().min(0);
+// The enums of an answer stay open for the values contract v2 brings (NOT_ENTREPRENEUR,
+// EXEMPT, OUTSIDE_HUB, …): a code, never a sentence. Tax number and VAT id only masked.
+const enumCode = z.string().regex(/^[A-Z][A-Z0-9_]{0,63}$/u);
+const masked = z.string().regex(/^\.\.\.[\s\S]{0,4}$/u);
+const share = z.number().int().min(0).max(10_000);
 const TAX_PROFILE_READ = z.object({
-  club_id: uuid, year: taxYear, legal_form: legalForm, nonprofit: z.boolean(), vat_regime: vatRegime,
-  small_business_opt_out_since: taxYear.nullable().optional(), input_tax: inputTax,
-  input_tax_share_bp: z.number().int().min(0).max(10_000).nullable().optional(), filing_period: filingPeriod, profit_method: profitMethod,
-  tax_number: z.string().max(64).nullable().optional(), vat_id: z.string().max(64).nullable().optional(),
+  club_id: uuid, year: taxYear, legal_form: enumCode, nonprofit: z.boolean(), vat_regime: enumCode,
+  small_business_opt_out_since: taxYear.nullable().optional(), input_tax: enumCode.nullable().optional(),
+  input_tax_share_bp: share.nullable().optional(), filing_period: enumCode, profit_method: enumCode,
+  tax_number: masked.nullable().optional(), vat_id: masked.nullable().optional(),
   stored: z.boolean(), source_year: taxYear, warnings: z.array(code(64)).max(20), updated_at: isoTime.nullable().optional(),
+  // set: what was kept from the stored profile of the year, and what an inherited one held.
+  kept_from_stored: z.array(z.enum(OPTIONAL_TAX_FIELDS)).max(4).optional(),
+  not_carried_over: z.object({
+    source_year: taxYear.nullable(), fields: z.array(z.enum(OPTIONAL_TAX_FIELDS)).max(4),
+    values: z.object({ small_business_opt_out_since: z.number().int().optional(), input_tax_share_bp: z.number().int().optional(), tax_number: masked.optional(), vat_id: masked.optional() }).strict(),
+  }).strict().optional(),
 }).strip();
 const TAX_RECALCULATION_EFFECT = z.object({
   type: z.enum(["backend_mutation", "vat_recalculation"]), action_id: z.literal("cai.finance.42.tax_profile"), operation: z.literal("recalculate"),
   target: z.string().max(64), external_effect: z.enum(["none", "comvenio_private", "comvenio_public"]),
-  year: taxYear, profile_read: z.boolean(), profile_found: z.boolean().nullable(), stored: z.boolean().nullable(), source_year: taxYear.nullable(),
-  vat_regime: vatRegime.nullable(), input_tax: inputTax.nullable(), input_tax_share_bp: z.number().int().min(0).max(10_000).nullable(),
-  entries: z.literal("open_entries_with_vat_treatment"), locked_entries_skipped: z.boolean(), writes_vat_versions: z.boolean(), gross_amounts_unchanged: z.boolean(),
+  year: taxYear, profile_read: z.boolean(), profile_found: z.boolean(), stored: z.boolean().nullable(), source_year: taxYear.nullable(),
+  profile_updated_at: isoTime.nullable(), vat_regime: enumCode.nullable(), input_tax: enumCode.nullable(), input_tax_share_bp: share.nullable(),
+  entries: z.literal("open_entries_with_vat_treatment"), locked_entries_skipped: z.boolean(), reversals_follow_across_years: z.boolean(),
+  writes_vat_versions: z.boolean(), gross_amounts_unchanged: z.boolean(),
 }).partial().strip();
 const TAX_PROFILE_OUTPUT = z.union([
   z.object({
     confirmation_required: z.literal(true),
     preview: z.object({
       preview_id: uuid, confirmation_token: z.string().min(32).max(512), action_id: z.literal("cai.finance.42.tax_profile"), operation: z.literal("recalculate"),
-      subject: z.string().max(64), summary: z.literal("tax-profile: recalculate"), effects: z.array(TAX_RECALCULATION_EFFECT).max(10), expires_at: isoTime,
+      subject: z.string().max(64), summary: z.literal("tax-profile: recalculate"), effects: z.array(TAX_RECALCULATION_EFFECT).max(10),
+      safe_summary: z.string().min(1).max(1000), expires_at: isoTime,
     }).strip(),
   }).strip(),
   z.object({ recalculated: count, unchanged: count, locked_skipped: count }).strip(),
@@ -678,7 +757,10 @@ const TYPED_OUTPUTS: Readonly<Record<string, z.ZodType>> = {
 
 export const HUB_ACTION_SCHEMAS: Readonly<Record<string, K14ActionSchemaContract>> = Object.freeze(Object.fromEntries(
   Object.entries(ACTIONS).map(([id, spec]) => {
-    const variants = spec.ops.map((op) => z.object({ ...base, operation: z.literal(op.op), ...op.shape }).strict());
+    const variants = spec.ops.map((op) => {
+      const { department_id: _department, ...clubBase } = base;
+      return z.object({ ...(op.clubWide ? clubBase : base), operation: z.literal(op.op), ...op.shape }).strict();
+    });
     const input = variants.length === 1 ? variants[0]! : z.discriminatedUnion("operation", variants as never);
     return [id, { input, output: TYPED_OUTPUTS[id] ?? z.json() }];
   }),
@@ -710,7 +792,7 @@ for (const [id, spec] of Object.entries(ACTIONS)) {
       });
       if (op.method === "DELETE" && value === null) return { deleted: true };
       const safe = redactFinanceValue(assertTenant(value, context, !op.multiDepartment));
-      return op.map ? op.map(safe) : safe;
+      return op.map ? op.map(safe, input) : safe;
     });
   }
 }

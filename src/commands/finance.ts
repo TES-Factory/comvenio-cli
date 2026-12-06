@@ -3,7 +3,7 @@ import { loadState } from "../auth.ts";
 import { PublicCliError } from "../errors.ts";
 import { output } from "../format.ts";
 import { connector } from "./action.ts";
-import { callFinance, checkClubChoice, mapClassic, runBelege, runHub, runPruefung } from "./finance-connector.ts";
+import { callFinance, checkClubChoice, FINANCE_AREAS, mapClassic, needsFinanceUnlock, runBelege, runHub, runPruefung } from "./finance-connector.ts";
 import { DeviceKeyStore } from "../finance-key/keystore.ts";
 import { explainKeyRefusal, keyStatus, pairDevice, unlockIfSetUp, unpairDevice } from "../finance-key/unlock.ts";
 import { INPUT_OPTION_HELP } from "../util/input.ts";
@@ -151,8 +151,10 @@ export function registerFinanceCommands(cli: CAC): void {
         output(result, opts.json, () => JSON.stringify(result, null, 2));
         return;
       }
-      // Datenhoheit Stufe 2 (AK-08): finance data only with the paired device key.
-      await unlockIfSetUp(via, keys);
+      // Datenhoheit Stufe 2 (AK-08): finance data only with the paired device key. The tax
+      // values are law, not data of the club: they need no unlock (steuerprofil v1 § 2).
+      const area = action === "run" && id ? FINANCE_AREAS[id] : undefined;
+      if (area === undefined || needsFinanceUnlock(area)) await unlockIfSetUp(via, keys);
       const run = async () => action === "run"
         ? await runHub(via, id, operation, opts)
         : action === "pruefung"

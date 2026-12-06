@@ -52,6 +52,15 @@ export const FINANCE_AREAS: Record<string, string> = {
   "tax-values": "cai.finance.43.tax_values",
 };
 
+// Actions that read no data of the club: the tax values are law (steuerprofil v1 § 2), so
+// the sign-in suffices and the device key of the club stays out of it.
+const UNLOCK_FREE_ACTIONS = new Set<string>(["cai.finance.43.tax_values"]);
+
+/** Whether a call needs the club's finance data open (Datenhoheit Stufe 2, AK-08). */
+export function needsFinanceUnlock(actionId: string | undefined): boolean {
+  return actionId !== undefined && actionId.startsWith("cai.finance.") && !UNLOCK_FREE_ACTIONS.has(actionId);
+}
+
 function isObject(value: unknown): value is JsonObject {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { callFinance, checkClubChoice, FINANCE_AREAS, findConfirmation, mapClassic } from "../src/commands/finance-connector.ts";
+import { callFinance, checkClubChoice, FINANCE_AREAS, findConfirmation, mapClassic, needsFinanceUnlock } from "../src/commands/finance-connector.ts";
 import type { CliConnectorClient } from "../src/mcp/client.ts";
 
 // `comvenio finance` über die OAuth-Anmeldung: die klassischen Befehle auf
@@ -48,6 +48,13 @@ describe("finance über OAuth: Zuordnung", () => {
   test("steuerprofil v1 § 7: tax-profile and tax-values are areas of finance run", () => {
     expect(FINANCE_AREAS["tax-profile"]).toBe("cai.finance.42.tax_profile");
     expect(FINANCE_AREAS["tax-values"]).toBe("cai.finance.43.tax_values");
+  });
+
+  test("steuerprofil v1 § 2: the tax values are law, not club finances — no device-key unlock (finding 6)", () => {
+    expect(needsFinanceUnlock("cai.finance.43.tax_values")).toBe(false);
+    expect(needsFinanceUnlock("cai.finance.42.tax_profile")).toBe(true);
+    expect(needsFinanceUnlock("cai.finance.25.entry_correction")).toBe(true);
+    expect(needsFinanceUnlock("cai.event.01.list")).toBe(false);
   });
 });
 

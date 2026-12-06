@@ -2973,7 +2973,7 @@
       "tool_name": "cv_finance_43_tax_values",
       "risk_class": "read",
       "required_scopes": [
-        "finance.read"
+        "club.read"
       ],
       "expected_outcome": "grounded_success_or_actionable_denial",
       "oauth_bound_club_context": true,

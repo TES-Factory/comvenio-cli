@@ -1,0 +1,184 @@
+// steuerprofil v1 § 7 through the real HTTP server and the domain runtime (second reading
+// c13a79a9): the confirmation view of recalculate shows the business preview (finding 3),
+// and tax number and VAT id stay masked in the answer, its text and the replay store of
+// `set` (finding 2).
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+
+import type { JsonValue } from "@comvenio/connector-contracts";
+import type { CapabilitySnapshot } from "../../../packages/auth/src/index.ts";
+import {
+  ExactProviderHintResolver,
+  McpHttpServer,
+  NullTelemetrySink,
+  type AuthenticatedConnectorPrincipal,
+  type McpRuntimeOptions,
+} from "../src/http/index.ts";
+import { createRuntimeAccessPolicy, createRuntimeServer } from "../src/runtime-tools.ts";
+import { InMemoryDomainStateStore } from "../src/domain-state-store.ts";
+import { domainToolName } from "../src/domain-runtime.ts";
+
+const clubId = "0ec34e70-999a-47c4-a1b1-bdb293110fa5";
+const subjectId = "77777777-7777-4777-8777-777777777777";
+// Test identifiers, not real ones.
+const STORED_NUMBER = "999/999/90001";
+const NEW_NUMBER = "999/999/90002";
+const VAT_ID = "DE999999001";
+const tool = domainToolName("cai.finance.42.tax_profile");
+
+/** Records every call of the state store with its arguments. */
+class RecordingStateStore extends InMemoryDomainStateStore {
+  readonly calls: { method: string; args: string }[] = [];
+  #record(method: string, args: unknown[]) { this.calls.push({ method, args: JSON.stringify(args) }); }
+  override async putConfirmation(...args: Parameters<InMemoryDomainStateStore["putConfirmation"]>) { this.#record("putConfirmation", args); return super.putConfirmation(...args); }
+  override async acquireWrite(...args: Parameters<InMemoryDomainStateStore["acquireWrite"]>) { this.#record("acquireWrite", args); return super.acquireWrite(...args); }
+  override async completeWrite(...args: Parameters<InMemoryDomainStateStore["completeWrite"]>) { this.#record("completeWrite", args); return super.completeWrite(...args); }
+}
+
+function principal(): AuthenticatedConnectorPrincipal {
+  return {
+    subject_id: subjectId,
+    oauth_grant_id: "88888888-8888-4888-8888-888888888888",
+    client_id: "https://provider.example/client.json",
+    provider: null,
+    club_id: clubId,
+    scopes: ["club.read", "finance.read", "finance.write"],
+    expires_at_epoch_seconds: Math.floor(Date.now() / 1_000) + 900,
+    backend_actor_token: "backend-actor-token",
+  };
+}
+
+function capability(): CapabilitySnapshot {
+  const now = new Date();
+  return {
+    subject_id: subjectId,
+    member_id: "99999999-9999-4999-8999-999999999999",
+    club_id: clubId,
+    department_ids: [],
+    permissions: { manage_finances: true },
+    sources: [],
+    capability_version: "C".repeat(43),
+    generated_at: now.toISOString(),
+    observed_at: now.toISOString(),
+    expires_at: new Date(now.getTime() + 60_000).toISOString(),
+  };
+}
+
+const profile = (year: number, extra: Record<string, JsonValue> = {}) => ({
+  club_id: clubId, year, legal_form: "EV", nonprofit: true, vat_regime: "REGULAR", small_business_opt_out_since: null,
+  input_tax: "PARTIAL", input_tax_share_bp: 2500, filing_period: "QUARTER", profit_method: "EUER",
+  tax_number: STORED_NUMBER, vat_id: VAT_ID, stored: true, source_year: year, warnings: [],
+  updated_at: "2026-12-06T10:00:00Z", updated_by: subjectId, ...extra,
+});
+
+describe("cai.finance.42.tax_profile through the runtime", () => {
+  const upstream: { method: string; path: string; body: string }[] = [];
+  let api: ReturnType<typeof Bun.serve>;
+  let store: RecordingStateStore;
+  let server: McpHttpServer;
+  let baseUrl: string;
+
+  beforeAll(async () => {
+    api = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        const url = new URL(request.url);
+        const body = await request.text();
+        upstream.push({ method: request.method, path: url.pathname, body });
+        if (url.pathname === `/finance/clubs/${clubId}/tax-profiles/2027` && request.method === "GET") {
+          return Response.json(profile(2027, { stored: false, source_year: 2026 }));
+        }
+        if (url.pathname === `/finance/clubs/${clubId}/tax-profiles/2026` && request.method === "GET") return Response.json(profile(2026));
+        if (url.pathname === `/finance/clubs/${clubId}/tax-profiles/2026` && request.method === "PUT") {
+          return Response.json(profile(2026, { ...(JSON.parse(body) as Record<string, JsonValue>) }));
+        }
+        return Response.json({ detail: "unexpected" }, { status: 404 });
+      },
+    });
+    store = new RecordingStateStore();
+    const options: McpRuntimeOptions = {
+      environment: "development",
+      public_origin: "https://mcpdev.comvenio.app",
+      edge_shared_secret: null,
+      allowed_hosts: ["127.0.0.1"],
+      allowed_origins: [],
+      authenticator: { async authenticate() { return principal(); } },
+      cli_authenticator: { async authenticate() { return principal(); } },
+      cli_resource: "https://mcpdev.comvenio.app/cli",
+      provider_resolver: new ExactProviderHintResolver(),
+      capability_resolver: { async resolve() { return capability(); } },
+      access_policy: createRuntimeAccessPolicy("development", "full_connector_v1"),
+      server_factory: (requestContext) => createRuntimeServer({
+        domain_state_store: store,
+        environment: "development",
+        api_base_url: `http://127.0.0.1:${api.port}`,
+        public_origin: "https://mcpdev.comvenio.app",
+        context: requestContext,
+        club_agent_capabilities: [],
+        release_scope: "full_connector_v1",
+      }),
+      readiness_dependencies: [
+        { name: "catalog", required: true, async check() { return true; } },
+        { name: "auth", required: true, async check() { return true; } },
+      ],
+      telemetry: new NullTelemetrySink(),
+    };
+    server = new McpHttpServer(options);
+    const address = await server.listen(0, "127.0.0.1");
+    baseUrl = `http://127.0.0.1:${address.port}`;
+  });
+
+  afterAll(async () => {
+    try {
+      if (server) await server.drain();
+    } finally {
+      await store?.close();
+      await api?.stop(true);
+    }
+  });
+
+  async function call(input: Record<string, JsonValue>, idempotencyKey?: string) {
+    const response = await fetch(`${baseUrl}/cli`, {
+      method: "POST",
+      headers: { Accept: "application/json, text/event-stream", "Content-Type": "application/json", "MCP-Protocol-Version": "2025-06-18", Authorization: "Bearer cli-token" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: tool, arguments: { input, ...(idempotencyKey ? { idempotency_key: idempotencyKey } : {}) } } }),
+    });
+    return { status: response.status, text: await response.text() };
+  }
+
+  test("the confirmation view of recalculate names year, source, regime, input tax and the locked entries", async () => {
+    const answer = await call({ operation: "recalculate", year: 2027 }, "12345678-1234-4234-8234-123456789012");
+    expect(answer.status).toBe(200);
+    const body = JSON.parse(answer.text) as { result: { isError?: boolean; structuredContent: { widget: string; data: { preview: { safe_summary: string } } } } };
+    expect(body.result.isError).not.toBe(true);
+    expect(body.result.structuredContent.widget).toBe("confirmation");
+    const summary = body.result.structuredContent.data.preview.safe_summary;
+    for (const part of ["2027", "von 2026 (für 2027 übernommen)", "Regelbesteuerung", "anteilig 25,00 %", "Gesperrte Buchungen werden übersprungen"]) expect(summary).toContain(part);
+    expect(answer.text).not.toContain(STORED_NUMBER);
+    // Nothing is posted before the confirmation.
+    expect(upstream.filter((entry) => entry.method === "POST")).toHaveLength(0);
+  });
+
+  test("set sends the full numbers to the service only — answer, text and replay store see them masked", async () => {
+    const key = "22345678-1234-4234-8234-123456789012";
+    const input = {
+      operation: "set", year: 2026, legal_form: "EV", nonprofit: true, vat_regime: "REGULAR", input_tax: "PARTIAL",
+      input_tax_share_bp: 2500, filing_period: "MONTH", profit_method: "EUER", tax_number: NEW_NUMBER,
+    };
+    const before = store.calls.length;
+    const first = await call(input, key);
+    const body = JSON.parse(first.text) as { result: { isError?: boolean; structuredContent: { result: Record<string, JsonValue> } } };
+    expect(body.result.isError).not.toBe(true);
+    expect(body.result.structuredContent.result).toMatchObject({ tax_number: "...0002", vat_id: "...9001", kept_from_stored: ["vat_id"] });
+    const sent = upstream.filter((entry) => entry.method === "PUT").at(-1)!;
+    expect(JSON.parse(sent.body)).toMatchObject({ tax_number: NEW_NUMBER, vat_id: VAT_ID, filing_period: "MONTH" });
+    const replay = await call(input, key);
+    expect(upstream.filter((entry) => entry.method === "PUT")).toHaveLength(1);
+    for (const text of [first.text, replay.text, JSON.stringify(store.calls.slice(before).filter((entry) => entry.method === "completeWrite"))]) {
+      expect(text).not.toContain(NEW_NUMBER);
+      expect(text).not.toContain(STORED_NUMBER);
+      expect(text).not.toContain(VAT_ID);
+    }
+    expect(store.calls.slice(before).some((entry) => entry.method === "completeWrite")).toBe(true);
+  });
+});
