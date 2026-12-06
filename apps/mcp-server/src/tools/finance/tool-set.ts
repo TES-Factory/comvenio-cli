@@ -2,7 +2,7 @@ import { ToolVisibilityPolicy, type CapabilitySnapshot, type ProviderToolUpdateM
 import { createConnectorError, isConnectorError, normalizeRequestContext, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
 import { z } from "zod";
 import { K14_ACTION_DEFINITIONS, validateK14Definitions } from "./definitions.ts";
-import { executeK14Operation, hasK14OperationHandler } from "./handlers.ts";
+import { executeK14Operation, hasK14OperationHandler, isAnswerWithheld } from "./handlers.ts";
 import { FinanceConfirmationPolicy } from "./policies.ts";
 import { buildK14Preview, detailCode, TAX_PROFILE_MISSING } from "./preview.ts";
 import { RECEIPT_UPLOAD_ACTION_ID, readReceiptTarget } from "./receipt-upload.ts";
@@ -147,6 +147,9 @@ export class FinanceToolSet {
         result = await this.#confirmation.confirmOrPreview({ mutation: mutationRequest, ...preview, confirmation: confirmationFrom(input) }, () => this.#dependencies.write_safety!.execute(safeMutationRequest, mutation));
         if (result !== null && typeof result === "object" && !Array.isArray(result) && result.confirmation_required === true) status = "confirmation_required";
       }
+      // A sent write whose outcome is unknown (sendKeepingKey): the key keeps it, the answer is
+      // an unknown outcome — also where the output schema would take any JSON (entry_create).
+      if (isAnswerWithheld(result)) throw error(context, "UPSTREAM_UNAVAILABLE", "Der Fachservice hat keine freigegebene Antwort geliefert.");
       const parsed = K14_ACTION_SCHEMAS[definition.action_id].output.safeParse(result);
       if (!parsed.success) throw error(context, "UPSTREAM_UNAVAILABLE", "Der Fachservice hat keine freigegebene Antwort geliefert.");
       assertJson(parsed.data, context);

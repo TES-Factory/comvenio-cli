@@ -1,0 +1,286 @@
+// Review 1edc32a6, findings 1 and 4, through the real HTTP server and the domain runtime: once
+// the POST of a new booking or of recalculate was sent, an unknown outcome (a 3xx that is not
+// followed, an unreadable answer, an answer of another club, a 5xx) keeps the idempotency key.
+// A second call with the same key reports the same unknown outcome and sends nothing — for a
+// booking that is the difference between one entry and two. A refusal that shows nothing was
+// written (405) frees the key: the same key writes once the cause is gone.
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+
+import type { JsonValue } from "@comvenio/connector-contracts";
+import type { CapabilitySnapshot } from "../../../packages/auth/src/index.ts";
+import {
+  ExactProviderHintResolver,
+  McpHttpServer,
+  NullTelemetrySink,
+  type AuthenticatedConnectorPrincipal,
+  type McpRuntimeOptions,
+} from "../src/http/index.ts";
+import { createRuntimeAccessPolicy, createRuntimeServer } from "../src/runtime-tools.ts";
+import { InMemoryDomainStateStore } from "../src/domain-state-store.ts";
+import { domainToolName } from "../src/domain-runtime.ts";
+import { runHub } from "../../../src/commands/finance-connector.ts";
+import { CliConnectorClient, ConnectorClientError } from "../../../src/mcp/client.ts";
+
+const clubId = "0ec34e70-999a-47c4-a1b1-bdb293110fa5";
+const otherClubId = "11111111-1111-4111-8111-111111111111";
+const subjectId = "d7777777-7777-4777-8777-777777777777";
+// Test identifiers, not real ones: one position per answer of the service.
+const POSITION = {
+  unavailable: "d1000001-0000-4000-8000-000000000001",
+  redirect: "d1000001-0000-4000-8000-000000000002",
+  unreadable: "d1000001-0000-4000-8000-000000000003",
+  foreign: "d1000001-0000-4000-8000-000000000004",
+  refusedOnce: "d1000001-0000-4000-8000-000000000005",
+} as const;
+// The same answers for the booking of cai.finance.25 (the CLI's `finance entry-create`), on
+// positions of their own so the POSTs of both actions are counted apart (review 455a784d, 1).
+const POSITION_25 = {
+  unavailable: "d2500001-0000-4000-8000-000000000001",
+  redirect: "d2500001-0000-4000-8000-000000000002",
+  unreadable: "d2500001-0000-4000-8000-000000000003",
+  foreign: "d2500001-0000-4000-8000-000000000004",
+} as const;
+// The same answers once more, for `finance run entry entry_create` of the CLI.
+const POSITION_RUN = {
+  unavailable: "d2600001-0000-4000-8000-000000000001",
+  redirect: "d2600001-0000-4000-8000-000000000002",
+  unreadable: "d2600001-0000-4000-8000-000000000003",
+  foreign: "d2600001-0000-4000-8000-000000000004",
+} as const;
+const answerOf = (id: string): string | undefined => [POSITION, POSITION_25, POSITION_RUN]
+  .flatMap((set) => Object.entries(set)).find(([, value]) => value === id)?.[0];
+// One year of recalculate per answer.
+const YEAR = { unavailable: 2031, redirect: 2032, unreadable: 2033, foreign: 2034 } as const;
+const entryTool = domainToolName("cai.finance.16.entry_create");
+const correctionTool = domainToolName("cai.finance.25.entry_correction");
+const profileTool = domainToolName("cai.finance.42.tax_profile");
+
+function principal(): AuthenticatedConnectorPrincipal {
+  return {
+    subject_id: subjectId,
+    oauth_grant_id: "d8888888-8888-4888-8888-888888888888",
+    client_id: "https://provider.example/client.json",
+    provider: null,
+    club_id: clubId,
+    scopes: ["club.read", "finance.read", "finance.write"],
+    expires_at_epoch_seconds: Math.floor(Date.now() / 1_000) + 900,
+    backend_actor_token: "backend-actor-token",
+  };
+}
+
+function capability(): CapabilitySnapshot {
+  const now = new Date();
+  return {
+    subject_id: subjectId,
+    member_id: "d9999999-9999-4999-8999-999999999999",
+    club_id: clubId,
+    department_ids: [],
+    permissions: { manage_finances: true },
+    sources: [],
+    capability_version: "C".repeat(43),
+    generated_at: now.toISOString(),
+    observed_at: now.toISOString(),
+    expires_at: new Date(now.getTime() + 60_000).toISOString(),
+  };
+}
+
+const entry = (positionId: string, club = clubId) => ({
+  id: "d2222222-2222-4222-8222-222222222222", budget_position_id: positionId, club_id: club, entry_number: 7,
+  description: "Hallenmiete", revenue_cents: null, expense_cents: 12_000, booking_date: "2026-03-01",
+  receipt_file_id: null, source_type: "MANUAL", created_at: "2026-03-01T09:00:00Z",
+});
+const profile = (year: number) => ({
+  club_id: clubId, year, legal_form: "EV", nonprofit: true, vat_regime: "REGULAR", small_business_opt_out_since: null,
+  input_tax: "FULL", input_tax_share_bp: null, filing_period: "QUARTER", profit_method: "EUER",
+  tax_number: null, vat_id: null, stored: true, source_year: year, warnings: [], updated_at: "2026-12-06T10:00:00Z",
+});
+
+type ToolAnswer = { result: { isError?: boolean; structuredContent: Record<string, JsonValue>; _meta?: Record<string, JsonValue> } };
+
+describe("a sent write keeps its idempotency key (review 1edc32a6, findings 1 and 4)", () => {
+  const upstream: { method: string; path: string }[] = [];
+  let refusals = 0;
+  let api: ReturnType<typeof Bun.serve>;
+  let store: InMemoryDomainStateStore;
+  let server: McpHttpServer;
+  let baseUrl: string;
+
+  beforeAll(async () => {
+    api = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        const url = new URL(request.url);
+        upstream.push({ method: request.method, path: url.pathname });
+        const moved = `${url.origin}/finance/moved`;
+        const position = url.pathname.match(/^\/finance\/positions\/([0-9a-f-]{36})(\/entries)?$/u);
+        if (position && request.method === "GET" && !position[2]) {
+          return Response.json({ id: position[1], club_id: clubId, department_id: null, name: "Halle" });
+        }
+        if (position && request.method === "POST" && position[2]) {
+          const id = position[1]!;
+          const kind = answerOf(id);
+          if (kind === "unavailable") return Response.json({ detail: "down" }, { status: 503 });
+          if (kind === "redirect") return new Response(null, { status: 307, headers: { location: `${moved}/entries` } });
+          if (kind === "unreadable") return new Response("{kaputt", { status: 201, headers: { "content-type": "application/json" } });
+          if (kind === "foreign") return Response.json(entry(id, otherClubId), { status: 201 });
+          if (id === POSITION.refusedOnce && refusals++ === 0) return Response.json({ detail: "Method Not Allowed" }, { status: 405 });
+          return Response.json(entry(id), { status: 201 });
+        }
+        const tax = url.pathname.match(/^\/finance\/clubs\/[0-9a-f-]{36}\/tax-profiles\/(\d{4})(\/recalculate)?$/u);
+        if (tax && request.method === "GET" && !tax[2]) return Response.json(profile(Number(tax[1])));
+        if (tax && request.method === "POST" && tax[2]) {
+          const year = Number(tax[1]);
+          if (year === YEAR.unavailable) return Response.json({ detail: "down" }, { status: 503 });
+          if (year === YEAR.redirect) return new Response(null, { status: 307, headers: { location: `${moved}/recalculate` } });
+          if (year === YEAR.unreadable) return new Response("{kaputt", { status: 200, headers: { "content-type": "application/json" } });
+          if (year === YEAR.foreign) return Response.json({ club_id: otherClubId, recalculated: 1, unchanged: 0, locked_skipped: 0 });
+          return Response.json({ recalculated: 1, unchanged: 0, locked_skipped: 0 });
+        }
+        // A followed redirect would land here and write a second time.
+        if (url.pathname.startsWith("/finance/moved/")) return Response.json(entry(POSITION.redirect), { status: 201 });
+        return Response.json({ detail: "unexpected" }, { status: 404 });
+      },
+    });
+    store = new InMemoryDomainStateStore();
+    const options: McpRuntimeOptions = {
+      environment: "development",
+      public_origin: "https://mcpdev.comvenio.app",
+      edge_shared_secret: null,
+      allowed_hosts: ["127.0.0.1"],
+      allowed_origins: [],
+      authenticator: { async authenticate() { return principal(); } },
+      cli_authenticator: { async authenticate() { return principal(); } },
+      cli_resource: "https://mcpdev.comvenio.app/cli",
+      provider_resolver: new ExactProviderHintResolver(),
+      capability_resolver: { async resolve() { return capability(); } },
+      access_policy: createRuntimeAccessPolicy("development", "full_connector_v1"),
+      server_factory: (requestContext) => createRuntimeServer({
+        domain_state_store: store,
+        environment: "development",
+        api_base_url: `http://127.0.0.1:${api.port}`,
+        public_origin: "https://mcpdev.comvenio.app",
+        context: requestContext,
+        club_agent_capabilities: [],
+        release_scope: "full_connector_v1",
+      }),
+      readiness_dependencies: [
+        { name: "catalog", required: true, async check() { return true; } },
+        { name: "auth", required: true, async check() { return true; } },
+      ],
+      telemetry: new NullTelemetrySink(),
+    };
+    server = new McpHttpServer(options);
+    const address = await server.listen(0, "127.0.0.1");
+    baseUrl = `http://127.0.0.1:${address.port}`;
+  });
+
+  afterAll(async () => {
+    try {
+      if (server) await server.drain();
+    } finally {
+      await store?.close();
+      await api?.stop(true);
+    }
+  });
+
+  async function callTool(name: string, arguments_: Record<string, JsonValue>): Promise<ToolAnswer> {
+    const response = await fetch(`${baseUrl}/cli`, {
+      method: "POST",
+      headers: { Accept: "application/json, text/event-stream", "Content-Type": "application/json", "MCP-Protocol-Version": "2025-06-18", Authorization: "Bearer cli-token" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: arguments_ } }),
+    });
+    expect(response.status).toBe(200);
+    return await response.json() as ToolAnswer;
+  }
+
+  const posts = (suffix: string) => upstream.filter((row) => row.method === "POST" && row.path.endsWith(suffix)).length;
+  const followed = () => upstream.filter((row) => row.path.startsWith("/finance/moved/")).length;
+  const booking = (positionId: string) => ({
+    position_id: positionId, description: "Hallenmiete", expense_cents: 12_000, booking_date: "2026-03-01",
+  });
+
+  for (const [kind, positionId] of Object.entries(POSITION).filter(([kind]) => kind !== "refusedOnce")) {
+    test(`entry_create, ${kind}: two calls with the same key report an unknown outcome and send one POST`, async () => {
+      const key = `e${positionId.slice(1)}`;
+      for (let round = 0; round < 2; round++) {
+        const answer = await callTool(entryTool, { input: booking(positionId), idempotency_key: key });
+        expect(answer.result.isError).toBe(true);
+        expect(answer.result.structuredContent.code).toBe("OUTCOME_UNKNOWN");
+        expect(JSON.stringify(answer)).not.toContain(otherClubId);
+      }
+      expect(posts(`/positions/${positionId}/entries`)).toBe(1);
+      expect(followed()).toBe(0);
+    });
+  }
+
+  for (const [kind, positionId] of Object.entries(POSITION_25)) {
+    test(`entry_correction entry_create, ${kind}: two calls with the same key report an unknown outcome and send one POST`, async () => {
+      const key = `e${positionId.slice(1)}`;
+      for (let round = 0; round < 2; round++) {
+        const answer = await callTool(correctionTool, {
+          input: { operation: "entry_create", position_id: positionId, data: { description: "Hallenmiete", expense_cents: 12_000, booking_date: "2026-03-01" } },
+          idempotency_key: key,
+        });
+        expect(answer.result.isError).toBe(true);
+        expect(answer.result.structuredContent.code).toBe("OUTCOME_UNKNOWN");
+        expect(JSON.stringify(answer)).not.toContain(otherClubId);
+      }
+      expect(posts(`/positions/${positionId}/entries`)).toBe(1);
+      expect(followed()).toBe(0);
+    });
+  }
+
+  for (const [kind, positionId] of Object.entries(POSITION_RUN)) {
+    test(`finance run entry entry_create, ${kind}: the CLI with the same key sends one POST`, async () => {
+      // The CLI's own client against this connector: same path as `comvenio finance run`.
+      const cli = new CliConnectorClient({
+        endpoint: "https://mcpdev.comvenio.app/cli",
+        access_token: "cli-token",
+        fetch: ((_url: string | URL | Request, init?: RequestInit) => fetch(`${baseUrl}/cli`, init)) as typeof fetch,
+      });
+      const key = `e${positionId.slice(1)}`;
+      const input = JSON.stringify({ position_id: positionId, data: { description: "Hallenmiete", expense_cents: 12_000, booking_date: "2026-03-01" } });
+      for (let round = 0; round < 2; round++) {
+        const error = await runHub(cli, "entry", "entry_create", { input, idempotencyKey: key }).then(() => null, (cause: unknown) => cause);
+        expect(error).toBeInstanceOf(ConnectorClientError);
+        expect((error as ConnectorClientError).details).toMatchObject({ code: "OUTCOME_UNKNOWN" });
+      }
+      expect(posts(`/positions/${positionId}/entries`)).toBe(1);
+      expect(followed()).toBe(0);
+    });
+  }
+
+  test("entry_create: a 405 frees the key — the same key books once the service accepts the request", async () => {
+    const key = "e1000001-0000-4000-8000-000000000005";
+    const refused = await callTool(entryTool, { input: booking(POSITION.refusedOnce), idempotency_key: key });
+    expect(refused.result.isError).toBe(true);
+    expect(refused.result.structuredContent.code).toBe("VALIDATION_FAILED");
+    const booked = await callTool(entryTool, { input: booking(POSITION.refusedOnce), idempotency_key: key });
+    expect(booked.result.isError).not.toBe(true);
+    expect(booked.result.structuredContent.result).toMatchObject({ position_id: POSITION.refusedOnce, entry_number: 7 });
+    expect(posts(`/positions/${POSITION.refusedOnce}/entries`)).toBe(2);
+  });
+
+  for (const [kind, year] of Object.entries(YEAR)) {
+    test(`recalculate, ${kind}: a new preview and a second confirmation with the same key send no second POST`, async () => {
+      const key = `f${String(year).padStart(7, "0")}-0000-4000-8000-000000000000`;
+      for (let round = 0; round < 2; round++) {
+        const preview = await callTool(profileTool, { input: { operation: "recalculate", year }, idempotency_key: key });
+        expect(preview.result.isError).not.toBe(true);
+        expect(preview.result.structuredContent.widget).toBe("confirmation");
+        const confirmation = preview.result._meta?.["comvenio/confirmation"] as { preview_id: string; confirmation_token: string; idempotency_key: string };
+        const confirmed = await callTool("action_confirm", {
+          preview_id: confirmation.preview_id,
+          confirmation_token: confirmation.confirmation_token,
+          idempotency_key: confirmation.idempotency_key,
+        });
+        expect(confirmed.result.isError).toBe(true);
+        expect(confirmed.result.structuredContent.code).toBe("OUTCOME_UNKNOWN");
+        expect(JSON.stringify(confirmed)).not.toContain(otherClubId);
+      }
+      expect(posts(`/tax-profiles/${year}/recalculate`)).toBe(1);
+      expect(followed()).toBe(0);
+    });
+  }
+});

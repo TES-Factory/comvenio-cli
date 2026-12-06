@@ -2,6 +2,7 @@ import {
   formatPublicError,
   isConnectorError,
   publicErrorCode,
+  publicReasonSentence,
   renderPublicError,
   type RequestContext,
 } from "@comvenio/connector-contracts";
@@ -501,7 +502,14 @@ export function publicToolError(
     request_id: context.request_id,
     required_scopes: requiredScopes,
     granted_scopes: context.scopes,
+    reason: connectorError?.detail ?? null,
   });
+  // A connector reason with its own sentence (write_result_not_stored) travels as `detail`, so
+  // the CLI renders the same sentence in its language.
+  const reasonDetail = connectorError?.detail !== undefined
+    && publicReasonSentence(code, connectorError.detail, "de") !== null
+    ? connectorError.detail
+    : null;
   // Two connector reasons mean the write stopped before its request: the answer says so in
   // words, not only by the code (steuerprofil v1 § 7, sixth reading 636c3ca6, 3).
   const nothingWritten = connectorError?.code === "CONFLICT" && connectorError.detail !== undefined
@@ -548,7 +556,7 @@ export function publicToolError(
       error: connectorError?.code.toLowerCase() ?? "upstream_unavailable",
       ...(connectorError?.required_scope ? { required_scope: connectorError.required_scope } : {}),
       ...publicFields,
-      ...(detail ? { detail } : {}),
+      ...(detail ?? reasonDetail ? { detail: detail ?? reasonDetail } : {}),
     },
     _meta: { request_id: context.request_id },
     isError: true,

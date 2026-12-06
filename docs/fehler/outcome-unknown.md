@@ -15,6 +15,10 @@ Die Aktion wurde nicht bestätigt — sie kann trotzdem ausgeführt worden sein.
 - Eine schreibende Aktion (etwa `comvenio action confirm`) endete mit Zeitüberschreitung — die
   Grenze liegt bei 15 Sekunden — oder mit einem Serverfehler, womöglich nachdem Comvenio sie schon
   ausgeführt hatte.
+- Die Aktion lief, ihr Ergebnis konnte aber nicht festgehalten werden (die Meldung sagt es dazu).
+  Dann bleibt derselbe `--idempotency-key` bis zu 24 Stunden ab dem ersten Aufruf gesperrt: Ein
+  Aufruf mit ihm endet in dieser Zeit mit `CONFLICT`, erst danach würde er die Aktion erneut
+  ausführen.
 - Lesende Aktionen melden diesen Code nie; sie können gefahrlos wiederholt werden.
 
 ## Lösung
