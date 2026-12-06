@@ -152,12 +152,15 @@ const V2_WORDS: Readonly<Record<string, ReadonlySet<string>>> = {
   t2_reason: new Set([
     "shape", "wins_sum", "points_range", "side", "kind", "game_min_2", "penalty_range", "correction_range",
     "entry_twice", "entries_mismatch", "bye_count", "name_missing", "start_no_unknown",
-    "display_name", "team_name", "as", "settings", "solo_unknown",
+    "display_name", "team_name", "as", "settings", "solo_unknown", "rule", "value_before", "points",
+    "not_tense", "not_overbid",
   ]),
+  rule: new Set(["tense_bid", "overbid"]),
   t2_setting: new Set([
     "round_count", "games_per_match", "target_points", "tense_at", "draw", "bye_result", "ranking", "penalty_rule_break",
     "penalty_tense", "prizes", "entry_fee", "settings", "tense_at_not_below_target", "bye_wins_above_games",
     "bye_points_out_of_range", "ranking_not_distinct", "bye_result.wins", "bye_result.points",
+    "tense_bid_rule", "overbid_rule", "tense_penalty_hand", "overbid_game_value",
   ]),
 };
 // Lists of start numbers, as app/v2/draw.py start_no_list writes them.
@@ -193,11 +196,18 @@ const V2_SENTENCES: Readonly<Record<string, (x: V2Extras) => string | null>> = {
     }
     return "Das Ergebnis braucht Siege und Punkte für beide Teams.";
   },
-  raise_exceeds_target: (x) => `Überreizt: Es fehlen nur noch ${x.needed ?? "?"} Punkte. Für den Gegner als Strafe (kind: penalty) buchen.`,
+  raise_exceeds_target: (x) => `Ein Spiel zählt hier höchstens ${x.needed ?? "?"} Punkte. Wurde am Tisch überreizt, als Regelverstoß eintragen (kind: violation, rule: overbid); die Folge legt das Turnier fest.`,
+  rule_not_active: () => "Dieses Turnier straft Überreizen nicht; das Spiel mit höchstens dem Bedarf eintragen.",
+  violation_not_applicable: (x) => x.t2_reason === "not_tense"
+    ? "Die Seite ist nicht gespannt; gespannt geboten liegt nicht vor."
+    : "Die Seite braucht so viele Punkte noch; das ist kein Überreizen.",
   scoresheet_finished: () => "Die Partie ist schon entschieden; möglich ist nur noch eine Korrektur (kind: correction).",
   score_entry_invalid: (x) => ({
     game_min_2: "Ein Spiel zählt mindestens 2 Punkte.", penalty_range: "Eine Strafe zählt 1 bis 10 Punkte.",
     correction_range: "Eine Korrektur darf nicht 0 sein und höchstens das Partieziel betragen.",
+    rule: "Die Regel (rule) gehört nur zu einem Regelverstoß (kind: violation) und ist dort Pflicht.",
+    value_before: "Der Wert vor dem Bieten (value_before) gehört nur zum Überreizen (rule: overbid).",
+    points: "Für diesen Eintrag fehlen die Punkte (points).",
   } as Record<string, string>)[x.t2_reason ?? ""] ?? "Der Eintrag passt nicht zum Punktezettel.",
   pairings_invalid: (x) => ({
     entry_twice: x.start_no ? `Startnummer ${x.start_no} steht doppelt in den Paarungen.` : "Ein Team steht doppelt in den Paarungen.",

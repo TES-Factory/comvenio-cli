@@ -285,7 +285,7 @@ simple(turnier(10, "scoresheet"), "create", "tournament", "POST", fixed("/v2/sco
   query: clubQuery, body: pick(["club_id", "game_id", "partie_no", "home_label", "away_label", "target_points", "tense_at"]),
 });
 simple(turnier(10, "scoresheet"), "show", "tournament", "GET", v2("/scoresheets/", "scoresheet_id"), { query: clubQuery });
-simple(turnier(10, "scoresheet"), "entry", "tournament", "POST", v2("/scoresheets/", "scoresheet_id", "/entries"), { query: clubQuery, body: pick(["side", "points", "kind", "note"]) });
+simple(turnier(10, "scoresheet"), "entry", "tournament", "POST", v2("/scoresheets/", "scoresheet_id", "/entries"), { query: clubQuery, body: pick(["side", "points", "kind", "note", "rule", "value_before"]) });
 simple(turnier(10, "scoresheet"), "list", "tournament", "GET", v2("/games/", "game_id", "/scoresheets"), { query: clubQuery });
 // Self-registration (no tenant check in the service: players may come from any club).
 const t11 = turnier(11, "registration");
@@ -314,7 +314,7 @@ simple(t12, "claim", "tournament", "POST", v2("/games/", "game_id", "/claim"), {
 simple(t12, "release", "tournament", "POST", v2("/games/", "game_id", "/release"));
 simple(t12, "set", "tournament", "PUT", v2("/games/", "game_id", "/result"), { body: pick(["home", "away"]) });
 simple(t12, "sheet_create", "tournament", "POST", fixed("/v2/scoresheets"), { body: pick(["game_id", "partie_no"]) });
-simple(t12, "sheet_entry", "tournament", "POST", v2("/scoresheets/", "scoresheet_id", "/entries"), { body: pick(["side", "points", "kind", "note"]) });
+simple(t12, "sheet_entry", "tournament", "POST", v2("/scoresheets/", "scoresheet_id", "/entries"), { body: pick(["side", "points", "kind", "note", "rule", "value_before"]) });
 simple(t12, "sheet_list", "tournament", "GET", v2("/games/", "game_id", "/scoresheets"));
 
 export function hasK9OperationHandler(actionId: K9ActionId, operation: string): boolean {
