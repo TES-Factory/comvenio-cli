@@ -395,6 +395,7 @@ function runtimeReadiness(input: {
     {
       name: "provider_registrations",
       required: true,
+      gate: "release",
       check: async () => input.registrations.isReleaseReady(),
     },
     {
