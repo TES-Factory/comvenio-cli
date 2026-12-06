@@ -644,6 +644,8 @@ describe("steuerprofil v1 § 7: codes", () => {
     "tax_profile_share_invalid", "tax_profile_regime_input_tax", "tax_profile_opt_out_invalid", "tax_profile_vat_id_invalid",
     "tax_profile_missing", "tax_profile_year_closed", "vat_treatment_invalid", "vat_rate_required", "vat_rate_not_allowed",
     "vat_rate_unknown", "entry_reversal_fixed",
+    // steuerprofil v2 § 3.7 (CLI follow-up of stage v2a).
+    "tax_profile_needs_v2",
   ];
 
   test("every code of §§ 1–5 as the service writes it is a reviewed finance code", () => {
