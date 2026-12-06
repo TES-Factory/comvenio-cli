@@ -155,10 +155,16 @@ interface DomainMutationRequest {
   context: RequestContext;
 }
 
+/** The phase a tool call reached: set once it hands a write to the backend or starts a job. */
+interface DomainCallPhase {
+  write_dispatched: boolean;
+}
+
 interface DomainCallSafety {
   action_id: string;
   operation: string;
   idempotency_key: string | null;
+  phase: DomainCallPhase;
 }
 
 interface PendingDomainConfirmation {
@@ -305,6 +311,12 @@ class DomainWriteCoordinator {
     return this.#calls.getStore();
   }
 
+  /** Marks the running call as past its last read: from here on a failure may have written. */
+  markWriteDispatched(): void {
+    const call = this.#calls.getStore();
+    if (call) call.phase.write_dispatched = true;
+  }
+
   async execute(
     request: DomainMutationRequest,
     mutation: () => Promise<JsonValue>,
@@ -335,6 +347,9 @@ class DomainWriteCoordinator {
       ownerToken,
       this.#ttlMs,
     );
+    // From here the call is in its write phase: it either sends the write or replays the
+    // answer of an earlier one with the same key, which may carry an unknown outcome.
+    call.phase.write_dispatched = true;
     if (acquired.status === "conflict") {
       throw createConnectorError({
         code: "CONFLICT",
@@ -1279,8 +1294,18 @@ export function registerFullDomainRuntime(input: {
     capability_snapshot: input.capability_snapshot,
     call: () => writeCoordinator.current(),
   }) ?? null;
+  // Starting a job is a write: the wrapper marks the call's phase before the start.
   const jobStarter = jobBinding
-    ? { job_starter: jobBinding.job_starter }
+    ? {
+        job_starter: {
+          supports: (actionId: string, operation: string) =>
+            jobBinding.job_starter.supports(actionId, operation),
+          start: (request: Parameters<typeof jobBinding.job_starter.start>[0]) => {
+            writeCoordinator.markWriteDispatched();
+            return jobBinding.job_starter.start(request);
+          },
+        },
+      }
     : {};
   const k7Confirmation = new K7ConfirmationCoordinator(input.state_store);
   const domainConfirmationRouter = new DomainConfirmationRouter(
@@ -1423,6 +1448,7 @@ export function registerFullDomainRuntime(input: {
     parsed_input: JsonValue;
     idempotency_key: string | null;
     confirmation: z.infer<typeof confirmationSchema> | null;
+    phase?: DomainCallPhase;
   }): Promise<Record<string, JsonValue>> {
     const definition = input_.runtime.definition;
     const k7Critical = !definition.operations
@@ -1461,6 +1487,7 @@ export function registerFullDomainRuntime(input: {
       action_id: definition.action_id,
       operation: operation.operation,
       idempotency_key: input_.idempotency_key,
+      phase: input_.phase ?? { write_dispatched: false },
     }, () => input_.runtime.set.execute({
       action_id: definition.action_id as never,
       input: executionInput,
@@ -1551,12 +1578,14 @@ export function registerFullDomainRuntime(input: {
             z.json().parse(parsed.input),
             input.context,
           );
+          const phase: DomainCallPhase = { write_dispatched: false };
           try {
             const result = await executeAction({
               runtime,
               parsed_input: parsedInput,
               idempotency_key: parsed.idempotency_key ?? null,
               confirmation: null,
+              phase,
             });
             const preview = confirmationPreview(result);
             if (preview) {
@@ -1612,16 +1641,19 @@ export function registerFullDomainRuntime(input: {
             }
             return toMcpResult(input.context, result);
           } catch (error) {
-            // The selected operation decides the effect; an unknown one is treated as writing.
-            // An operation behind a confirmation only builds its preview on this path — it never
-            // writes here, so a failed preview is a failed read, not an unknown outcome (the write
-            // runs in action_confirm).
+            // The reached phase decides the effect, not the gate's name: a call that failed
+            // before it handed a write to the backend or started a job wrote nothing. A failed
+            // preview behind any confirmation (the write runs in action_confirm) or a failed
+            // pre-read is a failed read, not an unknown outcome. Every write passes the write
+            // coordinator or the job starter, which mark the phase; an unknown operation counts
+            // as writing.
             const operation = selectedOperation(canonicalDefinition, parsedInput);
+            const wroteNothing = operation !== null && !phase.write_dispatched;
             return executionError(
               input.context,
               input.public_origin,
               error,
-              operation?.risk_class === "read" || operation?.execution_gate === "confirmation" ? "read" : "write",
+              operation?.risk_class === "read" || wroteNothing ? "read" : "write",
               canonicalDefinition.action_id,
             );
           }
