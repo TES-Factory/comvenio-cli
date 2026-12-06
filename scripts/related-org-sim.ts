@@ -22,7 +22,7 @@ import { join } from "node:path";
 const CLI_DIR = join(import.meta.dir, "..");
 const HERE = process.env.SIM_DIR ?? join(import.meta.dir, "related-org-sim");
 mkdirSync(HERE, { recursive: true });
-if (!existsSync(join(HERE, ".gitignore"))) writeFileSync(join(HERE, ".gitignore"), "state.json\nlog.jsonl\nbericht.json\n");
+if (!existsSync(join(HERE, ".gitignore"))) writeFileSync(join(HERE, ".gitignore"), "*\n"); // run output stays local
 const STATE_FILE = join(HERE, "state.json");
 const LOG_FILE = join(HERE, "log.jsonl");
 const REPORT_FILE = join(HERE, "bericht.json");
