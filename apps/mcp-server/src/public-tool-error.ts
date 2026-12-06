@@ -369,8 +369,6 @@ const REVIEWED_REFUSALS: ReadonlySet<string> = new Set(["invitation_required", "
 // profile at all (steuerprofil v1 § 1). The club comes from the sign-in, so the reason tells
 // nothing about another club.
 const REVIEWED_NOT_FOUND: ReadonlyMap<string, string> = new Map([["tax_profile_missing", "cai.finance.42.tax_profile"]]);
-// Reasons of a CONFLICT that mean the write never sent its request (tax profile set).
-const NOTHING_WRITTEN: ReadonlySet<string> = new Set(["tax_profile_read_failed", "tax_profile_stored_invalid"]);
 
 // Fixed sentences of the meeting service, passed only when the reason is exactly one of them:
 // they name the state of a meeting (a vote running, the phase already moved on) and carry no
@@ -515,6 +513,9 @@ export function publicToolError(
     request_id: context.request_id,
     required_scopes: requiredScopes,
     granted_scopes: context.scopes,
+    // Two connector reasons mean the write stopped before its request: the shared error model
+    // adds "Es wurde nichts geschrieben." to the message, so the text, the CLI's terminal text
+    // and its --json say it too (steuerprofil v1 § 7, review 1edc32a6, finding 3).
     reason: connectorError?.detail ?? null,
   });
   // A connector reason with its own sentence (write_result_not_stored) travels as `detail`, so
@@ -523,13 +524,9 @@ export function publicToolError(
     && publicReasonSentence(code, connectorError.detail, "de") !== null
     ? connectorError.detail
     : null;
-  // Two connector reasons mean the write stopped before its request: the answer says so in
-  // words, not only by the code (steuerprofil v1 § 7, sixth reading 636c3ca6, 3).
-  const nothingWritten = connectorError?.code === "CONFLICT" && connectorError.detail !== undefined
-    && NOTHING_WRITTEN.has(connectorError.detail);
   const publicFields = {
     code: rendered.code,
-    message: nothingWritten ? `${rendered.message} Es wurde nichts geschrieben.` : rendered.message,
+    message: rendered.message,
     cause: rendered.cause,
     next_command: rendered.next_command,
     help: rendered.help,
@@ -554,7 +551,7 @@ export function publicToolError(
     : null;
   // Assistants read the article through the public help tool (05-ki-zugang).
   const assistantHint = `Hilfe: comvenio_hilfe mit operation "fehler" und code "${rendered.code}".`;
-  const reason = (detail ? `\nGrund: ${detail}` : "") + (nothingWritten ? "\nEs wurde nichts geschrieben." : "");
+  const reason = detail ? `\nGrund: ${detail}` : "";
   const content = [{ type: "text" as const, text: `${formatPublicError(rendered)}${reason}\n${assistantHint}` }];
   if (connectorError?.code === "SCOPE_REQUIRED" && requiredScopes.length > 0) {
     return insufficientScopeToolResult({
