@@ -80,6 +80,22 @@ export class DomainJobStarter {
     return this.input.registry.supports(actionId, operation);
   }
 
+  /**
+   * True when the idempotency key of the running call already holds a job of this action:
+   * an earlier call with the same key started it, so the call is past its last read.
+   */
+  async holdsJob(actionId: string, contextInput: RequestContext): Promise<boolean> {
+    const context = normalizeRequestContext(contextInput);
+    const call = this.input.call();
+    if (!call?.idempotency_key || call.action_id !== actionId || !context.subject_id || !context.club_id) return false;
+    return this.input.jobs.holds(deterministicJobId({
+      subject_id: context.subject_id,
+      club_id: context.club_id,
+      tool_name: this.input.tool_name(actionId),
+      idempotency_key: call.idempotency_key,
+    }));
+  }
+
   async start(request: DomainJobStartRequest): Promise<JsonValue> {
     const context = normalizeRequestContext(request.context);
     const actionId = request.definition.action_id;
