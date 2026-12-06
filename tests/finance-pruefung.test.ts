@@ -142,6 +142,16 @@ describe("finance pruefung — Haushaltsjahr geprüft", () => {
     expect((ergebnis.audit_label as JsonLike).id).toBe("l-1");
   });
 
+  test("--kennzeichnen gibt einen festen Schlüssel an den Schreibschritt weiter (Gegenlesen eb0c91a9, 2)", async () => {
+    const key = "77777777-7777-4777-8777-777777777777";
+    const calls: { input: JsonLike; idempotency_key?: string }[] = [];
+    await runPruefung(mit(SAUBER, calls), { year: "2025", kennzeichnen: true, confirm: false, idempotencyKey: key });
+    expect(calls.find((c) => c.input.operation === "audit_label_set")!.idempotency_key).toBe(key);
+    expect(calls.filter((c) => c.input.operation !== "audit_label_set").every((c) => c.idempotency_key === undefined)).toBe(true);
+    await expect(runPruefung(mit(SAUBER, []), { year: "2025", kennzeichnen: true, idempotencyKey: "kein-uuid" }))
+      .rejects.toThrow("--idempotency-key muss eine UUID sein.");
+  });
+
   test("--kennzeichnen verweigert ein laufendes oder fehlerhaftes Jahr, ohne zu schreiben", async () => {
     const calls: { input: JsonLike; idempotency_key?: string }[] = [];
     const vorher = process.exitCode;
