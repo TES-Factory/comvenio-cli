@@ -87,6 +87,9 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
     de: "Ein Teil der Aktion wurde bereits geschrieben: Ein Aufruf mit demselben Idempotenzschlüssel bleibt bis zu 24 Stunden ab dem ersten Aufruf gesperrt und wird erst danach wieder ausgeführt.",
     en: "Part of the action was already written: a call with the same idempotency key stays blocked for up to 24 hours from the first call and only runs again after that.",
   },
+  // Tax profile set stopped before its PUT (steuerprofil v1 § 7, review 1edc32a6, finding 3).
+  tax_profile_read_failed: { code: "CONFLICT", de: "Es wurde nichts geschrieben.", en: "Nothing was written." },
+  tax_profile_stored_invalid: { code: "CONFLICT", de: "Es wurde nichts geschrieben.", en: "Nothing was written." },
 });
 
 /** The fixed sentence of a connector reason, or null when the reason has none for this code. */

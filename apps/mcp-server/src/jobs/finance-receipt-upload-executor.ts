@@ -140,6 +140,8 @@ export const FINANCE_RECEIPT_UPLOAD_EXECUTOR: JobExecutor = Object.freeze({
       service: "content",
       path: "/files/presign-upload",
       context,
+      // A sent write follows no redirect: a 307/308 would send it again (Gegenlesen 455a784d, 5).
+      redirect: "manual",
       body: {
         club_id: input.club_id,
         filename: input.filename,
@@ -161,6 +163,8 @@ export const FINANCE_RECEIPT_UPLOAD_EXECUTOR: JobExecutor = Object.freeze({
         headers: { ...stringHeaders(presigned.data.headers), "Content-Type": input.content_type },
         body: bytes,
         signal,
+        // The bytes go to the signed address only; a 3xx is no success (Gegenlesen 649702f4, 3).
+        redirect: "manual",
       });
       await response.body?.cancel().catch(() => undefined);
       if (!response.ok) {
@@ -175,6 +179,8 @@ export const FINANCE_RECEIPT_UPLOAD_EXECUTOR: JobExecutor = Object.freeze({
       service: "content",
       path: `/files/${encodeURIComponent(presigned.data.file_id)}/finalize`,
       context,
+      // A sent write follows no redirect: a 307/308 would send it again (Gegenlesen 455a784d, 5).
+      redirect: "manual",
     }));
     if (!finalized.success) {
       throw failure(context, "UPSTREAM_UNAVAILABLE", "Der Fachservice hat den Upload nicht bestätigt.");
@@ -189,6 +195,8 @@ export const FINANCE_RECEIPT_UPLOAD_EXECUTOR: JobExecutor = Object.freeze({
       service: "finance",
       path: `/entries/${encodeURIComponent(target.entry_id)}/receipt`,
       context,
+      // A sent write follows no redirect: a 307/308 would send it again (Gegenlesen 455a784d, 5).
+      redirect: "manual",
       body: { receipt_file_id: presigned.data.file_id },
     }));
     if (!attached.success || attached.data.receipt_file_id?.toLowerCase() !== presigned.data.file_id.toLowerCase()) {

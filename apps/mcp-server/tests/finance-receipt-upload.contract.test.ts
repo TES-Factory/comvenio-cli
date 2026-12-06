@@ -233,6 +233,7 @@ describe("connector file authorization for receipts", () => {
 function harness(options: { purpose?: string; entry?: JsonValue; attachFails?: boolean } = {}) {
   const calls: ComvenioApiRequest[] = [];
   const puts: string[] = [];
+  const putRedirects: (RequestInit["redirect"] | undefined)[] = [];
   let consumed = 0;
   const api: ComvenioApiClient = {
     timeout_ms: 15_000,
@@ -269,13 +270,14 @@ function harness(options: { purpose?: string; entry?: JsonValue; attachFails?: b
     fetch: async (url: string, init?: RequestInit) => {
       if (init?.method === "PUT") {
         puts.push(url);
+        putRedirects.push(init.redirect);
         return new Response(null, { status: 200 });
       }
       return new Response(pdf, { status: 200 });
     },
     async reportProgress() {},
   } as unknown as JobExecutionContext;
-  return { job, calls, puts, consumed: () => consumed };
+  return { job, calls, puts, putRedirects, consumed: () => consumed };
 }
 
 describe("cai.finance.41.receipt_upload: job", () => {
@@ -294,7 +296,12 @@ describe("cai.finance.41.receipt_upload: job", () => {
       context_type: "finance_receipt", context_id: planId, expected_size: pdf.byteLength,
     });
     expect(h.calls[3]!.body).toEqual({ receipt_file_id: receiptFileId });
+    // A redirect after a sent write would send it a second time (Gegenlesen 455a784d, 5): the
+    // three writes of the job follow none, the read of the entry may.
+    expect(h.calls.map((c) => c.redirect)).toEqual([undefined, "manual", "manual", "manual"]);
     expect(h.puts).toEqual(["https://s3.test/put/receipt"]);
+    // The bytes go to the signed address only: a redirect would send them on (Gegenlesen 649702f4, 3).
+    expect(h.putRedirects).toEqual(["manual"]);
     const result = FINANCE_RECEIPT_UPLOAD_EXECUTOR.projectResult!(output);
     expect(result).toEqual({ kind: "finance_receipt", entry_id: entryId, file_id: receiptFileId, size_bytes: pdf.byteLength });
     expect(ASYNC_JOB_RESULT_SCHEMA.safeParse(result).success).toBe(true);
