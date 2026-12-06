@@ -274,8 +274,10 @@ simple(copy, "set", "PATCH", by("/events/", "event_id", "/public-hub-copy"), { b
 simple(copy, "reset", "DELETE", (i) => `/events/${string(i, "event_id")}/public-hub-copy/${encodeURIComponent(string(i, "key"))}`, { deleted_id: "event_id" });
 
 const dj = "cai.event.24.dj_settings_and_request_workflows" as const;
-simple(dj, "settings", "GET", by("/public/events/", "event_id", "/dj/settings"));
-simple(dj, "requests", "GET", by("/public/events/", "event_id", "/dj/requests"));
+// Vertrag event-dj-admin-read v1 (Tom 2026-12-06): the manager paths; the public ones
+// answered NOT_FOUND for a draft, a non-public event or one without public_dj.
+simple(dj, "settings", "GET", by("/events/", "event_id", "/dj/settings"));
+simple(dj, "requests", "GET", by("/events/", "event_id", "/dj/requests"));
 simple(dj, "settings_set", "PATCH", by("/events/", "event_id", "/dj/settings"), { body: direct(["operation", "club_id", "event_id"]) });
 simple(dj, "request_status", "PATCH", by("/events/dj/requests/", "request_id", "/status"), { body: (i) => ({ status: i.status! }) });
 simple(dj, "reset", "POST", by("/events/", "event_id", "/dj/requests/reset"));
