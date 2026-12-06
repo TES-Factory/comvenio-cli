@@ -462,7 +462,9 @@ describe("two requests one after the other keep their own context", () => {
     // admits "add") must not answer for B.
     const addB = await post("token-b", "tools/call", { name: areaTool, arguments: areaAdd });
     expect(addB.result.isError).toBe(true);
-    expect(JSON.stringify(addB.result)).toContain("Die Teilaktion ist im aktuellen Rechtekontext nicht sichtbar.");
+    // Hidden by the rights: a refusal, not an input error (B21 retest).
+    expect(JSON.stringify(addB.result)).toContain("PERMISSION_DENIED");
+    expect(JSON.stringify(addB.result)).not.toContain("VALIDATION_FAILED");
     expect(upstream).toEqual([]);
 
     // And back to A: B's narrower schema does not stick either.

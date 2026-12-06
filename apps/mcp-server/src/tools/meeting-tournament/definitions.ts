@@ -27,7 +27,8 @@ const permissions: Record<PermissionProfile, string[]> = {
   agenda_manage: ["meeting_manage", "can_manage_agenda_items", "can_manage_protocol", "manage_meetings"],
   notes_add: ["meeting_manage", "can_add_notes", "can_manage_protocol", "manage_meetings"],
   vote: ["meeting_manage", "can_vote", "can_manage_protocol", "manage_meetings"],
-  validate: ["meeting_manage", "can_validate", "can_manage_protocol", "manage_meetings"],
+  // can_validate is gone (contract meeting-validate-right v1, section 3): approval roles only.
+  validate: ["meeting_manage", "can_manage_protocol", "manage_meetings"],
   tournament_view: ["tournament_view", "view_tournaments", "manage_tournaments"],
   tournament_manage: ["tournament_manage", "manage_tournaments"],
   tournament_participants: ["tournament_manage", "manage_tournament_participants", "register_tournament_participant", "manage_tournaments"],
