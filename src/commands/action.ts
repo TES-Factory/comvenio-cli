@@ -4,6 +4,8 @@ import type { CAC } from "cac";
 
 import { AuthError, loadState } from "../auth.ts";
 import { PublicCliError } from "../errors.ts";
+import { DeviceKeyStore } from "../finance-key/keystore.ts";
+import { unlockIfSetUp } from "../finance-key/unlock.ts";
 import { output, renderTable } from "../format.ts";
 import {
   CliConnectorClient,
@@ -86,6 +88,9 @@ async function uploadFile(actionId: string, options: Options): Promise<void> {
   assertNoFileDerivedFields(input);
   const client = await connector();
   const state = await loadState();
+  // A receipt belongs to the finance data: like every finance command, unlock first where the
+  // club has set up its key (Datenhoheit Stufe 2, AK-08), so the job finds the data open.
+  if (actionId.startsWith("cai.finance.")) await unlockIfSetUp(client, new DeviceKeyStore(state.environment));
   // Ctrl+C ends the run with the hint what happens to the upload; a second one ends the process.
   const controller = new AbortController();
   const onInterrupt = () => controller.abort(new Error("interrupted"));

@@ -33,13 +33,17 @@ export const K14_FINANCE_ACTION_IDS = [
   // Datenhoheit Stufe 2 (R-06, D-08): status, own device key, own grant and unlock —
   // the CLI unlocks before each finance command with its paired device key.
   "cai.finance.40.crypto",
+  // Receipt for a booking entry from a local file (--file): connector upload, then a job that
+  // stores it as a finance receipt of the entry's plan and attaches it to the entry.
+  "cai.finance.41.receipt_upload",
 ] as const;
 
 export type K14ActionId = (typeof K14_FINANCE_ACTION_IDS)[number];
 export type K14ExecutionGate = "inline" | "write_safety" | "confirmation" | "job";
 export interface K14BackendRoute {
   method: ComvenioHttpMethod;
-  service: "finance";
+  // content: only the receipt job (cai.finance.41) stores the file before it attaches it.
+  service: "finance" | "content";
   normalized_path_template: string;
   purpose: "read" | "mutation" | "preflight" | "job_input";
 }
@@ -68,10 +72,16 @@ export interface K14WriteSafetyPort { execute(request: K14MutationRequest, mutat
 export interface K14ConfirmationPort {
   confirmOrPreview(request: { mutation: K14MutationRequest; subject: string; summary: string; effects: JsonValue[]; confirmation: { preview_id: string; confirmation_token: string } | null }, mutation: () => Promise<JsonValue>): Promise<JsonValue>;
 }
+export interface K14JobStartPort {
+  /** True only for an operation with a registered background executor; others stay hidden (D-CAI-023). */
+  supports(action_id: string, operation: string): boolean;
+  start(request: K14MutationRequest): Promise<JsonValue>;
+}
 export interface K14ExecutionDependencies {
   client: ComvenioApiClient;
   write_safety?: K14WriteSafetyPort;
   confirmation?: K14ConfirmationPort;
+  job_starter?: K14JobStartPort;
   on_backend_forbidden?: (input: { action_id: K14ActionId; operation: string; context: RequestContext }) => void | Promise<void>;
 }
 export interface K14ActionResult extends Record<string, JsonValue> {

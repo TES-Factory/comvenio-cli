@@ -1,4 +1,4 @@
-import { recordTiming } from "./http/request-timing.ts";
+import { recordRequestTiming, recordTiming } from "./http/request-timing.ts";
 import type { HttpsUrl, OAuthEnvironment } from "@comvenio/auth";
 import {
   parseConnectorReleaseScope,
@@ -24,7 +24,13 @@ import {
   PinnedProviderRegistrationResolver,
   createHttpReadinessCheck,
 } from "./http/upstreams.ts";
-import type { McpRuntimeOptions, ReadinessDependency } from "./http/types.ts";
+import type {
+  ActorTokenPort,
+  CapabilityContextResolver,
+  IntrospectionPort,
+  McpRuntimeOptions,
+  ReadinessDependency,
+} from "./http/types.ts";
 import {
   startJobFilePlatform,
   type JobFileAdapterFactories,
@@ -395,6 +401,7 @@ function runtimeReadiness(input: {
     {
       name: "provider_registrations",
       required: true,
+      gate: "release",
       check: async () => input.registrations.isReleaseReady(),
     },
     {
@@ -458,6 +465,53 @@ function runtimeServerFactory(
   };
 }
 
+/**
+ * Server-Timing phases of the sign-in and the rights check: introspection (forced fresh
+ * for a write, else possibly from cache), actor-token exchange and the capability check
+ * (forced recheck for a write). Durations only; the calls and their freshness are
+ * unchanged. The `_fresh` names mark the forced calls, so their share can be read off.
+ */
+function timedIntrospection(port: IntrospectionPort): IntrospectionPort {
+  return {
+    async introspect(input) {
+      const started = Date.now();
+      try {
+        return await port.introspect(input);
+      } finally {
+        recordRequestTiming(input.request_id, input.force_fresh ? "introspect_fresh" : "introspect",
+          Date.now() - started);
+      }
+    },
+  };
+}
+
+function timedActorTokens(port: ActorTokenPort): ActorTokenPort {
+  return {
+    async exchange(input) {
+      const started = Date.now();
+      try {
+        return await port.exchange(input);
+      } finally {
+        recordRequestTiming(input.request_id, "actor_token", Date.now() - started);
+      }
+    },
+  };
+}
+
+function timedCapabilities(resolver: CapabilityContextResolver): CapabilityContextResolver {
+  return {
+    async resolve(input) {
+      const started = Date.now();
+      try {
+        return await resolver.resolve(input);
+      } finally {
+        recordRequestTiming(input.context.request_id, input.force_recheck ? "caps_fresh" : "caps",
+          Date.now() - started);
+      }
+    },
+  };
+}
+
 export function createMcpDeploymentCandidate(
   config: McpProcessConfig,
   stateStore?: DomainStateStore,
@@ -476,14 +530,14 @@ export function createMcpDeploymentCandidate(
     config.cimd_client_pins,
     config.cli_oauth_client_id,
   );
-  const introspection = new HttpIntrospectionPort({
+  const introspection = timedIntrospection(new HttpIntrospectionPort({
     auth_base_url: config.auth_base_url,
     internal_api_key: config.internal_api_key,
-  });
-  const actorTokens = new HttpActorTokenPort({
+  }));
+  const actorTokens = timedActorTokens(new HttpActorTokenPort({
     auth_base_url: config.auth_base_url,
     internal_api_key: config.internal_api_key,
-  });
+  }));
   const agentCapabilities = new HttpAgentCapabilityResolver({
     api_base_url: config.api_base_url,
   });
@@ -510,7 +564,9 @@ export function createMcpDeploymentCandidate(
     }),
     cli_resource: config.cli_oauth_resource,
     provider_resolver: new ExactProviderHintResolver(),
-    capability_resolver: new HttpCapabilityContextResolver({ api_base_url: config.api_base_url }),
+    capability_resolver: timedCapabilities(
+      new HttpCapabilityContextResolver({ api_base_url: config.api_base_url }),
+    ),
     access_policy: createRuntimeAccessPolicy(
       config.environment,
       config.release_scope,

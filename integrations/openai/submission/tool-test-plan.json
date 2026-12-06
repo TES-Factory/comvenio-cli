@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "catalog_source_hash_sha256": "032b07cc8b4acd187deceff58920154b20e498ac36289a395eefbdf708be0af3",
+  "catalog_source_hash_sha256": "3ef6be31239e5dbc8126e19a01a9d0fd91fe30b90ea6725f4ffdd26fb0e0c0e5",
   "coverage": "every_published_tool",
   "cases": [
     {
@@ -2256,6 +2256,21 @@
     {
       "tool_name": "cv_finance_40_crypto",
       "prompt": "Prüfe „Comvenio: Finanzen – crypto“ mit synthetischen Daten im ausgewählten Testverein.",
+      "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
+      "required_surfaces": [
+        "web",
+        "mobile"
+      ],
+      "verifies": [
+        "schema",
+        "security_schemes",
+        "annotations",
+        "rbac_recheck"
+      ]
+    },
+    {
+      "tool_name": "cv_finance_41_receipt_upload",
+      "prompt": "Prüfe „Comvenio: Finanzen – receipt upload“ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",
@@ -5646,6 +5661,36 @@
     {
       "tool_name": "cv_teams_32_termin_update",
       "prompt": "Prüfe „Comvenio: teams – termin update“ mit synthetischen Daten im ausgewählten Testverein.",
+      "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
+      "required_surfaces": [
+        "web",
+        "mobile"
+      ],
+      "verifies": [
+        "schema",
+        "security_schemes",
+        "annotations",
+        "rbac_recheck"
+      ]
+    },
+    {
+      "tool_name": "cv_teams_33_sync_duplicates",
+      "prompt": "Prüfe „Comvenio: teams – sync duplicates“ mit synthetischen Daten im ausgewählten Testverein.",
+      "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
+      "required_surfaces": [
+        "web",
+        "mobile"
+      ],
+      "verifies": [
+        "schema",
+        "security_schemes",
+        "annotations",
+        "rbac_recheck"
+      ]
+    },
+    {
+      "tool_name": "cv_teams_34_sync_duplicates_cleanup",
+      "prompt": "Prüfe „Comvenio: teams – sync duplicates remove“ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",

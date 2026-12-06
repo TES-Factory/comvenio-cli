@@ -1,3 +1,4 @@
+import { ASYNC_JOB_HANDLE_SCHEMA } from "@comvenio/connector-contracts";
 import { z } from "zod";
 import type { K14ActionId, K14ActionSchemaContract } from "./types.ts";
 import { HUB_ACTION_SCHEMAS } from "./hub.ts";
@@ -83,6 +84,22 @@ const entryChanges = nonEmpty({
   "Ein Grund allein ändert nichts — mindestens ein Feld der Buchung angeben.",
 );
 
+/**
+ * Receipt for a booking entry (cai.finance.41.receipt_upload): photo or PDF, at most 20 MB —
+ * the size the finance-service still hands out as the entry's receipt file.
+ */
+export const FINANCE_RECEIPT_MAX_BYTES = 20 * 1024 * 1024;
+export const FINANCE_RECEIPT_CONTENT_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp"] as const;
+export const receiptUploadInput = z.object({
+  club_id: uuid,
+  department_id: uuid.nullable().optional(),
+  entry_id: uuid,
+  source_file_id: uuid,
+  filename: z.string().trim().min(1).max(255),
+  content_type: z.enum(FINANCE_RECEIPT_CONTENT_TYPES),
+  expected_size: z.number().int().min(1).max(FINANCE_RECEIPT_MAX_BYTES),
+}).strict();
+
 export const K14_ACTION_SCHEMAS: Readonly<Record<K14ActionId, K14ActionSchemaContract>> = Object.freeze({
   "cai.finance.01.plan_list": contract(single({ limit: z.number().int().min(1).max(100).default(50) })),
   "cai.finance.02.plan_show": contract(single({ year })),
@@ -115,6 +132,9 @@ export const K14_ACTION_SCHEMAS: Readonly<Record<K14ActionId, K14ActionSchemaCon
   "cai.finance.18.entry_update": contract(single({ entry_id: uuid, changes: oneDirection(entryChanges, false) })),
   "cai.finance.19.entry_delete": contract(single({ entry_id: uuid })),
   "cai.finance.20.entry_approve": contract(single({ entry_id: uuid, note: notes.nullable().optional() })),
+
+  // The CLI fills source_file_id, filename, content_type and expected_size from --file.
+  "cai.finance.41.receipt_upload": { input: receiptUploadInput, output: ASYNC_JOB_HANDLE_SCHEMA } as K14ActionSchemaContract,
 
   // Finance Hub vollständig (hub.ts).
   ...(HUB_ACTION_SCHEMAS as Record<string, K14ActionSchemaContract>),

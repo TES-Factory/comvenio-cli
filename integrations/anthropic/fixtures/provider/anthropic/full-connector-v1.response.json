@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "entity": "ProviderResponseContractMatrix",
   "release_scope": "full_connector_v1",
-  "runtime_tool_catalog_sha256": "032b07cc8b4acd187deceff58920154b20e498ac36289a395eefbdf708be0af3",
+  "runtime_tool_catalog_sha256": "3ef6be31239e5dbc8126e19a01a9d0fd91fe30b90ea6725f4ffdd26fb0e0c0e5",
   "synthetic_data_only": true,
   "cases": [
     {
@@ -2913,6 +2913,27 @@
       "risk_class": "reversible_write",
       "required_scopes": [
         "finance.read",
+        "finance.write"
+      ],
+      "expected_outcome": "idempotent_success_or_actionable_denial",
+      "oauth_bound_club_context": true,
+      "backend_rbac_recheck_required": true,
+      "confirmation_contract": false,
+      "response_contract": {
+        "structured_content_required": true,
+        "safe_text_summary_required": true,
+        "provider_specific_payload_forbidden": true,
+        "secret_or_token_echo_forbidden": true,
+        "delegated_capability_confirmation": false,
+        "provider_retry_contract": "idempotent_by_key"
+      }
+    },
+    {
+      "tool_name": "cv_finance_41_receipt_upload",
+      "risk_class": "reversible_write",
+      "required_scopes": [
+        "files.import",
+        "files.write",
         "finance.write"
       ],
       "expected_outcome": "idempotent_success_or_actionable_denial",
@@ -7252,6 +7273,44 @@
       "risk_class": "critical_write",
       "required_scopes": [
         "club.write"
+      ],
+      "expected_outcome": "confirmation_required_or_actionable_denial",
+      "oauth_bound_club_context": true,
+      "backend_rbac_recheck_required": true,
+      "confirmation_contract": true,
+      "response_contract": {
+        "structured_content_required": true,
+        "safe_text_summary_required": true,
+        "provider_specific_payload_forbidden": true,
+        "secret_or_token_echo_forbidden": true,
+        "delegated_capability_confirmation": false,
+        "provider_retry_contract": "idempotent_by_key"
+      }
+    },
+    {
+      "tool_name": "cv_teams_33_sync_duplicates",
+      "risk_class": "read",
+      "required_scopes": [
+        "club.read"
+      ],
+      "expected_outcome": "grounded_success_or_actionable_denial",
+      "oauth_bound_club_context": true,
+      "backend_rbac_recheck_required": true,
+      "confirmation_contract": false,
+      "response_contract": {
+        "structured_content_required": true,
+        "safe_text_summary_required": true,
+        "provider_specific_payload_forbidden": true,
+        "secret_or_token_echo_forbidden": true,
+        "delegated_capability_confirmation": false,
+        "provider_retry_contract": "safe_repeat"
+      }
+    },
+    {
+      "tool_name": "cv_teams_34_sync_duplicates_cleanup",
+      "risk_class": "critical_write",
+      "required_scopes": [
+        "admin.write"
       ],
       "expected_outcome": "confirmation_required_or_actionable_denial",
       "oauth_bound_club_context": true,

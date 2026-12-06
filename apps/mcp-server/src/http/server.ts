@@ -16,7 +16,7 @@ import {
 import type { ProviderId, UUID } from "@comvenio/connector-contracts";
 
 import { StatelessTransportContextFactory } from "./context.ts";
-import { timingsOf } from "./request-timing.ts";
+import { takeRequestTimings, timingsOf } from "./request-timing.ts";
 import { jsonRpcErrorBody, runtimeError, toHttpError } from "./errors.ts";
 import { HealthReadinessProbe } from "./health.ts";
 import { createSafeTelemetryRecord } from "./telemetry.ts";
@@ -40,6 +40,9 @@ const MCP_ROUTE = "/mcp" as const;
 const CLI_ROUTE = "/cli" as const;
 const HEALTH_ROUTE = "/health" as const;
 const READY_ROUTE = "/ready" as const;
+// Railway's deployment healthcheck cannot send the edge secret; like /health
+// this route is open and answers only ready or not_ready.
+const DEPLOY_READY_ROUTE = "/health/ready" as const;
 const PROTECTED_RESOURCE_ROUTE = "/.well-known/oauth-protected-resource" as const;
 const CLI_PROTECTED_RESOURCE_ROUTE = "/.well-known/oauth-protected-resource/cli" as const;
 const OPENAI_APPS_CHALLENGE_ROUTE = "/.well-known/openai-apps-challenge" as const;
@@ -144,6 +147,7 @@ export class McpHttpServer {
     });
     this.app.use((request: Request, response: Response, next: NextFunction) => {
       if (request.path === HEALTH_ROUTE
+        || request.path === DEPLOY_READY_ROUTE
         || edgeSecretMatches(options.edge_shared_secret, request.get(MCP_EDGE_HEADER))) {
         next();
         return;
@@ -314,6 +318,27 @@ export class McpHttpServer {
       });
     });
 
+    this.app.get(DEPLOY_READY_ROUTE, async (request, response) => {
+      const requestId = this.#newRequestId();
+      const startedAt = Date.now();
+      const readiness = await this.#probe.deploymentReadiness();
+      const statusCode = readiness.status === "ready" ? 200 : 503;
+      response.setHeader("cache-control", "no-store");
+      response.setHeader("x-request-id", requestId);
+      response.status(statusCode).json(readiness);
+      void this.#record({
+        request_id: requestId,
+        provider: null,
+        authenticated: false,
+        route: DEPLOY_READY_ROUTE,
+        method: methodForTelemetry(request.method),
+        status_code: statusCode,
+        duration_ms: Date.now() - startedAt,
+        outcome: statusCode === 200 ? "success" : "failed",
+        recorded_at: this.#now().toISOString(),
+      });
+    });
+
     this.app.get(READY_ROUTE, async (request, response) => {
       const requestId = this.#newRequestId();
       const startedAt = Date.now();
@@ -470,6 +495,7 @@ export class McpHttpServer {
       response.setHeader(
         "server-timing",
         [`ctx;dur=${factoryStarted - contextStarted}`, `factory;dur=${Date.now() - factoryStarted}`,
+          ...takeRequestTimings(context.request.request_id).map(([name, ms]) => `${name};dur=${ms}`),
           ...timingsOf(context).map(([name, ms]) => `${name};dur=${ms}`)].join(", "),
       );
       transport = new StreamableHTTPServerTransport({

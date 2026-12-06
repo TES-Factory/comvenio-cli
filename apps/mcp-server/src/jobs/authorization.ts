@@ -9,6 +9,7 @@ import {
 
 import type { FileAuthorizationPort } from "../files/types.ts";
 import { k12FilePermissionPolicy } from "../tools/content-homepage-news-data/definitions.ts";
+import { k14FinanceWritePolicy } from "../tools/finance/definitions.ts";
 import type { JobExecutorRegistry } from "./executors.ts";
 import type { JobAuthorizationPort } from "./types.ts";
 
@@ -72,8 +73,9 @@ const FILE_ACTION_SCOPES: Record<FileAction, readonly OAuthScope[]> = {
 /**
  * Club rights per file action, taken from the file profiles of the data
  * actions (file_write for everything that stores or consumes, file_read for
- * the reference). The profiles do not distinguish upload purposes, so every
- * purpose (including job results) needs the same rights.
+ * the reference). Every purpose (including job results) needs the same
+ * rights, except a receipt for a booking entry (finance_receipt), which the
+ * club's finance right opens instead (requireFilePermission).
  */
 const FILE_ACTION_PROFILES: Record<FileAction, "file_read" | "file_write"> = {
   upload_start: "file_write",
@@ -93,13 +95,21 @@ function requireFilePermission(
   context: RequestContext,
   snapshot: CapabilitySnapshot,
   action: FileAction,
+  purpose: UploadPurpose | "job_result" | undefined,
   now: () => Date,
 ): void {
+  // A receipt for a booking entry is the treasurer's business: the finance right of the club
+  // opens its upload and consumption, without the general file right. The receipt job
+  // (cai.finance.41.receipt_upload) takes only files of this purpose; every other job that
+  // could consume one needs the club rights of its own action to start.
+  const permissionPolicy = purpose === "finance_receipt"
+    ? k14FinanceWritePolicy()
+    : k12FilePermissionPolicy(FILE_ACTION_PROFILES[action]);
   const decision = new ToolVisibilityPolicy(now).evaluate({
     tool: {
       tool_name: `connector_file:${action}`,
       required_scopes: [],
-      permission_policy: k12FilePermissionPolicy(FILE_ACTION_PROFILES[action]),
+      permission_policy: permissionPolicy,
       is_public: false,
     },
     context: { ...context, capability_version: String(snapshot.capability_version) },
@@ -133,7 +143,7 @@ export class SnapshotFileAuthorization implements FileAuthorizationPort {
     const context = normalizeRequestContext(input.context);
     requireScopes(context, FILE_ACTION_SCOPES[input.action]);
     const snapshot = await currentSnapshot(this.snapshot, context, this.now);
-    requireFilePermission(context, snapshot, input.action, this.now);
+    requireFilePermission(context, snapshot, input.action, input.purpose, this.now);
     return { capability_version: String(snapshot.capability_version) };
   }
 }

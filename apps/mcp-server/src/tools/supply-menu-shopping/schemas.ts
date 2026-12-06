@@ -7,6 +7,8 @@ const short = z.string().trim().min(1).max(300);
 const text = z.string().max(30_000);
 const money = z.number().finite().min(0).max(100_000_000);
 const quantity = z.number().finite().gt(0).max(100_000_000);
+// Day of a purchase, YYYY-MM-DD (contract einkauf-kaufdatum v1); the supply-service refuses a future day.
+const purchaseDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u);
 const unit = z.enum(["gr", "kg", "ml", "l", "pc", "portion", "tsp", "tbsp", "cup", "pinch"]);
 const recipeType = z.enum(["food", "drink"]);
 const ageGroup = z.enum(["none", "teen", "adult"]);
@@ -49,14 +51,14 @@ const categoryChanges = z.object({
 
 const shoppingItemFields = {
   ingredient_id: uuid.nullable().optional(), name: short.max(200).optional(), quantity, unit, estimated_cost: money.nullable().optional(), actual_cost: money.nullable().optional(),
-  is_purchased: z.boolean().default(false), notes: z.string().max(500).nullable().optional(),
+  is_purchased: z.boolean().default(false), purchased_on: purchaseDay.nullable().optional(), notes: z.string().max(500).nullable().optional(),
 } as const;
 const shoppingItem = z.object(shoppingItemFields).strict().superRefine((value, context) => {
   if (!value.ingredient_id && !value.name) context.addIssue({ code: "custom", message: "Name oder Zutat ist erforderlich." });
 });
 const shoppingItemChanges = z.object({
   ingredient_id: uuid.nullable().optional(), name: short.max(200).nullable().optional(), quantity: quantity.optional(), unit: unit.optional(),
-  estimated_cost: money.nullable().optional(), actual_cost: money.nullable().optional(), is_purchased: z.boolean().optional(), notes: z.string().max(500).nullable().optional(),
+  estimated_cost: money.nullable().optional(), actual_cost: money.nullable().optional(), is_purchased: z.boolean().optional(), purchased_on: purchaseDay.nullable().optional(), notes: z.string().max(500).nullable().optional(),
 }).strict().refine((value) => Object.keys(value).length > 0);
 const shoppingListFields = {
   name: short.max(200), description: z.string().max(500).nullable().optional(), status: shoppingStatus.default("draft"), total_estimated_cost: money.default(0),
@@ -202,7 +204,7 @@ export const K11_ACTION_SCHEMAS: Readonly<Record<K11ActionId, K11ActionSchemaCon
   "cai.shopping.10.item_add": contract(single({ shopping_list_id: uuid, item: shoppingItem })),
   "cai.shopping.11.item_update": contract(single({ item_id: uuid, changes: shoppingItemChanges })),
   "cai.shopping.12.item_delete": contract(single({ item_id: uuid })),
-  "cai.shopping.13.purchased": contract(single({ item_id: uuid, purchased: z.boolean() })),
+  "cai.shopping.13.purchased": contract(single({ item_id: uuid, purchased: z.boolean(), purchased_on: purchaseDay.optional() })),
   "cai.shopping.14.generate_from_recipe": contract(single({ recipe_id: uuid, portions: z.number().int().min(1).max(500).default(1), name: short.max(200).optional(), description: z.string().max(500).optional(), output_format: z.enum(["json", "csv", "pdf"]).default("json") })),
   "cai.shopping.15.generate_from_menu": contract(single({ menu_id: uuid, name: short.max(200).optional(), description: z.string().max(500).optional(), output_format: z.enum(["json", "csv", "pdf"]).default("json") })),
   "cai.shopping.procurement.list": contract(procurementLocationFilter),

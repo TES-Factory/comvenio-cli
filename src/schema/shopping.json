@@ -58,6 +58,7 @@
     "estimated_cost",
     "actual_cost",
     "is_purchased",
+    "purchased_on",
     "notes"
   ],
   "generate_from_recipe_fields": {

@@ -6,6 +6,8 @@ export interface RailwayDeploymentConfig {
   endpoint: `${HttpsUrl}/mcp`;
   audience: HttpsUrl;
   health_path: "/health";
+  /** Railway's deployment healthcheck (railway.json healthcheckPath). */
+  deploy_readiness_path: "/health/ready";
   readiness_path: "/ready";
   secret_namespace: "MCP_DEV" | "MCP_PROD";
   required_secret_names: readonly string[];
@@ -33,6 +35,7 @@ function deployment(environment: OAuthEnvironment): RailwayDeploymentConfig {
     endpoint: `${audience}/mcp`,
     audience,
     health_path: "/health",
+    deploy_readiness_path: "/health/ready",
     readiness_path: "/ready",
     secret_namespace: prefix,
     required_secret_names: [
