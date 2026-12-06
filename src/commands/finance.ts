@@ -67,14 +67,15 @@ export const FINANCE_KEY_ACTIONS = new Set(["pair", "unpair", "key-status"]);
 /**
  * Receipt uploads sent the file to the content-service with the device token
  * next to the OAuth sign-in; with the device token they are gone. Named
- * instead of falling through to "unknown action" (DC-3).
+ * instead of falling through to "unknown action" (DC-3). The way over the
+ * sign-in is the action cai.finance.41.receipt_upload with --file.
  */
 export const REMOVED_FINANCE_ACTIONS = new Set(["beleg-hochladen", "entry-beleg"]);
 
 export function removedFinanceActionError(action: string): PublicCliError {
   const sentence = `„comvenio finance ${action}“ gibt es im CLI nicht mehr.`;
   return new PublicCliError("USAGE_ERROR", sentence, {
-    detail: `${sentence} Belege lädst du in der Web-App hoch; danach arbeitest du hier mit „comvenio finance beleg-liste“ und „comvenio finance beleg-buchen“ weiter.`,
+    detail: `${sentence} Einen Beleg hängst du so an eine Buchung: „comvenio action call cai.finance.41.receipt_upload --file <beleg.pdf> --input '{"entry_id":"<buchung>"}'“. Belege ohne Buchung lädst du in der Web-App in den Belegeingang; danach arbeitest du hier mit „comvenio finance beleg-liste“ und „comvenio finance beleg-buchen“ weiter.`,
   });
 }
 

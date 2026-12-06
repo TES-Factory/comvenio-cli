@@ -117,6 +117,15 @@ Für seltenere Felder (`position_number`, `context_type`, `context_id`, `parent_
    "<Text>"` (Action: `cai.finance.20.entry_approve`).
 6. Buchung löschen: `comvenio finance entry-delete <entry-id>` (Action:
    `cai.finance.19.entry_delete`).
+7. Beleg an eine Buchung hängen: `comvenio action call cai.finance.41.receipt_upload --file
+   <beleg.pdf> --input '{"entry_id":"<entry-id>"}'` (Action: `cai.finance.41.receipt_upload`).
+   Erlaubt sind PDF, JPEG, PNG und WebP bis 20 MB. Das CLI lädt die Datei hoch, ein
+   Hintergrundauftrag legt sie als Beleg des Jahresplans der Buchung ab und hängt sie an; die
+   Antwort nennt Buchung und Datei. Die Buchung selbst ändert sich nicht, und das geht auch bei
+   einer freigegebenen oder gesperrten Buchung. Ein angehängter Beleg wird nie ersetzt: Hat die
+   Buchung schon einen, oder ist sie eine Stornobuchung, lehnt das CLI vor dem Hochladen ab.
+   Nötig sind das Recht „Finanzen verwalten“ und die Scopes `finance.write`, `files.write` und
+   `files.import`.
 
 **Beträge sind Cent, immer ganze Zahlen.** 45,50 € sind `4550`. Wer `45.50` schreibt, meint Euro —
 die CLI lehnt das ab, statt klaglos eine Buchung über 45 Cent anzulegen.
@@ -494,6 +503,7 @@ Zweck: Der Arbeitsplatz des Kassiers für alles, was als Beleg hereinkommt: zuor
 - `cai.finance.38.entry_detail` — entry, open_items (lesen) · Scopes: `finance.read`
 - `cai.finance.39.budget_period` — show, set, tree, frame_set, frame_versions, statement, window_position_create, window_position_update (lesen, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.40.crypto` — status, devices, device_register, device_revoke, grant_mine, unlock (lesen, ändern) · Scopes: `finance.read`, `finance.write`
+- `cai.finance.41.receipt_upload` — upload (ändern) · Scopes: `finance.write`, `files.import`, `files.write`
 <!-- /gen:docs -->
 
 ## Fehler
