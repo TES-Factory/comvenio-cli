@@ -168,17 +168,20 @@ Punkt angelegt werden. Die vollständigen Entscheidungsdaten eines Tagesordnungs
 Teilaktion `agenda` — eine eigene Liste oder Detailansicht einzelner Entscheidungen gibt es nicht. Jede
 Teilaktion außer `agenda` ist kritisch.
 
-1. Entscheidung mit Tagesordnungspunkt, Titel, Art und Gültigkeitsbeginn anlegen (`create`).
+1. Entscheidung mit Tagesordnungspunkt, Protokoll (`protocol_id`), Titel, Art und Gültigkeitsbeginn anlegen
+   (`create`). Der Tagesordnungspunkt muss in diesem Protokoll gerade laufen; die Abteilung kommt aus dem
+   Protokoll, wenn `decision` keine nennt.
 2. Bei Bedarf Abstimmungsoptionen einzeln (`option_add`) oder als Sammlung (`options_add`) ergänzen.
 3. Abstimmung öffnen, Stimmen abgeben — direkt, in Sammlung oder per Vollmacht —, Abstimmung schließen,
    Ergebnisse (`results`, unkritisch) und stimmberechtigte Teilnehmer (`eligible`, unkritisch)
    einsehen.
-4. Entscheidung ändern (`update`), absagen (`cancel`, verlangt `cancel_reason`) oder zu einem Beschluss
+4. Entscheidung ändern (`update`), absagen (`cancel`, verlangt `cancel_reason`; nur solange die Abstimmung nicht geschlossen ist,
+   eine informelle Entscheidung ist es von Anfang an) oder zu einem Beschluss
    mit Beschlussnummer erheben (`promote`).
 
 ```bash
 comvenio action call cai.meeting.06.decision_create_agenda_update_cancel_option_add_options_add_promote \
-  --input '{"operation":"create","agenda_item_id":"<top-id>","decision":{"title":"Budget 2027 freigeben","decision_type":"voting","voting_visibility":"public","valid_from":"2026-07-13T19:30:00+02:00","voting_eligibility":"all_participants","allow_proxy_voting":true,"is_offline_voting":false,"allow_multiple_choice":false}}' --json
+  --input '{"operation":"create","agenda_item_id":"<top-id>","protocol_id":"<protocol-id>","decision":{"title":"Budget 2027 freigeben","decision_type":"voting","voting_visibility":"public","valid_from":"2026-07-13T19:30:00+02:00","voting_eligibility":"all_participants","allow_proxy_voting":true,"is_offline_voting":false,"allow_multiple_choice":false}}' --json
 comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
   --idempotency-key <schlüssel> --json
 
@@ -288,7 +291,7 @@ Entscheidung anlegen und Abstimmung durchführen:
 
 ```bash
 comvenio action call cai.meeting.06.decision_create_agenda_update_cancel_option_add_options_add_promote \
-  --input '{"operation":"create","agenda_item_id":"<top-id>","decision":{"title":"Budget 2027 freigeben","decision_type":"voting","voting_visibility":"public","valid_from":"2026-07-13T19:30:00+02:00","voting_eligibility":"all_participants","allow_proxy_voting":true,"is_offline_voting":false,"allow_multiple_choice":false}}' --json
+  --input '{"operation":"create","agenda_item_id":"<top-id>","protocol_id":"<protocol-id>","decision":{"title":"Budget 2027 freigeben","decision_type":"voting","voting_visibility":"public","valid_from":"2026-07-13T19:30:00+02:00","voting_eligibility":"all_participants","allow_proxy_voting":true,"is_offline_voting":false,"allow_multiple_choice":false}}' --json
 comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
   --idempotency-key <schlüssel> --json
 
