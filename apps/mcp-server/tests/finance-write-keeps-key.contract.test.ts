@@ -87,6 +87,19 @@ describe("a timeout after the sent write keeps the key (review 1edc32a6, finding
     expect(writes[0]!.redirect).toBe("manual");
   });
 
+  test("receipt: two calls with the same key send one PUT (Gegenlesen e440dfc4, 3)", async () => {
+    const entryId = "b2222222-2222-4222-8222-222222222222";
+    const fileId = "c3333333-3333-4333-8333-333333333333";
+    const { writes, client } = timingOut(() => ({ id: entryId, club_id: clubId }));
+    const finance = createK14ToolSet({ client, write_safety: keyKeepingWrites() });
+    const input = { club_id: clubId, operation: "receipt", entry_id: entryId, data: { receipt_file_id: fileId } };
+    for (let round = 0; round < 2; round++) {
+      await expect(finance.execute({ action_id: "cai.finance.25.entry_correction", input, context: context(), capability_snapshot: treasurer }))
+        .rejects.toMatchObject({ code: "UPSTREAM_UNAVAILABLE" });
+    }
+    expect(writes.map((request) => `${request.method} ${request.path}`)).toEqual([`PUT /entries/${entryId}/receipt`]);
+  });
+
   test("recalculate: two confirmed calls with the same key send one POST", async () => {
     const profile = {
       club_id: clubId, year: 2027, legal_form: "EV", nonprofit: true, vat_regime: "REGULAR", small_business_opt_out_since: null,
