@@ -77,6 +77,8 @@ export const FINANCE_DETAIL_CODES: ReadonlySet<string> = new Set([
   // tax_profile_read_failed / tax_profile_stored_invalid (set stopped before the PUT, nothing written).
   "tax_profile_missing", "tax_profile_opt_out_invalid", "tax_profile_regime_input_tax", "tax_profile_tax_number_invalid",
   "tax_profile_read_failed", "tax_profile_stored_invalid",
+  // steuerprofil v2 § 3.1/3.7: the year holds v2 facts that v1 cannot show; read or write it over v2.
+  "tax_profile_needs_v2",
   "tax_profile_share_invalid", "tax_profile_vat_id_invalid", "tax_profile_year_closed",
   "vat_rate_not_allowed", "vat_rate_required", "vat_rate_unknown", "vat_treatment_invalid",
 ]);
