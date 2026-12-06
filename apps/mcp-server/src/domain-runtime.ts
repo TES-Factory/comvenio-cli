@@ -685,6 +685,21 @@ export function impactFor(
   };
 }
 
+/** The first id of the operation's path ({protocol_id} …) that the input carries, else null. */
+export function targetIdOf(operation: DomainOperation, input: unknown): string | null {
+  if (input === null || typeof input !== "object" || Array.isArray(input)) return null;
+  const values = input as Record<string, unknown>;
+  for (const route of operation.backend_routes ?? []) {
+    const template = route !== null && typeof route === "object" ? (route as { normalized_path_template?: unknown }).normalized_path_template : undefined;
+    if (typeof template !== "string") continue;
+    for (const [, field] of template.matchAll(/\{([a-z_]+)\}/gu)) {
+      const value = values[field!];
+      if (field !== "club_id" && typeof value === "string" && value !== "") return value;
+    }
+  }
+  return null;
+}
+
 function confirmationWidgetResult(input: {
   definition: DomainDefinition;
   operation: DomainOperation;
@@ -694,6 +709,7 @@ function confirmationWidgetResult(input: {
   preview: z.infer<typeof domainConfirmationPreviewSchema>;
   idempotency_key: string;
   environment: OAuthEnvironment;
+  target_input?: unknown;
 }): CallToolResult {
   // Without a writing scope the preview could never be confirmed. Name the
   // missing scopes instead of a generic "not available" (incident 2026-09-28).
@@ -722,9 +738,11 @@ function confirmationWidgetResult(input: {
       club_id: input.context.club_id!,
       tool_name: input.tool_name,
       risk_class: "critical_write" as const,
+      // The object the confirmation is about, as the operation's path names it (B15: a delete
+      // preview showed no target).
       target: {
         type: input.definition.domain,
-        id: null,
+        id: targetIdOf(input.operation, input.target_input),
         label: copy.title,
       },
       // A preview that cannot know the count says so instead of a fixed 1 (steuerprofil recalculate).
@@ -823,14 +841,9 @@ function callSchema(
     const parsedInput = z.json().safeParse(value.input);
     if (!parsedInput.success) return;
     const operation = selectedOperation(definition, parsedInput.data);
-    if (!operation) {
-      context.addIssue({
-        code: "custom",
-        path: ["input", "operation"],
-        message: "Die Teilaktion ist im aktuellen Rechtekontext nicht sichtbar.",
-      });
-      return;
-    }
+    // A sub-action hidden by the rights is no input error: the call answers PERMISSION_DENIED
+    // when it runs (B21 retest: VALIDATION_FAILED "input does not fit" pointed the wrong way).
+    if (!operation) return;
     if ((operation.risk_class !== "read" || operation.execution_gate.includes("job"))
       && !value.idempotency_key) {
       context.addIssue({
@@ -1608,6 +1621,7 @@ export function registerFullDomainRuntime(input: {
                 preview,
                 idempotency_key: parsed.idempotency_key,
                 environment: input.environment,
+                target_input: parsedInput,
               });
             }
             return toMcpResult(input.context, result);

@@ -47,7 +47,7 @@ describe("connector customer errors (01-fehlermodell)", () => {
     expect((result._meta as Record<string, string[]>)["mcp/www_authenticate"]![0]).toContain('scope="admin.write"');
   });
 
-  test("PERMISSION_DENIED names the club right as category, not a generic sentence", () => {
+  test("PERMISSION_DENIED names the kinds of right (club or object), not a generic sentence", () => {
     const result = publicToolError(context, origin, createConnectorError({
       code: "PERMISSION_DENIED",
       message: "intern",
@@ -55,7 +55,11 @@ describe("connector customer errors (01-fehlermodell)", () => {
       retryable: false,
     }), "read");
     expect(result.structuredContent).toMatchObject({ error: "permission_denied", code: "PERMISSION_DENIED" });
-    expect((result.content[0] as { text: string }).text).toContain("Administrator deines Vereins");
+    // A meeting or protocol right is no club right: the sentence names both (B21 retest).
+    const text = (result.content[0] as { text: string }).text;
+    expect(text).toContain("im Verein oder am Objekt selbst");
+    expect(text).toContain("Protokoll");
+    expect(text).not.toContain("Dir fehlt im Verein");
   });
 
   test("a conflict keeps the service's reason; a not-found never does (automatisierungen-07 DC-3, DC-8)", () => {
