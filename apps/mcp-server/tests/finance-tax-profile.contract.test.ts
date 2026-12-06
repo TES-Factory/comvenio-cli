@@ -6,6 +6,8 @@ import type { CapabilitySnapshot } from "../../../packages/auth/src/index.ts";
 
 import { FINANCE_DETAIL_CODES } from "../src/finance-detail-codes.ts";
 import { publicToolError } from "../src/public-tool-error.ts";
+import { formatCliError, toPublicError } from "../../../src/errors.ts";
+import { ConnectorClientError } from "../../../src/mcp/client.ts";
 import { fullDomainOperationContracts } from "../src/domain-runtime.ts";
 import { FinanceConfirmationPolicy, K14_ACTION_DEFINITIONS, K14_ACTION_SCHEMAS, createK14ToolSet } from "../src/tools/finance/index.ts";
 
@@ -676,5 +678,70 @@ describe("steuerprofil v1 § 7: codes", () => {
     expect(notFound("plan_not_found", PROFILE).structuredContent).not.toHaveProperty("detail");
     expect(notFound("tax_profile_missing", "cai.finance.25.entry_correction").structuredContent).not.toHaveProperty("detail");
     expect(notFound("tax_profile_missing").structuredContent).not.toHaveProperty("detail");
+  });
+});
+
+// Gegenlesen 98d46ef7, findings 1 and 3: a 409 tax_profile_needs_v2 in the contract form reaches
+// the customer as CONFLICT with the bare code and the sentence that nothing was written — for
+// list, show, set (its read before the PUT and the PUT itself) and recalculate (preview and
+// confirmation), down to the CLI's terminal text and --json.
+describe("steuerprofil v2 § 3.7: tax_profile_needs_v2 to the customer", () => {
+  const needsV2 = () => createConnectorError({
+    code: "CONFLICT", message: "x", request_id: context().request_id, retryable: false,
+    detail: "tax_profile_needs_v2: The tax profile of 2026 cannot be shown in v1 (regime_changes_in_year) — read and write it over v2",
+  });
+  const recalc = { club_id: clubId, operation: "recalculate", year: 2026 };
+
+  async function refused(answer: (request: ComvenioApiRequest) => JsonValue, input: Record<string, JsonValue>, effect: "read" | "write") {
+    const { calls, client } = recording(answer);
+    const finance = createK14ToolSet({ client, write_safety: allowWrites, confirmation: new FinanceConfirmationPolicy() });
+    const capability = effect === "read" ? auditor : treasurer;
+    const error = await finance.execute({ action_id: PROFILE, input, context: context(), capability_snapshot: capability }).catch((cause: unknown) => cause);
+    return { error, calls };
+  }
+
+  function expectShown(error: unknown, effect: "read" | "write") {
+    expect(isConnectorError(error) && error.code).toBe("CONFLICT");
+    const tool = publicToolError(context(), "https://mcp.comvenio.app", error, effect, PROFILE);
+    expect(tool.structuredContent).toMatchObject({ code: "CONFLICT", detail: "tax_profile_needs_v2" });
+    expect(String(tool.structuredContent!.message).split("Es wurde nichts geschrieben.")).toHaveLength(2);
+    expect(JSON.stringify(tool)).not.toContain("regime_changes_in_year");
+    const de = toPublicError(new ConnectorClientError("x", tool.structuredContent), { lang: "de" });
+    expect(formatCliError(de)).toContain("Es wurde nichts geschrieben.");
+    expect(formatCliError(de)).toContain("tax_profile_needs_v2");
+    expect(JSON.stringify(de)).toContain("Es wurde nichts geschrieben.");
+    expect(formatCliError(toPublicError(new ConnectorClientError("x", tool.structuredContent), { lang: "en" }))).toContain("Nothing was written.");
+  }
+
+  test("list and show", async () => {
+    const inputs: Record<string, JsonValue>[] = [{ club_id: clubId, operation: "list" }, { club_id: clubId, operation: "show", year: 2026 }];
+    for (const input of inputs) {
+      const { error } = await refused(() => { throw needsV2(); }, input, "read");
+      expectShown(error, "read");
+    }
+  });
+
+  test("set: refused on the read before the PUT and on the PUT itself", async () => {
+    const onRead = await refused(() => { throw needsV2(); }, setInput, "write");
+    expectShown(onRead.error, "write");
+    expect(onRead.calls.filter((call) => call.method === "PUT")).toHaveLength(0);
+    const onPut = await refused((request) => { if (request.method === "GET") return profile(); throw needsV2(); }, setInput, "write");
+    expectShown(onPut.error, "write");
+  });
+
+  test("recalculate: refused on the preview read and on the confirmed POST", async () => {
+    const onPreview = await refused(() => { throw needsV2(); }, recalc, "write");
+    expectShown(onPreview.error, "write");
+    expect(onPreview.calls.filter((call) => call.method === "POST")).toHaveLength(0);
+
+    const { client } = recording((request) => { if (request.method === "GET") return profile(); throw needsV2(); });
+    const finance = createK14ToolSet({ client, write_safety: allowWrites, confirmation: new FinanceConfirmationPolicy() });
+    const first = await finance.execute({ action_id: PROFILE, input: recalc, context: context(), capability_snapshot: treasurer });
+    const preview = (first.result as { preview: { preview_id: string; confirmation_token: string } }).preview;
+    const error = await finance.execute({
+      action_id: PROFILE, input: { ...recalc, confirmation: { preview_id: preview.preview_id, confirmation_token: preview.confirmation_token } },
+      context: context(), capability_snapshot: treasurer,
+    }).catch((cause: unknown) => cause);
+    expectShown(error, "write");
   });
 });
