@@ -158,16 +158,19 @@ being handled. Full decision data for an agenda item is returned by the `agenda`
 no separate list or detail view for individual decisions. Every sub-action except `agenda` is
 critical.
 
-1. Create a decision with an agenda item, title, decision type and start of validity (`create`).
+1. Create a decision with an agenda item, protocol (`protocol_id`), title, decision type and start of
+   validity (`create`). The agenda item must be running in that protocol; the department comes from the
+   protocol when `decision` names none.
 2. Add voting options individually (`option_add`) or as a batch (`options_add`), if needed.
 3. Open voting, cast votes — directly, in bulk, or by proxy —, close voting, view results (`results`,
    not critical) and eligible voters (`eligible`, not critical).
-4. Update a decision (`update`), cancel it (`cancel`, requires `cancel_reason`), or promote it to a
+4. Update a decision (`update`), cancel it (`cancel`, requires `cancel_reason`; only while the vote is not closed, and an informal
+   decision is closed from the start), or promote it to a
    resolution with a resolution number (`promote`).
 
 ```bash
 comvenio action call cai.meeting.06.decision_create_agenda_update_cancel_option_add_options_add_promote \
-  --input '{"operation":"create","agenda_item_id":"<top-id>","decision":{"title":"Approve 2027 budget","decision_type":"voting","voting_visibility":"public","valid_from":"2026-07-13T19:30:00+02:00","voting_eligibility":"all_participants","allow_proxy_voting":true,"is_offline_voting":false,"allow_multiple_choice":false}}' --json
+  --input '{"operation":"create","agenda_item_id":"<top-id>","protocol_id":"<protocol-id>","decision":{"title":"Approve 2027 budget","decision_type":"voting","voting_visibility":"public","valid_from":"2026-07-13T19:30:00+02:00","voting_eligibility":"all_participants","allow_proxy_voting":true,"is_offline_voting":false,"allow_multiple_choice":false}}' --json
 comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
   --idempotency-key <key> --json
 
@@ -275,7 +278,7 @@ Create a decision and run a vote:
 
 ```bash
 comvenio action call cai.meeting.06.decision_create_agenda_update_cancel_option_add_options_add_promote \
-  --input '{"operation":"create","agenda_item_id":"<top-id>","decision":{"title":"Approve 2027 budget","decision_type":"voting","voting_visibility":"public","valid_from":"2026-07-13T19:30:00+02:00","voting_eligibility":"all_participants","allow_proxy_voting":true,"is_offline_voting":false,"allow_multiple_choice":false}}' --json
+  --input '{"operation":"create","agenda_item_id":"<top-id>","protocol_id":"<protocol-id>","decision":{"title":"Approve 2027 budget","decision_type":"voting","voting_visibility":"public","valid_from":"2026-07-13T19:30:00+02:00","voting_eligibility":"all_participants","allow_proxy_voting":true,"is_offline_voting":false,"allow_multiple_choice":false}}' --json
 comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
   --idempotency-key <key> --json
 

@@ -73,6 +73,20 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
   de: string;
   en: string;
 }>> = Object.freeze({
+  // The write coordinator could not keep the result of a write that ran (review 1edc32a6,
+  // finding 2): the reservation of the key stays until it expires, 24 hours after it was taken.
+  write_result_not_stored: {
+    code: "OUTCOME_UNKNOWN",
+    de: "Ihr Ergebnis konnte nicht festgehalten werden: Ein Aufruf mit demselben Idempotenzschlüssel bleibt bis zu 24 Stunden ab dem ersten Aufruf gesperrt und wird erst danach wieder ausgeführt.",
+    en: "Its result could not be kept: a call with the same idempotency key stays blocked for up to 24 hours from the first call and only runs again after that.",
+  },
+  // A later step of the action failed after an earlier write step had succeeded (review
+  // 455a784d, finding 2): part of the action is written, so the key stays held as well.
+  write_step_partial: {
+    code: "OUTCOME_UNKNOWN",
+    de: "Ein Teil der Aktion wurde bereits geschrieben: Ein Aufruf mit demselben Idempotenzschlüssel bleibt bis zu 24 Stunden ab dem ersten Aufruf gesperrt und wird erst danach wieder ausgeführt.",
+    en: "Part of the action was already written: a call with the same idempotency key stays blocked for up to 24 hours from the first call and only runs again after that.",
+  },
   // Tax profile set stopped before its PUT (steuerprofil v1 § 7, review 1edc32a6, finding 3).
   tax_profile_read_failed: { code: "CONFLICT", de: "Es wurde nichts geschrieben.", en: "Nothing was written." },
   tax_profile_stored_invalid: { code: "CONFLICT", de: "Es wurde nichts geschrieben.", en: "Nothing was written." },
