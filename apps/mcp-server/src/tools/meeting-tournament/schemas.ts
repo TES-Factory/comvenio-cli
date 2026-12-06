@@ -25,13 +25,15 @@ const union = (items: [z.ZodObject<any>, z.ZodObject<any>, ...z.ZodObject<any>[]
 const contract = (input: z.ZodType): K9ActionSchemaContract => ({ input, output: z.json() });
 const entityBody = (name: string) => ({ [name]: safeObject } as Record<string, typeof safeObject>);
 
+const protocolPhase = z.enum(["preparation_open", "preparation_admin", "agenda_finished", "in_progress", "finalized", "protocol_generation", "pending_approval", "published"]);
+
 const meetingSeries = union([
   grouped("list", { ...pagination }), grouped("show", { series_id: uuid }), grouped("create", entityBody("series")),
   grouped("update", { series_id: uuid, changes: safeObject }), grouped("delete", { series_id: uuid }),
 ]);
 const meetingProtocol = union([
   grouped("list", { department_id: uuid.optional(), ...pagination }), grouped("show", { protocol_id: uuid }), grouped("create", entityBody("protocol")),
-  grouped("update", { protocol_id: uuid, changes: safeObject }), grouped("delete", { protocol_id: uuid }), grouped("advance", { protocol_id: uuid }),
+  grouped("update", { protocol_id: uuid, changes: safeObject }), grouped("delete", { protocol_id: uuid }), grouped("advance", { protocol_id: uuid, expected_status: protocolPhase.optional() }),
   grouped("revert", { protocol_id: uuid }), grouped("updates", { protocol_id: uuid, since: dateTime.optional() }), grouped("validation", { protocol_id: uuid }),
   grouped("publish", { protocol_id: uuid }),
 ]);
