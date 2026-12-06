@@ -97,6 +97,14 @@ override individual fields from the file.
    "<text>"` (action: `cai.finance.20.entry_approve`).
 6. Delete an entry: `comvenio finance entry-delete <entry-id>` (action:
    `cai.finance.19.entry_delete`).
+7. Attach a receipt to an entry: `comvenio action call cai.finance.41.receipt_upload --file
+   <receipt.pdf> --input '{"entry_id":"<entry-id>"}'` (action: `cai.finance.41.receipt_upload`).
+   PDF, JPEG, PNG and WebP up to 20 MB are accepted. The CLI uploads the file, a background job
+   stores it as a receipt of the entry's annual plan and attaches it; the answer names the entry
+   and the file. The entry itself does not change, and this also works on an approved or locked
+   entry. An attached receipt is never replaced: if the entry already has one, or it is a
+   reversal, the CLI refuses before the upload. You need the right "manage finances" and the
+   scopes `finance.write`, `files.write` and `files.import`.
 
 **Amounts are cents, always whole numbers.** €45.50 is `4550`. Writing `45.50` means euros — the
 CLI rejects that instead of silently creating a 45-cent entry.
@@ -475,6 +483,7 @@ Purpose: Der Arbeitsplatz des Kassiers für alles, was als Beleg hereinkommt: zu
 - `cai.finance.38.entry_detail` — entry, open_items (read) · Scopes: `finance.read`
 - `cai.finance.39.budget_period` — show, set, tree, frame_set, frame_versions, statement, window_position_create, window_position_update (read, change with confirmation) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.40.crypto` — status, devices, device_register, device_revoke, grant_mine, unlock (read, change) · Scopes: `finance.read`, `finance.write`
+- `cai.finance.41.receipt_upload` — upload (change) · Scopes: `finance.write`, `files.import`, `files.write`
 <!-- /gen:docs -->
 
 ## Errors
