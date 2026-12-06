@@ -21,6 +21,8 @@ Sign in with `comvenio login`; which actions your club enables and which scopes 
 
 - Write actions (series, protocols, agenda, notes, participants, decisions, votes, resolutions,
   record) require the `manage_meetings` permission or the respective granular meeting permission.
+- Read actions need no club permission. You see the protocols for which you hold the “view” right
+  or to which you are invited; lists contain only those.
 - Only participants recorded as present are eligible to vote.
 - `--json` is the binding output form for scripts and agents.
 - Instead of `--input '<json>'`, larger inputs can also be passed with `--file <path>` (JSON).

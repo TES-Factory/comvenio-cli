@@ -22,6 +22,8 @@ zeigt `comvenio action list --json`.
 - Schreibende Actions (Serien, Protokolle, Tagesordnung, Notizen, Teilnehmer, Entscheidungen,
   Abstimmungen, Beschlüsse, Reinschrift) erfordern das Recht `manage_meetings` beziehungsweise die
   jeweilige granulare Meeting-Berechtigung.
+- Lesende Actions brauchen kein Vereinsrecht. Du siehst die Protokolle, für die du das Recht
+  „Sehen“ hast oder zu denen du eingeladen bist; Listen enthalten nur diese.
 - Stimmberechtigt bei einer Abstimmung sind nur Teilnehmer, die als anwesend erfasst sind.
 - `--json` ist für Skripte und Agenten die verbindliche Ausgabeform.
 - Umfangreiche Eingaben lassen sich statt `--input '<json>'` auch mit `--file <pfad>` (JSON)
