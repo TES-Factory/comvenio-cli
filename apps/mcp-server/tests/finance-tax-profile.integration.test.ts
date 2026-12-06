@@ -78,8 +78,34 @@ const profile = (year: number, extra: Record<string, JsonValue> = {}) => ({
   updated_at: "2026-12-06T10:00:00Z", updated_by: subjectId, ...extra,
 });
 
+// steuerprofil v2 § 3.4/3.6: every answer of a year carries its mark in ETag, and
+// `{"preview": true}` is the free preview of the service (writes nothing), counted at that mark.
+const previews: { path: string }[] = [];
+// Review d3ed9f2a, 6: the shown scope for 0, 1,000,000 and 1,000,001 changes.
+const COUNTED: Record<number, number> = { 2050: 0, 2051: 1_000_000, 2052: 1_000_001 };
+async function withTaxMark(request: Request, answer: (request: Request) => Promise<Response>): Promise<Response> {
+  const url = new URL(request.url);
+  const year = /\/tax-profiles\/(\d{4})/u.exec(url.pathname)?.[1];
+  if (!year) return answer(request);
+  const mark = `t${year}-p1-snone-r0-f0`;
+  if (request.method === "POST" && url.pathname.endsWith("/recalculate")) {
+    const text = await request.clone().text();
+    if (text && (JSON.parse(text) as { preview?: unknown }).preview === true) {
+      previews.push({ path: url.pathname });
+      return Response.json({
+        preview_token: `${mark}-d4`, profile_etag: mark, data_revision: 4,
+        would_recalculate: COUNTED[Number(year)] ?? 12, unchanged: 3, locked_skipped: 1, cross_year_reversals: 0, sample: [],
+      }, { headers: { ETag: `"${mark}"` } });
+    }
+  }
+  const response = await answer(request);
+  const headers = new Headers(response.headers);
+  headers.set("ETag", `"${mark}"`);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
 describe("cai.finance.42.tax_profile through the runtime", () => {
-  const upstream: { method: string; path: string; body: string }[] = [];
+  const upstream: { method: string; path: string; body: string; if_match: string | null }[] = [];
   let api: ReturnType<typeof Bun.serve>;
   let store: RecordingStateStore;
   // The clock of the replay store: moves a reservation past its 24 hours.
@@ -92,14 +118,19 @@ describe("cai.finance.42.tax_profile through the runtime", () => {
     api = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
-      async fetch(request) {
+      fetch: (incoming) => withTaxMark(incoming, async (request: Request) => {
         const url = new URL(request.url);
         const body = await request.text();
-        upstream.push({ method: request.method, path: url.pathname, body });
+        upstream.push({ method: request.method, path: url.pathname, body, if_match: request.headers.get("if-match") });
+        if (url.pathname === `/finance/clubs/${clubId}/tax-profiles/2026/recalculate` && request.method === "POST") {
+          return Response.json({ recalculated: 12, unchanged: 3, locked_skipped: 1 });
+        }
         if (url.pathname === `/finance/clubs/${clubId}/tax-profiles/2027` && request.method === "GET") {
           return Response.json(profile(2027, { stored: false, source_year: 2026 }));
         }
         if (url.pathname === `/finance/clubs/${clubId}/tax-profiles/2026` && request.method === "GET") return Response.json(profile(2026));
+        const counted = /\/tax-profiles\/(205\d)$/u.exec(url.pathname)?.[1];
+        if (counted && Number(counted) in COUNTED && request.method === "GET") return Response.json(profile(Number(counted)));
         // The profile of 2028 cannot be read (third reading 6); 2025 answers a set with free text in warnings (5).
         if (url.pathname === `/finance/clubs/${clubId}/tax-profiles/2028`) return Response.json({ detail: "down" }, { status: 503 });
         if (url.pathname === `/finance/clubs/${clubId}/tax-profiles/2025` && request.method === "GET") return Response.json(profile(2025));
@@ -138,7 +169,7 @@ describe("cai.finance.42.tax_profile through the runtime", () => {
           return Response.json(profile(2026, { ...(JSON.parse(body) as Record<string, JsonValue>), profit_method_note: "Freitext zur Berechtigung", outside_hub_revenue_cents: 123456 }));
         }
         return Response.json({ detail: "unexpected" }, { status: 404 });
-      },
+      }),
     });
     store = new RecordingStateStore(() => Date.now() + storeClockOffset);
     const options: McpRuntimeOptions = {
@@ -200,11 +231,24 @@ describe("cai.finance.42.tax_profile through the runtime", () => {
     const summary = body.result.structuredContent.data.preview.safe_summary;
     for (const part of ["2027", "von 2026 (für 2027 übernommen)", "Regelbesteuerung", "anteilig 25,00 %", "Gesperrte Buchungen werden übersprungen"]) expect(summary).toContain(part);
     expect(answer.text).not.toContain(STORED_NUMBER);
-    // The count is known only after the run — no fixed "1" (second reading 3).
-    expect(body.result.structuredContent.data.preview.impact).toMatchObject({ affected_known: false, affected_total: 0 });
-    expect(body.result.structuredContent.data.preview.impact.summary).toContain("Anzahl erst nach Ausführung bekannt");
-    // Nothing is posted before the confirmation.
+    // steuerprofil v2 § 3.6/3.7: the service counted beforehand — the exact number, no fixed "1".
+    expect(body.result.structuredContent.data.preview.impact).toMatchObject({ updates: 12, affected_total: 12 });
+    expect(body.result.structuredContent.data.preview.impact).not.toHaveProperty("affected_known");
+    expect(body.result.structuredContent.data.preview.impact.summary).toContain("12 Datensätze werden geändert");
+    expect(summary).toContain("Neu berechnet werden 12 Buchungen");
+    // Only the free preview of the service before the confirmation, no write.
+    expect(previews.map((entry) => entry.path)).toEqual([`/finance/clubs/${clubId}/tax-profiles/2027/recalculate`]);
     expect(upstream.filter((entry) => entry.method === "POST")).toHaveLength(0);
+  });
+
+  test("review d3ed9f2a, 6: the confirmation shows the exact counted scope, also above one million", async () => {
+    for (const [year, count] of Object.entries(COUNTED)) {
+      const answer = await call({ operation: "recalculate", year: Number(year) }, `1234567${year.slice(-1)}-1234-4234-8234-12345678${year}`);
+      const body = JSON.parse(answer.text) as { result: { structuredContent: { widget: string; data: { preview: { impact: Record<string, JsonValue> } } } } };
+      expect(body.result.structuredContent.widget).toBe("confirmation");
+      expect(body.result.structuredContent.data.preview.impact).toMatchObject({ updates: count, affected_total: count });
+      expect(String(body.result.structuredContent.data.preview.impact.summary)).toContain(`${count} Datensätze werden geändert`);
+    }
   });
 
   test("a preview whose read fails is a failed read, not an unknown outcome — and nothing is posted (third reading 6)", async () => {
@@ -330,6 +374,8 @@ describe("cai.finance.42.tax_profile through the runtime", () => {
     expect(body.result.isError).not.toBe(true);
     expect(body.result.structuredContent.result).toMatchObject({ tax_number: "...0002", vat_id: "...9001", kept_from_stored: ["vat_id"] });
     const sent = upstream.filter((entry) => entry.method === "PUT").at(-1)!;
+    // steuerprofil v2 § 3.7: conditional on the mark of its own read, through the real client.
+    expect(sent.if_match).toBe("\"t2026-p1-snone-r0-f0\"");
     expect(JSON.parse(sent.body)).toMatchObject({ tax_number: NEW_NUMBER, vat_id: VAT_ID, filing_period: "MONTH" });
     const replay = await call(input, key);
     expect(upstream.filter((entry) => entry.method === "PUT" && entry.path.endsWith("/2026"))).toHaveLength(1);
@@ -341,5 +387,20 @@ describe("cai.finance.42.tax_profile through the runtime", () => {
       expect(text).not.toContain("123456");
     }
     expect(store.calls.slice(before).some((entry) => entry.method === "completeWrite")).toBe(true);
+  });
+
+  test("steuerprofil v2 § 3.7: the confirmed recalculation posts the token of the preview it showed", async () => {
+    const preview = await call({ operation: "recalculate", year: 2026 }, "92345678-1234-4234-8234-123456789012");
+    const shown = JSON.parse(preview.text) as { result: { _meta?: Record<string, JsonValue> } };
+    const confirmation = shown.result._meta?.["comvenio/confirmation"] as { preview_id: string; confirmation_token: string; idempotency_key: string };
+    const response = await fetch(`${baseUrl}/cli`, {
+      method: "POST",
+      headers: { Accept: "application/json, text/event-stream", "Content-Type": "application/json", "MCP-Protocol-Version": "2025-06-18", Authorization: "Bearer cli-token" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "action_confirm", arguments: confirmation } }),
+    });
+    const done = JSON.parse(await response.text()) as { result: { isError?: boolean; structuredContent: Record<string, JsonValue> } };
+    expect(done.result.isError).not.toBe(true);
+    const posted = upstream.filter((entry) => entry.method === "POST" && entry.path.endsWith("/2026/recalculate"));
+    expect(posted.map((entry) => JSON.parse(entry.body) as JsonValue)).toEqual([{ preview_token: "t2026-p1-snone-r0-f0-d4" }]);
   });
 });

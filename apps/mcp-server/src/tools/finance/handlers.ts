@@ -22,7 +22,7 @@ export function assertTenant(value: JsonValue, context: RequestContext, departme
   if (departments && context.department_id && valuesFor(value, new Set(["department_id"])).some((id) => id !== context.department_id)) throw createConnectorError({ code: "TENANT_MISMATCH", message: "Der Finance-Service lieferte Daten einer anderen Abteilung.", request_id: context.request_id, retryable: false });
   return value;
 }
-export async function request(client: ComvenioApiClient, context: RequestContext, method: ComvenioHttpMethod, path: string, options: { body?: JsonValue; query?: Record<string, string>; redirect?: "manual" } = {}): Promise<JsonValue> {
+export async function request(client: ComvenioApiClient, context: RequestContext, method: ComvenioHttpMethod, path: string, options: { body?: JsonValue; query?: Record<string, string>; redirect?: "manual"; if_match?: string; on_etag?: (etag: string | null) => void; writes_nothing?: true } = {}): Promise<JsonValue> {
   return client.request<JsonValue>({ method, service: "finance", path, context, ...options });
 }
 

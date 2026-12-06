@@ -81,8 +81,12 @@ export interface K14PreviewContent {
   safe_summary?: string;
   /** The state the preview read; the confirmation reads it again and refuses a changed one. */
   binding?: string;
+  /** The refusal for a changed binding with its reason; without it a generic CONFLICT. */
+  binding_stale?: (confirmed: string | null) => Error;
   /** false: the number of affected records is known only after the run. */
   affected_known?: false;
+  /** The exact number of records the run changes, counted by the service's preview. */
+  affected_count?: number;
 }
 export interface K14ConfirmationRequest extends K14PreviewContent {
   mutation: K14MutationRequest;
