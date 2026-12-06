@@ -143,7 +143,11 @@ profile takes over the latest earlier one.
    confirmation of the Federal Central Tax Office), not from the display: the answer shows only
    shortened values. `set` refuses a value in that shortened form (starting with `...`, also after
    blanks) and an empty one (`tax_profile_tax_number_invalid`, `tax_profile_vat_id_invalid`), and a waiver year
-   before 1900 (`tax_profile_opt_out_invalid`).
+   before 1900 (`tax_profile_opt_out_invalid`). If the stored profile of the year cannot be read
+   or taken over before writing, `set` writes nothing and ends with `CONFLICT`
+   (`tax_profile_read_failed` or `tax_profile_stored_invalid`). If the service wrote but its answer
+   was unreadable, `set` reports an unknown outcome; the same call does not write again. Call
+   `show` first, then decide.
 4. Recalculate the VAT: `comvenio finance run tax-profile recalculate --input '{"year": 2026}'`
    (operation `recalculate`). `set` does not recalculate by itself; its answer then carries the
    warning `recalculate_needed`. Recalculating is a critical step with preview and confirmation.
@@ -569,7 +573,9 @@ Purpose: Der Arbeitsplatz des Kassiers für alles, was als Beleg hereinkommt: zu
 - `CONFLICT` — the year is closed; the service rejects changes to positions and entries until it
   is reopened. For the tax profile the reason is `tax_profile_year_closed`: the year, or a later
   closed year that takes over this profile, is closed. When recalculating, `CONFLICT` also means:
-  the tax profile changed since the preview; call again and check the new preview. More:
+  the tax profile changed since the preview; call again and check the new preview. For `set`,
+  `tax_profile_read_failed` or `tax_profile_stored_invalid` means the stored profile could not be
+  read or taken over beforehand; nothing was written. More:
   `comvenio help fehler CONFLICT`.
 - `USAGE_ERROR` — the CLI checks before calling: an amount is not a whole number of cents (`45.50`),
   an entry is neither income nor expense or both, `--year` or an id is missing. Nothing was sent.

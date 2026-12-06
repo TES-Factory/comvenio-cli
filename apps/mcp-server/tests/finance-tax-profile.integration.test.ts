@@ -92,6 +92,13 @@ describe("cai.finance.42.tax_profile through the runtime", () => {
         // The profile of 2028 cannot be read (third reading 6); 2025 answers a set with free text in warnings (5).
         if (url.pathname === `/finance/clubs/${clubId}/tax-profiles/2028`) return Response.json({ detail: "down" }, { status: 503 });
         if (url.pathname === `/finance/clubs/${clubId}/tax-profiles/2025` && request.method === "GET") return Response.json(profile(2025));
+        // 2023: a PUT that answers 200 with broken JSON; 2022: 200 with another club (fifth reading 2).
+        if (url.pathname.endsWith("/tax-profiles/2023") && request.method === "GET") return Response.json(profile(2023));
+        if (url.pathname.endsWith("/tax-profiles/2023") && request.method === "PUT") return new Response("{kaputt", { status: 200, headers: { "content-type": "application/json" } });
+        if (url.pathname.endsWith("/tax-profiles/2022") && request.method === "GET") return Response.json(profile(2022));
+        if (url.pathname.endsWith("/tax-profiles/2022") && request.method === "PUT") return Response.json(profile(2022, { club_id: "11111111-1111-4111-8111-111111111111" }));
+        // 2021: the stored number is a mask — the set stops before the PUT (fifth reading 3).
+        if (url.pathname.endsWith("/tax-profiles/2021") && request.method === "GET") return Response.json(profile(2021, { tax_number: "...0001" }));
         // 2024 answers a set with free text in updated_at (fourth reading 4).
         if (url.pathname === `/finance/clubs/${clubId}/tax-profiles/2024` && request.method === "GET") return Response.json(profile(2024));
         if (url.pathname === `/finance/clubs/${clubId}/tax-profiles/2024` && request.method === "PUT") {
@@ -183,7 +190,7 @@ describe("cai.finance.42.tax_profile through the runtime", () => {
   });
 
   test("a set answer outside the contract never reaches the replay store, and the key keeps the write (third and fourth reading)", async () => {
-    for (const [year, text] of [[2025, "Freitext"], [2024, "interner Vermerk"]] as const) {
+    for (const [year, text] of [[2025, "Freitext"], [2024, "interner Vermerk"], [2023, "kaputt"], [2022, "11111111-1111-4111-8111-111111111111"]] as const) {
       const key = `4234567${year - 2020}-1234-4234-8234-123456789012`;
       const input = {
         operation: "set", year, legal_form: "EV", nonprofit: true, vat_regime: "REGULAR", input_tax: "PARTIAL",
@@ -202,6 +209,17 @@ describe("cai.finance.42.tax_profile through the runtime", () => {
       expect(upstream.filter((entry) => entry.method === "PUT" && entry.path.endsWith(`/${year}`))).toHaveLength(1);
       expect(JSON.stringify(store.calls.slice(before))).not.toContain(text);
     }
+  });
+
+  test("a set that stops before the PUT says nothing was written: a conflict with its code, no PUT (fifth reading 3)", async () => {
+    const answer = await call({
+      operation: "set", year: 2021, legal_form: "EV", nonprofit: true, vat_regime: "REGULAR", input_tax: "PARTIAL",
+      input_tax_share_bp: 2500, filing_period: "MONTH", profit_method: "EUER",
+    }, "52345678-1234-4234-8234-123456789012");
+    const body = JSON.parse(answer.text) as { result: { isError?: boolean; structuredContent: Record<string, JsonValue> } };
+    expect(body.result.isError).toBe(true);
+    expect(body.result.structuredContent).toMatchObject({ code: "CONFLICT", detail: "tax_profile_stored_invalid" });
+    expect(upstream.filter((entry) => entry.method === "PUT" && entry.path.endsWith("/2021"))).toHaveLength(0);
   });
 
   test("set sends the full numbers to the service only — answer, text and replay store see them masked", async () => {
