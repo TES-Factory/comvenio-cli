@@ -232,7 +232,14 @@ comvenio finance position-create --year 2026 --name Sommerfest --category Feste 
 comvenio finance entry-create <position-id> --description "Getränke" --expense 4550 --date 2026-07-01
 comvenio finance entry-approve <entry-id> --notes "Beleg liegt vor"
 comvenio finance summary --year 2026 --department <department-id>
+comvenio finance pruefung --year 2025 --kennzeichnen --notes "Kassenprüfung" --idempotency-key <uuid>
 ```
+
+`--idempotency-key <uuid>` hält einen Schreibschritt fest: Wer denselben Aufruf mit demselben
+Schlüssel wiederholt, bekommt 24 Stunden lang das erste Ergebnis statt einer zweiten Wirkung.
+Den Schlüssel nehmen `finance run`, die Kurzbefehle (etwa `entry-create`, `beleg-buchen`) und
+`finance pruefung --kennzeichnen`. `pair`, `unpair`, `key-status`, `belege` und `pruefung` ohne
+`--kennzeichnen` lehnen ihn ab, bevor etwas gesendet wird.
 
 ## Begriffe und Zusammenhänge
 

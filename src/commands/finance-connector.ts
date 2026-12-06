@@ -62,6 +62,20 @@ const EXPLICIT_CONFIRMATION = new Set<string>(["cai.finance.42.tax_profile:recal
 // instead of ignored (second reading 6086287a finding 6).
 const CLUB_WIDE_AREAS = new Set<string>(["tax-profile"]);
 
+/**
+ * --idempotency-key where nothing takes it: refused before the sign-in (Gegenlesen eb0c91a9, 2).
+ * The device key steps (pair, unpair) write in several steps with keys of their own, key-status
+ * and belege only read, and finance pruefung writes only with --kennzeichnen.
+ */
+export function assertKeyOptionTaken(action: string, opts: Pick<FinanceCommandOpts, "idempotencyKey" | "kennzeichnen">): void {
+  if (opts.idempotencyKey === undefined) return;
+  const takesNoKey = action === "pair" || action === "unpair" || action === "key-status" || action === "belege"
+    || (action === "pruefung" && !opts.kennzeichnen);
+  if (takesNoKey) {
+    throw new Error(`--idempotency-key gilt nicht für finance ${action}${action === "pruefung" ? " ohne --kennzeichnen" : ""} — nur finance run, die Kurzbefehle und finance pruefung --kennzeichnen nehmen einen festen Schlüssel.`);
+  }
+}
+
 /** --department for a club-wide area: refused, before the sign-in or the key store is touched. */
 export function assertClubWideOptions(area: string | undefined, opts: Pick<FinanceCommandOpts, "department">): void {
   if (opts.department !== undefined && area !== undefined && CLUB_WIDE_AREAS.has(area)) {
@@ -403,9 +417,11 @@ export async function runPruefung(client: CliConnectorClient, opts: FinanceComma
     // it already knows cannot pass.
     if (ergebnis.status !== "CLOSED") throw new Error("Nur ein abgeschlossenes Jahr kann als geprüft gekennzeichnet werden — erst finance plan-close.");
     if (!fehlerfrei) throw new Error("Der Prüfdurchlauf meldet Fehler — erst beheben, dann kennzeichnen.");
+    assertIdempotencyKey(opts);
+    // A caller's key holds the label write, so a repeated run sets it once (Gegenlesen eb0c91a9, 2).
     const gesetzt = await callFinance(client, FINANCE_AREAS["plan-period"]!,
       { operation: "audit_label_set", plan_id: id, ...(opts.notes ? { note: opts.notes } : {}) },
-      { write: true, confirm: opts.confirm !== false });
+      { write: true, confirm: opts.confirm !== false, key: opts.idempotencyKey });
     ergebnis.audit_label = (isObject(gesetzt.result) ? gesetzt.result : gesetzt) as JsonObject;
   } else {
     ergebnis.audit_label = await gueltigesLabel(client, id);
