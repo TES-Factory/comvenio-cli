@@ -1156,6 +1156,44 @@
       }
     },
     {
+      "id": "tennis-turnier",
+      "kategorie": "thema",
+      "title": {
+        "de": "Tennis-Turnier (K.-o.)",
+        "en": "Tennis tournament (knockout)"
+      },
+      "stichwoerter": {
+        "de": [
+          "tennis",
+          "k.-o.",
+          "ko-turnier",
+          "setzliste",
+          "freilos",
+          "vereinsmeisterschaft",
+          "satz",
+          "tiebreak",
+          "aufgabe"
+        ],
+        "en": [
+          "tennis",
+          "knockout",
+          "seeding",
+          "bye",
+          "club championship",
+          "set",
+          "tiebreak",
+          "retirement"
+        ]
+      },
+      "domaenen": [
+        "tournament"
+      ],
+      "pfad": {
+        "de": "docs/tennis-turnier.md",
+        "en": "docs/en/tennis-turnier.md"
+      }
+    },
+    {
       "id": "turniere",
       "kategorie": "thema",
       "title": {
