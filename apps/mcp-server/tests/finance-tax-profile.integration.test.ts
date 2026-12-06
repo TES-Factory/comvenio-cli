@@ -80,6 +80,9 @@ describe("cai.finance.42.tax_profile through the runtime", () => {
   const upstream: { method: string; path: string; body: string }[] = [];
   let api: ReturnType<typeof Bun.serve>;
   let store: RecordingStateStore;
+  // The clock of the replay store: moves a reservation past its 24 hours.
+  let storeClockOffset = 0;
+  let refusedPuts = 0;
   let server: McpHttpServer;
   let baseUrl: string;
 
@@ -112,6 +115,12 @@ describe("cai.finance.42.tax_profile through the runtime", () => {
         if (url.pathname.endsWith("/tax-profiles/2018") && request.method === "GET") return Response.json(profile(2018));
         if (url.pathname.endsWith("/tax-profiles/2018") && request.method === "PUT") return new Response(null, { status: 307, headers: { location: `${url.origin}/finance/clubs/${clubId}/moved/2018` } });
         if (url.pathname.endsWith("/moved/2018") && request.method === "PUT") return Response.json(profile(2018, JSON.parse(body) as Record<string, JsonValue>));
+        // 2017 refuses the first PUT with 405, then stores it (review 1edc32a6, finding 4).
+        if (url.pathname.endsWith("/tax-profiles/2017") && request.method === "GET") return Response.json(profile(2017));
+        if (url.pathname.endsWith("/tax-profiles/2017") && request.method === "PUT") {
+          if (refusedPuts++ === 0) return Response.json({ detail: "Method Not Allowed" }, { status: 405 });
+          return Response.json(profile(2017, JSON.parse(body) as Record<string, JsonValue>));
+        }
         // 2021: the stored number is a mask — the set stops before the PUT (fifth reading 3).
         if (url.pathname.endsWith("/tax-profiles/2021") && request.method === "GET") return Response.json(profile(2021, { tax_number: "...0001" }));
         // 2024 answers a set with free text in updated_at (fourth reading 4).
@@ -129,7 +138,7 @@ describe("cai.finance.42.tax_profile through the runtime", () => {
         return Response.json({ detail: "unexpected" }, { status: 404 });
       },
     });
-    store = new RecordingStateStore();
+    store = new RecordingStateStore(() => Date.now() + storeClockOffset);
     const options: McpRuntimeOptions = {
       environment: "development",
       public_origin: "https://mcpdev.comvenio.app",
@@ -250,12 +259,42 @@ describe("cai.finance.42.tax_profile through the runtime", () => {
     store.failNextComplete = true;
     const key = "62345678-1234-4234-8234-123456789012";
     const first = await call(setYear(2020), key);
-    expect((JSON.parse(first.text) as { result: { isError?: boolean } }).result.isError).toBe(true);
+    // The PUT ran: the first answer is an unknown outcome that names the lock, not UNKNOWN_ERROR
+    // (review 1edc32a6, finding 2).
+    const failed = JSON.parse(first.text) as { result: { isError?: boolean; structuredContent: Record<string, JsonValue>; content: { text: string }[] } };
+    expect(failed.result.isError).toBe(true);
+    expect(failed.result.structuredContent).toMatchObject({ code: "OUTCOME_UNKNOWN", detail: "write_result_not_stored" });
+    expect(String(failed.result.structuredContent.message)).toContain("24 Stunden");
+    expect(failed.result.content.map((part) => part.text).join(" ")).toContain("24 Stunden");
     const again = await call(setYear(2020), key);
     const body = JSON.parse(again.text) as { result: { isError?: boolean; structuredContent: Record<string, JsonValue> } };
     expect(body.result.isError).toBe(true);
     expect(body.result.structuredContent.code).toBe("CONFLICT");
     expect(puts(2020)).toBe(1);
+    // Just before the 24 hours from the reservation end, the key still holds; after them it writes again.
+    storeClockOffset = 24 * 60 * 60 * 1_000 - 60_000;
+    try {
+      const late = JSON.parse((await call(setYear(2020), key)).text) as { result: { isError?: boolean; structuredContent: Record<string, JsonValue> } };
+      expect(late.result.structuredContent.code).toBe("CONFLICT");
+      expect(puts(2020)).toBe(1);
+      storeClockOffset = 24 * 60 * 60 * 1_000 + 1;
+      const expired = JSON.parse((await call(setYear(2020), key)).text) as { result: { isError?: boolean } };
+      expect(expired.result.isError).not.toBe(true);
+      expect(puts(2020)).toBe(2);
+    } finally {
+      storeClockOffset = 0;
+    }
+  });
+
+  test("a 405 shows nothing was written: it frees the key, and the same key writes once (review 1edc32a6, finding 4)", async () => {
+    const key = "92345678-1234-4234-8234-123456789012";
+    const refused = JSON.parse((await call(setYear(2017), key)).text) as { result: { isError?: boolean; structuredContent: Record<string, JsonValue> } };
+    expect(refused.result.isError).toBe(true);
+    expect(refused.result.structuredContent.code).toBe("VALIDATION_FAILED");
+    const stored = JSON.parse((await call(setYear(2017), key)).text) as { result: { isError?: boolean; structuredContent: { result: Record<string, JsonValue> } } };
+    expect(stored.result.isError).not.toBe(true);
+    expect(stored.result.structuredContent.result).toMatchObject({ year: 2017, filing_period: "MONTH" });
+    expect(puts(2017)).toBe(2);
   });
 
   test("a redirect after the sent PUT is followed by nothing: unknown outcome, key kept, one PUT (sixth reading 2)", async () => {

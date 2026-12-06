@@ -33,7 +33,7 @@ import type { ActionRisk, PermissionPolicy } from "@comvenio/tool-catalog";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 
-import { addK14Handler, assertHerkunft, assertTenant, request } from "./handlers.ts";
+import { ANSWER_WITHHELD, addK14Handler, assertHerkunft, assertTenant, request, sendKeepingKey } from "./handlers.ts";
 import { accountTransferShow, periodDefaults, readTaxProfile, transferAccounts, transferCheck, transferDateDefault, unplannedCheck } from "./preview.ts";
 import { redactFinanceValue } from "./privacy.ts";
 import type { K14ActionDefinition, K14ActionId, K14ActionSchemaContract, K14BackendRoute, K14ExecutionGate, K14OperationDefinition } from "./types.ts";
@@ -402,8 +402,7 @@ function taxProfileBody(input: JsonObject): JsonValue {
 // run by then, so the key must keep the write (fourth reading 2): instead of throwing — which
 // would free the key for a second PUT — the answer becomes a marker without content. It fails
 // the output schema like the answer would, so every call with this key reports the same
-// unknown outcome, and none writes again.
-const ANSWER_WITHHELD = { answer_withheld: true } as const;
+// unknown outcome, and none writes again (ANSWER_WITHHELD, handlers.ts).
 function taxProfileAnswer(value: JsonValue, input: JsonObject): JsonValue {
   const masked = maskTaxProfile(value);
   const merge = taxProfileMerges.get(input);
@@ -484,7 +483,9 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     // (money_account_required) und Beleg oder Eigenbeleg-Begründung
     // (receipt_required). cai.finance.16 kennt beides nicht — in einem Verein
     // mit Geldkonten nimmt der Dienst dort keine Buchung an.
-    { op: "entry_create", method: "POST", template: "/positions/{position_id}/entries", path: (i) => `/positions/${str(i, "position_id")}/entries`, risk: "write", shape: { position_id: uuid, data }, body: payload, preflight: positionOwn },
+    { op: "entry_create", method: "POST", template: "/positions/{position_id}/entries", path: (i) => `/positions/${str(i, "position_id")}/entries`, risk: "write", shape: { position_id: uuid, data }, body: payload, preflight: positionOwn,
+      // A second POST is a second booking: once sent, the key keeps the write (review 455a784d, 1).
+      keepsKeyAfterSend: true, noRedirect: true },
     // bereich-als-sicht-04 §4.3: ungeplant buchen — der Dienst legt beim ersten
     // Mal den Posten „Ungeplant · <Rubrik>“ an (D46); die Vorschau sagt, ob.
     { op: "entry_create_unplanned", method: "POST", template: `${BY_ID}/entries/unplanned`, path: (i) => `${byId(i)}/entries/unplanned`, risk: "critical", shape: { plan_id: uuid, data }, body: payload, check: unplannedCheck, multiDepartment: true },
@@ -746,7 +747,9 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     // statement, one version per changed entry. A critical write with preview and confirmation —
     // a deliberate deviation from v1 § 7 („umkehrbar, mit Vorschau“): the preview reads the
     // profile and binds the confirmation to it (findings 3, 4, 8).
-    { op: "recalculate", method: "POST", template: `${TAX_PROFILE}/recalculate`, path: (i) => `${taxProfilePath(i)}/recalculate`, risk: "critical", shape: { year: taxYear }, clubWide: true, reads: TAX_PROFILE, noRedirect: true },
+    // Once sent, the key keeps the POST: a new preview and a second confirmation with the same
+    // key replay the unknown outcome instead of recalculating again (review 1edc32a6, finding 1).
+    { op: "recalculate", method: "POST", template: `${TAX_PROFILE}/recalculate`, path: (i) => `${taxProfilePath(i)}/recalculate`, risk: "critical", shape: { year: taxYear }, clubWide: true, reads: TAX_PROFILE, keepsKeyAfterSend: true, noRedirect: true },
   ] },
   // Contract steuerprofil v1 § 2: rates, limits and allowances with their validity — law, not
   // data of a club: the sign-in suffices, no finance right, also in a department context.
@@ -884,8 +887,6 @@ export const HUB_ACTION_SCHEMAS: Readonly<Record<string, K14ActionSchemaContract
 ));
 
 const MAX_EXPORT_BYTES = 20 * 1024 * 1024;
-// Codes that mean the service refused the request (4xx) or the client never sent it.
-const REFUSED_BEFORE_WRITE = new Set<string>(["CONFIG_INVALID", "AUTH_REQUIRED", "AUTH_TEMPORARILY_UNAVAILABLE", "SCOPE_REQUIRED", "PERMISSION_DENIED", "NOT_FOUND", "CONFLICT", "RATE_LIMITED", "VALIDATION_FAILED"]);
 
 for (const [id, spec] of Object.entries(ACTIONS)) {
   for (const op of spec.ops) {
@@ -916,21 +917,9 @@ for (const [id, spec] of Object.entries(ACTIONS)) {
         const safe = redactFinanceValue(assertTenant(value, context, !op.multiDepartment));
         return op.map ? op.map(safe, input, context) : safe;
       };
-      if (!op.keepsKeyAfterSend) return shape(await send());
       // Only a refusal of the service (4xx) or a client error before sending shows that
       // nothing was written; every other failure may follow a write (fifth reading 2).
-      let value: JsonValue;
-      try {
-        value = await send();
-      } catch (cause) {
-        if (isConnectorError(cause) && REFUSED_BEFORE_WRITE.has(cause.code)) throw cause;
-        return { ...ANSWER_WITHHELD };
-      }
-      try {
-        return shape(value);
-      } catch {
-        return { ...ANSWER_WITHHELD };
-      }
+      return op.keepsKeyAfterSend ? sendKeepingKey(send, shape) : shape(await send());
     });
   }
 }
