@@ -3,7 +3,7 @@ import { loadState } from "../auth.ts";
 import { PublicCliError } from "../errors.ts";
 import { output } from "../format.ts";
 import { connector } from "./action.ts";
-import { assertClubWideOptions, callFinance, checkClubChoice, FINANCE_AREAS, mapClassic, needsFinanceUnlock, runBelege, runHub, runPruefung } from "./finance-connector.ts";
+import { assertClubWideOptions, callFinance, checkClubChoice, FINANCE_AREAS, needsFinanceUnlock, runBelege, runClassic, runHub, runPruefung } from "./finance-connector.ts";
 import { DeviceKeyStore } from "../finance-key/keystore.ts";
 import { explainKeyRefusal, keyStatus, pairDevice, unlockIfSetUp, unpairDevice } from "../finance-key/unlock.ts";
 import { INPUT_OPTION_HELP } from "../util/input.ts";
@@ -115,7 +115,7 @@ export function registerFinanceCommands(cli: CAC): void {
     .option("--input <json>", `finance run: Eingabe als ${INPUT_OPTION_HELP} (ohne club_id — der Verein kommt aus der Anmeldung)`)
     .option("--out <datei>", "finance run audit-export download: den Prüfexport als Datei schreiben (Prüfsumme wird geprüft); finance pruefung: Basisname für <name>.md und <name>.json")
     .option("--no-confirm", "Kritische Schritte nicht selbst bestätigen, sondern die Vorschau ausgeben")
-    .option("--idempotency-key <uuid>", "finance run: fester Schlüssel eines Schreibschritts — ein Wiederholungslauf mit demselben Schlüssel und derselben Eingabe liefert 24 Stunden lang das erste Ergebnis statt einer zweiten Wirkung")
+    .option("--idempotency-key <uuid>", "finance run und die Kurzbefehle (etwa entry-create): fester Schlüssel eines Schreibschritts — ein Wiederholungslauf mit demselben Schlüssel und derselben Eingabe liefert 24 Stunden lang das erste Ergebnis statt einer zweiten Wirkung")
     .option("--label <text>", "finance pair: Name des Geräts in der Web-App (Vorgabe: CLI · <Rechnername>)")
     .option("--json", "Maschinenlesbare JSON-Ausgabe")
     .example("  $ comvenio finance pair")
@@ -163,10 +163,7 @@ export function registerFinanceCommands(cli: CAC): void {
         ? await runPruefung(via, opts, id)
         : action === "belege"
         ? await runBelege(via, opts, id)
-        : await (async () => {
-          const call = mapClassic(action, id, opts);
-          return callFinance(via, call.actionId, call.input, { write: call.write, confirm: opts.confirm !== false });
-        })();
+        : await runClassic(via, action, id, opts);
       // A lock that set in between (30 minutes, a restart of the service) gets its next step.
       const result = await run().catch((error: unknown) => { throw explainKeyRefusal(error); });
       output(result, opts.json, () => JSON.stringify(result, null, 2));

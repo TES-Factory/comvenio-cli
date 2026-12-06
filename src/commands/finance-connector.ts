@@ -533,6 +533,23 @@ export async function runBelege(client: CliConnectorClient, opts: FinanceCommand
   return { plan_id: planId, written: verzeichnis, entries: zeilen.length - 1, downloaded: geladen, failed: fehler };
 }
 
+function assertIdempotencyKey(opts: FinanceCommandOpts): void {
+  if (opts.idempotencyKey !== undefined && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(opts.idempotencyKey)) {
+    throw new Error("--idempotency-key muss eine UUID sein.");
+  }
+}
+
+/**
+ * A short command (`finance entry-create`, `plan-close`, …). A caller's --idempotency-key goes
+ * with the write, so a manual retry replays the first result instead of booking twice
+ * (Gegenlesen 40b835dd, finding 1); without one every call gets its own key.
+ */
+export async function runClassic(client: CliConnectorClient, action: string, id: string | undefined, opts: FinanceCommandOpts): Promise<JsonObject> {
+  const call = mapClassic(action, id, opts);
+  if (call.write) assertIdempotencyKey(opts);
+  return await callFinance(client, call.actionId, call.input, { write: call.write, confirm: opts.confirm !== false, key: opts.idempotencyKey });
+}
+
 /**
  * `comvenio finance run <bereich> <operation>` — jede Teiloperation des Hubs.
  * Die Eingabe kommt aus --input/--file; `operation` setzt der Befehl.
@@ -558,9 +575,7 @@ export async function runHub(client: CliConnectorClient, area: string | undefine
       next_step: `comvenio action confirm --preview-id ${challenge.preview_id} --confirmation-token=${challenge.confirmation_token} --idempotency-key ${result.idempotency_key}`,
     };
   }
-  if (opts.idempotencyKey !== undefined && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(opts.idempotencyKey)) {
-    throw new Error("--idempotency-key muss eine UUID sein.");
-  }
+  assertIdempotencyKey(opts);
   const result = await callFinance(client, actionId, { ...input, operation }, { write, confirm: opts.confirm !== false, key: opts.idempotencyKey });
   // Der Prüfexport kommt als base64 mit Prüfsumme — mit --out landet er als Datei.
   const inner = isObject(result.result) ? result.result : result;
