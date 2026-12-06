@@ -166,6 +166,11 @@ eigenes Profil übernimmt das letzte frühere.
    Anzeige: Die Antwort zeigt nur gekürzte Werte. Einen Wert in dieser gekürzten Form
    (`...` am Anfang, auch nach Leerzeichen) und einen leeren Wert lehnt `set` ab (`tax_profile_tax_number_invalid`,
    `tax_profile_vat_id_invalid`). Ein Verzichtsjahr vor 1900 ebenso (`tax_profile_opt_out_invalid`).
+   Lässt sich das gespeicherte Profil des Jahres vor dem Schreiben nicht lesen oder nicht übernehmen,
+   schreibt `set` nichts und endet mit `CONFLICT` (`tax_profile_read_failed` bzw.
+   `tax_profile_stored_invalid`). Hat der Dienst geschrieben, die Antwort aber nicht lesbar
+   geliefert, meldet `set` ein unbekanntes Ergebnis; derselbe Aufruf schreibt dann nicht noch
+   einmal. Erst `show` aufrufen, dann entscheiden.
 4. Umsatzsteuer nachrechnen: `comvenio finance run tax-profile recalculate --input '{"year": 2026}'`
    (Operation `recalculate`). `set` rechnet nicht von selbst nach; seine Antwort trägt dann die
    Warnung `recalculate_needed`. Das Nachrechnen ist ein kritischer Schritt mit Vorschau und
@@ -591,7 +596,9 @@ Zweck: Der Arbeitsplatz des Kassiers für alles, was als Beleg hereinkommt: zuor
   ab, bis es wieder geöffnet ist. Beim Steuerprofil heißt der Grund `tax_profile_year_closed`: Das
   Jahr oder ein späteres abgeschlossenes Jahr, das dieses Profil übernimmt, ist abgeschlossen.
   Beim Nachrechnen heißt `CONFLICT` auch: Das Steuerprofil hat sich seit der Vorschau geändert;
-  neu aufrufen, die neue Vorschau prüfen. Mehr: `comvenio help fehler CONFLICT`.
+  neu aufrufen, die neue Vorschau prüfen. Bei `set` heißt `tax_profile_read_failed` bzw.
+  `tax_profile_stored_invalid`: Das gespeicherte Profil ließ sich vorher nicht lesen bzw. nicht
+  übernehmen; es wurde nichts geschrieben. Mehr: `comvenio help fehler CONFLICT`.
 - `USAGE_ERROR` — die CLI prüft vor dem Aufruf: ein Betrag ist keine ganze Zahl in Cent (`45.50`),
   eine Buchung ist weder Einnahme noch Ausgabe oder beides, `--year` oder eine Kennung fehlt.
   Nichts wurde gesendet. Mehr: `comvenio help fehler USAGE_ERROR`.

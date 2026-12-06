@@ -28,7 +28,7 @@
 // geschaffen, die auseinanderlaufen; die Felder, die über Verein und
 // Abteilung entscheiden, sieht der Abgleich des ToolSets trotzdem.
 import type { ComvenioApiClient, ComvenioHttpMethod } from "@comvenio/comvenio-client";
-import { createConnectorError, type JsonValue, type OAuthScope, type RequestContext } from "@comvenio/connector-contracts";
+import { createConnectorError, isConnectorError, type JsonValue, type OAuthScope, type RequestContext } from "@comvenio/connector-contracts";
 import type { ActionRisk, PermissionPolicy } from "@comvenio/tool-catalog";
 import { createHash } from "node:crypto";
 import { z } from "zod";
@@ -108,6 +108,12 @@ interface Op {
   check?: (input: JsonObject, context: RequestContext) => void;
   /** Ergänzt Standardwerte der Eingabe vor Vorprüfung und Pfad (04 DC-5). */
   prepare?: (input: JsonObject, context: RequestContext, client: ComvenioApiClient) => Promise<void>;
+  /**
+   * Once the request was sent and not refused with a 4xx, the idempotency key keeps the write:
+   * every later failure (unreadable answer, another club, a refused shape) yields the
+   * content-free marker instead of an error that would free the key for a second write.
+   */
+  keepsKeyAfterSend?: true;
   /** Formt die Antwort nach dem Vereinsabgleich (Positivliste statt Durchreichen). */
   map?: (value: JsonValue, input: JsonObject, context: RequestContext) => JsonValue;
 }
@@ -271,9 +277,16 @@ const MASK_FORMAT = /^\.\.\./u;
 // Exactly the characters Python's str.strip() removes (str.isspace()): the service strips the
 // value with it before storing (fourth reading 1). JavaScript's trim() differs — it keeps
 // U+0085 and U+001C–U+001F and removes U+FEFF.
-const PY_SPACE = "\t\n\u000b\f\r\u001c\u001d\u001e\u001f \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000";
-const PY_STRIP = new RegExp(`^[${PY_SPACE}]+|[${PY_SPACE}]+$`, "gu");
-function pyStrip(value: string): string { return value.replace(PY_STRIP, ""); }
+// One pass from each end to the first other character: a regex anchored at the end would
+// backtrack over every inner run of blanks and take quadratic time (fifth reading 1).
+const PY_SPACE_SET = new Set([0x9, 0xa, 0xb, 0xc, 0xd, 0x1c, 0x1d, 0x1e, 0x1f, 0x20, 0x85, 0xa0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200a, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000].map((point) => String.fromCharCode(point)));
+function pyStrip(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && PY_SPACE_SET.has(value[start]!)) start++;
+  while (end > start && PY_SPACE_SET.has(value[end - 1]!)) end--;
+  return value.slice(start, end);
+}
 // A tax number or VAT id as the service would store it: blank or in the mask form of the answer.
 function unusableTaxId(value: string): boolean {
   const stored = pyStrip(value);
@@ -291,7 +304,8 @@ function taxProfileCheck(input: JsonObject, context: RequestContext): void {
     refuse("tax_profile_tax_number_invalid", "tax_number ist leer oder in der gekürzten Anzeigeform („...“). Die vollständige Nummer aus den Unterlagen eintragen oder null zum Leeren.");
   }
   const vatId = text("vat_id");
-  if (vatId !== null && (unusableTaxId(vatId) || vatId.length > 1000)) {
+  // The length first, so a long value never reaches the stripping.
+  if (vatId !== null && (vatId.length > 1000 || unusableTaxId(vatId))) {
     refuse("tax_profile_vat_id_invalid", "vat_id ist leer, in der gekürzten Anzeigeform („...“) oder passt nicht zum Muster. Die vollständige USt-IdNr. aus den Unterlagen eintragen oder null zum Leeren.");
   }
   const optOut = input.small_business_opt_out_since;
@@ -325,12 +339,28 @@ const TAX_PROFILE_MERGE_READ = z.object({
   small_business_opt_out_since: z.number().int().nullable(), input_tax_share_bp: z.number().int().nullable(),
   tax_number: z.string().nullable(), vat_id: z.string().nullable(),
 }).passthrough();
+// set stops before the PUT: nothing was written. The error says so with a code — a conflict
+// with the state, never an unanswered write that would read as an unknown outcome (fifth
+// reading 3): tax_profile_read_failed when the read did not answer, tax_profile_stored_invalid
+// when its answer cannot be taken over.
+function notWritten(context: RequestContext, detail: "tax_profile_read_failed" | "tax_profile_stored_invalid", retryable: boolean): Error {
+  const message = detail === "tax_profile_read_failed"
+    ? "Das Steuerprofil des Jahres ließ sich vor dem Schreiben nicht lesen; es wurde nichts geschrieben."
+    : "Das gespeicherte Steuerprofil des Jahres ist unvollständig oder trägt eine unbrauchbare Kennnummer; es wurde nichts geschrieben.";
+  return createConnectorError({ code: "CONFLICT", message, detail, request_id: context.request_id, retryable });
+}
 async function mergeStoredTaxProfile(input: JsonObject, context: RequestContext, client: ComvenioApiClient): Promise<void> {
   const year = int(input, "year");
-  const stored = await readTaxProfile(client, context, year);
+  let stored: JsonObject | null;
+  try {
+    stored = await readTaxProfile(client, context, year);
+  } catch (cause) {
+    if (isConnectorError(cause) && (cause.code === "UPSTREAM_UNAVAILABLE" || cause.code === "UPSTREAM_TIMEOUT")) throw notWritten(context, "tax_profile_read_failed", true);
+    throw cause;
+  }
   const checked = stored === null ? null : TAX_PROFILE_MERGE_READ.safeParse(stored);
   if (checked && (!checked.success || checked.data.year !== year || (checked.data.stored ? checked.data.source_year !== year : checked.data.source_year >= year))) {
-    throw createConnectorError({ code: "UPSTREAM_UNAVAILABLE", message: "Das gespeicherte Steuerprofil kam unvollständig zurück; es wurde nichts geschrieben.", request_id: context.request_id, retryable: true });
+    throw notWritten(context, "tax_profile_stored_invalid", false);
   }
   const body: JsonObject = Object.fromEntries(TAX_PROFILE_FIELDS.map((key) => [key, input[key] ?? null]));
   const kept: string[] = [];
@@ -352,8 +382,8 @@ async function mergeStoredTaxProfile(input: JsonObject, context: RequestContext,
       throw createConnectorError({ code: "VALIDATION_FAILED", message: "Das gespeicherte Verzichtsjahr gilt nur bei vat_regime REGULAR. Zum Wechsel small_business_opt_out_since ausdrücklich auf null setzen.", detail: "tax_profile_opt_out_invalid", request_id: context.request_id, retryable: false });
     }
     // A stored number that is blank or a mask would be written back as such (fourth reading 3).
-    if (MASKED_TAX_FIELDS.has(key) && (typeof value !== "string" || unusableTaxId(value))) {
-      throw createConnectorError({ code: "UPSTREAM_UNAVAILABLE", message: "Das gespeicherte Steuerprofil trägt eine unbrauchbare Kennnummer; es wurde nichts geschrieben.", request_id: context.request_id, retryable: false });
+    if (MASKED_TAX_FIELDS.has(key) && (typeof value !== "string" || value.length > 1000 || unusableTaxId(value))) {
+      throw notWritten(context, "tax_profile_stored_invalid", false);
     }
     body[key] = value;
     kept.push(key);
@@ -708,7 +738,7 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     // settings and the tax sphere of a position. It does not recalculate: the answer warns
     // recalculate_needed while open entries of the year carry a VAT statement. It reads the
     // stored profile of the year first and keeps what the caller did not name.
-    { op: "set", method: "PUT", template: TAX_PROFILE, path: taxProfilePath, risk: "write", shape: { year: taxYear, ...taxProfileFields }, clubWide: true, check: taxProfileCheck,
+    { op: "set", method: "PUT", template: TAX_PROFILE, path: taxProfilePath, risk: "write", shape: { year: taxYear, ...taxProfileFields }, clubWide: true, check: taxProfileCheck, keepsKeyAfterSend: true,
       preflight: { template: TAX_PROFILE, check: mergeStoredTaxProfile }, body: taxProfileBody, map: taxProfileAnswer },
     // Rewrites vat_cents and input_tax_cents of every open entry of the year with a VAT
     // statement, one version per changed entry. A critical write with preview and confirmation —
@@ -781,8 +811,10 @@ const count = z.number().int().min(0);
 // EXEMPT, OUTSIDE_HUB, …): a code, never a sentence. Tax number and VAT id only masked.
 const enumCode = z.string().regex(/^[A-Z][A-Z0-9_]{0,63}$/u);
 const masked = z.string().regex(/^\.\.\.[\s\S]{0,4}$/u);
-// A timestamp, with or without offset, as the service writes it — never free text (fourth reading 4).
-const timestamp = z.string().datetime({ offset: true, local: true });
+// A timestamp, with or without offset, as the service writes it — never free text (fourth
+// reading 4). A pattern, not `format: date-time`: the exported schema must take the form
+// without offset too (fifth reading 4).
+const timestamp = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})?$/u);
 const share = z.number().int().min(0).max(10_000);
 const TAX_PROFILE_READ = z.object({
   club_id: uuid, year: taxYear, legal_form: enumCode, nonprofit: z.boolean(), vat_regime: enumCode,
@@ -842,6 +874,8 @@ export const HUB_ACTION_SCHEMAS: Readonly<Record<string, K14ActionSchemaContract
 ));
 
 const MAX_EXPORT_BYTES = 20 * 1024 * 1024;
+// Codes that mean the service refused the request (4xx) or the client never sent it.
+const REFUSED_BEFORE_WRITE = new Set<string>(["CONFIG_INVALID", "AUTH_REQUIRED", "AUTH_TEMPORARILY_UNAVAILABLE", "SCOPE_REQUIRED", "PERMISSION_DENIED", "NOT_FOUND", "CONFLICT", "RATE_LIMITED", "VALIDATION_FAILED"]);
 
 for (const [id, spec] of Object.entries(ACTIONS)) {
   for (const op of spec.ops) {
@@ -861,13 +895,31 @@ for (const [id, spec] of Object.entries(ACTIONS)) {
           content_base64: Buffer.from(file.bytes).toString("base64"),
         };
       }
-      const value = await request(client, context, op.method, op.path(input), {
-        ...(op.body ? { body: op.body(input) } : {}),
+      const body = op.body ? { body: op.body(input) } : {};
+      const send = () => request(client, context, op.method, op.path(input), {
+        ...body,
         ...(query && Object.keys(query).length ? { query } : {}),
       });
-      if (op.method === "DELETE" && value === null) return { deleted: true };
-      const safe = redactFinanceValue(assertTenant(value, context, !op.multiDepartment));
-      return op.map ? op.map(safe, input, context) : safe;
+      const shape = (value: JsonValue): JsonValue => {
+        if (op.method === "DELETE" && value === null) return { deleted: true };
+        const safe = redactFinanceValue(assertTenant(value, context, !op.multiDepartment));
+        return op.map ? op.map(safe, input, context) : safe;
+      };
+      if (!op.keepsKeyAfterSend) return shape(await send());
+      // Only a refusal of the service (4xx) or a client error before sending shows that
+      // nothing was written; every other failure may follow a write (fifth reading 2).
+      let value: JsonValue;
+      try {
+        value = await send();
+      } catch (cause) {
+        if (isConnectorError(cause) && REFUSED_BEFORE_WRITE.has(cause.code)) throw cause;
+        return { ...ANSWER_WITHHELD };
+      }
+      try {
+        return shape(value);
+      } catch {
+        return { ...ANSWER_WITHHELD };
+      }
     });
   }
 }

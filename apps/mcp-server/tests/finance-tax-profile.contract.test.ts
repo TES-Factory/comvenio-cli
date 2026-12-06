@@ -6,6 +6,7 @@ import type { CapabilitySnapshot } from "../../../packages/auth/src/index.ts";
 
 import { FINANCE_DETAIL_CODES } from "../src/finance-detail-codes.ts";
 import { publicToolError } from "../src/public-tool-error.ts";
+import { fullDomainOperationContracts } from "../src/domain-runtime.ts";
 import { FinanceConfirmationPolicy, K14_ACTION_DEFINITIONS, K14_ACTION_SCHEMAS, createK14ToolSet } from "../src/tools/finance/index.ts";
 
 // Contract steuerprofil v1 § 7 (part): cai.finance.42.tax_profile (list, show, set,
@@ -342,7 +343,7 @@ describe("steuerprofil v1 § 7: set keeps what is not named (finding 1)", () => 
       const { calls, client } = recording((request) => (request.method === "GET" ? answer : profile()));
       const finance = createK14ToolSet({ client, write_safety: allowWrites });
       await expect(finance.execute({ action_id: PROFILE, input: setInput, context: context(), capability_snapshot: treasurer }))
-        .rejects.toMatchObject({ code: "UPSTREAM_UNAVAILABLE" });
+        .rejects.toMatchObject({ code: "CONFLICT", detail: "tax_profile_stored_invalid" });
       expect(calls.filter((call) => call.method === "PUT")).toHaveLength(0);
     }
   });
@@ -364,14 +365,57 @@ describe("steuerprofil v1 § 7: set keeps what is not named (finding 1)", () => 
     expect(calls.filter((call) => call.method === "PUT")).toHaveLength(1);
   });
 
+  test("a long run of blanks is refused by length first and never takes quadratic time (fifth reading 1)", async () => {
+    for (const vatId of [`D${" ".repeat(300_000)}E`, `D${"\u0085".repeat(990)}E`]) {
+      const { calls, client } = recording(echo(() => profile()));
+      const finance = createK14ToolSet({ client, write_safety: allowWrites });
+      const started = performance.now();
+      const error = await finance.execute({ action_id: PROFILE, input: { ...setInput, vat_id: vatId }, context: context(), capability_snapshot: treasurer }).catch((cause: unknown) => cause);
+      expect(performance.now() - started).toBeLessThan(250);
+      if (vatId.length > 1000) {
+        expect(error).toMatchObject({ code: "VALIDATION_FAILED", detail: "tax_profile_vat_id_invalid" });
+        expect(calls).toHaveLength(0);
+      }
+    }
+  });
+
   test("a stored number in the mask form or blank is not carried over — no PUT (fourth reading 3)", async () => {
     const storedValues: Record<string, JsonValue>[] = [{ tax_number: "...0001" }, { vat_id: "" }, { tax_number: " ...0001" }];
     for (const stored of storedValues) {
       const { calls, client } = recording((request) => (request.method === "GET" ? profile(stored) : profile()));
       const finance = createK14ToolSet({ client, write_safety: allowWrites });
+      // Nothing was written: a conflict with its code, never an unknown outcome (fifth reading 3).
       await expect(finance.execute({ action_id: PROFILE, input: setInput, context: context(), capability_snapshot: treasurer }))
-        .rejects.toMatchObject({ code: "UPSTREAM_UNAVAILABLE" });
+        .rejects.toMatchObject({ code: "CONFLICT", detail: "tax_profile_stored_invalid" });
       expect(calls.filter((call) => call.method === "PUT")).toHaveLength(0);
+    }
+  });
+
+  test("the exported output schema takes both promised timestamp forms (fifth reading 4)", () => {
+    const row = fullDomainOperationContracts().find((entry) => entry.action_id === PROFILE)!;
+    const patterns: string[] = [];
+    const formats: string[] = [];
+    const walk = (node: unknown): void => {
+      if (Array.isArray(node)) { node.forEach(walk); return; }
+      if (node === null || typeof node !== "object") return;
+      const record = node as Record<string, unknown>;
+      const properties = record.properties as Record<string, Record<string, unknown>> | undefined;
+      const stamp = properties?.updated_at;
+      if (stamp) {
+        const options = (stamp.anyOf as Record<string, unknown>[] | undefined) ?? [stamp];
+        for (const option of options) {
+          if (typeof option.pattern === "string") patterns.push(option.pattern);
+          if (typeof option.format === "string") formats.push(option.format);
+        }
+      }
+      Object.values(record).forEach(walk);
+    };
+    walk(row.output_schema);
+    expect(patterns.length).toBeGreaterThan(0);
+    expect(formats).toEqual([]);
+    for (const pattern of patterns) {
+      for (const stamp of ["2026-12-06T10:00:00.123456", "2026-12-06T10:00:00Z", "2026-12-06T10:00:00.123456+00:00"]) expect(new RegExp(pattern, "u").test(stamp), stamp).toBe(true);
+      expect(new RegExp(pattern, "u").test("interner Vermerk")).toBe(false);
     }
   });
 
@@ -394,13 +438,13 @@ describe("steuerprofil v1 § 7: set keeps what is not named (finding 1)", () => 
       .rejects.toMatchObject({ code: "UPSTREAM_UNAVAILABLE" });
   });
 
-  test("a read that fails for another reason writes nothing", async () => {
+  test("a read that fails for another reason writes nothing — and says so instead of an unknown outcome", async () => {
     const { calls, client } = recording((request) => {
       if (request.method === "GET") throw createConnectorError({ code: "UPSTREAM_UNAVAILABLE", message: "x", request_id: context().request_id, retryable: true });
       return profile();
     });
     const finance = createK14ToolSet({ client, write_safety: allowWrites });
-    await expect(finance.execute({ action_id: PROFILE, input: setInput, context: context(), capability_snapshot: treasurer })).rejects.toMatchObject({ code: "UPSTREAM_UNAVAILABLE" });
+    await expect(finance.execute({ action_id: PROFILE, input: setInput, context: context(), capability_snapshot: treasurer })).rejects.toMatchObject({ code: "CONFLICT", detail: "tax_profile_read_failed" });
     expect(calls.filter((call) => call.method === "PUT")).toHaveLength(0);
   });
 
