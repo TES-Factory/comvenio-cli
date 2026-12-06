@@ -281,10 +281,10 @@ Web-App-Führung folgt, sobald UI-Spezifikationen mit Code-Ankern vorliegen.
 - `cai.turnier.09.evaluate` — standings, summary (lesen) · Scopes: `event.read`
 - `cai.turnier.10.scoresheet` — create, show, entry, list (ändern, lesen) · Scopes: `event.write`, `event.read`
 - `cai.turnier.11.registration` — status, configure, list, pair, remove_solo, register, mine, invite, accept, withdraw, invitations_create, invitations_list, invitation_revoke (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
-- `cai.turnier.12.play` — games, standings, claim, release, set, sheet_create, sheet_entry, sheet_list, matches, bracket, match_set, match_confirm, match_dispute (lesen, ändern) · Scopes: `event.read`, `event.write`
+- `cai.turnier.12.play` — games, standings, claim, release, set, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute (lesen, ändern) · Scopes: `event.read`, `event.write`
 - `cai.turnier.13.competitions` — list, create, update, delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
-- `cai.turnier.14.tennis_draw` — seeds_list, seeds_set, byes_set, bracket (lesen, ändern) · Scopes: `event.read`, `event.write`
-- `cai.turnier.15.matches` — list, set, confirm, patch (lesen, ändern) · Scopes: `event.read`, `event.write`
+- `cai.turnier.14.tennis_draw` — seeds_list, seeds_set, byes_set, groups_set, bracket (lesen, ändern) · Scopes: `event.read`, `event.write`
+- `cai.turnier.15.matches` — list, groups, set, confirm, patch (lesen, ändern) · Scopes: `event.read`, `event.write`
 <!-- /gen:docs -->
 
 ## Fehler

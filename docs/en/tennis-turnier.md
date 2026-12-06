@@ -2,16 +2,17 @@
 id: tennis-turnier
 kategorie: thema
 domaenen: [tournament]
-stichwoerter: [tennis, knockout, seeding, bye, club championship, set, tiebreak, retirement]
+stichwoerter: [tennis, knockout, seeding, bye, club championship, set, tiebreak, retirement, group, league, round robin]
 ---
 
-# Tennis tournament (knockout)
+# Tennis tournament (knockout, groups, league)
 
 ## Purpose
 
 With the `cai.turnier.*` actions a club runs a knockout tennis tournament, such as a club
 championship: singles or doubles, a seed list, byes, a match for third place and, if wanted,
-placement matches for places 5 to 8. Players report their own result, the other side confirms; the
+placement matches for places 5 to 8. Instead of a plain knockout, a league (each against each) or
+groups followed by a knockout work too. Players report their own result, the other side confirms; the
 management decides a dispute. The bracket with placeholders such as "Sieger Spiel 5" (winner of
 match 5) is visible to everyone.
 
@@ -29,8 +30,9 @@ match 5) is visible to everyone.
 ### Create a tournament
 
 1. Look at the presets: `comvenio action call cai.turnier.01.presets`. For tennis there are
-   `tennis_ko` (match tiebreak as third set), `tennis_ko_classic` (full third set) and
-   `tennis_kurz` (short sets to 4).
+   `tennis_ko` (match tiebreak as third set), `tennis_ko_classic` (full third set),
+   `tennis_kurz` (short sets to 4), `tennis_gruppen` (two groups, the best two of each into a
+   knockout) and `tennis_liga` (one group, each against each).
 2. Create it: `cai.turnier.03.tournament` with `operation: create` and `preset`. `settings` changes
    single values; a group such as `scoring` is merged field by field, the preset's other values stay.
 3. Add the players: `cai.turnier.04.entries` with `operation: add` and `kind: single`. To let a
@@ -54,7 +56,7 @@ match 5) is visible to everyone.
 1. Open registration and start: `cai.turnier.05.control` with `operation: open`, then `start`. The
    start draws the bracket; nobody joins after that.
 2. See the matches: `cai.turnier.15.matches` with `operation: list` (filters `bracket`, `phase`,
-   `round`) or the bracket with `cai.turnier.14.tennis_draw`, `operation: bracket`.
+   `group`, `round`) or the bracket with `cai.turnier.14.tennis_draw`, `operation: bracket`.
 3. Results: one side reports with `cai.turnier.12.play`, `operation: match_set`; the other side
    confirms (`match_confirm`) or disputes (`match_dispute`, ideally with its own result). The
    management sets or confirms with `cai.turnier.15.matches` (`set` with `confirm: true`, `confirm`).
@@ -68,6 +70,25 @@ match 5) is visible to everyone.
 `report_confirm` (one side reports, the other side or the management confirms; default of the tennis
 presets) or `report_final` (the report counts at once; the other side may dispute while the next
 match is open). What the management confirms or sets is final.
+
+### Groups and league
+
+- Formats: `groups` (groups without knockout; one group is a league) and `groups_knockout` (groups,
+  then a knockout). In every group each plays each once; all group matches are made at the start.
+- Settings under `settings.groups`: `count` (number of groups, 1 to 16, at least two entries each),
+  `advance` (how many per group move on), `crossover` (`true`: A1 against B2, B1 against A2;
+  `false`: all group winners before the runners-up, within a place by record).
+- Allocation (`allocation`): `snake` and `rows` spread the seed list over the groups, `random` draws
+  everyone, `manual` lets the management set the groups before the start (`cai.turnier.14.tennis_draw`,
+  `operation: groups_set`); whoever is not placed is drawn. Groups differ by one entry at most.
+- Table: `cai.turnier.15.matches` with `operation: groups` (players: `cai.turnier.12.play`, `groups`).
+  The order follows `ranking`, default `tennis_standard`: wins, set difference, game difference, head
+  to head, then the lot from the start.
+- The knockout stands with placeholders such as „1. Gruppe A“ and fills once every group match is
+  confirmed. After that a group result can change only while no knockout match has a result.
+- Final placement without knockout (`placement`): `shared` (group winners share the first places),
+  `per_group` (each group on its own) or `overall` (one ranking by group place and record). After a
+  knockout, those out in the groups follow behind every knockout place.
 
 ## Examples
 
@@ -182,10 +203,10 @@ The web app guide follows as soon as interface specifications with code anchors 
 - `cai.turnier.09.evaluate` — standings, summary (read) · Scopes: `event.read`
 - `cai.turnier.10.scoresheet` — create, show, entry, list (change, read) · Scopes: `event.write`, `event.read`
 - `cai.turnier.11.registration` — status, configure, list, pair, remove_solo, register, mine, invite, accept, withdraw, invitations_create, invitations_list, invitation_revoke (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
-- `cai.turnier.12.play` — games, standings, claim, release, set, sheet_create, sheet_entry, sheet_list, matches, bracket, match_set, match_confirm, match_dispute (read, change) · Scopes: `event.read`, `event.write`
+- `cai.turnier.12.play` — games, standings, claim, release, set, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute (read, change) · Scopes: `event.read`, `event.write`
 - `cai.turnier.13.competitions` — list, create, update, delete (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
-- `cai.turnier.14.tennis_draw` — seeds_list, seeds_set, byes_set, bracket (read, change) · Scopes: `event.read`, `event.write`
-- `cai.turnier.15.matches` — list, set, confirm, patch (read, change) · Scopes: `event.read`, `event.write`
+- `cai.turnier.14.tennis_draw` — seeds_list, seeds_set, byes_set, groups_set, bracket (read, change) · Scopes: `event.read`, `event.write`
+- `cai.turnier.15.matches` — list, groups, set, confirm, patch (read, change) · Scopes: `event.read`, `event.write`
 <!-- /gen:docs -->
 
 ## Errors

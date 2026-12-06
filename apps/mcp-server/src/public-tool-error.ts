@@ -147,7 +147,7 @@ const TOURNAMENT_DETAIL_FORMS: readonly { pattern: RegExp; sentence: (match: Reg
 const V2_INTEGER_FIELDS: ReadonlySet<string> = new Set([
   "round", "open_games", "round_count", "done", "planned", "games_per_match", "wins", "min_points", "max_points",
   "needed", "have", "need", "start_no", "partie_no", "current", "missing", "unknown", "byes", "table_no",
-  "set_no", "match_no", "expected", "given",
+  "set_no", "match_no", "expected", "given", "minimum",
 ]);
 const V2_WORDS: Readonly<Record<string, ReadonlySet<string>>> = {
   t2_status: new Set(["draft", "open", "running", "finished", "cancelled"]),
@@ -160,6 +160,8 @@ const V2_WORDS: Readonly<Record<string, ReadonlySet<string>>> = {
     "result_entry", "frame_settings", "key", "competition_id", "count", "expires_at", "competition",
     // tennis-core v1: seed list
     "numbers", "entry_id", "byes",
+    // tennis-core v3: groups
+    "size", "advance",
   ]),
   // tennis-core v1 (rules.validate_result) and watten-result-entry v1 (dispute)
   reason: new Set([
@@ -179,6 +181,8 @@ const V2_WORDS: Readonly<Record<string, ReadonlySet<string>>> = {
     "scoring", "scoring.best_of", "scoring.set_games", "scoring.final_set", "scoring.match_tiebreak_to", "scoring.no_ad",
     "draw", "draw.seeds", "draw.seed_source", "draw.byes", "draw.seed_protection",
     "knockout", "knockout.third_place", "knockout.consolation", "knockout.placement", "walkover_score",
+    // tennis-core v3
+    "groups", "groups.count", "groups.advance", "groups.crossover", "groups.ranking", "groups.allocation", "groups.placement",
   ]),
 };
 // Lists of start numbers, as app/v2/draw.py start_no_list writes them.
@@ -329,7 +333,16 @@ Object.assign(V2_SENTENCES as Record<string, (x: V2Extras) => string | null>, {
   },
   no_contest_in_knockout: () => "Ohne Wertung (no_contest) geht im K.-o. nicht: Aus diesem Spiel muss jemand weiterkommen.",
   next_match_played: (x: V2Extras) => `Das Folgespiel${x.match_no ? ` ${x.match_no}` : ""} hat schon ein Ergebnis; die Korrektur ginge nur, wenn es dort zurückgenommen wird.`,
-  not_applicable: () => "Das gibt es bei dieser Sportart nicht (Tennis: Spiele über cai.turnier.15.matches, kein nächster Durchgang im K.-o.).",
+  not_applicable: (x: V2Extras) => x.t2_setting === "groups.allocation"
+    ? "Gruppen von Hand einteilen geht nur bei einem Gruppenformat mit groups.allocation = manual."
+    : "Das gibt es bei dieser Sportart nicht (Tennis: Spiele über cai.turnier.15.matches, kein nächster Durchgang im K.-o.).",
+  // tennis-core v3
+  groups_invalid: (x: V2Extras) => ({
+    count: `Diese Gruppe gibt es nicht oder sie ist doppelt: Das Turnier hat ${x.expected ?? "die eingestellten"} Gruppen (A, B, …).`,
+    entry_id: "Ein Eintrag gehört nicht zu diesem Wettbewerb oder steht in zwei Gruppen.",
+    size: "Die Gruppen dürfen höchstens um eine Person voneinander abweichen und brauchen je mindestens zwei.",
+    advance: "Aus jeder Gruppe kommen mehr weiter, als sie Teilnehmende hat, oder es kommen weniger als zwei in den K.-o.",
+  } as Record<string, string>)[x.t2_reason ?? ""] ?? "Die Gruppeneinteilung ist ungültig.",
   seeds_invalid: (x: V2Extras) => ({
     numbers: "Die Setzplätze müssen 1, 2, 3 … ohne Lücke und ohne Doppelung sein.",
     entry_id: "Ein Eintrag der Setzliste gehört nicht zu diesem Wettbewerb.",
@@ -338,7 +351,7 @@ Object.assign(V2_SENTENCES as Record<string, (x: V2Extras) => string | null>, {
   } as Record<string, string>)[x.t2_reason ?? ""] ?? "Die Setzliste ist ungültig.",
   setting_not_available: (x: V2Extras) => `Die Einstellung ${x.t2_setting ?? "?"} kommt mit einer späteren Ausbaustufe des Tennis-Kerns.`,
   byes_invalid: (x: V2Extras) => `Freilose: Die Auslosung braucht ${x.expected ?? "?"}, angegeben ${x.given ?? "?"}.`,
-  entries_too_few: () => "Zu wenige Teilnehmende für die Auslosung (mindestens 2).",
+  entries_too_few: (x: V2Extras) => `Zu wenige Teilnehmende für die Auslosung (mindestens ${x.minimum ?? 2}).`,
   match_not_ready: (x: V2Extras) => `Spiel ${x.match_no ?? "?"}: Es stehen noch nicht beide Seiten fest.`,
   match_is_bye: () => "Ein Freilos hat kein Ergebnis.",
   matches_open: () => "Es sind noch Spiele ohne bestätigtes Ergebnis; erst danach abschließen.",

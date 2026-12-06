@@ -40,11 +40,11 @@ describe("tennis-core v1: presets and settings", () => {
 describe("tennis-core v1: draw (cai.turnier.14) and matches (cai.turnier.15)", () => {
   test("routes are exactly the service's", () => {
     const d = K9_ACTION_DEFINITIONS["cai.turnier.14.tennis_draw"].operations;
-    expect(Object.keys(d).sort()).toEqual(["bracket", "byes_set", "seeds_list", "seeds_set"]);
+    expect(Object.keys(d).sort()).toEqual(["bracket", "byes_set", "groups_set", "seeds_list", "seeds_set"]);
     expect(d.seeds_set!.backend_routes[0]).toMatchObject({ method: "PUT", normalized_path_template: "/v2/tournaments/{tournament_id}/seeds" });
     expect(d.byes_set!.backend_routes[0]).toMatchObject({ method: "PUT", normalized_path_template: "/v2/tournaments/{tournament_id}/draw" });
     const m = K9_ACTION_DEFINITIONS["cai.turnier.15.matches"].operations;
-    expect(Object.keys(m).sort()).toEqual(["confirm", "list", "patch", "set"]);
+    expect(Object.keys(m).sort()).toEqual(["confirm", "groups", "list", "patch", "set"]);
     expect(m.set!.backend_routes[0]).toMatchObject({ method: "PUT", normalized_path_template: "/v2/matches/{match_id}/result" });
     const p = K9_ACTION_DEFINITIONS["cai.turnier.12.play"].operations;
     expect(p.match_dispute!.backend_routes[0]).toMatchObject({ method: "POST", normalized_path_template: "/v2/matches/{match_id}/dispute" });
@@ -141,5 +141,61 @@ describe("tennis-core v2: an entry without kind", () => {
   test("the CLI sends no kind, the service takes the kind of the competition", () => {
     const parsed = K9_ACTION_SCHEMAS["cai.turnier.04.entries"].input.parse({ club_id, operation: "add", tournament_id: T, entries: [{ name: "Anna" }] }) as { entries: Record<string, unknown>[] };
     expect(parsed.entries[0]?.kind).toBeUndefined();
+  });
+});
+
+describe("tennis-core v3: groups", () => {
+  const context = { request_id: T, surface: "cli", provider: null, subject_id: E, oauth_grant_id: M, club_id, department_id: null, scopes: ["club.read"],
+    capability_version: null, locale: "de-DE", timezone: "Europe/Berlin" } as RequestContext;
+  const reason = (code: "CONFLICT" | "VALIDATION_FAILED", detail: string) => (publicToolError(context, "https://mcp.comvenio.app",
+    createConnectorError({ code, message: "intern", request_id: T, retryable: false, detail }), "write").structuredContent as { detail?: string }).detail ?? null;
+
+  test("group presets, formats and settings", () => {
+    const create = { club_id, operation: "create", title: "Sommerliga", preset: "tennis_liga" };
+    expect(tournament.input.safeParse(create).success).toBe(true);
+    expect(tournament.input.safeParse({ ...create, preset: "tennis_gruppen", settings: { groups: { count: 4, advance: 2, crossover: false, ranking: ["wins", "head_to_head"], allocation: "manual", placement: "per_group" } } }).success).toBe(true);
+    expect(tournament.input.safeParse({ ...create, settings: { groups: { count: 17 } } }).success).toBe(false);
+    expect(tournament.input.safeParse({ ...create, settings: { groups: { ranking: ["points"] } } }).success).toBe(false);
+    expect(tournament.input.safeParse({ ...create, settings: { groups: { allocation: "seeded" } } }).success).toBe(false);
+    const shown = tournament.output.parse({ id: T, sport: "tennis", settings: { groups: { count: 2, ranking: "tennis_standard", allocation: "snake" } } }) as { settings: { groups: Record<string, unknown> } };
+    expect(shown.settings.groups).toEqual({ count: 2, ranking: "tennis_standard", allocation: "snake" });
+  });
+
+  test("routes and inputs: groups by hand, group tables, filters", () => {
+    const d = K9_ACTION_DEFINITIONS["cai.turnier.14.tennis_draw"].operations;
+    expect(d.groups_set!.backend_routes[0]).toMatchObject({ method: "PUT", normalized_path_template: "/v2/tournaments/{tournament_id}/groups" });
+    expect(K9_ACTION_DEFINITIONS["cai.turnier.15.matches"].operations.groups!.backend_routes[0]).toMatchObject({ method: "GET", normalized_path_template: "/v2/tournaments/{tournament_id}/groups" });
+    expect(K9_ACTION_DEFINITIONS["cai.turnier.12.play"].operations.groups!.backend_routes[0]).toMatchObject({ method: "GET", normalized_path_template: "/v2/tournaments/{tournament_id}/groups" });
+    expect(draw.input.safeParse({ club_id, operation: "groups_set", tournament_id: T, groups: [{ name: "B", entry_ids: [E] }] }).success).toBe(true);
+    expect(draw.input.safeParse({ club_id, operation: "groups_set", tournament_id: T, groups: [{ name: "Q", entry_ids: [E] }] }).success).toBe(false);
+    expect(matches.input.safeParse({ club_id, operation: "list", tournament_id: T, phase: "group", group: "A", round: 29 }).success).toBe(true);
+    expect(play.input.safeParse({ club_id, operation: "matches", tournament_id: T, phase: "group", group: "B" }).success).toBe(true);
+    expect(play.input.safeParse({ club_id, operation: "groups", tournament_id: T }).success).toBe(true);
+    for (const [action, op] of [["cai.turnier.14.tennis_draw", "groups_set"], ["cai.turnier.15.matches", "groups"], ["cai.turnier.12.play", "groups"]] as const) {
+      expect(hasK9OperationHandler(action, op)).toBe(true);
+    }
+  });
+
+  test("outputs keep the group, the table and the qualifier placeholder", () => {
+    const row = { rank: 1, entry_id: E, name: "S1", played: 3, wins: 3, losses: 0, sets_won: 6, sets_lost: 1, games_won: 38, games_lost: 20 };
+    const groups = matches.output.parse({ competition_id: T, complete: false, groups: [{ name: "A", position: 0, complete: false, entries: [{ entry_id: E, name: "S1" }], table: [row] }] }) as { groups: { table: Record<string, unknown>[] }[] };
+    expect(groups.groups[0]!.table[0]).toEqual(row);
+    const match = matches.output.parse({ tournament_id: T, matches: [{ id: M, phase: "group", group: "A", label: "Gruppe A, Runde 1", home: { entry_id: null, placeholder: "1. Gruppe A" } }] }) as { matches: Record<string, unknown>[] };
+    expect(match.matches[0]).toMatchObject({ group: "A", home: { placeholder: "1. Gruppe A" } });
+    const evaluate = K9_ACTION_SCHEMAS["cai.turnier.09.evaluate"];
+    const rows = evaluate.output.parse({ rows: [{ ...row, group: "A", complete: true, competition_id: T, reached_round: 4, out: false }] }) as { rows: Record<string, unknown>[] };
+    expect(rows.rows[0]).toMatchObject({ group: "A", complete: true, games_won: 38, reached_round: 4 });
+    // groups_set answers with the preview: the groups set by hand, empty table.
+    const preview = draw.output.parse({ competition_id: T, complete: false, groups: [{ name: "B", position: 1, complete: false, entries: [{ entry_id: E, name: "S1" }], table: [] }] }) as { groups: { entries: unknown[] }[] };
+    expect(preview.groups[0]!.entries).toHaveLength(1);
+  });
+
+  test("group sentences", () => {
+    expect(reason("CONFLICT", "groups_invalid (t2_reason: size)")).toBe("Die Gruppen dürfen höchstens um eine Person voneinander abweichen und brauchen je mindestens zwei.");
+    expect(reason("VALIDATION_FAILED", "groups_invalid (expected: 2, t2_reason: count)")).toBe("Diese Gruppe gibt es nicht oder sie ist doppelt: Das Turnier hat 2 Gruppen (A, B, …).");
+    expect(reason("CONFLICT", "groups_invalid (t2_reason: advance)")).toContain("weiter");
+    expect(reason("CONFLICT", "entries_too_few (minimum: 6)")).toBe("Zu wenige Teilnehmende für die Auslosung (mindestens 6).");
+    expect(reason("CONFLICT", "not_applicable (t2_setting: groups.allocation)")).toBe("Gruppen von Hand einteilen geht nur bei einem Gruppenformat mit groups.allocation = manual.");
+    expect(reason("VALIDATION_FAILED", "settings_invalid (t2_setting: groups.ranking)")).toBe("Die Einstellung groups.ranking ist ungültig.");
   });
 });

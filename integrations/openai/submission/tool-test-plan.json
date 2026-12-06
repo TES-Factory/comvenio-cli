@@ -6605,7 +6605,7 @@
     },
     {
       "tool_name": "cv_turnier_14_tennis_draw",
-      "prompt": "Prüfe „Comvenio: Turniere – turnier tennis draw seeds list seeds set byes set bracket“ mit synthetischen Daten im ausgewählten Testverein.",
+      "prompt": "Prüfe „Comvenio: Turniere – turnier tennis draw seeds list seeds set byes set groups set bracket“ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",
@@ -6620,7 +6620,7 @@
     },
     {
       "tool_name": "cv_turnier_15_matches",
-      "prompt": "Prüfe „Comvenio: Turniere – turnier matches list set confirm patch“ mit synthetischen Daten im ausgewählten Testverein.",
+      "prompt": "Prüfe „Comvenio: Turniere – turnier matches list groups set confirm patch“ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",
