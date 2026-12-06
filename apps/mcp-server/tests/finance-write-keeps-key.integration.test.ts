@@ -51,6 +51,13 @@ const answerOf = (id: string): string | undefined => [POSITION, POSITION_25, POS
   .flatMap((set) => Object.entries(set)).find(([, value]) => value === id)?.[0];
 // One year of recalculate per answer.
 const YEAR = { unavailable: 2031, redirect: 2032, unreadable: 2033, foreign: 2034 } as const;
+// The receipt PUT (cai.finance.25 receipt, Gegenlesen bed90572, 1): 307, 308 and a refusal.
+const RECEIPT = {
+  redirect307: "f1000001-0000-4000-8000-000000000001",
+  redirect308: "f1000001-0000-4000-8000-000000000002",
+  alreadySet: "f1000001-0000-4000-8000-000000000003",
+} as const;
+const receiptFileId = "c3333333-3333-4333-8333-333333333333";
 const entryTool = domainToolName("cai.finance.16.entry_create");
 const correctionTool = domainToolName("cai.finance.25.entry_correction");
 const profileTool = domainToolName("cai.finance.42.tax_profile");
@@ -126,6 +133,15 @@ describe("a sent write keeps its idempotency key (review 1edc32a6, findings 1 an
           if (kind === "foreign") return Response.json(entry(id, otherClubId), { status: 201 });
           if (id === POSITION.refusedOnce && refusals++ === 0) return Response.json({ detail: "Method Not Allowed" }, { status: 405 });
           return Response.json(entry(id), { status: 201 });
+        }
+        const own = url.pathname.match(/^\/finance\/entries\/([0-9a-f-]{36})(\/receipt)?$/u);
+        if (own && request.method === "GET" && !own[2]) return Response.json({ ...entry("p1000001-0000-4000-8000-000000000000"), id: own[1] });
+        if (own && request.method === "PUT" && own[2]) {
+          if (own[1] === RECEIPT.redirect307) return new Response(null, { status: 307, headers: { location: `${moved}/receipt` } });
+          if (own[1] === RECEIPT.redirect308) return new Response(null, { status: 308, headers: { location: `${moved}/receipt` } });
+          if (own[1] === RECEIPT.alreadySet) {
+            return Response.json({ detail: "receipt_already_set: The entry already carries a receipt" }, { status: 409 });
+          }
         }
         const tax = url.pathname.match(/^\/finance\/clubs\/[0-9a-f-]{36}\/tax-profiles\/(\d{4})(\/recalculate)?$/u);
         if (tax && request.method === "GET" && !tax[2]) return Response.json(profile(Number(tax[1])));
@@ -250,6 +266,34 @@ describe("a sent write keeps its idempotency key (review 1edc32a6, findings 1 an
       expect(followed()).toBe(0);
     });
   }
+
+  const puts = (suffix: string) => upstream.filter((row) => row.method === "PUT" && row.path.endsWith(suffix)).length;
+  const receiptInput = (entryId: string) => ({ operation: "receipt", entry_id: entryId, data: { receipt_file_id: receiptFileId } });
+
+  for (const kind of ["redirect307", "redirect308"] as const) {
+    test(`receipt, ${kind}: two calls with the same key report an unknown outcome, send one PUT and follow nothing`, async () => {
+      const entryId = RECEIPT[kind];
+      const key = `e${entryId.slice(1)}`;
+      for (let round = 0; round < 2; round++) {
+        const answer = await callTool(correctionTool, { input: receiptInput(entryId), idempotency_key: key });
+        expect(answer.result.isError).toBe(true);
+        expect(answer.result.structuredContent.code).toBe("OUTCOME_UNKNOWN");
+      }
+      expect(puts(`/entries/${entryId}/receipt`)).toBe(1);
+      expect(followed()).toBe(0);
+    });
+  }
+
+  test("receipt, 409 receipt_already_set: the refusal frees the key — the same key sends the PUT again", async () => {
+    const entryId = RECEIPT.alreadySet;
+    const key = `e${entryId.slice(1)}`;
+    for (let round = 0; round < 2; round++) {
+      const answer = await callTool(correctionTool, { input: receiptInput(entryId), idempotency_key: key });
+      expect(answer.result.isError).toBe(true);
+      expect(answer.result.structuredContent.code).toBe("CONFLICT");
+    }
+    expect(puts(`/entries/${entryId}/receipt`)).toBe(2);
+  });
 
   test("entry_create: a 405 frees the key — the same key books once the service accepts the request", async () => {
     const key = "e1000001-0000-4000-8000-000000000005";
