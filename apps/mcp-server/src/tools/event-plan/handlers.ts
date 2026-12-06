@@ -1,5 +1,5 @@
 import type { ComvenioApiClient, ComvenioHttpMethod } from "@comvenio/comvenio-client";
-import { isConnectorError, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
+import { createConnectorError, isConnectorError, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
 
 import { publicExternalSyncConfig, publicExternalSyncResult } from "../../run-reports.ts";
 import { privateCalendarEvent, privateCalendarEvents, redactEventPlanValue } from "./privacy.ts";
@@ -21,6 +21,8 @@ interface RouteSpec {
   response?: (value: JsonValue, input: JsonObject, context: RequestContext) => JsonValue;
   /** 404 details that mean "nothing there yet": answered with null instead of NOT_FOUND. */
   empty_on?: readonly string[];
+  /** Reads what the request needs before it is sent (fields are added to the input). */
+  prepare?: (input: JsonObject, client: ComvenioApiClient, context: RequestContext) => Promise<JsonObject>;
 }
 
 function record(value: JsonValue): JsonObject {
@@ -54,6 +56,16 @@ function direct(excluded: readonly string[] = ["operation", "club_id", "confirma
 
 function range(input: JsonObject): LocalDateRange {
   return object(input, "range") as LocalDateRange;
+}
+
+/** Same UTC date and time one year later; 29 February becomes 28 February. */
+export function oneYearLater(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) throw new Error("Die Startzeit des Events ist ungültig.");
+  const next = new Date(date.getTime());
+  next.setUTCFullYear(date.getUTCFullYear() + 1);
+  if (next.getUTCMonth() !== date.getUTCMonth()) next.setUTCDate(0);
+  return next.toISOString();
 }
 
 const key = (actionId: K8ActionId, operation: string) => `${actionId}:${operation}`;
@@ -289,7 +301,23 @@ simple(instance, "next", "GET", by("/events/", "event_id", "/next-instance"), { 
 // The service compares with the previous instance of the series (/series-compare); the
 // path /compare/{other} never existed and always ended in NOT_FOUND (until 2026-12-06).
 simple(instance, "compare", "GET", by("/events/", "event_id", "/series-compare"));
-simple(instance, "clone_next", "POST", by("/events/", "event_id", "/clone-next"), { body: direct(["operation", "club_id", "event_id"]) });
+// The event-service has no /clone-next (the branch always failed until 2026-12-06): the next
+// edition comes from the event's yearly series (materialize-next, full copy of its template).
+// Without start_time it is the same date and time one year later.
+simple(instance, "clone_next", "POST", by("/event-series/", "series_id", "/materialize-next"), {
+  prepare: async (input, client, context) => {
+    const event = record(await client.request({ method: "GET", service: "event", path: `/events/${encodeURIComponent(string(input, "event_id"))}`, context }));
+    const seriesId = typeof event.series_id === "string" ? event.series_id : null;
+    const series = seriesId
+      ? record(await client.request({ method: "GET", service: "event", path: `/event-series/${encodeURIComponent(seriesId)}`, context }))
+      : null;
+    if (!seriesId || series?.series_type !== "YEARLY_TEMPLATE") {
+      throw createConnectorError({ code: "VALIDATION_FAILED", message: "Das Event gehört zu keiner Jahresserie.", request_id: context.request_id, retryable: false, detail: "event_not_in_yearly_series" });
+    }
+    return { ...input, series_id: seriesId, start_time: typeof input.start_time === "string" ? input.start_time : oneYearLater(string(event, "start_time")) };
+  },
+  body: (i) => ({ start_time: string(i, "start_time") }),
+});
 
 const child = "cai.event.27.child_list_create_invitation_summary" as const;
 simple(child, "list", "GET", by("/events/", "event_id", "/children"));
@@ -344,9 +372,9 @@ export async function executeK8Operation(
   context: RequestContext,
   client: ComvenioApiClient,
 ): Promise<JsonValue> {
-  const input = record(inputValue);
   const spec = specs.get(key(actionId, operation));
   if (!spec) throw new Error(`${actionId}:${operation}: Der typisierte Handler fehlt.`);
+  const input = spec.prepare ? await spec.prepare(record(inputValue), client, context) : record(inputValue);
   let result: JsonValue;
   try {
     result = await client.request({
