@@ -18,6 +18,8 @@ import {
 import { createRuntimeAccessPolicy, createRuntimeServer } from "../src/runtime-tools.ts";
 import { InMemoryDomainStateStore } from "../src/domain-state-store.ts";
 import { domainToolName } from "../src/domain-runtime.ts";
+import { runHub } from "../../../src/commands/finance-connector.ts";
+import { CliConnectorClient, ConnectorClientError } from "../../../src/mcp/client.ts";
 
 const clubId = "0ec34e70-999a-47c4-a1b1-bdb293110fa5";
 const otherClubId = "11111111-1111-4111-8111-111111111111";
@@ -30,9 +32,27 @@ const POSITION = {
   foreign: "d1000001-0000-4000-8000-000000000004",
   refusedOnce: "d1000001-0000-4000-8000-000000000005",
 } as const;
+// The same answers for the booking of cai.finance.25 (the CLI's `finance entry-create`), on
+// positions of their own so the POSTs of both actions are counted apart (review 455a784d, 1).
+const POSITION_25 = {
+  unavailable: "d2500001-0000-4000-8000-000000000001",
+  redirect: "d2500001-0000-4000-8000-000000000002",
+  unreadable: "d2500001-0000-4000-8000-000000000003",
+  foreign: "d2500001-0000-4000-8000-000000000004",
+} as const;
+// The same answers once more, for `finance run entry entry_create` of the CLI.
+const POSITION_RUN = {
+  unavailable: "d2600001-0000-4000-8000-000000000001",
+  redirect: "d2600001-0000-4000-8000-000000000002",
+  unreadable: "d2600001-0000-4000-8000-000000000003",
+  foreign: "d2600001-0000-4000-8000-000000000004",
+} as const;
+const answerOf = (id: string): string | undefined => [POSITION, POSITION_25, POSITION_RUN]
+  .flatMap((set) => Object.entries(set)).find(([, value]) => value === id)?.[0];
 // One year of recalculate per answer.
 const YEAR = { unavailable: 2031, redirect: 2032, unreadable: 2033, foreign: 2034 } as const;
 const entryTool = domainToolName("cai.finance.16.entry_create");
+const correctionTool = domainToolName("cai.finance.25.entry_correction");
 const profileTool = domainToolName("cai.finance.42.tax_profile");
 
 function principal(): AuthenticatedConnectorPrincipal {
@@ -99,10 +119,11 @@ describe("a sent write keeps its idempotency key (review 1edc32a6, findings 1 an
         }
         if (position && request.method === "POST" && position[2]) {
           const id = position[1]!;
-          if (id === POSITION.unavailable) return Response.json({ detail: "down" }, { status: 503 });
-          if (id === POSITION.redirect) return new Response(null, { status: 307, headers: { location: `${moved}/entries` } });
-          if (id === POSITION.unreadable) return new Response("{kaputt", { status: 201, headers: { "content-type": "application/json" } });
-          if (id === POSITION.foreign) return Response.json(entry(id, otherClubId), { status: 201 });
+          const kind = answerOf(id);
+          if (kind === "unavailable") return Response.json({ detail: "down" }, { status: 503 });
+          if (kind === "redirect") return new Response(null, { status: 307, headers: { location: `${moved}/entries` } });
+          if (kind === "unreadable") return new Response("{kaputt", { status: 201, headers: { "content-type": "application/json" } });
+          if (kind === "foreign") return Response.json(entry(id, otherClubId), { status: 201 });
           if (id === POSITION.refusedOnce && refusals++ === 0) return Response.json({ detail: "Method Not Allowed" }, { status: 405 });
           return Response.json(entry(id), { status: 201 });
         }
@@ -187,6 +208,43 @@ describe("a sent write keeps its idempotency key (review 1edc32a6, findings 1 an
         expect(answer.result.isError).toBe(true);
         expect(answer.result.structuredContent.code).toBe("OUTCOME_UNKNOWN");
         expect(JSON.stringify(answer)).not.toContain(otherClubId);
+      }
+      expect(posts(`/positions/${positionId}/entries`)).toBe(1);
+      expect(followed()).toBe(0);
+    });
+  }
+
+  for (const [kind, positionId] of Object.entries(POSITION_25)) {
+    test(`entry_correction entry_create, ${kind}: two calls with the same key report an unknown outcome and send one POST`, async () => {
+      const key = `e${positionId.slice(1)}`;
+      for (let round = 0; round < 2; round++) {
+        const answer = await callTool(correctionTool, {
+          input: { operation: "entry_create", position_id: positionId, data: { description: "Hallenmiete", expense_cents: 12_000, booking_date: "2026-03-01" } },
+          idempotency_key: key,
+        });
+        expect(answer.result.isError).toBe(true);
+        expect(answer.result.structuredContent.code).toBe("OUTCOME_UNKNOWN");
+        expect(JSON.stringify(answer)).not.toContain(otherClubId);
+      }
+      expect(posts(`/positions/${positionId}/entries`)).toBe(1);
+      expect(followed()).toBe(0);
+    });
+  }
+
+  for (const [kind, positionId] of Object.entries(POSITION_RUN)) {
+    test(`finance run entry entry_create, ${kind}: the CLI with the same key sends one POST`, async () => {
+      // The CLI's own client against this connector: same path as `comvenio finance run`.
+      const cli = new CliConnectorClient({
+        endpoint: "https://mcpdev.comvenio.app/cli",
+        access_token: "cli-token",
+        fetch: ((_url: string | URL | Request, init?: RequestInit) => fetch(`${baseUrl}/cli`, init)) as typeof fetch,
+      });
+      const key = `e${positionId.slice(1)}`;
+      const input = JSON.stringify({ position_id: positionId, data: { description: "Hallenmiete", expense_cents: 12_000, booking_date: "2026-03-01" } });
+      for (let round = 0; round < 2; round++) {
+        const error = await runHub(cli, "entry", "entry_create", { input, idempotencyKey: key }).then(() => null, (cause: unknown) => cause);
+        expect(error).toBeInstanceOf(ConnectorClientError);
+        expect((error as ConnectorClientError).details).toMatchObject({ code: "OUTCOME_UNKNOWN" });
       }
       expect(posts(`/positions/${positionId}/entries`)).toBe(1);
       expect(followed()).toBe(0);

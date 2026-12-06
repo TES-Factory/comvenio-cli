@@ -80,6 +80,13 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
     de: "Ihr Ergebnis konnte nicht festgehalten werden: Ein Aufruf mit demselben Idempotenzschlüssel bleibt bis zu 24 Stunden ab dem ersten Aufruf gesperrt und wird erst danach wieder ausgeführt.",
     en: "Its result could not be kept: a call with the same idempotency key stays blocked for up to 24 hours from the first call and only runs again after that.",
   },
+  // A later step of the action failed after an earlier write step had succeeded (review
+  // 455a784d, finding 2): part of the action is written, so the key stays held as well.
+  write_step_partial: {
+    code: "OUTCOME_UNKNOWN",
+    de: "Ein Teil der Aktion wurde bereits geschrieben: Ein Aufruf mit demselben Idempotenzschlüssel bleibt bis zu 24 Stunden ab dem ersten Aufruf gesperrt und wird erst danach wieder ausgeführt.",
+    en: "Part of the action was already written: a call with the same idempotency key stays blocked for up to 24 hours from the first call and only runs again after that.",
+  },
 });
 
 /** The fixed sentence of a connector reason, or null when the reason has none for this code. */
