@@ -53,7 +53,7 @@ const meetingParticipants = union([
   grouped("remove", { participant_id: uuid }), grouped("validate", { participant_id: uuid }), grouped("unvalidate", { participant_id: uuid }),
 ]);
 const meetingDecisions = union([
-  grouped("create", { agenda_item_id: uuid, decision: safeObject }), grouped("agenda", { decision_id: uuid }), grouped("update", { decision_id: uuid, changes: safeObject }),
+  grouped("create", { agenda_item_id: uuid, protocol_id: uuid, decision: safeObject }), grouped("agenda", { decision_id: uuid }), grouped("update", { decision_id: uuid, changes: safeObject }),
   grouped("cancel", { decision_id: uuid, cancel_reason: short }), grouped("option_add", { decision_id: uuid, option: safeObject }),
   grouped("options_add", { decision_id: uuid, options: z.array(safeObject).min(1).max(100) }), grouped("promote", { decision_id: uuid, resolution_number: short }),
 ]);
