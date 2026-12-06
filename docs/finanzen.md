@@ -2,7 +2,7 @@
 id: finanzen
 kategorie: thema
 domaenen: [finance]
-stichwoerter: [finanzen, buchhaltung, jahresplan, budgetposten, buchung, cent]
+stichwoerter: [finanzen, buchhaltung, jahresplan, budgetposten, buchung, cent, steuerprofil, umsatzsteuer, steuerwerte]
 ---
 
 # Vereins-Buchhaltung
@@ -130,6 +130,54 @@ Für seltenere Felder (`position_number`, `context_type`, `context_id`, `parent_
 **Beträge sind Cent, immer ganze Zahlen.** 45,50 € sind `4550`. Wer `45.50` schreibt, meint Euro —
 die CLI lehnt das ab, statt klaglos eine Buchung über 45 Cent anzulegen.
 
+### Steuerprofil führen
+
+Das Steuerprofil sagt, wie der Verein steuerlich aufgestellt ist, je Kalenderjahr. Ein Jahr ohne
+eigenes Profil übernimmt das letzte frühere.
+
+1. Profile ansehen: `comvenio finance run tax-profile list` (Action: `cai.finance.42.tax_profile`,
+   Operation `list`).
+2. Profil eines Jahres ansehen: `comvenio finance run tax-profile show --input '{"year": 2026}'`
+   (Operation `show`). `stored: false` heißt: übernommen aus dem Jahr `source_year`. Gibt es
+   weder ein eigenes noch ein früheres Profil, endet der Befehl mit `NOT_FOUND`.
+3. Profil anlegen oder ersetzen: `comvenio finance run tax-profile set --input @steuerprofil.json`
+   (Operation `set`). Die Datei enthält das ganze Profil des Jahres:
+
+   ```json
+   { "year": 2026, "legal_form": "EV", "nonprofit": true, "vat_regime": "REGULAR",
+     "input_tax": "PARTIAL", "input_tax_share_bp": 2500, "filing_period": "QUARTER",
+     "profit_method": "EUER", "tax_number": "143/123/45678", "vat_id": null }
+   ```
+
+   Pflicht sind `legal_form`, `nonprofit`, `vat_regime`, `input_tax`, `filing_period` und
+   `profit_method` (heute nur `EUER`). `set` ersetzt das ganze Profil: Was fehlt, wird geleert,
+   auch eine gespeicherte Steuernummer. Anteile stehen in Basispunkten, 2500 sind 25 %.
+4. Umsatzsteuer nachrechnen: `comvenio finance run tax-profile recalculate --input '{"year": 2026}'`
+   (Operation `recalculate`). `set` rechnet nicht von selbst nach; seine Antwort trägt dann die
+   Warnung `recalculate_needed`. Die Vorschau nennt das Profil, das gelten wird; der Befehl
+   bestätigt sie selbst, `--no-confirm` hält davor an. Gesperrte Buchungen bleiben, wie sie sind,
+   und die Bruttobeträge ändern sich nie. Die Antwort zählt `recalculated`, `unchanged` und
+   `locked_skipped`.
+5. Steuerwerte ansehen: `comvenio finance run tax-values list --input '{"on": "2026-07-01"}'`
+   (Action: `cai.finance.43.tax_values`): Steuersätze, Grenzen und Pauschalen mit Gültigkeit und
+   Rechtsquelle, die am Tag gelten; ohne `on` alle Zeilen.
+
+Die Werte des Profils:
+
+| Feld | Werte |
+|---|---|
+| `legal_form` | `EV`, `NEV`, `GMBH`, `GGMBH`, `UG`, `AG`, `EINZELUNTERNEHMEN`, `GBR`, `STIFTUNG`, `KDOER`, `SONSTIGE` |
+| `vat_regime` | `REGULAR` (Regelbesteuerung), `SMALL_BUSINESS` (Kleinunternehmer, § 19 UStG), `EXEMPT_ONLY` (nur steuerfreie oder nicht steuerbare Umsätze) |
+| `input_tax` | `FULL`, `NONE`, `PARTIAL` (dann `input_tax_share_bp` 1–9999) |
+| `filing_period` | `MONTH`, `QUARTER`, `YEAR` |
+| `small_business_opt_out_since` | Jahr des Verzichts auf § 19 UStG, nur bei `REGULAR` |
+| `tax_number`, `vat_id` | Steuernummer (bis 32 Zeichen) und USt-IdNr. (zwei Buchstaben, dann 2–12 Buchstaben oder Ziffern) |
+
+Lesen erlaubt „Finanzen sehen“, Schreiben und Nachrechnen „Finanzen verwalten“. Das Profil gehört
+dem ganzen Verein; in einer Anmeldung für eine Abteilung geht es nicht. Die Warnung
+`small_business_option_binding` heißt: Der Wechsel zurück zur Kleinunternehmerregelung liegt
+weniger als fünf Jahre nach dem Verzicht (§ 19 Abs. 2 UStG); gespeichert wird trotzdem.
+
 ### Was hier (noch) nicht geht
 
 | Bereich | Lage |
@@ -138,6 +186,7 @@ die CLI lehnt das ab, statt klaglos eine Buchung über 45 Cent anzulegen.
 | Event-Finanzen, Einkaufs-Brücke, Sponsoring-Deal | lesend vorhanden, folgt hier später |
 | Investitionsplanung, Förderquellen, Szenarien | vorhanden, hier bewusst nicht vorgesehen |
 | Stripe: Connect, Rechnungen, Auszahlungen, Abos | vorhanden, hier bewusst nicht vorgesehen |
+| Umsatzsteuer je Buchung, USt-Vorgabe am Budgetposten | vorhanden, folgt hier später |
 | Beiträge, Spenden, Vereinsrechnungen, Kontenrahmen | noch nicht umgesetzt — es gibt dort nichts zu bedienen |
 
 ## Beispiele
@@ -504,18 +553,27 @@ Zweck: Der Arbeitsplatz des Kassiers für alles, was als Beleg hereinkommt: zuor
 - `cai.finance.39.budget_period` — show, set, tree, frame_set, frame_versions, statement, window_position_create, window_position_update (lesen, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.40.crypto` — status, devices, device_register, device_revoke, grant_mine, unlock (lesen, ändern) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.41.receipt_upload` — upload (ändern) · Scopes: `finance.write`, `files.import`, `files.write`
+- `cai.finance.42.tax_profile` — list, show, set, recalculate (lesen, ändern, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
+- `cai.finance.43.tax_values` — list (lesen) · Scopes: `finance.read`
 <!-- /gen:docs -->
 
 ## Fehler
 
 - `CONFLICT` — das Jahr ist abgeschlossen; Änderungen an Positionen und Buchungen weist der Dienst
-  ab, bis es wieder geöffnet ist. Mehr: `comvenio help fehler CONFLICT`.
+  ab, bis es wieder geöffnet ist. Beim Steuerprofil heißt der Grund `tax_profile_year_closed`: Das
+  Jahr oder ein späteres abgeschlossenes Jahr, das dieses Profil übernimmt, ist abgeschlossen.
+  Mehr: `comvenio help fehler CONFLICT`.
 - `USAGE_ERROR` — die CLI prüft vor dem Aufruf: ein Betrag ist keine ganze Zahl in Cent (`45.50`),
   eine Buchung ist weder Einnahme noch Ausgabe oder beides, `--year` oder eine Kennung fehlt.
   Nichts wurde gesendet. Mehr: `comvenio help fehler USAGE_ERROR`.
 - `VALIDATION_FAILED` — der Dienst lehnt die Eingabe ab, etwa weil ein Pflichtfeld fehlt oder ein
-  Wert nicht passt. Mehr: `comvenio help fehler VALIDATION_FAILED`.
-- `NOT_FOUND` — Plan, Posten oder Buchung sind unter der angegebenen Kennung nicht bekannt. Mehr:
+  Wert nicht passt. Beim Steuerprofil nennt der Grund die Regel: `tax_profile_share_invalid`
+  (Anteil nur bei `PARTIAL`, dann 1–9999), `tax_profile_regime_input_tax` (Kleinunternehmer oder
+  nur steuerfreie Umsätze verlangen `input_tax` `NONE`), `tax_profile_opt_out_invalid` (Verzicht
+  nur bei `REGULAR` und nicht nach dem Jahr), `tax_profile_vat_id_invalid` (USt-IdNr. passt nicht
+  zum Muster). Mehr: `comvenio help fehler VALIDATION_FAILED`.
+- `NOT_FOUND` — Plan, Posten oder Buchung sind unter der angegebenen Kennung nicht bekannt, oder
+  für das Jahr gibt es weder ein eigenes noch ein früheres Steuerprofil. Mehr:
   `comvenio help fehler NOT_FOUND`.
 - `PERMISSION_DENIED` — die Vereinsrolle erlaubt die Buchhaltungsaktion nicht. Mehr:
   `comvenio help fehler PERMISSION_DENIED`.
