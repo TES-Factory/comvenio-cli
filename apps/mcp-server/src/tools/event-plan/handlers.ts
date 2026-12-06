@@ -1,5 +1,5 @@
 import type { ComvenioApiClient, ComvenioHttpMethod } from "@comvenio/comvenio-client";
-import type { JsonValue, RequestContext } from "@comvenio/connector-contracts";
+import { isConnectorError, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
 
 import { publicExternalSyncConfig, publicExternalSyncResult } from "../../run-reports.ts";
 import { privateCalendarEvent, privateCalendarEvents, redactEventPlanValue } from "./privacy.ts";
@@ -19,6 +19,8 @@ interface RouteSpec {
   query?: QueryBuilder;
   deleted_id?: string;
   response?: (value: JsonValue, input: JsonObject, context: RequestContext) => JsonValue;
+  /** 404 details that mean "nothing there yet": answered with null instead of NOT_FOUND. */
+  empty_on?: readonly string[];
 }
 
 function record(value: JsonValue): JsonObject {
@@ -248,7 +250,8 @@ simple(registration, "delete", "DELETE", by("/event-attendee-registrations/", "r
 simple(registration, "aggregate", "GET", by("/club-event-invitations/", "invitation_id", "/aggregate"));
 
 const design = "cai.event.22.design_theme_and_asset_workflows" as const;
-simple(design, "theme_show", "GET", by("/events/", "event_id", "/design/theme"));
+// No theme yet is no error (NOT_FOUND until 2026-12-06).
+simple(design, "theme_show", "GET", by("/events/", "event_id", "/design/theme"), { empty_on: ["No design theme configured"] });
 simple(design, "theme_set", "PUT", by("/events/", "event_id", "/design/theme"), { body: nested("theme", (i) => ({ event_id: i.event_id!, club_id: i.club_id! })) });
 simple(design, "theme_delete", "DELETE", by("/events/", "event_id", "/design/theme"), { deleted_id: "event_id" });
 simple(design, "asset_list", "GET", by("/events/", "event_id", "/design/assets"));
@@ -280,9 +283,12 @@ simple(sync, "stats", "GET", by("/external-team-syncs/stats/", "club_id"));
 simple(sync, "provider_run", "POST", by("/external-team-syncs/sync/by-provider/", "provider_id"), syncResult);
 
 const instance = "cai.event.26.instance_previous_next_compare_clone_next" as const;
-simple(instance, "previous", "GET", by("/events/", "event_id", "/previous-instance"));
-simple(instance, "next", "GET", by("/events/", "event_id", "/next-instance"));
-simple(instance, "compare", "GET", (i) => `/events/${string(i, "event_id")}/compare/${string(i, "other_event_id")}`);
+// The first or last instance of a series has no neighbour: null, not NOT_FOUND (2026-12-06).
+simple(instance, "previous", "GET", by("/events/", "event_id", "/previous-instance"), { empty_on: ["No previous instance in series"] });
+simple(instance, "next", "GET", by("/events/", "event_id", "/next-instance"), { empty_on: ["No next instance in series"] });
+// The service compares with the previous instance of the series (/series-compare); the
+// path /compare/{other} never existed and always ended in NOT_FOUND (until 2026-12-06).
+simple(instance, "compare", "GET", by("/events/", "event_id", "/series-compare"));
 simple(instance, "clone_next", "POST", by("/events/", "event_id", "/clone-next"), { body: direct(["operation", "club_id", "event_id"]) });
 
 const child = "cai.event.27.child_list_create_invitation_summary" as const;
@@ -341,14 +347,20 @@ export async function executeK8Operation(
   const input = record(inputValue);
   const spec = specs.get(key(actionId, operation));
   if (!spec) throw new Error(`${actionId}:${operation}: Der typisierte Handler fehlt.`);
-  const result = await client.request({
-    method: spec.method,
-    service: spec.service,
-    path: spec.path(input),
-    context,
-    ...(spec.query ? { query: spec.query(input) } : {}),
-    ...(spec.body ? { body: spec.body(input) } : {}),
-  });
+  let result: JsonValue;
+  try {
+    result = await client.request({
+      method: spec.method,
+      service: spec.service,
+      path: spec.path(input),
+      context,
+      ...(spec.query ? { query: spec.query(input) } : {}),
+      ...(spec.body ? { body: spec.body(input) } : {}),
+    });
+  } catch (error) {
+    if (spec.empty_on && isConnectorError(error) && error.code === "NOT_FOUND" && error.detail && spec.empty_on.includes(error.detail)) return null;
+    throw error;
+  }
   if (spec.deleted_id) return { deleted: true, id: string(input, spec.deleted_id) };
   return spec.response ? spec.response(result, input, context) : redactEventPlanValue(result);
 }
