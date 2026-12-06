@@ -179,7 +179,7 @@ function fakeObjects(): QuarantineObjectPort {
 
 const cleanScanner: MalwareScannerPort = { async scan() { return "clean"; } };
 
-function setup(options: { snapshot?: CapabilitySnapshot } = {}) {
+function setup(options: { snapshot?: CapabilitySnapshot; putStatus?: number } = {}) {
   const queue = new MemoryJobQueue();
   const inputs = new MemoryJobInputStore();
   const metadata = new MemoryFileMetadataStore();
@@ -232,7 +232,7 @@ function setup(options: { snapshot?: CapabilitySnapshot } = {}) {
       const target = String(url);
       transfers.push({ method: init?.method ?? "GET", url: target, redirect: init?.redirect });
       if (target.startsWith("https://quarantine.test/get/")) return new Response(fileBytes, { status: 200 });
-      if (target === "https://s3.test/put/x") return new Response(null, { status: 200 });
+      if (target === "https://s3.test/put/x") return new Response(null, { status: options.putStatus ?? 200 });
       return new Response(null, { status: 404 });
     },
     on_failure: (event) => { failures.push({ ...event }); },
@@ -584,6 +584,17 @@ describe("K15b revocation before every side effect (finding 2)", () => {
       },
     });
   }
+
+  test("a redirected PUT fails the job before the finalize (Gegenlesen f25f6a29, 1)", async () => {
+    for (const putStatus of [307, 308]) {
+      const state = setup({ putStatus });
+      await seedCleanFile(state.metadata);
+      const job = await startUploadJob(state.platform);
+      expect(await runJob(state, job.job_id)).not.toBeNull();
+      expect(state.transfers.filter((transfer) => transfer.method === "PUT").map((transfer) => transfer.url)).toEqual(["https://s3.test/put/x"]);
+      expect(state.backendCalls.some((call) => call.path.endsWith("/finalize"))).toBe(false);
+    }
+  });
 
   test("a grant revoked after the actor check stops the job before the consumption", async () => {
     const state = setup();
