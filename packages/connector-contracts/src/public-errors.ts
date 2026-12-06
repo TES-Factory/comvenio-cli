@@ -97,6 +97,9 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
   // Tax profile set stopped before its PUT (steuerprofil v1 § 7, review 1edc32a6, finding 3).
   tax_profile_read_failed: { code: "CONFLICT", de: "Es wurde nichts geschrieben.", en: "Nothing was written." },
   tax_profile_stored_invalid: { code: "CONFLICT", de: "Es wurde nichts geschrieben.", en: "Nothing was written." },
+  // A year v1 cannot show (steuerprofil v2 § 3.7): the service refuses before it changes
+  // anything, also on set and recalculate (Gegenlesen 98d46ef7, 1). True for a read as well.
+  tax_profile_needs_v2: { code: "CONFLICT", de: "Es wurde nichts geschrieben.", en: "Nothing was written." },
 });
 
 /** The fixed sentence of a connector reason, or null when the reason has none for this code. */
