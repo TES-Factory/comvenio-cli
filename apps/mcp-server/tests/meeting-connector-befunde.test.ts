@@ -48,12 +48,34 @@ describe("meeting connector findings", () => {
     expect((other.content[0] as { text: string }).text).not.toContain("Verein X");
   });
 
-  test("B6: a decision carries the club of the sign-in and its agenda item", async () => {
-    const { sent, client } = recorder();
+  test("B6: a decision carries club, agenda item, protocol and the protocol's department", async () => {
     const department = "9d1c3f7a-2b4e-4a6c-8d0f-1e2a3b4c5d6e";
-    await executeK9Operation(decisionAction, "create", { club_id: club, operation: "create", agenda_item_id: id, decision: { title: "Beitrag", department_id: department, club_id: "00000000-0000-4000-8000-000000000000" } }, context, client);
-    expect(sent[0]!.path).toBe(`/decisions/agenda-item/${id}`);
-    expect(sent[0]!.body).toEqual({ title: "Beitrag", department_id: department, agenda_item_id: id, club_id: club });
+    const protocol = "3c2b1a09-8f7e-4d6c-9b5a-4e3d2c1b0a99";
+    const sent: Sent[] = [];
+    const client = { request: async (r: Sent) => { sent.push(r); return r.method === "GET" ? { id: protocol, department_id: department } : {}; } } as never;
+    await executeK9Operation(decisionAction, "create", { club_id: club, operation: "create", agenda_item_id: id, protocol_id: protocol, decision: { title: "Beitrag", club_id: "00000000-0000-4000-8000-000000000000" } }, context, client);
+    expect(sent[0]).toMatchObject({ method: "GET", path: `/protocols/${protocol}/view` });
+    expect(sent[1]!.path).toBe(`/decisions/agenda-item/${id}`);
+    expect(sent[1]!.body).toEqual({ title: "Beitrag", agenda_item_id: id, protocol_id: protocol, club_id: club, department_id: department });
+    // A department given by the caller is kept and needs no read.
+    const { sent: direct, client: plain } = recorder();
+    await executeK9Operation(decisionAction, "create", { club_id: club, operation: "create", agenda_item_id: id, protocol_id: protocol, decision: { title: "B", department_id: department } }, context, plain);
+    expect(direct).toHaveLength(1);
+    // Without protocol_id the input is refused.
+    expect(K9_ACTION_SCHEMAS[decisionAction].input.safeParse({ club_id: club, operation: "create", agenda_item_id: id, decision: { title: "B" } }).success).toBe(false);
+  });
+
+  test("cancel of a closed decision names its reason (meeting-phase-conflicts v2)", () => {
+    for (const sentence of ["Die Entscheidung ist bereits storniert.", "Die Entscheidung ist bereits abgeschlossen und kann nicht mehr storniert werden."]) {
+      const result = publicToolError(context, "https://example.invalid", createConnectorError({ code: "CONFLICT", message: "intern", detail: sentence, request_id: "req-meeting", retryable: false }), "write", decisionAction);
+      expect((result.content[0] as { text: string }).text).toContain(sentence);
+    }
+  });
+
+  test("B21 retest: the refusal names the missing approval role", () => {
+    const sentence = "Dazu brauchst du eine Freigaberolle (Schriftführer, Moderator, Vorsitzender).";
+    const result = publicToolError(context, "https://example.invalid", createConnectorError({ code: "PERMISSION_DENIED", message: "intern", detail: sentence, request_id: "req-meeting", retryable: false }), "write", protocolAction);
+    expect((result.content[0] as { text: string }).text).toContain(`Grund: ${sentence}`);
   });
 
   test("B8: advance sends expected_status as query, and nothing without it", async () => {

@@ -365,6 +365,11 @@ const NOTHING_WRITTEN: ReadonlySet<string> = new Set(["tax_profile_read_failed",
 const MEETING_SENTENCES: ReadonlySet<string> = new Set([
   "Das Meeting kann nicht beendet werden, solange eine Abstimmung läuft.",
   "Die Phase wurde inzwischen schon weitergeschaltet. Bitte die Seite prüfen.",
+  // A refusal that names the missing approval role, not a club right (B21 retest 2).
+  "Dazu brauchst du eine Freigaberolle (Schriftführer, Moderator, Vorsitzender).",
+  // Cancelling a decision that is closed already (meeting-phase-conflicts v2).
+  "Die Entscheidung ist bereits storniert.",
+  "Die Entscheidung ist bereits abgeschlossen und kann nicht mehr storniert werden.",
 ]);
 
 function turnierDetail(detail: string): string | null {
@@ -527,7 +532,7 @@ export function publicToolError(
   // It tells nothing about a club right or an object, and without it the catalog sentence
   // ("your role lacks the right") would point the wrong way (turnier-rahmen v1).
   const reviewedRefusal = connectorError?.code === "PERMISSION_DENIED" && connectorError.detail !== undefined
-    && REVIEWED_REFUSALS.has(connectorError.detail);
+    && (REVIEWED_REFUSALS.has(connectorError.detail) || MEETING_SENTENCES.has(connectorError.detail));
   const reviewedNotFound = connectorError?.code === "NOT_FOUND" && connectorError.detail !== undefined
     && actionId !== undefined && REVIEWED_NOT_FOUND.get(connectorError.detail) === actionId;
   const detail = connectorError?.detail
