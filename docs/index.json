@@ -56,7 +56,10 @@
           "profil",
           "titelbild",
           "persona",
-          "testkonto"
+          "testkonto",
+          "folgen",
+          "folgeanfrage",
+          "benachrichtigung"
         ],
         "en": [
           "login",
@@ -73,7 +76,10 @@
           "profile",
           "header-image",
           "persona",
-          "test-account"
+          "test-account",
+          "follow",
+          "follow-request",
+          "notification"
         ]
       },
       "domaenen": [
@@ -85,7 +91,9 @@
         "feedback",
         "chronicle",
         "profile",
-        "persona"
+        "persona",
+        "follow",
+        "notification"
       ],
       "pfad": {
         "de": "docs/auth-club.md",

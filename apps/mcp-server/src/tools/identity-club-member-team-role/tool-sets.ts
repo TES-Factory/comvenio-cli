@@ -283,6 +283,16 @@ export class PersonaToolSet extends K7ToolSet {
   constructor(dependencies: K7ExecutionDependencies) { super("persona", dependencies); }
 }
 
+// Follow requests of the signed-in person (contract folgeanfragen v1).
+export class FollowToolSet extends K7ToolSet {
+  constructor(dependencies: K7ExecutionDependencies) { super("follow", dependencies); }
+}
+
+// Own notification inbox, also entries without a club (contract notify-ohne-verein v1).
+export class NotificationToolSet extends K7ToolSet {
+  constructor(dependencies: K7ExecutionDependencies) { super("notification", dependencies); }
+}
+
 export interface K7ToolSets {
   identity: IdentityToolSet;
   club: ClubToolSet;
@@ -294,6 +304,8 @@ export interface K7ToolSets {
   chronicle: ChronicleToolSet;
   profile: ProfileToolSet;
   persona: PersonaToolSet;
+  follow: FollowToolSet;
+  notification: NotificationToolSet;
 }
 
 export function createK7ToolSets(dependencies: K7ExecutionDependencies): K7ToolSets {
@@ -308,5 +320,7 @@ export function createK7ToolSets(dependencies: K7ExecutionDependencies): K7ToolS
     chronicle: new ChronicleToolSet(dependencies),
     profile: new ProfileToolSet(dependencies),
     persona: new PersonaToolSet(dependencies),
+    follow: new FollowToolSet(dependencies),
+    notification: new NotificationToolSet(dependencies),
   };
 }

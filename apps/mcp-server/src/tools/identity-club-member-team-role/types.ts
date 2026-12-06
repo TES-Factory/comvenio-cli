@@ -131,17 +131,30 @@ export const K7_ACTION_IDS = [
   "cai.profile.02.design_update",
   "cai.profile.03.header_upload",
   "cai.profile.04.header_remove",
+  // Follow requests of the signed-in person (contract folgeanfragen v1, user-service /follows).
+  "cai.follow.01.request",
+  "cai.follow.02.unfollow",
+  "cai.follow.03.status",
+  "cai.follow.04.requests",
+  "cai.follow.05.requests_sent",
+  "cai.follow.06.accept",
+  "cai.follow.07.reject",
+  "cai.follow.08.follower_remove",
+  "cai.follow.09.followers",
+  "cai.follow.10.following",
+  // Own notification inbox, also entries without a club (contract notify-ohne-verein v1).
+  "cai.notification.01.inbox",
 ] as const;
 
 export type K7ActionId = (typeof K7_ACTION_IDS)[number];
-export type K7Domain = "whoami" | "club" | "member" | "team" | "teams" | "role" | "feedback" | "chronicle" | "profile" | "persona";
+export type K7Domain = "whoami" | "club" | "member" | "team" | "teams" | "role" | "feedback" | "chronicle" | "profile" | "persona" | "follow" | "notification";
 export type K7ExecutionGate = "inline" | "write_safety" | "job" | "blocked";
 export type K7PublicationState = "implemented" | "blocked";
 
 export interface K7BackendRoute {
   route_id: `route.${number}` | null;
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
-  service: "user" | "club" | "member" | "role" | "event" | "ai" | "message" | "content" | "auth";
+  service: "user" | "club" | "member" | "role" | "event" | "ai" | "message" | "content" | "auth" | "notify";
   normalized_path_template: string;
   purpose: "read" | "mutation" | "preflight";
 }
