@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { callFinance, checkClubChoice, FINANCE_AREAS, findConfirmation, mapClassic, needsFinanceUnlock, runHub } from "../src/commands/finance-connector.ts";
+import { callFinance, checkClubChoice, FINANCE_AREAS, findConfirmation, mapClassic, needsFinanceUnlock, runClassic, runHub } from "../src/commands/finance-connector.ts";
 import type { CliConnectorClient } from "../src/mcp/client.ts";
 
 // `comvenio finance` über die OAuth-Anmeldung: die klassischen Befehle auf
@@ -247,5 +247,51 @@ describe("finance run tax-profile: Bestätigung und Abteilung", () => {
         .rejects.toThrow("--department");
       expect(calls).toEqual([]);
     }
+  });
+});
+
+// Gegenlesen 40b835dd, finding 1: the short commands took --idempotency-key but made a new key on
+// every call, so a manual retry of `finance entry-create` booked twice.
+describe("finance-Kurzbefehle mit festem Schlüssel", () => {
+  const position = "22222222-2222-4222-8222-222222222222";
+  const opts = { description: "Hallenmiete", expense: "12000", date: "2026-03-01" };
+  function recording() {
+    const keys: Array<string | undefined> = [];
+    const client = {
+      async callAction(input: { idempotency_key?: string }) {
+        keys.push(input.idempotency_key);
+        return { status: "completed" };
+      },
+      async confirm() { throw new Error("no confirmation expected"); },
+    } as unknown as CliConnectorClient;
+    return { keys, client };
+  }
+
+  test("entry-create reicht --idempotency-key bei jedem Aufruf unverändert weiter", async () => {
+    const { keys, client } = recording();
+    const key = "5f0c1a2b-3c4d-5e6f-8a9b-0c1d2e3f4a5b";
+    await runClassic(client, "entry-create", position, { ...opts, idempotencyKey: key });
+    await runClassic(client, "entry-create", position, { ...opts, idempotencyKey: key });
+    expect(keys).toEqual([key, key]);
+  });
+
+  test("ohne --idempotency-key bekommt jeder Schreibaufruf einen eigenen Schlüssel", async () => {
+    const { keys, client } = recording();
+    await runClassic(client, "entry-create", position, opts);
+    await runClassic(client, "entry-create", position, opts);
+    expect(keys[0]).toBeString();
+    expect(keys[0]).not.toBe(keys[1]);
+  });
+
+  test("ein Schlüssel, der keine UUID ist, wird vor jedem Aufruf abgelehnt", async () => {
+    const { keys, client } = recording();
+    await expect(runClassic(client, "entry-create", position, { ...opts, idempotencyKey: "nochmal" })).rejects.toThrow(/UUID/);
+    expect(keys).toEqual([]);
+  });
+
+  test("Lesen trägt nie einen Schlüssel, auch wenn einer angegeben ist", async () => {
+    const { keys, client } = recording();
+    await runClassic(client, "plan-show", undefined, { year: "2026", idempotencyKey: "5f0c1a2b-3c4d-5e6f-8a9b-0c1d2e3f4a5b" });
+    expect(keys).toEqual([undefined]);
   });
 });
