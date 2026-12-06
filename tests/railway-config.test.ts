@@ -27,7 +27,7 @@ describe("Railway MCP deployment contract", () => {
     expect(mcp.scripts.start).toBe("bun run dist/main.js");
   });
 
-  test("uses liveness for deployment while product readiness stays independent", () => {
+  test("gates the deployment on instance readiness while the release gate stays on /ready", () => {
     const railway = json<{
       build: { builder: string; buildCommand: string };
       deploy: {
@@ -60,7 +60,8 @@ describe("Railway MCP deployment contract", () => {
     });
     expect(railway.deploy).toEqual({
       startCommand: "bun run start:mcp",
-      healthcheckPath: "/health",
+      // /health/ready: every required dependency except release gates (B11).
+      healthcheckPath: "/health/ready",
       healthcheckTimeout: 60,
       drainingSeconds: 20,
     });

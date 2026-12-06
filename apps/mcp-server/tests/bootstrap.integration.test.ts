@@ -286,6 +286,15 @@ describe("production MCP process bootstrap", () => {
     expect(readiness.status).toBe(503);
     expect(await readiness.json()).toEqual({ status: "not_ready" });
 
+    // Railway's healthcheck sends no edge secret: /health/ready stays open and
+    // reveals nothing but ready or not_ready.
+    const deployReadiness = await fetch(`${base}/health/ready`, {
+      headers: { host: "healthcheck.railway.app" },
+    });
+    expect([200, 503]).toContain(deployReadiness.status);
+    expect(Object.keys(await deployReadiness.json() as object)).toEqual(["status"]);
+    expect(deployReadiness.headers.get("cache-control")).toBe("no-store");
+
     const initialize = await fetch(`${base}/mcp`, {
       method: "POST",
       headers: {

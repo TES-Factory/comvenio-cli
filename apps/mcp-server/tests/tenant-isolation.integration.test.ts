@@ -2618,6 +2618,28 @@ describe("Remote MCP runtime", () => {
     ]);
     expect(invalidCatalog.health()).toEqual({ status: "ok" });
     expect(await invalidCatalog.readiness()).toEqual({ status: "not_ready" });
+    expect(await invalidCatalog.deploymentReadiness()).toEqual({ status: "not_ready" });
+  });
+
+  test("TC-04b: a release gate blocks /ready but not the deployment readiness", async () => {
+    const unreleased = new HealthReadinessProbe([
+      { name: "catalog", required: true, async check() { return true; } },
+      { name: "provider_registrations", required: true, gate: "release", async check() { return false; } },
+    ]);
+    expect(await unreleased.readiness()).toEqual({ status: "not_ready" });
+    expect(await unreleased.deploymentReadiness()).toEqual({ status: "ready" });
+
+    const unreachable = new HealthReadinessProbe([
+      { name: "shared_state", required: true, async check() { return false; } },
+      { name: "provider_registrations", required: true, gate: "release", async check() { return true; } },
+    ]);
+    expect(await unreachable.deploymentReadiness()).toEqual({ status: "not_ready" });
+
+    const draining = new HealthReadinessProbe([
+      { name: "catalog", required: true, async check() { return true; } },
+    ]);
+    draining.setDraining(true);
+    expect(await draining.deploymentReadiness()).toEqual({ status: "not_ready" });
   });
 
   test("TC-05: keeps Railway domains, audiences and secret namespaces separated", () => {
