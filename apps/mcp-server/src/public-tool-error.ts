@@ -147,7 +147,7 @@ const TOURNAMENT_DETAIL_FORMS: readonly { pattern: RegExp; sentence: (match: Reg
 const V2_INTEGER_FIELDS: ReadonlySet<string> = new Set([
   "round", "open_games", "round_count", "done", "planned", "games_per_match", "wins", "min_points", "max_points",
   "needed", "have", "need", "start_no", "partie_no", "current", "missing", "unknown", "byes", "table_no",
-  "set_no", "match_no", "expected", "given", "minimum",
+  "set_no", "match_no", "expected", "given", "minimum", "rounds",
 ]);
 const V2_WORDS: Readonly<Record<string, ReadonlySet<string>>> = {
   t2_status: new Set(["draft", "open", "running", "finished", "cancelled"]),
@@ -162,13 +162,15 @@ const V2_WORDS: Readonly<Record<string, ReadonlySet<string>>> = {
     "numbers", "entry_id", "byes",
     // tennis-core v3: groups
     "size", "advance",
+    // turnier-rahmen v3
+    "gender", "members",
   ]),
   // tennis-core v1 (rules.validate_result) and watten-result-entry v1 (dispute)
   reason: new Set([
     "games", "tiebreak", "set_score", "tiebreak_missing", "tiebreak_score", "tiebreak_not_allowed", "match_tiebreak_required",
     "match_tiebreak_not_allowed", "match_tiebreak_score", "set_after_decision", "retired_after_decision", "match_not_decided",
     "winner_mismatch", "winner_missing", "winner", "sets_missing", "sets_count", "completed_not_allowed", "retired_at", "type",
-    "own_side", "no_report", "confirmed", "next_match_played",
+    "own_side", "no_report", "confirmed", "next_match_played", "round_closed",
   ]),
   reported_side: new Set(["home", "away"]),
   rule: new Set(["tense_bid", "overbid"]),
@@ -183,6 +185,9 @@ const V2_WORDS: Readonly<Record<string, ReadonlySet<string>>> = {
     "knockout", "knockout.third_place", "knockout.consolation", "knockout.placement", "walkover_score",
     // tennis-core v3
     "groups", "groups.count", "groups.advance", "groups.crossover", "groups.ranking", "groups.allocation", "groups.placement",
+    // tennis-core v5
+    "schleiferl", "schleiferl.rounds", "schleiferl.play", "schleiferl.match", "schleiferl.match.mode", "schleiferl.match.games",
+    "schleiferl.avoid_repeat", "schleiferl.mixed", "schleiferl.sit_out", "schleiferl.sit_out_score", "schleiferl.ranking", "schleiferl.courts",
   ]),
 };
 // Lists of start numbers, as app/v2/draw.py start_no_list writes them.
@@ -241,7 +246,11 @@ const V2_SENTENCES: Readonly<Record<string, (x: V2Extras) => string | null>> = {
   } as Record<string, string>)[x.t2_reason ?? ""] ?? "Die Paarungen sind ungültig.",
   settings_invalid: (x) => `Die Einstellung ${x.t2_setting ?? "settings"} ist ungültig.`,
   settings_locked: (x) => `Die Einstellung ${x.t2_setting ?? "?"} lässt sich im Status „${STATUS_DE[x.t2_status ?? ""] ?? "?"}“ nicht mehr ändern.`,
-  entry_invalid: () => "Jedes Team braucht einen Namen.",
+  entry_invalid: (x: V2Extras) => x.t2_reason === "gender"
+    ? "Das Geschlecht ist f, m oder d (nur für Mixed, freiwillig)."
+    : x.t2_reason === "members"
+      ? "Ein Einzel hat genau eine Person."
+      : "Jedes Team braucht einen Namen.",
   entry_duplicate_name: () => "Ein Team mit diesem Namen ist schon angemeldet.",
   entry_start_no_taken: (x) => `Die Startnummer ${x.start_no ?? "?"} ist schon vergeben.`,
   entry_start_no_locked: () => "Startnummern lassen sich nach dem Start nicht mehr ändern.",
@@ -320,6 +329,7 @@ const DISPUTE_REASONS: Readonly<Record<string, string>> = {
   no_report: "Es gibt keine Meldung einer Seite, der man widersprechen kann.",
   confirmed: "Das Ergebnis ist schon bestätigt; ändern kann es nur die Turnierleitung.",
   next_match_played: "Das Folgespiel hat schon ein Ergebnis; jetzt entscheidet die Turnierleitung.",
+  round_closed: "Die nächste Runde ist schon ausgelost; jetzt entscheidet die Turnierleitung.",
 };
 // result_invalid is shared: Watten names t2_reason, a tennis match names reason (and set_no).
 const wattenResultInvalid = V2_SENTENCES.result_invalid!;
@@ -336,6 +346,9 @@ Object.assign(V2_SENTENCES as Record<string, (x: V2Extras) => string | null>, {
   not_applicable: (x: V2Extras) => x.t2_setting === "groups.allocation"
     ? "Gruppen von Hand einteilen geht nur bei einem Gruppenformat mit groups.allocation = manual."
     : "Das gibt es bei dieser Sportart nicht (Tennis: Spiele über cai.turnier.15.matches, kein nächster Durchgang im K.-o.).",
+  // tennis-core v5
+  rounds_complete: (x: V2Extras) => `Alle ${x.rounds ?? ""} Runden sind ausgelost; jetzt abschließen (operation: finish).`.replace("Alle  ", "Alle "),
+  rounds_open: (x: V2Extras) => `Es sind erst ${x.current ?? "?"} von ${x.rounds ?? "?"} Runden ausgelost; zuerst die nächste Runde (operation: next_round).`,
   // tennis-core v3
   groups_invalid: (x: V2Extras) => ({
     count: `Diese Gruppe gibt es nicht oder sie ist doppelt: Das Turnier hat ${x.expected ?? "die eingestellten"} Gruppen (A, B, …).`,
