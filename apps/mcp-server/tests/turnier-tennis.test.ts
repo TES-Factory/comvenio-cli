@@ -183,9 +183,11 @@ describe("tennis-core v3: groups", () => {
     const match = matches.output.parse({ tournament_id: T, matches: [{ id: M, phase: "group", group: "A", label: "Gruppe A, Runde 1", home: { entry_id: null, placeholder: "1. Gruppe A" } }] }) as { matches: Record<string, unknown>[] };
     expect(match.matches[0]).toMatchObject({ group: "A", home: { placeholder: "1. Gruppe A" } });
     const evaluate = K9_ACTION_SCHEMAS["cai.turnier.09.evaluate"];
-    const rows = evaluate.output.parse({ rows: [{ ...row, group: "A", competition_id: T, reached_round: 4, out: false }] }) as { rows: Record<string, unknown>[] };
-    expect(rows.rows[0]).toMatchObject({ group: "A", games_won: 38, reached_round: 4 });
-    expect((draw.output.parse({ competition_id: T, groups: [{ name: "B", entry_ids: [E] }] }) as { groups: unknown[] }).groups).toHaveLength(1);
+    const rows = evaluate.output.parse({ rows: [{ ...row, group: "A", group_complete: true, competition_id: T, reached_round: 4, out: false }] }) as { rows: Record<string, unknown>[] };
+    expect(rows.rows[0]).toMatchObject({ group: "A", group_complete: true, games_won: 38, reached_round: 4 });
+    // groups_set answers with the preview: the groups set by hand, empty table.
+    const preview = draw.output.parse({ competition_id: T, complete: false, groups: [{ name: "B", position: 1, complete: false, entries: [{ entry_id: E, name: "S1" }], table: [] }] }) as { groups: { entries: unknown[] }[] };
+    expect(preview.groups[0]!.entries).toHaveLength(1);
   });
 
   test("group sentences", () => {
