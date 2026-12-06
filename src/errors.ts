@@ -135,6 +135,9 @@ export function toPublicError(
     request_id: requestId,
     required_scopes: requiredScopes,
     granted_scopes: options.granted_scopes ?? [],
+    // A connector reason with a fixed sentence (write_result_not_stored) is rendered in the
+    // CLI's language, in the terminal text and in --json.
+    reason: detail ?? null,
   });
   // A machine grant cannot sign in again with more scopes; a new grant carries them.
   if (code === "SCOPE_REQUIRED" && options.machine_grant) {

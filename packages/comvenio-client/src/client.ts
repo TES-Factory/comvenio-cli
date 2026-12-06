@@ -29,7 +29,8 @@ export interface ComvenioApiRequest {
   /**
    * "manual" follows no redirect: a 3xx comes back as an error instead of a second request
    * (a 307 would repeat a sent PUT, a 303 would turn its answer into a GET). For writes
-   * whose idempotency key must keep a sent request (steuerprofil v1 § 7, set).
+   * whose idempotency key must keep a sent request (steuerprofil v1 § 7, set). Both
+   * `request` and `requestBytes` honour it.
    */
   redirect?: "manual";
 }
@@ -307,6 +308,10 @@ function errorForStatus(status: number): { code: ConnectorErrorCode; retryable: 
   if (status === 410) return { code: "CONFLICT", retryable: false };
   if (status === 429) return { code: "RATE_LIMITED", retryable: true };
   if (status === 400 || status === 422) return { code: "VALIDATION_FAILED", retryable: false };
+  // 405 (method) and 415 (media type) refuse the request as sent: nothing ran, and repeating it
+  // unchanged will not help. Counted as an outage, a write kept its key as an unknown outcome
+  // (review 1edc32a6, finding 4).
+  if (status === 405 || status === 415) return { code: "VALIDATION_FAILED", retryable: false };
   return { code: "UPSTREAM_UNAVAILABLE", retryable: status >= 500 };
 }
 
@@ -382,7 +387,12 @@ export function createComvenioApiClient(
       // A stored export can be large; the JSON timeout would cut it off.
       const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS * 4);
       try {
-        const response = await fetchImpl(url, { method: request.method, headers, signal: controller.signal });
+        const response = await fetchImpl(url, {
+          method: request.method,
+          headers,
+          signal: controller.signal,
+          ...(request.redirect ? { redirect: request.redirect } : {}),
+        });
         if (!response.ok) {
           const body = await upstreamBody(response);
           const mapped = upstreamError(response.status, body);
