@@ -415,16 +415,19 @@ describe("steuerprofil v1 § 7: set keeps what is not named (finding 1)", () => 
     expect(formats).toEqual([]);
     for (const pattern of patterns) {
       for (const stamp of ["2026-12-06T10:00:00.123456", "2026-12-06T10:00:00Z", "2026-12-06T10:00:00.123456+00:00"]) expect(new RegExp(pattern, "u").test(stamp), stamp).toBe(true);
-      expect(new RegExp(pattern, "u").test("interner Vermerk")).toBe(false);
+      for (const stamp of ["interner Vermerk", "2026-02-31T25:00:00", "2026-13-01T10:00:00", "2026-12-32T10:00:00", "2026-12-06T10:60:00"]) expect(new RegExp(pattern, "u").test(stamp), stamp).toBe(false);
     }
   });
 
   test("updated_at must be a timestamp — free text there is not an answer (fourth reading 4)", async () => {
-    const { client } = recording(() => profile({ updated_at: "interner Vermerk" }));
-    const finance = createK14ToolSet({ client, write_safety: allowWrites });
-    await expect(finance.execute({ action_id: PROFILE, input: { club_id: clubId, operation: "show", year: 2026 }, context: context(), capability_snapshot: auditor }))
-      .rejects.toMatchObject({ code: "UPSTREAM_UNAVAILABLE" });
-    for (const stamp of ["2026-12-06T10:00:00Z", "2026-12-06T10:00:00.123456+00:00", "2026-12-06T10:00:00.123456", null]) {
+    // Free text, impossible times and impossible calendar days are refused (sixth reading 4).
+    for (const stamp of ["interner Vermerk", "2026-02-31T25:00:00", "2026-02-31T10:00:00", "2026-13-01T10:00:00Z", "2026-12-06T10:60:00", "2026-12-06T10:00:61"]) {
+      const { client } = recording(() => profile({ updated_at: stamp }));
+      const finance = createK14ToolSet({ client, write_safety: allowWrites });
+      await expect(finance.execute({ action_id: PROFILE, input: { club_id: clubId, operation: "show", year: 2026 }, context: context(), capability_snapshot: auditor }), stamp)
+        .rejects.toMatchObject({ code: "UPSTREAM_UNAVAILABLE" });
+    }
+    for (const stamp of ["2026-12-06T10:00:00Z", "2026-12-06T10:00:00.123456+00:00", "2026-12-06T10:00:00.123456", "2028-02-29T23:59:59", null]) {
       const ok = recording(() => profile({ updated_at: stamp }));
       await createK14ToolSet({ client: ok.client, write_safety: allowWrites })
         .execute({ action_id: PROFILE, input: { club_id: clubId, operation: "show", year: 2026 }, context: context(), capability_snapshot: auditor });

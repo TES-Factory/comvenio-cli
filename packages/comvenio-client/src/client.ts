@@ -26,6 +26,12 @@ export interface ComvenioApiRequest {
   form?: FormData;
   /** Longer budget for synchronous LLM turns; capped at MAX_REQUEST_TIMEOUT_MS. */
   timeout_ms?: number;
+  /**
+   * "manual" follows no redirect: a 3xx comes back as an error instead of a second request
+   * (a 307 would repeat a sent PUT, a 303 would turn its answer into a GET). For writes
+   * whose idempotency key must keep a sent request (steuerprofil v1 § 7, set).
+   */
+  redirect?: "manual";
 }
 
 export interface ComvenioApiBinary {
@@ -436,6 +442,7 @@ export function createComvenioApiClient(
             headers,
             body: payload,
             signal: controller.signal,
+            ...(request.redirect ? { redirect: request.redirect } : {}),
           });
 
           if (!response.ok) {
