@@ -146,6 +146,8 @@ export const PROFILE_HEADER_UPLOAD_EXECUTOR: JobExecutor = Object.freeze({
         method: "PUT",
         headers: { ...stringHeaders(presigned.data.headers), "Content-Type": input.content_type },
         body: bytes,
+        // The bytes go to the signed address only; a 3xx is no success (Gegenlesen 17f8052e, 1).
+        redirect: "manual",
         signal,
       });
       await response.body?.cancel().catch(() => undefined);
