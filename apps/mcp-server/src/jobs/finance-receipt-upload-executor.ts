@@ -163,6 +163,8 @@ export const FINANCE_RECEIPT_UPLOAD_EXECUTOR: JobExecutor = Object.freeze({
         headers: { ...stringHeaders(presigned.data.headers), "Content-Type": input.content_type },
         body: bytes,
         signal,
+        // The bytes go to the signed address only; a 3xx is no success (Gegenlesen 649702f4, 3).
+        redirect: "manual",
       });
       await response.body?.cancel().catch(() => undefined);
       if (!response.ok) {
