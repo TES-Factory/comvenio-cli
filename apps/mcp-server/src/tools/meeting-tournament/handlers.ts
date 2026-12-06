@@ -341,6 +341,25 @@ simple(t13, "create", "tournament", "POST", v2("/tournaments/", "tournament_id",
 });
 simple(t13, "update", "tournament", "PATCH", v2("/competitions/", "competition_id"), { query: clubQuery, body: nested("changes") });
 simple(t13, "delete", "tournament", "DELETE", v2("/competitions/", "competition_id"), { query: clubQuery, deleted_id: "competition_id" });
+// Tennis core (tennis-core v1).
+const matchBody = pick(["type", "winner", "sets", "retired_at"]);
+const compQuery = (i: JsonObject) => query(i, ["club_id", "competition_id"]);
+const t14 = turnier(14, "tennis_draw");
+simple(t14, "seeds_list", "tournament", "GET", v2("/tournaments/", "tournament_id", "/seeds"), { query: compQuery });
+simple(t14, "seeds_set", "tournament", "PUT", v2("/tournaments/", "tournament_id", "/seeds"), { query: clubQuery, body: pick(["competition_id", "seeds"]) });
+simple(t14, "byes_set", "tournament", "PUT", v2("/tournaments/", "tournament_id", "/draw"), { query: clubQuery, body: pick(["competition_id", "byes"]) });
+simple(t14, "bracket", "tournament", "GET", v2("/tournaments/", "tournament_id", "/bracket"), { query: compQuery });
+const t15 = turnier(15, "matches");
+simple(t15, "list", "tournament", "GET", v2("/tournaments/", "tournament_id", "/matches"), { query: (i) => query(i, ["club_id", "competition_id", "bracket", "round"]) });
+simple(t15, "set", "tournament", "PUT", v2("/matches/", "match_id", "/result"), { query: clubQuery, body: pick(["type", "winner", "sets", "retired_at", "confirm"]) });
+simple(t15, "confirm", "tournament", "POST", v2("/matches/", "match_id", "/confirm"), { query: clubQuery });
+simple(t15, "patch", "tournament", "PATCH", v2("/matches/", "match_id"), { query: clubQuery, body: nested("changes") });
+// Players: no club query, the service checks the side of this match.
+simple(t12, "matches", "tournament", "GET", v2("/tournaments/", "tournament_id", "/matches"), { query: (i) => query(i, ["competition_id", "round"]) });
+simple(t12, "bracket", "tournament", "GET", v2("/tournaments/", "tournament_id", "/bracket"), { query: (i) => query(i, ["competition_id"]) });
+simple(t12, "match_set", "tournament", "PUT", v2("/matches/", "match_id", "/result"), { body: matchBody });
+simple(t12, "match_confirm", "tournament", "POST", v2("/matches/", "match_id", "/confirm"));
+simple(t12, "match_dispute", "tournament", "POST", v2("/matches/", "match_id", "/dispute"), { body: matchBody });
 
 export function hasK9OperationHandler(actionId: K9ActionId, operation: string): boolean {
   return handlers.has(key(actionId, operation));

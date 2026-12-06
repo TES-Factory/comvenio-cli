@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "entity": "ProviderResponseContractMatrix",
   "release_scope": "full_connector_v1",
-  "runtime_tool_catalog_sha256": "b8e19cad3fd411a0acaaa7879efddf01db61a81e67b769590c712b1cb6e70894",
+  "runtime_tool_catalog_sha256": "6c53fb1600098359380db616b6228a5df8f3a8c9cc880135fab3ac91299481b4",
   "synthetic_data_only": true,
   "cases": [
     {
@@ -8426,6 +8426,46 @@
       "oauth_bound_club_context": true,
       "backend_rbac_recheck_required": true,
       "confirmation_contract": true,
+      "response_contract": {
+        "structured_content_required": true,
+        "safe_text_summary_required": true,
+        "provider_specific_payload_forbidden": true,
+        "secret_or_token_echo_forbidden": true,
+        "delegated_capability_confirmation": false,
+        "provider_retry_contract": "idempotent_by_key"
+      }
+    },
+    {
+      "tool_name": "cv_turnier_14_tennis_draw",
+      "risk_class": "reversible_write",
+      "required_scopes": [
+        "event.read",
+        "event.write"
+      ],
+      "expected_outcome": "idempotent_success_or_actionable_denial",
+      "oauth_bound_club_context": true,
+      "backend_rbac_recheck_required": true,
+      "confirmation_contract": false,
+      "response_contract": {
+        "structured_content_required": true,
+        "safe_text_summary_required": true,
+        "provider_specific_payload_forbidden": true,
+        "secret_or_token_echo_forbidden": true,
+        "delegated_capability_confirmation": false,
+        "provider_retry_contract": "idempotent_by_key"
+      }
+    },
+    {
+      "tool_name": "cv_turnier_15_matches",
+      "risk_class": "reversible_write",
+      "required_scopes": [
+        "event.read",
+        "event.write"
+      ],
+      "expected_outcome": "idempotent_success_or_actionable_denial",
+      "oauth_bound_club_context": true,
+      "backend_rbac_recheck_required": true,
+      "confirmation_contract": false,
       "response_contract": {
         "structured_content_required": true,
         "safe_text_summary_required": true,
