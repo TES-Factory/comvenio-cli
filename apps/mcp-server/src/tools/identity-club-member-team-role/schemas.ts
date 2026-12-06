@@ -80,6 +80,55 @@ const personaCreated = personaItem.extend({
   client_id: z.string().regex(/^cvg_client_[a-f0-9]{24}$/u), client_secret: z.string().regex(/^cvgs_[A-Za-z0-9_-]{20,120}$/u),
 }).strip();
 const entityContext = (field: string) => z.object({ club_id: uuid, [field]: uuid }).strict();
+// Follow requests (contract folgeanfragen v1). The other person is reduced to id and name:
+// avatar and anything else the service may add later stay out of the answer.
+const followState = z.enum(["pending", "accepted"]);
+const followOutput = z.object({
+  id: uuid,
+  follower_id: uuid,
+  following_id: uuid,
+  status: followState,
+  created_at: z.string().max(64).nullable().optional(),
+}).strip();
+const followPerson = z.object({ id: uuid, first_name: z.string().max(120), last_name: z.string().max(120) }).strip();
+const followRequestOutput = followOutput.extend({ user: followPerson.nullable().optional() }).strip();
+const followStatusOutput = z.object({
+  user_id: uuid,
+  is_following: z.boolean(),
+  follow_status: z.enum(["none", "pending", "accepted"]),
+  follower_count: z.number().int().nonnegative(),
+  following_count: z.number().int().nonnegative(),
+}).strip();
+const followPage = { limit: z.number().int().min(1).max(200).optional(), offset: z.number().int().min(0).max(100_000).optional() };
+const followListInput = z.object({ club_id: uuid, ...followPage }).strict();
+const followUserListInput = z.object({ club_id: uuid, user_id: uuid, ...followPage }).strict();
+// Own inbox (notify-service NotificationRead); club_id is null for entries without a club.
+// data is typed (no open output, BUG da6abb50): the payload fields of the follow topics
+// (contract notify-ohne-verein v1 §3) and a deeplink when the payload carries one.
+const notificationData = z.object({
+  follower_id: uuid.optional(),
+  follower_name: z.string().max(200).optional(),
+  followed_user_id: uuid.optional(),
+  followed_name: z.string().max(200).optional(),
+  deeplink: z.string().max(2_048).optional(),
+}).strip();
+const notificationOutput = z.object({
+  id: uuid,
+  kind: z.string().max(64),
+  title: z.string().max(500).nullable().optional(),
+  body: z.string().max(10_000).nullable().optional(),
+  data: notificationData.nullable().optional(),
+  club_id: uuid.nullable().optional(),
+  context_id: uuid.nullable().optional(),
+  is_unread: z.boolean(),
+  created_at: z.string().max(64),
+  read_at: z.string().max(64).nullable().optional(),
+}).strip();
+const notificationInboxInput = z.object({
+  club_id: uuid,
+  unread_only: z.boolean().optional(),
+  limit: z.number().int().min(1).max(200).optional(),
+}).strict();
 const deleted = z.object({ deleted: z.literal(true), id: uuid }).strict();
 // Forum (message-service): GET /forum/boards?flat=true and GET /forum/threads.
 const forumText = (max: number) => z.string().max(max);
@@ -1256,4 +1305,15 @@ export const K7_ACTION_SCHEMAS: Readonly<Record<K7ActionId, K7ActionSchemaContra
   "cai.profile.02.design_update": contract(z.object({ club_id: uuid, design: profileDesign }).strict(), z.object({ user_id: uuid, design: profileDesign }).strict()),
   "cai.profile.03.header_upload": contract(profileHeaderUpload, ASYNC_JOB_HANDLE_SCHEMA),
   "cai.profile.04.header_remove": contract(clubContext, z.object({ removed: z.number().int().nonnegative() }).strip()),
+  "cai.follow.01.request": contract(entityContext("user_id"), followOutput),
+  "cai.follow.02.unfollow": contract(entityContext("user_id"), z.object({ unfollowed: z.literal(true), user_id: uuid }).strict()),
+  "cai.follow.03.status": contract(entityContext("user_id"), followStatusOutput),
+  "cai.follow.04.requests": contract(followListInput, z.array(followRequestOutput).max(200)),
+  "cai.follow.05.requests_sent": contract(followListInput, z.array(followRequestOutput).max(200)),
+  "cai.follow.06.accept": contract(entityContext("follower_id"), followOutput),
+  "cai.follow.07.reject": contract(entityContext("follower_id"), z.object({ rejected: z.literal(true), follower_id: uuid }).strict()),
+  "cai.follow.08.follower_remove": contract(entityContext("follower_id"), z.object({ removed: z.literal(true), follower_id: uuid }).strict()),
+  "cai.follow.09.followers": contract(followUserListInput, z.array(followOutput).max(200)),
+  "cai.follow.10.following": contract(followUserListInput, z.array(followOutput).max(200)),
+  "cai.notification.01.inbox": contract(notificationInboxInput, z.array(notificationOutput).max(200)),
 });

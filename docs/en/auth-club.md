@@ -1,8 +1,8 @@
 ---
 id: auth-club
 kategorie: thema
-domaenen: [login, logout, whoami, action, club, feedback, chronicle, profile, persona]
-stichwoerter: [login, sign-in, club, scopes, permissions, machine-grant, automation, ci, feedback, wish, chronicle, profile, header-image, persona, test-account]
+domaenen: [login, logout, whoami, action, club, feedback, chronicle, profile, persona, follow, notification]
+stichwoerter: [login, sign-in, club, scopes, permissions, machine-grant, automation, ci, feedback, wish, chronicle, profile, header-image, persona, test-account, follow, follow-request, notification]
 ---
 
 # Sign-in and club context
@@ -366,6 +366,40 @@ signed-in person, never to anyone else — no club permission is needed.
 - `cai.profile.04.header_remove` removes the header image (preview, then
   `comvenio action confirm`); the header shows colour and pattern again.
 
+### Following and follow requests
+
+Following a person starts as a follow request; the follow counts only once the
+person accepts it. The `cai.follow.*` actions always apply to the signed-in
+person — no club permission is needed. People are named by their id
+(`user_id` or `follower_id`).
+
+- `cai.follow.01.request` sends a follow request (`status` `pending`).
+- `cai.follow.02.unfollow` withdraws an open request or unfollows (preview,
+  then `comvenio action confirm`).
+- `cai.follow.03.status` shows your state towards a person (`follow_status`
+  `none`, `pending` or `accepted`) and their counts.
+- `cai.follow.04.requests` lists open requests to you,
+  `cai.follow.05.requests_sent` the ones you sent; `user` names id, first and
+  last name of the other person.
+- `cai.follow.06.accept` accepts a person's request; `cai.follow.07.reject`
+  rejects it and `cai.follow.08.follower_remove` removes a follower (both with
+  preview and confirmation).
+- `cai.follow.09.followers` and `cai.follow.10.following` list the confirmed
+  followers and followed people of a person.
+
+Lists take `limit` (1–200) and `offset`. The service answers with clear
+reasons, for example "Follow request already pending" when a request is
+already open.
+
+### Reading your own notifications
+
+`cai.notification.01.inbox` shows your notifications, newest first — also
+those without a club such as follow requests (`club_id` is `null` then). Each
+entry names its topic (`kind`), `title`, `body`, `is_unread` and
+`created_at`; for follow requests `data` carries the id and name of the other
+person. `unread_only: true` returns unread ones only, `limit` (1–200)
+caps the number.
+
 ## Examples
 
 Sign in with restricted scopes, then check identity:
@@ -475,6 +509,23 @@ comvenio action call cai.profile.01.show --json
 - `cai.persona.01.create` — persona create (change) · Scopes: `club.write`
 - `cai.persona.02.list` — persona list (read) · Scopes: `club.read`
 - `cai.persona.03.delete` — persona delete (change with confirmation) · Scopes: `club.write`
+
+**follow**
+
+- `cai.follow.01.request` — follow request (change) · Scopes: `club.write`
+- `cai.follow.02.unfollow` — follow unfollow (change with confirmation) · Scopes: `club.write`
+- `cai.follow.03.status` — follow status (read) · Scopes: `club.read`
+- `cai.follow.04.requests` — follow requests (read) · Scopes: `club.read`
+- `cai.follow.05.requests_sent` — follow requests-sent (read) · Scopes: `club.read`
+- `cai.follow.06.accept` — follow accept (change) · Scopes: `club.write`
+- `cai.follow.07.reject` — follow reject (change with confirmation) · Scopes: `club.write`
+- `cai.follow.08.follower_remove` — follow follower-remove (change with confirmation) · Scopes: `club.write`
+- `cai.follow.09.followers` — follow followers (read) · Scopes: `club.read`
+- `cai.follow.10.following` — follow following (read) · Scopes: `club.read`
+
+**notification**
+
+- `cai.notification.01.inbox` — notification inbox (read) · Scopes: `club.read`
 <!-- /gen:docs -->
 
 ## Errors
