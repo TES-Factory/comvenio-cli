@@ -151,7 +151,8 @@ function recalculationBinding(counts: RecalculationPreview): string {
 }
 /** Which part moved since the confirmed preview: the profile mark, else the entries of the year. */
 export function recalculationStale(confirmed: string | null, current: RecalculationPreview, context: RequestContext): Error {
-  const mark = /^tax_recalculate:(.+)-d\d+:/u.exec(confirmed ?? "")?.[1];
+  // A binding of the earlier form (token only, `…-d<n>`) still names its mark (7b1dcac0, 3).
+  const mark = /^tax_recalculate:(.+)-d\d+(?::|$)/u.exec(confirmed ?? "")?.[1];
   return stalePreview(context, mark !== current.profile_etag ? PROFILE_CHANGED : ENTRIES_CHANGED);
 }
 async function recalculationPreview(client: ComvenioApiClient, context: RequestContext, year: number, mark: string | null): Promise<RecalculationPreview> {
