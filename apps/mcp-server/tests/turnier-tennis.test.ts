@@ -246,3 +246,16 @@ describe("tennis-core v5: schleiferl, turnier-rahmen v3: gender", () => {
     expect(reason("VALIDATION_FAILED", "entry_invalid (t2_reason: members)")).toBe("Ein Einzel hat genau eine Person.");
   });
 });
+
+describe("tennis-core v6: consolation", () => {
+  test("preset, setting, filter and the consolation in bracket and ranking", () => {
+    expect(tournament.input.safeParse({ club_id, operation: "create", title: "VM", preset: "tennis_ko_trost" }).success).toBe(true);
+    expect(tournament.input.safeParse({ club_id, operation: "create", title: "VM", preset: "tennis_ko", settings: { knockout: { consolation: "first_match_losers" } } }).success).toBe(true);
+    expect(matches.input.safeParse({ club_id, operation: "list", tournament_id: T, bracket: "consolation" }).success).toBe(true);
+    expect(draw.input.safeParse({ club_id, operation: "bracket", tournament_id: T, bracket: "consolation" }).success).toBe(true);
+    const shown = draw.output.parse({ competition_id: T, rounds: [], third_place: null, consolation: [{ round: 2, label: "Trostrunde – Halbfinale", matches: [{ id: M, bracket: "consolation" }] }] }) as { consolation: unknown[] };
+    expect(shown.consolation).toHaveLength(1);
+    const evaluate = K9_ACTION_SCHEMAS["cai.turnier.09.evaluate"];
+    expect((evaluate.output.parse({ rows: [{ entry_id: E, rank: 1, rank_to: 1, bracket: "consolation" }] }) as { rows: Record<string, unknown>[] }).rows[0]).toMatchObject({ bracket: "consolation" });
+  });
+});
