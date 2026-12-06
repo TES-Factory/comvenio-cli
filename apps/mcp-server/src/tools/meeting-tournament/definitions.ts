@@ -245,7 +245,7 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
     tournamentWrite("invitation_revoke", "POST", "/v2/invitations/{invitation_id}/revoke", "tournament_participants", true),
   ]),
   // A registered player at their own table: check in, enter, keep the sheets; confirming stays with the club side.
-  "cai.turnier.12.play": action("cai.turnier.12.play", "tournament", "turnier play games|standings|claim|release|set|sheet_create|sheet_entry|sheet_list|matches|bracket|match_set|match_confirm|match_dispute", [
+  "cai.turnier.12.play": action("cai.turnier.12.play", "tournament", "turnier play games|standings|claim|release|set|sheet_create|sheet_entry|sheet_list|matches|bracket|groups|match_set|match_confirm|match_dispute", [
     playerRead("games", "/v2/tournaments/{tournament_id}/games"), playerRead("standings", "/v2/tournaments/{tournament_id}/standings"),
     playerWrite("claim", "POST", "/v2/games/{game_id}/claim"), playerWrite("release", "POST", "/v2/games/{game_id}/release"),
     playerWrite("set", "PUT", "/v2/games/{game_id}/result"),
@@ -253,6 +253,7 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
     playerRead("sheet_list", "/v2/games/{game_id}/scoresheets"),
     // Tennis (tennis-core v1): a side reports, the other side confirms or disputes; the service decides who is a side.
     playerRead("matches", "/v2/tournaments/{tournament_id}/matches"), playerRead("bracket", "/v2/tournaments/{tournament_id}/bracket"),
+    playerRead("groups", "/v2/tournaments/{tournament_id}/groups"),
     playerWrite("match_set", "PUT", "/v2/matches/{match_id}/result"), playerWrite("match_confirm", "POST", "/v2/matches/{match_id}/confirm"),
     playerWrite("match_dispute", "POST", "/v2/matches/{match_id}/dispute"),
   ]),
@@ -263,16 +264,18 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
     tournamentWrite("update", "PATCH", "/v2/competitions/{competition_id}"),
     tournamentWrite("delete", "DELETE", "/v2/competitions/{competition_id}", "tournament_manage", true),
   ]),
-  // Tennis core (contract tennis-core v1): seed list, manual byes and the bracket of a competition.
-  "cai.turnier.14.tennis_draw": action("cai.turnier.14.tennis_draw", "tournament", "turnier tennis_draw seeds_list|seeds_set|byes_set|bracket", [
+  // Tennis core (contract tennis-core v1, v3): seed list, manual byes, groups by hand and the bracket of a competition.
+  "cai.turnier.14.tennis_draw": action("cai.turnier.14.tennis_draw", "tournament", "turnier tennis_draw seeds_list|seeds_set|byes_set|groups_set|bracket", [
     tournamentRead("seeds_list", "/v2/tournaments/{tournament_id}/seeds"),
     tournamentWrite("seeds_set", "PUT", "/v2/tournaments/{tournament_id}/seeds"),
     tournamentWrite("byes_set", "PUT", "/v2/tournaments/{tournament_id}/draw"),
+    tournamentWrite("groups_set", "PUT", "/v2/tournaments/{tournament_id}/groups"),
     tournamentRead("bracket", "/v2/tournaments/{tournament_id}/bracket"),
   ]),
-  // Tennis matches for the management: results, confirming, court and time.
-  "cai.turnier.15.matches": action("cai.turnier.15.matches", "tournament", "turnier matches list|set|confirm|patch", [
+  // Tennis matches for the management: results, confirming, court and time; the group tables.
+  "cai.turnier.15.matches": action("cai.turnier.15.matches", "tournament", "turnier matches list|groups|set|confirm|patch", [
     tournamentRead("list", "/v2/tournaments/{tournament_id}/matches"),
+    tournamentRead("groups", "/v2/tournaments/{tournament_id}/groups"),
     tournamentWrite("set", "PUT", "/v2/matches/{match_id}/result", "tournament_results"),
     tournamentWrite("confirm", "POST", "/v2/matches/{match_id}/confirm", "tournament_results"),
     tournamentWrite("patch", "PATCH", "/v2/matches/{match_id}"),
