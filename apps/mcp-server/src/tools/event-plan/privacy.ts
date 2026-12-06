@@ -10,6 +10,8 @@ const AUDIT_KEYS = new Set(["created_by", "updated_by", "deleted_by", "internal_
 const CONTACT_KEYS = new Set([
   "email", "external_email", "phone", "phone_number", "external_contact_name", "external_name",
   "first_name", "last_name", "full_name",
+  // Guests' data on attendee registrations (since 2026-12-06; was returned unmasked).
+  "contact_name", "contact_email", "contact_phone",
 ]);
 
 function isSecretOrInternalKey(key: string): boolean {

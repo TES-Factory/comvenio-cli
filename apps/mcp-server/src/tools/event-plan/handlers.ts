@@ -240,7 +240,10 @@ simple(registration, "add", "POST", by("/events/", "event_id", "/attendee-regist
 simple(registration, "stats", "GET", by("/events/", "event_id", "/attendee-stats"));
 simple(registration, "show", "GET", by("/event-attendee-registrations/", "registration_id"));
 simple(registration, "update", "PATCH", by("/event-attendee-registrations/", "registration_id"), { body: nested("changes") });
-simple(registration, "adjust", "PATCH", by("/event-attendee-registrations/", "registration_id", "/admin-adjust"), { body: direct(["operation", "club_id", "registration_id", "confirmation"]) });
+// EventAttendeeRegistrationAdminAdjust names the fields admin_adjustment_count/_reason (was 422 on every call).
+simple(registration, "adjust", "PATCH", by("/event-attendee-registrations/", "registration_id", "/admin-adjust"), {
+  body: (i) => ({ admin_adjustment_count: i.participant_count!, admin_adjustment_reason: i.reason ?? null }),
+});
 simple(registration, "delete", "DELETE", by("/event-attendee-registrations/", "registration_id"), { deleted_id: "registration_id" });
 simple(registration, "aggregate", "GET", by("/club-event-invitations/", "invitation_id", "/aggregate"));
 
