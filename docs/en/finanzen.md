@@ -141,8 +141,8 @@ profile takes over the latest earlier one.
    answer then names them under `not_carried_over` with the year they come from. To take them
    over, write them into the file from the original documents (the tax office's notice, the
    confirmation of the Federal Central Tax Office), not from the display: the answer shows only
-   shortened values. `set` refuses a value in that shortened form (starting with `...`) and an
-   empty one (`tax_profile_tax_number_invalid`, `tax_profile_vat_id_invalid`), and a waiver year
+   shortened values. `set` refuses a value in that shortened form (starting with `...`, also after
+   blanks) and an empty one (`tax_profile_tax_number_invalid`, `tax_profile_vat_id_invalid`), and a waiver year
    before 1900 (`tax_profile_opt_out_invalid`).
 4. Recalculate the VAT: `comvenio finance run tax-profile recalculate --input '{"year": 2026}'`
    (operation `recalculate`). `set` does not recalculate by itself; its answer then carries the
@@ -160,7 +160,8 @@ profile takes over the latest earlier one.
 5. View the tax values: `comvenio finance run tax-values list --input '{"on": "2026-07-01"}'`
    (action: `cai.finance.43.tax_values`): VAT rates, limits and allowances valid on that day, with
    validity and legal source; without `on` all rows. The values are law, not data of the club:
-   the sign-in suffices, without a finance right and without unlocking the finance data.
+   you need a sign-in with a club (`comvenio login`), but no finance right, and the finance data
+   are not unlocked for it.
 
 The values of the profile:
 
