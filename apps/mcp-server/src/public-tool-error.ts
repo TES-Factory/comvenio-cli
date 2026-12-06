@@ -333,6 +333,7 @@ Object.assign(V2_SENTENCES as Record<string, (x: V2Extras) => string | null>, {
     numbers: "Die Setzplätze müssen 1, 2, 3 … ohne Lücke und ohne Doppelung sein.",
     entry_id: "Ein Eintrag der Setzliste gehört nicht zu diesem Wettbewerb.",
     byes: "Ein Freilos gehört nicht zu diesem Wettbewerb oder ist doppelt.",
+    count: `Die Setzliste ist zu lang: Dieses Feld hat höchstens ${x.expected ?? "?"} Gesetzte.`,
   } as Record<string, string>)[x.t2_reason ?? ""] ?? "Die Setzliste ist ungültig.",
   setting_not_available: (x: V2Extras) => `Die Einstellung ${x.t2_setting ?? "?"} kommt mit einer späteren Ausbaustufe des Tennis-Kerns.`,
   byes_invalid: (x: V2Extras) => `Freilose: Die Auslosung braucht ${x.expected ?? "?"}, angegeben ${x.given ?? "?"}.`,
