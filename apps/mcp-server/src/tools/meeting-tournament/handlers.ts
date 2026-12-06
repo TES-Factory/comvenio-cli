@@ -99,6 +99,14 @@ for (const operation of ["start", "complete", "skip"] as const) {
   });
 }
 simple(agenda, "approve", "meeting", "POST", by("/agenda-management/", "agenda_item_id", "/approve"));
+// expected_current_item_id is required and may be null (no item running yet): always sent.
+simple(agenda, "next", "meeting", "POST", by("/agenda-management/protocol/", "protocol_id", "/next"), {
+  body: (i) => ({
+    expected_current_item_id: i.expected_current_item_id ?? null,
+    ...(typeof i.close_status === "string" ? { close_status: i.close_status } : {}),
+    ...(i.next_item_id !== undefined ? { next_item_id: i.next_item_id } : {}),
+  }),
+});
 
 const notes = "cai.meeting.04.note_list_list_protocol_create_update_delete" as const;
 simple(notes, "list", "meeting", "GET", by("/agenda-notes/agenda-item/", "agenda_item_id"));
