@@ -576,8 +576,9 @@ Purpose: Der Arbeitsplatz des Kassiers für alles, was als Beleg hereinkommt: zu
   closed year that takes over this profile, is closed. When recalculating, `CONFLICT` also means:
   the tax profile changed since the preview; call again and check the new preview. For `set`,
   `tax_profile_read_failed` or `tax_profile_stored_invalid` means the stored profile could not be
-  read or taken over beforehand; nothing was written. More:
-  `comvenio help fehler CONFLICT`.
+  read or taken over beforehand; nothing was written. `tax_profile_needs_v2` means the year holds
+  tax profile v2 facts the current form cannot show (such as a change of taxation within the
+  year); nothing was read or written. More: `comvenio help fehler CONFLICT`.
 - `USAGE_ERROR` — the CLI checks before calling: an amount is not a whole number of cents (`45.50`),
   an entry is neither income nor expense or both, `--year` or an id is missing. Nothing was sent.
   More: `comvenio help fehler USAGE_ERROR`.
