@@ -122,13 +122,14 @@ function job(state: string, extra: Record<string, unknown> = {}): Record<string,
 
 /** PUT server double: records the request and answers with the given status. */
 function fakePut(status = 200) {
-  const requests: Array<{ url: string; method: string; headers: Record<string, string>; body: Uint8Array }> = [];
+  const requests: Array<{ url: string; method: string; headers: Record<string, string>; body: Uint8Array; redirect?: RequestInit["redirect"] }> = [];
   const fetchImpl = (async (url: string | URL | Request, init?: RequestInit) => {
     requests.push({
       url: String(url),
       method: init?.method ?? "GET",
       headers: Object.fromEntries(new Headers(init?.headers).entries()),
       body: new Uint8Array(init?.body as Uint8Array),
+      redirect: init?.redirect,
     });
     return new Response(null, { status });
   }) as typeof fetch;
@@ -221,6 +222,8 @@ describe("action call cai.data.06.upload --file: flow", () => {
     });
     expect(put.requests).toHaveLength(1);
     expect(put.requests[0]).toMatchObject({ url: UPLOAD_URL, method: "PUT", headers: { "content-type": "image/jpeg" } });
+    // The bytes go to the signed address only: a 307/308 would send them on (Gegenlesen e440dfc4, 2).
+    expect(put.requests[0]!.redirect).toBe("manual");
     expect([...put.requests[0]!.body]).toEqual([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
     expect(calls[1]!.arguments_).toEqual({ upload_id: UPLOAD_ID, completion: { size_bytes: 7, sha256 } });
     expect(calls[2]!.arguments_).toEqual({
@@ -316,6 +319,18 @@ describe("action call cai.data.06.upload --file: flow", () => {
     const rendered = toPublicError(error, { lang: "de" });
     expect(rendered.code).toBe("UPLOAD_TIMEOUT");
     expect(rendered.detail).toContain("15 Minuten");
+  });
+
+  test("a redirected PUT is no success: nothing is sent on and nothing completes (Gegenlesen e440dfc4, 2)", async () => {
+    const path = localFile("bild.png", "PNG");
+    const { client, calls } = fakeClient({});
+    const put = fakePut(307);
+    const error = await runFileUpload({ path, input: EVENT_INPUT }, {
+      client, granted_scopes: ALL_SCOPES, fetch: put.fetchImpl,
+    }).catch((caught: unknown) => caught);
+    expect(toPublicError(error, { lang: "de" }).code).toBe("UPLOAD_TIMEOUT");
+    expect(put.requests.map((request) => request.url)).toEqual([UPLOAD_URL]);
+    expect(calls.map((call) => call.name)).toEqual(["cv_file_upload_start_write"]);
   });
 
   test("a failed PUT ends with the expiry hint and never completes", async () => {

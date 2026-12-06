@@ -530,6 +530,8 @@ export async function runFileUpload(
       headers: Object.fromEntries(Object.entries(headers).filter((entry): entry is [string, string] =>
         typeof entry[1] === "string")),
       body: file.bytes,
+      // The bytes go to the signed address only; a 3xx is no success (Gegenlesen e440dfc4, 2).
+      redirect: "manual",
       signal: AbortSignal.any([
         ...(signal ? [signal] : []),
         AbortSignal.timeout(Math.max(1, uploadDeadline - now())),
