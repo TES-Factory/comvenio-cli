@@ -6605,8 +6605,8 @@
     },
     {
       "tool_name": "cv_turnier_14_tennis_draw",
-      "happy_path_prompt": "Führe „Comvenio: Turniere – turnier tennis draw seeds list seeds set byes set bracket“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
-      "permission_denied_prompt": "Prüfe „Comvenio: Turniere – turnier tennis draw seeds list seeds set byes set bracket“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
+      "happy_path_prompt": "Führe „Comvenio: Turniere – turnier tennis draw seeds list seeds set byes set groups set bracket“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
+      "permission_denied_prompt": "Prüfe „Comvenio: Turniere – turnier tennis draw seeds list seeds set byes set groups set bracket“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
       "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
       "required_clients": [
         "mcp_inspector",
@@ -6620,8 +6620,8 @@
     },
     {
       "tool_name": "cv_turnier_15_matches",
-      "happy_path_prompt": "Führe „Comvenio: Turniere – turnier matches list set confirm patch“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
-      "permission_denied_prompt": "Prüfe „Comvenio: Turniere – turnier matches list set confirm patch“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
+      "happy_path_prompt": "Führe „Comvenio: Turniere – turnier matches list groups set confirm patch“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
+      "permission_denied_prompt": "Prüfe „Comvenio: Turniere – turnier matches list groups set confirm patch“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
       "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
       "required_clients": [
         "mcp_inspector",
