@@ -368,6 +368,15 @@ const MEETING_SENTENCES: ReadonlySet<string> = new Set([
   // Cancelling a decision that is closed already (meeting-phase-conflicts v2).
   "Die Entscheidung ist bereits storniert.",
   "Die Entscheidung ist bereits abgeschlossen und kann nicht mehr storniert werden.",
+  // Confirming and revoking in the approval phase, and publishing (B21 retest 3): each names a
+  // rule of the protocol, not a club right or an object of another club.
+  "Du kannst nur für dich selbst bestätigen.",
+  "Das Protokoll ist nicht in der Freigabe und kann deshalb nicht bestätigt werden.",
+  "Du kannst nur deine eigene Bestätigung widerrufen.",
+  "Eine Bestätigung kann nur während der Freigabe widerrufen werden.",
+  "Zum Veröffentlichen brauchst du das Recht, das Protokoll zu verwalten.",
+  "Das Protokoll ist nicht in der Freigabe und kann deshalb nicht veröffentlicht werden.",
+  "Veröffentlichen nicht möglich: Es gibt keine Teilnehmer mit Freigaberolle (Schriftführer, Moderator, Vorsitzender).",
 ]);
 
 function turnierDetail(detail: string): string | null {

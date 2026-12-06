@@ -72,6 +72,22 @@ describe("meeting connector findings", () => {
     }
   });
 
+  test("B21 retest 3: every fixed sentence of the approval phase passes, as refusal and as conflict", () => {
+    for (const [code, sentence] of [
+      ["PERMISSION_DENIED", "Du kannst nur deine eigene Bestätigung widerrufen."],
+      ["PERMISSION_DENIED", "Du kannst nur für dich selbst bestätigen."],
+      ["PERMISSION_DENIED", "Zum Veröffentlichen brauchst du das Recht, das Protokoll zu verwalten."],
+      ["VALIDATION_FAILED", "Eine Bestätigung kann nur während der Freigabe widerrufen werden."],
+      ["CONFLICT", "Das Protokoll ist nicht in der Freigabe und kann deshalb nicht veröffentlicht werden."],
+    ] as const) {
+      const result = publicToolError(context, "https://example.invalid", createConnectorError({ code, message: "intern", detail: sentence, request_id: "req-meeting", retryable: false }), "write", protocolAction);
+      expect((result.content[0] as { text: string }).text).toContain(`Grund: ${sentence}`);
+    }
+    // Free text behind the same code stays cut.
+    const other = publicToolError(context, "https://example.invalid", createConnectorError({ code: "PERMISSION_DENIED", message: "intern", detail: "Du kannst nur deine eigene Bestätigung widerrufen. Verein X", request_id: "req-meeting", retryable: false }), "write", protocolAction);
+    expect((other.content[0] as { text: string }).text).not.toContain("Verein X");
+  });
+
   test("B21 retest: the refusal names the missing approval role", () => {
     const sentence = "Dazu brauchst du eine Freigaberolle (Schriftführer, Moderator, Vorsitzender).";
     const result = publicToolError(context, "https://example.invalid", createConnectorError({ code: "PERMISSION_DENIED", message: "intern", detail: sentence, request_id: "req-meeting", retryable: false }), "write", protocolAction);
