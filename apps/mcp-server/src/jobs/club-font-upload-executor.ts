@@ -169,6 +169,8 @@ export const CLUB_FONT_UPLOAD_EXECUTOR: JobExecutor = Object.freeze({
       path: `/fonts/club/${encodeURIComponent(input.club_id)}/upload`,
       context,
       form,
+      // The font goes to this route only; a 307/308 would send it on (Gegenlesen f25f6a29, 2).
+      redirect: "manual",
     }));
     if (!uploaded.success) {
       throw failure(context, "UPSTREAM_UNAVAILABLE", "Der Fachservice hat die Schrift nicht bestätigt.");
