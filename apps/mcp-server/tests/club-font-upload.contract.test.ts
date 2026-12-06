@@ -187,6 +187,8 @@ describe("cai.club.15.font_upload executor", () => {
     expect(upload.service).toBe("content");
     expect(upload.body).toBeUndefined();
     expect(upload.fields).toEqual({ file: "file:font/ttf", family: "Jaga Serif", lizenz: "OFL 1.1" });
+    // The client follows no redirect with the file (Gegenlesen f25f6a29, 2).
+    expect(upload.redirect).toBe("manual");
     const register = calls.find((call) => call.path === `/clubs/${clubId}/settings/fonts`)!;
     expect(register.method).toBe("POST");
     expect(register.body).toEqual({ id: newFontId, family: "Jaga Serif", format: "ttf", lizenz: "OFL 1.1" });
