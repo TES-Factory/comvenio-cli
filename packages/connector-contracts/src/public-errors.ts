@@ -100,6 +100,10 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
   // A year v1 cannot show (steuerprofil v2 § 3.7): the service refuses before it changes
   // anything, also on set and recalculate (Gegenlesen 98d46ef7, 1). True for a read as well.
   tax_profile_needs_v2: { code: "CONFLICT", de: "Es wurde nichts geschrieben.", en: "Nothing was written." },
+  // The mark or the preview is stale (steuerprofil v2 § 3.4/3.7): read or preview again.
+  tax_profile_revision_mismatch: { code: "CONFLICT", de: "Es wurde nichts geschrieben. Das Steuerprofil wurde inzwischen geändert; bitte neu lesen.", en: "Nothing was written. The tax profile changed meanwhile; read it again." },
+  tax_recalculate_preview_stale: { code: "CONFLICT", de: "Es wurde nichts geschrieben. Buchungen des Jahres wurden seit der Vorschau geändert; bitte eine neue Vorschau erstellen.", en: "Nothing was written. Entries of the year changed since the preview; create a new preview." },
+  tax_profile_mark_missing: { code: "CONFLICT", de: "Es wurde nichts geschrieben.", en: "Nothing was written." },
 });
 
 /** The fixed sentence of a connector reason, or null when the reason has none for this code. */

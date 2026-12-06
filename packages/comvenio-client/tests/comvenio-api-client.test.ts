@@ -53,6 +53,28 @@ describe("ComvenioApiClient", () => {
     await expect(client.request({ method: "POST", service: "ai", path: "/chat/", body: {}, context: cliContext, timeout_ms: 10 })).rejects.toBeDefined();
   });
 
+  test("if_match is sent as If-Match; on_etag receives the ETag of a success and of a refusal (steuerprofil v2 § 3.4)", async () => {
+    const sent: (string | null)[] = [];
+    let status = 200;
+    const client = createComvenioApiClient(
+      { gatewayBaseUrl: "https://api.comvenio.app" },
+      { fetch: async (_url, init) => {
+        sent.push(new Headers((init as RequestInit).headers).get("If-Match"));
+        return status === 200
+          ? new Response(JSON.stringify({ ok: true }), { headers: { "Content-Type": "application/json", ETag: '"t2026-p2-snone-r0-f0"' } })
+          : new Response(JSON.stringify({ detail: "tax_profile_missing: none" }), { status, headers: { "Content-Type": "application/json", ETag: '"t2026-pnone-snone-r0-f0"' } });
+      } },
+    );
+    const seen: (string | null)[] = [];
+    const on_etag = (etag: string | null) => { seen.push(etag); };
+    await client.request({ method: "PUT", service: "finance", path: "/clubs/x/tax-profiles/2026", body: {}, context: cliContext, if_match: '"t2026-p1-snone-r0-f0"', on_etag });
+    await client.request({ method: "GET", service: "finance", path: "/clubs/x/tax-profiles/2026", context: cliContext, on_etag });
+    status = 404;
+    await expect(client.request({ method: "GET", service: "finance", path: "/clubs/x/tax-profiles/2026", context: cliContext, on_etag })).rejects.toBeDefined();
+    expect(sent).toEqual(['"t2026-p1-snone-r0-f0"', null, null]);
+    expect(seen).toEqual(['"t2026-p2-snone-r0-f0"', '"t2026-p2-snone-r0-f0"', '"t2026-pnone-snone-r0-f0"']);
+  });
+
   test("a form body is sent as multipart without a JSON content type (club font upload)", async () => {
     let seen: RequestInit | null = null;
     const client = createComvenioApiClient(

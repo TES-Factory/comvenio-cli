@@ -64,7 +64,14 @@ function timingOut(read: (request: ComvenioApiRequest) => JsonValue) {
   const client: ComvenioApiClient = {
     timeout_ms: 15_000,
     async request<T extends JsonValue>(request: ComvenioApiRequest): Promise<T> {
+      // steuerprofil v2 § 3.4/3.6: every answer of a year carries its mark; the preview of the
+      // recalculation writes nothing and is answered, not timed out.
+      const year = /\/tax-profiles\/(\d{4})/u.exec(request.path)?.[1];
+      if (year) request.on_etag?.(`"t${year}-p1-snone-r0-f0"`);
       if (request.method === "GET") return read(request) as T;
+      if (year && (request.body as { preview?: unknown } | undefined)?.preview === true) {
+        return { preview_token: `t${year}-p1-snone-r0-f0-d4`, profile_etag: `t${year}-p1-snone-r0-f0`, data_revision: 4, would_recalculate: 1, unchanged: 0, locked_skipped: 0, cross_year_reversals: 0 } as unknown as T;
+      }
       writes.push(request);
       throw createConnectorError({ code: "UPSTREAM_TIMEOUT", message: "x", request_id: context().request_id, retryable: false });
     },
@@ -117,5 +124,6 @@ describe("a timeout after the sent write keeps the key (review 1edc32a6, finding
         .rejects.toMatchObject({ code: "UPSTREAM_UNAVAILABLE" });
     }
     expect(writes.map((request) => `${request.method} ${request.path}`)).toEqual([`POST /clubs/${clubId}/tax-profiles/2027/recalculate`]);
+    expect(writes[0]!.body).toEqual({ preview_token: "t2027-p1-snone-r0-f0-d4" });
   });
 });

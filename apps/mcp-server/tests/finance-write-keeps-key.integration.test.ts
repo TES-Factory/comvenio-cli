@@ -54,6 +54,13 @@ const answerOf = (id: string): string | undefined => [POSITION, POSITION_25, POS
 const YEAR = { unavailable: 2031, redirect: 2032, unreadable: 2033, foreign: 2034 } as const;
 // The confirmed POST refused with 409 tax_profile_needs_v2 (Gegenlesen 9a555bb3, candidate).
 const NEEDS_V2_YEAR = 2035;
+// Review d3ed9f2a: the renewed preview of the confirmation fails (4), the preview is redirected (2),
+// the data revision moves after a run, so the next preview has another token (3).
+const PREVIEW = { downOnConfirm: 2041, moved: 2042, tokenMoves: 2043, countsMove: 2044 } as const;
+// 7b1dcac0, 1: the counted scope changes after a run while the token stays.
+const counted = new Map<number, number>();
+const previewCalls = new Map<number, number>();
+const dataRevision = new Map<number, number>();
 // The receipt PUT (cai.finance.25 receipt, Gegenlesen bed90572, 1): 307, 308 and a refusal.
 const RECEIPT = {
   redirect307: "f1000001-0000-4000-8000-000000000001",
@@ -107,6 +114,35 @@ const profile = (year: number) => ({
 
 type ToolAnswer = { result: { isError?: boolean; structuredContent: Record<string, JsonValue>; _meta?: Record<string, JsonValue> } };
 
+// steuerprofil v2 § 3.4/3.6: every answer of a year carries its mark in ETag, and
+// `{"preview": true}` is the free preview of the service (writes nothing), counted at that mark.
+const previews: { path: string }[] = [];
+async function withTaxMark(request: Request, answer: (request: Request) => Promise<Response>): Promise<Response> {
+  const url = new URL(request.url);
+  const year = /\/tax-profiles\/(\d{4})/u.exec(url.pathname)?.[1];
+  if (!year) return answer(request);
+  const mark = `t${year}-p1-snone-r0-f0`;
+  if (request.method === "POST" && url.pathname.endsWith("/recalculate")) {
+    const text = await request.clone().text();
+    if (text && (JSON.parse(text) as { preview?: unknown }).preview === true) {
+      previews.push({ path: url.pathname });
+      const seen = (previewCalls.get(Number(year)) ?? 0) + 1;
+      previewCalls.set(Number(year), seen);
+      if (Number(year) === PREVIEW.downOnConfirm && seen > 1) return Response.json({ detail: "down" }, { status: 503 });
+      if (Number(year) === PREVIEW.moved) return new Response(null, { status: 307, headers: { location: `${url.origin}/finance/moved/recalculate` } });
+      const data = dataRevision.get(Number(year)) ?? 4;
+      return Response.json({
+        preview_token: `${mark}-d${data}`, profile_etag: mark, data_revision: data,
+        would_recalculate: counted.get(Number(year)) ?? 12, unchanged: 3, locked_skipped: 1, cross_year_reversals: 0, sample: [],
+      }, { headers: { ETag: `"${mark}"` } });
+    }
+  }
+  const response = await answer(request);
+  const headers = new Headers(response.headers);
+  headers.set("ETag", `"${mark}"`);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
 describe("a sent write keeps its idempotency key (review 1edc32a6, findings 1 and 4)", () => {
   const upstream: { method: string; path: string }[] = [];
   let refusals = 0;
@@ -119,7 +155,7 @@ describe("a sent write keeps its idempotency key (review 1edc32a6, findings 1 an
     api = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
-      async fetch(request) {
+      fetch: (incoming) => withTaxMark(incoming, async (request: Request) => {
         const url = new URL(request.url);
         upstream.push({ method: request.method, path: url.pathname });
         const moved = `${url.origin}/finance/moved`;
@@ -160,12 +196,15 @@ describe("a sent write keeps its idempotency key (review 1edc32a6, findings 1 an
               { status: 409 },
             );
           }
+          // A run changes entries of the year: the next preview counts at a new data revision.
+          if (year === PREVIEW.tokenMoves) dataRevision.set(year, (dataRevision.get(year) ?? 4) + 1);
+          if (year === PREVIEW.countsMove) counted.set(year, 13);
           return Response.json({ recalculated: 1, unchanged: 0, locked_skipped: 0 });
         }
         // A followed redirect would land here and write a second time.
         if (url.pathname.startsWith("/finance/moved/")) return Response.json(entry(POSITION.redirect), { status: 201 });
         return Response.json({ detail: "unexpected" }, { status: 404 });
-      },
+      }),
     });
     store = new InMemoryDomainStateStore();
     const options: McpRuntimeOptions = {
@@ -363,5 +402,55 @@ describe("a sent write keeps its idempotency key (review 1edc32a6, findings 1 an
     // A refusal shows nothing was written: the same key sends the confirmed POST again.
     expect(posts(`/tax-profiles/${NEEDS_V2_YEAR}/recalculate`)).toBe(2);
     expect(followed()).toBe(0);
+  });
+
+  async function previewAndConfirm(year: number, key: string): Promise<ToolAnswer> {
+    const preview = await callTool(profileTool, { input: { operation: "recalculate", year }, idempotency_key: key });
+    expect(preview.result.structuredContent.widget).toBe("confirmation");
+    const confirmation = preview.result._meta?.["comvenio/confirmation"] as { preview_id: string; confirmation_token: string; idempotency_key: string };
+    return callTool("action_confirm", {
+      preview_id: confirmation.preview_id, confirmation_token: confirmation.confirmation_token, idempotency_key: confirmation.idempotency_key,
+    });
+  }
+  const runs = (year: number) => upstream.filter((row) => row.method === "POST" && row.path.endsWith(`/tax-profiles/${year}/recalculate`)).length;
+
+  test("review d3ed9f2a, 4: a renewed preview that fails in action_confirm is a failed read, not an unknown outcome", async () => {
+    const year = PREVIEW.downOnConfirm;
+    const confirmed = await previewAndConfirm(year, "f2041000-0000-4000-8000-000000000000");
+    expect(confirmed.result.isError).toBe(true);
+    // Exactly the failed read of the renewed preview (7b1dcac0, 4): both previews reached the service.
+    expect(confirmed.result.structuredContent.code).toBe("UPSTREAM_UNAVAILABLE");
+    expect(previewCalls.get(year)).toBe(2);
+    expect(runs(year)).toBe(0);
+  });
+
+  test("review d3ed9f2a, 2: a redirected preview POST is followed nowhere and gives no confirmable preview", async () => {
+    const year = PREVIEW.moved;
+    const preview = await callTool(profileTool, { input: { operation: "recalculate", year }, idempotency_key: "f2042000-0000-4000-8000-000000000000" });
+    expect(preview.result.isError).toBe(true);
+    expect(preview.result.structuredContent.widget).not.toBe("confirmation");
+    expect(followed()).toBe(0);
+  });
+
+  test("review d3ed9f2a, 3: a key that ran with one preview does not answer another preview with its stored result", async () => {
+    const year = PREVIEW.tokenMoves;
+    const key = "f2043000-0000-4000-8000-000000000000";
+    const first = await previewAndConfirm(year, key);
+    expect(first.result.isError).not.toBe(true);
+    // The run moved the data revision: the next preview has another token; the same key refuses.
+    const second = await previewAndConfirm(year, key);
+    expect(second.result.isError).toBe(true);
+    expect(second.result.structuredContent.code).toBe("CONFLICT");
+    expect(runs(year)).toBe(1);
+  });
+
+  test("7b1dcac0, 1: the same key and token with other counters does not replay the first run", async () => {
+    const year = PREVIEW.countsMove;
+    const key = "f2044000-0000-4000-8000-000000000000";
+    expect((await previewAndConfirm(year, key)).result.isError).not.toBe(true);
+    const second = await previewAndConfirm(year, key);
+    expect(second.result.isError).toBe(true);
+    expect(second.result.structuredContent.code).toBe("CONFLICT");
+    expect(runs(year)).toBe(1);
   });
 });

@@ -63,6 +63,7 @@ export class FinanceConfirmationPolicy implements K14ConfirmationPort {
           preview_id: previewId, confirmation_token: token, action_id: actionId, operation, subject: request.subject, summary: request.summary, effects: request.effects,
           ...(request.safe_summary !== undefined ? { safe_summary: request.safe_summary } : {}),
           ...(request.affected_known === false ? { affected_known: false } : {}),
+          ...(request.affected_count !== undefined ? { affected_count: request.affected_count } : {}),
           expires_at: new Date(expiresAt).toISOString(),
         },
       };
@@ -78,6 +79,7 @@ export class FinanceConfirmationPolicy implements K14ConfirmationPort {
     // The state the preview showed has changed since (steuerprofil: another profile, a later
     // update): the confirmed preview no longer describes the effect. The preview is used up.
     if ((pending.binding ?? null) !== (request.binding ?? null)) {
+      if (request.binding_stale) throw request.binding_stale(typeof pending.binding === "string" ? pending.binding : null);
       throw createConnectorError({ code: "CONFLICT", message: "Der Stand hat sich seit der Vorschau geändert. Bitte erstelle eine neue Vorschau.", request_id: request.mutation.context.request_id, retryable: false });
     }
     return mutation();
