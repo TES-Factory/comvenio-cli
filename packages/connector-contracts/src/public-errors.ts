@@ -75,6 +75,13 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
 }>> = Object.freeze({
   // The write coordinator could not keep the result of a write that ran (review 1edc32a6,
   // finding 2): the reservation of the key stays until it expires, 24 hours after it was taken.
+  // cai.event.26 clone_next creates the next edition of a yearly series; an event without one
+  // has nothing to continue (2026-12-06).
+  event_not_in_yearly_series: {
+    code: "VALIDATION_FAILED",
+    de: "Das Event gehört zu keiner Jahresserie. Mit cai.event.08 promote_yearly wird es zur Jahresserie; danach legt clone_next die nächste Ausgabe an.",
+    en: "The event does not belong to a yearly series. cai.event.08 promote_yearly turns it into one; clone_next then creates the next edition.",
+  },
   write_result_not_stored: {
     code: "OUTCOME_UNKNOWN",
     de: "Ihr Ergebnis konnte nicht festgehalten werden: Ein Aufruf mit demselben Idempotenzschlüssel bleibt bis zu 24 Stunden ab dem ersten Aufruf gesperrt und wird erst danach wieder ausgeführt.",
