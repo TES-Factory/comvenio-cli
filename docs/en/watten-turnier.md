@@ -28,6 +28,7 @@ Optionally a table records every game digitally (scoresheet), and the match resu
 1. Look at the presets: `cai.turnier.01.presets`.
 2. Create the tournament, for example with the preset `preiswatten` (3 rounds, 4 games per match,
    games to 15, tense from 13): `cai.turnier.03.tournament` with `operation: create`.
+   Every tournament comes from a preset (`preset`); `settings` only changes single values.
 3. Add all teams at once: `cai.turnier.04.entries` with `operation: add` and a list `entries`.
    Without `start_no` the next free start number is used.
 
@@ -98,6 +99,39 @@ page. Everyone registers with their own account.
    (`operation: withdraw`), the oldest waitlist registration moves up.
 5. `operation: status` shows the counts without names, `mine` one's own registration, `list`
    (leaders) all registrations.
+
+### Registration by invitation only
+
+With `entry_mode: invitation` (set with `operation: configure`; besides `open` and `closed`) only
+someone holding an invitation of the leaders registers. This also lets guests without access to the
+club take part.
+
+1. Issue invitations: `cai.turnier.11.registration` with `operation: invitations_create`, `count`
+   (1–200), optionally `label`, `competition_id`, `expires_at` and `max_uses` (default 1). The answer
+   shows each code exactly once.
+2. The invited person registers with `operation: register` and `invitation_token`.
+3. `operation: invitations_list` shows all invitations with their uses, without codes;
+   `operation: invitation_revoke` withdraws one.
+
+### Competitions
+
+A tournament can have several competitions, for example one for juniors. Every tournament has the
+main competition `main`; entries without a choice belong to it.
+
+- `cai.turnier.13.competitions` with `operation: list` shows the competitions with their counts.
+- `operation: create` adds one before the start: `key` (a–z, 0–9, _), `title`, optionally
+  `entry_kind` (`pair`, `team`, `single`) and its own `settings`.
+- When adding entries (`cai.turnier.04.entries`) and when registering (`register`),
+  `competition_id` picks the competition.
+- `operation: update` changes title, order and settings (after the start only prizes, entry fee and
+  ranking); `operation: delete` removes an empty competition, never `main`.
+
+### Who enters results
+
+`frame_settings.result_entry`, set when creating or before the start, says who enters results:
+`organizer` (leaders only), `report_confirm` (one side reports, the other side or the leaders
+confirm) or `report_final` (the report counts at once, the leaders can correct it). The Watten
+presets suggest `report_confirm`. After the start the setting is fixed.
 
 On the day, a player of the match checks in at their own table with `cai.turnier.12.play` and
 `operation: claim`; from then on only they write: the result (`set`) or the sheets (`sheet_create`,
@@ -202,8 +236,9 @@ The web app guide follows as soon as interface specifications with code anchors 
 - `cai.turnier.08.result` — set, confirm, table_set, table_confirm, claim, release, table_claim, table_release (change) · Scopes: `event.write`
 - `cai.turnier.09.evaluate` — standings, summary (read) · Scopes: `event.read`
 - `cai.turnier.10.scoresheet` — create, show, entry, list (change, read) · Scopes: `event.write`, `event.read`
-- `cai.turnier.11.registration` — status, configure, list, pair, remove_solo, register, mine, invite, accept, withdraw (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
+- `cai.turnier.11.registration` — status, configure, list, pair, remove_solo, register, mine, invite, accept, withdraw, invitations_create, invitations_list, invitation_revoke (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.12.play` — games, standings, claim, release, set, sheet_create, sheet_entry, sheet_list (read, change) · Scopes: `event.read`, `event.write`
+- `cai.turnier.13.competitions` — list, create, update, delete (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 <!-- /gen:docs -->
 
 ## Errors
@@ -214,5 +249,6 @@ The web app guide follows as soon as interface specifications with code anchors 
   round. See `comvenio help fehler CONFLICT`.
 - `NOT_FOUND` — the id belongs to no tournament, match or sheet of the club. See
   `comvenio help fehler NOT_FOUND`.
-- `PERMISSION_DENIED` — the club role lacks the right to manage tournaments or results. See
+- `PERMISSION_DENIED` — the club role lacks the right to manage tournaments or results; when
+  registering, the message also says if the tournament is open by invitation only. See
   `comvenio help fehler PERMISSION_DENIED`.

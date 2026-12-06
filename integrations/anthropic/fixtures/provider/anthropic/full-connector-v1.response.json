@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "entity": "ProviderResponseContractMatrix",
   "release_scope": "full_connector_v1",
-  "runtime_tool_catalog_sha256": "5a1b808b692eb223328f287aa12968ff55ad6a36fa391c609aaf13db5080aed3",
+  "runtime_tool_catalog_sha256": "b8e19cad3fd411a0acaaa7879efddf01db61a81e67b769590c712b1cb6e70894",
   "synthetic_data_only": true,
   "cases": [
     {
@@ -8406,6 +8406,26 @@
       "oauth_bound_club_context": true,
       "backend_rbac_recheck_required": true,
       "confirmation_contract": false,
+      "response_contract": {
+        "structured_content_required": true,
+        "safe_text_summary_required": true,
+        "provider_specific_payload_forbidden": true,
+        "secret_or_token_echo_forbidden": true,
+        "delegated_capability_confirmation": false,
+        "provider_retry_contract": "idempotent_by_key"
+      }
+    },
+    {
+      "tool_name": "cv_turnier_13_competitions",
+      "risk_class": "critical_write",
+      "required_scopes": [
+        "event.read",
+        "event.write"
+      ],
+      "expected_outcome": "confirmation_required_or_actionable_denial",
+      "oauth_bound_club_context": true,
+      "backend_rbac_recheck_required": true,
+      "confirmation_contract": true,
       "response_contract": {
         "structured_content_required": true,
         "safe_text_summary_required": true,
