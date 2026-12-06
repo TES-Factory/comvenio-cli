@@ -76,7 +76,7 @@ simple("cai.shopping.09.delete", "delete", "DELETE", (i) => `/shopping/club/${st
 simple("cai.shopping.10.item_add", "add", "POST", (i) => `/shopping/club/${string(i, "club_id")}/lists/${string(i, "shopping_list_id")}/items`, { body: (i) => object(i, "item") });
 simple("cai.shopping.11.item_update", "update", "PUT", (i) => `/shopping/club/${string(i, "club_id")}/items/${string(i, "item_id")}`, { body: (i) => object(i, "changes") });
 simple("cai.shopping.12.item_delete", "delete", "DELETE", (i) => `/shopping/club/${string(i, "club_id")}/items/${string(i, "item_id")}`, { deleted_id: "item_id" });
-simple("cai.shopping.13.purchased", "set", "PATCH", (i) => `/shopping/club/${string(i, "club_id")}/items/${string(i, "item_id")}/purchased`, { query: (i) => ({ purchased: String(i.purchased) }) });
+simple("cai.shopping.13.purchased", "set", "PATCH", (i) => `/shopping/club/${string(i, "club_id")}/items/${string(i, "item_id")}/purchased`, { query: (i) => ({ purchased: String(i.purchased), ...query(i, ["purchased_on"]) }) });
 simple("cai.shopping.procurement.list", "list", "GET", fixed("/procurement/ongoing"), {
   query: (i) => query(i, ["club_id", "building_id", "room_id"]),
   response: (value, input, context) => boundedList(assertClub(value, input, context), Number(input.limit)),
