@@ -806,7 +806,65 @@ const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
     const userId = signedInUser(context);
     return request(client, context, "DELETE", "content", `/avatars/user/${encodeURIComponent(userId)}/header`);
   },
+  // Follow requests (contract folgeanfragen v1): the user-service acts for the JWT subject only.
+  async "cai.follow.01.request"(input, context, client) {
+    return request(client, context, "POST", "user", `/follows/${encodeURIComponent(string(input, "user_id"))}`);
+  },
+  async "cai.follow.02.unfollow"(input, context, client) {
+    const userId = string(input, "user_id");
+    await request(client, context, "DELETE", "user", `/follows/${encodeURIComponent(userId)}`);
+    return { unfollowed: true, user_id: userId };
+  },
+  async "cai.follow.03.status"(input, context, client) {
+    const userId = string(input, "user_id");
+    const status = record(await request(client, context, "GET", "user", `/follows/${encodeURIComponent(userId)}/status`));
+    return { user_id: userId, ...status };
+  },
+  async "cai.follow.04.requests"(input, context, client) {
+    return rows(await request(client, context, "GET", "user", "/follows/me/requests", { query: pageQuery(input) }));
+  },
+  async "cai.follow.05.requests_sent"(input, context, client) {
+    return rows(await request(client, context, "GET", "user", "/follows/me/requests/sent", { query: pageQuery(input) }));
+  },
+  async "cai.follow.06.accept"(input, context, client) {
+    return request(client, context, "POST", "user", `/follows/me/requests/${encodeURIComponent(string(input, "follower_id"))}/accept`);
+  },
+  async "cai.follow.07.reject"(input, context, client) {
+    const followerId = string(input, "follower_id");
+    await request(client, context, "POST", "user", `/follows/me/requests/${encodeURIComponent(followerId)}/reject`);
+    return { rejected: true, follower_id: followerId };
+  },
+  async "cai.follow.08.follower_remove"(input, context, client) {
+    const followerId = string(input, "follower_id");
+    await request(client, context, "DELETE", "user", `/follows/me/followers/${encodeURIComponent(followerId)}`);
+    return { removed: true, follower_id: followerId };
+  },
+  async "cai.follow.09.followers"(input, context, client) {
+    const path = `/follows/${encodeURIComponent(string(input, "user_id"))}/followers`;
+    return rows(await request(client, context, "GET", "user", path, { query: pageQuery(input) }));
+  },
+  async "cai.follow.10.following"(input, context, client) {
+    const path = `/follows/${encodeURIComponent(string(input, "user_id"))}/following`;
+    return rows(await request(client, context, "GET", "user", path, { query: pageQuery(input) }));
+  },
+  // The inbox is never filtered by club: entries without a club (club_id null) come along.
+  async "cai.notification.01.inbox"(input, context, client) {
+    const data = record(input);
+    const query: Record<string, string> = {};
+    if (data.unread_only === true) query.unread = "1";
+    if (typeof data.limit === "number") query.limit = String(data.limit);
+    return rows(await request(client, context, "GET", "notify", "/notifications/inbox", { query }));
+  },
 };
+
+/** limit/offset of a follow list, only when given (the user-service defaults to 50 and 0). */
+function pageQuery(input: JsonValue): Record<string, string> {
+  const data = record(input);
+  const query: Record<string, string> = {};
+  if (typeof data.limit === "number") query.limit = String(data.limit);
+  if (typeof data.offset === "number") query.offset = String(data.offset);
+  return query;
+}
 
 /** The signed-in person; profile actions never act on anyone else. */
 function signedInUser(context: RequestContext): string {
