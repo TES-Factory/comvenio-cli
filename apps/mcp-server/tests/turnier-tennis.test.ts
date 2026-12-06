@@ -136,3 +136,10 @@ describe("tennis-core v1: standings and summary keep the tennis fields", () => {
     expect(summary).toMatchObject({ matches: 17, matches_confirmed: 3, matches_disputed: 1, placements: 0 });
   });
 });
+
+describe("tennis-core v2: an entry without kind", () => {
+  test("the CLI sends no kind, the service takes the kind of the competition", () => {
+    const parsed = K9_ACTION_SCHEMAS["cai.turnier.04.entries"].input.parse({ club_id, operation: "add", tournament_id: T, entries: [{ name: "Anna" }] }) as { entries: Record<string, unknown>[] };
+    expect(parsed.entries[0]?.kind).toBeUndefined();
+  });
+});
