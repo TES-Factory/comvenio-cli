@@ -305,7 +305,7 @@ function digest(value: JsonValue): string {
 // redirect, so a 307/308 never carries it to a target where that promise does not hold
 // (review d3ed9f2a, 2). Any other request flagged so still counts as a write.
 // The target is service and path: the finance service and the club the call is bound to (7b1dcac0, 2).
-const FREE_PREVIEW_PATH = /^\/clubs\/([0-9a-f-]{36})\/tax-profiles\/\d{4}\/recalculate$/iu;
+const FREE_PREVIEW_PATH = /^\/clubs\/([0-9A-Fa-f-]{36})\/tax-profiles\/\d{4}\/recalculate$/u;
 export function writesNothing(request: Parameters<ComvenioApiClient["request"]>[0]): boolean {
   const club = FREE_PREVIEW_PATH.exec(request.path)?.[1];
   return request.writes_nothing === true && request.method === "POST" && request.redirect === "manual"
