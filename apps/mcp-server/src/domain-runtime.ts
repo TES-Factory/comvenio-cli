@@ -300,6 +300,17 @@ function digest(value: JsonValue): string {
   return createHash("sha256").update(canonical(withoutConfirmation(value))).digest("hex");
 }
 
+// The only request the connector trusts to write nothing although it is no GET: the service's own
+// preview of the recalculation (steuerprofil v2 § 3.6), with exactly its body and following no
+// redirect, so a 307/308 never carries it to a target where that promise does not hold
+// (review d3ed9f2a, 2). Any other request flagged so still counts as a write.
+const FREE_PREVIEW_PATH = /^\/clubs\/[0-9a-f-]{36}\/tax-profiles\/\d{4}\/recalculate$/u;
+function writesNothing(request: Parameters<ComvenioApiClient["request"]>[0]): boolean {
+  return request.writes_nothing === true && request.method === "POST" && request.redirect === "manual"
+    && request.query === undefined && FREE_PREVIEW_PATH.test(request.path)
+    && request.body !== undefined && canonical(request.body) === canonical({ preview: true });
+}
+
 /** Connector reason: the write ran, its result was not kept (sentence in PUBLIC_REASON_SENTENCES). */
 const WRITE_RESULT_NOT_STORED = "write_result_not_stored";
 /** Connector reason: an earlier write step of the action succeeded, a later one failed. */
@@ -331,7 +342,7 @@ class DomainWriteCoordinator {
       timeout_ms: client.timeout_ms,
       async request<T extends JsonValue>(request: Parameters<ComvenioApiClient["request"]>[0]): Promise<T> {
         const value = await client.request<T>(request);
-        if (request.method !== "GET" && request.writes_nothing !== true) {
+        if (request.method !== "GET" && !writesNothing(request)) {
           const call = calls.getStore();
           if (call) call.phase.write_step_succeeded = true;
         }
@@ -761,7 +772,7 @@ export function impactFor(
 /** The exact count a domain preview brings (a non-negative integer), else null. */
 function affectedCount(preview: Record<string, unknown>): number | null {
   const value = preview.affected_count;
-  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 1_000_000 ? value : null;
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
 /** The first id of the operation's path ({protocol_id} …) that the input carries, else null. */
@@ -1799,6 +1810,7 @@ export function registerFullDomainRuntime(input: {
         securitySchemes: structuredClone(securitySchemes),
       },
     }, async (arguments_) => {
+      const phase: DomainCallPhase = { write_dispatched: false };
       try {
         const parsed = ACTION_CONFIRM_INPUT_SCHEMA.parse(arguments_);
         const pending = await domainConfirmationRouter.consume({
@@ -1848,6 +1860,7 @@ export function registerFullDomainRuntime(input: {
             preview_id: parsed.preview_id,
             confirmation_token: parsed.confirmation_token,
           },
+          phase,
         });
         if (confirmationPreview(result)) {
           throw createConnectorError({
@@ -1859,8 +1872,10 @@ export function registerFullDomainRuntime(input: {
         }
         return toMcpResult(input.context, result);
       } catch (error) {
-        // action_confirm always carries out a critical write.
-        return executionError(input.context, input.public_origin, error, "write");
+        // The reached phase decides, as in action_call: a confirmation that failed before it
+        // handed the write to the write coordinator (the renewed preview, the binding check)
+        // wrote nothing (review d3ed9f2a, 4). From the coordinator on it may have written.
+        return executionError(input.context, input.public_origin, error, phase.write_dispatched ? "write" : "read");
       }
     });
   }
