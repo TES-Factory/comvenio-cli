@@ -210,7 +210,14 @@ comvenio finance position-create --year 2026 --name "Summer party" --category Ev
 comvenio finance entry-create <position-id> --description "Beverages" --expense 4550 --date 2026-07-01
 comvenio finance entry-approve <entry-id> --notes "Receipt on file"
 comvenio finance summary --year 2026 --department <department-id>
+comvenio finance pruefung --year 2025 --kennzeichnen --notes "Cash audit" --idempotency-key <uuid>
 ```
+
+`--idempotency-key <uuid>` pins one write step: whoever repeats the same call with the same key
+gets the first result for 24 hours instead of a second effect. `finance run`, the short commands
+(such as `entry-create`, `beleg-buchen`) and `finance pruefung --kennzeichnen` take the key.
+`pair`, `unpair`, `key-status`, `belege` and `pruefung` without `--kennzeichnen` refuse it before
+anything is sent.
 
 ## Concepts and how they connect
 
