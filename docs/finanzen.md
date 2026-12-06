@@ -168,7 +168,7 @@ eigenes Profil übernimmt das letzte frühere.
    `tax_profile_vat_id_invalid`). Ein Verzichtsjahr vor 1900 ebenso (`tax_profile_opt_out_invalid`).
    Lässt sich das gespeicherte Profil des Jahres vor dem Schreiben nicht lesen oder nicht übernehmen,
    schreibt `set` nichts und endet mit `CONFLICT` (`tax_profile_read_failed` bzw.
-   `tax_profile_stored_invalid`). Hat der Dienst geschrieben, die Antwort aber nicht lesbar
+   `tax_profile_stored_invalid`); die Meldung sagt dazu „Es wurde nichts geschrieben.“ Hat der Dienst geschrieben, die Antwort aber nicht lesbar
    geliefert, meldet `set` ein unbekanntes Ergebnis; derselbe Aufruf schreibt dann nicht noch
    einmal. Erst `show` aufrufen, dann entscheiden.
 4. Umsatzsteuer nachrechnen: `comvenio finance run tax-profile recalculate --input '{"year": 2026}'`
