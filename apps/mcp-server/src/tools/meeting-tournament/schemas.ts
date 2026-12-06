@@ -256,6 +256,8 @@ const oSeries = {
 const oRow = z.object({
   entry_id: uuid, name: oStr, start_no: oInt, status: oStr, points: oInt, wins: oInt, points_against: oInt, matches: oInt, matches_won: oInt,
   byes: oInt, diff: oInt, rank: oInt, rank_shared: z.boolean(), note: oStr,
+  // Tennis (tennis-core v1): shared places run from rank to rank_to; before the end how far an entry came.
+  rank_to: oInt, prize: oInt.nullable(), competition_id: uuid, reached_round: oInt, out: z.boolean(),
   per_round: z.array(z.object({ round: oInt.nullable(), points: oInt, wins: oInt }).strip()).max(20),
 }).partial().strip();
 const tcontract = (output: Record<string, z.ZodType>, input: z.ZodType): K9ActionSchemaContract => ({ input, output: z.object({ ...output, ...oPreview }).partial().strip() });
@@ -286,6 +288,8 @@ const turnierOutputs = {
     tournament: oTournamentObject, entries: oInt, rounds_done: oInt, rounds_planned: oInt, games_total: oInt, games_confirmed: oInt, byes: oInt,
     repeat_pairings: oInt, best_match_points: z.object({ points: oInt, name: oStr.nullable() }).partial().strip().nullable(), podium: z.array(oPodium).max(50),
     shared_ranks: z.array(oInt).max(500), prize_pool: oInt.nullable(), prizes_paid: oInt.nullable(), entry_fee_total: oInt.nullable(),
+    // Tennis summary (tennis-core v1).
+    matches: oInt, matches_confirmed: oInt, matches_disputed: oInt, placements: oInt,
   },
   "cai.turnier.10.scoresheet": { ...oSheet, scoresheets: z.array(oSheetObject).max(20) },
   "cai.turnier.11.registration": {

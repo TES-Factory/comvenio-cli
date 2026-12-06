@@ -125,3 +125,14 @@ describe("tennis-core v2: single registration, account link, limits, placement m
     expect(shown.play_off).toHaveLength(1);
   });
 });
+
+describe("tennis-core v1: standings and summary keep the tennis fields", () => {
+  test("shared places, prize and progress pass; the summary counts matches", () => {
+    const evaluate = K9_ACTION_SCHEMAS["cai.turnier.09.evaluate"];
+    const shown = evaluate.output.parse({ rows: [{ entry_id: E, name: "S9", rank: 9, rank_to: 16, prize: null, competition_id: T }, { entry_id: M, reached_round: 2, out: true }] }) as { rows: Record<string, unknown>[] };
+    expect(shown.rows[0]).toMatchObject({ rank: 9, rank_to: 16, prize: null, competition_id: T });
+    expect(shown.rows[1]).toMatchObject({ reached_round: 2, out: true });
+    const summary = evaluate.output.parse({ tournament_id: T, status: "running", matches: 17, matches_confirmed: 3, matches_disputed: 1, placements: 0 }) as Record<string, unknown>;
+    expect(summary).toMatchObject({ matches: 17, matches_confirmed: 3, matches_disputed: 1, placements: 0 });
+  });
+});
