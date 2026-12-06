@@ -196,7 +196,7 @@ function setup(options: { snapshot?: CapabilitySnapshot } = {}) {
     tool_name: domainToolName,
   });
   const backendCalls: ComvenioApiRequest[] = [];
-  const transfers: Array<{ method: string; url: string }> = [];
+  const transfers: Array<{ method: string; url: string; redirect?: RequestInit["redirect"] }> = [];
   let presignFailure: Error | null = null;
   const client: ComvenioApiClient = {
     timeout_ms: 15000,
@@ -230,7 +230,7 @@ function setup(options: { snapshot?: CapabilitySnapshot } = {}) {
     tool_name: domainToolName,
     fetch: async (url, init) => {
       const target = String(url);
-      transfers.push({ method: init?.method ?? "GET", url: target });
+      transfers.push({ method: init?.method ?? "GET", url: target, redirect: init?.redirect });
       if (target.startsWith("https://quarantine.test/get/")) return new Response(fileBytes, { status: 200 });
       if (target === "https://s3.test/put/x") return new Response(null, { status: 200 });
       return new Response(null, { status: 404 });
@@ -425,6 +425,8 @@ describe("K15b executor cai.data.06.upload", () => {
     ]);
     expect(state.backendCalls[0]?.body).toMatchObject({ club_id: clubId, filename: secretFilename, expected_size: fileBytes.byteLength });
     expect(state.transfers.map((transfer) => transfer.method)).toEqual(["GET", "PUT"]);
+    // The bytes go to the signed address only (Gegenlesen 17f8052e, 1).
+    expect(state.transfers[1]!.redirect).toBe("manual");
     expect((await state.metadata.getFile(sourceFileId))?.state).toBe("consumed");
     // One actor for the run plus a fresh one before each side effect: consume, presign, PUT, finalize.
     expect(state.actorRequests).toHaveLength(5);
