@@ -2810,7 +2810,7 @@
     },
     {
       "tool_name": "cv_meeting_03_agenda_list_show_create_update_delete_reo_81fa0e6b",
-      "prompt": "Prüfe „Comvenio: Sitzungen – agenda list show create update delete reorder start complete skip approve“ mit synthetischen Daten im ausgewählten Testverein.",
+      "prompt": "Prüfe „Comvenio: Sitzungen – agenda list show create update delete reorder start complete skip approve next“ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",

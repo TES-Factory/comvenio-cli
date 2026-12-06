@@ -126,12 +126,28 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
   --idempotency-key <schlüssel> --json
 ```
 
+„Weiter“ in einem Schritt: `next` beendet den laufenden Tagesordnungspunkt und startet den nächsten.
+`expected_current_item_id` nennt den Punkt, den du als laufend siehst (`null`, wenn noch keiner läuft).
+Hat ihn inzwischen jemand gewechselt, kommt `CONFLICT` mit „Der TOP wurde inzwischen schon gewechselt.
+Bitte die Seite prüfen.“ Wahlweise legt `close_status` (`closed`, `ongoing`, `monitoring`) den Stand des
+beendeten Punkts fest, `next_item_id` das Ziel. Startet `start` einen Punkt, während ein anderer läuft,
+wird der laufende zuerst beendet.
+
+```bash
+comvenio action call cai.meeting.03.agenda_list_show_create_update_delete_reorder_start_complete_skip_appr \
+  --input '{"operation":"next","protocol_id":"<protocol-id>","expected_current_item_id":"<top-id>"}' --json
+```
+
 ### Notizen
 
 1. Notizen eines Tagesordnungspunkts (`list`) oder eines gesamten Protokolls (`list_protocol`)
    auflisten — unkritisch.
 2. Notiz mit Protokoll, Tagesordnungspunkt, Inhalt und Notiztyp anlegen (`create`, unkritisch); ändern
-   (`update`, unkritisch) oder löschen (`delete`, kritisch).
+   (`update`, unkritisch) oder löschen (`delete`, kritisch). `participant_id` in `note` nennt den Sprecher,
+   jede teilnehmende Person des Protokolls. Fremde Notizen ändert nur, wer Tagesordnungspunkte verwalten
+   darf.
+3. Eine Sitzung nachtragen: Protokoll mit `"is_retroactive": true` anlegen, wenn der Termin schon begonnen
+   hat. Erfasst wird dann wie live.
 
 ```bash
 comvenio action call cai.meeting.04.note_list_list_protocol_create_update_delete \
@@ -379,7 +395,7 @@ Web-App-Führung folgt, sobald UI-Spezifikationen mit Code-Ankern vorliegen.
 
 - `cai.meeting.01.series_list_show_create_update_delete` — list, show, create, update, delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `meeting.read`, `meeting.write`
 - `cai.meeting.02.protocol_list_show_create_update_delete_advance_revert_updates_validat` — list, show, create, update, delete, advance, revert, updates, validation, publish (lesen, ändern, ändern mit Bestätigung) · Scopes: `meeting.read`, `meeting.write`
-- `cai.meeting.03.agenda_list_show_create_update_delete_reorder_start_complete_skip_appr` — list, show, create, update, delete, reorder, start, complete, skip, approve (lesen, ändern mit Bestätigung) · Scopes: `meeting.read`, `meeting.write`
+- `cai.meeting.03.agenda_list_show_create_update_delete_reorder_start_complete_skip_appr` — list, show, create, update, delete, reorder, start, complete, skip, approve, next (lesen, ändern mit Bestätigung) · Scopes: `meeting.read`, `meeting.write`
 - `cai.meeting.04.note_list_list_protocol_create_update_delete` — list, list_protocol, create, update, delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `meeting.read`, `meeting.write`
 - `cai.meeting.05.participant_list_add_update_remove_validate_unvalidate` — list, add, update, remove, validate, unvalidate (lesen, ändern, ändern mit Bestätigung) · Scopes: `meeting.read`, `meeting.write`
 - `cai.meeting.06.decision_create_agenda_update_cancel_option_add_options_add_promote` — create, agenda, update, cancel, option_add, options_add, promote (ändern mit Bestätigung, lesen) · Scopes: `meeting.write`, `meeting.read`
