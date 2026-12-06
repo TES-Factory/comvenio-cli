@@ -16,7 +16,7 @@ import {
 import type { ProviderId, UUID } from "@comvenio/connector-contracts";
 
 import { StatelessTransportContextFactory } from "./context.ts";
-import { timingsOf } from "./request-timing.ts";
+import { takeRequestTimings, timingsOf } from "./request-timing.ts";
 import { jsonRpcErrorBody, runtimeError, toHttpError } from "./errors.ts";
 import { HealthReadinessProbe } from "./health.ts";
 import { createSafeTelemetryRecord } from "./telemetry.ts";
@@ -495,6 +495,7 @@ export class McpHttpServer {
       response.setHeader(
         "server-timing",
         [`ctx;dur=${factoryStarted - contextStarted}`, `factory;dur=${Date.now() - factoryStarted}`,
+          ...takeRequestTimings(context.request.request_id).map(([name, ms]) => `${name};dur=${ms}`),
           ...timingsOf(context).map(([name, ms]) => `${name};dur=${ms}`)].join(", "),
       );
       transport = new StreamableHTTPServerTransport({
