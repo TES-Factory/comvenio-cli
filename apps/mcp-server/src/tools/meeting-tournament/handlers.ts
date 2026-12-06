@@ -364,7 +364,7 @@ simple(t13, "create", "tournament", "POST", v2("/tournaments/", "tournament_id",
 simple(t13, "update", "tournament", "PATCH", v2("/competitions/", "competition_id"), { query: clubQuery, body: nested("changes") });
 simple(t13, "delete", "tournament", "DELETE", v2("/competitions/", "competition_id"), { query: clubQuery, deleted_id: "competition_id" });
 // Tennis core (tennis-core v1).
-const matchBody = pick(["type", "winner", "sets", "retired_at"]);
+const matchBody = pick(["type", "winner", "sets", "retired_at", "goals", "extra_time", "penalties"]);
 const compQuery = (i: JsonObject) => query(i, ["club_id", "competition_id"]);
 const t14 = turnier(14, "tennis_draw");
 simple(t14, "seeds_list", "tournament", "GET", v2("/tournaments/", "tournament_id", "/seeds"), { query: compQuery });
@@ -375,7 +375,7 @@ simple(t14, "bracket", "tournament", "GET", v2("/tournaments/", "tournament_id",
 const t15 = turnier(15, "matches");
 simple(t15, "list", "tournament", "GET", v2("/tournaments/", "tournament_id", "/matches"), { query: (i) => query(i, ["club_id", "competition_id", "bracket", "phase", "group", "round"]) });
 simple(t15, "groups", "tournament", "GET", v2("/tournaments/", "tournament_id", "/groups"), { query: compQuery });
-simple(t15, "set", "tournament", "PUT", v2("/matches/", "match_id", "/result"), { query: clubQuery, body: pick(["type", "winner", "sets", "retired_at", "confirm"]) });
+simple(t15, "set", "tournament", "PUT", v2("/matches/", "match_id", "/result"), { query: clubQuery, body: pick(["type", "winner", "sets", "retired_at", "goals", "extra_time", "penalties", "confirm"]) });
 simple(t15, "confirm", "tournament", "POST", v2("/matches/", "match_id", "/confirm"), { query: clubQuery });
 simple(t15, "patch", "tournament", "PATCH", v2("/matches/", "match_id"), { query: clubQuery, body: nested("changes") });
 // Players: no club query, the service checks the side of this match.

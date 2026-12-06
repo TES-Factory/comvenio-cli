@@ -954,6 +954,48 @@
       }
     },
     {
+      "id": "fussball-turnier",
+      "kategorie": "thema",
+      "title": {
+        "de": "Fußball-Turnier (Liga, Gruppen, K.-o.)",
+        "en": "Football tournament (league, groups, knockout)"
+      },
+      "stichwoerter": {
+        "de": [
+          "fußball",
+          "fussball",
+          "turnier",
+          "liga",
+          "gruppe",
+          "k.-o.",
+          "elfmeterschießen",
+          "verlängerung",
+          "tore",
+          "tabelle",
+          "sportfest"
+        ],
+        "en": [
+          "football",
+          "soccer",
+          "tournament",
+          "league",
+          "group",
+          "knockout",
+          "penalties",
+          "extra time",
+          "goals",
+          "table"
+        ]
+      },
+      "domaenen": [
+        "tournament"
+      ],
+      "pfad": {
+        "de": "docs/fussball-turnier.md",
+        "en": "docs/en/fussball-turnier.md"
+      }
+    },
+    {
       "id": "homepage",
       "kategorie": "thema",
       "title": {
