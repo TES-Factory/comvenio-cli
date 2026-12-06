@@ -164,7 +164,7 @@ eigenes Profil übernimmt das letzte frühere.
    Wer sie übernehmen will, schreibt sie in die Datei, und zwar aus den Originalunterlagen
    (Bescheid des Finanzamts, Bestätigung des Bundeszentralamts für Steuern), nicht aus der
    Anzeige: Die Antwort zeigt nur gekürzte Werte. Einen Wert in dieser gekürzten Form
-   (`...` am Anfang) und einen leeren Wert lehnt `set` ab (`tax_profile_tax_number_invalid`,
+   (`...` am Anfang, auch nach Leerzeichen) und einen leeren Wert lehnt `set` ab (`tax_profile_tax_number_invalid`,
    `tax_profile_vat_id_invalid`). Ein Verzichtsjahr vor 1900 ebenso (`tax_profile_opt_out_invalid`).
 4. Umsatzsteuer nachrechnen: `comvenio finance run tax-profile recalculate --input '{"year": 2026}'`
    (Operation `recalculate`). `set` rechnet nicht von selbst nach; seine Antwort trägt dann die
@@ -182,7 +182,8 @@ eigenes Profil übernimmt das letzte frühere.
 5. Steuerwerte ansehen: `comvenio finance run tax-values list --input '{"on": "2026-07-01"}'`
    (Action: `cai.finance.43.tax_values`): Steuersätze, Grenzen und Pauschalen mit Gültigkeit und
    Rechtsquelle, die am Tag gelten; ohne `on` alle Zeilen. Die Werte sind Gesetz, keine Daten des
-   Vereins: Es genügt die Anmeldung, ohne Finanzrecht und ohne Entsperren der Finanzdaten.
+   Vereins: Du brauchst eine Anmeldung mit Verein (`comvenio login`), aber kein Finanzrecht, und
+   die Finanzdaten werden dafür nicht entsperrt.
 
 Die Werte des Profils:
 
