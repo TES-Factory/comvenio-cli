@@ -273,7 +273,7 @@ const oRow = z.object({
   // Tennis (tennis-core v1): shared places run from rank to rank_to; before the end how far an entry came.
   rank_to: oInt, prize: oInt.nullable(), competition_id: uuid, reached_round: oInt, out: z.boolean(),
   // Tennis groups (tennis-core v3): the table of a group before the end, the group with per_group.
-  group: oStr, group_complete: z.boolean(), played: oInt, losses: oInt, sets_won: oInt, sets_lost: oInt, games_won: oInt, games_lost: oInt,
+  group: oStr, complete: z.boolean(), played: oInt, losses: oInt, sets_won: oInt, sets_lost: oInt, games_won: oInt, games_lost: oInt,
   per_round: z.array(z.object({ round: oInt.nullable(), points: oInt, wins: oInt }).strip()).max(20),
 }).partial().strip();
 const tcontract = (output: Record<string, z.ZodType>, input: z.ZodType): K9ActionSchemaContract => ({ input, output: z.object({ ...output, ...oPreview }).partial().strip() });
