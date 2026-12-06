@@ -217,6 +217,14 @@ Bestätigung möglich; alles, was ändert, ist kritisch und läuft über Vorscha
    mit `limit`, `offset`), offene Klärungen auflisten (`cai.teams.28.clarification_list`) und entscheiden
    (`cai.teams.29.clarification_resolve` mit `resolution`, etwa
    `{"type":"POSSIBLE_DUPLICATE","action":"KEEP_EXISTING"}`).
+   Kopien aus der Zeit vor dem UID-Umzug (ein Abo legte je Lauf jedes Spiel neu an): Vorschau mit
+   `cai.teams.33.sync_duplicates` (je Spiel bleibt der zuletzt gelieferte Termin; Zahlen `remove_count`,
+   `remove_cancelled_count`, `skipped_count`, `ambiguous_fixtures`, dazu bis zu 20 Beispiele). Bereinigen
+   mit `cai.teams.34.sync_duplicates_cleanup` (nur `subscription_id`, mit Bestätigung): die Action holt
+   die Vorschau und entfernt genau diese Menge (weich gelöscht). Vom Verein bearbeitete Kopien und
+   Kopien mit Einladungen, Anmeldungen oder anderen verknüpften Daten bleiben (`skipped`). Ist nichts
+   mehr zu entfernen, meldet sie `already_clean: true`. Hat sich die Menge inzwischen geändert, kommt
+   `CONFLICT` mit Grund `DUPLICATES_CHANGED`; läuft gerade ein Abgleich, `CALENDAR_SYNC_ALREADY_RUNNING`.
 7. Mannschaftstermine auflisten (`cai.teams.30.termin_list`) und anlegen (`cai.teams.31.termin_create`,
    `kind` `MATCH`, `TRAINING`, `EXCURSION`, `OTHER`, dazu `start_time`; ein Spiel braucht `opponent`;
    Wiederholung über `repeat` mit Wochentagen). Einen von Hand angelegten Termin ändern
@@ -373,6 +381,8 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
 - `cai.teams.30.termin_list` — termin list (lesen) · Scopes: `club.read`
 - `cai.teams.31.termin_create` — termin create (ändern mit Bestätigung) · Scopes: `club.write`
 - `cai.teams.32.termin_update` — termin update (ändern mit Bestätigung) · Scopes: `club.write`
+- `cai.teams.33.sync_duplicates` — sync duplicates (lesen) · Scopes: `club.read`
+- `cai.teams.34.sync_duplicates_cleanup` — sync duplicates remove (ändern mit Bestätigung) · Scopes: `admin.write`
 - Felder und Werte: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"team"}'` (`club_id` setzt die Anmeldung — nie in `--input`)
 <!-- /gen:docs -->
 

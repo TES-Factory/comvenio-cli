@@ -1,6 +1,7 @@
-import type {
-  JsonValue,
-  RequestContext,
+import {
+  isConnectorError,
+  type JsonValue,
+  type RequestContext,
 } from "@comvenio/connector-contracts";
 import type {
   ComvenioApiClient,
@@ -77,6 +78,48 @@ async function mutableRole(
     throw new Error("Geschützte Rollen dürfen nicht verändert werden.");
   }
   return role;
+}
+
+// Contract calendar-sync-duplicates v1 §2: the counts the cleanup shows and the
+// fingerprint (sha256 hex over the event ids to remove) it sends back.
+const DUPLICATE_COUNTS = [
+  "fixtures", "keep_count", "remove_count", "remove_cancelled_count", "skipped_count", "ambiguous_fixtures",
+] as const;
+const FINGERPRINT = /^[0-9a-f]{64}$/u;
+
+interface DuplicatePlan {
+  counts: Record<(typeof DUPLICATE_COUNTS)[number], number>;
+  fingerprint: string;
+}
+
+async function duplicatePlan(
+  client: ComvenioApiClient,
+  context: RequestContext,
+  subscriptionId: string,
+): Promise<DuplicatePlan> {
+  const answer = await request(client, context, "GET", "event", `/calendar-subscriptions/${subscriptionId}/duplicates`);
+  const invalid = () => new Error("Der Fachservice hat keine gültige Duplikat-Vorschau geliefert.");
+  if (answer === null || Array.isArray(answer) || typeof answer !== "object") throw invalid();
+  const counts = {} as DuplicatePlan["counts"];
+  for (const key of DUPLICATE_COUNTS) {
+    const value = answer[key];
+    if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) throw invalid();
+    counts[key] = value;
+  }
+  const fingerprint = answer.fingerprint;
+  if (typeof fingerprint !== "string" || !FINGERPRINT.test(fingerprint)) throw invalid();
+  return { counts, fingerprint };
+}
+
+function alreadyClean(subscriptionId: string, plan: DuplicatePlan): JsonValue {
+  return {
+    subscription_id: subscriptionId,
+    removed_count: 0,
+    skipped_count: plan.counts.skipped_count,
+    dismissed_clarifications: 0,
+    already_clean: true,
+    preview: plan.counts,
+  };
 }
 
 function rows(value: JsonValue): JsonValue[] {
@@ -573,6 +616,32 @@ const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
       `/team-seasons/${string(input, "team_season_id")}/termine/${string(input, "event_id")}`, {
         body: nested(input, "termin"),
       });
+  },
+  async "cai.teams.33.sync_duplicates"(input, context, client) {
+    return request(client, context, "GET", "event",
+      `/calendar-subscriptions/${string(input, "subscription_id")}/duplicates`);
+  },
+  async "cai.teams.34.sync_duplicates_cleanup"(input, context, client) {
+    const subscriptionId = string(input, "subscription_id");
+    const plan = await duplicatePlan(client, context, subscriptionId);
+    // Nothing to remove: the service would answer 409 DUPLICATES_CHANGED to an empty set.
+    if (plan.counts.remove_count === 0) return alreadyClean(subscriptionId, plan);
+    try {
+      const result = record(await request(client, context, "POST", "event",
+        `/calendar-subscriptions/${subscriptionId}/duplicates/cleanup`, {
+          body: { fingerprint: plan.fingerprint },
+        }));
+      return { ...result, already_clean: false, preview: plan.counts };
+    } catch (error) {
+      // Contract v1 §3: a second cleanup finds nothing and answers DUPLICATES_CHANGED.
+      // Only a fresh preview with nothing left counts as already cleaned; any other
+      // change of the set passes through, so the caller looks at the new preview.
+      if (isConnectorError(error) && error.code === "CONFLICT" && error.detail === "DUPLICATES_CHANGED") {
+        const fresh = await duplicatePlan(client, context, subscriptionId);
+        if (fresh.counts.remove_count === 0) return alreadyClean(subscriptionId, fresh);
+      }
+      throw error;
+    }
   },
 
   async "cai.role.01.list"(input, context, client) {
