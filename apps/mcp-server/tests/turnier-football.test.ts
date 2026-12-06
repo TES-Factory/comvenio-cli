@@ -44,6 +44,12 @@ describe("fussball-core v1", () => {
     expect((evaluate.output.parse({ rows: [{ entry_id: M, rank: 1, points: 7, wins: 2, draws: 1, goals_for: 6, goals_against: 2 }] }) as { rows: Record<string, unknown>[] }).rows[0]).toMatchObject({ goals_for: 6, goals_against: 2 });
   });
 
+  test("group tables keep draws, goals and points", () => {
+    const row = { rank: 1, entry_id: M, name: "FC", played: 4, wins: 3, draws: 1, losses: 0, goals_for: 7, goals_against: 4, points: 10 };
+    const shown = matches.output.parse({ tournament_id: T, complete: true, groups: [{ name: "A", table: [row] }] }) as { groups: { table: Record<string, unknown>[] }[] };
+    expect(shown.groups[0]!.table[0]).toEqual(row);
+  });
+
   test("result sentences", () => {
     const reason = (detail: string) => (publicToolError(context, "https://mcp.comvenio.app",
       createConnectorError({ code: "VALIDATION_FAILED", message: "intern", request_id: T, retryable: false, detail }), "write").structuredContent as { detail?: string }).detail ?? null;
