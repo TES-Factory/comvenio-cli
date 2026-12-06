@@ -65,8 +65,20 @@ The setting `draw` decides how each round is drawn:
 1. Create a sheet for a match: `cai.turnier.10.scoresheet` with `operation: create` and `game_id`.
 2. Enter every hand: `operation: entry` with `side` (`home`/`away`) and `points`. Penalties use
    `kind: penalty`, mistakes `kind: correction` (for example `points: -2`).
-3. From `tense_at` the sheet shows "tense"; an entry beyond the target is refused as overbidding.
-4. When all games of the match are decided, the result is entered and the leaders confirm it.
+3. From `tense_at` the sheet shows "tense". A hand counts at most what the bidding side still
+   needs; a higher value is refused.
+4. Report a rule break with `kind: violation`, `rule` and `side` = the side that broke the rule.
+   What is booked follows the tournament settings (fixed once it runs):
+   - `rule: tense_bid` (a tense side bid): `tense_bid_rule` `game_lost` (default; the opponent gets
+     the hand, `points` = value played for) or `penalty` (the opponent gets `penalty_tense` points;
+     `tense_penalty_hand` says whether the hand is still played: `played` or `void`).
+   - `rule: overbid` (`points` = value bid): `overbid_rule` `reject` (default; no violation, the
+     sheet only takes the need), `game_lost` (the opponent gets the value bid, or with
+     `overbid_game_value: before_bid` the value before the bid, `value_before`) or `penalty`
+     (the opponent gets `penalty_rule_break` points).
+
+   The answer shows under `violation` what was booked.
+5. When all games of the match are decided, the result is entered and the leaders confirm it.
 
 A sheet without `game_id` is a free game, for example at the regulars' table.
 

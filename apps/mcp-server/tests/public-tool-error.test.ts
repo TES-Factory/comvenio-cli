@@ -255,7 +255,13 @@ describe("connector customer errors (01-fehlermodell)", () => {
     expect(reason("CONFLICT", "round_not_complete (round: 2, open_games: 3)")).toBe("Durchgang 2: noch 3 Begegnungen ohne bestätigtes Ergebnis.");
     expect(reason("VALIDATION_FAILED", "result_invalid (games_per_match: 4, t2_reason: wins_sum)")).toBe("Die Siege beider Teams müssen zusammen 4 ergeben.");
     expect(reason("VALIDATION_FAILED", "result_invalid (wins: 3, min_points: 45, max_points: 59, t2_reason: points_range)")).toBe("Mit 3 Siegen sind 45 bis 59 Punkte möglich.");
-    expect(reason("VALIDATION_FAILED", "raise_exceeds_target (needed: 2)")).toBe("Überreizt: Es fehlen nur noch 2 Punkte. Für den Gegner als Strafe (kind: penalty) buchen.");
+    expect(reason("VALIDATION_FAILED", "raise_exceeds_target (needed: 2)")).toBe("Ein Spiel zählt hier höchstens 2 Punkte. Wurde am Tisch überreizt, als Regelverstoß eintragen (kind: violation, rule: overbid); die Folge legt das Turnier fest.");
+    // watten-penalty-rules v1
+    expect(reason("VALIDATION_FAILED", "rule_not_active (rule: overbid)")).toBe("Dieses Turnier straft Überreizen nicht; das Spiel mit höchstens dem Bedarf eintragen.");
+    expect(reason("VALIDATION_FAILED", "violation_not_applicable (t2_reason: not_tense)")).toBe("Die Seite ist nicht gespannt; gespannt geboten liegt nicht vor.");
+    expect(reason("VALIDATION_FAILED", "violation_not_applicable (t2_reason: not_overbid)")).toBe("Die Seite braucht so viele Punkte noch; das ist kein Überreizen.");
+    expect(reason("VALIDATION_FAILED", "score_entry_invalid (t2_reason: rule)")).toBe("Die Regel (rule) gehört nur zu einem Regelverstoß (kind: violation) und ist dort Pflicht.");
+    expect(reason("CONFLICT", "settings_locked (t2_status: running, t2_setting: tense_bid_rule)")).toBe("Die Einstellung tense_bid_rule lässt sich im Status „läuft“ nicht mehr ändern.");
     expect(reason("CONFLICT", "tournament_status_invalid (t2_status: draft)")).toBe("Im Status „Entwurf“ ist das nicht möglich. Zuerst die Anmeldung öffnen (operation: open).");
     expect(reason("VALIDATION_FAILED", "result_invalid (wins: 2, min_points: 30, max_points: 30, t2_reason: points_range)")).toBe("Mit 2 Siegen sind genau 30 Punkte möglich.");
     expect(reason("CONFLICT", "settings_locked (t2_status: running, t2_setting: games_per_match)")).toBe("Die Einstellung games_per_match lässt sich im Status „läuft“ nicht mehr ändern.");
