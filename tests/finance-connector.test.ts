@@ -210,6 +210,30 @@ describe("comvenio finance run tax-profile --department", () => {
   });
 });
 
+// Gegenlesen eb0c91a9, finding 2: --idempotency-key only where a write takes it, refused
+// before the sign-in elsewhere.
+describe("comvenio finance --idempotency-key where nothing takes it", () => {
+  const key = "77777777-7777-4777-8777-777777777777";
+  test("pair, unpair, key-status, belege and pruefung without --kennzeichnen refuse it", async () => {
+    const { cac } = await import("cac");
+    const { registerFinanceCommands } = await import("../src/commands/finance.ts");
+    for (const args of [["pair"], ["unpair"], ["key-status"], ["belege"], ["pruefung", "--year", "2025"]]) {
+      const cli = cac("comvenio");
+      registerFinanceCommands(cli);
+      cli.parse(["bun", "comvenio", "finance", ...args, "--idempotency-key", key], { run: false });
+      await expect(Promise.resolve().then(() => cli.runMatchedCommand())).rejects.toThrow("--idempotency-key gilt nicht");
+    }
+  });
+
+  test("the check lets the commands through that take it", async () => {
+    const { assertKeyOptionTaken } = await import("../src/commands/finance-connector.ts");
+    expect(() => assertKeyOptionTaken("pruefung", { idempotencyKey: key, kennzeichnen: true })).not.toThrow();
+    expect(() => assertKeyOptionTaken("run", { idempotencyKey: key })).not.toThrow();
+    expect(() => assertKeyOptionTaken("entry-create", { idempotencyKey: key })).not.toThrow();
+    expect(() => assertKeyOptionTaken("pair", {})).not.toThrow();
+  });
+});
+
 // Second reading 6086287a, findings 3 and 6: the tax profile through `finance run`.
 describe("finance run tax-profile: Bestätigung und Abteilung", () => {
   const token = "t".repeat(43);
