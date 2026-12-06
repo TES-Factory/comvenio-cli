@@ -573,21 +573,25 @@
       "id": "fehler/permission-denied",
       "kategorie": "fehler",
       "title": {
-        "de": "PERMISSION_DENIED — Dir fehlt im Verein das Recht für diese Aktion.",
-        "en": "PERMISSION_DENIED — You lack the club permission for this action."
+        "de": "PERMISSION_DENIED — Dir fehlt das Recht für diese Aktion.",
+        "en": "PERMISSION_DENIED — You lack the permission for this action."
       },
       "stichwoerter": {
         "de": [
           "recht",
           "rolle",
           "verein",
-          "administrator"
+          "administrator",
+          "sitzung",
+          "protokoll"
         ],
         "en": [
           "permission",
           "role",
           "club",
-          "administrator"
+          "administrator",
+          "meeting",
+          "protocol"
         ]
       },
       "domaenen": [],
