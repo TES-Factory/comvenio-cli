@@ -816,15 +816,15 @@ const masked = z.string().regex(/^\.\.\.[\s\S]{0,4}$/u);
 // A timestamp, with or without offset, as the service writes it — never free text (fourth
 // reading 4). A pattern, not `format: date-time`: the exported schema must take the form
 // without offset too (fifth reading 4).
-// The pattern bounds month, day, hour, minute and second; the refinement adds the calendar
-// (no 31 February) for the local check (sixth reading 4).
-const TIMESTAMP_PATTERN = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,9})?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)?$/u;
-function realCalendarDay(value: string): boolean {
-  const [year, month, day] = value.slice(0, 10).split("-").map(Number) as [number, number, number];
-  const date = new Date(Date.UTC(year, month - 1, day));
-  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
-}
-const timestamp = z.string().regex(TIMESTAMP_PATTERN).refine(realCalendarDay);
+// The pattern bounds the calendar itself — the days of each month, 29 February only in a leap
+// year (divisible by 4; a century only when divisible by 400) — and hour, minute and second, so
+// the exported schema refuses the same values as the local check (review 1edc32a6, finding 5).
+const CALENDAR_DAY = "(?:\\d{4}-(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])"
+  + "|\\d{4}-(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)"
+  + "|\\d{4}-02-(?:0[1-9]|1\\d|2[0-8])"
+  + "|(?:\\d{2}(?:0[48]|[2468][048]|[13579][26])|(?:[02468][048]|[13579][26])00)-02-29)";
+const TIMESTAMP_PATTERN = new RegExp(`^${CALENDAR_DAY}T(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d{1,9})?)?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d)?$`, "u");
+const timestamp = z.string().regex(TIMESTAMP_PATTERN);
 const share = z.number().int().min(0).max(10_000);
 const TAX_PROFILE_READ = z.object({
   club_id: uuid, year: taxYear, legal_form: enumCode, nonprofit: z.boolean(), vat_regime: enumCode,
