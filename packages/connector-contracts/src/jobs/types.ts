@@ -33,7 +33,15 @@ export interface ProfileHeaderJobResult {
   size_bytes: number;
 }
 
-export type AsyncJobResult = DataShareFileJobResult | ClubFontJobResult | ProfileHeaderJobResult;
+/** Receipt the job stored and attached to a booking entry (cai.finance.41.receipt_upload). */
+export interface FinanceReceiptJobResult {
+  kind: "finance_receipt";
+  entry_id: UUID;
+  file_id: UUID;
+  size_bytes: number;
+}
+
+export type AsyncJobResult = DataShareFileJobResult | ClubFontJobResult | ProfileHeaderJobResult | FinanceReceiptJobResult;
 
 export interface AsyncJobHandle {
   job_id: UUID;

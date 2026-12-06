@@ -201,7 +201,7 @@ describe("K14: was der Dienst im Rumpf verlangt", () => {
     const finance = createK14ToolSet({ client: client(async () => null), write_safety: allowWrites });
     const ids = finance.listDefinitions().map((definition) => definition.action_id);
     // 19 aus K14, 16 aus dem vollständigen Finance Hub (hub.ts) — keine davon öffnet wieder.
-    expect(ids).toHaveLength(39); // +1 budget-organigramm-04 (cai.finance.36), +1 budget-saison-03 (cai.finance.37), +1 buchhaltung-13-04 (cai.finance.38), +1 bereich-als-sicht-04 (cai.finance.39), +1 Datenhoheit Stufe 2 (cai.finance.40)
+    expect(ids).toHaveLength(40); // +1 budget-organigramm-04 (cai.finance.36), +1 budget-saison-03 (cai.finance.37), +1 buchhaltung-13-04 (cai.finance.38), +1 bereich-als-sicht-04 (cai.finance.39), +1 Datenhoheit Stufe 2 (cai.finance.40), +1 Beleg-Upload (cai.finance.41)
     expect(ids.some((id) => id.includes("reopen"))).toBe(false);
   });
 
@@ -602,7 +602,9 @@ describe("K14: der Routenvertrag nennt die Vorpruefungen", () => {
       // budget-organigramm-04: Rubrik ändern/löschen und Aufteilen tragen nur eine nackte Kennung.
       "cai.finance.36.budget_organigram",
       // buchhaltung-13-04: das Detail trägt nur die nackte Kennung der Buchung.
-      "cai.finance.38.entry_detail"];
+      "cai.finance.38.entry_detail",
+      // Beleg-Upload: die Buchung wird vor dem Jobstart und im Job vor dem Verbrauch der Datei gelesen.
+      "cai.finance.41.receipt_upload"];
     for (const definition of finance.listDefinitions()) {
       const routen = Object.values(definition.operations).flatMap((operation) => operation.backend_routes);
       const hatPreflight = routen.some((route) => route.purpose === "preflight");

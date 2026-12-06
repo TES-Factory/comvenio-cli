@@ -59,7 +59,7 @@ export const UPLOAD_CREATE_REQUEST_SCHEMA = z.object({
   filename: safeFileName,
   mime_type: uploadMime,
   size_bytes: z.number().int().positive().max(MAX_CONNECTOR_FILE_SIZE_BYTES),
-  purpose: z.enum(["domain_import", "event_asset", "news_asset", "club_file"]),
+  purpose: z.enum(["domain_import", "event_asset", "news_asset", "club_file", "finance_receipt"]),
 }).strict();
 
 export const UPLOAD_HANDLE_SCHEMA = z.object({

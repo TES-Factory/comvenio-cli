@@ -1168,7 +1168,7 @@ export function fullDomainOperationContracts(): DomainOperationContract[] {
           // A declared job port is not evidence of an injected worker.
           dispatch_kind: usesJobPort ? "job_port" : hasHandler ? "direct_handler" : "missing",
           dispatch_source: usesJobPort
-            ? `apps/mcp-server/src/tools/${group.family}/${group.family === "sponsor-marketing" ? "tool-set" : "tool-sets"}.ts#job_starter.start`
+            ? `apps/mcp-server/src/tools/${group.family}/${["sponsor-marketing", "finance"].includes(group.family) ? "tool-set" : "tool-sets"}.ts#job_starter.start`
             : handler,
           publication_state: definition.publication_state,
           blocker: definition.blocker,
@@ -1363,6 +1363,7 @@ export function registerFullDomainRuntime(input: {
     client: input.client,
     write_safety: writeSafety,
     confirmation: financeConfirmation,
+    ...jobStarter,
   });
   groups.push({
     sets: [asToolSet(k14)],
