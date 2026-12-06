@@ -242,5 +242,7 @@ describe("tennis-core v5: schleiferl, turnier-rahmen v3: gender", () => {
     expect(reason("CONFLICT", "rounds_open (current: 2, rounds: 4)")).toBe("Es sind erst 2 von 4 Runden ausgelost; zuerst die nächste Runde (operation: next_round).");
     expect(reason("VALIDATION_FAILED", "entry_invalid (t2_reason: gender)")).toBe("Das Geschlecht ist f, m oder d (nur für Mixed, freiwillig).");
     expect(reason("VALIDATION_FAILED", "settings_invalid (t2_setting: schleiferl.courts)")).toBe("Die Einstellung schleiferl.courts ist ungültig.");
+    expect(reason("CONFLICT", "dispute_not_allowed (reason: round_closed)")).toBe("Die nächste Runde ist schon ausgelost; jetzt entscheidet die Turnierleitung.");
+    expect(reason("VALIDATION_FAILED", "entry_invalid (t2_reason: members)")).toBe("Ein Einzel hat genau eine Person.");
   });
 });
