@@ -158,6 +158,8 @@ interface DomainMutationRequest {
 /** The phase a tool call reached: set once it hands a write to the backend or starts a job. */
 interface DomainCallPhase {
   write_dispatched: boolean;
+  /** Set once a write request of this call (any method but GET) came back successful. */
+  write_step_succeeded?: boolean;
 }
 
 interface DomainCallSafety {
@@ -300,6 +302,8 @@ function digest(value: JsonValue): string {
 
 /** Connector reason: the write ran, its result was not kept (sentence in PUBLIC_REASON_SENTENCES). */
 const WRITE_RESULT_NOT_STORED = "write_result_not_stored";
+/** Connector reason: an earlier write step of the action succeeded, a later one failed. */
+const WRITE_STEP_PARTIAL = "write_step_partial";
 
 class DomainWriteCoordinator {
   readonly #calls = new AsyncLocalStorage<DomainCallSafety>();
@@ -314,6 +318,31 @@ class DomainWriteCoordinator {
   /** The safety data of the running tool call; the job starter derives the job identity from it. */
   current(): DomainCallSafety | undefined {
     return this.#calls.getStore();
+  }
+
+  /**
+   * The client as the tool sets see it: a write request (any method but GET) that comes back
+   * successful marks the running call, so a later failing step of the same action cannot free
+   * the key of a part that is already written (review 455a784d, finding 2).
+   */
+  track(client: ComvenioApiClient): ComvenioApiClient {
+    const calls = this.#calls;
+    const tracked: ComvenioApiClient = {
+      timeout_ms: client.timeout_ms,
+      async request<T extends JsonValue>(request: Parameters<ComvenioApiClient["request"]>[0]): Promise<T> {
+        const value = await client.request<T>(request);
+        if (request.method !== "GET") {
+          const call = calls.getStore();
+          if (call) call.phase.write_step_succeeded = true;
+        }
+        return value;
+      },
+    };
+    if (client.requestBytes) {
+      const requestBytes = client.requestBytes.bind(client);
+      tracked.requestBytes = requestBytes;
+    }
+    return tracked;
   }
 
   /** Marks the running call as past its last read: from here on a failure may have written. */
@@ -379,6 +408,17 @@ class DomainWriteCoordinator {
     try {
       result = await mutation();
     } catch (error) {
+      if (call.phase.write_step_succeeded) {
+        // An earlier step wrote: the key stays held until it expires (24 hours), and the
+        // caller hears an unknown outcome, never a refusal that says nothing ran.
+        throw createConnectorError({
+          code: "UPSTREAM_UNAVAILABLE",
+          message: "Ein späterer Schritt der Schreibaktion ist gescheitert, ein früherer wurde bereits geschrieben.",
+          detail: WRITE_STEP_PARTIAL,
+          request_id: request.context.request_id,
+          retryable: false,
+        });
+      }
       await this.stateStore.abortWrite(key, payloadHash, ownerToken);
       throw error;
     }
@@ -1319,6 +1359,8 @@ export function registerFullDomainRuntime(input: {
   job_files?: JobFilePlatform | null;
 }): DomainRuntimeRegistration {
   const writeCoordinator = new DomainWriteCoordinator(input.state_store);
+  // Every tool set writes through the tracked client (review 455a784d, finding 2).
+  input = { ...input, client: writeCoordinator.track(input.client) };
   // Without the uploads-and-jobs group no job_starter exists and every job action stays hidden.
   const jobBinding = input.job_files?.bind({
     context: input.context,

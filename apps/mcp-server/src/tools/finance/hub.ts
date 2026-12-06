@@ -483,7 +483,9 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     // (money_account_required) und Beleg oder Eigenbeleg-Begründung
     // (receipt_required). cai.finance.16 kennt beides nicht — in einem Verein
     // mit Geldkonten nimmt der Dienst dort keine Buchung an.
-    { op: "entry_create", method: "POST", template: "/positions/{position_id}/entries", path: (i) => `/positions/${str(i, "position_id")}/entries`, risk: "write", shape: { position_id: uuid, data }, body: payload, preflight: positionOwn },
+    { op: "entry_create", method: "POST", template: "/positions/{position_id}/entries", path: (i) => `/positions/${str(i, "position_id")}/entries`, risk: "write", shape: { position_id: uuid, data }, body: payload, preflight: positionOwn,
+      // A second POST is a second booking: once sent, the key keeps the write (review 455a784d, 1).
+      keepsKeyAfterSend: true, noRedirect: true },
     // bereich-als-sicht-04 §4.3: ungeplant buchen — der Dienst legt beim ersten
     // Mal den Posten „Ungeplant · <Rubrik>“ an (D46); die Vorschau sagt, ob.
     { op: "entry_create_unplanned", method: "POST", template: `${BY_ID}/entries/unplanned`, path: (i) => `${byId(i)}/entries/unplanned`, risk: "critical", shape: { plan_id: uuid, data }, body: payload, check: unplannedCheck, multiDepartment: true },
