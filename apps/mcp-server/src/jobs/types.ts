@@ -19,6 +19,11 @@ export interface InternalJobRecord {
   oauth_grant_id: UUID;
   capability_version: string;
   operation_reference: UUID;
+  /**
+   * The input of the tool call that started the job, as the runtime saw it (without the
+   * confirmation): `holds` compares it before any pre-read. Absent on records of older starts.
+   */
+  call_reference?: UUID;
   idempotency_key: UUID;
   fair_use_bucket: "import_export" | "heavy_job";
   heavy_slot_key: string | null;
@@ -46,6 +51,8 @@ export interface JobStartRequest {
   club_id: UUID;
   tool_name: string;
   operation_reference: UUID;
+  /** See InternalJobRecord.call_reference. */
+  call_reference?: UUID;
   idempotency_key: UUID;
   fair_use_bucket: "import_export" | "heavy_job";
   cancellable: boolean;

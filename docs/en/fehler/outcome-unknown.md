@@ -14,6 +14,9 @@ The action was not confirmed — it may still have been carried out.
 
 - A writing action (for example `comvenio action confirm`) ended with a timeout — the limit is
   15 seconds — or with a server error, possibly after Comvenio had already carried it out.
+- The action ran, but its result could not be kept (the message says so). The same
+  `--idempotency-key` then stays blocked for up to 24 hours from the first call: a call with it ends
+  with `CONFLICT` during that time, and only after it would it carry out the action again.
 - Reading actions never report this code; they can be repeated safely.
 
 ## Solution

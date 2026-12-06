@@ -210,3 +210,45 @@ describe("a tax profile set that stopped before the PUT", () => {
     expect(formatCliError(rendered)).not.toContain("nichts geschrieben");
   });
 });
+
+// Review 1edc32a6, finding 2: a write whose result the connector could not keep reports an
+// unknown outcome and the lock of its key — in the terminal text and in --json, in both languages.
+describe("a write whose result was not kept", () => {
+  const context: RequestContext = {
+    request_id: requestId,
+    surface: "cli",
+    provider: null,
+    subject_id: "22222222-2222-4222-8222-222222222222",
+    oauth_grant_id: "55555555-5555-4555-8555-555555555555",
+    club_id: "33333333-3333-4333-8333-333333333333",
+    department_id: null,
+    scopes: ["club.read", "finance.write"],
+    capability_version: null,
+    locale: "de-DE",
+    timezone: "Europe/Berlin",
+  };
+  const tool = publicToolError(context, "https://mcp.comvenio.app", createConnectorError({
+    code: "UPSTREAM_UNAVAILABLE",
+    message: "intern",
+    request_id: requestId,
+    retryable: false,
+    detail: "write_result_not_stored",
+  }), "write");
+
+  test("the connector answer names it in its message and text", () => {
+    expect(tool.structuredContent).toMatchObject({ code: "OUTCOME_UNKNOWN", detail: "write_result_not_stored" });
+    expect(String(tool.structuredContent!.message)).toContain("24 Stunden");
+    expect(tool.content.map((part) => (part.type === "text" ? part.text : "")).join(" ")).toContain("24 Stunden");
+  });
+
+  test("the CLI shows it in the terminal text and in --json, German and English", () => {
+    const de = toPublicError(new ConnectorClientError("x", tool.structuredContent), { lang: "de" });
+    expect(de.code).toBe("OUTCOME_UNKNOWN");
+    expect(de.message).toContain("24 Stunden");
+    expect(JSON.stringify(de)).toContain("24 Stunden");
+    expect(formatCliError(de)).toContain("24 Stunden");
+    const en = toPublicError(new ConnectorClientError("x", tool.structuredContent), { lang: "en" });
+    expect(en.message).toContain("24 hours");
+    expect(en.message).not.toContain("Stunden");
+  });
+});

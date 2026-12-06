@@ -262,3 +262,42 @@ describe("requestBytes keeps the service's reason like request (BUG b8327c6d)", 
     expect(error.detail).toBeUndefined();
   });
 });
+
+// Review 1edc32a6, findings 4 and 6: a 405 or 415 is a refusal of the request, not an outage —
+// for a write it shows that nothing was written; and the download path keeps `redirect`.
+describe("unambiguous refusals and the redirect option", () => {
+  for (const status of [405, 415]) {
+    test(`${status} is a refusal (VALIDATION_FAILED), on the JSON and the download path`, async () => {
+      const client = createComvenioApiClient(
+        { gatewayBaseUrl: "https://apidev.comvenio.app" },
+        { fetch: async () => new Response(JSON.stringify({ detail: "Method Not Allowed" }), { status }) },
+      );
+      const write = await failure(client.request({ method: "PUT", service: "finance", path: "/x", context, body: {} }));
+      expect(write.code).toBe("VALIDATION_FAILED");
+      expect(write.retryable).toBe(false);
+      expect(publicErrorCode({ ...write, effect: "write" })).toBe("VALIDATION_FAILED");
+      const bytes = await failure(client.requestBytes!({ method: "GET", service: "finance", path: "/x", context }));
+      expect(bytes.code).toBe("VALIDATION_FAILED");
+    });
+  }
+
+  test("requestBytes hands redirect: manual to fetch, and only when asked", async () => {
+    const seen: (RequestInit["redirect"] | undefined)[] = [];
+    const client = createComvenioApiClient(
+      { gatewayBaseUrl: "https://apidev.comvenio.app" },
+      { fetch: async (_url, init) => { seen.push(init?.redirect); return new Response(new Uint8Array([1]), { status: 200 }); } },
+    );
+    await client.requestBytes!({ method: "GET", service: "finance", path: "/x", context, redirect: "manual" });
+    await client.requestBytes!({ method: "GET", service: "finance", path: "/x", context });
+    expect(seen).toEqual(["manual", undefined]);
+  });
+
+  test("a 3xx on the download path with redirect: manual is no file", async () => {
+    const client = createComvenioApiClient(
+      { gatewayBaseUrl: "https://apidev.comvenio.app" },
+      { fetch: async () => new Response(null, { status: 307, headers: { location: "https://elsewhere.example/x" } }) },
+    );
+    const error = await failure(client.requestBytes!({ method: "GET", service: "finance", path: "/x", context, redirect: "manual" }));
+    expect(error.code).toBe("UPSTREAM_UNAVAILABLE");
+  });
+});
