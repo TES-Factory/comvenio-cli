@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { callFinance, checkClubChoice, FINANCE_AREAS, findConfirmation, mapClassic, needsFinanceUnlock } from "../src/commands/finance-connector.ts";
+import { callFinance, checkClubChoice, FINANCE_AREAS, findConfirmation, mapClassic, needsFinanceUnlock, runHub } from "../src/commands/finance-connector.ts";
 import type { CliConnectorClient } from "../src/mcp/client.ts";
 
 // `comvenio finance` über die OAuth-Anmeldung: die klassischen Befehle auf
@@ -192,5 +192,45 @@ describe("Beleg-Eingang über das CLI (belegerfassung-01/-03)", () => {
     expect(() => mapClassic("beleg-anhaengen", scan, {})).toThrow("--entry");
     expect(mapClassic("beleg-anhaengen", scan, { entry: "e" }).input).toEqual({ operation: "receipt_attach", scan_id: scan, data: { entry_id: "e" } });
     expect(mapClassic("beleg-ablehnen", scan, { reason: "doppelt" }).input).toEqual({ operation: "receipt_reject", scan_id: scan, data: { reason: "doppelt" } });
+  });
+});
+
+// Second reading 6086287a, findings 3 and 6: the tax profile through `finance run`.
+describe("finance run tax-profile: Bestätigung und Abteilung", () => {
+  const token = "t".repeat(43);
+  function recorder() {
+    const calls: string[] = [];
+    const client = {
+      async callAction(input: { action_id: string; input: { operation: string } }) {
+        calls.push(`call ${input.input.operation}`);
+        return { widget: "confirmation", data: { preview: { preview_id: "p-1", safe_summary: "USt neu berechnen für 2026." } }, confirmation: { preview_id: "p-1", confirmation_token: token, idempotency_key: "k" } };
+      },
+      async confirm() { calls.push("confirm"); return { status: "completed" }; },
+    } as unknown as CliConnectorClient;
+    return { calls, client };
+  }
+
+  test("recalculate confirms nothing by itself: it ends with the preview and the confirm command", async () => {
+    const { calls, client } = recorder();
+    const result = await runHub(client, "tax-profile", "recalculate", { input: '{"year": 2026}' });
+    expect(calls).toEqual(["call recalculate"]);
+    expect(result.confirmation_required).toBe(true);
+    expect(result.data).toMatchObject({ preview: { safe_summary: "USt neu berechnen für 2026." } });
+    expect(String(result.next_step)).toMatch(/^comvenio action confirm --preview-id p-1 --confirmation-token=t{43} --idempotency-key [0-9a-f-]{36}$/u);
+  });
+
+  test("other critical steps keep confirming themselves", async () => {
+    const { calls, client } = recorder();
+    await runHub(client, "plan-lifecycle", "close", { input: '{"plan_id": "x"}' });
+    expect(calls).toEqual(["call close", "confirm"]);
+  });
+
+  test("--department is refused for every operation of the tax profile, before any call", async () => {
+    for (const operation of ["list", "show", "set", "recalculate"]) {
+      const { calls, client } = recorder();
+      await expect(runHub(client, "tax-profile", operation, { input: '{"year": 2026}', department: "22222222-2222-4222-8222-222222222222" }))
+        .rejects.toThrow("--department");
+      expect(calls).toEqual([]);
+    }
   });
 });
