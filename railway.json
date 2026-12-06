@@ -6,7 +6,7 @@
   },
   "deploy": {
     "startCommand": "bun run start:mcp",
-    "healthcheckPath": "/health",
+    "healthcheckPath": "/health/ready",
     "healthcheckTimeout": 60,
     "drainingSeconds": 20
   }

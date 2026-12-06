@@ -57,4 +57,19 @@ export class HealthReadinessProbe {
   async readiness(): Promise<{ status: "ready" | "not_ready" }> {
     return { status: (await this.inspect()).ready ? "ready" : "not_ready" };
   }
+
+  /**
+   * Deployment readiness: every required dependency except release gates.
+   * Railway switches traffic to a new instance only once this is ready, so a
+   * deploy never serves from an instance that cannot reach its dependencies.
+   */
+  async deploymentReadiness(): Promise<{ status: "ready" | "not_ready" }> {
+    const inspection = await this.inspect();
+    const gates = new Set(this.#dependencies
+      .filter((dependency) => dependency.gate === "release")
+      .map((dependency) => dependency.name));
+    const ready = !this.#draining && inspection.dependencies.every((dependency) =>
+      !dependency.required || gates.has(dependency.name) || dependency.available);
+    return { status: ready ? "ready" : "not_ready" };
+  }
 }

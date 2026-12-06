@@ -65,7 +65,9 @@ wird `MCP_SHARED_STATE_REDIS_URL` im Service `comvenio-cli` über
 werden: Der Servicename ist projektspezifisch, und Railway muss die Referenz in
 eine echte `redis://`- oder `rediss://`-URL auflösen.
 
-`RAILWAY_PUBLIC_DOMAIN` wird von Railway bereitgestellt und nur für Host-Allowlist sowie `/health` verwendet. Nach dem Deploy müssen direkte Railway-Aufrufe auf `/.well-known/*`, `/ready`, `/mcp` und `/widgets/*` ohne Edge-Secret mit 403 enden. `GET /health` bleibt erreichbar.
+`RAILWAY_PUBLIC_DOMAIN` wird von Railway bereitgestellt und nur für Host-Allowlist sowie `/health` verwendet. Nach dem Deploy müssen direkte Railway-Aufrufe auf `/.well-known/*`, `/ready`, `/mcp` und `/widgets/*` ohne Edge-Secret mit 403 enden. `GET /health` und `GET /health/ready` bleiben erreichbar.
+
+Der Deploy-Healthcheck (`healthcheckPath` in `railway.json`) ist `/health/ready`. Er antwortet erst mit 200, wenn alle Pflicht-Abhängigkeiten der Instanz erreichbar sind (Redis, Anmeldung, Rechte, Katalog, Dateien), und meldet nur `ready` oder `not_ready`. Das Freigabetor `provider_registrations` zählt dort nicht, nur auf `/ready`: Eine Instanz, die bedienen kann, geht live, auch solange der Connector nicht bei jedem Anbieter freigegeben ist. Railway schaltet den Verkehr erst nach 200 um; vorher bediente eine neue Instanz Anfragen, bevor sie bereit war.
 
 `MCP_SHARED_STATE_REDIS_URL` und `MCP_SHARED_STATE_ENCRYPTION_KEY` sind in
 Production ein Pflichtpaar. Fehlt einer der Werte, ist die Redis-URL ungültig,

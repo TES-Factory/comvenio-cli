@@ -20,6 +20,7 @@ const ISO_INSTANT_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u;
 const ROUTES = new Set<SafeTelemetryRecord["route"]>([
   "/mcp",
   "/health",
+  "/health/ready",
   "/ready",
   "/.well-known/oauth-protected-resource",
   "/.well-known/openai-apps-challenge",
