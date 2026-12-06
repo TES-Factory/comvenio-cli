@@ -42,8 +42,15 @@ export async function readReceiptTarget(
     throw conflict(context, "receipt_already_set", "Die Buchung hat schon einen Beleg; ein Beleg wird nie ersetzt.");
   }
   let planId = typeof entry.finance_plan_id === "string" ? entry.finance_plan_id : null;
-  if (!planId) {
+  // An entry carries no department of its own: in a department context its
+  // position decides (assertHerkunft on the position checks department_id),
+  // even when the entry already names its plan.
+  const departmentFromPosition = Boolean(context.department_id) && !("department_id" in entry);
+  if (!planId || departmentFromPosition) {
     if (typeof entry.budget_position_id !== "string") {
+      if (departmentFromPosition) {
+        throw createConnectorError({ code: "TENANT_MISMATCH", message: "Buchung: Die Abteilung der Buchung ist nicht feststellbar.", request_id: context.request_id, retryable: false });
+      }
       throw createConnectorError({ code: "UPSTREAM_UNAVAILABLE", message: "Der Jahresplan der Buchung ist nicht feststellbar.", request_id: context.request_id, retryable: false });
     }
     const position = assertHerkunft(
@@ -51,7 +58,7 @@ export async function readReceiptTarget(
       context,
       "Position",
     );
-    planId = typeof position.finance_plan_id === "string" ? position.finance_plan_id : null;
+    planId ??= typeof position.finance_plan_id === "string" ? position.finance_plan_id : null;
     if (!planId) {
       throw createConnectorError({ code: "UPSTREAM_UNAVAILABLE", message: "Der Jahresplan der Buchung ist nicht feststellbar.", request_id: context.request_id, retryable: false });
     }
