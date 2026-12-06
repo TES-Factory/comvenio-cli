@@ -1169,8 +1169,8 @@
       "id": "tennis-turnier",
       "kategorie": "thema",
       "title": {
-        "de": "Tennis-Turnier (K.-o.)",
-        "en": "Tennis tournament (knockout)"
+        "de": "Tennis-Turnier (K.-o., Gruppen, Liga)",
+        "en": "Tennis tournament (knockout, groups, league)"
       },
       "stichwoerter": {
         "de": [
@@ -1182,7 +1182,10 @@
           "vereinsmeisterschaft",
           "satz",
           "tiebreak",
-          "aufgabe"
+          "aufgabe",
+          "gruppe",
+          "liga",
+          "jeder gegen jeden"
         ],
         "en": [
           "tennis",
@@ -1192,7 +1195,10 @@
           "club championship",
           "set",
           "tiebreak",
-          "retirement"
+          "retirement",
+          "group",
+          "league",
+          "round robin"
         ]
       },
       "domaenen": [

@@ -2,16 +2,17 @@
 id: tennis-turnier
 kategorie: thema
 domaenen: [tournament]
-stichwoerter: [tennis, k.-o., ko-turnier, setzliste, freilos, vereinsmeisterschaft, satz, tiebreak, aufgabe]
+stichwoerter: [tennis, k.-o., ko-turnier, setzliste, freilos, vereinsmeisterschaft, satz, tiebreak, aufgabe, gruppe, liga, jeder gegen jeden]
 ---
 
-# Tennis-Turnier (K.-o.)
+# Tennis-Turnier (K.-o., Gruppen, Liga)
 
 ## Wozu
 
 Mit den Actions `cai.turnier.*` führt ein Verein ein Tennis-Turnier im K.-o.-System durch, etwa
 eine Vereinsmeisterschaft: Einzel oder Doppel, Setzliste, Freilose, Spiel um Platz 3 und auf Wunsch
-Platzierungsspiele um die Plätze 5 bis 8. Die Spielerinnen und Spieler melden ihr Ergebnis selbst,
+Platzierungsspiele um die Plätze 5 bis 8. Statt des reinen K.-o. geht auch eine Liga (jeder gegen
+jeden) oder Gruppen mit anschließendem K.-o. Die Spielerinnen und Spieler melden ihr Ergebnis selbst,
 die Gegenseite bestätigt; die Turnierleitung entscheidet bei Streit. Der Baum mit Platzhaltern wie
 „Sieger Spiel 5“ ist für alle sichtbar.
 
@@ -29,8 +30,9 @@ die Gegenseite bestätigt; die Turnierleitung entscheidet bei Streit. Der Baum m
 ### Turnier anlegen
 
 1. Vorlagen ansehen: `comvenio action call cai.turnier.01.presets`. Für Tennis gibt es
-   `tennis_ko` (Match-Tiebreak im dritten Satz), `tennis_ko_classic` (voller dritter Satz) und
-   `tennis_kurz` (Kurzsätze bis 4).
+   `tennis_ko` (Match-Tiebreak im dritten Satz), `tennis_ko_classic` (voller dritter Satz),
+   `tennis_kurz` (Kurzsätze bis 4), `tennis_gruppen` (zwei Gruppen, die besten zwei je Gruppe im
+   K.-o.) und `tennis_liga` (eine Gruppe, jeder gegen jeden).
 2. Turnier anlegen: `cai.turnier.03.tournament` mit `operation: create` und `preset`. `settings`
    ändert einzelne Werte; eine Gruppe wie `scoring` wird feldweise ergänzt, die übrigen Werte der
    Vorlage bleiben.
@@ -56,7 +58,7 @@ die Gegenseite bestätigt; die Turnierleitung entscheidet bei Streit. Der Baum m
 1. Anmeldung öffnen und starten: `cai.turnier.05.control` mit `operation: open`, dann `start`. Beim
    Start entsteht der Baum; danach kommt niemand mehr hinzu.
 2. Spiele ansehen: `cai.turnier.15.matches` mit `operation: list` (Filter `bracket`, `phase`,
-   `round`) oder den Baum mit `cai.turnier.14.tennis_draw`, `operation: bracket`.
+   `group`, `round`) oder den Baum mit `cai.turnier.14.tennis_draw`, `operation: bracket`.
 3. Ergebnisse: Eine Seite meldet mit `cai.turnier.12.play`, `operation: match_set`; die Gegenseite
    bestätigt (`match_confirm`) oder widerspricht (`match_dispute`, gern mit eigenem Ergebnis). Die
    Leitung setzt oder bestätigt mit `cai.turnier.15.matches` (`set` mit `confirm: true`, `confirm`).
@@ -70,6 +72,28 @@ die Gegenseite bestätigt; die Turnierleitung entscheidet bei Streit. Der Baum m
 `report_confirm` (eine Seite meldet, die andere oder die Leitung bestätigt; Vorgabe der
 Tennis-Vorlagen) oder `report_final` (die Meldung gilt sofort; die Gegenseite kann widersprechen,
 solange das Folgespiel offen ist). Was die Leitung bestätigt oder setzt, gilt endgültig.
+
+### Gruppen und Liga
+
+- Formate: `groups` (Gruppen ohne K.-o.; eine Gruppe ist eine Liga) und `groups_knockout` (Gruppen,
+  danach K.-o.). In jeder Gruppe spielt jeder einmal gegen jeden; alle Gruppenspiele entstehen beim
+  Start.
+- Einstellungen unter `settings.groups`: `count` (Zahl der Gruppen, 1 bis 16, je mindestens zwei
+  Teilnehmende), `advance` (wie viele je Gruppe weiterkommen), `crossover` (`true`: A1 gegen B2,
+  B1 gegen A2; `false`: alle Gruppenersten vor den Zweiten, innerhalb eines Platzes nach Bilanz).
+- Einteilung (`allocation`): `snake` und `rows` verteilen die Setzliste auf die Gruppen, `random`
+  lost alle, `manual` teilt die Leitung vor dem Start ein (`cai.turnier.14.tennis_draw`,
+  `operation: groups_set`); wer nicht eingeteilt ist, wird gelost. Die Gruppen weichen höchstens um
+  eine Person ab.
+- Tabelle: `cai.turnier.15.matches` mit `operation: groups` (Spielende: `cai.turnier.12.play`,
+  `groups`). Die Reihenfolge bestimmt `ranking`, Vorgabe `tennis_standard`: Siege, Satzdifferenz,
+  Spieldifferenz, direkter Vergleich, dann das Los vom Start.
+- Der K.-o. steht mit Platzhaltern wie „1. Gruppe A“ fest und füllt sich, sobald alle Gruppenspiele
+  bestätigt sind. Danach lässt sich ein Gruppenergebnis nur ändern, solange kein K.-o.-Spiel ein
+  Ergebnis hat.
+- Endplatzierung ohne K.-o. (`placement`): `shared` (die Gruppenersten teilen sich die ersten Plätze),
+  `per_group` (jede Gruppe für sich) oder `overall` (eine Rangliste nach Gruppenplatz und Bilanz).
+  Nach einem K.-o. folgen die in der Gruppe Ausgeschiedenen hinter allen K.-o.-Plätzen.
 
 ## Beispiele
 
@@ -184,10 +208,10 @@ Web-App-Führung folgt, sobald UI-Spezifikationen mit Code-Ankern vorliegen.
 - `cai.turnier.09.evaluate` — standings, summary (lesen) · Scopes: `event.read`
 - `cai.turnier.10.scoresheet` — create, show, entry, list (ändern, lesen) · Scopes: `event.write`, `event.read`
 - `cai.turnier.11.registration` — status, configure, list, pair, remove_solo, register, mine, invite, accept, withdraw, invitations_create, invitations_list, invitation_revoke (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
-- `cai.turnier.12.play` — games, standings, claim, release, set, sheet_create, sheet_entry, sheet_list, matches, bracket, match_set, match_confirm, match_dispute (lesen, ändern) · Scopes: `event.read`, `event.write`
+- `cai.turnier.12.play` — games, standings, claim, release, set, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute (lesen, ändern) · Scopes: `event.read`, `event.write`
 - `cai.turnier.13.competitions` — list, create, update, delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
-- `cai.turnier.14.tennis_draw` — seeds_list, seeds_set, byes_set, bracket (lesen, ändern) · Scopes: `event.read`, `event.write`
-- `cai.turnier.15.matches` — list, set, confirm, patch (lesen, ändern) · Scopes: `event.read`, `event.write`
+- `cai.turnier.14.tennis_draw` — seeds_list, seeds_set, byes_set, groups_set, bracket (lesen, ändern) · Scopes: `event.read`, `event.write`
+- `cai.turnier.15.matches` — list, groups, set, confirm, patch (lesen, ändern) · Scopes: `event.read`, `event.write`
 <!-- /gen:docs -->
 
 ## Fehler
