@@ -109,6 +109,22 @@ describe("Finance Hub: Mandant und Vorprüfung", () => {
     expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([`GET /entries/${entryId}`]);
   });
 
+  test("der Beleg einer Buchung wird ohne Weiterleitung angehängt (Gegenlesen 649702f4, 3)", async () => {
+    const receiptFileId = "abababab-abab-4bab-8bab-abababababab";
+    const { calls, client } = recording((request): JsonValue => request.method === "GET"
+      ? { id: entryId, club_id: clubId }
+      : { id: entryId, club_id: clubId, receipt_file_id: receiptFileId });
+    await createK14ToolSet({ client, write_safety: allowWrites }).execute({
+      action_id: "cai.finance.25.entry_correction",
+      input: { club_id: clubId, operation: "receipt", entry_id: entryId, data: { receipt_file_id: receiptFileId } },
+      context,
+      capability_snapshot: manager,
+    });
+    expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([`GET /entries/${entryId}`, `PUT /entries/${entryId}/receipt`]);
+    // A 307/308 after the sent PUT is an unknown outcome, never a second request.
+    expect(calls[1]?.redirect).toBe("manual");
+  });
+
   test("Korrekturschleife: eine Beanstandung wird nur über die Liste ihrer vereinseigenen Buchung zurückgezogen", async () => {
     const objectionId = "cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcdcd";
     const input = { club_id: clubId, operation: "objection_withdraw", entry_id: entryId, objection_id: objectionId, data: { note: "Beleg gefunden" } };
