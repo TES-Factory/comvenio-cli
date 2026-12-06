@@ -2,6 +2,7 @@ import {
   formatPublicError,
   isConnectorError,
   publicErrorCode,
+  publicReasonSentence,
   renderPublicError,
   type RequestContext,
 } from "@comvenio/connector-contracts";
@@ -377,6 +378,11 @@ const NOTHING_WRITTEN: ReadonlySet<string> = new Set(["tax_profile_read_failed",
 const MEETING_SENTENCES: ReadonlySet<string> = new Set([
   "Das Meeting kann nicht beendet werden, solange eine Abstimmung läuft.",
   "Die Phase wurde inzwischen schon weitergeschaltet. Bitte die Seite prüfen.",
+  // A refusal that names the missing approval role, not a club right (B21 retest 2).
+  "Dazu brauchst du eine Freigaberolle (Schriftführer, Moderator, Vorsitzender).",
+  // Cancelling a decision that is closed already (meeting-phase-conflicts v2).
+  "Die Entscheidung ist bereits storniert.",
+  "Die Entscheidung ist bereits abgeschlossen und kann nicht mehr storniert werden.",
 ]);
 
 function turnierDetail(detail: string): string | null {
@@ -509,7 +515,14 @@ export function publicToolError(
     request_id: context.request_id,
     required_scopes: requiredScopes,
     granted_scopes: context.scopes,
+    reason: connectorError?.detail ?? null,
   });
+  // A connector reason with its own sentence (write_result_not_stored) travels as `detail`, so
+  // the CLI renders the same sentence in its language.
+  const reasonDetail = connectorError?.detail !== undefined
+    && publicReasonSentence(code, connectorError.detail, "de") !== null
+    ? connectorError.detail
+    : null;
   // Two connector reasons mean the write stopped before its request: the answer says so in
   // words, not only by the code (steuerprofil v1 § 7, sixth reading 636c3ca6, 3).
   const nothingWritten = connectorError?.code === "CONFLICT" && connectorError.detail !== undefined
@@ -532,7 +545,7 @@ export function publicToolError(
   // It tells nothing about a club right or an object, and without it the catalog sentence
   // ("your role lacks the right") would point the wrong way (turnier-rahmen v1).
   const reviewedRefusal = connectorError?.code === "PERMISSION_DENIED" && connectorError.detail !== undefined
-    && REVIEWED_REFUSALS.has(connectorError.detail);
+    && (REVIEWED_REFUSALS.has(connectorError.detail) || MEETING_SENTENCES.has(connectorError.detail));
   const reviewedNotFound = connectorError?.code === "NOT_FOUND" && connectorError.detail !== undefined
     && actionId !== undefined && REVIEWED_NOT_FOUND.get(connectorError.detail) === actionId;
   const detail = connectorError?.detail
@@ -556,7 +569,7 @@ export function publicToolError(
       error: connectorError?.code.toLowerCase() ?? "upstream_unavailable",
       ...(connectorError?.required_scope ? { required_scope: connectorError.required_scope } : {}),
       ...publicFields,
-      ...(detail ? { detail } : {}),
+      ...(detail ?? reasonDetail ? { detail: detail ?? reasonDetail } : {}),
     },
     _meta: { request_id: context.request_id },
     isError: true,

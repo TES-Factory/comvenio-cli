@@ -116,8 +116,20 @@ simple(meetingParticipants, "validate", "meeting", "POST", by("/protocol-validat
 simple(meetingParticipants, "unvalidate", "meeting", "DELETE", by("/protocol-validation/participants/", "participant_id", "/validate"), { deleted_id: "participant_id" });
 
 const decision = "cai.meeting.06.decision_create_agenda_update_cancel_option_add_options_add_promote" as const;
-// The service needs the club of the decision; it comes from the sign-in, never from the decision object.
-simple(decision, "create", "meeting", "POST", by("/decisions/agenda-item/", "agenda_item_id"), { body: (i) => ({ ...object(i, "decision"), agenda_item_id: string(i, "agenda_item_id"), club_id: string(i, "club_id") }) });
+// The service needs the club, the protocol (an agenda item can belong to several) and the
+// department of the decision. The club comes from the sign-in, the protocol from the caller; the
+// department, if not given, is the one of that protocol (B6 retest).
+add(decision, "create", async (input, context, client) => {
+  const given = object(input, "decision");
+  const protocolId = string(input, "protocol_id");
+  let department = typeof given.department_id === "string" ? given.department_id : null;
+  if (department === null) {
+    const protocolView = record(await client.request<JsonValue>({ method: "GET", service: "meeting", path: `/protocols/${encodeURIComponent(protocolId)}/view`, context }));
+    department = typeof protocolView.department_id === "string" ? protocolView.department_id : null;
+  }
+  const body: JsonObject = { ...given, agenda_item_id: string(input, "agenda_item_id"), protocol_id: protocolId, club_id: string(input, "club_id"), ...(department ? { department_id: department } : {}) };
+  return redactMeetingTournamentValue(await client.request<JsonValue>({ method: "POST", service: "meeting", path: `/decisions/agenda-item/${encodeURIComponent(string(input, "agenda_item_id"))}`, context, body }));
+});
 simple(decision, "agenda", "meeting", "GET", by("/decisions/", "decision_id", "/agenda-item"));
 simple(decision, "update", "meeting", "PATCH", by("/decisions/", "decision_id"), { body: nested("changes") });
 simple(decision, "cancel", "meeting", "POST", by("/decisions/", "decision_id", "/cancel"), { query: (i) => ({ cancel_reason: string(i, "cancel_reason") }) });
