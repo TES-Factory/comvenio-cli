@@ -296,6 +296,11 @@ describe("steuerprofil v1 § 7: set keeps what is not named (finding 1)", () => 
       [{ tax_number: " ...0001" }, "tax_profile_tax_number_invalid"],
       [{ tax_number: "\t...0001\n" }, "tax_profile_tax_number_invalid"],
       [{ vat_id: " ...9001" }, "tax_profile_vat_id_invalid"],
+      // Whitespace as Python's str.strip() knows it, beyond JavaScript's trim() (fourth reading 1).
+      [{ tax_number: "...0001" }, "tax_profile_tax_number_invalid"],
+      [{ tax_number: "" }, "tax_profile_tax_number_invalid"],
+      [{ tax_number: "...0001" }, "tax_profile_tax_number_invalid"],
+      [{ vat_id: "...9001" }, "tax_profile_vat_id_invalid"],
       [{ vat_id: "...9001" }, "tax_profile_vat_id_invalid"],
       [{ vat_id: " " }, "tax_profile_vat_id_invalid"],
       [{ vat_id: "D".repeat(1001) }, "tax_profile_vat_id_invalid"],
@@ -339,6 +344,46 @@ describe("steuerprofil v1 § 7: set keeps what is not named (finding 1)", () => 
       await expect(finance.execute({ action_id: PROFILE, input: setInput, context: context(), capability_snapshot: treasurer }))
         .rejects.toMatchObject({ code: "UPSTREAM_UNAVAILABLE" });
       expect(calls.filter((call) => call.method === "PUT")).toHaveLength(0);
+    }
+  });
+
+  test("every character Python's str.strip() removes counts as blank, U+FEFF does not (fourth reading 1)", async () => {
+    // [c for c in range(0x110000) if chr(c).isspace()] in CPython.
+    const python = [0x9, 0xa, 0xb, 0xc, 0xd, 0x1c, 0x1d, 0x1e, 0x1f, 0x20, 0x85, 0xa0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200a, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000];
+    for (const point of python) {
+      const { calls, client } = recording(echo(() => profile()));
+      const finance = createK14ToolSet({ client, write_safety: allowWrites });
+      const blank = String.fromCodePoint(point);
+      await expect(finance.execute({ action_id: PROFILE, input: { ...setInput, tax_number: `${blank}...0001${blank}` }, context: context(), capability_snapshot: treasurer }), point.toString(16))
+        .rejects.toMatchObject({ detail: "tax_profile_tax_number_invalid" });
+      expect(calls).toHaveLength(0);
+    }
+    const { calls, client } = recording(echo(() => profile()));
+    await createK14ToolSet({ client, write_safety: allowWrites })
+      .execute({ action_id: PROFILE, input: { ...setInput, tax_number: "﻿999/999/90003" }, context: context(), capability_snapshot: treasurer });
+    expect(calls.filter((call) => call.method === "PUT")).toHaveLength(1);
+  });
+
+  test("a stored number in the mask form or blank is not carried over — no PUT (fourth reading 3)", async () => {
+    const storedValues: Record<string, JsonValue>[] = [{ tax_number: "...0001" }, { vat_id: "" }, { tax_number: " ...0001" }];
+    for (const stored of storedValues) {
+      const { calls, client } = recording((request) => (request.method === "GET" ? profile(stored) : profile()));
+      const finance = createK14ToolSet({ client, write_safety: allowWrites });
+      await expect(finance.execute({ action_id: PROFILE, input: setInput, context: context(), capability_snapshot: treasurer }))
+        .rejects.toMatchObject({ code: "UPSTREAM_UNAVAILABLE" });
+      expect(calls.filter((call) => call.method === "PUT")).toHaveLength(0);
+    }
+  });
+
+  test("updated_at must be a timestamp — free text there is not an answer (fourth reading 4)", async () => {
+    const { client } = recording(() => profile({ updated_at: "interner Vermerk" }));
+    const finance = createK14ToolSet({ client, write_safety: allowWrites });
+    await expect(finance.execute({ action_id: PROFILE, input: { club_id: clubId, operation: "show", year: 2026 }, context: context(), capability_snapshot: auditor }))
+      .rejects.toMatchObject({ code: "UPSTREAM_UNAVAILABLE" });
+    for (const stamp of ["2026-12-06T10:00:00Z", "2026-12-06T10:00:00.123456+00:00", "2026-12-06T10:00:00.123456", null]) {
+      const ok = recording(() => profile({ updated_at: stamp }));
+      await createK14ToolSet({ client: ok.client, write_safety: allowWrites })
+        .execute({ action_id: PROFILE, input: { club_id: clubId, operation: "show", year: 2026 }, context: context(), capability_snapshot: auditor });
     }
   });
 

@@ -268,19 +268,30 @@ const MASKED_TAX_FIELDS = new Set<string>(["tax_number", "vat_id"]);
 // `show`, it would replace the full number), an empty or blank one, a VAT id beyond any pattern,
 // a waiver year before 1900. tax_profile_tax_number_invalid is the connector's own code.
 const MASK_FORMAT = /^\.\.\./u;
+// Exactly the characters Python's str.strip() removes (str.isspace()): the service strips the
+// value with it before storing (fourth reading 1). JavaScript's trim() differs — it keeps
+// U+0085 and U+001C–U+001F and removes U+FEFF.
+const PY_SPACE = "\t\n\u000b\f\r\u001c\u001d\u001e\u001f \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000";
+const PY_STRIP = new RegExp(`^[${PY_SPACE}]+|[${PY_SPACE}]+$`, "gu");
+function pyStrip(value: string): string { return value.replace(PY_STRIP, ""); }
+// A tax number or VAT id as the service would store it: blank or in the mask form of the answer.
+function unusableTaxId(value: string): boolean {
+  const stored = pyStrip(value);
+  return stored === "" || MASK_FORMAT.test(stored);
+}
 function taxProfileCheck(input: JsonObject, context: RequestContext): void {
   const refuse = (detail: string, message: string): never => {
     throw createConnectorError({ code: "VALIDATION_FAILED", message, detail, request_id: context.request_id, retryable: false });
   };
   // The service strips the value before it stores it (crud/tax_profile.py validate): the check
   // looks at the value as stored, so a mask behind blanks is a mask too (third reading 1).
-  const text = (key: string) => (typeof input[key] === "string" ? (input[key] as string).trim() : null);
+  const text = (key: string) => (typeof input[key] === "string" ? input[key] as string : null);
   const taxNumber = text("tax_number");
-  if (taxNumber !== null && (taxNumber === "" || MASK_FORMAT.test(taxNumber))) {
+  if (taxNumber !== null && unusableTaxId(taxNumber)) {
     refuse("tax_profile_tax_number_invalid", "tax_number ist leer oder in der gekürzten Anzeigeform („...“). Die vollständige Nummer aus den Unterlagen eintragen oder null zum Leeren.");
   }
   const vatId = text("vat_id");
-  if (vatId !== null && (vatId === "" || MASK_FORMAT.test(vatId) || (input.vat_id as string).length > 1000)) {
+  if (vatId !== null && (unusableTaxId(vatId) || vatId.length > 1000)) {
     refuse("tax_profile_vat_id_invalid", "vat_id ist leer, in der gekürzten Anzeigeform („...“) oder passt nicht zum Muster. Die vollständige USt-IdNr. aus den Unterlagen eintragen oder null zum Leeren.");
   }
   const optOut = input.small_business_opt_out_since;
@@ -340,6 +351,10 @@ async function mergeStoredTaxProfile(input: JsonObject, context: RequestContext,
     if (key === "small_business_opt_out_since" && input.vat_regime !== "REGULAR") {
       throw createConnectorError({ code: "VALIDATION_FAILED", message: "Das gespeicherte Verzichtsjahr gilt nur bei vat_regime REGULAR. Zum Wechsel small_business_opt_out_since ausdrücklich auf null setzen.", detail: "tax_profile_opt_out_invalid", request_id: context.request_id, retryable: false });
     }
+    // A stored number that is blank or a mask would be written back as such (fourth reading 3).
+    if (MASKED_TAX_FIELDS.has(key) && (typeof value !== "string" || unusableTaxId(value))) {
+      throw createConnectorError({ code: "UPSTREAM_UNAVAILABLE", message: "Das gespeicherte Steuerprofil trägt eine unbrauchbare Kennnummer; es wurde nichts geschrieben.", request_id: context.request_id, retryable: false });
+    }
     body[key] = value;
     kept.push(key);
   }
@@ -351,8 +366,13 @@ function taxProfileBody(input: JsonObject): JsonValue {
   return merge.body;
 }
 // The answer of set is checked against the output schema here, before the replay store keeps
-// it (third reading 5): free text in an allowed field never stays for 24 hours.
-function taxProfileAnswer(value: JsonValue, input: JsonObject, context: RequestContext): JsonValue {
+// it (third reading 5): free text in an allowed field never stays for 24 hours. The PUT has
+// run by then, so the key must keep the write (fourth reading 2): instead of throwing — which
+// would free the key for a second PUT — the answer becomes a marker without content. It fails
+// the output schema like the answer would, so every call with this key reports the same
+// unknown outcome, and none writes again.
+const ANSWER_WITHHELD = { answer_withheld: true } as const;
+function taxProfileAnswer(value: JsonValue, input: JsonObject): JsonValue {
   const masked = maskTaxProfile(value);
   const merge = taxProfileMerges.get(input);
   const answer = !merge || masked === null || typeof masked !== "object" || Array.isArray(masked) ? masked : {
@@ -360,10 +380,7 @@ function taxProfileAnswer(value: JsonValue, input: JsonObject, context: RequestC
     ...(merge.kept.length ? { kept_from_stored: merge.kept } : {}),
     ...(merge.inherited ? { not_carried_over: merge.inherited } : {}),
   };
-  if (!TAX_PROFILE_READ.safeParse(answer).success) {
-    throw createConnectorError({ code: "UPSTREAM_UNAVAILABLE", message: "Der Fachservice hat keine freigegebene Antwort geliefert.", request_id: context.request_id, retryable: false });
-  }
-  return answer;
+  return TAX_PROFILE_READ.safeParse(answer).success ? answer : { ...ANSWER_WITHHELD };
 }
 const taxProfilePath = (input: JsonObject) => `${club(input)}/tax-profiles/${int(input, "year")}`;
 const TAX_PROFILE = "/clubs/{club_id}/tax-profiles/{year}";
@@ -764,13 +781,15 @@ const count = z.number().int().min(0);
 // EXEMPT, OUTSIDE_HUB, …): a code, never a sentence. Tax number and VAT id only masked.
 const enumCode = z.string().regex(/^[A-Z][A-Z0-9_]{0,63}$/u);
 const masked = z.string().regex(/^\.\.\.[\s\S]{0,4}$/u);
+// A timestamp, with or without offset, as the service writes it — never free text (fourth reading 4).
+const timestamp = z.string().datetime({ offset: true, local: true });
 const share = z.number().int().min(0).max(10_000);
 const TAX_PROFILE_READ = z.object({
   club_id: uuid, year: taxYear, legal_form: enumCode, nonprofit: z.boolean(), vat_regime: enumCode,
   small_business_opt_out_since: z.number().int().nullable().optional(), input_tax: enumCode.nullable().optional(),
   input_tax_share_bp: share.nullable().optional(), filing_period: enumCode, profit_method: enumCode,
   tax_number: masked.nullable().optional(), vat_id: masked.nullable().optional(),
-  stored: z.boolean(), source_year: taxYear, warnings: z.array(code(64)).max(20), updated_at: isoTime.nullable().optional(),
+  stored: z.boolean(), source_year: taxYear, warnings: z.array(code(64)).max(20), updated_at: timestamp.nullable().optional(),
   // set: what was kept from the stored profile of the year, and what an inherited one held.
   kept_from_stored: z.array(z.enum(OPTIONAL_TAX_FIELDS)).max(4).optional(),
   not_carried_over: z.object({
@@ -782,7 +801,7 @@ const TAX_RECALCULATION_EFFECT = z.object({
   type: z.enum(["backend_mutation", "vat_recalculation"]), action_id: z.literal("cai.finance.42.tax_profile"), operation: z.literal("recalculate"),
   target: z.string().max(64), external_effect: z.enum(["none", "comvenio_private", "comvenio_public"]),
   year: taxYear, profile_read: z.boolean(), profile_found: z.boolean(), stored: z.boolean().nullable(), source_year: taxYear.nullable(),
-  profile_updated_at: isoTime.nullable(), vat_regime: enumCode.nullable(), input_tax: enumCode.nullable(), input_tax_share_bp: share.nullable(),
+  profile_updated_at: timestamp.nullable(), vat_regime: enumCode.nullable(), input_tax: enumCode.nullable(), input_tax_share_bp: share.nullable(),
   entries: z.literal("open_entries_with_vat_treatment"), locked_entries_skipped: z.boolean(), reversals_follow_across_years: z.boolean(),
   writes_vat_versions: z.boolean(), gross_amounts_unchanged: z.boolean(),
 }).partial().strip();
