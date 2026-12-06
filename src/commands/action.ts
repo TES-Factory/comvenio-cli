@@ -20,7 +20,7 @@ import {
 } from "./action-file-upload.ts";
 import { formatActionDescription, formatCallText, inputVariants, saveScreenshots } from "./action-output.ts";
 import { withFeedbackClient } from "./feedback-client.ts";
-import { findTool, forgetTools, toolCacheIdentity } from "./tool-cache.ts";
+import { forgetTools, peekTool, rememberTools, toolCacheIdentity } from "./tool-cache.ts";
 import { INPUT_OPTION_HELP, readInputObject } from "../util/input.ts";
 
 type Options = {
@@ -110,6 +110,30 @@ async function uploadFile(actionId: string, options: Options): Promise<void> {
   }
 }
 
+/**
+ * The connector answers a call of a tool it does not offer in this sign-in, club and rights
+ * context with "Tool <name> not found" (uncoded, from the protocol layer).
+ */
+export function toolNotOffered(error: unknown, toolName: string): boolean {
+  if (!(error instanceof ConnectorClientError)) return false;
+  const details = error.details;
+  const coded = details !== null && typeof details === "object"
+    && typeof (details as Record<string, unknown>).code === "string";
+  return !coded && error.message.includes(`Tool ${toolName} not found`);
+}
+
+async function toolCacheKey(): Promise<{ endpoint: string; token: string }> {
+  const state = await loadState();
+  return { endpoint: state.oauth?.resource ?? "", token: toolCacheIdentity(state) };
+}
+
+/** The tool list for `action list` and `action show`; its hints serve later calls. */
+async function listAndRemember(client: CliConnectorClient): Promise<Awaited<ReturnType<CliConnectorClient["listTools"]>>> {
+  const tools = await client.listTools();
+  await rememberTools(tools, await toolCacheKey());
+  return tools;
+}
+
 export function registerActionCommands(cli: CAC): void {
   cli
     .command(
@@ -144,7 +168,7 @@ export function registerActionCommands(cli: CAC): void {
       const callInput = verb === "call" && actionId ? withFeedbackClient(actionId, parseInput(options)) : undefined;
       const client = await connector();
       if (verb === "list") {
-        const actions = (await client.listTools())
+        const actions = (await listAndRemember(client))
           .map((tool) => ({
             action_id: connectorToolActionId(tool),
             tool: tool.name,
@@ -169,15 +193,16 @@ export function registerActionCommands(cli: CAC): void {
         }
         const input = callInput!;
         const toolName = connectorActionToolName(actionId);
-        const state = await loadState();
-        const cacheKey = { endpoint: state.oauth?.resource ?? "", token: toolCacheIdentity(state) };
+        const cacheKey = await toolCacheKey();
         const notListed = () => new PublicCliError(
           "ACTION_NOT_LISTED",
           "Diese Action ist im aktuellen OAuth-, Vereins- und Rechtekontext nicht freigegeben.",
         );
-        const found = await findTool(client, toolName, cacheKey);
-        if (!found.tool) throw notListed();
-        const idempotencyKey = found.tool.read_only
+        // No tools/list before a call: the connector checks this one action (scope, release,
+        // rights) and does not offer it otherwise. A hint from an earlier list only spares a
+        // read the idempotency key; without one the key is sent and a read ignores it.
+        const hint = await peekTool(toolName, cacheKey);
+        const idempotencyKey = hint?.read_only
           ? undefined
           : options.idempotencyKey ?? randomUUID();
         let answer: Awaited<ReturnType<typeof client.callActionWithImages>>;
@@ -188,14 +213,9 @@ export function registerActionCommands(cli: CAC): void {
             ...(idempotencyKey ? { idempotency_key: idempotencyKey } : {}),
           });
         } catch (error) {
-          // A coded answer is the action's own refusal: the hint was right. Anything else after
-          // a cached hint may mean the action is no longer listed — check the live list once.
-          const coded = error instanceof ConnectorClientError
-            && error.details !== null && typeof error.details === "object"
-            && typeof (error.details as Record<string, unknown>).code === "string";
-          if (found.cached && !coded) {
-            await forgetTools();
-            if (!(await findTool(client, toolName, cacheKey)).tool) throw notListed();
+          if (toolNotOffered(error, toolName)) {
+            if (hint) await forgetTools();
+            throw notListed();
           }
           throw error;
         }
@@ -214,7 +234,7 @@ export function registerActionCommands(cli: CAC): void {
         if (!actionId) {
           throw new Error("action show benötigt eine kanonische Action-ID.");
         }
-        const tool = (await client.listTools())
+        const tool = (await listAndRemember(client))
           .find((entry) => entry.name === connectorActionToolName(actionId));
         if (!tool) {
           throw new PublicCliError(
