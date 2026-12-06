@@ -304,10 +304,13 @@ function digest(value: JsonValue): string {
 // preview of the recalculation (steuerprofil v2 § 3.6), with exactly its body and following no
 // redirect, so a 307/308 never carries it to a target where that promise does not hold
 // (review d3ed9f2a, 2). Any other request flagged so still counts as a write.
-const FREE_PREVIEW_PATH = /^\/clubs\/[0-9a-f-]{36}\/tax-profiles\/\d{4}\/recalculate$/u;
-function writesNothing(request: Parameters<ComvenioApiClient["request"]>[0]): boolean {
+// The target is service and path: the finance service and the club the call is bound to (7b1dcac0, 2).
+const FREE_PREVIEW_PATH = /^\/clubs\/([0-9a-f-]{36})\/tax-profiles\/\d{4}\/recalculate$/iu;
+export function writesNothing(request: Parameters<ComvenioApiClient["request"]>[0]): boolean {
+  const club = FREE_PREVIEW_PATH.exec(request.path)?.[1];
   return request.writes_nothing === true && request.method === "POST" && request.redirect === "manual"
-    && request.query === undefined && FREE_PREVIEW_PATH.test(request.path)
+    && request.service === "finance" && request.query === undefined
+    && club !== undefined && typeof request.context.club_id === "string" && club.toLowerCase() === request.context.club_id.toLowerCase()
     && request.body !== undefined && canonical(request.body) === canonical({ preview: true });
 }
 

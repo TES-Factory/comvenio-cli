@@ -56,7 +56,9 @@ const YEAR = { unavailable: 2031, redirect: 2032, unreadable: 2033, foreign: 203
 const NEEDS_V2_YEAR = 2035;
 // Review d3ed9f2a: the renewed preview of the confirmation fails (4), the preview is redirected (2),
 // the data revision moves after a run, so the next preview has another token (3).
-const PREVIEW = { downOnConfirm: 2041, moved: 2042, tokenMoves: 2043 } as const;
+const PREVIEW = { downOnConfirm: 2041, moved: 2042, tokenMoves: 2043, countsMove: 2044 } as const;
+// 7b1dcac0, 1: the counted scope changes after a run while the token stays.
+const counted = new Map<number, number>();
 const previewCalls = new Map<number, number>();
 const dataRevision = new Map<number, number>();
 // The receipt PUT (cai.finance.25 receipt, Gegenlesen bed90572, 1): 307, 308 and a refusal.
@@ -131,7 +133,7 @@ async function withTaxMark(request: Request, answer: (request: Request) => Promi
       const data = dataRevision.get(Number(year)) ?? 4;
       return Response.json({
         preview_token: `${mark}-d${data}`, profile_etag: mark, data_revision: data,
-        would_recalculate: 12, unchanged: 3, locked_skipped: 1, cross_year_reversals: 0, sample: [],
+        would_recalculate: counted.get(Number(year)) ?? 12, unchanged: 3, locked_skipped: 1, cross_year_reversals: 0, sample: [],
       }, { headers: { ETag: `"${mark}"` } });
     }
   }
@@ -196,6 +198,7 @@ describe("a sent write keeps its idempotency key (review 1edc32a6, findings 1 an
           }
           // A run changes entries of the year: the next preview counts at a new data revision.
           if (year === PREVIEW.tokenMoves) dataRevision.set(year, (dataRevision.get(year) ?? 4) + 1);
+          if (year === PREVIEW.countsMove) counted.set(year, 13);
           return Response.json({ recalculated: 1, unchanged: 0, locked_skipped: 0 });
         }
         // A followed redirect would land here and write a second time.
@@ -415,7 +418,9 @@ describe("a sent write keeps its idempotency key (review 1edc32a6, findings 1 an
     const year = PREVIEW.downOnConfirm;
     const confirmed = await previewAndConfirm(year, "f2041000-0000-4000-8000-000000000000");
     expect(confirmed.result.isError).toBe(true);
-    expect(confirmed.result.structuredContent.code).not.toBe("OUTCOME_UNKNOWN");
+    // Exactly the failed read of the renewed preview (7b1dcac0, 4): both previews reached the service.
+    expect(confirmed.result.structuredContent.code).toBe("UPSTREAM_UNAVAILABLE");
+    expect(previewCalls.get(year)).toBe(2);
     expect(runs(year)).toBe(0);
   });
 
@@ -433,6 +438,16 @@ describe("a sent write keeps its idempotency key (review 1edc32a6, findings 1 an
     const first = await previewAndConfirm(year, key);
     expect(first.result.isError).not.toBe(true);
     // The run moved the data revision: the next preview has another token; the same key refuses.
+    const second = await previewAndConfirm(year, key);
+    expect(second.result.isError).toBe(true);
+    expect(second.result.structuredContent.code).toBe("CONFLICT");
+    expect(runs(year)).toBe(1);
+  });
+
+  test("7b1dcac0, 1: the same key and token with other counters does not replay the first run", async () => {
+    const year = PREVIEW.countsMove;
+    const key = "f2044000-0000-4000-8000-000000000000";
+    expect((await previewAndConfirm(year, key)).result.isError).not.toBe(true);
     const second = await previewAndConfirm(year, key);
     expect(second.result.isError).toBe(true);
     expect(second.result.structuredContent.code).toBe("CONFLICT");

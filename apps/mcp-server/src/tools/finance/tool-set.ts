@@ -146,10 +146,12 @@ export class FinanceToolSet {
         // binds the confirmation to what it read.
         const reread = REREAD_ON_CONFIRM.has(`${definition.action_id}:${operation.operation}`);
         const preview = await buildK14Preview(definition, operation, input, context, confirmationFrom(input) && !reread ? undefined : this.#dependencies.client);
-        // The token of the confirmed service preview belongs to the effect: a key that ran with
-        // one preview never answers another one with its stored result (review d3ed9f2a, 3).
-        const previewToken = recalculationTokens.get(input as JsonObject);
-        const keyed = previewToken === undefined ? safeMutationRequest : { ...safeMutationRequest, input: { ...(safeMutationRequest.input as JsonObject), preview_token: previewToken } };
+        // The confirmed service preview belongs to the effect — its whole binding, token and
+        // counters: a key that ran with one preview never answers another one with its stored
+        // result (review d3ed9f2a, 3; 7b1dcac0, 1).
+        const keyed = recalculationTokens.has(input as JsonObject) && preview.binding !== undefined
+          ? { ...safeMutationRequest, input: { ...(safeMutationRequest.input as JsonObject), preview_binding: preview.binding } }
+          : safeMutationRequest;
         result = await this.#confirmation.confirmOrPreview({ mutation: mutationRequest, ...preview, confirmation: confirmationFrom(input) }, () => this.#dependencies.write_safety!.execute(keyed, mutation));
         if (result !== null && typeof result === "object" && !Array.isArray(result) && result.confirmation_required === true) status = "confirmation_required";
       }

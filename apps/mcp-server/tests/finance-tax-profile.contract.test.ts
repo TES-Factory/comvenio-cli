@@ -8,7 +8,8 @@ import { FINANCE_DETAIL_CODES } from "../src/finance-detail-codes.ts";
 import { publicToolError } from "../src/public-tool-error.ts";
 import { formatCliError, toPublicError } from "../../../src/errors.ts";
 import { ConnectorClientError } from "../../../src/mcp/client.ts";
-import { fullDomainOperationContracts } from "../src/domain-runtime.ts";
+import { fullDomainOperationContracts, writesNothing } from "../src/domain-runtime.ts";
+import { recalculationStale } from "../src/tools/finance/preview.ts";
 import { FinanceConfirmationPolicy, K14_ACTION_DEFINITIONS, K14_ACTION_SCHEMAS, createK14ToolSet } from "../src/tools/finance/index.ts";
 
 // Contract steuerprofil v1 § 7 (part): cai.finance.42.tax_profile (list, show, set,
@@ -633,6 +634,25 @@ describe("steuerprofil v1 § 7: recalculate (findings 3, 4)", () => {
     expect(writes(calls)).toHaveLength(0);
   });
 
+  test("only the exact preview of the bound club's finance service writes nothing (7b1dcac0, 2)", () => {
+    const own = context();
+    const free = { method: "POST" as const, service: "finance", path: `/clubs/${clubId}/tax-profiles/2027/recalculate`, context: own, body: { preview: true }, writes_nothing: true as const, redirect: "manual" as const };
+    expect(writesNothing(free)).toBe(true);
+    // Upper case of the same club is the same club.
+    expect(writesNothing({ ...free, path: `/clubs/${clubId.toUpperCase()}/tax-profiles/2027/recalculate` })).toBe(true);
+    for (const other of [
+      { ...free, service: "member" }, { ...free, path: `/clubs/${otherClubId}/tax-profiles/2027/recalculate` },
+      { ...free, method: "PUT" as const }, { ...free, body: { preview: true, preview_token: "x" } },
+      { ...free, redirect: undefined }, { ...free, query: { a: "1" } }, { ...free, writes_nothing: undefined },
+    ]) expect(writesNothing(other)).toBe(false);
+  });
+
+  test("a confirmed binding of the earlier form names its mark: an unchanged profile reads as changed entries (7b1dcac0, 3)", () => {
+    const current = { preview_token: "t2027-p1-snone-r0-f0-d5", profile_etag: "t2027-p1-snone-r0-f0", data_revision: 5, ...PREVIEW_COUNTS };
+    expect(recalculationStale("tax_recalculate:t2027-p1-snone-r0-f0-d4", current, context())).toMatchObject({ detail: "tax_recalculate_preview_stale" });
+    expect(recalculationStale("tax_recalculate:t2027-p2-snone-r0-f0-d4", current, context())).toMatchObject({ detail: "tax_profile_revision_mismatch" });
+  });
+
   test("the preview POST follows no redirect (review d3ed9f2a, 2)", async () => {
     const { calls, client } = recording(() => profile());
     const finance = createK14ToolSet({ client, write_safety: allowWrites, confirmation: new FinanceConfirmationPolicy() });
@@ -649,7 +669,7 @@ describe("steuerprofil v1 § 7: recalculate (findings 3, 4)", () => {
     const finance = createK14ToolSet({ client, write_safety: recordingWrites, confirmation: new FinanceConfirmationPolicy() });
     const first = await finance.execute({ action_id: PROFILE, input, context: context(), capability_snapshot: treasurer });
     await finance.execute({ action_id: PROFILE, input: confirmWith((first.result as { preview: Preview }).preview), context: context(), capability_snapshot: treasurer });
-    expect(keyed).toEqual([expect.objectContaining({ operation: "recalculate", year: 2027, preview_token: "t2027-p1-snone-r0-f0-d4" })]);
+    expect(keyed).toEqual([expect.objectContaining({ operation: "recalculate", year: 2027, preview_binding: "tax_recalculate:t2027-p1-snone-r0-f0-d4:12-3-1-2" })]);
   });
 
   test("a preview counted at another mark than the read, or outside its form, gives no confirmable preview and posts nothing", async () => {
