@@ -244,6 +244,7 @@ const V2_SENTENCES: Readonly<Record<string, (x: V2Extras) => string | null>> = {
   table_claimed: (x) => `Tisch ${x.table_no ?? "?"} ist gesperrt: Dort schreibt schon jemand anderes. Freigeben kann nur er selbst (release) oder die Turnierleitung.`,
   partie_exists: (x) => `Für Partie ${x.partie_no ?? "?"} gibt es schon einen Punktezettel.`,
   preset_unknown: () => "Unbekannte Voreinstellung; erlaubt: preiswatten, preiswatten_11, watten_abend_6.",
+  preset_required: () => "Ein Turnier entsteht immer aus einer Vorlage (preset); die Vorlagen zeigt cai.turnier.01.presets.",
   sport_not_supported: () => "Diese Sportart gibt es im neuen Turnierkern noch nicht (zurzeit: watten).",
   format_not_supported: () => "Dieses Format gibt es im neuen Turnierkern noch nicht (zurzeit: rounds).",
   club_id_missing: () => "Ein freier Punktezettel braucht den Verein.",

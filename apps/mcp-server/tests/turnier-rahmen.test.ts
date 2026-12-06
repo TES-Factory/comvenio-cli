@@ -81,6 +81,13 @@ describe("turnier-rahmen v1: entry mode and invitations (cai.turnier.11)", () =>
   });
 });
 
+describe("turnier-rahmen v2: every tournament comes from a preset", () => {
+  test("create without preset is refused before it reaches the service", () => {
+    expect(tournament.input.safeParse({ club_id, operation: "create", title: "Ohne Vorlage" }).success).toBe(false);
+    expect(tournament.input.safeParse({ club_id, operation: "create", title: "Mit Vorlage", preset: "preiswatten_11" }).success).toBe(true);
+  });
+});
+
 describe("turnier-rahmen v1: result_entry", () => {
   test("is chosen when creating or before the start, with three values", () => {
     const create = { club_id, operation: "create", title: "Probe", preset: "preiswatten", frame_settings: { result_entry: "organizer" } };

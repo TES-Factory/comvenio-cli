@@ -265,7 +265,8 @@ const turnierSchemas = {
     grouped("list", { status: turnierStatus.optional(), series_id: uuid.optional() }),
     grouped("show", turnierTournament),
     grouped("create", {
-      title: z.string().trim().min(1).max(200), preset: z.enum(["preiswatten", "preiswatten_11", "watten_abend_6"]).optional(),
+      // Every tournament comes from a preset of its sport (contract turnier-rahmen v2).
+      title: z.string().trim().min(1).max(200), preset: z.enum(["preiswatten", "preiswatten_11", "watten_abend_6"]),
       sport: z.literal("watten").default("watten"), format: z.literal("rounds").default("rounds"), settings: turnierSettings.default({}),
       frame_settings: turnierFrameSettings.optional(),
       series_id: uuid.optional(), starts_at: dateTime.optional(), venue: z.string().trim().max(200).optional(), notes: z.string().max(4000).optional(), is_public: z.boolean().default(false),
