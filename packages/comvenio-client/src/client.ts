@@ -200,6 +200,8 @@ const DETAIL_EXTRA_FIELDS = [
   "round", "open_games", "round_count", "done", "planned", "games_per_match", "wins", "min_points", "max_points",
   "needed", "have", "need", "start_no", "partie_no", "current", "missing", "unknown", "byes", "table_no",
   "t2_reason", "t2_status", "t2_setting", "missing_start_nos",
+  // Tennis core (tennis-core v1): set and match numbers, counts, fixed reason words.
+  "set_no", "match_no", "expected", "given", "reason", "reported_side",
 ] as const;
 const DETAIL_EXTRA_WORD = /^[A-Za-z0-9_.:-]{1,80}$/u;
 // A list of start numbers ("3,4,7", at most 20) is the only extra with commas.

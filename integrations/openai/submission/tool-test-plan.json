@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "catalog_source_hash_sha256": "4b551d1a9a1d616e46be39dbb887174daca1211856f7dad9bdd907826bfe939d",
+  "catalog_source_hash_sha256": "28522efd793ab28d06c2c25e8bbd46fb9a7a941b1b0a26461db384802c45a946",
   "coverage": "every_published_tool",
   "cases": [
     {
@@ -6575,7 +6575,7 @@
     },
     {
       "tool_name": "cv_turnier_12_play",
-      "prompt": "Prüfe „Comvenio: Turniere – turnier play games standings claim release set sheet create sheet entry sheet list“ mit synthetischen Daten im ausgewählten Testverein.",
+      "prompt": "Prüfe „Comvenio: Turniere – turnier play games standings claim release set sheet create sheet entry sheet list matches bracket “ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",
@@ -6591,6 +6591,36 @@
     {
       "tool_name": "cv_turnier_13_competitions",
       "prompt": "Prüfe „Comvenio: Turniere – turnier competitions list create update delete“ mit synthetischen Daten im ausgewählten Testverein.",
+      "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
+      "required_surfaces": [
+        "web",
+        "mobile"
+      ],
+      "verifies": [
+        "schema",
+        "security_schemes",
+        "annotations",
+        "rbac_recheck"
+      ]
+    },
+    {
+      "tool_name": "cv_turnier_14_tennis_draw",
+      "prompt": "Prüfe „Comvenio: Turniere – turnier tennis draw seeds list seeds set byes set bracket“ mit synthetischen Daten im ausgewählten Testverein.",
+      "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
+      "required_surfaces": [
+        "web",
+        "mobile"
+      ],
+      "verifies": [
+        "schema",
+        "security_schemes",
+        "annotations",
+        "rbac_recheck"
+      ]
+    },
+    {
+      "tool_name": "cv_turnier_15_matches",
+      "prompt": "Prüfe „Comvenio: Turniere – turnier matches list set confirm patch“ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",
