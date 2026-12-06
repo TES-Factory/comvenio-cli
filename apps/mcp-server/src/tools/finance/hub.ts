@@ -491,7 +491,9 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     { op: "entry_create_unplanned", method: "POST", template: `${BY_ID}/entries/unplanned`, path: (i) => `${byId(i)}/entries/unplanned`, risk: "critical", shape: { plan_id: uuid, data }, body: payload, check: unplannedCheck, multiDepartment: true },
     // Ein Storno ist eine neue, festgeschriebene Gegenbuchung — nicht umkehrbar.
     { op: "reverse", method: "POST", template: "/entries/{entry_id}/reverse", path: (i) => `/entries/${str(i, "entry_id")}/reverse`, risk: "critical", shape: { entry_id: uuid, data }, body: payload, preflight: entryOwn },
-    { op: "receipt", method: "PUT", template: "/entries/{entry_id}/receipt", path: (i) => `/entries/${str(i, "entry_id")}/receipt`, risk: "write", shape: { entry_id: uuid, data }, body: payload, preflight: entryOwn },
+    { op: "receipt", method: "PUT", template: "/entries/{entry_id}/receipt", path: (i) => `/entries/${str(i, "entry_id")}/receipt`, risk: "write", shape: { entry_id: uuid, data }, body: payload, preflight: entryOwn,
+      // A 307/308 would send the PUT a second time (Gegenlesen 649702f4, 3).
+      noRedirect: true },
     { op: "versions", method: "GET", template: "/entries/{entry_id}/versions", path: (i) => `/entries/${str(i, "entry_id")}/versions`, risk: "read", shape: { entry_id: uuid }, preflight: entryOwn },
     // buchhaltung-16-02: the receipt of an entry as a file.
     // belegerfassung-01/-03: the receipt inbox of the club — create a receipt
