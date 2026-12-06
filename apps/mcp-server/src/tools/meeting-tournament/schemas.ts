@@ -160,7 +160,26 @@ const tennisSettings = z.object({
   prizes: z.array(z.number().int().min(0).max(1_000_000)).max(20).optional(),
   entry_fee: z.number().int().min(0).max(100_000).nullable().optional(),
 }).strict();
-const turnierAnySettings = z.union([turnierSettings, tennisSettings]);
+// Football (fussball-core v1): points, ranking per tournament, knockout tiebreak; groups without own ranking.
+const footballGoals = z.number().int().min(0).max(99);
+const footballSettings = z.object({
+  points: z.object({ win: z.number().int().min(0).max(5).optional(), draw: z.number().int().min(0).max(5).optional(), loss: z.number().int().min(0).max(5).optional() }).strict().optional(),
+  ranking: z.array(z.enum(["points", "goal_difference", "goals_for", "head_to_head", "wins"])).min(1).max(5).optional(),
+  knockout_tiebreak: z.enum(["penalties", "extra_time", "extra_time_penalties"]).optional(),
+  walkover_score: z.tuple([footballGoals, footballGoals]).optional(),
+  groups: z.object({
+    count: z.number().int().min(1).max(16).optional(), advance: z.number().int().min(1).max(4).optional(), crossover: z.boolean().optional(),
+    allocation: z.enum(["snake", "rows", "random", "manual"]).optional(), placement: z.enum(["shared", "per_group", "overall"]).optional(),
+  }).strict().optional(),
+  draw: z.object({
+    seeds: z.union([z.literal("auto"), z.number().int().min(0).max(32)]).optional(),
+    byes: z.enum(["top_seeds", "random", "manual"]).optional(), seed_protection: z.enum(["top2_final", "top4_semis"]).optional(),
+  }).strict().optional(),
+  knockout: z.object({ third_place: z.boolean().optional(), placement: z.enum(["shared", "play_off", "top4"]).optional() }).strict().optional(),
+  prizes: z.array(z.number().int().min(0).max(1_000_000)).max(20).optional(),
+  entry_fee: z.number().int().min(0).max(100_000).nullable().optional(),
+}).strict();
+const turnierAnySettings = z.union([turnierSettings, tennisSettings, footballSettings]);
 // Group A..P (groups.count up to 16); group rounds count before the knockout rounds.
 const groupName = z.string().regex(/^[A-P]$/u);
 const matchPhase = z.enum(["knockout", "group", "schleiferl"]);
@@ -174,6 +193,10 @@ const tennisResultInput = {
   type: z.enum(["played", "walkover", "retired", "no_show", "no_contest"]).optional(), winner: z.enum(["home", "away"]).optional(),
   sets: z.array(tennisSet).max(5).optional(),
   retired_at: z.object({ set_no: z.number().int().min(1).max(5).optional(), home: tennisPoints, away: tennisPoints }).strict().optional(),
+  // Football (fussball-core v1): goals, extra time and penalties, each {home, away}.
+  goals: z.object({ home: footballGoals, away: footballGoals }).strict().optional(),
+  extra_time: z.object({ home: footballGoals, away: footballGoals }).strict().optional(),
+  penalties: z.object({ home: footballGoals, away: footballGoals }).strict().optional(),
 };
 // user_id: the person's account; it then acts for this entry (report a result, tennis-core v2 Ä13).
 // gender only for mixed pairs (turnier-rahmen v3): f, m or d, optional.
@@ -216,7 +239,8 @@ const oSettings = z.object({
     rounds: oInt, play: oStr, match: z.object({ mode: oStr, games: oInt }).partial().strip(), avoid_repeat: oStr, mixed: oStr,
     sit_out_score: oStr, ranking: z.array(oStr).max(4), courts: oInt.nullable(),
   }).partial().strip(),
-  walkover_score: z.array(z.array(oInt).max(2)).max(5).nullable(),
+  walkover_score: z.union([z.array(z.array(oInt).max(2)).max(5), z.array(oInt).max(2)]).nullable(),
+  points: z.object({ win: oInt, draw: oInt, loss: oInt }).partial().strip(), knockout_tiebreak: oStr,
   ranking: z.array(oStr).max(10), penalty_rule_break: oInt, penalty_tense: oInt,
   tense_bid_rule: oStr, overbid_rule: oStr, tense_penalty_hand: oStr, overbid_game_value: oStr, prizes: z.array(oInt).max(20), entry_fee: oInt.nullable(),
 }).partial().strip();
@@ -297,14 +321,18 @@ const oRow = z.object({
   // Tennis groups (tennis-core v3): the table of a group before the end, the group with per_group.
   group: oStr, complete: z.boolean(), played: oInt, losses: oInt, sets_won: oInt, sets_lost: oInt, games_won: oInt, games_lost: oInt,
   // Schleiferl (tennis-core v5): pauses, draws and the values after pause scoring (two decimals).
-  sat_out: oInt, draws: oInt,
+  sat_out: oInt, draws: oInt, goals_for: oInt, goals_against: oInt,
   score: z.object({ wins: z.number(), games_won: z.number(), games_lost: z.number(), games_diff: z.number(), points: z.number() }).partial().strip(),
   per_round: z.array(z.object({ round: oInt.nullable(), points: oInt, wins: oInt }).strip()).max(20),
 }).partial().strip();
 const tcontract = (output: Record<string, z.ZodType>, input: z.ZodType): K9ActionSchemaContract => ({ input, output: z.object({ ...output, ...oPreview }).partial().strip() });
 // Tennis match (tennis-core v1, sections 5 and 8).
 const oSet = z.object({ home: oInt, away: oInt, tiebreak: z.array(oInt).max(2), match_tiebreak: z.boolean(), completed: oStr }).partial().strip();
-const oMatchResult = z.object({ type: oStr, winner: oStr.nullable(), sets: z.array(oSet).max(5), retired_at: z.object({ set_no: oInt, home: oInt, away: oInt }).partial().strip() }).partial().strip();
+const oScore = z.object({ home: oInt, away: oInt }).partial().strip();
+const oMatchResult = z.object({
+  type: oStr, winner: oStr.nullable(), sets: z.array(oSet).max(5), retired_at: z.object({ set_no: oInt, home: oInt, away: oInt }).partial().strip(),
+  goals: oScore.nullable(), extra_time: oScore.nullable(), penalties: oScore.nullable(),
+}).partial().strip();
 // A schleiferl side lists its persons; its name is "Anna / Ben" (tennis-core v5).
 const oMatchRef = z.object({
   entry_id: uuid.nullable(), name: oStr.nullable(), start_no: oInt.nullable(), placeholder: oStr,
@@ -313,7 +341,7 @@ const oMatchRef = z.object({
 const oMatchFields = {
   id: uuid, competition_id: uuid, bracket: oStr, phase: oStr, group: oStr.nullable(), round: oInt, slot: oInt, match_no: oInt.nullable(), label: oStr.nullable(), is_bye: z.boolean(),
   home: oMatchRef.nullable(), away: oMatchRef.nullable(), result: oMatchResult.nullable(),
-  totals: z.object({ home: z.object({ sets: oInt, games: oInt }).partial().strip(), away: z.object({ sets: oInt, games: oInt }).partial().strip() }).partial().strip().nullable(),
+  totals: z.object({ home: z.object({ sets: oInt, games: oInt, goals: oInt }).partial().strip(), away: z.object({ sets: oInt, games: oInt, goals: oInt }).partial().strip() }).partial().strip().nullable(),
   status: oStr, result_source: oStr.nullable(), reported_side: oStr.nullable(),
   dispute: z.object({ by_side: oStr, result: oMatchResult.nullable(), at: oStr }).partial().strip().nullable(), court: oStr.nullable(), starts_at: oStr.nullable(),
 };
@@ -382,9 +410,9 @@ const turnierSchemas = {
     grouped("create", {
       // Every tournament comes from a preset of its sport (contract turnier-rahmen v2).
       title: z.string().trim().min(1).max(200),
-      preset: z.enum(["preiswatten", "preiswatten_11", "watten_abend_6", "tennis_ko", "tennis_ko_classic", "tennis_kurz", "tennis_ko_trost", "tennis_gruppen", "tennis_liga", "tennis_schleiferl"]),
+      preset: z.enum(["preiswatten", "preiswatten_11", "watten_abend_6", "tennis_ko", "tennis_ko_classic", "tennis_kurz", "tennis_ko_trost", "tennis_gruppen", "tennis_liga", "tennis_schleiferl", "fussball_turnier", "fussball_liga", "fussball_ko"]),
       // Sport and format come from the preset; the service replaces what is sent here.
-      sport: z.enum(["watten", "tennis"]).optional(), format: z.enum(["rounds", "knockout", "groups", "groups_knockout", "schleiferl"]).optional(), settings: turnierAnySettings.default({}),
+      sport: z.enum(["watten", "tennis", "football"]).optional(), format: z.enum(["rounds", "knockout", "groups", "groups_knockout", "schleiferl"]).optional(), settings: turnierAnySettings.default({}),
       frame_settings: turnierFrameSettings.optional(),
       series_id: uuid.optional(), starts_at: dateTime.optional(), venue: z.string().trim().max(200).optional(), notes: z.string().max(4000).optional(), is_public: z.boolean().default(false),
     }),
