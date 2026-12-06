@@ -20,6 +20,7 @@ import { InMemoryDomainStateStore } from "../src/domain-state-store.ts";
 import { domainToolName } from "../src/domain-runtime.ts";
 import { runHub } from "../../../src/commands/finance-connector.ts";
 import { CliConnectorClient, ConnectorClientError } from "../../../src/mcp/client.ts";
+import { formatCliError, toPublicError } from "../../../src/errors.ts";
 
 const clubId = "0ec34e70-999a-47c4-a1b1-bdb293110fa5";
 const otherClubId = "11111111-1111-4111-8111-111111111111";
@@ -51,6 +52,8 @@ const answerOf = (id: string): string | undefined => [POSITION, POSITION_25, POS
   .flatMap((set) => Object.entries(set)).find(([, value]) => value === id)?.[0];
 // One year of recalculate per answer.
 const YEAR = { unavailable: 2031, redirect: 2032, unreadable: 2033, foreign: 2034 } as const;
+// The confirmed POST refused with 409 tax_profile_needs_v2 (Gegenlesen 9a555bb3, candidate).
+const NEEDS_V2_YEAR = 2035;
 // The receipt PUT (cai.finance.25 receipt, Gegenlesen bed90572, 1): 307, 308 and a refusal.
 const RECEIPT = {
   redirect307: "f1000001-0000-4000-8000-000000000001",
@@ -151,6 +154,12 @@ describe("a sent write keeps its idempotency key (review 1edc32a6, findings 1 an
           if (year === YEAR.redirect) return new Response(null, { status: 307, headers: { location: `${moved}/recalculate` } });
           if (year === YEAR.unreadable) return new Response("{kaputt", { status: 200, headers: { "content-type": "application/json" } });
           if (year === YEAR.foreign) return Response.json({ club_id: otherClubId, recalculated: 1, unchanged: 0, locked_skipped: 0 });
+          if (year === NEEDS_V2_YEAR) {
+            return Response.json(
+              { detail: "tax_profile_needs_v2: The tax profile of 2035 cannot be shown in v1 (regime_changes_in_year) — read and write it over v2" },
+              { status: 409 },
+            );
+          }
           return Response.json({ recalculated: 1, unchanged: 0, locked_skipped: 0 });
         }
         // A followed redirect would land here and write a second time.
@@ -329,4 +338,30 @@ describe("a sent write keeps its idempotency key (review 1edc32a6, findings 1 an
       expect(followed()).toBe(0);
     });
   }
+
+  test("recalculate confirmed through action_confirm, 409 tax_profile_needs_v2: the reviewed sentence reaches the CLI and the key is free", async () => {
+    // The confirmation path formats the error without the action id (domain-runtime action_confirm).
+    const key = `f${String(NEEDS_V2_YEAR).padStart(7, "0")}-0000-4000-8000-000000000000`;
+    for (let round = 0; round < 2; round++) {
+      const preview = await callTool(profileTool, { input: { operation: "recalculate", year: NEEDS_V2_YEAR }, idempotency_key: key });
+      expect(preview.result.structuredContent.widget).toBe("confirmation");
+      const confirmation = preview.result._meta?.["comvenio/confirmation"] as { preview_id: string; confirmation_token: string; idempotency_key: string };
+      const confirmed = await callTool("action_confirm", {
+        preview_id: confirmation.preview_id,
+        confirmation_token: confirmation.confirmation_token,
+        idempotency_key: confirmation.idempotency_key,
+      });
+      expect(confirmed.result.isError).toBe(true);
+      const content = confirmed.result.structuredContent;
+      expect(content).toMatchObject({ code: "CONFLICT", detail: "tax_profile_needs_v2" });
+      expect(String(content.message).split("Es wurde nichts geschrieben.")).toHaveLength(2);
+      expect(JSON.stringify(confirmed)).not.toContain("regime_changes_in_year");
+      const cli = toPublicError(new ConnectorClientError("x", content), { lang: "de" });
+      expect(formatCliError(cli)).toContain("Es wurde nichts geschrieben.");
+      expect(formatCliError(cli)).toContain("tax_profile_needs_v2");
+    }
+    // A refusal shows nothing was written: the same key sends the confirmed POST again.
+    expect(posts(`/tax-profiles/${NEEDS_V2_YEAR}/recalculate`)).toBe(2);
+    expect(followed()).toBe(0);
+  });
 });
