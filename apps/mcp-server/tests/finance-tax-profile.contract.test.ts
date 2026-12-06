@@ -151,11 +151,13 @@ describe("steuerprofil v1 § 7: input", () => {
     }
   });
 
-  test("the service's rules decide share and VAT id — the schema does not take their code away (finding 7)", () => {
+  test("the service's rules decide share and VAT id — the schema does not take their code away (finding 7, second reading 8 and 11)", () => {
     expect(parse(PROFILE, { ...setInput, input_tax_share_bp: -1 }).success).toBe(true);
     expect(parse(PROFILE, { ...setInput, input_tax_share_bp: 20_000 }).success).toBe(true);
     expect(parse(PROFILE, { ...setInput, vat_id: "D".repeat(65) }).success).toBe(true);
+    expect(parse(PROFILE, { ...setInput, vat_id: "D".repeat(1001) }).success).toBe(true);
     expect(parse(PROFILE, { ...setInput, small_business_opt_out_since: 3100 }).success).toBe(true);
+    expect(parse(PROFILE, { ...setInput, small_business_opt_out_since: 1899 }).success).toBe(true);
   });
 
   test("no field beyond the contract — VAT per entry and the position default follow with v2; no department", () => {
@@ -207,6 +209,23 @@ describe("steuerprofil v1 § 7: reading", () => {
     expect(show.result).toMatchObject({ vat_regime: "NOT_ENTREPRENEUR", filing_period: "EXEMPT", profit_method: "OUTSIDE_HUB" });
   });
 
+  test("a waiver year the service holds stays readable, whatever it is (second reading 8)", async () => {
+    const { client } = recording((request) => (request.path.endsWith("/tax-profiles") ? [profile({ small_business_opt_out_since: 1899 })] : profile({ small_business_opt_out_since: 1899 })));
+    const finance = createK14ToolSet({ client, write_safety: allowWrites });
+    const show = await finance.execute({ action_id: PROFILE, input: { club_id: clubId, operation: "show", year: 2026 }, context: context(), capability_snapshot: auditor });
+    const list = await finance.execute({ action_id: PROFILE, input: { club_id: clubId, operation: "list" }, context: context(), capability_snapshot: auditor });
+    expect(show.result).toMatchObject({ small_business_opt_out_since: 1899 });
+    expect(list.result).toEqual([expect.objectContaining({ small_business_opt_out_since: 1899 })]);
+  });
+
+  test("only the fields of the contract leave the handler — a v2 note or amount does not (second reading 9)", async () => {
+    const { client } = recording(() => profile({ profit_method_note: "Freitext zur Berechtigung", outside_hub_revenue_cents: 123_456 }));
+    const finance = createK14ToolSet({ client, write_safety: allowWrites });
+    const show = await finance.execute({ action_id: PROFILE, input: { club_id: clubId, operation: "show", year: 2026 }, context: context(), capability_snapshot: auditor });
+    expect(JSON.stringify(show)).not.toContain("Freitext");
+    expect(JSON.stringify(show)).not.toContain("123456");
+  });
+
   test("a profile of another club is refused", async () => {
     const { client } = recording(() => profile({ club_id: otherClubId }));
     const finance = createK14ToolSet({ client, write_safety: allowWrites });
@@ -221,7 +240,7 @@ describe("steuerprofil v1 § 7: reading", () => {
     const finance = createK14ToolSet({ client, write_safety: allowWrites });
     const error = await finance.execute({ action_id: PROFILE, input: { club_id: clubId, operation: "show", year: 2026 }, context: context(), capability_snapshot: auditor }).catch((cause: unknown) => cause);
     expect(error).toMatchObject({ code: "NOT_FOUND" });
-    const shown = publicToolError(context(), "https://mcp.comvenio.app", error, "read");
+    const shown = publicToolError(context(), "https://mcp.comvenio.app", error, "read", PROFILE);
     expect(shown.structuredContent).toMatchObject({ detail: "tax_profile_missing" });
     expect(JSON.stringify(shown)).not.toContain("none of an earlier year");
   });
@@ -248,12 +267,44 @@ describe("steuerprofil v1 § 7: set keeps what is not named (finding 1)", () => 
     expect(calls[1]!.body).toMatchObject({ tax_number: null, vat_id: VAT_ID });
   });
 
-  test("a share or a waiver that the new body rules out is not carried over", async () => {
+  test("a stored share or waiver the new body rules out is refused with its code until it is set to null (second reading 4)", async () => {
+    const { input_tax_share_bp: _share, ...full } = setInput;
+    const cases: [Record<string, JsonValue>, string][] = [
+      [{ ...full, input_tax: "NONE" }, "tax_profile_share_invalid"],
+      [{ ...full, input_tax: "NONE", vat_regime: "SMALL_BUSINESS", input_tax_share_bp: null }, "tax_profile_opt_out_invalid"],
+    ];
+    for (const [input, code] of cases) {
+      const { calls, client } = recording(echo(() => profile({ small_business_opt_out_since: 2022 })));
+      const finance = createK14ToolSet({ client, write_safety: allowWrites });
+      const error = await finance.execute({ action_id: PROFILE, input, context: context(), capability_snapshot: treasurer }).catch((cause: unknown) => cause);
+      expect(error, code).toMatchObject({ code: "VALIDATION_FAILED", detail: code });
+      expect(calls.filter((call) => call.method === "PUT")).toHaveLength(0);
+    }
     const { calls, client } = recording(echo(() => profile({ small_business_opt_out_since: 2022 })));
     const finance = createK14ToolSet({ client, write_safety: allowWrites });
-    const { input_tax_share_bp: _share, ...full } = setInput;
-    await finance.execute({ action_id: PROFILE, input: { ...full, input_tax: "NONE", vat_regime: "SMALL_BUSINESS" }, context: context(), capability_snapshot: treasurer });
+    await finance.execute({ action_id: PROFILE, input: { ...full, input_tax: "NONE", vat_regime: "SMALL_BUSINESS", input_tax_share_bp: null, small_business_opt_out_since: null }, context: context(), capability_snapshot: treasurer });
     expect(calls[1]!.body).toMatchObject({ input_tax_share_bp: null, small_business_opt_out_since: null, tax_number: TAX_NUMBER });
+  });
+
+  test("a masked or empty tax number or VAT id is refused before any call (second reading 5)", async () => {
+    const cases: [Record<string, JsonValue>, string][] = [
+      [{ tax_number: "...0001" }, "tax_profile_tax_number_invalid"],
+      [{ tax_number: "..." }, "tax_profile_tax_number_invalid"],
+      [{ tax_number: "" }, "tax_profile_tax_number_invalid"],
+      [{ tax_number: "   " }, "tax_profile_tax_number_invalid"],
+      [{ vat_id: "...9001" }, "tax_profile_vat_id_invalid"],
+      [{ vat_id: " " }, "tax_profile_vat_id_invalid"],
+      [{ vat_id: "D".repeat(1001) }, "tax_profile_vat_id_invalid"],
+      [{ small_business_opt_out_since: 1899 }, "tax_profile_opt_out_invalid"],
+    ];
+    for (const [extra, code] of cases) {
+      const { calls, client } = recording(echo(() => profile()));
+      const finance = createK14ToolSet({ client, write_safety: allowWrites });
+      const error = await finance.execute({ action_id: PROFILE, input: { ...setInput, ...extra }, context: context(), capability_snapshot: treasurer }).catch((cause: unknown) => cause);
+      expect(error, JSON.stringify(extra).slice(0, 40)).toMatchObject({ code: "VALIDATION_FAILED", detail: code });
+      expect(publicToolError(context(), "https://mcp.comvenio.app", error, "write").structuredContent).toMatchObject({ detail: code });
+      expect(calls).toHaveLength(0);
+    }
   });
 
   test("without a stored profile of the year the omitted fields stay empty", async () => {
@@ -264,12 +315,13 @@ describe("steuerprofil v1 § 7: set keeps what is not named (finding 1)", () => 
     expect(answer.result).not.toHaveProperty("not_carried_over");
   });
 
-  test("an inherited profile of an earlier year carries nothing over — its numbers stand as a hint", async () => {
-    const { calls, client } = recording(echo(() => profile({ year: 2026, stored: false, source_year: 2024 })));
+  test("an inherited profile of an earlier year carries nothing over — every value it holds stands as a hint", async () => {
+    const { calls, client } = recording(echo(() => profile({ year: 2026, stored: false, source_year: 2024, small_business_opt_out_since: 2022 })));
     const finance = createK14ToolSet({ client, write_safety: allowWrites });
-    const answer = await finance.execute({ action_id: PROFILE, input: setInput, context: context(), capability_snapshot: treasurer });
-    expect(calls[1]!.body).toMatchObject({ tax_number: null, vat_id: null });
-    expect(answer.result).toMatchObject({ not_carried_over: { source_year: 2024, fields: ["tax_number", "vat_id"] } });
+    const { input_tax_share_bp: _share, ...full } = setInput;
+    const answer = await finance.execute({ action_id: PROFILE, input: { ...full, input_tax: "NONE", vat_regime: "SMALL_BUSINESS" }, context: context(), capability_snapshot: treasurer });
+    expect(calls[1]!.body).toMatchObject({ tax_number: null, vat_id: null, input_tax_share_bp: null, small_business_opt_out_since: null });
+    expect(answer.result).toMatchObject({ not_carried_over: { source_year: 2024, fields: ["small_business_opt_out_since", "input_tax_share_bp", "tax_number", "vat_id"] } });
     expect(JSON.stringify(answer)).not.toContain(TAX_NUMBER);
   });
 
@@ -312,6 +364,9 @@ describe("steuerprofil v1 § 7: recalculate (findings 3, 4)", () => {
     }));
     for (const part of ["2027", "2026", "Regelbesteuerung", "anteilig 25,00 %", "Gesperrte Buchungen"]) expect(preview.safe_summary).toContain(part);
     expect(preview.safe_summary).toContain("Storno");
+    // The service does not know the count beforehand (second reading 3).
+    expect((first.result as { preview: Record<string, JsonValue> }).preview.affected_known).toBe(false);
+    expect(preview.safe_summary).toContain("Anzahl erst nach Ausführung bekannt");
     expect(JSON.stringify(preview)).not.toContain(TAX_NUMBER);
     const done = await finance.execute({ action_id: PROFILE, input: confirmWith(preview), context: context(), capability_snapshot: treasurer });
     expect(done).toMatchObject({ status: "completed", result: { recalculated: 12, unchanged: 3, locked_skipped: 1 } });
@@ -442,10 +497,12 @@ describe("steuerprofil v1 § 7: codes", () => {
     expect(closed.structuredContent).toMatchObject({ detail: "tax_profile_year_closed" });
   });
 
-  test("only tax_profile_missing passes as the reason of a NOT_FOUND — other codes of a 404 stay out", () => {
-    const notFound = (detail: string) => publicToolError(context(), "https://mcp.comvenio.app",
-      createConnectorError({ code: "NOT_FOUND", message: "x", detail, request_id: context().request_id, retryable: false }), "read");
-    expect(notFound("tax_profile_missing").structuredContent).toMatchObject({ detail: "tax_profile_missing" });
-    expect(notFound("plan_not_found").structuredContent).not.toHaveProperty("detail");
+  test("only tax_profile_missing of the tax profile passes as the reason of a NOT_FOUND (second reading 11)", () => {
+    const notFound = (detail: string, actionId?: string) => publicToolError(context(), "https://mcp.comvenio.app",
+      createConnectorError({ code: "NOT_FOUND", message: "x", detail, request_id: context().request_id, retryable: false }), "read", actionId);
+    expect(notFound("tax_profile_missing", PROFILE).structuredContent).toMatchObject({ detail: "tax_profile_missing" });
+    expect(notFound("plan_not_found", PROFILE).structuredContent).not.toHaveProperty("detail");
+    expect(notFound("tax_profile_missing", "cai.finance.25.entry_correction").structuredContent).not.toHaveProperty("detail");
+    expect(notFound("tax_profile_missing").structuredContent).not.toHaveProperty("detail");
   });
 });

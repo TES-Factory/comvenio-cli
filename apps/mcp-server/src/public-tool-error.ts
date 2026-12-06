@@ -272,9 +272,10 @@ const V2_SENTENCES: Readonly<Record<string, (x: V2Extras) => string | null>> = {
 };
 
 const REVIEWED_REFUSALS: ReadonlySet<string> = new Set(["invitation_required"]);
-// One 404 names its reason: the club of the sign-in has no tax profile at all (steuerprofil
-// v1 § 1). The club comes from the sign-in, so the reason tells nothing about another club.
-const REVIEWED_NOT_FOUND: ReadonlySet<string> = new Set(["tax_profile_missing"]);
+// One 404 names its reason, and only for its own action: the club of the sign-in has no tax
+// profile at all (steuerprofil v1 § 1). The club comes from the sign-in, so the reason tells
+// nothing about another club.
+const REVIEWED_NOT_FOUND: ReadonlyMap<string, string> = new Map([["tax_profile_missing", "cai.finance.42.tax_profile"]]);
 
 function turnierDetail(detail: string): string | null {
   const match = /^([a-z][a-z0-9_]{2,63})(?: \((.*)\))?$/u.exec(detail);
@@ -393,6 +394,7 @@ export function publicToolError(
   publicOrigin: string,
   error: unknown,
   effect: "read" | "write",
+  actionId?: string,
 ): CallToolResult {
   const connectorError = isConnectorError(error) ? error : null;
   const code = connectorError ? publicErrorCode({ ...connectorError, effect }) : "UNKNOWN_ERROR";
@@ -425,7 +427,7 @@ export function publicToolError(
   const reviewedRefusal = connectorError?.code === "PERMISSION_DENIED" && connectorError.detail !== undefined
     && REVIEWED_REFUSALS.has(connectorError.detail);
   const reviewedNotFound = connectorError?.code === "NOT_FOUND" && connectorError.detail !== undefined
-    && REVIEWED_NOT_FOUND.has(connectorError.detail);
+    && actionId !== undefined && REVIEWED_NOT_FOUND.get(connectorError.detail) === actionId;
   const detail = connectorError?.detail
     && (connectorError.code === "CONFLICT" || connectorError.code === "VALIDATION_FAILED" || reviewedRefusal || reviewedNotFound)
     ? publicDetail(connectorError.detail)

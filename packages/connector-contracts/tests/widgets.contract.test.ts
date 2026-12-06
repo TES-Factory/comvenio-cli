@@ -911,6 +911,21 @@ describe("K20 universal preview and confirmation widget contracts", () => {
     for (const secret of [previewId, context.request_id, clubId, confirmationToken, idempotencyKey]) expect(html).not.toContain(secret);
   });
 
+  test("an impact whose count is known only after the run shows that instead of a number (steuerprofil recalculate)", () => {
+    const unknown = { creates: 0, updates: 0, deletes: 0, publishes: 0, imports: 0, exports: 0, affected_total: 0, affected_known: false as const, summary: "Anzahl erst nach Ausführung bekannt." };
+    const model = new ConfirmationWidgetProjector(new ConfirmationWidgetCapabilityPolicy([criticalToolName])).project({
+      club: { club_id: clubId, name: "TSV Musterstadt", timezone: "Europe/Berlin" },
+      context: confirmationContext,
+      capability_snapshot: confirmationCapability,
+      challenge: challenge({ preview: { ...challenge().preview, impact: unknown } }),
+      confirm_action: confirmAction(),
+      generated_at: "2026-07-21T09:00:00+02:00",
+    });
+    const html = ImpactSummary({ model: { preview: model.data.preview, club: model.club } });
+    expect(html).toContain("<span>Betroffen</span><strong>Anzahl erst nach Ausführung bekannt</strong>");
+    expect(html).not.toContain("<span>Betroffen</span><strong>0</strong>");
+  });
+
   test("TC-02: desktop modal and mobile bottom sheet keep actions and keyboard handling accessible", () => {
     expect(CONFIRMATION_WIDGET_MAX_WIDTH_PX).toBe(680);
     expect(CONFIRMATION_WIDGET_CSS).toContain("width:min(100%,680px)");

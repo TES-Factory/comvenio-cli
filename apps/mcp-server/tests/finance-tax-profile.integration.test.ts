@@ -90,7 +90,8 @@ describe("cai.finance.42.tax_profile through the runtime", () => {
         }
         if (url.pathname === `/finance/clubs/${clubId}/tax-profiles/2026` && request.method === "GET") return Response.json(profile(2026));
         if (url.pathname === `/finance/clubs/${clubId}/tax-profiles/2026` && request.method === "PUT") {
-          return Response.json(profile(2026, { ...(JSON.parse(body) as Record<string, JsonValue>) }));
+          // A v2 answer carries more than v1 knows: a note and an amount (second reading 9).
+          return Response.json(profile(2026, { ...(JSON.parse(body) as Record<string, JsonValue>), profit_method_note: "Freitext zur Berechtigung", outside_hub_revenue_cents: 123456 }));
         }
         return Response.json({ detail: "unexpected" }, { status: 404 });
       },
@@ -149,12 +150,15 @@ describe("cai.finance.42.tax_profile through the runtime", () => {
   test("the confirmation view of recalculate names year, source, regime, input tax and the locked entries", async () => {
     const answer = await call({ operation: "recalculate", year: 2027 }, "12345678-1234-4234-8234-123456789012");
     expect(answer.status).toBe(200);
-    const body = JSON.parse(answer.text) as { result: { isError?: boolean; structuredContent: { widget: string; data: { preview: { safe_summary: string } } } } };
+    const body = JSON.parse(answer.text) as { result: { isError?: boolean; structuredContent: { widget: string; data: { preview: { safe_summary: string; impact: Record<string, JsonValue> } } } } };
     expect(body.result.isError).not.toBe(true);
     expect(body.result.structuredContent.widget).toBe("confirmation");
     const summary = body.result.structuredContent.data.preview.safe_summary;
     for (const part of ["2027", "von 2026 (für 2027 übernommen)", "Regelbesteuerung", "anteilig 25,00 %", "Gesperrte Buchungen werden übersprungen"]) expect(summary).toContain(part);
     expect(answer.text).not.toContain(STORED_NUMBER);
+    // The count is known only after the run — no fixed "1" (second reading 3).
+    expect(body.result.structuredContent.data.preview.impact).toMatchObject({ affected_known: false, affected_total: 0 });
+    expect(body.result.structuredContent.data.preview.impact.summary).toContain("Anzahl erst nach Ausführung bekannt");
     // Nothing is posted before the confirmation.
     expect(upstream.filter((entry) => entry.method === "POST")).toHaveLength(0);
   });
@@ -178,6 +182,8 @@ describe("cai.finance.42.tax_profile through the runtime", () => {
       expect(text).not.toContain(NEW_NUMBER);
       expect(text).not.toContain(STORED_NUMBER);
       expect(text).not.toContain(VAT_ID);
+      expect(text).not.toContain("Freitext");
+      expect(text).not.toContain("123456");
     }
     expect(store.calls.slice(before).some((entry) => entry.method === "completeWrite")).toBe(true);
   });

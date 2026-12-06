@@ -81,6 +81,8 @@ export interface K14PreviewContent {
   safe_summary?: string;
   /** The state the preview read; the confirmation reads it again and refuses a changed one. */
   binding?: string;
+  /** false: the number of affected records is known only after the run. */
+  affected_known?: false;
 }
 export interface K14ConfirmationRequest extends K14PreviewContent {
   mutation: K14MutationRequest;

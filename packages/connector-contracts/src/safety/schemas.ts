@@ -5,7 +5,7 @@ const instant = z.string().datetime({ offset: true });
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/u);
 const toolName = z.string().trim().min(1).max(200).regex(/^[a-z0-9_.:-]+$/u);
 const target = z.object({ type: z.string().trim().min(1).max(100), id: uuid.nullable(), label: z.string().trim().min(1).max(300) }).strict();
-const impact = z.object({ creates: z.number().int().nonnegative(), updates: z.number().int().nonnegative(), deletes: z.number().int().nonnegative(), publishes: z.number().int().nonnegative(), imports: z.number().int().nonnegative(), exports: z.number().int().nonnegative(), affected_total: z.number().int().nonnegative(), summary: z.string().trim().min(1).max(1_000) }).strict().refine((value) => value.affected_total === value.creates + value.updates + value.deletes + value.publishes + value.imports + value.exports, "affected_total muss der Summe der Wirkungen entsprechen.");
+const impact = z.object({ creates: z.number().int().nonnegative(), updates: z.number().int().nonnegative(), deletes: z.number().int().nonnegative(), publishes: z.number().int().nonnegative(), imports: z.number().int().nonnegative(), exports: z.number().int().nonnegative(), affected_total: z.number().int().nonnegative(), affected_known: z.literal(false).optional(), summary: z.string().trim().min(1).max(1_000) }).strict().refine((value) => value.affected_total === value.creates + value.updates + value.deletes + value.publishes + value.imports + value.exports, "affected_total muss der Summe der Wirkungen entsprechen.");
 const safeNextAction = z.object({ kind: z.enum(["undo", "view", "retry_failed"]), label: z.string().trim().min(1).max(200), tool_name: toolName, available_until: instant.nullable() }).strict();
 
 export const ACTION_TARGET_SCHEMA = target;

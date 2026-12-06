@@ -128,7 +128,8 @@ function recalculationText(year: number, profile: JsonObject | null): string {
       + `${REGIME_TEXT[String(profile.vat_regime)] ?? String(profile.vat_regime)}, ${inputTaxText(profile)}.`;
   return `USt neu berechnen für ${year}. ${source} Betroffen sind alle offenen Buchungen des Jahres mit USt-Angabe; `
     + "jede geänderte Buchung erhält eine Version, Bruttobeträge bleiben. Gesperrte Buchungen werden übersprungen. "
-    + "Ein Storno folgt seiner Buchung, auch wenn es in einem anderen Jahr gebucht ist.";
+    + "Ein Storno folgt seiner Buchung, auch wenn es in einem anderen Jahr gebucht ist. "
+    + "Anzahl erst nach Ausführung bekannt.";
 }
 // What the confirmation binds: the profile as the preview showed it.
 function profileBinding(profile: JsonObject | null): string {
@@ -496,7 +497,7 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
   // steuerprofil v1 § 3.3: the recalculation rewrites the VAT amounts of every open entry of
   // the year with a VAT statement — the preview names the profile that will apply and binds
   // the confirmation to it (findings 3, 4). The confirmed call reads it again (tool-set).
-  let taxRecalculation: { safe_summary?: string; binding?: string } = {};
+  let taxRecalculation: { safe_summary?: string; binding?: string; affected_known?: false } = {};
   if (definition.action_id === "cai.finance.42.tax_profile" && operation.operation === "recalculate") {
     const year = typeof data.year === "number" ? data.year : null;
     if (client && year !== null) {
@@ -508,7 +509,8 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
         entries: "open_entries_with_vat_treatment", locked_entries_skipped: true, reversals_follow_across_years: true,
         writes_vat_versions: true, gross_amounts_unchanged: true,
       });
-      taxRecalculation = { safe_summary: recalculationText(year, profile), binding: profileBinding(profile) };
+      // The service counts only while it recalculates: no number before (second reading 3).
+      taxRecalculation = { safe_summary: recalculationText(year, profile), binding: profileBinding(profile), affected_known: false };
     }
   }
   // Eine Korrektur nennt die geänderten Felder und ihren Grund.

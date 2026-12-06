@@ -5,7 +5,7 @@ function fieldLabel(value: string): string { return value.split(/[._-]/u).filter
 
 export function ImpactSummary({ model }: { model: ImpactSummaryModel }): string {
   const preview = model.preview;
-  return `<section class="impact" aria-label="Auswirkungen"><div><span>Verein</span><strong>${escapeHtml(model.club.name)}</strong></div><div><span>Wirkung</span><strong>${escapeHtml(preview.impact.summary)}</strong></div><div><span>Gültig bis</span><strong>${escapeHtml(new Intl.DateTimeFormat("de-DE", { timeZone: model.club.timezone, timeStyle: "short" }).format(new Date(preview.expires_at)))} Uhr</strong></div><div><span>Ziel</span><strong>${escapeHtml(preview.target.label)}</strong></div><div><span>Betroffen</span><strong>${preview.impact.affected_total}</strong></div><div><span>Risiko</span><strong>Kritische Aktion</strong></div></section>`;
+  return `<section class="impact" aria-label="Auswirkungen"><div><span>Verein</span><strong>${escapeHtml(model.club.name)}</strong></div><div><span>Wirkung</span><strong>${escapeHtml(preview.impact.summary)}</strong></div><div><span>Gültig bis</span><strong>${escapeHtml(new Intl.DateTimeFormat("de-DE", { timeZone: model.club.timezone, timeStyle: "short" }).format(new Date(preview.expires_at)))} Uhr</strong></div><div><span>Ziel</span><strong>${escapeHtml(preview.target.label)}</strong></div><div><span>Betroffen</span><strong>${preview.impact.affected_known === false ? "Anzahl erst nach Ausführung bekannt" : preview.impact.affected_total}</strong></div><div><span>Risiko</span><strong>Kritische Aktion</strong></div></section>`;
 }
 
 export function MaskedFieldView({ model }: { model: MaskedFieldViewModel }): string {
