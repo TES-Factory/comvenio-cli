@@ -1501,12 +1501,25 @@ export function registerFullDomainRuntime(input: {
       operation: operation.operation,
       idempotency_key: input_.idempotency_key,
       phase: input_.phase ?? { write_dispatched: false },
-    }, () => input_.runtime.set.execute({
-      action_id: definition.action_id as never,
-      input: executionInput,
-      context: input.context,
-      capability_snapshot: input.capability_snapshot,
-    }));
+    }, async () => {
+      // A key that already holds a job puts the call past its last read before any pre-read of
+      // the tool set: the earlier call's job may still write (review 65a93b90, finding 1). A
+      // failed lookup leaves that open, so the call then counts as writing too.
+      if (operation.execution_gate === "job" && jobBinding) {
+        let held = true;
+        try {
+          held = await jobBinding.job_starter.holdsJob(definition.action_id, input.context);
+        } finally {
+          if (held) writeCoordinator.markWriteDispatched();
+        }
+      }
+      return input_.runtime.set.execute({
+        action_id: definition.action_id as never,
+        input: executionInput,
+        context: input.context,
+        capability_snapshot: input.capability_snapshot,
+      });
+    });
     const result = k7Critical
       ? await k7Confirmation.confirmOrPreview({
           action_id: definition.action_id,
