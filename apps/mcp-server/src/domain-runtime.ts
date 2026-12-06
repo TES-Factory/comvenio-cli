@@ -31,6 +31,7 @@ import type {
   JobFileRequestBinding,
 } from "./jobs/platform.ts";
 import { publicToolError } from "./public-tool-error.ts";
+import { BoundedCache, memoizeByIdentity } from "./schema-cache.ts";
 import type { ToolSecurityScheme } from "./tool-security-schemes.ts";
 import {
   ConfirmationWidgetCapabilityPolicy,
@@ -1226,6 +1227,27 @@ export function fullDomainProtectedToolDescriptors(environment: OAuthEnvironment
   })).sort((left, right) => left.tool_name.localeCompare(right.tool_name));
 }
 
+// Schemas of the domain tools, built once per process instead of once per request
+// (connector CPU 2026-12-06: ~420 tools rebuilt and converted on every POST). Each value
+// is a pure function of its key; see schema-cache.ts. The external input schema and the
+// output schemas depend only on the static catalog; the call schema also on the visible
+// definition, which is part of its key in full (a JSON copy), so a request never gets a
+// schema built for operations it does not see.
+const EXTERNAL_INPUT_SCHEMAS = new WeakMap<z.ZodType, z.ZodType>();
+const ACTION_OUTPUT_SCHEMAS = new WeakMap<DomainDefinition, z.ZodType>();
+const CRITICAL_OUTPUT_SCHEMAS = new WeakMap<z.ZodType, z.ZodType>();
+const CALL_SCHEMAS = new BoundedCache<string, z.ZodType>(4_096);
+const CONFIRMED_OUTPUT_SCHEMAS = new BoundedCache<string, z.ZodType>(256);
+
+function cachedCallSchema(definition: DomainDefinition, canonicalInput: z.ZodType): z.ZodType {
+  const external = memoizeByIdentity(EXTERNAL_INPUT_SCHEMAS, canonicalInput,
+    () => externalDomainInputSchema(canonicalInput));
+  // The visible definition is plain catalog data (a filtered structuredClone); its JSON
+  // is the whole of what callSchema reads from it.
+  return CALL_SCHEMAS.getOrCreate(JSON.stringify(definition),
+    () => callSchema(structuredClone(definition), external));
+}
+
 export function registerFullDomainRuntime(input: {
   server: McpServer;
   client: ComvenioApiClient;
@@ -1479,15 +1501,13 @@ export function registerFullDomainRuntime(input: {
           type: "oauth2",
           scopes,
         }];
-        const inputSchema = callSchema(
-          definition,
-          externalDomainInputSchema(schema.input),
-        );
+        const inputSchema = cachedCallSchema(definition, schema.input);
         const runtime: RegisteredDomainAction = {
           set,
           definition: canonicalDefinition,
           schema,
-          output_schema: actionOutputSchema(canonicalDefinition, schema.output),
+          output_schema: memoizeByIdentity(ACTION_OUTPUT_SCHEMAS, canonicalDefinition,
+            () => actionOutputSchema(canonicalDefinition, schema.output)),
           tool_name: toolName,
         };
         runtimeActions.set(definition.action_id, runtime);
@@ -1496,10 +1516,10 @@ export function registerFullDomainRuntime(input: {
           ...copy,
           inputSchema,
           outputSchema: riskClass === "critical_write"
-            ? outputUnion([
+            ? memoizeByIdentity(CRITICAL_OUTPUT_SCHEMAS, runtime.output_schema, () => outputUnion([
               runtime.output_schema,
               CONFIRMATION_WIDGET_SCHEMA,
-            ])
+            ]))
             : runtime.output_schema,
           annotations: annotations(operations),
           _meta: {
@@ -1605,8 +1625,9 @@ export function registerFullDomainRuntime(input: {
     highestRisk(definitionOperations(runtime.definition))
     === "critical_write");
   if (visibleCritical.length > 0) {
-    const confirmedActionOutputSchema = outputUnion(
-      visibleCritical.map((runtime) => runtime.output_schema),
+    const confirmedActionOutputSchema = CONFIRMED_OUTPUT_SCHEMAS.getOrCreate(
+      visibleCritical.map((runtime) => runtime.definition.action_id).join(" "),
+      () => outputUnion(visibleCritical.map((runtime) => runtime.output_schema)),
     );
     const securitySchemes: ToolSecurityScheme[] = [{
       type: "oauth2",
