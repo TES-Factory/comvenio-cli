@@ -25,6 +25,8 @@ export interface JobCallBinding {
   action_id: string;
   operation: string;
   idempotency_key: string | null;
+  /** The input of the tool call as the runtime checked it; the confirmation does not count. */
+  input?: JsonValue;
 }
 
 /** Structural request shape shared by all K*JobStartPort variants. */
@@ -56,6 +58,19 @@ function operationReference(actionId: string, operation: string, input: JsonValu
   return `${value.slice(0, 8)}-${value.slice(8, 12)}-${value.slice(12, 16)}-${value.slice(16, 20)}-${value.slice(20)}`;
 }
 
+function withoutConfirmation(value: JsonValue): JsonValue {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
+  return Object.fromEntries(Object.entries(value).filter(([key]) => key !== "confirmation")) as JsonValue;
+}
+
+/**
+ * The input of the call at the runtime, before any tool set shapes it: `holdsJob` and `start`
+ * see the same value, so the comparison does not depend on what a tool set hands to the job.
+ */
+function callReference(call: JobCallBinding): UUID | null {
+  return call.input === undefined ? null : operationReference(call.action_id, call.operation, withoutConfirmation(call.input));
+}
+
 function configInvalid(context: RequestContext, message: string): Error {
   return createConnectorError({ code: "CONFIG_INVALID", message, request_id: context.request_id, retryable: false });
 }
@@ -81,19 +96,26 @@ export class DomainJobStarter {
   }
 
   /**
-   * True when the idempotency key of the running call already holds a job of this action:
-   * an earlier call with the same key started it, so the call is past its last read.
+   * True when the idempotency key of the running call already holds a job of this action for
+   * this sign-in and this input: an earlier call with the same key started it, so the call is
+   * past its last read. A job of another sign-in or for another input does not count.
    */
   async holdsJob(actionId: string, contextInput: RequestContext): Promise<boolean> {
     const context = normalizeRequestContext(contextInput);
     const call = this.input.call();
-    if (!call?.idempotency_key || call.action_id !== actionId || !context.subject_id || !context.club_id) return false;
-    return this.input.jobs.holds(deterministicJobId({
+    if (!call?.idempotency_key || call.action_id !== actionId || !context.subject_id || !context.club_id || !context.oauth_grant_id) return false;
+    return this.input.jobs.holds({
+      job_id: deterministicJobId({
+        subject_id: context.subject_id,
+        club_id: context.club_id,
+        tool_name: this.input.tool_name(actionId),
+        idempotency_key: call.idempotency_key,
+      }),
       subject_id: context.subject_id,
       club_id: context.club_id,
-      tool_name: this.input.tool_name(actionId),
-      idempotency_key: call.idempotency_key,
-    }));
+      oauth_grant_id: context.oauth_grant_id,
+      call_reference: callReference(call),
+    });
   }
 
   async start(request: DomainJobStartRequest): Promise<JsonValue> {
@@ -137,12 +159,14 @@ export class DomainJobStarter {
       context,
       binding_expires_at: new Date(now.getTime() + JOB_BINDING_LIFETIME_MS).toISOString(),
     }, JOB_METADATA_TTL_SECONDS * 1_000);
+    const reference = callReference(call);
     try {
       const handle = await this.input.jobs.start({
         context,
         club_id: context.club_id,
         tool_name: toolName,
         operation_reference: operationReference(actionId, operation, request.input),
+        ...(reference ? { call_reference: reference } : {}),
         idempotency_key: call.idempotency_key,
         fair_use_bucket: executor.fair_use_bucket,
         cancellable: executor.cancellable,
