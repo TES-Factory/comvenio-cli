@@ -146,6 +146,7 @@ const TOURNAMENT_DETAIL_FORMS: readonly { pattern: RegExp; sentence: (match: Reg
 const V2_INTEGER_FIELDS: ReadonlySet<string> = new Set([
   "round", "open_games", "round_count", "done", "planned", "games_per_match", "wins", "min_points", "max_points",
   "needed", "have", "need", "start_no", "partie_no", "current", "missing", "unknown", "byes", "table_no",
+  "set_no", "match_no", "expected", "given",
 ]);
 const V2_WORDS: Readonly<Record<string, ReadonlySet<string>>> = {
   t2_status: new Set(["draft", "open", "running", "finished", "cancelled"]),
@@ -156,13 +157,27 @@ const V2_WORDS: Readonly<Record<string, ReadonlySet<string>>> = {
     "not_tense", "not_overbid",
     // turnier-rahmen v1
     "result_entry", "frame_settings", "key", "competition_id", "count", "expires_at", "competition",
+    // tennis-core v1: seed list
+    "numbers", "entry_id", "byes",
   ]),
+  // tennis-core v1 (rules.validate_result) and watten-result-entry v1 (dispute)
+  reason: new Set([
+    "games", "tiebreak", "set_score", "tiebreak_missing", "tiebreak_score", "tiebreak_not_allowed", "match_tiebreak_required",
+    "match_tiebreak_not_allowed", "match_tiebreak_score", "set_after_decision", "retired_after_decision", "match_not_decided",
+    "winner_mismatch", "winner_missing", "winner", "sets_missing", "sets_count", "completed_not_allowed", "retired_at", "type",
+    "own_side", "no_report", "confirmed", "next_match_played",
+  ]),
+  reported_side: new Set(["home", "away"]),
   rule: new Set(["tense_bid", "overbid"]),
   t2_setting: new Set([
     "round_count", "games_per_match", "target_points", "tense_at", "draw", "bye_result", "ranking", "penalty_rule_break",
     "penalty_tense", "prizes", "entry_fee", "settings", "tense_at_not_below_target", "bye_wins_above_games",
     "bye_points_out_of_range", "ranking_not_distinct", "bye_result.wins", "bye_result.points",
     "tense_bid_rule", "overbid_rule", "tense_penalty_hand", "overbid_game_value", "result_entry",
+    // tennis-core v1
+    "scoring", "scoring.best_of", "scoring.set_games", "scoring.final_set", "scoring.match_tiebreak_to", "scoring.no_ad",
+    "draw", "draw.seeds", "draw.seed_source", "draw.byes", "draw.seed_protection",
+    "knockout", "knockout.third_place", "knockout.consolation", "knockout.placement", "walkover_score",
   ]),
 };
 // Lists of start numbers, as app/v2/draw.py start_no_list writes them.
@@ -271,7 +286,71 @@ const V2_SENTENCES: Readonly<Record<string, (x: V2Extras) => string | null>> = {
     : `Die Rahmen-Einstellung ${x.t2_reason ?? "?"} gibt es nicht; erlaubt ist result_entry.`,
 };
 
-const REVIEWED_REFUSALS: ReadonlySet<string> = new Set(["invitation_required"]);
+const SET_REASONS: Readonly<Record<string, string>> = {
+  games: "Spiele sind ganze Zahlen von 0 bis 99.",
+  tiebreak: "Tiebreak-Punkte sind ganze Zahlen von 0 bis 99.",
+  set_score: "Das ist kein gültiger Satzstand (zum Beispiel 6:4, 7:5 oder 7:6 mit Tiebreak).",
+  tiebreak_missing: "Bei 7:6 fehlt der Tiebreak (tiebreak: [7, 5]).",
+  tiebreak_score: "Der Tiebreak geht bis 7 mit 2 Punkten Vorsprung und muss zum Satz passen.",
+  tiebreak_not_allowed: "Einen Tiebreak gibt es nur beim Satzstand 7:6.",
+  match_tiebreak_required: "Der entscheidende Satz ist bei diesem Turnier ein Match-Tiebreak (match_tiebreak: true).",
+  match_tiebreak_not_allowed: "Ein Match-Tiebreak geht nur als entscheidender Satz und nur, wenn das Turnier ihn vorsieht.",
+  match_tiebreak_score: "Der Match-Tiebreak geht bis 10 (oder 7) mit 2 Punkten Vorsprung.",
+  set_after_decision: "Das Spiel war vor diesem Satz schon entschieden.",
+  completed_not_allowed: "Ergänzte Sätze setzt die App bei einer Aufgabe selbst.",
+  retired_at: "Der Stand bei der Aufgabe ist ungültig.",
+};
+const MATCH_REASONS: Readonly<Record<string, string>> = {
+  retired_after_decision: "Bei einer Aufgabe darf das Spiel noch nicht entschieden sein.",
+  match_not_decided: "Die Sätze entscheiden das Spiel nicht.",
+  winner_mismatch: "Der Sieger (winner) passt nicht zu den Sätzen.",
+  winner_missing: "Es fehlt der Sieger (winner: home oder away).",
+  winner: "Sieger ist home oder away.",
+  sets_missing: "Es fehlen die Sätze.",
+  sets_count: "Das sind mehr Sätze, als das Turnier spielt.",
+  type: "Die Ergebnisart ist unbekannt (played, walkover, retired, no_show, no_contest).",
+};
+const DISPUTE_REASONS: Readonly<Record<string, string>> = {
+  own_side: "Der eigenen Meldung kann man nicht widersprechen.",
+  no_report: "Es gibt keine Meldung einer Seite, der man widersprechen kann.",
+  confirmed: "Das Ergebnis ist schon bestätigt; ändern kann es nur die Turnierleitung.",
+  next_match_played: "Das Folgespiel hat schon ein Ergebnis; jetzt entscheidet die Turnierleitung.",
+};
+// result_invalid is shared: Watten names t2_reason, a tennis match names reason (and set_no).
+const wattenResultInvalid = V2_SENTENCES.result_invalid!;
+Object.assign(V2_SENTENCES as Record<string, (x: V2Extras) => string | null>, {
+  // tennis-core v1
+  result_invalid: (x: V2Extras) => {
+    if (x.reason === undefined) return wattenResultInvalid(x);
+    const set = SET_REASONS[x.reason];
+    if (set) return x.set_no ? `Satz ${x.set_no}: ${set}` : set;
+    return MATCH_REASONS[x.reason] ?? "Das Ergebnis ist ungültig.";
+  },
+  no_contest_in_knockout: () => "Ohne Wertung (no_contest) geht im K.-o. nicht: Aus diesem Spiel muss jemand weiterkommen.",
+  next_match_played: (x: V2Extras) => `Das Folgespiel${x.match_no ? ` ${x.match_no}` : ""} hat schon ein Ergebnis; die Korrektur ginge nur, wenn es dort zurückgenommen wird.`,
+  not_applicable: () => "Das gibt es bei dieser Sportart nicht (Tennis: Spiele über cai.turnier.15.matches, kein nächster Durchgang im K.-o.).",
+  seeds_invalid: (x: V2Extras) => ({
+    numbers: "Die Setzplätze müssen 1, 2, 3 … ohne Lücke und ohne Doppelung sein.",
+    entry_id: "Ein Eintrag der Setzliste gehört nicht zu diesem Wettbewerb.",
+    byes: "Ein Freilos gehört nicht zu diesem Wettbewerb oder ist doppelt.",
+    count: `Die Setzliste ist zu lang: Dieses Feld hat höchstens ${x.expected ?? "?"} Gesetzte.`,
+  } as Record<string, string>)[x.t2_reason ?? ""] ?? "Die Setzliste ist ungültig.",
+  setting_not_available: (x: V2Extras) => `Die Einstellung ${x.t2_setting ?? "?"} kommt mit einer späteren Ausbaustufe des Tennis-Kerns.`,
+  byes_invalid: (x: V2Extras) => `Freilose: Die Auslosung braucht ${x.expected ?? "?"}, angegeben ${x.given ?? "?"}.`,
+  entries_too_few: () => "Zu wenige Teilnehmende für die Auslosung (mindestens 2).",
+  match_not_ready: (x: V2Extras) => `Spiel ${x.match_no ?? "?"}: Es stehen noch nicht beide Seiten fest.`,
+  match_is_bye: () => "Ein Freilos hat kein Ergebnis.",
+  matches_open: () => "Es sind noch Spiele ohne bestätigtes Ergebnis; erst danach abschließen.",
+  // watten-result-entry v1, also for tennis matches
+  result_entry_not_allowed: () => "Bei diesem Turnier darfst du dieses Ergebnis nicht eintragen oder bestätigen; das regelt die Turnierleitung (result_entry).",
+  result_set_by_management: () => "Das Ergebnis hat die Turnierleitung gesetzt; eine Meldung ändert es nicht.",
+  dispute_not_allowed: (x: V2Extras) => DISPUTE_REASONS[x.reason ?? ""] ?? "Widersprechen geht hier nicht.",
+  game_disputed: () => "Das Ergebnis ist strittig; die Turnierleitung entscheidet.",
+  game_result_confirmed: () => "Das Ergebnis ist schon bestätigt; ändern kann es nur die Turnierleitung.",
+  result_already_reported: () => "Die andere Seite hat schon gemeldet: bestätigen (match_confirm) oder widersprechen (match_dispute).",
+});
+
+const REVIEWED_REFUSALS: ReadonlySet<string> = new Set(["invitation_required", "result_entry_not_allowed"]);
 
 function turnierDetail(detail: string): string | null {
   const match = /^([a-z][a-z0-9_]{2,63})(?: \((.*)\))?$/u.exec(detail);
