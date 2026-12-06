@@ -153,7 +153,8 @@ const tennisResultInput = {
 const turnierMember = z.object({ name: z.string().trim().min(1).max(120), member_id: uuid.optional(), user_id: uuid.optional() }).strict();
 const turnierEntry = z.object({
   name: z.string().trim().min(1).max(200), start_no: z.number().int().min(1).max(9999).optional(),
-  kind: z.enum(["pair", "team", "single"]).default("pair"), members: z.array(turnierMember).max(12).default([]),
+  // Without kind the service decides: Watten takes pair, tennis the kind of the competition (tennis-core v2).
+  kind: z.enum(["pair", "team", "single"]).optional(), members: z.array(turnierMember).max(12).default([]),
   // Competition of the tournament (turnier-rahmen v1); without it the entry belongs to `main`.
   competition_id: uuid.optional(),
 }).strict();
