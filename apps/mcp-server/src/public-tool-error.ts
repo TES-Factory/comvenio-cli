@@ -163,14 +163,14 @@ const V2_WORDS: Readonly<Record<string, ReadonlySet<string>>> = {
     // tennis-core v3: groups
     "size", "advance",
     // turnier-rahmen v3
-    "gender",
+    "gender", "members",
   ]),
   // tennis-core v1 (rules.validate_result) and watten-result-entry v1 (dispute)
   reason: new Set([
     "games", "tiebreak", "set_score", "tiebreak_missing", "tiebreak_score", "tiebreak_not_allowed", "match_tiebreak_required",
     "match_tiebreak_not_allowed", "match_tiebreak_score", "set_after_decision", "retired_after_decision", "match_not_decided",
     "winner_mismatch", "winner_missing", "winner", "sets_missing", "sets_count", "completed_not_allowed", "retired_at", "type",
-    "own_side", "no_report", "confirmed", "next_match_played",
+    "own_side", "no_report", "confirmed", "next_match_played", "round_closed",
   ]),
   reported_side: new Set(["home", "away"]),
   rule: new Set(["tense_bid", "overbid"]),
@@ -248,7 +248,9 @@ const V2_SENTENCES: Readonly<Record<string, (x: V2Extras) => string | null>> = {
   settings_locked: (x) => `Die Einstellung ${x.t2_setting ?? "?"} lässt sich im Status „${STATUS_DE[x.t2_status ?? ""] ?? "?"}“ nicht mehr ändern.`,
   entry_invalid: (x: V2Extras) => x.t2_reason === "gender"
     ? "Das Geschlecht ist f, m oder d (nur für Mixed, freiwillig)."
-    : "Jedes Team braucht einen Namen.",
+    : x.t2_reason === "members"
+      ? "Ein Einzel hat genau eine Person."
+      : "Jedes Team braucht einen Namen.",
   entry_duplicate_name: () => "Ein Team mit diesem Namen ist schon angemeldet.",
   entry_start_no_taken: (x) => `Die Startnummer ${x.start_no ?? "?"} ist schon vergeben.`,
   entry_start_no_locked: () => "Startnummern lassen sich nach dem Start nicht mehr ändern.",
@@ -327,6 +329,7 @@ const DISPUTE_REASONS: Readonly<Record<string, string>> = {
   no_report: "Es gibt keine Meldung einer Seite, der man widersprechen kann.",
   confirmed: "Das Ergebnis ist schon bestätigt; ändern kann es nur die Turnierleitung.",
   next_match_played: "Das Folgespiel hat schon ein Ergebnis; jetzt entscheidet die Turnierleitung.",
+  round_closed: "Die nächste Runde ist schon ausgelost; jetzt entscheidet die Turnierleitung.",
 };
 // result_invalid is shared: Watten names t2_reason, a tennis match names reason (and set_no).
 const wattenResultInvalid = V2_SENTENCES.result_invalid!;
