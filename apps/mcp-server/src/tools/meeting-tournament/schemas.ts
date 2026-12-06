@@ -350,6 +350,8 @@ const oBracketRound = z.object({ round: oInt, label: oStr.nullable(), matches: z
 // A row of a group table: counts only, no free text (BUG 7b331d46).
 const oGroupRow = z.object({
   rank: oInt, entry_id: uuid, name: oStr.nullable(), played: oInt, wins: oInt, losses: oInt, sets_won: oInt, sets_lost: oInt, games_won: oInt, games_lost: oInt,
+  // Football (fussball-core v1 section 4): draws, goals and points of the table.
+  draws: oInt, goals_for: oInt, goals_against: oInt, points: oInt,
 }).partial().strip();
 const oGroup = z.object({
   name: oStr, position: oInt, complete: z.boolean(), entry_ids: z.array(uuid).max(128),
