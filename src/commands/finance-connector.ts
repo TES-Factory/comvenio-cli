@@ -47,6 +47,9 @@ export const FINANCE_AREAS: Record<string, string> = {
   detail: "cai.finance.38.entry_detail",
   // bereich-als-sicht-04: Zeitraum der Abteilung, Sicht, Rahmen, Abrechnung, Posten im Fenster.
   period: "cai.finance.39.budget_period",
+  // steuerprofil v1 § 7: tax profile per year (set, recalculate) and the tax values.
+  "tax-profile": "cai.finance.42.tax_profile",
+  "tax-values": "cai.finance.43.tax_values",
 };
 
 function isObject(value: unknown): value is JsonObject {

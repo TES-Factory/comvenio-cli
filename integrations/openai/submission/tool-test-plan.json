@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "catalog_source_hash_sha256": "5ea7bd1ec94f056f008255a12c44537d60e80c13b7acb53ada177e5bf97a4bab",
+  "catalog_source_hash_sha256": "9b4d6e7abfee45a807a5cda14035997ca20cc5be0e55c069eb42eee4d94e833c",
   "coverage": "every_published_tool",
   "cases": [
     {
@@ -2271,6 +2271,36 @@
     {
       "tool_name": "cv_finance_41_receipt_upload",
       "prompt": "Prüfe „Comvenio: Finanzen – receipt upload“ mit synthetischen Daten im ausgewählten Testverein.",
+      "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
+      "required_surfaces": [
+        "web",
+        "mobile"
+      ],
+      "verifies": [
+        "schema",
+        "security_schemes",
+        "annotations",
+        "rbac_recheck"
+      ]
+    },
+    {
+      "tool_name": "cv_finance_42_tax_profile",
+      "prompt": "Prüfe „Comvenio: Finanzen – tax profile“ mit synthetischen Daten im ausgewählten Testverein.",
+      "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
+      "required_surfaces": [
+        "web",
+        "mobile"
+      ],
+      "verifies": [
+        "schema",
+        "security_schemes",
+        "annotations",
+        "rbac_recheck"
+      ]
+    },
+    {
+      "tool_name": "cv_finance_43_tax_values",
+      "prompt": "Prüfe „Comvenio: Finanzen – tax values“ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",

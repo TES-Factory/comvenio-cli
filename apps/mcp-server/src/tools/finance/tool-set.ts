@@ -98,6 +98,11 @@ export class FinanceToolSet {
     if (PLAN_ACTIONS.has(definition.action_id) && context.department_id) {
       throw error(context, "TENANT_MISMATCH", "Der Jahresplan gehört dem Verein, nicht einer Abteilung. Wechsle in den vereinsweiten Kontext.");
     }
+    // The same for the tax profile (steuerprofil v1 § 1): its regime and input tax decide the
+    // VAT of the entries of every department, and it carries the club's tax number.
+    if (definition.action_id === "cai.finance.42.tax_profile" && context.department_id) {
+      throw error(context, "TENANT_MISMATCH", "Das Steuerprofil gehört dem Verein, nicht einer Abteilung. Wechsle in den vereinsweiten Kontext.");
+    }
     // Ein Posten ohne Abteilung ist vereinsweit. Im Abteilungskontext angelegt,
     // entstünde er ausserhalb der eigenen Grenze — deshalb wird sie hier
     // gesetzt statt stillschweigend weggelassen.

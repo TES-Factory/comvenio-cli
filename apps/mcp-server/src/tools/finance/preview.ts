@@ -1,6 +1,6 @@
 import type { ComvenioApiClient } from "@comvenio/comvenio-client";
 import type { JsonValue, RequestContext } from "@comvenio/connector-contracts";
-import { createConnectorError } from "@comvenio/connector-contracts";
+import { createConnectorError, isConnectorError } from "@comvenio/connector-contracts";
 import { request } from "./handlers.ts";
 import type { K14ActionDefinition, K14OperationDefinition } from "./types.ts";
 
@@ -85,6 +85,19 @@ async function positionShow(client: ComvenioApiClient, context: RequestContext, 
     return position.id === positionId && context.club_id && position.club_id === context.club_id ? position : null;
   } catch {
     return null;
+  }
+}
+
+// steuerprofil v1 § 3.3: the profile the recalculation uses — the year's own or the latest
+// earlier one. null when the club has none (404 tax_profile_missing), undefined when it
+// could not be read; the preview says which instead of pretending.
+async function taxProfileShow(client: ComvenioApiClient, context: RequestContext, year: number): Promise<JsonObject | null | undefined> {
+  try {
+    if (!context.club_id) return undefined;
+    const profile = record(await request(client, context, "GET", `/clubs/${context.club_id}/tax-profiles/${year}`));
+    return profile.club_id === context.club_id ? profile : undefined;
+  } catch (cause) {
+    return isConnectorError(cause) && cause.code === "NOT_FOUND" ? null : undefined;
   }
 }
 
@@ -443,6 +456,19 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
     const body = record(data.data ?? null);
     const creates = client ? await unplannedPosition(client, context, data) : null;
     effects.push({ type: "unplanned_entry", plan_id: data.plan_id ?? null, node_kind: body.node_kind ?? null, node_id: body.node_id ?? null, rubric_id: body.rubric_id ?? null, category: body.category ?? null, money_account_id: body.money_account_id ?? null, creates_position: creates, expense_cents: body.expense_cents ?? null, revenue_cents: body.revenue_cents ?? null });
+  }
+  // steuerprofil v1 § 3.3: the recalculation rewrites the VAT amounts of every open entry of
+  // the year with a VAT statement — the preview names the profile that will apply. Without
+  // any profile the entries keep open amounts (NO_PROFILE); locked entries stay as they are.
+  if (definition.action_id === "cai.finance.42.tax_profile" && operation.operation === "recalculate") {
+    const year = typeof data.year === "number" ? data.year : null;
+    const profile = client && year !== null ? await taxProfileShow(client, context, year) : undefined;
+    effects.push({
+      type: "vat_recalculation", year, profile_read: profile !== undefined, profile_found: profile === undefined ? null : profile !== null,
+      stored: profile?.stored ?? null, source_year: profile?.source_year ?? null, vat_regime: profile?.vat_regime ?? null,
+      input_tax: profile?.input_tax ?? null, input_tax_share_bp: profile?.input_tax_share_bp ?? null,
+      entries: "open_entries_with_vat_treatment", locked_entries_skipped: true, writes_vat_versions: true, gross_amounts_unchanged: true,
+    });
   }
   // Eine Korrektur nennt die geänderten Felder und ihren Grund.
   if (definition.action_id === "cai.finance.18.entry_update") {

@@ -222,6 +222,39 @@ function journalQuery(input: JsonObject, context?: RequestContext): Record<strin
   return optional(input, ["after_journal_number", "limit", "node_kind", "node_id", "order", "before_journal_number", "filter"]);
 }
 
+// Contract steuerprofil v1 § 1: the tax profile of the club per calendar year. The fields are
+// typed so `action show` names the allowed values; the rules between them (share, regime,
+// waiver, VAT id pattern) stay with the service, which answers with their codes.
+const taxYear = z.number().int().min(1900).max(2999);
+const legalForm = z.enum(["EV", "NEV", "GMBH", "GGMBH", "UG", "AG", "EINZELUNTERNEHMEN", "GBR", "STIFTUNG", "KDOER", "SONSTIGE"]);
+const vatRegime = z.enum(["REGULAR", "SMALL_BUSINESS", "EXEMPT_ONLY"]);
+const inputTax = z.enum(["FULL", "NONE", "PARTIAL"]);
+const filingPeriod = z.enum(["MONTH", "QUARTER", "YEAR"]);
+const profitMethod = z.enum(["EUER"]);
+const taxProfileFields = {
+  legal_form: legalForm,
+  nonprofit: z.boolean(),
+  vat_regime: vatRegime,
+  small_business_opt_out_since: taxYear.nullable().optional(),
+  input_tax: inputTax,
+  // 1–9999 with PARTIAL, else null: the service decides (tax_profile_share_invalid).
+  input_tax_share_bp: z.number().int().min(0).max(10_000).nullable().optional(),
+  filing_period: filingPeriod,
+  profit_method: profitMethod,
+  tax_number: z.string().max(32).nullable().optional(),
+  // The pattern is the service's (tax_profile_vat_id_invalid).
+  vat_id: z.string().max(64).nullable().optional(),
+} as const;
+const TAX_PROFILE_FIELDS = Object.keys(taxProfileFields);
+// PUT replaces the whole profile: an omitted optional field is sent as null, so the body
+// says what the service will store.
+function taxProfileBody(input: JsonObject): JsonValue {
+  return Object.fromEntries(TAX_PROFILE_FIELDS.map((key) => [key, input[key] ?? null]));
+}
+const taxProfilePath = (input: JsonObject) => `${club(input)}/tax-profiles/${int(input, "year")}`;
+const TAX_PROFILE = "/clubs/{club_id}/tax-profiles/{year}";
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u, "on als YYYY-MM-DD");
+
 // ── Die Aktionen ─────────────────────────────────────────────────────────
 const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
   "cai.finance.21.plan_period": { source: "plan-by-id", ops: [
@@ -534,6 +567,25 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     { op: "entry", method: "GET", template: "/entries/{entry_id}/detail", path: (i) => `/entries/${str(i, "entry_id")}/detail`, risk: "read", shape: { entry_id: uuid }, preflight: entryOwn },
     { op: "open_items", method: "GET", template: "/clubs/{club_id}/finance/open-items", path: (i) => `${club(i)}/finance/open-items`, risk: "read", shape: { plan_id: uuid.optional() }, query: (i) => optional(i, ["plan_id"]), multiDepartment: true },
   ] },
+  // Contract steuerprofil v1 §§ 1 and 3.3. The profile belongs to the club, not to a
+  // department (the ToolSet refuses it in a department context, like the year plan).
+  "cai.finance.42.tax_profile": { source: "tax-profile", ops: [
+    { op: "list", method: "GET", template: "/clubs/{club_id}/tax-profiles", path: (i) => `${club(i)}/tax-profiles`, risk: "read", shape: {} },
+    // A year without its own profile answers the latest earlier one (stored = false).
+    { op: "show", method: "GET", template: TAX_PROFILE, path: taxProfilePath, risk: "read", shape: { year: taxYear } },
+    // Replaceable by the next set and logged by the service — no preview, like the finance
+    // settings and the tax sphere of a position. It does not recalculate: the answer warns
+    // recalculate_needed while open entries of the year carry a VAT statement.
+    { op: "set", method: "PUT", template: TAX_PROFILE, path: taxProfilePath, risk: "write", shape: { year: taxYear, ...taxProfileFields }, body: taxProfileBody },
+    // Rewrites vat_cents and input_tax_cents of every open entry of the year with a VAT
+    // statement, one version per changed entry: the preview names the profile that applies.
+    { op: "recalculate", method: "POST", template: `${TAX_PROFILE}/recalculate`, path: (i) => `${taxProfilePath(i)}/recalculate`, risk: "critical", shape: { year: taxYear } },
+  ] },
+  // Contract steuerprofil v1 § 2: rates, limits and allowances with their validity — law, not
+  // data of a club, so open in a department context too.
+  "cai.finance.43.tax_values": { source: "tax-values", ops: [
+    { op: "list", method: "GET", template: "/tax-values", path: () => "/tax-values", risk: "read", shape: { on: day.optional() }, query: (i) => optional(i, ["on"]) },
+  ] },
 };
 
 // ── Definitionen, Schemas, Handler ───────────────────────────────────────
@@ -581,7 +633,48 @@ const CRYPTO_OUTPUT = z.union([
   z.object({ deleted: z.literal(true) }).strict(),
   cryptoDevice,
 ]);
-const TYPED_OUTPUTS: Readonly<Record<string, z.ZodType>> = { "cai.finance.40.crypto": CRYPTO_OUTPUT };
+// Typed outputs of steuerprofil v1: TaxProfileRead (updated_by is dropped by the privacy
+// filter), the recalculation counts, the confirmation preview of recalculate and the rows of
+// the tax values. Warnings and keys are codes, never sentences.
+const code = (max: number) => z.string().regex(new RegExp(`^[A-Za-z][A-Za-z0-9_]{0,${max - 1}}$`, "u"));
+const count = z.number().int().min(0);
+const TAX_PROFILE_READ = z.object({
+  club_id: uuid, year: taxYear, legal_form: legalForm, nonprofit: z.boolean(), vat_regime: vatRegime,
+  small_business_opt_out_since: taxYear.nullable().optional(), input_tax: inputTax,
+  input_tax_share_bp: z.number().int().min(0).max(10_000).nullable().optional(), filing_period: filingPeriod, profit_method: profitMethod,
+  tax_number: z.string().max(64).nullable().optional(), vat_id: z.string().max(64).nullable().optional(),
+  stored: z.boolean(), source_year: taxYear, warnings: z.array(code(64)).max(20), updated_at: isoTime.nullable().optional(),
+}).strip();
+const TAX_RECALCULATION_EFFECT = z.object({
+  type: z.enum(["backend_mutation", "vat_recalculation"]), action_id: z.literal("cai.finance.42.tax_profile"), operation: z.literal("recalculate"),
+  target: z.string().max(64), external_effect: z.enum(["none", "comvenio_private", "comvenio_public"]),
+  year: taxYear, profile_read: z.boolean(), profile_found: z.boolean().nullable(), stored: z.boolean().nullable(), source_year: taxYear.nullable(),
+  vat_regime: vatRegime.nullable(), input_tax: inputTax.nullable(), input_tax_share_bp: z.number().int().min(0).max(10_000).nullable(),
+  entries: z.literal("open_entries_with_vat_treatment"), locked_entries_skipped: z.boolean(), writes_vat_versions: z.boolean(), gross_amounts_unchanged: z.boolean(),
+}).partial().strip();
+const TAX_PROFILE_OUTPUT = z.union([
+  z.object({
+    confirmation_required: z.literal(true),
+    preview: z.object({
+      preview_id: uuid, confirmation_token: z.string().min(32).max(512), action_id: z.literal("cai.finance.42.tax_profile"), operation: z.literal("recalculate"),
+      subject: z.string().max(64), summary: z.literal("tax-profile: recalculate"), effects: z.array(TAX_RECALCULATION_EFFECT).max(10), expires_at: isoTime,
+    }).strip(),
+  }).strip(),
+  z.object({ recalculated: count, unchanged: count, locked_skipped: count }).strip(),
+  TAX_PROFILE_READ,
+  z.array(TAX_PROFILE_READ).max(1100),
+]);
+const TAX_VALUES_OUTPUT = z.array(z.object({
+  key: code(64), value: z.number().int(), valid_from: day, valid_until: day.nullable(),
+  source: z.string().max(300),
+  // The explanation the value carries in the service's table of legal values.
+  note: z.string().max(2000).nullable().optional(),
+}).strip()).max(1000);
+const TYPED_OUTPUTS: Readonly<Record<string, z.ZodType>> = {
+  "cai.finance.40.crypto": CRYPTO_OUTPUT,
+  "cai.finance.42.tax_profile": TAX_PROFILE_OUTPUT,
+  "cai.finance.43.tax_values": TAX_VALUES_OUTPUT,
+};
 
 export const HUB_ACTION_SCHEMAS: Readonly<Record<string, K14ActionSchemaContract>> = Object.freeze(Object.fromEntries(
   Object.entries(ACTIONS).map(([id, spec]) => {
