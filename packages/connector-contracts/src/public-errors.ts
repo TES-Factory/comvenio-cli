@@ -63,6 +63,43 @@ export function publicErrorCode(input: {
   return isPublicErrorCode(input.code) ? input.code : "UNKNOWN_ERROR";
 }
 
+/**
+ * Connector reasons that add one fixed sentence to the public message, bound to the public code
+ * they come with. The reason travels as `detail`; the sentence is rendered here, so the
+ * connector's answer, the CLI's terminal text and its --json say the same in both languages.
+ */
+export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
+  code: PublicErrorCode;
+  de: string;
+  en: string;
+}>> = Object.freeze({
+  // The write coordinator could not keep the result of a write that ran (review 1edc32a6,
+  // finding 2): the reservation of the key stays until it expires, 24 hours after it was taken.
+  write_result_not_stored: {
+    code: "OUTCOME_UNKNOWN",
+    de: "Ihr Ergebnis konnte nicht festgehalten werden: Ein Aufruf mit demselben Idempotenzschlüssel bleibt bis zu 24 Stunden ab dem ersten Aufruf gesperrt und wird erst danach wieder ausgeführt.",
+    en: "Its result could not be kept: a call with the same idempotency key stays blocked for up to 24 hours from the first call and only runs again after that.",
+  },
+  // A later step of the action failed after an earlier write step had succeeded (review
+  // 455a784d, finding 2): part of the action is written, so the key stays held as well.
+  write_step_partial: {
+    code: "OUTCOME_UNKNOWN",
+    de: "Ein Teil der Aktion wurde bereits geschrieben: Ein Aufruf mit demselben Idempotenzschlüssel bleibt bis zu 24 Stunden ab dem ersten Aufruf gesperrt und wird erst danach wieder ausgeführt.",
+    en: "Part of the action was already written: a call with the same idempotency key stays blocked for up to 24 hours from the first call and only runs again after that.",
+  },
+});
+
+/** The fixed sentence of a connector reason, or null when the reason has none for this code. */
+export function publicReasonSentence(
+  code: PublicErrorCode,
+  reason: string | null | undefined,
+  lang: PublicErrorLang,
+): string | null {
+  if (!reason || !Object.hasOwn(PUBLIC_REASON_SENTENCES, reason)) return null;
+  const entry = PUBLIC_REASON_SENTENCES[reason]!;
+  return entry.code === code ? entry[lang] : null;
+}
+
 /** --lang wins, then LC_ALL/LANG of the environment, otherwise German. */
 export function resolvePublicErrorLang(
   explicit: string | undefined,
@@ -99,6 +136,8 @@ export function renderPublicError(input: {
   request_id?: string | null;
   required_scopes?: readonly string[];
   granted_scopes?: readonly string[];
+  /** A connector reason (`detail`); a reason of PUBLIC_REASON_SENTENCES adds its sentence. */
+  reason?: string | null;
 }): PublicError {
   const entry = PUBLIC_ERROR_CATALOG[input.code] ?? PUBLIC_ERROR_CATALOG.UNKNOWN_ERROR!;
   const required = [...new Set(input.required_scopes ?? [])].sort();
@@ -110,9 +149,10 @@ export function renderPublicError(input: {
   const text = entry[input.lang];
   const cause = fill(text.cause, values);
   const nextCommand = entry.next_command === null ? null : fill(entry.next_command, values);
+  const sentence = publicReasonSentence(input.code, input.reason, input.lang);
   return {
     code: input.code,
-    message: text.message,
+    message: sentence ? `${text.message} ${sentence}` : text.message,
     cause: cause ?? text.cause.replace(/\s*\{[a-z_]+\}/gu, ""),
     next_command: nextCommand
       ?? (input.code === "SCOPE_REQUIRED" ? "comvenio login" : entry.next_command),

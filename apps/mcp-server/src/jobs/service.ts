@@ -76,7 +76,7 @@ export class AsyncJobService {
     const authorization = await this.authorization.reauthorize({ context, tool_name: request.tool_name, action: "start" });
     const jobId = deterministicJobId({ subject_id, club_id, tool_name: request.tool_name, idempotency_key: request.idempotency_key });
     const existing = await this.queue.get(jobId);
-    if (existing) return this.#idempotentResult(existing, request, context);
+    if (existing) return this.#idempotentResult(existing, request, context, oauth_grant_id);
 
     await this.fairUse.assertAllowed({
       bucket: request.fair_use_bucket,
@@ -107,6 +107,7 @@ export class AsyncJobService {
       oauth_grant_id,
       capability_version: authorization.capability_version,
       operation_reference: request.operation_reference,
+      ...(request.call_reference ? { call_reference: request.call_reference } : {}),
       idempotency_key: request.idempotency_key,
       fair_use_bucket: request.fair_use_bucket,
       heavy_slot_key: heavySlotKey,
@@ -114,16 +115,34 @@ export class AsyncJobService {
     };
     try {
       const queued = await this.queue.enqueue(record);
-      return this.#idempotentResult(queued, request, context);
+      return this.#idempotentResult(queued, request, context, oauth_grant_id);
     } catch (error) {
       if (heavySlotKey) await this.fairUse.releaseHeavy(heavySlotKey, jobId);
       throw error;
     }
   }
 
-  /** True when a job with this id exists, in any state. */
-  async holds(jobId: UUID): Promise<boolean> {
-    return (await this.queue.get(jobId)) !== null;
+  /**
+   * True when a job with this id exists, in any state, for this sign-in and this call input:
+   * the same owner check as the status (subject, club, grant), so another sign-in of the same
+   * person learns nothing about it, and the same input, so a job for another entry under the
+   * same key does not make this call a write (review e2bbcc3c, findings 1 and 2). A record
+   * without the call input (an older start) or a call without one counts as held.
+   */
+  async holds(input: {
+    job_id: UUID;
+    subject_id: UUID;
+    club_id: UUID;
+    oauth_grant_id: UUID;
+    call_reference: UUID | null;
+  }): Promise<boolean> {
+    const record = await this.queue.get(input.job_id);
+    if (!record) return false;
+    if (record.handle.subject_id !== input.subject_id
+      || record.handle.club_id !== input.club_id
+      || record.oauth_grant_id !== input.oauth_grant_id) return false;
+    return record.call_reference === undefined || input.call_reference === null
+      || record.call_reference === input.call_reference;
   }
 
   async status(input: { context: RequestContext; club_id: UUID; job_id: UUID }): Promise<AsyncJobHandle> {
@@ -171,8 +190,11 @@ export class AsyncJobService {
     return handle;
   }
 
-  #idempotentResult(record: InternalJobRecord, request: JobStartRequest, context: RequestContext): AsyncJobHandle {
+  #idempotentResult(record: InternalJobRecord, request: JobStartRequest, context: RequestContext, grantId: UUID): AsyncJobHandle {
+    // The grant too, as for the status: another sign-in of the same person gets no handle of
+    // this job (review e2bbcc3c, finding 1).
     if (record.handle.subject_id !== context.subject_id
+      || record.oauth_grant_id !== grantId
       || record.handle.club_id !== request.club_id
       || record.handle.tool_name !== request.tool_name
       || record.operation_reference !== request.operation_reference
