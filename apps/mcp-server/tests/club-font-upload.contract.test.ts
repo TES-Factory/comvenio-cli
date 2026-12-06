@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { describe, expect, test } from "bun:test";
 
-import type { ComvenioApiClient, ComvenioApiRequest } from "@comvenio/comvenio-client";
+import { createComvenioApiClient, type ComvenioApiClient, type ComvenioApiRequest } from "@comvenio/comvenio-client";
 import { ASYNC_JOB_RESULT_SCHEMA, type JsonValue } from "@comvenio/connector-contracts";
 
 import { CLUB_FONT_UPLOAD_EXECUTOR } from "../src/jobs/club-font-upload-executor.ts";
@@ -51,12 +51,20 @@ function mergeDesign(current: Record<string, any>, patch: Record<string, any>): 
   return result;
 }
 
-function harness(options: { settings?: JsonValue; jobClub?: string; mime?: string; revokeAtActor?: number; unconfirmed?: boolean } = {}) {
+// The real client checks the whole request context.
+const REAL_CONTEXT = {
+  request_id: "99999999-9999-4999-8999-999999999999", surface: "mcp", provider: "anthropic",
+  subject_id: "88888888-8888-4888-8888-888888888888", oauth_grant_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  club_id: clubId, department_id: null, scopes: ["club.read", "admin.write"], capability_version: null,
+  locale: "de-DE", timezone: "Europe/Berlin",
+};
+
+function harness(options: { settings?: JsonValue; jobClub?: string; mime?: string; revokeAtActor?: number; unconfirmed?: boolean; client?: ComvenioApiClient } = {}) {
   const calls: Array<ComvenioApiRequest & { fields?: Record<string, string> }> = [];
   let consumed = 0;
   let actors = 0;
   let settings = structuredClone(options.settings ?? { design_settings: {} }) as Record<string, any>;
-  const client: ComvenioApiClient = {
+  const client: ComvenioApiClient = options.client ?? {
     timeout_ms: 15000,
     async request<T extends JsonValue>(request: ComvenioApiRequest): Promise<T> {
       const fields = request.form
@@ -80,7 +88,8 @@ function harness(options: { settings?: JsonValue; jobClub?: string; mime?: strin
   };
   const job = {
     record: { handle: { club_id: options.jobClub ?? clubId } },
-    envelope: { input: input(), context: { request_id: "req-1", club_id: clubId } },
+    // The real client takes only a UUID as request ID.
+    envelope: { input: input(), context: options.client ? REAL_CONTEXT : { request_id: "req-1", club_id: clubId } },
     async freshActor() {
       actors += 1;
       if (options.revokeAtActor !== undefined && actors >= options.revokeAtActor) throw new Error("revoked");
@@ -179,6 +188,45 @@ describe("cai.club.15.font_upload contract", () => {
 });
 
 describe("cai.club.15.font_upload executor", () => {
+  // Gegenlesen 3a4f543f, 1: the real client hands redirect: manual to fetch — a 307/308 with a
+  // Location sends the font nowhere else and registers nothing.
+  for (const status of [307, 308]) {
+    test(`with the real client a ${status} sends one form POST, follows nothing and registers nothing`, async () => {
+      const seen: Array<{ method: string; url: string; redirect?: RequestInit["redirect"]; body?: unknown }> = [];
+      const real = createComvenioApiClient({ gatewayBaseUrl: "https://apidev.comvenio.app" }, {
+        fetch: async (url, init) => {
+          const target = String(url);
+          seen.push({ method: init?.method ?? "GET", url: target, redirect: init?.redirect, body: init?.body });
+          if ((init?.method ?? "GET") === "GET" && target.endsWith(`/clubs/${clubId}/settings`)) {
+            return Response.json({ design_settings: {} });
+          }
+          if (target.endsWith(`/fonts/club/${clubId}/upload`)) {
+            // A body the job would take as success: only the status may stop it (Gegenlesen 64853538, 3).
+            return Response.json(
+              { font_id: newFontId, family: "Jaga Serif", format: "ttf", size_bytes: ttf.byteLength },
+              { status, headers: { location: "https://elsewhere.example/upload" } },
+            );
+          }
+          return Response.json({ font_id: newFontId, family: "Jaga Serif", format: "ttf", size_bytes: ttf.byteLength });
+        },
+      });
+      const { job, consumed } = harness({ client: real });
+      await expect(CLUB_FONT_UPLOAD_EXECUTOR.execute(job)).rejects.toBeDefined();
+      expect(consumed()).toBe(1);
+      const posts = seen.filter((request) => request.method === "POST");
+      expect(posts.map((request) => [new URL(request.url).pathname.endsWith(`/fonts/club/${clubId}/upload`), request.redirect])).toEqual([[true, "manual"]]);
+      // The form itself went out with the font (Gegenlesen 64853538, 2).
+      const form = posts[0]!.body;
+      expect(form).toBeInstanceOf(FormData);
+      const file = (form as FormData).get("file");
+      expect(file).toBeInstanceOf(Blob);
+      expect(new Uint8Array(await (file as Blob).arrayBuffer())).toEqual(ttf);
+      expect((form as FormData).get("family")).toBe("Jaga Serif");
+      expect(seen.some((request) => request.url.startsWith("https://elsewhere.example"))).toBe(false);
+      expect(seen.some((request) => request.url.endsWith("/settings/fonts"))).toBe(false);
+    });
+  }
+
   test("uploads the clean file as multipart and registers it", async () => {
     const { job, calls, consumed } = harness();
     const output = await CLUB_FONT_UPLOAD_EXECUTOR.execute(job);
@@ -187,6 +235,8 @@ describe("cai.club.15.font_upload executor", () => {
     expect(upload.service).toBe("content");
     expect(upload.body).toBeUndefined();
     expect(upload.fields).toEqual({ file: "file:font/ttf", family: "Jaga Serif", lizenz: "OFL 1.1" });
+    // The client follows no redirect with the file (Gegenlesen f25f6a29, 2).
+    expect(upload.redirect).toBe("manual");
     const register = calls.find((call) => call.path === `/clubs/${clubId}/settings/fonts`)!;
     expect(register.method).toBe("POST");
     expect(register.body).toEqual({ id: newFontId, family: "Jaga Serif", format: "ttf", lizenz: "OFL 1.1" });
