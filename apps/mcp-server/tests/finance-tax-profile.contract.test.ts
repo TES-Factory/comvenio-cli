@@ -426,6 +426,8 @@ describe("steuerprofil v1 § 7: set keeps what is not named (finding 1)", () => 
   const exportedStampPatterns = (): RegExp[] => {
     const row = fullDomainOperationContracts().find((entry) => entry.action_id === PROFILE)!;
     const patterns: RegExp[] = [];
+    // Every occurrence of a stamp, each with its own pattern (Gegenlesen 29eed0a7, 2).
+    const occurrences: { key: string; patterns: number }[] = [];
     const walk = (node: unknown): void => {
       if (Array.isArray(node)) { node.forEach(walk); return; }
       if (node === null || typeof node !== "object") return;
@@ -433,14 +435,19 @@ describe("steuerprofil v1 § 7: set keeps what is not named (finding 1)", () => 
       for (const key of ["updated_at", "profile_updated_at"]) {
         const stamp = (record.properties as Record<string, Record<string, unknown>> | undefined)?.[key];
         if (!stamp) continue;
+        let found = 0;
         for (const option of (stamp.anyOf as Record<string, unknown>[] | undefined) ?? [stamp]) {
-          if (typeof option.pattern === "string") patterns.push(new RegExp(option.pattern, "u"));
+          if (typeof option.pattern === "string") { patterns.push(new RegExp(option.pattern, "u")); found++; }
         }
+        occurrences.push({ key, patterns: found });
       }
       Object.values(record).forEach(walk);
     };
     walk(row.output_schema);
-    expect(patterns.length).toBeGreaterThan(1);
+    // The single profile, the list entry and the preview: three stamps, none without its pattern.
+    expect(occurrences.filter((o) => o.key === "updated_at").length).toBeGreaterThanOrEqual(2);
+    expect(occurrences.filter((o) => o.key === "profile_updated_at").length).toBeGreaterThanOrEqual(1);
+    expect(occurrences.filter((o) => o.patterns === 0)).toEqual([]);
     return patterns;
   };
   const showsStamp = async (stamp: string) => {
