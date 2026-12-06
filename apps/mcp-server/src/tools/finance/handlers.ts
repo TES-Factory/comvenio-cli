@@ -1,5 +1,5 @@
 import type { ComvenioApiClient, ComvenioHttpMethod } from "@comvenio/comvenio-client";
-import { createConnectorError, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
+import { createConnectorError, isConnectorError, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
 import { boundedFinanceList, minimizeCopyResult, minimizeEntry, minimizeImportResult, minimizePlan, minimizePosition, minimizeSummary } from "./privacy.ts";
 import type { K14ActionId } from "./types.ts";
 
@@ -24,6 +24,38 @@ export function assertTenant(value: JsonValue, context: RequestContext, departme
 }
 export async function request(client: ComvenioApiClient, context: RequestContext, method: ComvenioHttpMethod, path: string, options: { body?: JsonValue; query?: Record<string, string>; redirect?: "manual" } = {}): Promise<JsonValue> {
   return client.request<JsonValue>({ method, service: "finance", path, context, ...options });
+}
+
+// Codes that mean the service refused the request (4xx) or the client never sent it.
+const REFUSED_BEFORE_WRITE = new Set<string>(["CONFIG_INVALID", "AUTH_REQUIRED", "AUTH_TEMPORARILY_UNAVAILABLE", "SCOPE_REQUIRED", "PERMISSION_DENIED", "NOT_FOUND", "CONFLICT", "RATE_LIMITED", "VALIDATION_FAILED"]);
+/** The content-free answer of a sent write whose outcome is unknown; the replay store keeps it. */
+export const ANSWER_WITHHELD = { answer_withheld: true } as const;
+export function isAnswerWithheld(value: JsonValue): boolean {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    && Object.keys(value).length === 1 && value.answer_withheld === true;
+}
+/**
+ * Sends a write whose idempotency key must keep it once it was sent (tax profile set and
+ * recalculate, a new booking). Only a refusal of the service (4xx) or a client error before
+ * sending shows that nothing was written and is thrown, which frees the key. Every other
+ * failure — a 3xx that is not followed, a 5xx, a timeout, an unreadable answer or one of another
+ * club — may follow a write and becomes the withheld marker: the runtime keeps it as the result
+ * of the key, the tool set reports it as an unknown outcome, and no call with this key sends the
+ * write again (review 1edc32a6, finding 1).
+ */
+export async function sendKeepingKey(send: () => Promise<JsonValue>, shape: (value: JsonValue) => JsonValue): Promise<JsonValue> {
+  let value: JsonValue;
+  try {
+    value = await send();
+  } catch (cause) {
+    if (isConnectorError(cause) && REFUSED_BEFORE_WRITE.has(cause.code)) throw cause;
+    return { ...ANSWER_WITHHELD };
+  }
+  try {
+    return shape(value);
+  } catch {
+    return { ...ANSWER_WITHHELD };
+  }
 }
 
 // Die strenge Schwester von `assertTenant` — fuer die Vorpruefung genau EINER
@@ -91,15 +123,22 @@ function mitVorpruefung(
   vorpruefung: (input: JsonObject) => string,
   method: ComvenioHttpMethod,
   path: (input: JsonObject) => string,
-  options: { body?: (input: JsonObject) => JsonValue; map?: (value: JsonValue, input: JsonObject) => JsonValue } = {},
+  // keepsKeyAfterSend: the sent write keeps its key (sendKeepingKey) and follows no redirect.
+  options: { body?: (input: JsonObject) => JsonValue; map?: (value: JsonValue, input: JsonObject) => JsonValue; keepsKeyAfterSend?: true } = {},
 ): void {
   add(id, operation, async (input, context, client) => {
     const quelle = assertHerkunft(await request(client, context, "GET", vorpruefung(input)), context, "Vorpruefung");
     await assertDepartmentOfEntry(quelle, context, client);
     await assertParentPosition(input, context, client);
-    const value = await request(client, context, method, path(input), { ...(options.body ? { body: options.body(input) } : {}) });
-    const safe = assertTenant(value, context);
-    return options.map ? options.map(safe, input) : safe;
+    const send = () => request(client, context, method, path(input), {
+      ...(options.body ? { body: options.body(input) } : {}),
+      ...(options.keepsKeyAfterSend ? { redirect: "manual" as const } : {}),
+    });
+    const shape = (value: JsonValue): JsonValue => {
+      const safe = assertTenant(value, context);
+      return options.map ? options.map(safe, input) : safe;
+    };
+    return options.keepsKeyAfterSend ? sendKeepingKey(send, shape) : shape(await send());
   });
 }
 
@@ -214,7 +253,9 @@ add("cai.finance.15.entry_list", "list", async (input, context, client) => {
   });
   return boundedFinanceList(assertTenant(value, context), Number(input.limit), minimizeEntry);
 });
+// A second POST is a second booking: once sent, the key keeps the write (review 1edc32a6, finding 1).
 mitVorpruefung("cai.finance.16.entry_create", "create", position, "POST", (input) => `${position(input)}/entries`, {
+  keepsKeyAfterSend: true,
   body: (input) => compact({ description: input.description!, revenue_cents: input.revenue_cents, expense_cents: input.expense_cents, booking_date: input.booking_date!, receipt_file_id: input.receipt_file_id, notes: input.notes }),
   map: minimizeEntry,
 });
