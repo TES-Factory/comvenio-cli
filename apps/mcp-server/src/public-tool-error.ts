@@ -45,6 +45,11 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "unlock_invalid",
   "device_revoked",
   "public_key_invalid",
+  // event-service app/routes/team_season_calendar_sync.py, 409 after _require_manager of the
+  // subscription's season (contract calendar-sync-duplicates v1 §3): the duplicate set changed
+  // since the preview, or a sync of the subscription runs. Fixed words, nothing of another club.
+  "DUPLICATES_CHANGED",
+  "CALENDAR_SYNC_ALREADY_RUNNING",
 ]);
 
 /**
