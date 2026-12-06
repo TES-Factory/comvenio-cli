@@ -207,7 +207,8 @@ comvenio action call cai.meeting.07.voting_open_close_results_eligible_tally \
 ```
 
 Offline tallies run through `voting_tally`: without `increment`, `count` sets the absolute count; with
-`increment: true`, a delta is added. With multiple choice enabled, retracting a single option
+`increment: true`, a delta is added. This also works for a public vote in person (a show of hands as
+a number); named votes and a show of hands cannot be mixed in one vote. With multiple choice enabled, retracting a single option
 (`option_retract`) only removes your own vote for that option; a full retraction (`retract`) removes
 all of your own votes for that decision.
 

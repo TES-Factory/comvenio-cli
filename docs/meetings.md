@@ -220,7 +220,9 @@ comvenio action call cai.meeting.07.voting_open_close_results_eligible_tally \
 ```
 
 Offline-Auszählungen laufen über `voting_tally`: Ohne `increment` setzt `count` den absoluten
-Zählerstand, mit `increment: true` wird ein Delta addiert. Bei einer Mehrfachauswahl entfernt das
+Zählerstand, mit `increment: true` wird ein Delta addiert. Das geht auch bei einer öffentlichen
+Abstimmung in Präsenz (Handzeichen als Zahl); Stimmen mit Namen und Handzeichen als Zahl lassen
+sich in einer Abstimmung aber nicht mischen. Bei einer Mehrfachauswahl entfernt das
 Zurückziehen einer einzelnen Option (`option_retract`) nur die eigene Stimme für diese Option; das
 vollständige Zurückziehen (`retract`) entfernt alle eigenen Stimmen dieser Entscheidung.
 
