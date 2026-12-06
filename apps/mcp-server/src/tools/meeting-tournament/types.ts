@@ -67,6 +67,9 @@ export const K9_TOURNAMENT_ACTION_IDS = [
   "cai.turnier.12.play",
   // Competitions of a tournament (contract turnier-rahmen v1).
   "cai.turnier.13.competitions",
+  // Tennis core (contract tennis-core v1): draw and matches.
+  "cai.turnier.14.tennis_draw",
+  "cai.turnier.15.matches",
 ] as const;
 
 export const K9_ACTION_IDS = [...K9_MEETING_ACTION_IDS, ...K9_TOURNAMENT_ACTION_IDS] as const;

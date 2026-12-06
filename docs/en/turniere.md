@@ -408,8 +408,10 @@ The web app guide follows as soon as interface specifications with code anchors 
 - `cai.turnier.09.evaluate` — standings, summary (read) · Scopes: `event.read`
 - `cai.turnier.10.scoresheet` — create, show, entry, list (change, read) · Scopes: `event.write`, `event.read`
 - `cai.turnier.11.registration` — status, configure, list, pair, remove_solo, register, mine, invite, accept, withdraw, invitations_create, invitations_list, invitation_revoke (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
-- `cai.turnier.12.play` — games, standings, claim, release, set, sheet_create, sheet_entry, sheet_list (read, change) · Scopes: `event.read`, `event.write`
+- `cai.turnier.12.play` — games, standings, claim, release, set, sheet_create, sheet_entry, sheet_list, matches, bracket, match_set, match_confirm, match_dispute (read, change) · Scopes: `event.read`, `event.write`
 - `cai.turnier.13.competitions` — list, create, update, delete (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
+- `cai.turnier.14.tennis_draw` — seeds_list, seeds_set, byes_set, bracket (read, change) · Scopes: `event.read`, `event.write`
+- `cai.turnier.15.matches` — list, set, confirm, patch (read, change) · Scopes: `event.read`, `event.write`
 <!-- /gen:docs -->
 
 ## Errors
