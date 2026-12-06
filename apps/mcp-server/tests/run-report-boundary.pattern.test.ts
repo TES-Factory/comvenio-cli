@@ -66,6 +66,9 @@ const GUARDED: Record<string, readonly string[]> = {
   // type and status pass only as known words (publicClarification); reason is reviewed content below.
   "cai.teams.28.clarification_list": [],
   "cai.teams.29.clarification_resolve": [],
+  // Contract calendar-sync-duplicates v1 §2: the skip reason and the copies' status only as
+  // known words, times only in their form (publicDuplicatePlan).
+  "cai.teams.33.sync_duplicates": [".skipped[].reason"],
 };
 
 /** Reviewed: text the club or the person wrote, or the decision it has to take — no service report. */
@@ -240,6 +243,12 @@ const FAILING: Record<string, unknown> = {
     token: "preview-token", expires_at: "2026-11-19T11:00:00+00:00",
     entries: [{ external_id: "uid-1", starts_at: null, ends_at: null, title: "Spiel", mapping: "MATCH" }],
     warnings: [`Nicht zuordenbarer Wettbewerb: ${LEAK}`, `Klärungsfall ${LEAK}`, LEAK],
+  },
+  "cai.teams.33.sync_duplicates": {
+    subscription_id: subscriptionId, team_season_id: seasonId, fixtures: 1, keep_count: 1, remove_count: 1,
+    remove_cancelled_count: 1, skipped_count: 1, ambiguous_fixtures: 0, fingerprint: "a".repeat(64),
+    sample: [{ event_id: runId, start_time: "2027-05-22T15:00:00Z", title: "Spiel", status: LEAK, keep_event_id: planId }],
+    skipped: [{ event_id: runId, reason: LEAK }],
   },
   "cai.teams.28.clarification_list": [clarification],
   "cai.teams.29.clarification_resolve": { clarification, resource_reconcile_triggered: false },

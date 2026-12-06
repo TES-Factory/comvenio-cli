@@ -526,6 +526,20 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
     permission: policy([], "optional", true), risk: "critical_write",
     routes: [route(null, "PATCH", "event", "/team-seasons/{team_season_id}/termine/{event_id}")],
   }),
+  // Contract calendar-sync-duplicates v1 §4: the copies a subscription left behind before the
+  // UID move. The preview reads like the runs; the cleanup is confirmed like sync now and
+  // reads the preview as preflight, whose fingerprint binds the POST to exactly that set.
+  "cai.teams.33.sync_duplicates": definition({
+    action_id: "cai.teams.33.sync_duplicates", domain: "teams", source_action: "sync duplicates", scopes: CLUB_READ,
+    permission: policy(["view_members"]), routes: [route(null, "GET", "event", "/calendar-subscriptions/{subscription_id}/duplicates")],
+  }),
+  "cai.teams.34.sync_duplicates_cleanup": definition({
+    action_id: "cai.teams.34.sync_duplicates_cleanup", domain: "teams", source_action: "sync duplicates remove", scopes: ADMIN_WRITE,
+    permission: policy([], "optional", true), risk: "critical_write", routes: [
+      route(null, "GET", "event", "/calendar-subscriptions/{subscription_id}/duplicates", "preflight"),
+      route(null, "POST", "event", "/calendar-subscriptions/{subscription_id}/duplicates/cleanup"),
+    ],
+  }),
 
   "cai.role.01.list": definition({
     action_id: "cai.role.01.list", domain: "role", source_action: "list", scopes: CLUB_READ,
