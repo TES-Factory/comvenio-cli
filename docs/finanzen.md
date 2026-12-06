@@ -155,20 +155,30 @@ eigenes Profil übernimmt das letzte frühere.
    weggelassenes freiwilliges Feld (`tax_number`, `vat_id`, `input_tax_share_bp`,
    `small_business_opt_out_since`) behält den Wert, der für dieses Jahr gespeichert ist; die
    Antwort nennt sie unter `kept_from_stored`. Nur ein ausdrückliches `null` leert ein Feld, etwa
-   `"tax_number": null`. Ein Anteil ohne `PARTIAL` und ein Verzicht ohne `REGULAR` werden nicht
-   behalten. Hat das Jahr noch kein eigenes Profil, bleiben weggelassene Felder leer, auch wenn
-   ein früheres Jahr sie belegt: Die Antwort nennt sie dann unter `not_carried_over` mit dem Jahr,
-   aus dem sie stammen. Wer sie übernehmen will, schreibt sie in die Datei.
+   `"tax_number": null`. Passt ein gespeicherter Wert nicht mehr zur Änderung, lehnt `set` ab,
+   statt ihn still zu leeren: ein Vorsteueranteil beim Wechsel weg von `PARTIAL`
+   (`tax_profile_share_invalid`), ein Verzichtsjahr beim Wechsel weg von `REGULAR`
+   (`tax_profile_opt_out_invalid`). Dann das Feld ausdrücklich auf `null` setzen. Hat das Jahr
+   noch kein eigenes Profil, bleiben weggelassene Felder leer, auch wenn ein früheres Jahr sie
+   belegt: Die Antwort nennt sie dann unter `not_carried_over` mit dem Jahr, aus dem sie stammen.
+   Wer sie übernehmen will, schreibt sie in die Datei, und zwar aus den Originalunterlagen
+   (Bescheid des Finanzamts, Bestätigung des Bundeszentralamts für Steuern), nicht aus der
+   Anzeige: Die Antwort zeigt nur gekürzte Werte. Einen Wert in dieser gekürzten Form
+   (`...` am Anfang) und einen leeren Wert lehnt `set` ab (`tax_profile_tax_number_invalid`,
+   `tax_profile_vat_id_invalid`). Ein Verzichtsjahr vor 1900 ebenso (`tax_profile_opt_out_invalid`).
 4. Umsatzsteuer nachrechnen: `comvenio finance run tax-profile recalculate --input '{"year": 2026}'`
    (Operation `recalculate`). `set` rechnet nicht von selbst nach; seine Antwort trägt dann die
    Warnung `recalculate_needed`. Das Nachrechnen ist ein kritischer Schritt mit Vorschau und
    Bestätigung. Die Vorschau nennt das Jahr, das geltende Profil und sein Ursprungsjahr, die
    Besteuerung und den Vorsteuerabzug samt Anteil. Sie sagt auch: Gesperrte Buchungen werden
    übersprungen, die Bruttobeträge ändern sich nie, und ein Storno folgt seiner Buchung, auch wenn
-   es in einem anderen Jahr gebucht ist. Der Befehl bestätigt die Vorschau selbst; mit
-   `--no-confirm` hält er davor an und zeigt sie. Ändert sich das Profil zwischen Vorschau und
-   Bestätigung, endet die Bestätigung mit `CONFLICT`, und nichts wird nachgerechnet. Die Antwort
-   zählt `recalculated`, `unchanged` und `locked_skipped`.
+   es in einem anderen Jahr gebucht ist. Die Zahl der Buchungen kennt der Dienst erst beim
+   Nachrechnen; die Vorschau sagt „Anzahl erst nach Ausführung bekannt“. Anders als andere
+   kritische Schritte bestätigt der Befehl diese Vorschau nicht selbst: Er endet mit der Vorschau
+   und nennt unter `next_step` den Befehl `comvenio action confirm …`, mit dem du sie bestätigst.
+   Ändert sich das Profil zwischen Vorschau und Bestätigung, endet die Bestätigung mit
+   `CONFLICT`, und nichts wird nachgerechnet. Die Antwort zählt `recalculated`, `unchanged` und
+   `locked_skipped`.
 5. Steuerwerte ansehen: `comvenio finance run tax-values list --input '{"on": "2026-07-01"}'`
    (Action: `cai.finance.43.tax_values`): Steuersätze, Grenzen und Pauschalen mit Gültigkeit und
    Rechtsquelle, die am Tag gelten; ohne `on` alle Zeilen. Die Werte sind Gesetz, keine Daten des
@@ -190,7 +200,7 @@ Zeichen, bei vier oder weniger Zeichen nur `...`. Der Dienst speichert sie volls
 
 Lesen erlaubt „Finanzen sehen“, Schreiben und Nachrechnen „Finanzen verwalten“. Das Profil gehört
 dem ganzen Verein; in einer Anmeldung für eine Abteilung wird es nicht angeboten, und eine
-`department_id` in der Eingabe lehnt die CLI ab. Die Warnung `small_business_option_binding`
+`department_id` in der Eingabe wie die Option `--department` lehnt die CLI ab. Die Warnung `small_business_option_binding`
 heißt: Der Wechsel zurück zur Kleinunternehmerregelung liegt weniger als fünf Jahre nach dem
 Verzicht; gespeichert wird trotzdem. Die Bindung steht seit dem 1.1.2025 in § 19 Abs. 3 Satz 3
 UStG, für Jahre bis 2024 in § 19 Abs. 2 UStG in der bis zum 31.12.2024 geltenden Fassung.
