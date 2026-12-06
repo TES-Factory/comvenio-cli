@@ -1,0 +1,4 @@
+# State, log and report of a local run — never versioned (DEV data).
+state.json
+log.jsonl
+bericht.json
