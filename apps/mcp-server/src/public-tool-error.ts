@@ -154,13 +154,15 @@ const V2_WORDS: Readonly<Record<string, ReadonlySet<string>>> = {
     "entry_twice", "entries_mismatch", "bye_count", "name_missing", "start_no_unknown",
     "display_name", "team_name", "as", "settings", "solo_unknown", "rule", "value_before", "points",
     "not_tense", "not_overbid",
+    // turnier-rahmen v1
+    "result_entry", "frame_settings", "key", "competition_id", "count", "expires_at", "competition",
   ]),
   rule: new Set(["tense_bid", "overbid"]),
   t2_setting: new Set([
     "round_count", "games_per_match", "target_points", "tense_at", "draw", "bye_result", "ranking", "penalty_rule_break",
     "penalty_tense", "prizes", "entry_fee", "settings", "tense_at_not_below_target", "bye_wins_above_games",
     "bye_points_out_of_range", "ranking_not_distinct", "bye_result.wins", "bye_result.points",
-    "tense_bid_rule", "overbid_rule", "tense_penalty_hand", "overbid_game_value",
+    "tense_bid_rule", "overbid_rule", "tense_penalty_hand", "overbid_game_value", "result_entry",
   ]),
 };
 // Lists of start numbers, as app/v2/draw.py start_no_list writes them.
@@ -242,11 +244,34 @@ const V2_SENTENCES: Readonly<Record<string, (x: V2Extras) => string | null>> = {
   table_claimed: (x) => `Tisch ${x.table_no ?? "?"} ist gesperrt: Dort schreibt schon jemand anderes. Freigeben kann nur er selbst (release) oder die Turnierleitung.`,
   partie_exists: (x) => `Für Partie ${x.partie_no ?? "?"} gibt es schon einen Punktezettel.`,
   preset_unknown: () => "Unbekannte Voreinstellung; erlaubt: preiswatten, preiswatten_11, watten_abend_6.",
+  preset_required: () => "Ein Turnier entsteht immer aus einer Vorlage (preset); die Vorlagen zeigt cai.turnier.01.presets.",
   sport_not_supported: () => "Diese Sportart gibt es im neuen Turnierkern noch nicht (zurzeit: watten).",
   format_not_supported: () => "Dieses Format gibt es im neuen Turnierkern noch nicht (zurzeit: rounds).",
   club_id_missing: () => "Ein freier Punktezettel braucht den Verein.",
   draw_mode_manual: () => "Bei manueller Auslosung trägt die Leitung die Paarungen ein (pairings).",
+  // Frame of the tournament (turnier-rahmen v1): competitions, invitations, frame settings.
+  competition_not_found: () => "Diesen Wettbewerb gibt es in diesem Turnier nicht; die Wettbewerbe zeigt cai.turnier.13.competitions (list).",
+  competition_key_taken: () => "Ein Wettbewerb mit diesem Schlüssel (key) besteht in diesem Turnier schon.",
+  competition_in_use: () => "Der Wettbewerb lässt sich nicht löschen: Er hat Teilnehmende oder ist der Hauptwettbewerb main.",
+  competition_invalid: (x) => x.t2_reason === "key"
+    ? "Der Schlüssel (key) eines Wettbewerbs besteht aus a–z, 0–9 und _ (höchstens 32 Zeichen)."
+    : "Die Kennung des Wettbewerbs (competition_id) ist ungültig.",
+  entry_kind_not_allowed: () => "Diese Art von Teilnehmenden (pair, team, single) passt nicht zum Wettbewerb.",
+  invitation_required: () => "Für dieses Turnier braucht die Anmeldung eine Einladung der Turnierleitung (invitation_token).",
+  invitation_not_found: () => "Diese Einladung gibt es für dieses Turnier nicht; bitte den Code prüfen oder die Turnierleitung fragen.",
+  invitation_expired: () => "Diese Einladung ist abgelaufen; die Turnierleitung kann eine neue ausstellen (invitations_create).",
+  invitation_revoked: () => "Diese Einladung wurde von der Turnierleitung zurückgezogen.",
+  invitation_used: () => "Diese Einladung ist schon aufgebraucht; die Turnierleitung kann eine neue ausstellen.",
+  invitation_competition_mismatch: () => "Die Einladung gilt für einen anderen Wettbewerb; competition_id weglassen oder passend wählen.",
+  invitation_invalid: (x) => x.t2_reason === "expires_at"
+    ? "Das Ablaufdatum der Einladung (expires_at) muss in der Zukunft liegen."
+    : "Anzahl (count 1–200) oder Nutzungen (max_uses 1–500) der Einladung sind ungültig.",
+  frame_settings_invalid: (x) => x.t2_reason === "result_entry"
+    ? "result_entry erlaubt organizer, report_confirm oder report_final."
+    : `Die Rahmen-Einstellung ${x.t2_reason ?? "?"} gibt es nicht; erlaubt ist result_entry.`,
 };
+
+const REVIEWED_REFUSALS: ReadonlySet<string> = new Set(["invitation_required"]);
 
 function turnierDetail(detail: string): string | null {
   const match = /^([a-z][a-z0-9_]{2,63})(?: \((.*)\))?$/u.exec(detail);
@@ -391,8 +416,13 @@ export function publicToolError(
   // one (finance receipts, review R3). Refusals and unknown objects keep the catalog
   // sentence: a 404 says nothing about existence. Only the reviewed form of the
   // reason passes, never free text behind a reviewed code (BUG 8916dcef).
+  // One refusal names its cause: a tournament that takes registrations only by invitation.
+  // It tells nothing about a club right or an object, and without it the catalog sentence
+  // ("your role lacks the right") would point the wrong way (turnier-rahmen v1).
+  const reviewedRefusal = connectorError?.code === "PERMISSION_DENIED" && connectorError.detail !== undefined
+    && REVIEWED_REFUSALS.has(connectorError.detail);
   const detail = connectorError?.detail
-    && (connectorError.code === "CONFLICT" || connectorError.code === "VALIDATION_FAILED")
+    && (connectorError.code === "CONFLICT" || connectorError.code === "VALIDATION_FAILED" || reviewedRefusal)
     ? publicDetail(connectorError.detail)
     : null;
   // Assistants read the article through the public help tool (05-ki-zugang).

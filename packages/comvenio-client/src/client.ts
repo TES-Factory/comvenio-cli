@@ -293,6 +293,8 @@ function errorForStatus(status: number): { code: ConnectorErrorCode; retryable: 
   // finance-service 423 finance_locked (Datenhoheit Stufe 2, R-09): the club's
   // finance data are locked for this user — a state to resolve, not an outage.
   if (status === 423) return { code: "CONFLICT", retryable: false };
+  // 410 Gone (e.g. an expired or revoked tournament invitation): a state, not an outage.
+  if (status === 410) return { code: "CONFLICT", retryable: false };
   if (status === 429) return { code: "RATE_LIMITED", retryable: true };
   if (status === 400 || status === 422) return { code: "VALIDATION_FAILED", retryable: false };
   return { code: "UPSTREAM_UNAVAILABLE", retryable: status >= 500 };
