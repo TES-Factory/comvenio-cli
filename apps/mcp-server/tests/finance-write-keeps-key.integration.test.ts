@@ -107,6 +107,30 @@ const profile = (year: number) => ({
 
 type ToolAnswer = { result: { isError?: boolean; structuredContent: Record<string, JsonValue>; _meta?: Record<string, JsonValue> } };
 
+// steuerprofil v2 § 3.4/3.6: every answer of a year carries its mark in ETag, and
+// `{"preview": true}` is the free preview of the service (writes nothing), counted at that mark.
+const previews: { path: string }[] = [];
+async function withTaxMark(request: Request, answer: (request: Request) => Promise<Response>): Promise<Response> {
+  const url = new URL(request.url);
+  const year = /\/tax-profiles\/(\d{4})/u.exec(url.pathname)?.[1];
+  if (!year) return answer(request);
+  const mark = `t${year}-p1-snone-r0-f0`;
+  if (request.method === "POST" && url.pathname.endsWith("/recalculate")) {
+    const text = await request.clone().text();
+    if (text && (JSON.parse(text) as { preview?: unknown }).preview === true) {
+      previews.push({ path: url.pathname });
+      return Response.json({
+        preview_token: `${mark}-d4`, profile_etag: mark, data_revision: 4,
+        would_recalculate: 12, unchanged: 3, locked_skipped: 1, cross_year_reversals: 0, sample: [],
+      }, { headers: { ETag: `"${mark}"` } });
+    }
+  }
+  const response = await answer(request);
+  const headers = new Headers(response.headers);
+  headers.set("ETag", `"${mark}"`);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
 describe("a sent write keeps its idempotency key (review 1edc32a6, findings 1 and 4)", () => {
   const upstream: { method: string; path: string }[] = [];
   let refusals = 0;
@@ -119,7 +143,7 @@ describe("a sent write keeps its idempotency key (review 1edc32a6, findings 1 an
     api = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
-      async fetch(request) {
+      fetch: (incoming) => withTaxMark(incoming, async (request: Request) => {
         const url = new URL(request.url);
         upstream.push({ method: request.method, path: url.pathname });
         const moved = `${url.origin}/finance/moved`;
@@ -165,7 +189,7 @@ describe("a sent write keeps its idempotency key (review 1edc32a6, findings 1 an
         // A followed redirect would land here and write a second time.
         if (url.pathname.startsWith("/finance/moved/")) return Response.json(entry(POSITION.redirect), { status: 201 });
         return Response.json({ detail: "unexpected" }, { status: 404 });
-      },
+      }),
     });
     store = new InMemoryDomainStateStore();
     const options: McpRuntimeOptions = {

@@ -77,11 +77,30 @@ const missing = () => createConnectorError({
   request_id: context().request_id, retryable: false,
 });
 
-function recording(answer: (request: ComvenioApiRequest) => JsonValue) {
+// steuerprofil v2 § 3.4: every answer of a year carries its mark in ETag (also a 404), and
+// the preview of the recalculation (`{"preview": true}`) counts at that mark.
+const yearOf = (path: string) => /\/tax-profiles\/(\d{4})/u.exec(path)?.[1] ?? null;
+const markOf = (year: string | number, revision: string | number = 1) => `"t${year}-p${revision}-snone-r0-f0"`;
+const PREVIEW_COUNTS = { would_recalculate: 12, unchanged: 3, locked_skipped: 1, cross_year_reversals: 2 };
+const isPreview = (request: ComvenioApiRequest) => request.method === "POST" && (request.body as Record<string, JsonValue> | undefined)?.preview === true;
+/** The calls that change something: every one but the reads and the preview of the service. */
+const writes = (calls: ComvenioApiRequest[]) => calls.filter((call) => call.method !== "GET" && !isPreview(call));
+function recording(answer: (request: ComvenioApiRequest) => JsonValue, options: { mark?: (request: ComvenioApiRequest) => string | null; preview?: (request: ComvenioApiRequest, mark: string) => JsonValue } = {}) {
   const calls: ComvenioApiRequest[] = [];
   const client: ComvenioApiClient = {
     timeout_ms: 15_000,
-    async request<T extends JsonValue>(request: ComvenioApiRequest): Promise<T> { calls.push(request); return answer(request) as T; },
+    async request<T extends JsonValue>(request: ComvenioApiRequest): Promise<T> {
+      calls.push(request);
+      const year = yearOf(request.path);
+      const mark = options.mark ? options.mark(request) : year ? markOf(year) : null;
+      request.on_etag?.(mark);
+      if (isPreview(request) && mark !== null) {
+        if (options.preview) return options.preview(request, mark) as T;
+        const plain = mark.slice(1, -1);
+        return { preview_token: `${plain}-d4`, profile_etag: plain, data_revision: 4, ...PREVIEW_COUNTS, sample: [] } as unknown as T;
+      }
+      return answer(request) as T;
+    },
   };
   return { calls, client };
 }
@@ -98,7 +117,10 @@ describe("steuerprofil v1 § 7: definition", () => {
     expect(paths("list")).toEqual(["GET /clubs/{club_id}/tax-profiles read"]);
     expect(paths("show")).toEqual(["GET /clubs/{club_id}/tax-profiles/{year} read"]);
     expect(paths("set")).toEqual(["GET /clubs/{club_id}/tax-profiles/{year} preflight", "PUT /clubs/{club_id}/tax-profiles/{year} mutation"]);
-    expect(paths("recalculate")).toEqual(["GET /clubs/{club_id}/tax-profiles/{year} preflight", "POST /clubs/{club_id}/tax-profiles/{year}/recalculate mutation"]);
+    expect(paths("recalculate")).toEqual([
+      "GET /clubs/{club_id}/tax-profiles/{year} preflight", "POST /clubs/{club_id}/tax-profiles/{year}/recalculate preflight",
+      "POST /clubs/{club_id}/tax-profiles/{year}/recalculate mutation",
+    ]);
   });
 
   test("reading needs finance.read and a finance right including view_finances; writing finance.write and manage rights", () => {
@@ -261,6 +283,28 @@ describe("steuerprofil v1 § 7: set keeps what is not named (finding 1)", () => 
     });
     expect(answer.result).toMatchObject({ kept_from_stored: ["small_business_opt_out_since", "tax_number", "vat_id"], tax_number: "...0001" });
     expect(JSON.stringify(answer)).not.toContain(TAX_NUMBER);
+  });
+
+  test("steuerprofil v2 § 3.7: the PUT carries If-Match with the mark of its own read, also for a year without profile", async () => {
+    const { calls, client } = recording(echo(() => profile()), { mark: (request) => (request.method === "GET" ? markOf(2026, 7) : null) });
+    const finance = createK14ToolSet({ client, write_safety: allowWrites });
+    await finance.execute({ action_id: PROFILE, input: setInput, context: context(), capability_snapshot: treasurer });
+    expect(calls[0]!.if_match).toBeUndefined();
+    expect(calls[1]).toMatchObject({ method: "PUT", if_match: "\"t2026-p7-snone-r0-f0\"" });
+    // 404 tax_profile_missing carries the mark of the first write (§ 3.4).
+    const first = recording((request) => { if (request.method === "GET") throw missing(); return profile(); }, { mark: () => "\"t2026-pnone-snone-r0-f3\"" });
+    await createK14ToolSet({ client: first.client, write_safety: allowWrites }).execute({ action_id: PROFILE, input: setInput, context: context(), capability_snapshot: treasurer });
+    expect(first.calls[1]).toMatchObject({ method: "PUT", if_match: "\"t2026-pnone-snone-r0-f3\"" });
+  });
+
+  test("without a usable mark of the read nothing is written: no PUT, the connector's own code", async () => {
+    for (const mark of [null, "*", "W/\"t2026-p1-snone-r0-f0\"", "\"t2025-p1-snone-r0-f0\"", "\"t2026-p1\""]) {
+      const { calls, client } = recording(echo(() => profile()), { mark: () => mark });
+      const finance = createK14ToolSet({ client, write_safety: allowWrites });
+      const error = await finance.execute({ action_id: PROFILE, input: setInput, context: context(), capability_snapshot: treasurer }).catch((cause: unknown) => cause);
+      expect(error, String(mark)).toMatchObject({ code: "CONFLICT", detail: "tax_profile_mark_missing" });
+      expect(calls.filter((call) => call.method === "PUT")).toHaveLength(0);
+    }
   });
 
   test("only an explicit null clears a field", async () => {
@@ -528,14 +572,17 @@ describe("steuerprofil v1 § 7: recalculate (findings 3, 4)", () => {
   const confirmWith = (preview: { preview_id: string; confirmation_token: string }) => ({ ...input, confirmation: { preview_id: preview.preview_id, confirmation_token: preview.confirmation_token } });
   type Preview = { preview_id: string; confirmation_token: string; safe_summary: string; impact_summary: string; effects: Record<string, JsonValue>[] };
 
-  test("the preview names year, source, regime, input tax and share; it posts only after the confirmation", async () => {
+  test("the preview names year, source, regime, input tax, share and the exact counters; it posts only after the confirmation", async () => {
     const { calls, client } = recording((request) => (request.method === "GET"
       ? profile({ year: 2027, stored: false, source_year: 2026 })
       : { recalculated: 12, unchanged: 3, locked_skipped: 1 }));
     const finance = createK14ToolSet({ client, write_safety: allowWrites, confirmation: new FinanceConfirmationPolicy() });
     const first = await finance.execute({ action_id: PROFILE, input, context: context(), capability_snapshot: treasurer });
     expect(first.status).toBe("confirmation_required");
-    expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([`GET /clubs/${clubId}/tax-profiles/2027`]);
+    // steuerprofil v2 § 3.7: the read and the free preview of the service, no write.
+    expect(calls.map((call) => `${call.method} ${call.path} ${JSON.stringify(call.body ?? null)}`)).toEqual([
+      `GET /clubs/${clubId}/tax-profiles/2027 null`, `POST /clubs/${clubId}/tax-profiles/2027/recalculate {"preview":true}`,
+    ]);
     const preview = (first.result as { preview: Preview }).preview;
     expect(preview.effects).toContainEqual(expect.objectContaining({
       type: "vat_recalculation", year: 2027, profile_found: true, stored: false, source_year: 2026,
@@ -543,27 +590,74 @@ describe("steuerprofil v1 § 7: recalculate (findings 3, 4)", () => {
     }));
     for (const part of ["2027", "2026", "Regelbesteuerung", "anteilig 25,00 %", "Gesperrte Buchungen"]) expect(preview.safe_summary).toContain(part);
     expect(preview.safe_summary).toContain("Storno");
-    // The service does not know the count beforehand (second reading 3).
-    expect((first.result as { preview: Record<string, JsonValue> }).preview.affected_known).toBe(false);
-    expect(preview.safe_summary).toContain("Anzahl erst nach Ausführung bekannt");
+    // The service counts the walk beforehand (steuerprofil v2 § 3.6): the exact counters.
+    expect((first.result as { preview: Record<string, JsonValue> }).preview).not.toHaveProperty("affected_known");
+    expect(preview.effects).toContainEqual(expect.objectContaining({ type: "vat_recalculation", ...PREVIEW_COUNTS, data_revision: 4 }));
+    expect(preview.safe_summary).toContain("Neu berechnet werden 12 Buchungen, unverändert bleiben 3, gesperrt und übersprungen 1, Stornos in anderen Jahren 2.");
+    expect(preview.safe_summary).not.toContain("Anzahl erst nach Ausführung bekannt");
     expect(JSON.stringify(preview)).not.toContain(TAX_NUMBER);
     const done = await finance.execute({ action_id: PROFILE, input: confirmWith(preview), context: context(), capability_snapshot: treasurer });
     expect(done).toMatchObject({ status: "completed", result: { recalculated: 12, unchanged: 3, locked_skipped: 1 } });
-    // The confirmation reads the profile again before it posts.
-    expect(calls.slice(1).map((call) => `${call.method} ${call.path}`)).toEqual([`GET /clubs/${clubId}/tax-profiles/2027`, `POST /clubs/${clubId}/tax-profiles/2027/recalculate`]);
+    // The confirmation reads and previews again, then posts with the token of that preview.
+    expect(calls.slice(2).map((call) => `${call.method} ${call.path} ${JSON.stringify(call.body ?? null)}`)).toEqual([
+      `GET /clubs/${clubId}/tax-profiles/2027 null`, `POST /clubs/${clubId}/tax-profiles/2027/recalculate {"preview":true}`,
+      `POST /clubs/${clubId}/tax-profiles/2027/recalculate {"preview_token":"t2027-p1-snone-r0-f0-d4"}`,
+    ]);
+  });
+
+  test("entries that changed between preview and confirmation (another data revision) stop with a conflict and post nothing", async () => {
+    let data = 4;
+    const { calls, client } = recording((request) => (request.method === "GET" ? profile() : { recalculated: 1, unchanged: 0, locked_skipped: 0 }), {
+      preview: (_request, mark) => ({ preview_token: `${mark.slice(1, -1)}-d${data}`, profile_etag: mark.slice(1, -1), data_revision: data, ...PREVIEW_COUNTS }),
+    });
+    const finance = createK14ToolSet({ client, write_safety: allowWrites, confirmation: new FinanceConfirmationPolicy() });
+    const first = await finance.execute({ action_id: PROFILE, input, context: context(), capability_snapshot: treasurer });
+    data = 5;
+    await expect(finance.execute({ action_id: PROFILE, input: confirmWith((first.result as { preview: Preview }).preview), context: context(), capability_snapshot: treasurer }))
+      .rejects.toMatchObject({ code: "CONFLICT" });
+    expect(writes(calls)).toHaveLength(0);
+  });
+
+  test("a preview counted at another mark than the read, or outside its form, gives no confirmable preview and posts nothing", async () => {
+    const answers: ((mark: string) => JsonValue)[] = [
+      // Changed between the read and the preview: the sentence would name another profile.
+      (mark) => ({ preview_token: "t2027-p2-snone-r0-f0-d4", profile_etag: "t2027-p2-snone-r0-f0", data_revision: 4, ...PREVIEW_COUNTS, _: mark }),
+      // A token that does not belong to its mark and data revision.
+      (mark) => ({ preview_token: `${mark.slice(1, -1)}-d9`, profile_etag: mark.slice(1, -1), data_revision: 4, ...PREVIEW_COUNTS }),
+      // A counter that is no count, a mark of another year, the v1 answer of an old service.
+      (mark) => ({ preview_token: `${mark.slice(1, -1)}-d4`, profile_etag: mark.slice(1, -1), data_revision: 4, ...PREVIEW_COUNTS, would_recalculate: -1 }),
+      () => ({ preview_token: "t2026-p1-snone-r0-f0-d4", profile_etag: "t2026-p1-snone-r0-f0", data_revision: 4, ...PREVIEW_COUNTS }),
+      () => ({ recalculated: 12, unchanged: 3, locked_skipped: 1 }),
+    ];
+    for (const answer of answers) {
+      const { calls, client } = recording(() => profile(), { preview: (_request, mark) => answer(mark) });
+      const finance = createK14ToolSet({ client, write_safety: allowWrites, confirmation: new FinanceConfirmationPolicy() });
+      const error = await finance.execute({ action_id: PROFILE, input, context: context(), capability_snapshot: treasurer }).catch((cause: unknown) => cause);
+      expect(isConnectorError(error) && ["CONFLICT", "UPSTREAM_UNAVAILABLE"].includes(error.code)).toBe(true);
+      expect(writes(calls)).toHaveLength(0);
+    }
+  });
+
+  test("a read without a usable mark gives no confirmable preview", async () => {
+    for (const mark of [null, "*", "W/\"t2027-p1-snone-r0-f0\"", "\"t2026-p1-snone-r0-f0\""]) {
+      const { calls, client } = recording(() => profile(), { mark: () => mark });
+      const finance = createK14ToolSet({ client, write_safety: allowWrites, confirmation: new FinanceConfirmationPolicy() });
+      await expect(finance.execute({ action_id: PROFILE, input, context: context(), capability_snapshot: treasurer })).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(writes(calls)).toHaveLength(0);
+    }
   });
 
   test("a profile that changed between preview and confirmation stops with a conflict and posts nothing", async () => {
     let inputTax = "FULL";
     const { calls, client } = recording((request) => (request.method === "GET"
       ? profile({ input_tax: inputTax, input_tax_share_bp: null, updated_at: inputTax === "FULL" ? "2026-12-06T10:00:00Z" : "2026-12-06T11:00:00Z" })
-      : { recalculated: 1, unchanged: 0, locked_skipped: 0 }));
+      : { recalculated: 1, unchanged: 0, locked_skipped: 0 }), { mark: () => markOf(2027, inputTax === "FULL" ? 1 : 2) });
     const finance = createK14ToolSet({ client, write_safety: allowWrites, confirmation: new FinanceConfirmationPolicy() });
     const first = await finance.execute({ action_id: PROFILE, input, context: context(), capability_snapshot: treasurer });
     inputTax = "NONE";
     await expect(finance.execute({ action_id: PROFILE, input: confirmWith((first.result as { preview: Preview }).preview), context: context(), capability_snapshot: treasurer }))
       .rejects.toMatchObject({ code: "CONFLICT" });
-    expect(calls.filter((call) => call.method === "POST")).toHaveLength(0);
+    expect(writes(calls)).toHaveLength(0);
   });
 
   test("without any profile (404 tax_profile_missing) the preview says so — the entries keep open amounts", async () => {
@@ -587,7 +681,7 @@ describe("steuerprofil v1 § 7: recalculate (findings 3, 4)", () => {
       const finance = createK14ToolSet({ client, write_safety: allowWrites, confirmation: new FinanceConfirmationPolicy() });
       const error = await finance.execute({ action_id: PROFILE, input, context: context(), capability_snapshot: treasurer }).catch((cause: unknown) => cause);
       expect(isConnectorError(error)).toBe(true);
-      expect(calls.filter((call) => call.method === "POST")).toHaveLength(0);
+      expect(writes(calls)).toHaveLength(0);
     }
   });
 });
@@ -654,7 +748,7 @@ describe("steuerprofil v1 § 7: codes", () => {
     "tax_profile_missing", "tax_profile_year_closed", "vat_treatment_invalid", "vat_rate_required", "vat_rate_not_allowed",
     "vat_rate_unknown", "entry_reversal_fixed",
     // steuerprofil v2 § 3.7 (CLI follow-up of stage v2a).
-    "tax_profile_needs_v2",
+    "tax_profile_needs_v2", "tax_profile_revision_mismatch", "tax_recalculate_preview_stale",
   ];
 
   test("every code of §§ 1–5 as the service writes it is a reviewed finance code", () => {
@@ -750,5 +844,59 @@ describe("steuerprofil v2 § 3.7: tax_profile_needs_v2 to the customer", () => {
       context: context(), capability_snapshot: treasurer,
     }).catch((cause: unknown) => cause);
     expectShown(error, "write");
+  });
+});
+
+// steuerprofil v2 § 3.4/3.7: the refusals of the conditional write and of the bound run reach
+// the customer as the reviewed code with its fixed sentence, never with the service's text.
+describe("steuerprofil v2 § 3.7: stale mark and stale preview to the customer", () => {
+  const conflict = (detail: string) => createConnectorError({ code: "CONFLICT", message: "x", request_id: context().request_id, retryable: false, detail });
+  const mismatch = () => conflict('tax_profile_revision_mismatch: The profile of 2026 changed since it was read (now "t2026-p9-snone-r0-f0") — read it again');
+  const stale = () => conflict("tax_recalculate_preview_stale: Entries of 2026 changed since the preview (now data revision 7) — preview again");
+  const recalc = { club_id: clubId, operation: "recalculate", year: 2026 };
+
+  function expectShown(error: unknown, code: string, de: string, en: string, hidden: string) {
+    expect(isConnectorError(error) && error.code).toBe("CONFLICT");
+    const tool = publicToolError(context(), "https://mcp.comvenio.app", error, "write", PROFILE);
+    expect(tool.structuredContent).toMatchObject({ code: "CONFLICT", detail: code });
+    expect(String(tool.structuredContent!.message).split(de)).toHaveLength(2);
+    expect(JSON.stringify(tool)).not.toContain(hidden);
+    expect(formatCliError(toPublicError(new ConnectorClientError("x", tool.structuredContent), { lang: "de" }))).toContain(de);
+    expect(formatCliError(toPublicError(new ConnectorClientError("x", tool.structuredContent), { lang: "en" }))).toContain(en);
+  }
+
+  test("set: 409 tax_profile_revision_mismatch on the PUT", async () => {
+    const { client } = recording((request) => { if (request.method === "GET") return profile(); throw mismatch(); });
+    const finance = createK14ToolSet({ client, write_safety: allowWrites });
+    const error = await finance.execute({ action_id: PROFILE, input: setInput, context: context(), capability_snapshot: treasurer }).catch((cause: unknown) => cause);
+    expectShown(error, "tax_profile_revision_mismatch", "Das Steuerprofil wurde inzwischen geändert; bitte neu lesen.", "The tax profile changed meanwhile; read it again.", "t2026-p9");
+  });
+
+  test("recalculate: 409 on the confirmed POST, for a changed profile and for changed entries", async () => {
+    const cases: [() => Error, string, string, string, string][] = [
+      [mismatch, "tax_profile_revision_mismatch", "Das Steuerprofil wurde inzwischen geändert; bitte neu lesen.", "read it again.", "t2026-p9"],
+      [stale, "tax_recalculate_preview_stale", "Buchungen des Jahres wurden seit der Vorschau geändert; bitte eine neue Vorschau erstellen.", "create a new preview.", "data revision 7"],
+    ];
+    for (const [refusal, code, de, en, hidden] of cases) {
+      const { calls, client } = recording((request) => { if (request.method === "GET") return profile(); throw refusal(); });
+      const finance = createK14ToolSet({ client, write_safety: allowWrites, confirmation: new FinanceConfirmationPolicy() });
+      const first = await finance.execute({ action_id: PROFILE, input: recalc, context: context(), capability_snapshot: treasurer });
+      const preview = (first.result as { preview: { preview_id: string; confirmation_token: string } }).preview;
+      const error = await finance.execute({
+        action_id: PROFILE, input: { ...recalc, confirmation: { preview_id: preview.preview_id, confirmation_token: preview.confirmation_token } },
+        context: context(), capability_snapshot: treasurer,
+      }).catch((cause: unknown) => cause);
+      expectShown(error, code, de, en, hidden);
+      expect(writes(calls)).toHaveLength(1);
+      expect(writes(calls)[0]!.body).toEqual({ preview_token: "t2026-p1-snone-r0-f0-d4" });
+    }
+  });
+
+  test("a run without the token of a confirmed preview sends nothing", async () => {
+    const { calls, client } = recording(() => profile());
+    const { executeK14Operation } = await import("../src/tools/finance/handlers.ts");
+    const error = await executeK14Operation(PROFILE, "recalculate", recalc, context(), client).catch((cause: unknown) => cause);
+    expect(error).toMatchObject({ code: "CONFLICT" });
+    expect(writes(calls)).toHaveLength(0);
   });
 });

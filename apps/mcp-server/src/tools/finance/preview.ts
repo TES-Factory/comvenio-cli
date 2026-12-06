@@ -97,18 +97,60 @@ export function detailCode(detail: string | undefined): string | null {
   return detail ? detail.split(/[\s:(]/u)[0] ?? null : null;
 }
 export async function readTaxProfile(client: ComvenioApiClient, context: RequestContext, year: number): Promise<JsonObject | null> {
+  return (await readTaxProfileMarked(client, context, year)).profile;
+}
+/**
+ * The mark of a year as the service sends it in `ETag` (steuerprofil v2 § 3.4), quoted. Only
+ * this form is ever sent back as `If-Match`: never `*`, never a weak or foreign tag.
+ */
+export function taxProfileMark(etag: string | null, year: number): string | null {
+  if (etag === null) return null;
+  const match = /^"t(\d{4})-p(?:\d+|none)-s(?:\d{4}|none)-r\d+-f\d+"$/u.exec(etag);
+  return match && Number(match[1]) === year ? etag : null;
+}
+/** The profile of a year and the mark of that very read (also of a 404 without profile). */
+export async function readTaxProfileMarked(client: ComvenioApiClient, context: RequestContext, year: number): Promise<{ profile: JsonObject | null; mark: string | null }> {
   if (!context.club_id) throw createConnectorError({ code: "CLUB_SELECTION_REQUIRED", message: "Bitte wähle zuerst einen Verein aus.", request_id: context.request_id, retryable: false });
+  let etag: string | null = null;
+  const on_etag = (value: string | null) => { etag = value; };
   let profile: JsonObject;
   try {
-    profile = record(await request(client, context, "GET", `/clubs/${context.club_id}/tax-profiles/${year}`));
+    profile = record(await request(client, context, "GET", `/clubs/${context.club_id}/tax-profiles/${year}`, { on_etag }));
   } catch (cause) {
-    if (isConnectorError(cause) && cause.code === "NOT_FOUND" && detailCode(cause.detail) === TAX_PROFILE_MISSING) return null;
+    if (isConnectorError(cause) && cause.code === "NOT_FOUND" && detailCode(cause.detail) === TAX_PROFILE_MISSING) return { profile: null, mark: taxProfileMark(etag, year) };
     throw cause;
   }
   if (profile.club_id !== context.club_id) {
     throw createConnectorError({ code: "TENANT_MISMATCH", message: "Das gelesene Steuerprofil gehört nicht zum ausgewählten Verein.", request_id: context.request_id, retryable: false });
   }
-  return profile;
+  return { profile, mark: taxProfileMark(etag, year) };
+}
+
+// steuerprofil v2 § 3.6/3.7: the free preview of the recalculation counts the walk exactly; its
+// token binds the run to the mark and the data revision it counted at.
+interface RecalculationPreview { preview_token: string; profile_etag: string; data_revision: number; would_recalculate: number; unchanged: number; locked_skipped: number; cross_year_reversals: number }
+const COUNT = (value: JsonValue | undefined): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0;
+/** The token of the preview a confirmation showed, per input of the confirmed call; read by the handler. */
+export const recalculationTokens = new WeakMap<JsonObject, string>();
+function stalePreview(context: RequestContext): Error {
+  return createConnectorError({ code: "CONFLICT", message: "Der Stand hat sich seit der Vorschau geändert. Bitte erstelle eine neue Vorschau.", request_id: context.request_id, retryable: false });
+}
+async function recalculationPreview(client: ComvenioApiClient, context: RequestContext, year: number, mark: string | null): Promise<RecalculationPreview> {
+  // Without a usable mark of the read the preview could not be bound to the profile it names.
+  if (mark === null) throw createConnectorError({ code: "CONFLICT", message: "Der Dienst hat zum Steuerprofil keine gültige Fassungsmarke geliefert; ohne sie gibt es keine Vorschau.", detail: "tax_profile_mark_missing", request_id: context.request_id, retryable: false });
+  const answer = record(await request(client, context, "POST", `/clubs/${context.club_id}/tax-profiles/${year}/recalculate`, { body: { preview: true }, writes_nothing: true }));
+  const { preview_token, profile_etag, data_revision } = answer;
+  if (typeof preview_token !== "string" || typeof profile_etag !== "string" || !COUNT(data_revision)
+    || !COUNT(answer.would_recalculate) || !COUNT(answer.unchanged) || !COUNT(answer.locked_skipped) || !COUNT(answer.cross_year_reversals)
+    || taxProfileMark(`"${profile_etag}"`, year) === null || preview_token !== `${profile_etag}-d${data_revision}`) {
+    throw createConnectorError({ code: "UPSTREAM_UNAVAILABLE", message: "Der Fachservice hat keine freigegebene Vorschau geliefert.", request_id: context.request_id, retryable: false });
+  }
+  // The profile the sentence names is the one the counters were made with: the same mark.
+  if (mark === null || `"${profile_etag}"` !== mark) throw stalePreview(context);
+  return {
+    preview_token, profile_etag, data_revision, would_recalculate: answer.would_recalculate as number, unchanged: answer.unchanged as number,
+    locked_skipped: answer.locked_skipped as number, cross_year_reversals: answer.cross_year_reversals as number,
+  };
 }
 
 const REGIME_TEXT: Record<string, string> = { REGULAR: "Regelbesteuerung", SMALL_BUSINESS: "Kleinunternehmerregelung (§ 19 UStG)", EXEMPT_ONLY: "nur steuerfreie Umsätze" };
@@ -121,7 +163,7 @@ function inputTaxText(profile: JsonObject): string {
   return `Vorsteuer ${String(profile.input_tax ?? "unbekannt")}`;
 }
 // The sentence of the confirmation view: what the person confirms, in their words (finding 3).
-function recalculationText(year: number, profile: JsonObject | null): string {
+function recalculationText(year: number, profile: JsonObject | null, counts: RecalculationPreview): string {
   const source = profile === null
     ? `Für ${year} gibt es kein Steuerprofil, auch keines aus einem Vorjahr: Die Buchungen erhalten offene USt-Beträge.`
     : `Grundlage ist das Steuerprofil ${profile.stored === true ? `von ${year}` : `von ${String(profile.source_year)} (für ${year} übernommen)`}: `
@@ -129,13 +171,8 @@ function recalculationText(year: number, profile: JsonObject | null): string {
   return `USt neu berechnen für ${year}. ${source} Betroffen sind alle offenen Buchungen des Jahres mit USt-Angabe; `
     + "jede geänderte Buchung erhält eine Version, Bruttobeträge bleiben. Gesperrte Buchungen werden übersprungen. "
     + "Ein Storno folgt seiner Buchung, auch wenn es in einem anderen Jahr gebucht ist. "
-    + "Anzahl erst nach Ausführung bekannt.";
-}
-// What the confirmation binds: the profile as the preview showed it.
-function profileBinding(profile: JsonObject | null): string {
-  if (profile === null) return "tax_profile:none";
-  const fields = ["year", "stored", "source_year", "vat_regime", "input_tax", "input_tax_share_bp", "updated_at"] as const;
-  return `tax_profile:${JSON.stringify(fields.map((key) => profile[key] ?? null))}`;
+    + `Neu berechnet werden ${counts.would_recalculate} Buchungen, unverändert bleiben ${counts.unchanged}, `
+    + `gesperrt und übersprungen ${counts.locked_skipped}, Stornos in anderen Jahren ${counts.cross_year_reversals}.`;
 }
 
 // ── buchhaltung-14-02: Übertrag zwischen zwei Konten des Vereins ──────
@@ -497,20 +534,25 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
   // steuerprofil v1 § 3.3: the recalculation rewrites the VAT amounts of every open entry of
   // the year with a VAT statement — the preview names the profile that will apply and binds
   // the confirmation to it (findings 3, 4). The confirmed call reads it again (tool-set).
-  let taxRecalculation: { safe_summary?: string; binding?: string; affected_known?: false } = {};
+  // steuerprofil v2 § 3.7: the preview of the service counts exactly; the confirmation binds its
+  // token, and the run sends it, so a later change of profile or entries refuses the run.
+  let taxRecalculation: { safe_summary?: string; binding?: string; affected_count?: number } = {};
   if (definition.action_id === "cai.finance.42.tax_profile" && operation.operation === "recalculate") {
     const year = typeof data.year === "number" ? data.year : null;
     if (client && year !== null) {
-      const profile = await readTaxProfile(client, context, year);
+      const { profile, mark } = await readTaxProfileMarked(client, context, year);
+      const counts = await recalculationPreview(client, context, year, mark);
       effects.push({
         type: "vat_recalculation", year, profile_read: true, profile_found: profile !== null,
         stored: profile?.stored ?? null, source_year: profile?.source_year ?? null, profile_updated_at: profile?.updated_at ?? null,
         vat_regime: profile?.vat_regime ?? null, input_tax: profile?.input_tax ?? null, input_tax_share_bp: profile?.input_tax_share_bp ?? null,
         entries: "open_entries_with_vat_treatment", locked_entries_skipped: true, reversals_follow_across_years: true,
         writes_vat_versions: true, gross_amounts_unchanged: true,
+        would_recalculate: counts.would_recalculate, unchanged: counts.unchanged, locked_skipped: counts.locked_skipped,
+        cross_year_reversals: counts.cross_year_reversals, profile_etag: counts.profile_etag, data_revision: counts.data_revision,
       });
-      // The service counts only while it recalculates: no number before (second reading 3).
-      taxRecalculation = { safe_summary: recalculationText(year, profile), binding: profileBinding(profile), affected_known: false };
+      recalculationTokens.set(data, counts.preview_token);
+      taxRecalculation = { safe_summary: recalculationText(year, profile, counts), binding: `tax_recalculate:${counts.preview_token}`, affected_count: counts.would_recalculate };
     }
   }
   // Eine Korrektur nennt die geänderten Felder und ihren Grund.

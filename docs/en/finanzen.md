@@ -148,20 +148,26 @@ profile takes over the latest earlier one.
    (`tax_profile_read_failed` or `tax_profile_stored_invalid`); the message adds “Nothing was
    written.” If the service wrote but its answer
    was unreadable, `set` reports an unknown outcome; the same call does not write again. Call
-   `show` first, then decide.
+   `show` first, then decide. `set` writes only onto the state it read: if someone else changed
+   the profile or a statement with effect on the year meanwhile, it ends with `CONFLICT`
+   (`tax_profile_revision_mismatch`) and nothing is written; call `show` and decide again. If the
+   service delivers no valid version mark for the profile, `set` writes nothing either
+   (`tax_profile_mark_missing`).
 4. Recalculate the VAT: `comvenio finance run tax-profile recalculate --input '{"year": 2026}'`
    (operation `recalculate`). `set` does not recalculate by itself; its answer then carries the
    warning `recalculate_needed`. Recalculating is a critical step with preview and confirmation.
    The preview names the year, the profile that applies and its year of origin, the taxation and
    the input tax deduction with its share. It also says: locked entries are skipped, the gross
    amounts never change, and a reversal follows its entry, even when it is booked in another
-   year. The service knows the number of entries only while recalculating; the preview says
-   "Anzahl erst nach Ausführung bekannt" (count known only after the run). Unlike other critical
+   year. The service counts beforehand and exactly, without changing anything: the preview names
+   how many entries are recalculated, how many stay unchanged, how many are locked and how many
+   reversals in other years follow. Unlike other critical
    steps, the command does not confirm this preview itself: it ends with the preview and names
-   under `next_step` the command `comvenio action confirm …` that confirms it. If the profile
-   changes between preview and confirmation, the confirmation ends with `CONFLICT` and nothing is
-   recalculated. The answer counts `recalculated`, `unchanged` and
-   `locked_skipped`.
+   under `next_step` the command `comvenio action confirm …` that confirms it. If the profile or
+   entries of the year change between preview and confirmation, the confirmation ends with
+   `CONFLICT` (from the service `tax_profile_revision_mismatch` or
+   `tax_recalculate_preview_stale`) and nothing is recalculated; create a new preview then. The
+   answer counts `recalculated`, `unchanged` and `locked_skipped`.
 5. View the tax values: `comvenio finance run tax-values list --input '{"on": "2026-07-01"}'`
    (action: `cai.finance.43.tax_values`): VAT rates, limits and allowances valid on that day, with
    validity and legal source; without `on` all rows. The values are law, not data of the club:

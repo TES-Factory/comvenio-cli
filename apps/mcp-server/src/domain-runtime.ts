@@ -331,7 +331,7 @@ class DomainWriteCoordinator {
       timeout_ms: client.timeout_ms,
       async request<T extends JsonValue>(request: Parameters<ComvenioApiClient["request"]>[0]): Promise<T> {
         const value = await client.request<T>(request);
-        if (request.method !== "GET") {
+        if (request.method !== "GET" && request.writes_nothing !== true) {
           const call = calls.getStore();
           if (call) call.phase.write_step_succeeded = true;
         }
@@ -758,6 +758,12 @@ export function impactFor(
   };
 }
 
+/** The exact count a domain preview brings (a non-negative integer), else null. */
+function affectedCount(preview: Record<string, unknown>): number | null {
+  const value = preview.affected_count;
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 1_000_000 ? value : null;
+}
+
 /** The first id of the operation's path ({protocol_id} …) that the input carries, else null. */
 export function targetIdOf(operation: DomainOperation, input: unknown): string | null {
   if (input === null || typeof input !== "object" || Array.isArray(input)) return null;
@@ -821,7 +827,10 @@ function confirmationWidgetResult(input: {
       // A preview that cannot know the count says so instead of a fixed 1 (steuerprofil recalculate).
       impact: input.preview.affected_known === false
         ? { creates: 0, updates: 0, deletes: 0, publishes: 0, imports: 0, exports: 0, affected_total: 0, affected_known: false as const, summary: "Eine kritische Comvenio-Wirkung wird ausgeführt. Anzahl erst nach Ausführung bekannt." }
-        : impactFor(input.definition, input.operation),
+        // The service counted beforehand (steuerprofil v2 § 3.6): the exact number of changes.
+        : affectedCount(input.preview) !== null
+          ? { creates: 0, updates: affectedCount(input.preview)!, deletes: 0, publishes: 0, imports: 0, exports: 0, affected_total: affectedCount(input.preview)!, summary: `Eine kritische Comvenio-Wirkung wird ausgeführt: ${affectedCount(input.preview)} Datensätze werden geändert.` }
+          : impactFor(input.definition, input.operation),
       safe_summary: ownSummary.length > 0 && ownSummary.length <= 1_000
         ? ownSummary
         : `${copy.title} wird erst nach deiner Bestätigung ausgeführt.`,
