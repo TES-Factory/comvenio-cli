@@ -48,7 +48,11 @@ export type UploadState =
   | "consumed"
   | "expired";
 
-export type UploadPurpose = "domain_import" | "event_asset" | "news_asset" | "club_file";
+/**
+ * finance_receipt: a receipt for a booking entry (cai.finance.41.receipt_upload). Its upload
+ * and consumption need the club's finance right instead of the file right.
+ */
+export type UploadPurpose = "domain_import" | "event_asset" | "news_asset" | "club_file" | "finance_receipt";
 export type UploadRejectionCode =
   | "MIME_MISMATCH"
   | "SIZE_MISMATCH"
