@@ -924,6 +924,8 @@ describe("K20 universal preview and confirmation widget contracts", () => {
     const html = ImpactSummary({ model: { preview: model.data.preview, club: model.club } });
     expect(html).toContain("<span>Betroffen</span><strong>Anzahl erst nach Ausführung bekannt</strong>");
     expect(html).not.toContain("<span>Betroffen</span><strong>0</strong>");
+    // Telemetry counts it as unknown, not as zero (third reading 7).
+    expect(safeConfirmationWidgetTelemetry({ phase: "ready", model, render_duration_ms: 10, outcome: "success" }).affected_count_bucket).toBe("unknown");
   });
 
   test("TC-02: desktop modal and mobile bottom sheet keep actions and keyboard handling accessible", () => {

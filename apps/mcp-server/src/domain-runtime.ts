@@ -1609,12 +1609,15 @@ export function registerFullDomainRuntime(input: {
             return toMcpResult(input.context, result);
           } catch (error) {
             // The selected operation decides the effect; an unknown one is treated as writing.
+            // An operation behind a confirmation only builds its preview on this path — it never
+            // writes here, so a failed preview is a failed read, not an unknown outcome (the write
+            // runs in action_confirm).
             const operation = selectedOperation(canonicalDefinition, parsedInput);
             return executionError(
               input.context,
               input.public_origin,
               error,
-              operation?.risk_class === "read" ? "read" : "write",
+              operation?.risk_class === "read" || operation?.execution_gate === "confirmation" ? "read" : "write",
               canonicalDefinition.action_id,
             );
           }

@@ -21,7 +21,9 @@ function effectKind(model: ConfirmationWidget | null): ConfirmationWidgetTelemet
 
 export function safeConfirmationWidgetTelemetry(input: { phase: ConfirmationWidgetPhase; model: ConfirmationWidget | null; render_duration_ms: number; outcome: ConfirmationWidgetTelemetry["outcome"] }): ConfirmationWidgetTelemetry {
   const count = Math.max(0, input.model?.data.preview.impact.affected_total ?? 0);
+  // A count known only after the run is not zero (steuerprofil recalculate).
+  const unknown = input.model?.data.preview.impact.affected_known === false;
   return { widget: "confirmation", phase: input.phase, effect_kind: effectKind(input.model),
-    affected_count_bucket: count === 0 ? "0" : count === 1 ? "1" : count <= 20 ? "2-20" : count <= 100 ? "21-100" : ">100",
+    affected_count_bucket: unknown ? "unknown" : count === 0 ? "0" : count === 1 ? "1" : count <= 20 ? "2-20" : count <= 100 ? "21-100" : ">100",
     render_duration_ms: Math.max(0, Math.min(60_000, Math.round(input.render_duration_ms))), outcome: input.outcome };
 }

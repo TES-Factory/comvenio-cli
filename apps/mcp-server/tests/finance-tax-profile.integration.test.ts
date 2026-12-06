@@ -89,6 +89,12 @@ describe("cai.finance.42.tax_profile through the runtime", () => {
           return Response.json(profile(2027, { stored: false, source_year: 2026 }));
         }
         if (url.pathname === `/finance/clubs/${clubId}/tax-profiles/2026` && request.method === "GET") return Response.json(profile(2026));
+        // The profile of 2028 cannot be read (third reading 6); 2025 answers a set with free text in warnings (5).
+        if (url.pathname === `/finance/clubs/${clubId}/tax-profiles/2028`) return Response.json({ detail: "down" }, { status: 503 });
+        if (url.pathname === `/finance/clubs/${clubId}/tax-profiles/2025` && request.method === "GET") return Response.json(profile(2025));
+        if (url.pathname === `/finance/clubs/${clubId}/tax-profiles/2025` && request.method === "PUT") {
+          return Response.json(profile(2025, { ...(JSON.parse(body) as Record<string, JsonValue>), warnings: ["Freitext mit Leerzeichen"] }));
+        }
         if (url.pathname === `/finance/clubs/${clubId}/tax-profiles/2026` && request.method === "PUT") {
           // A v2 answer carries more than v1 knows: a note and an amount (second reading 9).
           return Response.json(profile(2026, { ...(JSON.parse(body) as Record<string, JsonValue>), profit_method_note: "Freitext zur Berechtigung", outside_hub_revenue_cents: 123456 }));
@@ -163,6 +169,28 @@ describe("cai.finance.42.tax_profile through the runtime", () => {
     expect(upstream.filter((entry) => entry.method === "POST")).toHaveLength(0);
   });
 
+  test("a preview whose read fails is a failed read, not an unknown outcome — and nothing is posted (third reading 6)", async () => {
+    const answer = await call({ operation: "recalculate", year: 2028 }, "32345678-1234-4234-8234-123456789012");
+    const body = JSON.parse(answer.text) as { result: { isError?: boolean; structuredContent: Record<string, JsonValue> } };
+    expect(body.result.isError).toBe(true);
+    expect(body.result.structuredContent.code).toBe("UPSTREAM_UNAVAILABLE");
+    expect(upstream.filter((entry) => entry.method === "POST")).toHaveLength(0);
+  });
+
+  test("a set answer outside the contract never reaches the replay store (third reading 5)", async () => {
+    const before = store.calls.length;
+    const answer = await call({
+      operation: "set", year: 2025, legal_form: "EV", nonprofit: true, vat_regime: "REGULAR", input_tax: "PARTIAL",
+      input_tax_share_bp: 2500, filing_period: "MONTH", profit_method: "EUER",
+    }, "42345678-1234-4234-8234-123456789012");
+    const body = JSON.parse(answer.text) as { result: { isError?: boolean } };
+    expect(body.result.isError).toBe(true);
+    const kept = store.calls.slice(before);
+    expect(kept.some((entry) => entry.method === "completeWrite")).toBe(false);
+    expect(JSON.stringify(kept)).not.toContain("Freitext");
+    expect(answer.text).not.toContain("Freitext");
+  });
+
   test("set sends the full numbers to the service only — answer, text and replay store see them masked", async () => {
     const key = "22345678-1234-4234-8234-123456789012";
     const input = {
@@ -177,7 +205,7 @@ describe("cai.finance.42.tax_profile through the runtime", () => {
     const sent = upstream.filter((entry) => entry.method === "PUT").at(-1)!;
     expect(JSON.parse(sent.body)).toMatchObject({ tax_number: NEW_NUMBER, vat_id: VAT_ID, filing_period: "MONTH" });
     const replay = await call(input, key);
-    expect(upstream.filter((entry) => entry.method === "PUT")).toHaveLength(1);
+    expect(upstream.filter((entry) => entry.method === "PUT" && entry.path.endsWith("/2026"))).toHaveLength(1);
     for (const text of [first.text, replay.text, JSON.stringify(store.calls.slice(before).filter((entry) => entry.method === "completeWrite"))]) {
       expect(text).not.toContain(NEW_NUMBER);
       expect(text).not.toContain(STORED_NUMBER);
