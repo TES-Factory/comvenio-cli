@@ -42,12 +42,14 @@ import { publicToolError } from "./public-tool-error.ts";
 import { publicAgentApprovalRef, publicAgentRunRef, publicApprovalUrl, publicRunId } from "./run-reports.ts";
 import { guardToolErrors } from "./tool-error-boundary.ts";
 import { PublicResponseRedactor } from "./public/redaction.ts";
+import { BoundedCache, deepFreeze } from "./schema-cache.ts";
 import { PUBLIC_INPUT_SCHEMAS } from "./public/schemas.ts";
 import { PublicToolSubset } from "./public/subset.ts";
 import type {
   ProtectedToolDescriptor,
   PublicResolverAlias,
   PublicToolCandidate,
+  PublicToolDescriptor,
 } from "./public/types.ts";
 import { TaskToolSet } from "./tools/booking-object-task/index.ts";
 import {
@@ -781,6 +783,21 @@ export function agentFunctionScope(riskLevel: number): OAuthScope {
   return riskLevel >= 1 ? "club.write" : "club.read";
 }
 
+// zod schema per function input schema (its full JSON is the key, so equal keys mean
+// equal schemas); null for a schema that cannot be expressed. Shared across requests so
+// that tools/list converts each one once (schema-cache.ts).
+const AGENT_FUNCTION_SCHEMAS = new BoundedCache<string, z.ZodType | null>(256);
+
+function agentFunctionSchema(inputSchema: Record<string, unknown>): z.ZodType | null {
+  return AGENT_FUNCTION_SCHEMAS.getOrCreate(JSON.stringify(inputSchema), () => {
+    try {
+      return z.fromJSONSchema(structuredClone(inputSchema) as Parameters<typeof z.fromJSONSchema>[0]);
+    } catch {
+      return null;
+    }
+  });
+}
+
 function registerAgentFunctionTools(input: {
   server: McpServer;
   functions: readonly AgentFunctionDescriptor[];
@@ -792,12 +809,8 @@ function registerAgentFunctionTools(input: {
 }): string[] {
   const registered: string[] = [];
   for (const fn of input.functions) {
-    let schema: z.ZodType;
-    try {
-      schema = z.fromJSONSchema(fn.input_schema as Parameters<typeof z.fromJSONSchema>[0]);
-    } catch {
-      continue;
-    }
+    const schema = agentFunctionSchema(fn.input_schema);
+    if (!schema) continue;
     const name = agentFunctionToolName(fn.capability_id);
     if (registered.includes(name)) continue;
     const scope = agentFunctionScope(fn.risk_level);
@@ -879,6 +892,19 @@ function registerAgentFunctionTools(input: {
   return registered;
 }
 
+// The public tools of an environment: static catalog data, the same for every request
+// (only their registration with its handler stays per request). Frozen, as it is shared.
+const PUBLIC_TOOL_DESCRIPTORS = new Map<OAuthEnvironment, readonly PublicToolDescriptor[]>();
+
+function publicToolDescriptors(environment: OAuthEnvironment): readonly PublicToolDescriptor[] {
+  let descriptors = PUBLIC_TOOL_DESCRIPTORS.get(environment);
+  if (!descriptors) {
+    descriptors = deepFreeze(new PublicToolSubset({ public_tools: publicCandidates(environment) }).list());
+    PUBLIC_TOOL_DESCRIPTORS.set(environment, descriptors);
+  }
+  return descriptors;
+}
+
 export function createRuntimeServer(input: {
   environment: OAuthEnvironment;
   api_base_url: string;
@@ -908,8 +934,7 @@ export function createRuntimeServer(input: {
     registerBookingObjectWidgetResource(server, input.environment);
     registerConfirmationWidgetResource(server, input.environment);
   }
-  const catalog = createRuntimeToolCatalog(input.environment, releaseScope);
-  const publicDescriptors = new PublicToolSubset({ public_tools: catalog.public_tools }).list();
+  const publicDescriptors = publicToolDescriptors(input.environment);
   let domainTools: DomainToolSummary[] = [];
   for (const descriptor of publicDescriptors) {
     const alias = descriptor.resolver_alias;
