@@ -2,17 +2,17 @@
 id: tennis-turnier
 kategorie: thema
 domaenen: [tournament]
-stichwoerter: [tennis, k.-o., ko-turnier, setzliste, freilos, vereinsmeisterschaft, satz, tiebreak, aufgabe, gruppe, liga, jeder gegen jeden]
+stichwoerter: [tennis, k.-o., ko-turnier, setzliste, freilos, vereinsmeisterschaft, satz, tiebreak, aufgabe, gruppe, liga, jeder gegen jeden, schleiferl, mixed, partner wechseln]
 ---
 
-# Tennis-Turnier (K.-o., Gruppen, Liga)
+# Tennis-Turnier (K.-o., Gruppen, Liga, Schleiferl)
 
 ## Wozu
 
 Mit den Actions `cai.turnier.*` führt ein Verein ein Tennis-Turnier im K.-o.-System durch, etwa
 eine Vereinsmeisterschaft: Einzel oder Doppel, Setzliste, Freilose, Spiel um Platz 3 und auf Wunsch
 Platzierungsspiele um die Plätze 5 bis 8. Statt des reinen K.-o. geht auch eine Liga (jeder gegen
-jeden) oder Gruppen mit anschließendem K.-o. Die Spielerinnen und Spieler melden ihr Ergebnis selbst,
+jeden), Gruppen mit anschließendem K.-o. oder ein Schleiferl mit je Runde neu gelosten Paaren. Die Spielerinnen und Spieler melden ihr Ergebnis selbst,
 die Gegenseite bestätigt; die Turnierleitung entscheidet bei Streit. Der Baum mit Platzhaltern wie
 „Sieger Spiel 5“ ist für alle sichtbar.
 
@@ -31,8 +31,10 @@ die Gegenseite bestätigt; die Turnierleitung entscheidet bei Streit. Der Baum m
 
 1. Vorlagen ansehen: `comvenio action call cai.turnier.01.presets`. Für Tennis gibt es
    `tennis_ko` (Match-Tiebreak im dritten Satz), `tennis_ko_classic` (voller dritter Satz),
-   `tennis_kurz` (Kurzsätze bis 4), `tennis_gruppen` (zwei Gruppen, die besten zwei je Gruppe im
-   K.-o.) und `tennis_liga` (eine Gruppe, jeder gegen jeden).
+   `tennis_kurz` (Kurzsätze bis 4), `tennis_ko_trost` (K.-o. mit Trostrunde für die Verlierer der ersten
+   Runde), `tennis_gruppen` (zwei Gruppen, die besten zwei je Gruppe im
+   K.-o.), `tennis_liga` (eine Gruppe, jeder gegen jeden) und `tennis_schleiferl` (Doppel, Partner wechseln,
+   4 Runden).
 2. Turnier anlegen: `cai.turnier.03.tournament` mit `operation: create` und `preset`. `settings`
    ändert einzelne Werte; eine Gruppe wie `scoring` wird feldweise ergänzt, die übrigen Werte der
    Vorlage bleiben.
@@ -94,6 +96,31 @@ solange das Folgespiel offen ist). Was die Leitung bestätigt oder setzt, gilt e
 - Endplatzierung ohne K.-o. (`placement`): `shared` (die Gruppenersten teilen sich die ersten Plätze),
   `per_group` (jede Gruppe für sich) oder `overall` (eine Rangliste nach Gruppenplatz und Bilanz).
   Nach einem K.-o. folgen die in der Gruppe Ausgeschiedenen hinter allen K.-o.-Plätzen.
+
+### Trostrunde
+
+- `knockout.consolation`: `first_round_losers` (die Verlierer der ersten Runde) oder `first_match_losers`
+  (dazu wer nach einem Freilos sein erstes Spiel verliert).
+- Die Trostrunde wird mit `cai.turnier.05.control`, `operation: next_round`, ausgelost, sobald ihr Feld
+  feststeht. Sie ist ein eigener Baum (`bracket: consolation`) mit eigener Platzierung, ohne Preise.
+- Danach lässt sich ein Ergebnis der ersten Runde nur ändern, wenn das Feld der Trostrunde gleich bleibt.
+
+### Schleiferl
+
+- Alle melden sich einzeln an (`kind: single`). Je Runde werden Paare und Gegner neu gelost; gleiche
+  Partner werden vermieden (`avoid_repeat: partner_and_opponent` vermeidet auch gleiche Gegner).
+- Einstellungen unter `settings.schleiferl`: `rounds` (1 bis 12), `play` (`doubles` oder `singles`),
+  `match` (`first_to` bis `games` Spiele oder `fixed_games` mit genau `games` Spielen, dann ist
+  Unentschieden möglich), `courts` (wie viele Plätze; wer keinen bekommt, pausiert), `mixed`
+  (`prefer` oder `required`, braucht `members[].gender` mit `f`, `m` oder `d`).
+- Runde 1 entsteht beim Start, jede weitere mit `cai.turnier.05.control`, `operation: next_round`, sobald
+  alle Spiele der Runde bestätigt sind. Pausen gehen reihum.
+- Ergebnis: ein Satz, etwa `{"winner": "home", "sets": [{"home": 6, "away": 3}]}`. Melden darf jede
+  Person einer Seite, bestätigen jede der anderen.
+- Wertung je Person nach `ranking` (Vorgabe Siege, Spieldifferenz, gewonnene Spiele). Eine Pause zählt
+  nach `sit_out_score` (Vorgabe `average`: mit dem eigenen Schnitt). Wer nach allem gleich steht, teilt
+  sich den Platz.
+- Wer zu spät kommt oder aufhört, wird ab der nächsten Runde berücksichtigt (`cai.turnier.04.entries`).
 
 ## Beispiele
 
