@@ -145,6 +145,13 @@ export type McpServerFactory = (
 export interface ReadinessDependency {
   name: string;
   required: boolean;
+  /**
+   * "release": a product release gate (for example the provider
+   * registrations). It counts for /ready, but not for the deployment
+   * readiness on /health/ready: an instance that can serve must go live even
+   * while the connector is not yet released to every provider.
+   */
+  gate?: "release";
   check(): Promise<boolean>;
 }
 
@@ -165,6 +172,7 @@ export interface SafeTelemetryRecord {
     | "/mcp"
     | "/cli"
     | "/health"
+    | "/health/ready"
     | "/ready"
     | "/.well-known/oauth-protected-resource"
     | "/.well-known/oauth-protected-resource/cli"

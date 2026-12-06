@@ -103,6 +103,8 @@ export const K7_ACTION_IDS = [
   "cai.teams.30.termin_list",
   "cai.teams.31.termin_create",
   "cai.teams.32.termin_update",
+  "cai.teams.33.sync_duplicates",
+  "cai.teams.34.sync_duplicates_cleanup",
   "cai.role.01.list",
   "cai.role.02.show",
   "cai.role.03.create",

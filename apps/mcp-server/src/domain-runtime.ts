@@ -31,6 +31,7 @@ import type {
   JobFileRequestBinding,
 } from "./jobs/platform.ts";
 import { publicToolError } from "./public-tool-error.ts";
+import { BoundedCache, memoizeByIdentity } from "./schema-cache.ts";
 import type { ToolSecurityScheme } from "./tool-security-schemes.ts";
 import {
   ConfirmationWidgetCapabilityPolicy,
@@ -860,7 +861,9 @@ function externalDomainInputSchema(inputSchema: z.ZodType): z.ZodType {
     // names them like any field error (B21). No rule reads club_id or
     // confirmation (domain-input-rules.test.ts).
     const rebuilt = z.strictObject(shape);
-    const checks = inputSchema.def.checks ?? [];
+    // The checks are typed for the original output; the rebuilt shape only
+    // lacks fields no rule reads, so they apply unchanged.
+    const checks = (inputSchema.def.checks ?? []) as z.core.$ZodCheck<z.output<typeof rebuilt>>[];
     return checks.length > 0 ? rebuilt.with(...checks) : rebuilt;
   }
   throw new Error(
@@ -1166,7 +1169,7 @@ export function fullDomainOperationContracts(): DomainOperationContract[] {
           // A declared job port is not evidence of an injected worker.
           dispatch_kind: usesJobPort ? "job_port" : hasHandler ? "direct_handler" : "missing",
           dispatch_source: usesJobPort
-            ? `apps/mcp-server/src/tools/${group.family}/${group.family === "sponsor-marketing" ? "tool-set" : "tool-sets"}.ts#job_starter.start`
+            ? `apps/mcp-server/src/tools/${group.family}/${["sponsor-marketing", "finance"].includes(group.family) ? "tool-set" : "tool-sets"}.ts#job_starter.start`
             : handler,
           publication_state: definition.publication_state,
           blocker: definition.blocker,
@@ -1222,6 +1225,27 @@ export function fullDomainProtectedToolDescriptors(environment: OAuthEnvironment
     tool_name: summary.name,
     required_scopes: [...summary.required_scopes],
   })).sort((left, right) => left.tool_name.localeCompare(right.tool_name));
+}
+
+// Schemas of the domain tools, built once per process instead of once per request
+// (connector CPU 2026-12-06: ~420 tools rebuilt and converted on every POST). Each value
+// is a pure function of its key; see schema-cache.ts. The external input schema and the
+// output schemas depend only on the static catalog; the call schema also on the visible
+// definition, which is part of its key in full (a JSON copy), so a request never gets a
+// schema built for operations it does not see.
+const EXTERNAL_INPUT_SCHEMAS = new WeakMap<z.ZodType, z.ZodType>();
+const ACTION_OUTPUT_SCHEMAS = new WeakMap<DomainDefinition, z.ZodType>();
+const CRITICAL_OUTPUT_SCHEMAS = new WeakMap<z.ZodType, z.ZodType>();
+const CALL_SCHEMAS = new BoundedCache<string, z.ZodType>(4_096);
+const CONFIRMED_OUTPUT_SCHEMAS = new BoundedCache<string, z.ZodType>(256);
+
+function cachedCallSchema(definition: DomainDefinition, canonicalInput: z.ZodType): z.ZodType {
+  const external = memoizeByIdentity(EXTERNAL_INPUT_SCHEMAS, canonicalInput,
+    () => externalDomainInputSchema(canonicalInput));
+  // The visible definition is plain catalog data (a filtered structuredClone); its JSON
+  // is the whole of what callSchema reads from it.
+  return CALL_SCHEMAS.getOrCreate(JSON.stringify(definition),
+    () => callSchema(structuredClone(definition), external));
 }
 
 export function registerFullDomainRuntime(input: {
@@ -1361,6 +1385,7 @@ export function registerFullDomainRuntime(input: {
     client: input.client,
     write_safety: writeSafety,
     confirmation: financeConfirmation,
+    ...jobStarter,
   });
   groups.push({
     sets: [asToolSet(k14)],
@@ -1476,15 +1501,13 @@ export function registerFullDomainRuntime(input: {
           type: "oauth2",
           scopes,
         }];
-        const inputSchema = callSchema(
-          definition,
-          externalDomainInputSchema(schema.input),
-        );
+        const inputSchema = cachedCallSchema(definition, schema.input);
         const runtime: RegisteredDomainAction = {
           set,
           definition: canonicalDefinition,
           schema,
-          output_schema: actionOutputSchema(canonicalDefinition, schema.output),
+          output_schema: memoizeByIdentity(ACTION_OUTPUT_SCHEMAS, canonicalDefinition,
+            () => actionOutputSchema(canonicalDefinition, schema.output)),
           tool_name: toolName,
         };
         runtimeActions.set(definition.action_id, runtime);
@@ -1493,10 +1516,10 @@ export function registerFullDomainRuntime(input: {
           ...copy,
           inputSchema,
           outputSchema: riskClass === "critical_write"
-            ? outputUnion([
+            ? memoizeByIdentity(CRITICAL_OUTPUT_SCHEMAS, runtime.output_schema, () => outputUnion([
               runtime.output_schema,
               CONFIRMATION_WIDGET_SCHEMA,
-            ])
+            ]))
             : runtime.output_schema,
           annotations: annotations(operations),
           _meta: {
@@ -1602,8 +1625,9 @@ export function registerFullDomainRuntime(input: {
     highestRisk(definitionOperations(runtime.definition))
     === "critical_write");
   if (visibleCritical.length > 0) {
-    const confirmedActionOutputSchema = outputUnion(
-      visibleCritical.map((runtime) => runtime.output_schema),
+    const confirmedActionOutputSchema = CONFIRMED_OUTPUT_SCHEMAS.getOrCreate(
+      visibleCritical.map((runtime) => runtime.definition.action_id).join(" "),
+      () => outputUnion(visibleCritical.map((runtime) => runtime.output_schema)),
     );
     const securitySchemes: ToolSecurityScheme[] = [{
       type: "oauth2",
