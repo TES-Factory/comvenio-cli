@@ -402,6 +402,17 @@ async function accountOf(client: ComvenioApiClient, context: RequestContext, acc
   }
 }
 
+// Decision 2026-12-07: the own device a revocation ends, read from the own device list. null
+// when it cannot be read — the preview then says so instead of naming nothing.
+async function ownDevice(client: ComvenioApiClient, context: RequestContext, deviceId: string): Promise<JsonObject | null> {
+  try {
+    const answer = record(await request(client, context, "GET", "/finance-crypto/me/devices"));
+    return (Array.isArray(answer.devices) ? answer.devices.map(record) : []).find((row) => row.id === deviceId) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 // Whether the entry creates „Ungeplant · <Rubrik>“ — read from the positions of the plan.
 async function unplannedPosition(client: ComvenioApiClient, context: RequestContext, data: JsonObject): Promise<boolean | null> {
   try {
@@ -578,6 +589,21 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
       };
     }
   }
+  // Decision 2026-12-07: revoking a device names it and that it ends its finance access.
+  let deviceRevocation: Pick<K14PreviewContent, "safe_summary"> = {};
+  if (definition.action_id === "cai.finance.40.crypto" && operation.operation === "device_revoke") {
+    const deviceId = typeof data.device_id === "string" ? data.device_id : null;
+    const device = client && deviceId ? await ownDevice(client, context, deviceId) : null;
+    const label = typeof device?.label === "string" ? device.label.slice(0, 120) : null;
+    effects.push({
+      type: "device_revocation", action_id: definition.action_id, operation: operation.operation, device_id: deviceId, device_read: device !== null,
+      label, kind: typeof device?.kind === "string" ? device.kind : null, created_at: typeof device?.created_at === "string" ? device.created_at : null,
+      ends_finance_access: true,
+    });
+    deviceRevocation = {
+      safe_summary: `${label ? `Das Gerät „${label}“` : "Das Gerät"} wird für die Finanzdaten des Vereins abgemeldet. Danach öffnet es die Finanzdaten nicht mehr; für einen neuen Zugang wird es neu gekoppelt.`,
+    };
+  }
   // Eine Korrektur nennt die geänderten Felder und ihren Grund.
   if (definition.action_id === "cai.finance.18.entry_update") {
     const changes = record(data.changes ?? null);
@@ -585,5 +611,5 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
   }
   if (definition.action_id === "cai.finance.19.entry_delete") effects.push({ type: "booking_removal", entry_id: data.entry_id ?? null, changes_actual_totals: true });
   if (definition.action_id === "cai.finance.20.entry_approve") effects.push({ type: "booking_approval", entry_id: data.entry_id ?? null, marks_entry_as_verified: true });
-  return { subject: identifier(data), summary: `${definition.source_action}: ${operation.operation}`, effects, ...taxRecalculation };
+  return { subject: identifier(data), summary: `${definition.source_action}: ${operation.operation}`, effects, ...taxRecalculation, ...deviceRevocation };
 }

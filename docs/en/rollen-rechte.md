@@ -24,12 +24,12 @@ Sign in with `comvenio login`; which actions your club enables and which scopes 
 ### Setting the permission matrix
 
 1. `cai.role.06.permission_defs` returns the available permission keys; `cai.role.08.permissions_show_apply` with `operation: show` returns a role's current matrix.
-2. `cai.role.07.permission_set` changes exactly one value directly (`permission_key`, `allowed`) — `reversible_write`.
+2. `cai.role.07.permission_set` changes exactly one value (`permission_key`, `allowed`). It writes to the permission matrix like `operation: apply` of `cai.role.08.permissions_show_apply` and is therefore `critical_write` as well: first the preview, then `comvenio action confirm` (see item 3).
 3. `cai.role.08.permissions_show_apply` with `operation: apply` applies a whole matrix (`values`); without `replace` this is additive, only the given keys are changed, with `replace: true` it explicitly sets every key that is not given to "not allowed". Both variants of this action are `critical_write` per the enabled action list: the call first returns only a preview with `preview_id` and `confirmation_token`; only `comvenio action confirm --preview-id <id> --confirmation-token=<token> --idempotency-key <key>` with these values carries out the change and secures it against concurrent changes in the meantime.
 
 ### Assigning a role directly (`cai.role.09.assign`)
 
-An assignment accepts only a stable member ID (`member_id`) and an explicit scope (`scope`): `club` or `department`. The club scope forbids a department reference, the department scope requires `department_id`; errors here are caught before the actual write. `cai.role.10.unassign` is `critical_write`. Restoring a removed assignment: not yet available as an action — do this in the web app.
+An assignment accepts only a stable member ID (`member_id`) and an explicit scope (`scope`): `club` or `department`. The club scope forbids a department reference, the department scope requires `department_id`; errors here are caught before the actual write. An assignment gives the member the rights of the role, so `cai.role.09.assign` is `critical_write` and first returns a preview that `comvenio action confirm` carries out with `preview_id`, `confirmation_token` and the same `--idempotency-key`. `cai.role.10.unassign` is `critical_write` as well. Restoring a removed assignment: not yet available as an action — do this in the web app.
 
 ### Linking a role to a position
 
@@ -128,9 +128,9 @@ comvenio action call cai.role.13.position_unlink --input '{"assignment_id":"<ass
 - `cai.role.04.update` — update (change) · Scopes: `admin.write`
 - `cai.role.05.delete` — delete (change with confirmation) · Scopes: `admin.write`
 - `cai.role.06.permission_defs` — permission-defs (read) · Scopes: `club.read`
-- `cai.role.07.permission_set` — permission set (change) · Scopes: `admin.write`
+- `cai.role.07.permission_set` — permission set (change with confirmation) · Scopes: `admin.write`
 - `cai.role.08.permissions_show_apply` — permissions show|apply (change with confirmation) · Scopes: `admin.write`
-- `cai.role.09.assign` — assign (change) · Scopes: `admin.write`
+- `cai.role.09.assign` — assign (change with confirmation) · Scopes: `admin.write`
 - `cai.role.10.unassign` — unassign (change with confirmation) · Scopes: `admin.write`
 - `cai.role.11.assignments` — assignments (read) · Scopes: `club.read`
 - `cai.role.12.position_link` — position-link (change) · Scopes: `admin.write`
