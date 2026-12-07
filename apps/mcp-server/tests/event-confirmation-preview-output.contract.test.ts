@@ -34,6 +34,11 @@ describe("the preview of every confirmed event operation fits its published outp
       "cai.event.29.guest_club_list_invite_resend_update_cancel_respond:cancel",
       "cai.event.30.parade_get_set_export:set",
       "cai.event.31.festival_kinds_profile_template_apply:template_apply",
+      // Festival catering (contract event-festival-catering v1 § 7, v2 § 4).
+      "cai.event.32.meal_get_set_orders_summary_export_order:set",
+      "cai.event.32.meal_get_set_orders_summary_export_order:order",
+      "cai.event.33.own_group_get_set:set",
+      "cai.event.34.table_suggest_confirm:confirm",
     ]) expect(names).toContain(name);
   });
 
