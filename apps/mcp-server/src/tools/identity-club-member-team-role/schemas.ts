@@ -74,11 +74,17 @@ const chronicleBackfillOutput = z.object({
 // for the CLI (COMVENIO_CLIENT_ID/SECRET); it is shown once and stored only as a hash.
 const personaItem = z.object({
   user_id: uuid, name: z.string().max(130), email: z.string().max(200), grant_id: uuid.nullable().optional(), expires_at: z.string().max(64).nullable().optional(),
+  founded_club_id: uuid.nullable().optional(),
 }).strip();
 const personaCreated = personaItem.extend({
   club_id: uuid, member_id: z.string().max(64).nullable().optional(),
   client_id: z.string().regex(/^cvg_client_[a-f0-9]{24}$/u), client_secret: z.string().regex(/^cvgs_[A-Za-z0-9_-]{20,120}$/u),
 }).strip();
+// A persona with its own test club (contract dev-personas-own-club v1): the grant lives in that club.
+const personaFoundedClub = personaCreated.extend({
+  founded_club: z.object({ id: uuid, name: z.string().max(120), slug: z.string().max(80) }).strip(),
+}).strip();
+const personaClubContext = z.object({ club_id: uuid, founded_club_id: uuid.optional() }).strict();
 const entityContext = (field: string) => z.object({ club_id: uuid, [field]: uuid }).strict();
 // Follow requests (contract folgeanfragen v1). The other person is reduced to id and name:
 // avatar and anything else the service may add later stay out of the answer.
@@ -1299,8 +1305,15 @@ export const K7_ACTION_SCHEMAS: Readonly<Record<K7ActionId, K7ActionSchemaContra
   "cai.feedback.02.list": contract(clubContext, z.array(feedbackOutput)),
   "cai.chronicle.01.backfill": contract(clubContext, chronicleBackfillOutput),
   "cai.persona.01.create": contract(z.object({ club_id: uuid, first_name: z.string().trim().min(1).max(60), last_name: z.string().trim().min(1).max(60).optional() }).strict(), personaCreated),
-  "cai.persona.02.list": contract(clubContext, z.array(personaItem).max(500)),
-  "cai.persona.03.delete": contract(entityContext("user_id"), deleted),
+  "cai.persona.02.list": contract(personaClubContext, z.array(personaItem).max(500)),
+  "cai.persona.03.delete": contract(personaClubContext.extend({ user_id: uuid }).strict(), deleted),
+  "cai.persona.04.found_club": contract(z.object({
+    club_id: uuid,
+    first_name: z.string().trim().min(1).max(60),
+    last_name: z.string().trim().min(1).max(60).optional(),
+    club_name: z.string().trim().min(3).max(120),
+    club_slug: z.string().trim().regex(/^test-[a-z0-9-]{2,60}$/u).optional(),
+  }).strict(), personaFoundedClub),
   "cai.profile.01.show": contract(clubContext, profileShowOutput),
   "cai.profile.02.design_update": contract(z.object({ club_id: uuid, design: profileDesign }).strict(), z.object({ user_id: uuid, design: profileDesign }).strict()),
   "cai.profile.03.header_upload": contract(profileHeaderUpload, ASYNC_JOB_HANDLE_SCHEMA),

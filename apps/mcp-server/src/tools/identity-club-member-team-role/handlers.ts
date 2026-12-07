@@ -56,13 +56,19 @@ function versionQuery(input: JsonValue): Record<string, string> {
   return typeof version === "number" ? { expected_version: String(version) } : {};
 }
 
+/** Personas of a founded club are bound to the caller's club by an origin note (dev-personas-own-club v1). */
+function foundedClubQuery(input: JsonValue): { query?: Record<string, string> } {
+  const value = record(input).founded_club_id;
+  return typeof value === "string" ? { query: { founded_club_id: value } } : {};
+}
+
 async function request(
   client: ComvenioApiClient,
   context: RequestContext,
   method: ComvenioHttpMethod,
   service: string,
   path: string,
-  options: { query?: Record<string, string>; body?: JsonValue } = {},
+  options: { query?: Record<string, string>; body?: JsonValue; timeout_ms?: number } = {},
 ): Promise<JsonValue> {
   return client.request({ method, service, path, context, ...options });
 }
@@ -778,12 +784,27 @@ const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
     const body = Object.fromEntries((["first_name", "last_name"] as const).flatMap((k) => (source[k] === undefined ? [] : [[k, source[k]!]])));
     return request(client, context, "POST", "auth", "/dev/personas", { body });
   },
-  async "cai.persona.02.list"(_input, context, client) {
-    return request(client, context, "GET", "auth", "/dev/personas");
+  async "cai.persona.02.list"(input, context, client) {
+    return request(client, context, "GET", "auth", "/dev/personas", foundedClubQuery(input));
   },
   async "cai.persona.03.delete"(input, context, client) {
-    await request(client, context, "DELETE", "auth", `/dev/personas/${encodeURIComponent(string(input, "user_id"))}`);
+    await request(client, context, "DELETE", "auth", `/dev/personas/${encodeURIComponent(string(input, "user_id"))}`,
+      foundedClubQuery(input));
     return { deleted: true, id: string(input, "user_id") };
+  },
+  async "cai.persona.04.found_club"(input, context, client) {
+    const source = record(input);
+    const ownClub: JsonObject = { name: string(input, "club_name") };
+    if (typeof source.club_slug === "string") ownClub.slug = source.club_slug;
+    const body: JsonObject = { first_name: string(input, "first_name"), own_club: ownClub };
+    if (typeof source.last_name === "string") body.last_name = source.last_name;
+    // auth-service waits up to 120 s for the create_club job (contract dev-personas-own-club v1).
+    const created = record(await request(client, context, "POST", "auth", "/dev/personas", { body, timeout_ms: 120_000 }));
+    const founded = created.founded_club;
+    if (founded === null || typeof founded !== "object" || Array.isArray(founded) || typeof founded.id !== "string") {
+      throw new Error("Die Persona wurde ohne bestätigten eigenen Verein gemeldet.");
+    }
+    return created;
   },
   async "cai.profile.01.show"(_input, context, client) {
     const userId = signedInUser(context);
