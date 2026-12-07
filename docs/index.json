@@ -958,7 +958,8 @@
           "cent",
           "steuerprofil",
           "umsatzsteuer",
-          "steuerwerte"
+          "steuerwerte",
+          "zahlungstag"
         ],
         "en": [
           "finance",
@@ -969,7 +970,8 @@
           "cents",
           "tax profile",
           "vat",
-          "tax values"
+          "tax values",
+          "payment day"
         ]
       },
       "domaenen": [
