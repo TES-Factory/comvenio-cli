@@ -2,7 +2,7 @@
 id: veranstaltungen
 kategorie: thema
 domaenen: [event, plan]
-stichwoerter: [veranstaltung, event, termin, serie, vorlage, dauertermin, bereich, programm, einladung, anmeldung, sponsor, festtag]
+stichwoerter: [veranstaltung, event, termin, serie, vorlage, dauertermin, bereich, programm, einladung, anmeldung, sponsor, festtag, gastverein, festzug, gründungsfest, fahnenweihe]
 ---
 
 # Veranstaltungen
@@ -60,6 +60,14 @@ Ein `403` bedeutet fehlendes Recht. Ein `404` kann bei nicht sichtbaren Daten ab
 2. Festtage verwalten: `comvenio action call cai.event.27.child_list_create_invitation_summary --input '{"operation":"list","event_id":"<parent-event-id>"}'`, zum Anlegen `--input '{"operation":"create","event_id":"<parent-event-id>","child":{"title":"Samstag","event_type":"party","visibility_scope":"public","organizer_type":"member","start_time":"2026-08-15T16:00:00+02:00","end_time":"2026-08-16T01:00:00+02:00"}}'`.
 3. Programmpunkte am jeweiligen Child-Event anlegen — der Parent zeigt nur das Aggregat.
 4. Bereiche zwischen Festtagen kopieren (kritisch): `comvenio action call cai.event.09.area_list_add_show_update_delete_bulk_copy --input '{"operation":"copy","source_event_id":"<child-event-id>","target_event_ids":["<other-child-event-id>"]}'`, danach `comvenio action confirm …`.
+
+### Gründungsfest, Fahnenweihe und Festival: Festart, Gastvereine, Festzug
+
+1. Festarten mit Festtagen, Bereichen, Programm und Fristen-Checkliste ansehen: `comvenio action call cai.event.31.festival_kinds_profile_template_apply --input '{"operation":"kinds"}'`.
+2. Festart auf das Fest anwenden (kritisch, legt Festtage, Bereiche, Programmpunkte und Checklisten-Aufgaben an; ein zweiter Aufruf überspringt Vorhandenes): `comvenio action call cai.event.31.festival_kinds_profile_template_apply --input '{"operation":"template_apply","event_id":"<parent-event-id>","kind":"flag_consecration"}'`, danach `comvenio action confirm …`. Das Festprofil lesen: `--input '{"operation":"profile","event_id":"<parent-event-id>"}'` (ohne Profil `null`).
+3. Gastvereine einladen (kritisch, externe Vereine bekommen eine E-Mail mit Rückmeldelink): `comvenio action call cai.event.29.guest_club_list_invite_resend_update_cancel_respond --input '{"operation":"invite","event_id":"<parent-event-id>","guest_club":{"invited_club_id":"<club-id>","response_deadline":"2027-05-01T12:00:00+02:00"}}'`; extern mit `"external_email"` und `"external_club_name"`. Liste: `--input '{"operation":"list","event_id":"<parent-event-id>"}'` (Ansprechpartner und Telefon nur maskiert). Link erneut senden: `"operation":"resend"`. Absagen endgültig: `"operation":"cancel"`.
+4. Als eingeladener Verein zurückmelden: `comvenio action call cai.event.29.guest_club_list_invite_resend_update_cancel_respond --input '{"operation":"respond","event_id":"<fest-id>","guest_club_id":"<guest-club-id>","response":{"accept":true,"attendee_count":40,"flag_delegation":true}}'` (Recht `manage_events` im eigenen Verein, bis zur Rückmeldefrist).
+5. Festzug: zuerst `comvenio action call cai.event.30.parade_get_set_export --input '{"operation":"get","event_id":"<parent-event-id>"}'` lesen; die Antwort trägt `version`. Neue Aufstellung (kritisch, ersetzt die ganze Liste): `--input '{"operation":"set","event_id":"<parent-event-id>","version":"<version aus get>","groups":[{"position":1,"kind":"band","name":"Musikkapelle"},{"position":2,"kind":"guest_club","guest_club_id":"<guest-club-id>"}]}'`. Hat jemand inzwischen geändert, lehnt der Dienst ab (412): neu lesen. Sprecherliste als CSV: `"operation":"export"` (die Liste der Festleitung mit Telefonnummern gibt es nur in der Web-App).
 
 ### Bereiche einrichten, besetzen und dokumentieren
 
@@ -877,6 +885,9 @@ Zweck: Wer arbeitet wann und wo — und wo ist noch Platz für mich?
 - `cai.event.26.instance_previous_next_compare_clone_next` — previous, next, compare, clone_next (lesen, ändern) · Scopes: `event.read`, `event.write`
 - `cai.event.27.child_list_create_invitation_summary` — list, create, invitation_summary (lesen, ändern) · Scopes: `event.read`, `event.write`
 - `cai.event.28.menu_list_assign_unassign` — list, assign, unassign (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
+- `cai.event.29.guest_club_list_invite_resend_update_cancel_respond` — list, invite, resend, update, cancel, respond (lesen, ändern mit Bestätigung, ändern) · Scopes: `event.read`, `event.write`
+- `cai.event.30.parade_get_set_export` — get, set, export (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
+- `cai.event.31.festival_kinds_profile_template_apply` — kinds, profile, template_apply (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - Felder und Werte: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"event"}'` (`club_id` setzt die Anmeldung — nie in `--input`)
 
 **plan**
