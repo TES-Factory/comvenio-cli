@@ -92,6 +92,22 @@ export function quotedVersion(version: string): string {
   return `"${plainVersion(version) ?? ""}"`;
 }
 
+const WRITE_HINTS = {
+  given_version: "Auf die mitgegebene Fassung geschrieben.",
+  current_state: "Ohne mitgegebene Fassung auf den aktuellen Stand geschrieben.",
+  unprotected: "Der Festdienst prüft noch keine Fassungen: ohne Schutz vor gleichzeitigen Änderungen geschrieben.",
+} as const;
+
+/** UUIDs compared case-insensitively: the schema keeps the caller's spelling (finding 6). */
+function sameId(left: JsonValue | undefined, right: JsonValue | undefined): boolean {
+  return typeof left === "string" && typeof right === "string" && left.toLowerCase() === right.toLowerCase();
+}
+
+/** A refusal before any write; the reason is a reviewed code with its fixed public sentence. */
+function refusal(context: RequestContext, code: "CONFLICT" | "NOT_FOUND" | "VALIDATION_FAILED", reason: string, message: string) {
+  return createConnectorError({ code, message, request_id: context.request_id, retryable: false, detail: reason });
+}
+
 function optionalString(input: JsonObject, key: string): string | undefined {
   const value = input[key];
   return typeof value === "string" && value !== "" ? value : undefined;
@@ -367,19 +383,38 @@ const guestClub = "cai.event.29.guest_club_list_invite_resend_update_cancel_resp
 const guestClubPath = (suffix = ""): PathBuilder => (i) =>
   `/events/${encodeURIComponent(string(i, "event_id"))}/guest-clubs/${encodeURIComponent(string(i, "guest_club_id"))}${suffix}`;
 simple(guestClub, "list", "GET", by("/events/", "event_id", "/guest-clubs"));
-// The rows of the selected club only (event-festival-guest-clubs v2 § 2). The club is the one
-// of the sign-in, so a person who manages two invited clubs sees one at a time.
-simple(guestClub, "mine", "GET", by("/events/", "event_id", "/guest-clubs/mine"), { query: (i) => ({ club_id: string(i, "club_id") }) });
+// The rows of the selected club only (event-festival-guest-clubs v2 § 2). A service on v1 ignores
+// club_id and names no invited_club_id: then nothing is given out, since rows of another club the
+// person also manages would show (codex 2026-12-07, finding 1). The host's privacy notice goes out
+// as the service wrote it: it is addressed to the guest club (§ 4.1, § 12.6), not personal data
+// of the guest club, so its contact data is not masked (finding 9).
+simple(guestClub, "mine", "GET", by("/events/", "event_id", "/guest-clubs/mine"), {
+  query: (i) => ({ club_id: string(i, "club_id") }),
+  response: (value, input, context) => {
+    const rows = Array.isArray(value) ? value.map(asObject) : [];
+    if (rows.some((row) => typeof row.invited_club_id !== "string")) {
+      throw refusal(context, "CONFLICT", "festival_club_unbound", "Der Festdienst ordnet Einladungen noch keinem Verein zu.");
+    }
+    return rows
+      .filter((row) => sameId(row.invited_club_id, input.club_id))
+      .map((row) => ({ ...record(redactEventPlanValue(row)), ...(row.privacy_notice !== undefined ? { privacy_notice: row.privacy_notice } : {}) }));
+  },
+});
 simple(guestClub, "invite", "POST", by("/events/", "event_id", "/guest-clubs"), { body: nested("guest_club") });
 simple(guestClub, "resend", "POST", guestClubPath("/resend"));
-// v2 § 3, § 11.13: with the caller's version the write is bound to it; without one the action
-// reads the row first and writes onto the current state, and says so (write_basis).
+// v2 § 3, § 11.13: with the caller's version the write is bound to it; without one it goes onto
+// the state read just before, and the answer says so (write_basis). The row is always read: a
+// service on v1 ignores If-Match, so a given version is refused there instead of being claimed
+// (codex 2026-12-07, finding 3), and a row that is not found stops the write (finding 6).
 simple(guestClub, "update", "PATCH", guestClubPath(), {
   prepare: async (input, client, context) => {
-    if (optionalString(input, "version")) return input;
     const rows = await client.request<JsonValue>({ method: "GET", service: "event", path: `/events/${encodeURIComponent(string(input, "event_id"))}/guest-clubs`, context });
-    const row = Array.isArray(rows) ? rows.map(asObject).find((item) => item.id === input.guest_club_id) : undefined;
-    const version = row ? optionalString(row, "version") : undefined;
+    const row = Array.isArray(rows) ? rows.map(asObject).find((item) => sameId(item.id, input.guest_club_id)) : undefined;
+    if (!row) throw refusal(context, "NOT_FOUND", "festival_guest_club_missing", "Den Gastverein gibt es bei diesem Fest nicht.");
+    const version = optionalString(row, "version");
+    if (!version && optionalString(input, "version")) {
+      throw refusal(context, "CONFLICT", "festival_version_unsupported", "Der Festdienst prüft noch keine Fassungen.");
+    }
     return { ...input, ...(version ? { read_version: version } : {}) };
   },
   body: nested("changes"),
@@ -388,18 +423,19 @@ simple(guestClub, "update", "PATCH", guestClubPath(), {
     return version ? quotedVersion(version) : undefined;
   },
   response: (value, input) => {
-    const given = optionalString(input, "version") !== undefined;
+    const basis = optionalString(input, "version") ? "given_version" : optionalString(input, "read_version") ? "current_state" : "unprotected";
     return {
       ...record(redactEventPlanValue(value)),
-      write_basis: given ? "given_version" : "current_state",
-      write_hint: given ? "Auf die mitgegebene Fassung geschrieben." : "Ohne mitgegebene Fassung auf den aktuellen Stand geschrieben.",
+      write_basis: basis,
+      write_hint: WRITE_HINTS[basis],
     };
   },
 });
 simple(guestClub, "cancel", "DELETE", guestClubPath(), { deleted_id: "guest_club_id" });
 // v2 § 4.2, § 11.7, § 12.2: the action reads the guest club's own row (mine) for the row version
-// and the text versions shown to the guest. contact_informed comes only from the caller, inside
-// response (the schema refuses a contact without it); it is never derived from a read.
+// and the text versions shown to the guest; versions the caller gives (the ones it showed) win
+// over the ones read (codex 2026-12-07, finding 5). contact_informed comes only from the caller,
+// inside response (the schema refuses a contact without it); it is never derived from a read.
 simple(guestClub, "respond", "POST", guestClubPath("/respond"), {
   prepare: async (input, client, context) => {
     const rows = await client.request<JsonValue>({
@@ -407,15 +443,22 @@ simple(guestClub, "respond", "POST", guestClubPath("/respond"), {
       path: `/events/${encodeURIComponent(string(input, "event_id"))}/guest-clubs/mine`,
       query: { club_id: string(input, "club_id") },
     });
-    const row = Array.isArray(rows) ? rows.map(asObject).find((item) => item.id === input.guest_club_id) : undefined;
-    // Bound to the selected club (v2 § 2): a row of another club the person also manages is not
-    // answered under this club. A service on v1 ignores club_id and has no invited_club_id.
-    if (!row || (typeof row.invited_club_id === "string" && row.invited_club_id !== input.club_id)) {
-      throw createConnectorError({ code: "NOT_FOUND", message: "Diese Einladung gehört nicht zum gewählten Verein.", request_id: context.request_id, retryable: false });
+    const row = Array.isArray(rows) ? rows.map(asObject).find((item) => sameId(item.id, input.guest_club_id)) : undefined;
+    // Bound to the selected club (v2 § 2). A service on v1 names no invited_club_id; there the
+    // service's own check (manage_events in the invited club) stays the only one, as before.
+    if (!row || (typeof row.invited_club_id === "string" && !sameId(row.invited_club_id, input.club_id))) {
+      throw refusal(context, "NOT_FOUND", "festival_guest_club_not_in_club", "Diese Einladung gehört nicht zum gewählten Verein.");
     }
-    const notice = row && row.privacy_notice !== null && typeof row.privacy_notice === "object" && !Array.isArray(row.privacy_notice)
-      ? optionalString(row.privacy_notice, "text_version") : undefined;
     const version = optionalString(row, "version");
+    if (!version && optionalString(input, "version")) {
+      throw refusal(context, "CONFLICT", "festival_version_unsupported", "Der Festdienst prüft noch keine Fassungen.");
+    }
+    // v2 § 12.4: without a version check a consent could undo a withdrawal made meanwhile.
+    if (!version && object(input, "response").public_consent === true) {
+      throw refusal(context, "CONFLICT", "festival_consent_needs_version", "Eine Freigabe braucht die Fassungsprüfung des Festdienstes.");
+    }
+    const notice = row.privacy_notice !== null && typeof row.privacy_notice === "object" && !Array.isArray(row.privacy_notice)
+      ? optionalString(row.privacy_notice, "text_version") : undefined;
     const consentVersion = optionalString(row, "consent_text_version");
     return {
       ...input,
@@ -426,8 +469,9 @@ simple(guestClub, "respond", "POST", guestClubPath("/respond"), {
   },
   body: (input) => {
     const response = object(input, "response");
-    const consent = response.public_consent === true ? optionalString(input, "read_consent_text_version") : undefined;
-    const notice = optionalString(input, "read_privacy_notice_version");
+    const consent = response.public_consent === true
+      ? optionalString(input, "consent_text_version") ?? optionalString(input, "read_consent_text_version") : undefined;
+    const notice = optionalString(input, "privacy_notice_version") ?? optionalString(input, "read_privacy_notice_version");
     return {
       ...response,
       ...(notice ? { privacy_notice_version: notice } : {}),
@@ -461,6 +505,15 @@ simple(festival, "profile", "GET", by("/events/", "event_id", "/festival-profile
 // S7, contract event-festival-public-sections v1 § 9.1: with the read version If-Match, without one
 // the write may only create (If-None-Match: *). Replaces the whole profile; it is public.
 simple(festival, "profile_set", "PUT", by("/events/", "event_id", "/festival-profile"), {
+  // The festival must belong to the selected club: the service only checks the person's rights,
+  // which may also cover another club (codex 2026-12-07, finding 2).
+  prepare: async (input, client, context) => {
+    const fest = asObject(await client.request<JsonValue>({ method: "GET", service: "event", path: `/events/${encodeURIComponent(string(input, "event_id"))}`, context }));
+    if (!sameId(fest.club_id, input.club_id)) {
+      throw refusal(context, "VALIDATION_FAILED", "festival_not_in_club", "Das Fest gehört nicht zum gewählten Verein.");
+    }
+    return input;
+  },
   body: (i) => object(i, "profile"),
   if_match: (i) => {
     const version = optionalString(i, "version");

@@ -42,7 +42,13 @@ async function run(action: typeof GC | typeof PA | typeof FE, raw: Record<string
   return { result, requests };
 }
 
-const MINE = { [`/events/${event}/guest-clubs/mine`]: [{ id: guestClub, event_id: event, status: "pending", club_name: "TSV Beispiel" }] };
+// Preflight reads: the guest club's own row, the planner's list, the festival itself.
+const guestRow = { id: guestClub, event_id: event, invited_club_id: club, status: "pending", club_name: "TSV Beispiel" };
+const MINE = {
+  [`/events/${event}/guest-clubs/mine`]: [guestRow],
+  [`/events/${event}/guest-clubs`]: [guestRow],
+  [`/events/${event}`]: { id: event, club_id: club },
+};
 const cases: Array<[typeof GC | typeof PA | typeof FE, string, Record<string, unknown>, string, string, string]> = [
   [GC, "list", { event_id: event }, "GET", `/events/${event}/guest-clubs`, "read"],
   [GC, "invite", { event_id: event, guest_club: { invited_club_id: club, response_deadline: "2027-05-01T12:00:00+02:00" } }, "POST", `/events/${event}/guest-clubs`, "critical_write"],

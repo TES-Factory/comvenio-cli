@@ -234,19 +234,25 @@ const guestClubOut = z.object({
   consent_text: optText(4_000),
   logo_credit: optText(200),
   has_logo: z.boolean().optional(),
+  // The logo file a consent refers to (v2 § 11.5, § 12.8; codex 2026-12-07, finding 10).
+  logo_file_id: uuid.nullable().optional(),
+  // The host club's notice to the guest club (v2 § 4.1, § 11.15, § 12.6), as the service wrote it.
   privacy_notice: z.object({
     text_version: z.string().max(200),
     state: z.enum(["complete", "incomplete", "unavailable"]).optional(),
     complete: z.boolean().optional(),
     controller: z.object({
-      name: optText(300), address: optText(500), imprint_url: optText(2_048),
-      email_masked: z.string().max(400).optional(), phone_masked: z.string().max(20).optional(),
+      name: optText(300), address: optText(500), email: optText(320), phone: optText(50), imprint_url: optText(2_048),
+      legal_form: optText(200), register_number: optText(200), representatives: z.array(z.string().max(400)).max(20).optional(),
+      contact_hint: optText(500),
     }).nullable().optional(),
-    processor: optText(1_000), purposes: optText(2_000), legal_basis: optText(2_000), recipients: optText(2_000),
-    retention: optText(2_000), rights: optText(2_000), third_party_hint: optText(1_000),
+    data_protection_contact: optText(500), processor: optText(1_000), purposes: optText(2_000), legal_basis: optText(2_000),
+    recipients: optText(2_000), retention: optText(2_000), rights: optText(2_000), objection: optText(2_000),
+    voluntary: optText(2_000), third_party_hint: optText(1_000), contact_source: optText(1_000),
   }).nullable().optional(),
-  // Set by update: whether the write was bound to the caller's version or to the state read just before.
-  write_basis: z.enum(["given_version", "current_state"]).optional(),
+  // Set by update: bound to the caller's version, to the state read just before, or unprotected
+  // while the service checks no versions (v1).
+  write_basis: z.enum(["given_version", "current_state", "unprotected"]).optional(),
   write_hint: z.string().max(300).optional(),
 });
 // The preview block of EventConfirmationPolicy (preview.ts, preview-confirmation.ts). K8ToolSet
@@ -263,6 +269,8 @@ const previewEffectOut = z.object({
   from: z.string().max(40).nullable().optional(),
   to: z.string().max(40).nullable().optional(),
   value: z.object({ status: optText(40), visibility_scope: optText(40), start_time: time, end_time: time }).nullable().optional(),
+  removed_greetings: z.number().int().min(0).max(100).optional(),
+  removed_photos: z.number().int().min(0).max(100).optional(),
 });
 const confirmationPreviewOut = z.object({
   confirmation_required: z.literal(true),
@@ -459,7 +467,7 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
   "cai.event.25.external_sync_workflows": contract(union([branch("list", {}), branch("add", { sync: syncData }), branch("show", { sync_id: uuid }), branch("update", { sync_id: uuid, changes: syncData.partial().strict() }), branch("delete", { sync_id: uuid }, true), branch("matches", { sync_id: uuid }), branch("run", {}, true), branch("stats", {}), branch("provider_run", { provider_id: z.string().min(1).max(160) }, true)])),
   "cai.event.26.instance_previous_next_compare_clone_next": contract(union([branch("previous", { event_id: uuid }), branch("next", { event_id: uuid }), branch("compare", { event_id: uuid }), branch("clone_next", { event_id: uuid, start_time: dateTime.optional() })])),
   "cai.event.27.child_list_create_invitation_summary": contract(union([branch("list", { event_id: uuid }), branch("create", { event_id: uuid, child: childEventCreate }), branch("invitation_summary", { event_id: uuid })])),
-  "cai.event.29.guest_club_list_invite_resend_update_cancel_respond": contract(union([branch("list", { event_id: uuid }), branch("invite", { event_id: uuid, guest_club: guestClubInvite }, true), branch("resend", { event_id: uuid, guest_club_id: uuid }, true), branch("update", { event_id: uuid, guest_club_id: uuid, version: rowVersion.optional(), changes: guestClubChanges }), branch("cancel", { event_id: uuid, guest_club_id: uuid }, true), branch("respond", { event_id: uuid, guest_club_id: uuid, version: rowVersion.optional(), response: guestClubResponse }), branch("mine", { event_id: uuid })]), guestClubOutput),
+  "cai.event.29.guest_club_list_invite_resend_update_cancel_respond": contract(union([branch("list", { event_id: uuid }), branch("invite", { event_id: uuid, guest_club: guestClubInvite }, true), branch("resend", { event_id: uuid, guest_club_id: uuid }, true), branch("update", { event_id: uuid, guest_club_id: uuid, version: rowVersion.optional(), changes: guestClubChanges }), branch("cancel", { event_id: uuid, guest_club_id: uuid }, true), branch("respond", { event_id: uuid, guest_club_id: uuid, version: rowVersion.optional(), privacy_notice_version: rowVersion.optional(), consent_text_version: rowVersion.optional(), response: guestClubResponse }), branch("mine", { event_id: uuid })]), guestClubOutput),
   "cai.event.30.parade_get_set_export": contract(union([branch("get", { event_id: uuid }), branch("set", { event_id: uuid, version: rowVersion, groups: z.array(paradeGroup).max(300) }, true), branch("export", { event_id: uuid })]), paradeOutput),
   "cai.event.31.festival_kinds_profile_template_apply": contract(union([branch("kinds", {}), branch("profile", { event_id: uuid }), branch("profile_set", { event_id: uuid, version: rowVersion.optional(), profile: festivalProfileIn }, true), branch("template_apply", { event_id: uuid, kind: festivalKind, create_days: z.boolean().default(true), create_areas: z.boolean().default(true), create_program: z.boolean().default(true), create_checklist: z.boolean().default(true) }, true)]), festivalOutput),
   "cai.event.28.menu_list_assign_unassign": contract(union([branch("list", { event_id: uuid }), branch("assign", { event_id: uuid, event_area_id: uuid, menu_id: uuid, notes: text.nullable().optional() }), branch("unassign", { event_menu_id: uuid }, true)])),

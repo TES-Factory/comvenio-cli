@@ -3,10 +3,13 @@
 // the caller's version or writes onto the state read just before and says so; respond reads the
 // guest club's own row for the versions and takes contact_informed only from the caller; mine is
 // bound to the selected club; the festival profile is created only with If-None-Match: * and
-// replaced only with If-Match. Everything stays compatible with a service still on v1.
+// replaced only with If-Match. Everything stays compatible with a service still on v1, and the
+// fixes of the codex round 2026-12-07 (findings 1–10) are pinned here.
 import { describe, expect, test } from "bun:test";
 import { createConnectorError } from "@comvenio/connector-contracts";
 import { executeK8Operation } from "../src/tools/event-plan/handlers.ts";
+import { buildEventPreview } from "../src/tools/event-plan/preview.ts";
+import { publicToolError } from "../src/public-tool-error.ts";
 import { K8_ACTION_DEFINITIONS } from "../src/tools/event-plan/definitions.ts";
 import { K8_ACTION_SCHEMAS } from "../src/tools/event-plan/schemas.ts";
 
@@ -61,10 +64,10 @@ const selfRow = {
 };
 
 describe("update: with the caller's version or onto the current state (v2 § 3, § 11.13)", () => {
-  test("a given version is sent as If-Match without a read first", async () => {
-    const { result, requests } = await run(GC, { operation: "update", event_id: event, guest_club_id: guestClub, version: "r5", changes: { attendee_count: 40 } }, { [`PATCH ${ROW}`]: plannerRow });
-    expect(requests).toHaveLength(1);
-    expect(requests[0]).toMatchObject({ method: "PATCH", path: ROW, if_match: "\"r5\"", body: { attendee_count: 40 } });
+  test("a given version is sent as If-Match", async () => {
+    const { result, requests } = await run(GC, { operation: "update", event_id: event, guest_club_id: guestClub, version: "r5", changes: { attendee_count: 40 } }, { [`GET ${LIST}`]: [plannerRow], [`PATCH ${ROW}`]: plannerRow });
+    expect(requests.map((r) => r.method)).toEqual(["GET", "PATCH"]);
+    expect(requests[1]).toMatchObject({ method: "PATCH", path: ROW, if_match: "\"r5\"", body: { attendee_count: 40 } });
     expect(result).toMatchObject({ write_basis: "given_version", write_hint: "Auf die mitgegebene Fassung geschrieben." });
   });
 
@@ -79,20 +82,40 @@ describe("update: with the caller's version or onto the current state (v2 § 3, 
     expect(result).toMatchObject({ version: "r8", write_basis: "current_state", write_hint: "Ohne mitgegebene Fassung auf den aktuellen Stand geschrieben." });
   });
 
-  test("a service on v1 (no version in the row) gets no If-Match", async () => {
-    const { requests } = await run(GC, { operation: "update", event_id: event, guest_club_id: guestClub, changes: { notes: "Bus 2" } }, {
+  test("a service on v1 (no version in the row) gets no If-Match, and the answer says it is unprotected", async () => {
+    const { result, requests } = await run(GC, { operation: "update", event_id: event, guest_club_id: guestClub, changes: { notes: "Bus 2" } }, {
       [`GET ${LIST}`]: [{ ...plannerRow, version: undefined }],
       [`PATCH ${ROW}`]: plannerRow,
     });
     expect(requests[1].if_match).toBeUndefined();
+    expect(result).toMatchObject({ write_basis: "unprotected" });
+  });
+
+  test("finding 3: a given version is refused while the service checks none (v1), nothing written", async () => {
+    const input = K8_ACTION_SCHEMAS[GC].input.parse({ club_id: club, operation: "update", event_id: event, guest_club_id: guestClub, version: "r5", changes: { attendee_count: 40 } }) as Args[2];
+    const { client, requests } = fakeClient({ [`GET ${LIST}`]: [{ ...plannerRow, version: undefined }], [`PATCH ${ROW}`]: plannerRow });
+    await expect(executeK8Operation(GC, "update", input, context, client)).rejects.toMatchObject({ code: "CONFLICT", detail: "festival_version_unsupported" });
+    expect(requests.map((r) => r.method)).toEqual(["GET"]);
+  });
+
+  test("finding 6: an upper-case id finds its row; a missing row stops the write", async () => {
+    const { requests } = await run(GC, { operation: "update", event_id: event, guest_club_id: guestClub.toUpperCase(), changes: { notes: "x" } }, {
+      [`GET ${LIST}`]: [plannerRow],
+      [`PATCH ${ROW.replace(guestClub, guestClub.toUpperCase())}`]: plannerRow,
+    });
+    expect(requests[1].if_match).toBe("\"r7\"");
+    const input = K8_ACTION_SCHEMAS[GC].input.parse({ club_id: club, operation: "update", event_id: event, guest_club_id: guestClub, changes: { notes: "x" } }) as Args[2];
+    const { client, requests: none } = fakeClient({ [`GET ${LIST}`]: [{ ...plannerRow, id: otherClub }], [`PATCH ${ROW}`]: plannerRow });
+    await expect(executeK8Operation(GC, "update", input, context, client)).rejects.toMatchObject({ code: "NOT_FOUND", detail: "festival_guest_club_missing" });
+    expect(none.map((r) => r.method)).toEqual(["GET"]);
   });
 
   test("a stale version ends in the conflict, written once and not retried", async () => {
     const conflict = createConnectorError({ code: "CONFLICT", message: "HTTP 412", detail: "Der Gastverein wurde inzwischen geändert", request_id: "synthetic", retryable: false });
     const input = K8_ACTION_SCHEMAS[GC].input.parse({ club_id: club, operation: "update", event_id: event, guest_club_id: guestClub, version: "r5", changes: { attendee_count: 40 } }) as Args[2];
-    const { client, requests } = fakeClient({ [`PATCH ${ROW}`]: () => { throw conflict; } });
+    const { client, requests } = fakeClient({ [`GET ${LIST}`]: [plannerRow], [`PATCH ${ROW}`]: () => { throw conflict; } });
     await expect(executeK8Operation(GC, "update", input, context, client)).rejects.toMatchObject({ code: "CONFLICT", detail: "Der Gastverein wurde inzwischen geändert" });
-    expect(requests).toHaveLength(1);
+    expect(requests.filter((r) => r.method === "PATCH")).toHaveLength(1);
   });
 
   test("the version must not be empty", () => {
@@ -145,8 +168,23 @@ describe("respond: versions read from mine, contact_informed only from the calle
     expect("contact_informed" in without.requests[1].body).toBe(false);
   });
 
+  test("finding 5: text versions the caller gives are sent as given", async () => {
+    const { requests } = await run(GC, { operation: "respond", event_id: event, guest_club_id: guestClub, privacy_notice_version: "gc-privacy-A", consent_text_version: "festival-guest-consent-v2", response: { accept: true, public_consent: true } }, { [`GET ${MINE}`]: [selfRow], [`POST ${ROW}/respond`]: selfRow });
+    expect(requests[1].body).toMatchObject({ privacy_notice_version: "gc-privacy-A", consent_text_version: "festival-guest-consent-v2" });
+  });
+
+  test("finding 4: a consent is refused while the service checks no versions (v1); the plain response goes", async () => {
+    const v1Row = { id: guestClub, event_id: event, status: "pending", club_name: "TSV Beispiel", public_consent: false, consent_text_version: "festival-guest-consent-v1" };
+    const input = K8_ACTION_SCHEMAS[GC].input.parse({ club_id: club, operation: "respond", event_id: event, guest_club_id: guestClub, response: { accept: true, public_consent: true } }) as Args[2];
+    const { client, requests } = fakeClient({ [`GET ${MINE}`]: [v1Row], [`POST ${ROW}/respond`]: v1Row });
+    await expect(executeK8Operation(GC, "respond", input, context, client)).rejects.toMatchObject({ code: "CONFLICT", detail: "festival_consent_needs_version" });
+    expect(requests.map((r) => r.method)).toEqual(["GET"]);
+    const versioned = K8_ACTION_SCHEMAS[GC].input.parse({ club_id: club, operation: "respond", event_id: event, guest_club_id: guestClub, version: "s1", response: { accept: true } }) as Args[2];
+    await expect(executeK8Operation(GC, "respond", versioned, context, fakeClient({ [`GET ${MINE}`]: [v1Row] }).client)).rejects.toMatchObject({ detail: "festival_version_unsupported" });
+  });
+
   test("a row of another club or no row at all: nothing is sent", async () => {
-    for (const rows of [[{ ...selfRow, invited_club_id: otherClub }], [], [{ ...selfRow, id: otherClub }]]) {
+    for (const rows of [[{ ...selfRow, invited_club_id: otherClub }], [], [{ ...selfRow, id: otherClub }], [{ ...selfRow, invited_club_id: otherClub.toUpperCase() }]]) {
       const input = K8_ACTION_SCHEMAS[GC].input.parse({ club_id: club, operation: "respond", event_id: event, guest_club_id: guestClub, response: { accept: true } }) as Args[2];
       const { client, requests } = fakeClient({ [`GET ${MINE}`]: rows, [`POST ${ROW}/respond`]: selfRow });
       await expect(executeK8Operation(GC, "respond", input, context, client)).rejects.toMatchObject({ code: "NOT_FOUND" });
@@ -163,32 +201,66 @@ describe("respond: versions read from mine, contact_informed only from the calle
 });
 
 describe("mine: bound to the selected club (v2 § 2)", () => {
-  test("sends club_id and keeps the privacy notice with masked contact data", async () => {
-    const { result, requests } = await run(GC, { operation: "mine", event_id: event }, { [`GET ${MINE}`]: [selfRow] });
+  test("sends club_id; the host's notice stays whole, the guest's contact stays masked (finding 9, 10)", async () => {
+    const logo = "55555555-5555-4555-8555-555555555555";
+    const row = { ...selfRow, logo_file_id: logo, contact_name: "Erika Muster", privacy_notice: { ...selfRow.privacy_notice, controller: { ...selfRow.privacy_notice.controller, imprint_url: null, legal_form: "eingetragener Verein", register_number: "VR 123", representatives: ["Vorsitzende: Anna Beispiel"] } } };
+    const { result, requests } = await run(GC, { operation: "mine", event_id: event }, { [`GET ${MINE}`]: [row, { ...selfRow, id: otherClub, invited_club_id: otherClub }] });
     expect(requests[0]).toMatchObject({ method: "GET", path: MINE, query: { club_id: club } });
     const parsed = K8_ACTION_SCHEMAS[GC].output.parse(result) as any[];
-    expect(parsed[0].version).toBe("s3");
-    expect(parsed[0].privacy_notice.text_version).toBe("gc-privacy-2026-12-07+abc");
-    expect(parsed[0].privacy_notice.controller).toEqual({ name: "SV Beispiel e. V.", address: "Hauptstraße 1, 12345 Beispielort", imprint_url: "https://web.comvenio.app/verein/x/impressum", email_masked: "v***@e***.org" });
-    expect(K8_ACTION_DEFINITIONS[GC].operations.mine!.risk_class).toBe("read");
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0]).toMatchObject({ version: "s3", logo_file_id: logo, contact_name_masked: "***" });
+    expect(parsed[0].contact_name).toBeUndefined();
+    expect(parsed[0].privacy_notice.controller).toEqual({ name: "SV Beispiel e. V.", address: "Hauptstraße 1, 12345 Beispielort", email: "vorstand@example.org", phone: null, imprint_url: null, legal_form: "eingetragener Verein", register_number: "VR 123", representatives: ["Vorsitzende: Anna Beispiel"] });
+  });
+
+  test("finding 1: a service on v1 (rows without invited_club_id) gives nothing out", async () => {
+    const input = K8_ACTION_SCHEMAS[GC].input.parse({ club_id: club, operation: "mine", event_id: event }) as Args[2];
+    const { client } = fakeClient({ [`GET ${MINE}`]: [{ ...selfRow, invited_club_id: undefined }] });
+    await expect(executeK8Operation(GC, "mine", input, context, client)).rejects.toMatchObject({ code: "CONFLICT", detail: "festival_club_unbound" });
+  });
+
+  test("finding 7: mine needs manage_events, read scope", () => {
+    const mine = K8_ACTION_DEFINITIONS[GC].operations.mine!;
+    expect(mine.risk_class).toBe("read");
+    expect(mine.required_scopes).toEqual(["event.read"]);
+    expect(JSON.stringify(mine.permission_policy)).toContain("manage_events");
+    expect(JSON.stringify(mine.permission_policy)).not.toContain("view_events");
   });
 });
 
 describe("festival profile: create with If-None-Match, replace with If-Match (public-sections v1 § 9.1, S7)", () => {
   const profile = { festival_kind: "founding_anniversary", anniversary_years: 100, motto: "Hundert Jahre" };
+  const FEST = { [`GET /events/${event}`]: { id: event, club_id: club, title: "100 Jahre" } };
 
   test("without a version the write may only create", async () => {
-    const { result, requests } = await run(FE, { operation: "profile_set", event_id: event, profile }, { [`PUT /events/${event}/festival-profile`]: { id: guestClub, event_id: event, ...profile } }, "\"p1\"");
-    expect(requests[0]).toMatchObject({ method: "PUT", create_only: true });
-    expect(requests[0].if_match).toBeUndefined();
-    expect(requests[0].body).toMatchObject({ ...profile, show_countdown: true, greetings: [], travel: {}, faq: [], show_guest_clubs: true, show_parade: true });
+    const { result, requests } = await run(FE, { operation: "profile_set", event_id: event, profile }, { ...FEST, [`PUT /events/${event}/festival-profile`]: { id: guestClub, event_id: event, ...profile } }, "\"p1\"");
+    expect(requests[1]).toMatchObject({ method: "PUT", create_only: true });
+    expect(requests[1].if_match).toBeUndefined();
+    expect(requests[1].body).toMatchObject({ ...profile, show_countdown: true, greetings: [], travel: {}, faq: [], show_guest_clubs: true, show_parade: true });
     expect(result).toMatchObject({ profile: { festival_kind: "founding_anniversary" }, version: "p1" });
   });
 
   test("with a version it replaces only that version", async () => {
-    const { requests } = await run(FE, { operation: "profile_set", event_id: event, version: "W/\"p1\"", profile }, { [`PUT /events/${event}/festival-profile`]: { id: guestClub, event_id: event, ...profile } }, "\"p2\"");
-    expect(requests[0].if_match).toBe("\"p1\"");
-    expect(requests[0].create_only).toBeUndefined();
+    const { requests } = await run(FE, { operation: "profile_set", event_id: event, version: "W/\"p1\"", profile }, { ...FEST, [`PUT /events/${event}/festival-profile`]: { id: guestClub, event_id: event, ...profile } }, "\"p2\"");
+    expect(requests[1].if_match).toBe("\"p1\"");
+    expect(requests[1].create_only).toBeUndefined();
+  });
+
+  test("finding 2: the festival of another club is not written", async () => {
+    const input = K8_ACTION_SCHEMAS[FE].input.parse({ club_id: club, operation: "profile_set", event_id: event, profile }) as Args[2];
+    const { client, requests } = fakeClient({ [`GET /events/${event}`]: { id: event, club_id: otherClub }, [`PUT /events/${event}/festival-profile`]: {} });
+    await expect(executeK8Operation(FE, "profile_set", input, context, client)).rejects.toMatchObject({ code: "VALIDATION_FAILED", detail: "festival_not_in_club" });
+    expect(requests.map((r) => r.method)).toEqual(["GET"]);
+  });
+
+  test("finding 8: the preview names dropped greetings and photos that will be deleted", async () => {
+    const photo = "66666666-6666-4666-8666-666666666666";
+    const current = { id: guestClub, event_id: event, ...profile, greetings: [{ author_name: "Landrat", text: "Grüß Gott", photo_file_id: photo, photo_consent: true }, { author_name: "Pfarrer", text: "Segen" }] };
+    const input = K8_ACTION_SCHEMAS[FE].input.parse({ club_id: club, operation: "profile_set", event_id: event, version: "p1", profile }) as any;
+    const { client } = fakeClient({ ...FEST, [`GET /events/${event}/festival-profile`]: current });
+    const preview = await buildEventPreview(K8_ACTION_DEFINITIONS[FE], K8_ACTION_DEFINITIONS[FE].operations.profile_set!, input, context, client);
+    expect(preview.effects).toContainEqual({ type: "profile_replacement", removed_greetings: 2, removed_photos: 1 });
+    expect(preview.effects).toContainEqual({ type: "destructive_change", recoverable: false });
   });
 
   test("profile_set is confirmed and public", () => {
@@ -222,4 +294,19 @@ describe("festival profile: create with If-None-Match, replace with If-Match (pu
     const { client } = fakeClient({ [`GET /events/${event}/festival-profile`]: () => { throw missing; } });
     expect(await executeK8Operation(FE, "profile", input, context, client)).toBeNull();
   });
+});
+
+describe("refusals before the write carry their fixed sentence", () => {
+  for (const [code, reason, sentence] of [
+    ["CONFLICT", "festival_version_unsupported", "Der Festdienst prüft noch keine Fassungen"],
+    ["CONFLICT", "festival_consent_needs_version", "Eine öffentliche Freigabe ist erst möglich"],
+    ["CONFLICT", "festival_club_unbound", "noch nicht dem gewählten Verein zu"],
+    ["NOT_FOUND", "festival_guest_club_not_in_club", "gehört nicht zum gewählten Verein"],
+    ["VALIDATION_FAILED", "festival_not_in_club", "Das Fest gehört nicht zum gewählten Verein"],
+  ] as const) {
+    test(reason, () => {
+      const result = publicToolError({ request_id: "r", scopes: ["event.write"] } as never, "https://example.org", createConnectorError({ code, message: "intern", detail: reason, request_id: "r", retryable: false }), "write", GC);
+      expect(JSON.stringify(result)).toContain(sentence);
+    });
+  }
 });

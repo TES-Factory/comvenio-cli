@@ -1,5 +1,5 @@
 import type { ComvenioApiClient } from "@comvenio/comvenio-client";
-import type { JsonValue, RequestContext } from "@comvenio/connector-contracts";
+import { isConnectorError, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
 
 import type { K8ActionDefinition, K8OperationDefinition } from "./types.ts";
 
@@ -35,6 +35,34 @@ async function eventSubject(
   };
 }
 
+function photoIds(greetings: JsonValue | undefined): string[] {
+  return Array.isArray(greetings)
+    ? greetings.map((item) => record(item).photo_file_id).filter((id): id is string => typeof id === "string")
+    : [];
+}
+
+/**
+ * What replacing the festival profile drops (codex 2026-12-07, finding 8): the PUT replaces the
+ * whole profile, and the service deletes the photo of a greeting that is no longer there.
+ */
+async function profileReplacement(input: JsonObject, context: RequestContext, client: ComvenioApiClient): Promise<JsonValue[]> {
+  let current: JsonValue;
+  try {
+    current = await client.request<JsonValue>({ method: "GET", service: "event", path: `/events/${encodeURIComponent(String(input.event_id))}/festival-profile`, context });
+  } catch (error) {
+    if (isConnectorError(error) && error.code === "NOT_FOUND") return [];
+    throw error;
+  }
+  const before = record(current).greetings;
+  const after = record(input.profile ?? null).greetings;
+  const kept = new Set(photoIds(after));
+  const removedPhotos = photoIds(before).filter((id) => !kept.has(id)).length;
+  const removedGreetings = Math.max(0, (Array.isArray(before) ? before.length : 0) - (Array.isArray(after) ? after.length : 0));
+  const effects: JsonValue[] = [{ type: "profile_replacement", removed_greetings: removedGreetings, removed_photos: removedPhotos }];
+  if (removedPhotos > 0) effects.push({ type: "destructive_change", recoverable: false });
+  return effects;
+}
+
 export async function buildEventPreview(
   definition: K8ActionDefinition,
   operation: K8OperationDefinition,
@@ -59,6 +87,9 @@ export async function buildEventPreview(
   }
   if (/bulk|copy|materialize|sync|run|reorder|promote|adjust/u.test(operation.operation)) {
     effects.push({ type: "mass_or_derived_effect", operation: operation.operation });
+  }
+  if (operation.operation === "profile_set" && typeof input.version === "string") {
+    effects.push(...await profileReplacement(input, context, client));
   }
   if (operation.external_effect === "third_party") effects.push({ type: "third_party_effect", operation: operation.operation });
   return {
