@@ -527,10 +527,14 @@ const FESTIVAL_SENTENCES: ReadonlySet<string> = new Set([
   "Bitte den Datenschutzhinweis bestätigen",
   // event-service routes/event_festival.py STALE_GUEST: the own row changed meanwhile (412).
   "Die Rückmeldung wurde inzwischen geändert – bitte prüfen und erneut senden",
+  // event-festival-catering v3 § 1.1 (arrival per festival day).
+  "Die Ankunft gehört zu keinem Festtag dieses Fests",
+  "Je Festtag nur eine Ankunft",
+  "Bitte die Ankunftszeit mit Zeitzone senden",
 ]);
 
 /** A table taken meanwhile (catering v1 § 10.9): only its number passes, digits only. */
-const FESTIVAL_TABLE_TAKEN = /^Tisch [1-9][0-9]{0,3} ist inzwischen belegt$/u;
+const FESTIVAL_TABLE_TAKEN = /^Tisch [1-9][0-9]{0,3} (?:ist inzwischen belegt|ist nicht mehr von einer abgesagten Partei belegt)$/u;
 
 /**
  * Service sentences that carry a dish, group or club name (event_festival_catering.py): the
@@ -548,6 +552,8 @@ const FESTIVAL_NAMED: ReadonlyArray<readonly [RegExp, string]> = [
   [new RegExp(`^Die Bestellfrist für ${NAME} ist vorbei – bitte direkt beim Gastgeber melden$`, "u"), "Die Bestellfrist für eine Mahlzeit ist vorbei – bitte direkt beim Gastgeber melden"],
   [new RegExp(`^Die Tische reichen für ${NAME} nicht \\([0-9]{1,5} von [0-9]{1,5} Plätzen\\)$`, "u"), "Die Tische reichen für eine Partei nicht"],
   [new RegExp(`^${NAME} ist nicht für Tische vorgesehen$`, "u"), "Eine Partei ist nicht für Tische vorgesehen"],
+  // catering v3 § 2.2: a table without number is named by its label, which may carry a name.
+  [/^Tisch .{0,300} ist nicht mehr von einer abgesagten Partei belegt$/u, "Ein Tisch ist nicht mehr von einer abgesagten Partei belegt"],
 ];
 
 function festivalNamed(detail: string): string | null {

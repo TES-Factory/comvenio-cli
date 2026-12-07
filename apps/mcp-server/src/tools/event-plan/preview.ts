@@ -172,6 +172,12 @@ export async function buildEventPreview(
   if (operation.operation === "profile_set") effects.push(...greetingRights(input));
   if (report) effects.push(...report.effects);
   let safeSummary: string | undefined = report?.safe_summary;
+  // catering v3 § 2.2: how many tables become free; names of the parties leave the public plan.
+  if (definition.action_id === "cai.event.34.table_suggest_confirm" && operation.operation === "release" && Array.isArray(input.table_ids)) {
+    const count = input.table_ids.length;
+    effects.push({ type: "tables_released", tables: count });
+    safeSummary = `${count} Tische werden frei, alle oder keine. Sie gehörten Parteien, die keine Tische mehr brauchen (Absage, Storno, gelöscht oder ohne Tischbedarf); deren Namen verschwinden an diesen Tischen vom Sitzplan. Hat sich der Vorschlag inzwischen geändert, lehnt der Dienst ab: neu vorschlagen lassen.`;
+  }
   if (definition.action_id === "cai.event.34.table_suggest_confirm" && Array.isArray(input.assignments)) {
     const assignments = input.assignments.map(record);
     const tableCount = assignments.reduce((sum, item) => sum + (Array.isArray(item.table_ids) ? item.table_ids.length : 0), 0);
