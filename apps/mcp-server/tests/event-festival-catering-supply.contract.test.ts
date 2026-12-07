@@ -377,6 +377,54 @@ describe("shopping_preview and shopping_generate: the festival's shopping list (
     expect(requests[1].body.meal_ids).toEqual([meal]);
   });
 
+  // § 12.14: the 409 scope_changed carries the stored scope and the preview of the new scope
+  // (G2, DEV-Gegenprobe Stufe B). The event-service passes the supply-service's preview on.
+  const supplyPreview = (scope: unknown) => ({
+    shopping_list_id: list, generation: 5, scope, demand_version: "sha256:d2", calc_version: "sha256:c2", buffer_percent: "10.00",
+    unresolved: [{ menu_item_id: menuItem2, reason: "Rezept von Verein B fehlt" }],
+    changes: { added: 1, updated: 2, removed: 3, kept_purchased: 1, kept_manual: 0, kept_unresolved: [{ menu_item_id: menuItem2, portions: 40 }] },
+    dry_run: true, replayed: false,
+  });
+  const scopeChanged = (stored: unknown, previewScope: unknown) => (r: any) => {
+    r.on_error_detail?.(409, { code: "scope_changed", message: "Die Einkaufsliste wurde für einen anderen Umfang berechnet", stored_scope: stored, preview: supplyPreview(previewScope) });
+    throw createConnectorError({ code: "CONFLICT", message: "abgelehnt: scope_changed", request_id: context.request_id, retryable: false, detail: "scope_changed" });
+  };
+
+  test("preview on another scope (409 scope_changed) gives the caller the stored scope and the preview", async () => {
+    const { parsed, requests } = await run({ operation: "shopping_preview", event_id: fest, meal_ids: [meal], buffer_percent: 10 }, { ...ownFest, [SHOP]: scopeChanged("all", [meal]) });
+    expect(requests[1].body).toMatchObject({ meal_ids: [meal], dry_run: true, replace_scope: false });
+    expect(parsed).toMatchObject({
+      scope_changed: true, stored_scope: "all", scope: [meal], dry_run: true,
+      preview: { shopping_list_id: list, scope: [meal], buffer_percent: "10.00", changes: { added: 1, updated: 2, removed: 3, kept_unresolved: [{ menu_item_id: menuItem2, portions: 40 }] } },
+    });
+    // The supply-service's reason passes only as a fixed word (as in every other answer).
+    expect(parsed.preview.unresolved).toEqual([{ menu_item_id: menuItem2, reason: "other" }]);
+    expect(parsed.next_step).toContain("replace_scope");
+    const stored = await run({ operation: "shopping_preview", event_id: fest, buffer_percent: 10 }, { ...ownFest, [SHOP]: scopeChanged([meal], "all") });
+    expect(stored.parsed).toMatchObject({ scope_changed: true, stored_scope: [meal], scope: "all" });
+  });
+
+  test("scope_changed whose preview is for another scope, or with an odd stored scope, stays an error", async () => {
+    const other = await refused({ operation: "shopping_preview", event_id: fest, meal_ids: [meal], buffer_percent: 10 }, { ...ownFest, [SHOP]: scopeChanged("all", "all") });
+    expect(other.error).toMatchObject({ code: "CONFLICT", detail: "scope_changed" });
+    const odd = await refused({ operation: "shopping_preview", event_id: fest, buffer_percent: 10 }, { ...ownFest, [SHOP]: scopeChanged("Festsonntag von Verein B", "all") });
+    expect(odd.error).toMatchObject({ code: "CONFLICT", detail: "scope_changed" });
+    // codex G2-1, G2-2: a buffer that is no number, or a preview without its changes, is no receipt.
+    const conflict = (preview: Record<string, unknown>) => (r: any) => {
+      r.on_error_detail?.(409, { code: "scope_changed", stored_scope: [meal], preview: { ...supplyPreview("all"), ...preview } });
+      throw createConnectorError({ code: "CONFLICT", message: "abgelehnt: scope_changed", request_id: context.request_id, retryable: false, detail: "scope_changed" });
+    };
+    for (const broken of [{ buffer_percent: "unbekannt" }, { buffer_percent: null }, { changes: undefined }, { changes: { added: -1 } }, { changes: { added: "viele" } }]) {
+      const answer = await refused({ operation: "shopping_preview", event_id: fest, buffer_percent: 10 }, { ...ownFest, [SHOP]: conflict(broken) });
+      expect(answer.error).toMatchObject({ code: "CONFLICT", detail: "scope_changed" });
+    }
+  });
+
+  test("generate on another scope stays a refusal: nothing was written", async () => {
+    const { error } = await refused({ operation: "shopping_generate", event_id: fest, meal_ids: [meal], buffer_percent: 10 }, { ...ownFest, [SHOP]: scopeChanged("all", [meal]) });
+    expect(error).toMatchObject({ code: "CONFLICT", detail: "scope_changed" });
+  });
+
   test("the generate preview says what happens, and that dropped dishes lose their items", async () => {
     const all = await preview({ operation: "shopping_generate", event_id: fest, buffer_percent: 10 }, ownFest);
     expect(all.preview.effects).toContainEqual({ type: "shopping_list", meals: null, buffer_percent: 10, replace_scope: false, dropped: 0 });
