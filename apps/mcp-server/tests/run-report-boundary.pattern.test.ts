@@ -120,6 +120,7 @@ const CONTENT: Record<string, { fields: readonly string[]; why: string }> = {
   "cai.finance.43.tax_values": { fields: ["[].note"],why: "the explanation of a legal value (rate, limit, allowance) in the service's table of tax values — law, no report" },
   "cai.turnier.14.tennis_draw": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (meeting-tournament/preview.ts)" },
   "cai.turnier.15.matches": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (meeting-tournament/preview.ts)" },
+  "cai.turnier.16.view": { fields: [".core.standings[].note", ".preview.summary"], why: "the fixed word zurückgezogen of app/watten/service.py standings_view, and the connector's fixed sentence of the confirmation preview (meeting-tournament/preview.ts)" },
   "cai.turnier.12.play": { fields: [".entries[].note", ".scoresheets[].entries[].note", ".rows[].note", ".preview.summary"], why: "notes entered at the table, the fixed word zurückgezogen of app/v2/service.py, and the connector's fixed sentence of the confirmation preview (meeting-tournament/preview.ts)" },
   "cai.turnier.10.scoresheet": { fields: [".entries[].note", ".scoresheets[].entries[].note", ".preview.summary"], why: "notes entered by the tournament leaders, the fixed word zurückgezogen of app/v2/service.py, and the connector's fixed sentence of the confirmation preview (meeting-tournament/preview.ts)" },
 };

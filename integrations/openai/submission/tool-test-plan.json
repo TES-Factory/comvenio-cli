@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "catalog_source_hash_sha256": "ace39f79f4ec59409b828726c88abc89f989829e5aadd69a8d926fe8c6d3d35a",
+  "catalog_source_hash_sha256": "e04347755e70a7942e2782dd5a7045812ecc34915dd9d52555b77199a29bf47c",
   "coverage": "every_published_tool",
   "cases": [
     {
@@ -6515,7 +6515,7 @@
     },
     {
       "tool_name": "cv_turnier_02_series",
-      "prompt": "Prüfe „Comvenio: Turniere – turnier series list show create“ mit synthetischen Daten im ausgewählten Testverein.",
+      "prompt": "Prüfe „Comvenio: Turniere – turnier series list show create update“ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",
@@ -6530,7 +6530,7 @@
     },
     {
       "tool_name": "cv_turnier_03_tournament",
-      "prompt": "Prüfe „Comvenio: Turniere – turnier tournament list show create update delete“ mit synthetischen Daten im ausgewählten Testverein.",
+      "prompt": "Prüfe „Comvenio: Turniere – turnier tournament list show create update delete anonymize“ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",
@@ -6711,6 +6711,21 @@
     {
       "tool_name": "cv_turnier_15_matches",
       "prompt": "Prüfe „Comvenio: Turniere – turnier matches list groups set confirm patch“ mit synthetischen Daten im ausgewählten Testverein.",
+      "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
+      "required_surfaces": [
+        "web",
+        "mobile"
+      ],
+      "verifies": [
+        "schema",
+        "security_schemes",
+        "annotations",
+        "rbac_recheck"
+      ]
+    },
+    {
+      "tool_name": "cv_turnier_16_view",
+      "prompt": "Prüfe „Comvenio: Turniere – turnier view tournament ticker series resolve“ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",

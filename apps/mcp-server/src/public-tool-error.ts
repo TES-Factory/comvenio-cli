@@ -148,6 +148,8 @@ const V2_INTEGER_FIELDS: ReadonlySet<string> = new Set([
   "round", "open_games", "round_count", "done", "planned", "games_per_match", "wins", "min_points", "max_points",
   "needed", "have", "need", "start_no", "partie_no", "current", "missing", "unknown", "byes", "table_no",
   "set_no", "match_no", "expected", "given", "minimum", "rounds",
+  // turnier-ansicht v1: the current version of a series
+  "version",
 ]);
 const V2_WORDS: Readonly<Record<string, ReadonlySet<string>>> = {
   t2_status: new Set(["draft", "open", "running", "finished", "cancelled"]),
@@ -164,7 +166,11 @@ const V2_WORDS: Readonly<Record<string, ReadonlySet<string>>> = {
     "size", "advance",
     // turnier-rahmen v3
     "gender", "members",
+    // turnier-ansicht v1
+    "visibility", "appearance", "names_retention", "slug", "title", "description", "version", "video", "public_names",
   ]),
+  // turnier-ansicht v1: anonymize_not_available names the sport
+  sport: new Set(["watten", "tennis", "football"]),
   // tennis-core v1 (rules.validate_result) and watten-result-entry v1 (dispute)
   reason: new Set([
     "games", "tiebreak", "set_score", "tiebreak_missing", "tiebreak_score", "tiebreak_not_allowed", "match_tiebreak_required",
@@ -278,6 +284,28 @@ const V2_SENTENCES: Readonly<Record<string, (x: V2Extras) => string | null>> = {
   preset_unknown: () => "Unbekannte Voreinstellung; erlaubt: preiswatten, preiswatten_11, watten_abend_6.",
   preset_required: () => "Ein Turnier entsteht immer aus einer Vorlage (preset); die Vorlagen zeigt cai.turnier.01.presets.",
   sport_not_supported: () => "Diese Sportart gibt es im neuen Turnierkern noch nicht (zurzeit: watten).",
+  // turnier-ansicht v1
+  slug_taken: () => "Dieser Kurzname ist schon vergeben (auch ein früherer Name bleibt zwei Jahre reserviert); bitte einen anderen wählen.",
+  names_not_informed: () => "Namen erscheinen erst, wenn alle Eingetragenen informiert sind: beim Umschalten names_informed: true, beim Eintragen oder Umbenennen informed: true mitsenden.",
+  tournament_anonymized: () => "Das Turnier ist anonymisiert: Namen eintragen, Namen anzeigen und Zurücksetzen gehen nicht mehr.",
+  confirm_mismatch: () => "Zur Sicherheit muss confirm_title genau dem Titel des Turniers entsprechen.",
+  anonymize_not_available: () => "Anonymisieren gibt es zurzeit nur für Watten-Turniere.",
+  version_conflict: (x) => `Die Serie wurde inzwischen geändert${x.version ? ` (aktuelle Fassung ${x.version})` : ""}; bitte neu laden und mit der aktuellen version senden.`,
+  not_found: () => "Nicht gefunden – oder für diese Anmeldung nicht sichtbar.",
+  series_invalid: (x) => ({
+    visibility: "Sichtbarkeit (visibility): admins, members oder public.",
+    appearance: "Gestaltung (appearance): club oder sport.",
+    names_retention: "Namensfristen (names_retention): winners und others in Jahren von 0 bis 20, oder null für unbegrenzt.",
+    slug: "Kurzname (slug): 3 bis 40 Zeichen aus a–z, 0–9 und Bindestrich, nicht am Rand; admin, api, neu, new, t, id und public sind gesperrt.",
+    title: "Der Titel braucht 1 bis 200 Zeichen.", description: "Die Beschreibung darf höchstens 2000 Zeichen haben.",
+    version: "Die aktuelle Fassung (version) der Serie fehlt; sie steht in cai.turnier.02.series (show).",
+  } as Record<string, string>)[x.t2_reason ?? ""] ?? "Die Einstellungen der Serie sind ungültig.",
+  tournament_invalid: (x) => ({
+    visibility: "Sichtbarkeit (visibility): admins, members oder public.",
+    public_names: "Namen (public_names): start_no oder names.",
+    slug: "Kurzname (slug): 3 bis 40 Zeichen aus a–z, 0–9 und Bindestrich, nicht am Rand; admin, api, neu, new, t, id und public sind gesperrt.",
+    video: "Video: provider youtube oder vimeo und die Kennung des Videos (6 bis 20 Zeichen), keine Adresse.",
+  } as Record<string, string>)[x.t2_reason ?? ""] ?? "Die Einstellungen des Turniers sind ungültig.",
   format_not_supported: () => "Dieses Format gibt es im neuen Turnierkern noch nicht (zurzeit: rounds).",
   club_id_missing: () => "Ein freier Punktezettel braucht den Verein.",
   draw_mode_manual: () => "Bei manueller Auslosung trägt die Leitung die Paarungen ein (pairings).",

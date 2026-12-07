@@ -1,0 +1,166 @@
+---
+id: turnier-ansicht
+kategorie: thema
+domaenen: [tournament]
+stichwoerter: [turnier, ansicht, öffentlich, sichtbarkeit, kurzadresse, ticker, chronik, serie, namen, datenschutz, anonymisieren, video]
+---
+
+# Turnier-Ansicht (Sichtbarkeit, Namen, Kurzadresse, Ticker)
+
+## Wozu
+
+Ein Verein zeigt seine Turniere und Serien nach außen: im Verein, für alle oder nur für die
+Leitung. Die Ansicht zeigt Tische, Rangliste, Ticker, die Chronik einer Serie mit Titeln und
+Rekorden. Wer wie genannt wird, stellt der Verein ein: Standard ist die Startnummer („Paar 7“),
+Namen erscheinen erst nach bewusstem Einschalten. Jede Person kann ihrem Namen jederzeit
+widersprechen, auch rückwirkend.
+
+## Voraussetzungen und Rechte
+
+- Anmeldung mit `comvenio login`. Lesen der Ansicht mit `event.read`, Einstellen mit `event.write`.
+- Einstellen dürfen Vereinsrollen mit dem Recht, Turniere zu verwalten.
+- Die Ansicht selbst liest jede angemeldete Person; was sie sieht, hängt von ihrer Stufe ab:
+  Leitung, Vereinsmitglied (Leserecht im Verein oder Spielende des Turniers) oder öffentlich.
+
+## Abläufe
+
+### Serie einstellen
+
+1. Aktuelle Fassung lesen: `cai.turnier.02.series` mit `operation: show` (Feld `version`).
+2. Ändern mit `operation: update`, `version` und `changes`:
+   - `visibility`: `admins`, `members` oder `public`;
+   - `names_retention`: wie lange Namen nach dem Turnierende erscheinen, getrennt für die Sieger
+     (`winners`, Platz 1–3) und den Rest (`others`), in Jahren von 0 bis 20, `null` für unbegrenzt;
+   - `appearance`: `club` (Vereinsfarben) oder `sport` (Atmosphäre der Sportart);
+   - `slug`: Kurzname für die Kurzadresse, etwa `preiswatten`.
+
+### Turnier zeigen und Namen einschalten
+
+1. `cai.turnier.03.tournament`, `operation: update`, `changes.visibility` auf `members` oder
+   `public`. Damit bekommt das Turnier in seiner Serie einen dauerhaften Pfad wie `2026`.
+2. Namen zeigen: `changes.public_names: names` zusammen mit `names_informed: true`. Damit bestätigt
+   die Leitung, dass alle Eingetragenen informiert sind. Bei Turnieren mit Minderjährigen bleiben
+   die Startnummern.
+3. Werden danach weitere Einträge angelegt oder umbenannt, gehört `informed: true` dazu
+   (`cai.turnier.04.entries`).
+4. Video: `changes.video` mit `provider` (`youtube` oder `vimeo`) und der Kennung des Videos.
+   Die Seite lädt das Video erst nach einem Klick.
+
+### Widerspruch und Anonymisieren
+
+- Eigener Widerspruch: `cai.turnier.11.registration`, `operation: hide_name`, `hide: true`. Er gilt
+  für alle eigenen Einträge im Turnier; der Partner kann ihn nicht aufheben.
+- Für Personen ohne Konto: die Leitung mit `cai.turnier.04.entries`, `update`,
+  `changes.hidden_by_manager: true`.
+- Anonymisieren eines beendeten oder abgesagten Watten-Turniers: `cai.turnier.03.tournament`,
+  `operation: anonymize`, `confirm_title` mit dem genauen Titel. Das lässt sich nicht rückgängig
+  machen. Welche Turniere dafür fällig sind, zeigt `cai.turnier.02.series`, `show`, im Feld
+  `anonymize_due`.
+
+### Ansicht lesen
+
+`cai.turnier.16.view` mit `tournament`, `ticker` (`after`, `limit`), `series` oder `resolve`
+(`slug`, optional `edition`).
+
+## Beispiele
+
+```bash
+comvenio action call cai.turnier.02.series --input '{"operation":"update","series_id":"<series-id>","version":3,"changes":{"visibility":"public","slug":"preiswatten","names_retention":{"winners":null,"others":2}}}'
+comvenio action call cai.turnier.03.tournament --input '{"operation":"update","tournament_id":"<tournament-id>","changes":{"visibility":"public","public_names":"names","names_informed":true}}'
+comvenio action call cai.turnier.16.view --input '{"operation":"resolve","slug":"preiswatten","edition":"2026"}'
+```
+
+## Begriffe und Zusammenhänge
+
+- **Stufe:** `admins` (nur Leitung), `members` (Verein und Spielende), `public` (alle).
+- **Bezeichnung:** In der Ansicht heißt ein Eintrag nach seinem Namen oder „Paar 7“; Mitglieder,
+  Kontaktdaten und Schreiber am Tisch erscheinen nie.
+- **Ausgabenpfad:** `2026`, bei zwei Ausgaben im Jahr `2026-2`; er ändert sich nicht mehr.
+- **Ticker:** Ereignisse wie „Runde ausgelost“, „Partie gewonnen“, „Spiel bestätigt“; Regelverstöße
+  nur mit Startnummern. 30 Tage nach dem Turnierende ist er leer.
+
+## Häufige Fragen
+
+**Warum steht in der Ansicht „Paar 7“ statt der Namen?**
+Namen sind aus, bis die Leitung sie einschaltet, oder ein Mitglied des Paars hat widersprochen,
+oder die Frist für Namen ist abgelaufen.
+
+**Kann ich einen alten Kurznamen wieder vergeben?**
+Ein geänderter Kurzname bleibt zwei Jahre als Verweis auf das alte Ziel reserviert, damit verteilte
+QR-Codes weiter funktionieren.
+
+**Was bleibt nach dem Anonymisieren?**
+Ergebnisse, Ränge und Ticker ohne Namen. Namen, Mitglieder und Verknüpfungen zu Personen sind
+entfernt; das Turnier lässt sich danach nicht mehr zurücksetzen.
+
+## So geht's in der Web-App
+
+<!-- gen:docs web-app -->
+
+Web-App-Führung folgt, sobald UI-Spezifikationen mit Code-Ankern vorliegen.
+
+<!-- /gen:docs web-app -->
+
+## Befehle und Actions
+
+<!-- gen:docs befehle -->
+
+**tournament**
+
+- `cai.tournament.01.series_list` — list (lesen) · Scopes: `event.read`
+- `cai.tournament.02.series_show` — show (lesen) · Scopes: `event.read`
+- `cai.tournament.03.series_create` — create (ändern) · Scopes: `event.write`
+- `cai.tournament.04.series_update` — update (ändern) · Scopes: `event.write`
+- `cai.tournament.05.series_delete` — delete (ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.tournament.06.execution_create` — create (ändern) · Scopes: `event.write`
+- `cai.tournament.07.execution_link` — link (ändern) · Scopes: `event.write`
+- `cai.tournament.08.list` — list (lesen) · Scopes: `event.read`
+- `cai.tournament.09.show` — show (lesen) · Scopes: `event.read`
+- `cai.tournament.10.update` — update (ändern) · Scopes: `event.write`
+- `cai.tournament.11.delete` — delete (ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.tournament.12.status` — set (ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.tournament.13.participants` — list (lesen) · Scopes: `event.read`
+- `cai.tournament.14.mannschaft` — create (ändern) · Scopes: `event.write`
+- `cai.tournament.15.participant` — create (ändern) · Scopes: `event.write`
+- `cai.tournament.16.participant_withdraw` — withdraw (ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.tournament.17.participant_reinstate` — reinstate (ändern) · Scopes: `event.write`
+- `cai.tournament.18.participant_remove` — remove (ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.tournament.19.start` — start (ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.tournament.20.matches` — list (lesen) · Scopes: `event.read`
+- `cai.tournament.21.matches_clear` — clear (ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.tournament.22.reset` — reset (ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.tournament.23.redraw` — redraw (ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.tournament.24.standings` — show (lesen) · Scopes: `event.read`
+- `cai.tournament.25.preview` — export (ändern mit Bestätigung) · Scopes: `event.read`, `files.export`
+- `cai.tournament.26.draw` — create (ändern) · Scopes: `event.write`
+- `cai.tournament.27.draw_confirm` — confirm (ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.tournament.28.schedule_generate` — generate (ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.tournament.29.match_schedule` — set (ändern) · Scopes: `event.write`
+- `cai.tournament.30.match_delete` — delete (ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.tournament.31.match_result` — set (ändern) · Scopes: `event.write`
+- `cai.tournament.32.deadline` — show, set_deadline, set_policy (lesen, ändern) · Scopes: `event.read`, `event.write`
+- `cai.turnier.01.presets` — list (lesen) · Scopes: `event.read`
+- `cai.turnier.02.series` — list, show, create, update (lesen, ändern) · Scopes: `event.read`, `event.write`
+- `cai.turnier.03.tournament` — list, show, create, update, delete, anonymize (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
+- `cai.turnier.04.entries` — add, update, withdraw, reinstate (ändern, ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.turnier.05.control` — open, draft, start, next_round, finish, cancel, reset (ändern, ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.turnier.06.pairings` — set (ändern) · Scopes: `event.write`
+- `cai.turnier.07.games` — list (lesen) · Scopes: `event.read`
+- `cai.turnier.08.result` — set, confirm, table_set, table_confirm, claim, release, table_claim, table_release (ändern) · Scopes: `event.write`
+- `cai.turnier.09.evaluate` — standings, summary (lesen) · Scopes: `event.read`
+- `cai.turnier.10.scoresheet` — create, show, entry, list (ändern, lesen) · Scopes: `event.write`, `event.read`
+- `cai.turnier.11.registration` — status, configure, list, pair, remove_solo, register, mine, invite, accept, withdraw, hide_name, invitations_create, invitations_list, invitation_revoke (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
+- `cai.turnier.12.play` — games, standings, claim, release, set, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute (lesen, ändern) · Scopes: `event.read`, `event.write`
+- `cai.turnier.13.competitions` — list, create, update, delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
+- `cai.turnier.14.tennis_draw` — seeds_list, seeds_set, byes_set, groups_set, bracket (lesen, ändern) · Scopes: `event.read`, `event.write`
+- `cai.turnier.15.matches` — list, groups, set, confirm, patch (lesen, ändern) · Scopes: `event.read`, `event.write`
+- `cai.turnier.16.view` — tournament, ticker, series, resolve (lesen) · Scopes: `event.read`
+<!-- /gen:docs -->
+
+## Fehler
+
+- `CONFLICT`: etwa „Dieser Kurzname ist schon vergeben …“ oder „Namen erscheinen erst, wenn alle
+  Eingetragenen informiert sind …“. Siehe `comvenio help fehler CONFLICT`.
+- `VALIDATION_FAILED`: eine Einstellung passt nicht, etwa die Sichtbarkeit oder das Video. Siehe
+  `comvenio help fehler VALIDATION_FAILED`.
+- `NOT_FOUND`: Die Ansicht gibt es nicht oder sie ist für diese Anmeldung nicht sichtbar.
