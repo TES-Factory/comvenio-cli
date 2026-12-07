@@ -20,7 +20,7 @@ import { createRuntimeAccessPolicy, createRuntimeServer } from "../src/runtime-t
 import { InMemoryDomainStateStore } from "../src/domain-state-store.ts";
 import { registerFinanceCommands } from "../../../src/commands/finance.ts";
 import { resetMachineTokenCache } from "../../../src/auth.ts";
-import { formatCliError, toPublicError } from "../../../src/errors.ts";
+import { reportCliError } from "../../../src/cli-error-report.ts";
 
 const clubId = "0ec34e70-999a-47c4-a1b1-bdb293110fa5";
 const subjectId = "d7777777-7777-4777-8777-777777777777";
@@ -174,7 +174,11 @@ describe("comvenio finance run payment-date-probe report against a test service 
     }
   });
 
-  /** The registered command as `comvenio …` runs it; errors rendered as main() in src/index.ts does. */
+  /**
+   * The registered command as `comvenio …` runs it. A failure goes through reportCliError, the
+   * report main() in src/index.ts writes to stderr; the test reads what it really wrote
+   * (Gegenlesen efd5601).
+   */
   async function comvenio(...args: string[]): Promise<{ stdout: string; stderr: string; failed: boolean }> {
     const cli = cac("comvenio");
     registerFinanceCommands(cli);
@@ -187,8 +191,9 @@ describe("comvenio finance run payment-date-probe report against a test service 
       await cli.runMatchedCommand();
       return { stdout: printed.join("\n"), stderr: "", failed: false };
     } catch (error) {
-      const rendered = toPublicError(error, { lang: "de", granted_scopes: [], machine_grant: true });
-      return { stdout: printed.join("\n"), stderr: `\n${formatCliError(rendered)}\n`, failed: true };
+      const written: string[] = [];
+      reportCliError(error, args, { ...process.env, LANG: "de_DE.UTF-8" }, (text) => { written.push(text); });
+      return { stdout: printed.join("\n"), stderr: written.join("\n"), failed: true };
     } finally {
       console.log = originalLog;
     }
