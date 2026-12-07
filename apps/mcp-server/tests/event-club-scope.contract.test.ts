@@ -160,6 +160,13 @@ describe("an event the person may not read is left to a guarding event-service",
     }
   }
 
+  test("a write to another service (menu assignment, supply) keeps the refusal despite the mark", async () => {
+    const { fake, requests } = refusingRead("PERMISSION_DENIED", true);
+    const actionId = "cai.event.28.menu_list_assign_unassign";
+    await expect(executeK8Operation(actionId as Args[0], "assign", inputFor(actionId, "assign", { event_id: event, event_area_id: event, menu_id: event }), { club_id: club, request_id: "synthetic" } as Args[3], fake)).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    expect(requests.filter((request) => request.method !== "GET")).toEqual([]);
+  });
+
   test("another failure of the read still stops the write, mark or not", async () => {
     const { fake, requests } = refusingRead("UPSTREAM_UNAVAILABLE", true);
     await expect(executeK8Operation("cai.event.04.update" as Args[0], "update", inputFor("cai.event.04.update", "update", { event_id: event, changes: { title: "x" } }), { club_id: club, request_id: "synthetic" } as Args[3], fake)).rejects.toMatchObject({ code: "UPSTREAM_UNAVAILABLE" });
