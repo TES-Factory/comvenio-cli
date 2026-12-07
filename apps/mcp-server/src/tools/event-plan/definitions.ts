@@ -159,9 +159,34 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
   // Contracts event-festival-guest-clubs v1 § 7/§ 10.13, event-festival-public-sections v1 and
   // event-festival-checklist v1 § 5 (accepted by Tom 2026-12-06). Invitations send a mail to
   // external clubs, so invite and resend need a confirmation; cancel is final.
-  "cai.event.29.guest_club_list_invite_resend_update_cancel_respond": action({ action_id: "cai.event.29.guest_club_list_invite_resend_update_cancel_respond", domain: "event", source_action: "guest-club list|mine|invite|resend|update|cancel|respond", operations: [read("list", "/events/{event_id}/guest-clubs"), op({ name: "invite", risk: "critical_write", effect: "third_party", routes: [route("POST", "event", "/events/{event_id}/guest-clubs")] }), op({ name: "resend", risk: "critical_write", effect: "third_party", routes: [route("POST", "event", "/events/{event_id}/guest-clubs/{guest_club_id}/resend")] }), op({ name: "update", risk: "reversible_write", routes: [route("GET", "event", "/events/{event_id}/guest-clubs", "preflight"), route("PATCH", "event", "/events/{event_id}/guest-clubs/{guest_club_id}")] }), write("cancel", "DELETE", "/events/{event_id}/guest-clubs/{guest_club_id}", "critical_write"), op({ name: "respond", risk: "reversible_write", routes: [route("GET", "event", "/events/{event_id}/guest-clubs/mine", "preflight"), route("POST", "event", "/events/{event_id}/guest-clubs/{guest_club_id}/respond")] }), op({ name: "mine", scopes: EVENT_READ, permissions: policy(["manage_events"]), routes: [route("GET", "event", "/events/{event_id}/guest-clubs/mine")] })] }),
+  "cai.event.29.guest_club_list_invite_resend_update_cancel_respond": action({ action_id: "cai.event.29.guest_club_list_invite_resend_update_cancel_respond", domain: "event", source_action: "guest-club list|mine|invite|resend|update|cancel|respond", operations: [read("list", "/events/{event_id}/guest-clubs"), op({ name: "invite", risk: "critical_write", effect: "third_party", routes: [route("POST", "event", "/events/{event_id}/guest-clubs")] }), op({ name: "resend", risk: "critical_write", effect: "third_party", routes: [route("POST", "event", "/events/{event_id}/guest-clubs/{guest_club_id}/resend")] }), op({ name: "update", risk: "reversible_write", routes: [route("GET", "event", "/events/{event_id}/guest-clubs", "preflight"), route("PATCH", "event", "/events/{event_id}/guest-clubs/{guest_club_id}")] }), write("cancel", "DELETE", "/events/{event_id}/guest-clubs/{guest_club_id}", "critical_write"), op({ name: "respond", risk: "reversible_write", routes: [route("GET", "event", "/events/{event_id}/guest-clubs/mine", "preflight"), route("POST", "event", "/events/{event_id}/guest-clubs/{guest_club_id}/respond")] }), op({ name: "mine", scopes: EVENT_READ, permissions: policy(["manage_events"]), routes: [route("GET", "event", "/events/{event_id}/guest-clubs/mine")] }), op({ name: "withdraw", risk: "reversible_write", routes: [route("GET", "event", "/events/{event_id}/guest-clubs/mine", "preflight"), route("POST", "event", "/events/{event_id}/guest-clubs/{guest_club_id}/consent")] })] }),
   "cai.event.30.parade_get_set_export": action({ action_id: "cai.event.30.parade_get_set_export", domain: "event", source_action: "parade get|set|export", operations: [read("get", "/events/{event_id}/parade"), write("set", "PUT", "/events/{event_id}/parade", "critical_write"), read("export", "/events/{event_id}/parade/export")] }),
   "cai.event.31.festival_kinds_profile_template_apply": action({ action_id: "cai.event.31.festival_kinds_profile_template_apply", domain: "event", source_action: "festival kinds|profile|profile-set|template-apply", operations: [read("kinds", "/festival-kinds"), read("profile", "/events/{event_id}/festival-profile"), op({ name: "profile_set", risk: "critical_write", effect: "comvenio_public", routes: [route("PUT", "event", "/events/{event_id}/festival-profile")] }), write("template_apply", "POST", "/events/{event_id}/festival-template/apply", "critical_write")] }),
+
+  // Festival catering, stage A (contracts event-festival-catering v1 § 7, § 10.15, § 10.22 and v2,
+  // accepted by Tom 2026-12-07). Replacing the catalogue or the own groups and assigning tables
+  // need a confirmation; every confirmed operation declares GET /events/{event_id} as preflight
+  // (lesson of simulation S3). The guest club's own meal report is confirmed too: its preview
+  // shows the privacy statement at the meal note (catering v2 § 1.2) before anything is sent.
+  "cai.event.32.meal_get_set_orders_summary_export_order": action({ action_id: "cai.event.32.meal_get_set_orders_summary_export_order", domain: "event", source_action: "meal get|set|orders|summary|export|order|host-order", operations: [
+    read("get", "/events/{event_id}/meals"),
+    op({ name: "set", risk: "critical_write", routes: [route("GET", "event", "/events/{event_id}", "preflight"), route("PUT", "event", "/events/{event_id}/meals")] }),
+    read("orders", "/events/{event_id}/meals/orders"),
+    read("summary", "/events/{event_id}/meals/summary"),
+    read("export", "/events/{event_id}/meals/{meal_id}/export"),
+    op({ name: "order", risk: "critical_write", routes: [route("GET", "event", "/events/{event_id}/guest-clubs/mine", "preflight"), route("POST", "event", "/events/{event_id}/guest-clubs/{guest_club_id}/meal-orders")] }),
+    op({ name: "host_order", risk: "reversible_write", routes: [route("GET", "event", "/events/{event_id}", "preflight"), route("GET", "event", "/events/{event_id}/meals/orders", "preflight"), route("PUT", "event", "/events/{event_id}/guest-clubs/{guest_club_id}/meal-orders")] }),
+  ] }),
+  "cai.event.33.own_group_get_set": action({ action_id: "cai.event.33.own_group_get_set", domain: "event", source_action: "own-group get|set", operations: [
+    read("get", "/events/{event_id}/own-groups"),
+    // A group with public_on_map shows its name on the public seating plan (catering v1 § 12.5).
+    op({ name: "set", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", "/events/{event_id}", "preflight"), route("PUT", "event", "/events/{event_id}/own-groups")] }),
+  ] }),
+  // event_id is the festival day (catering v1 § 10.22), so the preflight reads the day.
+  "cai.event.34.table_suggest_confirm": action({ action_id: "cai.event.34.table_suggest_confirm", domain: "event", source_action: "table suggest|confirm", operations: [
+    read("suggest", "/events/{event_id}/table-suggestion"),
+    op({ name: "confirm", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", "/events/{event_id}", "preflight"), route("POST", "event", "/events/{event_id}/table-suggestion/confirm")] }),
+  ] }),
 
   "cai.plan.01.list": action({ action_id: "cai.plan.01.list", domain: "plan", source_action: "list", operations: [read("list", "/events/{event_id}/map-plans")] }),
   "cai.plan.02.show": action({ action_id: "cai.plan.02.show", domain: "plan", source_action: "show", operations: [read("show", "/events/map-plans/{plan_id}/map")] }),

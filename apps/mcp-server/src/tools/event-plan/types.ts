@@ -35,6 +35,9 @@ export const K8_EVENT_ACTION_IDS = [
   "cai.event.29.guest_club_list_invite_resend_update_cancel_respond",
   "cai.event.30.parade_get_set_export",
   "cai.event.31.festival_kinds_profile_template_apply",
+  "cai.event.32.meal_get_set_orders_summary_export_order",
+  "cai.event.33.own_group_get_set",
+  "cai.event.34.table_suggest_confirm",
 ] as const;
 
 export const K8_PLAN_ACTION_IDS = [

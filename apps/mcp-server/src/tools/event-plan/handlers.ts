@@ -30,7 +30,7 @@ interface RouteSpec {
   /** Wraps the answer as { [key]: answer, version: ETag } so a later write can send it back. */
   versioned?: string;
   /** The answer is a CSV file, not JSON: returned as text without the UTF-8 BOM. */
-  csv?: { filename: string };
+  csv?: { filename: string | ((input: JsonObject) => string) };
 }
 
 function record(value: JsonValue): JsonObject {
@@ -111,6 +111,45 @@ function refusal(context: RequestContext, code: "CONFLICT" | "NOT_FOUND" | "VALI
 function optionalString(input: JsonObject, key: string): string | undefined {
   const value = input[key];
   return typeof value === "string" && value !== "" ? value : undefined;
+}
+
+/**
+ * The festival (or festival day) must belong to the selected club: the service checks only the
+ * person's rights, which may also cover another club (codex 2026-12-07, finding 2).
+ */
+async function festivalOfClub(input: JsonObject, client: ComvenioApiClient, context: RequestContext): Promise<JsonObject> {
+  const fest = asObject(await client.request<JsonValue>({ method: "GET", service: "event", path: `/events/${encodeURIComponent(string(input, "event_id"))}`, context }));
+  if (!sameId(fest.club_id, input.club_id)) {
+    throw refusal(context, "VALIDATION_FAILED", "festival_not_in_club", "Das Fest gehört nicht zum gewählten Verein.");
+  }
+  return input;
+}
+
+/**
+ * The guest club's own row (v2 § 2): read with mine?club_id and bound to the selected club. A
+ * service that names no invited_club_id is refused: rows of another club the person also manages
+ * would pass otherwise (codex 2026-12-07, finding 1).
+ */
+async function ownGuestClubRow(input: JsonObject, client: ComvenioApiClient, context: RequestContext): Promise<JsonObject> {
+  const rows = await client.request<JsonValue>({
+    method: "GET", service: "event", context,
+    path: `/events/${encodeURIComponent(string(input, "event_id"))}/guest-clubs/mine`,
+    query: { club_id: string(input, "club_id") },
+  });
+  const row = Array.isArray(rows) ? rows.map(asObject).find((item) => sameId(item.id, input.guest_club_id)) : undefined;
+  if (!row || typeof row.invited_club_id !== "string" || !sameId(row.invited_club_id, input.club_id)) {
+    throw refusal(context, "NOT_FOUND", "festival_guest_club_not_in_club", "Diese Einladung gehört nicht zum gewählten Verein.");
+  }
+  return row;
+}
+
+/** The guest club's own row as the guest club may see it: contacts masked, the host's notice whole. */
+function selfView(value: JsonValue): JsonObject {
+  const row = asObject(value);
+  return {
+    ...record(redactEventPlanValue(row)),
+    ...(row.privacy_notice !== undefined ? { privacy_notice: row.privacy_notice } : {}),
+  };
 }
 
 const key = (actionId: K8ActionId, operation: string) => `${actionId}:${operation}`;
@@ -484,6 +523,121 @@ simple(guestClub, "respond", "POST", guestClubPath("/respond"), {
   },
 });
 
+// Withdrawal of the public consent and/or of the name on the seating plan (catering v1 § 12.1,
+// § 12.8 B3; guest-clubs v3 § 1): only switches off, without If-Match, bound to the selected club.
+simple(guestClub, "withdraw", "POST", guestClubPath("/consent"), {
+  prepare: async (input, client, context) => {
+    await ownGuestClubRow(input, client, context);
+    return input;
+  },
+  body: (i) => ({
+    ...(i.public_consent === false ? { public_consent: false } : {}),
+    ...(i.table_public === false ? { table_public: false } : {}),
+  }),
+  response: (_value, input) => ({
+    withdrawn: true,
+    public_consent: input.public_consent === false ? false : null,
+    table_public: input.table_public === false ? false : null,
+  }),
+});
+
+// Festival catering, stage A (contracts event-festival-catering v1 § 2, § 10–12 and v2).
+const meals = "cai.event.32.meal_get_set_orders_summary_export_order" as const;
+const ownGroups = "cai.event.33.own_group_get_set" as const;
+const tables = "cai.event.34.table_suggest_confirm" as const;
+const ifMatchGiven = (i: JsonObject) => quotedVersion(string(i, "version"));
+const versionOrRead = (i: JsonObject) => {
+  const version = optionalString(i, "version") ?? optionalString(i, "read_version");
+  return version ? quotedVersion(version) : undefined;
+};
+const writeBasis = (input: JsonObject) => {
+  const basis = optionalString(input, "version") ? "given_version" : "current_state";
+  return { write_basis: basis, write_hint: WRITE_HINTS[basis] };
+};
+const mealReportBody = (i: JsonObject): JsonValue => ({
+  catalog_version: string(i, "catalog_version"),
+  meals: i.meals ?? [],
+  ...(i.meal_note !== undefined ? { meal_note: i.meal_note } : {}),
+});
+
+simple(meals, "get", "GET", by("/events/", "event_id", "/meals"));
+// Replaces the whole catalogue with the version read (If-Match is mandatory, § 2); a dish with
+// orders cannot be removed or renamed (409 of the service, § 10.12).
+simple(meals, "set", "PUT", by("/events/", "event_id", "/meals"), {
+  prepare: festivalOfClub,
+  body: (i) => ({ meals: i.meals ?? [] }),
+  if_match: ifMatchGiven,
+});
+simple(meals, "orders", "GET", by("/events/", "event_id", "/meals/orders"));
+simple(meals, "summary", "GET", by("/events/", "event_id", "/meals/summary"));
+// The kitchen list carries sums per dish; the serving list group, arrival, dish and count, never
+// the meal note (§ 10.20).
+simple(meals, "export", "GET", (i) => `/events/${encodeURIComponent(string(i, "event_id"))}/meals/${encodeURIComponent(string(i, "meal_id"))}/export`, {
+  query: (i) => ({ audience: string(i, "audience") }),
+  csv: { filename: (i) => `essen-${string(i, "audience") === "serving" ? "ausgabe" : "kueche"}.csv` },
+});
+// The guest club's own report (§ 10.13): its own row (mine) gives the row version; the catalogue
+// version comes only from the caller (the one it showed).
+simple(meals, "order", "POST", guestClubPath("/meal-orders"), {
+  prepare: async (input, client, context) => {
+    const row = await ownGuestClubRow(input, client, context);
+    const version = optionalString(row, "version");
+    return { ...input, ...(version ? { read_version: version } : {}) };
+  },
+  body: mealReportBody,
+  if_match: versionOrRead,
+  response: (value, input) => ({ ...selfView(value), ...writeBasis(input) }),
+});
+// Report by phone through the host, also after the deadline (§ 10.15): the festival must be the
+// selected club's, the guest club's version comes from meals orders unless the caller gives one.
+simple(meals, "host_order", "PUT", guestClubPath("/meal-orders"), {
+  prepare: async (input, client, context) => {
+    await festivalOfClub(input, client, context);
+    const orders = asObject(await client.request<JsonValue>({ method: "GET", service: "event", path: `/events/${encodeURIComponent(string(input, "event_id"))}/meals/orders`, context }));
+    const parties = Array.isArray(orders.guest_clubs) ? orders.guest_clubs.map(asObject) : [];
+    const party = parties.find((item) => sameId(item.guest_club_id, input.guest_club_id));
+    if (!party) throw refusal(context, "NOT_FOUND", "festival_guest_club_missing", "Den Gastverein gibt es bei diesem Fest nicht.");
+    const version = optionalString(party, "version");
+    return { ...input, ...(version ? { read_version: version } : {}) };
+  },
+  body: mealReportBody,
+  if_match: versionOrRead,
+  response: (value, input) => ({ ...record(redactEventPlanValue(value)), ...writeBasis(input) }),
+});
+
+simple(ownGroups, "get", "GET", by("/events/", "event_id", "/own-groups"));
+simple(ownGroups, "set", "PUT", by("/events/", "event_id", "/own-groups"), {
+  prepare: festivalOfClub,
+  body: (i) => ({ groups: i.groups ?? [], release_tables: i.release_tables === true }),
+  if_match: ifMatchGiven,
+});
+
+const TABLE_ISSUES = new Set(["capacity", "registration_missing", "club_missing", "user_missing", "unknown_type"]);
+// event_id is the festival day (§ 10.22). inconsistent_tables[].reason is a fixed code of the
+// service; it passes as code, an unknown one as other, never as free text.
+simple(tables, "suggest", "GET", by("/events/", "event_id", "/table-suggestion"), {
+  query: (i) => ({ plan_id: string(i, "plan_id") }),
+  response: (value) => {
+    const answer = record(redactEventPlanValue(value));
+    const issues = Array.isArray(answer.inconsistent_tables) ? answer.inconsistent_tables.map(asObject) : [];
+    return {
+      ...answer,
+      inconsistent_tables: issues.map((item) => ({
+        id: item.id ?? null,
+        number: typeof item.number === "number" ? item.number : null,
+        code: typeof item.reason === "string" && TABLE_ISSUES.has(item.reason) ? item.reason : "other",
+      })),
+    };
+  },
+});
+// The suggestion's version is mandatory: the assignment is written only onto the situation the
+// caller saw (412 otherwise, § 10.9), all tables or none.
+simple(tables, "confirm", "POST", by("/events/", "event_id", "/table-suggestion/confirm"), {
+  prepare: festivalOfClub,
+  body: (i) => ({ plan_id: string(i, "plan_id"), assignments: i.assignments ?? [] }),
+  if_match: ifMatchGiven,
+});
+
 const parade = "cai.event.30.parade_get_set_export" as const;
 simple(parade, "get", "GET", by("/events/", "event_id", "/parade"), { versioned: "groups" });
 simple(parade, "set", "PUT", by("/events/", "event_id", "/parade"), {
@@ -507,13 +661,7 @@ simple(festival, "profile", "GET", by("/events/", "event_id", "/festival-profile
 simple(festival, "profile_set", "PUT", by("/events/", "event_id", "/festival-profile"), {
   // The festival must belong to the selected club: the service only checks the person's rights,
   // which may also cover another club (codex 2026-12-07, finding 2).
-  prepare: async (input, client, context) => {
-    const fest = asObject(await client.request<JsonValue>({ method: "GET", service: "event", path: `/events/${encodeURIComponent(string(input, "event_id"))}`, context }));
-    if (!sameId(fest.club_id, input.club_id)) {
-      throw refusal(context, "VALIDATION_FAILED", "festival_not_in_club", "Das Fest gehört nicht zum gewählten Verein.");
-    }
-    return input;
-  },
+  prepare: festivalOfClub,
   body: (i) => object(i, "profile"),
   if_match: (i) => {
     const version = optionalString(i, "version");
@@ -623,5 +771,6 @@ async function downloadCsv(spec: RouteSpec, input: JsonObject, context: RequestC
     ...(spec.query ? { query: spec.query(input) } : {}),
   });
   const text = new TextDecoder("utf-8").decode(file.bytes).replace(/^\uFEFF/u, "");
-  return { filename: spec.csv!.filename, content_type: "text/csv", csv: text };
+  const filename = typeof spec.csv!.filename === "function" ? spec.csv!.filename(input) : spec.csv!.filename;
+  return { filename, content_type: "text/csv", csv: text };
 }
