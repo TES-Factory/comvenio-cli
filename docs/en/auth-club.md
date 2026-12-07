@@ -487,6 +487,12 @@ comvenio action call cai.profile.01.show --json
 - `cai.club.23.automation_resume` — automation-resume (change) · Scopes: `club.write`
 - `cai.club.24.automation_run` — automation-run (change with confirmation) · Scopes: `club.write`
 - `cai.club.25.automation_delete` — automation-delete (change with confirmation) · Scopes: `club.write`
+- `cai.club.26.friendship_list` — friendship-list (read) · Scopes: `club.read`
+- `cai.club.27.friendship_requests` — friendship-requests (read) · Scopes: `club.read`
+- `cai.club.28.friendship_check` — friendship-check (read) · Scopes: `club.read`
+- `cai.club.29.friendship_request` — friendship-request (change with confirmation) · Scopes: `club.write`
+- `cai.club.30.friendship_respond` — friendship-respond (change with confirmation) · Scopes: `club.write`
+- `cai.club.31.friendship_end` — friendship-end (change with confirmation) · Scopes: `club.write`
 
 **feedback**
 

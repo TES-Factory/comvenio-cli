@@ -70,6 +70,14 @@ const chronicleBackfillOutput = z.object({
   failed: z.number().int().nonnegative(),
   users: z.number().int().nonnegative(),
 }).strip();
+// Club friendships (club-service ClubFriendshipRead; contract club-friendships-cli v1 § 1, codex
+// finding 1): clubs and status only. The ids of the persons who asked or answered never leave the
+// connector; the request text only for those who manage the requests (manage_communities).
+const friendshipItem = z.object({
+  id: uuid, club_id: uuid, friend_club_id: uuid, status: z.enum(["PENDING", "ACCEPTED", "DECLINED"]),
+  responded_at: z.string().max(64).nullable().optional(), created_at: z.string().max(64),
+}).strip();
+const friendshipOutput = friendshipItem.extend({ message: z.string().max(5_000).nullable().optional() }).strip();
 // Test personas (auth-service /dev/personas, DEV only). The secret is the persona's own sign-in
 // for the CLI (COMVENIO_CLIENT_ID/SECRET); it is shown once and stored only as a hash.
 const personaItem = z.object({
@@ -1146,6 +1154,19 @@ export const K7_ACTION_SCHEMAS: Readonly<Record<K7ActionId, K7ActionSchemaContra
     z.object({ club_id: uuid, automation_id: uuid, expected_version: automationVersion }).strict(),
     deleted,
   ),
+  "cai.club.26.friendship_list": contract(clubContext, z.array(friendshipItem).max(2_000)),
+  "cai.club.27.friendship_requests": contract(clubContext, z.object({
+    incoming: z.array(friendshipOutput).max(2_000), sent: z.array(friendshipOutput).max(2_000),
+  }).strip()),
+  "cai.club.28.friendship_check": contract(z.object({ club_id: uuid, other_club_id: uuid }).strict(), z.object({
+    are_friends: z.boolean(), in_same_community: z.boolean(), can_interact: z.boolean(), friendship_id: uuid.nullable().optional(),
+  }).strip()),
+  "cai.club.29.friendship_request": contract(
+    z.object({ club_id: uuid, friend_club_id: uuid, message: z.string().trim().min(1).max(1_000).optional() }).strict(),
+    friendshipOutput,
+  ),
+  "cai.club.30.friendship_respond": contract(z.object({ club_id: uuid, friendship_id: uuid, accept: z.boolean() }).strict(), friendshipOutput),
+  "cai.club.31.friendship_end": contract(entityContext("friendship_id"), deleted),
   "cai.member.01.list": contract(z.object({ club_id: uuid, limit: z.number().int().min(1).max(100).default(50), offset: z.number().int().min(0).default(0) }).strict(), z.object({ items: z.array(memberListItem), limit: z.number().int(), offset: z.number().int(), total: z.number().int().nullable() }).strict()),
   "cai.member.02.show": contract(entityContext("member_id"), memberDetail),
   "cai.member.03.add": contract(z.object({ club_id: uuid, member: memberCreate }).strict(), memberListItem),
