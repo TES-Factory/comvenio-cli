@@ -75,7 +75,9 @@ const GUARDED: Record<string, readonly string[]> = {
 const CONTENT: Record<string, { fields: readonly string[]; why: string }> = {
   "cai.feedback.01.create": { fields: ["$.message"], why: "the person's own feedback text" },
   "cai.feedback.02.list": { fields: ["[].message"], why: "the person's own feedback texts" },
-  "cai.event.29.guest_club_list_invite_resend_update_cancel_respond": { fields: ["$.notes", "[].notes"], why: "notes of the guest club, entered by the festival club or the guest club itself" },
+  "cai.event.29.guest_club_list_invite_resend_update_cancel_respond": { fields: ["$.notes", "[].notes", ".preview.summary"], why: "notes of the guest club, entered by the festival club or the guest club itself, and the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
+  "cai.event.30.parade_get_set_export": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
+  "cai.event.31.festival_kinds_profile_template_apply": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
   "cai.member.07.family_list": { fields: ["[].notes"], why: "family notes entered by the club" },
   "cai.member.08.family_show": { fields: ["$.notes"], why: "family notes entered by the club" },
   "cai.member.09.family_add": { fields: ["$.notes"], why: "family notes entered by the club" },

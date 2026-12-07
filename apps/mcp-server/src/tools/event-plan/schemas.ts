@@ -165,12 +165,21 @@ const guestClubChanges = z.object({
   guest_id: uuid.optional(),
   ...guestFields,
 }).strict().refine((value) => Object.keys(value).length > 0, "Mindestens eine Änderung angeben.");
+const filled = (value: string | null | undefined) => typeof value === "string" && value.trim() !== "";
+// contact_informed (v2 § 11.4 c, § 12.2): only the caller can state it, so a festival-day contact
+// without it is refused here, before any call. The action never reads or derives it.
 const guestClubResponse = z.object({
   accept: z.boolean(),
   public_consent: z.boolean().optional(),
   response_message: z.string().max(2_000).optional(),
+  contact_informed: z.literal(true).optional(),
   ...guestFields,
-}).strict();
+}).strict().refine(
+  (value) => !(filled(value.contact_name) || filled(value.contact_phone)) || value.contact_informed === true,
+  { message: "Mit Ansprechpartner oder Telefon bitte contact_informed: true mitsenden (die Person ist über die Angaben informiert).", path: ["contact_informed"] },
+);
+// A row version as read (guest club, parade, festival profile); raw or quoted, both are accepted.
+const rowVersion = z.string().trim().min(1).max(200);
 const paradeGroup = z.object({
   id: uuid.optional(),
   position: z.number().int().min(1).max(999),
@@ -219,8 +228,56 @@ const guestClubOut = z.object({
   responded_at: time,
   mail_status: z.enum(["sent", "failed"]).nullable().optional(),
   mail_sent_at: time,
+  // v2 (event-festival-guest-clubs v2 § 3, § 4, § 6); absent while the service is on v1.
+  version: z.string().max(200).optional(),
+  privacy_notice_complete: z.boolean().optional(),
+  consent_text: optText(4_000),
+  logo_credit: optText(200),
+  has_logo: z.boolean().optional(),
+  privacy_notice: z.object({
+    text_version: z.string().max(200),
+    state: z.enum(["complete", "incomplete", "unavailable"]).optional(),
+    complete: z.boolean().optional(),
+    controller: z.object({
+      name: optText(300), address: optText(500), imprint_url: optText(2_048),
+      email_masked: z.string().max(400).optional(), phone_masked: z.string().max(20).optional(),
+    }).nullable().optional(),
+    processor: optText(1_000), purposes: optText(2_000), legal_basis: optText(2_000), recipients: optText(2_000),
+    retention: optText(2_000), rights: optText(2_000), third_party_hint: optText(1_000),
+  }).nullable().optional(),
+  // Set by update: whether the write was bound to the caller's version or to the state read just before.
+  write_basis: z.enum(["given_version", "current_state"]).optional(),
+  write_hint: z.string().max(300).optional(),
 });
-const guestClubOutput = z.union([z.array(guestClubOut).max(500), guestClubOut, z.object({ deleted: z.literal(true), id: uuid })]);
+// The preview block of EventConfirmationPolicy (preview.ts, preview-confirmation.ts). K8ToolSet
+// checks every result against the output schema, the preview too; without this variant every
+// confirmed festival operation failed at the preview with UPSTREAM_UNAVAILABLE (simulation
+// 2026-12-07, S3). Typed like oPreview of meeting-tournament; unknown fields are dropped.
+const previewEffectOut = z.object({
+  type: z.string().max(80),
+  risk_class: z.string().max(80).optional(),
+  external_effect: z.string().max(80).optional(),
+  enabled: z.boolean().optional(),
+  recoverable: z.boolean().optional(),
+  operation: z.string().max(80).optional(),
+  from: z.string().max(40).nullable().optional(),
+  to: z.string().max(40).nullable().optional(),
+  value: z.object({ status: optText(40), visibility_scope: optText(40), start_time: time, end_time: time }).nullable().optional(),
+});
+const confirmationPreviewOut = z.object({
+  confirmation_required: z.literal(true),
+  preview: z.object({
+    preview_id: uuid,
+    confirmation_token: z.string().min(32).max(256),
+    action_id: z.string().max(120),
+    operation: z.string().max(80),
+    subject: z.string().max(500),
+    summary: z.string().max(1_000),
+    effects: z.array(previewEffectOut).max(20),
+    expires_at: z.string().max(64),
+  }),
+});
+const guestClubOutput = z.union([confirmationPreviewOut, z.array(guestClubOut).max(500), guestClubOut, z.object({ deleted: z.literal(true), id: uuid })]);
 const paradeGroupOut = z.object({
   id: uuid,
   event_id: uuid.optional(),
@@ -233,6 +290,7 @@ const paradeGroupOut = z.object({
   internal_note: optText(1_000),
 });
 const paradeOutput = z.union([
+  confirmationPreviewOut,
   z.object({ groups: z.array(paradeGroupOut).max(300), version: z.string().max(200).nullable() }),
   z.object({ filename: z.string().max(100), content_type: z.literal("text/csv"), csv: z.string().max(500_000) }),
 ]);
@@ -304,7 +362,48 @@ const templateApplyOut = z.object({
     code: z.enum(["NOT_MULTI_DAY", "EXISTS", "NO_MATCHING_DAY", "TASK_SERVICE_UNAVAILABLE", "OTHER"]),
   })).max(200),
 });
-const festivalOutput = z.union([z.array(festivalKindOut).max(20), festivalProfileOut, templateApplyOut, z.null()]);
+// The profile as written by PUT festival-profile (event-service FestivalProfileWrite, extra=forbid).
+const greetingIn = z.object({
+  author_name: z.string().min(1).max(200),
+  author_title: z.string().max(200).nullable().optional(),
+  photo_file_id: uuid.nullable().optional(),
+  photo_consent: z.boolean().default(false),
+  public_basis: z.enum(["consent", "public_office"]).nullable().optional(),
+  text: z.string().min(1).max(6_000),
+  sort_order: z.number().int().default(0),
+}).strict().refine((value) => !value.photo_file_id || value.photo_consent, "Ein Foto nur mit Einwilligung (photo_consent: true).");
+const travelText = (max: number) => z.string().max(max).nullable().optional();
+const festivalProfileIn = z.object({
+  festival_kind: festivalKind,
+  anniversary_years: z.number().int().min(1).max(1_000).nullable().optional(),
+  founding_year: z.number().int().min(1_000).max(2_100).nullable().optional(),
+  motto: z.string().max(300).nullable().optional(),
+  logo_file_id: uuid.nullable().optional(),
+  show_countdown: z.boolean().default(true),
+  greetings: z.array(greetingIn).max(12).default([]),
+  travel: z.object({
+    address: travelText(300), directions: travelText(4_000), parking: travelText(2_000), bus_parking: travelText(2_000),
+    public_transport: travelText(2_000), shuttle: travelText(2_000), accessibility: travelText(2_000), accommodation: travelText(2_000),
+  }).strict().default({}),
+  faq: z.array(z.object({ question: z.string().min(1).max(300), answer: z.string().min(1).max(3_000) }).strict()).max(40).default([]),
+  show_guest_clubs: z.boolean().default(true),
+  show_parade: z.boolean().default(true),
+  parade_route: z.object({
+    day_event_id: uuid.nullable().optional(),
+    map_plan_id: uuid.nullable().optional(),
+    polyline: z.array(z.tuple([z.number().min(-90).max(90), z.number().min(-180).max(180)])).max(500).nullable().optional(),
+    start_at: dateTime.nullable().optional(),
+    assembly_text: z.string().max(1_000).nullable().optional(),
+  }).strict().nullable().optional(),
+  setup_day: date.nullable().optional(),
+}).strict();
+const festivalOutput = z.union([
+  confirmationPreviewOut,
+  z.array(festivalKindOut).max(20),
+  z.object({ profile: festivalProfileOut.nullable(), version: z.string().max(200).nullable() }),
+  templateApplyOut,
+  z.null(),
+]);
 
 export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContract>> = Object.freeze({
   "cai.event.01.list": contract(plain({ range: localRange, view: z.string().max(80).optional(), complexity: z.enum(["simple", "multi_day"]).optional(), limit: z.number().int().min(1).max(200).default(50), cursor: z.string().max(500).optional() })),
@@ -360,9 +459,9 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
   "cai.event.25.external_sync_workflows": contract(union([branch("list", {}), branch("add", { sync: syncData }), branch("show", { sync_id: uuid }), branch("update", { sync_id: uuid, changes: syncData.partial().strict() }), branch("delete", { sync_id: uuid }, true), branch("matches", { sync_id: uuid }), branch("run", {}, true), branch("stats", {}), branch("provider_run", { provider_id: z.string().min(1).max(160) }, true)])),
   "cai.event.26.instance_previous_next_compare_clone_next": contract(union([branch("previous", { event_id: uuid }), branch("next", { event_id: uuid }), branch("compare", { event_id: uuid }), branch("clone_next", { event_id: uuid, start_time: dateTime.optional() })])),
   "cai.event.27.child_list_create_invitation_summary": contract(union([branch("list", { event_id: uuid }), branch("create", { event_id: uuid, child: childEventCreate }), branch("invitation_summary", { event_id: uuid })])),
-  "cai.event.29.guest_club_list_invite_resend_update_cancel_respond": contract(union([branch("list", { event_id: uuid }), branch("invite", { event_id: uuid, guest_club: guestClubInvite }, true), branch("resend", { event_id: uuid, guest_club_id: uuid }, true), branch("update", { event_id: uuid, guest_club_id: uuid, changes: guestClubChanges }), branch("cancel", { event_id: uuid, guest_club_id: uuid }, true), branch("respond", { event_id: uuid, guest_club_id: uuid, response: guestClubResponse })]), guestClubOutput),
-  "cai.event.30.parade_get_set_export": contract(union([branch("get", { event_id: uuid }), branch("set", { event_id: uuid, version: z.string().min(1).max(200), groups: z.array(paradeGroup).max(300) }, true), branch("export", { event_id: uuid })]), paradeOutput),
-  "cai.event.31.festival_kinds_profile_template_apply": contract(union([branch("kinds", {}), branch("profile", { event_id: uuid }), branch("template_apply", { event_id: uuid, kind: festivalKind, create_days: z.boolean().default(true), create_areas: z.boolean().default(true), create_program: z.boolean().default(true), create_checklist: z.boolean().default(true) }, true)]), festivalOutput),
+  "cai.event.29.guest_club_list_invite_resend_update_cancel_respond": contract(union([branch("list", { event_id: uuid }), branch("invite", { event_id: uuid, guest_club: guestClubInvite }, true), branch("resend", { event_id: uuid, guest_club_id: uuid }, true), branch("update", { event_id: uuid, guest_club_id: uuid, version: rowVersion.optional(), changes: guestClubChanges }), branch("cancel", { event_id: uuid, guest_club_id: uuid }, true), branch("respond", { event_id: uuid, guest_club_id: uuid, version: rowVersion.optional(), response: guestClubResponse }), branch("mine", { event_id: uuid })]), guestClubOutput),
+  "cai.event.30.parade_get_set_export": contract(union([branch("get", { event_id: uuid }), branch("set", { event_id: uuid, version: rowVersion, groups: z.array(paradeGroup).max(300) }, true), branch("export", { event_id: uuid })]), paradeOutput),
+  "cai.event.31.festival_kinds_profile_template_apply": contract(union([branch("kinds", {}), branch("profile", { event_id: uuid }), branch("profile_set", { event_id: uuid, version: rowVersion.optional(), profile: festivalProfileIn }, true), branch("template_apply", { event_id: uuid, kind: festivalKind, create_days: z.boolean().default(true), create_areas: z.boolean().default(true), create_program: z.boolean().default(true), create_checklist: z.boolean().default(true) }, true)]), festivalOutput),
   "cai.event.28.menu_list_assign_unassign": contract(union([branch("list", { event_id: uuid }), branch("assign", { event_id: uuid, event_area_id: uuid, menu_id: uuid, notes: text.nullable().optional() }), branch("unassign", { event_menu_id: uuid }, true)])),
 
   "cai.plan.01.list": contract(plain({ event_id: uuid })),
