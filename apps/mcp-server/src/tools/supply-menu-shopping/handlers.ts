@@ -146,11 +146,23 @@ add("cai.menu.09.apply", "apply", async (input, context, client) => {
 // is sent (the service checks the right in the item's club, which may be another club of the same
 // person). The answer names the linked recipe only: its ingredients, prices and suppliers stay
 // with cai.recipe.04.show.
-async function ownMenuItem(input: JsonObject, context: RequestContext, client: ComvenioApiClient): Promise<string> {
+async function ownMenuItem(input: JsonObject, context: RequestContext, client: ComvenioApiClient): Promise<JsonObject> {
   const itemId = string(input, "menu_item_id");
-  assertClub(await client.request<JsonValue>({ method: "GET", service: "supply", path: `/menu/items/${itemId}`, context }), input, context);
-  return itemId;
+  const item = record(await client.request<JsonValue>({ method: "GET", service: "supply", path: `/menu/items/${itemId}`, context }));
+  // The read must name this item and the selected club; a missing club is no proof (codex G4-5).
+  if (typeof item.id !== "string" || item.id.toLowerCase() !== itemId.toLowerCase()
+    || typeof item.club_id !== "string" || item.club_id.toLowerCase() !== string(input, "club_id").toLowerCase()) {
+    throw createConnectorError({ code: "TENANT_MISMATCH", message: "Der Eintrag gehört nicht zum ausgewählten Verein.", request_id: context.request_id, retryable: false });
+  }
+  return item;
 }
+const sameId = (left: JsonValue | undefined, right: string) => typeof left === "string" && left.toLowerCase() === right.toLowerCase();
+/** The item's active links as read with the item (MenuItemRead.recipe_links). */
+const activeLinks = (item: JsonObject): JsonObject[] =>
+  (Array.isArray(item.recipe_links) ? item.recipe_links : []).flatMap((link) => {
+    const value = link !== null && typeof link === "object" && !Array.isArray(link) ? link : null;
+    return value && value.is_active !== false ? [value] : [];
+  });
 function recipeLink(value: JsonValue, input: JsonObject, context: RequestContext): JsonValue {
   const link = record(value);
   const recipe = link.recipe !== null && typeof link.recipe === "object" && !Array.isArray(link.recipe) ? link.recipe : null;
@@ -160,18 +172,38 @@ function recipeLink(value: JsonValue, input: JsonObject, context: RequestContext
     recipe: recipe ? pick(recipe, ["id", "name", "yield_portions", "yield_confirmed"]) : null,
   };
 }
+const MAX_LINKS = 100;
 add("cai.menu.11.item_recipes", "list", async (input, context, client) => {
-  const itemId = await ownMenuItem(input, context, client);
-  const links = await client.request<JsonValue>({ method: "GET", service: "supply", path: `/menu/menu-items/${itemId}/recipes`, context });
-  return { menu_item_id: itemId, links: (Array.isArray(links) ? links : []).slice(0, 100).map((link) => recipeLink(link, input, context)) };
+  const itemId = string(await ownMenuItem(input, context, client), "id");
+  const value = await client.request<JsonValue>({ method: "GET", service: "supply", path: `/menu/menu-items/${itemId}/recipes`, context });
+  const links = Array.isArray(value) ? value : [];
+  return {
+    menu_item_id: itemId,
+    links: links.slice(0, MAX_LINKS).map((link) => recipeLink(link, input, context)),
+    ...(links.length > MAX_LINKS ? { links_truncated: true } : {}),
+  };
 });
 add("cai.menu.11.item_recipes", "add", async (input, context, client) => {
-  const itemId = await ownMenuItem(input, context, client);
-  const link = await client.request<JsonValue>({ method: "POST", service: "supply", path: `/menu/menu-items/${itemId}/recipes`, context, body: pick(input, ["recipe_id", "role", "sort_order"]) });
+  const item = await ownMenuItem(input, context, client);
+  const itemId = string(item, "id");
+  const recipeId = string(input, "recipe_id");
+  const links = activeLinks(item);
+  // Already linked: the link as it is, not a second one (codex G4-4; the festival demand would
+  // count it twice).
+  const existing = links.find((link) => sameId(link.recipe_id, recipeId));
+  if (existing) return { ...record(recipeLink(existing, input, context)), already_linked: true };
+  const path = `/menu/menu-items/${itemId}/recipes`;
+  // Without links the old recipe_id is the item's recipe; the first link replaces it in the
+  // effective recipes. Take it over as main first, so a sauce does not push the dish out
+  // (codex G4-3). Should the second step fail, the effective recipes are what they were.
+  if (links.length === 0 && typeof item.recipe_id === "string" && !sameId(item.recipe_id, recipeId)) {
+    await client.request<JsonValue>({ method: "POST", service: "supply", path, context, body: { recipe_id: item.recipe_id, role: "main", sort_order: 0 } });
+  }
+  const link = await client.request<JsonValue>({ method: "POST", service: "supply", path, context, body: pick(input, ["recipe_id", "role", "sort_order"]) });
   return recipeLink(link, input, context);
 });
 add("cai.menu.11.item_recipes", "remove", async (input, context, client) => {
-  const itemId = await ownMenuItem(input, context, client);
+  const itemId = string(await ownMenuItem(input, context, client), "id");
   const recipeId = string(input, "recipe_id");
   await client.request<JsonValue>({ method: "DELETE", service: "supply", path: `/menu/menu-items/${itemId}/recipes/${recipeId}`, context });
   return { removed: true, menu_item_id: itemId, recipe_id: recipeId };

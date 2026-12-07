@@ -3,10 +3,13 @@ import { describe, expect, test } from "bun:test";
 import type { ComvenioApiClient, ComvenioApiRequest } from "@comvenio/comvenio-client";
 import type { JsonValue, RequestContext } from "@comvenio/connector-contracts";
 
+import type { CapabilitySnapshot } from "@comvenio/auth";
+
 import { K11_ACTION_DEFINITIONS } from "../src/tools/supply-menu-shopping/definitions.ts";
 import { executeK11Operation } from "../src/tools/supply-menu-shopping/handlers.ts";
 import { buildK11Preview } from "../src/tools/supply-menu-shopping/preview.ts";
 import { K11_ACTION_SCHEMAS } from "../src/tools/supply-menu-shopping/schemas.ts";
+import { createK11ToolSets } from "../src/tools/supply-menu-shopping/tool-sets.ts";
 
 // G4 (DEV-Gegenprobe Festbedarf Stufe B): link a recipe to an existing menu item afterwards. The
 // supply-service has the routes (/menu/menu-items/{menu_item_id}/recipes, used by the web-page's
@@ -43,7 +46,8 @@ function fake(answers: Record<string, JsonValue | Error>): { client: ComvenioApi
     },
   };
 }
-const ownItem = { [`GET ${ITEM}`]: { id: itemId, club_id: clubId, name: "Schweinebraten mit Knödel" } };
+const ownItem = { [`GET ${ITEM}`]: { id: itemId, club_id: clubId, name: "Schweinebraten mit Knödel", recipe_id: null, recipe_links: [] } };
+const legacyId = "77777777-7777-4777-8777-777777777771";
 
 describe("cai.menu.11.item_recipes: recipe links of a menu item (G4)", () => {
   test("definition: list a read, add a write, remove a confirmed write; each reads the item first", () => {
@@ -115,5 +119,70 @@ describe("cai.menu.11.item_recipes: recipe links of a menu item (G4)", () => {
     const preview = await buildK11Preview(definition, definition.operations.remove!, { club_id: clubId, operation: "remove", menu_item_id: itemId, recipe_id: recipeId }, context, client);
     expect(preview.subject).toBe("Schweinebraten");
     expect(preview.effects).toContainEqual({ type: "destructive_change", recoverable: true });
+  });
+
+  // codex round (DEV-Gegenprobe Stufe B): G4-1, G4-3, G4-4, G4-5, G4-7.
+  test("G4-1: remove through the tool set answers the confirmation first, then unlinks", async () => {
+    const { client, calls } = fake({ ...ownItem, [`GET /recipe/club/${clubId}/recipes/${recipeId}`]: recipe(), [`DELETE ${LINKS}/${recipeId}`]: null });
+    const sets = createK11ToolSets({ client, write_safety: { async execute(_request, mutation) { return mutation(); } } });
+    const full = {
+      request_id: "55555555-5555-4555-8555-555555555555", surface: "mcp", provider: "anthropic", subject_id: "12121212-1212-4212-8212-121212121212",
+      oauth_grant_id: "13131313-1313-4313-8313-131313131313", club_id: clubId, department_id: null, scopes: ["supply.read", "supply.write"],
+      capability_version: "E".repeat(43), locale: "de-DE", timezone: "Europe/Berlin",
+    } as unknown as RequestContext;
+    const snapshot = {
+      subject_id: "12121212-1212-4212-8212-121212121212", member_id: "14141414-1414-4414-8414-141414141414", club_id: clubId, department_ids: [],
+      permissions: { manage_menus: true }, sources: [], capability_version: "E".repeat(43), generated_at: "2026-12-07T12:00:00.000Z",
+      observed_at: "2026-12-07T12:00:00.000Z", expires_at: "2099-12-07T12:05:00.000Z",
+    } as unknown as CapabilitySnapshot;
+    const input = { club_id: clubId, operation: "remove", menu_item_id: itemId, recipe_id: recipeId };
+    const first = await sets.menu.execute({ action_id: ACTION, input, context: full, capability_snapshot: snapshot });
+    expect(first.status).toBe("confirmation_required");
+    const preview = (first.result as any).preview;
+    expect(calls.some((c) => c.method === "DELETE")).toBe(false);
+    const second = await sets.menu.execute({ action_id: ACTION, input: { ...input, confirmation: { preview_id: preview.preview_id, confirmation_token: preview.confirmation_token } }, context: full, capability_snapshot: snapshot });
+    expect(second).toMatchObject({ status: "completed", result: { removed: true, recipe_id: recipeId } });
+  });
+
+  test("G4-3: the first extra link of an item with only the old recipe_id takes that recipe over as main first", async () => {
+    const sauce = "45454545-4545-4545-8545-454545454545";
+    const { client, calls } = fake({
+      [`GET ${ITEM}`]: { id: itemId, club_id: clubId, name: "Braten", recipe_id: legacyId, recipe_links: [] },
+      [`POST ${LINKS}`]: link(),
+    });
+    await executeK11Operation(ACTION, "add", { club_id: clubId, operation: "add", menu_item_id: itemId, recipe_id: sauce, role: "sauce", sort_order: 1 }, context, client);
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([`GET ${ITEM}`, `POST ${LINKS}`, `POST ${LINKS}`]);
+    expect(calls[1]!.body).toEqual({ recipe_id: legacyId, role: "main", sort_order: 0 });
+    expect(calls[2]!.body).toEqual({ recipe_id: sauce, role: "sauce", sort_order: 1 });
+    // Linking the old recipe itself needs no takeover.
+    const same = fake({ [`GET ${ITEM}`]: { id: itemId, club_id: clubId, name: "Braten", recipe_id: recipeId, recipe_links: [] }, [`POST ${LINKS}`]: link() });
+    await executeK11Operation(ACTION, "add", { club_id: clubId, operation: "add", menu_item_id: itemId, recipe_id: recipeId, role: "main", sort_order: 0 }, context, same.client);
+    expect(same.calls.filter((c) => c.method === "POST")).toHaveLength(1);
+  });
+
+  test("G4-4: a recipe already linked is answered with its link, not linked twice", async () => {
+    const { client, calls } = fake({ [`GET ${ITEM}`]: { id: itemId, club_id: clubId, name: "Braten", recipe_id: null, recipe_links: [link()] } });
+    const answer = await executeK11Operation(ACTION, "add", { club_id: clubId, operation: "add", menu_item_id: itemId, recipe_id: recipeId, role: "main", sort_order: 0 }, context, client);
+    expect(calls.map((c) => c.method)).toEqual(["GET"]);
+    expect(answer).toMatchObject({ id: linkId, recipe_id: recipeId, already_linked: true });
+    expect(K11_ACTION_SCHEMAS[ACTION].output.safeParse(answer).success).toBe(true);
+  });
+
+  test("G4-5: an item read without its club or with another id is no proof", async () => {
+    for (const item of [{ id: itemId, name: "Braten" }, { id: recipeId, club_id: clubId, name: "Braten" }] as JsonValue[]) {
+      const { client, calls } = fake({ [`GET ${ITEM}`]: item, [`POST ${LINKS}`]: link() });
+      const error = await executeK11Operation(ACTION, "add", { club_id: clubId, operation: "add", menu_item_id: itemId, recipe_id: recipeId, role: "main", sort_order: 0 }, context, client).then(() => null, (e) => e);
+      expect(error).toMatchObject({ code: "TENANT_MISMATCH" });
+      expect(calls.map((c) => c.method)).toEqual(["GET"]);
+    }
+  });
+
+  test("G4-7: more links than the answer holds are marked, not dropped silently", async () => {
+    const many = Array.from({ length: 101 }, () => link());
+    const { client } = fake({ ...ownItem, [`GET ${LINKS}`]: many });
+    const answer = await executeK11Operation(ACTION, "list", { club_id: clubId, operation: "list", menu_item_id: itemId }, context, client) as any;
+    expect(answer.links).toHaveLength(100);
+    expect(answer.links_truncated).toBe(true);
+    expect(K11_ACTION_SCHEMAS[ACTION].output.safeParse(answer).success).toBe(true);
   });
 });
