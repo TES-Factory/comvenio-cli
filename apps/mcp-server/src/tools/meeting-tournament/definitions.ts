@@ -251,11 +251,13 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
     tournamentRead("invitations_list", "/v2/tournaments/{tournament_id}/invitations"),
     tournamentWrite("invitation_revoke", "POST", "/v2/invitations/{invitation_id}/revoke", "tournament_participants", true),
   ]),
-  // A registered player at their own table: check in, enter, keep the sheets; confirming stays with the club side.
-  "cai.turnier.12.play": action("cai.turnier.12.play", "tournament", "turnier play games|standings|claim|release|set|sheet_create|sheet_entry|sheet_list|matches|bracket|groups|match_set|match_confirm|match_dispute", [
+  // A registered player at their own table: check in, report, keep the sheets; with result_entry the other side
+  // confirms or disputes (watten-result-entry v1, section 6); the service decides who is a side.
+  "cai.turnier.12.play": action("cai.turnier.12.play", "tournament", "turnier play games|standings|claim|release|set|confirm|dispute|sheet_create|sheet_entry|sheet_list|matches|bracket|groups|match_set|match_confirm|match_dispute", [
     playerRead("games", "/v2/tournaments/{tournament_id}/games"), playerRead("standings", "/v2/tournaments/{tournament_id}/standings"),
     playerWrite("claim", "POST", "/v2/games/{game_id}/claim"), playerWrite("release", "POST", "/v2/games/{game_id}/release"),
     playerWrite("set", "PUT", "/v2/games/{game_id}/result"),
+    playerWrite("confirm", "POST", "/v2/games/{game_id}/confirm"), playerWrite("dispute", "POST", "/v2/games/{game_id}/dispute"),
     playerWrite("sheet_create", "POST", "/v2/scoresheets"), playerWrite("sheet_entry", "POST", "/v2/scoresheets/{scoresheet_id}/entries"),
     playerRead("sheet_list", "/v2/games/{game_id}/scoresheets"),
     // Tennis (tennis-core v1): a side reports, the other side confirms or disputes; the service decides who is a side.

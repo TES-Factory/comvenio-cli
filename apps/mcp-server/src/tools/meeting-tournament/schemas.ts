@@ -279,6 +279,9 @@ const oGame = z.object({
   id: uuid, round: oInt.nullable(), table_no: oInt, home: oTeamRef, away: oTeamRef.nullable(), is_bye: z.boolean(),
   result: oResult.nullable(), result_source: oStr.nullable(), status: oStr, label: oStr,
   claimed: z.boolean(), writer_name: oStr.nullable(), claimed_at: oStr.nullable(),
+  // watten-result-entry v1: the reporting side and the other side's dispute (status may be "disputed").
+  reported_side: oStr.nullable(),
+  dispute: z.object({ by_side: oStr, result: oResult.nullable(), at: oStr }).partial().strip().nullable(),
 }).partial().strip();
 const oTournament = {
   id: uuid, club_id: uuid, title: oStr, sport: oStr, format: oStr, status: oStr, allowed_next: z.array(oStr).max(10), settings: oSettings,
@@ -597,6 +600,8 @@ const turnierSchemas = {
     grouped("claim", { game_id: uuid, name: z.string().trim().min(1).max(120).optional() }),
     grouped("release", { game_id: uuid }),
     grouped("set", { game_id: uuid, home: turnierSide, away: turnierSide }),
+    grouped("confirm", { game_id: uuid }),
+    grouped("dispute", { game_id: uuid, home: turnierSide.optional(), away: turnierSide.optional() }),
     grouped("sheet_create", { game_id: uuid, partie_no: z.number().int().min(1).max(9).optional() }),
     grouped("sheet_entry", { ...sheetEntryInput }),
     grouped("sheet_list", { game_id: uuid }),

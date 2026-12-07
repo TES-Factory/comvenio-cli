@@ -21,8 +21,8 @@ Das Ergebnis der Begegnung entsteht dann von selbst, die Turnierleitung bestäti
 - Vereinsrolle mit dem Recht, Turniere zu verwalten. Ergebnisse und Punktezettel darf auch eintragen,
   wer Turnierergebnisse verwalten darf.
 - Für Spielerinnen und Spieler genügt das eigene Konto: anmelden (`cai.turnier.11.registration`) und
-  am eigenen Tisch schreiben (`cai.turnier.12.play`) geht ohne Vereinsrecht. Bestätigen bleibt bei
-  der Turnierleitung.
+  am eigenen Tisch schreiben (`cai.turnier.12.play`) geht ohne Vereinsrecht. Bestätigen darf je nach
+  `result_entry` auch die andere Seite; entscheiden tut die Turnierleitung.
 
 ## Abläufe
 
@@ -151,6 +151,14 @@ Am Turniertag wählt sich ein Spieler der Begegnung mit `cai.turnier.12.play` un
 `operation: claim` am eigenen Tisch ein. Danach schreibt nur er. Er trägt das Ergebnis ein
 (`set`) oder führt die Zettel (`sheet_create`, `sheet_entry`). Zuschauen (`games`, `standings`)
 ist frei.
+
+Die Meldung merkt sich die Seite (`reported_side`). Bei `report_confirm` bestätigt die andere Seite
+mit `operation: confirm` und `game_id`. Stimmt das Ergebnis nicht, widerspricht sie mit
+`operation: dispute`, auf Wunsch mit eigenem Ergebnis (`home` und `away`, beide oder keins). Bei
+`report_final` geht das, solange die Runde offen ist. Das Spiel steht dann auf `disputed`, und der
+nächste Durchgang wartet. Die Leitung entscheidet mit `cai.turnier.08.result`: `confirm` lässt die
+Meldung gelten, `set` trägt ein anderes Ergebnis ein. Ein Ergebnis der Leitung ändert keine Meldung
+mehr; nach der Bestätigung korrigiert nur noch die Leitung.
 
 ## Beispiele
 
@@ -281,7 +289,7 @@ Web-App-Führung folgt, sobald UI-Spezifikationen mit Code-Ankern vorliegen.
 - `cai.turnier.09.evaluate` — standings, summary (lesen) · Scopes: `event.read`
 - `cai.turnier.10.scoresheet` — create, show, entry, list (ändern, lesen) · Scopes: `event.write`, `event.read`
 - `cai.turnier.11.registration` — status, configure, list, pair, remove_solo, register, mine, invite, accept, withdraw, hide_name, invitations_create, invitations_list, invitation_revoke (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
-- `cai.turnier.12.play` — games, standings, claim, release, set, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute (lesen, ändern) · Scopes: `event.read`, `event.write`
+- `cai.turnier.12.play` — games, standings, claim, release, set, confirm, dispute, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute (lesen, ändern) · Scopes: `event.read`, `event.write`
 - `cai.turnier.13.competitions` — list, create, update, delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.14.tennis_draw` — seeds_list, seeds_set, byes_set, groups_set, bracket (lesen, ändern) · Scopes: `event.read`, `event.write`
 - `cai.turnier.15.matches` — list, groups, set, confirm, patch (lesen, ändern) · Scopes: `event.read`, `event.write`
