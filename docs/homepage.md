@@ -279,7 +279,14 @@ comvenio action call cai.verify.04.homepage \
   --json
 ```
 
-`cai.homepage.01.preview` verändert die veröffentlichte Seite nicht.
+`cai.homepage.01.preview` verändert die veröffentlichte Seite nicht. Ein neues Design
+lässt sich mit `design_settings` (dieselbe Form wie für `cai.club.05.design`) in der
+Vorschau zeigen, ohne es live zu schreiben; `ttl_hours` (1–24) hält die Vorschau
+länger als die üblichen 30 Minuten:
+
+```bash
+comvenio action call cai.homepage.01.preview \n  --input '{"tabs":[…],"clear_existing":true,"design_settings":{"homepage_template":"flex","tokens":{"palette":{"ink":"#0B1215","surface":"#F4F6F5"}}},"ttl_hours":24}' \n  --json
+```
 
 Mit `"operation":"live"` statt `"operation":"preview"` prüft
 `cai.verify.04.homepage` stattdessen die veröffentlichte Adresse des Vereins

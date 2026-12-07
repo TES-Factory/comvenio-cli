@@ -33,7 +33,9 @@ function simple(actionId: K12ActionId, operation: string, method: ComvenioHttpMe
   });
 }
 
-add("cai.homepage.01.preview", "preview", async (input, context, client) => redactContentValue(await request(client, context, "POST", "club", `/home-config/${string(input, "club_id")}/preview`, { body: { tabs: input.tabs!, clear_existing: input.clear_existing! } })));
+add("cai.homepage.01.preview", "preview", async (input, context, client) => redactContentValue(await request(client, context, "POST", "club", `/home-config/${string(input, "club_id")}/preview`, {
+  body: { tabs: input.tabs!, clear_existing: input.clear_existing!, ...(input.design_settings !== undefined ? { design_settings: input.design_settings } : {}), ...(input.ttl_hours !== undefined ? { ttl_hours: input.ttl_hours } : {}) },
+})));
 add("cai.homepage.02.apply", "apply", async (input, context, client) => {
   const result = record(assertClub(await request(client, context, "POST", "club", `/home-config/${string(input, "club_id")}/bulk`, { body: { tabs: input.tabs!, clear_existing: input.clear_existing! } }), input, context));
   return { applied: true, cleared: input.clear_existing === true, tabs: Array.isArray(result.tabs) ? result.tabs.length : 0, sections: typeof result.sections_created === "number" ? result.sections_created : 0, widgets: typeof result.widgets_created === "number" ? result.widgets_created : 0 };
