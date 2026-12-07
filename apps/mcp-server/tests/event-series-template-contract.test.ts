@@ -16,10 +16,13 @@ const confirmation = { preview_id: "55555555-5555-4555-8555-555555555555", confi
 async function send(operation: string, input: Record<string, unknown>) {
   const parsed = schema.parse({ club_id: club, operation, ...input }) as Args[2];
   const requests: Record<string, unknown>[] = [];
-  const client = { request: async (request: Record<string, unknown>) => { requests.push(request); return { id: seriesId }; } } as unknown as Args[4];
+// The generic club check reads the event first (older event actions, handover 2026-12-07).
+  const isEventRead = (request: Record<string, unknown>) => request.method === "GET" && /^\/events\/[0-9a-f-]{36}$/u.test(String(request.path));
+  const client = { request: async (request: Record<string, unknown>) => { requests.push(request); if (isEventRead(request)) return { club_id: club }; return { id: seriesId }; } } as unknown as Args[4];
   await executeK8Operation(action, operation, parsed, { club_id: club, request_id: "synthetic" } as Args[3], client);
-  expect(requests).toHaveLength(1);
-  return requests[0]!;
+  const writes = requests.filter((request) => !isEventRead(request));
+  expect(writes).toHaveLength(1);
+  return writes[0]!;
 }
 
 const yearly = {
