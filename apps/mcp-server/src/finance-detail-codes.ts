@@ -84,4 +84,21 @@ export const FINANCE_DETAIL_CODES: ReadonlySet<string> = new Set([
   "tax_profile_revision_mismatch", "tax_recalculate_preview_stale", "tax_profile_mark_missing",
   "tax_profile_share_invalid", "tax_profile_vat_id_invalid", "tax_profile_year_closed",
   "vat_rate_not_allowed", "vat_rate_required", "vat_rate_unknown", "vat_treatment_invalid",
+  // steuerprofil v2.5 § C (payment dates, correction notes, payment groups) with § H.1 (the D15
+  // probe). They reach the CLI on the existing routes too: PATCH of an entry
+  // (payment_date_crosses_year, document_group_movement_mismatch, document_group_sum_mismatch),
+  // single approval and reversal of a member (document_group_incomplete). The sentence after the
+  // code can name an entry or a group; only the code passes. The 404s
+  // (document_group_not_found, document_group_entry_not_member) stay NOT_FOUND without a reason.
+  "payment_date_confirmation_required", "payment_date_correction_department_transfer", "payment_date_correction_exists",
+  "payment_date_correction_reversed", "payment_date_correction_transfer", "payment_date_correction_unchanged",
+  "payment_date_crosses_year", "payment_date_reason_required",
+  "document_group_changed", "document_group_club_mismatch", "document_group_empty", "document_group_entry_not_member",
+  "document_group_entry_taken", "document_group_fixed", "document_group_in_kind", "document_group_incomplete",
+  "document_group_movement_mismatch", "document_group_not_found", "document_group_not_open", "document_group_reason_required",
+  "document_group_sum_mismatch", "document_group_transfer_entry",
+  "payment_date_probe_filter_unknown", "payment_date_probe_too_large",
+  // steuerprofil v2.5 § C, used from the stock: the group reversal answers 422 no_open_day like
+  // the single reversal (Gegenlesen a1da7de6, 4).
+  "no_open_day",
 ]);

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { callFinance, checkClubChoice, FINANCE_AREAS, findConfirmation, mapClassic, needsFinanceUnlock, runClassic, runHub } from "../src/commands/finance-connector.ts";
+import { assertClubWideOptions, callFinance, checkClubChoice, FINANCE_AREAS, findConfirmation, mapClassic, needsFinanceUnlock, runClassic, runHub } from "../src/commands/finance-connector.ts";
 import type { CliConnectorClient } from "../src/mcp/client.ts";
 
 // `comvenio finance` über die OAuth-Anmeldung: die klassischen Befehle auf
@@ -48,6 +48,12 @@ describe("finance über OAuth: Zuordnung", () => {
   test("steuerprofil v1 § 7: tax-profile and tax-values are areas of finance run", () => {
     expect(FINANCE_AREAS["tax-profile"]).toBe("cai.finance.42.tax_profile");
     expect(FINANCE_AREAS["tax-values"]).toBe("cai.finance.43.tax_values");
+  });
+
+  test("steuerprofil v2.5 § H.2: payment-date-probe is an area of finance run", () => {
+    expect(FINANCE_AREAS["payment-date-probe"]).toBe("cai.finance.45.payment_date_probe");
+    // The probe reads amounts of the club: the device key opens the finance data first.
+    expect(needsFinanceUnlock("cai.finance.45.payment_date_probe")).toBe(true);
   });
 
   test("steuerprofil v1 § 2: the tax values are law, not club finances — no device-key unlock (finding 6)", () => {
@@ -274,6 +280,35 @@ describe("finance run tax-profile: Bestätigung und Abteilung", () => {
         .rejects.toThrow("--department");
       expect(calls).toEqual([]);
     }
+  });
+});
+
+// steuerprofil v2.5 § H.2: comvenio finance run payment-date-probe report --input '{"only_changed": true, "limit": 200}'.
+describe("finance run payment-date-probe", () => {
+  function recorder() {
+    const calls: Array<{ action_id: string; input: Record<string, unknown>; idempotency_key?: string }> = [];
+    const client = {
+      async callAction(input: { action_id: string; input: Record<string, unknown>; idempotency_key?: string }) {
+        calls.push(input);
+        return { status: "completed", result: { sums: { pairs: 0 } } };
+      },
+      async confirm() { throw new Error("no confirmation expected"); },
+    } as unknown as CliConnectorClient;
+    return { calls, client };
+  }
+
+  test("report reads: the input of the contract, operation report, no idempotency key, no confirmation", async () => {
+    const { calls, client } = recorder();
+    await runHub(client, "payment-date-probe", "report", { input: '{"only_changed": true, "limit": 200}' });
+    expect(calls).toEqual([{ action_id: "cai.finance.45.payment_date_probe", input: { only_changed: true, limit: 200, operation: "report" } }]);
+  });
+
+  test("--department is refused before any call — the probe belongs to the whole club", async () => {
+    const { calls, client } = recorder();
+    await expect(runHub(client, "payment-date-probe", "report", { input: "{}", department: "22222222-2222-4222-8222-222222222222" }))
+      .rejects.toThrow("--department");
+    expect(() => assertClubWideOptions("payment-date-probe", { department: "22222222-2222-4222-8222-222222222222" })).toThrow("ganzen Verein");
+    expect(calls).toEqual([]);
   });
 });
 
