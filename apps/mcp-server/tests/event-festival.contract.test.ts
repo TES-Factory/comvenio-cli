@@ -44,6 +44,8 @@ async function run(action: typeof GC | typeof PA | typeof FE, raw: Record<string
 
 // Preflight reads: the guest club's own row, the planner's list, the festival itself.
 const guestRow = { id: guestClub, event_id: event, invited_club_id: club, status: "pending", club_name: "TSV Beispiel" };
+// The planner's list and update read the festival first (codex CLI catering v3, finding 1).
+const OWN_FEST = { [`/events/${event}`]: { id: event, club_id: club } };
 const MINE = {
   [`/events/${event}/guest-clubs/mine`]: [guestRow],
   [`/events/${event}/guest-clubs`]: [guestRow],
@@ -111,7 +113,7 @@ describe("festival actions follow the contracts", () => {
   test("contact data of a guest club stays masked", async () => {
     const { result } = await run(GC, { operation: "list", event_id: event }, [
       { id: guestClub, club_name: "TSV Beispiel", contact_name: "Erika Muster", contact_phone: "+49 170 1234567", external_email: "vorstand@example.org", created_by: "x" },
-    ]);
+    ], null, OWN_FEST);
     const row = (result as any[])[0];
     expect(row.club_name).toBe("TSV Beispiel");
     expect(row.contact_name).toBeUndefined();
@@ -190,7 +192,7 @@ describe("festival kind and template", () => {
 
   test("outputs of every operation fit the published schema", async () => {
     const guest = { id: guestClub, event_id: event, invitation_id: guestClub, status: "pending", club_name: "TSV", role: "guest", contact_phone: "+49 170 1234567" };
-    expect(K8_ACTION_SCHEMAS[GC].output.safeParse((await run(GC, { operation: "list", event_id: event }, [guest])).result).success).toBe(true);
+    expect(K8_ACTION_SCHEMAS[GC].output.safeParse((await run(GC, { operation: "list", event_id: event }, [guest], null, OWN_FEST)).result).success).toBe(true);
     expect(K8_ACTION_SCHEMAS[PA].output.safeParse((await run(PA, { operation: "export", event_id: event })).result).success).toBe(true);
     expect(K8_ACTION_SCHEMAS[FE].output.safeParse(null).success).toBe(true);
   });

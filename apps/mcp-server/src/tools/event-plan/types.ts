@@ -137,6 +137,7 @@ export interface EventConfirmationRequest {
   subject: string;
   summary: string;
   safe_summary?: string;
+  affected_count?: number;
   effects: JsonValue[];
   confirmation: { preview_id: string; confirmation_token: string } | null;
 }
