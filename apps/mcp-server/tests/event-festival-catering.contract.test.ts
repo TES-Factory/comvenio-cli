@@ -48,7 +48,11 @@ function fakeClient(answers: Record<string, Answer>) {
     },
     requestBytes: async (r: any) => {
       requests.push(r);
-      return { content_type: "text/csv", bytes: new TextEncoder().encode("﻿Auswahl;Art;Summe\r\nSchweinebraten;Normal;312\r\n") };
+      // The two audiences get different lists (catering v1 § 10.17); the note never appears in either.
+      const csv = r.query?.audience === "serving"
+        ? "﻿Partei;Auswahl;Anzahl\r\nTSV Beispiel;Schweinebraten;40\r\n"
+        : "﻿Auswahl;Art;Summe\r\nSchweinebraten;Normal;312\r\n";
+      return { content_type: "text/csv", bytes: new TextEncoder().encode(csv) };
     },
   } as unknown as Args[4];
   return { client, requests };
@@ -222,10 +226,11 @@ describe("meals: the catalogue (catering v1 § 2, § 10.12, § 10.18)", () => {
     const { result, requests } = await run(ME, { operation: "export", event_id: fest, meal_id: meal, audience: "serving" }, ownFest);
     expect(requests[1]).toMatchObject({ method: "GET", path: `${FEST}/meals/${meal}/export`, query: { audience: "serving" } });
     expect(result).toMatchObject({ filename: "essen-ausgabe.csv", content_type: "text/csv" });
-    expect(result.csv.startsWith("Auswahl")).toBe(true);
+    expect(result.csv).toBe("Partei;Auswahl;Anzahl\r\nTSV Beispiel;Schweinebraten;40\r\n");
     const kitchen = await run(ME, { operation: "export", event_id: fest, meal_id: meal }, ownFest);
     expect(kitchen.requests[1].query).toEqual({ audience: "kitchen" });
     expect(kitchen.result.filename).toBe("essen-kueche.csv");
+    expect(kitchen.result.csv).toBe("Auswahl;Art;Summe\r\nSchweinebraten;Normal;312\r\n");
   });
 
   test("orders and summary answer the typed planner views", async () => {
@@ -361,8 +366,9 @@ describe("own groups (catering v1 § 2, § 11.2, § 11.14, § 12.8 B5)", () => {
   });
 
   test("the label says: group name, no names of persons", () => {
-    const shape = (K8_ACTION_SCHEMAS[OG].input as any).options.find((o: any) => o.shape.operation.value === "set").shape.groups;
-    expect(JSON.stringify(shape.unwrap ? shape.unwrap() : shape)).toBeDefined();
+    // The label field carries the hint the calling model reads (codex finding 12).
+    const groups = (K8_ACTION_SCHEMAS[OG].input as any).options.find((o: any) => o.shape.operation.value === "set").shape.groups;
+    expect(groups.element.shape.label.description).toBe("Gruppenname, keine Personennamen");
     expect(parse(OG, { operation: "set", event_id: fest, version: "g2", groups: [{ label: " ", persons: 1 }] }).success).toBe(false);
     expect(parse(OG, { operation: "set", event_id: fest, groups: [] }).success).toBe(false);
   });
