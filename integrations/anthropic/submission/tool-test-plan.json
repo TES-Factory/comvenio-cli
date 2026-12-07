@@ -6755,8 +6755,8 @@
     },
     {
       "tool_name": "cv_turnier_12_play",
-      "happy_path_prompt": "Führe „Comvenio: Turniere – turnier play games standings claim release set sheet create sheet entry sheet list matches bracket “ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
-      "permission_denied_prompt": "Prüfe „Comvenio: Turniere – turnier play games standings claim release set sheet create sheet entry sheet list matches bracket “ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
+      "happy_path_prompt": "Führe „Comvenio: Turniere – turnier play games standings claim release set confirm dispute sheet create sheet entry sheet list “ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
+      "permission_denied_prompt": "Prüfe „Comvenio: Turniere – turnier play games standings claim release set confirm dispute sheet create sheet entry sheet list “ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
       "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
       "required_clients": [
         "mcp_inspector",

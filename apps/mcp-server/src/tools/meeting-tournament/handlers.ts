@@ -357,6 +357,9 @@ simple(t12, "standings", "tournament", "GET", v2("/tournaments/", "tournament_id
 simple(t12, "claim", "tournament", "POST", v2("/games/", "game_id", "/claim"), { body: pick(["name"]) });
 simple(t12, "release", "tournament", "POST", v2("/games/", "game_id", "/release"));
 simple(t12, "set", "tournament", "PUT", v2("/games/", "game_id", "/result"), { body: pick(["home", "away"]) });
+simple(t12, "confirm", "tournament", "POST", v2("/games/", "game_id", "/confirm"));
+// The counter result is optional: both sides or none (watten-result-entry v1, section 4).
+simple(t12, "dispute", "tournament", "POST", v2("/games/", "game_id", "/dispute"), { body: pick(["home", "away"]) });
 simple(t12, "sheet_create", "tournament", "POST", fixed("/v2/scoresheets"), { body: pick(["game_id", "partie_no"]) });
 simple(t12, "sheet_entry", "tournament", "POST", v2("/scoresheets/", "scoresheet_id", "/entries"), { body: pick(["side", "points", "kind", "note", "rule", "value_before"]) });
 simple(t12, "sheet_list", "tournament", "GET", v2("/games/", "game_id", "/scoresheets"));
