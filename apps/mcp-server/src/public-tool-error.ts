@@ -708,6 +708,9 @@ function publicDetail(detail: string): string | null {
   return !cut && reviewedExtras(rest) ? detail : word;
 }
 
+/** Reasons whose fixed sentence says nothing was written: only with the client's mark. */
+const MARKED_REASONS: ReadonlySet<string> = new Set(["recording_clock_behind"]);
+
 /**
  * The customer-facing tool error: public code, cause and next command from
  * docs/fehler/katalog.json. A missing scope keeps the OAuth step-up challenge
@@ -725,11 +728,15 @@ export function publicToolError(
   const code = connectorError ? publicErrorCode({ ...connectorError, effect }) : "UNKNOWN_ERROR";
   // The reason as the reviewed code: a finance-service conflict arrives as "<code>: <text>",
   // and its fixed sentence belongs to the code (Gegenlesen 98d46ef7, 1).
-  const reviewedReason = connectorError?.detail === undefined
+  const statedReason = connectorError?.detail === undefined
     ? null
     : connectorError.code === "CONFLICT"
     ? publicDetail(connectorError.detail) ?? connectorError.detail
     : connectorError.detail;
+  // A reason that says "nothing was written" counts only with the client's mark: a service
+  // cannot claim it by its text (recording_clock_behind, steuerprofil v2.9 § 7; Gegenlesen c61ed429).
+  const marked = connectorError?.nothing_written === true;
+  const reviewedReason = statedReason !== null && MARKED_REASONS.has(statedReason) && !marked ? null : statedReason;
   const requiredScopes = connectorError?.required_scopes
     ?? (connectorError?.required_scope ? [connectorError.required_scope] : []);
   const rendered = renderPublicError({
@@ -774,7 +781,10 @@ export function publicToolError(
     : null;
   // Assistants read the article through the public help tool (05-ki-zugang).
   const assistantHint = `Hilfe: comvenio_hilfe mit operation "fehler" und code "${rendered.code}".`;
-  const reason = detail ? `\nGrund: ${detail}` : "";
+  // The marked reason is shown as the reason as well, also in the text (Gegenlesen c61ed429).
+  const markedReason = marked && reasonDetail !== null && MARKED_REASONS.has(reasonDetail) ? reasonDetail : null;
+  const shownReason = detail ?? markedReason;
+  const reason = shownReason ? `\nGrund: ${shownReason}` : "";
   const content = [{ type: "text" as const, text: `${formatPublicError(rendered)}${reason}\n${assistantHint}` }];
   if (connectorError?.code === "SCOPE_REQUIRED" && requiredScopes.length > 0) {
     return insufficientScopeToolResult({

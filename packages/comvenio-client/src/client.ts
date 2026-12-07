@@ -214,10 +214,16 @@ interface UpstreamBody {
   detail: string | null;
   /** Set when the service rejected the token for a missing OAuth scope. */
   required_scope: OAuthScope | null;
+  /**
+   * The service's own code as it sent it: a string detail "<code>" or "<code>: <sentence>", or
+   * the `code` of an object detail. Never read from a message beside it (Gegenlesen 5c0dea61).
+   */
+  code?: string | null;
   /** The parsed detail object when it carries a snake_case code (on_error_detail). */
   coded?: JsonValue;
 }
 
+const LEADING_SNAKE_CODE = /^([a-z][a-z0-9_]{2,63})(?::|$)/u;
 const SERVICE_ERROR_CODE = /^[A-Z][A-Z0-9_]{2,63}$/u;
 const SNAKE_ERROR_CODE = /^[a-z][a-z0-9_]{2,63}$/u;
 /** Upper bound for an error body that is still parsed (1 MiB of text). */
@@ -272,6 +278,12 @@ async function upstreamBody(response: Response): Promise<UpstreamBody> {
       ? body.required_scope as OAuthScope
       : null;
     let line: string | null = null;
+    const ownCode = typeof detail === "string"
+      ? LEADING_SNAKE_CODE.exec(detail)?.[1] ?? null
+      : detail !== null && typeof detail === "object" && !Array.isArray(detail)
+        && typeof (detail as { code?: unknown }).code === "string"
+        ? (detail as { code: string }).code
+        : null;
     let coded: JsonValue | undefined;
     if (typeof detail === "string") {
       line = SNAKE_ERROR_CODE.test(detail) ? `${detail}${detailExtras(body as Record<string, unknown>)}` : detail;
@@ -306,12 +318,13 @@ async function upstreamBody(response: Response): Promise<UpstreamBody> {
         line = `${code}${text}${tabs.length ? ` (Tabs: ${tabs.join(", ")})` : ""}`;
       }
     }
-    if (!line) return { detail: null, required_scope: requiredScope };
+    if (!line) return { detail: null, required_scope: requiredScope, code: ownCode };
     // Control characters (terminal escapes) never reach a terminal or an assistant.
     const clean = line.replace(/[\u0000-\u001f\u007f-\u009f]/gu, " ").replace(/\s+/gu, " ").trim();
     return {
       detail: clean.length > 300 ? `${clean.slice(0, 297)}...` : clean,
       required_scope: requiredScope,
+      code: ownCode,
       ...(coded !== undefined ? { coded } : {}),
     };
   } catch {
@@ -322,9 +335,23 @@ async function upstreamBody(response: Response): Promise<UpstreamBody> {
 function upstreamError(
   status: number,
   body: UpstreamBody,
-): { code: ConnectorErrorCode; retryable: boolean; required_scope?: OAuthScope } {
+  service: ComvenioApiRequest["service"],
+): { code: ConnectorErrorCode; retryable: boolean; required_scope?: OAuthScope; detail?: string; nothing_written?: true } {
   if (status === 403 && body.required_scope) {
     return { code: "SCOPE_REQUIRED", retryable: false, required_scope: body.required_scope };
+  }
+  // finance-service 503 recording_clock_behind (steuerprofil v2.9 § 6, § 7): the service refused
+  // before it wrote anything, because its clock does not lie after a recording the write builds
+  // on. A definite answer, not an outage: as UPSTREAM_UNAVAILABLE a write would be OUTCOME_UNKNOWN
+  // and keep its idempotency key held, although nothing ran. The caller repeats later. Only the
+  // finance contract promises that; the same 503 of another service stays an outage (Gegenlesen
+  // 96b423bf, 1). The code is the one the service sent, not a word of a message (Gegenlesen
+  // 5c0dea61): an outage that only mentions it stays an outage.
+  if (status === 503 && service === "finance" && body.code === "recording_clock_behind") {
+    // The reason is the bare code: only this form carries the sentence "nothing was written"
+    // (PUBLIC_REASON_SENTENCES), never a message of another service that begins with it
+    // (Gegenlesen 5c043fdd).
+    return { code: "CONFLICT", retryable: false, detail: "recording_clock_behind", nothing_written: true };
   }
   return errorForStatus(status);
 }
@@ -452,18 +479,20 @@ export function createComvenioApiClient(
         });
         if (!response.ok) {
           const body = await upstreamBody(response);
-          const mapped = upstreamError(response.status, body);
+          const mapped = upstreamError(response.status, body, request.service);
+          const shown = mapped.detail ?? body.detail;
           throw createConnectorError({
             code: mapped.code,
-            message: body.detail
-              ? `Der Comvenio-Dienst hat die Anfrage abgelehnt: ${body.detail}`
+            message: shown
+              ? `Der Comvenio-Dienst hat die Anfrage abgelehnt: ${shown}`
               : "Der Comvenio-Dienst hat die Anfrage abgelehnt.",
             request_id: context.request_id,
             retryable: mapped.retryable,
             ...(mapped.required_scope ? { required_scope: mapped.required_scope } : {}),
             // The cleaned reason, as on the JSON path (BUG b8327c6d); publicToolError
             // lets only reviewed codes through to the customer.
-            ...(body.detail ? { detail: body.detail } : {}),
+            ...(shown ? { detail: shown } : {}),
+            ...(mapped.nothing_written ? { nothing_written: true as const } : {}),
           });
         }
         return {
@@ -543,7 +572,7 @@ export function createComvenioApiClient(
             }
 
             if (body?.coded !== undefined) request.on_error_detail?.(response.status, body.coded);
-            const mapped = upstreamError(response.status, body ?? { detail: null, required_scope: null });
+            const mapped = upstreamError(response.status, body ?? { detail: null, required_scope: null }, request.service);
             const retryAfter = retryAfterSeconds(response);
             emit({
               request_id: context.request_id,
@@ -557,16 +586,18 @@ export function createComvenioApiClient(
               status: response.status,
               error_code: mapped.code,
             });
+            const shown = mapped.detail ?? detail;
             throw createConnectorError({
               code: mapped.code,
-              message: detail
-                ? `Der Comvenio-Dienst hat die Anfrage abgelehnt: ${detail}`
+              message: shown
+                ? `Der Comvenio-Dienst hat die Anfrage abgelehnt: ${shown}`
                 : "Der Comvenio-Dienst hat die Anfrage abgelehnt.",
               request_id: context.request_id,
               retryable: mapped.retryable,
               ...(retryAfter === undefined ? {} : { retry_after_seconds: retryAfter }),
               ...(mapped.required_scope ? { required_scope: mapped.required_scope } : {}),
-              ...(detail ? { detail } : {}),
+              ...(shown ? { detail: shown } : {}),
+              ...(mapped.nothing_written ? { nothing_written: true as const } : {}),
             });
           }
 
