@@ -160,8 +160,46 @@ describe("set: options bound to a dish of the menu (§ 2, § 12.9, § 13.15)", (
       { id: option, name: "Schweinebraten", kind: "regular", menu_item_id: menuItem2 },
       { id: option2, name: "Käsespätzle", kind: "vegetarian" },
     ] }] }, { ...ownFest, [`GET ${FEST}/meals`]: mealsRead });
-    expect(result.effects).toContainEqual({ type: "meal_bindings", bound: 1, changed: 1, releases_reset: 1 });
-    expect(result.safe_summary).toContain("1 Freigaben der Allergene werden zurückgesetzt");
+    expect(result.effects).toContainEqual({ type: "meal_bindings", bound: 1, changed: 1, releases_reset: 1, options: [
+      { name: "Schweinebraten", menu_item: "Schweinebraten mit Knödel", allergens: ["gluten", "lactose"], state_after: "not_released", cause: "binding" },
+    ] });
+    expect(result.safe_summary).toContain("1 Freigaben der Allergene werden zurückgesetzt: Schweinebraten (Schweinebraten mit Knödel) → „nicht freigegeben“");
+  });
+
+  test("unbinding leads to „keine Angaben hinterlegt“ (not_linked, § 13.1)", async () => {
+    const { preview: result } = await preview({ operation: "set", event_id: fest, version: "m7", meals: [{ id: meal, day_event_id: day, name: "Mittagessen", options: [
+      { id: option, name: "Schweinebraten", kind: "regular", menu_item_id: null },
+    ] }] }, { ...ownFest, [`GET ${FEST}/meals`]: mealsRead });
+    expect((result.effects.find((e: any) => e.type === "meal_bindings") as any).options[0]).toMatchObject({ state_after: "not_linked", cause: "binding" });
+    expect(result.safe_summary).toContain("„keine Angaben hinterlegt“");
+  });
+
+  test("another operator at the meal resets inherited releases too (§ 13.15)", async () => {
+    const { preview: result } = await preview({ operation: "set", event_id: fest, version: "m7", meals: [{ id: meal, day_event_id: day, name: "Mittagessen", operator: "host_club", options: [
+      { id: option, name: "Schweinebraten", kind: "regular" },
+    ] }] }, { ...ownFest, [`GET ${FEST}/meals`]: mealsRead });
+    expect(result.effects).toContainEqual(expect.objectContaining({ type: "meal_bindings", changed: 0, releases_reset: 1 }));
+    expect((result.effects.find((e: any) => e.type === "meal_bindings") as any).options[0].cause).toBe("operator");
+    // Same operator and name at the meal: nothing is reset.
+    const same = await preview({ operation: "set", event_id: fest, version: "m7", meals: [{ id: meal, day_event_id: day, name: "Mittagessen", operator: "caterer", operator_name: "FEST-SIM Metzgerei Huber", options: [
+      { id: option, name: "Schweinebraten", kind: "regular" },
+    ] }] }, { ...ownFest, [`GET ${FEST}/meals`]: mealsRead });
+    expect(same.preview.effects).toContainEqual({ type: "meal_bindings", bound: 1, changed: 0, releases_reset: 0 });
+  });
+
+  test("the preview of a festival of another club stops before it reads the meals (codex finding 1)", async () => {
+    const { client, requests } = fakeClient({ [`GET ${FEST}`]: { id: fest, title: "Fest von Verein B", club_id: otherClub }, [`GET ${FEST}/meals`]: mealsRead });
+    const definition = K8_ACTION_DEFINITIONS[ME];
+    for (const raw of <Array<Record<string, any>>>[
+      { operation: "set", event_id: fest, version: "m7", meals: [] },
+      { operation: "allergen_release", event_id: fest, option_id: option, version: "m7", allergens: [], proposal_version: "p" },
+      { operation: "shopping_generate", event_id: fest },
+    ]) {
+      requests.length = 0;
+      const error = await buildEventPreview(definition, definition.operations[raw.operation]!, { club_id: club, ...raw } as any, context, client).then(() => null, (e) => e);
+      expect(error).toMatchObject({ code: "VALIDATION_FAILED", detail: "festival_not_in_club" });
+      expect(requests.map((r) => r.path)).toEqual([FEST]);
+    }
   });
 });
 
@@ -245,25 +283,32 @@ describe("allergen_release: the festival lead releases what guests see (§ 12.2,
     expect(requests.map((r) => r.method)).toEqual(["GET"]);
   });
 
-  test("the preview names the allergens, that guests see them, and the festival lead's statement", async () => {
-    const { preview: result } = await preview(release, ownFest);
-    expect(result.effects).toContainEqual({ type: "allergen_release", allergens: ["gluten", "lactose"] });
-    expect(result.safe_summary).toContain("Gäste sehen");
-    expect(result.safe_summary).toContain("Gluten (Weizen)");
-    expect(result.safe_summary).toContain("Milch/Laktose");
+  test("the preview names the dish, what guests see (kind and cross contact once) and the festival lead's statement", async () => {
+    const answers = { ...ownFest, [`GET ${FEST}/meals`]: mealsRead };
+    const { preview: result } = await preview({ ...release, cross_contact_note: "Gleiche Küche wie Nussgerichte" }, answers);
+    expect(result.effects).toContainEqual({ type: "allergen_release", allergens: ["gluten", "lactose"], allergen_details: "Weizen", cross_contact_note: "Gleiche Küche wie Nussgerichte", option: "Schweinebraten (Schweinebraten mit Knödel)" });
+    expect(result.safe_summary).toContain("für „Schweinebraten (Schweinebraten mit Knödel)“");
+    expect(result.safe_summary).toContain("Gäste sehen ab jetzt: Gluten, Milch/Laktose.");
+    expect(result.safe_summary!.split("Weizen").length - 1).toBe(1);
+    expect(result.safe_summary).toContain("Hinweis zu Spuren: Gleiche Küche wie Nussgerichte");
     expect(result.safe_summary).toContain("einschließlich zugekaufter Produkte");
     expect(result.safe_summary!.length).toBeLessThanOrEqual(1_000);
-    const none = await preview({ ...release, allergens: [], details: undefined }, ownFest);
+    const mustard = await preview({ ...release, allergens: ["mustard"], details: "Senfsaat aus der Soße" }, answers);
+    expect(mustard.preview.safe_summary).toContain("Genaue Art: Senfsaat aus der Soße");
+    const none = await preview({ ...release, allergens: [], details: undefined }, answers);
     expect(none.preview.safe_summary).toContain("Keine der 14 Hauptallergene");
-    const long = await preview({ ...release, details: "W".repeat(300), cross_contact_note: "N".repeat(300), allergens: ["gluten", "crustaceans", "eggs", "fish", "peanuts", "soy", "lactose", "nuts", "celery", "mustard", "sesame", "sulfites", "lupin", "molluscs"] }, ownFest);
+    const long = await preview({ ...release, details: "W".repeat(300), cross_contact_note: "N".repeat(300), allergens: ["gluten", "crustaceans", "eggs", "fish", "peanuts", "soy", "lactose", "nuts", "celery", "mustard", "sesame", "sulfites", "lupin", "molluscs"] }, answers);
     expect(long.preview.safe_summary!.length).toBeLessThanOrEqual(1_000);
+    expect(long.preview.safe_summary).toContain("Genaue Art: WWW");
+    expect(long.preview.safe_summary).toContain("Hinweis zu Spuren: NNN");
     expect(long.preview.safe_summary).toContain("einschließlich zugekaufter Produkte");
+    expect((long.preview.effects.find((e: any) => e.type === "allergen_release") as any).allergen_details).toBe("W".repeat(300));
   });
 });
 
 // ShoppingListResult of the event-service (§ 4.1, § 12.14, § 13.11).
-const result = (dryRun: boolean) => ({
-  shopping_list_id: dryRun ? null : list, generation: dryRun ? 3 : 4, scope: "all", buffer_percent: "10.00", demand_version: "sha256:d", calc_version: dryRun ? null : "sha256:c",
+const result = (dryRun: boolean, scope: unknown = "all", buffer = "10.00") => ({
+  shopping_list_id: dryRun ? null : list, generation: dryRun ? 3 : 4, scope, buffer_percent: buffer, demand_version: "sha256:d", calc_version: dryRun ? null : "sha256:c",
   portions: [{ menu_item_id: menuItem, menu_item_name: "Schweinebraten mit Knödel", portions: 120 }],
   unlinked_options: [{ option_id: option2, name: "Käsespätzle", portions: 30 }],
   unresolved: [{ menu_item_id: menuItem2, reason: "no_recipe" }],
@@ -286,28 +331,33 @@ describe("shopping_preview and shopping_generate: the festival's shopping list (
   });
 
   test("preview sends dry_run: true and the scope as given; nothing else is filled in", async () => {
-    const { parsed, requests } = await run({ operation: "shopping_preview", event_id: fest, meal_ids: [meal], buffer_percent: 10 }, { ...ownFest, [SHOP]: result(true) });
+    const { parsed, requests } = await run({ operation: "shopping_preview", event_id: fest, meal_ids: [meal], buffer_percent: 10 }, { ...ownFest, [SHOP]: result(true, [meal]) });
     expect(requests[1].body).toEqual({ meal_ids: [meal], buffer_percent: 10, dry_run: true, replace_scope: false, drop_unresolved: [] });
     expect(parsed).toMatchObject({ dry_run: true, portions: [{ portions: 120 }], unlinked_options: [{ name: "Käsespätzle" }], changes: { added: 2 }, unresolved: [{ menu_item_id: menuItem2, reason: "no_recipe" }] });
   });
 
   test("an unknown reason of the supply-service passes as other, never as free text", async () => {
     const odd = { ...result(true), unresolved: [{ menu_item_id: menuItem2, reason: "Rezept von Verein B fehlt" }] };
-    const { parsed } = await run({ operation: "shopping_preview", event_id: fest }, { ...ownFest, [SHOP]: odd });
+    const { parsed } = await run({ operation: "shopping_preview", event_id: fest, buffer_percent: 10 }, { ...ownFest, [SHOP]: odd });
     expect(parsed.unresolved).toEqual([{ menu_item_id: menuItem2, reason: "other" }]);
   });
 
   test("generate sends dry_run: false, replace_scope, drop_unresolved and the caller's request_id", async () => {
-    const { parsed, requests } = await run({ operation: "shopping_generate", event_id: fest, buffer_percent: 12.5, replace_scope: true, drop_unresolved: [menuItem2], request_id: request }, { ...ownFest, [SHOP]: result(false) });
+    const { parsed, requests } = await run({ operation: "shopping_generate", event_id: fest, buffer_percent: 12.5, replace_scope: true, drop_unresolved: [menuItem2], request_id: request }, { ...ownFest, [SHOP]: result(false, "all", "12.50") });
     expect(requests[1].body).toEqual({ buffer_percent: 12.5, dry_run: false, replace_scope: true, drop_unresolved: [menuItem2], request_id: request });
     expect(parsed).toMatchObject({ shopping_list_id: list, generation: 4, dry_run: false });
   });
 
   test("an answer that does not match the call is no proof: preview that wrote, generate without a list", async () => {
-    const wrote = await refused({ operation: "shopping_preview", event_id: fest }, { ...ownFest, [SHOP]: result(false) });
+    const wrote = await refused({ operation: "shopping_preview", event_id: fest, buffer_percent: 10 }, { ...ownFest, [SHOP]: result(false) });
     expect(wrote.error).toMatchObject({ code: "UPSTREAM_UNAVAILABLE", detail: "festival_shopping_receipt" });
-    const empty = await refused({ operation: "shopping_generate", event_id: fest }, { ...ownFest, [SHOP]: result(true) });
+    const empty = await refused({ operation: "shopping_generate", event_id: fest, buffer_percent: 10 }, { ...ownFest, [SHOP]: result(true) });
     expect(empty.error).toMatchObject({ code: "UPSTREAM_UNAVAILABLE", detail: "festival_shopping_receipt" });
+    // Another scope or buffer than asked (e.g. an earlier result): no proof either (codex finding 6).
+    const scope = await refused({ operation: "shopping_generate", event_id: fest, meal_ids: [meal], buffer_percent: 10 }, { ...ownFest, [SHOP]: result(false, "all") });
+    expect(scope.error).toMatchObject({ detail: "festival_shopping_receipt" });
+    const buffer = await refused({ operation: "shopping_generate", event_id: fest, buffer_percent: 5 }, { ...ownFest, [SHOP]: result(false) });
+    expect(buffer.error).toMatchObject({ detail: "festival_shopping_receipt" });
   });
 
   test("limits: meal_ids 1 to 100 (not empty), buffer 0 to 50 with two decimals, drop_unresolved at most 500", () => {
@@ -317,8 +367,14 @@ describe("shopping_preview and shopping_generate: the festival's shopping list (
     expect(parse({ operation: "shopping_preview", event_id: fest, buffer_percent: -1 }).success).toBe(false);
     expect(parse({ operation: "shopping_preview", event_id: fest, request_id: request }).success).toBe(false);
     expect(parse({ operation: "shopping_generate", event_id: fest, drop_unresolved: Array.from({ length: 501 }, () => menuItem) }).success).toBe(false);
-    expect(parse({ operation: "shopping_generate", event_id: fest, meal_ids: [meal, meal] }).success).toBe(false);
     expect(parse({ operation: "shopping_generate", event_id: fest, buffer_percent: 12.5 }).success).toBe(true);
+    expect(parse({ operation: "shopping_generate", event_id: fest, buffer_percent: 12.5 }).success).toBe(true);
+  });
+
+  test("duplicate meal ids are merged (§ 12.14), sorted and lower case like the stored scope", async () => {
+    const upper = meal.toUpperCase();
+    const { requests } = await run({ operation: "shopping_preview", event_id: fest, meal_ids: [meal, upper], buffer_percent: 10 }, { ...ownFest, [SHOP]: result(true, [meal]) });
+    expect(requests[1].body.meal_ids).toEqual([meal]);
   });
 
   test("the generate preview says what happens, and that dropped dishes lose their items", async () => {
@@ -329,6 +385,7 @@ describe("shopping_preview and shopping_generate: the festival's shopping list (
     const dropped = await preview({ operation: "shopping_generate", event_id: fest, meal_ids: [meal], replace_scope: true, drop_unresolved: [menuItem2] }, ownFest);
     expect(dropped.preview.effects).toContainEqual({ type: "shopping_list", meals: 1, buffer_percent: 0, replace_scope: true, dropped: 1 });
     expect(dropped.preview.effects).toContainEqual({ type: "destructive_change", recoverable: false });
+    expect(dropped.preview.safe_summary).toContain("sofern sie weiterhin nicht auflösbar sind");
     expect(dropped.preview.safe_summary!.length).toBeLessThanOrEqual(1_000);
   });
 });
@@ -358,6 +415,11 @@ describe("shopping_get and shopping_check: read the list and tick off items (§ 
     expect(parsed).toMatchObject({ shopping_list_id: list, calc_stale: false, items: [{ id: item, quantity: "33.0000", contributions: [{ menu_item_id: menuItem, quantity: "30.000000" }] }] });
   });
 
+  test("an existing list without items keeps its head (codex finding 5)", async () => {
+    const { parsed } = await run({ operation: "shopping_get", event_id: fest }, { ...ownFest, [`GET ${FEST}/meals/shopping-list`]: { ...shoppingList, items: [] } });
+    expect(parsed).toMatchObject({ shopping_list_id: list, generation: 4, scope: "all", items: [] });
+  });
+
   test("no list yet is an empty answer, not an error", async () => {
     const missing = createConnectorError({ code: "NOT_FOUND", message: "x", request_id: "r", retryable: false, detail: "Für dieses Fest gibt es noch keine Einkaufsliste" });
     const { result: answer } = await run({ operation: "shopping_get", event_id: fest }, { ...ownFest, [`GET ${FEST}/meals/shopping-list`]: missing });
@@ -380,6 +442,9 @@ describe("shopping_get and shopping_check: read the list and tick off items (§ 
     expect(check({ quantity: 0 })).toBe(false);
     expect(check({ quantity: 1_000_000 })).toBe(false);
     expect(check({ actual_cost: 1.005 })).toBe(false);
+    expect(check({ quantity: 1.00001 })).toBe(false);
+    expect(check({ purchased_quantity: 0.12345 })).toBe(false);
+    expect(check({ quantity: 1.2345 })).toBe(true);
     expect(check({ name: "anders" })).toBe(false);
     expect(check({ quantity_manual: false })).toBe(true);
     expect(check({ purchased_on: "2027-06-10", purchased_quantity: 1.25 })).toBe(true);
@@ -389,8 +454,17 @@ describe("shopping_get and shopping_check: read the list and tick off items (§ 
 describe("export: the allergen card (§ 12.7, § 13.3, § 13.16)", () => {
   test("audience allergens goes as query and comes back as allergenkarte.csv", async () => {
     const { parsed, requests } = await run({ operation: "export", event_id: fest, meal_id: meal, audience: "allergens" }, ownFest, "﻿Auswahl;Allergene\r\nSchweinebraten;Gluten (Weizen)\r\n");
-    expect(requests[1].query).toEqual({ audience: "allergens" });
     expect(parsed).toEqual({ filename: "allergenkarte.csv", content_type: "text/csv", csv: "Auswahl;Allergene\r\nSchweinebraten;Gluten (Weizen)\r\n" });
+    expect(requests[1].query).toEqual({ audience: "allergens", format: "csv" });
+  });
+
+  test("the printable card: format html for the allergen card only (§ 12.7)", async () => {
+    const { parsed, requests } = await run({ operation: "export", event_id: fest, meal_id: meal, audience: "allergens", format: "html" }, ownFest, "<html><body>Allergenkarte</body></html>");
+    expect(requests[1].query).toEqual({ audience: "allergens", format: "html" });
+    expect(parsed).toEqual({ filename: "allergenkarte.html", content_type: "text/html", html: "<html><body>Allergenkarte</body></html>" });
+    expect(parse({ operation: "export", event_id: fest, meal_id: meal, audience: "kitchen", format: "html" }).success).toBe(false);
+    const kitchen = await run({ operation: "export", event_id: fest, meal_id: meal, audience: "kitchen" }, ownFest, "Auswahl;Summe\r\n");
+    expect(kitchen.requests[1].query).toEqual({ audience: "kitchen" });
   });
 });
 
@@ -443,7 +517,10 @@ describe("guest view and the guest club's report (§ 12.3-12.5, § 13.4)", () =>
 
   test("the report's preview counts the allergen states of the ordered dishes and the missing confirmations", async () => {
     const { preview: result } = await preview({ ...order, allergen_versions_seen: { [option]: "sha256:r1" } }, { [`GET ${MINE}`]: [mineRow] });
-    expect(result.effects).toContainEqual({ type: "allergen_states", released: 1, not_released: 1, outdated: 0, not_linked: 0, missing_seen: 1 });
+    expect(result.effects).toContainEqual({ type: "allergen_states", released: 1, not_released: 1, outdated: 0, not_linked: 0, missing_seen: 1, changed_seen: 0 });
+    const stale = await preview({ ...order, allergen_versions_seen: { [option]: "sha256:r0", [option2]: "not_released" } }, { [`GET ${MINE}`]: [mineRow] });
+    expect(stale.preview.effects).toContainEqual(expect.objectContaining({ type: "allergen_states", missing_seen: 0, changed_seen: 1 }));
+    expect(stale.preview.safe_summary).toContain("seit dem Lesen geändert");
     expect(result.safe_summary!.length).toBeLessThanOrEqual(1_000);
     expect(result.safe_summary).toContain("Allergene");
   });

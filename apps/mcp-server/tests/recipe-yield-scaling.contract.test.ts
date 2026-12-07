@@ -5,6 +5,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { scaleRecipeQuantities, yieldPortions } from "../src/tools/supply-menu-shopping/calculation.ts";
+import { K11_ACTION_SCHEMAS } from "../src/tools/supply-menu-shopping/schemas.ts";
 
 const flour = "11111111-1111-4111-8111-111111111111";
 const recipe = (yieldValue?: unknown) => ({
@@ -45,7 +46,37 @@ describe("recipe view: quantities per portion with the recipe's yield (F18)", ()
 
   test("the division leaves no float rest; a missing quantity stays missing", () => {
     const result = scaled({ ...recipe(3), recipe_ingredients: [{ ingredient_id: flour, quantity: 0.1, unit: "kg" }, ...recipe().recipe_ingredients.slice(1)] }, 1);
-    expect(result.scaled_ingredients[0].quantity).toBe(0.033333);
+    expect(result.scaled_ingredients[0].quantity).toBe(0.03333333333);
     expect(result.scaled_ingredients[1]).toMatchObject({ quantity: null, quantity_state: "MISSING" });
+  });
+
+  test("a tiny valid quantity does not round to zero (0.001 kg for 10,000 portions)", () => {
+    const result = scaled({ ...recipe(10_000), recipe_ingredients: [{ ingredient_id: flour, quantity: 0.001, unit: "kg" }] }, 1);
+    expect(result.scaled_ingredients[0].quantity).toBe(1e-7);
+  });
+
+  test("an ingredient of another club (old import) shows neither name nor data (codex finding 2)", () => {
+    const club = "44444444-4444-4444-8444-444444444444";
+    const foreign = { ingredient_id: flour, quantity: 1, unit: "kg", ingredient: { id: flour, name: "Geheimzutat Verein B", club_id: "55555555-5555-4555-8555-555555555555", cost_per_unit: "9.99", supplier: "Lieferant B" } };
+    const own = { ingredient_id: flour, quantity: 2, unit: "kg", ingredient: { id: flour, name: "Mehl", club_id: club } };
+    const result = scaleRecipeQuantities({ ...recipe(2), recipe_ingredients: [foreign, own] } as never, 2, undefined, club) as any;
+    expect(JSON.stringify(result)).not.toContain("Verein B");
+    expect(result.recipe_ingredients).toEqual([own]);
+    expect(result.scaled_ingredients).toEqual([
+      { ingredient_id: null, name: null, quantity: null, unit: null, quantity_state: "FOREIGN" },
+      { ingredient_id: flour, name: "Mehl", quantity: 2, unit: "kg", quantity_state: "KNOWN" },
+    ]);
+  });
+});
+
+describe("recipe update: the yield is kept by the CLI (contract § 8, § 12.19)", () => {
+  const update = (changes: Record<string, unknown>) => K11_ACTION_SCHEMAS["cai.recipe.05.update"].input.safeParse({ club_id: flour, recipe_id: flour, changes });
+  test("0.01 to 10,000 with two decimals", () => {
+    expect(update({ yield_portions: 8 }).success).toBe(true);
+    expect(update({ yield_portions: 0.5 }).success).toBe(true);
+    expect(update({ yield_portions: 0 }).success).toBe(false);
+    expect(update({ yield_portions: 10_000.01 }).success).toBe(false);
+    expect(update({ yield_portions: 2.125 }).success).toBe(false);
+    expect(update({ yield_portions: null }).success).toBe(false);
   });
 });

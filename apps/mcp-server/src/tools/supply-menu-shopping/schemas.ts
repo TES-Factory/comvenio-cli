@@ -29,6 +29,9 @@ const recipeChanges = z.object({
   name: short.max(200).optional(), description: text.nullable().optional(), instructions: text.nullable().optional(), category: z.string().max(100).nullable().optional(),
   default_selling_price: money.nullable().optional(), type_of_recipe: recipeType.optional(), age_group: ageGroup.optional(),
   ingredients: z.array(recipeIngredientById).max(500).optional(),
+  // Portions the ingredient quantities yield (event-festival-catering-supply v1 § 3.4, § 8,
+  // § 12.19): 0.01 to 10,000 with two decimals; a set value confirms the yield, left out keeps it.
+  yield_portions: z.number().min(0.01).max(10_000).refine((value) => Math.abs(value * 100 - Math.round(value * 100)) < 1e-6, "Höchstens zwei Nachkommastellen.").optional(),
 }).strict().refine((value) => Object.keys(value).length > 0, "Mindestens eine Änderung ist erforderlich.");
 
 const ingredientFields = {

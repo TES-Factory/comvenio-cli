@@ -32,7 +32,7 @@ interface RouteSpec {
   /** Wraps the answer as { [key]: answer, version: ETag } so a later write can send it back. */
   versioned?: string;
   /** The answer is a CSV file, not JSON: returned as text without the UTF-8 BOM. */
-  csv?: { filename: string | ((input: JsonObject) => string) };
+  csv?: { filename: string | ((input: JsonObject) => string); html?: (input: JsonObject) => boolean };
 }
 
 function record(value: JsonValue): JsonObject {
@@ -661,8 +661,12 @@ simple(meals, "summary", "GET", by("/events/", "event_id", "/meals/summary"), { 
 // the meal note (§ 10.20).
 simple(meals, "export", "GET", (i) => `/events/${encodeURIComponent(string(i, "event_id"))}/meals/${encodeURIComponent(string(i, "meal_id"))}/export`, {
   prepare: festivalOfClub,
-  query: (i) => ({ audience: string(i, "audience") }),
-  csv: { filename: (i) => ({ serving: "essen-ausgabe.csv", allergens: "allergenkarte.csv" } as Record<string, string>)[string(i, "audience")] ?? "essen-kueche.csv" },
+  query: (i) => ({ audience: string(i, "audience"), ...(i.audience === "allergens" ? { format: optionalString(i, "format") ?? "csv" } : {}) }),
+  csv: {
+    filename: (i) => (i.format === "html" ? "allergenkarte.html" : ({ serving: "essen-ausgabe.csv", allergens: "allergenkarte.csv" } as Record<string, string>)[string(i, "audience")] ?? "essen-kueche.csv"),
+    // Stage B § 12.7: the printable allergen card.
+    html: (i) => i.audience === "allergens" && i.format === "html",
+  },
 });
 // The guest club's own report (§ 10.13): bound to its own row (mine); row version and catalogue
 // version come only from the caller, so a report never lands on a state it has not seen (codex
@@ -707,8 +711,15 @@ simple(meals, "allergen_release", "PUT", (i) => `/events/${encodeURIComponent(st
   }),
   if_match: ifMatchGiven,
 });
+/** The scope as the service stores it: "all" or the sorted ids, each once (§ 12.14). */
+function shoppingScope(input: JsonObject): JsonValue {
+  return Array.isArray(input.meal_ids) ? [...new Set(input.meal_ids.map((id) => String(id).toLowerCase()))].sort() : "all";
+}
+const sameScope = (left: JsonValue | undefined, right: JsonValue): boolean =>
+  left === "all" ? right === "all" : Array.isArray(left) && Array.isArray(right)
+    && JSON.stringify([...new Set(left.map((id) => String(id).toLowerCase()))].sort()) === JSON.stringify(right);
 const shoppingBody = (dryRun: boolean): BodyBuilder => (i) => ({
-  ...(Array.isArray(i.meal_ids) ? { meal_ids: i.meal_ids } : {}),
+  ...(Array.isArray(i.meal_ids) ? { meal_ids: shoppingScope(i) } : {}),
   buffer_percent: typeof i.buffer_percent === "number" ? i.buffer_percent : 0,
   dry_run: dryRun,
   replace_scope: i.replace_scope === true,
@@ -737,9 +748,14 @@ function shoppingItem(value: JsonValue): JsonObject {
       : Object.entries(shares).filter(([id]) => UUID_KEY.test(id)).map(([id, quantity]) => ({ menu_item_id: id, quantity })),
   };
 }
-const shoppingReceipt = (dryRun: boolean) => (value: JsonValue, _input: JsonObject, context: RequestContext): JsonValue => {
+const shoppingReceipt = (dryRun: boolean) => (value: JsonValue, input: JsonObject, context: RequestContext): JsonValue => {
   const answer = asObject(value);
-  const fits = dryRun ? answer.dry_run === true : answer.dry_run === false && typeof answer.shopping_list_id === "string" && answer.shopping_list_id !== "";
+  const buffer = typeof input.buffer_percent === "number" ? input.buffer_percent : 0;
+  // The answer must be for this call: mode, scope and buffer (codex CLI stage B, finding 6). A
+  // replayed generation (same request_id) is marked replayed by the service and must fit as well.
+  const fits = (dryRun ? answer.dry_run === true : answer.dry_run === false && typeof answer.shopping_list_id === "string" && answer.shopping_list_id !== "")
+    && sameScope(answer.scope, shoppingScope(input))
+    && Math.abs(Number(answer.buffer_percent) - buffer) < 0.005;
   if (!fits) {
     throw createConnectorError({
       code: "UPSTREAM_UNAVAILABLE", retryable: false, request_id: context.request_id, detail: "festival_shopping_receipt",
@@ -981,5 +997,6 @@ async function downloadCsv(spec: RouteSpec, input: JsonObject, context: RequestC
   });
   const text = new TextDecoder("utf-8").decode(file.bytes).replace(/^\uFEFF/u, "");
   const filename = typeof spec.csv!.filename === "function" ? spec.csv!.filename(input) : spec.csv!.filename;
+  if (spec.csv!.html?.(input)) return { filename, content_type: "text/html", html: text };
   return { filename, content_type: "text/csv", csv: text };
 }

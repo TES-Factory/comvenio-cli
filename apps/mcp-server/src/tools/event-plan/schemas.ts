@@ -383,6 +383,16 @@ const previewEffectOut = z.object({
   outdated: z.number().int().min(0).max(1_000).optional(),
   not_linked: z.number().int().min(0).max(1_000).optional(),
   missing_seen: z.number().int().min(0).max(1_000).optional(),
+  changed_seen: z.number().int().min(0).max(1_000).optional(),
+  // The release as given (whole, the dialog may shorten it) and the dish it is for.
+  allergen_details: z.string().max(300).optional(),
+  cross_contact_note: z.string().max(300).optional(),
+  option: z.string().max(500).optional(),
+  // Options whose release a replacement of the meals resets.
+  options: z.array(z.object({
+    name: z.string().max(200), menu_item: optText(500), allergens: z.array(z.string().max(40)).max(14),
+    state_after: z.enum(["not_released", "not_linked"]), cause: z.enum(["binding", "operator"]),
+  })).max(240).optional(),
 });
 const confirmationPreviewOut = z.object({
   confirmation_required: z.literal(true),
@@ -616,17 +626,19 @@ const allergenRelease = {
 const percent = z.number().min(0).max(50).refine(cents, "Höchstens zwei Nachkommastellen.");
 const shoppingScope = {
   // Left out: every meal of the festival; never empty (§ 12.14).
-  meal_ids: z.array(uuid).min(1).max(100).refine((items) => unique(items, (item) => item), "Jede Mahlzeit darf nur einmal vorkommen.").optional(),
+  // Duplicates are merged by the service (§ 12.14); the CLI sends each id once.
+  meal_ids: z.array(uuid).min(1).max(100).optional(),
   buffer_percent: percent.default(0),
   replace_scope: z.boolean().default(false),
   drop_unresolved: z.array(uuid).max(500).refine((items) => unique(items, (item) => item), "Jedes Gericht darf nur einmal vorkommen.").default([]),
 } as const;
+const fourPlaces = (value: number) => Math.abs(value * 10_000 - Math.round(value * 10_000)) < 1e-6;
 const shoppingChanges = z.object({
   is_purchased: z.boolean().optional(),
   purchased_on: date.nullable().optional(),
-  quantity: z.number().positive().max(999_999.9999).optional(),
+  quantity: z.number().positive().max(999_999.9999).refine(fourPlaces, "Höchstens vier Nachkommastellen.").optional(),
   quantity_manual: z.boolean().optional(),
-  purchased_quantity: z.number().min(0).max(999_999.9999).nullable().optional(),
+  purchased_quantity: z.number().min(0).max(999_999.9999).refine(fourPlaces, "Höchstens vier Nachkommastellen.").nullable().optional(),
   actual_cost: z.number().min(0).max(99_999_999.99).refine(cents, "Höchstens zwei Nachkommastellen.").nullable().optional(),
 }).strict().refine((value) => Object.keys(value).length > 0, "Mindestens eine Änderung ist erforderlich.");
 const ownGroupIn = z.object({
@@ -815,8 +827,12 @@ const releaseOut = z.object({ released: z.array(uuid).min(1).max(500), tables_ve
 // The service confirms up to 5,000 tables in one call: the answer must fit (codex CLI catering, finding 5).
 const confirmOut = z.object({ assigned: z.array(z.object({ table_id: uuid, party: partyRefOut })).max(5_000), tables_version: z.string().max(200) });
 const csvOut = z.object({ filename: z.string().max(100), content_type: z.literal("text/csv"), csv: z.string().max(5_000_000) });
+// The printable allergen card (stage B § 12.7, format=html), as the service renders it.
+const htmlOut = z.object({ filename: z.string().max(100), content_type: z.literal("text/html"), html: z.string().max(5_000_000) });
 // A meal report answers the guest club's own row (account) or the planner's row (host_order).
-const mealOutput = z.union([confirmationPreviewOut, mealsOut, mealOrdersOut, mealSummaryOut, csvOut, guestClubOut, menuItemsOut, shoppingResultOut, shoppingListOut, shoppingItemOut, z.null()]);
+// The dish search ({items}) comes last: an existing empty shopping list ({shopping_list_id, …,
+// items: []}) would otherwise lose its head to it (codex CLI stage B, finding 5).
+const mealOutput = z.union([confirmationPreviewOut, mealsOut, mealOrdersOut, mealSummaryOut, csvOut, htmlOut, guestClubOut, shoppingResultOut, shoppingListOut, shoppingItemOut, menuItemsOut, z.null()]);
 const ownGroupOutput = z.union([confirmationPreviewOut, ownGroupsOut]);
 const tableOutput = z.union([confirmationPreviewOut, suggestionOut, confirmOut, releaseOut]);
 
@@ -888,7 +904,7 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     branch("orders", { event_id: uuid }),
     branch("summary", { event_id: uuid }),
     // allergens: the allergen card for the serving point (stage B § 12.7), CSV like the others.
-    branch("export", { event_id: uuid, meal_id: uuid, audience: z.enum(["kitchen", "serving", "allergens"]).default("kitchen") }),
+    branch("export", { event_id: uuid, meal_id: uuid, audience: z.enum(["kitchen", "serving", "allergens"]).default("kitchen"), format: z.enum(["csv", "html"]).default("csv") }),
     // The row version as read (mine or meals orders) is mandatory (codex CLI catering, finding 1).
     branch("order", { event_id: uuid, guest_club_id: uuid, version: rowVersion, ...mealReport, allergen_versions_seen: allergenVersionsSeen.optional() }, true),
     branch("host_order", { event_id: uuid, guest_club_id: uuid, version: rowVersion, ...mealReport }),
@@ -901,6 +917,10 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     branch("shopping_check", { event_id: uuid, item_id: uuid, changes: shoppingChanges }),
   ]).superRefine((value, ctx) => {
     // § 12.2: with gluten or nuts the exact kind is required (422 of the service otherwise).
+    // The printable card exists for the allergen card only (§ 12.7).
+    if (value.operation === "export" && value.format === "html" && value.audience !== "allergens") {
+      ctx.addIssue({ code: "custom", message: "format html gibt es nur für audience allergens.", path: ["format"] });
+    }
     if (value.operation !== "allergen_release") return;
     const types = Array.isArray(value.allergens) ? value.allergens as string[] : [];
     const details = typeof value.details === "string" ? value.details.trim() : "";
