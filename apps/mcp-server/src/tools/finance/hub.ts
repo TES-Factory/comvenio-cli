@@ -942,7 +942,9 @@ const TAX_VALUES_OUTPUT = z.array(z.object({
 }).strip()).max(1000);
 // Typed output of steuerprofil v2.5 § H.1 (PaymentDateProbe of the service): ids, days, amounts,
 // counts and fixed words only — no person field, no free text, so nothing is masked. A pair
-// without its original carries null where no new day can be found.
+// without its original carries null where no new day can be found. Cash reports and carry-over
+// plans of a pair are not bounded: § H.1 asks for all of them, and `limit` counts pairs, so a
+// bound here would drop a whole valid answer (Gegenlesen a1da7de6, 2).
 const calendarDay = z.string().regex(new RegExp(`^${CALENDAR_DAY}$`, "u"));
 const PROBE_REPORT = z.object({ cash_report_id: uuid, report_status: enumCode, effects: z.array(z.enum(["TOTALS", "OPENING", "CLOSING"])).max(3) }).strip();
 const PROBE_PAIR = z.object({
@@ -952,8 +954,8 @@ const PROBE_PAIR = z.object({
   changed: z.boolean().nullable(), original_locked: z.boolean().nullable(), reversal_locked: z.boolean(),
   original_missing: z.boolean(), missing_reason: z.enum(["NOT_FOUND", "DELETED"]).nullable(),
   balance_days: z.object({ from: calendarDay, to: calendarDay }).strip().nullable(),
-  cash_reports: z.array(PROBE_REPORT).max(10_000).nullable(),
-  carry_over_plan_ids: z.array(uuid).max(10_000).nullable(),
+  cash_reports: z.array(PROBE_REPORT).nullable(),
+  carry_over_plan_ids: z.array(uuid).nullable(),
 }).strip();
 const PAYMENT_DATE_PROBE_OUTPUT = z.object({
   club_id: uuid,
