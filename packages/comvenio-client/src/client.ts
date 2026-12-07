@@ -55,6 +55,13 @@ export interface ComvenioApiRequest {
    */
   on_club_guard?: (guarded: boolean) => void;
   /**
+   * Receives the coded object of a refused answer of `request` (`{"detail": {"code": "…", …}}`)
+   * with its status, before the error is thrown; never a success or a plain text. The caller
+   * reviews what it uses (409 scope_changed carries the stored scope and the preview,
+   * event-festival-catering-supply v1 § 12.14).
+   */
+  on_error_detail?: (status: number, detail: JsonValue) => void;
+  /**
    * A POST that writes nothing (the service's own preview, steuerprofil v2 § 3.6): its success is
    * no written step of the running call, so a later refusal still frees the idempotency key.
    */
@@ -207,6 +214,8 @@ interface UpstreamBody {
   detail: string | null;
   /** Set when the service rejected the token for a missing OAuth scope. */
   required_scope: OAuthScope | null;
+  /** The parsed detail object when it carries a snake_case code (on_error_detail). */
+  coded?: JsonValue;
 }
 
 const SERVICE_ERROR_CODE = /^[A-Z][A-Z0-9_]{2,63}$/u;
@@ -263,6 +272,7 @@ async function upstreamBody(response: Response): Promise<UpstreamBody> {
       ? body.required_scope as OAuthScope
       : null;
     let line: string | null = null;
+    let coded: JsonValue | undefined;
     if (typeof detail === "string") {
       line = SNAKE_ERROR_CODE.test(detail) ? `${detail}${detailExtras(body as Record<string, unknown>)}` : detail;
     }
@@ -283,6 +293,7 @@ async function upstreamBody(response: Response): Promise<UpstreamBody> {
       const entry = detail as { code?: unknown; message?: unknown; tabs?: unknown };
       if (typeof entry.code === "string" && SNAKE_ERROR_CODE.test(entry.code)) {
         line = `${entry.code}${detailExtras(entry as Record<string, unknown>)}`;
+        if (isJsonValue(detail)) coded = detail;
       } else if (typeof entry.code === "string" && SERVICE_ERROR_CODE.test(entry.code)) {
         const text = typeof entry.message === "string" ? entry.message : entry.code;
         const code = text.includes(entry.code) ? "" : `${entry.code}: `;
@@ -298,7 +309,11 @@ async function upstreamBody(response: Response): Promise<UpstreamBody> {
     if (!line) return { detail: null, required_scope: requiredScope };
     // Control characters (terminal escapes) never reach a terminal or an assistant.
     const clean = line.replace(/[\u0000-\u001f\u007f-\u009f]/gu, " ").replace(/\s+/gu, " ").trim();
-    return { detail: clean.length > 300 ? `${clean.slice(0, 297)}...` : clean, required_scope: requiredScope };
+    return {
+      detail: clean.length > 300 ? `${clean.slice(0, 297)}...` : clean,
+      required_scope: requiredScope,
+      ...(coded !== undefined ? { coded } : {}),
+    };
   } catch {
     return { detail: null, required_scope: null };
   }
@@ -527,6 +542,7 @@ export function createComvenioApiClient(
               continue;
             }
 
+            if (body?.coded !== undefined) request.on_error_detail?.(response.status, body.coded);
             const mapped = upstreamError(response.status, body ?? { detail: null, required_scope: null });
             const retryAfter = retryAfterSeconds(response);
             emit({
