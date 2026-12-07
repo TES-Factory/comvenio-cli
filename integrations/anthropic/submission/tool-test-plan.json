@@ -1775,8 +1775,8 @@
     },
     {
       "tool_name": "cv_event_32_meal_get_set_orders_summary_export_order",
-      "happy_path_prompt": "Führe „Comvenio: Veranstaltungen – meal get set orders summary export order host order“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
-      "permission_denied_prompt": "Prüfe „Comvenio: Veranstaltungen – meal get set orders summary export order host order“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
+      "happy_path_prompt": "Führe „Comvenio: Veranstaltungen – meal get set orders summary export order host order menu search allergen release shopping“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
+      "permission_denied_prompt": "Prüfe „Comvenio: Veranstaltungen – meal get set orders summary export order host order menu search allergen release shopping“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
       "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
       "required_clients": [
         "mcp_inspector",

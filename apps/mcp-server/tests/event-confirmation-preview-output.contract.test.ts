@@ -41,6 +41,9 @@ describe("the preview of every confirmed event operation fits its published outp
       "cai.event.34.table_suggest_confirm:confirm",
       // catering v3 § 2.2
       "cai.event.34.table_suggest_confirm:release",
+      // catering supply v1 § 12.2, § 12.14 (stage B)
+      "cai.event.32.meal_get_set_orders_summary_export_order:allergen_release",
+      "cai.event.32.meal_get_set_orders_summary_export_order:shopping_generate",
     ]) expect(names).toContain(name);
   });
 

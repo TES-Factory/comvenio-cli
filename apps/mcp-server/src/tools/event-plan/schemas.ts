@@ -230,14 +230,36 @@ const optText = (max: number) => z.string().max(max).nullable().optional();
 const price = z.union([z.number(), z.string().max(20)]).nullable().optional();
 const mealKind = z.enum(["regular", "vegetarian", "vegan", "child", "other"]);
 const mealNoteKind = z.enum(["high_chairs", "late_arrival", "other"]);
+// Festival catering stage B (contract event-festival-catering-supply v1 § 12.3, § 13): allergens as
+// the festival lead released them. The type stays a string: the service names the 14 types of the
+// supply-service, a later one must not break the read.
+const allergenRefOut = z.object({ type: z.string().max(40), name: z.string().max(100), symbol: z.string().max(16).nullable().optional() });
+const allergenStateOut = z.enum(["released", "not_released", "outdated", "not_linked"]);
+const guestMealOptionOut = z.object({
+  id: uuid, name: z.string().max(200), kind: mealKind, price_display: price,
+  // Stage B (§ 12.3, § 13.1, § 13.4): what guests see; allergen_version is the value the guest
+  // club sends back in allergen_versions_seen (null: none needed).
+  allergen_state: allergenStateOut.optional(),
+  allergens: z.array(allergenRefOut).max(14).optional(),
+  allergen_details: optText(300),
+  cross_contact_note: optText(300),
+  released_at: time,
+  allergen_hint: optText(500),
+  allergen_notice: optText(1_000),
+  allergen_version: optText(80),
+  verified_live: z.boolean().optional(),
+});
 const guestMealOut = z.object({
   id: uuid, day_event_id: uuid, day_title: optText(500), name: z.string().max(200), served_at: time,
   order_deadline_effective: time, order_deadline_passed: z.boolean(),
-  options: z.array(z.object({ id: uuid, name: z.string().max(200), kind: mealKind, price_display: price })).max(12),
+  options: z.array(guestMealOptionOut).max(12),
 });
 const guestMealOrderOut = z.object({
   option_id: uuid, quantity: z.number().int(), meal_id: uuid, meal_name: z.string().max(200), option_name: z.string().max(200),
   kind: mealKind, is_active: z.boolean(), read_only: z.boolean(),
+  // Stage B § 12.4, § 13.10: the released allergens changed after the report (also inactive, also after the deadline).
+  allergen_changed: z.boolean().optional(),
+  allergen_hint: optText(500),
 });
 const mealReportOut = z.object({ meal_id: uuid, no_meal: z.boolean(), reported_at: z.string().max(64) });
 const mealNoteOut = z.object({ kinds: z.array(mealNoteKind).max(3), text: optText(200) });
@@ -313,6 +335,8 @@ const guestClubOut = z.object({
   seated_tables: z.number().int().min(0).nullable().optional(),
   address_source: addressSource.nullable().optional(),
   address_source_note: optText(120),
+  // Stage B § 12.6: the statement at the meal ({text, text_version}); the filled text stands at each option.
+  allergen_notice: z.object({ text: z.string().max(2_000).optional(), text_version: optText(200) }).nullable().optional(),
   // Set by update: bound to the caller's version, to the state read just before, or unprotected
   // while the service checks no versions (v1).
   write_basis: z.enum(["given_version", "current_state", "unprotected"]).optional(),
@@ -344,6 +368,21 @@ const previewEffectOut = z.object({
   tables: z.number().int().min(0).max(100_000).optional(),
   parties: z.number().int().min(0).max(1_000).optional(),
   public_groups: z.number().int().min(0).max(1_000).optional(),
+  // Festival catering stage B: bindings changed by set, the released allergen types, the
+  // shopping list's scope, and the allergen states of a guest club's report.
+  bound: z.number().int().min(0).max(1_000).optional(),
+  changed: z.number().int().min(0).max(1_000).optional(),
+  releases_reset: z.number().int().min(0).max(1_000).optional(),
+  allergens: z.array(z.string().max(40)).max(14).optional(),
+  meals: z.number().int().min(0).max(100).nullable().optional(),
+  buffer_percent: z.number().min(0).max(50).optional(),
+  replace_scope: z.boolean().optional(),
+  dropped: z.number().int().min(0).max(500).optional(),
+  released: z.number().int().min(0).max(1_000).optional(),
+  not_released: z.number().int().min(0).max(1_000).optional(),
+  outdated: z.number().int().min(0).max(1_000).optional(),
+  not_linked: z.number().int().min(0).max(1_000).optional(),
+  missing_seen: z.number().int().min(0).max(1_000).optional(),
 });
 const confirmationPreviewOut = z.object({
   confirmation_required: z.literal(true),
@@ -501,6 +540,15 @@ const festivalOutput = z.union([
 // Inputs as the event-service takes them (extra=forbid there, .strict() here).
 const unique = <T>(items: T[], key: (item: T) => string) => new Set(items.map((item) => key(item).toLowerCase())).size === items.length;
 const cents = (value: number) => Math.abs(value * 100 - Math.round(value * 100)) < 1e-6;
+// Who offers the food (stage B § 12.6, § 13.15): a caterer needs a name. On an option left out
+// means "as the meal"; the service checks the same (Bitte den Namen des Caterers angeben).
+const operator = z.enum(["host_club", "caterer"]);
+const operatorFields = {
+  operator: operator.nullable().optional(),
+  operator_name: z.string().max(200).nullable().optional(),
+} as const;
+const caterNamed = (value: { operator?: string | null; operator_name?: string | null }) => value.operator !== "caterer" || Boolean(value.operator_name?.trim());
+const CATERER_NAME = "Bitte den Namen des Caterers angeben.";
 const mealOptionIn = z.object({
   id: uuid.optional(),
   name: z.string().trim().min(1).max(200),
@@ -509,7 +557,11 @@ const mealOptionIn = z.object({
   price_display: z.number().min(0).max(999_999.99).refine(cents, "Höchstens zwei Nachkommastellen.").nullable().optional(),
   is_active: z.boolean().default(true),
   sort_order: z.number().int().min(0).max(10_000).nullable().optional(),
-}).strict();
+  // Stage B § 12.9: the dish of the club's menu. Left out on an existing option keeps the binding,
+  // null unbinds it; any change of the binding resets the option's allergen release.
+  menu_item_id: uuid.nullable().optional(),
+  ...operatorFields,
+}).strict().refine(caterNamed, CATERER_NAME);
 const mealIn = z.object({
   id: uuid.optional(),
   day_event_id: uuid,
@@ -518,7 +570,9 @@ const mealIn = z.object({
   order_deadline: dateTime.nullable().optional(),
   sort_order: z.number().int().min(0).max(10_000).nullable().optional(),
   options: z.array(mealOptionIn).min(1).max(12),
-}).strict().refine((value) => !value.served_at || !value.order_deadline || Date.parse(value.order_deadline) <= Date.parse(value.served_at), "Die Bestellfrist muss vor der Ausgabe liegen.");
+  ...operatorFields,
+}).strict().refine((value) => !value.served_at || !value.order_deadline || Date.parse(value.order_deadline) <= Date.parse(value.served_at), "Die Bestellfrist muss vor der Ausgabe liegen.")
+  .refine(caterNamed, CATERER_NAME);
 const orderItem = z.object({ option_id: uuid, quantity: z.number().int().min(0).max(2_000) }).strict();
 const mealReportIn = z.object({
   meal_id: uuid,
@@ -540,6 +594,41 @@ const mealReport = {
   meals: z.array(mealReportIn).max(20).default([]).refine((items) => unique(items, (item) => item.meal_id), "Jede Mahlzeit darf nur einmal vorkommen."),
   meal_note: mealNoteIn.nullable().optional(),
 } as const;
+// Stage B § 12.5, § 13.4: per ordered bound option the allergen state the guest club was shown
+// (allergen_version of mine: the release_version, "not_released" or "outdated"). Taken from the
+// read view by the caller, never filled in by the action; a missing value is a 428 of the service.
+const allergenVersionsSeen = z.record(uuid, z.string().trim().min(1).max(80))
+  .refine((value) => Object.keys(value).length <= 240, "Höchstens 240 Auswahlen.");
+// The 14 types of the supply-service (allergen_definitions.json), as the event-service takes them.
+export const ALLERGEN_TYPES = ["gluten", "crustaceans", "eggs", "fish", "peanuts", "soy", "lactose", "nuts", "celery", "mustard", "sesame", "sulfites", "lupin", "molluscs"] as const;
+const DETAILS_REQUIRED: ReadonlySet<string> = new Set(["gluten", "nuts"]);
+const allergenRelease = {
+  option_id: uuid,
+  version: z.string().trim().min(1).max(200),
+  // Required: only an explicit [] releases "none of the 14" (§ 12.3).
+  allergens: z.array(z.enum(ALLERGEN_TYPES)).max(14).refine((items) => new Set(items).size === items.length, "Jedes Allergen nur einmal."),
+  // The exact kind per Annex II LMIV, required with gluten or nuts (§ 12.2).
+  details: z.string().max(300).nullable().optional(),
+  cross_contact_note: z.string().max(300).nullable().optional(),
+  // The proposal the festival lead saw (meals get, proposal.proposal_version).
+  proposal_version: z.string().trim().min(1).max(80),
+} as const;
+const percent = z.number().min(0).max(50).refine(cents, "Höchstens zwei Nachkommastellen.");
+const shoppingScope = {
+  // Left out: every meal of the festival; never empty (§ 12.14).
+  meal_ids: z.array(uuid).min(1).max(100).refine((items) => unique(items, (item) => item), "Jede Mahlzeit darf nur einmal vorkommen.").optional(),
+  buffer_percent: percent.default(0),
+  replace_scope: z.boolean().default(false),
+  drop_unresolved: z.array(uuid).max(500).refine((items) => unique(items, (item) => item), "Jedes Gericht darf nur einmal vorkommen.").default([]),
+} as const;
+const shoppingChanges = z.object({
+  is_purchased: z.boolean().optional(),
+  purchased_on: date.nullable().optional(),
+  quantity: z.number().positive().max(999_999.9999).optional(),
+  quantity_manual: z.boolean().optional(),
+  purchased_quantity: z.number().min(0).max(999_999.9999).nullable().optional(),
+  actual_cost: z.number().min(0).max(99_999_999.99).refine(cents, "Höchstens zwei Nachkommastellen.").nullable().optional(),
+}).strict().refine((value) => Object.keys(value).length > 0, "Mindestens eine Änderung ist erforderlich.");
 const ownGroupIn = z.object({
   id: uuid.optional(),
   label: z.string().trim().min(1).max(200).describe("Gruppenname, keine Personennamen"),
@@ -555,25 +644,124 @@ const ownGroupIn = z.object({
 const partyRef = z.union([z.object({ guest_club_id: uuid }).strict(), z.object({ own_group_id: uuid }).strict()]);
 const confirmAssignment = z.object({ party: partyRef, table_ids: z.array(uuid).min(1).max(2_000) }).strict();
 
+const proposalState = z.enum(["ok", "no_recipe", "empty_recipe", "foreign_ingredient", "not_linked", "unavailable", "not_found"]);
+const operatorOut = z.enum(["host_club", "caterer"]);
 const mealOptionOut = z.object({
   id: uuid, name: z.string().max(200), kind: mealKind, price_display: price, is_active: z.boolean(),
   sort_order: z.number().int(), has_orders: z.boolean().optional(),
+  // Stage B (§ 12.2, § 12.3, § 13): binding, operator, the supply-service's proposal and the
+  // festival lead's release. released_by (a person) is left out on purpose.
+  menu_item_id: uuid.nullable().optional(),
+  menu_item_name: optText(200),
+  operator: operatorOut.nullable().optional(),
+  operator_name: optText(200),
+  operator_effective: operatorOut.optional(),
+  operator_name_effective: optText(200),
+  allergen_state: allergenStateOut.optional(),
+  proposal_state: proposalState.optional(),
+  proposal: z.object({ allergens: z.array(allergenRefOut).max(14), proposal_version: z.string().max(80) }).nullable().optional(),
+  yield_ok: z.boolean().nullable().optional(),
+  yield_confirmed: z.boolean().nullable().optional(),
+  yield_hint: optText(200),
+  release: z.object({
+    allergens: z.array(allergenRefOut).max(14), details: optText(300), cross_contact_note: optText(300),
+    release_version: z.string().max(80), proposal_version: optText(80), released_at: time, outdated_at: time,
+  }).nullable().optional(),
+  allergens: z.array(allergenRefOut).max(14).optional(),
+  deviates_from_proposal: z.boolean().nullable().optional(),
+  deviation_hint: optText(200),
+  verified_live: z.boolean().optional(),
 });
 const mealOut = z.object({
   id: uuid, day_event_id: uuid, day_title: optText(500), name: z.string().max(200), served_at: time, order_deadline: time,
   sort_order: z.number().int(), options: z.array(mealOptionOut).max(12),
+  operator: operatorOut.nullable().optional(),
+  operator_name: optText(200),
+  // Options without checked allergen data (not released or outdated, § 13.3).
+  allergens_unchecked: z.number().int().min(0).optional(),
 });
-const mealsOut = z.object({ version: z.string().max(200), catalog_version: z.string().max(200), meals: z.array(mealOut).max(20) });
+const shoppingStateOut = z.object({
+  shopping_list_id: uuid.nullable().optional(),
+  scope: z.union([z.literal("all"), z.array(uuid).max(100)]).nullable().optional(),
+  buffer_percent: price,
+  generated_at: time,
+  generation: z.number().int().min(0).optional(),
+  // null: the supply-service did not answer ("Aktualität unbekannt", § 12.12).
+  stale: z.boolean().nullable().optional(),
+});
+const mealsOut = z.object({
+  version: z.string().max(200), catalog_version: z.string().max(200), meals: z.array(mealOut).max(20),
+  // Stage B: the fixed texts for the planner (export hint, confirmation) and the list state.
+  allergen_texts: z.object({
+    release_confirmation: optText(2_000), export_hint: optText(2_000), yield_hint: optText(500), notice_template: optText(2_000),
+    not_released: optText(500), outdated: optText(500), not_linked: optText(500),
+  }).optional(),
+  shopping: shoppingStateOut.nullable().optional(),
+});
+// GET …/meals/menu-items (§ 12.11): dishes of the club's own menus, at most 50.
+const menuItemsOut = z.object({
+  items: z.array(z.object({ id: uuid, name: z.string().max(500), menu_id: uuid, menu_name: optText(500), selling_price: price })).max(50),
+});
+const amount = z.union([z.number(), z.string().max(40)]).nullable().optional();
+// ShoppingListResult of the event-service (§ 4.1, § 12.14, § 13.11). unresolved and changes come
+// from the supply-service as it computed them: menu item ids, fixed reasons and numbers, never
+// names of another club (§ 12.10). An unknown reason passes as other (handlers.ts).
+export const UNRESOLVED_REASONS = ["no_recipe", "empty_recipe", "foreign_ingredient", "not_found"] as const;
+const contributionsOut = z.array(z.object({ menu_item_id: uuid, quantity: z.union([z.number(), z.string().max(40)]) })).max(2_000);
+const shoppingResultOut = z.object({
+  shopping_list_id: uuid.nullable().optional(),
+  generation: z.number().int().min(0),
+  scope: z.union([z.literal("all"), z.array(uuid).max(100)]),
+  buffer_percent: price,
+  demand_version: z.string().max(200),
+  calc_version: optText(200),
+  portions: z.array(z.object({ menu_item_id: uuid, menu_item_name: optText(500), portions: z.number().int() })).max(2_000),
+  unlinked_options: z.array(z.object({ option_id: uuid, name: z.string().max(200), portions: z.number().int() })).max(240),
+  unresolved: z.array(z.object({ menu_item_id: uuid, reason: z.enum([...UNRESOLVED_REASONS, "other"]) })).max(2_000),
+  changes: z.object({
+    added: z.number().int().min(0).optional(), updated: z.number().int().min(0).optional(), removed: z.number().int().min(0).optional(),
+    kept_purchased: z.number().int().min(0).optional(), kept_manual: z.number().int().min(0).optional(),
+    kept_unresolved: z.array(z.object({ menu_item_id: uuid, portions: z.number().int() })).max(2_000).optional(),
+  }),
+  cost_partial: z.boolean().nullable().optional(),
+  total_estimated_cost: amount,
+  generated_at: time,
+  dry_run: z.boolean(),
+  replayed: z.boolean().optional(),
+});
+// One item of the festival list (supply-service festival_shopping.item_payload).
+const shoppingItemOut = z.object({
+  id: uuid, name: z.string().max(500), ingredient_id: uuid.nullable().optional(), unit: z.string().max(40),
+  quantity: amount, required_quantity: amount, purchased_quantity: amount,
+  quantity_manual: z.boolean(), is_purchased: z.boolean(), purchased_on: time,
+  estimated_cost: amount, actual_cost: amount, cost_unknown: z.boolean().optional(), approximate: z.boolean().optional(),
+  generated: z.boolean().optional(), generated_key: optText(200), topup: z.boolean().optional(), needs_more: z.boolean().nullable().optional(),
+  // {menu_item_id: quantity} of the service as a list (shoppingItem in handlers.ts).
+  contributions: contributionsOut.nullable().optional(),
+  notes: optText(2_000),
+  version: z.number().int().nullable().optional(),
+});
+const shoppingListOut = z.object({
+  shopping_list_id: uuid, name: optText(500), scope: z.union([z.literal("all"), z.array(uuid).max(100)]).nullable().optional(),
+  buffer_percent: amount, generation: z.number().int().nullable().optional(), demand_version: optText(200), calc_version: optText(200),
+  current_calc_version: optText(200), calc_stale: z.boolean().nullable().optional(), generated_at: time,
+  cost_partial: z.boolean().nullable().optional(), total_estimated_cost: amount, actual_cost: amount,
+  portions: z.array(z.object({ menu_item_id: uuid, portions: z.number().int() })).max(2_000).optional(),
+  items: z.array(shoppingItemOut).max(5_000),
+});
 const ownGroupOut = z.object({
   id: uuid, label: z.string().max(200), persons: z.number().int(), needs_tables: z.boolean(), public_on_map: z.boolean(),
   orders: z.array(z.object({ option_id: uuid, quantity: z.number().int() })).max(240), no_meal: z.array(uuid).max(20).optional(),
   reported_meal_ids: z.array(uuid).max(20).optional(), table_count: z.number().int().optional(),
+  allergen_changed: z.boolean().optional(),
 });
 const ownGroupsOut = z.object({ version: z.string().max(200), groups: z.array(ownGroupOut).max(100) });
 const partyOrdersOut = z.object({
   guest_club_id: uuid, name: z.string().max(255), status: z.enum(["pending", "accepted", "declined", "cancelled"]),
   version: z.string().max(200), persons: z.number().int().nullable().optional(), meal_note: mealNoteOut.nullable().optional(),
   orders: z.array(guestMealOrderOut).max(240), reports: z.array(mealReportOut).max(20),
+  // Stage B § 12.4: the released allergens of an ordered dish changed after the report.
+  allergen_changed: z.boolean().optional(),
 });
 const mealOrdersOut = z.object({ catalog_version: z.string().max(200), guest_clubs: z.array(partyOrdersOut).max(2_000), own_groups: ownGroupsOut });
 const partyType = z.enum(["guest_club", "own_group"]);
@@ -628,7 +816,7 @@ const releaseOut = z.object({ released: z.array(uuid).min(1).max(500), tables_ve
 const confirmOut = z.object({ assigned: z.array(z.object({ table_id: uuid, party: partyRefOut })).max(5_000), tables_version: z.string().max(200) });
 const csvOut = z.object({ filename: z.string().max(100), content_type: z.literal("text/csv"), csv: z.string().max(5_000_000) });
 // A meal report answers the guest club's own row (account) or the planner's row (host_order).
-const mealOutput = z.union([confirmationPreviewOut, mealsOut, mealOrdersOut, mealSummaryOut, csvOut, guestClubOut]);
+const mealOutput = z.union([confirmationPreviewOut, mealsOut, mealOrdersOut, mealSummaryOut, csvOut, guestClubOut, menuItemsOut, shoppingResultOut, shoppingListOut, shoppingItemOut, z.null()]);
 const ownGroupOutput = z.union([confirmationPreviewOut, ownGroupsOut]);
 const tableOutput = z.union([confirmationPreviewOut, suggestionOut, confirmOut, releaseOut]);
 
@@ -699,11 +887,27 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     branch("set", { event_id: uuid, version: rowVersion, meals: z.array(mealIn).max(20) }, true),
     branch("orders", { event_id: uuid }),
     branch("summary", { event_id: uuid }),
-    branch("export", { event_id: uuid, meal_id: uuid, audience: z.enum(["kitchen", "serving"]).default("kitchen") }),
+    // allergens: the allergen card for the serving point (stage B § 12.7), CSV like the others.
+    branch("export", { event_id: uuid, meal_id: uuid, audience: z.enum(["kitchen", "serving", "allergens"]).default("kitchen") }),
     // The row version as read (mine or meals orders) is mandatory (codex CLI catering, finding 1).
-    branch("order", { event_id: uuid, guest_club_id: uuid, version: rowVersion, ...mealReport }, true),
+    branch("order", { event_id: uuid, guest_club_id: uuid, version: rowVersion, ...mealReport, allergen_versions_seen: allergenVersionsSeen.optional() }, true),
     branch("host_order", { event_id: uuid, guest_club_id: uuid, version: rowVersion, ...mealReport }),
-  ]), mealOutput),
+    // Stage B (contract event-festival-catering-supply v1 § 12.2, § 12.11-12.16, § 13).
+    branch("menu_search", { event_id: uuid, q: z.string().trim().max(100).optional(), limit: z.number().int().min(1).max(50).optional() }),
+    branch("allergen_release", { event_id: uuid, ...allergenRelease }, true),
+    branch("shopping_preview", { event_id: uuid, ...shoppingScope }),
+    branch("shopping_generate", { event_id: uuid, ...shoppingScope, request_id: uuid.optional() }, true),
+    branch("shopping_get", { event_id: uuid }),
+    branch("shopping_check", { event_id: uuid, item_id: uuid, changes: shoppingChanges }),
+  ]).superRefine((value, ctx) => {
+    // § 12.2: with gluten or nuts the exact kind is required (422 of the service otherwise).
+    if (value.operation !== "allergen_release") return;
+    const types = Array.isArray(value.allergens) ? value.allergens as string[] : [];
+    const details = typeof value.details === "string" ? value.details.trim() : "";
+    if (types.some((type) => DETAILS_REQUIRED.has(type)) && details === "") {
+      ctx.addIssue({ code: "custom", message: "Bei Gluten oder Schalenfrüchten bitte die genaue Art angeben (z. B. Weizen, Haselnuss).", path: ["details"] });
+    }
+  }), mealOutput),
   "cai.event.33.own_group_get_set": contract(union([
     branch("get", { event_id: uuid }),
     branch("set", { event_id: uuid, version: rowVersion, groups: z.array(ownGroupIn).max(100).refine((items) => unique(items.filter((item) => item.id), (item) => item.id!), "Jede Gruppe darf nur einmal vorkommen."), release_tables: z.boolean().default(false) }, true),
