@@ -4,7 +4,7 @@ import { createConnectorError, isConnectorError, type JsonValue, type RequestCon
 import { publicExternalSyncConfig, publicExternalSyncResult } from "../../run-reports.ts";
 import { privateCalendarEvent, privateCalendarEvents, redactEventPlanValue } from "./privacy.ts";
 import { rangeQuery, type LocalDateRange } from "./calendar.ts";
-import { HELD_REASONS, UNRESOLVED_REASONS } from "./schemas.ts";
+import { HELD_REASONS, MEAL_OPTION_READ_FIELDS, MEAL_READ_FIELDS, UNRESOLVED_REASONS } from "./schemas.ts";
 import { EVENT_CLUB_PREFLIGHT, K8_ACTION_DEFINITIONS } from "./definitions.ts";
 import type { K8ActionId } from "./types.ts";
 
@@ -33,6 +33,11 @@ interface RouteSpec {
   versioned?: string;
   /** The answer is a CSV file, not JSON: returned as text without the UTF-8 BOM. */
   csv?: { filename: string | ((input: JsonObject) => string); html?: (input: JsonObject) => boolean };
+  /**
+   * A 409 whose coded object is an answer for the caller (scope_changed with its preview):
+   * returns what the caller gets, or undefined to keep the refusal.
+   */
+  on_conflict?: (detail: JsonValue, input: JsonObject) => JsonValue | undefined;
 }
 
 function record(value: JsonValue): JsonObject {
@@ -647,12 +652,29 @@ const mealReportBody = (i: JsonObject): JsonValue => ({
   ...(i.allergen_versions_seen !== undefined ? { allergen_versions_seen: i.allergen_versions_seen } : {}),
 });
 
+// G3: a meal goes back as get returned it. The read fields stay behind (the service forbids
+// extras) and a price read as text ("12.50") goes as the number the service also accepts.
+const READ_ONLY_MEAL: ReadonlySet<string> = new Set(MEAL_READ_FIELDS);
+const READ_ONLY_OPTION: ReadonlySet<string> = new Set(MEAL_OPTION_READ_FIELDS);
+const withoutFields = (value: any, fields: ReadonlySet<string>): any =>
+  Object.fromEntries(Object.entries(value ?? {}).filter(([key]) => !fields.has(key)));
+function mealForSet(meal: any): any {
+  if (!meal || typeof meal !== "object") return meal;
+  const options = Array.isArray(meal.options)
+    ? meal.options.map((option: any) => {
+      const kept = withoutFields(option, READ_ONLY_OPTION);
+      return typeof kept.price_display === "string" ? { ...kept, price_display: Number(kept.price_display) } : kept;
+    })
+    : meal.options;
+  return { ...withoutFields(meal, READ_ONLY_MEAL), ...(options === undefined ? {} : { options }) };
+}
+
 simple(meals, "get", "GET", by("/events/", "event_id", "/meals"), { prepare: festivalOfClub });
 // Replaces the whole catalogue with the version read (If-Match is mandatory, § 2); a dish with
 // orders cannot be removed or renamed (409 of the service, § 10.12).
 simple(meals, "set", "PUT", by("/events/", "event_id", "/meals"), {
   prepare: checked(strongVersion, festivalOfClub),
-  body: (i) => ({ meals: i.meals ?? [] }),
+  body: (i) => ({ meals: (Array.isArray(i.meals) ? i.meals : []).map(mealForSet) }),
   if_match: ifMatchGiven,
 });
 simple(meals, "orders", "GET", by("/events/", "event_id", "/meals/orders"), { prepare: festivalOfClub });
@@ -766,10 +788,76 @@ const shoppingReceipt = (dryRun: boolean) => (value: JsonValue, input: JsonObjec
   }
   return { ...record(redactEventPlanValue(value)), unresolved: unresolvedOf(answer.unresolved) };
 };
+/** "all" or 1 to 100 meal ids, as the service stores a scope; anything else is no scope. */
+function scopeOf(value: JsonValue | undefined): JsonValue | null {
+  if (value === "all") return "all";
+  if (!Array.isArray(value) || value.length === 0 || value.length > 100) return null;
+  return value.every((id) => typeof id === "string" && UUID_KEY.test(id)) ? value.map((id) => String(id).toLowerCase()) : null;
+}
+const COUNT_NAMES = ["added", "updated", "removed", "kept_purchased", "kept_manual"] as const;
+const isCount = (value: JsonValue | undefined): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+/**
+ * The changes of a preview: all five counts and the kept dishes with their portions. Anything
+ * missing or malformed is no basis for replacing the scope: null keeps the refusal (codex G2-2).
+ */
+function changesOf(value: JsonValue | undefined): JsonObject | null {
+  if (value === null || value === undefined || typeof value !== "object" || Array.isArray(value)) return null;
+  const out: JsonObject = {};
+  for (const name of COUNT_NAMES) {
+    const number = value[name];
+    if (!isCount(number)) return null;
+    out[name] = number;
+  }
+  const kept = value.kept_unresolved ?? [];
+  if (!Array.isArray(kept)) return null;
+  const entries = kept.map(asObject);
+  if (!entries.every((entry) => typeof entry.menu_item_id === "string" && UUID_KEY.test(entry.menu_item_id) && Number.isSafeInteger(entry.portions))) return null;
+  out.kept_unresolved = entries.map((entry) => ({ menu_item_id: entry.menu_item_id as string, portions: entry.portions as number }));
+  return out;
+}
+/** The buffer as the service writes it ("10.00" or 10): a finite number from 0 to 50, else null (codex G2-1). */
+function bufferOf(value: JsonValue | undefined): number | null {
+  const number = typeof value === "number" ? value : typeof value === "string" && /^\d{1,2}(?:\.\d{1,2})?$/u.test(value) ? Number(value) : null;
+  return number !== null && Number.isFinite(number) && number >= 0 && number <= 50 ? number : null;
+}
+const SCOPE_NEXT_STEP = "Die Einkaufsliste wurde für einen anderen Umfang berechnet (stored_scope). preview zeigt die Änderungen, "
+  + "wenn der Umfang ersetzt wird; ersetzen mit shopping_generate und replace_scope: true.";
+/**
+ * § 12.14: a dry run on another scope than the stored list's answers 409 scope_changed with the
+ * stored scope and the preview of the new scope (G2, DEV-Gegenprobe Stufe B). The caller gets
+ * both, reviewed like a receipt: the preview must be a dry run for the asked scope and buffer.
+ */
+function shoppingScopeChanged(detail: JsonValue, input: JsonObject): JsonValue | undefined {
+  const info = asObject(detail);
+  const preview = asObject(info.preview ?? null);
+  const scope = shoppingScope(input);
+  const stored = scopeOf(info.stored_scope);
+  const buffer = typeof input.buffer_percent === "number" ? input.buffer_percent : 0;
+  const previewBuffer = bufferOf(preview.buffer_percent);
+  const changes = changesOf(preview.changes);
+  if (info.code !== "scope_changed" || stored === null || preview.dry_run !== true || !sameScope(preview.scope, scope)
+    || previewBuffer === null || Math.abs(previewBuffer - buffer) >= 0.005 || changes === null) return undefined;
+  const list = typeof preview.shopping_list_id === "string" && UUID_KEY.test(preview.shopping_list_id) ? preview.shopping_list_id : null;
+  return {
+    scope_changed: true,
+    stored_scope: stored,
+    scope,
+    dry_run: true,
+    preview: {
+      shopping_list_id: list,
+      scope,
+      buffer_percent: preview.buffer_percent as string | number,
+      unresolved: unresolvedOf(preview.unresolved),
+      changes,
+    },
+    next_step: SCOPE_NEXT_STEP,
+  };
+}
 // § 12.14: the dry run computes the changes without writing; scope_changed (409) says the list was
-// computed for another scope (replace_scope: true shows and replaces it).
+// computed for another scope: the preview passes the stored scope and the changes on, the
+// generation stays a refusal (nothing was written; replace_scope: true replaces the scope).
 simple(meals, "shopping_preview", "POST", by("/events/", "event_id", "/meals/shopping-list"), {
-  prepare: festivalOfClub, body: shoppingBody(true), response: shoppingReceipt(true),
+  prepare: festivalOfClub, body: shoppingBody(true), response: shoppingReceipt(true), on_conflict: shoppingScopeChanged,
 });
 // § 13.11: a repeat with the same request_id within 24 hours gets the first call's result.
 simple(meals, "shopping_generate", "POST", by("/events/", "event_id", "/meals/shopping-list"), {
@@ -963,6 +1051,7 @@ export async function executeK8Operation(
   let result: JsonValue;
   let etag: string | null = null;
   const ifMatch = spec.if_match?.(input);
+  let conflict: JsonValue | undefined;
   try {
     result = await client.request({
       method: spec.method,
@@ -974,8 +1063,13 @@ export async function executeK8Operation(
       ...(ifMatch !== undefined ? { if_match: ifMatch } : {}),
       ...(spec.create_only?.(input) ? { create_only: true as const } : {}),
       ...(spec.versioned ? { on_etag: (value: string | null) => { etag = value; } } : {}),
+      ...(spec.on_conflict ? { on_error_detail: (status: number, detail: JsonValue) => { if (status === 409) conflict = detail; } } : {}),
     });
   } catch (error) {
+    if (spec.on_conflict && conflict !== undefined && isConnectorError(error) && error.code === "CONFLICT") {
+      const answer = spec.on_conflict(conflict, input);
+      if (answer !== undefined) return answer;
+    }
     if (spec.empty_on && isConnectorError(error) && error.code === "NOT_FOUND" && error.detail && spec.empty_on.includes(error.detail)) return null;
     throw error;
   }

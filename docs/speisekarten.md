@@ -60,8 +60,9 @@ Ein fehlendes Recht meldet `403`.
 1. Karte anlegen: `comvenio action call cai.menu.01.create --input '{"menu":{"name":"Grillbude – Dorfabend","category":"Fest"}}'`.
 2. Rezept einmal anlegen oder aus Vorlage instanziieren, danach auf beliebig vielen Karten referenzieren: `comvenio action call cai.menu.04.add_item --input '{"menu_id":"<menu-id>","item":{"recipe_id":"<recipe-id>","name":"Helles Bier","selling_price":4.50}}'`. Name und Preis sind pro Karte überschreibbar; das Rezept (inklusive Allergene) bleibt die einzige Quelle.
 3. Bestehenden Eintrag über seine Eintrags-ID ändern statt neu anzulegen: `comvenio action call cai.menu.05.update_item --input '{"item_id":"<menu-item-id>","changes":{"name":"…","price_options":[…]}}'`. Das erhält die Identität des Eintrags und legt weder einen zweiten Eintrag noch ein neues Rezept an.
-4. Ein Produkt mit mehreren Ausgaben (z. B. Glas/Flasche) bleibt ein Eintrag mit mehreren `price_options`, kein zweiter Eintrag.
-5. Nicht pro Karte ein neues Rezept für dasselbe Gericht anlegen — das erzeugt Duplikate.
+4. Rezept nachträglich an einen bestehenden Eintrag hängen (z. B. für Allergene und den Festbedarf): `comvenio action call cai.menu.11.item_recipes --input '{"operation":"add","menu_item_id":"<menu-item-id>","recipe_id":"<recipe-id>","role":"main"}'`. Rollen: `main`, `side`, `sauce`, `bread`, `drink`. Ansehen mit `"operation":"list"`, lösen (mit Bestätigung) mit `"operation":"remove"`; ein gelöster Link lässt sich wieder setzen. Hat der Eintrag nur sein altes Rezept (`recipe_id`), wird es vorher als `main` verknüpft, damit es wirksam bleibt; ein schon verknüpftes Rezept kommt mit `already_linked: true` zurück. Die Antwort nennt vom Rezept nur Name und Ausbeute.
+5. Ein Produkt mit mehreren Ausgaben (z. B. Glas/Flasche) bleibt ein Eintrag mit mehreren `price_options`, kein zweiter Eintrag.
+6. Nicht pro Karte ein neues Rezept für dasselbe Gericht anlegen — das erzeugt Duplikate.
 
 ### Club-Zutaten und Kategorien pflegen
 
@@ -295,6 +296,7 @@ Die Einheiten heißen `gr`, `pc` und `portion` — nicht `g`, `piece` oder `serv
 - `cai.menu.08.style` — style (ändern) · Scopes: `supply.write`
 - `cai.menu.09.apply` — apply (ändern mit Bestätigung) · Scopes: `supply.write`
 - `cai.menu.10.export` — export (ändern) · Scopes: `supply.read`, `files.export`
+- `cai.menu.11.item_recipes` — list, add, remove (lesen, ändern, ändern mit Bestätigung) · Scopes: `supply.read`, `supply.write`
 - Felder und Werte: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"menu"}'` (`club_id` setzt die Anmeldung — nie in `--input`)
 <!-- /gen:docs -->
 

@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "tool_sync_version": "81410a0e96cb9f6f43b77851454888916afe7a67ddb0b7efe8962136a92e8f7f",
+  "tool_sync_version": "7a93227df2cab7a1e0b1c58e00283ef4eddd31c01670f26e2d588c8ad1cfafc9",
   "coverage": "every_published_tool",
   "cases": [
     {
@@ -3607,6 +3607,21 @@
       "tool_name": "cv_menu_10_export",
       "happy_path_prompt": "Führe „Comvenio: Speisekarten – export“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
       "permission_denied_prompt": "Prüfe „Comvenio: Speisekarten – export“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
+      "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
+      "required_clients": [
+        "mcp_inspector",
+        "claude_custom_connector"
+      ],
+      "required_surfaces": [
+        "web",
+        "desktop",
+        "mobile"
+      ]
+    },
+    {
+      "tool_name": "cv_menu_11_item_recipes",
+      "happy_path_prompt": "Führe „Comvenio: Speisekarten – item recipes“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
+      "permission_denied_prompt": "Prüfe „Comvenio: Speisekarten – item recipes“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
       "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
       "required_clients": [
         "mcp_inspector",
