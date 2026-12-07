@@ -115,6 +115,14 @@ export const K11_ACTION_DEFINITIONS: Readonly<Record<K11ActionId, K11ActionDefin
   "cai.menu.07.delete": action("cai.menu.07.delete", "menu", "delete", [write("delete", "DELETE", "/menu/club/{club_id}/menus/{menu_id}", "supply_manage", true)]),
   "cai.menu.08.style": action("cai.menu.08.style", "menu", "style", [operation({ name: "style", permission: "supply_manage", risk: "reversible_write", routes: [route("GET", "/menu/club/{club_id}/menus/{menu_id}", "preflight"), route("PUT", "/menu/club/{club_id}/menus/{menu_id}")] })]),
   "cai.menu.09.apply": action("cai.menu.09.apply", "menu", "apply", [operation({ name: "apply", permission: "supply_create", risk: "critical_write", routes: [route("POST", "/menu/club/{club_id}/menus"), route("POST", "/menu/club/{club_id}/items/bulk"), route("PUT", "/menu/club/{club_id}/menus/{menu_id}")] })]),
+  // G4 (DEV-Gegenprobe Festbedarf Stufe B): the recipe links of an existing menu item, as the
+  // web-page's MenuItemRecipeManager sets them. Every operation reads the item first and the
+  // handler refuses an item of another club before anything is sent.
+  "cai.menu.11.item_recipes": action("cai.menu.11.item_recipes", "menu", "item-recipes", [
+    operation({ name: "list", permission: "supply_read", risk: "read", routes: [route("GET", "/menu/items/{menu_item_id}", "preflight"), route("GET", "/menu/menu-items/{menu_item_id}/recipes")] }),
+    operation({ name: "add", permission: "supply_manage", routes: [route("GET", "/menu/items/{menu_item_id}", "preflight"), route("POST", "/menu/menu-items/{menu_item_id}/recipes")] }),
+    operation({ name: "remove", permission: "supply_manage", risk: "critical_write", routes: [route("GET", "/menu/items/{menu_item_id}", "preflight"), route("DELETE", "/menu/menu-items/{menu_item_id}/recipes/{recipe_id}")] }),
+  ]),
   "cai.menu.10.export": action("cai.menu.10.export", "menu", "export", [job("export", ["supply.read", "files.export"], "supply_read", [route("GET", "/menu/club/{club_id}/menus/{menu_id}/public", "preflight")])]),
 });
 
