@@ -236,6 +236,29 @@ describe("meals: the catalogue (catering v1 § 2, § 10.12, § 10.18)", () => {
     expect(requests[1].body.meals[0].options[0].price_display).toBe(12.5);
   });
 
+  test("set takes back the meals exactly as get returned them; the read fields stay behind (G3, codex G3-1)", async () => {
+    // MealRead and MealOptionRead of the event-service (event_festival_catering.py): every read field.
+    const menuItem = "88888888-8888-4888-8888-888888888888";
+    const read = {
+      ...mealsAnswer.meals[0], operator: null, operator_name: null, allergens_unchecked: 1,
+      options: [{
+        ...mealsAnswer.meals[0]!.options[0], menu_item_id: menuItem, menu_item_name: "Schweinebraten mit Knödel", operator: null, operator_name: null,
+        operator_effective: "host_club", operator_name_effective: null, allergen_state: "released", proposal_state: "current",
+        proposal: { allergens: [{ type: "gluten", name: "Gluten", symbol: "A" }], proposal_version: "p1" }, yield_ok: true, yield_confirmed: true, yield_hint: null,
+        release: { allergens: [{ type: "gluten", name: "Gluten", symbol: "A" }], details: null, cross_contact_note: null, release_version: "r1", proposal_version: "p1", released_at: "2027-05-01T10:00:00+00:00", released_by: club, outdated_at: null },
+        allergens: [{ type: "gluten", name: "Gluten", symbol: "A" }], deviates_from_proposal: false, deviation_hint: null, verified_live: true,
+      }],
+    };
+    expect(parse(ME, { operation: "set", event_id: fest, version: "m3", meals: [read] }).success).toBe(true);
+    const { requests } = await run(ME, { operation: "set", event_id: fest, version: "\"m3\"", meals: [read] }, {
+      [`GET ${FEST}`]: { id: fest, club_id: club }, [`PUT ${FEST}/meals`]: mealsAnswer,
+    });
+    expect(requests[1].body.meals).toEqual([{
+      id: meal, day_event_id: day, name: "Mittagessen", served_at: "2027-06-13T12:00:00+02:00", order_deadline: null, sort_order: 0, operator: null, operator_name: null,
+      options: [{ id: option, name: "Schweinebraten", kind: "regular", price_display: 12.5, is_active: true, sort_order: 0, menu_item_id: menuItem, operator: null, operator_name: null }],
+    }]);
+  });
+
   test("export sends the audience and returns the list as text without BOM", async () => {
     const { result, requests } = await run(ME, { operation: "export", event_id: fest, meal_id: meal, audience: "serving" }, ownFest);
     expect(requests[1]).toMatchObject({ method: "GET", path: `${FEST}/meals/${meal}/export`, query: { audience: "serving" } });
