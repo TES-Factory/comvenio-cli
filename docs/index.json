@@ -1285,6 +1285,51 @@
       }
     },
     {
+      "id": "turnier-ansicht",
+      "kategorie": "thema",
+      "title": {
+        "de": "Turnier-Ansicht (Sichtbarkeit, Namen, Kurzadresse, Ticker)",
+        "en": "Tournament view (visibility, names, short address, ticker)"
+      },
+      "stichwoerter": {
+        "de": [
+          "turnier",
+          "ansicht",
+          "öffentlich",
+          "sichtbarkeit",
+          "kurzadresse",
+          "ticker",
+          "chronik",
+          "serie",
+          "namen",
+          "datenschutz",
+          "anonymisieren",
+          "video"
+        ],
+        "en": [
+          "tournament",
+          "view",
+          "public",
+          "visibility",
+          "short address",
+          "ticker",
+          "history",
+          "series",
+          "names",
+          "privacy",
+          "anonymise",
+          "video"
+        ]
+      },
+      "domaenen": [
+        "tournament"
+      ],
+      "pfad": {
+        "de": "docs/turnier-ansicht.md",
+        "en": "docs/en/turnier-ansicht.md"
+      }
+    },
+    {
       "id": "turniere",
       "kategorie": "thema",
       "title": {

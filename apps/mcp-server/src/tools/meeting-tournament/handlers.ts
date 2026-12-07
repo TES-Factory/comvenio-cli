@@ -271,6 +271,9 @@ simple(turnier(1, "presets"), "list", "tournament", "GET", fixed("/v2/presets"))
 simple(turnier(2, "series"), "list", "tournament", "GET", fixed("/v2/series"), { query: clubQuery });
 simple(turnier(2, "series"), "show", "tournament", "GET", v2("/series/", "series_id"), { query: clubQuery });
 simple(turnier(2, "series"), "create", "tournament", "POST", fixed("/v2/series"), { body: pick(["club_id", "title", "sport", "description"]) });
+simple(turnier(2, "series"), "update", "tournament", "PATCH", v2("/series/", "series_id"), {
+  query: clubQuery, body: (i) => ({ ...record(i.changes ?? {}), version: i.version! }),
+});
 simple(turnier(3, "tournament"), "list", "tournament", "GET", fixed("/v2/tournaments"), { query: (i) => query(i, ["club_id", "status", "series_id"]) });
 simple(turnier(3, "tournament"), "show", "tournament", "GET", v2("/tournaments/", "tournament_id"), { query: clubQuery });
 simple(turnier(3, "tournament"), "create", "tournament", "POST", fixed("/v2/tournaments"), {
@@ -278,7 +281,8 @@ simple(turnier(3, "tournament"), "create", "tournament", "POST", fixed("/v2/tour
 });
 simple(turnier(3, "tournament"), "update", "tournament", "PATCH", v2("/tournaments/", "tournament_id"), { query: clubQuery, body: nested("changes") });
 simple(turnier(3, "tournament"), "delete", "tournament", "DELETE", v2("/tournaments/", "tournament_id"), { query: clubQuery });
-simple(turnier(4, "entries"), "add", "tournament", "POST", v2("/tournaments/", "tournament_id", "/entries"), { query: clubQuery, body: pick(["entries"]) });
+simple(turnier(3, "tournament"), "anonymize", "tournament", "POST", v2("/tournaments/", "tournament_id", "/anonymize"), { query: clubQuery, body: pick(["confirm_title"]) });
+simple(turnier(4, "entries"), "add", "tournament", "POST", v2("/tournaments/", "tournament_id", "/entries"), { query: clubQuery, body: pick(["entries", "informed"]) });
 const entryPath = (i: JsonObject) => `/v2/tournaments/${encodeURIComponent(string(i, "tournament_id"))}/entries/${encodeURIComponent(string(i, "entry_id"))}`;
 simple(turnier(4, "entries"), "update", "tournament", "PATCH", entryPath, { query: clubQuery, body: nested("changes") });
 simple(turnier(4, "entries"), "withdraw", "tournament", "PATCH", entryPath, { query: clubQuery, body: () => ({ status: "withdrawn" }) });
@@ -328,6 +332,7 @@ simple(t11, "mine", "tournament", "GET", v2("/tournaments/", "tournament_id", "/
 simple(t11, "invite", "tournament", "POST", v2("/tournaments/", "tournament_id", "/register/invite"), { response: withInvite });
 simple(t11, "accept", "tournament", "POST", fixed("/v2/invites/accept"), { body: pick(["token", "display_name"]) });
 simple(t11, "withdraw", "tournament", "POST", v2("/tournaments/", "tournament_id", "/register/withdraw"));
+simple(t11, "hide_name", "tournament", "POST", v2("/tournaments/", "tournament_id", "/register/hide-name"), { body: pick(["hide"]) });
 // Invitations of the management: the tokens are meant for the caller to hand out and are shown
 // only here (the service keeps their hashes); everything else stays redacted.
 const withInvitationTokens = (value: JsonValue): JsonValue => {
@@ -395,3 +400,10 @@ export async function executeK9Operation(actionId: K9ActionId, operation: string
   if (!handler) throw new Error(`${actionId}:${operation}: Der typisierte Handler fehlt.`);
   return handler(record(inputValue), context, client);
 }
+
+// The view (turnier-ansicht v1): read with the caller's token; the service gives what that level may see.
+const t16 = turnier(16, "view");
+simple(t16, "tournament", "tournament", "GET", v2("/view/tournaments/", "tournament_id"));
+simple(t16, "ticker", "tournament", "GET", v2("/view/tournaments/", "tournament_id", "/ticker"), { query: (i) => query(i, ["after", "limit"]) });
+simple(t16, "series", "tournament", "GET", v2("/view/series/", "series_id"));
+simple(t16, "resolve", "tournament", "GET", (i) => `/v2/view/resolve/${encodeURIComponent(string(i, "slug"))}${typeof i.edition === "string" ? `/${encodeURIComponent(i.edition)}` : ""}`);
