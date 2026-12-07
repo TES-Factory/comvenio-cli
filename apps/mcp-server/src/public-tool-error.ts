@@ -51,6 +51,13 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   // since the preview, or a sync of the subscription runs. Fixed words, nothing of another club.
   "DUPLICATES_CHANGED",
   "CALENDAR_SYNC_ALREADY_RUNNING",
+  // event-service app/crud/festival_supply.py (event-festival-catering-supply v1 § 12.13, § 12.14,
+  // § 12.17), only after the planner check on the selected club's festival: a newer calculation
+  // was stored, the list was computed for another scope, a quantity overflows. The client keeps
+  // the code; the nested preview and the stored scope stay behind.
+  "superseded",
+  "scope_changed",
+  "quantity_too_large",
 ]);
 
 /**
@@ -540,6 +547,27 @@ const FESTIVAL_SENTENCES: ReadonlySet<string> = new Set([
   "Die Ankunft gehört zu keinem Festtag dieses Fests",
   "Je Festtag nur eine Ankunft",
   "Bitte die Ankunftszeit mit Zeitzone senden",
+  // event-festival-catering-supply v1 (stage B; event-service festival_allergens.py,
+  // festival_supply.py, event_festival_catering.py): binding, release, guest confirmation and the
+  // shopping list. None names a dish, a club or an object of another club; the 404 sentences of the
+  // proxies are fixed words of the event-service, never the supply-service's own text.
+  "Dieses Gericht gibt es auf der Speisekarte des Vereins nicht",
+  "Die Speisekarte ist gerade nicht erreichbar – bitte gleich noch einmal",
+  "Bitte die Seite neu laden – Allergenangaben fehlen",
+  "Die Allergenangaben haben sich geändert – bitte die Seite neu laden",
+  "Bitte zuerst ein Gericht der Speisekarte verknüpfen",
+  "Der Vorschlag hat sich geändert – bitte neu laden",
+  "Jedes Allergen nur einmal",
+  "Bei Gluten oder Schalenfrüchten bitte die genaue Art angeben (z. B. Weizen, Haselnuss)",
+  "Bitte den Namen des Caterers angeben",
+  "Bitte mindestens eine Mahlzeit wählen oder keine Angabe für alle",
+  "Zu viele Portionen für ein Gericht – bitte Mengen prüfen",
+  "Die Einkaufsliste lässt sich so nicht berechnen – bitte Mengen und Auswahl prüfen",
+  "Für dieses Fest gibt es noch keine Einkaufsliste",
+  "Position nicht gefunden",
+  "Keine Speisekarte gefunden",
+  "Auswahl nicht gefunden",
+  "Die Änderung wurde abgelehnt",
 ]);
 
 /** A table taken meanwhile (catering v1 § 10.9): only its number passes, digits only. */
