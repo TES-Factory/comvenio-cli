@@ -24,7 +24,8 @@ import {
   revokeOAuthCredentials,
 } from "./oauth/client.ts";
 import { CliConnectorClient } from "./mcp/client.ts";
-import { exitCodeFor, formatCliError, resolveCliLang, toPublicError } from "./errors.ts";
+import { exitCodeFor, resolveCliLang } from "./errors.ts";
+import { reportCliError } from "./cli-error-report.ts";
 import { registerWhoamiCommand } from "./commands/whoami.ts";
 import { registerFinanceCommands } from "./commands/finance.ts";
 import { registerAgentCommands } from "./commands/agent.ts";
@@ -284,22 +285,7 @@ async function main() {
     await cli.runMatchedCommand();
   } catch (err) {
     // Errors always go to stderr so --json remains machine-readable.
-    const argv = process.argv.slice(2);
-    let grantedScopes: string[] = [];
-    try {
-      grantedScopes = readStoredState().connector?.scopes ?? [];
-    } catch {
-      // Without a stored sign-in the login hint simply requests all scopes.
-    }
-    const rendered = toPublicError(err, {
-      lang: resolveCliLang(argv, process.env),
-      granted_scopes: grantedScopes,
-      machine_grant: Boolean(process.env[MACHINE_CLIENT_ID_ENV]),
-    });
-    if (process.env.COMVENIO_DEBUG === "1" && err instanceof Error && err.stack) console.error(err.stack);
-    console.error(argv.includes("--json")
-      ? JSON.stringify(rendered, null, 2)
-      : `\n${formatCliError(rendered)}\n`);
+    reportCliError(err, process.argv.slice(2), process.env);
     process.exit(exitCodeFor(err));
   }
 }
