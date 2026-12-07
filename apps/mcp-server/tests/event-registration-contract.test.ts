@@ -19,9 +19,10 @@ const schema = K8_ACTION_SCHEMAS[action].input;
 async function run(operation: string, raw: Record<string, unknown>) {
   const input = schema.parse({ club_id: club, operation, ...raw }) as Args[2];
   const requests: any[] = [];
-  const client = { request: async (request: unknown) => { requests.push(request); return { id: reg }; } } as unknown as Args[4];
+// The generic club check reads the event first (older event actions, handover 2026-12-07).
+  const client = { request: async (request: any) => { requests.push(request); if (request.method === "GET" && /^\/events\/[0-9a-f-]{36}$/u.test(request.path)) return { id: event, club_id: club }; return { id: reg }; } } as unknown as Args[4];
   await executeK8Operation(action, operation, input, { club_id: club, request_id: "synthetic" } as Args[3], client);
-  return requests[0];
+  return requests.filter((request) => !(request.method === "GET" && /^\/events\/[0-9a-f-]{36}$/u.test(request.path)))[0];
 }
 
 test("add sends attendee_count and the contact fields of the service", async () => {

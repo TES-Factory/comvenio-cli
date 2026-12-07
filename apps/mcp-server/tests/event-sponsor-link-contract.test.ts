@@ -14,10 +14,12 @@ for (const extras of [{}, { area_id: null, tier: "gold", sort_order: 3 }]) {
   test(`sponsor link uses actual backend fields with club binding ${JSON.stringify(extras)}`, async () => {
     const input = schema.parse({ ...base, link: { advertiser_id: advertiser, ...extras } }) as Args[2];
     const requests: unknown[] = [];
-    const client = { request: async (request: unknown) => { requests.push(request); return { id: advertiser }; } } as unknown as Args[4];
+    // The generic club check reads the event first (older event actions, handover 2026-12-07).
+    const client = { request: async (request: any) => { requests.push(request); if (request.method === "GET" && request.path === `/events/${event}`) return { id: event, club_id: club }; return { id: advertiser }; } } as unknown as Args[4];
     await executeK8Operation(action, "link_add", input, { club_id: club, request_id: "synthetic" } as Args[3], client);
-    expect(requests).toHaveLength(1);
-    expect(requests[0]).toMatchObject({ method: "POST", path: `/events/${event}/sponsor-links`, body: { club_id: club, advertiser_id: advertiser, sort_order: 0, ...extras } });
+    expect(requests).toHaveLength(2);
+    expect(requests[0]).toMatchObject({ method: "GET", path: `/events/${event}` });
+    expect(requests[1]).toMatchObject({ method: "POST", path: `/events/${event}/sponsor-links`, body: { club_id: club, advertiser_id: advertiser, sort_order: 0, ...extras } });
   });
 }
 

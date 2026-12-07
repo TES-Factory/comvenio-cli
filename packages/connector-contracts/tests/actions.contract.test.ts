@@ -925,7 +925,8 @@ describe("K8 event and plan adapter contract", () => {
   test("TC-05: publish/delete produce a server-side preview and mutate only after a matching second confirmation", async () => {
     let patches = 0;
     const client = k7Client(async (request): Promise<JsonValue> => {
-      if (request.method === "GET") return { id: k8EventId, title: "Sommerfest", status: "draft", visibility_scope: "member" };
+      // The event belongs to the selected club: the write checks that before it patches.
+      if (request.method === "GET") return { id: k8EventId, club_id: k7ClubId, title: "Sommerfest", status: "draft", visibility_scope: "member" };
       if (request.method === "PATCH") {
         patches++;
         return { id: k8EventId, title: "Sommerfest", status: "confirmed", visibility_scope: "public" };
