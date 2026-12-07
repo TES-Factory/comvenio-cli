@@ -176,7 +176,7 @@ const V2_WORDS: Readonly<Record<string, ReadonlySet<string>>> = {
     "games", "tiebreak", "set_score", "tiebreak_missing", "tiebreak_score", "tiebreak_not_allowed", "match_tiebreak_required",
     "match_tiebreak_not_allowed", "match_tiebreak_score", "set_after_decision", "retired_after_decision", "match_not_decided",
     "winner_mismatch", "winner_missing", "winner", "sets_missing", "sets_count", "completed_not_allowed", "retired_at", "type",
-    "own_side", "no_report", "confirmed", "next_match_played", "round_closed",
+    "own_side", "no_report", "confirmed", "next_match_played", "round_closed", "other_side_reported",
     "goals", "extra_time_not_allowed", "extra_time_missing", "penalties_not_allowed", "penalties_missing", "penalties_level", "draw_in_knockout",
   ]),
   reported_side: new Set(["home", "away"]),
@@ -224,6 +224,7 @@ const V2_SENTENCES: Readonly<Record<string, (x: V2Extras) => string | null>> = {
   rounds_missing: (x) => `Erst ${x.done ?? "?"} von ${x.planned ?? "?"} Durchgängen gespielt; vorzeitig abschließen nur mit early: true.`,
   round_not_current: (x) => `Paarungen gehen nur für den laufenden Durchgang ${x.current ?? "?"}.`,
   round_has_results: (x) => `Durchgang ${x.round ?? "?"} hat schon Ergebnisse; die Paarungen lassen sich nicht mehr ändern.`,
+  round_has_sheets: (x) => `Durchgang ${x.round ?? "?"}: An einem Tisch läuft schon ein Zettel; die Paarungen lassen sich nicht mehr ändern.`,
   result_invalid: (x) => {
     if (x.t2_reason === "wins_sum") return `Die Siege beider Teams müssen zusammen ${x.games_per_match ?? "?"} ergeben.`;
     if (x.t2_reason === "points_range") {
@@ -408,7 +409,9 @@ Object.assign(V2_SENTENCES as Record<string, (x: V2Extras) => string | null>, {
   match_is_bye: () => "Ein Freilos hat kein Ergebnis.",
   matches_open: () => "Es sind noch Spiele ohne bestätigtes Ergebnis; erst danach abschließen.",
   // watten-result-entry v1, also for tennis matches
-  result_entry_not_allowed: () => "Bei diesem Turnier darfst du dieses Ergebnis nicht eintragen oder bestätigen; das regelt die Turnierleitung (result_entry).",
+  result_entry_not_allowed: (x: V2Extras) => x.reason === "other_side_reported"
+    ? "Die andere Seite hat schon gemeldet: bestätigen (confirm) oder widersprechen (dispute)."
+    : "Bei diesem Turnier darfst du dieses Ergebnis nicht eintragen oder bestätigen; das regelt die Turnierleitung (result_entry).",
   result_set_by_management: () => "Das Ergebnis hat die Turnierleitung gesetzt; eine Meldung ändert es nicht.",
   dispute_not_allowed: (x: V2Extras) => DISPUTE_REASONS[x.reason ?? ""] ?? "Widersprechen geht hier nicht.",
   game_disputed: () => "Das Ergebnis ist strittig; die Turnierleitung entscheidet.",
@@ -727,7 +730,8 @@ export function publicToolError(
   // It tells nothing about a club right or an object, and without it the catalog sentence
   // ("your role lacks the right") would point the wrong way (turnier-rahmen v1).
   const reviewedRefusal = connectorError?.code === "PERMISSION_DENIED" && connectorError.detail !== undefined
-    && (REVIEWED_REFUSALS.has(connectorError.detail) || MEETING_SENTENCES.has(connectorError.detail));
+    // A reviewed refusal may carry checked extras (result_entry_not_allowed names its reason).
+    && (REVIEWED_REFUSALS.has(connectorError.detail.split(" (")[0]!) || MEETING_SENTENCES.has(connectorError.detail));
   const reviewedNotFound = connectorError?.code === "NOT_FOUND" && connectorError.detail !== undefined
     && actionId !== undefined && REVIEWED_NOT_FOUND.get(connectorError.detail) === actionId;
   const detail = connectorError?.detail

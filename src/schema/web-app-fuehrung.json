@@ -3023,8 +3023,11 @@
   "hinweise": [
     "club/einstellungen/allgemein-rechtliches: kein Anker im Code",
     "club/homepage-generator/galerie-formular: kein Anker im Code",
+    "club/homepage/facebook-widget: kein Anker im Code",
+    "club/homepage/fussleiste-social: kein Anker im Code",
     "club/homepage/galerie-diashow: kein Anker im Code",
     "club/homepage/impressum: kein Anker im Code",
+    "club/homepage/instagram-widget: kein Anker im Code",
     "club/homepage/organ-widget: kein Anker im Code",
     "club/mitglieder/mitglied-vereinsfoto: kein Anker im Code",
     "comvenio/event/abschnitt-turniere: kein Anker im Code",
@@ -3032,7 +3035,13 @@
     "comvenio/event/gelaendeplan-export: kein Anker im Code",
     "comvenio/event/helfer-zugang: kein Anker im Code",
     "comvenio/finance/analyse: kein Anker im Code",
+    "comvenio/finance/christbaumversteigerung-anzeige: kein Anker im Code",
+    "comvenio/finance/christbaumversteigerung-bericht: kein Anker im Code",
+    "comvenio/finance/christbaumversteigerung-quittung: kein Anker im Code",
+    "comvenio/finance/christbaumversteigerung: kein Anker im Code",
+    "comvenio/finance/einstellungen: kein Anker im Code",
     "comvenio/finance/investitionsplaner: kein Anker im Code",
+    "comvenio/homepage/datenschutz-eingebettete-inhalte: kein Anker im Code",
     "comvenio/turniere/turnier-hub-rueckweg: kein Anker im Code",
     "comvenio/web/gruendung-erscheinungsbild: kein Anker im Code"
   ]

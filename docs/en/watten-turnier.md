@@ -19,7 +19,8 @@ Optionally a table records every game digitally (scoresheet), and the match resu
 - A club role that may manage tournaments. Results and scoresheets may also be entered by anyone who
   may manage tournament results.
 - Players only need their own account: registering (`cai.turnier.11.registration`) and writing at
-  their own table (`cai.turnier.12.play`) need no club permission. Confirming stays with the leaders.
+  their own table (`cai.turnier.12.play`) need no club permission. Depending on `result_entry` the other
+  side may confirm too; the leaders decide.
 
 ## Workflows
 
@@ -137,6 +138,13 @@ On the day, a player of the match checks in at their own table with `cai.turnier
 `operation: claim`; from then on only they write: the result (`set`) or the sheets (`sheet_create`,
 `sheet_entry`). Watching (`games`, `standings`) is free.
 
+The report keeps its side (`reported_side`). With `report_confirm` the other side confirms with
+`operation: confirm` and `game_id`. If the result is wrong it disputes with `operation: dispute`,
+optionally with its own result (`home` and `away`, both or neither). With `report_final` that works
+while the round is open. The game is then `disputed` and the next round waits. The leaders decide
+with `cai.turnier.08.result`: `confirm` keeps the report, `set` enters another result. A result of
+the leaders is not changed by a report; after confirmation only the leaders correct.
+
 ## Examples
 
 ```bash
@@ -237,7 +245,7 @@ The web app guide follows as soon as interface specifications with code anchors 
 - `cai.turnier.09.evaluate` — standings, summary (read) · Scopes: `event.read`
 - `cai.turnier.10.scoresheet` — create, show, entry, list (change, read) · Scopes: `event.write`, `event.read`
 - `cai.turnier.11.registration` — status, configure, list, pair, remove_solo, register, mine, invite, accept, withdraw, hide_name, invitations_create, invitations_list, invitation_revoke (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
-- `cai.turnier.12.play` — games, standings, claim, release, set, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute (read, change) · Scopes: `event.read`, `event.write`
+- `cai.turnier.12.play` — games, standings, claim, release, set, confirm, dispute, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute (read, change) · Scopes: `event.read`, `event.write`
 - `cai.turnier.13.competitions` — list, create, update, delete (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.14.tennis_draw` — seeds_list, seeds_set, byes_set, groups_set, bracket (read, change) · Scopes: `event.read`, `event.write`
 - `cai.turnier.15.matches` — list, groups, set, confirm, patch (read, change) · Scopes: `event.read`, `event.write`
