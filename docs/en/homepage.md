@@ -249,7 +249,20 @@ comvenio action call cai.verify.04.homepage \
   --json
 ```
 
-`cai.homepage.01.preview` never changes the published page.
+`cai.homepage.01.preview` never changes the published page. A new design can be
+shown in the preview with `design_settings` (the fields as for `cai.club.05.design`)
+without writing it live; `ttl_hours` (1-24) keeps the preview longer than the usual
+30 minutes:
+
+```bash
+comvenio action call cai.homepage.01.preview \
+  --input '{"tabs":[{"label":"Start","slug":"start","position":0,"visibility_scope":"public","sections":[]}],"clear_existing":true,"design_settings":{"homepage_template":"flex","tokens":{"palette":{"ink":"#0B1215","surface":"#F4F6F5"}}},"ttl_hours":24}' \
+  --json
+```
+
+`cai.homepage.04.screenshot` with the returned `preview_id` shows the preview's design.
+In preview mode `cai.verify.04.homepage` checks only the given `tabs` with the published
+design, not the design snapshot.
 
 With `"operation":"live"` instead of `"operation":"preview"`,
 `cai.verify.04.homepage` instead checks the club's published address —
