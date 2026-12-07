@@ -1715,7 +1715,7 @@
     },
     {
       "tool_name": "cv_event_34_table_suggest_confirm",
-      "prompt": "Prüfe „Comvenio: Veranstaltungen – table suggest confirm“ mit synthetischen Daten im ausgewählten Testverein.",
+      "prompt": "Prüfe „Comvenio: Veranstaltungen – table suggest confirm release“ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",
