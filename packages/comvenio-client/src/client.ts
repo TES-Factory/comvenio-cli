@@ -49,6 +49,12 @@ export interface ComvenioApiRequest {
    */
   on_etag?: (etag: string | null) => void;
   /**
+   * Learns from every answer of `request`, refusals included, whether the event-service guards
+   * writes by X-Expected-Club-Id (answer header `X-Expected-Club-Guard: 1`, contract
+   * event-write-club-guard v1 § 1, § 3.2).
+   */
+  on_club_guard?: (guarded: boolean) => void;
+  /**
    * A POST that writes nothing (the service's own preview, steuerprofil v2 § 3.6): its success is
    * no written step of the running call, so a later refusal still frees the idempotency key.
    */
@@ -316,6 +322,17 @@ async function discardResponseBody(response: Response): Promise<void> {
   }
 }
 
+/**
+ * Every request to the event-service names the club of its context. A write on an object of
+ * another club then ends in 404; a read only learns whether the service checks (answer header
+ * X-Expected-Club-Guard). Contract event-write-club-guard v1 § 1, § 3.1.
+ */
+function setExpectedClub(request: ComvenioApiRequest & { context: RequestContext }, headers: Record<string, string>): void {
+  if (request.service === "event" && request.context.club_id) {
+    headers["X-Expected-Club-Id"] = request.context.club_id;
+  }
+}
+
 function errorForStatus(status: number): { code: ConnectorErrorCode; retryable: boolean } {
   if (status === 401) return { code: "AUTH_REQUIRED", retryable: false };
   if (status === 403) return { code: "PERMISSION_DENIED", retryable: false };
@@ -407,6 +424,7 @@ export function createComvenioApiClient(
       const token = await resolveAccessToken(config.accessToken, context);
       const headers: Record<string, string> = { Accept: "*/*", "X-Request-ID": context.request_id };
       if (token) headers.Authorization = `Bearer ${token}`;
+      setExpectedClub(request, headers);
       const controller = new AbortController();
       // A stored export can be large; the JSON timeout would cut it off.
       const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS * 4);
@@ -465,6 +483,7 @@ export function createComvenioApiClient(
       if (request.body !== undefined) headers["Content-Type"] = "application/json";
       if (request.if_match !== undefined) headers["If-Match"] = request.if_match;
       if (request.create_only === true) headers["If-None-Match"] = "*";
+      setExpectedClub(request, headers);
       const payload = request.form ?? (request.body === undefined ? undefined : JSON.stringify(request.body));
 
       const canRetry = request.method === "GET";
@@ -485,6 +504,7 @@ export function createComvenioApiClient(
             ...(request.redirect ? { redirect: request.redirect } : {}),
           });
           request.on_etag?.(response.headers.get("etag"));
+          request.on_club_guard?.(response.headers.get("x-expected-club-guard") === "1");
 
           if (!response.ok) {
             const willRetry = canRetry && RETRYABLE_STATUS.has(response.status) && attempt < MAX_ATTEMPTS;

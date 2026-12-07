@@ -128,13 +128,30 @@ async function festivalOfClub(input: JsonObject, client: ComvenioApiClient, cont
 }
 
 /**
+ * The read that binds a write to the selected club. A private event of another creator (or a
+ * template) may be closed to the person although the write is allowed. When the refusal says
+ * that the event-service guards writes by X-Expected-Club-Id, the CLI does not judge and the
+ * service decides; a service without the guard keeps the refusal (contract
+ * event-write-club-guard v1 § 3.2, stage A). Null means "not readable, the service checks".
+ */
+async function readForClubCheck(path: string, client: ComvenioApiClient, context: RequestContext): Promise<JsonObject | null> {
+  let guarded = false;
+  try {
+    return asObject(await client.request<JsonValue>({ method: "GET", service: "event", path, context, on_club_guard: (value) => { guarded = value; } }));
+  } catch (error) {
+    if (guarded && isConnectorError(error) && (error.code === "PERMISSION_DENIED" || error.code === "NOT_FOUND")) return null;
+    throw error;
+  }
+}
+
+/**
  * Any event the call writes on must belong to the selected club: the service checks only the
  * person's rights, which may also cover another club. Runs for every operation whose definition
  * declares the event read as preflight and that brings no check of its own (handover 2026-12-07).
  */
 async function eventOfClub(input: JsonObject, client: ComvenioApiClient, context: RequestContext): Promise<JsonObject> {
-  const event = asObject(await client.request<JsonValue>({ method: "GET", service: "event", path: `/events/${encodeURIComponent(string(input, "event_id"))}`, context }));
-  if (!sameId(event.club_id, input.club_id)) {
+  const event = await readForClubCheck(`/events/${encodeURIComponent(string(input, "event_id"))}`, client, context);
+  if (event && !sameId(event.club_id, input.club_id)) {
     throw refusal(context, "VALIDATION_FAILED", "event_not_in_club", "Das Event gehört nicht zum gewählten Verein.");
   }
   return input;
@@ -145,8 +162,8 @@ async function eventOfClub(input: JsonObject, client: ComvenioApiClient, context
  * template must belong to the selected club (codex Altbefunde 2026-12-07, finding 2).
  */
 async function templateOfClub(input: JsonObject, client: ComvenioApiClient, context: RequestContext): Promise<JsonObject> {
-  const template = asObject(await client.request<JsonValue>({ method: "GET", service: "event", path: `/events/${encodeURIComponent(string(input, "template_id"))}`, context }));
-  if (!sameId(template.club_id, input.club_id)) {
+  const template = await readForClubCheck(`/events/${encodeURIComponent(string(input, "template_id"))}`, client, context);
+  if (template && !sameId(template.club_id, input.club_id)) {
     throw refusal(context, "VALIDATION_FAILED", "event_not_in_club", "Das Event gehört nicht zum gewählten Verein.");
   }
   return input;
