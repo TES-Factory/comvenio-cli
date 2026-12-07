@@ -68,6 +68,13 @@ const RECEIPT = {
   alreadySet: "f1000001-0000-4000-8000-000000000003",
 } as const;
 const receiptFileId = "c3333333-3333-4333-8333-333333333333";
+// steuerprofil v2.9 § 7 (Gegenlesen 96b423bf, 2): a reversal stopped by the clock rule wrote
+// nothing; one stopped by an outage may have run.
+const REVERSE = {
+  clockBehind: "f2000001-0000-4000-8000-000000000001",
+  contentDown: "f2000001-0000-4000-8000-000000000002",
+} as const;
+let clockRefusals = 0;
 const entryTool = domainToolName("cai.finance.16.entry_create");
 const correctionTool = domainToolName("cai.finance.25.entry_correction");
 const profileTool = domainToolName("cai.finance.42.tax_profile");
@@ -181,6 +188,16 @@ describe("a sent write keeps its idempotency key (review 1edc32a6, findings 1 an
           if (own[1] === RECEIPT.alreadySet) {
             return Response.json({ detail: "receipt_already_set: The entry already carries a receipt" }, { status: 409 });
           }
+        }
+        const reverse = url.pathname.match(/^\/finance\/entries\/([0-9a-f-]{36})\/reverse$/u);
+        if (reverse && request.method === "POST") {
+          if (reverse[1] === REVERSE.contentDown) {
+            return Response.json({ detail: "content_service_unavailable: The content service did not answer" }, { status: 503 });
+          }
+          if (reverse[1] === REVERSE.clockBehind && clockRefusals++ === 0) {
+            return Response.json({ detail: "recording_clock_behind: The clock of the service lies before a recording this write builds on — nothing was written, send the request again later" }, { status: 503 });
+          }
+          return Response.json({ ...entry("p1000001-0000-4000-8000-000000000000"), id: "d3333333-3333-4333-8333-333333333333", revenue_cents: 12_000, expense_cents: null }, { status: 201 });
         }
         const tax = url.pathname.match(/^\/finance\/clubs\/[0-9a-f-]{36}\/tax-profiles\/(\d{4})(\/recalculate)?$/u);
         if (tax && request.method === "GET" && !tax[2]) return Response.json(profile(Number(tax[1])));
@@ -354,6 +371,41 @@ describe("a sent write keeps its idempotency key (review 1edc32a6, findings 1 an
     expect(booked.result.isError).not.toBe(true);
     expect(booked.result.structuredContent.result).toMatchObject({ position_id: POSITION.refusedOnce, entry_number: 7 });
     expect(posts(`/positions/${POSITION.refusedOnce}/entries`)).toBe(2);
+  });
+
+  async function reverseConfirmed(entryId: string, key: string): Promise<ToolAnswer> {
+    const preview = await callTool(correctionTool, { input: { operation: "reverse", entry_id: entryId, data: { reason: "Fehlbuchung" } }, idempotency_key: key });
+    expect(preview.result.isError, JSON.stringify(preview)).not.toBe(true);
+    expect(preview.result.structuredContent.widget).toBe("confirmation");
+    const confirmation = preview.result._meta?.["comvenio/confirmation"] as { preview_id: string; confirmation_token: string; idempotency_key: string };
+    return callTool("action_confirm", {
+      preview_id: confirmation.preview_id, confirmation_token: confirmation.confirmation_token, idempotency_key: confirmation.idempotency_key,
+    });
+  }
+
+  test("reverse, 503 recording_clock_behind: nothing was written, the key is free — a fresh preview with the same key reaches the service again", async () => {
+    const key = "f2000001-0000-4000-8000-0000000000a1";
+    const refused = await reverseConfirmed(REVERSE.clockBehind, key);
+    expect(refused.result.isError).toBe(true);
+    expect(refused.result.structuredContent).toMatchObject({ code: "CONFLICT", detail: "recording_clock_behind" });
+    expect(String(refused.result.structuredContent.message)).toContain("Es wurde nichts geschrieben.");
+    expect(JSON.stringify(refused)).toContain("Grund: recording_clock_behind");
+    expect(JSON.stringify(refused)).not.toContain("send the request again later");
+    const booked = await reverseConfirmed(REVERSE.clockBehind, key);
+    expect(booked.result.isError, JSON.stringify(booked)).not.toBe(true);
+    expect(posts(`/entries/${REVERSE.clockBehind}/reverse`)).toBe(2);
+  });
+
+  test("reverse, 503 content_service_unavailable: an outage is an unknown outcome — the key stays held and the same key sends no second POST", async () => {
+    const key = "f2000001-0000-4000-8000-0000000000a2";
+    const first = await reverseConfirmed(REVERSE.contentDown, key);
+    expect(first.result.isError).toBe(true);
+    expect(first.result.structuredContent.code).toBe("OUTCOME_UNKNOWN");
+    // The held key meets the repeat as running (domain-runtime: reservation until it expires).
+    const again = await reverseConfirmed(REVERSE.contentDown, key);
+    expect(again.result.isError).toBe(true);
+    expect(again.result.structuredContent.code).toBe("CONFLICT");
+    expect(posts(`/entries/${REVERSE.contentDown}/reverse`)).toBe(1);
   });
 
   for (const [kind, year] of Object.entries(YEAR)) {

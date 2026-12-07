@@ -173,6 +173,13 @@ export interface ConnectorError {
    * Shown to the customer only for CONFLICT and VALIDATION_FAILED (automatisierungen-07 DC-3).
    */
   detail?: string;
+  /**
+   * Set only by the client, for a refusal whose contract promises that the service wrote
+   * nothing (finance-service 503 recording_clock_behind, steuerprofil v2.9 § 7). The sentence
+   * "nothing was written" of such a reason needs this mark: a service cannot set it by its text
+   * (Gegenlesen c61ed429).
+   */
+  nothing_written?: true;
 }
 
 const INVALID_REQUEST_ID = "00000000-0000-0000-0000-000000000000";
@@ -239,6 +246,9 @@ export function createConnectorError(input: ConnectorError): Error & ConnectorEr
   }
   if (input.detail !== undefined) {
     error.detail = input.detail;
+  }
+  if (input.nothing_written === true) {
+    error.nothing_written = true;
   }
   CONNECTOR_ERRORS.add(error);
   return error;
