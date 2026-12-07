@@ -1012,10 +1012,11 @@ function externalDomainInputSchema(inputSchema: z.ZodType): z.ZodType {
         z.ZodObject,
         ...z.ZodObject[],
       ];
-    return z.discriminatedUnion(
+    const rebuilt = z.discriminatedUnion(
       inputSchema.def.discriminator,
       options,
     );
+    return withChecks(inputSchema, rebuilt);
   }
   if (inputSchema instanceof z.ZodUnion) {
     const options = inputSchema.options.map((option) =>
@@ -1024,7 +1025,7 @@ function externalDomainInputSchema(inputSchema: z.ZodType): z.ZodType {
         z.ZodType,
         ...z.ZodType[],
       ];
-    return z.union(options);
+    return withChecks(inputSchema, z.union(options));
   }
   if (inputSchema instanceof z.ZodObject) {
     const shape: Record<string, z.ZodType> = { ...inputSchema.shape };
@@ -1043,6 +1044,17 @@ function externalDomainInputSchema(inputSchema: z.ZodType): z.ZodType {
   throw new Error(
     `Nicht unterstütztes Domain-Eingabeschema: ${inputSchema.constructor.name}`,
   );
+}
+
+/**
+ * The rules of a union itself (superRefine over all branches, e.g. cai.event.32: the exact
+ * kind with gluten) go with the rebuilt union like those of an object. Dropped, the SDK's
+ * input check let them pass and the inner boundary refused without naming the rule
+ * (DEV cross check stage B, 2026-12-07).
+ */
+function withChecks<T extends z.ZodType>(original: z.ZodType, rebuilt: T): T {
+  const checks = (original.def.checks ?? []) as z.core.$ZodCheck<z.output<T>>[];
+  return checks.length > 0 ? rebuilt.with(...checks) as T : rebuilt;
 }
 
 function bindOAuthClub(
