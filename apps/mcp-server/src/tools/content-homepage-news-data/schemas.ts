@@ -168,7 +168,9 @@ const videoInput = z.union([
 ]);
 
 export const K12_ACTION_SCHEMAS: Readonly<Record<K12ActionId, K12ActionSchemaContract>> = Object.freeze({
-  "cai.homepage.01.preview": contract(single({ ...homepage })),
+  // The club-service preview stores an immutable design snapshot next to the tabs (PreviewCreateRequest:
+  // design_settings, ttl_hours), so a new design can be judged without writing it live first.
+  "cai.homepage.01.preview": contract(single({ ...homepage, design_settings: designSettings.optional(), ttl_hours: z.number().int().min(1).max(24).optional() })),
   "cai.homepage.02.apply": contract(single({ ...homepage })),
   // Kein `tabs` im Eingang: Gerendert wird eine BEREITS gespeicherte Vorschau.
   // Wer eine neue braucht, legt sie mit cai.homepage.01.preview an — sonst
