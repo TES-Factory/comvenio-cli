@@ -71,6 +71,22 @@ describe("steuerprofil v2.9 § 6: codes of the note chain", () => {
       expect(JSON.stringify(shown)).not.toContain(headId);
     }
   });
+
+  test("409 payment_date_correction_exists names the head in sentence and header; only the code reaches the customer (Gegenlesen 96b423bf, 3)", async () => {
+    const client = createComvenioApiClient(
+      { gatewayBaseUrl: "https://api.comvenio.app" },
+      { fetch: async () => new Response(
+        JSON.stringify({ detail: `payment_date_correction_exists: Entry ${entryId} already carries a note; its head is ${headId} — send supersedes_id` }),
+        { status: 409, headers: { "X-Payment-Note-Head": headId } },
+      ) },
+    );
+    const error = await failure(client.request({ method: "POST", service: "finance", path: `/entries/${entryId}/payment-date-correction`, context: context(), body: {} }));
+    expect(error.code).toBe("CONFLICT");
+    const shown = publicToolError(context(), "https://mcp.comvenio.app", error, "write", ENTRY_CORRECTION);
+    expect(shown.structuredContent).toMatchObject({ code: "CONFLICT", detail: "payment_date_correction_exists" });
+    expect(JSON.stringify(shown)).not.toContain(entryId);
+    expect(JSON.stringify(shown)).not.toContain(headId);
+  });
 });
 
 describe("steuerprofil v2.9 § 7: recording_clock_behind (503, nothing written)", () => {
@@ -83,6 +99,15 @@ describe("steuerprofil v2.9 § 7: recording_clock_behind (503, nothing written)"
     expect(error.code).toBe("CONFLICT");
     expect(error.retryable).toBe(false);
     expect(error.detail?.startsWith("recording_clock_behind")).toBe(true);
+  });
+
+  test("the same 503 of another service stays an outage: only the finance contract promises nothing was written (Gegenlesen 96b423bf, 1)", async () => {
+    const client = createComvenioApiClient(
+      { gatewayBaseUrl: "https://api.comvenio.app" },
+      { fetch: async () => new Response(JSON.stringify({ detail: CLOCK_SENTENCE }), { status: 503 }) },
+    );
+    const error = await failure(client.request({ method: "POST", service: "event", path: "/events/x/clone-next", context: context(), body: {} }));
+    expect(error.code).toBe("UPSTREAM_UNAVAILABLE");
   });
 
   test("any other 503 stays an outage", async () => {

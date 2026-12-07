@@ -307,15 +307,18 @@ async function upstreamBody(response: Response): Promise<UpstreamBody> {
 function upstreamError(
   status: number,
   body: UpstreamBody,
+  service: ComvenioApiRequest["service"],
 ): { code: ConnectorErrorCode; retryable: boolean; required_scope?: OAuthScope } {
   if (status === 403 && body.required_scope) {
     return { code: "SCOPE_REQUIRED", retryable: false, required_scope: body.required_scope };
   }
   // finance-service 503 recording_clock_behind (steuerprofil v2.9 § 6, § 7): the service refused
-  // before it wrote anything, because its clock lies before a recording the write builds on. A
-  // definite answer, not an outage: as UPSTREAM_UNAVAILABLE a write would be OUTCOME_UNKNOWN and
-  // keep its idempotency key held, although nothing ran. The caller repeats later.
-  if (status === 503 && body.detail !== null && body.detail.split(/[\s:(]/u)[0] === "recording_clock_behind") {
+  // before it wrote anything, because its clock does not lie after a recording the write builds
+  // on. A definite answer, not an outage: as UPSTREAM_UNAVAILABLE a write would be OUTCOME_UNKNOWN
+  // and keep its idempotency key held, although nothing ran. The caller repeats later. Only the
+  // finance contract promises that; the same 503 of another service stays an outage (Gegenlesen
+  // 96b423bf, 1).
+  if (status === 503 && service === "finance" && body.detail !== null && body.detail.split(/[\s:(]/u)[0] === "recording_clock_behind") {
     return { code: "CONFLICT", retryable: false };
   }
   return errorForStatus(status);
@@ -444,7 +447,7 @@ export function createComvenioApiClient(
         });
         if (!response.ok) {
           const body = await upstreamBody(response);
-          const mapped = upstreamError(response.status, body);
+          const mapped = upstreamError(response.status, body, request.service);
           throw createConnectorError({
             code: mapped.code,
             message: body.detail
@@ -534,7 +537,7 @@ export function createComvenioApiClient(
               continue;
             }
 
-            const mapped = upstreamError(response.status, body ?? { detail: null, required_scope: null });
+            const mapped = upstreamError(response.status, body ?? { detail: null, required_scope: null }, request.service);
             const retryAfter = retryAfterSeconds(response);
             emit({
               request_id: context.request_id,

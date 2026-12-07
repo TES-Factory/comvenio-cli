@@ -101,11 +101,13 @@ export const FINANCE_DETAIL_CODES: ReadonlySet<string> = new Set([
   // steuerprofil v2.5 § C, used from the stock: the group reversal answers 422 no_open_day like
   // the single reversal (Gegenlesen a1da7de6, 4).
   "no_open_day",
-  // steuerprofil v2.9 § 6 (chain of payment-date notes): follow-up notes, clarifications and
-  // withdrawals on PUT /entries/{id}/payment-date and the group route, and the clock rule of § 7,
-  // which also stops the existing reversals (single, group, account and department transfer).
-  // recording_clock_behind is a 503 of the service; the client reads it as CONFLICT, nothing was
-  // written. The sentence after a code can name an entry or a group; only the code passes.
+  // steuerprofil v2.9 § 6 (chain of payment-date notes): the six payment_date_* codes answer
+  // POST /entries/{id}/payment-date-correction and POST /document-groups/{id}/payment-date-correction
+  // (follow-up notes, clarifications, withdrawals). No connector action calls these routes yet
+  // (candidate since v2.5); the codes stand ready for it. recording_clock_behind (§ 7) also stops
+  // the existing reversals (single, group, account and department transfer): a 503 of the service
+  // that the client reads as CONFLICT, nothing was written. The sentence after a code can name an
+  // entry, a group or the head of the chain; only the code passes.
   "payment_date_correction_unknown", "payment_date_correction_not_current", "payment_date_correction_chain_unclear",
   "payment_date_correction_chain_not_enabled", "payment_date_correction_changed", "payment_date_receipt_required",
   "recording_clock_behind",
