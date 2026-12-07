@@ -409,6 +409,15 @@ describe("shopping_preview and shopping_generate: the festival's shopping list (
     expect(other.error).toMatchObject({ code: "CONFLICT", detail: "scope_changed" });
     const odd = await refused({ operation: "shopping_preview", event_id: fest, buffer_percent: 10 }, { ...ownFest, [SHOP]: scopeChanged("Festsonntag von Verein B", "all") });
     expect(odd.error).toMatchObject({ code: "CONFLICT", detail: "scope_changed" });
+    // codex G2-1, G2-2: a buffer that is no number, or a preview without its changes, is no receipt.
+    const conflict = (preview: Record<string, unknown>) => (r: any) => {
+      r.on_error_detail?.(409, { code: "scope_changed", stored_scope: [meal], preview: { ...supplyPreview("all"), ...preview } });
+      throw createConnectorError({ code: "CONFLICT", message: "abgelehnt: scope_changed", request_id: context.request_id, retryable: false, detail: "scope_changed" });
+    };
+    for (const broken of [{ buffer_percent: "unbekannt" }, { buffer_percent: null }, { changes: undefined }, { changes: { added: -1 } }, { changes: { added: "viele" } }]) {
+      const answer = await refused({ operation: "shopping_preview", event_id: fest, buffer_percent: 10 }, { ...ownFest, [SHOP]: conflict(broken) });
+      expect(answer.error).toMatchObject({ code: "CONFLICT", detail: "scope_changed" });
+    }
   });
 
   test("generate on another scope stays a refusal: nothing was written", async () => {

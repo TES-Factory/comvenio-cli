@@ -777,21 +777,31 @@ function scopeOf(value: JsonValue | undefined): JsonValue | null {
   if (!Array.isArray(value) || value.length === 0 || value.length > 100) return null;
   return value.every((id) => typeof id === "string" && UUID_KEY.test(id)) ? value.map((id) => String(id).toLowerCase()) : null;
 }
-const count = (value: JsonValue | undefined): JsonValue[] => (Number.isSafeInteger(value) && Number(value) >= 0 ? [value as number] : []);
-/** The changes of a preview: the counts and the kept dishes with their portions, nothing else. */
-function changesOf(value: JsonValue | undefined): JsonObject {
-  const changes = asObject(value ?? null);
+const COUNT_NAMES = ["added", "updated", "removed", "kept_purchased", "kept_manual"] as const;
+const isCount = (value: JsonValue | undefined): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+/**
+ * The changes of a preview: all five counts and the kept dishes with their portions. Anything
+ * missing or malformed is no basis for replacing the scope: null keeps the refusal (codex G2-2).
+ */
+function changesOf(value: JsonValue | undefined): JsonObject | null {
+  if (value === null || value === undefined || typeof value !== "object" || Array.isArray(value)) return null;
   const out: JsonObject = {};
-  for (const name of ["added", "updated", "removed", "kept_purchased", "kept_manual"]) {
-    const [number] = count(changes[name]);
-    if (number !== undefined) out[name] = number;
+  for (const name of COUNT_NAMES) {
+    const number = value[name];
+    if (!isCount(number)) return null;
+    out[name] = number;
   }
-  if (Array.isArray(changes.kept_unresolved)) {
-    out.kept_unresolved = changes.kept_unresolved.map(asObject).flatMap((entry) =>
-      typeof entry.menu_item_id === "string" && UUID_KEY.test(entry.menu_item_id) && Number.isSafeInteger(entry.portions)
-        ? [{ menu_item_id: entry.menu_item_id, portions: entry.portions as number }] : []);
-  }
+  const kept = value.kept_unresolved ?? [];
+  if (!Array.isArray(kept)) return null;
+  const entries = kept.map(asObject);
+  if (!entries.every((entry) => typeof entry.menu_item_id === "string" && UUID_KEY.test(entry.menu_item_id) && Number.isSafeInteger(entry.portions))) return null;
+  out.kept_unresolved = entries.map((entry) => ({ menu_item_id: entry.menu_item_id as string, portions: entry.portions as number }));
   return out;
+}
+/** The buffer as the service writes it ("10.00" or 10): a finite number from 0 to 50, else null (codex G2-1). */
+function bufferOf(value: JsonValue | undefined): number | null {
+  const number = typeof value === "number" ? value : typeof value === "string" && /^\d{1,2}(?:\.\d{1,2})?$/u.test(value) ? Number(value) : null;
+  return number !== null && Number.isFinite(number) && number >= 0 && number <= 50 ? number : null;
 }
 const SCOPE_NEXT_STEP = "Die Einkaufsliste wurde für einen anderen Umfang berechnet (stored_scope). preview zeigt die Änderungen, "
   + "wenn der Umfang ersetzt wird; ersetzen mit shopping_generate und replace_scope: true.";
@@ -806,8 +816,10 @@ function shoppingScopeChanged(detail: JsonValue, input: JsonObject): JsonValue |
   const scope = shoppingScope(input);
   const stored = scopeOf(info.stored_scope);
   const buffer = typeof input.buffer_percent === "number" ? input.buffer_percent : 0;
+  const previewBuffer = bufferOf(preview.buffer_percent);
+  const changes = changesOf(preview.changes);
   if (info.code !== "scope_changed" || stored === null || preview.dry_run !== true || !sameScope(preview.scope, scope)
-    || Math.abs(Number(preview.buffer_percent) - buffer) >= 0.005) return undefined;
+    || previewBuffer === null || Math.abs(previewBuffer - buffer) >= 0.005 || changes === null) return undefined;
   const list = typeof preview.shopping_list_id === "string" && UUID_KEY.test(preview.shopping_list_id) ? preview.shopping_list_id : null;
   return {
     scope_changed: true,
@@ -817,9 +829,9 @@ function shoppingScopeChanged(detail: JsonValue, input: JsonObject): JsonValue |
     preview: {
       shopping_list_id: list,
       scope,
-      buffer_percent: typeof preview.buffer_percent === "string" || typeof preview.buffer_percent === "number" ? preview.buffer_percent : null,
+      buffer_percent: preview.buffer_percent as string | number,
       unresolved: unresolvedOf(preview.unresolved),
-      changes: changesOf(preview.changes),
+      changes,
     },
     next_step: SCOPE_NEXT_STEP,
   };
