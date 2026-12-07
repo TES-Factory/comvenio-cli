@@ -207,8 +207,14 @@ interface UpstreamBody {
   detail: string | null;
   /** Set when the service rejected the token for a missing OAuth scope. */
   required_scope: OAuthScope | null;
+  /**
+   * The service's own code as it sent it: a string detail "<code>" or "<code>: <sentence>", or
+   * the `code` of an object detail. Never read from a message beside it (Gegenlesen 5c0dea61).
+   */
+  code?: string | null;
 }
 
+const LEADING_SNAKE_CODE = /^([a-z][a-z0-9_]{2,63})(?::|$)/u;
 const SERVICE_ERROR_CODE = /^[A-Z][A-Z0-9_]{2,63}$/u;
 const SNAKE_ERROR_CODE = /^[a-z][a-z0-9_]{2,63}$/u;
 /** Upper bound for an error body that is still parsed (1 MiB of text). */
@@ -263,6 +269,12 @@ async function upstreamBody(response: Response): Promise<UpstreamBody> {
       ? body.required_scope as OAuthScope
       : null;
     let line: string | null = null;
+    const ownCode = typeof detail === "string"
+      ? LEADING_SNAKE_CODE.exec(detail)?.[1] ?? null
+      : detail !== null && typeof detail === "object" && !Array.isArray(detail)
+        && typeof (detail as { code?: unknown }).code === "string"
+        ? (detail as { code: string }).code
+        : null;
     if (typeof detail === "string") {
       line = SNAKE_ERROR_CODE.test(detail) ? `${detail}${detailExtras(body as Record<string, unknown>)}` : detail;
     }
@@ -295,10 +307,10 @@ async function upstreamBody(response: Response): Promise<UpstreamBody> {
         line = `${code}${text}${tabs.length ? ` (Tabs: ${tabs.join(", ")})` : ""}`;
       }
     }
-    if (!line) return { detail: null, required_scope: requiredScope };
+    if (!line) return { detail: null, required_scope: requiredScope, code: ownCode };
     // Control characters (terminal escapes) never reach a terminal or an assistant.
     const clean = line.replace(/[\u0000-\u001f\u007f-\u009f]/gu, " ").replace(/\s+/gu, " ").trim();
-    return { detail: clean.length > 300 ? `${clean.slice(0, 297)}...` : clean, required_scope: requiredScope };
+    return { detail: clean.length > 300 ? `${clean.slice(0, 297)}...` : clean, required_scope: requiredScope, code: ownCode };
   } catch {
     return { detail: null, required_scope: null };
   }
@@ -317,8 +329,9 @@ function upstreamError(
   // on. A definite answer, not an outage: as UPSTREAM_UNAVAILABLE a write would be OUTCOME_UNKNOWN
   // and keep its idempotency key held, although nothing ran. The caller repeats later. Only the
   // finance contract promises that; the same 503 of another service stays an outage (Gegenlesen
-  // 96b423bf, 1).
-  if (status === 503 && service === "finance" && body.detail !== null && body.detail.split(/[\s:(]/u)[0] === "recording_clock_behind") {
+  // 96b423bf, 1). The code is the one the service sent, not a word of a message (Gegenlesen
+  // 5c0dea61): an outage that only mentions it stays an outage.
+  if (status === 503 && service === "finance" && body.code === "recording_clock_behind") {
     return { code: "CONFLICT", retryable: false };
   }
   return errorForStatus(status);
