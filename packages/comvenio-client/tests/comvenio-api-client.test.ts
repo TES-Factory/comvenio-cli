@@ -75,6 +75,20 @@ describe("ComvenioApiClient", () => {
     expect(seen).toEqual(['"t2026-p2-snone-r0-f0"', '"t2026-p2-snone-r0-f0"', '"t2026-pnone-snone-r0-f0"']);
   });
 
+  test("create_only is sent as If-None-Match: * and only when asked (festival profile, public-sections v1 § 9.1)", async () => {
+    const sent: (string | null)[] = [];
+    const client = createComvenioApiClient(
+      { gatewayBaseUrl: "https://api.comvenio.app" },
+      { fetch: async (_url, init) => {
+        sent.push(new Headers((init as RequestInit).headers).get("If-None-Match"));
+        return new Response(JSON.stringify({ ok: true }), { headers: { "Content-Type": "application/json" } });
+      } },
+    );
+    await client.request({ method: "PUT", service: "event", path: "/events/x/festival-profile", body: {}, context: cliContext, create_only: true });
+    await client.request({ method: "PUT", service: "event", path: "/events/x/festival-profile", body: {}, context: cliContext, if_match: '"p1"' });
+    expect(sent).toEqual(["*", null]);
+  });
+
   test("a form body is sent as multipart without a JSON content type (club font upload)", async () => {
     let seen: RequestInit | null = null;
     const client = createComvenioApiClient(
