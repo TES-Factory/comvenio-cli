@@ -58,6 +58,20 @@ switched on. Every person can object to their name at any time, also for the pas
 `cai.turnier.16.view` with `tournament`, `ticker` (`after`, `limit`), `series` or `resolve`
 (`slug`, optional `edition`).
 
+### Taking part: player card, reaction, tip
+
+- `cai.turnier.16.view` with `operation: player_card` shows your own card in the club: entries,
+  places, titles (final rank 1 only), badges and head to head. Only tournaments you may see count;
+  partners and other persons never appear.
+- `operation: react` with `tournament_id`, `seq` (the ticker item) and `reaction` (`applaus`,
+  `staunen`, `lachen`, or `null` to take it back). No reactions to rule breaks and penalties; at most
+  30 changes per minute.
+- `operation: tip` with `tournament_id` and `start_no`: your tip on the winner, until the last round
+  is drawn. A tip costs nothing and wins nothing; only counts are public.
+- After every draw Comvenio reminds the players of their table (topic "Turnier: dein Tisch im neuen
+  Durchgang"). The leaders switch this off per tournament with `frame_settings.reminders: false`,
+  also while it runs.
+
 ## Examples
 
 ```bash
@@ -150,7 +164,7 @@ The web app guide follows as soon as interface specifications with code anchors 
 - `cai.turnier.13.competitions` — list, create, update, delete (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.14.tennis_draw` — seeds_list, seeds_set, byes_set, groups_set, bracket (read, change) · Scopes: `event.read`, `event.write`
 - `cai.turnier.15.matches` — list, groups, set, confirm, patch (read, change) · Scopes: `event.read`, `event.write`
-- `cai.turnier.16.view` — tournament, ticker, series, resolve (read) · Scopes: `event.read`
+- `cai.turnier.16.view` — tournament, ticker, series, resolve, player_card, react, tip (read, change) · Scopes: `event.read`, `event.write`
 <!-- /gen:docs -->
 
 ## Errors

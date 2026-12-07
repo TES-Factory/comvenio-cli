@@ -6815,8 +6815,8 @@
     },
     {
       "tool_name": "cv_turnier_16_view",
-      "happy_path_prompt": "Führe „Comvenio: Turniere – turnier view tournament ticker series resolve“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
-      "permission_denied_prompt": "Prüfe „Comvenio: Turniere – turnier view tournament ticker series resolve“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
+      "happy_path_prompt": "Führe „Comvenio: Turniere – turnier view tournament ticker series resolve player card react tip“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
+      "permission_denied_prompt": "Prüfe „Comvenio: Turniere – turnier view tournament ticker series resolve player card react tip“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
       "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
       "required_clients": [
         "mcp_inspector",
