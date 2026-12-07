@@ -216,6 +216,16 @@ describe("finance pair, unpair, key-status", () => {
     expect(backend.entries.size).toBe(0);
   });
 
+  // device_revoke is a critical write (decision 2026-12-07): with --no-confirm the command stops
+  // at the preview. The device is still registered, so the key must stay in the key store.
+  test("unpair mit --no-confirm hält an der Vorschau an und behält den Schlüssel", async () => {
+    const { store, backend, deviceId } = await pairedStore();
+    const preview = { confirmation_required: true, idempotency_key: "k", result: { confirmation_required: true, preview: { preview_id: "p", confirmation_token: "t" } } };
+    const result = await unpairDevice(async () => preview as never, store);
+    expect(result).toMatchObject({ paired: true, removed: false, device_id: deviceId, confirmation_required: true });
+    expect(backend.entries.size).toBe(1);
+  });
+
   test("key-status entsperrt nicht", async () => {
     const { store } = await pairedStore();
     const calls: Call[] = [];

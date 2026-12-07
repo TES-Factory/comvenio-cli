@@ -24,12 +24,12 @@ Anmeldung mit `comvenio login`; welche Actions dein Verein freigibt und welche S
 ### Berechtigungsmatrix setzen
 
 1. `cai.role.06.permission_defs` liefert die verfügbaren Berechtigungs-Schlüssel; `cai.role.08.permissions_show_apply` mit `operation: show` die aktuelle Matrix einer Rolle.
-2. `cai.role.07.permission_set` ändert genau einen Wert gezielt (`permission_key`, `allowed`) — `reversible_write`.
+2. `cai.role.07.permission_set` ändert genau einen Wert gezielt (`permission_key`, `allowed`). Es schreibt wie `operation: apply` von `cai.role.08.permissions_show_apply` in die Berechtigungsmatrix und ist deshalb ebenfalls `critical_write`: zuerst die Vorschau, dann `comvenio action confirm` (siehe Punkt 3).
 3. `cai.role.08.permissions_show_apply` mit `operation: apply` wendet eine ganze Matrix (`values`) an; ohne `replace` ist das additiv, nur gelieferte Schlüssel werden geändert, mit `replace: true` setzt es alle nicht gelieferten Schlüssel ausdrücklich auf „nicht erlaubt". Beide Ausprägungen dieser Action sind laut Freigabeliste `critical_write`: Der Aufruf liefert zunächst nur eine Vorschau mit `preview_id` und `confirmation_token`; erst `comvenio action confirm --preview-id <id> --confirmation-token=<token> --idempotency-key <key>` mit diesen Werten führt die Änderung aus und sichert sie gegen zwischenzeitliche parallele Änderungen ab.
 
 ### Rolle direkt zuweisen (`cai.role.09.assign`)
 
-Eine Zuweisung akzeptiert ausschließlich eine stabile Mitglieds-ID (`member_id`) und einen ausdrücklichen Geltungsbereich (`scope`): `club` oder `department`. Der Club-Geltungsbereich verbietet eine Abteilungsangabe, der Abteilungs-Geltungsbereich verlangt `department_id`; Fehler dabei werden schon vor dem eigentlichen Schreiben erkannt. `cai.role.10.unassign` ist `critical_write`. Eine entfernte Zuweisung wiederherzustellen: Noch nicht als Action verfügbar — in der Web-App erledigen.
+Eine Zuweisung akzeptiert ausschließlich eine stabile Mitglieds-ID (`member_id`) und einen ausdrücklichen Geltungsbereich (`scope`): `club` oder `department`. Der Club-Geltungsbereich verbietet eine Abteilungsangabe, der Abteilungs-Geltungsbereich verlangt `department_id`; Fehler dabei werden schon vor dem eigentlichen Schreiben erkannt. Eine Zuweisung gibt dem Mitglied die Rechte der Rolle; `cai.role.09.assign` ist deshalb `critical_write` und liefert zuerst eine Vorschau, die `comvenio action confirm` mit `preview_id`, `confirmation_token` und demselben `--idempotency-key` ausführt. `cai.role.10.unassign` ist ebenfalls `critical_write`. Eine entfernte Zuweisung wiederherzustellen: Noch nicht als Action verfügbar — in der Web-App erledigen.
 
 ### Rolle an eine Position koppeln
 
@@ -128,9 +128,9 @@ comvenio action call cai.role.13.position_unlink --input '{"assignment_id":"<ass
 - `cai.role.04.update` — update (ändern) · Scopes: `admin.write`
 - `cai.role.05.delete` — delete (ändern mit Bestätigung) · Scopes: `admin.write`
 - `cai.role.06.permission_defs` — permission-defs (lesen) · Scopes: `club.read`
-- `cai.role.07.permission_set` — permission set (ändern) · Scopes: `admin.write`
+- `cai.role.07.permission_set` — permission set (ändern mit Bestätigung) · Scopes: `admin.write`
 - `cai.role.08.permissions_show_apply` — permissions show|apply (ändern mit Bestätigung) · Scopes: `admin.write`
-- `cai.role.09.assign` — assign (ändern) · Scopes: `admin.write`
+- `cai.role.09.assign` — assign (ändern mit Bestätigung) · Scopes: `admin.write`
 - `cai.role.10.unassign` — unassign (ändern mit Bestätigung) · Scopes: `admin.write`
 - `cai.role.11.assignments` — assignments (lesen) · Scopes: `club.read`
 - `cai.role.12.position_link` — position-link (ändern) · Scopes: `admin.write`

@@ -151,7 +151,11 @@ export async function unpairDevice(write: WriteCall, store: DeviceKeyStore): Pro
   if (!record) return { paired: false, removed: false };
   if (record.device_id) {
     try {
-      await write(CRYPTO_ACTION, { operation: "device_revoke", device_id: record.device_id });
+      // device_revoke is a critical write (decision 2026-12-07): the typed command confirms it
+      // itself; with --no-confirm it stops at the preview and the device is still registered,
+      // so the key stays in the key store.
+      const answer = await write(CRYPTO_ACTION, { operation: "device_revoke", device_id: record.device_id });
+      if (answer.confirmation_required === true) return { ...answer, paired: true, removed: false, device_id: record.device_id };
     } catch (error) {
       // Already gone at the service: forgetting the key locally is still right.
       if (publicCode(error) !== "NOT_FOUND") throw explainKeyRefusal(error);

@@ -748,7 +748,9 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     { op: "status", method: "GET", template: "/finance-crypto/clubs/{club_id}/status", path: (i) => `/finance-crypto${club(i)}/status`, risk: "read", shape: {} },
     { op: "devices", method: "GET", template: "/finance-crypto/me/devices", path: () => "/finance-crypto/me/devices", risk: "read", shape: {} },
     { op: "device_register", method: "POST", template: "/finance-crypto/me/devices", path: () => "/finance-crypto/me/devices", risk: "write", shape: { label: deviceLabel, public_key: publicKey }, body: (i) => ({ kind: "cli", label: str(i, "label"), public_key: str(i, "public_key"), club_id: str(i, "club_id") }) },
-    { op: "device_revoke", method: "DELETE", template: "/finance-crypto/me/devices/{device_id}", path: (i) => `/finance-crypto/me/devices/${str(i, "device_id")}`, risk: "write", shape: { device_id: uuid } },
+    // Decision 2026-12-07: revoking ends the finance access of a device — a critical write
+    // with preview and confirmation; the preview reads the own devices to name it.
+    { op: "device_revoke", method: "DELETE", template: "/finance-crypto/me/devices/{device_id}", path: (i) => `/finance-crypto/me/devices/${str(i, "device_id")}`, risk: "critical", shape: { device_id: uuid }, reads: "/finance-crypto/me/devices" },
     { op: "grant_mine", method: "GET", template: "/finance-crypto/clubs/{club_id}/grants/mine", path: (i) => `/finance-crypto${club(i)}/grants/mine`, risk: "read", shape: { device_id: uuid }, query: (i) => ({ kind: "device", device_id: str(i, "device_id") }) },
     { op: "unlock", method: "POST", template: "/finance-crypto/clubs/{club_id}/unlock", path: (i) => `/finance-crypto${club(i)}/unlock`, risk: "read", shape: { secret: clubSecret }, body: (i) => ({ secret: str(i, "secret") }), map: unlockAnswer },
   ] },
@@ -826,7 +828,23 @@ export const HUB_ACTION_DEFINITIONS: Readonly<Record<string, K14ActionDefinition
 const isoTime = z.string().max(64);
 const cryptoGrant = z.object({ id: uuid, kind: z.enum(["passkey", "device", "recovery"]), user_id: uuid.nullable(), device_id: uuid.nullable(), created_at: isoTime.nullable() }).strip();
 const cryptoDevice = z.object({ id: uuid, user_id: uuid, kind: z.enum(["cli", "mobile", "browser"]), label: z.string().max(120), public_key: z.string().max(200), created_at: isoTime.nullable() }).strip();
+// The confirmation of device_revoke (decision 2026-12-07): the device the preview read and
+// what the revocation ends — no key material, the public key stays out.
+const DEVICE_REVOCATION_EFFECT = z.object({
+  type: z.enum(["backend_mutation", "device_revocation"]), action_id: z.literal("cai.finance.40.crypto"), operation: z.literal("device_revoke"),
+  target: z.string().max(64), external_effect: z.enum(["none", "comvenio_private", "comvenio_public"]),
+  device_id: uuid.nullable(), device_read: z.boolean(), label: z.string().max(120).nullable(), kind: z.enum(["cli", "mobile", "browser"]).nullable(),
+  created_at: isoTime.nullable(), ends_finance_access: z.literal(true),
+}).partial().strip();
 const CRYPTO_OUTPUT = z.union([
+  z.object({
+    confirmation_required: z.literal(true),
+    preview: z.object({
+      preview_id: uuid, confirmation_token: z.string().min(32).max(512), action_id: z.literal("cai.finance.40.crypto"), operation: z.literal("device_revoke"),
+      subject: z.string().max(64), summary: z.literal("crypto: device_revoke"), effects: z.array(DEVICE_REVOCATION_EFFECT).max(10),
+      safe_summary: z.string().min(1).max(1000).optional(), expires_at: isoTime,
+    }).strip(),
+  }).strip(),
   z.object({ club_id: uuid, set_up: z.boolean(), public_key: z.string().max(200).nullable(), unlocked: z.boolean(), unlocked_until: isoTime.nullable(), can_set_up: z.boolean(), deferred_pending: z.number().int().min(0), my_grants: z.array(cryptoGrant).max(100) }).strict(),
   z.object({ devices: z.array(cryptoDevice).max(100) }).strict(),
   z.object({ grants: z.array(cryptoGrant.extend({ salt: z.string().max(200).nullable(), wrapped: z.string().max(4096) }).strip()).max(20) }).strict(),

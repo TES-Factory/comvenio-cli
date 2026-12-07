@@ -2970,15 +2970,15 @@
     },
     {
       "tool_name": "cv_finance_40_crypto",
-      "risk_class": "reversible_write",
+      "risk_class": "critical_write",
       "required_scopes": [
         "finance.read",
         "finance.write"
       ],
-      "expected_outcome": "idempotent_success_or_actionable_denial",
+      "expected_outcome": "confirmation_required_or_actionable_denial",
       "oauth_bound_club_context": true,
       "backend_rbac_recheck_required": true,
-      "confirmation_contract": false,
+      "confirmation_contract": true,
       "response_contract": {
         "structured_content_required": true,
         "safe_text_summary_required": true,
@@ -5473,14 +5473,14 @@
     },
     {
       "tool_name": "cv_role_07_permission_set",
-      "risk_class": "reversible_write",
+      "risk_class": "critical_write",
       "required_scopes": [
         "admin.write"
       ],
-      "expected_outcome": "idempotent_success_or_actionable_denial",
+      "expected_outcome": "confirmation_required_or_actionable_denial",
       "oauth_bound_club_context": true,
       "backend_rbac_recheck_required": true,
-      "confirmation_contract": false,
+      "confirmation_contract": true,
       "response_contract": {
         "structured_content_required": true,
         "safe_text_summary_required": true,
@@ -5511,14 +5511,14 @@
     },
     {
       "tool_name": "cv_role_09_assign",
-      "risk_class": "reversible_write",
+      "risk_class": "critical_write",
       "required_scopes": [
         "admin.write"
       ],
-      "expected_outcome": "idempotent_success_or_actionable_denial",
+      "expected_outcome": "confirmation_required_or_actionable_denial",
       "oauth_bound_club_context": true,
       "backend_rbac_recheck_required": true,
-      "confirmation_contract": false,
+      "confirmation_contract": true,
       "response_contract": {
         "structured_content_required": true,
         "safe_text_summary_required": true,

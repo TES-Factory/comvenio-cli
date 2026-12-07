@@ -573,9 +573,11 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
     action_id: "cai.role.06.permission_defs", domain: "role", source_action: "permission-defs", scopes: CLUB_READ,
     routes: [route("route.405", "GET", "role", "/permission-definitions/")],
   }),
+  // Decision 2026-12-07: the same route and effect as cai.role.08 apply, so the same
+  // confirmation; as a direct write it was the way around the confirmation of 08.
   "cai.role.07.permission_set": definition({
     action_id: "cai.role.07.permission_set", domain: "role", source_action: "permission set", scopes: ADMIN_WRITE,
-    permission: policy(["manage_roles"]), risk: "reversible_write", routes: [
+    permission: policy(["manage_roles"]), risk: "critical_write", routes: [
       route("route.397", "GET", "role", "/roles/{role_id}", "preflight"),
       route("route.406", "GET", "role", "/permissions/by-role/{role_id}", "preflight"),
       route("route.407", "GET", "role", "/permission-definitions/", "preflight"),
@@ -590,9 +592,10 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
       route("route.408", "POST", "role", "/roles/{role_id}/permissions/apply"),
     ],
   }),
+  // Decision 2026-12-07: handing a role to a member grants rights, so it needs a confirmation.
   "cai.role.09.assign": definition({
     action_id: "cai.role.09.assign", domain: "role", source_action: "assign", scopes: ADMIN_WRITE,
-    permission: policy(["manage_roles"]), risk: "reversible_write", routes: [
+    permission: policy(["manage_roles"]), risk: "critical_write", routes: [
       route("route.410", "GET", "role", "/member-role-assignments/by-member/{member_id}", "preflight"),
       route("route.411", "POST", "role", "/member-role-assignments/"),
     ],
