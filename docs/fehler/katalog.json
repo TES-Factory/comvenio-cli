@@ -47,6 +47,18 @@
     "next_command": "comvenio action list",
     "help": "fehler/action-not-listed"
   },
+  "ACTION_NOT_FOUND": {
+    "de": {
+      "message": "Eine Action mit dieser Kennung gibt es nicht.",
+      "cause": "Action-Kennungen beginnen mit „cai.“, etwa cai.member.01.list; die gültigen stehen in der Liste der Actions."
+    },
+    "en": {
+      "message": "There is no action with this id.",
+      "cause": "Action ids start with \"cai.\", such as cai.member.01.list; the valid ones are in the list of actions."
+    },
+    "next_command": "comvenio action list",
+    "help": "fehler/action-not-found"
+  },
   "AUTH_REQUIRED": {
     "de": {
       "message": "Deine Anmeldung ist nicht mehr gültig.",
