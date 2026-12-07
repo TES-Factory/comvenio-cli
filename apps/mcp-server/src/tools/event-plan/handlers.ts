@@ -140,6 +140,18 @@ async function eventOfClub(input: JsonObject, client: ComvenioApiClient, context
   return input;
 }
 
+/**
+ * instantiate creates the new event in the template's club, not in the one the call names: the
+ * template must belong to the selected club (codex Altbefunde 2026-12-07, finding 2).
+ */
+async function templateOfClub(input: JsonObject, client: ComvenioApiClient, context: RequestContext): Promise<JsonObject> {
+  const template = asObject(await client.request<JsonValue>({ method: "GET", service: "event", path: `/events/${encodeURIComponent(string(input, "template_id"))}`, context }));
+  if (!sameId(template.club_id, input.club_id)) {
+    throw refusal(context, "VALIDATION_FAILED", "event_not_in_club", "Das Event gehört nicht zum gewählten Verein.");
+  }
+  return input;
+}
+
 function declaresEventPreflight(actionId: K8ActionId, operation: string): boolean {
   const definition = K8_ACTION_DEFINITIONS[actionId]?.operations[operation];
   return definition?.backend_routes.some((item) => item.method === "GET" && item.purpose === "preflight"
@@ -206,7 +218,7 @@ const template = "cai.event.07.template_list_create_clone_instantiate" as const;
 simple(template, "list", "GET", (i) => `/events/club/${string(i, "club_id")}/templates`);
 simple(template, "create", "POST", fixed("/events/"), { body: nested("template", (i) => ({ club_id: string(i, "club_id"), is_template: true })) });
 simple(template, "clone", "POST", by("/events/", "event_id", "/clone-as-template"), { body: (i) => typeof i.title === "string" ? { title: i.title } : undefined });
-simple(template, "instantiate", "POST", by("/events/", "template_id", "/event-from-template"), { body: nested("instance") });
+simple(template, "instantiate", "POST", by("/events/", "template_id", "/event-from-template"), { prepare: templateOfClub, body: nested("instance") });
 
 const series = "cai.event.08.series_list_show_create_materialize_promote_recurring_promote_yearly_n" as const;
 simple(series, "list", "GET", by("/event-series/by-club/", "club_id"));
@@ -414,6 +426,11 @@ simple(instance, "compare", "GET", by("/events/", "event_id", "/series-compare")
 simple(instance, "clone_next", "POST", by("/event-series/", "series_id", "/materialize-next"), {
   prepare: async (input, client, context) => {
     const event = record(await client.request({ method: "GET", service: "event", path: `/events/${encodeURIComponent(string(input, "event_id"))}`, context }));
+    // The next edition lands in the series' club: the event must belong to the selected one
+    // (codex Altbefunde 2026-12-07, finding 2).
+    if (!sameId(event.club_id, input.club_id)) {
+      throw refusal(context, "VALIDATION_FAILED", "event_not_in_club", "Das Event gehört nicht zum gewählten Verein.");
+    }
     const seriesId = typeof event.series_id === "string" ? event.series_id : null;
     const series = seriesId
       ? record(await client.request({ method: "GET", service: "event", path: `/event-series/${encodeURIComponent(seriesId)}`, context }))
