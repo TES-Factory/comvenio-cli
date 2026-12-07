@@ -168,6 +168,8 @@ const V2_WORDS: Readonly<Record<string, ReadonlySet<string>>> = {
     "gender", "members",
     // turnier-ansicht v1
     "visibility", "appearance", "names_retention", "slug", "title", "description", "version", "video", "public_names",
+    // turnier-mitmachen v1: tip_invalid
+    "start_no",
   ]),
   // turnier-ansicht v1: anonymize_not_available names the sport
   sport: new Set(["watten", "tennis", "football"]),
@@ -417,6 +419,10 @@ Object.assign(V2_SENTENCES as Record<string, (x: V2Extras) => string | null>, {
   game_disputed: () => "Das Ergebnis ist strittig; die Turnierleitung entscheidet.",
   game_result_confirmed: () => "Das Ergebnis ist schon bestätigt; ändern kann es nur die Turnierleitung.",
   result_already_reported: () => "Die andere Seite hat schon gemeldet: bestätigen (match_confirm) oder widersprechen (match_dispute).",
+  // turnier-mitmachen v1
+  reaction_not_allowed: () => "Auf Regelverstöße und Strafen gibt es keine Reaktionen.",
+  tips_closed: () => "Tipps sind geschlossen: Der letzte Durchgang ist ausgelost oder das Turnier ist vorbei.",
+  tip_invalid: (x: V2Extras) => `Startnummer ${x.start_no ?? "?"} ist kein bestätigter Eintrag dieses Turniers.`,
 });
 
 const REVIEWED_REFUSALS: ReadonlySet<string> = new Set(["invitation_required", "result_entry_not_allowed"]);

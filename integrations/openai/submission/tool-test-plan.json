@@ -6815,7 +6815,7 @@
     },
     {
       "tool_name": "cv_turnier_16_view",
-      "prompt": "Prüfe „Comvenio: Turniere – turnier view tournament ticker series resolve“ mit synthetischen Daten im ausgewählten Testverein.",
+      "prompt": "Prüfe „Comvenio: Turniere – turnier view tournament ticker series resolve player card react tip“ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",
