@@ -121,6 +121,18 @@ describe("release: tables of parties that need none (catering v3 § 2.2)", () =>
     expect(preview.effects).toContainEqual({ type: "tables_released", tables: 2 });
     expect(preview.safe_summary).toContain("2 Tische werden frei");
     expect(preview.safe_summary).toContain("alle oder keine");
+    // The widget shows the exact count, not a fixed 1 (codex CLI catering v3, finding 6).
+    expect(preview.affected_count).toBe(2);
+  });
+
+  test("a receipt without the new version or without exactly the named tables is no success (codex finding 4)", async () => {
+    for (const receipt of [{}, null, { released: [table1, table2], tables_version: "" }, { released: [table1], tables_version: "t6" }, { released: [table1, "99999999-9999-4999-8999-999999999993"], tables_version: "t6" }]) {
+      const { error, requests } = await refused(TB, { operation: "release", event_id: day, plan_id: plan, version: "t5", table_ids: [table1, table2] }, {
+        ...ownDay, [`POST ${DAY}/table-suggestion/release`]: receipt,
+      });
+      expect(error).toMatchObject({ code: "UPSTREAM_UNAVAILABLE", detail: "festival_release_receipt" });
+      expect(requests).toHaveLength(2);
+    }
   });
 });
 
@@ -149,6 +161,15 @@ describe("the suggestion's new fields (catering v3 § 2–4)", () => {
     const { parsed } = await run(TB, { operation: "suggest", event_id: day, plan_id: plan }, { ...ownDay, [`GET ${DAY}/table-suggestion`]: suggestion });
     const next = parse(TB, { operation: "release", event_id: day, plan_id: plan, version: parsed.version, table_ids: parsed.held_by_inactive.map((h: any) => h.table_id) });
     expect(next.success).toBe(true);
+  });
+
+  test("a large valid suggestion still fits the output (codex finding 3)", async () => {
+    const days = Array.from({ length: 61 }, (_, i) => ({ day_event_id: `55555555-5555-4555-8555-${String(i).padStart(12, "0")}`, day_title: "T".repeat(501), tables: 2 }));
+    const held = Array.from({ length: 10_001 }, () => suggestion.held_by_inactive[0]);
+    const answer = { ...suggestion, plan_tables_other_days: days, held_elsewhere: days.map((d) => ({ ...d, plan_id: plan })), held_by_inactive: held };
+    const { parsed } = await run(TB, { operation: "suggest", event_id: day, plan_id: plan }, { ...ownDay, [`GET ${DAY}/table-suggestion`]: answer });
+    expect(parsed.plan_tables_other_days).toHaveLength(61);
+    expect(parsed.held_by_inactive).toHaveLength(10_001);
   });
 
   test("an unknown reason of the service passes as other, never as free text", async () => {
@@ -198,18 +219,40 @@ describe("arrival per festival day (catering v3 § 1)", () => {
     expect(respond([{ day_event_id: day, arrival_at: "2027-06-13T09:00:00Z" }]).success).toBe(true);
     expect(respond([{ day_event_id: day, arrival_at: "2027-06-13T09:00:00+02:00" }, { day_event_id: day, arrival_at: "2027-06-13T10:00:00+02:00" }]).success).toBe(false);
     expect(respond([{ day_event_id: day, arrival_at: "2027-06-13T09:00:00+02:00", note: "x" }]).success).toBe(false);
-    expect(respond(null).success).toBe(false);
+    // null keeps the list like leaving it out (catering v3 § 1.2; codex finding 2).
+    expect(respond(null).success).toBe(true);
     const many = Array.from({ length: 61 }, (_, i) => ({ day_event_id: `55555555-5555-4555-8555-${String(i).padStart(12, "0")}`, arrival_at: "2027-06-13T09:00:00+02:00" }));
     expect(respond(many).success).toBe(false);
   });
 
-  test("update (planner) sends day_arrivals in the changes", async () => {
+  test("update (planner) sends day_arrivals in the changes, after checking the festival's club", async () => {
     const plannerRow = { id: guestClub, event_id: fest, status: "accepted", club_name: "TSV Beispiel", version: "r8" };
     const arrivals = [{ day_event_id: day, arrival_at: "2027-06-13T11:30:00+02:00" }];
     const { requests } = await run(GC, { operation: "update", event_id: fest, guest_club_id: guestClub, changes: { day_arrivals: arrivals } }, {
-      [`GET ${FEST}/guest-clubs`]: [plannerRow], [`PATCH ${FEST}/guest-clubs/${guestClub}`]: { ...plannerRow, day_arrivals: arrivals },
+      ...ownFest, [`GET ${FEST}/guest-clubs`]: [plannerRow], [`PATCH ${FEST}/guest-clubs/${guestClub}`]: { ...plannerRow, day_arrivals: arrivals },
     });
-    expect(requests[1].body).toEqual({ day_arrivals: arrivals });
+    expect(requests.map((r) => `${r.method} ${r.path}`)).toEqual([`GET ${FEST}`, `GET ${FEST}/guest-clubs`, `PATCH ${FEST}/guest-clubs/${guestClub}`]);
+    expect(requests[2].body).toEqual({ day_arrivals: arrivals });
+  });
+
+  test("null in update is sent as null (keeps the list) and valid changes beside it pass", async () => {
+    const plannerRow = { id: guestClub, event_id: fest, status: "accepted", club_name: "TSV Beispiel", version: "r8" };
+    const { requests } = await run(GC, { operation: "update", event_id: fest, guest_club_id: guestClub, changes: { day_arrivals: null, attendee_count: 30 } }, {
+      ...ownFest, [`GET ${FEST}/guest-clubs`]: [plannerRow], [`PATCH ${FEST}/guest-clubs/${guestClub}`]: plannerRow,
+    });
+    expect(requests[2].body).toEqual({ day_arrivals: null, attendee_count: 30 });
+  });
+
+  test("list and update of a festival of another club are refused before any guest club data is read (codex finding 1)", async () => {
+    const foreign = { [`GET ${FEST}`]: { id: fest, club_id: otherClub }, [`GET ${FEST}/guest-clubs`]: [], [`PATCH ${FEST}/guest-clubs/${guestClub}`]: {} };
+    for (const raw of [
+      { operation: "list", event_id: fest },
+      { operation: "update", event_id: fest, guest_club_id: guestClub, changes: { day_arrivals: [] } },
+    ]) {
+      const { error, requests } = await refused(GC, raw, foreign);
+      expect(error).toMatchObject({ code: "VALIDATION_FAILED", detail: "festival_not_in_club" });
+      expect(requests.map((r) => `${r.method} ${r.path}`)).toEqual([`GET ${FEST}`]);
+    }
   });
 });
 
@@ -237,7 +280,7 @@ describe("summary and the planner's guest club list (catering v3 § 1.5, § 5)",
       table_name_public: true, table_logo_public: false, seated_tables: 3,
       day_arrivals: [{ day_event_id: day, arrival_at: "2027-06-13T07:00:00+00:00" }],
     };
-    const { parsed } = await run(GC, { operation: "list", event_id: fest }, { [`GET ${FEST}/guest-clubs`]: [row] });
+    const { parsed } = await run(GC, { operation: "list", event_id: fest }, { ...ownFest, [`GET ${FEST}/guest-clubs`]: [row] });
     expect(parsed[0]).toMatchObject({ table_public: true, table_public_seen_at: row.table_public_seen_at, table_name_public: true, table_logo_public: false, seated_tables: 3, day_arrivals: row.day_arrivals });
   });
 });
@@ -248,7 +291,6 @@ describe("fixed v3 sentences reach the caller, names stay out", () => {
     return (result.content[0] as { text: string }).text;
   }
   for (const sentence of [
-    "Tisch 12 ist nicht mehr von einer abgesagten Partei belegt",
     "Die Ankunft gehört zu keinem Festtag dieses Fests",
     "Je Festtag nur eine Ankunft",
     "Bitte die Ankunftszeit mit Zeitzone senden",
@@ -257,9 +299,12 @@ describe("fixed v3 sentences reach the caller, names stay out", () => {
   ]) {
     test(sentence, () => expect(text(sentence)).toContain(`Grund: ${sentence}`));
   }
-  test("a table named by its label instead of a number passes without the label", () => {
-    const shown = text("Tisch Familie Mustermann ist nicht mehr von einer abgesagten Partei belegt");
-    expect(shown).not.toContain("Mustermann");
-    expect(shown).toContain("Grund: Ein Tisch ist nicht mehr von einer abgesagten Partei belegt");
+  test("a table no longer held passes without number or label (codex finding 7)", () => {
+    for (const detail of ["Tisch Familie Mustermann ist nicht mehr von einer abgesagten Partei belegt", "Tisch 4711 ist nicht mehr von einer abgesagten Partei belegt", "Tisch  ist nicht mehr von einer abgesagten Partei belegt"]) {
+      const shown = text(detail);
+      expect(shown).not.toContain("Mustermann");
+      expect(shown).not.toContain("4711");
+      expect(shown).toContain("Grund: Ein Tisch ist nicht mehr von einer abgesagten Partei belegt – bitte den Vorschlag neu laden");
+    }
   });
 });

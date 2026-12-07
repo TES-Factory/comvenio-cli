@@ -422,7 +422,9 @@ simple(menu, "unassign", "DELETE", by("/menu/events/menus/", "event_menu_id"), {
 const guestClub = "cai.event.29.guest_club_list_invite_resend_update_cancel_respond" as const;
 const guestClubPath = (suffix = ""): PathBuilder => (i) =>
   `/events/${encodeURIComponent(string(i, "event_id"))}/guest-clubs/${encodeURIComponent(string(i, "guest_club_id"))}${suffix}`;
-simple(guestClub, "list", "GET", by("/events/", "event_id", "/guest-clubs"));
+// The planner's list carries contact data, arrivals and the seating plan switches (catering v3
+// § 1.3, § 5): the festival must be the selected club's (codex CLI catering v3, finding 1).
+simple(guestClub, "list", "GET", by("/events/", "event_id", "/guest-clubs"), { prepare: festivalOfClub });
 // The rows of the selected club only (event-festival-guest-clubs v2 § 2). A service on v1 ignores
 // club_id and names no invited_club_id: then nothing is given out, since rows of another club the
 // person also manages would show (codex 2026-12-07, finding 1). The host's privacy notice goes out
@@ -449,6 +451,8 @@ simple(guestClub, "resend", "POST", guestClubPath("/resend"));
 // (codex 2026-12-07, finding 3), and a row that is not found stops the write (finding 6).
 simple(guestClub, "update", "PATCH", guestClubPath(), {
   prepare: async (input, client, context) => {
+    // Bound to the selected club first (codex CLI catering v3, finding 1).
+    await festivalOfClub(input, client, context);
     const rows = await client.request<JsonValue>({ method: "GET", service: "event", path: `/events/${encodeURIComponent(string(input, "event_id"))}/guest-clubs`, context });
     const row = Array.isArray(rows) ? rows.map(asObject).find((item) => sameId(item.id, input.guest_club_id)) : undefined;
     if (!row) throw refusal(context, "NOT_FOUND", "festival_guest_club_missing", "Den Gastverein gibt es bei diesem Fest nicht.");
@@ -675,9 +679,20 @@ simple(tables, "release", "POST", by("/events/", "event_id", "/table-suggestion/
   prepare: checked(strongVersion, festivalOfClub),
   body: (i) => ({ plan_id: string(i, "plan_id"), table_ids: i.table_ids ?? [] }),
   if_match: ifMatchGiven,
-  response: (value) => {
+  // A receipt without the new version or without exactly the named tables is no proof of the
+  // write: the outcome is unclear, not a success (codex CLI catering v3, finding 4).
+  response: (value, input, context) => {
     const answer = asObject(value);
-    return { released: Array.isArray(answer.released) ? answer.released : [], tables_version: typeof answer.tables_version === "string" ? answer.tables_version : "" };
+    const asked = new Set((Array.isArray(input.table_ids) ? input.table_ids : []).map((id) => String(id).toLowerCase()));
+    const released = Array.isArray(answer.released) ? answer.released.map((id) => String(id).toLowerCase()) : [];
+    const complete = released.length === asked.size && released.every((id) => asked.has(id));
+    if (!complete || typeof answer.tables_version !== "string" || answer.tables_version === "") {
+      throw createConnectorError({
+        code: "UPSTREAM_UNAVAILABLE", retryable: false, request_id: context.request_id, detail: "festival_release_receipt",
+        message: "Der Festdienst hat die Freigabe nicht vollständig bestätigt. Bitte den Vorschlag neu lesen, bevor erneut freigegeben wird.",
+      });
+    }
+    return { released: answer.released as JsonValue[], tables_version: answer.tables_version };
   },
 });
 

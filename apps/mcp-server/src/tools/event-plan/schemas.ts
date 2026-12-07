@@ -149,7 +149,8 @@ const guestFields = {
   contact_name: z.string().trim().max(200).nullable().optional(),
   contact_phone: z.string().trim().max(50).nullable().optional(),
   notes: z.string().max(2_000).nullable().optional(),
-  day_arrivals: dayArrivals.optional(),
+  // null keeps the list as well (catering v3 § 1.2; codex CLI catering v3, finding 2).
+  day_arrivals: dayArrivals.nullish(),
 } as const;
 const addressSource = z.enum(["comvenio_directory", "club_website", "personal_contact", "previous_event", "other"]);
 const guestClubInvite = z.object({
@@ -357,6 +358,8 @@ const confirmationPreviewOut = z.object({
     expires_at: z.string().max(64),
     // The sentence of the confirmation dialog (domain-runtime: at most 1,000 characters).
     safe_summary: z.string().max(1_000).optional(),
+    // The exact number of tables a table confirmation or release touches (catering v3 § 2.2).
+    affected_count: z.number().int().min(0).optional(),
   }),
 });
 const withdrawOut = z.object({ withdrawn: z.literal(true), public_consent: z.literal(false).nullable(), table_public: z.literal(false).nullable() });
@@ -605,20 +608,22 @@ const suggestionOut = z.object({
   inconsistent_tables: z.array(z.object({ id: uuid, number: z.number().int().nullable().optional(), code: tableIssue })).max(10_000),
   // catering v3 § 2.1, § 2.4: tables held by parties that need none (go into release as they are),
   // and how many such tables lie in other plans or on other days.
+  // Limits follow the service, which caps none of these lists (codex CLI catering v3, finding 3):
+  // a valid suggestion must never fail at the output.
   held_by_inactive: z.array(z.object({
     table_id: uuid, number: z.number().int().nullable().optional(), seats: z.number().int(),
     party: z.object({ type: partyType, id: uuid, name: z.string().max(255) }),
     reason: heldReason,
-  })).max(10_000).optional(),
-  held_elsewhere: z.array(z.object({ day_event_id: uuid, day_title: z.string().max(500), plan_id: uuid.nullable().optional(), tables: z.number().int() })).max(500).optional(),
+  })).max(100_000).optional(),
+  held_elsewhere: z.array(z.object({ day_event_id: uuid, day_title: z.string().max(5_000), plan_id: uuid.nullable().optional(), tables: z.number().int() })).max(10_000).optional(),
   // catering v3 § 3, § 4: the shortfall in tables and the plan's tables on this and other days.
   typical_capacity: z.number().int().min(1).optional(),
   free_tables_left: z.number().int().min(0).optional(),
   missing_tables: z.number().int().min(0).optional(),
   plan_tables: z.number().int().min(0).optional(),
-  plan_tables_other_days: z.array(z.object({ day_event_id: uuid, day_title: z.string().max(500), tables: z.number().int() })).max(60).optional(),
+  plan_tables_other_days: z.array(z.object({ day_event_id: uuid, day_title: z.string().max(5_000), tables: z.number().int() })).max(10_000).optional(),
 });
-const releaseOut = z.object({ released: z.array(uuid).max(500), tables_version: z.string().max(200) });
+const releaseOut = z.object({ released: z.array(uuid).min(1).max(500), tables_version: z.string().min(1).max(200) });
 // The service confirms up to 5,000 tables in one call: the answer must fit (codex CLI catering, finding 5).
 const confirmOut = z.object({ assigned: z.array(z.object({ table_id: uuid, party: partyRefOut })).max(5_000), tables_version: z.string().max(200) });
 const csvOut = z.object({ filename: z.string().max(100), content_type: z.literal("text/csv"), csv: z.string().max(5_000_000) });

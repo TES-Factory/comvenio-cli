@@ -145,7 +145,7 @@ export async function buildEventPreview(
   inputValue: JsonValue,
   context: RequestContext,
   client: ComvenioApiClient,
-): Promise<{ subject: string; summary: string; effects: JsonValue[]; safe_summary?: string }> {
+): Promise<{ subject: string; summary: string; effects: JsonValue[]; safe_summary?: string; affected_count?: number }> {
   const input = record(inputValue);
   const mealReport = definition.action_id === "cai.event.32.meal_get_set_orders_summary_export_order" && operation.operation === "order";
   const report = mealReport ? await mealReportPreview(input, context, client) : null;
@@ -172,16 +172,21 @@ export async function buildEventPreview(
   if (operation.operation === "profile_set") effects.push(...greetingRights(input));
   if (report) effects.push(...report.effects);
   let safeSummary: string | undefined = report?.safe_summary;
+  let affectedCount: number | undefined;
   // catering v3 § 2.2: how many tables become free; names of the parties leave the public plan.
   if (definition.action_id === "cai.event.34.table_suggest_confirm" && operation.operation === "release" && Array.isArray(input.table_ids)) {
     const count = input.table_ids.length;
     effects.push({ type: "tables_released", tables: count });
-    safeSummary = `${count} Tische werden frei, alle oder keine. Sie gehörten Parteien, die keine Tische mehr brauchen (Absage, Storno, gelöscht oder ohne Tischbedarf); deren Namen verschwinden an diesen Tischen vom Sitzplan. Hat sich der Vorschlag inzwischen geändert, lehnt der Dienst ab: neu vorschlagen lassen.`;
+    affectedCount = count;
+    // Neutral on purpose: what the public plan showed before depends on the party's switches
+    // (codex CLI catering v3, finding 6).
+    safeSummary = `${count} Tische werden frei, alle oder keine: Die Belegung durch Parteien ohne Tischbedarf (Absage, Storno, gelöscht oder kein Bedarf) wird aufgehoben. Hat sich der Vorschlag inzwischen geändert, lehnt der Dienst ab: neu vorschlagen lassen.`;
   }
   if (definition.action_id === "cai.event.34.table_suggest_confirm" && Array.isArray(input.assignments)) {
     const assignments = input.assignments.map(record);
     const tableCount = assignments.reduce((sum, item) => sum + (Array.isArray(item.table_ids) ? item.table_ids.length : 0), 0);
     effects.push({ type: "tables_assigned", tables: tableCount, parties: assignments.length });
+    affectedCount = tableCount;
     safeSummary = `${tableCount} Tische werden ${assignments.length} Parteien zugewiesen, alle oder keine. Auf dem öffentlichen Sitzplan erscheinen Gastvereine nur mit ihrer Freigabe, eigene Gruppen nur mit public_on_map, sonst „reserviert“.`;
   }
   if (definition.action_id === "cai.event.33.own_group_get_set" && Array.isArray(input.groups)) {
@@ -199,5 +204,7 @@ export async function buildEventPreview(
     summary: `${definition.source_action}: ${operation.operation} erfordert eine zweite, unveränderte Bestätigung.`,
     effects,
     ...(safeSummary ? { safe_summary: safeSummary } : {}),
+    // The exact number of tables for the confirmation widget (domain-runtime affectedCount).
+    ...(affectedCount !== undefined ? { affected_count: affectedCount } : {}),
   };
 }

@@ -24,6 +24,8 @@ const context = { club_id: club, request_id: "synthetic" } as Args[3];
 const LIST = `/events/${event}/guest-clubs`;
 const MINE = `/events/${event}/guest-clubs/mine`;
 const ROW = `/events/${event}/guest-clubs/${guestClub}`;
+// update reads the festival first (codex CLI catering v3, finding 1).
+const OWN_FEST = { [`GET /events/${event}`]: { id: event, club_id: club } };
 
 type Answer = unknown | ((request: any) => unknown);
 function fakeClient(answers: Record<string, Answer>, etag: string | null = null) {
@@ -65,55 +67,55 @@ const selfRow = {
 
 describe("update: with the caller's version or onto the current state (v2 § 3, § 11.13)", () => {
   test("a given version is sent as If-Match", async () => {
-    const { result, requests } = await run(GC, { operation: "update", event_id: event, guest_club_id: guestClub, version: "r5", changes: { attendee_count: 40 } }, { [`GET ${LIST}`]: [plannerRow], [`PATCH ${ROW}`]: plannerRow });
-    expect(requests.map((r) => r.method)).toEqual(["GET", "PATCH"]);
-    expect(requests[1]).toMatchObject({ method: "PATCH", path: ROW, if_match: "\"r5\"", body: { attendee_count: 40 } });
+    const { result, requests } = await run(GC, { operation: "update", event_id: event, guest_club_id: guestClub, version: "r5", changes: { attendee_count: 40 } }, { ...OWN_FEST, [`GET ${LIST}`]: [plannerRow], [`PATCH ${ROW}`]: plannerRow });
+    expect(requests.map((r) => r.method)).toEqual(["GET", "GET", "PATCH"]);
+    expect(requests[2]).toMatchObject({ method: "PATCH", path: ROW, if_match: "\"r5\"", body: { attendee_count: 40 } });
     expect(result).toMatchObject({ write_basis: "given_version", write_hint: "Auf die mitgegebene Fassung geschrieben." });
   });
 
   test("without a version the row is read first and its version sent; the answer says so", async () => {
     const { result, requests } = await run(GC, { operation: "update", event_id: event, guest_club_id: guestClub, changes: { attendee_count: 40 } }, {
-      [`GET ${LIST}`]: [{ ...plannerRow, id: otherClub, version: "x1" }, plannerRow],
+      ...OWN_FEST, [`GET ${LIST}`]: [{ ...plannerRow, id: otherClub, version: "x1" }, plannerRow],
       [`PATCH ${ROW}`]: { ...plannerRow, version: "r8" },
     });
-    expect(requests.map((r) => r.method)).toEqual(["GET", "PATCH"]);
-    expect(requests[1].if_match).toBe("\"r7\"");
-    expect(requests[1].body).toEqual({ attendee_count: 40 });
+    expect(requests.map((r) => r.method)).toEqual(["GET", "GET", "PATCH"]);
+    expect(requests[2].if_match).toBe("\"r7\"");
+    expect(requests[2].body).toEqual({ attendee_count: 40 });
     expect(result).toMatchObject({ version: "r8", write_basis: "current_state", write_hint: "Ohne mitgegebene Fassung auf den aktuellen Stand geschrieben." });
   });
 
   test("a service on v1 (no version in the row) gets no If-Match, and the answer says it is unprotected", async () => {
     const { result, requests } = await run(GC, { operation: "update", event_id: event, guest_club_id: guestClub, changes: { notes: "Bus 2" } }, {
-      [`GET ${LIST}`]: [{ ...plannerRow, version: undefined }],
+      ...OWN_FEST, [`GET ${LIST}`]: [{ ...plannerRow, version: undefined }],
       [`PATCH ${ROW}`]: plannerRow,
     });
-    expect(requests[1].if_match).toBeUndefined();
+    expect(requests[2].if_match).toBeUndefined();
     expect(result).toMatchObject({ write_basis: "unprotected" });
   });
 
   test("finding 3: a given version is refused while the service checks none (v1), nothing written", async () => {
     const input = K8_ACTION_SCHEMAS[GC].input.parse({ club_id: club, operation: "update", event_id: event, guest_club_id: guestClub, version: "r5", changes: { attendee_count: 40 } }) as Args[2];
-    const { client, requests } = fakeClient({ [`GET ${LIST}`]: [{ ...plannerRow, version: undefined }], [`PATCH ${ROW}`]: plannerRow });
+    const { client, requests } = fakeClient({ ...OWN_FEST, [`GET ${LIST}`]: [{ ...plannerRow, version: undefined }], [`PATCH ${ROW}`]: plannerRow });
     await expect(executeK8Operation(GC, "update", input, context, client)).rejects.toMatchObject({ code: "CONFLICT", detail: "festival_version_unsupported" });
-    expect(requests.map((r) => r.method)).toEqual(["GET"]);
+    expect(requests.map((r) => r.method)).toEqual(["GET", "GET"]);
   });
 
   test("finding 6: an upper-case id finds its row; a missing row stops the write", async () => {
     const { requests } = await run(GC, { operation: "update", event_id: event, guest_club_id: guestClub.toUpperCase(), changes: { notes: "x" } }, {
-      [`GET ${LIST}`]: [plannerRow],
+      ...OWN_FEST, [`GET ${LIST}`]: [plannerRow],
       [`PATCH ${ROW.replace(guestClub, guestClub.toUpperCase())}`]: plannerRow,
     });
-    expect(requests[1].if_match).toBe("\"r7\"");
+    expect(requests[2].if_match).toBe("\"r7\"");
     const input = K8_ACTION_SCHEMAS[GC].input.parse({ club_id: club, operation: "update", event_id: event, guest_club_id: guestClub, changes: { notes: "x" } }) as Args[2];
-    const { client, requests: none } = fakeClient({ [`GET ${LIST}`]: [{ ...plannerRow, id: otherClub }], [`PATCH ${ROW}`]: plannerRow });
+    const { client, requests: none } = fakeClient({ ...OWN_FEST, [`GET ${LIST}`]: [{ ...plannerRow, id: otherClub }], [`PATCH ${ROW}`]: plannerRow });
     await expect(executeK8Operation(GC, "update", input, context, client)).rejects.toMatchObject({ code: "NOT_FOUND", detail: "festival_guest_club_missing" });
-    expect(none.map((r) => r.method)).toEqual(["GET"]);
+    expect(none.map((r) => r.method)).toEqual(["GET", "GET"]);
   });
 
   test("a stale version ends in the conflict, written once and not retried", async () => {
     const conflict = createConnectorError({ code: "CONFLICT", message: "HTTP 412", detail: "Der Gastverein wurde inzwischen geändert", request_id: "synthetic", retryable: false });
     const input = K8_ACTION_SCHEMAS[GC].input.parse({ club_id: club, operation: "update", event_id: event, guest_club_id: guestClub, version: "r5", changes: { attendee_count: 40 } }) as Args[2];
-    const { client, requests } = fakeClient({ [`GET ${LIST}`]: [plannerRow], [`PATCH ${ROW}`]: () => { throw conflict; } });
+    const { client, requests } = fakeClient({ ...OWN_FEST, [`GET ${LIST}`]: [plannerRow], [`PATCH ${ROW}`]: () => { throw conflict; } });
     await expect(executeK8Operation(GC, "update", input, context, client)).rejects.toMatchObject({ code: "CONFLICT", detail: "Der Gastverein wurde inzwischen geändert" });
     expect(requests.filter((r) => r.method === "PATCH")).toHaveLength(1);
   });
