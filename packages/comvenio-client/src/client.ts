@@ -311,6 +311,13 @@ function upstreamError(
   if (status === 403 && body.required_scope) {
     return { code: "SCOPE_REQUIRED", retryable: false, required_scope: body.required_scope };
   }
+  // finance-service 503 recording_clock_behind (steuerprofil v2.9 § 6, § 7): the service refused
+  // before it wrote anything, because its clock lies before a recording the write builds on. A
+  // definite answer, not an outage: as UPSTREAM_UNAVAILABLE a write would be OUTCOME_UNKNOWN and
+  // keep its idempotency key held, although nothing ran. The caller repeats later.
+  if (status === 503 && body.detail !== null && body.detail.split(/[\s:(]/u)[0] === "recording_clock_behind") {
+    return { code: "CONFLICT", retryable: false };
+  }
   return errorForStatus(status);
 }
 
