@@ -110,6 +110,33 @@ describe("steuerprofil v2.9 § 7: recording_clock_behind (503, nothing written)"
     expect(error.code).toBe("UPSTREAM_UNAVAILABLE");
   });
 
+  test("a finance 503 whose own code is another one stays an outage, even if its message names the clock code (Gegenlesen 5c0dea61)", async () => {
+    for (const detail of [
+      { code: "UPSTREAM_UNAVAILABLE", message: "recording_clock_behind: upstream status unknown (UPSTREAM_UNAVAILABLE)" },
+      { code: "content_service_unavailable", message: "recording_clock_behind" },
+      "The service is down - recording_clock_behind may follow",
+      "recording_clock_behind_soon: not the clock rule",
+    ]) {
+      const client = createComvenioApiClient(
+        { gatewayBaseUrl: "https://api.comvenio.app" },
+        { fetch: async () => new Response(JSON.stringify({ detail }), { status: 503 }) },
+      );
+      const error = await failure(client.request({ method: "POST", service: "finance", path: `/entries/${entryId}/reverse`, context: context(), body: {} }));
+      expect(error.code, JSON.stringify(detail)).toBe("UPSTREAM_UNAVAILABLE");
+    }
+  });
+
+  test("the service's object form {code: recording_clock_behind} and the bare code are the clock rule too", async () => {
+    for (const detail of [{ code: "recording_clock_behind" }, "recording_clock_behind"]) {
+      const client = createComvenioApiClient(
+        { gatewayBaseUrl: "https://api.comvenio.app" },
+        { fetch: async () => new Response(JSON.stringify({ detail }), { status: 503 }) },
+      );
+      const error = await failure(client.request({ method: "POST", service: "finance", path: `/entries/${entryId}/reverse`, context: context(), body: {} }));
+      expect(error.code, JSON.stringify(detail)).toBe("CONFLICT");
+    }
+  });
+
   test("any other 503 stays an outage", async () => {
     const client = createComvenioApiClient(
       { gatewayBaseUrl: "https://api.comvenio.app" },
