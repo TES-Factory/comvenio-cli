@@ -76,6 +76,25 @@ describe("cai.homepage.01.preview — Design-Snapshot", () => {
     expect(calls[0]!.body).toEqual({ tabs, clear_existing: true, design_settings: design, ttl_hours: 24 } as never);
   });
 
+  test("jedes Feld wird für sich weitergegeben, null ebenso", async () => {
+    for (const [extra, body] of [
+      [{ design_settings: design }, { tabs, clear_existing: false, design_settings: design }],
+      [{ ttl_hours: 6 }, { tabs, clear_existing: false, ttl_hours: 6 }],
+      [{ design_settings: null, ttl_hours: null }, { tabs, clear_existing: false, design_settings: null, ttl_hours: null }],
+    ] as const) {
+      const calls: ComvenioApiRequest[] = [];
+      await fakeHomepage(calls).execute({ action_id: "cai.homepage.01.preview", input: { club_id: clubId, tabs, ...extra }, context, capability_snapshot: capabilitySnapshot });
+      expect(calls[0]!.body).toEqual(body as never);
+    }
+  });
+
+  test("cai.homepage.02.apply bleibt ohne Design-Snapshot: Veröffentlichen schreibt das Design nicht mit", () => {
+    const apply = K12_ACTION_SCHEMAS["cai.homepage.02.apply"].input;
+    expect(apply.safeParse({ club_id: clubId, tabs }).success).toBe(true);
+    expect(apply.safeParse({ club_id: clubId, tabs, design_settings: design }).success).toBe(false);
+    expect(apply.safeParse({ club_id: clubId, tabs, ttl_hours: 6 }).success).toBe(false);
+  });
+
   test("ohne Design bleibt der Aufruf wie bisher (nur tabs und clear_existing)", async () => {
     const calls: ComvenioApiRequest[] = [];
     await fakeHomepage(calls).execute({
