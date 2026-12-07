@@ -39,6 +39,9 @@ export const K14_FINANCE_ACTION_IDS = [
   // Contract steuerprofil v1 § 7: the tax profile of the club per year with the recalculation
   // of the VAT of its entries, and the year dependent tax values.
   "cai.finance.42.tax_profile", "cai.finance.43.tax_values",
+  // Contract steuerprofil v2.5 § H.2: the read-only D15 probe of the payment dates.
+  // 44 is held for cai.finance.44.tax_profile_v2 (steuerprofil v2).
+  "cai.finance.45.payment_date_probe",
 ] as const;
 
 export type K14ActionId = (typeof K14_FINANCE_ACTION_IDS)[number];

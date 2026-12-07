@@ -2,7 +2,7 @@
 id: finanzen
 kategorie: thema
 domaenen: [finance]
-stichwoerter: [finance, accounting, annual plan, budget position, entry, cents, tax profile, vat, tax values]
+stichwoerter: [finance, accounting, annual plan, budget position, entry, cents, tax profile, vat, tax values, payment day]
 ---
 
 # Club accounting
@@ -194,6 +194,32 @@ to the whole club; it is not offered in a sign-in for a department, and the CLI 
 small business rule comes less than five years after the waiver; the profile is stored anyway.
 Since 1 January 2025 the binding is in § 19 (3) sentence 3 UStG; for years up to 2024 it is in
 § 19 (2) UStG as in force until 31 December 2024.
+
+### Checking the payment day of reversals (probe)
+
+Besides its booking day an entry carries the day the money moved (payment day). A new reversal
+takes over the payment day of its entry. Older reversals still carry their own booking day. The
+probe shows what would change for them and changes nothing itself.
+
+1. Read the probe: `comvenio finance run payment-date-probe report --input '{"only_changed": true, "limit": 200}'`
+   (action: `cai.finance.45.payment_date_probe`, operation `report`). Every field is optional:
+   `money_account_id` or `plan_id` narrow it to one money account or one plan; `only_changed`
+   (default `true`) shows only pairs whose day would change, and always those whose entry is
+   missing; `limit` (1–500, default 200) and `after_reversal_entry_id` page through.
+2. For each pair of entry and reversal the answer names the old and the new day, the amount,
+   whether one of them is locked, the days on which the account's end-of-day balance would change
+   (`balance_days`), the cash reports touched with their effect (`TOTALS`, `OPENING`, `CLOSING`)
+   and the plans whose carry-over would change (`carry_over_plan_ids`). If the reversal's entry is
+   missing, `original_missing: true` stands with the reason (`NOT_FOUND` or `DELETED`); there is
+   no new day then.
+3. `sums` counts over all pairs of the selection, not only the page. If there are more pages,
+   `next_after_reversal_entry_id` holds the value of `after_reversal_entry_id` for the next one.
+
+The probe needs "manage finances"; "view finances" is not enough, because it reads every account
+and plan of the club. It belongs to the whole club: it is not offered in a sign-in for a
+department, and the CLI refuses `--department`. An unknown or foreign account or plan ends with
+`VALIDATION_FAILED` and the reason `payment_date_probe_filter_unknown`. More than 50,000 pairs in
+the selection end with `payment_date_probe_too_large`; then narrow it by account or plan.
 
 ### What this does not (yet) cover
 
@@ -586,6 +612,7 @@ Purpose: Der Arbeitsplatz des Kassiers für alles, was als Beleg hereinkommt: zu
 - `cai.finance.41.receipt_upload` — upload (change) · Scopes: `finance.write`, `files.import`, `files.write`
 - `cai.finance.42.tax_profile` — list, show, set, recalculate (read, change, change with confirmation) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.43.tax_values` — list (read) · Scopes: `club.read`
+- `cai.finance.45.payment_date_probe` — report (read) · Scopes: `finance.read`
 <!-- /gen:docs -->
 
 ## Errors
@@ -606,7 +633,9 @@ Purpose: Der Arbeitsplatz des Kassiers für alles, was als Beleg hereinkommt: zu
   `tax_profile_share_invalid` (a share only with `PARTIAL`, then 1–9999),
   `tax_profile_regime_input_tax` (small business or only exempt sales require `input_tax` `NONE`),
   `tax_profile_opt_out_invalid` (a waiver only with `REGULAR` and not after the year),
-  `tax_profile_vat_id_invalid` (the VAT id does not fit the pattern). More:
+  `tax_profile_vat_id_invalid` (the VAT id does not fit the pattern). For the payment day probe
+  the reason is `payment_date_probe_filter_unknown` (account or plan unknown or not of this club)
+  or `payment_date_probe_too_large` (more than 50,000 pairs; narrow it by account or plan). More:
   `comvenio help fehler VALIDATION_FAILED`.
 - `NOT_FOUND` — plan, position or entry are not known under the given identifier, or there is
   neither an own nor an earlier tax profile for the year (reason `tax_profile_missing`). More:
