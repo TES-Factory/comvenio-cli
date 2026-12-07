@@ -33,6 +33,11 @@ interface RouteSpec {
   versioned?: string;
   /** The answer is a CSV file, not JSON: returned as text without the UTF-8 BOM. */
   csv?: { filename: string | ((input: JsonObject) => string); html?: (input: JsonObject) => boolean };
+  /**
+   * A 409 whose coded object is an answer for the caller (scope_changed with its preview):
+   * returns what the caller gets, or undefined to keep the refusal.
+   */
+  on_conflict?: (detail: JsonValue, input: JsonObject) => JsonValue | undefined;
 }
 
 function record(value: JsonValue): JsonObject {
@@ -766,10 +771,64 @@ const shoppingReceipt = (dryRun: boolean) => (value: JsonValue, input: JsonObjec
   }
   return { ...record(redactEventPlanValue(value)), unresolved: unresolvedOf(answer.unresolved) };
 };
+/** "all" or 1 to 100 meal ids, as the service stores a scope; anything else is no scope. */
+function scopeOf(value: JsonValue | undefined): JsonValue | null {
+  if (value === "all") return "all";
+  if (!Array.isArray(value) || value.length === 0 || value.length > 100) return null;
+  return value.every((id) => typeof id === "string" && UUID_KEY.test(id)) ? value.map((id) => String(id).toLowerCase()) : null;
+}
+const count = (value: JsonValue | undefined): JsonValue[] => (Number.isSafeInteger(value) && Number(value) >= 0 ? [value as number] : []);
+/** The changes of a preview: the counts and the kept dishes with their portions, nothing else. */
+function changesOf(value: JsonValue | undefined): JsonObject {
+  const changes = asObject(value ?? null);
+  const out: JsonObject = {};
+  for (const name of ["added", "updated", "removed", "kept_purchased", "kept_manual"]) {
+    const [number] = count(changes[name]);
+    if (number !== undefined) out[name] = number;
+  }
+  if (Array.isArray(changes.kept_unresolved)) {
+    out.kept_unresolved = changes.kept_unresolved.map(asObject).flatMap((entry) =>
+      typeof entry.menu_item_id === "string" && UUID_KEY.test(entry.menu_item_id) && Number.isSafeInteger(entry.portions)
+        ? [{ menu_item_id: entry.menu_item_id, portions: entry.portions as number }] : []);
+  }
+  return out;
+}
+const SCOPE_NEXT_STEP = "Die Einkaufsliste wurde für einen anderen Umfang berechnet (stored_scope). preview zeigt die Änderungen, "
+  + "wenn der Umfang ersetzt wird; ersetzen mit shopping_generate und replace_scope: true.";
+/**
+ * § 12.14: a dry run on another scope than the stored list's answers 409 scope_changed with the
+ * stored scope and the preview of the new scope (G2, DEV-Gegenprobe Stufe B). The caller gets
+ * both, reviewed like a receipt: the preview must be a dry run for the asked scope and buffer.
+ */
+function shoppingScopeChanged(detail: JsonValue, input: JsonObject): JsonValue | undefined {
+  const info = asObject(detail);
+  const preview = asObject(info.preview ?? null);
+  const scope = shoppingScope(input);
+  const stored = scopeOf(info.stored_scope);
+  const buffer = typeof input.buffer_percent === "number" ? input.buffer_percent : 0;
+  if (info.code !== "scope_changed" || stored === null || preview.dry_run !== true || !sameScope(preview.scope, scope)
+    || Math.abs(Number(preview.buffer_percent) - buffer) >= 0.005) return undefined;
+  const list = typeof preview.shopping_list_id === "string" && UUID_KEY.test(preview.shopping_list_id) ? preview.shopping_list_id : null;
+  return {
+    scope_changed: true,
+    stored_scope: stored,
+    scope,
+    dry_run: true,
+    preview: {
+      shopping_list_id: list,
+      scope,
+      buffer_percent: typeof preview.buffer_percent === "string" || typeof preview.buffer_percent === "number" ? preview.buffer_percent : null,
+      unresolved: unresolvedOf(preview.unresolved),
+      changes: changesOf(preview.changes),
+    },
+    next_step: SCOPE_NEXT_STEP,
+  };
+}
 // § 12.14: the dry run computes the changes without writing; scope_changed (409) says the list was
-// computed for another scope (replace_scope: true shows and replaces it).
+// computed for another scope: the preview passes the stored scope and the changes on, the
+// generation stays a refusal (nothing was written; replace_scope: true replaces the scope).
 simple(meals, "shopping_preview", "POST", by("/events/", "event_id", "/meals/shopping-list"), {
-  prepare: festivalOfClub, body: shoppingBody(true), response: shoppingReceipt(true),
+  prepare: festivalOfClub, body: shoppingBody(true), response: shoppingReceipt(true), on_conflict: shoppingScopeChanged,
 });
 // § 13.11: a repeat with the same request_id within 24 hours gets the first call's result.
 simple(meals, "shopping_generate", "POST", by("/events/", "event_id", "/meals/shopping-list"), {
@@ -963,6 +1022,7 @@ export async function executeK8Operation(
   let result: JsonValue;
   let etag: string | null = null;
   const ifMatch = spec.if_match?.(input);
+  let conflict: JsonValue | undefined;
   try {
     result = await client.request({
       method: spec.method,
@@ -974,8 +1034,13 @@ export async function executeK8Operation(
       ...(ifMatch !== undefined ? { if_match: ifMatch } : {}),
       ...(spec.create_only?.(input) ? { create_only: true as const } : {}),
       ...(spec.versioned ? { on_etag: (value: string | null) => { etag = value; } } : {}),
+      ...(spec.on_conflict ? { on_error_detail: (status: number, detail: JsonValue) => { if (status === 409) conflict = detail; } } : {}),
     });
   } catch (error) {
+    if (spec.on_conflict && conflict !== undefined && isConnectorError(error) && error.code === "CONFLICT") {
+      const answer = spec.on_conflict(conflict, input);
+      if (answer !== undefined) return answer;
+    }
     if (spec.empty_on && isConnectorError(error) && error.code === "NOT_FOUND" && error.detail && spec.empty_on.includes(error.detail)) return null;
     throw error;
   }
