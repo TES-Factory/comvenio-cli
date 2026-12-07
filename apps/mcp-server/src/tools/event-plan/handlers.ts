@@ -647,12 +647,21 @@ const mealReportBody = (i: JsonObject): JsonValue => ({
   ...(i.allergen_versions_seen !== undefined ? { allergen_versions_seen: i.allergen_versions_seen } : {}),
 });
 
+// G3: a price read as text ("12.50") goes back as the number the service also accepts.
+function mealWithNumericPrices(meal: any): any {
+  if (!meal || !Array.isArray(meal.options)) return meal;
+  return {
+    ...meal,
+    options: meal.options.map((option: any) => (typeof option?.price_display === "string" ? { ...option, price_display: Number(option.price_display) } : option)),
+  };
+}
+
 simple(meals, "get", "GET", by("/events/", "event_id", "/meals"), { prepare: festivalOfClub });
 // Replaces the whole catalogue with the version read (If-Match is mandatory, § 2); a dish with
 // orders cannot be removed or renamed (409 of the service, § 10.12).
 simple(meals, "set", "PUT", by("/events/", "event_id", "/meals"), {
   prepare: checked(strongVersion, festivalOfClub),
-  body: (i) => ({ meals: i.meals ?? [] }),
+  body: (i) => ({ meals: (Array.isArray(i.meals) ? i.meals : []).map(mealWithNumericPrices) }),
   if_match: ifMatchGiven,
 });
 simple(meals, "orders", "GET", by("/events/", "event_id", "/meals/orders"), { prepare: festivalOfClub });

@@ -222,6 +222,20 @@ describe("meals: the catalogue (catering v1 § 2, § 10.12, § 10.18)", () => {
     expect(parse(ME, { operation: "set", event_id: fest, version: "m3", meals: [{ ...base, options: [] }] }).success).toBe(false);
   });
 
+  // G3 (DEV cross-check stage B): get returns price_display as a decimal string ("12.50"); a meal
+  // read and given back unchanged must pass set. The service takes a Decimal either way.
+  test("set takes back the price text that get returned", async () => {
+    const base = { day_event_id: day, name: "Mittagessen" };
+    expect(parse(ME, { operation: "set", event_id: fest, version: "m3", meals: [{ ...base, options: [{ name: "Braten", kind: "regular", price_display: "12.50" }] }] }).success).toBe(true);
+    expect(parse(ME, { operation: "set", event_id: fest, version: "m3", meals: [{ ...base, options: [{ name: "Braten", kind: "regular", price_display: "12.555" }] }] }).success).toBe(false);
+    expect(parse(ME, { operation: "set", event_id: fest, version: "m3", meals: [{ ...base, options: [{ name: "Braten", kind: "regular", price_display: "zwölf" }] }] }).success).toBe(false);
+    expect(parse(ME, { operation: "set", event_id: fest, version: "m3", meals: [{ ...base, options: [{ name: "Braten", kind: "regular", price_display: "-1" }] }] }).success).toBe(false);
+    const { requests } = await run(ME, { operation: "set", event_id: fest, version: "\"m3\"", meals: [{ ...base, options: [{ name: "Schweinebraten", kind: "regular", price_display: "12.50" }] }] }, {
+      [`GET ${FEST}`]: { id: fest, club_id: club }, [`PUT ${FEST}/meals`]: mealsAnswer,
+    });
+    expect(requests[1].body.meals[0].options[0].price_display).toBe(12.5);
+  });
+
   test("export sends the audience and returns the list as text without BOM", async () => {
     const { result, requests } = await run(ME, { operation: "export", event_id: fest, meal_id: meal, audience: "serving" }, ownFest);
     expect(requests[1]).toMatchObject({ method: "GET", path: `${FEST}/meals/${meal}/export`, query: { audience: "serving" } });
