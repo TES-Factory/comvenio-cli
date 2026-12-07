@@ -23,8 +23,10 @@ interface RouteSpec {
   empty_on?: readonly string[];
   /** Reads what the request needs before it is sent (fields are added to the input). */
   prepare?: (input: JsonObject, client: ComvenioApiClient, context: RequestContext) => Promise<JsonObject>;
-  /** Sends the read version as If-Match (optimistic locking of the festival parade). */
-  if_match?: (input: JsonObject) => string;
+  /** Sends the read version as If-Match (optimistic locking); undefined sends none. */
+  if_match?: (input: JsonObject) => string | undefined;
+  /** Sends If-None-Match: * when it answers true (create only, festival profile). */
+  create_only?: (input: JsonObject) => boolean;
   /** Wraps the answer as { [key]: answer, version: ETag } so a later write can send it back. */
   versioned?: string;
   /** The answer is a CSV file, not JSON: returned as text without the UTF-8 BOM. */
@@ -34,6 +36,10 @@ interface RouteSpec {
 function record(value: JsonValue): JsonObject {
   if (value === null || Array.isArray(value) || typeof value !== "object") throw new Error("Die validierte K8-Eingabe ist kein Objekt.");
   return value;
+}
+
+function asObject(value: JsonValue): JsonObject {
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
 }
 
 function object(input: JsonObject, key: string): JsonObject {
@@ -72,6 +78,23 @@ export function oneYearLater(iso: string): string {
   next.setUTCFullYear(date.getUTCFullYear() + 1);
   if (next.getUTCMonth() !== date.getUTCMonth()) next.setUTCDate(0);
   return next.toISOString();
+}
+
+/** A version as the caller sees it: without W/ and quotes (simulation 2026-12-07, S5). */
+export function plainVersion(etag: string | null): string | null {
+  if (etag === null) return null;
+  const value = etag.trim().replace(/^W\//u, "").replace(/^"(.*)"$/u, "$1");
+  return value === "" ? null : value;
+}
+
+/** The If-Match value: quoted exactly once, whether the caller sends it raw or quoted. */
+export function quotedVersion(version: string): string {
+  return `"${plainVersion(version) ?? ""}"`;
+}
+
+function optionalString(input: JsonObject, key: string): string | undefined {
+  const value = input[key];
+  return typeof value === "string" && value !== "" ? value : undefined;
 }
 
 const key = (actionId: K8ActionId, operation: string) => `${actionId}:${operation}`;
@@ -344,17 +367,84 @@ const guestClub = "cai.event.29.guest_club_list_invite_resend_update_cancel_resp
 const guestClubPath = (suffix = ""): PathBuilder => (i) =>
   `/events/${encodeURIComponent(string(i, "event_id"))}/guest-clubs/${encodeURIComponent(string(i, "guest_club_id"))}${suffix}`;
 simple(guestClub, "list", "GET", by("/events/", "event_id", "/guest-clubs"));
+// The rows of the selected club only (event-festival-guest-clubs v2 § 2). The club is the one
+// of the sign-in, so a person who manages two invited clubs sees one at a time.
+simple(guestClub, "mine", "GET", by("/events/", "event_id", "/guest-clubs/mine"), { query: (i) => ({ club_id: string(i, "club_id") }) });
 simple(guestClub, "invite", "POST", by("/events/", "event_id", "/guest-clubs"), { body: nested("guest_club") });
 simple(guestClub, "resend", "POST", guestClubPath("/resend"));
-simple(guestClub, "update", "PATCH", guestClubPath(), { body: nested("changes") });
+// v2 § 3, § 11.13: with the caller's version the write is bound to it; without one the action
+// reads the row first and writes onto the current state, and says so (write_basis).
+simple(guestClub, "update", "PATCH", guestClubPath(), {
+  prepare: async (input, client, context) => {
+    if (optionalString(input, "version")) return input;
+    const rows = await client.request<JsonValue>({ method: "GET", service: "event", path: `/events/${encodeURIComponent(string(input, "event_id"))}/guest-clubs`, context });
+    const row = Array.isArray(rows) ? rows.map(asObject).find((item) => item.id === input.guest_club_id) : undefined;
+    const version = row ? optionalString(row, "version") : undefined;
+    return { ...input, ...(version ? { read_version: version } : {}) };
+  },
+  body: nested("changes"),
+  if_match: (i) => {
+    const version = optionalString(i, "version") ?? optionalString(i, "read_version");
+    return version ? quotedVersion(version) : undefined;
+  },
+  response: (value, input) => {
+    const given = optionalString(input, "version") !== undefined;
+    return {
+      ...record(redactEventPlanValue(value)),
+      write_basis: given ? "given_version" : "current_state",
+      write_hint: given ? "Auf die mitgegebene Fassung geschrieben." : "Ohne mitgegebene Fassung auf den aktuellen Stand geschrieben.",
+    };
+  },
+});
 simple(guestClub, "cancel", "DELETE", guestClubPath(), { deleted_id: "guest_club_id" });
-simple(guestClub, "respond", "POST", guestClubPath("/respond"), { body: nested("response") });
+// v2 § 4.2, § 11.7, § 12.2: the action reads the guest club's own row (mine) for the row version
+// and the text versions shown to the guest. contact_informed comes only from the caller, inside
+// response (the schema refuses a contact without it); it is never derived from a read.
+simple(guestClub, "respond", "POST", guestClubPath("/respond"), {
+  prepare: async (input, client, context) => {
+    const rows = await client.request<JsonValue>({
+      method: "GET", service: "event", context,
+      path: `/events/${encodeURIComponent(string(input, "event_id"))}/guest-clubs/mine`,
+      query: { club_id: string(input, "club_id") },
+    });
+    const row = Array.isArray(rows) ? rows.map(asObject).find((item) => item.id === input.guest_club_id) : undefined;
+    // Bound to the selected club (v2 § 2): a row of another club the person also manages is not
+    // answered under this club. A service on v1 ignores club_id and has no invited_club_id.
+    if (!row || (typeof row.invited_club_id === "string" && row.invited_club_id !== input.club_id)) {
+      throw createConnectorError({ code: "NOT_FOUND", message: "Diese Einladung gehört nicht zum gewählten Verein.", request_id: context.request_id, retryable: false });
+    }
+    const notice = row && row.privacy_notice !== null && typeof row.privacy_notice === "object" && !Array.isArray(row.privacy_notice)
+      ? optionalString(row.privacy_notice, "text_version") : undefined;
+    const version = optionalString(row, "version");
+    const consentVersion = optionalString(row, "consent_text_version");
+    return {
+      ...input,
+      ...(version ? { read_version: version } : {}),
+      ...(notice ? { read_privacy_notice_version: notice } : {}),
+      ...(consentVersion ? { read_consent_text_version: consentVersion } : {}),
+    };
+  },
+  body: (input) => {
+    const response = object(input, "response");
+    const consent = response.public_consent === true ? optionalString(input, "read_consent_text_version") : undefined;
+    const notice = optionalString(input, "read_privacy_notice_version");
+    return {
+      ...response,
+      ...(notice ? { privacy_notice_version: notice } : {}),
+      ...(consent ? { consent_text_version: consent } : {}),
+    };
+  },
+  if_match: (i) => {
+    const version = optionalString(i, "version") ?? optionalString(i, "read_version");
+    return version ? quotedVersion(version) : undefined;
+  },
+});
 
 const parade = "cai.event.30.parade_get_set_export" as const;
 simple(parade, "get", "GET", by("/events/", "event_id", "/parade"), { versioned: "groups" });
 simple(parade, "set", "PUT", by("/events/", "event_id", "/parade"), {
   body: (i) => ({ groups: i.groups! }),
-  if_match: (i) => string(i, "version"),
+  if_match: (i) => quotedVersion(string(i, "version")),
   versioned: "groups",
 });
 // Only the announcer list: the list of the festival lead carries contact names and phone numbers.
@@ -366,7 +456,19 @@ simple(parade, "export", "GET", by("/events/", "event_id", "/parade/export"), {
 const festival = "cai.event.31.festival_kinds_profile_template_apply" as const;
 simple(festival, "kinds", "GET", fixed("/festival-kinds"));
 // A festival without a profile yet answers null, not NOT_FOUND.
-simple(festival, "profile", "GET", by("/events/", "event_id", "/festival-profile"), { empty_on: ["Noch kein Festprofil"] });
+// The version comes along so profile_set can send it back (S7).
+simple(festival, "profile", "GET", by("/events/", "event_id", "/festival-profile"), { empty_on: ["Noch kein Festprofil"], versioned: "profile" });
+// S7, contract event-festival-public-sections v1 § 9.1: with the read version If-Match, without one
+// the write may only create (If-None-Match: *). Replaces the whole profile; it is public.
+simple(festival, "profile_set", "PUT", by("/events/", "event_id", "/festival-profile"), {
+  body: (i) => object(i, "profile"),
+  if_match: (i) => {
+    const version = optionalString(i, "version");
+    return version ? quotedVersion(version) : undefined;
+  },
+  create_only: (i) => optionalString(i, "version") === undefined,
+  versioned: "profile",
+});
 const SKIP_CODES = new Set(["NOT_MULTI_DAY", "EXISTS", "NO_MATCHING_DAY", "TASK_SERVICE_UNAVAILABLE"]);
 simple(festival, "template_apply", "POST", by("/events/", "event_id", "/festival-template/apply"), {
   body: direct(["operation", "club_id", "confirmation", "event_id"]),
@@ -434,6 +536,7 @@ export async function executeK8Operation(
   if (spec.csv) return downloadCsv(spec, input, context, client);
   let result: JsonValue;
   let etag: string | null = null;
+  const ifMatch = spec.if_match?.(input);
   try {
     result = await client.request({
       method: spec.method,
@@ -442,7 +545,8 @@ export async function executeK8Operation(
       context,
       ...(spec.query ? { query: spec.query(input) } : {}),
       ...(spec.body ? { body: spec.body(input) } : {}),
-      ...(spec.if_match ? { if_match: spec.if_match(input) } : {}),
+      ...(ifMatch !== undefined ? { if_match: ifMatch } : {}),
+      ...(spec.create_only?.(input) ? { create_only: true as const } : {}),
       ...(spec.versioned ? { on_etag: (value: string | null) => { etag = value; } } : {}),
     });
   } catch (error) {
@@ -450,7 +554,7 @@ export async function executeK8Operation(
     throw error;
   }
   if (spec.deleted_id) return { deleted: true, id: string(input, spec.deleted_id) };
-  if (spec.versioned) return { [spec.versioned]: redactEventPlanValue(result), version: etag };
+  if (spec.versioned) return { [spec.versioned]: redactEventPlanValue(result), version: plainVersion(etag) };
   return spec.response ? spec.response(result, input, context) : redactEventPlanValue(result);
 }
 

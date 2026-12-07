@@ -17,11 +17,13 @@ const PA = "cai.event.30.parade_get_set_export" as const;
 const FE = "cai.event.31.festival_kinds_profile_template_apply" as const;
 const context = { club_id: club, request_id: "synthetic" } as Args[3];
 
-function fakeClient(answer: unknown, etag: string | null = null) {
+// reads: answers of the preflight reads by path (GET guest-clubs, GET guest-clubs/mine).
+function fakeClient(answer: unknown, etag: string | null = null, reads: Record<string, unknown> = {}) {
   const requests: any[] = [];
   const client = {
     request: async (r: any) => {
       requests.push(r);
+      if (r.method === "GET" && r.path in reads) return reads[r.path];
       r.on_etag?.(etag);
       return answer;
     },
@@ -33,13 +35,14 @@ function fakeClient(answer: unknown, etag: string | null = null) {
   return { client, requests };
 }
 
-async function run(action: typeof GC | typeof PA | typeof FE, raw: Record<string, unknown>, answer: unknown = {}, etag: string | null = null) {
+async function run(action: typeof GC | typeof PA | typeof FE, raw: Record<string, unknown>, answer: unknown = {}, etag: string | null = null, reads: Record<string, unknown> = {}) {
   const input = K8_ACTION_SCHEMAS[action].input.parse({ club_id: club, ...raw }) as Args[2];
-  const { client, requests } = fakeClient(answer, etag);
+  const { client, requests } = fakeClient(answer, etag, reads);
   const result = await executeK8Operation(action, raw.operation as string, input, context, client);
   return { result, requests };
 }
 
+const MINE = { [`/events/${event}/guest-clubs/mine`]: [{ id: guestClub, event_id: event, status: "pending", club_name: "TSV Beispiel" }] };
 const cases: Array<[typeof GC | typeof PA | typeof FE, string, Record<string, unknown>, string, string, string]> = [
   [GC, "list", { event_id: event }, "GET", `/events/${event}/guest-clubs`, "read"],
   [GC, "invite", { event_id: event, guest_club: { invited_club_id: club, response_deadline: "2027-05-01T12:00:00+02:00" } }, "POST", `/events/${event}/guest-clubs`, "critical_write"],
@@ -47,21 +50,24 @@ const cases: Array<[typeof GC | typeof PA | typeof FE, string, Record<string, un
   [GC, "update", { event_id: event, guest_club_id: guestClub, changes: { attendee_count: 40 } }, "PATCH", `/events/${event}/guest-clubs/${guestClub}`, "reversible_write"],
   [GC, "cancel", { event_id: event, guest_club_id: guestClub }, "DELETE", `/events/${event}/guest-clubs/${guestClub}`, "critical_write"],
   [GC, "respond", { event_id: event, guest_club_id: guestClub, response: { accept: true, attendee_count: 25 } }, "POST", `/events/${event}/guest-clubs/${guestClub}/respond`, "reversible_write"],
+  [GC, "mine", { event_id: event }, "GET", `/events/${event}/guest-clubs/mine`, "read"],
   [PA, "get", { event_id: event }, "GET", `/events/${event}/parade`, "read"],
   [PA, "set", { event_id: event, version: "\"abc\"", groups: [] }, "PUT", `/events/${event}/parade`, "critical_write"],
   [FE, "kinds", {}, "GET", "/festival-kinds", "read"],
   [FE, "profile", { event_id: event }, "GET", `/events/${event}/festival-profile`, "read"],
+  [FE, "profile_set", { event_id: event, profile: { festival_kind: "founding_anniversary" } }, "PUT", `/events/${event}/festival-profile`, "critical_write"],
   [FE, "template_apply", { event_id: event, kind: "flag_consecration" }, "POST", `/events/${event}/festival-template/apply`, "critical_write"],
 ];
 
 describe("festival actions follow the contracts", () => {
   for (const [action, operation, raw, method, path, risk] of cases) {
     test(`${action.split(".").slice(0, 3).join(".")} ${operation}: ${method} ${path.replace(event, "{event_id}")}`, async () => {
-      const { requests } = await run(action, { operation, ...raw });
-      expect(requests[0]).toMatchObject({ method, service: "event", path });
+      const { requests } = await run(action, { operation, ...raw }, {}, null, MINE);
+      // The write is the last request; update and respond may read first (v2 § 3, § 11.7).
+      expect(requests.at(-1)).toMatchObject({ method, service: "event", path });
       const definition = K8_ACTION_DEFINITIONS[action].operations[operation]!;
       expect(definition.risk_class).toBe(risk as never);
-      expect(definition.backend_routes[0]!.method).toBe(method as never);
+      expect(definition.backend_routes.at(-1)!.method).toBe(method as never);
       expect(definition.execution_gate).toBe(risk === "critical_write" ? "event_confirmation" : risk === "read" ? "inline" : "write_safety");
       expect(definition.required_scopes).toEqual(risk === "read" ? ["event.read"] : ["event.write"]);
     });
@@ -115,14 +121,22 @@ describe("festival actions follow the contracts", () => {
 describe("parade with optimistic locking", () => {
   test("get returns the groups with the version of the ETag", async () => {
     const { result } = await run(PA, { operation: "get", event_id: event }, [{ id: guestClub, position: 1, kind: "band", name: "Musikkapelle" }], "\"v1\"");
-    expect(result).toEqual({ groups: [{ id: guestClub, position: 1, kind: "band", name: "Musikkapelle" }], version: "\"v1\"" });
+    // S5 (simulation 2026-12-07): the version is given out without quotes.
+    expect(result).toEqual({ groups: [{ id: guestClub, position: 1, kind: "band", name: "Musikkapelle" }], version: "v1" });
   });
 
   test("set sends the read version as If-Match and returns the new one", async () => {
     const groups = [{ position: 1, kind: "guest_club", guest_club_id: guestClub }, { position: 2, kind: "band", name: "Blaskapelle" }];
     const { result, requests } = await run(PA, { operation: "set", event_id: event, version: "\"v1\"", groups }, [], "\"v2\"");
     expect(requests[0]).toMatchObject({ method: "PUT", if_match: "\"v1\"", body: { groups } });
-    expect(result).toEqual({ groups: [], version: "\"v2\"" });
+    expect(result).toEqual({ groups: [], version: "v2" });
+  });
+
+  test("If-Match is quoted exactly once, whether the version comes raw, quoted or weak", async () => {
+    for (const version of ["v1", "\"v1\"", "W/\"v1\"", " v1 "]) {
+      const { requests } = await run(PA, { operation: "set", event_id: event, version, groups: [] }, [], "\"v2\"");
+      expect(requests[0].if_match).toBe("\"v1\"");
+    }
   });
 
   test("set without version is refused before any request", () => {

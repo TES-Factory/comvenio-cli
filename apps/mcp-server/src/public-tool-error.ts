@@ -426,6 +426,50 @@ const MEETING_SENTENCES: ReadonlySet<string> = new Set([
   "Für diese Abstimmung sind schon Handzeichen als Zahl erfasst; Stimmen mit Namen gehen dann nicht mehr.",
 ]);
 
+// Fixed sentences of the event-service festival routes (contracts event-festival-guest-clubs
+// v1/v2, event-festival-public-sections v1): each names a rule of the festival or a stale
+// version, never a person, a contact or an object of another club. Passed only when the
+// reason is exactly one of them (simulation 2026-12-07, S4). Left out on purpose: sentences
+// with a club name ("<name> hat abgesagt") and "Diesen Verein gibt es nicht" (would tell
+// whether a foreign club id exists).
+const FESTIVAL_SENTENCES: ReadonlySet<string> = new Set([
+  "Gastvereine gehören zum Fest, nicht zum Festtag",
+  "Diese Einladung gilt nicht mehr",
+  "Die Rückmeldefrist ist vorbei – bitte direkt beim Gastgeber melden",
+  "Es gibt schon einen Patenverein",
+  "Private Veranstaltungen können keine Vereine einladen",
+  "Die Einladung gehört nicht zu diesem Fest",
+  "Ein Verein kann sich nicht selbst einladen",
+  "Bitte zuerst eine Rückmeldefrist festlegen",
+  "Dieser Verein ist schon eingeladen",
+  "Comvenio-Vereine sehen die Einladung im Club-Hub",
+  "Der Tischgast gehört nicht zu diesem Fest",
+  "Die Freigabe ist nach 90 Tagen ohnehin beendet",
+  "Bitte die gelesene Fassung mitschicken (If-Match)",
+  "Jemand hat die Liste inzwischen geändert – bitte neu laden",
+  "Jede Zugnummer darf nur einmal vorkommen",
+  "Ein Gastverein kann nur einmal im Zug stehen",
+  "Unbekannte Gruppe in der Aufstellung",
+  "Der Gastverein gehört nicht zu diesem Fest",
+  "Nur Mitglieder des ausrichtenden Vereins",
+  "Unbekannte Festrolle",
+  "Das Festprofil gehört zum Fest, nicht zum Festtag",
+  "Das Festprofil wurde gerade angelegt – bitte neu laden",
+  "Neues Festprofil bitte mit If-None-Match: * anlegen",
+  "Jemand hat das Festprofil inzwischen geändert – bitte neu laden",
+  "Der Festtag gehört nicht zu diesem Fest",
+  "Die Festart wird gerade angewandt – bitte kurz warten",
+  "Unbekannte Festart",
+  "Bitte zuerst den Festbeginn festlegen",
+  // event-festival-guest-clubs v2 (§ 3, § 4.2, § 11.3)
+  "Bitte die aktuelle Fassung mitsenden",
+  "Der Gastverein wurde inzwischen geändert",
+  "Der Datenschutzhinweis wurde geändert – bitte die Seite neu laden",
+  "Der Freigabetext wurde geändert – bitte erneut bestätigen",
+  "Bitte zuerst Anschrift und E-Mail des Vereins in den Vereinsangaben ergänzen",
+  "Der Gastgeber hat seine Kontaktangaben noch nicht vollständig hinterlegt",
+]);
+
 function turnierDetail(detail: string): string | null {
   const match = /^([a-z][a-z0-9_]{2,63})(?: \((.*)\))?$/u.exec(detail);
   const sentence = match ? V2_SENTENCES[match[1]!] : undefined;
@@ -499,7 +543,7 @@ function reviewedTabs(rest: string, cut: boolean): string | null {
  * first word; it ends at a space or '(', for the version conflicts also at ':'.
  */
 function publicDetail(detail: string): string | null {
-  if (MEETING_SENTENCES.has(detail)) return detail;
+  if (MEETING_SENTENCES.has(detail) || FESTIVAL_SENTENCES.has(detail)) return detail;
   const tournament = tournamentDetail(detail);
   if (tournament !== null) return tournament;
   const word = detail.split(/[\s(]/u)[0] ?? "";

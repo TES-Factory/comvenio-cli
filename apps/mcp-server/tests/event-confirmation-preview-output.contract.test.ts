@@ -1,0 +1,58 @@
+// Simulation 2026-12-07 finding S3: the confirmed festival operations (guest-club invite,
+// resend and cancel, parade set, template apply) failed already at the preview with
+// UPSTREAM_UNAVAILABLE "Der Fachservice hat keine freigegebene Event-/Plan-Antwort geliefert."
+// Cause: K8ToolSet.execute checks every result, also the preview block of
+// EventConfirmationPolicy, against the published output schema of the action
+// (tool-sets.ts). The typed outputs of cai.event.29/30/31 knew no preview block, so the
+// check failed before any write. This test builds the real preview of every operation with
+// execution_gate "event_confirmation" and checks it against the published output schema.
+import { describe, expect, test } from "bun:test";
+
+import { K8_ACTION_DEFINITIONS } from "../src/tools/event-plan/definitions.ts";
+import { EventConfirmationPolicy } from "../src/tools/event-plan/preview-confirmation.ts";
+import { buildEventPreview } from "../src/tools/event-plan/preview.ts";
+import { K8_ACTION_SCHEMAS } from "../src/tools/event-plan/schemas.ts";
+
+const club = "11111111-1111-4111-8111-111111111111";
+const event = "22222222-2222-4222-8222-222222222222";
+const context = { club_id: club, subject_id: "44444444-4444-4444-8444-444444444444", request_id: "synthetic" } as any;
+const client = {
+  request: async () => ({ id: event, title: "FEST-SIM Gründungsfest", status: "planned", visibility_scope: "public", start_time: "2027-06-12T18:00:00+02:00", end_time: null }),
+} as any;
+
+const confirmed = Object.values(K8_ACTION_DEFINITIONS).flatMap((definition) =>
+  Object.values(definition.operations)
+    .filter((operation) => operation.execution_gate === "event_confirmation")
+    .map((operation) => [definition, operation] as const));
+
+describe("the preview of every confirmed event operation fits its published output", () => {
+  test("there are confirmed festival operations to check", () => {
+    const names = confirmed.map(([definition, operation]) => `${definition.action_id}:${operation.operation}`);
+    for (const name of [
+      "cai.event.29.guest_club_list_invite_resend_update_cancel_respond:invite",
+      "cai.event.29.guest_club_list_invite_resend_update_cancel_respond:resend",
+      "cai.event.29.guest_club_list_invite_resend_update_cancel_respond:cancel",
+      "cai.event.30.parade_get_set_export:set",
+      "cai.event.31.festival_kinds_profile_template_apply:template_apply",
+    ]) expect(names).toContain(name);
+  });
+
+  for (const [definition, operation] of confirmed) {
+    test(`${definition.action_id} ${operation.operation}`, async () => {
+      const input = { club_id: club, operation: operation.operation, event_id: event };
+      const preview = await buildEventPreview(definition, operation, input, context, client);
+      let wrote = false;
+      const result = await new EventConfirmationPolicy().confirmOrPreview(
+        { mutation: { definition, operation, input, context, capability_snapshot: {} as any }, ...preview, confirmation: null },
+        async () => { wrote = true; return {}; },
+      );
+      expect(wrote).toBe(false);
+      expect((result as any).confirmation_required).toBe(true);
+      const parsed = K8_ACTION_SCHEMAS[definition.action_id].output.safeParse(result);
+      expect(parsed.success).toBe(true);
+      // The block reaches the caller whole: preview_id and token are what `action confirm` needs.
+      expect((parsed.data as any).preview.preview_id).toBe((result as any).preview.preview_id);
+      expect((parsed.data as any).preview.confirmation_token).toBe((result as any).preview.confirmation_token);
+    });
+  }
+});
