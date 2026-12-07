@@ -60,8 +60,9 @@ A missing permission is reported as `403`.
 1. Create a menu: `comvenio action call cai.menu.01.create --input '{"menu":{"name":"Grillbude – Dorfabend","category":"Fest"}}'`.
 2. Create a recipe once, or instantiate it from a template, then reference it on as many menus as you like: `comvenio action call cai.menu.04.add_item --input '{"menu_id":"<menu-id>","item":{"recipe_id":"<recipe-id>","name":"Helles Bier","selling_price":4.50}}'`. Name and price can be overridden per menu; the recipe (including its allergens) stays the single source of truth.
 3. Change an existing item via its item ID instead of creating a new one: `comvenio action call cai.menu.05.update_item --input '{"item_id":"<menu-item-id>","changes":{"name":"…","price_options":[…]}}'`. This preserves the item's identity and creates neither a second item nor a new recipe.
-4. A product with several package sizes (e.g. glass/bottle) stays one item with several `price_options`, not a second item.
-5. Do not create a new recipe for the same dish for every menu — that produces duplicates.
+4. Attach a recipe to an existing item afterwards (e.g. for allergens and the festival demand): `comvenio action call cai.menu.11.item_recipes --input '{"operation":"add","menu_item_id":"<menu-item-id>","recipe_id":"<recipe-id>","role":"main"}'`. Roles: `main`, `side`, `sauce`, `bread`, `drink`. View with `"operation":"list"`, detach (with confirmation) with `"operation":"remove"`; a detached link can be set again. The answer names only the recipe's name and yield.
+5. A product with several package sizes (e.g. glass/bottle) stays one item with several `price_options`, not a second item.
+6. Do not create a new recipe for the same dish for every menu — that produces duplicates.
 
 ### Maintaining club ingredients and categories
 
@@ -295,6 +296,7 @@ The units are `gr`, `pc` and `portion` — not `g`, `piece` or `serving`.
 - `cai.menu.08.style` — style (change) · Scopes: `supply.write`
 - `cai.menu.09.apply` — apply (change with confirmation) · Scopes: `supply.write`
 - `cai.menu.10.export` — export (change) · Scopes: `supply.read`, `files.export`
+- `cai.menu.11.item_recipes` — list, add, remove (read, change, change with confirmation) · Scopes: `supply.read`, `supply.write`
 - Fields and values: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"menu"}'` (the sign-in sets `club_id` — never in `--input`)
 <!-- /gen:docs -->
 

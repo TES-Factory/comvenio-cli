@@ -22,6 +22,20 @@ const single = <T extends z.ZodRawShape>(shape: T) => z.object({ ...club, ...sha
 const grouped = <N extends string, T extends z.ZodRawShape>(operation: N, shape: T) => z.object({ ...club, operation: z.literal(operation), ...shape, confirmation: confirmation.optional() }).strict();
 const union = (items: [z.ZodObject<any>, z.ZodObject<any>, ...z.ZodObject<any>[]]) => z.discriminatedUnion("operation", items);
 const contract = (input: z.ZodType): K11ActionSchemaContract => ({ input, output: z.json() });
+// G4: a recipe link of a menu item (handlers.ts recipeLink), only the recipe's name and yield.
+const menuItemRecipeRole = z.enum(["main", "side", "sauce", "bread", "drink"]);
+const menuItemRecipeLinkOut = z.object({
+  id: uuid, menu_item_id: uuid, recipe_id: uuid, role: menuItemRecipeRole, sort_order: z.number().int(), is_active: z.boolean().optional(),
+  created_at: z.string().max(64).nullable().optional(),
+  recipe: z.object({
+    id: uuid, name: z.string().max(500), yield_portions: z.union([z.number(), z.string().max(20)]).nullable().optional(), yield_confirmed: z.boolean().nullable().optional(),
+  }).nullable(),
+});
+const menuItemRecipesOut = z.union([
+  z.object({ menu_item_id: uuid, links: z.array(menuItemRecipeLinkOut).max(100) }),
+  z.object({ removed: z.literal(true), menu_item_id: uuid, recipe_id: uuid }),
+  menuItemRecipeLinkOut,
+]);
 
 const recipeIngredientByName = z.object({ name: short.max(200), quantity: quantity.default(1), unit: unit.default("pc") }).strict();
 const recipeIngredientById = z.object({ ingredient_id: uuid, quantity, unit, notes: z.string().max(500).nullable().optional() }).strict();
@@ -231,5 +245,11 @@ export const K11_ACTION_SCHEMAS: Readonly<Record<K11ActionId, K11ActionSchemaCon
   "cai.menu.07.delete": contract(single({ menu_id: uuid })),
   "cai.menu.08.style": contract(single({ menu_id: uuid, design: menuDesign })),
   "cai.menu.09.apply": contract(single({ menu: z.object({ ...menuFields, items: z.array(z.object(menuItemFields).omit({ menu_id: true }).strict()).min(1).max(500), design_config: menuDesign.optional() }).strict() })),
+  // Roles of supply-service MenuItemRecipeRole; sort order as the web-page sets it.
+  "cai.menu.11.item_recipes": { input: union([
+    grouped("list", { menu_item_id: uuid }),
+    grouped("add", { menu_item_id: uuid, recipe_id: uuid, role: menuItemRecipeRole.default("main"), sort_order: z.number().int().min(0).max(1_000).default(0) }),
+    grouped("remove", { menu_item_id: uuid, recipe_id: uuid }),
+  ]), output: menuItemRecipesOut },
   "cai.menu.10.export": contract(single({ menu_id: uuid, format: z.enum(["pdf", "png"]).default("pdf") })),
 });

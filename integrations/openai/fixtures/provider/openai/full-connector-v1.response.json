@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "entity": "ProviderResponseContractMatrix",
   "release_scope": "full_connector_v1",
-  "runtime_tool_catalog_sha256": "8ddbd90be53961b99bb6b5f4d40d76ae562ab59ddd8afadb6f2165d38e9c94bc",
+  "runtime_tool_catalog_sha256": "06f2de2a1abfab1f8a3b89aa79ff5314339fdbf20310e39cc47f9933a2152a8c",
   "synthetic_data_only": true,
   "cases": [
     {
@@ -4632,6 +4632,26 @@
       "oauth_bound_club_context": true,
       "backend_rbac_recheck_required": true,
       "confirmation_contract": false,
+      "response_contract": {
+        "structured_content_required": true,
+        "safe_text_summary_required": true,
+        "provider_specific_payload_forbidden": true,
+        "secret_or_token_echo_forbidden": true,
+        "delegated_capability_confirmation": false,
+        "provider_retry_contract": "idempotent_by_key"
+      }
+    },
+    {
+      "tool_name": "cv_menu_11_item_recipes",
+      "risk_class": "critical_write",
+      "required_scopes": [
+        "supply.read",
+        "supply.write"
+      ],
+      "expected_outcome": "confirmation_required_or_actionable_denial",
+      "oauth_bound_club_context": true,
+      "backend_rbac_recheck_required": true,
+      "confirmation_contract": true,
       "response_contract": {
         "structured_content_required": true,
         "safe_text_summary_required": true,
