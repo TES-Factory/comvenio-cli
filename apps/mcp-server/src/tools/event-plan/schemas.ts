@@ -560,6 +560,15 @@ const operatorFields = {
 } as const;
 const caterNamed = (value: { operator?: string | null; operator_name?: string | null }) => value.operator !== "caterer" || Boolean(value.operator_name?.trim());
 const CATERER_NAME = "Bitte den Namen des Caterers angeben.";
+// G3: the read fields of get (event-service MealRead, MealOptionRead). set takes them back so a
+// meal goes back exactly as read; the handler never sends them (the service forbids extras).
+const readField = z.unknown().optional().describe("Lesefeld aus get; wird beim Speichern nicht gesendet.");
+export const MEAL_OPTION_READ_FIELDS = [
+  "has_orders", "menu_item_name", "operator_effective", "operator_name_effective", "allergen_state", "proposal_state", "proposal",
+  "yield_ok", "yield_confirmed", "yield_hint", "release", "allergens", "deviates_from_proposal", "deviation_hint", "verified_live",
+] as const;
+export const MEAL_READ_FIELDS = ["day_title", "allergens_unchecked"] as const;
+const readFields = (names: readonly string[]) => Object.fromEntries(names.map((name) => [name, readField]));
 const mealOptionIn = z.object({
   id: uuid.optional(),
   name: z.string().trim().min(1).max(200),
@@ -577,6 +586,7 @@ const mealOptionIn = z.object({
   // null unbinds it; any change of the binding resets the option's allergen release.
   menu_item_id: uuid.nullable().optional(),
   ...operatorFields,
+  ...readFields(MEAL_OPTION_READ_FIELDS),
 }).strict().refine(caterNamed, CATERER_NAME);
 const mealIn = z.object({
   id: uuid.optional(),
@@ -587,6 +597,7 @@ const mealIn = z.object({
   sort_order: z.number().int().min(0).max(10_000).nullable().optional(),
   options: z.array(mealOptionIn).min(1).max(12),
   ...operatorFields,
+  ...readFields(MEAL_READ_FIELDS),
 }).strict().refine((value) => !value.served_at || !value.order_deadline || Date.parse(value.order_deadline) <= Date.parse(value.served_at), "Die Bestellfrist muss vor der Ausgabe liegen.")
   .refine(caterNamed, CATERER_NAME);
 const orderItem = z.object({ option_id: uuid, quantity: z.number().int().min(0).max(2_000) }).strict();
