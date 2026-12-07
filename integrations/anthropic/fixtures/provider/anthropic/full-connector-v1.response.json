@@ -8750,11 +8750,12 @@
     },
     {
       "tool_name": "cv_turnier_16_view",
-      "risk_class": "read",
+      "risk_class": "reversible_write",
       "required_scopes": [
-        "event.read"
+        "event.read",
+        "event.write"
       ],
-      "expected_outcome": "grounded_success_or_actionable_denial",
+      "expected_outcome": "idempotent_success_or_actionable_denial",
       "oauth_bound_club_context": true,
       "backend_rbac_recheck_required": true,
       "confirmation_contract": false,
@@ -8764,7 +8765,7 @@
         "provider_specific_payload_forbidden": true,
         "secret_or_token_echo_forbidden": true,
         "delegated_capability_confirmation": false,
-        "provider_retry_contract": "safe_repeat"
+        "provider_retry_contract": "idempotent_by_key"
       }
     },
     {

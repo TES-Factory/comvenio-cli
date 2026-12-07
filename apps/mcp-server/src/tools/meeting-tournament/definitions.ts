@@ -291,13 +291,17 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
   ]),
   // The view (turnier-ansicht v1): what a guest, a club member or the management sees; the
   // service decides by the token which level applies.
-  "cai.turnier.16.view": action("cai.turnier.16.view", "tournament", "turnier view tournament|ticker|series|resolve", [
+  // Taking part (turnier-mitmachen v1): the own player card, a reaction in the ticker, a tip on the winner.
+  "cai.turnier.16.view": action("cai.turnier.16.view", "tournament", "turnier view tournament|ticker|series|resolve|player_card|react|tip", [
     playerRead("tournament", "/v2/view/tournaments/{tournament_id}"),
     playerRead("ticker", "/v2/view/tournaments/{tournament_id}/ticker"),
     playerRead("series", "/v2/view/series/{series_id}"),
     op({ name: "resolve", domain: "tournament", permission: "player", risk: "read", routes: [
       route("GET", "tournament", "/v2/view/resolve/{slug}"), route("GET", "tournament", "/v2/view/resolve/{slug}/{edition}"),
     ] }),
+    playerRead("player_card", "/v2/view/players/me"),
+    playerWrite("react", "PUT", "/v2/view/tournaments/{tournament_id}/ticker/{seq}/reaction"),
+    playerWrite("tip", "PUT", "/v2/tournaments/{tournament_id}/tip"),
   ]),
 });
 

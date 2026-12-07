@@ -392,6 +392,8 @@ const oViewCore = z.object({
     biggest_margin: z.object({ margin: oInt, label: oStr.nullable() }).partial().strip().nullable(),
   }).partial().strip(),
 }).partial().strip();
+// turnier-mitmachen v1 §3: counts per reaction (a reaction without any is missing).
+const oReactions = z.object({ applaus: oInt, staunen: oInt, lachen: oInt }).partial().strip();
 const oTickerItem = z.object({
   seq: oInt, at: oStr.nullable(), kind: oStr, ref_seq: oInt.nullable(),
   data: z.object({
@@ -399,6 +401,8 @@ const oTickerItem = z.object({
     home: oViewSide.nullable(), away: oViewSide.nullable(), result: oResult.nullable(),
     rule: oStr, offender: oStr, beneficiary: oStr, booking: oStr, points: oInt, side: oStr,
   }).partial().strip(),
+  // turnier-mitmachen v1 §3: counts only; mine only in the answer to the person itself.
+  reactions: oReactions, mine: oStr.nullable(),
 }).partial().strip();
 const oView = {
   // tournament (section 4)
@@ -413,13 +417,23 @@ const oView = {
   editions: z.array(z.object({
     tournament_id: uuid, edition: oStr.nullable(), title: oStr, starts_at: oStr.nullable(), status: oStr, venue: oStr.nullable(), entries: oInt,
     podium: z.array(z.object({ rank: oInt, label: oStr.nullable() }).partial().strip()).max(10),
-  }).partial().strip()).max(200),
+    // player card (turnier-mitmachen v1 §1)
+    series_id: uuid.nullable(), rank: oInt.nullable(), rank_shared: z.boolean(), final: z.boolean(), wins: oInt.nullable(),
+    matches_won: oInt.nullable(), points: oInt.nullable(),
+  }).partial().strip()).max(500),
   current: z.object({ tournament_id: uuid, edition: oStr.nullable(), status: oStr }).partial().strip().nullable(),
-  titles: z.array(z.object({ label: oStr, count: oInt, editions: z.array(oStr.nullable()).max(200) }).partial().strip()).max(10),
+  // series: the title holders; player card: the number of own titles
+  titles: z.union([oInt, z.array(z.object({ label: oStr, count: oInt, editions: z.array(oStr.nullable()).max(200) }).partial().strip()).max(10)]),
   records: z.array(z.object({ key: oStr, value: oInt, label: oStr.nullable(), edition: oStr.nullable() }).partial().strip()).max(10),
   counts: z.object({ editions: oInt, entries: oInt }).partial().strip(),
   // resolve (section 2)
   kind: oStr,
+  // turnier-mitmachen v1: player card (1), reactions (3), tips (4)
+  entries: oInt,
+  badges: z.array(z.object({ key: oStr, value: oInt, series_id: uuid, edition: oStr.nullable() }).partial().strip()).max(100),
+  head_to_head: z.array(z.object({ opponent_label: oStr, played: oInt, won: oInt }).partial().strip()).max(10),
+  reactions_version: oInt, seq: oInt, reactions: oReactions, mine: oStr.nullable(),
+  tips: z.object({ count: oInt, mine: oInt.nullable(), winner_start_nos: z.array(oInt).max(50), correct: oInt }).partial().strip(),
 } as const;
 const turnierOutputs = {
   "cai.turnier.01.presets": { presets: z.array(z.object({ key: oStr, label: oStr, sport: oStr, format: oStr, description: oText, settings: oSettings, frame_settings: oFrameSettings }).partial().strip()).max(20), sports: z.array(oStr).max(10), formats: z.array(oStr).max(10) },
@@ -583,6 +597,9 @@ const turnierSchemas = {
     grouped("ticker", { ...turnierTournament, after: z.number().int().min(0).optional(), limit: z.number().int().min(1).max(100).optional() }),
     grouped("series", { series_id: uuid }),
     grouped("resolve", { slug: viewSlug, edition: z.string().regex(/^\d{4}(-\d{1,2})?$/).optional() }),
+    grouped("player_card", {}),
+    grouped("react", { ...turnierTournament, seq: z.number().int().min(1).max(10_000_000), reaction: z.enum(["applaus", "staunen", "lachen"]).nullable() }),
+    grouped("tip", { ...turnierTournament, start_no: z.number().int().min(1).max(9999) }),
   ])),
   "cai.turnier.15.matches": tcontract(turnierOutputs["cai.turnier.15.matches"], union([
     grouped("list", {

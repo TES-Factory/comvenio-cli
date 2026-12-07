@@ -410,3 +410,8 @@ simple(t16, "tournament", "tournament", "GET", v2("/view/tournaments/", "tournam
 simple(t16, "ticker", "tournament", "GET", v2("/view/tournaments/", "tournament_id", "/ticker"), { query: (i) => query(i, ["after", "limit"]) });
 simple(t16, "series", "tournament", "GET", v2("/view/series/", "series_id"));
 simple(t16, "resolve", "tournament", "GET", (i) => `/v2/view/resolve/${encodeURIComponent(string(i, "slug"))}${typeof i.edition === "string" ? `/${encodeURIComponent(i.edition)}` : ""}`);
+// turnier-mitmachen v1: the person comes from the sign-in, never from the input.
+simple(t16, "player_card", "tournament", "GET", fixed("/v2/view/players/me"), { query: clubQuery });
+simple(t16, "react", "tournament", "PUT", (i) => `/v2/view/tournaments/${encodeURIComponent(string(i, "tournament_id"))}/ticker/${Number(i.seq)}/reaction`,
+  { body: (i) => ({ reaction: i.reaction ?? null }) });
+simple(t16, "tip", "tournament", "PUT", v2("/tournaments/", "tournament_id", "/tip"), { body: pick(["start_no"]) });
