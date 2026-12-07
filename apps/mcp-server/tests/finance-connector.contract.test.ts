@@ -201,7 +201,7 @@ describe("K14: was der Dienst im Rumpf verlangt", () => {
     const finance = createK14ToolSet({ client: client(async () => null), write_safety: allowWrites });
     const ids = finance.listDefinitions().map((definition) => definition.action_id);
     // 19 aus K14, 16 aus dem vollständigen Finance Hub (hub.ts) — keine davon öffnet wieder.
-    expect(ids).toHaveLength(42); // +1 budget-organigramm-04 (cai.finance.36), +1 budget-saison-03 (cai.finance.37), +1 buchhaltung-13-04 (cai.finance.38), +1 bereich-als-sicht-04 (cai.finance.39), +1 Datenhoheit Stufe 2 (cai.finance.40), +1 Beleg-Upload (cai.finance.41), +2 steuerprofil v1 (cai.finance.42, .43)
+    expect(ids).toHaveLength(43); // +1 budget-organigramm-04 (cai.finance.36), +1 budget-saison-03 (cai.finance.37), +1 buchhaltung-13-04 (cai.finance.38), +1 bereich-als-sicht-04 (cai.finance.39), +1 Datenhoheit Stufe 2 (cai.finance.40), +1 Beleg-Upload (cai.finance.41), +2 steuerprofil v1 (cai.finance.42, .43), +1 steuerprofil v2.5 (cai.finance.45)
     expect(ids.some((id) => id.includes("reopen"))).toBe(false);
   });
 
@@ -626,9 +626,18 @@ describe("K16-01: das Leserecht Finanzen einsehen", () => {
     const { K14_ACTION_DEFINITIONS, HUB_ACTION_DEFINITIONS } = await import("../src/tools/finance/index.ts");
     // steuerprofil v1 § 2: the tax values are law and need only the sign-in — no finance right at all.
     const offen = new Set(["cai.finance.43.tax_values"]);
+    // steuerprofil v2.5 § H.1: the D15 probe reads all accounts and plans of the club and prepares
+    // a change of data — it needs „Finanzen verwalten“ although it only reads.
+    const nurVerwalten = new Set(["cai.finance.45.payment_date_probe"]);
     const definitionen = [...Object.values(K14_ACTION_DEFINITIONS), ...Object.values(HUB_ACTION_DEFINITIONS)];
     for (const id of offen) expect(Object.values(definitionen.find((definition) => definition.action_id === id)!.operations).every((operation) => operation.permission_policy.any_of.length === 0)).toBe(true);
-    const operationen = definitionen.filter((definition) => !offen.has(definition.action_id))
+    for (const id of nurVerwalten) {
+      for (const operation of Object.values(definitionen.find((definition) => definition.action_id === id)!.operations)) {
+        expect(operation.risk_class).toBe("read");
+        expect([...operation.permission_policy.any_of].sort()).toEqual(["manage_club_settings", "manage_finances"]);
+      }
+    }
+    const operationen = definitionen.filter((definition) => !offen.has(definition.action_id) && !nurVerwalten.has(definition.action_id))
       .flatMap((definition) => Object.values(definition.operations));
     expect(operationen.length).toBeGreaterThan(20);
     for (const operation of operationen) {
