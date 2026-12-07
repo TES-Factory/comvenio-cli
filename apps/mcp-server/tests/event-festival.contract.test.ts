@@ -88,7 +88,9 @@ describe("festival actions follow the contracts", () => {
     expect(parse({ invited_club_id: club })).toBe(true);
     expect(parse({ invited_club_id: club, external_email: "a@example.org", external_club_name: "TSV" })).toBe(false);
     expect(parse({ external_email: "a@example.org" })).toBe(false);
-    expect(parse({ external_email: "a@example.org", external_club_name: "TSV Beispiel" })).toBe(true);
+    // guest-clubs v3 § 2: an e-mail invitation names where the address comes from.
+    expect(parse({ external_email: "a@example.org", external_club_name: "TSV Beispiel" })).toBe(false);
+    expect(parse({ external_email: "a@example.org", external_club_name: "TSV Beispiel", address_source: "club_website" })).toBe(true);
     expect(parse({})).toBe(false);
   });
 
@@ -101,8 +103,9 @@ describe("festival actions follow the contracts", () => {
   });
 
   test("the guest-club body is sent as it was entered", async () => {
-    const { requests } = await run(GC, { operation: "invite", event_id: event, guest_club: { invited_club_id: club, role: "patron" } });
-    expect(requests[0].body).toEqual({ invited_club_id: club, role: "patron" });
+    const { requests } = await run(GC, { operation: "invite", event_id: event, guest_club: { invited_club_id: club, role: "patron" } }, {}, null, MINE);
+    expect(requests.map((r) => `${r.method} ${r.path}`)).toEqual([`GET /events/${event}`, `POST /events/${event}/guest-clubs`]);
+    expect(requests[1].body).toEqual({ invited_club_id: club, role: "patron" });
   });
 
   test("contact data of a guest club stays masked", async () => {

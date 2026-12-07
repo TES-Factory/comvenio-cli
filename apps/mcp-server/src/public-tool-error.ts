@@ -468,7 +468,64 @@ const FESTIVAL_SENTENCES: ReadonlySet<string> = new Set([
   "Der Freigabetext wurde geändert – bitte erneut bestätigen",
   "Bitte zuerst Anschrift und E-Mail des Vereins in den Vereinsangaben ergänzen",
   "Der Gastgeber hat seine Kontaktangaben noch nicht vollständig hinterlegt",
+  // event-festival-catering v1 (§ 2, § 10, § 11; event-service app/crud/event_festival_catering.py).
+  // The sentences with a dish, group or club name pass without the name (FESTIVAL_NAMED below).
+  "Essen lässt sich erst nach der Zusage melden",
+  "Die Auswahl wurde geändert – bitte prüfen",
+  "Die Auswahl gehört nicht zu diesem Fest",
+  "Der Plan gehört nicht zu diesem Festtag",
+  "Der Tisch gehört nicht zu diesem Festtag oder Plan",
+  "Einige Rückmeldelinks laufen vorher ab – bitte die Frist früher setzen oder die Links neu versenden",
+  "Jemand hat die Mahlzeiten inzwischen geändert – bitte neu laden",
+  "Jemand hat die eigenen Gruppen inzwischen geändert – bitte neu laden",
+  "Unbekannte Mahlzeit",
+  "Jede Mahlzeit darf nur einmal vorkommen",
+  "Die Bestellfrist muss vor der Ausgabe liegen",
+  "Unbekannte Auswahl",
+  "Jede Auswahl darf nur einmal vorkommen",
+  "Unbekannte Gruppe",
+  "Jede Gruppe darf nur einmal vorkommen",
+  "Die Mahlzeit gehört nicht zu diesem Fest",
+  "Die Auswahl gehört nicht zu dieser Mahlzeit",
+  "Bitte beim Gastgeber melden",
+  "Die Bestellfristen sind vorbei – Hinweise bitte direkt beim Gastgeber",
+  "Ein Tisch darf nur einmal vorkommen",
+  "Zu viele Tische in einer Bestätigung",
+  "Jede Partei darf nur einmal vorkommen",
+  "Der Festtag gehört inzwischen nicht mehr zu diesem Fest",
+  "Die Lage hat sich geändert – bitte den Vorschlag neu laden",
+  "Die Gruppe gehört nicht zu diesem Fest",
+  "Bitte den Freigabetext bestätigen",
+  "Bitte den Datenschutzhinweis bestätigen",
+  // event-service routes/event_festival.py STALE_GUEST: the own row changed meanwhile (412).
+  "Die Rückmeldung wurde inzwischen geändert – bitte prüfen und erneut senden",
 ]);
+
+/** A table taken meanwhile (catering v1 § 10.9): only its number passes, digits only. */
+const FESTIVAL_TABLE_TAKEN = /^Tisch [1-9][0-9]{0,3} ist inzwischen belegt$/u;
+
+/**
+ * Service sentences that carry a dish, group or club name (event_festival_catering.py): the
+ * caller gets the same sentence without the name, so the reason stays clear and no name leaves
+ * the service (codex CLI catering, finding 11).
+ */
+const NAME = "„[^“”\\n]{1,255}[“”]";
+const FESTIVAL_NAMED: ReadonlyArray<readonly [RegExp, string]> = [
+  [new RegExp(`^Für ${NAME} gibt es schon Bestellungen – bitte eine neue Mahlzeit anlegen$`, "u"), "Für diese Mahlzeit gibt es schon Bestellungen – bitte eine neue Mahlzeit anlegen"],
+  [new RegExp(`^Für ${NAME} gibt es schon Bestellungen – bitte eine neue Auswahl anlegen und diese deaktivieren$`, "u"), "Für diese Auswahl gibt es schon Bestellungen – bitte eine neue Auswahl anlegen und diese deaktivieren"],
+  [new RegExp(`^Für ${NAME} gibt es schon Bestellungen – bitte deaktivieren statt löschen$`, "u"), "Für einen Eintrag gibt es schon Bestellungen – bitte deaktivieren statt löschen"],
+  [new RegExp(`^${NAME} ist nicht mehr bestellbar$`, "u"), "Eine Auswahl ist nicht mehr bestellbar"],
+  [new RegExp(`^${NAME} hat noch Tische – bitte zuerst freigeben$`, "u"), "Eine Gruppe hat noch Tische – bitte zuerst freigeben"],
+  [new RegExp(`^Den Festtag zu ${NAME} gibt es nicht mehr – bitte beim Gastgeber melden$`, "u"), "Den Festtag zu einer Mahlzeit gibt es nicht mehr – bitte beim Gastgeber melden"],
+  [new RegExp(`^Die Bestellfrist für ${NAME} ist vorbei – bitte direkt beim Gastgeber melden$`, "u"), "Die Bestellfrist für eine Mahlzeit ist vorbei – bitte direkt beim Gastgeber melden"],
+  [new RegExp(`^Die Tische reichen für ${NAME} nicht \\([0-9]{1,5} von [0-9]{1,5} Plätzen\\)$`, "u"), "Die Tische reichen für eine Partei nicht"],
+  [new RegExp(`^${NAME} ist nicht für Tische vorgesehen$`, "u"), "Eine Partei ist nicht für Tische vorgesehen"],
+];
+
+function festivalNamed(detail: string): string | null {
+  for (const [pattern, sentence] of FESTIVAL_NAMED) if (pattern.test(detail)) return sentence;
+  return null;
+}
 
 function turnierDetail(detail: string): string | null {
   const match = /^([a-z][a-z0-9_]{2,63})(?: \((.*)\))?$/u.exec(detail);
@@ -543,7 +600,9 @@ function reviewedTabs(rest: string, cut: boolean): string | null {
  * first word; it ends at a space or '(', for the version conflicts also at ':'.
  */
 function publicDetail(detail: string): string | null {
-  if (MEETING_SENTENCES.has(detail) || FESTIVAL_SENTENCES.has(detail)) return detail;
+  if (MEETING_SENTENCES.has(detail) || FESTIVAL_SENTENCES.has(detail) || FESTIVAL_TABLE_TAKEN.test(detail)) return detail;
+  const named = festivalNamed(detail);
+  if (named !== null) return named;
   const tournament = tournamentDetail(detail);
   if (tournament !== null) return tournament;
   const word = detail.split(/[\s(]/u)[0] ?? "";
