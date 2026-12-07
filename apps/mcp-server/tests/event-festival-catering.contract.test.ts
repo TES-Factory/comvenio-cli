@@ -4,14 +4,16 @@
 // contract; replacing a list or assigning tables needs the read version and a confirmation;
 // a meal report is bound to the selected club and sends only the catalogue version the caller
 // showed; the preview of a meal report shows the statement at the meal note; withdrawals only
-// switch off; an invitation names where its address comes from.
+// switch off; an invitation names where its address comes from. Every planner route checks the
+// festival's club first; the catering writes take only the caller's strong version (codex CLI
+// catering findings 1, 3, 8).
 import { describe, expect, test } from "bun:test";
 import { createConnectorError } from "@comvenio/connector-contracts";
 
 import { publicToolError } from "../src/public-tool-error.ts";
 import { K8_ACTION_DEFINITIONS } from "../src/tools/event-plan/definitions.ts";
 import { executeK8Operation } from "../src/tools/event-plan/handlers.ts";
-import { buildEventPreview, MEAL_NOTE_NOTICE } from "../src/tools/event-plan/preview.ts";
+import { buildEventPreview, MEAL_NOTE_NOTICE, MEAL_REPORT_INTRO } from "../src/tools/event-plan/preview.ts";
 import { K8_ACTION_SCHEMAS } from "../src/tools/event-plan/schemas.ts";
 
 type Args = Parameters<typeof executeK8Operation>;
@@ -99,6 +101,8 @@ const ordersAnswer = {
   own_groups: ownGroupsAnswer,
 };
 const report = { catalog_version: "c9", meals: [{ meal_id: meal, items: [{ option_id: option, quantity: 40 }] }] };
+const ownFest = { [`GET ${FEST}`]: { id: fest, title: "100 Jahre FF Beispiel", club_id: club } };
+const ownDay = { [`GET ${DAY}`]: { id: day, title: "Festsonntag", club_id: club } };
 
 describe("routes, risk and scopes follow the contract (catering v1 § 7, § 10.22)", () => {
   const cases: Array<[Action, string, string, string, string]> = [
@@ -137,6 +141,13 @@ describe("routes, risk and scopes follow the contract (catering v1 § 7, § 10.2
     }
   });
 
+  test("every planner operation reads the festival (day) first (codex finding 3)", () => {
+    const planner: Array<[Action, string]> = [[ME, "get"], [ME, "set"], [ME, "orders"], [ME, "summary"], [ME, "export"], [ME, "host_order"], [OG, "get"], [OG, "set"], [TB, "suggest"], [TB, "confirm"], [GC, "invite"]];
+    for (const [action, operation] of planner) {
+      expect(K8_ACTION_DEFINITIONS[action].operations[operation]!.backend_routes[0]).toMatchObject({ method: "GET", normalized_path_template: "/events/{event_id}", purpose: "preflight" });
+    }
+  });
+
   test("assigning tables and showing own groups are public effects", () => {
     expect(K8_ACTION_DEFINITIONS[TB].operations.confirm!.external_effect).toBe("comvenio_public");
     expect(K8_ACTION_DEFINITIONS[OG].operations.set!.external_effect).toBe("comvenio_public");
@@ -145,19 +156,49 @@ describe("routes, risk and scopes follow the contract (catering v1 § 7, § 10.2
 
 describe("meals: the catalogue (catering v1 § 2, § 10.12, § 10.18)", () => {
   test("get answers the catalogue with its versions", async () => {
-    const { parsed } = await run(ME, { operation: "get", event_id: fest }, { [`GET ${FEST}/meals`]: mealsAnswer });
+    const { parsed } = await run(ME, { operation: "get", event_id: fest }, { ...ownFest, [`GET ${FEST}/meals`]: mealsAnswer });
     expect(parsed).toMatchObject({ version: "m3", catalog_version: "c9" });
     expect(parsed.meals[0].options[0].price_display).toBe("12.50");
   });
 
   test("set checks the festival's club, sends the version once quoted and replaces the list", async () => {
-    const { requests } = await run(ME, { operation: "set", event_id: fest, version: "W/\"m3\"", meals: [{ day_event_id: day, name: "Mittagessen", options: [{ name: "Schweinebraten", kind: "regular", price_display: 12.5 }] }] }, {
+    const { requests } = await run(ME, { operation: "set", event_id: fest, version: "\"m3\"", meals: [{ day_event_id: day, name: "Mittagessen", options: [{ name: "Schweinebraten", kind: "regular", price_display: 12.5 }] }] }, {
       [`GET ${FEST}`]: { id: fest, club_id: club },
       [`PUT ${FEST}/meals`]: mealsAnswer,
     });
     expect(requests.map((r) => `${r.method} ${r.path}`)).toEqual([`GET ${FEST}`, `PUT ${FEST}/meals`]);
     expect(requests[1].if_match).toBe("\"m3\"");
     expect(requests[1].body).toEqual({ meals: [{ day_event_id: day, name: "Mittagessen", options: [{ name: "Schweinebraten", kind: "regular", price_display: 12.5, is_active: true }] }] });
+  });
+
+  test("a weak version is refused before any call (codex finding 8)", async () => {
+    for (const [action, raw] of [
+      [ME, { operation: "set", event_id: fest, version: "W/\"m3\"", meals: [] }],
+      [ME, { operation: "order", event_id: fest, guest_club_id: guestClub, version: "W/\"s4\"", ...report }],
+      [ME, { operation: "host_order", event_id: fest, guest_club_id: guestClub, version: "W/r7", ...report }],
+      [OG, { operation: "set", event_id: fest, version: "W/\"g2\"", groups: [] }],
+      [TB, { operation: "confirm", event_id: day, plan_id: plan, version: "W/\"t5\"", assignments: [{ party: { guest_club_id: guestClub }, table_ids: [table1] }] }],
+    ] as Array<[Action, Record<string, unknown>]>) {
+      const { error, requests } = await refused(action, raw, {});
+      expect(error).toMatchObject({ code: "VALIDATION_FAILED", detail: "festival_weak_version" });
+      expect(requests).toHaveLength(0);
+    }
+  });
+
+  test("planner reads of a festival of another club are refused before the read (codex finding 3)", async () => {
+    for (const [action, raw, path] of [
+      [ME, { operation: "get", event_id: fest }, `GET ${FEST}/meals`],
+      [ME, { operation: "orders", event_id: fest }, `GET ${FEST}/meals/orders`],
+      [ME, { operation: "summary", event_id: fest }, `GET ${FEST}/meals/summary`],
+      [ME, { operation: "export", event_id: fest, meal_id: meal }, ""],
+      [OG, { operation: "get", event_id: fest }, `GET ${FEST}/own-groups`],
+      [TB, { operation: "suggest", event_id: day, plan_id: plan }, `GET ${DAY}/table-suggestion`],
+      [GC, { operation: "invite", event_id: fest, guest_club: { invited_club_id: otherClub } }, `POST ${FEST}/guest-clubs`],
+    ] as Array<[Action, Record<string, unknown>, string]>) {
+      const { error, requests } = await refused(action, raw, { [`GET ${FEST}`]: { id: fest, club_id: otherClub }, [`GET ${DAY}`]: { id: day, club_id: otherClub }, ...(path ? { [path]: {} } : {}) });
+      expect(error).toMatchObject({ code: "VALIDATION_FAILED", detail: "festival_not_in_club" });
+      expect(requests).toHaveLength(1);
+    }
   });
 
   test("set on a festival of another club is refused before the write", async () => {
@@ -178,19 +219,19 @@ describe("meals: the catalogue (catering v1 § 2, § 10.12, § 10.18)", () => {
   });
 
   test("export sends the audience and returns the list as text without BOM", async () => {
-    const { result, requests } = await run(ME, { operation: "export", event_id: fest, meal_id: meal, audience: "serving" }, {});
-    expect(requests[0]).toMatchObject({ method: "GET", path: `${FEST}/meals/${meal}/export`, query: { audience: "serving" } });
+    const { result, requests } = await run(ME, { operation: "export", event_id: fest, meal_id: meal, audience: "serving" }, ownFest);
+    expect(requests[1]).toMatchObject({ method: "GET", path: `${FEST}/meals/${meal}/export`, query: { audience: "serving" } });
     expect(result).toMatchObject({ filename: "essen-ausgabe.csv", content_type: "text/csv" });
     expect(result.csv.startsWith("Auswahl")).toBe(true);
-    const kitchen = await run(ME, { operation: "export", event_id: fest, meal_id: meal }, {});
-    expect(kitchen.requests[0].query).toEqual({ audience: "kitchen" });
+    const kitchen = await run(ME, { operation: "export", event_id: fest, meal_id: meal }, ownFest);
+    expect(kitchen.requests[1].query).toEqual({ audience: "kitchen" });
     expect(kitchen.result.filename).toBe("essen-kueche.csv");
   });
 
   test("orders and summary answer the typed planner views", async () => {
-    const orders = await run(ME, { operation: "orders", event_id: fest }, { [`GET ${FEST}/meals/orders`]: ordersAnswer });
+    const orders = await run(ME, { operation: "orders", event_id: fest }, { ...ownFest, [`GET ${FEST}/meals/orders`]: ordersAnswer });
     expect(orders.parsed.guest_clubs[0]).toMatchObject({ guest_club_id: guestClub, version: "r7" });
-    const summary = await run(ME, { operation: "summary", event_id: fest }, { [`GET ${FEST}/meals/summary`]: {
+    const summary = await run(ME, { operation: "summary", event_id: fest }, { ...ownFest, [`GET ${FEST}/meals/summary`]: {
       meals: [{ id: meal, name: "Mittagessen", day_event_id: day, served_at: null, options: [{ id: option, name: "Braten", kind: "regular", is_active: true, total: 40, guest_clubs: 40, own_groups: 0 }], total: 40,
         parties: [{ type: "guest_club", id: guestClub, name: "TSV Beispiel", persons: 45, ordered: 40, exceeds_persons: false, arrival_at: null }],
         not_reported: [{ type: "own_group", own_group_id: group, guest_club_id: null, name: "Feuerwehr Helfer" }] }],
@@ -200,21 +241,23 @@ describe("meals: the catalogue (catering v1 § 2, § 10.12, § 10.18)", () => {
 });
 
 describe("meal report of the guest club itself (catering v1 § 10.13, v2 § 1)", () => {
-  test("reads its own row, sends the row version as If-Match and the caller's catalogue version", async () => {
-    const { parsed, requests } = await run(ME, { operation: "order", event_id: fest, guest_club_id: guestClub, ...report, meal_note: { kinds: ["late_arrival"], text: "Bus kommt gegen 12 Uhr" } }, {
+  test("reads its own row, sends the caller's row version as If-Match and the caller's catalogue version", async () => {
+    const { parsed, requests } = await run(ME, { operation: "order", event_id: fest, guest_club_id: guestClub, version: "s4", ...report, meal_note: { kinds: ["late_arrival"], text: "Bus kommt gegen 12 Uhr" } }, {
       [`GET ${MINE}`]: [selfRow], [`POST ${FEST}/guest-clubs/${guestClub}/meal-orders`]: selfRow,
     });
     expect(requests[0]).toMatchObject({ method: "GET", path: MINE, query: { club_id: club } });
     expect(requests[1]).toMatchObject({ method: "POST", if_match: "\"s4\"" });
     expect(requests[1].body).toEqual({ ...report, meals: [{ meal_id: meal, no_meal: false, items: [{ option_id: option, quantity: 40 }] }], meal_note: { kinds: ["late_arrival"], text: "Bus kommt gegen 12 Uhr" } });
     // Its own row: catering fields and the statement pass, the contact stays masked.
-    expect(parsed).toMatchObject({ catalog_version: "c9", table_public: true, meal_note_notice: { text_version: "mn-1" }, write_basis: "current_state" });
+    expect(parsed).toMatchObject({ catalog_version: "c9", table_public: true, meal_note_notice: { text_version: "mn-1" } });
     expect(parsed.meal_orders[0]).toMatchObject({ option_id: option, quantity: 40 });
     expect(JSON.stringify(parsed)).not.toContain("2345678");
     expect(parsed.privacy_notice.controller.homepage_public).toBe(true);
   });
 
-  test("a version the caller gives wins over the one read", async () => {
+  test("the row version as read is mandatory, the action never fills it in (codex finding 1)", async () => {
+    expect(parse(ME, { operation: "order", event_id: fest, guest_club_id: guestClub, ...report }).success).toBe(false);
+    expect(parse(ME, { operation: "host_order", event_id: fest, guest_club_id: guestClub, ...report }).success).toBe(false);
     const { requests } = await run(ME, { operation: "order", event_id: fest, guest_club_id: guestClub, version: "s2", ...report }, {
       [`GET ${MINE}`]: [selfRow], [`POST ${FEST}/guest-clubs/${guestClub}/meal-orders`]: selfRow,
     });
@@ -229,7 +272,7 @@ describe("meal report of the guest club itself (catering v1 § 10.13, v2 § 1)",
 
   test("a row of another club or without club binding is refused before the write", async () => {
     for (const row of [{ ...selfRow, invited_club_id: otherClub }, { ...selfRow, invited_club_id: undefined }]) {
-      const { error, requests } = await refused(ME, { operation: "order", event_id: fest, guest_club_id: guestClub, ...report }, {
+      const { error, requests } = await refused(ME, { operation: "order", event_id: fest, guest_club_id: guestClub, version: "s4", ...report }, {
         [`GET ${MINE}`]: [row], [`POST ${FEST}/guest-clubs/${guestClub}/meal-orders`]: selfRow,
       });
       expect(error).toMatchObject({ code: "NOT_FOUND", detail: "festival_guest_club_not_in_club" });
@@ -238,7 +281,7 @@ describe("meal report of the guest club itself (catering v1 § 10.13, v2 § 1)",
   });
 
   test("the meal note knows no health related kind and no more than 200 characters (§ 11.13)", () => {
-    const at = (meal_note: unknown) => parse(ME, { operation: "order", event_id: fest, guest_club_id: guestClub, ...report, meal_note }).success;
+    const at = (meal_note: unknown) => parse(ME, { operation: "order", event_id: fest, guest_club_id: guestClub, version: "s4", ...report, meal_note }).success;
     expect(at({ kinds: ["wheelchair_places"] })).toBe(false);
     expect(at({ kinds: ["high_chairs", "high_chairs"] })).toBe(false);
     expect(at({ kinds: [], text: "x".repeat(201) })).toBe(false);
@@ -247,7 +290,7 @@ describe("meal report of the guest club itself (catering v1 § 10.13, v2 § 1)",
   });
 
   test("not eating and quantities exclude each other; each meal and option once", () => {
-    const at = (meals: unknown) => parse(ME, { operation: "order", event_id: fest, guest_club_id: guestClub, catalog_version: "c9", meals }).success;
+    const at = (meals: unknown) => parse(ME, { operation: "order", event_id: fest, guest_club_id: guestClub, version: "s4", catalog_version: "c9", meals }).success;
     expect(at([{ meal_id: meal, no_meal: true, items: [{ option_id: option, quantity: 2 }] }])).toBe(false);
     expect(at([{ meal_id: meal, no_meal: true, items: [] }])).toBe(true);
     expect(at([{ meal_id: meal, items: [{ option_id: option, quantity: 1 }, { option_id: option.toUpperCase(), quantity: 2 }] }])).toBe(false);
@@ -261,6 +304,10 @@ describe("meal report of the guest club itself (catering v1 § 10.13, v2 § 1)",
     expect(requests.map((r) => `${r.method} ${r.path}`)).toEqual([`GET ${MINE}`]);
     expect(preview.subject).toBe("Essensmeldung: 100 Jahre FF Beispiel");
     expect(preview.effects).toContainEqual({ type: "meal_note_notice", notice: "Ihr Hinweis geht nur an die Festleitung (Text des Dienstes).", notice_version: "mn-1" });
+    // The confirmation dialog shows safe_summary: the statement must be in it (codex finding 2).
+    expect(preview.safe_summary).toContain("Ihr Hinweis geht nur an die Festleitung (Text des Dienstes).");
+    expect(preview.safe_summary).toContain(MEAL_REPORT_INTRO);
+    expect(preview.safe_summary!.length).toBeLessThanOrEqual(1_000);
   });
 
   test("without the service's statement the preview shows the text of catering v2 § 1.2", async () => {
@@ -271,35 +318,32 @@ describe("meal report of the guest club itself (catering v1 § 10.13, v2 § 1)",
     expect(preview.effects).toContainEqual({ type: "meal_note_notice", notice: MEAL_NOTE_NOTICE, notice_version: null });
     expect(MEAL_NOTE_NOTICE).toContain("keine Gesundheitsangaben");
     expect(MEAL_NOTE_NOTICE).toContain("30 Tage nach dem letzten Festtag gelöscht");
+    expect(preview.safe_summary).toContain(MEAL_NOTE_NOTICE);
+  });
+
+  test("the confirmation output keeps safe_summary (lesson S3)", () => {
+    const shape = { preview_id: plan, confirmation_token: "t".repeat(40), action_id: ME, operation: "order", subject: "Essensmeldung: Fest", summary: "s", effects: [], expires_at: "2027-01-01T00:00:00Z", safe_summary: "Hinweis zum Essen: …" };
+    const parsed = K8_ACTION_SCHEMAS[ME].output.safeParse({ confirmation_required: true, preview: shape });
+    expect(parsed.success).toBe(true);
+    expect((parsed.data as any).preview.safe_summary).toBe("Hinweis zum Essen: …");
   });
 });
 
 describe("meal report by the host (catering v1 § 10.15)", () => {
-  test("checks the festival's club, takes the guest club's version from meals orders", async () => {
-    const { parsed, requests } = await run(ME, { operation: "host_order", event_id: fest, guest_club_id: guestClub, ...report }, {
-      [`GET ${FEST}`]: { id: fest, club_id: club }, [`GET ${FEST}/meals/orders`]: ordersAnswer,
-      [`PUT ${FEST}/guest-clubs/${guestClub}/meal-orders`]: plannerRow,
+  test("checks the festival's club and writes on the guest club's version the caller read (meals orders)", async () => {
+    const { parsed, requests } = await run(ME, { operation: "host_order", event_id: fest, guest_club_id: guestClub, version: "r7", ...report }, {
+      [`GET ${FEST}`]: { id: fest, club_id: club }, [`PUT ${FEST}/guest-clubs/${guestClub}/meal-orders`]: plannerRow,
     });
-    expect(requests.map((r) => `${r.method} ${r.path}`)).toEqual([`GET ${FEST}`, `GET ${FEST}/meals/orders`, `PUT ${FEST}/guest-clubs/${guestClub}/meal-orders`]);
-    expect(requests[2].if_match).toBe("\"r7\"");
-    expect(parsed).toMatchObject({ version: "r8", write_basis: "current_state" });
+    expect(requests.map((r) => `${r.method} ${r.path}`)).toEqual([`GET ${FEST}`, `PUT ${FEST}/guest-clubs/${guestClub}/meal-orders`]);
+    expect(requests[1].if_match).toBe("\"r7\"");
+    expect(parsed).toMatchObject({ version: "r8" });
     expect(JSON.stringify(parsed)).not.toContain("2345678");
-  });
-
-  test("an unknown guest club stops the write", async () => {
-    const { error, requests } = await refused(ME, { operation: "host_order", event_id: fest, guest_club_id: guestClub, ...report }, {
-      [`GET ${FEST}`]: { id: fest, club_id: club }, [`GET ${FEST}/meals/orders`]: { ...ordersAnswer, guest_clubs: [] },
-      [`PUT ${FEST}/guest-clubs/${guestClub}/meal-orders`]: plannerRow,
-    });
-    expect(error).toMatchObject({ code: "NOT_FOUND", detail: "festival_guest_club_missing" });
-    expect(requests.filter((r) => r.method === "PUT")).toHaveLength(0);
   });
 
   test("a stale version ends in the conflict, sent once", async () => {
     const conflict = createConnectorError({ code: "CONFLICT", message: "HTTP 412", detail: "Der Gastverein wurde inzwischen geändert", request_id: "synthetic", retryable: false });
     const { error, requests } = await refused(ME, { operation: "host_order", event_id: fest, guest_club_id: guestClub, version: "r1", ...report }, {
-      [`GET ${FEST}`]: { id: fest, club_id: club }, [`GET ${FEST}/meals/orders`]: ordersAnswer,
-      [`PUT ${FEST}/guest-clubs/${guestClub}/meal-orders`]: () => { throw conflict; },
+      [`GET ${FEST}`]: { id: fest, club_id: club }, [`PUT ${FEST}/guest-clubs/${guestClub}/meal-orders`]: () => { throw conflict; },
     });
     expect(error).toMatchObject({ code: "CONFLICT" });
     expect(requests.filter((r) => r.method === "PUT")).toHaveLength(1);
@@ -340,10 +384,18 @@ describe("table suggestion and confirmation (catering v1 § 4, § 10.1–10.10, 
   };
 
   test("suggest sends the plan and turns the service's reasons into fixed codes", async () => {
-    const { parsed, requests } = await run(TB, { operation: "suggest", event_id: day, plan_id: plan }, { [`GET ${DAY}/table-suggestion`]: suggestion });
-    expect(requests[0]).toMatchObject({ method: "GET", path: `${DAY}/table-suggestion`, query: { plan_id: plan } });
+    const { parsed, requests } = await run(TB, { operation: "suggest", event_id: day, plan_id: plan }, { ...ownDay, [`GET ${DAY}/table-suggestion`]: suggestion });
+    expect(requests[1]).toMatchObject({ method: "GET", path: `${DAY}/table-suggestion`, query: { plan_id: plan } });
     expect(parsed.inconsistent_tables).toEqual([{ id: table1, number: 4, code: "capacity" }, { id: table2, number: null, code: "other" }]);
     expect(JSON.stringify(parsed)).not.toContain("Mustermann");
+  });
+
+  test("the suggestion's parties go into confirm as they are: exactly one id (codex finding 9)", async () => {
+    const { parsed } = await run(TB, { operation: "suggest", event_id: day, plan_id: plan }, { ...ownDay, [`GET ${DAY}/table-suggestion`]: suggestion });
+    expect(parsed.assignments[0].party).toEqual({ guest_club_id: guestClub });
+    expect(parsed.unassigned[0].party).toEqual({ own_group_id: group });
+    const next = parse(TB, { operation: "confirm", event_id: day, plan_id: plan, version: parsed.version, assignments: parsed.assignments.map((a: any) => ({ party: a.party, table_ids: a.table_ids })) });
+    expect(next.success).toBe(true);
   });
 
   test("confirm checks the day's club and writes onto the suggestion's version", async () => {
@@ -351,6 +403,15 @@ describe("table suggestion and confirmation (catering v1 § 4, § 10.1–10.10, 
       [`GET ${DAY}`]: { id: day, club_id: club }, [`POST ${DAY}/table-suggestion/confirm`]: { assigned: [{ table_id: table1, party: { guest_club_id: guestClub } }], tables_version: "v9" },
     });
     expect(requests[1]).toMatchObject({ method: "POST", if_match: "\"t5\"", body: { plan_id: plan, assignments: [{ party: { guest_club_id: guestClub }, table_ids: [table1, table2] }] } });
+  });
+
+  test("the answer of a large confirmation fits the output (codex finding 5)", async () => {
+    const assigned = Array.from({ length: 5_000 }, () => ({ table_id: table1, party: { guest_club_id: guestClub, own_group_id: null } }));
+    const { parsed } = await run(TB, { operation: "confirm", event_id: day, plan_id: plan, version: "t5", assignments: [{ party: { guest_club_id: guestClub }, table_ids: [table1] }] }, {
+      ...ownDay, [`POST ${DAY}/table-suggestion/confirm`]: { assigned, tables_version: "v9" },
+    });
+    expect(parsed.assigned).toHaveLength(5_000);
+    expect(parsed.assigned[0].party).toEqual({ guest_club_id: guestClub });
   });
 
   test("confirm on a day of another club is refused before the write", async () => {
@@ -400,14 +461,39 @@ describe("guest clubs: withdrawal, seating plan switch, address source (catering
     expect(requests[1].body).toMatchObject({ accept: true, table_public: false, logo_credit: "Foto: Vereinsarchiv", privacy_notice_version: "gc-privacy+abc" });
   });
 
+  test("switching the seating plan on needs the row and notice versions the caller showed (codex finding 4)", async () => {
+    const on = { operation: "respond", event_id: fest, guest_club_id: guestClub, response: { accept: true, table_public: true } };
+    const missing = await refused(GC, on, { [`GET ${MINE}`]: [selfRow], [`POST ${FEST}/guest-clubs/${guestClub}/respond`]: selfRow });
+    expect(missing.error).toMatchObject({ code: "VALIDATION_FAILED", detail: "festival_switch_on_needs_versions" });
+    expect(missing.requests).toHaveLength(0);
+    // guest-clubs v3 § 6.9: the notice version carries a ".hash" suffix per guest club; it passes unchanged.
+    const { requests } = await run(GC, { ...on, version: "s4", privacy_notice_version: "gc-privacy+abc.9f3e" }, {
+      [`GET ${MINE}`]: [selfRow], [`POST ${FEST}/guest-clubs/${guestClub}/respond`]: selfRow,
+    });
+    expect(requests.at(-1)).toMatchObject({ if_match: "\"s4\"", body: { table_public: true, privacy_notice_version: "gc-privacy+abc.9f3e" } });
+  });
+
   test("invite names where the address comes from; other needs a note, a note needs other", async () => {
     const guest = { external_email: "vorstand@example.org", external_club_name: "SV Muster" };
-    const { requests } = await run(GC, { operation: "invite", event_id: fest, guest_club: { ...guest, address_source: "club_website" } }, { [`POST ${FEST}/guest-clubs`]: plannerRow });
-    expect(requests[0].body).toMatchObject({ address_source: "club_website" });
+    const { requests } = await run(GC, { operation: "invite", event_id: fest, guest_club: { ...guest, address_source: "club_website" } }, { ...ownFest, [`POST ${FEST}/guest-clubs`]: plannerRow });
+    expect(requests[1].body).toMatchObject({ address_source: "club_website" });
+    // guest-clubs v3 § 2, § 6.1: required with an e-mail address; a Comvenio club comes from the directory.
+    expect(parse(GC, { operation: "invite", event_id: fest, guest_club: guest }).success).toBe(false);
+    expect(parse(GC, { operation: "invite", event_id: fest, guest_club: { invited_club_id: otherClub, address_source: "comvenio_directory" } }).success).toBe(true);
+    expect(parse(GC, { operation: "invite", event_id: fest, guest_club: { invited_club_id: otherClub, address_source: "club_website" } }).success).toBe(false);
     expect(parse(GC, { operation: "invite", event_id: fest, guest_club: { ...guest, address_source: "other" } }).success).toBe(false);
     expect(parse(GC, { operation: "invite", event_id: fest, guest_club: { ...guest, address_source: "other", address_source_note: "Kreisverband" } }).success).toBe(true);
     expect(parse(GC, { operation: "invite", event_id: fest, guest_club: { ...guest, address_source: "club_website", address_source_note: "x" } }).success).toBe(false);
     expect(parse(GC, { operation: "invite", event_id: fest, guest_club: { ...guest, address_source: "telefonbuch" } }).success).toBe(false);
+  });
+
+  test("update adds the source later; the note goes only with other (guest-clubs v3 § 6.8)", async () => {
+    const at = (changes: unknown) => parse(GC, { operation: "update", event_id: fest, guest_club_id: guestClub, changes }).success;
+    expect(at({ address_source: "previous_event" })).toBe(true);
+    expect(at({ address_source: "other", address_source_note: "Kreisverband" })).toBe(true);
+    expect(at({ address_source: "other" })).toBe(false);
+    expect(at({ address_source_note: "Kreisverband" })).toBe(false);
+    expect(at({ address_source: "club_website", address_source_note: "x" })).toBe(false);
   });
 
   test("mine keeps the catering fields and the statement at the meal note", async () => {
@@ -429,11 +515,14 @@ describe("greetings: rights in text and photo (public-sections v2 § 6.2)", () =
     const { client } = fakeClient({ [`GET ${FEST}`]: { id: fest, title: "Fest", club_id: club } });
     const definition = K8_ACTION_DEFINITIONS[FE];
     const preview = await buildEventPreview(definition, definition.operations.profile_set!, { club_id: club, operation: "profile_set", event_id: fest, profile: { festival_kind: "festival", greetings: [
-      { author_name: "A", text: "x", text_rights_confirmed: true, photo_file_id: table1, photo_consent: true },
+      { author_name: "A", text: "x", public_basis: "consent", text_rights_confirmed: true, photo_file_id: table1, photo_consent: true },
       { author_name: "B", text: "y" },
-      { author_name: "C", text: "z", text_rights_confirmed: true },
+      { author_name: "C", text: "z", public_basis: "public_office", text_rights_confirmed: true },
+      { author_name: "D", text: "w", text_rights_confirmed: true },
     ] } }, context, client);
-    expect(preview.effects).toContainEqual({ type: "greetings_not_public", greetings_without_text_rights: 1, photos_without_rights: 1 });
+    // B lacks text rights, D lacks a basis (codex finding 6); A's photo lacks the photo rights.
+    expect(preview.effects).toContainEqual({ type: "greetings_not_public", greetings_without_text_rights: 2, photos_without_rights: 1 });
+    expect(preview.safe_summary).toContain("2 Grußworte");
   });
 });
 
@@ -448,9 +537,23 @@ describe("fixed catering sentences reach the caller, names stay out", () => {
     "Die Lage hat sich geändert – bitte den Vorschlag neu laden",
     "Tisch 12 ist inzwischen belegt",
     "Einige Rückmeldelinks laufen vorher ab – bitte die Frist früher setzen oder die Links neu versenden",
+    "Die Rückmeldung wurde inzwischen geändert – bitte prüfen und erneut senden",
   ]) {
     test(sentence, () => expect(text(sentence)).toContain(`Grund: ${sentence}`));
   }
+  test("sentences with a name pass without the name (codex finding 11)", () => {
+    for (const [sentence, shown] of [
+      ["Die Bestellfrist für „Mittagessen“ ist vorbei – bitte direkt beim Gastgeber melden", "Die Bestellfrist für eine Mahlzeit ist vorbei – bitte direkt beim Gastgeber melden"],
+      ["„Feuerwehr Helfer“ hat noch Tische – bitte zuerst freigeben", "Eine Gruppe hat noch Tische – bitte zuerst freigeben"],
+      ["Für „Schweinebraten“ gibt es schon Bestellungen – bitte deaktivieren statt löschen", "Für einen Eintrag gibt es schon Bestellungen – bitte deaktivieren statt löschen"],
+      ["Die Tische reichen für „TSV Beispiel“ nicht (8 von 12 Plätzen)", "Die Tische reichen für eine Partei nicht"],
+      ["„Schweinebraten“ ist nicht mehr bestellbar", "Eine Auswahl ist nicht mehr bestellbar"],
+    ]) {
+      const shownText = text(sentence!);
+      expect(shownText).toContain(`Grund: ${shown}`);
+      expect(shownText).not.toContain("„");
+    }
+  });
   test("a sentence with a dish or club name stays out", () => {
     expect(text("Für „Schweinebraten“ gibt es schon Bestellungen – bitte deaktivieren statt löschen")).not.toContain("Schweinebraten");
     expect(text("Die Tische reichen für „TSV Beispiel“ nicht (8 von 12 Plätzen)")).not.toContain("TSV Beispiel");

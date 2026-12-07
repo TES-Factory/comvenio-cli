@@ -125,7 +125,7 @@ describe("update: with the caller's version or onto the current state (v2 § 3, 
 
 describe("respond: versions read from mine, contact_informed only from the caller (v2 § 4.2, § 11.7, § 12.2)", () => {
   test("reads mine of the selected club and sends row version and text versions", async () => {
-    const { requests } = await run(GC, { operation: "respond", event_id: event, guest_club_id: guestClub, response: { accept: true, attendee_count: 25, public_consent: true } }, {
+    const { requests } = await run(GC, { operation: "respond", event_id: event, guest_club_id: guestClub, version: "s3", privacy_notice_version: "gc-privacy-2026-12-07+abc", consent_text_version: "festival-guest-consent-v2", response: { accept: true, attendee_count: 25, public_consent: true } }, {
       [`GET ${MINE}`]: [selfRow],
       [`POST ${ROW}/respond`]: selfRow,
     });
@@ -169,16 +169,19 @@ describe("respond: versions read from mine, contact_informed only from the calle
   });
 
   test("finding 5: text versions the caller gives are sent as given", async () => {
-    const { requests } = await run(GC, { operation: "respond", event_id: event, guest_club_id: guestClub, privacy_notice_version: "gc-privacy-A", consent_text_version: "festival-guest-consent-v2", response: { accept: true, public_consent: true } }, { [`GET ${MINE}`]: [selfRow], [`POST ${ROW}/respond`]: selfRow });
+    const { requests } = await run(GC, { operation: "respond", event_id: event, guest_club_id: guestClub, version: "s3", privacy_notice_version: "gc-privacy-A", consent_text_version: "festival-guest-consent-v2", response: { accept: true, public_consent: true } }, { [`GET ${MINE}`]: [selfRow], [`POST ${ROW}/respond`]: selfRow });
     expect(requests[1].body).toMatchObject({ privacy_notice_version: "gc-privacy-A", consent_text_version: "festival-guest-consent-v2" });
   });
 
-  test("finding 4: a consent is refused while the service checks no versions (v1); the plain response goes", async () => {
+  test("finding 4: a consent needs the versions the caller showed; a service without versions (v1) takes none", async () => {
     const v1Row = { id: guestClub, event_id: event, status: "pending", club_name: "TSV Beispiel", public_consent: false, consent_text_version: "festival-guest-consent-v1" };
     const input = K8_ACTION_SCHEMAS[GC].input.parse({ club_id: club, operation: "respond", event_id: event, guest_club_id: guestClub, response: { accept: true, public_consent: true } }) as Args[2];
     const { client, requests } = fakeClient({ [`GET ${MINE}`]: [v1Row], [`POST ${ROW}/respond`]: v1Row });
-    await expect(executeK8Operation(GC, "respond", input, context, client)).rejects.toMatchObject({ code: "CONFLICT", detail: "festival_consent_needs_version" });
-    expect(requests.map((r) => r.method)).toEqual(["GET"]);
+    // codex CLI catering, finding 4: nothing read here stands in for what the caller showed.
+    await expect(executeK8Operation(GC, "respond", input, context, client)).rejects.toMatchObject({ code: "VALIDATION_FAILED", detail: "festival_switch_on_needs_versions" });
+    expect(requests).toHaveLength(0);
+    const shown = K8_ACTION_SCHEMAS[GC].input.parse({ club_id: club, operation: "respond", event_id: event, guest_club_id: guestClub, version: "s1", privacy_notice_version: "p1", consent_text_version: "festival-guest-consent-v1", response: { accept: true, public_consent: true } }) as Args[2];
+    await expect(executeK8Operation(GC, "respond", shown, context, fakeClient({ [`GET ${MINE}`]: [v1Row] }).client)).rejects.toMatchObject({ detail: "festival_version_unsupported" });
     const versioned = K8_ACTION_SCHEMAS[GC].input.parse({ club_id: club, operation: "respond", event_id: event, guest_club_id: guestClub, version: "s1", response: { accept: true } }) as Args[2];
     await expect(executeK8Operation(GC, "respond", versioned, context, fakeClient({ [`GET ${MINE}`]: [v1Row] }).client)).rejects.toMatchObject({ detail: "festival_version_unsupported" });
   });
@@ -303,6 +306,8 @@ describe("refusals before the write carry their fixed sentence", () => {
     ["CONFLICT", "festival_club_unbound", "noch nicht dem gewählten Verein zu"],
     ["NOT_FOUND", "festival_guest_club_not_in_club", "gehört nicht zum gewählten Verein"],
     ["VALIDATION_FAILED", "festival_not_in_club", "Das Fest gehört nicht zum gewählten Verein"],
+    ["VALIDATION_FAILED", "festival_weak_version", "ohne W/"],
+    ["VALIDATION_FAILED", "festival_switch_on_needs_versions", "Eine Freigabe geht nur mit den gezeigten Fassungen"],
   ] as const) {
     test(reason, () => {
       const result = publicToolError({ request_id: "r", scopes: ["event.write"] } as never, "https://example.org", createConnectorError({ code, message: "intern", detail: reason, request_id: "r", retryable: false }), "write", GC);

@@ -103,6 +103,8 @@ export interface EventPreviewContract extends Record<string, JsonValue> {
   summary: string;
   effects: JsonValue[];
   expires_at: string;
+  // Optional "safe_summary" (the sentence of the confirmation dialog, at most 1,000 characters)
+  // travels through the index signature.
 }
 
 export interface K8ExecutionRequest {
@@ -134,6 +136,7 @@ export interface EventConfirmationRequest {
   mutation: K8MutationRequest;
   subject: string;
   summary: string;
+  safe_summary?: string;
   effects: JsonValue[];
   confirmation: { preview_id: string; confirmation_token: string } | null;
 }
