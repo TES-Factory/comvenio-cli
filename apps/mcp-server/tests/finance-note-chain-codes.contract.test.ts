@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { createComvenioApiClient, isConnectorError, type RequestContext } from "@comvenio/comvenio-client";
-import { createConnectorError } from "@comvenio/connector-contracts";
+import { createConnectorError, publicReasonSentence } from "@comvenio/connector-contracts";
 
 import { FINANCE_DETAIL_CODES } from "../src/finance-detail-codes.ts";
 import { publicToolError } from "../src/public-tool-error.ts";
@@ -34,7 +34,6 @@ const context = (): RequestContext => ({
 const SECTION_6 = [
   "payment_date_correction_unknown", "payment_date_correction_not_current", "payment_date_correction_chain_unclear",
   "payment_date_correction_chain_not_enabled", "payment_date_correction_changed", "payment_date_receipt_required",
-  "recording_clock_behind",
 ];
 
 const CLOCK_SENTENCE = "recording_clock_behind: The clock of the service lies before a recording this write builds on — nothing was written, send the request again later";
@@ -50,8 +49,12 @@ async function failure(promise: Promise<unknown>) {
 }
 
 describe("steuerprofil v2.9 § 6: codes of the note chain", () => {
-  test("every new code of § 6 is a reviewed finance code", () => {
+  test("every new code of § 6 is a reviewed finance code; recording_clock_behind passes only as its fixed sentence", () => {
     for (const code of SECTION_6) expect(FINANCE_DETAIL_CODES.has(code), code).toBe(true);
+    // The finance list passes the first word of any conflict; the clock code carries "nothing was
+    // written" and so passes only in the bare form the client gives the finance 503 (Gegenlesen 5c043fdd).
+    expect(FINANCE_DETAIL_CODES.has("recording_clock_behind")).toBe(false);
+    expect(publicReasonSentence("CONFLICT", "recording_clock_behind", "de")).toContain("Es wurde nichts geschrieben.");
   });
 
   test("a refusal of § 6 reaches the customer as the bare code, without the entry or head it names", () => {
@@ -98,7 +101,9 @@ describe("steuerprofil v2.9 § 7: recording_clock_behind (503, nothing written)"
     const error = await failure(client.request({ method: "POST", service: "finance", path: `/entries/${entryId}/reverse`, context: context(), body: {} }));
     expect(error.code).toBe("CONFLICT");
     expect(error.retryable).toBe(false);
-    expect(error.detail?.startsWith("recording_clock_behind")).toBe(true);
+    // Only the bare code goes on: the service's sentence stays behind.
+    expect(error.detail).toBe("recording_clock_behind");
+    expect(error.message).not.toContain("send the request again later");
   });
 
   test("the same 503 of another service stays an outage: only the finance contract promises nothing was written (Gegenlesen 96b423bf, 1)", async () => {
@@ -146,13 +151,38 @@ describe("steuerprofil v2.9 § 7: recording_clock_behind (503, nothing written)"
     expect(error.code).toBe("UPSTREAM_UNAVAILABLE");
   });
 
-  test("the connector names the code and says nothing was written; a write is not OUTCOME_UNKNOWN", () => {
-    const error = createConnectorError({ code: "CONFLICT", message: "x", detail: CLOCK_SENTENCE, request_id: context().request_id, retryable: false });
+  test("the connector names the code and says nothing was written; a write is not OUTCOME_UNKNOWN", async () => {
+    const client = createComvenioApiClient(
+      { gatewayBaseUrl: "https://api.comvenio.app" },
+      { fetch: async () => new Response(JSON.stringify({ detail: CLOCK_SENTENCE }), { status: 503 }) },
+    );
+    const error = await failure(client.request({ method: "POST", service: "finance", path: `/entries/${entryId}/reverse`, context: context(), body: {} }));
     const shown = publicToolError(context(), "https://mcp.comvenio.app", error, "write", ENTRY_CORRECTION);
     expect(shown.structuredContent).toMatchObject({ code: "CONFLICT", detail: "recording_clock_behind" });
     expect(String(shown.structuredContent?.message)).toContain("Es wurde nichts geschrieben.");
     expect(JSON.stringify(shown)).not.toContain("OUTCOME_UNKNOWN");
     expect(JSON.stringify(shown)).not.toContain("send the request again later");
+  });
+
+  test("a conflict of another service whose message begins with the clock code gets neither the code nor the sentence (Gegenlesen 5c043fdd)", async () => {
+    for (const [service, status, detail] of [
+      ["club", 409, { code: "TAB_VERSION_CONFLICT", message: "recording_clock_behind: TAB_VERSION_CONFLICT" }],
+      ["club", 409, "recording_clock_behind: something else"],
+      ["finance", 409, "recording_clock_behind: not a 503"],
+    ] as const) {
+      const client = createComvenioApiClient(
+        { gatewayBaseUrl: "https://api.comvenio.app" },
+        { fetch: async () => new Response(JSON.stringify({ detail }), { status }) },
+      );
+      const error = await failure(client.request({ method: "POST", service, path: "/x", context: context(), body: {} }));
+      expect(error.code).toBe("CONFLICT");
+      const shown = publicToolError(context(), "https://mcp.comvenio.app", error, "write", ENTRY_CORRECTION);
+      const text = JSON.stringify(shown);
+      expect(text, JSON.stringify(detail)).not.toContain("Es wurde nichts geschrieben.");
+      expect((shown.structuredContent as { detail?: unknown }).detail, JSON.stringify(detail)).toBeUndefined();
+      const cli = toPublicError(new ConnectorClientError("x", shown.structuredContent), { lang: "de" });
+      expect(formatCliError(cli)).not.toContain("Es wurde nichts geschrieben.");
+    }
   });
 
   test("the CLI shows the code and the sentence in its language", () => {
