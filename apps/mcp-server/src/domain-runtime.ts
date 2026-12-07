@@ -344,8 +344,15 @@ class DomainWriteCoordinator {
     const tracked: ComvenioApiClient = {
       timeout_ms: client.timeout_ms,
       async request<T extends JsonValue>(request: Parameters<ComvenioApiClient["request"]>[0]): Promise<T> {
+        const writes = request.method !== "GET" && !writesNothing(request);
+        // The write phase starts when the first write request leaves, not before the
+        // preparing reads: a failed pre-read wrote nothing (codex CLI festival v2, finding 11).
+        if (writes) {
+          const call = calls.getStore();
+          if (call) call.phase.write_dispatched = true;
+        }
         const value = await client.request<T>(request);
-        if (request.method !== "GET" && !writesNothing(request)) {
+        if (writes) {
           const call = calls.getStore();
           if (call) call.phase.write_step_succeeded = true;
         }
@@ -354,7 +361,13 @@ class DomainWriteCoordinator {
     };
     if (client.requestBytes) {
       const requestBytes = client.requestBytes.bind(client);
-      tracked.requestBytes = requestBytes;
+      tracked.requestBytes = (request) => {
+        if (request.method !== "GET") {
+          const call = calls.getStore();
+          if (call) call.phase.write_dispatched = true;
+        }
+        return requestBytes(request);
+      };
     }
     return tracked;
   }
@@ -395,9 +408,11 @@ class DomainWriteCoordinator {
       ownerToken,
       this.#ttlMs,
     );
-    // From here the call is in its write phase: it either sends the write or replays the
-    // answer of an earlier one with the same key, which may carry an unknown outcome.
-    call.phase.write_dispatched = true;
+    // A held or finished key belongs to another run of the same write: its outcome may be
+    // unknown, so these answers count as write phase. A newly acquired key enters the write
+    // phase only when its first write request leaves (track) or a job starts: a failing
+    // pre-read inside the mutation wrote nothing (codex CLI festival v2, finding 11).
+    if (acquired.status !== "acquired") call.phase.write_dispatched = true;
     if (acquired.status === "conflict") {
       throw createConnectorError({
         code: "CONFLICT",
