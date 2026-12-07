@@ -320,7 +320,7 @@ function upstreamError(
   status: number,
   body: UpstreamBody,
   service: ComvenioApiRequest["service"],
-): { code: ConnectorErrorCode; retryable: boolean; required_scope?: OAuthScope } {
+): { code: ConnectorErrorCode; retryable: boolean; required_scope?: OAuthScope; detail?: string } {
   if (status === 403 && body.required_scope) {
     return { code: "SCOPE_REQUIRED", retryable: false, required_scope: body.required_scope };
   }
@@ -332,7 +332,10 @@ function upstreamError(
   // 96b423bf, 1). The code is the one the service sent, not a word of a message (Gegenlesen
   // 5c0dea61): an outage that only mentions it stays an outage.
   if (status === 503 && service === "finance" && body.code === "recording_clock_behind") {
-    return { code: "CONFLICT", retryable: false };
+    // The reason is the bare code: only this form carries the sentence "nothing was written"
+    // (PUBLIC_REASON_SENTENCES), never a message of another service that begins with it
+    // (Gegenlesen 5c043fdd).
+    return { code: "CONFLICT", retryable: false, detail: "recording_clock_behind" };
   }
   return errorForStatus(status);
 }
@@ -461,17 +464,18 @@ export function createComvenioApiClient(
         if (!response.ok) {
           const body = await upstreamBody(response);
           const mapped = upstreamError(response.status, body, request.service);
+          const shown = mapped.detail ?? body.detail;
           throw createConnectorError({
             code: mapped.code,
-            message: body.detail
-              ? `Der Comvenio-Dienst hat die Anfrage abgelehnt: ${body.detail}`
+            message: shown
+              ? `Der Comvenio-Dienst hat die Anfrage abgelehnt: ${shown}`
               : "Der Comvenio-Dienst hat die Anfrage abgelehnt.",
             request_id: context.request_id,
             retryable: mapped.retryable,
             ...(mapped.required_scope ? { required_scope: mapped.required_scope } : {}),
             // The cleaned reason, as on the JSON path (BUG b8327c6d); publicToolError
             // lets only reviewed codes through to the customer.
-            ...(body.detail ? { detail: body.detail } : {}),
+            ...(shown ? { detail: shown } : {}),
           });
         }
         return {
@@ -564,16 +568,17 @@ export function createComvenioApiClient(
               status: response.status,
               error_code: mapped.code,
             });
+            const shown = mapped.detail ?? detail;
             throw createConnectorError({
               code: mapped.code,
-              message: detail
-                ? `Der Comvenio-Dienst hat die Anfrage abgelehnt: ${detail}`
+              message: shown
+                ? `Der Comvenio-Dienst hat die Anfrage abgelehnt: ${shown}`
                 : "Der Comvenio-Dienst hat die Anfrage abgelehnt.",
               request_id: context.request_id,
               retryable: mapped.retryable,
               ...(retryAfter === undefined ? {} : { retry_after_seconds: retryAfter }),
               ...(mapped.required_scope ? { required_scope: mapped.required_scope } : {}),
-              ...(detail ? { detail } : {}),
+              ...(shown ? { detail: shown } : {}),
             });
           }
 

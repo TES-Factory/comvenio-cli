@@ -104,11 +104,12 @@ export const FINANCE_DETAIL_CODES: ReadonlySet<string> = new Set([
   // steuerprofil v2.9 § 6 (chain of payment-date notes): the six payment_date_* codes answer
   // POST /entries/{id}/payment-date-correction and POST /document-groups/{id}/payment-date-correction
   // (follow-up notes, clarifications, withdrawals). No connector action calls these routes yet
-  // (candidate since v2.5); the codes stand ready for it. recording_clock_behind (§ 7) also stops
-  // the existing reversals (single, group, account and department transfer): a 503 of the service
-  // that the client reads as CONFLICT, nothing was written. The sentence after a code can name an
+  // (candidate since v2.5); the codes stand ready for it. The sentence after a code can name an
   // entry, a group or the head of the chain; only the code passes.
+  // recording_clock_behind (§ 7, also on the existing reversals) is deliberately NOT here: this
+  // list lets the first word of any conflict through, and that code carries the sentence "nothing
+  // was written". The client turns only the finance 503 into the bare code, and the bare code
+  // reaches the customer through PUBLIC_REASON_SENTENCES (Gegenlesen 5c043fdd).
   "payment_date_correction_unknown", "payment_date_correction_not_current", "payment_date_correction_chain_unclear",
   "payment_date_correction_chain_not_enabled", "payment_date_correction_changed", "payment_date_receipt_required",
-  "recording_clock_behind",
 ]);
