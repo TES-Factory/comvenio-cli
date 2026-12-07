@@ -3,6 +3,8 @@
 // on /events/{event_id}… now reads the event first and stops when it belongs to another club.
 import { describe, expect, test } from "bun:test";
 
+import { createConnectorError } from "@comvenio/connector-contracts";
+
 import { K8_ACTION_DEFINITIONS } from "../src/tools/event-plan/definitions.ts";
 import { executeK8Operation } from "../src/tools/event-plan/handlers.ts";
 import { K8_ACTION_SCHEMAS } from "../src/tools/event-plan/schemas.ts";
@@ -114,4 +116,60 @@ describe("a write on an event of another club is refused before anything is writ
       expect(requests.filter((request) => request.method !== "GET").length).toBe(1);
     });
   }
+});
+
+// Contract event-write-club-guard v1 § 3.2 (stage A): a private event of another creator or a
+// private template may be closed to the person although the write is allowed. When the refusal
+// carries the guard mark of the event-service, the write goes out and the service decides by
+// X-Expected-Club-Id; a service without the mark keeps the refusal.
+type FakeRequest = { method: string; path: string; context: { request_id: string }; on_club_guard?: (guarded: boolean) => void };
+
+function refusingRead(code: "PERMISSION_DENIED" | "NOT_FOUND" | "UPSTREAM_UNAVAILABLE", guarded: boolean) {
+  const requests: FakeRequest[] = [];
+  const fake = {
+    request: async (request: FakeRequest) => {
+      requests.push(request);
+      if (request.method === "GET") {
+        request.on_club_guard?.(guarded);
+        throw createConnectorError({ code, message: "x", request_id: request.context.request_id, retryable: false });
+      }
+      return { id: event };
+    },
+  } as unknown as Args[4];
+  return { fake, requests };
+}
+
+describe("an event the person may not read is left to a guarding event-service", () => {
+  const cases: Array<[keyof typeof K8_ACTION_SCHEMAS, string, Record<string, unknown>]> = [
+    ["cai.event.04.update", "update", { event_id: event, changes: { title: "Sommerfest" } }],
+    ["cai.event.07.template_list_create_clone_instantiate", "instantiate", { template_id: event, instance: { start_time: "2027-07-04T10:00:00+02:00", end_time: "2027-07-04T18:00:00+02:00" } }],
+  ];
+  for (const code of ["PERMISSION_DENIED", "NOT_FOUND"] as const) {
+    for (const [actionId, operation, raw] of cases) {
+      test(`${actionId}/${operation} after ${code} with the guard mark writes`, async () => {
+        const { fake, requests } = refusingRead(code, true);
+        await executeK8Operation(actionId as Args[0], operation, inputFor(actionId, operation, raw), { club_id: club, request_id: "synthetic" } as Args[3], fake);
+        expect(requests.filter((request) => request.method !== "GET").length).toBe(1);
+      });
+
+      test(`${actionId}/${operation} after ${code} without the guard mark stays refused`, async () => {
+        const { fake, requests } = refusingRead(code, false);
+        await expect(executeK8Operation(actionId as Args[0], operation, inputFor(actionId, operation, raw), { club_id: club, request_id: "synthetic" } as Args[3], fake)).rejects.toMatchObject({ code });
+        expect(requests.filter((request) => request.method !== "GET")).toEqual([]);
+      });
+    }
+  }
+
+  test("a write to another service (menu assignment, supply) keeps the refusal despite the mark", async () => {
+    const { fake, requests } = refusingRead("PERMISSION_DENIED", true);
+    const actionId = "cai.event.28.menu_list_assign_unassign";
+    await expect(executeK8Operation(actionId as Args[0], "assign", inputFor(actionId, "assign", { event_id: event, event_area_id: event, menu_id: event }), { club_id: club, request_id: "synthetic" } as Args[3], fake)).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    expect(requests.filter((request) => request.method !== "GET")).toEqual([]);
+  });
+
+  test("another failure of the read still stops the write, mark or not", async () => {
+    const { fake, requests } = refusingRead("UPSTREAM_UNAVAILABLE", true);
+    await expect(executeK8Operation("cai.event.04.update" as Args[0], "update", inputFor("cai.event.04.update", "update", { event_id: event, changes: { title: "x" } }), { club_id: club, request_id: "synthetic" } as Args[3], fake)).rejects.toMatchObject({ code: "UPSTREAM_UNAVAILABLE" });
+    expect(requests.filter((request) => request.method !== "GET")).toEqual([]);
+  });
 });
