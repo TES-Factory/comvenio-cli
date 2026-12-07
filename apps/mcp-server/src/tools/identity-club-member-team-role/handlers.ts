@@ -292,6 +292,38 @@ const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
     await request(client, context, "DELETE", "ai", automationPath(input), { query: versionQuery(input) });
     return { deleted: true, id };
   },
+  // Club friendships (contract club-friendships-cli v1).
+  async "cai.club.26.friendship_list"(input, context, client) {
+    return request(client, context, "GET", "club", `/friendships/club/${string(input, "club_id")}`);
+  },
+  async "cai.club.27.friendship_requests"(input, context, client) {
+    const base = `/friendships/club/${string(input, "club_id")}`;
+    const incoming = await request(client, context, "GET", "club", `${base}/pending`);
+    const sent = await request(client, context, "GET", "club", `${base}/sent`);
+    return { incoming, sent };
+  },
+  async "cai.club.28.friendship_check"(input, context, client) {
+    return request(client, context, "GET", "club", "/friendships/check", {
+      query: { club_id_a: string(input, "club_id"), club_id_b: string(input, "other_club_id") },
+    });
+  },
+  async "cai.club.29.friendship_request"(input, context, client) {
+    const body: JsonObject = { friend_club_id: string(input, "friend_club_id") };
+    const message = record(input).message;
+    if (typeof message === "string") body.message = message;
+    return request(client, context, "POST", "club", "/friendships/", { query: { club_id: string(input, "club_id") }, body });
+  },
+  async "cai.club.30.friendship_respond"(input, context, client) {
+    const status = record(input).accept === true ? "ACCEPTED" : "DECLINED";
+    return request(client, context, "PATCH", "club", `/friendships/${string(input, "friendship_id")}/respond`, {
+      query: { club_id: string(input, "club_id") }, body: { status },
+    });
+  },
+  async "cai.club.31.friendship_end"(input, context, client) {
+    const id = string(input, "friendship_id");
+    await request(client, context, "DELETE", "club", `/friendships/${id}`, { query: { club_id: string(input, "club_id") } });
+    return { deleted: true, id };
+  },
 
   async "cai.member.01.list"(input, context, client) {
     const data = record(input);
