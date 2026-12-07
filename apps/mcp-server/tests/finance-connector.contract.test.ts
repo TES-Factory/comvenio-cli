@@ -603,6 +603,8 @@ describe("K14: der Routenvertrag nennt die Vorpruefungen", () => {
       "cai.finance.36.budget_organigram",
       // buchhaltung-13-04: das Detail trägt nur die nackte Kennung der Buchung.
       "cai.finance.38.entry_detail",
+      // Decision 2026-12-07: the preview of device_revoke reads the own devices to name the device.
+      "cai.finance.40.crypto",
       // Beleg-Upload: die Buchung wird vor dem Jobstart und im Job vor dem Verbrauch der Datei gelesen.
       "cai.finance.41.receipt_upload",
       // steuerprofil v1: set liest das gespeicherte Profil des Jahres, die Vorschau von recalculate das geltende.

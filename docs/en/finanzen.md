@@ -225,6 +225,12 @@ gets the first result for 24 hours instead of a second effect. `finance run`, th
 `pair`, `unpair`, `key-status`, `belege` and `pruefung` without `--kennzeichnen` refuse it before
 anything is sent.
 
+`comvenio finance unpair` (operation `device_revoke` of `cai.finance.40.crypto`) is a step with
+confirmation: the preview names the device, the command confirms it itself. With `--no-confirm` it
+stops at the preview; the device then stays registered and its key stays in the key store. Through
+`comvenio action call` the operation first answers with the preview, which `comvenio action confirm`
+carries out.
+
 ## Concepts and how they connect
 
 - **Annual plan** — the budget of one club year, addressed with `--year <year>`. It carries the
@@ -576,7 +582,7 @@ Purpose: Der Arbeitsplatz des Kassiers für alles, was als Beleg hereinkommt: zu
 - `cai.finance.37.budget_season` — seasons, season_tree, season_frame_set, season_frame_versions, frame_proposal (read, change with confirmation) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.38.entry_detail` — entry, open_items (read) · Scopes: `finance.read`
 - `cai.finance.39.budget_period` — show, set, tree, frame_set, frame_versions, statement, window_position_create, window_position_update (read, change with confirmation) · Scopes: `finance.read`, `finance.write`
-- `cai.finance.40.crypto` — status, devices, device_register, device_revoke, grant_mine, unlock (read, change) · Scopes: `finance.read`, `finance.write`
+- `cai.finance.40.crypto` — status, devices, device_register, device_revoke, grant_mine, unlock (read, change, change with confirmation) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.41.receipt_upload` — upload (change) · Scopes: `finance.write`, `files.import`, `files.write`
 - `cai.finance.42.tax_profile` — list, show, set, recalculate (read, change, change with confirmation) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.43.tax_values` — list (read) · Scopes: `club.read`

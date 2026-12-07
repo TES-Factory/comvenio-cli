@@ -361,7 +361,8 @@ COMVENIO_ENV=dev COMVENIO_CLIENT_ID=… COMVENIO_CLIENT_SECRET=… comvenio acti
 - `cai.persona.03.delete` widerruft den Grant, beendet die Mitgliedschaft und
   entfernt das Konto.
 
-Mehr Rechte als Mitglied bekommt eine Persona mit `cai.role.09.assign`. Für die
+Mehr Rechte als Mitglied bekommt eine Persona mit `cai.role.09.assign`; die Zuweisung
+antwortet zuerst mit einer Vorschau, die `comvenio action confirm` ausführt. Für die
 Vereinsfinanzen (zum Beispiel die Freigabe eines Kassenberichts als zweite
 Person) muss die Rolle für den ganzen Verein gelten (`scope` `club`). Mit einer
 Rolle nur für eine Abteilung antwortet der Finanz-Hub mit `PERMISSION_DENIED`.

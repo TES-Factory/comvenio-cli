@@ -40,7 +40,11 @@ selbst; einmal koppeln genügt.
    „Deine Geräte" auf „Koppeln" — oder ein Kassier gibt dem Gerät „Zugang".
 3. Stand ansehen: `comvenio finance key-status` (gekoppelt, Zugang, entsperrt bis).
 4. Gerät abmelden: `comvenio finance unpair` (Operation `device_revoke`, löscht den Schlüssel
-   aus dem Schlüsselbund).
+   aus dem Schlüsselbund). Die Abmeldung ist ein Schritt mit Bestätigung: Die Vorschau nennt das
+   Gerät, der Befehl bestätigt sie selbst. Mit `--no-confirm` hält er an der Vorschau an; das
+   Gerät bleibt dann angemeldet und der Schlüssel im Schlüsselbund. Über
+   `comvenio action call cai.finance.40.crypto` antwortet `device_revoke` zuerst mit der Vorschau,
+   die `comvenio action confirm` ausführt.
 
 Das CLI sperrt nach einem Befehl nicht wieder: Das würde die Browser-Sitzung derselben Person
 beenden. Der Finanzdienst vergisst den Schlüssel nach 30 Minuten ohne Aktivität.
@@ -597,7 +601,7 @@ Zweck: Der Arbeitsplatz des Kassiers für alles, was als Beleg hereinkommt: zuor
 - `cai.finance.37.budget_season` — seasons, season_tree, season_frame_set, season_frame_versions, frame_proposal (lesen, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.38.entry_detail` — entry, open_items (lesen) · Scopes: `finance.read`
 - `cai.finance.39.budget_period` — show, set, tree, frame_set, frame_versions, statement, window_position_create, window_position_update (lesen, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
-- `cai.finance.40.crypto` — status, devices, device_register, device_revoke, grant_mine, unlock (lesen, ändern) · Scopes: `finance.read`, `finance.write`
+- `cai.finance.40.crypto` — status, devices, device_register, device_revoke, grant_mine, unlock (lesen, ändern, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.41.receipt_upload` — upload (ändern) · Scopes: `finance.write`, `files.import`, `files.write`
 - `cai.finance.42.tax_profile` — list, show, set, recalculate (lesen, ändern, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.43.tax_values` — list (lesen) · Scopes: `club.read`
