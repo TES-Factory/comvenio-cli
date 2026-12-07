@@ -4,7 +4,7 @@ import { createConnectorError, isConnectorError, type JsonValue, type RequestCon
 import { publicExternalSyncConfig, publicExternalSyncResult } from "../../run-reports.ts";
 import { privateCalendarEvent, privateCalendarEvents, redactEventPlanValue } from "./privacy.ts";
 import { rangeQuery, type LocalDateRange } from "./calendar.ts";
-import { HELD_REASONS, UNRESOLVED_REASONS } from "./schemas.ts";
+import { HELD_REASONS, MEAL_OPTION_READ_FIELDS, MEAL_READ_FIELDS, UNRESOLVED_REASONS } from "./schemas.ts";
 import { EVENT_CLUB_PREFLIGHT, K8_ACTION_DEFINITIONS } from "./definitions.ts";
 import type { K8ActionId } from "./types.ts";
 
@@ -647,12 +647,29 @@ const mealReportBody = (i: JsonObject): JsonValue => ({
   ...(i.allergen_versions_seen !== undefined ? { allergen_versions_seen: i.allergen_versions_seen } : {}),
 });
 
+// G3: a meal goes back as get returned it. The read fields stay behind (the service forbids
+// extras) and a price read as text ("12.50") goes as the number the service also accepts.
+const READ_ONLY_MEAL: ReadonlySet<string> = new Set(MEAL_READ_FIELDS);
+const READ_ONLY_OPTION: ReadonlySet<string> = new Set(MEAL_OPTION_READ_FIELDS);
+const withoutFields = (value: any, fields: ReadonlySet<string>): any =>
+  Object.fromEntries(Object.entries(value ?? {}).filter(([key]) => !fields.has(key)));
+function mealForSet(meal: any): any {
+  if (!meal || typeof meal !== "object") return meal;
+  const options = Array.isArray(meal.options)
+    ? meal.options.map((option: any) => {
+      const kept = withoutFields(option, READ_ONLY_OPTION);
+      return typeof kept.price_display === "string" ? { ...kept, price_display: Number(kept.price_display) } : kept;
+    })
+    : meal.options;
+  return { ...withoutFields(meal, READ_ONLY_MEAL), ...(options === undefined ? {} : { options }) };
+}
+
 simple(meals, "get", "GET", by("/events/", "event_id", "/meals"), { prepare: festivalOfClub });
 // Replaces the whole catalogue with the version read (If-Match is mandatory, § 2); a dish with
 // orders cannot be removed or renamed (409 of the service, § 10.12).
 simple(meals, "set", "PUT", by("/events/", "event_id", "/meals"), {
   prepare: checked(strongVersion, festivalOfClub),
-  body: (i) => ({ meals: i.meals ?? [] }),
+  body: (i) => ({ meals: (Array.isArray(i.meals) ? i.meals : []).map(mealForSet) }),
   if_match: ifMatchGiven,
 });
 simple(meals, "orders", "GET", by("/events/", "event_id", "/meals/orders"), { prepare: festivalOfClub });
