@@ -142,6 +142,41 @@ add("cai.menu.09.apply", "apply", async (input, context, client) => {
   return { menu: redactSupplyValue(assertClub(styled, input, context)), items: redactSupplyValue(bulk) };
 });
 
+// G4: the recipe links of a menu item. The item must belong to the selected club before anything
+// is sent (the service checks the right in the item's club, which may be another club of the same
+// person). The answer names the linked recipe only: its ingredients, prices and suppliers stay
+// with cai.recipe.04.show.
+async function ownMenuItem(input: JsonObject, context: RequestContext, client: ComvenioApiClient): Promise<string> {
+  const itemId = string(input, "menu_item_id");
+  assertClub(await client.request<JsonValue>({ method: "GET", service: "supply", path: `/menu/items/${itemId}`, context }), input, context);
+  return itemId;
+}
+function recipeLink(value: JsonValue, input: JsonObject, context: RequestContext): JsonValue {
+  const link = record(value);
+  const recipe = link.recipe !== null && typeof link.recipe === "object" && !Array.isArray(link.recipe) ? link.recipe : null;
+  if (recipe) assertClub(recipe, input, context);
+  return {
+    ...pick(link, ["id", "menu_item_id", "recipe_id", "role", "sort_order", "is_active", "created_at"]),
+    recipe: recipe ? pick(recipe, ["id", "name", "yield_portions", "yield_confirmed"]) : null,
+  };
+}
+add("cai.menu.11.item_recipes", "list", async (input, context, client) => {
+  const itemId = await ownMenuItem(input, context, client);
+  const links = await client.request<JsonValue>({ method: "GET", service: "supply", path: `/menu/menu-items/${itemId}/recipes`, context });
+  return { menu_item_id: itemId, links: (Array.isArray(links) ? links : []).slice(0, 100).map((link) => recipeLink(link, input, context)) };
+});
+add("cai.menu.11.item_recipes", "add", async (input, context, client) => {
+  const itemId = await ownMenuItem(input, context, client);
+  const link = await client.request<JsonValue>({ method: "POST", service: "supply", path: `/menu/menu-items/${itemId}/recipes`, context, body: pick(input, ["recipe_id", "role", "sort_order"]) });
+  return recipeLink(link, input, context);
+});
+add("cai.menu.11.item_recipes", "remove", async (input, context, client) => {
+  const itemId = await ownMenuItem(input, context, client);
+  const recipeId = string(input, "recipe_id");
+  await client.request<JsonValue>({ method: "DELETE", service: "supply", path: `/menu/menu-items/${itemId}/recipes/${recipeId}`, context });
+  return { removed: true, menu_item_id: itemId, recipe_id: recipeId };
+});
+
 export function hasK11OperationHandler(actionId: K11ActionId, operation: string): boolean { return handlers.has(key(actionId, operation)); }
 export async function executeK11Operation(actionId: K11ActionId, operation: string, inputValue: JsonValue, context: RequestContext, client: ComvenioApiClient): Promise<JsonValue> {
   const handler = handlers.get(key(actionId, operation)); if (!handler) throw new Error(`${actionId}:${operation}: Der typisierte Handler fehlt.`); return handler(record(inputValue), context, client);

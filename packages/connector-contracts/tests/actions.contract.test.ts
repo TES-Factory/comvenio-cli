@@ -223,9 +223,10 @@ describe("Comvenio connector inventory contract", () => {
     // +3 festival catering: meals, own groups, table suggestion (contract event-festival-catering v1/v2, cai.event.32..34),
     // +1 tournament view (contract turnier-ansicht v1, cai.turnier.16.view),
     // +1 test persona with its own club, DEV only (contract dev-personas-own-club v1, cai.persona.04.found_club).
-    // +6 club friendships over OAuth (contract club-friendships-cli v1, cai.club.26..31).
-    expect(directActionIds).toHaveLength(457);
-    expect(new Set(directActionIds).size).toBe(457);
+    // +6 club friendships over OAuth (contract club-friendships-cli v1, cai.club.26..31),
+    // +1 recipe links of a menu item (G4 DEV-Gegenprobe Festbedarf Stufe B, cai.menu.11.item_recipes).
+    expect(directActionIds).toHaveLength(458);
+    expect(new Set(directActionIds).size).toBe(458);
     expect(additiveActionIds).toEqual([
       // Chronicle backfill (user-service, task ee9703ef): no legacy command; MasterAdmin only.
       "cai.chronicle.01.backfill",
@@ -352,6 +353,9 @@ describe("Comvenio connector inventory contract", () => {
       // migriert wurde. cai.homepage.05.convert (comvenio-cli-doku 06 §4.3,
       // 2026-09-29) uebernimmt seinen Algorithmus additiv ins Werkzeug.
       "cai.homepage.05.convert",
+      // Recipe links of a menu item (supply-service /menu/menu-items/{id}/recipes, G4): the
+      // web-page sets them in MenuItemRecipeManager; no legacy command.
+      "cai.menu.11.item_recipes",
       // Own notification inbox (notify-service /notifications/inbox): the signed-in person only,
       // entries without a club included; no legacy command.
       "cai.notification.01.inbox",
@@ -440,8 +444,8 @@ describe("Comvenio connector inventory contract", () => {
     expect(Object.keys(definitions).sort()).toEqual([...directActionIds].sort());
     expect(Object.keys(schemas).sort()).toEqual([...directActionIds].sort());
     expect(summary).toMatchObject({
-      discovered_actions: 457,
-      published_domain_actions: 455,
+      discovered_actions: 458,
+      published_domain_actions: 456,
       blocked_action_ids: [
         "cai.club.01.info",
         "cai.role.15.effective",
@@ -1315,16 +1319,16 @@ function k11Dependencies(client: ComvenioApiClient): K11ExecutionDependencies {
 }
 
 describe("K11 recipe, ingredient, shopping and menu adapter contract", () => {
-  test("TC-01/TC-02: exposes all six entities and exactly 6/5/11/23/2/10 actions", () => {
+  test("TC-01/TC-02: exposes all six entities and exactly 6/5/11/23/2/11 actions", () => {
     expect(K11_RECIPE_ACTION_IDS).toHaveLength(6);
     expect(K11_INGREDIENT_ACTION_IDS).toHaveLength(5);
     expect(K11_INGREDIENT_CATEGORY_ACTION_IDS).toHaveLength(11);
     expect(K11_SHOPPING_ACTION_IDS).toHaveLength(23);
     expect(K11_TEMPLATE_ACTION_IDS).toHaveLength(2);
-    expect(K11_MENU_ACTION_IDS).toHaveLength(10);
-    expect(K11_ACTION_IDS).toHaveLength(57);
-    expect(Object.keys(K11_ACTION_DEFINITIONS)).toHaveLength(57);
-    expect(Object.keys(K11_ACTION_SCHEMAS)).toHaveLength(57);
+    expect(K11_MENU_ACTION_IDS).toHaveLength(11);
+    expect(K11_ACTION_IDS).toHaveLength(58);
+    expect(Object.keys(K11_ACTION_DEFINITIONS)).toHaveLength(58);
+    expect(Object.keys(K11_ACTION_SCHEMAS)).toHaveLength(58);
     const sets = createK11ToolSets(k11Dependencies(k7Client(async () => [])));
     expect({
       recipe: sets.recipe.listDefinitions().length,
@@ -1333,7 +1337,7 @@ describe("K11 recipe, ingredient, shopping and menu adapter contract", () => {
       shopping: sets.shopping.listDefinitions().length,
       template: sets.template.listDefinitions().length,
       menu: sets.menu.listDefinitions().length,
-    }).toEqual({ recipe: 6, ingredient: 5, ingredient_category: 11, shopping: 23, template: 2, menu: 10 });
+    }).toEqual({ recipe: 6, ingredient: 5, ingredient_category: 11, shopping: 23, template: 2, menu: 11 });
   });
 
   test("corrects the legacy from-template risk and confirms implicit ingredient creation", () => {
