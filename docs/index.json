@@ -1341,7 +1341,10 @@
           "gastverein",
           "festzug",
           "gründungsfest",
-          "fahnenweihe"
+          "fahnenweihe",
+          "festbedarf",
+          "essen",
+          "tischplan"
         ],
         "en": [
           "event",
