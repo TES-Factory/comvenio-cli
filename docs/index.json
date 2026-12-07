@@ -241,6 +241,33 @@
       }
     },
     {
+      "id": "fehler/action-not-found",
+      "kategorie": "fehler",
+      "title": {
+        "de": "ACTION_NOT_FOUND — Eine Action mit dieser Kennung gibt es nicht.",
+        "en": "ACTION_NOT_FOUND — There is no action with this id."
+      },
+      "stichwoerter": {
+        "de": [
+          "action",
+          "kennung",
+          "tippfehler",
+          "action-id"
+        ],
+        "en": [
+          "action",
+          "id",
+          "typo",
+          "action id"
+        ]
+      },
+      "domaenen": [],
+      "pfad": {
+        "de": "docs/fehler/action-not-found.md",
+        "en": "docs/en/fehler/action-not-found.md"
+      }
+    },
+    {
       "id": "fehler/action-not-listed",
       "kategorie": "fehler",
       "title": {
