@@ -66,8 +66,7 @@ function actionArguments(input: { input: JsonObject; idempotency_key?: string })
 
 export function connectorToolActionId(tool: ConnectorTool): string | null {
   const actionId = tool._meta?.["comvenio/actionId"];
-  return typeof actionId === "string"
-    && /^cai\.[a-z0-9][a-z0-9._-]{2,180}$/u.test(actionId)
+  return typeof actionId === "string" && isActionId(actionId)
     ? actionId
     : null;
 }
@@ -96,9 +95,19 @@ function object(value: unknown): JsonObject | null {
     : null;
 }
 
+/** The form of every canonical action id ("cai.member.01.list"). */
+export function isActionId(actionId: string): boolean {
+  return /^cai\.[a-z0-9][a-z0-9._-]{2,180}$/u.test(actionId);
+}
+
 export function connectorActionToolName(actionId: string): string {
-  if (!/^cai\.[a-z0-9][a-z0-9._-]{2,180}$/u.test(actionId)) {
-    throw new ConnectorClientError("Die Action-ID ist ungültig.");
+  if (!isActionId(actionId)) {
+    // An id of another form names no action: a public code instead of UNKNOWN_ERROR
+    // (finding 2026-12-07, `action call member.list`).
+    throw new ConnectorClientError("Die Action-ID ist ungültig.", {
+      error: "action_not_found",
+      code: "ACTION_NOT_FOUND",
+    });
   }
   const base = actionId.replace(/^cai\./u, "cv_").replace(/[^a-z0-9]+/gu, "_")
     .replace(/^_+|_+$/gu, "");

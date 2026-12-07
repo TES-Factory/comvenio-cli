@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { CAC } from "cac";
 
 import { AuthError, loadState } from "../auth.ts";
-import { PublicCliError } from "../errors.ts";
+import { PublicCliError, resolveCliLang } from "../errors.ts";
 import { DeviceKeyStore } from "../finance-key/keystore.ts";
 import { unlockIfSetUp } from "../finance-key/unlock.ts";
 import { needsFinanceUnlock } from "./finance-connector.ts";
@@ -13,7 +13,9 @@ import {
   ConnectorClientError,
   connectorActionToolName,
   connectorToolActionId,
+  isActionId,
 } from "../mcp/client.ts";
+import { actionNotFound, similarActionsDetail, similarActionsLine } from "./action-not-found.ts";
 import {
   FILE_UPLOAD_ACTIONS,
   assertNoFileDerivedFields,
@@ -197,13 +199,21 @@ export function registerActionCommands(cli: CAC): void {
         if (!actionId) {
           throw new Error("action call benötigt eine kanonische Action-ID.");
         }
+        const lang = resolveCliLang(process.argv, process.env);
+        if (!isActionId(actionId)) throw await actionNotFound(actionId, client, lang);
         const input = callInput!;
         const toolName = connectorActionToolName(actionId);
         const cacheKey = await toolCacheKey();
-        const notListed = () => new PublicCliError(
-          "ACTION_NOT_LISTED",
-          "Diese Action ist im aktuellen OAuth-, Vereins- und Rechtekontext nicht freigegeben.",
-        );
+        const notListed = async () => {
+          // A typo in a well-formed id ("cai.member.list") lands here as well: name the similar
+          // actions of this connection.
+          const detail = await similarActionsDetail(actionId, client, lang);
+          return new PublicCliError(
+            "ACTION_NOT_LISTED",
+            "Diese Action ist im aktuellen OAuth-, Vereins- und Rechtekontext nicht freigegeben.",
+            detail ? { detail } : {},
+          );
+        };
         // No tools/list before a call: the connector checks this one action (scope, release,
         // rights) and does not offer it otherwise. A hint from an earlier list only spares a
         // read the idempotency key; without one the key is sent and a read ignores it.
@@ -221,7 +231,7 @@ export function registerActionCommands(cli: CAC): void {
         } catch (error) {
           if (toolNotOffered(error, toolName)) {
             if (hint) await forgetTools();
-            throw notListed();
+            throw await notListed();
           }
           throw error;
         }
@@ -240,12 +250,17 @@ export function registerActionCommands(cli: CAC): void {
         if (!actionId) {
           throw new Error("action show benötigt eine kanonische Action-ID.");
         }
-        const tool = (await listAndRemember(client))
-          .find((entry) => entry.name === connectorActionToolName(actionId));
+        const lang = resolveCliLang(process.argv, process.env);
+        if (!isActionId(actionId)) throw await actionNotFound(actionId, client, lang);
+        const tools = await listAndRemember(client);
+        const tool = tools.find((entry) => entry.name === connectorActionToolName(actionId));
         if (!tool) {
+          const offered = tools.map(connectorToolActionId).filter((id): id is string => id !== null);
+          const detail = similarActionsLine(actionId, offered, lang);
           throw new PublicCliError(
             "ACTION_NOT_LISTED",
             "Diese Action ist im aktuellen OAuth-, Vereins- und Rechtekontext nicht freigegeben.",
+            detail ? { detail } : {},
           );
         }
         output(
