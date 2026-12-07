@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "catalog_source_hash_sha256": "84eae5f53caf097ccff1dfab497487d2f30d6084b1c64240d00ac9dfcbc1ad84",
+  "catalog_source_hash_sha256": "e04347755e70a7942e2782dd5a7045812ecc34915dd9d52555b77199a29bf47c",
   "coverage": "every_published_tool",
   "cases": [
     {
@@ -1671,6 +1671,51 @@
     {
       "tool_name": "cv_event_31_festival_kinds_profile_template_apply",
       "prompt": "Prüfe „Comvenio: Veranstaltungen – festival kinds profile profile set template apply“ mit synthetischen Daten im ausgewählten Testverein.",
+      "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
+      "required_surfaces": [
+        "web",
+        "mobile"
+      ],
+      "verifies": [
+        "schema",
+        "security_schemes",
+        "annotations",
+        "rbac_recheck"
+      ]
+    },
+    {
+      "tool_name": "cv_event_32_meal_get_set_orders_summary_export_order",
+      "prompt": "Prüfe „Comvenio: Veranstaltungen – meal get set orders summary export order host order“ mit synthetischen Daten im ausgewählten Testverein.",
+      "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
+      "required_surfaces": [
+        "web",
+        "mobile"
+      ],
+      "verifies": [
+        "schema",
+        "security_schemes",
+        "annotations",
+        "rbac_recheck"
+      ]
+    },
+    {
+      "tool_name": "cv_event_33_own_group_get_set",
+      "prompt": "Prüfe „Comvenio: Veranstaltungen – own group get set“ mit synthetischen Daten im ausgewählten Testverein.",
+      "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
+      "required_surfaces": [
+        "web",
+        "mobile"
+      ],
+      "verifies": [
+        "schema",
+        "security_schemes",
+        "annotations",
+        "rbac_recheck"
+      ]
+    },
+    {
+      "tool_name": "cv_event_34_table_suggest_confirm",
+      "prompt": "Prüfe „Comvenio: Veranstaltungen – table suggest confirm“ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",
