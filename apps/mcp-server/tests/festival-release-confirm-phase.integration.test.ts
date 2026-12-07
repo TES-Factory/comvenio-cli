@@ -203,6 +203,25 @@ describe("festival release: the phase of a failed confirmation", () => {
     }
   });
 
+  test("a repeat with the same key after an unknown outcome writes nothing a second time", async () => {
+    // codex Altbefunde 2026-12-07, finding 1: the key was freed after the lost answer, so the
+    // same write could run twice. It stays held now; the repeat is refused before any POST.
+    const key = "c4444444-4444-4444-8444-444444444444";
+    const first = await previewAndConfirm(key);
+    const before = releases();
+    mode.release = "fail";
+    try {
+      const confirmed = await confirm(first);
+      expect(confirmed.result.structuredContent.code).toBe("OUTCOME_UNKNOWN");
+    } finally {
+      mode.release = "ok";
+    }
+    const repeat = await confirm(await previewAndConfirm(key));
+    expect(repeat.result.isError).toBe(true);
+    expect(repeat.result.structuredContent.code).toBe("CONFLICT");
+    expect(releases()).toBe(before + 1);
+  });
+
   test("a confirmed release answers with the released tables and the new version", async () => {
     const handle = await previewAndConfirm("c3333333-3333-4333-8333-333333333333");
     const before = releases();

@@ -18,7 +18,6 @@ const OWN_BINDING = new Set([
   "cai.event.22.design_theme_and_asset_workflows/asset_upload",
   "cai.event.29.guest_club_list_invite_resend_update_cancel_respond/respond",
   "cai.event.29.guest_club_list_invite_resend_update_cancel_respond/withdraw",
-  "cai.event.31.festival_kinds_profile_template_apply/profile_set",
   "cai.event.32.meal_get_set_orders_summary_export_order/order",
 ]);
 
@@ -37,12 +36,37 @@ test("every write on an event of the event-service declares the event read as pr
   expect(missing).toEqual([]);
 });
 
+// Writes that name the host's event in the body or under another path (codex Altbefunde
+// 2026-12-07, finding 2). club_self_join is left out on purpose: it names another club's event.
+const HOST_WRITES = [
+  "cai.event.09.area_list_add_show_update_delete_bulk_copy/add",
+  "cai.event.09.area_list_add_show_update_delete_bulk_copy/bulk",
+  "cai.event.10.assignment_list_add_remove_clear/add",
+  "cai.event.17.tag_category_and_assignment_workflows/assign",
+  "cai.event.17.tag_category_and_assignment_workflows/clear",
+  "cai.event.19.invitation_and_club_invitation_workflows/member_add_groups",
+  "cai.event.19.invitation_and_club_invitation_workflows/member_add_departments",
+  "cai.event.19.invitation_and_club_invitation_workflows/member_add_org_groups",
+  "cai.event.19.invitation_and_club_invitation_workflows/club_add",
+  "cai.event.19.invitation_and_club_invitation_workflows/club_external",
+  "cai.event.28.menu_list_assign_unassign/assign",
+];
+
+test("writes that name the host's event outside the path declare the event read as preflight", () => {
+  const missing = HOST_WRITES.filter((key) => {
+    const [actionId, name] = key.split("/") as [keyof typeof K8_ACTION_DEFINITIONS, string];
+    return !K8_ACTION_DEFINITIONS[actionId].operations[name]!.backend_routes.some((route) => route.method === "GET" && route.purpose === "preflight" && route.normalized_path_template === "/events/{event_id}");
+  });
+  expect(missing).toEqual([]);
+});
+
 function client(eventClub: string) {
   const requests: { method: string; path: string }[] = [];
   const fake = {
     request: async (request: { method: string; path: string }) => {
       requests.push(request);
-      if (request.method === "GET" && request.path === `/events/${event}`) return { id: event, club_id: eventClub };
+      if (request.method === "GET" && request.path === `/events/${event}`) return { id: event, club_id: eventClub, series_id: event, start_time: "2026-07-04T10:00:00+02:00" };
+      if (request.method === "GET" && request.path === `/event-series/${event}`) return { id: event, series_type: "YEARLY_TEMPLATE" };
       return { id: event };
     },
   } as unknown as Args[4];
@@ -55,6 +79,13 @@ const CASES: Array<[keyof typeof K8_ACTION_SCHEMAS, string, Record<string, unkno
   ["cai.event.06.delete", "delete", { event_id: event }],
   ["cai.event.13.program_list_add_update_delete_reorder", "reorder", { event_id: event, item_ids: [event] }],
   ["cai.event.29.guest_club_list_invite_resend_update_cancel_respond", "resend", { event_id: event, guest_club_id: event }],
+  ["cai.event.07.template_list_create_clone_instantiate", "instantiate", { template_id: event, instance: { start_time: "2027-07-04T10:00:00+02:00", end_time: "2027-07-04T18:00:00+02:00" } }],
+  ["cai.event.26.instance_previous_next_compare_clone_next", "clone_next", { event_id: event }],
+  ["cai.event.09.area_list_add_show_update_delete_bulk_copy", "add", { event_id: event, area: { name: "Bar" } }],
+  ["cai.event.17.tag_category_and_assignment_workflows", "clear", { event_id: event }],
+  ["cai.event.19.invitation_and_club_invitation_workflows", "club_add", { event_id: event, invited_club_id: otherClub, invitation_type: "public" }],
+  ["cai.event.19.invitation_and_club_invitation_workflows", "club_external", { event_id: event, external_email: "kontakt@example.com", external_club_name: "SV Beispiel" }],
+  ["cai.event.28.menu_list_assign_unassign", "assign", { event_id: event, event_area_id: event, menu_id: event }],
 ];
 
 // Single-operation actions take no operation field; operations behind a confirmation take the

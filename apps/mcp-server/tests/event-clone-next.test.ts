@@ -26,7 +26,7 @@ async function run(raw: Record<string, unknown>, answers: Record<string, unknown
 }
 
 const yearly = {
-  [`GET /events/${event}`]: { id: event, series_id: series, start_time: "2026-07-18T14:00:00Z" },
+  [`GET /events/${event}`]: { id: event, club_id: club, series_id: series, start_time: "2026-07-18T14:00:00Z" },
   [`GET /event-series/${series}`]: { id: series, series_type: "YEARLY_TEMPLATE" },
 };
 
@@ -41,7 +41,7 @@ test("a given start time is used", async () => {
 });
 
 test("an event without a yearly series is refused with the reviewed reason and nothing is written", async () => {
-  const answers = { [`GET /events/${event}`]: { id: event, series_id: null, start_time: "2026-07-18T14:00:00Z" } };
+  const answers = { [`GET /events/${event}`]: { id: event, club_id: club, series_id: null, start_time: "2026-07-18T14:00:00Z" } };
   let requests: any[] = [];
   await expect((async () => { ({ requests } = await run({ event_id: event }, answers)); })()).rejects.toMatchObject({ code: "VALIDATION_FAILED", detail: "event_not_in_yearly_series" });
   expect(requests.some((r) => r.method !== "GET")).toBe(false);

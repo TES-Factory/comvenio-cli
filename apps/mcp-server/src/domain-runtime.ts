@@ -11,6 +11,7 @@ import {
   CONFIRMATION_WIDGET_SCHEMA,
   createConnectorError,
   createProviderNeutralResult,
+  isConnectorError,
   type ImageContent,
   type JsonValue,
   type OAuthScope,
@@ -319,6 +320,14 @@ const WRITE_RESULT_NOT_STORED = "write_result_not_stored";
 /** Connector reason: an earlier write step of the action succeeded, a later one failed. */
 const WRITE_STEP_PARTIAL = "write_step_partial";
 
+/**
+ * True when the service answered the write with a definite refusal (4xx and the like): nothing
+ * was written, so the key may be freed. A timeout or an unavailable service is no answer.
+ */
+function answeredDefinitely(error: unknown): boolean {
+  return isConnectorError(error) && error.code !== "UPSTREAM_TIMEOUT" && error.code !== "UPSTREAM_UNAVAILABLE";
+}
+
 class DomainWriteCoordinator {
   readonly #calls = new AsyncLocalStorage<DomainCallSafety>();
   readonly #ttlMs = 24 * 60 * 60 * 1_000;
@@ -447,6 +456,13 @@ class DomainWriteCoordinator {
           request_id: request.context.request_id,
           retryable: false,
         });
+      }
+      if (call.phase.write_dispatched && !answeredDefinitely(error)) {
+        // A write request left and no definite answer came back (timeout, lost connection,
+        // server error): it may have run. The key stays held until it expires, so a repeat with
+        // the same key meets "running" instead of writing a second time (codex Altbefunde
+        // 2026-12-07, finding 1). The caller hears OUTCOME_UNKNOWN.
+        throw error;
       }
       await this.stateStore.abortWrite(key, payloadHash, ownerToken);
       throw error;
