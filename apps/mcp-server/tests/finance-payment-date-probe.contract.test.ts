@@ -102,11 +102,11 @@ const run = (client: ComvenioApiClient, input: Record<string, JsonValue>, who: C
   createK14ToolSet({ client }).execute({ action_id: PROBE, input: { club_id: clubId, operation: "report", ...input }, context: ctx, capability_snapshot: who });
 
 describe("steuerprofil v2.5 § H.2: definition", () => {
-  test("number 45 behind cai.finance.43.tax_values in the K14 inventory", () => {
+  test("number 45 is the probe and nothing else; 44 stays free for cai.finance.44.tax_profile_v2", () => {
     const ids = [...K14_FINANCE_ACTION_IDS] as string[];
-    expect(ids).toContain(PROBE);
-    expect(ids.indexOf(PROBE)).toBe(ids.indexOf("cai.finance.43.tax_values") + 1);
-    expect(ids.some((id) => id.startsWith("cai.finance.44."))).toBe(false);
+    expect(ids.filter((id) => id.startsWith("cai.finance.45."))).toEqual([PROBE]);
+    // The reserved tax_profile_v2 may join at 44 (steuerprofil v2.5 § H.2); no other action may take it.
+    expect(ids.filter((id) => id.startsWith("cai.finance.44.")).every((id) => id === "cai.finance.44.tax_profile_v2")).toBe(true);
   });
 
   test("one operation report: GET of the club route, read, inline, finance.read, source payment-date-probe", () => {
@@ -185,6 +185,17 @@ describe("steuerprofil v2.5 § H.1/§ H.2: reading", () => {
     const { client } = recording(() => probe({ pairs: [opening] }));
     const answer = await run(client, {});
     expect(answer.result).toMatchObject({ pairs: [{ carry_over_plan_ids: [followerPlanId], cash_reports: [{ effects: ["OPENING"] }, { report_status: "SUBMITTED" }] }] });
+  });
+
+  test("one pair with 10,001 cash reports and as many carry-over plans passes whole — limit counts pairs (Gegenlesen a1da7de6, 2)", async () => {
+    const id = (n: number, head: string) => `${head}-7777-4777-8777-${n.toString(16).padStart(12, "0")}`;
+    const reports = Array.from({ length: 10_001 }, (_, n) => ({ cash_report_id: id(n, "77777777"), report_status: "APPROVED", effects: ["TOTALS", "CLOSING"] }));
+    const plans = Array.from({ length: 10_001 }, (_, n) => id(n, "88888888"));
+    const { client } = recording(() => probe({ pairs: [pair({ cash_reports: reports, carry_over_plan_ids: plans })] }));
+    const answer = await run(client, { limit: 1 });
+    const [only] = (answer.result as { pairs: { cash_reports: unknown[]; carry_over_plan_ids: unknown[] }[] }).pairs;
+    expect(only!.cash_reports).toHaveLength(10_001);
+    expect(only!.carry_over_plan_ids).toHaveLength(10_001);
   });
 
   test("an unchanged pair (only_changed=false) carries no balance days", async () => {
@@ -266,7 +277,7 @@ describe("steuerprofil v2.5 § C and § H.1: codes", () => {
   ];
   const STOCK = [
     "entry_reversal_fixed", "entry_already_reversed", "reversal_of_reversal", "reversal_reason_required", "four_eyes_self_approval",
-    "entry_objected", "plan_read_only", "plan_not_bookable", "period_reported", "booking_before_opening", "cash_negative",
+    "entry_objected", "plan_read_only", "plan_not_bookable", "period_reported", "booking_before_opening", "no_open_day", "cash_negative",
     // v2.7 § 2 (403 of the group routes) and § 4 (number conflict of the group reversal).
     "finance_permission_required", "journal_number_conflict",
   ];
