@@ -1715,8 +1715,8 @@
     },
     {
       "tool_name": "cv_event_34_table_suggest_confirm",
-      "happy_path_prompt": "Führe „Comvenio: Veranstaltungen – table suggest confirm“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
-      "permission_denied_prompt": "Prüfe „Comvenio: Veranstaltungen – table suggest confirm“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
+      "happy_path_prompt": "Führe „Comvenio: Veranstaltungen – table suggest confirm release“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
+      "permission_denied_prompt": "Prüfe „Comvenio: Veranstaltungen – table suggest confirm release“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
       "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
       "required_clients": [
         "mcp_inspector",

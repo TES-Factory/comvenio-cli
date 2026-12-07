@@ -183,10 +183,13 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
     // A group with public_on_map shows its name on the public seating plan (catering v1 § 12.5).
     op({ name: "set", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", "/events/{event_id}", "preflight"), route("PUT", "event", "/events/{event_id}/own-groups")] }),
   ] }),
-  // event_id is the festival day (catering v1 § 10.22), so the preflight reads the day.
-  "cai.event.34.table_suggest_confirm": action({ action_id: "cai.event.34.table_suggest_confirm", domain: "event", source_action: "table suggest|confirm", operations: [
+  // event_id is the festival day (catering v1 § 10.22), so the preflight reads the day. release
+  // frees tables of parties that need none (catering v3 § 2.2): all or none, on the read
+  // suggestion, and it takes names off the public seating plan, so it is confirmed too.
+  "cai.event.34.table_suggest_confirm": action({ action_id: "cai.event.34.table_suggest_confirm", domain: "event", source_action: "table suggest|confirm|release", operations: [
     op({ name: "suggest", routes: [route("GET", "event", "/events/{event_id}", "preflight"), route("GET", "event", "/events/{event_id}/table-suggestion")] }),
     op({ name: "confirm", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", "/events/{event_id}", "preflight"), route("POST", "event", "/events/{event_id}/table-suggestion/confirm")] }),
+    op({ name: "release", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", "/events/{event_id}", "preflight"), route("POST", "event", "/events/{event_id}/table-suggestion/release")] }),
   ] }),
 
   "cai.plan.01.list": action({ action_id: "cai.plan.01.list", domain: "plan", source_action: "list", operations: [read("list", "/events/{event_id}/map-plans")] }),

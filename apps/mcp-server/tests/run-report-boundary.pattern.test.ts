@@ -82,7 +82,7 @@ const CONTENT: Record<string, { fields: readonly string[]; why: string }> = {
   // report answer (its own row), and the connector's fixed sentence of the confirmation preview.
   "cai.event.32.meal_get_set_orders_summary_export_order": { fields: ["$.notes", ".preview.summary"], why: "notes of the guest club (its own row or the planner's row after a meal report), and the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
   "cai.event.33.own_group_get_set": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
-  "cai.event.34.table_suggest_confirm": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
+  "cai.event.34.table_suggest_confirm": { fields: [".preview.summary", ".held_by_inactive[].reason"], why: "the connector's fixed sentence of the confirmation preview (event-plan/preview.ts), and the fixed reason word of catering v3 § 2.1 (an enum in the output; an unknown word passes as other)" },
   "cai.member.07.family_list": { fields: ["[].notes"], why: "family notes entered by the club" },
   "cai.member.08.family_show": { fields: ["$.notes"], why: "family notes entered by the club" },
   "cai.member.09.family_add": { fields: ["$.notes"], why: "family notes entered by the club" },

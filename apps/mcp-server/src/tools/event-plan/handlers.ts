@@ -4,6 +4,7 @@ import { createConnectorError, isConnectorError, type JsonValue, type RequestCon
 import { publicExternalSyncConfig, publicExternalSyncResult } from "../../run-reports.ts";
 import { privateCalendarEvent, privateCalendarEvents, redactEventPlanValue } from "./privacy.ts";
 import { rangeQuery, type LocalDateRange } from "./calendar.ts";
+import { HELD_REASONS } from "./schemas.ts";
 import type { K8ActionId } from "./types.ts";
 
 type JsonObject = { [key: string]: JsonValue };
@@ -629,6 +630,7 @@ simple(ownGroups, "set", "PUT", by("/events/", "event_id", "/own-groups"), {
   if_match: ifMatchGiven,
 });
 
+const HELD_REASON_SET: ReadonlySet<string> = new Set(HELD_REASONS);
 const TABLE_ISSUES = new Set(["capacity", "registration_missing", "club_missing", "user_missing", "unknown_type"]);
 // event_id is the festival day (§ 10.22). inconsistent_tables[].reason is a fixed code of the
 // service; it passes as code, an unknown one as other, never as free text.
@@ -639,10 +641,13 @@ simple(tables, "suggest", "GET", by("/events/", "event_id", "/table-suggestion")
     const answer = record(redactEventPlanValue(value));
     const issues = Array.isArray(answer.inconsistent_tables) ? answer.inconsistent_tables.map(asObject) : [];
     const list = (key: string) => (Array.isArray(answer[key]) ? (answer[key] as JsonValue[]).map(withParty) : []);
+    // catering v3 § 2.1: the reason is a fixed code of the service; an unknown one passes as other.
+    const held = Array.isArray(answer.held_by_inactive) ? answer.held_by_inactive.map(asObject) : null;
     return {
       ...answer,
       assignments: list("assignments"),
       unassigned: list("unassigned"),
+      ...(held ? { held_by_inactive: held.map((item) => ({ ...item, reason: typeof item.reason === "string" && HELD_REASON_SET.has(item.reason) ? item.reason : "other" })) } : {}),
       inconsistent_tables: issues.map((item) => ({
         id: item.id ?? null,
         number: typeof item.number === "number" ? item.number : null,
@@ -660,6 +665,19 @@ simple(tables, "confirm", "POST", by("/events/", "event_id", "/table-suggestion/
   response: (value) => {
     const answer = record(redactEventPlanValue(value));
     return { ...answer, assigned: Array.isArray(answer.assigned) ? answer.assigned.map(withParty) : [] };
+  },
+});
+
+// Frees tables of parties that need none (catering v3 § 2.2): the day must be the selected club's,
+// the suggestion's version as read is mandatory (412 with the current suggestion otherwise: read
+// the suggestion again), all named tables or none.
+simple(tables, "release", "POST", by("/events/", "event_id", "/table-suggestion/release"), {
+  prepare: checked(strongVersion, festivalOfClub),
+  body: (i) => ({ plan_id: string(i, "plan_id"), table_ids: i.table_ids ?? [] }),
+  if_match: ifMatchGiven,
+  response: (value) => {
+    const answer = asObject(value);
+    return { released: Array.isArray(answer.released) ? answer.released : [], tables_version: typeof answer.tables_version === "string" ? answer.tables_version : "" };
   },
 });
 
