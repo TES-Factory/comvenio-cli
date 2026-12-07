@@ -476,9 +476,16 @@ class DomainWriteCoordinator {
  * names the club and the founder role (contract dev-personas-own-club v1, codex finding 9).
  */
 export function k7SafeSummary(actionId: string, input: JsonValue): string | undefined {
-  if (actionId !== "cai.persona.04.found_club" || input === null || typeof input !== "object" || Array.isArray(input)) {
-    return undefined;
+  if (input === null || typeof input !== "object" || Array.isArray(input)) return undefined;
+  // Club friendships (contract club-friendships-cli v1 § 1).
+  if (actionId === "cai.club.29.friendship_request") return `Sendet eine Freundschaftsanfrage an den Verein ${String(input.friend_club_id)}.`;
+  if (actionId === "cai.club.30.friendship_respond") {
+    return `${input.accept === true ? "Nimmt" : "Lehnt"} die Freundschaftsanfrage ${String(input.friendship_id)} ${input.accept === true ? "an" : "ab"}.`;
   }
+  if (actionId === "cai.club.31.friendship_end") {
+    return `Beendet die Vereinsfreundschaft ${String(input.friendship_id)}; danach können sich die Vereine nicht mehr gegenseitig zu Festen einladen, außer sie sind in derselben Gemeinschaft.`;
+  }
+  if (actionId !== "cai.persona.04.found_club") return undefined;
   const person = [input.first_name, input.last_name ?? "Testperson"].filter((part) => typeof part === "string").join(" ");
   const club = typeof input.club_name === "string" ? input.club_name : "";
   return `Legt die Test-Persona „${person}“ und den Verein „${club}“ an; die Persona ist dort Gründerin mit allen Vereinsrechten.`;
