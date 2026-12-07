@@ -75,6 +75,10 @@ const GUARDED: Record<string, readonly string[]> = {
 const CONTENT: Record<string, { fields: readonly string[]; why: string }> = {
   "cai.feedback.01.create": { fields: ["$.message"], why: "the person's own feedback text" },
   "cai.feedback.02.list": { fields: ["[].message"], why: "the person's own feedback texts" },
+  // contract club-friendships-cli v1: the greeting one club sends with its friendship request
+  "cai.club.27.friendship_requests": { fields: [".incoming[].message", ".sent[].message"], why: "the clubs' own friendship request text" },
+  "cai.club.29.friendship_request": { fields: ["$.message"], why: "the club's own friendship request text" },
+  "cai.club.30.friendship_respond": { fields: ["$.message"], why: "the requesting club's own friendship request text" },
   "cai.event.29.guest_club_list_invite_resend_update_cancel_respond": { fields: ["$.notes", "[].notes", ".preview.summary"], why: "notes of the guest club, entered by the festival club or the guest club itself, and the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
   "cai.event.30.parade_get_set_export": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
   "cai.event.31.festival_kinds_profile_template_apply": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
