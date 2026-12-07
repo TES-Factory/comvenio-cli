@@ -236,6 +236,37 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
     permission: policy([], "optional", true), risk: "critical_write",
     routes: [route(null, "DELETE", "ai", "/automations/{club_id}/{automation_id}")],
   }),
+  // Club friendships (contract club-friendships-cli v1, Tom 2026-12-07: "Ja, allgemein"): a club
+  // invites another Comvenio club to a festival only as friend or in the same community. The club
+  // is always the one of the sign-in; the club-service checks manage_communities and who answers.
+  "cai.club.26.friendship_list": definition({
+    action_id: "cai.club.26.friendship_list", domain: "club", source_action: "friendship-list", scopes: CLUB_READ,
+    routes: [route(null, "GET", "club", "/friendships/club/{club_id}")],
+  }),
+  "cai.club.27.friendship_requests": definition({
+    action_id: "cai.club.27.friendship_requests", domain: "club", source_action: "friendship-requests", scopes: CLUB_READ,
+    permission: policy(["manage_communities"]),
+    routes: [route(null, "GET", "club", "/friendships/club/{club_id}/pending"), route(null, "GET", "club", "/friendships/club/{club_id}/sent")],
+  }),
+  "cai.club.28.friendship_check": definition({
+    action_id: "cai.club.28.friendship_check", domain: "club", source_action: "friendship-check", scopes: CLUB_READ,
+    routes: [route(null, "GET", "club", "/friendships/check")],
+  }),
+  "cai.club.29.friendship_request": definition({
+    action_id: "cai.club.29.friendship_request", domain: "club", source_action: "friendship-request", scopes: CLUB_WRITE,
+    permission: policy(["manage_communities"]), risk: "critical_write",
+    routes: [route(null, "POST", "club", "/friendships/")],
+  }),
+  "cai.club.30.friendship_respond": definition({
+    action_id: "cai.club.30.friendship_respond", domain: "club", source_action: "friendship-respond", scopes: CLUB_WRITE,
+    permission: policy(["manage_communities"]), risk: "critical_write",
+    routes: [route(null, "PATCH", "club", "/friendships/{friendship_id}/respond")],
+  }),
+  "cai.club.31.friendship_end": definition({
+    action_id: "cai.club.31.friendship_end", domain: "club", source_action: "friendship-end", scopes: CLUB_WRITE,
+    permission: policy(["manage_communities"]), risk: "critical_write",
+    routes: [route(null, "DELETE", "club", "/friendships/{friendship_id}")],
+  }),
 
   "cai.member.01.list": definition({
     action_id: "cai.member.01.list", domain: "member", source_action: "list", scopes: MEMBER_BASIC,

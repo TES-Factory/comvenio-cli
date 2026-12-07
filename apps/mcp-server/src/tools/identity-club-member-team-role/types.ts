@@ -39,6 +39,13 @@ export const K7_ACTION_IDS = [
   "cai.club.23.automation_resume",
   "cai.club.24.automation_run",
   "cai.club.25.automation_delete",
+  // Club friendships (contract club-friendships-cli v1, Tom 2026-12-07: "Ja, allgemein").
+  "cai.club.26.friendship_list",
+  "cai.club.27.friendship_requests",
+  "cai.club.28.friendship_check",
+  "cai.club.29.friendship_request",
+  "cai.club.30.friendship_respond",
+  "cai.club.31.friendship_end",
   "cai.member.01.list",
   "cai.member.02.show",
   "cai.member.03.add",
