@@ -124,7 +124,7 @@ describe("festival actions follow the contracts", () => {
   });
 
   test("cancel answers the cancelled guest club", async () => {
-    const { result } = await run(GC, { operation: "cancel", event_id: event, guest_club_id: guestClub }, null);
+    const { result } = await run(GC, { operation: "cancel", event_id: event, guest_club_id: guestClub }, null, null, OWN_FEST);
     expect(result).toEqual({ deleted: true, id: guestClub });
   });
 });
@@ -138,15 +138,15 @@ describe("parade with optimistic locking", () => {
 
   test("set sends the read version as If-Match and returns the new one", async () => {
     const groups = [{ position: 1, kind: "guest_club", guest_club_id: guestClub }, { position: 2, kind: "band", name: "Blaskapelle" }];
-    const { result, requests } = await run(PA, { operation: "set", event_id: event, version: "\"v1\"", groups }, [], "\"v2\"");
-    expect(requests[0]).toMatchObject({ method: "PUT", if_match: "\"v1\"", body: { groups } });
+    const { result, requests } = await run(PA, { operation: "set", event_id: event, version: "\"v1\"", groups }, [], "\"v2\"", OWN_FEST);
+    expect(requests.at(-1)).toMatchObject({ method: "PUT", if_match: "\"v1\"", body: { groups } });
     expect(result).toEqual({ groups: [], version: "v2" });
   });
 
   test("If-Match is quoted exactly once, whether the version comes raw, quoted or weak", async () => {
     for (const version of ["v1", "\"v1\"", "W/\"v1\"", " v1 "]) {
-      const { requests } = await run(PA, { operation: "set", event_id: event, version, groups: [] }, [], "\"v2\"");
-      expect(requests[0].if_match).toBe("\"v1\"");
+      const { requests } = await run(PA, { operation: "set", event_id: event, version, groups: [] }, [], "\"v2\"", OWN_FEST);
+      expect(requests.at(-1).if_match).toBe("\"v1\"");
     }
   });
 
@@ -173,8 +173,8 @@ describe("parade with optimistic locking", () => {
 
 describe("festival kind and template", () => {
   test("template_apply sends kind and switches, defaults on", async () => {
-    const { requests } = await run(FE, { operation: "template_apply", event_id: event, kind: "founding_anniversary", create_program: false });
-    expect(requests[0].body).toEqual({ kind: "founding_anniversary", create_days: true, create_areas: true, create_program: false, create_checklist: true });
+    const { requests } = await run(FE, { operation: "template_apply", event_id: event, kind: "founding_anniversary", create_program: false }, {}, null, OWN_FEST);
+    expect(requests.at(-1).body).toEqual({ kind: "founding_anniversary", create_days: true, create_areas: true, create_program: false, create_checklist: true });
   });
 
   test("skipped reasons become fixed codes, an unknown one OTHER", async () => {
@@ -182,7 +182,7 @@ describe("festival kind and template", () => {
       { what: "area", name: "Festzelt", reason: "EXISTS" },
       { what: "task", name: "gema_setlist", reason: "Verein B: Max Mustermann" },
     ] };
-    const { result } = await run(FE, { operation: "template_apply", event_id: event, kind: "festival" }, answer);
+    const { result } = await run(FE, { operation: "template_apply", event_id: event, kind: "festival" }, answer, null, OWN_FEST);
     expect((result as any).skipped).toEqual([
       { what: "area", name: "Festzelt", code: "EXISTS" },
       { what: "task", name: "gema_setlist", code: "OTHER" },

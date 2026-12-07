@@ -5,6 +5,7 @@ import { publicExternalSyncConfig, publicExternalSyncResult } from "../../run-re
 import { privateCalendarEvent, privateCalendarEvents, redactEventPlanValue } from "./privacy.ts";
 import { rangeQuery, type LocalDateRange } from "./calendar.ts";
 import { HELD_REASONS } from "./schemas.ts";
+import { EVENT_CLUB_PREFLIGHT, K8_ACTION_DEFINITIONS } from "./definitions.ts";
 import type { K8ActionId } from "./types.ts";
 
 type JsonObject = { [key: string]: JsonValue };
@@ -124,6 +125,25 @@ async function festivalOfClub(input: JsonObject, client: ComvenioApiClient, cont
     throw refusal(context, "VALIDATION_FAILED", "festival_not_in_club", "Das Fest gehört nicht zum gewählten Verein.");
   }
   return input;
+}
+
+/**
+ * Any event the call writes on must belong to the selected club: the service checks only the
+ * person's rights, which may also cover another club. Runs for every operation whose definition
+ * declares the event read as preflight and that brings no check of its own (handover 2026-12-07).
+ */
+async function eventOfClub(input: JsonObject, client: ComvenioApiClient, context: RequestContext): Promise<JsonObject> {
+  const event = asObject(await client.request<JsonValue>({ method: "GET", service: "event", path: `/events/${encodeURIComponent(string(input, "event_id"))}`, context }));
+  if (!sameId(event.club_id, input.club_id)) {
+    throw refusal(context, "VALIDATION_FAILED", "event_not_in_club", "Das Event gehört nicht zum gewählten Verein.");
+  }
+  return input;
+}
+
+function declaresEventPreflight(actionId: K8ActionId, operation: string): boolean {
+  const definition = K8_ACTION_DEFINITIONS[actionId]?.operations[operation];
+  return definition?.backend_routes.some((item) => item.method === "GET" && item.purpose === "preflight"
+    && item.normalized_path_template === EVENT_CLUB_PREFLIGHT) ?? false;
 }
 
 /**
@@ -791,7 +811,10 @@ export async function executeK8Operation(
 ): Promise<JsonValue> {
   const spec = specs.get(key(actionId, operation));
   if (!spec) throw new Error(`${actionId}:${operation}: Der typisierte Handler fehlt.`);
-  const input = spec.prepare ? await spec.prepare(record(inputValue), client, context) : record(inputValue);
+  // An operation with its own preparation checks the club there (festival actions); the others
+  // that declare the event read get the generic check before anything is written.
+  const prepare = spec.prepare ?? (declaresEventPreflight(actionId, operation) && typeof record(inputValue).event_id === "string" ? eventOfClub : undefined);
+  const input = prepare ? await prepare(record(inputValue), client, context) : record(inputValue);
   if (spec.csv) return downloadCsv(spec, input, context, client);
   let result: JsonValue;
   let etag: string | null = null;

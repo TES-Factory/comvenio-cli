@@ -17,9 +17,10 @@ const contact = "66666666-6666-4666-8666-666666666666";
 async function run(action: keyof typeof K8_ACTION_SCHEMAS, operation: string, raw: Record<string, unknown>) {
   const input = K8_ACTION_SCHEMAS[action].input.parse({ club_id: club, operation, ...raw }) as Args[2];
   const requests: any[] = [];
-  const client = { request: async (request: unknown) => { requests.push(request); return { id: contact }; } } as unknown as Args[4];
+  const client = { request: async (request: unknown) => { requests.push(request); if ((request as { method?: string; path?: string }).method === "GET" && (request as { path?: string }).path === `/events/${event}`) return { id: event, club_id: club }; return { id: contact }; } } as unknown as Args[4];
   await executeK8Operation(action as Args[0], operation, input, { club_id: club, request_id: "synthetic" } as Args[3], client);
-  return requests;
+  // The generic club check reads the event first; the tests look at the write.
+  return requests.filter((request) => request.method !== "GET" || request.path !== `/events/${event}`);
 }
 
 const program = "cai.event.13.program_list_add_update_delete_reorder" as const;
