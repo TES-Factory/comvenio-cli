@@ -47,8 +47,9 @@ const FINANCE_PERMISSIONS = ["manage_finances", "manage_club_settings"] as const
 // writes — the finance-service decides the same by the kind of request.
 const READ_PERMISSIONS = [...FINANCE_PERMISSIONS, "view_finances"] as const;
 function policy(op: Pick<Op, "risk" | "access" | "clubWide">): PermissionPolicy {
-  // Law, not data of the club: the sign-in suffices (steuerprofil v1 § 2).
-  const any_of = op.access === "signed_in" ? [] : op.risk === "read" ? [...READ_PERMISSIONS] : [...FINANCE_PERMISSIONS];
+  // Law, not data of the club: the sign-in suffices (steuerprofil v1 § 2). A read that needs
+  // „Finanzen verwalten“ (steuerprofil v2.5 § H.1) takes the rights of a write.
+  const any_of = op.access === "signed_in" ? [] : op.access === "manage" || op.risk !== "read" ? [...FINANCE_PERMISSIONS] : [...READ_PERMISSIONS];
   return { all_of: [], any_of, owner_or_self_allowed: false, department_scope: op.clubWide ? "forbidden" : "optional", backend_audit_refs: ["k14:finance-hub"] };
 }
 function route(method: ComvenioHttpMethod, path: string, purpose?: K14BackendRoute["purpose"]): K14BackendRoute {
@@ -92,8 +93,12 @@ interface Op {
   shape: z.ZodRawShape;
   body?: (input: JsonObject, context: RequestContext) => JsonValue;
   query?: (input: JsonObject, context?: RequestContext) => Record<string, string>;
-  /** Who may call it: a finance right (default) or anyone signed in (no club right, no finance scope). */
-  access?: "signed_in";
+  /**
+   * Who may call it: a finance right (default: view_finances reads too), anyone signed in (no
+   * club right, no finance scope) or only „Finanzen verwalten“ (manage_finances,
+   * manage_club_settings), also for a read.
+   */
+  access?: "signed_in" | "manage";
   /** Belongs to the club, never to a department: no department_id in the input, hidden in a department context. */
   clubWide?: true;
   /** A route read before the call outside the handler (the preview), named in the route contract. */
@@ -438,6 +443,16 @@ function taxProfileAnswer(value: JsonValue, input: JsonObject): JsonValue {
 const taxProfilePath = (input: JsonObject) => `${club(input)}/tax-profiles/${int(input, "year")}`;
 const TAX_PROFILE = "/clubs/{club_id}/tax-profiles/{year}";
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u, "on als YYYY-MM-DD");
+
+// Contract steuerprofil v2.5 § H.1: the parameters of the D15 probe, all optional.
+const PAYMENT_DATE_PROBE = "/clubs/{club_id}/finance/payment-dates/d15-probe";
+const paymentDateProbeShape = {
+  money_account_id: uuid.optional(),
+  plan_id: uuid.optional(),
+  only_changed: z.boolean().optional(),
+  after_reversal_entry_id: uuid.optional(),
+  limit: z.number().int().min(1).max(500).optional(),
+} as const;
 
 // ── Die Aktionen ─────────────────────────────────────────────────────────
 const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
@@ -784,6 +799,14 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
   "cai.finance.43.tax_values": { source: "tax-values", ops: [
     { op: "list", method: "GET", template: "/tax-values", path: () => "/tax-values", risk: "read", access: "signed_in", shape: { on: day.optional() }, query: (i) => optional(i, ["on"]) },
   ] },
+  // Contract steuerprofil v2.5 § H.1/§ H.2: what D15 would change on the reversals of the club —
+  // per pair the old and the new effective day and the balance days, cash reports and plan ends
+  // in between. Reads only, no preview. The service asks „Finanzen verwalten“ club-wide: the
+  // report reads every account and plan of the club and prepares a change of data.
+  "cai.finance.45.payment_date_probe": { source: "payment-date-probe", ops: [
+    { op: "report", method: "GET", template: PAYMENT_DATE_PROBE, path: (i) => `${club(i)}/finance/payment-dates/d15-probe`, risk: "read", access: "manage", clubWide: true,
+      shape: paymentDateProbeShape, query: (i) => optional(i, ["money_account_id", "plan_id", "only_changed", "after_reversal_entry_id", "limit"]) },
+  ] },
 };
 
 // ── Definitionen, Schemas, Handler ───────────────────────────────────────
@@ -917,10 +940,39 @@ const TAX_VALUES_OUTPUT = z.array(z.object({
   // The explanation the value carries in the service's table of legal values.
   note: z.string().max(2000).nullable().optional(),
 }).strip()).max(1000);
+// Typed output of steuerprofil v2.5 § H.1 (PaymentDateProbe of the service): ids, days, amounts,
+// counts and fixed words only — no person field, no free text, so nothing is masked. A pair
+// without its original carries null where no new day can be found. Cash reports and carry-over
+// plans of a pair are not bounded: § H.1 asks for all of them, and `limit` counts pairs, so a
+// bound here would drop a whole valid answer (Gegenlesen a1da7de6, 2).
+const calendarDay = z.string().regex(new RegExp(`^${CALENDAR_DAY}$`, "u"));
+const PROBE_REPORT = z.object({ cash_report_id: uuid, report_status: enumCode, effects: z.array(z.enum(["TOTALS", "OPENING", "CLOSING"])).max(3) }).strip();
+const PROBE_PAIR = z.object({
+  original_entry_id: uuid, reversal_entry_id: uuid, money_account_id: uuid.nullable(),
+  original_booking_date: calendarDay.nullable(), reversal_booking_date: calendarDay,
+  old_effective_date: calendarDay, new_effective_date: calendarDay.nullable(), amount_cents: z.number().int(),
+  changed: z.boolean().nullable(), original_locked: z.boolean().nullable(), reversal_locked: z.boolean(),
+  original_missing: z.boolean(), missing_reason: z.enum(["NOT_FOUND", "DELETED"]).nullable(),
+  balance_days: z.object({ from: calendarDay, to: calendarDay }).strip().nullable(),
+  cash_reports: z.array(PROBE_REPORT).nullable(),
+  carry_over_plan_ids: z.array(uuid).nullable(),
+}).strip();
+const PAYMENT_DATE_PROBE_OUTPUT = z.object({
+  club_id: uuid,
+  generated_at: timestamp,
+  filter: z.object({ money_account_id: uuid.nullable(), plan_id: uuid.nullable(), only_changed: z.boolean() }).strip(),
+  sums: z.object({
+    pairs: count, pairs_changed: count, cents_changed: count, locked_pairs: count, missing_originals: count,
+    accounts: count, cash_reports: count, approved_cash_reports: count, carry_over_plans: count,
+  }).strip(),
+  pairs: z.array(PROBE_PAIR).max(500),
+  next_after_reversal_entry_id: uuid.nullable(),
+}).strip();
 const TYPED_OUTPUTS: Readonly<Record<string, z.ZodType>> = {
   "cai.finance.40.crypto": CRYPTO_OUTPUT,
   "cai.finance.42.tax_profile": TAX_PROFILE_OUTPUT,
   "cai.finance.43.tax_values": TAX_VALUES_OUTPUT,
+  "cai.finance.45.payment_date_probe": PAYMENT_DATE_PROBE_OUTPUT,
 };
 
 export const HUB_ACTION_SCHEMAS: Readonly<Record<string, K14ActionSchemaContract>> = Object.freeze(Object.fromEntries(
