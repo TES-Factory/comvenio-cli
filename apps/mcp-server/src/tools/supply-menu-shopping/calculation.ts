@@ -30,6 +30,8 @@ const rounded = (value: number) => Number(value.toPrecision(10));
  * stage B, finding 2). Only a nested ingredient that names another club counts as foreign.
  */
 function foreignIngredient(entry: JsonValue, clubId: string | undefined): boolean {
+  // The supply-service withholds such an ingredient itself and flags the row (G5).
+  if (record(entry).foreign_ingredient === true) return true;
   const owner = record(record(entry).ingredient ?? null).club_id;
   return clubId !== undefined && typeof owner === "string" && owner.toLowerCase() !== clubId.toLowerCase();
 }
