@@ -17,7 +17,8 @@ const club = "11111111-1111-4111-8111-111111111111";
 const event = "22222222-2222-4222-8222-222222222222";
 const context = { club_id: club, subject_id: "44444444-4444-4444-8444-444444444444", request_id: "synthetic" } as any;
 const client = {
-  request: async () => ({ id: event, title: "FEST-SIM Gründungsfest", status: "planned", visibility_scope: "public", start_time: "2027-06-12T18:00:00+02:00", end_time: null }),
+  // The festival of the selected club: the festival previews check it first (catering stage B, codex finding 1).
+  request: async () => ({ id: event, club_id: club, title: "FEST-SIM Gründungsfest", status: "planned", visibility_scope: "public", start_time: "2027-06-12T18:00:00+02:00", end_time: null }),
 } as any;
 
 const confirmed = Object.values(K8_ACTION_DEFINITIONS).flatMap((definition) =>
@@ -41,6 +42,9 @@ describe("the preview of every confirmed event operation fits its published outp
       "cai.event.34.table_suggest_confirm:confirm",
       // catering v3 § 2.2
       "cai.event.34.table_suggest_confirm:release",
+      // catering supply v1 § 12.2, § 12.14 (stage B)
+      "cai.event.32.meal_get_set_orders_summary_export_order:allergen_release",
+      "cai.event.32.meal_get_set_orders_summary_export_order:shopping_generate",
     ]) expect(names).toContain(name);
   });
 

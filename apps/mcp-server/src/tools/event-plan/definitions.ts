@@ -185,7 +185,11 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
   // need a confirmation; every confirmed operation declares GET /events/{event_id} as preflight
   // (lesson of simulation S3). The guest club's own meal report is confirmed too: its preview
   // shows the privacy statement at the meal note (catering v2 § 1.2) before anything is sent.
-  "cai.event.32.meal_get_set_orders_summary_export_order": action({ action_id: "cai.event.32.meal_get_set_orders_summary_export_order", domain: "event", source_action: "meal get|set|orders|summary|export|order|host-order", operations: [
+  // Stage B (contract event-festival-catering-supply v1, § 13 before § 12 before § 0-11): dish
+  // search, allergen release (confirmed: guests see it), the festival's shopping list (preview as
+  // dry_run read, generation confirmed, tick off reversible). The dry_run goes by POST but writes
+  // nothing; it needs the planner's right like the generation (usage_batch is the precedent).
+  "cai.event.32.meal_get_set_orders_summary_export_order": action({ action_id: "cai.event.32.meal_get_set_orders_summary_export_order", domain: "event", source_action: "meal get|set|orders|summary|export|order|host-order|menu-search|allergen-release|shopping", operations: [
     op({ name: "get", routes: [route("GET", "event", "/events/{event_id}", "preflight"), route("GET", "event", "/events/{event_id}/meals")] }),
     op({ name: "set", risk: "critical_write", routes: [route("GET", "event", "/events/{event_id}", "preflight"), route("PUT", "event", "/events/{event_id}/meals")] }),
     op({ name: "orders", routes: [route("GET", "event", "/events/{event_id}", "preflight"), route("GET", "event", "/events/{event_id}/meals/orders")] }),
@@ -193,6 +197,12 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
     op({ name: "export", routes: [route("GET", "event", "/events/{event_id}", "preflight"), route("GET", "event", "/events/{event_id}/meals/{meal_id}/export")] }),
     op({ name: "order", risk: "critical_write", routes: [route("GET", "event", "/events/{event_id}/guest-clubs/mine", "preflight"), route("POST", "event", "/events/{event_id}/guest-clubs/{guest_club_id}/meal-orders")] }),
     op({ name: "host_order", risk: "reversible_write", routes: [route("GET", "event", "/events/{event_id}", "preflight"), route("PUT", "event", "/events/{event_id}/guest-clubs/{guest_club_id}/meal-orders")] }),
+    op({ name: "menu_search", permissions: policy(["manage_events"]), routes: [route("GET", "event", "/events/{event_id}", "preflight"), route("GET", "event", "/events/{event_id}/meals/menu-items")] }),
+    op({ name: "allergen_release", risk: "critical_write", routes: [route("GET", "event", "/events/{event_id}", "preflight"), route("PUT", "event", "/events/{event_id}/meals/options/{option_id}/allergen-release")] }),
+    op({ name: "shopping_preview", permissions: policy(["manage_events"]), routes: [route("GET", "event", "/events/{event_id}", "preflight"), route("POST", "event", "/events/{event_id}/meals/shopping-list", "read")] }),
+    op({ name: "shopping_generate", risk: "critical_write", routes: [route("GET", "event", "/events/{event_id}", "preflight"), route("POST", "event", "/events/{event_id}/meals/shopping-list")] }),
+    op({ name: "shopping_get", permissions: policy(["manage_events"]), routes: [route("GET", "event", "/events/{event_id}", "preflight"), route("GET", "event", "/events/{event_id}/meals/shopping-list")] }),
+    op({ name: "shopping_check", risk: "reversible_write", routes: [route("GET", "event", "/events/{event_id}", "preflight"), route("PATCH", "event", "/events/{event_id}/meals/shopping-list/items/{item_id}")] }),
   ] }),
   "cai.event.33.own_group_get_set": action({ action_id: "cai.event.33.own_group_get_set", domain: "event", source_action: "own-group get|set", operations: [
     op({ name: "get", routes: [route("GET", "event", "/events/{event_id}", "preflight"), route("GET", "event", "/events/{event_id}/own-groups")] }),

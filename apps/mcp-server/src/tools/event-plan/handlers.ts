@@ -4,7 +4,7 @@ import { createConnectorError, isConnectorError, type JsonValue, type RequestCon
 import { publicExternalSyncConfig, publicExternalSyncResult } from "../../run-reports.ts";
 import { privateCalendarEvent, privateCalendarEvents, redactEventPlanValue } from "./privacy.ts";
 import { rangeQuery, type LocalDateRange } from "./calendar.ts";
-import { HELD_REASONS } from "./schemas.ts";
+import { HELD_REASONS, UNRESOLVED_REASONS } from "./schemas.ts";
 import { EVENT_CLUB_PREFLIGHT, K8_ACTION_DEFINITIONS } from "./definitions.ts";
 import type { K8ActionId } from "./types.ts";
 
@@ -32,7 +32,7 @@ interface RouteSpec {
   /** Wraps the answer as { [key]: answer, version: ETag } so a later write can send it back. */
   versioned?: string;
   /** The answer is a CSV file, not JSON: returned as text without the UTF-8 BOM. */
-  csv?: { filename: string | ((input: JsonObject) => string) };
+  csv?: { filename: string | ((input: JsonObject) => string); html?: (input: JsonObject) => boolean };
 }
 
 function record(value: JsonValue): JsonObject {
@@ -643,6 +643,8 @@ const mealReportBody = (i: JsonObject): JsonValue => ({
   catalog_version: string(i, "catalog_version"),
   meals: i.meals ?? [],
   ...(i.meal_note !== undefined ? { meal_note: i.meal_note } : {}),
+  // Stage B § 13.4: only as the caller took it from mine (allergen_version), never filled in here.
+  ...(i.allergen_versions_seen !== undefined ? { allergen_versions_seen: i.allergen_versions_seen } : {}),
 });
 
 simple(meals, "get", "GET", by("/events/", "event_id", "/meals"), { prepare: festivalOfClub });
@@ -659,8 +661,12 @@ simple(meals, "summary", "GET", by("/events/", "event_id", "/meals/summary"), { 
 // the meal note (§ 10.20).
 simple(meals, "export", "GET", (i) => `/events/${encodeURIComponent(string(i, "event_id"))}/meals/${encodeURIComponent(string(i, "meal_id"))}/export`, {
   prepare: festivalOfClub,
-  query: (i) => ({ audience: string(i, "audience") }),
-  csv: { filename: (i) => `essen-${string(i, "audience") === "serving" ? "ausgabe" : "kueche"}.csv` },
+  query: (i) => ({ audience: string(i, "audience"), ...(i.audience === "allergens" ? { format: optionalString(i, "format") ?? "csv" } : {}) }),
+  csv: {
+    filename: (i) => (i.format === "html" ? "allergenkarte.html" : ({ serving: "essen-ausgabe.csv", allergens: "allergenkarte.csv" } as Record<string, string>)[string(i, "audience")] ?? "essen-kueche.csv"),
+    // Stage B § 12.7: the printable allergen card.
+    html: (i) => i.audience === "allergens" && i.format === "html",
+  },
 });
 // The guest club's own report (§ 10.13): bound to its own row (mine); row version and catalogue
 // version come only from the caller, so a report never lands on a state it has not seen (codex
@@ -681,6 +687,106 @@ simple(meals, "host_order", "PUT", guestClubPath("/meal-orders"), {
   body: mealReportBody,
   if_match: ifMatchGiven,
   response: (value) => redactEventPlanValue(value),
+});
+
+// ── Stage B (contract event-festival-catering-supply v1; § 13 before § 12 before § 0-11) ──────
+// Every route reads the festival first and binds it to the selected club; the event-service
+// takes the club for the supply-service from the checked festival, never from the caller.
+simple(meals, "menu_search", "GET", by("/events/", "event_id", "/meals/menu-items"), {
+  prepare: festivalOfClub,
+  query: (i) => ({
+    ...(typeof i.q === "string" && i.q !== "" ? { q: i.q } : {}),
+    ...(typeof i.limit === "number" ? { limit: String(i.limit) } : {}),
+  }),
+});
+// The festival lead's release (§ 12.2, § 13.1, § 13.5): on the meals version as read (If-Match,
+// 412 when someone changed the meals) and on the proposal as seen (409 when it changed).
+simple(meals, "allergen_release", "PUT", (i) => `/events/${encodeURIComponent(string(i, "event_id"))}/meals/options/${encodeURIComponent(string(i, "option_id"))}/allergen-release`, {
+  prepare: checked(strongVersion, festivalOfClub),
+  body: (i) => ({
+    allergens: i.allergens ?? [],
+    ...(typeof i.details === "string" && i.details.trim() !== "" ? { details: i.details.trim() } : {}),
+    ...(typeof i.cross_contact_note === "string" && i.cross_contact_note.trim() !== "" ? { cross_contact_note: i.cross_contact_note.trim() } : {}),
+    proposal_version: string(i, "proposal_version"),
+  }),
+  if_match: ifMatchGiven,
+});
+/** The scope as the service stores it: "all" or the sorted ids, each once (§ 12.14). */
+function shoppingScope(input: JsonObject): JsonValue {
+  return Array.isArray(input.meal_ids) ? [...new Set(input.meal_ids.map((id) => String(id).toLowerCase()))].sort() : "all";
+}
+const sameScope = (left: JsonValue | undefined, right: JsonValue): boolean =>
+  left === "all" ? right === "all" : Array.isArray(left) && Array.isArray(right)
+    && JSON.stringify([...new Set(left.map((id) => String(id).toLowerCase()))].sort()) === JSON.stringify(right);
+const shoppingBody = (dryRun: boolean): BodyBuilder => (i) => ({
+  ...(Array.isArray(i.meal_ids) ? { meal_ids: shoppingScope(i) } : {}),
+  buffer_percent: typeof i.buffer_percent === "number" ? i.buffer_percent : 0,
+  dry_run: dryRun,
+  replace_scope: i.replace_scope === true,
+  drop_unresolved: Array.isArray(i.drop_unresolved) ? i.drop_unresolved : [],
+  ...(!dryRun && typeof i.request_id === "string" ? { request_id: i.request_id } : {}),
+});
+/**
+ * The answer must match the call: a preview that reports a write, or a generation without the
+ * stored list, is no proof of what happened (like the table release receipt, catering v3).
+ */
+const UNRESOLVED: ReadonlySet<string> = new Set(UNRESOLVED_REASONS);
+const UUID_KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+/** The fixed reason of the supply-service; an unknown one passes as other, never as free text. */
+const unresolvedOf = (value: JsonValue | undefined): JsonValue[] =>
+  (Array.isArray(value) ? value.map(asObject) : []).map((entry) => ({
+    menu_item_id: entry.menu_item_id ?? null,
+    reason: typeof entry.reason === "string" && UNRESOLVED.has(entry.reason) ? entry.reason : "other",
+  }));
+/** contributions {menu_item_id: quantity} as a typed list; keys that are no id stay behind. */
+function shoppingItem(value: JsonValue): JsonObject {
+  const entry = record(redactEventPlanValue(value));
+  const shares = asObject(entry.contributions ?? null);
+  return {
+    ...entry,
+    contributions: entry.contributions === null || entry.contributions === undefined ? null
+      : Object.entries(shares).filter(([id]) => UUID_KEY.test(id)).map(([id, quantity]) => ({ menu_item_id: id, quantity })),
+  };
+}
+const shoppingReceipt = (dryRun: boolean) => (value: JsonValue, input: JsonObject, context: RequestContext): JsonValue => {
+  const answer = asObject(value);
+  const buffer = typeof input.buffer_percent === "number" ? input.buffer_percent : 0;
+  // The answer must be for this call: mode, scope and buffer (codex CLI stage B, finding 6). A
+  // replayed generation (same request_id) is marked replayed by the service and must fit as well.
+  const fits = (dryRun ? answer.dry_run === true : answer.dry_run === false && typeof answer.shopping_list_id === "string" && answer.shopping_list_id !== "")
+    && sameScope(answer.scope, shoppingScope(input))
+    && Math.abs(Number(answer.buffer_percent) - buffer) < 0.005;
+  if (!fits) {
+    throw createConnectorError({
+      code: "UPSTREAM_UNAVAILABLE", retryable: false, request_id: context.request_id, detail: "festival_shopping_receipt",
+      message: dryRun
+        ? "Der Festdienst hat die Vorschau nicht als Vorschau bestätigt. Bitte die Einkaufsliste lesen, bevor weitergearbeitet wird."
+        : "Der Festdienst hat die Einkaufsliste nicht als gespeichert bestätigt. Bitte die Einkaufsliste lesen; eine Wiederholung mit derselben request_id ist sicher.",
+    });
+  }
+  return { ...record(redactEventPlanValue(value)), unresolved: unresolvedOf(answer.unresolved) };
+};
+// § 12.14: the dry run computes the changes without writing; scope_changed (409) says the list was
+// computed for another scope (replace_scope: true shows and replaces it).
+simple(meals, "shopping_preview", "POST", by("/events/", "event_id", "/meals/shopping-list"), {
+  prepare: festivalOfClub, body: shoppingBody(true), response: shoppingReceipt(true),
+});
+// § 13.11: a repeat with the same request_id within 24 hours gets the first call's result.
+simple(meals, "shopping_generate", "POST", by("/events/", "event_id", "/meals/shopping-list"), {
+  prepare: festivalOfClub, body: shoppingBody(false), response: shoppingReceipt(false),
+});
+// No list yet is an empty answer (the service's 404 sentence), not an error.
+simple(meals, "shopping_get", "GET", by("/events/", "event_id", "/meals/shopping-list"), {
+  prepare: festivalOfClub, empty_on: ["Für dieses Fest gibt es noch keine Einkaufsliste"],
+  response: (value) => {
+    const answer = record(redactEventPlanValue(value));
+    return { ...answer, items: (Array.isArray(answer.items) ? answer.items : []).map(shoppingItem) };
+  },
+});
+// § 12.15, § 12.16: one item at a time; only the given fields go (the service tells left out from null).
+simple(meals, "shopping_check", "PATCH", (i) => `/events/${encodeURIComponent(string(i, "event_id"))}/meals/shopping-list/items/${encodeURIComponent(string(i, "item_id"))}`, {
+  prepare: festivalOfClub, body: (i) => object(i, "changes"),
+  response: (value) => shoppingItem(value),
 });
 
 simple(ownGroups, "get", "GET", by("/events/", "event_id", "/own-groups"), { prepare: festivalOfClub });
@@ -891,5 +997,6 @@ async function downloadCsv(spec: RouteSpec, input: JsonObject, context: RequestC
   });
   const text = new TextDecoder("utf-8").decode(file.bytes).replace(/^\uFEFF/u, "");
   const filename = typeof spec.csv!.filename === "function" ? spec.csv!.filename(input) : spec.csv!.filename;
+  if (spec.csv!.html?.(input)) return { filename, content_type: "text/html", html: text };
   return { filename, content_type: "text/csv", csv: text };
 }
