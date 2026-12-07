@@ -549,6 +549,7 @@ const festivalOutput = z.union([
 // ── Festival catering, stage A (contracts event-festival-catering v1 § 2, § 10–12 and v2) ────────
 // Inputs as the event-service takes them (extra=forbid there, .strict() here).
 const unique = <T>(items: T[], key: (item: T) => string) => new Set(items.map((item) => key(item).toLowerCase())).size === items.length;
+const PRICE_TEXT = /^\d{1,6}(?:\.\d{1,2})?$/;
 const cents = (value: number) => Math.abs(value * 100 - Math.round(value * 100)) < 1e-6;
 // Who offers the food (stage B § 12.6, § 13.15): a caterer needs a name. On an option left out
 // means "as the meal"; the service checks the same (Bitte den Namen des Caterers angeben).
@@ -559,18 +560,33 @@ const operatorFields = {
 } as const;
 const caterNamed = (value: { operator?: string | null; operator_name?: string | null }) => value.operator !== "caterer" || Boolean(value.operator_name?.trim());
 const CATERER_NAME = "Bitte den Namen des Caterers angeben.";
+// G3: the read fields of get (event-service MealRead, MealOptionRead). set takes them back so a
+// meal goes back exactly as read; the handler never sends them (the service forbids extras).
+const readField = z.unknown().optional().describe("Lesefeld aus get; wird beim Speichern nicht gesendet.");
+export const MEAL_OPTION_READ_FIELDS = [
+  "has_orders", "menu_item_name", "operator_effective", "operator_name_effective", "allergen_state", "proposal_state", "proposal",
+  "yield_ok", "yield_confirmed", "yield_hint", "release", "allergens", "deviates_from_proposal", "deviation_hint", "verified_live",
+] as const;
+export const MEAL_READ_FIELDS = ["day_title", "allergens_unchecked"] as const;
+const readFields = (names: readonly string[]) => Object.fromEntries(names.map((name) => [name, readField]));
 const mealOptionIn = z.object({
   id: uuid.optional(),
   name: z.string().trim().min(1).max(200),
   kind: mealKind,
   // "Richtpreis je Portion (inkl. MwSt.)" in EUR; null = no price given, 0 = free (catering v1 § 10.18).
-  price_display: z.number().min(0).max(999_999.99).refine(cents, "Höchstens zwei Nachkommastellen.").nullable().optional(),
+  // G3: get returns the price as a decimal string ("12.50"); set takes it back unchanged. The
+  // handler sends a number either way (the service takes a Decimal).
+  price_display: z.union([
+    z.number().min(0).max(999_999.99).refine(cents, "Höchstens zwei Nachkommastellen."),
+    z.string().regex(PRICE_TEXT, "Preis als Zahl mit höchstens zwei Nachkommastellen, zum Beispiel 12.50."),
+  ]).nullable().optional(),
   is_active: z.boolean().default(true),
   sort_order: z.number().int().min(0).max(10_000).nullable().optional(),
   // Stage B § 12.9: the dish of the club's menu. Left out on an existing option keeps the binding,
   // null unbinds it; any change of the binding resets the option's allergen release.
   menu_item_id: uuid.nullable().optional(),
   ...operatorFields,
+  ...readFields(MEAL_OPTION_READ_FIELDS),
 }).strict().refine(caterNamed, CATERER_NAME);
 const mealIn = z.object({
   id: uuid.optional(),
@@ -581,6 +597,7 @@ const mealIn = z.object({
   sort_order: z.number().int().min(0).max(10_000).nullable().optional(),
   options: z.array(mealOptionIn).min(1).max(12),
   ...operatorFields,
+  ...readFields(MEAL_READ_FIELDS),
 }).strict().refine((value) => !value.served_at || !value.order_deadline || Date.parse(value.order_deadline) <= Date.parse(value.served_at), "Die Bestellfrist muss vor der Ausgabe liegen.")
   .refine(caterNamed, CATERER_NAME);
 const orderItem = z.object({ option_id: uuid, quantity: z.number().int().min(0).max(2_000) }).strict();
@@ -741,6 +758,26 @@ const shoppingResultOut = z.object({
   dry_run: z.boolean(),
   replayed: z.boolean().optional(),
 });
+// 409 scope_changed of a dry run (§ 12.14, G2): the stored scope and the preview of the new one.
+const shoppingScopeOut = z.union([z.literal("all"), z.array(uuid).max(100)]);
+const shoppingScopeChangedOut = z.object({
+  scope_changed: z.literal(true),
+  stored_scope: shoppingScopeOut,
+  scope: shoppingScopeOut,
+  dry_run: z.literal(true),
+  preview: z.object({
+    shopping_list_id: uuid.nullable(),
+    scope: shoppingScopeOut,
+    buffer_percent: price,
+    unresolved: z.array(z.object({ menu_item_id: uuid, reason: z.enum([...UNRESOLVED_REASONS, "other"]) })).max(2_000),
+    changes: z.object({
+      added: z.number().int().min(0).optional(), updated: z.number().int().min(0).optional(), removed: z.number().int().min(0).optional(),
+      kept_purchased: z.number().int().min(0).optional(), kept_manual: z.number().int().min(0).optional(),
+      kept_unresolved: z.array(z.object({ menu_item_id: uuid, portions: z.number().int() })).max(2_000).optional(),
+    }),
+  }),
+  next_step: z.string().max(500),
+});
 // One item of the festival list (supply-service festival_shopping.item_payload).
 const shoppingItemOut = z.object({
   id: uuid, name: z.string().max(500), ingredient_id: uuid.nullable().optional(), unit: z.string().max(40),
@@ -832,7 +869,7 @@ const htmlOut = z.object({ filename: z.string().max(100), content_type: z.litera
 // A meal report answers the guest club's own row (account) or the planner's row (host_order).
 // The dish search ({items}) comes last: an existing empty shopping list ({shopping_list_id, …,
 // items: []}) would otherwise lose its head to it (codex CLI stage B, finding 5).
-const mealOutput = z.union([confirmationPreviewOut, mealsOut, mealOrdersOut, mealSummaryOut, csvOut, htmlOut, guestClubOut, shoppingResultOut, shoppingListOut, shoppingItemOut, menuItemsOut, z.null()]);
+const mealOutput = z.union([confirmationPreviewOut, mealsOut, mealOrdersOut, mealSummaryOut, csvOut, htmlOut, guestClubOut, shoppingScopeChangedOut, shoppingResultOut, shoppingListOut, shoppingItemOut, menuItemsOut, z.null()]);
 const ownGroupOutput = z.union([confirmationPreviewOut, ownGroupsOut]);
 const tableOutput = z.union([confirmationPreviewOut, suggestionOut, confirmOut, releaseOut]);
 

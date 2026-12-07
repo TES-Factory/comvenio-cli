@@ -69,6 +69,21 @@ describe("recipe view: quantities per portion with the recipe's yield (F18)", ()
   });
 });
 
+describe("recipe show after the supply-service withholds foreign ingredients (G5)", () => {
+  test("a row flagged foreign_ingredient (ingredient withheld) counts as foreign, not as a known quantity", () => {
+    const club = "44444444-4444-4444-8444-444444444444";
+    const withheld = { ingredient_id: "66666666-6666-4666-8666-666666666666", quantity: 1, unit: "kg", ingredient: null, foreign_ingredient: true };
+    const own = { ingredient_id: flour, quantity: 2, unit: "kg", ingredient: { id: flour, name: "Mehl", club_id: club }, foreign_ingredient: false };
+    const result = scaleRecipeQuantities({ ...recipe(2), recipe_ingredients: [withheld, own] } as never, 2, undefined, club) as any;
+    expect(JSON.stringify(result)).not.toContain("66666666-6666-4666-8666-666666666666");
+    expect(result.recipe_ingredients).toEqual([own]);
+    expect(result.scaled_ingredients).toEqual([
+      { ingredient_id: null, name: null, quantity: null, unit: null, quantity_state: "FOREIGN" },
+      { ingredient_id: flour, name: "Mehl", quantity: 2, unit: "kg", quantity_state: "KNOWN" },
+    ]);
+  });
+});
+
 describe("recipe update: the yield is kept by the CLI (contract § 8, § 12.19)", () => {
   const update = (changes: Record<string, unknown>) => K11_ACTION_SCHEMAS["cai.recipe.05.update"].input.safeParse({ club_id: flour, recipe_id: flour, changes });
   test("0.01 to 10,000 with two decimals", () => {

@@ -23,6 +23,8 @@ export async function buildK11Preview(definition: K11ActionDefinition, operation
   if (value.state) effects.push({ type: "current_state", value: value.state });
   if (/delete|unassign/u.test(operation.operation)) effects.push({ type: "destructive_change", recoverable: false });
   if (definition.action_id === "cai.recipe.01.create" || definition.action_id === "cai.recipe.02.from_template") effects.push({ type: "ingredient_materialization", enabled: true });
+  // A removed recipe link can be set again with cai.menu.11.item_recipes add.
+  if (definition.action_id === "cai.menu.11.item_recipes" && operation.operation === "remove") effects.push({ type: "destructive_change", recoverable: true });
   if (definition.action_id === "cai.menu.09.apply") effects.push({ type: "mass_effect", item_count: Array.isArray(record(input.menu ?? {}).items) ? (record(input.menu ?? {}).items as JsonValue[]).length : 0 });
   return { subject: value.subject, summary: `${definition.source_action}: ${operation.operation} benötigt eine zweite, unveränderte Bestätigung.`, effects };
 }
