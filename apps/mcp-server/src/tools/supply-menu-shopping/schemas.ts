@@ -27,12 +27,28 @@ const menuItemRecipeRole = z.enum(["main", "side", "sauce", "bread", "drink"]);
 const menuItemRecipeLinkOut = z.object({
   id: uuid, menu_item_id: uuid, recipe_id: uuid, role: menuItemRecipeRole, sort_order: z.number().int(), is_active: z.boolean().optional(),
   created_at: z.string().max(64).nullable().optional(),
+  // The recipe was linked already; nothing was written (codex G4-4).
+  already_linked: z.literal(true).optional(),
   recipe: z.object({
     id: uuid, name: z.string().max(500), yield_portions: z.union([z.number(), z.string().max(20)]).nullable().optional(), yield_confirmed: z.boolean().nullable().optional(),
   }).nullable(),
 });
+// The confirmation answer of remove (SupplyChangeConfirmationPolicy, codex G4-1).
+const supplyConfirmationOut = z.object({
+  confirmation_required: z.literal(true),
+  preview: z.object({
+    preview_id: uuid, confirmation_token: z.string().min(32).max(256), action_id: z.string().max(120), operation: z.string().max(80),
+    subject: z.string().max(500), summary: z.string().max(1_000), expires_at: z.string().max(64),
+    // The effects of buildK11Preview (preview.ts).
+    effects: z.array(z.object({
+      type: z.string().max(60), risk_class: z.string().max(40).optional(), enabled: z.boolean().optional(), recoverable: z.boolean().optional(),
+      value: z.object({ version: z.union([z.number(), z.string().max(40)]).nullable().optional(), status: z.string().max(40).nullable().optional() }).optional(),
+    })).max(20),
+  }),
+});
 const menuItemRecipesOut = z.union([
-  z.object({ menu_item_id: uuid, links: z.array(menuItemRecipeLinkOut).max(100) }),
+  supplyConfirmationOut,
+  z.object({ menu_item_id: uuid, links: z.array(menuItemRecipeLinkOut).max(100), links_truncated: z.literal(true).optional() }),
   z.object({ removed: z.literal(true), menu_item_id: uuid, recipe_id: uuid }),
   menuItemRecipeLinkOut,
 ]);
