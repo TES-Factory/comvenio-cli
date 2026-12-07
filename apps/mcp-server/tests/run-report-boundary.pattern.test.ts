@@ -78,6 +78,11 @@ const CONTENT: Record<string, { fields: readonly string[]; why: string }> = {
   "cai.event.29.guest_club_list_invite_resend_update_cancel_respond": { fields: ["$.notes", "[].notes", ".preview.summary"], why: "notes of the guest club, entered by the festival club or the guest club itself, and the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
   "cai.event.30.parade_get_set_export": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
   "cai.event.31.festival_kinds_profile_template_apply": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
+  // Festival catering (contract event-festival-catering v1/v2): notes of the guest club in a meal
+  // report answer (its own row), and the connector's fixed sentence of the confirmation preview.
+  "cai.event.32.meal_get_set_orders_summary_export_order": { fields: ["$.notes", ".preview.summary"], why: "notes of the guest club (its own row or the planner's row after a meal report), and the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
+  "cai.event.33.own_group_get_set": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
+  "cai.event.34.table_suggest_confirm": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
   "cai.member.07.family_list": { fields: ["[].notes"], why: "family notes entered by the club" },
   "cai.member.08.family_show": { fields: ["$.notes"], why: "family notes entered by the club" },
   "cai.member.09.family_add": { fields: ["$.notes"], why: "family notes entered by the club" },

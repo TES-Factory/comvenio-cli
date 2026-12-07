@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "tool_sync_version": "84eae5f53caf097ccff1dfab497487d2f30d6084b1c64240d00ac9dfcbc1ad84",
+  "tool_sync_version": "e04347755e70a7942e2782dd5a7045812ecc34915dd9d52555b77199a29bf47c",
   "coverage": "every_published_tool",
   "cases": [
     {
@@ -1672,6 +1672,51 @@
       "tool_name": "cv_event_31_festival_kinds_profile_template_apply",
       "happy_path_prompt": "Führe „Comvenio: Veranstaltungen – festival kinds profile profile set template apply“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
       "permission_denied_prompt": "Prüfe „Comvenio: Veranstaltungen – festival kinds profile profile set template apply“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
+      "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
+      "required_clients": [
+        "mcp_inspector",
+        "claude_custom_connector"
+      ],
+      "required_surfaces": [
+        "web",
+        "desktop",
+        "mobile"
+      ]
+    },
+    {
+      "tool_name": "cv_event_32_meal_get_set_orders_summary_export_order",
+      "happy_path_prompt": "Führe „Comvenio: Veranstaltungen – meal get set orders summary export order host order“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
+      "permission_denied_prompt": "Prüfe „Comvenio: Veranstaltungen – meal get set orders summary export order host order“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
+      "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
+      "required_clients": [
+        "mcp_inspector",
+        "claude_custom_connector"
+      ],
+      "required_surfaces": [
+        "web",
+        "desktop",
+        "mobile"
+      ]
+    },
+    {
+      "tool_name": "cv_event_33_own_group_get_set",
+      "happy_path_prompt": "Führe „Comvenio: Veranstaltungen – own group get set“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
+      "permission_denied_prompt": "Prüfe „Comvenio: Veranstaltungen – own group get set“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
+      "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
+      "required_clients": [
+        "mcp_inspector",
+        "claude_custom_connector"
+      ],
+      "required_surfaces": [
+        "web",
+        "desktop",
+        "mobile"
+      ]
+    },
+    {
+      "tool_name": "cv_event_34_table_suggest_confirm",
+      "happy_path_prompt": "Führe „Comvenio: Veranstaltungen – table suggest confirm“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
+      "permission_denied_prompt": "Prüfe „Comvenio: Veranstaltungen – table suggest confirm“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
       "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
       "required_clients": [
         "mcp_inspector",
