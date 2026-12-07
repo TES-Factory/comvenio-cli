@@ -1,5 +1,5 @@
 import type { ComvenioApiClient } from "@comvenio/comvenio-client";
-import { isConnectorError, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
+import { createConnectorError, isConnectorError, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
 
 import type { K8ActionDefinition, K8OperationDefinition } from "./types.ts";
 
@@ -17,13 +17,29 @@ function label(value: JsonValue, fallback: string): string {
   return fallback;
 }
 
+/**
+ * The festival planner's confirmed operations (catering v1-v3, stage B): the festival (day) must
+ * belong to the selected club before the preview shows anything of it or reads further (codex
+ * CLI stage B, finding 1: a read of the meals can mark releases outdated in the service).
+ */
+const FESTIVAL_PLANNER: ReadonlySet<string> = new Set([
+  "cai.event.32.meal_get_set_orders_summary_export_order",
+  "cai.event.33.own_group_get_set",
+  "cai.event.34.table_suggest_confirm",
+]);
+
 async function eventSubject(
   input: JsonObject,
   context: RequestContext,
   client: ComvenioApiClient,
+  ownClubOnly = false,
 ): Promise<{ subject: string; current_state: JsonValue | null }> {
   if (typeof input.event_id !== "string") return { subject: "Veranstaltungs-/Planungsobjekt", current_state: null };
   const current = await client.request<JsonValue>({ method: "GET", service: "event", path: `/events/${input.event_id}`, context });
+  const clubId = record(current).club_id;
+  if (ownClubOnly && !(typeof clubId === "string" && typeof input.club_id === "string" && clubId.toLowerCase() === input.club_id.toLowerCase())) {
+    throw createConnectorError({ code: "VALIDATION_FAILED", message: "Das Fest gehört nicht zum gewählten Verein.", request_id: context.request_id, retryable: false, detail: "festival_not_in_club" });
+  }
   return {
     subject: label(current, `Event ${input.event_id}`),
     current_state: {
@@ -98,6 +114,51 @@ function noticeOf(row: JsonObject): { text: string; version: string | null } | n
  * readable for it, so the subject comes from its own row (mine) and the preview carries the
  * statement at the meal note before anything is sent (catering v2 § 1.2, § 4).
  */
+/**
+ * Stage B § 12.3, § 13.4: the allergen states of the dishes the guest club orders, as its own row
+ * shows them, and how many bound dishes still lack the confirmed state (allergen_versions_seen):
+ * the service refuses those with 428, so the preview says it before the confirmation.
+ */
+function allergenStates(input: JsonObject, row: JsonObject): JsonObject | null {
+  const options = new Map<string, JsonObject>();
+  for (const meal of Array.isArray(row.meals) ? row.meals.map(record) : []) {
+    for (const option of Array.isArray(meal.options) ? meal.options.map(record) : []) {
+      if (typeof option.id === "string") options.set(option.id.toLowerCase(), option);
+    }
+  }
+  const seen = new Map(Object.entries(record(input.allergen_versions_seen ?? null)).map(([id, value]) => [id.toLowerCase(), value]));
+  const counts = { released: 0, not_released: 0, outdated: 0, not_linked: 0, missing_seen: 0, changed_seen: 0 };
+  let known = false;
+  for (const meal of Array.isArray(input.meals) ? input.meals.map(record) : []) {
+    if (meal.no_meal === true) continue;
+    for (const item of Array.isArray(meal.items) ? meal.items.map(record) : []) {
+      if (typeof item.option_id !== "string" || typeof item.quantity !== "number" || item.quantity <= 0) continue;
+      const option = options.get(item.option_id.toLowerCase());
+      const state = option?.allergen_state;
+      if (typeof state !== "string" || !(state in counts)) continue;
+      known = true;
+      counts[state as keyof typeof counts] += 1;
+      const expected = option!.allergen_version;
+      if (typeof expected !== "string") continue;
+      const given = seen.get(item.option_id.toLowerCase());
+      // Missing: 428 of the service; differing from what mine shows now: 409 (§ 13.4).
+      if (given === undefined) counts.missing_seen += 1;
+      else if (given !== expected) counts.changed_seen += 1;
+    }
+  }
+  return known ? { type: "allergen_states", ...counts } : null;
+}
+
+function allergenSentence(states: JsonObject | null): string {
+  if (!states) return "";
+  const unchecked = Number(states.not_released) + Number(states.outdated) + Number(states.not_linked);
+  const missing = Number(states.missing_seen);
+  const changed = Number(states.changed_seen);
+  return ` Allergene: ${String(states.released)} bestellte Gerichte mit freigegebenen Angaben, ${unchecked} ohne geprüfte Angaben (bitte bei der Festleitung erfragen).`
+    + (missing > 0 ? ` Für ${missing} gebundene Gerichte fehlt allergen_versions_seen: der Dienst lehnt die Meldung dann ab.` : "")
+    + (changed > 0 ? ` Für ${changed} Gerichte haben sich die Allergenangaben seit dem Lesen geändert: bitte mine neu lesen.` : "");
+}
+
 async function mealReportPreview(input: JsonObject, context: RequestContext, client: ComvenioApiClient): Promise<{ subject: string; effects: JsonValue[]; safe_summary: string }> {
   let row: JsonObject = {};
   try {
@@ -117,11 +178,166 @@ async function mealReportPreview(input: JsonObject, context: RequestContext, cli
   const notice = served ?? { text: MEAL_NOTE_NOTICE, version: null };
   const shown = notice.text.length <= MEAL_NOTICE_MAX ? notice.text : MEAL_NOTE_NOTICE;
   const title = typeof row.festival_title === "string" && row.festival_title !== "" ? row.festival_title : null;
+  const states = allergenStates(input, row);
+  const base = `${MEAL_REPORT_INTRO} Hinweis zum Essen: ${shown}`;
+  const allergens = allergenSentence(states);
   return {
     subject: title ? `Essensmeldung: ${title}` : "Essensmeldung zum Fest",
-    effects: [{ type: "meal_note_notice", notice: notice.text, notice_version: notice.version }],
-    // What the person sees in the confirmation (codex CLI catering, findings 2 and 10).
-    safe_summary: `${MEAL_REPORT_INTRO} Hinweis zum Essen: ${shown}`,
+    effects: [{ type: "meal_note_notice", notice: notice.text, notice_version: notice.version }, ...(states ? [states] : [])],
+    // What the person sees in the confirmation (codex CLI catering, findings 2 and 10); the
+    // allergen sentence goes first when both do not fit into the dialog's 1,000 characters.
+    safe_summary: base.length + allergens.length <= SUMMARY_MAX ? `${base}${allergens}`
+      : allergens !== "" ? `${MEAL_REPORT_INTRO}${allergens} Hinweis zum Essen: ${MEAL_NOTE_NOTICE}`.slice(0, SUMMARY_MAX) : base,
+  };
+}
+
+/** The sentence of the confirmation dialog holds at most 1,000 characters (domain-runtime). */
+const SUMMARY_MAX = 1_000;
+
+// The 14 types of the supply-service with the names the event-service shows (festival_allergens.py).
+const ALLERGEN_NAMES: Readonly<Record<string, string>> = {
+  gluten: "Gluten", crustaceans: "Krebstiere", eggs: "Eier", fish: "Fisch", peanuts: "Erdnüsse", soy: "Sojabohnen",
+  lactose: "Milch/Laktose", nuts: "Schalenfrüchte/Nüsse", celery: "Sellerie", mustard: "Senf", sesame: "Sesamsamen",
+  sulfites: "Schwefeldioxid/Sulfite", lupin: "Lupinen", molluscs: "Weichtiere",
+};
+/** The statement of the festival lead with the release (§ 13.9), as the service words it. */
+export const RELEASE_CONFIRMATION = "Wir haben die Angaben mit den tatsächlich verwendeten Produkten und Rezepten geprüft, einschließlich zugekaufter Produkte und der Schwellen und Ausnahmen nach Anhang II LMIV (z. B. Schwefeldioxid und Sulfite über 10 mg/kg oder 10 mg/l).";
+
+/** Cuts a text of the caller for the dialog; the whole text stays in the effects. */
+const shorten = (value: string, max: number) => (value.length <= max ? value : `${value.slice(0, max - 1)}…`);
+
+/**
+ * Stage B § 12.2, § 13.9: the dish, what guests will see (types, the exact kind, the note on cross
+ * contact), and the statement the festival lead makes with it. Each given text appears once; a
+ * text too long for the dialog is shortened there and stands whole in the effects (codex CLI
+ * stage B, finding 4).
+ */
+function allergenReleasePreview(input: JsonObject, optionName: string | null): { effects: JsonValue[]; safe_summary: string } {
+  const types = Array.isArray(input.allergens) ? input.allergens.filter((item): item is string => typeof item === "string") : [];
+  const details = typeof input.details === "string" ? input.details.trim() : "";
+  const contact = typeof input.cross_contact_note === "string" ? input.cross_contact_note.trim() : "";
+  const list = types.length > 0 ? types.map((type) => ALLERGEN_NAMES[type] ?? type).join(", ") : "Keine der 14 Hauptallergene laut Festleitung";
+  const statement = ` Mit der Freigabe bestätigt die Festleitung: ${RELEASE_CONFIRMATION}`;
+  const head = `Freigabe der Allergenangaben${optionName ? ` für „${shorten(optionName, 120)}“` : " dieser Auswahl"}. Gäste sehen ab jetzt: ${list}.`;
+  const room = Math.max(0, SUMMARY_MAX - head.length - statement.length);
+  const parts = [details !== "" ? ` Genaue Art: ${details}` : "", contact !== "" ? ` Hinweis zu Spuren: ${contact}` : ""];
+  // Both texts share the room left; each keeps at least its label and the start.
+  const share = parts.filter(Boolean).length > 0 ? Math.floor(room / parts.filter(Boolean).length) : 0;
+  const shown = parts.map((part) => (part === "" ? "" : `${shorten(part, Math.max(20, share - 1))}.`)).join("");
+  return {
+    effects: [{
+      type: "allergen_release", allergens: types,
+      ...(details !== "" ? { allergen_details: details } : {}), ...(contact !== "" ? { cross_contact_note: contact } : {}),
+      ...(optionName ? { option: optionName } : {}),
+    }],
+    safe_summary: `${head}${shown}${statement}`.slice(0, SUMMARY_MAX),
+  };
+}
+
+/** The option's name as the planner reads it (after the club check); null when not found. */
+async function optionName(input: JsonObject, context: RequestContext, client: ComvenioApiClient): Promise<string | null> {
+  const current = record(await client.request<JsonValue>({ method: "GET", service: "event", path: `/events/${encodeURIComponent(String(input.event_id))}/meals`, context }));
+  for (const meal of Array.isArray(current.meals) ? current.meals.map(record) : []) {
+    for (const option of Array.isArray(meal.options) ? meal.options.map(record) : []) {
+      if (typeof option.id === "string" && typeof input.option_id === "string" && option.id.toLowerCase() === input.option_id.toLowerCase()) {
+        return typeof option.name === "string" ? `${option.name}${typeof option.menu_item_name === "string" ? ` (${option.menu_item_name})` : ""}` : null;
+      }
+    }
+  }
+  return null;
+}
+
+/** Stage B § 12.14: scope, buffer and what the generation replaces or drops. */
+function shoppingPreview(input: JsonObject): { effects: JsonValue[]; safe_summary: string } {
+  const meals = Array.isArray(input.meal_ids) ? input.meal_ids.length : null;
+  const buffer = typeof input.buffer_percent === "number" ? input.buffer_percent : 0;
+  const replace = input.replace_scope === true;
+  const dropped = Array.isArray(input.drop_unresolved) ? input.drop_unresolved.length : 0;
+  const effects: JsonValue[] = [{ type: "shopping_list", meals, buffer_percent: buffer, replace_scope: replace, dropped }];
+  if (dropped > 0) effects.push({ type: "destructive_change", recoverable: false });
+  const scope = meals === null ? "alle Mahlzeiten" : `${meals} Mahlzeiten`;
+  return {
+    effects,
+    safe_summary: `Erzeugt oder aktualisiert die Einkaufsliste des Fests (${scope}, Zuschlag ${String(buffer).replace(".", ",")} %).`
+      + " Gekaufte und von Hand geänderte Positionen bleiben erhalten; steigt der Bedarf einer gekauften Position, kommt eine Nachkaufposition dazu."
+      + (replace ? " Der bisherige Umfang der Liste wird ersetzt." : "")
+      // § 13.12: only the last share of a dish that is still unresolved goes; items shared with
+      // other dishes stay (codex CLI stage B, finding 7).
+      + (dropped > 0 ? ` Für ${dropped} Gerichte entfallen die bisher übernommenen Mengenanteile, sofern sie weiterhin nicht auflösbar sind; Positionen anderer Gerichte bleiben.` : "")
+      + " Die Änderungen zeigt vorher shopping_preview.",
+  };
+}
+
+type Operator = [string, string | null];
+/** The effective operator as the service computes it (festival_allergens.operator_of, § 13.15). */
+function effectiveOperator(own: Operator | null, meal: Operator | null): Operator {
+  if (own && own[0]) return own;
+  if (meal && meal[0]) return meal;
+  return ["host_club", null];
+}
+/** An operator as the PUT stores it: the name only with an operator. */
+function operatorIn(value: JsonObject): Operator | null {
+  const op = typeof value.operator === "string" ? value.operator : null;
+  return op ? [op, typeof value.operator_name === "string" ? value.operator_name.trim() || null : null] : null;
+}
+const sameOperator = (left: Operator, right: Operator) => left[0] === right[0] && (left[1] ?? null) === (right[1] ?? null);
+const STATE_AFTER: Readonly<Record<string, string>> = { not_released: "„nicht freigegeben“", not_linked: "„keine Angaben hinterlegt“" };
+
+/**
+ * Stage B § 12.9, § 13.15: replacing the meals changes bindings and operators; a changed or removed
+ * binding, or another effective operator, resets the option's allergen release (event_festival_catering
+ * put_meals). Counted per option against the meals as read now, with the dish and the release lost
+ * (codex CLI stage B, finding 3). Read only after the club check.
+ */
+async function bindingChanges(input: JsonObject, context: RequestContext, client: ComvenioApiClient): Promise<{ effects: JsonValue[]; sentence: string }> {
+  const current = record(await client.request<JsonValue>({ method: "GET", service: "event", path: `/events/${encodeURIComponent(String(input.event_id))}/meals`, context }));
+  const before = new Map<string, { option: JsonObject; meal: JsonObject }>();
+  const mealsBefore = new Map<string, JsonObject>();
+  for (const meal of Array.isArray(current.meals) ? current.meals.map(record) : []) {
+    if (typeof meal.id === "string") mealsBefore.set(meal.id.toLowerCase(), meal);
+    for (const option of Array.isArray(meal.options) ? meal.options.map(record) : []) {
+      if (typeof option.id === "string") before.set(option.id.toLowerCase(), { option, meal });
+    }
+  }
+  let bound = 0;
+  let changed = 0;
+  const reset: JsonValue[] = [];
+  for (const meal of Array.isArray(input.meals) ? input.meals.map(record) : []) {
+    const oldMeal = typeof meal.id === "string" ? mealsBefore.get(meal.id.toLowerCase()) : undefined;
+    const mealOperator = "operator" in meal || !oldMeal ? operatorIn(meal) : operatorIn(oldMeal);
+    for (const option of Array.isArray(meal.options) ? meal.options.map(record) : []) {
+      const old = typeof option.id === "string" ? before.get(option.id.toLowerCase()) : undefined;
+      const oldItem = typeof old?.option.menu_item_id === "string" ? old.option.menu_item_id.toLowerCase() : null;
+      // Left out on an existing option keeps the binding (§ 12.9).
+      const next = option.menu_item_id === undefined ? (old ? oldItem : null) : typeof option.menu_item_id === "string" ? option.menu_item_id.toLowerCase() : null;
+      if (next !== null) bound += 1;
+      if (!old) continue;
+      const bindingChanged = next !== oldItem;
+      if (bindingChanged) changed += 1;
+      const ownBefore = operatorIn(old.option);
+      const ownAfter = "operator" in option ? operatorIn(option) : ownBefore;
+      const operatorChanged = !sameOperator(effectiveOperator(ownBefore, operatorIn(old.meal)), effectiveOperator(ownAfter, mealOperator));
+      const released = old.option.allergen_state === "released" || old.option.allergen_state === "outdated";
+      if (released && (bindingChanged || operatorChanged)) {
+        const release = record(old.option.release ?? null);
+        reset.push({
+          name: typeof old.option.name === "string" ? old.option.name : "",
+          menu_item: typeof old.option.menu_item_name === "string" ? old.option.menu_item_name : null,
+          allergens: Array.isArray(release.allergens) ? release.allergens.map(record).map((item) => String(item.type ?? "")).filter(Boolean) : [],
+          state_after: next === null ? "not_linked" : "not_released",
+          cause: bindingChanged ? "binding" : "operator",
+        });
+      }
+    }
+  }
+  const named = reset.map(record).map((item) => `${shorten(String(item.name), 60)}${item.menu_item ? ` (${shorten(String(item.menu_item), 60)})` : ""} → ${STATE_AFTER[String(item.state_after)]}`);
+  const head = `Die Mahlzeiten werden vollständig ersetzt. ${bound} Auswahlen sind an ein Gericht der Speisekarte gebunden; bei ${changed} ändert sich die Bindung. ${reset.length} Freigaben der Allergene werden zurückgesetzt`;
+  const tail = " (neue Bindung oder anderer Anbieter; Gäste sehen dort keine Allergene, bis die Festleitung neu freigibt).";
+  let list = named.length > 0 ? `: ${named.join("; ")}` : "";
+  if (head.length + list.length + tail.length > SUMMARY_MAX) list = `: ${shorten(named.join("; "), Math.max(20, SUMMARY_MAX - head.length - tail.length - 2))}`;
+  return {
+    effects: [{ type: "meal_bindings", bound, changed, releases_reset: reset.length, ...(reset.length > 0 ? { options: reset } : {}) }],
+    sentence: `${head}${list}${tail}`.slice(0, SUMMARY_MAX),
   };
 }
 
@@ -149,7 +365,7 @@ export async function buildEventPreview(
   const input = record(inputValue);
   const mealReport = definition.action_id === "cai.event.32.meal_get_set_orders_summary_export_order" && operation.operation === "order";
   const report = mealReport ? await mealReportPreview(input, context, client) : null;
-  const current = report ? { subject: report.subject, current_state: null } : await eventSubject(input, context, client);
+  const current = report ? { subject: report.subject, current_state: null } : await eventSubject(input, context, client, FESTIVAL_PLANNER.has(definition.action_id));
   const effects: JsonValue[] = [
     { type: "risk", risk_class: operation.risk_class },
     { type: "external_effect", external_effect: operation.external_effect },
@@ -173,6 +389,22 @@ export async function buildEventPreview(
   if (report) effects.push(...report.effects);
   let safeSummary: string | undefined = report?.safe_summary;
   let affectedCount: number | undefined;
+  const meals = definition.action_id === "cai.event.32.meal_get_set_orders_summary_export_order";
+  if (meals && operation.operation === "set" && Array.isArray(input.meals)) {
+    const bindings = await bindingChanges(input, context, client);
+    effects.push(...bindings.effects);
+    safeSummary = bindings.sentence;
+  }
+  if (meals && operation.operation === "allergen_release") {
+    const release = allergenReleasePreview(input, await optionName(input, context, client));
+    effects.push(...release.effects);
+    safeSummary = release.safe_summary;
+  }
+  if (meals && operation.operation === "shopping_generate") {
+    const shopping = shoppingPreview(input);
+    effects.push(...shopping.effects);
+    safeSummary = shopping.safe_summary;
+  }
   // catering v3 § 2.2: how many tables become free; names of the parties leave the public plan.
   if (definition.action_id === "cai.event.34.table_suggest_confirm" && operation.operation === "release" && Array.isArray(input.table_ids)) {
     const count = input.table_ids.length;

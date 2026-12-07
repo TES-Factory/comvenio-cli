@@ -84,7 +84,11 @@ const CONTENT: Record<string, { fields: readonly string[]; why: string }> = {
   "cai.event.31.festival_kinds_profile_template_apply": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
   // Festival catering (contract event-festival-catering v1/v2): notes of the guest club in a meal
   // report answer (its own row), and the connector's fixed sentence of the confirmation preview.
-  "cai.event.32.meal_get_set_orders_summary_export_order": { fields: ["$.notes", ".preview.summary"], why: "notes of the guest club (its own row or the planner's row after a meal report), and the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
+  // Stage B (event-festival-catering-supply v1): the festival lead's own release text (§ 12.2, the
+  // exact grain or nut kind), the notes of the club's own shopping items (the planner's or a club
+  // purchaser's entry, § 12.15), and the supply-service's fixed reason of an unresolved dish (an
+  // enum in the output; an unknown word passes as other, handlers.ts unresolvedOf).
+  "cai.event.32.meal_get_set_orders_summary_export_order": { fields: ["$.notes", ".preview.summary", ".meals[].options[].release.details", ".items[].notes", ".unresolved[].reason"], why: "notes of the guest club (its own row or the planner's row after a meal report) or of the club's own shopping item, the festival lead's own allergen details, the fixed reason word of an unresolved dish, and the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
   "cai.event.33.own_group_get_set": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
   "cai.event.34.table_suggest_confirm": { fields: [".preview.summary", ".held_by_inactive[].reason"], why: "the connector's fixed sentence of the confirmation preview (event-plan/preview.ts), and the fixed reason word of catering v3 § 2.1 (an enum in the output; an unknown word passes as other)" },
   "cai.member.07.family_list": { fields: ["[].notes"], why: "family notes entered by the club" },
