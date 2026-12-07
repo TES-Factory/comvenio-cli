@@ -471,6 +471,19 @@ class DomainWriteCoordinator {
   }
 }
 
+/**
+ * The sentence a K7 confirmation shows when the generic one says too little: founding a test club
+ * names the club and the founder role (contract dev-personas-own-club v1, codex finding 9).
+ */
+export function k7SafeSummary(actionId: string, input: JsonValue): string | undefined {
+  if (actionId !== "cai.persona.04.found_club" || input === null || typeof input !== "object" || Array.isArray(input)) {
+    return undefined;
+  }
+  const person = [input.first_name, input.last_name ?? "Testperson"].filter((part) => typeof part === "string").join(" ");
+  const club = typeof input.club_name === "string" ? input.club_name : "";
+  return `Legt die Test-Persona „${person}“ und den Verein „${club}“ an; die Persona ist dort Gründerin mit allen Vereinsrechten.`;
+}
+
 class K7ConfirmationCoordinator {
   readonly #ttlMs = 5 * 60 * 1_000;
 
@@ -483,6 +496,7 @@ class K7ConfirmationCoordinator {
     context: RequestContext;
     confirmation: z.infer<typeof confirmationSchema> | null;
     execute: () => Promise<T>;
+    safe_summary?: string;
   }): Promise<T | Record<string, JsonValue>> {
     const subjectId = input.context.subject_id;
     const clubId = input.context.club_id;
@@ -534,6 +548,7 @@ class K7ConfirmationCoordinator {
             action_id: input.action_id,
             operation: input.operation,
             summary: "Kritische Comvenio-Aktion prüfen und ausdrücklich bestätigen.",
+            ...(input.safe_summary ? { safe_summary: input.safe_summary } : {}),
             expires_at: new Date(expiresAt).toISOString(),
           },
         },
@@ -1192,7 +1207,7 @@ function highestRisk(operations: DomainOperation[]): ActionRisk {
  * catalog, never in the provider submissions, never registered on a production connector.
  * The backend route is closed on production as well (auth-service /dev/personas).
  */
-export const DEVELOPMENT_ONLY_ACTION_IDS: ReadonlySet<string> = new Set(["cai.persona.01.create", "cai.persona.02.list", "cai.persona.03.delete"]);
+export const DEVELOPMENT_ONLY_ACTION_IDS: ReadonlySet<string> = new Set(["cai.persona.01.create", "cai.persona.02.list", "cai.persona.03.delete", "cai.persona.04.found_club"]);
 
 export function availableIn(actionId: string, environment: OAuthEnvironment): boolean {
   return environment !== "production" || !DEVELOPMENT_ONLY_ACTION_IDS.has(actionId);
@@ -1612,6 +1627,7 @@ export function registerFullDomainRuntime(input: {
           context: input.context,
           confirmation: input_.confirmation,
           execute,
+          safe_summary: k7SafeSummary(definition.action_id, input_.parsed_input),
         })
       : await execute();
     const parsedResult = z.record(z.string(), z.json()).parse(result);

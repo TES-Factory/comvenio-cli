@@ -509,6 +509,7 @@ comvenio action call cai.profile.01.show --json
 - `cai.persona.01.create` — persona create (change) · Scopes: `club.write`
 - `cai.persona.02.list` — persona list (read) · Scopes: `club.read`
 - `cai.persona.03.delete` — persona delete (change with confirmation) · Scopes: `club.write`
+- `cai.persona.04.found_club` — persona found-club (change with confirmation) · Scopes: `club.write`
 
 **follow**
 

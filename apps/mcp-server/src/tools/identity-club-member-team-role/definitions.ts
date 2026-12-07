@@ -670,6 +670,14 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
     permission: policy(["manage_club_settings"]), risk: "critical_write",
     routes: [route(null, "DELETE", "auth", "/dev/personas/{user_id}")],
   }),
+  // Contract dev-personas-own-club v1 (Tom 2026-12-07): the persona founds its own test club and
+  // acts there as founder. Its own action so 01.create keeps its risk class; confirmed because it
+  // creates a club (codex round 2026-12-07, finding 9).
+  "cai.persona.04.found_club": definition({
+    action_id: "cai.persona.04.found_club", domain: "persona", source_action: "persona found-club", scopes: CLUB_WRITE,
+    permission: policy(["manage_club_settings"]), risk: "critical_write",
+    routes: [route(null, "POST", "auth", "/dev/personas")],
+  }),
   // Header of the own public profile (task a9cc471d, Tom 2026-12-04: "header bild … sowie design
   // hintergrund etc per cli tool anbieten"). Always the signed-in person (context.subject_id): the
   // user-service and content-service accept only the own profile, so no club right is involved.
