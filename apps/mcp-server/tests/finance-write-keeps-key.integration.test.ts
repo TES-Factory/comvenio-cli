@@ -389,6 +389,7 @@ describe("a sent write keeps its idempotency key (review 1edc32a6, findings 1 an
     expect(refused.result.isError).toBe(true);
     expect(refused.result.structuredContent).toMatchObject({ code: "CONFLICT", detail: "recording_clock_behind" });
     expect(String(refused.result.structuredContent.message)).toContain("Es wurde nichts geschrieben.");
+    expect(JSON.stringify(refused)).toContain("Grund: recording_clock_behind");
     expect(JSON.stringify(refused)).not.toContain("send the request again later");
     const booked = await reverseConfirmed(REVERSE.clockBehind, key);
     expect(booked.result.isError, JSON.stringify(booked)).not.toBe(true);

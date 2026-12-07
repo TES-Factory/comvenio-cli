@@ -160,6 +160,8 @@ describe("steuerprofil v2.9 § 7: recording_clock_behind (503, nothing written)"
     const shown = publicToolError(context(), "https://mcp.comvenio.app", error, "write", ENTRY_CORRECTION);
     expect(shown.structuredContent).toMatchObject({ code: "CONFLICT", detail: "recording_clock_behind" });
     expect(String(shown.structuredContent?.message)).toContain("Es wurde nichts geschrieben.");
+    // The text of the tool answer names the code as its reason too (Gegenlesen c61ed429).
+    expect(shown.content[0]?.type === "text" ? shown.content[0].text : "").toContain("Grund: recording_clock_behind");
     expect(JSON.stringify(shown)).not.toContain("OUTCOME_UNKNOWN");
     expect(JSON.stringify(shown)).not.toContain("send the request again later");
   });
@@ -169,6 +171,10 @@ describe("steuerprofil v2.9 § 7: recording_clock_behind (503, nothing written)"
       ["club", 409, { code: "TAB_VERSION_CONFLICT", message: "recording_clock_behind: TAB_VERSION_CONFLICT" }],
       ["club", 409, "recording_clock_behind: something else"],
       ["finance", 409, "recording_clock_behind: not a 503"],
+      // The bare code from another service: only the client's mark carries the sentence (Gegenlesen c61ed429).
+      ["club", 409, "recording_clock_behind"],
+      ["club", 409, { code: "recording_clock_behind" }],
+      ["finance", 409, "recording_clock_behind"],
     ] as const) {
       const client = createComvenioApiClient(
         { gatewayBaseUrl: "https://api.comvenio.app" },

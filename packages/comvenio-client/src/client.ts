@@ -320,7 +320,7 @@ function upstreamError(
   status: number,
   body: UpstreamBody,
   service: ComvenioApiRequest["service"],
-): { code: ConnectorErrorCode; retryable: boolean; required_scope?: OAuthScope; detail?: string } {
+): { code: ConnectorErrorCode; retryable: boolean; required_scope?: OAuthScope; detail?: string; nothing_written?: true } {
   if (status === 403 && body.required_scope) {
     return { code: "SCOPE_REQUIRED", retryable: false, required_scope: body.required_scope };
   }
@@ -335,7 +335,7 @@ function upstreamError(
     // The reason is the bare code: only this form carries the sentence "nothing was written"
     // (PUBLIC_REASON_SENTENCES), never a message of another service that begins with it
     // (Gegenlesen 5c043fdd).
-    return { code: "CONFLICT", retryable: false, detail: "recording_clock_behind" };
+    return { code: "CONFLICT", retryable: false, detail: "recording_clock_behind", nothing_written: true };
   }
   return errorForStatus(status);
 }
@@ -476,6 +476,7 @@ export function createComvenioApiClient(
             // The cleaned reason, as on the JSON path (BUG b8327c6d); publicToolError
             // lets only reviewed codes through to the customer.
             ...(shown ? { detail: shown } : {}),
+            ...(mapped.nothing_written ? { nothing_written: true as const } : {}),
           });
         }
         return {
@@ -579,6 +580,7 @@ export function createComvenioApiClient(
               ...(retryAfter === undefined ? {} : { retry_after_seconds: retryAfter }),
               ...(mapped.required_scope ? { required_scope: mapped.required_scope } : {}),
               ...(shown ? { detail: shown } : {}),
+              ...(mapped.nothing_written ? { nothing_written: true as const } : {}),
             });
           }
 
