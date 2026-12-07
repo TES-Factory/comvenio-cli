@@ -39,6 +39,8 @@ describe("the preview of every confirmed event operation fits its published outp
       "cai.event.32.meal_get_set_orders_summary_export_order:order",
       "cai.event.33.own_group_get_set:set",
       "cai.event.34.table_suggest_confirm:confirm",
+      // catering v3 § 2.2
+      "cai.event.34.table_suggest_confirm:release",
     ]) expect(names).toContain(name);
   });
 

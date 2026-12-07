@@ -134,6 +134,11 @@ const guestData = z.object({ name: shortText, logo_file_id: uuid.nullable().opti
 
 // Festival pages: fields and limits as in event-service app/schemas/event_festival.py.
 const guestRole = z.enum(["guest", "patron"]);
+// catering v3 § 1.1: one arrival per festival day, always with a time zone (a local time would be
+// read as UTC). Left out keeps the list, [] clears it, a list replaces it; null is not offered.
+const dayArrival = z.object({ day_event_id: uuid, arrival_at: dateTime }).strict();
+const dayArrivals = z.array(dayArrival).max(60)
+  .refine((items) => new Set(items.map((item) => item.day_event_id.toLowerCase())).size === items.length, "Je Festtag nur eine Ankunft.");
 const guestFields = {
   attendee_count: z.number().int().min(0).max(2_000).nullable().optional(),
   flag_delegation: z.boolean().nullable().optional(),
@@ -144,6 +149,8 @@ const guestFields = {
   contact_name: z.string().trim().max(200).nullable().optional(),
   contact_phone: z.string().trim().max(50).nullable().optional(),
   notes: z.string().max(2_000).nullable().optional(),
+  // null keeps the list as well (catering v3 § 1.2; codex CLI catering v3, finding 2).
+  day_arrivals: dayArrivals.nullish(),
 } as const;
 const addressSource = z.enum(["comvenio_directory", "club_website", "personal_contact", "previous_event", "other"]);
 const guestClubInvite = z.object({
@@ -297,6 +304,13 @@ const guestClubOut = z.object({
   catalog_version: optText(200),
   table_public: z.boolean().optional(),
   table_public_until: time,
+  // catering v3 § 1.3 and § 5.1 (planner list): arrival per day; whether name and logo would show
+  // on the public seating plan now; how many tables of the festival the club holds.
+  day_arrivals: z.array(z.object({ day_event_id: uuid, arrival_at: z.string().max(64) })).max(60).nullable().optional(),
+  table_public_seen_at: time,
+  table_name_public: z.boolean().optional(),
+  table_logo_public: z.boolean().optional(),
+  seated_tables: z.number().int().min(0).nullable().optional(),
   address_source: addressSource.nullable().optional(),
   address_source_note: optText(120),
   // Set by update: bound to the caller's version, to the state read just before, or unprotected
@@ -344,6 +358,8 @@ const confirmationPreviewOut = z.object({
     expires_at: z.string().max(64),
     // The sentence of the confirmation dialog (domain-runtime: at most 1,000 characters).
     safe_summary: z.string().max(1_000).optional(),
+    // The exact number of tables a table confirmation or release touches (catering v3 § 2.2).
+    affected_count: z.number().int().min(0).optional(),
   }),
 });
 const withdrawOut = z.object({ withdrawn: z.literal(true), public_consent: z.literal(false).nullable(), table_public: z.literal(false).nullable() });
@@ -561,12 +577,18 @@ const partyOrdersOut = z.object({
 });
 const mealOrdersOut = z.object({ catalog_version: z.string().max(200), guest_clubs: z.array(partyOrdersOut).max(2_000), own_groups: ownGroupsOut });
 const partyType = z.enum(["guest_club", "own_group"]);
+const arrivalState = z.enum(["on_day", "before_day", "after_day", "unknown"]);
 const mealSummaryOut = z.object({
   meals: z.array(z.object({
     id: uuid, name: z.string().max(200), day_event_id: uuid, served_at: time,
     options: z.array(z.object({ id: uuid, name: z.string().max(200), kind: mealKind, is_active: z.boolean(), total: z.number().int(), guest_clubs: z.number().int(), own_groups: z.number().int() })).max(12),
     total: z.number().int(),
-    parties: z.array(z.object({ type: partyType, id: uuid, name: z.string().max(255), persons: z.number().int().nullable().optional(), ordered: z.number().int(), exceeds_persons: z.boolean().nullable().optional(), arrival_at: time })).max(2_100),
+    parties: z.array(z.object({
+      type: partyType, id: uuid, name: z.string().max(255), persons: z.number().int().nullable().optional(), ordered: z.number().int(), exceeds_persons: z.boolean().nullable().optional(), arrival_at: time,
+      // catering v3 § 1.4, § 1.5: the arrival that counts for the day of this meal.
+      arrival_for_day: time, arrival_state: arrivalState.optional(), arrives_after_meal: z.boolean().optional(),
+    })).max(2_100),
+    arrives_after_meal_count: z.number().int().min(0).optional(),
     not_reported: z.array(z.object({ type: partyType, guest_club_id: uuid.nullable().optional(), own_group_id: uuid.nullable().optional(), name: z.string().max(255) })).max(2_100),
   })).max(20),
   accepted_persons: z.number().int(),
@@ -574,21 +596,41 @@ const mealSummaryOut = z.object({
 });
 const partyRefOut = z.object({ guest_club_id: uuid.nullable().optional(), own_group_id: uuid.nullable().optional() });
 // inconsistent_tables[].reason of the service is a fixed code; the answer names it code.
+// held_by_inactive[].reason of the service (catering v3 § 2.1); an unknown one passes as other.
+export const HELD_REASONS = ["declined", "pending", "cancelled", "removed", "group_removed", "no_tables_needed"] as const;
+const heldReason = z.enum([...HELD_REASONS, "other"]);
 const tableIssue = z.enum(["capacity", "registration_missing", "club_missing", "user_missing", "unknown_type", "other"]);
 const suggestionOut = z.object({
   version: z.string().max(200), day_event_id: uuid, plan_id: uuid,
   seats_free: z.number().int(), seats_needed: z.number().int(), shortfall: z.number().int(),
   assignments: z.array(z.object({ party: partyRefOut, name: z.string().max(255), persons: z.number().int(), already_seated: z.number().int().optional(), table_ids: z.array(uuid).max(5_000), seats: z.number().int() })).max(2_100),
-  unassigned: z.array(z.object({ party: partyRefOut, name: z.string().max(255), persons: z.number().int(), missing_seats: z.number().int() })).max(2_100),
+  unassigned: z.array(z.object({ party: partyRefOut, name: z.string().max(255), persons: z.number().int(), missing_seats: z.number().int(), tables_needed: z.number().int().min(0).optional() })).max(2_100),
   inconsistent_tables: z.array(z.object({ id: uuid, number: z.number().int().nullable().optional(), code: tableIssue })).max(10_000),
+  // catering v3 § 2.1, § 2.4: tables held by parties that need none (go into release as they are),
+  // and how many such tables lie in other plans or on other days.
+  // Limits follow the service, which caps none of these lists (codex CLI catering v3, finding 3):
+  // a valid suggestion must never fail at the output.
+  held_by_inactive: z.array(z.object({
+    table_id: uuid, number: z.number().int().nullable().optional(), seats: z.number().int(),
+    party: z.object({ type: partyType, id: uuid, name: z.string().max(255) }),
+    reason: heldReason,
+  })).max(100_000).optional(),
+  held_elsewhere: z.array(z.object({ day_event_id: uuid, day_title: z.string().max(5_000), plan_id: uuid.nullable().optional(), tables: z.number().int() })).max(10_000).optional(),
+  // catering v3 § 3, § 4: the shortfall in tables and the plan's tables on this and other days.
+  typical_capacity: z.number().int().min(1).optional(),
+  free_tables_left: z.number().int().min(0).optional(),
+  missing_tables: z.number().int().min(0).optional(),
+  plan_tables: z.number().int().min(0).optional(),
+  plan_tables_other_days: z.array(z.object({ day_event_id: uuid, day_title: z.string().max(5_000), tables: z.number().int() })).max(10_000).optional(),
 });
+const releaseOut = z.object({ released: z.array(uuid).min(1).max(500), tables_version: z.string().min(1).max(200) });
 // The service confirms up to 5,000 tables in one call: the answer must fit (codex CLI catering, finding 5).
 const confirmOut = z.object({ assigned: z.array(z.object({ table_id: uuid, party: partyRefOut })).max(5_000), tables_version: z.string().max(200) });
 const csvOut = z.object({ filename: z.string().max(100), content_type: z.literal("text/csv"), csv: z.string().max(5_000_000) });
 // A meal report answers the guest club's own row (account) or the planner's row (host_order).
 const mealOutput = z.union([confirmationPreviewOut, mealsOut, mealOrdersOut, mealSummaryOut, csvOut, guestClubOut]);
 const ownGroupOutput = z.union([confirmationPreviewOut, ownGroupsOut]);
-const tableOutput = z.union([confirmationPreviewOut, suggestionOut, confirmOut]);
+const tableOutput = z.union([confirmationPreviewOut, suggestionOut, confirmOut, releaseOut]);
 
 export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContract>> = Object.freeze({
   "cai.event.01.list": contract(plain({ range: localRange, view: z.string().max(80).optional(), complexity: z.enum(["simple", "multi_day"]).optional(), limit: z.number().int().min(1).max(200).default(50), cursor: z.string().max(500).optional() })),
@@ -670,6 +712,8 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
   "cai.event.34.table_suggest_confirm": contract(union([
     branch("suggest", { event_id: uuid, plan_id: uuid }),
     branch("confirm", { event_id: uuid, plan_id: uuid, version: rowVersion, assignments: z.array(confirmAssignment).min(1).max(300) }, true),
+    // catering v3 § 2.2: the suggestion's version as read and the tables of held_by_inactive.
+    branch("release", { event_id: uuid, plan_id: uuid, version: rowVersion, table_ids: z.array(uuid).min(1).max(500).refine((items) => unique(items, (item) => item), "Ein Tisch darf nur einmal vorkommen.") }, true),
   ]), tableOutput),
   "cai.event.28.menu_list_assign_unassign": contract(union([branch("list", { event_id: uuid }), branch("assign", { event_id: uuid, event_area_id: uuid, menu_id: uuid, notes: text.nullable().optional() }), branch("unassign", { event_menu_id: uuid }, true)])),
 
