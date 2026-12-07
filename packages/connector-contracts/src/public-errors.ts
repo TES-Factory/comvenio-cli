@@ -104,6 +104,14 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
   tax_profile_revision_mismatch: { code: "CONFLICT", de: "Es wurde nichts geschrieben. Das Steuerprofil wurde inzwischen geändert; bitte neu lesen.", en: "Nothing was written. The tax profile changed meanwhile; read it again." },
   tax_recalculate_preview_stale: { code: "CONFLICT", de: "Es wurde nichts geschrieben. Buchungen des Jahres wurden seit der Vorschau geändert; bitte eine neue Vorschau erstellen.", en: "Nothing was written. Entries of the year changed since the preview; create a new preview." },
   tax_profile_mark_missing: { code: "CONFLICT", de: "Es wurde nichts geschrieben.", en: "Nothing was written." },
+  // Festival pages (event-festival-guest-clubs v2, public-sections v1 § 9.1; codex 2026-12-07):
+  // the action stops before its write.
+  festival_version_unsupported: { code: "CONFLICT", de: "Es wurde nichts geschrieben. Der Festdienst prüft noch keine Fassungen; bitte ohne version senden.", en: "Nothing was written. The festival service does not check versions yet; send without version." },
+  festival_consent_needs_version: { code: "CONFLICT", de: "Es wurde nichts geschrieben. Eine öffentliche Freigabe ist erst möglich, wenn der Festdienst Fassungen prüft; die Rückmeldung ohne Freigabe geht.", en: "Nothing was written. A public consent is only possible once the festival service checks versions; the response without consent works." },
+  festival_club_unbound: { code: "CONFLICT", de: "Der Festdienst ordnet Einladungen noch nicht dem gewählten Verein zu; bitte die Einladung in der Web-App öffnen.", en: "The festival service does not bind invitations to the selected club yet; open the invitation in the web app." },
+  festival_guest_club_not_in_club: { code: "NOT_FOUND", de: "Es wurde nichts geschrieben. Diese Einladung gehört nicht zum gewählten Verein.", en: "Nothing was written. This invitation does not belong to the selected club." },
+  festival_guest_club_missing: { code: "NOT_FOUND", de: "Es wurde nichts geschrieben. Diesen Gastverein gibt es bei diesem Fest nicht.", en: "Nothing was written. This guest club is not part of this festival." },
+  festival_not_in_club: { code: "VALIDATION_FAILED", de: "Es wurde nichts geschrieben. Das Fest gehört nicht zum gewählten Verein.", en: "Nothing was written. The festival does not belong to the selected club." },
 });
 
 /** The fixed sentence of a connector reason, or null when the reason has none for this code. */
