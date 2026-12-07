@@ -190,13 +190,17 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
 
   // Turnier-Kern v2: every route below lives under /v2 of the tournament-service.
   "cai.turnier.01.presets": action("cai.turnier.01.presets", "tournament", "turnier presets", [tournamentRead("list", "/v2/presets")]),
-  "cai.turnier.02.series": action("cai.turnier.02.series", "tournament", "turnier series list|show|create", [
+  "cai.turnier.02.series": action("cai.turnier.02.series", "tournament", "turnier series list|show|create|update", [
     tournamentRead("list", "/v2/series?club_id={club_id}"), tournamentRead("show", "/v2/series/{series_id}"), tournamentWrite("create", "POST", "/v2/series"),
+    // View settings of a series (turnier-ansicht v1, 1.1): visibility, name periods, look, short name.
+    tournamentWrite("update", "PATCH", "/v2/series/{series_id}"),
   ]),
-  "cai.turnier.03.tournament": action("cai.turnier.03.tournament", "tournament", "turnier tournament list|show|create|update|delete", [
+  "cai.turnier.03.tournament": action("cai.turnier.03.tournament", "tournament", "turnier tournament list|show|create|update|delete|anonymize", [
     tournamentRead("list", "/v2/tournaments?club_id={club_id}"), tournamentRead("show", "/v2/tournaments/{tournament_id}"),
     tournamentWrite("create", "POST", "/v2/tournaments"), tournamentWrite("update", "PATCH", "/v2/tournaments/{tournament_id}"),
     tournamentWrite("delete", "DELETE", "/v2/tournaments/{tournament_id}", "tournament_manage", true),
+    // Irreversible (turnier-ansicht v1, 7.3): names and person links of a finished tournament removed.
+    tournamentWrite("anonymize", "POST", "/v2/tournaments/{tournament_id}/anonymize", "tournament_manage", true),
   ]),
   "cai.turnier.04.entries": action("cai.turnier.04.entries", "tournament", "turnier entries add|update|withdraw|reinstate", [
     tournamentWrite("add", "POST", "/v2/tournaments/{tournament_id}/entries", "tournament_participants"),
@@ -240,6 +244,8 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
     playerWrite("invite", "POST", "/v2/tournaments/{tournament_id}/register/invite"),
     playerWrite("accept", "POST", "/v2/invites/accept"),
     playerWrite("withdraw", "POST", "/v2/tournaments/{tournament_id}/register/withdraw", true),
+    // The own objection to showing the name (turnier-ansicht v1, 1.3), on every own entry.
+    playerWrite("hide_name", "POST", "/v2/tournaments/{tournament_id}/register/hide-name"),
     // Invitations of the management (turnier-rahmen v1): the tokens are shown once on creation.
     tournamentWrite("invitations_create", "POST", "/v2/tournaments/{tournament_id}/invitations", "tournament_participants"),
     tournamentRead("invitations_list", "/v2/tournaments/{tournament_id}/invitations"),
@@ -280,6 +286,16 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
     tournamentWrite("set", "PUT", "/v2/matches/{match_id}/result", "tournament_results"),
     tournamentWrite("confirm", "POST", "/v2/matches/{match_id}/confirm", "tournament_results"),
     tournamentWrite("patch", "PATCH", "/v2/matches/{match_id}"),
+  ]),
+  // The view (turnier-ansicht v1): what a guest, a club member or the management sees; the
+  // service decides by the token which level applies.
+  "cai.turnier.16.view": action("cai.turnier.16.view", "tournament", "turnier view tournament|ticker|series|resolve", [
+    playerRead("tournament", "/v2/view/tournaments/{tournament_id}"),
+    playerRead("ticker", "/v2/view/tournaments/{tournament_id}/ticker"),
+    playerRead("series", "/v2/view/series/{series_id}"),
+    op({ name: "resolve", domain: "tournament", permission: "player", risk: "read", routes: [
+      route("GET", "tournament", "/v2/view/resolve/{slug}"), route("GET", "tournament", "/v2/view/resolve/{slug}/{edition}"),
+    ] }),
   ]),
 });
 

@@ -220,9 +220,10 @@ describe("Comvenio connector inventory contract", () => {
     // +2 tennis core: draw and matches (contract tennis-core v1, cai.turnier.14..15),
     // +3 festival pages: guest clubs, parade, festival kind and template (contracts
     //    event-festival-guest-clubs v1, event-festival-public-sections v1, event-festival-checklist v1, cai.event.29..31),
-    // +3 festival catering: meals, own groups, table suggestion (contract event-festival-catering v1/v2, cai.event.32..34).
-    expect(directActionIds).toHaveLength(449);
-    expect(new Set(directActionIds).size).toBe(449);
+    // +3 festival catering: meals, own groups, table suggestion (contract event-festival-catering v1/v2, cai.event.32..34),
+    // +1 tournament view (contract turnier-ansicht v1, cai.turnier.16.view).
+    expect(directActionIds).toHaveLength(450);
+    expect(new Set(directActionIds).size).toBe(450);
     expect(additiveActionIds).toEqual([
       // Chronicle backfill (user-service, task ee9703ef): no legacy command; MasterAdmin only.
       "cai.chronicle.01.backfill",
@@ -417,6 +418,8 @@ describe("Comvenio connector inventory contract", () => {
       "cai.turnier.13.competitions",
       "cai.turnier.14.tennis_draw",
       "cai.turnier.15.matches",
+      // The view of tournaments (turnier-ansicht v1): no legacy command.
+      "cai.turnier.16.view",
     ]);
     expect(candidateActionIds
       .filter((actionId) => !RETIRED_LEGACY_ACTION_IDS.has(actionId))
@@ -428,8 +431,8 @@ describe("Comvenio connector inventory contract", () => {
     expect(Object.keys(definitions).sort()).toEqual([...directActionIds].sort());
     expect(Object.keys(schemas).sort()).toEqual([...directActionIds].sort());
     expect(summary).toMatchObject({
-      discovered_actions: 449,
-      published_domain_actions: 447,
+      discovered_actions: 450,
+      published_domain_actions: 448,
       blocked_action_ids: [
         "cai.club.01.info",
         "cai.role.15.effective",
@@ -1002,17 +1005,17 @@ function k9Dependencies(client: ComvenioApiClient): K9ExecutionDependencies {
 }
 
 describe("K9 meeting and tournament adapter contract", () => {
-  test("TC-01/TC-02: exposes all required entities and exactly 11/47 action contracts", () => {
+  test("TC-01/TC-02: exposes all required entities and exactly 11/48 action contracts", () => {
     expect(K9_MEETING_ACTION_IDS).toHaveLength(11);
-    expect(K9_TOURNAMENT_ACTION_IDS).toHaveLength(47);
-    expect(K9_ACTION_IDS).toHaveLength(58);
-    expect(Object.keys(K9_ACTION_DEFINITIONS)).toHaveLength(58);
-    expect(Object.keys(K9_ACTION_SCHEMAS)).toHaveLength(58);
+    expect(K9_TOURNAMENT_ACTION_IDS).toHaveLength(48);  // +1 cai.turnier.16.view (turnier-ansicht v1)
+    expect(K9_ACTION_IDS).toHaveLength(59);
+    expect(Object.keys(K9_ACTION_DEFINITIONS)).toHaveLength(59);
+    expect(Object.keys(K9_ACTION_SCHEMAS)).toHaveLength(59);
     expect(new AgendaActionPolicy()).toBeInstanceOf(AgendaActionPolicy);
     expect(new TournamentJobPolicy()).toBeInstanceOf(TournamentJobPolicy);
     const sets = createK9ToolSets(k9Dependencies(k7Client(async () => null)));
     expect(sets.meeting.listDefinitions()).toHaveLength(11);
-    expect(sets.tournament.listDefinitions()).toHaveLength(47);
+    expect(sets.tournament.listDefinitions()).toHaveLength(48);
   });
 
   test("corrects aggregate risk drift and keeps Meeting/Tournament permissions separate", () => {
