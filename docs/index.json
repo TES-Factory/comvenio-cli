@@ -1337,7 +1337,11 @@
           "einladung",
           "anmeldung",
           "sponsor",
-          "festtag"
+          "festtag",
+          "gastverein",
+          "festzug",
+          "gründungsfest",
+          "fahnenweihe"
         ],
         "en": [
           "event",
@@ -1349,7 +1353,11 @@
           "invitation",
           "registration",
           "sponsor",
-          "festival-day"
+          "festival-day",
+          "guest-club",
+          "parade",
+          "founding-anniversary",
+          "flag-consecration"
         ]
       },
       "domaenen": [
