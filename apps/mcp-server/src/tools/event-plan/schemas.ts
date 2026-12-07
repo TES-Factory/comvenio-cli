@@ -549,6 +549,7 @@ const festivalOutput = z.union([
 // ── Festival catering, stage A (contracts event-festival-catering v1 § 2, § 10–12 and v2) ────────
 // Inputs as the event-service takes them (extra=forbid there, .strict() here).
 const unique = <T>(items: T[], key: (item: T) => string) => new Set(items.map((item) => key(item).toLowerCase())).size === items.length;
+const PRICE_TEXT = /^\d{1,6}(?:\.\d{1,2})?$/;
 const cents = (value: number) => Math.abs(value * 100 - Math.round(value * 100)) < 1e-6;
 // Who offers the food (stage B § 12.6, § 13.15): a caterer needs a name. On an option left out
 // means "as the meal"; the service checks the same (Bitte den Namen des Caterers angeben).
@@ -564,7 +565,12 @@ const mealOptionIn = z.object({
   name: z.string().trim().min(1).max(200),
   kind: mealKind,
   // "Richtpreis je Portion (inkl. MwSt.)" in EUR; null = no price given, 0 = free (catering v1 § 10.18).
-  price_display: z.number().min(0).max(999_999.99).refine(cents, "Höchstens zwei Nachkommastellen.").nullable().optional(),
+  // G3: get returns the price as a decimal string ("12.50"); set takes it back unchanged. The
+  // handler sends a number either way (the service takes a Decimal).
+  price_display: z.union([
+    z.number().min(0).max(999_999.99).refine(cents, "Höchstens zwei Nachkommastellen."),
+    z.string().regex(PRICE_TEXT, "Preis als Zahl mit höchstens zwei Nachkommastellen, zum Beispiel 12.50."),
+  ]).nullable().optional(),
   is_active: z.boolean().default(true),
   sort_order: z.number().int().min(0).max(10_000).nullable().optional(),
   // Stage B § 12.9: the dish of the club's menu. Left out on an existing option keeps the binding,
