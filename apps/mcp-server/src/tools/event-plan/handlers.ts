@@ -23,6 +23,12 @@ interface RouteSpec {
   empty_on?: readonly string[];
   /** Reads what the request needs before it is sent (fields are added to the input). */
   prepare?: (input: JsonObject, client: ComvenioApiClient, context: RequestContext) => Promise<JsonObject>;
+  /** Sends the read version as If-Match (optimistic locking of the festival parade). */
+  if_match?: (input: JsonObject) => string;
+  /** Wraps the answer as { [key]: answer, version: ETag } so a later write can send it back. */
+  versioned?: string;
+  /** The answer is a CSV file, not JSON: returned as text without the UTF-8 BOM. */
+  csv?: { filename: string };
 }
 
 function record(value: JsonValue): JsonObject {
@@ -331,6 +337,54 @@ simple(menu, "list", "GET", by("/menu/events/", "event_id", "/menus"), { service
 simple(menu, "assign", "POST", fixed("/menu/events/menus"), { service: "supply", body: direct() });
 simple(menu, "unassign", "DELETE", by("/menu/events/menus/", "event_menu_id"), { service: "supply", deleted_id: "event_menu_id" });
 
+// Festival pages (contracts event-festival-guest-clubs v1, event-festival-public-sections v1,
+// event-festival-checklist v1). The guest-club rows carry contact data: the default redaction masks
+// contact_name/contact_phone/external_email like on registrations.
+const guestClub = "cai.event.29.guest_club_list_invite_resend_update_cancel_respond" as const;
+const guestClubPath = (suffix = ""): PathBuilder => (i) =>
+  `/events/${encodeURIComponent(string(i, "event_id"))}/guest-clubs/${encodeURIComponent(string(i, "guest_club_id"))}${suffix}`;
+simple(guestClub, "list", "GET", by("/events/", "event_id", "/guest-clubs"));
+simple(guestClub, "invite", "POST", by("/events/", "event_id", "/guest-clubs"), { body: nested("guest_club") });
+simple(guestClub, "resend", "POST", guestClubPath("/resend"));
+simple(guestClub, "update", "PATCH", guestClubPath(), { body: nested("changes") });
+simple(guestClub, "cancel", "DELETE", guestClubPath(), { deleted_id: "guest_club_id" });
+simple(guestClub, "respond", "POST", guestClubPath("/respond"), { body: nested("response") });
+
+const parade = "cai.event.30.parade_get_set_export" as const;
+simple(parade, "get", "GET", by("/events/", "event_id", "/parade"), { versioned: "groups" });
+simple(parade, "set", "PUT", by("/events/", "event_id", "/parade"), {
+  body: (i) => ({ groups: i.groups! }),
+  if_match: (i) => string(i, "version"),
+  versioned: "groups",
+});
+// Only the announcer list: the list of the festival lead carries contact names and phone numbers.
+simple(parade, "export", "GET", by("/events/", "event_id", "/parade/export"), {
+  query: () => ({ audience: "announcer", format: "csv" }),
+  csv: { filename: "aufstellung-sprecher.csv" },
+});
+
+const festival = "cai.event.31.festival_kinds_profile_template_apply" as const;
+simple(festival, "kinds", "GET", fixed("/festival-kinds"));
+// A festival without a profile yet answers null, not NOT_FOUND.
+simple(festival, "profile", "GET", by("/events/", "event_id", "/festival-profile"), { empty_on: ["Noch kein Festprofil"] });
+const SKIP_CODES = new Set(["NOT_MULTI_DAY", "EXISTS", "NO_MATCHING_DAY", "TASK_SERVICE_UNAVAILABLE"]);
+simple(festival, "template_apply", "POST", by("/events/", "event_id", "/festival-template/apply"), {
+  body: direct(["operation", "club_id", "confirmation", "event_id"]),
+  // skipped[].reason is a fixed code of the service; an unknown one becomes OTHER, never free text.
+  response: (value) => {
+    const answer = record(redactEventPlanValue(value));
+    const skipped = Array.isArray(answer.skipped) ? answer.skipped : [];
+    return {
+      ...answer,
+      skipped: skipped.map((entry) => {
+        const item = record(entry);
+        const reason = typeof item.reason === "string" && SKIP_CODES.has(item.reason) ? item.reason : "OTHER";
+        return { what: item.what ?? "task", name: typeof item.name === "string" ? item.name : "", code: reason };
+      }),
+    };
+  },
+});
+
 simple("cai.plan.01.list", "list", "GET", by("/events/", "event_id", "/map-plans"));
 simple("cai.plan.02.show", "show", "GET", by("/events/map-plans/", "plan_id", "/map"));
 simple("cai.plan.03.create", "create", "POST", by("/events/", "event_id", "/map-plans"), { body: nested("plan") });
@@ -377,7 +431,9 @@ export async function executeK8Operation(
   const spec = specs.get(key(actionId, operation));
   if (!spec) throw new Error(`${actionId}:${operation}: Der typisierte Handler fehlt.`);
   const input = spec.prepare ? await spec.prepare(record(inputValue), client, context) : record(inputValue);
+  if (spec.csv) return downloadCsv(spec, input, context, client);
   let result: JsonValue;
+  let etag: string | null = null;
   try {
     result = await client.request({
       method: spec.method,
@@ -386,11 +442,29 @@ export async function executeK8Operation(
       context,
       ...(spec.query ? { query: spec.query(input) } : {}),
       ...(spec.body ? { body: spec.body(input) } : {}),
+      ...(spec.if_match ? { if_match: spec.if_match(input) } : {}),
+      ...(spec.versioned ? { on_etag: (value: string | null) => { etag = value; } } : {}),
     });
   } catch (error) {
     if (spec.empty_on && isConnectorError(error) && error.code === "NOT_FOUND" && error.detail && spec.empty_on.includes(error.detail)) return null;
     throw error;
   }
   if (spec.deleted_id) return { deleted: true, id: string(input, spec.deleted_id) };
+  if (spec.versioned) return { [spec.versioned]: redactEventPlanValue(result), version: etag };
   return spec.response ? spec.response(result, input, context) : redactEventPlanValue(result);
+}
+
+async function downloadCsv(spec: RouteSpec, input: JsonObject, context: RequestContext, client: ComvenioApiClient): Promise<JsonValue> {
+  if (!client.requestBytes) {
+    throw createConnectorError({ code: "UPSTREAM_UNAVAILABLE", message: "Der Datei-Download ist in diesem Client nicht verfügbar.", request_id: context.request_id, retryable: false });
+  }
+  const file = await client.requestBytes({
+    method: spec.method,
+    service: spec.service,
+    path: spec.path(input),
+    context,
+    ...(spec.query ? { query: spec.query(input) } : {}),
+  });
+  const text = new TextDecoder("utf-8").decode(file.bytes).replace(/^\uFEFF/u, "");
+  return { filename: spec.csv!.filename, content_type: "text/csv", csv: text };
 }

@@ -2,7 +2,7 @@
 id: veranstaltungen
 kategorie: thema
 domaenen: [event, plan]
-stichwoerter: [event, template, series, recurring-event, area, program, invitation, registration, sponsor, festival-day]
+stichwoerter: [event, template, series, recurring-event, area, program, invitation, registration, sponsor, festival-day, guest-club, parade, founding-anniversary, flag-consecration]
 ---
 
 # Events
@@ -60,6 +60,14 @@ A `403` means the permission is missing. A `404` can intentionally appear instea
 2. Manage festival days: `comvenio action call cai.event.27.child_list_create_invitation_summary --input '{"operation":"list","event_id":"<parent-event-id>"}'`, to create one `--input '{"operation":"create","event_id":"<parent-event-id>","child":{"title":"Samstag","event_type":"party","visibility_scope":"public","organizer_type":"member","start_time":"2026-08-15T16:00:00+02:00","end_time":"2026-08-16T01:00:00+02:00"}}'`.
 3. Create program items on the respective child event — the parent only shows the aggregate.
 4. Copy areas between festival days (critical): `comvenio action call cai.event.09.area_list_add_show_update_delete_bulk_copy --input '{"operation":"copy","source_event_id":"<child-event-id>","target_event_ids":["<other-child-event-id>"]}'`, then `comvenio action confirm …`.
+
+### Founding anniversary, flag consecration and festival: festival kind, guest clubs, parade
+
+1. Festival kinds with days, areas, programme and deadline checklist: `comvenio action call cai.event.31.festival_kinds_profile_template_apply --input '{"operation":"kinds"}'`.
+2. Apply a festival kind (critical; creates festival days, areas, programme items and checklist tasks, a second call skips what exists): `comvenio action call cai.event.31.festival_kinds_profile_template_apply --input '{"operation":"template_apply","event_id":"<parent-event-id>","kind":"flag_consecration"}'`, then `comvenio action confirm …`. Read the festival profile: `--input '{"operation":"profile","event_id":"<parent-event-id>"}'` (`null` without a profile).
+3. Invite guest clubs (critical; external clubs get an e-mail with a response link): `comvenio action call cai.event.29.guest_club_list_invite_resend_update_cancel_respond --input '{"operation":"invite","event_id":"<parent-event-id>","guest_club":{"invited_club_id":"<club-id>","response_deadline":"2027-05-01T12:00:00+02:00"}}'`; external with `"external_email"` and `"external_club_name"`. List: `--input '{"operation":"list","event_id":"<parent-event-id>"}'` (contact and phone masked). Send the link again: `"operation":"resend"`. Cancel for good: `"operation":"cancel"`.
+4. Respond as the invited club: `comvenio action call cai.event.29.guest_club_list_invite_resend_update_cancel_respond --input '{"operation":"respond","event_id":"<festival-id>","guest_club_id":"<guest-club-id>","response":{"accept":true,"attendee_count":40,"flag_delegation":true}}'` (right `manage_events` in your own club, until the response deadline).
+5. Parade: first read `comvenio action call cai.event.30.parade_get_set_export --input '{"operation":"get","event_id":"<parent-event-id>"}'`; the answer carries `version`. New line-up (critical, replaces the whole list): `--input '{"operation":"set","event_id":"<parent-event-id>","version":"<version from get>","groups":[{"position":1,"kind":"band","name":"Brass band"},{"position":2,"kind":"guest_club","guest_club_id":"<guest-club-id>"}]}'`. If someone changed it meanwhile, the service refuses (412): read again. Announcer list as CSV: `"operation":"export"` (the festival lead's list with phone numbers is only in the web app).
 
 ### Set up, staff and document areas
 
@@ -879,6 +887,9 @@ Purpose: Wer arbeitet wann und wo — und wo ist noch Platz für mich?
 - `cai.event.26.instance_previous_next_compare_clone_next` — previous, next, compare, clone_next (read, change) · Scopes: `event.read`, `event.write`
 - `cai.event.27.child_list_create_invitation_summary` — list, create, invitation_summary (read, change) · Scopes: `event.read`, `event.write`
 - `cai.event.28.menu_list_assign_unassign` — list, assign, unassign (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
+- `cai.event.29.guest_club_list_invite_resend_update_cancel_respond` — list, invite, resend, update, cancel, respond (read, change with confirmation, change) · Scopes: `event.read`, `event.write`
+- `cai.event.30.parade_get_set_export` — get, set, export (read, change with confirmation) · Scopes: `event.read`, `event.write`
+- `cai.event.31.festival_kinds_profile_template_apply` — kinds, profile, template_apply (read, change with confirmation) · Scopes: `event.read`, `event.write`
 - Fields and values: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"event"}'` (the sign-in sets `club_id` — never in `--input`)
 
 **plan**

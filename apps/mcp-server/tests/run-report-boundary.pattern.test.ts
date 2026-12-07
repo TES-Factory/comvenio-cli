@@ -75,6 +75,7 @@ const GUARDED: Record<string, readonly string[]> = {
 const CONTENT: Record<string, { fields: readonly string[]; why: string }> = {
   "cai.feedback.01.create": { fields: ["$.message"], why: "the person's own feedback text" },
   "cai.feedback.02.list": { fields: ["[].message"], why: "the person's own feedback texts" },
+  "cai.event.29.guest_club_list_invite_resend_update_cancel_respond": { fields: ["$.notes", "[].notes"], why: "notes of the guest club, entered by the festival club or the guest club itself" },
   "cai.member.07.family_list": { fields: ["[].notes"], why: "family notes entered by the club" },
   "cai.member.08.family_show": { fields: ["$.notes"], why: "family notes entered by the club" },
   "cai.member.09.family_add": { fields: ["$.notes"], why: "family notes entered by the club" },
