@@ -110,6 +110,27 @@ describe("ComvenioApiClient", () => {
     expect(seen).toEqual(['"t2026-p2-snone-r0-f0"', '"t2026-p2-snone-r0-f0"', '"t2026-pnone-snone-r0-f0"']);
   });
 
+  test("on_error_detail receives the coded object of a refusal, not of a success (scope_changed, supply v1 § 12.14)", async () => {
+    let status = 409;
+    const client = createComvenioApiClient(
+      { gatewayBaseUrl: "https://api.comvenio.app" },
+      { fetch: async () => status === 409
+        ? new Response(JSON.stringify({ detail: { code: "scope_changed", message: "anderer Umfang", stored_scope: "all", preview: { changes: { added: 1 } } } }), { status, headers: { "Content-Type": "application/json" } })
+        : status === 422
+        ? new Response(JSON.stringify({ detail: "Die Einkaufsliste lässt sich so nicht berechnen" }), { status, headers: { "Content-Type": "application/json" } })
+        : new Response(JSON.stringify({ ok: true }), { headers: { "Content-Type": "application/json" } }) },
+    );
+    const seen: unknown[] = [];
+    const on_error_detail = (code: number, detail: unknown) => { seen.push([code, detail]); };
+    const error = await client.request({ method: "POST", service: "event", path: "/events/x/meals/shopping-list", body: {}, context: cliContext, on_error_detail }).then(() => null, (e) => e);
+    expect(error).toMatchObject({ code: "CONFLICT", detail: "scope_changed" });
+    status = 422;
+    await expect(client.request({ method: "POST", service: "event", path: "/events/x/meals/shopping-list", body: {}, context: cliContext, on_error_detail })).rejects.toBeDefined();
+    status = 200;
+    await client.request({ method: "POST", service: "event", path: "/events/x/meals/shopping-list", body: {}, context: cliContext, on_error_detail });
+    expect(seen).toEqual([[409, { code: "scope_changed", message: "anderer Umfang", stored_scope: "all", preview: { changes: { added: 1 } } }]]);
+  });
+
   test("create_only is sent as If-None-Match: * and only when asked (festival profile, public-sections v1 § 9.1)", async () => {
     const sent: (string | null)[] = [];
     const client = createComvenioApiClient(

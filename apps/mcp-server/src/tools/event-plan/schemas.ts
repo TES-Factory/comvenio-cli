@@ -758,6 +758,26 @@ const shoppingResultOut = z.object({
   dry_run: z.boolean(),
   replayed: z.boolean().optional(),
 });
+// 409 scope_changed of a dry run (§ 12.14, G2): the stored scope and the preview of the new one.
+const shoppingScopeOut = z.union([z.literal("all"), z.array(uuid).max(100)]);
+const shoppingScopeChangedOut = z.object({
+  scope_changed: z.literal(true),
+  stored_scope: shoppingScopeOut,
+  scope: shoppingScopeOut,
+  dry_run: z.literal(true),
+  preview: z.object({
+    shopping_list_id: uuid.nullable(),
+    scope: shoppingScopeOut,
+    buffer_percent: price,
+    unresolved: z.array(z.object({ menu_item_id: uuid, reason: z.enum([...UNRESOLVED_REASONS, "other"]) })).max(2_000),
+    changes: z.object({
+      added: z.number().int().min(0).optional(), updated: z.number().int().min(0).optional(), removed: z.number().int().min(0).optional(),
+      kept_purchased: z.number().int().min(0).optional(), kept_manual: z.number().int().min(0).optional(),
+      kept_unresolved: z.array(z.object({ menu_item_id: uuid, portions: z.number().int() })).max(2_000).optional(),
+    }),
+  }),
+  next_step: z.string().max(500),
+});
 // One item of the festival list (supply-service festival_shopping.item_payload).
 const shoppingItemOut = z.object({
   id: uuid, name: z.string().max(500), ingredient_id: uuid.nullable().optional(), unit: z.string().max(40),
@@ -849,7 +869,7 @@ const htmlOut = z.object({ filename: z.string().max(100), content_type: z.litera
 // A meal report answers the guest club's own row (account) or the planner's row (host_order).
 // The dish search ({items}) comes last: an existing empty shopping list ({shopping_list_id, …,
 // items: []}) would otherwise lose its head to it (codex CLI stage B, finding 5).
-const mealOutput = z.union([confirmationPreviewOut, mealsOut, mealOrdersOut, mealSummaryOut, csvOut, htmlOut, guestClubOut, shoppingResultOut, shoppingListOut, shoppingItemOut, menuItemsOut, z.null()]);
+const mealOutput = z.union([confirmationPreviewOut, mealsOut, mealOrdersOut, mealSummaryOut, csvOut, htmlOut, guestClubOut, shoppingScopeChangedOut, shoppingResultOut, shoppingListOut, shoppingItemOut, menuItemsOut, z.null()]);
 const ownGroupOutput = z.union([confirmationPreviewOut, ownGroupsOut]);
 const tableOutput = z.union([confirmationPreviewOut, suggestionOut, confirmOut, releaseOut]);
 
