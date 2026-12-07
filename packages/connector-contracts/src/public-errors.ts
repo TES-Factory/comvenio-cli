@@ -94,6 +94,9 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
     de: "Ein Teil der Aktion wurde bereits geschrieben: Ein Aufruf mit demselben Idempotenzschlüssel bleibt bis zu 24 Stunden ab dem ersten Aufruf gesperrt und wird erst danach wieder ausgeführt.",
     en: "Part of the action was already written: a call with the same idempotency key stays blocked for up to 24 hours from the first call and only runs again after that.",
   },
+  // finance-service 503 recording_clock_behind, read as CONFLICT by the client (steuerprofil v2.9
+  // § 6, § 7): the service wrote nothing; the same call can be sent again later.
+  recording_clock_behind: { code: "CONFLICT", de: "Es wurde nichts geschrieben. Die Uhr des Finanzdienstes liegt vor einer Erfassung, auf der dieser Schritt aufbaut; bitte in einigen Minuten wiederholen.", en: "Nothing was written. The clock of the finance service lies before a recording this step builds on; repeat in a few minutes." },
   // Tax profile set stopped before its PUT (steuerprofil v1 § 7, review 1edc32a6, finding 3).
   tax_profile_read_failed: { code: "CONFLICT", de: "Es wurde nichts geschrieben.", en: "Nothing was written." },
   tax_profile_stored_invalid: { code: "CONFLICT", de: "Es wurde nichts geschrieben.", en: "Nothing was written." },
