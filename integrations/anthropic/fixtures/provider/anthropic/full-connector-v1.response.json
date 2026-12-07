@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "entity": "ProviderResponseContractMatrix",
   "release_scope": "full_connector_v1",
-  "runtime_tool_catalog_sha256": "06f2de2a1abfab1f8a3b89aa79ff5314339fdbf20310e39cc47f9933a2152a8c",
+  "runtime_tool_catalog_sha256": "7a93227df2cab7a1e0b1c58e00283ef4eddd31c01670f26e2d588c8ad1cfafc9",
   "synthetic_data_only": true,
   "cases": [
     {
@@ -3208,6 +3208,25 @@
       "risk_class": "read",
       "required_scopes": [
         "club.read"
+      ],
+      "expected_outcome": "grounded_success_or_actionable_denial",
+      "oauth_bound_club_context": true,
+      "backend_rbac_recheck_required": true,
+      "confirmation_contract": false,
+      "response_contract": {
+        "structured_content_required": true,
+        "safe_text_summary_required": true,
+        "provider_specific_payload_forbidden": true,
+        "secret_or_token_echo_forbidden": true,
+        "delegated_capability_confirmation": false,
+        "provider_retry_contract": "safe_repeat"
+      }
+    },
+    {
+      "tool_name": "cv_finance_45_payment_date_probe",
+      "risk_class": "read",
+      "required_scopes": [
+        "finance.read"
       ],
       "expected_outcome": "grounded_success_or_actionable_denial",
       "oauth_bound_club_context": true,

@@ -52,6 +52,8 @@ export const FINANCE_AREAS: Record<string, string> = {
   // steuerprofil v1 § 7: tax profile per year (set, recalculate) and the tax values.
   "tax-profile": "cai.finance.42.tax_profile",
   "tax-values": "cai.finance.43.tax_values",
+  // steuerprofil v2.5 § H.2: the read-only D15 probe of the payment dates (operation report).
+  "payment-date-probe": "cai.finance.45.payment_date_probe",
 };
 
 // Critical steps the typed command does NOT confirm by itself: the person sees the preview and
@@ -60,7 +62,7 @@ export const FINANCE_AREAS: Record<string, string> = {
 const EXPLICIT_CONFIRMATION = new Set<string>(["cai.finance.42.tax_profile:recalculate"]);
 // Areas that belong to the club as a whole: --department has no meaning there and is refused
 // instead of ignored (second reading 6086287a finding 6).
-const CLUB_WIDE_AREAS = new Set<string>(["tax-profile"]);
+const CLUB_WIDE_AREAS = new Set<string>(["tax-profile", "payment-date-probe"]);
 
 /**
  * --idempotency-key where nothing takes it: refused before the sign-in (Gegenlesen eb0c91a9, 2).
@@ -299,6 +301,8 @@ const READ_OPERATIONS = new Set([
   "analysis_ranking", "analysis_target",
   // belegerfassung-01/-03
   "receipt_inbox", "receipt_scan", "receipt_candidates",
+  // steuerprofil v2.5 § H.2: the D15 probe of the payment dates
+  "report",
 ]);
 
 // ── buchhaltung-16-03: der Prüfdurchlauf als Bericht ────────────────────

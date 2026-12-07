@@ -2,7 +2,7 @@
 id: finanzen
 kategorie: thema
 domaenen: [finance]
-stichwoerter: [finanzen, buchhaltung, jahresplan, budgetposten, buchung, cent, steuerprofil, umsatzsteuer, steuerwerte]
+stichwoerter: [finanzen, buchhaltung, jahresplan, budgetposten, buchung, cent, steuerprofil, umsatzsteuer, steuerwerte, zahlungstag]
 ---
 
 # Vereins-Buchhaltung
@@ -220,6 +220,33 @@ dem ganzen Verein; in einer Anmeldung für eine Abteilung wird es nicht angebote
 heißt: Der Wechsel zurück zur Kleinunternehmerregelung liegt weniger als fünf Jahre nach dem
 Verzicht; gespeichert wird trotzdem. Die Bindung steht seit dem 1.1.2025 in § 19 Abs. 3 Satz 3
 UStG, für Jahre bis 2024 in § 19 Abs. 2 UStG in der bis zum 31.12.2024 geltenden Fassung.
+
+### Zahlungstag der Stornos prüfen (Probelauf)
+
+Eine Buchung trägt neben dem Buchungstag den Tag, an dem das Geld floss (Zahlungstag). Ein neues
+Storno übernimmt den Zahlungstag seiner Buchung. Ältere Stornos tragen noch ihren eigenen
+Buchungstag. Der Probelauf zeigt, was sich bei ihnen ändern würde, und ändert selbst nichts.
+
+1. Probelauf lesen: `comvenio finance run payment-date-probe report --input '{"only_changed": true, "limit": 200}'`
+   (Action: `cai.finance.45.payment_date_probe`, Operation `report`). Alle Angaben sind freiwillig:
+   `money_account_id` oder `plan_id` grenzen auf ein Geldkonto bzw. einen Plan ein; `only_changed`
+   (Vorgabe `true`) zeigt nur Paare, deren Tag sich ändern würde, und immer die, deren Buchung
+   fehlt; `limit` (1–500, Vorgabe 200) und `after_reversal_entry_id` blättern.
+2. Je Paar aus Buchung und Storno nennt die Antwort den alten und den neuen Tag, den Betrag, ob eine
+   der beiden gesperrt ist, die Tage, an denen sich der Tagesendbestand des Kontos ändern würde
+   (`balance_days`), die berührten Kassenberichte mit ihrer Wirkung (`TOTALS`, `OPENING`,
+   `CLOSING`) und die Pläne, deren Übertrag sich ändern würde (`carry_over_plan_ids`). Fehlt die
+   Buchung zum Storno, steht `original_missing: true` mit dem Grund (`NOT_FOUND` oder `DELETED`);
+   einen neuen Tag gibt es dann nicht.
+3. `sums` zählt über alle Paare der Auswahl, nicht nur die Seite. Gibt es weitere Seiten, steht unter
+   `next_after_reversal_entry_id` der Wert für `after_reversal_entry_id` der nächsten Seite.
+
+Der Probelauf braucht „Finanzen verwalten“; „Finanzen sehen“ reicht nicht, weil er alle Konten
+und Pläne des Vereins liest. Er gehört dem ganzen Verein: In einer Anmeldung für eine Abteilung wird
+er nicht angeboten, und `--department` lehnt die CLI ab. Ein unbekanntes oder fremdes Konto oder
+ein solcher Plan endet mit `VALIDATION_FAILED` und dem Grund `payment_date_probe_filter_unknown`.
+Mehr als 50 000 Paare in der Auswahl enden mit `payment_date_probe_too_large`; dann nach Konto oder
+Plan eingrenzen.
 
 ### Was hier (noch) nicht geht
 
@@ -605,6 +632,7 @@ Zweck: Der Arbeitsplatz des Kassiers für alles, was als Beleg hereinkommt: zuor
 - `cai.finance.41.receipt_upload` — upload (ändern) · Scopes: `finance.write`, `files.import`, `files.write`
 - `cai.finance.42.tax_profile` — list, show, set, recalculate (lesen, ändern, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.43.tax_values` — list (lesen) · Scopes: `club.read`
+- `cai.finance.45.payment_date_probe` — report (lesen) · Scopes: `finance.read`
 <!-- /gen:docs -->
 
 ## Fehler
@@ -626,7 +654,9 @@ Zweck: Der Arbeitsplatz des Kassiers für alles, was als Beleg hereinkommt: zuor
   (Anteil nur bei `PARTIAL`, dann 1–9999), `tax_profile_regime_input_tax` (Kleinunternehmer oder
   nur steuerfreie Umsätze verlangen `input_tax` `NONE`), `tax_profile_opt_out_invalid` (Verzicht
   nur bei `REGULAR` und nicht nach dem Jahr), `tax_profile_vat_id_invalid` (USt-IdNr. passt nicht
-  zum Muster). Mehr: `comvenio help fehler VALIDATION_FAILED`.
+  zum Muster). Beim Probelauf des Zahlungstags heißt der Grund `payment_date_probe_filter_unknown`
+  (Konto oder Plan unbekannt oder nicht aus diesem Verein) bzw. `payment_date_probe_too_large`
+  (mehr als 50 000 Paare; nach Konto oder Plan eingrenzen). Mehr: `comvenio help fehler VALIDATION_FAILED`.
 - `NOT_FOUND` — Plan, Posten oder Buchung sind unter der angegebenen Kennung nicht bekannt, oder
   für das Jahr gibt es weder ein eigenes noch ein früheres Steuerprofil (Grund
   `tax_profile_missing`). Mehr: `comvenio help fehler NOT_FOUND`.

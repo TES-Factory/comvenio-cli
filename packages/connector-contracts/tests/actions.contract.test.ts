@@ -224,9 +224,10 @@ describe("Comvenio connector inventory contract", () => {
     // +1 tournament view (contract turnier-ansicht v1, cai.turnier.16.view),
     // +1 test persona with its own club, DEV only (contract dev-personas-own-club v1, cai.persona.04.found_club).
     // +6 club friendships over OAuth (contract club-friendships-cli v1, cai.club.26..31),
+    // +1 D15 probe of the payment dates (contract steuerprofil v2.5 § H.2, cai.finance.45.payment_date_probe),
     // +1 recipe links of a menu item (G4 DEV-Gegenprobe Festbedarf Stufe B, cai.menu.11.item_recipes).
-    expect(directActionIds).toHaveLength(458);
-    expect(new Set(directActionIds).size).toBe(458);
+    expect(directActionIds).toHaveLength(459);
+    expect(new Set(directActionIds).size).toBe(459);
     expect(additiveActionIds).toEqual([
       // Chronicle backfill (user-service, task ee9703ef): no legacy command; MasterAdmin only.
       "cai.chronicle.01.backfill",
@@ -333,6 +334,8 @@ describe("Comvenio connector inventory contract", () => {
       // Contract steuerprofil v1 § 7: tax profile per year and the tax values — new in the service.
       "cai.finance.42.tax_profile",
       "cai.finance.43.tax_values",
+      // Contract steuerprofil v2.5 § H.2: the read-only D15 probe — new in the service.
+      "cai.finance.45.payment_date_probe",
       // Follow requests (user-service /follows, contract folgeanfragen v1): always the signed-in
       // person, no legacy command.
       "cai.follow.01.request",
@@ -444,8 +447,8 @@ describe("Comvenio connector inventory contract", () => {
     expect(Object.keys(definitions).sort()).toEqual([...directActionIds].sort());
     expect(Object.keys(schemas).sort()).toEqual([...directActionIds].sort());
     expect(summary).toMatchObject({
-      discovered_actions: 458,
-      published_domain_actions: 456,
+      discovered_actions: 459,
+      published_domain_actions: 457,
       blocked_action_ids: [
         "cai.club.01.info",
         "cai.role.15.effective",
