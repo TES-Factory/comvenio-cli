@@ -62,6 +62,29 @@ describe("ComvenioApiClient public error mapping", () => {
     expect(error.message).toContain("invitation_expired");
   });
 
+  // Simulation 2026-12-07 (festival parade): a stale If-Match (412) or a missing one (428) is
+  // the caller's state, not an outage; as UPSTREAM_UNAVAILABLE it hid the conflict.
+  test("a 412 (stale version) is a CONFLICT with the service reason", async () => {
+    const client = createComvenioApiClient(
+      { gatewayBaseUrl: "https://api.comvenio.app" },
+      { fetch: async () => new Response(JSON.stringify({ detail: "Jemand hat die Liste inzwischen geändert – bitte neu laden" }), { status: 412 }) },
+    );
+    const error = await failure(client.request({ method: "PUT", service: "event", path: "/events/x/parade", context, body: {} }));
+    expect(error.code).toBe("CONFLICT");
+    expect(error.retryable).toBe(false);
+    expect(error.detail).toBe("Jemand hat die Liste inzwischen geändert – bitte neu laden");
+  });
+
+  test("a 428 (version missing) is VALIDATION_FAILED, not an outage", async () => {
+    const client = createComvenioApiClient(
+      { gatewayBaseUrl: "https://api.comvenio.app" },
+      { fetch: async () => new Response(JSON.stringify({ detail: "Bitte die gelesene Fassung mitschicken (If-Match)" }), { status: 428 }) },
+    );
+    const error = await failure(client.request({ method: "PUT", service: "event", path: "/events/x/parade", context, body: {} }));
+    expect(error.code).toBe("VALIDATION_FAILED");
+    expect(error.retryable).toBe(false);
+  });
+
   test("any other 403 stays PERMISSION_DENIED", async () => {
     const client = createComvenioApiClient(
       { gatewayBaseUrl: "https://api.comvenio.app" },

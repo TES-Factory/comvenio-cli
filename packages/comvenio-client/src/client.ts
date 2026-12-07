@@ -39,6 +39,11 @@ export interface ComvenioApiRequest {
    */
   if_match?: string;
   /**
+   * Sends `If-None-Match: *`: the write may only create, never replace (festival profile,
+   * event-festival-public-sections v1 § 9.1). `request` only.
+   */
+  create_only?: true;
+  /**
    * Receives the `ETag` header of every answer of `request`, refusals included (a 404 of a
    * year without profile carries the mark of its first write), null when there is none.
    */
@@ -321,6 +326,10 @@ function errorForStatus(status: number): { code: ConnectorErrorCode; retryable: 
   if (status === 423) return { code: "CONFLICT", retryable: false };
   // 410 Gone (e.g. an expired or revoked tournament invitation): a state, not an outage.
   if (status === 410) return { code: "CONFLICT", retryable: false };
+  // 412 stale If-Match / 428 missing If-Match (festival parade and profile, tax profile): the
+  // caller's state to resolve, not an outage (simulation 2026-12-07).
+  if (status === 412) return { code: "CONFLICT", retryable: false };
+  if (status === 428) return { code: "VALIDATION_FAILED", retryable: false };
   if (status === 429) return { code: "RATE_LIMITED", retryable: true };
   if (status === 400 || status === 422) return { code: "VALIDATION_FAILED", retryable: false };
   // 405 (method) and 415 (media type) refuse the request as sent: nothing ran, and repeating it
@@ -455,6 +464,7 @@ export function createComvenioApiClient(
       if (token) headers.Authorization = `Bearer ${token}`;
       if (request.body !== undefined) headers["Content-Type"] = "application/json";
       if (request.if_match !== undefined) headers["If-Match"] = request.if_match;
+      if (request.create_only === true) headers["If-None-Match"] = "*";
       const payload = request.form ?? (request.body === undefined ? undefined : JSON.stringify(request.body));
 
       const canRetry = request.method === "GET";

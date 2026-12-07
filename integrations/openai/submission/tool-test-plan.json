@@ -1640,7 +1640,7 @@
     },
     {
       "tool_name": "cv_event_29_guest_club_list_invite_resend_update_cancel_respond",
-      "prompt": "Prüfe „Comvenio: Veranstaltungen – guest club list invite resend update cancel respond“ mit synthetischen Daten im ausgewählten Testverein.",
+      "prompt": "Prüfe „Comvenio: Veranstaltungen – guest club list mine invite resend update cancel respond“ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",
@@ -1670,7 +1670,7 @@
     },
     {
       "tool_name": "cv_event_31_festival_kinds_profile_template_apply",
-      "prompt": "Prüfe „Comvenio: Veranstaltungen – festival kinds profile template apply“ mit synthetischen Daten im ausgewählten Testverein.",
+      "prompt": "Prüfe „Comvenio: Veranstaltungen – festival kinds profile profile set template apply“ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",
