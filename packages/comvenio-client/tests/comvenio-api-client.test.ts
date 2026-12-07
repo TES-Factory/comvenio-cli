@@ -53,6 +53,41 @@ describe("ComvenioApiClient", () => {
     await expect(client.request({ method: "POST", service: "ai", path: "/chat/", body: {}, context: cliContext, timeout_ms: 10 })).rejects.toBeDefined();
   });
 
+  test("every request to the event-service names the club of its context (event-write-club-guard v1 § 3.1)", async () => {
+    const sent: (string | null)[] = [];
+    const client = createComvenioApiClient(
+      { gatewayBaseUrl: "https://api.comvenio.app" },
+      { fetch: async (_url, init) => {
+        sent.push(new Headers((init as RequestInit).headers).get("X-Expected-Club-Id"));
+        return new Response(JSON.stringify({ ok: true }), { headers: { "Content-Type": "application/json" } });
+      } },
+    );
+    await client.request({ method: "PATCH", service: "event", path: "/events/x", body: {}, context: cliContext });
+    await client.request({ method: "DELETE", service: "event", path: "/events/areas/y", context: cliContext });
+    await client.request({ method: "GET", service: "event", path: "/events/x", context: cliContext });
+    await client.request({ method: "POST", service: "supply", path: "/menu/events/menus", body: {}, context: cliContext });
+    await client.request({ method: "POST", service: "event", path: "/events/", body: {}, context: { ...cliContext, club_id: null } });
+    expect(sent).toEqual([cliContext.club_id, cliContext.club_id, cliContext.club_id, null, null]);
+  });
+
+  test("on_club_guard learns from an answer, also from a refusal, whether the service checks (§ 3.2)", async () => {
+    let guard: string | null = "1";
+    let status = 403;
+    const client = createComvenioApiClient(
+      { gatewayBaseUrl: "https://api.comvenio.app" },
+      { fetch: async () => new Response(JSON.stringify({ detail: "no" }), { status, headers: { "Content-Type": "application/json", ...(guard ? { "X-Expected-Club-Guard": guard } : {}) } }) },
+    );
+    const seen: boolean[] = [];
+    const on_club_guard = (value: boolean) => { seen.push(value); };
+    await expect(client.request({ method: "GET", service: "event", path: "/events/x", context: cliContext, on_club_guard })).rejects.toBeDefined();
+    guard = null;
+    await expect(client.request({ method: "GET", service: "event", path: "/events/x", context: cliContext, on_club_guard })).rejects.toBeDefined();
+    status = 200;
+    guard = "1";
+    await client.request({ method: "GET", service: "event", path: "/events/x", context: cliContext, on_club_guard });
+    expect(seen).toEqual([true, false, true]);
+  });
+
   test("if_match is sent as If-Match; on_etag receives the ETag of a success and of a refusal (steuerprofil v2 § 3.4)", async () => {
     const sent: (string | null)[] = [];
     let status = 200;
