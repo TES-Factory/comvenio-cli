@@ -2,6 +2,8 @@ import { z } from "zod";
 
 import type { JsonValue, RequestContext } from "@comvenio/connector-contracts";
 
+import { pickFlexConfig, pickStyles } from "./design-flex.ts";
+
 const rawObject = z.object({}).passthrough();
 const rawArray = z.array(rawObject);
 
@@ -268,8 +270,12 @@ export function redactClubSettings(value: unknown): JsonValue {
       const safeCustom = pick(customRecord, ["font_pair", "spacing"]);
       const header = pickNested(customRecord, "public_header", ["layout", "surface", "density", "sticky"]);
       if (header !== undefined) safeCustom.public_header = header;
+      // scaffold, landing and the Flex vocabulary, only values within the write contract.
+      Object.assign(safeCustom, pickFlexConfig(customRecord));
       safeDesign.custom_template_config = safeCustom;
     }
+    const styles = pickStyles(designRecord.styles);
+    if (styles !== undefined) safeDesign.styles = styles;
     const tokens = designRecord.tokens;
     if (tokens === null) {
       safeDesign.tokens = null;

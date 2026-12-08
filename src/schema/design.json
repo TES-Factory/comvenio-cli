@@ -8,15 +8,22 @@
     "AI-docs/concepts/club/homepage-generator/17-designer-struktur/01-slot-vertrag-und-veroeffentlichen.md"
   ],
   "note": "Config-getriebenes Design-Vokabular fuer das GENERISCHE Flex-Template. LookRecipes sind additive Defaults; explizite Club-Werte gewinnen. Clubs ohne look_recipe_id behalten die bestehenden Flex-Defaults.",
-  "applies_when": "Flex-Vokabular bei homepage_template == 'flex'; public_header gilt templateübergreifend",
+  "applies_when": "Flex-Vokabular bei homepage_template == 'flex'; public_header, scaffold und landing gelten templateübergreifend",
   "stored_in": "design_settings.custom_template_config",
   "how": [
-    "1) Template waehlen:  comvenio club design --public-template flex",
-    "2) Design schreiben:  comvenio club design --file design_settings.json",
-    "   wobei design_settings.json = { \"homepage_theme\": \"...\", \"primary_color\": \"#..\", \"accent_color\": \"#..\", \"custom_template_config\": { <diese Config> } }",
-    "3) Vorschau:          comvenio homepage preview --file home.json --design-file design_settings.json   (No-Write-Preview mit exakt diesem Design-Snapshot)"
+    "1) Schema lesen:     comvenio action call cai.schema.02.show_domain_schema --input '{\"domain\":\"design\"}' --json",
+    "2) Bestand lesen:    comvenio action call cai.club.03.settings --input '{}' --json   (liefert design_settings samt custom_template_config und styles)",
+    "3) Vorschau:         comvenio action call cai.homepage.01.preview --input @vorschau.json --json",
+    "   wobei vorschau.json = { \"tabs\": [...], \"clear_existing\": true, \"design_settings\": { <vollstaendige design_settings mit homepage_template> } } — der Design-Snapshot ersetzt das Live-Design als Ganzes, fehlende Felder fehlen in der Vorschau",
+    "4) Design schreiben: comvenio action call cai.club.05.design --input @design.json --json",
+    "   wobei design.json = { \"design_settings\": { \"homepage_template\": \"flex\", \"primary_color\": \"#..\", \"accent_color\": \"#..\", \"custom_template_config\": { <diese Config> } } }"
   ],
   "config": {
+    "scaffold": {
+      "type": "boolean",
+      "default": false,
+      "note": "Gerüst-Modus, gilt für alle Vorlagen. Nur true schaltet ihn ein; ohne die Einstellung oder mit false bleibt die Darstellung unverändert. Ein Reiter ist Gerüst-Reiter, wenn die Seite im Reitermodus (nicht als Onepager) gezeigt wird, der Reiter genau eine sichtbare Section mit genau einem aktiven Widget hat und dieses ein custom_html im neuen Format ist (mindestens ein data-slot, kein data-widget-slot). Dann entfallen Titelbereich der Vorlage, Section-Rahmen und Widget-Hülle; Kopfzeile, Navigation, Fußzeile und Rechtsfußzeile bleiben. Das Gerüst trägt data-scaffold=\"true\" und die Klasse cv-scaffold, erbt Farbe und Schrift von .pub-site-root und wird von keiner Prosaregel der Plattform getroffen. landing=true geht scaffold vor."
+    },
     "look_recipe_id": {
       "values": ["sport-editorial", "community-documentary", "heritage-modern", "culture-editorial", "festival-live"],
       "optional": true,
@@ -55,7 +62,7 @@
     "landing": {
       "type": "boolean",
       "default": false,
-      "note": "Landing-Modus: rendert die Seite bare (keine Nav/Hero/About/Footer, full-bleed) — eine Section fuellt den ganzen Viewport. PublicLegalFooter bleibt. Impliziert 1-Tab. Fuer reine Teaser-Landings."
+      "note": "Landing-Modus: rendert die Seite bare (keine Nav/Hero/About/Footer, full-bleed) — eine Section fuellt den ganzen Viewport. PublicLegalFooter bleibt. Impliziert 1-Tab. Fuer reine Teaser-Landings. Geht scaffold vor."
     },
     "media": {
       "focus": { "type": "object", "fields": { "x": "0..100", "y": "0..100" }, "default": { "x": 50, "y": 50 } },
@@ -69,8 +76,8 @@
       "surface": { "values": ["light", "dark", "brand"], "default": "light" },
       "density": { "values": ["compact", "comfortable"], "default": "comfortable" },
       "sticky": { "type": "boolean", "default": true },
-      "clear": "comvenio club design --clear-header",
-      "cli": "comvenio club design --header-layout brand-left --header-surface dark --header-density comfortable --header-sticky true",
+      "clear": "comvenio action call cai.club.05.design --input '{\"design_settings\":{\"custom_template_config\":{\"public_header\":null}}}' --json",
+      "cli": "comvenio action call cai.club.05.design --input '{\"design_settings\":{\"custom_template_config\":{\"public_header\":{\"layout\":\"brand-left\",\"surface\":\"dark\",\"density\":\"comfortable\",\"sticky\":true}}}}' --json",
       "note": "Identisches Schema im Comvenio-Designer, Preview und Live-Renderer; ohne public_header oder mit public_header=null bleibt der bestehende Template-Header erhalten"
     }
   },
@@ -98,14 +105,29 @@
     },
     "custom_css": {
       "scope": ".pub-site-root",
-      "forbidden": ["@import", "url(javascript:...)", "position:fixed outside approved shell"],
-      "note": "serverseitig sanitisiert und beim Public-Read erneut sanitisiert"
+      "max_bytes": 32768,
+      "forbidden": [
+        "über 32 KiB (UTF-8-Bytes)",
+        "nicht geschlossene Klammern, Kommentare oder Zeichenketten",
+        "globale At-Regeln: @keyframes, @font-face, @layer, @property, @counter-style, @font-palette-values, @font-feature-values, @page, @namespace, @charset, @import, @view-transition (auch mit Herstellerpräfix)",
+        "url(",
+        "@import",
+        "expression(",
+        "behavior:",
+        "javascript:",
+        "position:fixed",
+        "</style",
+        "<script",
+        "z-index über 50"
+      ],
+      "keyframes": "Heute abgelehnt wie jede globale At-Regel. Erst nach der Freigabe im Dienst (Stufe 2 des Gerüst-Modus) erlaubt: @keyframes <name> mit Namen nach ^[a-z][a-z0-9-]{1,40}$, keine CSS-Schlüsselwörter (none, initial, inherit, unset, revert, revert-layer, default), in den Schritten dieselben Verbote; jede Animation nach höchstens 5 Sekunden zu Ende (Verzögerung plus Dauer mal Wiederholungen), kein infinite, kein !important bei animation*, transition* oder scroll-behavior. Die Seite benennt die Keyframes je Verein um; bei reduzierter Bewegung zeigt sie den Endzustand.",
+      "note": "Beim Schreiben abgelehnt (422 mit Begründung), beim öffentlichen Lesen erneut bereinigt. Eine verbotene At-Regel lässt die Seite das ganze Vereins-CSS verwerfen. Keine Blitze (höchstens drei pro Sekunde). Im Gerüst-Modus ohne !important auf Plattformklassen arbeiten."
     },
     "styles": {
       "type": "StyleEntry[]",
       "max": 64,
       "entry": { "id": "Muster ^[a-z0-9][a-z0-9-]{0,62}$", "label": "1–60 Zeichen", "class": "1–4 CSS-Klassen, jede in custom_css definiert", "fuer": "nicht leer, Teilmenge von heading|text|link" },
-      "note": "Stilkatalog (Lastenheft 17-designer-struktur D5, TD-10). Ein Slot nennt die Kennung (SlotEntry.style), die Klassen stehen nur hier. Katalogklassen stehen NICHT im Gerüst (TD-16). Öffentlich werden nur id und class ausgeliefert. Listen ersetzen den gespeicherten Wert (kein Deep-Merge von Listen)."
+      "note": "Stilkatalog (Lastenheft 17-designer-struktur D5, TD-10). Ein Slot nennt die Kennung (SlotEntry.style), die Klassen stehen nur hier. Katalogklassen stehen NICHT im Gerüst (TD-16). Öffentlich werden nur id und class ausgeliefert; cai.club.03.settings liefert die Einträge mit id, label, class und fuer, damit eine Vorschau mit vollständigem Design die Slot-Stile behält. Listen ersetzen den gespeicherten Wert (kein Deep-Merge von Listen)."
     },
     "area_templates": {
       "type": "AreaTemplate[]",
@@ -121,7 +143,7 @@
     { "id": "culture-editorial", "version": 1, "name": "Culture Editorial", "suitable_for": ["Musik", "Theater", "Kunst"] },
     { "id": "festival-live", "version": 1, "name": "Festival Live", "suitable_for": ["Feste", "Turniere"], "event_tab_only": true }
   ],
-  "colors_note": "Brand-Farben kommen NICHT aus dieser Config, sondern aus design_settings.primary_color/accent_color/secondary_color (comvenio club design --primary/--accent/--secondary). Das Flex-Template faerbt sich daraus.",
+  "colors_note": "Brand-Farben kommen NICHT aus dieser Config, sondern aus design_settings.primary_color/accent_color/secondary_color (cai.club.05.design). Das Flex-Template faerbt sich daraus.",
   "example_custom_template_config": {
     "look_recipe_id": "sport-editorial",
     "hero": { "variant": "gradient", "minHeight": 640, "align": "center", "pattern": "dots", "accentWord": 1, "showStats": true },
