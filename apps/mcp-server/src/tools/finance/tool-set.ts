@@ -3,6 +3,7 @@ import { createConnectorError, isConnectorError, normalizeRequestContext, type J
 import { z } from "zod";
 import { K14_ACTION_DEFINITIONS, validateK14Definitions } from "./definitions.ts";
 import { executeK14Operation, hasK14OperationHandler, isAnswerWithheld } from "./handlers.ts";
+import { PAYMENT_NOTES_CRITICAL } from "./payment-notes.ts";
 import { FinanceConfirmationPolicy } from "./policies.ts";
 import { buildK14Preview, detailCode, recalculationTokens, TAX_PROFILE_MISSING } from "./preview.ts";
 import { RECEIPT_UPLOAD_ACTION_ID, readReceiptTarget } from "./receipt-upload.ts";
@@ -18,7 +19,9 @@ const PLAN_ACTIONS = new Set<string>([
 ]);
 // Previews that bind the confirmation to the state they read: the confirmed call reads it
 // again, and a changed state stops it (steuerprofil, second reading c13a79a9 finding 4).
-const REREAD_ON_CONFIRM = new Set<string>(["cai.finance.42.tax_profile:recalculate"]);
+// finance-payment-notes-cli v1 § 4.3: every critical step of the payment day and the payment
+// groups binds its confirmation to a fingerprint of the read state; a change refuses the write.
+const REREAD_ON_CONFIRM = new Set<string>(["cai.finance.42.tax_profile:recalculate", ...PAYMENT_NOTES_CRITICAL]);
 
 export interface K14VisibilityRequest { context: RequestContext; capability_snapshot: CapabilitySnapshot | null; provider_tool_updates?: ProviderToolUpdateMode; }
 function error(context: RequestContext, code: Parameters<typeof createConnectorError>[0]["code"], message: string): Error { return createConnectorError({ code, message, request_id: context.request_id, retryable: false }); }
