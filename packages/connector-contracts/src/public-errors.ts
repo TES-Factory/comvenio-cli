@@ -107,6 +107,11 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
   // The event row changed or was locked during a preview or its revocation (v1.1 § 3.4).
   scaffold_event_changed: { code: "CONFLICT", de: "Das Event wurde während der Anfrage geändert. Bitte den Schritt erneut senden.", en: "The event changed during the request. Send the step again." },
   recording_clock_behind: { code: "CONFLICT", de: "Es wurde nichts geschrieben. Bitte den Vorgang in einigen Minuten erneut starten.", en: "Nothing was written. Start the step again in a few minutes." },
+  // finance-service 503 switch_evidence_unavailable, read as CONFLICT by the client (finanz-fluss
+  // v1.1a § 7): the evidence of the switch to the effective payment day could not be completed,
+  // mostly because the finance key of the club was locked; approval, close or carry-over wrote
+  // nothing. Any comvenio finance command unlocks again.
+  switch_evidence_unavailable: { code: "CONFLICT", de: "Es wurde nichts geschrieben. Der Nachweis der Umstellung auf den wirksamen Zahlungstag ist noch nicht vollständig; bitte die Finanzdaten entsperren und den Vorgang in einigen Minuten erneut starten.", en: "Nothing was written. The evidence of the switch to the effective payment day is not complete yet; unlock the finance data and start the step again in a few minutes." },
   // Tax profile set stopped before its PUT (steuerprofil v1 § 7, review 1edc32a6, finding 3).
   tax_profile_read_failed: { code: "CONFLICT", de: "Es wurde nichts geschrieben.", en: "Nothing was written." },
   tax_profile_stored_invalid: { code: "CONFLICT", de: "Es wurde nichts geschrieben.", en: "Nothing was written." },
