@@ -622,24 +622,32 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
   if (definition.action_id === "cai.finance.24.money_account" && operation.operation === "shortfall_resolve") {
     const caseId = typeof data.case_id === "string" ? data.case_id : null;
     const fall = client && caseId ? await shortfallCase(client, context, caseId) : null;
+    // No confirmation without the case read before it: the person must see what they confirm
+    // (Gegenlesen c2f5d308 round 2, 2). Nothing was sent; the same call can be repeated.
+    if (fall === null)
+      throw createConnectorError({ code: "CONFLICT", message: "Der Fehlbetragsfall ließ sich vor der Bestätigung nicht lesen oder gehört nicht zu diesem Verein; es wurde nichts geklärt. Bitte erneut aufrufen.", request_id: context.request_id, retryable: true });
     const eingabe = record(data.data as JsonValue);
+    // Only the evidence kinds of the service are shown — free text typed there never reaches the
+    // dialog (Gegenlesen c2f5d308 round 2, 5).
+    const nachweis = typeof eingabe.evidence_kind === "string" && ["COUNT_PROTOCOL", "BANK_STATEMENT", "OTHER"].includes(eingabe.evidence_kind) ? eingabe.evidence_kind : null;
+    const gezaehltAm = typeof eingabe.counted_at === "string" && /^\d{4}-\d{2}-\d{2}T[\d:.]+(?:Z|[+-]\d{2}:\d{2})?$/u.test(eingabe.counted_at) ? eingabe.counted_at : null;
     effects.push({
       type: "cash_shortfall_resolution", case_id: caseId, case_read: fall !== null,
       money_account_id: fall?.money_account_id ?? null, first_day: fall?.first_day ?? null, last_day: fall?.last_day ?? null,
       lowest_balance_cents: fall?.lowest_balance_cents ?? null, shortfall_cents: fall?.shortfall_cents ?? null, status: fall?.status ?? null,
-      counted_balance_cents: eingabe.counted_balance_cents ?? null, counted_at: eingabe.counted_at ?? null,
-      evidence_kind: eingabe.evidence_kind ?? null,
+      counted_balance_cents: typeof eingabe.counted_balance_cents === "number" ? eingabe.counted_balance_cents : null, counted_at: gezaehltAm,
+      evidence_kind: nachweis,
       // Only an open case of the club, read before the click, stops blocking; other open cases
       // of the cash box still block (Gegenlesen c2f5d308, 2).
-      case_stops_blocking: fall !== null && fall.status === "OPEN",
+      case_stops_blocking: fall.status === "OPEN",
     });
     // What the person confirms, in the visible sentence — `finance run` confirms by itself
     // (Gegenlesen c2f5d308, 1).
     const euro = (cents: JsonValue | undefined) => typeof cents === "number" ? `${(cents / 100).toFixed(2).replace(".", ",")} €` : "unbekannt";
     shortfallResolution = {
-      safe_summary: fall === null
-        ? "Der Fehlbetragsfall ließ sich nicht lesen oder gehört nicht zu diesem Verein; die Klärung von Hand wird so nicht bestätigt."
-        : `Der Fehlbetragsfall vom ${String(fall.first_day)} bis ${String(fall.last_day)} (Fehlbetrag ${euro(fall.shortfall_cents)}, Stand ${String(fall.status)}) wird von Hand geklärt: gezählt ${euro(eingabe.counted_balance_cents)} am ${String(eingabe.counted_at ?? "—")}, Nachweis ${String(eingabe.evidence_kind ?? (eingabe.receipt_file_id ? "Beleg" : "—"))}. Danach sperrt dieser Fall den Abschluss nicht mehr; andere offene Fälle der Kasse sperren weiter.`,
+      safe_summary: fall.status !== "OPEN"
+        ? `Der Fehlbetragsfall vom ${String(fall.first_day)} bis ${String(fall.last_day)} ist nicht offen (Stand ${String(fall.status)}); der Dienst lehnt eine Klärung von Hand ab.`
+        : `Der Fehlbetragsfall vom ${String(fall.first_day)} bis ${String(fall.last_day)} (Fehlbetrag ${euro(fall.shortfall_cents)}) soll von Hand geklärt werden: gezählt ${euro(eingabe.counted_balance_cents)} am ${gezaehltAm ?? "—"}, Nachweis ${nachweis ?? (typeof eingabe.receipt_file_id === "string" ? "Beleg" : "—")}. Fehlt eine Pflichtangabe, lehnt der Dienst ab. Danach sperrt dieser Fall den Abschluss nicht mehr; andere offene Fälle der Kasse sperren weiter.`,
     };
   }
   // Eine Korrektur nennt die geänderten Felder und ihren Grund.

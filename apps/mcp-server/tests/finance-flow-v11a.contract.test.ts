@@ -121,7 +121,12 @@ describe("finanz-fluss v1.1a: operations and their routes", () => {
     expect(calls[0]?.query).toEqual({ as_of: "2026-12-31", as_recorded: "2027-01-15T08:00:00Z" });
 
     const bad = recording(() => ({}));
-    const wrongs: Record<string, string>[] = [{ as_of: "31.12.2026" }, { as_of: "2026-02-31" }, { as_recorded: "2027-01-15T25:70:00Z" }, { as_recorded: "2027-02-30T08:00:00Z" }];
+    // Each limit on its own (Gegenlesen c2f5d308 round 2, 10): hour, minute, second, offset, day.
+    const wrongs: Record<string, string>[] = [
+      { as_of: "31.12.2026" }, { as_of: "2026-02-31" }, { as_of: "2026-13-01" },
+      { as_recorded: "2027-01-15T24:00:00Z" }, { as_recorded: "2027-01-15T23:60:00Z" }, { as_recorded: "2027-01-15T23:59:60Z" },
+      { as_recorded: "2027-01-15T08:00:00+24:00" }, { as_recorded: "2027-01-15T08:00:00+01:60" }, { as_recorded: "2027-02-30T08:00:00Z" },
+    ];
     for (const wrong of wrongs)
       await expect(run(bad.client, RESULT, { operation: "reconciliation", plan_id: planId, ...wrong }), JSON.stringify(wrong)).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
     expect(bad.calls).toHaveLength(0);
@@ -172,6 +177,11 @@ describe("finanz-fluss v1.1a: operations and their routes", () => {
     await expect(run(versions.client, MONEY, { operation: "shortfall_versions", case_id: caseId })).rejects.toMatchObject({ code: "TENANT_MISMATCH" });
     const show = recording(() => ({ ...(shortfallCase() as Record<string, JsonValue>), id: otherCase }));
     await expect(run(show.client, MONEY, { operation: "shortfall_show", case_id: caseId })).rejects.toMatchObject({ code: "TENANT_MISMATCH" });
+    // One case answers as that case: an empty list proves nothing (round 2, 6).
+    for (const op of ["shortfall_show", "shortfall_reopen"]) {
+      const empty = recording(() => []);
+      await expect(run(empty.client, MONEY, { operation: op, case_id: caseId, ...(op === "shortfall_reopen" ? { reason: "Zählung falsch" } : {}) }), op).rejects.toMatchObject({ code: "TENANT_MISMATCH" });
+    }
   });
 
   test("shortfall cases need „Finanzen verwalten“, also to read; a case of another club is dropped", async () => {
@@ -219,15 +229,24 @@ describe("finanz-fluss v1.1a: operations and their routes", () => {
     expect(preview.safe_summary).toContain("gezählt 0,00 €");
     expect(preview.safe_summary).toContain("andere offene Fälle der Kasse sperren weiter");
 
-    // A case already resolved stops nothing (Gegenlesen c2f5d308, 2).
+    // A case already resolved stops nothing, and the sentence says the service refuses (Gegenlesen c2f5d308, 2; round 2, 4).
     const done = recording(() => shortfallCase());
     const resolved = await buildK14Preview(definition, operation, input, context(), done.client);
     expect(resolved.effects).toContainEqual(expect.objectContaining({ type: "cash_shortfall_resolution", case_read: true, case_stops_blocking: false }));
+    expect(resolved.safe_summary).toContain("ist nicht offen");
+    expect(resolved.safe_summary).not.toContain("soll von Hand geklärt werden");
 
+    // Free text typed as evidence kind or count time never reaches the dialog (round 2, 5).
+    const typed = { ...input, data: { counted_balance_cents: 0, counted_at: "Max Mustermann", evidence_kind: "Max Mustermann" } };
+    const own2 = recording(() => ({ ...(shortfallCase() as Record<string, JsonValue>), status: "OPEN" }));
+    const shownTyped = await buildK14Preview(definition, operation, typed, context(), own2.client);
+    expect(JSON.stringify(shownTyped)).not.toContain("Mustermann");
+
+    // A case not read, or of another club, gets no confirmation at all (round 2, 2).
     const foreign = recording(() => shortfallCase(otherClubId));
-    const hidden = await buildK14Preview(definition, operation, input, context(), foreign.client);
-    expect(hidden.effects).toContainEqual(expect.objectContaining({ type: "cash_shortfall_resolution", case_read: false, first_day: null, shortfall_cents: null, case_stops_blocking: false }));
-    expect(hidden.safe_summary).toContain("nicht lesen");
+    await expect(buildK14Preview(definition, operation, input, context(), foreign.client)).rejects.toMatchObject({ code: "CONFLICT" });
+    const broken = recording(() => { throw new Error("read failed"); });
+    await expect(buildK14Preview(definition, operation, input, context(), broken.client)).rejects.toMatchObject({ code: "CONFLICT" });
   });
 });
 
