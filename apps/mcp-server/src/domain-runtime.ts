@@ -1257,7 +1257,16 @@ function highestRisk(operations: DomainOperation[]): ActionRisk {
  * catalog, never in the provider submissions, never registered on a production connector.
  * The backend route is closed on production as well (auth-service /dev/personas).
  */
-export const DEVELOPMENT_ONLY_ACTION_IDS: ReadonlySet<string> = new Set(["cai.persona.01.create", "cai.persona.02.list", "cai.persona.03.delete", "cai.persona.04.found_club"]);
+/**
+ * Actions released only on DEV until their services run on PROD: the free event page needs
+ * event-service and web-page with contract event-seite-geruest v1 on the environment (§ 9.5).
+ * An entry leaves this list with the PROD release, which Tom decides.
+ */
+export const DEVELOPMENT_RELEASED_ACTION_IDS: ReadonlySet<string> = new Set(["cai.event.35.page_scaffold"]);
+export const DEVELOPMENT_ONLY_ACTION_IDS: ReadonlySet<string> = new Set([
+  "cai.persona.01.create", "cai.persona.02.list", "cai.persona.03.delete", "cai.persona.04.found_club",
+  ...DEVELOPMENT_RELEASED_ACTION_IDS,
+]);
 
 export function availableIn(actionId: string, environment: OAuthEnvironment): boolean {
   return environment !== "production" || !DEVELOPMENT_ONLY_ACTION_IDS.has(actionId);

@@ -353,6 +353,18 @@ function upstreamError(
     // (Gegenlesen 5c043fdd).
     return { code: "CONFLICT", retryable: false, detail: "recording_clock_behind", nothing_written: true };
   }
+  // event-service page skeleton 503 (event-seite-geruest v1 § 3.1, § 9.5): the write lock is
+  // set, or the design check of the club-service could not answer. Both refuse before the
+  // service writes anything (app/routes/event_page_scaffold.py checks, then writes), so a
+  // write is not an unknown outcome. Only these two codes of the event-service, by code.
+  if (status === 503 && service === "event" && (body.code === "scaffold_writes_disabled" || body.code === "design_check_unavailable")) {
+    return { code: "CONFLICT", retryable: false, detail: body.code, nothing_written: true };
+  }
+  // 413 scaffold_too_large: the body exceeds the skeleton's limits; repeating it unchanged will
+  // not help, and nothing was written (§ 2.2).
+  if (status === 413 && service === "event" && body.code === "scaffold_too_large") {
+    return { code: "VALIDATION_FAILED", retryable: false, detail: "scaffold_too_large" };
+  }
   return errorForStatus(status);
 }
 

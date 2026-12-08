@@ -27,18 +27,22 @@ const FESTIVAL_PLANNER: ReadonlySet<string> = new Set([
   "cai.event.33.own_group_get_set",
   "cai.event.34.table_suggest_confirm",
 ]);
+/** The free event page (event-seite-geruest v1 § 8): any event, bound to the selected club alike. */
+const OWN_CLUB_EVENT: ReadonlySet<string> = new Set(["cai.event.35.page_scaffold"]);
 
 async function eventSubject(
   input: JsonObject,
   context: RequestContext,
   client: ComvenioApiClient,
-  ownClubOnly = false,
+  ownClubOnly: false | "festival" | "event" = false,
 ): Promise<{ subject: string; current_state: JsonValue | null }> {
   if (typeof input.event_id !== "string") return { subject: "Veranstaltungs-/Planungsobjekt", current_state: null };
   const current = await client.request<JsonValue>({ method: "GET", service: "event", path: `/events/${input.event_id}`, context });
   const clubId = record(current).club_id;
   if (ownClubOnly && !(typeof clubId === "string" && typeof input.club_id === "string" && clubId.toLowerCase() === input.club_id.toLowerCase())) {
-    throw createConnectorError({ code: "VALIDATION_FAILED", message: "Das Fest gehört nicht zum gewählten Verein.", request_id: context.request_id, retryable: false, detail: "festival_not_in_club" });
+    throw ownClubOnly === "event"
+      ? createConnectorError({ code: "VALIDATION_FAILED", message: "Das Event gehört nicht zum gewählten Verein.", request_id: context.request_id, retryable: false, detail: "event_not_in_club" })
+      : createConnectorError({ code: "VALIDATION_FAILED", message: "Das Fest gehört nicht zum gewählten Verein.", request_id: context.request_id, retryable: false, detail: "festival_not_in_club" });
   }
   return {
     subject: label(current, `Event ${input.event_id}`),
@@ -355,6 +359,32 @@ function greetingRights(input: JsonObject): JsonValue[] {
     : [];
 }
 
+/**
+ * What a write on the free event page does in public (event-seite-geruest v1 § 2.2, § 4, v1.1
+ * § 3.2): mode scaffold shows the skeleton instead of the studio as soon as the event is public.
+ */
+function scaffoldPreview(operation: string, input: JsonObject): { effects: JsonValue[]; safe_summary: string } {
+  const slots = Array.isArray(input.slots) ? input.slots.length : Object.keys(record(input.slots ?? null)).length;
+  if (operation === "set") {
+    const toScaffold = input.mode === "scaffold";
+    return {
+      effects: [{ type: "page_scaffold", mode: toScaffold ? "scaffold" : "studio", slots, create: input.create === true }],
+      safe_summary: toScaffold
+        ? `Das Gerüst der Eventseite wird ${input.create === true ? "angelegt" : "ersetzt"} (${slots} Slots) und ist sofort die öffentliche Seite, sobald das Event öffentlich ist. Personendaten gehören in die freigabegesteuerten Abschnitte, nicht als fester Text ins Gerüst.`
+        : `Das Gerüst der Eventseite wird ${input.create === true ? "angelegt" : "ersetzt"} (${slots} Slots); die Seite zeigt weiter das Design-Studio. Öffentlich wird es erst mit mode scaffold.`,
+    };
+  }
+  if (operation === "mode") {
+    return input.mode === "scaffold"
+      ? { effects: [{ type: "page_scaffold", mode: "scaffold" }], safe_summary: "Die Eventseite zeigt das gespeicherte Gerüst statt des Design-Studios, sobald das Event öffentlich ist. Der Dienst prüft es vorher erneut gegen die aktuellen Regeln." }
+      : { effects: [{ type: "page_scaffold", mode: "studio" }], safe_summary: "Die Eventseite zeigt wieder das Design-Studio. Das Gerüst bleibt gespeichert." };
+  }
+  return {
+    effects: [{ type: "page_scaffold", mode: "studio", previews_revoked: true }],
+    safe_summary: "Das Gerüst wird gelöscht: Die Eventseite zeigt wieder das Design-Studio, alle Vorschaulinks werden sofort ungültig.",
+  };
+}
+
 export async function buildEventPreview(
   definition: K8ActionDefinition,
   operation: K8OperationDefinition,
@@ -365,7 +395,7 @@ export async function buildEventPreview(
   const input = record(inputValue);
   const mealReport = definition.action_id === "cai.event.32.meal_get_set_orders_summary_export_order" && operation.operation === "order";
   const report = mealReport ? await mealReportPreview(input, context, client) : null;
-  const current = report ? { subject: report.subject, current_state: null } : await eventSubject(input, context, client, FESTIVAL_PLANNER.has(definition.action_id));
+  const current = report ? { subject: report.subject, current_state: null } : await eventSubject(input, context, client, FESTIVAL_PLANNER.has(definition.action_id) ? "festival" : OWN_CLUB_EVENT.has(definition.action_id) ? "event" : false);
   const effects: JsonValue[] = [
     { type: "risk", risk_class: operation.risk_class },
     { type: "external_effect", external_effect: operation.external_effect },
@@ -425,6 +455,11 @@ export async function buildEventPreview(
     const publicGroups = input.groups.map(record).filter((item) => item.public_on_map === true).length;
     effects.push({ type: "own_groups_public", public_groups: publicGroups });
     safeSummary = `Die eigenen Gruppen werden vollständig ersetzt. ${publicGroups} Gruppen zeigen ihren Namen auf dem öffentlichen Sitzplan; Gruppennamen bitte ohne Personennamen.`;
+  }
+  if (OWN_CLUB_EVENT.has(definition.action_id)) {
+    const scaffold = scaffoldPreview(operation.operation, input);
+    effects.push(...scaffold.effects);
+    safeSummary = scaffold.safe_summary;
   }
   const rights = effects.map(record).find((item) => item.type === "greetings_not_public");
   if (rights) {
