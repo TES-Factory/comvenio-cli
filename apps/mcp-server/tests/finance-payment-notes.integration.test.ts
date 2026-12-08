@@ -90,6 +90,10 @@ describe("finance-payment-notes-cli v1 through the runtime", () => {
         const read = /^\/entries\/([^/]+)$/u.exec(path);
         if (request.method === "GET" && read) return Response.json(entry(Number(read[1]!.slice(-12)), Number(read[1]!.slice(-12)) <= 2 ? { document_group_id: groupId } : {}));
         if (request.method === "PUT" && path === `/entries/${e(3)}/payment-date`) {
+          // Like the service: over the turn of the year the day is only noted, never set (§ 2.1).
+          if (!(JSON.parse(body) as { payment_date: string }).payment_date.startsWith("2026-")) {
+            return Response.json({ detail: `payment_date_crosses_year: The payment day of entry ${e(3)} would move from 2026-12-30 to 2027-01-05` }, { status: 409 });
+          }
           return Response.json(entry(3, { payment_date: (JSON.parse(body) as { payment_date: string }).payment_date, payment_date_origin: "ENTERED", payment_date_unconfirmed: false }));
         }
         // A sent approval whose answer does not arrive readable (unknown outcome).
@@ -155,7 +159,7 @@ describe("finance-payment-notes-cli v1 through the runtime", () => {
 
   test("set: the confirmation view shows the sentence of the preview; only action_confirm writes, once", async () => {
     const shown = await rpc(domainToolName("cai.finance.46.payment_date"), {
-      input: { operation: "set", entry_id: e(3), payment_date: "2027-01-05" }, idempotency_key: "46464646-4646-4464-8464-464646464601",
+      input: { operation: "set", entry_id: e(3), payment_date: "2026-12-31" }, idempotency_key: "46464646-4646-4464-8464-464646464601",
     });
     expect(shown.result.isError).not.toBe(true);
     expect(shown.result.structuredContent.widget).toBe("confirmation");
@@ -168,12 +172,29 @@ describe("finance-payment-notes-cli v1 through the runtime", () => {
     expect(JSON.stringify(done.result.structuredContent)).toContain("ENTERED");
   });
 
+  test("set over the turn of the year: the preview says it, the service refuses, the entry stays ASSUMED", async () => {
+    const before = writes("PUT", `/entries/${e(3)}/payment-date`);
+    const shown = await rpc(domainToolName("cai.finance.46.payment_date"), {
+      input: { operation: "set", entry_id: e(3), payment_date: "2027-01-05" }, idempotency_key: "46464646-4646-4464-8464-464646464602",
+    });
+    expect(summaryOf(shown)).toContain("payment_date_crosses_year");
+    expect(writes("PUT", `/entries/${e(3)}/payment-date`)).toBe(before);
+    const refused = await rpc("action_confirm", shown.result._meta!["comvenio/confirmation"] as Record<string, JsonValue>);
+    expect(refused.result.isError).toBe(true);
+    expect(refused.result.structuredContent).toMatchObject({ code: "CONFLICT", detail: "payment_date_crosses_year" });
+    expect(JSON.stringify(refused.result.structuredContent)).not.toContain(e(3));
+    const read = await rpc(domainToolName("cai.finance.46.payment_date"), { input: { operation: "show", entry_id: e(3) } });
+    expect(JSON.stringify(read.result.structuredContent)).toContain("ASSUMED");
+  });
+
   test("dissolve: a member that joined after the preview refuses the confirmation, nothing is written", async () => {
     groupState = group();
     const shown = await rpc(domainToolName("cai.finance.47.document_group"), {
       input: { operation: "dissolve", group_id: groupId, reason: "falsch zusammengestellt" }, idempotency_key: "47474747-4747-4474-8474-474747474701",
     });
     expect(summaryOf(shown)).toContain("endgültig aufgelöst");
+    // The view counts the members, not the generic 1 (Gegenlesen bc4e4228, 8).
+    expect(JSON.stringify(shown.result.structuredContent)).toContain('"affected_total":2');
     groupState = group({ entries: [e(1), e(2), e(3)], parts: [...(group().parts as JsonValue[]), { entry_id: e(3), position_id: positionId, amount_cents: -3000 }], payment_cents: -6000 });
     const refused = await rpc("action_confirm", shown.result._meta!["comvenio/confirmation"] as Record<string, JsonValue>);
     expect(refused.result.isError).toBe(true);

@@ -38,6 +38,8 @@ const correctionId = "cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcdc2";
 const e = (n: number) => `eeeeeeee-eeee-4eee-8eee-${String(n).padStart(12, "0")}`;
 // Synthetic personal data in the free texts of the service's answer.
 const PERSON = "Max Mustermann";
+const IBAN = "DE02 1203 0000 0000 2020 51";
+const noteId = "cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcdc3";
 
 const context = (extra: Partial<RequestContext> = {}): RequestContext => ({
   request_id: "77777777-7777-4777-8777-777777777777",
@@ -99,7 +101,7 @@ const group = (extra: Row = {}, members: number[] = [1, 2]): Row => ({
   ...extra,
 });
 const accounts = (): JsonValue => [
-  { id: accountId, club_id: clubId, name: "Girokonto Verein", kind: "BANK", archived: false },
+  { id: accountId, club_id: clubId, name: `Girokonto ${PERSON} ${IBAN}`, kind: "BANK", iban_last4: "2051", archived: false },
   { id: otherAccountId, club_id: otherClubId, name: "Fremdkonto", kind: "BANK", archived: false },
 ];
 
@@ -124,14 +126,29 @@ function service() {
     match = /^\/entries\/([^/]+)\/payment-date$/u.exec(request.path);
     if (request.method === "PUT" && match) return { ...entries.get(match[1]!)!, payment_date: body.payment_date!, payment_date_origin: "ENTERED", payment_date_unconfirmed: false };
     match = /^\/entries\/([^/]+)\/payment-date-correction$/u.exec(request.path);
-    if (request.method === "POST" && match) return { ...entries.get(match[1]!)!, payment_date_correction: head({ payment_date: body.payment_date ?? null }) };
+    if (request.method === "POST" && match) {
+      const row = entries.get(match[1]!)!;
+      const old = row.payment_date_correction as Row | null;
+      return { ...row, payment_date_correction: head({
+        id: noteId, kind: body.kind ?? "DAY", payment_date: body.payment_date ?? null, supersedes_id: body.supersedes_id ?? null, chain_no: Number(old?.chain_no ?? 0) + 1,
+      }) };
+    }
     if (request.method === "POST" && request.path === `/clubs/${clubId}/document-groups`) {
       return group({ id: newGroupId, money_account_id: body.money_account_id!, payment_date: body.payment_date! }, (body.entry_ids as string[]).map((id) => Number(id.slice(-12))));
     }
     match = /^\/document-groups\/([^/]+)\/reverse$/u.exec(request.path);
     if (request.method === "POST" && match) return group({ id: reversalGroupId, reversal_group_of: match[1]!, state: "APPROVED", fixed: true });
-    match = /^\/document-groups\/([^/]+)\/(?:entries(?:\/[^/]+)?|dissolve|approve|payment-date-correction)$/u.exec(request.path);
-    if (match && groups.has(match[1]!)) return groups.get(match[1]!)!;
+    match = /^\/document-groups\/([^/]+)\/(entries|dissolve|approve|payment-date-correction)(?:\/([^/]+))?$/u.exec(request.path);
+    if (match && groups.has(match[1]!)) {
+      const row = groups.get(match[1]!)!;
+      const members = (row.entries as string[]).map((id) => Number(id.slice(-12)));
+      const asked = ((body.entry_ids ?? []) as string[]).map((id) => Number(id.slice(-12)));
+      if (match[2] === "approve") return { ...row, state: "APPROVED" };
+      if (match[2] === "dissolve") return { ...row, state: "DISSOLVED", entries: [], parts: [], payment_cents: 0, former_entries: row.entries! };
+      if (match[2] === "payment-date-correction") return { ...row, group_correction_id: noteId, fixed: true };
+      if (request.method === "DELETE") return group({}, members.filter((n) => e(n) !== match![3]));
+      return group({}, request.method === "PUT" ? asked : [...new Set([...members, ...asked])]);
+    }
     throw createConnectorError({ code: "NOT_FOUND", message: "x", detail: "document_group_not_found: Payment group not found", request_id: context().request_id, retryable: false });
   };
   const client: ComvenioApiClient = {
@@ -159,11 +176,11 @@ async function failure(promise: Promise<unknown>) {
 
 // Every critical operation with an input the small service answers.
 const CRITICAL: readonly [K14ActionId, Row][] = [
-  [DAY, { operation: "set", entry_id: e(3), payment_date: "2027-01-05", reason: `Bank von ${PERSON}` }],
+  [DAY, { operation: "set", entry_id: e(3), payment_date: "2026-12-31", reason: `Bank von ${PERSON}` }],
   [DAY, { operation: "note", entry_id: e(3), kind: "DAY", payment_date: "2027-01-05", reason: `Kontoauszug, ${PERSON} krank` }],
   [GROUP, { operation: "create", money_account_id: accountId, payment_date: "2027-01-05", entry_ids: [e(3), e(4)] }],
   [GROUP, { operation: "add", group_id: groupId, entry_ids: [e(3)], confirm_payment_date: true }],
-  [GROUP, { operation: "replace", group_id: groupId, entry_ids: [e(1), e(3)], reason: `ohne ${PERSON}` }],
+  [GROUP, { operation: "replace", group_id: groupId, entry_ids: [e(1), e(3)], confirm_payment_date: true, reason: `ohne ${PERSON}` }],
   [GROUP, { operation: "dissolve", group_id: groupId, reason: "falsch zusammengestellt" }],
   [GROUP, { operation: "approve", group_id: groupId, note: `geprüft von ${PERSON}` }],
   [GROUP, { operation: "reverse", group_id: groupId, reason: "doppelt gebucht" }],
@@ -334,7 +351,7 @@ describe("finance-payment-notes-cli v1 § 4.3: no write before the confirmation"
     const { client } = service();
     const shown = await toolSet(client, new FinanceConfirmationPolicy()).execute({ action_id: GROUP, input: { club_id: clubId, operation: "dissolve", group_id: groupId, reason: "falsch" + "e Gruppe" }, context: context(), capability_snapshot: treasurer });
     const summary = (shown.result as { preview: { safe_summary: string } }).preview.safe_summary;
-    for (const part of ["offen (OPEN)", "„Girokonto Verein“", "05.01.2027", "Nr. 101 -10,00 €", "Nr. 102 -20,00 €", "Zahlung -30,00 €"]) expect(summary).toContain(part);
+    for (const part of ["offen (OPEN)", "Bankkonto (IBAN-Ende 2051, Kennung 33333333)", "05.01.2027", "Nr. 101 -10,00 €", "Nr. 102 -20,00 €", "Zahlung -30,00 €"]) expect(summary).toContain(part);
   });
 
   test("the entry preview names day, origin, head of the chain, new day and kind", async () => {
@@ -587,6 +604,7 @@ describe("finance-payment-notes-cli v1 § 4.2: answers", () => {
     }
     for (const output of outputs) {
       expect(output).not.toContain("Mustermann");
+      expect(output).not.toContain("1203 0000");
       expect(output).not.toContain("Grippe");
       expect(output).not.toContain(personId);
     }
@@ -804,5 +822,155 @@ describe("finance-payment-notes-cli v1 § 5: codes", () => {
     const world = service();
     world.overrides.set(`POST /document-groups/${groupId}/approve`, () => { throw createConnectorError({ code: "PERMISSION_DENIED", message: "x", request_id: context().request_id, retryable: false }); });
     expect((await failure(run(world.client, GROUP, { operation: "approve", group_id: groupId }))).code).toBe("PERMISSION_DENIED");
+  });
+});
+
+describe("finance-payment-notes-cli v1: Gegenlesen bc4e4228", () => {
+  const preview = async (world: ReturnType<typeof service>, action_id: K14ActionId, input: Row) => {
+    const shown = await toolSet(world.client, new FinanceConfirmationPolicy()).execute({ action_id, input: { club_id: clubId, ...input }, context: context(), capability_snapshot: treasurer });
+    return (shown.result as { preview: { safe_summary: string; effects: Row[] } }).preview;
+  };
+  const ROUTE: Record<string, string> = {
+    create: `POST /clubs/${clubId}/document-groups`, add: `POST /document-groups/${groupId}/entries`, replace: `PUT /document-groups/${groupId}/entries`,
+    remove: `DELETE /document-groups/${groupId}/entries/${e(1)}`, dissolve: `POST /document-groups/${groupId}/dissolve`, approve: `POST /document-groups/${groupId}/approve`,
+    reverse: `POST /document-groups/${groupId}/reverse`, note: `POST /document-groups/${groupId}/payment-date-correction`,
+  };
+  const GROUP_WRITES: Row[] = [
+    ...CRITICAL.filter(([action]) => action === GROUP).map(([, input]) => input),
+    { operation: "remove", group_id: groupId, entry_id: e(1) },
+  ];
+  /** The handler's result of a write whose answer is replaced. */
+  const answered = async (action: K14ActionId, input: Row, route: string, change: (answer: Row) => JsonValue) => {
+    const right = service();
+    await run(right.client, action, input);
+    const sent = right.writes()[0]!;
+    // What the small service answers to exactly this request.
+    const answer = await service().client.request<JsonValue>(sent);
+    const world = service();
+    world.overrides.set(route, () => change(structuredClone(answer) as Row));
+    return executeK14Operation(action, String(input.operation), { club_id: clubId, ...input }, context(), world.client);
+  };
+
+  test("1: an answer on another account is withheld for every write of a group", async () => {
+    for (const input of GROUP_WRITES) {
+      const op = String(input.operation);
+      expect(await answered(GROUP, input, ROUTE[op]!, (answer) => ({ ...answer, money_account_id: otherAccountId })), op).toEqual({ answer_withheld: true });
+      expect(await answered(GROUP, input, ROUTE[op]!, (answer) => ({ ...answer, money_account_id: null })), op).toEqual({ answer_withheld: true });
+      // The right answer passes.
+      expect(await answered(GROUP, input, ROUTE[op]!, (answer) => answer), op).toHaveProperty("group_id");
+    }
+  });
+
+  test("2: the members of the answer are exactly the requested ones, each once", async () => {
+    const create: Row = { operation: "create", money_account_id: accountId, payment_date: "2027-01-05", entry_ids: [e(3), e(4)] };
+    // Once with a member missing, once with all of them and one twice.
+    for (const entries of [[e(3), e(3)], [e(3), e(4), e(4)]]) expect(await answered(GROUP, create, ROUTE.create!, (answer) => ({ ...answer, entries })), entries.join()).toEqual({ answer_withheld: true });
+    const replace: Row = { operation: "replace", group_id: groupId, entry_ids: [e(1), e(3)], confirm_payment_date: true };
+    expect(await answered(GROUP, replace, ROUTE.replace!, (answer) => ({ ...answer, entries: [e(1), e(1)] }))).toEqual({ answer_withheld: true });
+    const add: Row = { operation: "add", group_id: groupId, entry_ids: [e(3)], confirm_payment_date: true };
+    expect(await answered(GROUP, add, ROUTE.add!, (answer) => ({ ...answer, entries: [e(1), e(2)] }))).toEqual({ answer_withheld: true });
+  });
+
+  test("3: an unchanged state is no success of any write", async () => {
+    for (const input of GROUP_WRITES) {
+      const op = String(input.operation);
+      if (op === "create") continue;
+      const unchanged = op === "reverse" ? group({ id: reversalGroupId, reversal_group_of: groupId }, [11]) : group();
+      expect(await answered(GROUP, input, ROUTE[op]!, () => unchanged), op).toEqual({ answer_withheld: true });
+    }
+    const set: Row = { operation: "set", entry_id: e(3), payment_date: "2026-12-31" };
+    const note: Row = { operation: "note", entry_id: e(3), kind: "DAY", payment_date: "2027-01-05", reason: "Kontoauszug" };
+    const setRoute = `PUT /entries/${e(3)}/payment-date`;
+    const noteRoute = `POST /entries/${e(3)}/payment-date-correction`;
+    expect(await answered(DAY, set, setRoute, () => entry(3))).toEqual({ answer_withheld: true });
+    expect(await answered(DAY, set, setRoute, (answer) => ({ ...answer, payment_date: "2026-12-29" }))).toEqual({ answer_withheld: true });
+    expect(await answered(DAY, note, noteRoute, () => entry(3))).toEqual({ answer_withheld: true });
+    for (const other of [{ kind: "CLARIFICATION" }, { payment_date: "2027-01-07" }, { chain_no: 0 }, { supersedes_id: headId }] as Row[]) {
+      expect(await answered(DAY, note, noteRoute, (answer) => ({ ...answer, payment_date_correction: { ...(answer.payment_date_correction as Row), ...other } })), JSON.stringify(other)).toEqual({ answer_withheld: true });
+    }
+    expect(await answered(DAY, note, noteRoute, (answer) => answer)).toHaveProperty("head.id", noteId);
+    // The head the entry carried before is no new link.
+    const world = service();
+    world.entries.set(e(3), entry(3, { payment_date_correction: head() }));
+    world.overrides.set(noteRoute, () => entry(3, { payment_date_correction: head({ payment_date: "2027-01-05", supersedes_id: headId }) }));
+    expect(await executeK14Operation(DAY, "note", { club_id: clubId, ...note, supersedes_id: headId }, context(), world.client)).toEqual({ answer_withheld: true });
+  });
+
+  test("4: the fingerprint belongs to the effect of a key: a stored result never answers another state", async () => {
+    const world = service();
+    const effects: JsonValue[] = [];
+    const recordEffect = { async execute(request: { input: JsonValue }, mutation: () => Promise<JsonValue>) { effects.push(structuredClone(request.input)); return mutation(); } };
+    const finance = toolSet(world.client, confirmAll, recordEffect);
+    const input = { club_id: clubId, operation: "set", entry_id: e(3), payment_date: "2026-12-31" };
+    await finance.execute({ action_id: DAY, input, context: context(), capability_snapshot: treasurer });
+    await finance.execute({ action_id: DAY, input, context: context(), capability_snapshot: treasurer });
+    world.entries.set(e(3), entry(3, { payment_date: "2026-12-29", payment_date_origin: "ENTERED" }));
+    await finance.execute({ action_id: DAY, input, context: context(), capability_snapshot: treasurer });
+    expect((effects[0] as Row).preview_binding).toStartWith("payment_notes:");
+    expect(effects[1]).toEqual(effects[0]!);
+    expect((effects[2] as Row).preview_binding).not.toBe((effects[0] as Row).preview_binding);
+  });
+
+  test("6: without a readable amount or head there is no confirmation", async () => {
+    const cases: [string, K14ActionId, Row, Row][] = [
+      ["no amount, create", GROUP, { operation: "create", money_account_id: accountId, payment_date: "2027-01-05", entry_ids: [e(3), e(4)] }, { expense_cents: null }],
+      ["no amount, set", DAY, { operation: "set", entry_id: e(3), payment_date: "2026-12-31" }, { expense_cents: null }],
+      ["head without id", DAY, { operation: "note", entry_id: e(3), payment_date: "2027-01-05", reason: "Kontoauszug" }, { payment_date_correction: head({ id: null }) }],
+      ["head without number", DAY, { operation: "note", entry_id: e(3), payment_date: "2027-01-05", reason: "Kontoauszug" }, { payment_date_correction: head({ chain_no: null }) }],
+    ];
+    for (const [name, action, input, extra] of cases) {
+      const world = service();
+      world.entries.set(e(3), entry(3, extra));
+      expect((await failure(preview(world, action, input))).code, name).toBe("CONFLICT");
+      expect(world.writes(), name).toHaveLength(0);
+    }
+    // Both fields named, one of them zero: the other one is the amount.
+    const world = service();
+    world.entries.set(e(3), entry(3, { revenue_cents: 0 }));
+    expect((await preview(world, DAY, { operation: "set", entry_id: e(3), payment_date: "2026-12-31" })).safe_summary).toContain("Ausgabe 30,00 €");
+  });
+
+  test("8: the confirmation view counts the affected entries", async () => {
+    const counted = async (world: ReturnType<typeof service>, action_id: K14ActionId, input: Row) => {
+      let count: unknown;
+      const look = { async confirmOrPreview(request: { affected_count?: number }, mutation: () => Promise<JsonValue>) { count = request.affected_count; return mutation(); } };
+      await toolSet(world.client, look).execute({ action_id, input: { club_id: clubId, ...input }, context: context(), capability_snapshot: treasurer });
+      return count;
+    };
+    expect(await counted(service(), DAY, { operation: "set", entry_id: e(3), payment_date: "2026-12-31" })).toBe(1);
+    expect(await counted(service(), GROUP, { operation: "dissolve", group_id: groupId, reason: "Grund genug" })).toBe(2);
+    expect(await counted(service(), GROUP, { operation: "add", group_id: groupId, entry_ids: [e(3)], confirm_payment_date: true })).toBe(1);
+    // One joins (3), one leaves (2).
+    expect(await counted(service(), GROUP, { operation: "replace", group_id: groupId, entry_ids: [e(1), e(3)], confirm_payment_date: true })).toBe(2);
+    const half = service();
+    half.entries.set(e(1), entry(1, { document_group_id: groupId, locked_at: "2026-12-31T00:00:00Z" }));
+    expect(await counted(half, GROUP, { operation: "approve", group_id: groupId })).toBe(1);
+    const pair = service();
+    pair.entries.set(e(3), entry(3, { reversed_by_entry_id: e(4) }));
+    pair.entries.set(e(4), entry(4, { reversal_of_entry_id: e(3) }));
+    expect(await counted(pair, DAY, { operation: "note", entry_id: e(3), kind: "CLARIFICATION", reason: "Klarstellung" })).toBe(2);
+  });
+
+  test("11: only an unconfirmed day takes over the day of the group, and only with confirm_payment_date", async () => {
+    const world = service();
+    world.entries.set(e(4), entry(4, { payment_date: "2027-01-05", payment_date_origin: "SOURCE", payment_date_unconfirmed: false }));
+    const both = await preview(world, GROUP, { operation: "add", group_id: groupId, entry_ids: [e(3), e(4)], confirm_payment_date: true });
+    expect(both.safe_summary).toContain("Mit unbestätigtem Zahlungstag (Nr. 103): Der Tag der Gruppe wird übernommen, die Herkunft wird ENTERED");
+    expect(both.safe_summary).toContain("Ein bestätigter Tag bleibt mit seiner Herkunft");
+    const refused = await preview(world, GROUP, { operation: "add", group_id: groupId, entry_ids: [e(3)] });
+    expect(refused.safe_summary).toContain("Ohne confirm_payment_date lehnt der Dienst ab");
+    expect(refused.safe_summary).not.toContain("ENTERED");
+    const stated = await preview(world, GROUP, { operation: "add", group_id: groupId, entry_ids: [e(4)] });
+    expect(stated.safe_summary).not.toContain("ENTERED");
+    expect(stated.safe_summary).not.toContain("confirm_payment_date");
+    expect(stated.effects).toContainEqual(expect.objectContaining({ type: "document_group_change", origin_becomes_entered: false }));
+  });
+
+  test("12: an id in capitals names the same record, also twice in entry_ids", async () => {
+    const world = service();
+    expect((await run(world.client, DAY, { operation: "show", entry_id: e(3).toUpperCase() })).result).toMatchObject({ entry_id: e(3) });
+    expect(world.calls[0]!.path).toBe(`/entries/${e(3)}`);
+    expect((await run(world.client, GROUP, { operation: "create", money_account_id: accountId.toUpperCase(), payment_date: "2027-01-05", entry_ids: [e(3).toUpperCase(), e(4)] })).result).toMatchObject({ group_id: newGroupId });
+    expect(K14_ACTION_SCHEMAS[GROUP].input.safeParse({ club_id: clubId, operation: "add", group_id: groupId, entry_ids: [e(3), e(3).toUpperCase()] }).success).toBe(false);
   });
 });

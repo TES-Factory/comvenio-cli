@@ -893,14 +893,14 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
   // Every write: preflight with the positive club check (§ 4.1), a positive-list answer with its
   // mandatory id and payment fields (§ 4.2), the key kept after sending (§ 4.4).
   "cai.finance.46.payment_date": { source: "payment-date", ops: [
-    { op: "show", method: "GET", template: ENTRY, path: entryPath, risk: "read", clubWide: true, shape: PAYMENT_DATE_SHAPES.show, map: entryAnswer },
+    { op: "show", method: "GET", template: ENTRY, path: entryPath, risk: "read", clubWide: true, shape: PAYMENT_DATE_SHAPES.show, map: entryAnswer("show") },
     { op: "set", method: "PUT", template: `${ENTRY}/payment-date`, path: (i) => `${entryPath(i)}/payment-date`, risk: "critical", clubWide: true,
       shape: PAYMENT_DATE_SHAPES.set, body: bodyOf(["payment_date", "reason"]), preflight: { template: ENTRY, check: PREFLIGHT.entry },
-      keepsKeyAfterSend: true, noRedirect: true, map: entryAnswer },
+      keepsKeyAfterSend: true, noRedirect: true, map: entryAnswer("set") },
     { op: "note", method: "POST", template: `${ENTRY}/payment-date-correction`, path: (i) => `${entryPath(i)}/payment-date-correction`, risk: "critical", clubWide: true,
       shape: PAYMENT_DATE_SHAPES.note, check: (i, c) => paymentNotesCheck("cai.finance.46.payment_date", "note", i, c),
       body: bodyOf(["kind", "payment_date", "reason", "receipt_file_id", "supersedes_id", "partner_receipt_file_id"]),
-      preflight: { template: ENTRY, check: PREFLIGHT.entryNote }, keepsKeyAfterSend: true, noRedirect: true, map: entryAnswer },
+      preflight: { template: ENTRY, check: PREFLIGHT.entryNote }, keepsKeyAfterSend: true, noRedirect: true, map: entryAnswer("note") },
   ] },
   // Contract finance-payment-notes-cli v1 § 2.2: the payment groups. Club context only (§ 1): a
   // note of a reversed group writes at its group of reversals too. Every group operation proves
@@ -908,30 +908,30 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
   // list: the group of an entry is named by cai.finance.46 show (document_group_id).
   "cai.finance.47.document_group": { source: "document-group", ops: [
     { op: "show", method: "GET", template: GROUP, path: groupPath, risk: "read", clubWide: true, shape: DOCUMENT_GROUP_SHAPES.show,
-      reads: ACCOUNTS, verify: verifyGroupShow, map: groupAnswer("same") },
+      reads: ACCOUNTS, verify: verifyGroupShow, map: groupAnswer("show") },
     { op: "create", method: "POST", template: "/clubs/{club_id}/document-groups", path: (i) => `${club(i)}/document-groups`, risk: "critical", clubWide: true,
       shape: DOCUMENT_GROUP_SHAPES.create, body: bodyOf(["money_account_id", "payment_date", "entry_ids", "group_total_cents"]),
       preflight: { template: ENTRY, check: PREFLIGHT.create }, reads: ACCOUNTS, ...groupWrite, map: groupAnswer("create") },
     { op: "add", method: "POST", template: `${GROUP}/entries`, path: (i) => `${groupPath(i)}/entries`, risk: "critical", clubWide: true,
       shape: DOCUMENT_GROUP_SHAPES.add, body: bodyOf(["entry_ids", "confirm_payment_date"]),
-      preflight: { template: GROUP, check: PREFLIGHT.groupEntries }, reads: GROUP_READS, ...groupWrite, map: groupAnswer("same") },
+      preflight: { template: GROUP, check: PREFLIGHT.groupEntries }, reads: GROUP_READS, ...groupWrite, map: groupAnswer("add") },
     { op: "replace", method: "PUT", template: `${GROUP}/entries`, path: (i) => `${groupPath(i)}/entries`, risk: "critical", clubWide: true,
       shape: DOCUMENT_GROUP_SHAPES.replace, body: bodyOf(["entry_ids", "confirm_payment_date", "reason"]),
-      preflight: { template: GROUP, check: PREFLIGHT.groupEntries }, reads: GROUP_READS, ...groupWrite, map: groupAnswer("same") },
+      preflight: { template: GROUP, check: PREFLIGHT.groupEntries }, reads: GROUP_READS, ...groupWrite, map: groupAnswer("replace") },
     // Write, not critical: the member keeps day and origin and can join again (§ 2.2).
     { op: "remove", method: "DELETE", template: `${GROUP}/entries/{entry_id}`, path: (i) => `${groupPath(i)}/entries/${str(i, "entry_id")}`, risk: "write", clubWide: true,
-      shape: DOCUMENT_GROUP_SHAPES.remove, preflight: { template: GROUP, check: PREFLIGHT.groupEntry }, reads: GROUP_READS, ...groupWrite, map: groupAnswer("same") },
+      shape: DOCUMENT_GROUP_SHAPES.remove, preflight: { template: GROUP, check: PREFLIGHT.groupEntry }, reads: GROUP_READS, ...groupWrite, map: groupAnswer("remove") },
     { op: "dissolve", method: "POST", template: `${GROUP}/dissolve`, path: (i) => `${groupPath(i)}/dissolve`, risk: "critical", clubWide: true,
-      shape: DOCUMENT_GROUP_SHAPES.dissolve, body: bodyOf(["reason"]), preflight: { template: GROUP, check: PREFLIGHT.group }, reads: GROUP_READS, ...groupWrite, map: groupAnswer("same") },
+      shape: DOCUMENT_GROUP_SHAPES.dissolve, body: bodyOf(["reason"]), preflight: { template: GROUP, check: PREFLIGHT.group }, reads: GROUP_READS, ...groupWrite, map: groupAnswer("dissolve") },
     { op: "approve", method: "POST", template: `${GROUP}/approve`, path: (i) => `${groupPath(i)}/approve`, risk: "critical", clubWide: true,
-      shape: DOCUMENT_GROUP_SHAPES.approve, body: bodyOf(["note"]), preflight: { template: GROUP, check: PREFLIGHT.group }, reads: GROUP_READS, ...groupWrite, map: groupAnswer("same") },
+      shape: DOCUMENT_GROUP_SHAPES.approve, body: bodyOf(["note"]), preflight: { template: GROUP, check: PREFLIGHT.group }, reads: GROUP_READS, ...groupWrite, map: groupAnswer("approve") },
     // The answer is the new group of reversals of exactly this group (§ 4.2).
     { op: "reverse", method: "POST", template: `${GROUP}/reverse`, path: (i) => `${groupPath(i)}/reverse`, risk: "critical", clubWide: true,
       shape: DOCUMENT_GROUP_SHAPES.reverse, body: bodyOf(["reason", "booking_date"]), preflight: { template: GROUP, check: PREFLIGHT.group }, reads: GROUP_READS, ...groupWrite, map: groupAnswer("reverse") },
     { op: "note", method: "POST", template: `${GROUP}/payment-date-correction`, path: (i) => `${groupPath(i)}/payment-date-correction`, risk: "critical", clubWide: true,
       shape: DOCUMENT_GROUP_SHAPES.note, check: (i, c) => paymentNotesCheck("cai.finance.47.document_group", "note", i, c),
       body: bodyOf(["kind", "payment_date", "reason", "receipt_file_id", "supersedes_group_correction_id"]),
-      preflight: { template: GROUP, check: PREFLIGHT.groupNote }, reads: GROUP_READS, ...groupWrite, map: groupAnswer("same") },
+      preflight: { template: GROUP, check: PREFLIGHT.groupNote }, reads: GROUP_READS, ...groupWrite, map: groupAnswer("note") },
   ] },
 };
 
@@ -1096,7 +1096,7 @@ const PAYMENT_DATE_PROBE_OUTPUT = z.object({
 }).strip();
 // Typed outputs of finance-payment-notes-cli v1 § 4.2: exactly the positive list, strict — a key
 // beyond it fails the schema, so no free text and no person id leaves the connector. The preview
-// carries ids, days, amounts, codes and the account name, never a reason or a note.
+// carries ids, days, amounts, codes and a label of the account, never its name, a reason or a note.
 const PAYMENT_HEAD = z.object({
   id: uuid, kind: enumCode, chain_no: z.number().int().min(1), payment_date: calendarDay.nullable(),
   supersedes_id: uuid.nullable(), group_correction_id: uuid.nullable(), created_at: timestamp,
@@ -1112,13 +1112,13 @@ const DOCUMENT_GROUP_VIEW = z.object({
   reversal_group_of: uuid.nullable(), group_correction_id: uuid.nullable(),
 }).strict();
 const ENTRY_FACTS = z.object({
-  entry_id: uuid, journal_number: z.number().int().nullable(), amount_cents: z.number().int().nullable(), booking_date: calendarDay.nullable(),
-  payment_date: calendarDay.nullable(), payment_date_origin: enumCode.nullable(),
-  head: z.object({ id: uuid.nullable(), kind: enumCode.nullable(), chain_no: z.number().int().nullable(), payment_date: calendarDay.nullable() }).strict().nullable(),
+  entry_id: uuid, journal_number: z.number().int().nullable(), amount_cents: z.number().int(), booking_date: calendarDay.nullable(),
+  payment_date: calendarDay.nullable(), payment_date_origin: enumCode.nullable(), payment_date_unconfirmed: z.boolean(),
+  head: z.object({ id: uuid, kind: enumCode.nullable(), chain_no: z.number().int(), payment_date: calendarDay.nullable() }).strict().nullable(),
   document_group_id: uuid.nullable(), locked: z.boolean(),
 }).strict();
 const GROUP_FACTS = z.object({
-  group_id: uuid, state: enumCode.nullable(), fixed: z.boolean(), money_account_id: uuid.nullable(), account_name: z.string().max(80).nullable(),
+  group_id: uuid, state: enumCode.nullable(), fixed: z.boolean(), money_account_id: uuid.nullable(), account_label: z.string().max(80),
   payment_date: calendarDay.nullable(), effective_payment_date: calendarDay.nullable(), payment_cents: z.number().int(),
   group_total_cents: z.number().int().nullable(), group_correction_id: uuid.nullable(), reversal_group_of: uuid.nullable(), members: z.array(ENTRY_FACTS).max(1000),
 }).strict();
@@ -1131,7 +1131,7 @@ function paymentNotesOutput(actionId: string, source: string, operations: readon
       kind: noteKindOut.nullable(), supersedes_id: uuid.nullable(), origin_becomes_entered: z.boolean(), never_deleted: z.boolean(),
     }).strict()
     : z.object({
-      type: z.literal("document_group_change"), group: GROUP_FACTS.nullable(), other_group: GROUP_FACTS.nullable(), account_name: z.string().max(80).nullable(),
+      type: z.literal("document_group_change"), group: GROUP_FACTS.nullable(), other_group: GROUP_FACTS.nullable(), account_label: z.string().max(80).nullable(),
       joining: z.array(ENTRY_FACTS).max(25), leaving: z.array(uuid).max(1000), new_payment_date: calendarDay.nullable(), kind: noteKindOut.nullable(),
       final: z.boolean(), fixes_open_members: z.boolean(), origin_becomes_entered: z.boolean(), never_deleted: z.boolean(),
     }).strict();
@@ -1142,7 +1142,7 @@ function paymentNotesOutput(actionId: string, source: string, operations: readon
         preview_id: uuid, confirmation_token: z.string().min(32).max(512), action_id: z.literal(actionId), operation: z.enum(operations),
         // The fixed "<area>: <operation>" of buildK14Preview, never a sentence of the service.
         subject: z.string().max(64), summary: z.enum(operations.map((operation) => `${source}: ${operation}`) as [string, ...string[]]), effects: z.array(z.union([base, change])).max(10),
-        safe_summary: z.string().min(1).max(1000), expires_at: isoTime,
+        safe_summary: z.string().min(1).max(1000), affected_count: count.optional(), expires_at: isoTime,
       }).strip(),
     }).strip(),
     read,
