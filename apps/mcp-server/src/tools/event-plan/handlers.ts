@@ -1190,7 +1190,18 @@ simple(scaffold, "preview", "POST", by("/events/", "event_id", "/page-scaffold/p
   },
 });
 // The event row may be locked while the preview is revoked (409 version_conflict, v1.1 § 3.4).
-simple(scaffold, "preview_revoke", "DELETE", (i) => `/events/${encodeURIComponent(string(i, "event_id"))}/page-scaffold/preview/${encodeURIComponent(string(i, "preview_id"))}`, { deleted_id: "preview_id", version_conflict: "scaffold_event_changed" });
+// Without preview_id every preview of the event ends (v2 § 11.5); the live skeleton stays.
+simple(scaffold, "preview_revoke", "DELETE", (i) => {
+  const previewId = optionalString(i, "preview_id");
+  const base = `/events/${encodeURIComponent(string(i, "event_id"))}/page-scaffold`;
+  return previewId ? `${base}/preview/${encodeURIComponent(previewId)}` : `${base}/previews`;
+}, {
+  version_conflict: "scaffold_event_changed",
+  response: (_value, i): JsonObject => {
+    const previewId = optionalString(i, "preview_id");
+    return previewId ? { deleted: true, id: previewId } : { deleted: true, previews_revoked: true };
+  },
+});
 
 simple("cai.plan.01.list", "list", "GET", by("/events/", "event_id", "/map-plans"));
 simple("cai.plan.02.show", "show", "GET", by("/events/map-plans/", "plan_id", "/map"));
