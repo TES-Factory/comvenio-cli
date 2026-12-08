@@ -37,13 +37,13 @@
       "pattern": { "values": ["none", "dots", "grid", "diagonal"], "default": "dots" },
       "showStats": { "type": "boolean", "default": true, "note": "Stats-Leiste (Mitglieder/Abteilungen/Jahre) im Hero" },
       "accentWord": { "type": "number", "default": 0, "note": "Index des accent-unterstrichenen Headline-Worts, -1 = keiner" },
-      "videoUrl": { "type": "string", "default": "", "note": "Hintergrund-Video-URL (mp4) fuer variant=video" },
-      "posterUrl": { "type": "string", "default": "", "note": "Poster/Fallback-Standbild fuer den Video-Hero" }
+      "videoUrl": { "type": "string", "default": "", "note": "Hintergrund-Video-URL (mp4) fuer variant=video; leer, Pfad ab / oder http(s)-Adresse ohne Benutzername und Kennwort, hoechstens 2048 Zeichen" },
+      "posterUrl": { "type": "string", "default": "", "note": "Poster/Fallback-Standbild fuer den Video-Hero; leer, Pfad ab / (etwa /bilder/titel.webp) oder http(s)-Adresse ohne Benutzername und Kennwort, hoechstens 2048 Zeichen" }
     },
     "sections": {
       "rhythm": { "values": ["tight", "normal", "airy"], "default": "airy", "note": "vertikales Padding der Template-Sektionen" },
       "container": { "values": ["narrow", "normal", "wide"], "default": "normal", "note": "Inhaltsbreite um die Widget-children (ca. 720/1100/1400px)" },
-      "styleCycle": { "type": "array<light|subtle|dark|gradient>", "default": ["light", "subtle", "dark", "light"], "note": "Hintergrund-Folge der Template-eigenen Sektionen" },
+      "styleCycle": { "type": "array<light|subtle|dark|gradient>", "default": ["light", "subtle", "dark", "light"], "note": "Hintergrund-Folge der Template-eigenen Sektionen; eine leere Liste gilt als Standardfolge" },
       "dividers": { "values": ["none", "line", "angle", "wave"], "default": "none" }
     },
     "decor": {
@@ -109,6 +109,8 @@
       "forbidden": [
         "über 32 KiB (UTF-8-Bytes)",
         "nicht geschlossene Klammern, Kommentare oder Zeichenketten",
+        "</ außerhalb von Kommentaren und Zeichenketten",
+        "At-Regel-Namen mit Escape-Zeichen (etwa @\\6b eyframes)",
         "globale At-Regeln: @keyframes, @font-face, @layer, @property, @counter-style, @font-palette-values, @font-feature-values, @page, @namespace, @charset, @import, @view-transition (auch mit Herstellerpräfix)",
         "url(",
         "@import",
@@ -126,7 +128,7 @@
     "styles": {
       "type": "StyleEntry[]",
       "max": 64,
-      "entry": { "id": "Muster ^[a-z0-9][a-z0-9-]{0,62}$", "label": "1–60 Zeichen", "class": "1–4 CSS-Klassen, jede in custom_css definiert", "fuer": "nicht leer, Teilmenge von heading|text|link" },
+      "entry": { "id": "Muster ^[a-z0-9][a-z0-9-]{0,62}$", "label": "1–60 Zeichen (Unicode-Zeichen, ein Emoji zählt eins)", "class": "1–4 CSS-Klassen, jede in custom_css definiert", "fuer": "nicht leer, Teilmenge von heading|text|link" },
       "note": "Stilkatalog (Lastenheft 17-designer-struktur D5, TD-10). Ein Slot nennt die Kennung (SlotEntry.style), die Klassen stehen nur hier. Katalogklassen stehen NICHT im Gerüst (TD-16). Öffentlich werden nur id und class ausgeliefert; cai.club.03.settings liefert die Einträge mit id, label, class und fuer, damit eine Vorschau mit vollständigem Design die Slot-Stile behält. Listen ersetzen den gespeicherten Wert (kein Deep-Merge von Listen)."
     },
     "area_templates": {

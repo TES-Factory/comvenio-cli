@@ -116,6 +116,9 @@ describe("design schema: scaffold mode and custom_css", () => {
     }
     expect(css.forbidden.join(" ")).toContain("@keyframes");
     expect(css.keyframes).toContain("Stufe 2");
+    // Review round 2, point 6: the syntax bans of the service are listed too.
+    expect(css.forbidden).toContain("</ außerhalb von Kommentaren und Zeichenketten");
+    expect(css.forbidden.some((entry: string) => entry.startsWith("At-Regel-Namen mit Escape-Zeichen"))).toBe(true);
     expect(JSON.stringify(design)).not.toMatch(/comvenio (club|homepage) /u);
   });
 });

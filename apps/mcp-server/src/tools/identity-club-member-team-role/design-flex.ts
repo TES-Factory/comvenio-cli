@@ -10,10 +10,27 @@ import type { JsonValue } from "@comvenio/connector-contracts";
  * also returned by cai.club.05.design and cai.club.03.settings.
  */
 
-const httpUrlOrEmpty = z.union([
-  z.string().url().max(2_048).regex(/^https?:\/\//iu, "nur http(s)-Adressen"),
-  z.literal(""),
-]);
+/**
+ * Media address for the Flex hero: empty, a same-site path ("/bilder/titel.webp";
+ * the web uses the value as src as it is) or an http(s) address without
+ * user name or password.
+ */
+export function isSafeMediaUrl(value: string): boolean {
+  if (value === "") return true;
+  // No whitespace, control characters or backslashes anywhere.
+  if (/[\s\u0000-\u001f\u007f\\]/u.test(value)) return false;
+  if (value.startsWith("/")) return !value.startsWith("//");
+  let url: URL;
+  try { url = new URL(value); } catch { return false; }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return false;
+  // user:pass@host: credentials never belong into a design.
+  if (url.username !== "" || url.password !== "") return false;
+  // The URL parser drops an empty user part ("https://@host"); the raw text must not carry one either.
+  const authority = value.slice(value.indexOf("//") + 2).split(/[/?#]/u)[0] ?? "";
+  return !authority.includes("@");
+}
+const mediaUrl = z.string().max(2_048)
+  .refine(isSafeMediaUrl, "leer, Pfad ab / oder http(s)-Adresse ohne Benutzername und Kennwort");
 const focus = z.object({
   x: z.number().min(0).max(100),
   y: z.number().min(0).max(100),
@@ -27,13 +44,14 @@ export const FLEX_HERO_FIELDS = {
   pattern: z.enum(["none", "dots", "grid", "diagonal"]).optional(),
   showStats: z.boolean().optional(),
   accentWord: z.number().int().min(-1).optional(),
-  videoUrl: httpUrlOrEmpty.optional(),
-  posterUrl: httpUrlOrEmpty.optional(),
+  videoUrl: mediaUrl.optional(),
+  posterUrl: mediaUrl.optional(),
 } as const;
 export const FLEX_SECTIONS_FIELDS = {
   rhythm: z.enum(["tight", "normal", "airy"]).optional(),
   container: z.enum(["narrow", "normal", "wide"]).optional(),
-  styleCycle: z.array(z.enum(["light", "subtle", "dark", "gradient"])).min(1).max(12).optional(),
+  // No length limit in the design schema; an empty list means the default sequence.
+  styleCycle: z.array(z.enum(["light", "subtle", "dark", "gradient"])).optional(),
   dividers: z.enum(["none", "line", "angle", "wave"]).optional(),
 } as const;
 export const FLEX_DECOR_FIELDS = {
@@ -48,6 +66,25 @@ export const FLEX_TYPE_FIELDS = {
 export const FLEX_MEDIA_FIELDS = {
   focus: focus.optional(),
   mobileFocus: focus.optional(),
+} as const;
+
+/** public_header fields (templates share them; contract 12-public-header). */
+export const PUBLIC_HEADER_FIELDS = {
+  layout: z.enum(["navigation", "brand-left"]).optional(),
+  surface: z.enum(["light", "dark", "brand"]).optional(),
+  density: z.enum(["compact", "comfortable"]).optional(),
+  sticky: z.boolean().optional(),
+} as const;
+export const publicHeader = z.object(PUBLIC_HEADER_FIELDS).strict();
+
+/**
+ * Older keys as the read contract knows them: club-service keeps font_pair
+ * and spacing as free strings, so the read accepts any trimmed name.
+ */
+const freeName = z.string().trim().max(80);
+export const LEGACY_READ_FIELDS = {
+  font_pair: freeName.optional(),
+  spacing: freeName.optional(),
 } as const;
 
 const NESTED = {
@@ -86,29 +123,43 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-/**
- * The Flex keys of a stored custom_template_config whose values match the
- * write contract. A stored value outside it (a legacy string for scaffold, an
- * unknown hero variant) is left out instead of failing the whole read; for
- * scaffold this is the read rule of §1: only boolean true switches it on.
- */
-export function pickFlexConfig(stored: Record<string, unknown>): Record<string, JsonValue> {
-  const result: Record<string, JsonValue> = {};
-  for (const [key, schema] of Object.entries(FLAT)) {
+function pickFields(
+  stored: Record<string, unknown>,
+  fields: Record<string, z.ZodType>,
+  result: Record<string, JsonValue>,
+): void {
+  for (const [key, schema] of Object.entries(fields)) {
     if (stored[key] === undefined) continue;
     const parsed = schema.safeParse(stored[key]);
     if (parsed.success && parsed.data !== undefined) result[key] = parsed.data as JsonValue;
   }
+}
+
+/**
+ * The keys of a stored custom_template_config whose values match the read
+ * contract, checked one by one. A stored value outside it (font_pair null, a
+ * legacy string for scaffold, an unknown hero variant) is left out instead of
+ * failing the whole answer; for scaffold this is the read rule of §1: only
+ * boolean true switches it on. A stored object keeps its place even when
+ * empty or when all its values were left out (hero: {} stays {}).
+ */
+export function pickTemplateConfig(stored: Record<string, unknown>): Record<string, JsonValue> {
+  const result: Record<string, JsonValue> = {};
+  pickFields(stored, LEGACY_READ_FIELDS, result);
+  if (stored.public_header === null) {
+    result.public_header = null;
+  } else if (isRecord(stored.public_header)) {
+    const header: Record<string, JsonValue> = {};
+    pickFields(stored.public_header, PUBLIC_HEADER_FIELDS, header);
+    result.public_header = header;
+  }
+  pickFields(stored, FLAT, result);
   for (const [key, fields] of Object.entries(NESTED)) {
     const nested = stored[key];
     if (!isRecord(nested)) continue;
     const picked: Record<string, JsonValue> = {};
-    for (const [field, schema] of Object.entries(fields)) {
-      if (nested[field] === undefined) continue;
-      const parsed = (schema as z.ZodType).safeParse(nested[field]);
-      if (parsed.success && parsed.data !== undefined) picked[field] = parsed.data as JsonValue;
-    }
-    if (Object.keys(picked).length > 0) result[key] = picked;
+    pickFields(nested, fields as Record<string, z.ZodType>, picked);
+    result[key] = picked;
   }
   return result;
 }
@@ -120,7 +171,11 @@ export function pickFlexConfig(stored: Record<string, unknown>): Record<string, 
  */
 export const styleEntry = z.object({
   id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/u),
-  label: z.string().min(1).max(60),
+  // Counted in Unicode code points like the club-service (an emoji is one character).
+  label: z.string().refine((value) => {
+    const length = [...value].length;
+    return length >= 1 && length <= 60;
+  }, "label: 1–60 Zeichen"),
   class: z.string().trim().min(1).max(400),
   fuer: z.array(z.enum(["heading", "text", "link"])).min(1),
 }).strict();

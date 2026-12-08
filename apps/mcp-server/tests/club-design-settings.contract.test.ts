@@ -3,6 +3,9 @@ import { describe, expect, test } from "bun:test";
 import { redactClubSettings } from "../src/tools/identity-club-member-team-role/privacy.ts";
 import { K7_ACTION_SCHEMAS } from "../src/tools/identity-club-member-team-role/schemas.ts";
 import { createK7ToolSets } from "../src/tools/identity-club-member-team-role/tool-sets.ts";
+import { K7_ACTION_DEFINITIONS } from "../src/tools/identity-club-member-team-role/definitions.ts";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 const clubId = "11111111-1111-4111-8111-111111111111";
 
@@ -178,10 +181,10 @@ describe("scaffold mode and Flex vocabulary (homepage-geruest-modus v1)", () => 
   const styles = [{ id: "titel-gross", label: "Titel groß", class: "cv-titel", fuer: ["heading"] }];
 
   /** A club-service stand-in: PUT merges design_settings shallowly, GET returns the stored settings. */
-  function fakeClubService() {
+  function fakeClubService(initialDesign: Record<string, unknown> = {}) {
     const stored: Record<string, any> = {
       organization_type: "sports_club",
-      design_settings: { homepage_template: "flex", styles, area_templates: [{ id: "intern" }] },
+      design_settings: { homepage_template: "flex", styles, area_templates: [{ id: "intern" }], ...initialDesign },
     };
     const sent: Array<{ method: string; path: string; body: unknown }> = [];
     const client = {
@@ -285,5 +288,89 @@ describe("scaffold mode and Flex vocabulary (homepage-geruest-modus v1)", () => 
     // Multi-byte characters count in bytes: 11 000 × "ä" are 22 000 bytes, 17 000 are 34 000.
     expect(schema.safeParse({ club_id: clubId, design_settings: { custom_css: `/*${"ä".repeat(11_000)}*/` } }).success).toBe(true);
     expect(schema.safeParse({ club_id: clubId, design_settings: { custom_css: `/*${"ä".repeat(17_000)}*/` } }).success).toBe(false);
+  });
+
+  // Second round (review of the first build): points 1–7.
+  describe("review round 2", () => {
+    test("1: a bad legacy value (font_pair null) is dropped one by one; scaffold stays, answer and read", async () => {
+      const { run } = fakeClubService({
+        custom_template_config: { font_pair: null, spacing: 7, public_header: { layout: "sideways", sticky: false } },
+      });
+      const answer = await run("cai.club.05.design", { design_settings: { custom_template_config: { scaffold: true } } });
+      // The service merges shallowly: the stored object is replaced by the written one.
+      expect(answer.design_settings.custom_template_config).toEqual({ scaffold: true });
+
+      const legacy = fakeClubService({
+        custom_template_config: {
+          font_pair: null, spacing: 7, scaffold: true, public_header: { layout: "sideways", sticky: false },
+        },
+      });
+      const read = await legacy.run("cai.club.03.settings", {});
+      expect(read.design_settings.custom_template_config).toEqual({ scaffold: true, public_header: { sticky: false } });
+      const written = await legacy.run("cai.club.05.design", { design_settings: { primary_color: "#112233" } });
+      expect(written.design_settings.custom_template_config).toEqual({ scaffold: true, public_header: { sticky: false } });
+    });
+
+    test("2: video and poster addresses with user name or password are refused on write and dropped on read", () => {
+      const schema = K7_ACTION_SCHEMAS["cai.club.05.design"].input;
+      const hero = (h: Record<string, unknown>) =>
+        schema.safeParse({ club_id: clubId, design_settings: { custom_template_config: { hero: h } } }).success;
+      expect(hero({ videoUrl: "https://user:pass@cdn.example.org/clip.mp4" })).toBe(false);
+      expect(hero({ posterUrl: "https://user@cdn.example.org/p.webp" })).toBe(false);
+      expect(hero({ posterUrl: "https://@cdn.example.org/p.webp" })).toBe(false);
+      expect(hero({ posterUrl: "https://cdn.example.org/p.webp?mail=a@b.de" })).toBe(true);
+      const redacted = redactClubSettings({
+        design_settings: { custom_template_config: { hero: {
+          videoUrl: "https://user:pass@cdn.example.org/clip.mp4", posterUrl: "https://cdn.example.org/p.webp",
+        } } },
+      }) as Record<string, any>;
+      const parsed = K7_ACTION_SCHEMAS["cai.club.03.settings"].output.parse(redacted) as Record<string, any>;
+      expect(parsed.design_settings.custom_template_config.hero).toEqual({ posterUrl: "https://cdn.example.org/p.webp" });
+    });
+
+    test("3: styleCycle has no length limit beyond the design schema; same-site paths are accepted", () => {
+      const schema = K7_ACTION_SCHEMAS["cai.club.05.design"].input;
+      const config = (c: Record<string, unknown>) =>
+        schema.safeParse({ club_id: clubId, design_settings: { custom_template_config: c } }).success;
+      expect(config({ sections: { styleCycle: Array(20).fill("light") } })).toBe(true);
+      expect(config({ sections: { styleCycle: [] } })).toBe(true);
+      expect(config({ hero: { posterUrl: "/bilder/titel.webp", videoUrl: "/videos/clip.mp4" } })).toBe(true);
+      expect(config({ hero: { posterUrl: "//evil.example.org/p.webp" } })).toBe(false);
+      expect(config({ hero: { posterUrl: "javascript:alert(1)" } })).toBe(false);
+      expect(config({ hero: { posterUrl: "/bilder/a b.webp" } })).toBe(false);
+      expect(config({ hero: { posterUrl: "/bilder\\titel.webp" } })).toBe(false);
+    });
+
+    test("4: a style label is counted in code points; 60 emoji pass, 61 do not, in answer and read", async () => {
+      const at60 = { id: "emoji-60", label: "🎉".repeat(60), class: "cv-a", fuer: ["text"] };
+      const at61 = { id: "emoji-61", label: "🎉".repeat(61), class: "cv-b", fuer: ["text"] };
+      const { run } = fakeClubService({ styles: [at60, at61] });
+      const answer = await run("cai.club.05.design", { design_settings: { primary_color: "#112233" } });
+      expect(answer.design_settings.styles).toEqual([at60]);
+      const read = await run("cai.club.03.settings", {});
+      expect(read.design_settings.styles).toEqual([at60]);
+    });
+
+    test("5: an explicitly stored empty object comes back as {}", async () => {
+      const { run } = fakeClubService();
+      const answer = await run("cai.club.05.design", {
+        design_settings: { custom_template_config: { hero: {}, sections: {}, public_header: {} } },
+      });
+      expect(answer.design_settings.custom_template_config).toEqual({ hero: {}, sections: {}, public_header: {} });
+      const read = await run("cai.club.03.settings", {});
+      expect(read.design_settings.custom_template_config).toEqual({ hero: {}, sections: {}, public_header: {} });
+    });
+
+    test("7: the docs name admin.write for the design and club.write for preview and publish, as the actions do", () => {
+      expect(K7_ACTION_DEFINITIONS["cai.club.05.design"].required_scopes).toEqual(["admin.write"]);
+      const root = join(import.meta.dir, "..", "..", "..", "docs");
+      const de = readFileSync(join(root, "homepage.md"), "utf8");
+      const en = readFileSync(join(root, "en", "homepage.md"), "utf8");
+      expect(de).toContain("**Design ändern** (`cai.club.05.design`): Scope `admin.write`.");
+      expect(de).toMatch(/Seite vorschauen und veröffentlichen\*\* \(`cai\.homepage\.01\.preview`,[\s\S]*?\): Scope `club\.write`\./u);
+      expect(en).toContain("**Changing the design** (`cai.club.05.design`): scope `admin.write`.");
+      expect(en).toMatch(/Previewing and publishing the page\*\* \(`cai\.homepage\.01\.preview`,[\s\S]*?\): scope `club\.write`\./u);
+      expect(de).not.toMatch(/cai\.club\.05\.design`,\s*`cai\.homepage\.02\.apply`\) brauchen/u);
+    });
   });
 });

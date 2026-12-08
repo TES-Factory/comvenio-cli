@@ -29,12 +29,17 @@ comvenio whoami --json
 Der Verein kommt aus dem angemeldeten Kontext — er wird nicht über die
 Eingabe gesetzt, das CLI lehnt eine mitgegebene Vereinskennung ab.
 
-Design- und Veröffentlichungsschritte (`cai.club.05.design`,
-`cai.homepage.02.apply`) brauchen das Recht, Vereinseinstellungen zu
-verwalten (Scope `club.write`). Fehlt es, meldet Comvenio
-`PERMISSION_DENIED` — das Recht vergibt ein Administrator des Vereins. Fehlt
-der Anmeldung der nötige Scope, meldet Comvenio `SCOPE_REQUIRED` mit dem
-passenden `comvenio login --scopes …`-Befehl.
+Beide Wege brauchen im Verein das Recht, Vereinseinstellungen zu verwalten;
+sie unterscheiden sich im Scope der Anmeldung:
+
+- **Design ändern** (`cai.club.05.design`): Scope `admin.write`.
+- **Seite vorschauen und veröffentlichen** (`cai.homepage.01.preview`,
+  `cai.homepage.02.apply`, `cai.homepage.04.screenshot`,
+  `cai.homepage.05.convert`): Scope `club.write`.
+
+Fehlt das Recht, meldet Comvenio `PERMISSION_DENIED` — das Recht vergibt ein
+Administrator des Vereins. Fehlt der Anmeldung der nötige Scope, meldet
+Comvenio `SCOPE_REQUIRED` mit dem passenden `comvenio login --scopes …`-Befehl.
 
 ## Abläufe
 

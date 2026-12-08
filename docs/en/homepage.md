@@ -28,11 +28,17 @@ comvenio whoami --json
 The club comes from the signed-in context — it is not set through the
 input, the CLI rejects a supplied club id.
 
-Design and publishing steps (`cai.club.05.design`, `cai.homepage.02.apply`)
-need the permission to manage club settings (scope `club.write`). Without
-it, Comvenio reports `PERMISSION_DENIED` — an administrator of the club
-grants that permission. If the sign-in is missing the required scope,
-Comvenio reports `SCOPE_REQUIRED` with the matching
+Both paths need the club permission to manage club settings; they differ
+in the scope of the sign-in:
+
+- **Changing the design** (`cai.club.05.design`): scope `admin.write`.
+- **Previewing and publishing the page** (`cai.homepage.01.preview`,
+  `cai.homepage.02.apply`, `cai.homepage.04.screenshot`,
+  `cai.homepage.05.convert`): scope `club.write`.
+
+Without the permission, Comvenio reports `PERMISSION_DENIED` — an
+administrator of the club grants that permission. If the sign-in is missing
+the required scope, Comvenio reports `SCOPE_REQUIRED` with the matching
 `comvenio login --scopes …` command.
 
 ## Workflows
