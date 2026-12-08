@@ -248,6 +248,41 @@ describe("handlers", () => {
     expect(result.scaffold.mode).toBe("scaffold");
   });
 
+  test("header, fonts and motion_css (v2 § 0): sent only when named, emptied with null or an empty text", async () => {
+    const header = { html: '<header><a data-nav-link="verein"></a><nav data-slot="nav"></nav></header>', slots: { nav: { kind: "nav", config: {} } } };
+    const fonts = { heading: { family: "Young Serif", source: "plattform" }, body: { family: "Vereinsschrift", source: "verein", font_id: file } };
+    const answer = { ...ownEvent, [`PUT ${SCAFFOLD}`]: { ...stored, header, fonts, motion_css: ".x{}" } };
+    const base = { operation: "set", event_id: event, mode: "studio", html: HTML, slots: SLOTS, expected_etag: `${row}:4` };
+    const full = await run({ ...base, header, fonts, motion_css: ".x{}" }, answer);
+    expect(full.requests.at(-1).body).toMatchObject({ header, fonts, motion_css: ".x{}" });
+    expect(full.result.scaffold).toMatchObject({ header: { html: header.html, slots: [{ name: "nav", kind: "nav", config: {} }] }, fonts, motion_css: ".x{}" });
+    // The answer of show goes back unchanged.
+    const again = await run({ ...base, header: full.result.scaffold.header }, answer);
+    expect(again.requests.at(-1).body.header).toEqual(header);
+    const emptied = await run({ ...base, header: null, fonts: null, motion_css: "" }, answer);
+    expect(emptied.requests.at(-1).body).toMatchObject({ header: null, fonts: null, motion_css: "" });
+    const without = await run(base, answer);
+    for (const name of ["header", "fonts", "motion_css"]) expect(without.requests.at(-1).body).not.toHaveProperty(name);
+  });
+
+  test("a service without the v2 fields still reads", async () => {
+    const { result } = await run({ operation: "show", event_id: event }, { ...ownEvent, [`GET ${SCAFFOLD}`]: stored });
+    expect(result.scaffold).toMatchObject({ header: null, fonts: null, motion_css: "" });
+  });
+
+  test("the header takes only its own slot kinds and limits", () => {
+    const base = { operation: "set", event_id: event, mode: "studio", html: HTML, slots: SLOTS, create: true };
+    const header = (slots: unknown, html = "<header></header>") => parse({ ...base, header: { html, slots } }).success;
+    expect(header({ nav: { kind: "nav" }, titel: { kind: "heading", config: { text: "x" } } })).toBe(true);
+    expect(header({ p: { kind: "event.programm" } })).toBe(false);
+    expect(header({ b: { kind: "image", config: { file_id: file } } })).toBe(false);
+    expect(header({}, "x".repeat(16 * 1024 + 1))).toBe(false);
+    expect(header(Object.fromEntries(Array.from({ length: 21 }, (_, n) => [`s${n}`, { kind: "text" }])))).toBe(false);
+    expect(parse({ ...base, motion_css: "x".repeat(8 * 1024 + 1) }).success).toBe(false);
+    expect(parse({ ...base, fonts: { heading: { family: "X", source: "verein" } } }).success).toBe(false);
+    expect(parse({ ...base, fonts: { accent: { family: "Inter", source: "plattform" } } }).success).toBe(false);
+  });
+
   test("set with create: true sends If-None-Match: * and no If-Match", async () => {
     const { requests } = await run({ operation: "set", event_id: event, mode: "studio", html: HTML, slots: SLOTS, create: true }, { ...ownEvent, [`PUT ${SCAFFOLD}`]: stored });
     expect(requests.at(-1).create_only).toBe(true);

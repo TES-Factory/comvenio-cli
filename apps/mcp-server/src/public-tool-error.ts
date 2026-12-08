@@ -110,6 +110,8 @@ const COLON_DETAIL_FORMS: ReadonlyMap<string, { texts: ReadonlySet<string>; tabs
   ["scaffold_invalid", {
     texts: new Set([
       "html", "format", "slot_name", "slot_kind", "slot_config", "slot_style", "link_scheme", "image_source", "R1", "R2", "R3", "R5",
+      // Unknown family in `fonts` (event-seite-geruest v2 § 2).
+      "font",
       // Data anchors, R7 and R8 (homepage-datenanker v1 §A.5): the class names the rule, never a value.
       "data_source_unknown", "data_filter_unknown", "data_filter_invalid", "data_repeat_missing", "data_repeat_extra",
       "data_marker_value", "data_outside_anchor", "data_placement", "data_field_unknown", "data_field_role",

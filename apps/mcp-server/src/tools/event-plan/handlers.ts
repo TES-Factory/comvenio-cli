@@ -1110,14 +1110,19 @@ const SCAFFOLD_WARNING_KEYS = ["klasse", "regel", "schwere", "zeile", "slot", "t
 function scaffoldView(value: JsonValue, etag: string | null): JsonObject {
   const row = asObject(value);
   const warnings = Array.isArray(row.warnings) ? row.warnings : [];
+  const header = asObject(row.header ?? null);
+  const fonts = asObject(row.fonts ?? null);
   return {
     scaffold: {
       event_id: row.event_id ?? null,
       mode: row.mode ?? null,
       html: typeof row.html === "string" ? row.html : "",
       css: typeof row.css === "string" ? row.css : "",
-      // As a list with the names: the form set and preview take back unchanged.
-      slots: Object.entries(asObject(row.slots ?? null)).map(([name, entry]) => ({ name, ...asObject(entry) })),
+      slots: slotList(row.slots),
+      // v2 § 0; a service that does not know the fields yet leaves them out.
+      header: typeof header.html === "string" ? { html: header.html, slots: slotList(header.slots) } : null,
+      fonts: Object.keys(fonts).length > 0 ? fonts : null,
+      motion_css: typeof row.motion_css === "string" ? row.motion_css : "",
       rules_version: row.rules_version ?? null,
       updated_at: row.updated_at ?? null,
     },
@@ -1138,10 +1143,24 @@ function slotObject(value: JsonValue | undefined): JsonObject {
     return [String(name), slot];
   }));
 }
+/** As a list with the names: the form set and preview take back unchanged. */
+function slotList(value: JsonValue | undefined): JsonObject[] {
+  return Object.entries(asObject(value ?? null)).map(([name, entry]) => ({ name, ...asObject(entry) }));
+}
+/** Only the fields the caller named: the service keeps the others (v2 § 0). */
+function scaffoldExtras(i: JsonObject): JsonObject {
+  const header = i.header === undefined || i.header === null ? i.header : asObject(i.header);
+  return {
+    ...(header === undefined ? {} : { header: header === null ? null : { html: string(header, "html"), slots: slotObject(header.slots) } }),
+    ...(i.fonts === undefined ? {} : { fonts: i.fonts }),
+    ...(typeof i.motion_css === "string" ? { motion_css: i.motion_css } : {}),
+  };
+}
 const scaffoldBody = (i: JsonObject): JsonObject => ({
   html: string(i, "html"),
   css: typeof i.css === "string" ? i.css : "",
   slots: slotObject(i.slots),
+  ...scaffoldExtras(i),
 });
 const expectedEtag = (i: JsonObject) => {
   const etag = optionalString(i, "expected_etag");
