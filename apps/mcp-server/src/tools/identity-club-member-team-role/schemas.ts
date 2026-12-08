@@ -16,8 +16,10 @@ import {
 import {
   FLEX_TEMPLATE_CONFIG_FIELDS,
   MAX_CUSTOM_CSS_BYTES,
+  LEGACY_READ_FIELDS,
   MAX_STYLES,
   customCssWithinLimit,
+  publicHeader,
   styleEntry,
 } from "./design-flex.ts";
 import type { K7ActionId, K7ActionSchemaContract } from "./types.ts";
@@ -214,12 +216,6 @@ const clubProfilePatch = z.object(clubProfileFields).strict()
   .refine((value) => Object.keys(value).length > 0, "Mindestens ein Profilfeld ist erforderlich.");
 const clubOutput = z.object({ id: uuid, ...clubProfileFields }).strip();
 
-const publicHeader = z.object({
-  layout: z.enum(["navigation", "brand-left"]).optional(),
-  surface: z.enum(["light", "dark", "brand"]).optional(),
-  density: z.enum(["compact", "comfortable"]).optional(),
-  sticky: z.boolean().optional(),
-}).strict();
 // Font roles of the design contract (homepage-generator 18): generic families
 // for source "system", the families of the five font pairs for "plattform",
 // anything else is a club font file referenced by font_id ("verein").
@@ -404,8 +400,7 @@ const designSettingsRead = designSettings.extend({
   // Stored CSS from before the 32 KiB limit stays readable.
   custom_css: z.string().max(50_000).nullable().optional(),
   custom_template_config: z.object({
-    font_pair: freeName.optional(),
-    spacing: freeName.optional(),
+    ...LEGACY_READ_FIELDS,
     public_header: publicHeader.nullable().optional(),
     ...FLEX_TEMPLATE_CONFIG_FIELDS,
   }).strict().nullable().optional(),

@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import type { JsonValue, RequestContext } from "@comvenio/connector-contracts";
 
-import { pickFlexConfig, pickStyles } from "./design-flex.ts";
+import { pickStyles, pickTemplateConfig } from "./design-flex.ts";
 
 const rawObject = z.object({}).passthrough();
 const rawArray = z.array(rawObject);
@@ -266,13 +266,8 @@ export function redactClubSettings(value: unknown): JsonValue {
     if (custom === null) {
       safeDesign.custom_template_config = null;
     } else if (custom && typeof custom === "object" && !Array.isArray(custom)) {
-      const customRecord = custom as Record<string, unknown>;
-      const safeCustom = pick(customRecord, ["font_pair", "spacing"]);
-      const header = pickNested(customRecord, "public_header", ["layout", "surface", "density", "sticky"]);
-      if (header !== undefined) safeCustom.public_header = header;
-      // scaffold, landing and the Flex vocabulary, only values within the write contract.
-      Object.assign(safeCustom, pickFlexConfig(customRecord));
-      safeDesign.custom_template_config = safeCustom;
+      // Every key checked one by one: a bad stored value is left out, the answer stays readable.
+      safeDesign.custom_template_config = pickTemplateConfig(custom as Record<string, unknown>);
     }
     const styles = pickStyles(designRecord.styles);
     if (styles !== undefined) safeDesign.styles = styles;
