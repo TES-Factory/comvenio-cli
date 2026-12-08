@@ -321,6 +321,29 @@ const WRITE_RESULT_NOT_STORED = "write_result_not_stored";
 const WRITE_STEP_PARTIAL = "write_step_partial";
 
 /**
+ * Results kept for a repeat with the same idempotency key, without what must leave only once.
+ * The preview of the free event page answers its link with the one-time token in the fragment
+ * (event-seite-geruest v1 § 6, § 8): the store keeps the preview id and the expiry, never the
+ * link, so a repeat names the preview to revoke instead of handing out the token again.
+ */
+const STORED_RESULT: Readonly<Record<string, (result: JsonValue) => JsonValue>> = {
+  "cai.event.35.page_scaffold:preview": (result) => {
+    const answer = result !== null && typeof result === "object" && !Array.isArray(result) ? result : {};
+    return {
+      preview_id: answer.preview_id ?? null,
+      expires_at: answer.expires_at ?? null,
+      url: null,
+      hint: "Diese Vorschau wurde mit demselben Idempotenzschlüssel schon angelegt; ihr Link wird nur einmal ausgegeben. Mit preview_revoke und der preview_id widerrufen und eine neue Vorschau anlegen.",
+    };
+  },
+};
+
+export function storedWriteResult(actionId: string, operation: string, result: JsonValue): JsonValue {
+  const keep = STORED_RESULT[`${actionId}:${operation}`];
+  return keep ? keep(result) : result;
+}
+
+/**
  * True when the service answered the write with a definite refusal (4xx and the like): nothing
  * was written, so the key may be freed. A timeout or an unavailable service is no answer.
  */
@@ -478,7 +501,7 @@ class DomainWriteCoordinator {
         key,
         payloadHash,
         ownerToken,
-        result,
+        storedWriteResult(call.action_id, call.operation, result),
         this.#ttlMs,
       );
     } catch {
@@ -1257,7 +1280,16 @@ function highestRisk(operations: DomainOperation[]): ActionRisk {
  * catalog, never in the provider submissions, never registered on a production connector.
  * The backend route is closed on production as well (auth-service /dev/personas).
  */
-export const DEVELOPMENT_ONLY_ACTION_IDS: ReadonlySet<string> = new Set(["cai.persona.01.create", "cai.persona.02.list", "cai.persona.03.delete", "cai.persona.04.found_club"]);
+/**
+ * Actions released only on DEV until their services run on PROD: the free event page needs
+ * event-service and web-page with contract event-seite-geruest v1 on the environment (§ 9.5).
+ * An entry leaves this list with the PROD release, which Tom decides.
+ */
+export const DEVELOPMENT_RELEASED_ACTION_IDS: ReadonlySet<string> = new Set(["cai.event.35.page_scaffold"]);
+export const DEVELOPMENT_ONLY_ACTION_IDS: ReadonlySet<string> = new Set([
+  "cai.persona.01.create", "cai.persona.02.list", "cai.persona.03.delete", "cai.persona.04.found_club",
+  ...DEVELOPMENT_RELEASED_ACTION_IDS,
+]);
 
 export function availableIn(actionId: string, environment: OAuthEnvironment): boolean {
   return environment !== "production" || !DEVELOPMENT_ONLY_ACTION_IDS.has(actionId);

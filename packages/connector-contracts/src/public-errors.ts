@@ -97,6 +97,15 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
   // finance-service 503 recording_clock_behind, read as CONFLICT by the client (steuerprofil v2.9
   // § 6, § 7): the service wrote nothing, its clock lay before or on a recording the step builds
   // on; the same call can be sent again later.
+  // event-service page skeleton (event-seite-geruest v1 § 2.2, § 8, § 9.5): 503 read as CONFLICT
+  // by the client, the service refused before it wrote anything.
+  scaffold_writes_disabled: { code: "CONFLICT", de: "Es wurde nichts geschrieben. Das Gestalten freier Eventseiten ist zurzeit gesperrt; die Seite zeigt weiter ihren bisherigen Stand.", en: "Nothing was written. Designing free event pages is locked at the moment; the page keeps showing its current state." },
+  design_check_unavailable: { code: "CONFLICT", de: "Es wurde nichts geschrieben. Die Prüfung des Gerüsts war nicht erreichbar; bitte in einigen Minuten erneut senden.", en: "Nothing was written. The skeleton check could not be reached; send it again in a few minutes." },
+  // 409 version_conflict of the page skeleton, renamed by the handler: another state than the
+  // caller read (or one exists already when create: true was sent).
+  scaffold_version_conflict: { code: "CONFLICT", de: "Das Gerüst wurde inzwischen geändert oder besteht schon. Mit show neu lesen und den neuen etag als expected_etag mitgeben.", en: "The skeleton changed in the meantime or exists already. Read it again with show and pass the new etag as expected_etag." },
+  // The event row changed or was locked during a preview or its revocation (v1.1 § 3.4).
+  scaffold_event_changed: { code: "CONFLICT", de: "Das Event wurde während der Anfrage geändert. Bitte den Schritt erneut senden.", en: "The event changed during the request. Send the step again." },
   recording_clock_behind: { code: "CONFLICT", de: "Es wurde nichts geschrieben. Bitte den Vorgang in einigen Minuten erneut starten.", en: "Nothing was written. Start the step again in a few minutes." },
   // Tax profile set stopped before its PUT (steuerprofil v1 § 7, review 1edc32a6, finding 3).
   tax_profile_read_failed: { code: "CONFLICT", de: "Es wurde nichts geschrieben.", en: "Nothing was written." },

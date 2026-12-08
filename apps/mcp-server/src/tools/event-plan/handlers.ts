@@ -4,7 +4,7 @@ import { createConnectorError, isConnectorError, type JsonValue, type RequestCon
 import { publicExternalSyncConfig, publicExternalSyncResult } from "../../run-reports.ts";
 import { privateCalendarEvent, privateCalendarEvents, redactEventPlanValue } from "./privacy.ts";
 import { rangeQuery, type LocalDateRange } from "./calendar.ts";
-import { HELD_REASONS, MEAL_OPTION_READ_FIELDS, MEAL_READ_FIELDS, UNRESOLVED_REASONS } from "./schemas.ts";
+import { HELD_REASONS, MEAL_OPTION_READ_FIELDS, MEAL_READ_FIELDS, SCAFFOLD_MAX_WARNINGS, UNRESOLVED_REASONS } from "./schemas.ts";
 import { EVENT_CLUB_PREFLIGHT, K8_ACTION_DEFINITIONS } from "./definitions.ts";
 import type { K8ActionId } from "./types.ts";
 
@@ -31,6 +31,13 @@ interface RouteSpec {
   create_only?: (input: JsonObject) => boolean;
   /** Wraps the answer as { [key]: answer, version: ETag } so a later write can send it back. */
   versioned?: string;
+  /**
+   * The reason a 409 version_conflict of this route reaches the caller with: the bare code is the
+   * tournament series' reviewed form and would name a series (public-tool-error V2_SENTENCES).
+   */
+  version_conflict?: string;
+  /** Builds the answer from the body and the ETag itself (the page skeleton, its own fields). */
+  with_etag?: (value: JsonValue, etag: string | null) => JsonValue;
   /** The answer is a CSV file, not JSON: returned as text without the UTF-8 BOM. */
   csv?: { filename: string | ((input: JsonObject) => string); html?: (input: JsonObject) => boolean };
   /**
@@ -996,6 +1003,99 @@ simple(festival, "template_apply", "POST", by("/events/", "event_id", "/festival
   },
 });
 
+// Free event page (contract event-seite-geruest v1 § 8, v1.1).
+const scaffold = "cai.event.35.page_scaffold" as const;
+const SCAFFOLD_WARNING_KEYS = ["klasse", "regel", "schwere", "zeile", "slot", "text"] as const;
+/**
+ * The skeleton as the caller may edit it, field by field: the slot names and texts are the
+ * club's own content, so the generic privacy filter (it strips keys such as "token") must not
+ * touch them, and nothing beyond the read model goes out.
+ */
+function scaffoldView(value: JsonValue, etag: string | null): JsonObject {
+  const row = asObject(value);
+  const warnings = Array.isArray(row.warnings) ? row.warnings : [];
+  return {
+    scaffold: {
+      event_id: row.event_id ?? null,
+      mode: row.mode ?? null,
+      html: typeof row.html === "string" ? row.html : "",
+      css: typeof row.css === "string" ? row.css : "",
+      // As a list with the names: the form set and preview take back unchanged.
+      slots: Object.entries(asObject(row.slots ?? null)).map(([name, entry]) => ({ name, ...asObject(entry) })),
+      rules_version: row.rules_version ?? null,
+      updated_at: row.updated_at ?? null,
+    },
+    warnings: warnings.slice(0, SCAFFOLD_MAX_WARNINGS).map((entry) => {
+      const item = asObject(entry);
+      return Object.fromEntries(SCAFFOLD_WARNING_KEYS.filter((name) => item[name] !== undefined && item[name] !== null).map((name) => [name, item[name]!]));
+    }),
+    warnings_total: warnings.length,
+    // The value set, mode and delete take back as expected_etag (§ 8).
+    etag: plainVersion(etag),
+  };
+}
+/** The slots as the service stores them: show's list ({ name, kind, config }) becomes { name: { kind, config } }. */
+function slotObject(value: JsonValue | undefined): JsonObject {
+  if (!Array.isArray(value)) return asObject(value ?? null);
+  return Object.fromEntries(value.map((entry) => {
+    const { name, ...slot } = asObject(entry);
+    return [String(name), slot];
+  }));
+}
+const scaffoldBody = (i: JsonObject): JsonObject => ({
+  html: string(i, "html"),
+  css: typeof i.css === "string" ? i.css : "",
+  slots: slotObject(i.slots),
+});
+const expectedEtag = (i: JsonObject) => {
+  const etag = optionalString(i, "expected_etag");
+  return etag ? quotedVersion(etag) : undefined;
+};
+// show is a read: the event-service guards only writes by X-Expected-Club-Id, so the event read
+// must succeed and name the selected club; no guard may stand in for it.
+const eventOfClubForRead = (input: JsonObject, client: ComvenioApiClient, context: RequestContext) => eventOfClub(input, client, context, false);
+simple(scaffold, "show", "GET", by("/events/", "event_id", "/page-scaffold"), { prepare: eventOfClubForRead, with_etag: scaffoldView });
+simple(scaffold, "set", "PUT", by("/events/", "event_id", "/page-scaffold"), {
+  body: (i) => ({ mode: string(i, "mode"), ...scaffoldBody(i) }),
+  if_match: expectedEtag,
+  create_only: (i) => i.create === true,
+  version_conflict: "scaffold_version_conflict",
+  with_etag: scaffoldView,
+});
+simple(scaffold, "mode", "PATCH", by("/events/", "event_id", "/page-scaffold/mode"), {
+  body: (i) => ({ mode: string(i, "mode") }),
+  if_match: expectedEtag,
+  version_conflict: "scaffold_version_conflict",
+  with_etag: scaffoldView,
+});
+// A soft delete: the row stays empty in mode studio and every preview is revoked (v1.1 § 3.2).
+simple(scaffold, "delete", "DELETE", by("/events/", "event_id", "/page-scaffold"), {
+  if_match: expectedEtag,
+  version_conflict: "scaffold_version_conflict",
+  response: () => ({ deleted: true, mode: "studio", previews_revoked: true }),
+});
+/**
+ * The preview link holds the one-time token in its fragment (§ 6): it goes out once, as the url,
+ * and never as a field of its own. The service answers a path of the web app; the connector does
+ * not know the web host of its environment.
+ */
+simple(scaffold, "preview", "POST", by("/events/", "event_id", "/page-scaffold/preview"), {
+  body: (i) => ({ ...scaffoldBody(i), ...(typeof i.ttl_hours === "number" ? { ttl_hours: i.ttl_hours } : {}) }),
+  // The event changed its department or was locked while the preview was written (v1.1 § 3.4).
+  version_conflict: "scaffold_event_changed",
+  response: (value) => {
+    const answer = asObject(value);
+    return {
+      preview_id: answer.preview_id ?? null,
+      expires_at: answer.expires_at ?? null,
+      url: typeof answer.url === "string" ? answer.url : null,
+      hint: "Der Link enthält das Vorschau-Token im Fragment (#t=…): nur an die Personen geben, die die Vorschau sehen sollen. Der Pfad gehört an die Adresse der Web-App dieser Umgebung. preview_revoke mit der preview_id widerruft ihn sofort.",
+    };
+  },
+});
+// The event row may be locked while the preview is revoked (409 version_conflict, v1.1 § 3.4).
+simple(scaffold, "preview_revoke", "DELETE", (i) => `/events/${encodeURIComponent(string(i, "event_id"))}/page-scaffold/preview/${encodeURIComponent(string(i, "preview_id"))}`, { deleted_id: "preview_id", version_conflict: "scaffold_event_changed" });
+
 simple("cai.plan.01.list", "list", "GET", by("/events/", "event_id", "/map-plans"));
 simple("cai.plan.02.show", "show", "GET", by("/events/map-plans/", "plan_id", "/map"));
 simple("cai.plan.03.create", "create", "POST", by("/events/", "event_id", "/map-plans"), { body: nested("plan") });
@@ -1062,7 +1162,7 @@ export async function executeK8Operation(
       ...(spec.body ? { body: spec.body(input) } : {}),
       ...(ifMatch !== undefined ? { if_match: ifMatch } : {}),
       ...(spec.create_only?.(input) ? { create_only: true as const } : {}),
-      ...(spec.versioned ? { on_etag: (value: string | null) => { etag = value; } } : {}),
+      ...(spec.versioned || spec.with_etag ? { on_etag: (value: string | null) => { etag = value; } } : {}),
       ...(spec.on_conflict ? { on_error_detail: (status: number, detail: JsonValue) => { if (status === 409) conflict = detail; } } : {}),
     });
   } catch (error) {
@@ -1070,10 +1170,14 @@ export async function executeK8Operation(
       const answer = spec.on_conflict(conflict, input);
       if (answer !== undefined) return answer;
     }
+    if (spec.version_conflict && isConnectorError(error) && error.code === "CONFLICT" && error.detail === "version_conflict") {
+      throw refusal(context, "CONFLICT", spec.version_conflict, "Der Stand wurde inzwischen geändert.");
+    }
     if (spec.empty_on && isConnectorError(error) && error.code === "NOT_FOUND" && error.detail && spec.empty_on.includes(error.detail)) return null;
     throw error;
   }
   if (spec.deleted_id) return { deleted: true, id: string(input, spec.deleted_id) };
+  if (spec.with_etag) return spec.with_etag(result, etag);
   if (spec.versioned) return { [spec.versioned]: redactEventPlanValue(result), version: plainVersion(etag) };
   return spec.response ? spec.response(result, input, context) : redactEventPlanValue(result);
 }
