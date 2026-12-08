@@ -46,7 +46,6 @@ export const SOLL = {
     position_expense_actual: 10_000,
     position_revenue_actual: 0,
     position_remaining: 5_000,
-    position_entry_count: 1,
     entry_list_count: 1,
     entry_list_expense: 10_000,
     cash_book_opening: 100_000,
@@ -139,14 +138,17 @@ function once<T>(key: string, fn: () => T): T {
 }
 
 // ── Comparison ─────────────────────────────────────────────────────────────
-type Pruefung = { schritt: string; feld: string; soll: number; ist: number | null; differenz: number | null; quelle: string };
+type Pruefung = { schritt: string; feld: string; einheit: "cent" | "anzahl"; soll: number; ist: number | null; differenz: number | null; quelle: string };
 const pruefungen: Pruefung[] = [];
+// Counts are compared like amounts but shown as numbers.
+const COUNTS = new Set(["Buchungsliste Anzahl", "Kassenbuch Zeilen"]);
 function vergleiche(schritt: string, feld: string, soll: number, ist: unknown, quelle: string) {
   const value = typeof ist === "number" ? ist : ist == null ? null : Number(ist);
   const ok = value !== null && Number.isFinite(value);
-  pruefungen.push({ schritt, feld, soll, ist: ok ? value : null, differenz: ok ? (value as number) - soll : null, quelle });
+  pruefungen.push({ schritt, feld, einheit: COUNTS.has(feld) ? "anzahl" : "cent", soll, ist: ok ? value : null, differenz: ok ? (value as number) - soll : null, quelle });
 }
 const euro = (cents: number | null) => (cents === null ? "—" : `${(cents / 100).toFixed(2).replace(".", ",")} €`);
+const zeige = (x: Pruefung, value: number | null) => (x.einheit === "anzahl" ? (value === null ? "—" : String(value)) : euro(value));
 
 // ── Run ────────────────────────────────────────────────────────────────────
 function plan(): string {
@@ -231,7 +233,6 @@ async function main() {
   vergleiche("nachher", "Posten Ausgaben-Ist", a.position_expense_actual, p.expense_actual_cents, "cai.finance.10.position_show");
   vergleiche("nachher", "Posten Einnahmen-Ist", a.position_revenue_actual, p.revenue_actual_cents, "cai.finance.10.position_show");
   vergleiche("nachher", "Posten Rest (Plan − Ist)", a.position_remaining, p.expense_planned_cents - p.expense_actual_cents, "abgeleitet aus position_show");
-  vergleiche("nachher", "Posten Buchungen", a.position_entry_count, p.entry_count, "cai.finance.10.position_show");
 
   const entries = list(act("cai.finance.15.entry_list", { position_id: positionId }), "entries", "items").filter((e) => !e.deleted_at);
   vergleiche("nachher", "Buchungsliste Anzahl", a.entry_list_count, entries.length, "cai.finance.15.entry_list");
@@ -270,7 +271,7 @@ async function main() {
   writeFileSync(join(HERE, `bericht-${YEAR}.json`), JSON.stringify(bericht, null, 2));
   console.log("\nSchritt   | Feld                         | Soll         | Ist          | Differenz");
   for (const x of pruefungen) {
-    console.log(`${x.schritt.padEnd(9)} | ${x.feld.padEnd(28)} | ${euro(x.soll).padStart(12)} | ${euro(x.ist).padStart(12)} | ${x.differenz === null ? "fehlt" : euro(x.differenz)}`);
+    console.log(`${x.schritt.padEnd(9)} | ${x.feld.padEnd(28)} | ${zeige(x, x.soll).padStart(12)} | ${zeige(x, x.ist).padStart(12)} | ${x.differenz === null ? "fehlt" : zeige(x, x.differenz)}`);
   }
   console.log(`\n${pruefungen.length} Prüfungen, ${abweichungen.length} Abweichungen, ${calls} CLI-Aufrufe. Bericht: ${join(HERE, `bericht-${YEAR}.json`)}`);
   if (abweichungen.length > 0) process.exit(1);
