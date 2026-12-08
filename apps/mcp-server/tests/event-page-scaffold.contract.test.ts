@@ -149,7 +149,10 @@ describe("input: the version of show, one slot schema (§ 5, § 8)", () => {
   test("unknown kinds and keys are refused before the call", () => {
     const bad = [
       { x: { kind: "news", config: {} } }, // a homepage kind
-      { x: { kind: "data", config: {} } }, // until homepage-datenanker v1
+      { x: { kind: "data", config: {} } }, // a data anchor needs its source
+      { x: { kind: "data", config: { source: "news" } } }, // a homepage source
+      { x: { kind: "data", config: { source: "program" }, style: "karte" } },
+      { x: { kind: "data", config: { source: "program", limit: { max: 3 } } } }, // only plain values
       { x: { kind: "event.programm", config: { title: "x", limit: 3 } } },
       { x: { kind: "event.programm", style: "karte" } }, // an event has no style catalog
       { x: { kind: "heading", config: { text: "x", level: 2 } } },
@@ -162,6 +165,24 @@ describe("input: the version of show, one slot schema (§ 5, § 8)", () => {
     for (const slots of bad) expect(parse({ ...set, create: true, slots }).success, JSON.stringify(slots)).toBe(false);
     const many = Object.fromEntries(Array.from({ length: 61 }, (_, index) => [`s${index}`, { kind: "event.programm" }]));
     expect(parse({ ...set, create: true, slots: many }).success).toBe(false);
+  });
+  test("data anchors (homepage-datenanker v1 Teil C) pass with a source of the event register", () => {
+    const slots = {
+      programm: { kind: "data", config: { source: "program", limit: 20, area_id: file } },
+      kopf: { kind: "data", config: { source: "festival_head" } },
+      anreise: { kind: "data", config: { source: "travel" } },
+      faq: { kind: "data", config: { source: "faq", limit: 10 } },
+      sponsoren: { kind: "data", config: { source: "sponsors", tier: ["gold", "silver"] } },
+    };
+    expect(parse({ ...set, create: true, slots }).success).toBe(true);
+    const list = Object.entries(slots).map(([name, slot]) => ({ name, ...slot }));
+    expect(parse({ ...set, create: true, slots: list }).success).toBe(true);
+  });
+  test("show keeps a data anchor's source and filters, so set takes it back unchanged", async () => {
+    const slots = { programm: { kind: "data", config: { source: "program", limit: 20 } } };
+    const { client } = fakeClient({ ...ownEvent, [`GET ${SCAFFOLD}`]: { ...stored, slots } });
+    const out = K8_ACTION_SCHEMAS[ID].output.parse(await executeK8Operation(ID, "show", { club_id: club, operation: "show", event_id: event }, context, client) as never) as { scaffold: { slots: unknown[] } };
+    expect(out.scaffold.slots).toEqual([{ name: "programm", kind: "data", config: { source: "program", limit: 20 } }]);
   });
   test("the list of show goes back unchanged; a name twice is refused", () => {
     const list = [{ name: "titel", kind: "heading", config: { text: "x" } }, { name: "programm", kind: "event.programm", config: {} }];
@@ -399,7 +420,8 @@ describe("errors of the service (§ 8, § 9.5)", () => {
     (publicToolError(rc(), "https://mcp.comvenio.app", createConnectorError({ code, message: "x", detail, request_id: "r", retryable: false }), "write", actionId).structuredContent as { detail?: string }).detail;
 
   test("the reviewed forms pass as '<form>: <reason>'", () => {
-    for (const detail of ["scaffold_invalid: R1", "scaffold_invalid: slot_kind", "scaffold_invalid: image_source", "custom_css_rejected: pattern", "custom_css_rejected: at_rule"]) {
+    for (const detail of ["scaffold_invalid: R1", "scaffold_invalid: slot_kind", "scaffold_invalid: image_source", "custom_css_rejected: pattern", "custom_css_rejected: at_rule",
+      "scaffold_invalid: data_repeat_missing", "scaffold_invalid: data_source_unknown", "scaffold_invalid: data_credit_missing", "scaffold_invalid: data_template_altered"]) {
       expect(shownDetail("VALIDATION_FAILED", detail), detail).toBe(detail);
     }
     expect(shownDetail("VALIDATION_FAILED", "if_match_required")).toBe("if_match_required");

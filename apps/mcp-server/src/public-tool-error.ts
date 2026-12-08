@@ -108,7 +108,14 @@ const COLON_DETAIL_FORMS: ReadonlyMap<string, { texts: ReadonlySet<string>; tabs
     tabs: false,
   }],
   ["scaffold_invalid", {
-    texts: new Set(["html", "format", "slot_name", "slot_kind", "slot_config", "slot_style", "link_scheme", "image_source", "R1", "R2", "R3", "R5"]),
+    texts: new Set([
+      "html", "format", "slot_name", "slot_kind", "slot_config", "slot_style", "link_scheme", "image_source", "R1", "R2", "R3", "R5",
+      // Data anchors, R7 and R8 (homepage-datenanker v1 §A.5): the class names the rule, never a value.
+      "data_source_unknown", "data_filter_unknown", "data_filter_invalid", "data_repeat_missing", "data_repeat_extra",
+      "data_marker_value", "data_outside_anchor", "data_placement", "data_field_unknown", "data_field_role",
+      "data_combination", "data_format_unknown", "data_fixed_resource", "data_credit_missing", "data_template_size",
+      "data_template_altered",
+    ]),
     tabs: false,
   }],
 ]);
