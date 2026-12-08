@@ -1,0 +1,4 @@
+# State, log and report of a local run — none of it is versioned.
+state-*.json
+log.jsonl
+bericht-*.json
