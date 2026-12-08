@@ -140,7 +140,7 @@ describe("cai.event.04.update", () => {
   });
 
   test("a malformed venue answer is a failed read, never an empty venue (finding 4)", async () => {
-    for (const bad of [null, {}, { ...VENUE_ROW, venue_lat: 95 }, { ...VENUE_ROW, venue_coord_source: "guess" }, { ...VENUE_ROW, venue_revision: "3" }]) {
+    for (const bad of [null, {}, { ...VENUE_ROW, venue_lat: 95 }, { ...VENUE_ROW, venue_coord_source: "guess" }, { ...VENUE_ROW, venue_revision: "3" }, { ...VENUE_ROW, venue_geocoded_at: "2026" }]) {
       const { fake } = client(() => bad);
       const answer = await executeK8Operation("cai.event.04.update", "update", update({ venue_city: "Rosenheim" }), context, fake) as Record<string, unknown>;
       expect(answer.venue, JSON.stringify(bad)).toBeNull();
@@ -166,6 +166,26 @@ describe("cai.event.04.update", () => {
     const answer = await executeK8Operation("cai.event.02.show", "show", show(), context, fake) as Record<string, unknown>;
     expect("venue" in answer).toBe(false);
     expect(requests).toEqual([`GET /events/${event}`]);
+  });
+
+  test("a PATCH refused with 422 venue_invalid stays the error and reads no venue (finding 7)", async () => {
+    const requests: string[] = [];
+    const fake = {
+      request: async (request: { method: string; path: string }) => {
+        requests.push(`${request.method} ${request.path}`);
+        if (request.method === "PATCH") {
+          throw createConnectorError({ code: "VALIDATION_FAILED", message: "x", detail: "venue_invalid: coordinate_pair", request_id: "r", retryable: false });
+        }
+        return { id: event, club_id: club, title: "Fest" };
+      },
+    } as unknown as Args[4];
+    const error = await executeK8Operation("cai.event.04.update", "update", update({ venue_lat: 47.8 }), context, fake).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ code: "VALIDATION_FAILED", detail: "venue_invalid: coordinate_pair" });
+    expect(requests).toEqual([`GET /events/${event}`, `PATCH /events/${event}`]);
+    const shown = publicToolError(context, "https://mcp.comvenio.app", error as never, "write", "cai.event.04.update");
+    const text = JSON.stringify(shown);
+    expect((shown.structuredContent as { detail?: string }).detail).toBe("venue_invalid: coordinate_pair");
+    expect(text).not.toContain("47.8");
   });
 
   test("a failed venue read after the write leaves venue null instead of an error", async () => {
