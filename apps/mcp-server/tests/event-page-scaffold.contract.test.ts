@@ -124,6 +124,7 @@ describe("input: the version of show, one slot schema (§ 5, § 8)", () => {
     }
     expect(parse({ ...set, create: true, slots: { x: { kind: "heading", config: {} } } }).success).toBe(true);
     expect(parse({ ...set, create: true, slots: { x: { kind: "heading" } } }).success).toBe(true);
+    expect(parse({ ...set, create: true, slots: { x: { kind: "heading", config: null }, y: { kind: "event.programm", config: null } } }).success).toBe(true);
     expect(parse({ ...set, create: true, slots: { x: { kind: "link", config: { label: "x".repeat(121) } } } }).success).toBe(false);
     expect(parse({ ...set, create: true, slots: { x: { kind: "link", config: { label: "😀".repeat(120) } } } }).success).toBe(true);
     for (const href of ["//example.org", "ftp://x", "data:text/html,x"]) {
@@ -272,6 +273,9 @@ describe("handlers", () => {
     expect(JSON.stringify(kept)).not.toContain(TOKEN);
     expect(kept).toMatchObject({ preview_id: previewId, url: null });
     expect(K8_ACTION_SCHEMAS[ID].output.safeParse(kept).success).toBe(true);
+    // A result kept before warnings_total existed still passes the output check (gezielter Nachweis, neu zu 10).
+    const older = { scaffold: { event_id: event, mode: "studio", html: HTML, css: "", slots: [], rules_version: 3, updated_at: null }, warnings: [], etag: `${row}:4` };
+    expect(K8_ACTION_SCHEMAS[ID].output.safeParse(older).success).toBe(true);
     // Other writes keep their result as it is.
     expect(storedWriteResult(ID, "set", first)).toEqual(first);
   });

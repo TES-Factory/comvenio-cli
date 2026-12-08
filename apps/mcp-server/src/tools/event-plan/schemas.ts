@@ -898,11 +898,11 @@ const slotHref = maxBytes(8 * 1024, "Linkziel").refine((value) => {
 }, "Nur Links mit https:, mailto:, tel: oder auf diese Seite (/…, #…, ?…) sind erlaubt.");
 const sectionConfig = z.object({ title: maxChars(80).optional() }).strict();
 const scaffoldSlot = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("heading"), config: z.object({ text: slotText.optional() }).strict().optional() }).strict(),
-  z.object({ kind: z.literal("text"), config: z.object({ content: slotText.optional() }).strict().optional() }).strict(),
-  z.object({ kind: z.literal("link"), config: z.object({ label: maxChars(120).optional(), href: slotHref.optional(), new_tab: z.boolean().optional() }).strict().optional() }).strict(),
+  z.object({ kind: z.literal("heading"), config: z.object({ text: slotText.optional() }).strict().nullable().optional() }).strict(),
+  z.object({ kind: z.literal("text"), config: z.object({ content: slotText.optional() }).strict().nullable().optional() }).strict(),
+  z.object({ kind: z.literal("link"), config: z.object({ label: maxChars(120).optional(), href: slotHref.optional(), new_tab: z.boolean().optional() }).strict().nullable().optional() }).strict(),
   z.object({ kind: z.literal("image"), config: z.object({ file_id: uuid, alt: maxChars(300).optional(), credit: maxChars(120).optional() }).strict() }).strict(),
-  ...EVENT_SECTION_KINDS.map((kind) => z.object({ kind: z.literal(kind), config: sectionConfig.optional() }).strict()),
+  ...EVENT_SECTION_KINDS.map((kind) => z.object({ kind: z.literal(kind), config: sectionConfig.nullable().optional() }).strict()),
 ] as unknown as [z.ZodObject<any>, z.ZodObject<any>, ...z.ZodObject<any>[]]);
 // The byte limit of all slots (64 KiB) is the service's to judge: it measures its own
 // serialization, which a client cannot repeat exactly (codex round finding 9); 413
@@ -951,7 +951,7 @@ const scaffoldReadOut = z.object({
     slots: z.array(scaffoldSlotOut).max(1_000), rules_version: z.number().int().nullable(), updated_at: z.string().nullable(),
   }),
   warnings: z.array(scaffoldWarningOut).max(SCAFFOLD_MAX_WARNINGS),
-  warnings_total: z.number().int().min(0),
+  warnings_total: z.number().int().min(0).optional(),
   etag: z.string().max(200).nullable(),
 });
 const scaffoldDeletedOut = z.object({ deleted: z.literal(true), mode: z.literal("studio"), previews_revoked: z.literal(true) });
