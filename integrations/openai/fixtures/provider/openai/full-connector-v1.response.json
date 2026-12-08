@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "entity": "ProviderResponseContractMatrix",
   "release_scope": "full_connector_v1",
-  "runtime_tool_catalog_sha256": "7a93227df2cab7a1e0b1c58e00283ef4eddd31c01670f26e2d588c8ad1cfafc9",
+  "runtime_tool_catalog_sha256": "175c9628f0d55b6ccb2b14590ca6d1f3ac34a44868933cacb07a9339cd92ca5a",
   "synthetic_data_only": true,
   "cases": [
     {
@@ -3239,6 +3239,46 @@
         "secret_or_token_echo_forbidden": true,
         "delegated_capability_confirmation": false,
         "provider_retry_contract": "safe_repeat"
+      }
+    },
+    {
+      "tool_name": "cv_finance_46_payment_date",
+      "risk_class": "critical_write",
+      "required_scopes": [
+        "finance.read",
+        "finance.write"
+      ],
+      "expected_outcome": "confirmation_required_or_actionable_denial",
+      "oauth_bound_club_context": true,
+      "backend_rbac_recheck_required": true,
+      "confirmation_contract": true,
+      "response_contract": {
+        "structured_content_required": true,
+        "safe_text_summary_required": true,
+        "provider_specific_payload_forbidden": true,
+        "secret_or_token_echo_forbidden": true,
+        "delegated_capability_confirmation": false,
+        "provider_retry_contract": "idempotent_by_key"
+      }
+    },
+    {
+      "tool_name": "cv_finance_47_document_group",
+      "risk_class": "critical_write",
+      "required_scopes": [
+        "finance.read",
+        "finance.write"
+      ],
+      "expected_outcome": "confirmation_required_or_actionable_denial",
+      "oauth_bound_club_context": true,
+      "backend_rbac_recheck_required": true,
+      "confirmation_contract": true,
+      "response_contract": {
+        "structured_content_required": true,
+        "safe_text_summary_required": true,
+        "provider_specific_payload_forbidden": true,
+        "secret_or_token_echo_forbidden": true,
+        "delegated_capability_confirmation": false,
+        "provider_retry_contract": "idempotent_by_key"
       }
     },
     {

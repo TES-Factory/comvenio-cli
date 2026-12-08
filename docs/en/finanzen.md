@@ -221,6 +221,43 @@ department, and the CLI refuses `--department`. An unknown or foreign account or
 `VALIDATION_FAILED` and the reason `payment_date_probe_filter_unknown`. More than 50,000 pairs in
 the selection end with `payment_date_probe_too_large`; then narrow it by account or plan.
 
+### Payment day, payment-date notes and payment groups
+
+The payment day of an entry is the day the money moved. Without one the service assumes the
+booking day (origin `ASSUMED`). Both areas belong to the whole club: they are not offered in a
+sign-in for a department, and the CLI refuses `--department`. Reading needs "view finances",
+everything else "manage finances".
+
+1. Read the payment day: `comvenio finance run payment-date show --input '{"entry_id": "…"}'`
+   (action: `cai.finance.46.payment_date`). The answer names booking and payment day, the origin,
+   whether the day is unconfirmed, the payment group (`document_group_id`), reversal links and the
+   head of the chain of notes (`head`); no free text, no persons.
+2. Set the payment day: `comvenio finance run payment-date set --input '{"entry_id": "…", "payment_date": "2027-01-05"}'`.
+   The origin then becomes `ENTERED` — there is no way back. Across the turn of the year the
+   service refuses with `payment_date_crosses_year`; then a note is the way.
+3. Add a note: `comvenio finance run payment-date note --input '{"entry_id": "…", "kind": "DAY", "payment_date": "2027-01-05", "reason": "…"}'`.
+   `kind` is `DAY` (with a day), `CLARIFICATION` (without a day) or `WITHDRAWAL` (without a day,
+   with `supersedes_id`). A link is never deleted; it is corrected only by a follow-up link with
+   `supersedes_id` = `head.id` from `show`. For a pair of reversal the service writes at both
+   entries.
+4. Read a payment group: `comvenio finance run document-group show --input '{"group_id": "…"}'`
+   (action: `cai.finance.47.document_group`). There is no list of groups; `payment-date show`
+   names the group of an entry.
+5. Create and change a group: `create` (`money_account_id`, `payment_date`, `entry_ids`), `add`
+   and `replace` (`entry_ids`, `confirm_payment_date`), `remove` (`entry_id`), `dissolve`
+   (`reason`), `approve` (`note`), `reverse` (`reason`, `booking_date`) and `note` (as above, with
+   `supersedes_group_correction_id` = `group_correction_id` from `show`). At most 25 entries per
+   call; more in steps with `add`.
+
+Every step except `show` and `remove` is critical: `finance run` ends with the preview and names
+the command `comvenio action confirm …` under `next_step`; only the confirmation writes. The
+preview names day, origin and head of the chain, or state, account, day, members with amount and
+payment, and both sides for a pair of reversal or a reversed group. If the state changes between
+preview and confirmation, the confirmation ends with `CONFLICT` and nothing is written; then read
+again and create a new preview. A group that does not fit into the preview completely (over 1,000
+characters) gets no confirmation. Reasons and approval notes stay in the club: no names of third
+parties, no health or account data.
+
 ### What this does not (yet) cover
 
 | Area | Status |
@@ -613,6 +650,8 @@ Purpose: Der Arbeitsplatz des Kassiers für alles, was als Beleg hereinkommt: zu
 - `cai.finance.42.tax_profile` — list, show, set, recalculate (read, change, change with confirmation) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.43.tax_values` — list (read) · Scopes: `club.read`
 - `cai.finance.45.payment_date_probe` — report (read) · Scopes: `finance.read`
+- `cai.finance.46.payment_date` — show, set, note (read, change with confirmation) · Scopes: `finance.read`, `finance.write`
+- `cai.finance.47.document_group` — show, create, add, replace, remove, dissolve, approve, reverse, note (read, change with confirmation, change) · Scopes: `finance.read`, `finance.write`
 <!-- /gen:docs -->
 
 ## Errors

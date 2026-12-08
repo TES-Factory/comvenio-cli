@@ -357,3 +357,64 @@ describe("finance-Kurzbefehle mit festem Schlüssel", () => {
     expect(keys).toEqual([undefined]);
   });
 });
+
+// finance-payment-notes-cli v1 § 4.3 and § 7: `finance run` confirms no critical step of the payment
+// day and the payment groups by itself, nor the manual resolution of a cash shortfall case — it
+// ends with the preview and the confirm command; nothing is written before the person confirms.
+describe("finance run payment-date and document-group: explicit confirmation", () => {
+  const token = "t".repeat(43);
+  function recorder() {
+    const calls: Array<{ action_id: string; input: Record<string, unknown>; idempotency_key?: string }> = [];
+    let confirmed = 0;
+    const client = {
+      async callAction(input: { action_id: string; input: Record<string, unknown>; idempotency_key?: string }) {
+        calls.push(input);
+        if (input.input.operation === "show" || input.input.operation === "remove") return { status: "completed", result: {} };
+        return { widget: "confirmation", data: { preview: { preview_id: "p-1", safe_summary: "Vorschau" } }, confirmation: { preview_id: "p-1", confirmation_token: token, idempotency_key: "k" } };
+      },
+      async confirm() { confirmed++; return { status: "completed" }; },
+    } as unknown as CliConnectorClient;
+    return { calls, client, confirmed: () => confirmed };
+  }
+  const CRITICAL: [string, string, string][] = [
+    ["payment-date", "set", '{"entry_id": "e", "payment_date": "2027-01-05"}'],
+    ["payment-date", "note", '{"entry_id": "e", "payment_date": "2027-01-05", "reason": "Kontoauszug"}'],
+    ...["create", "add", "replace", "dissolve", "approve", "reverse", "note"].map((op) => ["document-group", op, '{"group_id": "g"}'] as [string, string, string]),
+    ["money-account", "shortfall_resolve", '{"case_id": "c", "data": {}}'],
+  ];
+
+  test("the areas name the two actions", () => {
+    expect(FINANCE_AREAS["payment-date"]).toBe("cai.finance.46.payment_date");
+    expect(FINANCE_AREAS["document-group"]).toBe("cai.finance.47.document_group");
+    expect(needsFinanceUnlock("cai.finance.46.payment_date")).toBe(true);
+    expect(needsFinanceUnlock("cai.finance.47.document_group")).toBe(true);
+  });
+
+  test("every critical step ends with the preview and the confirm command, never with a confirmation", async () => {
+    for (const [area, operation, input] of CRITICAL) {
+      const { calls, client, confirmed } = recorder();
+      const result = await runHub(client, area, operation, { input });
+      expect(calls.map((call) => call.input.operation), `${area} ${operation}`).toEqual([operation]);
+      expect(confirmed(), `${area} ${operation}`).toBe(0);
+      expect(result.confirmation_required, `${area} ${operation}`).toBe(true);
+      expect(String(result.next_step), `${area} ${operation}`).toMatch(/^comvenio action confirm --preview-id p-1 --confirmation-token=t{43} --idempotency-key [0-9a-f-]{36}$/u);
+    }
+  });
+
+  test("show reads without a key; remove is a write with a key and no preview", async () => {
+    const { calls, client, confirmed } = recorder();
+    await runHub(client, "payment-date", "show", { input: '{"entry_id": "e"}' });
+    await runHub(client, "document-group", "show", { input: '{"group_id": "g"}' });
+    await runHub(client, "document-group", "remove", { input: '{"group_id": "g", "entry_id": "e"}' });
+    expect(calls.map((call) => call.idempotency_key === undefined)).toEqual([true, true, false]);
+    expect(confirmed()).toBe(0);
+  });
+
+  test("--department is refused before any call — both areas belong to the whole club", async () => {
+    for (const area of ["payment-date", "document-group"]) {
+      const { calls, client } = recorder();
+      await expect(runHub(client, area, "show", { input: "{}", department: "22222222-2222-4222-8222-222222222222" })).rejects.toThrow("--department");
+      expect(calls).toEqual([]);
+    }
+  });
+});
