@@ -100,6 +100,13 @@ const COLON_DETAIL_FORMS: ReadonlyMap<string, { texts: ReadonlySet<string>; tabs
     texts: new Set(["syntax", "at_rule", "pattern", "z_index", "size", "keyframes_name", "motion_duration", "motion_value", "motion_important"]),
     tabs: false,
   }],
+  // event-service app/utils/venue.py (event-weather-proxy v1.1 § 1.2): "venue_invalid: <reason>"
+  // after manage_events and the club check, before anything is written. The reason is a fixed
+  // rule or field name of the request, never its value.
+  ["venue_invalid", {
+    texts: new Set(["coordinate_pair", "geocode_with_coordinate", "address_incomplete", "read_only", "unknown_field", "venue_geocode", "venue_street", "venue_postal_code", "venue_city", "venue_country", "venue_lat", "venue_lng"]),
+    tabs: false,
+  }],
   ["scaffold_invalid", {
     texts: new Set(["html", "format", "slot_name", "slot_kind", "slot_config", "slot_style", "link_scheme", "image_source", "R1", "R2", "R3", "R5"]),
     tabs: false,

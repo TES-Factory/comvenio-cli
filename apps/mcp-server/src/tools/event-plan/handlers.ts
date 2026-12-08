@@ -45,6 +45,8 @@ interface RouteSpec {
    * returns what the caller gets, or undefined to keep the refusal.
    */
   on_conflict?: (detail: JsonValue, input: JsonObject) => JsonValue | undefined;
+  /** Adds a second read to the shaped answer (the planner's venue, event-weather-proxy v1.1 § 6). */
+  after?: (answer: JsonValue, input: JsonObject, client: ComvenioApiClient, context: RequestContext) => Promise<JsonValue>;
 }
 
 function record(value: JsonValue): JsonObject {
@@ -183,6 +185,39 @@ async function templateOfClub(input: JsonObject, client: ComvenioApiClient, cont
   return input;
 }
 
+/** The attribution line of a geocoded coordinate (event-weather-proxy v1.1 § 3, § 6). */
+export const VENUE_ATTRIBUTION = "Koordinate ermittelt mit Nominatim · © OpenStreetMap-Mitwirkende (https://www.openstreetmap.org/copyright)";
+const VENUE_TEXT_FIELDS = ["venue_street", "venue_postal_code", "venue_city", "venue_country", "venue_coord_source", "venue_geocode_status", "venue_geocoded_at"] as const;
+
+/** Only the reviewed fields of GET /events/{event_id}/venue (v1.1 § 1.1), nothing else passes. */
+function venueOf(value: JsonValue): JsonObject {
+  const row = asObject(value);
+  const venue: JsonObject = {};
+  for (const name of VENUE_TEXT_FIELDS) venue[name] = typeof row[name] === "string" ? row[name] : null;
+  for (const name of ["venue_lat", "venue_lng"] as const) venue[name] = typeof row[name] === "number" && Number.isFinite(row[name]) ? row[name] : null;
+  venue.venue_revision = typeof row.venue_revision === "number" && Number.isSafeInteger(row.venue_revision) ? row.venue_revision : 0;
+  if (venue.venue_coord_source === "geocoded") venue.attribution = VENUE_ATTRIBUTION;
+  return venue;
+}
+
+async function withVenue(
+  answer: JsonValue,
+  input: JsonObject,
+  client: ComvenioApiClient,
+  context: RequestContext,
+  leaveOut: (error: unknown) => boolean,
+  fallback?: null,
+): Promise<JsonValue> {
+  let venue: JsonValue | undefined;
+  try {
+    venue = venueOf(await client.request({ method: "GET", service: "event", path: `/events/${string(input, "event_id")}/venue`, context }));
+  } catch (error) {
+    if (!leaveOut(error)) throw error;
+    venue = fallback;
+  }
+  return venue === undefined ? answer : { ...asObject(answer), venue };
+}
+
 function declaresEventPreflight(actionId: K8ActionId, operation: string): boolean {
   const definition = K8_ACTION_DEFINITIONS[actionId]?.operations[operation];
   return definition?.backend_routes.some((item) => item.method === "GET" && item.purpose === "preflight"
@@ -239,9 +274,20 @@ simple("cai.event.01.list", "list", "GET", by("/events/club/", "club_id"), {
     capability_version: context.capability_version,
   }),
 });
-simple("cai.event.02.show", "show", "GET", by("/events/", "event_id"), { response: (value, _input, context) => privateCalendarEvent(value, context.timezone) });
+simple("cai.event.02.show", "show", "GET", by("/events/", "event_id"), {
+  response: (value, _input, context) => privateCalendarEvent(value, context.timezone),
+  // Without manage_events the venue is left out, without an error (v1.1 § 6).
+  after: (answer, input, client, context) => withVenue(answer, input, client, context, (error) => isConnectorError(error) && error.code === "PERMISSION_DENIED"),
+});
 simple("cai.event.03.create", "create", "POST", fixed("/events/"), { body: nested("event", (input) => ({ club_id: string(input, "club_id") })) });
-simple("cai.event.04.update", "update", "PATCH", by("/events/", "event_id"), { body: nested("changes") });
+simple("cai.event.04.update", "update", "PATCH", by("/events/", "event_id"), {
+  body: nested("changes"),
+  // Only after a PATCH with venue fields; the write already happened, so a failed read leaves
+  // venue null instead of turning the answer into an error that invites a second write.
+  after: (answer, input, client, context) => Object.keys(object(input, "changes")).some((name) => name.startsWith("venue_"))
+    ? withVenue(answer, input, client, context, () => true, null)
+    : Promise.resolve(answer),
+});
 simple("cai.event.05.publish", "publish", "PATCH", by("/events/", "event_id"), { body: (input) => ({ status: "confirmed", ...(input.make_public === true ? { visibility_scope: "public" } : {}) }) });
 simple("cai.event.06.delete", "delete", "DELETE", by("/events/", "event_id"), { deleted_id: "event_id" });
 
@@ -1179,7 +1225,8 @@ export async function executeK8Operation(
   if (spec.deleted_id) return { deleted: true, id: string(input, spec.deleted_id) };
   if (spec.with_etag) return spec.with_etag(result, etag);
   if (spec.versioned) return { [spec.versioned]: redactEventPlanValue(result), version: plainVersion(etag) };
-  return spec.response ? spec.response(result, input, context) : redactEventPlanValue(result);
+  const answer = spec.response ? spec.response(result, input, context) : redactEventPlanValue(result);
+  return spec.after ? spec.after(answer, input, client, context) : answer;
 }
 
 async function downloadCsv(spec: RouteSpec, input: JsonObject, context: RequestContext, client: ComvenioApiClient): Promise<JsonValue> {
