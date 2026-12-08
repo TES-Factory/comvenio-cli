@@ -97,9 +97,29 @@ describe("design schema", () => {
     expect(design.config.public_header.surface.values).toEqual(["light", "dark", "brand"]);
     expect(design.config.public_header.density.default).toBe("comfortable");
     expect(design.config.public_header.sticky.default).toBe(true);
-    expect(design.config.public_header.clear).toBe("comvenio club design --clear-header");
+    expect(design.config.public_header.clear).toContain("comvenio action call cai.club.05.design");
+    expect(design.config.public_header.clear).toContain('"public_header":null');
     expect(design.design_settings_fields.public_header).toBeUndefined();
     expect(design.source).toContain("AI-docs/concepts/club/homepage-generator/12-public-header-action-contract.md");
+  });
+});
+
+describe("design schema: scaffold mode and custom_css", () => {
+  const design = schema("design");
+
+  test("publishes scaffold, the complete custom_css bans and only action calls", () => {
+    expect(design.config.scaffold).toMatchObject({ type: "boolean", default: false });
+    const css = design.design_settings_fields.custom_css;
+    expect(css.max_bytes).toBe(32768);
+    for (const banned of ["url(", "@import", "expression(", "behavior:", "javascript:", "position:fixed", "</style", "<script", "z-index über 50"]) {
+      expect(css.forbidden).toContain(banned);
+    }
+    expect(css.forbidden.join(" ")).toContain("@keyframes");
+    expect(css.keyframes).toContain("Stufe 2");
+    // Review round 2, point 6: the syntax bans of the service are listed too.
+    expect(css.forbidden).toContain("</ außerhalb von Kommentaren und Zeichenketten");
+    expect(css.forbidden.some((entry: string) => entry.startsWith("At-Regel-Namen mit Escape-Zeichen"))).toBe(true);
+    expect(JSON.stringify(design)).not.toMatch(/comvenio (club|homepage) /u);
   });
 });
 
