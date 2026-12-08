@@ -152,7 +152,10 @@ export class FinanceToolSet {
         // The confirmed service preview belongs to the effect — its whole binding, token and
         // counters: a key that ran with one preview never answers another one with its stored
         // result (review d3ed9f2a, 3; 7b1dcac0, 1).
-        const keyed = recalculationTokens.has(input as JsonObject) && preview.binding !== undefined
+        // The same for the payment day and the groups: a stored "day A" never answers a new
+        // confirmation made after the day had changed to B (Gegenlesen bc4e4228, 4).
+        const bound = recalculationTokens.has(input as JsonObject) || PAYMENT_NOTES_CRITICAL.includes(`${definition.action_id}:${operation.operation}`);
+        const keyed = bound && preview.binding !== undefined
           ? { ...safeMutationRequest, input: { ...(safeMutationRequest.input as JsonObject), preview_binding: preview.binding } }
           : safeMutationRequest;
         result = await this.#confirmation.confirmOrPreview({ mutation: mutationRequest, ...preview, confirmation: confirmationFrom(input) }, () => this.#dependencies.write_safety!.execute(keyed, mutation));

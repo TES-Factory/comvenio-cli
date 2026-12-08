@@ -654,11 +654,11 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
   // finance-payment-notes-cli v1 § 4.3: the state read before the click (entry with its head and
   // partner, group with its members and amounts, both groups of a reversal), the effect in words
   // and the fingerprint the confirmation is bound to. The confirmed call reads again (tool-set).
-  let paymentNotes: Pick<K14PreviewContent, "safe_summary" | "binding"> = {};
+  let paymentNotes: Pick<K14PreviewContent, "safe_summary" | "binding" | "affected_count"> = {};
   if (definition.action_id === PAYMENT_DATE_ACTION || definition.action_id === DOCUMENT_GROUP_ACTION) {
     const notes = await paymentNotesPreview(definition.action_id, operation.operation, data, context, client);
     effects.push(notes.effect);
-    paymentNotes = { safe_summary: notes.safe_summary, binding: notes.binding };
+    paymentNotes = { safe_summary: notes.safe_summary, binding: notes.binding, affected_count: notes.affected };
   }
   // Eine Korrektur nennt die geänderten Felder und ihren Grund.
   if (definition.action_id === "cai.finance.18.entry_update") {
