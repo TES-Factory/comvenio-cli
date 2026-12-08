@@ -913,12 +913,24 @@ const slotHref = maxBytes(8 * 1024, "Linkziel").refine((value) => {
   return /^[/#?]/u.test(target) || /^(?:https|mailto|tel):/iu.test(target);
 }, "Nur Links mit https:, mailto:, tel: oder auf diese Seite (/…, #…, ?…) sind erlaubt.");
 const sectionConfig = z.object({ title: maxChars(80).optional() }).strict();
+// Data anchors (contract homepage-datenanker v1 Teil A, C.1): a pure slot kind with a source of
+// the event register and that source's filters. Which filter a source takes, its type and range
+// (R7) and the markup (R8) the club-service judges; its reason comes back as
+// "scaffold_invalid: <klasse>". Here only the shape: a known source, plain JSON values.
+export const EVENT_DATA_SOURCES = [
+  "event", "program", "areas", "contacts", "sponsors", "festival_head", "greetings", "festival_roles",
+  "guest_clubs", "parade", "parade_groups", "travel", "faq", "registration",
+] as const;
+const dataFilterValue = z.union([z.string().max(80), z.number().int(), z.boolean(), z.array(z.string().max(80)).max(50)]);
+const dataConfig = z.object({ source: z.enum(EVENT_DATA_SOURCES) }).catchall(dataFilterValue)
+  .refine((value) => Object.keys(value).length <= 10, "Höchstens 10 Filter je Datenanker.");
 const scaffoldSlot = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("heading"), config: z.object({ text: slotText.optional() }).strict().nullable().optional() }).strict(),
   z.object({ kind: z.literal("text"), config: z.object({ content: slotText.optional() }).strict().nullable().optional() }).strict(),
   z.object({ kind: z.literal("link"), config: z.object({ label: maxChars(120).optional(), href: slotHref.optional(), new_tab: z.boolean().optional() }).strict().nullable().optional() }).strict(),
   z.object({ kind: z.literal("image"), config: z.object({ file_id: uuid, alt: maxChars(300).optional(), credit: maxChars(120).optional() }).strict() }).strict(),
   ...EVENT_SECTION_KINDS.map((kind) => z.object({ kind: z.literal(kind), config: sectionConfig.nullable().optional() }).strict()),
+  z.object({ kind: z.literal("data"), config: dataConfig }).strict(),
 ] as unknown as [z.ZodObject<any>, z.ZodObject<any>, ...z.ZodObject<any>[]]);
 // The byte limit of all slots (64 KiB) is the service's to judge: it measures its own
 // serialization, which a client cannot repeat exactly (codex round finding 9); 413
@@ -953,7 +965,9 @@ const scaffoldSlotOut = z.object({
     text: z.string().optional(), content: z.string().optional(), label: z.string().optional(), href: z.string().optional(),
     new_tab: z.boolean().optional(), file_id: z.string().optional(), alt: z.string().optional(), credit: z.string().optional(),
     title: z.string().optional(),
-  }).optional(),
+    // A data anchor: its source and filters (homepage-datenanker v1 §A.1), the caller's own values.
+    source: z.string().max(40).optional(),
+  }).catchall(dataFilterValue).optional(),
 });
 // Warnings of the design check (club-service geruest_regeln.Befund): fixed words for class, rule
 // and severity, the line, the slot name and an excerpt of the caller's own skeleton.
