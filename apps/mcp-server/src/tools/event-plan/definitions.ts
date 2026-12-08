@@ -222,7 +222,10 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
   // expected_etag (never a version read by the CLI itself). preview writes a state readable
   // without login by whoever holds the link (§ 6): a write under the idempotency key, whose kept
   // result leaves out the link with the one-time token (domain-runtime STORED_RESULT, codex
-  // round finding 2). preview_revoke deletes one preview at once.
+  // round finding 2). Its effect stays comvenio_private: only who holds the link with its
+  // unguessable token reads the preview (noindex, no-store), nobody finds it on the public page;
+  // a public effect would demand a confirmation for every preview (catalog rule), which the
+  // contract does not ask for. preview_revoke deletes one preview at once.
   // Released on DEV only (§ 9.5): DEVELOPMENT_RELEASED_ACTION_IDS in domain-runtime.ts.
   "cai.event.35.page_scaffold": action({ action_id: "cai.event.35.page_scaffold", domain: "event", source_action: "page-scaffold show|set|mode|delete|preview|preview-revoke", operations: [
     op({ name: "show", permissions: policy(["manage_events"]), routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", "/events/{event_id}/page-scaffold")] }),
