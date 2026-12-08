@@ -163,6 +163,10 @@ function shortfallView(value: JsonValue): JsonValue {
 // (Gegenlesen c2f5d308, 9).
 function shortfallOf(key: "id" | "case_id") {
   return (value: JsonValue, input: JsonObject, context: RequestContext): JsonValue => {
+    // One case answers as exactly that case; versions as a list of rows of that case (an empty
+    // list is no history of another case). Gegenlesen c2f5d308 round 2, 6.
+    if (key === "id" && (value === null || typeof value !== "object" || Array.isArray(value)))
+      throw createConnectorError({ code: "TENANT_MISMATCH", message: "Fehlbetragsfall: Die Antwort gehört nicht zu diesem Fall.", request_id: context.request_id, retryable: false });
     const rows = Array.isArray(value) ? value : [value];
     const asked = str(input, "case_id");
     if (rows.some((row) => row === null || typeof row !== "object" || Array.isArray(row) || row[key] !== asked))
