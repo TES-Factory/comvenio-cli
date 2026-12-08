@@ -224,7 +224,7 @@ async function eachEntry(client: ComvenioApiClient, context: RequestContext, ids
  * of this one call — the handler gives the same object to the preflight and to the answer. An
  * answer without a proof is no success.
  */
-interface Proof { account?: string | null; members?: Set<string>; correction?: string | null; head?: { id: string | null; chain_no: number } | null }
+interface Proof { account?: string | null; members?: Set<string>; payment_cents?: number; correction?: string | null; head?: { id: string | null; chain_no: number } | null }
 const PROOFS = new WeakMap<JsonObject, Proof>();
 function proveEntry(input: JsonObject, row: JsonObject): void {
   const head = isRecord(row.payment_date_correction) ? row.payment_date_correction : null;
@@ -234,7 +234,7 @@ async function proveGroup(input: JsonObject, context: RequestContext, client: Co
   const read = await readGroup(client, context, str(input, "group_id"), accounts);
   const members = idSet(read.group.entries);
   if (members === null) return fail("CONFLICT", "Die Beleggruppe ließ sich nicht lesen; es wurde nichts geschrieben.", context);
-  PROOFS.set(input, { account: idOf(read.account.id), members, correction: idOf(read.group.group_correction_id) });
+  PROOFS.set(input, { account: idOf(read.account.id), members, payment_cents: read.group.payment_cents as number, correction: idOf(read.group.group_correction_id) });
   return read;
 }
 export const PREFLIGHT = {
@@ -298,15 +298,17 @@ export function entryAnswer(kind: "show" | "set" | "note") {
   return (value: JsonValue, input: JsonObject, context: RequestContext): JsonValue => {
     const row = checkedEntry(value, str(input, "entry_id"), context);
     const wrong = () => fail("CONFLICT", "Buchung: Die Antwort zeigt das erwartete Ergebnis nicht.", context);
-    if (kind === "set" && (row.payment_date !== input.payment_date || row.payment_date_origin !== "ENTERED")) return wrong();
+    if (kind === "set" && (row.payment_date !== input.payment_date || row.payment_date_origin !== "ENTERED" || row.payment_date_unconfirmed !== false)) return wrong();
     if (kind === "note") {
       const head = isRecord(row.payment_date_correction) ? row.payment_date_correction : null;
       const before = PROOFS.get(input)?.head;
       const asked = typeof input.kind === "string" ? input.kind : "DAY";
       if (head === null || before === undefined || head.kind !== asked || idOf(head.id) === null || idOf(head.id) === before?.id
-        || typeof head.chain_no !== "number" || head.chain_no <= (before?.chain_no ?? 0)
+        // The service numbers the links without a gap (RP:373-402): the next one after the head.
+        || head.chain_no !== (before?.chain_no ?? 0) + 1
         || idOf(head.supersedes_id) !== idOf(input.supersedes_id)
-        || (asked === "DAY" && head.payment_date !== input.payment_date)) return wrong();
+        || (asked === "DAY" && head.payment_date !== input.payment_date)
+        || (asked === "WITHDRAWAL" && orNull(head.payment_date) !== null)) return wrong();
     }
     return entryView(row);
   };
@@ -341,17 +343,25 @@ export function groupAnswer(kind: GroupOperation) {
     if (kind === "show") return groupView(value);
     const proof = PROOFS.get(input);
     if (!proof?.account || idOf(value.money_account_id) !== proof.account) return wrong();
-    const asked = idSet(input.entry_ids);
+    // The complete member set of the answer, from the set before and the request (Gegenlesen
+    // ece91862, 1–3): a member that vanished or joined unread is no success either.
+    const asked = idSet(input.entry_ids) ?? new Set<string>();
+    const before = proof.members ?? new Set<string>();
+    const removed = idOf(input.entry_id);
+    const former = idSet(value.former_entries);
     const result: Record<Exclude<GroupOperation, "show">, () => boolean> = {
-      create: () => value.state === "OPEN" && asked !== null && sameSet(members, asked),
-      add: () => value.state === "OPEN" && asked !== null && [...asked].every((id) => members.has(id)),
-      replace: () => value.state === "OPEN" && asked !== null && sameSet(members, asked),
-      remove: () => value.state === "OPEN" && !members.has(str(input, "entry_id").toLowerCase()),
-      dissolve: () => value.state === "DISSOLVED" && members.size === 0,
-      approve: () => value.state === "APPROVED",
-      // Each member got its reversal.
-      reverse: () => members.size === proof.members?.size,
-      note: () => idOf(value.group_correction_id) !== null && idOf(value.group_correction_id) !== proof.correction,
+      create: () => value.state === "OPEN" && sameSet(members, asked) && value.payment_date === input.payment_date
+        && (input.group_total_cents === undefined || value.group_total_cents === input.group_total_cents),
+      add: () => value.state === "OPEN" && sameSet(members, new Set([...before, ...asked])),
+      replace: () => value.state === "OPEN" && sameSet(members, asked),
+      remove: () => value.state === "OPEN" && removed !== null && before.has(removed) && sameSet(members, new Set([...before].filter((id) => id !== removed))),
+      dissolve: () => value.state === "DISSOLVED" && members.size === 0 && former !== null && sameSet(former, before),
+      approve: () => value.state === "APPROVED" && sameSet(members, before),
+      // A fixed group of as many new entries, against the sum of the reversed one.
+      reverse: () => value.fixed === true && members.size === before.size && [...members].every((id) => !before.has(id))
+        && typeof proof.payment_cents === "number" && value.payment_cents === 0 - proof.payment_cents,
+      note: () => sameSet(members, before) && idOf(value.group_correction_id) !== null && idOf(value.group_correction_id) !== proof.correction
+        && ((input.kind ?? "DAY") !== "DAY" || value.effective_payment_date === input.payment_date),
     };
     return result[kind]() ? groupView(value) : wrong();
   };
@@ -377,7 +387,7 @@ function entryFacts(row: JsonObject, context: RequestContext): EntryFacts {
   const head = isRecord(row.payment_date_correction) ? row.payment_date_correction : null;
   const amount = signedAmount(row);
   if (amount === null) return fail("CONFLICT", "Der Betrag einer Buchung ließ sich nicht lesen; ohne ihn gibt es keine Bestätigung, es wurde nichts geschrieben.", context);
-  if (head !== null && (typeof head.id !== "string" || typeof head.chain_no !== "number")) {
+  if (head !== null && (typeof head.id !== "string" || typeof head.chain_no !== "number" || head.chain_no < 1)) {
     return fail("CONFLICT", "Der Kopf der Vermerkskette ließ sich nicht lesen; ohne ihn gibt es keine Bestätigung, es wurde nichts geschrieben.", context);
   }
   return {
@@ -530,13 +540,16 @@ async function paymentDatePreview(operation: string, input: JsonObject, context:
 /**
  * What joining does to the payment day (rules 10 and 11 of the service, CG check_rules): only an
  * unconfirmed day takes over the day of the group and becomes ENTERED — at add and replace only
- * with confirm_payment_date; a stated day stays, and must be the day of the group.
+ * with confirm_payment_date, and never over the turn of the year; a stated day stays, and must be
+ * the day of the group.
  */
-function joiningText(joining: EntryFacts[], confirmed: boolean): string {
+function joiningText(joining: EntryFacts[], confirmed: boolean, groupDay: string | null): string {
   const unconfirmed = joining.filter((entry) => entry.payment_date_unconfirmed);
   const names = unconfirmed.map(label).join(", ");
+  const crossing = unconfirmed.filter((entry) => groupDay !== null && entry.payment_date !== null && entry.payment_date.slice(0, 4) !== groupDay.slice(0, 4));
   const parts: string[] = [];
-  if (unconfirmed.length && confirmed) parts.push(`Mit unbestätigtem Zahlungstag (${names}): Der Tag der Gruppe wird übernommen, die Herkunft wird ENTERED und bleibt es auch nach Austritt oder Auflösung (kein Rückweg).`);
+  if (confirmed && crossing.length) parts.push(`Der Tag der Gruppe liegt für ${crossing.map(label).join(", ")} in einem anderen Jahr; der Dienst lehnt ab (payment_date_crosses_year).`);
+  else if (unconfirmed.length && confirmed) parts.push(`Mit unbestätigtem Zahlungstag (${names}): Der Tag der Gruppe wird übernommen, die Herkunft wird ENTERED und bleibt es auch nach Austritt oder Auflösung (kein Rückweg).`);
   if (unconfirmed.length && !confirmed) parts.push(`Mit unbestätigtem Zahlungstag (${names}): Ohne confirm_payment_date lehnt der Dienst ab.`);
   if (unconfirmed.length < joining.length) parts.push("Ein bestätigter Tag bleibt mit seiner Herkunft; weicht er vom Tag der Gruppe ab, lehnt der Dienst ab.");
   return parts.join(" ");
@@ -555,7 +568,7 @@ async function documentGroupPreview(operation: string, input: JsonObject, contex
     return {
       effect: groupEffect(operation, null, null, joiningAll, [], input, accountLabel(account)),
       safe_summary: `Neue Beleggruppe, Zustand offen (OPEN), ${accountLabel(account)}, Zahlungstag ${day(text(input.payment_date))}: `
-        + `${joiningAll.length} Buchungen (${memberList(joiningAll)}), Zahlung ${euro(total)}${named}. ${joiningText(joiningAll, true)}`,
+        + `${joiningAll.length} Buchungen (${memberList(joiningAll)}), Zahlung ${euro(total)}${named}. ${joiningText(joiningAll, true, text(input.payment_date))}`,
       binding: paymentNotesBinding({ action: DOCUMENT_GROUP_ACTION, operation, account: str(input, "money_account_id"), entries: asked.map(entryState) }),
       affected: joiningAll.length,
     };
@@ -568,7 +581,7 @@ async function documentGroupPreview(operation: string, input: JsonObject, contex
   const joining = joiningAll.filter((entry) => !current.has(entry.entry_id));
   const leaving = operation === "replace" ? seen.facts.members.filter((entry) => !wanted.has(entry.entry_id)) : [];
   const groupSentence = groupText(seen);
-  const takesOver = joiningText(joining, input.confirm_payment_date === true);
+  const takesOver = joiningText(joining, input.confirm_payment_date === true, seen.facts.payment_date);
   let summary: string;
   let affected = seen.facts.members.length;
   if (operation === "add") {
