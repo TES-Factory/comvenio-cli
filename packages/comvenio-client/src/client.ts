@@ -332,6 +332,9 @@ async function upstreamBody(response: Response): Promise<UpstreamBody> {
   }
 }
 
+/** finance-service 503 codes that refuse before any write (steuerprofil v2.9 § 7, finanz-fluss v1.1a § 7). */
+const FINANCE_NOTHING_WRITTEN_503: ReadonlySet<string> = new Set(["recording_clock_behind", "switch_evidence_unavailable"]);
+
 function upstreamError(
   status: number,
   body: UpstreamBody,
@@ -347,11 +350,14 @@ function upstreamError(
   // finance contract promises that; the same 503 of another service stays an outage (Gegenlesen
   // 96b423bf, 1). The code is the one the service sent, not a word of a message (Gegenlesen
   // 5c0dea61): an outage that only mentions it stays an outage.
-  if (status === 503 && service === "finance" && body.code === "recording_clock_behind") {
+  // finanz-fluss v1.1a § 7 adds 503 switch_evidence_unavailable: the evidence of the switch to the
+  // effective payment day could not be completed (mostly a locked finance key), the service
+  // refused before approval, close or carry-over wrote anything. Read by its code, like the clock.
+  if (status === 503 && service === "finance" && typeof body.code === "string" && FINANCE_NOTHING_WRITTEN_503.has(body.code)) {
     // The reason is the bare code: only this form carries the sentence "nothing was written"
     // (PUBLIC_REASON_SENTENCES), never a message of another service that begins with it
     // (Gegenlesen 5c043fdd).
-    return { code: "CONFLICT", retryable: false, detail: "recording_clock_behind", nothing_written: true };
+    return { code: "CONFLICT", retryable: false, detail: body.code, nothing_written: true };
   }
   // event-service page skeleton 503 (event-seite-geruest v1 § 3.1, § 9.5): the write lock is
   // set, or the design check of the club-service could not answer. Both refuse before the

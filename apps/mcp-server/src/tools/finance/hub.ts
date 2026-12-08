@@ -139,6 +139,19 @@ function optional(input: JsonObject, keys: string[]): Record<string, string> {
 const club = (input: JsonObject) => `/clubs/${str(input, "club_id")}`;
 const byId = (input: JsonObject) => `${club(input)}/finance-plans/by-id/${str(input, "plan_id")}`;
 const BY_ID = "/clubs/{club_id}/finance-plans/by-id/{plan_id}";
+const SHORTFALLS = "/clubs/{club_id}/finance/cash-shortfalls";
+const shortfalls = (input: JsonObject) => `${club(input)}/finance/cash-shortfalls`;
+const calendarDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u, "als YYYY-MM-DD");
+// A moment as the service reads it (ISO 8601 with time; declared here, ACTIONS is built on load).
+const recordedAt = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})?$/u, "als ISO-Zeitpunkt, z. B. 2026-12-31T23:59:59Z");
+// A cash shortfall case (and its versions with before/after) without the persons who resolved
+// or changed it: like approved_by and closed_by, the figure does not need them. The responsible
+// person stays — assigning it is what shortfall_assign does.
+function shortfallView(value: JsonValue): JsonValue {
+  if (Array.isArray(value)) return value.map(shortfallView);
+  if (value === null || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value).filter(([key]) => key !== "resolved_by" && key !== "by").map(([key, entry]) => [key, shortfallView(entry)])) as JsonValue;
+}
 
 // Liest eine Ressource und belegt ihre Vereinszugehörigkeit.
 const own = (template: string, path: (input: JsonObject) => string, was: string) => ({
@@ -513,6 +526,22 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     { op: "transfer_show", method: "GET", template: "/clubs/{club_id}/account-transfers/{transfer_id}", path: (i) => `${club(i)}/account-transfers/${str(i, "transfer_id")}`, risk: "read", shape: { transfer_id: uuid }, multiDepartment: true },
     { op: "transfer_create", method: "POST", template: "/clubs/{club_id}/account-transfers", path: (i) => `${club(i)}/account-transfers`, risk: "critical", shape: { data }, body: payload, check: transferCheck, prepare: async (i) => transferDateDefault(i), preflight: transferAccountsOwn, multiDepartment: true },
     { op: "transfer_reverse", method: "POST", template: "/clubs/{club_id}/account-transfers/{transfer_id}/reverse", path: (i) => `${club(i)}/account-transfers/${str(i, "transfer_id")}/reverse`, risk: "critical", shape: { transfer_id: uuid, data }, body: payload, preflight: transferOwn, multiDepartment: true },
+    // finanz-fluss v1.1a § 6.5: the cash shortfall cases of the club. The service opens and closes
+    // a case; a person assigns, resolves by hand (count, reason, evidence) or reopens it. Every
+    // route needs „Finanzen verwalten“, the reading ones too: a case names the responsible person
+    // and its reasons. Who resolved and who changed a version stays in the service (shortfallView).
+    { op: "shortfalls", method: "GET", template: SHORTFALLS, path: shortfalls, risk: "read", access: "manage", clubWide: true,
+      shape: { status: z.enum(["OPEN", "RESOLVED_BY_BOOKING", "RESOLVED_MANUALLY"]).optional() }, query: (i) => optional(i, ["status"]), map: shortfallView },
+    { op: "shortfall_show", method: "GET", template: `${SHORTFALLS}/{case_id}`, path: (i) => `${shortfalls(i)}/${str(i, "case_id")}`, risk: "read", access: "manage", clubWide: true, shape: { case_id: uuid }, map: shortfallView },
+    { op: "shortfall_versions", method: "GET", template: `${SHORTFALLS}/{case_id}/versions`, path: (i) => `${shortfalls(i)}/${str(i, "case_id")}/versions`, risk: "read", access: "manage", clubWide: true, shape: { case_id: uuid }, map: shortfallView },
+    { op: "shortfall_assign", method: "POST", template: `${SHORTFALLS}/{case_id}/assign`, path: (i) => `${shortfalls(i)}/${str(i, "case_id")}/assign`, risk: "write", access: "manage", clubWide: true,
+      shape: { case_id: uuid, responsible_user_id: uuid.nullable() }, body: (i) => ({ responsible_user_id: (i.responsible_user_id ?? null) as JsonValue }), map: shortfallView },
+    // Critical: a case resolved by hand no longer blocks the close of the year (§ 6.5) — the
+    // preview names the days and the amount of the case before the click.
+    { op: "shortfall_resolve", method: "POST", template: `${SHORTFALLS}/{case_id}/resolve`, path: (i) => `${shortfalls(i)}/${str(i, "case_id")}/resolve`, risk: "critical", access: "manage", clubWide: true,
+      shape: { case_id: uuid, data }, body: payload, reads: `${SHORTFALLS}/{case_id}`, map: shortfallView },
+    { op: "shortfall_reopen", method: "POST", template: `${SHORTFALLS}/{case_id}/reopen`, path: (i) => `${shortfalls(i)}/${str(i, "case_id")}/reopen`, risk: "write", access: "manage", clubWide: true,
+      shape: { case_id: uuid, reason: z.string().min(3).max(500) }, body: (i) => ({ reason: str(i, "reason") }), map: shortfallView },
     { op: "booking_accounts", method: "GET", template: `${BY_ID}/booking-accounts`, path: (i) => `${byId(i)}/booking-accounts`, risk: "read", shape: { plan_id: uuid, node_kind: nodeKind.optional(), node_id: nodeId.optional() }, query: (i) => optional(i, ["node_kind", "node_id"]), multiDepartment: true, prepare: (i, c, cl) => periodDefaults(i, c, cl) },
   ] },
   "cai.finance.25.entry_correction": { source: "entry-create|reverse|receipt|tax-sphere|objections", ops: [
@@ -574,7 +603,12 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     { op: "submit", method: "POST", template: "/reports/cash/{report_id}/submit", path: (i) => `/reports/cash/${str(i, "report_id")}/submit`, risk: "write", shape: { report_id: uuid, data: data.optional() }, body: (i) => (i.data ?? {}) as JsonValue, preflight: reportOwn },
     { op: "reject", method: "POST", template: "/reports/cash/{report_id}/reject", path: (i) => `/reports/cash/${str(i, "report_id")}/reject`, risk: "write", shape: { report_id: uuid, data: data.optional() }, body: (i) => (i.data ?? {}) as JsonValue, preflight: reportOwn },
     // Einsicht: die Buchungen des Zeitraums mit Freigabe- und Beanstandungsstand.
-    { op: "entries", method: "GET", template: "/reports/cash/{report_id}/entries", path: (i) => `/reports/cash/${str(i, "report_id")}/entries`, risk: "read", shape: { report_id: uuid }, preflight: reportOwn },
+    // finanz-fluss v1.1a § 5.2: as=approved (default of an approved report) gives the held rows,
+    // as=current the rows now; as=approved on a report not approved answers report_not_approved.
+    { op: "entries", method: "GET", template: "/reports/cash/{report_id}/entries", path: (i) => `/reports/cash/${str(i, "report_id")}/entries`, risk: "read", shape: { report_id: uuid, as: z.enum(["approved", "current"]).optional() }, query: (i) => optional(i, ["as"]), preflight: reportOwn },
+    // finanz-fluss v1.1a § 5.3: the effects of later changes on the approved report, one row per
+    // effect (kind NOTE with effect NONE for a link without money effect).
+    { op: "deviations", method: "GET", template: "/reports/cash/{report_id}/deviations", path: (i) => `/reports/cash/${str(i, "report_id")}/deviations`, risk: "read", shape: { report_id: uuid }, preflight: reportOwn },
     // Sammelfreigabe der offenen fremden Buchungen — schreibt sie fest.
     { op: "approve_entries", method: "POST", template: "/reports/cash/{report_id}/approve-entries", path: (i) => `/reports/cash/${str(i, "report_id")}/approve-entries`, risk: "critical", shape: { report_id: uuid, data: data.optional() }, body: (i) => (i.data ?? {}) as JsonValue, preflight: reportOwn },
     // Die Freigabe schreibt die Buchungen des Zeitraums fest.
@@ -597,6 +631,10 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
   ] },
   "cai.finance.28.plan_result": { source: "plan-result", ops: [
     { op: "result", method: "GET", template: `${BY_ID}/result`, path: (i) => `${byId(i)}/result`, risk: "read", shape: { plan_id: uuid }, multiDepartment: true },
+    // finanz-fluss v1 § 8 with v1.1a: from the result of the year to the change of its money, at
+    // as_of (default: end of the plan) and as recorded at as_recorded. Reads only.
+    { op: "reconciliation", method: "GET", template: `${BY_ID}/reconciliation`, path: (i) => `${byId(i)}/reconciliation`, risk: "read",
+      shape: { plan_id: uuid, as_of: calendarDate.optional(), as_recorded: recordedAt.optional() }, query: (i) => optional(i, ["as_of", "as_recorded"]), multiDepartment: true },
     { op: "open_items", method: "GET", template: `${BY_ID}/open-items`, path: (i) => `${byId(i)}/open-items`, risk: "read", shape: { plan_id: uuid } },
     { op: "open_item_create", method: "POST", template: `${BY_ID}/open-items`, path: (i) => `${byId(i)}/open-items`, risk: "write", shape: { plan_id: uuid, data }, body: payload },
     { op: "open_item_update", method: "PATCH", template: `${BY_ID}/open-items/{item_id}`, path: (i) => `${byId(i)}/open-items/${str(i, "item_id")}`, risk: "write", shape: { plan_id: uuid, item_id: uuid, data }, body: payload },
