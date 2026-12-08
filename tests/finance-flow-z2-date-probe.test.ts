@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { neighbours, refusalOf } from "../scripts/finance-flow-z2.ts";
-import { checkSoll, PROBE, SOLL } from "../scripts/finance-flow-z2-date-probe.ts";
+import { checkSoll, PROBE, SOLL, storedProof } from "../scripts/finance-flow-z2-date-probe.ts";
 
 // Contract finance-payment-notes-cli v1 § 7, finding O-39: offline parts of the date probe.
 describe("Z2 date probe", () => {
@@ -11,6 +11,12 @@ describe("Z2 date probe", () => {
     expect([SOLL.noted.old.budget_result_cents, SOLL.noted.new.budget_result_cents]).toEqual([-8_000, 0]);
     expect([SOLL.noted.old.money_change_cents, SOLL.noted.new.money_change_cents]).toEqual([0, -8_000]);
     expect([SOLL.noted.old.timing_cents, SOLL.noted.new.timing_cents]).toEqual([8_000, -8_000]);
+  });
+
+  test("a stored proof counts only complete and compared again", () => {
+    const row = { step: "vorher", field: "2019 Differenz", soll: 0, ist: 0, ok: true };
+    expect(storedProof([row, row], 2)).toHaveLength(2);
+    for (const bad of [[], [row], [row, { ...row, ist: 5, ok: true }], [row, {}], null, undefined]) expect(storedProof(bad, 2)).toBeNull();
   });
 
   test("a neighbouring year of the club chains the openings; a department plan or a distant year does not", () => {

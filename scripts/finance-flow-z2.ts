@@ -30,7 +30,7 @@ const CLI_DIR = join(import.meta.dir, "..");
 const HERE = process.env.FLUSS_Z2_DIR ?? join(import.meta.dir, "finance-flow-z2");
 /** Where a run keeps its state, log and report. */
 export const runDir = () => HERE;
-const DEV_CLUB = "57eb2f95-238c-4f3f-a932-aa8e20959510";
+export const DEV_CLUB = "57eb2f95-238c-4f3f-a932-aa8e20959510";
 const PREFIX = "[Fluss Z2]";
 const YEAR = Number(process.env.FLUSS_Z2_YEAR ?? 2020);
 // Years other runs own: never book there (finding 4 of the review 77e65379..50f10f20).
@@ -158,7 +158,8 @@ export function cli(args: string[]): any {
 }
 const unwrap = (res: any) => res?.result ?? res?.data ?? res;
 export const fin = (area: string, op: string, input: object = {}, key?: string) => {
-  const res = cli(["finance", "run", area, op, "--input", JSON.stringify(input), ...(key ? ["--idempotency-key", stepKey(key)] : [])]);
+  // --club: a sign-in changed during the run stops the next call (Gegenlesen 17f70f3, 3).
+  const res = cli(["finance", "run", area, op, "--club", DEV_CLUB, "--input", JSON.stringify(input), ...(key ? ["--idempotency-key", stepKey(key)] : [])]);
   if (res.widget === "confirmation" || res.confirmation_required) throw new Error(`${area} ${op}: nur Vorschau`);
   if (res.status && res.status !== "completed") throw new Error(`${area} ${op}: ${JSON.stringify(res).slice(0, 500)}`);
   return unwrap(res);
