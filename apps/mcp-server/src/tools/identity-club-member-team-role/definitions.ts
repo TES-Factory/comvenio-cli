@@ -309,7 +309,7 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
   "cai.club.37.channel_create": definition({
     action_id: "cai.club.37.channel_create", domain: "club", source_action: "channel-create", scopes: CLUB_WRITE,
     risk: "critical_write",
-    routes: [route(null, "POST", "message", "/channels/")],
+    routes: [route(null, "GET", "club", "/departments/by_dep_id/{department_id}", "preflight"), route(null, "POST", "message", "/channels/")],
   }),
   "cai.club.38.message_list": definition({
     action_id: "cai.club.38.message_list", domain: "club", source_action: "message-list", scopes: CLUB_READ,
@@ -318,7 +318,11 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
   "cai.club.39.message_post": definition({
     action_id: "cai.club.39.message_post", domain: "club", source_action: "message-post", scopes: CLUB_WRITE,
     risk: "critical_write",
-    routes: [route(null, "GET", "message", "/channels/{channel_id}", "preflight"), route(null, "POST", "message", "/channels/{channel_id}/messages")],
+    routes: [
+      route(null, "GET", "message", "/channels/{channel_id}", "preflight"),
+      route(null, "GET", "message", "/channels/{channel_id}/members", "preflight"),
+      route(null, "POST", "message", "/channels/{channel_id}/messages"),
+    ],
   }),
 
   "cai.member.01.list": definition({

@@ -24,11 +24,22 @@ const context = { request_id: "req-demo", scopes: ["meeting.write"], club_id: cl
 const decisionAction = "cai.meeting.06.decision_create_agenda_update_cancel_option_add_options_add_promote";
 const voteAction = "cai.meeting.08.vote_cast_cast_bulk_proxy_proxy_bulk_option_retract_retract";
 
-async function run(actionId: typeof decisionAction | typeof voteAction, raw: Record<string, unknown>) {
+// GET /decisions/{id}/agenda-item answers the agenda item with its decisions (AgendaItemReadWithDetails).
+const agendaItem = (decisionClub: string) => ({ id: optionB, club_id: decisionClub, decisions: [{ id: decisionId, club_id: decisionClub }] });
+
+async function run(actionId: typeof decisionAction | typeof voteAction, raw: Record<string, unknown>, decisionClub = club) {
   const input = K9_ACTION_SCHEMAS[actionId].input.parse({ club_id: club, ...raw });
-  const { sent, client } = recorder();
+  const sent: Sent[] = [];
+  const client = { request: async (r: Sent) => { sent.push(r); return r.method === "GET" ? agendaItem(decisionClub) : {}; } } as never;
   await executeK9Operation(actionId, String(raw.operation), input as never, context, client);
-  return sent;
+  const [preflight, ...writes] = sent;
+  expect(preflight).toMatchObject({ method: "GET", path: `/decisions/${decisionId}/agenda-item` });
+  return writes;
+}
+
+async function refusedCode(promise: Promise<unknown>): Promise<string> {
+  try { await promise; } catch (error) { return (error as { code?: string }).code ?? String(error); }
+  return "not refused";
 }
 
 describe("gap 4: voting options and votes in the body of the meeting-service", () => {
@@ -43,6 +54,21 @@ describe("gap 4: voting options and votes in the body of the meeting-service", (
     ]);
   });
 
+  test("a decision of another club is refused before any option or vote is written (codex finding 3)", async () => {
+    const other = "4d4d4d4d-4d4d-4d4d-8d4d-4d4d4d4d4d4d";
+    for (const [actionId, raw] of [
+      [decisionAction, { operation: "option_add", decision_id: decisionId, option: { label: "Ja" } }],
+      [voteAction, { operation: "cast", decision_id: decisionId, vote: { voting_option_id: optionA } }],
+      [voteAction, { operation: "proxy_bulk", decision_id: decisionId, proxy_votes: [{ voting_option_id: optionA, voter_user_id: person }] }],
+    ] as const) {
+      const sent: Sent[] = [];
+      const client = { request: async (r: Sent) => { sent.push(r); return agendaItem(other); } } as never;
+      const input = K9_ACTION_SCHEMAS[actionId].input.parse({ club_id: club, ...raw });
+      expect(await refusedCode(executeK9Operation(actionId, raw.operation, input as never, context, client))).toBe("TENANT_MISMATCH");
+      expect(sent.map((r) => r.method)).toEqual(["GET"]);
+    }
+  });
+
   test("an option is only a label: counts, another club or an empty label are refused here", () => {
     const schema = K9_ACTION_SCHEMAS[decisionAction].input;
     const base = { club_id: club, operation: "option_add", decision_id: decisionId };
@@ -53,8 +79,8 @@ describe("gap 4: voting options and votes in the body of the meeting-service", (
   });
 
   test("votes use voting_option_id; bulk bodies are the service's objects", async () => {
-    const cast = await run(voteAction, { operation: "cast", decision_id: decisionId, vote: { voting_option_id: optionA } });
-    expect(cast[0]).toMatchObject({ method: "POST", path: `/votes/${decisionId}/cast`, body: { voting_option_id: optionA } });
+    const cast = await run(voteAction, { operation: "cast", decision_id: decisionId, vote: { voting_option_id: optionA, voter_name: "Gast Huber" } });
+    expect(cast[0]).toMatchObject({ method: "POST", path: `/votes/${decisionId}/cast`, body: { voting_option_id: optionA, voter_name: "Gast Huber" } });
     const bulk = await run(voteAction, { operation: "cast_bulk", decision_id: decisionId, voting_option_ids: [optionA, optionB] });
     expect(bulk[0]).toMatchObject({ path: `/votes/${decisionId}/cast/bulk`, body: { voting_option_ids: [optionA, optionB] } });
     const proxy = await run(voteAction, { operation: "proxy", decision_id: decisionId, proxy_vote: { voting_option_id: optionA, voter_user_id: person, proxy_note: "Vollmacht liegt vor" } });
@@ -71,6 +97,15 @@ describe("gap 4: voting options and votes in the body of the meeting-service", (
     // A proxy vote names for whom it is cast.
     expect(schema.safeParse({ ...base, operation: "proxy", proxy_vote: { voting_option_id: optionA } }).success).toBe(false);
     expect(schema.safeParse({ ...base, operation: "proxy_bulk", proxy_votes: [{ voting_option_id: optionA }] }).success).toBe(false);
+    // Exactly one person per proxy vote (codex finding 4).
+    const both = { voting_option_id: optionA, voter_user_id: person, voter_participant_id: optionB };
+    expect(schema.safeParse({ ...base, operation: "proxy", proxy_vote: both }).success).toBe(false);
+    expect(schema.safeParse({ ...base, operation: "proxy_bulk", proxy_votes: [both] }).success).toBe(false);
+    // A repeated option or person would count twice (codex finding 5).
+    expect(schema.safeParse({ ...base, operation: "cast_bulk", voting_option_ids: [optionA, optionA.toUpperCase()] }).success).toBe(false);
+    const twice = { voting_option_id: optionA, voter_user_id: person };
+    expect(schema.safeParse({ ...base, operation: "proxy_bulk", proxy_votes: [twice, twice] }).success).toBe(false);
+    expect(schema.safeParse({ ...base, operation: "proxy_bulk", proxy_votes: [twice, { ...twice, voting_option_id: optionB }] }).success).toBe(true);
   });
 });
 

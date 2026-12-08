@@ -1207,7 +1207,7 @@ export const K7_ACTION_SCHEMAS: Readonly<Record<K7ActionId, K7ActionSchemaContra
   ),
   "cai.club.30.friendship_respond": contract(z.object({ club_id: uuid, friendship_id: uuid, accept: z.boolean() }).strict(), friendshipOutput),
   "cai.club.31.friendship_end": contract(entityContext("friendship_id"), deleted),
-  "cai.club.32.position_list": contract(clubContext, z.array(positionOutput).max(2_000)),
+  "cai.club.32.position_list": contract(clubContext, z.array(positionOutput).max(10_000)),
   "cai.club.33.position_create": contract(z.object({ club_id: uuid, position: z.object(positionFields).strict() }).strict(), positionOutput),
   "cai.club.34.position_update": contract(
     z.object({
@@ -1218,7 +1218,7 @@ export const K7_ACTION_SCHEMAS: Readonly<Record<K7ActionId, K7ActionSchemaContra
     positionOutput,
   ),
   "cai.club.35.position_delete": contract(entityContext("position_id"), deleted),
-  "cai.club.36.channel_list": contract(clubContext, z.array(channelOutput).max(2_000)),
+  "cai.club.36.channel_list": contract(clubContext, z.array(channelOutput).max(10_000)),
   "cai.club.37.channel_create": contract(z.object({
     club_id: uuid,
     channel: z.object({
@@ -1234,7 +1234,6 @@ export const K7_ACTION_SCHEMAS: Readonly<Record<K7ActionId, K7ActionSchemaContra
   }).strict(), z.object({ messages: z.array(messageOutput).max(100), has_more: z.boolean(), cursor: uuid.nullable().optional() }).strip()),
   "cai.club.39.message_post": contract(z.object({
     club_id: uuid, channel_id: uuid, content: z.string().trim().min(1).max(10_000),
-    reply_to_message_id: uuid.optional(),
   }).strict(), messageOutput),
   "cai.member.01.list": contract(z.object({ club_id: uuid, limit: z.number().int().min(1).max(100).default(50), offset: z.number().int().min(0).default(0) }).strict(), z.object({ items: z.array(memberListItem), limit: z.number().int(), offset: z.number().int(), total: z.number().int().nullable() }).strict()),
   "cai.member.02.show": contract(entityContext("member_id"), memberDetail),

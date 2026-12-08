@@ -39,9 +39,9 @@ const routes = [
   ["cai.club.34.position_update", [["GET", "club", "/positions/{position_id}"], ["GET", "club", "/groups/{group_id}"], ["GET", "club", "/departments/by_dep_id/{department_id}"], ["PUT", "club", "/positions/{position_id}"]], "reversible_write", "admin.write"],
   ["cai.club.35.position_delete", [["GET", "club", "/positions/{position_id}"], ["DELETE", "club", "/positions/{position_id}"]], "critical_write", "admin.write"],
   ["cai.club.36.channel_list", [["GET", "message", "/channels/by-club/{club_id}"]], "read", "club.read"],
-  ["cai.club.37.channel_create", [["POST", "message", "/channels/"]], "critical_write", "club.write"],
+  ["cai.club.37.channel_create", [["GET", "club", "/departments/by_dep_id/{department_id}"], ["POST", "message", "/channels/"]], "critical_write", "club.write"],
   ["cai.club.38.message_list", [["GET", "message", "/channels/{channel_id}"], ["GET", "message", "/channels/{channel_id}/messages"]], "read", "club.read"],
-  ["cai.club.39.message_post", [["GET", "message", "/channels/{channel_id}"], ["POST", "message", "/channels/{channel_id}/messages"]], "critical_write", "club.write"],
+  ["cai.club.39.message_post", [["GET", "message", "/channels/{channel_id}"], ["GET", "message", "/channels/{channel_id}/members"], ["POST", "message", "/channels/{channel_id}/messages"]], "critical_write", "club.write"],
 ] as const;
 
 type Call = { method: string; service: string; path: string; query?: Record<string, string>; body?: unknown };
@@ -54,8 +54,8 @@ async function run(id: keyof typeof K7_ACTION_SCHEMAS, raw: Record<string, unkno
   const context = { club_id: clubId, subject_id: userId, request_id: "a0a0a0a0-a0a0-4a0a-8a0a-a0a0a0a0a0a0" } as unknown as Args[1];
   const calls: Call[] = [];
   const client = { request: async (request: Call) => { calls.push(request); return answer(request); } } as unknown as Args[2];
-  const result = await handler(K7_ACTION_SCHEMAS[id].input.parse(raw) as Args[0], context, client);
-  return { calls, result: K7_ACTION_SCHEMAS[id].output.parse(result) };
+  const raw_result = await handler(K7_ACTION_SCHEMAS[id].input.parse(raw) as Args[0], context, client);
+  return { calls, raw: raw_result, result: K7_ACTION_SCHEMAS[id].output.parse(raw_result) };
 }
 
 async function refused(promise: Promise<unknown>): Promise<string> {
@@ -102,6 +102,8 @@ describe("Org chart and messenger over OAuth (cli-organigramm-messenger v1)", ()
     const post = K7_ACTION_SCHEMAS["cai.club.39.message_post"].input;
     expect(() => post.parse({ club_id: clubId, channel_id: channelId, content: "   " })).toThrow();
     expect(() => post.parse({ club_id: clubId, channel_id: channelId, content: "Hallo", message_type: "system" })).toThrow();
+    // A reply could land in the thread of another channel (codex finding 1): not offered.
+    expect(() => post.parse({ club_id: clubId, channel_id: channelId, content: "Hallo", reply_to_message_id: messageId })).toThrow();
   });
 
   test("positions: list, create with own group, update and delete after the club check", async () => {
@@ -111,7 +113,11 @@ describe("Org chart and messenger over OAuth (cli-organigramm-messenger v1)", ()
     for (const field of ["created_by", "updated_by", "deleted_by", "is_active"]) expect(listed[field]).toBeUndefined();
 
     out = await run("cai.club.33.position_create", { club_id: clubId, position: { name: "Obmann", group_id: groupId, max_count: 1 } },
-      (r) => (r.method === "GET" ? { id: groupId, club_id: clubId } : position));
+      (r) => (r.method === "GET" ? { id: groupId, club_id: clubId } : { ...position, description: "x".repeat(5_000) }));
+    // The write flow stores the handler's result: no person ids in it (codex finding 10).
+    expect(JSON.stringify(out.raw)).not.toContain(userId);
+    expect(((out.result as Record<string, unknown>).description as string).length).toBe(4_000);
+    expect((out.result as Record<string, unknown>).description as string).toEndWith("…");
     expect(out.calls.map(one)).toEqual([
       ["GET", "club", `/groups/${groupId}`, undefined, undefined],
       ["POST", "club", `/positions/${clubId}`, undefined, { name: "Obmann", group_id: groupId, max_count: 1 }],
@@ -150,8 +156,9 @@ describe("Org chart and messenger over OAuth (cli-organigramm-messenger v1)", ()
 
   test("channels: the club's group channels without direct chats; a new channel is a custom one of the club", async () => {
     const direct = { ...channel, id: messageId, channel_type: "direct", name: "Max & Moritz" };
+    const agent = { ...channel, id: groupId, context_type: "club_agent_dm", name: "Club Agent" };
     const foreign = { ...channel, id: otherUser, club_id: otherClub };
-    let out = await run("cai.club.36.channel_list", { club_id: clubId }, () => [channel, direct, foreign]);
+    let out = await run("cai.club.36.channel_list", { club_id: clubId }, () => [channel, direct, agent, foreign]);
     expect(out.calls.map(one)).toEqual([["GET", "message", `/channels/by-club/${clubId}`, undefined, undefined]]);
     const listed = out.result as Array<Record<string, unknown>>;
     expect(listed.map((c) => c.id)).toEqual([channelId]);
@@ -161,6 +168,13 @@ describe("Org chart and messenger over OAuth (cli-organigramm-messenger v1)", ()
     expect(out.calls.map(one)).toEqual([["POST", "message", "/channels/", undefined, {
       name: "Vorstand", description: "Nur Vorstand", channel_type: "group", visibility: "member", club_id: clubId, context_type: "custom",
     }]]);
+    expect(JSON.stringify(out.raw)).not.toContain(userId);
+
+    // A department of another club is refused before the channel is created (codex finding 6).
+    const calls: Call[] = [];
+    expect(await refused(run("cai.club.37.channel_create", { club_id: clubId, channel: { name: "Jugend", visibility: "department", department_id: departmentId } },
+      (r) => { calls.push(r); return { id: departmentId, club_id: otherClub }; }))).toBe("TENANT_MISMATCH");
+    expect(calls.map((c) => [c.method, c.path])).toEqual([["GET", `/departments/by_dep_id/${departmentId}`]]);
   });
 
   test("messages: read and post only in a channel of the club, without person ids", async () => {
@@ -172,17 +186,40 @@ describe("Org chart and messenger over OAuth (cli-organigramm-messenger v1)", ()
     ]);
     const page = out.result as { messages: Array<Record<string, unknown>> };
     expect(page.messages.map((m) => m.own)).toEqual([true, false]);
+    // Mentions in the mobile format "@<user id>" (codex finding 2).
+    out = await run("cai.club.38.message_list", { club_id: clubId, channel_id: channelId },
+      (r) => (r.path.endsWith("/messages") ? { messages: [{ ...message(otherUser), content: `Danke @${userId} und @${otherUser.toUpperCase()} !` }], has_more: false } : channel));
+    expect((out.result as { messages: Array<{ content: string }> }).messages[0]!.content).toBe("Danke @Erwähnung und @Erwähnung !");
     const text = JSON.stringify(out.result);
     expect(text).not.toContain(otherUser);
     expect(text).not.toContain(userId);
 
     out = await run("cai.club.39.message_post", { club_id: clubId, channel_id: channelId, content: "Servus beinand" },
-      (r) => (r.method === "GET" ? channel : message(userId)));
+      (r) => (r.path.endsWith("/members") ? [{ user_id: userId, role: "member" }] : r.method === "GET" ? channel : message(userId)));
     expect(out.calls.map(one)).toEqual([
       ["GET", "message", `/channels/${channelId}`, undefined, undefined],
+      ["GET", "message", `/channels/${channelId}/members`, undefined, undefined],
       ["POST", "message", `/channels/${channelId}/messages`, undefined, { content: "Servus beinand", message_type: "text" }],
     ]);
     expect((out.result as Record<string, unknown>).own).toBe(true);
+    expect(JSON.stringify(out.raw)).not.toContain(userId);
+    expect(JSON.stringify(out.raw)).not.toContain(otherUser);
+
+    // A reader with the channel role readonly does not write (codex finding 7).
+    const readonly: Call[] = [];
+    expect(await refused(run("cai.club.39.message_post", { club_id: clubId, channel_id: channelId, content: "Hallo" },
+      (r) => { readonly.push(r); return r.path.endsWith("/members") ? [{ user_id: userId, role: "readonly" }] : channel; }))).toBe("PERMISSION_DENIED");
+    expect(readonly.map((c) => c.method)).toEqual(["GET", "GET"]);
+
+    // A personal chat of the club is no club channel, neither to read nor to write (codex finding 9).
+    for (const personal of [{ ...channel, channel_type: "direct", context_type: "direct" }, { ...channel, context_type: "club_agent_dm" }]) {
+      const sent: Call[] = [];
+      expect(await refused(run("cai.club.38.message_list", { club_id: clubId, channel_id: channelId },
+        (r) => { sent.push(r); return personal; }))).toBe("TENANT_MISMATCH");
+      expect(await refused(run("cai.club.39.message_post", { club_id: clubId, channel_id: channelId, content: "Hallo" },
+        (r) => { sent.push(r); return personal; }))).toBe("TENANT_MISMATCH");
+      expect(sent.map((c) => c.method)).toEqual(["GET", "GET"]);
+    }
 
     const calls: Call[] = [];
     expect(await refused(run("cai.club.39.message_post", { club_id: clubId, channel_id: channelId, content: "Hallo" },
