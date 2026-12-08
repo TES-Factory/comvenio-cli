@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { DEV_CLUB, depositsFromLog, run, type Deps, type Hub } from "../scripts/vereinsjahr-pruefung";
+import { DEV_CLUB, depositsFromLog, periodDay, run, type Deps, type Hub } from "../scripts/vereinsjahr-pruefung";
 import { POSITIONS } from "../scripts/vereinsjahr-positions";
 
 // Iteration 6 of the club-year simulation: the expected values come from the
@@ -73,7 +73,8 @@ function hub(change: (h: Record<string, any>) => void = () => {}) {
     qs.forEach(([o, i, e, c], n) => {
       reports[`rep-${acc}-${y}-${n + 1}`] = {
         id: `rep-${acc}-${y}-${n + 1}`, money_account_id: acc === "bank" ? BANK : CASH,
-        period_start: `${y}-${String(3 * n + 1).padStart(2, "0")}-01`, period_end: `${y}-${QE[n]}`,
+        // As DEV answers: the first and the last moment of the day in UTC.
+        period_start: `${y}-${String(3 * n + 1).padStart(2, "0")}-01T00:00:00Z`, period_end: `${y}-${QE[n]}T23:59:59.999999Z`,
         opening_balance_cents: o, total_income_cents: i, total_expenses_cents: e, closing_balance_cents: c,
       };
     });
@@ -133,7 +134,19 @@ describe("vereinsjahr-pruefung", () => {
     test("a statement in the hub the simulation never stored is a deviation", () => {
       const r = check({ change: (w) => { w.recon["plan-2023"][1].statement_balance_cents = 30_000; } });
       expect(r.code).toBe(1);
-      expect(r.text).toContain("Auszug ohne Aufzeichnung");
+      expect(r.text).toContain("Auszug im Hub ohne Aufzeichnung");
+    });
+    test("a stored date or difference without a statement is a deviation too", () => {
+      expect(check({ change: (w) => { w.recon["plan-2023"][1].statement_date = "2023-12-31"; } }).code).toBe(1);
+      expect(check({ change: (w) => { w.recon["plan-2023"][1].difference_cents = 0; } }).code).toBe(1);
+    });
+    test("a failed year-end statement keeps the stored opening statement expected", () => {
+      const state = withState((s) => { s[`auszug_${BANK}_2023__fehler`] = "x"; });
+      expect(check({ state }).code).toBe(0);
+      expect(check({ state, change: (w) => { Object.assign(w.recon["plan-2023"][0], { statement_balance_cents: null, statement_date: null, difference_cents: null }); } }).code).toBe(1);
+    });
+    test("a date with a suffix is not the stored date", () => {
+      expect(check({ change: (w) => { w.recon["plan-2024"][0].statement_date = "2024-12-31x"; } }).code).toBe(1);
     });
     test("the old record format reads the amount sent from stand_<year>", () => {
       const r = check({ state: withState((s) => { s.stand_2024[1].period_end_balance_cents = 31_000; }) });
@@ -150,6 +163,9 @@ describe("vereinsjahr-pruefung", () => {
       ["position id missing", (s: any) => { delete s.pos_spenden_2023; }],
       ["booking id missing", (s: any) => { delete s.entry_beitraege_2023_0; }],
       ["cash report missing", (s: any) => { delete s.report_cash_2024_q3; }],
+      ["position id twice", (s: any) => { s.pos_spenden_2023 = s.pos_beitraege_2023; }],
+      ["booking id twice", (s: any) => { s.entry_uebungsleiter_2023_0 = s.entry_beitraege_2023_0; }],
+      ["no such day", (s: any) => { s.ust_2023[1].datum = "2023-02-31"; }],
     ])("%s → exit 2", (_name, change) => {
       const r = check({ state: withState(change as (s: Record<string, any>) => void) });
       expect(r.code).toBe(2);
@@ -194,7 +210,7 @@ describe("vereinsjahr-pruefung", () => {
   describe("finding 7: deposits use the amount sent", () => {
     const log = JSON.stringify({ exit: 0, args: ["finance", "run", "money-account", "transfer_create", "--input", JSON.stringify({ data: { amount_cents: 72_000 } })], out: JSON.stringify({ result: { id: "t1" } }) });
     test("an id-only record takes the amount from the log", () => {
-      expect(depositsFromLog(log).get("t1")).toBe(72_000);
+      expect(depositsFromLog(log).get("t1")?.amount).toBe(72_000);
       const r = check({ state: withState((s) => { s.bareinzahlung_2023_q1 = "t1"; }), log });
       expect(r.code).toBe(0);
     });
@@ -205,9 +221,44 @@ describe("vereinsjahr-pruefung", () => {
       expect(r.text).toContain("○ 2024 Girokonto | Anfang: Lücke");
       expect(r.text).not.toContain("△");
     });
+    test("with an unknown deposit the flows that do not hang on it are still checked", () => {
+      const r = check({ state: withState((s) => { s.bareinzahlung_2023_q1 = "t1"; }), change: (w) => { w.recon["plan-2023"][0].period_expense_cents = 999; } });
+      expect(r.code).toBe(1);
+      expect(r.text).toContain("2023 Girokonto | Ausgaben im Jahr");
+    });
+    test.each([
+      ["a deposit in the log but not in the record", (s: any) => { delete s.bareinzahlung_2023_q1; }, log],
+      ["an amount without a transfer id", (s: any) => { s.bareinzahlung_2023_q1 = { amount_cents: 72_000 }; }, ""],
+      ["state and log disagree on the amount", (s: any) => { s.bareinzahlung_2023_q1.amount_cents = 70_000; }, log],
+    ])("%s → exit 2", (_name, change, withLog) => {
+      expect(check({ state: withState(change as (s: Record<string, any>) => void), log: withLog as string }).code).toBe(2);
+    });
     test("a different amount sent is a deviation", () => {
       expect(check({ state: withState((s) => { s.bareinzahlung_2023_q1.amount_cents = 70_000; }) }).code).toBe(1);
     });
+  });
+
+  describe("second reading: another account's report and free text are never shown", () => {
+    test("a report of another account stops without printing its values", () => {
+      const r = check({ change: (w) => { Object.assign(w.reports["rep-cash-2023-2"], { money_account_id: "acc-cash-fremd", total_income_cents: 99_900 }); } });
+      expect(r.code).toBe(2);
+      expect(r.text).not.toContain("fremd");
+      expect(r.text).not.toContain("999,00");
+    });
+    test("free text in an amount field is a deviation without its text", () => {
+      const r = check({ change: (w) => { w.recon["plan-2024"][1].opening_balance_cents = "Name Mitglied"; } });
+      expect(r.code).toBe(1);
+      expect(r.text).not.toContain("Name Mitglied");
+    });
+  });
+
+  test("a report period is the day, or exactly its first or last moment", () => {
+    expect(periodDay("2026-01-01", "start")).toBe("2026-01-01");
+    expect(periodDay("2026-01-01T00:00:00Z", "start")).toBe("2026-01-01");
+    expect(periodDay("2026-03-31T23:59:59.999999Z", "end")).toBe("2026-03-31");
+    expect(periodDay("2026-01-01T12:00:00Z", "start")).not.toBe("2026-01-01");
+    expect(periodDay("2026-03-31T23:59:59Z-fremd", "end")).not.toBe("2026-03-31");
+    expect(check({ change: (w) => { w.reports["rep-bank-2024-3"].period_end = "2024-10-01T00:00:00Z"; } }).code).toBe(1);
   });
 
   describe("finding 8: read only, the session is checked before the first read", () => {
