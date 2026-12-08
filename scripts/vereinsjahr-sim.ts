@@ -18,6 +18,7 @@
 // id and secret of the second person); it is read, never logged.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { POSITIONS, speisenSatz, type EventKey, type Pos } from "./vereinsjahr-positions";
 
 const CLI_DIR = join(import.meta.dir, "..");
 const HERE = process.env.VEREIN_SIM_DIR ?? join(import.meta.dir, "vereinsjahr-sim");
@@ -132,35 +133,6 @@ const euro = (cents: number) => (cents / 100).toFixed(2).replace(".", ",") + " �
 // Football (two teams), gymnastics, a club house with a bar (commercial
 // operation, VAT), a summer festival and a Christmas party, a shirt sponsor.
 
-// VAT treatment of a position (shadow ledger). rate: output VAT on revenue; vorsteuer:
-// share of input VAT that is deductible (1 = fully, 0 = not, 0.25 = mixed use key).
-type Ust = { art: "nicht_steuerbar" | "steuerfrei" | "steuerpflichtig"; satz?: number; vorsteuer?: number; note: string };
-type Pos = { key: string; name: string; category: string; sphere: string; dept: keyof typeof DEPT; rev?: number; exp?: number; event?: EventKey; account: "bank" | "cash"; ust: Ust };
-type EventKey = "jhv" | "arbeitseinsatz" | "sommerfest" | "meisterschaft" | "weihnacht";
-
-// Food served on site: 7 % until 2023 (Corona relief), 19 % 2024–2025, 7 % again from 2026 (§ 12 (2) Nr. 15 UStG).
-const speisenSatz = (y: number) => (y <= 2023 || y >= 2026 ? 0.07 : 0.19);
-
-const POSITIONS: Pos[] = [
-  { key: "beitraege", name: "Mitgliedsbeiträge", category: "Mitglieder", sphere: "IDEELL", dept: "verein", rev: 2_650_000, account: "bank", ust: { art: "nicht_steuerbar", note: "echter Mitgliedsbeitrag, kein Leistungsaustausch" } },
-  { key: "spenden", name: "Spenden", category: "Mitglieder", sphere: "IDEELL", dept: "verein", rev: 320_000, account: "bank", ust: { art: "nicht_steuerbar", note: "Zuwendung mit Zuwendungsbestätigung" } },
-  { key: "zuschuss", name: "Zuschuss Übungsleiter (Landessportbund)", category: "Zuschüsse", sphere: "IDEELL", dept: "sport", rev: 190_000, account: "bank", ust: { art: "nicht_steuerbar", note: "echter Zuschuss" } },
-  { key: "uebungsleiter", name: "Übungsleiterpauschalen", category: "Sportbetrieb", sphere: "IDEELL", dept: "sport", exp: 780_000, account: "bank", ust: { art: "nicht_steuerbar", vorsteuer: 0, note: "§ 3 Nr. 26 EStG, je Person bis 3.000 €" } },
-  { key: "verband", name: "Verbandsabgaben und Versicherung", category: "Verwaltung", sphere: "IDEELL", dept: "verein", exp: 330_000, account: "bank", ust: { art: "nicht_steuerbar", vorsteuer: 0, note: "Versicherungsteuer, keine Vorsteuer" } },
-  { key: "spielbetrieb_ein", name: "Spielbetrieb Eintritt", category: "Sportbetrieb", sphere: "ZWECKBETRIEB", dept: "fussball", rev: 165_000, account: "cash", ust: { art: "steuerpflichtig", satz: 0.07, note: "Zweckbetrieb § 67a AO, ermäßigt § 12 (2) Nr. 8a UStG" } },
-  { key: "spielbetrieb_aus", name: "Spielbetrieb Schiedsrichter und Fahrten", category: "Sportbetrieb", sphere: "ZWECKBETRIEB", dept: "fussball", exp: 240_000, account: "bank", ust: { art: "nicht_steuerbar", vorsteuer: 0, note: "Schiedsrichterspesen ohne Umsatzsteuer" } },
-  { key: "sommerfest_ein", name: "Sommerfest Einnahmen", category: "Veranstaltungen", sphere: "WIRTSCHAFTLICH", dept: "gesellschaft", rev: 980_000, event: "sommerfest", account: "cash", ust: { art: "steuerpflichtig", satz: 0.19, note: "Getränke 19 %, Speisen vor Ort Satz je Jahr" } },
-  { key: "sommerfest_aus", name: "Sommerfest Ausgaben", category: "Veranstaltungen", sphere: "WIRTSCHAFTLICH", dept: "gesellschaft", exp: 560_000, event: "sommerfest", account: "bank", ust: { art: "steuerpflichtig", satz: 0.19, vorsteuer: 1, note: "Wareneinkauf wirtschaftlicher Geschäftsbetrieb, voller Vorsteuerabzug" } },
-  { key: "weihnacht_ein", name: "Weihnachtsfeier Eigenanteile", category: "Veranstaltungen", sphere: "IDEELL", dept: "gesellschaft", rev: 70_000, event: "weihnacht", account: "cash", ust: { art: "nicht_steuerbar", note: "Kostenbeteiligung Mitglieder, ideell" } },
-  { key: "weihnacht_aus", name: "Weihnachtsfeier Ausgaben", category: "Veranstaltungen", sphere: "IDEELL", dept: "gesellschaft", exp: 210_000, event: "weihnacht", account: "bank", ust: { art: "steuerpflichtig", satz: 0.19, vorsteuer: 0, note: "ideeller Bereich, kein Vorsteuerabzug" } },
-  { key: "meisterschaft_ein", name: "Vereinsmeisterschaft Startgelder", category: "Sportbetrieb", sphere: "ZWECKBETRIEB", dept: "sport", rev: 48_000, event: "meisterschaft", account: "cash", ust: { art: "steuerpflichtig", satz: 0.07, note: "sportliche Veranstaltung, ermäßigt" } },
-  { key: "meisterschaft_aus", name: "Vereinsmeisterschaft Pokale und Urkunden", category: "Sportbetrieb", sphere: "ZWECKBETRIEB", dept: "sport", exp: 62_000, event: "meisterschaft", account: "bank", ust: { art: "steuerpflichtig", satz: 0.19, vorsteuer: 1, note: "Zweckbetrieb mit steuerpflichtigen Umsätzen" } },
-  { key: "sponsoring", name: "Sponsoring Trikotwerbung", category: "Sponsoring", sphere: "WIRTSCHAFTLICH", dept: "fussball", rev: 420_000, account: "bank", ust: { art: "steuerpflichtig", satz: 0.19, note: "aktive Werbeleistung, Regelsatz" } },
-  { key: "bande", name: "Bandenwerbung Sportplatz", category: "Sponsoring", sphere: "WIRTSCHAFTLICH", dept: "fussball", rev: 180_000, account: "bank", ust: { art: "steuerpflichtig", satz: 0.19, note: "Werbeleistung, Regelsatz" } },
-  { key: "zinsen", name: "Zinsen Tagesgeld", category: "Vermögen", sphere: "VERMOEGENSVERWALTUNG", dept: "verein", rev: 14_000, account: "bank", ust: { art: "nicht_steuerbar", note: "Kapitalertrag" } },
-  { key: "vereinsheim", name: "Vereinsheim Energie und Instandhaltung", category: "Vereinsheim", sphere: "IDEELL", dept: "verein", exp: 480_000, account: "bank", ust: { art: "steuerpflichtig", satz: 0.19, vorsteuer: 0.25, note: "gemischte Nutzung, Aufteilungsschlüssel 25 % Schankbetrieb (§ 15 Abs. 4 UStG)" } },
-  { key: "verwaltung", name: "Verwaltung und Software", category: "Verwaltung", sphere: "IDEELL", dept: "verein", exp: 96_000, account: "bank", ust: { art: "steuerpflichtig", satz: 0.19, vorsteuer: 0.25, note: "gemischte Nutzung, Aufteilungsschlüssel 25 %" } },
-];
 
 const SCHEDULE: Record<string, (y: number) => { date: string; share: number; text: string }[]> = {
   beitraege: (y) => [1, 4, 7, 10].map((m) => ({ date: d(y, m, 15), share: 0.25, text: `Beitragseinzug Q${(m + 2) / 3} ${y} (SEPA)` })),
@@ -452,10 +424,12 @@ async function simulateYear(year: number, accounts: { bank: string; cash: string
       const bestand = abgleichStart + kasse.filter((m) => m.date <= end).reduce((a, m) => a + m.cents, 0) - eingezahlt;
       const betrag = bestand - 30_000;
       if (betrag <= 0) continue;
-      const ok = await soft(`bareinzahlung_${year}_q${q}`, "konten", () => fin("money-account", "transfer_create", { data: {
+      // Kept with the amount sent: the check (vereinsjahr-pruefung.ts) compares with
+      // what went out, not with a figure computed again from a later opening.
+      const ok = await soft(`bareinzahlung_${year}_q${q}`, "konten", () => ({ id: fin("money-account", "transfer_create", { data: {
         from_account_id: accounts.cash, to_account_id: accounts.bank, amount_cents: betrag, transfer_date: end,
         reason: `${PREFIX} Bareinzahlung Q${q}/${year}, Kassenbestand bis auf 300 € Wechselgeld`,
-      } }).id);
+      } }).id, amount_cents: betrag }));
       if (ok) eingezahlt += betrag;
     }
   }
@@ -477,13 +451,15 @@ async function simulateYear(year: number, accounts: { bank: string; cash: string
   // stayed open), then checks, close, reports, export.
   const berichte = join(HERE, "berichte");
   const stand: any[] = (await soft(`stand_${year}`, "konten", () => fin("money-account", "reconciliation", { plan_id: planId }).accounts)) || [];
-  for (const row of stand) {
+  // Only the simulation's own two accounts — never a statement on another account of the club.
+  for (const row of stand.filter((r: any) => r.account?.id === accounts.bank || r.account?.id === accounts.cash)) {
     const name = row.account?.id === accounts.cash ? "Kassensturz" : "Kontoauszug";
+    // Kept with amount and date: the check reads them back against the hub.
     await soft(`auszug_${row.account?.id}_${year}`, "konten", () => fin("money-account", "opening", { plan_id: planId, account_id: row.account.id, data: {
       opening_date: row.opening_date, opening_balance_cents: row.opening_balance_cents,
       statement_balance_cents: row.period_end_balance_cents, statement_date: d(year, 12, 31),
       reason: `${name} 31.12.${year}`,
-    } }) && true);
+    } }) && { statement_balance_cents: row.period_end_balance_cents, statement_date: d(year, 12, 31) });
   }
   await soft(`pruefung_${year}`, "abschluss", () => { writeFileSync(join(berichte, `pruefung-${year}.json`), JSON.stringify(fin("plan-period", "audit_check", { plan_id: planId }), null, 2)); return true; });
   await soft(`abgleich_${year}`, "abschluss", () => { writeFileSync(join(berichte, `kontenabgleich-${year}.json`), JSON.stringify(fin("money-account", "reconciliation", { plan_id: planId }), null, 2)); return true; });
@@ -570,4 +546,5 @@ function taskContext(type: string, id: string): string {
   return res.id ?? res.context?.id;
 }
 
-main().catch((error) => { console.error(`✗ ${error.message}`); process.exit(1); });
+// Only a direct run simulates.
+if (import.meta.main) main().catch((error) => { console.error(`✗ ${error.message}`); process.exit(1); });
