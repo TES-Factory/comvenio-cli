@@ -92,9 +92,11 @@ export const TEMPLATE_CLUB_PREFLIGHT = "/events/{template_id}";
 
 export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefinition>> = Object.freeze({
   "cai.event.01.list": action({ action_id: "cai.event.01.list", domain: "event", source_action: "list", operations: [read("list", "/events/club/{club_id}")] }),
-  "cai.event.02.show": action({ action_id: "cai.event.02.show", domain: "event", source_action: "show", operations: [read("show", "/events/{event_id}")] }),
+  // show and update also read the planner's venue route (event-weather-proxy v1.1 § 6); without
+  // manage_events (403) the venue is left out of the answer.
+  "cai.event.02.show": action({ action_id: "cai.event.02.show", domain: "event", source_action: "show", operations: [op({ name: "show", routes: [route("GET", "event", "/events/{event_id}"), route("GET", "event", "/events/{event_id}/venue")] })] }),
   "cai.event.03.create": action({ action_id: "cai.event.03.create", domain: "event", source_action: "create", operations: [op({ name: "create", risk: "reversible_write", permissions: policy(["create_events"]), routes: [route("POST", "event", "/events/")] })] }),
-  "cai.event.04.update": action({ action_id: "cai.event.04.update", domain: "event", source_action: "update", operations: [write("update", "PATCH", "/events/{event_id}")] }),
+  "cai.event.04.update": action({ action_id: "cai.event.04.update", domain: "event", source_action: "update", operations: [op({ name: "update", risk: "reversible_write", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("PATCH", "event", "/events/{event_id}"), route("GET", "event", "/events/{event_id}/venue")] })] }),
   "cai.event.05.publish": action({ action_id: "cai.event.05.publish", domain: "event", source_action: "publish", operations: [op({ name: "publish", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", "/events/{event_id}", "preflight"), route("PATCH", "event", "/events/{event_id}")] })] }),
   "cai.event.06.delete": action({ action_id: "cai.event.06.delete", domain: "event", source_action: "delete", operations: [op({ name: "delete", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", "/events/{event_id}", "preflight"), route("DELETE", "event", "/events/{event_id}")] })] }),
   "cai.event.07.template_list_create_clone_instantiate": action({

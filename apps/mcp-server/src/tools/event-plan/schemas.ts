@@ -65,8 +65,19 @@ const eventChanges = z.object({
   start_time: dateTime.nullable().optional(), end_time: dateTime.nullable().optional(), event_type: eventFields.event_type.optional(),
   visibility_scope: eventFields.visibility_scope.optional(), organizer_type: eventFields.organizer_type.optional(), organizer_member_id: uuid.nullable().optional(),
   external_name: z.string().max(300).nullable().optional(), external_email: email.nullable().optional(), status: eventFields.status,
-  event_complexity: eventFields.event_complexity.optional(), feature_profile: eventFields.feature_profile,
+  // Without the create default: .default("simple").optional() still fills "simple", so every update
+  // turned a multi-day festival into a simple event (found 2026-12-08 with the venue test).
+  event_complexity: z.enum(["simple", "multi_day"]).optional(), feature_profile: eventFields.feature_profile,
   has_protocol_support: z.boolean().optional(), has_counter_support: z.boolean().optional(), has_purchase_support: z.boolean().optional(),
+  // Structured venue (event-weather-proxy v1.1 § 1, § 6): missing = unchanged, null = clear. The
+  // read-only venue fields are not accepted; the service checks the pairs and answers venue_invalid.
+  venue_street: z.string().max(200).nullable().optional(),
+  venue_postal_code: z.string().max(20).nullable().optional(),
+  venue_city: z.string().max(120).nullable().optional(),
+  venue_country: z.string().regex(/^[A-Za-z]{2}$/u).nullable().optional(),
+  venue_lat: z.number().finite().min(-90).max(90).nullable().optional(),
+  venue_lng: z.number().finite().min(-180).max(180).nullable().optional(),
+  venue_geocode: z.boolean().optional().describe("Sendet nur PLZ, Ort und Land an Nominatim (OpenStreetMap Foundation, UK); die Straße nicht."),
 }).strict().refine((value) => Object.keys(value).length > 0, "Mindestens eine Änderung ist erforderlich.");
 
 // Fields of the event-service's EventSeriesCreate/-Update (BUG 39bd671c): a series always hangs on an existing
