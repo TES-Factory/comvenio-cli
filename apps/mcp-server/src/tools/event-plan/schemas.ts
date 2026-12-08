@@ -1113,7 +1113,7 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     branch("delete", { event_id: uuid, expected_etag: expectedEtag }, true),
     branch("preview", { event_id: uuid, ...scaffoldContent, ttl_hours: z.number().int().min(1).max(24).optional() }),
     // v2 § 11.5: without preview_id every preview of the event.
-    branch("preview_revoke", { event_id: uuid, preview_id: uuid.optional() }),
+    branch("preview_revoke", { event_id: uuid, preview_id: uuid.optional().describe("Die eine Vorschau aus preview; ohne dieses Feld werden alle Vorschauen des Events widerrufen.") }),
   ]).superRefine((value, ctx) => {
     if (value.operation !== "set") return;
     const given = typeof value.expected_etag === "string";
