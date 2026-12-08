@@ -85,6 +85,15 @@ const eventChanges = z.object({
   venue_geocode: z.boolean().optional().describe("Sendet nur PLZ, Ort und Land an Nominatim (OpenStreetMap Foundation, UK); die Straße nicht."),
 }).strict().refine((value) => Object.keys(value).length > 0, "Mindestens eine Änderung ist erforderlich.");
 
+/**
+ * The changes of an update: every field optional and without its create default. Zod 4 fills a default in even
+ * inside `.partial()`/`.optional()`, so renaming an area sent `is_public: false` along and hid it from guests.
+ */
+export function changesOf(schema: z.ZodObject): z.ZodObject {
+  const fields = Object.entries(schema.shape).map(([name, field]) => [name, field instanceof z.ZodDefault ? field.unwrap() : field]);
+  return z.object(Object.fromEntries(fields) as z.ZodRawShape).partial().strict();
+}
+
 // Fields of the event-service's EventSeriesCreate/-Update (BUG 39bd671c): a series always hangs on an existing
 // template event; department_id is sent as default_department_id. Without defaults, so changes reset nothing.
 const seriesFields = {
@@ -101,7 +110,7 @@ const seriesData = z.object({
 }).strict().refine((value) => value.series_type === "YEARLY_TEMPLATE" || value.rrule !== undefined, "Eine wiederkehrende Serie braucht eine Regel (rrule).");
 const seriesChanges = z.object(seriesFields).partial().strict().refine((value) => Object.keys(value).length > 0);
 const areaData = z.object({ name: shortText, description: text.nullable().optional(), color: color.nullable().optional(), is_public: z.boolean().default(false), public_description: text.nullable().optional(), area_category: z.string().max(100).nullable().optional() }).strict();
-const areaChanges = areaData.partial().strict().refine((value) => Object.keys(value).length > 0);
+const areaChanges = changesOf(areaData).refine((value) => Object.keys(value).length > 0);
 const noteData = z.object({ content: text, is_public: z.boolean().default(false) }).strict();
 const leadData = z.object({ member_id: uuid, role: z.string().max(160).nullable().optional() }).strict();
 const programData = z.object({ title: shortText, description: text.nullable().optional(), start_time: dateTime.nullable().optional(), end_time: dateTime.nullable().optional(), location: z.string().max(500).nullable().optional(), sort_order: z.number().int().min(0).max(100_000).optional() }).strict();
@@ -128,14 +137,14 @@ const planData = z.object({
   crs_mode: z.enum(["geo", "image"]).default("geo"), sort_order: z.number().int().min(0).max(100_000).nullable().optional(),
   real_width_m: positive.max(100_000).nullable().optional(), real_height_m: positive.max(100_000).nullable().optional(), bounds_radius_m: positive.max(1_000_000).nullable().optional(), inherit_to_days: z.boolean().default(false),
 }).strict();
-const planChanges = planData.partial().strict().refine((value) => Object.keys(value).length > 0);
+const planChanges = changesOf(planData).refine((value) => Object.keys(value).length > 0);
 const zoneData = z.object({
   name: z.string().max(300).nullable().optional(), color: color.nullable().optional(), geometry: z.string().max(500_000).nullable().optional(),
   crs_mode: z.enum(["geo", "image"]).default("geo"), shape_type: z.enum(["polygon", "polyline"]).default("polygon"), area_id: uuid.nullable().optional(), event_id: uuid.nullable().optional(),
   length_m: positive.max(100_000).nullable().optional(), width_m: positive.max(100_000).nullable().optional(), rotation: z.number().min(-360).max(360).nullable().optional(),
   arrow: z.boolean().default(false), line_weight: positive.max(100).nullable().optional(), label_x: z.number().nullable().optional(), label_y: z.number().nullable().optional(),
 }).strict();
-const zoneChanges = zoneData.partial().strict().refine((value) => Object.keys(value).length > 0);
+const zoneChanges = changesOf(zoneData).refine((value) => Object.keys(value).length > 0);
 const position = { lat: z.number().min(-90).max(90).nullable().optional(), lng: z.number().min(-180).max(180).nullable().optional(), pos_x: z.number().nullable().optional(), pos_y: z.number().nullable().optional() } as const;
 const tableData = z.object({
   event_id: uuid, plan_id: uuid.nullable().optional(), label: z.string().max(300).nullable().optional(), number: z.number().int().nullable().optional(), capacity: z.number().int().min(1).max(100_000).default(8), ...position,
@@ -143,9 +152,9 @@ const tableData = z.object({
   furniture_type: z.enum(["beer_set", "round", "standing", "square", "custom"]).default("custom"), area_id: uuid.nullable().optional(), assignment_type: z.enum(["free", "registration", "club", "user"]).default("free"),
   assignment_label: z.string().max(300).nullable().optional(), registration_id: uuid.nullable().optional(), assigned_club_id: uuid.nullable().optional(), assigned_user_id: uuid.nullable().optional(), logo_file_id: uuid.nullable().optional(), assigned_guest_id: uuid.nullable().optional(),
 }).strict();
-const tableChanges = tableData.omit({ event_id: true }).partial().strict().refine((value) => Object.keys(value).length > 0);
+const tableChanges = changesOf(tableData.omit({ event_id: true })).refine((value) => Object.keys(value).length > 0);
 const markerData = z.object({ event_id: uuid, plan_id: uuid.nullable().optional(), marker_type: z.string().min(1).max(100), label: z.string().max(300).nullable().optional(), logo_file_id: uuid.nullable().optional(), assigned_club_id: uuid.nullable().optional(), ...position, size: z.number().positive().max(10).default(1) }).strict();
-const markerChanges = markerData.omit({ event_id: true }).partial().strict().refine((value) => Object.keys(value).length > 0);
+const markerChanges = changesOf(markerData.omit({ event_id: true })).refine((value) => Object.keys(value).length > 0);
 const guestData = z.object({ name: shortText, logo_file_id: uuid.nullable().optional() }).strict();
 
 // Festival pages: fields and limits as in event-service app/schemas/event_festival.py.
@@ -1016,7 +1025,7 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
   ])),
   "cai.event.10.assignment_list_add_remove_clear": contract(union([branch("list", { area_id: uuid }), branch("add", { area_id: uuid, event_id: uuid, member_id: uuid }), branch("remove", { area_id: uuid, member_id: uuid }, true), branch("clear", { area_id: uuid }, true)])),
   "cai.event.11.lead_list_add_update_delete": contract(union([branch("list", { area_id: uuid }), branch("add", { area_id: uuid, lead: leadData }), branch("update", { lead_id: uuid, changes: leadData.partial().strict() }), branch("delete", { lead_id: uuid }, true)])),
-  "cai.event.12.area_note_list_add_update_delete": contract(union([branch("list", { area_id: uuid, limit: z.number().int().min(1).max(200).default(50), offset: z.number().int().min(0).default(0) }), branch("add", { area_id: uuid, note: noteData }), branch("update", { note_id: uuid, changes: noteData.partial().strict() }), branch("delete", { note_id: uuid }, true)])),
+  "cai.event.12.area_note_list_add_update_delete": contract(union([branch("list", { area_id: uuid, limit: z.number().int().min(1).max(200).default(50), offset: z.number().int().min(0).default(0) }), branch("add", { area_id: uuid, note: noteData }), branch("update", { note_id: uuid, changes: changesOf(noteData) }), branch("delete", { note_id: uuid }, true)])),
   "cai.event.13.program_list_add_update_delete_reorder": contract(union([branch("list", { event_id: uuid }), branch("add", { event_id: uuid, item: programData.extend({ area_id: uuid }).strict() }), branch("update", { item_id: uuid, changes: programData.partial().strict() }), branch("delete", { item_id: uuid }, true), branch("reorder", { event_id: uuid, item_ids: z.array(uuid).min(1).max(1_000) }, true)])),
   "cai.event.14.contact_list_add_update_delete": contract(union([branch("list", { event_id: uuid }), branch("add", { event_id: uuid, contact: contactData.extend({ area_id: uuid }).strict() }), branch("update", { contact_id: uuid, changes: contactData.extend({ area_id: uuid }).partial().strict() }), branch("delete", { contact_id: uuid }, true)])),
   "cai.event.15.resource_list_add_set_remove_link_show_link_update_link_delete_usage_u": contract(union([
@@ -1024,7 +1033,7 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     branch("link_show", { link_id: uuid }), branch("link_update", { link_id: uuid, changes: resourceTarget.partial().strict() }), branch("link_delete", { link_id: uuid }, true),
     branch("usage", { target_type: z.string().max(80), target_id: uuid, range: localRange, status: z.string().max(80).optional() }), branch("usage_batch", { targets: z.array(resourceTarget.pick({ target_type: true, target_id: true })).min(1).max(200), range: localRange }),
   ])),
-  "cai.event.16.attachment_list_show_add_update_delete": contract(union([branch("list", { event_id: uuid, attachment_type: z.string().max(80).optional() }), branch("show", { attachment_id: uuid }), branch("add", { event_id: uuid, attachment: attachmentData }), branch("update", { attachment_id: uuid, changes: attachmentData.omit({ file_id: true }).partial().strict() }), branch("delete", { attachment_id: uuid }, true)])),
+  "cai.event.16.attachment_list_show_add_update_delete": contract(union([branch("list", { event_id: uuid, attachment_type: z.string().max(80).optional() }), branch("show", { attachment_id: uuid }), branch("add", { event_id: uuid, attachment: attachmentData }), branch("update", { attachment_id: uuid, changes: changesOf(attachmentData.omit({ file_id: true })) }), branch("delete", { attachment_id: uuid }, true)])),
   "cai.event.17.tag_category_and_assignment_workflows": contract(union([
     branch("category_list", {}), branch("category_show", { category_id: uuid }), branch("category_add", { category: tagData.omit({ category_id: true }) }), branch("category_update", { category_id: uuid, changes: tagData.omit({ category_id: true }).partial().strict() }), branch("category_delete", { category_id: uuid }, true),
     branch("tag_list", { category_id: uuid.optional() }), branch("tag_show", { tag_id: uuid }), branch("tag_add", { tag: tagData }), branch("tag_update", { tag_id: uuid, changes: tagData.partial().strict() }), branch("tag_delete", { tag_id: uuid }, true),
@@ -1042,7 +1051,7 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
   "cai.event.22.design_theme_and_asset_workflows": contract(union([branch("theme_show", { event_id: uuid }), branch("theme_set", { event_id: uuid, theme: themeData }), branch("theme_delete", { event_id: uuid }, true), branch("asset_list", { event_id: uuid }), branch("asset_upload", { event_id: uuid, file_id: uuid, asset_type: z.enum(["FLYER", "TITLE_PICTURE"]) }, true), branch("asset_delete", { event_id: uuid, asset_id: uuid }, true)])),
   "cai.event.23.copy_set_reset": contract(union([branch("set", { event_id: uuid, values: z.record(z.string().min(1).max(100), z.string().max(5_000)).refine((value) => Object.keys(value).length >= 1 && Object.keys(value).length <= 100) }), branch("reset", { event_id: uuid, key: z.string().min(1).max(100) }, true)])),
   "cai.event.24.dj_settings_and_request_workflows": contract(union([branch("settings", { event_id: uuid }), branch("requests", { event_id: uuid }), branch("settings_set", { event_id: uuid, enabled: z.boolean().optional(), requests_open: z.boolean().optional(), max_requests_per_user: z.number().int().min(0).max(100).optional() }), branch("request_status", { request_id: uuid, status: z.enum(["played", "rejected", "pending"]) }), branch("reset", { event_id: uuid }, true)])),
-  "cai.event.25.external_sync_workflows": contract(union([branch("list", {}), branch("add", { sync: syncData }), branch("show", { sync_id: uuid }), branch("update", { sync_id: uuid, changes: syncData.partial().strict() }), branch("delete", { sync_id: uuid }, true), branch("matches", { sync_id: uuid }), branch("run", {}, true), branch("stats", {}), branch("provider_run", { provider_id: z.string().min(1).max(160) }, true)])),
+  "cai.event.25.external_sync_workflows": contract(union([branch("list", {}), branch("add", { sync: syncData }), branch("show", { sync_id: uuid }), branch("update", { sync_id: uuid, changes: changesOf(syncData) }), branch("delete", { sync_id: uuid }, true), branch("matches", { sync_id: uuid }), branch("run", {}, true), branch("stats", {}), branch("provider_run", { provider_id: z.string().min(1).max(160) }, true)])),
   "cai.event.26.instance_previous_next_compare_clone_next": contract(union([branch("previous", { event_id: uuid }), branch("next", { event_id: uuid }), branch("compare", { event_id: uuid }), branch("clone_next", { event_id: uuid, start_time: dateTime.optional() })])),
   "cai.event.27.child_list_create_invitation_summary": contract(union([branch("list", { event_id: uuid }), branch("create", { event_id: uuid, child: childEventCreate }), branch("invitation_summary", { event_id: uuid })])),
   "cai.event.29.guest_club_list_invite_resend_update_cancel_respond": contract(union([branch("list", { event_id: uuid }), branch("invite", { event_id: uuid, guest_club: guestClubInvite }, true), branch("resend", { event_id: uuid, guest_club_id: uuid }, true), branch("update", { event_id: uuid, guest_club_id: uuid, version: rowVersion.optional(), changes: guestClubChanges }), branch("cancel", { event_id: uuid, guest_club_id: uuid }, true), branch("respond", { event_id: uuid, guest_club_id: uuid, version: rowVersion.optional(), privacy_notice_version: rowVersion.optional(), consent_text_version: rowVersion.optional(), response: guestClubResponse }), branch("mine", { event_id: uuid }), branch("withdraw", { event_id: uuid, guest_club_id: uuid, public_consent: z.literal(false).optional(), table_public: z.literal(false).optional() })]).superRefine((value, ctx) => {
