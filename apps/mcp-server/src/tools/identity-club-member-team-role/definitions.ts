@@ -267,6 +267,59 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
     permission: policy(["manage_communities"]), risk: "critical_write",
     routes: [route(null, "DELETE", "club", "/friendships/{friendship_id}")],
   }),
+  // Org chart positions (club-service /positions; contract cli-organigramm-messenger v1 § 1): the
+  // data behind the public org chart. Group and department of a position must be the club's own;
+  // an existing position is read first and must belong to the club of the sign-in.
+  "cai.club.32.position_list": definition({
+    action_id: "cai.club.32.position_list", domain: "club", source_action: "position-list", scopes: CLUB_READ,
+    routes: [route(null, "GET", "club", "/positions/by_club/{club_id}")],
+  }),
+  "cai.club.33.position_create": definition({
+    action_id: "cai.club.33.position_create", domain: "club", source_action: "position-create", scopes: ADMIN_WRITE,
+    permission: policy(["manage_club_areas"]), risk: "reversible_write",
+    routes: [
+      route(null, "GET", "club", "/groups/{group_id}", "preflight"),
+      route(null, "GET", "club", "/departments/by_dep_id/{department_id}", "preflight"),
+      route(null, "POST", "club", "/positions/{club_id}"),
+    ],
+  }),
+  "cai.club.34.position_update": definition({
+    action_id: "cai.club.34.position_update", domain: "club", source_action: "position-update", scopes: ADMIN_WRITE,
+    permission: policy(["manage_club_areas"]), risk: "reversible_write",
+    routes: [
+      route(null, "GET", "club", "/positions/{position_id}", "preflight"),
+      route(null, "GET", "club", "/groups/{group_id}", "preflight"),
+      route(null, "GET", "club", "/departments/by_dep_id/{department_id}", "preflight"),
+      route(null, "PUT", "club", "/positions/{position_id}"),
+    ],
+  }),
+  "cai.club.35.position_delete": definition({
+    action_id: "cai.club.35.position_delete", domain: "club", source_action: "position-delete", scopes: ADMIN_WRITE,
+    permission: policy(["manage_club_areas"]), risk: "critical_write",
+    routes: [route(null, "GET", "club", "/positions/{position_id}", "preflight"), route(null, "DELETE", "club", "/positions/{position_id}")],
+  }),
+  // Club messenger (message-service /channels; contract cli-organigramm-messenger v1 § 2): group and
+  // announcement channels of the club, their messages, a new channel and a new message. The
+  // message-service decides who may read, create and write; a channel is read first and must
+  // belong to the club of the sign-in.
+  "cai.club.36.channel_list": definition({
+    action_id: "cai.club.36.channel_list", domain: "club", source_action: "channel-list", scopes: CLUB_READ,
+    routes: [route(null, "GET", "message", "/channels/by-club/{club_id}")],
+  }),
+  "cai.club.37.channel_create": definition({
+    action_id: "cai.club.37.channel_create", domain: "club", source_action: "channel-create", scopes: CLUB_WRITE,
+    risk: "critical_write",
+    routes: [route(null, "POST", "message", "/channels/")],
+  }),
+  "cai.club.38.message_list": definition({
+    action_id: "cai.club.38.message_list", domain: "club", source_action: "message-list", scopes: CLUB_READ,
+    routes: [route(null, "GET", "message", "/channels/{channel_id}", "preflight"), route(null, "GET", "message", "/channels/{channel_id}/messages")],
+  }),
+  "cai.club.39.message_post": definition({
+    action_id: "cai.club.39.message_post", domain: "club", source_action: "message-post", scopes: CLUB_WRITE,
+    risk: "critical_write",
+    routes: [route(null, "GET", "message", "/channels/{channel_id}", "preflight"), route(null, "POST", "message", "/channels/{channel_id}/messages")],
+  }),
 
   "cai.member.01.list": definition({
     action_id: "cai.member.01.list", domain: "member", source_action: "list", scopes: MEMBER_BASIC,

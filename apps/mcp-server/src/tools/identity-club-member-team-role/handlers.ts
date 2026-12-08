@@ -1,4 +1,5 @@
 import {
+  createConnectorError,
   isConnectorError,
   type JsonValue,
   type RequestContext,
@@ -71,6 +72,46 @@ async function request(
   options: { query?: Record<string, string>; body?: JsonValue; timeout_ms?: number } = {},
 ): Promise<JsonValue> {
   return client.request({ method, service, path, context, ...options });
+}
+
+/**
+ * Reads an object of the club-service or message-service by id and refuses it unless it belongs
+ * to the club of the sign-in (contract cli-organigramm-messenger v1 § 3): the services check only
+ * membership in the object's own club, which a person in two clubs also has.
+ */
+async function ownClubObject(
+  client: ComvenioApiClient,
+  context: RequestContext,
+  service: string,
+  path: string,
+  clubId: string,
+): Promise<JsonObject> {
+  const value = await request(client, context, "GET", service, path);
+  const item = value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
+  if (item.club_id !== clubId) {
+    throw createConnectorError({
+      code: "TENANT_MISMATCH",
+      message: "Das Objekt gehört nicht zum Verein der Anmeldung.",
+      request_id: context.request_id,
+      retryable: false,
+    });
+  }
+  return item;
+}
+
+/** Group and department named for a position must be the club's own (§ 1). */
+async function positionReferences(client: ComvenioApiClient, context: RequestContext, clubId: string, fields: JsonObject): Promise<void> {
+  if (typeof fields.group_id === "string") await ownClubObject(client, context, "club", `/groups/${fields.group_id}`, clubId);
+  if (typeof fields.department_id === "string") {
+    await ownClubObject(client, context, "club", `/departments/by_dep_id/${fields.department_id}`, clubId);
+  }
+}
+
+/** A message without the sender's id: only whether the caller wrote it (§ 2). */
+function publicMessage(value: JsonValue, context: RequestContext): JsonValue {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
+  const { sender_user_id: sender, ...rest } = value;
+  return { ...rest, own: typeof sender === "string" && sender === context.subject_id };
 }
 
 async function mutableRole(
@@ -323,6 +364,62 @@ const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
     const id = string(input, "friendship_id");
     await request(client, context, "DELETE", "club", `/friendships/${id}`, { query: { club_id: string(input, "club_id") } });
     return { deleted: true, id };
+  },
+  // Org chart positions (contract cli-organigramm-messenger v1 § 1).
+  async "cai.club.32.position_list"(input, context, client) {
+    return request(client, context, "GET", "club", `/positions/by_club/${string(input, "club_id")}`);
+  },
+  async "cai.club.33.position_create"(input, context, client) {
+    const clubId = string(input, "club_id");
+    const position = nested(input, "position");
+    await positionReferences(client, context, clubId, position);
+    return request(client, context, "POST", "club", `/positions/${clubId}`, { body: position });
+  },
+  async "cai.club.34.position_update"(input, context, client) {
+    const clubId = string(input, "club_id");
+    const id = string(input, "position_id");
+    await ownClubObject(client, context, "club", `/positions/${id}`, clubId);
+    const changes = nested(input, "changes");
+    await positionReferences(client, context, clubId, changes);
+    return request(client, context, "PUT", "club", `/positions/${id}`, { body: changes });
+  },
+  async "cai.club.35.position_delete"(input, context, client) {
+    const id = string(input, "position_id");
+    await ownClubObject(client, context, "club", `/positions/${id}`, string(input, "club_id"));
+    await request(client, context, "DELETE", "club", `/positions/${id}`);
+    return { deleted: true, id };
+  },
+  // Club messenger (contract cli-organigramm-messenger v1 § 2). Direct chats stay out of the list.
+  async "cai.club.36.channel_list"(input, context, client) {
+    const clubId = string(input, "club_id");
+    const value = await request(client, context, "GET", "message", `/channels/by-club/${clubId}`);
+    if (!Array.isArray(value)) return value;
+    return value.filter((item) => item !== null && typeof item === "object" && !Array.isArray(item)
+      && item.channel_type !== "direct" && item.club_id === clubId);
+  },
+  async "cai.club.37.channel_create"(input, context, client) {
+    const channel = nested(input, "channel");
+    return request(client, context, "POST", "message", "/channels/", {
+      body: { ...channel, club_id: string(input, "club_id"), context_type: "custom" },
+    });
+  },
+  async "cai.club.38.message_list"(input, context, client) {
+    const data = record(input);
+    const channelId = string(input, "channel_id");
+    await ownClubObject(client, context, "message", `/channels/${channelId}`, string(input, "club_id"));
+    const query: Record<string, string> = { limit: String(data.limit), direction: String(data.direction) };
+    if (typeof data.cursor === "string") query.cursor = data.cursor;
+    const page = record(await request(client, context, "GET", "message", `/channels/${channelId}/messages`, { query }));
+    const messages = Array.isArray(page.messages) ? page.messages.map((item) => publicMessage(item, context)) : page.messages;
+    return { ...page, messages: messages ?? null };
+  },
+  async "cai.club.39.message_post"(input, context, client) {
+    const data = record(input);
+    const channelId = string(input, "channel_id");
+    await ownClubObject(client, context, "message", `/channels/${channelId}`, string(input, "club_id"));
+    const body: JsonObject = { content: string(input, "content"), message_type: "text" };
+    if (typeof data.reply_to_message_id === "string") body.reply_to_message_id = data.reply_to_message_id;
+    return publicMessage(await request(client, context, "POST", "message", `/channels/${channelId}/messages`, { body }), context);
   },
 
   async "cai.member.01.list"(input, context, client) {
