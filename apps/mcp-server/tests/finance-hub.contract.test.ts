@@ -60,12 +60,13 @@ function recording(answer: (request: ComvenioApiRequest) => JsonValue, bytes?: C
 }
 
 describe("Finance Hub: Inventar", () => {
-  test("23 Aktionen mit ihren Teiloperationen, keine davon öffnet einen Plan wieder", () => {
+  test("25 Aktionen mit ihren Teiloperationen, keine davon öffnet einen Plan wieder", () => {
     // +1 budget-saison-03 (cai.finance.37.budget_season), +1 buchhaltung-13-04 (cai.finance.38.entry_detail),
     // +1 bereich-als-sicht-04 (cai.finance.39.budget_period), +1 Datenhoheit Stufe 2 (cai.finance.40.crypto),
     // +2 steuerprofil v1 (cai.finance.42.tax_profile, cai.finance.43.tax_values),
-    // +1 steuerprofil v2.5 § H.2 (cai.finance.45.payment_date_probe).
-    expect(Object.keys(HUB_ACTION_DEFINITIONS)).toHaveLength(23);
+    // +1 steuerprofil v2.5 § H.2 (cai.finance.45.payment_date_probe),
+    // +2 finance-payment-notes-cli v1 (cai.finance.46.payment_date, cai.finance.47.document_group).
+    expect(Object.keys(HUB_ACTION_DEFINITIONS)).toHaveLength(25);
     expect(hubOperationCount()).toBeGreaterThan(70);
     const routes = Object.values(HUB_ACTION_DEFINITIONS).flatMap((definition) => Object.values(definition.operations).flatMap((operation) => operation.backend_routes));
     // finanz-fluss v1.1a § 6.5: shortfall_reopen reopens a cash shortfall case, never a plan.

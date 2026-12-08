@@ -227,9 +227,10 @@ describe("Comvenio connector inventory contract", () => {
     // +1 D15 probe of the payment dates (contract steuerprofil v2.5 § H.2, cai.finance.45.payment_date_probe),
     // +1 recipe links of a menu item (G4 DEV-Gegenprobe Festbedarf Stufe B, cai.menu.11.item_recipes).
     // +1 free event page, DEV only until the PROD release (contract event-seite-geruest v1 § 8, cai.event.35.page_scaffold).
+    // +2 payment day with its chain of notes and payment groups (contract finance-payment-notes-cli v1, cai.finance.46..47).
     // +8 org chart positions and club messenger (contract cli-organigramm-messenger v1, cai.club.32..39).
-    expect(directActionIds).toHaveLength(468);
-    expect(new Set(directActionIds).size).toBe(468);
+    expect(directActionIds).toHaveLength(470);
+    expect(new Set(directActionIds).size).toBe(470);
     expect(additiveActionIds).toEqual([
       // Chronicle backfill (user-service, task ee9703ef): no legacy command; MasterAdmin only.
       "cai.chronicle.01.backfill",
@@ -348,6 +349,9 @@ describe("Comvenio connector inventory contract", () => {
       "cai.finance.43.tax_values",
       // Contract steuerprofil v2.5 § H.2: the read-only D15 probe — new in the service.
       "cai.finance.45.payment_date_probe",
+      // Contract finance-payment-notes-cli v1 § 1: payment day and notes of an entry, payment groups — new in the service.
+      "cai.finance.46.payment_date",
+      "cai.finance.47.document_group",
       // Follow requests (user-service /follows, contract folgeanfragen v1): always the signed-in
       // person, no legacy command.
       "cai.follow.01.request",
@@ -459,8 +463,8 @@ describe("Comvenio connector inventory contract", () => {
     expect(Object.keys(definitions).sort()).toEqual([...directActionIds].sort());
     expect(Object.keys(schemas).sort()).toEqual([...directActionIds].sort());
     expect(summary).toMatchObject({
-      discovered_actions: 468,
-      published_domain_actions: 466,
+      discovered_actions: 470,
+      published_domain_actions: 468,
       blocked_action_ids: [
         "cai.club.01.info",
         "cai.role.15.effective",

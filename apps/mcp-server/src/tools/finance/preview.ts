@@ -2,12 +2,13 @@ import type { ComvenioApiClient } from "@comvenio/comvenio-client";
 import type { JsonValue, RequestContext } from "@comvenio/connector-contracts";
 import { createConnectorError, isConnectorError } from "@comvenio/connector-contracts";
 import { request } from "./handlers.ts";
+import { DOCUMENT_GROUP_ACTION, PAYMENT_DATE_ACTION, paymentNotesPreview } from "./payment-notes.ts";
 import type { K14ActionDefinition, K14OperationDefinition, K14PreviewContent } from "./types.ts";
 
 type JsonObject = { [key: string]: JsonValue };
 function record(value: JsonValue): JsonObject { return value !== null && typeof value === "object" && !Array.isArray(value) ? value : {}; }
 function identifier(input: JsonObject): string {
-  for (const key of ["entry_id", "transfer_id", "position_id", "year", "club_id"]) if (input[key] !== undefined && input[key] !== null) return String(input[key]);
+  for (const key of ["group_id", "entry_id", "transfer_id", "position_id", "year", "club_id"]) if (input[key] !== undefined && input[key] !== null) return String(input[key]);
   return "Finanzen";
 }
 
@@ -650,6 +651,15 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
         : `Der Fehlbetragsfall vom ${String(fall.first_day)} bis ${String(fall.last_day)} (Fehlbetrag ${euro(fall.shortfall_cents)}) soll von Hand geklärt werden: gezählt ${euro(eingabe.counted_balance_cents)} am ${gezaehltAm ?? "—"}, Nachweis ${nachweis ?? (typeof eingabe.receipt_file_id === "string" ? "Beleg" : "—")}. Fehlt eine Pflichtangabe, lehnt der Dienst ab. Danach sperrt dieser Fall den Abschluss nicht mehr; andere offene Fälle der Kasse sperren weiter.`,
     };
   }
+  // finance-payment-notes-cli v1 § 4.3: the state read before the click (entry with its head and
+  // partner, group with its members and amounts, both groups of a reversal), the effect in words
+  // and the fingerprint the confirmation is bound to. The confirmed call reads again (tool-set).
+  let paymentNotes: Pick<K14PreviewContent, "safe_summary" | "binding" | "affected_count"> = {};
+  if (definition.action_id === PAYMENT_DATE_ACTION || definition.action_id === DOCUMENT_GROUP_ACTION) {
+    const notes = await paymentNotesPreview(definition.action_id, operation.operation, data, context, client);
+    effects.push(notes.effect);
+    paymentNotes = { safe_summary: notes.safe_summary, binding: notes.binding, affected_count: notes.affected };
+  }
   // Eine Korrektur nennt die geänderten Felder und ihren Grund.
   if (definition.action_id === "cai.finance.18.entry_update") {
     const changes = record(data.changes ?? null);
@@ -657,5 +667,5 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
   }
   if (definition.action_id === "cai.finance.19.entry_delete") effects.push({ type: "booking_removal", entry_id: data.entry_id ?? null, changes_actual_totals: true });
   if (definition.action_id === "cai.finance.20.entry_approve") effects.push({ type: "booking_approval", entry_id: data.entry_id ?? null, marks_entry_as_verified: true });
-  return { subject: identifier(data), summary: `${definition.source_action}: ${operation.operation}`, effects, ...taxRecalculation, ...deviceRevocation, ...shortfallResolution };
+  return { subject: identifier(data), summary: `${definition.source_action}: ${operation.operation}`, effects, ...taxRecalculation, ...deviceRevocation, ...shortfallResolution, ...paymentNotes };
 }

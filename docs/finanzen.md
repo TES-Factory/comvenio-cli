@@ -248,6 +248,43 @@ ein solcher Plan endet mit `VALIDATION_FAILED` und dem Grund `payment_date_probe
 Mehr als 50 000 Paare in der Auswahl enden mit `payment_date_probe_too_large`; dann nach Konto oder
 Plan eingrenzen.
 
+### Zahlungstag, Zahlungstagsvermerke und Beleggruppen
+
+Der Zahlungstag einer Buchung ist der Tag, an dem das Geld floss. Ohne Angabe nimmt der Dienst den
+Buchungstag an (Herkunft `ASSUMED`). Beide Bereiche gehören dem ganzen Verein: In einer Anmeldung
+für eine Abteilung werden sie nicht angeboten, und `--department` lehnt die CLI ab. Lesen erlaubt
+„Finanzen sehen“, alles andere „Finanzen verwalten“.
+
+1. Zahlungstag lesen: `comvenio finance run payment-date show --input '{"entry_id": "…"}'`
+   (Action: `cai.finance.46.payment_date`). Die Antwort nennt Buchungs- und Zahlungstag, die
+   Herkunft, ob der Tag unbestätigt ist, die Beleggruppe (`document_group_id`), Storno-Verweise und
+   den Kopf der Vermerkskette (`head`); keine Freitexte, keine Personen.
+2. Zahlungstag setzen: `comvenio finance run payment-date set --input '{"entry_id": "…", "payment_date": "2027-01-05"}'`.
+   Die Herkunft wird danach `ENTERED` — dafür gibt es keinen Rückweg. Über den Jahreswechsel lehnt
+   der Dienst mit `payment_date_crosses_year` ab; dann ist der Vermerk der Weg.
+3. Vermerk anfügen: `comvenio finance run payment-date note --input '{"entry_id": "…", "kind": "DAY", "payment_date": "2027-01-05", "reason": "…"}'`.
+   `kind` ist `DAY` (mit Tag), `CLARIFICATION` (ohne Tag) oder `WITHDRAWAL` (ohne Tag, mit
+   `supersedes_id`). Ein Glied wird nie gelöscht; berichtigt wird nur durch ein Folgeglied mit
+   `supersedes_id` = `head.id` aus `show`. Bei einem Stornopaar schreibt der Dienst an beiden
+   Buchungen.
+4. Beleggruppe lesen: `comvenio finance run document-group show --input '{"group_id": "…"}'`
+   (Action: `cai.finance.47.document_group`). Eine Liste der Gruppen gibt es nicht; die Gruppe
+   einer Buchung nennt `payment-date show`.
+5. Gruppe anlegen und ändern: `create` (`money_account_id`, `payment_date`, `entry_ids`), `add`
+   und `replace` (`entry_ids`, `confirm_payment_date`), `remove` (`entry_id`), `dissolve`
+   (`reason`), `approve` (`note`), `reverse` (`reason`, `booking_date`) und `note` (wie oben, mit
+   `supersedes_group_correction_id` = `group_correction_id` aus `show`). Je Aufruf höchstens 25
+   Buchungen; mehr in Schritten mit `add`.
+
+Jeder Schritt außer `show` und `remove` ist kritisch: `finance run` endet mit der Vorschau und
+nennt unter `next_step` den Befehl `comvenio action confirm …`; erst die Bestätigung schreibt. Die
+Vorschau nennt Tag, Herkunft und Kopf der Kette bzw. Zustand, Konto, Tag, Mitglieder mit Betrag
+und Zahlung, bei einem Stornopaar oder einer stornierten Gruppe beide Seiten. Ändert sich der Stand
+zwischen Vorschau und Bestätigung, endet die Bestätigung mit `CONFLICT`, und nichts wird
+geschrieben; dann neu lesen und eine neue Vorschau erstellen. Passt eine Gruppe nicht vollständig
+in die Vorschau (über 1.000 Zeichen), gibt es keine Bestätigung. Gründe und Freigabenotizen
+bleiben im Verein: keine Namen Dritter, keine Gesundheits- oder Kontodaten.
+
 ### Was hier (noch) nicht geht
 
 | Bereich | Lage |
@@ -633,6 +670,8 @@ Zweck: Der Arbeitsplatz des Kassiers für alles, was als Beleg hereinkommt: zuor
 - `cai.finance.42.tax_profile` — list, show, set, recalculate (lesen, ändern, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.43.tax_values` — list (lesen) · Scopes: `club.read`
 - `cai.finance.45.payment_date_probe` — report (lesen) · Scopes: `finance.read`
+- `cai.finance.46.payment_date` — show, set, note (lesen, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
+- `cai.finance.47.document_group` — show, create, add, replace, remove, dissolve, approve, reverse, note (lesen, ändern mit Bestätigung, ändern) · Scopes: `finance.read`, `finance.write`
 <!-- /gen:docs -->
 
 ## Fehler

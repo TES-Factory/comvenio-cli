@@ -201,7 +201,7 @@ describe("K14: was der Dienst im Rumpf verlangt", () => {
     const finance = createK14ToolSet({ client: client(async () => null), write_safety: allowWrites });
     const ids = finance.listDefinitions().map((definition) => definition.action_id);
     // 19 aus K14, 16 aus dem vollständigen Finance Hub (hub.ts) — keine davon öffnet wieder.
-    expect(ids).toHaveLength(43); // +1 budget-organigramm-04 (cai.finance.36), +1 budget-saison-03 (cai.finance.37), +1 buchhaltung-13-04 (cai.finance.38), +1 bereich-als-sicht-04 (cai.finance.39), +1 Datenhoheit Stufe 2 (cai.finance.40), +1 Beleg-Upload (cai.finance.41), +2 steuerprofil v1 (cai.finance.42, .43), +1 steuerprofil v2.5 (cai.finance.45)
+    expect(ids).toHaveLength(45); // +1 budget-organigramm-04 (cai.finance.36), +1 budget-saison-03 (cai.finance.37), +1 buchhaltung-13-04 (cai.finance.38), +1 bereich-als-sicht-04 (cai.finance.39), +1 Datenhoheit Stufe 2 (cai.finance.40), +1 Beleg-Upload (cai.finance.41), +2 steuerprofil v1 (cai.finance.42, .43), +1 steuerprofil v2.5 (cai.finance.45), +2 finance-payment-notes-cli v1 (cai.finance.46, .47)
     expect(ids.some((id) => id.includes("reopen"))).toBe(false);
   });
 
@@ -608,7 +608,9 @@ describe("K14: der Routenvertrag nennt die Vorpruefungen", () => {
       // Beleg-Upload: die Buchung wird vor dem Jobstart und im Job vor dem Verbrauch der Datei gelesen.
       "cai.finance.41.receipt_upload",
       // steuerprofil v1: set liest das gespeicherte Profil des Jahres, die Vorschau von recalculate das geltende.
-      "cai.finance.42.tax_profile"];
+      "cai.finance.42.tax_profile",
+      // finance-payment-notes-cli v1 § 4.1: every entry and group with the positive club check, every group with its account.
+      "cai.finance.46.payment_date", "cai.finance.47.document_group"];
     for (const definition of finance.listDefinitions()) {
       const routen = Object.values(definition.operations).flatMap((operation) => operation.backend_routes);
       const hatPreflight = routen.some((route) => route.purpose === "preflight");
@@ -653,6 +655,12 @@ describe("K16-01: das Leserecht Finanzen einsehen", () => {
     for (const operation of operationen) {
       const liest = operation.risk_class === "read";
       expect(operation.permission_policy.any_of.includes("view_finances")).toBe(liest);
+    }
+    // finance-payment-notes-cli v1 § 3: show of the payment day and of a payment group reads with
+    // view_finances; every other operation of both actions writes and needs „Finanzen verwalten“.
+    for (const id of ["cai.finance.46.payment_date", "cai.finance.47.document_group"]) {
+      const operations = Object.values(HUB_ACTION_DEFINITIONS[id]!.operations);
+      expect(operations.filter((operation) => operation.permission_policy.any_of.includes("view_finances")).map((operation) => operation.operation)).toEqual(["show"]);
     }
   });
 

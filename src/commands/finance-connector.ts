@@ -9,9 +9,11 @@
 // Kassenberichts, Prüfexport, Löschen) antworten zuerst mit einer Vorschau. Das
 // CLI bestätigt sie selbst — der Befehl, den ein Mensch eintippt, IST seine
 // Bestätigung. Die Vorschau steht mit `--json` in der Ausgabe; `--no-confirm`
-// hält vor der Bestätigung an und gibt sie aus. Ausnahme: Das Nachrechnen der Umsatzsteuer
-// eines Jahres (`run tax-profile recalculate`) endet immer mit der Vorschau und dem Befehl
-// `comvenio action confirm …` — die Bestätigung gibt der Mensch ausdrücklich.
+// hält vor der Bestätigung an und gibt sie aus. Ausnahmen: Das Nachrechnen der Umsatzsteuer
+// eines Jahres (`run tax-profile recalculate`), die Klärung eines Fehlbetrags von Hand
+// (`run money-account shortfall_resolve`) und jeder kritische Schritt an Zahlungstag und
+// Beleggruppe (`run payment-date …`, `run document-group …`) enden immer mit der Vorschau und dem
+// Befehl `comvenio action confirm …` — die Bestätigung gibt der Mensch ausdrücklich.
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -54,15 +56,28 @@ export const FINANCE_AREAS: Record<string, string> = {
   "tax-values": "cai.finance.43.tax_values",
   // steuerprofil v2.5 § H.2: the read-only D15 probe of the payment dates (operation report).
   "payment-date-probe": "cai.finance.45.payment_date_probe",
+  // finance-payment-notes-cli v1 § 1: payment day and chain of notes of an entry, payment groups.
+  "payment-date": "cai.finance.46.payment_date",
+  "document-group": "cai.finance.47.document_group",
 };
 
 // Critical steps the typed command does NOT confirm by itself: the person sees the preview and
 // confirms it with `comvenio action confirm`, as after `action call` (steuerprofil, second
 // reading 6086287a finding 3 — the recalculation rewrites the VAT of a whole year).
-const EXPLICIT_CONFIRMATION = new Set<string>(["cai.finance.42.tax_profile:recalculate"]);
+// finance-payment-notes-cli v1 § 4.3: every critical step of the payment day and the payment groups
+// (a day ENTERED for good, a link never deleted, a group fixed, reversed or dissolved), and the
+// manual resolution of a cash shortfall case, which then stops blocking the close of the year.
+const EXPLICIT_CONFIRMATION = new Set<string>([
+  "cai.finance.42.tax_profile:recalculate",
+  "cai.finance.24.money_account:shortfall_resolve",
+  "cai.finance.46.payment_date:set", "cai.finance.46.payment_date:note",
+  "cai.finance.47.document_group:create", "cai.finance.47.document_group:add", "cai.finance.47.document_group:replace",
+  "cai.finance.47.document_group:dissolve", "cai.finance.47.document_group:approve", "cai.finance.47.document_group:reverse",
+  "cai.finance.47.document_group:note",
+]);
 // Areas that belong to the club as a whole: --department has no meaning there and is refused
-// instead of ignored (second reading 6086287a finding 6).
-const CLUB_WIDE_AREAS = new Set<string>(["tax-profile", "payment-date-probe"]);
+// instead of ignored (second reading 6086287a finding 6; finance-payment-notes-cli v1 § 1).
+const CLUB_WIDE_AREAS = new Set<string>(["tax-profile", "payment-date-probe", "payment-date", "document-group"]);
 
 /**
  * --idempotency-key where nothing takes it: refused before the sign-in (Gegenlesen eb0c91a9, 2).

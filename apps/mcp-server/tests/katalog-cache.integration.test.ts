@@ -267,7 +267,10 @@ describe("cached tools/list equals the SDK's own list", () => {
     expect(readOnly).not.toContain(domainToolName("cai.member.03.add"));
     expect(anonymous.every((name) => !name.startsWith("cv_"))).toBe(true);
     expect(names(scenarios[3]!.name)).toContain("cv_fn_club_faq_answer");
-  });
+    // Ten full tool lists, each against the SDK's own conversion: the time grows with the catalog
+    // and stood at the default 5 s on a loaded machine (479 tools, 2026-12-08). The test checks
+    // equality, not speed.
+  }, 20_000);
 
   test("shares the converted schemas between requests and keeps them frozen", async () => {
     const first = buildServer(scenarios[0]!);
