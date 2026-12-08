@@ -870,6 +870,81 @@ const htmlOut = z.object({ filename: z.string().max(100), content_type: z.litera
 // The dish search ({items}) comes last: an existing empty shopping list ({shopping_list_id, …,
 // items: []}) would otherwise lose its head to it (codex CLI stage B, finding 5).
 const mealOutput = z.union([confirmationPreviewOut, mealsOut, mealOrdersOut, mealSummaryOut, csvOut, htmlOut, guestClubOut, shoppingScopeChangedOut, shoppingResultOut, shoppingListOut, shoppingItemOut, menuItemsOut, z.null()]);
+// Free event page (contract event-seite-geruest v1 § 2.2, § 5, § 8; club-service internal_design.py).
+// One slot schema for service, CLI and browser: the building blocks of § 5.1 and the sections of
+// § 5.2. Unknown kinds and keys are refused here, before the call; the service checks again.
+export const EVENT_SECTION_KINDS = [
+  "event.anmeldung", "event.uebersicht", "event.programm", "event.turniere", "event.bereiche",
+  "event.gelaendeplan", "event.wetter", "event.sponsoren", "event.news", "event.gaeste-feed",
+  "event.galerie", "event.dj-mode", "event.kontakte", "event.speisekarten", "event.festkopf",
+  "event.fest-grussworte", "event.fest-rollen", "event.festzug", "event.gastvereine",
+  "event.fest-anreise", "event.fest-faq",
+] as const;
+const SCAFFOLD_MAX_SLOTS = 60;
+const utf8Bytes = (value: string) => new TextEncoder().encode(value).length;
+const maxBytes = (limit: number, label: string) => z.string().refine((value) => utf8Bytes(value) <= limit, `${label}: höchstens ${limit / 1024} KiB.`);
+const slotText = maxBytes(8 * 1024, "Text eines Slots");
+// § 3.2: https, mailto and tel only; relative links and other schemes are refused by the service.
+const slotHref = z.string().trim().min(1).max(2_048).refine((value) => /^(?:https:\/\/|mailto:|tel:)/iu.test(value), "Nur Links mit https:, mailto: oder tel: sind erlaubt.");
+const sectionConfig = z.object({ title: z.string().max(80).optional() }).strict();
+const scaffoldSlot = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("heading"), config: z.object({ text: slotText }).strict() }).strict(),
+  z.object({ kind: z.literal("text"), config: z.object({ content: slotText }).strict() }).strict(),
+  z.object({ kind: z.literal("link"), config: z.object({ label: slotText, href: slotHref, new_tab: z.boolean().optional() }).strict() }).strict(),
+  z.object({ kind: z.literal("image"), config: z.object({ file_id: uuid, alt: z.string().max(300).optional(), credit: z.string().max(120).optional() }).strict() }).strict(),
+  ...EVENT_SECTION_KINDS.map((kind) => z.object({ kind: z.literal(kind), config: sectionConfig.optional() }).strict()),
+] as unknown as [z.ZodObject<any>, z.ZodObject<any>, ...z.ZodObject<any>[]]);
+const slotName = z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/u, "Slot-Name: a-z, 0-9 und Bindestrich, höchstens 63 Zeichen.");
+const slotMap = z.record(slotName, scaffoldSlot)
+  .refine((value) => Object.keys(value).length <= SCAFFOLD_MAX_SLOTS, `Höchstens ${SCAFFOLD_MAX_SLOTS} Slots.`)
+  .refine((value) => utf8Bytes(JSON.stringify(value)) <= 64 * 1024, "Slots: höchstens 64 KiB.");
+// show answers the slots as a list with their names (a typed output); set and preview take that
+// list back as it is, or the object { name: { kind, config } } the service stores.
+// The handler turns the list into that object (handlers.ts slotObject); no transform here, so the
+// published input schema names both forms.
+const namedSlot = z.discriminatedUnion("kind", scaffoldSlot.options.map((option) => option.extend({ name: slotName })) as unknown as [z.ZodObject<any>, z.ZodObject<any>, ...z.ZodObject<any>[]]);
+const slotList = z.array(namedSlot)
+  .max(SCAFFOLD_MAX_SLOTS, `Höchstens ${SCAFFOLD_MAX_SLOTS} Slots.`)
+  .refine((items) => unique(items, (item) => String(item.name)), "Jeder Slot-Name darf nur einmal vorkommen.")
+  .refine((items) => utf8Bytes(JSON.stringify(items)) <= 64 * 1024, "Slots: höchstens 64 KiB.");
+const scaffoldSlots = z.union([slotMap, slotList]);
+const scaffoldContent = {
+  html: maxBytes(64 * 1024, "HTML").refine((value) => value.trim() !== "", "Das Gerüst braucht HTML."),
+  css: maxBytes(32 * 1024, "CSS").optional(),
+  slots: scaffoldSlots.optional(),
+} as const;
+const scaffoldMode = z.enum(["studio", "scaffold"]);
+// The ETag show returned (with or without quotes); the CLI never reads it itself (§ 8).
+const expectedEtag = z.string().trim().min(1).max(200);
+// The stored slots as the club-service cleaned them: the fields of § 5, each optional, so a read
+// never fails on a field the cleaning left out.
+const scaffoldSlotOut = z.object({
+  name: z.string().max(80),
+  kind: z.string().max(80),
+  config: z.object({
+    text: z.string().optional(), content: z.string().optional(), label: z.string().optional(), href: z.string().optional(),
+    new_tab: z.boolean().optional(), file_id: z.string().optional(), alt: z.string().optional(), credit: z.string().optional(),
+    title: z.string().optional(),
+  }).optional(),
+});
+// Warnings of the design check (club-service geruest_regeln.Befund): fixed words for class, rule
+// and severity, the line, the slot name and an excerpt of the caller's own skeleton.
+const scaffoldWarningOut = z.object({
+  klasse: z.string().max(80).optional(), regel: z.string().max(20).optional(), schwere: z.string().max(20).optional(),
+  zeile: z.number().int().optional(), slot: z.string().max(80).optional(), text: z.string().max(500).optional(),
+});
+const scaffoldReadOut = z.object({
+  scaffold: z.object({
+    event_id: uuid.nullable(), mode: scaffoldMode.nullable(), html: z.string(), css: z.string(),
+    slots: z.array(scaffoldSlotOut).max(1_000), rules_version: z.number().int().nullable(), updated_at: z.string().nullable(),
+  }),
+  warnings: z.array(scaffoldWarningOut).max(1_000),
+  etag: z.string().max(200).nullable(),
+});
+const scaffoldDeletedOut = z.object({ deleted: z.literal(true), mode: z.literal("studio"), previews_revoked: z.literal(true) });
+const scaffoldPreviewOut = z.object({ preview_id: uuid.nullable(), expires_at: z.string().nullable(), url: z.string().max(2_048).nullable(), hint: z.string() });
+const scaffoldRevokedOut = z.object({ deleted: z.literal(true), id: uuid });
+const scaffoldOutput = z.union([confirmationPreviewOut, scaffoldReadOut, scaffoldDeletedOut, scaffoldPreviewOut, scaffoldRevokedOut]);
 const ownGroupOutput = z.union([confirmationPreviewOut, ownGroupsOut]);
 const tableOutput = z.union([confirmationPreviewOut, suggestionOut, confirmOut, releaseOut]);
 
@@ -976,6 +1051,22 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     // catering v3 § 2.2: the suggestion's version as read and the tables of held_by_inactive.
     branch("release", { event_id: uuid, plan_id: uuid, version: rowVersion, table_ids: z.array(uuid).min(1).max(500).refine((items) => unique(items, (item) => item), "Ein Tisch darf nur einmal vorkommen.") }, true),
   ]), tableOutput),
+  // Free event page (contract event-seite-geruest v1 § 8): set needs either the ETag of show or
+  // create: true (If-None-Match: *), never both and never neither.
+  "cai.event.35.page_scaffold": contract(union([
+    branch("show", { event_id: uuid }),
+    branch("set", { event_id: uuid, mode: scaffoldMode, ...scaffoldContent, expected_etag: expectedEtag.optional(), create: z.literal(true).optional() }, true),
+    branch("mode", { event_id: uuid, mode: scaffoldMode, expected_etag: expectedEtag }, true),
+    branch("delete", { event_id: uuid, expected_etag: expectedEtag }, true),
+    branch("preview", { event_id: uuid, ...scaffoldContent, ttl_hours: z.number().int().min(1).max(24).optional() }),
+    branch("preview_revoke", { event_id: uuid, preview_id: uuid }),
+  ]).superRefine((value, ctx) => {
+    if (value.operation !== "set") return;
+    const given = typeof value.expected_etag === "string";
+    if (given === (value.create === true)) {
+      ctx.addIssue({ code: "custom", path: ["expected_etag"], message: "Entweder expected_etag (aus show) oder create: true für die Erstanlage angeben." });
+    }
+  }), scaffoldOutput),
   "cai.event.28.menu_list_assign_unassign": contract(union([branch("list", { event_id: uuid }), branch("assign", { event_id: uuid, event_area_id: uuid, menu_id: uuid, notes: text.nullable().optional() }), branch("unassign", { event_menu_id: uuid }, true)])),
 
   "cai.plan.01.list": contract(plain({ event_id: uuid })),

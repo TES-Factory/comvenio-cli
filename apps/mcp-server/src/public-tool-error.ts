@@ -58,6 +58,20 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "superseded",
   "scope_changed",
   "quantity_too_large",
+  // event-service app/routes/event_page_scaffold.py (event-seite-geruest v1 § 2.2, § 8): fixed
+  // codes after manage_events on the event and the CLI's check that the event belongs to the
+  // selected club. A stale or missing If-Match, a body over the limits, the write lock and an
+  // unreachable design check say nothing about another club or person. The service's
+  // version_conflict reaches the customer as scaffold_version_conflict (handlers.ts): the bare
+  // code already carries the tournament series' sentence.
+  "scaffold_version_conflict",
+  "scaffold_event_changed",
+  "if_match_required",
+  "scaffold_too_large",
+  "scaffold_writes_disabled",
+  "design_check_unavailable",
+  // 404 of show, mode and delete; shown only for cai.event.35 (REVIEWED_NOT_FOUND).
+  "scaffold_not_found",
 ]);
 
 /**
@@ -77,6 +91,17 @@ const COLON_DETAIL_FORMS: ReadonlyMap<string, { texts: ReadonlySet<string>; tabs
   }],
   ["DESIGN_VERSION_CONFLICT", {
     texts: new Set(["das Design wurde inzwischen geändert, bitte neu laden"]),
+    tabs: false,
+  }],
+  // The design check of the club-service, forwarded by the event-service for the free event page
+  // (event-seite-geruest v1 § 3, v1.1 § 3.3; homepage-geruest-modus v1 § 5): "<code>: <reason>"
+  // with a fixed reason word. They name a rule of the caller's own skeleton, nothing else.
+  ["custom_css_rejected", {
+    texts: new Set(["syntax", "at_rule", "pattern", "z_index", "size", "keyframes_name", "motion_duration", "motion_value", "motion_important"]),
+    tabs: false,
+  }],
+  ["scaffold_invalid", {
+    texts: new Set(["html", "format", "slot_name", "slot_kind", "slot_config", "slot_style", "link_scheme", "image_source", "R1", "R2", "R3", "R5"]),
     tabs: false,
   }],
 ]);
@@ -436,7 +461,12 @@ const REVIEWED_REFUSALS: ReadonlySet<string> = new Set(["invitation_required", "
 // One 404 names its reason, and only for its own action: the club of the sign-in has no tax
 // profile at all (steuerprofil v1 § 1). The club comes from the sign-in, so the reason tells
 // nothing about another club.
-const REVIEWED_NOT_FOUND: ReadonlyMap<string, string> = new Map([["tax_profile_missing", "cai.finance.42.tax_profile"]]);
+const REVIEWED_NOT_FOUND: ReadonlyMap<string, string> = new Map([
+  ["tax_profile_missing", "cai.finance.42.tax_profile"],
+  // The event has no skeleton yet: set with create: true (event-seite-geruest v1 § 8). Answered
+  // only after manage_events and the CLI's club check, so it tells nothing about another club.
+  ["scaffold_not_found", "cai.event.35.page_scaffold"],
+]);
 
 // Fixed sentences of the meeting service, passed only when the reason is exactly one of them:
 // they name the state of a meeting (a vote running, the phase already moved on) and carry no
@@ -709,7 +739,7 @@ function publicDetail(detail: string): string | null {
 }
 
 /** Reasons whose fixed sentence says nothing was written: only with the client's mark. */
-const MARKED_REASONS: ReadonlySet<string> = new Set(["recording_clock_behind"]);
+const MARKED_REASONS: ReadonlySet<string> = new Set(["recording_clock_behind", "scaffold_writes_disabled", "design_check_unavailable"]);
 
 /**
  * The customer-facing tool error: public code, cause and next command from

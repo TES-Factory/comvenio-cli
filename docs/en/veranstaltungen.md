@@ -87,6 +87,34 @@ A `403` means the permission is missing. A `404` can intentionally appear instea
 12. Read the list and tick items off: `--input '{"operation":"shopping_get","event_id":"<parent-event-id>"}'` (`null` without a list); change one item with `--input '{"operation":"shopping_check","event_id":"<parent-event-id>","item_id":"<item-id>","changes":{"is_purchased":true,"actual_cost":280.5}}'` (also `purchased_on`, `quantity`, `quantity_manual`, `purchased_quantity`).
 13. Allergen card for the serving point as CSV: `"operation":"export"` with `"audience":"allergens"` (printable with `"format":"html"`); options not released or outdated appear with a note. The guest view (`cai.event.29… "operation":"mine"`) shows per option `allergen_state`, `allergens`, `allergen_hint` and `allergen_version`. With the meal report (`order`) the guest club sends the state it saw for every ordered bound option: `"allergen_versions_seen":{"<option-id>":"<allergen_version from mine>"}`. The action never fills it in; if a value is missing the service refuses (428), if it changed as well (409): read `mine` again.
 
+### Designing the event page freely
+
+Instead of the design studio, the public event page can show a skeleton of its own: the club's HTML and CSS with named placeholders (`data-slot`) into which Comvenio puts texts, images and whole sections of the event. The action is currently released on DEV only. Every step needs `manage_events` for the event.
+
+1. Read the skeleton: `comvenio action call cai.event.35.page_scaffold --input '{"operation":"show","event_id":"<event-id>"}'`. The answer names `scaffold` (mode, HTML, CSS, `slots` as a list with `name`), the check's `warnings` and `etag`. Without a skeleton Comvenio answers `scaffold_not_found`.
+2. Create the skeleton (critical: preview first, then `comvenio action confirm`). Large inputs are best passed as a file: `comvenio action call cai.event.35.page_scaffold --input @festival-page.json` with
+   ```json
+   {"operation":"set","event_id":"<event-id>","create":true,"mode":"studio",
+    "html":"<main class=\"fest\"><h1 data-slot=\"titel\"></h1><section aria-label=\"Programme\" data-slot=\"programm\"></section><a data-slot=\"kontakt\"></a></main>",
+    "css":".fest{max-width:60rem;margin:0 auto;padding:1rem}.fest h1{font-size:2.5rem}",
+    "slots":{"titel":{"kind":"heading","config":{"text":"100 years of the fire brigade"}},
+             "programm":{"kind":"event.programm","config":{"title":"Festival programme"}},
+             "kontakt":{"kind":"link","config":{"label":"Write to us","href":"mailto:fest@example.org"}}}}
+   ```
+   Changing works the same way with `"expected_etag":"<etag from show>"` instead of `"create":true`. The action never reads the version itself: if someone else changed it in the meantime, Comvenio refuses with `scaffold_version_conflict` and you read again. `slots` takes the list from `show` back unchanged.
+3. Look at a preview without signing in: `--input '{"operation":"preview","event_id":"<event-id>","html":"…","css":"…","slots":{…},"ttl_hours":2}'`. The answer holds `url` with the preview token in its fragment (`#t=…`); the path belongs after the address of the web app. The token appears in this one answer only: give the link only to the people who should see the preview. It is valid for at most 24 hours (30 minutes without `ttl_hours`); `--input '{"operation":"preview_revoke","event_id":"<event-id>","preview_id":"<preview-id>"}'` revokes it at once.
+4. Switch (critical): `--input '{"operation":"mode","event_id":"<event-id>","mode":"scaffold","expected_etag":"<etag>"}'`. From then on the public page shows the skeleton as soon as the event is public; Comvenio checks it once more before. `"mode":"studio"` switches back, the skeleton stays stored. Delete (critical): `"operation":"delete"` with `expected_etag`; the page shows the studio again and every preview link ends at once.
+
+**Slots.** An entry has only `kind` and `config`. Building blocks: `heading` (`text`), `text` (`content`), `link` (`label`, `href` with `https:`, `mailto:` or `tel:`, optional `new_tab`) and `image` (`file_id` of a public file of the club, `alt`, optional `credit`). Whole sections: `event.anmeldung`, `event.uebersicht`, `event.programm`, `event.turniere`, `event.bereiche`, `event.gelaendeplan`, `event.wetter`, `event.sponsoren`, `event.news`, `event.gaeste-feed`, `event.galerie`, `event.dj-mode`, `event.kontakte`, `event.speisekarten`, `event.festkopf`, `event.fest-grussworte`, `event.fest-rollen`, `event.festzug`, `event.gastvereine`, `event.fest-anreise`, `event.fest-faq`; `config` is empty or `{"title":"…"}` (at most 80 characters). A section the studio hides, or an empty one, leaves its slot empty. At most 60 slots, names from `a-z`, `0-9` and hyphen. Visible text belongs in slots, not fixed in the HTML (`scaffold_invalid: R1`); every `data-slot` needs its entry and vice versa (`R3`), links and images stand only in slots (`R2`).
+
+**Rules.**
+- **Personal data** (names, contacts, greetings, roles) belong in the sections governed by consent (`event.kontakte`, `event.fest-grussworte`, `event.fest-rollen`, `event.gastvereine`), not as fixed text in the skeleton. Only there does a withdrawal take effect at once. Whoever enters them as fixed text anyway is responsible for them and removes them with `set` or `delete`.
+- **Images** only as an `image` slot with `file_id`: no foreign image addresses, since each one passes the visitors' IP address to a third party. `credit` appears visibly as the caption; name the author when the rights holder asks for it. Comvenio does not check whether a right of use exists.
+- **Third parties:** `event.gelaendeplan` (map by Esri) and `event.wetter` (Open-Meteo) load in the skeleton only after a visitor's click; the placeholder names provider, purpose and the data passed on.
+- **CSS** is checked as on the homepage: no fetches from third parties (`url(…)` of foreign addresses → `custom_css_rejected: pattern`), no at-rules such as `@import` or `@keyframes` (currently `custom_css_rejected: at_rule`). The caption can be styled, not hidden.
+
+**Errors.** `scaffold_invalid: <rule>` and `custom_css_rejected: <reason>` name the rule broken (`html`, `format`, `slot_name`, `slot_kind`, `slot_config`, `slot_style`, `link_scheme`, `image_source`, `R1`–`R5`; `syntax`, `at_rule`, `pattern`, `z_index`). `scaffold_too_large`: HTML over 64 KiB, CSS over 32 KiB or slots over 64 KiB. `scaffold_writes_disabled` and `design_check_unavailable`: nothing was written; designing is locked or the check could not be reached, send again later.
+
 ### Set up, staff and document areas
 
 1. Create an area: `comvenio action call cai.event.09.area_list_add_show_update_delete_bulk_copy --input '{"operation":"add","event_id":"<event-id>","area":{"name":"Bühne","description":"Programm und Technik","color":"#7c3aed","is_public":true,"area_category":"stage"}}'`, or several in one call (critical) with `operation=bulk` and `areas`. Area fields are `name`, `description`, `color`, `is_public`, `public_description` and `area_category`; whether an area is the default area is decided automatically for the event and cannot be set through the action.
@@ -911,6 +939,7 @@ Purpose: Wer arbeitet wann und wo — und wo ist noch Platz für mich?
 - `cai.event.32.meal_get_set_orders_summary_export_order` — get, set, orders, summary, export, order, host_order, menu_search, allergen_release, shopping_preview, shopping_generate, shopping_get, shopping_check (read, change with confirmation, change) · Scopes: `event.read`, `event.write`
 - `cai.event.33.own_group_get_set` — get, set (read, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.event.34.table_suggest_confirm` — suggest, confirm, release (read, change with confirmation) · Scopes: `event.read`, `event.write`
+- `cai.event.35.page_scaffold` — show, set, mode, delete, preview, preview_revoke (read, change with confirmation, change) · Scopes: `event.read`, `event.write`
 - Fields and values: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"event"}'` (the sign-in sets `club_id` — never in `--input`)
 
 **plan**

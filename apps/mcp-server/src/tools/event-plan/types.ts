@@ -38,6 +38,7 @@ export const K8_EVENT_ACTION_IDS = [
   "cai.event.32.meal_get_set_orders_summary_export_order",
   "cai.event.33.own_group_get_set",
   "cai.event.34.table_suggest_confirm",
+  "cai.event.35.page_scaffold",
 ] as const;
 
 export const K8_PLAN_ACTION_IDS = [
