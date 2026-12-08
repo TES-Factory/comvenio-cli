@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { assertDevClub, checkSoll, RESERVED_YEARS, SOLL, stepKey } from "../scripts/finance-flow-z2";
+import { assertDevClub, checkSoll, dayOf, RESERVED_YEARS, SOLL, stepKey } from "../scripts/finance-flow-z2";
 
 // Goal Z2, first section: the expected values of the DEV flow run are written down by
 // hand and must follow from the scenario (finanz-fluss v1 § 18).
@@ -35,6 +35,13 @@ describe("finance-flow-z2", () => {
     expect(stepKey("entry")).toBe(stepKey("entry"));
     expect(stepKey("entry")).not.toBe(stepKey("report"));
     expect(stepKey("entry")).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  });
+
+  test("a day is only read from a real date or timestamp", () => {
+    expect(dayOf("2020-06-30")).toBe("2020-06-30");
+    expect(dayOf("2020-06-30T23:59:59.999999Z")).toBe("2020-06-30");
+    expect(dayOf("2020-06-30x")).toBeNull();
+    expect(dayOf(20200630)).toBeNull();
   });
 
   test("the years of the other runs are reserved", () => {
