@@ -10,7 +10,9 @@
 //
 // Isolation: own stand-in year (FLUSS_Z2_YEAR, default 2020 — 2022 belongs to
 // finance-flow-sim, 2023–2026 to the club-year simulation, 2027 to goal Z5) and an
-// own money account, so neither simulation sees these bookings.
+// own money account, so neither simulation sees these bookings. The stand-in years share
+// that account; each year sets its opening from its own statement, so the years are no
+// chain of balances (the date probe across 31.12./01.01. of step 4 will need one).
 //
 // Only the Comvenio DEV club 57eb2f95-238c-4f3f-a932-aa8e20959510 — checked before
 // the first write. The finance data must be unlocked (comvenio finance key-status).
@@ -19,6 +21,7 @@
 //   bun run scripts/finance-flow-z2.ts --check                           # offline
 // A repeated run books nothing twice: every write is looked up first (state file,
 // then the hub itself).
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -27,6 +30,8 @@ const HERE = process.env.FLUSS_Z2_DIR ?? join(import.meta.dir, "finance-flow-z2"
 const DEV_CLUB = "57eb2f95-238c-4f3f-a932-aa8e20959510";
 const PREFIX = "[Fluss Z2]";
 const YEAR = Number(process.env.FLUSS_Z2_YEAR ?? 2020);
+// Years other runs own: never book there (finding 4 of the review 77e65379..50f10f20).
+export const RESERVED_YEARS = [2022, 2023, 2024, 2025, 2026, 2027];
 const d = (m: number, day: number) => `${YEAR}-${String(m).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 
 // ── Scenario ───────────────────────────────────────────────────────────────
@@ -34,6 +39,8 @@ export const SCENARIO = {
   opening_cents: 100_000, // bank statement 31.12. of the year before: 1.000,00 €
   expense_planned_cents: 15_000, // budget of the position: 150,00 €
   booking_cents: 10_000, // one expense, booked and paid on the same day: 100,00 €
+  bookings: 1, // exactly one booking, no revenue
+  revenue_cents: 0,
   booking_date_md: [6, 15] as const,
   report_md: [[6, 1], [6, 30]] as const, // cash report of the account for June
 };
@@ -61,29 +68,47 @@ export const SOLL = {
   },
 };
 
-/** Offline: the expected values follow from the scenario (no CLI call). */
-export function checkSoll(): string[] {
+/** What every expected value must be, derived from the scenario alone. */
+export function derived(): { before: Record<keyof typeof SOLL.before, number>; after: Record<keyof typeof SOLL.after, number> } {
   const s = SCENARIO;
-  const a = SOLL.after;
-  const wrong: string[] = [];
-  const expect = (name: string, soll: number, derived: number) => {
-    if (soll !== derived) wrong.push(`${name}: Soll ${soll}, aus dem Szenario ${derived}`);
+  const closing = s.opening_cents + s.revenue_cents - s.booking_cents;
+  return {
+    before: { position_expense_actual: 0, account_revenue: 0, account_expense: 0, account_balance: s.opening_cents },
+    after: {
+      position_expense_planned: s.expense_planned_cents,
+      position_expense_actual: s.booking_cents,
+      position_revenue_actual: s.revenue_cents,
+      position_remaining: s.expense_planned_cents - s.booking_cents,
+      entry_list_count: s.bookings,
+      entry_list_expense: s.booking_cents,
+      cash_book_opening: s.opening_cents,
+      cash_book_rows: s.bookings,
+      cash_book_closing: closing,
+      account_revenue: s.revenue_cents,
+      account_expense: s.booking_cents,
+      account_period_end_balance: closing,
+      report_opening: s.opening_cents,
+      report_income: s.revenue_cents,
+      report_expenses: s.booking_cents,
+      report_closing: closing,
+    },
   };
-  expect("before.account_balance", SOLL.before.account_balance, s.opening_cents);
-  expect("after.position_expense_planned", a.position_expense_planned, s.expense_planned_cents);
-  expect("after.position_expense_actual", a.position_expense_actual, s.booking_cents);
-  expect("after.position_remaining", a.position_remaining, s.expense_planned_cents - s.booking_cents);
-  expect("after.entry_list_expense", a.entry_list_expense, s.booking_cents);
-  expect("after.cash_book_opening", a.cash_book_opening, s.opening_cents);
-  expect("after.cash_book_closing", a.cash_book_closing, s.opening_cents - s.booking_cents);
-  expect("after.account_expense", a.account_expense, s.booking_cents);
-  expect("after.account_period_end_balance", a.account_period_end_balance, s.opening_cents - s.booking_cents);
-  expect("after.report_opening", a.report_opening, s.opening_cents);
-  expect("after.report_expenses", a.report_expenses, s.booking_cents);
-  expect("after.report_closing", a.report_closing, s.opening_cents - s.booking_cents);
+}
+
+/** Offline: every expected value follows from the scenario (no CLI call). */
+export function checkSoll(): string[] {
+  const want = derived();
+  const wrong: string[] = [];
+  for (const phase of ["before", "after"] as const) {
+    const soll = SOLL[phase] as Record<string, number>;
+    const expected = want[phase] as Record<string, number>;
+    for (const key of new Set([...Object.keys(soll), ...Object.keys(expected)])) {
+      if (soll[key] !== expected[key]) wrong.push(`${phase}.${key}: Soll ${soll[key]}, aus dem Szenario ${expected[key]}`);
+    }
+  }
   // The booking lies inside the reported month.
-  const [bm, bd] = s.booking_date_md;
-  const [[fm, fd], [tm, td]] = s.report_md;
+  const [bm, bd] = SCENARIO.booking_date_md;
+  const [[fm, fd], [tm, td]] = SCENARIO.report_md;
   const inside = bm * 100 + bd >= fm * 100 + fd && bm * 100 + bd <= tm * 100 + td;
   if (!inside) wrong.push("Buchungstag liegt nicht im Berichtszeitraum");
   return wrong;
@@ -92,6 +117,12 @@ export function checkSoll(): string[] {
 // ── CLI ────────────────────────────────────────────────────────────────────
 let calls = 0;
 const TRANSIENT = /\b(AUTH_TEMPORARILY_UNAVAILABLE|RATE_LIMITED)\b/;
+
+/** A stable key per write step: a repeated or parallel run reaches the same write. */
+export function stepKey(step: string): string {
+  const h = createHash("sha256").update(`${DEV_CLUB}:finance-flow-z2:${YEAR}:${step}`).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-${((parseInt(h[16], 16) & 3) | 8).toString(16)}${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
 
 function cli(args: string[]): any {
   let proc: ReturnType<typeof Bun.spawnSync>;
@@ -102,7 +133,9 @@ function cli(args: string[]): any {
     proc = Bun.spawnSync(["bun", "run", "src/index.ts", ...args], { cwd: CLI_DIR, stdout: "pipe", stderr: "pipe", env: process.env });
     out = (proc.stdout ?? "").toString().trim();
     err = (proc.stderr ?? "").toString().trim();
-    writeFileSync(join(HERE, "log.jsonl"), JSON.stringify({ at: new Date().toISOString(), args, attempt, exit: proc.exitCode, out: out.slice(0, 3000), err: err.slice(0, 1500) }) + "\n", { flag: "a" });
+    // Only the step and its outcome: answers can carry other accounts of the club (finding 10).
+    const code = /"code":\s*"([A-Z_]+)"/.exec(err || out)?.[1] ?? null;
+    writeFileSync(join(HERE, "log.jsonl"), JSON.stringify({ at: new Date().toISOString(), call: args.slice(0, 4), attempt, exit: proc.exitCode, code }) + "\n", { flag: "a" });
     if (proc.exitCode === 0 || attempt >= 4 || !TRANSIENT.test(err || out)) break;
     Bun.sleepSync(5000 * attempt);
   }
@@ -110,18 +143,26 @@ function cli(args: string[]): any {
   try { return JSON.parse(out); } catch { throw new Error(`Keine JSON-Antwort: ${out.slice(0, 300)}`); }
 }
 const unwrap = (res: any) => res?.result ?? res?.data ?? res;
-const fin = (area: string, op: string, input: object = {}) => {
-  const res = cli(["finance", "run", area, op, "--input", JSON.stringify(input)]);
+const fin = (area: string, op: string, input: object = {}, key?: string) => {
+  const res = cli(["finance", "run", area, op, "--input", JSON.stringify(input), ...(key ? ["--idempotency-key", stepKey(key)] : [])]);
   if (res.widget === "confirmation" || res.confirmation_required) throw new Error(`${area} ${op}: nur Vorschau`);
   if (res.status && res.status !== "completed") throw new Error(`${area} ${op}: ${JSON.stringify(res).slice(0, 500)}`);
   return unwrap(res);
 };
 const act = (id: string, input: object) => unwrap(cli(["action", "call", id, "--input", JSON.stringify(input), "--json"]));
-const list = (value: any, ...keys: string[]): any[] => {
+/** A list from an answer — an unknown shape stops the run instead of reading as empty (finding 8). */
+function list(value: any, ...keys: string[]): any[] {
   if (Array.isArray(value)) return value;
   for (const key of keys) if (Array.isArray(value?.[key])) return value[key];
-  return [];
-};
+  throw new Error(`Unerwartete Listenantwort (erwartet ${keys.join("/")}): ${JSON.stringify(value).slice(0, 200)}`);
+}
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** The id of a created or found record; never `true` or undefined in the state. */
+function idOf(value: any, what: string): string {
+  const id = value?.id ?? value?.entry_id ?? value?.plan_id ?? value?.position_id ?? value?.report_id ?? value?.account_id;
+  if (typeof id !== "string" || !UUID.test(id)) throw new Error(`${what}: keine Kennung in der Antwort`);
+  return id;
+}
 
 // ── State ──────────────────────────────────────────────────────────────────
 // Loaded in main(): importing this module (tests, --check) writes nothing.
@@ -138,92 +179,144 @@ function once<T>(key: string, fn: () => T): T {
 }
 
 // ── Comparison ─────────────────────────────────────────────────────────────
-type Pruefung = { schritt: string; feld: string; einheit: "cent" | "anzahl"; soll: number; ist: number | null; differenz: number | null; quelle: string };
+type Pruefung = { schritt: string; feld: string; einheit: "cent" | "anzahl" | "text"; soll: number | string; ist: number | string | null; differenz: number | null; quelle: string };
 const pruefungen: Pruefung[] = [];
 // Counts are compared like amounts but shown as numbers.
 const COUNTS = new Set(["Buchungsliste Anzahl", "Kassenbuch Zeilen"]);
-function vergleiche(schritt: string, feld: string, soll: number, ist: unknown, quelle: string) {
-  const value = typeof ist === "number" ? ist : ist == null ? null : Number(ist);
-  const ok = value !== null && Number.isFinite(value);
-  pruefungen.push({ schritt, feld, einheit: COUNTS.has(feld) ? "anzahl" : "cent", soll, ist: ok ? value : null, differenz: ok ? (value as number) - soll : null, quelle });
+/** Only a real number counts: "", false, [] or a numeric string read as missing (finding 8). */
+function vergleiche(schritt: string, feld: string, soll: number, ist: unknown, quelle: string): Pruefung {
+  const ok = typeof ist === "number" && Number.isFinite(ist);
+  const row: Pruefung = { schritt, feld, einheit: COUNTS.has(feld) ? "anzahl" : "cent", soll, ist: ok ? (ist as number) : null, differenz: ok ? (ist as number) - soll : null, quelle };
+  pruefungen.push(row);
+  return row;
+}
+/** A field that must equal a text exactly (date, id); differenz 0 or 1. */
+function gleich(schritt: string, feld: string, soll: string, ist: unknown, quelle: string): Pruefung {
+  const value = typeof ist === "string" ? ist : null;
+  const row: Pruefung = { schritt, feld, einheit: "text", soll, ist: value, differenz: value === null ? null : value === soll ? 0 : 1, quelle };
+  pruefungen.push(row);
+  return row;
 }
 const euro = (cents: number | null) => (cents === null ? "—" : `${(cents / 100).toFixed(2).replace(".", ",")} €`);
-const zeige = (x: Pruefung, value: number | null) => (x.einheit === "anzahl" ? (value === null ? "—" : String(value)) : euro(value));
+const zeige = (x: Pruefung, value: number | string | null) =>
+  x.einheit === "text" ? (value === null ? "—" : String(value).slice(0, 12)) : x.einheit === "anzahl" ? (value === null ? "—" : String(value)) : euro(value as number | null);
 
 // ── Run ────────────────────────────────────────────────────────────────────
+const ACCOUNT_NAME = `${PREFIX} Girokonto`;
+const POSITION_NAME = `${PREFIX} Reparatur Vereinsheim`;
+const PLAN_NOTES = `${PREFIX} Ersatzhaushalt für den Fluss-Nachweis Z2`;
+
+/** Every record this run writes to must be its own — also with a loaded state (finding 4). */
+function ownPlan(planId: string): void {
+  const p = fin("plan-period", "show", { plan_id: planId });
+  if (p.year !== YEAR || p.department_id || !String(p.notes ?? "").startsWith(PREFIX)) {
+    throw new Error(`Haushalt ${planId} gehört nicht zu diesem Lauf (Jahr ${p.year}, Notiz „${String(p.notes ?? "").slice(0, 40)}“) — Abbruch.`);
+  }
+}
+function ownAccount(accountId: string): void {
+  const hits = list(fin("money-account", "list", { include_archived: true }), "accounts", "items").filter((a) => a.id === accountId);
+  if (hits.length !== 1 || hits[0].name !== ACCOUNT_NAME) throw new Error(`Konto ${accountId} ist nicht „${ACCOUNT_NAME}“ — Abbruch.`);
+}
+
 function plan(): string {
-  return once("plan", () => {
-    const found = list(fin("plan-period", "list"), "plans", "items").find((p) => p.year === YEAR && !p.department_id);
-    if (found) {
-      // Only a plan this script created: never book into someone else's year.
-      if (!String(found.notes ?? "").includes(PREFIX) && !String(found.label ?? "").includes("Fluss Z2")) {
-        throw new Error(`Haushalt ${YEAR} gibt es schon und gehört nicht zu diesem Lauf (${found.id}) — FLUSS_Z2_YEAR anders setzen.`);
-      }
-      return found.id;
-    }
-    return fin("plan-period", "create", { data: { year: YEAR, label: `Fluss Z2 ${YEAR}`, available_capital_cents: 0, notes: `${PREFIX} Ersatzhaushalt für den Fluss-Nachweis Z2` } }).id;
+  const planId = once("plan", () => {
+    const found = list(fin("plan-period", "list"), "plans", "items").filter((p) => p.year === YEAR && !p.department_id);
+    if (found.length > 1) throw new Error(`Mehrere Haushalte ${YEAR} — Abbruch.`);
+    if (found[0]) return idOf(found[0], "Haushalt");
+    return idOf(fin("plan-period", "create", { data: { year: YEAR, label: `Fluss Z2 ${YEAR}`, available_capital_cents: 0, notes: PLAN_NOTES } }, "plan"), "Haushalt");
   });
+  ownPlan(planId);
+  return planId;
 }
 
 function account(): string {
-  return once("account", () => {
-    const name = `${PREFIX} Girokonto`;
-    const found = list(fin("money-account", "list", { include_archived: false }), "accounts", "items").find((a) => a.name === name);
-    return found?.id ?? fin("money-account", "create", { data: { name, kind: "BANK", iban_last4: "2020" } }).id;
+  const accountId = once("account", () => {
+    const found = list(fin("money-account", "list", { include_archived: true }), "accounts", "items").filter((a) => a.name === ACCOUNT_NAME);
+    if (found.length > 1) throw new Error(`Mehrere Konten „${ACCOUNT_NAME}“ — Abbruch.`);
+    if (found[0]) return idOf(found[0], "Konto");
+    return idOf(fin("money-account", "create", { data: { name: ACCOUNT_NAME, kind: "BANK", iban_last4: "2020" } }, "account"), "Konto");
   });
+  ownAccount(accountId);
+  return accountId;
 }
 
 function reconciliationRow(planId: string, accountId: string): any {
-  const rows = list(fin("money-account", "reconciliation", { plan_id: planId }), "accounts");
-  const row = rows.find((r) => (r.account?.id ?? r.account_id) === accountId);
-  if (!row) throw new Error(`Konto ${accountId} fehlt im Kontoabgleich des Haushalts ${YEAR}`);
-  return row;
+  const rows = list(fin("money-account", "reconciliation", { plan_id: planId }), "accounts").filter((r) => (r.account?.id ?? r.account_id) === accountId);
+  if (rows.length !== 1) throw new Error(`Konto ${accountId} steht ${rows.length}-mal im Kontoabgleich des Haushalts ${YEAR}`);
+  return rows[0];
+}
+
+/** Sign-in on the DEV club, compared field by field (finding 3). */
+export function assertDevClub(who: any): void {
+  if (who?.clubId !== DEV_CLUB || who?.environment !== "dev") {
+    throw new Error(`Angemeldet ist nicht der Comvenio-DEV-Verein (clubId ${who?.clubId}, Umgebung ${who?.environment}) — Abbruch.`);
+  }
 }
 
 async function main() {
+  if (RESERVED_YEARS.includes(YEAR)) throw new Error(`Das Jahr ${YEAR} gehört einem anderen Lauf — FLUSS_Z2_YEAR anders setzen.`);
   mkdirSync(HERE, { recursive: true });
   state = existsSync(STATE_FILE) ? JSON.parse(readFileSync(STATE_FILE, "utf8")) : {};
-  const who = JSON.stringify(cli(["whoami", "--json"]));
-  if (!who.includes(DEV_CLUB)) throw new Error("Angemeldet ist nicht der Comvenio-DEV-Verein — Abbruch.");
+  assertDevClub(cli(["whoami", "--json"]));
 
   const planId = plan();
   const accountId = account();
   once("opening", () => fin("money-account", "opening", { plan_id: planId, account_id: accountId, data: {
     opening_date: d(1, 1), opening_balance_cents: SCENARIO.opening_cents,
     statement_balance_cents: SCENARIO.opening_cents, statement_date: `${YEAR - 1}-12-31`, reason: `${PREFIX} Kontoauszug 31.12.${YEAR - 1}`,
-  } }) && true);
+  } }, "opening") && true);
 
-  const positionName = `${PREFIX} Reparatur Vereinsheim`;
   const positionId = once("position", () => {
-    const found = list(fin("plan-period", "positions", { plan_id: planId }), "positions", "items").find((p) => p.name === positionName);
-    return found?.id ?? fin("plan-period", "position_create", { plan_id: planId, data: {
-      name: positionName, category: "Instandhaltung", context_type: "GENERAL", recurring: false,
+    const found = list(fin("plan-period", "positions", { plan_id: planId }), "positions", "items").filter((p) => p.name === POSITION_NAME);
+    if (found.length > 1) throw new Error(`Mehrere Posten „${POSITION_NAME}“ — Abbruch.`);
+    if (found[0]) return idOf(found[0], "Posten");
+    return idOf(fin("plan-period", "position_create", { plan_id: planId, data: {
+      name: POSITION_NAME, category: "Instandhaltung", context_type: "GENERAL", recurring: false,
       revenue_planned_cents: 0, expense_planned_cents: SCENARIO.expense_planned_cents,
-    } }).id;
+    } }, "position"), "Posten");
   });
+  const shownPosition = act("cai.finance.10.position_show", { position_id: positionId });
+  if ((shownPosition.position ?? shownPosition).name !== POSITION_NAME || (shownPosition.position ?? shownPosition).plan_id !== planId) {
+    throw new Error(`Posten ${positionId} gehört nicht zu diesem Lauf — Abbruch.`);
+  }
   once("plan_active", () => {
     const shown = fin("plan-period", "show", { plan_id: planId });
     if (shown.status === "ACTIVE") return "ACTIVE";
-    return fin("plan-period", "update", { plan_id: planId, data: { status: "ACTIVE" } }).status ?? "ACTIVE";
+    return fin("plan-period", "update", { plan_id: planId, data: { status: "ACTIVE" } }, "plan_active").status ?? "ACTIVE";
   });
 
-  // Before the booking: nothing spent, the account holds its opening.
+  // Before the booking: nothing spent, the account holds its opening. Kept in the
+  // state, so every later report still shows it; a deviation stops the run before
+  // anything is booked (finding 5).
   const description = `${PREFIX} Reparatur Eingangstür (Rechnung Schreinerei)`;
-  const existing = list(act("cai.finance.15.entry_list", { position_id: positionId }), "entries", "items").filter((e) => e.description === description && !e.reversal_of_entry_id);
-  if (!("entry" in state) && existing.length === 0) {
+  const bookingDate = d(...SCENARIO.booking_date_md);
+  const same = (e: any) => e.description === description && e.booking_date === bookingDate && e.expense_cents === SCENARIO.booking_cents;
+  const existing = list(act("cai.finance.15.entry_list", { position_id: positionId }), "entries", "items").filter(same);
+  if (existing.length > 1) throw new Error(`Die Buchung steht ${existing.length}-mal am Posten — Abbruch.`);
+  if (!("entry" in state) && existing.length === 0 && !("vorher" in state)) {
     const pos = act("cai.finance.10.position_show", { position_id: positionId });
     const row = reconciliationRow(planId, accountId);
-    vergleiche("vorher", "Posten Ausgaben-Ist", SOLL.before.position_expense_actual, (pos.position ?? pos).expense_actual_cents, "cai.finance.10.position_show");
-    vergleiche("vorher", "Konto Einnahmen", SOLL.before.account_revenue, row.revenue_cents, "money-account reconciliation");
-    vergleiche("vorher", "Konto Ausgaben", SOLL.before.account_expense, row.expense_cents, "money-account reconciliation");
-    vergleiche("vorher", "Konto Stand", SOLL.before.account_balance, row.computed_balance_cents, "money-account reconciliation");
+    const vorher = [
+      vergleiche("vorher", "Posten Ausgaben-Ist", SOLL.before.position_expense_actual, (pos.position ?? pos).expense_actual_cents, "cai.finance.10.position_show"),
+      vergleiche("vorher", "Konto Einnahmen", SOLL.before.account_revenue, row.revenue_cents, "money-account reconciliation"),
+      vergleiche("vorher", "Konto Ausgaben", SOLL.before.account_expense, row.expense_cents, "money-account reconciliation"),
+      vergleiche("vorher", "Konto Stand", SOLL.before.account_balance, row.computed_balance_cents, "money-account reconciliation"),
+    ];
+    state.vorher = vorher;
+    save();
+    if (vorher.some((x) => x.differenz !== 0)) throw new Error("Vorher-Prüfung weicht ab — es wird nichts gebucht. Siehe state.vorher.");
+  } else if (Array.isArray(state.vorher)) {
+    pruefungen.push(...state.vorher);
+  } else {
+    // A booking without the proof before it: the run is incomplete, never green.
+    pruefungen.push({ schritt: "vorher", feld: "Vorher-Nachweis", einheit: "anzahl", soll: 1, ist: null, differenz: null, quelle: "state.vorher fehlt" });
   }
 
   // The booking: one expense, booked and paid on the same day.
-  const entryId = once("entry", () => existing[0]?.id ?? fin("entry", "entry_create", { position_id: positionId, data: {
-    description, expense_cents: SCENARIO.booking_cents, booking_date: d(...SCENARIO.booking_date_md), money_account_id: accountId,
+  const entryId = once("entry", () => existing[0] ? idOf(existing[0], "Buchung") : idOf(fin("entry", "entry_create", { position_id: positionId, data: {
+    description, expense_cents: SCENARIO.booking_cents, booking_date: bookingDate, money_account_id: accountId,
     receipt_exemption_reason: `${PREFIX} Simulation: Originalbeleg im Ordner ${YEAR}, Blatt 1.`,
-  } }).id);
+  } }, "entry"), "Buchung"));
 
   // After: read everything back through the public actions.
   const a = SOLL.after;
@@ -232,32 +325,50 @@ async function main() {
   vergleiche("nachher", "Posten Ausgaben-Plan", a.position_expense_planned, p.expense_planned_cents, "cai.finance.10.position_show");
   vergleiche("nachher", "Posten Ausgaben-Ist", a.position_expense_actual, p.expense_actual_cents, "cai.finance.10.position_show");
   vergleiche("nachher", "Posten Einnahmen-Ist", a.position_revenue_actual, p.revenue_actual_cents, "cai.finance.10.position_show");
-  vergleiche("nachher", "Posten Rest (Plan − Ist)", a.position_remaining, p.expense_planned_cents - p.expense_actual_cents, "abgeleitet aus position_show");
+  // The hub has no field for the rest; it is plan minus actual of the answer above.
+  vergleiche("nachher", "Posten Rest (Plan − Ist)", a.position_remaining,
+    typeof p.expense_planned_cents === "number" && typeof p.expense_actual_cents === "number" ? p.expense_planned_cents - p.expense_actual_cents : null, "abgeleitet aus position_show");
 
-  const entries = list(act("cai.finance.15.entry_list", { position_id: positionId }), "entries", "items").filter((e) => !e.deleted_at);
+  // The concrete booking, not only the sums (finding 6).
+  const entries = list(act("cai.finance.15.entry_list", { position_id: positionId }), "entries", "items");
   vergleiche("nachher", "Buchungsliste Anzahl", a.entry_list_count, entries.length, "cai.finance.15.entry_list");
-  vergleiche("nachher", "Buchungsliste Ausgaben", a.entry_list_expense, entries.reduce((s, e) => s + (e.expense_cents ?? 0), 0), "cai.finance.15.entry_list");
+  vergleiche("nachher", "Buchungsliste Ausgaben", a.entry_list_expense, entries.reduce((s, e) => s + (typeof e.expense_cents === "number" ? e.expense_cents : 0), 0), "cai.finance.15.entry_list");
+  const entry = entries.find((e) => e.entry_id === entryId);
+  gleich("nachher", "Buchung Kennung", entryId, entry?.entry_id, "cai.finance.15.entry_list");
+  gleich("nachher", "Buchung Tag", bookingDate, entry?.booking_date, "cai.finance.15.entry_list");
+  vergleiche("nachher", "Buchung Ausgabe", SCENARIO.booking_cents, entry?.expense_cents, "cai.finance.15.entry_list");
 
   const book = fin("money-account", "cash_book", { plan_id: planId, money_account_id: accountId });
-  const days: any[] = book.days ?? [];
-  const rows = days.flatMap((day) => day.rows ?? []);
+  const days = list(book, "days");
+  const rows = days.flatMap((day) => list(day, "rows"));
+  gleich("nachher", "Kassenbuch Konto", accountId, book.account?.id, "money-account cash_book");
   vergleiche("nachher", "Kassenbuch Anfang", a.cash_book_opening, book.opening_balance_cents, "money-account cash_book");
   vergleiche("nachher", "Kassenbuch Zeilen", a.cash_book_rows, rows.length, "money-account cash_book");
-  vergleiche("nachher", "Kassenbuch Endstand", a.cash_book_closing, days.at(-1)?.closing_balance_cents ?? book.opening_balance_cents, "money-account cash_book");
+  vergleiche("nachher", "Kassenbuch Endstand", a.cash_book_closing, days.at(-1)?.closing_balance_cents, "money-account cash_book");
+  const line = rows.find((r) => r.entry_id === entryId);
+  gleich("nachher", "Kassenbuch Zeile Tag", bookingDate, line?.booking_date, "money-account cash_book");
+  gleich("nachher", "Kassenbuch Zeile Posten", positionId, line?.position_id, "money-account cash_book");
+  vergleiche("nachher", "Kassenbuch Zeile Ausgabe", SCENARIO.booking_cents, line?.expense_cents, "money-account cash_book");
+  vergleiche("nachher", "Kassenbuch Zeile Saldo", a.cash_book_closing, line?.balance_cents, "money-account cash_book");
 
   const row = reconciliationRow(planId, accountId);
   vergleiche("nachher", "Kontoabgleich Einnahmen", a.account_revenue, row.period_revenue_cents, "money-account reconciliation");
   vergleiche("nachher", "Kontoabgleich Ausgaben", a.account_expense, row.period_expense_cents, "money-account reconciliation");
   vergleiche("nachher", "Kontoabgleich Endstand", a.account_period_end_balance, row.period_end_balance_cents, "money-account reconciliation");
 
+  // The report of exactly this account and month (finding 7).
   const [[fm, fd], [tm, td]] = SCENARIO.report_md;
+  const isOurs = (r: any) => String(r.notes ?? "").startsWith(PREFIX) && (r.money_account_id ?? r.account_id) === accountId
+    && String(r.period_start).startsWith(d(fm, fd)) && String(r.period_end).startsWith(d(tm, td));
   const reportId = once("report", () => {
-    const found = list(fin("cash-report", "list"), "reports", "items").find((r) =>
-      String(r.notes ?? "").includes(PREFIX) && (r.money_account_id ?? r.account_id) === accountId && String(r.period_start).startsWith(d(fm, fd)));
-    return found?.id ?? fin("cash-report", "create", { data: { period_start: d(fm, fd), period_end: d(tm, td), money_account_id: accountId, notes: `${PREFIX} Kassenbericht Juni ${YEAR}` } }).id;
+    const found = list(fin("cash-report", "list"), "reports", "items").filter(isOurs);
+    if (found.length > 1) throw new Error("Mehrere Kassenberichte dieses Laufs — Abbruch.");
+    if (found[0]) return idOf(found[0], "Kassenbericht");
+    return idOf(fin("cash-report", "create", { data: { period_start: d(fm, fd), period_end: d(tm, td), money_account_id: accountId, notes: `${PREFIX} Kassenbericht Juni ${YEAR}` } }, "report"), "Kassenbericht");
   });
   const report = fin("cash-report", "show", { report_id: reportId });
   const r = report.report ?? report;
+  if (!isOurs(r)) throw new Error(`Kassenbericht ${reportId} ist nicht der Juni-Bericht dieses Kontos — Abbruch.`);
   vergleiche("nachher", "Kassenbericht Anfang", a.report_opening, r.opening_balance_cents, "cash-report show");
   vergleiche("nachher", "Kassenbericht Einnahmen", a.report_income, r.total_income_cents, "cash-report show");
   vergleiche("nachher", "Kassenbericht Ausgaben", a.report_expenses, r.total_expenses_cents, "cash-report show");
@@ -271,7 +382,8 @@ async function main() {
   writeFileSync(join(HERE, `bericht-${YEAR}.json`), JSON.stringify(bericht, null, 2));
   console.log("\nSchritt   | Feld                         | Soll         | Ist          | Differenz");
   for (const x of pruefungen) {
-    console.log(`${x.schritt.padEnd(9)} | ${x.feld.padEnd(28)} | ${zeige(x, x.soll).padStart(12)} | ${zeige(x, x.ist).padStart(12)} | ${x.differenz === null ? "fehlt" : zeige(x, x.differenz)}`);
+    const diff = x.differenz === null ? "fehlt" : x.einheit === "text" ? (x.differenz === 0 ? "gleich" : "anders") : zeige(x, x.differenz);
+    console.log(`${x.schritt.padEnd(9)} | ${x.feld.padEnd(28)} | ${zeige(x, x.soll).padStart(12)} | ${zeige(x, x.ist).padStart(12)} | ${diff}`);
   }
   console.log(`\n${pruefungen.length} Prüfungen, ${abweichungen.length} Abweichungen, ${calls} CLI-Aufrufe. Bericht: ${join(HERE, `bericht-${YEAR}.json`)}`);
   if (abweichungen.length > 0) process.exit(1);

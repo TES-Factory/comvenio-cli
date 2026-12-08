@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { checkSoll, SCENARIO, SOLL } from "../scripts/finance-flow-z2";
+import { assertDevClub, checkSoll, RESERVED_YEARS, SOLL, stepKey } from "../scripts/finance-flow-z2";
 
 // Goal Z2, first section: the expected values of the DEV flow run are written down by
 // hand and must follow from the scenario (finanz-fluss v1 § 18).
@@ -8,13 +8,36 @@ describe("finance-flow-z2", () => {
     expect(checkSoll()).toEqual([]);
   });
 
-  test("a wrong expected value is caught", () => {
-    const before = SOLL.after.report_closing;
-    SOLL.after.report_closing = before + 1;
-    try {
-      expect(checkSoll()).toEqual([`after.report_closing: Soll ${before + 1}, aus dem Szenario ${SCENARIO.opening_cents - SCENARIO.booking_cents}`]);
-    } finally {
-      SOLL.after.report_closing = before;
+  // Every single expected value, changed by one cent or one row, is caught offline.
+  for (const phase of ["before", "after"] as const) {
+    for (const key of Object.keys(SOLL[phase])) {
+      test(`a wrong ${phase}.${key} is caught`, () => {
+        const values = SOLL[phase] as Record<string, number>;
+        const before = values[key];
+        values[key] = before + 1;
+        try {
+          expect(checkSoll()).toEqual([`${phase}.${key}: Soll ${before + 1}, aus dem Szenario ${before}`]);
+        } finally {
+          values[key] = before;
+        }
+      });
     }
+  }
+
+  test("only the DEV club on DEV passes the sign-in check", () => {
+    expect(() => assertDevClub({ clubId: "57eb2f95-238c-4f3f-a932-aa8e20959510", environment: "dev" })).not.toThrow();
+    // The id somewhere else in the answer (a file path) is not enough.
+    expect(() => assertDevClub({ clubId: "0ec34e70-999a-47c4-a1b1-bdb293110fa5", environment: "dev", stateFile: "/x/57eb2f95-238c-4f3f-a932-aa8e20959510" })).toThrow();
+    expect(() => assertDevClub({ clubId: "57eb2f95-238c-4f3f-a932-aa8e20959510", environment: "prod" })).toThrow();
+  });
+
+  test("write keys are stable UUIDs per step", () => {
+    expect(stepKey("entry")).toBe(stepKey("entry"));
+    expect(stepKey("entry")).not.toBe(stepKey("report"));
+    expect(stepKey("entry")).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  });
+
+  test("the years of the other runs are reserved", () => {
+    expect(RESERVED_YEARS).toEqual([2022, 2023, 2024, 2025, 2026, 2027]);
   });
 });
