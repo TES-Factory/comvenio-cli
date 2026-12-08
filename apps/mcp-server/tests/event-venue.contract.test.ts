@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 
 import { createConnectorError } from "@comvenio/connector-contracts";
 
+import { storedWriteResult } from "../src/domain-runtime.ts";
 import { publicToolError } from "../src/public-tool-error.ts";
 import { K8_ACTION_DEFINITIONS } from "../src/tools/event-plan/definitions.ts";
 import { executeK8Operation, VENUE_ATTRIBUTION } from "../src/tools/event-plan/handlers.ts";
@@ -68,6 +69,18 @@ describe("input of cai.event.04.update", () => {
     }
   });
 
+  test("trims first and counts code points like venue.py; an empty country clears (finding 3)", () => {
+    const parse = (changes: Record<string, unknown>) =>
+      K8_ACTION_SCHEMAS["cai.event.04.update"].input.safeParse({ club_id: club, event_id: event, changes });
+    expect(parse({ venue_country: "" }).success).toBe(true);
+    const lower = parse({ venue_country: " de " });
+    expect(lower.success).toBe(true);
+    expect((lower.data as { changes: { venue_country: string } }).changes.venue_country).toBe("de");
+    expect(parse({ venue_city: `  ${"x".repeat(120)}  ` }).success).toBe(true);
+    expect(parse({ venue_street: "🏰".repeat(200) }).success).toBe(true);
+    expect(parse({ venue_street: "🏰".repeat(201) }).success).toBe(false);
+  });
+
   test("an update without event_complexity sends none (no fallback to a simple event)", () => {
     expect(update({ venue_city: "Rosenheim" })).toEqual({ club_id: club, event_id: event, changes: { venue_city: "Rosenheim" } } as unknown as Args[2]);
     expect((update({ event_complexity: "multi_day" }) as { changes: Record<string, unknown> }).changes).toEqual({ event_complexity: "multi_day" });
@@ -86,6 +99,15 @@ describe("routes", () => {
     expect(routes("cai.event.02.show", "show")).toEqual(["GET /events/{event_id} read", "GET /events/{event_id}/venue read"]);
     expect(routes("cai.event.04.update", "update")).toEqual(["GET /events/{event_id} preflight", "PATCH /events/{event_id} mutation", "GET /events/{event_id}/venue read"]);
     expect(K8_ACTION_DEFINITIONS["cai.event.04.update"].operations.update!.risk_class).toBe("reversible_write");
+    // The possible Nominatim lookup is a third-party effect (finding 5).
+    expect(K8_ACTION_DEFINITIONS["cai.event.04.update"].operations.update!.external_effect).toBe("third_party");
+    // Scopes and rights of both operations (finding 7).
+    const show = K8_ACTION_DEFINITIONS["cai.event.02.show"].operations.show! as unknown as Record<string, unknown>;
+    const upd = K8_ACTION_DEFINITIONS["cai.event.04.update"].operations.update! as unknown as Record<string, unknown>;
+    expect(JSON.stringify([show.required_scopes, show.permission_policy])).toContain("event.read");
+    expect(JSON.stringify([show.required_scopes, show.permission_policy])).toContain("view_events");
+    expect(JSON.stringify([upd.required_scopes, upd.permission_policy])).toContain("event.write");
+    expect(JSON.stringify([upd.required_scopes, upd.permission_policy])).toContain("manage_events");
   });
 });
 
@@ -106,7 +128,7 @@ describe("cai.event.04.update", () => {
   test("a manual coordinate carries no attribution", async () => {
     const { fake } = client(() => ({ ...VENUE_ROW, venue_coord_source: "manual", venue_geocode_status: null }));
     const answer = await executeK8Operation("cai.event.04.update", "update", update({ venue_lat: 47.86, venue_lng: 12.01 }), context, fake) as Record<string, Record<string, unknown>>;
-    expect(answer.venue!.attribution).toBeUndefined();
+    expect(answer.venue!.attribution).toBeNull();
     expect(answer.venue!.venue_coord_source).toBe("manual");
   });
 
@@ -115,6 +137,35 @@ describe("cai.event.04.update", () => {
     const answer = await executeK8Operation("cai.event.04.update", "update", update({ title: "Sommerfest" }), context, fake) as Record<string, unknown>;
     expect(requests.some((r) => r.path.endsWith("/venue"))).toBe(false);
     expect("venue" in answer).toBe(false);
+  });
+
+  test("a malformed venue answer is a failed read, never an empty venue (finding 4)", async () => {
+    for (const bad of [null, {}, { ...VENUE_ROW, venue_lat: 95 }, { ...VENUE_ROW, venue_coord_source: "guess" }, { ...VENUE_ROW, venue_revision: "3" }]) {
+      const { fake } = client(() => bad);
+      const answer = await executeK8Operation("cai.event.04.update", "update", update({ venue_city: "Rosenheim" }), context, fake) as Record<string, unknown>;
+      expect(answer.venue, JSON.stringify(bad)).toBeNull();
+    }
+  });
+
+  test("a repeat with the same idempotency key replays no venue (finding 2)", () => {
+    const stored = storedWriteResult("cai.event.04.update", "update", { id: event, venue: { venue_street: "Hauptstraße 1" } }) as Record<string, unknown>;
+    expect(stored.venue).toBeNull();
+    expect(JSON.stringify(stored)).not.toContain("Hauptstraße");
+    expect(stored.venue_hint).toContain("cai.event.02.show");
+  });
+
+  test("an event of another club gets no venue read (finding 1)", async () => {
+    const other = "33333333-3333-4333-8333-333333333333";
+    const requests: string[] = [];
+    const fake = {
+      request: async (request: { method: string; path: string }) => {
+        requests.push(`${request.method} ${request.path}`);
+        return { id: event, club_id: other, title: "Fest", start_time: null, end_time: null };
+      },
+    } as unknown as Args[4];
+    const answer = await executeK8Operation("cai.event.02.show", "show", show(), context, fake) as Record<string, unknown>;
+    expect("venue" in answer).toBe(false);
+    expect(requests).toEqual([`GET /events/${event}`]);
   });
 
   test("a failed venue read after the write leaves venue null instead of an error", async () => {
@@ -130,6 +181,7 @@ describe("cai.event.02.show", () => {
     const { fake } = client(() => VENUE_ROW);
     const answer = await executeK8Operation("cai.event.02.show", "show", show(), context, fake) as Record<string, Record<string, unknown>>;
     expect(answer.venue!.venue_city).toBe("Bad Aibling");
+    expect(answer.venue!.attribution).toBe(VENUE_ATTRIBUTION);
     expect(answer.venue!.internal_note).toBeUndefined();
   });
 

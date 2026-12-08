@@ -46,7 +46,8 @@ interface RouteSpec {
    */
   on_conflict?: (detail: JsonValue, input: JsonObject) => JsonValue | undefined;
   /** Adds a second read to the shaped answer (the planner's venue, event-weather-proxy v1.1 § 6). */
-  after?: (answer: JsonValue, input: JsonObject, client: ComvenioApiClient, context: RequestContext) => Promise<JsonValue>;
+  /** Runs after the response mapping; `raw` is the service answer before it. */
+  after?: (answer: JsonValue, input: JsonObject, client: ComvenioApiClient, context: RequestContext, raw: JsonValue) => Promise<JsonValue>;
 }
 
 function record(value: JsonValue): JsonObject {
@@ -187,16 +188,46 @@ async function templateOfClub(input: JsonObject, client: ComvenioApiClient, cont
 
 /** The attribution line of a geocoded coordinate (event-weather-proxy v1.1 § 3, § 6). */
 export const VENUE_ATTRIBUTION = "Koordinate ermittelt mit Nominatim · © OpenStreetMap-Mitwirkende (https://www.openstreetmap.org/copyright)";
-const VENUE_TEXT_FIELDS = ["venue_street", "venue_postal_code", "venue_city", "venue_country", "venue_coord_source", "venue_geocode_status", "venue_geocoded_at"] as const;
+const VENUE_ADDRESS_FIELDS = { venue_street: 200, venue_postal_code: 20, venue_city: 120 } as const;
+const VENUE_COORD_SOURCES = new Set(["geocoded", "manual"]);
+const VENUE_GEOCODE_STATES = new Set(["ok", "not_found", "failed", "busy"]);
 
-/** Only the reviewed fields of GET /events/{event_id}/venue (v1.1 § 1.1), nothing else passes. */
+/** Thrown for an answer of GET …/venue that is not an EventVenueRead; handled like a failed read. */
+class VenueReadInvalid extends Error {}
+
+/**
+ * Only the reviewed fields of GET /events/{event_id}/venue (v1.1 § 1.1), checked as EventVenueRead:
+ * an answer that does not match is a failed read, never an empty venue (codex CLI 2026-12-08,
+ * finding 4). The attribution is built from the checked source: the line for a geocoded
+ * coordinate, null otherwise.
+ */
 function venueOf(value: JsonValue): JsonObject {
-  const row = asObject(value);
+  if (value === null || typeof value !== "object" || Array.isArray(value)) throw new VenueReadInvalid();
+  const row = value as JsonObject;
+  const optionalText = (name: string, ok: (text: string) => boolean): JsonValue => {
+    const field = row[name];
+    if (field === null || field === undefined) return null;
+    if (typeof field !== "string" || !ok(field)) throw new VenueReadInvalid();
+    return field;
+  };
+  const coordinate = (name: string, limit: number): JsonValue => {
+    const field = row[name];
+    if (field === null || field === undefined) return null;
+    if (typeof field !== "number" || !Number.isFinite(field) || Math.abs(field) > limit) throw new VenueReadInvalid();
+    return field;
+  };
   const venue: JsonObject = {};
-  for (const name of VENUE_TEXT_FIELDS) venue[name] = typeof row[name] === "string" ? row[name] : null;
-  for (const name of ["venue_lat", "venue_lng"] as const) venue[name] = typeof row[name] === "number" && Number.isFinite(row[name]) ? row[name] : null;
-  venue.venue_revision = typeof row.venue_revision === "number" && Number.isSafeInteger(row.venue_revision) ? row.venue_revision : 0;
-  if (venue.venue_coord_source === "geocoded") venue.attribution = VENUE_ATTRIBUTION;
+  for (const [name, max] of Object.entries(VENUE_ADDRESS_FIELDS)) venue[name] = optionalText(name, (text) => [...text].length <= max);
+  venue.venue_country = optionalText("venue_country", (text) => /^[A-Z]{2}$/u.test(text));
+  venue.venue_lat = coordinate("venue_lat", 90);
+  venue.venue_lng = coordinate("venue_lng", 180);
+  if ((venue.venue_lat === null) !== (venue.venue_lng === null)) throw new VenueReadInvalid();
+  venue.venue_coord_source = optionalText("venue_coord_source", (text) => VENUE_COORD_SOURCES.has(text));
+  venue.venue_geocode_status = optionalText("venue_geocode_status", (text) => VENUE_GEOCODE_STATES.has(text));
+  venue.venue_geocoded_at = optionalText("venue_geocoded_at", (text) => !Number.isNaN(Date.parse(text)));
+  if (typeof row.venue_revision !== "number" || !Number.isSafeInteger(row.venue_revision) || row.venue_revision < 0) throw new VenueReadInvalid();
+  venue.venue_revision = row.venue_revision;
+  venue.attribution = venue.venue_coord_source === "geocoded" && venue.venue_lat !== null ? VENUE_ATTRIBUTION : null;
   return venue;
 }
 
@@ -212,10 +243,25 @@ async function withVenue(
   try {
     venue = venueOf(await client.request({ method: "GET", service: "event", path: `/events/${string(input, "event_id")}/venue`, context }));
   } catch (error) {
-    if (!leaveOut(error)) throw error;
-    venue = fallback;
+    if (error instanceof VenueReadInvalid) {
+      // A malformed answer is a failed read: show leaves the venue out, update says null.
+      venue = fallback;
+    } else {
+      if (!leaveOut(error)) throw error;
+      venue = fallback;
+    }
   }
   return venue === undefined ? answer : { ...asObject(answer), venue };
+}
+
+/**
+ * The venue is read only for an event of the selected club: the service checks manage_events at
+ * the event itself, so a planner of two clubs would otherwise read the other club's address in
+ * this club's context (codex CLI 2026-12-08, finding 1).
+ */
+function eventOfSelectedClub(raw: JsonValue, input: JsonObject): boolean {
+  const row = raw !== null && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  return typeof row.club_id === "string" && sameId(row.club_id, input.club_id);
 }
 
 function declaresEventPreflight(actionId: K8ActionId, operation: string): boolean {
@@ -276,16 +322,19 @@ simple("cai.event.01.list", "list", "GET", by("/events/club/", "club_id"), {
 });
 simple("cai.event.02.show", "show", "GET", by("/events/", "event_id"), {
   response: (value, _input, context) => privateCalendarEvent(value, context.timezone),
-  // Without manage_events the venue is left out, without an error (v1.1 § 6).
-  after: (answer, input, client, context) => withVenue(answer, input, client, context, (error) => isConnectorError(error) && error.code === "PERMISSION_DENIED"),
+  // Without manage_events, or for an event of another club, the venue is left out without an error (v1.1 § 6).
+  after: (answer, input, client, context, raw) => eventOfSelectedClub(raw, input)
+    ? withVenue(answer, input, client, context, (error) => isConnectorError(error) && error.code === "PERMISSION_DENIED")
+    : Promise.resolve(answer),
 });
 simple("cai.event.03.create", "create", "POST", fixed("/events/"), { body: nested("event", (input) => ({ club_id: string(input, "club_id") })) });
 simple("cai.event.04.update", "update", "PATCH", by("/events/", "event_id"), {
   body: nested("changes"),
   // Only after a PATCH with venue fields; the write already happened, so a failed read leaves
   // venue null instead of turning the answer into an error that invites a second write.
-  after: (answer, input, client, context) => Object.keys(object(input, "changes")).some((name) => name.startsWith("venue_"))
-    ? withVenue(answer, input, client, context, () => true, null)
+  // The stored result of a repeat carries no venue (domain-runtime STORED_RESULT, finding 2).
+  after: (answer, input, client, context, raw) => Object.keys(object(input, "changes")).some((name) => name.startsWith("venue_"))
+    ? (eventOfSelectedClub(raw, input) ? withVenue(answer, input, client, context, () => true, null) : Promise.resolve({ ...asObject(answer), venue: null }))
     : Promise.resolve(answer),
 });
 simple("cai.event.05.publish", "publish", "PATCH", by("/events/", "event_id"), { body: (input) => ({ status: "confirmed", ...(input.make_public === true ? { visibility_scope: "public" } : {}) }) });
@@ -1226,7 +1275,7 @@ export async function executeK8Operation(
   if (spec.with_etag) return spec.with_etag(result, etag);
   if (spec.versioned) return { [spec.versioned]: redactEventPlanValue(result), version: plainVersion(etag) };
   const answer = spec.response ? spec.response(result, input, context) : redactEventPlanValue(result);
-  return spec.after ? spec.after(answer, input, client, context) : answer;
+  return spec.after ? spec.after(answer, input, client, context, result) : answer;
 }
 
 async function downloadCsv(spec: RouteSpec, input: JsonObject, context: RequestContext, client: ComvenioApiClient): Promise<JsonValue> {

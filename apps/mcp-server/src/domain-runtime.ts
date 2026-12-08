@@ -327,6 +327,17 @@ const WRITE_STEP_PARTIAL = "write_step_partial";
  * link, so a repeat names the preview to revoke instead of handing out the token again.
  */
 const STORED_RESULT: Readonly<Record<string, (result: JsonValue) => JsonValue>> = {
+  // The exact venue is read under the rights of the moment, never replayed from the store: a
+  // repeat answers the write without it (event-weather-proxy v1.1 § 6; codex CLI 2026-12-08, finding 2).
+  "cai.event.04.update:update": (result) => {
+    if (result === null || typeof result !== "object" || Array.isArray(result) || !("venue" in result)) return result;
+    const { venue: _venue, ...rest } = result;
+    return {
+      ...rest,
+      venue: null,
+      venue_hint: "Wiederholung mit demselben Idempotenzschlüssel: die Änderung ist gespeichert; den Ort liest cai.event.02.show.",
+    };
+  },
   "cai.event.35.page_scaffold:preview": (result) => {
     const answer = result !== null && typeof result === "object" && !Array.isArray(result) ? result : {};
     return {
