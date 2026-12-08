@@ -172,6 +172,13 @@ export function registerActionCommands(cli: CAC): void {
         await uploadFile(actionId, options);
         return;
       }
+      // --preview-id belongs to confirm. Ignored on a call it could mean the opposite: preview_revoke
+      // of a page skeleton without preview_id in --input revokes every preview of the event.
+      if (verb === "call" && options.previewId !== undefined) {
+        throw new Error(
+          "--preview-id ist nur für \"action confirm\" vorgesehen; bei \"action call\" gehört eine Vorschau-ID als \"preview_id\" in --input.",
+        );
+      }
       // A wrong input (not an object, a club_id) fails before the sign-in is even read (AK-3).
       const callInput = verb === "call" && actionId ? withFeedbackClient(actionId, parseInput(options)) : undefined;
       const client = await connector();
