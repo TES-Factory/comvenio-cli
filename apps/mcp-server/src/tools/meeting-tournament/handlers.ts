@@ -141,8 +141,11 @@ add(decision, "create", async (input, context, client) => {
 simple(decision, "agenda", "meeting", "GET", by("/decisions/", "decision_id", "/agenda-item"));
 simple(decision, "update", "meeting", "PATCH", by("/decisions/", "decision_id"), { body: nested("changes") });
 simple(decision, "cancel", "meeting", "POST", by("/decisions/", "decision_id", "/cancel"), { query: (i) => ({ cancel_reason: string(i, "cancel_reason") }) });
-simple(decision, "option_add", "meeting", "POST", by("/decisions/", "decision_id", "/options"), { body: nested("option") });
-simple(decision, "options_add", "meeting", "POST", by("/decisions/", "decision_id", "/options/batch"), { body: (i) => i.options! });
+// VotingOptionCreate requires decision_id and club_id in the body (meeting-service
+// schemas/meeting_voting_option.py); the route overwrites decision_id, the club is the sign-in's.
+const votingOption = (i: JsonObject, option: JsonValue): JsonObject => ({ label: string(record(option), "label"), decision_id: string(i, "decision_id"), club_id: string(i, "club_id") });
+simple(decision, "option_add", "meeting", "POST", by("/decisions/", "decision_id", "/options"), { body: (i) => votingOption(i, i.option!) });
+simple(decision, "options_add", "meeting", "POST", by("/decisions/", "decision_id", "/options/batch"), { body: (i) => (i.options as JsonValue[]).map((option) => votingOption(i, option)) });
 simple(decision, "promote", "meeting", "POST", by("/decisions/", "decision_id", "/promote-to-resolution"), { query: (i) => ({ resolution_number: string(i, "resolution_number") }) });
 
 const voting = "cai.meeting.07.voting_open_close_results_eligible_tally" as const;
@@ -153,9 +156,12 @@ simple(voting, "tally", "meeting", "POST", (i) => `/votes/${string(i, "decision_
 
 const vote = "cai.meeting.08.vote_cast_cast_bulk_proxy_proxy_bulk_option_retract_retract" as const;
 simple(vote, "cast", "meeting", "POST", by("/votes/", "decision_id", "/cast"), { body: nested("vote") });
-simple(vote, "cast_bulk", "meeting", "POST", by("/votes/", "decision_id", "/cast/bulk"), { body: (i) => i.votes! });
+// Bodies of BulkVoteCast and BulkProxyVoteCast (meeting-service schemas/vote.py): objects, not lists.
+simple(vote, "cast_bulk", "meeting", "POST", by("/votes/", "decision_id", "/cast/bulk"), { body: (i) => ({ voting_option_ids: i.voting_option_ids! }) });
 simple(vote, "proxy", "meeting", "POST", by("/votes/", "decision_id", "/proxy"), { body: nested("proxy_vote") });
-simple(vote, "proxy_bulk", "meeting", "POST", by("/votes/", "decision_id", "/proxy/bulk"), { body: (i) => i.proxy_votes! });
+simple(vote, "proxy_bulk", "meeting", "POST", by("/votes/", "decision_id", "/proxy/bulk"), {
+  body: (i) => ({ votes: i.proxy_votes!, ...(typeof i.proxy_note === "string" ? { proxy_note: i.proxy_note } : {}) }),
+});
 simple(vote, "option_retract", "meeting", "DELETE", (i) => `/votes/${string(i, "decision_id")}/option/${string(i, "option_id")}`, { deleted_id: "option_id" });
 simple(vote, "retract", "meeting", "DELETE", by("/votes/", "decision_id"), { deleted_id: "decision_id" });
 

@@ -87,8 +87,12 @@ const objectChanges = z.object({
   is_sponsored: z.boolean().optional(), sponsor_label: short.nullable().optional(),
 }).strict().refine((value) => Object.keys(value).length > 0, "Mindestens eine Änderung ist erforderlich.");
 
-const buildingFields = { name: short, description: text.nullable().optional(), address: z.string().max(1_000).nullable().optional(), department_id: uuid } as const;
-const buildingChanges = z.object({ name: short.optional(), description: text.nullable().optional(), address: z.string().max(1_000).nullable().optional(), department_id: uuid.optional() }).strict().refine((value) => Object.keys(value).length > 0);
+// The object-service accepts a building without address in its schema, but stores the address
+// in a NOT NULL column (models/Building/ClubBuilding.py): null ended in a server error and
+// OUTCOME_UNKNOWN (demo-data gap 6). Required here; an update keeps the stored one.
+const buildingAddress = z.string().trim().min(1, "Ein Gebäude braucht eine Adresse.").max(1_000);
+const buildingFields = { name: short, description: text.nullable().optional(), address: buildingAddress, department_id: uuid } as const;
+const buildingChanges = z.object({ name: short.optional(), description: text.nullable().optional(), address: buildingAddress.optional(), department_id: uuid.optional() }).strict().refine((value) => Object.keys(value).length > 0);
 const roomFields = { name: short, description: text.nullable().optional(), capacity: z.number().int().min(0).max(100_000).nullable().optional(), building_id: uuid, booking: z.boolean().default(false) } as const;
 const roomChanges = z.object({ name: short.optional(), description: text.nullable().optional(), capacity: z.number().int().min(0).max(100_000).nullable().optional(), building_id: uuid.optional(), booking: z.boolean().optional() }).strict().refine((value) => Object.keys(value).length > 0);
 

@@ -87,6 +87,37 @@ const friendshipItem = z.object({
   responded_at: z.string().max(64).nullable().optional(), created_at: z.string().max(64),
 }).strip();
 const friendshipOutput = friendshipItem.extend({ message: z.string().max(5_000).nullable().optional() }).strip();
+// Org chart positions (club-service ClubPositionRead; contract cli-organigramm-messenger v1 § 1).
+// Who created or changed a position stays in the service; the holders come from the members.
+const positionFields = {
+  name: z.string().trim().min(1).max(200),
+  description: z.string().trim().max(2_000).nullable().optional(),
+  group_id: uuid.nullable().optional(),
+  department_id: uuid.nullable().optional(),
+  max_count: z.number().int().min(1).max(1_000).nullable().optional(),
+  order_index: z.number().int().min(0).max(10_000).optional(),
+};
+const positionOutput = z.object({
+  id: uuid, club_id: uuid, name: z.string().max(300), description: z.string().max(4_000).nullable().optional(),
+  group_id: uuid.nullable().optional(), department_id: uuid.nullable().optional(), max_count: z.number().int().nullable().optional(),
+  order_index: z.number().int(), is_default: z.boolean(), version: z.number().int(),
+  created_at: z.string().max(64), updated_at: z.string().max(64).nullable().optional(),
+}).strip();
+// Club messenger (message-service ChannelRead, MessageRead; contract cli-organigramm-messenger v1 § 2).
+// No person ids leave the connector: a message says only whether it is the caller's own.
+const channelOutput = z.object({
+  id: uuid, club_id: uuid.nullable().optional(), department_id: uuid.nullable().optional(),
+  context_type: z.string().max(50), context_id: uuid.nullable().optional(), name: z.string().max(300),
+  description: z.string().max(4_000).nullable().optional(), channel_type: z.enum(["group", "announcement"]),
+  status: z.enum(["active", "archived", "readonly"]), visibility: z.enum(["public", "member", "department", "private"]),
+  last_message_at: z.string().max(64).nullable().optional(), message_count: z.number().int(), created_at: z.string().max(64),
+}).strip();
+const messageOutput = z.object({
+  id: uuid, channel_id: uuid, content: z.string().max(10_000), message_type: z.enum(["text", "system", "file", "announcement", "voice"]),
+  own: z.boolean(), reply_to_message_id: uuid.nullable().optional(), thread_root_id: uuid.nullable().optional(),
+  thread_reply_count: z.number().int(), is_edited: z.boolean(), is_pinned: z.boolean(), blocked_sender: z.boolean(),
+  created_at: z.string().max(64), deleted_at: z.string().max(64).nullable().optional(),
+}).strip();
 // Test personas (auth-service /dev/personas, DEV only). The secret is the persona's own sign-in
 // for the CLI (COMVENIO_CLIENT_ID/SECRET); it is shown once and stored only as a hash.
 const personaItem = z.object({
@@ -1176,6 +1207,35 @@ export const K7_ACTION_SCHEMAS: Readonly<Record<K7ActionId, K7ActionSchemaContra
   ),
   "cai.club.30.friendship_respond": contract(z.object({ club_id: uuid, friendship_id: uuid, accept: z.boolean() }).strict(), friendshipOutput),
   "cai.club.31.friendship_end": contract(entityContext("friendship_id"), deleted),
+  "cai.club.32.position_list": contract(clubContext, z.array(positionOutput).max(2_000)),
+  "cai.club.33.position_create": contract(z.object({ club_id: uuid, position: z.object(positionFields).strict() }).strict(), positionOutput),
+  "cai.club.34.position_update": contract(
+    z.object({
+      club_id: uuid, position_id: uuid,
+      changes: z.object({ ...positionFields, name: positionFields.name.optional() }).strict()
+        .refine((value) => Object.keys(value).length > 0, "changes nennt mindestens ein Feld."),
+    }).strict(),
+    positionOutput,
+  ),
+  "cai.club.35.position_delete": contract(entityContext("position_id"), deleted),
+  "cai.club.36.channel_list": contract(clubContext, z.array(channelOutput).max(2_000)),
+  "cai.club.37.channel_create": contract(z.object({
+    club_id: uuid,
+    channel: z.object({
+      name: z.string().trim().min(1).max(200), description: z.string().trim().max(2_000).optional(),
+      channel_type: z.enum(["group", "announcement"]).default("group"),
+      visibility: z.enum(["public", "member", "department", "private"]).default("member"),
+      department_id: uuid.optional(),
+    }).strict().refine((value) => value.visibility !== "department" || value.department_id !== undefined, "visibility department braucht department_id."),
+  }).strict(), channelOutput),
+  "cai.club.38.message_list": contract(z.object({
+    club_id: uuid, channel_id: uuid, limit: z.number().int().min(1).max(100).default(50),
+    cursor: uuid.optional(), direction: z.enum(["before", "after"]).default("before"),
+  }).strict(), z.object({ messages: z.array(messageOutput).max(100), has_more: z.boolean(), cursor: uuid.nullable().optional() }).strip()),
+  "cai.club.39.message_post": contract(z.object({
+    club_id: uuid, channel_id: uuid, content: z.string().trim().min(1).max(10_000),
+    reply_to_message_id: uuid.optional(),
+  }).strict(), messageOutput),
   "cai.member.01.list": contract(z.object({ club_id: uuid, limit: z.number().int().min(1).max(100).default(50), offset: z.number().int().min(0).default(0) }).strict(), z.object({ items: z.array(memberListItem), limit: z.number().int(), offset: z.number().int(), total: z.number().int().nullable() }).strict()),
   "cai.member.02.show": contract(entityContext("member_id"), memberDetail),
   "cai.member.03.add": contract(z.object({ club_id: uuid, member: memberCreate }).strict(), memberListItem),

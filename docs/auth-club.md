@@ -268,6 +268,61 @@ comvenio action confirm \
   --idempotency-key <key>
 ```
 
+### Organigramm: Positionen pflegen
+
+Die Positionen des Vereins (etwa Obmann, Kassier, Schriftführer) sind die
+Grundlage des Organigramms auf der Vereinshomepage. Lesen dürfen alle
+Mitglieder; anlegen, ändern und löschen braucht das Recht, die Bereiche des
+Vereins zu verwalten.
+
+```bash
+comvenio action call cai.club.32.position_list --input '{}' --json
+comvenio action call cai.club.33.position_create   --input '{"position":{"name":"Kassier","description":"Führt die Vereinskasse","max_count":1,"order_index":2}}'   --json
+comvenio action call cai.club.34.position_update   --input '{"position_id":"<position-id>","changes":{"order_index":1}}'   --json
+```
+
+Eine Position kann einem Organ (`group_id`) und einer Abteilung
+(`department_id`) zugeordnet sein; beide müssen zum eigenen Verein gehören.
+`max_count` begrenzt, wie viele Personen die Position innehaben. Die
+Standard-Position des Vereins lässt sich weder ändern noch löschen. Löschen ist
+kritisch und läuft über Vorschau und Bestätigung:
+
+```bash
+comvenio action call cai.club.35.position_delete   --input '{"position_id":"<position-id>"}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token>   --idempotency-key <schlüssel> --json
+```
+
+### Messenger: Kanäle und Nachrichten
+
+Die Kanäle des Vereins im Messenger lesen, einen neuen Kanal anlegen, die
+Nachrichten eines Kanals lesen und eine Nachricht schreiben. Direktnachrichten
+zwischen zwei Personen erscheinen hier nicht. Welche Kanäle du siehst und wo du
+schreiben darfst, entscheiden wie in der App deine Rechte im Verein und im
+Kanal.
+
+```bash
+comvenio action call cai.club.36.channel_list --input '{}' --json
+comvenio action call cai.club.38.message_list   --input '{"channel_id":"<kanal-id>","limit":20}' --json
+```
+
+Eine Seite enthält höchstens 100 Nachrichten, die neuesten zuerst; mit
+`cursor` aus der Antwort und `direction` (`before` oder `after`) blätterst du
+weiter. Jede Nachricht sagt mit `own`, ob du sie geschrieben hast; wer die
+übrigen geschrieben hat, zeigt die App.
+
+Einen Kanal anlegen und eine Nachricht senden ist kritisch, weil andere
+Mitglieder es sehen und benachrichtigt werden können:
+
+```bash
+comvenio action call cai.club.37.channel_create   --input '{"channel":{"name":"Festausschuss","description":"Planung Sommerfest","channel_type":"group","visibility":"member"}}'   --json
+comvenio action call cai.club.39.message_post   --input '{"channel_id":"<kanal-id>","content":"Servus beinand, Treffen am Freitag um 19 Uhr."}'   --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token>   --idempotency-key <schlüssel> --json
+```
+
+`channel_type` ist `group` (alle schreiben) oder `announcement`
+(Ankündigungen); `visibility` ist `public`, `member` (Vorgabe), `department`
+(dann mit `department_id`) oder `private`.
+
 ### Vereinsdesign setzen
 
 `cai.club.05.design` führt die Design-Einstellungen in `design_settings`
@@ -515,6 +570,14 @@ comvenio action call cai.profile.01.show --json
 - `cai.club.29.friendship_request` — friendship-request (ändern mit Bestätigung) · Scopes: `club.write`
 - `cai.club.30.friendship_respond` — friendship-respond (ändern mit Bestätigung) · Scopes: `club.write`
 - `cai.club.31.friendship_end` — friendship-end (ändern mit Bestätigung) · Scopes: `club.write`
+- `cai.club.32.position_list` — position-list (lesen) · Scopes: `club.read`
+- `cai.club.33.position_create` — position-create (ändern) · Scopes: `admin.write`
+- `cai.club.34.position_update` — position-update (ändern) · Scopes: `admin.write`
+- `cai.club.35.position_delete` — position-delete (ändern mit Bestätigung) · Scopes: `admin.write`
+- `cai.club.36.channel_list` — channel-list (lesen) · Scopes: `club.read`
+- `cai.club.37.channel_create` — channel-create (ändern mit Bestätigung) · Scopes: `club.write`
+- `cai.club.38.message_list` — message-list (lesen) · Scopes: `club.read`
+- `cai.club.39.message_post` — message-post (ändern mit Bestätigung) · Scopes: `club.write`
 
 **feedback**
 

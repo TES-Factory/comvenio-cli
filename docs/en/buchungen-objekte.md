@@ -48,7 +48,8 @@ optionally belongs to a room but has no direct building.
 ### Managing buildings
 
 1. List buildings or view a single one — not critical.
-2. Create or update a building with a department, name, description and address — not critical.
+2. Create or update a building with a department, name, description and address — not critical. The address
+   is required and cannot be cleared by an update.
 3. Delete a building — critical, requires `force: true`.
 
 ```bash

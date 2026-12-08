@@ -175,8 +175,12 @@ critical.
 1. Create a decision with an agenda item, protocol (`protocol_id`), title, decision type and start of
    validity (`create`). The agenda item must be running in that protocol; the department comes from the
    protocol when `decision` names none.
-2. Add voting options individually (`option_add`) or as a batch (`options_add`), if needed.
-3. Open voting, cast votes — directly, in bulk, or by proxy —, close voting, view results (`results`,
+2. Add voting options individually (`option_add`, `option: {"label": "Yes"}`) or as a batch
+   (`options_add`, `options: [{"label": "Yes"}, {"label": "No"}]`), if needed; an option is just its
+   label. The answer names the id of each option.
+3. Open voting, cast votes — directly (`vote: {"voting_option_id": …}`), in bulk for multiple choice
+   (`voting_option_ids: [...]`), or by proxy (`proxy_vote` or `proxy_votes` with `voter_user_id` or
+   `voter_participant_id`) —, close voting, view results (`results`,
    not critical) and eligible voters (`eligible`, not critical).
 4. Update a decision (`update`), cancel it (`cancel`, requires `cancel_reason`; only while the vote is not closed, and an informal
    decision is closed from the start), or promote it to a
@@ -188,13 +192,18 @@ comvenio action call cai.meeting.06.decision_create_agenda_update_cancel_option_
 comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
   --idempotency-key <key> --json
 
+comvenio action call cai.meeting.06.decision_create_agenda_update_cancel_option_add_options_add_promote \
+  --input '{"operation":"options_add","decision_id":"<decision-id>","options":[{"label":"Yes"},{"label":"No"},{"label":"Abstain"}]}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
+  --idempotency-key <key> --json
+
 comvenio action call cai.meeting.07.voting_open_close_results_eligible_tally \
   --input '{"operation":"open","decision_id":"<decision-id>"}' --json
 comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
   --idempotency-key <key> --json
 
 comvenio action call cai.meeting.08.vote_cast_cast_bulk_proxy_proxy_bulk_option_retract_retract \
-  --input '{"operation":"cast","decision_id":"<decision-id>","vote":{"option_id":"<option-id>"}}' --json
+  --input '{"operation":"cast","decision_id":"<decision-id>","vote":{"voting_option_id":"<option-id>"}}' --json
 comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
   --idempotency-key <key> --json
 
@@ -303,7 +312,7 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
   --idempotency-key <key> --json
 
 comvenio action call cai.meeting.08.vote_cast_cast_bulk_proxy_proxy_bulk_option_retract_retract \
-  --input '{"operation":"cast","decision_id":"<decision-id>","vote":{"option_id":"<option-id>"}}' --json
+  --input '{"operation":"cast","decision_id":"<decision-id>","vote":{"voting_option_id":"<option-id>"}}' --json
 comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
   --idempotency-key <key> --json
 ```
