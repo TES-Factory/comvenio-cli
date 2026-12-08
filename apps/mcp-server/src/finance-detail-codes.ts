@@ -112,4 +112,17 @@ export const FINANCE_DETAIL_CODES: ReadonlySet<string> = new Set([
   // reaches the customer through PUBLIC_REASON_SENTENCES (Gegenlesen 5c043fdd).
   "payment_date_correction_unknown", "payment_date_correction_not_current", "payment_date_correction_chain_unclear",
   "payment_date_correction_chain_not_enabled", "payment_date_correction_changed", "payment_date_receipt_required",
+  // finanz-fluss v1 § 1 (finance-service #155): the kind of a position — a sub position keeps the
+  // kind of its parent; changing the kind of a position with entries needs kind_change_reason.
+  "position_kind_parent_mismatch", "position_kind_reason_required",
+  // finanz-fluss v1.1a § 14 (finance-service #156): the check point of the write paths (§ 6.4),
+  // the cash shortfall cases (§ 6.5, cai.finance.24 shortfall_*), the held rows of a cash report
+  // (§ 5.2: report_not_approved answers entries with as=approved) and the reversal of an entry
+  // whose account belongs to no account of the club (money_account_foreign). The sentence after
+  // a code can name a day, an account or a case; only the code passes. cash_shortfall_not_found
+  // is a 404 and stays NOT_FOUND. switch_evidence_unavailable is a 503 that wrote nothing: like
+  // recording_clock_behind it is NOT here, the client reads it by its code (client.ts).
+  "payment_day_in_closed_period", "money_account_foreign", "report_not_approved",
+  "cash_shortfall_open", "cash_shortfall_evidence_required", "cash_shortfall_reason_required",
+  "cash_shortfall_transition_invalid", "cash_shortfall_filter_invalid",
 ]);
