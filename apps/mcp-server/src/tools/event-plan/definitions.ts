@@ -220,16 +220,16 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
   // Free event page (contract event-seite-geruest v1 § 8, v1.1). The service answers the
   // skeleton only with manage_events, also on show. set, mode and delete carry the caller's
   // expected_etag (never a version read by the CLI itself). preview writes a state readable
-  // without login, but its answer holds the one-time token: as risk "read" the connector stores
-  // no result of it (the write-safety store would keep the token 24 hours); the homepage preview
-  // cai.homepage.01 is the precedent. preview_revoke deletes one preview at once.
+  // without login by whoever holds the link (§ 6): a write under the idempotency key, whose kept
+  // result leaves out the link with the one-time token (domain-runtime STORED_RESULT, codex
+  // round finding 2). preview_revoke deletes one preview at once.
   // Released on DEV only (§ 9.5): DEVELOPMENT_RELEASED_ACTION_IDS in domain-runtime.ts.
   "cai.event.35.page_scaffold": action({ action_id: "cai.event.35.page_scaffold", domain: "event", source_action: "page-scaffold show|set|mode|delete|preview|preview-revoke", operations: [
     op({ name: "show", permissions: policy(["manage_events"]), routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", "/events/{event_id}/page-scaffold")] }),
     op({ name: "set", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("PUT", "event", "/events/{event_id}/page-scaffold")] }),
     op({ name: "mode", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("PATCH", "event", "/events/{event_id}/page-scaffold/mode")] }),
     op({ name: "delete", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("DELETE", "event", "/events/{event_id}/page-scaffold")] }),
-    op({ name: "preview", scopes: EVENT_WRITE, permissions: policy(["manage_events"]), effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("POST", "event", "/events/{event_id}/page-scaffold/preview")] }),
+    op({ name: "preview", risk: "reversible_write", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("POST", "event", "/events/{event_id}/page-scaffold/preview")] }),
     op({ name: "preview_revoke", risk: "reversible_write", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("DELETE", "event", "/events/{event_id}/page-scaffold/preview/{preview_id}")] }),
   ] }),
 

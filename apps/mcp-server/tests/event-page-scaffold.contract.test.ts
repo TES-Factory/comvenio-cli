@@ -10,10 +10,12 @@ import { describe, expect, test } from "bun:test";
 import { createComvenioApiClient, isConnectorError, type RequestContext } from "@comvenio/comvenio-client";
 import { createConnectorError, publicReasonSentence } from "@comvenio/connector-contracts";
 
-import { availableIn } from "../src/domain-runtime.ts";
+import type { CapabilitySnapshot } from "../../../packages/auth/src/index.ts";
+import { availableIn, storedWriteResult } from "../src/domain-runtime.ts";
 import { publicToolError } from "../src/public-tool-error.ts";
 import { K8_ACTION_DEFINITIONS } from "../src/tools/event-plan/definitions.ts";
 import { executeK8Operation } from "../src/tools/event-plan/handlers.ts";
+import { createK8ToolSets } from "../src/tools/event-plan/tool-sets.ts";
 import { buildEventPreview } from "../src/tools/event-plan/preview.ts";
 import { EVENT_SECTION_KINDS, K8_ACTION_SCHEMAS } from "../src/tools/event-plan/schemas.ts";
 
@@ -78,8 +80,8 @@ describe("routes, risk and scopes follow § 8", () => {
     ["set", "PUT", "/events/{event_id}/page-scaffold", "critical_write", "event.write"],
     ["mode", "PATCH", "/events/{event_id}/page-scaffold/mode", "critical_write", "event.write"],
     ["delete", "DELETE", "/events/{event_id}/page-scaffold", "critical_write", "event.write"],
-    // A write in the service; risk read in the connector so the token is not kept (homepage preview).
-    ["preview", "POST", "/events/{event_id}/page-scaffold/preview", "read", "event.write"],
+    // A write (§ 6): under the idempotency key; the kept result leaves out the link (codex finding 2).
+    ["preview", "POST", "/events/{event_id}/page-scaffold/preview", "reversible_write", "event.write"],
     ["preview_revoke", "DELETE", "/events/{event_id}/page-scaffold/preview/{preview_id}", "reversible_write", "event.write"],
   ];
   for (const [operation, method, path, risk, scope] of cases) {
@@ -111,6 +113,22 @@ describe("input: the version of show, one slot schema (§ 5, § 8)", () => {
     expect(parse({ ...set, create: true }).success).toBe(true);
     expect(parse(set).success).toBe(false);
     expect(parse({ ...set, create: true, expected_etag: `${row}:4` }).success).toBe(false);
+  });
+  test("a weak ETag is refused, not sent as a strong one (codex finding 4)", () => {
+    expect(parse({ operation: "mode", event_id: event, mode: "scaffold", expected_etag: `W/"${row}:4"` }).success).toBe(false);
+    expect(parse({ operation: "delete", event_id: event, expected_etag: `"${row}:4"` }).success).toBe(true);
+  });
+  test("links to this page, empty blocks and the club-service's character counts pass (codex finding 8)", () => {
+    for (const href of ["#programm", "/anfahrt", "?tag=1", "", "https://example.org", "tel:+4912345"]) {
+      expect(parse({ ...set, create: true, slots: { x: { kind: "link", config: { label: "x", href } } } }).success, href).toBe(true);
+    }
+    expect(parse({ ...set, create: true, slots: { x: { kind: "heading", config: {} } } }).success).toBe(true);
+    expect(parse({ ...set, create: true, slots: { x: { kind: "heading" } } }).success).toBe(true);
+    expect(parse({ ...set, create: true, slots: { x: { kind: "link", config: { label: "x".repeat(121) } } } }).success).toBe(false);
+    expect(parse({ ...set, create: true, slots: { x: { kind: "link", config: { label: "😀".repeat(120) } } } }).success).toBe(true);
+    for (const href of ["//example.org", "ftp://x", "data:text/html,x"]) {
+      expect(parse({ ...set, create: true, slots: { x: { kind: "link", config: { label: "x", href } } } }).success, href).toBe(false);
+    }
   });
   test("mode and delete need expected_etag; set needs a mode", () => {
     expect(parse({ operation: "mode", event_id: event, mode: "scaffold" }).success).toBe(false);
@@ -165,6 +183,14 @@ describe("handlers", () => {
     expect(result.scaffold.slots).toEqual([{ name: "titel", kind: "heading", config: { text: "Sommerfest 2027" } }, { name: "programm", kind: "event.programm", config: {} }]);
     expect(result.warnings).toEqual([{ klasse: "unlabeled_region", regel: "R4", schwere: "warnung", zeile: 1, text: "<section>" }]);
     expect(result.scaffold).not.toHaveProperty("id");
+    expect(result.warnings_total).toBe(1);
+  });
+
+  test("many warnings never fail a stored skeleton at the output (codex finding 10)", async () => {
+    const warnings = Array.from({ length: 1_001 }, () => ({ klasse: "unlabeled_region", regel: "R4", schwere: "warnung" }));
+    const { result } = await run({ operation: "show", event_id: event }, { ...ownEvent, [`GET ${SCAFFOLD}`]: { ...stored, warnings } });
+    expect(result.warnings).toHaveLength(200);
+    expect(result.warnings_total).toBe(1_001);
   });
 
   test("show of an event of another club is refused before the skeleton is read", async () => {
@@ -240,6 +266,22 @@ describe("handlers", () => {
     expect(result.preview_id).toBe(previewId);
   });
 
+  test("a repeat of the preview gets its id from the store, never the link (codex finding 2)", () => {
+    const first = { preview_id: previewId, expires_at: "2026-12-08T12:00:00Z", url: `/club/${club}/event/${event}/public/vorschau#t=${TOKEN}`, hint: "x" };
+    const kept = storedWriteResult(ID, "preview", first) as Record<string, unknown>;
+    expect(JSON.stringify(kept)).not.toContain(TOKEN);
+    expect(kept).toMatchObject({ preview_id: previewId, url: null });
+    expect(K8_ACTION_SCHEMAS[ID].output.safeParse(kept).success).toBe(true);
+    // Other writes keep their result as it is.
+    expect(storedWriteResult(ID, "set", first)).toEqual(first);
+  });
+
+  test("a locked event row during a revocation is named as such, not as a tournament series (codex finding 7)", async () => {
+    const conflict = () => { throw createConnectorError({ code: "CONFLICT", message: "x", detail: "version_conflict", request_id: "r", retryable: false }); };
+    const { error } = await refused({ operation: "preview_revoke", event_id: event, preview_id: previewId }, { ...ownEvent, [`DELETE ${SCAFFOLD}/preview/${previewId}`]: conflict });
+    expect(error?.detail).toBe("scaffold_event_changed");
+  });
+
   test("preview_revoke deletes the one preview", async () => {
     const { result, requests } = await run({ operation: "preview_revoke", event_id: event, preview_id: previewId }, { ...ownEvent, [`DELETE ${SCAFFOLD}/preview/${previewId}`]: null });
     expect(requests.at(-1).method).toBe("DELETE");
@@ -252,6 +294,31 @@ describe("handlers", () => {
   });
 });
 
+describe("the event tool set (codex finding 6)", () => {
+  const snapshot = (): CapabilitySnapshot => ({
+    subject_id: "44444444-4444-4444-8444-444444444444", member_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", club_id: club, department_ids: [],
+    permissions: { manage_events: true, view_events: true },
+    sources: [{ permission_key: "manage_events", allowed: true, scope: "club", department_id: null, assignment_type: "direct" }],
+    capability_version: "A".repeat(43), generated_at: new Date().toISOString(), observed_at: new Date().toISOString(), expires_at: new Date(Date.now() + 60_000).toISOString(),
+  });
+  const toolContext = (): RequestContext => ({ ...rc(), capability_version: "A".repeat(43) });
+  test("show of an event without a skeleton keeps scaffold_not_found; another 404 stays bare", async () => {
+    for (const [detail, kept] of [["scaffold_not_found", "scaffold_not_found"], ["Event not found", undefined]] as const) {
+      const sets = createK8ToolSets({
+        client: {
+          request: async (r: any) => {
+            if (r.path === EVENT) return { id: event, club_id: club };
+            throw createConnectorError({ code: "NOT_FOUND", message: "x", detail, request_id: "r", retryable: false });
+          },
+        } as never,
+      });
+      const error = await sets.event.execute({ action_id: ID, input: { club_id: club, operation: "show", event_id: event }, context: toolContext(), capability_snapshot: snapshot() }).then(() => null, (e) => e);
+      expect(error?.code).toBe("NOT_FOUND");
+      expect(error?.detail).toBe(kept);
+    }
+  });
+});
+
 describe("confirmation preview", () => {
   const definition = K8_ACTION_DEFINITIONS[ID];
   test("set in mode scaffold says the page becomes public and warns about personal data", async () => {
@@ -260,6 +327,11 @@ describe("confirmation preview", () => {
     expect(preview.safe_summary).toContain("öffentliche Seite");
     expect(preview.safe_summary).toContain("Personendaten");
     expect(preview.effects).toContainEqual({ type: "page_scaffold", mode: "scaffold", slots: 2, create: true });
+  });
+  test("set in mode studio says that the public page shows the studio, also after a skeleton (codex finding 11)", async () => {
+    const { client } = fakeClient(ownEvent);
+    const preview = await buildEventPreview(definition, definition.operations.set!, { club_id: club, operation: "set", event_id: event, mode: "studio", html: HTML, slots: SLOTS, expected_etag: "x" }, context, client);
+    expect(preview.safe_summary).toContain("auch wenn sie bisher das Gerüst zeigte");
   });
   test("delete says that every preview link ends", async () => {
     const { client } = fakeClient(ownEvent);

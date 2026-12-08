@@ -4,7 +4,7 @@ import { createConnectorError, isConnectorError, type JsonValue, type RequestCon
 import { publicExternalSyncConfig, publicExternalSyncResult } from "../../run-reports.ts";
 import { privateCalendarEvent, privateCalendarEvents, redactEventPlanValue } from "./privacy.ts";
 import { rangeQuery, type LocalDateRange } from "./calendar.ts";
-import { HELD_REASONS, MEAL_OPTION_READ_FIELDS, MEAL_READ_FIELDS, UNRESOLVED_REASONS } from "./schemas.ts";
+import { HELD_REASONS, MEAL_OPTION_READ_FIELDS, MEAL_READ_FIELDS, SCAFFOLD_MAX_WARNINGS, UNRESOLVED_REASONS } from "./schemas.ts";
 import { EVENT_CLUB_PREFLIGHT, K8_ACTION_DEFINITIONS } from "./definitions.ts";
 import type { K8ActionId } from "./types.ts";
 
@@ -1025,10 +1025,11 @@ function scaffoldView(value: JsonValue, etag: string | null): JsonObject {
       rules_version: row.rules_version ?? null,
       updated_at: row.updated_at ?? null,
     },
-    warnings: warnings.map((entry) => {
+    warnings: warnings.slice(0, SCAFFOLD_MAX_WARNINGS).map((entry) => {
       const item = asObject(entry);
       return Object.fromEntries(SCAFFOLD_WARNING_KEYS.filter((name) => item[name] !== undefined && item[name] !== null).map((name) => [name, item[name]!]));
     }),
+    warnings_total: warnings.length,
     // The value set, mode and delete take back as expected_etag (§ 8).
     etag: plainVersion(etag),
   };
@@ -1092,7 +1093,8 @@ simple(scaffold, "preview", "POST", by("/events/", "event_id", "/page-scaffold/p
     };
   },
 });
-simple(scaffold, "preview_revoke", "DELETE", (i) => `/events/${encodeURIComponent(string(i, "event_id"))}/page-scaffold/preview/${encodeURIComponent(string(i, "preview_id"))}`, { deleted_id: "preview_id" });
+// The event row may be locked while the preview is revoked (409 version_conflict, v1.1 § 3.4).
+simple(scaffold, "preview_revoke", "DELETE", (i) => `/events/${encodeURIComponent(string(i, "event_id"))}/page-scaffold/preview/${encodeURIComponent(string(i, "preview_id"))}`, { deleted_id: "preview_id", version_conflict: "scaffold_event_changed" });
 
 simple("cai.plan.01.list", "list", "GET", by("/events/", "event_id", "/map-plans"));
 simple("cai.plan.02.show", "show", "GET", by("/events/map-plans/", "plan_id", "/map"));

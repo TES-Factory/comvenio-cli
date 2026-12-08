@@ -881,23 +881,35 @@ export const EVENT_SECTION_KINDS = [
   "event.fest-anreise", "event.fest-faq",
 ] as const;
 const SCAFFOLD_MAX_SLOTS = 60;
+/** The answer names the first warnings and their total: a stored skeleton never fails at the output (codex round finding 10). */
+export const SCAFFOLD_MAX_WARNINGS = 200;
 const utf8Bytes = (value: string) => new TextEncoder().encode(value).length;
 const maxBytes = (limit: number, label: string) => z.string().refine((value) => utf8Bytes(value) <= limit, `${label}: höchstens ${limit / 1024} KiB.`);
+/** Characters as the club-service counts them (code points, not UTF-16 units; codex round finding 8). */
+const maxChars = (limit: number) => z.string().refine((value) => [...value].length <= limit, `Höchstens ${limit} Zeichen.`);
 const slotText = maxBytes(8 * 1024, "Text eines Slots");
-// § 3.2: https, mailto and tel only; relative links and other schemes are refused by the service.
-const slotHref = z.string().trim().min(1).max(2_048).refine((value) => /^(?:https:\/\/|mailto:|tel:)/iu.test(value), "Nur Links mit https:, mailto: oder tel: sind erlaubt.");
-const sectionConfig = z.object({ title: z.string().max(80).optional() }).strict();
+// § 3.2 and club-service event_link_ok: https, mailto, tel and paths of this page (/…, #…, ?…);
+// empty is the default of a new link block. http and other schemes are refused.
+const slotHref = maxBytes(8 * 1024, "Linkziel").refine((value) => {
+  const target = value.replace(/[\u0000-\u0020]/gu, "").replaceAll("\\", "/");
+  if (target === "") return true;
+  if (target.startsWith("//")) return false;
+  return /^[/#?]/u.test(target) || /^(?:https|mailto|tel):/iu.test(target);
+}, "Nur Links mit https:, mailto:, tel: oder auf diese Seite (/…, #…, ?…) sind erlaubt.");
+const sectionConfig = z.object({ title: maxChars(80).optional() }).strict();
 const scaffoldSlot = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("heading"), config: z.object({ text: slotText }).strict() }).strict(),
-  z.object({ kind: z.literal("text"), config: z.object({ content: slotText }).strict() }).strict(),
-  z.object({ kind: z.literal("link"), config: z.object({ label: slotText, href: slotHref, new_tab: z.boolean().optional() }).strict() }).strict(),
-  z.object({ kind: z.literal("image"), config: z.object({ file_id: uuid, alt: z.string().max(300).optional(), credit: z.string().max(120).optional() }).strict() }).strict(),
+  z.object({ kind: z.literal("heading"), config: z.object({ text: slotText.optional() }).strict().optional() }).strict(),
+  z.object({ kind: z.literal("text"), config: z.object({ content: slotText.optional() }).strict().optional() }).strict(),
+  z.object({ kind: z.literal("link"), config: z.object({ label: maxChars(120).optional(), href: slotHref.optional(), new_tab: z.boolean().optional() }).strict().optional() }).strict(),
+  z.object({ kind: z.literal("image"), config: z.object({ file_id: uuid, alt: maxChars(300).optional(), credit: maxChars(120).optional() }).strict() }).strict(),
   ...EVENT_SECTION_KINDS.map((kind) => z.object({ kind: z.literal(kind), config: sectionConfig.optional() }).strict()),
 ] as unknown as [z.ZodObject<any>, z.ZodObject<any>, ...z.ZodObject<any>[]]);
+// The byte limit of all slots (64 KiB) is the service's to judge: it measures its own
+// serialization, which a client cannot repeat exactly (codex round finding 9); 413
+// scaffold_too_large reaches the caller as a refused input.
 const slotName = z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/u, "Slot-Name: a-z, 0-9 und Bindestrich, höchstens 63 Zeichen.");
 const slotMap = z.record(slotName, scaffoldSlot)
-  .refine((value) => Object.keys(value).length <= SCAFFOLD_MAX_SLOTS, `Höchstens ${SCAFFOLD_MAX_SLOTS} Slots.`)
-  .refine((value) => utf8Bytes(JSON.stringify(value)) <= 64 * 1024, "Slots: höchstens 64 KiB.");
+  .refine((value) => Object.keys(value).length <= SCAFFOLD_MAX_SLOTS, `Höchstens ${SCAFFOLD_MAX_SLOTS} Slots.`);
 // show answers the slots as a list with their names (a typed output); set and preview take that
 // list back as it is, or the object { name: { kind, config } } the service stores.
 // The handler turns the list into that object (handlers.ts slotObject); no transform here, so the
@@ -905,8 +917,7 @@ const slotMap = z.record(slotName, scaffoldSlot)
 const namedSlot = z.discriminatedUnion("kind", scaffoldSlot.options.map((option) => option.extend({ name: slotName })) as unknown as [z.ZodObject<any>, z.ZodObject<any>, ...z.ZodObject<any>[]]);
 const slotList = z.array(namedSlot)
   .max(SCAFFOLD_MAX_SLOTS, `Höchstens ${SCAFFOLD_MAX_SLOTS} Slots.`)
-  .refine((items) => unique(items, (item) => String(item.name)), "Jeder Slot-Name darf nur einmal vorkommen.")
-  .refine((items) => utf8Bytes(JSON.stringify(items)) <= 64 * 1024, "Slots: höchstens 64 KiB.");
+  .refine((items) => unique(items, (item) => String(item.name)), "Jeder Slot-Name darf nur einmal vorkommen.");
 const scaffoldSlots = z.union([slotMap, slotList]);
 const scaffoldContent = {
   html: maxBytes(64 * 1024, "HTML").refine((value) => value.trim() !== "", "Das Gerüst braucht HTML."),
@@ -915,7 +926,8 @@ const scaffoldContent = {
 } as const;
 const scaffoldMode = z.enum(["studio", "scaffold"]);
 // The ETag show returned (with or without quotes); the CLI never reads it itself (§ 8).
-const expectedEtag = z.string().trim().min(1).max(200);
+// A weak ETag (W/…) is refused, not sent as a strong one (codex round finding 4).
+const expectedEtag = z.string().trim().min(1).max(200).refine((value) => !/^W\//iu.test(value), "Bitte den etag so senden, wie show ihn liefert (ohne W/).");
 // The stored slots as the club-service cleaned them: the fields of § 5, each optional, so a read
 // never fails on a field the cleaning left out.
 const scaffoldSlotOut = z.object({
@@ -938,7 +950,8 @@ const scaffoldReadOut = z.object({
     event_id: uuid.nullable(), mode: scaffoldMode.nullable(), html: z.string(), css: z.string(),
     slots: z.array(scaffoldSlotOut).max(1_000), rules_version: z.number().int().nullable(), updated_at: z.string().nullable(),
   }),
-  warnings: z.array(scaffoldWarningOut).max(1_000),
+  warnings: z.array(scaffoldWarningOut).max(SCAFFOLD_MAX_WARNINGS),
+  warnings_total: z.number().int().min(0),
   etag: z.string().max(200).nullable(),
 });
 const scaffoldDeletedOut = z.object({ deleted: z.literal(true), mode: z.literal("studio"), previews_revoked: z.literal(true) });

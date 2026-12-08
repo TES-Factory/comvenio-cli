@@ -321,6 +321,29 @@ const WRITE_RESULT_NOT_STORED = "write_result_not_stored";
 const WRITE_STEP_PARTIAL = "write_step_partial";
 
 /**
+ * Results kept for a repeat with the same idempotency key, without what must leave only once.
+ * The preview of the free event page answers its link with the one-time token in the fragment
+ * (event-seite-geruest v1 § 6, § 8): the store keeps the preview id and the expiry, never the
+ * link, so a repeat names the preview to revoke instead of handing out the token again.
+ */
+const STORED_RESULT: Readonly<Record<string, (result: JsonValue) => JsonValue>> = {
+  "cai.event.35.page_scaffold:preview": (result) => {
+    const answer = result !== null && typeof result === "object" && !Array.isArray(result) ? result : {};
+    return {
+      preview_id: answer.preview_id ?? null,
+      expires_at: answer.expires_at ?? null,
+      url: null,
+      hint: "Diese Vorschau wurde mit demselben Idempotenzschlüssel schon angelegt; ihr Link wird nur einmal ausgegeben. Mit preview_revoke und der preview_id widerrufen und eine neue Vorschau anlegen.",
+    };
+  },
+};
+
+export function storedWriteResult(actionId: string, operation: string, result: JsonValue): JsonValue {
+  const keep = STORED_RESULT[`${actionId}:${operation}`];
+  return keep ? keep(result) : result;
+}
+
+/**
  * True when the service answered the write with a definite refusal (4xx and the like): nothing
  * was written, so the key may be freed. A timeout or an unavailable service is no answer.
  */
@@ -478,7 +501,7 @@ class DomainWriteCoordinator {
         key,
         payloadHash,
         ownerToken,
-        result,
+        storedWriteResult(call.action_id, call.operation, result),
         this.#ttlMs,
       );
     } catch {
