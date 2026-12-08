@@ -129,6 +129,18 @@ describe("(c) input fields of an action", () => {
     expect(text).toContain("community_id (string, Pflicht) — Kennung der Community");
     expect(text).toContain("expected_design_version (number, optional)");
   });
+
+  test("nested fields with their own description are shown (event-weather-proxy v1.1 § 6)", () => {
+    const nestedSchema = z.toJSONSchema(z.object({
+      input: z.object({
+        event_id: z.string(),
+        changes: z.object({ title: z.string().optional(), venue_geocode: z.boolean().optional().describe("Sendet nur PLZ, Ort und Land an Nominatim") }),
+      }),
+    }));
+    const text = formatActionDescription("cai.event.04.update", { name: "x", title: "Update", inputSchema: nestedSchema });
+    expect(text).toContain("changes.venue_geocode (boolean, optional) — Sendet nur PLZ, Ort und Land an Nominatim");
+    expect(text).not.toContain("changes.title");
+  });
 });
 
 describe("(d) screenshots", () => {
