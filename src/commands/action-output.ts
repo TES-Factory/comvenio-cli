@@ -17,6 +17,8 @@ export interface InputField {
   type: string;
   required: boolean;
   description: string | null;
+  /** Nested fields of an object field that carry their own description (e.g. changes.venue_geocode). */
+  nested?: InputField[];
 }
 
 export interface InputVariant {
@@ -54,11 +56,25 @@ export function inputVariants(inputSchema: unknown): InputVariant[] {
       .filter(([name]) => !(operation !== null && name === "operation"))
       .map(([name, schema]) => {
         const field = object(schema) ?? {};
+        // An object field shows the nested fields that describe themselves, so a hint such as the
+        // third party of changes.venue_geocode is visible in `action show` (codex CLI 2026-12-08, finding 5).
+        const inner = object(field.properties) ?? {};
+        const innerRequired = new Set(Array.isArray(field.required) ? field.required.filter((n) => typeof n === "string") : []);
+        const nested = Object.entries(inner)
+          .map(([innerName, innerSchema]) => ({ innerName, innerField: object(innerSchema) ?? {} }))
+          .filter(({ innerField }) => typeof innerField.description === "string")
+          .map(({ innerName, innerField }) => ({
+            name: `${name}.${innerName}`,
+            type: typeOf(innerField),
+            required: innerRequired.has(innerName),
+            description: innerField.description as string,
+          }));
         return {
           name,
           type: typeOf(field),
           required: required.has(name),
           description: typeof field.description === "string" ? field.description : null,
+          ...(nested.length > 0 ? { nested } : {}),
         };
       });
     return { operation, fields };
@@ -79,6 +95,9 @@ export function formatActionDescription(actionId: string, tool: ConnectorTool): 
     for (const field of variant.fields) {
       const mark = field.required ? "Pflicht" : "optional";
       lines.push(`    ${field.name} (${field.type}, ${mark})${field.description ? ` — ${field.description}` : ""}`);
+      for (const inner of field.nested ?? []) {
+        lines.push(`      ${inner.name} (${inner.type}, ${inner.required ? "Pflicht" : "optional"}) — ${inner.description}`);
+      }
     }
   }
   return lines.join("\n");
