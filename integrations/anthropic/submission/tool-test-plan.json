@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "tool_sync_version": "7a93227df2cab7a1e0b1c58e00283ef4eddd31c01670f26e2d588c8ad1cfafc9",
+  "tool_sync_version": "175c9628f0d55b6ccb2b14590ca6d1f3ac34a44868933cacb07a9339cd92ca5a",
   "coverage": "every_published_tool",
   "cases": [
     {
@@ -2497,6 +2497,36 @@
       "tool_name": "cv_finance_45_payment_date_probe",
       "happy_path_prompt": "Führe „Comvenio: Finanzen – payment date probe“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
       "permission_denied_prompt": "Prüfe „Comvenio: Finanzen – payment date probe“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
+      "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
+      "required_clients": [
+        "mcp_inspector",
+        "claude_custom_connector"
+      ],
+      "required_surfaces": [
+        "web",
+        "desktop",
+        "mobile"
+      ]
+    },
+    {
+      "tool_name": "cv_finance_46_payment_date",
+      "happy_path_prompt": "Führe „Comvenio: Finanzen – payment date“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
+      "permission_denied_prompt": "Prüfe „Comvenio: Finanzen – payment date“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
+      "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
+      "required_clients": [
+        "mcp_inspector",
+        "claude_custom_connector"
+      ],
+      "required_surfaces": [
+        "web",
+        "desktop",
+        "mobile"
+      ]
+    },
+    {
+      "tool_name": "cv_finance_47_document_group",
+      "happy_path_prompt": "Führe „Comvenio: Finanzen – document group“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
+      "permission_denied_prompt": "Prüfe „Comvenio: Finanzen – document group“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
       "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
       "required_clients": [
         "mcp_inspector",
