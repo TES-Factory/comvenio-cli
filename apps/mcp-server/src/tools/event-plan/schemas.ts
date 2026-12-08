@@ -7,6 +7,9 @@ const uuid = z.string().uuid();
 const nonEmpty = z.string().trim().min(1).max(500);
 const shortText = z.string().trim().min(1).max(180);
 const text = z.string().max(20_000);
+/** A venue text as the event-service measures it: trimmed, at most `max` Unicode code points. */
+const venueText = (max: number) =>
+  z.string().trim().refine((value) => [...value].length <= max, `Höchstens ${max} Zeichen.`);
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u);
 const dateTime = z.string().datetime({ offset: true });
 const timezone = z.string().min(3).max(100).refine(isIanaTimeZone, "IANA-Zeitzone erforderlich.");
@@ -71,10 +74,12 @@ const eventChanges = z.object({
   has_protocol_support: z.boolean().optional(), has_counter_support: z.boolean().optional(), has_purchase_support: z.boolean().optional(),
   // Structured venue (event-weather-proxy v1.1 § 1, § 6): missing = unchanged, null = clear. The
   // read-only venue fields are not accepted; the service checks the pairs and answers venue_invalid.
-  venue_street: z.string().max(200).nullable().optional(),
-  venue_postal_code: z.string().max(20).nullable().optional(),
-  venue_city: z.string().max(120).nullable().optional(),
-  venue_country: z.string().regex(/^[A-Za-z]{2}$/u).nullable().optional(),
+  // Same order and measure as venue.py: trim first, then count Unicode code points; "" clears
+  // (codex CLI 2026-12-08, finding 3).
+  venue_street: venueText(200).nullable().optional(),
+  venue_postal_code: venueText(20).nullable().optional(),
+  venue_city: venueText(120).nullable().optional(),
+  venue_country: z.string().trim().regex(/^(?:[A-Za-z]{2})?$/u).nullable().optional(),
   venue_lat: z.number().finite().min(-90).max(90).nullable().optional(),
   venue_lng: z.number().finite().min(-180).max(180).nullable().optional(),
   venue_geocode: z.boolean().optional().describe("Sendet nur PLZ, Ort und Land an Nominatim (OpenStreetMap Foundation, UK); die Straße nicht."),
