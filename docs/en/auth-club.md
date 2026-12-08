@@ -299,7 +299,10 @@ comvenio action call cai.club.38.message_list   --input '{"channel_id":"<channel
 
 A page holds at most 100 messages, newest first; use `cursor` from the answer
 and `direction` (`before` or `after`) to page on. Each message says with `own`
-whether you wrote it; who wrote the others is shown in the app.
+whether you wrote it; who wrote the others is shown in the app. Mentions of
+people appear as `@Erwähnung`. Direct messages and personal chats can be
+neither read nor written here; nothing is sent in channels where you may only
+read.
 
 Creating a channel and sending a message are critical, because other members
 see them and may be notified:

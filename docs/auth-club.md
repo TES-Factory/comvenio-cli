@@ -308,7 +308,10 @@ comvenio action call cai.club.38.message_list   --input '{"channel_id":"<kanal-i
 Eine Seite enthält höchstens 100 Nachrichten, die neuesten zuerst; mit
 `cursor` aus der Antwort und `direction` (`before` oder `after`) blätterst du
 weiter. Jede Nachricht sagt mit `own`, ob du sie geschrieben hast; wer die
-übrigen geschrieben hat, zeigt die App.
+übrigen geschrieben hat, zeigt die App. Erwähnungen von Personen erscheinen als
+`@Erwähnung`. Direktnachrichten und persönliche Chats lassen sich hier weder
+lesen noch beschreiben; in Kanälen, in denen du nur lesen darfst, wird nichts
+gesendet.
 
 Einen Kanal anlegen und eine Nachricht senden ist kritisch, weil andere
 Mitglieder es sehen und benachrichtigt werden können:
