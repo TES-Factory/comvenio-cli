@@ -141,7 +141,7 @@ type EventKey = "jhv" | "arbeitseinsatz" | "sommerfest" | "meisterschaft" | "wei
 // Food served on site: 7 % until 2023 (Corona relief), 19 % 2024–2025, 7 % again from 2026 (§ 12 (2) Nr. 15 UStG).
 const speisenSatz = (y: number) => (y <= 2023 || y >= 2026 ? 0.07 : 0.19);
 
-const POSITIONS: Pos[] = [
+export const POSITIONS: Pos[] = [
   { key: "beitraege", name: "Mitgliedsbeiträge", category: "Mitglieder", sphere: "IDEELL", dept: "verein", rev: 2_650_000, account: "bank", ust: { art: "nicht_steuerbar", note: "echter Mitgliedsbeitrag, kein Leistungsaustausch" } },
   { key: "spenden", name: "Spenden", category: "Mitglieder", sphere: "IDEELL", dept: "verein", rev: 320_000, account: "bank", ust: { art: "nicht_steuerbar", note: "Zuwendung mit Zuwendungsbestätigung" } },
   { key: "zuschuss", name: "Zuschuss Übungsleiter (Landessportbund)", category: "Zuschüsse", sphere: "IDEELL", dept: "sport", rev: 190_000, account: "bank", ust: { art: "nicht_steuerbar", note: "echter Zuschuss" } },
@@ -570,4 +570,5 @@ function taskContext(type: string, id: string): string {
   return res.id ?? res.context?.id;
 }
 
-main().catch((error) => { console.error(`✗ ${error.message}`); process.exit(1); });
+// Imported by vereinsjahr-pruefung.ts for POSITIONS: only a direct run simulates.
+if (import.meta.main) main().catch((error) => { console.error(`✗ ${error.message}`); process.exit(1); });
