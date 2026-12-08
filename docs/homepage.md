@@ -250,6 +250,65 @@ die Seite als Baum von Überschrift, Text, Bild und Knopf komponieren.
   eindeutigen Slot-Namen, ohne Bereichsbeschriftung, mit unbekanntem Stil oder
   mit mehr als einer Hauptüberschrift wird beim Schreiben abgelehnt.
 
+### Frei gestalteter Reiter (Gerüst-Modus)
+
+Mit `custom_template_config.scaffold` (Standard `false`) gestaltet der Verein
+einen Reiter vollständig selbst: Gerüst und Vereins-CSS bestimmen das Bild,
+die Plattform zeichnet nichts darüber oder darum herum. Ohne die Einstellung
+oder mit `false` ändert sich an der Seite nichts. Geschrieben werden nur
+`true` oder `false`; jeder andere gespeicherte Wert gilt als aus.
+
+Ein Reiter ist ein **Gerüst-Reiter**, wenn alles zutrifft:
+
+1. `scaffold` ist `true`.
+2. Die Seite wird mit Reitern gezeigt, nicht als Onepager.
+3. Der Reiter hat genau eine sichtbare Section.
+4. Diese Section hat genau ein aktives Widget, und zwar `custom_html` — ein
+   zweites Widget, auch ein Hero-Widget, verhindert den Modus.
+5. Das HTML ist im neuen Format: mindestens ein `data-slot`, kein
+   `data-widget-slot`. Ein Mischformat ist kein Gerüst-Reiter.
+
+Versteckte Sections und inaktive Widgets zählen nicht mit.
+
+Im Gerüst-Reiter gilt:
+
+| Teil | Wirkung |
+|---|---|
+| Kopfzeile und Navigation | bleiben wie bisher, `public_header` gilt |
+| Titelbereich der Vorlage (Hero, Kennzahlenleiste, Unterseiten-Kopf) | entfällt |
+| Rahmen der Section (Breite, Innenabstand) | entfällt; die Breite bestimmt das Vereins-CSS |
+| Widget-Hülle (Karte, Schatten, Radius, Innenabstand, Einblendung, Titel) | entfällt |
+| Bereinigung des HTML und Live-Widgets in Slots | unverändert |
+| Schrift und Farbe | das Gerüst trägt `data-scaffold="true"` und die Klasse `cv-scaffold`, erbt Farbe und Schrift der Seite; keine Prosaregel der Plattform greift darin. Die Schriftrollen aus `tokens.type` gelten, jede Regel im Vereins-CSS gewinnt gegen sie |
+| Reihen (`data-reihe`) | die Spaltenbreiten der Plattform behalten Vorrang bei `grid-template-columns` und `display` |
+| Werbeplatz, Fußzeile und Rechtsfußzeile | wie bisher; die Rechtsfußzeile mit Impressum, Datenschutz und AGB bleibt unveränderbar |
+
+`landing: true` geht `scaffold` vor. Im Gerüst-Reiter braucht das
+Vereins-CSS kein `!important` auf Klassen der Plattform.
+
+Eine **Vorschau mit Design** (`cai.homepage.01.preview` mit
+`design_settings`) ersetzt das Live-Design als Ganzes. Deshalb immer die
+vollständigen `design_settings` senden — mit `homepage_template`,
+`custom_template_config` samt `scaffold` und dem Stilkatalog `styles` —,
+am einfachsten aus `cai.club.03.settings` gelesen und dort geändert:
+
+```bash
+comvenio action call cai.club.03.settings --input '{}' --json > design-bestand.json
+# design_settings daraus übernehmen, "scaffold": true setzen, dann:
+comvenio action call cai.homepage.01.preview --input @vorschau.json --json
+```
+
+`cai.homepage.04.screenshot` zeigt nur öffentliche Reiter. Ein Mitglieder-
+oder Abteilungsreiter wird mit `tab_not_public` abgelehnt; einen internen
+Gerüst-Reiter zeigt der Bild-Abzug deshalb nicht.
+
+Für das Vereins-CSS gelten dieselben Grenzen wie überall: höchstens 32 KiB,
+keine globalen At-Regeln (auch `@keyframes` wird derzeit abgelehnt), kein
+`url(`, `@import`, `expression(`, `behavior:`, `javascript:`,
+`position:fixed`, `</style`, `<script` und kein `z-index` über 50. Die
+vollständige Liste steht im Design-Schema unter
+`design_settings_fields.custom_css`.
+
 ### Bekannte Stolpersteine
 
 | Bild | Ursache | Abhilfe |
