@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "catalog_source_hash_sha256": "7a93227df2cab7a1e0b1c58e00283ef4eddd31c01670f26e2d588c8ad1cfafc9",
+  "catalog_source_hash_sha256": "175c9628f0d55b6ccb2b14590ca6d1f3ac34a44868933cacb07a9339cd92ca5a",
   "coverage": "every_published_tool",
   "cases": [
     {
@@ -2496,6 +2496,36 @@
     {
       "tool_name": "cv_finance_45_payment_date_probe",
       "prompt": "Prüfe „Comvenio: Finanzen – payment date probe“ mit synthetischen Daten im ausgewählten Testverein.",
+      "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
+      "required_surfaces": [
+        "web",
+        "mobile"
+      ],
+      "verifies": [
+        "schema",
+        "security_schemes",
+        "annotations",
+        "rbac_recheck"
+      ]
+    },
+    {
+      "tool_name": "cv_finance_46_payment_date",
+      "prompt": "Prüfe „Comvenio: Finanzen – payment date“ mit synthetischen Daten im ausgewählten Testverein.",
+      "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
+      "required_surfaces": [
+        "web",
+        "mobile"
+      ],
+      "verifies": [
+        "schema",
+        "security_schemes",
+        "annotations",
+        "rbac_recheck"
+      ]
+    },
+    {
+      "tool_name": "cv_finance_47_document_group",
+      "prompt": "Prüfe „Comvenio: Finanzen – document group“ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",

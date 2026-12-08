@@ -42,6 +42,9 @@ export const K14_FINANCE_ACTION_IDS = [
   // Contract steuerprofil v2.5 § H.2: the read-only D15 probe of the payment dates.
   // 44 is held for cai.finance.44.tax_profile_v2 (steuerprofil v2).
   "cai.finance.45.payment_date_probe",
+  // Contract finance-payment-notes-cli v1 § 1: the payment day of an entry with its chain of notes,
+  // and the payment groups.
+  "cai.finance.46.payment_date", "cai.finance.47.document_group",
 ] as const;
 
 export type K14ActionId = (typeof K14_FINANCE_ACTION_IDS)[number];
