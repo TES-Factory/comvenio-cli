@@ -54,14 +54,17 @@ export type Pruefung = { jahr: number; bereich: string; feld: string; soll: numb
 export type Luecke = { jahr: number; bereich: string; feld: string; grund: string };
 
 const isCents = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v);
-const isDay = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
+const isDay = (v: unknown): v is string =>
+  typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v);
 const isId = (v: unknown): v is string => typeof v === "string" && v.length > 0;
 
 // ── The simulation's record ───────────────────────────────────────────────
 
-/** Amount sent per deposit id, from the simulation's log (transfer_create that went through). */
-export function depositsFromLog(text: string): Map<string, number> {
-  const out = new Map<string, number>();
+export type Sent = { amount: number; date: string | null };
+
+/** Amount and date sent per deposit id, from the simulation's log (transfer_create that went through). */
+export function depositsFromLog(text: string): Map<string, Sent> {
+  const out = new Map<string, Sent>();
   for (const raw of text.split("\n")) {
     if (!raw.trim()) continue;
     let entry: any;
@@ -69,13 +72,14 @@ export function depositsFromLog(text: string): Map<string, number> {
     const args: unknown[] = Array.isArray(entry?.args) ? entry.args : [];
     if (entry?.exit !== 0 || args[2] !== "money-account" || args[3] !== "transfer_create") continue;
     let amount: unknown;
-    try { amount = JSON.parse(String(args[args.indexOf("--input") + 1])).data?.amount_cents; } catch { continue; }
+    let date: unknown;
+    try { ({ amount_cents: amount, transfer_date: date } = JSON.parse(String(args[args.indexOf("--input") + 1])).data ?? {}); } catch { continue; }
     let id: unknown;
     try { const res = JSON.parse(entry.out); id = (res?.result ?? res?.data ?? res)?.id; }
     catch { id = /"id":\s*"([^"]+)"/.exec(String(entry.out))?.[1]; }
     if (!isId(id) || !isCents(amount)) continue;
-    if (out.has(id) && out.get(id) !== amount) throw new Abbruch(`Bareinzahlung ${id} steht mit zwei Beträgen im Protokoll`);
-    out.set(id, amount);
+    if (out.has(id) && out.get(id)!.amount !== amount) throw new Abbruch(`Bareinzahlung ${id} steht mit zwei Beträgen im Protokoll`);
+    out.set(id, { amount, date: isDay(date) ? date : null });
   }
   return out;
 }
@@ -99,7 +103,7 @@ export type Year = {
  * every booking with an integer gross amount on a known position and its booking id,
  * the deposits with the amount sent, the statements stored, the cash reports.
  */
-export function readYear(state: Record<string, any>, year: number, sent: Map<string, number>): Year {
+export function readYear(state: Record<string, any>, year: number, sent: Map<string, Sent>): Year {
   const plan = state[`plan_${year}`];
   if (!isId(plan)) throw new Abbruch(`Aufzeichnung ${year} fehlt (kein plan_${year})`);
   const lines = state[`ust_${year}`];
@@ -113,11 +117,14 @@ export function readYear(state: Record<string, any>, year: number, sent: Map<str
   for (const p of POSITIONS) {
     const id = state[`pos_${p.key}_${year}`];
     if (!isId(id)) throw new Abbruch(`Posten „${p.name}“ ${year} ohne Kennung in der Aufzeichnung`);
+    if (Object.values(positions).includes(id)) throw new Abbruch(`Posten „${p.name}“ ${year}: Kennung doppelt in der Aufzeichnung`);
     positions[p.key] = id;
     const own = lines.filter((l: Line) => l?.position === p.name).length;
     const entries = Object.keys(state).filter((k) => new RegExp(`^entry_${p.key}_${year}_\\d+$`).test(k) && isId(state[k])).length;
     if (own !== entries) throw new Abbruch(`Posten „${p.name}“ ${year}: ${own} Buchungszeilen, aber ${entries} Buchungskennungen`);
   }
+  const entryIds = Object.keys(state).filter((k) => new RegExp(`^entry_[a-z_]+_${year}_\\d+$`).test(k)).map((k) => state[k]);
+  if (new Set(entryIds).size !== entryIds.length) throw new Abbruch(`Buchungskennungen ${year} doppelt in der Aufzeichnung`);
   for (const line of lines as Line[]) {
     const p = byName.get(line?.position);
     if (!p) throw new Abbruch(`Posten „${line?.position}“ ist im Szenario unbekannt`);
@@ -134,7 +141,12 @@ export function readYear(state: Record<string, any>, year: number, sent: Map<str
     if (rec === undefined || rec === null || rec === false) continue;
     const date = `${year}-${QUARTER_END[q - 1]}`;
     const id = typeof rec === "object" ? rec.id : rec;
-    const amount = typeof rec === "object" && isCents(rec.amount_cents) ? rec.amount_cents : isId(id) ? sent.get(id) : undefined;
+    if (!isId(id)) throw new Abbruch(`Bareinzahlung Q${q}/${year} ohne Transferkennung in der Aufzeichnung`);
+    const logged = sent.get(id);
+    const stored = typeof rec === "object" && isCents(rec.amount_cents) ? rec.amount_cents : undefined;
+    if (stored !== undefined && logged && logged.amount !== stored) throw new Abbruch(`Bareinzahlung Q${q}/${year}: Zustand und Protokoll nennen verschiedene Beträge`);
+    if (logged?.date && logged.date !== date) throw new Abbruch(`Bareinzahlung Q${q}/${year}: Protokoll nennt einen anderen Tag`);
+    const amount = stored ?? logged?.amount;
     if (!isCents(amount) || amount <= 0) {
       unknown.push(date);
       gaps.push({ jahr: year, bereich: "Bareinzahlung", feld: `Q${q}`, grund: "Betrag weder im Zustand noch im Protokoll aufgezeichnet — davon abhängige Werte sind Lücken" });
@@ -160,10 +172,11 @@ export function readYear(state: Record<string, any>, year: number, sent: Map<str
       const rows = (Array.isArray(state[`stand_${year}`]) ? state[`stand_${year}`] : []).filter((r: any) => r?.account?.id === accounts[acc]);
       if (rows.length !== 1 || !isCents(rows[0].period_end_balance_cents)) throw new Abbruch(`${key}: gesendeter Auszugsbetrag nicht in stand_${year}`);
       statements[acc] = { amount: rows[0].period_end_balance_cents, date: `${year}-12-31` };
+    } else if (year === FIRST_YEAR && acc === "bank" && state[`opening_bank_${year}`]) {
+      // Without a year-end statement the opening statement stays the one stored.
+      statements[acc] = { amount: OPENING_FIRST_YEAR.bank, date: `${year - 1}-12-31` };
     } else if (`${key}__fehler` in state) {
       statementGap[acc] = `${acc === "bank" ? "Kontoauszug" : "Kassensturz"} zum Jahresende scheiterte in der Simulation`;
-    } else if (year === FIRST_YEAR && acc === "bank" && state[`opening_bank_${year}`]) {
-      statements[acc] = { amount: OPENING_FIRST_YEAR.bank, date: `${year - 1}-12-31` };
     } else {
       statementGap[acc] = `kein ${acc === "bank" ? "Kontoauszug" : "Kassensturz"} hinterlegt`;
     }
@@ -178,6 +191,17 @@ export function readYear(state: Record<string, any>, year: number, sent: Map<str
     }
   }
   return { year, plan, positions, lines, movements, unknown, gaps, statements, statementGap, reports };
+}
+
+/**
+ * The day of a report period bound. The hub answers a day or a UTC timestamp of
+ * the day's first or last moment (2026-01-01T00:00:00Z, 2026-03-31T23:59:59.999999Z);
+ * anything else stays as it is and so does not match the expected day.
+ */
+export function periodDay(value: unknown, side: "start" | "end"): unknown {
+  if (typeof value !== "string") return value;
+  const hit = (side === "start" ? /^(\d{4}-\d{2}-\d{2})(T00:00:00(\.0+)?(Z|\+00:00))?$/ : /^(\d{4}-\d{2}-\d{2})(T23:59:59(\.9+)?(Z|\+00:00))?$/).exec(value);
+  return hit ? hit[1] : value;
 }
 
 export function sum(list: Movement[], account: Account, from: string, to: string) {
@@ -224,14 +248,15 @@ export function checkSession(hub: Hub, now = Date.now()): void {
   }
 }
 
-export function check(state: Record<string, any>, years: number[], sent: Map<string, number>, hub: Hub) {
+export function check(state: Record<string, any>, years: number[], sent: Map<string, Sent>, hub: Hub) {
   const pruefungen: Pruefung[] = [];
   const luecken: Luecke[] = [];
   const vergleiche = (jahr: number, bereich: string, feld: string, soll: number | string | null, ist: unknown) => {
-    const value = (typeof ist === "number" && Number.isFinite(ist)) || typeof ist === "string" ? (ist as number | string) : null;
+    // Only a value of the expected kind is shown: free text in an amount field is never printed.
+    const value = typeof ist === "number" && Number.isFinite(ist) && typeof soll !== "string" ? ist : typeof ist === "string" && typeof soll === "string" ? ist : null;
     let differenz: number | null = null;
     if (typeof soll === "number" && typeof value === "number") differenz = value - soll;
-    else if (typeof soll === "string" && typeof value === "string") differenz = value.startsWith(soll) ? 0 : null;
+    else if (typeof soll === "string" && typeof value === "string") differenz = value === soll ? 0 : null;
     pruefungen.push({ jahr, bereich, feld, soll, ist: value, differenz });
   };
   const accounts = state.accounts as Record<Account, string>;
@@ -240,10 +265,22 @@ export function check(state: Record<string, any>, years: number[], sent: Map<str
   const last = Math.max(...years);
   const chain: Year[] = [];
   for (let y = FIRST_YEAR; y <= last; y += 1) chain.push(readYear(state, y, sent));
+  const recorded = new Set<string>();
+  for (let y = FIRST_YEAR; y <= last; y += 1) for (let q = 1; q <= 4; q += 1) {
+    const rec = state[`bareinzahlung_${y}_q${q}`];
+    const id = rec && typeof rec === "object" ? rec.id : rec;
+    if (isId(id)) recorded.add(id);
+  }
+  for (const [id, x] of sent) {
+    const y = x.date ? Number(x.date.slice(0, 4)) : null;
+    if ((y === null || y <= last) && !recorded.has(id)) throw new Abbruch(`Bareinzahlung ${id} steht im Protokoll, aber nicht in der Aufzeichnung`);
+  }
   const unknown = chain.flatMap((c) => c.unknown);
   const blockedBefore = (day: string) => unknown.some((d) => d < day);
   const blockedUpTo = (day: string) => unknown.some((d) => d <= day);
-  const blockedFlow = (from: string, to: string) => unknown.some((d) => d >= from && d <= to);
+  // A deposit is an expense of the cash box and a revenue of the bank — only those flows hang on it.
+  const blockedFlow = (acc: Account, side: "revenue" | "expense", from: string, to: string) =>
+    ((acc === "cash" && side === "expense") || (acc === "bank" && side === "revenue")) && unknown.some((d) => d >= from && d <= to);
 
   const opening: Record<Account, number> = { ...OPENING_FIRST_YEAR };
   for (const rec of chain) {
@@ -284,8 +321,8 @@ export function check(state: Record<string, any>, years: number[], sent: Map<str
       const name = ACCOUNT_NAME[acc];
       const s = sum(rec.movements, acc, start, end);
       gated(name, "Anfang", blockedBefore(start), openingOf[acc], row?.opening_balance_cents);
-      gated(name, "Einnahmen im Jahr", blockedFlow(start, end), s.revenue, row?.period_revenue_cents);
-      gated(name, "Ausgaben im Jahr", blockedFlow(start, end), s.expense, row?.period_expense_cents);
+      gated(name, "Einnahmen im Jahr", blockedFlow(acc, "revenue", start, end), s.revenue, row?.period_revenue_cents);
+      gated(name, "Ausgaben im Jahr", blockedFlow(acc, "expense", start, end), s.expense, row?.period_expense_cents);
       gated(name, "Stand 31.12.", blockedUpTo(end), openingOf[acc] + s.revenue - s.expense, row?.period_end_balance_cents);
 
       // Statement (finding 1): expected from the record, checked on its own terms.
@@ -299,7 +336,9 @@ export function check(state: Record<string, any>, years: number[], sent: Map<str
       } else {
         luecken.push({ jahr: year, bereich: name, feld: "Auszug", grund: rec.statementGap[acc] ?? "kein Auszug hinterlegt" });
         // A statement the simulation never stored must not appear in the hub either.
-        if (row && row.statement_balance_cents != null) vergleiche(year, name, "Auszug ohne Aufzeichnung", null, row.statement_balance_cents);
+        if (row && (row.statement_balance_cents != null || row.statement_date != null || row.difference_cents != null)) {
+          pruefungen.push({ jahr: year, bereich: name, feld: "Auszug im Hub ohne Aufzeichnung", soll: null, ist: null, differenz: null });
+        }
       }
 
       // Quarterly cash reports of this account, the simulation's own.
@@ -313,12 +352,14 @@ export function check(state: Record<string, any>, years: number[], sent: Map<str
         const shown = hub.cashReport(reportId);
         const rep = shown?.report ?? shown;
         const label = `${name} Q${q}`;
+        // A report of another account stops the check — none of its values are shown.
+        if ((rep?.money_account_id ?? rep?.account_id) !== accounts[acc]) throw new Abbruch(`Kassenbericht ${label}/${year} gehört nicht zum Konto der Aufzeichnung`);
         vergleiche(year, "Kassenbericht", `${label} Konto`, accounts[acc], rep?.money_account_id ?? rep?.account_id);
-        vergleiche(year, "Kassenbericht", `${label} Beginn`, from, rep?.period_start);
-        vergleiche(year, "Kassenbericht", `${label} Ende`, to, rep?.period_end);
+        vergleiche(year, "Kassenbericht", `${label} Beginn`, from, periodDay(rep?.period_start, "start"));
+        vergleiche(year, "Kassenbericht", `${label} Ende`, to, periodDay(rep?.period_end, "end"));
         gated("Kassenbericht", `${label} Anfang`, blockedBefore(from), qStart, rep?.opening_balance_cents);
-        gated("Kassenbericht", `${label} Einnahmen`, blockedFlow(from, to), qs.revenue, rep?.total_income_cents);
-        gated("Kassenbericht", `${label} Ausgaben`, blockedFlow(from, to), qs.expense, rep?.total_expenses_cents);
+        gated("Kassenbericht", `${label} Einnahmen`, blockedFlow(acc, "revenue", from, to), qs.revenue, rep?.total_income_cents);
+        gated("Kassenbericht", `${label} Ausgaben`, blockedFlow(acc, "expense", from, to), qs.expense, rep?.total_expenses_cents);
         gated("Kassenbericht", `${label} Endstand`, blockedUpTo(to), qStart + qs.revenue - qs.expense, rep?.closing_balance_cents);
         qStart = qStart + qs.revenue - qs.expense;
       }
@@ -401,7 +442,8 @@ if (import.meta.main) {
     loadLog: () => (existsSync(join(dir, "log.jsonl")) ? readFileSync(join(dir, "log.jsonl"), "utf8") : ""),
     hub: cliHub,
     print: (line) => console.log(line),
-    writeFile: (path, text) => writeFileSync(path, text),
+    // Never overwrites (not the state, not an earlier report).
+    writeFile: (path, text) => writeFileSync(path, text, { flag: "wx" }),
   });
   process.exit(code);
 }

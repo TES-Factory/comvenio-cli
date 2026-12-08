@@ -451,7 +451,8 @@ async function simulateYear(year: number, accounts: { bank: string; cash: string
   // stayed open), then checks, close, reports, export.
   const berichte = join(HERE, "berichte");
   const stand: any[] = (await soft(`stand_${year}`, "konten", () => fin("money-account", "reconciliation", { plan_id: planId }).accounts)) || [];
-  for (const row of stand) {
+  // Only the simulation's own two accounts — never a statement on another account of the club.
+  for (const row of stand.filter((r: any) => r.account?.id === accounts.bank || r.account?.id === accounts.cash)) {
     const name = row.account?.id === accounts.cash ? "Kassensturz" : "Kontoauszug";
     // Kept with amount and date: the check reads them back against the hub.
     await soft(`auszug_${row.account?.id}_${year}`, "konten", () => fin("money-account", "opening", { plan_id: planId, account_id: row.account.id, data: {
