@@ -371,7 +371,7 @@ function scaffoldPreview(operation: string, input: JsonObject): { effects: JsonV
       effects: [{ type: "page_scaffold", mode: toScaffold ? "scaffold" : "studio", slots, create: input.create === true }],
       safe_summary: toScaffold
         ? `Das Gerüst der Eventseite wird ${input.create === true ? "angelegt" : "ersetzt"} (${slots} Slots) und ist sofort die öffentliche Seite, sobald das Event öffentlich ist. Personendaten gehören in die freigabegesteuerten Abschnitte, nicht als fester Text ins Gerüst.`
-        : `Das Gerüst der Eventseite wird ${input.create === true ? "angelegt" : "ersetzt"} (${slots} Slots); die Seite zeigt weiter das Design-Studio. Öffentlich wird es erst mit mode scaffold.`,
+        : `Das Gerüst der Eventseite wird ${input.create === true ? "angelegt" : "ersetzt"} (${slots} Slots) im Modus studio: Die öffentliche Seite zeigt danach das Design-Studio, auch wenn sie bisher das Gerüst zeigte. Das Gerüst erscheint erst mit mode scaffold.`,
     };
   }
   if (operation === "mode") {
