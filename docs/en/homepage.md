@@ -28,11 +28,17 @@ comvenio whoami --json
 The club comes from the signed-in context — it is not set through the
 input, the CLI rejects a supplied club id.
 
-Design and publishing steps (`cai.club.05.design`, `cai.homepage.02.apply`)
-need the permission to manage club settings (scope `club.write`). Without
-it, Comvenio reports `PERMISSION_DENIED` — an administrator of the club
-grants that permission. If the sign-in is missing the required scope,
-Comvenio reports `SCOPE_REQUIRED` with the matching
+Both paths need the club permission to manage club settings; they differ
+in the scope of the sign-in:
+
+- **Changing the design** (`cai.club.05.design`): scope `admin.write`.
+- **Previewing and publishing the page** (`cai.homepage.01.preview`,
+  `cai.homepage.02.apply`, `cai.homepage.04.screenshot`,
+  `cai.homepage.05.convert`): scope `club.write`.
+
+Without the permission, Comvenio reports `PERMISSION_DENIED` — an
+administrator of the club grants that permission. If the sign-in is missing
+the required scope, Comvenio reports `SCOPE_REQUIRED` with the matching
 `comvenio login --scopes …` command.
 
 ## Workflows
@@ -219,6 +225,64 @@ can the page be composed as a tree of headings, text, images and buttons.
 - A skeleton with fixed text or an image outside a slot, without a unique
   slot name, without an area label, with an unknown style, or with more than
   one main heading is rejected when written.
+
+### Freely designed tab (scaffold mode)
+
+With `custom_template_config.scaffold` (default `false`) the club designs a
+tab entirely on its own: skeleton and club CSS determine the look, and the
+platform draws nothing over or around it. Without the setting or with
+`false`, nothing changes on the page. Only `true` or `false` are written;
+any other stored value counts as off.
+
+A tab is a **scaffold tab** when all of the following hold:
+
+1. `scaffold` is `true`.
+2. The page is shown with tabs, not as a one-pager.
+3. The tab has exactly one visible section.
+4. That section has exactly one active widget, and it is `custom_html` — a
+   second widget, a hero widget included, prevents the mode.
+5. The HTML is in the new format: at least one `data-slot`, no
+   `data-widget-slot`. A mixed format is not a scaffold tab.
+
+Hidden sections and inactive widgets don't count.
+
+In a scaffold tab:
+
+| Part | Effect |
+|---|---|
+| Header and navigation | stay as before, `public_header` applies |
+| Template title area (hero, stats bar, subpage header) | dropped |
+| Section frame (width, padding) | dropped; the club CSS sets the width |
+| Widget wrapper (card, shadow, radius, padding, fade-in, title) | dropped |
+| HTML sanitizing and live widgets in slots | unchanged |
+| Font and color | the skeleton carries `data-scaffold="true"` and the class `cv-scaffold`, inherits the page's color and font; no platform prose rule applies inside it. The font roles from `tokens.type` apply, and any rule in the club CSS wins over them |
+| Rows (`data-reihe`) | the platform's column widths keep priority for `grid-template-columns` and `display` |
+| Ad slot, footer and legal footer | as before; the legal footer with imprint, privacy policy and terms stays unchangeable |
+
+`landing: true` takes precedence over `scaffold`. In a scaffold tab the club
+CSS needs no `!important` on platform classes.
+
+A **preview with design** (`cai.homepage.01.preview` with `design_settings`)
+replaces the live design as a whole. Always send the complete
+`design_settings` — with `homepage_template`, `custom_template_config`
+including `scaffold`, and the style catalog `styles` — most easily read from
+`cai.club.03.settings` and changed there:
+
+```bash
+comvenio action call cai.club.03.settings --input '{}' --json > current-design.json
+# take design_settings from it, set "scaffold": true, then:
+comvenio action call cai.homepage.01.preview --input @preview.json --json
+```
+
+`cai.homepage.04.screenshot` shows public tabs only. A member or department
+tab is refused with `tab_not_public`, so the screenshot cannot show an
+internal scaffold tab.
+
+The club CSS has the same limits as everywhere: at most 32 KiB, no global
+at-rules (`@keyframes` is currently refused too), no `url(`, `@import`,
+`expression(`, `behavior:`, `javascript:`, `position:fixed`, `</style`,
+`<script`, and no `z-index` above 50. The complete list is in the design
+schema under `design_settings_fields.custom_css`.
 
 ### Known pitfalls
 
