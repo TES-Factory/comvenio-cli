@@ -29,6 +29,7 @@ const reportId = "66666666-6666-4666-8666-666666666666";
 const caseId = "abababab-abab-4bab-8bab-abababababab";
 const accountId = "99999999-9999-4999-8999-999999999999";
 const resolverId = "cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcdcd";
+const versionId = "efefefef-efef-4fef-8fef-efefefefefef";
 
 const context = (): RequestContext => ({
   request_id: "77777777-7777-4777-8777-777777777777",
@@ -120,7 +121,9 @@ describe("finanz-fluss v1.1a: operations and their routes", () => {
     expect(calls[0]?.query).toEqual({ as_of: "2026-12-31", as_recorded: "2027-01-15T08:00:00Z" });
 
     const bad = recording(() => ({}));
-    await expect(run(bad.client, RESULT, { operation: "reconciliation", plan_id: planId, as_of: "31.12.2026" })).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+    const wrongs: Record<string, string>[] = [{ as_of: "31.12.2026" }, { as_of: "2026-02-31" }, { as_recorded: "2027-01-15T25:70:00Z" }, { as_recorded: "2027-02-30T08:00:00Z" }];
+    for (const wrong of wrongs)
+      await expect(run(bad.client, RESULT, { operation: "reconciliation", plan_id: planId, ...wrong }), JSON.stringify(wrong)).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
     expect(bad.calls).toHaveLength(0);
   });
 
@@ -143,7 +146,7 @@ describe("finanz-fluss v1.1a: operations and their routes", () => {
 
   test("shortfall cases: the list filters by status; who resolved or changed a case stays in the service", async () => {
     const { calls, client } = recording((request): JsonValue => request.path.endsWith("/versions")
-      ? [{ id: resolverId, case_id: caseId, revision: 2, action: "RESOLVE", origin: "ROUTE", reason_code: "manual", by: resolverId, at: "2026-03-05T11:00:00Z",
+      ? [{ id: versionId, case_id: caseId, revision: 2, action: "RESOLVE", origin: "ROUTE", reason_code: "manual", by: resolverId, at: "2026-03-05T11:00:00Z",
         before: { status: "OPEN", resolved_by: null }, after: { status: "RESOLVED_MANUALLY", resolved_by: resolverId } }]
       : [shortfallCase()]);
     const list = await run(client, MONEY, { operation: "shortfalls", status: "OPEN" });
@@ -157,7 +160,18 @@ describe("finanz-fluss v1.1a: operations and their routes", () => {
     const text = JSON.stringify(versions.result);
     expect(text).not.toContain('"by"');
     expect(text).not.toContain("resolved_by");
+    // The value itself, not only the field name: the resolver appears nowhere (Gegenlesen c2f5d308, 8).
+    expect(text).not.toContain(resolverId);
+    expect(shown).not.toContain(resolverId);
     expect(text).toContain("RESOLVED_MANUALLY");
+  });
+
+  test("an answer for another case is dropped: versions carry no club, only their case (Gegenlesen c2f5d308, 9)", async () => {
+    const otherCase = "12121212-1212-4212-8212-121212121212";
+    const versions = recording(() => [{ id: versionId, case_id: otherCase, revision: 1, action: "OPEN", origin: "SERVICE", reason_code: "sync", at: "2026-03-02T00:00:00Z" }]);
+    await expect(run(versions.client, MONEY, { operation: "shortfall_versions", case_id: caseId })).rejects.toMatchObject({ code: "TENANT_MISMATCH" });
+    const show = recording(() => ({ ...(shortfallCase() as Record<string, JsonValue>), id: otherCase }));
+    await expect(run(show.client, MONEY, { operation: "shortfall_show", case_id: caseId })).rejects.toMatchObject({ code: "TENANT_MISMATCH" });
   });
 
   test("shortfall cases need „Finanzen verwalten“, also to read; a case of another club is dropped", async () => {
@@ -197,12 +211,23 @@ describe("finanz-fluss v1.1a: operations and their routes", () => {
     expect(own.calls.map((call) => `${call.method} ${call.path}`)).toEqual([`GET /clubs/${clubId}/finance/cash-shortfalls/${caseId}`]);
     expect(preview.effects).toContainEqual(expect.objectContaining({
       type: "cash_shortfall_resolution", case_read: true, first_day: "2026-03-02", last_day: "2026-03-04", shortfall_cents: 4500,
-      status: "OPEN", counted_balance_cents: 0, evidence_kind: "COUNT_PROTOCOL", unblocks_plan_close: true,
+      status: "OPEN", counted_balance_cents: 0, evidence_kind: "COUNT_PROTOCOL", case_stops_blocking: true,
     }));
+    // The visible sentence names days, amount and count: finance run confirms by itself (Gegenlesen c2f5d308, 1).
+    expect(preview.safe_summary).toContain("2026-03-02");
+    expect(preview.safe_summary).toContain("45,00 €");
+    expect(preview.safe_summary).toContain("gezählt 0,00 €");
+    expect(preview.safe_summary).toContain("andere offene Fälle der Kasse sperren weiter");
+
+    // A case already resolved stops nothing (Gegenlesen c2f5d308, 2).
+    const done = recording(() => shortfallCase());
+    const resolved = await buildK14Preview(definition, operation, input, context(), done.client);
+    expect(resolved.effects).toContainEqual(expect.objectContaining({ type: "cash_shortfall_resolution", case_read: true, case_stops_blocking: false }));
 
     const foreign = recording(() => shortfallCase(otherClubId));
     const hidden = await buildK14Preview(definition, operation, input, context(), foreign.client);
-    expect(hidden.effects).toContainEqual(expect.objectContaining({ type: "cash_shortfall_resolution", case_read: false, first_day: null, shortfall_cents: null }));
+    expect(hidden.effects).toContainEqual(expect.objectContaining({ type: "cash_shortfall_resolution", case_read: false, first_day: null, shortfall_cents: null, case_stops_blocking: false }));
+    expect(hidden.safe_summary).toContain("nicht lesen");
   });
 });
 

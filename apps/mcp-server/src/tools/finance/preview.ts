@@ -601,6 +601,7 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
       };
     }
   }
+  let shortfallResolution: Pick<K14PreviewContent, "safe_summary"> = {};
   // Decision 2026-12-07: revoking a device names it and that it ends its finance access.
   let deviceRevocation: Pick<K14PreviewContent, "safe_summary"> = {};
   if (definition.action_id === "cai.finance.40.crypto" && operation.operation === "device_revoke") {
@@ -627,8 +628,19 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
       money_account_id: fall?.money_account_id ?? null, first_day: fall?.first_day ?? null, last_day: fall?.last_day ?? null,
       lowest_balance_cents: fall?.lowest_balance_cents ?? null, shortfall_cents: fall?.shortfall_cents ?? null, status: fall?.status ?? null,
       counted_balance_cents: eingabe.counted_balance_cents ?? null, counted_at: eingabe.counted_at ?? null,
-      evidence_kind: eingabe.evidence_kind ?? null, unblocks_plan_close: true,
+      evidence_kind: eingabe.evidence_kind ?? null,
+      // Only an open case of the club, read before the click, stops blocking; other open cases
+      // of the cash box still block (Gegenlesen c2f5d308, 2).
+      case_stops_blocking: fall !== null && fall.status === "OPEN",
     });
+    // What the person confirms, in the visible sentence — `finance run` confirms by itself
+    // (Gegenlesen c2f5d308, 1).
+    const euro = (cents: JsonValue | undefined) => typeof cents === "number" ? `${(cents / 100).toFixed(2).replace(".", ",")} €` : "unbekannt";
+    shortfallResolution = {
+      safe_summary: fall === null
+        ? "Der Fehlbetragsfall ließ sich nicht lesen oder gehört nicht zu diesem Verein; die Klärung von Hand wird so nicht bestätigt."
+        : `Der Fehlbetragsfall vom ${String(fall.first_day)} bis ${String(fall.last_day)} (Fehlbetrag ${euro(fall.shortfall_cents)}, Stand ${String(fall.status)}) wird von Hand geklärt: gezählt ${euro(eingabe.counted_balance_cents)} am ${String(eingabe.counted_at ?? "—")}, Nachweis ${String(eingabe.evidence_kind ?? (eingabe.receipt_file_id ? "Beleg" : "—"))}. Danach sperrt dieser Fall den Abschluss nicht mehr; andere offene Fälle der Kasse sperren weiter.`,
+    };
   }
   // Eine Korrektur nennt die geänderten Felder und ihren Grund.
   if (definition.action_id === "cai.finance.18.entry_update") {
@@ -637,5 +649,5 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
   }
   if (definition.action_id === "cai.finance.19.entry_delete") effects.push({ type: "booking_removal", entry_id: data.entry_id ?? null, changes_actual_totals: true });
   if (definition.action_id === "cai.finance.20.entry_approve") effects.push({ type: "booking_approval", entry_id: data.entry_id ?? null, marks_entry_as_verified: true });
-  return { subject: identifier(data), summary: `${definition.source_action}: ${operation.operation}`, effects, ...taxRecalculation, ...deviceRevocation };
+  return { subject: identifier(data), summary: `${definition.source_action}: ${operation.operation}`, effects, ...taxRecalculation, ...deviceRevocation, ...shortfallResolution };
 }

@@ -141,9 +141,15 @@ const byId = (input: JsonObject) => `${club(input)}/finance-plans/by-id/${str(in
 const BY_ID = "/clubs/{club_id}/finance-plans/by-id/{plan_id}";
 const SHORTFALLS = "/clubs/{club_id}/finance/cash-shortfalls";
 const shortfalls = (input: JsonObject) => `${club(input)}/finance/cash-shortfalls`;
-const calendarDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u, "als YYYY-MM-DD");
+// A real calendar day: 2026-02-31 never reaches the service (Gegenlesen c2f5d308, 12).
+function realDay(text: string): boolean {
+  const [y, m, d] = text.slice(0, 10).split("-").map(Number);
+  const day = new Date(Date.UTC(y!, m! - 1, d!));
+  return day.getUTCFullYear() === y && day.getUTCMonth() === m! - 1 && day.getUTCDate() === d;
+}
+const calendarDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u, "als YYYY-MM-DD").refine(realDay, "kein Kalendertag");
 // A moment as the service reads it (ISO 8601 with time; declared here, ACTIONS is built on load).
-const recordedAt = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})?$/u, "als ISO-Zeitpunkt, z. B. 2026-12-31T23:59:59Z");
+const recordedAt = z.string().regex(/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,9})?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)?$/u, "als ISO-Zeitpunkt, z. B. 2026-12-31T23:59:59Z").refine(realDay, "kein Kalendertag");
 // A cash shortfall case (and its versions with before/after) without the persons who resolved
 // or changed it: like approved_by and closed_by, the figure does not need them. The responsible
 // person stays — assigning it is what shortfall_assign does.
@@ -151,6 +157,18 @@ function shortfallView(value: JsonValue): JsonValue {
   if (Array.isArray(value)) return value.map(shortfallView);
   if (value === null || typeof value !== "object") return value;
   return Object.fromEntries(Object.entries(value).filter(([key]) => key !== "resolved_by" && key !== "by").map(([key, entry]) => [key, shortfallView(entry)])) as JsonValue;
+}
+// The answer belongs to the case asked for: a case row carries its id, a version row its case_id.
+// Versions carry no club_id, so this is the only check against the history of another case
+// (Gegenlesen c2f5d308, 9).
+function shortfallOf(key: "id" | "case_id") {
+  return (value: JsonValue, input: JsonObject, context: RequestContext): JsonValue => {
+    const rows = Array.isArray(value) ? value : [value];
+    const asked = str(input, "case_id");
+    if (rows.some((row) => row === null || typeof row !== "object" || Array.isArray(row) || row[key] !== asked))
+      throw createConnectorError({ code: "TENANT_MISMATCH", message: "Fehlbetragsfall: Die Antwort gehört nicht zu diesem Fall.", request_id: context.request_id, retryable: false });
+    return shortfallView(value);
+  };
 }
 
 // Liest eine Ressource und belegt ihre Vereinszugehörigkeit.
@@ -532,16 +550,16 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     // and its reasons. Who resolved and who changed a version stays in the service (shortfallView).
     { op: "shortfalls", method: "GET", template: SHORTFALLS, path: shortfalls, risk: "read", access: "manage", clubWide: true,
       shape: { status: z.enum(["OPEN", "RESOLVED_BY_BOOKING", "RESOLVED_MANUALLY"]).optional() }, query: (i) => optional(i, ["status"]), map: shortfallView },
-    { op: "shortfall_show", method: "GET", template: `${SHORTFALLS}/{case_id}`, path: (i) => `${shortfalls(i)}/${str(i, "case_id")}`, risk: "read", access: "manage", clubWide: true, shape: { case_id: uuid }, map: shortfallView },
-    { op: "shortfall_versions", method: "GET", template: `${SHORTFALLS}/{case_id}/versions`, path: (i) => `${shortfalls(i)}/${str(i, "case_id")}/versions`, risk: "read", access: "manage", clubWide: true, shape: { case_id: uuid }, map: shortfallView },
+    { op: "shortfall_show", method: "GET", template: `${SHORTFALLS}/{case_id}`, path: (i) => `${shortfalls(i)}/${str(i, "case_id")}`, risk: "read", access: "manage", clubWide: true, shape: { case_id: uuid }, map: shortfallOf("id") },
+    { op: "shortfall_versions", method: "GET", template: `${SHORTFALLS}/{case_id}/versions`, path: (i) => `${shortfalls(i)}/${str(i, "case_id")}/versions`, risk: "read", access: "manage", clubWide: true, shape: { case_id: uuid }, map: shortfallOf("case_id") },
     { op: "shortfall_assign", method: "POST", template: `${SHORTFALLS}/{case_id}/assign`, path: (i) => `${shortfalls(i)}/${str(i, "case_id")}/assign`, risk: "write", access: "manage", clubWide: true,
-      shape: { case_id: uuid, responsible_user_id: uuid.nullable() }, body: (i) => ({ responsible_user_id: (i.responsible_user_id ?? null) as JsonValue }), map: shortfallView },
+      shape: { case_id: uuid, responsible_user_id: uuid.nullable() }, body: (i) => ({ responsible_user_id: (i.responsible_user_id ?? null) as JsonValue }), map: shortfallOf("id") },
     // Critical: a case resolved by hand no longer blocks the close of the year (§ 6.5) — the
     // preview names the days and the amount of the case before the click.
     { op: "shortfall_resolve", method: "POST", template: `${SHORTFALLS}/{case_id}/resolve`, path: (i) => `${shortfalls(i)}/${str(i, "case_id")}/resolve`, risk: "critical", access: "manage", clubWide: true,
-      shape: { case_id: uuid, data }, body: payload, reads: `${SHORTFALLS}/{case_id}`, map: shortfallView },
+      shape: { case_id: uuid, data }, body: payload, reads: `${SHORTFALLS}/{case_id}`, map: shortfallOf("id") },
     { op: "shortfall_reopen", method: "POST", template: `${SHORTFALLS}/{case_id}/reopen`, path: (i) => `${shortfalls(i)}/${str(i, "case_id")}/reopen`, risk: "write", access: "manage", clubWide: true,
-      shape: { case_id: uuid, reason: z.string().min(3).max(500) }, body: (i) => ({ reason: str(i, "reason") }), map: shortfallView },
+      shape: { case_id: uuid, reason: z.string().min(3).max(500) }, body: (i) => ({ reason: str(i, "reason") }), map: shortfallOf("id") },
     { op: "booking_accounts", method: "GET", template: `${BY_ID}/booking-accounts`, path: (i) => `${byId(i)}/booking-accounts`, risk: "read", shape: { plan_id: uuid, node_kind: nodeKind.optional(), node_id: nodeId.optional() }, query: (i) => optional(i, ["node_kind", "node_id"]), multiDepartment: true, prepare: (i, c, cl) => periodDefaults(i, c, cl) },
   ] },
   "cai.finance.25.entry_correction": { source: "entry-create|reverse|receipt|tax-sphere|objections", ops: [
