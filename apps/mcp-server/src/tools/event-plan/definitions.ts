@@ -217,6 +217,24 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
     op({ name: "confirm", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", "/events/{event_id}", "preflight"), route("POST", "event", "/events/{event_id}/table-suggestion/confirm")] }),
     op({ name: "release", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", "/events/{event_id}", "preflight"), route("POST", "event", "/events/{event_id}/table-suggestion/release")] }),
   ] }),
+  // Free event page (contract event-seite-geruest v1 § 8, v1.1). The service answers the
+  // skeleton only with manage_events, also on show. set, mode and delete carry the caller's
+  // expected_etag (never a version read by the CLI itself). preview writes a state readable
+  // without login by whoever holds the link (§ 6): a write under the idempotency key, whose kept
+  // result leaves out the link with the one-time token (domain-runtime STORED_RESULT, codex
+  // round finding 2). Its effect stays comvenio_private: only who holds the link with its
+  // unguessable token reads the preview (noindex, no-store), nobody finds it on the public page;
+  // a public effect would demand a confirmation for every preview (catalog rule), which the
+  // contract does not ask for. preview_revoke deletes one preview at once.
+  // Released on DEV only (§ 9.5): DEVELOPMENT_RELEASED_ACTION_IDS in domain-runtime.ts.
+  "cai.event.35.page_scaffold": action({ action_id: "cai.event.35.page_scaffold", domain: "event", source_action: "page-scaffold show|set|mode|delete|preview|preview-revoke", operations: [
+    op({ name: "show", permissions: policy(["manage_events"]), routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", "/events/{event_id}/page-scaffold")] }),
+    op({ name: "set", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("PUT", "event", "/events/{event_id}/page-scaffold")] }),
+    op({ name: "mode", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("PATCH", "event", "/events/{event_id}/page-scaffold/mode")] }),
+    op({ name: "delete", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("DELETE", "event", "/events/{event_id}/page-scaffold")] }),
+    op({ name: "preview", risk: "reversible_write", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("POST", "event", "/events/{event_id}/page-scaffold/preview")] }),
+    op({ name: "preview_revoke", risk: "reversible_write", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("DELETE", "event", "/events/{event_id}/page-scaffold/preview/{preview_id}")] }),
+  ] }),
 
   "cai.plan.01.list": action({ action_id: "cai.plan.01.list", domain: "plan", source_action: "list", operations: [read("list", "/events/{event_id}/map-plans")] }),
   "cai.plan.02.show": action({ action_id: "cai.plan.02.show", domain: "plan", source_action: "show", operations: [read("show", "/events/map-plans/{plan_id}/map")] }),

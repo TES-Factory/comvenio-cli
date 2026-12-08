@@ -213,7 +213,14 @@ export abstract class K8ToolSet {
         await this.#dependencies.on_backend_forbidden?.({ action_id: definition.action_id, operation: operation.operation, context });
         throw connectorError(context, "PERMISSION_DENIED", "Der Fachservice hat die Event-/Plan-Aktion im aktuellen Kontext abgelehnt.");
       }
-      if (isConnectorError(error) && error.code === "NOT_FOUND") throw connectorError(context, "NOT_FOUND", "Die angeforderte Event-/Plan-Ressource wurde nicht gefunden.");
+      if (isConnectorError(error) && error.code === "NOT_FOUND") {
+        // One reviewed reason survives: the event has no page skeleton yet, the next step is
+        // set with create: true (event-seite-geruest v1 § 8; public-tool-error REVIEWED_NOT_FOUND).
+        if (definition.action_id === "cai.event.35.page_scaffold" && error.detail === "scaffold_not_found") {
+          throw createConnectorError({ code: "NOT_FOUND", message: "Dieses Event hat noch kein Gerüst.", request_id: context.request_id, retryable: false, detail: "scaffold_not_found" });
+        }
+        throw connectorError(context, "NOT_FOUND", "Die angeforderte Event-/Plan-Ressource wurde nicht gefunden.");
+      }
       throw error;
     }
   }
