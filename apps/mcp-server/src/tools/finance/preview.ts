@@ -413,6 +413,18 @@ async function ownDevice(client: ComvenioApiClient, context: RequestContext, dev
   }
 }
 
+// finanz-fluss v1.1a § 6.5: the case a manual resolution closes, read before the confirmation.
+// null when it cannot be read or belongs to another club — the preview then says so.
+async function shortfallCase(client: ComvenioApiClient, context: RequestContext, caseId: string): Promise<JsonObject | null> {
+  try {
+    if (!context.club_id) return null;
+    const found = record(await request(client, context, "GET", `/clubs/${context.club_id}/finance/cash-shortfalls/${caseId}`));
+    return found.id === caseId && found.club_id === context.club_id ? found : null;
+  } catch {
+    return null;
+  }
+}
+
 // Whether the entry creates „Ungeplant · <Rubrik>“ — read from the positions of the plan.
 async function unplannedPosition(client: ComvenioApiClient, context: RequestContext, data: JsonObject): Promise<boolean | null> {
   try {
@@ -603,6 +615,20 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
     deviceRevocation = {
       safe_summary: `${label ? `Das Gerät „${label}“` : "Das Gerät"} wird für die Finanzdaten des Vereins abgemeldet. Danach öffnet es die Finanzdaten nicht mehr; für einen neuen Zugang wird es neu gekoppelt.`,
     };
+  }
+  // finanz-fluss v1.1a § 6.5: a case resolved by hand no longer blocks the close of the year. The
+  // preview names the case (days, amount, state) and the count the caller gives as evidence.
+  if (definition.action_id === "cai.finance.24.money_account" && operation.operation === "shortfall_resolve") {
+    const caseId = typeof data.case_id === "string" ? data.case_id : null;
+    const fall = client && caseId ? await shortfallCase(client, context, caseId) : null;
+    const eingabe = record(data.data as JsonValue);
+    effects.push({
+      type: "cash_shortfall_resolution", case_id: caseId, case_read: fall !== null,
+      money_account_id: fall?.money_account_id ?? null, first_day: fall?.first_day ?? null, last_day: fall?.last_day ?? null,
+      lowest_balance_cents: fall?.lowest_balance_cents ?? null, shortfall_cents: fall?.shortfall_cents ?? null, status: fall?.status ?? null,
+      counted_balance_cents: eingabe.counted_balance_cents ?? null, counted_at: eingabe.counted_at ?? null,
+      evidence_kind: eingabe.evidence_kind ?? null, unblocks_plan_close: true,
+    });
   }
   // Eine Korrektur nennt die geänderten Felder und ihren Grund.
   if (definition.action_id === "cai.finance.18.entry_update") {

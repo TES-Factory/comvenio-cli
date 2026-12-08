@@ -637,8 +637,18 @@ describe("K16-01: das Leserecht Finanzen einsehen", () => {
         expect([...operation.permission_policy.any_of].sort()).toEqual(["manage_club_settings", "manage_finances"]);
       }
     }
+    // finanz-fluss v1.1a § 6.5: the cash shortfall cases name the responsible person, reasons and
+    // references — the service reads them only with „Finanzen verwalten“ (Gegenlesen PR C, 25).
+    const nurVerwaltenLesen = new Set(["cai.finance.24.money_account shortfalls", "cai.finance.24.money_account shortfall_show", "cai.finance.24.money_account shortfall_versions"]);
+    const verwaltet = definitionen.flatMap((definition) => Object.values(definition.operations).filter((operation) => nurVerwaltenLesen.has(`${definition.action_id} ${operation.operation}`)));
+    // definitionen lists the hub actions twice (K14 and hub); every named operation is found.
+    expect(new Set(definitionen.flatMap((definition) => Object.values(definition.operations).map((operation) => `${definition.action_id} ${operation.operation}`)).filter((key) => nurVerwaltenLesen.has(key)))).toEqual(nurVerwaltenLesen);
+    for (const operation of verwaltet) {
+      expect(operation.risk_class).toBe("read");
+      expect([...operation.permission_policy.any_of].sort()).toEqual(["manage_club_settings", "manage_finances"]);
+    }
     const operationen = definitionen.filter((definition) => !offen.has(definition.action_id) && !nurVerwalten.has(definition.action_id))
-      .flatMap((definition) => Object.values(definition.operations));
+      .flatMap((definition) => Object.values(definition.operations).filter((operation) => !nurVerwaltenLesen.has(`${definition.action_id} ${operation.operation}`)));
     expect(operationen.length).toBeGreaterThan(20);
     for (const operation of operationen) {
       const liest = operation.risk_class === "read";

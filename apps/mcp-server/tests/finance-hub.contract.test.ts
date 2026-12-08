@@ -68,7 +68,9 @@ describe("Finance Hub: Inventar", () => {
     expect(Object.keys(HUB_ACTION_DEFINITIONS)).toHaveLength(23);
     expect(hubOperationCount()).toBeGreaterThan(70);
     const routes = Object.values(HUB_ACTION_DEFINITIONS).flatMap((definition) => Object.values(definition.operations).flatMap((operation) => operation.backend_routes));
-    expect(routes.some((route) => route.normalized_path_template.includes("reopen"))).toBe(false);
+    // finanz-fluss v1.1a § 6.5: shortfall_reopen reopens a cash shortfall case, never a plan.
+    const shortfallReopen = "/clubs/{club_id}/finance/cash-shortfalls/{case_id}/reopen";
+    expect(routes.some((route) => route.normalized_path_template.includes("reopen") && route.normalized_path_template !== shortfallReopen)).toBe(false);
   });
 
   test("kritische Schreibvorgänge verlangen eine Bestätigung", () => {
