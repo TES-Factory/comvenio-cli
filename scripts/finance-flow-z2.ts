@@ -139,8 +139,12 @@ function cli(args: string[]): any {
     if (proc.exitCode === 0 || attempt >= 4 || !TRANSIENT.test(err || out)) break;
     Bun.sleepSync(5000 * attempt);
   }
-  if (proc.exitCode !== 0) throw new Error(`CLI ${args.slice(0, 4).join(" ")} → exit ${proc.exitCode}: ${(err || out).slice(0, 700)}`);
-  try { return JSON.parse(out); } catch { throw new Error(`Keine JSON-Antwort: ${out.slice(0, 300)}`); }
+  // Code and request id only: an answer can carry other accounts of the club.
+  const reqId = /"request_id":\s*"([0-9a-f-]+)"/.exec(err || out)?.[1] ?? null;
+  const errCode = /"code":\s*"([A-Z_]+)"/.exec(err || out)?.[1] ?? null;
+  const detail = /"detail":\s*"([a-z_]+)"/.exec(err || out)?.[1] ?? null;
+  if (proc.exitCode !== 0) throw new Error(`CLI ${args.slice(0, 4).join(" ")} → exit ${proc.exitCode}, ${errCode ?? "ohne Code"}${detail ? ` (${detail})` : ""}${reqId ? `, Anfrage ${reqId}` : ""}`);
+  try { return JSON.parse(out); } catch { throw new Error(`Keine JSON-Antwort von ${args.slice(0, 4).join(" ")}`); }
 }
 const unwrap = (res: any) => res?.result ?? res?.data ?? res;
 const fin = (area: string, op: string, input: object = {}, key?: string) => {
@@ -154,8 +158,10 @@ const act = (id: string, input: object) => unwrap(cli(["action", "call", id, "--
 function list(value: any, ...keys: string[]): any[] {
   if (Array.isArray(value)) return value;
   for (const key of keys) if (Array.isArray(value?.[key])) return value[key];
-  throw new Error(`Unerwartete Listenantwort (erwartet ${keys.join("/")}): ${JSON.stringify(value).slice(0, 200)}`);
+  throw new Error(`Unerwartete Listenantwort (erwartet ${keys.join("/")}, Felder: ${Object.keys(value ?? {}).join(", ").slice(0, 120)})`);
 }
+/** The day of a date or timestamp field, only when it is one: "2020-06-30x" is not. */
+export const dayOf = (value: unknown) => (typeof value === "string" && /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})?)?$/.test(value) ? value.slice(0, 10) : null);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The id of a created or found record; never `true` or undefined in the state. */
 function idOf(value: any, what: string): string {
@@ -210,19 +216,24 @@ const PLAN_NOTES = `${PREFIX} Ersatzhaushalt für den Fluss-Nachweis Z2`;
 function ownPlan(planId: string): void {
   const p = fin("plan-period", "show", { plan_id: planId });
   if (p.year !== YEAR || p.department_id || !String(p.notes ?? "").startsWith(PREFIX)) {
-    throw new Error(`Haushalt ${planId} gehört nicht zu diesem Lauf (Jahr ${p.year}, Notiz „${String(p.notes ?? "").slice(0, 40)}“) — Abbruch.`);
+    throw new Error(`Haushalt ${YEAR} gehört nicht zu diesem Lauf — FLUSS_Z2_YEAR anders setzen. Abbruch.`);
   }
 }
+const isOwnAccount = (a: any) => a.name === ACCOUNT_NAME && a.kind === "BANK" && !a.archived_at;
 function ownAccount(accountId: string): void {
   const hits = list(fin("money-account", "list", { include_archived: true }), "accounts", "items").filter((a) => a.id === accountId);
-  if (hits.length !== 1 || hits[0].name !== ACCOUNT_NAME) throw new Error(`Konto ${accountId} ist nicht „${ACCOUNT_NAME}“ — Abbruch.`);
+  if (hits.length !== 1 || !isOwnAccount(hits[0])) throw new Error(`Das Konto ist nicht das aktive Bankkonto „${ACCOUNT_NAME}“ — Abbruch.`);
 }
 
 function plan(): string {
   const planId = once("plan", () => {
     const found = list(fin("plan-period", "list"), "plans", "items").filter((p) => p.year === YEAR && !p.department_id);
     if (found.length > 1) throw new Error(`Mehrere Haushalte ${YEAR} — Abbruch.`);
-    if (found[0]) return idOf(found[0], "Haushalt");
+    if (found[0]) {
+      const id = idOf(found[0], "Haushalt");
+      ownPlan(id); // before it is stored: a foreign plan never enters the state
+      return id;
+    }
     return idOf(fin("plan-period", "create", { data: { year: YEAR, label: `Fluss Z2 ${YEAR}`, available_capital_cents: 0, notes: PLAN_NOTES } }, "plan"), "Haushalt");
   });
   ownPlan(planId);
@@ -231,8 +242,11 @@ function plan(): string {
 
 function account(): string {
   const accountId = once("account", () => {
-    const found = list(fin("money-account", "list", { include_archived: true }), "accounts", "items").filter((a) => a.name === ACCOUNT_NAME);
-    if (found.length > 1) throw new Error(`Mehrere Konten „${ACCOUNT_NAME}“ — Abbruch.`);
+    const all = list(fin("money-account", "list", { include_archived: true }), "accounts", "items");
+    const named = all.filter((a) => a.name === ACCOUNT_NAME);
+    // A same-named account of another kind or archived is not ours: stop, never write to it.
+    if (named.length > 1 || named.some((a) => !isOwnAccount(a))) throw new Error(`Konto „${ACCOUNT_NAME}“ ist mehrdeutig oder nicht das aktive Bankkonto — Abbruch.`);
+    const found = named;
     if (found[0]) return idOf(found[0], "Konto");
     return idOf(fin("money-account", "create", { data: { name: ACCOUNT_NAME, kind: "BANK", iban_last4: "2020" } }, "account"), "Konto");
   });
@@ -249,7 +263,7 @@ function reconciliationRow(planId: string, accountId: string): any {
 /** Sign-in on the DEV club, compared field by field (finding 3). */
 export function assertDevClub(who: any): void {
   if (who?.clubId !== DEV_CLUB || who?.environment !== "dev") {
-    throw new Error(`Angemeldet ist nicht der Comvenio-DEV-Verein (clubId ${who?.clubId}, Umgebung ${who?.environment}) — Abbruch.`);
+    throw new Error("Angemeldet ist nicht der Comvenio-DEV-Verein auf DEV — Abbruch.");
   }
 }
 
@@ -290,10 +304,13 @@ async function main() {
   // anything is booked (finding 5).
   const description = `${PREFIX} Reparatur Eingangstür (Rechnung Schreinerei)`;
   const bookingDate = d(...SCENARIO.booking_date_md);
-  const same = (e: any) => e.description === description && e.booking_date === bookingDate && e.expense_cents === SCENARIO.booking_cents;
+  const same = (e: any) => e.description === description && dayOf(e.booking_date) === bookingDate && e.expense_cents === SCENARIO.booking_cents;
   const existing = list(act("cai.finance.15.entry_list", { position_id: positionId }), "entries", "items").filter(same);
   if (existing.length > 1) throw new Error(`Die Buchung steht ${existing.length}-mal am Posten — Abbruch.`);
-  if (!("entry" in state) && existing.length === 0 && !("vorher" in state)) {
+  const booked = "entry" in state || existing.length > 0;
+  const validProof = (v: unknown) => Array.isArray(v) && v.length === 4 && v.every((x: any) => x?.differenz === 0 && typeof x?.ist === "number");
+  if (!booked) {
+    // Not booked yet: always measure afresh — a stored proof never lets a booking through.
     const pos = act("cai.finance.10.position_show", { position_id: positionId });
     const row = reconciliationRow(planId, accountId);
     const vorher = [
@@ -304,12 +321,12 @@ async function main() {
     ];
     state.vorher = vorher;
     save();
-    if (vorher.some((x) => x.differenz !== 0)) throw new Error("Vorher-Prüfung weicht ab — es wird nichts gebucht. Siehe state.vorher.");
-  } else if (Array.isArray(state.vorher)) {
+    if (!validProof(vorher)) throw new Error("Vorher-Prüfung weicht ab oder ist unvollständig — es wird nichts gebucht. Siehe state.vorher.");
+  } else if (validProof(state.vorher)) {
     pruefungen.push(...state.vorher);
   } else {
-    // A booking without the proof before it: the run is incomplete, never green.
-    pruefungen.push({ schritt: "vorher", feld: "Vorher-Nachweis", einheit: "anzahl", soll: 1, ist: null, differenz: null, quelle: "state.vorher fehlt" });
+    // A booking without a complete proof before it: the run is incomplete, never green.
+    pruefungen.push({ schritt: "vorher", feld: "Vorher-Nachweis", einheit: "anzahl", soll: 4, ist: Array.isArray(state.vorher) ? state.vorher.length : null, differenz: null, quelle: "state.vorher fehlt oder unvollständig" });
   }
 
   // The booking: one expense, booked and paid on the same day.
@@ -332,10 +349,12 @@ async function main() {
   // The concrete booking, not only the sums (finding 6).
   const entries = list(act("cai.finance.15.entry_list", { position_id: positionId }), "entries", "items");
   vergleiche("nachher", "Buchungsliste Anzahl", a.entry_list_count, entries.length, "cai.finance.15.entry_list");
-  vergleiche("nachher", "Buchungsliste Ausgaben", a.entry_list_expense, entries.reduce((s, e) => s + (typeof e.expense_cents === "number" ? e.expense_cents : 0), 0), "cai.finance.15.entry_list");
+  const amounts = entries.map((e) => e.expense_cents ?? 0);
+  vergleiche("nachher", "Buchungsliste Ausgaben", a.entry_list_expense, amounts.every((x) => typeof x === "number") ? amounts.reduce((s, x) => s + x, 0) : null, "cai.finance.15.entry_list");
   const entry = entries.find((e) => e.entry_id === entryId);
   gleich("nachher", "Buchung Kennung", entryId, entry?.entry_id, "cai.finance.15.entry_list");
-  gleich("nachher", "Buchung Tag", bookingDate, entry?.booking_date, "cai.finance.15.entry_list");
+  gleich("nachher", "Buchung Tag", bookingDate, dayOf(entry?.booking_date), "cai.finance.15.entry_list");
+  gleich("nachher", "Buchung Text", description, entry?.description, "cai.finance.15.entry_list");
   vergleiche("nachher", "Buchung Ausgabe", SCENARIO.booking_cents, entry?.expense_cents, "cai.finance.15.entry_list");
 
   const book = fin("money-account", "cash_book", { plan_id: planId, money_account_id: accountId });
@@ -346,7 +365,8 @@ async function main() {
   vergleiche("nachher", "Kassenbuch Zeilen", a.cash_book_rows, rows.length, "money-account cash_book");
   vergleiche("nachher", "Kassenbuch Endstand", a.cash_book_closing, days.at(-1)?.closing_balance_cents, "money-account cash_book");
   const line = rows.find((r) => r.entry_id === entryId);
-  gleich("nachher", "Kassenbuch Zeile Tag", bookingDate, line?.booking_date, "money-account cash_book");
+  gleich("nachher", "Kassenbuch Zeile Tag", bookingDate, dayOf(line?.booking_date), "money-account cash_book");
+  gleich("nachher", "Kassenbuch Zeile Text", description, line?.description, "money-account cash_book");
   gleich("nachher", "Kassenbuch Zeile Posten", positionId, line?.position_id, "money-account cash_book");
   vergleiche("nachher", "Kassenbuch Zeile Ausgabe", SCENARIO.booking_cents, line?.expense_cents, "money-account cash_book");
   vergleiche("nachher", "Kassenbuch Zeile Saldo", a.cash_book_closing, line?.balance_cents, "money-account cash_book");
@@ -359,7 +379,7 @@ async function main() {
   // The report of exactly this account and month (finding 7).
   const [[fm, fd], [tm, td]] = SCENARIO.report_md;
   const isOurs = (r: any) => String(r.notes ?? "").startsWith(PREFIX) && (r.money_account_id ?? r.account_id) === accountId
-    && String(r.period_start).startsWith(d(fm, fd)) && String(r.period_end).startsWith(d(tm, td));
+    && dayOf(r.period_start) === d(fm, fd) && dayOf(r.period_end) === d(tm, td);
   const reportId = once("report", () => {
     const found = list(fin("cash-report", "list"), "reports", "items").filter(isOurs);
     if (found.length > 1) throw new Error("Mehrere Kassenberichte dieses Laufs — Abbruch.");
