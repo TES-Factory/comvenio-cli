@@ -224,7 +224,8 @@ function venueOf(value: JsonValue): JsonObject {
   if ((venue.venue_lat === null) !== (venue.venue_lng === null)) throw new VenueReadInvalid();
   venue.venue_coord_source = optionalText("venue_coord_source", (text) => VENUE_COORD_SOURCES.has(text));
   venue.venue_geocode_status = optionalText("venue_geocode_status", (text) => VENUE_GEOCODE_STATES.has(text));
-  venue.venue_geocoded_at = optionalText("venue_geocoded_at", (text) => !Number.isNaN(Date.parse(text)));
+  venue.venue_geocoded_at = optionalText("venue_geocoded_at", (text) =>
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/u.test(text) && !Number.isNaN(Date.parse(text)));
   if (typeof row.venue_revision !== "number" || !Number.isSafeInteger(row.venue_revision) || row.venue_revision < 0) throw new VenueReadInvalid();
   venue.venue_revision = row.venue_revision;
   venue.attribution = venue.venue_coord_source === "geocoded" && venue.venue_lat !== null ? VENUE_ATTRIBUTION : null;
