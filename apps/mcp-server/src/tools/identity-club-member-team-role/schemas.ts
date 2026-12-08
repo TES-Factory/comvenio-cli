@@ -13,6 +13,15 @@ import {
   publicWeeklyPreviewRun,
   publicWeeklyPreviewSnapshot,
 } from "../../run-reports.ts";
+import {
+  FLEX_TEMPLATE_CONFIG_FIELDS,
+  MAX_CUSTOM_CSS_BYTES,
+  LEGACY_READ_FIELDS,
+  MAX_STYLES,
+  customCssWithinLimit,
+  publicHeader,
+  styleEntry,
+} from "./design-flex.ts";
 import type { K7ActionId, K7ActionSchemaContract } from "./types.ts";
 
 const uuid = z.string().uuid();
@@ -207,12 +216,6 @@ const clubProfilePatch = z.object(clubProfileFields).strict()
   .refine((value) => Object.keys(value).length > 0, "Mindestens ein Profilfeld ist erforderlich.");
 const clubOutput = z.object({ id: uuid, ...clubProfileFields }).strip();
 
-const publicHeader = z.object({
-  layout: z.enum(["navigation", "brand-left"]).optional(),
-  surface: z.enum(["light", "dark", "brand"]).optional(),
-  density: z.enum(["compact", "comfortable"]).optional(),
-  sticky: z.boolean().optional(),
-}).strict();
 // Font roles of the design contract (homepage-generator 18): generic families
 // for source "system", the families of the five font pairs for "plattform",
 // anything else is a club font file referenced by font_id ("verein").
@@ -273,7 +276,10 @@ const designSettings = z.object({
   accent_color: color.nullable().optional(),
   logo_url: urlOrEmpty.nullable().optional(),
   favicon_url: urlOrEmpty.nullable().optional(),
-  custom_css: z.string().max(50_000).nullable().optional(),
+  // Same limit as the club-service: 32 KiB in UTF-8 bytes.
+  custom_css: z.string()
+    .refine(customCssWithinLimit, `custom_css: höchstens ${MAX_CUSTOM_CSS_BYTES} Bytes (32 KiB)`)
+    .nullable().optional(),
   hub_bg_color: color.nullable().optional(),
   header_bg_color: color.nullable().optional(),
   header_font_color: color.nullable().optional(),
@@ -289,10 +295,10 @@ const designSettings = z.object({
   custom_template_config: z.object({
     // club-service keeps font_pair free (extension keys stay); the web offers more pairs than these names.
     font_pair: z.string().trim().min(1).max(40).optional(),
-    // The public site hides header and navigation for a landing page (web PublicClubApp).
-    landing: z.boolean().optional(),
     spacing: z.enum(["compact", "normal", "spacious"]).optional(),
     public_header: publicHeader.nullable().optional(),
+    // scaffold, landing and the Flex vocabulary (homepage-geruest-modus v1 §6).
+    ...FLEX_TEMPLATE_CONFIG_FIELDS,
   }).strict().nullable().optional(),
   tokens: designTokens.nullable().optional(),
   fonts: z.array(clubFont).max(2)
@@ -391,12 +397,15 @@ const designSettingsRead = designSettings.extend({
   sidebar_style: freeName.optional(),
   sidebar_color_mode: freeName.optional(),
   quicklist_mode: freeName.nullable().optional(),
+  // Stored CSS from before the 32 KiB limit stays readable.
+  custom_css: z.string().max(50_000).nullable().optional(),
   custom_template_config: z.object({
-    font_pair: freeName.optional(),
-    landing: z.boolean().optional(),
-    spacing: freeName.optional(),
+    ...LEGACY_READ_FIELDS,
     public_header: publicHeader.nullable().optional(),
+    ...FLEX_TEMPLATE_CONFIG_FIELDS,
   }).strict().nullable().optional(),
+  // Style catalog, so a preview with the complete design keeps slot styles (§6).
+  styles: z.array(styleEntry).max(MAX_STYLES).optional(),
 });
 const settingsReadPayload = settingsPayload.extend({
   design_settings: designSettingsRead.nullable().optional(),

@@ -25,6 +25,15 @@ Die Einträge folgen
 
 ### Added
 
+- `cai.club.05.design` nimmt in `custom_template_config` den Gerüst-Modus
+  `scaffold` und das Flex-Vokabular aus dem Design-Schema an (`look_recipe_id`,
+  `hero`, `sections`, `decor`, `type`, `density`, `cornerStyle`, `accentUsage`,
+  `bodySurface`, `media`); unbekannte Schlüssel bleiben abgelehnt. Die Antwort
+  und `cai.club.03.settings` geben diese Schlüssel samt `landing` zurück,
+  `cai.club.03.settings` zusätzlich den Stilkatalog `styles`. `custom_css` ist
+  wie beim Dienst auf 32 KiB begrenzt. Das Design-Schema nennt `scaffold` und
+  alle Verbote für `custom_css`; die Homepage-Doku erklärt den Gerüst-Modus.
+
 - Zehn Actions für Automatisierungen `cai.club.16.automation_list` bis
   `cai.club.25.automation_delete` über die Routen des ai-service (automatisierungen-07, D16):
   Liste, Optionen, Anzeige, Verlauf mit `club.read`; Anlegen, Ändern, Jetzt ausführen, Löschen
