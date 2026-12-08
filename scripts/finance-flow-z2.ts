@@ -11,8 +11,9 @@
 // Isolation: own stand-in year (FLUSS_Z2_YEAR, default 2020 — 2022 belongs to
 // finance-flow-sim, 2023–2026 to the club-year simulation, 2027 to goal Z5) and an
 // own money account, so neither simulation sees these bookings. The stand-in years share
-// that account; each year sets its opening from its own statement, so the years are no
-// chain of balances (the date probe across 31.12./01.01. of step 4 will need one).
+// that account, so a year directly after another one starts with its end balance (finanz-fluss
+// v1.1a § 1): this run sets its own opening and refuses such a year (finding O-39). The date probe
+// over the turn of the year (finance-flow-z2-date-probe.ts) needs exactly such a chain.
 //
 // Only the Comvenio DEV club 57eb2f95-238c-4f3f-a932-aa8e20959510 — checked before
 // the first write. The finance data must be unlocked (comvenio finance key-status).
@@ -27,7 +28,9 @@ import { join } from "node:path";
 
 const CLI_DIR = join(import.meta.dir, "..");
 const HERE = process.env.FLUSS_Z2_DIR ?? join(import.meta.dir, "finance-flow-z2");
-const DEV_CLUB = "57eb2f95-238c-4f3f-a932-aa8e20959510";
+/** Where a run keeps its state, log and report. */
+export const runDir = () => HERE;
+export const DEV_CLUB = "57eb2f95-238c-4f3f-a932-aa8e20959510";
 const PREFIX = "[Fluss Z2]";
 const YEAR = Number(process.env.FLUSS_Z2_YEAR ?? 2020);
 // Years other runs own: never book there (finding 4 of the review 77e65379..50f10f20).
@@ -124,7 +127,16 @@ export function stepKey(step: string): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-${((parseInt(h[16], 16) & 3) | 8).toString(16)}${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
-function cli(args: string[]): any {
+/** Code, reason and request of a refusal — as JSON (action …) or as the terminal text of finance run. */
+export function refusalOf(text: string): { code: string | null; detail: string | null; request: string | null } {
+  return {
+    code: /"code":\s*"([A-Z_]+)"/.exec(text)?.[1] ?? /^Fehler ([A-Z_]+):/m.exec(text)?.[1] ?? null,
+    detail: /"detail":\s*"([a-z_]+)"/.exec(text)?.[1] ?? /^ {2}(?:Grund: )?([a-z]+(?:_[a-z]+)+)$/m.exec(text)?.[1] ?? null,
+    request: /"request_id":\s*"([0-9a-f-]+)"/.exec(text)?.[1] ?? /^Anfrage-ID: ([0-9a-f-]+)$/m.exec(text)?.[1] ?? null,
+  };
+}
+
+export function cli(args: string[]): any {
   let proc: ReturnType<typeof Bun.spawnSync>;
   let out = "";
   let err = "";
@@ -134,28 +146,27 @@ function cli(args: string[]): any {
     out = (proc.stdout ?? "").toString().trim();
     err = (proc.stderr ?? "").toString().trim();
     // Only the step and its outcome: answers can carry other accounts of the club (finding 10).
-    const code = /"code":\s*"([A-Z_]+)"/.exec(err || out)?.[1] ?? null;
+    const { code } = refusalOf(err || out);
     writeFileSync(join(HERE, "log.jsonl"), JSON.stringify({ at: new Date().toISOString(), call: args.slice(0, 4), attempt, exit: proc.exitCode, code }) + "\n", { flag: "a" });
     if (proc.exitCode === 0 || attempt >= 4 || !TRANSIENT.test(err || out)) break;
     Bun.sleepSync(5000 * attempt);
   }
   // Code and request id only: an answer can carry other accounts of the club.
-  const reqId = /"request_id":\s*"([0-9a-f-]+)"/.exec(err || out)?.[1] ?? null;
-  const errCode = /"code":\s*"([A-Z_]+)"/.exec(err || out)?.[1] ?? null;
-  const detail = /"detail":\s*"([a-z_]+)"/.exec(err || out)?.[1] ?? null;
+  const { code: errCode, detail, request: reqId } = refusalOf(err || out);
   if (proc.exitCode !== 0) throw new Error(`CLI ${args.slice(0, 4).join(" ")} → exit ${proc.exitCode}, ${errCode ?? "ohne Code"}${detail ? ` (${detail})` : ""}${reqId ? `, Anfrage ${reqId}` : ""}`);
   try { return JSON.parse(out); } catch { throw new Error(`Keine JSON-Antwort von ${args.slice(0, 4).join(" ")}`); }
 }
 const unwrap = (res: any) => res?.result ?? res?.data ?? res;
-const fin = (area: string, op: string, input: object = {}, key?: string) => {
-  const res = cli(["finance", "run", area, op, "--input", JSON.stringify(input), ...(key ? ["--idempotency-key", stepKey(key)] : [])]);
+export const fin = (area: string, op: string, input: object = {}, key?: string) => {
+  // --club: a sign-in changed during the run stops the next call (Gegenlesen 17f70f3, 3).
+  const res = cli(["finance", "run", area, op, "--club", DEV_CLUB, "--input", JSON.stringify(input), ...(key ? ["--idempotency-key", stepKey(key)] : [])]);
   if (res.widget === "confirmation" || res.confirmation_required) throw new Error(`${area} ${op}: nur Vorschau`);
   if (res.status && res.status !== "completed") throw new Error(`${area} ${op}: ${JSON.stringify(res).slice(0, 500)}`);
   return unwrap(res);
 };
-const act = (id: string, input: object) => unwrap(cli(["action", "call", id, "--input", JSON.stringify(input), "--json"]));
+export const act = (id: string, input: object) => unwrap(cli(["action", "call", id, "--input", JSON.stringify(input), "--json"]));
 /** A list from an answer — an unknown shape stops the run instead of reading as empty (finding 8). */
-function list(value: any, ...keys: string[]): any[] {
+export function list(value: any, ...keys: string[]): any[] {
   if (Array.isArray(value)) return value;
   for (const key of keys) if (Array.isArray(value?.[key])) return value[key];
   throw new Error(`Unerwartete Listenantwort (erwartet ${keys.join("/")}, Felder: ${Object.keys(value ?? {}).join(", ").slice(0, 120)})`);
@@ -164,7 +175,7 @@ function list(value: any, ...keys: string[]): any[] {
 export const dayOf = (value: unknown) => (typeof value === "string" && /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})?)?$/.test(value) ? value.slice(0, 10) : null);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The id of a created or found record; never `true` or undefined in the state. */
-function idOf(value: any, what: string): string {
+export function idOf(value: any, what: string): string {
   const id = value?.id ?? value?.entry_id ?? value?.plan_id ?? value?.position_id ?? value?.report_id ?? value?.account_id;
   if (typeof id !== "string" || !UUID.test(id)) throw new Error(`${what}: keine Kennung in der Antwort`);
   return id;
@@ -260,6 +271,11 @@ function reconciliationRow(planId: string, accountId: string): any {
   return rows[0];
 }
 
+/** Plans of the club that end the day before or begin the day after the stand-in year. */
+export function neighbours(plans: any[], year: number): number[] {
+  return plans.filter((p) => !p.department_id && (p.year === year - 1 || p.year === year + 1)).map((p) => p.year).sort();
+}
+
 /** Sign-in on the DEV club, compared field by field (finding 3). */
 export function assertDevClub(who: any): void {
   if (who?.clubId !== DEV_CLUB || who?.environment !== "dev") {
@@ -273,6 +289,9 @@ async function main() {
   state = existsSync(STATE_FILE) ? JSON.parse(readFileSync(STATE_FILE, "utf8")) : {};
   assertDevClub(cli(["whoami", "--json"]));
 
+  // Before the first write: a neighbouring sandbox year would chain the openings (finding O-39).
+  const chained = neighbours(list(fin("plan-period", "list"), "plans", "items"), YEAR);
+  if (chained.length && !("opening" in state)) throw new Error(`Das Ersatzjahr ${YEAR} grenzt an ${chained.join(", ")}: Der Anfang wird dort abgeleitet, dieser Lauf setzt einen eigenen. FLUSS_Z2_YEAR anders setzen.`);
   const planId = plan();
   const accountId = account();
   once("opening", () => fin("money-account", "opening", { plan_id: planId, account_id: accountId, data: {
