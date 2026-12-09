@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { CAC } from "cac";
 
 import { AuthError, loadState } from "../auth.ts";
+import { assertExpectedTarget } from "../expect-target.ts";
 import { PublicCliError, resolveCliLang } from "../errors.ts";
 import { DeviceKeyStore } from "../finance-key/keystore.ts";
 import { unlockIfSetUp } from "../finance-key/unlock.ts";
@@ -57,6 +58,9 @@ function parseInput(options: Options): Record<string, unknown> {
 // `agent chat` uses the same path; `subject` names the caller in the sign-in hint.
 export async function connector(subject = "Actions brauchen"): Promise<CliConnectorClient> {
   const state = await loadState();
+  // A script's binding (COMVENIO_EXPECT_CONNECTOR, COMVENIO_EXPECT_CLUB) against exactly the
+  // sign-in the client below is built from.
+  assertExpectedTarget(state);
   if (state.authMode !== "oauth" || !state.oauth?.resource) {
     throw new AuthError(
       `${subject} eine Anmeldung über den Browser. `

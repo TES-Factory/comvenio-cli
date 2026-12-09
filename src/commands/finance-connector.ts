@@ -110,8 +110,12 @@ export const CLUB_WIDE_OPERATIONS = new Set<string>([
   "investment-funding:decisions", "investment-funding:decision_create", "investment-funding:loan_schedule", "investment-funding:instalment_book",
 ]);
 
-/** --department for a club-wide area or operation: refused, before the sign-in or the key store is touched. */
-export function assertClubWideOptions(area: string | undefined, opts: Pick<FinanceCommandOpts, "department">, operation?: string): void {
+/**
+ * --department for a club-wide area or operation: refused, before the sign-in or the key store is
+ * touched. With the input (runHub) also the second way to the final costs: `investment-item
+ * complete` with data.final_cost_cents writes them like final_cost (Gegenlesen 51b24773..1aba4c74, 11).
+ */
+export function assertClubWideOptions(area: string | undefined, opts: Pick<FinanceCommandOpts, "department">, operation?: string, input?: JsonObject): void {
   if (opts.department === undefined || area === undefined) return;
   if (CLUB_WIDE_AREAS.has(area)) {
     throw new Error(`finance run ${area} gilt für den ganzen Verein — --department ist hier nicht zulässig.`);
@@ -119,6 +123,13 @@ export function assertClubWideOptions(area: string | undefined, opts: Pick<Finan
   if (operation !== undefined && CLUB_WIDE_OPERATIONS.has(`${area}:${operation}`)) {
     throw new Error(`finance run ${area} ${operation} gilt für den ganzen Verein — --department ist hier nicht zulässig.`);
   }
+  if (area === "investment-item" && operation === "complete" && input !== undefined && hasFinalCost(input)) {
+    throw new Error("finance run investment-item complete mit data.final_cost_cents setzt Schlusskosten für den ganzen Verein — --department ist hier nicht zulässig.");
+  }
+}
+function hasFinalCost(input: JsonObject): boolean {
+  const data = input.data;
+  return data !== null && typeof data === "object" && !Array.isArray(data) && data.final_cost_cents !== undefined && data.final_cost_cents !== null;
 }
 
 // Actions that read no data of the club: the tax values are law (steuerprofil v1 § 2), so
@@ -624,7 +635,7 @@ export async function runHub(client: CliConnectorClient, area: string | undefine
   const parsed = readInputObject(opts.input);
   if (parsed) input = { ...input, ...(parsed as JsonObject) };
   if ("club_id" in input) throw new Error("Der Verein kommt aus der OAuth-Anmeldung; club_id gehört nicht in die Eingabe.");
-  assertClubWideOptions(area, opts, operation);
+  assertClubWideOptions(area, opts, operation, input);
   const write = !READ_OPERATIONS.has(operation);
   if (write && EXPLICIT_CONFIRMATION.has(`${actionId}:${operation}`)) {
     const result = await callFinance(client, actionId, { ...input, operation }, { write, confirm: false, key: opts.idempotencyKey });
