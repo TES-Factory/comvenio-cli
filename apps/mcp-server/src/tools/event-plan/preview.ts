@@ -456,6 +456,17 @@ export async function buildEventPreview(
     effects.push({ type: "own_groups_public", public_groups: publicGroups });
     safeSummary = `Die eigenen Gruppen werden vollständig ersetzt. ${publicGroups} Gruppen zeigen ihren Namen auf dem öffentlichen Sitzplan; Gruppennamen bitte ohne Personennamen.`;
   }
+  if (definition.action_id === "cai.plan.14.model") {
+    if (operation.operation === "set") {
+      const model = record(input.model ?? null);
+      const points = Array.isArray(model.points) ? model.points.length : 0;
+      effects.push({ type: "plan_model", points, public_files: true });
+      safeSummary = `Der Lageplan bekommt ein 3D-Modell mit ${points} Punkten. Modell und Bilder sind öffentliche Dateien: Darin dürfen nur öffentliche Bereiche beschriftet oder klar erkennbar sein, keine Namen, Hausnummern oder erkennbaren Personen. Mit dem Senden bestätigst du, dass die Rechte an Modell, Bildern und Logos vorliegen; bezahlte Logos heißen in den Nennungen „Anzeige“. Öffentlich erscheinen nur Punkte öffentlicher Bereiche.`;
+    } else {
+      effects.push({ type: "plan_model", removed: true });
+      safeSummary = "Das 3D-Modell wird vom Lageplan entfernt; die Seite zeigt wieder das Bild. Die Dateien bleiben in der Vereinsablage und sind weiter öffentlich, bis du sie löschst oder auf nicht öffentlich stellst.";
+    }
+  }
   if (OWN_CLUB_EVENT.has(definition.action_id)) {
     const scaffold = scaffoldPreview(operation.operation, input);
     effects.push(...scaffold.effects);
