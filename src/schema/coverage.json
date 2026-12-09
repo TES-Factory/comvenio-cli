@@ -109,7 +109,15 @@
         "department-show",
         "department-add",
         "department-update",
-        "department-delete"
+        "department-delete",
+        "position-list",
+        "position-create",
+        "position-update",
+        "position-delete",
+        "channel-list",
+        "channel-create",
+        "message-list",
+        "message-post"
       ],
       "gaps": [],
       "intentional_exclusions": [
@@ -934,10 +942,10 @@
     {
       "id": "channel",
       "service": "message-service",
-      "verdict": "gap",
-      "summary": "Channel- und Forum-Verwaltung sowie die Gäste-Post-Moderation haben keinen CLI-Zugang. 0 von rund 118 Routen abgedeckt.",
+      "verdict": "partial-gap",
+      "summary": "Kanäle des Vereins lesen und anlegen sowie Nachrichten lesen und senden gehen über cai.club.36–39; Kanalverwaltung, Mitglieder, Forum-Verwaltung und die Gäste-Post-Moderation haben noch keinen CLI-Zugang.",
       "missing_workflows": [
-        "Channels anlegen, bearbeiten, archivieren, löschen (Event/Objekt/Sitzung/Custom)",
+        "Channels bearbeiten, archivieren, löschen (Event/Objekt/Sitzung/Custom)",
         "Channel-Mitglieder verwalten (hinzufügen, entfernen, Rolle ändern, bannen, stummschalten)",
         "Forum-Boards anlegen und deren Permissions setzen",
         "Thread-Moderation (sperren, anpinnen, als gelöst markieren)",

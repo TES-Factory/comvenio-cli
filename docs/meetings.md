@@ -187,8 +187,12 @@ Teilaktion außer `agenda` ist kritisch.
 1. Entscheidung mit Tagesordnungspunkt, Protokoll (`protocol_id`), Titel, Art und Gültigkeitsbeginn anlegen
    (`create`). Der Tagesordnungspunkt muss in diesem Protokoll gerade laufen; die Abteilung kommt aus dem
    Protokoll, wenn `decision` keine nennt.
-2. Bei Bedarf Abstimmungsoptionen einzeln (`option_add`) oder als Sammlung (`options_add`) ergänzen.
-3. Abstimmung öffnen, Stimmen abgeben — direkt, in Sammlung oder per Vollmacht —, Abstimmung schließen,
+2. Bei Bedarf Abstimmungsoptionen einzeln (`option_add`, `option: {"label": "Ja"}`) oder als Sammlung
+   (`options_add`, `options: [{"label": "Ja"}, {"label": "Nein"}]`) ergänzen; eine Option ist nur ihre
+   Bezeichnung. Die Antwort nennt die Kennung jeder Option.
+3. Abstimmung öffnen, Stimmen abgeben — direkt (`vote: {"voting_option_id": …}`), in Sammlung bei
+   Mehrfachauswahl (`voting_option_ids: [...]`) oder per Vollmacht (`proxy_vote` bzw. `proxy_votes` mit
+   `voter_user_id` oder `voter_participant_id`) —, Abstimmung schließen,
    Ergebnisse (`results`, unkritisch) und stimmberechtigte Teilnehmer (`eligible`, unkritisch)
    einsehen.
 4. Entscheidung ändern (`update`), absagen (`cancel`, verlangt `cancel_reason`; nur solange die Abstimmung nicht geschlossen ist,
@@ -201,13 +205,18 @@ comvenio action call cai.meeting.06.decision_create_agenda_update_cancel_option_
 comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
   --idempotency-key <schlüssel> --json
 
+comvenio action call cai.meeting.06.decision_create_agenda_update_cancel_option_add_options_add_promote \
+  --input '{"operation":"options_add","decision_id":"<decision-id>","options":[{"label":"Ja"},{"label":"Nein"},{"label":"Enthaltung"}]}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
+  --idempotency-key <schlüssel> --json
+
 comvenio action call cai.meeting.07.voting_open_close_results_eligible_tally \
   --input '{"operation":"open","decision_id":"<decision-id>"}' --json
 comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
   --idempotency-key <schlüssel> --json
 
 comvenio action call cai.meeting.08.vote_cast_cast_bulk_proxy_proxy_bulk_option_retract_retract \
-  --input '{"operation":"cast","decision_id":"<decision-id>","vote":{"option_id":"<option-id>"}}' --json
+  --input '{"operation":"cast","decision_id":"<decision-id>","vote":{"voting_option_id":"<option-id>"}}' --json
 comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
   --idempotency-key <schlüssel> --json
 
@@ -319,7 +328,7 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
   --idempotency-key <schlüssel> --json
 
 comvenio action call cai.meeting.08.vote_cast_cast_bulk_proxy_proxy_bulk_option_retract_retract \
-  --input '{"operation":"cast","decision_id":"<decision-id>","vote":{"option_id":"<option-id>"}}' --json
+  --input '{"operation":"cast","decision_id":"<decision-id>","vote":{"voting_option_id":"<option-id>"}}' --json
 comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
   --idempotency-key <schlüssel> --json
 ```
