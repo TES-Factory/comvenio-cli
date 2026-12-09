@@ -105,6 +105,12 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
   file_check_unavailable: { code: "CONFLICT", de: "Es wurde nichts geschrieben. Die Prüfung der Dateien war nicht erreichbar; bitte in einigen Minuten erneut senden.", en: "Nothing was written. The file check could not be reached; send it again in a few minutes." },
   plan_3d_too_large: { code: "VALIDATION_FAILED", de: "Das 3D-Modell ist größer als 6 MiB. Bitte Texturen verkleinern oder das Modell vereinfachen.", en: "The 3D model is larger than 6 MiB. Shrink its textures or simplify the model." },
   design_check_unavailable: { code: "CONFLICT", de: "Es wurde nichts geschrieben. Die Prüfung des Gerüsts war nicht erreichbar; bitte in einigen Minuten erneut senden.", en: "Nothing was written. The skeleton check could not be reached; send it again in a few minutes." },
+  // event-seite-geruest v3 § 2, § 5: phase skeletons are not released yet (503 read as CONFLICT,
+  // nothing written); delete without a phase while phase skeletons exist; the CLI stops a delete
+  // with a phase itself when the service answers without phases.
+  scaffold_phases_disabled: { code: "CONFLICT", de: "Es wurde nichts geschrieben. Gerüste je Phase sind noch nicht freigegeben; das allgemeine Gerüst lässt sich weiter bearbeiten.", en: "Nothing was written. Skeletons per phase are not released yet; the general skeleton can still be edited." },
+  phase_scaffolds_exist: { code: "CONFLICT", de: "Zu dieser Eventseite gibt es noch Gerüste je Phase. Erst jede Phase einzeln mit delete und phase löschen, dann das allgemeine Gerüst.", en: "This event page still has skeletons per phase. Delete each phase first with delete and phase, then the general skeleton." },
+  scaffold_phases_unknown: { code: "CONFLICT", de: "Der Dienst kennt noch keine Phasengerüste. Es wurde nichts gelöscht.", en: "The service does not know phase skeletons yet. Nothing was deleted." },
   // 409 version_conflict of the page skeleton, renamed by the handler: another state than the
   // caller read (or one exists already when create: true was sent).
   scaffold_version_conflict: { code: "CONFLICT", de: "Das Gerüst wurde inzwischen geändert oder besteht schon. Mit show neu lesen und den neuen etag als expected_etag mitgeben.", en: "The skeleton changed in the meantime or exists already. Read it again with show and pass the new etag as expected_etag." },
