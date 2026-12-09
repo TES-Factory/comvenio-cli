@@ -22,20 +22,30 @@
 // open items and entries of its plans) and compares them with the state; one without its id in
 // the state, a club plan after the second stand-in year (its account openings would be carried
 // forward) or a state of another club or year stops the run without a change. A take-over line
-// that comes back as taken over before stops it as well. Before a reversal, a decision and an
-// instalment the stored ids are checked against plan, position, account, amount, source, case
-// and loan. Messages name fixed labels, never titles (Gegenlesen 704caf8d..51b24773, 1–3, 5, 11).
+// that comes back as taken over before stops it as well. Before every booking, reversal and
+// instalment the club plans are read again (also one created since the start stops it) and every
+// stored position of the year must stand in its own plan with its source, function and year.
+// Before a reversal the entry is read by its detail (the list answers entry_id and leaves out
+// plan, account and reversal) and checked against plan, position, account, amount, booking day
+// and the description the run gave it; before a decision and an instalment case and loan; before
+// OP2 is removed its kind, label, amount and due day and BSD2 with its live item in the plan.
+// Messages name fixed labels; a comparison keeps numbers, days and known codes only, a free
+// text only as the result of its comparison (Gegenlesen 704caf8d..51b24773, 1–3, 5, 11;
+// 51b24773..1aba4c74, 1–3, 7, 12).
 //
-// Every write is bound to DEV: whoami must name the DEV club, the environment dev, the API base
-// apidev.comvenio.app and the connector mcpdev.comvenio.app; when the CLI state file changes,
-// whoami is asked again before the next write (finding 4). A cut-off already passed counts only
-// with its complete stored proof — every comparison with today's expected value, taken with the
-// same data set, all ok — otherwise the run stops before the next write (finding 6).
+// Every write is bound to DEV: whoami must name the DEV club, the environment dev and exactly the
+// API base https://apidev.comvenio.app and the connector https://mcpdev.comvenio.app/cli; every
+// CLI call carries COMVENIO_EXPECT_CONNECTOR and COMVENIO_EXPECT_CLUB, so the process that sends
+// checks the sign-in it loaded itself (finding 5). A cut-off already passed counts only with its
+// complete stored proof — every comparison recomputed from its stored actual value against
+// today's expected value, taken with the same data set; on a resume every passed cut-off is
+// checked before the first write, and a write behind a passed cut-off stops the run (finding 6).
 //
 // Order (v1.3 § 4): decision BSD1, commitment, instalment 1, read F1; instalments 2–7, read F2;
 // to the year end (BSD2 with expected_open_item_plan_id, completion of the shell), read 31.12.;
 // the following half year up to E14, read 29.01. (OP2 against the repayment), settle OP2, read
-// 30.06. Coverage at those cut-offs, schedule, liquidity at F1, F2 and 31.12. with until. as_recorded cannot be set on DEV: the order of the writes stands in for
+// 30.06. Coverage at those cut-offs, schedule, liquidity at F1, F2 and 31.12. with until.
+// as_recorded cannot be set on DEV: the order of the writes stands in for
 // the days of recording of the data set (erfasst_am), so every read happens before anything the
 // data set records later.
 //
@@ -294,16 +304,56 @@ export function yearProblem(year: number): string | null {
 // ── Pure checks of the run (tests/finance-flow-z42.test.ts) ────────────────────────────────
 // Every message names fixed labels, never a title or another free text of the club
 // (Gegenlesen 704caf8d..51b24773, 11).
-const DEV_GATEWAY_HOST = "apidev.comvenio.app";
-const DEV_CONNECTOR_HOST = "mcpdev.comvenio.app";
-const hostOf = (url: unknown) => { try { return typeof url === "string" ? new URL(url).hostname : null; } catch { return null; } };
+// The whole addresses — scheme, host, port and path (Gegenlesen 51b24773..1aba4c74, 5): the API
+// base and the connector resource the CLI stores at `comvenio login --env dev` (oauth/client.ts).
+export const DEV_GATEWAY_URL = "https://apidev.comvenio.app";
+export const DEV_CONNECTOR_URL = "https://mcpdev.comvenio.app/cli";
+/** The same address: equal after URL normalisation (default port, trailing slash), no user part. */
+export function sameAddress(url: unknown, expected: string): boolean {
+  try {
+    if (typeof url !== "string") return false;
+    const u = new URL(url);
+    return !u.username && !u.password && !u.search && !u.hash && u.href === new URL(expected).href;
+  } catch {
+    return false;
+  }
+}
 /** The counterpart the calls really go to must be DEV: club, environment, API base and connector (finding 4). */
 export function devProblem(who: any): string | null {
   if (who?.clubId !== DEV_CLUB) return "Angemeldet ist nicht der Comvenio-DEV-Verein.";
   if (who?.environment !== "dev") return "Die Anmeldung ist nicht als DEV bezeichnet.";
-  if (hostOf(who?.gatewayBaseUrl) !== DEV_GATEWAY_HOST) return `Die API-Basis ist nicht ${DEV_GATEWAY_HOST}.`;
-  if (hostOf(who?.connectorUrl) !== DEV_CONNECTOR_HOST) return `Der Connector ist nicht ${DEV_CONNECTOR_HOST}.`;
+  if (!sameAddress(who?.gatewayBaseUrl, DEV_GATEWAY_URL)) return `Die API-Basis ist nicht genau ${DEV_GATEWAY_URL}.`;
+  if (!sameAddress(who?.connectorUrl, DEV_CONNECTOR_URL)) return `Der Connector ist nicht genau ${DEV_CONNECTOR_URL}.`;
   return null;
+}
+/**
+ * The environment of every CLI call of the run: the CLI checks, in the very process that sends,
+ * that the sign-in it loaded names this connector and this club (src/expect-target.ts) — a sign-in
+ * or profile changed between whoami and the write stops the write itself (finding 5).
+ */
+export const BOUND_ENV = { COMVENIO_EXPECT_CONNECTOR: DEV_CONNECTOR_URL, COMVENIO_EXPECT_CLUB: DEV_CLUB } as const;
+
+// Codes the run may show as values (R2-12): every other text of an answer is shown only as the
+// result of its comparison — a title, a label or a name never reaches report, state or console.
+export const KNOWN_CODES = new Set([
+  "MACHBAR", "KNAPP", "NICHT_MACHBAR", "OPEN_REVIEW", "REACHES", "DOES_NOT_REACH", "OBLIGATION", "RECEIVABLE",
+  "FINAL_COSTS_UNCONFIRMED", "CANCELLED_COMMITMENTS_NOT_TRACKED", "CAPITAL_UNCONFIRMED", "CAPITAL_AFTER_INFLOWS", "CAPITAL_AFTER_AS_OF",
+  "REPAYMENT_OPEN_ITEM_DIFFERS", "REJECTED_SOURCE_HAS_INFLOWS", "LOAN_SCHEDULE_UNAVAILABLE", "PRINCIPAL_AHEAD_OF_SCHEDULE",
+  "OUTFLOW_UNDATED", "INSTALMENT_GROUP_UNCLEAR", "keine",
+]);
+const FLOW_FUNCTIONS = new Set(["COST", "GRANT", "GRANT_REPAYMENT", "DONATION", "LOAN_PAYOUT", "LOAN_PRINCIPAL", "LOAN_INTEREST"]);
+const STATUS_CODES = new Set(["completed", "confirmation_required", "pending", "accepted", "running", "failed"]);
+/** A code of the answer as it may be shown: known, or only that it is unknown. */
+export const codeOf = (value: unknown, known: Set<string>) => (typeof value === "string" && known.has(value) ? value : "[unbekannt]");
+/** What a comparison keeps of an actual value: numbers, booleans, days and known codes. */
+export function shownValue(ist: unknown): number | string | boolean | null {
+  if (typeof ist === "number" || typeof ist === "boolean") return ist;
+  if (ist === null || ist === undefined) return null;
+  if (typeof ist === "string") {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(ist)) return ist;
+    return ist.split(",").every((code) => KNOWN_CODES.has(code)) ? ist : "[Text]";
+  }
+  return Array.isArray(ist) ? "[Liste]" : `[${typeof ist}]`;
 }
 
 export type Snapshot = {
@@ -315,22 +365,56 @@ export type Snapshot = {
 function rateEntries(st: Record<string, any>): string[] {
   return Object.entries(st).filter(([k]) => /^rate_\d+$/.test(k)).flatMap(([, v]) => [v?.interest_entry_id, v?.principal_entry_id]).filter((id): id is string => typeof id === "string");
 }
+/** The id of a row of the entry list: the list answers `entry_id` (privacy.ts minimizeEntry), a detail `id`. */
+export const entryIdOf = (row: any): unknown => row?.entry_id ?? row?.id;
+type Run = { year: number; next: number; notes: string };
+/**
+ * Club plans that are not the run's own and reach into its years (finding 5): every one from the
+ * first stand-in year on stops the run — a later plan would get the account openings carried
+ * forward (money_guard._pull_provisional). Read again before every booking.
+ */
+export function foreignPlans(plans: any[], st: Record<string, any>, run: Run): string[] {
+  const own = new Set([st[`plan_${run.year}`], st[`plan_${run.next}`]].filter(Boolean));
+  const out: string[] = [];
+  for (const p of plans) {
+    if (p?.department_id || own.has(p?.id)) continue;
+    const end = typeof p?.period_end === "string" ? p.period_end.slice(0, 10) : `${p?.year}-12-31`;
+    if (end < `${run.year}-01-01`) continue;
+    out.push(Number(p?.year) > run.next ? `Folgehaushalt ${Number(p?.year)} nach dem zweiten Ersatzjahr (Kontoanfänge würden dort fortgeschrieben)` : `Vereinshaushalt ${Number(p?.year)} ohne Kennung im state`);
+  }
+  return out;
+}
+/**
+ * Every stored position of a year in its own plan, with its source and its function
+ * (Gegenlesen 51b24773..1aba4c74, 2): the key `<item or source>:<function>` of the take-over
+ * names the target, the link of the position must name the same target, function and year.
+ * The years are checked apart — a position of the second year in the first plan is foreign there.
+ */
+export function storedPositions(rows: any[], stored: Record<string, unknown> | undefined, expect: { plan: string; year: number; items: Record<string, string>; sources: Record<string, string> }): string[] {
+  const out: string[] = [];
+  for (const [key, id] of Object.entries(stored ?? {})) {
+    const [target, fn] = key.split(":");
+    const targetId = expect.items[target!] ?? expect.sources[target!];
+    const targetType = expect.items[target!] ? "INVESTMENT_ITEM" : "FUNDING_SOURCE";
+    const label = `Posten ${codeOf(fn, FLOW_FUNCTIONS)} ${expect.year}`;
+    const found = rows.filter((r) => r?.id === id);
+    if (found.length !== 1) { out.push(`${label}: nicht genau einmal im Haushalt ${expect.year} des Laufs`); continue; }
+    const p = found[0];
+    const link = p.flow_link ?? {};
+    if (p.finance_plan_id !== undefined && p.finance_plan_id !== expect.plan) out.push(`${label}: liegt in einem anderen Haushalt`);
+    if (!targetId || link.target_id !== targetId || link.target_type !== targetType) out.push(`${label}: hängt nicht an seiner Quelle bzw. seinem Posten des Vorhabens`);
+    if (link.function !== fn) out.push(`${label}: hat eine andere Funktion`);
+    if (link.slice_year !== undefined && link.slice_year !== null && Number(link.slice_year) !== expect.year) out.push(`${label}: gehört zu einem anderen Jahr`);
+  }
+  return out;
+}
 /**
  * Before the first write, also on a resume: every object of the kinds the run touches, against
- * the state (findings 1, 3, 5). Every club plan from the first stand-in year on that is not the
- * run's own stops it — a later plan would get the account openings carried forward
- * (money_guard._pull_provisional). An empty list means: nothing foreign, nothing missing.
+ * the state (findings 1, 3, 5). An empty list means: nothing foreign, nothing missing.
  */
-export function collisions(snap: Snapshot, st: Record<string, any>, run: { year: number; next: number; notes: string }): string[] {
-  const out: string[] = [];
+export function collisions(snap: Snapshot, st: Record<string, any>, run: Run): string[] {
+  const out: string[] = foreignPlans(snap.plans, st, run);
   const ownPlan: Record<number, string | undefined> = { [run.year]: st[`plan_${run.year}`], [run.next]: st[`plan_${run.next}`] };
-  const own = new Set(Object.values(ownPlan).filter(Boolean));
-  for (const p of snap.plans) {
-    if (p.department_id || own.has(p.id)) continue;
-    const end = typeof p.period_end === "string" ? p.period_end.slice(0, 10) : `${p.year}-12-31`;
-    if (end < `${run.year}-01-01`) continue;
-    out.push(Number(p.year) > run.next ? `Folgehaushalt ${p.year} nach dem zweiten Ersatzjahr (Kontoanfänge würden dort fortgeschrieben)` : `Vereinshaushalt ${p.year} ohne Kennung im state`);
-  }
   for (const year of [run.year, run.next]) {
     const id = ownPlan[year];
     if (!id) continue;
@@ -356,15 +440,19 @@ export function collisions(snap: Snapshot, st: Record<string, any>, run: { year:
       known("Bescheid", snap.decisions, [st.decision_BSD1, st.decision_BSD2?.id].filter(Boolean));
     }
   }
-  const positions = [...Object.values(st.take_over_first ?? {}), ...Object.values(st.take_over_next ?? {})];
+  // Each year only with its own positions: the first take-over in the first plan, the second in the second.
+  const storedOf: Record<number, Record<string, unknown> | undefined> = { [run.year]: st.take_over_first, [run.next]: st.take_over_next };
   const items = st.decision_BSD2?.op2 && !st.op2_settled ? [st.decision_BSD2.op2] : [];
   const entries = [...Object.values(st.entries ?? {}), ...rateEntries(st)];
   for (const [year, id] of Object.entries(ownPlan)) {
     if (!id) continue;
+    const positions = Object.values(storedOf[Number(year)] ?? {});
     if ((snap.positions[id] ?? []).some((r) => !positions.includes(r?.id))) out.push(`Haushaltsposten im Haushalt ${year} ohne Kennung im state`);
+    out.push(...storedPositions(snap.positions[id] ?? [], storedOf[Number(year)], { plan: id, year: Number(year), items: st.items ?? {}, sources: st.sources ?? {} }));
     if ((snap.openItems[id] ?? []).some((r) => !items.includes(r?.id))) out.push(`Offener Posten im Haushalt ${year} ohne Kennung im state`);
   }
-  for (const rows of Object.values(snap.entries)) if (rows.some((r) => !entries.includes(r?.id))) out.push("Buchung auf einem Posten des Laufs ohne Kennung im state");
+  // The entry list answers entry_id (Gegenlesen 51b24773..1aba4c74, 1).
+  for (const rows of Object.values(snap.entries)) if (rows.some((r) => !entries.includes(entryIdOf(r)))) out.push("Buchung auf einem Posten des Laufs ohne Kennung im state");
   return [...new Set(out)];
 }
 /** The take-over of the run creates every position anew; one taken over before stops it (finding 3). */
@@ -372,7 +460,7 @@ export function takeOverPositions(answer: any, targets: Record<string, string>, 
   const lines = list(answer, "lines");
   // Atomic for the run: one line taken over before, and nothing of the answer is kept.
   const taken = lines.find((l) => l?.already_taken_over === true);
-  if (taken) throw new Error(`Übernahme ${year}: Posten bestand schon (${String(taken.function).slice(0, 30)}) — Abbruch ohne weiteres Schreiben.`);
+  if (taken) throw new Error(`Übernahme ${year}: Posten bestand schon (${codeOf(taken.function, FLOW_FUNCTIONS)}) — Abbruch ohne weiteres Schreiben.`);
   const out: Record<string, string> = {};
   for (const line of lines) {
     const target = Object.entries(targets).find(([, id]) => id === line?.target_id)?.[0];
@@ -382,15 +470,58 @@ export function takeOverPositions(answer: any, targets: Record<string, string>, 
   }
   return out;
 }
-/** The entry a reversal targets: plan, position, account, amount and not yet reversed (finding 2). */
-export function reversalProblem(entry: any, expect: { id: string; plan: string; position: string; account: string; cents: number }): string | null {
-  if (!entry || entry.id !== expect.id) return "Die Buchung zum Storno steht nicht auf dem Posten des Laufs";
-  if (entry.finance_plan_id !== expect.plan) return "Die Buchung zum Storno liegt in einem anderen Haushalt";
+/**
+ * The entry a reversal targets, from its detail (`detail entry` — the list carries neither plan,
+ * account nor reversal; Gegenlesen 51b24773..1aba4c74, 1): plan, position, account, amount, the
+ * booking day and the description the run gave it — E06 and E07 differ only in day and
+ * description (finding 3) — no reversal itself, not reversed yet, in no payment group.
+ */
+export function reversalProblem(detail: any, expect: { id: string; plan: string; position: string; account: string; cents: number; booking_date: string; description: string }): string | null {
+  const entry = detail?.entry;
+  if (!entry || entry.id !== expect.id) return "Die Buchung zum Storno ist nicht die Buchung des state";
+  if (entry.finance_plan_id !== expect.plan || (detail.plan?.id !== undefined && detail.plan.id !== expect.plan)) return "Die Buchung zum Storno liegt in einem anderen Haushalt";
   if (entry.budget_position_id !== expect.position) return "Die Buchung zum Storno liegt auf einem anderen Posten";
   if (entry.money_account_id !== expect.account) return "Die Buchung zum Storno liegt auf einem anderen Konto";
   if ((entry.revenue_cents ?? 0) - (entry.expense_cents ?? 0) !== expect.cents) return "Die Buchung zum Storno hat einen anderen Betrag";
+  if (dayOf(entry.booking_date) !== expect.booking_date) return "Die Buchung zum Storno hat einen anderen Buchungstag";
+  // Only the result of the comparison: the description is a free text (R2-12).
+  if (entry.description !== expect.description) return "Die Buchung zum Storno trägt nicht die Beschreibung des Laufs";
+  if (entry.reversal_of_entry_id) return "Die Buchung zum Storno ist selbst ein Storno";
   if (entry.reversed_by_entry_id) return "Die Buchung zum Storno ist schon storniert";
+  if (entry.document_group_id) return "Die Buchung zum Storno liegt in einer Zahlungsgruppe";
   return null;
+}
+/**
+ * The open item OP2 right before it is removed (Gegenlesen 51b24773..1aba4c74, 7): the stored id
+ * in the run's plan, kind, label, amount and due day of the repayment of BSD2, and the decision
+ * itself with that repayment and a live open item in that plan. The item answer of the service
+ * carries no decision link (PlanOpenItemRead); the decision list names the plan of its live item
+ * (open_item_plans), and the label of an item cannot be changed — so the only item of that label
+ * in the plan is the item of BSD2. Where the item answer names its decision one day, it must be BSD2.
+ */
+export function op2Problem(items: any[], decisions: any[], expect: { id: string; plan: string; decision: string; amount_cents: number; due_date: string; label: string }): string | null {
+  const found = items.filter((o) => o?.id === expect.id);
+  if (found.length !== 1) return "OP2 steht nicht genau einmal im Haushalt des Laufs";
+  if (items.filter((o) => o?.label === expect.label).length !== 1) return "Im Haushalt steht nicht genau ein Posten mit der Bezeichnung der Rückforderung";
+  const o = found[0];
+  if (o.plan_id !== undefined && o.plan_id !== expect.plan) return "OP2 liegt in einem anderen Haushalt";
+  if (o.kind !== "OBLIGATION") return "OP2 ist keine Verbindlichkeit";
+  if (o.label !== expect.label) return "OP2 trägt nicht die Bezeichnung der Rückforderung";
+  if (o.amount_cents !== expect.amount_cents) return "OP2 hat einen anderen Betrag als die Rückforderung von BSD2";
+  if (dayOf(o.due_date) !== expect.due_date) return "OP2 hat eine andere Fälligkeit als die Rückforderung von BSD2";
+  if (o.funding_case_decision_id !== undefined && o.funding_case_decision_id !== expect.decision) return "OP2 gehört zu einem anderen Bescheid";
+  const bsd2 = decisions.filter((d) => d?.id === expect.decision);
+  if (bsd2.length !== 1) return "BSD2 steht nicht im Fördervorgang des Laufs";
+  if (bsd2[0].repayment_cents !== expect.amount_cents || dayOf(bsd2[0].repayment_due) !== expect.due_date) return "BSD2 trägt eine andere Rückforderung";
+  if (bsd2[0].open_item_plan_id !== expect.plan) return "BSD2 hat keinen lebenden offenen Posten im Haushalt des Laufs";
+  return null;
+}
+/** The one open item a decision created: new since the read before it, with its repayment. */
+export function createdOpenItem(before: any[], after: any[], expect: { amount_cents: number; due_date: string; label: string }): string | null {
+  const known = new Set(before.map((o) => o?.id));
+  const fresh = after.filter((o) => !known.has(o?.id));
+  const match = fresh.filter((o) => o?.kind === "OBLIGATION" && o?.label === expect.label && o?.amount_cents === expect.amount_cents && dayOf(o?.due_date) === expect.due_date);
+  return fresh.length === 1 && match.length === 1 && typeof match[0].id === "string" ? match[0].id : null;
 }
 /** The stored funding case belongs to the grant source of the project (finding 2). */
 export function caseProblem(found: any, expect: { id: string; project: string; source: string | undefined }): string | null {
@@ -417,7 +548,11 @@ const unwrap = (res: any) => res?.result ?? res?.data ?? res;
  */
 let bound: { file: string | null; hash: string | null } | null = null;
 const fileHash = (file: string | null) => (file && existsSync(file) ? createHash("sha256").update(readFileSync(file)).digest("hex") : null);
-function bindDev(): void {
+function bindDev(checkOrder = true): void {
+  // Every CLI call of the run checks connector and club in its own process (BOUND_ENV); whoami
+  // here tells the environment and the API base on top, again whenever the state file changed.
+  Object.assign(process.env, BOUND_ENV);
+  if (checkOrder) guardOrder();
   if (bound && fileHash(bound.file) === bound.hash) return;
   const who = cli(["whoami", "--json"]);
   const problem = devProblem(who);
@@ -429,7 +564,7 @@ function fin(area: string, op: string, input: object = {}, step?: string): any {
   if (step) bindDev();
   const res = cli(["finance", "run", area, op, "--club", DEV_CLUB, "--input", JSON.stringify(input), ...(step ? ["--idempotency-key", key(step)] : [])]);
   if (res.widget === "confirmation" || res.confirmation_required) throw new Error(`${area} ${op}: nur Vorschau`);
-  if (res.status && res.status !== "completed") throw new Error(`${area} ${op}: Status ${String(res.status).slice(0, 40)}`);
+  if (res.status && res.status !== "completed") throw new Error(`${area} ${op}: Status ${codeOf(res.status, STATUS_CODES)}`);
   return unwrap(res);
 }
 /** finance run ends with the preview of these steps; the run confirms it like a person would. */
@@ -441,6 +576,21 @@ function confirmed(area: string, op: string, input: object, step: string): any {
   bindDev();
   return unwrap(cli(["action", "confirm", "--preview-id", command[1]!, `--confirmation-token=${command[2]}`, "--idempotency-key", command[3]!, "--json"]));
 }
+/**
+ * The cut-offs in their order, and how many of them this run has passed so far. A write while a
+ * later cut-off already stands in the state means a step before it is missing: it would land
+ * behind a proof that was taken without it (Gegenlesen 51b24773..1aba4c74, 6).
+ */
+export const STAGE_ORDER = [["F1", "rate_2"], ["F2", "rest_due_rohbau_moved"], ["31.12.", "take_over_next"], ["29.01. OP2", "op2_settled"], ["30.06.", "__end__"]] as const;
+let stagesPassed = 0;
+export function orderProblem(st: Record<string, any>, passed: number): string | null {
+  const ahead = STAGE_ORDER.slice(passed).find(([, next]) => next in st);
+  return ahead ? `Ein Schreibschritt vor dem schon überschrittenen Stand ${ahead[0]} fehlt im state` : null;
+}
+function guardOrder(): void {
+  const problem = orderProblem(state, stagesPassed);
+  if (problem) throw new Error(`${problem} — Abbruch vor dem Schreiben.`);
+}
 /** Whether a read finds the object: a 404 is "no", every other failure stops the run. */
 function exists(read: () => unknown): boolean {
   try { read(); return true; } catch (error) { if (/NOT_FOUND/.test(String((error as Error).message))) return false; throw error; }
@@ -448,6 +598,8 @@ function exists(read: () => unknown): boolean {
 /** Reads of a cut-off go through this, so the set of comparisons can be taken without a call. */
 export type Get = (area: string, op: string, input: object) => any;
 const live: Get = (area, op, input) => (area === "entry-list" ? act("cai.finance.15.entry_list", input) : fin(area, op, input));
+// `detail entry` answers { entry, plan, money_account, … } — the entry with plan, account,
+// reversal and payment day, which the list leaves out (Gegenlesen 51b24773..1aba4c74, 1).
 /** An answer with every list a read expects, all empty: the comparisons stay, the values are missing. */
 const EMPTY: Get = () => ({ rows: [], sources: [], items: [], entries: [], open_flows: [], expected: { month_end_cents: [] }, secured: { month_end_cents: [] } });
 
@@ -465,10 +617,13 @@ function once<T>(name: string, fn: () => T): T {
 
 type Pruefung = { schritt: string; feld: string; soll: number | string | boolean; ist: number | string | boolean | null; ok: boolean };
 let pruefungen: Pruefung[] = [];
+/** Whether a stored comparison holds — recomputed from `ist`, never taken from `ok` (finding 6). */
+export const holds = (p: Pick<Pruefung, "soll" | "ist">) => typeof p.ist === typeof p.soll && p.ist === p.soll;
 function vergleiche(schritt: string, feld: string, soll: number | string | boolean, ist: unknown): void {
-  // A value of another type is named by its type only: an answer can carry free texts.
-  const shown = typeof ist === "number" || typeof ist === "boolean" || (typeof ist === "string" && /^[A-Za-z0-9_:.,+-]{1,80}$/.test(ist)) ? ist : ist === null || ist === undefined ? null : `[${typeof ist}]`;
-  pruefungen.push({ schritt, feld, soll, ist: shown as Pruefung["ist"], ok: typeof ist === typeof soll && ist === soll });
+  // Only numbers, booleans, days and known codes are kept (R2-12); a free text is compared by the
+  // caller and handed in as the boolean result. Every expected text is a day or a known code, so
+  // the kept value equals the expected value exactly when the actual one did.
+  pruefungen.push({ schritt, feld, soll, ist: shownValue(ist), ok: typeof ist === typeof soll && ist === soll });
 }
 /** Caveats as one comparable word: "keine" or the codes in order. */
 const caveatsOf = (value: unknown) => (Array.isArray(value) ? (value.length ? value.join(",") : "keine") : null);
@@ -516,23 +671,42 @@ export function readInstalments(get: Get, schritt: string, ids: Ids, asOf: strin
   vergleiche(schritt, "Raten gebucht", soll.booked, booked.length);
   vergleiche(schritt, "Raten ungeklärt", soll.unclear, unclear.length);
   vergleiche(schritt, "ungeklärt Summe", soll.unclear_cents, unclearCents(unclear));
-  const positions = [state.take_over_first, state.take_over_next].filter(Boolean).flatMap((p) => [p["darlehen:LOAN_INTEREST"], p["darlehen:LOAN_PRINCIPAL"]]).filter(Boolean);
-  const entries = new Map<string, any>();
-  for (const position of positions) for (const e of list(get("entry-list", "list", { position_id: position }), "entries", "items")) entries.set(e.id, e);
-  vergleiche(schritt, "Zins gebucht (eigene Buchungen)", soll.interest_cents, bookedCents(booked, state, entries, "interest_entry_id"));
-  vergleiche(schritt, "Tilgung gebucht (eigene Buchungen)", soll.principal_cents, bookedCents(booked, state, entries, "principal_entry_id"));
+  // Each own entry by its detail: the list carries neither plan nor reversal (finding 1).
+  const details = new Map<string, any>();
+  for (const r of booked) for (const part of ["interest_entry_id", "principal_entry_id"] as const) {
+    const id = state[`rate_${r.no}`]?.[part];
+    if (typeof id === "string") details.set(id, get("detail", "entry", { entry_id: id }));
+  }
+  const own = ownLoanPositions(state);
+  vergleiche(schritt, "Zins gebucht (eigene Buchungen)", soll.interest_cents, bookedCents(booked, state, details, "interest_entry_id", own));
+  vergleiche(schritt, "Tilgung gebucht (eigene Buchungen)", soll.principal_cents, bookedCents(booked, state, details, "principal_entry_id", own));
+}
+/** The run's plans and its interest and principal positions, per part of a rate. */
+export type OwnLoan = { plans: string[]; interest_entry_id: string[]; principal_entry_id: string[] };
+export function ownLoanPositions(st: Record<string, any>): OwnLoan {
+  const takes = [st.take_over_first, st.take_over_next].filter(Boolean);
+  return {
+    plans: [st[`plan_${YEAR}`], st[`plan_${NEXT}`]].filter((id): id is string => typeof id === "string"),
+    interest_entry_id: takes.map((p) => p["darlehen:LOAN_INTEREST"]).filter(Boolean),
+    principal_entry_id: takes.map((p) => p["darlehen:LOAN_PRINCIPAL"]).filter(Boolean),
+  };
 }
 /** The open amount of unclear rates: only the components the service names as open. */
 export function unclearCents(rows: any[]): number {
   return rows.reduce((t, r) => t + (Array.isArray(r.open_components) ? r.open_components : [])
     .reduce((u: number, part: string) => u + (part === "INTEREST" ? r.interest_cents : part === "PRINCIPAL" ? r.principal_cents : Number.NaN), 0), 0);
 }
-/** Booked interest or principal from the run's own entries of the booked rates; a missing or reversed entry is no value. */
-export function bookedCents(booked: any[], st: Record<string, any>, entries: Map<string, any>, part: "interest_entry_id" | "principal_entry_id"): number {
+/**
+ * Booked interest or principal from the details of the run's own entries of the booked rates:
+ * the entry of the state, on the run's interest or principal position, in a plan of the run, no
+ * reversal and not reversed. Any other entry is no value (NaN), so the comparison fails.
+ */
+export function bookedCents(booked: any[], st: Record<string, any>, details: Map<string, any>, part: "interest_entry_id" | "principal_entry_id", own: OwnLoan): number {
   return booked.reduce((t, r) => {
     const id = st[`rate_${r.no}`]?.[part];
-    const e = typeof id === "string" ? entries.get(id) : undefined;
-    return t + (e && !e.reversed_by_entry_id ? (e.expense_cents ?? 0) - (e.revenue_cents ?? 0) : Number.NaN);
+    const e = typeof id === "string" ? details.get(id)?.entry : undefined;
+    const mine = e && e.id === id && own[part].includes(e.budget_position_id) && own.plans.includes(e.finance_plan_id) && !e.reversed_by_entry_id && !e.reversal_of_entry_id;
+    return t + (mine ? (e.expense_cents ?? 0) - (e.revenue_cents ?? 0) : Number.NaN);
   }, 0);
 }
 function readSide(schritt: string, l: any, side: "expected" | "secured", reach: string): void {
@@ -627,7 +801,8 @@ export function proofProblem(stored: unknown, expected: Expected[], dataset: str
   if (proof.checks.length !== expected.length) return `Nachweis mit ${proof.checks.length} statt ${expected.length} Prüfungen`;
   const gap = expected.findIndex((want, n) => proof.checks[n]?.schritt !== want.schritt || proof.checks[n]?.feld !== want.feld || proof.checks[n]?.soll !== want.soll);
   if (gap >= 0) return `Nachweis weicht bei „${expected[gap]!.schritt} ${expected[gap]!.feld}“ vom heutigen Sollwert ab`;
-  const failed = proof.checks.filter((p) => !p.ok).length;
+  // Every stored actual value against today's expected value; the stored `ok` counts for nothing.
+  const failed = proof.checks.filter((p) => !holds(p)).length;
   return failed ? `Nachweis mit ${failed} Abweichungen` : null;
 }
 
@@ -637,16 +812,40 @@ export function proofProblem(stored: unknown, expected: Expected[], dataset: str
  * next write — the cut-off is never read again over a later stand. A deviation stops the run.
  */
 let datasetStand = "";
-function stage(name: string, next: string, read: (get: Get) => void): void {
+type StageName = (typeof STAGE_ORDER)[number][0];
+/** The reads of the cut-offs, set in main; they take every id from the state when they run. */
+let stageReads: Record<StageName, (get: Get) => void> | null = null;
+const nextOf = (name: StageName) => STAGE_ORDER.find(([n]) => n === name)![1];
+/** A cut-off already passed (its next write is in the state) stands only with its complete proof. */
+function passedProblem(name: StageName): string | null {
+  return proofProblem(state.proofs?.[name], expectedChecks(stageReads![name]), datasetStand);
+}
+/**
+ * On a resume, before the first write: every cut-off already passed, with its proof recomputed
+ * against today's expected values (Gegenlesen 51b24773..1aba4c74, 6). One without a complete
+ * proof stops the run before anything is written — also a missing earlier step cannot run first.
+ */
+function verifyPassed(): void {
+  for (const [name, next] of STAGE_ORDER) {
+    if (!(next in state)) continue;
+    const problem = passedProblem(name);
+    if (problem) {
+      report("abgebrochen");
+      throw new Error(`Stand ${name}: ${problem} — Abbruch vor dem ersten Schreiben.`);
+    }
+  }
+}
+function stage(name: StageName): void {
+  const read = stageReads![name];
   const expected = expectedChecks(read);
-  const stored = state.proofs?.[name];
-  if (next in state) {
-    const problem = proofProblem(stored, expected, datasetStand);
+  if (nextOf(name) in state) {
+    const problem = passedProblem(name);
     if (problem) {
       report("abgebrochen");
       throw new Error(`Stand ${name}: ${problem} — es wird nichts weiter geschrieben.`);
     }
-    pruefungen.push(...(stored as Proof).checks);
+    pruefungen.push(...(state.proofs[name] as Proof).checks.map((p) => ({ ...p, ok: holds(p) })));
+    stagesPassed += 1;
     return;
   }
   const start = pruefungen.length;
@@ -660,6 +859,7 @@ function stage(name: string, next: string, read: (get: Get) => void): void {
     for (const p of failed) console.log(`✗ ${p.schritt} ${p.feld}: Soll ${typeof p.soll === "number" ? euro(p.soll) : p.soll}, Ist ${typeof p.ist === "number" ? euro(p.ist) : p.ist}`);
     throw new Error(`Stand ${name}: ${failed.length} Abweichungen — es wird nichts weiter geschrieben. Bericht: bericht-${YEAR}.json`);
   }
+  stagesPassed += 1;
   console.log(`✓ Stand ${name}: ${checks.length} Prüfungen ohne Abweichung`);
 }
 /** The final costs per item: the final invoices (SCHLUSS) of the data set, gross (B1). */
@@ -718,11 +918,68 @@ async function main() {
   mkdirSync(HERE, { recursive: true });
   state = existsSync(STATE_FILE) ? JSON.parse(readFileSync(STATE_FILE, "utf8")) : {};
   report("läuft"); // an aborted run never leaves an older green report behind
-  bindDev();
+  bindDev(false);
   if (Object.keys(state).length && (state.club_id !== DEV_CLUB || state.year !== YEAR)) throw new Error("Der state gehört zu einem anderen Verein oder Jahr — Abbruch ohne Änderung.");
   // Before the first write and on every resume: everything that exists against the state.
   const found = collisions(readSnapshot(projectTitle), state, { year: YEAR, next: NEXT, notes: PLAN_NOTES });
   if (found.length) throw new Error(`Kollision: ${found.join("; ")} (${STATE_FILE}) — Abbruch ohne Änderung.`);
+  // The reads of the cut-offs take every id from the state when they run, so a resume can check
+  // every cut-off already passed before its first write (finding 6).
+  const stateIds = (): Ids => ({ project: state.project, items: state.items ?? {}, sources: state.sources ?? {}, loan: state.loan });
+  const F1 = `${YEAR}-12-06`;
+  const YE = `${YEAR}-12-31`;
+  const E14 = shift(SOLL.op2.settled_on);
+  stageReads = {
+    "F1": (get) => {
+      const ids = stateIds();
+      const c = readCoverage(get, "F1 Deckung", ids, F1, SOLL.coverage.F1, "F1");
+      const row = list(c, "sources").find((r) => r.id === ids.sources.darlehen);
+      vergleiche("F1 Darlehen", "Restschuld nach Buchungen", SOLL.loan_rest_F1.rest_by_entries_cents, row?.rest_by_entries_cents);
+      vergleiche("F1 Darlehen", "Restschuld nach Plan", SOLL.loan_rest_F1.rest_by_schedule_cents, row?.rest_by_schedule_cents);
+      readInstalments(get, "F1 Raten", ids, F1, SOLL.instalments.F1);
+      readLiquidity(get, "F1 Liquidität", ids, F1, SOLL.liquidity.F1, "F1");
+    },
+    "F2": (get) => {
+      const ids = stateIds();
+      readCoverage(get, "F2 Deckung", ids, F1, SOLL.coverage.F2, "F2");
+      readInstalments(get, "F2 Raten", ids, F1, SOLL.instalments.F2);
+      readLiquidity(get, "F2 Liquidität", ids, F1, SOLL.liquidity.F2, "F2");
+      readSchedule(get, "Tilgungsplan", ids);
+    },
+    "31.12.": (get) => {
+      const ids = stateIds();
+      const c = readCoverage(get, "31.12. Deckung", ids, YE, SOLL.coverage.year_end, "year_end");
+      // B1 counter-check: the shell keeps its invoice amount while 20.000 € are still open.
+      const shell = list(c, "items").find((r) => r.id === ids.items.rohbau);
+      for (const [field, cents] of Object.entries(SOLL.shell_year_end)) vergleiche("31.12. Rohbau", field, cents, shell?.[field]);
+      readInstalments(get, "31.12. Raten", ids, YE, SOLL.instalments.year_end);
+      readYearEndLiquidity(get, "31.12. Liquidität", ids);
+    },
+    // Up to E14, which pays the repayment back (finding 15): OP2 still stands and the coverage
+    // reports that it differs from the open repayment.
+    "29.01. OP2": (get) => {
+      const ids = stateIds();
+      const c = get("investment-plan", "coverage", { investment_plan_id: ids.project, as_of: E14 });
+      const grant = list(c, "sources").find((r) => r.id === ids.sources.zuschuss);
+      vergleiche("29.01. Zuschuss", "repaid_cents", SOLL.op2.repaid_cents, grant?.repaid_cents);
+      vergleiche("29.01. Zuschuss", "repayment_open_cents", SOLL.op2.repayment_open_cents, grant?.repayment_open_cents);
+      vergleiche("29.01. Zuschuss", "open_item_cents", SOLL.op2.open_item_cents, grant?.open_item_cents);
+      vergleiche("29.01. Deckung", `Hinweis ${SOLL.op2.caveat}`, true, Array.isArray(c.status_caveats) && c.status_caveats.includes(SOLL.op2.caveat));
+      const op2 = list(get("result", "open_items", { plan_id: state[`plan_${YEAR}`] }), "items", "open_items").find((o) => o.id === state.decision_BSD2?.op2);
+      vergleiche("29.01. OP2", "Art", SOLL.op2.kind, op2?.kind);
+      // The label only as the result of the comparison (R2-12).
+      vergleiche("29.01. OP2", "Bezeichnung wie die Rückforderung", true, op2?.label === SOLL.op2.label);
+      vergleiche("29.01. OP2", "Betrag", SOLL.op2.amount_cents, op2?.amount_cents);
+      vergleiche("29.01. OP2", "fällig", shift(SOLL.op2.due_date), dayOf(op2?.due_date));
+    },
+    "30.06.": (get) => {
+      const ids = stateIds();
+      readCoverage(get, "30.06. Deckung", ids, `${NEXT}-06-30`, SOLL.coverage.mid, "mid");
+      readInstalments(get, "30.06. Raten", ids, `${NEXT}-06-30`, SOLL.instalments.mid);
+      vergleiche("30.06. OP2", "offene Posten im Haushalt", 0, list(get("result", "open_items", { plan_id: state[`plan_${YEAR}`] }), "items", "open_items").length);
+    },
+  };
+  verifyPassed();
   if (!state.club_id) { state.club_id = DEV_CLUB; state.year = YEAR; save(); }
 
   // ── Plans, account, project ──
@@ -808,27 +1065,43 @@ async function main() {
   once("loan_commitment", () => fin("investment-funding", "loan_update", { investment_plan_id: project, detail_id: loan, data: {
     committed_on: shift(S.darlehen.zusage), committed_cents: S.darlehen.betrag_cents, first_due_date: shift(S.darlehen.erste_faelligkeit), due_day: S.darlehen.faellig_am_tag,
   } }, "loan-commitment") && true);
-  const ids: Ids = { project, items, sources, loan };
-
   // ── Bookings, instalments and completions in the order of the data set ──
   state.entries ??= {};
   const yearOf = (b: any) => (Number(b.booking_date.slice(0, 4)) === 2026 ? YEAR : NEXT);
+  const planOf = (year: number) => (year === YEAR ? planY : planNext);
   const positionOf = (b: any): string => {
     const positions: Record<string, string> = yearOf(b) === YEAR ? positionsY : state.take_over_next;
     const position = positions?.[`${b.ref}:${FUNCTION_OF[b.art]}`];
     if (!position) throw new Error(`${b.id}: kein Posten ${b.ref}:${FUNCTION_OF[b.art]} im Haushalt ${yearOf(b)} — Abbruch.`);
     return position;
   };
+  /**
+   * Before every booking, reversal and instalment (Gegenlesen 51b24773..1aba4c74, 2 and 5): no
+   * foreign club plan from the first stand-in year on — also none created since the start — and
+   * every stored position of the year in its own plan with its source and function.
+   */
+  const beforeBooking = (year: number, what: string) => {
+    const plans = list(fin("plan-period", "list"), "plans", "items").filter((p) => !p.department_id);
+    const rows = list(fin("plan-period", "positions", { plan_id: planOf(year) }), "positions", "items");
+    const problems = [
+      ...foreignPlans(plans, state, { year: YEAR, next: NEXT, notes: PLAN_NOTES }),
+      ...storedPositions(rows, year === YEAR ? positionsY : state.take_over_next, { plan: planOf(year), year, items, sources }),
+    ];
+    if (problems.length) throw new Error(`${[...new Set(problems)].join("; ")} — Abbruch vor ${what}.`);
+  };
   const book = (b: any) => {
     if (state.entries[b.id]) return;
     if (b.storno_von) {
-      // Before the reversal: the stored id is the run's entry on its position, plan, account and
-      // amount, not reversed yet (finding 2).
+      // Before the reversal: the stored id is the run's entry — by its detail — on its position,
+      // plan, account, amount, day and description, not reversed yet (findings 1–3).
       const original = bookings.find((x) => x.id === b.storno_von);
       const position = positionOf(original);
       const id = state.entries[b.storno_von];
-      const row = list(act("cai.finance.15.entry_list", { position_id: position }), "entries", "items").find((e) => e.id === id);
-      const problem = reversalProblem(row, { id, plan: yearOf(original) === YEAR ? planY : planNext, position, account: accountId, cents: original.betrag_cents });
+      beforeBooking(yearOf(original), `dem Storno ${b.id}`);
+      const problem = reversalProblem(fin("detail", "entry", { entry_id: id }), {
+        id, plan: planOf(yearOf(original)), position, account: accountId, cents: original.betrag_cents,
+        booking_date: shift(original.booking_date), description: `${PREFIX} ${original.id}`,
+      });
       if (problem) throw new Error(`${problem} (${b.storno_von}) — Abbruch vor dem Storno.`);
       state.entries[b.id] = idOf(fin("entry", "reverse", { entry_id: id, data: {
         reason: `${PREFIX} Doppelt erfasst`, booking_date: shift(b.booking_date),
@@ -839,6 +1112,7 @@ async function main() {
     }
     const position = positionOf(b);
     const description = `${PREFIX} ${b.id}`;
+    beforeBooking(yearOf(b), `der Buchung ${b.id}`);
     if (list(act("cai.finance.15.entry_list", { position_id: position }), "entries", "items").some((e) => e.description === description)) throw new Error(`Buchung ${b.id} besteht schon ohne Kennung im state — Abbruch ohne Änderung.`);
     state.entries[b.id] = idOf(fin("entry", "entry_create", { position_id: position, data: {
       description, booking_date: shift(b.booking_date), payment_date: shift(b.booking_date), money_account_id: accountId,
@@ -855,10 +1129,11 @@ async function main() {
     const group = `RATE-${String(no).padStart(3, "0")}`;
     const interest = bookings.find((b) => b.document_group_id === group && b.art === "ZINS");
     const principal = bookings.find((b) => b.document_group_id === group && b.art === "TILGUNG");
+    beforeBooking(yearOf(interest), `Rate ${no}`);
     const answer = confirmed("investment-funding", "instalment_book", { investment_plan_id: project, detail_id: loan, no, data: {
       interest_cents: -interest.betrag_cents, principal_cents: -principal.betrag_cents, booking_date: shift(interest.booking_date),
       payment_date: shift(interest.booking_date), money_account_id: accountId,
-      receipt_exemption_reason: `${PREFIX} Simulation: Kontoauszug im Ordner ${interest.booking_date.slice(0, 4) === "2026" ? YEAR : NEXT}, Rate ${no}.`,
+      receipt_exemption_reason: `${PREFIX} Simulation: Kontoauszug im Ordner ${yearOf(interest)}, Rate ${no}.`,
     } }, `rate-${no}`);
     return { id: idOf(answer, "Rate"), interest_entry_id: answer.interest_entry_id, principal_entry_id: answer.principal_entry_id };
   });
@@ -888,51 +1163,33 @@ async function main() {
 
   // Up to F1: everything dated and recorded by 06.12., instalment 1 included (2–7 are recorded on 10.12.).
   until("2025-12-31", "2026-12-06", "2026-12-06");
-  const F1 = `${YEAR}-12-06`;
-  stage("F1", "rate_2", (get) => {
-    const c = readCoverage(get, "F1 Deckung", ids, F1, SOLL.coverage.F1, "F1");
-    const row = list(c, "sources").find((r) => r.id === sources.darlehen);
-    vergleiche("F1 Darlehen", "Restschuld nach Buchungen", SOLL.loan_rest_F1.rest_by_entries_cents, row?.rest_by_entries_cents);
-    vergleiche("F1 Darlehen", "Restschuld nach Plan", SOLL.loan_rest_F1.rest_by_schedule_cents, row?.rest_by_schedule_cents);
-    readInstalments(get, "F1 Raten", ids, F1, SOLL.instalments.F1);
-    readLiquidity(get, "F1 Liquidität", ids, F1, SOLL.liquidity.F1, "F1");
-  });
+  stage("F1");
   // Instalments 2–7, recorded on 10.12. (F2).
   for (let no = 2; no <= 7; no++) rate(no);
-  stage("F2", "rest_due_rohbau_moved", (get) => {
-    readCoverage(get, "F2 Deckung", ids, F1, SOLL.coverage.F2, "F2");
-    readInstalments(get, "F2 Raten", ids, F1, SOLL.instalments.F2);
-    readLiquidity(get, "F2 Liquidität", ids, F1, SOLL.liquidity.F2, "F2");
-    readSchedule(get, "Tilgungsplan", ids);
-  });
+  stage("F2");
 
   // To the year end. RF10 (v1.3 § 4): after F1 and F2 the rest of the shell moves to 20.01.
   once("rest_due_rohbau_moved", () => fin("investment-item", "update", { investment_plan_id: project, item_id: items.rohbau, data: { rest_due_date: `${NEXT}-01-20` } }, "rest-due-rohbau-moved") && true);
   until("2026-12-06", dayBefore(bsd2.datum), "2027-01-05");
   // BSD2 with the repayment: the open item goes to the club plan of the day of effect (B5),
-  // checked here against the run's own plan of that year; the item itself is read at once.
+  // checked here against the run's own plan of that year. OP2 is the one item the decision added
+  // to that plan, with its repayment (finding 7).
+  const repayment = { amount_cents: bsd2.rueckforderung_cents, due_date: shift(bsd2.rueckforderung_faellig), label: SOLL.op2.label };
   const bsd2Done = once("decision_BSD2", () => {
     const shown = fin("plan-period", "show", { plan_id: planY });
     const day = shift(bsd2.datum);
     if (shown.period_start > day || shown.period_end < day) throw new Error(`Der Haushalt ${YEAR} umfasst den ${day} nicht — Abbruch vor dem Bescheid.`);
-    const answer = decide(bsd2, { repayment_cents: bsd2.rueckforderung_cents, repayment_due: shift(bsd2.rueckforderung_faellig), expected_open_item_plan_id: planY });
+    const before = list(fin("result", "open_items", { plan_id: planY }), "items", "open_items");
+    const answer = decide(bsd2, { repayment_cents: repayment.amount_cents, repayment_due: repayment.due_date, expected_open_item_plan_id: planY });
     const warnings = Array.isArray(answer.warnings) ? answer.warnings : [];
-    const open = list(fin("result", "open_items", { plan_id: planY }), "items", "open_items");
-    return { id: idOf(answer, "Bescheid"), own_plan: answer.open_item_plan_id === planY, item_created: !warnings.includes("repayment_open_item_not_created"), op2: open.length === 1 ? idOf(open[0], "Offener Posten") : null };
+    const after = list(fin("result", "open_items", { plan_id: planY }), "items", "open_items");
+    return { id: idOf(answer, "Bescheid"), own_plan: answer.open_item_plan_id === planY, item_created: !warnings.includes("repayment_open_item_not_created"), op2: createdOpenItem(before, after, repayment) };
   });
   vergleiche("BSD2", "offener Posten im eigenen Haushalt", true, bsd2Done.own_plan);
   vergleiche("BSD2", "offener Posten angelegt", true, bsd2Done.item_created);
-  vergleiche("BSD2", "genau ein offener Posten im Haushalt", true, typeof bsd2Done.op2 === "string");
+  vergleiche("BSD2", "genau ein neuer offener Posten mit der Rückforderung", true, typeof bsd2Done.op2 === "string");
   until(bsd2.datum, "2026-12-31", "2027-01-05");
-  const YE = `${YEAR}-12-31`;
-  stage("31.12.", "take_over_next", (get) => {
-    const c = readCoverage(get, "31.12. Deckung", ids, YE, SOLL.coverage.year_end, "year_end");
-    // B1 counter-check: the shell keeps its invoice amount while 20.000 € are still open.
-    const shell = list(c, "items").find((r) => r.id === items.rohbau);
-    for (const [field, cents] of Object.entries(SOLL.shell_year_end)) vergleiche("31.12. Rohbau", field, cents, shell?.[field]);
-    readInstalments(get, "31.12. Raten", ids, YE, SOLL.instalments.year_end);
-    readYearEndLiquidity(get, "31.12. Liquidität", ids);
-  });
+  stage("31.12.");
 
   // The following half year: take-over into the second plan (haushalt_2027), bookings,
   // instalments 9–14, completions with final costs.
@@ -947,37 +1204,22 @@ async function main() {
     line("FUNDING_SOURCE", sources.darlehen!, "LOAN_INTEREST", -next.darlehenszins_cents),
   ], "take_over_next");
   save();
-  // Up to E14, which pays the repayment back (finding 15): OP2 still stands and the coverage
-  // reports that it differs from the open repayment. Then the run settles OP2 the only way the
-  // service offers — the open item of the plan is removed (B5: no partial settling, § 0).
-  const e14Day = SOLL.op2.settled_on;
-  until("2026-12-31", e14Day, "2027-06-30");
-  const E14 = shift(e14Day);
-  stage("29.01. OP2", "op2_settled", (get) => {
-    const c = get("investment-plan", "coverage", { investment_plan_id: project, as_of: E14 });
-    const grant = list(c, "sources").find((r) => r.id === sources.zuschuss);
-    vergleiche("29.01. Zuschuss", "repaid_cents", SOLL.op2.repaid_cents, grant?.repaid_cents);
-    vergleiche("29.01. Zuschuss", "repayment_open_cents", SOLL.op2.repayment_open_cents, grant?.repayment_open_cents);
-    vergleiche("29.01. Zuschuss", "open_item_cents", SOLL.op2.open_item_cents, grant?.open_item_cents);
-    vergleiche("29.01. Deckung", `Hinweis ${SOLL.op2.caveat}`, true, Array.isArray(c.status_caveats) && c.status_caveats.includes(SOLL.op2.caveat));
-    const op2 = list(get("result", "open_items", { plan_id: planY }), "items", "open_items").find((o) => o.id === state.decision_BSD2?.op2);
-    vergleiche("29.01. OP2", "Art", SOLL.op2.kind, op2?.kind);
-    vergleiche("29.01. OP2", "Bezeichnung", SOLL.op2.label, op2?.label);
-    vergleiche("29.01. OP2", "Betrag", SOLL.op2.amount_cents, op2?.amount_cents);
-    vergleiche("29.01. OP2", "fällig", shift(SOLL.op2.due_date), dayOf(op2?.due_date));
-  });
+  // Up to E14 (stage "29.01. OP2"); then the run settles OP2 the only way the service offers —
+  // the open item of the plan is removed (B5: no partial settling, § 0).
+  until("2026-12-31", SOLL.op2.settled_on, "2027-06-30");
+  stage("29.01. OP2");
   once("op2_settled", () => {
     const op2 = state.decision_BSD2?.op2;
     if (typeof op2 !== "string") throw new Error("OP2: keine Kennung im state — Abbruch vor dem Ausgleich.");
+    // Right before the removal: the item is still the item of BSD2 (finding 7).
+    const problem = op2Problem(list(fin("result", "open_items", { plan_id: planY }), "items", "open_items"), list(fin("investment-funding", "decisions", { case_id: caseId })),
+      { id: op2, plan: planY, decision: state.decision_BSD2.id, ...repayment });
+    if (problem) throw new Error(`${problem} — Abbruch vor dem Ausgleich von OP2.`);
     fin("result", "open_item_delete", { plan_id: planY, item_id: op2 }, "op2-settle");
     return true;
   });
-  until(e14Day, "2027-06-30", "2027-06-30");
-  stage("30.06.", "__end__", (get) => {
-    readCoverage(get, "30.06. Deckung", ids, `${NEXT}-06-30`, SOLL.coverage.mid, "mid");
-    readInstalments(get, "30.06. Raten", ids, `${NEXT}-06-30`, SOLL.instalments.mid);
-    vergleiche("30.06. OP2", "offene Posten im Haushalt", 0, list(get("result", "open_items", { plan_id: planY }), "items", "open_items").length);
-  });
+  until(SOLL.op2.settled_on, "2027-06-30", "2027-06-30");
+  stage("30.06.");
 
   const abweichungen = pruefungen.filter((x) => !x.ok);
   report(abweichungen.length ? "abweichend" : "grün", { plans: [planY, planNext], project_id: project });
