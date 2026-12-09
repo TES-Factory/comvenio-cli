@@ -484,9 +484,15 @@ async function postMcp(baseUrl: string, body: unknown, token?: string): Promise<
   });
 }
 
-async function postCli(baseUrl: string, body: unknown, token?: string): Promise<Response> {
+async function postCli(
+  baseUrl: string,
+  body: unknown,
+  token?: string,
+  signal?: AbortSignal,
+): Promise<Response> {
   return fetch(`${baseUrl}/cli`, {
     method: "POST",
+    signal,
     headers: {
       Accept: "application/json, text/event-stream",
       "Content-Type": "application/json",
@@ -2768,6 +2774,72 @@ describe("Remote MCP runtime", () => {
       expect(response.status).toBe(401);
       expect(response.headers.get("www-authenticate")).toContain("resource_metadata=");
       expect(await response.text()).not.toContain("token-invalid");
+    } finally {
+      expect(await server.drain()).toBe(true);
+    }
+  });
+
+  // The CLI resource carries the path /cli while MCP_PUBLIC_ORIGIN is a bare origin.
+  // An expired or missing CLI sign-in must end in 401 with a challenge that points to
+  // the CLI resource metadata (RFC 9728 path form), not in a crash of the connector.
+  test("answers an invalid CLI bearer with 401 and the CLI resource metadata", async () => {
+    const server = new McpHttpServer(runtimeOptions());
+    const address = await server.listen(0, "127.0.0.1");
+    try {
+      const response = await postCli(`http://127.0.0.1:${address.port}`, {
+        jsonrpc: "2.0",
+        id: 5,
+        method: "tools/list",
+        params: {},
+      }, "token-invalid", AbortSignal.timeout(3_000));
+      expect(response.status).toBe(401);
+      expect(response.headers.get("www-authenticate")).toBe(
+        'Bearer resource_metadata="https://mcpdev.comvenio.app/.well-known/oauth-protected-resource/cli", scope="public.read"',
+      );
+      expect(await response.text()).not.toContain("token-invalid");
+    } finally {
+      expect(await server.drain()).toBe(true);
+    }
+  });
+
+  test("answers an anonymous private CLI call with 401 and the CLI resource metadata", async () => {
+    const server = new McpHttpServer(runtimeOptions({
+      access_policy: new PublicToolSubset({
+        public_tools: [],
+        protected_tools: [{ tool_name: "cv_member_write", required_scopes: ["member.write"] }],
+      }),
+    }));
+    const address = await server.listen(0, "127.0.0.1");
+    try {
+      const response = await postCli(`http://127.0.0.1:${address.port}`, {
+        jsonrpc: "2.0",
+        id: 6,
+        method: "tools/call",
+        params: { name: "cv_member_write", arguments: { club_id: clubId } },
+      }, undefined, AbortSignal.timeout(3_000));
+      expect(response.status).toBe(401);
+      expect(response.headers.get("www-authenticate")).toBe(
+        'Bearer resource_metadata="https://mcpdev.comvenio.app/.well-known/oauth-protected-resource/cli", scope="member.write"',
+      );
+    } finally {
+      expect(await server.drain()).toBe(true);
+    }
+  });
+
+  test("keeps the origin-level challenge on the MCP route", async () => {
+    const server = new McpHttpServer(runtimeOptions());
+    const address = await server.listen(0, "127.0.0.1");
+    try {
+      const response = await postMcp(`http://127.0.0.1:${address.port}`, {
+        jsonrpc: "2.0",
+        id: 7,
+        method: "tools/list",
+        params: {},
+      }, "token-invalid");
+      expect(response.status).toBe(401);
+      expect(response.headers.get("www-authenticate")).toBe(
+        'Bearer resource_metadata="https://mcpdev.comvenio.app/.well-known/oauth-protected-resource", scope="public.read"',
+      );
     } finally {
       expect(await server.drain()).toBe(true);
     }
