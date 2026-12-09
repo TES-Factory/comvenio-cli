@@ -41,7 +41,15 @@ export interface FinanceReceiptJobResult {
   size_bytes: number;
 }
 
-export type AsyncJobResult = DataShareFileJobResult | ClubFontJobResult | ProfileHeaderJobResult | FinanceReceiptJobResult;
+/** Image of a moment the job uploaded to the event's guest feed (cai.event.37.feed_image_upload). */
+export interface FeedImageJobResult {
+  kind: "feed_image";
+  event_id: UUID;
+  file_id: UUID;
+  size_bytes: number;
+}
+
+export type AsyncJobResult = DataShareFileJobResult | ClubFontJobResult | ProfileHeaderJobResult | FinanceReceiptJobResult | FeedImageJobResult;
 
 export interface AsyncJobHandle {
   job_id: UUID;

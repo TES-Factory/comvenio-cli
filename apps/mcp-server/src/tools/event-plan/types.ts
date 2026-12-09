@@ -40,6 +40,10 @@ export const K8_EVENT_ACTION_IDS = [
   "cai.event.34.table_suggest_confirm",
   "cai.event.35.page_scaffold",
   "cai.event.36.feed_list_post_moderation_approve_reject",
+  // homepage-datenanker v1.3: image of a moment (guest-feed upload with ticket) and the public
+  // anchor sources of the festival page as a guest reads them (both DEV only).
+  "cai.event.37.feed_image_upload",
+  "cai.event.38.public_anchor_sources",
 ] as const;
 
 export const K8_PLAN_ACTION_IDS = [
@@ -67,8 +71,9 @@ export type K8ExecutionGate = "inline" | "write_safety" | "event_confirmation" |
 
 export interface K8BackendRoute {
   method: ComvenioHttpMethod;
-  // message: the event's guest feed (moments), cai.event.36.
-  service: "event" | "supply" | "message";
+  // message: the event's guest feed (moments), cai.event.36/37/38; content: the guest-feed image
+  // upload (cai.event.37) and the event's public news (cai.event.38).
+  service: "event" | "supply" | "message" | "content";
   normalized_path_template: string;
   purpose: "read" | "mutation" | "preflight";
 }

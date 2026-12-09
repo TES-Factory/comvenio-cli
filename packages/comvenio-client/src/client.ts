@@ -24,6 +24,11 @@ export interface ComvenioApiRequest {
    * sets the boundary header itself.
    */
   form?: FormData;
+  /**
+   * The upload ticket of the message-service for a guest-feed image (guest-feed-approval v1 § 2),
+   * sent as `X-Guest-Upload-Ticket`. Only together with `form`; `request` only.
+   */
+  guest_upload_ticket?: string;
   /** Longer budget for synchronous LLM turns; capped at MAX_REQUEST_TIMEOUT_MS. */
   timeout_ms?: number;
   /**
@@ -174,6 +179,10 @@ function validateRequestTarget(request: ComvenioApiRequest): void {
   if (request.form !== undefined && (request.body !== undefined || request.method !== "POST"
     || !(request.form instanceof FormData))) {
     throw configError(request.context.request_id, "Ein Formular-Body ist nur allein und nur bei POST zulässig.");
+  }
+  if (request.guest_upload_ticket !== undefined && (request.form === undefined
+    || !/^[A-Za-z0-9._~+/=-]{1,4096}$/u.test(request.guest_upload_ticket))) {
+    throw configError(request.context.request_id, "Ein Upload-Ticket gehört nur zu einem Formular-Body.");
   }
 }
 
@@ -555,6 +564,7 @@ export function createComvenioApiClient(
       if (request.body !== undefined) headers["Content-Type"] = "application/json";
       if (request.if_match !== undefined) headers["If-Match"] = request.if_match;
       if (request.create_only === true) headers["If-None-Match"] = "*";
+      if (request.guest_upload_ticket !== undefined) headers["X-Guest-Upload-Ticket"] = request.guest_upload_ticket;
       setExpectedClub(request, headers);
       const payload = request.form ?? (request.body === undefined ? undefined : JSON.stringify(request.body));
 

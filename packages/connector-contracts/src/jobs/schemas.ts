@@ -68,11 +68,20 @@ export const FINANCE_RECEIPT_JOB_RESULT_SCHEMA = z.object({
   size_bytes: z.number().int().positive().max(20_971_520),
 }).strict();
 
+/** Image of a moment in the event's guest feed (cai.event.37.feed_image_upload); at most 10 MB. */
+export const FEED_IMAGE_JOB_RESULT_SCHEMA = z.object({
+  kind: z.literal("feed_image"),
+  event_id: uuid,
+  file_id: uuid,
+  size_bytes: z.number().int().positive().max(10_485_760),
+}).strict();
+
 export const ASYNC_JOB_RESULT_SCHEMA = z.discriminatedUnion("kind", [
   DATASHARE_FILE_JOB_RESULT_SCHEMA,
   CLUB_FONT_JOB_RESULT_SCHEMA,
   PROFILE_HEADER_JOB_RESULT_SCHEMA,
   FINANCE_RECEIPT_JOB_RESULT_SCHEMA,
+  FEED_IMAGE_JOB_RESULT_SCHEMA,
 ]);
 
 export const ASYNC_JOB_HANDLE_SCHEMA = z.object({

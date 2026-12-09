@@ -90,6 +90,12 @@ const hostWrite = (name: string, method: K8BackendRoute["method"], path: string,
 /** The template read that binds instantiate to the selected club: the new event lands in the template's club. */
 export const TEMPLATE_CLUB_PREFLIGHT = "/events/{template_id}";
 
+/** The area read that binds an area operation to the selected club: its event is read next. */
+const AREA_CLUB_PREFLIGHT = [route("GET", "event", "/events/areas/{area_id}", "preflight"), route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight")];
+/** A public anchor source of the festival page, read as a guest reads it (cai.event.38). */
+const anchorSource = (name: string, path: string, service: K8BackendRoute["service"] = "event") =>
+  op({ name, routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", service, path)] });
+
 const planPreflight = [route("GET", "event", "/events/map-plans/{plan_id}/map", "preflight"), route("GET", "event", "/events/{event_id}", "preflight")];
 
 export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefinition>> = Object.freeze({
@@ -126,6 +132,11 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
       read("list", "/events/areas/by-event/{event_id}"), hostWrite("add", "POST", "/events/areas/"), read("show", "/events/areas/{area_id}"),
       write("update", "PATCH", "/events/areas/{area_id}"), write("delete", "DELETE", "/events/areas/{area_id}", "critical_write"),
       hostWrite("bulk", "POST", "/events/areas/bulk", "critical_write"), write("copy", "POST", "/events/areas/copy-to-events", "critical_write"),
+      // Opening hours of an area (homepage-datenanker v1.3 § 1.3, table event_area_hours): one window
+      // per day. The area is read first; its event must belong to the selected club. hours_set
+      // replaces all windows of the area (an empty list removes them); the page shows them publicly.
+      op({ name: "hours_show", routes: [...AREA_CLUB_PREFLIGHT, route("GET", "event", "/events/areas/{area_id}/hours")] }),
+      op({ name: "hours_set", risk: "reversible_write", effect: "comvenio_public", routes: [...AREA_CLUB_PREFLIGHT, route("PUT", "event", "/events/areas/{area_id}/hours")] }),
     ],
   }),
   "cai.event.10.assignment_list_add_remove_clear": action({ action_id: "cai.event.10.assignment_list_add_remove_clear", domain: "event", source_action: "assignment list|add|remove|clear", operations: [
@@ -155,6 +166,9 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
   "cai.event.18.sponsor_and_sponsor_program_workflows": action({
     action_id: "cai.event.18.sponsor_and_sponsor_program_workflows", domain: "event", source_action: "sponsor and sponsor-program workflows", operations: [
       read("link_list", "/events/{event_id}/sponsor-links"), write("link_add", "POST", "/events/{event_id}/sponsor-links"), write("link_delete", "DELETE", "/events/sponsor-links/{link_id}", "critical_write"),
+      // Tier, area, order or the advertising mark of a link (homepage-datenanker v1.3 § 1.5, L2). The
+      // link must be one of the named event's, and the event one of the selected club's.
+      op({ name: "link_update", risk: "reversible_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", "/events/{event_id}/sponsor-links", "preflight"), route("PATCH", "event", "/events/sponsor-links/{link_id}")] }),
       read("tier_list", "/events/{event_id}/sponsor-tier-mappings"), write("tier_add", "POST", "/events/{event_id}/sponsor-tier-mappings"), write("tier_update", "PATCH", "/events/sponsor-tier-mappings/{mapping_id}"), write("tier_delete", "DELETE", "/events/sponsor-tier-mappings/{mapping_id}", "critical_write"), write("tier_sync", "POST", "/events/{event_id}/sponsor-tier-mappings/sync", "critical_write"),
       read("program_by_sponsor", "/events/sponsor-links/{link_id}/program-items"), read("program_by_item", "/events/program-items/{item_id}/sponsor-links"), write("program_add", "POST", "/events/sponsor-links/{link_id}/program-items"), write("program_delete", "DELETE", "/events/sponsor-links/{link_id}/program-items/{item_id}", "critical_write"),
     ],
@@ -188,6 +202,33 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
     op({ name: "moderation", permissions: policy(["manage_events"]), routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "message", "/event-feed/{event_id}/moderation")] }),
     op({ name: "approve", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "message", "/event-feed/{event_id}/moderation", "preflight"), route("POST", "message", "/event-feed/posts/{post_id}/approve")] }),
     op({ name: "reject", risk: "reversible_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "message", "/event-feed/{event_id}/moderation", "preflight"), route("POST", "message", "/event-feed/posts/{post_id}/reject")] }),
+  ] }),
+  // Image of a moment (homepage-datenanker v1.3 § 1.9): the guest-feed upload of the content-service
+  // takes only an image with a ticket of the message-service (guest-feed-approval v1 § 2). A job
+  // reads the event (selected club), asks for the ticket as the signed-in person, consumes the clean
+  // connector file and uploads it; the file id then goes into cai.event.36 post within 60 minutes.
+  // Released on DEV only: DEVELOPMENT_RELEASED_ACTION_IDS in domain-runtime.ts.
+  "cai.event.37.feed_image_upload": action({ action_id: "cai.event.37.feed_image_upload", domain: "event", source_action: "feed image-upload", operations: [
+    op({ name: "upload", scopes: ["event.write", "files.import", "files.write"], risk: "reversible_write", job: true, routes: [
+      route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"),
+      route("POST", "message", "/public/event-feed/{event_id}/upload-ticket"),
+      route("POST", "content", "/public/event-feed/{event_id}/upload"),
+    ] }),
+  ] }),
+  // The public anchor sources of the festival page (homepage-datenanker v1.3 § 1), read through the
+  // public routes the page reads, to check on DEV what a guest sees. Every operation names an event
+  // of the selected club. Released on DEV only: DEVELOPMENT_RELEASED_ACTION_IDS in domain-runtime.ts.
+  "cai.event.38.public_anchor_sources": action({ action_id: "cai.event.38.public_anchor_sources", domain: "event", source_action: "public anchor sources", operations: [
+    anchorSource("areas", "/public/events/{event_id}/areas"),
+    anchorSource("area", "/public/events/{event_id}/areas/{area_id}"),
+    anchorSource("area_hours", "/public/events/{event_id}/areas/{area_id}/hours"),
+    anchorSource("program", "/public/events/{event_id}/program-items"),
+    anchorSource("sponsor_links", "/public/events/{event_id}/sponsor-links"),
+    anchorSource("festival_days", "/public/events/{event_id}/children"),
+    anchorSource("festival", "/public/events/{event_id}/festival"),
+    anchorSource("news", "/public/events/{event_id}/news", "content"),
+    anchorSource("news_article", "/public/events/{event_id}/news/{news_id}", "content"),
+    anchorSource("moments", "/public/event-feed/{event_id}/anker", "message"),
   ] }),
   "cai.event.28.menu_list_assign_unassign": action({ action_id: "cai.event.28.menu_list_assign_unassign", domain: "event", source_action: "menu list|assign|unassign", operations: [read("list", "/menu/events/{event_id}/menus", "supply"), hostWrite("assign", "POST", "/menu/events/menus", "reversible_write", "supply"), write("unassign", "DELETE", "/menu/events/menus/{event_menu_id}", "critical_write", "supply")] }),
   // Contracts event-festival-guest-clubs v1 § 7/§ 10.13, event-festival-public-sections v1 and
