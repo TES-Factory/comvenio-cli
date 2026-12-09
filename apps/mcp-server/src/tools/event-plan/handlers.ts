@@ -4,18 +4,18 @@ import { createConnectorError, isConnectorError, type JsonValue, type RequestCon
 import { publicExternalSyncConfig, publicExternalSyncResult } from "../../run-reports.ts";
 import { privateCalendarEvent, privateCalendarEvents, redactEventPlanValue } from "./privacy.ts";
 import { rangeQuery, type LocalDateRange } from "./calendar.ts";
-import { HELD_REASONS, MEAL_OPTION_READ_FIELDS, MEAL_READ_FIELDS, SCAFFOLD_MAX_WARNINGS, SCAFFOLD_PHASES, UNRESOLVED_REASONS } from "./schemas.ts";
+import { HELD_REASONS, MEAL_OPTION_READ_FIELDS, MEAL_READ_FIELDS, MOMENT_FIELDS, SCAFFOLD_MAX_WARNINGS, SCAFFOLD_PHASES, UNRESOLVED_REASONS } from "./schemas.ts";
 import { EVENT_CLUB_PREFLIGHT, K8_ACTION_DEFINITIONS } from "./definitions.ts";
 import type { K8ActionId } from "./types.ts";
 
 type JsonObject = { [key: string]: JsonValue };
 type PathBuilder = (input: JsonObject) => string;
 type BodyBuilder = (input: JsonObject) => JsonValue | undefined;
-type QueryBuilder = (input: JsonObject) => Record<string, string> | undefined;
+type QueryBuilder = (input: JsonObject) => Record<string, string | string[]> | undefined;
 
 interface RouteSpec {
   method: ComvenioHttpMethod;
-  service: "event" | "supply" | "message";
+  service: "event" | "supply" | "message" | "content";
   path: PathBuilder;
   body?: BodyBuilder;
   query?: QueryBuilder;
@@ -372,6 +372,29 @@ simple(area, "update", "PATCH", by("/events/areas/", "area_id"), { body: nested(
 simple(area, "delete", "DELETE", by("/events/areas/", "area_id"), { deleted_id: "area_id" });
 simple(area, "bulk", "POST", fixed("/events/areas/bulk"), { body: (i) => ({ club_id: string(i, "club_id"), event_id: string(i, "event_id"), areas: i.areas! }) });
 simple(area, "copy", "POST", fixed("/events/areas/copy-to-events"), { body: (i) => ({ source_event_id: i.source_event_id!, target_event_ids: i.target_event_ids! }) });
+/**
+ * An area names no event: it is read first, and its event must belong to the selected club. The
+ * service checks only the person's rights, which may also cover another club.
+ */
+async function areaOfClub(input: JsonObject, client: ComvenioApiClient, context: RequestContext): Promise<JsonObject> {
+  const row = asObject(await client.request<JsonValue>({ method: "GET", service: "event", path: `/events/areas/${encodeURIComponent(string(input, "area_id"))}`, context }));
+  if (typeof row.event_id !== "string") throw refusal(context, "NOT_FOUND", "area_not_found", "Diesen Bereich gibt es nicht.");
+  await eventOfClub({ ...input, event_id: row.event_id }, client, context);
+  return input;
+}
+/** One opening window as the planner reads it (EventAreaHoursRead). */
+function hoursView(value: JsonValue): JsonObject {
+  const row = asObject(value);
+  const text = (field: JsonValue | undefined): JsonValue => typeof field === "string" ? field : null;
+  return { id: row.id ?? null, area_id: row.area_id ?? null, day: text(row.day), opens_at: text(row.opens_at), closes_at: text(row.closes_at), note: text(row.note) };
+}
+const hoursList = (value: JsonValue): JsonValue[] => Array.isArray(value) ? value.map(hoursView) : [];
+simple(area, "hours_show", "GET", by("/events/areas/", "area_id", "/hours"), { prepare: areaOfClub, response: hoursList });
+simple(area, "hours_set", "PUT", by("/events/areas/", "area_id", "/hours"), {
+  prepare: areaOfClub,
+  body: (i) => ({ hours: Array.isArray(i.hours) ? i.hours : [] }),
+  response: hoursList,
+});
 
 const assignment = "cai.event.10.assignment_list_add_remove_clear" as const;
 simple(assignment, "list", "GET", by("/events/areas/", "area_id", "/assignments"));
@@ -456,6 +479,17 @@ const sponsor = "cai.event.18.sponsor_and_sponsor_program_workflows" as const;
 simple(sponsor, "link_list", "GET", by("/events/", "event_id", "/sponsor-links"));
 simple(sponsor, "link_add", "POST", by("/events/", "event_id", "/sponsor-links"), { body: nested("link", (input) => ({ club_id: string(input, "club_id") })) });
 simple(sponsor, "link_delete", "DELETE", by("/events/sponsor-links/", "link_id"), { deleted_id: "link_id" });
+/**
+ * link_update names the link: the event of the call must belong to the selected club, and the link
+ * to that event. Otherwise a planner of two clubs could change a link of the other club.
+ */
+async function sponsorLinkOfEvent(input: JsonObject, client: ComvenioApiClient, context: RequestContext): Promise<JsonObject> {
+  await eventOfClub(input, client, context);
+  const rows = await client.request<JsonValue>({ method: "GET", service: "event", path: `/events/${encodeURIComponent(string(input, "event_id"))}/sponsor-links`, context });
+  if (Array.isArray(rows) && rows.map(asObject).some((row) => sameId(row.id, input.link_id))) return input;
+  throw refusal(context, "NOT_FOUND", "sponsor_link_not_in_event", "Diese Sponsor-Verknüpfung gehört nicht zu diesem Event.");
+}
+simple(sponsor, "link_update", "PATCH", by("/events/sponsor-links/", "link_id"), { prepare: sponsorLinkOfEvent, body: nested("changes") });
 simple(sponsor, "tier_list", "GET", by("/events/", "event_id", "/sponsor-tier-mappings"));
 simple(sponsor, "tier_add", "POST", by("/events/", "event_id", "/sponsor-tier-mappings"), { body: nested("mapping") });
 simple(sponsor, "tier_update", "PATCH", by("/events/sponsor-tier-mappings/", "mapping_id"), { body: nested("changes") });
@@ -1477,6 +1511,39 @@ simple(feed, "moderation", "GET", by("/event-feed/", "event_id", "/moderation"),
 });
 simple(feed, "approve", "POST", by("/event-feed/posts/", "post_id", "/approve"), { service: "message", prepare: feedPostOfEvent, response: (value) => feedModerationView(value) });
 simple(feed, "reject", "POST", by("/event-feed/posts/", "post_id", "/reject"), { service: "message", prepare: feedPostOfEvent, response: (value) => feedModerationView(value) });
+
+// Public anchor sources of the festival page (homepage-datenanker v1.3 § 1): the public routes the
+// page reads. The services read no token there, so the answer is what a guest sees.
+const anchor = "cai.event.38.public_anchor_sources" as const;
+const anchorRead = (operation: string, service: RouteSpec["service"], path: PathBuilder, query?: QueryBuilder, response?: (value: JsonValue) => JsonValue) =>
+  simple(anchor, operation, "GET", path, {
+    service, prepare: (input, client, context) => eventOfClub(input, client, context, false), ...(query ? { query } : {}),
+    response: response ?? ((value): JsonValue => Array.isArray(value) ? { quelle: operation, items: value } : { quelle: operation, item: value }),
+  });
+/** The moments as the page gets them, plus every field the service sent beyond the allowed five. */
+function momentsAnswer(value: JsonValue): JsonValue {
+  const rows = Array.isArray(value) ? value.map(asObject) : [];
+  const allowed = new Set<string>(MOMENT_FIELDS);
+  const unexpected = [...new Set(rows.flatMap((row) => Object.keys(row).filter((field) => !allowed.has(field))))].sort();
+  return { quelle: "moments", items: rows, unexpected_fields: unexpected };
+}
+const queryOf = (input: JsonObject, names: Record<string, string>): Record<string, string> =>
+  Object.fromEntries(Object.entries(names).flatMap(([field, name]) => {
+    const value = input[field];
+    return typeof value === "string" || typeof value === "number" || typeof value === "boolean" ? [[name, String(value)]] : [];
+  }));
+const publicEvent = (suffix = "") => (input: JsonObject) => `/public/events/${encodeURIComponent(string(input, "event_id"))}${suffix}`;
+const publicArea = (suffix = "") => (input: JsonObject) => `${publicEvent("/areas/")(input)}${encodeURIComponent(string(input, "area_id"))}${suffix}`;
+anchorRead("areas", "event", publicEvent("/areas"), (i): Record<string, string[]> => (Array.isArray(i.kategorie) ? { area_category: i.kategorie.map(String) } : {}));
+anchorRead("area", "event", publicArea());
+anchorRead("area_hours", "event", publicArea("/hours"));
+anchorRead("program", "event", publicEvent("/program-items"), (i) => queryOf(i, { area_id: "area_id", day_event_id: "day_event_id" }));
+anchorRead("sponsor_links", "event", publicEvent("/sponsor-links"), (i) => queryOf(i, { area_id: "area_id" }));
+anchorRead("festival_days", "event", publicEvent("/children"));
+anchorRead("festival", "event", publicEvent("/festival"));
+anchorRead("news", "content", publicEvent("/news"), (i) => queryOf(i, { limit: "limit", angepinnt_nur: "pinned_only" }));
+anchorRead("news_article", "content", (i) => `${publicEvent("/news/")(i)}${encodeURIComponent(string(i, "news_id"))}`);
+anchorRead("moments", "message", (i) => `/public/event-feed/${encodeURIComponent(string(i, "event_id"))}/anker`, (i) => queryOf(i, { limit: "limit", nur_bilder: "nur_bilder", day_event_id: "day_event_id" }), momentsAnswer);
 
 export function hasK8OperationHandler(actionId: K8ActionId, operation: string): boolean {
   return specs.has(key(actionId, operation));

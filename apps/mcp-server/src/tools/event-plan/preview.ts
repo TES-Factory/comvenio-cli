@@ -504,6 +504,16 @@ export async function buildEventPreview(
   if (rights) {
     safeSummary = `Das Festprofil wird ersetzt. Öffentlich nicht gezeigt werden ${String(rights.greetings_without_text_rights)} Grußworte (ohne Grundlage oder bestätigte Textrechte) und ${String(rights.photos_without_rights)} Fotos (ohne Einwilligung oder bestätigte Fotorechte).`;
   }
+  // The chronicle shows publicly on the festival page (homepage-datenanker v1.3 § 1.10): the rule on
+  // persons is part of what the planner confirms.
+  const chronik = operation.operation === "profile_set" ? record(input.profile ?? null).chronik : undefined;
+  if (Array.isArray(chronik)) {
+    effects.push({ type: "chronicle", entries: chronik.length });
+    const sentence = chronik.length === 0
+      ? "Die Chronik wird geleert."
+      : `Die Chronik (${chronik.length} Einträge) erscheint öffentlich auf der Festseite. Sie ist für Ereignisse gedacht: keine Namen, Fotos oder sonstigen Angaben zu Personen ohne deren Einwilligung.`;
+    safeSummary = safeSummary ? `${safeSummary} ${sentence}` : `Das Festprofil wird ersetzt. ${sentence}`;
+  }
   if (operation.external_effect === "third_party") effects.push({ type: "third_party_effect", operation: operation.operation });
   return {
     subject: current.subject,
