@@ -1296,7 +1296,8 @@ function highestRisk(operations: DomainOperation[]): ActionRisk {
  * event-service and web-page with contract event-seite-geruest v1 on the environment (§ 9.5).
  * An entry leaves this list with the PROD release, which Tom decides.
  */
-export const DEVELOPMENT_RELEASED_ACTION_IDS: ReadonlySet<string> = new Set(["cai.event.35.page_scaffold"]);
+// cai.plan.14.model: the 3D site plan, accepted for DEV only (contract event-lageplan-3d v1).
+export const DEVELOPMENT_RELEASED_ACTION_IDS: ReadonlySet<string> = new Set(["cai.event.35.page_scaffold", "cai.plan.14.model"]);
 export const DEVELOPMENT_ONLY_ACTION_IDS: ReadonlySet<string> = new Set([
   "cai.persona.01.create", "cai.persona.02.list", "cai.persona.03.delete", "cai.persona.04.found_club",
   ...DEVELOPMENT_RELEASED_ACTION_IDS,

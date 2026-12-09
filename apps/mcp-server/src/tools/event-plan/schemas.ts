@@ -1000,6 +1000,71 @@ const scaffoldOutput = z.union([confirmationPreviewOut, scaffoldReadOut, scaffol
 const ownGroupOutput = z.union([confirmationPreviewOut, ownGroupsOut]);
 const tableOutput = z.union([confirmationPreviewOut, suggestionOut, confirmOut, releaseOut]);
 
+// 3D model of a site plan (contract event-lageplan-3d v1 § 2): the limits of the event-service,
+// checked before the call so a wrong body never leaves the connector. The service checks the
+// files themselves (§ 3) and answers plan_3d_invalid: <part>.
+const PLAN_3D_SYMBOLS = ["zelt", "glas", "bar", "wurst", "besteck", "watte", "dosen", "wc", "info"] as const;
+const plan3dText = z.string().trim().min(1).refine((value) => [...value].length <= 160, "Höchstens 160 Zeichen.");
+const finite = z.number().finite().min(-100_000).max(100_000);
+const imagePercent = z.number().finite().min(0).max(100);
+const cameraView = z.object({
+  target: z.tuple([finite, finite]),
+  distance: z.number().finite().positive().max(5_000),
+  azimuth: z.number().finite().min(-360).max(360),
+  elevation: z.number().finite().min(-90).max(90),
+}).strict();
+const plan3dGroup = z.object({ id: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,31}$/u), name: plan3dText, color, filter: z.boolean().optional() }).strict();
+const plan3dPoint = z.object({
+  area_id: uuid,
+  group: z.string().max(32).nullable().optional(),
+  symbol: z.enum(PLAN_3D_SYMBOLS).nullable().optional(),
+  position: z.tuple([finite, finite, finite]),
+  image: z.tuple([imagePercent, imagePercent]).nullable().optional(),
+  view: cameraView.nullable().optional(),
+  provisional: z.boolean().optional(),
+}).strict();
+const plan3dCredit = z.object({
+  text: plan3dText,
+  url: z.string().trim().max(300).regex(/^https:\/\/[^\s"<>\\`]+$/u, "Nur https-Adressen.").nullable().optional(),
+}).strict();
+const plan3dModel = z.object({
+  file_id: uuid,
+  night_image_file_id: uuid.nullable().optional(),
+  image_alt: plan3dText,
+  note: plan3dText.nullable().optional(),
+  credits: z.array(plan3dCredit).min(1).max(5),
+  rights_confirmed: z.literal(true, { message: "Die Rechte an Modell, Bildern und Logos müssen vorliegen und bestätigt werden (rights_confirmed: true)." }),
+  start_night: z.boolean().optional(),
+  view: z.object({ wide: cameraView.nullable().optional(), tall: cameraView.nullable().optional() }).strict().nullable().optional(),
+  lights: z.array(z.tuple([finite, finite, finite, z.number().finite().min(0).max(100_000)])).max(8).optional(),
+  groups: z.array(plan3dGroup).max(6).optional(),
+  points: z.array(plan3dPoint).min(1).max(40),
+}).strict()
+  .refine((value) => unique(value.points, (point) => point.area_id), { message: "Je Bereich höchstens ein Punkt.", path: ["points"] })
+  .refine((value) => unique(value.groups ?? [], (group) => group.id), { message: "Jede Gruppen-ID nur einmal.", path: ["groups"] })
+  .refine((value) => value.points.every((point) => !point.group || (value.groups ?? []).some((group) => group.id === point.group)), { message: "Ein Punkt nennt eine Gruppe, die es nicht gibt.", path: ["points"] });
+const cameraViewOut = z.object({ target: z.array(z.number()).max(2), distance: z.number(), azimuth: z.number(), elevation: z.number() });
+const plan3dModelOut = z.object({
+  model: z.object({
+    file_id: uuid, night_image_file_id: uuid.nullable(), image_file_id: uuid.nullable(),
+    image_alt: z.string().max(200), note: z.string().max(200).nullable(),
+    credits: z.array(z.object({ text: z.string().max(200), url: z.string().max(300).nullable() })).max(5),
+    rights_confirmed: z.boolean(), rights_confirmed_at: z.string().max(40).nullable(), start_night: z.boolean(),
+    view: z.object({ wide: cameraViewOut.nullable(), tall: cameraViewOut.nullable() }).nullable(),
+    lights: z.array(z.array(z.number()).max(4)).max(8),
+    groups: z.array(z.object({ id: z.string().max(32), name: z.string().max(200), color: z.string().max(7), filter: z.boolean() })).max(6),
+    points: z.array(z.object({
+      area_id: uuid, group: z.string().max(32).nullable(), symbol: z.string().max(20).nullable(),
+      position: z.array(z.number()).max(3), image: z.array(z.number()).max(2).nullable(), view: cameraViewOut.nullable(), provisional: z.boolean(),
+    })).max(40),
+    size_bytes: z.number().int().min(0), sha256: z.string().max(64),
+  }),
+  // The day image of the plan was swapped or removed: the page shows no 3D until set again (§ 2).
+  stale: z.boolean(),
+});
+const plan3dRemovedOut = z.object({ deleted: z.literal(true), id: uuid });
+const plan3dOutput = z.union([confirmationPreviewOut, plan3dModelOut, plan3dRemovedOut]);
+
 export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContract>> = Object.freeze({
   "cai.event.01.list": contract(plain({ range: localRange, view: z.string().max(80).optional(), complexity: z.enum(["simple", "multi_day"]).optional(), limit: z.number().int().min(1).max(200).default(50), cursor: z.string().max(500).optional() })),
   "cai.event.02.show": contract(plain({ event_id: uuid })),
@@ -1134,4 +1199,9 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
   "cai.plan.11.export": contract(plain({ event_id: uuid, plan_id: uuid.optional(), format: z.enum(["png", "pdf", "both"]).default("png"), hide_zone_ids: z.array(uuid).max(500).default([]), hide_marker_ids: z.array(uuid).max(500).default([]), hide_tables: z.boolean().default(false), hide_labels: z.boolean().default(false) })),
   "cai.plan.12.illustrate": contract(plain({ event_id: uuid, plan_id: uuid.optional(), style: z.string().max(2_000).optional(), output_format: z.enum(["png", "pdf"]).default("png") })),
   "cai.plan.13.compose": contract(plain({ event_id: uuid, plan_id: uuid, illustration_file_id: uuid, draw_lines: z.boolean().default(true), output_format: z.enum(["png", "pdf"]).default("png") })),
+  "cai.plan.14.model": contract(union([
+    branch("show", { plan_id: uuid }),
+    branch("set", { plan_id: uuid, model: plan3dModel }, true),
+    branch("remove", { plan_id: uuid }, true),
+  ]), plan3dOutput),
 });
