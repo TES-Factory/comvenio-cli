@@ -51,6 +51,8 @@ Die Pakete und Integrationen sind die gemeinsamen Bausteine von comvenio-CLI und
 
 **OAuth-Grundwerte.** Ein Autorisierungszustand gilt 600 Sekunden, ein Access-Token 900 Sekunden, ein Grant verfällt nach 30 Tagen Inaktivität; ein Grant ist aktiv, solange er nicht widerrufen und nicht abgelaufen ist. <!-- q: code:packages/auth/src/oauth/lifecycle.ts#pkceChallenge; code:packages/auth/src/oauth/grant.ts#isGrantActive; comvenio-ai-connector-03 -->
 
+**Challenge je Audience.** Eine `401` nennt in `WWW-Authenticate` die Metadaten genau der Ressource, die angefragt wurde: am MCP-Kanal `<MCP_PUBLIC_ORIGIN>/.well-known/oauth-protected-resource`, am CLI-Kanal (Ressource `<MCP_PUBLIC_ORIGIN>/cli`) `<MCP_PUBLIC_ORIGIN>/.well-known/oauth-protected-resource/cli` (Pfadform nach RFC 9728). Origin und Ressourcenpfad bleiben getrennt: Der Origin kommt aus `MCP_PUBLIC_ORIGIN`, der Pfad nur in die Metadaten-Adresse; eine Ressource außerhalb des Origins wird abgelehnt. <!-- q: code:packages/auth/src/oauth/metadata.ts#protectedResourceMetadataUrl; code:packages/auth/src/oauth/wire.ts#createBearerChallenge; code:apps/mcp-server/src/public/auth-challenge.ts#createAuthChallenge; comvenio-ai-connector C.3 -->
+
 **CIMD-Auflösung.** Ein Client-Metadokument wird nur für gepinnte Client-IDs geholt, mit DNS-Prüfung gegen verbotene IP-Bereiche, einer Zeitgrenze von drei Sekunden und Fingerabdruck; vor dem Release müssen Pins für OpenAI und Anthropic gesetzt sein. <!-- q: code:packages/auth/src/oauth/cimd-resolver.ts#isForbiddenCimdIpAddress; code:packages/auth/src/oauth/cimd-resolver.ts#validateClientId; code:packages/auth/src/oauth/cimd-resolver.ts#assertCimdReleaseReady; comvenio-ai-connector-21 -->
 
 **Rechte-Version.** Die Version eines Rechte-Schnappschusses ist der base64url-kodierte SHA-256 der kanonischen Rechteliste; eine geänderte Version lädt den Schnappschuss neu, ein fehlender Vereinskontext verweigert. <!-- q: code:packages/auth/src/capabilities/version.ts#computeCapabilityVersion; code:packages/auth/src/capabilities/version.ts#createCapabilitySnapshot; code:packages/auth/src/capabilities/cache.ts#requirePrivateContext; comvenio-ai-connector-04 -->
@@ -226,6 +228,7 @@ Genutzt von: cli, mcp-server
 | createAuthorizationServerMetadata | packages/auth/src/oauth/metadata.ts |
 | createProtectedResourceMetadata | packages/auth/src/oauth/metadata.ts |
 | oauthEndpoints | packages/auth/src/oauth/metadata.ts |
+| protectedResourceMetadataUrl | packages/auth/src/oauth/metadata.ts |
 | tokenHash | packages/auth/src/oauth/revocation.ts |
 | validateIntrospectionResult | packages/auth/src/oauth/revocation.ts |
 | sortedUnique | packages/auth/src/oauth/scope-set.ts |
