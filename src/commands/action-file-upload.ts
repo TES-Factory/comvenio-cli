@@ -131,6 +131,7 @@ export const UPLOAD_EXTENSIONS: Readonly<Record<ConnectorUploadMime, readonly st
   "audio/aac": ["aac"],
   "font/ttf": ["ttf"],
   "font/woff2": ["woff2"],
+  "model/gltf-binary": ["glb"],
 };
 
 /** Extension (lower case, without dot) -> MIME type; the first table entry wins. */

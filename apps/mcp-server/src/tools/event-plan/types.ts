@@ -55,6 +55,7 @@ export const K8_PLAN_ACTION_IDS = [
   "cai.plan.11.export",
   "cai.plan.12.illustrate",
   "cai.plan.13.compose",
+  "cai.plan.14.model",
 ] as const;
 
 export const K8_ACTION_IDS = [...K8_EVENT_ACTION_IDS, ...K8_PLAN_ACTION_IDS] as const;

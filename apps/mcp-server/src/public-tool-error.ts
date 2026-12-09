@@ -72,6 +72,10 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "design_check_unavailable",
   // 404 of show, mode and delete; shown only for cai.event.35 (REVIEWED_NOT_FOUND).
   "scaffold_not_found",
+  // event-service app/routes/event_map_model.py (event-lageplan-3d v1 § 3): the model is larger
+  // than 6 MiB, or the file check could not reach the content-service (nothing written).
+  "plan_3d_too_large",
+  "file_check_unavailable",
 ]);
 
 /**
@@ -105,6 +109,12 @@ const COLON_DETAIL_FORMS: ReadonlyMap<string, { texts: ReadonlySet<string>; tabs
   // rule or field name of the request, never its value.
   ["venue_invalid", {
     texts: new Set(["coordinate_pair", "geocode_with_coordinate", "address_incomplete", "read_only", "unknown_field", "venue_geocode", "venue_street", "venue_postal_code", "venue_city", "venue_country", "venue_lat", "venue_lng"]),
+    tabs: false,
+  }],
+  // The checks of a 3D site plan model (event-lageplan-3d v1 § 3): "plan_3d_invalid: <part>" with
+  // a fixed part word, answered after manage_events on the plan; it names the caller's own body.
+  ["plan_3d_invalid", {
+    texts: new Set(["model", "image", "file", "points", "text", "plan"]),
     tabs: false,
   }],
   ["scaffold_invalid", {
@@ -753,7 +763,7 @@ function publicDetail(detail: string): string | null {
 }
 
 /** Reasons whose fixed sentence says nothing was written: only with the client's mark. */
-const MARKED_REASONS: ReadonlySet<string> = new Set(["recording_clock_behind", "switch_evidence_unavailable", "scaffold_writes_disabled", "design_check_unavailable"]);
+const MARKED_REASONS: ReadonlySet<string> = new Set(["recording_clock_behind", "switch_evidence_unavailable", "scaffold_writes_disabled", "design_check_unavailable", "file_check_unavailable"]);
 
 /**
  * The customer-facing tool error: public code, cause and next command from

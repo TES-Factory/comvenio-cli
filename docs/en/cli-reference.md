@@ -213,6 +213,7 @@ comvenio action call cai.verify.01.url \
 - `cai.plan.11.export` — export (change with confirmation) · Scopes: `files.export`, `event.read`
 - `cai.plan.12.illustrate` — illustrate (change with confirmation) · Scopes: `files.export`, `event.read`
 - `cai.plan.13.compose` — compose (change with confirmation) · Scopes: `files.write`, `event.write`
+- `cai.plan.14.model` — show, set, remove (read, change with confirmation) · Scopes: `event.read`, `event.write`
 <!-- /gen:docs -->
 
 ## Errors

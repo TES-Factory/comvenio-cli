@@ -195,6 +195,30 @@ comvenio action call cai.plan.10.detail --input '{"zone_id":"<zone-id>","detail_
 comvenio action call cai.plan.11.export --input '{"event_id":"<event-id>","format":"pdf","hide_zone_ids":[],"hide_marker_ids":[],"hide_tables":false,"hide_labels":false}'   # kritisch
 ```
 
+### 3D-Lageplan
+
+Ein Hauptplan mit Bild (kein Detailplan, Hintergrund und Koordinaten `image`) kann zusätzlich ein 3D-Modell zeigen: Die öffentliche Eventseite lädt es erst nach einem Tippen des Besuchers, das Bild bleibt der Plan für alle anderen. Die Action ist zurzeit nur auf DEV freigegeben und braucht `manage_events` für das Event, auch zum Lesen.
+
+1. Modell und Bilder hochladen, jeweils **öffentlich** in den Kontext des Events: `comvenio action call cai.data.06.upload --file ./lageplan.glb --input '{"context_type":"event","context_id":"<event-id>","visibility":"public"}' --json`. Das Modell ist binäres glTF 2.0 (`.glb`, höchstens 6 MiB), ohne Animationen, Skelette, Erweiterungen und externe Verweise, Texturen nur als PNG oder JPEG im Modell, höchstens 4096 Pixel je Seite und zusammen mit Tag- und Nachtbild höchstens 32 Megapixel. Das Tagbild muss das Bild des Plans sein; ein Nachtbild (PNG, JPEG oder WebP) ist freiwillig.
+2. Modell setzen (kritisch, erst Vorschau, dann `comvenio action confirm`), am besten als Datei: `comvenio action call cai.plan.14.model --input @modell.json` mit
+   ```json
+   {"operation":"set","plan_id":"<plan-id>","model":{
+     "file_id":"<glb-file-id>","night_image_file_id":"<nachtbild-file-id>",
+     "image_alt":"Festplatz von oben: Festzelt, Bar und Parkplatz",
+     "credits":[{"text":"Modell: FF Beispiel"},{"text":"Anzeige: Brauerei Muster","url":"https://example.org"}],
+     "rights_confirmed":true,
+     "groups":[{"id":"essen","name":"Essen & Trinken","color":"#c0392b"}],
+     "points":[{"area_id":"<bereich-id>","group":"essen","symbol":"bar","position":[12.5,0,-4],"image":[42,61]}]}}
+   ```
+   Jeder Punkt gehört zu genau einem Bereich des Events (`area_id`, höchstens 40 Punkte, je Bereich einer); `position` sind die Koordinaten im Modell, `image` die Lage auf dem Bild in Prozent (Ersatz ohne 3D). Freiwillig: `group`, `symbol` (`zelt`, `glas`, `bar`, `wurst`, `besteck`, `watte`, `dosen`, `wc`, `info`), `view` (Kamera mit `target`, `distance`, `azimuth`, `elevation`), `provisional`; im Modell außerdem `note`, `start_night`, `view` (`wide`, `tall`), `lights` (höchstens 8 als `[x,y,z,stärke]`) und bis zu 6 Gruppen.
+3. Lesen: `--input '{"operation":"show","plan_id":"<plan-id>"}'`. `stale: true` heißt, das Bild des Plans wurde getauscht oder entfernt: Die Seite zeigt kein 3D, bis das Modell neu gesetzt ist. Entfernen (kritisch): `"operation":"remove"`; die Seite zeigt wieder nur das Bild.
+
+**Regeln.**
+- **Öffentliche Dateien:** Modell und Bilder kann jeder abrufen. Beschriftet oder klar erkennbar sein dürfen nur öffentliche Bereiche; keine Namen, Hausnummern, Kennzeichen oder erkennbaren Personen. Öffentlich erscheinen nur Punkte öffentlicher Bereiche; ein interner Bereich bleibt auf der Seite unsichtbar, auch wenn er einen Punkt hat.
+- **Rechte:** Mit `rights_confirmed: true` bestätigst du, dass die Rechte an Modell, Bildern und Logos vorliegen. Comvenio speichert, wer wann bestätigt hat, und prüft die Rechte nicht. Bezahlte Logos heißen in `credits` „Anzeige“. Mindestens eine Nennung ist Pflicht.
+- **Beanstandete Datei:** `remove` nimmt das Modell nur von der Seite; die Dateien bleiben öffentlich in der Vereinsablage, bis du sie mit `cai.data.07.delete` löschst oder mit `cai.data.10.visibility` auf nicht öffentlich stellst.
+- **Ablehnungen** nennen den Teil: `plan_3d_invalid: model` (Modell verletzt eine Regel), `image` (Bild oder Pixelsumme), `file` (Datei fehlt, gehört nicht dem Verein oder ist nicht öffentlich), `points` (Punkte, Gruppen, Ansichten), `text` (Texte, Nennungen, Rechtebestätigung), `plan` (Detailplan oder Plan ohne Bild); `plan_3d_too_large` (über 6 MiB).
+
 ## Beispiele
 
 Event-Objekt beim Anlegen (`event`-Feld von `cai.event.03.create`):
@@ -973,6 +997,7 @@ Zweck: Wer arbeitet wann und wo — und wo ist noch Platz für mich?
 - `cai.plan.11.export` — export (ändern mit Bestätigung) · Scopes: `files.export`, `event.read`
 - `cai.plan.12.illustrate` — illustrate (ändern mit Bestätigung) · Scopes: `files.export`, `event.read`
 - `cai.plan.13.compose` — compose (ändern mit Bestätigung) · Scopes: `files.write`, `event.write`
+- `cai.plan.14.model` — show, set, remove (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 <!-- /gen:docs -->
 
 ## Fehler

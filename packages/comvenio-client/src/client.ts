@@ -371,6 +371,15 @@ function upstreamError(
   if (status === 413 && service === "event" && body.code === "scaffold_too_large") {
     return { code: "VALIDATION_FAILED", retryable: false, detail: "scaffold_too_large" };
   }
+  // 3D site plan (event-lageplan-3d v1 § 3): the file check runs before anything is stored, so
+  // an unreachable content-service is a refusal with nothing written, and a model over 6 MiB
+  // will not pass unchanged.
+  if (status === 503 && service === "event" && body.code === "file_check_unavailable") {
+    return { code: "CONFLICT", retryable: false, detail: body.code, nothing_written: true };
+  }
+  if (status === 413 && service === "event" && body.code === "plan_3d_too_large") {
+    return { code: "VALIDATION_FAILED", retryable: false, detail: "plan_3d_too_large" };
+  }
   return errorForStatus(status);
 }
 

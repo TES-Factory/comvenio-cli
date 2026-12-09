@@ -250,6 +250,14 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
   "cai.plan.10.detail": action({ action_id: "cai.plan.10.detail", domain: "plan", source_action: "detail", operations: [write("create", "POST", "/events/map-zones/{zone_id}/detail-plan")] }),
   "cai.plan.11.export": action({ action_id: "cai.plan.11.export", domain: "plan", source_action: "export", operations: [op({ name: "export", scopes: ["files.export", "event.read"], permissions: policy(["view_events"]), risk: "critical_write", job: true, routes: [route("GET", "event", "/events/{event_id}/map-plans", "preflight")] })] }),
   "cai.plan.12.illustrate": action({ action_id: "cai.plan.12.illustrate", domain: "plan", source_action: "illustrate", operations: [op({ name: "illustrate", scopes: ["files.export", "event.read"], permissions: policy(["view_events"]), risk: "critical_write", job: true, effect: "third_party", routes: [route("GET", "event", "/events/{event_id}/map-plans", "preflight")] })] }),
+  // 3D model of a main plan (contract event-lageplan-3d v1 § 2, § 6). The service answers the
+  // model only with manage_events, also on show. set and remove change the public event page.
+  // Released on DEV only: DEVELOPMENT_RELEASED_ACTION_IDS in domain-runtime.ts.
+  "cai.plan.14.model": action({ action_id: "cai.plan.14.model", domain: "plan", source_action: "model show|set|remove", operations: [
+    op({ name: "show", permissions: policy(["manage_events"]), routes: [route("GET", "event", "/events/map-plans/{plan_id}/model")] }),
+    op({ name: "set", risk: "critical_write", effect: "comvenio_public", routes: [route("PUT", "event", "/events/map-plans/{plan_id}/model")] }),
+    op({ name: "remove", risk: "critical_write", effect: "comvenio_public", routes: [route("DELETE", "event", "/events/map-plans/{plan_id}/model")] }),
+  ] }),
   "cai.plan.13.compose": action({ action_id: "cai.plan.13.compose", domain: "plan", source_action: "compose", operations: [op({ name: "compose", scopes: ["files.write", "event.write"], permissions: policy(["manage_events"]), risk: "critical_write", job: true, routes: [route("GET", "event", "/events/map-plans/{plan_id}/map", "preflight")] })] }),
 });
 
