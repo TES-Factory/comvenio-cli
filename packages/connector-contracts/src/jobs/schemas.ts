@@ -51,6 +51,10 @@ export const CLUB_FONT_JOB_RESULT_SCHEMA = z.object({
   family: z.string().trim().min(1).max(64),
   format: z.enum(["woff2", "ttf"]),
   size_bytes: z.number().int().positive().max(2_097_152),
+  // event-seite-geruest v4 § 5, E10: a file with its cut joined the family font_id.
+  file_id: uuid.optional(),
+  weight: z.number().int().min(100).max(900).optional(),
+  style: z.enum(["normal", "italic"]).optional(),
 }).strict();
 
 /** Header image of the own public profile (task a9cc471d); at most 10 MB. */

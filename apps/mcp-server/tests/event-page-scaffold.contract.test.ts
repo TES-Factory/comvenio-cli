@@ -244,7 +244,7 @@ describe("handlers", () => {
     const put = requests.at(-1);
     expect(put.if_match).toBe(`"${row}:4"`);
     expect(put.create_only).toBeUndefined();
-    expect(put.body).toEqual({ mode: "scaffold", html: HTML, css: "", slots: SLOTS, rules_version: 2 });
+    expect(put.body).toEqual({ mode: "scaffold", html: HTML, css: "", slots: SLOTS, rules_version: 3 });
     expect(result.scaffold.mode).toBe("scaffold");
   });
 
@@ -342,7 +342,7 @@ describe("handlers", () => {
       { operation: "preview", event_id: event, html: HTML, slots: SLOTS, ttl_hours: 2 },
       { ...ownEvent, [`POST ${SCAFFOLD}/preview`]: { preview_id: previewId, token: TOKEN, expires_at: "2026-12-08T12:00:00Z", url } },
     );
-    expect(requests.at(-1).body).toEqual({ html: HTML, css: "", slots: SLOTS, ttl_hours: 2, rules_version: 2 });
+    expect(requests.at(-1).body).toEqual({ html: HTML, css: "", slots: SLOTS, ttl_hours: 2, rules_version: 3 });
     expect(result).not.toHaveProperty("token");
     // The three v2 fields go along when named.
     const header = { html: '<header><nav data-slot="nav"><a data-nav-link="verein"></a><span data-bewegung-schalter></span></nav></header>', slots: { nav: { kind: "nav", config: {} } } };
