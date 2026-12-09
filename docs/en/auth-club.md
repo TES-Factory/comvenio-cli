@@ -262,6 +262,61 @@ comvenio action confirm \
   --idempotency-key <key>
 ```
 
+### Org chart: maintaining positions
+
+The positions of the club (such as chair, treasurer, secretary) are the basis
+of the org chart on the club homepage. Every member may read them; creating,
+changing and deleting needs the right to manage the club's areas.
+
+```bash
+comvenio action call cai.club.32.position_list --input '{}' --json
+comvenio action call cai.club.33.position_create   --input '{"position":{"name":"Treasurer","description":"Keeps the club accounts","max_count":1,"order_index":2}}'   --json
+comvenio action call cai.club.34.position_update   --input '{"position_id":"<position-id>","changes":{"order_index":1}}'   --json
+```
+
+A position can belong to an organ (`group_id`) and a department
+(`department_id`); both must belong to your own club. `max_count` limits how
+many people hold the position. The club's default position can be neither
+changed nor deleted. Deleting is critical and runs through preview and
+confirmation:
+
+```bash
+comvenio action call cai.club.35.position_delete   --input '{"position_id":"<position-id>"}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token>   --idempotency-key <key> --json
+```
+
+### Messenger: channels and messages
+
+Read the club's channels in the messenger, create a new channel, read the
+messages of a channel and write a message. Direct messages between two people
+do not appear here. Which channels you see and where you may write is decided,
+as in the app, by your rights in the club and in the channel.
+
+```bash
+comvenio action call cai.club.36.channel_list --input '{}' --json
+comvenio action call cai.club.38.message_list   --input '{"channel_id":"<channel-id>","limit":20}' --json
+```
+
+A page holds at most 100 messages, newest first; use `cursor` from the answer
+and `direction` (`before` or `after`) to page on. Each message says with `own`
+whether you wrote it; who wrote the others is shown in the app. Mentions of
+people appear as `@Erwähnung`. Direct messages and personal chats can be
+neither read nor written here; nothing is sent in channels where you may only
+read.
+
+Creating a channel and sending a message are critical, because other members
+see them and may be notified:
+
+```bash
+comvenio action call cai.club.37.channel_create   --input '{"channel":{"name":"Festival committee","description":"Summer festival planning","channel_type":"group","visibility":"member"}}'   --json
+comvenio action call cai.club.39.message_post   --input '{"channel_id":"<channel-id>","content":"Hello everyone, meeting on Friday at 7 pm."}'   --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token>   --idempotency-key <key> --json
+```
+
+`channel_type` is `group` (everyone writes) or `announcement`; `visibility` is
+`public`, `member` (default), `department` (then with `department_id`) or
+`private`.
+
 ### Setting the club design
 
 `cai.club.05.design` merges the design settings in `design_settings`: fields
@@ -493,6 +548,14 @@ comvenio action call cai.profile.01.show --json
 - `cai.club.29.friendship_request` — friendship-request (change with confirmation) · Scopes: `club.write`
 - `cai.club.30.friendship_respond` — friendship-respond (change with confirmation) · Scopes: `club.write`
 - `cai.club.31.friendship_end` — friendship-end (change with confirmation) · Scopes: `club.write`
+- `cai.club.32.position_list` — position-list (read) · Scopes: `club.read`
+- `cai.club.33.position_create` — position-create (change) · Scopes: `admin.write`
+- `cai.club.34.position_update` — position-update (change) · Scopes: `admin.write`
+- `cai.club.35.position_delete` — position-delete (change with confirmation) · Scopes: `admin.write`
+- `cai.club.36.channel_list` — channel-list (read) · Scopes: `club.read`
+- `cai.club.37.channel_create` — channel-create (change with confirmation) · Scopes: `club.write`
+- `cai.club.38.message_list` — message-list (read) · Scopes: `club.read`
+- `cai.club.39.message_post` — message-post (change with confirmation) · Scopes: `club.write`
 
 **feedback**
 
