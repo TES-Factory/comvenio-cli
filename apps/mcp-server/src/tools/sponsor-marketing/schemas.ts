@@ -22,6 +22,11 @@ const cents = z.number().int().min(0).max(1_000_000_000);
 const currency = z.string().regex(/^[A-Z]{3}$/u).default("EUR");
 const billing = z.enum(["year", "month", "one_time"]);
 const remoteAsset = z.object({ source_file_id: uuid, filename: z.string().trim().min(1).max(255).refine((value) => !/(?:[A-Za-z]:\\|file:\/\/|\/home\/|\/Users\/)/u.test(value), "Lokale Dateipfade sind nicht erlaubt."), content_type: z.string().regex(/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/iu), expected_size: z.number().int().min(1).max(52_428_800) }).strict();
+// One line of plain text shown with the sponsor on the festival page (marketing-service
+// AdvertiserCreate/-Update public_description, homepage-datenanker v1.3 § 1.5); blank clears it.
+const publicDescription = z.string().trim().max(120)
+  .refine((value) => !/[<>\n\r\t]/u.test(value), "Eine Zeile reiner Text, ohne spitze Klammern.")
+  .nullable().optional().describe("Kurzbeschreibung für die öffentliche Festseite, höchstens 120 Zeichen, eine Zeile.");
 const sponsorFields = {
   company_name: short,
   contact_email: z.string().email().max(320),
@@ -30,10 +35,12 @@ const sponsorFields = {
   address: z.string().max(1_000).nullable().optional(),
   website_url: httpsUrl.nullable().optional(),
   organization_type: z.string().max(100).nullable().optional(),
+  public_description: publicDescription,
 } as const;
 const sponsorChanges = nonEmpty({
   company_name: short.optional(), contact_email: z.string().email().max(320).optional(), contact_person: z.string().max(200).nullable().optional(),
   contact_phone: z.string().max(80).nullable().optional(), address: z.string().max(1_000).nullable().optional(), website_url: httpsUrl.nullable().optional(), organization_type: z.string().max(100).nullable().optional(),
+  public_description: publicDescription,
 });
 const productFields = {
   name: short, description: z.string().max(5_000).nullable().optional(), conditions: long.nullable().optional(),

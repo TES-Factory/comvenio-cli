@@ -150,7 +150,7 @@ describe("input: the version of show, one slot schema (§ 5, § 8)", () => {
     const bad = [
       { x: { kind: "news", config: {} } }, // a homepage kind
       { x: { kind: "data", config: {} } }, // a data anchor needs its source
-      { x: { kind: "data", config: { source: "news" } } }, // a homepage source
+      { x: { kind: "data", config: { source: "gallery" } } }, // a homepage source (news is an event source since v1.3)
       { x: { kind: "data", config: { source: "program" }, style: "karte" } },
       { x: { kind: "data", config: { source: "program", limit: { max: 3 } } } }, // only plain values
       { x: { kind: "event.programm", config: { title: "x", limit: 3 } } },

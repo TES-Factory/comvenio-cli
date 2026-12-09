@@ -53,6 +53,8 @@ Logos are public by default so event and club pages can show them. Product contr
 
 A global ad marketplace or platform-wide billing are deliberately not part of local sponsoring. Managing sponsors, products, contract versions, assignments and responsible members is fully reachable through the actions described here.
 
+`public_description` is the short description the public festival page shows with the sponsor: at most 120 characters, one line of plain text without angle brackets; `null` or blank removes it.
+
 ## Examples
 
 ```bash
@@ -70,6 +72,7 @@ comvenio action call cai.sponsor.01.list --input '{"limit":50}'
 comvenio action call cai.sponsor.02.show --input '{"sponsor_id":"<sponsor-id>"}'
 comvenio action call cai.sponsor.04.update --input '{"operation":"update","sponsor_id":"<sponsor-id>","changes":{"contact_person":"<contact-person>"}}'
 comvenio action call cai.sponsor.06.logo --input '{"sponsor_id":"<sponsor-id>","logo_file_id":"<file-id>"}'
+comvenio action call cai.sponsor.04.update --input '{"operation":"update","sponsor_id":"<sponsor-id>","changes":{"public_description":"Brauerei aus der Region"}}'
 comvenio action call cai.sponsor.05.delete --input '{"sponsor_id":"<sponsor-id>"}'
 ```
 
