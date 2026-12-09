@@ -364,3 +364,22 @@ describe("cai.event.37: image of a moment", () => {
     expect(schema.safeParse({ ...input, expected_size: 10 * 1024 * 1024 + 1 }).success).toBe(false);
   });
 });
+
+describe("cai.event.35: data anchors of homepage-datenanker v1.3 in the skeleton", () => {
+  const SCAFFOLD = "cai.event.35.page_scaffold" as const;
+  const slotsWith = (config: Record<string, unknown>) => ({ operation: "preview", event_id: event, html: '<div data-slot="a"></div>', css: "", slots: { a: { kind: "data", config } } });
+  test("every new source of the event register is a valid data slot", () => {
+    const sources: Array<[string, Record<string, unknown>]> = [
+      ["area", { area_id: area }], ["area_zeiten", { area_id: area, limit: 7 }], ["area_programm", { area_id: area, day_event_id: day }],
+      ["area_partner", { area_id: area, limit: 2 }], ["news", { limit: 3, angepinnt_nur: false }], ["news_artikel", {}],
+      ["festtage", { limit: 7 }], ["momente", { limit: 12, nur_bilder: true, day_event_id: day }], ["chronik", { limit: 10 }],
+      ["program", { day_event_id: day, area_id: area, limit: 1 }],
+    ];
+    for (const [source, filters] of sources) {
+      expect(parse(SCAFFOLD, slotsWith({ source, ...filters })).success).toBe(true);
+    }
+  });
+  test("a source outside the register is refused before the call", () => {
+    expect(parse(SCAFFOLD, slotsWith({ source: "gaeste" })).success).toBe(false);
+  });
+});
