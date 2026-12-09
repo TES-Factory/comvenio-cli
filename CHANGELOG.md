@@ -22,6 +22,13 @@ Die Einträge folgen
 
 ### Fixed
 
+- `cai.menu.12.allergen_review confirm` sagt bei veralteter Fassung (HTTP 412)
+  jetzt klar, was zu tun ist: Grund `allergen_review_stale` mit dem Satz, dass
+  sich seit der Prüfung eine Rezeptur oder Zutat geändert hat und der Artikel
+  mit `review` neu geladen, erneut geprüft und mit der neuen `version` bestätigt
+  werden muss. Fehlt die Fassung beim Dienst (HTTP 428), lautet der Grund
+  `allergen_review_version_missing`. Bisher stand dort nur der allgemeine
+  `CONFLICT`- bzw. `VALIDATION_FAILED`-Text ohne Grund.
 - Öffentliche News (`cai.news.01.list`, `cai.news.02.show` im Modus
   `public`, öffentliche Abteilungsnews) geben keinen Autorennamen mehr aus.
   Bisher stand dort der volle Name der Person, die den Beitrag verfasst hat,
