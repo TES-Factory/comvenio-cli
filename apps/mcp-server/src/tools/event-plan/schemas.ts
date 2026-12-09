@@ -995,6 +995,8 @@ const sectionConfig = z.object({ title: maxChars(80).optional() }).strict();
 export const EVENT_DATA_SOURCES = [
   "event", "program", "areas", "contacts", "sponsors", "festival_head", "greetings", "festival_roles",
   "guest_clubs", "parade", "parade_groups", "travel", "faq", "registration",
+  // homepage-datenanker v1.3 § 1 (web-page register.json, club-service datenanker_register.json).
+  "area", "area_zeiten", "area_programm", "area_partner", "news", "news_artikel", "festtage", "momente", "chronik",
 ] as const;
 const dataFilterValue = z.union([z.string().max(80), z.number().int(), z.boolean(), z.array(z.string().max(80)).max(50)]);
 const dataConfig = z.object({ source: z.enum(EVENT_DATA_SOURCES) }).catchall(dataFilterValue)
