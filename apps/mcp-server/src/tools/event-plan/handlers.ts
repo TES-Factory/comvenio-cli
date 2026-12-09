@@ -607,7 +607,25 @@ simple(instance, "clone_next", "POST", by("/event-series/", "series_id", "/mater
 
 const child = "cai.event.27.child_list_create_invitation_summary" as const;
 simple(child, "list", "GET", by("/events/", "event_id", "/children"));
-simple(child, "create", "POST", by("/events/", "event_id", "/children"), { body: nested("child", (i) => ({ club_id: i.club_id! })) });
+// The event-service takes EventCreate for a festival day, where department_id is required, but the
+// action and its documentation leave it out: without it the day takes the festival's department,
+// read in the same club check that runs anyway (found 2026-12-09 on DEV, a 422 before).
+simple(child, "create", "POST", by("/events/", "event_id", "/children"), {
+  prepare: async (input, client, context) => {
+    const festival = await readForClubCheck(`/events/${encodeURIComponent(string(input, "event_id"))}`, client, context);
+    if (festival && !sameId(festival.club_id, input.club_id)) {
+      throw refusal(context, "VALIDATION_FAILED", "event_not_in_club", "Das Event gehört nicht zum gewählten Verein.");
+    }
+    const day = object(input, "child");
+    if (typeof day.department_id === "string") return input;
+    const department = festival ? optionalString(festival, "department_id") : undefined;
+    if (!department) {
+      throw refusal(context, "VALIDATION_FAILED", "child_department_missing", "Das Fest hat keine Abteilung: bitte child.department_id angeben.");
+    }
+    return { ...input, child: { ...day, department_id: department } };
+  },
+  body: nested("child", (i) => ({ club_id: i.club_id! })),
+});
 simple(child, "invitation_summary", "GET", by("/events/", "event_id", "/child-invitation-summary"));
 
 const menu = "cai.event.28.menu_list_assign_unassign" as const;
