@@ -10,6 +10,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
 import { insufficientScopeToolResult } from "./oauth-tool-challenge.ts";
 import { FINANCE_DETAIL_CODES } from "./finance-detail-codes.ts";
+import { SLOT_PART_WORDS } from "./tools/event-plan/scaffold-count.ts";
 
 /**
  * Service codes whose reason may reach the customer, each reviewed for what it
@@ -78,6 +79,9 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "scaffold_phases_disabled",
   "phase_scaffolds_exist",
   "scaffold_phases_unknown",
+  // event-seite-geruest v4 § 12 "Alte CLI": the stored skeleton or the written one holds forms of
+  // a newer v4 stage than the rules_version the writer sent (409). A fixed word of the own event.
+  "scaffold_neuere_formen",
   // event-service app/routes/event_map_model.py (event-lageplan-3d v1 § 3): the model is larger
   // than 6 MiB, or the file check could not reach the content-service (nothing written).
   "plan_3d_too_large",
@@ -110,6 +114,21 @@ export const HEADER_REASONS: readonly string[] = [
 ].map((word) => `kopf_${word}`);
 
 /**
+ * club-service geruest_v4_vokabular (event-seite-geruest v4 § 1.1, § 1.2): "scaffold_invalid:
+ * vokabular_<regel>" for the behaviour vocabulary data-cv-*, in the order of precedence of the
+ * check, plus vokabular_veraendert (the cleaning changed a valid attribute). v4 § 7: a data
+ * anchor of the source event without data-field in a newly written skeleton (data_ohne_feld).
+ * Fixed words only, never a name or value of the skeleton.
+ */
+export const VOCABULARY_REASONS: readonly string[] = [
+  "vokabular_attribut", "vokabular_element", "vokabular_name", "vokabular_wert", "vokabular_datenanker",
+  "vokabular_kombination", "vokabular_kontext", "vokabular_dialog_inhalt", "vokabular_doppelt", "vokabular_anzahl",
+  "vokabular_ziel", "vokabular_veraendert", "data_ohne_feld",
+];
+/** event-service geruest_zaehlregel (v4 § 7): "scaffold_too_large: <part>" once the service counts per part. */
+export const SLOT_PART_REASONS: readonly string[] = SLOT_PART_WORDS;
+
+/**
  * A phase row that fails the check when the page is switched on again names its phase after the
  * fixed reason: "<reason>; phase: <PHASE>" (event-seite-geruest v3 § 2). Fixed words only.
  */
@@ -117,7 +136,7 @@ const withPhases = (reasons: readonly string[]): string[] =>
   reasons.flatMap((reason) => ["PRE_EVENT", "LIVE", "POST_EVENT"].map((phase) => `${reason}; phase: ${phase}`));
 const SCAFFOLD_PHASE_REASONS: readonly string[] = withPhases([
   "html", "format", "slot_name", "slot_kind", "slot_config", "slot_style", "link_scheme", "image_source", "R1", "R2", "R3", "R5",
-  "font", "svg_href", "svg_url", ...DATA_ANCHOR_REASONS, ...HEADER_REASONS,
+  "font", "svg_href", "svg_url", ...DATA_ANCHOR_REASONS, ...HEADER_REASONS, ...VOCABULARY_REASONS,
 ]);
 const CSS_PHASE_REASONS: readonly string[] = withPhases([
   "syntax", "at_rule", "pattern", "z_index", "size", "keyframes_name", "motion_duration", "motion_value", "motion_important", ...MOTION_REASONS,
@@ -180,7 +199,14 @@ const COLON_DETAIL_FORMS: ReadonlyMap<string, { texts: ReadonlySet<string>; tabs
       // switched on names its phase after the fixed reason ("<reason>; phase: <PHASE>").
       "phase_mode",
       ...SCAFFOLD_PHASE_REASONS,
+      // v4 § 1.2 and § 7: the behaviour vocabulary and data anchors without a field.
+      ...VOCABULARY_REASONS,
     ]),
+    tabs: false,
+  }],
+  // v4 § 7: the part over its limit once the service counts per part; the bare code stays as before.
+  ["scaffold_too_large", {
+    texts: new Set(SLOT_PART_REASONS),
     tabs: false,
   }],
 ]);

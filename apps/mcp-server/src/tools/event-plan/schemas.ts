@@ -2,6 +2,7 @@ import { ASYNC_JOB_HANDLE_SCHEMA } from "@comvenio/connector-contracts";
 import { z } from "zod";
 
 import { isIanaTimeZone } from "./calendar.ts";
+import { SCAFFOLD_LIMITS, slotPrecheck } from "./scaffold-count.ts";
 import type { K8ActionId, K8ActionSchemaContract } from "./types.ts";
 
 const uuid = z.string().uuid();
@@ -1014,7 +1015,10 @@ export const EVENT_SECTION_KINDS = [
   "event.fest-grussworte", "event.fest-rollen", "event.festzug", "event.gastvereine",
   "event.fest-anreise", "event.fest-faq",
 ] as const;
-const SCAFFOLD_MAX_SLOTS = 60;
+// v4 § 7: 60 in the main skeleton, more in views, dialogs and templates, 200 in all. Every key
+// counts at least once, so more than 200 keys are refused in every stage of the service; the
+// count per part is slotPrecheck's (scaffold-count.ts), in the superRefine of the action.
+const SCAFFOLD_MAX_SLOTS = SCAFFOLD_LIMITS.sum;
 /** The answer names the first warnings and their total: a stored skeleton never fails at the output (codex round finding 10). */
 export const SCAFFOLD_MAX_WARNINGS = 200;
 const utf8Bytes = (value: string) => new TextEncoder().encode(value).length;
@@ -1067,6 +1071,10 @@ const slotList = z.array(namedSlot)
   .max(SCAFFOLD_MAX_SLOTS, `Höchstens ${SCAFFOLD_MAX_SLOTS} Slots.`)
   .refine((items) => unique(items, (item) => String(item.name)), "Jeder Slot-Name darf nur einmal vorkommen.");
 const scaffoldSlots = z.union([slotMap, slotList]);
+/** The slots in either form as the object the service stores (only the keys and kinds matter for the count). */
+const slotKeys = (value: unknown): Record<string, unknown> => Array.isArray(value)
+  ? Object.fromEntries(value.map((item: Record<string, unknown>) => [String(item.name), item]))
+  : (value ?? {}) as Record<string, unknown>;
 // Own header, fonts and endless motion (event-seite-geruest v2 § 0-§ 2, § 5). Left out of set, a
 // field keeps its stored value; null or "" empties it. Which families exist, the markup of the
 // header and the motion rules the club-service judges.
@@ -1501,6 +1509,13 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     // v2 § 11.5: without preview_id every preview of the event.
     branch("preview_revoke", { event_id: uuid, preview_id: uuid.optional().describe("Die eine Vorschau aus preview; ohne dieses Feld werden alle Vorschauen des Events widerrufen.") }),
   ]).superRefine((value, ctx) => {
+    if (value.operation === "set" || value.operation === "preview") {
+      // v4 § 7: refused here only what the service refuses in every stage (scaffold-count.ts).
+      const content = value as { html: string; slots?: unknown; header?: { slots: unknown } | null };
+      const header = content.header === null || content.header === undefined ? null : { slots: slotKeys(content.header.slots) };
+      const refusal = slotPrecheck({ html: content.html, slots: slotKeys(content.slots), header });
+      if (refusal !== null) ctx.addIssue({ code: "custom", path: [refusal.word === "slots_kopf" ? "header" : "slots"], message: refusal.message });
+    }
     if (value.operation !== "set") return;
     // v3 § 2: a phase row needs mode scaffold; only the general row switches the page.
     if (value.phase !== undefined && value.mode !== "scaffold") {
