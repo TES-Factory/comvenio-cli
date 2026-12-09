@@ -86,6 +86,15 @@ A missing permission is reported as `403`.
 4. Design can also be set directly on creation: `cai.menu.09.apply` accepts `design_config` inside the `menu` object; the plain `cai.menu.01.create` has no design field — use `menu style` afterward for that.
 5. The CSS content itself is only checked against the unsafe patterns listed above, not otherwise validated — you are responsible for valid, effective CSS.
 
+### Deposit and allergen review (menu in the tent)
+
+Contract `event-lageplan-3d` v2 § 4.4. The allergen review is released on DEV only.
+
+1. **Deposit:** `cai.menu.04.add_item` and `cai.menu.05.update_item` take `"deposit":1.00` (euros, next to `selling_price`; `null` removes it) and a separate `deposit` per variant in `price_options`. The card shows it next to the respective price; without it no deposit appears.
+2. **Read the review:** `comvenio action call cai.menu.12.allergen_review --input '{"operation":"review","menu_item_id":"<item-id>"}'` shows recipes, ingredients with quantity and unit, allergens, colorants and the reviewed `version`.
+3. **Confirm** (critical, then publicly "checked"): `--input '{"operation":"confirm","menu_item_id":"<item-id>","expected_version":"<version from review>"}'`. If a recipe changed meanwhile, the service refuses (412): review again. Any later change to recipe, ingredient or link makes the item "unchecked" again; an item without a recipe cannot be confirmed.
+4. The service derives the age level (`age_group`) from the recipes; without a recipe it reads "unchecked". "Sold out today" applies per event card: see [Events](veranstaltungen.md), seating plan.
+
 ## Examples
 
 Creating an ingredient:
@@ -297,6 +306,7 @@ The units are `gr`, `pc` and `portion` — not `g`, `piece` or `serving`.
 - `cai.menu.09.apply` — apply (change with confirmation) · Scopes: `supply.write`
 - `cai.menu.10.export` — export (change) · Scopes: `supply.read`, `files.export`
 - `cai.menu.11.item_recipes` — list, add, remove (read, change, change with confirmation) · Scopes: `supply.read`, `supply.write`
+- `cai.menu.12.allergen_review` — review, confirm (read, change with confirmation) · Scopes: `supply.read`, `supply.write`
 - Fields and values: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"menu"}'` (the sign-in sets `club_id` — never in `--input`)
 <!-- /gen:docs -->
 

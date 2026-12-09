@@ -28,6 +28,8 @@ export const K11_MENU_ACTION_IDS = [
   "cai.menu.01.create", "cai.menu.02.list", "cai.menu.03.show", "cai.menu.04.add_item", "cai.menu.05.update_item",
   "cai.menu.06.delete_item", "cai.menu.07.delete", "cai.menu.08.style", "cai.menu.09.apply", "cai.menu.10.export",
   "cai.menu.11.item_recipes",
+  // Allergen review of a menu item (event-lageplan-3d v2 § 4.4), DEV only.
+  "cai.menu.12.allergen_review",
 ] as const;
 export const K11_ACTION_IDS = [
   ...K11_RECIPE_ACTION_IDS, ...K11_INGREDIENT_ACTION_IDS, ...K11_INGREDIENT_CATEGORY_ACTION_IDS,

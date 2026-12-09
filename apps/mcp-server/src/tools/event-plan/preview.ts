@@ -462,12 +462,34 @@ export async function buildEventPreview(
     // (codex CLI catering v3, finding 6).
     safeSummary = `${count} Tische werden frei, alle oder keine: Die Belegung durch Parteien ohne Tischbedarf (Absage, Storno, gelöscht oder kein Bedarf) wird aufgehoben. Hat sich der Vorschlag inzwischen geändert, lehnt der Dienst ab: neu vorschlagen lassen.`;
   }
-  if (definition.action_id === "cai.event.34.table_suggest_confirm" && Array.isArray(input.assignments)) {
-    const assignments = input.assignments.map(record);
+  if (definition.action_id === "cai.event.34.table_suggest_confirm" && operation.operation === "confirm") {
+    const assignments = (Array.isArray(input.assignments) ? input.assignments : []).map(record);
     const tableCount = assignments.reduce((sum, item) => sum + (Array.isArray(item.table_ids) ? item.table_ids.length : 0), 0);
+    // catering v4 § 3: tables vacated (moving a party) and freed (parties that need none) in the same confirmation.
+    const vacated = Array.isArray(input.vacate_table_ids) ? input.vacate_table_ids.length : 0;
+    const released = Array.isArray(input.release_table_ids) ? input.release_table_ids.length : 0;
     effects.push({ type: "tables_assigned", tables: tableCount, parties: assignments.length });
-    affectedCount = tableCount;
-    safeSummary = `${tableCount} Tische werden ${assignments.length} Parteien zugewiesen, alle oder keine. Auf dem öffentlichen Sitzplan erscheinen Gastvereine nur mit ihrer Freigabe, eigene Gruppen nur mit public_on_map, sonst „reserviert“.`;
+    if (vacated > 0) effects.push({ type: "tables_vacated", tables: vacated });
+    if (released > 0) effects.push({ type: "tables_released", tables: released });
+    affectedCount = tableCount + vacated + released;
+    const extra = [
+      vacated > 0 ? `${vacated} bisherige Tische werden geräumt (Umsetzen derselben Partei)` : "",
+      released > 0 ? `${released} Tische abgesagter Parteien werden frei` : "",
+    ].filter(Boolean).join("; ");
+    safeSummary = `${tableCount} Tische werden ${assignments.length} Parteien zugewiesen${extra ? `; ${extra}` : ""}, alles oder nichts. Angeheftete Tische lehnt der Dienst ab. Auf dem öffentlichen Sitzplan erscheinen Gastvereine nur mit ihrer Freigabe, eigene Gruppen nur mit public_on_map, sonst „reserviert“.`;
+  }
+  // catering v4 § 4.1: unlocking opens the accepted layout for changes again.
+  if (definition.action_id === "cai.plan.15.layout" && operation.operation === "unlock") {
+    effects.push({ type: "layout_unlocked", reason: typeof input.reason === "string" ? input.reason : "" });
+    safeSummary = "Die Aufstellung wird entsperrt: Lage, Maße, Maßstab und freizuhaltende Flächen lassen sich wieder ändern. Das Sperren war ihre Abnahme; nach den Änderungen bitte erneut sperren. Der Grund wird mit Zeit und Person protokolliert. Maßgeblich bleibt der genehmigte Bestuhlungs- und Rettungswegeplan.";
+  }
+  // lageplan-3d v2 § 4.4: "heute aus" shows on the festival page and in the tent.
+  if (definition.action_id === "cai.event.28.menu_list_assign_unassign" && operation.operation === "sold_out") {
+    const items = Array.isArray(input.sold_out_item_ids) ? input.sold_out_item_ids.length : 0;
+    effects.push({ type: "sold_out_items", items });
+    safeSummary = items === 0
+      ? "Auf dieser Karte ist danach nichts mehr „heute aus“."
+      : `${items} Artikel stehen auf dieser Karte öffentlich als „heute aus“ (durchgestrichen); die Liste ersetzt die bisherige.`;
   }
   if (definition.action_id === "cai.event.33.own_group_get_set" && Array.isArray(input.groups)) {
     const publicGroups = input.groups.map(record).filter((item) => item.public_on_map === true).length;

@@ -240,6 +240,18 @@ A main plan with an image (not a detail plan, background and coordinates `image`
 - **Disputed file:** `remove` only takes the model off the page; the files stay public in the club storage until you delete them with `cai.data.07.delete` or make them non-public with `cai.data.10.visibility`.
 - **Refusals** name the part: `plan_3d_invalid: model` (the model breaks a rule), `image` (image or pixel sum), `file` (file missing, not the club's or not public), `points` (points, groups, views), `text` (texts, credits, rights confirmation), `plan` (detail plan or plan without image); `plan_3d_too_large` (over 6 MiB).
 
+### Seating plan in the festival tent (DEV only)
+
+Contracts `event-festival-guest-clubs` v4, `event-festival-catering` v4 and `event-lageplan-3d` v2. The new actions `cai.plan.15.layout` and `cai.menu.12.allergen_review` are released on DEV only; the new fields of existing actions take effect once the services on the environment know them.
+
+1. **Locality and flag slot of a guest club** (planner, in `changes` of `cai.event.29… "operation":"update"`): `"locality":"Altenstetten"` (town or district only, no street, no names of persons; `""` clears) and `"flag_slot":4` (slot 1 to 40 at the flag wall, `0` clears; only with a flag delegation and an acceptance). The guest club changes its locality via `respond` (`response.locality`), not the flag slot. Neither field is public. `mine` also shows the guest club its tables (`my_tables`).
+2. **Honour places in front:** `"seat_front":true` per group in `cai.event.33… "operation":"set"`.
+3. **Suggestion with rules:** `--input '{"operation":"suggest","event_id":"<day-id>","plan_id":"<plan-id>","rules":["patron_front","honor_front","bands_stage","flags_front","same_locality"],"release_inactive":true}'`. Without `rules` the service computes as before; `[]` is the rule mode without rules. The answer names `tier` and `split` per party, `rules_ignored` (e.g. `no_stage_marker`, `no_scale`) and under `release` the tables of cancelled parties that would become free (never those of a club that has not answered).
+4. **Confirm, move, free** (critical, all or nothing): `confirm` with the same `rules` and `release_inactive` as the suggestion, plus `"release_table_ids":[…]` (from `release`) and `"vacate_table_ids":[…]` (a party's previous tables on this plan when it gets new ones in the same confirmation). `assignments` may then be empty. Pinned tables are refused (409).
+5. **Layout:** `comvenio action call cai.plan.15.layout --input '{"operation":"show","plan_id":"<plan-id>"}'` shows the lock, the keep-clear areas and the pinned tables. `"operation":"lock"` locks the layout (its acceptance); `"operation":"unlock"` (critical) needs a `"reason"` (at most 200 characters, no personal data). `"operation":"pin"` with `table_id` and `pinned` pins a table (also on a locked plan); `"operation":"keep_clear"` with `zone_id` and `keep_clear` marks aisles and emergency exits (409 on a locked plan). The lock does not replace the approved seating and escape route plan.
+6. **Inner model of the tent:** `cai.plan.14.model` also takes detail plans (scale required, `points` optional, no tables in the model). `show` lists the recognised nodes under `special_names` (`eingang`, `buehne`, `fahnenwand_<n>`, `schaenke`, `ausgabe` …). `"operation":"public_map"` shows the plan as visitors see it: `tent_area_id` (the tent's public area) and the tables in the public form ("reserved" without names).
+7. **Menu in the tent:** "sold out today" per event card (critical, public): `cai.event.28… --input '{"operation":"sold_out","event_id":"<event-id>","event_menu_id":"<card-id>","sold_out_item_ids":["<item-id>"]}'` (the list replaces the previous one, `[]` clears). What visitors see: `cai.event.38… "operation":"menus"` with `age_group`, `deposit`, `allergens_confirmed` and `sold_out` per item. Deposit and allergen review: see [Menus](speisekarten.md).
+
 ## Examples
 
 Event object on create (the `event` field of `cai.event.03.create`):
@@ -998,7 +1010,7 @@ Purpose: Wer arbeitet wann und wo — und wo ist noch Platz für mich?
 - `cai.event.25.external_sync_workflows` — list, add, show, update, delete, matches, run, stats, provider_run (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.event.26.instance_previous_next_compare_clone_next` — previous, next, compare, clone_next (read, change) · Scopes: `event.read`, `event.write`
 - `cai.event.27.child_list_create_invitation_summary` — list, create, invitation_summary (read, change) · Scopes: `event.read`, `event.write`
-- `cai.event.28.menu_list_assign_unassign` — list, assign, unassign (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
+- `cai.event.28.menu_list_assign_unassign` — list, assign, unassign, sold_out (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.event.29.guest_club_list_invite_resend_update_cancel_respond` — list, invite, resend, update, cancel, respond, mine, withdraw (read, change with confirmation, change) · Scopes: `event.read`, `event.write`
 - `cai.event.30.parade_get_set_export` — get, set, export (read, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.event.31.festival_kinds_profile_template_apply` — kinds, profile, profile_set, template_apply (read, change with confirmation) · Scopes: `event.read`, `event.write`
@@ -1008,7 +1020,7 @@ Purpose: Wer arbeitet wann und wo — und wo ist noch Platz für mich?
 - `cai.event.35.page_scaffold` — show, set, mode, delete, preview, preview_revoke (read, change with confirmation, change) · Scopes: `event.read`, `event.write`
 - `cai.event.36.feed_list_post_moderation_approve_reject` — list, post, moderation, approve, reject (read, change with confirmation, change) · Scopes: `event.read`, `event.write`
 - `cai.event.37.feed_image_upload` — upload (change) · Scopes: `event.write`, `files.import`, `files.write`
-- `cai.event.38.public_anchor_sources` — areas, area, area_hours, program, sponsor_links, festival_days, festival, news, news_article, moments (read) · Scopes: `event.read`
+- `cai.event.38.public_anchor_sources` — areas, area, area_hours, program, sponsor_links, festival_days, festival, news, news_article, moments, menus (read) · Scopes: `event.read`
 - Fields and values: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"event"}'` (the sign-in sets `club_id` — never in `--input`)
 
 **plan**
@@ -1026,7 +1038,8 @@ Purpose: Wer arbeitet wann und wo — und wo ist noch Platz für mich?
 - `cai.plan.11.export` — export (change with confirmation) · Scopes: `files.export`, `event.read`
 - `cai.plan.12.illustrate` — illustrate (change with confirmation) · Scopes: `files.export`, `event.read`
 - `cai.plan.13.compose` — compose (change with confirmation) · Scopes: `files.write`, `event.write`
-- `cai.plan.14.model` — show, set, remove (read, change with confirmation) · Scopes: `event.read`, `event.write`
+- `cai.plan.14.model` — show, set, remove, public_map (read, change with confirmation) · Scopes: `event.read`, `event.write`
+- `cai.plan.15.layout` — show, lock, unlock, pin, keep_clear (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 <!-- /gen:docs -->
 
 ## Errors

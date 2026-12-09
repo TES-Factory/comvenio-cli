@@ -209,6 +209,35 @@ add("cai.menu.11.item_recipes", "remove", async (input, context, client) => {
   return { removed: true, menu_item_id: itemId, recipe_id: recipeId };
 });
 
+// Allergen review (lageplan-3d v2 § 4.4): the club is in the path, the service answers 404 for an
+// item of another club. Confirm sends only the version the caller reviewed, as If-Match (428
+// without it, 412 when the recipes changed meanwhile: review again).
+const reviewPath = (input: JsonObject, suffix: string) => `/menu/club/${string(input, "club_id")}/menu-items/${string(input, "menu_item_id")}/${suffix}`;
+const reviewView = (value: JsonValue): JsonValue => {
+  const row = record(value);
+  const list = (entry: JsonValue | undefined): JsonObject[] => Array.isArray(entry) ? entry.map(record) : [];
+  const allergen = (entry: JsonObject) => pick(entry, ["type", "name", "symbol"]);
+  const colorant = (entry: JsonObject) => pick(entry, ["type", "name", "e_number"]);
+  return {
+    ...pick(row, ["menu_item_id", "name", "version", "allergens_confirmed", "has_recipe"]),
+    recipes: list(row.recipes).map((recipe) => ({
+      recipe_id: recipe.recipe_id ?? null, name: recipe.name ?? "", role: recipe.role ?? "",
+      ingredients: list(recipe.ingredients).map((ingredient) => ({
+        ingredient_id: ingredient.ingredient_id ?? null, name: ingredient.name ?? null, quantity: ingredient.quantity ?? 0, unit: ingredient.unit ?? "",
+        allergens: list(ingredient.allergens).map(allergen), colorants: list(ingredient.colorants).map(colorant),
+      })),
+    })),
+    allergens: list(row.allergens).map(allergen),
+    colorants: list(row.colorants).map(colorant),
+  };
+};
+add("cai.menu.12.allergen_review", "review", async (input, context, client) =>
+  reviewView(await client.request<JsonValue>({ method: "GET", service: "supply", path: reviewPath(input, "allergen-review"), context })));
+add("cai.menu.12.allergen_review", "confirm", async (input, context, client) => {
+  const version = string(input, "expected_version").replace(/^"|"$/gu, "");
+  return reviewView(await client.request<JsonValue>({ method: "POST", service: "supply", path: reviewPath(input, "confirm-allergens"), context, if_match: `"${version}"` }));
+});
+
 export function hasK11OperationHandler(actionId: K11ActionId, operation: string): boolean { return handlers.has(key(actionId, operation)); }
 export async function executeK11Operation(actionId: K11ActionId, operation: string, inputValue: JsonValue, context: RequestContext, client: ComvenioApiClient): Promise<JsonValue> {
   const handler = handlers.get(key(actionId, operation)); if (!handler) throw new Error(`${actionId}:${operation}: Der typisierte Handler fehlt.`); return handler(record(inputValue), context, client);

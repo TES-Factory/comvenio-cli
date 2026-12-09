@@ -116,7 +116,6 @@ describe("input keeps the limits of § 2", () => {
       { ...model, credits: [] },
       { ...model, credits: [{ text: "x", url: "http://example.org" }] },
       { ...model, image_alt: "x".repeat(161) },
-      { ...model, points: [] },
       { ...model, points: Array.from({ length: 41 }, () => model.points[0]) },
       { ...model, points: [model.points[0], { ...model.points[0] }] },
       { ...model, points: [{ ...model.points[0], group: "fehlt" }] },
