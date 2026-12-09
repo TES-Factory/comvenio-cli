@@ -6,6 +6,7 @@ import { privateCalendarEvent, privateCalendarEvents, redactEventPlanValue } fro
 import { rangeQuery, type LocalDateRange } from "./calendar.ts";
 import { HELD_REASONS, MEAL_OPTION_READ_FIELDS, MEAL_READ_FIELDS, MOMENT_FIELDS, SCAFFOLD_MAX_WARNINGS, SCAFFOLD_PHASES, UNRESOLVED_REASONS } from "./schemas.ts";
 import { EVENT_CLUB_PREFLIGHT, K8_ACTION_DEFINITIONS } from "./definitions.ts";
+import { SCAFFOLD_WRITER_STAGE } from "./scaffold-count.ts";
 import type { K8ActionId } from "./types.ts";
 
 type JsonObject = { [key: string]: JsonValue };
@@ -1284,11 +1285,19 @@ function scaffoldExtras(i: JsonObject): JsonObject {
     ...(typeof i.motion_css === "string" ? { motion_css: i.motion_css } : {}),
   };
 }
+/**
+ * The body of set and preview. rules_version is the highest v4 stage whose forms this CLI knows
+ * (event-seite-geruest v4 § 12 "Alte CLI"): a stored skeleton with forms of a newer stage is then
+ * refused with 409 scaffold_neuere_formen instead of being overwritten unnoticed. It is always
+ * the CLI's own constant, never the rules_version of an answer (the club-service's rule number
+ * of a stored row); the input schema does not take the field.
+ */
 const scaffoldBody = (i: JsonObject): JsonObject => ({
   html: string(i, "html"),
   css: typeof i.css === "string" ? i.css : "",
   slots: slotObject(i.slots),
   ...scaffoldExtras(i),
+  rules_version: SCAFFOLD_WRITER_STAGE,
 });
 const expectedEtag = (i: JsonObject) => {
   const etag = optionalString(i, "expected_etag");

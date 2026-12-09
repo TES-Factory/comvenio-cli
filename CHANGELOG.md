@@ -30,6 +30,15 @@ Die Einträge folgen
 
 ### Added
 
+- Freie Eventseite (`cai.event.35.page_scaffold`): Ansichten mit eigener
+  Adresse `#/name`, Anzeige-Dialoge, „Bild groß“, die Vorlage `bereich` und
+  erweiterter Richtext. Die Grenzen zählen je Teil (Hauptgerüst 60, Ansicht
+  20, Dialog 10, Vorlage 20, zusammen 200, Kopf 20); die CLI lehnt vorab nur
+  ab, was in jedem Fall zu viel ist. `set` und `preview` senden mit, welche
+  Gestaltungsformen die CLI kennt, damit eine ältere CLI neuere Formen nicht
+  unbemerkt überschreibt (`scaffold_neuere_formen`). Neue Fehlergründe:
+  `scaffold_too_large: slots_*`, `scaffold_invalid: vokabular_*` und
+  `data_ohne_feld`.
 - `cai.club.05.design` nimmt in `custom_template_config` den Gerüst-Modus
   `scaffold` und das Flex-Vokabular aus dem Design-Schema an (`look_recipe_id`,
   `hero`, `sections`, `decor`, `type`, `density`, `cornerStyle`, `accentUsage`,
