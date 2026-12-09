@@ -249,7 +249,8 @@ Wichtigste Enums (autoritativ via `comvenio schema`):
   `--member-id` (Member-ID, **nicht** user_id).
 - **menu / recipe:** `comvenio schema menu --json` → `design_config`-Felder (MenuDesignOptions).
   `unit_type` (UnitType, verifiziert): `gr\|kg\|ml\|l\|pc\|portion\|tsp\|tbsp\|cup\|pinch` (NICHT
-  `g`/`piece`/`serving`). `type_of_recipe` (food\|drink), `age_group` (none\|teen\|adult). **Allergene
+  `g`/`piece`/`serving`); speichern lassen sich davon nur `gr\|kg\|ml\|l\|pc\|portion`, die Actions
+  weisen `tsp`, `tbsp`, `cup` und `pinch` mit Grund ab (Prise, Löffel → `gr` oder `ml`). `type_of_recipe` (food\|drink), `age_group` (none\|teen\|adult). **Allergene
   sind transitiv** (Recipe → Ingredient → Allergen), nie direkt am Rezept — korrekte Allergene bekommst
   du, indem die Zutaten-Namen die globalen Vorlagen treffen. Details: `docs/speisekarten.md`.
 - **template:** `comvenio template dish\|ingredient --search "..."` durchsucht die globalen Vorlagen

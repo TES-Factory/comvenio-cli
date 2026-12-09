@@ -48,7 +48,8 @@ Objekt besitzt optional einen Raum, aber kein direktes Gebäude.
 ### Gebäude verwalten
 
 1. Gebäude auflisten oder ein einzelnes ansehen — unkritisch.
-2. Gebäude mit Abteilung, Name, Beschreibung und Adresse anlegen oder ändern — unkritisch.
+2. Gebäude mit Abteilung, Name, Beschreibung und Adresse anlegen oder ändern — unkritisch. Die Adresse ist
+   Pflicht und lässt sich beim Ändern nicht leeren.
 3. Gebäude löschen — kritisch, verlangt `force: true`.
 
 ```bash

@@ -550,6 +550,16 @@ export function k7SafeSummary(actionId: string, input: JsonValue): string | unde
   if (actionId === "cai.club.31.friendship_end") {
     return `Beendet die Vereinsfreundschaft ${String(input.friendship_id)}; danach können sich die Vereine nicht mehr gegenseitig zu Festen einladen, außer sie sind in derselben Gemeinschaft.`;
   }
+  // Org chart and messenger (contract cli-organigramm-messenger v1 §§ 1, 2).
+  if (actionId === "cai.club.35.position_delete") {
+    return `Löscht die Position ${String(input.position_id)} aus dem Organigramm des Vereins; sie erscheint dort nicht mehr.`;
+  }
+  if (actionId === "cai.club.37.channel_create" && input.channel !== null && typeof input.channel === "object" && !Array.isArray(input.channel)) {
+    return `Legt im Messenger des Vereins den Kanal „${String(input.channel.name)}“ an.`;
+  }
+  if (actionId === "cai.club.39.message_post") {
+    return `Sendet eine Nachricht in den Kanal ${String(input.channel_id)}; wer den Kanal liest, sieht sie und wird je nach Einstellung benachrichtigt.`;
+  }
   if (actionId !== "cai.persona.04.found_club") return undefined;
   const person = [input.first_name, input.last_name ?? "Testperson"].filter((part) => typeof part === "string").join(" ");
   const club = typeof input.club_name === "string" ? input.club_name : "";

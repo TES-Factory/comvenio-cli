@@ -9,7 +9,12 @@ const money = z.number().finite().min(0).max(100_000_000);
 const quantity = z.number().finite().gt(0).max(100_000_000);
 // Day of a purchase, YYYY-MM-DD (contract einkauf-kaufdatum v1); the supply-service refuses a future day.
 const purchaseDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u);
-const unit = z.enum(["gr", "kg", "ml", "l", "pc", "portion", "tsp", "tbsp", "cup", "pinch"]);
+// Units the supply-service can store. tsp, tbsp, cup and pinch exist in its Python enum, but the
+// database type unittype was created before them and never extended (models/core.py: native
+// Enum(UnitType)), so a write with them ended in a server error and OUTCOME_UNKNOWN (demo-data
+// gap 5). Refused here with a clear reason until the service adds the values to the type.
+const STORABLE_UNITS = ["gr", "kg", "ml", "l", "pc", "portion"] as const;
+const unit = z.enum(STORABLE_UNITS, { error: `Einheit nicht speicherbar; erlaubt sind ${STORABLE_UNITS.join(", ")}. Für eine Prise oder einen Löffel gr oder ml nehmen.` });
 const recipeType = z.enum(["food", "drink"]);
 const ageGroup = z.enum(["none", "teen", "adult"]);
 const categoryType = z.enum(["main", "food_type", "meat_type", "dietary", "origin", "custom"]);
