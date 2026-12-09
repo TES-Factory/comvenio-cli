@@ -77,6 +77,10 @@ function op(input: OpInput): K9OperationDefinition {
 
 const meetingRead = (name: string, path: string, permission: PermissionProfile = "meeting_view") => op({ name, domain: "meeting", method: "GET", path, permission });
 const meetingWrite = (name: string, method: ComvenioHttpMethod, path: string, permission: PermissionProfile = "meeting_manage", critical = false) => op({ name, domain: "meeting", method, path, permission, ...(critical ? { risk: "critical_write" as const } : {}) });
+// Writes that name a decision read it first: it must belong to the club of the sign-in (demo-data gap 4).
+const decisionChecked = (operation: K9OperationDefinition): K9OperationDefinition => ({
+  ...operation, backend_routes: [route("GET", "meeting", "/decisions/{decision_id}/agenda-item", "preflight"), ...operation.backend_routes],
+});
 const tournamentRead = (name: string, path: string) => op({ name, domain: "tournament", method: "GET", path, permission: "tournament_view" });
 const playerRead = (name: string, path: string) => op({ name, domain: "tournament", method: "GET", path, permission: "player" });
 const playerWrite = (name: string, method: ComvenioHttpMethod, path: string, critical = false) => op({ name, domain: "tournament", method, path, permission: "player", ...(critical ? { risk: "critical_write" as const } : {}) });
@@ -125,7 +129,7 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
   "cai.meeting.06.decision_create_agenda_update_cancel_option_add_options_add_promote": action("cai.meeting.06.decision_create_agenda_update_cancel_option_add_options_add_promote", "meeting", "decision create|agenda|update|cancel|option-add|options-add|promote", [
     meetingWrite("create", "POST", "/decisions/agenda-item/{agenda_item_id}", "meeting_manage", true), meetingRead("agenda", "/decisions/{decision_id}/agenda-item"),
     meetingWrite("update", "PATCH", "/decisions/{decision_id}", "meeting_manage", true), meetingWrite("cancel", "POST", "/decisions/{decision_id}/cancel", "meeting_manage", true),
-    meetingWrite("option_add", "POST", "/decisions/{decision_id}/options", "meeting_manage", true), meetingWrite("options_add", "POST", "/decisions/{decision_id}/options/batch", "meeting_manage", true),
+    decisionChecked(meetingWrite("option_add", "POST", "/decisions/{decision_id}/options", "meeting_manage", true)), decisionChecked(meetingWrite("options_add", "POST", "/decisions/{decision_id}/options/batch", "meeting_manage", true)),
     meetingWrite("promote", "POST", "/decisions/{decision_id}/promote-to-resolution", "meeting_manage", true),
   ]),
   "cai.meeting.07.voting_open_close_results_eligible_tally": action("cai.meeting.07.voting_open_close_results_eligible_tally", "meeting", "voting open|close|results|eligible|tally", [
@@ -133,8 +137,8 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
     meetingRead("results", "/votes/{decision_id}/results"), meetingRead("eligible", "/votes/{decision_id}/eligible-voters"), meetingWrite("tally", "POST", "/votes/{decision_id}/offline-tally/{option_id}", "meeting_manage", true),
   ]),
   "cai.meeting.08.vote_cast_cast_bulk_proxy_proxy_bulk_option_retract_retract": action("cai.meeting.08.vote_cast_cast_bulk_proxy_proxy_bulk_option_retract_retract", "meeting", "vote cast|cast-bulk|proxy|proxy-bulk|option-retract|retract", [
-    meetingWrite("cast", "POST", "/votes/{decision_id}/cast", "vote", true), meetingWrite("cast_bulk", "POST", "/votes/{decision_id}/cast/bulk", "vote", true),
-    meetingWrite("proxy", "POST", "/votes/{decision_id}/proxy", "vote", true), meetingWrite("proxy_bulk", "POST", "/votes/{decision_id}/proxy/bulk", "vote", true),
+    decisionChecked(meetingWrite("cast", "POST", "/votes/{decision_id}/cast", "vote", true)), decisionChecked(meetingWrite("cast_bulk", "POST", "/votes/{decision_id}/cast/bulk", "vote", true)),
+    decisionChecked(meetingWrite("proxy", "POST", "/votes/{decision_id}/proxy", "vote", true)), decisionChecked(meetingWrite("proxy_bulk", "POST", "/votes/{decision_id}/proxy/bulk", "vote", true)),
     meetingWrite("option_retract", "DELETE", "/votes/{decision_id}/option/{option_id}", "vote", true), meetingWrite("retract", "DELETE", "/votes/{decision_id}", "vote", true),
   ]),
   "cai.meeting.09.resolution_list_list_protocol_show_history_create_update_approve_decli": action("cai.meeting.09.resolution_list_list_protocol_show_history_create_update_approve_decli", "meeting", "resolution list|list-protocol|show|history|create|update|approve|decline|delete", [

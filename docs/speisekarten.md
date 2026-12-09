@@ -188,7 +188,7 @@ comvenio action call cai.menu.03.show --input "{\"menu_id\":\"$MENU\"}"
 
 | Enum | Werte |
 |---|---|
-| Einheit | `gr`, `kg`, `ml`, `l`, `pc`, `portion`, `tsp`, `tbsp`, `cup`, `pinch` |
+| Einheit | `gr`, `kg`, `ml`, `l`, `pc`, `portion` (`tsp`, `tbsp`, `cup` und `pinch` kann Comvenio noch nicht speichern; eine Prise oder einen Löffel in `gr` oder `ml` angeben) |
 | Rezepttyp | `food`, `drink` |
 | Altersgruppe | `none`, `teen` (16+), `adult` (18+) |
 | Allergene (14 EU-Allergene) | `gluten`, `crustaceans`, `eggs`, `fish`, `peanuts`, `soy`, `lactose`, `nuts`, `celery`, `mustard`, `sesame`, `sulfites`, `lupin`, `molluscs` |
