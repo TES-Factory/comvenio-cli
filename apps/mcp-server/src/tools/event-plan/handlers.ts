@@ -4,7 +4,7 @@ import { createConnectorError, isConnectorError, type JsonValue, type RequestCon
 import { publicExternalSyncConfig, publicExternalSyncResult } from "../../run-reports.ts";
 import { privateCalendarEvent, privateCalendarEvents, redactEventPlanValue } from "./privacy.ts";
 import { rangeQuery, type LocalDateRange } from "./calendar.ts";
-import { HELD_REASONS, MEAL_OPTION_READ_FIELDS, MEAL_READ_FIELDS, SCAFFOLD_MAX_WARNINGS, UNRESOLVED_REASONS } from "./schemas.ts";
+import { HELD_REASONS, MEAL_OPTION_READ_FIELDS, MEAL_READ_FIELDS, SCAFFOLD_MAX_WARNINGS, SCAFFOLD_PHASES, UNRESOLVED_REASONS } from "./schemas.ts";
 import { EVENT_CLUB_PREFLIGHT, K8_ACTION_DEFINITIONS } from "./definitions.ts";
 import type { K8ActionId } from "./types.ts";
 
@@ -1125,7 +1125,10 @@ function scaffoldView(value: JsonValue, etag: string | null): JsonObject {
       motion_css: typeof row.motion_css === "string" ? row.motion_css : "",
       rules_version: row.rules_version ?? null,
       updated_at: row.updated_at ?? null,
+      // v3 § 2, § 5: the row's phase; a service before v3 sends none.
+      ...(row.phase === undefined ? {} : { phase: scaffoldPhaseOf(row.phase) }),
     },
+    ...scaffoldPhaseFields(row),
     warnings: warnings.slice(0, SCAFFOLD_MAX_WARNINGS).map((entry) => {
       const item = asObject(entry);
       return Object.fromEntries(SCAFFOLD_WARNING_KEYS.filter((name) => item[name] !== undefined && item[name] !== null).map((name) => [name, item[name]!]));
@@ -1134,6 +1137,61 @@ function scaffoldView(value: JsonValue, etag: string | null): JsonObject {
     // The value set, mode and delete take back as expected_etag (§ 8).
     etag: plainVersion(etag),
   };
+}
+const SCAFFOLD_PHASE_SET: ReadonlySet<string> = new Set(SCAFFOLD_PHASES);
+function scaffoldPhaseOf(value: JsonValue | undefined): JsonValue {
+  return typeof value === "string" && SCAFFOLD_PHASE_SET.has(value) ? value : null;
+}
+/**
+ * What only the general row carries (v3 § 2): the stored phase rows with their ETag, the phase
+ * the public page shows now and its next boundary. Left out when the service does not send them.
+ */
+function scaffoldPhaseFields(row: JsonObject): JsonObject {
+  if (!Array.isArray(row.phases)) return {};
+  return {
+    phases: row.phases.map(asObject).filter((item) => scaffoldPhaseOf(item.phase) !== null).slice(0, 3).map((item) => ({
+      phase: item.phase!,
+      etag: typeof item.etag === "string" ? plainVersion(item.etag) : null,
+      rules_version: typeof item.rules_version === "number" ? item.rules_version : null,
+      updated_at: typeof item.updated_at === "string" ? item.updated_at : null,
+    })),
+    current_phase: scaffoldPhaseOf(row.current_phase),
+    phase_until: typeof row.phase_until === "string" ? row.phase_until : null,
+  };
+}
+/** ?phase= of show and delete (v3 § 5); none for the general skeleton. */
+const phaseQuery = (i: JsonObject): Record<string, string> | undefined => {
+  const phase = optionalString(i, "phase");
+  return phase ? { phase } : undefined;
+};
+const phaseBody = (i: JsonObject): JsonObject => {
+  const phase = optionalString(i, "phase");
+  return phase ? { phase } : {};
+};
+/**
+ * delete with a phase reads that phase itself first and stops without deleting (v3 § 5) when
+ * the service does not know phase skeletons yet (the answer has no field phase: an older
+ * service would ignore ?phase= and delete the general skeleton) or when the ETag it read is not
+ * the caller's expected_etag. The service binds the delete to event, phase, row and version again.
+ */
+async function phaseOfClubForDelete(input: JsonObject, client: ComvenioApiClient, context: RequestContext): Promise<JsonObject> {
+  await eventOfClub(input, client, context);
+  const phase = optionalString(input, "phase");
+  if (!phase) return input;
+  let etag: string | null = null;
+  const row = asObject(await client.request<JsonValue>({
+    method: "GET", service: "event", context,
+    path: `/events/${encodeURIComponent(string(input, "event_id"))}/page-scaffold`,
+    query: { phase },
+    on_etag: (value: string | null) => { etag = value; },
+  }));
+  if (row.phase !== phase) {
+    throw refusal(context, "CONFLICT", "scaffold_phases_unknown", "Der Dienst kennt noch keine Phasengerüste.");
+  }
+  if (plainVersion(etag) !== plainVersion(string(input, "expected_etag"))) {
+    throw refusal(context, "CONFLICT", "scaffold_version_conflict", "Der Stand wurde inzwischen geändert.");
+  }
+  return input;
 }
 /** The slots as the service stores them: show's list ({ name, kind, config }) becomes { name: { kind, config } }. */
 function slotObject(value: JsonValue | undefined): JsonObject {
@@ -1169,9 +1227,9 @@ const expectedEtag = (i: JsonObject) => {
 // show is a read: the event-service guards only writes by X-Expected-Club-Id, so the event read
 // must succeed and name the selected club; no guard may stand in for it.
 const eventOfClubForRead = (input: JsonObject, client: ComvenioApiClient, context: RequestContext) => eventOfClub(input, client, context, false);
-simple(scaffold, "show", "GET", by("/events/", "event_id", "/page-scaffold"), { prepare: eventOfClubForRead, with_etag: scaffoldView });
+simple(scaffold, "show", "GET", by("/events/", "event_id", "/page-scaffold"), { prepare: eventOfClubForRead, query: phaseQuery, with_etag: scaffoldView });
 simple(scaffold, "set", "PUT", by("/events/", "event_id", "/page-scaffold"), {
-  body: (i) => ({ mode: string(i, "mode"), ...scaffoldBody(i) }),
+  body: (i) => ({ mode: string(i, "mode"), ...scaffoldBody(i), ...phaseBody(i) }),
   if_match: expectedEtag,
   create_only: (i) => i.create === true,
   version_conflict: "scaffold_version_conflict",
@@ -1184,10 +1242,18 @@ simple(scaffold, "mode", "PATCH", by("/events/", "event_id", "/page-scaffold/mod
   with_etag: scaffoldView,
 });
 // A soft delete: the row stays empty in mode studio and every preview is revoked (v1.1 § 3.2).
+// With a phase only that row and the previews of that phase (v3 § 2, § 5).
 simple(scaffold, "delete", "DELETE", by("/events/", "event_id", "/page-scaffold"), {
+  prepare: phaseOfClubForDelete,
+  query: phaseQuery,
   if_match: expectedEtag,
   version_conflict: "scaffold_version_conflict",
-  response: () => ({ deleted: true, mode: "studio", previews_revoked: true }),
+  response: (_value, i): JsonObject => {
+    const phase = optionalString(i, "phase");
+    return phase
+      ? { deleted: true, phase, previews_revoked: "phase", hint: `Das Gerüst der Phase ${phase} ist gelöscht, ebenso die Vorschauen dieser Phase. Die allgemeine Seite und die übrigen Vorschauen bleiben.` }
+      : { deleted: true, mode: "studio", previews_revoked: true };
+  },
 });
 /**
  * The preview link holds the one-time token in its fragment (§ 6): it goes out once, as the url,
@@ -1195,7 +1261,7 @@ simple(scaffold, "delete", "DELETE", by("/events/", "event_id", "/page-scaffold"
  * not know the web host of its environment.
  */
 simple(scaffold, "preview", "POST", by("/events/", "event_id", "/page-scaffold/preview"), {
-  body: (i) => ({ ...scaffoldBody(i), ...(typeof i.ttl_hours === "number" ? { ttl_hours: i.ttl_hours } : {}) }),
+  body: (i) => ({ ...scaffoldBody(i), ...(typeof i.ttl_hours === "number" ? { ttl_hours: i.ttl_hours } : {}), ...phaseBody(i) }),
   // The event changed its department or was locked while the preview was written (v1.1 § 3.4).
   version_conflict: "scaffold_event_changed",
   response: (value) => {
@@ -1204,6 +1270,7 @@ simple(scaffold, "preview", "POST", by("/events/", "event_id", "/page-scaffold/p
       preview_id: answer.preview_id ?? null,
       expires_at: answer.expires_at ?? null,
       url: typeof answer.url === "string" ? answer.url : null,
+      ...(answer.phase === undefined ? {} : { phase: scaffoldPhaseOf(answer.phase) }),
       hint: "Der Link enthält das Vorschau-Token im Fragment (#t=…): nur an die Personen geben, die die Vorschau sehen sollen. Der Pfad gehört an die Adresse der Web-App dieser Umgebung. preview_revoke mit der preview_id widerruft ihn sofort.",
     };
   },

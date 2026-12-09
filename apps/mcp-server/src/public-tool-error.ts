@@ -72,6 +72,12 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "design_check_unavailable",
   // 404 of show, mode and delete; shown only for cai.event.35 (REVIEWED_NOT_FOUND).
   "scaffold_not_found",
+  // event-seite-geruest v3 § 2, § 5: phase rows are not released yet (503, nothing written);
+  // the general skeleton still has phase rows (409 of delete without a phase); the CLI's own
+  // stop before delete with a phase when the service does not know phases yet.
+  "scaffold_phases_disabled",
+  "phase_scaffolds_exist",
+  "scaffold_phases_unknown",
   // event-service app/routes/event_map_model.py (event-lageplan-3d v1 § 3): the model is larger
   // than 6 MiB, or the file check could not reach the content-service (nothing written).
   "plan_3d_too_large",
@@ -104,6 +110,20 @@ export const HEADER_REASONS: readonly string[] = [
 ].map((word) => `kopf_${word}`);
 
 /**
+ * A phase row that fails the check when the page is switched on again names its phase after the
+ * fixed reason: "<reason>; phase: <PHASE>" (event-seite-geruest v3 § 2). Fixed words only.
+ */
+const withPhases = (reasons: readonly string[]): string[] =>
+  reasons.flatMap((reason) => ["PRE_EVENT", "LIVE", "POST_EVENT"].map((phase) => `${reason}; phase: ${phase}`));
+const SCAFFOLD_PHASE_REASONS: readonly string[] = withPhases([
+  "html", "format", "slot_name", "slot_kind", "slot_config", "slot_style", "link_scheme", "image_source", "R1", "R2", "R3", "R5",
+  "font", "svg_href", "svg_url", ...DATA_ANCHOR_REASONS, ...HEADER_REASONS,
+]);
+const CSS_PHASE_REASONS: readonly string[] = withPhases([
+  "syntax", "at_rule", "pattern", "z_index", "size", "keyframes_name", "motion_duration", "motion_value", "motion_important", ...MOTION_REASONS,
+]);
+
+/**
  * Codes reviewed together with the fixed text the club-service puts after
  * "<CODE>: " — community_error() in community_tab_access.py and community_pages.py,
  * the bulk conflict in community_home.py — and whether the client may add the tab
@@ -130,6 +150,7 @@ const COLON_DETAIL_FORMS: ReadonlyMap<string, { texts: ReadonlySet<string>; tabs
       "syntax", "at_rule", "pattern", "z_index", "size", "keyframes_name", "motion_duration", "motion_value", "motion_important",
       // motion_css and its joint rules with the CSS (homepage-geruest-modus v2 § 4.2, § 4.3; event-seite-geruest v2 § 5).
       ...MOTION_REASONS,
+      ...CSS_PHASE_REASONS,
     ]),
     tabs: false,
   }],
@@ -155,6 +176,10 @@ const COLON_DETAIL_FORMS: ReadonlyMap<string, { texts: ReadonlySet<string>; tabs
       ...DATA_ANCHOR_REASONS,
       // The own header (event-seite-geruest v2 § 1, homepage-geruest-modus v2 § 2): "kopf_" and a fixed word.
       ...HEADER_REASONS,
+      // v3 § 2: a phase row needs mode scaffold; a phase row that fails the check when the page is
+      // switched on names its phase after the fixed reason ("<reason>; phase: <PHASE>").
+      "phase_mode",
+      ...SCAFFOLD_PHASE_REASONS,
     ]),
     tabs: false,
   }],
@@ -793,7 +818,7 @@ function publicDetail(detail: string): string | null {
 }
 
 /** Reasons whose fixed sentence says nothing was written: only with the client's mark. */
-const MARKED_REASONS: ReadonlySet<string> = new Set(["recording_clock_behind", "switch_evidence_unavailable", "scaffold_writes_disabled", "design_check_unavailable", "file_check_unavailable"]);
+const MARKED_REASONS: ReadonlySet<string> = new Set(["recording_clock_behind", "switch_evidence_unavailable", "scaffold_writes_disabled", "scaffold_phases_disabled", "design_check_unavailable", "file_check_unavailable"]);
 
 /**
  * The customer-facing tool error: public code, cause and next command from

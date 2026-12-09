@@ -363,8 +363,24 @@ function greetingRights(input: JsonObject): JsonValue[] {
  * What a write on the free event page does in public (event-seite-geruest v1 § 2.2, § 4, v1.1
  * § 3.2): mode scaffold shows the skeleton instead of the studio as soon as the event is public.
  */
+const PHASE_WORDS: Readonly<Record<string, string>> = { PRE_EVENT: "vor dem Fest", LIVE: "an den Festtagen", POST_EVENT: "nach dem Fest" };
+
 function scaffoldPreview(operation: string, input: JsonObject): { effects: JsonValue[]; safe_summary: string } {
   const slots = Array.isArray(input.slots) ? input.slots.length : Object.keys(record(input.slots ?? null)).length;
+  // event-seite-geruest v3 § 5: a write on one phase names it; the general page stays.
+  const phase = typeof input.phase === "string" && PHASE_WORDS[input.phase] ? input.phase : null;
+  if (phase && operation === "set") {
+    return {
+      effects: [{ type: "page_scaffold", phase, slots, create: input.create === true }],
+      safe_summary: `Das Gerüst der Phase ${phase} (${PHASE_WORDS[phase]}) wird ${input.create === true ? "angelegt" : "ersetzt"} (${slots} Slots). Es ist die öffentliche Seite in dieser Phase, solange die Seite auf scaffold steht und das Event öffentlich ist; es übernimmt nichts vom allgemeinen Gerüst. Personendaten gehören in die freigabegesteuerten Abschnitte, nicht als fester Text ins Gerüst.`,
+    };
+  }
+  if (phase && operation === "delete") {
+    return {
+      effects: [{ type: "page_scaffold", phase, previews_revoked: "phase" }],
+      safe_summary: `Das Gerüst der Phase ${phase} (${PHASE_WORDS[phase]}) wird gelöscht, ebenso die Vorschauen dieser Phase. In dieser Phase zeigt die Seite dann das allgemeine Gerüst; die allgemeine Seite und die übrigen Vorschauen bleiben.`,
+    };
+  }
   if (operation === "set") {
     const toScaffold = input.mode === "scaffold";
     return {
