@@ -732,8 +732,8 @@
           "en": "fixed input in the widget form"
         },
         "macht_oeffentlich": {
-          "de": "Die im Formular eingetragenen Kontaktdaten des Vereins; personenbezogene Angaben nur, wenn die Administration selbst welche einträgt (z. B. eine private Telefonnummer statt einer Vereinsnummer).",
-          "en": "The club's contact details entered in the form; personal data only if the administration enters some itself (e.g. a private phone number instead of a club number)."
+          "de": "Die im Formular eingetragenen Kontaktdaten des Vereins; personenbezogene Angaben nur, wenn die Administration selbst welche einträgt (z. B. eine private Telefonnummer statt einer Vereinsnummer). Eine eingebettete Karte (Google Maps oder OpenStreetMap) lädt erst nach einem Klick auf „Inhalt von … laden“.",
+          "en": "The club's contact details entered in the form; personal data only if the administration enters some itself (e.g. a private phone number instead of a club number). An embedded map (Google Maps or OpenStreetMap) loads only after the visitor clicks \"Load content from …\"."
         },
         "passt_zu": {
           "de": [
@@ -2320,8 +2320,8 @@
           "en": "fixed form input (video URL, e.g. YouTube/Vimeo/MP4, and poster image URL)."
         },
         "macht_oeffentlich": {
-          "de": "nichts über die Eingabe hinaus",
-          "en": "nothing beyond what was entered"
+          "de": "Nichts über die Eingabe hinaus. YouTube und Vimeo erhalten technische Angaben des Browsers erst nach einem Klick auf „Inhalt von … laden“ (je Video).",
+          "en": "Nothing beyond what was entered. YouTube and Vimeo receive technical browser data only after the visitor clicks \"Load content from …\" (per video)."
         },
         "passt_zu": {
           "de": [
@@ -2676,8 +2676,8 @@
           "en": "External embed of the given Instagram account/link — no Comvenio data; Instagram itself loads and displays the content directly in the visitor's browser."
         },
         "macht_oeffentlich": {
-          "de": "Nichts von Comvenio; Instagram selbst erhält beim Laden des Embeds technische Angaben des Browsers (z. B. IP-Adresse) gemäß den Datenschutzbestimmungen von Instagram/Meta.",
-          "en": "Nothing from Comvenio; Instagram itself receives technical browser data (e.g. IP address) when the embed loads, per Instagram/Meta's own privacy policy."
+          "de": "Nichts von Comvenio. Instagram/Meta erhält technische Angaben des Browsers (z. B. IP-Adresse) erst nach einem Klick auf „Inhalt von Instagram laden“ (je Einbettung; Vertrag einbettungen-zwei-klick v1).",
+          "en": "Nothing from Comvenio. Instagram/Meta receives technical browser data (e.g. IP address) only after the visitor clicks \"Load content from Instagram\" (per embed; contract einbettungen-zwei-klick v1)."
         },
         "passt_zu": {
           "de": [
@@ -2730,8 +2730,8 @@
           "en": "External embed of the given Facebook page/link — no Comvenio data."
         },
         "macht_oeffentlich": {
-          "de": "Nichts von Comvenio; Facebook/Meta selbst erhält beim Laden des Embeds technische Angaben des Browsers gemäß den Datenschutzbestimmungen von Meta.",
-          "en": "Nothing from Comvenio; Facebook/Meta itself receives technical browser data when the embed loads, per Meta's own privacy policy."
+          "de": "Nichts von Comvenio. Facebook/Meta erhält technische Angaben des Browsers (z. B. IP-Adresse) erst nach einem Klick auf „Inhalt von Facebook laden“ (je Einbettung; Vertrag einbettungen-zwei-klick v1).",
+          "en": "Nothing from Comvenio. Facebook/Meta receives technical browser data (e.g. IP address) only after the visitor clicks \"Load content from Facebook\" (per embed; contract einbettungen-zwei-klick v1)."
         },
         "passt_zu": {
           "de": [
@@ -2795,8 +2795,8 @@
           "en": "External embed of the widget script provided by FuPa via the given widgetId — no Comvenio data."
         },
         "macht_oeffentlich": {
-          "de": "Nichts von Comvenio; FuPa selbst erhält beim Laden des Embeds technische Angaben des Browsers gemäß den Datenschutzbestimmungen von FuPa.",
-          "en": "Nothing from Comvenio; FuPa itself receives technical browser data when the embed loads, per FuPa's own privacy policy."
+          "de": "Nichts von Comvenio. FuPa erhält technische Angaben des Browsers (z. B. IP-Adresse) erst nach einem Klick auf „Inhalt von FuPa laden“ (je Einbettung; Vertrag einbettungen-zwei-klick v1). Adressen nur von fupa.net.",
+          "en": "Nothing from Comvenio. FuPa receives technical browser data (e.g. IP address) only after the visitor clicks \"Load content from FuPa\" (per embed; contract einbettungen-zwei-klick v1). Addresses from fupa.net only."
         },
         "passt_zu": {
           "de": [
@@ -2844,16 +2844,16 @@
       "beschreibung": {
         "kategorie": "extern",
         "zweck": {
-          "de": "Eingebettetes BFV-Sport-Widget (Ergebnisse/Tabelle des Bayerischen Fußball-Verbands).",
-          "en": "Embedded BFV sports widget (results/table of the Bavarian Football Association)."
+          "de": "Nicht mehr anlegbar (ersetzt durch FuPa). Bestehende BFV-Widgets zeigen nur einen Hinweis mit Link zu bfv.de.",
+          "en": "Can no longer be created (replaced by FuPa). Existing BFV widgets only show a notice with a link to bfv.de."
         },
         "datenquelle": {
-          "de": "Externe Einbettung des vom BFV bereitgestellten Widget-Skripts über die im Formular angegebene Adresse — keine Comvenio-Daten.",
-          "en": "External embed of the widget script provided by BFV via the address given in the form — no Comvenio data."
+          "de": "Keine: Der BFV-Code wird nicht mehr ausgeführt (Vertrag einbettungen-zwei-klick v1 §2). Neuanlage lehnt der Dienst mit `widget_rejected: bfv_replaced` ab.",
+          "en": "None: the BFV code is no longer run (contract einbettungen-zwei-klick v1 §2). The service refuses a new one with `widget_rejected: bfv_replaced`."
         },
         "macht_oeffentlich": {
-          "de": "Nichts von Comvenio; der BFV selbst erhält beim Laden des Embeds technische Angaben des Browsers gemäß den Datenschutzbestimmungen des BFV.",
-          "en": "Nothing from Comvenio; BFV itself receives technical browser data when the embed loads, per BFV's own privacy policy."
+          "de": "Nichts; es wird nichts vom BFV geladen.",
+          "en": "Nothing; nothing is loaded from BFV."
         },
         "passt_zu": {
           "de": [
@@ -2865,7 +2865,12 @@
             "Department page"
           ]
         }
-      }
+      },
+      "config_not_read_by_widget": [
+        "widget_url",
+        "includeSrc",
+        "scriptHtml"
+      ]
     },
     "divider": {
       "config": [
@@ -3644,12 +3649,12 @@
           "en": "Sports data from an external provider (table, results, next match) or an embedded provider widget."
         },
         "datenquelle": {
-          "de": "Je nach im Formular gewähltem Anbieter: entweder feste Eingabe im Formular (Tabelle/Ergebnisse) oder eine externe Einbettung von FuPa/BFV/nuLiga über die jeweils angegebene Adresse — keine Comvenio-Daten.",
-          "en": "Depending on the provider chosen in the form: either fixed form input (table/results), or an external embed of FuPa/BFV/nuLiga via the given address — no Comvenio data."
+          "de": "Je nach im Formular gewähltem Anbieter: entweder feste Eingabe im Formular (Tabelle/Ergebnisse) oder eine externe Einbettung von FuPa, nuLiga oder fussball.de über eine Adresse dieser Anbieter — keine Comvenio-Daten. BFV ist nicht mehr wählbar.",
+          "en": "Depending on the provider chosen in the form: either fixed form input (table/results) or an external embed from FuPa, nuLiga or fussball.de via an address of these providers — no Comvenio data. BFV can no longer be chosen."
         },
         "macht_oeffentlich": {
-          "de": "Bei fester Eingabe nur die eingetragenen Daten; bei externer Einbettung erhält der jeweilige Anbieter beim Laden technische Angaben des Browsers gemäß dessen eigenen Datenschutzbestimmungen.",
-          "en": "With fixed input, only the entered data; with an external embed, that provider receives technical browser data when it loads, per its own privacy policy."
+          "de": "Bei fester Eingabe nur die eingetragenen Daten. Bei einer Einbettung erhält der Anbieter technische Angaben des Browsers erst nach einem Klick auf „Inhalt von … laden“ (je Einbettung; Vertrag einbettungen-zwei-klick v1).",
+          "en": "With fixed input only the entered data. With an embed the provider receives technical browser data only after the visitor clicks \"Load content from …\" (per embed; contract einbettungen-zwei-klick v1)."
         },
         "passt_zu": {
           "de": [
@@ -3661,7 +3666,11 @@
             "Department page"
           ]
         }
-      }
+      },
+      "config_not_read_by_widget": [
+        "bfv_include_src",
+        "bfv_script_html"
+      ]
     },
     "member_counter": {
       "config": [
@@ -5159,8 +5168,8 @@
   "config_sync": {
     "widgets_checked": 78,
     "fields_checked": 559,
-    "widgets_with_unread_fields": 0,
-    "unread_fields": 0,
+    "widgets_with_unread_fields": 2,
+    "unread_fields": 5,
     "widgets_with_wrong_values": 0,
     "wrong_values": 0,
     "value_sets_checked": 33,
