@@ -12,7 +12,7 @@ import { createConnectorError, publicReasonSentence } from "@comvenio/connector-
 
 import type { CapabilitySnapshot } from "../../../packages/auth/src/index.ts";
 import { availableIn, storedWriteResult } from "../src/domain-runtime.ts";
-import { publicToolError } from "../src/public-tool-error.ts";
+import { HEADER_REASONS, MOTION_REASONS, publicToolError } from "../src/public-tool-error.ts";
 import { K8_ACTION_DEFINITIONS } from "../src/tools/event-plan/definitions.ts";
 import { executeK8Operation } from "../src/tools/event-plan/handlers.ts";
 import { createK8ToolSets } from "../src/tools/event-plan/tool-sets.ts";
@@ -475,6 +475,20 @@ describe("errors of the service (§ 8, § 9.5)", () => {
       expect(shownDetail("VALIDATION_FAILED", detail), detail).toBe(detail);
     }
     expect(shownDetail("VALIDATION_FAILED", "if_match_required")).toBe("if_match_required");
+  });
+  test("the reasons of header, SVG, fonts and motion_css (v2) pass as '<form>: <reason>'", () => {
+    const reasons = [
+      ...["svg_href", "svg_url", "font"].map((r) => `scaffold_invalid: ${r}`),
+      ...HEADER_REASONS.map((r) => `scaffold_invalid: ${r}`),
+      ...MOTION_REASONS.map((r) => `custom_css_rejected: ${r}`),
+    ];
+    for (const detail of ["scaffold_invalid: kopf_verein_missing", "scaffold_invalid: kopf_r2", "scaffold_invalid: kopf_data_outside_anchor",
+      "custom_css_rejected: motion_flash", "custom_css_rejected: motion_header"]) expect(reasons).toContain(detail);
+    for (const detail of reasons) expect(shownDetail("VALIDATION_FAILED", detail), detail).toBe(detail);
+    // Upper case, an unknown word or a value behind the prefix stays out.
+    for (const detail of ["scaffold_invalid: kopf_R1", "scaffold_invalid: kopf_", "scaffold_invalid: kopf_Max", "custom_css_rejected: motion_flash 0.2s"]) {
+      expect(shownDetail("VALIDATION_FAILED", detail), detail).toBe(detail.split(":")[0]);
+    }
   });
   test("an unknown reason or free text behind the form is cut to the form", () => {
     expect(shownDetail("VALIDATION_FAILED", "scaffold_invalid: Max Mustermann")).toBe("scaffold_invalid");
