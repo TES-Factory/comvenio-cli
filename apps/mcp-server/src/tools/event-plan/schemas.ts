@@ -216,6 +216,12 @@ const guestRole = z.enum(["guest", "patron"]);
 const dayArrival = z.object({ day_event_id: uuid, arrival_at: dateTime }).strict();
 const dayArrivals = z.array(dayArrival).max(60)
   .refine((items) => new Set(items.map((item) => item.day_event_id.toLowerCase())).size === items.length, "Je Festtag nur eine Ankunft.");
+// guest-clubs v4 § 1.2: only the town or district; "" clears, left out keeps (null is not offered).
+// Line breaks, control characters and digit runs of four or more (postcode, house number) are refused.
+const locality = z.string().trim()
+  .refine((value) => !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(value), "Ort ohne Zeilenumbruch oder Steuerzeichen angeben. Nur Ort oder Ortsteil, keine Straße, keine Namen von Personen.")
+  .refine((value) => [...value].length <= 80, "Ort höchstens 80 Zeichen. Nur Ort oder Ortsteil, keine Straße, keine Namen von Personen.")
+  .refine((value) => !/\d{4,}/u.test(value), "Ort ohne Postleitzahl oder Hausnummer angeben. Nur Ort oder Ortsteil, keine Straße, keine Namen von Personen.");
 const guestFields = {
   attendee_count: z.number().int().min(0).max(2_000).nullable().optional(),
   flag_delegation: z.boolean().nullable().optional(),
@@ -242,6 +248,8 @@ const guestClubInvite = z.object({
   // event-festival-guest-clubs v3 § 2: where the mail address comes from (Art. 14 (2) f GDPR).
   address_source: addressSource.optional(),
   address_source_note: z.string().trim().min(1).max(120).optional(),
+  // guest-clubs v4 § 1.3: pre-filled from the club's city by the caller, a copy like club_name.
+  locality: locality.optional(),
 }).strict()
   .refine((value) => [value.invitation_id, value.invited_club_id, value.external_email].filter(Boolean).length === 1, "Genau eins von invitation_id, invited_club_id oder external_email angeben.")
   .refine((value) => !value.external_email || Boolean(value.external_club_name), "Für externe Vereine ist der Vereinsname Pflicht.")
@@ -259,6 +267,9 @@ const guestClubChanges = z.object({
   response_deadline: dateTime.optional(),
   status: z.enum(["accepted", "declined"]).optional(),
   guest_id: uuid.optional(),
+  // guest-clubs v4 § 1, § 2: locality (internal only); flag_slot 1-40 at the flag wall, 0 clears.
+  locality: locality.optional(),
+  flag_slot: z.number().int().min(0).max(40).optional(),
   ...guestFields,
 }).strict()
   .refine((value) => Object.keys(value).length > 0, "Mindestens eine Änderung angeben.")
@@ -277,6 +288,9 @@ const guestClubResponse = z.object({
   // suffix per guest club), switching off always works.
   table_public: z.boolean().optional(),
   logo_credit: z.string().trim().max(200).optional(),
+  // guest-clubs v4 § 1.2: the guest sees and changes its locality ("" clears, like an objection);
+  // flag_slot is the planner's alone (the strict object refuses it, as the service does).
+  locality: locality.optional(),
   ...guestFields,
 }).strict().refine(
   (value) => !(filled(value.contact_name) || filled(value.contact_phone)) || value.contact_informed === true,
@@ -412,6 +426,11 @@ const guestClubOut = z.object({
   seated_tables: z.number().int().min(0).nullable().optional(),
   address_source: addressSource.nullable().optional(),
   address_source_note: optText(120),
+  // guest-clubs v4: locality (internal), flag_slot (never public), the guest club's own tables
+  // (account and current link only, also without consent).
+  locality: optText(80),
+  flag_slot: z.number().int().min(1).max(40).nullable().optional(),
+  my_tables: z.array(z.object({ day_event_id: uuid, plan_id: uuid.nullable().optional(), table_id: uuid, number: z.number().int().nullable().optional() })).max(10_000).optional(),
   // Stage B § 12.6: the statement at the meal ({text, text_version}); the filled text stands at each option.
   allergen_notice: z.object({ text: z.string().max(2_000).optional(), text_version: optText(200) }).nullable().optional(),
   // Set by update: bound to the caller's version, to the state read just before, or unprotected
@@ -758,11 +777,17 @@ const ownGroupIn = z.object({
   public_on_map: z.boolean().default(false),
   orders: z.array(orderItem).max(240).default([]),
   no_meal: z.array(uuid).max(20).default([]),
+  // catering v4 § 2.3: honour places in front (rule honor_front); left out keeps.
+  seat_front: z.boolean().optional(),
 }).strict()
   .refine((value) => unique(value.orders, (item) => item.option_id), "Jede Auswahl darf nur einmal vorkommen.")
   .refine((value) => unique(value.no_meal, (item) => item), "Jede Mahlzeit darf nur einmal vorkommen.");
 const partyRef = z.union([z.object({ guest_club_id: uuid }).strict(), z.object({ own_group_id: uuid }).strict()]);
 const confirmAssignment = z.object({ party: partyRef, table_ids: z.array(uuid).min(1).max(2_000) }).strict();
+// catering v4 § 2.1: the rules of the suggestion, each once (the service sorts them).
+export const TABLE_RULES = ["bands_stage", "flags_front", "honor_front", "patron_front", "same_locality"] as const;
+const tableRules = z.array(z.enum(TABLE_RULES)).max(TABLE_RULES.length).refine((items) => unique(items, (item) => item), "Jede Regel nur einmal.");
+const tableIdList = z.array(uuid).max(300).refine((items) => unique(items, (item) => item.toLowerCase()), "Ein Tisch darf nur einmal vorkommen.");
 
 const proposalState = z.enum(["ok", "no_recipe", "empty_recipe", "foreign_ingredient", "not_linked", "unavailable", "not_found"]);
 const operatorOut = z.enum(["host_club", "caterer"]);
@@ -894,6 +919,7 @@ const ownGroupOut = z.object({
   orders: z.array(z.object({ option_id: uuid, quantity: z.number().int() })).max(240), no_meal: z.array(uuid).max(20).optional(),
   reported_meal_ids: z.array(uuid).max(20).optional(), table_count: z.number().int().optional(),
   allergen_changed: z.boolean().optional(),
+  seat_front: z.boolean().optional(),
 });
 const ownGroupsOut = z.object({ version: z.string().max(200), groups: z.array(ownGroupOut).max(100) });
 const partyOrdersOut = z.object({
@@ -927,22 +953,27 @@ const partyRefOut = z.object({ guest_club_id: uuid.nullable().optional(), own_gr
 // held_by_inactive[].reason of the service (catering v3 § 2.1); an unknown one passes as other.
 export const HELD_REASONS = ["declined", "pending", "cancelled", "removed", "group_removed", "no_tables_needed"] as const;
 const heldReason = z.enum([...HELD_REASONS, "other"]);
+const heldTableOut = z.object({
+  table_id: uuid, number: z.number().int().nullable().optional(), seats: z.number().int(),
+  party: z.object({ type: partyType, id: uuid, name: z.string().max(255) }),
+  reason: heldReason,
+});
 const tableIssue = z.enum(["capacity", "registration_missing", "club_missing", "user_missing", "unknown_type", "other"]);
 const suggestionOut = z.object({
   version: z.string().max(200), day_event_id: uuid, plan_id: uuid,
   seats_free: z.number().int(), seats_needed: z.number().int(), shortfall: z.number().int(),
-  assignments: z.array(z.object({ party: partyRefOut, name: z.string().max(255), persons: z.number().int(), already_seated: z.number().int().optional(), table_ids: z.array(uuid).max(5_000), seats: z.number().int() })).max(2_100),
+  assignments: z.array(z.object({
+    party: partyRefOut, name: z.string().max(255), persons: z.number().int(), already_seated: z.number().int().optional(), table_ids: z.array(uuid).max(5_000), seats: z.number().int(),
+    // catering v4 § 2.7, rule mode only: the party's tier (0-4) and whether its tables form no block.
+    tier: z.number().int().min(0).max(4).optional(), split: z.boolean().optional(),
+  })).max(2_100),
   unassigned: z.array(z.object({ party: partyRefOut, name: z.string().max(255), persons: z.number().int(), missing_seats: z.number().int(), tables_needed: z.number().int().min(0).optional() })).max(2_100),
   inconsistent_tables: z.array(z.object({ id: uuid, number: z.number().int().nullable().optional(), code: tableIssue })).max(10_000),
   // catering v3 § 2.1, § 2.4: tables held by parties that need none (go into release as they are),
   // and how many such tables lie in other plans or on other days.
   // Limits follow the service, which caps none of these lists (codex CLI catering v3, finding 3):
   // a valid suggestion must never fail at the output.
-  held_by_inactive: z.array(z.object({
-    table_id: uuid, number: z.number().int().nullable().optional(), seats: z.number().int(),
-    party: z.object({ type: partyType, id: uuid, name: z.string().max(255) }),
-    reason: heldReason,
-  })).max(100_000).optional(),
+  held_by_inactive: z.array(heldTableOut).max(100_000).optional(),
   held_elsewhere: z.array(z.object({ day_event_id: uuid, day_title: z.string().max(5_000), plan_id: uuid.nullable().optional(), tables: z.number().int() })).max(10_000).optional(),
   // catering v3 § 3, § 4: the shortfall in tables and the plan's tables on this and other days.
   typical_capacity: z.number().int().min(1).optional(),
@@ -950,10 +981,22 @@ const suggestionOut = z.object({
   missing_tables: z.number().int().min(0).optional(),
   plan_tables: z.number().int().min(0).optional(),
   plan_tables_other_days: z.array(z.object({ day_event_id: uuid, day_title: z.string().max(5_000), tables: z.number().int() })).max(10_000).optional(),
+  // catering v4 § 2.7, rule mode only (the legacy call leaves these out).
+  rules: z.array(z.string().max(40)).max(10).optional(),
+  release_inactive: z.boolean().optional(),
+  rules_applied: z.array(z.string().max(40)).max(10).optional(),
+  rules_ignored: z.array(z.object({ rule: z.string().max(40), reason: z.string().max(40) })).max(20).optional(),
+  stage_marker_id: uuid.nullable().optional(),
+  release: z.array(heldTableOut).max(300).optional(),
+  release_truncated: z.boolean().optional(),
 });
 const releaseOut = z.object({ released: z.array(uuid).min(1).max(500), tables_version: z.string().min(1).max(200) });
 // The service confirms up to 5,000 tables in one call: the answer must fit (codex CLI catering, finding 5).
-const confirmOut = z.object({ assigned: z.array(z.object({ table_id: uuid, party: partyRefOut })).max(5_000), tables_version: z.string().max(200) });
+const confirmOut = z.object({
+  assigned: z.array(z.object({ table_id: uuid, party: partyRefOut })).max(5_000), tables_version: z.string().max(200),
+  // catering v4 § 3: the tables freed and vacated in the same confirmation.
+  released: z.array(uuid).max(300).optional(), vacated: z.array(uuid).max(300).optional(),
+});
 const csvOut = z.object({ filename: z.string().max(100), content_type: z.literal("text/csv"), csv: z.string().max(5_000_000) });
 // The printable allergen card (stage B § 12.7, format=html), as the service renders it.
 const htmlOut = z.object({ filename: z.string().max(100), content_type: z.literal("text/html"), html: z.string().max(5_000_000) });
@@ -1171,7 +1214,8 @@ const plan3dModel = z.object({
   view: z.object({ wide: cameraView.nullable().optional(), tall: cameraView.nullable().optional() }).strict().nullable().optional(),
   lights: z.array(z.tuple([finite, finite, finite, z.number().finite().min(0).max(100_000)])).max(8).optional(),
   groups: z.array(plan3dGroup).max(6).optional(),
-  points: z.array(plan3dPoint).min(1).max(40),
+  // lageplan-3d v2 § 1.4: a detail plan needs no point; the service asks a main plan for one.
+  points: z.array(plan3dPoint).max(40).default([]),
 }).strict()
   .refine((value) => unique(value.points, (point) => point.area_id), { message: "Je Bereich höchstens ein Punkt.", path: ["points"] })
   .refine((value) => unique(value.groups ?? [], (group) => group.id), { message: "Jede Gruppen-ID nur einmal.", path: ["groups"] })
@@ -1195,9 +1239,30 @@ const plan3dModelOut = z.object({
   }),
   // The day image of the plan was swapped or removed: the page shows no 3D until set again (§ 2).
   stale: z.boolean(),
+  // lageplan-3d v2 § 2.3, § 6: the special names found in an inner model (eingang, fahnenwand_<n>, …).
+  special_names: z.array(z.string().max(64)).max(200),
 });
+// The public plan (catering v4 § 5, lageplan-3d v2 § 1.3): tables only in the public form; the
+// tent's public area (tent_area_id) decides which card the tent shows.
+const publicPlanTableOut = z.object({
+  id: uuid, number: z.number().int().nullable(), capacity: z.number().int(), shape: z.string().max(40), furniture_type: z.string().max(40),
+  pos_x: z.number().nullable(), pos_y: z.number().nullable(), rotation: z.number(), length_m: z.number().nullable(), width_m: z.number().nullable(),
+  assignment_type: z.string().max(40), label: z.string().max(300).nullable(), assigned_club_id: uuid.nullable(), logo_file_id: uuid.nullable(),
+  is_reserved: z.boolean(),
+});
+const publicPlanOut = z.object({ plan_id: uuid, tent_area_id: uuid.nullable(), has_model: z.boolean(), tables: z.array(publicPlanTableOut).max(2_000) });
 const plan3dRemovedOut = z.object({ deleted: z.literal(true), id: uuid });
-const plan3dOutput = z.union([confirmationPreviewOut, plan3dModelOut, plan3dRemovedOut]);
+const plan3dOutput = z.union([confirmationPreviewOut, plan3dModelOut, plan3dRemovedOut, publicPlanOut]);
+// cai.plan.15.layout (catering v4 § 1, § 4): the layout state of a plan and the answers of its writes.
+const layoutShowOut = z.object({
+  plan_id: uuid, name: z.string().max(300).nullable(), detail_plan: z.boolean(), layout_locked: z.boolean(), layout_locked_at: z.string().max(64).nullable(),
+  keep_clear_zones: z.array(z.object({ id: uuid, name: z.string().max(300).nullable() })).max(2_000),
+  tables: z.array(z.object({ id: uuid, number: z.number().int().nullable(), capacity: z.number().int(), pinned: z.boolean(), assigned: z.boolean() })).max(2_000),
+});
+const layoutPlanOut = z.object({ plan_id: uuid, layout_locked: z.boolean(), layout_locked_at: z.string().max(64).nullable() });
+const layoutTableOut = z.object({ id: uuid, number: z.number().int().nullable(), pinned: z.boolean() });
+const layoutZoneOut = z.object({ id: uuid, name: z.string().max(300).nullable(), keep_clear: z.boolean() });
+const layoutOutput = z.union([confirmationPreviewOut, layoutShowOut, layoutPlanOut, layoutTableOut, layoutZoneOut]);
 
 // Guest feed (moments) of an event: message-service app/routes/message.py, GuestFeedPostCreate and
 // its answers PublicEventFeedItem, PublicEventFeedPostResult and EventFeedModerationItem.
@@ -1240,6 +1305,23 @@ const anchorNewsOut = z.object({
   id: uuid, title: z.string().max(500), teaser: optText(1_000), category: optText(200), published_at: optWhen,
   is_pinned: z.boolean(), cover_image_file_id: optId,
 });
+// Public event cards (supply-service PublicEventMenuRead): prices as the service serializes a
+// Decimal; age_group null = "Altersgrenze ungeprüft"; allergens_confirmed false = "ungeprüft".
+const anchorAllergenOut = z.object({ type: z.string().max(40).optional(), name: z.string().max(100), symbol: z.string().max(16).nullable().optional() });
+const anchorColorantOut = z.object({ type: z.string().max(40).optional(), name: z.string().max(100), e_number: z.string().max(10).nullable().optional() });
+const anchorMoney = z.union([z.number(), z.string().max(20)]).nullable().optional();
+const anchorMenuItemOut = z.object({
+  id: uuid, name: z.string().max(200), description: optText(5_000), price: anchorMoney,
+  price_options: z.array(z.object({ label: z.string().max(80), price: z.union([z.number(), z.string().max(20)]), deposit: anchorMoney })).max(100).optional(),
+  category: optText(100), type_of_recipe: optText(40), is_available: z.boolean().optional(),
+  allergens: z.array(anchorAllergenOut).max(40).optional(), colorants: z.array(anchorColorantOut).max(40).optional(),
+  age_group: z.enum(["none", "teen", "adult"]).nullable().optional(), deposit: anchorMoney,
+  allergens_confirmed: z.boolean().optional(), sold_out: z.boolean().optional(),
+});
+const anchorMenuOut = z.object({
+  id: uuid, event_id: uuid, event_area_id: optId, menu_id: uuid, notes: optText(5_000), menu_name: optText(200),
+  menu_items: z.array(anchorMenuItemOut).max(1_000),
+});
 export const MOMENT_FIELDS = ["id", "body", "image_path", "published_at", "club_name"] as const;
 const anchorMomentOut = z.object({ id: uuid, body: optText(2_000), image_path: optText(500), published_at: when, club_name: optText(200) });
 const tagged = <N extends string, T extends z.ZodType>(quelle: N, items: T, max: number) =>
@@ -1251,6 +1333,7 @@ const anchorOutput = z.discriminatedUnion("quelle", [
   single("festival", anchorFestivalOut), tagged("news", anchorNewsOut, 50),
   single("news_article", anchorNewsOut.extend({ content: z.string().max(200_000) })),
   z.object({ quelle: z.literal("moments"), items: z.array(anchorMomentOut).max(24), unexpected_fields: z.array(z.string().max(100)).max(100) }).strict(),
+  tagged("menus", anchorMenuOut, 200),
 ]);
 
 /** Image types and size the content-service takes for a guest-feed image (event_feed.py, image_safety.py). */
@@ -1376,11 +1459,36 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
   ]), ownGroupOutput),
   // event_id is the festival day (catering v1 § 10.22).
   "cai.event.34.table_suggest_confirm": contract(union([
-    branch("suggest", { event_id: uuid, plan_id: uuid }),
-    branch("confirm", { event_id: uuid, plan_id: uuid, version: rowVersion, assignments: z.array(confirmAssignment).min(1).max(300) }, true),
+    // catering v4 § 2.1: without rules the legacy call; rules (also empty) is the rule mode,
+    // release_inactive only with it.
+    branch("suggest", { event_id: uuid, plan_id: uuid, rules: tableRules.optional(), release_inactive: z.boolean().optional() }),
+    // catering v4 § 3: confirm against the same call (rules, release_inactive); assignments may be
+    // empty when tables are released or vacated in the same confirmation.
+    branch("confirm", {
+      event_id: uuid, plan_id: uuid, version: rowVersion, assignments: z.array(confirmAssignment).max(300).default([]),
+      rules: tableRules.optional(), release_inactive: z.boolean().optional(),
+      release_table_ids: tableIdList.optional().describe("Tische abgesagter Parteien aus release (nie pending), höchstens 300."),
+      vacate_table_ids: tableIdList.optional().describe("Bisherige Tische einer Partei auf diesem Plan, die in derselben Bestätigung neue Tische bekommt (Umsetzen)."),
+    }, true),
     // catering v3 § 2.2: the suggestion's version as read and the tables of held_by_inactive.
     branch("release", { event_id: uuid, plan_id: uuid, version: rowVersion, table_ids: z.array(uuid).min(1).max(500).refine((items) => unique(items, (item) => item), "Ein Tisch darf nur einmal vorkommen.") }, true),
-  ]), tableOutput),
+  ]).superRefine((value, ctx) => {
+    if ((value.operation === "suggest" || value.operation === "confirm") && value.release_inactive === true && value.rules === undefined) {
+      ctx.addIssue({ code: "custom", path: ["release_inactive"], message: "release_inactive gilt nur zusammen mit rules (Regelmodus)." });
+    }
+    if (value.operation !== "confirm") return;
+    // The union's members are typed loosely (ZodObject<any>): read the lists as arrays.
+    const listOf = (entry: unknown): string[] => Array.isArray(entry) ? entry.map(String) : [];
+    const released = listOf(value.release_table_ids);
+    const vacated = listOf(value.vacate_table_ids);
+    if (listOf(value.assignments).length === 0 && released.length === 0 && vacated.length === 0) {
+      ctx.addIssue({ code: "custom", path: ["assignments"], message: "Bitte mindestens eine Zuteilung, Freigabe oder Räumung angeben." });
+    }
+    const vacatedSet = new Set(vacated.map((id) => id.toLowerCase()));
+    if (released.some((id) => vacatedSet.has(id.toLowerCase()))) {
+      ctx.addIssue({ code: "custom", path: ["release_table_ids"], message: "Ein Tisch kann nicht zugleich freigegeben und geräumt werden." });
+    }
+  }), tableOutput),
   // Free event page (contract event-seite-geruest v1 § 8): set needs either the ETag of show or
   // create: true (If-None-Match: *), never both and never neither.
   "cai.event.35.page_scaffold": contract(union([
@@ -1428,8 +1536,12 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     branch("news", { event_id: uuid, limit: z.number().int().min(1).max(50).default(12), angepinnt_nur: z.boolean().default(false) }),
     branch("news_article", { event_id: uuid, news_id: uuid }),
     branch("moments", { event_id: uuid, limit: z.number().int().min(1).max(24).default(12), nur_bilder: z.boolean().default(false), day_event_id: uuid.optional() }),
+    // The public cards of the event (catering v4 § 7, lageplan-3d v2 § 4.4) as the festival page reads them.
+    branch("menus", { event_id: uuid }),
   ]), anchorOutput),
-  "cai.event.28.menu_list_assign_unassign": contract(union([branch("list", { event_id: uuid }), branch("assign", { event_id: uuid, event_area_id: uuid, menu_id: uuid, notes: text.nullable().optional() }), branch("unassign", { event_menu_id: uuid }, true)])),
+  "cai.event.28.menu_list_assign_unassign": contract(union([branch("list", { event_id: uuid }), branch("assign", { event_id: uuid, event_area_id: uuid, menu_id: uuid, notes: text.nullable().optional() }), branch("unassign", { event_menu_id: uuid }, true),
+    // lageplan-3d v2 § 4.4: "heute aus" on this card; the whole list is replaced, [] clears it.
+    branch("sold_out", { event_id: uuid, event_menu_id: uuid, sold_out_item_ids: z.array(uuid).max(1_000).refine((items) => unique(items, (item) => item), "Jeder Artikel nur einmal.") }, true)])),
 
   "cai.plan.01.list": contract(plain({ event_id: uuid })),
   "cai.plan.02.show": contract(plain({ plan_id: uuid })),
@@ -1448,5 +1560,14 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     branch("show", { plan_id: uuid }),
     branch("set", { plan_id: uuid, model: plan3dModel }, true),
     branch("remove", { plan_id: uuid }, true),
+    branch("public_map", { plan_id: uuid }),
   ]), plan3dOutput),
+  "cai.plan.15.layout": contract(union([
+    branch("show", { plan_id: uuid }),
+    // § 4.1: locking is the acceptance point of the layout.
+    branch("lock", { plan_id: uuid }),
+    branch("unlock", { plan_id: uuid, reason: z.string().trim().min(1).max(200).describe("Grund des Entsperrens, ohne Personendaten; wird mit Zeit und Person protokolliert.") }, true),
+    branch("pin", { plan_id: uuid, table_id: uuid, pinned: z.boolean() }),
+    branch("keep_clear", { plan_id: uuid, zone_id: uuid, keep_clear: z.boolean() }),
+  ]), layoutOutput),
 });

@@ -613,6 +613,23 @@ const menu = "cai.event.28.menu_list_assign_unassign" as const;
 simple(menu, "list", "GET", by("/menu/events/", "event_id", "/menus"), { service: "supply" });
 simple(menu, "assign", "POST", fixed("/menu/events/menus"), { service: "supply", body: direct() });
 simple(menu, "unassign", "DELETE", by("/menu/events/menus/", "event_menu_id"), { service: "supply", deleted_id: "event_menu_id" });
+/**
+ * The card must be one of the named event's cards, and the event the selected club's: the
+ * supply-service checks only the person's right at the card's club (lageplan-3d v2 § 4.4).
+ */
+async function eventMenuOfEvent(input: JsonObject, client: ComvenioApiClient, context: RequestContext): Promise<JsonObject> {
+  // The write goes to supply, which has no club guard: the event read must answer (codex event-write-club-guard).
+  await eventOfClub(input, client, context, false);
+  const cards = await client.request<JsonValue>({ method: "GET", service: "supply", path: `/menu/events/${encodeURIComponent(string(input, "event_id"))}/menus`, context });
+  const card = Array.isArray(cards) ? cards.map(asObject).find((item) => sameId(item.id, input.event_menu_id)) : undefined;
+  if (!card) throw refusal(context, "NOT_FOUND", "event_menu_not_in_event", "Die Speisekarte gehört nicht zu diesem Event.");
+  return input;
+}
+// "heute aus" (lageplan-3d v2 § 4.4): the whole list of this card is replaced, [] clears it.
+simple(menu, "sold_out", "PUT", by("/menu/events/menus/", "event_menu_id"), {
+  service: "supply", prepare: eventMenuOfEvent,
+  body: (i) => ({ sold_out_item_ids: i.sold_out_item_ids ?? [] }),
+});
 
 // Festival pages (contracts event-festival-guest-clubs v1, event-festival-public-sections v1,
 // event-festival-checklist v1). The guest-club rows carry contact data: the default redaction masks
@@ -1027,18 +1044,28 @@ const TABLE_ISSUES = new Set(["capacity", "registration_missing", "club_missing"
 // service; it passes as code, an unknown one as other, never as free text.
 simple(tables, "suggest", "GET", by("/events/", "event_id", "/table-suggestion"), {
   prepare: festivalOfClub,
-  query: (i) => ({ plan_id: string(i, "plan_id") }),
+  // catering v4 § 2.1: rules as a comma list (also empty: the rule mode without rules);
+  // without rules the legacy call. release_inactive goes only in the rule mode.
+  query: (i) => ({
+    plan_id: string(i, "plan_id"),
+    ...(Array.isArray(i.rules) ? { rules: i.rules.map(String).join(",") } : {}),
+    ...(Array.isArray(i.rules) && i.release_inactive === true ? { release_inactive: "true" } : {}),
+  }),
   response: (value) => {
     const answer = record(redactEventPlanValue(value));
     const issues = Array.isArray(answer.inconsistent_tables) ? answer.inconsistent_tables.map(asObject) : [];
     const list = (key: string) => (Array.isArray(answer[key]) ? (answer[key] as JsonValue[]).map(withParty) : []);
     // catering v3 § 2.1: the reason is a fixed code of the service; an unknown one passes as other.
     const held = Array.isArray(answer.held_by_inactive) ? answer.held_by_inactive.map(asObject) : null;
+    // catering v4 § 2.6: the tables the rule mode would free, with the same fixed reasons.
+    const release = Array.isArray(answer.release) ? answer.release.map(asObject) : null;
+    const heldReason = (item: JsonObject) => ({ ...item, reason: typeof item.reason === "string" && HELD_REASON_SET.has(item.reason) ? item.reason : "other" });
     return {
       ...answer,
       assignments: list("assignments"),
       unassigned: list("unassigned"),
-      ...(held ? { held_by_inactive: held.map((item) => ({ ...item, reason: typeof item.reason === "string" && HELD_REASON_SET.has(item.reason) ? item.reason : "other" })) } : {}),
+      ...(held ? { held_by_inactive: held.map(heldReason) } : {}),
+      ...(release ? { release: release.map(heldReason) } : {}),
       inconsistent_tables: issues.map((item) => ({
         id: item.id ?? null,
         number: typeof item.number === "number" ? item.number : null,
@@ -1051,7 +1078,16 @@ simple(tables, "suggest", "GET", by("/events/", "event_id", "/table-suggestion")
 // caller saw (412 otherwise, § 10.9), all tables or none.
 simple(tables, "confirm", "POST", by("/events/", "event_id", "/table-suggestion/confirm"), {
   prepare: checked(strongVersion, festivalOfClub),
-  body: (i) => ({ plan_id: string(i, "plan_id"), assignments: i.assignments ?? [] }),
+  // catering v4 § 3.1: rules and release_inactive bind the confirmation to the rule-mode call;
+  // the two lists go only when given (an older service forbids unknown keys).
+  body: (i) => ({
+    plan_id: string(i, "plan_id"),
+    assignments: i.assignments ?? [],
+    ...(Array.isArray(i.rules) ? { rules: i.rules } : {}),
+    ...(Array.isArray(i.rules) && i.release_inactive === true ? { release_inactive: true } : {}),
+    ...(Array.isArray(i.release_table_ids) ? { release_table_ids: i.release_table_ids } : {}),
+    ...(Array.isArray(i.vacate_table_ids) ? { vacate_table_ids: i.vacate_table_ids } : {}),
+  }),
   if_match: ifMatchGiven,
   response: (value) => {
     const answer = record(redactEventPlanValue(value));
@@ -1427,6 +1463,8 @@ function modelView(value: JsonValue): JsonObject {
       sha256: typeof row.sha256 === "string" ? row.sha256 : "",
     },
     stale: row.stale === true,
+    // lageplan-3d v2 § 6: the special names the service found in an inner model.
+    special_names: Array.isArray(row.special_names) ? row.special_names.filter((name): name is string => typeof name === "string") : [],
   };
 }
 simple(model3d, "show", "GET", by("/events/map-plans/", "plan_id", "/model"), { prepare: planOfClub, response: (value) => modelView(value) });
@@ -1434,6 +1472,105 @@ simple(model3d, "set", "PUT", by("/events/map-plans/", "plan_id", "/model"), { p
 // Removing keeps the files in the club's storage (§ 2 "Beanstandete Datei": delete them or make
 // them private with cai.data.10.visibility).
 simple(model3d, "remove", "DELETE", by("/events/map-plans/", "plan_id", "/model"), { prepare: planOfClub, deleted_id: "plan_id" });
+const numberOrNull = (value: JsonValue | undefined): JsonValue => typeof value === "number" && Number.isFinite(value) ? value : null;
+const idOrNull = (value: JsonValue | undefined): JsonValue => typeof value === "string" ? value : null;
+// The public plan (catering v4 § 5, lageplan-3d v2 § 1.3), field by field: what a guest sees, no
+// registration or person field even if the service sent one.
+simple(model3d, "public_map", "GET", (i) => `/public/map-plans/${encodeURIComponent(string(i, "plan_id"))}/map`, {
+  prepare: planOfClub,
+  response: (value, input) => {
+    const answer = asObject(value);
+    const plan = answer.plan && typeof answer.plan === "object" && !Array.isArray(answer.plan) ? asObject(answer.plan) : {};
+    return {
+      plan_id: string(input, "plan_id"),
+      tent_area_id: idOrNull(answer.tent_area_id),
+      has_model: plan.has_model === true,
+      tables: (Array.isArray(answer.tables) ? answer.tables : []).map((entry) => {
+        const row = asObject(entry);
+        return {
+          id: row.id ?? null, number: numberOrNull(row.number), capacity: typeof row.capacity === "number" ? row.capacity : 0,
+          shape: typeof row.shape === "string" ? row.shape : "", furniture_type: typeof row.furniture_type === "string" ? row.furniture_type : "custom",
+          pos_x: numberOrNull(row.pos_x), pos_y: numberOrNull(row.pos_y), rotation: typeof row.rotation === "number" ? row.rotation : 0,
+          length_m: numberOrNull(row.length_m), width_m: numberOrNull(row.width_m),
+          assignment_type: typeof row.assignment_type === "string" ? row.assignment_type : "none",
+          label: typeof row.label === "string" ? row.label : null,
+          assigned_club_id: idOrNull(row.assigned_club_id), logo_file_id: idOrNull(row.logo_file_id),
+          is_reserved: row.is_reserved === true,
+        };
+      }),
+    };
+  },
+});
+
+// Saalplanung (catering v4 § 1, § 4): the layout of a plan. Every operation binds the plan to the
+// selected club (planOfClub); pin and keep_clear take only a table or zone of that plan.
+const layout = "cai.plan.15.layout" as const;
+/** The plan's aggregate, bound to the selected club like planOfClub (one read of the aggregate). */
+async function planAggregate(input: JsonObject, client: ComvenioApiClient, context: RequestContext): Promise<JsonObject> {
+  const aggregate = await readForClubCheck(`/events/map-plans/${encodeURIComponent(string(input, "plan_id"))}/map`, client, context, false);
+  const plan = aggregate && aggregate.plan && typeof aggregate.plan === "object" && !Array.isArray(aggregate.plan) ? asObject(aggregate.plan) : null;
+  if (!aggregate || !plan || typeof plan.event_id !== "string") {
+    throw refusal(context, "VALIDATION_FAILED", "event_not_in_club", "Das Event gehört nicht zum gewählten Verein.");
+  }
+  await eventOfClub({ ...input, event_id: plan.event_id }, client, context, false);
+  return aggregate;
+}
+const rowsOf = (value: JsonValue | undefined): JsonObject[] => Array.isArray(value) ? value.map(asObject) : [];
+async function tableOnPlan(input: JsonObject, client: ComvenioApiClient, context: RequestContext): Promise<JsonObject> {
+  const aggregate = await planAggregate(input, client, context);
+  if (!rowsOf(aggregate.tables).some((row) => sameId(row.id, input.table_id))) {
+    throw refusal(context, "NOT_FOUND", "table_not_on_plan", "Den Tisch gibt es auf diesem Plan nicht.");
+  }
+  return input;
+}
+async function zoneOnPlan(input: JsonObject, client: ComvenioApiClient, context: RequestContext): Promise<JsonObject> {
+  const aggregate = await planAggregate(input, client, context);
+  if (!rowsOf(aggregate.zones).some((row) => sameId(row.id, input.zone_id))) {
+    throw refusal(context, "NOT_FOUND", "zone_not_on_plan", "Die Fläche gibt es auf diesem Plan nicht.");
+  }
+  return input;
+}
+const planState = (value: JsonValue, input: JsonObject): JsonValue => {
+  const plan = asObject(value);
+  return { plan_id: string(input, "plan_id"), layout_locked: plan.layout_locked === true, layout_locked_at: typeof plan.layout_locked_at === "string" ? plan.layout_locked_at : null };
+};
+simple(layout, "show", "GET", by("/events/map-plans/", "plan_id", "/map"), {
+  prepare: planOfClub,
+  response: (value, input) => {
+    const aggregate = asObject(value);
+    const plan = aggregate.plan && typeof aggregate.plan === "object" && !Array.isArray(aggregate.plan) ? asObject(aggregate.plan) : {};
+    return {
+      plan_id: string(input, "plan_id"),
+      name: typeof plan.name === "string" ? plan.name : null,
+      detail_plan: typeof plan.parent_zone_id === "string",
+      layout_locked: plan.layout_locked === true,
+      layout_locked_at: typeof plan.layout_locked_at === "string" ? plan.layout_locked_at : null,
+      keep_clear_zones: rowsOf(aggregate.zones).filter((row) => row.keep_clear === true).map((row) => ({ id: row.id ?? null, name: typeof row.name === "string" ? row.name : null })),
+      tables: rowsOf(aggregate.tables).map((row) => ({
+        id: row.id ?? null, number: numberOrNull(row.number), capacity: typeof row.capacity === "number" ? row.capacity : 0,
+        pinned: row.pinned === true, assigned: typeof row.assignment_type === "string" && row.assignment_type !== "none",
+      })),
+    };
+  },
+});
+simple(layout, "lock", "PATCH", by("/events/map-plans/", "plan_id"), { prepare: planOfClub, body: () => ({ layout_locked: true }), response: planState });
+simple(layout, "unlock", "PATCH", by("/events/map-plans/", "plan_id"), {
+  prepare: planOfClub, body: (i) => ({ layout_locked: false, layout_unlock_reason: string(i, "reason") }), response: planState,
+});
+simple(layout, "pin", "PATCH", by("/events/tables/", "table_id"), {
+  prepare: tableOnPlan, body: (i) => ({ pinned: i.pinned === true }),
+  response: (value) => {
+    const row = asObject(value);
+    return { id: row.id ?? null, number: numberOrNull(row.number), pinned: row.pinned === true };
+  },
+});
+simple(layout, "keep_clear", "PATCH", by("/events/map-zones/", "zone_id"), {
+  prepare: zoneOnPlan, body: (i) => ({ keep_clear: i.keep_clear === true }),
+  response: (value) => {
+    const row = asObject(value);
+    return { id: row.id ?? null, name: typeof row.name === "string" ? row.name : null, keep_clear: row.keep_clear === true };
+  },
+});
 
 // Guest feed (moments) of an event (message-service app/routes/message.py).
 const feed = "cai.event.36.feed_list_post_moderation_approve_reject" as const;
@@ -1520,6 +1657,26 @@ const anchorRead = (operation: string, service: RouteSpec["service"], path: Path
     service, prepare: (input, client, context) => eventOfClub(input, client, context, false), ...(query ? { query } : {}),
     response: response ?? ((value): JsonValue => Array.isArray(value) ? { quelle: operation, items: value } : { quelle: operation, item: value }),
   });
+/** The public cards with the fields the tent shows (lageplan-3d v2 § 4.3, § 4.4), nothing more. */
+function menusAnswer(value: JsonValue): JsonValue {
+  const pickFrom = (row: JsonObject, keys: readonly string[]): JsonObject => Object.fromEntries(keys.flatMap((name) => row[name] === undefined ? [] : [[name, row[name]!]]));
+  const cards = Array.isArray(value) ? value.map(asObject) : [];
+  return {
+    quelle: "menus",
+    items: cards.map((card) => ({
+      ...pickFrom(card, ["id", "event_id", "event_area_id", "menu_id", "notes", "menu_name"]),
+      menu_items: (Array.isArray(card.menu_items) ? card.menu_items : []).map((entry) => {
+        const item = asObject(entry);
+        return {
+          ...pickFrom(item, ["id", "name", "description", "price", "category", "type_of_recipe", "is_available", "age_group", "deposit", "allergens_confirmed", "sold_out"]),
+          price_options: (Array.isArray(item.price_options) ? item.price_options : []).map((option) => pickFrom(asObject(option), ["label", "price", "deposit"])),
+          allergens: (Array.isArray(item.allergens) ? item.allergens : []).map((allergen) => pickFrom(asObject(allergen), ["type", "name", "symbol"])),
+          colorants: (Array.isArray(item.colorants) ? item.colorants : []).map((colorant) => pickFrom(asObject(colorant), ["type", "name", "e_number"])),
+        };
+      }),
+    })),
+  };
+}
 /** The moments as the page gets them, plus every field the service sent beyond the allowed five. */
 function momentsAnswer(value: JsonValue): JsonValue {
   const rows = Array.isArray(value) ? value.map(asObject) : [];
@@ -1543,6 +1700,7 @@ anchorRead("festival_days", "event", publicEvent("/children"));
 anchorRead("festival", "event", publicEvent("/festival"));
 anchorRead("news", "content", publicEvent("/news"), (i) => queryOf(i, { limit: "limit", angepinnt_nur: "pinned_only" }));
 anchorRead("news_article", "content", (i) => `${publicEvent("/news/")(i)}${encodeURIComponent(string(i, "news_id"))}`);
+anchorRead("menus", "supply", (i) => `/menu/events/${encodeURIComponent(string(i, "event_id"))}/public-menus`, (i) => ({ club_id: string(i, "club_id") }), menusAnswer);
 anchorRead("moments", "message", (i) => `/public/event-feed/${encodeURIComponent(string(i, "event_id"))}/anker`, (i) => queryOf(i, { limit: "limit", nur_bilder: "nur_bilder", day_event_id: "day_event_id" }), momentsAnswer);
 
 export function hasK8OperationHandler(actionId: K8ActionId, operation: string): boolean {

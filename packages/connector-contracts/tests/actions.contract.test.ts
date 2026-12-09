@@ -232,8 +232,9 @@ describe("Comvenio connector inventory contract", () => {
     // +1 3D model of a site plan, DEV only (contract event-lageplan-3d v1 § 6, cai.plan.14.model).
     // +1 guest feed (moments) of an event, DEV only (Jagabluat festival page, cai.event.36.feed_list_post_moderation_approve_reject).
     // +2 image of a moment and public anchor sources, DEV only (contract homepage-datenanker v1.3, cai.event.37..38).
-    expect(directActionIds).toHaveLength(474);
-    expect(new Set(directActionIds).size).toBe(474);
+    // +2 Saalplanung, DEV only (contracts event-festival-catering v4, event-lageplan-3d v2: cai.plan.15.layout, cai.menu.12.allergen_review).
+    expect(directActionIds).toHaveLength(476);
+    expect(new Set(directActionIds).size).toBe(476);
     expect(additiveActionIds).toEqual([
       // Chronicle backfill (user-service, task ee9703ef): no legacy command; MasterAdmin only.
       "cai.chronicle.01.backfill",
@@ -383,6 +384,8 @@ describe("Comvenio connector inventory contract", () => {
       // Recipe links of a menu item (supply-service /menu/menu-items/{id}/recipes, G4): the
       // web-page sets them in MenuItemRecipeManager; no legacy command.
       "cai.menu.11.item_recipes",
+      // Allergen review of a menu item (contract event-lageplan-3d v2 § 4.4, DEV only): no legacy command.
+      "cai.menu.12.allergen_review",
       // Own notification inbox (notify-service /notifications/inbox): the signed-in person only,
       // entries without a club included; no legacy command.
       "cai.notification.01.inbox",
@@ -394,6 +397,9 @@ describe("Comvenio connector inventory contract", () => {
       // 3D model of a site plan (contract event-lageplan-3d v1 § 6, accepted 2026-12-09 for DEV):
       // no legacy command.
       "cai.plan.14.model",
+      // Layout of a plan: lock, unlock, pin, keep_clear (contract event-festival-catering v4 § 1, § 4,
+      // DEV only): no legacy command.
+      "cai.plan.15.layout",
       // Header of the own public profile (task a9cc471d): user-service /profile/me/design and the
       // content-service header routes; always the signed-in person, no legacy command.
       "cai.profile.01.show",
@@ -474,8 +480,8 @@ describe("Comvenio connector inventory contract", () => {
     expect(Object.keys(definitions).sort()).toEqual([...directActionIds].sort());
     expect(Object.keys(schemas).sort()).toEqual([...directActionIds].sort());
     expect(summary).toMatchObject({
-      discovered_actions: 474,
-      published_domain_actions: 472,
+      discovered_actions: 476,
+      published_domain_actions: 474,
       blocked_action_ids: [
         "cai.club.01.info",
         "cai.role.15.effective",
@@ -902,17 +908,17 @@ function k8Dependencies(client: ComvenioApiClient): K8ExecutionDependencies {
 }
 
 describe("K8 event and plan adapter contract", () => {
-  test("TC-01/TC-02: exposes EventToolSet, PlanToolSet, preview policy and exactly 37/14 action contracts", () => {
+  test("TC-01/TC-02: exposes EventToolSet, PlanToolSet, preview policy and exactly 37/15 action contracts", () => {
     expect(K8_EVENT_ACTION_IDS).toHaveLength(37);
-    expect(K8_PLAN_ACTION_IDS).toHaveLength(14);
-    expect(K8_ACTION_IDS).toHaveLength(51);
-    expect(Object.keys(K8_ACTION_DEFINITIONS)).toHaveLength(51);
-    expect(Object.keys(K8_ACTION_SCHEMAS)).toHaveLength(51);
+    expect(K8_PLAN_ACTION_IDS).toHaveLength(15); // +1 cai.plan.15.layout (catering v4, DEV only)
+    expect(K8_ACTION_IDS).toHaveLength(52);
+    expect(Object.keys(K8_ACTION_DEFINITIONS)).toHaveLength(52);
+    expect(Object.keys(K8_ACTION_SCHEMAS)).toHaveLength(52);
     expect(new EventConfirmationPolicy()).toBeInstanceOf(EventConfirmationPolicy);
 
     const sets = createK8ToolSets(k8Dependencies(k7Client(async () => null)));
     expect(sets.event.listDefinitions()).toHaveLength(37);
-    expect(sets.plan.listDefinitions()).toHaveLength(14);
+    expect(sets.plan.listDefinitions()).toHaveLength(15);
     for (const definition of Object.values(K8_ACTION_DEFINITIONS)) {
       expect(Object.keys(definition.operations).length).toBeGreaterThan(0);
     }
@@ -1349,16 +1355,16 @@ function k11Dependencies(client: ComvenioApiClient): K11ExecutionDependencies {
 }
 
 describe("K11 recipe, ingredient, shopping and menu adapter contract", () => {
-  test("TC-01/TC-02: exposes all six entities and exactly 6/5/11/23/2/11 actions", () => {
+  test("TC-01/TC-02: exposes all six entities and exactly 6/5/11/23/2/12 actions", () => {
     expect(K11_RECIPE_ACTION_IDS).toHaveLength(6);
     expect(K11_INGREDIENT_ACTION_IDS).toHaveLength(5);
     expect(K11_INGREDIENT_CATEGORY_ACTION_IDS).toHaveLength(11);
     expect(K11_SHOPPING_ACTION_IDS).toHaveLength(23);
     expect(K11_TEMPLATE_ACTION_IDS).toHaveLength(2);
-    expect(K11_MENU_ACTION_IDS).toHaveLength(11);
-    expect(K11_ACTION_IDS).toHaveLength(58);
-    expect(Object.keys(K11_ACTION_DEFINITIONS)).toHaveLength(58);
-    expect(Object.keys(K11_ACTION_SCHEMAS)).toHaveLength(58);
+    expect(K11_MENU_ACTION_IDS).toHaveLength(12); // +1 cai.menu.12.allergen_review (lageplan-3d v2, DEV only)
+    expect(K11_ACTION_IDS).toHaveLength(59);
+    expect(Object.keys(K11_ACTION_DEFINITIONS)).toHaveLength(59);
+    expect(Object.keys(K11_ACTION_SCHEMAS)).toHaveLength(59);
     const sets = createK11ToolSets(k11Dependencies(k7Client(async () => [])));
     expect({
       recipe: sets.recipe.listDefinitions().length,
@@ -1367,7 +1373,7 @@ describe("K11 recipe, ingredient, shopping and menu adapter contract", () => {
       shopping: sets.shopping.listDefinitions().length,
       template: sets.template.listDefinitions().length,
       menu: sets.menu.listDefinitions().length,
-    }).toEqual({ recipe: 6, ingredient: 5, ingredient_category: 11, shopping: 23, template: 2, menu: 11 });
+    }).toEqual({ recipe: 6, ingredient: 5, ingredient_category: 11, shopping: 23, template: 2, menu: 12 });
   });
 
   test("corrects the legacy from-template risk and confirms implicit ingredient creation", () => {

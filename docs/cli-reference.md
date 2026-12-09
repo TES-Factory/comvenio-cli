@@ -215,7 +215,8 @@ comvenio action call cai.verify.01.url \
 - `cai.plan.11.export` — export (ändern mit Bestätigung) · Scopes: `files.export`, `event.read`
 - `cai.plan.12.illustrate` — illustrate (ändern mit Bestätigung) · Scopes: `files.export`, `event.read`
 - `cai.plan.13.compose` — compose (ändern mit Bestätigung) · Scopes: `files.write`, `event.write`
-- `cai.plan.14.model` — show, set, remove (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
+- `cai.plan.14.model` — show, set, remove, public_map (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
+- `cai.plan.15.layout` — show, lock, unlock, pin, keep_clear (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 <!-- /gen:docs -->
 
 ## Fehler

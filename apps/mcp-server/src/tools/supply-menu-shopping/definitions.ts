@@ -123,6 +123,16 @@ export const K11_ACTION_DEFINITIONS: Readonly<Record<K11ActionId, K11ActionDefin
     operation({ name: "add", permission: "supply_manage", routes: [route("GET", "/menu/items/{menu_item_id}", "preflight"), route("POST", "/menu/menu-items/{menu_item_id}/recipes")] }),
     operation({ name: "remove", permission: "supply_manage", risk: "critical_write", routes: [route("GET", "/menu/items/{menu_item_id}", "preflight"), route("DELETE", "/menu/menu-items/{menu_item_id}/recipes/{recipe_id}")] }),
   ]),
+  // Contract event-lageplan-3d v2 § 4.4 (accepted by Tom 2026-12-09, DEV only): the review view of
+  // a menu item (recipes, ingredients with quantity and unit, allergens, colorants) with its
+  // version, and the confirmation bound to that version. Confirming makes the card show the
+  // allergens as checked, publicly: a confirmed write. Both routes carry the selected club in the
+  // path; the service answers 404 for an item of another club.
+  // Released on DEV only: DEVELOPMENT_RELEASED_ACTION_IDS in domain-runtime.ts.
+  "cai.menu.12.allergen_review": action("cai.menu.12.allergen_review", "menu", "allergen-review|confirm-allergens", [
+    operation({ name: "review", permission: "supply_read", risk: "read", routes: [route("GET", "/menu/club/{club_id}/menu-items/{menu_item_id}/allergen-review")] }),
+    operation({ name: "confirm", permission: "supply_manage", risk: "critical_write", external: "comvenio_public", routes: [route("POST", "/menu/club/{club_id}/menu-items/{menu_item_id}/confirm-allergens")] }),
+  ]),
   "cai.menu.10.export": action("cai.menu.10.export", "menu", "export", [job("export", ["supply.read", "files.export"], "supply_read", [route("GET", "/menu/club/{club_id}/menus/{menu_id}/public", "preflight")])]),
 });
 
