@@ -116,7 +116,7 @@ const publicNews = z.object({
   sanitized_html: z.string().nullable(),
   hero_url: httpsUrl.nullable(),
   published_at: instant,
-  // Transition only: no longer emitted (user-name-exposure v1 §4); dropped in a later version.
+  // Transition only: no longer emitted (user-name-exposure v1 §5); dropped in a later version.
   author_display_name: z.string().nullable().optional(),
 }).strict();
 
