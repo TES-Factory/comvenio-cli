@@ -257,6 +257,18 @@ Ein Hauptplan mit Bild (kein Detailplan, Hintergrund und Koordinaten `image`) ka
 - **Beanstandete Datei:** `remove` nimmt das Modell nur von der Seite; die Dateien bleiben öffentlich in der Vereinsablage, bis du sie mit `cai.data.07.delete` löschst oder mit `cai.data.10.visibility` auf nicht öffentlich stellst.
 - **Ablehnungen** nennen den Teil: `plan_3d_invalid: model` (Modell verletzt eine Regel), `image` (Bild oder Pixelsumme), `file` (Datei fehlt, gehört nicht dem Verein oder ist nicht öffentlich), `points` (Punkte, Gruppen, Ansichten), `text` (Texte, Nennungen, Rechtebestätigung), `plan` (Detailplan oder Plan ohne Bild); `plan_3d_too_large` (über 6 MiB).
 
+### Saalplanung im Festzelt (nur DEV)
+
+Verträge `event-festival-guest-clubs` v4, `event-festival-catering` v4 und `event-lageplan-3d` v2. Die neuen Actions `cai.plan.15.layout` und `cai.menu.12.allergen_review` sind nur auf DEV freigegeben; die neuen Felder der bestehenden Actions wirken erst, wenn die Dienste sie auf der Umgebung kennen.
+
+1. **Ort und Fahnenplatz am Gastverein** (Planer, in `changes` von `cai.event.29… "operation":"update"`): `"locality":"Altenstetten"` (nur Ort oder Ortsteil, keine Straße, keine Namen von Personen; `""` leert) und `"flag_slot":4` (Platz 1 bis 40 an der Fahnenwand, `0` leert; nur bei Fahnenabordnung und Zusage). Der Gastverein ändert seinen Ort über `respond` (`response.locality`), den Fahnenplatz nicht. Öffentlich erscheint keins der beiden Felder. `mine` zeigt dem Gastverein zusätzlich seine Tische (`my_tables`).
+2. **Ehrenplätze vorn:** in `cai.event.33… "operation":"set"` je Gruppe `"seat_front":true`.
+3. **Vorschlag mit Regeln:** `--input '{"operation":"suggest","event_id":"<festtag-id>","plan_id":"<plan-id>","rules":["patron_front","honor_front","bands_stage","flags_front","same_locality"],"release_inactive":true}'`. Ohne `rules` rechnet der Dienst wie bisher; `[]` ist der Regelmodus ohne Regeln. Die Antwort nennt je Partei `tier` und `split`, dazu `rules_ignored` (etwa `no_stage_marker`, `no_scale`) und unter `release` die Tische abgesagter Parteien, die frei würden (nie die eines Vereins ohne Rückmeldung).
+4. **Bestätigen, umsetzen, freigeben** (kritisch, alles oder nichts): `confirm` mit denselben `rules` und `release_inactive` wie beim Vorschlag, dazu `"release_table_ids":[…]` (aus `release`) und `"vacate_table_ids":[…]` (bisherige Tische einer Partei auf diesem Plan, die in derselben Bestätigung neue Tische bekommt). `assignments` darf dann leer sein. Angeheftete Tische lehnt der Dienst ab (409).
+5. **Aufstellung:** `comvenio action call cai.plan.15.layout --input '{"operation":"show","plan_id":"<plan-id>"}'` zeigt Sperre, freizuhaltende Flächen und angeheftete Tische. `"operation":"lock"` sperrt die Aufstellung (das ist ihre Abnahme); `"operation":"unlock"` (kritisch) braucht `"reason"` (höchstens 200 Zeichen, ohne Personendaten). `"operation":"pin"` mit `table_id` und `pinned` heftet einen Tisch an (auch auf einem gesperrten Plan); `"operation":"keep_clear"` mit `zone_id` und `keep_clear` markiert Gänge und Notausgänge (auf einem gesperrten Plan 409). Die Sperre ersetzt nicht den genehmigten Bestuhlungs- und Rettungswegeplan.
+6. **Innenmodell des Zelts:** `cai.plan.14.model` nimmt auch Detailpläne an (Maßstab Pflicht, `points` freiwillig, keine Tische im Modell). `show` nennt unter `special_names` die erkannten Knoten (`eingang`, `buehne`, `fahnenwand_<n>`, `schaenke`, `ausgabe` …). `"operation":"public_map"` zeigt den Plan, wie ihn Besucher sehen: `tent_area_id` (der öffentliche Bereich des Zelts) und die Tische in der öffentlichen Form („reserviert“ ohne Namen).
+7. **Speisekarte im Zelt:** „heute aus“ je Eventkarte (kritisch, öffentlich): `cai.event.28… --input '{"operation":"sold_out","event_id":"<event-id>","event_menu_id":"<karte-id>","sold_out_item_ids":["<artikel-id>"]}'` (die Liste ersetzt die bisherige, `[]` leert). Was Besucher sehen: `cai.event.38… "operation":"menus"` mit `age_group`, `deposit`, `allergens_confirmed` und `sold_out` je Artikel. Pfand und Allergenprüfung: siehe [Speisekarten](speisekarten.md).
+
 ## Beispiele
 
 Event-Objekt beim Anlegen (`event`-Feld von `cai.event.03.create`):
@@ -1013,7 +1025,7 @@ Zweck: Wer arbeitet wann und wo — und wo ist noch Platz für mich?
 - `cai.event.25.external_sync_workflows` — list, add, show, update, delete, matches, run, stats, provider_run (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.event.26.instance_previous_next_compare_clone_next` — previous, next, compare, clone_next (lesen, ändern) · Scopes: `event.read`, `event.write`
 - `cai.event.27.child_list_create_invitation_summary` — list, create, invitation_summary (lesen, ändern) · Scopes: `event.read`, `event.write`
-- `cai.event.28.menu_list_assign_unassign` — list, assign, unassign (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
+- `cai.event.28.menu_list_assign_unassign` — list, assign, unassign, sold_out (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.event.29.guest_club_list_invite_resend_update_cancel_respond` — list, invite, resend, update, cancel, respond, mine, withdraw (lesen, ändern mit Bestätigung, ändern) · Scopes: `event.read`, `event.write`
 - `cai.event.30.parade_get_set_export` — get, set, export (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.event.31.festival_kinds_profile_template_apply` — kinds, profile, profile_set, template_apply (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
@@ -1023,7 +1035,7 @@ Zweck: Wer arbeitet wann und wo — und wo ist noch Platz für mich?
 - `cai.event.35.page_scaffold` — show, set, mode, delete, preview, preview_revoke (lesen, ändern mit Bestätigung, ändern) · Scopes: `event.read`, `event.write`
 - `cai.event.36.feed_list_post_moderation_approve_reject` — list, post, moderation, approve, reject (lesen, ändern mit Bestätigung, ändern) · Scopes: `event.read`, `event.write`
 - `cai.event.37.feed_image_upload` — upload (ändern) · Scopes: `event.write`, `files.import`, `files.write`
-- `cai.event.38.public_anchor_sources` — areas, area, area_hours, program, sponsor_links, festival_days, festival, news, news_article, moments (lesen) · Scopes: `event.read`
+- `cai.event.38.public_anchor_sources` — areas, area, area_hours, program, sponsor_links, festival_days, festival, news, news_article, moments, menus (lesen) · Scopes: `event.read`
 - Felder und Werte: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"event"}'` (`club_id` setzt die Anmeldung — nie in `--input`)
 
 **plan**
@@ -1041,7 +1053,8 @@ Zweck: Wer arbeitet wann und wo — und wo ist noch Platz für mich?
 - `cai.plan.11.export` — export (ändern mit Bestätigung) · Scopes: `files.export`, `event.read`
 - `cai.plan.12.illustrate` — illustrate (ändern mit Bestätigung) · Scopes: `files.export`, `event.read`
 - `cai.plan.13.compose` — compose (ändern mit Bestätigung) · Scopes: `files.write`, `event.write`
-- `cai.plan.14.model` — show, set, remove (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
+- `cai.plan.14.model` — show, set, remove, public_map (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
+- `cai.plan.15.layout` — show, lock, unlock, pin, keep_clear (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 <!-- /gen:docs -->
 
 ## Fehler

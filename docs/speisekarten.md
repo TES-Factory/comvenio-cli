@@ -86,6 +86,15 @@ Ein fehlendes Recht meldet `403`.
 4. Design lässt sich auch direkt beim Anlegen setzen: `cai.menu.09.apply` nimmt im `menu`-Objekt zusätzlich `design_config` entgegen; die einfache `cai.menu.01.create` kennt kein Design-Feld — dafür danach `menu style` verwenden.
 5. Der Inhalt des freien CSS wird nur auf die genannten unsicheren Muster geprüft, nicht inhaltlich validiert — für gültiges, wirksames CSS bist du selbst verantwortlich.
 
+### Pfand und Allergenprüfung (Speisekarte im Zelt)
+
+Vertrag `event-lageplan-3d` v2 § 4.4. Die Allergenprüfung ist nur auf DEV freigegeben.
+
+1. **Pfand:** `cai.menu.04.add_item` und `cai.menu.05.update_item` nehmen `"deposit":1.00` (Euro, neben `selling_price`; `null` entfernt es) und je Variante in `price_options` ein eigenes `deposit`. Die Karte zeigt es neben dem jeweiligen Preis; ohne Angabe erscheint kein Pfand.
+2. **Prüfansicht lesen:** `comvenio action call cai.menu.12.allergen_review --input '{"operation":"review","menu_item_id":"<artikel-id>"}'` zeigt Rezepturen, Zutaten mit Menge und Einheit, Allergene, Farbstoffe und die geprüfte Fassung `version`.
+3. **Bestätigen** (kritisch, danach öffentlich „geprüft“): `--input '{"operation":"confirm","menu_item_id":"<artikel-id>","expected_version":"<version aus review>"}'`. Hat sich eine Rezeptur inzwischen geändert, lehnt der Dienst ab (412): neu prüfen. Jede spätere Änderung an Rezeptur, Zutat oder Zuordnung macht den Artikel wieder „ungeprüft“; ein Artikel ohne Rezeptur lässt sich nicht bestätigen.
+4. Die Altersstufe (`age_group`) leitet der Dienst aus den Rezepturen ab; ohne Rezeptur heißt sie „ungeprüft“. „Heute aus“ gilt je Eventkarte: siehe [Veranstaltungen](veranstaltungen.md), Saalplanung.
+
 ## Beispiele
 
 Zutat anlegen:
@@ -297,6 +306,7 @@ Die Einheiten heißen `gr`, `pc` und `portion` — nicht `g`, `piece` oder `serv
 - `cai.menu.09.apply` — apply (ändern mit Bestätigung) · Scopes: `supply.write`
 - `cai.menu.10.export` — export (ändern) · Scopes: `supply.read`, `files.export`
 - `cai.menu.11.item_recipes` — list, add, remove (lesen, ändern, ändern mit Bestätigung) · Scopes: `supply.read`, `supply.write`
+- `cai.menu.12.allergen_review` — review, confirm (lesen, ändern mit Bestätigung) · Scopes: `supply.read`, `supply.write`
 - Felder und Werte: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"menu"}'` (`club_id` setzt die Anmeldung — nie in `--input`)
 <!-- /gen:docs -->
 

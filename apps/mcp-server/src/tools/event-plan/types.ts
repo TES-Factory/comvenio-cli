@@ -61,6 +61,8 @@ export const K8_PLAN_ACTION_IDS = [
   "cai.plan.12.illustrate",
   "cai.plan.13.compose",
   "cai.plan.14.model",
+  // Saalplanung (event-festival-catering v4 § 1, § 4): lock, unlock with reason, pin, keep_clear (DEV only).
+  "cai.plan.15.layout",
 ] as const;
 
 export const K8_ACTION_IDS = [...K8_EVENT_ACTION_IDS, ...K8_PLAN_ACTION_IDS] as const;
