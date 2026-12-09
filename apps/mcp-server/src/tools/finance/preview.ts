@@ -459,15 +459,66 @@ const APPLICATION_NOTE = "Anrechnung zuerst auf die Rückforderung, dann auf die
 const day = (value: JsonValue | undefined): string | null => (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/u.test(value) ? value : null);
 const cents = (value: JsonValue | undefined): number | null => (typeof value === "number" && Number.isInteger(value) ? value : null);
 const euroText = (value: number | null) => (value === null ? "—" : `${(value / 100).toFixed(2).replace(".", ",")} €`);
-async function clubPlanOn(client: ComvenioApiClient, context: RequestContext, onDay: string | null): Promise<JsonObject | null> {
+/**
+ * The club plan of a day as the service finds it (club_plan_on: no department, period holds the
+ * day, earliest start first) and what it means for a write there: OPEN takes it, CLOSED and
+ * MISSING do not, UNREAD could not be read (Gegenlesen 51b24773..1aba4c74, 10).
+ */
+type PlanOfDay = { state: "OPEN" | "CLOSED" | "MISSING" | "UNREAD"; plan: JsonObject | null };
+async function clubPlanOn(client: ComvenioApiClient, context: RequestContext, onDay: string | null): Promise<PlanOfDay> {
   try {
-    if (!context.club_id || onDay === null) return null;
+    if (!context.club_id || onDay === null) return { state: "UNREAD", plan: null };
     const rows = await request(client, context, "GET", `/clubs/${context.club_id}/finance-plans`);
-    return (Array.isArray(rows) ? rows.map(record) : []).find((plan) => !plan.department_id && typeof plan.period_start === "string" && typeof plan.period_end === "string"
-      && plan.period_start <= onDay && plan.period_end >= onDay) ?? null;
+    if (!Array.isArray(rows)) return { state: "UNREAD", plan: null };
+    const plan = rows.map(record).filter((p) => !p.department_id && typeof p.period_start === "string" && typeof p.period_end === "string"
+      && p.period_start <= onDay && p.period_end >= onDay).sort((a, b) => String(a.period_start).localeCompare(String(b.period_start)))[0] ?? null;
+    return { state: plan === null ? "MISSING" : plan.status === "CLOSED" ? "CLOSED" : "OPEN", plan };
+  } catch {
+    return { state: "UNREAD", plan: null };
+  }
+}
+/** The club plans, for the years of the plans an assignment touches. */
+async function clubPlans(client: ComvenioApiClient, context: RequestContext): Promise<JsonObject[] | null> {
+  try {
+    if (!context.club_id) return null;
+    const rows = await request(client, context, "GET", `/clubs/${context.club_id}/finance-plans`);
+    return Array.isArray(rows) ? rows.map(record) : null;
   } catch {
     return null;
   }
+}
+/** The year of a plan for the dialog: its own field, else the year of its start. */
+const planYear = (plan: JsonObject | null | undefined): number | null => cents(plan?.year) ?? (typeof plan?.period_start === "string" ? Number(plan.period_start.slice(0, 4)) : null);
+// steuerprofil v2.5 § A.5 with the service's assign path (loan_instalments._assign): a day stated
+// by a person or a source counts; an assumed one does not.
+const STATED_ORIGINS = new Set(["ENTERED", "SOURCE"]);
+/**
+ * The entries an assignment names, as they stand (B7): amounts, plan and payment day — read only
+ * after the loan and every entry were found in the club (checkBeforePreview).
+ */
+async function assignedEntries(client: ComvenioApiClient, context: RequestContext, ids: JsonValue[]): Promise<JsonObject[] | null> {
+  const rows: JsonObject[] = [];
+  for (const id of ids) {
+    if (typeof id !== "string") return null;
+    const entry = await entryShow(client, context, id);
+    if (entry === null) return null;
+    rows.push(entry);
+  }
+  return rows;
+}
+/**
+ * The payment day the service will give the instalment: in an existing group the day of the group
+ * (the entries carry it), else the day sent, else the one day the entries state — none means the
+ * service asks for payment_date.
+ */
+function effectivePaymentDay(rows: JsonObject[], sent: string | null): { day: string | null; basis: "GROUP" | "SENT" | "STATED" | "NONE" } {
+  if (rows.some((row) => typeof row.document_group_id === "string")) {
+    const days = new Set(rows.map((row) => day(row.payment_date) ?? day(row.booking_date)));
+    return { day: days.size === 1 ? [...days][0] ?? null : null, basis: "GROUP" };
+  }
+  if (sent !== null) return { day: sent, basis: "SENT" };
+  const stated = new Set(rows.filter((row) => typeof row.payment_date_origin === "string" && STATED_ORIGINS.has(row.payment_date_origin)).map((row) => day(row.payment_date)));
+  return stated.size === 1 && [...stated][0] ? { day: [...stated][0]!, basis: "STATED" } : { day: null, basis: "NONE" };
 }
 async function scheduleRow(client: ComvenioApiClient, context: RequestContext, detailId: string, no: number): Promise<JsonObject | null> {
   try {
@@ -489,22 +540,43 @@ async function fundingPreview(operation: string, data: JsonObject, context: Requ
     const assign = body.existing_entry_ids !== undefined && body.existing_entry_ids !== null;
     const row = client && detailId && no !== null ? await scheduleRow(client, context, detailId, no) : null;
     const bookingDay = day(body.booking_date);
-    const plan = client && !assign ? await clubPlanOn(client, context, bookingDay) : null;
+    const sentPayment = day(body.payment_date);
+    const target = client && !assign ? await clubPlanOn(client, context, bookingDay) : null;
     const interest = cents(body.interest_cents) ?? (assign ? null : 0);
     const principal = cents(body.principal_cents) ?? (assign ? null : 0);
     const differs = row === null || assign ? null : interest !== cents(row.interest_cents) || principal !== cents(row.principal_cents);
+    // Assigning: the entries as they stand — their amounts, plan and payment day (finding 10).
+    const entries = client && assign && Array.isArray(body.existing_entry_ids) ? await assignedEntries(client, context, body.existing_entry_ids) : null;
+    const plans = client && entries ? await clubPlans(client, context) : null;
+    const payment = entries ? effectivePaymentDay(entries, sentPayment) : null;
+    const assigned = (entries ?? []).map((entry) => {
+      const plan = plans?.find((p) => p.id === entry.finance_plan_id) ?? null;
+      return {
+        entry_id: typeof entry.id === "string" ? entry.id : null, expense_cents: cents(entry.expense_cents), revenue_cents: cents(entry.revenue_cents),
+        booking_date: day(entry.booking_date), payment_date: day(entry.payment_date), payment_date_origin: typeof entry.payment_date_origin === "string" ? entry.payment_date_origin : null,
+        finance_plan_id: typeof entry.finance_plan_id === "string" ? entry.finance_plan_id : null, finance_plan_year: planYear(plan), in_payment_group: typeof entry.document_group_id === "string",
+      };
+    });
     const effect = {
       type: "loan_instalment_booking", mode: assign ? "ASSIGN" : "BOOK", detail_id: detailId, no, schedule_read: row !== null,
       due_date: day(row?.due_date), schedule_interest_cents: cents(row?.interest_cents), schedule_principal_cents: cents(row?.principal_cents),
       interest_cents: interest, principal_cents: principal, differs_from_schedule: differs,
-      booking_date: bookingDay, payment_date: day(body.payment_date), confirm_payment_date: body.confirm_payment_date === true,
-      finance_plan_id: typeof plan?.id === "string" ? plan.id : null, finance_plan_year: cents(plan?.year),
+      booking_date: bookingDay, payment_date: sentPayment, confirm_payment_date: body.confirm_payment_date === true,
+      finance_plan_id: typeof target?.plan?.id === "string" ? target.plan.id : null, finance_plan_year: planYear(target?.plan), finance_plan_state: target?.state ?? null,
       existing_entries: assign && Array.isArray(body.existing_entry_ids) ? body.existing_entry_ids.length : 0,
+      ...(assign ? { entries_read: entries !== null, entries: assigned, effective_payment_date: payment?.day ?? null, effective_payment_date_basis: payment?.basis ?? null } : {}),
     };
-    const planText = assign ? "" : plan ? `, Haushalt ${String(plan.year ?? plan.id)}` : ", Haushalt nicht gelesen";
+    const planText = target === null ? "" : target.state === "OPEN" ? `, Haushalt ${String(planYear(target.plan) ?? target.plan?.id)}`
+      : target.state === "CLOSED" ? `, Haushalt ${String(planYear(target.plan) ?? target.plan?.id)} ist geschlossen — der Dienst lehnt ab` : target.state === "MISSING" ? ", kein Vereinshaushalt umfasst den Buchungstag — der Dienst lehnt ab" : ", Haushalt nicht gelesen";
+    const entryText = entries === null ? " (Buchungen nicht gelesen)"
+      : `: ${assigned.map((e) => `${euroText(e.expense_cents)} am ${e.booking_date ?? "—"} im Haushalt ${e.finance_plan_year ?? "—"}${e.in_payment_group ? " (Zahlungsgruppe)" : ""}`).join("; ")}`;
+    const paymentText = payment === null ? `Zahlungstag ${sentPayment ?? "—"}`
+      : payment.basis === "GROUP" ? `Zahlungstag der Zahlungsgruppe ${payment.day ?? "—"} (ein gesendeter Tag ändert ihn nicht)`
+      : payment.basis === "NONE" ? "kein gemeinsamer angegebener Zahlungstag — der Dienst verlangt payment_date mit confirm_payment_date"
+      : `wirksamer Zahlungstag ${payment.day}${payment.basis === "STATED" ? " (aus den Buchungen)" : ""}`;
     const safe_summary = assign
-      ? `Rate ${no ?? "—"} des Darlehens${row ? ` (fällig ${String(row.due_date)}, Zins ${euroText(cents(row.interest_cents))}, Tilgung ${euroText(cents(row.principal_cents))})` : " (Tilgungsplan nicht gelesen)"} wird ${effect.existing_entries} vorhandenen Buchung(en) zugeordnet; Zahlungstag ${effect.payment_date ?? "—"}.`
-      : `Rate ${no ?? "—"} des Darlehens${row ? ` (fällig ${String(row.due_date)})` : " (Tilgungsplan nicht gelesen)"} buchen: Zins ${euroText(interest)}, Tilgung ${euroText(principal)}, Buchungstag ${bookingDay ?? "—"}, Zahlungstag ${effect.payment_date ?? "—"}${planText}.`
+      ? `Rate ${no ?? "—"} des Darlehens${row ? ` (fällig ${String(row.due_date)}, Plan: Zins ${euroText(cents(row.interest_cents))}, Tilgung ${euroText(cents(row.principal_cents))})` : " (Tilgungsplan nicht gelesen)"} wird ${effect.existing_entries} vorhandenen Buchung(en) zugeordnet${entryText}; ${paymentText}.`
+      : `Rate ${no ?? "—"} des Darlehens${row ? ` (fällig ${String(row.due_date)})` : " (Tilgungsplan nicht gelesen)"} buchen: Zins ${euroText(interest)}, Tilgung ${euroText(principal)}, Buchungstag ${bookingDay ?? "—"}, Zahlungstag ${sentPayment ?? "—"}${planText}.`
         + (differs ? ` Weicht vom Tilgungsplan ab (Plan: Zins ${euroText(cents(row!.interest_cents))}, Tilgung ${euroText(cents(row!.principal_cents))}).` : "");
     return { effect, safe_summary };
   }
@@ -512,9 +584,15 @@ async function fundingPreview(operation: string, data: JsonObject, context: Requ
     const repayment = cents(body.repayment_cents) ?? 0;
     const interest = cents(body.repayment_interest_cents) ?? 0;
     const correction = typeof body.corrects_decision_id === "string";
-    const opensItem = repayment > 0 && !correction;
+    const dueItem = repayment > 0 && !correction;
     const effectiveDay = day(body.effective_from) ?? day(body.decided_on);
-    const plan = client && opensItem ? await clubPlanOn(client, context, effectiveDay) : null;
+    const target = client && dueItem ? await clubPlanOn(client, context, effectiveDay) : null;
+    const expected = typeof body.expected_open_item_plan_id === "string" ? body.expected_open_item_plan_id : null;
+    // The service's order (funding_cases.create_decision): a named plan other than the plan of the
+    // day refuses everything; a missing or closed plan keeps the decision without its item.
+    const mismatch = dueItem && expected !== null && target !== null && target.state !== "UNREAD" && expected !== (target.plan?.id ?? null);
+    const outcome = !dueItem ? "NO_ITEM" : target === null || target.state === "UNREAD" ? "UNREAD" : mismatch ? "REFUSED_PLAN_MISMATCH"
+      : target.state === "OPEN" ? "ITEM_CREATED" : "DECISION_WITHOUT_ITEM";
     const duplicate = body.confirm_duplicate === true;
     const reasons = textsPresent(body, ["reason"]);
     const effect = {
@@ -522,16 +600,22 @@ async function fundingPreview(operation: string, data: JsonObject, context: Requ
       decided_on: day(body.decided_on), notified_on: day(body.notified_on), effective_from: day(body.effective_from),
       valid_claim_cents: cents(body.valid_claim_cents), repayment_cents: cents(body.repayment_cents), repayment_due: day(body.repayment_due),
       repayment_interest_cents: cents(body.repayment_interest_cents), corrects_decision_id: correction ? body.corrects_decision_id as string : null,
-      opens_open_item: opensItem, open_item_plan_id: typeof plan?.id === "string" ? plan.id : null, open_item_plan_year: cents(plan?.year),
-      expected_open_item_plan_id: typeof body.expected_open_item_plan_id === "string" ? body.expected_open_item_plan_id : null,
+      opens_open_item: outcome === "ITEM_CREATED", open_item_outcome: outcome, open_item_plan_state: target?.state ?? null,
+      open_item_plan_id: typeof target?.plan?.id === "string" ? target.plan.id : null, open_item_plan_year: planYear(target?.plan),
+      expected_open_item_plan_id: expected,
       confirm_duplicate: duplicate, interest_open_item_manual: interest > 0, reason_present: reasons.length > 0,
       ...(interest > 0 ? { repayment_application_note: APPLICATION_NOTE } : {}),
     };
-    const itemText = opensItem
-      ? ` Er legt die Rückforderung ${euroText(repayment)} als offenen Posten an${plan ? ` im Haushalt ${String(plan.year ?? plan.id)}` : effectiveDay ? ` im Vereinshaushalt, der den ${effectiveDay} umfasst (nicht gelesen)` : ""}${effect.expected_open_item_plan_id ? ", nur wenn es der erwartete Haushalt ist" : ""}.`
+    const year = String(planYear(target?.plan) ?? target?.plan?.id ?? "—");
+    const itemText = outcome === "ITEM_CREATED" ? ` Er legt die Rückforderung ${euroText(repayment)} als offenen Posten im Haushalt ${year} an.`
+      : outcome === "DECISION_WITHOUT_ITEM" ? (target?.state === "CLOSED"
+        ? ` Der Haushalt ${year}, der den ${effectiveDay} umfasst, ist geschlossen: Der Bescheid wird gespeichert, ein offener Posten entsteht nicht (Warnung repayment_open_item_not_created).`
+        : ` Kein Vereinshaushalt umfasst den ${effectiveDay ?? "—"}: Der Bescheid wird gespeichert, ein offener Posten entsteht nicht (Warnung repayment_open_item_not_created).`)
+      : outcome === "REFUSED_PLAN_MISMATCH" ? ` Der erwartete Haushalt ist nicht der Haushalt des ${effectiveDay ?? "—"}${target?.state === "MISSING" ? " (keiner umfasst den Tag)" : ` (${year})`}: Der Dienst lehnt ab (open_item_plan_mismatch), nichts wird gespeichert.`
+      : outcome === "UNREAD" ? ` Ob die Rückforderung ${euroText(repayment)} als offener Posten entsteht, ist nicht gelesen (Vereinshaushalt des ${effectiveDay ?? "—"}).`
       : correction && repayment > 0 ? " Eine Berichtigung ändert keinen offenen Posten." : "";
     const safe_summary = `Bescheid ${effect.kind ?? "—"} vom ${effect.decided_on ?? "—"} erfassen: Anspruch ${euroText(effect.valid_claim_cents)}, Rückforderung ${euroText(repayment)}${interest > 0 ? `, Zinsen ${euroText(interest)} (ohne offenen Posten)` : ""}.${itemText}`
-      + (duplicate ? " Doppelerfassung bewusst bestätigt (confirm_duplicate): Der Bescheid wird auch neben einem gleichen Eintrag angelegt." : "")
+      + (duplicate ? " Doppelerfassung bewusst bestätigt (confirm_duplicate): Der Bescheid wird auch neben einem gleichen Eintrag angelegt." : " Ohne confirm_duplicate: Ein gleicher Bescheid (Art, Datum, Anspruch) wird abgelehnt.")
       + (interest > 0 ? ` ${APPLICATION_NOTE}` : "") + (reasons.length ? ` ${PRIVATE_NAMES_HINT}` : "");
     return { effect, safe_summary };
   }

@@ -440,6 +440,14 @@ function capitalCheck(input: JsonObject, context: RequestContext): void {
     refuseInput(context, "update: Die Antwort auf available_capital_contains_project_inflows gilt nur zusammen mit available_capital_confirmed_cents (dem bestätigten Betrag in Cent).", "capital_confirmation_required");
   }
 }
+// B1, B10: complete with data.final_cost_cents sets the final costs, a club-wide figure, like
+// final_cost — never from the context of a department (Gegenlesen 51b24773..1aba4c74, 11).
+function completeCheck(input: JsonObject, context: RequestContext): void {
+  const finalCost = objectOf(input.data).final_cost_cents;
+  if (context.department_id && finalCost !== undefined && finalCost !== null) {
+    throw createConnectorError({ code: "TENANT_MISMATCH", message: "complete: Schlusskosten (data.final_cost_cents) gelten für den ganzen Verein — im Abteilungskontext ohne sie fertigmelden oder vereinsweit arbeiten.", request_id: context.request_id, retryable: false });
+  }
+}
 // The decision protects itself against a second recording only with its own key (B5).
 function decisionCheck(input: JsonObject, context: RequestContext): void {
   const key = objectOf(input.data).idempotency_key;
@@ -1078,7 +1086,7 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     // finanz-fluss v1 § 4.1 with v1.2 A3: completion of an item (a linked item completes only here).
     ...(["complete", "reopen"] as const).map((step): Op => ({
       op: step, method: "POST", template: `/investment-items/{item_id}/${step}`, path: (i) => `/investment-items/${str(i, "item_id")}/${step}`, risk: "write",
-      shape: { investment_plan_id: uuid, item_id: uuid, data }, body: payload,
+      shape: { investment_plan_id: uuid, item_id: uuid, data }, body: payload, ...(step === "complete" ? { check: completeCheck } : {}),
       preflight: listed("/investment-plans/{investment_plan_id}/items", (i) => `/investment-plans/${str(i, "investment_plan_id")}/items`, "item_id", "Investitionsposten", (i) => `/investment-plans/${str(i, "investment_plan_id")}`),
     })),
     // finanz-fluss v1.3 B1: final costs of a completed item, later or corrected (complete takes
@@ -1549,9 +1557,50 @@ const MAX_EXPORT_BYTES = 20 * 1024 * 1024;
 // preview and before any confirmation (finanz-fluss v1.3, Gegenlesen 704caf8d..51b24773, 9).
 // Only checks that read nothing and change nothing.
 const CHECK_BEFORE_PREVIEW = new Set(["cai.finance.34.investment_funding:decision_create", "cai.finance.34.investment_funding:instalment_book"]);
-export function checkBeforePreview(actionId: string, operation: string, input: JsonValue, context: RequestContext): void {
+/**
+ * Before the preview of a decision or an instalment: the input check, and — where the preview
+ * reads (client given) — the ownership check of the execution: the case, or the loan of the
+ * project with its account and entries, belongs to the club of the context. Only then does the
+ * preview read a schedule or an entry by its id (Gegenlesen 51b24773..1aba4c74, 9).
+ */
+export async function checkBeforePreview(actionId: string, operation: string, input: JsonValue, context: RequestContext, client?: ComvenioApiClient): Promise<void> {
   if (!CHECK_BEFORE_PREVIEW.has(`${actionId}:${operation}`)) return;
-  ACTIONS[actionId]?.ops.find((op) => op.op === operation)?.check?.(objectOf(input), context);
+  const op = ACTIONS[actionId]?.ops.find((entry) => entry.op === operation);
+  op?.check?.(objectOf(input), context);
+  if (client && op?.preflight) await op.preflight.check(objectOf(input), context, client);
+}
+
+// Fields the service reads as numbers or booleans and converts from text (pydantic, lax): the
+// connector converts them the same way once, before the preview, so the preview shows what the
+// service will store and the execution sends exactly that (Gegenlesen 51b24773..1aba4c74, 8).
+// A value the service would read otherwise is refused here, before any preview.
+const SERVICE_TYPES: Record<string, { ints: string[]; bools: string[] }> = {
+  "cai.finance.34.investment_funding:decision_create": { ints: ["valid_claim_cents", "repayment_cents", "repayment_interest_cents"], bools: ["confirm_duplicate"] },
+  "cai.finance.34.investment_funding:instalment_book": { ints: ["interest_cents", "principal_cents"], bools: ["confirm_payment_date"] },
+};
+const TRUE_TEXT = new Set(["true", "t", "yes", "y", "on", "1"]);
+const FALSE_TEXT = new Set(["false", "f", "no", "n", "off", "0"]);
+export function normalizeServiceInput(actionId: string, operation: string, input: JsonValue, context: RequestContext): JsonValue {
+  const types = SERVICE_TYPES[`${actionId}:${operation}`];
+  const outer = objectOf(input);
+  if (!types || outer.data === null || typeof outer.data !== "object" || Array.isArray(outer.data)) return input;
+  const data: JsonObject = { ...outer.data };
+  for (const key of types.ints) {
+    const value = data[key];
+    if (value === undefined || value === null || (typeof value === "number" && Number.isSafeInteger(value))) continue;
+    const text = typeof value === "string" ? value.trim() : null;
+    if (text !== null && /^[+-]?\d+$/u.test(text) && Number.isSafeInteger(Number(text))) { data[key] = Number(text); continue; }
+    refuseInput(context, `${operation}: data.${key} muss eine ganze Zahl in Cent sein.`, "service_type_invalid");
+  }
+  for (const key of types.bools) {
+    const value = data[key];
+    if (value === undefined || value === null || typeof value === "boolean") continue;
+    const text = typeof value === "string" ? value.trim().toLowerCase() : typeof value === "number" ? String(value) : null;
+    if (text !== null && TRUE_TEXT.has(text)) { data[key] = true; continue; }
+    if (text !== null && FALSE_TEXT.has(text)) { data[key] = false; continue; }
+    refuseInput(context, `${operation}: data.${key} muss true oder false sein.`, "service_type_invalid");
+  }
+  return { ...outer, data };
 }
 
 for (const [id, spec] of Object.entries(ACTIONS)) {
