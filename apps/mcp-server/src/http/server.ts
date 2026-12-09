@@ -467,7 +467,8 @@ export class McpHttpServer {
           environment: this.#options.environment,
           request_id: context.request.request_id,
           required_scopes: accessDecision.required_scopes,
-          public_origin: resource,
+          public_origin: this.#options.public_origin,
+          resource,
         });
         throw runtimeError({
           code: "AUTH_REQUIRED",
@@ -512,7 +513,12 @@ export class McpHttpServer {
         response.setHeader(
           "WWW-Authenticate",
           authChallenge?.www_authenticate
-            ?? createBearerChallenge(this.#options.environment, "public.read", resource),
+            ?? createBearerChallenge(
+              this.#options.environment,
+              "public.read",
+              this.#options.public_origin,
+              resource,
+            ),
         );
       }
       response.setHeader("x-request-id", requestId);

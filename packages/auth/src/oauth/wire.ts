@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 
 import { OAUTH_SCOPE_VALUES, type OAuthScope } from "@comvenio/connector-contracts";
 
-import { oauthEndpoints } from "./metadata.ts";
+import { oauthEndpoints, protectedResourceMetadataUrl } from "./metadata.ts";
 import { ScopeSet } from "./scope-set.ts";
 import type {
   AuthorizationCodeRecord,
@@ -257,10 +257,11 @@ export function createBearerChallenge(
   environment: OAuthEnvironment,
   requiredScope: OAuthScope,
   publicOrigin?: HttpsUrl,
+  resource?: HttpsUrl,
 ): string {
   if (!(OAUTH_SCOPE_VALUES as readonly string[]).includes(requiredScope)) {
     throw new OAuthContractError("invalid_scope", "Der erforderliche Scope ist ungültig.");
   }
-  const metadata = oauthEndpoints(environment, publicOrigin).protected_resource_metadata;
+  const metadata = protectedResourceMetadataUrl(environment, publicOrigin, resource);
   return `Bearer resource_metadata="${metadata}", scope="${requiredScope}"`;
 }
