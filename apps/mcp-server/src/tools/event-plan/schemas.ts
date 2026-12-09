@@ -382,6 +382,10 @@ const previewEffectOut = z.object({
   to: z.string().max(40).nullable().optional(),
   value: z.object({ status: optText(40), visibility_scope: optText(40), start_time: time, end_time: time }).nullable().optional(),
   removed_greetings: z.number().int().min(0).max(100).optional(),
+  // 3D site plan (event-lageplan-3d v1): points of the model, public files, removal.
+  points: z.number().int().min(0).max(40).optional(),
+  public_files: z.boolean().optional(),
+  removed: z.boolean().optional(),
   removed_photos: z.number().int().min(0).max(100).optional(),
   // Greetings that stay off the public page for missing rights (public-sections v2 § 6.2).
   greetings_without_text_rights: z.number().int().min(0).max(100).optional(),
@@ -956,10 +960,43 @@ const slotList = z.array(namedSlot)
   .max(SCAFFOLD_MAX_SLOTS, `Höchstens ${SCAFFOLD_MAX_SLOTS} Slots.`)
   .refine((items) => unique(items, (item) => String(item.name)), "Jeder Slot-Name darf nur einmal vorkommen.");
 const scaffoldSlots = z.union([slotMap, slotList]);
+// Own header, fonts and endless motion (event-seite-geruest v2 § 0-§ 2, § 5). Left out of set, a
+// field keeps its stored value; null or "" empties it. Which families exist, the markup of the
+// header and the motion rules the club-service judges.
+const HEADER_MAX_SLOTS = 20;
+const headerSlot = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("nav"), config: z.object({}).strict().nullable().optional() }).strict(),
+  ...scaffoldSlot.options.filter((option) => ["heading", "text", "link"].includes(option.shape.kind.value)),
+] as unknown as [z.ZodObject<any>, z.ZodObject<any>, ...z.ZodObject<any>[]]);
+// § 1: exactly one slot of kind nav, in the map and in the list form (club-service kopf_nav_*).
+const ONE_NAV = "Genau ein Slot der Art nav im Kopf.";
+const headerSlotMap = z.record(slotName, headerSlot)
+  .refine((value) => Object.keys(value).length <= HEADER_MAX_SLOTS, `Höchstens ${HEADER_MAX_SLOTS} Slots im Kopf.`)
+  .refine((value) => Object.values(value).filter((entry) => entry.kind === "nav").length === 1, ONE_NAV);
+const headerSlotList = z.array(z.discriminatedUnion("kind", headerSlot.options.map((option) => option.extend({ name: slotName })) as unknown as [z.ZodObject<any>, z.ZodObject<any>, ...z.ZodObject<any>[]]))
+  .max(HEADER_MAX_SLOTS, `Höchstens ${HEADER_MAX_SLOTS} Slots im Kopf.`)
+  .refine((items) => unique(items, (item) => String(item.name)), "Jeder Slot-Name darf nur einmal vorkommen.")
+  .refine((items) => items.filter((item) => item.kind === "nav").length === 1, ONE_NAV);
+const scaffoldHeader = z.object({
+  html: maxBytes(16 * 1024, "HTML des Kopfs").refine((value) => value.trim() !== "", "Der Kopf braucht HTML."),
+  slots: z.union([headerSlotMap, headerSlotList]),
+}).strict();
+// Lengths in code points, as the club-service counts them (Python len), not UTF-16 units.
+const codePoints = (value: string) => [...value].length;
+const eventFont = z.object({
+  family: z.string().trim().refine((value) => codePoints(value) >= 1 && codePoints(value) <= 64, "Schriftfamilie: 1 bis 64 Zeichen."),
+  source: z.enum(["system", "plattform", "verein"]),
+  font_id: uuid.optional(),
+  // null is "no weight", as the service reads it.
+  weight: z.number().int().min(100).max(900).multipleOf(100).nullable().optional(),
+}).strict().refine((font) => (font.source === "verein") === (font.font_id !== undefined), "font_id gehört genau zu source verein.");
 const scaffoldContent = {
   html: maxBytes(64 * 1024, "HTML").refine((value) => value.trim() !== "", "Das Gerüst braucht HTML."),
   css: maxBytes(32 * 1024, "CSS").optional(),
   slots: scaffoldSlots.optional(),
+  header: scaffoldHeader.nullable().optional().describe("Eigener Kopf statt der Plattformleiste; null nimmt ihn weg."),
+  fonts: z.object({ heading: eventFont.nullable().optional(), body: eventFont.nullable().optional() }).strict().nullable().optional().describe("Schriften nur dieser Seite; null nimmt die Vereinsschrift."),
+  motion_css: maxBytes(8 * 1024, "Bewegungs-CSS").optional().describe("Dauerbewegung, nur mit eigenem Kopf und Bewegungsschalter; leer nimmt sie weg."),
 } as const;
 const scaffoldMode = z.enum(["studio", "scaffold"]);
 // The ETag show returned (with or without quotes); the CLI never reads it itself (§ 8).
@@ -984,10 +1021,16 @@ const scaffoldWarningOut = z.object({
   klasse: z.string().max(80).optional(), regel: z.string().max(20).optional(), schwere: z.string().max(20).optional(),
   zeile: z.number().int().optional(), slot: z.string().max(80).optional(), text: z.string().max(500).optional(),
 });
+const eventFontOut = z.object({ family: z.string().refine((value) => codePoints(value) <= 80), source: z.string().max(20), font_id: z.string().max(80).optional(), weight: z.number().int().optional() });
 const scaffoldReadOut = z.object({
   scaffold: z.object({
     event_id: uuid.nullable(), mode: scaffoldMode.nullable(), html: z.string(), css: z.string(),
-    slots: z.array(scaffoldSlotOut).max(1_000), rules_version: z.number().int().nullable(), updated_at: z.string().nullable(),
+    slots: z.array(scaffoldSlotOut).max(1_000),
+    // Optional: a result kept before v2 has none of them.
+    header: z.object({ html: z.string(), slots: z.array(scaffoldSlotOut).max(1_000) }).nullable().optional(),
+    fonts: z.object({ heading: eventFontOut.optional(), body: eventFontOut.optional() }).nullable().optional(),
+    motion_css: z.string().optional(),
+    rules_version: z.number().int().nullable(), updated_at: z.string().nullable(),
   }),
   warnings: z.array(scaffoldWarningOut).max(SCAFFOLD_MAX_WARNINGS),
   warnings_total: z.number().int().min(0).optional(),
@@ -996,9 +1039,89 @@ const scaffoldReadOut = z.object({
 const scaffoldDeletedOut = z.object({ deleted: z.literal(true), mode: z.literal("studio"), previews_revoked: z.literal(true) });
 const scaffoldPreviewOut = z.object({ preview_id: uuid.nullable(), expires_at: z.string().nullable(), url: z.string().max(2_048).nullable(), hint: z.string() });
 const scaffoldRevokedOut = z.object({ deleted: z.literal(true), id: uuid });
-const scaffoldOutput = z.union([confirmationPreviewOut, scaffoldReadOut, scaffoldDeletedOut, scaffoldPreviewOut, scaffoldRevokedOut]);
+const scaffoldAllRevokedOut = z.object({ deleted: z.literal(true), previews_revoked: z.literal(true) });
+const scaffoldOutput = z.union([confirmationPreviewOut, scaffoldReadOut, scaffoldDeletedOut, scaffoldPreviewOut, scaffoldRevokedOut, scaffoldAllRevokedOut]);
 const ownGroupOutput = z.union([confirmationPreviewOut, ownGroupsOut]);
 const tableOutput = z.union([confirmationPreviewOut, suggestionOut, confirmOut, releaseOut]);
+
+// 3D model of a site plan (contract event-lageplan-3d v1 § 2): the limits of the event-service,
+// checked before the call so a wrong body never leaves the connector. The service checks the
+// files themselves (§ 3) and answers plan_3d_invalid: <part>.
+const PLAN_3D_SYMBOLS = ["zelt", "glas", "bar", "wurst", "besteck", "watte", "dosen", "wc", "info"] as const;
+// The service's text rule: trimmed, 1-160 characters, no control characters (codex finding 11).
+const plan3dText = z.string().trim().min(1)
+  .refine((value) => [...value].length <= 160, "Höchstens 160 Zeichen.")
+  .refine((value) => !/[\u0000-\u001f]/u.test(value), "Keine Steuerzeichen.");
+const groupId = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,31}$/u, "Gruppen-ID: a-z, 0-9, _ und -, höchstens 32 Zeichen.");
+/** https only, without user name or password: the link is public (codex finding 4). */
+const httpsLink = (value: string) => {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && url.username === "" && url.password === "";
+  } catch {
+    return false;
+  }
+};
+const finite = z.number().finite().min(-100_000).max(100_000);
+const imagePercent = z.number().finite().min(0).max(100);
+const cameraView = z.object({
+  target: z.tuple([finite, finite]),
+  distance: z.number().finite().positive().max(5_000),
+  azimuth: z.number().finite().min(-360).max(360),
+  elevation: z.number().finite().min(-90).max(90),
+}).strict();
+const plan3dGroup = z.object({ id: groupId, name: plan3dText, color, filter: z.boolean().optional() }).strict();
+const plan3dPoint = z.object({
+  area_id: uuid,
+  group: groupId.nullable().optional(),
+  symbol: z.enum(PLAN_3D_SYMBOLS).nullable().optional(),
+  position: z.tuple([finite, finite, finite]),
+  image: z.tuple([imagePercent, imagePercent]).nullable().optional(),
+  view: cameraView.nullable().optional(),
+  provisional: z.boolean().optional(),
+}).strict();
+const plan3dCredit = z.object({
+  text: plan3dText,
+  url: z.string().trim().max(300).regex(/^https:\/\/[^\s"<>\\`]+$/u, "Nur https-Adressen.").refine(httpsLink, "Nur https-Adressen ohne Benutzername und Kennwort.").nullable().optional(),
+}).strict();
+const plan3dModel = z.object({
+  file_id: uuid,
+  night_image_file_id: uuid.nullable().optional(),
+  image_alt: plan3dText,
+  note: plan3dText.nullable().optional(),
+  credits: z.array(plan3dCredit).min(1).max(5),
+  rights_confirmed: z.literal(true, { message: "Die Rechte an Modell, Bildern und Logos müssen vorliegen und bestätigt werden (rights_confirmed: true)." }),
+  start_night: z.boolean().optional(),
+  view: z.object({ wide: cameraView.nullable().optional(), tall: cameraView.nullable().optional() }).strict().nullable().optional(),
+  lights: z.array(z.tuple([finite, finite, finite, z.number().finite().min(0).max(100_000)])).max(8).optional(),
+  groups: z.array(plan3dGroup).max(6).optional(),
+  points: z.array(plan3dPoint).min(1).max(40),
+}).strict()
+  .refine((value) => unique(value.points, (point) => point.area_id), { message: "Je Bereich höchstens ein Punkt.", path: ["points"] })
+  .refine((value) => unique(value.groups ?? [], (group) => group.id), { message: "Jede Gruppen-ID nur einmal.", path: ["groups"] })
+  .refine((value) => value.points.every((point) => point.group == null || (value.groups ?? []).some((group) => group.id === point.group)), { message: "Ein Punkt nennt eine Gruppe, die es nicht gibt.", path: ["points"] });
+const cameraViewOut = z.object({ target: z.array(z.number()).max(2), distance: z.number(), azimuth: z.number(), elevation: z.number() });
+const plan3dModelOut = z.object({
+  model: z.object({
+    file_id: uuid, night_image_file_id: uuid.nullable(), image_file_id: uuid.nullable(),
+    // Output bounds in UTF-16 units: 160 characters of the input may take up to 320 (codex finding 9).
+    image_alt: z.string().max(400), note: z.string().max(400).nullable(),
+    credits: z.array(z.object({ text: z.string().max(400), url: z.string().max(300).nullable() })).max(5),
+    rights_confirmed: z.boolean(), rights_confirmed_at: z.string().max(40).nullable(), start_night: z.boolean(),
+    view: z.object({ wide: cameraViewOut.nullable(), tall: cameraViewOut.nullable() }).nullable(),
+    lights: z.array(z.array(z.number()).max(4)).max(8),
+    groups: z.array(z.object({ id: z.string().max(32), name: z.string().max(400), color: z.string().max(7), filter: z.boolean() })).max(6),
+    points: z.array(z.object({
+      area_id: uuid, group: z.string().max(32).nullable(), symbol: z.string().max(20).nullable(),
+      position: z.array(z.number()).max(3), image: z.array(z.number()).max(2).nullable(), view: cameraViewOut.nullable(), provisional: z.boolean(),
+    })).max(40),
+    size_bytes: z.number().int().min(0), sha256: z.string().max(64),
+  }),
+  // The day image of the plan was swapped or removed: the page shows no 3D until set again (§ 2).
+  stale: z.boolean(),
+});
+const plan3dRemovedOut = z.object({ deleted: z.literal(true), id: uuid });
+const plan3dOutput = z.union([confirmationPreviewOut, plan3dModelOut, plan3dRemovedOut]);
 
 export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContract>> = Object.freeze({
   "cai.event.01.list": contract(plain({ range: localRange, view: z.string().max(80).optional(), complexity: z.enum(["simple", "multi_day"]).optional(), limit: z.number().int().min(1).max(200).default(50), cursor: z.string().max(500).optional() })),
@@ -1111,7 +1234,8 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     branch("mode", { event_id: uuid, mode: scaffoldMode, expected_etag: expectedEtag }, true),
     branch("delete", { event_id: uuid, expected_etag: expectedEtag }, true),
     branch("preview", { event_id: uuid, ...scaffoldContent, ttl_hours: z.number().int().min(1).max(24).optional() }),
-    branch("preview_revoke", { event_id: uuid, preview_id: uuid }),
+    // v2 § 11.5: without preview_id every preview of the event.
+    branch("preview_revoke", { event_id: uuid, preview_id: uuid.optional().describe("Die eine Vorschau aus preview; ohne dieses Feld werden alle Vorschauen des Events widerrufen.") }),
   ]).superRefine((value, ctx) => {
     if (value.operation !== "set") return;
     const given = typeof value.expected_etag === "string";
@@ -1134,4 +1258,9 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
   "cai.plan.11.export": contract(plain({ event_id: uuid, plan_id: uuid.optional(), format: z.enum(["png", "pdf", "both"]).default("png"), hide_zone_ids: z.array(uuid).max(500).default([]), hide_marker_ids: z.array(uuid).max(500).default([]), hide_tables: z.boolean().default(false), hide_labels: z.boolean().default(false) })),
   "cai.plan.12.illustrate": contract(plain({ event_id: uuid, plan_id: uuid.optional(), style: z.string().max(2_000).optional(), output_format: z.enum(["png", "pdf"]).default("png") })),
   "cai.plan.13.compose": contract(plain({ event_id: uuid, plan_id: uuid, illustration_file_id: uuid, draw_lines: z.boolean().default(true), output_format: z.enum(["png", "pdf"]).default("png") })),
+  "cai.plan.14.model": contract(union([
+    branch("show", { plan_id: uuid }),
+    branch("set", { plan_id: uuid, model: plan3dModel }, true),
+    branch("remove", { plan_id: uuid }, true),
+  ]), plan3dOutput),
 });

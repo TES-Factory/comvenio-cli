@@ -1110,14 +1110,19 @@ const SCAFFOLD_WARNING_KEYS = ["klasse", "regel", "schwere", "zeile", "slot", "t
 function scaffoldView(value: JsonValue, etag: string | null): JsonObject {
   const row = asObject(value);
   const warnings = Array.isArray(row.warnings) ? row.warnings : [];
+  const header = asObject(row.header ?? null);
+  const fonts = asObject(row.fonts ?? null);
   return {
     scaffold: {
       event_id: row.event_id ?? null,
       mode: row.mode ?? null,
       html: typeof row.html === "string" ? row.html : "",
       css: typeof row.css === "string" ? row.css : "",
-      // As a list with the names: the form set and preview take back unchanged.
-      slots: Object.entries(asObject(row.slots ?? null)).map(([name, entry]) => ({ name, ...asObject(entry) })),
+      slots: slotList(row.slots),
+      // v2 § 0; a service that does not know the fields yet leaves them out.
+      header: typeof header.html === "string" ? { html: header.html, slots: slotList(header.slots) } : null,
+      fonts: Object.keys(fonts).length > 0 ? fonts : null,
+      motion_css: typeof row.motion_css === "string" ? row.motion_css : "",
       rules_version: row.rules_version ?? null,
       updated_at: row.updated_at ?? null,
     },
@@ -1138,10 +1143,24 @@ function slotObject(value: JsonValue | undefined): JsonObject {
     return [String(name), slot];
   }));
 }
+/** As a list with the names: the form set and preview take back unchanged. */
+function slotList(value: JsonValue | undefined): JsonObject[] {
+  return Object.entries(asObject(value ?? null)).map(([name, entry]) => ({ name, ...asObject(entry) }));
+}
+/** Only the fields the caller named: the service keeps the others (v2 § 0). */
+function scaffoldExtras(i: JsonObject): JsonObject {
+  const header = i.header === undefined || i.header === null ? i.header : asObject(i.header);
+  return {
+    ...(header === undefined ? {} : { header: header === null ? null : { html: string(header, "html"), slots: slotObject(header.slots) } }),
+    ...(i.fonts === undefined ? {} : { fonts: i.fonts }),
+    ...(typeof i.motion_css === "string" ? { motion_css: i.motion_css } : {}),
+  };
+}
 const scaffoldBody = (i: JsonObject): JsonObject => ({
   html: string(i, "html"),
   css: typeof i.css === "string" ? i.css : "",
   slots: slotObject(i.slots),
+  ...scaffoldExtras(i),
 });
 const expectedEtag = (i: JsonObject) => {
   const etag = optionalString(i, "expected_etag");
@@ -1190,7 +1209,18 @@ simple(scaffold, "preview", "POST", by("/events/", "event_id", "/page-scaffold/p
   },
 });
 // The event row may be locked while the preview is revoked (409 version_conflict, v1.1 § 3.4).
-simple(scaffold, "preview_revoke", "DELETE", (i) => `/events/${encodeURIComponent(string(i, "event_id"))}/page-scaffold/preview/${encodeURIComponent(string(i, "preview_id"))}`, { deleted_id: "preview_id", version_conflict: "scaffold_event_changed" });
+// Without preview_id every preview of the event ends (v2 § 11.5); the live skeleton stays.
+simple(scaffold, "preview_revoke", "DELETE", (i) => {
+  const previewId = optionalString(i, "preview_id");
+  const base = `/events/${encodeURIComponent(string(i, "event_id"))}/page-scaffold`;
+  return previewId ? `${base}/preview/${encodeURIComponent(previewId)}` : `${base}/previews`;
+}, {
+  version_conflict: "scaffold_event_changed",
+  response: (_value, i): JsonObject => {
+    const previewId = optionalString(i, "preview_id");
+    return previewId ? { deleted: true, id: previewId } : { deleted: true, previews_revoked: true };
+  },
+});
 
 simple("cai.plan.01.list", "list", "GET", by("/events/", "event_id", "/map-plans"));
 simple("cai.plan.02.show", "show", "GET", by("/events/map-plans/", "plan_id", "/map"));
@@ -1223,6 +1253,86 @@ simple(guest, "add", "POST", by("/events/", "event_id", "/guests"), { body: nest
 simple(guest, "update", "PATCH", by("/events/guests/", "guest_id"), { body: nested("changes") });
 simple(guest, "delete", "DELETE", by("/events/guests/", "guest_id"), { deleted_id: "guest_id" });
 simple("cai.plan.10.detail", "create", "POST", by("/events/map-zones/", "zone_id", "/detail-plan"), { body: nested("detail_plan") });
+
+// 3D model of a main plan (contract event-lageplan-3d v1 § 2, § 6).
+const model3d = "cai.plan.14.model" as const;
+/**
+ * The plan must belong to an event of the selected club before its model is read or written:
+ * the service checks only the person's right, which may cover another club too (codex round
+ * finding 1). The plan's event comes from its aggregate, then the event's club is compared.
+ */
+async function planOfClub(input: JsonObject, client: ComvenioApiClient, context: RequestContext): Promise<JsonObject> {
+  const aggregate = await readForClubCheck(`/events/map-plans/${encodeURIComponent(string(input, "plan_id"))}/map`, client, context, false);
+  const plan = aggregate && aggregate.plan && typeof aggregate.plan === "object" && !Array.isArray(aggregate.plan) ? asObject(aggregate.plan) : null;
+  if (!plan || typeof plan.event_id !== "string") {
+    throw refusal(context, "VALIDATION_FAILED", "event_not_in_club", "Das Event gehört nicht zum gewählten Verein.");
+  }
+  await eventOfClub({ ...input, event_id: plan.event_id }, client, context, false);
+  return input;
+}
+/** An https link without user name or password (codex finding 4); anything else is dropped. */
+const safeLink = (value: JsonValue | undefined): JsonValue => {
+  if (typeof value !== "string") return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && url.username === "" && url.password === "" ? value : null;
+  } catch {
+    return null;
+  }
+};
+const nullable = (value: JsonValue | undefined): JsonValue => value === undefined ? null : value;
+const cameraOut = (value: JsonValue | undefined): JsonValue => {
+  if (value === null || value === undefined) return null;
+  const camera = asObject(value);
+  return { target: camera.target ?? [], distance: camera.distance ?? 0, azimuth: camera.azimuth ?? 0, elevation: camera.elevation ?? 0 };
+};
+/**
+ * The stored model, field by field: image_alt, note, credits and group names are the club's own
+ * texts (the generic privacy filter must not touch them). Who confirmed the rights stays with the
+ * service; the time of the confirmation comes along.
+ */
+function modelView(value: JsonValue): JsonObject {
+  const row = asObject(value);
+  const views = row.view === null || row.view === undefined ? null : asObject(row.view);
+  const list = (entry: JsonValue | undefined): JsonValue[] => Array.isArray(entry) ? entry : [];
+  return {
+    model: {
+      file_id: row.file_id ?? null,
+      night_image_file_id: nullable(row.night_image_file_id),
+      image_file_id: nullable(row.image_file_id),
+      image_alt: typeof row.image_alt === "string" ? row.image_alt : "",
+      note: nullable(row.note),
+      credits: list(row.credits).map((entry) => {
+        const credit = asObject(entry);
+        return { text: typeof credit.text === "string" ? credit.text : "", url: safeLink(credit.url) };
+      }),
+      rights_confirmed: row.rights_confirmed === true,
+      rights_confirmed_at: nullable(row.rights_confirmed_at),
+      start_night: row.start_night === true,
+      view: views ? { wide: cameraOut(views.wide), tall: cameraOut(views.tall) } : null,
+      lights: list(row.lights),
+      groups: list(row.groups).map((entry) => {
+        const group = asObject(entry);
+        return { id: group.id ?? "", name: group.name ?? "", color: group.color ?? "", filter: group.filter !== false };
+      }),
+      points: list(row.points).map((entry) => {
+        const point = asObject(entry);
+        return {
+          area_id: point.area_id ?? null, group: nullable(point.group), symbol: nullable(point.symbol),
+          position: point.position ?? [], image: nullable(point.image), view: cameraOut(point.view), provisional: point.provisional === true,
+        };
+      }),
+      size_bytes: typeof row.size_bytes === "number" ? row.size_bytes : 0,
+      sha256: typeof row.sha256 === "string" ? row.sha256 : "",
+    },
+    stale: row.stale === true,
+  };
+}
+simple(model3d, "show", "GET", by("/events/map-plans/", "plan_id", "/model"), { prepare: planOfClub, response: (value) => modelView(value) });
+simple(model3d, "set", "PUT", by("/events/map-plans/", "plan_id", "/model"), { prepare: planOfClub, body: (i) => object(i, "model"), response: (value) => modelView(value) });
+// Removing keeps the files in the club's storage (§ 2 "Beanstandete Datei": delete them or make
+// them private with cai.data.10.visibility).
+simple(model3d, "remove", "DELETE", by("/events/map-plans/", "plan_id", "/model"), { prepare: planOfClub, deleted_id: "plan_id" });
 
 export function hasK8OperationHandler(actionId: K8ActionId, operation: string): boolean {
   return specs.has(key(actionId, operation));

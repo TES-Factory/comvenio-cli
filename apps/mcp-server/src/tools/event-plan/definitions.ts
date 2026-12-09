@@ -90,6 +90,8 @@ const hostWrite = (name: string, method: K8BackendRoute["method"], path: string,
 /** The template read that binds instantiate to the selected club: the new event lands in the template's club. */
 export const TEMPLATE_CLUB_PREFLIGHT = "/events/{template_id}";
 
+const planPreflight = [route("GET", "event", "/events/map-plans/{plan_id}/map", "preflight"), route("GET", "event", "/events/{event_id}", "preflight")];
+
 export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefinition>> = Object.freeze({
   "cai.event.01.list": action({ action_id: "cai.event.01.list", domain: "event", source_action: "list", operations: [read("list", "/events/club/{club_id}")] }),
   // show and update also read the planner's venue route (event-weather-proxy v1.1 § 6); without
@@ -227,7 +229,8 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
   // round finding 2). Its effect stays comvenio_private: only who holds the link with its
   // unguessable token reads the preview (noindex, no-store), nobody finds it on the public page;
   // a public effect would demand a confirmation for every preview (catalog rule), which the
-  // contract does not ask for. preview_revoke deletes one preview at once.
+  // contract does not ask for. preview_revoke deletes one preview at once,
+  // or every preview of the event when no preview_id is given (v2 § 11.5).
   // Released on DEV only (§ 9.5): DEVELOPMENT_RELEASED_ACTION_IDS in domain-runtime.ts.
   "cai.event.35.page_scaffold": action({ action_id: "cai.event.35.page_scaffold", domain: "event", source_action: "page-scaffold show|set|mode|delete|preview|preview-revoke", operations: [
     op({ name: "show", permissions: policy(["manage_events"]), routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", "/events/{event_id}/page-scaffold")] }),
@@ -235,7 +238,7 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
     op({ name: "mode", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("PATCH", "event", "/events/{event_id}/page-scaffold/mode")] }),
     op({ name: "delete", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("DELETE", "event", "/events/{event_id}/page-scaffold")] }),
     op({ name: "preview", risk: "reversible_write", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("POST", "event", "/events/{event_id}/page-scaffold/preview")] }),
-    op({ name: "preview_revoke", risk: "reversible_write", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("DELETE", "event", "/events/{event_id}/page-scaffold/preview/{preview_id}")] }),
+    op({ name: "preview_revoke", risk: "reversible_write", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("DELETE", "event", "/events/{event_id}/page-scaffold/previews"), route("DELETE", "event", "/events/{event_id}/page-scaffold/preview/{preview_id}")] }),
   ] }),
 
   "cai.plan.01.list": action({ action_id: "cai.plan.01.list", domain: "plan", source_action: "list", operations: [read("list", "/events/{event_id}/map-plans")] }),
@@ -250,6 +253,16 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
   "cai.plan.10.detail": action({ action_id: "cai.plan.10.detail", domain: "plan", source_action: "detail", operations: [write("create", "POST", "/events/map-zones/{zone_id}/detail-plan")] }),
   "cai.plan.11.export": action({ action_id: "cai.plan.11.export", domain: "plan", source_action: "export", operations: [op({ name: "export", scopes: ["files.export", "event.read"], permissions: policy(["view_events"]), risk: "critical_write", job: true, routes: [route("GET", "event", "/events/{event_id}/map-plans", "preflight")] })] }),
   "cai.plan.12.illustrate": action({ action_id: "cai.plan.12.illustrate", domain: "plan", source_action: "illustrate", operations: [op({ name: "illustrate", scopes: ["files.export", "event.read"], permissions: policy(["view_events"]), risk: "critical_write", job: true, effect: "third_party", routes: [route("GET", "event", "/events/{event_id}/map-plans", "preflight")] })] }),
+  // 3D model of a main plan (contract event-lageplan-3d v1 § 2, § 6). The service answers the
+  // model only with manage_events, also on show. set and remove change the public event page.
+  // Released on DEV only: DEVELOPMENT_RELEASED_ACTION_IDS in domain-runtime.ts.
+  "cai.plan.14.model": action({ action_id: "cai.plan.14.model", domain: "plan", source_action: "model show|set|remove", operations: [
+    // Every operation binds the plan to the selected club first: its event from the aggregate,
+    // then the event's club (handlers.ts planOfClub).
+    op({ name: "show", permissions: policy(["manage_events"]), routes: [...planPreflight, route("GET", "event", "/events/map-plans/{plan_id}/model")] }),
+    op({ name: "set", risk: "critical_write", effect: "comvenio_public", routes: [...planPreflight, route("PUT", "event", "/events/map-plans/{plan_id}/model")] }),
+    op({ name: "remove", risk: "critical_write", effect: "comvenio_public", routes: [...planPreflight, route("DELETE", "event", "/events/map-plans/{plan_id}/model")] }),
+  ] }),
   "cai.plan.13.compose": action({ action_id: "cai.plan.13.compose", domain: "plan", source_action: "compose", operations: [op({ name: "compose", scopes: ["files.write", "event.write"], permissions: policy(["manage_events"]), risk: "critical_write", job: true, routes: [route("GET", "event", "/events/map-plans/{plan_id}/map", "preflight")] })] }),
 });
 
