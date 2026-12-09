@@ -575,11 +575,12 @@ describe("Gegenlesen 51b24773..1aba4c74: eine Eingabe für Vorschau und Ausführ
   });
 
   test("R2-8: was der Dienst anders läse, wird vor der Vorschau abgelehnt — ohne einen Aufruf", async () => {
-    for (const data of [
+    const refusedInputs: Array<Record<string, JsonValue>> = [
       { kind: "REVOCATION", decided_on: "2026-12-18", valid_claim_cents: 1_000_000, repayment_cents: "14.000,00", idempotency_key: "k" },
       { kind: "REVOCATION", decided_on: "2026-12-18", valid_claim_cents: 1_000_000, repayment_cents: 1.5, idempotency_key: "k" },
       { kind: "REVOCATION", decided_on: "2026-12-18", valid_claim_cents: 1_000_000, idempotency_key: "k", confirm_duplicate: "ja" },
-    ]) {
+    ];
+    for (const data of refusedInputs) {
       const service = recording((request) => projectAnswer(request) ?? plans);
       await expect(run(service.client, FUNDING, { operation: "decision_create", case_id: caseId, data })).rejects.toMatchObject({ code: "VALIDATION_FAILED", detail: "service_type_invalid" });
       expect(service.calls).toEqual([]);
