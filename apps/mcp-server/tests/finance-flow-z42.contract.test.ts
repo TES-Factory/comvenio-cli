@@ -544,3 +544,137 @@ describe("finanz-fluss v1.3 B13: Codes", () => {
     }
   });
 });
+
+// Gegenlesen 51b24773..1aba4c74 (codex, round 2).
+describe("Gegenlesen 51b24773..1aba4c74: eine Eingabe für Vorschau und Ausführung, Prüfung vor dem Lesen", () => {
+  const plans = [{ id: investmentId, club_id: clubId, year: 2026, period_start: "2026-01-01", period_end: "2026-12-31", department_id: null, status: "ACTIVE" }];
+  const capture = () => {
+    const seen: Array<Record<string, any>> = [];
+    return { seen, policy: { async confirmOrPreview(request: Record<string, any>, mutation: () => Promise<JsonValue>) { seen.push(request); return mutation(); } } };
+  };
+  const runWith = (client: ComvenioApiClient, confirmation: object, input: Record<string, JsonValue>, ctx: RequestContext = context) =>
+    createK14ToolSet({ client, write_safety: allowWrites, confirmation: confirmation as never }).execute({ action_id: FUNDING, input: { club_id: clubId, ...input }, context: ctx, capability_snapshot: manager });
+
+  test("R2-8: Zahlen und Wahrheitswerte als Text — die Vorschau zeigt, was gesendet wird", async () => {
+    const service = recording((request) => projectAnswer(request) ?? (request.path === `/clubs/${clubId}/finance-plans` ? plans : { id: decisionId, funding_case_id: caseId, kind: "REVOCATION", warnings: [] }));
+    const { seen, policy } = capture();
+    await runWith(service.client, policy, { operation: "decision_create", case_id: caseId, data: {
+      kind: "REVOCATION", decided_on: "2026-12-18", valid_claim_cents: " 1000000 ", repayment_cents: "1400000", repayment_due: "2027-01-31", idempotency_key: "bsd2", confirm_duplicate: "true",
+    } });
+    expect(seen[0]!.effects).toContainEqual(expect.objectContaining({ type: "funding_decision", valid_claim_cents: 1_000_000, repayment_cents: 1_400_000, confirm_duplicate: true, opens_open_item: true }));
+    expect(seen[0]!.safe_summary).toContain("Rückforderung 14000,00 €");
+    expect(seen[0]!.safe_summary).toContain("Doppelerfassung bewusst bestätigt");
+    const post = service.calls.find((call) => call.method === "POST")!;
+    expect(post.body).toMatchObject({ valid_claim_cents: 1_000_000, repayment_cents: 1_400_000, confirm_duplicate: true });
+    // "false" and "0" are no confirmation; the preview says so and the service gets false.
+    const again = recording((request) => projectAnswer(request) ?? (request.path === `/clubs/${clubId}/finance-plans` ? plans : { id: decisionId, funding_case_id: caseId, kind: "APPROVAL", warnings: [] }));
+    const second = capture();
+    await runWith(again.client, second.policy, { operation: "decision_create", case_id: caseId, data: { kind: "APPROVAL", decided_on: "2026-05-12", valid_claim_cents: 4_000_000, idempotency_key: "bsd1", confirm_duplicate: "0" } });
+    expect(second.seen[0]!.effects).toContainEqual(expect.objectContaining({ type: "funding_decision", confirm_duplicate: false }));
+    expect(again.calls.find((call) => call.method === "POST")!.body).toMatchObject({ confirm_duplicate: false });
+  });
+
+  test("R2-8: was der Dienst anders läse, wird vor der Vorschau abgelehnt — ohne einen Aufruf", async () => {
+    for (const data of [
+      { kind: "REVOCATION", decided_on: "2026-12-18", valid_claim_cents: 1_000_000, repayment_cents: "14.000,00", idempotency_key: "k" },
+      { kind: "REVOCATION", decided_on: "2026-12-18", valid_claim_cents: 1_000_000, repayment_cents: 1.5, idempotency_key: "k" },
+      { kind: "REVOCATION", decided_on: "2026-12-18", valid_claim_cents: 1_000_000, idempotency_key: "k", confirm_duplicate: "ja" },
+    ]) {
+      const service = recording((request) => projectAnswer(request) ?? plans);
+      await expect(run(service.client, FUNDING, { operation: "decision_create", case_id: caseId, data })).rejects.toMatchObject({ code: "VALIDATION_FAILED", detail: "service_type_invalid" });
+      expect(service.calls).toEqual([]);
+    }
+    const rate = recording((request) => projectAnswer(request) ?? {});
+    await expect(run(rate.client, FUNDING, { operation: "instalment_book", investment_plan_id: investmentId, detail_id: detailId, no: 1,
+      data: { interest_cents: "15500", principal_cents: "abc", booking_date: "2026-05-30", payment_date: "2026-05-30", receipt_exemption_reason: "Kontoauszug" } })).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+    expect(rate.calls).toEqual([]);
+  });
+
+  test("R2-9: das Darlehen eines fremden Vorhabens — kein Tilgungsplan, keine Buchung wird für die Vorschau gelesen", async () => {
+    const service = recording((request) => request.path === `/investment-plans/${investmentId}/loan-details` ? [] : projectAnswer(request) ?? { loan_detail_id: detailId, rows: [{ no: 2, interest_cents: 1, principal_cents: 2 }] });
+    const { seen, policy } = capture();
+    await expect(runWith(service.client, policy, { operation: "instalment_book", investment_plan_id: investmentId, detail_id: detailId, no: 2,
+      data: { interest_cents: 15_000, principal_cents: 18_577, booking_date: "2026-06-30", payment_date: "2026-06-30", money_account_id: accountId, receipt_exemption_reason: "Kontoauszug" } }))
+      .rejects.toMatchObject({ code: "TENANT_MISMATCH" });
+    expect(seen).toEqual([]);
+    expect(service.calls.some((call) => call.path.includes("/schedule") || call.path.startsWith("/entries/"))).toBe(false);
+    // A foreign case: no plan list is read for the dialog either.
+    const foreign = recording((request) => request.path === `/funding-cases/${caseId}` ? { id: caseId, club_id: otherClubId } : plans);
+    await expect(run(foreign.client, FUNDING, { operation: "decision_create", case_id: caseId, data: { kind: "REVOCATION", decided_on: "2026-12-18", valid_claim_cents: 1, repayment_cents: 1, idempotency_key: "k" } }))
+      .rejects.toMatchObject({ code: "TENANT_MISMATCH" });
+    expect(foreign.calls.map((call) => call.path)).toEqual([`/funding-cases/${caseId}`]);
+  });
+});
+
+describe("Gegenlesen 51b24773..1aba4c74, 10: Vorschau mit den tatsächlichen Buchungen und dem Zustand des Zielhaushalts", () => {
+  const definition = HUB_ACTION_DEFINITIONS[FUNDING]!;
+  const plan = (status: string) => ({ id: investmentId, club_id: clubId, year: 2026, period_start: "2026-01-01", period_end: "2026-12-31", department_id: null, status });
+  const secondEntry = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+  const entry = (id: string, cents: number, extra: object = {}) => ({ id, club_id: clubId, expense_cents: cents, revenue_cents: null, booking_date: "2026-06-30", finance_plan_id: investmentId,
+    payment_date: "2026-07-01", payment_date_origin: "ENTERED", document_group_id: null, description: "Max Muster", ...extra });
+  const assignInput = (data: Record<string, JsonValue>) => ({ club_id: clubId, operation: "instalment_book", investment_plan_id: investmentId, detail_id: detailId, no: 2, data });
+  const reads = (entries: Record<string, JsonValue>, plans: JsonValue = [plan("ACTIVE")]) => recording((request) => entries[request.path] ?? (request.path === `/clubs/${clubId}/finance-plans` ? plans
+    : request.path === `/loan-details/${detailId}/schedule` ? { loan_detail_id: detailId, rows: [{ no: 2, due_date: "2026-06-30", interest_cents: 14_000, principal_cents: 19_577 }] } : {}));
+
+  test("Zuordnen: Beträge, Haushalt und wirksamer Zahlungstag der Buchungen", async () => {
+    const rec = reads({ [`/entries/${entryId}`]: entry(entryId, 14_100), [`/entries/${secondEntry}`]: entry(secondEntry, 19_477) });
+    const preview = await buildK14Preview(definition, definition.operations.instalment_book!, assignInput({ existing_entry_ids: [entryId, secondEntry] }), context, rec.client);
+    expect(preview.effects).toContainEqual(expect.objectContaining({ type: "loan_instalment_booking", mode: "ASSIGN", entries_read: true, effective_payment_date: "2026-07-01", effective_payment_date_basis: "STATED",
+      entries: [expect.objectContaining({ entry_id: entryId, expense_cents: 14_100, finance_plan_id: investmentId, finance_plan_year: 2026, payment_date: "2026-07-01" }), expect.objectContaining({ entry_id: secondEntry, expense_cents: 19_477 })] }));
+    for (const text of ["141,00 €", "194,77 €", "Haushalt 2026", "wirksamer Zahlungstag 2026-07-01"]) expect(preview.safe_summary, text).toContain(text);
+    expect(JSON.stringify(preview)).not.toContain("Muster");
+    // A day sent wins over the stated one; in a payment group the group's day counts, the sent day does not.
+    const sent = await buildK14Preview(definition, definition.operations.instalment_book!, assignInput({ existing_entry_ids: [entryId], payment_date: "2026-07-03", confirm_payment_date: true }), context, rec.client);
+    expect(sent.effects).toContainEqual(expect.objectContaining({ effective_payment_date: "2026-07-03", effective_payment_date_basis: "SENT" }));
+    const grouped = reads({ [`/entries/${entryId}`]: entry(entryId, 14_100, { document_group_id: caseId, payment_date: "2026-07-02" }) });
+    const group = await buildK14Preview(definition, definition.operations.instalment_book!, assignInput({ existing_entry_ids: [entryId], payment_date: "2026-07-03" }), context, grouped.client);
+    expect(group.effects).toContainEqual(expect.objectContaining({ effective_payment_date: "2026-07-02", effective_payment_date_basis: "GROUP" }));
+    expect(group.safe_summary).toContain("Zahlungstag der Zahlungsgruppe 2026-07-02");
+    // Only assumed days and nothing sent: the service will ask for the day.
+    const assumed = reads({ [`/entries/${entryId}`]: entry(entryId, 14_100, { payment_date_origin: "ASSUMED" }) });
+    const none = await buildK14Preview(definition, definition.operations.instalment_book!, assignInput({ existing_entry_ids: [entryId] }), context, assumed.client);
+    expect(none.effects).toContainEqual(expect.objectContaining({ effective_payment_date: null, effective_payment_date_basis: "NONE" }));
+    expect(none.safe_summary).toContain("verlangt payment_date");
+  });
+
+  test("Bescheid: offener, geschlossener und fehlender Zielhaushalt — der offene Posten nur beim offenen", async () => {
+    const body = { kind: "REVOCATION", decided_on: "2026-12-18", valid_claim_cents: 1_000_000, repayment_cents: 1_400_000, repayment_due: "2027-01-31", idempotency_key: "bsd2" };
+    const show = (plans: JsonValue, data: Record<string, JsonValue> = body) => buildK14Preview(definition, definition.operations.decision_create!, { club_id: clubId, operation: "decision_create", case_id: caseId, data }, context, reads({}, plans).client);
+    const open = await show([plan("ACTIVE")]);
+    expect(open.effects).toContainEqual(expect.objectContaining({ opens_open_item: true, open_item_outcome: "ITEM_CREATED", open_item_plan_state: "OPEN", open_item_plan_year: 2026 }));
+    expect(open.safe_summary).toContain("als offenen Posten im Haushalt 2026 an");
+    const closed = await show([plan("CLOSED")]);
+    expect(closed.effects).toContainEqual(expect.objectContaining({ opens_open_item: false, open_item_outcome: "DECISION_WITHOUT_ITEM", open_item_plan_state: "CLOSED" }));
+    expect(closed.safe_summary).toContain("ist geschlossen");
+    expect(closed.safe_summary).toContain("repayment_open_item_not_created");
+    expect(closed.safe_summary).not.toContain("legt die Rückforderung");
+    const missing = await show([]);
+    expect(missing.effects).toContainEqual(expect.objectContaining({ opens_open_item: false, open_item_outcome: "DECISION_WITHOUT_ITEM", open_item_plan_state: "MISSING" }));
+    expect(missing.safe_summary).toContain("Kein Vereinshaushalt umfasst den 2026-12-18");
+    // With the expected plan named: a missing plan of the day refuses the whole decision (open_item_plan_mismatch).
+    const refused = await show([], { ...body, expected_open_item_plan_id: investmentId });
+    expect(refused.effects).toContainEqual(expect.objectContaining({ opens_open_item: false, open_item_outcome: "REFUSED_PLAN_MISMATCH" }));
+    expect(refused.safe_summary).toContain("open_item_plan_mismatch");
+    const unread = await buildK14Preview(definition, definition.operations.decision_create!, { club_id: clubId, operation: "decision_create", case_id: caseId, data: body }, context);
+    expect(unread.effects).toContainEqual(expect.objectContaining({ opens_open_item: false, open_item_outcome: "UNREAD" }));
+  });
+});
+
+describe("Gegenlesen 51b24773..1aba4c74, 11: Schlusskosten beim Fertigmelden nur vereinsweit", () => {
+  test("complete mit data.final_cost_cents im Abteilungskontext wird abgelehnt, ohne zu senden", async () => {
+    const departmentContext = { ...context, department_id: departmentId };
+    const departmentRole = { ...manager, department_ids: [departmentId] };
+    const rec = recording((request) => projectAnswer(request) ?? { id: itemId, status: "COMPLETED" });
+    await expect(run(rec.client, ITEM, { operation: "complete", investment_plan_id: investmentId, item_id: itemId, data: { completed_on: "2026-12-20", final_cost_cents: 9_500_000 } }, departmentContext, departmentRole))
+      .rejects.toMatchObject({ code: "TENANT_MISMATCH", message: expect.stringContaining("Schlusskosten") });
+    expect(rec.calls).toEqual([]);
+    // The refusal is the final cost: without it the same context completes the item.
+    const plainDone = recording((request) => request.path === `/investment-plans/${investmentId}` ? { plan: { id: investmentId, club_id: clubId, department_id: departmentId } }
+      : projectAnswer(request) ?? { id: itemId, status: "COMPLETED" });
+    await run(plainDone.client, ITEM, { operation: "complete", investment_plan_id: investmentId, item_id: itemId, data: { completed_on: "2026-12-20" } }, departmentContext, departmentRole);
+    expect(plainDone.calls.some((call) => call.method === "POST")).toBe(true);
+    const club = recording((request) => projectAnswer(request) ?? { id: itemId, status: "COMPLETED" });
+    await run(club.client, ITEM, { operation: "complete", investment_plan_id: investmentId, item_id: itemId, data: { completed_on: "2026-12-20", final_cost_cents: 9_500_000 } });
+    expect(club.calls.some((call) => call.method === "POST")).toBe(true);
+  });
+});
