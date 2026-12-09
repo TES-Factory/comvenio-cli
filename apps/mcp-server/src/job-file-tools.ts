@@ -6,6 +6,7 @@ import {
   JOB_STATUS_INPUT_SCHEMA,
   UPLOAD_CREATE_REQUEST_SCHEMA,
   UPLOAD_HANDLE_SCHEMA,
+  createConnectorError,
   createProviderNeutralResult,
   isConnectorError,
   type JsonValue,
@@ -13,11 +14,12 @@ import {
   type RequestContext,
 } from "@comvenio/connector-contracts";
 import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
+import type { OAuthEnvironment } from "@comvenio/auth";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
-import type { DomainToolSummary } from "./domain-runtime.ts";
+import { availableIn, type DomainToolSummary } from "./domain-runtime.ts";
 import { FileGetTool, FileUploadCompleteTool, FileUploadStartTool } from "./files/tools.ts";
 import { HELP_TOOL_HINT } from "./help-tool.ts";
 import type { JobFileRequestBinding } from "./jobs/platform.ts";
@@ -85,12 +87,17 @@ function result(context: RequestContext, output: Record<string, JsonValue>, text
   return { ...createProviderNeutralResult(context, output, [{ type: "text", text }]), structuredContent: output };
 }
 
+/** Upload types that belong to one action and follow its release (DEVELOPMENT_RELEASED_ACTION_IDS). */
+export const UPLOAD_MIME_RELEASED_WITH: Readonly<Record<string, string>> = Object.freeze({ "model/gltf-binary": "cai.plan.14.model" });
+
 export function registerJobFileTools(input: {
   server: McpServer;
   context: RequestContext;
   public_origin: string;
   binding: JobFileRequestBinding;
   advertised_security_schemes: Map<string, readonly ToolSecurityScheme[]>;
+  /** Where the connector runs: a type tied to a DEV-only action uploads only there. */
+  environment?: OAuthEnvironment;
 }): DomainToolSummary[] {
   const context = input.context;
   const clubId = context.club_id;
@@ -148,8 +155,15 @@ export function registerJobFileTools(input: {
   register("cv_job_cancel_write", jobInputSchema, ASYNC_JOB_HANDLE_SCHEMA, async (parsed) =>
     await jobCancel.execute({ context, club_id: parsed.club_id ?? clubId, job_id: parsed.job_id }) as unknown as Record<string, JsonValue>,
   () => "Der Auftrag wurde abgebrochen.");
-  register("cv_file_upload_start_write", uploadStartInputSchema, UPLOAD_HANDLE_SCHEMA, async (parsed) =>
-    await uploadStart.execute({ context, request: { ...parsed, club_id: parsed.club_id ?? clubId } }) as unknown as Record<string, JsonValue>,
+  register("cv_file_upload_start_write", uploadStartInputSchema, UPLOAD_HANDLE_SCHEMA, async (parsed) => {
+    // A GLB serves only the 3D site plan, released on DEV only (event-lageplan-3d v1, codex
+    // finding 2): outside that release the upload does not start.
+    const releasedFor = UPLOAD_MIME_RELEASED_WITH[String(parsed.mime_type)];
+    if (releasedFor && !availableIn(releasedFor, input.environment ?? "production")) {
+      throw createConnectorError({ code: "VALIDATION_FAILED", message: "Dieser Dateityp ist hier noch nicht freigegeben.", detail: "mime_not_released", request_id: context.request_id, retryable: false });
+    }
+    return await uploadStart.execute({ context, request: { ...parsed, club_id: parsed.club_id ?? clubId } }) as unknown as Record<string, JsonValue>;
+  },
   () => "Der Upload ist vorbereitet. Übertrage die Bytes per PUT an upload_url und schließe ihn danach ab.");
   register("cv_file_upload_complete_write", uploadCompleteInputSchema, UPLOAD_HANDLE_SCHEMA, async (parsed) =>
     await uploadComplete.execute({ context, club_id: parsed.club_id ?? clubId, upload_id: parsed.upload_id, completion: parsed.completion }) as unknown as Record<string, JsonValue>,

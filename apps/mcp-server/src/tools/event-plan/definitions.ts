@@ -90,6 +90,8 @@ const hostWrite = (name: string, method: K8BackendRoute["method"], path: string,
 /** The template read that binds instantiate to the selected club: the new event lands in the template's club. */
 export const TEMPLATE_CLUB_PREFLIGHT = "/events/{template_id}";
 
+const planPreflight = [route("GET", "event", "/events/map-plans/{plan_id}/map", "preflight"), route("GET", "event", "/events/{event_id}", "preflight")];
+
 export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefinition>> = Object.freeze({
   "cai.event.01.list": action({ action_id: "cai.event.01.list", domain: "event", source_action: "list", operations: [read("list", "/events/club/{club_id}")] }),
   // show and update also read the planner's venue route (event-weather-proxy v1.1 § 6); without
@@ -254,9 +256,11 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
   // model only with manage_events, also on show. set and remove change the public event page.
   // Released on DEV only: DEVELOPMENT_RELEASED_ACTION_IDS in domain-runtime.ts.
   "cai.plan.14.model": action({ action_id: "cai.plan.14.model", domain: "plan", source_action: "model show|set|remove", operations: [
-    op({ name: "show", permissions: policy(["manage_events"]), routes: [route("GET", "event", "/events/map-plans/{plan_id}/model")] }),
-    op({ name: "set", risk: "critical_write", effect: "comvenio_public", routes: [route("PUT", "event", "/events/map-plans/{plan_id}/model")] }),
-    op({ name: "remove", risk: "critical_write", effect: "comvenio_public", routes: [route("DELETE", "event", "/events/map-plans/{plan_id}/model")] }),
+    // Every operation binds the plan to the selected club first: its event from the aggregate,
+    // then the event's club (handlers.ts planOfClub).
+    op({ name: "show", permissions: policy(["manage_events"]), routes: [...planPreflight, route("GET", "event", "/events/map-plans/{plan_id}/model")] }),
+    op({ name: "set", risk: "critical_write", effect: "comvenio_public", routes: [...planPreflight, route("PUT", "event", "/events/map-plans/{plan_id}/model")] }),
+    op({ name: "remove", risk: "critical_write", effect: "comvenio_public", routes: [...planPreflight, route("DELETE", "event", "/events/map-plans/{plan_id}/model")] }),
   ] }),
   "cai.plan.13.compose": action({ action_id: "cai.plan.13.compose", domain: "plan", source_action: "compose", operations: [op({ name: "compose", scopes: ["files.write", "event.write"], permissions: policy(["manage_events"]), risk: "critical_write", job: true, routes: [route("GET", "event", "/events/map-plans/{plan_id}/map", "preflight")] })] }),
 });

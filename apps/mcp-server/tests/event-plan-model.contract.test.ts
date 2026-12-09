@@ -9,6 +9,7 @@ import { createComvenioApiClient, isConnectorError, type RequestContext } from "
 import { createConnectorError, publicReasonSentence } from "@comvenio/connector-contracts";
 
 import { availableIn } from "../src/domain-runtime.ts";
+import { UPLOAD_MIME_RELEASED_WITH } from "../src/job-file-tools.ts";
 import { detectBinarySignature, extensionMatches } from "../src/files/object-inspection.ts";
 import { publicToolError } from "../src/public-tool-error.ts";
 import { K8_ACTION_DEFINITIONS } from "../src/tools/event-plan/definitions.ts";
@@ -27,6 +28,13 @@ const image = "55555555-5555-4555-8555-555555555555";
 const confirmer = "66666666-6666-4666-8666-666666666666";
 const context = { club_id: club, subject_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", request_id: "synthetic" } as Args[3];
 const MODEL = `/events/map-plans/${plan}/model`;
+const event = "77777777-7777-4777-8777-777777777778";
+const otherClub = "99999999-9999-4999-8999-999999999999";
+// planOfClub: the plan's event from its aggregate, then the event's club.
+const ownPlan = {
+  [`GET /events/map-plans/${plan}/map`]: { plan: { id: plan, event_id: event } },
+  [`GET /events/${event}`]: { id: event, club_id: club },
+};
 
 const view = { target: [1, 2], distance: 80, azimuth: 30, elevation: 40 };
 const model = {
@@ -60,7 +68,7 @@ function fakeClient(answers: Record<string, unknown>) {
 const parse = (raw: Record<string, unknown>) => K8_ACTION_SCHEMAS[ID].input.safeParse({ club_id: club, ...raw });
 async function run(raw: Record<string, unknown>, answers: Record<string, unknown>) {
   const input = K8_ACTION_SCHEMAS[ID].input.parse({ club_id: club, ...raw }) as Args[2];
-  const { client, requests } = fakeClient(answers);
+  const { client, requests } = fakeClient({ ...ownPlan, ...answers });
   const result = await executeK8Operation(ID, raw.operation as string, input, context, client);
   expect(K8_ACTION_SCHEMAS[ID].output.safeParse(result).success).toBe(true);
   return { result: result as any, requests };
@@ -77,6 +85,7 @@ describe("routes, rights and release (§ 2, § 6)", () => {
       const definition = K8_ACTION_DEFINITIONS[ID].operations[operation]!;
       expect(definition.risk_class).toBe(risk as never);
       expect(definition.permission_policy.all_of).toEqual(["manage_events"]);
+      expect(definition.backend_routes[0]).toMatchObject({ method: "GET", normalized_path_template: "/events/map-plans/{plan_id}/map", purpose: "preflight" });
       expect(definition.backend_routes.at(-1)).toMatchObject({ method, normalized_path_template: "/events/map-plans/{plan_id}/model" });
     });
   }
@@ -118,6 +127,10 @@ describe("input keeps the limits of § 2", () => {
       { ...model, groups: [{ ...model.groups[0], color: "red" }] },
       { ...model, lights: Array.from({ length: 9 }, () => [0, 0, 0, 1]) },
       { ...model, extra: true },
+      // codex round: a public link with credentials, an empty group id, a control character
+      { ...model, credits: [{ text: "x", url: "https://user:secret@example.org/" }] },
+      { ...model, points: [{ ...model.points[0], group: "" }] },
+      { ...model, image_alt: "Festplatz\u0007" },
     ];
     for (const value of bad) expect(parse({ operation: "set", plan_id: plan, model: value }).success, JSON.stringify(value).slice(0, 80)).toBe(false);
     expect(parse({ operation: "set", plan_id: plan, model: { ...model, points: [model.points[0], { ...model.points[0], area_id: area2, group: null }] } }).success).toBe(true);
@@ -127,8 +140,8 @@ describe("input keeps the limits of § 2", () => {
 describe("handlers", () => {
   test("set sends the model as the body and answers it without the confirming person", async () => {
     const { result, requests } = await run({ operation: "set", plan_id: plan, model }, { [`PUT ${MODEL}`]: stored });
-    expect(requests).toHaveLength(1);
-    expect(requests[0].body).toMatchObject({ file_id: file, rights_confirmed: true, points: [{ area_id: area }] });
+    expect(requests.map((r) => `${r.method} ${r.path}`)).toEqual([`GET /events/map-plans/${plan}/map`, `GET /events/${event}`, `PUT ${MODEL}`]);
+    expect(requests[2].body).toMatchObject({ file_id: file, rights_confirmed: true, points: [{ area_id: area }] });
     expect(result.model.image_alt).toBe(model.image_alt);
     expect(result.model.rights_confirmed_at).toBe(stored.rights_confirmed_at);
     expect(JSON.stringify(result)).not.toContain(confirmer);
@@ -141,8 +154,29 @@ describe("handlers", () => {
   });
   test("remove answers the plan id", async () => {
     const { result, requests } = await run({ operation: "remove", plan_id: plan }, { [`DELETE ${MODEL}`]: null });
-    expect(requests[0].method).toBe("DELETE");
+    expect(requests.at(-1).method).toBe("DELETE");
     expect(result).toEqual({ deleted: true, id: plan });
+  });
+});
+
+describe("the plan belongs to the selected club (codex finding 1)", () => {
+  for (const operation of ["show", "set", "remove"]) {
+    test(`${operation}: a plan of another club's event is refused before the model route`, async () => {
+      const input = K8_ACTION_SCHEMAS[ID].input.parse({ club_id: club, operation, plan_id: plan, ...(operation === "set" ? { model } : {}) }) as Args[2];
+      const { client, requests } = fakeClient({ ...ownPlan, [`GET /events/${event}`]: { id: event, club_id: otherClub } });
+      const error = await executeK8Operation(ID, operation, input, context, client).then(() => null, (e) => e);
+      expect(error?.detail).toBe("event_not_in_club");
+      expect(requests.some((r) => r.path === MODEL)).toBe(false);
+    });
+  }
+  test("a stored credit link with credentials does not leave the connector", async () => {
+    const { result } = await run({ operation: "show", plan_id: plan }, { [`GET ${MODEL}`]: { ...stored, credits: [{ text: "x", url: "https://u:p@example.org/" }] } });
+    expect(result.model.credits[0].url).toBeNull();
+  });
+  test("160 characters of emoji pass input and answer (codex finding 9)", async () => {
+    const alt = "😀".repeat(160);
+    expect(parse({ operation: "set", plan_id: plan, model: { ...model, image_alt: alt } }).success).toBe(true);
+    await run({ operation: "show", plan_id: plan }, { [`GET ${MODEL}`]: { ...stored, image_alt: alt } });
   });
 });
 
@@ -155,6 +189,12 @@ describe("confirmation preview", () => {
     expect(preview.safe_summary).toContain("Rechte an Modell, Bildern und Logos");
     expect(preview.safe_summary).toContain("nur Punkte öffentlicher Bereiche");
     expect(preview.effects).toContainEqual({ type: "plan_model", points: 1, public_files: true });
+    // The effect fields survive the published output schema (codex finding 15).
+    const shown = K8_ACTION_SCHEMAS[ID].output.parse({
+      confirmation_required: true,
+      preview: { preview_id: plan, confirmation_token: "t".repeat(40), action_id: ID, operation: "set", subject: "Plan", summary: preview.safe_summary, effects: preview.effects, expires_at: "2026-12-09T12:00:00Z" },
+    }) as { preview: { effects: unknown[] } };
+    expect(shown.preview.effects).toContainEqual({ type: "plan_model", points: 1, public_files: true });
   });
   test("remove says that the files stay public until changed", async () => {
     const { client } = fakeClient({});
@@ -195,6 +235,12 @@ describe("errors of the service (§ 3)", () => {
     expect(error.code).toBe("VALIDATION_FAILED");
     expect(publicToolError(rc(), "https://mcp.comvenio.app", error, "write", ID).structuredContent).toMatchObject({ detail: "plan_3d_too_large" });
   });
+  test("an unmarked CONFLICT file_check_unavailable claims nothing, neither in text nor detail (codex finding 10)", () => {
+    const error = createConnectorError({ code: "CONFLICT", message: "x", detail: "file_check_unavailable", request_id: "r", retryable: false });
+    const shown = publicToolError(rc(), "https://mcp.comvenio.app", error, "write", ID);
+    expect((shown.content[0] as { text: string }).text).not.toContain("Es wurde nichts geschrieben.");
+    expect((shown.structuredContent as { detail?: string }).detail).toBeUndefined();
+  });
   test("503 file_check_unavailable: nothing was written", async () => {
     const error = await upstream(503, "file_check_unavailable");
     expect(error.code).toBe("CONFLICT");
@@ -222,6 +268,10 @@ describe("GLB upload (§ 6)", () => {
     expect(extensionMatches("lageplan.gltf", "model/gltf-binary")).toBe(false);
     const bytes = glb(64);
     expect((await detectBinarySignature(bytes, readerOf(bytes)))?.mimes).toEqual(["model/gltf-binary"]);
+  });
+  test("the GLB upload follows the DEV release of the action (codex finding 2)", () => {
+    expect(UPLOAD_MIME_RELEASED_WITH["model/gltf-binary"]).toBe(ID);
+    expect(availableIn(UPLOAD_MIME_RELEASED_WITH["model/gltf-binary"]!, "production")).toBe(false);
   });
   test("version 1, a wrong length or a cut header is no GLB", async () => {
     for (const bytes of [glb(64, 1), glb(64, 2, 63), glb(64).slice(0, 8)]) {

@@ -76,6 +76,8 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   // than 6 MiB, or the file check could not reach the content-service (nothing written).
   "plan_3d_too_large",
   "file_check_unavailable",
+  // job-file-tools.ts: an upload type that follows a DEV-only action outside that release.
+  "mime_not_released",
 ]);
 
 /**
@@ -829,10 +831,13 @@ export function publicToolError(
     && (REVIEWED_REFUSALS.has(connectorError.detail.split(" (")[0]!) || MEETING_SENTENCES.has(connectorError.detail));
   const reviewedNotFound = connectorError?.code === "NOT_FOUND" && connectorError.detail !== undefined
     && actionId !== undefined && REVIEWED_NOT_FOUND.get(connectorError.detail) === actionId;
-  const detail = connectorError?.detail
+  const passedDetail = connectorError?.detail
     && (connectorError.code === "CONFLICT" || connectorError.code === "VALIDATION_FAILED" || reviewedRefusal || reviewedNotFound)
     ? publicDetail(connectorError.detail)
     : null;
+  // A reason that says "nothing was written" travels as detail only with the client's mark too:
+  // the CLI turns the detail into that sentence (codex round event-lageplan-3d, finding 10).
+  const detail = passedDetail !== null && MARKED_REASONS.has(passedDetail) && !marked ? null : passedDetail;
   // Assistants read the article through the public help tool (05-ki-zugang).
   const assistantHint = `Hilfe: comvenio_hilfe mit operation "fehler" und code "${rendered.code}".`;
   // The marked reason is shown as the reason as well, also in the text (Gegenlesen c61ed429).
