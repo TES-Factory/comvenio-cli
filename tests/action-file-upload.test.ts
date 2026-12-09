@@ -415,6 +415,16 @@ describe("action --file: usage", () => {
     await expect(run(["action", "list", "--file", "./x.jpg"])).rejects.toThrow("--file ist nur für");
   });
 
+  // Ignored, it would turn "revoke this preview" into "revoke every preview of the event".
+  test("--preview-id is refused on a call", async () => {
+    await expect(run(["action", "call", "cai.event.35.page_scaffold", "--input", "{}", "--preview-id", "11111111-1111-4111-8111-111111111111"]))
+      .rejects.toThrow("--preview-id ist nur für");
+  });
+  test("--preview-id is refused before an upload reads its file", async () => {
+    await expect(run(["action", "call", "cai.data.06.upload", "--file", "./gibt-es-nicht.bin", "--preview-id", "11111111-1111-4111-8111-111111111111"]))
+      .rejects.toThrow("--preview-id ist nur für");
+  });
+
   test("--input fields that --file sets itself are refused", async () => {
     for (const field of ["source_file_id", "filename", "content_type", "expected_size"]) {
       await expect(run([
