@@ -84,6 +84,13 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "scaffold_phases_disabled",
   "phase_scaffolds_exist",
   "scaffold_phases_unknown",
+  // event-seite-geruest v4 stage 3 (§ 6 E8): event-service routes/event_menu_template.py after
+  // manage_events and the CLI's club check: no template (404, shown only for cai.event.35), the
+  // stage not switched on (404 stufe_aus) and two first takeovers at once (409, renamed by the
+  // handler). Fixed words of the own event.
+  "menu_template_not_found",
+  "stufe_aus",
+  "menu_template_version_conflict",
   // event-seite-geruest v4 § 12 "Alte CLI": the stored skeleton or the written one holds forms of
   // a newer v4 stage than the rules_version the writer sent (409). A fixed word of the own event.
   "scaffold_neuere_formen",
@@ -130,6 +137,40 @@ export const VOCABULARY_REASONS: readonly string[] = [
   "vokabular_kombination", "vokabular_kontext", "vokabular_dialog_inhalt", "vokabular_doppelt", "vokabular_anzahl",
   "vokabular_ziel", "vokabular_veraendert", "data_ohne_feld",
 ];
+/**
+ * event-seite-geruest v4 stage 3 (§ 5): event-service img_src (Bestandsregel) and v4_stufe,
+ * club-service asset_form and asset_unbekannt. They can follow a phase like the rules above.
+ */
+export const FILE_STAGE_REASONS: readonly string[] = ["img_src", "v4_stufe", "asset_form", "asset_unbekannt"];
+/** club-service check_thema (v4 § 5 "Design-Themen"): the form, a colour or a font of the theme. */
+export const THEME_REASONS: readonly string[] = ["thema_form", "thema_farbe", "thema_schrift"];
+/** club-service kartenvorlage (v4 § 6 E8): "scaffold_invalid: kartenvorlage_<grund>". */
+export const MENU_TEMPLATE_REASONS: readonly string[] = [
+  "format", "pflicht_fehlt", "pflicht_doppelt", "pflicht_ort", "pflicht_verborgen", "liste", "marker", "vokabular",
+  "datenanker", "slot_art", "slots",
+].map((word) => `kartenvorlage_${word}`);
+/** content-service vereinsablage (dateien-schnittstelle § 1): why a referenced file is refused. */
+export const FILE_REASONS: readonly string[] = [
+  "datei_fremd", "datei_nicht_fertig", "datei_privat", "datei_ordner", "datei_typ", "datei_zu_gross",
+  "video_format", "video_dauer", "untertitel_format", "inhalt_format",
+];
+/**
+ * "scaffold_invalid: <file reason>; wo: <place>" (event-service _resolve_files, v4 § 5), also
+ * behind a phase. The place is a field path of the caller's own request: slots.<slot name> (with
+ * .poster / .untertitel of a video), assets.<asset name>, html.img, fonts.heading|body, each
+ * also in the header (kopf.), and thema. Slot and asset names follow the name patterns the input
+ * schema allows (a-z, 0-9, hyphen), written by the caller; no file id, nothing of another club.
+ */
+const FILE_PLACE = new RegExp(
+  `^scaffold_invalid: (?:${FILE_REASONS.join("|")}); wo: `
+  + "(?:(?:kopf\\.)?(?:slots\\.[a-z0-9][a-z0-9-]{0,62}(?:\\.poster|\\.untertitel)?|html\\.img)|assets\\.[a-z][a-z0-9-]{1,30}|fonts\\.(?:heading|body)|thema)"
+  + "(?:; phase: (?:PRE_EVENT|LIVE|POST_EVENT))?$",
+  "u",
+);
+/** event-service routes/event_menu_template.py: "kartenvorlage_invalid: <grund>" of the file. */
+const MENU_TEMPLATE_FILE_REASONS: readonly string[] = [
+  "datei_fremd", "datei_nicht_fertig", "datei_privat", "datei_ordner", "datei_typ", "datei_zu_gross", "inhalt_format", "format", "size",
+];
 /** event-service geruest_zaehlregel (v4 § 7): "scaffold_too_large: <part>" once the service counts per part. */
 export const SLOT_PART_REASONS: readonly string[] = SLOT_PART_WORDS;
 
@@ -141,7 +182,7 @@ const withPhases = (reasons: readonly string[]): string[] =>
   reasons.flatMap((reason) => ["PRE_EVENT", "LIVE", "POST_EVENT"].map((phase) => `${reason}; phase: ${phase}`));
 const SCAFFOLD_PHASE_REASONS: readonly string[] = withPhases([
   "html", "format", "slot_name", "slot_kind", "slot_config", "slot_style", "link_scheme", "image_source", "R1", "R2", "R3", "R5",
-  "font", "svg_href", "svg_url", ...DATA_ANCHOR_REASONS, ...HEADER_REASONS, ...VOCABULARY_REASONS,
+  "font", "svg_href", "svg_url", ...DATA_ANCHOR_REASONS, ...HEADER_REASONS, ...VOCABULARY_REASONS, ...FILE_STAGE_REASONS,
 ]);
 const CSS_PHASE_REASONS: readonly string[] = withPhases([
   "syntax", "at_rule", "pattern", "z_index", "size", "keyframes_name", "motion_duration", "motion_value", "motion_important", ...MOTION_REASONS,
@@ -206,7 +247,16 @@ const COLON_DETAIL_FORMS: ReadonlyMap<string, { texts: ReadonlySet<string>; tabs
       ...SCAFFOLD_PHASE_REASONS,
       // v4 § 1.2 and § 7: the behaviour vocabulary and data anchors without a field.
       ...VOCABULARY_REASONS,
+      // v4 stage 3 (§ 5, § 6 E8): files and assets, the design theme, the menu template.
+      ...FILE_STAGE_REASONS,
+      ...THEME_REASONS,
+      ...MENU_TEMPLATE_REASONS,
     ]),
+    tabs: false,
+  }],
+  // v4 § 6 E8: the menu template file refused by the club storage or by its own form and size.
+  ["kartenvorlage_invalid", {
+    texts: new Set(MENU_TEMPLATE_FILE_REASONS),
     tabs: false,
   }],
   // v4 § 7: the part over its limit once the service counts per part; the bare code stays as before.
@@ -576,6 +626,9 @@ const REVIEWED_NOT_FOUND: ReadonlyMap<string, string> = new Map([
   // The event has no skeleton yet: set with create: true (event-seite-geruest v1 § 8). Answered
   // only after manage_events and the CLI's club check, so it tells nothing about another club.
   ["scaffold_not_found", "cai.event.35.page_scaffold"],
+  // v4 stage 3: the event has no menu template; the service has not switched stage 3 on yet.
+  ["menu_template_not_found", "cai.event.35.page_scaffold"],
+  ["stufe_aus", "cai.event.35.page_scaffold"],
 ]);
 
 // Fixed sentences of the meeting service, passed only when the reason is exactly one of them:
@@ -815,6 +868,8 @@ function publicDetail(detail: string): string | null {
   if (MEETING_SENTENCES.has(detail) || FESTIVAL_SENTENCES.has(detail) || FESTIVAL_TABLE_TAKEN.test(detail)) return detail;
   const named = festivalNamed(detail);
   if (named !== null) return named;
+  // v4 § 5: a refused file names its place in the caller's own skeleton.
+  if (detail.length < MAX_DETAIL_CHARS && FILE_PLACE.test(detail)) return detail;
   const tournament = tournamentDetail(detail);
   if (tournament !== null) return tournament;
   const word = detail.split(/[\s(]/u)[0] ?? "";

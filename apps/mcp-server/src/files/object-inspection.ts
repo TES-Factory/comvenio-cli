@@ -33,7 +33,8 @@ export const UPLOAD_EXTENSIONS: Readonly<Record<ConnectorUploadMime, readonly st
   "image/svg+xml": ["svg"],
   "image/gif": ["gif"],
   "application/pdf": ["pdf"],
-  "text/plain": ["txt", "text", "csv", "tsv"],
+  // vtt: subtitles of the club storage, uploaded as text (cai.data.06.upload typ untertitel).
+  "text/plain": ["txt", "text", "csv", "tsv", "vtt"],
   "application/json": ["json"],
   "application/zip": ["zip"],
   "application/x-zip-compressed": ["zip"],

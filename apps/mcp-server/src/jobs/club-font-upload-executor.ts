@@ -29,8 +29,9 @@ const registerEntrySchema = z.object({
   lizenz: z.string(),
 }).passthrough();
 
+// E10: a family may hold its files with their cuts; the family's id is the font id of the roles.
 const registerResultSchema = z.object({
-  fonts: z.array(z.object({ id: z.string().uuid() }).passthrough()),
+  fonts: z.array(z.object({ id: z.string().uuid(), dateien: z.array(z.object({ id: z.string() }).passthrough()).optional() }).passthrough()),
   replaced_font_ids: z.array(z.string()),
   moved_roles: z.array(z.string()),
 }).passthrough();
@@ -41,6 +42,10 @@ const fontResultSchema = z.object({
   family: z.string().min(1).max(64),
   format: z.enum(["woff2", "ttf"]),
   size_bytes: z.number().int().positive().max(CLUB_FONT_MAX_BYTES),
+  // v4 § 5, E10: with a cut, the uploaded file and its cut; font_id is then the family's id.
+  file_id: z.string().uuid().optional(),
+  weight: z.number().int().min(100).max(900).optional(),
+  style: z.enum(["normal", "italic"]).optional(),
 }).strict();
 
 type FontUploadInput = {
@@ -51,6 +56,8 @@ type FontUploadInput = {
   expected_size: number;
   family: string;
   lizenz: string;
+  weight?: number;
+  style?: "normal" | "italic";
 };
 
 type RegisterEntry = { id: string; family: string; format: "woff2" | "ttf"; lizenz: string };
@@ -179,23 +186,31 @@ export const CLUB_FONT_UPLOAD_EXECUTOR: JobExecutor = Object.freeze({
 
     // Register in one locked write in the club-service: same family replaces,
     // roles that used it move along, a third family is refused (review K18 R3-2).
+    // With a cut (event-seite-geruest v4 § 5, E10) the file joins its family instead: the same
+    // cut replaces, the family keeps its font id and no role moves.
+    const cut = input.weight !== undefined && input.style !== undefined ? { weight: input.weight, style: input.style } : null;
     const registered = registerResultSchema.safeParse(await (await job.freshActor()).request<JsonValue>({
       method: "POST",
       service: "club",
       path: `${settingsPath}/fonts`,
       context,
-      body: { id: uploaded.data.font_id, family: input.family, format: uploaded.data.format, lizenz: input.lizenz },
+      body: { id: uploaded.data.font_id, family: input.family, format: uploaded.data.format, lizenz: input.lizenz, ...(cut ?? {}) },
     }));
-    if (!registered.success || !registered.data.fonts.some((font) => font.id === uploaded.data.font_id)) {
+    // The family that holds the file: the file itself, or (with a cut) the family listing it.
+    const family = registered.success
+      ? registered.data.fonts.find((font) => font.id === uploaded.data.font_id || (cut !== null && (font.dateien ?? []).some((file) => file.id === uploaded.data.font_id)))
+      : undefined;
+    if (!family) {
       throw failure(context, "UPSTREAM_UNAVAILABLE", `Schrift ${uploaded.data.font_id} ist hochgeladen, aber der Verein hat die Eintragung nicht bestätigt.`);
     }
     await job.reportProgress(100);
     return fontResultSchema.parse({
-      font_id: uploaded.data.font_id,
+      font_id: cut ? family.id : uploaded.data.font_id,
       club_id: input.club_id,
       family: input.family,
       format: uploaded.data.format,
       size_bytes: uploaded.data.size_bytes,
+      ...(cut ? { file_id: uploaded.data.font_id, ...cut } : {}),
     });
   },
   // The job owner learns the font id to use in tokens.type; club and storage stay internal.
@@ -207,6 +222,7 @@ export const CLUB_FONT_UPLOAD_EXECUTOR: JobExecutor = Object.freeze({
       family: font.family,
       format: font.format,
       size_bytes: font.size_bytes,
+      ...(font.file_id && font.weight !== undefined && font.style ? { file_id: font.file_id, weight: font.weight, style: font.style } : {}),
     };
   },
 });

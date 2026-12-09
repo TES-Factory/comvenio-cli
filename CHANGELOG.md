@@ -7,6 +7,19 @@ Die Einträge folgen
 
 ## [Unreleased]
 
+### Added
+
+- Eventseite Stufe 3 (event-seite-geruest v4 § 5, § 6, § 12): `cai.event.35.page_scaffold`
+  nimmt in `set` und `preview` `assets` (benannte Bilder der Vereinsablage, höchstens 16;
+  fehlt das Feld, bleibt der Stand, `null` leert) und nennt `datei_verweise`; neuer Slot
+  `event.speisekarte`; neue Operationen `menu_template_show`, `menu_template_set`,
+  `menu_template_delete` (Kartenvorlage) und `theme_take_over` (Design-Thema), die
+  schreibenden kritisch mit Bestätigung, Scope `event.write`. Die CLI meldet Gestaltungsstufe 3.
+- `cai.club.15.font_upload` nimmt `weight` und `style` (nur zusammen): die Datei kommt als
+  Schnitt zur Familie, die Font-ID der Familie bleibt.
+- `cai.data.06.upload` nimmt `typ` (`thema`, `kartenvorlage`, `untertitel`); das CLI prüft
+  Endung, Größe und Inhalt vor dem Hochladen, `.vtt` ist als Text erlaubt.
+
 ### Fixed
 
 - `cai.menu.12.allergen_review confirm` sagt bei veralteter Fassung (HTTP 412)

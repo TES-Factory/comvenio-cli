@@ -24,8 +24,12 @@
  * the service refuses in every stage (`slotPrecheck`); everything else is the service's answer.
  */
 
-/** The highest v4 stage whose forms this CLI knows; sent as rules_version by set and preview (§ 12). */
-export const SCAFFOLD_WRITER_STAGE = 2;
+/**
+ * The highest v4 stage whose forms this CLI knows; sent as rules_version by set and preview (§ 12).
+ * Stage 3: assets, img/SVG image with data-datei and the slot event.speisekarte (§ 5, § 6 E8). A
+ * service on stage 2 takes 3 as well (StrictInt 0 to 5) and refuses only forms newer than it.
+ */
+export const SCAFFOLD_WRITER_STAGE = 3;
 /** The stage from which the count rule of § 7 applies on the service. */
 export const COUNT_RULE_STAGE = 2;
 

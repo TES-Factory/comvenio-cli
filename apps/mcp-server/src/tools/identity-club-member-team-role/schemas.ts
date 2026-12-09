@@ -980,7 +980,14 @@ const fontUploadInput = z.object({
     "Familie der Schriftpaare: source plattform statt Upload verwenden",
   ),
   lizenz: z.string().trim().min(1).max(200),
-}).strict();
+  // event-seite-geruest v4 § 5, E10 (stage 3): the cut of this file. Both or neither; with them
+  // the file joins its family (the same cut replaces it, the font id of the family stays).
+  weight: z.number().int().min(100).max(900).multipleOf(100).optional().describe("Schnitt dieser Datei (100 bis 900); nur zusammen mit style."),
+  style: z.enum(["normal", "italic"]).optional().describe("normal oder italic; nur zusammen mit weight."),
+}).strict().refine((value) => (value.weight === undefined) === (value.style === undefined), {
+  message: "weight und style nur zusammen angeben.",
+  path: ["weight"],
+});
 
 // Weekly preview (ai-service): a run starts a draft; the share token of a snapshot stays out.
 const weeklyPreviewRunOutput = z.object({

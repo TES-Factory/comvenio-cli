@@ -2,7 +2,10 @@ import { createHash } from "node:crypto";
 
 import {
   createConnectorError,
+  TYPED_UPLOADS,
+  typedUploadContentError,
   type AsyncJobResult,
+  type TypedUploadKind,
   type JsonValue,
   type RequestContext,
 } from "@comvenio/connector-contracts";
@@ -48,6 +51,7 @@ type UploadInput = {
   sub_context_id?: string;
   context_label?: string;
   visibility: "private" | "public";
+  typ?: TypedUploadKind;
 };
 
 function failure(context: RequestContext, code: "VALIDATION_FAILED" | "TENANT_MISMATCH" | "CONFLICT" | "UPSTREAM_UNAVAILABLE", message: string): Error {
@@ -133,6 +137,17 @@ export const DATA_UPLOAD_EXECUTOR: JobExecutor = Object.freeze({
     if (bytes.byteLength !== consumed.size_bytes || sha256 !== consumed.sha256) {
       throw failure(context, "CONFLICT", "Die Quelldatei entspricht nicht der geprüften Fassung.");
     }
+    // event-seite-geruest v4 § 5: a typed file keeps its carrier only up to here; the club storage
+    // gets the typed content type, and only content it would accept (checked before presign).
+    const contentType = input.typ ? TYPED_UPLOADS[input.typ].content_type : input.content_type;
+    if (input.typ) {
+      const reason = typedUploadContentError(input.typ, bytes);
+      if (reason !== null) {
+        throw failure(context, "VALIDATION_FAILED", input.typ === "untertitel"
+          ? "Die Datei ist kein WebVTT-Untertitel (UTF-8, erste Zeile WEBVTT)."
+          : "Die Datei ist kein JSON-Objekt in UTF-8.");
+      }
+    }
     await job.reportProgress(40);
 
     const presignClient = await job.freshActor();
@@ -145,7 +160,7 @@ export const DATA_UPLOAD_EXECUTOR: JobExecutor = Object.freeze({
         club_id: input.club_id,
         ...(context.department_id ? { club_department_id: context.department_id } : {}),
         filename: input.filename,
-        content_type: input.content_type,
+        content_type: contentType,
         visibility: input.visibility,
         context_type: input.context_type,
         ...(input.context_id ? { context_id: input.context_id } : {}),
@@ -162,7 +177,7 @@ export const DATA_UPLOAD_EXECUTOR: JobExecutor = Object.freeze({
     await timed(job.signal, async (signal) => {
       const response = await job.fetch(presigned.data.upload_url, {
         method: "PUT",
-        headers: { ...stringHeaders(presigned.data.headers), "Content-Type": input.content_type },
+        headers: { ...stringHeaders(presigned.data.headers), "Content-Type": contentType },
         body: bytes,
         // The bytes go to the signed address only; a 3xx is no success (Gegenlesen 17f8052e, 1).
         redirect: "manual",
@@ -190,7 +205,7 @@ export const DATA_UPLOAD_EXECUTOR: JobExecutor = Object.freeze({
       file_id: presigned.data.file_id,
       club_id: input.club_id,
       filename: input.filename,
-      content_type: input.content_type,
+      content_type: contentType,
       size_bytes: finalized.data.size_bytes ?? bytes.byteLength,
       visibility: input.visibility,
       context_type: input.context_type,
