@@ -452,6 +452,7 @@ function runtimeServerFactory(
     const server = createRuntimeServer({
       environment: config.environment,
       api_base_url: config.api_base_url,
+      auth_base_url: config.auth_base_url,
       public_origin: config.public_origin,
       context,
       club_agent_capabilities: releasedAgentCapabilities,

@@ -8,11 +8,13 @@ const foundedId = "22222222-2222-4222-8222-222222222222";
 const userId = "33333333-3333-4333-8333-333333333333";
 const grantId = "44444444-4444-4444-8444-444444444444";
 const ID = "cai.persona.04.found_club" as const;
+// Since dev-personas-kennwort v1 § 6.2 the CLI sends only the hash of its own grant secret.
+const secretHash = "c".repeat(64);
 
 const created = {
   user_id: userId, name: "Gast Testperson", email: "persona-gast-1@personas.comvenio.internal",
   grant_id: grantId, expires_at: "2027-01-06T10:00:00+00:00", club_id: foundedId, member_id: null,
-  client_id: `cvg_client_${"a".repeat(24)}`, client_secret: `cvgs_${"b".repeat(40)}`,
+  client_id: `cvg_client_${"a".repeat(24)}`,
   founded_club_id: foundedId,
   founded_club: { id: foundedId, name: "FEST-SIM Gastverein 1", slug: "test-fest-sim-gastverein-1-abc123" },
 };
@@ -44,7 +46,7 @@ describe("Test persona with its own club (dev-personas-own-club v1)", () => {
 
   test("input is strict and the slug stays in the test namespace", () => {
     const schema = K7_ACTION_SCHEMAS[ID].input;
-    const input = { club_id: clubId, first_name: "Gast", club_name: "FEST-SIM Gastverein 1", club_slug: "test-gast-1" };
+    const input = { club_id: clubId, first_name: "Gast", club_name: "FEST-SIM Gastverein 1", club_slug: "test-gast-1", client_secret_hash: secretHash };
     expect(schema.parse(input)).toEqual(input);
     expect(() => schema.parse({ ...input, club_slug: "gast-1" })).toThrow();
     expect(() => schema.parse({ ...input, club_name: "ab" })).toThrow();
@@ -52,17 +54,17 @@ describe("Test persona with its own club (dev-personas-own-club v1)", () => {
   });
 
   test("the handler sends own_club with a long wait and keeps founded_club in the answer", async () => {
-    const { calls, context, result } = await run(ID, { club_id: clubId, first_name: "Gast", club_name: "FEST-SIM Gastverein 1" }, created);
+    const { calls, context, result } = await run(ID, { club_id: clubId, first_name: "Gast", club_name: "FEST-SIM Gastverein 1", client_secret_hash: secretHash }, created);
     expect(calls).toEqual([{
       method: "POST", service: "auth", path: "/dev/personas", context, timeout_ms: 120_000,
-      body: { first_name: "Gast", own_club: { name: "FEST-SIM Gastverein 1" } },
+      body: { first_name: "Gast", own_club: { name: "FEST-SIM Gastverein 1" }, client_secret_hash: secretHash },
     }]);
     expect(K7_ACTION_SCHEMAS[ID].output.parse(result)).toEqual(created);
   });
 
   test("an answer without founded_club is no success", async () => {
     const { founded_club: _dropped, ...withoutClub } = created;
-    await expect(run(ID, { club_id: clubId, first_name: "Gast", club_name: "FEST-SIM Gastverein 1" }, withoutClub)).rejects.toThrow();
+    await expect(run(ID, { club_id: clubId, first_name: "Gast", club_name: "FEST-SIM Gastverein 1", client_secret_hash: secretHash }, withoutClub)).rejects.toThrow();
   });
 
   test("list and delete pass founded_club_id on; without it nothing changes", async () => {

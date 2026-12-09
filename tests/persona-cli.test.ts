@@ -1,0 +1,426 @@
+// Contract dev-personas-kennwort v1, part comvenio-cli (§ 2.2, § 2.5, § 3.3, § 4.3, § 6, § 12).
+// Offline: the connector and the DEV issuer are answered by a recording fetch; the key store is
+// in memory. Synthetic identifiers and values only.
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import type { ComvenioCliState, StoredComvenioCliState } from "../src/auth.ts";
+import { checkApp, cleanEnvironment, dotenvValues, loopbackTarget } from "../src/persona/app.ts";
+import { isPersonaError } from "../src/persona/errors.ts";
+import {
+  adminConnection,
+  createPersona,
+  deletePersona,
+  forgetPersonas,
+  foundClubPersona,
+  personaConnection,
+  setPersonaPassword,
+  tokenSubject,
+  type PersonaDeps,
+} from "../src/persona/flows.ts";
+import { memoryBackend, memoryIndex, PersonaKeyStore, type PersonaRecord } from "../src/persona/keystore.ts";
+import { grantSecretHash, newGrantSecret, PASSWORD_HASH_FORM } from "../src/persona/secrets.ts";
+import { memorySessions } from "../src/persona/sessions.ts";
+import { PERSONA_TARGETS, personaRuntime } from "../src/persona/targets.ts";
+import { personaBrowserArgs, startWebLogin, type WebLoginDeps } from "../src/persona/weblogin.ts";
+
+const CLUB = "57eb2f95-0000-4000-8000-000000000001";
+const FOUNDED = "22222222-2222-4222-8222-222222222222";
+const PERSONA = "33333333-3333-4333-8333-333333333333";
+const OTHER = "55555555-5555-4555-8555-555555555555";
+const CLIENT_ID = `cvg_client_${"a".repeat(24)}`;
+const SYNTH_SECRET = `cvgs_${"Q".repeat(43)}`;
+const SYNTH_PASSWORD = "synthetic-password-0123456789-ABCDEFGHIJ";
+
+type Captured = { url: string; body: string; authorization: string | null };
+
+function jwt(sub: string): string {
+  const part = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  return `${part({ alg: "HS256" })}.${part({ sub, client_kind: "machine" })}.signature`;
+}
+
+const devStored = (): StoredComvenioCliState => ({
+  schemaVersion: 3,
+  gatewayBaseUrl: PERSONA_TARGETS.gateway,
+  environment: "dev",
+  connector: { clientId: `${PERSONA_TARGETS.auth}/oauth/clients/comvenio-cli`, resource: PERSONA_TARGETS.connector, scopes: ["club.read", "club.write"], clubId: CLUB },
+});
+
+const devState = (): ComvenioCliState => ({
+  schemaVersion: 3, gatewayBaseUrl: PERSONA_TARGETS.gateway, environment: "dev", clubId: CLUB,
+  connectorToken: "admin-token", authMode: "oauth", oauth: devStored().connector,
+});
+
+function record(overrides: Partial<PersonaRecord> = {}): PersonaRecord {
+  return {
+    client_id: CLIENT_ID, client_secret: SYNTH_SECRET, email: "persona-gast-1@personas.comvenio.internal", club_id: CLUB,
+    password_current: null, password_pending: null, ...overrides,
+  };
+}
+
+type Handler = (tool: string, args: Record<string, unknown>) => Response | Promise<Response>;
+
+describe("persona commands", () => {
+  const originalFetch = globalThis.fetch;
+  let captured: Captured[];
+  let handler: Handler;
+  let keystore: PersonaKeyStore;
+  let secrets: Map<string, string>;
+  let index: ReturnType<typeof memoryIndex>;
+
+  const rpc = (body: Record<string, unknown>, result: unknown) => Response.json({ jsonrpc: "2.0", id: body.id, result });
+  const structured = (actionId: string, result: unknown) => ({ structuredContent: { action_id: actionId, result } });
+  const preview = (key: string) => ({
+    structuredContent: { widget: "confirmation" },
+    _meta: { "comvenio/confirmation": { preview_id: "p-1", confirmation_token: "t-1", idempotency_key: key } },
+  });
+  const failure = (code: string) => ({ isError: true, structuredContent: { error: code.toLowerCase(), code }, content: [{ type: "text", text: code }] });
+
+  beforeEach(() => {
+    captured = [];
+    secrets = new Map();
+    index = memoryIndex();
+    keystore = new PersonaKeyStore(() => memoryBackend(secrets), index);
+    handler = () => Response.json({ detail: "unexpected" }, { status: 500 });
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const request = input instanceof Request ? new Request(input, init) : new Request(String(input), init);
+      const body = await request.text();
+      captured.push({ url: request.url, body, authorization: request.headers.get("authorization") });
+      if (request.url === `${PERSONA_TARGETS.auth}/oauth/token`) {
+        const form = new URLSearchParams(body);
+        const sub = form.get("client_secret") === SYNTH_SECRET ? PERSONA : OTHER;
+        return Response.json({ access_token: jwt(sub), token_type: "Bearer", expires_in: 900, scope: "club.read club.write" });
+      }
+      if (request.url === PERSONA_TARGETS.connector) {
+        const parsed = JSON.parse(body) as { params: { name: string; arguments: Record<string, unknown> } };
+        const answer = await handler(parsed.params.name, parsed.params.arguments);
+        if (answer.headers.get("x-raw") === "1") return answer;
+        return rpc(JSON.parse(body), await answer.json());
+      }
+      return Response.json({ detail: "unexpected" }, { status: 599 });
+    }) as typeof fetch;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  function deps(overrides: Partial<PersonaDeps> = {}): PersonaDeps {
+    let counter = 0;
+    return {
+      env: {},
+      keystore,
+      admin: () => adminConnection({}, devStored, async () => devState()),
+      persona: (stored) => personaConnection(stored, {}),
+      // Deterministic synthetic randomness: grant secret and password are known to the test.
+      random: (size) => Buffer.alloc(size, 0x41 + (counter++ % 20)),
+      now: () => 1_000_000,
+      ...overrides,
+    };
+  }
+
+  const allText = () => captured.map((entry) => `${entry.url}\n${entry.body}\n${entry.authorization ?? ""}`).join("\n");
+
+  describe("fixed DEV targets (§ 2.2) and swapped targets (§ 2.5)", () => {
+    test("the runtime is the fixed DEV triple, whatever the environment says", () => {
+      const runtime = personaRuntime({ COMVENIO_ENV: "prod", COMVENIO_CLIENT_ID: CLIENT_ID });
+      expect(runtime.gatewayBaseUrl).toBe("https://apidev.comvenio.app");
+      expect(runtime.issuer).toBe("https://apidev.comvenio.app/auth");
+      expect(runtime.resource).toBe("https://mcpdev.comvenio.app/cli");
+    });
+
+    test("COMVENIO_EXPECT_CONNECTOR must name the same connector", () => {
+      expect(() => personaRuntime({ COMVENIO_EXPECT_CONNECTOR: "https://mcp.comvenio.app/cli" })).toThrow();
+      expect(personaRuntime({ COMVENIO_EXPECT_CONNECTOR: "https://mcpdev.comvenio.app/cli" }).resource).toBe(PERSONA_TARGETS.connector);
+    });
+
+    for (const [name, stored] of [
+      ["CLI resource on PROD", { ...devStored(), connector: { ...devStored().connector, resource: "https://mcp.comvenio.app/cli" } }],
+      ["gateway on PROD", { ...devStored(), gatewayBaseUrl: "https://api.comvenio.app" }],
+      ["foreign OAuth client", { ...devStored(), connector: { ...devStored().connector, clientId: "https://api.comvenio.app/auth/oauth/clients/comvenio-cli" } }],
+    ] as const) {
+      test(`admin sign-in with ${name}: no body and no credentials leave, no secret is made`, async () => {
+        let loaded = false;
+        const error = await createPersona({ first_name: "Gast" }, deps({
+          admin: () => adminConnection({}, () => stored as StoredComvenioCliState, async () => { loaded = true; return devState(); }),
+        })).catch((caught: unknown) => caught);
+        expect(isPersonaError(error, "PERSONA_TARGET_NOT_DEV")).toBe(true);
+        expect(loaded).toBe(false);
+        expect(captured).toEqual([]);
+        expect(secrets.size).toBe(0);
+      });
+    }
+
+    for (const [name, targets] of [
+      ["auth base of the machine sign-in on PROD", { ...PERSONA_TARGETS, gateway: "https://api.comvenio.app" }],
+      ["connector on PROD", { ...PERSONA_TARGETS, connector: "https://mcp.comvenio.app/cli" }],
+      ["look-alike gateway", { ...PERSONA_TARGETS, gateway: "https://apidev.comvenio.app.example.test" }],
+    ] as const) {
+      test(`persona sign-in with ${name}: the grant secret is not sent`, async () => {
+        const error = await personaConnection(record(), {}, targets).catch((caught: unknown) => caught);
+        expect(isPersonaError(error, "PERSONA_TARGET_NOT_DEV")).toBe(true);
+        expect(captured).toEqual([]);
+      });
+    }
+
+    test("the persona sign-in sends the secret only in the form body to the DEV issuer", async () => {
+      const connection = await personaConnection(record(), { COMVENIO_ENV: "prod", COMVENIO_CLIENT_SECRET: "cvgs_other" });
+      expect(connection.sub).toBe(PERSONA);
+      expect(captured.map((entry) => entry.url)).toEqual(["https://apidev.comvenio.app/auth/oauth/token"]);
+      expect(new URLSearchParams(captured[0]!.body).get("resource")).toBe(PERSONA_TARGETS.connector);
+    });
+
+    test("tokenSubject reads the subject, or nothing", () => {
+      expect(tokenSubject(jwt(PERSONA))).toBe(PERSONA);
+      expect(tokenSubject("opaque")).toBeNull();
+    });
+  });
+
+  describe("create (§ 6.2)", () => {
+    const created = { user_id: PERSONA, name: "Gast", email: "persona-gast-1@personas.comvenio.internal", grant_id: "44444444-4444-4444-8444-444444444444", expires_at: "2027-01-06T10:00:00+00:00", club_id: CLUB, member_id: null, client_id: CLIENT_ID };
+
+    test("the secret is made and stored first; only its hash travels; the record lands in the key store", async () => {
+      const seen: Array<Record<string, unknown>> = [];
+      handler = (tool, args) => {
+        seen.push({ tool, ...args });
+        // At the time of the call the secret is already in the key store.
+        expect([...secrets.keys()].some((name) => name.startsWith("dev|pending|"))).toBe(true);
+        return Response.json(structured("cai.persona.01.create", created));
+      };
+      const result = await createPersona({ first_name: "Gast" }, deps());
+      const stored = await keystore.require(PERSONA);
+      expect(stored.client_secret.startsWith("cvgs_")).toBe(true);
+      expect(stored.client_secret).toHaveLength(48);
+      expect(seen).toEqual([{ tool: "cv_persona_01_create", input: { first_name: "Gast", client_secret_hash: grantSecretHash(stored.client_secret) }, idempotency_key: expect.any(String) }]);
+      expect(allText()).not.toContain(stored.client_secret);
+      expect(JSON.stringify(result)).not.toContain(stored.client_secret);
+      expect(result).toMatchObject({ user_id: PERSONA, keychain: { service: "comvenio-cli-persona", name: `dev|${PERSONA}` } });
+      expect(index.value).toEqual({ personas: [PERSONA], pending: [] });
+      expect([...secrets.keys()]).toEqual([`dev|${PERSONA}`]);
+    });
+
+    test("an unknown outcome keeps the secret; the same command resends the same key and hash", async () => {
+      const calls: Array<Record<string, unknown>> = [];
+      handler = (_tool, args) => {
+        calls.push(args);
+        return calls.length === 1
+          ? Response.json(failure("OUTCOME_UNKNOWN"))
+          : Response.json(structured("cai.persona.01.create", created));
+      };
+      const first = await createPersona({ first_name: "Gast" }, deps()).catch((caught: unknown) => caught);
+      expect(isPersonaError(first, "PERSONA_CREATE_UNKNOWN")).toBe(true);
+      expect(index.value.pending).toHaveLength(1);
+      await createPersona({ first_name: "Gast" }, deps());
+      expect(calls[1]).toEqual(calls[0]!);
+      expect(index.value.pending).toEqual([]);
+    });
+
+    test("a refusal drops the prepared secret", async () => {
+      handler = () => Response.json(failure("VALIDATION_FAILED"));
+      const error = await createPersona({ first_name: "Gast" }, deps()).catch((caught: unknown) => caught);
+      expect(isPersonaError(error, "PERSONA_CREATE_REJECTED")).toBe(true);
+      expect(secrets.size).toBe(0);
+    });
+
+    test("found-club without --yes sends nothing; with --yes preview and confirmation", async () => {
+      const refused = await foundClubPersona({ first_name: "Gast", club_name: "FEST-SIM Verein", yes: false }, deps()).catch((caught: unknown) => caught);
+      expect(isPersonaError(refused, "PERSONA_CONFIRMATION_REQUIRED")).toBe(true);
+      expect(captured).toEqual([]);
+      const tools: string[] = [];
+      handler = (tool, args) => {
+        tools.push(tool);
+        if (tool === "action_confirm") {
+          return Response.json(structured("cai.persona.04.found_club", {
+            ...created, club_id: FOUNDED, founded_club_id: FOUNDED, founded_club: { id: FOUNDED, name: "FEST-SIM Verein", slug: "test-fest-sim" },
+          }));
+        }
+        expect((args.input as Record<string, unknown>).client_secret_hash).toMatch(/^[a-f0-9]{64}$/u);
+        return Response.json(preview(String(args.idempotency_key)));
+      };
+      const result = await foundClubPersona({ first_name: "Gast", club_name: "FEST-SIM Verein", yes: true }, deps());
+      expect(tools).toEqual(["cv_persona_04_found_club", "action_confirm"]);
+      expect(result.founded_club?.id).toBe(FOUNDED);
+      expect((await keystore.require(PERSONA)).club_id).toBe(FOUNDED);
+    });
+  });
+
+  describe("password (§ 3.3)", () => {
+    test("pending first, then only the bcrypt hash; 200 makes it current", async () => {
+      await keystore.save(PERSONA, record());
+      let pendingAtCall: string | null = null;
+      handler = async (tool, args) => {
+        expect(tool).toBe("cv_persona_05_password");
+        pendingAtCall = (await keystore.require(PERSONA)).password_pending;
+        const input = args.input as { user_id: string; password_hash: string };
+        expect(input.user_id).toBe(PERSONA);
+        expect(PASSWORD_HASH_FORM.test(input.password_hash)).toBe(true);
+        expect(await Bun.password.verify(pendingAtCall!, input.password_hash)).toBe(true);
+        return Response.json(structured("cai.persona.05.password", { user_id: PERSONA, password_set_at: "2026-12-10T10:00:00+00:00" }));
+      };
+      const result = await setPersonaPassword({ persona: PERSONA }, deps());
+      const stored = await keystore.require(PERSONA);
+      expect(pendingAtCall).not.toBeNull();
+      expect(Buffer.from(pendingAtCall!, "base64url")).toHaveLength(32);
+      expect(stored.password_current).toBe(pendingAtCall!);
+      expect(stored.password_pending).toBeNull();
+      expect(allText()).not.toContain(pendingAtCall!);
+      expect(JSON.stringify(result)).not.toContain(pendingAtCall!);
+    });
+
+    test("a grant of another subject sets nothing", async () => {
+      await keystore.save(PERSONA, record({ client_secret: `cvgs_${"W".repeat(43)}` }));
+      const error = await setPersonaPassword({ persona: PERSONA }, deps()).catch((caught: unknown) => caught);
+      expect(isPersonaError(error, "PERSONA_IDENTITY_MISMATCH")).toBe(true);
+      expect(captured.map((entry) => entry.url)).toEqual([`${PERSONA_TARGETS.auth}/oauth/token`]);
+      expect((await keystore.require(PERSONA)).password_pending).toBeNull();
+    });
+
+    test("a refusal drops pending and keeps current", async () => {
+      await keystore.save(PERSONA, record({ password_current: SYNTH_PASSWORD }));
+      handler = () => Response.json(failure("PERMISSION_DENIED"));
+      const error = await setPersonaPassword({ persona: PERSONA }, deps()).catch((caught: unknown) => caught);
+      expect(isPersonaError(error, "PERSONA_PASSWORD_REJECTED")).toBe(true);
+      expect(await keystore.require(PERSONA)).toMatchObject({ password_current: SYNTH_PASSWORD, password_pending: null });
+    });
+
+    test("an unknown outcome keeps both, and web-login then refuses before anything starts", async () => {
+      await keystore.save(PERSONA, record({ password_current: SYNTH_PASSWORD }));
+      handler = () => new Response("not json", { status: 502, headers: { "x-raw": "1" } });
+      const error = await setPersonaPassword({ persona: PERSONA }, deps()).catch((caught: unknown) => caught);
+      expect(isPersonaError(error, "PERSONA_PASSWORD_UNKNOWN")).toBe(true);
+      const stored = await keystore.require(PERSONA);
+      expect(stored.password_current).toBe(SYNTH_PASSWORD);
+      expect(stored.password_pending).not.toBeNull();
+      const spawned: string[][] = [];
+      const webDeps: WebLoginDeps = {
+        env: {}, keystore, sessions: memorySessions(), node: "node", driver: "driver.mjs",
+        spawn: (cmd) => { spawned.push(cmd); throw new Error("must not spawn"); },
+        freePort: async () => 1, browserArgs: personaBrowserArgs, form_timeout_ms: 1, login_timeout_ms: 1, vite_timeout_ms: 1,
+      };
+      const refused = await startWebLogin({ persona: PERSONA, app: ".", session: "s1", headed: false }, webDeps).catch((caught: unknown) => caught);
+      expect(isPersonaError(refused, "PERSONA_PASSWORD_PENDING")).toBe(true);
+      expect(spawned).toEqual([]);
+    });
+  });
+
+  describe("delete and forget (§ 6.4)", () => {
+    test("without --yes nothing is sent", async () => {
+      await keystore.save(PERSONA, record());
+      const error = await deletePersona({ persona: PERSONA, yes: false }, deps()).catch((caught: unknown) => caught);
+      expect(isPersonaError(error, "PERSONA_CONFIRMATION_REQUIRED")).toBe(true);
+      expect(captured).toEqual([]);
+      expect(await keystore.load(PERSONA)).not.toBeNull();
+    });
+
+    test("the entry goes only after {deleted: true, id}", async () => {
+      await keystore.save(PERSONA, record());
+      let answer: unknown = { deleted: true, id: OTHER };
+      handler = (tool, args) => (tool === "action_confirm"
+        ? Response.json(structured("cai.persona.03.delete", answer))
+        : Response.json(preview(String(args.idempotency_key))));
+      const wrongId = await deletePersona({ persona: PERSONA, yes: true }, deps()).catch((caught: unknown) => caught);
+      expect(isPersonaError(wrongId, "PERSONA_DELETE_UNCONFIRMED")).toBe(true);
+      expect(await keystore.load(PERSONA)).not.toBeNull();
+      handler = (tool, args) => (tool === "action_confirm"
+        ? Response.json(failure("UPSTREAM_TIMEOUT"))
+        : Response.json(preview(String(args.idempotency_key))));
+      await deletePersona({ persona: PERSONA, yes: true }, deps()).catch(() => undefined);
+      expect(await keystore.load(PERSONA)).not.toBeNull();
+      answer = { deleted: true, id: PERSONA };
+      handler = (tool, args) => (tool === "action_confirm"
+        ? Response.json(structured("cai.persona.03.delete", answer))
+        : Response.json(preview(String(args.idempotency_key))));
+      expect(await deletePersona({ persona: PERSONA, yes: true }, deps())).toEqual({ deleted: true, id: PERSONA, keychain_removed: true });
+      expect(await keystore.load(PERSONA)).toBeNull();
+      expect(index.value.personas).toEqual([]);
+    });
+
+    test("a persona of a founded club is deleted with founded_club_id", async () => {
+      await keystore.save(PERSONA, record({ club_id: FOUNDED }));
+      const inputs: unknown[] = [];
+      handler = (tool, args) => {
+        if (tool === "action_confirm") return Response.json(structured("cai.persona.03.delete", { deleted: true, id: PERSONA }));
+        inputs.push(args.input);
+        return Response.json(preview(String(args.idempotency_key)));
+      };
+      await deletePersona({ persona: PERSONA, yes: true }, deps());
+      expect(inputs).toEqual([{ user_id: PERSONA, founded_club_id: FOUNDED }]);
+    });
+
+    test("forget removes entries without a persona and keeps the unverifiable ones", async () => {
+      const gone = "66666666-6666-4666-8666-666666666666";
+      const elsewhere = "77777777-7777-4777-8777-777777777777";
+      await keystore.save(PERSONA, record());
+      await keystore.save(gone, record());
+      await keystore.save(elsewhere, record({ club_id: FOUNDED }));
+      handler = (_tool, args) => ((args.input as Record<string, unknown>).founded_club_id
+        ? Response.json(failure("PERMISSION_DENIED"))
+        : Response.json(structured("cai.persona.02.list", [{ user_id: PERSONA, name: "Gast", email: "x" }])));
+      const result = await forgetPersonas(deps());
+      expect(result).toEqual({ removed: [gone], kept: [PERSONA], unverified: [elsewhere], pending_removed: 0 });
+      expect(await keystore.load(gone)).toBeNull();
+      expect(await keystore.load(elsewhere)).not.toBeNull();
+    });
+  });
+
+  test("the grant secret has the auth-service format", () => {
+    const secret = newGrantSecret();
+    expect(secret).toMatch(/^cvgs_[A-Za-z0-9_-]{43}$/u);
+    expect(grantSecretHash("abc")).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  });
+});
+
+describe("web app check (§ 4.3)", () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "persona-app-"));
+    writeFileSync(join(dir, "package.json"), "{}");
+    mkdirSync(join(dir, "node_modules", "vite", "bin"), { recursive: true });
+    writeFileSync(join(dir, "node_modules", "vite", "bin", "vite.js"), "");
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  test("a foreign UTILS_SERVICE_URL in any env file stops with PERSONA_APP_NOT_DEV", () => {
+    for (const file of [".env", ".env.local", ".env.development", ".env.development.local"]) {
+      writeFileSync(join(dir, file), "UTILS_SERVICE_URL=https://utils.example.test\n");
+      expect(() => checkApp(dir)).toThrow("PERSONA_APP_NOT_DEV");
+      rmSync(join(dir, file));
+    }
+    for (const value of ["http://10.0.0.5:8015", "\"https://api.comvenio.app\"", "${OTHER}", "http://user@127.0.0.1:8015"]) {
+      writeFileSync(join(dir, ".env"), `UTILS_SERVICE_URL=${value}\n`);
+      expect(() => checkApp(dir)).toThrow("PERSONA_APP_NOT_DEV");
+    }
+  });
+
+  test("loopback, empty or unset passes", () => {
+    for (const value of ["http://127.0.0.1:8015", "http://localhost:8015", "''", ""]) {
+      writeFileSync(join(dir, ".env.development"), `UTILS_SERVICE_URL=${value}\nVITE_API_GATEWAY="https://apidev.comvenio.app"\n`);
+      expect(checkApp(dir).vite.endsWith("vite.js")).toBe(true);
+    }
+    expect(loopbackTarget("http://[::1]:8015")).toBe(true);
+    expect(dotenvValues("export UTILS_SERVICE_URL='http://x' # note\nUTILS_SERVICE_URL=b", "UTILS_SERVICE_URL")).toEqual(["http://x", "b"]);
+  });
+
+  test("not a work tree with Vite: refused", () => {
+    rmSync(join(dir, "node_modules"), { recursive: true });
+    expect(() => checkApp(dir)).toThrow("PERSONA_APP_INVALID");
+  });
+
+  test("children get a cleaned environment", () => {
+    const clean = cleanEnvironment({
+      PATH: "p", TEMP: "t", DEBUG: "pw:api", PWDEBUG: "1", NODE_OPTIONS: "--require x", UTILS_SERVICE_URL: "https://x",
+      VITE_API_GATEWAY: "https://api.comvenio.app", COMVENIO_CLIENT_SECRET: "cvgs_x", AUTH_SERVICE_URL: "https://x",
+    });
+    expect(clean).toEqual({ PATH: "p", TEMP: "t" });
+  });
+
+  test("browser flags of § 4.2", () => {
+    expect(personaBrowserArgs(9333)).toEqual([
+      "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1, EXCLUDE apidev.comvenio.app",
+      "--no-proxy-server",
+      "--remote-debugging-port=9333",
+    ]);
+  });
+});

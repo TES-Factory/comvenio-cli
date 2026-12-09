@@ -112,7 +112,8 @@ test("test personas exist only on DEV: absent from the production catalog and th
   const { availableIn } = await import("../src/domain-runtime.ts");
   const names = (env: "production" | "development") => createRuntimeToolCatalog(env, "full_connector_v1").protected_tools.map((t) => t.tool_name);
   expect(names("production").some((n) => n.includes("persona"))).toBe(false);
-  expect(names("development").filter((n) => n.includes("persona")).length).toBe(4);
+  // 01–04 and 05.password (dev-personas-kennwort v1).
+  expect(names("development").filter((n) => n.includes("persona")).length).toBe(5);
   expect(availableIn("cai.persona.01.create", "production")).toBe(false);
   expect(availableIn("cai.turnier.11.registration", "production")).toBe(true);
 });

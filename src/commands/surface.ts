@@ -11,6 +11,8 @@ export const COMMAND_SURFACE = [
   { command: "action", usage: { de: "action list|call|confirm", en: "action list|call|confirm" } },
   { command: "agent", usage: { de: "agent chat <nachricht>", en: "agent chat <message>" } },
   { command: "finance", usage: { de: "finance <aktion>", en: "finance <action>" } },
+  // Test personas of the development environment (contract dev-personas-kennwort v1).
+  { command: "persona", usage: { de: "persona <aktion> (Test-Personas)", en: "persona <action> (test personas)" } },
   { command: "help", usage: { de: "help [thema]", en: "help [topic]" } },
 ] as const;
 
