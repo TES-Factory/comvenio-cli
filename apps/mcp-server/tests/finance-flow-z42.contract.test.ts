@@ -162,7 +162,7 @@ describe("finanz-fluss v1.3 B2: Ampel nur aus der neuen Deckung", () => {
     const read = rec.calls.at(-1)!;
     expect(`${read.method} ${read.path}`).toBe(`GET /investment-plans/${investmentId}/coverage`);
     expect(read.query).toEqual({ as_of: "2026-12-06", as_recorded: "2026-12-06T23:59:59Z" });
-    const answer = result.result as Record<string, Record<string, unknown>>;
+    const answer = result.result as Record<string, any>;
     expect(answer.secured).toMatchObject({ status: "NICHT_MACHBAR", missing_cents: 1_120_000 });
     expect(answer.secured!.computed_status).toBeUndefined();
     expect(answer.expected).toEqual({ coverage_cents: 11_200_000, own_need_cents: 3_900_000, buffer_cents: -400_000, missing_cents: 400_000 });
