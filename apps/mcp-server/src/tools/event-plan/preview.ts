@@ -28,7 +28,9 @@ const FESTIVAL_PLANNER: ReadonlySet<string> = new Set([
   "cai.event.34.table_suggest_confirm",
 ]);
 /** The free event page (event-seite-geruest v1 § 8): any event, bound to the selected club alike. */
-const OWN_CLUB_EVENT: ReadonlySet<string> = new Set(["cai.event.35.page_scaffold"]);
+const OWN_CLUB_EVENT: ReadonlySet<string> = new Set(["cai.event.35.page_scaffold", "cai.event.36.feed_list_post_moderation_approve_reject"]);
+/** The event's guest feed (moments): bound to the selected club like the free event page. */
+const FEED = "cai.event.36.feed_list_post_moderation_approve_reject";
 
 async function eventSubject(
   input: JsonObject,
@@ -483,7 +485,17 @@ export async function buildEventPreview(
       safeSummary = "Das 3D-Modell wird vom Lageplan entfernt; die Seite zeigt wieder das Bild. Die Dateien bleiben in der Vereinsablage und sind weiter öffentlich, bis du sie löschst oder auf nicht öffentlich stellst.";
     }
   }
-  if (OWN_CLUB_EVENT.has(definition.action_id)) {
+  if (definition.action_id === FEED) {
+    if (operation.operation === "post") {
+      const post = record(input.post ?? null);
+      const image = typeof post.image_file_id === "string";
+      effects.push({ type: "feed_post", image, as_club: post.as_club !== false });
+      safeSummary = `Ein Beitrag${image ? " mit Bild" : ""} erscheint in den Momenten der öffentlichen Eventseite${post.as_club !== false ? " mit der Vereinszeile" : ""}, sobald der Dienst Text und Bild geprüft hat. Keine Namen oder erkennbaren Personen ohne deren Einverständnis.`;
+    } else {
+      effects.push({ type: "feed_post_approved" });
+      safeSummary = "Der Beitrag wird freigegeben und erscheint in den Momenten der öffentlichen Eventseite. Ausblenden geht danach mit reject.";
+    }
+  } else if (OWN_CLUB_EVENT.has(definition.action_id)) {
     const scaffold = scaffoldPreview(operation.operation, input);
     effects.push(...scaffold.effects);
     safeSummary = scaffold.safe_summary;

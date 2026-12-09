@@ -15,7 +15,7 @@ type QueryBuilder = (input: JsonObject) => Record<string, string> | undefined;
 
 interface RouteSpec {
   method: ComvenioHttpMethod;
-  service: "event" | "supply";
+  service: "event" | "supply" | "message";
   path: PathBuilder;
   body?: BodyBuilder;
   query?: QueryBuilder;
@@ -1400,6 +1400,83 @@ simple(model3d, "set", "PUT", by("/events/map-plans/", "plan_id", "/model"), { p
 // Removing keeps the files in the club's storage (§ 2 "Beanstandete Datei": delete them or make
 // them private with cai.data.10.visibility).
 simple(model3d, "remove", "DELETE", by("/events/map-plans/", "plan_id", "/model"), { prepare: planOfClub, deleted_id: "plan_id" });
+
+// Guest feed (moments) of an event (message-service app/routes/message.py).
+const feed = "cai.event.36.feed_list_post_moderation_approve_reject" as const;
+const FEED_MODERATION_PAGE = 200;
+const FEED_MODERATION_PAGES = 5;
+const textOrNull = (value: JsonValue | undefined): JsonValue => typeof value === "string" ? value : null;
+const feedCount = (value: JsonValue | undefined): number => typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : 0;
+/** A post of the public feed, field by field (PublicEventFeedItem; context, tournament and match ids stay out). */
+function feedItemView(value: JsonValue): JsonObject {
+  const row = asObject(value);
+  return {
+    id: row.id ?? null, body: textOrNull(row.body), author_name: textOrNull(row.author_name), avatar_url: textOrNull(row.avatar_url),
+    event_id: textOrNull(row.event_id), posted_as_club_id: textOrNull(row.posted_as_club_id),
+    image_url: textOrNull(row.image_url), media_type: textOrNull(row.media_type),
+    created_at: typeof row.created_at === "string" ? row.created_at : "", reaction_count: feedCount(row.reaction_count),
+  };
+}
+/** A post of the moderation list (EventFeedModerationItem) without guest_name: author_name carries it. */
+function feedModerationView(value: JsonValue): JsonObject {
+  const row = asObject(value);
+  return {
+    id: row.id ?? null, body: textOrNull(row.body), author_name: textOrNull(row.author_name), posted_as_club_id: textOrNull(row.posted_as_club_id),
+    image_url: textOrNull(row.image_url), media_type: textOrNull(row.media_type),
+    moderation_status: typeof row.moderation_status === "string" ? row.moderation_status : "",
+    hidden_by_admin: row.hidden_by_admin === true, flagged_for_review: row.flagged_for_review === true, reported_count: feedCount(row.reported_count),
+    created_at: typeof row.created_at === "string" ? row.created_at : "", published_at: textOrNull(row.published_at),
+  };
+}
+const feedList = (value: JsonValue, view: (row: JsonValue) => JsonObject): JsonValue[] => Array.isArray(value) ? value.map(view) : [];
+/**
+ * approve and reject name only the post: the event of the call must belong to the selected club,
+ * and the post to that event (its whole moderation list, published posts included). Otherwise a
+ * planner of two clubs could decide on a post of the other club in this club's context.
+ */
+async function feedPostOfEvent(input: JsonObject, client: ComvenioApiClient, context: RequestContext): Promise<JsonObject> {
+  await eventOfClub(input, client, context, false);
+  const eventId = encodeURIComponent(string(input, "event_id"));
+  for (let page = 0; page < FEED_MODERATION_PAGES; page += 1) {
+    const rows = await client.request<JsonValue>({
+      method: "GET", service: "message", path: `/event-feed/${eventId}/moderation`, context,
+      query: { include_published: "true", limit: String(FEED_MODERATION_PAGE), offset: String(page * FEED_MODERATION_PAGE) },
+    });
+    const items = Array.isArray(rows) ? rows.map(asObject) : [];
+    if (items.some((item) => sameId(item.id, input.post_id))) return input;
+    if (items.length < FEED_MODERATION_PAGE) break;
+  }
+  throw refusal(context, "NOT_FOUND", "feed_post_not_in_event", "Dieser Beitrag gehört nicht zu diesem Event.");
+}
+simple(feed, "list", "GET", by("/public/event-feed/", "event_id"), {
+  service: "message",
+  query: (i) => ({ limit: String(i.limit), offset: String(i.offset) }),
+  response: (value) => feedList(value, feedItemView),
+});
+// The signed-in person posts; as_club asks for the club's byline (posted_as_club_id), which the
+// service keeps only with a right in that club. An organiser's post skips the approval switch.
+simple(feed, "post", "POST", by("/public/event-feed/", "event_id", "/posts"), {
+  service: "message",
+  body: (i) => {
+    const post = object(i, "post");
+    return {
+      ...(typeof post.body === "string" && post.body !== "" ? { body: post.body } : {}),
+      ...(typeof post.image_file_id === "string" ? { image_file_id: post.image_file_id } : {}),
+      ...(post.as_club === true ? { posted_as_club_id: string(i, "club_id") } : {}),
+    };
+  },
+  response: (value) => {
+    const row = asObject(value);
+    return { ...feedItemView(value), moderation_status: typeof row.moderation_status === "string" ? row.moderation_status : "", awaiting_approval: row.awaiting_approval === true };
+  },
+});
+simple(feed, "moderation", "GET", by("/event-feed/", "event_id", "/moderation"), {
+  service: "message",
+  query: (i) => ({ include_published: i.include_published === false ? "false" : "true", limit: String(i.limit), offset: String(i.offset) }),
+  response: (value) => feedList(value, feedModerationView),
+});
+simple(feed, "approve", "POST", by("/event-feed/posts/", "post_id", "/approve"), { service: "message", prepare: feedPostOfEvent, response: (value) => feedModerationView(value) });
+simple(feed, "reject", "POST", by("/event-feed/posts/", "post_id", "/reject"), { service: "message", prepare: feedPostOfEvent, response: (value) => feedModerationView(value) });
 
 export function hasK8OperationHandler(actionId: K8ActionId, operation: string): boolean {
   return specs.has(key(actionId, operation));
