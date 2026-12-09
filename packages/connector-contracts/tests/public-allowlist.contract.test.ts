@@ -409,7 +409,7 @@ describe("public lazy-auth allowlist", () => {
     }).success).toBe(false);
   });
 
-  test("user-name-exposure v1 §4: public news never carries an author name or user id", () => {
+  test("user-name-exposure v1 §5: public news never carries an author name or user id", () => {
     const redactor = new PublicResponseRedactor();
     // Backend public form (content-service PublicNewsRead): no created_by, updated_by, author_name.
     const publicForm = {
