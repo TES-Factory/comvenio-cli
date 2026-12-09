@@ -229,8 +229,13 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
     anchorSource("news", "/public/events/{event_id}/news", "content"),
     anchorSource("news_article", "/public/events/{event_id}/news/{news_id}", "content"),
     anchorSource("moments", "/public/event-feed/{event_id}/anker", "message"),
+    // The public cards (catering v4 § 7, lageplan-3d v2 § 4.4): age_group, deposit, sold_out, allergens_confirmed.
+    anchorSource("menus", "/menu/events/{event_id}/public-menus", "supply"),
   ] }),
-  "cai.event.28.menu_list_assign_unassign": action({ action_id: "cai.event.28.menu_list_assign_unassign", domain: "event", source_action: "menu list|assign|unassign", operations: [read("list", "/menu/events/{event_id}/menus", "supply"), hostWrite("assign", "POST", "/menu/events/menus", "reversible_write", "supply"), write("unassign", "DELETE", "/menu/events/menus/{event_menu_id}", "critical_write", "supply")] }),
+  "cai.event.28.menu_list_assign_unassign": action({ action_id: "cai.event.28.menu_list_assign_unassign", domain: "event", source_action: "menu list|assign|unassign", operations: [read("list", "/menu/events/{event_id}/menus", "supply"), hostWrite("assign", "POST", "/menu/events/menus", "reversible_write", "supply"), write("unassign", "DELETE", "/menu/events/menus/{event_menu_id}", "critical_write", "supply"),
+    // lageplan-3d v2 § 4.4: "heute aus" per event card; public on the festival page, so confirmed.
+    // The card must belong to the named event of the selected club (handlers.ts eventMenuOfEvent).
+    op({ name: "sold_out", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "supply", "/menu/events/{event_id}/menus", "preflight"), route("PUT", "supply", "/menu/events/menus/{event_menu_id}")] })] }),
   // Contracts event-festival-guest-clubs v1 § 7/§ 10.13, event-festival-public-sections v1 and
   // event-festival-checklist v1 § 5 (accepted by Tom 2026-12-06). Invitations send a mail to
   // external clubs, so invite and resend need a confirmation; cancel is final.
@@ -317,6 +322,21 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
     op({ name: "show", permissions: policy(["manage_events"]), routes: [...planPreflight, route("GET", "event", "/events/map-plans/{plan_id}/model")] }),
     op({ name: "set", risk: "critical_write", effect: "comvenio_public", routes: [...planPreflight, route("PUT", "event", "/events/map-plans/{plan_id}/model")] }),
     op({ name: "remove", risk: "critical_write", effect: "comvenio_public", routes: [...planPreflight, route("DELETE", "event", "/events/map-plans/{plan_id}/model")] }),
+    // lageplan-3d v2 § 1.3, catering v4 § 5: the plan as the public reads it (tent_area_id, tables
+    // in the public form), to check on DEV what a guest sees in the tent.
+    op({ name: "public_map", routes: [...planPreflight, route("GET", "event", "/public/map-plans/{plan_id}/map")] }),
+  ] }),
+  // Saalplanung (contract event-festival-catering v4 § 1, § 4, accepted by Tom 2026-12-09, DEV
+  // only). Every operation binds the plan to the selected club first (handlers.ts planOfClub);
+  // pin and keep_clear also check that the table or zone lies on that plan. Locking is the
+  // acceptance point of the layout; unlocking needs a reason and is confirmed.
+  // Released on DEV only: DEVELOPMENT_RELEASED_ACTION_IDS in domain-runtime.ts.
+  "cai.plan.15.layout": action({ action_id: "cai.plan.15.layout", domain: "plan", source_action: "layout show|lock|unlock|pin|keep-clear", operations: [
+    op({ name: "show", permissions: policy(["manage_events"]), routes: [...planPreflight] }),
+    op({ name: "lock", risk: "reversible_write", routes: [...planPreflight, route("PATCH", "event", "/events/map-plans/{plan_id}")] }),
+    op({ name: "unlock", risk: "critical_write", routes: [...planPreflight, route("PATCH", "event", "/events/map-plans/{plan_id}")] }),
+    op({ name: "pin", risk: "reversible_write", routes: [...planPreflight, route("PATCH", "event", "/events/tables/{table_id}")] }),
+    op({ name: "keep_clear", risk: "reversible_write", routes: [...planPreflight, route("PATCH", "event", "/events/map-zones/{zone_id}")] }),
   ] }),
   "cai.plan.13.compose": action({ action_id: "cai.plan.13.compose", domain: "plan", source_action: "compose", operations: [op({ name: "compose", scopes: ["files.write", "event.write"], permissions: policy(["manage_events"]), risk: "critical_write", job: true, routes: [route("GET", "event", "/events/map-plans/{plan_id}/map", "preflight")] })] }),
 });

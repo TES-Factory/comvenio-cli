@@ -91,7 +91,7 @@ const CONTENT: Record<string, { fields: readonly string[]; why: string }> = {
   // enum in the output; an unknown word passes as other, handlers.ts unresolvedOf).
   "cai.event.32.meal_get_set_orders_summary_export_order": { fields: ["$.notes", ".preview.summary", ".meals[].options[].release.details", ".items[].notes", ".unresolved[].reason", ".preview.unresolved[].reason"], why: "notes of the guest club (its own row or the planner's row after a meal report) or of the club's own shopping item, the festival lead's own allergen details, the fixed reason word of an unresolved dish (also in the preview of a scope_changed answer), and the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
   "cai.event.33.own_group_get_set": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
-  "cai.event.34.table_suggest_confirm": { fields: [".preview.summary", ".held_by_inactive[].reason"], why: "the connector's fixed sentence of the confirmation preview (event-plan/preview.ts), and the fixed reason word of catering v3 § 2.1 (an enum in the output; an unknown word passes as other)" },
+  "cai.event.34.table_suggest_confirm": { fields: [".preview.summary", ".held_by_inactive[].reason", ".release[].reason", ".rules_ignored[].reason"], why: "the connector's fixed sentence of the confirmation preview (event-plan/preview.ts), the fixed reason words of catering v3 § 2.1 and v4 § 2.2/§ 2.5 (release: enum, an unknown word passes as other; rules_ignored: the service's Literal no_stage_marker, geo_plan, no_scale), and the fixed reason word of catering v3 § 2.1 (an enum in the output; an unknown word passes as other)" },
   // Free event page (contract event-seite-geruest v1 § 3): the design check's findings on the
   // caller's own skeleton (fixed rule words and an excerpt of the club's own HTML).
   "cai.event.35.page_scaffold": { fields: ["$.warnings", ".preview.summary"], why: "the design check's findings on the club's own skeleton (fixed rule words, an excerpt of its own HTML), and the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
@@ -99,8 +99,12 @@ const CONTENT: Record<string, { fields: readonly string[]; why: string }> = {
   // Guest feed (moments) of an event: the posts are what guests and the club wrote; summary is
   // the connector's fixed sentence of the confirmation preview.
   "cai.event.36.feed_list_post_moderation_approve_reject": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
-  "cai.event.38.public_anchor_sources": { fields: [".items[].note"], why: "the note on an area's opening window the club entered for its public festival page (homepage-datenanker v1.3 § 1.3)" },
+  "cai.event.38.public_anchor_sources": { fields: [".items[].note", ".items[].notes"], why: "the note on an area's opening window the club entered for its public festival page (homepage-datenanker v1.3 § 1.3), and the club's own note on a public event card (supply-service PublicEventMenuRead.notes, lageplan-3d v2 § 4.4)" },
   "cai.plan.14.model": { fields: [".model.note", ".preview.summary"], why: "the club's own note on its 3D site plan, and the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
+  // Saalplanung (event-festival-catering v4 § 4, event-lageplan-3d v2 § 4.4): the connector's fixed
+  // sentence of the confirmation preview (unlock; confirm allergens).
+  "cai.plan.15.layout": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
+  "cai.menu.12.allergen_review": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (supply-menu-shopping/preview.ts)" },
   "cai.member.07.family_list": { fields: ["[].notes"], why: "family notes entered by the club" },
   "cai.member.08.family_show": { fields: ["$.notes"], why: "family notes entered by the club" },
   "cai.member.09.family_add": { fields: ["$.notes"], why: "family notes entered by the club" },

@@ -217,6 +217,8 @@ describe("cai.event.38: public anchor sources", () => {
       ["news", "content", "/public/events/{event_id}/news"],
       ["news_article", "content", "/public/events/{event_id}/news/{news_id}"],
       ["moments", "message", "/public/event-feed/{event_id}/anker"],
+      // Saalplanung (lageplan-3d v2 § 4.4): the public cards with age_group, deposit, sold_out.
+      ["menus", "supply", "/menu/events/{event_id}/public-menus"],
     ];
     expect(Object.keys(ops).sort()).toEqual(expected.map(([name]) => name).sort());
     for (const [name, service, path] of expected) {
