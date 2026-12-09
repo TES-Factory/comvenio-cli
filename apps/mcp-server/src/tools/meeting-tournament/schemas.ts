@@ -57,18 +57,38 @@ const meetingParticipants = union([
   grouped("list", { protocol_id: uuid }), grouped("add", { protocol_id: uuid, participant: safeObject }), grouped("update", { participant_id: uuid, changes: safeObject }),
   grouped("remove", { participant_id: uuid }), grouped("validate", { participant_id: uuid }), grouped("unvalidate", { participant_id: uuid }),
 ]);
+// Voting options and votes in the exact body of the meeting-service (schemas/meeting_voting_option.py,
+// schemas/vote.py). Decision and club are set by the connector: the service validates them in the
+// body before the route sets them, so an option without them was refused (demo-data gap 4).
+const votingOption = z.object({ label: short }).strict();
+const proxyNote = z.string().trim().min(1).max(500);
+const proxyVote = z.object({ voting_option_id: uuid, voter_user_id: uuid.optional(), voter_participant_id: uuid.optional() }).strict();
+// Exactly one of the two ids: the service replaces earlier proxy votes by both, so two ids could
+// name two persons and overwrite the votes of the second one.
+const namesVoter = (vote: { voter_user_id?: string; voter_participant_id?: string }) => (vote.voter_user_id !== undefined) !== (vote.voter_participant_id !== undefined);
+const voterRequired = "Genau eines von voter_user_id oder voter_participant_id nennt, für wen abgestimmt wird.";
+const voterName = z.string().trim().min(1).max(200);
+// The service books one vote per list entry: a repeated option or person counted twice.
+const distinct = <T>(items: readonly T[], key: (item: T) => string) => new Set(items.map(key)).size === items.length;
 const meetingDecisions = union([
   grouped("create", { agenda_item_id: uuid, protocol_id: uuid, decision: safeObject }), grouped("agenda", { decision_id: uuid }), grouped("update", { decision_id: uuid, changes: safeObject }),
-  grouped("cancel", { decision_id: uuid, cancel_reason: short }), grouped("option_add", { decision_id: uuid, option: safeObject }),
-  grouped("options_add", { decision_id: uuid, options: z.array(safeObject).min(1).max(100) }), grouped("promote", { decision_id: uuid, resolution_number: short }),
+  grouped("cancel", { decision_id: uuid, cancel_reason: short }), grouped("option_add", { decision_id: uuid, option: votingOption }),
+  grouped("options_add", { decision_id: uuid, options: z.array(votingOption).min(1).max(100) }), grouped("promote", { decision_id: uuid, resolution_number: short }),
 ]);
 const meetingVoting = union([
   grouped("open", { decision_id: uuid }), grouped("close", { decision_id: uuid }), grouped("results", { decision_id: uuid }),
   grouped("eligible", { decision_id: uuid }), grouped("tally", { decision_id: uuid, option_id: uuid, count: z.number().int().min(0), increment: z.boolean().default(false) }),
 ]);
 const meetingVote = union([
-  grouped("cast", { decision_id: uuid, vote: safeObject }), grouped("cast_bulk", { decision_id: uuid, votes: z.array(safeObject).min(1).max(500) }),
-  grouped("proxy", { decision_id: uuid, proxy_vote: safeObject }), grouped("proxy_bulk", { decision_id: uuid, proxy_votes: z.array(safeObject).min(1).max(500) }),
+  grouped("cast", { decision_id: uuid, vote: z.object({ voting_option_id: uuid, voter_name: voterName.optional() }).strict() }),
+  grouped("cast_bulk", { decision_id: uuid, voting_option_ids: z.array(uuid).min(1).max(100).refine((ids) => distinct(ids, (id) => id.toLowerCase()), "Jede Option nur einmal.") }),
+  grouped("proxy", { decision_id: uuid, proxy_vote: proxyVote.extend({ voter_name: voterName.optional(), proxy_note: proxyNote.optional() }).strict().refine(namesVoter, voterRequired) }),
+  grouped("proxy_bulk", {
+    decision_id: uuid,
+    proxy_votes: z.array(proxyVote.refine(namesVoter, voterRequired)).min(1).max(500)
+      .refine((votes) => distinct(votes, (v) => `${(v.voter_user_id ?? v.voter_participant_id ?? "").toLowerCase()}:${v.voting_option_id.toLowerCase()}`), "Jede Person nur einmal je Option."),
+    proxy_note: proxyNote.optional(),
+  }),
   grouped("option_retract", { decision_id: uuid, option_id: uuid }), grouped("retract", { decision_id: uuid }),
 ]);
 const meetingResolution = union([
