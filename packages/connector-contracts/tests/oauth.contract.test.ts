@@ -20,6 +20,7 @@ import {
   createProtectedResourceMetadata,
   isForbiddenCimdIpAddress,
   oauthEndpoints,
+  protectedResourceMetadataUrl,
   oauthNoStoreHeaders,
   listOwnConnectorGrants,
   parseAuthorizationRequest,
@@ -223,6 +224,23 @@ describe("authorization, PKCE and token wire", () => {
     });
     expect(createBearerChallenge("production", "event.read"))
       .toBe('Bearer resource_metadata="https://mcp.comvenio.app/.well-known/oauth-protected-resource", scope="event.read"');
+  });
+
+  test("keeps origin and resource path apart in the CLI challenge (RFC 9728)", () => {
+    const origin = "https://mcpdev.comvenio.app" as const;
+    expect(protectedResourceMetadataUrl("development", origin, `${origin}/cli`))
+      .toBe("https://mcpdev.comvenio.app/.well-known/oauth-protected-resource/cli");
+    expect(protectedResourceMetadataUrl("development", origin, origin))
+      .toBe("https://mcpdev.comvenio.app/.well-known/oauth-protected-resource");
+    expect(createBearerChallenge("development", "public.read", origin, `${origin}/cli`))
+      .toBe('Bearer resource_metadata="https://mcpdev.comvenio.app/.well-known/oauth-protected-resource/cli", scope="public.read"');
+    // A resource with a path is never accepted as the origin itself.
+    expect(() => createBearerChallenge("development", "public.read", `${origin}/cli`))
+      .toThrow("MCP_PUBLIC_ORIGIN muss ein HTTPS-Origin ohne Pfad sein.");
+    expect(() => protectedResourceMetadataUrl("development", origin, "https://evil.example/cli"))
+      .toThrow("resource muss ein Pfad unter MCP_PUBLIC_ORIGIN sein.");
+    expect(() => protectedResourceMetadataUrl("development", origin, "http://mcpdev.comvenio.app/cli" as `https://${string}`))
+      .toThrow();
   });
 
   test("accepts a canonical path-bound CLI audience and rejects ambiguous variants", () => {
