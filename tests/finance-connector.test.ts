@@ -283,6 +283,23 @@ describe("finance run tax-profile: Bestätigung und Abteilung", () => {
   });
 });
 
+// finanz-fluss v1.2: flow and flow_versions read — no key, no confirmation.
+describe("finance run flow", () => {
+  test("flow and flow_versions are reads", async () => {
+    const calls: Array<{ action_id: string; input: Record<string, unknown>; idempotency_key?: string }> = [];
+    const client = {
+      async callAction(input: { action_id: string; input: Record<string, unknown>; idempotency_key?: string }) { calls.push(input); return { status: "completed", result: {} }; },
+      async confirm() { throw new Error("no confirmation expected"); },
+    } as never;
+    await runHub(client, "investment-plan", "flow", { input: '{"investment_plan_id": "p"}' });
+    await runHub(client, "entry", "flow_versions", { input: '{"position_id": "x", "object_type": "FLOW_LINK"}' });
+    expect(calls.map((c) => [c.action_id, c.input.operation, c.idempotency_key])).toEqual([
+      ["cai.finance.32.investment_plan", "flow", undefined],
+      ["cai.finance.25.entry_correction", "flow_versions", undefined],
+    ]);
+  });
+});
+
 // steuerprofil v2.5 § H.2: comvenio finance run payment-date-probe report --input '{"only_changed": true, "limit": 200}'.
 describe("finance run payment-date-probe", () => {
   function recorder() {
