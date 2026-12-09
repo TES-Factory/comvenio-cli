@@ -40,6 +40,10 @@ const PROFILE_HEADER_MAX_BYTES = 10 * 1024 * 1024;
 export const FINANCE_RECEIPT_ACTION_ID = "cai.finance.41.receipt_upload";
 const FINANCE_RECEIPT_MAX_BYTES = 20 * 1024 * 1024;
 
+/** Image of a moment in the event's guest feed (homepage-datenanker v1.3 § 1.9): JPEG, PNG, WebP or GIF up to 10 MB. */
+export const FEED_IMAGE_ACTION_ID = "cai.event.37.feed_image_upload";
+const FEED_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
+
 /**
  * Actions that take a local file via --file. Each names the scopes its job
  * needs, the step shown while it runs and where to look when the outcome is
@@ -77,6 +81,14 @@ export const FILE_UPLOAD_ACTIONS: Readonly<Record<string, {
     check: "Mit cai.finance.17.entry_show prüfen, ob die Buchung einen Beleg hat (receipt_file_id), statt neu hochzuladen.",
     max_bytes: FINANCE_RECEIPT_MAX_BYTES,
     purpose: "finance_receipt",
+  },
+  // The image goes public into the guest feed's storage; it shows only with a post (cai.event.36).
+  [FEED_IMAGE_ACTION_ID]: {
+    scopes: ["event.write", ...FILE_UPLOAD_SCOPES],
+    step: "Lade das Bild für die Momente hoch …",
+    check: "Ein Bild für die Momente gilt nur 60 Minuten für einen Beitrag; im Zweifel einfach neu hochladen.",
+    max_bytes: FEED_IMAGE_MAX_BYTES,
+    purpose: "event_asset",
   },
 };
 
@@ -396,6 +408,20 @@ export function financeReceiptResult(job: Record<string, unknown>): Record<strin
   return { kind: "finance_receipt", entry_id: result.entry_id, file_id: result.file_id, size_bytes: result.size_bytes };
 }
 
+/** The image a finished cai.event.37.feed_image_upload job reports, or null. */
+export function feedImageResult(job: Record<string, unknown>): Record<string, unknown> | null {
+  const result = object(job.result);
+  if (
+    result?.kind !== "feed_image"
+    || typeof result.event_id !== "string"
+    || typeof result.file_id !== "string"
+    || typeof result.size_bytes !== "number"
+  ) {
+    return null;
+  }
+  return { kind: "feed_image", event_id: result.event_id, file_id: result.file_id, size_bytes: result.size_bytes };
+}
+
 /** Human-readable summary of a finished upload (the non-JSON output). */
 export function formatFileUploadResult(result: Record<string, unknown>): string {
   const file = object(result.file) ?? {};
@@ -408,6 +434,16 @@ export function formatFileUploadResult(result: Record<string, unknown>): string 
       stored
         ? `Beleg angehängt: Buchung ${String(stored.entry_id)}, Datei-ID ${String(stored.file_id)}`
         : "Beleg: Der Server hat keine Datei-ID gemeldet; mit cai.finance.17.entry_show nachsehen.",
+      `Idempotenzschlüssel: ${String(result.idempotency_key)}`,
+    ].join("\n");
+  }
+  if (result.action_id === FEED_IMAGE_ACTION_ID) {
+    return [
+      `Hochgeladen: ${String(file.filename)} (${String(file.content_type)}, ${String(file.size_bytes)} Bytes)`,
+      `Hintergrundauftrag: ${String(job.job_id)} — ${String(job.state)}`,
+      stored
+        ? `Bild für die Momente: Datei-ID ${String(stored.file_id)}; innerhalb von 60 Minuten mit cai.event.36 post (image_file_id) veröffentlichen`
+        : "Bild: Der Server hat keine Datei-ID gemeldet; bitte neu hochladen.",
       `Idempotenzschlüssel: ${String(result.idempotency_key)}`,
     ].join("\n");
   }
@@ -640,7 +676,8 @@ export async function runFileUpload(
     result: actionId === FONT_UPLOAD_ACTION_ID
       ? clubFontResult(job)
       : actionId === PROFILE_HEADER_ACTION_ID ? profileHeaderResult(job)
-        : actionId === FINANCE_RECEIPT_ACTION_ID ? financeReceiptResult(job) : dataShareFileResult(job),
+        : actionId === FINANCE_RECEIPT_ACTION_ID ? financeReceiptResult(job)
+          : actionId === FEED_IMAGE_ACTION_ID ? feedImageResult(job) : dataShareFileResult(job),
     file: {
       source_file_id: fileId,
       filename: file.filename,
