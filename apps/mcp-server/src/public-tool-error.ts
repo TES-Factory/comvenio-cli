@@ -72,7 +72,36 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "design_check_unavailable",
   // 404 of show, mode and delete; shown only for cai.event.35 (REVIEWED_NOT_FOUND).
   "scaffold_not_found",
+  // event-service app/routes/event_map_model.py (event-lageplan-3d v1 § 3): the model is larger
+  // than 6 MiB, or the file check could not reach the content-service (nothing written).
+  "plan_3d_too_large",
+  "file_check_unavailable",
+  // job-file-tools.ts: an upload type that follows a DEV-only action outside that release.
+  "mime_not_released",
 ]);
+
+// Data anchors, R7 and R8 (homepage-datenanker v1 §A.5): the class names the rule, never a value.
+const DATA_ANCHOR_REASONS: readonly string[] = [
+  "data_source_unknown", "data_filter_unknown", "data_filter_invalid", "data_repeat_missing", "data_repeat_extra",
+  "data_marker_value", "data_outside_anchor", "data_placement", "data_field_unknown", "data_field_role",
+  "data_combination", "data_format_unknown", "data_fixed_resource", "data_credit_missing", "data_template_size",
+  "data_template_altered",
+];
+/** club-service geruest_v2_bewegung.MOTION_GRUENDE after the reasons of v1 § 5. */
+export const MOTION_REASONS: readonly string[] = [
+  "animation_name_unknown", "keyframes_property", "motion_count", "motion_flash", "motion_css_declaration",
+  "motion_header", "keyframes_duplicate",
+];
+/**
+ * club-service app/routes/internal_design.py `_check_header`: "scaffold_invalid: kopf_<word>". The
+ * form and slot rules, the HTML refusals, R1, R2, R3, R5 (lower case) and the data anchor classes
+ * (a data anchor has no place in the header). Fixed words only, never a value of the header.
+ */
+export const HEADER_REASONS: readonly string[] = [
+  "format", "slot_name", "slot_kind", "slot_config", "slot_style", "nav_missing", "nav_extra", "link", "link_scheme",
+  "verein_missing", "id_duplicate", "html", "image_source", "svg_href", "svg_url", "r1", "r2", "r3", "r5",
+  ...DATA_ANCHOR_REASONS,
+].map((word) => `kopf_${word}`);
 
 /**
  * Codes reviewed together with the fixed text the club-service puts after
@@ -97,7 +126,11 @@ const COLON_DETAIL_FORMS: ReadonlyMap<string, { texts: ReadonlySet<string>; tabs
   // (event-seite-geruest v1 § 3, v1.1 § 3.3; homepage-geruest-modus v1 § 5): "<code>: <reason>"
   // with a fixed reason word. They name a rule of the caller's own skeleton, nothing else.
   ["custom_css_rejected", {
-    texts: new Set(["syntax", "at_rule", "pattern", "z_index", "size", "keyframes_name", "motion_duration", "motion_value", "motion_important"]),
+    texts: new Set([
+      "syntax", "at_rule", "pattern", "z_index", "size", "keyframes_name", "motion_duration", "motion_value", "motion_important",
+      // motion_css and its joint rules with the CSS (homepage-geruest-modus v2 § 4.2, § 4.3; event-seite-geruest v2 § 5).
+      ...MOTION_REASONS,
+    ]),
     tabs: false,
   }],
   // event-service app/utils/venue.py (event-weather-proxy v1.1 § 1.2): "venue_invalid: <reason>"
@@ -107,14 +140,21 @@ const COLON_DETAIL_FORMS: ReadonlyMap<string, { texts: ReadonlySet<string>; tabs
     texts: new Set(["coordinate_pair", "geocode_with_coordinate", "address_incomplete", "read_only", "unknown_field", "venue_geocode", "venue_street", "venue_postal_code", "venue_city", "venue_country", "venue_lat", "venue_lng"]),
     tabs: false,
   }],
+  // The checks of a 3D site plan model (event-lageplan-3d v1 § 3): "plan_3d_invalid: <part>" with
+  // a fixed part word, answered after manage_events on the plan; it names the caller's own body.
+  ["plan_3d_invalid", {
+    texts: new Set(["model", "image", "file", "points", "text", "plan"]),
+    tabs: false,
+  }],
   ["scaffold_invalid", {
     texts: new Set([
       "html", "format", "slot_name", "slot_kind", "slot_config", "slot_style", "link_scheme", "image_source", "R1", "R2", "R3", "R5",
-      // Data anchors, R7 and R8 (homepage-datenanker v1 §A.5): the class names the rule, never a value.
-      "data_source_unknown", "data_filter_unknown", "data_filter_invalid", "data_repeat_missing", "data_repeat_extra",
-      "data_marker_value", "data_outside_anchor", "data_placement", "data_field_unknown", "data_field_role",
-      "data_combination", "data_format_unknown", "data_fixed_resource", "data_credit_missing", "data_template_size",
-      "data_template_altered",
+      // Unknown family in `fonts` (event-seite-geruest v2 § 2); an SVG reference that is no `#id`
+      // or could load from outside (homepage-geruest-modus v2 § 3.1, event-seite-geruest v2 § 8).
+      "font", "svg_href", "svg_url",
+      ...DATA_ANCHOR_REASONS,
+      // The own header (event-seite-geruest v2 § 1, homepage-geruest-modus v2 § 2): "kopf_" and a fixed word.
+      ...HEADER_REASONS,
     ]),
     tabs: false,
   }],
@@ -753,7 +793,7 @@ function publicDetail(detail: string): string | null {
 }
 
 /** Reasons whose fixed sentence says nothing was written: only with the client's mark. */
-const MARKED_REASONS: ReadonlySet<string> = new Set(["recording_clock_behind", "switch_evidence_unavailable", "scaffold_writes_disabled", "design_check_unavailable"]);
+const MARKED_REASONS: ReadonlySet<string> = new Set(["recording_clock_behind", "switch_evidence_unavailable", "scaffold_writes_disabled", "design_check_unavailable", "file_check_unavailable"]);
 
 /**
  * The customer-facing tool error: public code, cause and next command from
@@ -819,10 +859,13 @@ export function publicToolError(
     && (REVIEWED_REFUSALS.has(connectorError.detail.split(" (")[0]!) || MEETING_SENTENCES.has(connectorError.detail));
   const reviewedNotFound = connectorError?.code === "NOT_FOUND" && connectorError.detail !== undefined
     && actionId !== undefined && REVIEWED_NOT_FOUND.get(connectorError.detail) === actionId;
-  const detail = connectorError?.detail
+  const passedDetail = connectorError?.detail
     && (connectorError.code === "CONFLICT" || connectorError.code === "VALIDATION_FAILED" || reviewedRefusal || reviewedNotFound)
     ? publicDetail(connectorError.detail)
     : null;
+  // A reason that says "nothing was written" travels as detail only with the client's mark too:
+  // the CLI turns the detail into that sentence (codex round event-lageplan-3d, finding 10).
+  const detail = passedDetail !== null && MARKED_REASONS.has(passedDetail) && !marked ? null : passedDetail;
   // Assistants read the article through the public help tool (05-ki-zugang).
   const assistantHint = `Hilfe: comvenio_hilfe mit operation "fehler" und code "${rendered.code}".`;
   // The marked reason is shown as the reason as well, also in the text (Gegenlesen c61ed429).

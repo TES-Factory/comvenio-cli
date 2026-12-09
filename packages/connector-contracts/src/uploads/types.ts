@@ -36,6 +36,8 @@ export const CONNECTOR_UPLOAD_MIME_VALUES = [
   // Club fonts of the design contract (homepage-generator 18), max 2 MB per action.
   "font/ttf",
   "font/woff2",
+  // 3D site plan of an event (contract event-lageplan-3d v1 § 6): binary glTF only.
+  "model/gltf-binary",
 ] as const;
 
 export type ConnectorUploadMime = (typeof CONNECTOR_UPLOAD_MIME_VALUES)[number];

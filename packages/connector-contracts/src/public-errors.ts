@@ -100,6 +100,10 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
   // event-service page skeleton (event-seite-geruest v1 § 2.2, § 8, § 9.5): 503 read as CONFLICT
   // by the client, the service refused before it wrote anything.
   scaffold_writes_disabled: { code: "CONFLICT", de: "Es wurde nichts geschrieben. Das Gestalten freier Eventseiten ist zurzeit gesperrt; die Seite zeigt weiter ihren bisherigen Stand.", en: "Nothing was written. Designing free event pages is locked at the moment; the page keeps showing its current state." },
+  // 3D site plan (event-lageplan-3d v1 § 3): 503 read as CONFLICT, the service checked the files
+  // before it stored anything; 413 the model file is larger than 6 MiB.
+  file_check_unavailable: { code: "CONFLICT", de: "Es wurde nichts geschrieben. Die Prüfung der Dateien war nicht erreichbar; bitte in einigen Minuten erneut senden.", en: "Nothing was written. The file check could not be reached; send it again in a few minutes." },
+  plan_3d_too_large: { code: "VALIDATION_FAILED", de: "Das 3D-Modell ist größer als 6 MiB. Bitte Texturen verkleinern oder das Modell vereinfachen.", en: "The 3D model is larger than 6 MiB. Shrink its textures or simplify the model." },
   design_check_unavailable: { code: "CONFLICT", de: "Es wurde nichts geschrieben. Die Prüfung des Gerüsts war nicht erreichbar; bitte in einigen Minuten erneut senden.", en: "Nothing was written. The skeleton check could not be reached; send it again in a few minutes." },
   // 409 version_conflict of the page skeleton, renamed by the handler: another state than the
   // caller read (or one exists already when create: true was sent).

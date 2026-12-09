@@ -61,6 +61,7 @@ export const UPLOAD_EXTENSIONS: Readonly<Record<ConnectorUploadMime, readonly st
   "audio/aac": ["aac"],
   "font/ttf": ["ttf"],
   "font/woff2": ["woff2"],
+  "model/gltf-binary": ["glb"],
 };
 
 export interface InspectableObject extends RandomAccessObject {
@@ -277,7 +278,16 @@ export async function detectBinarySignature(head: Uint8Array, reader: RandomAcce
   // four magic bytes alone also start JSON, text or an ISO box.
   if (matches(head, [0x00, 0x01, 0x00, 0x00]) && await isSfntFont(reader)) return only("font/ttf");
   if (ascii(head, 0, 4) === "wOF2" && isWoff2Header(head, reader.size)) return only("font/woff2");
+  // Binary glTF 2.0 (event-lageplan-3d v1 § 6): magic, version 2 and a declared length equal to
+  // the object. The event-service checks the model in full when it is set on a plan.
+  if (ascii(head, 0, 4) === "glTF" && isGlbHeader(head, reader.size)) return only("model/gltf-binary");
   return null;
+}
+
+function isGlbHeader(head: Uint8Array, size: number): boolean {
+  if (head.byteLength < 12) return false;
+  const view = dataView(head);
+  return view.getUint32(4, true) === 2 && view.getUint32(8, true) === size;
 }
 
 /**
