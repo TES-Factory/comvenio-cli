@@ -134,6 +134,8 @@ interface Op {
   verify?: (value: JsonValue, input: JsonObject, context: RequestContext, client: ComvenioApiClient) => Promise<void>;
   /** The answer must be the record itself: an empty answer of a DELETE is no success either. */
   answerRequired?: true;
+  /** A read whose route an older service lacks: its 404 after the preflight is this answer (v1.3 § 3). */
+  onNotFound?: (input: JsonObject) => JsonValue;
 }
 
 function str(input: JsonObject, key: string): string { const value = input[key]; if (typeof value !== "string") throw new Error(`${key} fehlt.`); return value; }
@@ -308,6 +310,142 @@ function planOnly(view: string, value: JsonValue): JsonValue {
   return { ...value, ...(value.feasibility !== undefined ? { feasibility: withoutStatus(value.feasibility as JsonValue) } : {}),
     ...(value.funding !== undefined ? { funding: fundingLabels(value.funding as JsonValue) } : {}), coverage_basis: "PLAN_ONLY" };
 }
+
+// ── finanz-fluss v1.3 (Z4.2): funding case, decisions, coverage, loan schedule, instalments,
+//    liquidity. Every operation is club-wide (B10: department roles see nothing new). ─────────
+const asOfShape = { as_of: calendarDate.optional(), as_recorded: recordedAt.optional() } as const;
+function objectOf(value: JsonValue | undefined): JsonObject {
+  return value !== null && value !== undefined && typeof value === "object" && !Array.isArray(value) ? value : {};
+}
+function refuseInput(context: RequestContext, message: string, detail?: string): never {
+  throw createConnectorError({ code: "VALIDATION_FAILED", message, ...(detail ? { detail } : {}), request_id: context.request_id, retryable: false });
+}
+function foreignAnswer(context: RequestContext, was: string): never {
+  throw createConnectorError({ code: "TENANT_MISMATCH", message: `${was}: Die Antwort gehört nicht zur angefragten Kennung.`, request_id: context.request_id, retryable: false });
+}
+// A person id is no figure: the checker of the conditions and the author of a version leave
+// the connector like created_by does (privacy.ts).
+function withoutPersons(value: JsonValue): JsonValue {
+  if (Array.isArray(value)) return value.map(withoutPersons);
+  if (value === null || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value).filter(([key]) => key !== "checked_by" && key !== "by").map(([key, entry]) => [key, withoutPersons(entry)])) as JsonValue;
+}
+// B2: a traffic light leaves the connector only from the new coverage, only from `secured`, and
+// only together with status_caveats. computed_status never leaves; `expected` is a figure only.
+// Without the confirmed capital (CAPITAL_UNCONFIRMED) there is no light at all (B9).
+export function coverageView(value: JsonValue): JsonValue {
+  const answer = objectOf(value);
+  const caveats = Array.isArray(answer.status_caveats) ? answer.status_caveats : null;
+  const unconfirmed = caveats === null || caveats.includes("CAPITAL_UNCONFIRMED");
+  const side = (key: "expected" | "secured"): JsonValue | undefined => {
+    if (answer[key] === undefined || answer[key] === null) return answer[key];
+    const { computed_status: _computed, status, ...rest } = objectOf(answer[key]);
+    return key === "expected" ? rest : { ...rest, status: unconfirmed || status === undefined ? null : status };
+  };
+  return { ...answer, expected: side("expected") ?? null, secured: side("secured") ?? null, status_caveats: caveats ?? [], coverage_basis: "DECISIONS" };
+}
+// Liquidity: `reach` is a light of its own — only with its caveats.
+export function liquidityView(value: JsonValue): JsonValue {
+  const answer = objectOf(value);
+  if (Array.isArray(answer.status_caveats)) return answer;
+  const side = (key: "expected" | "secured"): JsonValue => (answer[key] === undefined || answer[key] === null ? null : { ...objectOf(answer[key]), reach: null });
+  return { ...answer, expected: side("expected"), secured: side("secured"), status_caveats: [] };
+}
+// An old service has none of the new routes (404 after the plan was found): the CLI shows the
+// stand of Z4.1 instead of an error (v1.3 § 3, B2 Mischversionen).
+const notYet = (what: string) => (input: JsonObject): JsonValue => ({
+  available: false,
+  ...(typeof input.investment_plan_id === "string" ? { investment_plan_id: input.investment_plan_id } : {}),
+  message: `${what} noch nicht verfügbar: Der Finanzdienst kennt Stufe Z4.2 (finanz-fluss v1.3) noch nicht. Die bisherigen Ansichten bleiben PLAN_ONLY ohne Ampel.`,
+});
+const caseOwn = own("/funding-cases/{case_id}", (i) => `/funding-cases/${str(i, "case_id")}`, "Fördervorgang");
+const sourceOfPlan = listed("/investment-plans/{investment_plan_id}/funding-sources", (i) => `/investment-plans/${str(i, "investment_plan_id")}/funding-sources`, "source_id", "Finanzierungsquelle", (i) => `/investment-plans/${str(i, "investment_plan_id")}`);
+const itemOfPlan = listed("/investment-plans/{investment_plan_id}/items", (i) => `/investment-plans/${str(i, "investment_plan_id")}/items`, "item_id", "Investitionsposten", (i) => `/investment-plans/${str(i, "investment_plan_id")}`);
+const loanOfPlan = listed("/investment-plans/{investment_plan_id}/loan-details", (i) => `/investment-plans/${str(i, "investment_plan_id")}/loan-details`, "detail_id", "Darlehen", (i) => `/investment-plans/${str(i, "investment_plan_id")}`);
+// The answer of one case or of a schedule belongs to the id asked for.
+const answerOf = (key: string, inputKey: string, was: string) => (value: JsonValue, input: JsonObject, context: RequestContext): JsonValue => {
+  if (objectOf(value)[key] !== str(input, inputKey)) foreignAnswer(context, was);
+  return withoutPersons(value);
+};
+const decisionsOf = (value: JsonValue, input: JsonObject, context: RequestContext): JsonValue => {
+  if (!Array.isArray(value) || value.some((row) => objectOf(row).funding_case_id !== str(input, "case_id"))) foreignAnswer(context, "Bescheide");
+  return withoutPersons(value);
+};
+// v1.3 B9 with the service: a confirmation of the capital counts only with the confirmed amount;
+// without it the service drops the answer silently. The connector says so before sending.
+function capitalCheck(input: JsonObject, context: RequestContext): void {
+  const body = objectOf(input.data);
+  const answered = body.available_capital_contains_project_inflows !== undefined && body.available_capital_contains_project_inflows !== null;
+  if (answered && typeof body.available_capital_confirmed_cents !== "number") {
+    refuseInput(context, "update: Die Antwort auf available_capital_contains_project_inflows gilt nur zusammen mit available_capital_confirmed_cents (dem bestätigten Betrag in Cent).", "capital_confirmation_required");
+  }
+}
+// The decision protects itself against a second recording only with its own key (B5).
+function decisionCheck(input: JsonObject, context: RequestContext): void {
+  const key = objectOf(input.data).idempotency_key;
+  if (typeof key !== "string" || key.length < 1 || key.length > 100) {
+    refuseInput(context, "decision_create: data.idempotency_key (1 bis 100 Zeichen) angeben — er schützt den Bescheid vor doppelter Erfassung.");
+  }
+}
+// B7: book (amounts, booking_date, payment_date, exactly one of receipt or reason) or assign
+// (existing_entry_ids with payment_date and confirm_payment_date only).
+const BOOK_ONLY = ["interest_cents", "principal_cents", "booking_date", "money_account_id", "receipt_file_id", "receipt_exemption_reason"] as const;
+function instalmentCheck(input: JsonObject, context: RequestContext): void {
+  const body = objectOf(input.data);
+  if (body.existing_entry_ids !== undefined && body.existing_entry_ids !== null) {
+    const ids = body.existing_entry_ids;
+    if (!Array.isArray(ids) || ids.length < 1 || ids.length > 2 || ids.some((id) => typeof id !== "string") || new Set(ids).size !== ids.length) {
+      refuseInput(context, "instalment_book: existing_entry_ids nennt eine oder zwei verschiedene Buchungen.", "instalment_entries_invalid");
+    }
+    if (BOOK_ONLY.some((key) => body[key] !== undefined && body[key] !== null)) {
+      refuseInput(context, "instalment_book: Zuordnen nimmt nur existing_entry_ids, payment_date und confirm_payment_date.", "instalment_entries_invalid");
+    }
+    return;
+  }
+  if (typeof body.booking_date !== "string") refuseInput(context, "instalment_book: booking_date angeben.", "booking_date_required");
+  if (typeof body.payment_date !== "string") refuseInput(context, "instalment_book: payment_date angeben — den Tag, an dem die Bank die Rate abgebucht hat.", "payment_date_required");
+  const receipt = body.receipt_file_id !== undefined && body.receipt_file_id !== null;
+  const reason = typeof body.receipt_exemption_reason === "string" && body.receipt_exemption_reason.trim() !== "";
+  if (receipt === reason) refuseInput(context, "instalment_book: Genau eines von receipt_file_id und receipt_exemption_reason angeben.", "instalment_receipt_ambiguous");
+}
+const instalmentOwn = {
+  template: "/investment-plans/{investment_plan_id}/loan-details",
+  check: async (input: JsonObject, context: RequestContext, client: ComvenioApiClient) => {
+    await loanOfPlan.check(input, context, client);
+    const body = objectOf(input.data);
+    if (typeof body.money_account_id === "string") await accountOwn.check({ ...input, account_id: body.money_account_id }, context, client);
+    for (const id of Array.isArray(body.existing_entry_ids) ? body.existing_entry_ids : []) {
+      if (typeof id === "string") await entryOwn.check({ ...input, entry_id: id }, context, client);
+    }
+  },
+};
+const fundingCaseCreateOwn = {
+  template: "/investment-plans/{investment_plan_id}/funding-sources",
+  check: async (input: JsonObject, context: RequestContext, client: ComvenioApiClient) => sourceOfPlan.check(input, context, client),
+};
+// Versions of the club-wide flow objects (B10, B11): the object must belong to the project.
+const versionTypes = z.enum(["FUNDING_CASE", "LOAN_TERMS", "PLAN_CAPITAL", "FINAL_COST"]);
+const projectVersionsOwn = {
+  template: "/investment-plans/{investment_plan_id}",
+  check: async (input: JsonObject, context: RequestContext, client: ComvenioApiClient) => {
+    await investmentOwn.check(input, context, client);
+    const type = str(input, "object_type");
+    const id = str(input, "object_id");
+    const planId = str(input, "investment_plan_id");
+    if (type === "PLAN_CAPITAL") { if (id !== planId) refuseForeignTarget(context); return; }
+    if (type === "FUNDING_CASE") {
+      const found = assertHerkunft(await request(client, context, "GET", `/funding-cases/${id}`), context, "Fördervorgang");
+      if (found.investment_plan_id !== planId) refuseForeignTarget(context);
+      return;
+    }
+    const rows = await request(client, context, "GET", `/investment-plans/${planId}/${type === "LOAN_TERMS" ? "loan-details" : "items"}`);
+    if (!(Array.isArray(rows) ? rows : []).some((row) => objectOf(row).id === id)) refuseForeignTarget(context);
+  },
+};
+const versionsOf = (value: JsonValue, input: JsonObject, context: RequestContext): JsonValue => {
+  if (!Array.isArray(value) || value.some((row) => objectOf(row).object_id !== str(input, "object_id"))) foreignAnswer(context, "Versionen");
+  return withoutPersons(value);
+};
 
 const scenarioOwn = {
   template: "/scenarios/{scenario_id}",
@@ -819,7 +957,9 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     { op: "list", method: "GET", template: "/clubs/{club_id}/investment-plans", path: (i) => `${club(i)}/investment-plans`, risk: "read", shape: {} },
     { op: "create", method: "POST", template: "/clubs/{club_id}/investment-plans", path: (i) => `${club(i)}/investment-plans`, risk: "write", shape: { data }, body: payload },
     { op: "show", method: "GET", template: "/investment-plans/{investment_plan_id}", path: (i) => `/investment-plans/${str(i, "investment_plan_id")}`, risk: "read", shape: { investment_plan_id: uuid } },
-    { op: "update", method: "PATCH", template: "/investment-plans/{investment_plan_id}", path: (i) => `/investment-plans/${str(i, "investment_plan_id")}`, risk: "write", shape: { investment_plan_id: uuid, data }, body: payload, preflight: investmentOwn },
+    // v1.3 B9: the capital fields (available_capital_as_of, _origin, _binding,
+    // _contains_project_inflows, _confirmed_cents) travel in data like every other field.
+    { op: "update", method: "PATCH", template: "/investment-plans/{investment_plan_id}", path: (i) => `/investment-plans/${str(i, "investment_plan_id")}`, risk: "write", shape: { investment_plan_id: uuid, data }, body: payload, preflight: investmentOwn, check: capitalCheck },
     { op: "delete", method: "DELETE", template: "/investment-plans/{investment_plan_id}", path: (i) => `/investment-plans/${str(i, "investment_plan_id")}`, risk: "critical", shape: { investment_plan_id: uuid }, preflight: investmentOwn },
     ...(["dashboard", "feasibility", "funding-summary", "loan-details"] as const).map((view): Op => ({
       op: view.replace("-", "_"), method: "GET", template: `/investment-plans/{investment_plan_id}/${view}`, path: (i) => `/investment-plans/${str(i, "investment_plan_id")}/${view}`,
@@ -837,6 +977,19 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     { op: "take_over", method: "POST", template: "/investment-plans/{investment_plan_id}/take-over", path: (i) => `/investment-plans/${str(i, "investment_plan_id")}/take-over`, risk: "critical",
       shape: { investment_plan_id: uuid, data }, body: payload, preflight: takeOverOwn,
       reads: ["/investment-plans/{investment_plan_id}/items", "/investment-plans/{investment_plan_id}/funding-sources", BY_ID] },
+    // finanz-fluss v1.3 B2, B8: coverage (the only traffic light), liquidity of the project, the
+    // due instalments of the club, the versions of the club-wide flow objects. Club-wide (B10).
+    { op: "coverage", method: "GET", template: "/investment-plans/{investment_plan_id}/coverage", path: (i) => `/investment-plans/${str(i, "investment_plan_id")}/coverage`, risk: "read", clubWide: true,
+      shape: { investment_plan_id: uuid, ...asOfShape }, query: (i) => optional(i, ["as_of", "as_recorded"]), preflight: investmentOwn,
+      map: (value) => coverageView(value), onNotFound: notYet("Deckung") },
+    { op: "liquidity", method: "GET", template: "/investment-plans/{investment_plan_id}/liquidity", path: (i) => `/investment-plans/${str(i, "investment_plan_id")}/liquidity`, risk: "read", clubWide: true,
+      shape: { investment_plan_id: uuid, ...asOfShape, until: calendarDate.optional() }, query: (i) => optional(i, ["as_of", "as_recorded", "until"]), preflight: investmentOwn,
+      map: (value) => liquidityView(value), onNotFound: notYet("Liquidität") },
+    { op: "loan_instalments", method: "GET", template: "/clubs/{club_id}/finance/loan-instalments", path: (i) => `${club(i)}/finance/loan-instalments`, risk: "read", clubWide: true,
+      shape: { ...asOfShape }, query: (i) => optional(i, ["as_of", "as_recorded"]), onNotFound: notYet("Ratenliste") },
+    { op: "project_versions", method: "GET", template: "/flow-versions", path: () => "/flow-versions", risk: "read", clubWide: true,
+      shape: { investment_plan_id: uuid, object_type: versionTypes, object_id: uuid }, query: (i) => ({ object_type: str(i, "object_type"), object_id: str(i, "object_id") }),
+      preflight: projectVersionsOwn, reads: ["/funding-cases/{case_id}", "/investment-plans/{investment_plan_id}/loan-details", "/investment-plans/{investment_plan_id}/items"], map: versionsOf },
   ] },
   "cai.finance.33.investment_item": { source: "investment-item", ops: [
     { op: "list", method: "GET", template: "/investment-plans/{investment_plan_id}/items", path: (i) => `/investment-plans/${str(i, "investment_plan_id")}/items`, risk: "read", shape: { investment_plan_id: uuid }, preflight: investmentOwn },
@@ -851,6 +1004,11 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
       shape: { investment_plan_id: uuid, item_id: uuid, data }, body: payload,
       preflight: listed("/investment-plans/{investment_plan_id}/items", (i) => `/investment-plans/${str(i, "investment_plan_id")}/items`, "item_id", "Investitionsposten", (i) => `/investment-plans/${str(i, "investment_plan_id")}`),
     })),
+    // finanz-fluss v1.3 B1: final costs of a completed item, later or corrected (complete takes
+    // data.final_cost_cents too). Club-wide (B10).
+    { op: "final_cost", method: "PATCH", template: "/investment-items/{item_id}/final-cost", path: (i) => `/investment-items/${str(i, "item_id")}/final-cost`, risk: "write", clubWide: true,
+      shape: { investment_plan_id: uuid, item_id: uuid, final_cost_cents: z.number().int().min(0), reason: z.string().trim().min(1).max(500) },
+      body: (i) => ({ final_cost_cents: int(i, "final_cost_cents"), reason: str(i, "reason") }) as JsonValue, preflight: itemOfPlan },
   ] },
   "cai.finance.34.investment_funding": { source: "investment-funding", ops: [
     { op: "list", method: "GET", template: "/investment-plans/{investment_plan_id}/funding-sources", path: (i) => `/investment-plans/${str(i, "investment_plan_id")}/funding-sources`, risk: "read", shape: { investment_plan_id: uuid }, preflight: investmentOwn },
@@ -866,6 +1024,29 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
       preflight: listed("/investment-plans/{investment_plan_id}/funding-sources", (i) => `/investment-plans/${str(i, "investment_plan_id")}/funding-sources`, "source_id", "Finanzierungsquelle", (i) => `/investment-plans/${str(i, "investment_plan_id")}`) },
     { op: "loan_update", method: "PATCH", template: "/loan-details/{detail_id}", path: (i) => `/loan-details/${str(i, "detail_id")}`, risk: "write", shape: { investment_plan_id: uuid, detail_id: uuid, data }, body: payload,
       preflight: listed("/investment-plans/{investment_plan_id}/loan-details", (i) => `/investment-plans/${str(i, "investment_plan_id")}/loan-details`, "detail_id", "Darlehen", (i) => `/investment-plans/${str(i, "investment_plan_id")}`) },
+    // finanz-fluss v1.3 B4, B5: the funding case of a grant and its decisions. Decisions are never
+    // changed or deleted; a correction is a decision of its own (corrects_decision_id). Writing
+    // is critical: a decision opens the repayment as an open item of the club plan.
+    { op: "funding_case_create", method: "POST", template: "/investment-plans/{investment_plan_id}/funding-sources/{source_id}/funding-case",
+      path: (i) => `/investment-plans/${str(i, "investment_plan_id")}/funding-sources/${str(i, "source_id")}/funding-case`, risk: "critical", clubWide: true,
+      shape: { investment_plan_id: uuid, source_id: uuid, data }, body: payload, preflight: fundingCaseCreateOwn, map: (value) => withoutPersons(value) },
+    { op: "funding_case_show", method: "GET", template: "/funding-cases/{case_id}", path: (i) => `/funding-cases/${str(i, "case_id")}`, risk: "read", clubWide: true,
+      shape: { case_id: uuid, ...asOfShape }, query: (i) => optional(i, ["as_of", "as_recorded"]), preflight: caseOwn, map: answerOf("id", "case_id", "Fördervorgang") },
+    { op: "funding_case_update", method: "PATCH", template: "/funding-cases/{case_id}", path: (i) => `/funding-cases/${str(i, "case_id")}`, risk: "critical", clubWide: true,
+      shape: { case_id: uuid, data }, body: payload, preflight: caseOwn, map: answerOf("id", "case_id", "Fördervorgang") },
+    { op: "decisions", method: "GET", template: "/funding-cases/{case_id}/decisions", path: (i) => `/funding-cases/${str(i, "case_id")}/decisions`, risk: "read", clubWide: true,
+      shape: { case_id: uuid }, preflight: caseOwn, map: decisionsOf },
+    // data.idempotency_key is the decision's own key (B5): a repeat answers the first decision.
+    { op: "decision_create", method: "POST", template: "/funding-cases/{case_id}/decisions", path: (i) => `/funding-cases/${str(i, "case_id")}/decisions`, risk: "critical", clubWide: true,
+      shape: { case_id: uuid, data }, body: payload, check: decisionCheck, preflight: caseOwn, keepsKeyAfterSend: true, noRedirect: true,
+      map: answerOf("funding_case_id", "case_id", "Bescheid") },
+    // finanz-fluss v1.3 B6, B7: schedule of a loan and booking or assigning one instalment.
+    { op: "loan_schedule", method: "GET", template: "/loan-details/{detail_id}/schedule", path: (i) => `/loan-details/${str(i, "detail_id")}/schedule`, risk: "read", clubWide: true,
+      shape: { investment_plan_id: uuid, detail_id: uuid, ...asOfShape }, query: (i) => optional(i, ["as_of", "as_recorded"]), preflight: loanOfPlan,
+      map: answerOf("loan_detail_id", "detail_id", "Tilgungsplan"), onNotFound: notYet("Tilgungsplan") },
+    { op: "instalment_book", method: "POST", template: "/loan-details/{detail_id}/instalments/{no}/book", path: (i) => `/loan-details/${str(i, "detail_id")}/instalments/${int(i, "no")}/book`, risk: "critical", clubWide: true,
+      shape: { investment_plan_id: uuid, detail_id: uuid, no: z.number().int().min(1).max(1200), data }, body: payload, check: instalmentCheck, preflight: instalmentOwn,
+      reads: [ACCOUNTS, ENTRY], keepsKeyAfterSend: true, noRedirect: true, map: answerOf("loan_detail_id", "detail_id", "Rate") },
   ] },
   "cai.finance.35.investment_scenario": { source: "investment-scenario", ops: [
     { op: "list", method: "GET", template: "/investment-plans/{investment_plan_id}/scenarios", path: (i) => `/investment-plans/${str(i, "investment_plan_id")}/scenarios`, risk: "read", shape: { investment_plan_id: uuid }, preflight: investmentOwn },
@@ -1321,7 +1502,13 @@ for (const [id, spec] of Object.entries(ACTIONS)) {
       // Only a refusal of the service (4xx) or a client error before sending shows that
       // nothing was written; every other failure may follow a write (fifth reading 2).
       if (op.keepsKeyAfterSend) return sendKeepingKey(send, shape);
-      const value = await send();
+      let value: JsonValue;
+      try {
+        value = await send();
+      } catch (cause) {
+        if (op.onNotFound && isConnectorError(cause) && cause.code === "NOT_FOUND") return op.onNotFound(input);
+        throw cause;
+      }
       if (op.verify) await op.verify(value, input, context, client);
       return shape(value);
     });

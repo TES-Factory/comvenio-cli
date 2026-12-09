@@ -77,6 +77,10 @@ const EXPLICIT_CONFIRMATION = new Set<string>([
   // finanz-fluss v1.2: moving a project link or an entry stops after the preview (Gegenlesen 1b519f34, 1).
   "cai.finance.25.entry_correction:flow_link_set", "cai.finance.25.entry_correction:flow_link_remove",
   "cai.finance.25.entry_correction:entry_reassign",
+  // finanz-fluss v1.3: a funding case, a decision (it opens the repayment in the club plan) and an
+  // instalment booking stop after the preview; a person confirms them.
+  "cai.finance.34.investment_funding:funding_case_create", "cai.finance.34.investment_funding:funding_case_update",
+  "cai.finance.34.investment_funding:decision_create", "cai.finance.34.investment_funding:instalment_book",
 ]);
 // Areas that belong to the club as a whole: --department has no meaning there and is refused
 // instead of ignored (second reading 6086287a finding 6; finance-payment-notes-cli v1 § 1).
@@ -323,6 +327,8 @@ const READ_OPERATIONS = new Set([
   "report",
   // finanz-fluss v1.2: the flow of a project and the versions of link, take-over, classification
   "flow", "flow_versions",
+  // finanz-fluss v1.3: coverage, liquidity, instalments, schedule, funding case, decisions, versions
+  "coverage", "liquidity", "loan_instalments", "loan_schedule", "funding_case_show", "decisions", "project_versions",
 ]);
 
 // ── buchhaltung-16-03: der Prüfdurchlauf als Bericht ────────────────────
