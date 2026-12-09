@@ -161,6 +161,14 @@ export function registerActionCommands(cli: CAC): void {
       actionId: string | undefined,
       options: Options,
     ) => {
+      // --preview-id belongs to confirm. Ignored on a call it could mean the opposite: preview_revoke
+      // of a page skeleton without preview_id in --input revokes every preview of the event.
+      // Before every other branch: no upload and no sign-in with a refused option.
+      if (verb === "call" && options.previewId !== undefined) {
+        throw new Error(
+          "--preview-id ist nur für \"action confirm\" vorgesehen; bei \"action call\" gehört eine Vorschau-ID als \"preview_id\" in --input.",
+        );
+      }
       // --file is the upload source of the file actions (DataShare upload, club font), nothing else.
       if (options.file !== undefined && (verb !== "call" || !isFileUploadAction(actionId))) {
         throw new Error(
@@ -171,13 +179,6 @@ export function registerActionCommands(cli: CAC): void {
       if (verb === "call" && actionId !== undefined && isFileUploadAction(actionId) && options.file !== undefined) {
         await uploadFile(actionId, options);
         return;
-      }
-      // --preview-id belongs to confirm. Ignored on a call it could mean the opposite: preview_revoke
-      // of a page skeleton without preview_id in --input revokes every preview of the event.
-      if (verb === "call" && options.previewId !== undefined) {
-        throw new Error(
-          "--preview-id ist nur für \"action confirm\" vorgesehen; bei \"action call\" gehört eine Vorschau-ID als \"preview_id\" in --input.",
-        );
       }
       // A wrong input (not an object, a club_id) fails before the sign-in is even read (AK-3).
       const callInput = verb === "call" && actionId ? withFeedbackClient(actionId, parseInput(options)) : undefined;
