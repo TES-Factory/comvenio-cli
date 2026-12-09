@@ -12,6 +12,7 @@ import { BullMqJobQueue } from "./jobs/bullmq.ts";
 import { CLUB_FONT_UPLOAD_EXECUTOR } from "./jobs/club-font-upload-executor.ts";
 import { PROFILE_HEADER_UPLOAD_EXECUTOR } from "./jobs/profile-header-upload-executor.ts";
 import { FINANCE_RECEIPT_UPLOAD_EXECUTOR } from "./jobs/finance-receipt-upload-executor.ts";
+import { FEED_IMAGE_UPLOAD_EXECUTOR } from "./jobs/feed-image-upload-executor.ts";
 import { DATA_UPLOAD_EXECUTOR } from "./jobs/data-upload-executor.ts";
 import { JobExecutorRegistry } from "./jobs/executors.ts";
 import { FairUseService, bundledRateLimitConfig, fairUseConfigReadiness } from "./jobs/fair-use.ts";
@@ -78,7 +79,7 @@ export async function startJobFilePlatform(input: {
     const fileMetadata = new RedisFileMetadataStore(connections.producer);
     const objects = adapters.quarantine(input.config.quarantine);
     const scanner = adapters.scanner(input.config.clamd, objects);
-    const registry = new JobExecutorRegistry([DATA_UPLOAD_EXECUTOR, CLUB_FONT_UPLOAD_EXECUTOR, PROFILE_HEADER_UPLOAD_EXECUTOR, FINANCE_RECEIPT_UPLOAD_EXECUTOR]);
+    const registry = new JobExecutorRegistry([DATA_UPLOAD_EXECUTOR, CLUB_FONT_UPLOAD_EXECUTOR, PROFILE_HEADER_UPLOAD_EXECUTOR, FINANCE_RECEIPT_UPLOAD_EXECUTOR, FEED_IMAGE_UPLOAD_EXECUTOR]);
     const capabilities = new HttpCapabilityContextResolver({ api_base_url: input.api_base_url });
     const processor = new DomainJobProcessor({
       inputs,
