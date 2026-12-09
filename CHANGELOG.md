@@ -9,6 +9,11 @@ Die Einträge folgen
 
 ### Fixed
 
+- Öffentliche News (`cai.news.01.list`, `cai.news.02.show` im Modus
+  `public`, öffentliche Abteilungsnews) geben keinen Autorennamen mehr aus.
+  Bisher stand dort der volle Name der Person, die den Beitrag verfasst hat,
+  sobald die Antwort ihn enthielt. Das Feld `author_display_name` entfällt in
+  der Ausgabe; das Ausgabeschema lässt es nur noch übergangsweise zu.
 - `cai.homepage.02.apply` nimmt das Feld `slots` am Baustein `custom_html`
   an — die benannten Slots des neuen Gerüstformats. Bisher lehnte das
   Eingabeschema jede Seite im neuen Format ab, weil das Feld in der
