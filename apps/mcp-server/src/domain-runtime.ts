@@ -344,6 +344,8 @@ const STORED_RESULT: Readonly<Record<string, (result: JsonValue) => JsonValue>> 
       preview_id: answer.preview_id ?? null,
       expires_at: answer.expires_at ?? null,
       url: null,
+      // v4 § 5: the files the preview references are no secret; the link stays out.
+      ...(Array.isArray(answer.datei_verweise) ? { datei_verweise: answer.datei_verweise } : {}),
       hint: "Diese Vorschau wurde mit demselben Idempotenzschlüssel schon angelegt; ihr Link wird nur einmal ausgegeben. Mit preview_revoke und der preview_id widerrufen und eine neue Vorschau anlegen.",
     };
   },

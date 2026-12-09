@@ -1045,6 +1045,13 @@ export const EVENT_DATA_SOURCES = [
   // homepage-datenanker v1.3 § 1 (web-page register.json, club-service datenanker_register.json).
   "area", "area_zeiten", "area_programm", "area_partner", "news", "news_artikel", "festtage", "momente", "chronik",
 ] as const;
+/** v4 § 6 E8: the menu card slot of stage 3 (club-service internal_design SPEISEKARTE_KIND). */
+export const MENU_CARD_KIND = "event.speisekarte";
+// { title?, bereich_id? }: the area is bound on the page; a foreign or private one stays empty there.
+const menuCardConfig = z.object({
+  title: maxChars(80).optional(),
+  bereich_id: uuid.optional().describe("Öffentlicher Bereich des Events, dessen Karten der Slot zeigt; ohne ihn bleibt der Slot leer."),
+}).strict();
 const dataFilterValue = z.union([z.string().max(80), z.number().int(), z.boolean(), z.array(z.string().max(80)).max(50)]);
 const dataConfig = z.object({ source: z.enum(EVENT_DATA_SOURCES) }).catchall(dataFilterValue)
   .refine((value) => Object.keys(value).length <= 10, "Höchstens 10 Filter je Datenanker.");
@@ -1055,6 +1062,9 @@ const scaffoldSlot = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("image"), config: z.object({ file_id: uuid, alt: maxChars(300).optional(), credit: maxChars(120).optional() }).strict() }).strict(),
   ...EVENT_SECTION_KINDS.map((kind) => z.object({ kind: z.literal(kind), config: sectionConfig.nullable().optional() }).strict()),
   z.object({ kind: z.literal("data"), config: dataConfig }).strict(),
+  // v4 § 6 E8 (stage 3): the platform block of a menu card. A slot of its own, not the whole section
+  // event.speisekarten; the club-service takes it only once stage 3 is released (else slot_kind).
+  z.object({ kind: z.literal(MENU_CARD_KIND), config: menuCardConfig.nullable().optional() }).strict(),
 ] as unknown as [z.ZodObject<any>, z.ZodObject<any>, ...z.ZodObject<any>[]]);
 // The byte limit of all slots (64 KiB) is the service's to judge: it measures its own
 // serialization, which a client cannot repeat exactly (codex round finding 9); 413
@@ -1105,6 +1115,17 @@ const eventFont = z.object({
   // null is "no weight", as the service reads it.
   weight: z.number().int().min(100).max(900).multipleOf(100).nullable().optional(),
 }).strict().refine((font) => (font.source === "verein") === (font.font_id !== undefined), "font_id gehört genau zu source verein.");
+// v4 § 5 (stage 3), as homepage-geruest-modus v2 § 5: images of the club storage by name. Name,
+// count and uniqueness as the club-service checks them (asset_form); the file itself (own club,
+// public, ready, image) the content-service resolves when the skeleton is written.
+export const SCAFFOLD_MAX_ASSETS = 16;
+const scaffoldAsset = z.object({
+  name: z.string().regex(/^[a-z][a-z0-9-]{1,30}$/u, "Name eines Assets: a-z am Anfang, dann a-z, 0-9 und Bindestrich, 2 bis 31 Zeichen."),
+  file_id: uuid,
+}).strict();
+const scaffoldAssets = z.array(scaffoldAsset)
+  .max(SCAFFOLD_MAX_ASSETS, `Höchstens ${SCAFFOLD_MAX_ASSETS} Assets.`)
+  .refine((items) => unique(items, (item) => item.name), "Jeder Asset-Name darf nur einmal vorkommen.");
 const scaffoldContent = {
   html: maxBytes(64 * 1024, "HTML").refine((value) => value.trim() !== "", "Das Gerüst braucht HTML."),
   css: maxBytes(32 * 1024, "CSS").optional(),
@@ -1112,6 +1133,7 @@ const scaffoldContent = {
   header: scaffoldHeader.nullable().optional().describe("Eigener Kopf statt der Plattformleiste; null nimmt ihn weg."),
   fonts: z.object({ heading: eventFont.nullable().optional(), body: eventFont.nullable().optional() }).strict().nullable().optional().describe("Schriften nur dieser Seite; null nimmt die Vereinsschrift."),
   motion_css: maxBytes(8 * 1024, "Bewegungs-CSS").optional().describe("Dauerbewegung, nur mit eigenem Kopf und Bewegungsschalter; leer nimmt sie weg."),
+  assets: scaffoldAssets.nullable().optional().describe("Bilder der Vereinsablage mit Namen (höchstens 16) für <img data-datei>, SVG <image data-datei> und var(--cv-bild-<name>); null nimmt sie weg."),
 } as const;
 const scaffoldMode = z.enum(["studio", "scaffold"]);
 // event-seite-geruest v3 § 5: the skeleton of one phase; without it the general skeleton.
@@ -1141,6 +1163,10 @@ const scaffoldWarningOut = z.object({
   zeile: z.number().int().optional(), slot: z.string().max(80).optional(), text: z.string().max(500).optional(),
 });
 const eventFontOut = z.object({ family: z.string().refine((value) => codePoints(value) <= 80), source: z.string().max(20), font_id: z.string().max(80).optional(), weight: z.number().int().optional() });
+const assetOut = z.object({ name: z.string().max(40), file_id: z.string().max(80) });
+// event-service datei_verweise {wo, file_id, typ}: the place in the caller's own skeleton and the type.
+const FILE_REFERENCES_MAX = 400;
+const fileReferenceOut = z.object({ wo: z.string().max(120), file_id: z.string().max(80), typ: z.string().max(20) });
 const scaffoldReadOut = z.object({
   scaffold: z.object({
     event_id: uuid.nullable(), mode: scaffoldMode.nullable(), html: z.string(), css: z.string(),
@@ -1149,6 +1175,8 @@ const scaffoldReadOut = z.object({
     header: z.object({ html: z.string(), slots: z.array(scaffoldSlotOut).max(1_000) }).nullable().optional(),
     fonts: z.object({ heading: eventFontOut.optional(), body: eventFontOut.optional() }).nullable().optional(),
     motion_css: z.string().optional(),
+    // v4 § 5: the stored assets; a service before stage 3 sends none.
+    assets: z.array(assetOut).max(SCAFFOLD_MAX_ASSETS).nullable().optional(),
     rules_version: z.number().int().nullable(), updated_at: z.string().nullable(),
     // v3 § 2, § 5: the row's phase (null = general); only the general row names the stored phase
     // rows, the current phase and its next boundary. Optional: older results and services lack them.
@@ -1159,15 +1187,36 @@ const scaffoldReadOut = z.object({
   phase_until: z.string().max(40).nullable().optional(),
   warnings: z.array(scaffoldWarningOut).max(SCAFFOLD_MAX_WARNINGS),
   warnings_total: z.number().int().min(0).optional(),
+  // v4 § 5: the files a write references (only in the answer of set).
+  datei_verweise: z.array(fileReferenceOut).max(FILE_REFERENCES_MAX).optional(),
   etag: z.string().max(200).nullable(),
 });
 const scaffoldDeletedOut = z.object({ deleted: z.literal(true), mode: z.literal("studio"), previews_revoked: z.literal(true) });
 // v3 § 5: deleting one phase names it and says that the general page and the other previews stay.
 const scaffoldPhaseDeletedOut = z.object({ deleted: z.literal(true), phase: scaffoldPhase, previews_revoked: z.literal("phase"), hint: z.string() });
-const scaffoldPreviewOut = z.object({ preview_id: uuid.nullable(), expires_at: z.string().nullable(), url: z.string().max(2_048).nullable(), hint: z.string(), phase: scaffoldPhase.nullable().optional() });
+const scaffoldPreviewOut = z.object({ preview_id: uuid.nullable(), expires_at: z.string().nullable(), url: z.string().max(2_048).nullable(), hint: z.string(), phase: scaffoldPhase.nullable().optional(), datei_verweise: z.array(fileReferenceOut).max(FILE_REFERENCES_MAX).optional() });
+// v4 § 6 E8: the checked copy of a menu template (event-service MenuTemplateRead).
+const menuTemplateOut = z.object({
+  menu_template: z.object({
+    file_id: z.string().max(80), sha256: z.string().max(64), html: z.string(), css: z.string(),
+    slots: z.array(scaffoldSlotOut).max(1_000), rules_version: z.number().int().nullable(), updated_at: z.string().nullable(),
+  }),
+  warnings: z.array(scaffoldWarningOut).max(SCAFFOLD_MAX_WARNINGS),
+});
+const menuTemplateDeletedOut = z.object({ deleted: z.literal(true), menu_template: z.literal(true), hint: z.string() });
+// v4 § 5: the checked copy of a design theme (event-service event_design_themes.thema).
+const themeTakenOverOut = z.object({
+  thema: z.object({
+    file_id: z.string().max(80), sha256: z.string().max(64), uebernommen_at: z.string().max(40).nullable(),
+    // Colours as a list of name and value; fonts in the form of `fonts` of the skeleton (v2 § 2).
+    farben: z.array(z.object({ name: z.string().max(40), wert: z.string().max(80) })).max(32),
+    schriften: z.object({ heading: eventFontOut.optional(), body: eventFontOut.optional() }).nullable(), css: z.string(),
+  }),
+  hint: z.string(),
+});
 const scaffoldRevokedOut = z.object({ deleted: z.literal(true), id: uuid });
 const scaffoldAllRevokedOut = z.object({ deleted: z.literal(true), previews_revoked: z.literal(true) });
-const scaffoldOutput = z.union([confirmationPreviewOut, scaffoldReadOut, scaffoldDeletedOut, scaffoldPhaseDeletedOut, scaffoldPreviewOut, scaffoldRevokedOut, scaffoldAllRevokedOut]);
+const scaffoldOutput = z.union([confirmationPreviewOut, scaffoldReadOut, scaffoldDeletedOut, scaffoldPhaseDeletedOut, scaffoldPreviewOut, scaffoldRevokedOut, scaffoldAllRevokedOut, menuTemplateOut, menuTemplateDeletedOut, themeTakenOverOut, z.null()]);
 const ownGroupOutput = z.union([confirmationPreviewOut, ownGroupsOut]);
 const tableOutput = z.union([confirmationPreviewOut, suggestionOut, confirmOut, releaseOut]);
 
@@ -1508,6 +1557,12 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     branch("preview", { event_id: uuid, ...scaffoldContent, ttl_hours: z.number().int().min(1).max(24).optional(), phase: scaffoldPhaseIn }),
     // v2 § 11.5: without preview_id every preview of the event.
     branch("preview_revoke", { event_id: uuid, preview_id: uuid.optional().describe("Die eine Vorschau aus preview; ohne dieses Feld werden alle Vorschauen des Events widerrufen.") }),
+    // v4 § 6 E8, § 5 (stage 3): the menu template and the design theme, each a file of the club
+    // storage that the service reads, checks and keeps as a copy.
+    branch("menu_template_show", { event_id: uuid }),
+    branch("menu_template_set", { event_id: uuid, file_id: uuid.describe("Kartenvorlage der Vereinsablage (application/vnd.comvenio.kartenvorlage+json, öffentlich).") }, true),
+    branch("menu_template_delete", { event_id: uuid }, true),
+    branch("theme_take_over", { event_id: uuid, file_id: uuid.describe("Design-Thema der Vereinsablage (application/vnd.comvenio.thema+json, öffentlich).") }, true),
   ]).superRefine((value, ctx) => {
     if (value.operation === "set" || value.operation === "preview") {
       // v4 § 7: refused here only what the service refuses in every stage (scaffold-count.ts).

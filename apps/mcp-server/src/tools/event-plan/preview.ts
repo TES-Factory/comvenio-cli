@@ -368,6 +368,25 @@ function greetingRights(input: JsonObject): JsonValue[] {
 const PHASE_WORDS: Readonly<Record<string, string>> = { PRE_EVENT: "vor dem Fest", LIVE: "an den Festtagen", POST_EVENT: "nach dem Fest" };
 
 function scaffoldPreview(operation: string, input: JsonObject): { effects: JsonValue[]; safe_summary: string } {
+  // v4 § 6 E8, § 5 (stage 3): the menu template and the design theme of the club storage.
+  if (operation === "menu_template_set") {
+    return {
+      effects: [{ type: "menu_template", file_id: typeof input.file_id === "string" ? input.file_id : null }],
+      safe_summary: "Die Kartenvorlage aus der Vereinsablage wird geprüft und als Kopie für alle Speisekarten-Slots dieses Events übernommen; eine bisherige Kopie wird ersetzt. Preise, Allergene, Zusatzstoffe und Kartenhinweis setzt Comvenio aus den Daten der Karten ein. Ändert sich die Datei später, gilt die Kopie weiter, bis du sie erneut übernimmst.",
+    };
+  }
+  if (operation === "menu_template_delete") {
+    return {
+      effects: [{ type: "menu_template", removed: true }],
+      safe_summary: "Die Kartenvorlage des Events wird entfernt: Die Speisekarten-Slots zeigen wieder das Plattform-Aussehen. Die Datei bleibt in der Vereinsablage.",
+    };
+  }
+  if (operation === "theme_take_over") {
+    return {
+      effects: [{ type: "design_theme", file_id: typeof input.file_id === "string" ? input.file_id : null }],
+      safe_summary: "Das Design-Thema aus der Vereinsablage (Farben, Schriften, Event-CSS) wird geprüft und als Kopie für die öffentliche Eventseite übernommen; eine bisherige Kopie wird ersetzt. Ändert sich die Datei später, gilt die Kopie weiter, bis du das Thema erneut übernimmst.",
+    };
+  }
   const slots = Array.isArray(input.slots) ? input.slots.length : Object.keys(record(input.slots ?? null)).length;
   // event-seite-geruest v3 § 5: a write on one phase names it; the general page stays.
   const phase = typeof input.phase === "string" && PHASE_WORDS[input.phase] ? input.phase : null;

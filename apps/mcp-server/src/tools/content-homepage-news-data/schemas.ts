@@ -1,3 +1,4 @@
+import { TYPED_UPLOAD_KINDS, TYPED_UPLOADS } from "@comvenio/connector-contracts";
 import { z } from "zod";
 
 import { K12_HOMEPAGE_REGISTRY, K12_SCHEMA_DOMAINS } from "./schema-registry.ts";
@@ -209,7 +210,13 @@ export const K12_ACTION_SCHEMAS: Readonly<Record<K12ActionId, K12ActionSchemaCon
   "cai.data.03.update": contract(single({ file_id: uuid, changes: fileChange })),
   "cai.data.04.url": contract(single({ file_id: uuid })),
   "cai.data.05.download": contract(single({ file_id: uuid, preferred_name: safeString.max(255).optional() })),
-  "cai.data.06.upload": contract(single({ ...fileReference, context_type: contextType, context_id: uuid.optional(), sub_context_id: uuid.optional(), context_label: z.string().max(500).optional(), visibility: z.enum(["private", "public"]).default("private") })),
+  "cai.data.06.upload": contract(single({ ...fileReference, context_type: contextType, context_id: uuid.optional(), sub_context_id: uuid.optional(), context_label: z.string().max(500).optional(), visibility: z.enum(["private", "public"]).default("private"), typ: z.enum(TYPED_UPLOAD_KINDS).optional().describe("Typisierte Datei der Vereinsablage (event-seite-geruest v4 § 5): thema und kartenvorlage aus einer JSON-Datei, untertitel aus einer .vtt-Datei.") }).superRefine((value, ctx) => {
+    // v4 § 5: the connector file is the plain carrier; the club storage gets the typed type.
+    if (value.typ === undefined) return;
+    const rule = TYPED_UPLOADS[value.typ];
+    if (value.content_type !== rule.carrier) ctx.addIssue({ code: "custom", path: ["content_type"], message: `${value.typ} braucht eine Datei vom Typ ${rule.carrier}.` });
+    if (value.expected_size > rule.max_bytes) ctx.addIssue({ code: "custom", path: ["expected_size"], message: `${value.typ}: höchstens ${rule.max_bytes / 1024} KiB.` });
+  })),
   "cai.data.07.delete": contract(union([grouped("soft_delete", { file_id: uuid }), grouped("hard_delete", { file_id: uuid })])),
   "cai.data.08.restore": contract(single({ file_id: uuid })),
   "cai.data.09.move": contract(single({ file_id: uuid, target_folder_id: uuid.nullable() })),

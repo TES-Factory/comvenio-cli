@@ -24,6 +24,10 @@ export interface ClubFontJobResult {
   family: string;
   format: "woff2" | "ttf";
   size_bytes: number;
+  /** event-seite-geruest v4 § 5, E10: the uploaded file and its cut, when it joined the family font_id. */
+  file_id?: UUID;
+  weight?: number;
+  style?: "normal" | "italic";
 }
 
 /** Header image of the own public profile the job uploaded (task a9cc471d). */

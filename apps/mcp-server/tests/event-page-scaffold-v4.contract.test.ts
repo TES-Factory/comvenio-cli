@@ -1,6 +1,6 @@
 // Contract event-seite-geruest v4 stage 2 (party comvenio-cli): § 7 count rule, § 12 step 4
 // ("Alte CLI") and the refusals of § 1.2 and § 7.
-// - set and preview send rules_version with the v4 stage this CLI knows (2); the rules_version of
+// - set and preview send rules_version with the v4 stage this CLI knows (3 since stage 3); the rules_version of
 //   an answer (the club-service's rule number per stored row) never goes back.
 // - The CLI's own check of the slot limits follows § 7 and passes the shared boundary cases
 //   (tests/fixtures/zaehlregel_faelle.json, the same file as in the event-service). The CLI does
@@ -68,19 +68,20 @@ describe("rules_version (v4 § 12 \"Alte CLI\")", () => {
       { operation: "set", event_id: event, mode: "scaffold", html: HTML, slots: SLOTS, expected_etag: `${row}:4` },
       { ...ownEvent, [`PUT ${SCAFFOLD}`]: stored },
     );
-    expect(requests.at(-1).body).toEqual({ mode: "scaffold", html: HTML, css: "", slots: SLOTS, rules_version: 2 });
+    expect(requests.at(-1).body).toEqual({ mode: "scaffold", html: HTML, css: "", slots: SLOTS, rules_version: 3 });
   });
   test("preview sends it too", async () => {
     const { requests } = await run(
       { operation: "preview", event_id: event, html: HTML, slots: SLOTS },
       { ...ownEvent, [`POST ${SCAFFOLD}/preview`]: { preview_id: previewId, expires_at: null, url: null } },
     );
-    expect(requests.at(-1).body).toMatchObject({ html: HTML, rules_version: 2 });
+    expect(requests.at(-1).body).toMatchObject({ html: HTML, rules_version: 3 });
   });
   test("the constant is the stage of § 12, an integer the service takes (0 to 5)", () => {
-    expect(count?.SCAFFOLD_WRITER_STAGE).toBe(2);
+    // Stage 3 since event-seite-geruest v4 stage 3 (assets, data-datei, event.speisekarte).
+    expect(count?.SCAFFOLD_WRITER_STAGE).toBe(3);
   });
-  test("the rules_version of an answer never goes back: the input refuses it, the body keeps 2", async () => {
+  test("the rules_version of an answer never goes back: the input refuses it, the body keeps the CLI's own stage", async () => {
     const shown = await run({ operation: "show", event_id: event }, { ...ownEvent, [`GET ${SCAFFOLD}`]: { ...stored, rules_version: 5 } });
     expect(shown.result.scaffold.rules_version).toBe(5);
     const base = { operation: "set", event_id: event, mode: "scaffold", html: HTML, slots: SLOTS, expected_etag: `${row}:4` };
@@ -88,7 +89,7 @@ describe("rules_version (v4 § 12 \"Alte CLI\")", () => {
     expect(parse({ operation: "preview", event_id: event, html: HTML, rules_version: 0 }).success).toBe(false);
     // show's slots taken back unchanged still send the CLI's own stage.
     const again = await run({ ...base, slots: shown.result.scaffold.slots }, { ...ownEvent, [`PUT ${SCAFFOLD}`]: stored });
-    expect(again.requests.at(-1).body.rules_version).toBe(2);
+    expect(again.requests.at(-1).body.rules_version).toBe(3);
   });
   test("mode, delete and preview_revoke send no rules_version (their bodies do not take it)", async () => {
     const mode = await run({ operation: "mode", event_id: event, mode: "studio", expected_etag: `${row}:4` }, { ...ownEvent, [`PATCH ${SCAFFOLD}/mode`]: stored });
