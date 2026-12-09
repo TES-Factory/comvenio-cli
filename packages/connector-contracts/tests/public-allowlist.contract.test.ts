@@ -340,9 +340,8 @@ describe("public lazy-auth allowlist", () => {
       sanitized_html: null,
       hero_url: null,
       published_at: "2026-07-21T10:00:00.000Z",
-      author_display_name: "Öffentliches Redaktionsteam",
     }]);
-    expect(JSON.stringify(list)).not.toMatch(/script|created_by|internal_notes|DARF-NICHT/iu);
+    expect(JSON.stringify(list)).not.toMatch(/script|created_by|internal_notes|DARF-NICHT|Redaktionsteam|author/iu);
 
     expect(() => redactor.redact({
       alias: "public_news_detail",
@@ -408,5 +407,43 @@ describe("public lazy-auth allowlist", () => {
       to: "2026-07-28T00:00:00.000Z",
       limit: 101,
     }).success).toBe(false);
+  });
+
+  test("user-name-exposure v1 §5: public news never carries an author name or user id", () => {
+    const redactor = new PublicResponseRedactor();
+    // Backend public form (content-service PublicNewsRead): no created_by, updated_by, author_name.
+    const publicForm = {
+      id: newsId,
+      club_id: clubId,
+      title: "Sommerfest",
+      teaser: "Wir feiern gemeinsam.",
+      content: "<p>Text</p>",
+      visibility_scope: "public",
+      is_draft: false,
+      published_at: "2026-07-21T10:00:00.000Z",
+      category: null,
+    };
+    // Member form of a mixed route: the backend still sends the author to a member.
+    const memberForm = {
+      ...publicForm,
+      created_by: "77777777-7777-4777-8777-777777777777",
+      updated_by: "77777777-7777-4777-8777-777777777777",
+      author_name: "Erika Mustermann",
+    };
+    for (const response of [publicForm, memberForm]) {
+      const list = redactor.redact({ alias: "public_news", response: [response], request_id: requestId, expected_club_id: clubId });
+      const departmentList = redactor.redact({ alias: "public_department_news", response: [response], request_id: requestId, expected_club_id: clubId });
+      const detail = redactor.redact({ alias: "public_news_detail", response, request_id: requestId, expected_club_id: clubId });
+      for (const output of [list, departmentList, [detail]] as JsonValue[][]) {
+        expect(output).toHaveLength(1);
+        expect(Object.keys(output[0] as Record<string, JsonValue>)).not.toContain("author_display_name");
+        expect(JSON.stringify(output)).not.toMatch(/Mustermann|77777777|created_by|updated_by|author/iu);
+      }
+    }
+    for (const alias of ["public_news", "public_news_detail", "public_department_news"] as const) {
+      const contract = PUBLIC_READ_CONTRACTS[alias];
+      expect(contract).toBeDefined();
+      expect(JSON.stringify(contract)).not.toContain("author_display_name");
+    }
   });
 });

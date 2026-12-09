@@ -49,7 +49,6 @@ describe("production public widget tool results", () => {
       sanitized_html: null,
       hero_url: null,
       published_at: "2026-07-18T10:00:00+02:00",
-      author_display_name: null,
     }]);
 
     expect(model).toMatchObject({
@@ -70,7 +69,6 @@ describe("production public widget tool results", () => {
       sanitized_html: null,
       hero_url: null,
       published_at: "2026-07-18T10:00:00+02:00",
-      author_display_name: null,
     })).toBeNull();
   });
 });

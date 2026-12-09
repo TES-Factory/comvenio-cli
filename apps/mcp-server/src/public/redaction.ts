@@ -64,7 +64,7 @@ function newsRecord(value: unknown, expectedClubId?: UUID): JsonValue | null {
     sanitized_html: null,
     hero_url: null,
     published_at: string(raw.published_at) ?? "",
-    author_display_name: nullableString(raw.author_display_name ?? raw.author_name),
+    // No author: a person's name or user id never leaves a public read (user-name-exposure v1 §5).
   };
 }
 
