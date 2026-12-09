@@ -53,6 +53,9 @@ export function registerWhoamiCommand(cli: CAC): void {
         machineGrant: state.machineGrant === true,
         environment: state.environment,
         gatewayBaseUrl: state.gatewayBaseUrl,
+        // The connector the calls really go to: a script binds its writes to it, not to the
+        // name of the environment alone (finance-flow-z42, Gegenlesen 704caf8d..51b24773, 4).
+        connectorUrl: state.oauth.resource,
         stateFile: state.machineGrant ? null : STATE_FILE,
       };
 

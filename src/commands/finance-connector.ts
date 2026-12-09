@@ -100,10 +100,24 @@ export function assertKeyOptionTaken(action: string, opts: Pick<FinanceCommandOp
   }
 }
 
-/** --department for a club-wide area: refused, before the sign-in or the key store is touched. */
-export function assertClubWideOptions(area: string | undefined, opts: Pick<FinanceCommandOpts, "department">): void {
-  if (opts.department !== undefined && area !== undefined && CLUB_WIDE_AREAS.has(area)) {
+// Operations of mixed areas that belong to the club as a whole: finanz-fluss v1.3 B10 (every
+// operation of stage Z4.2). The hub sends no department for them, so --department would silently
+// read the whole club (Gegenlesen 704caf8d..51b24773, 10).
+export const CLUB_WIDE_OPERATIONS = new Set<string>([
+  "investment-plan:coverage", "investment-plan:liquidity", "investment-plan:loan_instalments", "investment-plan:project_versions",
+  "investment-item:final_cost",
+  "investment-funding:funding_case_create", "investment-funding:funding_case_show", "investment-funding:funding_case_update",
+  "investment-funding:decisions", "investment-funding:decision_create", "investment-funding:loan_schedule", "investment-funding:instalment_book",
+]);
+
+/** --department for a club-wide area or operation: refused, before the sign-in or the key store is touched. */
+export function assertClubWideOptions(area: string | undefined, opts: Pick<FinanceCommandOpts, "department">, operation?: string): void {
+  if (opts.department === undefined || area === undefined) return;
+  if (CLUB_WIDE_AREAS.has(area)) {
     throw new Error(`finance run ${area} gilt für den ganzen Verein — --department ist hier nicht zulässig.`);
+  }
+  if (operation !== undefined && CLUB_WIDE_OPERATIONS.has(`${area}:${operation}`)) {
+    throw new Error(`finance run ${area} ${operation} gilt für den ganzen Verein — --department ist hier nicht zulässig.`);
   }
 }
 
@@ -610,7 +624,7 @@ export async function runHub(client: CliConnectorClient, area: string | undefine
   const parsed = readInputObject(opts.input);
   if (parsed) input = { ...input, ...(parsed as JsonObject) };
   if ("club_id" in input) throw new Error("Der Verein kommt aus der OAuth-Anmeldung; club_id gehört nicht in die Eingabe.");
-  assertClubWideOptions(area, opts);
+  assertClubWideOptions(area, opts, operation);
   const write = !READ_OPERATIONS.has(operation);
   if (write && EXPLICIT_CONFIRMATION.has(`${actionId}:${operation}`)) {
     const result = await callFinance(client, actionId, { ...input, operation }, { write, confirm: false, key: opts.idempotencyKey });
