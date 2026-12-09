@@ -450,6 +450,110 @@ async function unplannedPosition(client: ComvenioApiClient, context: RequestCont
 
 export const PERIOD_WINDOW_OPS = new Set(["tree", "frame_set", "frame_versions", "statement", "window_position_create"]);
 
+// finanz-fluss v1.3 (Gegenlesen 704caf8d..51b24773, 9): what a person confirms for a funding case,
+// a decision or an instalment — read before the click where it can be read. No free text of the
+// input reaches the dialog; only whether one is there, with the request of B10.
+const FUNDING_ACTION = "cai.finance.34.investment_funding";
+export const PRIVATE_NAMES_HINT = "Bitte keine Namen privater Personen in Zweck, Auflagen, Gegenpartei oder Begründung eintragen.";
+const APPLICATION_NOTE = "Anrechnung zuerst auf die Rückforderung, dann auf die Zinsen ist nur eine Anzeigeregel; maßgeblich sind Bescheid oder Vereinbarung.";
+const day = (value: JsonValue | undefined): string | null => (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/u.test(value) ? value : null);
+const cents = (value: JsonValue | undefined): number | null => (typeof value === "number" && Number.isInteger(value) ? value : null);
+const euroText = (value: number | null) => (value === null ? "—" : `${(value / 100).toFixed(2).replace(".", ",")} €`);
+async function clubPlanOn(client: ComvenioApiClient, context: RequestContext, onDay: string | null): Promise<JsonObject | null> {
+  try {
+    if (!context.club_id || onDay === null) return null;
+    const rows = await request(client, context, "GET", `/clubs/${context.club_id}/finance-plans`);
+    return (Array.isArray(rows) ? rows.map(record) : []).find((plan) => !plan.department_id && typeof plan.period_start === "string" && typeof plan.period_end === "string"
+      && plan.period_start <= onDay && plan.period_end >= onDay) ?? null;
+  } catch {
+    return null;
+  }
+}
+async function scheduleRow(client: ComvenioApiClient, context: RequestContext, detailId: string, no: number): Promise<JsonObject | null> {
+  try {
+    const schedule = record(await request(client, context, "GET", `/loan-details/${detailId}/schedule`));
+    if (schedule.loan_detail_id !== detailId) return null;
+    return (Array.isArray(schedule.rows) ? schedule.rows.map(record) : []).find((row) => row.no === no) ?? null;
+  } catch {
+    return null;
+  }
+}
+function textsPresent(body: JsonObject, keys: string[]): string[] {
+  return keys.filter((key) => typeof body[key] === "string" && (body[key] as string).trim() !== "");
+}
+async function fundingPreview(operation: string, data: JsonObject, context: RequestContext, client?: ComvenioApiClient): Promise<{ effect: JsonValue; safe_summary: string } | null> {
+  const body = record(data.data ?? null);
+  if (operation === "instalment_book") {
+    const detailId = typeof data.detail_id === "string" ? data.detail_id : null;
+    const no = cents(data.no);
+    const assign = body.existing_entry_ids !== undefined && body.existing_entry_ids !== null;
+    const row = client && detailId && no !== null ? await scheduleRow(client, context, detailId, no) : null;
+    const bookingDay = day(body.booking_date);
+    const plan = client && !assign ? await clubPlanOn(client, context, bookingDay) : null;
+    const interest = cents(body.interest_cents) ?? (assign ? null : 0);
+    const principal = cents(body.principal_cents) ?? (assign ? null : 0);
+    const differs = row === null || assign ? null : interest !== cents(row.interest_cents) || principal !== cents(row.principal_cents);
+    const effect = {
+      type: "loan_instalment_booking", mode: assign ? "ASSIGN" : "BOOK", detail_id: detailId, no, schedule_read: row !== null,
+      due_date: day(row?.due_date), schedule_interest_cents: cents(row?.interest_cents), schedule_principal_cents: cents(row?.principal_cents),
+      interest_cents: interest, principal_cents: principal, differs_from_schedule: differs,
+      booking_date: bookingDay, payment_date: day(body.payment_date), confirm_payment_date: body.confirm_payment_date === true,
+      finance_plan_id: typeof plan?.id === "string" ? plan.id : null, finance_plan_year: cents(plan?.year),
+      existing_entries: assign && Array.isArray(body.existing_entry_ids) ? body.existing_entry_ids.length : 0,
+    };
+    const planText = assign ? "" : plan ? `, Haushalt ${String(plan.year ?? plan.id)}` : ", Haushalt nicht gelesen";
+    const safe_summary = assign
+      ? `Rate ${no ?? "—"} des Darlehens${row ? ` (fällig ${String(row.due_date)}, Zins ${euroText(cents(row.interest_cents))}, Tilgung ${euroText(cents(row.principal_cents))})` : " (Tilgungsplan nicht gelesen)"} wird ${effect.existing_entries} vorhandenen Buchung(en) zugeordnet; Zahlungstag ${effect.payment_date ?? "—"}.`
+      : `Rate ${no ?? "—"} des Darlehens${row ? ` (fällig ${String(row.due_date)})` : " (Tilgungsplan nicht gelesen)"} buchen: Zins ${euroText(interest)}, Tilgung ${euroText(principal)}, Buchungstag ${bookingDay ?? "—"}, Zahlungstag ${effect.payment_date ?? "—"}${planText}.`
+        + (differs ? ` Weicht vom Tilgungsplan ab (Plan: Zins ${euroText(cents(row!.interest_cents))}, Tilgung ${euroText(cents(row!.principal_cents))}).` : "");
+    return { effect, safe_summary };
+  }
+  if (operation === "decision_create") {
+    const repayment = cents(body.repayment_cents) ?? 0;
+    const interest = cents(body.repayment_interest_cents) ?? 0;
+    const correction = typeof body.corrects_decision_id === "string";
+    const opensItem = repayment > 0 && !correction;
+    const effectiveDay = day(body.effective_from) ?? day(body.decided_on);
+    const plan = client && opensItem ? await clubPlanOn(client, context, effectiveDay) : null;
+    const duplicate = body.confirm_duplicate === true;
+    const reasons = textsPresent(body, ["reason"]);
+    const effect = {
+      type: "funding_decision", case_id: typeof data.case_id === "string" ? data.case_id : null, kind: typeof body.kind === "string" ? body.kind : null,
+      decided_on: day(body.decided_on), notified_on: day(body.notified_on), effective_from: day(body.effective_from),
+      valid_claim_cents: cents(body.valid_claim_cents), repayment_cents: cents(body.repayment_cents), repayment_due: day(body.repayment_due),
+      repayment_interest_cents: cents(body.repayment_interest_cents), corrects_decision_id: correction ? body.corrects_decision_id as string : null,
+      opens_open_item: opensItem, open_item_plan_id: typeof plan?.id === "string" ? plan.id : null, open_item_plan_year: cents(plan?.year),
+      expected_open_item_plan_id: typeof body.expected_open_item_plan_id === "string" ? body.expected_open_item_plan_id : null,
+      confirm_duplicate: duplicate, interest_open_item_manual: interest > 0, reason_present: reasons.length > 0,
+      ...(interest > 0 ? { repayment_application_note: APPLICATION_NOTE } : {}),
+    };
+    const itemText = opensItem
+      ? ` Er legt die Rückforderung ${euroText(repayment)} als offenen Posten an${plan ? ` im Haushalt ${String(plan.year ?? plan.id)}` : effectiveDay ? ` im Vereinshaushalt, der den ${effectiveDay} umfasst (nicht gelesen)` : ""}${effect.expected_open_item_plan_id ? ", nur wenn es der erwartete Haushalt ist" : ""}.`
+      : correction && repayment > 0 ? " Eine Berichtigung ändert keinen offenen Posten." : "";
+    const safe_summary = `Bescheid ${effect.kind ?? "—"} vom ${effect.decided_on ?? "—"} erfassen: Anspruch ${euroText(effect.valid_claim_cents)}, Rückforderung ${euroText(repayment)}${interest > 0 ? `, Zinsen ${euroText(interest)} (ohne offenen Posten)` : ""}.${itemText}`
+      + (duplicate ? " Doppelerfassung bewusst bestätigt (confirm_duplicate): Der Bescheid wird auch neben einem gleichen Eintrag angelegt." : "")
+      + (interest > 0 ? ` ${APPLICATION_NOTE}` : "") + (reasons.length ? ` ${PRIVATE_NAMES_HINT}` : "");
+    return { effect, safe_summary };
+  }
+  if (operation === "funding_case_create" || operation === "funding_case_update") {
+    const instalments = Array.isArray(body.instalments) ? body.instalments.map(record) : null;
+    const texts = textsPresent(body, ["purpose", "conditions", "counterparty"]);
+    const conditions = record(body.conditions_check ?? null).state;
+    const effect = {
+      type: "funding_case_change", creates: operation === "funding_case_create",
+      case_id: typeof data.case_id === "string" ? data.case_id : null, source_id: typeof data.source_id === "string" ? data.source_id : null,
+      basis: typeof body.basis === "string" ? body.basis : null, conditions_state: typeof conditions === "string" ? conditions : null,
+      instalments: instalments === null ? null : instalments.length, instalments_cents: instalments === null ? null : instalments.reduce((total, row) => total + (cents(row.amount_cents) ?? 0), 0),
+      fields: Object.keys(body).sort(), texts_present: texts,
+    };
+    const safe_summary = `${effect.creates ? "Fördervorgang anlegen" : "Fördervorgang ändern"}: ${effect.fields.length ? `Felder ${effect.fields.join(", ")}` : "keine Felder"}`
+      + (effect.basis ? `, Grundlage ${effect.basis}` : "") + (effect.conditions_state ? `, Bedingungen ${effect.conditions_state}` : "")
+      + (instalments ? `, ${instalments.length} Raten über ${euroText(effect.instalments_cents)}` : "") + `. ${PRIVATE_NAMES_HINT}`;
+    return { effect, safe_summary };
+  }
+  return null;
+}
+
 export async function buildK14Preview(definition: K14ActionDefinition, operation: K14OperationDefinition, input: JsonValue, context: RequestContext, client?: ComvenioApiClient): Promise<K14PreviewContent> {
   const data = record(input);
   if (definition.action_id === "cai.finance.39.budget_period") await periodDefaults(data, context, client, PERIOD_WINDOW_OPS.has(operation.operation));
@@ -665,7 +769,12 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
     const changes = record(data.changes ?? null);
     effects.push({ type: "booking_correction", entry_id: data.entry_id ?? null, fields: Object.keys(changes).filter((key) => key !== "reason").sort(), reason: changes.reason ?? null });
   }
+  let funding: Pick<K14PreviewContent, "safe_summary"> = {};
+  if (definition.action_id === FUNDING_ACTION) {
+    const shown = await fundingPreview(operation.operation, data, context, client);
+    if (shown) { effects.push(shown.effect); funding = { safe_summary: shown.safe_summary }; }
+  }
   if (definition.action_id === "cai.finance.19.entry_delete") effects.push({ type: "booking_removal", entry_id: data.entry_id ?? null, changes_actual_totals: true });
   if (definition.action_id === "cai.finance.20.entry_approve") effects.push({ type: "booking_approval", entry_id: data.entry_id ?? null, marks_entry_as_verified: true });
-  return { subject: identifier(data), summary: `${definition.source_action}: ${operation.operation}`, effects, ...taxRecalculation, ...deviceRevocation, ...shortfallResolution, ...paymentNotes };
+  return { subject: identifier(data), summary: `${definition.source_action}: ${operation.operation}`, effects, ...taxRecalculation, ...deviceRevocation, ...shortfallResolution, ...paymentNotes, ...funding };
 }

@@ -330,11 +330,33 @@ function withoutPersons(value: JsonValue): JsonValue {
   if (value === null || typeof value !== "object") return value;
   return Object.fromEntries(Object.entries(value).filter(([key]) => key !== "checked_by" && key !== "by").map(([key, entry]) => [key, withoutPersons(entry)])) as JsonValue;
 }
+// B10 with Art. 5 (1) c GDPR (Gegenlesen 704caf8d..51b24773, 11): a figure needs no title of a
+// source or item (a title can name a donor or lender), no free text about the capital and no
+// label built from a title. They leave only with include_texts: true; the ids stay.
+const textsWanted = (input: JsonObject) => input.include_texts === true;
+const includeTexts = { include_texts: z.boolean().optional() } as const;
+function withoutTitle(row: JsonValue): JsonValue {
+  const { title: _title, ...rest } = objectOf(row);
+  return rest;
+}
+// B3 with § 367 (1) BGB (Gegenlesen 704caf8d..51b24773, 18): crediting a repayment first to the
+// claim and then to its interest is how the service displays it, not what a payment discharges.
+export const REPAYMENT_APPLICATION_NOTE = "Anzeigeregel: Zahlungen werden hier zuerst auf die Rückforderung und danach auf die Zinsen angerechnet. Das ist nicht verbindlich — welche Forderung eine Zahlung tilgt, richtet sich nach Bescheid oder Vereinbarung.";
+function withApplicationNote(row: JsonValue): JsonValue {
+  const value = objectOf(row);
+  return typeof value.repayment_interest_cents === "number" && value.repayment_interest_cents > 0 ? { ...value, repayment_application_note: REPAYMENT_APPLICATION_NOTE } : row;
+}
+// The answer of a project read belongs to the project asked for (Gegenlesen 704caf8d..51b24773, 8).
+function ofProject(value: JsonValue, input: JsonObject, context: RequestContext, was: string): JsonObject {
+  const answer = objectOf(value);
+  if (answer.investment_plan_id !== str(input, "investment_plan_id")) foreignAnswer(context, was);
+  return answer;
+}
 // B2: a traffic light leaves the connector only from the new coverage, only from `secured`, and
 // only together with status_caveats. computed_status never leaves; `expected` is a figure only.
 // Without the confirmed capital (CAPITAL_UNCONFIRMED) there is no light at all (B9).
-export function coverageView(value: JsonValue): JsonValue {
-  const answer = objectOf(value);
+export function coverageView(value: JsonValue, input: JsonObject, context: RequestContext): JsonValue {
+  const answer = ofProject(value, input, context, "Deckung");
   const caveats = Array.isArray(answer.status_caveats) ? answer.status_caveats : null;
   const unconfirmed = caveats === null || caveats.includes("CAPITAL_UNCONFIRMED");
   const side = (key: "expected" | "secured"): JsonValue | undefined => {
@@ -342,14 +364,44 @@ export function coverageView(value: JsonValue): JsonValue {
     const { computed_status: _computed, status, ...rest } = objectOf(answer[key]);
     return key === "expected" ? rest : { ...rest, status: unconfirmed || status === undefined ? null : status };
   };
-  return { ...answer, expected: side("expected") ?? null, secured: side("secured") ?? null, status_caveats: caveats ?? [], coverage_basis: "DECISIONS" };
+  const texts = textsWanted(input);
+  const rows = (key: "items" | "sources"): JsonValue | undefined => (Array.isArray(answer[key])
+    ? (answer[key] as JsonValue[]).map((row) => withApplicationNote(texts ? row : withoutTitle(row)))
+    : answer[key]);
+  const capital = answer.equity_capital === undefined || answer.equity_capital === null || texts ? answer.equity_capital : (() => {
+    const { origin: _origin, binding: _binding, ...rest } = objectOf(answer.equity_capital);
+    return rest;
+  })();
+  return {
+    ...answer, ...(answer.items !== undefined ? { items: rows("items")! } : {}), ...(answer.sources !== undefined ? { sources: rows("sources")! } : {}),
+    ...(capital !== undefined ? { equity_capital: capital } : {}),
+    expected: side("expected") ?? null, secured: side("secured") ?? null, status_caveats: caveats ?? [], coverage_basis: "DECISIONS",
+    ...(texts ? {} : { texts_omitted: true }),
+  };
+}
+// The labels of these kinds are fixed words of the service; every other label is the title of an
+// item or a source.
+const FIXED_LABEL_KINDS = new Set(["BOOKED_UNPAID", "LOAN_INSTALMENT", "LOAN_INSTALMENTS_DUE"]);
+function flowsWithoutTitles(flows: JsonValue | undefined): JsonValue | undefined {
+  if (!Array.isArray(flows)) return flows;
+  return flows.map((flow) => {
+    const row = objectOf(flow);
+    if (typeof row.kind === "string" && FIXED_LABEL_KINDS.has(row.kind)) return row;
+    const { label: _label, ...rest } = row;
+    return rest;
+  });
 }
 // Liquidity: `reach` is a light of its own — only with its caveats.
-export function liquidityView(value: JsonValue): JsonValue {
-  const answer = objectOf(value);
-  if (Array.isArray(answer.status_caveats)) return answer;
+export function liquidityView(value: JsonValue, input: JsonObject, context: RequestContext): JsonValue {
+  const answer = ofProject(value, input, context, "Liquidität");
+  const texts = textsWanted(input);
+  const shown: JsonObject = texts ? answer : {
+    ...answer, ...(answer.open_flows !== undefined ? { open_flows: flowsWithoutTitles(answer.open_flows)! } : {}),
+    ...(answer.undated !== undefined ? { undated: flowsWithoutTitles(answer.undated)! } : {}), texts_omitted: true,
+  };
+  if (Array.isArray(answer.status_caveats)) return shown;
   const side = (key: "expected" | "secured"): JsonValue => (answer[key] === undefined || answer[key] === null ? null : { ...objectOf(answer[key]), reach: null });
-  return { ...answer, expected: side("expected"), secured: side("secured"), status_caveats: [] };
+  return { ...shown, expected: side("expected"), secured: side("secured"), status_caveats: [] };
 }
 // An old service has none of the new routes (404 after the plan was found): the CLI shows the
 // stand of Z4.1 instead of an error (v1.3 § 3, B2 Mischversionen).
@@ -367,9 +419,17 @@ const answerOf = (key: string, inputKey: string, was: string) => (value: JsonVal
   if (objectOf(value)[key] !== str(input, inputKey)) foreignAnswer(context, was);
   return withoutPersons(value);
 };
+// A booked instalment is the one asked for only with its loan and its number
+// (Gegenlesen 704caf8d..51b24773, 8).
+const instalmentOf = (value: JsonValue, input: JsonObject, context: RequestContext): JsonValue => {
+  const answer = objectOf(value);
+  if (answer.loan_detail_id !== str(input, "detail_id") || answer.no !== int(input, "no")) foreignAnswer(context, "Rate");
+  return withoutPersons(value);
+};
+const decisionOf = (value: JsonValue, input: JsonObject, context: RequestContext): JsonValue => withApplicationNote(answerOf("funding_case_id", "case_id", "Bescheid")(value, input, context));
 const decisionsOf = (value: JsonValue, input: JsonObject, context: RequestContext): JsonValue => {
   if (!Array.isArray(value) || value.some((row) => objectOf(row).funding_case_id !== str(input, "case_id"))) foreignAnswer(context, "Bescheide");
-  return withoutPersons(value);
+  return (withoutPersons(value) as JsonValue[]).map(withApplicationNote);
 };
 // v1.3 B9 with the service: a confirmation of the capital counts only with the confirmed amount;
 // without it the service drops the answer silently. The connector says so before sending.
@@ -442,9 +502,24 @@ const projectVersionsOwn = {
     if (!(Array.isArray(rows) ? rows : []).some((row) => objectOf(row).id === id)) refuseForeignTarget(context);
   },
 };
+// A version tells by default only what changed and when: the kind, the moment and the names of
+// the changed fields. Earlier purposes, conditions, counterparties and reasons leave only with
+// include_texts: true (B10, Gegenlesen 704caf8d..51b24773, 11).
+function changedFields(before: JsonValue | undefined, after: JsonValue | undefined): string[] {
+  const a = objectOf(before);
+  const b = objectOf(after);
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((key) => JSON.stringify(a[key] ?? null) !== JSON.stringify(b[key] ?? null)).sort();
+}
 const versionsOf = (value: JsonValue, input: JsonObject, context: RequestContext): JsonValue => {
   if (!Array.isArray(value) || value.some((row) => objectOf(row).object_id !== str(input, "object_id"))) foreignAnswer(context, "Versionen");
-  return withoutPersons(value);
+  if (textsWanted(input)) return withoutPersons(value);
+  return value.map((entry) => {
+    const row = objectOf(entry);
+    return {
+      object_type: row.object_type ?? null, object_id: row.object_id ?? null, version_no: row.version_no ?? null, action: row.action ?? null, at: row.at ?? null,
+      changed_fields: changedFields(row.before, row.after), reason_present: typeof row.reason === "string" && row.reason.trim() !== "",
+    };
+  });
 };
 
 const scenarioOwn = {
@@ -970,7 +1045,9 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     // received from the entries; no coverage before the decisions (stage Z4.2).
     { op: "flow", method: "GET", template: "/investment-plans/{investment_plan_id}/flow", path: (i) => `/investment-plans/${str(i, "investment_plan_id")}/flow`, risk: "read",
       shape: { investment_plan_id: uuid, as_of: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u).optional(), as_recorded: z.string().max(40).optional() },
-      query: (i) => optional(i, ["as_of", "as_recorded"]), preflight: investmentOwn },
+      query: (i) => optional(i, ["as_of", "as_recorded"]), preflight: investmentOwn,
+      // B2 (Gegenlesen 704caf8d..51b24773, 12): the old flow view says it is a plan view.
+      map: (value) => planOnly("flow", value) },
     // finanz-fluss v1 § 3 with v1.2 A1/A2: take items and sources over into a club budget —
     // data.preview true shows the positions without writing; once per target, function and plan.
     // Critical: a take-over creates positions and links them (Gegenlesen 1b519f34, 3).
@@ -980,15 +1057,15 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     // finanz-fluss v1.3 B2, B8: coverage (the only traffic light), liquidity of the project, the
     // due instalments of the club, the versions of the club-wide flow objects. Club-wide (B10).
     { op: "coverage", method: "GET", template: "/investment-plans/{investment_plan_id}/coverage", path: (i) => `/investment-plans/${str(i, "investment_plan_id")}/coverage`, risk: "read", clubWide: true,
-      shape: { investment_plan_id: uuid, ...asOfShape }, query: (i) => optional(i, ["as_of", "as_recorded"]), preflight: investmentOwn,
-      map: (value) => coverageView(value), onNotFound: notYet("Deckung") },
+      shape: { investment_plan_id: uuid, ...asOfShape, ...includeTexts }, query: (i) => optional(i, ["as_of", "as_recorded"]), preflight: investmentOwn,
+      map: coverageView, onNotFound: notYet("Deckung") },
     { op: "liquidity", method: "GET", template: "/investment-plans/{investment_plan_id}/liquidity", path: (i) => `/investment-plans/${str(i, "investment_plan_id")}/liquidity`, risk: "read", clubWide: true,
-      shape: { investment_plan_id: uuid, ...asOfShape, until: calendarDate.optional() }, query: (i) => optional(i, ["as_of", "as_recorded", "until"]), preflight: investmentOwn,
-      map: (value) => liquidityView(value), onNotFound: notYet("Liquidität") },
+      shape: { investment_plan_id: uuid, ...asOfShape, until: calendarDate.optional(), ...includeTexts }, query: (i) => optional(i, ["as_of", "as_recorded", "until"]), preflight: investmentOwn,
+      map: liquidityView, onNotFound: notYet("Liquidität") },
     { op: "loan_instalments", method: "GET", template: "/clubs/{club_id}/finance/loan-instalments", path: (i) => `${club(i)}/finance/loan-instalments`, risk: "read", clubWide: true,
       shape: { ...asOfShape }, query: (i) => optional(i, ["as_of", "as_recorded"]), onNotFound: notYet("Ratenliste") },
     { op: "project_versions", method: "GET", template: "/flow-versions", path: () => "/flow-versions", risk: "read", clubWide: true,
-      shape: { investment_plan_id: uuid, object_type: versionTypes, object_id: uuid }, query: (i) => ({ object_type: str(i, "object_type"), object_id: str(i, "object_id") }),
+      shape: { investment_plan_id: uuid, object_type: versionTypes, object_id: uuid, ...includeTexts }, query: (i) => ({ object_type: str(i, "object_type"), object_id: str(i, "object_id") }),
       preflight: projectVersionsOwn, reads: ["/funding-cases/{case_id}", "/investment-plans/{investment_plan_id}/loan-details", "/investment-plans/{investment_plan_id}/items"], map: versionsOf },
   ] },
   "cai.finance.33.investment_item": { source: "investment-item", ops: [
@@ -1039,14 +1116,14 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     // data.idempotency_key is the decision's own key (B5): a repeat answers the first decision.
     { op: "decision_create", method: "POST", template: "/funding-cases/{case_id}/decisions", path: (i) => `/funding-cases/${str(i, "case_id")}/decisions`, risk: "critical", clubWide: true,
       shape: { case_id: uuid, data }, body: payload, check: decisionCheck, preflight: caseOwn, keepsKeyAfterSend: true, noRedirect: true,
-      map: answerOf("funding_case_id", "case_id", "Bescheid") },
+      reads: "/clubs/{club_id}/finance-plans", map: decisionOf },
     // finanz-fluss v1.3 B6, B7: schedule of a loan and booking or assigning one instalment.
     { op: "loan_schedule", method: "GET", template: "/loan-details/{detail_id}/schedule", path: (i) => `/loan-details/${str(i, "detail_id")}/schedule`, risk: "read", clubWide: true,
       shape: { investment_plan_id: uuid, detail_id: uuid, ...asOfShape }, query: (i) => optional(i, ["as_of", "as_recorded"]), preflight: loanOfPlan,
       map: answerOf("loan_detail_id", "detail_id", "Tilgungsplan"), onNotFound: notYet("Tilgungsplan") },
     { op: "instalment_book", method: "POST", template: "/loan-details/{detail_id}/instalments/{no}/book", path: (i) => `/loan-details/${str(i, "detail_id")}/instalments/${int(i, "no")}/book`, risk: "critical", clubWide: true,
       shape: { investment_plan_id: uuid, detail_id: uuid, no: z.number().int().min(1).max(1200), data }, body: payload, check: instalmentCheck, preflight: instalmentOwn,
-      reads: [ACCOUNTS, ENTRY], keepsKeyAfterSend: true, noRedirect: true, map: answerOf("loan_detail_id", "detail_id", "Rate") },
+      reads: [ACCOUNTS, ENTRY, "/loan-details/{detail_id}/schedule", "/clubs/{club_id}/finance-plans"], keepsKeyAfterSend: true, noRedirect: true, map: instalmentOf },
   ] },
   "cai.finance.35.investment_scenario": { source: "investment-scenario", ops: [
     { op: "list", method: "GET", template: "/investment-plans/{investment_plan_id}/scenarios", path: (i) => `/investment-plans/${str(i, "investment_plan_id")}/scenarios`, risk: "read", shape: { investment_plan_id: uuid }, preflight: investmentOwn },
@@ -1467,6 +1544,15 @@ export const HUB_ACTION_SCHEMAS: Readonly<Record<string, K14ActionSchemaContract
 ));
 
 const MAX_EXPORT_BYTES = 20 * 1024 * 1024;
+
+// An input the connector refuses gets no preview: the refusal comes before the reads of the
+// preview and before any confirmation (finanz-fluss v1.3, Gegenlesen 704caf8d..51b24773, 9).
+// Only checks that read nothing and change nothing.
+const CHECK_BEFORE_PREVIEW = new Set(["cai.finance.34.investment_funding:decision_create", "cai.finance.34.investment_funding:instalment_book"]);
+export function checkBeforePreview(actionId: string, operation: string, input: JsonValue, context: RequestContext): void {
+  if (!CHECK_BEFORE_PREVIEW.has(`${actionId}:${operation}`)) return;
+  ACTIONS[actionId]?.ops.find((op) => op.op === operation)?.check?.(objectOf(input), context);
+}
 
 for (const [id, spec] of Object.entries(ACTIONS)) {
   for (const op of spec.ops) {
