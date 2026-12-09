@@ -553,3 +553,113 @@ describe("errors of the service (§ 8, § 9.5)", () => {
     expect(shownDetail("NOT_FOUND", "scaffold_not_found", "cai.event.02.show")).toBeUndefined();
   });
 });
+
+// Contract event-seite-geruest v3 § 5 (party comvenio-cli): phase at show, set, delete and preview;
+// show without a phase names phases, current_phase and phase_until; delete with a phase reads that
+// phase itself first and stops without deleting when the field phase is missing or the ETag read
+// is not expected_etag; confirmation and result name the phase and say the general page stays.
+describe("skeleton per phase (v3 § 5)", () => {
+  const LIVE_ROW = "99999999-9999-4999-8999-999999999999";
+  const general = { ...stored, mode: "scaffold", phase: null, current_phase: "PRE_EVENT", phase_until: "2027-06-11T22:00:00Z",
+    phases: [{ phase: "LIVE", etag: `"${LIVE_ROW}:2"`, rules_version: 3, updated_at: "2026-12-09T10:00:00Z" }] };
+  const liveRow = { ...stored, id: LIVE_ROW, mode: "scaffold", phase: "LIVE", version: 2 };
+
+  test("the input takes the three phases at show, set, delete and preview, mode needs none", () => {
+    for (const phase of ["PRE_EVENT", "LIVE", "POST_EVENT"]) {
+      expect(parse({ operation: "show", event_id: event, phase }).success).toBe(true);
+      expect(parse({ operation: "set", event_id: event, mode: "scaffold", html: HTML, create: true, phase }).success).toBe(true);
+      expect(parse({ operation: "delete", event_id: event, expected_etag: "x", phase }).success).toBe(true);
+      expect(parse({ operation: "preview", event_id: event, html: HTML, phase }).success).toBe(true);
+    }
+    expect(parse({ operation: "show", event_id: event, phase: "FESTTAG" }).success).toBe(false);
+    expect(parse({ operation: "mode", event_id: event, mode: "scaffold", expected_etag: "x", phase: "LIVE" }).success).toBe(false);
+  });
+  test("a phase skeleton needs mode scaffold (§ 2)", () => {
+    expect(parse({ operation: "set", event_id: event, mode: "studio", html: HTML, create: true, phase: "LIVE" }).success).toBe(false);
+  });
+  test("show without a phase names the phase rows, the current phase and the boundary", async () => {
+    const { result, requests } = await run({ operation: "show", event_id: event }, { ...ownEvent, [`GET ${SCAFFOLD}`]: general });
+    expect(requests.at(-1).query).toBeUndefined();
+    expect(result.scaffold.phase).toBeNull();
+    expect(result.phases).toEqual([{ phase: "LIVE", etag: `${LIVE_ROW}:2`, rules_version: 3, updated_at: "2026-12-09T10:00:00Z" }]);
+    expect(result.current_phase).toBe("PRE_EVENT");
+    expect(result.phase_until).toBe("2027-06-11T22:00:00Z");
+  });
+  test("show with a phase asks ?phase= and answers that row", async () => {
+    const { result, requests } = await run({ operation: "show", event_id: event, phase: "LIVE" }, { ...ownEvent, [`GET ${SCAFFOLD}`]: liveRow });
+    expect(requests.at(-1)).toMatchObject({ method: "GET", path: SCAFFOLD, query: { phase: "LIVE" } });
+    expect(result.scaffold.phase).toBe("LIVE");
+    expect(result.phases).toBeUndefined();
+  });
+  test("a service before v3 still reads: no phase fields in the answer", async () => {
+    const { result } = await run({ operation: "show", event_id: event }, { ...ownEvent, [`GET ${SCAFFOLD}`]: stored });
+    expect(result.scaffold.phase).toBeUndefined();
+    expect(result.phases).toBeUndefined();
+  });
+  test("set and preview send the phase in the body", async () => {
+    const set = await run({ operation: "set", event_id: event, mode: "scaffold", html: HTML, slots: SLOTS, create: true, phase: "POST_EVENT" },
+      { ...ownEvent, [`PUT ${SCAFFOLD}`]: { ...liveRow, phase: "POST_EVENT" } });
+    expect(set.requests.at(-1).body).toMatchObject({ mode: "scaffold", phase: "POST_EVENT" });
+    expect(set.result.scaffold.phase).toBe("POST_EVENT");
+    const preview = await run({ operation: "preview", event_id: event, html: HTML, phase: "LIVE" },
+      { ...ownEvent, [`POST ${SCAFFOLD}/preview`]: { preview_id: previewId, token: TOKEN, expires_at: "2026-12-09T12:00:00Z", url: `/x#t=${TOKEN}`, phase: "LIVE" } });
+    expect(preview.requests.at(-1).body).toMatchObject({ phase: "LIVE" });
+    expect(preview.result.phase).toBe("LIVE");
+  });
+  test("set without a phase sends none (an older service answers 422 to an unknown field)", async () => {
+    const { requests } = await run({ operation: "set", event_id: event, mode: "scaffold", html: HTML, create: true }, { ...ownEvent, [`PUT ${SCAFFOLD}`]: stored });
+    expect(requests.at(-1).body).not.toHaveProperty("phase");
+  });
+  test("delete with a phase reads that phase first, then deletes it bound to ?phase= and If-Match", async () => {
+    const { result, requests } = await run({ operation: "delete", event_id: event, expected_etag: `${row}:4`, phase: "LIVE" },
+      { ...ownEvent, [`GET ${SCAFFOLD}`]: liveRow, [`DELETE ${SCAFFOLD}`]: null });
+    const [read, del] = requests.slice(-2);
+    expect(read).toMatchObject({ method: "GET", path: SCAFFOLD, query: { phase: "LIVE" } });
+    expect(del).toMatchObject({ method: "DELETE", path: SCAFFOLD, query: { phase: "LIVE" }, if_match: `"${row}:4"` });
+    expect(result.phase).toBe("LIVE");
+    expect(result.hint).toContain("Die allgemeine Seite und die übrigen Vorschauen bleiben.");
+  });
+  test("delete with a phase stops without deleting when the service knows no phases", async () => {
+    const { error, requests } = await refused({ operation: "delete", event_id: event, expected_etag: `${row}:4`, phase: "LIVE" },
+      { ...ownEvent, [`GET ${SCAFFOLD}`]: stored, [`DELETE ${SCAFFOLD}`]: null });
+    expect(error?.detail).toBe("scaffold_phases_unknown");
+    expect(error?.message).toBe("Der Dienst kennt noch keine Phasengerüste.");
+    expect(requests.some((r: any) => r.method === "DELETE")).toBe(false);
+  });
+  test("delete with a phase stops without deleting when the ETag read is not expected_etag", async () => {
+    const { error, requests } = await refused({ operation: "delete", event_id: event, expected_etag: `${row}:3`, phase: "LIVE" },
+      { ...ownEvent, [`GET ${SCAFFOLD}`]: liveRow, [`DELETE ${SCAFFOLD}`]: null });
+    expect(error?.detail).toBe("scaffold_version_conflict");
+    expect(requests.some((r: any) => r.method === "DELETE")).toBe(false);
+  });
+  test("delete without a phase reads nothing itself and answers as before", async () => {
+    const { requests } = await run({ operation: "delete", event_id: event, expected_etag: `${row}:4` }, { ...ownEvent, [`DELETE ${SCAFFOLD}`]: null });
+    expect(requests.filter((r: any) => r.path === SCAFFOLD).map((r: any) => r.method)).toEqual(["DELETE"]);
+    expect(requests.at(-1).query).toBeUndefined();
+  });
+  test("the confirmation names the phase and says the general page stays", async () => {
+    const definition = K8_ACTION_DEFINITIONS[ID];
+    const { client } = fakeClient(ownEvent);
+    const del = await buildEventPreview(definition, definition.operations.delete!, { club_id: club, operation: "delete", event_id: event, expected_etag: "x", phase: "POST_EVENT" }, context, client);
+    expect(del.safe_summary).toContain("Phase POST_EVENT");
+    expect(del.safe_summary).toContain("die allgemeine Seite und die übrigen Vorschauen bleiben");
+    const set = await buildEventPreview(definition, definition.operations.set!, { club_id: club, operation: "set", event_id: event, mode: "scaffold", html: HTML, create: true, phase: "LIVE" }, context, client);
+    expect(set.safe_summary).toContain("Phase LIVE");
+  });
+  test("the refusals of v3 reach the customer", async () => {
+    const shown = (code: "VALIDATION_FAILED" | "CONFLICT", detail: string) =>
+      (publicToolError(rc(), "https://mcp.comvenio.app", createConnectorError({ code, message: "x", detail, request_id: "r", retryable: false }), "write", ID).structuredContent as { detail?: string }).detail;
+    for (const detail of ["scaffold_invalid: phase_mode", "scaffold_invalid: font; phase: POST_EVENT", "scaffold_invalid: kopf_r1; phase: LIVE",
+      "custom_css_rejected: pattern; phase: PRE_EVENT", "custom_css_rejected: motion_flash; phase: LIVE"]) {
+      expect(shown("VALIDATION_FAILED", detail), detail).toBe(detail);
+    }
+    expect(shown("VALIDATION_FAILED", "scaffold_invalid: font; phase: FESTTAG")).toBe("scaffold_invalid");
+    for (const code of ["phase_scaffolds_exist", "scaffold_phases_unknown"]) expect(shown("CONFLICT", code)).toBe(code);
+    const disabled = await upstream(503, "scaffold_phases_disabled");
+    expect(disabled.code).toBe("CONFLICT");
+    expect(disabled.nothing_written).toBe(true);
+    const text = (publicToolError(rc(), "https://mcp.comvenio.app", disabled, "write", ID).content[0] as { text: string }).text;
+    expect(text).toContain("Es wurde nichts geschrieben.");
+    expect(publicReasonSentence("CONFLICT", "phase_scaffolds_exist", "de")).toContain("jede Phase einzeln");
+  });
+});

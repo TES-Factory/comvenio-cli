@@ -999,6 +999,10 @@ const scaffoldContent = {
   motion_css: maxBytes(8 * 1024, "Bewegungs-CSS").optional().describe("Dauerbewegung, nur mit eigenem Kopf und Bewegungsschalter; leer nimmt sie weg."),
 } as const;
 const scaffoldMode = z.enum(["studio", "scaffold"]);
+// event-seite-geruest v3 § 5: the skeleton of one phase; without it the general skeleton.
+export const SCAFFOLD_PHASES = ["PRE_EVENT", "LIVE", "POST_EVENT"] as const;
+const scaffoldPhase = z.enum(SCAFFOLD_PHASES);
+const scaffoldPhaseIn = scaffoldPhase.optional().describe("Phase der Eventseite: PRE_EVENT (vor dem Fest), LIVE (an den Festtagen), POST_EVENT (danach). Ohne dieses Feld das allgemeine Gerüst.");
 // The ETag show returned (with or without quotes); the CLI never reads it itself (§ 8).
 // A weak ETag (W/…) is refused, not sent as a strong one (codex round finding 4).
 const expectedEtag = z.string().trim().min(1).max(200).refine((value) => !/^W\//iu.test(value), "Bitte den etag so senden, wie show ihn liefert (ohne W/).");
@@ -1031,16 +1035,24 @@ const scaffoldReadOut = z.object({
     fonts: z.object({ heading: eventFontOut.optional(), body: eventFontOut.optional() }).nullable().optional(),
     motion_css: z.string().optional(),
     rules_version: z.number().int().nullable(), updated_at: z.string().nullable(),
+    // v3 § 2, § 5: the row's phase (null = general); only the general row names the stored phase
+    // rows, the current phase and its next boundary. Optional: older results and services lack them.
+    phase: scaffoldPhase.nullable().optional(),
   }),
+  phases: z.array(z.object({ phase: scaffoldPhase, etag: z.string().max(200).nullable(), rules_version: z.number().int().nullable(), updated_at: z.string().nullable() })).max(3).optional(),
+  current_phase: scaffoldPhase.nullable().optional(),
+  phase_until: z.string().max(40).nullable().optional(),
   warnings: z.array(scaffoldWarningOut).max(SCAFFOLD_MAX_WARNINGS),
   warnings_total: z.number().int().min(0).optional(),
   etag: z.string().max(200).nullable(),
 });
 const scaffoldDeletedOut = z.object({ deleted: z.literal(true), mode: z.literal("studio"), previews_revoked: z.literal(true) });
-const scaffoldPreviewOut = z.object({ preview_id: uuid.nullable(), expires_at: z.string().nullable(), url: z.string().max(2_048).nullable(), hint: z.string() });
+// v3 § 5: deleting one phase names it and says that the general page and the other previews stay.
+const scaffoldPhaseDeletedOut = z.object({ deleted: z.literal(true), phase: scaffoldPhase, previews_revoked: z.literal("phase"), hint: z.string() });
+const scaffoldPreviewOut = z.object({ preview_id: uuid.nullable(), expires_at: z.string().nullable(), url: z.string().max(2_048).nullable(), hint: z.string(), phase: scaffoldPhase.nullable().optional() });
 const scaffoldRevokedOut = z.object({ deleted: z.literal(true), id: uuid });
 const scaffoldAllRevokedOut = z.object({ deleted: z.literal(true), previews_revoked: z.literal(true) });
-const scaffoldOutput = z.union([confirmationPreviewOut, scaffoldReadOut, scaffoldDeletedOut, scaffoldPreviewOut, scaffoldRevokedOut, scaffoldAllRevokedOut]);
+const scaffoldOutput = z.union([confirmationPreviewOut, scaffoldReadOut, scaffoldDeletedOut, scaffoldPhaseDeletedOut, scaffoldPreviewOut, scaffoldRevokedOut, scaffoldAllRevokedOut]);
 const ownGroupOutput = z.union([confirmationPreviewOut, ownGroupsOut]);
 const tableOutput = z.union([confirmationPreviewOut, suggestionOut, confirmOut, releaseOut]);
 
@@ -1229,15 +1241,20 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
   // Free event page (contract event-seite-geruest v1 § 8): set needs either the ETag of show or
   // create: true (If-None-Match: *), never both and never neither.
   "cai.event.35.page_scaffold": contract(union([
-    branch("show", { event_id: uuid }),
-    branch("set", { event_id: uuid, mode: scaffoldMode, ...scaffoldContent, expected_etag: expectedEtag.optional(), create: z.literal(true).optional() }, true),
+    // v3 § 5: phase at show, set, delete and preview; mode switches the whole page (general row only).
+    branch("show", { event_id: uuid, phase: scaffoldPhaseIn }),
+    branch("set", { event_id: uuid, mode: scaffoldMode, ...scaffoldContent, expected_etag: expectedEtag.optional(), create: z.literal(true).optional(), phase: scaffoldPhaseIn }, true),
     branch("mode", { event_id: uuid, mode: scaffoldMode, expected_etag: expectedEtag }, true),
-    branch("delete", { event_id: uuid, expected_etag: expectedEtag }, true),
-    branch("preview", { event_id: uuid, ...scaffoldContent, ttl_hours: z.number().int().min(1).max(24).optional() }),
+    branch("delete", { event_id: uuid, expected_etag: expectedEtag, phase: scaffoldPhaseIn }, true),
+    branch("preview", { event_id: uuid, ...scaffoldContent, ttl_hours: z.number().int().min(1).max(24).optional(), phase: scaffoldPhaseIn }),
     // v2 § 11.5: without preview_id every preview of the event.
     branch("preview_revoke", { event_id: uuid, preview_id: uuid.optional().describe("Die eine Vorschau aus preview; ohne dieses Feld werden alle Vorschauen des Events widerrufen.") }),
   ]).superRefine((value, ctx) => {
     if (value.operation !== "set") return;
+    // v3 § 2: a phase row needs mode scaffold; only the general row switches the page.
+    if (value.phase !== undefined && value.mode !== "scaffold") {
+      ctx.addIssue({ code: "custom", path: ["mode"], message: "Ein Gerüst für eine Phase braucht mode scaffold; ein- und ausgeschaltet wird die Seite über das allgemeine Gerüst." });
+    }
     const given = typeof value.expected_etag === "string";
     if (given === (value.create === true)) {
       ctx.addIssue({ code: "custom", path: ["expected_etag"], message: "Entweder expected_etag (aus show) oder create: true für die Erstanlage angeben." });

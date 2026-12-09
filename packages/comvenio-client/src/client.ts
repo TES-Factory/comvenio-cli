@@ -363,7 +363,8 @@ function upstreamError(
   // set, or the design check of the club-service could not answer. Both refuse before the
   // service writes anything (app/routes/event_page_scaffold.py checks, then writes), so a
   // write is not an unknown outcome. Only these two codes of the event-service, by code.
-  if (status === 503 && service === "event" && (body.code === "scaffold_writes_disabled" || body.code === "design_check_unavailable")) {
+  // scaffold_phases_disabled (event-seite-geruest v3 § 2): phase rows are not released yet.
+  if (status === 503 && service === "event" && (body.code === "scaffold_writes_disabled" || body.code === "design_check_unavailable" || body.code === "scaffold_phases_disabled")) {
     return { code: "CONFLICT", retryable: false, detail: body.code, nothing_written: true };
   }
   // 413 scaffold_too_large: the body exceeds the skeleton's limits; repeating it unchanged will
