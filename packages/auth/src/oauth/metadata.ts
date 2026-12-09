@@ -42,6 +42,30 @@ export function oauthEndpoints(
   };
 }
 
+/**
+ * Metadata URL of a protected resource (RFC 9728 section 3.1): the well-known path is
+ * inserted between the origin and the path of the resource. The origin comes from
+ * MCP_PUBLIC_ORIGIN; a resource below it (for example `<origin>/cli`) keeps its path
+ * only in the metadata URL, never in the origin handed to `oauthEndpoints`.
+ */
+export function protectedResourceMetadataUrl(
+  environment: OAuthEnvironment,
+  publicOrigin?: HttpsUrl,
+  resource?: HttpsUrl,
+): HttpsUrl {
+  const endpoints = oauthEndpoints(environment, publicOrigin);
+  if (resource === undefined || resource === endpoints.resource) {
+    return endpoints.protected_resource_metadata;
+  }
+  assertHttps(resource, "resource");
+  const url = new URL(resource);
+  const path = url.pathname.replace(/\/+$/u, "");
+  if (url.origin !== endpoints.resource || path === "") {
+    throw new OAuthContractError("invalid_request", "resource muss ein Pfad unter MCP_PUBLIC_ORIGIN sein.");
+  }
+  return `${endpoints.protected_resource_metadata}${path}` as HttpsUrl;
+}
+
 export function createAuthorizationServerMetadata(
   environment: OAuthEnvironment,
 ): OAuthAuthorizationServerMetadata {

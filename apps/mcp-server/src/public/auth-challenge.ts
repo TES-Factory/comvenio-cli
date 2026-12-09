@@ -1,5 +1,5 @@
 import {
-  oauthEndpoints,
+  protectedResourceMetadataUrl,
   type HttpsUrl,
   type OAuthEnvironment,
 } from "@comvenio/auth";
@@ -18,12 +18,18 @@ export function createAuthChallenge(input: {
   request_id: UUID;
   required_scopes: readonly OAuthScope[];
   public_origin?: HttpsUrl;
+  /** Protected resource below public_origin (e.g. `<origin>/cli`); defaults to the origin. */
+  resource?: HttpsUrl;
 }): AuthChallenge {
   const requiredScopes = [...new Set(input.required_scopes)].sort();
   if (requiredScopes.length === 0 || !requiredScopes.every((scope) => KNOWN_SCOPES.has(scope))) {
     throw new Error("Die OAuth-Challenge enthält ungültige Scopes.");
   }
-  const resourceMetadata = oauthEndpoints(input.environment, input.public_origin).protected_resource_metadata;
+  const resourceMetadata = protectedResourceMetadataUrl(
+    input.environment,
+    input.public_origin,
+    input.resource,
+  );
   return Object.freeze({
     status: 401 as const,
     request_id: input.request_id,
