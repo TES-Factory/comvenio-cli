@@ -313,6 +313,21 @@ describe("handlers", () => {
     expect(result).toEqual({ deleted: true, id: previewId });
   });
 
+  test("preview_revoke without preview_id ends every preview of the event (v2 § 11.5)", async () => {
+    const { result, requests } = await run({ operation: "preview_revoke", event_id: event }, { ...ownEvent, [`DELETE ${SCAFFOLD}/previews`]: null });
+    expect(requests.at(-1).method).toBe("DELETE");
+    expect(requests.filter((request) => request.method === "DELETE")).toHaveLength(1);
+    expect(result).toEqual({ deleted: true, previews_revoked: true });
+    expect(K8_ACTION_SCHEMAS[ID].output.safeParse(result).success).toBe(true);
+    expect(K8_ACTION_DEFINITIONS[ID].operations.preview_revoke!.backend_routes).toContainEqual(expect.objectContaining({ method: "DELETE", normalized_path_template: "/events/{event_id}/page-scaffold/previews" }));
+  });
+
+  test("an empty or malformed preview_id never turns into revoking every preview", () => {
+    for (const preview_id of ["", null, "alle"]) {
+      expect(parse({ operation: "preview_revoke", event_id: event, preview_id }).success).toBe(false);
+    }
+  });
+
   test("delete answers the soft delete of v1.1 § 3.2", async () => {
     const { result } = await run({ operation: "delete", event_id: event, expected_etag: `${row}:4` }, { ...ownEvent, [`DELETE ${SCAFFOLD}`]: null });
     expect(result).toEqual({ deleted: true, mode: "studio", previews_revoked: true });
