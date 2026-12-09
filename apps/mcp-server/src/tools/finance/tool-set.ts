@@ -3,6 +3,7 @@ import { createConnectorError, isConnectorError, normalizeRequestContext, type J
 import { z } from "zod";
 import { K14_ACTION_DEFINITIONS, validateK14Definitions } from "./definitions.ts";
 import { executeK14Operation, hasK14OperationHandler, isAnswerWithheld } from "./handlers.ts";
+import { checkBeforePreview } from "./hub.ts";
 import { PAYMENT_NOTES_CRITICAL } from "./payment-notes.ts";
 import { FinanceConfirmationPolicy } from "./policies.ts";
 import { buildK14Preview, detailCode, recalculationTokens, TAX_PROFILE_MISSING } from "./preview.ts";
@@ -148,6 +149,7 @@ export class FinanceToolSet {
         // that shows it; the confirmed call needs no second read — unless the preview
         // binds the confirmation to what it read.
         const reread = REREAD_ON_CONFIRM.has(`${definition.action_id}:${operation.operation}`);
+        checkBeforePreview(definition.action_id, operation.operation, input, context);
         const preview = await buildK14Preview(definition, operation, input, context, confirmationFrom(input) && !reread ? undefined : this.#dependencies.client);
         // The confirmed service preview belongs to the effect — its whole binding, token and
         // counters: a key that ran with one preview never answers another one with its stored

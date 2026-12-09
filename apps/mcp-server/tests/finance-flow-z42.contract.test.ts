@@ -8,6 +8,8 @@ import type { CapabilitySnapshot } from "../../../packages/auth/src/index.ts";
 import { FINANCE_DETAIL_CODES } from "../src/finance-detail-codes.ts";
 import { publicToolError } from "../src/public-tool-error.ts";
 import { createK14ToolSet, HUB_ACTION_DEFINITIONS, HUB_ACTION_SCHEMAS } from "../src/tools/finance/index.ts";
+import { REPAYMENT_APPLICATION_NOTE } from "../src/tools/finance/hub.ts";
+import { buildK14Preview, PRIVATE_NAMES_HINT } from "../src/tools/finance/preview.ts";
 import type { K14ActionId } from "../src/tools/finance/types.ts";
 
 // finanz-fluss v1.3 (stage Z4.2): funding case and decisions, coverage, loan schedule,
@@ -188,11 +190,14 @@ describe("finanz-fluss v1.3 B2: Ampel nur aus der neuen Deckung", () => {
     expect(JSON.stringify(b)).not.toContain("MACHBAR");
   });
 
-  test("die alten Ansichten bleiben PLAN_ONLY ohne Ampel, auch mit einem neuen Block im Dashboard", async () => {
-    const rec = recording((request) => request.path.endsWith("/dashboard")
+  test("die vier alten Ansichten bleiben PLAN_ONLY ohne Ampel, auch mit einem neuen Block im Dashboard", async () => {
+    const rec = recording((request): JsonValue => request.path.endsWith("/dashboard")
       ? { plan: { id: investmentId, club_id: clubId }, feasibility: { status: "MACHBAR", funding_cents: 1 }, funding: { total_funding_cents: 1, own_share_cents: 0 } }
-      : request.path.endsWith("/feasibility") ? { status: "MACHBAR", funding_cents: 1 } : projectAnswer(request) ?? {});
-    for (const op of ["dashboard", "feasibility"]) {
+      : request.path.endsWith("/feasibility") ? { status: "MACHBAR", funding_cents: 1 }
+      : request.path.endsWith("/funding-summary") ? { total_funding_cents: 1, own_share_cents: 0 }
+      : request.path.endsWith("/flow") ? { investment_plan_id: investmentId, totals: { planned_cents: 1 }, items: [], sources: [], years: [] }
+      : projectAnswer(request) ?? {});
+    for (const op of ["dashboard", "feasibility", "funding_summary", "flow"]) {
       const result = await run(rec.client, PLAN, { operation: op, investment_plan_id: investmentId });
       expect(result.result, op).toMatchObject({ coverage_basis: "PLAN_ONLY" });
       expect(JSON.stringify(result.result), op).not.toContain("MACHBAR");
@@ -220,6 +225,160 @@ describe("finanz-fluss v1.3 B2: Ampel nur aus der neuen Deckung", () => {
     expect(rec.calls.at(-1)!.query).toEqual({ as_of: "2026-12-31", as_recorded: "2027-01-05T23:59:59Z", until: "2027-01-31" });
     expect((result.result as any).secured.reach).toBeNull();
     expect((result.result as any).expected.reach).toBeNull();
+  });
+});
+
+describe("Gegenlesen 704caf8d..51b24773: Antwortabgleich, Datensparsamkeit, Anzeigeregel", () => {
+  test("8: Deckung und Liquidität eines anderen Vorhabens gehen nicht hinaus", async () => {
+    const otherPlan = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+    for (const op of ["coverage", "liquidity"]) {
+      const rec = recording((request) => projectAnswer(request) ?? { ...COVERAGE, investment_plan_id: otherPlan, status_caveats: [] });
+      await expect(run(rec.client, PLAN, { operation: op, investment_plan_id: investmentId }), op).rejects.toMatchObject({ code: "TENANT_MISMATCH" });
+    }
+  });
+
+  test("8: Rate 2 angefordert, Antwort für Rate 1 — Fehler, keine Ausgabe", async () => {
+    const data = { existing_entry_ids: [entryId], payment_date: "2026-06-30" };
+    const wrong = recording((request) => projectAnswer(request) ?? { id: decisionId, loan_detail_id: detailId, no: 1, document_group_id: caseId, warnings: [] });
+    let shown: unknown = null;
+    await expect((async () => { shown = await run(wrong.client, FUNDING, { operation: "instalment_book", investment_plan_id: investmentId, detail_id: detailId, no: 2, data }); })()).rejects.toBeDefined();
+    expect(shown).toBeNull();
+    const otherLoan = recording((request) => projectAnswer(request) ?? { id: decisionId, loan_detail_id: caseId, no: 2, document_group_id: caseId, warnings: [] });
+    await expect(run(otherLoan.client, FUNDING, { operation: "instalment_book", investment_plan_id: investmentId, detail_id: detailId, no: 2, data })).rejects.toBeDefined();
+  });
+
+  test("11: Deckung ohne Quellen- und Postentitel und ohne Freitexte zum Kapital; mit include_texts vollständig", async () => {
+    const answer = {
+      ...COVERAGE, status_caveats: [],
+      equity_capital: { amount_cents: 3_500_000, origin: "Tagesgeld bei Max Muster", binding: "Rücklage laut Beschluss" },
+      items: [{ id: itemId, title: "Rohbau Fa. Muster", final_cost_cents: 9_500_000 }],
+      sources: [{ id: sourceId, title: "Darlehen Max Muster", type: "LOAN", planned_cents: 6_000_000 }],
+    };
+    const rec = recording((request) => projectAnswer(request) ?? answer);
+    const plain = (await run(rec.client, PLAN, { operation: "coverage", investment_plan_id: investmentId })).result as Record<string, any>;
+    expect(JSON.stringify(plain)).not.toContain("Muster");
+    expect(JSON.stringify(plain)).not.toContain("Rücklage");
+    expect(plain.items[0]).toEqual({ id: itemId, final_cost_cents: 9_500_000 });
+    expect(plain.sources[0]).toMatchObject({ id: sourceId, planned_cents: 6_000_000 });
+    expect(plain.texts_omitted).toBe(true);
+    expect(rec.calls.at(-1)!.query ?? {}).toEqual({});
+    const full = (await run(rec.client, PLAN, { operation: "coverage", investment_plan_id: investmentId, include_texts: true })).result as Record<string, any>;
+    expect(full.sources[0].title).toBe("Darlehen Max Muster");
+    expect(full.equity_capital.origin).toBe("Tagesgeld bei Max Muster");
+    expect(rec.calls.at(-1)!.query ?? {}).toEqual({});
+  });
+
+  test("11: Liquidität ohne Titel in den Zeilen; feste Bezeichnungen bleiben", async () => {
+    const answer = {
+      investment_plan_id: investmentId, status_caveats: [], expected: { reach: "DOES_NOT_REACH" }, secured: { reach: "DOES_NOT_REACH" },
+      open_flows: [
+        { date: "2026-12-15", kind: "COST_REST", label: "Rohbau Fa. Muster", amount_cents: -6_650_000, secured: true },
+        { date: "2026-12-06", kind: "LOAN_INSTALMENTS_DUE", label: "6 Raten", amount_cents: -201_462, secured: true },
+      ],
+      undated: [{ date: null, kind: "DONATION", label: "Spende Max Muster", amount_cents: 1, secured: false, reason: "NO_DATE" }],
+    };
+    const rec = recording((request) => projectAnswer(request) ?? answer);
+    const plain = (await run(rec.client, PLAN, { operation: "liquidity", investment_plan_id: investmentId })).result as Record<string, any>;
+    expect(JSON.stringify(plain)).not.toContain("Muster");
+    expect(plain.open_flows[1].label).toBe("6 Raten");
+    expect(plain.expected.reach).toBe("DOES_NOT_REACH");
+    const full = (await run(rec.client, PLAN, { operation: "liquidity", investment_plan_id: investmentId, include_texts: true })).result as Record<string, any>;
+    expect(full.open_flows[0].label).toBe("Rohbau Fa. Muster");
+  });
+
+  test("11: Versionen nennen nur Art, Zeit und geänderte Felder — frühere Zwecke nur mit include_texts", async () => {
+    const versions = [{ object_type: "FUNDING_CASE", object_id: caseId, version_no: 2, action: "UPDATE", at: "2026-12-10T10:00:00Z", by: actorId, reason: "Max Muster rief an",
+      before: { purpose: "Anbau für Max Muster", counterparty: "Max Muster", basis: "DECISION" }, after: { purpose: "Anbau", counterparty: null, basis: "DECISION" } }];
+    const rec = recording((request) => request.path === "/flow-versions" ? versions : projectAnswer(request)!);
+    const plain = (await run(rec.client, PLAN, { operation: "project_versions", investment_plan_id: investmentId, object_type: "FUNDING_CASE", object_id: caseId })).result as any[];
+    expect(plain).toEqual([{ object_type: "FUNDING_CASE", object_id: caseId, version_no: 2, action: "UPDATE", at: "2026-12-10T10:00:00Z", changed_fields: ["counterparty", "purpose"], reason_present: true }]);
+    expect(rec.calls.at(-1)!.query).toEqual({ object_type: "FUNDING_CASE", object_id: caseId });
+    const full = (await run(rec.client, PLAN, { operation: "project_versions", investment_plan_id: investmentId, object_type: "FUNDING_CASE", object_id: caseId, include_texts: true })).result as any[];
+    expect(full[0].before.counterparty).toBe("Max Muster");
+    expect(JSON.stringify(full)).not.toContain(actorId);
+  });
+
+  test("18: Rückforderung mit Zinsen trägt den Hinweis auf die Anzeigeregel — in Deckung und Bescheid", async () => {
+    const answer = { ...COVERAGE, status_caveats: [], sources: [{ id: sourceId, repayment_open_cents: 1_000_000, repayment_interest_cents: 50_000 }, { id: caseId, repayment_open_cents: 0, repayment_interest_cents: 0 }] };
+    const rec = recording((request) => projectAnswer(request) ?? (answer as JsonValue));
+    const shown = (await run(rec.client, PLAN, { operation: "coverage", investment_plan_id: investmentId })).result as Record<string, any>;
+    expect(shown.sources[0].repayment_application_note).toBe(REPAYMENT_APPLICATION_NOTE);
+    expect(shown.sources[1].repayment_application_note).toBeUndefined();
+    const decision = recording((request) => projectAnswer(request) ?? { id: decisionId, funding_case_id: caseId, kind: "REVOCATION", repayment_interest_cents: 50_000, warnings: [] });
+    const made = (await run(decision.client, FUNDING, { operation: "decision_create", case_id: caseId, data: { kind: "REVOCATION", decided_on: "2026-12-18", idempotency_key: "z" } })).result as Record<string, any>;
+    expect(made.repayment_application_note).toBe(REPAYMENT_APPLICATION_NOTE);
+  });
+
+  test("9: Doppelbescheid — ohne confirm_duplicate 409 mit Code, mit confirm_duplicate angelegt", async () => {
+    const body = { kind: "REVOCATION", decided_on: "2026-12-18", valid_claim_cents: 1_000_000, repayment_cents: 1_400_000, repayment_due: "2027-01-31", idempotency_key: "bsd2-cli" };
+    const service = recording((request) => {
+      const answer = projectAnswer(request);
+      if (answer !== undefined) return answer;
+      if ((request.body as Record<string, JsonValue>).confirm_duplicate !== true) {
+        throw createConnectorError({ code: "CONFLICT", message: "Conflict", detail: `decision_duplicate_suspected: Decision ${decisionId} has the same kind, date and claim`, request_id: context.request_id, retryable: false });
+      }
+      return { id: decisionId, funding_case_id: caseId, kind: "REVOCATION", warnings: [] };
+    });
+    const refused = run(service.client, FUNDING, { operation: "decision_create", case_id: caseId, data: body });
+    await expect(refused).rejects.toMatchObject({ code: "CONFLICT" });
+    const error = await refused.catch((cause) => cause);
+    expect(publicToolError(context, "https://mcp.comvenio.app", error, "write", FUNDING).structuredContent).toMatchObject({ code: "CONFLICT", detail: "decision_duplicate_suspected" });
+    const made = await run(service.client, FUNDING, { operation: "decision_create", case_id: caseId, data: { ...body, confirm_duplicate: true } });
+    expect((made.result as Record<string, any>).id).toBe(decisionId);
+    expect(service.calls.filter((call) => call.method === "POST").map((call) => (call.body as Record<string, JsonValue>).confirm_duplicate)).toEqual([undefined, true]);
+  });
+});
+
+describe("Gegenlesen 704caf8d..51b24773, 9: Vorschau vor der Bestätigung", () => {
+  const definition = HUB_ACTION_DEFINITIONS[FUNDING]!;
+  const plans = [
+    { id: investmentId, club_id: clubId, year: 2026, period_start: "2026-01-01", period_end: "2026-12-31", department_id: null },
+    { id: caseId, club_id: clubId, year: 2026, period_start: "2026-01-01", period_end: "2026-12-31", department_id: departmentId },
+    { id: itemId, club_id: clubId, year: 2027, period_start: "2027-01-01", period_end: "2027-12-31", department_id: null },
+  ];
+  const schedule = { loan_detail_id: detailId, rows: [{ no: 2, due_date: "2026-06-30", interest_cents: 14_000, principal_cents: 19_577, payment_cents: 33_577 }] };
+  const reads = (request: ComvenioApiRequest): JsonValue => request.path === `/clubs/${clubId}/finance-plans` ? plans : request.path === `/loan-details/${detailId}/schedule` ? schedule : {};
+
+  test("instalment_book: Ratennummer, Zins, Tilgung, Zahlungstag, Haushalt und die Abweichung vom Plan", async () => {
+    const rec = recording(reads);
+    const input = { club_id: clubId, operation: "instalment_book", investment_plan_id: investmentId, detail_id: detailId, no: 2,
+      data: { interest_cents: 15_000, principal_cents: 18_577, booking_date: "2026-06-30", payment_date: "2026-07-01", money_account_id: accountId, receipt_exemption_reason: "Kontoauszug" } };
+    const preview = await buildK14Preview(definition, definition.operations.instalment_book!, input, context, rec.client);
+    expect(preview.effects).toContainEqual(expect.objectContaining({
+      type: "loan_instalment_booking", mode: "BOOK", no: 2, due_date: "2026-06-30", interest_cents: 15_000, principal_cents: 18_577,
+      schedule_interest_cents: 14_000, schedule_principal_cents: 19_577, differs_from_schedule: true, payment_date: "2026-07-01", finance_plan_id: investmentId, finance_plan_year: 2026,
+    }));
+    for (const text of ["Rate 2", "fällig 2026-06-30", "Zins 150,00 €", "Tilgung 185,77 €", "Zahlungstag 2026-07-01", "Haushalt 2026", "Weicht vom Tilgungsplan ab"]) expect(preview.safe_summary, text).toContain(text);
+    // Without reads (the confirmed call) the input alone is shown, never a guess.
+    const bare = await buildK14Preview(definition, definition.operations.instalment_book!, input, context);
+    expect(bare.effects).toContainEqual(expect.objectContaining({ schedule_read: false, finance_plan_id: null, differs_from_schedule: null }));
+  });
+
+  test("decision_create: Art, Anspruch, Rückforderung, Zielhaushalt des offenen Postens; confirm_duplicate sichtbar — beide Entscheidungen", async () => {
+    const body = { kind: "REVOCATION", decided_on: "2026-12-18", valid_claim_cents: 1_000_000, repayment_cents: 1_400_000, repayment_due: "2027-01-31", idempotency_key: "bsd2", reason: "Max Muster" };
+    const plain = await buildK14Preview(definition, definition.operations.decision_create!, { club_id: clubId, operation: "decision_create", case_id: caseId, data: body }, context, recording(reads).client);
+    expect(plain.effects).toContainEqual(expect.objectContaining({ type: "funding_decision", kind: "REVOCATION", valid_claim_cents: 1_000_000, repayment_cents: 1_400_000,
+      opens_open_item: true, open_item_plan_id: investmentId, open_item_plan_year: 2026, confirm_duplicate: false, reason_present: true }));
+    for (const text of ["REVOCATION", "Anspruch 10.000,00 €".replace(".", ""), "Rückforderung 14000,00 €", "Haushalt 2026"]) expect(plain.safe_summary, text).toContain(text);
+    expect(plain.safe_summary).not.toContain("Doppelerfassung");
+    expect(plain.safe_summary).toContain(PRIVATE_NAMES_HINT);
+    expect(JSON.stringify(plain)).not.toContain("Muster");
+    const twice = await buildK14Preview(definition, definition.operations.decision_create!, { club_id: clubId, operation: "decision_create", case_id: caseId, data: { ...body, confirm_duplicate: true } }, context, recording(reads).client);
+    expect(twice.effects).toContainEqual(expect.objectContaining({ type: "funding_decision", confirm_duplicate: true }));
+    expect(twice.safe_summary).toContain("Doppelerfassung bewusst bestätigt (confirm_duplicate)");
+    const interest = await buildK14Preview(definition, definition.operations.decision_create!, { club_id: clubId, operation: "decision_create", case_id: caseId, data: { ...body, repayment_interest_cents: 50_000, repayment_interest_due: "2027-01-31" } }, context, recording(reads).client);
+    expect(interest.safe_summary).toContain("Anzeigeregel");
+  });
+
+  test("funding_case_*: Grundlage, Bedingungen, Raten, Felder — Freitexte nur als vorhanden, mit der Bitte zu privaten Namen", async () => {
+    for (const operation of ["funding_case_create", "funding_case_update"] as const) {
+      const data = { basis: "DECISION", purpose: "Anbau für Max Muster", counterparty: "Max Muster", conditions_check: { state: "OPEN" },
+        instalments: [{ reference: "1", due_date: "2026-06-01", amount_cents: 2_400_000 }, { reference: "2", due_date: "2026-12-28", amount_cents: 1_600_000 }] };
+      const preview = await buildK14Preview(definition, definition.operations[operation]!, { club_id: clubId, operation, investment_plan_id: investmentId, source_id: sourceId, case_id: caseId, data }, context);
+      expect(preview.effects).toContainEqual(expect.objectContaining({ type: "funding_case_change", basis: "DECISION", conditions_state: "OPEN", instalments: 2, instalments_cents: 4_000_000, texts_present: ["purpose", "counterparty"] }));
+      expect(preview.safe_summary).toContain(PRIVATE_NAMES_HINT);
+      expect(JSON.stringify(preview)).not.toContain("Muster");
+    }
   });
 });
 
@@ -317,7 +476,7 @@ describe("finanz-fluss v1.3 B6/B7/B9/B1: Darlehen, Raten, Kapital, Schlusskosten
     expect(post.body).toEqual(data);
     expect(rec.calls.some((call) => call.path === `/clubs/${clubId}/money-accounts`)).toBe(true);
 
-    const assign = recording((request) => projectAnswer(request) ?? answer);
+    const assign = recording((request) => projectAnswer(request) ?? { ...answer, no: 2 });
     await run(assign.client, FUNDING, { operation: "instalment_book", investment_plan_id: investmentId, detail_id: detailId, no: 2, data: { existing_entry_ids: [entryId], payment_date: "2026-06-30" } });
     expect(assign.calls.some((call) => call.path === `/entries/${entryId}`)).toBe(true);
 
