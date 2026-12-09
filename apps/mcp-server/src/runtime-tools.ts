@@ -1130,6 +1130,7 @@ export function createRuntimeServer(input: {
               public_origin: input.public_origin,
               binding: domainRuntime.job_binding,
               advertised_security_schemes: advertisedSecuritySchemes,
+              environment: input.environment,
             })
           : [];
         const widgetRuntime = registerFullWidgetRuntime({

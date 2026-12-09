@@ -182,7 +182,7 @@ comvenio action call cai.plan.11.export --input '{"event_id":"<event-id>","forma
 
 A main plan with an image (not a detail plan, background and coordinates `image`) can show a 3D model as well: the public event page loads it only after the visitor taps, and the image stays the plan for everyone else. The action is released on DEV only for now and needs `manage_events` for the event, also to read.
 
-1. Upload the model and images, each **public** in the event's context: `comvenio action call cai.data.06.upload --file ./lageplan.glb --input '{"context_type":"event","context_id":"<event-id>","visibility":"public"}' --json`. The model is binary glTF 2.0 (`.glb`, at most 6 MiB), without animations, skins, extensions or external references, textures only as PNG or JPEG inside the model, at most 4096 pixels per side and, together with the day and night image, at most 32 megapixels. The day image must be the plan's image; a night image (PNG, JPEG or WebP) is optional.
+1. Only once the rights to the model, images and logos exist, upload the model and images, each **public** in the event's context (the upload makes them reachable at once, before the confirmation in step 2): `comvenio action call cai.data.06.upload --file ./lageplan.glb --input '{"context_type":"event","context_id":"<event-id>","visibility":"public"}' --json`. The model is binary glTF 2.0 (`.glb`, at most 6 MiB), without animations, skins, extensions or external references, textures only as PNG or JPEG inside the model, at most 4096 pixels per side and, together with the day and night image, at most 32 megapixels. The day image must be the plan's image; a night image (PNG, JPEG or WebP) is optional.
 2. Set the model (critical, preview first, then `comvenio action confirm`), best as a file: `comvenio action call cai.plan.14.model --input @model.json` with
    ```json
    {"operation":"set","plan_id":"<plan-id>","model":{
@@ -191,14 +191,15 @@ A main plan with an image (not a detail plan, background and coordinates `image`
      "credits":[{"text":"Model: FF Beispiel"},{"text":"Advertisement: Brauerei Muster","url":"https://example.org"}],
      "rights_confirmed":true,
      "groups":[{"id":"food","name":"Food & drinks","color":"#c0392b"}],
-     "points":[{"area_id":"<area-id>","group":"food","symbol":"bar","position":[12.5,0,-4],"image":[42,61]}]}}
+     "points":[{"area_id":"<area-id>","group":"food","symbol":"bar","position":[14.6,22,12.4],"image":[42,61]}]}}
    ```
-   Each point belongs to exactly one area of the event (`area_id`, at most 40 points, one per area); `position` are the coordinates in the model, `image` the position on the image in percent (fallback without 3D). Optional: `group`, `symbol` (`zelt`, `glas`, `bar`, `wurst`, `besteck`, `watte`, `dosen`, `wc`, `info`), `view` (camera with `target`, `distance`, `azimuth`, `elevation`), `provisional`; on the model also `note`, `start_night`, `view` (`wide`, `tall`), `lights` (at most 8 as `[x,y,z,intensity]`) and up to 6 groups.
+   Each point belongs to exactly one area of the event (`area_id`, at most 40 points, one per area); `position` is the position in metres as `[east, north, height]` (in the model x = east, y = height, z = −north; a point 22 m north and 12.4 m high is `[14.6,22,12.4]`), `image` the position on the image in percent from the top left (fallback without 3D). Optional: `group`, `symbol` (`zelt`, `glas`, `bar`, `wurst`, `besteck`, `watte`, `dosen`, `wc`, `info`), `view` (camera with `target`, `distance`, `azimuth`, `elevation`), `provisional`; on the model also `note`, `start_night`, `view` (`wide`, `tall`), `lights` (at most 8 as `[east, north, height, intensity]` in metres) and up to 6 groups.
 3. Read: `--input '{"operation":"show","plan_id":"<plan-id>"}'`. `stale: true` means the plan's image was swapped or removed: the page shows no 3D until the model is set again. Remove (critical): `"operation":"remove"`; the page shows only the image again.
 
 **Rules.**
 - **Public files:** anyone can fetch the model and the images. Only public areas may be labelled or clearly recognisable; no names, house numbers, licence plates or recognisable people. Only points of public areas appear publicly; an internal area stays invisible on the page even if it has a point.
 - **Rights:** with `rights_confirmed: true` you confirm that the rights to the model, images and logos exist. Comvenio stores who confirmed when and does not check the rights. Paid logos are named "Anzeige" (advertisement) in `credits`. At least one credit is required.
+- **Cancelled or refused:** if `set` is not confirmed or is refused, the uploaded files stay public; delete them or make them non-public (see the next point).
 - **Disputed file:** `remove` only takes the model off the page; the files stay public in the club storage until you delete them with `cai.data.07.delete` or make them non-public with `cai.data.10.visibility`.
 - **Refusals** name the part: `plan_3d_invalid: model` (the model breaks a rule), `image` (image or pixel sum), `file` (file missing, not the club's or not public), `points` (points, groups, views), `text` (texts, credits, rights confirmation), `plan` (detail plan or plan without image); `plan_3d_too_large` (over 6 MiB).
 

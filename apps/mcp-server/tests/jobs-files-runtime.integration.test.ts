@@ -748,3 +748,46 @@ describe("K15b production file authorization", () => {
     await expect(foreign.reauthorize({ context, action: "file_get" })).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
   });
 });
+
+describe("GLB upload follows the DEV release of cai.plan.14.model (event-lageplan-3d v1, codex finding 2)", () => {
+  async function startGlb(environment: "development" | "production") {
+    const state = setup();
+    const server = createRuntimeServer({
+      environment,
+      api_base_url: "https://api.example.test",
+      public_origin: "https://mcpdev.comvenio.app",
+      context: {
+        provider_request: { request_id: context.request_id, provider: "openai", client_kind: "chatgpt", authenticated: true, protocol_version: null, received_at: new Date().toISOString() },
+        request: context,
+        capability_snapshot: snapshotFor(),
+        backend_actor_token: "backend-actor-token-0123456789",
+        risk: "write",
+      },
+      domain_state_store: new InMemoryDomainStateStore(),
+      release_scope: "full_connector_v1",
+      job_files: state.platform,
+    });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport);
+    const client = new Client({ name: "test-client", version: "1.0.0" });
+    await client.connect(clientTransport);
+    const result = await client.callTool({
+      name: "cv_file_upload_start_write",
+      arguments: { club_id: clubId, filename: "lageplan.glb", mime_type: "model/gltf-binary", size_bytes: 2048, purpose: "event_asset" },
+    });
+    await client.close();
+    return result as { isError?: boolean; structuredContent?: { detail?: string } };
+  }
+
+  test("production refuses to start it", async () => {
+    const result = await startGlb("production");
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent?.detail).toBe("mime_not_released");
+  });
+
+  test("development starts it", async () => {
+    const result = await startGlb("development");
+    expect(result.structuredContent?.detail).not.toBe("mime_not_released");
+    expect(result.isError ?? false).toBe(false);
+  });
+});

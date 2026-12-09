@@ -1226,6 +1226,30 @@ simple("cai.plan.10.detail", "create", "POST", by("/events/map-zones/", "zone_id
 
 // 3D model of a main plan (contract event-lageplan-3d v1 § 2, § 6).
 const model3d = "cai.plan.14.model" as const;
+/**
+ * The plan must belong to an event of the selected club before its model is read or written:
+ * the service checks only the person's right, which may cover another club too (codex round
+ * finding 1). The plan's event comes from its aggregate, then the event's club is compared.
+ */
+async function planOfClub(input: JsonObject, client: ComvenioApiClient, context: RequestContext): Promise<JsonObject> {
+  const aggregate = await readForClubCheck(`/events/map-plans/${encodeURIComponent(string(input, "plan_id"))}/map`, client, context, false);
+  const plan = aggregate && aggregate.plan && typeof aggregate.plan === "object" && !Array.isArray(aggregate.plan) ? asObject(aggregate.plan) : null;
+  if (!plan || typeof plan.event_id !== "string") {
+    throw refusal(context, "VALIDATION_FAILED", "event_not_in_club", "Das Event gehört nicht zum gewählten Verein.");
+  }
+  await eventOfClub({ ...input, event_id: plan.event_id }, client, context, false);
+  return input;
+}
+/** An https link without user name or password (codex finding 4); anything else is dropped. */
+const safeLink = (value: JsonValue | undefined): JsonValue => {
+  if (typeof value !== "string") return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && url.username === "" && url.password === "" ? value : null;
+  } catch {
+    return null;
+  }
+};
 const nullable = (value: JsonValue | undefined): JsonValue => value === undefined ? null : value;
 const cameraOut = (value: JsonValue | undefined): JsonValue => {
   if (value === null || value === undefined) return null;
@@ -1250,7 +1274,7 @@ function modelView(value: JsonValue): JsonObject {
       note: nullable(row.note),
       credits: list(row.credits).map((entry) => {
         const credit = asObject(entry);
-        return { text: typeof credit.text === "string" ? credit.text : "", url: nullable(credit.url) };
+        return { text: typeof credit.text === "string" ? credit.text : "", url: safeLink(credit.url) };
       }),
       rights_confirmed: row.rights_confirmed === true,
       rights_confirmed_at: nullable(row.rights_confirmed_at),
@@ -1274,11 +1298,11 @@ function modelView(value: JsonValue): JsonObject {
     stale: row.stale === true,
   };
 }
-simple(model3d, "show", "GET", by("/events/map-plans/", "plan_id", "/model"), { response: (value) => modelView(value) });
-simple(model3d, "set", "PUT", by("/events/map-plans/", "plan_id", "/model"), { body: (i) => object(i, "model"), response: (value) => modelView(value) });
+simple(model3d, "show", "GET", by("/events/map-plans/", "plan_id", "/model"), { prepare: planOfClub, response: (value) => modelView(value) });
+simple(model3d, "set", "PUT", by("/events/map-plans/", "plan_id", "/model"), { prepare: planOfClub, body: (i) => object(i, "model"), response: (value) => modelView(value) });
 // Removing keeps the files in the club's storage (§ 2 "Beanstandete Datei": delete them or make
 // them private with cai.data.10.visibility).
-simple(model3d, "remove", "DELETE", by("/events/map-plans/", "plan_id", "/model"), { deleted_id: "plan_id" });
+simple(model3d, "remove", "DELETE", by("/events/map-plans/", "plan_id", "/model"), { prepare: planOfClub, deleted_id: "plan_id" });
 
 export function hasK8OperationHandler(actionId: K8ActionId, operation: string): boolean {
   return specs.has(key(actionId, operation));
