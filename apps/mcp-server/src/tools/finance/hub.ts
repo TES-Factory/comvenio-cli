@@ -231,6 +231,84 @@ const investmentOwn = {
     assertHerkunft(investmentPlanRecord(await request(client, context, "GET", `/investment-plans/${str(input, "investment_plan_id")}`)), context, "Investitionsplan");
   },
 };
+// finanz-fluss v1.2: a target of a project link must stand in the lists of a project of the
+// club — item or funding source (Gegenlesen 1b519f34, 2). The service refuses foreign targets
+// too; the connector checks before it writes.
+// Type and id together: an item never passes as a funding source (Gegenlesen 81eea5c8, 5).
+async function projectTargets(input: JsonObject, context: RequestContext, client: ComvenioApiClient, planId: string): Promise<Set<string>> {
+  assertHerkunft(investmentPlanRecord(await request(client, context, "GET", `/investment-plans/${planId}`)), context, "Investitionsplan");
+  const ids = new Set<string>();
+  for (const [part, type] of [["items", "INVESTMENT_ITEM"], ["funding-sources", "FUNDING_SOURCE"]] as const) {
+    const rows = await request(client, context, "GET", `/investment-plans/${planId}/${part}`);
+    for (const row of Array.isArray(rows) ? rows : []) {
+      if (row !== null && typeof row === "object" && !Array.isArray(row) && typeof row.id === "string") ids.add(`${type}:${row.id}`);
+    }
+  }
+  return ids;
+}
+function refuseForeignTarget(context: RequestContext): never {
+  throw createConnectorError({ code: "TENANT_MISMATCH", message: "Das Ziel gehört zu keinem Vorhaben dieses Vereins.", request_id: context.request_id ?? "", retryable: false });
+}
+const flowLinkOwn = {
+  template: "/positions/{position_id}",
+  check: async (input: JsonObject, context: RequestContext, client: ComvenioApiClient) => {
+    await positionOwn.check(input, context, client);
+    const ids = await projectTargets(input, context, client, str(input, "investment_plan_id"));
+    if (!ids.has(`${str(input, "target_type")}:${str(input, "target_id")}`)) refuseForeignTarget(context);
+  },
+};
+const takeOverOwn = {
+  template: "/investment-plans/{investment_plan_id}",
+  check: async (input: JsonObject, context: RequestContext, client: ComvenioApiClient) => {
+    const ids = await projectTargets(input, context, client, str(input, "investment_plan_id"));
+    const body = input.data !== null && typeof input.data === "object" && !Array.isArray(input.data) ? input.data : {};
+    const planId = typeof body.finance_plan_id === "string" ? body.finance_plan_id : "";
+    const plan = assertHerkunft(await request(client, context, "GET", `${club(input)}/finance-plans/by-id/${planId}`), context, "Haushalt");
+    // v1.2 A2: only into a club plan.
+    if (plan.department_id !== null && plan.department_id !== undefined) {
+      throw createConnectorError({ code: "VALIDATION_FAILED", message: "take_over_department_plan", request_id: context.request_id ?? "", retryable: false });
+    }
+    const lines = Array.isArray(body.lines) ? body.lines : [];
+    for (const line of lines) {
+      const row = line !== null && typeof line === "object" && !Array.isArray(line) ? line : {};
+      if (typeof row.target_id !== "string" || !ids.has(`${String(row.target_type)}:${row.target_id}`)) refuseForeignTarget(context);
+    }
+  },
+};
+const reassignOwn = {
+  template: "/entries/{entry_id}",
+  check: async (input: JsonObject, context: RequestContext, client: ComvenioApiClient) => {
+    const entry = assertHerkunft(await request(client, context, "GET", `/entries/${str(input, "entry_id")}`), context, "Buchung");
+    // In a department context the entry's own position must stand there too (Gegenlesen 81eea5c8, 2).
+    if (context.department_id && typeof entry.budget_position_id === "string") {
+      assertHerkunft(await request(client, context, "GET", `/positions/${entry.budget_position_id}`), context, "Position der Buchung");
+    }
+    await positionOwn.check(input, context, client);
+  },
+};
+// finanz-fluss v1.2 A4 (N1): before the decisions of stage Z4.2 the planned funding is no
+// coverage. The existing views keep their figures, but no traffic light leaves the connector.
+// The labels come only from the funding summary (all sources, loans included); the feasibility
+// counts grants and donations only and loses its status in every answer (Gegenlesen 81eea5c8, 7).
+function withoutStatus(value: JsonValue): JsonValue {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
+  return { ...value, status: null, coverage_basis: "PLAN_ONLY" };
+}
+function fundingLabels(value: JsonValue): JsonValue {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
+  const out: JsonObject = { ...value, coverage_basis: "PLAN_ONLY" };
+  if (typeof out.total_funding_cents === "number") out.planned_funding_cents = out.total_funding_cents;
+  if (typeof out.own_share_cents === "number") out.rest_by_plan_cents = out.own_share_cents;
+  return out;
+}
+function planOnly(view: string, value: JsonValue): JsonValue {
+  if (view === "feasibility") return withoutStatus(value);
+  if (view === "funding-summary") return fundingLabels(value);
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
+  return { ...value, ...(value.feasibility !== undefined ? { feasibility: withoutStatus(value.feasibility as JsonValue) } : {}),
+    ...(value.funding !== undefined ? { funding: fundingLabels(value.funding as JsonValue) } : {}), coverage_basis: "PLAN_ONLY" };
+}
+
 const scenarioOwn = {
   template: "/scenarios/{scenario_id}",
   check: async (input: JsonObject, context: RequestContext, client: ComvenioApiClient) => {
@@ -627,6 +705,25 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
       preflight: positionOwn },
     { op: "position_link_remove", method: "DELETE", template: "/positions/{position_id}/link", path: (i) => `/positions/${str(i, "position_id")}/link`, risk: "critical",
       shape: { position_id: uuid, confirm_closed_plan: z.boolean().optional() }, query: (i) => optional(i, ["confirm_closed_plan"]), preflight: positionOwn },
+    // finanz-fluss v1 § 2, § 3.3 with v1.2: link a position to an item or a
+    // funding source of a project, remove the link, classify a project cost,
+    // read the versions of kind, link, take-over and classification.
+    { op: "flow_link_set", method: "PUT", template: "/positions/{position_id}/flow-link", path: (i) => `/positions/${str(i, "position_id")}/flow-link`, risk: "critical",
+      shape: { position_id: uuid, investment_plan_id: uuid, target_type: z.enum(["INVESTMENT_ITEM", "FUNDING_SOURCE"]), target_id: uuid, function: z.string().max(40), reason: z.string().max(500).optional() },
+      body: (i) => ({ target_type: str(i, "target_type"), target_id: str(i, "target_id"), function: str(i, "function"), ...(typeof i.reason === "string" ? { reason: i.reason } : {}) }) as JsonValue,
+      preflight: flowLinkOwn, reads: ["/investment-plans/{investment_plan_id}", "/investment-plans/{investment_plan_id}/items", "/investment-plans/{investment_plan_id}/funding-sources"] },
+    { op: "flow_link_remove", method: "DELETE", template: "/positions/{position_id}/flow-link", path: (i) => `/positions/${str(i, "position_id")}/flow-link`, risk: "critical",
+      shape: { position_id: uuid, reason: z.string().max(500).optional() }, query: (i) => optional(i, ["reason"]), preflight: positionOwn },
+    { op: "classification", method: "PUT", template: "/positions/{position_id}/classification", path: (i) => `/positions/${str(i, "position_id")}/classification`, risk: "write",
+      shape: { position_id: uuid, classification: z.string().max(40), note: z.string().max(500).optional() },
+      body: (i) => ({ classification: str(i, "classification"), ...(typeof i.note === "string" ? { note: i.note } : {}) }) as JsonValue, preflight: positionOwn },
+    { op: "flow_versions", method: "GET", template: "/flow-versions", path: () => "/flow-versions", risk: "read",
+      shape: { position_id: uuid, object_type: z.enum(["POSITION_KIND", "FLOW_LINK", "TAKE_OVER", "CLASSIFICATION"]) },
+      query: (i) => ({ object_type: str(i, "object_type"), object_id: str(i, "position_id") }), preflight: positionOwn },
+    // finanz-fluss v1 § 4.3: move an entry onto a linked position of the same plan (version REASSIGN).
+    { op: "entry_reassign", method: "POST", template: "/entries/{entry_id}/reassign", path: (i) => `/entries/${str(i, "entry_id")}/reassign`, risk: "critical",
+      shape: { entry_id: uuid, position_id: uuid, reason: z.string().max(500) },
+      body: (i) => ({ position_id: str(i, "position_id"), reason: str(i, "reason") }) as JsonValue, preflight: reassignOwn, reads: "/positions/{position_id}" },
     { op: "tax_sphere", method: "PUT", template: "/positions/{position_id}/tax-sphere", path: (i) => `/positions/${str(i, "position_id")}/tax-sphere`, risk: "write", shape: { position_id: uuid, data }, body: payload, preflight: positionOwn },
     // Korrekturschleife (Tom 2026-09-23): Beanstandung einer Buchung mit Grund.
     // Erledigt wird sie durch Korrektur, Storno, Beleg oder Rückzug.
@@ -727,7 +824,19 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     ...(["dashboard", "feasibility", "funding-summary", "loan-details"] as const).map((view): Op => ({
       op: view.replace("-", "_"), method: "GET", template: `/investment-plans/{investment_plan_id}/${view}`, path: (i) => `/investment-plans/${str(i, "investment_plan_id")}/${view}`,
       risk: "read", shape: { investment_plan_id: uuid }, preflight: investmentOwn,
+      ...(view === "loan-details" ? {} : { map: (value: JsonValue) => planOnly(view, value) }),
     })),
+    // finanz-fluss v1 § 2.1 with v1.2: the flow of a project — slices in the budgets, paid and
+    // received from the entries; no coverage before the decisions (stage Z4.2).
+    { op: "flow", method: "GET", template: "/investment-plans/{investment_plan_id}/flow", path: (i) => `/investment-plans/${str(i, "investment_plan_id")}/flow`, risk: "read",
+      shape: { investment_plan_id: uuid, as_of: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u).optional(), as_recorded: z.string().max(40).optional() },
+      query: (i) => optional(i, ["as_of", "as_recorded"]), preflight: investmentOwn },
+    // finanz-fluss v1 § 3 with v1.2 A1/A2: take items and sources over into a club budget —
+    // data.preview true shows the positions without writing; once per target, function and plan.
+    // Critical: a take-over creates positions and links them (Gegenlesen 1b519f34, 3).
+    { op: "take_over", method: "POST", template: "/investment-plans/{investment_plan_id}/take-over", path: (i) => `/investment-plans/${str(i, "investment_plan_id")}/take-over`, risk: "critical",
+      shape: { investment_plan_id: uuid, data }, body: payload, preflight: takeOverOwn,
+      reads: ["/investment-plans/{investment_plan_id}/items", "/investment-plans/{investment_plan_id}/funding-sources", BY_ID] },
   ] },
   "cai.finance.33.investment_item": { source: "investment-item", ops: [
     { op: "list", method: "GET", template: "/investment-plans/{investment_plan_id}/items", path: (i) => `/investment-plans/${str(i, "investment_plan_id")}/items`, risk: "read", shape: { investment_plan_id: uuid }, preflight: investmentOwn },
@@ -736,6 +845,12 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
       preflight: listed("/investment-plans/{investment_plan_id}/items", (i) => `/investment-plans/${str(i, "investment_plan_id")}/items`, "item_id", "Investitionsposten", (i) => `/investment-plans/${str(i, "investment_plan_id")}`) },
     { op: "delete", method: "DELETE", template: "/investment-items/{item_id}", path: (i) => `/investment-items/${str(i, "item_id")}`, risk: "critical", shape: { investment_plan_id: uuid, item_id: uuid },
       preflight: listed("/investment-plans/{investment_plan_id}/items", (i) => `/investment-plans/${str(i, "investment_plan_id")}/items`, "item_id", "Investitionsposten", (i) => `/investment-plans/${str(i, "investment_plan_id")}`) },
+    // finanz-fluss v1 § 4.1 with v1.2 A3: completion of an item (a linked item completes only here).
+    ...(["complete", "reopen"] as const).map((step): Op => ({
+      op: step, method: "POST", template: `/investment-items/{item_id}/${step}`, path: (i) => `/investment-items/${str(i, "item_id")}/${step}`, risk: "write",
+      shape: { investment_plan_id: uuid, item_id: uuid, data }, body: payload,
+      preflight: listed("/investment-plans/{investment_plan_id}/items", (i) => `/investment-plans/${str(i, "investment_plan_id")}/items`, "item_id", "Investitionsposten", (i) => `/investment-plans/${str(i, "investment_plan_id")}`),
+    })),
   ] },
   "cai.finance.34.investment_funding": { source: "investment-funding", ops: [
     { op: "list", method: "GET", template: "/investment-plans/{investment_plan_id}/funding-sources", path: (i) => `/investment-plans/${str(i, "investment_plan_id")}/funding-sources`, risk: "read", shape: { investment_plan_id: uuid }, preflight: investmentOwn },

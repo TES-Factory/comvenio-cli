@@ -60,6 +60,9 @@ const positionChanges = nonEmpty({
   // das Ziel einer Verschiebung und wird vom ToolSet gegen den Kontext geprueft.
   department_id: uuid.nullable().optional(),
   comment: notes.nullable().optional(), recurring: z.boolean().optional(),
+  // finanz-fluss v1 § 1: the kind of a position; with entries only with a reason.
+  position_kind: z.enum(["STANDARD", "PROJECT_COST", "PROJECT_FUNDING", "FINANCING", "LOAN_INTEREST"]).optional(),
+  kind_change_reason: z.string().trim().min(1).max(500).optional(),
 });
 // Genau eine Richtung je Buchung — dieselbe Regel wie `xor_amount` im Dienst,
 // hier vorgezogen, damit der Fehler vor dem Netz auffällt und als Satz statt

@@ -25,7 +25,7 @@ export function minimizePlan(value: JsonValue): JsonValue {
   return select(value, [["plan_id", "id"], ["year", "year"], ["status", "status"], ["available_capital_cents", "available_capital_cents"], ["notes", "notes"], ["closed_at", "closed_at"], ["created_at", "created_at"]]);
 }
 export function minimizePosition(value: JsonValue): JsonValue {
-  return select(value, [
+  const out = select(value, [
     ["position_id", "id"], ["plan_id", "finance_plan_id"], ["department_id", "department_id"], ["category", "category"], ["name", "name"], ["position_number", "position_number"],
     ["context_type", "context_type"], ["context_id", "context_id"], ["parent_position_id", "parent_position_id"],
     ["revenue_planned_cents", "revenue_planned_cents"], ["expense_planned_cents", "expense_planned_cents"],
@@ -33,13 +33,25 @@ export function minimizePosition(value: JsonValue): JsonValue {
     ["revenue_previous_year_cents", "revenue_previous_year_cents"], ["expense_previous_year_cents", "expense_previous_year_cents"],
     ["children_revenue_planned_cents", "children_revenue_planned_cents"], ["children_expense_planned_cents", "children_expense_planned_cents"], ["child_count", "child_count"],
     ["comment", "comment"], ["recurring", "recurring"], ["plan_source", "plan_source"], ["plan_imported_at", "plan_imported_at"],
+    // finanz-fluss v1 § 1, v1.2 A5/A6: kind, review state, classification and the project link
+    // (the service already reduces the link for a caller without the club-wide right).
+    ["position_kind", "position_kind"], ["review_state", "review_state"], ["classification", "classification"],
+    ["slice_group_id", "slice_group_id"],
   ]);
+  // The link only as type, function and year: its target (title, id) belongs to the project
+  // view of the club-wide right, never to a position read in a department (Gegenlesen 81eea5c8, 4).
+  const link = record(record(value).flow_link ?? null);
+  return Object.keys(link).length === 0 ? out : { ...record(out), flow_link: Object.fromEntries(
+    (["target_type", "function", "slice_year"] as const).filter((k) => link[k] !== undefined).map((k) => [k, link[k]!]),
+  ) } as JsonValue;
 }
 export function minimizeEntry(value: JsonValue): JsonValue {
   return select(value, [
     ["entry_id", "id"], ["position_id", "budget_position_id"], ["entry_number", "entry_number"], ["description", "description"],
     ["revenue_cents", "revenue_cents"], ["expense_cents", "expense_cents"], ["booking_date", "booking_date"], ["receipt_file_id", "receipt_file_id"],
     ["source_type", "source_type"], ["source_id", "source_id"], ["source_reference", "source_reference"], ["notes", "notes"], ["approved_at", "approved_at"], ["created_at", "created_at"],
+    // finanz-fluss v1 § 4.3: possible_duplicate, filtered by the service to what the caller may see.
+    ["warnings", "warnings"],
   ]);
 }
 function minimizeSummaryRow(value: JsonValue): JsonValue {

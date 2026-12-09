@@ -267,6 +267,15 @@ describe("finance run tax-profile: Bestätigung und Abteilung", () => {
     expect(String(result.next_step)).toMatch(/^comvenio action confirm --preview-id p-1 --confirmation-token=t{43} --idempotency-key [0-9a-f-]{36}$/u);
   });
 
+  test("finanz-fluss v1.2: moving a project link or an entry ends with the preview", async () => {
+    for (const operation of ["flow_link_set", "flow_link_remove", "entry_reassign"]) {
+      const { calls, client } = recorder();
+      const result = await runHub(client, "entry", operation, { input: '{"position_id": "x"}' });
+      expect(calls).toEqual([`call ${operation}`]);
+      expect(result.confirmation_required).toBe(true);
+    }
+  });
+
   test("other critical steps keep confirming themselves", async () => {
     const { calls, client } = recorder();
     await runHub(client, "plan-lifecycle", "close", { input: '{"plan_id": "x"}' });
@@ -280,6 +289,23 @@ describe("finance run tax-profile: Bestätigung und Abteilung", () => {
         .rejects.toThrow("--department");
       expect(calls).toEqual([]);
     }
+  });
+});
+
+// finanz-fluss v1.2: flow and flow_versions read — no key, no confirmation.
+describe("finance run flow", () => {
+  test("flow and flow_versions are reads", async () => {
+    const calls: Array<{ action_id: string; input: Record<string, unknown>; idempotency_key?: string }> = [];
+    const client = {
+      async callAction(input: { action_id: string; input: Record<string, unknown>; idempotency_key?: string }) { calls.push(input); return { status: "completed", result: {} }; },
+      async confirm() { throw new Error("no confirmation expected"); },
+    } as never;
+    await runHub(client, "investment-plan", "flow", { input: '{"investment_plan_id": "p"}' });
+    await runHub(client, "entry", "flow_versions", { input: '{"position_id": "x", "object_type": "FLOW_LINK"}' });
+    expect(calls.map((c) => [c.action_id, c.input.operation, c.idempotency_key])).toEqual([
+      ["cai.finance.32.investment_plan", "flow", undefined],
+      ["cai.finance.25.entry_correction", "flow_versions", undefined],
+    ]);
   });
 });
 

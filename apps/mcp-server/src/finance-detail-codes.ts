@@ -125,4 +125,12 @@ export const FINANCE_DETAIL_CODES: ReadonlySet<string> = new Set([
   "payment_day_in_closed_period", "money_account_foreign", "report_not_approved",
   "cash_shortfall_open", "cash_shortfall_evidence_required", "cash_shortfall_reason_required",
   "cash_shortfall_transition_invalid", "cash_shortfall_filter_invalid",
+  // finanz-fluss v1.2 (Z4.1): project links, take-over, completion, classification, reassign.
+  // The sentence after a code can name a plan year or an amount; only the code passes.
+  "flow_link_function_mismatch", "flow_link_other_club", "flow_link_reason_required", "flow_link_removed",
+  "flow_link_target_in_use", "flow_link_target_invalid", "flow_link_target_type_unsupported",
+  "take_over_amount_invalid", "take_over_department_plan", "parts_sum_mismatch",
+  "actual_cost_derived", "status_via_complete", "item_canceled",
+  "classification_note_required", "classification_unsupported",
+  "reassign_other_plan", "reassign_reason_required", "reassign_target_not_linked",
 ]);
