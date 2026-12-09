@@ -267,6 +267,15 @@ describe("finance run tax-profile: Bestätigung und Abteilung", () => {
     expect(String(result.next_step)).toMatch(/^comvenio action confirm --preview-id p-1 --confirmation-token=t{43} --idempotency-key [0-9a-f-]{36}$/u);
   });
 
+  test("finanz-fluss v1.2: moving a project link or an entry ends with the preview", async () => {
+    for (const operation of ["flow_link_set", "flow_link_remove", "entry_reassign"]) {
+      const { calls, client } = recorder();
+      const result = await runHub(client, "entry", operation, { input: '{"position_id": "x"}' });
+      expect(calls).toEqual([`call ${operation}`]);
+      expect(result.confirmation_required).toBe(true);
+    }
+  });
+
   test("other critical steps keep confirming themselves", async () => {
     const { calls, client } = recorder();
     await runHub(client, "plan-lifecycle", "close", { input: '{"plan_id": "x"}' });
