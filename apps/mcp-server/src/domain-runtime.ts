@@ -1307,7 +1307,10 @@ function highestRisk(operations: DomainOperation[]): ActionRisk {
  * An entry leaves this list with the PROD release, which Tom decides.
  */
 // cai.plan.14.model: the 3D site plan, accepted for DEV only (contract event-lageplan-3d v1).
-export const DEVELOPMENT_RELEASED_ACTION_IDS: ReadonlySet<string> = new Set(["cai.event.35.page_scaffold", "cai.plan.14.model"]);
+// cai.event.36.feed_…: the event's guest feed (moments), DEV only for the Jagabluat festival page.
+export const DEVELOPMENT_RELEASED_ACTION_IDS: ReadonlySet<string> = new Set([
+  "cai.event.35.page_scaffold", "cai.plan.14.model", "cai.event.36.feed_list_post_moderation_approve_reject",
+]);
 export const DEVELOPMENT_ONLY_ACTION_IDS: ReadonlySet<string> = new Set([
   "cai.persona.01.create", "cai.persona.02.list", "cai.persona.03.delete", "cai.persona.04.found_club",
   ...DEVELOPMENT_RELEASED_ACTION_IDS,

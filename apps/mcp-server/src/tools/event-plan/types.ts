@@ -39,6 +39,7 @@ export const K8_EVENT_ACTION_IDS = [
   "cai.event.33.own_group_get_set",
   "cai.event.34.table_suggest_confirm",
   "cai.event.35.page_scaffold",
+  "cai.event.36.feed_list_post_moderation_approve_reject",
 ] as const;
 
 export const K8_PLAN_ACTION_IDS = [
@@ -66,7 +67,8 @@ export type K8ExecutionGate = "inline" | "write_safety" | "event_confirmation" |
 
 export interface K8BackendRoute {
   method: ComvenioHttpMethod;
-  service: "event" | "supply";
+  // message: the event's guest feed (moments), cai.event.36.
+  service: "event" | "supply" | "message";
   normalized_path_template: string;
   purpose: "read" | "mutation" | "preflight";
 }

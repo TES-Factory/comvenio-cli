@@ -109,11 +109,26 @@ const seriesData = z.object({
   timezone: timezone.default("Europe/Berlin"), rrule: seriesFields.rrule.optional(),
 }).strict().refine((value) => value.series_type === "YEARLY_TEMPLATE" || value.rrule !== undefined, "Eine wiederkehrende Serie braucht eine Regel (rrule).");
 const seriesChanges = z.object(seriesFields).partial().strict().refine((value) => Object.keys(value).length > 0);
-const areaData = z.object({ name: shortText, description: text.nullable().optional(), color: color.nullable().optional(), is_public: z.boolean().default(false), public_description: text.nullable().optional(), area_category: z.string().max(100).nullable().optional() }).strict();
+// opens_at/closes_at: opening hours of the area (EventAreaBase, EventAreaBulkCreateItem, EventAreaUpdate);
+// the public event page shows them on the area.
+const areaData = z.object({ name: shortText, description: text.nullable().optional(), color: color.nullable().optional(), is_public: z.boolean().default(false), public_description: text.nullable().optional(), area_category: z.string().max(100).nullable().optional(), opens_at: dateTime.nullable().optional(), closes_at: dateTime.nullable().optional() }).strict();
 const areaChanges = changesOf(areaData).refine((value) => Object.keys(value).length > 0);
 const noteData = z.object({ content: text, is_public: z.boolean().default(false) }).strict();
 const leadData = z.object({ member_id: uuid, role: z.string().max(160).nullable().optional() }).strict();
-const programData = z.object({ title: shortText, description: text.nullable().optional(), start_time: dateTime.nullable().optional(), end_time: dateTime.nullable().optional(), location: z.string().max(500).nullable().optional(), sort_order: z.number().int().min(0).max(100_000).optional() }).strict();
+// Field names of the event-service (EventProgramItemCreate/Update). The columns are unbounded strings;
+// the limits here are the connector's. location was dropped: the service has no such field and
+// ignored it without an error (found 2026-12-09 for the Jagabluat festival page).
+// image_file_id/flyer_file_id: content-service files of the club (header visual, flyer as image or PDF).
+// reference_type is free text in the service; the web app writes "tournament" (with reference_id).
+const programData = z.object({
+  title: shortText, description: text.nullable().optional(), start_time: dateTime.nullable().optional(), end_time: dateTime.nullable().optional(),
+  time_label: z.string().trim().max(80).nullable().optional().describe("Angezeigte Zeit statt start_time, z. B. \"Fr 16:00\" oder \"ab Einbruch der Dunkelheit\"."),
+  icon: z.string().trim().max(80).nullable().optional().describe("Name eines Lucide-Symbols, z. B. \"Music\", \"Beer\", \"Trophy\"."),
+  image_file_id: uuid.nullable().optional(), flyer_file_id: uuid.nullable().optional(),
+  reference_type: z.string().trim().min(1).max(80).nullable().optional(), reference_id: uuid.nullable().optional(),
+  reference_label: z.string().trim().max(300).nullable().optional(), reference_url: z.string().trim().max(2_048).nullable().optional(),
+  sort_order: z.number().int().min(0).max(100_000).optional(),
+}).strict();
 // Field names of the event-service (EventContactCreate/Update); club_id comes from OAuth.
 const contactData = z.object({ name: shortText, role: z.string().max(180).nullable().optional(), email: email.nullable().optional(), phone: z.string().max(100).nullable().optional(), notes: text.nullable().optional(), member_id: uuid.nullable().optional(), priority: z.enum(["normal", "important", "emergency"]).optional(), sort_order: z.number().int().optional(), visibility: z.enum(["public", "members", "admin"]).optional() }).strict();
 const resourceTarget = z.object({ target_type: z.string().min(1).max(80), target_id: uuid, quantity: z.number().min(0).max(1_000_000).optional(), notes: text.nullable().optional() }).strict();
@@ -126,7 +141,18 @@ const selectorIds = z.array(uuid).min(1).max(500);
 // (participant_count, external_name, …) were dropped by the service without an error.
 const registrationData = z.object({ attendee_count: z.number().int().min(1).max(10_000).default(1), contact_name: z.string().max(255).nullable().optional(), contact_email: email.nullable().optional(), contact_phone: z.string().max(64).nullable().optional(), notes: text.nullable().optional() }).strict();
 const registrationChanges = registrationData.omit({ attendee_count: true }).extend({ attendee_count: z.number().int().min(1).max(10_000), status: z.enum(["CONFIRMED", "CANCELLED"]) }).partial().strict();
-const themeData = z.object({ primary_color: color.optional(), secondary_color: color.optional(), accent_color: color.optional(), font_family: z.string().max(160).optional(), custom_copy: z.record(z.string().max(100), z.string().max(5_000)).refine((value) => Object.keys(value).length <= 100).optional() }).strict();
+// Fields of the event-service (EventDesignThemeCreate). The PUT is an upsert that replaces the whole
+// theme: a field left out is cleared. Until 2026-12-09 the action sent primary_color, accent_color,
+// font_family and custom_copy, which the service does not know: every theme_set ended in 422.
+// css_vars as the Design Studio writes them (primary, accent, secondary, bg, text, font_heading,
+// font_body, spacing_mode, card_radius, shadow_intensity, header_style).
+const themeData = z.object({
+  name: z.string().trim().min(1).max(255),
+  base_brief: text.nullable().optional(),
+  css_vars: z.record(z.string().min(1).max(64), z.string().max(200)).refine((value) => Object.keys(value).length <= 60, "Höchstens 60 Variablen.").default({}),
+  reference_image_ids: z.array(uuid).max(4).nullable().optional(),
+  mood_tags: z.array(z.string().trim().min(1).max(80)).max(20).nullable().optional(),
+}).strict();
 const syncData = z.object({ provider_id: z.string().min(1).max(160), external_club_id: z.string().min(1).max(300), team_id: uuid.nullable().optional(), active: z.boolean().default(true) }).strict();
 
 const planData = z.object({
@@ -1135,6 +1161,34 @@ const plan3dModelOut = z.object({
 const plan3dRemovedOut = z.object({ deleted: z.literal(true), id: uuid });
 const plan3dOutput = z.union([confirmationPreviewOut, plan3dModelOut, plan3dRemovedOut]);
 
+// Guest feed (moments) of an event: message-service app/routes/message.py, GuestFeedPostCreate and
+// its answers PublicEventFeedItem, PublicEventFeedPostResult and EventFeedModerationItem.
+// image_file_id names an image the content-service took through its guest-feed upload for exactly
+// this event (POST /public/event-feed/{event_id}/upload, object key event-feed/{event_id}/…), at most
+// 60 minutes before the post; any other file of the club is refused with 422. The CLI has no
+// upload of that kind yet.
+export const FEED_BODY_MAX = 500;
+const feedPostIn = z.object({
+  body: z.string().trim().max(FEED_BODY_MAX).optional(),
+  image_file_id: uuid.optional().describe("Nur ein Bild aus dem Gäste-Feed-Upload genau dieses Events, höchstens 60 Minuten vor dem Beitrag hochgeladen; eine andere Datei des Vereins lehnt der Dienst ab."),
+  as_club: z.boolean().default(true).describe("Beitrag im Namen des gewählten Vereins (Vereinszeile); der Dienst lässt die Zeile ohne Recht im Verein still weg."),
+}).strict().refine((value) => (value.body ?? "") !== "" || value.image_file_id !== undefined, "Text (body) oder Bild (image_file_id) angeben.");
+const feedUrl = z.string().max(8_192).nullable().optional();
+const feedItemOut = z.object({
+  id: uuid, body: optText(2_000), author_name: optText(400), avatar_url: feedUrl,
+  event_id: uuid.nullable().optional(), posted_as_club_id: uuid.nullable().optional(),
+  image_url: feedUrl, media_type: optText(20), created_at: z.string().max(64), reaction_count: z.number().int().min(0),
+});
+const feedPostOut = feedItemOut.extend({ moderation_status: z.string().max(20), awaiting_approval: z.boolean() });
+// Without guest_name: author_name carries the guest's name already; the guest's e-mail never leaves the service.
+const feedModerationOut = z.object({
+  id: uuid, body: optText(2_000), author_name: optText(400), posted_as_club_id: uuid.nullable().optional(),
+  image_url: feedUrl, media_type: optText(20), moderation_status: z.string().max(20),
+  hidden_by_admin: z.boolean(), flagged_for_review: z.boolean(), reported_count: z.number().int().min(0),
+  created_at: z.string().max(64), published_at: z.string().max(64).nullable().optional(),
+});
+const feedOutput = z.union([confirmationPreviewOut, z.array(feedItemOut).max(100), feedPostOut, z.array(feedModerationOut).max(200), feedModerationOut]);
+
 export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContract>> = Object.freeze({
   "cai.event.01.list": contract(plain({ range: localRange, view: z.string().max(80).optional(), complexity: z.enum(["simple", "multi_day"]).optional(), limit: z.number().int().min(1).max(200).default(50), cursor: z.string().max(500).optional() })),
   "cai.event.02.show": contract(plain({ event_id: uuid })),
@@ -1161,7 +1215,7 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
   "cai.event.10.assignment_list_add_remove_clear": contract(union([branch("list", { area_id: uuid }), branch("add", { area_id: uuid, event_id: uuid, member_id: uuid }), branch("remove", { area_id: uuid, member_id: uuid }, true), branch("clear", { area_id: uuid }, true)])),
   "cai.event.11.lead_list_add_update_delete": contract(union([branch("list", { area_id: uuid }), branch("add", { area_id: uuid, lead: leadData }), branch("update", { lead_id: uuid, changes: leadData.partial().strict() }), branch("delete", { lead_id: uuid }, true)])),
   "cai.event.12.area_note_list_add_update_delete": contract(union([branch("list", { area_id: uuid, limit: z.number().int().min(1).max(200).default(50), offset: z.number().int().min(0).default(0) }), branch("add", { area_id: uuid, note: noteData }), branch("update", { note_id: uuid, changes: changesOf(noteData) }), branch("delete", { note_id: uuid }, true)])),
-  "cai.event.13.program_list_add_update_delete_reorder": contract(union([branch("list", { event_id: uuid }), branch("add", { event_id: uuid, item: programData.extend({ area_id: uuid }).strict() }), branch("update", { item_id: uuid, changes: programData.partial().strict() }), branch("delete", { item_id: uuid }, true), branch("reorder", { event_id: uuid, item_ids: z.array(uuid).min(1).max(1_000) }, true)])),
+  "cai.event.13.program_list_add_update_delete_reorder": contract(union([branch("list", { event_id: uuid }), branch("add", { event_id: uuid, item: programData.extend({ area_id: uuid }).strict() }), branch("update", { item_id: uuid, changes: programData.extend({ area_id: uuid }).partial().strict() }), branch("delete", { item_id: uuid }, true), branch("reorder", { event_id: uuid, item_ids: z.array(uuid).min(1).max(1_000) }, true)])),
   "cai.event.14.contact_list_add_update_delete": contract(union([branch("list", { event_id: uuid }), branch("add", { event_id: uuid, contact: contactData.extend({ area_id: uuid }).strict() }), branch("update", { contact_id: uuid, changes: contactData.extend({ area_id: uuid }).partial().strict() }), branch("delete", { contact_id: uuid }, true)])),
   "cai.event.15.resource_list_add_set_remove_link_show_link_update_link_delete_usage_u": contract(union([
     branch("list", { event_id: uuid }), branch("add", { event_id: uuid, resource: resourceTarget }), branch("set", { event_id: uuid, resources: z.array(resourceTarget).max(500) }), branch("remove", { event_id: uuid, target_type: z.string().max(80), target_id: uuid }, true),
@@ -1260,6 +1314,14 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
       ctx.addIssue({ code: "custom", path: ["expected_etag"], message: "Entweder expected_etag (aus show) oder create: true für die Erstanlage angeben." });
     }
   }), scaffoldOutput),
+  // Guest feed (moments) of an event; every operation names the event (bound to the selected club).
+  "cai.event.36.feed_list_post_moderation_approve_reject": contract(union([
+    branch("list", { event_id: uuid, limit: z.number().int().min(1).max(100).default(50), offset: z.number().int().min(0).max(100_000).default(0) }),
+    branch("post", { event_id: uuid, post: feedPostIn }, true),
+    branch("moderation", { event_id: uuid, include_published: z.boolean().default(true), limit: z.number().int().min(1).max(200).default(100), offset: z.number().int().min(0).max(100_000).default(0) }),
+    branch("approve", { event_id: uuid, post_id: uuid }, true),
+    branch("reject", { event_id: uuid, post_id: uuid }),
+  ]), feedOutput),
   "cai.event.28.menu_list_assign_unassign": contract(union([branch("list", { event_id: uuid }), branch("assign", { event_id: uuid, event_area_id: uuid, menu_id: uuid, notes: text.nullable().optional() }), branch("unassign", { event_menu_id: uuid }, true)])),
 
   "cai.plan.01.list": contract(plain({ event_id: uuid })),

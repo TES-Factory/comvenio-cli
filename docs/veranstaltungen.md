@@ -143,7 +143,7 @@ Statt des Design-Studios kann die öffentliche Eventseite ein eigenes Gerüst ze
 
 ### Bereiche einrichten, besetzen und dokumentieren
 
-1. Bereich anlegen: `comvenio action call cai.event.09.area_list_add_show_update_delete_bulk_copy --input '{"operation":"add","event_id":"<event-id>","area":{"name":"Bühne","description":"Programm und Technik","color":"#7c3aed","is_public":true,"area_category":"stage"}}'`, oder mehrere in einem Aufruf (kritisch) mit `operation=bulk` und `areas`. Bereichsfelder sind `name`, `description`, `color`, `is_public`, `public_description` und `area_category`; ob ein Bereich die Default-Area ist, entsteht automatisch beim Event und lässt sich über die Action nicht setzen.
+1. Bereich anlegen: `comvenio action call cai.event.09.area_list_add_show_update_delete_bulk_copy --input '{"operation":"add","event_id":"<event-id>","area":{"name":"Bühne","description":"Programm und Technik","color":"#7c3aed","is_public":true,"area_category":"stage"}}'`, oder mehrere in einem Aufruf (kritisch) mit `operation=bulk` und `areas`. Bereichsfelder sind `name`, `description`, `color`, `is_public`, `public_description`, `area_category` sowie die Öffnungszeiten `opens_at` und `closes_at` (Zeitpunkt mit Zeitzone, `null` löscht); ob ein Bereich die Default-Area ist, entsteht automatisch beim Event und lässt sich über die Action nicht setzen.
 2. Bereich ändern: `operation=update` mit `area_id` und `changes`. Bereich löschen (kritisch): `operation=delete` mit `area_id`, danach `comvenio action confirm …`.
 3. Mitglieder zuweisen: `comvenio action call cai.event.10.assignment_list_add_remove_clear --input '{"operation":"add","area_id":"<area-id>","event_id":"<event-id>","member_id":"<member-id>"}'`; entfernen (kritisch) mit `operation=remove` und `member_id`, leeren (kritisch) mit `operation=clear`.
 4. Bereichsleitung anlegen: `comvenio action call cai.event.11.lead_list_add_update_delete --input '{"operation":"add","area_id":"<area-id>","lead":{"member_id":"<member-id>","role":"Bereichsleitung"}}'`.
@@ -151,9 +151,21 @@ Statt des Design-Studios kann die öffentliche Eventseite ein eigenes Gerüst ze
 
 ### Programm und Kontakte pflegen
 
-1. Programmpunkt anlegen: `comvenio action call cai.event.13.program_list_add_update_delete_reorder --input '{"operation":"add","event_id":"<event-id>","item":{"area_id":"<area-id>","title":"Eröffnung","description":"Begrüßung durch den Vorstand","start_time":"2026-08-15T18:00:00+02:00","end_time":"2026-08-15T18:15:00+02:00","location":"Hauptbühne","sort_order":10}}'`.
+1. Programmpunkt anlegen: `comvenio action call cai.event.13.program_list_add_update_delete_reorder --input '{"operation":"add","event_id":"<event-id>","item":{"area_id":"<area-id>","title":"Eröffnung","description":"Begrüßung durch den Vorstand","start_time":"2026-08-15T18:00:00+02:00","end_time":"2026-08-15T18:15:00+02:00","time_label":"Sa 18:00","icon":"Music","image_file_id":"<file-id>","sort_order":10}}'`.
 2. Reihenfolge ändern (kritisch): `--input '{"operation":"reorder","event_id":"<event-id>","item_ids":["<program-item-1>","<program-item-2>"]}'` — `item_ids` trägt die neue Reihenfolge, danach `comvenio action confirm …`.
 3. Kontakt anlegen: `comvenio action call cai.event.14.contact_list_add_update_delete --input '{"operation":"add","event_id":"<event-id>","contact":{"area_id":"<area-id>","name":"Max Mustermann","role":"Technik","email":"max@example.org","phone":"+49...","visibility":"members"}}'`.
+
+Programmfelder neben Titel, Beschreibung und Zeiten: `time_label` (angezeigte Zeit statt `start_time`, z. B. „Sa ab 18 Uhr“), `icon` (Lucide-Symbol wie `Music`), `image_file_id` (Kopfbild) und `flyer_file_id` (Flyer als Bild oder PDF), beide Dateien des Vereins, sowie der Verweis `reference_type` (die Web-App nutzt `tournament`), `reference_id`, `reference_label` und `reference_url`. Bei `update` lässt sich zusätzlich `area_id` ändern; der Bereich muss zum Event oder seinem Fest gehören.
+
+### Momente (Gäste-Feed) der Eventseite
+
+Die Momente sind der Gäste-Feed eines Events: Besucher und Verein posten Text und Bilder, die auf der öffentlichen Eventseite erscheinen. Alle Operationen von `cai.event.36.feed_list_post_moderation_approve_reject` nennen das Event; es muss zum gewählten Verein gehören.
+
+1. Öffentliche Momente lesen (nur bei einem veröffentlichten öffentlichen Event): `comvenio action call cai.event.36.feed_list_post_moderation_approve_reject --input '{"operation":"list","event_id":"<event-id>","limit":50}'`.
+2. Als Verein posten (kritisch, öffentlich): `--input '{"operation":"post","event_id":"<event-id>","post":{"body":"Der Festzug ist gestartet!"}}'`, danach `comvenio action confirm …`. Der Beitrag erscheint mit der Vereinszeile (`as_club`, Standard `true`); ohne Recht im Verein lässt der Dienst die Zeile still weg. Text höchstens 500 Zeichen. Der Dienst prüft Text und Bild, bevor der Beitrag öffentlich wird; verlangt der Verein Freigaben, wartet ein Beitrag ohne Veranstalterrecht (`awaiting_approval`).
+3. Bild zum Beitrag: `image_file_id` nimmt nur ein Bild aus dem Gäste-Feed-Upload genau dieses Events, höchstens 60 Minuten vor dem Beitrag hochgeladen. Eine andere Datei des Vereins lehnt der Dienst ab („Das Bild gehört nicht zu diesem Feed“). Diesen Upload bietet das CLI noch nicht.
+4. Moderationsliste (Recht `manage_events`): `--input '{"operation":"moderation","event_id":"<event-id>"}'` — mit `"include_published":false` nur die wartenden, abgelehnten, gemeldeten und ausgeblendeten Beiträge. Die E-Mail-Adresse eines Gasts zeigt die Liste nie.
+5. Freigeben (kritisch, öffentlich): `--input '{"operation":"approve","event_id":"<event-id>","post_id":"<post-id>"}'`, danach `comvenio action confirm …`. Ausblenden: `operation=reject` mit denselben Feldern; ein ausgeblendeter Beitrag lässt sich wieder freigeben. Gehört der Beitrag nicht zum genannten Event, ändert sich nichts (`feed_post_not_in_event`).
 
 ### Dateien, Ressourcen und Tags verknüpfen
 
@@ -172,7 +184,7 @@ Statt des Design-Studios kann die öffentliche Eventseite ein eigenes Gerüst ze
 
 1. Sponsor-Stammdaten legst du über die Sponsoring-Actions an (siehe eigener Artikel); die Verknüpfung mit dem Event läuft über `comvenio action call cai.event.18.sponsor_and_sponsor_program_workflows --input '{"operation":"link_add","event_id":"<event-id>","link":{"advertiser_id":"<advertiser-id>","tier":"gold"}}'`.
 2. Sponsor mit Programmpunkt verknüpfen: `--input '{"operation":"program_add","link_id":"<sponsor-link-id>","item_id":"<program-item-id>"}'`.
-3. Event-Theme setzen: `comvenio action call cai.event.22.design_theme_and_asset_workflows --input '{"operation":"theme_set","event_id":"<event-id>","theme":{"primary_color":"#123456","accent_color":"#f59e0b","font_family":"Inter"}}'`. Asset hochladen (kritisch, Datei vorher über die Datei-Actions hochladen): `--input '{"operation":"asset_upload","event_id":"<event-id>","file_id":"<file-id>","asset_type":"FLYER"}'`, danach `comvenio action confirm …`; Asset entfernen ebenfalls kritisch mit `operation=asset_delete`.
+3. Event-Theme setzen: `comvenio action call cai.event.22.design_theme_and_asset_workflows --input '{"operation":"theme_set","event_id":"<event-id>","theme":{"name":"Festdesign","css_vars":{"primary":"#123456","accent":"#f59e0b","font_heading":"Inter"},"mood_tags":["festlich"]}}'`. Asset hochladen (kritisch, Datei vorher über die Datei-Actions hochladen): `--input '{"operation":"asset_upload","event_id":"<event-id>","file_id":"<file-id>","asset_type":"FLYER"}'`, danach `comvenio action confirm …`; Asset entfernen ebenfalls kritisch mit `operation=asset_delete`. `theme_set` ersetzt das ganze Theme: `name` ist Pflicht, `css_vars` trägt die Farben und Schriften wie im Design-Studio (`primary`, `accent`, `secondary`, `bg`, `text`, `font_heading`, `font_body`, `spacing_mode`, `card_radius`, `shadow_intensity`, `header_style`), dazu `base_brief`, `mood_tags` und bis zu vier `reference_image_ids`; was fehlt, wird geleert.
 4. Public-Hub-Texte schlüsselweise mergen: `comvenio action call cai.event.23.copy_set_reset --input '{"operation":"set","event_id":"<event-id>","values":{"hero_kicker":"Vereinsfest","program_title":"Unser Programm"}}'`; einzelnen Schlüssel zurücksetzen (kritisch): `--input '{"operation":"reset","event_id":"<event-id>","key":"program_title"}'`.
 5. DJ-Einstellungen und -Wünsche: `comvenio action call cai.event.24.dj_settings_and_request_workflows --input '{"operation":"settings","event_id":"<event-id>"}'`, Wünsche mit `operation=requests`, Einstellungen ändern mit `operation=settings_set`, Wunsch-Status mit `operation=request_status` und `status` (`played`, `rejected`, `pending`), zurücksetzen (kritisch) mit `operation=reset`.
 6. Externe Team-Synchronisation anlegen und ausführen: `comvenio action call cai.event.25.external_sync_workflows --input '{"operation":"add","sync":{"provider_id":"nuliga_tennis","external_club_id":"<provider-club-id>"}}'`, danach ausführen (kritisch) mit `operation=run`, danach `comvenio action confirm …`.
@@ -277,7 +289,9 @@ Programmpunkt (`item`-Feld von `cai.event.13…`, `operation=add`):
   "description": "Band auf der Hauptbühne",
   "start_time": "2026-08-15T18:00:00+02:00",
   "end_time": "2026-08-15T20:00:00+02:00",
-  "location": "Hauptbühne",
+  "time_label": "Sa ab 18 Uhr",
+  "icon": "Music",
+  "image_file_id": "<file-id>",
   "sort_order": 20
 }
 ```
@@ -371,9 +385,10 @@ Event-Theme setzen:
   "operation": "theme_set",
   "event_id": "<event-id>",
   "theme": {
-    "primary_color": "#123456",
-    "accent_color": "#f59e0b",
-    "font_family": "Inter"
+    "name": "Festdesign",
+    "base_brief": "Festlich, Tracht, Abendstimmung",
+    "css_vars": {"primary": "#123456", "accent": "#f59e0b", "font_heading": "Inter"},
+    "mood_tags": ["festlich"]
   }
 }
 ```
@@ -989,6 +1004,7 @@ Zweck: Wer arbeitet wann und wo — und wo ist noch Platz für mich?
 - `cai.event.33.own_group_get_set` — get, set (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.event.34.table_suggest_confirm` — suggest, confirm, release (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.event.35.page_scaffold` — show, set, mode, delete, preview, preview_revoke (lesen, ändern mit Bestätigung, ändern) · Scopes: `event.read`, `event.write`
+- `cai.event.36.feed_list_post_moderation_approve_reject` — list, post, moderation, approve, reject (lesen, ändern mit Bestätigung, ändern) · Scopes: `event.read`, `event.write`
 - Felder und Werte: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"event"}'` (`club_id` setzt die Anmeldung — nie in `--input`)
 
 **plan**
