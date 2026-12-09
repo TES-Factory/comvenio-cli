@@ -25,7 +25,7 @@ export function minimizePlan(value: JsonValue): JsonValue {
   return select(value, [["plan_id", "id"], ["year", "year"], ["status", "status"], ["available_capital_cents", "available_capital_cents"], ["notes", "notes"], ["closed_at", "closed_at"], ["created_at", "created_at"]]);
 }
 export function minimizePosition(value: JsonValue): JsonValue {
-  return select(value, [
+  const out = select(value, [
     ["position_id", "id"], ["plan_id", "finance_plan_id"], ["department_id", "department_id"], ["category", "category"], ["name", "name"], ["position_number", "position_number"],
     ["context_type", "context_type"], ["context_id", "context_id"], ["parent_position_id", "parent_position_id"],
     ["revenue_planned_cents", "revenue_planned_cents"], ["expense_planned_cents", "expense_planned_cents"],
@@ -36,8 +36,14 @@ export function minimizePosition(value: JsonValue): JsonValue {
     // finanz-fluss v1 § 1, v1.2 A5/A6: kind, review state, classification and the project link
     // (the service already reduces the link for a caller without the club-wide right).
     ["position_kind", "position_kind"], ["review_state", "review_state"], ["classification", "classification"],
-    ["flow_link", "flow_link"], ["slice_group_id", "slice_group_id"],
+    ["slice_group_id", "slice_group_id"],
   ]);
+  // The link only as type, function and year: its target (title, id) belongs to the project
+  // view of the club-wide right, never to a position read in a department (Gegenlesen 81eea5c8, 4).
+  const link = record(record(value).flow_link ?? null);
+  return Object.keys(link).length === 0 ? out : { ...record(out), flow_link: Object.fromEntries(
+    (["target_type", "function", "slice_year"] as const).filter((k) => link[k] !== undefined).map((k) => [k, link[k]!]),
+  ) } as JsonValue;
 }
 export function minimizeEntry(value: JsonValue): JsonValue {
   return select(value, [

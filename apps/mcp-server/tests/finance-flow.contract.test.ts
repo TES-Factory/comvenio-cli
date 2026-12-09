@@ -5,6 +5,7 @@ import type { ComvenioApiClient, ComvenioApiRequest } from "@comvenio/comvenio-c
 import type { CapabilitySnapshot } from "../../../packages/auth/src/index.ts";
 
 import { createK14ToolSet, HUB_ACTION_DEFINITIONS } from "../src/tools/finance/index.ts";
+import { minimizePosition } from "../src/tools/finance/privacy.ts";
 
 // finanz-fluss v1.2 (stage Z4.1): link a position to a project, classify, take over,
 // read the flow, complete an item, move an entry. Routes exactly as in finance-service.
@@ -133,6 +134,39 @@ describe("finanz-fluss v1.2: Vorhaben und Haushalt", () => {
     }
   });
 
+  test("eine Postenkennung besteht nicht als Förderquelle, ein Abteilungshaushalt ist kein Ziel", async () => {
+    const cases: Array<[JsonValue, JsonValue, string]> = [
+      [{ target_type: "FUNDING_SOURCE", target_id: itemId, function: "GRANT", amount_cents: 1 }, { id: planId, club_id: clubId }, "TENANT_MISMATCH"],
+      [{ target_type: "INVESTMENT_ITEM", target_id: itemId, function: "COST", amount_cents: 1 }, { id: planId, club_id: clubId, department_id: actorId }, "VALIDATION_FAILED"],
+    ];
+    for (const [line, planAnswer, code] of cases) {
+      const rec = recording((request): JsonValue => request.path === `/clubs/${clubId}/finance-plans/by-id/${planId}` ? planAnswer : projectAnswer(request) ?? {});
+      await expect(createK14ToolSet({ client: rec.client, write_safety: allowWrites, confirmation: confirmAll }).execute({
+        action_id: "cai.finance.32.investment_plan",
+        input: { club_id: clubId, operation: "take_over", investment_plan_id: investmentId, data: { finance_plan_id: planId, preview: false, lines: [line] } },
+        context, capability_snapshot: manager,
+      })).rejects.toMatchObject({ code });
+      expect(rec.calls.every((call) => call.method === "GET")).toBe(true);
+    }
+  });
+
+  test("das Dashboard trägt keine Ampel und nimmt die Planwerte aus der Finanzierung", async () => {
+    const own = recording((request): JsonValue => request.path.endsWith("/dashboard")
+      ? { plan: { id: investmentId, club_id: clubId }, feasibility: { funding_cents: 5_200_000, own_share_cents: 9_900_000, status: "MACHBAR" },
+          funding: { total_funding_cents: 11_200_000, own_share_cents: 3_900_000 } }
+      : projectAnswer(request) ?? {});
+    const result = await createK14ToolSet({ client: own.client, write_safety: allowWrites }).execute({
+      action_id: "cai.finance.32.investment_plan",
+      input: { club_id: clubId, operation: "dashboard", investment_plan_id: investmentId },
+      context, capability_snapshot: manager,
+    });
+    const answer = result.result as { feasibility: Record<string, unknown>; funding: Record<string, unknown> };
+    expect(answer.feasibility.status).toBeNull();
+    expect(answer.feasibility.planned_funding_cents).toBeUndefined();
+    expect(answer.funding).toMatchObject({ planned_funding_cents: 11_200_000, rest_by_plan_cents: 3_900_000 });
+    expect(JSON.stringify(result.result)).not.toContain("MACHBAR");
+  });
+
   test("Machbarkeit und Dashboard tragen keine Ampel (v1.2 N1)", async () => {
     const own = recording((request): JsonValue => request.path.endsWith("/feasibility")
       ? { total_cost_cents: 100, funding_cents: 100, own_share_cents: 0, available_capital_cents: 0, buffer_cents: 0, status: "MACHBAR" }
@@ -142,7 +176,7 @@ describe("finanz-fluss v1.2: Vorhaben und Haushalt", () => {
       input: { club_id: clubId, operation: "feasibility", investment_plan_id: investmentId },
       context, capability_snapshot: manager,
     });
-    expect(result.result).toMatchObject({ status: null, coverage_basis: "PLAN_ONLY", planned_funding_cents: 100, rest_by_plan_cents: 0 });
+    expect(result.result).toMatchObject({ status: null, coverage_basis: "PLAN_ONLY" });
     expect(JSON.stringify(result.result)).not.toContain("MACHBAR");
   });
 
@@ -193,6 +227,21 @@ describe("finanz-fluss v1.2: Vorhaben und Haushalt", () => {
     expect(post.body).toEqual({ position_id: positionId, reason: "Bausteinaktion" });
     expect(own.calls.some((call) => call.method === "GET" && call.path === `/positions/${positionId}`)).toBe(true);
 
+    // In a department context the entry's own position must stand there too: one of another
+    // department moves nothing.
+    const departmentContext = { ...context, department_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" };
+    const otherPosition = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    const split = recording((request): JsonValue => request.path === `/entries/${entryId}`
+      ? { id: entryId, club_id: clubId, budget_position_id: otherPosition }
+      : request.path === `/positions/${otherPosition}` ? { id: otherPosition, club_id: clubId, department_id: actorId }
+        : { id: positionId, club_id: clubId, department_id: departmentContext.department_id });
+    await expect(createK14ToolSet({ client: split.client, write_safety: allowWrites, confirmation: confirmAll }).execute({
+      action_id: "cai.finance.25.entry_correction",
+      input: { club_id: clubId, operation: "entry_reassign", entry_id: entryId, position_id: positionId, reason: "Bausteinaktion" },
+      context: departmentContext, capability_snapshot: { ...manager, department_ids: [departmentContext.department_id] },
+    })).rejects.toMatchObject({ code: "TENANT_MISMATCH", message: expect.stringContaining("Position der Buchung") });
+    expect(split.calls.every((call) => call.method === "GET")).toBe(true);
+
     // A target position of another club: nothing is moved.
     const foreign = recording((request): JsonValue => request.path.startsWith("/positions") ? { id: positionId, club_id: otherClubId } : { id: entryId, club_id: clubId });
     await expect(createK14ToolSet({ client: foreign.client, write_safety: allowWrites, confirmation: confirmAll }).execute({
@@ -214,5 +263,24 @@ describe("finanz-fluss v1.2: Vorhaben und Haushalt", () => {
     const read = own.calls.at(-1)!;
     expect(`${read.method} ${read.path}`).toBe("GET /flow-versions");
     expect(read.query).toEqual({ object_type: "FLOW_LINK", object_id: positionId });
+  });
+
+  test("ein Posten nennt von seiner Verknüpfung nur Typ, Funktion und Jahr", () => {
+    const out = minimizePosition({ id: positionId, club_id: clubId, position_kind: "PROJECT_FUNDING", review_state: null,
+      flow_link: { target_type: "FUNDING_SOURCE", target_id: itemId, target_title: "Spende Familie Muster", function: "DONATION", slice_year: 2026 } }) as Record<string, unknown>;
+    expect(out.flow_link).toEqual({ target_type: "FUNDING_SOURCE", function: "DONATION", slice_year: 2026 });
+    expect(out.position_kind).toBe("PROJECT_FUNDING");
+    expect(JSON.stringify(out)).not.toContain("Muster");
+  });
+
+  test("die Art eines Postens ändert sich nicht im Abteilungskontext", async () => {
+    const departmentId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const rec = recording((): JsonValue => ({ id: positionId, club_id: clubId, department_id: departmentId }));
+    await expect(createK14ToolSet({ client: rec.client, write_safety: allowWrites, confirmation: confirmAll }).execute({
+      action_id: "cai.finance.11.position_update",
+      input: { club_id: clubId, position_id: positionId, changes: { position_kind: "PROJECT_COST" } },
+      context: { ...context, department_id: departmentId }, capability_snapshot: { ...manager, department_ids: [departmentId] },
+    })).rejects.toMatchObject({ code: "VALIDATION_FAILED", message: expect.stringContaining("Vereinskontext") });
+    expect(rec.calls).toHaveLength(0);
   });
 });
