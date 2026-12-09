@@ -32,6 +32,6 @@ describe("finance-flow-z4", () => {
   });
 
   test("the years of the other runs are reserved", () => {
-    expect(RESERVED_YEARS).toEqual([2020, 2022, 2023, 2024, 2025, 2026, 2027]);
+    expect(RESERVED_YEARS).toEqual([2020, 2022, 2023, 2024, 2025, 2026, 2027, 2030, 2031]);
   });
 });

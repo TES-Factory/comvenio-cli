@@ -137,7 +137,7 @@ export function registerFinanceCommands(cli: CAC): void {
     .action(async (action: string, id: string | undefined, operation: string | undefined, opts: FinanceCommandOpts) => {
       if (REMOVED_FINANCE_ACTIONS.has(action)) throw removedFinanceActionError(action);
       // A wrong option fails before the sign-in, the key status or an unlock (third reading 2).
-      if (action === "run") assertClubWideOptions(id, opts);
+      if (action === "run") assertClubWideOptions(id, opts, operation);
       assertKeyOptionTaken(action, opts);
       const state = await loadState();
       checkClubChoice(opts.club, state.oauth.clubId);

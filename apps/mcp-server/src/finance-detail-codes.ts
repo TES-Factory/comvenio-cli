@@ -133,4 +133,24 @@ export const FINANCE_DETAIL_CODES: ReadonlySet<string> = new Set([
   "actual_cost_derived", "status_via_complete", "item_canceled",
   "classification_note_required", "classification_unsupported",
   "reassign_other_plan", "reassign_reason_required", "reassign_target_not_linked",
+  // finanz-fluss v1.3 (Z4.2, finance-service #160) B13: funding case and decisions, loan terms and
+  // schedule, final costs, instalments, liquidity window, capital confirmation. The sentence after
+  // a code can name a decision, an entry, a plan year or an amount; only the code passes.
+  // decision_duplicate_suspected names the twin decision in its sentence: the CLI reads it with
+  // `decisions`, the code alone travels. capital_confirmation_required is the connector's own
+  // refusal before sending (the service drops the answer without the confirmed amount silently);
+  // service_type_invalid as well: a number or boolean of a decision or an instalment that the
+  // service would not read as one, refused before the preview (Gegenlesen 51b24773..1aba4c74, 8).
+  "funding_case_exists", "funding_case_in_use", "funding_case_type_invalid", "funding_case_role_unsupported",
+  "funding_case_basis_invalid", "funding_case_purpose_required", "assessment_ref_invalid",
+  "decision_changed", "decision_claim_invalid", "decision_correction_target_invalid", "decision_duplicate_suspected",
+  "decision_idempotency_conflict", "decision_order_invalid", "decision_reason_required", "decision_repayment_invalid",
+  "open_item_plan_mismatch",
+  "loan_terms_invalid", "loan_schedule_incomplete", "loan_schedule_negative_amortization",
+  "final_cost_below_paid", "item_not_completed",
+  "instalment_unknown", "instalment_amount_invalid", "instalment_positions_missing", "instalment_entries_invalid",
+  "instalment_position_not_club_wide", "flow_link_node_not_club_wide", "instalment_already_booked",
+  "instalment_entry_taken", "instalment_link_changed", "instalment_entry_changed", "instalment_loan_repaid",
+  "instalment_receipt_ambiguous", "booking_date_required", "payment_date_required",
+  "liquidity_window_invalid", "capital_confirmation_mismatch", "capital_confirmation_required", "service_type_invalid",
 ]);

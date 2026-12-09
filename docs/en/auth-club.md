@@ -115,6 +115,14 @@ Allowed are lower-case letters, digits and hyphen, at most 32 characters,
 starting with a letter or digit. Any other value stops with
 "COMVENIO_CLI_PROFILE ist ungültig: …".
 
+A script that writes can bind every call to one counterpart:
+`COMVENIO_EXPECT_CONNECTOR` names the connector address as
+`comvenio whoami --json` shows it under `connectorUrl` (for example
+`https://mcpdev.comvenio.app/cli`), `COMVENIO_EXPECT_CLUB` the club. The call
+checks both against the sign-in it loaded itself and stops without calling
+when that names another address (also another port or scheme) or another
+club — for example after a new `comvenio login` in the middle of a run.
+
 ### Signing in without a browser (machine grant)
 
 Scripts, CI runs and servers do not sign in through the browser but with a
