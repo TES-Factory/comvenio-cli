@@ -139,6 +139,8 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
   festival_club_unbound: { code: "CONFLICT", de: "Der Festdienst ordnet Einladungen noch nicht dem gewählten Verein zu; bitte die Einladung in der Web-App öffnen.", en: "The festival service does not bind invitations to the selected club yet; open the invitation in the web app." },
   festival_guest_club_not_in_club: { code: "NOT_FOUND", de: "Es wurde nichts geschrieben. Diese Einladung gehört nicht zum gewählten Verein.", en: "Nothing was written. This invitation does not belong to the selected club." },
   festival_guest_club_missing: { code: "NOT_FOUND", de: "Es wurde nichts geschrieben. Diesen Gastverein gibt es bei diesem Fest nicht.", en: "Nothing was written. This guest club is not part of this festival." },
+  // Guest feed (cai.event.36): approve or reject named a post that is not in the event's moderation list.
+  feed_post_not_in_event: { code: "NOT_FOUND", de: "Es wurde nichts geändert. Dieser Beitrag gehört nicht zu diesem Event.", en: "Nothing was changed. This post does not belong to this event." },
   event_not_in_club: { code: "VALIDATION_FAILED", de: "Es wurde nichts geschrieben. Das Event gehört nicht zum gewählten Verein.", en: "Nothing was written. The event does not belong to the selected club." },
   festival_not_in_club: { code: "VALIDATION_FAILED", de: "Es wurde nichts geschrieben. Das Fest gehört nicht zum gewählten Verein.", en: "Nothing was written. The festival does not belong to the selected club." },
   // Festival catering (event-festival-catering v1/v2; codex CLI catering 2026-12-07, findings 4 and 8).
