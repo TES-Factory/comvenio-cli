@@ -11,10 +11,11 @@
 // - menu items: deposit; cai.menu.12.allergen_review (new, DEV only): review and confirm.
 import { describe, expect, test } from "bun:test";
 
-import type { ComvenioApiClient, ComvenioApiRequest } from "@comvenio/comvenio-client";
+import { createComvenioApiClient, isConnectorError, type ComvenioApiClient, type ComvenioApiRequest } from "@comvenio/comvenio-client";
 import type { JsonValue, RequestContext } from "@comvenio/connector-contracts";
 
 import { availableIn } from "../src/domain-runtime.ts";
+import { publicToolError } from "../src/public-tool-error.ts";
 import { K8_ACTION_DEFINITIONS } from "../src/tools/event-plan/definitions.ts";
 import { executeK8Operation } from "../src/tools/event-plan/handlers.ts";
 import { buildEventPreview } from "../src/tools/event-plan/preview.ts";
@@ -441,5 +442,50 @@ describe("cai.menu.12.allergen_review (lageplan-3d v2 § 4.4), DEV only", () => 
     const { client } = supplyClient({});
     const preview = await buildK11Preview(K11_ACTION_DEFINITIONS[REVIEW], K11_ACTION_DEFINITIONS[REVIEW].operations.confirm!, { club_id: club, operation: "confirm", menu_item_id: item1, expected_version: "abc123" }, supplyContext, client);
     expect(preview.effects).toContainEqual({ type: "allergens_confirmed_public", version: "abc123" });
+  });
+
+  // 412: the recipes changed between review and confirm; 428: the reviewed version did not
+  // arrive. Both leave the item unconfirmed, and the caller has to load the review again.
+  async function refusedConfirm(status: number, detail: string) {
+    const client = createComvenioApiClient({ gatewayBaseUrl: "https://apidev.comvenio.app" }, { fetch: async () => new Response(JSON.stringify({ detail }), { status }) });
+    const input = K11_ACTION_SCHEMAS[REVIEW].input.parse({ club_id: club, operation: "confirm", menu_item_id: item1, expected_version: "abc123" });
+    const context: RequestContext = {
+      request_id: "77777777-7777-4777-8777-777777777777", surface: "mcp", provider: "anthropic",
+      subject_id: "44444444-4444-4444-8444-444444444444", oauth_grant_id: "88888888-8888-4888-8888-888888888888",
+      club_id: club, department_id: null, scopes: ["supply.read", "supply.write"], capability_version: null, locale: "de-DE", timezone: "Europe/Berlin",
+    } as RequestContext;
+    try {
+      await executeK11Operation(REVIEW, "confirm", input as JsonValue, context, client);
+    } catch (error) {
+      if (!isConnectorError(error)) throw error;
+      const shown = publicToolError(context, "https://example.invalid", error, "write", REVIEW);
+      return { error, text: (shown.content[0] as { text: string }).text, structured: shown.structuredContent as Record<string, unknown> };
+    }
+    throw new Error("Expected a refused confirmation");
+  }
+
+  test("412: the version is stale, the caller reloads the review and confirms again", async () => {
+    const { error, text, structured } = await refusedConfirm(412, "Rezeptur wurde inzwischen geändert, bitte neu prüfen.");
+    expect(error.code).toBe("CONFLICT");
+    expect(error.detail).toBe("allergen_review_stale");
+    expect(structured.detail).toBe("allergen_review_stale");
+    expect(text).toContain("veraltet");
+    expect(text).toContain("review");
+    expect(text).toContain("erneut bestätigen");
+  });
+
+  test("428: the reviewed version did not arrive, the caller reloads the review and confirms again", async () => {
+    const { error, text, structured } = await refusedConfirm(428, "If-Match mit der geprüften Fassung fehlt.");
+    expect(error.code).toBe("VALIDATION_FAILED");
+    expect(error.detail).toBe("allergen_review_version_missing");
+    expect(structured.detail).toBe("allergen_review_version_missing");
+    expect(text).toContain("Fassung");
+    expect(text).toContain("review");
+    expect(text).toContain("erneut bestätigen");
+  });
+
+  test("other refusals keep their own code (422 without recipe, 404)", async () => {
+    expect((await refusedConfirm(422, "Artikel ohne Rezeptur: keine Allergene zu bestätigen.")).error.detail).not.toBe("allergen_review_version_missing");
+    expect((await refusedConfirm(404, "Menu item not found")).error.code).toBe("NOT_FOUND");
   });
 });

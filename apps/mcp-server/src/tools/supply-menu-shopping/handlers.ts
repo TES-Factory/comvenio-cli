@@ -1,5 +1,5 @@
 import type { ComvenioApiClient, ComvenioHttpMethod } from "@comvenio/comvenio-client";
-import { createConnectorError, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
+import { createConnectorError, isConnectorError, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
 
 import { scaleRecipeQuantities } from "./calculation.ts";
 import { boundedList, minimizeShoppingList, minimizeTemplate, redactSupplyValue } from "./privacy.ts";
@@ -233,9 +233,24 @@ const reviewView = (value: JsonValue): JsonValue => {
 };
 add("cai.menu.12.allergen_review", "review", async (input, context, client) =>
   reviewView(await client.request<JsonValue>({ method: "GET", service: "supply", path: reviewPath(input, "allergen-review"), context })));
+// The service's fixed sentence of its 428 (supply-service routes/menu.py confirm_menu_item_allergens);
+// the client reads 428 as VALIDATION_FAILED like a 422, so only this sentence tells them apart.
+const ALLERGEN_VERSION_MISSING = "If-Match mit der geprüften Fassung fehlt.";
 add("cai.menu.12.allergen_review", "confirm", async (input, context, client) => {
   const version = string(input, "expected_version").replace(/^"|"$/gu, "");
-  return reviewView(await client.request<JsonValue>({ method: "POST", service: "supply", path: reviewPath(input, "confirm-allergens"), context, if_match: `"${version}"` }));
+  try {
+    return reviewView(await client.request<JsonValue>({ method: "POST", service: "supply", path: reviewPath(input, "confirm-allergens"), context, if_match: `"${version}"` }));
+  } catch (error) {
+    // The confirm route has no other conflict than its 412: the recipes changed since the review.
+    // Both refusals leave the item unconfirmed; the caller loads the review again (§ 4.4).
+    if (isConnectorError(error) && error.code === "CONFLICT") {
+      throw createConnectorError({ code: "CONFLICT", message: "Die geprüfte Fassung ist veraltet.", request_id: context.request_id, retryable: false, detail: "allergen_review_stale" });
+    }
+    if (isConnectorError(error) && error.code === "VALIDATION_FAILED" && error.detail === ALLERGEN_VERSION_MISSING) {
+      throw createConnectorError({ code: "VALIDATION_FAILED", message: "Die geprüfte Fassung fehlt.", request_id: context.request_id, retryable: false, detail: "allergen_review_version_missing" });
+    }
+    throw error;
+  }
 });
 
 export function hasK11OperationHandler(actionId: K11ActionId, operation: string): boolean { return handlers.has(key(actionId, operation)); }
