@@ -124,9 +124,10 @@ function mitVorpruefung(
   method: ComvenioHttpMethod,
   path: (input: JsonObject) => string,
   // keepsKeyAfterSend: the sent write keeps its key (sendKeepingKey) and follows no redirect.
-  options: { body?: (input: JsonObject) => JsonValue; map?: (value: JsonValue, input: JsonObject) => JsonValue; keepsKeyAfterSend?: true } = {},
+  options: { body?: (input: JsonObject) => JsonValue; map?: (value: JsonValue, input: JsonObject) => JsonValue; keepsKeyAfterSend?: true; guard?: (input: JsonObject, context: RequestContext) => void } = {},
 ): void {
   add(id, operation, async (input, context, client) => {
+    options.guard?.(input, context);
     const quelle = assertHerkunft(await request(client, context, "GET", vorpruefung(input)), context, "Vorpruefung");
     await assertDepartmentOfEntry(quelle, context, client);
     await assertParentPosition(input, context, client);
@@ -220,7 +221,14 @@ addMitElternpruefung("cai.finance.09.position_create", "create", "POST", (input)
   map: minimizePosition,
 });
 simple("cai.finance.10.position_show", "show", "GET", position, { map: minimizePosition });
-mitVorpruefung("cai.finance.11.position_update", "update", position, "PATCH", position, { body: (input) => object(input, "changes"), map: minimizePosition });
+mitVorpruefung("cai.finance.11.position_update", "update", position, "PATCH", position, { body: (input) => object(input, "changes"), map: minimizePosition,
+  // finanz-fluss v1 § 1: a new kind passes to the sub positions, which may stand at other nodes —
+  // only in the club context (Gegenlesen 81eea5c8, 3).
+  guard: (input, context) => {
+    if (context.department_id && object(input, "changes").position_kind !== undefined) {
+      throw createConnectorError({ code: "VALIDATION_FAILED", message: "Die Art eines Postens ändert sich nur im Vereinskontext: Sie geht auf alle Unterposten über.", request_id: context.request_id, retryable: false });
+    }
+  } });
 add("cai.finance.12.position_delete", "delete", async (input, context, client) => {
   const path = position(input);
   const quelle = await request(client, context, "GET", path);

@@ -8,9 +8,10 @@ describe("finance-flow-z4", () => {
     expect(checkSoll()).toEqual([]);
   });
 
-  test("expected values match the data set K21 where it is reachable", () => {
-    const dataset = loadDataset();
-    if (dataset) expect(checkSoll(dataset)).toEqual([]);
+  // Without the data set this comparison is skipped and shown as skipped, never green.
+  const dataset = loadDataset();
+  test.skipIf(!dataset)("expected values match the data set K21", () => {
+    expect(checkSoll(dataset)).toEqual([]);
   });
 
   test("a wrong value is caught offline", () => {

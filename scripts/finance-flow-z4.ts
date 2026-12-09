@@ -170,16 +170,17 @@ function refusal(fn: () => unknown): string | null {
 }
 
 // ── Run ────────────────────────────────────────────────────────────────────
-const ACCOUNT_NAME = `${PREFIX} Girokonto`;
+// Run and year in every name: another stand-in year never reaches these records (Gegenlesen 81eea5c8, 10).
+const ACCOUNT_NAME = `${PREFIX} ${YEAR} Girokonto`;
 const PLAN_NOTES = `${PREFIX} Ersatzhaushalt für den Fluss-Nachweis Z4.1`;
-const PROJECT_TITLE = `${PREFIX} Anbau Vereinsheim: Umkleiden und Mehrzweckraum`;
+const PROJECT_TITLE = `${PREFIX} ${YEAR} Anbau Vereinsheim: Umkleiden und Mehrzweckraum`;
 
 function plan(): string {
   const id = once("plan", () => {
     const found = list(fin("plan-period", "list"), "plans", "items").filter((p) => p.year === YEAR && !p.department_id);
     if (found.length > 1) throw new Error(`Mehrere Haushalte ${YEAR} — Abbruch.`);
     if (found[0]) return idOf(found[0], "Haushalt");
-    return idOf(fin("plan-period", "create", { data: { year: YEAR, label: `Fluss Z4 ${YEAR}`, available_capital_cents: 0, notes: PLAN_NOTES } }, "z4-plan"), "Haushalt");
+    return idOf(fin("plan-period", "create", { data: { year: YEAR, label: `Fluss Z4 ${YEAR}`, available_capital_cents: 0, notes: PLAN_NOTES } }, `z4-${YEAR}-plan`), "Haushalt");
   });
   const p = fin("plan-period", "show", { plan_id: id });
   if (p.year !== YEAR || p.department_id || !String(p.notes ?? "").startsWith(PREFIX)) throw new Error(`Haushalt ${YEAR} gehört nicht zu diesem Lauf — FLUSS_Z4_YEAR anders setzen. Abbruch.`);
@@ -191,7 +192,7 @@ function account(): string {
     const named = list(fin("money-account", "list", { include_archived: true }), "accounts", "items").filter((a) => a.name === ACCOUNT_NAME);
     if (named.length > 1 || named.some((a) => a.kind !== "BANK" || a.archived_at)) throw new Error(`Konto „${ACCOUNT_NAME}“ ist mehrdeutig oder nicht aktiv — Abbruch.`);
     if (named[0]) return idOf(named[0], "Konto");
-    return idOf(fin("money-account", "create", { data: { name: ACCOUNT_NAME, kind: "BANK", iban_last4: String(YEAR) } }, "z4-account"), "Konto");
+    return idOf(fin("money-account", "create", { data: { name: ACCOUNT_NAME, kind: "BANK", iban_last4: String(YEAR) } }, `z4-${YEAR}-account`), "Konto");
   });
   return id;
 }
@@ -201,19 +202,23 @@ function project(): { id: string; items: Record<ItemKey, string>; sources: Recor
     const found = list(fin("investment-plan", "list"), "plans", "items").filter((p) => (p.plan ?? p).title === PROJECT_TITLE);
     if (found.length > 1) throw new Error("Das Vorhaben steht mehrfach — Abbruch.");
     if (found[0]) return idOf(found[0].plan ?? found[0], "Vorhaben");
-    return idOf(fin("investment-plan", "create", { data: { title: PROJECT_TITLE, description: `${PREFIX} Datensatz K21`, start_year: YEAR, end_year: YEAR + 1 } }, "z4-project"), "Vorhaben");
+    return idOf(fin("investment-plan", "create", { data: { title: PROJECT_TITLE, description: `${PREFIX} Datensatz K21`, start_year: YEAR, end_year: YEAR + 1 } }, `z4-${YEAR}-project`), "Vorhaben");
   });
+  // Before any write into it: the project of this run and year.
+  const shown = fin("investment-plan", "show", { investment_plan_id: id });
+  const head = shown.plan ?? shown;
+  if (head.title !== PROJECT_TITLE || head.start_year !== YEAR) throw new Error(`Vorhaben ${id} gehört nicht zu diesem Lauf — Abbruch.`);
   const items = {} as Record<ItemKey, string>;
   for (const [n, item] of SCENARIO.items.entries()) {
     items[item.key] = once(`item_${item.key}`, () => idOf(fin("investment-item", "create", { investment_plan_id: id, data: {
       title: item.title, phase: item.phase, estimated_cost_cents: item.cents, order_index: n,
-    } }, `z4-item-${item.key}`), "Posten"));
+    } }, `z4-${YEAR}-item-${item.key}`), "Posten"));
   }
   const sources = {} as Record<SourceKey, string>;
   for (const source of SCENARIO.sources) {
     sources[source.key] = once(`source_${source.key}`, () => idOf(fin("investment-funding", "create", { investment_plan_id: id, data: {
       title: source.title, source_type: source.type, amount_cents: source.cents, expected_date: `${YEAR}-04-15`,
-    } }, `z4-source-${source.key}`), "Quelle"));
+    } }, `z4-${YEAR}-source-${source.key}`), "Quelle"));
   }
   return { id, items, sources };
 }
@@ -229,7 +234,7 @@ async function main() {
   once("opening", () => fin("money-account", "opening", { plan_id: planId, account_id: accountId, data: {
     opening_date: `${YEAR}-01-01`, opening_balance_cents: SCENARIO.opening_cents,
     statement_balance_cents: SCENARIO.opening_cents, statement_date: `${YEAR - 1}-12-31`, reason: `${PREFIX} Kontoauszug 31.12.${YEAR - 1}`,
-  } }, "z4-opening") && true);
+  } }, `z4-${YEAR}-opening`) && true);
   const pr = project();
 
   const lines = [
@@ -241,15 +246,25 @@ async function main() {
   const positionsOfPlan = () => list(fin("plan-period", "positions", { plan_id: planId }), "positions", "items").length;
 
   // Preview: proposes, writes nothing (v1 § 3).
+  // A failed preview stops before the take-over; its checks stay in the state, so a later run
+  // never reports green over them (Gegenlesen 81eea5c8, 11).
   if (!("take_over" in state)) {
     const count = positionsOfPlan();
-    const preview = fin("investment-plan", "take_over", { investment_plan_id: pr.id, data: { finance_plan_id: planId, preview: true, lines } }, "z4-take-over-preview");
+    const preview = fin("investment-plan", "take_over", { investment_plan_id: pr.id, data: { finance_plan_id: planId, preview: true, lines } }, `z4-${YEAR}-take-over-preview`);
+    const start = pruefungen.length;
     vergleiche("vorschau", "Vorschlagszeilen", lines.length, list(preview, "lines").length, "investment-plan take_over (preview)");
     vergleiche("vorschau", "Posten im Haushalt unverändert", count, positionsOfPlan(), "plan-period positions");
+    state.vorschau = pruefungen.slice(start);
+    save();
+    if (state.vorschau.some((x: Pruefung) => !x.ok)) throw new Error("Die Vorschau weicht ab — es wird nichts übernommen. Siehe state.vorschau.");
+  } else if (Array.isArray(state.vorschau) && state.vorschau.length === 2) {
+    pruefungen.push(...state.vorschau);
+  } else {
+    pruefungen.push({ schritt: "vorschau", feld: "Vorschau-Nachweis", soll: 2, ist: null, ok: false, quelle: "state.vorschau fehlt" });
   }
   // Take-over, then once more: the second answers "already taken over" (v1.2 A1).
-  const taken = once("take_over", () => fin("investment-plan", "take_over", { investment_plan_id: pr.id, data: { finance_plan_id: planId, preview: false, lines } }, "z4-take-over"));
-  const again = fin("investment-plan", "take_over", { investment_plan_id: pr.id, data: { finance_plan_id: planId, preview: false, lines } }, "z4-take-over-again");
+  const taken = once("take_over", () => fin("investment-plan", "take_over", { investment_plan_id: pr.id, data: { finance_plan_id: planId, preview: false, lines } }, `z4-${YEAR}-take-over`));
+  const again = fin("investment-plan", "take_over", { investment_plan_id: pr.id, data: { finance_plan_id: planId, preview: false, lines } }, `z4-${YEAR}-take-over-again`);
   vergleiche("übernahme", "zweiter Aufruf bereits übernommen", "true", String(again.already_taken_over), "investment-plan take_over");
   const position: Record<string, string> = {};
   for (const line of list(taken, "lines")) {
@@ -261,11 +276,11 @@ async function main() {
   // Over the open rest: refused with its code, nothing written.
   vergleiche("übernahme", "über dem offenen Rest", "take_over_amount_invalid", refusal(() => fin("investment-plan", "take_over", { investment_plan_id: pr.id, data: {
     finance_plan_id: planId, preview: false, lines: [{ target_type: "INVESTMENT_ITEM", target_id: pr.items.aussen, function: "COST", amount_cents: 900_000 }],
-  } }, "z4-take-over-over")), "investment-plan take_over");
+  } }, `z4-${YEAR}-take-over-over`)), "investment-plan take_over");
 
   once("plan_active", () => {
     const shown = fin("plan-period", "show", { plan_id: planId });
-    return shown.status === "ACTIVE" ? "ACTIVE" : fin("plan-period", "update", { plan_id: planId, data: { status: "ACTIVE" } }, "z4-plan-active").status ?? "ACTIVE";
+    return shown.status === "ACTIVE" ? "ACTIVE" : fin("plan-period", "update", { plan_id: planId, data: { status: "ACTIVE" } }, `z4-${YEAR}-plan-active`).status ?? "ACTIVE";
   });
 
   const entries: Record<string, string> = {};
@@ -274,11 +289,11 @@ async function main() {
       description: `${PREFIX} ${b.id}`, booking_date: d(b.md), money_account_id: accountId,
       ...(b.cents > 0 ? { revenue_cents: b.cents } : { expense_cents: -b.cents }),
       receipt_exemption_reason: `${PREFIX} Simulation: Originalbeleg im Ordner ${YEAR}, Blatt ${b.id}.`,
-    } }, `z4-entry-${b.id}`), "Buchung"));
+    } }, `z4-${YEAR}-entry-${b.id}`), "Buchung"));
   }
   once(`entry_${SCENARIO.reversal.id}`, () => fin("entry", "reverse", { entry_id: entries[SCENARIO.reversal.of], data: {
     reason: `${PREFIX} Doppelt erfasst`, booking_date: d(SCENARIO.reversal.md),
-  } }, `z4-entry-${SCENARIO.reversal.id}`) && true);
+  } }, `z4-${YEAR}-entry-${SCENARIO.reversal.id}`) && true);
 
   // The flow at the cut-off and at the early cut-off.
   const flow = fin("investment-plan", "flow", { investment_plan_id: pr.id, as_of: d(SCENARIO.cut_off_md) });
@@ -314,11 +329,13 @@ async function main() {
 
 if (import.meta.main) {
   if (process.argv.includes("--check")) {
+    // Without the data set the comparison with it did not run: that is no success (Gegenlesen 81eea5c8, 12).
     const dataset = loadDataset();
     const wrong = checkSoll(dataset ?? undefined);
     for (const w of wrong) console.log(`✗ ${w}`);
-    console.log(wrong.length ? `${wrong.length} Sollwerte passen nicht.` : `Sollwerte passen zum Szenario${dataset ? " und zum Datensatz K21" : " (Datensatz nicht gefunden)"}.`);
-    process.exit(wrong.length ? 1 : 0);
+    if (!dataset) console.log("✗ Datensatz K21 nicht gefunden (FINANCE_FLOW_DATASET) — der Abgleich mit ihm lief nicht.");
+    console.log(wrong.length ? `${wrong.length} Sollwerte passen nicht.` : dataset ? "Sollwerte passen zum Szenario und zum Datensatz K21." : "Sollwerte passen zum Szenario.");
+    process.exit(wrong.length || !dataset ? 1 : 0);
   }
   main().catch((error) => { console.error(String(error?.message ?? error)); process.exit(2); });
 }

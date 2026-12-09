@@ -234,13 +234,14 @@ const investmentOwn = {
 // finanz-fluss v1.2: a target of a project link must stand in the lists of a project of the
 // club — item or funding source (Gegenlesen 1b519f34, 2). The service refuses foreign targets
 // too; the connector checks before it writes.
+// Type and id together: an item never passes as a funding source (Gegenlesen 81eea5c8, 5).
 async function projectTargets(input: JsonObject, context: RequestContext, client: ComvenioApiClient, planId: string): Promise<Set<string>> {
   assertHerkunft(investmentPlanRecord(await request(client, context, "GET", `/investment-plans/${planId}`)), context, "Investitionsplan");
   const ids = new Set<string>();
-  for (const part of ["items", "funding-sources"]) {
+  for (const [part, type] of [["items", "INVESTMENT_ITEM"], ["funding-sources", "FUNDING_SOURCE"]] as const) {
     const rows = await request(client, context, "GET", `/investment-plans/${planId}/${part}`);
     for (const row of Array.isArray(rows) ? rows : []) {
-      if (row !== null && typeof row === "object" && !Array.isArray(row) && typeof row.id === "string") ids.add(row.id);
+      if (row !== null && typeof row === "object" && !Array.isArray(row) && typeof row.id === "string") ids.add(`${type}:${row.id}`);
     }
   }
   return ids;
@@ -253,7 +254,7 @@ const flowLinkOwn = {
   check: async (input: JsonObject, context: RequestContext, client: ComvenioApiClient) => {
     await positionOwn.check(input, context, client);
     const ids = await projectTargets(input, context, client, str(input, "investment_plan_id"));
-    if (!ids.has(str(input, "target_id"))) refuseForeignTarget(context);
+    if (!ids.has(`${str(input, "target_type")}:${str(input, "target_id")}`)) refuseForeignTarget(context);
   },
 };
 const takeOverOwn = {
@@ -262,33 +263,50 @@ const takeOverOwn = {
     const ids = await projectTargets(input, context, client, str(input, "investment_plan_id"));
     const body = input.data !== null && typeof input.data === "object" && !Array.isArray(input.data) ? input.data : {};
     const planId = typeof body.finance_plan_id === "string" ? body.finance_plan_id : "";
-    assertHerkunft(await request(client, context, "GET", `${club(input)}/finance-plans/by-id/${planId}`), context, "Haushalt");
+    const plan = assertHerkunft(await request(client, context, "GET", `${club(input)}/finance-plans/by-id/${planId}`), context, "Haushalt");
+    // v1.2 A2: only into a club plan.
+    if (plan.department_id !== null && plan.department_id !== undefined) {
+      throw createConnectorError({ code: "VALIDATION_FAILED", message: "take_over_department_plan", request_id: context.request_id ?? "", retryable: false });
+    }
     const lines = Array.isArray(body.lines) ? body.lines : [];
     for (const line of lines) {
-      const target = line !== null && typeof line === "object" && !Array.isArray(line) ? line.target_id : undefined;
-      if (typeof target !== "string" || !ids.has(target)) refuseForeignTarget(context);
+      const row = line !== null && typeof line === "object" && !Array.isArray(line) ? line : {};
+      if (typeof row.target_id !== "string" || !ids.has(`${String(row.target_type)}:${row.target_id}`)) refuseForeignTarget(context);
     }
   },
 };
 const reassignOwn = {
   template: "/entries/{entry_id}",
   check: async (input: JsonObject, context: RequestContext, client: ComvenioApiClient) => {
-    await entryOwn.check(input, context, client);
+    const entry = assertHerkunft(await request(client, context, "GET", `/entries/${str(input, "entry_id")}`), context, "Buchung");
+    // In a department context the entry's own position must stand there too (Gegenlesen 81eea5c8, 2).
+    if (context.department_id && typeof entry.budget_position_id === "string") {
+      assertHerkunft(await request(client, context, "GET", `/positions/${entry.budget_position_id}`), context, "Position der Buchung");
+    }
     await positionOwn.check(input, context, client);
   },
 };
 // finanz-fluss v1.2 A4 (N1): before the decisions of stage Z4.2 the planned funding is no
 // coverage. The existing views keep their figures, but no traffic light leaves the connector.
-function planOnly(value: JsonValue): JsonValue {
+// The labels come only from the funding summary (all sources, loans included); the feasibility
+// counts grants and donations only and loses its status in every answer (Gegenlesen 81eea5c8, 7).
+function withoutStatus(value: JsonValue): JsonValue {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
+  return { ...value, status: null, coverage_basis: "PLAN_ONLY" };
+}
+function fundingLabels(value: JsonValue): JsonValue {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
   const out: JsonObject = { ...value, coverage_basis: "PLAN_ONLY" };
-  if ("status" in out && "own_share_cents" in out) out.status = null;
-  if ("funding_cents" in out) out.planned_funding_cents = out.funding_cents as JsonValue;
-  if ("total_funding_cents" in out) out.planned_funding_cents = out.total_funding_cents as JsonValue;
-  if ("own_share_cents" in out) out.rest_by_plan_cents = out.own_share_cents as JsonValue;
-  if (out.feasibility !== undefined) out.feasibility = planOnly(out.feasibility as JsonValue);
-  if (out.funding !== undefined) out.funding = planOnly(out.funding as JsonValue);
+  if (typeof out.total_funding_cents === "number") out.planned_funding_cents = out.total_funding_cents;
+  if (typeof out.own_share_cents === "number") out.rest_by_plan_cents = out.own_share_cents;
   return out;
+}
+function planOnly(view: string, value: JsonValue): JsonValue {
+  if (view === "feasibility") return withoutStatus(value);
+  if (view === "funding-summary") return fundingLabels(value);
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
+  return { ...value, ...(value.feasibility !== undefined ? { feasibility: withoutStatus(value.feasibility as JsonValue) } : {}),
+    ...(value.funding !== undefined ? { funding: fundingLabels(value.funding as JsonValue) } : {}), coverage_basis: "PLAN_ONLY" };
 }
 
 const scenarioOwn = {
@@ -806,7 +824,7 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     ...(["dashboard", "feasibility", "funding-summary", "loan-details"] as const).map((view): Op => ({
       op: view.replace("-", "_"), method: "GET", template: `/investment-plans/{investment_plan_id}/${view}`, path: (i) => `/investment-plans/${str(i, "investment_plan_id")}/${view}`,
       risk: "read", shape: { investment_plan_id: uuid }, preflight: investmentOwn,
-      ...(view === "loan-details" ? {} : { map: (value: JsonValue) => planOnly(value) }),
+      ...(view === "loan-details" ? {} : { map: (value: JsonValue) => planOnly(view, value) }),
     })),
     // finanz-fluss v1 § 2.1 with v1.2: the flow of a project — slices in the budgets, paid and
     // received from the entries; no coverage before the decisions (stage Z4.2).
