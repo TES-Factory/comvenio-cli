@@ -1,0 +1,49 @@
+// Checked error codes of the persona commands (contract dev-personas-kennwort v1 § 4.4): a failure
+// shows one of these codes and a fixed sentence, never the text of a library, a browser or a
+// server answer. The code rides on a public CLI code, so exit codes and --json stay as elsewhere.
+import type { PublicErrorCode } from "@comvenio/connector-contracts";
+
+import { PublicCliError } from "../errors.ts";
+
+export const PERSONA_ERRORS = {
+  PERSONA_TARGET_NOT_DEV: ["CONFIG_INVALID", "Die Anmeldung zeigt nicht auf die festen Ziele der Entwicklungsumgebung; es wurde nichts gesendet."],
+  PERSONA_KEYCHAIN_UNAVAILABLE: ["CONFIG_INVALID", "Der Schlüsselbund des Betriebssystems ist nicht erreichbar; Personas werden nur dort gespeichert."],
+  PERSONA_NOT_IN_KEYCHAIN: ["USAGE_ERROR", "Zu dieser Persona liegt kein Eintrag im Schlüsselbund."],
+  PERSONA_GRANT_REJECTED: ["AUTH_REQUIRED", "Die Anmeldung mit dem Grant der Persona wurde abgelehnt (widerrufen, abgelaufen oder unbekannt)."],
+  PERSONA_IDENTITY_MISMATCH: ["PERMISSION_DENIED", "Der Grant im Schlüsselbund gehört nicht zu dieser Persona; es wurde nichts gesetzt."],
+  PERSONA_HASH_INVALID: ["UNKNOWN_ERROR", "Der Kennwort-Hash hat nicht die verlangte Form; es wurde nichts gesendet."],
+  PERSONA_PASSWORD_REJECTED: ["PERMISSION_DENIED", "Das Kennwort wurde nicht gesetzt; das vorbereitete Kennwort ist verworfen."],
+  PERSONA_PASSWORD_UNKNOWN: ["OUTCOME_UNKNOWN", "Ob das Kennwort gesetzt wurde, ist unbekannt. „comvenio persona password“ erneut ausführen; bis dahin verweigert web-login."],
+  PERSONA_PASSWORD_PENDING: ["OUTCOME_UNKNOWN", "Ein Kennwortwechsel hat einen unbekannten Ausgang. Zuerst „comvenio persona password“ erneut ausführen."],
+  PERSONA_NO_PASSWORD: ["USAGE_ERROR", "Für diese Persona ist noch kein Kennwort gesetzt. Zuerst „comvenio persona password“ ausführen."],
+  PERSONA_CONFIRMATION_REQUIRED: ["USAGE_ERROR", "Dieser Schritt braucht --yes; ohne wurde nichts gesendet."],
+  PERSONA_CREATE_REJECTED: ["PERMISSION_DENIED", "Die Persona wurde nicht angelegt."],
+  PERSONA_CREATE_UNKNOWN: ["OUTCOME_UNKNOWN", "Ob die Persona angelegt wurde, ist unbekannt. Denselben Befehl innerhalb von 24 Stunden wiederholen."],
+  PERSONA_ANSWER_INVALID: ["UNKNOWN_ERROR", "Die Antwort hatte nicht die erwartete Form."],
+  PERSONA_DELETE_UNCONFIRMED: ["OUTCOME_UNKNOWN", "Das Löschen ist nicht bestätigt; der Eintrag im Schlüsselbund bleibt."],
+  PERSONA_APP_NOT_DEV: ["CONFIG_INVALID", "Der Arbeitsbaum setzt für den Dev-Proxy ein Ziel außerhalb von Loopback (UTILS_SERVICE_URL); es wurde nichts gestartet."],
+  PERSONA_APP_INVALID: ["USAGE_ERROR", "--app ist kein Arbeitsbaum der Web-App mit installiertem Vite."],
+  PERSONA_APP_START_FAILED: ["UNKNOWN_ERROR", "Der Entwicklungsserver der Web-App ist nicht gestartet."],
+  PERSONA_BROWSER_UNAVAILABLE: ["CONFIG_INVALID", "Node oder Chromium für playwright-core fehlt auf diesem Rechner."],
+  PERSONA_BROWSER_FAILED: ["UNKNOWN_ERROR", "Der Browser ist nicht gestartet oder unerwartet beendet."],
+  PERSONA_LOGIN_FORM_MISSING: ["UNKNOWN_ERROR", "Das Anmeldeformular ist nicht erschienen; es wurde kein Kennwort eingetragen."],
+  PERSONA_LOGIN_REJECTED: ["AUTH_REQUIRED", "Die Anmeldung mit Kennwort wurde abgelehnt."],
+  PERSONA_LOGIN_FAILED: ["UPSTREAM_UNAVAILABLE", "Die Anmeldung ist fehlgeschlagen."],
+  PERSONA_SESSION_ACTIVE: ["USAGE_ERROR", "Unter diesem Namen läuft schon eine Sitzung."],
+  PERSONA_SESSION_UNKNOWN: ["USAGE_ERROR", "Unter diesem Namen läuft keine Sitzung."],
+} as const satisfies Record<string, readonly [PublicErrorCode, string]>;
+
+export type PersonaErrorCode = keyof typeof PERSONA_ERRORS;
+
+/** A checked persona failure: the persona code leads the detail line, then its fixed sentence. */
+export class PersonaError extends PublicCliError {
+  constructor(readonly persona_code: PersonaErrorCode) {
+    const [code, sentence] = PERSONA_ERRORS[persona_code];
+    super(code, `${persona_code}: ${sentence}`, { detail: `${persona_code}: ${sentence}` });
+    this.name = "PersonaError";
+  }
+}
+
+export function isPersonaError(error: unknown, code?: PersonaErrorCode): error is PersonaError {
+  return error instanceof PersonaError && (code === undefined || error.persona_code === code);
+}

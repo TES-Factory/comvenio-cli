@@ -387,6 +387,15 @@ export async function loadState(): Promise<ComvenioCliState> {
   // person who happens to be signed in on the machine.
   const machine = machineGrantFromEnv();
   if (machine) return loadMachineState(machine);
+  return loadStoredOAuthState();
+}
+
+/**
+ * Only the stored browser sign-in, never a machine grant from the environment. The persona
+ * commands check the stored targets first (persona/targets.ts) and then load it with this, so a
+ * token refresh can only go to the issuer they checked (dev-personas-kennwort v1 § 2.2).
+ */
+export async function loadStoredOAuthState(): Promise<ComvenioCliState> {
   const state = parseStoredState();
   const credentials = await resolveOAuthCredentials(state);
   return {

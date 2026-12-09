@@ -400,18 +400,47 @@ corrects title and date of the entries the backfill created itself.
 
 ### Test personas (development environment only)
 
-On the development environment (`--env dev`) a club admin creates a test person
-with `cai.persona.01.create` and `first_name`: an account, a membership with the
-member role and a machine grant that acts as that person. The answer shows
-`client_id` and `client_secret` once. With them the CLI acts as the persona:
+On the development environment a club admin creates test personas: an account,
+a membership with the member role and a machine grant that acts as that person.
+The persona commands always work against the fixed development environment,
+whatever the sign-in, a profile or a variable says; the admin's sign-in must
+come from `comvenio login --env dev`, otherwise nothing is sent.
 
 ```bash
-COMVENIO_ENV=dev COMVENIO_CLIENT_ID=… COMVENIO_CLIENT_SECRET=… comvenio action call …
+comvenio persona create --first-name Gast --json
+comvenio persona found-club --first-name Gast --club-name "FEST-SIM Verein" --yes --json
+comvenio persona password --persona <user_id> --json
+comvenio persona web-login --persona <user_id> --app <work-tree> --session <name>
+comvenio persona web-logout --session <name>
+comvenio persona delete --persona <user_id> --yes --json
+comvenio persona forget --json
 ```
 
-`cai.persona.02.list` shows the club's personas, `cai.persona.03.delete` revokes
-the grant, ends the membership and removes the account. Personas exist only in
-approved clubs; on production the actions are absent.
+- **Secrets stay local.** The CLI creates the grant secret and the password
+  itself and keeps both only in the operating system's key store (service
+  `comvenio-cli-persona`, name `dev|<user_id>`). Creating sends only the
+  SHA-256 of the secret, setting the password only its bcrypt hash. No output
+  shows a secret or password. Without a key store the CLI stores nothing, not
+  in a file either.
+- **Password.** `persona password` signs in with the persona's grant and sets a
+  new random password. If the outcome is unknown (`OUTCOME_UNKNOWN`), run it
+  again; until then `web-login` refuses.
+- **Browser sign-in.** `web-login` starts the web app from the work tree and a
+  browser that reaches only the own machine and the development environment,
+  and signs the persona in on the normal form ("stay signed in" off). The output
+  names the CDP address on the own machine for a browser tool to take over. The
+  command keeps running; when it ends (Ctrl+C or `web-logout`), the browser
+  ends. If a `.env*` file of the work tree points the dev proxy elsewhere, it
+  stops with `PERSONA_APP_NOT_DEV`.
+- **Errors** name a fixed code (`PERSONA_…`) in the detail line, never the text
+  of the browser or a server.
+- `found-club` and `delete` need `--yes`; without it nothing is sent. `delete`
+  removes the key store entry only once the deletion is confirmed.
+- As actions: `cai.persona.01.create` and `cai.persona.04.found_club` require
+  `client_secret_hash`, `cai.persona.02.list` shows the club's personas,
+  `cai.persona.03.delete` revokes the grant, ends the membership and removes the
+  account, `cai.persona.05.password` is set by the persona itself only.
+  Personas exist only in approved clubs; on production the actions are absent.
 
 ### Design the header of your own profile
 
@@ -587,6 +616,7 @@ comvenio action call cai.profile.01.show --json
 - `cai.persona.02.list` — persona list (read) · Scopes: `club.read`
 - `cai.persona.03.delete` — persona delete (change with confirmation) · Scopes: `club.write`
 - `cai.persona.04.found_club` — persona found-club (change with confirmation) · Scopes: `club.write`
+- `cai.persona.05.password` — persona password (change) · Scopes: `club.write`
 
 **follow**
 

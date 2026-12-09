@@ -412,21 +412,48 @@ korrigiert Titel und Datum der Einträge, die der Abgleich selbst angelegt hat.
 
 ### Test-Personas (nur Entwicklungsumgebung)
 
-Auf der Entwicklungsumgebung (`--env dev`) legt ein Vereinsadmin mit
-`cai.persona.01.create` und `first_name` eine Test-Person an. Das sind ein
-Konto, eine Mitgliedschaft mit der Rolle Mitglied und ein Maschinen-Grant, der
-als diese Person handelt.
-
-Die Antwort zeigt `client_id` und `client_secret` genau einmal. Damit handelt
-das CLI als die Persona:
+Auf der Entwicklungsumgebung legt ein Vereinsadmin Test-Personas an: ein Konto,
+eine Mitgliedschaft mit der Rolle Mitglied und einen Maschinen-Grant, der als
+diese Person handelt. Die Persona-Befehle arbeiten immer gegen die feste
+Entwicklungsumgebung, auch wenn die Anmeldung, ein Profil oder eine Variable
+etwas anderes nennt; die Anmeldung des Admins muss mit `comvenio login --env dev`
+entstanden sein, sonst wird nichts gesendet.
 
 ```bash
-COMVENIO_ENV=dev COMVENIO_CLIENT_ID=… COMVENIO_CLIENT_SECRET=… comvenio action call …
+comvenio persona create --first-name Gast --json        # Persona im angemeldeten Verein
+comvenio persona found-club --first-name Gast --club-name "FEST-SIM Verein" --yes --json
+comvenio persona password --persona <user_id> --json   # Kennwort für das Anmeldeformular
+comvenio persona web-login --persona <user_id> --app <arbeitsbaum> --session <name>
+comvenio persona web-logout --session <name>
+comvenio persona delete --persona <user_id> --yes --json
+comvenio persona forget --json                          # Einträge ohne Persona entfernen
 ```
 
-- `cai.persona.02.list` zeigt die Personas des Vereins.
-- `cai.persona.03.delete` widerruft den Grant, beendet die Mitgliedschaft und
-  entfernt das Konto.
+- **Geheimnisse bleiben lokal.** Das CLI erzeugt das Grant-Secret und das
+  Kennwort selbst und legt beide nur im Schlüsselbund des Betriebssystems ab
+  (Dienst `comvenio-cli-persona`, Name `dev|<user_id>`). Gesendet wird beim
+  Anlegen nur der SHA-256 des Secrets, beim Setzen des Kennworts nur sein
+  bcrypt-Hash. Keine Ausgabe zeigt ein Secret oder Kennwort. Ohne Schlüsselbund
+  speichert das CLI nichts, auch nicht in einer Datei.
+- **Kennwort.** `persona password` meldet sich mit dem Grant der Persona an und
+  setzt ein neues Zufallskennwort. Ist der Ausgang unbekannt (`OUTCOME_UNKNOWN`),
+  den Befehl wiederholen; bis dahin verweigert `web-login`.
+- **Anmelden im Browser.** `web-login` startet die Web-App aus dem Arbeitsbaum
+  und einen Browser, der nur die eigene Maschine und die Entwicklungsumgebung
+  erreicht, und meldet die Persona über das normale Formular an („Angemeldet
+  bleiben“ aus). Die Ausgabe nennt die CDP-Adresse auf der eigenen Maschine zur Übernahme
+  durch ein Browser-Werkzeug. Der Befehl bleibt stehen; endet er (Strg+C oder
+  `web-logout`), endet der Browser. Setzt eine `.env*`-Datei des Arbeitsbaums
+  den Dev-Proxy auf ein fremdes Ziel, bricht er mit `PERSONA_APP_NOT_DEV` ab.
+- **Fehler** nennen einen festen Code (`PERSONA_…`) in der Detailzeile, nie den
+  Text des Browsers oder eines Servers.
+- `found-club` und `delete` brauchen `--yes`; ohne wird nichts gesendet.
+  `delete` entfernt den Schlüsselbund-Eintrag erst, wenn das Löschen bestätigt
+  ist.
+- Als Actions: `cai.persona.01.create` und `cai.persona.04.found_club` verlangen
+  `client_secret_hash`, `cai.persona.02.list` zeigt die Personas des Vereins,
+  `cai.persona.03.delete` widerruft den Grant, beendet die Mitgliedschaft und
+  entfernt das Konto, `cai.persona.05.password` setzt nur die Persona selbst.
 
 Mehr Rechte als Mitglied bekommt eine Persona mit `cai.role.09.assign`; die Zuweisung
 antwortet zuerst mit einer Vorschau, die `comvenio action confirm` ausführt. Für die
@@ -613,6 +640,7 @@ comvenio action call cai.profile.01.show --json
 - `cai.persona.02.list` — persona list (lesen) · Scopes: `club.read`
 - `cai.persona.03.delete` — persona delete (ändern mit Bestätigung) · Scopes: `club.write`
 - `cai.persona.04.found_club` — persona found-club (ändern mit Bestätigung) · Scopes: `club.write`
+- `cai.persona.05.password` — persona password (ändern) · Scopes: `club.write`
 
 **follow**
 

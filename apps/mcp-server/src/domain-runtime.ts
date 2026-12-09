@@ -1319,8 +1319,27 @@ export const DEVELOPMENT_RELEASED_ACTION_IDS: ReadonlySet<string> = new Set([
 ]);
 export const DEVELOPMENT_ONLY_ACTION_IDS: ReadonlySet<string> = new Set([
   "cai.persona.01.create", "cai.persona.02.list", "cai.persona.03.delete", "cai.persona.04.found_club",
+  "cai.persona.05.password",
   ...DEVELOPMENT_RELEASED_ACTION_IDS,
 ]);
+
+/**
+ * The fixed DEV upstreams (contract dev-personas-kennwort v1 § 2.3). COMVENIO_API_BASE_URL and
+ * AUTH_SERVICE_BASE_URL can both be overridden; a DEV-only action runs only while both name
+ * exactly these addresses, so a connector pointed elsewhere sends nothing for it.
+ */
+export const DEVELOPMENT_UPSTREAMS = Object.freeze({
+  api_base_url: "https://apidev.comvenio.app",
+  auth_base_url: "https://apidev.comvenio.app/auth",
+});
+
+export type DomainUpstreams = { api_base_url?: string | undefined; auth_base_url?: string | undefined };
+
+export function developmentUpstreamsHold(upstreams: DomainUpstreams | undefined): boolean {
+  const exact = (value: string | undefined) => (typeof value === "string" ? value.replace(/\/+$/u, "") : null);
+  return exact(upstreams?.api_base_url) === DEVELOPMENT_UPSTREAMS.api_base_url
+    && exact(upstreams?.auth_base_url) === DEVELOPMENT_UPSTREAMS.auth_base_url;
+}
 
 export function availableIn(actionId: string, environment: OAuthEnvironment): boolean {
   return environment !== "production" || !DEVELOPMENT_ONLY_ACTION_IDS.has(actionId);
@@ -1508,6 +1527,8 @@ export function registerFullDomainRuntime(input: {
   state_store: DomainStateStore;
   advertised_security_schemes: Map<string, readonly ToolSecurityScheme[]>;
   job_files?: JobFilePlatform | null;
+  /** The configured upstreams; without them no DEV-only action runs (§ 2.3, fail closed). */
+  upstreams?: DomainUpstreams;
 }): DomainRuntimeRegistration {
   const writeCoordinator = new DomainWriteCoordinator(input.state_store);
   // Every tool set writes through the tracked client (review 455a784d, finding 2).
@@ -1675,6 +1696,16 @@ export function registerFullDomainRuntime(input: {
     phase?: DomainCallPhase;
   }): Promise<Record<string, JsonValue>> {
     const definition = input_.runtime.definition;
+    // Before validation, preview or write: a DEV-only action against other upstreams sends
+    // nothing (contract dev-personas-kennwort v1 § 2.3), also not from action_confirm.
+    if (DEVELOPMENT_ONLY_ACTION_IDS.has(definition.action_id) && !developmentUpstreamsHold(input.upstreams)) {
+      throw createConnectorError({
+        code: "CONFIG_INVALID",
+        message: "Diese Aktion läuft nur gegen die festen Ziele der Entwicklungsumgebung.",
+        request_id: input.context.request_id,
+        retryable: false,
+      });
+    }
     const k7Critical = !definition.operations
       && definition.risk_class === "critical_write";
     const executionInput = !k7Critical && input_.confirmation

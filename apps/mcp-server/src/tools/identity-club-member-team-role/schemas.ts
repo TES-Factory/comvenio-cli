@@ -118,15 +118,19 @@ const messageOutput = z.object({
   thread_reply_count: z.number().int(), is_edited: z.boolean(), is_pinned: z.boolean(), blocked_sender: z.boolean(),
   created_at: z.string().max(64), deleted_at: z.string().max(64).nullable().optional(),
 }).strip();
-// Test personas (auth-service /dev/personas, DEV only). The secret is the persona's own sign-in
-// for the CLI (COMVENIO_CLIENT_ID/SECRET); it is shown once and stored only as a hash.
+// Test personas (auth-service /dev/personas, DEV only). Contract dev-personas-kennwort v1 § 6.2:
+// the CLI creates the grant secret itself and sends only its SHA-256 (hex); no answer of the
+// connector carries a secret.
+const personaSecretHash = z.string().regex(/^[a-f0-9]{64}$/u);
+// § 3.2: the only hash form the user-service accepts (bcrypt 2b, cost 12, canonical padding bits).
+export const PERSONA_PASSWORD_HASH = /^\$2b\$12\$[./A-Za-z0-9]{21}[.Oeu][./A-Za-z0-9]{30}[.CGKOSWaeimquy26]$/u;
 const personaItem = z.object({
   user_id: uuid, name: z.string().max(130), email: z.string().max(200), grant_id: uuid.nullable().optional(), expires_at: z.string().max(64).nullable().optional(),
   founded_club_id: uuid.nullable().optional(),
 }).strip();
 const personaCreated = personaItem.extend({
   club_id: uuid, member_id: z.string().max(64).nullable().optional(),
-  client_id: z.string().regex(/^cvg_client_[a-f0-9]{24}$/u), client_secret: z.string().regex(/^cvgs_[A-Za-z0-9_-]{20,120}$/u),
+  client_id: z.string().regex(/^cvg_client_[a-f0-9]{24}$/u),
 }).strip();
 // A persona with its own test club (contract dev-personas-own-club v1): the grant lives in that club.
 const personaFoundedClub = personaCreated.extend({
@@ -1400,7 +1404,7 @@ export const K7_ACTION_SCHEMAS: Readonly<Record<K7ActionId, K7ActionSchemaContra
   "cai.feedback.01.create": contract(feedbackCreate, feedbackOutput),
   "cai.feedback.02.list": contract(clubContext, z.array(feedbackOutput)),
   "cai.chronicle.01.backfill": contract(clubContext, chronicleBackfillOutput),
-  "cai.persona.01.create": contract(z.object({ club_id: uuid, first_name: z.string().trim().min(1).max(60), last_name: z.string().trim().min(1).max(60).optional() }).strict(), personaCreated),
+  "cai.persona.01.create": contract(z.object({ club_id: uuid, first_name: z.string().trim().min(1).max(60), last_name: z.string().trim().min(1).max(60).optional(), client_secret_hash: personaSecretHash }).strict(), personaCreated),
   "cai.persona.02.list": contract(personaClubContext, z.array(personaItem).max(500)),
   "cai.persona.03.delete": contract(personaClubContext.extend({ user_id: uuid }).strict(), deleted),
   "cai.persona.04.found_club": contract(z.object({
@@ -1409,7 +1413,12 @@ export const K7_ACTION_SCHEMAS: Readonly<Record<K7ActionId, K7ActionSchemaContra
     last_name: z.string().trim().min(1).max(60).optional(),
     club_name: z.string().trim().min(3).max(120),
     club_slug: z.string().trim().regex(/^test-[a-z0-9-]{2,60}$/u).optional(),
+    client_secret_hash: personaSecretHash,
   }).strict(), personaFoundedClub),
+  "cai.persona.05.password": contract(
+    z.object({ club_id: uuid, user_id: uuid, password_hash: z.string().regex(PERSONA_PASSWORD_HASH) }).strict(),
+    z.object({ user_id: uuid, password_set_at: z.string().max(64) }).strip(),
+  ),
   "cai.profile.01.show": contract(clubContext, profileShowOutput),
   "cai.profile.02.design_update": contract(z.object({ club_id: uuid, design: profileDesign }).strict(), z.object({ user_id: uuid, design: profileDesign }).strict()),
   "cai.profile.03.header_upload": contract(profileHeaderUpload, ASYNC_JOB_HANDLE_SCHEMA),
