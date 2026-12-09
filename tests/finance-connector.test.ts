@@ -276,6 +276,15 @@ describe("finance run tax-profile: Bestätigung und Abteilung", () => {
     }
   });
 
+  test("finanz-fluss v1.3: funding case, decision and instalment booking end with the preview", async () => {
+    for (const operation of ["funding_case_create", "funding_case_update", "decision_create", "instalment_book"]) {
+      const { calls, client } = recorder();
+      const result = await runHub(client, "investment-funding", operation, { input: '{"case_id": "x"}' });
+      expect(calls, operation).toEqual([`call ${operation}`]);
+      expect(result.confirmation_required, operation).toBe(true);
+    }
+  });
+
   test("other critical steps keep confirming themselves", async () => {
     const { calls, client } = recorder();
     await runHub(client, "plan-lifecycle", "close", { input: '{"plan_id": "x"}' });
@@ -306,6 +315,21 @@ describe("finance run flow", () => {
       ["cai.finance.32.investment_plan", "flow", undefined],
       ["cai.finance.25.entry_correction", "flow_versions", undefined],
     ]);
+  });
+
+  test("finanz-fluss v1.3: coverage, liquidity, instalments, schedule, case, decisions and versions are reads", async () => {
+    const calls: Array<{ action_id: string; input: Record<string, unknown>; idempotency_key?: string }> = [];
+    const client = {
+      async callAction(input: { action_id: string; input: Record<string, unknown>; idempotency_key?: string }) { calls.push(input); return { status: "completed", result: {} }; },
+      async confirm() { throw new Error("no confirmation expected"); },
+    } as never;
+    const reads: Array<[string, string]> = [
+      ["investment-plan", "coverage"], ["investment-plan", "liquidity"], ["investment-plan", "loan_instalments"], ["investment-plan", "project_versions"],
+      ["investment-funding", "loan_schedule"], ["investment-funding", "funding_case_show"], ["investment-funding", "decisions"],
+    ];
+    for (const [area, op] of reads) await runHub(client, area, op, { input: "{}" });
+    expect(calls.every((c) => c.idempotency_key === undefined)).toBe(true);
+    expect(calls.map((c) => c.input.operation)).toEqual(reads.map(([, op]) => op));
   });
 });
 
