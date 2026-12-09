@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { assertClubWideOptions, callFinance, checkClubChoice, FINANCE_AREAS, findConfirmation, mapClassic, needsFinanceUnlock, runClassic, runHub } from "../src/commands/finance-connector.ts";
+import { assertClubWideOptions, callFinance, CLUB_WIDE_OPERATIONS, checkClubChoice, FINANCE_AREAS, findConfirmation, mapClassic, needsFinanceUnlock, runClassic, runHub } from "../src/commands/finance-connector.ts";
 import type { CliConnectorClient } from "../src/mcp/client.ts";
+import { HUB_ACTION_DEFINITIONS } from "../apps/mcp-server/src/tools/finance/index.ts";
 
 // `comvenio finance` über die OAuth-Anmeldung: die klassischen Befehle auf
 // die Connector-Aktionen, der Verein nie in der Eingabe, kritische Schritte
@@ -276,6 +277,15 @@ describe("finance run tax-profile: Bestätigung und Abteilung", () => {
     }
   });
 
+  test("finanz-fluss v1.3: funding case, decision and instalment booking end with the preview", async () => {
+    for (const operation of ["funding_case_create", "funding_case_update", "decision_create", "instalment_book"]) {
+      const { calls, client } = recorder();
+      const result = await runHub(client, "investment-funding", operation, { input: '{"case_id": "x"}' });
+      expect(calls, operation).toEqual([`call ${operation}`]);
+      expect(result.confirmation_required, operation).toBe(true);
+    }
+  });
+
   test("other critical steps keep confirming themselves", async () => {
     const { calls, client } = recorder();
     await runHub(client, "plan-lifecycle", "close", { input: '{"plan_id": "x"}' });
@@ -307,6 +317,21 @@ describe("finance run flow", () => {
       ["cai.finance.25.entry_correction", "flow_versions", undefined],
     ]);
   });
+
+  test("finanz-fluss v1.3: coverage, liquidity, instalments, schedule, case, decisions and versions are reads", async () => {
+    const calls: Array<{ action_id: string; input: Record<string, unknown>; idempotency_key?: string }> = [];
+    const client = {
+      async callAction(input: { action_id: string; input: Record<string, unknown>; idempotency_key?: string }) { calls.push(input); return { status: "completed", result: {} }; },
+      async confirm() { throw new Error("no confirmation expected"); },
+    } as never;
+    const reads: Array<[string, string]> = [
+      ["investment-plan", "coverage"], ["investment-plan", "liquidity"], ["investment-plan", "loan_instalments"], ["investment-plan", "project_versions"],
+      ["investment-funding", "loan_schedule"], ["investment-funding", "funding_case_show"], ["investment-funding", "decisions"],
+    ];
+    for (const [area, op] of reads) await runHub(client, area, op, { input: "{}" });
+    expect(calls.every((c) => c.idempotency_key === undefined)).toBe(true);
+    expect(calls.map((c) => c.input.operation)).toEqual(reads.map(([, op]) => op));
+  });
 });
 
 // steuerprofil v2.5 § H.2: comvenio finance run payment-date-probe report --input '{"only_changed": true, "limit": 200}'.
@@ -335,6 +360,58 @@ describe("finance run payment-date-probe", () => {
       .rejects.toThrow("--department");
     expect(() => assertClubWideOptions("payment-date-probe", { department: "22222222-2222-4222-8222-222222222222" })).toThrow("ganzen Verein");
     expect(calls).toEqual([]);
+  });
+});
+
+// finanz-fluss v1.3 B10 (Gegenlesen 704caf8d..51b24773, 10): the Z4.2 operations are club-wide in
+// mixed areas. --department would be dropped by the hub and the whole club read instead.
+describe("finance run: vereinsweite Operationen lehnen --department ab", () => {
+  const department = "22222222-2222-4222-8222-222222222222";
+  function recorder() {
+    const calls: unknown[] = [];
+    const client = {
+      async callAction(input: unknown) { calls.push(input); return { status: "completed", result: {} }; },
+      async confirm() { calls.push("confirm"); return { status: "completed" }; },
+    } as unknown as CliConnectorClient;
+    return { calls, client };
+  }
+  test("jede vereinsweite Operation vor dem Aufruf, mit dem Satz der vereinsweiten Bereiche", async () => {
+    for (const entry of CLUB_WIDE_OPERATIONS) {
+      const [area, operation] = entry.split(":") as [string, string];
+      const { calls, client } = recorder();
+      await expect(runHub(client, area, operation, { input: "{}", department }), entry).rejects.toThrow(`finance run ${area} ${operation} gilt für den ganzen Verein — --department ist hier nicht zulässig.`);
+      expect(() => assertClubWideOptions(area, { department }, operation), entry).toThrow("ganzen Verein");
+      expect(calls, entry).toEqual([]);
+    }
+  });
+
+  test("die Liste deckt genau die vereinsweiten Operationen des Hubs in gemischten Bereichen", () => {
+    const fromHub = new Set<string>();
+    for (const [area, actionId] of Object.entries(FINANCE_AREAS)) {
+      const operations = Object.values(HUB_ACTION_DEFINITIONS[actionId]?.operations ?? {});
+      const clubWide = operations.filter((op) => op.permission_policy.department_scope === "forbidden");
+      if (clubWide.length > 0 && clubWide.length < operations.length) for (const op of clubWide) fromHub.add(`${area}:${op.operation}`);
+    }
+    expect([...CLUB_WIDE_OPERATIONS].sort()).toEqual([...fromHub].filter((entry) => entry.startsWith("investment-")).sort());
+  });
+
+  test("andere Operationen derselben Bereiche nehmen --department weiter an", () => {
+    expect(() => assertClubWideOptions("investment-plan", { department }, "show")).not.toThrow();
+    expect(() => assertClubWideOptions("investment-funding", { department }, "list")).not.toThrow();
+  });
+
+  // Gegenlesen 51b24773..1aba4c74, 11: complete with data.final_cost_cents is the second way to the final costs.
+  test("complete mit data.final_cost_cents vor dem Aufruf abgelehnt, ohne Schlusskosten weiter zulässig", async () => {
+    const withCost = JSON.stringify({ investment_plan_id: department, item_id: department, data: { completed_on: "2026-12-20", final_cost_cents: 9_500_000 } });
+    const { calls, client } = recorder();
+    await expect(runHub(client, "investment-item", "complete", { input: withCost, department })).rejects.toThrow("setzt Schlusskosten für den ganzen Verein — --department ist hier nicht zulässig.");
+    expect(calls).toEqual([]);
+    const without = recorder();
+    await runHub(without.client, "investment-item", "complete", { input: JSON.stringify({ investment_plan_id: department, item_id: department, data: { completed_on: "2026-12-20" } }), department });
+    expect(without.calls).toHaveLength(1);
+    const zero = recorder();
+    await expect(runHub(zero.client, "investment-item", "complete", { input: JSON.stringify({ data: { final_cost_cents: 0 } }), department })).rejects.toThrow("Schlusskosten");
+    expect(zero.calls).toEqual([]);
   });
 });
 

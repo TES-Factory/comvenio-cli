@@ -3,6 +3,7 @@ import { createConnectorError, isConnectorError, normalizeRequestContext, type J
 import { z } from "zod";
 import { K14_ACTION_DEFINITIONS, validateK14Definitions } from "./definitions.ts";
 import { executeK14Operation, hasK14OperationHandler, isAnswerWithheld } from "./handlers.ts";
+import { checkBeforePreview, normalizeServiceInput } from "./hub.ts";
 import { PAYMENT_NOTES_CRITICAL } from "./payment-notes.ts";
 import { FinanceConfirmationPolicy } from "./policies.ts";
 import { buildK14Preview, detailCode, recalculationTokens, TAX_PROFILE_MISSING } from "./preview.ts";
@@ -87,6 +88,10 @@ export class FinanceToolSet {
     let operation: K14OperationDefinition;
     try { operation = operationFor(definition, input); } catch { throw error(context, "VALIDATION_FAILED", "Die angeforderte Teiloperation ist nicht freigegeben."); }
     if (!context.club_id) throw error(context, "CLUB_SELECTION_REQUIRED", "Bitte wähle zuerst einen Verein aus.");
+    // Numbers and booleans as text, converted once the way the service converts them: the preview
+    // and the execution use this one input (Gegenlesen 51b24773..1aba4c74, 8).
+    input = normalizeServiceInput(definition.action_id, operation.operation, input as JsonValue, context);
+    assertJson(input, context);
     if (valuesFor(input, new Set(["club_id"])).some((id) => id !== context.club_id)) throw error(context, "TENANT_MISMATCH", "Der Tool-Aufruf gehört nicht zum ausgewählten Verein.");
     if (context.department_id && valuesFor(input, new Set(["department_id"])).some((id) => id !== context.department_id)) throw error(context, "TENANT_MISMATCH", "Die Aktion überschreitet den gewählten Abteilungskontext.");
     // Die vereinsweite Zusammenfassung enthält notwendig die Zahlen aller
@@ -148,7 +153,9 @@ export class FinanceToolSet {
         // that shows it; the confirmed call needs no second read — unless the preview
         // binds the confirmation to what it read.
         const reread = REREAD_ON_CONFIRM.has(`${definition.action_id}:${operation.operation}`);
-        const preview = await buildK14Preview(definition, operation, input, context, confirmationFrom(input) && !reread ? undefined : this.#dependencies.client);
+        const previewClient = confirmationFrom(input) && !reread ? undefined : this.#dependencies.client;
+        await checkBeforePreview(definition.action_id, operation.operation, input as JsonValue, context, previewClient);
+        const preview = await buildK14Preview(definition, operation, input as JsonValue, context, previewClient);
         // The confirmed service preview belongs to the effect — its whole binding, token and
         // counters: a key that ran with one preview never answers another one with its stored
         // result (review d3ed9f2a, 3; 7b1dcac0, 1).

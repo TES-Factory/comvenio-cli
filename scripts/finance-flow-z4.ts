@@ -27,7 +27,7 @@ const HERE = process.env.FLUSS_Z4_DIR ?? join(import.meta.dir, "finance-flow-z4"
 const PREFIX = "[Fluss Z4]";
 const YEAR = Number(process.env.FLUSS_Z4_YEAR ?? 2021);
 /** Years other runs own: never book there. */
-export const RESERVED_YEARS = [2020, 2022, 2023, 2024, 2025, 2026, 2027];
+export const RESERVED_YEARS = [2020, 2022, 2023, 2024, 2025, 2026, 2027, 2030, 2031]; // 2030/2031: finance-flow-z42
 const d = (md: readonly [number, number]) => `${YEAR}-${String(md[0]).padStart(2, "0")}-${String(md[1]).padStart(2, "0")}`;
 
 // ── Scenario (data set K21, stammdaten and verlauf.buchungen up to 06.12., version F1) ──

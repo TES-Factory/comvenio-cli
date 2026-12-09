@@ -77,6 +77,10 @@ const EXPLICIT_CONFIRMATION = new Set<string>([
   // finanz-fluss v1.2: moving a project link or an entry stops after the preview (Gegenlesen 1b519f34, 1).
   "cai.finance.25.entry_correction:flow_link_set", "cai.finance.25.entry_correction:flow_link_remove",
   "cai.finance.25.entry_correction:entry_reassign",
+  // finanz-fluss v1.3: a funding case, a decision (it opens the repayment in the club plan) and an
+  // instalment booking stop after the preview; a person confirms them.
+  "cai.finance.34.investment_funding:funding_case_create", "cai.finance.34.investment_funding:funding_case_update",
+  "cai.finance.34.investment_funding:decision_create", "cai.finance.34.investment_funding:instalment_book",
 ]);
 // Areas that belong to the club as a whole: --department has no meaning there and is refused
 // instead of ignored (second reading 6086287a finding 6; finance-payment-notes-cli v1 § 1).
@@ -96,11 +100,36 @@ export function assertKeyOptionTaken(action: string, opts: Pick<FinanceCommandOp
   }
 }
 
-/** --department for a club-wide area: refused, before the sign-in or the key store is touched. */
-export function assertClubWideOptions(area: string | undefined, opts: Pick<FinanceCommandOpts, "department">): void {
-  if (opts.department !== undefined && area !== undefined && CLUB_WIDE_AREAS.has(area)) {
+// Operations of mixed areas that belong to the club as a whole: finanz-fluss v1.3 B10 (every
+// operation of stage Z4.2). The hub sends no department for them, so --department would silently
+// read the whole club (Gegenlesen 704caf8d..51b24773, 10).
+export const CLUB_WIDE_OPERATIONS = new Set<string>([
+  "investment-plan:coverage", "investment-plan:liquidity", "investment-plan:loan_instalments", "investment-plan:project_versions",
+  "investment-item:final_cost",
+  "investment-funding:funding_case_create", "investment-funding:funding_case_show", "investment-funding:funding_case_update",
+  "investment-funding:decisions", "investment-funding:decision_create", "investment-funding:loan_schedule", "investment-funding:instalment_book",
+]);
+
+/**
+ * --department for a club-wide area or operation: refused, before the sign-in or the key store is
+ * touched. With the input (runHub) also the second way to the final costs: `investment-item
+ * complete` with data.final_cost_cents writes them like final_cost (Gegenlesen 51b24773..1aba4c74, 11).
+ */
+export function assertClubWideOptions(area: string | undefined, opts: Pick<FinanceCommandOpts, "department">, operation?: string, input?: JsonObject): void {
+  if (opts.department === undefined || area === undefined) return;
+  if (CLUB_WIDE_AREAS.has(area)) {
     throw new Error(`finance run ${area} gilt für den ganzen Verein — --department ist hier nicht zulässig.`);
   }
+  if (operation !== undefined && CLUB_WIDE_OPERATIONS.has(`${area}:${operation}`)) {
+    throw new Error(`finance run ${area} ${operation} gilt für den ganzen Verein — --department ist hier nicht zulässig.`);
+  }
+  if (area === "investment-item" && operation === "complete" && input !== undefined && hasFinalCost(input)) {
+    throw new Error("finance run investment-item complete mit data.final_cost_cents setzt Schlusskosten für den ganzen Verein — --department ist hier nicht zulässig.");
+  }
+}
+function hasFinalCost(input: JsonObject): boolean {
+  const data = input.data;
+  return data !== null && typeof data === "object" && !Array.isArray(data) && data.final_cost_cents !== undefined && data.final_cost_cents !== null;
 }
 
 // Actions that read no data of the club: the tax values are law (steuerprofil v1 § 2), so
@@ -323,6 +352,8 @@ const READ_OPERATIONS = new Set([
   "report",
   // finanz-fluss v1.2: the flow of a project and the versions of link, take-over, classification
   "flow", "flow_versions",
+  // finanz-fluss v1.3: coverage, liquidity, instalments, schedule, funding case, decisions, versions
+  "coverage", "liquidity", "loan_instalments", "loan_schedule", "funding_case_show", "decisions", "project_versions",
 ]);
 
 // ── buchhaltung-16-03: der Prüfdurchlauf als Bericht ────────────────────
@@ -604,7 +635,7 @@ export async function runHub(client: CliConnectorClient, area: string | undefine
   const parsed = readInputObject(opts.input);
   if (parsed) input = { ...input, ...(parsed as JsonObject) };
   if ("club_id" in input) throw new Error("Der Verein kommt aus der OAuth-Anmeldung; club_id gehört nicht in die Eingabe.");
-  assertClubWideOptions(area, opts);
+  assertClubWideOptions(area, opts, operation, input);
   const write = !READ_OPERATIONS.has(operation);
   if (write && EXPLICIT_CONFIRMATION.has(`${actionId}:${operation}`)) {
     const result = await callFinance(client, actionId, { ...input, operation }, { write, confirm: false, key: opts.idempotencyKey });
