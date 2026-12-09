@@ -318,6 +318,8 @@ const READ_OPERATIONS = new Set([
   "receipt_inbox", "receipt_scan", "receipt_candidates",
   // steuerprofil v2.5 § H.2: the D15 probe of the payment dates
   "report",
+  // finanz-fluss v1.2: the flow of a project and the versions of link, take-over, classification
+  "flow", "flow_versions",
 ]);
 
 // ── buchhaltung-16-03: der Prüfdurchlauf als Bericht ────────────────────
