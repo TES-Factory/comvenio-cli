@@ -142,6 +142,11 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
   tax_profile_revision_mismatch: { code: "CONFLICT", de: "Es wurde nichts geschrieben. Das Steuerprofil wurde inzwischen geändert; bitte neu lesen.", en: "Nothing was written. The tax profile changed meanwhile; read it again." },
   tax_recalculate_preview_stale: { code: "CONFLICT", de: "Es wurde nichts geschrieben. Buchungen des Jahres wurden seit der Vorschau geändert; bitte eine neue Vorschau erstellen.", en: "Nothing was written. Entries of the year changed since the preview; create a new preview." },
   tax_profile_mark_missing: { code: "CONFLICT", de: "Es wurde nichts geschrieben.", en: "Nothing was written." },
+  // Allergen review (cai.menu.12.allergen_review confirm, event-lageplan-3d v2 § 4.4), renamed by the
+  // handler: 412 the recipes changed since the review, 428 the reviewed version did not arrive.
+  // The service leaves the item unconfirmed in both cases.
+  allergen_review_stale: { code: "CONFLICT", de: "Die Allergene sind nicht bestätigt: Die geprüfte Fassung ist veraltet, weil sich seit der Prüfung eine Rezeptur oder Zutat geändert hat. Bitte mit review neu laden, erneut prüfen und mit der neuen version erneut bestätigen.", en: "The allergens are not confirmed: the reviewed version is stale because a recipe or ingredient changed since the review. Load it again with review, check it again and confirm again with the new version." },
+  allergen_review_version_missing: { code: "VALIDATION_FAILED", de: "Die Allergene sind nicht bestätigt: Die geprüfte Fassung kam nicht mit. Bitte mit review neu laden und mit deren version erneut bestätigen.", en: "The allergens are not confirmed: the reviewed version did not arrive. Load it again with review and confirm again with its version." },
   // Festival pages (event-festival-guest-clubs v2, public-sections v1 § 9.1; codex 2026-12-07):
   // the action stops before its write.
   festival_version_unsupported: { code: "CONFLICT", de: "Es wurde nichts geschrieben. Der Festdienst prüft noch keine Fassungen; bitte ohne version senden.", en: "Nothing was written. The festival service does not check versions yet; send without version." },

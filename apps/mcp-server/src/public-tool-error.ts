@@ -73,6 +73,11 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "design_check_unavailable",
   // 404 of show, mode and delete; shown only for cai.event.35 (REVIEWED_NOT_FOUND).
   "scaffold_not_found",
+  // cai.menu.12.allergen_review confirm (event-lageplan-3d v2 § 4.4): the handler names the 412 and
+  // the 428 of the supply-service by these codes, answered after the club is in the path and the
+  // menu write right was checked; they say nothing about another club or person.
+  "allergen_review_stale",
+  "allergen_review_version_missing",
   // event-seite-geruest v3 § 2, § 5: phase rows are not released yet (503, nothing written);
   // the general skeleton still has phase rows (409 of delete without a phase); the CLI's own
   // stop before delete with a phase when the service does not know phases yet.
