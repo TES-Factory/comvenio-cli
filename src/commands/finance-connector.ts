@@ -74,6 +74,9 @@ const EXPLICIT_CONFIRMATION = new Set<string>([
   "cai.finance.47.document_group:create", "cai.finance.47.document_group:add", "cai.finance.47.document_group:replace",
   "cai.finance.47.document_group:dissolve", "cai.finance.47.document_group:approve", "cai.finance.47.document_group:reverse",
   "cai.finance.47.document_group:note",
+  // finanz-fluss v1.2: moving a project link or an entry stops after the preview (Gegenlesen 1b519f34, 1).
+  "cai.finance.25.entry_correction:flow_link_set", "cai.finance.25.entry_correction:flow_link_remove",
+  "cai.finance.25.entry_correction:entry_reassign",
 ]);
 // Areas that belong to the club as a whole: --department has no meaning there and is refused
 // instead of ignored (second reading 6086287a finding 6; finance-payment-notes-cli v1 § 1).

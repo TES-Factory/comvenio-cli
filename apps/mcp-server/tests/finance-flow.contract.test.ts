@@ -17,6 +17,16 @@ const entryId = "33333333-3333-4333-8333-333333333333";
 const planId = "55555555-5555-4555-8555-555555555555";
 const investmentId = "66666666-6666-4666-8666-666666666666";
 const itemId = "99999999-9999-4999-8999-999999999999";
+const foreignItemId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+
+/** The answers of an own project with one item and the plan of the club. */
+const projectAnswer = (request: ComvenioApiRequest): JsonValue | undefined => {
+  if (request.path === `/investment-plans/${investmentId}`) return { plan: { id: investmentId, club_id: clubId } };
+  if (request.path === `/investment-plans/${investmentId}/items`) return [{ id: itemId, investment_plan_id: investmentId }];
+  if (request.path === `/investment-plans/${investmentId}/funding-sources`) return [];
+  if (request.path === `/clubs/${clubId}/finance-plans/by-id/${planId}`) return { id: planId, club_id: clubId };
+  return undefined;
+};
 
 const context: RequestContext = {
   request_id: "77777777-7777-4777-8777-777777777777",
@@ -74,13 +84,15 @@ describe("finanz-fluss v1.2: Vorhaben und Haushalt", () => {
     for (const op of ["flow_link_set", "flow_link_remove", "entry_reassign"]) {
       expect(operation(entry, op).execution_gate).toBe("confirmation");
     }
+    // A take-over creates and links positions: confirmed too (Gegenlesen 1b519f34, 3).
+    expect(operation("cai.finance.32.investment_plan", "take_over").execution_gate).toBe("confirmation");
   });
 
   test("flow_link_set prüft den Posten des Vereins und schickt Ziel, Funktion und Grund", async () => {
-    const own = recording((request): JsonValue => request.method === "GET" ? { id: positionId, club_id: clubId } : { id: positionId, club_id: clubId });
+    const own = recording((request): JsonValue => projectAnswer(request) ?? { id: positionId, club_id: clubId });
     await createK14ToolSet({ client: own.client, write_safety: allowWrites, confirmation: confirmAll }).execute({
       action_id: "cai.finance.25.entry_correction",
-      input: { club_id: clubId, operation: "flow_link_set", position_id: positionId, target_type: "INVESTMENT_ITEM", target_id: itemId, function: "COST", reason: "Rohbau" },
+      input: { club_id: clubId, operation: "flow_link_set", position_id: positionId, investment_plan_id: investmentId, target_type: "INVESTMENT_ITEM", target_id: itemId, function: "COST", reason: "Rohbau" },
       context, capability_snapshot: manager,
     });
     const put = own.calls.at(-1)!;
@@ -90,15 +102,52 @@ describe("finanz-fluss v1.2: Vorhaben und Haushalt", () => {
     const foreign = recording(() => ({ id: positionId, club_id: otherClubId }));
     await expect(createK14ToolSet({ client: foreign.client, write_safety: allowWrites, confirmation: confirmAll }).execute({
       action_id: "cai.finance.25.entry_correction",
-      input: { club_id: clubId, operation: "flow_link_set", position_id: positionId, target_type: "INVESTMENT_ITEM", target_id: itemId, function: "COST" },
+      input: { club_id: clubId, operation: "flow_link_set", position_id: positionId, investment_plan_id: investmentId, target_type: "INVESTMENT_ITEM", target_id: itemId, function: "COST" },
       context, capability_snapshot: manager,
     })).rejects.toMatchObject({ code: "TENANT_MISMATCH" });
     expect(foreign.calls.every((call) => call.method === "GET")).toBe(true);
   });
 
+  test("ein Ziel außerhalb der Vorhaben des Vereins wird nicht verknüpft", async () => {
+    const own = recording((request): JsonValue => projectAnswer(request) ?? { id: positionId, club_id: clubId });
+    await expect(createK14ToolSet({ client: own.client, write_safety: allowWrites, confirmation: confirmAll }).execute({
+      action_id: "cai.finance.25.entry_correction",
+      input: { club_id: clubId, operation: "flow_link_set", position_id: positionId, investment_plan_id: investmentId, target_type: "INVESTMENT_ITEM", target_id: foreignItemId, function: "COST" },
+      context, capability_snapshot: manager,
+    })).rejects.toMatchObject({ code: "TENANT_MISMATCH" });
+    expect(own.calls.every((call) => call.method === "GET")).toBe(true);
+  });
+
+  test("eine Übernahmezeile mit fremdem Ziel oder ein fremder Haushalt schreibt nichts", async () => {
+    for (const [line, planAnswer] of [
+      [{ target_type: "INVESTMENT_ITEM", target_id: foreignItemId, function: "COST", amount_cents: 1 }, { id: planId, club_id: clubId }],
+      [{ target_type: "INVESTMENT_ITEM", target_id: itemId, function: "COST", amount_cents: 1 }, { id: planId, club_id: otherClubId }],
+    ] as const) {
+      const rec = recording((request): JsonValue => request.path === `/clubs/${clubId}/finance-plans/by-id/${planId}` ? planAnswer : projectAnswer(request) ?? {});
+      await expect(createK14ToolSet({ client: rec.client, write_safety: allowWrites, confirmation: confirmAll }).execute({
+        action_id: "cai.finance.32.investment_plan",
+        input: { club_id: clubId, operation: "take_over", investment_plan_id: investmentId, data: { finance_plan_id: planId, preview: false, lines: [line] } },
+        context, capability_snapshot: manager,
+      })).rejects.toMatchObject({ code: "TENANT_MISMATCH" });
+      expect(rec.calls.every((call) => call.method === "GET")).toBe(true);
+    }
+  });
+
+  test("Machbarkeit und Dashboard tragen keine Ampel (v1.2 N1)", async () => {
+    const own = recording((request): JsonValue => request.path.endsWith("/feasibility")
+      ? { total_cost_cents: 100, funding_cents: 100, own_share_cents: 0, available_capital_cents: 0, buffer_cents: 0, status: "MACHBAR" }
+      : projectAnswer(request) ?? {});
+    const result = await createK14ToolSet({ client: own.client, write_safety: allowWrites }).execute({
+      action_id: "cai.finance.32.investment_plan",
+      input: { club_id: clubId, operation: "feasibility", investment_plan_id: investmentId },
+      context, capability_snapshot: manager,
+    });
+    expect(result.result).toMatchObject({ status: null, coverage_basis: "PLAN_ONLY", planned_funding_cents: 100, rest_by_plan_cents: 0 });
+    expect(JSON.stringify(result.result)).not.toContain("MACHBAR");
+  });
+
   test("flow liest mit Stichtag und Erfassungsstand, take_over schickt die Vorschau", async () => {
-    const own = recording((request): JsonValue => request.path === `/investment-plans/${investmentId}`
-      ? { plan: { id: investmentId, club_id: clubId } } : { lines: [] });
+    const own = recording((request): JsonValue => projectAnswer(request) ?? { lines: [] });
     const tools = createK14ToolSet({ client: own.client, write_safety: allowWrites, confirmation: confirmAll });
     await tools.execute({
       action_id: "cai.finance.32.investment_plan",
@@ -131,7 +180,9 @@ describe("finanz-fluss v1.2: Vorhaben und Haushalt", () => {
   });
 
   test("entry_reassign prüft die Buchung des Vereins und schickt Ziel und Grund", async () => {
-    const own = recording((request): JsonValue => request.method === "GET" ? { id: entryId, club_id: clubId } : { id: entryId, changed: true });
+    const own = recording((request): JsonValue => request.method === "GET"
+      ? (request.path.startsWith("/positions") ? { id: positionId, club_id: clubId } : { id: entryId, club_id: clubId })
+      : { id: entryId, changed: true });
     await createK14ToolSet({ client: own.client, write_safety: allowWrites, confirmation: confirmAll }).execute({
       action_id: "cai.finance.25.entry_correction",
       input: { club_id: clubId, operation: "entry_reassign", entry_id: entryId, position_id: positionId, reason: "Bausteinaktion" },
@@ -140,6 +191,16 @@ describe("finanz-fluss v1.2: Vorhaben und Haushalt", () => {
     const post = own.calls.at(-1)!;
     expect(`${post.method} ${post.path}`).toBe(`POST /entries/${entryId}/reassign`);
     expect(post.body).toEqual({ position_id: positionId, reason: "Bausteinaktion" });
+    expect(own.calls.some((call) => call.method === "GET" && call.path === `/positions/${positionId}`)).toBe(true);
+
+    // A target position of another club: nothing is moved.
+    const foreign = recording((request): JsonValue => request.path.startsWith("/positions") ? { id: positionId, club_id: otherClubId } : { id: entryId, club_id: clubId });
+    await expect(createK14ToolSet({ client: foreign.client, write_safety: allowWrites, confirmation: confirmAll }).execute({
+      action_id: "cai.finance.25.entry_correction",
+      input: { club_id: clubId, operation: "entry_reassign", entry_id: entryId, position_id: positionId, reason: "Bausteinaktion" },
+      context, capability_snapshot: manager,
+    })).rejects.toMatchObject({ code: "TENANT_MISMATCH" });
+    expect(foreign.calls.every((call) => call.method === "GET")).toBe(true);
   });
 
   test("flow_versions fragt den Posten des Vereins", async () => {
