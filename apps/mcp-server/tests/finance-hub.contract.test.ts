@@ -71,7 +71,10 @@ describe("Finance Hub: Inventar", () => {
     const routes = Object.values(HUB_ACTION_DEFINITIONS).flatMap((definition) => Object.values(definition.operations).flatMap((operation) => operation.backend_routes));
     // finanz-fluss v1.1a § 6.5: shortfall_reopen reopens a cash shortfall case, never a plan.
     const shortfallReopen = "/clubs/{club_id}/finance/cash-shortfalls/{case_id}/reopen";
-    expect(routes.some((route) => route.normalized_path_template.includes("reopen") && route.normalized_path_template !== shortfallReopen)).toBe(false);
+    // finanz-fluss v1.2 A3: item_reopen reopens a completed investment item, never a plan.
+    const itemReopen = "/investment-items/{item_id}/reopen";
+    expect(routes.some((route) => route.normalized_path_template.includes("reopen")
+      && ![shortfallReopen, itemReopen].includes(route.normalized_path_template))).toBe(false);
   });
 
   test("kritische Schreibvorgänge verlangen eine Bestätigung", () => {

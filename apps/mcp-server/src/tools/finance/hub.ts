@@ -627,6 +627,25 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
       preflight: positionOwn },
     { op: "position_link_remove", method: "DELETE", template: "/positions/{position_id}/link", path: (i) => `/positions/${str(i, "position_id")}/link`, risk: "critical",
       shape: { position_id: uuid, confirm_closed_plan: z.boolean().optional() }, query: (i) => optional(i, ["confirm_closed_plan"]), preflight: positionOwn },
+    // finanz-fluss v1 § 2, § 3.3 with v1.2: link a position to an item or a
+    // funding source of a project, remove the link, classify a project cost,
+    // read the versions of kind, link, take-over and classification.
+    { op: "flow_link_set", method: "PUT", template: "/positions/{position_id}/flow-link", path: (i) => `/positions/${str(i, "position_id")}/flow-link`, risk: "critical",
+      shape: { position_id: uuid, target_type: z.string().max(40), target_id: uuid, function: z.string().max(40), reason: z.string().max(500).optional() },
+      body: (i) => ({ target_type: str(i, "target_type"), target_id: str(i, "target_id"), function: str(i, "function"), ...(typeof i.reason === "string" ? { reason: i.reason } : {}) }) as JsonValue,
+      preflight: positionOwn },
+    { op: "flow_link_remove", method: "DELETE", template: "/positions/{position_id}/flow-link", path: (i) => `/positions/${str(i, "position_id")}/flow-link`, risk: "critical",
+      shape: { position_id: uuid, reason: z.string().max(500).optional() }, query: (i) => optional(i, ["reason"]), preflight: positionOwn },
+    { op: "classification", method: "PUT", template: "/positions/{position_id}/classification", path: (i) => `/positions/${str(i, "position_id")}/classification`, risk: "write",
+      shape: { position_id: uuid, classification: z.string().max(40), note: z.string().max(500).optional() },
+      body: (i) => ({ classification: str(i, "classification"), ...(typeof i.note === "string" ? { note: i.note } : {}) }) as JsonValue, preflight: positionOwn },
+    { op: "flow_versions", method: "GET", template: "/flow-versions", path: () => "/flow-versions", risk: "read",
+      shape: { position_id: uuid, object_type: z.enum(["POSITION_KIND", "FLOW_LINK", "TAKE_OVER", "CLASSIFICATION"]) },
+      query: (i) => ({ object_type: str(i, "object_type"), object_id: str(i, "position_id") }), preflight: positionOwn },
+    // finanz-fluss v1 § 4.3: move an entry onto a linked position of the same plan (version REASSIGN).
+    { op: "entry_reassign", method: "POST", template: "/entries/{entry_id}/reassign", path: (i) => `/entries/${str(i, "entry_id")}/reassign`, risk: "critical",
+      shape: { entry_id: uuid, position_id: uuid, reason: z.string().max(500) },
+      body: (i) => ({ position_id: str(i, "position_id"), reason: str(i, "reason") }) as JsonValue, preflight: entryOwn },
     { op: "tax_sphere", method: "PUT", template: "/positions/{position_id}/tax-sphere", path: (i) => `/positions/${str(i, "position_id")}/tax-sphere`, risk: "write", shape: { position_id: uuid, data }, body: payload, preflight: positionOwn },
     // Korrekturschleife (Tom 2026-09-23): Beanstandung einer Buchung mit Grund.
     // Erledigt wird sie durch Korrektur, Storno, Beleg oder Rückzug.
@@ -728,6 +747,15 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
       op: view.replace("-", "_"), method: "GET", template: `/investment-plans/{investment_plan_id}/${view}`, path: (i) => `/investment-plans/${str(i, "investment_plan_id")}/${view}`,
       risk: "read", shape: { investment_plan_id: uuid }, preflight: investmentOwn,
     })),
+    // finanz-fluss v1 § 2.1 with v1.2: the flow of a project — slices in the budgets, paid and
+    // received from the entries; no coverage before the decisions (stage Z4.2).
+    { op: "flow", method: "GET", template: "/investment-plans/{investment_plan_id}/flow", path: (i) => `/investment-plans/${str(i, "investment_plan_id")}/flow`, risk: "read",
+      shape: { investment_plan_id: uuid, as_of: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u).optional(), as_recorded: z.string().max(40).optional() },
+      query: (i) => optional(i, ["as_of", "as_recorded"]), preflight: investmentOwn },
+    // finanz-fluss v1 § 3 with v1.2 A1/A2: take items and sources over into a club budget —
+    // data.preview true shows the positions without writing; once per target, function and plan.
+    { op: "take_over", method: "POST", template: "/investment-plans/{investment_plan_id}/take-over", path: (i) => `/investment-plans/${str(i, "investment_plan_id")}/take-over`, risk: "write",
+      shape: { investment_plan_id: uuid, data }, body: payload, preflight: investmentOwn },
   ] },
   "cai.finance.33.investment_item": { source: "investment-item", ops: [
     { op: "list", method: "GET", template: "/investment-plans/{investment_plan_id}/items", path: (i) => `/investment-plans/${str(i, "investment_plan_id")}/items`, risk: "read", shape: { investment_plan_id: uuid }, preflight: investmentOwn },
@@ -736,6 +764,12 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
       preflight: listed("/investment-plans/{investment_plan_id}/items", (i) => `/investment-plans/${str(i, "investment_plan_id")}/items`, "item_id", "Investitionsposten", (i) => `/investment-plans/${str(i, "investment_plan_id")}`) },
     { op: "delete", method: "DELETE", template: "/investment-items/{item_id}", path: (i) => `/investment-items/${str(i, "item_id")}`, risk: "critical", shape: { investment_plan_id: uuid, item_id: uuid },
       preflight: listed("/investment-plans/{investment_plan_id}/items", (i) => `/investment-plans/${str(i, "investment_plan_id")}/items`, "item_id", "Investitionsposten", (i) => `/investment-plans/${str(i, "investment_plan_id")}`) },
+    // finanz-fluss v1 § 4.1 with v1.2 A3: completion of an item (a linked item completes only here).
+    ...(["complete", "reopen"] as const).map((step): Op => ({
+      op: step, method: "POST", template: `/investment-items/{item_id}/${step}`, path: (i) => `/investment-items/${str(i, "item_id")}/${step}`, risk: "write",
+      shape: { investment_plan_id: uuid, item_id: uuid, data }, body: payload,
+      preflight: listed("/investment-plans/{investment_plan_id}/items", (i) => `/investment-plans/${str(i, "investment_plan_id")}/items`, "item_id", "Investitionsposten", (i) => `/investment-plans/${str(i, "investment_plan_id")}`),
+    })),
   ] },
   "cai.finance.34.investment_funding": { source: "investment-funding", ops: [
     { op: "list", method: "GET", template: "/investment-plans/{investment_plan_id}/funding-sources", path: (i) => `/investment-plans/${str(i, "investment_plan_id")}/funding-sources`, risk: "read", shape: { investment_plan_id: uuid }, preflight: investmentOwn },
