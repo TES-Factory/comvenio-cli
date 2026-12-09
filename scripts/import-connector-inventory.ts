@@ -43,6 +43,9 @@ function integer(value: unknown, label: string): number {
 }
 
 function findSourcecodeRoot(start: string): string {
+  // A worktree outside Sourcecode names the workspace like the other generators (scripts/quellen.ts).
+  const workspace = process.env.COMVENIO_WORKSPACE;
+  if (workspace && existsSync(join(workspace, CONNECTOR_DOC_DIRECTORY))) return resolve(workspace);
   let current = resolve(start);
   while (true) {
     if (existsSync(join(current, CONNECTOR_DOC_DIRECTORY))) return current;
