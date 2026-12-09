@@ -116,6 +116,15 @@ Erlaubt sind Kleinbuchstaben, Ziffern und Bindestrich, höchstens 32 Zeichen,
 beginnend mit Buchstabe oder Ziffer. Jeder andere Wert bricht mit
 „COMVENIO_CLI_PROFILE ist ungültig: …“ ab.
 
+Ein Skript, das schreibt, kann jeden Aufruf an eine Gegenstelle binden:
+`COMVENIO_EXPECT_CONNECTOR` nennt die Connector-Adresse, wie sie
+`comvenio whoami --json` unter `connectorUrl` zeigt (etwa
+`https://mcpdev.comvenio.app/cli`), `COMVENIO_EXPECT_CLUB` den Verein. Der
+Aufruf prüft beides gegen die Anmeldung, die er selbst geladen hat, und bricht
+ohne Aufruf ab, wenn sie eine andere Adresse (auch einen anderen Port oder ein
+anderes Schema) oder einen anderen Verein nennt — etwa nach einem neuen
+`comvenio login` mitten im Lauf.
+
 ### Ohne Browser anmelden (Maschinen-Grant)
 
 Skripte, CI-Läufe und Server melden sich nicht über den Browser an, sondern

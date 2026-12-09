@@ -399,6 +399,20 @@ describe("finance run: vereinsweite Operationen lehnen --department ab", () => {
     expect(() => assertClubWideOptions("investment-plan", { department }, "show")).not.toThrow();
     expect(() => assertClubWideOptions("investment-funding", { department }, "list")).not.toThrow();
   });
+
+  // Gegenlesen 51b24773..1aba4c74, 11: complete with data.final_cost_cents is the second way to the final costs.
+  test("complete mit data.final_cost_cents vor dem Aufruf abgelehnt, ohne Schlusskosten weiter zulässig", async () => {
+    const withCost = JSON.stringify({ investment_plan_id: department, item_id: department, data: { completed_on: "2026-12-20", final_cost_cents: 9_500_000 } });
+    const { calls, client } = recorder();
+    await expect(runHub(client, "investment-item", "complete", { input: withCost, department })).rejects.toThrow("setzt Schlusskosten für den ganzen Verein — --department ist hier nicht zulässig.");
+    expect(calls).toEqual([]);
+    const without = recorder();
+    await runHub(without.client, "investment-item", "complete", { input: JSON.stringify({ investment_plan_id: department, item_id: department, data: { completed_on: "2026-12-20" } }), department });
+    expect(without.calls).toHaveLength(1);
+    const zero = recorder();
+    await expect(runHub(zero.client, "investment-item", "complete", { input: JSON.stringify({ data: { final_cost_cents: 0 } }), department })).rejects.toThrow("Schlusskosten");
+    expect(zero.calls).toEqual([]);
+  });
 });
 
 // Gegenlesen 40b835dd, finding 1: the short commands took --idempotency-key but made a new key on
