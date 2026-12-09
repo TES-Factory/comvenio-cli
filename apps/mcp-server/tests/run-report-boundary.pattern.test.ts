@@ -96,6 +96,9 @@ const CONTENT: Record<string, { fields: readonly string[]; why: string }> = {
   // caller's own skeleton (fixed rule words and an excerpt of the club's own HTML).
   "cai.event.35.page_scaffold": { fields: ["$.warnings", ".preview.summary"], why: "the design check's findings on the club's own skeleton (fixed rule words, an excerpt of its own HTML), and the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
   // 3D site plan (contract event-lageplan-3d v1 § 2): the club's own note on its model.
+  // Guest feed (moments) of an event: the posts are what guests and the club wrote; summary is
+  // the connector's fixed sentence of the confirmation preview.
+  "cai.event.36.feed_list_post_moderation_approve_reject": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
   "cai.plan.14.model": { fields: [".model.note", ".preview.summary"], why: "the club's own note on its 3D site plan, and the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
   "cai.member.07.family_list": { fields: ["[].notes"], why: "family notes entered by the club" },
   "cai.member.08.family_show": { fields: ["$.notes"], why: "family notes entered by the club" },
