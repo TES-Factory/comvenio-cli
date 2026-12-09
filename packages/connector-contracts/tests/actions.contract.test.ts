@@ -229,8 +229,9 @@ describe("Comvenio connector inventory contract", () => {
     // +1 free event page, DEV only until the PROD release (contract event-seite-geruest v1 § 8, cai.event.35.page_scaffold).
     // +2 payment day with its chain of notes and payment groups (contract finance-payment-notes-cli v1, cai.finance.46..47).
     // +8 org chart positions and club messenger (contract cli-organigramm-messenger v1, cai.club.32..39).
-    expect(directActionIds).toHaveLength(470);
-    expect(new Set(directActionIds).size).toBe(470);
+    // +1 3D model of a site plan, DEV only (contract event-lageplan-3d v1 § 6, cai.plan.14.model).
+    expect(directActionIds).toHaveLength(471);
+    expect(new Set(directActionIds).size).toBe(471);
     expect(additiveActionIds).toEqual([
       // Chronicle backfill (user-service, task ee9703ef): no legacy command; MasterAdmin only.
       "cai.chronicle.01.backfill",
@@ -383,6 +384,9 @@ describe("Comvenio connector inventory contract", () => {
       "cai.persona.02.list",
       "cai.persona.03.delete",
       "cai.persona.04.found_club",
+      // 3D model of a site plan (contract event-lageplan-3d v1 § 6, accepted 2026-12-09 for DEV):
+      // no legacy command.
+      "cai.plan.14.model",
       // Header of the own public profile (task a9cc471d): user-service /profile/me/design and the
       // content-service header routes; always the signed-in person, no legacy command.
       "cai.profile.01.show",
@@ -463,8 +467,8 @@ describe("Comvenio connector inventory contract", () => {
     expect(Object.keys(definitions).sort()).toEqual([...directActionIds].sort());
     expect(Object.keys(schemas).sort()).toEqual([...directActionIds].sort());
     expect(summary).toMatchObject({
-      discovered_actions: 470,
-      published_domain_actions: 468,
+      discovered_actions: 471,
+      published_domain_actions: 469,
       blocked_action_ids: [
         "cai.club.01.info",
         "cai.role.15.effective",
@@ -891,17 +895,17 @@ function k8Dependencies(client: ComvenioApiClient): K8ExecutionDependencies {
 }
 
 describe("K8 event and plan adapter contract", () => {
-  test("TC-01/TC-02: exposes EventToolSet, PlanToolSet, preview policy and exactly 34/13 action contracts", () => {
+  test("TC-01/TC-02: exposes EventToolSet, PlanToolSet, preview policy and exactly 34/14 action contracts", () => {
     expect(K8_EVENT_ACTION_IDS).toHaveLength(34);
-    expect(K8_PLAN_ACTION_IDS).toHaveLength(13);
-    expect(K8_ACTION_IDS).toHaveLength(47);
-    expect(Object.keys(K8_ACTION_DEFINITIONS)).toHaveLength(47);
-    expect(Object.keys(K8_ACTION_SCHEMAS)).toHaveLength(47);
+    expect(K8_PLAN_ACTION_IDS).toHaveLength(14);
+    expect(K8_ACTION_IDS).toHaveLength(48);
+    expect(Object.keys(K8_ACTION_DEFINITIONS)).toHaveLength(48);
+    expect(Object.keys(K8_ACTION_SCHEMAS)).toHaveLength(48);
     expect(new EventConfirmationPolicy()).toBeInstanceOf(EventConfirmationPolicy);
 
     const sets = createK8ToolSets(k8Dependencies(k7Client(async () => null)));
     expect(sets.event.listDefinitions()).toHaveLength(34);
-    expect(sets.plan.listDefinitions()).toHaveLength(13);
+    expect(sets.plan.listDefinitions()).toHaveLength(14);
     for (const definition of Object.values(K8_ACTION_DEFINITIONS)) {
       expect(Object.keys(definition.operations).length).toBeGreaterThan(0);
     }

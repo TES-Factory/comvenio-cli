@@ -95,6 +95,8 @@ const CONTENT: Record<string, { fields: readonly string[]; why: string }> = {
   // Free event page (contract event-seite-geruest v1 § 3): the design check's findings on the
   // caller's own skeleton (fixed rule words and an excerpt of the club's own HTML).
   "cai.event.35.page_scaffold": { fields: ["$.warnings", ".preview.summary"], why: "the design check's findings on the club's own skeleton (fixed rule words, an excerpt of its own HTML), and the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
+  // 3D site plan (contract event-lageplan-3d v1 § 2): the club's own note on its model.
+  "cai.plan.14.model": { fields: [".model.note", ".preview.summary"], why: "the club's own note on its 3D site plan, and the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
   "cai.member.07.family_list": { fields: ["[].notes"], why: "family notes entered by the club" },
   "cai.member.08.family_show": { fields: ["$.notes"], why: "family notes entered by the club" },
   "cai.member.09.family_add": { fields: ["$.notes"], why: "family notes entered by the club" },

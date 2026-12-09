@@ -1254,6 +1254,86 @@ simple(guest, "update", "PATCH", by("/events/guests/", "guest_id"), { body: nest
 simple(guest, "delete", "DELETE", by("/events/guests/", "guest_id"), { deleted_id: "guest_id" });
 simple("cai.plan.10.detail", "create", "POST", by("/events/map-zones/", "zone_id", "/detail-plan"), { body: nested("detail_plan") });
 
+// 3D model of a main plan (contract event-lageplan-3d v1 § 2, § 6).
+const model3d = "cai.plan.14.model" as const;
+/**
+ * The plan must belong to an event of the selected club before its model is read or written:
+ * the service checks only the person's right, which may cover another club too (codex round
+ * finding 1). The plan's event comes from its aggregate, then the event's club is compared.
+ */
+async function planOfClub(input: JsonObject, client: ComvenioApiClient, context: RequestContext): Promise<JsonObject> {
+  const aggregate = await readForClubCheck(`/events/map-plans/${encodeURIComponent(string(input, "plan_id"))}/map`, client, context, false);
+  const plan = aggregate && aggregate.plan && typeof aggregate.plan === "object" && !Array.isArray(aggregate.plan) ? asObject(aggregate.plan) : null;
+  if (!plan || typeof plan.event_id !== "string") {
+    throw refusal(context, "VALIDATION_FAILED", "event_not_in_club", "Das Event gehört nicht zum gewählten Verein.");
+  }
+  await eventOfClub({ ...input, event_id: plan.event_id }, client, context, false);
+  return input;
+}
+/** An https link without user name or password (codex finding 4); anything else is dropped. */
+const safeLink = (value: JsonValue | undefined): JsonValue => {
+  if (typeof value !== "string") return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && url.username === "" && url.password === "" ? value : null;
+  } catch {
+    return null;
+  }
+};
+const nullable = (value: JsonValue | undefined): JsonValue => value === undefined ? null : value;
+const cameraOut = (value: JsonValue | undefined): JsonValue => {
+  if (value === null || value === undefined) return null;
+  const camera = asObject(value);
+  return { target: camera.target ?? [], distance: camera.distance ?? 0, azimuth: camera.azimuth ?? 0, elevation: camera.elevation ?? 0 };
+};
+/**
+ * The stored model, field by field: image_alt, note, credits and group names are the club's own
+ * texts (the generic privacy filter must not touch them). Who confirmed the rights stays with the
+ * service; the time of the confirmation comes along.
+ */
+function modelView(value: JsonValue): JsonObject {
+  const row = asObject(value);
+  const views = row.view === null || row.view === undefined ? null : asObject(row.view);
+  const list = (entry: JsonValue | undefined): JsonValue[] => Array.isArray(entry) ? entry : [];
+  return {
+    model: {
+      file_id: row.file_id ?? null,
+      night_image_file_id: nullable(row.night_image_file_id),
+      image_file_id: nullable(row.image_file_id),
+      image_alt: typeof row.image_alt === "string" ? row.image_alt : "",
+      note: nullable(row.note),
+      credits: list(row.credits).map((entry) => {
+        const credit = asObject(entry);
+        return { text: typeof credit.text === "string" ? credit.text : "", url: safeLink(credit.url) };
+      }),
+      rights_confirmed: row.rights_confirmed === true,
+      rights_confirmed_at: nullable(row.rights_confirmed_at),
+      start_night: row.start_night === true,
+      view: views ? { wide: cameraOut(views.wide), tall: cameraOut(views.tall) } : null,
+      lights: list(row.lights),
+      groups: list(row.groups).map((entry) => {
+        const group = asObject(entry);
+        return { id: group.id ?? "", name: group.name ?? "", color: group.color ?? "", filter: group.filter !== false };
+      }),
+      points: list(row.points).map((entry) => {
+        const point = asObject(entry);
+        return {
+          area_id: point.area_id ?? null, group: nullable(point.group), symbol: nullable(point.symbol),
+          position: point.position ?? [], image: nullable(point.image), view: cameraOut(point.view), provisional: point.provisional === true,
+        };
+      }),
+      size_bytes: typeof row.size_bytes === "number" ? row.size_bytes : 0,
+      sha256: typeof row.sha256 === "string" ? row.sha256 : "",
+    },
+    stale: row.stale === true,
+  };
+}
+simple(model3d, "show", "GET", by("/events/map-plans/", "plan_id", "/model"), { prepare: planOfClub, response: (value) => modelView(value) });
+simple(model3d, "set", "PUT", by("/events/map-plans/", "plan_id", "/model"), { prepare: planOfClub, body: (i) => object(i, "model"), response: (value) => modelView(value) });
+// Removing keeps the files in the club's storage (§ 2 "Beanstandete Datei": delete them or make
+// them private with cai.data.10.visibility).
+simple(model3d, "remove", "DELETE", by("/events/map-plans/", "plan_id", "/model"), { prepare: planOfClub, deleted_id: "plan_id" });
+
 export function hasK8OperationHandler(actionId: K8ActionId, operation: string): boolean {
   return specs.has(key(actionId, operation));
 }
