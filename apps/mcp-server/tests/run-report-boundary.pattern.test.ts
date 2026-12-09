@@ -99,6 +99,7 @@ const CONTENT: Record<string, { fields: readonly string[]; why: string }> = {
   // Guest feed (moments) of an event: the posts are what guests and the club wrote; summary is
   // the connector's fixed sentence of the confirmation preview.
   "cai.event.36.feed_list_post_moderation_approve_reject": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
+  "cai.event.38.public_anchor_sources": { fields: [".items[].note"], why: "the note on an area's opening window the club entered for its public festival page (homepage-datenanker v1.3 § 1.3)" },
   "cai.plan.14.model": { fields: [".model.note", ".preview.summary"], why: "the club's own note on its 3D site plan, and the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
   "cai.member.07.family_list": { fields: ["[].notes"], why: "family notes entered by the club" },
   "cai.member.08.family_show": { fields: ["$.notes"], why: "family notes entered by the club" },

@@ -53,6 +53,8 @@ Logos sind standardmäßig öffentlich, damit Event- und Vereinsseiten sie zeige
 
 Ein globaler Anzeigenmarktplatz oder eine Plattform-Abrechnung gehören bewusst nicht zum lokalen Sponsoring. Die Verwaltung von Sponsoren, Produkten, Vertragsversionen, Zuordnungen und Verantwortlichen ist vollständig über die hier beschriebenen Actions erreichbar.
 
+`public_description` ist die Kurzbeschreibung, die die öffentliche Festseite beim Sponsor zeigt: höchstens 120 Zeichen, eine Zeile reiner Text ohne spitze Klammern; `null` oder leer entfernt sie.
+
 ## Beispiele
 
 ```bash
@@ -70,6 +72,7 @@ comvenio action call cai.sponsor.01.list --input '{"limit":50}'
 comvenio action call cai.sponsor.02.show --input '{"sponsor_id":"<sponsor-id>"}'
 comvenio action call cai.sponsor.04.update --input '{"operation":"update","sponsor_id":"<sponsor-id>","changes":{"contact_person":"<contact-person>"}}'
 comvenio action call cai.sponsor.06.logo --input '{"sponsor_id":"<sponsor-id>","logo_file_id":"<file-id>"}'
+comvenio action call cai.sponsor.04.update --input '{"operation":"update","sponsor_id":"<sponsor-id>","changes":{"public_description":"Brauerei aus der Region"}}'
 comvenio action call cai.sponsor.05.delete --input '{"sponsor_id":"<sponsor-id>"}'
 ```
 

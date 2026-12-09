@@ -1,3 +1,4 @@
+import { ASYNC_JOB_HANDLE_SCHEMA } from "@comvenio/connector-contracts";
 import { z } from "zod";
 
 import { isIanaTimeZone } from "./calendar.ts";
@@ -111,7 +112,24 @@ const seriesData = z.object({
 const seriesChanges = z.object(seriesFields).partial().strict().refine((value) => Object.keys(value).length > 0);
 // opens_at/closes_at: opening hours of the area (EventAreaBase, EventAreaBulkCreateItem, EventAreaUpdate);
 // the public event page shows them on the area.
-const areaData = z.object({ name: shortText, description: text.nullable().optional(), color: color.nullable().optional(), is_public: z.boolean().default(false), public_description: text.nullable().optional(), area_category: z.string().max(100).nullable().optional(), opens_at: dateTime.nullable().optional(), closes_at: dateTime.nullable().optional() }).strict();
+// kurztext, symbol, sort_order: the public anchor fields of an area (homepage-datenanker v1.3 § 1.1);
+// symbol is one value of the catalogue of event-lageplan-3d v1 § 2 (event-service Symbol).
+export const AREA_SYMBOLS = ["zelt", "glas", "bar", "wurst", "besteck", "watte", "dosen", "wc", "info"] as const;
+const areaData = z.object({
+  name: shortText, description: text.nullable().optional(), color: color.nullable().optional(), is_public: z.boolean().default(false), public_description: text.nullable().optional(), area_category: z.string().max(100).nullable().optional(), opens_at: dateTime.nullable().optional(), closes_at: dateTime.nullable().optional(),
+  kurztext: z.string().trim().max(80).nullable().optional().describe("Kurzer Text für die öffentliche Bereichsliste, höchstens 80 Zeichen, nur Text."),
+  symbol: z.enum(AREA_SYMBOLS).nullable().optional(),
+  sort_order: z.number().int().min(0).max(10_000).nullable().optional().describe("Öffentliche Reihenfolge; ohne Wert gilt Kategorie, dann Name."),
+}).strict();
+// Opening hours of an area (event-service EventAreaHoursSet, at most 21 windows): day follows from
+// opens_at (Europe/Berlin) and must match if sent; an end at exactly 00:00 counts to the day before.
+export const AREA_HOURS_MAX = 21;
+const areaHoursWindow = z.object({
+  day: date.optional(),
+  opens_at: dateTime,
+  closes_at: dateTime,
+  note: z.string().trim().max(120).nullable().optional(),
+}).strict().refine((value) => Date.parse(value.closes_at) > Date.parse(value.opens_at), "Das Ende liegt nicht nach dem Beginn.");
 const areaChanges = changesOf(areaData).refine((value) => Object.keys(value).length > 0);
 const noteData = z.object({ content: text, is_public: z.boolean().default(false) }).strict();
 const leadData = z.object({ member_id: uuid, role: z.string().max(160).nullable().optional() }).strict();
@@ -134,7 +152,15 @@ const contactData = z.object({ name: shortText, role: z.string().max(180).nullab
 const resourceTarget = z.object({ target_type: z.string().min(1).max(80), target_id: uuid, quantity: z.number().min(0).max(1_000_000).optional(), notes: text.nullable().optional() }).strict();
 const attachmentData = z.object({ file_id: uuid, attachment_type: z.string().min(1).max(80), title: z.string().max(300).nullable().optional(), description: text.nullable().optional(), is_public: z.boolean().default(false) }).strict();
 const tagData = z.object({ name: shortText, color: color.nullable().optional(), description: text.nullable().optional(), category_id: uuid.nullable().optional() }).strict();
-const sponsorLinkData = z.object({ advertiser_id: uuid, area_id: uuid.nullable().optional(), tier: z.string().max(160).nullable().optional(), sort_order: z.number().int().default(0) }).strict();
+// is_sponsored: a paid placement; the page marks it as advertising (homepage-datenanker v1.3 § 1.5).
+const sponsorLinkData = z.object({ advertiser_id: uuid, area_id: uuid.nullable().optional(), tier: z.string().max(160).nullable().optional(), sort_order: z.number().int().default(0), is_sponsored: z.boolean().optional() }).strict();
+export const SPONSOR_TIERS = ["gold", "silver", "bronze", "partner", "supporter"] as const;
+// PATCH /events/sponsor-links/{id} (EventSponsorLinkUpdate, extra=forbid): only sent fields change;
+// area_id null makes the link event-wide.
+const sponsorLinkChanges = z.object({
+  area_id: uuid.nullable().optional(), tier: z.enum(SPONSOR_TIERS).nullable().optional(),
+  sort_order: z.number().int().min(-10_000).max(10_000).optional(), is_sponsored: z.boolean().optional(),
+}).strict().refine((value) => Object.keys(value).length > 0, "Mindestens eine Änderung ist erforderlich.");
 const invitationData = z.object({ event_id: uuid, member_id: uuid, status: z.string().max(80).optional(), message: text.nullable().optional() }).strict();
 const selectorIds = z.array(uuid).min(1).max(500);
 // Field names of the event-service (EventAttendeeRegistrationCreate/Update); the old names
@@ -528,6 +554,7 @@ const festivalProfileOut = z.object({
     public_transport: optText(2_000), shuttle: optText(2_000), accessibility: optText(2_000), accommodation: optText(2_000),
   }).optional(),
   faq: z.array(z.object({ question: z.string().max(300), answer: z.string().max(3_000) })).max(40).optional(),
+  chronik: z.array(z.object({ jahr: z.number().int(), titel: z.string().max(80), text: optText(400) })).max(30).optional(),
   show_guest_clubs: z.boolean().optional(),
   show_parade: z.boolean().optional(),
   parade_route: z.object({
@@ -569,6 +596,12 @@ const greetingIn = z.object({
   sort_order: z.number().int().default(0),
 }).strict().refine((value) => !value.photo_file_id || value.photo_consent, "Ein Foto nur mit Einwilligung (photo_consent: true).");
 const travelText = (max: number) => z.string().max(max).nullable().optional();
+export const CHRONIK_MAX = 30;
+const chronikEntry = z.object({
+  jahr: z.number().int().min(1_000).max(2_100),
+  titel: z.string().trim().min(1).max(80),
+  text: z.string().trim().max(400).nullable().optional(),
+}).strict();
 const festivalProfileIn = z.object({
   festival_kind: festivalKind,
   anniversary_years: z.number().int().min(1).max(1_000).nullable().optional(),
@@ -582,6 +615,9 @@ const festivalProfileIn = z.object({
     public_transport: travelText(2_000), shuttle: travelText(2_000), accessibility: travelText(2_000), accommodation: travelText(2_000),
   }).strict().default({}),
   faq: z.array(z.object({ question: z.string().min(1).max(300), answer: z.string().min(1).max(3_000) }).strict()).max(40).default([]),
+  // The club's history (homepage-datenanker v1.3 § 1.10): events, not persons. Left out, the stored
+  // chronicle stays (the service keeps it when the field is missing); [] removes it.
+  chronik: z.array(chronikEntry).max(CHRONIK_MAX).optional(),
   show_guest_clubs: z.boolean().default(true),
   show_parade: z.boolean().default(true),
   parade_route: z.object({
@@ -1168,6 +1204,56 @@ const plan3dOutput = z.union([confirmationPreviewOut, plan3dModelOut, plan3dRemo
 // 60 minutes before the post; any other file of the club is refused with 422. The CLI has no
 // upload of that kind yet.
 export const FEED_BODY_MAX = 500;
+// Public anchor sources (cai.event.38): what a guest reads, tagged with the source so the union
+// is unambiguous. Fields of persons the page does not show are left out (program: no
+// responsible_member_id); the moments answer names every field outside the allowed five.
+const when = z.string().max(64);
+const optWhen = when.nullable().optional();
+const optId = uuid.nullable().optional();
+const anchorAreaOut = z.object({
+  id: uuid, event_id: uuid, name: z.string().max(200), kurztext: optText(80), symbol: z.enum(AREA_SYMBOLS).nullable().optional(),
+  sort_order: z.number().int().nullable().optional(), public_description: optText(5_000), area_category: optText(100),
+  color: optText(20), is_public: z.boolean().optional(), opens_at: optWhen, closes_at: optWhen,
+});
+const anchorHoursOut = z.object({ day: when, opens_at: when, closes_at: when, note: optText(120) });
+const anchorProgramOut = z.object({
+  id: uuid, event_id: uuid, area_id: uuid, title: z.string().max(500), description: optText(5_000), time_label: optText(200),
+  start_time: optWhen, end_time: optWhen, icon: optText(100), image_url: optText(2_048), image_file_id: optId, flyer_file_id: optId,
+  reference_label: optText(500), reference_url: optText(2_048), sort_order: z.number().int(),
+});
+const anchorSponsorLinkOut = z.object({
+  id: uuid, area_id: optId, advertiser_id: uuid, tier: optText(160), sort_order: z.number().int(), is_sponsored: z.boolean(),
+});
+const anchorDayOut = z.object({ id: uuid, title: z.string().max(500), start_time: optWhen, end_time: optWhen, parent_event_id: optId });
+const anchorFestivalOut = z.object({
+  event_id: uuid, festival_kind: z.string().max(80), anniversary_years: z.number().int().nullable().optional(),
+  founding_year: z.number().int().nullable().optional(), motto: optText(300), logo_file_id: optId, show_countdown: z.boolean(),
+  greetings: z.array(z.object({ author_name: z.string().max(200), author_title: optText(200), photo_file_id: optId, text: z.string().max(5_000) })).max(20),
+  faq: z.array(z.object({ question: z.string().max(300), answer: z.string().max(3_000) })).max(40),
+  chronik: z.array(z.object({ jahr: z.number().int(), titel: z.string().max(80), text: optText(400) })).max(30),
+  roles: z.array(z.object({ role: z.string().max(80), display_name: z.string().max(200), title: optText(200) })).max(40),
+  guest_clubs: z.array(z.object({ name: z.string().max(200), logo_file_id: optId, logo_credit: optText(300), parade_position: z.number().int().nullable().optional() })).max(200),
+});
+const anchorNewsOut = z.object({
+  id: uuid, title: z.string().max(500), teaser: optText(1_000), category: optText(200), published_at: optWhen,
+  is_pinned: z.boolean(), cover_image_file_id: optId,
+});
+export const MOMENT_FIELDS = ["id", "body", "image_path", "published_at", "club_name"] as const;
+const anchorMomentOut = z.object({ id: uuid, body: optText(2_000), image_path: optText(500), published_at: when, club_name: optText(200) });
+const tagged = <N extends string, T extends z.ZodType>(quelle: N, items: T, max: number) =>
+  z.object({ quelle: z.literal(quelle), items: z.array(items).max(max) }).strict();
+const single = <N extends string, T extends z.ZodType>(quelle: N, item: T) => z.object({ quelle: z.literal(quelle), item }).strict();
+const anchorOutput = z.discriminatedUnion("quelle", [
+  tagged("areas", anchorAreaOut, 500), single("area", anchorAreaOut), tagged("area_hours", anchorHoursOut, 21),
+  tagged("program", anchorProgramOut, 1_000), tagged("sponsor_links", anchorSponsorLinkOut, 500), tagged("festival_days", anchorDayOut, 100),
+  single("festival", anchorFestivalOut), tagged("news", anchorNewsOut, 50),
+  single("news_article", anchorNewsOut.extend({ content: z.string().max(200_000) })),
+  z.object({ quelle: z.literal("moments"), items: z.array(anchorMomentOut).max(24), unexpected_fields: z.array(z.string().max(100)).max(100) }).strict(),
+]);
+
+/** Image types and size the content-service takes for a guest-feed image (event_feed.py, image_safety.py). */
+export const FEED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"] as const;
+export const FEED_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 const feedPostIn = z.object({
   body: z.string().trim().max(FEED_BODY_MAX).optional(),
   image_file_id: uuid.optional().describe("Nur ein Bild aus dem Gäste-Feed-Upload genau dieses Events, höchstens 60 Minuten vor dem Beitrag hochgeladen; eine andere Datei des Vereins lehnt der Dienst ab."),
@@ -1211,6 +1297,7 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
   "cai.event.09.area_list_add_show_update_delete_bulk_copy": contract(union([
     branch("list", { event_id: uuid }), branch("add", { event_id: uuid, area: areaData }), branch("show", { area_id: uuid }), branch("update", { area_id: uuid, changes: areaChanges }), branch("delete", { area_id: uuid }, true),
     branch("bulk", { event_id: uuid, areas: z.array(areaData).min(1).max(200) }, true), branch("copy", { source_event_id: uuid, target_event_ids: z.array(uuid).min(1).max(100) }, true),
+    branch("hours_show", { area_id: uuid }), branch("hours_set", { area_id: uuid, hours: z.array(areaHoursWindow).max(AREA_HOURS_MAX) }),
   ])),
   "cai.event.10.assignment_list_add_remove_clear": contract(union([branch("list", { area_id: uuid }), branch("add", { area_id: uuid, event_id: uuid, member_id: uuid }), branch("remove", { area_id: uuid, member_id: uuid }, true), branch("clear", { area_id: uuid }, true)])),
   "cai.event.11.lead_list_add_update_delete": contract(union([branch("list", { area_id: uuid }), branch("add", { area_id: uuid, lead: leadData }), branch("update", { lead_id: uuid, changes: leadData.partial().strict() }), branch("delete", { lead_id: uuid }, true)])),
@@ -1229,7 +1316,7 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     branch("assigned", { event_id: uuid }), branch("assignment_list", { event_id: uuid }), branch("assign", { event_id: uuid, tag_id: uuid }), branch("unassign", { assignment_id: uuid }, true), branch("clear", { event_id: uuid }, true),
   ])),
   "cai.event.18.sponsor_and_sponsor_program_workflows": contract(union([
-    branch("link_list", { event_id: uuid }), branch("link_add", { event_id: uuid, link: sponsorLinkData }), branch("link_delete", { link_id: uuid }, true), branch("tier_list", { event_id: uuid }), branch("tier_add", { event_id: uuid, mapping: z.object({ sponsor_tier_id: uuid, event_tier: z.string().max(160) }).strict() }), branch("tier_update", { mapping_id: uuid, changes: z.object({ event_tier: z.string().max(160).optional(), sponsor_tier_id: uuid.optional() }).strict() }), branch("tier_delete", { mapping_id: uuid }, true), branch("tier_sync", { event_id: uuid }, true),
+    branch("link_list", { event_id: uuid }), branch("link_add", { event_id: uuid, link: sponsorLinkData }), branch("link_delete", { link_id: uuid }, true), branch("link_update", { event_id: uuid, link_id: uuid, changes: sponsorLinkChanges }), branch("tier_list", { event_id: uuid }), branch("tier_add", { event_id: uuid, mapping: z.object({ sponsor_tier_id: uuid, event_tier: z.string().max(160) }).strict() }), branch("tier_update", { mapping_id: uuid, changes: z.object({ event_tier: z.string().max(160).optional(), sponsor_tier_id: uuid.optional() }).strict() }), branch("tier_delete", { mapping_id: uuid }, true), branch("tier_sync", { event_id: uuid }, true),
     branch("program_by_sponsor", { link_id: uuid }), branch("program_by_item", { item_id: uuid }), branch("program_add", { link_id: uuid, item_id: uuid }), branch("program_delete", { link_id: uuid, item_id: uuid }, true),
   ])),
   "cai.event.19.invitation_and_club_invitation_workflows": contract(union([
@@ -1322,6 +1409,24 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     branch("approve", { event_id: uuid, post_id: uuid }, true),
     branch("reject", { event_id: uuid, post_id: uuid }),
   ]), feedOutput),
+  // Image of a moment: the CLI fills source_file_id, filename, content_type and expected_size from --file.
+  "cai.event.37.feed_image_upload": contract(plain({
+    event_id: uuid, source_file_id: uuid, filename: z.string().trim().min(1).max(255),
+    content_type: z.enum(FEED_IMAGE_TYPES), expected_size: z.number().int().min(1).max(FEED_IMAGE_MAX_BYTES),
+  }), ASYNC_JOB_HANDLE_SCHEMA),
+  // Public anchor sources (homepage-datenanker v1.3 § 1): the filters of the page, nothing more.
+  "cai.event.38.public_anchor_sources": contract(union([
+    branch("areas", { event_id: uuid, kategorie: z.array(z.enum(["stage", "bar", "food", "info", "service"])).min(1).max(5).optional() }),
+    branch("area", { event_id: uuid, area_id: uuid }),
+    branch("area_hours", { event_id: uuid, area_id: uuid }),
+    branch("program", { event_id: uuid, area_id: uuid.optional(), day_event_id: uuid.optional() }),
+    branch("sponsor_links", { event_id: uuid, area_id: uuid.optional() }),
+    branch("festival_days", { event_id: uuid }),
+    branch("festival", { event_id: uuid }),
+    branch("news", { event_id: uuid, limit: z.number().int().min(1).max(50).default(12), angepinnt_nur: z.boolean().default(false) }),
+    branch("news_article", { event_id: uuid, news_id: uuid }),
+    branch("moments", { event_id: uuid, limit: z.number().int().min(1).max(24).default(12), nur_bilder: z.boolean().default(false), day_event_id: uuid.optional() }),
+  ]), anchorOutput),
   "cai.event.28.menu_list_assign_unassign": contract(union([branch("list", { event_id: uuid }), branch("assign", { event_id: uuid, event_area_id: uuid, menu_id: uuid, notes: text.nullable().optional() }), branch("unassign", { event_menu_id: uuid }, true)])),
 
   "cai.plan.01.list": contract(plain({ event_id: uuid })),
