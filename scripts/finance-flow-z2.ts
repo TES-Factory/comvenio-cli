@@ -34,7 +34,7 @@ export const DEV_CLUB = "57eb2f95-238c-4f3f-a932-aa8e20959510";
 const PREFIX = "[Fluss Z2]";
 const YEAR = Number(process.env.FLUSS_Z2_YEAR ?? 2020);
 // Years other runs own: never book there (finding 4 of the review 77e65379..50f10f20).
-export const RESERVED_YEARS = [2021, 2022, 2023, 2024, 2025, 2026, 2027]; // 2021: finance-flow-z4
+export const RESERVED_YEARS = [2021, 2022, 2023, 2024, 2025, 2026, 2027, 2030, 2031]; // 2021: finance-flow-z4; 2030/2031: finance-flow-z42
 const d = (m: number, day: number) => `${YEAR}-${String(m).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 
 // ── Scenario ───────────────────────────────────────────────────────────────
