@@ -12,7 +12,7 @@ import { createConnectorError, publicReasonSentence } from "@comvenio/connector-
 
 import type { CapabilitySnapshot } from "../../../packages/auth/src/index.ts";
 import { availableIn, storedWriteResult } from "../src/domain-runtime.ts";
-import { publicToolError } from "../src/public-tool-error.ts";
+import { HEADER_REASONS, MOTION_REASONS, publicToolError } from "../src/public-tool-error.ts";
 import { K8_ACTION_DEFINITIONS } from "../src/tools/event-plan/definitions.ts";
 import { executeK8Operation } from "../src/tools/event-plan/handlers.ts";
 import { createK8ToolSets } from "../src/tools/event-plan/tool-sets.ts";
@@ -248,6 +248,67 @@ describe("handlers", () => {
     expect(result.scaffold.mode).toBe("scaffold");
   });
 
+  test("header, fonts and motion_css (v2 § 0): sent only when named, emptied with null or an empty text", async () => {
+    // motion_css needs a header with the switch (H2 § 4.3 motion_header), so the success case has one.
+    const header = { html: '<header><nav data-slot="nav"><a data-nav-link="verein"></a><span data-bewegung-schalter></span></nav></header>', slots: { nav: { kind: "nav", config: {} } } };
+    const fonts = { heading: { family: "Young Serif", source: "plattform" }, body: { family: "Vereinsschrift", source: "verein", font_id: file } };
+    const answer = { ...ownEvent, [`PUT ${SCAFFOLD}`]: { ...stored, header, fonts, motion_css: ".x{}" } };
+    const base = { operation: "set", event_id: event, mode: "studio", html: HTML, slots: SLOTS, expected_etag: `${row}:4` };
+    const full = await run({ ...base, header, fonts, motion_css: ".x{}" }, answer);
+    expect(full.requests.at(-1).body).toMatchObject({ header, fonts, motion_css: ".x{}" });
+    expect(full.result.scaffold).toMatchObject({ header: { html: header.html, slots: [{ name: "nav", kind: "nav", config: {} }] }, fonts, motion_css: ".x{}" });
+    // The answer of show goes back unchanged.
+    const again = await run({ ...base, header: full.result.scaffold.header }, answer);
+    expect(again.requests.at(-1).body.header).toEqual(header);
+    const emptied = await run({ ...base, header: null, fonts: null, motion_css: "" }, answer);
+    expect(emptied.requests.at(-1).body).toMatchObject({ header: null, fonts: null, motion_css: "" });
+    const without = await run(base, answer);
+    for (const name of ["header", "fonts", "motion_css"]) expect(without.requests.at(-1).body).not.toHaveProperty(name);
+  });
+
+  test("a service without the v2 fields still reads", async () => {
+    const { result } = await run({ operation: "show", event_id: event }, { ...ownEvent, [`GET ${SCAFFOLD}`]: stored });
+    expect(result.scaffold).toMatchObject({ header: null, fonts: null, motion_css: "" });
+  });
+
+  test("the header takes only its own slot kinds and limits", () => {
+    const base = { operation: "set", event_id: event, mode: "studio", html: HTML, slots: SLOTS, create: true };
+    const header = (slots: unknown, html = "<header></header>") => parse({ ...base, header: { html, slots } }).success;
+    expect(header({ nav: { kind: "nav" }, titel: { kind: "heading", config: { text: "x" } } })).toBe(true);
+    expect(header({ p: { kind: "event.programm" } })).toBe(false);
+    expect(header({ b: { kind: "image", config: { file_id: file } } })).toBe(false);
+    expect(header({}, "x".repeat(16 * 1024 + 1))).toBe(false);
+    expect(header(Object.fromEntries(Array.from({ length: 21 }, (_, n) => [`s${n}`, { kind: "text" }])))).toBe(false);
+    expect(parse({ ...base, motion_css: "x".repeat(8 * 1024 + 1) }).success).toBe(false);
+    expect(parse({ ...base, fonts: { heading: { family: "X", source: "verein" } } }).success).toBe(false);
+    expect(parse({ ...base, fonts: { accent: { family: "Inter", source: "plattform" } } }).success).toBe(false);
+  });
+
+  test("the header has exactly one nav slot, in map and list form (§ 1)", () => {
+    const base = { operation: "set", event_id: event, mode: "studio", html: HTML, slots: SLOTS, create: true };
+    const ok = (slots: unknown) => parse({ ...base, header: { html: "<header></header>", slots } }).success;
+    const titel = { kind: "heading", config: { text: "x" } };
+    expect(ok({})).toBe(false);
+    expect(ok({ titel })).toBe(false);
+    expect(ok({ nav: { kind: "nav" }, titel })).toBe(true);
+    expect(ok({ nav: { kind: "nav" }, zweit: { kind: "nav" } })).toBe(false);
+    expect(ok([])).toBe(false);
+    expect(ok([{ name: "nav", kind: "nav" }, { name: "titel", ...titel }])).toBe(true);
+    expect(ok([{ name: "nav", kind: "nav" }, { name: "zweit", kind: "nav" }])).toBe(false);
+  });
+
+  test("fonts: a role or weight may be null; names count code points like the service", () => {
+    const astral = (n: number) => String.fromCodePoint(0x1d49c).repeat(n); // 1 code point, 2 UTF-16 units each
+    for (const operation of [{ operation: "set", mode: "studio", create: true }, { operation: "preview" }]) {
+      const base = { ...operation, event_id: event, html: HTML, slots: SLOTS };
+      expect(parse({ ...base, fonts: { heading: null, body: { family: "Figtree", source: "plattform", weight: null } } }).success).toBe(true);
+      expect(parse({ ...base, fonts: { body: { family: astral(41), source: "verein", font_id: file } } }).success).toBe(true);
+      expect(parse({ ...base, fonts: { body: { family: astral(65), source: "verein", font_id: file } } }).success).toBe(false);
+    }
+    const read = { scaffold: { event_id: event, mode: "studio", html: HTML, css: "", slots: [], fonts: { body: { family: astral(64), source: "verein", font_id: file } }, rules_version: 2, updated_at: null }, warnings: [], etag: `${row}:4` };
+    expect(K8_ACTION_SCHEMAS[ID].output.safeParse(read).success).toBe(true);
+  });
+
   test("set with create: true sends If-None-Match: * and no If-Match", async () => {
     const { requests } = await run({ operation: "set", event_id: event, mode: "studio", html: HTML, slots: SLOTS, create: true }, { ...ownEvent, [`PUT ${SCAFFOLD}`]: stored });
     expect(requests.at(-1).create_only).toBe(true);
@@ -283,6 +344,14 @@ describe("handlers", () => {
     );
     expect(requests.at(-1).body).toEqual({ html: HTML, css: "", slots: SLOTS, ttl_hours: 2 });
     expect(result).not.toHaveProperty("token");
+    // The three v2 fields go along when named.
+    const header = { html: '<header><nav data-slot="nav"><a data-nav-link="verein"></a><span data-bewegung-schalter></span></nav></header>', slots: { nav: { kind: "nav", config: {} } } };
+    const fonts = { heading: { family: "Young Serif", source: "plattform" } };
+    const mit = await run(
+      { operation: "preview", event_id: event, html: HTML, slots: SLOTS, header, fonts, motion_css: ".x{}" },
+      { ...ownEvent, [`POST ${SCAFFOLD}/preview`]: { preview_id: previewId, token: TOKEN, expires_at: "2026-12-08T12:00:00Z", url } },
+    );
+    expect(mit.requests.at(-1).body).toMatchObject({ header, fonts, motion_css: ".x{}" });
     expect(result.url).toBe(url);
     expect(JSON.stringify(result).split(TOKEN)).toHaveLength(2);
     expect(result.preview_id).toBe(previewId);
@@ -440,6 +509,40 @@ describe("errors of the service (§ 8, § 9.5)", () => {
       expect(shownDetail("VALIDATION_FAILED", detail), detail).toBe(detail);
     }
     expect(shownDetail("VALIDATION_FAILED", "if_match_required")).toBe("if_match_required");
+  });
+  test("the reasons of header, SVG, fonts and motion_css (v2) pass as '<form>: <reason>'", () => {
+    const reasons = [
+      ...["svg_href", "svg_url", "font"].map((r) => `scaffold_invalid: ${r}`),
+      ...HEADER_REASONS.map((r) => `scaffold_invalid: ${r}`),
+      ...MOTION_REASONS.map((r) => `custom_css_rejected: ${r}`),
+    ];
+    for (const detail of ["scaffold_invalid: kopf_verein_missing", "scaffold_invalid: kopf_r2", "scaffold_invalid: kopf_data_outside_anchor",
+      "custom_css_rejected: motion_flash", "custom_css_rejected: motion_header"]) expect(reasons).toContain(detail);
+    for (const detail of reasons) expect(shownDetail("VALIDATION_FAILED", detail), detail).toBe(detail);
+    // Upper case, an unknown word or a value behind the prefix stays out.
+    for (const detail of ["scaffold_invalid: kopf_R1", "scaffold_invalid: kopf_", "scaffold_invalid: kopf_Max", "custom_css_rejected: motion_flash 0.2s"]) {
+      expect(shownDetail("VALIDATION_FAILED", detail), detail).toBe(detail.split(":")[0]);
+    }
+  });
+  test("motion_css without the switch: the refusal of the service reaches the customer", async () => {
+    const error = await upstream(422, "custom_css_rejected: motion_header");
+    expect(error.code).toBe("VALIDATION_FAILED");
+    expect(shownDetail("VALIDATION_FAILED", "custom_css_rejected: motion_header")).toBe("custom_css_rejected: motion_header");
+  });
+  test("the reason words of club-service #144, written out (not taken from the lists under test)", () => {
+    const words = [
+      "scaffold_invalid: svg_href", "scaffold_invalid: svg_url", "scaffold_invalid: font",
+      "scaffold_invalid: kopf_format", "scaffold_invalid: kopf_slot_name", "scaffold_invalid: kopf_slot_kind", "scaffold_invalid: kopf_slot_config",
+      "scaffold_invalid: kopf_slot_style", "scaffold_invalid: kopf_nav_missing", "scaffold_invalid: kopf_nav_extra", "scaffold_invalid: kopf_link",
+      "scaffold_invalid: kopf_link_scheme", "scaffold_invalid: kopf_verein_missing", "scaffold_invalid: kopf_id_duplicate", "scaffold_invalid: kopf_html",
+      "scaffold_invalid: kopf_image_source", "scaffold_invalid: kopf_svg_href", "scaffold_invalid: kopf_svg_url", "scaffold_invalid: kopf_r1",
+      "scaffold_invalid: kopf_r2", "scaffold_invalid: kopf_r3", "scaffold_invalid: kopf_r5", "scaffold_invalid: kopf_data_outside_anchor",
+      "scaffold_invalid: kopf_data_source_unknown",
+      "custom_css_rejected: animation_name_unknown", "custom_css_rejected: keyframes_property", "custom_css_rejected: motion_count",
+      "custom_css_rejected: motion_flash", "custom_css_rejected: motion_css_declaration", "custom_css_rejected: motion_header",
+      "custom_css_rejected: keyframes_duplicate",
+    ];
+    for (const detail of words) expect(shownDetail("VALIDATION_FAILED", detail), detail).toBe(detail);
   });
   test("an unknown reason or free text behind the form is cut to the form", () => {
     expect(shownDetail("VALIDATION_FAILED", "scaffold_invalid: Max Mustermann")).toBe("scaffold_invalid");

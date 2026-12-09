@@ -956,10 +956,43 @@ const slotList = z.array(namedSlot)
   .max(SCAFFOLD_MAX_SLOTS, `Höchstens ${SCAFFOLD_MAX_SLOTS} Slots.`)
   .refine((items) => unique(items, (item) => String(item.name)), "Jeder Slot-Name darf nur einmal vorkommen.");
 const scaffoldSlots = z.union([slotMap, slotList]);
+// Own header, fonts and endless motion (event-seite-geruest v2 § 0-§ 2, § 5). Left out of set, a
+// field keeps its stored value; null or "" empties it. Which families exist, the markup of the
+// header and the motion rules the club-service judges.
+const HEADER_MAX_SLOTS = 20;
+const headerSlot = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("nav"), config: z.object({}).strict().nullable().optional() }).strict(),
+  ...scaffoldSlot.options.filter((option) => ["heading", "text", "link"].includes(option.shape.kind.value)),
+] as unknown as [z.ZodObject<any>, z.ZodObject<any>, ...z.ZodObject<any>[]]);
+// § 1: exactly one slot of kind nav, in the map and in the list form (club-service kopf_nav_*).
+const ONE_NAV = "Genau ein Slot der Art nav im Kopf.";
+const headerSlotMap = z.record(slotName, headerSlot)
+  .refine((value) => Object.keys(value).length <= HEADER_MAX_SLOTS, `Höchstens ${HEADER_MAX_SLOTS} Slots im Kopf.`)
+  .refine((value) => Object.values(value).filter((entry) => entry.kind === "nav").length === 1, ONE_NAV);
+const headerSlotList = z.array(z.discriminatedUnion("kind", headerSlot.options.map((option) => option.extend({ name: slotName })) as unknown as [z.ZodObject<any>, z.ZodObject<any>, ...z.ZodObject<any>[]]))
+  .max(HEADER_MAX_SLOTS, `Höchstens ${HEADER_MAX_SLOTS} Slots im Kopf.`)
+  .refine((items) => unique(items, (item) => String(item.name)), "Jeder Slot-Name darf nur einmal vorkommen.")
+  .refine((items) => items.filter((item) => item.kind === "nav").length === 1, ONE_NAV);
+const scaffoldHeader = z.object({
+  html: maxBytes(16 * 1024, "HTML des Kopfs").refine((value) => value.trim() !== "", "Der Kopf braucht HTML."),
+  slots: z.union([headerSlotMap, headerSlotList]),
+}).strict();
+// Lengths in code points, as the club-service counts them (Python len), not UTF-16 units.
+const codePoints = (value: string) => [...value].length;
+const eventFont = z.object({
+  family: z.string().trim().refine((value) => codePoints(value) >= 1 && codePoints(value) <= 64, "Schriftfamilie: 1 bis 64 Zeichen."),
+  source: z.enum(["system", "plattform", "verein"]),
+  font_id: uuid.optional(),
+  // null is "no weight", as the service reads it.
+  weight: z.number().int().min(100).max(900).multipleOf(100).nullable().optional(),
+}).strict().refine((font) => (font.source === "verein") === (font.font_id !== undefined), "font_id gehört genau zu source verein.");
 const scaffoldContent = {
   html: maxBytes(64 * 1024, "HTML").refine((value) => value.trim() !== "", "Das Gerüst braucht HTML."),
   css: maxBytes(32 * 1024, "CSS").optional(),
   slots: scaffoldSlots.optional(),
+  header: scaffoldHeader.nullable().optional().describe("Eigener Kopf statt der Plattformleiste; null nimmt ihn weg."),
+  fonts: z.object({ heading: eventFont.nullable().optional(), body: eventFont.nullable().optional() }).strict().nullable().optional().describe("Schriften nur dieser Seite; null nimmt die Vereinsschrift."),
+  motion_css: maxBytes(8 * 1024, "Bewegungs-CSS").optional().describe("Dauerbewegung, nur mit eigenem Kopf und Bewegungsschalter; leer nimmt sie weg."),
 } as const;
 const scaffoldMode = z.enum(["studio", "scaffold"]);
 // The ETag show returned (with or without quotes); the CLI never reads it itself (§ 8).
@@ -984,10 +1017,16 @@ const scaffoldWarningOut = z.object({
   klasse: z.string().max(80).optional(), regel: z.string().max(20).optional(), schwere: z.string().max(20).optional(),
   zeile: z.number().int().optional(), slot: z.string().max(80).optional(), text: z.string().max(500).optional(),
 });
+const eventFontOut = z.object({ family: z.string().refine((value) => codePoints(value) <= 80), source: z.string().max(20), font_id: z.string().max(80).optional(), weight: z.number().int().optional() });
 const scaffoldReadOut = z.object({
   scaffold: z.object({
     event_id: uuid.nullable(), mode: scaffoldMode.nullable(), html: z.string(), css: z.string(),
-    slots: z.array(scaffoldSlotOut).max(1_000), rules_version: z.number().int().nullable(), updated_at: z.string().nullable(),
+    slots: z.array(scaffoldSlotOut).max(1_000),
+    // Optional: a result kept before v2 has none of them.
+    header: z.object({ html: z.string(), slots: z.array(scaffoldSlotOut).max(1_000) }).nullable().optional(),
+    fonts: z.object({ heading: eventFontOut.optional(), body: eventFontOut.optional() }).nullable().optional(),
+    motion_css: z.string().optional(),
+    rules_version: z.number().int().nullable(), updated_at: z.string().nullable(),
   }),
   warnings: z.array(scaffoldWarningOut).max(SCAFFOLD_MAX_WARNINGS),
   warnings_total: z.number().int().min(0).optional(),
