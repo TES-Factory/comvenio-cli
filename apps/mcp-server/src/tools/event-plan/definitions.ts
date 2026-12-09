@@ -292,13 +292,20 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
   // contract does not ask for. preview_revoke deletes one preview at once,
   // or every preview of the event when no preview_id is given (v2 § 11.5).
   // Released on DEV only (§ 9.5): DEVELOPMENT_RELEASED_ACTION_IDS in domain-runtime.ts.
-  "cai.event.35.page_scaffold": action({ action_id: "cai.event.35.page_scaffold", domain: "event", source_action: "page-scaffold show|set|mode|delete|preview|preview-revoke", operations: [
+  // v4 stage 3 (§ 5, § 6 E8): the menu template and the design theme of a file of the club storage.
+  // Both change the public page at once (the service invalidates its design topic), so they are
+  // confirmed like set; the service takes them only once stage 3 is switched on.
+  "cai.event.35.page_scaffold": action({ action_id: "cai.event.35.page_scaffold", domain: "event", source_action: "page-scaffold show|set|mode|delete|preview|preview-revoke|menu-template show|set|delete|theme-take-over", operations: [
     op({ name: "show", permissions: policy(["manage_events"]), routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", "/events/{event_id}/page-scaffold")] }),
     op({ name: "set", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("PUT", "event", "/events/{event_id}/page-scaffold")] }),
     op({ name: "mode", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("PATCH", "event", "/events/{event_id}/page-scaffold/mode")] }),
     op({ name: "delete", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("DELETE", "event", "/events/{event_id}/page-scaffold")] }),
     op({ name: "preview", risk: "reversible_write", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("POST", "event", "/events/{event_id}/page-scaffold/preview")] }),
     op({ name: "preview_revoke", risk: "reversible_write", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("DELETE", "event", "/events/{event_id}/page-scaffold/previews"), route("DELETE", "event", "/events/{event_id}/page-scaffold/preview/{preview_id}")] }),
+    op({ name: "menu_template_show", permissions: policy(["manage_events"]), routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", "/events/{event_id}/menu-template")] }),
+    op({ name: "menu_template_set", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("PUT", "event", "/events/{event_id}/menu-template")] }),
+    op({ name: "menu_template_delete", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("DELETE", "event", "/events/{event_id}/menu-template")] }),
+    op({ name: "theme_take_over", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("POST", "event", "/events/{event_id}/design/thema")] }),
   ] }),
 
   "cai.plan.01.list": action({ action_id: "cai.plan.01.list", domain: "plan", source_action: "list", operations: [read("list", "/events/{event_id}/map-plans")] }),

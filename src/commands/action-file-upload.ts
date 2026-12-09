@@ -13,8 +13,12 @@ import { basename } from "node:path";
 
 import {
   MAX_CONNECTOR_FILE_SIZE_BYTES,
+  TYPED_UPLOAD_KINDS,
+  TYPED_UPLOADS,
   UPLOAD_HANDLE_TTL_SECONDS,
   isPublicErrorCode,
+  typedUploadContentError,
+  type TypedUploadKind,
   type ConnectorUploadMime,
   type UploadPurpose,
 } from "@comvenio/connector-contracts";
@@ -115,7 +119,8 @@ export const UPLOAD_EXTENSIONS: Readonly<Record<ConnectorUploadMime, readonly st
   "image/svg+xml": ["svg"],
   "image/gif": ["gif"],
   "application/pdf": ["pdf"],
-  "text/plain": ["txt", "text", "csv", "tsv"],
+  // vtt: subtitles of the club storage, uploaded as text (cai.data.06.upload typ untertitel).
+  "text/plain": ["txt", "text", "csv", "tsv", "vtt"],
   "application/json": ["json"],
   "application/zip": ["zip"],
   "application/x-zip-compressed": ["zip"],
@@ -288,6 +293,31 @@ export function readUploadFile(path: string): LocalUploadFile {
   return { path, filename, mime_type: mime, size_bytes: size, sha256: sha256Hex(bytes), bytes };
 }
 
+/**
+ * A typed file of the club storage (event-seite-geruest v4 § 5, cai.data.06.upload `typ`): the
+ * same carrier, limit and content check as the connector, before anything leaves the machine.
+ */
+export function assertTypedUpload(actionId: string, input: Record<string, unknown>, file: LocalUploadFile): void {
+  if (actionId !== FILE_UPLOAD_ACTION_ID || input.typ === undefined) return;
+  if (typeof input.typ !== "string" || !(TYPED_UPLOAD_KINDS as readonly string[]).includes(input.typ)) {
+    throw new PublicCliError("VALIDATION_FAILED", `typ ist eines von ${TYPED_UPLOAD_KINDS.join(", ")}.`);
+  }
+  const kind = input.typ as TypedUploadKind;
+  const rule = TYPED_UPLOADS[kind];
+  if (file.mime_type !== rule.carrier) {
+    const extension = rule.carrier === "application/json" ? ".json" : ".vtt";
+    throw new PublicCliError("VALIDATION_FAILED", `${kind} wird als ${extension}-Datei hochgeladen.`);
+  }
+  if (file.size_bytes > rule.max_bytes) {
+    throw new PublicCliError("VALIDATION_FAILED", `${kind}: höchstens ${rule.max_bytes / 1024} KiB.`);
+  }
+  if (typedUploadContentError(kind, file.bytes) !== null) {
+    throw new PublicCliError("VALIDATION_FAILED", kind === "untertitel"
+      ? "Die Datei ist kein WebVTT-Untertitel (UTF-8, erste Zeile WEBVTT)."
+      : "Die Datei ist kein JSON-Objekt in UTF-8.");
+  }
+}
+
 /** Rejects --input fields that --file sets itself. */
 export function assertNoFileDerivedFields(input: Record<string, unknown>): void {
   const clashing = FILE_DERIVED_INPUT_FIELDS.filter((field) => Object.hasOwn(input, field));
@@ -384,7 +414,11 @@ export function clubFontResult(job: Record<string, unknown>): Record<string, unk
   ) {
     return null;
   }
-  return { kind: "club_font", font_id: result.font_id, family: result.family, format: result.format, size_bytes: result.size_bytes };
+  // v4 § 5, E10: a file with its cut names its own id and cut; font_id is the family's.
+  const cut = typeof result.file_id === "string" && typeof result.weight === "number" && (result.style === "normal" || result.style === "italic")
+    ? { file_id: result.file_id, weight: result.weight, style: result.style }
+    : {};
+  return { kind: "club_font", font_id: result.font_id, family: result.family, format: result.format, size_bytes: result.size_bytes, ...cut };
 }
 
 /** The header image a finished cai.profile.03.header_upload job reports, or null. */
@@ -511,6 +545,7 @@ export async function runFileUpload(
       detail: `${actionId} nimmt höchstens ${target.max_bytes} Bytes an.`,
     });
   }
+  assertTypedUpload(actionId, request.input, file);
   const missingScopes = target.scopes.filter((scope) => !deps.granted_scopes.includes(scope));
   if (missingScopes.length > 0) {
     throw new PublicCliError("SCOPE_REQUIRED", "Für Datei-Uploads fehlen Scopes.", {

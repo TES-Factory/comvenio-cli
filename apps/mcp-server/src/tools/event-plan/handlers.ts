@@ -4,7 +4,7 @@ import { createConnectorError, isConnectorError, type JsonValue, type RequestCon
 import { publicExternalSyncConfig, publicExternalSyncResult } from "../../run-reports.ts";
 import { privateCalendarEvent, privateCalendarEvents, redactEventPlanValue } from "./privacy.ts";
 import { rangeQuery, type LocalDateRange } from "./calendar.ts";
-import { HELD_REASONS, MEAL_OPTION_READ_FIELDS, MEAL_READ_FIELDS, MOMENT_FIELDS, SCAFFOLD_MAX_WARNINGS, SCAFFOLD_PHASES, UNRESOLVED_REASONS } from "./schemas.ts";
+import { HELD_REASONS, MEAL_OPTION_READ_FIELDS, MEAL_READ_FIELDS, MOMENT_FIELDS, SCAFFOLD_MAX_ASSETS, SCAFFOLD_MAX_WARNINGS, SCAFFOLD_PHASES, UNRESOLVED_REASONS } from "./schemas.ts";
 import { EVENT_CLUB_PREFLIGHT, K8_ACTION_DEFINITIONS } from "./definitions.ts";
 import { SCAFFOLD_WRITER_STAGE } from "./scaffold-count.ts";
 import type { K8ActionId } from "./types.ts";
@@ -1194,12 +1194,16 @@ function scaffoldView(value: JsonValue, etag: string | null): JsonObject {
       header: typeof header.html === "string" ? { html: header.html, slots: slotList(header.slots) } : null,
       fonts: Object.keys(fonts).length > 0 ? fonts : null,
       motion_css: typeof row.motion_css === "string" ? row.motion_css : "",
+      // v4 § 5: the stored assets; a service before stage 3 sends none.
+      ...(row.assets === undefined ? {} : { assets: assetList(row.assets) }),
       rules_version: row.rules_version ?? null,
       updated_at: row.updated_at ?? null,
       // v3 § 2, § 5: the row's phase; a service before v3 sends none.
       ...(row.phase === undefined ? {} : { phase: scaffoldPhaseOf(row.phase) }),
     },
     ...scaffoldPhaseFields(row),
+    // v4 § 5: the files the write references, only in the answer of a write.
+    ...(Array.isArray(row.datei_verweise) ? { datei_verweise: fileReferences(row.datei_verweise) } : {}),
     warnings: warnings.slice(0, SCAFFOLD_MAX_WARNINGS).map((entry) => {
       const item = asObject(entry);
       return Object.fromEntries(SCAFFOLD_WARNING_KEYS.filter((name) => item[name] !== undefined && item[name] !== null).map((name) => [name, item[name]!]));
@@ -1208,6 +1212,18 @@ function scaffoldView(value: JsonValue, etag: string | null): JsonObject {
     // The value set, mode and delete take back as expected_etag (§ 8).
     etag: plainVersion(etag),
   };
+}
+/** v4 § 5: the stored assets as name and file id; anything else of a row stays out. */
+function assetList(value: JsonValue | undefined): JsonValue {
+  if (!Array.isArray(value)) return null;
+  return value.map(asObject).filter((item) => typeof item.name === "string" && typeof item.file_id === "string")
+    .slice(0, SCAFFOLD_MAX_ASSETS).map((item) => ({ name: item.name!, file_id: item.file_id! }));
+}
+/** v4 § 5: datei_verweise {wo, file_id, typ} of a write; the place names the caller's own skeleton. */
+function fileReferences(value: JsonValue[]): JsonObject[] {
+  return value.map(asObject)
+    .filter((item) => typeof item.wo === "string" && typeof item.file_id === "string" && typeof item.typ === "string")
+    .slice(0, 400).map((item) => ({ wo: item.wo!, file_id: item.file_id!, typ: item.typ! }));
 }
 const SCAFFOLD_PHASE_SET: ReadonlySet<string> = new Set(SCAFFOLD_PHASES);
 function scaffoldPhaseOf(value: JsonValue | undefined): JsonValue {
@@ -1283,6 +1299,8 @@ function scaffoldExtras(i: JsonObject): JsonObject {
     ...(header === undefined ? {} : { header: header === null ? null : { html: string(header, "html"), slots: slotObject(header.slots) } }),
     ...(i.fonts === undefined ? {} : { fonts: i.fonts }),
     ...(typeof i.motion_css === "string" ? { motion_css: i.motion_css } : {}),
+    // v4 § 5: missing keeps the stored assets, null empties them.
+    ...(i.assets === undefined ? {} : { assets: i.assets === null ? null : (i.assets as JsonValue[]).map((item) => ({ name: string(asObject(item), "name"), file_id: string(asObject(item), "file_id") })) }),
   };
 }
 /**
@@ -1350,6 +1368,7 @@ simple(scaffold, "preview", "POST", by("/events/", "event_id", "/page-scaffold/p
       expires_at: answer.expires_at ?? null,
       url: typeof answer.url === "string" ? answer.url : null,
       ...(answer.phase === undefined ? {} : { phase: scaffoldPhaseOf(answer.phase) }),
+      ...(Array.isArray(answer.datei_verweise) ? { datei_verweise: fileReferences(answer.datei_verweise) } : {}),
       hint: "Der Link enthält das Vorschau-Token im Fragment (#t=…): nur an die Personen geben, die die Vorschau sehen sollen. Der Pfad gehört an die Adresse der Web-App dieser Umgebung. preview_revoke mit der preview_id widerruft ihn sofort.",
     };
   },
@@ -1365,6 +1384,69 @@ simple(scaffold, "preview_revoke", "DELETE", (i) => {
   response: (_value, i): JsonObject => {
     const previewId = optionalString(i, "preview_id");
     return previewId ? { deleted: true, id: previewId } : { deleted: true, previews_revoked: true };
+  },
+});
+// Menu template of the event (v4 § 6 E8, event-service routes/event_menu_template.py): the service
+// reads the file of the club storage, the club-service checks it like a skeleton, only the
+// checked copy is stored. The file itself stays in the club storage.
+function menuTemplateView(value: JsonValue): JsonObject {
+  const row = asObject(value);
+  const warnings = Array.isArray(row.warnings) ? row.warnings : [];
+  return {
+    menu_template: {
+      file_id: typeof row.file_id === "string" ? row.file_id : "",
+      sha256: typeof row.sha256 === "string" ? row.sha256 : "",
+      html: typeof row.html === "string" ? row.html : "",
+      css: typeof row.css === "string" ? row.css : "",
+      slots: slotList(row.slots),
+      rules_version: typeof row.rules_version === "number" ? row.rules_version : null,
+      updated_at: typeof row.updated_at === "string" ? row.updated_at : null,
+    },
+    warnings: warnings.slice(0, SCAFFOLD_MAX_WARNINGS).map((entry) => {
+      const item = asObject(entry);
+      return Object.fromEntries(SCAFFOLD_WARNING_KEYS.filter((name) => item[name] !== undefined && item[name] !== null).map((name) => [name, item[name]!]));
+    }),
+  };
+}
+// "Nothing there yet" is an answer, not an error: show answers null.
+simple(scaffold, "menu_template_show", "GET", by("/events/", "event_id", "/menu-template"), {
+  prepare: eventOfClubForRead,
+  empty_on: ["menu_template_not_found"],
+  response: menuTemplateView,
+});
+simple(scaffold, "menu_template_set", "PUT", by("/events/", "event_id", "/menu-template"), {
+  body: (i) => ({ file_id: string(i, "file_id") }),
+  // Two first takeovers at once meet at the unique index of the service (409 version_conflict).
+  version_conflict: "menu_template_version_conflict",
+  response: menuTemplateView,
+});
+simple(scaffold, "menu_template_delete", "DELETE", by("/events/", "event_id", "/menu-template"), {
+  response: (): JsonObject => ({
+    deleted: true,
+    menu_template: true,
+    hint: "Die Kartenvorlage des Events ist entfernt; die Speisekarten-Slots zeigen wieder das Plattform-Aussehen. Die Datei bleibt in der Vereinsablage.",
+  }),
+});
+// Design theme of the club storage (v4 § 5, event-service POST /events/{id}/design/thema): the
+// checked copy {file_id, sha256, uebernommen_at, farben, schriften, css}; a later change of the
+// file changes nothing until it is taken over again.
+simple(scaffold, "theme_take_over", "POST", by("/events/", "event_id", "/design/thema"), {
+  body: (i) => ({ file_id: string(i, "file_id") }),
+  response: (value): JsonObject => {
+    const copy = asObject(asObject(value).thema ?? null);
+    const fonts = asObject(copy.schriften ?? null);
+    return {
+      thema: {
+        file_id: typeof copy.file_id === "string" ? copy.file_id : "",
+        sha256: typeof copy.sha256 === "string" ? copy.sha256 : "",
+        uebernommen_at: typeof copy.uebernommen_at === "string" ? copy.uebernommen_at : null,
+        farben: Object.entries(asObject(copy.farben ?? null)).filter((entry): entry is [string, string] => typeof entry[1] === "string")
+          .slice(0, 32).map(([name, wert]) => ({ name, wert })),
+        schriften: Object.keys(fonts).length > 0 ? fonts : null,
+        css: typeof copy.css === "string" ? copy.css : "",
+      },
+      hint: "Comvenio hat eine geprüfte Kopie des Design-Themas gespeichert. Ändert sich die Datei in der Vereinsablage, gilt die Kopie weiter, bis du das Thema erneut übernimmst.",
+    };
   },
 });
 

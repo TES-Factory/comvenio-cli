@@ -219,6 +219,14 @@ export abstract class K8ToolSet {
         if (definition.action_id === "cai.event.35.page_scaffold" && error.detail === "scaffold_not_found") {
           throw createConnectorError({ code: "NOT_FOUND", message: "Dieses Event hat noch kein Gerüst.", request_id: context.request_id, retryable: false, detail: "scaffold_not_found" });
         }
+        // v4 stage 3: the event has no menu template (delete), or the service has not switched on
+        // stage 3 yet (404 stufe_aus of the menu template). Both fixed words of the own event.
+        if (definition.action_id === "cai.event.35.page_scaffold" && error.detail === "menu_template_not_found") {
+          throw createConnectorError({ code: "NOT_FOUND", message: "Dieses Event hat keine Kartenvorlage.", request_id: context.request_id, retryable: false, detail: "menu_template_not_found" });
+        }
+        if (definition.action_id === "cai.event.35.page_scaffold" && error.detail === "stufe_aus") {
+          throw createConnectorError({ code: "NOT_FOUND", message: "Diese Funktion ist noch nicht freigegeben.", request_id: context.request_id, retryable: false, detail: "stufe_aus" });
+        }
         throw connectorError(context, "NOT_FOUND", "Die angeforderte Event-/Plan-Ressource wurde nicht gefunden.");
       }
       throw error;
