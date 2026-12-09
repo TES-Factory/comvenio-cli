@@ -118,6 +118,12 @@ Statt des Design-Studios kann die öffentliche Eventseite ein eigenes Gerüst ze
    ```
    Der Anker zeigt, was der zugehörige Abschnitt zeigt (gleiche Auswahl, gleiche Freigaben; ein im Studio ausgeblendeter Abschnitt ist auch als Datenanker leer). Fehlen Daten oder schlägt der Abruf fehl, erscheint nur `data-leer`, sonst nichts. Fester Text wie „Jahre“ oder der Leertext in `data-leer` ist in der Vorlage erlaubt. Ein Bild mit Urhebervermerk (`guest_clubs`, Feld `logo`) braucht in derselben Vorlage `data-field="logo_credit"`. Grenzen je Vorlage: höchstens 60 Elemente und 8192 Byte. Abgelehnt wird mit `scaffold_invalid: <klasse>`, zum Beispiel `data_source_unknown`, `data_filter_invalid`, `data_field_unknown`, `data_repeat_missing`, `data_credit_missing`, `data_template_size` oder `data_template_altered` (Vorlage enthielt etwas, das die Bereinigung entfernt).
 
+   Fertig berechnete Felder für Feste: `event.zeitraum` („12. und 13. Juni 2027“; ein Ende um Mitternacht zählt zum Vortag), `event.tage_bis` (Kalendertage bis zum Beginn, berechnet beim Öffnen der Seite; ab dem Tag des Beginns leer), `program.tag` („Samstag, 12. Juni“, nur am ersten gezeigten Punkt jedes Tages) und `parade_groups.kind_label` (Art der Festzuggruppe als Text statt des Rohwerts `kind`). Mit `data-wenn` verschwindet der ganze Block, wenn das Feld leer ist:
+   ```html
+   <div data-slot="wann"><p data-field="zeitraum"></p><p data-wenn="tage_bis">Tage bis zum Fest: <b data-field="tage_bis"></b></p></div>
+   <ol data-slot="programm"><li data-repeat><h3 data-wenn="tag" data-field="tag"></h3><span data-field="title"></span></li></ol>
+   ```
+
 **Regeln.**
 - **Personendaten** (Namen, Kontakte, Grußworte, Rollen) gehören in die freigabegesteuerten Abschnitte (`event.kontakte`, `event.fest-grussworte`, `event.fest-rollen`, `event.gastvereine`), nicht als fester Text ins Gerüst. Nur dort wirkt ein Widerruf sofort. Wer sie trotzdem fest einträgt, ist dafür verantwortlich und entfernt sie mit `set` oder `delete`. Eine schon geteilte Vorschau behält ihre Kopie bis zum Ablauf: betroffene Links mit `preview_revoke` widerrufen (`delete` widerruft alle).
 - **Bilder** nur als `image`-Slot mit `file_id`: keine fremden Bildadressen, denn jede überträgt die IP-Adresse der Besucher an Dritte. `credit` erscheint sichtbar als Bildunterschrift; nenne Urheber und Lizenzangaben so, wie der Rechteinhaber es verlangt (§ 13 UrhG). Ob ein Nutzungsrecht besteht, prüft Comvenio nicht.
