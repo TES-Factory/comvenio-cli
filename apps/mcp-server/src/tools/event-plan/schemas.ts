@@ -12,6 +12,14 @@ const text = z.string().max(20_000);
 /** A venue text as the event-service measures it: trimmed, at most `max` Unicode code points. */
 const venueText = (max: number) =>
   z.string().trim().refine((value) => [...value].length <= max, `Höchstens ${max} Zeichen.`);
+/**
+ * One line of public plain text as the event-service checks it (homepage-datenanker v1.5 § 2.1,
+ * § 4.1, plain_line.py): no control character (Unicode Cc, also embedded), trimmed, at most `max`
+ * code points; blank means none.
+ */
+const plainLine = (max: number) =>
+  z.string().refine((value) => !/\p{Cc}/u.test(value), "Keine Steuerzeichen (auch kein Zeilenumbruch).").trim()
+    .refine((value) => [...value].length <= max, `Höchstens ${max} Zeichen.`);
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u);
 const dateTime = z.string().datetime({ offset: true });
 const timezone = z.string().min(3).max(100).refine(isIanaTimeZone, "IANA-Zeitzone erforderlich.");
@@ -65,6 +73,20 @@ const eventFields = {
 const eventCreate = z.object({ department_id: uuid, ...eventFields }).strict()
   .refine((value) => value.end_time == null || value.start_time == null || Date.parse(value.end_time) >= Date.parse(value.start_time), "Event-Ende liegt vor dem Start.");
 const childEventCreate = z.object({ department_id: uuid.optional(), ...eventFields }).strict();
+/**
+ * Fields of a festival day (homepage-datenanker v1.5 § 4.1, EventUpdate): set at the day's event,
+ * public only in the festival's list of days and only while its programme is visible. null clears.
+ * The image is checked by the service like the image of an area (day_image_invalid).
+ */
+export const DAY_IMAGE_KINDS = ["foto", "zeichnung"] as const;
+const festivalDayFields = {
+  day_title: plainLine(60).nullable().optional().describe("Titel des Festtags ohne Datum, z. B. \"Auftakt\"; höchstens 60 Zeichen. Ohne ihn gilt der Titel des Events."),
+  day_color: z.string().regex(/^#[0-9a-f]{3}([0-9a-f]{3})?$/iu, "Farbe als #rgb oder #rrggbb.").nullable().optional().describe("Farbe des Festtags als #rgb oder #rrggbb; Comvenio speichert sie in Kleinbuchstaben."),
+  day_image_file_id: uuid.nullable().optional().describe("Bild des Festtags aus der Vereinsablage (Typ Bild, öffentlich, fertig hochgeladen); null entfernt es."),
+  day_image_alt: plainLine(200).nullable().optional().describe("Alternativtext des Festtagsbilds, höchstens 200 Zeichen."),
+  day_image_credit: plainLine(120).nullable().optional().describe("Bildnachweis des Festtagsbilds, höchstens 120 Zeichen."),
+  day_image_kind: z.enum(DAY_IMAGE_KINDS).nullable().optional().describe("foto oder zeichnung; ohne Wert gilt foto."),
+};
 const eventChanges = z.object({
   title: shortText.optional(), department_id: uuid.optional(), description: text.nullable().optional(), location: z.string().max(1_000).nullable().optional(),
   start_time: dateTime.nullable().optional(), end_time: dateTime.nullable().optional(), event_type: eventFields.event_type.optional(),
@@ -85,6 +107,7 @@ const eventChanges = z.object({
   venue_lat: z.number().finite().min(-90).max(90).nullable().optional(),
   venue_lng: z.number().finite().min(-180).max(180).nullable().optional(),
   venue_geocode: z.boolean().optional().describe("Sendet nur PLZ, Ort und Land an Nominatim (OpenStreetMap Foundation, UK); die Straße nicht."),
+  ...festivalDayFields,
 }).strict().refine((value) => Object.keys(value).length > 0, "Mindestens eine Änderung ist erforderlich.");
 
 /**
@@ -116,12 +139,14 @@ const seriesChanges = z.object(seriesFields).partial().strict().refine((value) =
 // single window is no list, and mapping it would need a second, non-atomic write.
 // kurztext, symbol, sort_order: the public anchor fields of an area (homepage-datenanker v1.3 § 1.1);
 // symbol is one value of the catalogue of event-lageplan-3d v1 § 2 (event-service Symbol).
+/** Public area categories (homepage-datenanker v1.3 § 0.1; fun: v1.5 § 3.1). */
+export const AREA_CATEGORIES = ["stage", "bar", "food", "info", "service", "fun"] as const;
 export const AREA_SYMBOLS = ["zelt", "glas", "bar", "wurst", "besteck", "watte", "dosen", "wc", "info"] as const;
 export const AREA_HOURS_REFUSAL = "Öffnungszeiten setzt operation hours_set mit der ganzen Liste der Zeitfenster (lesen mit hours_show); opens_at und closes_at am Bereich werden nicht mehr gesendet.";
-export const AREA_IMAGE_REFUSAL = "Das Bild eines Bereichs setzt operation update mit image_file_id, image_alt und image_credit, nachdem der Bereich angelegt ist.";
+export const AREA_IMAGE_REFUSAL = "Das Bild eines Bereichs setzt operation update mit image_file_id, image_alt, image_credit und image_kind, nachdem der Bereich angelegt ist.";
 const refused = (message: string) => z.never({ error: message }).optional().describe(message);
 const areaData = z.object({
-  name: shortText, description: text.nullable().optional(), color: color.nullable().optional(), is_public: z.boolean().default(false), public_description: text.nullable().optional(), area_category: z.string().max(100).nullable().optional(),
+  name: shortText, description: text.nullable().optional(), color: color.nullable().optional(), is_public: z.boolean().default(false), public_description: text.nullable().optional(), area_category: z.string().max(100).nullable().optional().describe("Öffentliche Kategorie: stage, bar, food, info, service oder fun (Spiel und Spaß); andere Werte zeigt die Festseite ohne Kategorietext."),
   opens_at: refused(AREA_HOURS_REFUSAL), closes_at: refused(AREA_HOURS_REFUSAL),
   kurztext: z.string().trim().max(80).nullable().optional().describe("Kurzer Text für die öffentliche Bereichsliste, höchstens 80 Zeichen, nur Text."),
   symbol: z.enum(AREA_SYMBOLS).nullable().optional(),
@@ -130,7 +155,7 @@ const areaData = z.object({
 // The event-service takes the image only on PATCH (homepage-datenanker v1.4 § 1.2): add and bulk
 // refuse it with a sentence instead of letting the service drop it unnoticed.
 const areaCreate = areaData.extend({
-  image_file_id: refused(AREA_IMAGE_REFUSAL), image_alt: refused(AREA_IMAGE_REFUSAL), image_credit: refused(AREA_IMAGE_REFUSAL),
+  image_file_id: refused(AREA_IMAGE_REFUSAL), image_alt: refused(AREA_IMAGE_REFUSAL), image_credit: refused(AREA_IMAGE_REFUSAL), image_kind: refused(AREA_IMAGE_REFUSAL),
 }).strict();
 // Image of an area (v1.4 § 1.2, EventAreaUpdate): a file of the club storage, checked by the service
 // on write (image, public, ready, read right on the folder); null clears. Alt text and credit are
@@ -139,6 +164,8 @@ const areaImage = {
   image_file_id: uuid.nullable().optional().describe("Bild der Vereinsablage (Typ Bild, öffentlich, fertig hochgeladen); null entfernt das Bild."),
   image_alt: venueText(200).nullable().optional().describe("Alternativtext des Bilds, höchstens 200 Zeichen; leer oder null entfernt ihn."),
   image_credit: venueText(120).nullable().optional().describe("Bildnachweis, höchstens 120 Zeichen; leer oder null entfernt ihn."),
+  // v1.5 § 3.4: how the page sets the image (the club CSS decides circle or free); empty = foto.
+  image_kind: z.enum(DAY_IMAGE_KINDS).nullable().optional().describe("foto oder zeichnung; ohne Wert gilt foto."),
 };
 // Opening hours of an area (event-service EventAreaHoursSet, at most 21 windows): day follows from
 // opens_at (Europe/Berlin) and must match if sent; an end at exactly 00:00 counts to the day before.
@@ -165,7 +192,11 @@ const programData = z.object({
   reference_type: z.string().trim().min(1).max(80).nullable().optional(), reference_id: uuid.nullable().optional(),
   reference_label: z.string().trim().max(300).nullable().optional(), reference_url: z.string().trim().max(2_048).nullable().optional(),
   sort_order: z.number().int().min(0).max(100_000).optional(),
+  // v1.5 § 2.1: the place of an item without an area of its own (only at the default area).
+  place_text: plainLine(80).nullable().optional().describe(`Ort eines Punkts ohne eigenen Bereich (nur am Standardbereich), höchstens 80 Zeichen. ${"Dieser Text ist öffentlich sichtbar. Keine Privatadresse und keine Namen von Personen ohne deren Einwilligung."} Ein Wechsel auf einen anderen Bereich ohne place_text löscht ihn.`),
 }).strict();
+/** The fixed sentence at the place text (homepage-datenanker v1.5 § 2.1). */
+export const PLACE_TEXT_NOTICE = "Dieser Text ist öffentlich sichtbar. Keine Privatadresse und keine Namen von Personen ohne deren Einwilligung.";
 // Field names of the event-service (EventContactCreate/Update); club_id comes from OAuth.
 const contactData = z.object({ name: shortText, role: z.string().max(180).nullable().optional(), email: email.nullable().optional(), phone: z.string().max(100).nullable().optional(), notes: text.nullable().optional(), member_id: uuid.nullable().optional(), priority: z.enum(["normal", "important", "emergency"]).optional(), sort_order: z.number().int().optional(), visibility: z.enum(["public", "members", "admin"]).optional() }).strict();
 const resourceTarget = z.object({ target_type: z.string().min(1).max(80), target_id: uuid, quantity: z.number().min(0).max(1_000_000).optional(), notes: text.nullable().optional() }).strict();
@@ -176,9 +207,15 @@ const sponsorLinkData = z.object({ advertiser_id: uuid, area_id: uuid.nullable()
 export const SPONSOR_TIERS = ["gold", "silver", "bronze", "partner", "supporter"] as const;
 // PATCH /events/sponsor-links/{id} (EventSponsorLinkUpdate, extra=forbid): only sent fields change;
 // area_id null makes the link event-wide.
+// unpaid_support_confirmed (v1.5 § 6.1): link_update may only clear it; setting it is the confirmed
+// operation link_support_confirm with the fixed sentence. is_sponsored true without the field
+// clears the confirmation in the service.
+export const SUPPORT_NOTICE = "Supported by nur ohne Gegenleistung. Bekommt der Partner etwas dafür, etwa Werbung für Geld, Ware oder eine Leistung, setze ‚gesponsert‘.";
+export const SUPPORT_SET_REFUSAL = "Die Bestätigung „unentgeltlich“ setzt nur operation link_support_confirm mit Vorschau und Bestätigung; link_update kann sie nur mit false entfernen.";
 const sponsorLinkChanges = z.object({
   area_id: uuid.nullable().optional(), tier: z.enum(SPONSOR_TIERS).nullable().optional(),
   sort_order: z.number().int().min(-10_000).max(10_000).optional(), is_sponsored: z.boolean().optional(),
+  unpaid_support_confirmed: z.boolean().refine((value) => value === false, SUPPORT_SET_REFUSAL).optional().describe(SUPPORT_SET_REFUSAL),
 }).strict().refine((value) => Object.keys(value).length > 0, "Mindestens eine Änderung ist erforderlich.");
 const invitationData = z.object({ event_id: uuid, member_id: uuid, status: z.string().max(80).optional(), message: text.nullable().optional() }).strict();
 const selectorIds = z.array(uuid).min(1).max(500);
@@ -208,7 +245,13 @@ const planData = z.object({
   crs_mode: z.enum(["geo", "image"]).default("geo"), sort_order: z.number().int().min(0).max(100_000).nullable().optional(),
   real_width_m: positive.max(100_000).nullable().optional(), real_height_m: positive.max(100_000).nullable().optional(), bounds_radius_m: positive.max(1_000_000).nullable().optional(), inherit_to_days: z.boolean().default(false),
 }).strict();
-const planChanges = changesOf(planData).refine((value) => Object.keys(value).length > 0);
+/** The fixed sentence at the planning date (homepage-datenanker v1.5 § 7). */
+export const PLAN_STAND_NOTICE = "Der Planungsstand ist öffentlich. Setze ihn nicht, um eine einzelne Zusage oder Absage eines Vereins zu dokumentieren.";
+// public_stand_date (v1.5 § 7): a date the planner publishes on purpose, only over PATCH; null
+// clears it; a date after today (Europe/Berlin) is refused by the service (plan_stand_in_future).
+const planChanges = changesOf(planData).extend({
+  public_stand_date: date.nullable().optional().describe(`Planungsstand als Datum JJJJ-MM-TT, höchstens heute; null löscht ihn. ${PLAN_STAND_NOTICE}`),
+}).strict().refine((value) => Object.keys(value).length > 0);
 const zoneData = z.object({
   name: z.string().max(300).nullable().optional(), color: color.nullable().optional(), geometry: z.string().max(500_000).nullable().optional(),
   crs_mode: z.enum(["geo", "image"]).default("geo"), shape_type: z.enum(["polygon", "polyline"]).default("polygon"), area_id: uuid.nullable().optional(), event_id: uuid.nullable().optional(),
@@ -1411,17 +1454,25 @@ const anchorAreaOut = z.object({
   color: optText(20), is_public: z.boolean().optional(), opens_at: optWhen, closes_at: optWhen,
   // v1.4 § 1.2: present only when the file still met every condition at output, else all three missing.
   image_file_id: optId, image_alt: optText(200), image_credit: optText(120),
+  // v1.5 § 3.4: travels with the other three image fields.
+  image_kind: optText(12),
 });
 const anchorHoursOut = z.object({ day: when, opens_at: when, closes_at: when, note: optText(120) });
 const anchorProgramOut = z.object({
   id: uuid, event_id: uuid, area_id: optId, title: z.string().max(500), description: optText(5_000), time_label: optText(200),
   start_time: optWhen, end_time: optWhen, icon: optText(100), image_url: optText(2_048), image_file_id: optId, flyer_file_id: optId,
   reference_label: optText(500), reference_url: optText(2_048), sort_order: z.number().int(),
+  place_text: optText(80),
 });
 const anchorSponsorLinkOut = z.object({
   id: uuid, area_id: optId, advertiser_id: uuid, tier: optText(160), sort_order: z.number().int(), is_sponsored: z.boolean(),
+  unpaid_support_confirmed: z.boolean().optional(),
 });
-const anchorDayOut = z.object({ id: uuid, title: z.string().max(500), start_time: optWhen, end_time: optWhen, parent_event_id: optId });
+const anchorDayOut = z.object({
+  id: uuid, title: z.string().max(500), start_time: optWhen, end_time: optWhen, parent_event_id: optId,
+  // v1.5 § 4.1: only while the programme is visible; the four image fields only together.
+  day_title: optText(60), day_color: optText(7), day_image_file_id: optId, day_image_alt: optText(200), day_image_credit: optText(120), day_image_kind: optText(12),
+});
 const anchorFestivalOut = z.object({
   event_id: uuid, festival_kind: z.string().max(80), anniversary_years: z.number().int().nullable().optional(),
   founding_year: z.number().int().nullable().optional(), motto: optText(300), logo_file_id: optId, show_countdown: z.boolean(),
@@ -1546,7 +1597,7 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     branch("assigned", { event_id: uuid }), branch("assignment_list", { event_id: uuid }), branch("assign", { event_id: uuid, tag_id: uuid }), branch("unassign", { assignment_id: uuid }, true), branch("clear", { event_id: uuid }, true),
   ])),
   "cai.event.18.sponsor_and_sponsor_program_workflows": contract(union([
-    branch("link_list", { event_id: uuid }), branch("link_add", { event_id: uuid, link: sponsorLinkData }), branch("link_delete", { link_id: uuid }, true), branch("link_update", { event_id: uuid, link_id: uuid, changes: sponsorLinkChanges }), branch("tier_list", { event_id: uuid }), branch("tier_add", { event_id: uuid, mapping: z.object({ sponsor_tier_id: uuid, event_tier: z.string().max(160) }).strict() }), branch("tier_update", { mapping_id: uuid, changes: z.object({ event_tier: z.string().max(160).optional(), sponsor_tier_id: uuid.optional() }).strict() }), branch("tier_delete", { mapping_id: uuid }, true), branch("tier_sync", { event_id: uuid }, true),
+    branch("link_list", { event_id: uuid }), branch("link_add", { event_id: uuid, link: sponsorLinkData }), branch("link_delete", { link_id: uuid }, true), branch("link_update", { event_id: uuid, link_id: uuid, changes: sponsorLinkChanges }), branch("link_support_confirm", { event_id: uuid, link_id: uuid }, true), branch("tier_list", { event_id: uuid }), branch("tier_add", { event_id: uuid, mapping: z.object({ sponsor_tier_id: uuid, event_tier: z.string().max(160) }).strict() }), branch("tier_update", { mapping_id: uuid, changes: z.object({ event_tier: z.string().max(160).optional(), sponsor_tier_id: uuid.optional() }).strict() }), branch("tier_delete", { mapping_id: uuid }, true), branch("tier_sync", { event_id: uuid }, true),
     branch("program_by_sponsor", { link_id: uuid }), branch("program_by_item", { item_id: uuid }), branch("program_add", { link_id: uuid, item_id: uuid }), branch("program_delete", { link_id: uuid, item_id: uuid }, true),
   ])),
   "cai.event.19.invitation_and_club_invitation_workflows": contract(union([
@@ -1688,7 +1739,7 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
   }), ASYNC_JOB_HANDLE_SCHEMA),
   // Public anchor sources (homepage-datenanker v1.3 § 1): the filters of the page, nothing more.
   "cai.event.38.public_anchor_sources": contract(union([
-    branch("areas", { event_id: uuid, kategorie: z.array(z.enum(["stage", "bar", "food", "info", "service"])).min(1).max(5).optional() }),
+    branch("areas", { event_id: uuid, kategorie: z.array(z.enum(AREA_CATEGORIES)).min(1).max(AREA_CATEGORIES.length).optional() }),
     branch("area", { event_id: uuid, area_id: uuid }),
     branch("area_hours", { event_id: uuid, area_id: uuid }),
     branch("program", { event_id: uuid, area_id: uuid.optional(), day_event_id: uuid.optional() }),
