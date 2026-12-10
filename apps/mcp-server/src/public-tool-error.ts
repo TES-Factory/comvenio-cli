@@ -917,6 +917,47 @@ function publicDetail(detail: string): string | null {
   return !cut && reviewedExtras(rest) ? detail : word;
 }
 
+/**
+ * The refusals of removing a club font (homepage-geruest-modus v2.3 § 4.1, § 4.4), as the handlers
+ * of identity-club-member-team-role write them, each only for its own actions. Roles and phases
+ * come from fixed words; an event is named by the title the caller's own sign-in could read (one
+ * line, without quotation marks, at most 120 characters) or neutrally; font ids only as UUIDs.
+ * The club-service answers these only after manage_club_settings in the club of the sign-in.
+ */
+const FONT_EVENT = String.raw`(?:„[^„“”"\n]{1,120}“|eine Veranstaltung des Vereins)`;
+const FONT_PART = String.raw`(?:die Schriftrolle „(?:Überschrift|Fließtext)“`
+  + String.raw`|die Veranstaltungsseite von ${FONT_EVENT}(?: \((?:vor|während|nach) der Veranstaltung\))?`
+  + String.raw`|das Design-Thema von ${FONT_EVENT}`
+  + String.raw`|[1-9][0-9]{0,3} weitere Stellen)`;
+const FONT_IN_USE = new RegExp(
+  String.raw`^(?:Die Schrift wurde gerade verwendet und bleibt eingetragen\. )?`
+  + String.raw`Die Schrift wird noch verwendet: ${FONT_PART}(?:, ${FONT_PART}){0,22}\. `
+  + String.raw`Erst die Schriftrolle im Vereinsdesign \(cai\.club\.05\.design\) bzw\. die Veranstaltungsseite oder das Thema auf eine andere Schrift umstellen, dann entfernen\.$`,
+  "u",
+);
+const FONT_ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const FONT_REMOVE_REQUIRED = new RegExp(
+  String.raw`^Die Schriftliste ließe eingetragene Vereinsschriften weg(?: \(${FONT_ID}(?:, ${FONT_ID}){0,19}\))?\. `
+  + String.raw`Um eine einzelne Vereinsschrift aus dem Register zu entfernen, verwende die Aktion ‚Schrift entfernen‘ \(cai\.club\.40\.font_remove\); `
+  + String.raw`zum Ändern die vollständige Liste aus cai\.club\.03\.settings senden\.$`,
+  "iu",
+);
+const FONT_REMOVE_SENTENCES: ReadonlySet<string> = new Set([
+  "Die Schrift wurde inzwischen geändert; Vorschau neu erzeugen.",
+  "Einzelne Schnitte lassen sich noch nicht entfernen.",
+  "Die Kennung ist im Schriftregister des Vereins nicht eindeutig; bitte den Support kontaktieren.",
+]);
+const FONT_REFUSAL_FORMS: ReadonlyMap<string, (detail: string) => boolean> = new Map([
+  ["cai.club.40.font_remove", (detail: string) => FONT_REMOVE_SENTENCES.has(detail) || FONT_IN_USE.test(detail)],
+  ["cai.club.04.settings_update", (detail: string) => FONT_REMOVE_REQUIRED.test(detail)],
+  ["cai.club.05.design", (detail: string) => FONT_REMOVE_REQUIRED.test(detail)],
+]);
+
+function fontRefusalDetail(actionId: string | undefined, detail: string | undefined): string | null {
+  if (actionId === undefined || detail === undefined || detail.length > 4_000) return null;
+  return FONT_REFUSAL_FORMS.get(actionId)?.(detail) ? detail : null;
+}
+
 /** Reasons whose fixed sentence says nothing was written: only with the client's mark. */
 const MARKED_REASONS: ReadonlySet<string> = new Set(["recording_clock_behind", "switch_evidence_unavailable", "scaffold_writes_disabled", "scaffold_phases_disabled", "design_check_unavailable", "file_check_unavailable", "area_image_check_unavailable"]);
 
@@ -984,10 +1025,13 @@ export function publicToolError(
     && (REVIEWED_REFUSALS.has(connectorError.detail.split(" (")[0]!) || MEETING_SENTENCES.has(connectorError.detail));
   const reviewedNotFound = connectorError?.code === "NOT_FOUND" && connectorError.detail !== undefined
     && actionId !== undefined && REVIEWED_NOT_FOUND.get(connectorError.detail) === actionId;
-  const passedDetail = connectorError?.detail
+  const fontDetail = connectorError?.code === "CONFLICT" || connectorError?.code === "VALIDATION_FAILED"
+    ? fontRefusalDetail(actionId, connectorError.detail)
+    : null;
+  const passedDetail = fontDetail ?? (connectorError?.detail
     && (connectorError.code === "CONFLICT" || connectorError.code === "VALIDATION_FAILED" || reviewedRefusal || reviewedNotFound)
     ? publicDetail(connectorError.detail)
-    : null;
+    : null);
   // A reason that says "nothing was written" travels as detail only with the client's mark too:
   // the CLI turns the detail into that sentence (codex round event-lageplan-3d, finding 10).
   const detail = passedDetail !== null && MARKED_REASONS.has(passedDetail) && !marked ? null : passedDetail;

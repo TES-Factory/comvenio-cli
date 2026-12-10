@@ -368,6 +368,32 @@ comvenio action call cai.club.15.font_upload \
   --json
 ```
 
+Before an upload without a cut, the job checks whether an event page or a
+design theme uses the current font of the same family. If so, it stops with
+`CONFLICT` before the file is consumed: the page would lose its font, because
+the family would get a new id. Upload it as a cut instead (`weight` and
+`style`); the family then keeps its id.
+
+### Removing a club font
+
+`cai.club.40.font_remove` takes one family out of `design_settings.fonts`. The
+call first returns a preview; the font is removed only with `comvenio action
+confirm`. It is refused with `CONFLICT` while a font role in `tokens.type`, an
+event page or a design theme uses the family; the message names the places.
+Switch those to another font first (the role with `cai.club.05.design`), then
+remove it. The font files stay stored and publicly retrievable and remain in
+the club's file list. The family can be registered again with them or uploaded
+anew. Single cuts cannot be removed yet.
+
+```bash
+comvenio action call cai.club.40.font_remove   --input '{"font_id":"<font-id>"}'   --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token>   --idempotency-key <key> --json
+```
+
+A font list without a registered family sent through `cai.club.04` or
+`cai.club.05` is refused (`CONFLICT`): always send the complete list from
+`cai.club.03.settings` to change it, and use this action to remove a family.
+
 Before every design change, use the homepage preview and check afterward.
 The complete workflow for the public page is in the club homepage article.
 
@@ -631,6 +657,7 @@ comvenio action call cai.profile.01.show --json
 - `cai.club.37.channel_create` — channel-create (change with confirmation) · Scopes: `club.write`
 - `cai.club.38.message_list` — message-list (read) · Scopes: `club.read`
 - `cai.club.39.message_post` — message-post (change with confirmation) · Scopes: `club.write`
+- `cai.club.40.font_remove` — font-remove (change with confirmation) · Scopes: `club.read`, `admin.write`
 
 **feedback**
 
