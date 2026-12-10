@@ -4,7 +4,7 @@ import { createConnectorError, isConnectorError, type JsonValue, type RequestCon
 import { publicExternalSyncConfig, publicExternalSyncResult } from "../../run-reports.ts";
 import { privateCalendarEvent, privateCalendarEvents, redactEventPlanValue } from "./privacy.ts";
 import { rangeQuery, type LocalDateRange } from "./calendar.ts";
-import { HELD_REASONS, MEAL_OPTION_READ_FIELDS, MEAL_READ_FIELDS, MOMENT_FIELDS, SCAFFOLD_MAX_ASSETS, SCAFFOLD_MAX_WARNINGS, SCAFFOLD_PHASES, UNRESOLVED_REASONS } from "./schemas.ts";
+import { HELD_REASONS, MEAL_OPTION_READ_FIELDS, MEAL_READ_FIELDS, MOMENT_FIELDS, PLACE_TEXT_NOTICE, PLAN_STAND_NOTICE, SCAFFOLD_MAX_ASSETS, SCAFFOLD_MAX_WARNINGS, SCAFFOLD_PHASES, SUPPORT_NOTICE, UNRESOLVED_REASONS } from "./schemas.ts";
 import { EVENT_CLUB_PREFLIGHT, K8_ACTION_DEFINITIONS } from "./definitions.ts";
 import { SCAFFOLD_WRITER_STAGE } from "./scaffold-count.ts";
 import type { K8ActionId } from "./types.ts";
@@ -129,6 +129,49 @@ function sameId(left: JsonValue | undefined, right: JsonValue | undefined): bool
 /** A refusal before any write; the reason is a reviewed code with its fixed public sentence. */
 function refusal(context: RequestContext, code: "CONFLICT" | "NOT_FOUND" | "VALIDATION_FAILED", reason: string, message: string) {
   return createConnectorError({ code, message, request_id: context.request_id, retryable: false, detail: reason });
+}
+
+/**
+ * Read-back of the fields of homepage-datenanker v1.5 (§ 2.1, § 4.1, § 9 step 4): a change counts as
+ * saved only when a read after the write shows each sent field with the value the service keeps
+ * (text trimmed, blank = none, colour in lower case, ids in any case). An older service drops an
+ * unknown field silently; then the CLI must not report it as saved. The write itself happened, so
+ * the refusal is no "nothing written": the other fields of the same change are saved.
+ */
+type ReadBackKind = "text" | "color" | "id" | "value" | "flag";
+const V15_FIELDS: Readonly<Record<string, ReadBackKind>> = {
+  day_title: "text", day_color: "color", day_image_file_id: "id", day_image_alt: "text", day_image_credit: "text", day_image_kind: "value",
+  image_kind: "value", place_text: "text", unpaid_support_confirmed: "flag", public_stand_date: "value",
+};
+function kept(kind: ReadBackKind, sent: JsonValue, stored: JsonValue | undefined): boolean {
+  const now = stored === undefined ? null : stored;
+  if (kind === "flag") return sent === false ? now === false || now === null : now === sent;
+  if (sent === null) return now === null;
+  if (kind === "text") return typeof sent === "string" && (sent.trim() === "" ? now === null : now === sent.trim());
+  if (kind === "color" || kind === "id") return typeof sent === "string" && typeof now === "string" && now.toLowerCase() === sent.toLowerCase();
+  return now === sent;
+}
+/** The v1.5 fields of `changes` that `stored` does not show as sent (empty when nothing was sent). */
+function notKept(changes: JsonObject, stored: JsonObject): string[] {
+  return Object.keys(changes).filter((name) => V15_FIELDS[name] !== undefined && !kept(V15_FIELDS[name]!, changes[name]!, stored[name]));
+}
+const sentV15 = (changes: JsonObject) => Object.keys(changes).some((name) => V15_FIELDS[name] !== undefined);
+/**
+ * Reads the object back when v1.5 fields were sent and throws field_not_saved unless all of them
+ * are kept; a failed read is no confirmation either.
+ */
+async function readBack(changes: JsonObject, context: RequestContext, read: () => Promise<JsonObject | null>): Promise<void> {
+  if (!sentV15(changes)) return;
+  let stored: JsonObject | null;
+  try {
+    stored = await read();
+  } catch {
+    stored = null;
+  }
+  const missing = stored === null ? Object.keys(changes).filter((name) => V15_FIELDS[name] !== undefined) : notKept(changes, stored);
+  if (missing.length > 0) {
+    throw refusal(context, "CONFLICT", "field_not_saved", `Nicht als gespeichert bestätigt: ${missing.join(", ")}.`);
+  }
 }
 
 function optionalString(input: JsonObject, key: string): string | undefined {
@@ -335,14 +378,29 @@ simple("cai.event.02.show", "show", "GET", by("/events/", "event_id"), {
     : Promise.resolve(answer),
 });
 simple("cai.event.03.create", "create", "POST", fixed("/events/"), { body: nested("event", (input) => ({ club_id: string(input, "club_id") })) });
+/** The image reasons of a festival day: the same content-service check as an area image (v1.5 § 4.1). */
+function dayImageReason(detail: string, code: string): string | undefined {
+  if (code === "CONFLICT" && detail === "design_check_unavailable") return "day_image_check_unavailable";
+  if (code === "VALIDATION_FAILED" && /^day_image_invalid(?::|$)/u.test(detail)) {
+    const reason = detail.slice("day_image_invalid: ".length);
+    return (AREA_IMAGE_REASONS as readonly string[]).includes(reason) ? `day_image_invalid: ${reason}` : "day_image_invalid";
+  }
+  return undefined;
+}
 simple("cai.event.04.update", "update", "PATCH", by("/events/", "event_id"), {
   body: nested("changes"),
+  refusal_reason: dayImageReason,
   // Only after a PATCH with venue fields; the write already happened, so a failed read leaves
   // venue null instead of turning the answer into an error that invites a second write.
   // The stored result of a repeat carries no venue (domain-runtime STORED_RESULT, finding 2).
-  after: (answer, input, client, context, raw) => Object.keys(object(input, "changes")).some((name) => name.startsWith("venue_"))
-    ? (eventOfSelectedClub(raw, input) ? withVenue(answer, input, client, context, () => true, null) : Promise.resolve({ ...asObject(answer), venue: null }))
-    : Promise.resolve(answer),
+  // Festival day fields (v1.5 § 4.1) count as saved only after the event is read back.
+  after: async (answer, input, client, context, raw) => {
+    await readBack(object(input, "changes"), context, async () =>
+      asObject(await client.request<JsonValue>({ method: "GET", service: "event", path: `/events/${encodeURIComponent(string(input, "event_id"))}`, context })));
+    return Object.keys(object(input, "changes")).some((name) => name.startsWith("venue_"))
+      ? (eventOfSelectedClub(raw, input) ? withVenue(answer, input, client, context, () => true, null) : { ...asObject(answer), venue: null })
+      : answer;
+  },
 });
 simple("cai.event.05.publish", "publish", "PATCH", by("/events/", "event_id"), { body: (input) => ({ status: "confirmed", ...(input.make_public === true ? { visibility_scope: "public" } : {}) }) });
 simple("cai.event.06.delete", "delete", "DELETE", by("/events/", "event_id"), { deleted_id: "event_id" });
@@ -391,7 +449,15 @@ function areaUpdateReason(detail: string, code: string): string | undefined {
   }
   return undefined;
 }
-simple(area, "update", "PATCH", by("/events/areas/", "area_id"), { body: nested("changes"), refusal_reason: areaUpdateReason });
+simple(area, "update", "PATCH", by("/events/areas/", "area_id"), {
+  body: nested("changes"), refusal_reason: areaUpdateReason,
+  // image_kind (v1.5 § 3.4) counts as saved only after the area is read back.
+  after: async (answer, input, client, context) => {
+    await readBack(object(input, "changes"), context, async () =>
+      asObject(await client.request<JsonValue>({ method: "GET", service: "event", path: `/events/areas/${encodeURIComponent(string(input, "area_id"))}`, context })));
+    return answer;
+  },
+});
 simple(area, "delete", "DELETE", by("/events/areas/", "area_id"), { deleted_id: "area_id" });
 simple(area, "bulk", "POST", fixed("/events/areas/bulk"), { body: (i) => ({ club_id: string(i, "club_id"), event_id: string(i, "event_id"), areas: i.areas! }) });
 simple(area, "copy", "POST", fixed("/events/areas/copy-to-events"), { body: (i) => ({ source_event_id: i.source_event_id!, target_event_ids: i.target_event_ids! }) });
@@ -467,6 +533,22 @@ const programAnswer = (raw: JsonValue): JsonValue => {
 };
 specs.get(key("cai.event.13.program_list_add_update_delete_reorder", "add"))!.response = programAnswer;
 specs.get(key("cai.event.13.program_list_add_update_delete_reorder", "update"))!.response = programAnswer;
+/**
+ * place_text (v1.5 § 2.1): the service answers the write with the stored item (there is no read of
+ * one item by its id), so that answer is the read-back. The fixed privacy sentence comes with it.
+ * 422 program_place_with_area: a place text together with an area of its own.
+ */
+const programPlace = (key_: string) => async (answer: JsonValue, input: JsonObject, _client: ComvenioApiClient, context: RequestContext, raw: JsonValue): Promise<JsonValue> => {
+  const changes = object(input, key_);
+  await readBack(changes, context, async () => asObject(raw));
+  return "place_text" in changes && changes.place_text !== null ? { ...asObject(answer), place_text_notice: PLACE_TEXT_NOTICE } : answer;
+};
+const programPlaceReason = (detail: string, code: string) =>
+  code === "VALIDATION_FAILED" && /^program_place_with_area(?::|$)/u.test(detail) ? "program_place_with_area" : undefined;
+specs.get(key("cai.event.13.program_list_add_update_delete_reorder", "add"))!.after = programPlace("item");
+specs.get(key("cai.event.13.program_list_add_update_delete_reorder", "update"))!.after = programPlace("changes");
+specs.get(key("cai.event.13.program_list_add_update_delete_reorder", "add"))!.refusal_reason = programPlaceReason;
+specs.get(key("cai.event.13.program_list_add_update_delete_reorder", "update"))!.refusal_reason = programPlaceReason;
 // EventProgramItemReorder wants [{id, sort_order}]; item_ids carries the new order (gaps of 10 leave room).
 simple("cai.event.13.program_list_add_update_delete_reorder", "reorder", "PUT", by("/events/", "event_id", "/program-items/reorder"), {
   body: (i) => ({ items: (i.item_ids as string[]).map((id, index) => ({ id, sort_order: (index + 1) * 10 })) }),
@@ -526,7 +608,28 @@ async function sponsorLinkOfEvent(input: JsonObject, client: ComvenioApiClient, 
   if (Array.isArray(rows) && rows.map(asObject).some((row) => sameId(row.id, input.link_id))) return input;
   throw refusal(context, "NOT_FOUND", "sponsor_link_not_in_event", "Diese Sponsor-Verknüpfung gehört nicht zu diesem Event.");
 }
-simple(sponsor, "link_update", "PATCH", by("/events/sponsor-links/", "link_id"), { prepare: sponsorLinkOfEvent, body: nested("changes") });
+/** The link as the planner's list shows it after the write (v1.5 § 6.1 read-back). */
+async function sponsorLinkRow(input: JsonObject, client: ComvenioApiClient, context: RequestContext): Promise<JsonObject | null> {
+  const rows = await client.request<JsonValue>({ method: "GET", service: "event", path: `/events/${encodeURIComponent(string(input, "event_id"))}/sponsor-links`, context });
+  return Array.isArray(rows) ? rows.map(asObject).find((row) => sameId(row.id, input.link_id)) ?? null : null;
+}
+const supportReason = (detail: string, code: string) =>
+  code === "VALIDATION_FAILED" && /^support_and_sponsored(?::|$)/u.test(detail) ? "support_and_sponsored" : undefined;
+simple(sponsor, "link_update", "PATCH", by("/events/sponsor-links/", "link_id"), {
+  prepare: sponsorLinkOfEvent, body: nested("changes"), refusal_reason: supportReason,
+  after: async (answer, input, client, context) => {
+    await readBack(object(input, "changes"), context, () => sponsorLinkRow(input, client, context));
+    return answer;
+  },
+});
+// "Supported by" only after a person confirmed it (v1.5 § 6.1): the body sets exactly this field.
+simple(sponsor, "link_support_confirm", "PATCH", by("/events/sponsor-links/", "link_id"), {
+  prepare: sponsorLinkOfEvent, body: () => ({ unpaid_support_confirmed: true }), refusal_reason: supportReason,
+  after: async (answer, input, client, context) => {
+    await readBack({ unpaid_support_confirmed: true }, context, () => sponsorLinkRow(input, client, context));
+    return { ...asObject(answer), notice: SUPPORT_NOTICE };
+  },
+});
 simple(sponsor, "tier_list", "GET", by("/events/", "event_id", "/sponsor-tier-mappings"));
 simple(sponsor, "tier_add", "POST", by("/events/", "event_id", "/sponsor-tier-mappings"), { body: nested("mapping") });
 simple(sponsor, "tier_update", "PATCH", by("/events/sponsor-tier-mappings/", "mapping_id"), { body: nested("changes") });
@@ -1510,7 +1613,17 @@ simple(scaffold, "theme_take_over", "POST", by("/events/", "event_id", "/design/
 simple("cai.plan.01.list", "list", "GET", by("/events/", "event_id", "/map-plans"));
 simple("cai.plan.02.show", "show", "GET", by("/events/map-plans/", "plan_id", "/map"));
 simple("cai.plan.03.create", "create", "POST", by("/events/", "event_id", "/map-plans"), { body: nested("plan") });
-simple("cai.plan.04.update", "update", "PATCH", by("/events/map-plans/", "plan_id"), { body: nested("changes") });
+// public_stand_date (v1.5 § 7): read back from the plan; the fixed planner sentence comes with it.
+simple("cai.plan.04.update", "update", "PATCH", by("/events/map-plans/", "plan_id"), {
+  body: nested("changes"),
+  refusal_reason: (detail, code) => code === "VALIDATION_FAILED" && /^plan_stand_in_future(?::|$)/u.test(detail) ? "plan_stand_in_future" : undefined,
+  after: async (answer, input, client, context) => {
+    const changes = object(input, "changes");
+    await readBack(changes, context, async () =>
+      asObject(asObject(await client.request<JsonValue>({ method: "GET", service: "event", path: `/events/map-plans/${encodeURIComponent(string(input, "plan_id"))}/map`, context })).plan ?? null));
+    return "public_stand_date" in changes ? { ...asObject(answer), notice: PLAN_STAND_NOTICE } : answer;
+  },
+});
 simple("cai.plan.05.delete", "delete", "DELETE", by("/events/map-plans/", "plan_id"), { deleted_id: "plan_id" });
 
 const zone = "cai.plan.06.zone_list_create_update_delete_link_unlink" as const;

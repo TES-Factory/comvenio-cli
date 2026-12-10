@@ -9,6 +9,18 @@ Die Einträge folgen
 
 ### Added
 
+- Felder der Festseite nach Mockup F3.1 (homepage-datenanker v1.5, nur DEV): `cai.event.04.update`
+  setzt die Festtagsfelder `day_title`, `day_color`, `day_image_file_id`, `day_image_alt`,
+  `day_image_credit` und `day_image_kind`; `cai.event.09` (`update`) die Bildart `image_kind`, der
+  Kategoriefilter von `cai.event.38` kennt `fun`; `cai.event.13` den Ortstext `place_text` mit
+  festem Datenschutzsatz (`place_text_notice`); `cai.plan.04.update` den Planungsstand
+  `public_stand_date` mit festem Hinweis (`notice`). Neue kritische Operation
+  `link_support_confirm` an `cai.event.18` bestätigt „Supported by“ (unentgeltlich) mit Vorschau
+  und festem Satz; `link_update` kann die Bestätigung nur entfernen. Jede dieser Änderungen gilt
+  erst nach erfolgreichem Zurücklesen als gespeichert, sonst `field_not_saved`. Neue Gründe mit
+  festem Satz: `program_place_with_area`, `day_image_invalid[: <grund>]`,
+  `day_image_check_unavailable`, `support_and_sponsored`, `plan_stand_in_future`. Doku (de/en)
+  nennt dazu die Themafarben `text-hell`/`text-dunkel` und `fuss`/`fuss-text` (event-seite-geruest v5.5).
 - Momente der Eventseite bearbeiten (nur DEV): `cai.event.36…` nimmt die Operation `edit` mit
   `post_id` und `changes` (`body` höchstens 500 Zeichen, `title` höchstens 200 Zeichen). Kritisch
   mit Vorschau und `action confirm`, Recht `manage_events` im Verein des Events; der Beitrag muss
