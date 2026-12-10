@@ -260,6 +260,13 @@ describe("cai.event.38: public anchor sources", () => {
     const { result } = await run(ANCHOR, { operation: "program", event_id: event }, { [`GET /public/events/${event}/program-items`]: [item] });
     expect(result.items[0]).toEqual({ id: news, event_id: event, area_id: area, title: "Trio Voigas", sort_order: 1 });
   });
+  test("an event-wide program item without area passes the answer check", async () => {
+    // event-service PR #223: items at the hidden default area leave with area_id null.
+    const item = { id: news, event_id: event, area_id: null, title: "Festzug", time_label: "9 Uhr", sort_order: 0 };
+    const { result } = await run(ANCHOR, { operation: "program", event_id: event }, { [`GET /public/events/${event}/program-items`]: [item] });
+    expect(result.items[0]).toEqual(item);
+    expect(K8_ACTION_SCHEMAS[ANCHOR].output.safeParse(result).success).toBe(true);
+  });
   test("an event of another club is refused before a public route is read", async () => {
     const input = K8_ACTION_SCHEMAS[ANCHOR].input.parse({ club_id: club, operation: "moments", event_id: event }) as Args[2];
     const { client, requests } = fakeClient({}, otherClub);
