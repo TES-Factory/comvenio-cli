@@ -61,7 +61,11 @@ export type WebLoginDeps = {
   login_url?: (appUrl: string) => string;
 };
 
-export const PERSONA_LOGIN_URL = `${PERSONA_TARGETS.gateway}/auth/login`;
+/**
+ * The sign-in address the web-page builds: AUTH_SERVICE_URL (`${API_GATEWAY}/auth`, config.ts)
+ * plus the form's path `/auth/login` (LoginPage.tsx), so `/auth/auth/login` on the DEV gateway.
+ */
+export const PERSONA_LOGIN_URL = `${PERSONA_TARGETS.auth}/auth/login`;
 
 export function freeLoopbackPort(): Promise<number> {
   return new Promise((resolve, reject) => {

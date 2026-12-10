@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url";
 
 import type { ComvenioCliState, StoredComvenioCliState } from "../src/auth.ts";
 import { checkApp, cleanEnvironment, DEFAULT_PROXY_TARGET, dotenvValues, loopbackTarget } from "../src/persona/app.ts";
-import { fetchMachineAccessToken, type OAuthRuntime } from "../src/oauth/client.ts";
+import { fetchMachineAccessToken, refreshOAuthCredentials, type OAuthRuntime } from "../src/oauth/client.ts";
 import { isPersonaError } from "../src/persona/errors.ts";
 import {
   adminConnection,
@@ -40,10 +40,13 @@ const SYNTH_PASSWORD = "synthetic-password-0123456789-ABCDEFGHIJ";
 type Captured = { url: string; body: string; authorization: string | null; redirect: string };
 const REVOKED_SECRET = `cvgs_${"R".repeat(43)}`;
 
-function jwt(sub: string): string {
+function jwt(sub: string, extra: Record<string, unknown> = {}): string {
   const part = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
-  return `${part({ alg: "HS256" })}.${part({ sub, client_kind: "machine" })}.signature`;
+  return `${part({ alg: "HS256" })}.${part({ sub, client_kind: "machine", ...extra })}.signature`;
 }
+
+/** The admin's connector token as the DEV issuer makes it: audience and club in the claims. */
+const adminToken = (club: string, aud: string = "https://mcpdev.comvenio.app/cli") => jwt("77777777-7777-4777-8777-777777777777", { aud, club_id: club });
 
 const devStored = (): StoredComvenioCliState => ({
   schemaVersion: 3,
@@ -54,7 +57,7 @@ const devStored = (): StoredComvenioCliState => ({
 
 const devState = (): ComvenioCliState => ({
   schemaVersion: 3, gatewayBaseUrl: PERSONA_TARGETS.gateway, environment: "dev", clubId: CLUB,
-  connectorToken: "admin-token", authMode: "oauth", oauth: devStored().connector,
+  connectorToken: adminToken(CLUB), authMode: "oauth", oauth: devStored().connector,
 });
 
 function record(overrides: Partial<PersonaRecord> = {}): PersonaRecord {
@@ -205,6 +208,16 @@ describe("persona commands", () => {
       // A loaded state of another club than the checked one is refused as well.
       const moved = await adminConnection({}, devStored, async () => ({ ...devState(), clubId: OTHER })).catch((caught: unknown) => caught);
       expect(isPersonaError(moved, "PERSONA_TARGET_NOT_DEV")).toBe(true);
+      // The token stored apart from the file belongs to another sign-in: its own club decides.
+      const otherToken = await adminConnection({}, devStored, async () => ({ ...devState(), connectorToken: adminToken(OTHER) })).catch((caught: unknown) => caught);
+      expect(isPersonaError(otherToken, "PERSONA_TARGET_NOT_DEV")).toBe(true);
+      const expectedOther = await adminConnection({ COMVENIO_EXPECT_CLUB: CLUB }, devStored, async () => ({ ...devState(), connectorToken: adminToken(OTHER) })).catch((caught: unknown) => caught);
+      expect(isPersonaError(expectedOther, "PERSONA_CLUB_NOT_EXPECTED")).toBe(true);
+      const prodToken = await adminConnection({}, devStored, async () => ({ ...devState(), connectorToken: adminToken(CLUB, "https://mcp.comvenio.app/cli") })).catch((caught: unknown) => caught);
+      expect(isPersonaError(prodToken, "PERSONA_TARGET_NOT_DEV")).toBe(true);
+      const opaque = await adminConnection({}, devStored, async () => ({ ...devState(), connectorToken: "opaque-token" })).catch((caught: unknown) => caught);
+      expect(isPersonaError(opaque, "PERSONA_TARGET_NOT_DEV")).toBe(true);
+      expect(captured).toEqual([]);
     });
 
     test("every request with a secret or token refuses redirects", async () => {
@@ -370,6 +383,24 @@ describe("persona commands", () => {
       expect(after.password_current).not.toBe(first);
     });
 
+    for (const status of [429, 500, 503]) {
+      test(`a token answer ${status} is unclear, not a refusal, and forget keeps the entry`, async () => {
+        const id = "66666666-6666-4666-8666-666666666666";
+        await keystore.save(id, record());
+        globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+          const url = String(input instanceof Request ? input.url : input);
+          if (url.endsWith("/oauth/token")) return Response.json({ error: status === 429 ? "rate_limited" : "server_error" }, { status });
+          const body = JSON.parse(String(init?.body)) as { id: unknown };
+          return Response.json({ jsonrpc: "2.0", id: body.id, result: structured("cai.persona.02.list", []) });
+        }) as typeof fetch;
+        const error = await personaConnection(record(), {}).catch((caught: unknown) => caught);
+        expect(isPersonaError(error, "PERSONA_GRANT_UNREACHABLE")).toBe(true);
+        const result = await forgetPersonas(deps());
+        expect(result.unverified).toEqual([id]);
+        expect(await keystore.load(id)).not.toBeNull();
+      });
+    }
+
     test("a sign-in without a clear answer is not a refusal", async () => {
       await keystore.save(PERSONA, record());
       globalThis.fetch = (async () => { throw new TypeError("network down"); }) as unknown as typeof fetch;
@@ -469,6 +500,24 @@ test("a 307 from the issuer does not carry the grant secret on; the control run 
     expect(second).toEqual([]);
     await fetchMachineAccessToken(runtime, { clientId: CLIENT_ID, clientSecret: SYNTH_SECRET }).catch(() => undefined);
     expect(second.some((body) => body.includes(SYNTH_SECRET))).toBe(true);
+  } finally {
+    issuer.stop(true);
+    receiver.stop(true);
+  }
+});
+
+test("a 307 on the refresh of the admin sign-in does not carry the refresh token on; the control run does", async () => {
+  const refreshToken = "refresh-token-synthetic-0123456789";
+  const second: string[] = [];
+  const receiver = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) { second.push(await request.text()); return Response.json({}); } });
+  const issuer = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response(null, { status: 307, headers: { location: `http://127.0.0.1:${receiver.port}/oauth/token` } }) });
+  const runtime = { issuer: `http://127.0.0.1:${issuer.port}`, resource: PERSONA_TARGETS.connector, clientId: "x", scopes: [] } as unknown as OAuthRuntime;
+  const credentials = { accessToken: "a", refreshToken, accessExpiresAt: 0 };
+  try {
+    await expect(refreshOAuthCredentials(runtime, credentials, { rejectRedirects: true })).rejects.toThrow();
+    expect(second).toEqual([]);
+    await refreshOAuthCredentials(runtime, credentials).catch(() => undefined);
+    expect(second.some((body) => body.includes(refreshToken))).toBe(true);
   } finally {
     issuer.stop(true);
     receiver.stop(true);

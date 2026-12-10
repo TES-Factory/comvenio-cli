@@ -233,6 +233,8 @@ describe("a sent write keeps its idempotency key (review 1edc32a6, findings 1 an
       authenticator: { async authenticate() { return principal(); } },
       cli_authenticator: { async authenticate() { return principal(); } },
       cli_resource: "https://mcpdev.comvenio.app/cli",
+      // On DEV a confirmation runs only against the fixed DEV upstreams (dev-personas-kennwort v1 § 2.3).
+      upstreams: { api_base_url: "https://apidev.comvenio.app", auth_base_url: "https://apidev.comvenio.app/auth" },
       provider_resolver: new ExactProviderHintResolver(),
       capability_resolver: { async resolve() { return capability(); } },
       access_policy: createRuntimeAccessPolicy("development", "full_connector_v1"),

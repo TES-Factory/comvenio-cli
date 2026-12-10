@@ -323,6 +323,7 @@ export async function loginWithOAuth(
 export async function refreshOAuthCredentials(
   runtime: OAuthRuntime,
   credentials: OAuthCredentials,
+  options: { rejectRedirects?: boolean } = {},
 ): Promise<OAuthCredentials> {
   const token = tokenResponse(await formPost(
     `${runtime.issuer}/oauth/token`,
@@ -332,6 +333,9 @@ export async function refreshOAuthCredentials(
       client_id: runtime.clientId,
       resource: runtime.resource,
     }),
+    {},
+    // A 307/308 would resend the refresh token to the next address (persona commands).
+    options.rejectRedirects ? "error" : "follow",
   ), runtime.scopes);
   return {
     accessToken: token.access_token,

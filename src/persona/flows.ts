@@ -44,7 +44,7 @@ export type PersonaDeps = {
 export async function adminConnection(
   env: Record<string, string | undefined> = process.env,
   read: () => StoredComvenioCliState = readStoredState,
-  load: (stored: StoredComvenioCliState) => Promise<ComvenioCliState> = loadStoredOAuthState,
+  load: (stored: StoredComvenioCliState) => Promise<ComvenioCliState> = (stored) => loadStoredOAuthState(stored, { rejectRedirects: true }),
 ): Promise<AdminConnection> {
   if (env[MACHINE_CLIENT_ID_ENV] || env[MACHINE_CLIENT_SECRET_ENV]) throw new PersonaError("PERSONA_MACHINE_GRANT_SET");
   const stored = assertStoredSignInIsDev(env, read);
@@ -59,22 +59,36 @@ export async function adminConnection(
   ) {
     throw new PersonaError("PERSONA_TARGET_NOT_DEV");
   }
+  // The token is stored apart from the file: a sign-in saved in between could pair this club with
+  // another sign-in's token. The token itself names its connector and club (claims `aud`,
+  // `club_id`); both must be the checked ones, else nothing is sent.
+  const claims = tokenClaims(state.connectorToken);
+  if (claims?.aud !== PERSONA_TARGETS.connector) throw new PersonaError("PERSONA_TARGET_NOT_DEV");
+  if (claims.club_id !== clubId) {
+    throw new PersonaError(expectedClub ? "PERSONA_CLUB_NOT_EXPECTED" : "PERSONA_TARGET_NOT_DEV");
+  }
   return {
     client: new CliConnectorClient({ endpoint: PERSONA_TARGETS.connector, access_token: state.connectorToken, reject_redirects: true }),
     clubId,
   };
 }
 
-/** The subject of a connector access token (a JWT); null when it cannot be read. */
-export function tokenSubject(token: string): string | null {
+/** The claims of a connector access token (a JWT), unverified; null when it cannot be read. */
+function tokenClaims(token: string): Record<string, unknown> | null {
   const part = token.split(".")[1];
   if (!part) return null;
   try {
-    const claims = JSON.parse(Buffer.from(part, "base64url").toString("utf8")) as { sub?: unknown };
-    return typeof claims.sub === "string" ? claims.sub : null;
+    const claims = JSON.parse(Buffer.from(part, "base64url").toString("utf8")) as unknown;
+    return claims !== null && typeof claims === "object" && !Array.isArray(claims) ? claims as Record<string, unknown> : null;
   } catch {
     return null;
   }
+}
+
+/** The subject of a connector access token (a JWT); null when it cannot be read. */
+export function tokenSubject(token: string): string | null {
+  const sub = tokenClaims(token)?.sub;
+  return typeof sub === "string" ? sub : null;
 }
 
 /**
@@ -103,10 +117,13 @@ export async function personaConnection(
   };
 }
 
-/** The issuer refused the grant (a 4xx OAuth answer), as opposed to no or no clear answer. */
+/**
+ * The issuer refused the grant (400/401/403 or an OAuth error naming the client or grant), as
+ * opposed to no or no clear answer: 429, 5xx and transport failures are unclear.
+ */
 function grantRefused(error: unknown): boolean {
   return error instanceof Error
-    && /^OAuth-Anfrage fehlgeschlagen: (?:invalid_client|invalid_grant|unauthorized_client|invalid_scope|invalid_target|access_denied|HTTP 4\d\d)$/u.test(error.message);
+    && /^OAuth-Anfrage fehlgeschlagen: (?:invalid_client|invalid_grant|unauthorized_client|HTTP 40[013])$/u.test(error.message);
 }
 
 export function defaultPersonaDeps(env: Record<string, string | undefined> = process.env): PersonaDeps {
