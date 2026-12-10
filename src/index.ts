@@ -32,6 +32,7 @@ import { registerAgentCommands } from "./commands/agent.ts";
 import { deviceBlockRemovedNotice, deviceTokenOptionError, unmatchedCommandError } from "./commands/removed.ts";
 import { registerActionCommands } from "./commands/action.ts";
 import { registerHelpCommand } from "./commands/help.ts";
+import { registerPersonaCommands } from "./commands/persona.ts";
 import pkg from "../package.json" with { type: "json" };
 import { cliVersion } from "./build-info.ts";
 
@@ -251,6 +252,7 @@ registerWhoamiCommand(cli);
 registerActionCommands(cli);
 registerAgentCommands(cli);
 registerFinanceCommands(cli);
+registerPersonaCommands(cli);
 registerHelpCommand(cli);
 
 cli.option("--lang <lang>", "Sprache der Fehlermeldungen: de oder en (sonst LANG, sonst de)");

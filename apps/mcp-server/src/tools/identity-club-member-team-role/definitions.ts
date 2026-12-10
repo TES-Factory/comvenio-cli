@@ -766,6 +766,14 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
     permission: policy(["manage_club_settings"]), risk: "critical_write",
     routes: [route(null, "POST", "auth", "/dev/personas")],
   }),
+  // Contract dev-personas-kennwort v1 § 3: only the persona itself sets the password of its
+  // sign-in form, with its own grant (self case like the profile actions). The input is the
+  // bcrypt hash; the password itself never leaves the CLI when it is set.
+  "cai.persona.05.password": definition({
+    action_id: "cai.persona.05.password", domain: "persona", source_action: "persona password", scopes: CLUB_WRITE,
+    permission: policy([], "optional", true), risk: "reversible_write",
+    routes: [route(null, "POST", "auth", "/dev/personas/{user_id}/password")],
+  }),
   // Header of the own public profile (task a9cc471d, Tom 2026-12-04: "header bild … sowie design
   // hintergrund etc per cli tool anbieten"). Always the signed-in person (context.subject_id): the
   // user-service and content-service accept only the own profile, so no club right is involved.

@@ -9,6 +9,7 @@ import {
   type UUID,
 } from "@comvenio/connector-contracts";
 
+import { DEVELOPMENT_ONLY_TOOL_NAMES, developmentUpstreamsHold, type DomainUpstreams } from "../development-only.ts";
 import { extractBearerToken } from "./auth.ts";
 import { runtimeError } from "./errors.ts";
 import type {
@@ -36,6 +37,19 @@ function object(value: unknown): JsonObject | null {
 function messages(body: unknown): JsonObject[] {
   const values = Array.isArray(body) ? body : [body];
   return values.map(object).filter((value): value is JsonObject => value !== null);
+}
+
+/**
+ * Whether any message calls a DEV-only tool by name, or confirms a preview. Which action a
+ * confirmation belongs to is known only after the preview is read, after the token check; so on
+ * DEV every confirmation counts, and none goes out while the upstreams are not the DEV ones.
+ */
+function callsDevelopmentOnlyTool(body: unknown): boolean {
+  return messages(body).some((message) => {
+    const name = object(message.params)?.name;
+    return message.method === "tools/call" && typeof name === "string"
+      && (DEVELOPMENT_ONLY_TOOL_NAMES.has(name) || name === "action_confirm");
+  });
 }
 
 /** Tool names when every message is a tools/call with a string name, else null. */
@@ -141,10 +155,12 @@ export class StatelessTransportContextFactory {
   readonly #capabilityResolver: CapabilityContextResolver;
   readonly #now: () => Date;
   readonly #requestId: () => UUID;
+  readonly #upstreams: DomainUpstreams | undefined;
 
   constructor(input: Pick<McpRuntimeOptions,
-    "environment" | "authenticator" | "provider_resolver" | "capability_resolver" | "now" | "request_id"
+    "environment" | "authenticator" | "provider_resolver" | "capability_resolver" | "now" | "request_id" | "upstreams"
   > & { surface?: "mcp" | "cli" }) {
+    this.#upstreams = input.upstreams;
     this.#environment = input.environment;
     this.#surface = input.surface ?? "mcp";
     this.#authenticator = input.authenticator;
@@ -165,6 +181,19 @@ export class StatelessTransportContextFactory {
   }): Promise<StatelessTransportContext> {
     const requestId = this.#requestId();
     const receivedAt = this.#now();
+    // Before the bearer token is introspected or exchanged and before the rights are loaded: a
+    // call of a DEV-only tool on a connector whose upstreams are not the fixed DEV ones sends no
+    // credentials anywhere (contract dev-personas-kennwort v1 § 2.3, § 2.5). Without configured
+    // upstreams the check fails closed.
+    if (this.#environment === "development" && callsDevelopmentOnlyTool(input.body)
+      && !developmentUpstreamsHold(this.#upstreams)) {
+      throw runtimeError({
+        code: "CONFIG_INVALID",
+        message: "Diese Aktion läuft nur gegen die festen Ziele der Entwicklungsumgebung.",
+        request_id: requestId,
+        retryable: false,
+      });
+    }
     const risk = requestRisk(input.body);
     const clientKind = mcpClientKind(input.body);
     const tenant = requestedTenant(input.body, requestId);

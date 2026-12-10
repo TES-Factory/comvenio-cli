@@ -144,6 +144,8 @@ export const K7_ACTION_IDS = [
   "cai.persona.02.list",
   "cai.persona.03.delete",
   "cai.persona.04.found_club",
+  // The persona sets its own sign-in password (contract dev-personas-kennwort v1 § 3).
+  "cai.persona.05.password",
   "cai.profile.01.show",
   "cai.profile.02.design_update",
   "cai.profile.03.header_upload",
