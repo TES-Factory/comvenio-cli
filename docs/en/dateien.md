@@ -74,7 +74,7 @@ Not yet available as an action — do this in the web app.
 
 - `cai.data.09.move` moves a file into another folder; `target_folder_id: null` moves it to the top level.
 - `cai.data.10.visibility` sets visibility via `operation`: `private` is a normal write, `public` is `critical_write`.
-- `cai.data.07.delete` moves a file to the trash by default (`operation: soft_delete`); a hard delete (`operation: hard_delete`) is `critical_write` and cannot be undone — the call first returns only a preview with `preview_id` and `confirmation_token`, and only `comvenio action confirm --preview-id <id> --confirmation-token=<token> --idempotency-key <key>` with these values carries out the deletion.
+- `cai.data.07.delete` moves a file to the trash by default (`operation: soft_delete`, restorable with `cai.data.08.restore`); a hard delete (`operation: hard_delete`) cannot be undone. Both are `critical_write`: the call first returns only a preview with file name, size, storage place and folder (read like `cai.data.02.show`; a file in the trash names only its id on a hard delete) plus `preview_id` and `confirmation_token`, and only `comvenio action confirm --preview-id <id> --confirmation-token=<token> --idempotency-key <key>` with these values carries out the deletion.
 - `cai.data.08.restore` brings back a soft-deleted file.
 - `cai.data.11.stats` returns storage usage per club or per department.
 - `cai.data.12.empty_trash` (`critical_write`) empties a department's trash specifically and runs through the same preview/confirm sequence.
@@ -240,7 +240,7 @@ comvenio action call cai.data.35.export_members_bookings --input '{"operation":"
 - `cai.data.04.url` — reference (read) · Scopes: `files.read`
 - `cai.data.05.download` — download (read) · Scopes: `files.read`, `files.export`
 - `cai.data.06.upload` — upload (change) · Scopes: `files.import`, `files.write`
-- `cai.data.07.delete` — soft_delete, hard_delete (change, change with confirmation) · Scopes: `files.write`
+- `cai.data.07.delete` — soft_delete, hard_delete (change with confirmation) · Scopes: `files.write`
 - `cai.data.08.restore` — restore (change) · Scopes: `files.write`
 - `cai.data.09.move` — move (change) · Scopes: `files.write`
 - `cai.data.10.visibility` — private, public (change, change with confirmation) · Scopes: `files.write`
