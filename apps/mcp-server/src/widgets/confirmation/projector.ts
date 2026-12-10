@@ -22,7 +22,7 @@ function bound(input: ConfirmationWidgetProjectorInput): { context: RequestConte
   return { context, snapshot };
 }
 
-function containsSensitiveRawValue(value: string): boolean {
+export function containsSensitiveRawValue(value: string): boolean {
   return /(?:[A-Z]{2}\d{2}[A-Z0-9]{11,30}|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|bearer\s+[A-Z0-9._~-]+|(?:password|secret|token)\s*[:=])/iu.test(value);
 }
 
