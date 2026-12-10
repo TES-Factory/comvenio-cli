@@ -9,6 +9,11 @@ Die Einträge folgen
 
 ### Added
 
+- Slot `event.powered` der Eventseite (event-seite-geruest v5.6, nur DEV): das Zeichen „powered by
+  Comvenio“ als Plattformbaustein, ohne Konfiguration (`config` fehlt, `null` oder `{}`). Schreibstand 8:
+  `formen_stand` nimmt 0 bis 8, `show` nennt `formen_stand_noetig: 8` bei `event.powered` und weiter 7
+  bei nur einem Video; ohne `formen_stand` sendet die CLI weiter 6. Neuer Grund `slot_platz`.
+
 - Felder der Festseite nach Mockup F3.1 (homepage-datenanker v1.5, nur DEV): `cai.event.04.update`
   setzt die Festtagsfelder `day_title`, `day_color`, `day_image_file_id`, `day_image_alt`,
   `day_image_credit` und `day_image_kind`; `cai.event.09` (`update`) die Bildart `image_kind`, der
