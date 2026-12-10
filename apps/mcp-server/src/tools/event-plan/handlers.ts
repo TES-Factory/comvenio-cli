@@ -6,7 +6,7 @@ import { privateCalendarEvent, privateCalendarEvents, redactEventPlanValue } fro
 import { rangeQuery, type LocalDateRange } from "./calendar.ts";
 import { HELD_REASONS, MEAL_OPTION_READ_FIELDS, MEAL_READ_FIELDS, MOMENT_FIELDS, SCAFFOLD_MAX_ASSETS, SCAFFOLD_MAX_WARNINGS, SCAFFOLD_PHASES, UNRESOLVED_REASONS } from "./schemas.ts";
 import { EVENT_CLUB_PREFLIGHT, K8_ACTION_DEFINITIONS } from "./definitions.ts";
-import { SCAFFOLD_WRITER_STAGE } from "./scaffold-count.ts";
+import { neededWriterStage, writerStage } from "./scaffold-count.ts";
 import type { K8ActionId } from "./types.ts";
 
 type JsonObject = { [key: string]: JsonValue };
@@ -1256,6 +1256,8 @@ function scaffoldView(value: JsonValue, etag: string | null): JsonObject {
       ...(row.phase === undefined ? {} : { phase: scaffoldPhaseOf(row.phase) }),
     },
     ...scaffoldPhaseFields(row),
+    // v5.4 § 4.1: a stored form of writer stage 7 needs formen_stand 7 in set and preview.
+    ...(neededWriterStage(row) === null ? {} : { formen_stand_noetig: neededWriterStage(row)! }),
     // v4 § 5: the files the write references, only in the answer of a write.
     ...(Array.isArray(row.datei_verweise) ? { datei_verweise: fileReferences(row.datei_verweise) } : {}),
     warnings: warnings.slice(0, SCAFFOLD_MAX_WARNINGS).map((entry) => {
@@ -1358,18 +1360,19 @@ function scaffoldExtras(i: JsonObject): JsonObject {
   };
 }
 /**
- * The body of set and preview. rules_version is the highest v4 stage whose forms this CLI knows
- * (event-seite-geruest v4 § 12 "Alte CLI"): a stored skeleton with forms of a newer stage is then
- * refused with 409 scaffold_neuere_formen instead of being overwritten unnoticed. It is always
- * the CLI's own constant, never the rules_version of an answer (the club-service's rule number
- * of a stored row); the input schema does not take the field.
+ * The body of set and preview. rules_version is the writer stage (event-seite-geruest v4 § 12
+ * "Alte CLI", v5.4 § 1): a stored skeleton with forms of a higher stage is then refused with 409
+ * scaffold_neuere_formen instead of being overwritten unnoticed. v5.4 § 4.1: the caller says with
+ * formen_stand which forms it knows; the connector sends min(formen_stand, 7), without it 6, so an
+ * old script never replaces a stored video. Never the rules_version of an answer (the
+ * club-service's rule number of a stored row); the input schema does not take that field.
  */
 const scaffoldBody = (i: JsonObject): JsonObject => ({
   html: string(i, "html"),
   css: typeof i.css === "string" ? i.css : "",
   slots: slotObject(i.slots),
   ...scaffoldExtras(i),
-  rules_version: SCAFFOLD_WRITER_STAGE,
+  rules_version: writerStage(i.formen_stand),
 });
 const expectedEtag = (i: JsonObject) => {
   const etag = optionalString(i, "expected_etag");
