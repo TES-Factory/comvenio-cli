@@ -764,7 +764,14 @@ simple(guestClub, "respond", "POST", guestClubPath("/respond"), {
       ...(response.public_consent === true ? ["consent_text_version"] : []),
     ].filter((key) => !optionalString(input, key));
     if (needs.length > 0) {
-      throw refusal(context, "VALIDATION_FAILED", "festival_switch_on_needs_versions", `Freigaben nur mit der gezeigten Fassung einschalten: bitte ${needs.join(", ")} aus mine mitsenden.`);
+      // mine names the notice version privacy_notice.text_version; respond takes it as
+      // privacy_notice_version (test festival 2026-12-10): the sentence says where each value is.
+      const from: Record<string, string> = {
+        version: "version (aus mine: version)",
+        privacy_notice_version: "privacy_notice_version (aus mine: privacy_notice.text_version)",
+        consent_text_version: "consent_text_version (aus mine: consent_text_version)",
+      };
+      throw refusal(context, "VALIDATION_FAILED", "festival_switch_on_needs_versions", `Freigaben nur mit der gezeigten Fassung einschalten: bitte ${needs.map((key) => from[key] ?? key).join(", ")} mitsenden.`);
     }
     const rows = await client.request<JsonValue>({
       method: "GET", service: "event", context,

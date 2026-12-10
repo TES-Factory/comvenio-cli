@@ -85,6 +85,7 @@ export function toPublicError(
   let requestId: string | null = null;
   let requiredScopes: string[] = [];
   let detail: string | undefined;
+  let retryAfter: number | null = null;
 
   if (error instanceof PublicCliError) {
     code = error.code;
@@ -93,6 +94,8 @@ export function toPublicError(
   } else if (error instanceof ConnectorClientError) {
     const data = object(error.details);
     requestId = typeof data?.request_id === "string" ? data.request_id : null;
+    // RATE_LIMITED names the waiting time of the answer (test festival 2026-12-10).
+    retryAfter = typeof data?.retry_after_seconds === "number" ? data.retry_after_seconds : null;
     requiredScopes = strings(data?.required_scopes);
     if (requiredScopes.length === 0 && typeof data?.required_scope === "string") {
       requiredScopes = [data.required_scope];
@@ -139,6 +142,7 @@ export function toPublicError(
     // "Es wurde nichts geschrieben.") is rendered in the CLI's language, in the terminal text
     // and in --json.
     reason: detail ?? null,
+    retry_after_seconds: retryAfter,
   });
   // A machine grant cannot sign in again with more scopes; a new grant carries them.
   if (code === "SCOPE_REQUIRED" && options.machine_grant) {
