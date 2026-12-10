@@ -71,8 +71,8 @@ const setBase = { operation: "set", event_id: event, mode: "scaffold", html: HTM
 const previewBase = { operation: "preview", event_id: event, html: HTML, slots: SLOTS };
 
 describe("formen_stand and the writer stage (v5.4 § 4.1)", () => {
-  test("the CLI knows the forms of writer stage 7", () => {
-    expect(SCAFFOLD_WRITER_STAGE).toBe(7);
+  test("the CLI knows the forms of writer stage 7 (and since v5.6 of 8)", () => {
+    expect(SCAFFOLD_WRITER_STAGE).toBeGreaterThanOrEqual(7);
   });
   test("without formen_stand set and preview send 6, as before", async () => {
     const set = await run({ ...setBase, html: PLAIN_HTML, slots: PLAIN_SLOTS }, { ...ownEvent, [`PUT ${SCAFFOLD}`]: plainStored });
@@ -92,8 +92,8 @@ describe("formen_stand and the writer stage (v5.4 § 4.1)", () => {
       expect(lower.requests.at(-1).body.rules_version, String(stage)).toBe(stage);
     }
   });
-  test("the schema refuses formen_stand outside 0 to 7 and a rules_version of its own", () => {
-    for (const value of [8, 9, -1, 6.5, "7", null]) {
+  test("the schema refuses formen_stand outside 0 to 8 (v5.6) and a rules_version of its own", () => {
+    for (const value of [9, -1, 6.5, "7", null]) {
       expect(parse({ ...setBase, formen_stand: value }).success, String(value)).toBe(false);
       expect(parse({ ...previewBase, formen_stand: value }).success, String(value)).toBe(false);
     }

@@ -77,9 +77,10 @@ describe("rules_version (v4 § 12 \"Alte CLI\")", () => {
     );
     expect(requests.at(-1).body).toMatchObject({ html: HTML, rules_version: 6 });
   });
-  test("the constant is the writer stage, an integer the service takes (0 to 7 since v5.4)", () => {
-    // Writer stage 7 since event-seite-geruest v5.4 (v4 stage 4); without formen_stand the body carries 6 (v5.4 § 4.1).
-    expect(count?.SCAFFOLD_WRITER_STAGE).toBe(7);
+  test("the constant is the writer stage, an integer the service takes (0 to 8 since v5.6)", () => {
+    // Writer stage 7 since event-seite-geruest v5.4 (v4 stage 4), 8 since v5.6 (event.powered); without
+    // formen_stand the body carries 6 (v5.4 § 4.1).
+    expect(count?.SCAFFOLD_WRITER_STAGE).toBe(8);
     expect(count?.DEFAULT_WRITER_STAGE).toBe(6);
   });
   test("the rules_version of an answer never goes back: the input refuses it, the body keeps the CLI's own stage", async () => {
