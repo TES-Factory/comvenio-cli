@@ -124,12 +124,15 @@ export class CliConnectorClient {
   readonly #accessToken: string;
   readonly #fetch: typeof fetch;
   readonly #sleep: (ms: number) => Promise<void>;
+  readonly #redirect: "error" | "follow";
 
   constructor(input: {
     endpoint: string;
     access_token: string;
     fetch?: typeof fetch;
     sleep?: (ms: number) => Promise<void>;
+    /** Refuse any redirect, so the bearer token and the body reach no second address. */
+    reject_redirects?: boolean;
   }) {
     const endpoint = new URL(input.endpoint);
     if (
@@ -151,6 +154,7 @@ export class CliConnectorClient {
     this.#accessToken = input.access_token;
     this.#fetch = input.fetch ?? globalThis.fetch.bind(globalThis);
     this.#sleep = input.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+    this.#redirect = input.reject_redirects ? "error" : "follow";
   }
 
   // AUTH_TEMPORARILY_UNAVAILABLE is raised while the server builds the access
@@ -175,6 +179,7 @@ export class CliConnectorClient {
     try {
       response = await this.#fetch(this.#endpoint, {
       method: "POST",
+      redirect: this.#redirect,
       headers: {
         Accept: "application/json, text/event-stream",
         Authorization: `Bearer ${this.#accessToken}`,

@@ -392,11 +392,13 @@ export async function loadState(): Promise<ComvenioCliState> {
 
 /**
  * Only the stored browser sign-in, never a machine grant from the environment. The persona
- * commands check the stored targets first (persona/targets.ts) and then load it with this, so a
- * token refresh can only go to the issuer they checked (dev-personas-kennwort v1 § 2.2).
+ * commands read and check the stored targets first (persona/targets.ts) and hand exactly that
+ * snapshot in here, so a token refresh can only go to the issuer they checked — a sign-in or
+ * profile changed in between is not read again (dev-personas-kennwort v1 § 2.2).
  */
-export async function loadStoredOAuthState(): Promise<ComvenioCliState> {
-  const state = parseStoredState();
+export async function loadStoredOAuthState(
+  state: StoredComvenioCliState = parseStoredState(),
+): Promise<ComvenioCliState> {
   const credentials = await resolveOAuthCredentials(state);
   return {
     schemaVersion: 3,

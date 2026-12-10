@@ -9,6 +9,8 @@ export type PersonaSession = {
   pid: number;
   persona: string;
   cdp_port: number;
+  /** The id of this browser instance in its CDP address; a later browser on the port has another. */
+  browser_id: string;
   app_url: string;
   started_at: string;
 };

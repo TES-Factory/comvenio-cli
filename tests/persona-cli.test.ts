@@ -2,12 +2,14 @@
 // Offline: the connector and the DEV issuer are answered by a recording fetch; the key store is
 // in memory. Synthetic identifiers and values only.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import type { ComvenioCliState, StoredComvenioCliState } from "../src/auth.ts";
-import { checkApp, cleanEnvironment, dotenvValues, loopbackTarget } from "../src/persona/app.ts";
+import { checkApp, cleanEnvironment, DEFAULT_PROXY_TARGET, dotenvValues, loopbackTarget } from "../src/persona/app.ts";
+import { fetchMachineAccessToken, type OAuthRuntime } from "../src/oauth/client.ts";
 import { isPersonaError } from "../src/persona/errors.ts";
 import {
   adminConnection,
@@ -22,11 +24,12 @@ import {
 } from "../src/persona/flows.ts";
 import { memoryBackend, memoryIndex, PersonaKeyStore, type PersonaRecord } from "../src/persona/keystore.ts";
 import { grantSecretHash, newGrantSecret, PASSWORD_HASH_FORM } from "../src/persona/secrets.ts";
-import { memorySessions } from "../src/persona/sessions.ts";
+import { memorySessions, type PersonaSession } from "../src/persona/sessions.ts";
 import { PERSONA_TARGETS, personaRuntime } from "../src/persona/targets.ts";
-import { personaBrowserArgs, startWebLogin, type WebLoginDeps } from "../src/persona/weblogin.ts";
+import { freeLoopbackPort, personaBrowserArgs, startWebLogin, webLogout, type Child, type WebLoginDeps } from "../src/persona/weblogin.ts";
 
 const CLUB = "57eb2f95-0000-4000-8000-000000000001";
+const PERSONA_ID = "33333333-3333-4333-8333-333333333333";
 const FOUNDED = "22222222-2222-4222-8222-222222222222";
 const PERSONA = "33333333-3333-4333-8333-333333333333";
 const OTHER = "55555555-5555-4555-8555-555555555555";
@@ -34,7 +37,8 @@ const CLIENT_ID = `cvg_client_${"a".repeat(24)}`;
 const SYNTH_SECRET = `cvgs_${"Q".repeat(43)}`;
 const SYNTH_PASSWORD = "synthetic-password-0123456789-ABCDEFGHIJ";
 
-type Captured = { url: string; body: string; authorization: string | null };
+type Captured = { url: string; body: string; authorization: string | null; redirect: string };
+const REVOKED_SECRET = `cvgs_${"R".repeat(43)}`;
 
 function jwt(sub: string): string {
   const part = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -87,9 +91,10 @@ describe("persona commands", () => {
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
       const request = input instanceof Request ? new Request(input, init) : new Request(String(input), init);
       const body = await request.text();
-      captured.push({ url: request.url, body, authorization: request.headers.get("authorization") });
+      captured.push({ url: request.url, body, authorization: request.headers.get("authorization"), redirect: request.redirect });
       if (request.url === `${PERSONA_TARGETS.auth}/oauth/token`) {
         const form = new URLSearchParams(body);
+        if (form.get("client_secret") === REVOKED_SECRET) return Response.json({ error: "invalid_client" }, { status: 401 });
         const sub = form.get("client_secret") === SYNTH_SECRET ? PERSONA : OTHER;
         return Response.json({ access_token: jwt(sub), token_type: "Bearer", expires_in: 900, scope: "club.read club.write" });
       }
@@ -112,7 +117,7 @@ describe("persona commands", () => {
     return {
       env: {},
       keystore,
-      admin: () => adminConnection({}, devStored, async () => devState()),
+      admin: () => adminConnection({}, devStored, async (stored) => ({ ...devState(), oauth: stored.connector })),
       persona: (stored) => personaConnection(stored, {}),
       // Deterministic synthetic randomness: grant secret and password are known to the test.
       random: (size) => Buffer.alloc(size, 0x41 + (counter++ % 20)),
@@ -170,6 +175,46 @@ describe("persona commands", () => {
       expect(connection.sub).toBe(PERSONA);
       expect(captured.map((entry) => entry.url)).toEqual(["https://apidev.comvenio.app/auth/oauth/token"]);
       expect(new URLSearchParams(captured[0]!.body).get("resource")).toBe(PERSONA_TARGETS.connector);
+    });
+
+    test("a machine grant in the environment: the admin steps refuse and never read the human sign-in", async () => {
+      for (const env of [{ COMVENIO_CLIENT_ID: CLIENT_ID, COMVENIO_CLIENT_SECRET: SYNTH_SECRET }, { COMVENIO_CLIENT_ID: CLIENT_ID }, { COMVENIO_CLIENT_SECRET: SYNTH_SECRET }]) {
+        let read = 0;
+        let loaded = 0;
+        const error = await adminConnection(env, () => { read += 1; return devStored(); }, async () => { loaded += 1; return devState(); }).catch((caught: unknown) => caught);
+        expect(isPersonaError(error, "PERSONA_MACHINE_GRANT_SET")).toBe(true);
+        expect([read, loaded]).toEqual([0, 0]);
+      }
+      expect(captured).toEqual([]);
+    });
+
+    test("the sign-in is read once and exactly the checked snapshot is loaded; COMVENIO_EXPECT_CLUB binds the club", async () => {
+      let reads = 0;
+      const snapshot = devStored();
+      const handed: StoredComvenioCliState[] = [];
+      const connection = await adminConnection({}, () => { reads += 1; return snapshot; }, async (stored) => { handed.push(stored); return devState(); });
+      expect(reads).toBe(1);
+      expect(handed).toEqual([snapshot]);
+      expect(handed[0]).toBe(snapshot);
+      expect(connection.clubId).toBe(CLUB);
+      let loaded = false;
+      const other = await adminConnection({ COMVENIO_EXPECT_CLUB: OTHER }, devStored, async () => { loaded = true; return devState(); }).catch((caught: unknown) => caught);
+      expect(isPersonaError(other, "PERSONA_CLUB_NOT_EXPECTED")).toBe(true);
+      expect(loaded).toBe(false);
+      expect((await adminConnection({ COMVENIO_EXPECT_CLUB: CLUB }, devStored, async () => devState())).clubId).toBe(CLUB);
+      // A loaded state of another club than the checked one is refused as well.
+      const moved = await adminConnection({}, devStored, async () => ({ ...devState(), clubId: OTHER })).catch((caught: unknown) => caught);
+      expect(isPersonaError(moved, "PERSONA_TARGET_NOT_DEV")).toBe(true);
+    });
+
+    test("every request with a secret or token refuses redirects", async () => {
+      await keystore.save(PERSONA, record());
+      handler = () => Response.json(structured("cai.persona.05.password", { user_id: PERSONA, password_set_at: "2026-12-10T10:00:00+00:00" }));
+      await setPersonaPassword({ persona: PERSONA }, deps());
+      handler = () => Response.json(structured("cai.persona.02.list", []));
+      await (await deps().admin()).client.callAction({ action_id: "cai.persona.02.list", input: {} });
+      expect(captured.length).toBe(3);
+      expect(captured.map((entry) => entry.redirect)).toEqual(["error", "error", "error"]);
     });
 
     test("tokenSubject reads the subject, or nothing", () => {
@@ -305,6 +350,34 @@ describe("persona commands", () => {
     });
   });
 
+  describe("password lock across attempts (§ 3.3)", () => {
+    test("unknown, then refused: the first pending stays the lock and web-login keeps refusing", async () => {
+      await keystore.save(PERSONA, record({ password_current: SYNTH_PASSWORD }));
+      handler = () => new Response("not json", { status: 502, headers: { "x-raw": "1" } });
+      await setPersonaPassword({ persona: PERSONA }, deps()).catch(() => undefined);
+      const first = (await keystore.require(PERSONA)).password_pending;
+      expect(first).not.toBeNull();
+      handler = () => Response.json(failure("PERMISSION_DENIED"));
+      const error = await setPersonaPassword({ persona: PERSONA }, deps()).catch((caught: unknown) => caught);
+      expect(isPersonaError(error, "PERSONA_PASSWORD_PENDING")).toBe(true);
+      expect(await keystore.require(PERSONA)).toMatchObject({ password_current: SYNTH_PASSWORD, password_pending: first });
+      // A confirmed change finally releases it.
+      handler = () => Response.json(structured("cai.persona.05.password", { user_id: PERSONA, password_set_at: "2026-12-10T10:00:00+00:00" }));
+      await setPersonaPassword({ persona: PERSONA }, deps({ random: (size) => Buffer.alloc(size, 0x5a) }));
+      const after = await keystore.require(PERSONA);
+      expect(after.password_pending).toBeNull();
+      expect(after.password_current).not.toBe(SYNTH_PASSWORD);
+      expect(after.password_current).not.toBe(first);
+    });
+
+    test("a sign-in without a clear answer is not a refusal", async () => {
+      await keystore.save(PERSONA, record());
+      globalThis.fetch = (async () => { throw new TypeError("network down"); }) as unknown as typeof fetch;
+      const error = await setPersonaPassword({ persona: PERSONA }, deps()).catch((caught: unknown) => caught);
+      expect(isPersonaError(error, "PERSONA_GRANT_UNREACHABLE")).toBe(true);
+    });
+  });
+
   describe("delete and forget (§ 6.4)", () => {
     test("without --yes nothing is sent", async () => {
       await keystore.save(PERSONA, record());
@@ -349,19 +422,33 @@ describe("persona commands", () => {
       expect(inputs).toEqual([{ user_id: PERSONA, founded_club_id: FOUNDED }]);
     });
 
-    test("forget removes entries without a persona and keeps the unverifiable ones", async () => {
+    test("forget removes an entry only when it is not listed and its grant is refused", async () => {
       const gone = "66666666-6666-4666-8666-666666666666";
-      const elsewhere = "77777777-7777-4777-8777-777777777777";
+      const revokedElsewhere = "77777777-7777-4777-8777-777777777777";
+      const unlistedAlive = "88888888-8888-4888-8888-888888888888";
       await keystore.save(PERSONA, record());
-      await keystore.save(gone, record());
-      await keystore.save(elsewhere, record({ club_id: FOUNDED }));
+      await keystore.save(gone, record({ client_secret: REVOKED_SECRET }));
+      // A club the admin cannot list: stays even with a refused grant.
+      await keystore.save(revokedElsewhere, record({ club_id: FOUNDED, client_secret: REVOKED_SECRET }));
+      // Not listed (another origin club, a list without it) but the grant still works: stays.
+      await keystore.save(unlistedAlive, record());
       handler = (_tool, args) => ((args.input as Record<string, unknown>).founded_club_id
         ? Response.json(failure("PERMISSION_DENIED"))
         : Response.json(structured("cai.persona.02.list", [{ user_id: PERSONA, name: "Gast", email: "x" }])));
       const result = await forgetPersonas(deps());
-      expect(result).toEqual({ removed: [gone], kept: [PERSONA], unverified: [elsewhere], pending_removed: 0 });
+      expect(result).toEqual({ removed: [gone], kept: [PERSONA], unverified: [revokedElsewhere, unlistedAlive], pending_removed: 0 });
       expect(await keystore.load(gone)).toBeNull();
-      expect(await keystore.load(elsewhere)).not.toBeNull();
+      expect(await keystore.load(revokedElsewhere)).not.toBeNull();
+      expect(await keystore.load(unlistedAlive)).not.toBeNull();
+    });
+
+    test("forget keeps an unlisted entry when the issuer gives no clear answer", async () => {
+      const unclear = "66666666-6666-4666-8666-666666666666";
+      await keystore.save(unclear, record({ client_secret: REVOKED_SECRET }));
+      handler = () => Response.json(structured("cai.persona.02.list", []));
+      const result = await forgetPersonas(deps({ persona: async () => { throw new Error("network down"); } }));
+      expect(result.unverified).toEqual([unclear]);
+      expect(await keystore.load(unclear)).not.toBeNull();
     });
   });
 
@@ -370,6 +457,22 @@ describe("persona commands", () => {
     expect(secret).toMatch(/^cvgs_[A-Za-z0-9_-]{43}$/u);
     expect(grantSecretHash("abc")).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
   });
+});
+
+test("a 307 from the issuer does not carry the grant secret on; the control run without the refusal does", async () => {
+  const second: string[] = [];
+  const receiver = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) { second.push(await request.text()); return Response.json({}); } });
+  const issuer = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response(null, { status: 307, headers: { location: `http://127.0.0.1:${receiver.port}/oauth/token` } }) });
+  const runtime = { issuer: `http://127.0.0.1:${issuer.port}`, resource: PERSONA_TARGETS.connector } as OAuthRuntime;
+  try {
+    await expect(fetchMachineAccessToken(runtime, { clientId: CLIENT_ID, clientSecret: SYNTH_SECRET }, { rejectRedirects: true })).rejects.toThrow();
+    expect(second).toEqual([]);
+    await fetchMachineAccessToken(runtime, { clientId: CLIENT_ID, clientSecret: SYNTH_SECRET }).catch(() => undefined);
+    expect(second.some((body) => body.includes(SYNTH_SECRET))).toBe(true);
+  } finally {
+    issuer.stop(true);
+    receiver.stop(true);
+  }
 });
 
 describe("web app check (§ 4.3)", () => {
@@ -403,6 +506,50 @@ describe("web app check (§ 4.3)", () => {
     expect(dotenvValues("export UTILS_SERVICE_URL='http://x' # note\nUTILS_SERVICE_URL=b", "UTILS_SERVICE_URL")).toEqual(["http://x", "b"]);
   });
 
+  test("the colon form and multi-line values of dotenv are read like Vite reads them", () => {
+    for (const text of [
+      "UTILS_SERVICE_URL: https://utils.example.test\n",
+      "export UTILS_SERVICE_URL: \"https://utils.example.test\"\n",
+      "UTILS_SERVICE_URL=\"http://127.0.0.1:8015\nhttps://utils.example.test\"\n",
+      "  UTILS_SERVICE_URL   =   https://utils.example.test   # note\r\n",
+    ]) {
+      writeFileSync(join(dir, ".env"), text);
+      expect(() => checkApp(dir)).toThrow("PERSONA_APP_NOT_DEV");
+    }
+    expect(dotenvValues("UTILS_SERVICE_URL: http://127.0.0.1:9000\n", "UTILS_SERVICE_URL")).toEqual(["http://127.0.0.1:9000"]);
+  });
+
+  test("the checked target is what Vite gets: later file and later line win, empty means the default", () => {
+    writeFileSync(join(dir, ".env"), "UTILS_SERVICE_URL=http://127.0.0.1:9001\n");
+    writeFileSync(join(dir, ".env.development"), "UTILS_SERVICE_URL=http://localhost:9002\nUTILS_SERVICE_URL=http://127.0.0.1:9003\n");
+    expect(checkApp(dir).proxy_target).toBe("http://127.0.0.1:9003");
+    writeFileSync(join(dir, ".env.development.local"), "UTILS_SERVICE_URL=\n");
+    expect(checkApp(dir).proxy_target).toBe(DEFAULT_PROXY_TARGET);
+  });
+
+  test("Vite is started with exactly the checked proxy target in its environment", async () => {
+    writeFileSync(join(dir, ".env.local"), "UTILS_SERVICE_URL: http://127.0.0.1:9005\n");
+    const backend = memoryBackend(new Map());
+    const keystore = new PersonaKeyStore(() => backend, memoryIndex());
+    await keystore.save(PERSONA_ID, {
+      client_id: `cvg_client_${"a".repeat(24)}`, client_secret: `cvgs_${"Q".repeat(43)}`, email: "p@personas.comvenio.internal",
+      club_id: "57eb2f95-0000-4000-8000-000000000001", password_current: "synthetic-password-value", password_pending: null,
+    });
+    const spawned: Array<{ cmd: string[]; env: Record<string, string> }> = [];
+    const error = await startWebLogin({ persona: PERSONA_ID, app: dir, session: "s1", headed: false }, {
+      env: { PATH: "p", UTILS_SERVICE_URL: "https://utils.example.test" }, keystore, sessions: memorySessions(), node: "node", driver: join(dir, "package.json"),
+      spawn: (cmd, options) => {
+        spawned.push({ cmd, env: options.env });
+        return { pid: 1, exited: Promise.resolve(1), kill() {} } as Child;
+      },
+      freePort: async () => 1, browserArgs: personaBrowserArgs, form_timeout_ms: 1, login_timeout_ms: 1, vite_timeout_ms: 1,
+    }).catch((caught: unknown) => caught);
+    expect(isPersonaError(error, "PERSONA_APP_START_FAILED")).toBe(true);
+    expect(spawned).toHaveLength(1);
+    expect(spawned[0]!.env).toEqual({ PATH: "p", UTILS_SERVICE_URL: "http://127.0.0.1:9005" });
+    expect(JSON.stringify(spawned)).not.toContain("synthetic-password-value");
+  });
+
   test("not a work tree with Vite: refused", () => {
     rmSync(join(dir, "node_modules"), { recursive: true });
     expect(() => checkApp(dir)).toThrow("PERSONA_APP_INVALID");
@@ -422,5 +569,100 @@ describe("web app check (§ 4.3)", () => {
       "--no-proxy-server",
       "--remote-debugging-port=9333",
     ]);
+  });
+});
+
+// The real loader: Vite's own loadEnv from the web-page of this workspace, where present. It
+// proves both points the check relies on: the colon form is read, and the value in the
+// environment beats every .env file.
+const WEB_PAGE_VITE = [
+  process.env.COMVENIO_WORKSPACE && join(process.env.COMVENIO_WORKSPACE, "Frontend", "web-page", "node_modules", "vite", "dist", "node", "index.js"),
+  join(import.meta.dir, "..", "..", "..", "..", "Sourcecode", "Frontend", "web-page", "node_modules", "vite", "dist", "node", "index.js"),
+].find((path): path is string => Boolean(path) && existsSync(path as string));
+if (!WEB_PAGE_VITE) console.warn("persona-cli: Vite der web-page nicht gefunden — Gegenprobe mit loadEnv ÜBERSPRUNGEN.");
+
+describe.skipIf(!WEB_PAGE_VITE)("Vite loadEnv of the web-page (§ 4.3)", () => {
+  test("reads the colon form and prefers the environment to the files", async () => {
+    const { loadEnv } = await import(pathToFileURL(WEB_PAGE_VITE!).href) as { loadEnv(mode: string, dir: string, prefixes: string): Record<string, string> };
+    const dir = mkdtempSync(join(tmpdir(), "persona-vite-"));
+    const before = process.env.UTILS_SERVICE_URL;
+    try {
+      writeFileSync(join(dir, ".env.development"), "UTILS_SERVICE_URL: https://utils.example.test\n");
+      delete process.env.UTILS_SERVICE_URL;
+      expect(loadEnv("development", dir, "").UTILS_SERVICE_URL).toBe("https://utils.example.test");
+      expect(dotenvValues("UTILS_SERVICE_URL: https://utils.example.test\n", "UTILS_SERVICE_URL")).toEqual(["https://utils.example.test"]);
+      process.env.UTILS_SERVICE_URL = "http://127.0.0.1:9007";
+      expect(loadEnv("development", dir, "").UTILS_SERVICE_URL).toBe("http://127.0.0.1:9007");
+    } finally {
+      if (before === undefined) delete process.env.UTILS_SERVICE_URL;
+      else process.env.UTILS_SERVICE_URL = before;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("web-logout closes only its own browser and keeps an unconfirmed end (§ 4.5)", () => {
+  const BROWSER_ID = "11111111-2222-4333-8444-555555555555";
+  let living: ReturnType<typeof Bun.spawn> | null = null;
+
+  afterEach(() => {
+    living?.kill();
+    living = null;
+  });
+
+  async function deadPid(): Promise<number> {
+    const child = Bun.spawn([process.execPath, "-e", "0"]);
+    await child.exited;
+    return child.pid;
+  }
+
+  function livePid(): number {
+    living = Bun.spawn([process.execPath, "-e", "setTimeout(() => {}, 60000)"]);
+    return living.pid;
+  }
+
+  function session(pid: number, port: number): PersonaSession {
+    return { pid, persona: PERSONA_ID, cdp_port: port, browser_id: BROWSER_ID, app_url: "http://127.0.0.1:1", started_at: "2026-12-10T10:00:00Z" };
+  }
+
+  test("nothing behind the port and the web-login process gone: the entry goes", async () => {
+    const sessions = memorySessions();
+    sessions.put("s", session(await deadPid(), await freeLoopbackPort()));
+    expect(await webLogout({ session: "s" }, sessions)).toEqual({ session: "s", closed: false });
+    expect(sessions.read().s).toBeUndefined();
+  });
+
+  test("nothing behind the port but the web-login process still runs: unconfirmed, the entry stays", async () => {
+    const sessions = memorySessions();
+    sessions.put("s", session(livePid(), await freeLoopbackPort()));
+    const error = await webLogout({ session: "s" }, sessions).catch((caught: unknown) => caught);
+    expect(isPersonaError(error, "PERSONA_SESSION_UNCONFIRMED")).toBe(true);
+    expect(sessions.read().s).toBeDefined();
+  });
+
+  test("another browser on the reused port is not closed", async () => {
+    let upgrades = 0;
+    const other = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request, server) {
+        if (server.upgrade(request)) { upgrades += 1; return undefined; }
+        return Response.json({ webSocketDebuggerUrl: `ws://127.0.0.1:${server.port}/devtools/browser/99999999-8888-4777-8666-555555555555` });
+      },
+      websocket: { message() {} },
+    });
+    try {
+      const sessions = memorySessions();
+      sessions.put("s", session(livePid(), other.port));
+      const error = await webLogout({ session: "s" }, sessions).catch((caught: unknown) => caught);
+      expect(isPersonaError(error, "PERSONA_SESSION_UNCONFIRMED")).toBe(true);
+      expect(sessions.read().s).toBeDefined();
+      sessions.put("t", session(await deadPid(), other.port));
+      expect(await webLogout({ session: "t" }, sessions)).toEqual({ session: "t", closed: false });
+      expect(sessions.read().t).toBeUndefined();
+      expect(upgrades).toBe(0);
+    } finally {
+      other.stop(true);
+    }
   });
 });

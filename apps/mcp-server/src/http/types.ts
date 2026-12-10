@@ -206,4 +206,10 @@ export interface McpRuntimeOptions {
   telemetry: TelemetrySink;
   now?: () => Date;
   request_id?: () => UUID;
+  /**
+   * COMVENIO_API_BASE_URL and AUTH_SERVICE_BASE_URL. On DEV a call of a DEV-only tool is refused
+   * before any credential leaves when they are not the fixed DEV upstreams (dev-personas-kennwort
+   * v1 § 2.3); without them it is always refused.
+   */
+  upstreams?: { api_base_url?: string | undefined; auth_base_url?: string | undefined };
 }

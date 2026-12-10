@@ -31,6 +31,11 @@ export const PERSONA_ERRORS = {
   PERSONA_LOGIN_FAILED: ["UPSTREAM_UNAVAILABLE", "Die Anmeldung ist fehlgeschlagen."],
   PERSONA_SESSION_ACTIVE: ["USAGE_ERROR", "Unter diesem Namen läuft schon eine Sitzung."],
   PERSONA_SESSION_UNKNOWN: ["USAGE_ERROR", "Unter diesem Namen läuft keine Sitzung."],
+  PERSONA_SESSION_UNCONFIRMED: ["OUTCOME_UNKNOWN", "Das Ende der Browsersitzung ist nicht bestätigt; der Eintrag bleibt für einen erneuten Versuch."],
+  PERSONA_MACHINE_GRANT_SET: ["USAGE_ERROR", "COMVENIO_CLIENT_ID oder COMVENIO_CLIENT_SECRET ist gesetzt; die Admin-Schritte laufen nur mit der gespeicherten Anmeldung eines Menschen. Es wurde nichts gesendet."],
+  PERSONA_CLUB_NOT_EXPECTED: ["CONFIG_INVALID", "Die Anmeldung gehört nicht zum erwarteten Verein (COMVENIO_EXPECT_CLUB); es wurde nichts gesendet."],
+  PERSONA_GRANT_UNREACHABLE: ["UPSTREAM_UNAVAILABLE", "Die Anmeldung mit dem Grant der Persona hat keine eindeutige Antwort bekommen."],
+  PERSONA_LOGIN_TARGET_NOT_DEV: ["CONFIG_INVALID", "Die Web-App wollte das Kennwort nicht an die Anmeldung der Entwicklungsumgebung schicken; der Versand wurde gesperrt."],
 } as const satisfies Record<string, readonly [PublicErrorCode, string]>;
 
 export type PersonaErrorCode = keyof typeof PERSONA_ERRORS;

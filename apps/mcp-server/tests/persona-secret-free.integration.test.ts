@@ -1,13 +1,16 @@
 // Contract dev-personas-kennwort v1 § 6.2, § 2.3, § 2.5 and § 12 (comvenio-cli): through the real
 // HTTP server of the connector. 04 with preview, confirmation and repeat, 01 with call and repeat:
 // no answer and no stored record carries a secret. With swapped upstreams no request body and no
-// credentials reach any target. Synthetic identifiers and values only.
+// credentials reach any target: the bearer token is introspected by the real HTTP port against
+// the configured AUTH_SERVICE_BASE_URL and the rights are loaded from COMVENIO_API_BASE_URL, so a
+// check after either would let the token and the internal key out. Synthetic values only.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 import type { JsonValue } from "@comvenio/connector-contracts";
 import type { CapabilitySnapshot } from "../../../packages/auth/src/index.ts";
 import {
   ExactProviderHintResolver,
+  HttpIntrospectionPort,
   McpHttpServer,
   NullTelemetrySink,
   type AuthenticatedConnectorPrincipal,
@@ -25,6 +28,8 @@ const SECRET = `cvgs_${"Z".repeat(43)}`;
 const HASH = "d".repeat(64);
 const DEV_API = "https://apidev.comvenio.app";
 const DEV_AUTH = "https://apidev.comvenio.app/auth";
+const BEARER = "cli-token-synthetic-0123456789";
+const INTERNAL_KEY = "internal-key-synthetic-0123456789";
 
 type Captured = { url: string; method: string; body: string; authorization: string | null };
 
@@ -61,8 +66,6 @@ const created = (founded: boolean): Record<string, JsonValue> => ({
   user_id: personaId, name: "Gast Testperson", email: "persona-gast-1@personas.comvenio.internal",
   grant_id: "44444444-4444-4444-8444-444444444444", expires_at: "2027-01-06T10:00:00+00:00",
   club_id: founded ? foundedId : clubId, member_id: null, client_id: `cvg_client_${"a".repeat(24)}`,
-  // An auth-service before § 6.2 still sends a secret; it must not get through.
-  client_secret: SECRET,
   ...(founded ? { founded_club_id: foundedId, founded_club: { id: foundedId, name: "FEST-SIM Gastverein 1", slug: "test-gast-1" } } : {}),
 });
 
@@ -83,7 +86,9 @@ function recordingStore(inner: InMemoryDomainStateStore, log: string[]): DomainS
 describe("persona actions through the connector (dev-personas-kennwort v1)", () => {
   const captured: Captured[] = [];
   const stored: string[] = [];
-  const upstreams = { api: DEV_API, auth: DEV_AUTH };
+  const upstreams: { api_base_url: string; auth_base_url: string | undefined } = { api_base_url: DEV_API, auth_base_url: DEV_AUTH };
+  // An auth-service before § 6.2 still answers with a secret of its own.
+  let legacyAnswer = false;
   let subject = adminId;
   let server: McpHttpServer;
   let baseUrl: string;
@@ -99,15 +104,26 @@ describe("persona actions through the connector (dev-personas-kennwort v1)", () 
       if (url.hostname === "127.0.0.1") return originalFetch(input, init);
       const body = await request.text();
       captured.push({ url: request.url, method: request.method, body, authorization: request.headers.get("authorization") });
+      if (url.pathname === "/auth/oauth/introspect") return Response.json({ active: true, client_kind: "machine" });
+      if (url.pathname === "/rights") return Response.json({});
       if (url.pathname === "/auth/dev/personas" && request.method === "POST") {
         const founded = body.includes("own_club");
-        return Response.json(created(founded), { status: 201 });
+        return Response.json({ ...created(founded), ...(legacyAnswer ? { client_secret: SECRET } : {}) }, { status: 201 });
       }
       if (url.pathname === `/auth/dev/personas/${personaId}/password` && request.method === "POST") {
         return Response.json({ user_id: personaId, password_set_at: "2026-12-10T10:00:00+00:00" });
       }
       return Response.json({ detail: "unexpected" }, { status: 404 });
     }) as typeof fetch;
+    // The real introspection port against the configured AUTH_SERVICE_BASE_URL: it sends the
+    // bearer token and the internal key. The principal itself is synthetic.
+    const authenticator = {
+      async authenticate(input: { raw_token: string; request_id: string }) {
+        await new HttpIntrospectionPort({ auth_base_url: upstreams.auth_base_url ?? "https://unset.invalid", internal_api_key: INTERNAL_KEY })
+          .introspect({ raw_token: input.raw_token, request_id: input.request_id, audience: "https://mcpdev.comvenio.app/cli", force_fresh: true });
+        return principal(subject);
+      },
+    };
     store = new InMemoryDomainStateStore();
     const recording = recordingStore(store, stored);
     const options: McpRuntimeOptions = {
@@ -116,17 +132,24 @@ describe("persona actions through the connector (dev-personas-kennwort v1)", () 
       edge_shared_secret: null,
       allowed_hosts: ["127.0.0.1"],
       allowed_origins: [],
-      authenticator: { async authenticate() { return principal(subject); } },
-      cli_authenticator: { async authenticate() { return principal(subject); } },
+      upstreams,
+      authenticator,
+      cli_authenticator: authenticator,
       cli_resource: "https://mcpdev.comvenio.app/cli",
       provider_resolver: new ExactProviderHintResolver(),
-      capability_resolver: { async resolve() { return capability(subject); } },
+      capability_resolver: {
+        async resolve(input) {
+          // As the HTTP resolver: the backend actor token goes to COMVENIO_API_BASE_URL.
+          await fetch(`${upstreams.api_base_url}/rights`, { headers: { authorization: `Bearer ${input.backend_actor_token}` } });
+          return capability(subject);
+        },
+      },
       access_policy: createRuntimeAccessPolicy("development", "full_connector_v1"),
       server_factory: (requestContext) => createRuntimeServer({
         domain_state_store: recording,
         environment: "development",
-        api_base_url: upstreams.api,
-        auth_base_url: upstreams.auth,
+        api_base_url: upstreams.api_base_url,
+        auth_base_url: upstreams.auth_base_url,
         public_origin: "https://mcpdev.comvenio.app",
         context: requestContext,
         club_agent_capabilities: [],
@@ -154,14 +177,18 @@ describe("persona actions through the connector (dev-personas-kennwort v1)", () 
 
   type ToolAnswer = { result: { isError?: boolean; structuredContent: Record<string, JsonValue>; _meta?: Record<string, JsonValue> } };
 
-  async function callTool(name: string, arguments_: Record<string, JsonValue>): Promise<{ answer: ToolAnswer; raw: string }> {
+  async function post(name: string, arguments_: Record<string, JsonValue>): Promise<{ status: number; raw: string }> {
     const response = await originalFetch(`${baseUrl}/cli`, {
       method: "POST",
-      headers: { Accept: "application/json, text/event-stream", "Content-Type": "application/json", "MCP-Protocol-Version": "2025-06-18", Authorization: "Bearer cli-token" },
+      headers: { Accept: "application/json, text/event-stream", "Content-Type": "application/json", "MCP-Protocol-Version": "2025-06-18", Authorization: `Bearer ${BEARER}` },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: arguments_ } }),
     });
-    expect(response.status).toBe(200);
-    const raw = await response.text();
+    return { status: response.status, raw: await response.text() };
+  }
+
+  async function callTool(name: string, arguments_: Record<string, JsonValue>): Promise<{ answer: ToolAnswer; raw: string }> {
+    const { status, raw } = await post(name, arguments_);
+    expect(status).toBe(200);
     return { answer: JSON.parse(raw) as ToolAnswer, raw };
   }
 
@@ -234,7 +261,33 @@ describe("persona actions through the connector (dev-personas-kennwort v1)", () 
     expect(other.answer.result.isError).toBe(true);
   });
 
-  // § 2.5: the connector bases swapped one at a time. Nothing arrives anywhere.
+  test("the positive runs did send the token only to the DEV auth base and the actor token only to the DEV API", () => {
+    const withToken = captured.filter((entry) => entry.body.includes(BEARER) || entry.authorization?.includes("backend-actor-token"));
+    expect(withToken.length).toBeGreaterThan(0);
+    for (const entry of withToken) expect([`${DEV_AUTH}/oauth/introspect`, `${DEV_API}/rights`, `${DEV_API}/auth/dev/personas`, `${DEV_API}/auth/dev/personas/${personaId}/password`]).toContain(entry.url);
+  });
+
+  test("an answer with a secret of the service is no success: unknown outcome, secret dropped, no second write", async () => {
+    subject = adminId;
+    legacyAnswer = true;
+    try {
+      const before = posts();
+      const key = "c5555555-5555-4555-8555-555555555555";
+      const call = () => callTool(domainToolName("cai.persona.01.create"), { input: { first_name: "Gast", client_secret_hash: HASH }, idempotency_key: key });
+      const one = await call();
+      expect(one.answer.result.isError).toBe(true);
+      expect(one.answer.result.structuredContent.code).toBe("OUTCOME_UNKNOWN");
+      const two = await call();
+      expect(two.answer.result.isError).toBe(true);
+      expect(posts()).toBe(before + 1);
+      for (const text of [one.raw, two.raw, ...stored]) expect(text).not.toContain(SECRET);
+    } finally {
+      legacyAnswer = false;
+    }
+  });
+
+  // § 2.5: the connector bases swapped one at a time. Nothing arrives anywhere: no body, no bearer
+  // token, no internal key, no actor token, before the call is refused.
   for (const [name, api, auth] of [
     ["COMVENIO_API_BASE_URL on PROD", "https://api.comvenio.app", DEV_AUTH],
     ["AUTH_SERVICE_BASE_URL on PROD", DEV_API, "https://api.comvenio.app/auth"],
@@ -242,31 +295,40 @@ describe("persona actions through the connector (dev-personas-kennwort v1)", () 
     ["no AUTH_SERVICE_BASE_URL", DEV_API, undefined],
   ] as const) {
     test(`swapped upstream (${name}): 01, 04 and 05 send no body and no credentials`, async () => {
-      upstreams.api = api;
-      upstreams.auth = auth as string;
+      upstreams.api_base_url = api;
+      upstreams.auth_base_url = auth;
       const before = captured.length;
       try {
         subject = adminId;
-        const one = await callTool(domainToolName("cai.persona.01.create"), {
-          input: { first_name: "Gast", client_secret_hash: HASH }, idempotency_key: crypto.randomUUID(),
-        });
-        const four = await callTool(domainToolName("cai.persona.04.found_club"), {
-          input: { first_name: "Gast", club_name: "FEST-SIM Gastverein 1", client_secret_hash: HASH }, idempotency_key: crypto.randomUUID(),
-        });
-        subject = personaId;
         const hash = await Bun.password.hash("synthetic-password-for-the-test", { algorithm: "bcrypt", cost: 12 });
-        const five = await callTool(domainToolName("cai.persona.05.password"), {
-          input: { user_id: personaId, password_hash: hash }, idempotency_key: crypto.randomUUID(),
-        });
-        for (const result of [one, four, five]) {
-          expect(result.answer.result.isError).toBe(true);
-          expect(result.answer.result.structuredContent.code).toBe("CONFIG_INVALID");
+        const calls = [
+          await post(domainToolName("cai.persona.01.create"), { input: { first_name: "Gast", client_secret_hash: HASH }, idempotency_key: crypto.randomUUID() }),
+          await post(domainToolName("cai.persona.04.found_club"), {
+            input: { first_name: "Gast", club_name: "FEST-SIM Gastverein 1", client_secret_hash: HASH }, idempotency_key: crypto.randomUUID(),
+          }),
+          await post(domainToolName("cai.persona.05.password"), { input: { user_id: personaId, password_hash: hash }, idempotency_key: crypto.randomUUID() }),
+          await post(domainToolName("cai.persona.02.list"), {}),
+        ];
+        for (const result of calls) {
+          expect(result.status).toBe(400);
+          expect((JSON.parse(result.raw) as { error: { data: { code: string } } }).error.data.code).toBe("CONFIG_INVALID");
         }
-        expect(captured.length).toBe(before);
+        expect(captured.slice(before)).toEqual([]);
       } finally {
-        upstreams.api = DEV_API;
-        upstreams.auth = DEV_AUTH;
+        upstreams.api_base_url = DEV_API;
+        upstreams.auth_base_url = DEV_AUTH;
       }
     });
   }
+
+  test("control: the same calls with a non-DEV-only tool do reach the configured auth base", async () => {
+    upstreams.auth_base_url = "https://api.comvenio.app/auth";
+    const before = captured.length;
+    try {
+      await post("cv_club_02_list", {});
+      expect(captured.slice(before).some((entry) => entry.url === "https://api.comvenio.app/auth/oauth/introspect" && entry.body.includes(BEARER))).toBe(true);
+    } finally {
+      upstreams.auth_base_url = DEV_AUTH;
+    }
+  });
 });

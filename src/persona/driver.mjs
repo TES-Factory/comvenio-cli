@@ -115,7 +115,55 @@ async function main() {
     return end(1, { event: "error", code: "LOGIN_FORM_MISSING" });
   }
 
-  let response;
+  // § 4.1: the password goes only to the DEV sign-in. Until the answer is in, every request of
+  // the page is paused in the browser (CDP Fetch domain, after Chromium's own resolver rules):
+  // one that carries the password anywhere else (body or address) fails before it leaves. The
+  // answer of the sign-in is paused as well, so its body is read before the page can move on.
+  const loginUrl = config.login_url;
+  const forms = [config.password, encodeURIComponent(config.password), JSON.stringify(config.password).slice(1, -1)];
+  let blockedSend;
+  const blocked = new Promise((resolve) => { blockedSend = resolve; });
+  let answerSend;
+  const answered = new Promise((resolve) => { answerSend = resolve; });
+  const cdp = await context.newCDPSession(page);
+  cdp.on("Fetch.requestPaused", async (event) => {
+    try {
+      const request = event.request;
+      if (event.responseStatusCode !== undefined || event.responseErrorReason !== undefined) {
+        if (request.method === "POST" && request.url === loginUrl) {
+          const status = event.responseStatusCode ?? 0;
+          let body = null;
+          if (status >= 200 && status < 300) {
+            try {
+              const read = await cdp.send("Fetch.getResponseBody", { requestId: event.requestId });
+              body = read.base64Encoded ? Buffer.from(read.body, "base64").toString("utf8") : read.body;
+            } catch {
+              body = null;
+            }
+          }
+          answerSend({ status, body });
+        }
+        await cdp.send("Fetch.continueRequest", { requestId: event.requestId });
+        return;
+      }
+      const data = request.postData
+        ?? (request.postDataEntries ?? []).map((entry) => Buffer.from(entry.bytes ?? "", "base64").toString("utf8")).join("");
+      const carries = forms.some((form) => request.url.includes(form) || data.includes(form));
+      if (carries && !(request.method === "POST" && request.url === loginUrl)) {
+        blockedSend("LOGIN_TARGET_NOT_DEV");
+        await cdp.send("Fetch.failRequest", { requestId: event.requestId, errorReason: "BlockedByClient" });
+        return;
+      }
+      await cdp.send("Fetch.continueRequest", { requestId: event.requestId });
+    } catch {
+      // The request is gone (page closed or navigated).
+    }
+  });
+  await cdp.send("Fetch.enable", {
+    patterns: [{ urlPattern: "*", requestStage: "Request" }, { urlPattern: loginUrl, requestStage: "Response" }],
+  });
+
+  let outcome;
   try {
     // § 4.4: the native value setter plus an input event, as a person typing would cause. Not
     // fill or type: those write the value into Playwright's call log.
@@ -132,20 +180,43 @@ async function main() {
     // „Angemeldet bleiben“ off (§ 4.4).
     const remember = page.locator(REMEMBER);
     if (await remember.count()) await remember.setChecked(false, { timeout: config.form_timeout_ms });
-    const answer = page.waitForResponse(
-      (candidate) => candidate.request().method() === "POST" && new URL(candidate.url()).pathname.endsWith("/auth/login"),
-      { timeout: config.login_timeout_ms },
-    );
     await page.evaluate((selector) => {
       document.querySelector(selector).closest("form").requestSubmit();
     }, EMAIL);
-    response = await answer;
+    outcome = await Promise.race([
+      answered,
+      blocked,
+      new Promise((resolve) => setTimeout(() => resolve(null), config.login_timeout_ms)),
+    ]);
   } catch {
-    return end(1, { event: "error", code: "LOGIN_FAILED" });
+    outcome = null;
   }
-  const status = response.status();
+  if (typeof outcome === "string") return end(1, { event: "error", code: outcome });
+  if (!outcome) return end(1, { event: "error", code: "LOGIN_FAILED" });
+  const status = outcome.status;
   if (status === 401 || status === 403 || status === 422) return end(1, { event: "error", code: "LOGIN_REJECTED" });
   if (status < 200 || status >= 300) return end(1, { event: "error", code: "LOGIN_FAILED" });
+  // Success only for a session of the expected persona: the access token of the answer names it.
+  // The token is read here in memory and never written out.
+  let subject = null;
+  try {
+    const token = JSON.parse(outcome.body).access_token;
+    subject = JSON.parse(Buffer.from(String(token).split(".")[1], "base64url").toString("utf8")).sub;
+  } catch {
+    subject = null;
+  }
+  outcome = null;
+  if (subject !== config.persona_id) return end(1, { event: "error", code: "LOGIN_FAILED" });
+  // A request that carried the password elsewhere while the answer came in still fails the run.
+  const late = await Promise.race([blocked, new Promise((resolve) => setTimeout(() => resolve(null), 0))]);
+  if (late) return end(1, { event: "error", code: late });
+  try {
+    await cdp.send("Fetch.disable");
+    await cdp.detach();
+  } catch {
+    // The page may already have moved on.
+  }
+  forms.length = 0;
   emit({ event: "logged_in" });
 }
 
