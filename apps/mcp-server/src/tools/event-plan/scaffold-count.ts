@@ -25,11 +25,13 @@
  */
 
 /**
- * The highest v4 stage whose forms this CLI knows; sent as rules_version by set and preview (§ 12).
- * Stage 3: assets, img/SVG image with data-datei and the slot event.speisekarte (§ 5, § 6 E8). A
- * service on stage 2 takes 3 as well (StrictInt 0 to 5) and refuses only forms newer than it.
+ * The highest stage whose forms this CLI knows; sent as rules_version by set and preview (v4 § 12).
+ * Stage 3: assets, img/SVG image with data-datei and the slot event.speisekarte (v4 § 5, § 6 E8).
+ * Stage 6 (event-seite-geruest v5.1 § 1): the template festtag and the slots event.hier,
+ * event.tischplan and event.karten_alle of v5. A writer of 6 knows the stages 1 to 5 as well. An
+ * event-service before v5.1 takes 0 to 5 only and refuses 6 with 422 (v5.1 § 4).
  */
-export const SCAFFOLD_WRITER_STAGE = 3;
+export const SCAFFOLD_WRITER_STAGE = 6;
 /** The stage from which the count rule of § 7 applies on the service. */
 export const COUNT_RULE_STAGE = 2;
 
