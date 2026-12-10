@@ -324,6 +324,19 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
       route(null, "POST", "message", "/channels/{channel_id}/messages"),
     ],
   }),
+  // Remove a club font family (contract homepage-geruest-modus v2.3 § 4.1): the preview reads the
+  // usage and its ETag, the confirmation sends the stored ETag as If-Match. The club-service
+  // refuses while a font role, an event page or a theme uses the family; the file stays.
+  "cai.club.40.font_remove": definition({
+    action_id: "cai.club.40.font_remove", domain: "club", source_action: "font-remove", scopes: [...CLUB_READ, ...ADMIN_WRITE],
+    permission: policy(["manage_club_settings"]), risk: "critical_write",
+    routes: [
+      route(null, "GET", "club", "/clubs/{club_id}/settings/fonts/{font_id}/usage", "preflight"),
+      route(null, "DELETE", "club", "/clubs/{club_id}/settings/fonts/{font_id}"),
+      route("route.023", "GET", "club", "/clubs/{club_id}/settings", "preflight"),
+      route(null, "GET", "event", "/events/{event_id}", "preflight"),
+    ],
+  }),
 
   "cai.member.01.list": definition({
     action_id: "cai.member.01.list", domain: "member", source_action: "list", scopes: MEMBER_BASIC,

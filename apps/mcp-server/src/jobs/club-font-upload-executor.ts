@@ -70,6 +70,38 @@ async function timed<T>(signal: AbortSignal | undefined, run: (signal: AbortSign
   }
 }
 
+const REPLACE_HINT = "Eine Veranstaltungsseite oder ein Design-Thema verwendet die bisherige Schrift dieser Familie; "
+  + "ein Upload ohne Schnitt gäbe ihr eine neue Kennung und die Seite verlöre ihre Schrift. "
+  + "Als Schnitt hochladen (weight und style), dann behält die Schrift ihre Kennung.";
+
+async function refuseReplacingUsedFamily(job: JobExecutionContext, context: RequestContext, settingsPath: string, family: string): Promise<void> {
+  const actor = await job.freshActor();
+  let ids: string[] = [];
+  try {
+    const settings = await actor.request<JsonValue>({ method: "GET", service: "club", path: settingsPath, context });
+    const design = settings !== null && typeof settings === "object" && !Array.isArray(settings) ? settings.design_settings : null;
+    const fonts = design !== null && typeof design === "object" && !Array.isArray(design) && Array.isArray(design?.fonts) ? design.fonts : [];
+    ids = fonts.flatMap((font) => (font !== null && typeof font === "object" && !Array.isArray(font)
+      && font.family === family && typeof font.id === "string" ? [font.id] : []));
+  } catch {
+    return; // Not readable now: the club-service decides on the write.
+  }
+  for (const fontId of ids) {
+    let usage: JsonValue;
+    try {
+      usage = await actor.request<JsonValue>({
+        method: "GET", service: "club", path: `${settingsPath}/fonts/${encodeURIComponent(fontId)}/usage`, context,
+      });
+    } catch {
+      continue; // Usage not available (older club-service, outage): the club-service decides.
+    }
+    const entry = usage !== null && typeof usage === "object" && !Array.isArray(usage) ? usage : {};
+    const pages = Array.isArray(entry.geruest) ? entry.geruest.length : 0;
+    const themes = Array.isArray(entry.themen) ? entry.themen.length : 0;
+    if (pages + themes > 0) throw failure(context, "CONFLICT", REPLACE_HINT);
+  }
+}
+
 /**
  * cai.club.15.font_upload: moves exactly one clean connector upload (TTF or
  * WOFF2, at most 2 MB) to the content-service font route and registers it with
@@ -106,6 +138,11 @@ export const CLUB_FONT_UPLOAD_EXECUTOR: JobExecutor = Object.freeze({
       throw failure(context, "VALIDATION_FAILED", "Typ oder Größe der Schriftdatei passen nicht zur Anfrage.");
     }
     if (job.signal?.aborted) throw failure(context, "CONFLICT", "Der Job wurde abgebrochen.");
+
+    // homepage-geruest-modus v2.3 § 4.3: a file without a cut replaces its family and gives it a
+    // new id. If an event page or a theme uses the old one, stop before the file is consumed.
+    // The club-service's own refusal (§ 2.5) stays the one that counts.
+    if (input.weight === undefined) await refuseReplacingUsedFamily(job, context, settingsPath, input.family);
 
     await job.freshActor();
     const consumed = await job.files.consumeCleanUpload({
