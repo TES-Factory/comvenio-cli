@@ -111,17 +111,35 @@ const seriesData = z.object({
   timezone: timezone.default("Europe/Berlin"), rrule: seriesFields.rrule.optional(),
 }).strict().refine((value) => value.series_type === "YEARLY_TEMPLATE" || value.rrule !== undefined, "Eine wiederkehrende Serie braucht eine Regel (rrule).");
 const seriesChanges = z.object(seriesFields).partial().strict().refine((value) => Object.keys(value).length > 0);
-// opens_at/closes_at: opening hours of the area (EventAreaBase, EventAreaBulkCreateItem, EventAreaUpdate);
-// the public event page shows them on the area.
+// Opening hours live only in the table behind /hours (homepage-datenanker v1.4.2 § 2): the old
+// columns opens_at/closes_at of the area are refused with a sentence that names hours_set. A
+// single window is no list, and mapping it would need a second, non-atomic write.
 // kurztext, symbol, sort_order: the public anchor fields of an area (homepage-datenanker v1.3 § 1.1);
 // symbol is one value of the catalogue of event-lageplan-3d v1 § 2 (event-service Symbol).
 export const AREA_SYMBOLS = ["zelt", "glas", "bar", "wurst", "besteck", "watte", "dosen", "wc", "info"] as const;
+export const AREA_HOURS_REFUSAL = "Öffnungszeiten setzt operation hours_set mit der ganzen Liste der Zeitfenster (lesen mit hours_show); opens_at und closes_at am Bereich werden nicht mehr gesendet.";
+export const AREA_IMAGE_REFUSAL = "Das Bild eines Bereichs setzt operation update mit image_file_id, image_alt und image_credit, nachdem der Bereich angelegt ist.";
+const refused = (message: string) => z.never({ error: message }).optional().describe(message);
 const areaData = z.object({
-  name: shortText, description: text.nullable().optional(), color: color.nullable().optional(), is_public: z.boolean().default(false), public_description: text.nullable().optional(), area_category: z.string().max(100).nullable().optional(), opens_at: dateTime.nullable().optional(), closes_at: dateTime.nullable().optional(),
+  name: shortText, description: text.nullable().optional(), color: color.nullable().optional(), is_public: z.boolean().default(false), public_description: text.nullable().optional(), area_category: z.string().max(100).nullable().optional(),
+  opens_at: refused(AREA_HOURS_REFUSAL), closes_at: refused(AREA_HOURS_REFUSAL),
   kurztext: z.string().trim().max(80).nullable().optional().describe("Kurzer Text für die öffentliche Bereichsliste, höchstens 80 Zeichen, nur Text."),
   symbol: z.enum(AREA_SYMBOLS).nullable().optional(),
   sort_order: z.number().int().min(0).max(10_000).nullable().optional().describe("Öffentliche Reihenfolge; ohne Wert gilt Kategorie, dann Name."),
 }).strict();
+// The event-service takes the image only on PATCH (homepage-datenanker v1.4 § 1.2): add and bulk
+// refuse it with a sentence instead of letting the service drop it unnoticed.
+const areaCreate = areaData.extend({
+  image_file_id: refused(AREA_IMAGE_REFUSAL), image_alt: refused(AREA_IMAGE_REFUSAL), image_credit: refused(AREA_IMAGE_REFUSAL),
+}).strict();
+// Image of an area (v1.4 § 1.2, EventAreaUpdate): a file of the club storage, checked by the service
+// on write (image, public, ready, read right on the folder); null clears. Alt text and credit are
+// trimmed and counted in code points like the service; blank means none.
+const areaImage = {
+  image_file_id: uuid.nullable().optional().describe("Bild der Vereinsablage (Typ Bild, öffentlich, fertig hochgeladen); null entfernt das Bild."),
+  image_alt: venueText(200).nullable().optional().describe("Alternativtext des Bilds, höchstens 200 Zeichen; leer oder null entfernt ihn."),
+  image_credit: venueText(120).nullable().optional().describe("Bildnachweis, höchstens 120 Zeichen; leer oder null entfernt ihn."),
+};
 // Opening hours of an area (event-service EventAreaHoursSet, at most 21 windows): day follows from
 // opens_at (Europe/Berlin) and must match if sent; an end at exactly 00:00 counts to the day before.
 export const AREA_HOURS_MAX = 21;
@@ -131,7 +149,7 @@ const areaHoursWindow = z.object({
   closes_at: dateTime,
   note: z.string().trim().max(120).nullable().optional(),
 }).strict().refine((value) => Date.parse(value.closes_at) > Date.parse(value.opens_at), "Das Ende liegt nicht nach dem Beginn.");
-const areaChanges = changesOf(areaData).refine((value) => Object.keys(value).length > 0);
+const areaChanges = changesOf(areaData).extend(areaImage).strict().refine((value) => Object.keys(value).length > 0);
 const noteData = z.object({ content: text, is_public: z.boolean().default(false) }).strict();
 const leadData = z.object({ member_id: uuid, role: z.string().max(160).nullable().optional() }).strict();
 // Field names of the event-service (EventProgramItemCreate/Update). The columns are unbounded strings;
@@ -1339,6 +1357,8 @@ const anchorAreaOut = z.object({
   id: uuid, event_id: uuid, name: z.string().max(200), kurztext: optText(80), symbol: z.enum(AREA_SYMBOLS).nullable().optional(),
   sort_order: z.number().int().nullable().optional(), public_description: optText(5_000), area_category: optText(100),
   color: optText(20), is_public: z.boolean().optional(), opens_at: optWhen, closes_at: optWhen,
+  // v1.4 § 1.2: present only when the file still met every condition at output, else all three missing.
+  image_file_id: optId, image_alt: optText(200), image_credit: optText(120),
 });
 const anchorHoursOut = z.object({ day: when, opens_at: when, closes_at: when, note: optText(120) });
 const anchorProgramOut = z.object({
@@ -1438,8 +1458,8 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     branch("assign_series", { event_id: uuid, series_id: uuid }, true),
   ])),
   "cai.event.09.area_list_add_show_update_delete_bulk_copy": contract(union([
-    branch("list", { event_id: uuid }), branch("add", { event_id: uuid, area: areaData }), branch("show", { area_id: uuid }), branch("update", { area_id: uuid, changes: areaChanges }), branch("delete", { area_id: uuid }, true),
-    branch("bulk", { event_id: uuid, areas: z.array(areaData).min(1).max(200) }, true), branch("copy", { source_event_id: uuid, target_event_ids: z.array(uuid).min(1).max(100) }, true),
+    branch("list", { event_id: uuid }), branch("add", { event_id: uuid, area: areaCreate }), branch("show", { area_id: uuid }), branch("update", { area_id: uuid, changes: areaChanges }), branch("delete", { area_id: uuid }, true),
+    branch("bulk", { event_id: uuid, areas: z.array(areaCreate).min(1).max(200) }, true), branch("copy", { source_event_id: uuid, target_event_ids: z.array(uuid).min(1).max(100) }, true),
     branch("hours_show", { area_id: uuid }), branch("hours_set", { area_id: uuid, hours: z.array(areaHoursWindow).max(AREA_HOURS_MAX) }),
   ])),
   "cai.event.10.assignment_list_add_remove_clear": contract(union([branch("list", { area_id: uuid }), branch("add", { area_id: uuid, event_id: uuid, member_id: uuid }), branch("remove", { area_id: uuid, member_id: uuid }, true), branch("clear", { area_id: uuid }, true)])),

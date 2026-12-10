@@ -46,6 +46,11 @@ interface RouteSpec {
    * returns what the caller gets, or undefined to keep the refusal.
    */
   on_conflict?: (detail: JsonValue, input: JsonObject) => JsonValue | undefined;
+  /**
+   * Renames a refusal of this route to its reviewed reason (same code, same "nothing written"
+   * mark); undefined keeps the refusal as it is.
+   */
+  refusal_reason?: (detail: string, code: string) => string | undefined;
   /** Adds a second read to the shaped answer (the planner's venue, event-weather-proxy v1.1 § 6). */
   /** Runs after the response mapping; `raw` is the service answer before it. */
   after?: (answer: JsonValue, input: JsonObject, client: ComvenioApiClient, context: RequestContext, raw: JsonValue) => Promise<JsonValue>;
@@ -369,7 +374,24 @@ const area = "cai.event.09.area_list_add_show_update_delete_bulk_copy" as const;
 simple(area, "list", "GET", by("/events/areas/by-event/", "event_id"));
 simple(area, "add", "POST", fixed("/events/areas/"), { body: nested("area", (i) => ({ event_id: string(i, "event_id"), club_id: string(i, "club_id") })) });
 simple(area, "show", "GET", by("/events/areas/", "area_id"));
-simple(area, "update", "PATCH", by("/events/areas/", "area_id"), { body: nested("changes") });
+/** content-service reasons of an area image (homepage-datenanker v1.4 § 1.2, event-service area_image.py). */
+export const AREA_IMAGE_REASONS = ["datei_fremd", "datei_nicht_fertig", "datei_privat", "datei_ordner", "datei_typ", "v4_stufe"] as const;
+/**
+ * The refusals of PATCH …/areas/{area_id} by their reviewed reasons: the 503 of the image check is
+ * the image's own (the bare design_check_unavailable names the page skeleton); the 422 of a changed
+ * old column at an area whose hours moved to /hours names the area id, so only the code passes
+ * (v1.4.2 § 2); an image reason the CLI does not know is cut to the code.
+ */
+function areaUpdateReason(detail: string, code: string): string | undefined {
+  if (code === "CONFLICT" && detail === "design_check_unavailable") return "area_image_check_unavailable";
+  if (code === "VALIDATION_FAILED" && /^area_hours_migrated(?::|$)/u.test(detail)) return "area_hours_migrated";
+  if (code === "VALIDATION_FAILED" && /^area_image_invalid(?::|$)/u.test(detail)) {
+    const reason = detail.slice("area_image_invalid: ".length);
+    return (AREA_IMAGE_REASONS as readonly string[]).includes(reason) ? `area_image_invalid: ${reason}` : "area_image_invalid";
+  }
+  return undefined;
+}
+simple(area, "update", "PATCH", by("/events/areas/", "area_id"), { body: nested("changes"), refusal_reason: areaUpdateReason });
 simple(area, "delete", "DELETE", by("/events/areas/", "area_id"), { deleted_id: "area_id" });
 simple(area, "bulk", "POST", fixed("/events/areas/bulk"), { body: (i) => ({ club_id: string(i, "club_id"), event_id: string(i, "event_id"), areas: i.areas! }) });
 simple(area, "copy", "POST", fixed("/events/areas/copy-to-events"), { body: (i) => ({ source_event_id: i.source_event_id!, target_event_ids: i.target_event_ids! }) });
@@ -1858,6 +1880,13 @@ export async function executeK8Operation(
       throw refusal(context, "CONFLICT", spec.version_conflict, "Der Stand wurde inzwischen geändert.");
     }
     if (spec.empty_on && isConnectorError(error) && error.code === "NOT_FOUND" && error.detail && spec.empty_on.includes(error.detail)) return null;
+    const renamed = spec.refusal_reason && isConnectorError(error) && error.detail ? spec.refusal_reason(error.detail, error.code) : undefined;
+    if (renamed !== undefined && isConnectorError(error)) {
+      throw createConnectorError({
+        code: error.code, message: error.message, request_id: context.request_id, retryable: error.retryable, detail: renamed,
+        ...(error.nothing_written === true ? { nothing_written: true as const } : {}),
+      });
+    }
     throw error;
   }
   if (spec.deleted_id) return { deleted: true, id: string(input, spec.deleted_id) };

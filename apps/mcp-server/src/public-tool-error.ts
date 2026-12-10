@@ -100,6 +100,12 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "file_check_unavailable",
   // job-file-tools.ts: an upload type that follows a DEV-only action outside that release.
   "mime_not_released",
+  // event-service PATCH /events/areas/{area_id} (homepage-datenanker v1.4 § 1.2, v1.4.2 § 2), after
+  // manage_events on the area's event and the club guard: the image refused or its check
+  // unreachable (renamed by the area handler), a changed old hours column. Fixed words only.
+  "area_image_invalid",
+  "area_image_check_unavailable",
+  "area_hours_migrated",
 ]);
 
 // Data anchors, R7 and R8 (homepage-datenanker v1 §A.5): the class names the rule, never a value.
@@ -259,6 +265,14 @@ const COLON_DETAIL_FORMS: ReadonlyMap<string, { texts: ReadonlySet<string>; tabs
     texts: new Set(MENU_TEMPLATE_FILE_REASONS),
     tabs: false,
   }],
+  // The image of an area (v1.4 § 1.2): "area_image_invalid: <grund>" with a fixed reason of the club
+  // storage check or the stage switch; it names the caller's own file, never its id.
+  ["area_image_invalid", {
+    texts: new Set(["datei_fremd", "datei_nicht_fertig", "datei_privat", "datei_ordner", "datei_typ", "v4_stufe"]),
+    tabs: false,
+  }],
+  // v1.4.2 § 2: "area_hours_migrated: use PUT /events/areas/<id>/hours …" names the area id: only the code.
+  ["area_hours_migrated", { texts: new Set(), tabs: false }],
   // v4 § 7: the part over its limit once the service counts per part; the bare code stays as before.
   ["scaffold_too_large", {
     texts: new Set(SLOT_PART_REASONS),
@@ -904,7 +918,7 @@ function publicDetail(detail: string): string | null {
 }
 
 /** Reasons whose fixed sentence says nothing was written: only with the client's mark. */
-const MARKED_REASONS: ReadonlySet<string> = new Set(["recording_clock_behind", "switch_evidence_unavailable", "scaffold_writes_disabled", "scaffold_phases_disabled", "design_check_unavailable", "file_check_unavailable"]);
+const MARKED_REASONS: ReadonlySet<string> = new Set(["recording_clock_behind", "switch_evidence_unavailable", "scaffold_writes_disabled", "scaffold_phases_disabled", "design_check_unavailable", "file_check_unavailable", "area_image_check_unavailable"]);
 
 /**
  * The customer-facing tool error: public code, cause and next command from

@@ -1,5 +1,6 @@
 // Jagabluat festival page on DEV (2026-12-09): the data the page shows must get in over the CLI.
-// - cai.event.09: opening hours of an area (opens_at, closes_at) on add, update and bulk.
+// - cai.event.09: opening hours of an area went to /hours (homepage-datenanker v1.4.2 § 2); add,
+//   update and bulk refuse opens_at/closes_at (event-area-bild-zeiten.contract.test.ts).
 // - cai.event.13: time label, icon, image and flyer files and the reference of a programme item;
 //   area_id on update. location was dropped: the event-service has no such field.
 // - cai.event.22: theme_set sends the event-service's EventDesignThemeCreate (name, css_vars, …).
@@ -56,20 +57,16 @@ async function run(action: Args[0], raw: Record<string, unknown>, answers: Recor
 
 describe("cai.event.09: opening hours of an area", () => {
   const hours = { opens_at: "2027-06-12T18:00:00+02:00", closes_at: "2027-06-13T02:00:00+02:00" };
-  test("add sends opens_at and closes_at", async () => {
-    const { requests } = await run(AREA, { operation: "add", event_id: event, area: { name: "Bar", is_public: true, ...hours } }, { "POST /events/areas/": { id: area } });
-    expect(requests[0]).toMatchObject({ method: "POST", path: "/events/areas/", body: { name: "Bar", event_id: event, club_id: club, ...hours } });
+  // Until v1.4.2 add, update and bulk sent the old columns; the hours now go over hours_set.
+  test("add, update and bulk no longer take opens_at and closes_at", () => {
+    expect(parse(AREA, { operation: "add", event_id: event, area: { name: "Bar", is_public: true, ...hours } }).success).toBe(false);
+    expect(parse(AREA, { operation: "update", area_id: area, changes: { opens_at: null, closes_at: hours.closes_at } }).success).toBe(false);
+    expect(parse(AREA, { operation: "bulk", event_id: event, areas: [{ name: "Bar", ...hours }] }).success).toBe(false);
   });
-  test("update sends only the hours, null clears", async () => {
-    const { requests } = await run(AREA, { operation: "update", area_id: area, changes: { opens_at: null, closes_at: hours.closes_at } }, { [`PATCH /events/areas/${area}`]: { id: area } });
-    expect(requests[0].body).toEqual({ opens_at: null, closes_at: hours.closes_at });
-  });
-  test("bulk takes the hours per area", async () => {
-    const { requests } = await run(AREA, { operation: "bulk", event_id: event, areas: [{ name: "Bar", ...hours }] }, { "POST /events/areas/bulk": [{ id: area }] });
-    expect(requests[0].body.areas[0]).toMatchObject(hours);
-  });
-  test("a time without time zone is refused before any call", () => {
-    expect(parse(AREA, { operation: "add", event_id: event, area: { name: "Bar", opens_at: "2027-06-12T18:00:00" } }).success).toBe(false);
+  test("add without the hours sends the area with event and club", async () => {
+    const { requests } = await run(AREA, { operation: "add", event_id: event, area: { name: "Bar", is_public: true } }, { "POST /events/areas/": { id: area } });
+    expect(requests[0]).toMatchObject({ method: "POST", path: "/events/areas/", body: { name: "Bar", event_id: event, club_id: club } });
+    expect(requests[0].body.opens_at).toBeUndefined();
   });
 });
 
