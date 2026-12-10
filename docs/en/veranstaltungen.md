@@ -94,7 +94,7 @@ A `403` means the permission is missing. A `404` can intentionally appear instea
 Instead of the design studio, the public event page can show a skeleton of its own: the club's HTML and CSS with named placeholders (`data-slot`) into which Comvenio puts texts, images and whole sections of the event. The action is currently released on DEV only. Every step needs `manage_events` for the event.
 
 1. Read the skeleton: `comvenio action call cai.event.35.page_scaffold --input '{"operation":"show","event_id":"<event-id>"}'`. The answer names `scaffold` (mode, HTML, CSS, `slots` as a list with `name`), the check's `warnings` and `etag`. Without a skeleton Comvenio answers `scaffold_not_found`.
-2. Create the skeleton (critical: preview first, then `comvenio action confirm`). Large inputs are best passed as a file: `comvenio action call cai.event.35.page_scaffold --input @festival-page.json` with
+2. Create the skeleton (critical: preview first, then `comvenio action confirm`). One call may be at most 100 KiB (102400 bytes of JSON) as a whole, even when every field stays below its limit (HTML 64 KiB, CSS 32 KiB, header 16 KiB, motion CSS 8 KiB); above it Comvenio answers `VALIDATION_FAILED` and names the size and the limit. Better include inline SVG as a file of the club storage. Large inputs are best passed as a file: `comvenio action call cai.event.35.page_scaffold --input @festival-page.json` with
    ```json
    {"operation":"set","event_id":"<event-id>","create":true,"mode":"studio",
     "html":"<main class=\"fest\"><h1 data-slot=\"titel\"></h1><section aria-label=\"Programme\" data-slot=\"programm\"></section><a data-slot=\"kontakt\"></a></main>",
@@ -199,6 +199,7 @@ Errors of views, dialogs and limits per part:
 Errors of festival day, table plan and motion (event-seite-geruest v5):
 - `scaffold_invalid: data_source_context`: `festtag` or `festtag_bereiche` outside the template `festtag`, `news_artikel` outside the template `artikel`.
 - `scaffold_invalid: data_filter_forbidden`: a filter the template binds itself (`area_id` in the template `bereich`, `day_event_id` in the template `festtag`).
+- `scaffold_invalid: data_preis_unvollstaendig`: `karte_ab`, `karte_ab_angebot` and `karte_ab_pfand` do not stand together in one element with `data-wenn="karte_ab"` (homepage-datenanker v1.5 § 5.2).
 - `scaffold_invalid: tischplan_bereich`: a table plan outside the template `bereich` names no public area of the festival or its days in `area_id`.
 - `scaffold_invalid: bewegung_endzustand`: a CSS rule hides text or an image in the resting state.
 - `scaffold_invalid: slot_kind` for `event.hier`, `event.tischplan` or `event.karten_alle`, `vokabular_wert` for the template `festtag`, `data_source_unknown` for `festtag` or `festtag_bereiche`: the forms of v5 are not released in this environment yet. Nothing was written.
