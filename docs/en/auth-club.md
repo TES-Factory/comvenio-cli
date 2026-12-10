@@ -357,7 +357,7 @@ comvenio action call cai.club.05.design \
 2 MB, with a licence note) and registers it in `design_settings.fonts`. The
 answer names the `font_id`; use it in `tokens.type` with `source: verein`. A
 font of the same family is replaced, and roles that used it point to the new
-file; a club keeps at most two families. The app loads TTF only.
+file; a new family is added, and the number of families is not limited. The app loads TTF only.
 `cai.club.03.settings` lists roles whose font is missing from the register in
 `design_settings.font_hinweise`.
 

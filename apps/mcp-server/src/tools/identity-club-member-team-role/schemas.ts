@@ -332,7 +332,8 @@ const designSettings = z.object({
     ...FLEX_TEMPLATE_CONFIG_FIELDS,
   }).strict().nullable().optional(),
   tokens: designTokens.nullable().optional(),
-  fonts: z.array(clubFont).max(2)
+  // Any number of club fonts (decision 2026-12-10); ids stay unique.
+  fonts: z.array(clubFont)
     .refine((fonts) => new Set(fonts.map((font) => font.id)).size === fonts.length, "fonts: jede id nur einmal")
     .optional(),
 }).strict();

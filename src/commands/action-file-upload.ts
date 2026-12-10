@@ -77,12 +77,11 @@ export const FILE_UPLOAD_ACTIONS: Readonly<Record<string, {
     step: "Lade die Vereinsschrift hoch und trage sie ein …",
     check: "Mit cai.club.03.settings prüfen, ob die Schrift in design_settings.fonts steht, statt neu hochzuladen.",
     max_bytes: CLUB_FONT_MAX_BYTES,
-    // The executor refuses a third family with CONFLICT before anything is consumed (jobs
-    // 5eeaf49e, d6d1b6bf); a file no longer available is the other CONFLICT of this job.
+    // A club keeps any number of families (since 2026-12-10); CONFLICT of this job means the
+    // uploaded file was no longer available or no longer the checked version.
     failure_hints: {
-      CONFLICT: "Ein Verein hat höchstens 2 Schriften: Mit cai.club.03.settings prüfen, welche in design_settings.fonts stehen, "
-        + "dann eine entfernen oder unter dem Namen einer vorhandenen Familie hochladen. Steht dort Platz frei, war die Datei "
-        + "nicht mehr verfügbar; dann denselben Befehl neu starten.",
+      CONFLICT: "Die hochgeladene Schriftdatei war nicht mehr verfügbar. Mit cai.club.03.settings prüfen, ob die Schrift "
+        + "schon in design_settings.fonts steht; sonst denselben Befehl neu starten.",
     },
   },
   [PROFILE_HEADER_ACTION_ID]: {
