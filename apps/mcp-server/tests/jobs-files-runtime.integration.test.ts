@@ -16,6 +16,7 @@ import { UnrecoverableError } from "bullmq";
 import { readMcpProcessConfig } from "../src/bootstrap.ts";
 import { domainToolName } from "../src/domain-runtime.ts";
 import { InMemoryDomainStateStore } from "../src/domain-state-store.ts";
+import { jobFailedLifecycleEvent } from "../src/job-file-runtime.ts";
 import { MemoryFileMetadataStore } from "../src/files/memory-store.ts";
 import type {
   InternalConnectorFileRecord,
@@ -533,6 +534,47 @@ describe("K15b executor cai.data.06.upload", () => {
     expect((error as Error).message).not.toContain(secretFilename);
     expect(JSON.stringify(state.failures)).not.toContain(secretFilename);
     expect(await state.inputs.get(job.job_id)).toBeNull();
+    // The code travels, the upstream text does not.
+    expect(state.failures).toEqual([{ job_id: job.job_id, action_id: "cai.data.06.upload", reason: "ConnectorError", code: "UPSTREAM_UNAVAILABLE" }]);
+  });
+
+  // Jobs 6c56102b, 1cf2de8e, 5eeaf49e, d6d1b6bf (DEV, 2026-12-10): the font executor refused a third
+  // family with CONFLICT, but the job status said UPSTREAM_UNAVAILABLE ("try again in a few minutes").
+  test("a coded refusal of the executor becomes the failed job's error code", async () => {
+    const state = setup();
+    await seedCleanFile(state.metadata, { club: otherClubId });
+    const job = await startUploadJob(state.platform);
+    const record = await state.queue.get(job.job_id);
+    if (!record) throw new Error("job missing");
+    const error = await runJob(state, job.job_id);
+    expect(error).toBeInstanceOf(UnrecoverableError);
+    // BullMQ keeps only the message (failedReason): a fixed sentence and the code, nothing else.
+    expect((error as Error).message).toBe("Der Hintergrundauftrag ist fehlgeschlagen. Code: TENANT_MISMATCH");
+    expect(state.failures).toEqual([{ job_id: job.job_id, action_id: "cai.data.06.upload", reason: "ConnectorError", code: "TENANT_MISMATCH" }]);
+    const failed = projectBullJob(record, { progress: 0, failedReason: (error as Error).message }, "failed");
+    expect(failed.handle).toMatchObject({ state: "failed", error_code: "TENANT_MISMATCH" });
+  });
+
+  test("the log line of a failed job names the error class and the code, nothing else", () => {
+    expect(jobFailedLifecycleEvent({ job_id: "j", action_id: "cai.club.15.font_upload", reason: "ConnectorError", code: "CONFLICT" }))
+      .toEqual({ event: "comvenio_mcp_job_failed", job_id: "j", action_id: "cai.club.15.font_upload", reason: "ConnectorError", code: "CONFLICT" });
+    expect(jobFailedLifecycleEvent({ job_id: "j", action_id: null, reason: "actor_revoked", code: null }))
+      .toEqual({ event: "comvenio_mcp_job_failed", job_id: "j", action_id: "unknown", reason: "actor_revoked", code: "none" });
+  });
+
+  test("a failure without a known code keeps the default code", async () => {
+    const state = setup();
+    await seedCleanFile(state.metadata);
+    state.failPresign(new Error(`socket closed for ${secretFilename}`));
+    const job = await startUploadJob(state.platform);
+    const record = await state.queue.get(job.job_id);
+    if (!record) throw new Error("job missing");
+    const error = await runJob(state, job.job_id);
+    expect((error as Error).message).toBe("Der Hintergrundauftrag ist fehlgeschlagen.");
+    expect(state.failures).toEqual([{ job_id: job.job_id, action_id: "cai.data.06.upload", reason: "Error", code: null }]);
+    for (const failedReason of [(error as Error).message, "Der Hintergrundauftrag ist fehlgeschlagen. Code: SECRET_TEXT", "Code: CONFLICT", undefined]) {
+      expect(projectBullJob(record, { progress: 0, failedReason }, "failed").handle.error_code).toBe("UPSTREAM_UNAVAILABLE");
+    }
   });
 });
 
