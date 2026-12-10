@@ -2,10 +2,10 @@ import { randomUUID } from "node:crypto";
 
 import type { CAC } from "cac";
 
-import { AuthError, loadState } from "../auth.ts";
+import { AuthError, loadState, type ComvenioCliState } from "../auth.ts";
 import { assertExpectedTarget } from "../expect-target.ts";
 import { PublicCliError, resolveCliLang } from "../errors.ts";
-import { DeviceKeyStore } from "../finance-key/keystore.ts";
+import { DeviceKeyStore, deviceKeyScope } from "../finance-key/keystore.ts";
 import { unlockIfSetUp } from "../finance-key/unlock.ts";
 import { needsFinanceUnlock } from "./finance-connector.ts";
 import { output, renderTable } from "../format.ts";
@@ -80,9 +80,15 @@ export async function connector(subject = "Actions brauchen"): Promise<CliConnec
       + 'Melde dich mit "comvenio login" neu an.',
     );
   }
+  return connectorClientFor(state);
+}
+
+/** The connector client of a sign-in. As a persona the token and the body follow no redirect (persona/act-as.ts). */
+export function connectorClientFor(state: Pick<ComvenioCliState, "oauth" | "connectorToken" | "persona">): CliConnectorClient {
   return new CliConnectorClient({
     endpoint: state.oauth.resource,
     access_token: state.connectorToken,
+    reject_redirects: state.persona !== undefined,
   });
 }
 
@@ -97,7 +103,7 @@ async function uploadFile(actionId: string, options: Options): Promise<void> {
   const state = await loadState();
   // A receipt belongs to the finance data: like every finance command, unlock first where the
   // club has set up its key (Datenhoheit Stufe 2, AK-08), so the job finds the data open.
-  if (needsFinanceUnlock(actionId)) await unlockIfSetUp(client, new DeviceKeyStore(state.environment));
+  if (needsFinanceUnlock(actionId)) await unlockIfSetUp(client, new DeviceKeyStore(deviceKeyScope(state)));
   // Ctrl+C ends the run with the hint what happens to the upload; a second one ends the process.
   const controller = new AbortController();
   const onInterrupt = () => controller.abort(new Error("interrupted"));

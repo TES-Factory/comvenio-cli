@@ -47,6 +47,8 @@ export async function adminConnection(
   load: (stored: StoredComvenioCliState) => Promise<ComvenioCliState> = (stored) => loadStoredOAuthState(stored, { rejectRedirects: true }),
 ): Promise<AdminConnection> {
   if (env[MACHINE_CLIENT_ID_ENV] || env[MACHINE_CLIENT_SECRET_ENV]) throw new PersonaError("PERSONA_MACHINE_GRANT_SET");
+  // Acting as a persona never borrows the admin's sign-in either.
+  if (env.COMVENIO_AS_PERSONA?.trim()) throw new PersonaError("PERSONA_ACT_AS_CONFLICT");
   const stored = assertStoredSignInIsDev(env, read);
   const clubId = stored.connector.clubId;
   if (!clubId) throw new PersonaError("PERSONA_TARGET_NOT_DEV");
@@ -74,7 +76,7 @@ export async function adminConnection(
 }
 
 /** The claims of a connector access token (a JWT), unverified; null when it cannot be read. */
-function tokenClaims(token: string): Record<string, unknown> | null {
+export function tokenClaims(token: string): Record<string, unknown> | null {
   const part = token.split(".")[1];
   if (!part) return null;
   try {
@@ -121,7 +123,7 @@ export async function personaConnection(
  * The issuer refused the grant (400/401/403 or an OAuth error naming the client or grant), as
  * opposed to no or no clear answer: 429, 5xx and transport failures are unclear.
  */
-function grantRefused(error: unknown): boolean {
+export function grantRefused(error: unknown): boolean {
   return error instanceof Error
     && /^OAuth-Anfrage fehlgeschlagen: (?:invalid_client|invalid_grant|unauthorized_client|HTTP 40[013])$/u.test(error.message);
 }
