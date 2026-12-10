@@ -74,8 +74,9 @@ export type K8ExecutionGate = "inline" | "write_safety" | "event_confirmation" |
 export interface K8BackendRoute {
   method: ComvenioHttpMethod;
   // message: the event's guest feed (moments), cai.event.36/37/38; content: the guest-feed image
-  // upload (cai.event.37) and the event's public news (cai.event.38).
-  service: "event" | "supply" | "message" | "content";
+  // upload (cai.event.37) and the event's public news (cai.event.38); club: the friendship check
+  // in the preview of a guest club invitation (cai.event.29 invite).
+  service: "event" | "supply" | "message" | "content" | "club";
   normalized_path_template: string;
   purpose: "read" | "mutation" | "preflight";
 }

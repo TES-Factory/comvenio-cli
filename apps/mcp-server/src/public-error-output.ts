@@ -24,6 +24,8 @@ export const PUBLIC_TOOL_ERROR_OUTPUT_SCHEMA = z.object({
   required_scope: z.string().optional(),
   required_scopes: z.array(z.string()).optional(),
   detail: z.string().optional(),
+  // RATE_LIMITED only: seconds until the limit allows the request again.
+  retry_after_seconds: z.number().int().positive().optional(),
 }).strict();
 
 function withoutDialect(schema: Record<string, unknown>): Record<string, unknown> {

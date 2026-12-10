@@ -252,3 +252,15 @@ describe("a write whose result was not kept", () => {
     expect(en.message).not.toContain("Stunden");
   });
 });
+
+describe("RATE_LIMITED names the waiting time of the answer (test festival 2026-12-10)", () => {
+  test("the CLI renders retry_after_seconds of the tool answer, not one minute", () => {
+    const error = new ConnectorClientError("Fehler RATE_LIMITED: …", {
+      error: "rate_limited", code: "RATE_LIMITED", retry_after_seconds: 5400, request_id: requestId,
+    });
+    const rendered = toPublicError(error, { lang: "de" });
+    expect(rendered.code).toBe("RATE_LIMITED");
+    expect(rendered.cause).toContain("90 Minuten");
+    expect(rendered.cause).not.toContain("nach einer Minute");
+  });
+});

@@ -194,11 +194,11 @@
   "RATE_LIMITED": {
     "de": {
       "message": "Zu viele Anfragen in kurzer Zeit.",
-      "cause": "Comvenio begrenzt, wie oft eine Verbindung in kurzer Folge anfragen darf; nach einer Minute denselben Befehl wiederholen."
+      "cause": "Comvenio begrenzt, wie oft eine Verbindung in kurzer Folge anfragen darf: Lesen und Schreiben je Minute, Datei-Uploads und Importe je Stunde (höchstens 3)."
     },
     "en": {
       "message": "Too many requests in a short time.",
-      "cause": "Comvenio limits how often a connection may send requests in quick succession; repeat the same command after a minute."
+      "cause": "Comvenio limits how often a connection may send requests in quick succession: reads and writes per minute, file uploads and imports per hour (at most 3)."
     },
     "next_command": null,
     "help": "fehler/rate-limited"

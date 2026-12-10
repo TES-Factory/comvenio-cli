@@ -423,6 +423,31 @@ function scaffoldPreview(operation: string, input: JsonObject): { effects: JsonV
   };
 }
 
+const GUEST_CLUBS = "cai.event.29.guest_club_list_invite_resend_update_cancel_respond";
+/** The event-service's sentence for clubs that are neither friends nor in one community. */
+export const CLUBS_NOT_CONNECTED = "Vereine müssen in derselben Gemeinschaft oder befreundet sein";
+
+/**
+ * A Comvenio club is invited only as a friend or in the same community (event-service
+ * create_guest_club, 403). The preview asks the club-service the same question before anything
+ * is confirmed, instead of the confirmation failing with a bare refusal (test festival 2026-12-10).
+ * The service checks again on the write.
+ */
+async function invitableClub(input: JsonObject, context: RequestContext, client: ComvenioApiClient): Promise<void> {
+  const invited = record(input.guest_club ?? null).invited_club_id;
+  if (typeof invited !== "string" || typeof input.club_id !== "string") return;
+  const check = record(await client.request<JsonValue>({
+    method: "GET", service: "club", path: "/friendships/check", context,
+    query: { club_id_a: input.club_id, club_id_b: invited },
+  }));
+  if (check.can_interact !== true) {
+    throw createConnectorError({
+      code: "PERMISSION_DENIED", message: "Der eingeladene Verein ist weder befreundet noch in derselben Gemeinschaft.",
+      request_id: context.request_id, retryable: false, detail: CLUBS_NOT_CONNECTED,
+    });
+  }
+}
+
 export async function buildEventPreview(
   definition: K8ActionDefinition,
   operation: K8OperationDefinition,
@@ -440,6 +465,7 @@ export async function buildEventPreview(
     { type: "backend_recheck", enabled: true },
   ];
   if (current.current_state) effects.push({ type: "current_state", value: current.current_state });
+  if (definition.action_id === GUEST_CLUBS && operation.operation === "invite") await invitableClub(input, context, client);
   if (operation.operation === "publish") {
     effects.push({ type: "state_transition", from: record(current.current_state ?? {}).status ?? null, to: "confirmed" });
     if (input.make_public === true) effects.push({ type: "visibility_transition", to: "public" });
