@@ -23,6 +23,22 @@ import { DomainJobProcessor } from "./jobs/processor.ts";
 import { RedisPlatformConnections } from "./jobs/redis.ts";
 import { createComvenioJobWorker } from "./jobs/worker.ts";
 
+/** Log line of a failed job: error class and connector code only, never the error itself. */
+export function jobFailedLifecycleEvent(event: {
+  job_id: string;
+  action_id: string | null;
+  reason: string;
+  code: string | null;
+}): Record<string, string> {
+  return {
+    event: "comvenio_mcp_job_failed",
+    job_id: event.job_id,
+    action_id: event.action_id ?? "unknown",
+    reason: event.reason,
+    code: event.code ?? "none",
+  };
+}
+
 /** The "uploads and jobs" configuration group; present only when every value is set. */
 export interface JobsFilesConfig {
   redis_url: string;
@@ -98,12 +114,7 @@ export async function startJobFilePlatform(input: {
       objects,
       scanner,
       tool_name: domainToolName,
-      on_failure: (event) => input.on_lifecycle_event?.({
-        event: "comvenio_mcp_job_failed",
-        job_id: event.job_id,
-        action_id: event.action_id ?? "unknown",
-        reason: event.reason,
-      }),
+      on_failure: (event) => input.on_lifecycle_event?.(jobFailedLifecycleEvent(event)),
     });
     worker = createComvenioJobWorker({
       connection: connections.worker,
