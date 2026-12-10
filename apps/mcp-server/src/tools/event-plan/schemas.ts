@@ -1331,6 +1331,7 @@ export const FEED_BODY_MAX = 500;
 // Public anchor sources (cai.event.38): what a guest reads, tagged with the source so the union
 // is unambiguous. Fields of persons the page does not show are left out (program: no
 // responsible_member_id); the moments answer names every field outside the allowed five.
+// A program item without area_id is event-wide (event-service PR #223: hidden default area).
 const when = z.string().max(64);
 const optWhen = when.nullable().optional();
 const optId = uuid.nullable().optional();
@@ -1341,7 +1342,7 @@ const anchorAreaOut = z.object({
 });
 const anchorHoursOut = z.object({ day: when, opens_at: when, closes_at: when, note: optText(120) });
 const anchorProgramOut = z.object({
-  id: uuid, event_id: uuid, area_id: uuid, title: z.string().max(500), description: optText(5_000), time_label: optText(200),
+  id: uuid, event_id: uuid, area_id: optId, title: z.string().max(500), description: optText(5_000), time_label: optText(200),
   start_time: optWhen, end_time: optWhen, icon: optText(100), image_url: optText(2_048), image_file_id: optId, flyer_file_id: optId,
   reference_label: optText(500), reference_url: optText(2_048), sort_order: z.number().int(),
 });
