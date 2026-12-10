@@ -9,6 +9,12 @@ Die Einträge folgen
 
 ### Added
 
+- Eventseite mit den Formen von event-seite-geruest v5 (Stufe 6 nach v5.1):
+  `cai.event.35.page_scaffold` nimmt die Slots `event.hier`, `event.tischplan` (mit `area_id`)
+  und `event.karten_alle`, die Datenquellen `festtag` und `festtag_bereiche` für die Vorlage
+  `festtag`; die CLI meldet Gestaltungsstufe 6. Die Gründe `data_source_context`,
+  `data_filter_forbidden`, `tischplan_bereich` und `bewegung_endzustand` erreichen die Kundschaft
+  mit ihrem festen Wort und einem Satz.
 - Bild am Bereich (homepage-datenanker v1.4 § 1.2): `cai.event.09…` setzt mit `update` die Felder
   `image_file_id`, `image_alt` (höchstens 200 Zeichen) und `image_credit` (höchstens 120 Zeichen),
   `null` leert; `show` und `list` zeigen sie, die öffentliche Ankerquelle `area`/`areas` auch.
