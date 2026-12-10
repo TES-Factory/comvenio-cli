@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "tool_sync_version": "a39b2bdeeb260d582899315a6181e306ed57ba0ac07214d778f373262d040487",
+  "tool_sync_version": "8400bd847545afdca389adcc6b6881e4e110709af81d4dc06ee5bf02a7ffafea",
   "coverage": "every_published_tool",
   "cases": [
     {
@@ -802,6 +802,21 @@
       "tool_name": "cv_club_39_message_post",
       "happy_path_prompt": "Führe „Comvenio: Verein – message post“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
       "permission_denied_prompt": "Prüfe „Comvenio: Verein – message post“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
+      "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
+      "required_clients": [
+        "mcp_inspector",
+        "claude_custom_connector"
+      ],
+      "required_surfaces": [
+        "web",
+        "desktop",
+        "mobile"
+      ]
+    },
+    {
+      "tool_name": "cv_club_40_font_remove",
+      "happy_path_prompt": "Führe „Comvenio: Verein – font remove“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
+      "permission_denied_prompt": "Prüfe „Comvenio: Verein – font remove“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
       "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
       "required_clients": [
         "mcp_inspector",

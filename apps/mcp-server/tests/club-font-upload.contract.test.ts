@@ -59,7 +59,7 @@ const REAL_CONTEXT = {
   locale: "de-DE", timezone: "Europe/Berlin",
 };
 
-function harness(options: { settings?: JsonValue; jobClub?: string; mime?: string; revokeAtActor?: number; unconfirmed?: boolean; client?: ComvenioApiClient } = {}) {
+function harness(options: { settings?: JsonValue; jobClub?: string; mime?: string; revokeAtActor?: number; unconfirmed?: boolean; client?: ComvenioApiClient; usage?: JsonValue } = {}) {
   const calls: Array<ComvenioApiRequest & { fields?: Record<string, string> }> = [];
   let consumed = 0;
   let actors = 0;
@@ -72,6 +72,7 @@ function harness(options: { settings?: JsonValue; jobClub?: string; mime?: strin
         : undefined;
       calls.push({ ...request, ...(fields ? { fields } : {}) });
       if (request.method === "GET" && request.path === `/clubs/${clubId}/settings`) return structuredClone(settings) as T;
+      if (request.method === "GET" && request.path.endsWith("/usage") && options.usage !== undefined) return structuredClone(options.usage) as T;
       if (request.method === "POST" && request.path === `/fonts/club/${clubId}/upload`) {
         return { font_id: newFontId, family: "Jaga Serif", format: "ttf", size_bytes: ttf.byteLength } as unknown as T;
       }
@@ -257,8 +258,8 @@ describe("cai.club.15.font_upload executor", () => {
   });
 
   test("review R1: a revoked actor right before the registration stops it", async () => {
-    // Actors: 1 consumption, 2 font POST, 3 registration.
-    const { job, calls } = harness({ revokeAtActor: 3 });
+    // Actors: 1 register read (v2.3 § 4.3), 2 consumption, 3 font POST, 4 registration.
+    const { job, calls } = harness({ revokeAtActor: 4 });
     await expect(CLUB_FONT_UPLOAD_EXECUTOR.execute(job)).rejects.toThrow("revoked");
     expect(calls.some((call) => call.path === `/clubs/${clubId}/settings/fonts`)).toBe(false);
   });
@@ -283,8 +284,31 @@ describe("cai.club.15.font_upload executor", () => {
     expect(consumed()).toBe(1);
     expect(calls.filter((call) => call.path === `/clubs/${clubId}/settings/fonts`)).toHaveLength(1);
     expect(output).toMatchObject({ font_id: newFontId, family: "Jaga Serif" });
-    // No count is read before the upload: the register has no limit.
-    expect(calls.some((call) => call.method === "GET")).toBe(false);
+    // No count is read before the upload: the register has no limit. Only the register is read
+    // (v2.3 § 4.3), and no usage is asked for a new family.
+    expect(calls.filter((call) => call.method === "GET").map((call) => call.path)).toEqual([`/clubs/${clubId}/settings`]);
+  });
+
+  test("v2.3 § 4.3: replacing a family an event page uses stops before the file is consumed", async () => {
+    const { job, calls, consumed } = harness({
+      settings: { design_settings: { fonts: [{ id: oldFontId, family: "Jaga Serif", format: "woff2", lizenz: "OFL 1.1" }] } },
+      usage: { font_id: oldFontId, rollen: [], geruest: [{ event_id: otherFontId, phase: null, wo: "fonts.heading" }], themen: [], entfernbar: false },
+    });
+    await expect(CLUB_FONT_UPLOAD_EXECUTOR.execute(job)).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringContaining("Als Schnitt hochladen") });
+    expect(consumed()).toBe(0);
+    expect(calls.map((call) => [call.method, call.path])).toEqual([
+      ["GET", `/clubs/${clubId}/settings`],
+      ["GET", `/clubs/${clubId}/settings/fonts/${oldFontId}/usage`],
+    ]);
+  });
+
+  test("v2.3 § 4.3: a family used only by a role is replaced as before (the role moves along)", async () => {
+    const { job, consumed } = harness({
+      settings: { design_settings: { fonts: [{ id: oldFontId, family: "Jaga Serif", format: "woff2", lizenz: "OFL 1.1" }] } },
+      usage: { font_id: oldFontId, rollen: ["heading"], geruest: [], themen: [], entfernbar: false },
+    });
+    await CLUB_FONT_UPLOAD_EXECUTOR.execute(job);
+    expect(consumed()).toBe(1);
   });
 
   test("a job of another club and a file of another type stop before the consumption", async () => {
