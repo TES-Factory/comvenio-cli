@@ -4,11 +4,12 @@
 // - cai.event.13: time label, icon, image and flyer files and the reference of a programme item;
 //   area_id on update. location was dropped: the event-service has no such field.
 // - cai.event.22: theme_set sends the event-service's EventDesignThemeCreate (name, css_vars, …).
-// - cai.event.36: the event's guest feed (moments) in the message-service: list, post,
+// - cai.event.36: the event's guest feed (moments) in the message-service: list, post, edit,
 //   moderation, approve, reject; every operation is bound to an event of the selected club.
+// - cai.event.04: the description of a festival day (a child event) goes over update as well.
 import { describe, expect, test } from "bun:test";
 
-import { publicReasonSentence } from "@comvenio/connector-contracts";
+import { createConnectorError, publicReasonSentence } from "@comvenio/connector-contracts";
 
 import { availableIn } from "../src/domain-runtime.ts";
 import { K8_ACTION_DEFINITIONS } from "../src/tools/event-plan/definitions.ts";
@@ -126,6 +127,7 @@ describe("cai.event.36: guest feed (moments)", () => {
     const expected: Array<[string, string, string, string]> = [
       ["list", "GET", "/public/event-feed/{event_id}", "read"],
       ["post", "POST", "/public/event-feed/{event_id}/posts", "critical_write"],
+      ["edit", "PATCH", "/feeds/items/{post_id}", "critical_write"],
       ["moderation", "GET", "/event-feed/{event_id}/moderation", "read"],
       ["approve", "POST", "/event-feed/posts/{post_id}/approve", "critical_write"],
       ["reject", "POST", "/event-feed/posts/{post_id}/reject", "reversible_write"],
@@ -138,7 +140,10 @@ describe("cai.event.36: guest feed (moments)", () => {
       expect(operation.backend_routes.at(-1)).toMatchObject({ method, service: "message", normalized_path_template: path });
     }
     expect(ops.moderation!.permission_policy.all_of).toEqual(["manage_events"]);
-    for (const name of ["post", "approve", "reject"]) expect(ops[name]!.external_effect).toBe("comvenio_public");
+    // Editing is the planner's: manage_events in the event's club, the post checked against the event.
+    expect(ops.edit!.permission_policy.all_of).toEqual(["manage_events"]);
+    expect(ops.edit!.backend_routes[1]).toMatchObject({ method: "GET", service: "message", normalized_path_template: "/event-feed/{event_id}/moderation", purpose: "preflight" });
+    for (const name of ["post", "edit", "approve", "reject"]) expect(ops[name]!.external_effect).toBe("comvenio_public");
     expect(availableIn(FEED, "development")).toBe(true);
     expect(availableIn(FEED, "production")).toBe(false);
   });
@@ -208,6 +213,105 @@ describe("cai.event.36: guest feed (moments)", () => {
     });
   }
 
+  const PATCH_ITEM = `/feeds/items/${post}`;
+  const editedItem = { id: post, title: null, body: "Treffpunkt Festbar.", hidden_by_admin: false, flagged_for_review: false, updated_at: "2027-06-13T11:00:00Z", created_by: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" };
+
+  test("edit checks the post against the event, sends only the changed fields and reports the moderation state", async () => {
+    let reads = 0;
+    const { result, requests } = await run(FEED, { operation: "edit", event_id: event, post_id: post, changes: { body: "  Treffpunkt Festbar.  " } }, {
+      [`GET ${MODERATION}`]: [{ ...moderationItem, body: (reads++ === 0 ? "Treffpunkt Bierzelt." : "Treffpunkt Festbar."), moderation_status: "approved" }],
+      [`PATCH ${PATCH_ITEM}`]: editedItem,
+    });
+    expect(requests.map((r) => `${r.method} ${r.path}`)).toEqual([`GET ${MODERATION}`, `PATCH ${PATCH_ITEM}`, `GET ${MODERATION}`]);
+    expect(requests[1]).toMatchObject({ method: "PATCH", service: "message", path: PATCH_ITEM });
+    expect(requests[1].body).toEqual({ body: "Treffpunkt Festbar." });
+    expect(result).toMatchObject({ id: post, body: "Treffpunkt Festbar.", title: null, moderation_status: "approved", hidden_by_admin: false });
+    // The author's account id stays in the service.
+    expect(result.created_by).toBeUndefined();
+  });
+
+  test("edit sends a title, and an empty title clears it", async () => {
+    const { requests } = await run(FEED, { operation: "edit", event_id: event, post_id: post, changes: { title: "Festzug", body: "Gleich geht's los." } }, {
+      [`GET ${MODERATION}`]: [moderationItem], [`PATCH ${PATCH_ITEM}`]: { ...editedItem, title: "Festzug" },
+    });
+    expect(requests[1].body).toEqual({ title: "Festzug", body: "Gleich geht's los." });
+    const cleared = await run(FEED, { operation: "edit", event_id: event, post_id: post, changes: { title: "" } }, {
+      [`GET ${MODERATION}`]: [moderationItem], [`PATCH ${PATCH_ITEM}`]: { ...editedItem, title: "" },
+    });
+    expect(cleared.requests[1].body).toEqual({ title: "" });
+  });
+
+  test("edit when the state read after the write fails still answers, without a state", async () => {
+    let reads = 0;
+    const client = {
+      request: async (r: any) => {
+        if (r.method === "GET" && r.path === `/events/${event}`) return { id: event, club_id: club, title: "Gründungsfest" };
+        if (r.method === "GET" && r.path === MODERATION) {
+          if (reads++ === 0) return [moderationItem];
+          throw createConnectorError({ code: "UPSTREAM_UNAVAILABLE", message: "x", request_id: "synthetic", retryable: true });
+        }
+        if (r.method === "PATCH" && r.path === PATCH_ITEM) return editedItem;
+        throw new Error(`unexpected ${r.method} ${r.path}`);
+      },
+    } as unknown as Args[4];
+    const input = K8_ACTION_SCHEMAS[FEED].input.parse({ club_id: club, operation: "edit", event_id: event, post_id: post, changes: { body: "Neu" } }) as Args[2];
+    const result = await executeK8Operation(FEED, "edit", input, context, client) as any;
+    expect(K8_ACTION_SCHEMAS[FEED].output.safeParse(result).success).toBe(true);
+    expect(result).toMatchObject({ id: post, moderation_status: null });
+  });
+
+  test("edit needs a change, keeps the 500 characters and takes no other fields", () => {
+    expect(parse(FEED, { operation: "edit", event_id: event, post_id: post, changes: {} }).success).toBe(false);
+    expect(parse(FEED, { operation: "edit", event_id: event, post_id: post, changes: { body: "   " } }).success).toBe(false);
+    expect(parse(FEED, { operation: "edit", event_id: event, post_id: post, changes: { body: "x".repeat(501) } }).success).toBe(false);
+    expect(parse(FEED, { operation: "edit", event_id: event, post_id: post, changes: { title: "x".repeat(201) } }).success).toBe(false);
+    for (const field of [{ hidden_by_admin: false }, { visibility: "public" }, { pinned_at: "2027-06-13T10:00:00Z" }, { image_file_id: file }]) {
+      expect(parse(FEED, { operation: "edit", event_id: event, post_id: post, changes: { body: "Hallo", ...field } }).success).toBe(false);
+    }
+    expect(parse(FEED, { operation: "edit", post_id: post, changes: { body: "Hallo" } }).success).toBe(false);
+  });
+
+  test("edit of a post of another event changes nothing", async () => {
+    const input = K8_ACTION_SCHEMAS[FEED].input.parse({ club_id: club, operation: "edit", event_id: event, post_id: post, changes: { body: "Hallo" } }) as Args[2];
+    const { client, requests } = fakeClient({ [`GET ${MODERATION}`]: [] });
+    await expect(executeK8Operation(FEED, "edit", input, context, client)).rejects.toMatchObject({ code: "NOT_FOUND", detail: "feed_post_not_in_event" });
+    expect(requests.some((r) => r.method === "PATCH")).toBe(false);
+  });
+
+  test("edit on an event of another club never reaches the feed", async () => {
+    const input = K8_ACTION_SCHEMAS[FEED].input.parse({ club_id: club, operation: "edit", event_id: event, post_id: post, changes: { body: "Hallo" } }) as Args[2];
+    const { client, requests } = fakeClient({}, otherClub);
+    await expect(executeK8Operation(FEED, "edit", input, context, client)).rejects.toMatchObject({ detail: "event_not_in_club" });
+    expect(requests.every((r) => r.service !== "message")).toBe(true);
+  });
+
+  test("the service's 403 (someone else's or a hidden post) has its own reason and sentence", async () => {
+    const client = {
+      request: async (r: any) => {
+        if (r.method === "GET" && r.path === `/events/${event}`) return { id: event, club_id: club, title: "Gründungsfest" };
+        if (r.method === "GET" && r.path === MODERATION) return [moderationItem];
+        throw createConnectorError({ code: "PERMISSION_DENIED", message: "x", request_id: "synthetic", retryable: false });
+      },
+    } as unknown as Args[4];
+    const input = K8_ACTION_SCHEMAS[FEED].input.parse({ club_id: club, operation: "edit", event_id: event, post_id: post, changes: { body: "Hallo" } }) as Args[2];
+    await expect(executeK8Operation(FEED, "edit", input, context, client)).rejects.toMatchObject({ code: "PERMISSION_DENIED", detail: "feed_post_not_editable" });
+    expect(publicReasonSentence("PERMISSION_DENIED", "feed_post_not_editable", "de")).toContain("nur, wer ihn geschrieben hat");
+    expect(publicReasonSentence("PERMISSION_DENIED", "feed_post_not_editable", "en")).toContain("only by its author");
+  });
+
+  test("preview of edit names the change and the new check, not an approval", async () => {
+    const definition = K8_ACTION_DEFINITIONS[FEED];
+    const { client } = fakeClient({});
+    const edited = await buildEventPreview(definition, definition.operations.edit!, { club_id: club, operation: "edit", event_id: event, post_id: post, changes: { body: "Treffpunkt Festbar." } }, context, client);
+    expect(edited.subject).toBe("Gründungsfest");
+    expect(edited.safe_summary).toContain("geändert");
+    expect(edited.safe_summary).toContain("erneut geprüft");
+    expect(edited.safe_summary).not.toContain("freigegeben und erscheint");
+    expect(JSON.stringify(edited.effects)).toContain("feed_post_edited");
+    // The summary is a fixed sentence: the new text itself is not repeated in it.
+    expect(edited.safe_summary).not.toContain("Festbar");
+  });
+
   test("the refusal has its fixed sentence", () => {
     expect(publicReasonSentence("NOT_FOUND", "feed_post_not_in_event", "de")).toContain("Beitrag gehört nicht zu diesem Event");
   });
@@ -222,5 +326,25 @@ describe("cai.event.36: guest feed (moments)", () => {
     expect(approved.safe_summary).toContain("freigegeben");
     const { client: foreign } = fakeClient({}, otherClub);
     await expect(buildEventPreview(definition, definition.operations.post!, { club_id: club, operation: "post", event_id: event, post: { body: "Hallo" } }, context, foreign)).rejects.toMatchObject({ detail: "event_not_in_club" });
+  });
+});
+
+describe("cai.event.04: the description of a festival day", () => {
+  const day = "88888888-8888-4888-8888-888888888888";
+  test("update on a festival day sends only the description to PATCH /events/{day}", async () => {
+    const requests: any[] = [];
+    const client = {
+      request: async (r: any) => {
+        requests.push(r);
+        if (r.method === "GET" && r.path === `/events/${day}`) return { id: day, club_id: club, parent_event_id: event, title: "Festtag Samstag" };
+        if (r.method === "PATCH" && r.path === `/events/${day}`) return { id: day, club_id: club, parent_event_id: event, title: "Festtag Samstag", description: "Abends in der Festbar." };
+        throw new Error(`unexpected ${r.method} ${r.path}`);
+      },
+    } as unknown as Args[4];
+    const input = K8_ACTION_SCHEMAS["cai.event.04.update"].input.parse({ club_id: club, event_id: day, changes: { description: "Abends in der Festbar." } }) as Args[2];
+    await executeK8Operation("cai.event.04.update", "update", input, context, client);
+    const patch = requests.find((r) => r.method === "PATCH");
+    expect(patch).toMatchObject({ service: "event", path: `/events/${day}`, body: { description: "Abends in der Festbar." } });
+    expect(Object.keys(patch.body)).toEqual(["description"]);
   });
 });

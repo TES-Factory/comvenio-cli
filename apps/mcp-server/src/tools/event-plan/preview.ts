@@ -532,6 +532,12 @@ export async function buildEventPreview(
       const image = typeof post.image_file_id === "string";
       effects.push({ type: "feed_post", image, as_club: post.as_club !== false });
       safeSummary = `Ein Beitrag${image ? " mit Bild" : ""} erscheint in den Momenten der öffentlichen Eventseite${post.as_club !== false ? " mit der Vereinszeile" : ""}, sobald der Dienst Text und Bild geprüft hat. Keine Namen oder erkennbaren Personen ohne deren Einverständnis.`;
+    } else if (operation.operation === "edit") {
+      // A fixed sentence: the new text is not repeated in the summary (run-report boundary).
+      const changes = record(input.changes ?? null);
+      const fields = ["title", "body"].filter((name) => typeof changes[name] === "string");
+      effects.push({ type: "feed_post_edited", fields });
+      safeSummary = "Der Beitrag in den Momenten der öffentlichen Eventseite wird geändert. Der neue Text wird erneut geprüft: Schlägt die Prüfung an, wird der Beitrag ausgeblendet; ist die Prüfung nicht erreichbar, wartet er auf Freigabe. Bearbeiten kann nur, wer den Beitrag geschrieben hat. Keine Namen oder erkennbaren Personen ohne deren Einverständnis.";
     } else {
       effects.push({ type: "feed_post_approved" });
       safeSummary = "Der Beitrag wird freigegeben und erscheint in den Momenten der öffentlichen Eventseite. Ausblenden geht danach mit reject.";

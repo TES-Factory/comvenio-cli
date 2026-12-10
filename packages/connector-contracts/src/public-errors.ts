@@ -173,6 +173,8 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
   festival_guest_club_missing: { code: "NOT_FOUND", de: "Es wurde nichts geschrieben. Diesen Gastverein gibt es bei diesem Fest nicht.", en: "Nothing was written. This guest club is not part of this festival." },
   // Guest feed (cai.event.36): approve or reject named a post that is not in the event's moderation list.
   feed_post_not_in_event: { code: "NOT_FOUND", de: "Es wurde nichts geändert. Dieser Beitrag gehört nicht zu diesem Event.", en: "Nothing was changed. This post does not belong to this event." },
+  // Guest feed edit (cai.event.36 edit): the message-service's 403, someone else's post or a hidden one.
+  feed_post_not_editable: { code: "PERMISSION_DENIED", de: "Es wurde nichts geändert. Einen Beitrag bearbeiten kann nur, wer ihn geschrieben hat, und nur, solange er nicht ausgeblendet ist. Sonst den Beitrag ausblenden (reject) und neu schreiben (post).", en: "Nothing was changed. A post can be edited only by its author, and only while it is not hidden. Otherwise hide it (reject) and write it anew (post)." },
   // Sponsor link update (cai.event.18 link_update) and area hours (cai.event.09 hours_*): the link
   // is not one of the named event, or the area does not exist (homepage-datenanker v1.3).
   sponsor_link_not_in_event: { code: "NOT_FOUND", de: "Es wurde nichts geändert. Diese Sponsor-Verknüpfung gehört nicht zu diesem Event.", en: "Nothing was changed. This sponsor link does not belong to this event." },

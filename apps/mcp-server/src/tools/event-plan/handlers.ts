@@ -1755,6 +1755,11 @@ const feedList = (value: JsonValue, view: (row: JsonValue) => JsonObject): JsonV
  */
 async function feedPostOfEvent(input: JsonObject, client: ComvenioApiClient, context: RequestContext): Promise<JsonObject> {
   await eventOfClub(input, client, context, false);
+  if (await feedModerationRow(input, client, context) !== null) return input;
+  throw refusal(context, "NOT_FOUND", "feed_post_not_in_event", "Dieser Beitrag gehört nicht zu diesem Event.");
+}
+/** The post's row in the event's whole moderation list (published posts included), or null. */
+async function feedModerationRow(input: JsonObject, client: ComvenioApiClient, context: RequestContext): Promise<JsonObject | null> {
   const eventId = encodeURIComponent(string(input, "event_id"));
   for (let page = 0; page < FEED_MODERATION_PAGES; page += 1) {
     const rows = await client.request<JsonValue>({
@@ -1762,10 +1767,11 @@ async function feedPostOfEvent(input: JsonObject, client: ComvenioApiClient, con
       query: { include_published: "true", limit: String(FEED_MODERATION_PAGE), offset: String(page * FEED_MODERATION_PAGE) },
     });
     const items = Array.isArray(rows) ? rows.map(asObject) : [];
-    if (items.some((item) => sameId(item.id, input.post_id))) return input;
+    const row = items.find((item) => sameId(item.id, input.post_id));
+    if (row) return row;
     if (items.length < FEED_MODERATION_PAGE) break;
   }
-  throw refusal(context, "NOT_FOUND", "feed_post_not_in_event", "Dieser Beitrag gehört nicht zu diesem Event.");
+  return null;
 }
 simple(feed, "list", "GET", by("/public/event-feed/", "event_id"), {
   service: "message",
@@ -1787,6 +1793,39 @@ simple(feed, "post", "POST", by("/public/event-feed/", "event_id", "/posts"), {
   response: (value) => {
     const row = asObject(value);
     return { ...feedItemView(value), moderation_status: typeof row.moderation_status === "string" ? row.moderation_status : "", awaiting_approval: row.awaiting_approval === true };
+  },
+});
+// edit: the service answers FeedItemRead without the moderation state. An edit can send the post
+// back to the organisers (pending) or hide it (rejected by the text check), so the state is read
+// afterwards; the write already happened, so a failed read leaves moderation_status null.
+// The service's 403 means someone else's post or a hidden one (it shows only to its author while
+// visible): renamed to feed_post_not_editable, because the bare refusal names the club role.
+simple(feed, "edit", "PATCH", by("/feeds/items/", "post_id"), {
+  service: "message",
+  prepare: feedPostOfEvent,
+  body: (i) => {
+    const changes = object(i, "changes");
+    return {
+      ...(typeof changes.title === "string" ? { title: changes.title } : {}),
+      ...(typeof changes.body === "string" ? { body: changes.body } : {}),
+    };
+  },
+  response: (value) => {
+    const row = asObject(value);
+    return {
+      id: row.id ?? null, title: textOrNull(row.title), body: textOrNull(row.body), moderation_status: null,
+      hidden_by_admin: row.hidden_by_admin === true, flagged_for_review: row.flagged_for_review === true,
+      updated_at: typeof row.updated_at === "string" ? row.updated_at : null,
+    };
+  },
+  refusal_reason: (_detail, code) => code === "PERMISSION_DENIED" ? "feed_post_not_editable" : undefined,
+  after: async (answer, input, client, context) => {
+    try {
+      const row = await feedModerationRow(input, client, context);
+      return { ...asObject(answer), moderation_status: row && typeof row.moderation_status === "string" ? row.moderation_status : null };
+    } catch {
+      return answer;
+    }
   },
 });
 simple(feed, "moderation", "GET", by("/event-feed/", "event_id", "/moderation"), {
@@ -1897,7 +1936,8 @@ export async function executeK8Operation(
       throw refusal(context, "CONFLICT", spec.version_conflict, "Der Stand wurde inzwischen geändert.");
     }
     if (spec.empty_on && isConnectorError(error) && error.code === "NOT_FOUND" && error.detail && spec.empty_on.includes(error.detail)) return null;
-    const renamed = spec.refusal_reason && isConnectorError(error) && error.detail ? spec.refusal_reason(error.detail, error.code) : undefined;
+    // A refusal without detail (a bare 403) reaches the hook with "" (cai.event.36 edit).
+    const renamed = spec.refusal_reason && isConnectorError(error) ? spec.refusal_reason(error.detail ?? "", error.code) : undefined;
     if (renamed !== undefined && isConnectorError(error)) {
       throw createConnectorError({
         code: error.code, message: error.message, request_id: context.request_id, retryable: error.retryable, detail: renamed,
