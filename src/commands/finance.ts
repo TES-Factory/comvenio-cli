@@ -4,7 +4,7 @@ import { PublicCliError } from "../errors.ts";
 import { output } from "../format.ts";
 import { connector } from "./action.ts";
 import { assertClubWideOptions, assertKeyOptionTaken, callFinance, checkClubChoice, FINANCE_AREAS, needsFinanceUnlock, runBelege, runClassic, runHub, runPruefung } from "./finance-connector.ts";
-import { DeviceKeyStore, deviceKeyScope } from "../finance-key/keystore.ts";
+import { deviceKeyStoreFor } from "../finance-key/keystore.ts";
 import { explainKeyRefusal, keyStatus, pairDevice, unlockIfSetUp, unpairDevice } from "../finance-key/unlock.ts";
 import { INPUT_OPTION_HELP } from "../util/input.ts";
 
@@ -142,7 +142,7 @@ export function registerFinanceCommands(cli: CAC): void {
       const state = await loadState();
       checkClubChoice(opts.club, state.oauth.clubId);
       const via = await connector();
-      const keys = new DeviceKeyStore(deviceKeyScope(state));
+      const keys = deviceKeyStoreFor(state);
       const write = (actionId: string, input: Parameters<typeof callFinance>[2]) =>
         callFinance(via, actionId, input, { write: true, confirm: opts.confirm !== false });
       if (FINANCE_KEY_ACTIONS.has(action)) {

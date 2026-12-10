@@ -5,7 +5,7 @@ import type { CAC } from "cac";
 import { AuthError, loadState, type ComvenioCliState } from "../auth.ts";
 import { assertExpectedTarget } from "../expect-target.ts";
 import { PublicCliError, resolveCliLang } from "../errors.ts";
-import { DeviceKeyStore, deviceKeyScope } from "../finance-key/keystore.ts";
+import { deviceKeyStoreFor } from "../finance-key/keystore.ts";
 import { unlockIfSetUp } from "../finance-key/unlock.ts";
 import { needsFinanceUnlock } from "./finance-connector.ts";
 import { output, renderTable } from "../format.ts";
@@ -103,7 +103,7 @@ async function uploadFile(actionId: string, options: Options): Promise<void> {
   const state = await loadState();
   // A receipt belongs to the finance data: like every finance command, unlock first where the
   // club has set up its key (Datenhoheit Stufe 2, AK-08), so the job finds the data open.
-  if (needsFinanceUnlock(actionId)) await unlockIfSetUp(client, new DeviceKeyStore(deviceKeyScope(state)));
+  if (needsFinanceUnlock(actionId)) await unlockIfSetUp(client, deviceKeyStoreFor(state));
   // Ctrl+C ends the run with the hint what happens to the upload; a second one ends the process.
   const controller = new AbortController();
   const onInterrupt = () => controller.abort(new Error("interrupted"));

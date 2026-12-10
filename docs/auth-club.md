@@ -480,9 +480,12 @@ als diese Persona, etwa `finance pair`, `finance key-status`, jeder Finanzbefehl
 CLI liest Grant und Secret der Persona im Prozess aus dem Schlüsselbund und meldet
 sich damit an der festen Entwicklungsumgebung an; das Secret erscheint weder in
 einer Variablen noch in Argumenten oder Ausgaben, und kein Kindprozess erbt es.
-Weiterleitungen werden nicht verfolgt. Die Persona hat ihren eigenen
-Geräteschlüssel, getrennt von dem des Admins. Schreibende Actions laufen wie
-sonst über Vorschau und `comvenio action confirm`.
+Weiterleitungen werden nicht verfolgt. Gehört das Token nicht zum Verein der
+Persona im Schlüsselbund, wird es nicht übernommen (`PERSONA_CLUB_MISMATCH`). Die
+Persona hat ihren eigenen Geräteschlüssel, getrennt von dem des Admins und
+unabhängig vom Profil; `persona delete` (nach bestätigter Löschung) und
+`persona forget` entfernen ihn mit. Schreibende Actions laufen wie sonst über
+Vorschau und `comvenio action confirm`.
 
 ```bash
 COMVENIO_AS_PERSONA=<user_id> comvenio finance pair --label "Persona Gast"
@@ -493,9 +496,13 @@ Der Befehl bricht mit festem Code ab, ohne etwas zu senden: ohne
 Schlüsselbund-Eintrag `PERSONA_NOT_IN_KEYCHAIN`, bei `COMVENIO_ENV=prod`, einer
 Anmeldung des Profils auf der Produktivumgebung oder einem anderen
 `COMVENIO_EXPECT_CONNECTOR` `PERSONA_TARGET_NOT_DEV`, neben `COMVENIO_CLIENT_ID`
-oder `COMVENIO_CLIENT_SECRET` `PERSONA_ACT_AS_CONFLICT`. Die Admin-Schritte
-(`create`, `found-club`, `delete`, `forget`) verweigern bei gesetztem
-`COMVENIO_AS_PERSONA` ebenfalls mit `PERSONA_ACT_AS_CONFLICT`.
+oder `COMVENIO_CLIENT_SECRET` `PERSONA_ACT_AS_CONFLICT`; ist die Variable gesetzt,
+aber leer, `PERSONA_ACT_AS_EMPTY` (kein Rückfall auf die Anmeldung des Admins).
+`login`, `logout` und die Admin-Schritte (`create`, `found-club`, `delete`,
+`forget`) verweigern bei gesetztem `COMVENIO_AS_PERSONA` mit
+`PERSONA_ACT_AS_CONFLICT`, bevor sie die gespeicherte Anmeldung berühren.
+`password`, `web-login` und `delete` verweigern ein abweichendes `--persona` mit
+`PERSONA_ACT_AS_MISMATCH`, bevor sie den Schlüsselbund lesen.
 
 Personas gibt es nur in freigegebenen Vereinen. Auf der Produktivumgebung
 fehlen die Actions ganz.
