@@ -1,21 +1,28 @@
 import type { CapabilitySnapshot } from "@comvenio/auth";
 import type { ComvenioApiClient } from "@comvenio/comvenio-client";
-import { ASYNC_JOB_RESULT_SCHEMA, type AsyncJobResult, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
+import {
+  ASYNC_JOB_RESULT_SCHEMA,
+  type AsyncJobResult,
+  type ConnectorErrorCode,
+  type JsonValue,
+  type RequestContext,
+} from "@comvenio/connector-contracts";
 import { UnrecoverableError } from "bullmq";
 
 import { ConnectorFileService } from "../files/service.ts";
 import type { FileMetadataStore, MalwareScannerPort, QuarantineObjectPort } from "../files/types.ts";
 import { SnapshotFileAuthorization } from "./authorization.ts";
 import type { FetchLike, JobExecutor, JobExecutorRegistry } from "./executors.ts";
+import { executorErrorCode, jobFailureMessage } from "./failure-code.ts";
 import type { JobInputStore } from "./input-store.ts";
 import { JobActorRevokedError, type JobActorPort } from "./job-actor.ts";
 import type { InternalJobRecord, JobProcessorPort, JobProcessorResult } from "./types.ts";
 
 /**
  * Fixed, payload-free failure texts. BullMQ persists the message as
- * failedReason, so it must never carry input, file names or upstream answers.
+ * failedReason, so it must never carry input, file names or upstream answers
+ * (the failure text with its code comes from failure-code.ts).
  */
-const FAILED = "Der Hintergrundauftrag ist fehlgeschlagen.";
 const RETRY = "Der Hintergrundauftrag wird erneut versucht.";
 
 export interface JobCapabilityPort {
@@ -34,8 +41,8 @@ export interface DomainJobProcessorDependencies {
   tool_name: (actionId: string) => string;
   fetch?: FetchLike;
   now?: () => Date;
-  /** Receives only the error class name, never the error itself. */
-  on_failure?: (event: { job_id: string; action_id: string | null; reason: string }) => void;
+  /** Receives only the error class name and the connector code, never the error itself. */
+  on_failure?: (event: { job_id: string; action_id: string | null; reason: string; code: ConnectorErrorCode | null }) => void;
 }
 
 function sameBinding(record: InternalJobRecord, envelope: Awaited<ReturnType<JobInputStore["get"]>>, toolName: (actionId: string) => string): boolean {
@@ -74,10 +81,10 @@ export class DomainJobProcessor implements JobProcessorPort {
     const jobId = record.handle.job_id;
     const envelope = await this.dependencies.inputs.get(jobId);
     const actionId = envelope?.action_id ?? null;
-    const fail = async (reason: string): Promise<never> => {
+    const fail = async (reason: string, code: ConnectorErrorCode | null = null): Promise<never> => {
       await this.dependencies.inputs.delete(jobId).catch(() => undefined);
-      this.dependencies.on_failure?.({ job_id: jobId, action_id: actionId, reason });
-      throw new UnrecoverableError(FAILED);
+      this.dependencies.on_failure?.({ job_id: jobId, action_id: actionId, reason, code });
+      throw new UnrecoverableError(jobFailureMessage(code));
     };
     if (!envelope || !sameBinding(record, envelope, this.dependencies.tool_name)) return fail("input_missing_or_mismatched");
     const executor = this.dependencies.registry.get(envelope.action_id, envelope.operation);
@@ -102,7 +109,7 @@ export class DomainJobProcessor implements JobProcessorPort {
     } catch (error) {
       if (error instanceof JobActorRevokedError) return fail("actor_revoked");
       // Nothing was consumed yet: BullMQ may retry with backoff.
-      this.dependencies.on_failure?.({ job_id: jobId, action_id: actionId, reason: "actor_unavailable" });
+      this.dependencies.on_failure?.({ job_id: jobId, action_id: actionId, reason: "actor_unavailable", code: null });
       throw new Error(RETRY);
     }
 
@@ -135,7 +142,9 @@ export class DomainJobProcessor implements JobProcessorPort {
       });
     } catch (error) {
       // After the executor started, the connector file may already be consumed: no retry.
-      return fail(error instanceof Error ? error.name : "executor_failed");
+      // The executor's connector code becomes the job's error code (CONFLICT of a full font
+      // register was reported as UPSTREAM_UNAVAILABLE before, jobs 5eeaf49e/d6d1b6bf).
+      return fail(error instanceof Error ? error.name : "executor_failed", executorErrorCode(error));
     }
     await this.dependencies.inputs.delete(jobId);
     return { result_file_id: null, result: this.#result(executor, output, jobId, actionId), error_code: null };
@@ -156,7 +165,7 @@ export class DomainJobProcessor implements JobProcessorPort {
       const projected = executor.projectResult(output);
       return projected === null ? null : ASYNC_JOB_RESULT_SCHEMA.parse(projected);
     } catch {
-      this.dependencies.on_failure?.({ job_id: jobId, action_id: actionId, reason: "result_invalid" });
+      this.dependencies.on_failure?.({ job_id: jobId, action_id: actionId, reason: "result_invalid", code: null });
       return null;
     }
   }

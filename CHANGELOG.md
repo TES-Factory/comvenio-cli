@@ -134,6 +134,9 @@ Die Einträge folgen
 
 ### Changed
 
+- `cai.club.15.font_upload` und `cai.club.05.design`: Ein Verein darf beliebig viele
+  Schriftfamilien haben; die Grenze von zwei Familien entfällt. Der Upload liest vorher
+  keine Kapazität mehr; `CONFLICT` heißt nur noch, dass die Datei nicht mehr verfügbar war.
 - `comvenio agent chat` spricht über den Connector (`cv_club_agent_converse` am
   CLI-Kanal) mit der Anmeldung aus `comvenio login`; `--club` entfällt, der
   Verein kommt aus der Anmeldung. Die Antwort nennt je Freigabe den Link und je

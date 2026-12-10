@@ -20,6 +20,7 @@ import {
   typedUploadContentError,
   type TypedUploadKind,
   type ConnectorUploadMime,
+  type PublicErrorCode,
   type UploadPurpose,
 } from "@comvenio/connector-contracts";
 
@@ -60,6 +61,11 @@ export const FILE_UPLOAD_ACTIONS: Readonly<Record<string, {
   max_bytes?: number;
   /** Upload purpose; without it the purpose follows the input's context_type. */
   purpose?: UploadPurpose;
+  /**
+   * A fixed sentence per error code of a failed job, added to its detail. The job status carries
+   * only the code, never the executor's own text; the sentence names the likely way forward.
+   */
+  failure_hints?: Readonly<Partial<Record<PublicErrorCode, string>>>;
 }>> = {
   [FILE_UPLOAD_ACTION_ID]: {
     scopes: FILE_UPLOAD_SCOPES,
@@ -71,6 +77,12 @@ export const FILE_UPLOAD_ACTIONS: Readonly<Record<string, {
     step: "Lade die Vereinsschrift hoch und trage sie ein …",
     check: "Mit cai.club.03.settings prüfen, ob die Schrift in design_settings.fonts steht, statt neu hochzuladen.",
     max_bytes: CLUB_FONT_MAX_BYTES,
+    // A club keeps any number of families (since 2026-12-10); CONFLICT of this job means the
+    // uploaded file was no longer available or no longer the checked version.
+    failure_hints: {
+      CONFLICT: "Die hochgeladene Schriftdatei war nicht mehr verfügbar. Mit cai.club.03.settings prüfen, ob die Schrift "
+        + "schon in design_settings.fonts steht; sonst denselben Befehl neu starten.",
+    },
   },
   [PROFILE_HEADER_ACTION_ID]: {
     scopes: ["club.write", ...FILE_UPLOAD_SCOPES],
@@ -689,8 +701,9 @@ export async function runFileUpload(
     if (state === "failed" || state === "cancelled" || state === "expired") {
       const reported = job.error_code;
       const code = isPublicErrorCode(reported) ? reported : "UNKNOWN_ERROR";
+      const hint = state === "failed" ? target.failure_hints?.[code] : undefined;
       throw new PublicCliError(code, `Hintergrundauftrag ${state}`, {
-        detail: `Der Hintergrundauftrag ${jobId} endete im Zustand ${state}.`,
+        detail: `Der Hintergrundauftrag ${jobId} endete im Zustand ${state}.${hint ? ` ${hint}` : ""}`,
       });
     }
     const pause = pollDelayMs(attempt, random);
