@@ -354,6 +354,49 @@ describe("action call cai.data.06.upload --file: flow", () => {
     expect(rendered.detail).toContain(JOB_ID);
   });
 
+  // Jobs 6c56102b, 1cf2de8e, 5eeaf49e, d6d1b6bf (DEV, 2026-12-10): a full font register came back
+  // as UPSTREAM_UNAVAILABLE; with the job's real code the CLI names the way forward.
+  // Since 2026-12-10 a club keeps any number of font families: CONFLICT means the file was
+  // no longer available, and the hint must not send the user to remove a font.
+  test("job failed: a club font refused with CONFLICT names the way forward without a register limit", async () => {
+    const path = localFile("Sicht.woff2", "wOF2");
+    const { client } = fakeClient({ jobStatus: [job("failed", { error_code: "CONFLICT" })] });
+    const error = await runFileUpload({
+      path,
+      action_id: "cai.club.15.font_upload",
+      input: { family: "Sicht Barlow", lizenz: "OFL 1.1" },
+    }, {
+      client,
+      granted_scopes: ["club.read", "admin.write", ...ALL_SCOPES],
+      fetch: fakePut().fetchImpl,
+      sleep: recordingSleep().sleep,
+    }).catch((caught: unknown) => caught);
+    const rendered = toPublicError(error, { lang: "de" });
+    expect(rendered.code).toBe("CONFLICT");
+    expect(rendered.detail).toContain(JOB_ID);
+    expect(rendered.detail).not.toContain("höchstens 2 Schriften");
+    expect(rendered.detail).toContain("neu starten");
+    expect(rendered.detail).toContain("cai.club.03.settings");
+  });
+
+  test("job failed: a code without its own sentence keeps the plain detail", async () => {
+    const path = localFile("Sicht2.woff2", "wOF2");
+    const { client } = fakeClient({ jobStatus: [job("failed", { error_code: "TENANT_MISMATCH" })] });
+    const error = await runFileUpload({
+      path,
+      action_id: "cai.club.15.font_upload",
+      input: { family: "Sicht Barlow", lizenz: "OFL 1.1" },
+    }, {
+      client,
+      granted_scopes: ["club.read", "admin.write", ...ALL_SCOPES],
+      fetch: fakePut().fetchImpl,
+      sleep: recordingSleep().sleep,
+    }).catch((caught: unknown) => caught);
+    const rendered = toPublicError(error, { lang: "de" });
+    expect(rendered.code).toBe("TENANT_MISMATCH");
+    expect(rendered.detail).toBe(`Der Hintergrundauftrag ${JOB_ID} endete im Zustand failed.`);
+  });
+
   test("an interrupted job wait says to check instead of uploading again", async () => {
     const path = localFile("notiz.txt", "hallo");
     const controller = new AbortController();

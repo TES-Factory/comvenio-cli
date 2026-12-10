@@ -109,10 +109,10 @@ describe("club design settings contract", () => {
       expect(write({ tokens: { type: { title: { family: "Lato", source: "plattform" } } } }).success).toBe(false);
     });
 
-    test("the register holds at most two fonts with id, family, format and licence", () => {
+    test("the register holds any number of fonts with id, family, format and licence", () => {
       const font = { id: fontId, family: "Jaga Serif", format: "woff2", lizenz: "OFL 1.1" };
       expect(write({ fonts: [font] }).success).toBe(true);
-      expect(write({ fonts: [font, { ...font, id: "4f2b6c1e-8a4d-4f7b-9c2e-1d5a6b7c8d9e" }, { ...font, id: "5f2b6c1e-8a4d-4f7b-9c2e-1d5a6b7c8d9e" }] }).success).toBe(false);
+      expect(write({ fonts: [font, { ...font, id: "4f2b6c1e-8a4d-4f7b-9c2e-1d5a6b7c8d9e", family: "Jaga Sans" }, { ...font, id: "5f2b6c1e-8a4d-4f7b-9c2e-1d5a6b7c8d9e", family: "Jaga Display" }] }).success).toBe(true);
       expect(write({ fonts: [{ ...font, format: "otf" }] }).success).toBe(false);
       expect(write({ fonts: [{ ...font, lizenz: "" }] }).success).toBe(false);
       expect(write({ fonts: [{ ...font, id: "../../etc" }] }).success).toBe(false);
