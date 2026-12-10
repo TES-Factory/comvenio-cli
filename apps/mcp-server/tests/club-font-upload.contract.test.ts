@@ -257,8 +257,8 @@ describe("cai.club.15.font_upload executor", () => {
   });
 
   test("review R1: a revoked actor right before the registration stops it", async () => {
-    // Actors: 1 capacity GET, 2 consumption, 3 font POST, 4 registration.
-    const { job, calls } = harness({ revokeAtActor: 4 });
+    // Actors: 1 consumption, 2 font POST, 3 registration.
+    const { job, calls } = harness({ revokeAtActor: 3 });
     await expect(CLUB_FONT_UPLOAD_EXECUTOR.execute(job)).rejects.toThrow("revoked");
     expect(calls.some((call) => call.path === `/clubs/${clubId}/settings/fonts`)).toBe(false);
   });
@@ -268,7 +268,7 @@ describe("cai.club.15.font_upload executor", () => {
     await expect(CLUB_FONT_UPLOAD_EXECUTOR.execute(job)).rejects.toMatchObject({ code: "UPSTREAM_UNAVAILABLE" });
   });
 
-  test("a third family is refused before the file is consumed or uploaded", async () => {
+  test("a third family is uploaded and registered; the club keeps any number of families", async () => {
     const { job, calls, consumed } = harness({
       settings: {
         design_settings: {
@@ -279,9 +279,12 @@ describe("cai.club.15.font_upload executor", () => {
         },
       },
     });
-    await expect(CLUB_FONT_UPLOAD_EXECUTOR.execute(job)).rejects.toMatchObject({ code: "CONFLICT" });
-    expect(consumed()).toBe(0);
-    expect(calls.some((call) => call.method !== "GET")).toBe(false);
+    const output = await CLUB_FONT_UPLOAD_EXECUTOR.execute(job);
+    expect(consumed()).toBe(1);
+    expect(calls.filter((call) => call.path === `/clubs/${clubId}/settings/fonts`)).toHaveLength(1);
+    expect(output).toMatchObject({ font_id: newFontId, family: "Jaga Serif" });
+    // No count is read before the upload: the register has no limit.
+    expect(calls.some((call) => call.method === "GET")).toBe(false);
   });
 
   test("a job of another club and a file of another type stop before the consumption", async () => {

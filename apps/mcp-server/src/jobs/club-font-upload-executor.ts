@@ -13,20 +13,12 @@ import type { JobExecutionContext, JobExecutor } from "./executors.ts";
 
 const DOWNLOAD_URL_TTL_SECONDS = 5 * 60;
 const TRANSFER_TIMEOUT_MS = 120_000;
-const MAX_CLUB_FONTS = 2;
 
 const uploadResponseSchema = z.object({
   font_id: z.string().uuid(),
   family: z.string().min(1).max(64),
   format: z.enum(["woff2", "ttf"]),
   size_bytes: z.number().int().positive().max(CLUB_FONT_MAX_BYTES),
-}).passthrough();
-
-const registerEntrySchema = z.object({
-  id: z.string().uuid(),
-  family: z.string(),
-  format: z.enum(["woff2", "ttf"]),
-  lizenz: z.string(),
 }).passthrough();
 
 // E10: a family may hold its files with their cuts; the family's id is the font id of the roles.
@@ -60,7 +52,6 @@ type FontUploadInput = {
   style?: "normal" | "italic";
 };
 
-type RegisterEntry = { id: string; family: string; format: "woff2" | "ttf"; lizenz: string };
 
 function failure(context: RequestContext, code: "VALIDATION_FAILED" | "TENANT_MISMATCH" | "CONFLICT" | "UPSTREAM_UNAVAILABLE", message: string): Error {
   return createConnectorError({ code, message, request_id: context.request_id, retryable: false });
@@ -79,29 +70,14 @@ async function timed<T>(signal: AbortSignal | undefined, run: (signal: AbortSign
   }
 }
 
-function record(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
-}
-
-/** The stored register of the club's design. */
-function currentFonts(settings: JsonValue): RegisterEntry[] {
-  const design = record(record(settings)?.design_settings);
-  return Array.isArray(design?.fonts)
-    ? design.fonts.flatMap((entry) => {
-      const parsed = registerEntrySchema.safeParse(entry);
-      return parsed.success ? [{ id: parsed.data.id, family: parsed.data.family, format: parsed.data.format, lizenz: parsed.data.lizenz }] : [];
-    })
-    : [];
-}
-
 /**
  * cai.club.15.font_upload: moves exactly one clean connector upload (TTF or
  * WOFF2, at most 2 MB) to the content-service font route and registers it with
  * POST /clubs/{club_id}/settings/fonts — one locked write in the club-service
  * that replaces the same family, moves the tokens.type roles that used it and
- * refuses a third family (homepage-generator 18 §11, review K18 R3-2). A third
- * family is also refused before anything is consumed. The connector file is
- * consumed once; a failure after that point ends the job without a retry.
+ * adds a new family (homepage-generator 18 §11, review K18 R3-2). A club keeps
+ * any number of families; the upload rate limit of the connector bounds how
+ * fast the register grows. The connector file is consumed once; a failure after that point ends the job without a retry.
  * Each side effect starts with a fresh job actor, so a revoked grant stops the
  * job before the next effect.
  */
@@ -118,14 +94,6 @@ export const CLUB_FONT_UPLOAD_EXECUTOR: JobExecutor = Object.freeze({
       throw failure(context, "TENANT_MISMATCH", "Die Schrift gehört nicht zum ausgewählten Verein.");
     }
     const settingsPath = `/clubs/${encodeURIComponent(input.club_id)}/settings`;
-
-    // Capacity first: a third family is refused before the file is consumed or uploaded.
-    const before = currentFonts(await (await job.freshActor()).request<JsonValue>({
-      method: "GET", service: "club", path: settingsPath, context,
-    }));
-    if (!before.some((font) => font.family === input.family) && before.length >= MAX_CLUB_FONTS) {
-      throw failure(context, "CONFLICT", `Der Verein hat schon ${MAX_CLUB_FONTS} Schriften; zuerst eine entfernen oder dieselbe Familie ersetzen.`);
-    }
 
     const source = await job.file_metadata.getFile(input.source_file_id);
     if (!source || !source.upload_id) {
@@ -185,7 +153,7 @@ export const CLUB_FONT_UPLOAD_EXECUTOR: JobExecutor = Object.freeze({
     await job.reportProgress(70);
 
     // Register in one locked write in the club-service: same family replaces,
-    // roles that used it move along, a third family is refused (review K18 R3-2).
+    // roles that used it move along, a new family is added (review K18 R3-2).
     // With a cut (event-seite-geruest v4 § 5, E10) the file joins its family instead: the same
     // cut replaces, the family keeps its font id and no role moves.
     const cut = input.weight !== undefined && input.style !== undefined ? { weight: input.weight, style: input.style } : null;
