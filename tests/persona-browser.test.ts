@@ -7,8 +7,11 @@
 // - Geheimnistest 1: the field never appears. Geheimnistest 2: the submit fails after the value
 //   was handed over. The synthetic password appears in no output, no child argument and no file.
 //
-// Without Node or Chromium for playwright-core these tests are skipped and say so; they never pass
-// without running.
+// - The password goes only to the configured sign-in address; a send elsewhere is blocked before
+//   it leaves, and success needs an access token of the expected persona.
+//
+// Without Node or Chromium for playwright-core these tests do not run: they show up as todo, and
+// with COMVENIO_REQUIRE_BROWSER_TESTS=1 as a failure. They never pass without running.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { networkInterfaces, tmpdir } from "node:os";
@@ -46,7 +49,15 @@ const NODE = Bun.which("node");
 const CHROMIUM = chromiumPath();
 const RUNNABLE = Boolean(NODE && CHROMIUM);
 if (!RUNNABLE) {
-  console.warn(`persona-browser: ÃœBERSPRUNGEN â€” ${!NODE ? "Node fehlt" : "Chromium fÃ¼r playwright-core fehlt"}; die Browsertests liefen nicht.`);
+  const reason = `${!NODE ? "Node fehlt" : "Chromium fÃ¼r playwright-core fehlt"}; die Browsertests liefen nicht (Nachweis ausstehend)`;
+  console.warn(`persona-browser: NICHT GELAUFEN â€” ${reason}.`);
+  if (process.env.COMVENIO_REQUIRE_BROWSER_TESTS === "1") {
+    test("persona browser tests are required here", () => {
+      throw new Error(reason);
+    });
+  } else {
+    test.todo(`persona browser tests â€” ${reason}`);
+  }
 }
 
 // The synthetic web app: a stand-in for node_modules/vite/bin/vite.js that serves a login form
@@ -81,7 +92,9 @@ http.createServer((req, res) => {
         answer.resume();
         res.statusCode = answer.statusCode;
         res.setHeader("content-type", "application/json");
-        res.end(JSON.stringify(answer.statusCode === 200 ? { access_token: "synthetic" } : { detail: "x" }));
+        const part = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+        const token = part({ alg: "HS256" }) + "." + part({ sub: config.sub }) + ".sig";
+        res.end(JSON.stringify(answer.statusCode === 200 ? { access_token: token, token_type: "bearer" } : { detail: "x" }));
       });
       report.end(body);
     });
@@ -143,7 +156,11 @@ describe.skipIf(!RUNNABLE)("web-login in the browser (dev-personas-kennwort v1 Â
     for (const root of roots) rmSync(root, { recursive: true, force: true });
   });
 
-  async function prepare(mode: "form" | "noform", browserArgs: (port: number) => string[] = personaBrowserArgs): Promise<Run> {
+  async function prepare(
+    mode: "form" | "noform",
+    browserArgs: (port: number) => string[] = personaBrowserArgs,
+    options: { loginUrl?: WebLoginDeps["login_url"] | null; sub?: string } = {},
+  ): Promise<Run> {
     const root = mkdtempSync(join(tmpdir(), "persona-browser-"));
     roots.push(root);
     const app = join(root, "app");
@@ -152,7 +169,7 @@ describe.skipIf(!RUNNABLE)("web-login in the browser (dev-personas-kennwort v1 Â
     mkdirSync(temp);
     writeFileSync(join(app, "package.json"), "{}");
     writeFileSync(join(app, "node_modules", "vite", "bin", "vite.js"), STUB);
-    writeFileSync(join(app, "fake.json"), JSON.stringify({ mode, foreign_port: foreign4.port, control_port: control.port }));
+    writeFileSync(join(app, "fake.json"), JSON.stringify({ mode, foreign_port: foreign4.port, control_port: control.port, sub: options.sub ?? PERSONA }));
     const backend = memoryBackend();
     const keystore = new PersonaKeyStore(() => backend, memoryIndex());
     await keystore.save(PERSONA, {
@@ -178,6 +195,8 @@ describe.skipIf(!RUNNABLE)("web-login in the browser (dev-personas-kennwort v1 Â
       login_timeout_ms: 15_000,
       vite_timeout_ms: 20_000,
       observe: (_source, text) => childOutput.push(text),
+      // The synthetic app takes the sign-in itself; null keeps the real DEV address.
+      ...(options.loginUrl === null ? {} : { login_url: options.loginUrl ?? ((appUrl: string) => `${appUrl}/auth/login`) }),
     };
     return { app, temp, spawned, childOutput, deps, keystore };
   }
@@ -319,6 +338,35 @@ describe.skipIf(!RUNNABLE)("web-login in the browser (dev-personas-kennwort v1 Â
     return { error, rendered };
   }
 
+  /** The command lines of all processes on this machine, Chromium started by Node included. */
+  async function allCommandLines(): Promise<string> {
+    const cmd = process.platform === "win32"
+      ? ["powershell", "-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { $_.CommandLine }"]
+      : ["ps", "-eo", "args"];
+    const child = Bun.spawn(cmd, { stdout: "pipe", stderr: "ignore" });
+    const text = await new Response(child.stdout).text();
+    await child.exited;
+    return text;
+  }
+
+  test("the password goes only to the sign-in address: a send elsewhere is blocked before it leaves", async () => {
+    // The real address of the CLI (the DEV sign-in); the synthetic app posts to itself instead.
+    const run = await prepare("form", personaBrowserArgs, { loginUrl: null });
+    loginBodies.length = 0;
+    const { error, rendered } = await capturedRun(() => startWebLogin({ persona: PERSONA, app: run.app, session: "ziel", headed: false }, run.deps));
+    expect(isPersonaError(error, "PERSONA_LOGIN_TARGET_NOT_DEV")).toBe(true);
+    expect(loginBodies).toEqual([]);
+    expect(leaks(run, rendered)).toEqual([]);
+  }, 90_000);
+
+  test("a 2xx without an access token of this persona is no sign-in", async () => {
+    const run = await prepare("form", personaBrowserArgs, { sub: "99999999-9999-4999-8999-999999999999" });
+    loginStatus = 200;
+    const error = await startWebLogin({ persona: PERSONA, app: run.app, session: "fremd", headed: false }, run.deps).catch((caught: unknown) => caught);
+    expect(isPersonaError(error, "PERSONA_LOGIN_FAILED")).toBe(true);
+    expect(run.deps.sessions.read().fremd).toBeUndefined();
+  }, 90_000);
+
   test("Geheimnistest 1: the field never appears â€” checked code, password nowhere", async () => {
     const run = await prepare("noform");
     loginBodies.length = 0;
@@ -344,6 +392,11 @@ describe.skipIf(!RUNNABLE)("web-login in the browser (dev-personas-kennwort v1 Â
       // profile still exist, no file under the child's temp directory holds it.
       expect(JSON.parse(loginBodies[0]!)).toMatchObject({ password: PASSWORD, remember_me: false });
       duringRun = filesContaining(run.temp, PASSWORD);
+      // Every process of the machine while browser, driver and Vite run: Chromium and its helpers
+      // started by Node included, not only what the CLI started itself.
+      const lines = await allCommandLines();
+      expect(lines).toContain("--remote-debugging-port=");
+      if (lines.includes(PASSWORD)) duringRun.push("process command line");
     } finally {
       release();
       loginDelay = null;

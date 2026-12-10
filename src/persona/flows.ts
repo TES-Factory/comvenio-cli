@@ -3,10 +3,17 @@
 // persona's own grant from the key store. Both only after the fixed DEV targets are checked.
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
-import { loadStoredOAuthState, readStoredState, type ComvenioCliState, type StoredComvenioCliState } from "../auth.ts";
+import {
+  loadStoredOAuthState,
+  MACHINE_CLIENT_ID_ENV,
+  MACHINE_CLIENT_SECRET_ENV,
+  readStoredState,
+  type ComvenioCliState,
+  type StoredComvenioCliState,
+} from "../auth.ts";
 import { CliConnectorClient, ConnectorClientError } from "../mcp/client.ts";
 import { fetchMachineAccessToken } from "../oauth/client.ts";
-import { PersonaError } from "./errors.ts";
+import { isPersonaError, PersonaError } from "./errors.ts";
 import { PersonaKeyStore, type PendingCreate, type PersonaRecord } from "./keystore.ts";
 import { grantSecretHash, newGrantSecret, newPassword, passwordHash } from "./secrets.ts";
 import { assertStoredSignInIsDev, PERSONA_TARGETS, personaRuntime, type PersonaTargets } from "./targets.ts";
@@ -27,21 +34,34 @@ export type PersonaDeps = {
   now: () => number;
 };
 
-/** The admin's stored browser sign-in, checked against the DEV targets before anything is sent. */
+/**
+ * The admin's stored browser sign-in, checked against the DEV targets before anything is sent.
+ * The file is read once; exactly the checked snapshot is loaded (token refresh included), so a
+ * sign-in or profile changed in between cannot move the target. A machine grant in the
+ * environment means a script runs as that grant: the admin steps then refuse instead of taking
+ * the rights of the person signed in on the machine (auth.ts loadState gives the grant priority).
+ */
 export async function adminConnection(
   env: Record<string, string | undefined> = process.env,
   read: () => StoredComvenioCliState = readStoredState,
-  load: () => Promise<ComvenioCliState> = loadStoredOAuthState,
+  load: (stored: StoredComvenioCliState) => Promise<ComvenioCliState> = loadStoredOAuthState,
 ): Promise<AdminConnection> {
-  assertStoredSignInIsDev(env, read);
-  const state = await load();
-  if (state.gatewayBaseUrl !== PERSONA_TARGETS.gateway || state.oauth.resource !== PERSONA_TARGETS.connector) {
+  if (env[MACHINE_CLIENT_ID_ENV] || env[MACHINE_CLIENT_SECRET_ENV]) throw new PersonaError("PERSONA_MACHINE_GRANT_SET");
+  const stored = assertStoredSignInIsDev(env, read);
+  const clubId = stored.connector.clubId;
+  if (!clubId) throw new PersonaError("PERSONA_TARGET_NOT_DEV");
+  const expectedClub = env.COMVENIO_EXPECT_CLUB?.trim();
+  if (expectedClub && clubId !== expectedClub) throw new PersonaError("PERSONA_CLUB_NOT_EXPECTED");
+  const state = await load(stored);
+  if (
+    state.gatewayBaseUrl !== PERSONA_TARGETS.gateway || state.oauth.resource !== PERSONA_TARGETS.connector
+    || state.clubId !== clubId
+  ) {
     throw new PersonaError("PERSONA_TARGET_NOT_DEV");
   }
-  if (!state.clubId) throw new PersonaError("PERSONA_TARGET_NOT_DEV");
   return {
-    client: new CliConnectorClient({ endpoint: PERSONA_TARGETS.connector, access_token: state.connectorToken }),
-    clubId: state.clubId,
+    client: new CliConnectorClient({ endpoint: PERSONA_TARGETS.connector, access_token: state.connectorToken, reject_redirects: true }),
+    clubId,
   };
 }
 
@@ -69,14 +89,24 @@ export async function personaConnection(
   const runtime = personaRuntime(env, targets);
   let accessToken: string;
   try {
-    accessToken = (await fetchMachineAccessToken(runtime, { clientId: record.client_id, clientSecret: record.client_secret })).accessToken;
-  } catch {
-    throw new PersonaError("PERSONA_GRANT_REJECTED");
+    accessToken = (await fetchMachineAccessToken(
+      runtime,
+      { clientId: record.client_id, clientSecret: record.client_secret },
+      { rejectRedirects: true },
+    )).accessToken;
+  } catch (error) {
+    throw new PersonaError(grantRefused(error) ? "PERSONA_GRANT_REJECTED" : "PERSONA_GRANT_UNREACHABLE");
   }
   return {
-    client: new CliConnectorClient({ endpoint: PERSONA_TARGETS.connector, access_token: accessToken }),
+    client: new CliConnectorClient({ endpoint: PERSONA_TARGETS.connector, access_token: accessToken, reject_redirects: true }),
     sub: tokenSubject(accessToken),
   };
+}
+
+/** The issuer refused the grant (a 4xx OAuth answer), as opposed to no or no clear answer. */
+function grantRefused(error: unknown): boolean {
+  return error instanceof Error
+    && /^OAuth-Anfrage fehlgeschlagen: (?:invalid_client|invalid_grant|unauthorized_client|invalid_scope|invalid_target|access_denied|HTTP 4\d\d)$/u.test(error.message);
 }
 
 export function defaultPersonaDeps(env: Record<string, string | undefined> = process.env): PersonaDeps {
@@ -230,19 +260,22 @@ export async function foundClubPersona(
 /**
  * § 3.3: sign in with the persona's own grant, check the subject, keep the new password as
  * pending first, then send only its bcrypt hash. 200 makes it current, a refusal drops it, an
- * unknown outcome keeps both (web-login then refuses).
+ * unknown outcome keeps both (web-login then refuses). A pending password of an earlier attempt
+ * with unknown outcome stays the lock: a refusal of the next attempt puts it back, so web-login
+ * keeps refusing until a change is confirmed.
  */
 export async function setPersonaPassword(input: { persona: string }, deps: PersonaDeps): Promise<{ user_id: string; password_set_at: string | null }> {
   const stored = await deps.keystore.require(input.persona);
   const connection = await deps.persona(stored);
   if (connection.sub !== input.persona) throw new PersonaError("PERSONA_IDENTITY_MISMATCH");
   const password = newPassword(deps.random);
+  const earlierPending = stored.password_pending;
   await deps.keystore.save(input.persona, { ...stored, password_pending: password });
   let hash: string;
   try {
     hash = await passwordHash(password);
   } catch (error) {
-    await deps.keystore.save(input.persona, { ...stored, password_pending: null });
+    await deps.keystore.save(input.persona, { ...stored, password_pending: earlierPending });
     throw error;
   }
   let answer: unknown;
@@ -254,8 +287,8 @@ export async function setPersonaPassword(input: { persona: string }, deps: Perso
     }));
   } catch (error) {
     if (definitelyRejected(error)) {
-      await deps.keystore.save(input.persona, { ...stored, password_pending: null });
-      throw new PersonaError("PERSONA_PASSWORD_REJECTED");
+      await deps.keystore.save(input.persona, { ...stored, password_pending: earlierPending });
+      throw new PersonaError(earlierPending ? "PERSONA_PASSWORD_PENDING" : "PERSONA_PASSWORD_REJECTED");
     }
     throw new PersonaError("PERSONA_PASSWORD_UNKNOWN");
   }
@@ -294,9 +327,12 @@ async function listedIds(client: CliConnectorClient, foundedClub?: string): Prom
 }
 
 /**
- * § 6.4: removes key store entries of personas that no longer exist. An entry whose club the
- * signed-in admin cannot list stays (unverified). Pending grant secrets older than 24 hours can
- * no longer be resumed and go as well.
+ * § 6.4: removes key store entries of personas that no longer exist. The list shows only
+ * personas with an active grant, so a missing row alone proves nothing (a revoked grant, another
+ * origin club): an entry goes only when the persona is not listed AND the DEV issuer refuses its
+ * grant. Then nothing the entry holds can act any more. Every other case stays (unverified), also
+ * an entry whose club the admin cannot list. Pending grant secrets older than 24 hours can no
+ * longer be resumed and go as well.
  */
 export async function forgetPersonas(deps: PersonaDeps): Promise<{ removed: string[]; kept: string[]; unverified: string[]; pending_removed: number }> {
   const admin = await deps.admin();
@@ -323,11 +359,21 @@ export async function forgetPersonas(deps: PersonaDeps): Promise<{ removed: stri
       }
       ids = others.get(stored.club_id) ?? null;
     }
-    if (ids === null) unverified.push(id);
-    else if (ids.has(id)) kept.push(id);
-    else {
+    if (ids?.has(id)) {
+      kept.push(id);
+      continue;
+    }
+    let refused = false;
+    try {
+      await deps.persona(stored);
+    } catch (error) {
+      refused = isPersonaError(error, "PERSONA_GRANT_REJECTED");
+    }
+    if (ids !== null && refused) {
       await deps.keystore.remove(id);
       removed.push(id);
+    } else {
+      unverified.push(id);
     }
   }
   let pendingRemoved = 0;

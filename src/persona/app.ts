@@ -11,19 +11,20 @@ import { PersonaError } from "./errors.ts";
 // The files Vite reads in development mode, in rising priority.
 export const VITE_ENV_FILES = [".env", ".env.local", ".env.development", ".env.development.local"] as const;
 
-/** Values of one key in a dotenv text (every occurrence; the last one wins in Vite). */
+// The line pattern of dotenv 16 (lib/main.js LINE), which Vite bundles for its .env files: it
+// takes `KEY=value` and `KEY: value`, quoted values over several lines and `export`.
+const DOTENV_LINE = /(?:^|^)\s*(?:export\s+)?([\w.-]+)(?:\s*=\s*?|:\s+?)(\s*'(?:\\'|[^'])*'|\s*"(?:\\"|[^"])*"|\s*`(?:\\`|[^`])*`|[^#\r\n]+)?\s*(?:#.*)?(?:$|$)/gm;
+
+/** Values of one key in a dotenv text as dotenv reads them (every occurrence; the last one wins). */
 export function dotenvValues(text: string, key: string): string[] {
   const values: string[] = [];
-  for (const raw of text.split(/\r?\n/u)) {
-    const match = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_.-]*)\s*=\s*(.*)$/u.exec(raw);
-    if (!match || match[1] !== key) continue;
-    let value = match[2]!.trim();
+  const lines = text.replace(/\r\n?/gm, "\n");
+  for (const match of lines.matchAll(DOTENV_LINE)) {
+    if (match[1] !== key) continue;
+    let value = (match[2] ?? "").trim();
     const quote = value[0];
-    if ((quote === '"' || quote === "'" || quote === "`") && value.lastIndexOf(quote) > 0) {
-      value = value.slice(1, value.lastIndexOf(quote));
-    } else {
-      value = value.replace(/\s+#.*$/u, "").trim();
-    }
+    value = value.replace(/^(['"`])([\s\S]*)\1$/m, "$2");
+    if (quote === '"') value = value.replace(/\\n/g, "\n").replace(/\\r/g, "\r");
     values.push(value);
   }
   return values;
@@ -45,8 +46,16 @@ export function loopbackTarget(value: string): boolean {
   return host === "localhost" || host === "[::1]" || /^127(?:\.\d{1,3}){3}$/u.test(host);
 }
 
-/** Checks the work tree and returns the Vite entry point. */
-export function checkApp(dir: string): { root: string; vite: string } {
+/** The dev proxy target when UTILS_SERVICE_URL is empty or unset (vite.config.ts). */
+export const DEFAULT_PROXY_TARGET = "http://127.0.0.1:8015";
+
+/**
+ * Checks the work tree and returns the Vite entry point and the checked proxy target: the value
+ * Vite would take from the files (later file, later line wins), or the loopback default. The CLI
+ * hands exactly this value to Vite in its environment, which Vite prefers to every .env file
+ * (loadEnv with prefix ""), so a line the check reads differently cannot take effect.
+ */
+export function checkApp(dir: string): { root: string; vite: string; proxy_target: string } {
   const root = resolve(dir);
   const vite = join(root, "node_modules", "vite", "bin", "vite.js");
   try {
@@ -56,6 +65,7 @@ export function checkApp(dir: string): { root: string; vite: string } {
   } catch {
     throw new PersonaError("PERSONA_APP_INVALID");
   }
+  let resolved = "";
   for (const file of VITE_ENV_FILES) {
     const path = join(root, file);
     if (!existsSync(path)) continue;
@@ -65,11 +75,11 @@ export function checkApp(dir: string): { root: string; vite: string } {
     } catch {
       throw new PersonaError("PERSONA_APP_NOT_DEV");
     }
-    if (dotenvValues(text, "UTILS_SERVICE_URL").some((value) => !loopbackTarget(value))) {
-      throw new PersonaError("PERSONA_APP_NOT_DEV");
-    }
+    const values = dotenvValues(text, "UTILS_SERVICE_URL");
+    if (values.some((value) => !loopbackTarget(value))) throw new PersonaError("PERSONA_APP_NOT_DEV");
+    if (values.length > 0) resolved = values.at(-1)!;
   }
-  return { root, vite };
+  return { root, vite, proxy_target: resolved || DEFAULT_PROXY_TARGET };
 }
 
 // What a child process of web-login keeps from the environment. Everything else goes: service

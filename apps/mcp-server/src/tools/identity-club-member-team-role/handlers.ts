@@ -63,15 +63,37 @@ function foundedClubQuery(input: JsonValue): { query?: Record<string, string> } 
   return typeof value === "string" ? { query: { founded_club_id: value } } : {};
 }
 
+const PERSONA_ANSWER_FIELDS = [
+  "user_id", "name", "email", "grant_id", "expires_at", "founded_club_id", "club_id", "member_id", "client_id",
+] as const;
+
 /**
- * A persona answer without its grant secret (dev-personas-kennwort v1 § 6.2). An auth-service
- * that still sends one does not pass it on: not to the caller and not into the stored record
- * of the write, which a repeat with the same key answers from.
+ * A persona answer of 01/04 reduced to the released fields (dev-personas-kennwort v1 § 6.2): only
+ * these reach the caller and the stored record of the write, which a repeat with the same key
+ * answers from. An answer that still carries a grant secret comes from an auth-service before
+ * § 6.2: it made its own secret and ignored the hash, so the caller's stored secret does not work.
+ * That is no success; the write stays an unknown outcome (the key stays held) and the secret is
+ * dropped here.
  */
-function withoutPersonaSecret(answer: JsonValue): JsonValue {
-  return answer !== null && typeof answer === "object" && !Array.isArray(answer)
-    ? without(answer, ["client_secret"])
-    : answer;
+function personaCreatedAnswer(answer: JsonValue, context: RequestContext): JsonObject {
+  const source = answer !== null && typeof answer === "object" && !Array.isArray(answer) ? answer : {};
+  if (Object.hasOwn(source, "client_secret")) {
+    throw createConnectorError({
+      code: "UPSTREAM_UNAVAILABLE",
+      message: "Der Dienst hat ein eigenes Grant-Secret erzeugt; die Persona ist mit dem gesendeten Hash nicht nutzbar.",
+      detail: "PERSONA_SECRET_FROM_SERVICE",
+      request_id: context.request_id,
+      retryable: false,
+    });
+  }
+  const picked: JsonObject = {};
+  for (const key of PERSONA_ANSWER_FIELDS) if (source[key] !== undefined) picked[key] = source[key]!;
+  const founded = source.founded_club;
+  if (founded !== null && typeof founded === "object" && !Array.isArray(founded)) {
+    picked.founded_club = Object.fromEntries((["id", "name", "slug"] as const)
+      .flatMap((key) => (founded[key] === undefined ? [] : [[key, founded[key]!]])));
+  }
+  return picked;
 }
 
 async function request(
@@ -970,7 +992,7 @@ const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
   async "cai.persona.01.create"(input, context, client) {
     const source = record(input);
     const body = Object.fromEntries((["first_name", "last_name", "client_secret_hash"] as const).flatMap((k) => (source[k] === undefined ? [] : [[k, source[k]!]])));
-    return withoutPersonaSecret(await request(client, context, "POST", "auth", "/dev/personas", { body }));
+    return personaCreatedAnswer(await request(client, context, "POST", "auth", "/dev/personas", { body }), context);
   },
   async "cai.persona.02.list"(input, context, client) {
     return request(client, context, "GET", "auth", "/dev/personas", foundedClubQuery(input));
@@ -994,7 +1016,7 @@ const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
     if (founded === null || typeof founded !== "object" || Array.isArray(founded) || typeof founded.id !== "string") {
       throw new Error("Die Persona wurde ohne bestätigten eigenen Verein gemeldet.");
     }
-    return withoutPersonaSecret(created);
+    return personaCreatedAnswer(created, context);
   },
   // Contract dev-personas-kennwort v1 § 3.1: the persona itself, with its own grant. The
   // auth-service checks the actor token again; the connector refuses another person before

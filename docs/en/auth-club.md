@@ -404,7 +404,10 @@ On the development environment a club admin creates test personas: an account,
 a membership with the member role and a machine grant that acts as that person.
 The persona commands always work against the fixed development environment,
 whatever the sign-in, a profile or a variable says; the admin's sign-in must
-come from `comvenio login --env dev`, otherwise nothing is sent.
+come from `comvenio login --env dev`, otherwise nothing is sent. With
+`COMVENIO_CLIENT_ID` or `COMVENIO_CLIENT_SECRET` set, `create`, `found-club`,
+`delete` and `forget` refuse (`PERSONA_MACHINE_GRANT_SET`);
+`COMVENIO_EXPECT_CLUB` binds them to the expected club.
 
 ```bash
 comvenio persona create --first-name Gast --json
@@ -431,11 +434,18 @@ comvenio persona forget --json
   names the CDP address on the own machine for a browser tool to take over. The
   command keeps running; when it ends (Ctrl+C or `web-logout`), the browser
   ends. If a `.env*` file of the work tree points the dev proxy elsewhere, it
-  stops with `PERSONA_APP_NOT_DEV`.
+  stops with `PERSONA_APP_NOT_DEV`. The password goes only to the sign-in of
+  the development environment; if the web app tries to send it elsewhere, the
+  send is blocked (`PERSONA_LOGIN_TARGET_NOT_DEV`). `web-login` needs Node and
+  Chromium and runs from the CLI's source checkout (`bun link`); the standalone
+  binary reports `PERSONA_BROWSER_UNAVAILABLE`. If the end of a session is not
+  confirmed, its entry stays and `web-logout` can be run again.
 - **Errors** name a fixed code (`PERSONA_…`) in the detail line, never the text
   of the browser or a server.
 - `found-club` and `delete` need `--yes`; without it nothing is sent. `delete`
-  removes the key store entry only once the deletion is confirmed.
+  removes the key store entry only once the deletion is confirmed. `forget`
+  removes an entry only when the persona is no longer listed and its grant is
+  refused; everything else stays as unverified.
 - As actions: `cai.persona.01.create` and `cai.persona.04.found_club` require
   `client_secret_hash`, `cai.persona.02.list` shows the club's personas,
   `cai.persona.03.delete` revokes the grant, ends the membership and removes the

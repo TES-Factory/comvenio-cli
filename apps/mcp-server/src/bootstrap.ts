@@ -544,6 +544,7 @@ export function createMcpDeploymentCandidate(
   });
   return new McpHttpServer({
     environment: config.environment,
+    upstreams: { api_base_url: config.api_base_url, auth_base_url: config.auth_base_url },
     public_origin: config.public_origin,
     edge_shared_secret: config.edge_shared_secret,
     openai_apps_challenge_token: config.openai_apps_challenge_token,

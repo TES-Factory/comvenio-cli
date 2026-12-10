@@ -10,7 +10,7 @@ import { checkApp, cleanEnvironment } from "./app.ts";
 import { PersonaError, type PersonaErrorCode } from "./errors.ts";
 import type { PersonaKeyStore } from "./keystore.ts";
 import { processAlive, SESSION_NAME, type SessionRegistry } from "./sessions.ts";
-import { PERSONA_BROWSER_HOSTS, personaRuntime } from "./targets.ts";
+import { PERSONA_BROWSER_HOSTS, PERSONA_TARGETS, personaRuntime } from "./targets.ts";
 
 /** Chromium flags of § 4.2. The CDP port listens on 127.0.0.1 (Chromium's default). */
 export function personaBrowserArgs(cdpPort: number): string[] {
@@ -54,7 +54,14 @@ export type WebLoginDeps = {
   vite_timeout_ms: number;
   /** Tests read the children's output to prove it holds no secret; otherwise it is dropped. */
   observe?: (source: "vite" | "driver", text: string) => void;
+  /**
+   * The only address the password may go to (§ 4.1): the DEV sign-in. Only the tests with the
+   * synthetic app on loopback replace it; the CLI never does.
+   */
+  login_url?: (appUrl: string) => string;
 };
+
+export const PERSONA_LOGIN_URL = `${PERSONA_TARGETS.gateway}/auth/login`;
 
 export function freeLoopbackPort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -90,6 +97,7 @@ const DRIVER_CODES: Record<string, PersonaErrorCode> = {
   LOGIN_FORM_MISSING: "PERSONA_LOGIN_FORM_MISSING",
   LOGIN_REJECTED: "PERSONA_LOGIN_REJECTED",
   LOGIN_FAILED: "PERSONA_LOGIN_FAILED",
+  LOGIN_TARGET_NOT_DEV: "PERSONA_LOGIN_TARGET_NOT_DEV",
 };
 
 function drain(stream: Child["stdout"], source: "vite" | "driver", observe: WebLoginDeps["observe"]): void {
@@ -105,13 +113,15 @@ function drain(stream: Child["stdout"], source: "vite" | "driver", observe: WebL
 }
 
 /** JSON events of the driver, one per line; anything else on its stdout is ignored. */
-function driverEvents(stream: Child["stdout"]): AsyncGenerator<Record<string, unknown>> {
+function driverEvents(stream: Child["stdout"], observe: WebLoginDeps["observe"]): AsyncGenerator<Record<string, unknown>> {
   return (async function* () {
     if (!stream || typeof stream === "number") return;
     const decoder = new TextDecoder();
     let buffer = "";
     for await (const chunk of stream) {
-      buffer += decoder.decode(chunk, { stream: true });
+      const text = decoder.decode(chunk, { stream: true });
+      observe?.("driver", text);
+      buffer += text;
       let newline = buffer.indexOf("\n");
       while (newline >= 0) {
         const line = buffer.slice(0, newline).trim();
@@ -169,11 +179,13 @@ export async function startWebLogin(
   if (!deps.node || !existsSync(deps.driver)) throw new PersonaError("PERSONA_BROWSER_UNAVAILABLE");
 
   const env = cleanEnvironment(deps.env);
+  // Vite prefers its environment to the .env files: it gets exactly the checked proxy target.
+  const viteEnv = { ...env, UTILS_SERVICE_URL: app.proxy_target };
   const output = deps.observe ? "pipe" : "ignore";
   const vitePort = await deps.freePort();
   const appUrl = `http://127.0.0.1:${vitePort}`;
   const vite = deps.spawn([deps.node, app.vite, "--host", "127.0.0.1", "--port", String(vitePort), "--strictPort"], {
-    cwd: app.root, env, stdin: "ignore", stdout: output, stderr: output,
+    cwd: app.root, env: viteEnv, stdin: "ignore", stdout: output, stderr: output,
   });
   drain(vite.stdout, "vite", deps.observe);
   drain(vite.stderr, "vite", deps.observe);
@@ -214,6 +226,8 @@ export async function startWebLogin(
     stdin.write(`${JSON.stringify({
       app_url: appUrl,
       login_path: "/login",
+      login_url: (deps.login_url ?? (() => PERSONA_LOGIN_URL))(appUrl),
+      persona_id: input.persona,
       email: stored.email,
       password: stored.password_current,
       args: deps.browserArgs(cdpPort),
@@ -223,7 +237,7 @@ export async function startWebLogin(
       login_timeout_ms: deps.login_timeout_ms,
     })}\n`);
     stdin.flush?.();
-    const events = driverEvents(driver.stdout);
+    const events = driverEvents(driver.stdout, deps.observe);
     let outcome: PersonaErrorCode | "ok" = "PERSONA_BROWSER_FAILED";
     for await (const event of events) {
       if (event.event === "logged_in") {
@@ -237,8 +251,10 @@ export async function startWebLogin(
       if (event.event === "closed") break;
     }
     if (outcome !== "ok") throw new PersonaError(outcome);
+    const browserId = await browserIdAt(cdpPort);
+    if (!browserId) throw new PersonaError("PERSONA_BROWSER_FAILED");
     const session = {
-      pid: process.pid, persona: input.persona, cdp_port: cdpPort, app_url: appUrl, started_at: new Date().toISOString(),
+      pid: process.pid, persona: input.persona, cdp_port: cdpPort, browser_id: browserId, app_url: appUrl, started_at: new Date().toISOString(),
     };
     deps.sessions.put(input.session, session);
     const current = driver;
@@ -276,9 +292,30 @@ export async function startWebLogin(
   }
 }
 
+/** The browser behind a loopback CDP port: its socket address on that port and its instance id. */
+async function browserAt(cdpPort: number): Promise<{ socket: string; id: string } | null> {
+  const response = await fetch(`http://127.0.0.1:${cdpPort}/json/version`, { signal: AbortSignal.timeout(3_000) });
+  const version = await response.json() as { webSocketDebuggerUrl?: unknown };
+  if (typeof version.webSocketDebuggerUrl !== "string") return null;
+  const socket = new URL(version.webSocketDebuggerUrl);
+  const id = /^\/devtools\/browser\/([0-9a-f-]{36})$/u.exec(socket.pathname)?.[1];
+  if (socket.protocol !== "ws:" || socket.hostname !== "127.0.0.1" || socket.port !== String(cdpPort) || !id) return null;
+  return { socket: socket.href, id };
+}
+
+async function browserIdAt(cdpPort: number): Promise<string | null> {
+  try {
+    return (await browserAt(cdpPort))?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Ends a running web-login: closes the browser over its loopback CDP port; the web-login process
- * then stops Vite and ends. No process is killed by number (a reused number could be another one).
+ * Ends a running web-login: closes exactly the browser of this session (its instance id, not only
+ * its port) over the loopback CDP port; the web-login process then stops Vite and ends. No process
+ * is killed by number. The entry goes only when the end is confirmed or the session provably
+ * ended (its web-login process is gone); otherwise it stays for another attempt.
  */
 export async function webLogout(
   input: { session: string },
@@ -287,25 +324,42 @@ export async function webLogout(
 ): Promise<{ session: string; closed: boolean }> {
   const session = sessions.read()[input.session];
   if (!session) throw new PersonaError("PERSONA_SESSION_UNKNOWN");
-  let closed = false;
+  const forget = () => {
+    if (sessions.read()[input.session]?.browser_id === session.browser_id) sessions.remove(input.session);
+  };
+  const owner = session.pid !== process.pid && processAlive(session.pid);
+  let browser: { socket: string; id: string } | null = null;
   try {
-    const version = await (await fetch(`http://127.0.0.1:${session.cdp_port}/json/version`, { signal: AbortSignal.timeout(3_000) })).json() as { webSocketDebuggerUrl?: unknown };
-    const socketUrl = typeof version.webSocketDebuggerUrl === "string" ? new URL(version.webSocketDebuggerUrl) : null;
-    if (socketUrl && socketUrl.protocol === "ws:" && socketUrl.hostname === "127.0.0.1" && socketUrl.port === String(session.cdp_port)) {
-      await new Promise<void>((resolve) => {
-        const socket = new WebSocket(socketUrl.href);
-        const timer = setTimeout(() => { socket.close(); resolve(); }, 5_000);
-        socket.onopen = () => socket.send(JSON.stringify({ id: 1, method: "Browser.close" }));
-        socket.onmessage = () => { clearTimeout(timer); closed = true; socket.close(); resolve(); };
-        socket.onerror = () => { clearTimeout(timer); resolve(); };
-        socket.onclose = () => { clearTimeout(timer); resolve(); };
-      });
-    }
+    browser = await browserAt(session.cdp_port);
   } catch {
-    // No browser behind the port: the session is gone already.
+    browser = null;
   }
+  if (!browser || browser.id !== session.browser_id) {
+    // Not this browser behind the port (none, or a later one): nothing is closed. Ended for sure
+    // only when the web-login process is gone as well.
+    if (owner) throw new PersonaError("PERSONA_SESSION_UNCONFIRMED");
+    forget();
+    return { session: input.session, closed: false };
+  }
+  // Browser.close often ends the browser before it answers; the end is confirmed by the browser
+  // instance being gone from its port, not by the answer.
+  await new Promise<void>((resolve) => {
+    const socket = new WebSocket(browser!.socket);
+    const timer = setTimeout(() => { socket.close(); resolve(); }, 5_000);
+    socket.onopen = () => socket.send(JSON.stringify({ id: 1, method: "Browser.close" }));
+    socket.onmessage = () => { clearTimeout(timer); socket.close(); resolve(); };
+    socket.onerror = () => { clearTimeout(timer); resolve(); };
+    socket.onclose = () => { clearTimeout(timer); resolve(); };
+  });
+  let acknowledged = false;
+  const gone = Date.now() + 10_000;
+  while (!acknowledged && Date.now() < gone) {
+    acknowledged = (await browserIdAt(session.cdp_port)) !== session.browser_id;
+    if (!acknowledged) await Bun.sleep(200);
+  }
+  if (!acknowledged) throw new PersonaError("PERSONA_SESSION_UNCONFIRMED");
   const deadline = Date.now() + wait.timeout_ms;
-  while (closed && processAlive(session.pid) && session.pid !== process.pid && Date.now() < deadline) await Bun.sleep(200);
-  if (sessions.read()[input.session]?.cdp_port === session.cdp_port) sessions.remove(input.session);
-  return { session: input.session, closed };
+  while (owner && processAlive(session.pid) && Date.now() < deadline) await Bun.sleep(200);
+  forget();
+  return { session: input.session, closed: true };
 }

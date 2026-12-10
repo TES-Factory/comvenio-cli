@@ -1,3 +1,4 @@
+import { actionToolName, DEVELOPMENT_ONLY_ACTION_IDS, developmentUpstreamsHold, type DomainUpstreams } from "./development-only.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
@@ -746,14 +747,6 @@ class DomainConfirmationRouter {
   }
 }
 
-function actionToolName(actionId: string): string {
-  const base = actionId.replace(/^cai\./u, "cv_").replace(/[^a-z0-9]+/gu, "_")
-    .replace(/^_+|_+$/gu, "");
-  if (base.length <= 64) return base;
-  const hash = createHash("sha256").update(actionId).digest("hex").slice(0, 8);
-  return `${base.slice(0, 55).replace(/_+$/u, "")}_${hash}`;
-}
-
 function actionOutputSchema(
   definition: DomainDefinition,
   resultSchema: z.ZodType,
@@ -1298,48 +1291,13 @@ function highestRisk(operations: DomainOperation[]): ActionRisk {
   return "read";
 }
 
-/**
- * Actions that exist only on DEV (Test-Personas, Tom 2026-12-05): never in the production
- * catalog, never in the provider submissions, never registered on a production connector.
- * The backend route is closed on production as well (auth-service /dev/personas).
- */
-/**
- * Actions released only on DEV until their services run on PROD: the free event page needs
- * event-service and web-page with contract event-seite-geruest v1 on the environment (§ 9.5).
- * An entry leaves this list with the PROD release, which Tom decides.
- */
-// cai.plan.14.model: the 3D site plan, accepted for DEV only (contract event-lageplan-3d v1).
-// cai.event.36.feed_…: the event's guest feed (moments), DEV only for the Jagabluat festival page.
-// cai.event.37/38: image of a moment and the public anchor sources (homepage-datenanker v1.3), DEV only.
-// cai.plan.15.layout, cai.menu.12.allergen_review: Saalplanung (catering v4, lageplan-3d v2), DEV only.
-export const DEVELOPMENT_RELEASED_ACTION_IDS: ReadonlySet<string> = new Set([
-  "cai.event.35.page_scaffold", "cai.plan.14.model", "cai.event.36.feed_list_post_moderation_approve_reject",
-  "cai.event.37.feed_image_upload", "cai.event.38.public_anchor_sources",
-  "cai.plan.15.layout", "cai.menu.12.allergen_review",
-]);
-export const DEVELOPMENT_ONLY_ACTION_IDS: ReadonlySet<string> = new Set([
-  "cai.persona.01.create", "cai.persona.02.list", "cai.persona.03.delete", "cai.persona.04.found_club",
-  "cai.persona.05.password",
-  ...DEVELOPMENT_RELEASED_ACTION_IDS,
-]);
-
-/**
- * The fixed DEV upstreams (contract dev-personas-kennwort v1 § 2.3). COMVENIO_API_BASE_URL and
- * AUTH_SERVICE_BASE_URL can both be overridden; a DEV-only action runs only while both name
- * exactly these addresses, so a connector pointed elsewhere sends nothing for it.
- */
-export const DEVELOPMENT_UPSTREAMS = Object.freeze({
-  api_base_url: "https://apidev.comvenio.app",
-  auth_base_url: "https://apidev.comvenio.app/auth",
-});
-
-export type DomainUpstreams = { api_base_url?: string | undefined; auth_base_url?: string | undefined };
-
-export function developmentUpstreamsHold(upstreams: DomainUpstreams | undefined): boolean {
-  const exact = (value: string | undefined) => (typeof value === "string" ? value.replace(/\/+$/u, "") : null);
-  return exact(upstreams?.api_base_url) === DEVELOPMENT_UPSTREAMS.api_base_url
-    && exact(upstreams?.auth_base_url) === DEVELOPMENT_UPSTREAMS.auth_base_url;
-}
+export {
+  DEVELOPMENT_ONLY_ACTION_IDS,
+  DEVELOPMENT_RELEASED_ACTION_IDS,
+  DEVELOPMENT_UPSTREAMS,
+  developmentUpstreamsHold,
+  type DomainUpstreams,
+} from "./development-only.ts";
 
 export function availableIn(actionId: string, environment: OAuthEnvironment): boolean {
   return environment !== "production" || !DEVELOPMENT_ONLY_ACTION_IDS.has(actionId);

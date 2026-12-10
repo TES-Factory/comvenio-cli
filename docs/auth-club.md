@@ -417,7 +417,10 @@ eine Mitgliedschaft mit der Rolle Mitglied und einen Maschinen-Grant, der als
 diese Person handelt. Die Persona-Befehle arbeiten immer gegen die feste
 Entwicklungsumgebung, auch wenn die Anmeldung, ein Profil oder eine Variable
 etwas anderes nennt; die Anmeldung des Admins muss mit `comvenio login --env dev`
-entstanden sein, sonst wird nichts gesendet.
+entstanden sein, sonst wird nichts gesendet. Sind `COMVENIO_CLIENT_ID` oder
+`COMVENIO_CLIENT_SECRET` gesetzt, verweigern `create`, `found-club`, `delete` und
+`forget` (`PERSONA_MACHINE_GRANT_SET`); `COMVENIO_EXPECT_CLUB` bindet sie an den
+erwarteten Verein.
 
 ```bash
 comvenio persona create --first-name Gast --json        # Persona im angemeldeten Verein
@@ -445,11 +448,18 @@ comvenio persona forget --json                          # Einträge ohne Persona
   durch ein Browser-Werkzeug. Der Befehl bleibt stehen; endet er (Strg+C oder
   `web-logout`), endet der Browser. Setzt eine `.env*`-Datei des Arbeitsbaums
   den Dev-Proxy auf ein fremdes Ziel, bricht er mit `PERSONA_APP_NOT_DEV` ab.
+  Das Kennwort geht nur an die Anmeldung der Entwicklungsumgebung; will die
+  Web-App es woandershin schicken, wird der Versand gesperrt
+  (`PERSONA_LOGIN_TARGET_NOT_DEV`). `web-login` braucht Node und Chromium und
+  läuft aus dem Quellstand des CLI (`bun link`); die eigenständige Programmdatei
+  meldet `PERSONA_BROWSER_UNAVAILABLE`. Ist das Ende einer Sitzung nicht
+  bestätigt, bleibt ihr Eintrag, und `web-logout` kann wiederholt werden.
 - **Fehler** nennen einen festen Code (`PERSONA_…`) in der Detailzeile, nie den
   Text des Browsers oder eines Servers.
 - `found-club` und `delete` brauchen `--yes`; ohne wird nichts gesendet.
   `delete` entfernt den Schlüsselbund-Eintrag erst, wenn das Löschen bestätigt
-  ist.
+  ist. `forget` entfernt einen Eintrag nur, wenn die Persona nicht mehr gelistet
+  ist und ihr Grant abgelehnt wird; alles andere bleibt als ungeprüft stehen.
 - Als Actions: `cai.persona.01.create` und `cai.persona.04.found_club` verlangen
   `client_secret_hash`, `cai.persona.02.list` zeigt die Personas des Vereins,
   `cai.persona.03.delete` widerruft den Grant, beendet die Mitgliedschaft und
