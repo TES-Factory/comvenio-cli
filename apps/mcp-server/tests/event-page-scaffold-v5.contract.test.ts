@@ -83,8 +83,8 @@ const previewBase = { operation: "preview", event_id: event, html: HTML, slots: 
 const PREVIEW_ANSWER = { preview_id: previewId, expires_at: null, url: null };
 
 describe("writer stage 6 (v5.1 § 1-§ 3)", () => {
-  test("the CLI knows the forms of v5", () => {
-    expect(SCAFFOLD_WRITER_STAGE).toBe(6);
+  test("the CLI knows the forms of v5 (and since v5.4 those of writer stage 7)", () => {
+    expect(SCAFFOLD_WRITER_STAGE).toBeGreaterThanOrEqual(6);
   });
   test("set and preview send 6, also for a phase row", async () => {
     const set = await run(setBase, { ...ownEvent, [`PUT ${SCAFFOLD}`]: stored });

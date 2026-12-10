@@ -13,7 +13,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { executeK8Operation } from "../src/tools/event-plan/handlers.ts";
-import { SCAFFOLD_WRITER_STAGE } from "../src/tools/event-plan/scaffold-count.ts";
+import { DEFAULT_WRITER_STAGE } from "../src/tools/event-plan/scaffold-count.ts";
 import { K8_ACTION_SCHEMAS } from "../src/tools/event-plan/schemas.ts";
 
 type Args = Parameters<typeof executeK8Operation>;
@@ -64,7 +64,8 @@ describe("event-live-status v1 § 6: preview with a moment", () => {
     const { write, result } = await run(SCAFFOLD, preview({ zeitpunkt: moment }), { ...ownEvent, ...created({ zeitpunkt: moment }) });
     expect(write.path).toBe(`${EVENT}/page-scaffold/preview`);
     expect(write.body.zeitpunkt).toBe(moment);
-    expect(write.body.rules_version).toBe(SCAFFOLD_WRITER_STAGE);
+    // Without formen_stand the connector sends 6 (event-seite-geruest v5.4 § 4.1).
+    expect(write.body.rules_version).toBe(DEFAULT_WRITER_STAGE);
     expect(result.zeitpunkt).toBe(moment);
     expect(result.hint).toContain("Zeitpunkt");
   });
