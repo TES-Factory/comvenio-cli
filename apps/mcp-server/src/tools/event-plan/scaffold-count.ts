@@ -28,10 +28,21 @@
  * The highest stage whose forms this CLI knows; sent as rules_version by set and preview (v4 § 12).
  * Stage 3: assets, img/SVG image with data-datei and the slot event.speisekarte (v4 § 5, § 6 E8).
  * Stage 6 (event-seite-geruest v5.1 § 1): the template festtag and the slots event.hier,
- * event.tischplan and event.karten_alle of v5. A writer of 6 knows the stages 1 to 5 as well. An
- * event-service before v5.1 takes 0 to 5 only and refuses 6 with 422 (v5.1 § 4).
+ * event.tischplan and event.karten_alle of v5. Writer stage 7 (event-seite-geruest v5.4 § 1, § 2,
+ * v5.4.1 § 3): the slot kind video and the attributes data-nav-leiste, data-nav-leiste-breite and
+ * data-nav-scheibe of v4 stage 4.
+ * The connector sends min(formen_stand, 7); without formen_stand it sends 6. 4 and 5 carry no forms (v5.4 § 1, § 4.1).
+ * An event-service before v5.4 takes 0 to 6 only and refuses 7 with 422.
  */
-export const SCAFFOLD_WRITER_STAGE = 6;
+export const SCAFFOLD_WRITER_STAGE = 7;
+/** v5.4 § 4.1: what set and preview send when the caller names no formen_stand (the stage before 7). */
+export const DEFAULT_WRITER_STAGE = 6;
+/** v5.4 § 4.1: rules_version = min(formen_stand, SCAFFOLD_WRITER_STAGE); without formen_stand 6. */
+export function writerStage(formenStand: unknown): number {
+  return typeof formenStand === "number" && Number.isInteger(formenStand) && formenStand >= 0
+    ? Math.min(formenStand, SCAFFOLD_WRITER_STAGE)
+    : DEFAULT_WRITER_STAGE;
+}
 /** The stage from which the count rule of § 7 applies on the service. */
 export const COUNT_RULE_STAGE = 2;
 
@@ -270,4 +281,34 @@ export function slotPrecheck(input: ScaffoldSlotsInput): SlotRefusal | null {
   if (before === null || after === null) return null;
   const word = after.slice("scaffold_too_large: ".length) as SlotPartWord;
   return { word, message: MESSAGES[word] };
+}
+
+/** v5.4 § 2, v5.4.1 § 3: the forms of writer stage 7, recognised by name like the event-service does. */
+const STAGE7_SLOT_KINDS = new Set(["video"]);
+const STAGE7_ATTRS = new Set(["data-nav-leiste", "data-nav-leiste-breite", "data-nav-scheibe"]);
+function htmlHasStage7(html: unknown): boolean {
+  if (typeof html !== "string" || !html.toLowerCase().includes("data-nav-")) return false;
+  for (const tag of tags(html)) {
+    if (tag.kind === "start" && [...tag.attrs.keys()].some((name) => STAGE7_ATTRS.has(name))) return true;
+  }
+  return false;
+}
+function slotsHaveStage7(slots: unknown): boolean {
+  const entries = Array.isArray(slots) ? slots : isRecord(slots) ? Object.values(slots) : [];
+  return entries.some((entry) => isRecord(entry) && (
+    (typeof entry.kind === "string" && STAGE7_SLOT_KINDS.has(entry.kind))
+    || (entry.kind === "text" && isRecord(entry.config) && htmlHasStage7(entry.config.content))
+  ));
+}
+/**
+ * The writer stage a stored skeleton needs (v5.4 § 4.1: show names it): 7 when html, slots, the
+ * header or the rich text of a text slot holds a form of v5.4 § 2 / v5.4.1 § 3, else null. Search
+ * places as the event-service (geruest_zaehlregel.forms_stage); look-alikes such as
+ * data-nav-leisten, data-nav-link, video_x or event.video do not count.
+ */
+export function neededWriterStage(row: { html?: unknown; slots?: unknown; header?: unknown }): number | null {
+  const header = isRecord(row.header) ? row.header : null;
+  const found = htmlHasStage7(row.html) || slotsHaveStage7(row.slots)
+    || (header !== null && (htmlHasStage7(header.html) || slotsHaveStage7(header.slots)));
+  return found ? SCAFFOLD_WRITER_STAGE : null;
 }

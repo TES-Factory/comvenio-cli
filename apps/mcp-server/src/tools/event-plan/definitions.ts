@@ -130,7 +130,9 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
   "cai.event.09.area_list_add_show_update_delete_bulk_copy": action({
     action_id: "cai.event.09.area_list_add_show_update_delete_bulk_copy", domain: "event", source_action: "area list|add|show|update|delete|bulk|copy", operations: [
       read("list", "/events/areas/by-event/{event_id}"), hostWrite("add", "POST", "/events/areas/"), read("show", "/events/areas/{area_id}"),
-      write("update", "PATCH", "/events/areas/{area_id}"), write("delete", "DELETE", "/events/areas/{area_id}", "critical_write"),
+      // update reads the area back after a write of image_kind (homepage-datenanker v1.5 § 3.4, § 9 step 4).
+      op({ name: "update", risk: "reversible_write", routes: [route("PATCH", "event", "/events/areas/{area_id}"), route("GET", "event", "/events/areas/{area_id}")] }),
+      write("delete", "DELETE", "/events/areas/{area_id}", "critical_write"),
       hostWrite("bulk", "POST", "/events/areas/bulk", "critical_write"), write("copy", "POST", "/events/areas/copy-to-events", "critical_write"),
       // Opening hours of an area (homepage-datenanker v1.3 § 1.3, table event_area_hours): one window
       // per day. The area is read first; its event must belong to the selected club. hours_set
@@ -169,6 +171,9 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
       // Tier, area, order or the advertising mark of a link (homepage-datenanker v1.3 § 1.5, L2). The
       // link must be one of the named event's, and the event one of the selected club's.
       op({ name: "link_update", risk: "reversible_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", "/events/{event_id}/sponsor-links", "preflight"), route("PATCH", "event", "/events/sponsor-links/{link_id}")] }),
+      // "Supported by" (homepage-datenanker v1.5 § 6.1): only a person confirms that the partner gets
+      // nothing in return, with preview and confirmation; the link list is read back afterwards.
+      op({ name: "link_support_confirm", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", "/events/{event_id}/sponsor-links", "preflight"), route("PATCH", "event", "/events/sponsor-links/{link_id}")] }),
       read("tier_list", "/events/{event_id}/sponsor-tier-mappings"), write("tier_add", "POST", "/events/{event_id}/sponsor-tier-mappings"), write("tier_update", "PATCH", "/events/sponsor-tier-mappings/{mapping_id}"), write("tier_delete", "DELETE", "/events/sponsor-tier-mappings/{mapping_id}", "critical_write"), write("tier_sync", "POST", "/events/{event_id}/sponsor-tier-mappings/sync", "critical_write"),
       read("program_by_sponsor", "/events/sponsor-links/{link_id}/program-items"), read("program_by_item", "/events/program-items/{item_id}/sponsor-links"), write("program_add", "POST", "/events/sponsor-links/{link_id}/program-items"), write("program_delete", "DELETE", "/events/sponsor-links/{link_id}/program-items/{item_id}", "critical_write"),
     ],
@@ -315,7 +320,8 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
   "cai.plan.01.list": action({ action_id: "cai.plan.01.list", domain: "plan", source_action: "list", operations: [read("list", "/events/{event_id}/map-plans")] }),
   "cai.plan.02.show": action({ action_id: "cai.plan.02.show", domain: "plan", source_action: "show", operations: [read("show", "/events/map-plans/{plan_id}/map")] }),
   "cai.plan.03.create": action({ action_id: "cai.plan.03.create", domain: "plan", source_action: "create", operations: [write("create", "POST", "/events/{event_id}/map-plans")] }),
-  "cai.plan.04.update": action({ action_id: "cai.plan.04.update", domain: "plan", source_action: "update", operations: [write("update", "PATCH", "/events/map-plans/{plan_id}")] }),
+  // update reads the plan back after a write of public_stand_date (homepage-datenanker v1.5 § 7, § 9 step 4).
+  "cai.plan.04.update": action({ action_id: "cai.plan.04.update", domain: "plan", source_action: "update", operations: [op({ name: "update", risk: "reversible_write", routes: [route("PATCH", "event", "/events/map-plans/{plan_id}"), route("GET", "event", "/events/map-plans/{plan_id}/map")] })] }),
   "cai.plan.05.delete": action({ action_id: "cai.plan.05.delete", domain: "plan", source_action: "delete", operations: [write("delete", "DELETE", "/events/map-plans/{plan_id}", "critical_write")] }),
   "cai.plan.06.zone_list_create_update_delete_link_unlink": action({ action_id: "cai.plan.06.zone_list_create_update_delete_link_unlink", domain: "plan", source_action: "zone list|create|update|delete|link|unlink", operations: [read("list", "/events/map-plans/{plan_id}/map"), write("create", "POST", "/events/map-zones"), write("update", "PATCH", "/events/map-zones/{zone_id}"), write("delete", "DELETE", "/events/map-zones/{zone_id}", "critical_write"), write("link", "POST", "/events/map-zones/{zone_id}/areas"), write("unlink", "DELETE", "/events/map-zones/{zone_id}/areas/{area_id}", "critical_write")] }),
   "cai.plan.07.table_create_duplicate_update_delete": action({ action_id: "cai.plan.07.table_create_duplicate_update_delete", domain: "plan", source_action: "table create|duplicate|update|delete", operations: [write("create", "POST", "/events/tables"), write("duplicate", "POST", "/events/tables/{table_id}/duplicate"), write("update", "PATCH", "/events/tables/{table_id}"), write("delete", "DELETE", "/events/tables/{table_id}", "critical_write")] }),
