@@ -240,3 +240,82 @@ describe("no hidden removal through 04/05 (homepage-geruest-modus v2.3 § 4.4)",
     }
   });
 });
+
+describe("the reason reaches the customer in reviewed forms (homepage-geruest-modus v2.3 § 4.1)", () => {
+  async function published(error: unknown, actionId: string) {
+    const { publicToolError } = await import("../src/public-tool-error.ts");
+    const answer = publicToolError({ request_id: "req", scopes: ["admin.write"] } as never, "https://example.invalid", error, "write", actionId);
+    return {
+      text: (answer.content[0] as { text: string }).text,
+      detail: (answer.structuredContent as Record<string, unknown>).detail,
+    };
+  }
+  async function refusal(promise: Promise<unknown>): Promise<unknown> {
+    try {
+      await promise;
+    } catch (error) {
+      return error;
+    }
+    throw new Error("not refused");
+  }
+  const inUse = (over: Record<string, unknown>) => usage({ entfernbar: false, ...over });
+
+  test("a used font names role, page with title and phase, theme and the way forward", async () => {
+    const error = await refusal(prepare((call) => (call.service === "event" ? { title: "Gründungsfest" }
+      : inUse({ rollen: ["heading", "body"], geruest: [{ event_id: eventId, phase: "LIVE" }], themen: [{ event_id: eventId }] }))));
+    const out = await published(error, id);
+    const sentence = "Die Schrift wird noch verwendet: die Schriftrolle „Überschrift“, die Schriftrolle „Fließtext“, "
+      + "die Veranstaltungsseite von „Gründungsfest“ (während der Veranstaltung), das Design-Thema von „Gründungsfest“. "
+      + "Erst die Schriftrolle im Vereinsdesign (cai.club.05.design) bzw. die Veranstaltungsseite oder das Thema auf eine andere Schrift umstellen, dann entfernen.";
+    expect(out.detail).toBe(sentence);
+    expect(out.text).toContain(`Grund: ${sentence}`);
+  });
+
+  test("an unreadable event, more than ten places and the restored removal keep their form", async () => {
+    const pages = Array.from({ length: 12 }, () => ({ event_id: eventId, phase: null }));
+    const error = await refusal(confirm({ etag, family: "Jaga Serif", file_ids: [fontId] }, (call) => {
+      if (call.service === "event") refuse(call, 403, null, "PERMISSION_DENIED");
+      return refuse(call, 409, { code: "font_in_use", zurueckgesetzt: true, rollen: [], geruest: pages, themen: [] }, "CONFLICT");
+    }));
+    const out = await published(error, id);
+    expect(out.detail).toStartWith("Die Schrift wurde gerade verwendet und bleibt eingetragen. Die Schrift wird noch verwendet: die Veranstaltungsseite von eine Veranstaltung des Vereins, ");
+    expect(out.detail).toContain(", 2 weitere Stellen. Erst die Schriftrolle");
+  });
+
+  test("a title with quotes or a line break is cleaned so the form holds", async () => {
+    const error = await refusal(prepare((call) => (call.service === "event" ? { title: "Fest „2026“\nund mehr" }
+      : inUse({ geruest: [{ event_id: eventId, phase: "PRE_EVENT" }] }))));
+    expect((await published(error, id)).detail).toContain("die Veranstaltungsseite von „Fest 2026 und mehr“ (vor der Veranstaltung)");
+  });
+
+  test("the fixed refusals of the removal pass, also from the 04/05 settings write", async () => {
+    for (const [status, code, detail, text] of [
+      [412, "CONFLICT", { code: "font_changed" }, "Die Schrift wurde inzwischen geändert; Vorschau neu erzeugen."],
+      [422, "VALIDATION_FAILED", { code: "font_cut_not_removable" }, "Einzelne Schnitte lassen sich noch nicht entfernen."],
+      [409, "CONFLICT", { code: "font_id_ambiguous" }, "Die Kennung ist im Schriftregister des Vereins nicht eindeutig; bitte den Support kontaktieren."],
+    ] as const) {
+      const error = await refusal(confirm({ etag, family: "x", file_ids: [fontId] }, (call) => refuse(call, status, detail, code)));
+      expect((await published(error, id)).detail).toBe(text);
+    }
+    const { K7_ACTION_HANDLERS } = await tools();
+    const client = { request: async (call: Call) => refuse(call, 409, { code: "font_remove_required", missing: [fontId] }, "CONFLICT") };
+    const input = K7_ACTION_SCHEMAS["cai.club.05.design"].input.parse({ club_id: clubId, design_settings: { fonts: [] } }) as JsonValue;
+    const error = await refusal(K7_ACTION_HANDLERS["cai.club.05.design"]!(input, context as never, client as never));
+    expect((await published(error, "cai.club.05.design")).detail).toContain(`(${fontId})`);
+  });
+
+  test("the forms pass only for their own actions and only as written by the connector", async () => {
+    const sentence = "Die Schrift wird noch verwendet: die Schriftrolle „Überschrift“. "
+      + "Erst die Schriftrolle im Vereinsdesign (cai.club.05.design) bzw. die Veranstaltungsseite oder das Thema auf eine andere Schrift umstellen, dann entfernen.";
+    const coded = (detail: string) => createConnectorError({ code: "CONFLICT", message: "intern", detail, request_id: "req", retryable: false });
+    expect((await published(coded(sentence), id)).detail).toBe(sentence);
+    expect((await published(coded(sentence), "cai.event.35.page_scaffold")).detail).toBeUndefined();
+    for (const forged of [
+      sentence.replace("„Überschrift“", "„Max Mustermann“"),
+      sentence.replace("die Schriftrolle „Überschrift“", "die Veranstaltungsseite von „x“ mit Gästen von Verein B"),
+      `${sentence} Zusatz`,
+    ]) {
+      expect((await published(coded(forged), id)).detail).toBeUndefined();
+    }
+  });
+});
