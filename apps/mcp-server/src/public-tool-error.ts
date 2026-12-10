@@ -121,6 +121,9 @@ const DATA_ANCHOR_REASONS: readonly string[] = [
   // a filter the template binds (area_id in bereich, day_event_id in festtag), a source outside
   // its template (festtag, festtag_bereiche, news_artikel).
   "data_filter_forbidden", "data_source_context",
+  // homepage-datenanker v1.5 § 5.2: karte_ab, karte_ab_angebot and karte_ab_pfand not together in
+  // one element with data-wenn="karte_ab" (club-service geruest_datenanker._preis_vollstaendig).
+  "data_preis_unvollstaendig",
 ];
 /**
  * event-seite-geruest v5: club-service geruest_v5_endzustand (§ 7, a rule without condition hides

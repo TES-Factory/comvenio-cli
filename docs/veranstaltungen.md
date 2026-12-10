@@ -95,7 +95,7 @@ Ein `403` bedeutet fehlendes Recht. Ein `404` kann bei nicht sichtbaren Daten ab
 Statt des Design-Studios kann die öffentliche Eventseite ein eigenes Gerüst zeigen: HTML und CSS des Vereins mit benannten Platzhaltern (`data-slot`), in die Comvenio Texte, Bilder und ganze Abschnitte des Events setzt. Die Action ist zurzeit nur auf DEV freigegeben. Jeder Schritt braucht `manage_events` für das Event.
 
 1. Gerüst lesen: `comvenio action call cai.event.35.page_scaffold --input '{"operation":"show","event_id":"<event-id>"}'`. Die Antwort nennt `scaffold` (Modus, HTML, CSS, `slots` als Liste mit `name`), `warnings` der Prüfung und `etag`. Ohne Gerüst antwortet Comvenio mit `scaffold_not_found`.
-2. Gerüst anlegen (kritisch, erst Vorschau, dann `comvenio action confirm`). Große Eingaben am besten als Datei: `comvenio action call cai.event.35.page_scaffold --input @festseite.json` mit
+2. Gerüst anlegen (kritisch, erst Vorschau, dann `comvenio action confirm`). Ein Aufruf darf als Ganzes höchstens 100 KiB (102400 Bytes JSON) groß sein, auch wenn jedes Feld unter seiner Grenze bleibt (HTML 64 KiB, CSS 32 KiB, Kopf 16 KiB, Bewegungs-CSS 8 KiB); darüber antwortet Comvenio mit `VALIDATION_FAILED` und nennt Größe und Grenze. Inline-SVG daher besser als Datei der Vereinsablage einbinden. Große Eingaben am besten als Datei: `comvenio action call cai.event.35.page_scaffold --input @festseite.json` mit
    ```json
    {"operation":"set","event_id":"<event-id>","create":true,"mode":"studio",
     "html":"<main class=\"fest\"><h1 data-slot=\"titel\"></h1><section aria-label=\"Programm\" data-slot=\"programm\"></section><a data-slot=\"kontakt\"></a></main>",
@@ -227,6 +227,7 @@ Fehler bei Ansichten, Dialogen und Grenzen je Teil:
 Fehler bei Festtag, Tischplan und Bewegung (event-seite-geruest v5):
 - `scaffold_invalid: data_source_context`: `festtag` oder `festtag_bereiche` außerhalb der Vorlage `festtag`, `news_artikel` außerhalb der Vorlage `artikel`.
 - `scaffold_invalid: data_filter_forbidden`: ein Filter, den die Vorlage selbst bindet (`area_id` in der Vorlage `bereich`, `day_event_id` in der Vorlage `festtag`).
+- `scaffold_invalid: data_preis_unvollstaendig`: `karte_ab`, `karte_ab_angebot` und `karte_ab_pfand` stehen nicht gemeinsam in einem Element mit `data-wenn="karte_ab"` (homepage-datenanker v1.5 § 5.2).
 - `scaffold_invalid: tischplan_bereich`: Ein Tischplan außerhalb der Vorlage `bereich` nennt keinen öffentlichen Bereich des Fests oder seiner Festtage in `area_id`.
 - `scaffold_invalid: bewegung_endzustand`: Eine CSS-Regel verbirgt Text oder Bild im ruhenden Zustand.
 - `scaffold_invalid: slot_kind` bei `event.hier`, `event.tischplan` oder `event.karten_alle`, `vokabular_wert` bei der Vorlage `festtag`, `data_source_unknown` bei `festtag` oder `festtag_bereiche`: Die Formen von v5 sind in dieser Umgebung noch nicht freigegeben. Es wurde nichts geschrieben.
