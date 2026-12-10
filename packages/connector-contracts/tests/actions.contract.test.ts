@@ -234,8 +234,9 @@ describe("Comvenio connector inventory contract", () => {
     // +2 image of a moment and public anchor sources, DEV only (contract homepage-datenanker v1.3, cai.event.37..38).
     // +2 Saalplanung, DEV only (contracts event-festival-catering v4, event-lageplan-3d v2: cai.plan.15.layout, cai.menu.12.allergen_review).
     // +1 password of a test persona, DEV only (contract dev-personas-kennwort v1 § 3, cai.persona.05.password).
-    expect(directActionIds).toHaveLength(477);
-    expect(new Set(directActionIds).size).toBe(477);
+    // +1 remove a club font family (contract homepage-geruest-modus v2.3 § 4.1, cai.club.40.font_remove).
+    expect(directActionIds).toHaveLength(478);
+    expect(new Set(directActionIds).size).toBe(478);
     expect(additiveActionIds).toEqual([
       // Chronicle backfill (user-service, task ee9703ef): no legacy command; MasterAdmin only.
       "cai.chronicle.01.backfill",
@@ -273,6 +274,8 @@ describe("Comvenio connector inventory contract", () => {
       "cai.club.37.channel_create",
       "cai.club.38.message_list",
       "cai.club.39.message_post",
+      // Remove a club font family (homepage-geruest-modus v2.3): no legacy command.
+      "cai.club.40.font_remove",
       // Kein Legacy-Gegenstueck: Die Seite einer Community (community-hub 14)
       // entstand nach dem Legacy-Inventar; der Verein der Anmeldung muss
       // Mitgliedsverein der Community sein.
@@ -482,8 +485,8 @@ describe("Comvenio connector inventory contract", () => {
     expect(Object.keys(definitions).sort()).toEqual([...directActionIds].sort());
     expect(Object.keys(schemas).sort()).toEqual([...directActionIds].sort());
     expect(summary).toMatchObject({
-      discovered_actions: 477,
-      published_domain_actions: 475,
+      discovered_actions: 478,
+      published_domain_actions: 476,
       blocked_action_ids: [
         "cai.club.01.info",
         "cai.role.15.effective",
@@ -654,11 +657,11 @@ function k7Dependencies(client: ComvenioApiClient): K7ExecutionDependencies {
 }
 
 describe("K7 identity, club, member, team and role contract", () => {
-  test("TC-01/TC-02: maps all seven domains and exactly 140 inventoried actions", () => {
+  test("TC-01/TC-02: maps all seven domains and exactly 141 inventoried actions", () => {
     // +1 cai.persona.05.password (dev-personas-kennwort v1, DEV only).
-    expect(K7_ACTION_IDS).toHaveLength(140);
-    expect(Object.keys(K7_ACTION_DEFINITIONS)).toHaveLength(140);
-    expect(Object.keys(K7_ACTION_SCHEMAS)).toHaveLength(140);
+    expect(K7_ACTION_IDS).toHaveLength(141);
+    expect(Object.keys(K7_ACTION_DEFINITIONS)).toHaveLength(141);
+    expect(Object.keys(K7_ACTION_SCHEMAS)).toHaveLength(141);
 
     const sets = createK7ToolSets(k7Dependencies(k7Client(async () => null)));
     expect({
@@ -673,7 +676,7 @@ describe("K7 identity, club, member, team and role contract", () => {
       profile: sets.profile.listDefinitions().length,
       follow: sets.follow.listDefinitions().length,
       notification: sets.notification.listDefinitions().length,
-    }).toEqual({ identity: 1, club: 39, member: 21, team: 7, teams: 34, role: 15, feedback: 2, chronicle: 1, profile: 4, follow: 10, notification: 1 });
+    }).toEqual({ identity: 1, club: 40, member: 21, team: 7, teams: 34, role: 15, feedback: 2, chronicle: 1, profile: 4, follow: 10, notification: 1 });
     expect(K7_ACTION_IDS.some((id) => /login|logout|log_service|master.?admin/iu.test(id))).toBe(false);
   });
 

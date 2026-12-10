@@ -13,7 +13,7 @@ import {
 import { z } from "zod";
 
 import { K7_ACTION_DEFINITIONS, validateK7Definitions } from "./definitions.ts";
-import { K7_ACTION_HANDLERS } from "./handlers.ts";
+import { K7_ACTION_HANDLERS, K7_CONFIRMATION_PREPARERS } from "./handlers.ts";
 import { K7_ACTION_SCHEMAS } from "./schemas.ts";
 import type {
   K7ActionDefinition,
@@ -22,6 +22,7 @@ import type {
   K7Domain,
   K7ExecutionDependencies,
   K7ExecutionRequest,
+  K7PreparedConfirmation,
 } from "./types.ts";
 
 export interface K7VisibilityRequest {
@@ -136,7 +137,82 @@ export abstract class K7ToolSet {
     });
   }
 
+  /**
+   * The read a critical action needs before its preview (homepage-geruest-modus v2.3 § 4.1), after
+   * the same checks as `execute`; undefined for actions without one.
+   */
+  async prepareConfirmation(requestInput: K7ExecutionRequest): Promise<K7PreparedConfirmation | undefined> {
+    const preparer = K7_CONFIRMATION_PREPARERS[requestInput.action_id];
+    if (!preparer) return undefined;
+    const { input, context } = this.#authorize(requestInput);
+    try {
+      return await preparer(input, context, this.#dependencies.client);
+    } catch (error) {
+      if (isConnectorError(error) && error.code === "PERMISSION_DENIED") {
+        await this.#dependencies.on_backend_forbidden?.({ action_id: requestInput.action_id, context });
+        throw connectorError(context, "PERMISSION_DENIED", "Der Fachservice hat die Aktion im aktuellen Kontext abgelehnt.");
+      }
+      throw error;
+    }
+  }
+
   async execute(requestInput: K7ExecutionRequest): Promise<K7ActionResult> {
+    const { definition, input, context, snapshot } = this.#authorize(requestInput);
+
+    const handler = K7_ACTION_HANDLERS[definition.action_id];
+    if (definition.execution_gate !== "job" && !handler) {
+      throw connectorError(context, "CONFIG_INVALID", "Der Tool-Handler ist nicht vollständig konfiguriert.");
+    }
+    const bound = requestInput.bound;
+
+    try {
+      let result: JsonValue;
+      if (definition.execution_gate === "job") {
+        if (!this.#dependencies.job_starter) {
+          throw connectorError(context, "CONFIG_INVALID", "Der sichere Datei-Job-Start ist noch nicht konfiguriert.");
+        }
+        result = await this.#dependencies.job_starter.start({ definition, input, context, capability_snapshot: snapshot });
+      } else if (definition.execution_gate === "write_safety") {
+        if (!this.#dependencies.write_safety) {
+          throw connectorError(context, "CONFIG_INVALID", "Der Write-Safety-Flow ist noch nicht konfiguriert.");
+        }
+        result = await this.#dependencies.write_safety.execute(
+          { definition, input, context, capability_snapshot: snapshot },
+          () => handler!(input, context, this.#dependencies.client, bound),
+        );
+      } else {
+        result = await handler!(input, context, this.#dependencies.client, bound);
+      }
+
+      let safeResult: unknown;
+      try {
+        safeResult = K7_ACTION_SCHEMAS[definition.action_id].output.parse(result);
+      } catch (error) {
+        if (error instanceof z.ZodError) {
+          throw connectorError(context, "UPSTREAM_UNAVAILABLE", "Der Fachservice hat keine freigegebene Antwortform geliefert.");
+        }
+        throw error;
+      }
+      assertJsonValue(safeResult, context);
+      return { action_id: definition.action_id, result: safeResult };
+    } catch (error) {
+      if (isConnectorError(error) && error.code === "PERMISSION_DENIED") {
+        await this.#dependencies.on_backend_forbidden?.({ action_id: definition.action_id, context });
+        throw connectorError(context, "PERMISSION_DENIED", "Der Fachservice hat die Aktion im aktuellen Kontext abgelehnt.");
+      }
+      if (isConnectorError(error) && error.code === "NOT_FOUND") {
+        throw connectorError(context, "NOT_FOUND", "Die angeforderte Ressource wurde nicht gefunden.");
+      }
+      throw error;
+    }
+  }
+
+  #authorize(requestInput: K7ExecutionRequest): {
+    definition: K7ActionDefinition;
+    input: JsonValue;
+    context: RequestContext;
+    snapshot: NonNullable<K7ExecutionRequest["capability_snapshot"]>;
+  } {
     const context = normalizeRequestContext(requestInput.context);
     const definition = K7_ACTION_DEFINITIONS[requestInput.action_id];
     if (!definition || definition.domain !== this.domain) {
@@ -189,51 +265,7 @@ export abstract class K7ToolSet {
       throw connectorError(context, "TENANT_MISMATCH", "Die Aktion überschreitet den gewählten Abteilungskontext.");
     }
 
-    const handler = K7_ACTION_HANDLERS[definition.action_id];
-    if (definition.execution_gate !== "job" && !handler) {
-      throw connectorError(context, "CONFIG_INVALID", "Der Tool-Handler ist nicht vollständig konfiguriert.");
-    }
-
-    try {
-      let result: JsonValue;
-      if (definition.execution_gate === "job") {
-        if (!this.#dependencies.job_starter) {
-          throw connectorError(context, "CONFIG_INVALID", "Der sichere Datei-Job-Start ist noch nicht konfiguriert.");
-        }
-        result = await this.#dependencies.job_starter.start({ definition, input, context, capability_snapshot: snapshot });
-      } else if (definition.execution_gate === "write_safety") {
-        if (!this.#dependencies.write_safety) {
-          throw connectorError(context, "CONFIG_INVALID", "Der Write-Safety-Flow ist noch nicht konfiguriert.");
-        }
-        result = await this.#dependencies.write_safety.execute(
-          { definition, input, context, capability_snapshot: snapshot },
-          () => handler!(input, context, this.#dependencies.client),
-        );
-      } else {
-        result = await handler!(input, context, this.#dependencies.client);
-      }
-
-      let safeResult: unknown;
-      try {
-        safeResult = K7_ACTION_SCHEMAS[definition.action_id].output.parse(result);
-      } catch (error) {
-        if (error instanceof z.ZodError) {
-          throw connectorError(context, "UPSTREAM_UNAVAILABLE", "Der Fachservice hat keine freigegebene Antwortform geliefert.");
-        }
-        throw error;
-      }
-      assertJsonValue(safeResult, context);
-      return { action_id: definition.action_id, result: safeResult };
-    } catch (error) {
-      if (isConnectorError(error) && error.code === "PERMISSION_DENIED") {
-        await this.#dependencies.on_backend_forbidden?.({ action_id: definition.action_id, context });
-        throw connectorError(context, "PERMISSION_DENIED", "Der Fachservice hat die Aktion im aktuellen Kontext abgelehnt.");
-      }
-      if (isConnectorError(error) && error.code === "NOT_FOUND") {
-        throw connectorError(context, "NOT_FOUND", "Die angeforderte Ressource wurde nicht gefunden.");
-      }
-      throw error;
-    }
+    return { definition, input: input as JsonValue, context, snapshot };
   }
 }
 

@@ -19,7 +19,7 @@ import {
   redactPositionRole,
   redactWhoami,
 } from "./privacy.ts";
-import type { K7ActionHandler, K7ActionId } from "./types.ts";
+import type { K7ActionHandler, K7ActionId, K7ConfirmationPreparer } from "./types.ts";
 
 type JsonObject = { [key: string]: JsonValue };
 
@@ -292,6 +292,165 @@ function valuesRecord(value: JsonValue): Record<string, boolean> {
   }));
 }
 
+
+// ── Remove a club font family (homepage-geruest-modus v2.3 § 4.1) ─────────────
+
+const FONT_ROLE_NAMES: Record<string, string> = { heading: "Überschrift", body: "Fließtext" };
+const FONT_PHASE_NAMES: Record<string, string> = {
+  PRE_EVENT: "vor der Veranstaltung", LIVE: "während der Veranstaltung", POST_EVENT: "nach der Veranstaltung",
+};
+
+function fontError(context: RequestContext, code: Parameters<typeof createConnectorError>[0]["code"], message: string, retryable = false): Error {
+  return createConnectorError({ code, message, request_id: context.request_id, retryable });
+}
+
+/** A club-service call of the font removal with its coded refusal (`{"detail": {"code": …}}`) kept. */
+async function fontCall(
+  client: ComvenioApiClient,
+  context: RequestContext,
+  method: ComvenioHttpMethod,
+  path: string,
+  options: { if_match?: string; body?: JsonValue } = {},
+): Promise<{ value?: JsonValue; error?: unknown; status?: number; coded?: JsonObject }> {
+  let status: number | undefined;
+  let coded: JsonObject | undefined;
+  try {
+    const value = await client.request({
+      method, service: "club", path, context, ...options,
+      on_error_detail: (answer: number, detail: JsonValue) => {
+        status = answer;
+        if (detail !== null && typeof detail === "object" && !Array.isArray(detail)) coded = detail;
+      },
+    });
+    return { value };
+  } catch (error) {
+    return { error, status, coded };
+  }
+}
+
+async function eventTitle(client: ComvenioApiClient, context: RequestContext, eventId: unknown, titles: Map<string, string>): Promise<string> {
+  const fallback = "eine Veranstaltung des Vereins";
+  if (typeof eventId !== "string") return fallback;
+  const known = titles.get(eventId);
+  if (known !== undefined) return known;
+  let title = fallback;
+  try {
+    const event = await request(client, context, "GET", "event", `/events/${eventId}`);
+    if (event !== null && typeof event === "object" && !Array.isArray(event) && typeof event.title === "string" && event.title.trim()) {
+      title = `„${event.title.trim().slice(0, 120)}“`;
+    }
+  } catch {
+    // Not readable for this sign-in: the neutral name stays.
+  }
+  titles.set(eventId, title);
+  return title;
+}
+
+/** Where the family is still used, in customer language, with the way forward (§ 4.1). */
+async function fontUsageText(client: ComvenioApiClient, context: RequestContext, usage: JsonObject): Promise<string> {
+  const titles = new Map<string, string>();
+  const parts: string[] = [];
+  const roles = Array.isArray(usage.rollen) ? usage.rollen.filter((role): role is string => typeof role === "string") : [];
+  for (const role of roles) parts.push(`die Schriftrolle „${FONT_ROLE_NAMES[role] ?? role}“`);
+  const pages = Array.isArray(usage.geruest) ? usage.geruest.slice(0, 10) : [];
+  for (const hit of pages) {
+    const item = hit !== null && typeof hit === "object" && !Array.isArray(hit) ? hit : {};
+    const phase = typeof item.phase === "string" ? FONT_PHASE_NAMES[item.phase] : undefined;
+    parts.push(`die Veranstaltungsseite von ${await eventTitle(client, context, item.event_id, titles)}${phase ? ` (${phase})` : ""}`);
+  }
+  const themes = Array.isArray(usage.themen) ? usage.themen.slice(0, 10) : [];
+  for (const hit of themes) {
+    const item = hit !== null && typeof hit === "object" && !Array.isArray(hit) ? hit : {};
+    parts.push(`das Design-Thema von ${await eventTitle(client, context, item.event_id, titles)}`);
+  }
+  const more = (Array.isArray(usage.geruest) ? usage.geruest.length : 0) + (Array.isArray(usage.themen) ? usage.themen.length : 0)
+    - pages.length - themes.length;
+  if (more > 0) parts.push(`${more} weitere Stellen`);
+  return `Die Schrift wird noch verwendet: ${parts.join(", ")}. `
+    + "Erst die Schriftrolle im Vereinsdesign (cai.club.05.design) bzw. die Veranstaltungsseite oder das Thema auf eine andere Schrift umstellen, dann entfernen.";
+}
+
+/** The refusals of usage and removal by their code (§ 4.1 table). */
+async function fontRefusal(
+  client: ComvenioApiClient,
+  context: RequestContext,
+  answer: { error?: unknown; status?: number; coded?: JsonObject },
+  phase: "preview" | "confirm",
+): Promise<Error> {
+  const code = typeof answer.coded?.code === "string" ? answer.coded.code : null;
+  if (code === "font_in_use" && answer.coded) {
+    const back = answer.coded.zurueckgesetzt === true ? "Die Schrift wurde gerade verwendet und bleibt eingetragen. " : "";
+    return fontError(context, "CONFLICT", back + await fontUsageText(client, context, answer.coded));
+  }
+  if (code === "font_changed") return fontError(context, "CONFLICT", "Die Schrift wurde inzwischen geändert; Vorschau neu erzeugen.");
+  if (code === "font_not_found") return fontError(context, "NOT_FOUND", "Diese Vereinsschrift gibt es nicht.");
+  if (code === "font_cut_not_removable") return fontError(context, "VALIDATION_FAILED", "Einzelne Schnitte lassen sich noch nicht entfernen.");
+  if (code === "font_id_ambiguous") {
+    return fontError(context, "CONFLICT", "Die Kennung ist im Schriftregister des Vereins nicht eindeutig; bitte den Support kontaktieren.");
+  }
+  if (code === "font_usage_unavailable") {
+    const back = answer.coded?.zurueckgesetzt === true ? " Die Schrift bleibt eingetragen." : "";
+    return fontError(context, "UPSTREAM_UNAVAILABLE",
+      `Ob die Schrift noch verwendet wird, ist gerade nicht feststellbar; nichts wurde entfernt.${back} Bitte später erneut versuchen.`, true);
+  }
+  if (phase === "preview" && code === null && isConnectorError(answer.error)
+    && (answer.error.code === "NOT_FOUND" || (answer.error.code === "VALIDATION_FAILED" && /405|Method Not Allowed/u.test(answer.error.message)))) {
+    return fontError(context, "UPSTREAM_UNAVAILABLE", "Das Entfernen von Vereinsschriften ist noch nicht verfügbar.");
+  }
+  return answer.error instanceof Error ? answer.error : fontError(context, "UPSTREAM_UNAVAILABLE", "Der Comvenio-Dienst hat nicht geantwortet.", true);
+}
+
+function fontPath(input: JsonValue): string {
+  return `/clubs/${string(input, "club_id")}/settings/fonts/${string(input, "font_id")}`;
+}
+
+/** The preview: reads the usage; a used family gets no preview, a free one its sentence and the ETag. */
+const prepareFontRemove: K7ConfirmationPreparer = async (input, context, client) => {
+  const answer = await fontCall(client, context, "GET", `${fontPath(input)}/usage`);
+  if (answer.value === undefined) throw await fontRefusal(client, context, answer, "preview");
+  const usage = record(answer.value);
+  const etag = usage.etag;
+  const family = typeof usage.family === "string" ? usage.family.slice(0, 64) : "";
+  const files = Array.isArray(usage.file_ids) ? usage.file_ids.length : 0;
+  if (typeof etag !== "string" || !etag || !family || files < 1) {
+    throw fontError(context, "UPSTREAM_UNAVAILABLE", "Der Comvenio-Dienst hat keine freigegebene Antwortform geliefert.");
+  }
+  if (usage.entfernbar !== true) throw fontError(context, "CONFLICT", await fontUsageText(client, context, usage));
+  return {
+    safe_summary: `Die Vereinsschrift „${family}“ (${files} ${files === 1 ? "Datei" : "Dateien"}) wird aus den Vereinsschriften entfernt. `
+      + "Keine Schriftrolle, keine Veranstaltungsseite und kein Thema nutzt sie. "
+      + "Die Schriftdateien bleiben gespeichert, bleiben öffentlich abrufbar und stehen mit ihren Kennungen in der Dateiliste des Vereins, "
+      + "die jeder ohne Anmeldung einsehen kann. Die Familie kann mit den vorhandenen Datei-IDs wieder eingetragen oder neu hochgeladen werden.",
+    bound: { etag, family, file_ids: usage.file_ids as JsonValue },
+  };
+};
+
+/**
+ * PUT of the settings. A list of fonts without a registered family is refused by the club-service
+ * (409 font_remove_required, homepage-geruest-modus v2.3 § 2.3); the caller learns the way to remove one.
+ */
+async function settingsWrite(client: ComvenioApiClient, context: RequestContext, clubId: string, body: JsonObject): Promise<JsonValue> {
+  const answer = await fontCall(client, context, "PUT", `/clubs/${clubId}/settings`, { body });
+  if (answer.value !== undefined) return answer.value;
+  if (answer.coded?.code === "font_remove_required") {
+    const missing = Array.isArray(answer.coded.missing)
+      ? answer.coded.missing.filter((value): value is string => typeof value === "string" && UUID_TEXT.test(value)).slice(0, 20)
+      : [];
+    throw fontError(context, "CONFLICT",
+      "Die Schriftliste ließe eingetragene Vereinsschriften weg"
+      + (missing.length ? ` (${missing.join(", ")})` : "")
+      + ". Um eine einzelne Vereinsschrift aus dem Register zu entfernen, verwende die Aktion ‚Schrift entfernen‘ (cai.club.40.font_remove); "
+      + "zum Ändern die vollständige Liste aus cai.club.03.settings senden.");
+  }
+  throw answer.error;
+}
+
+const UUID_TEXT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+
+export const K7_CONFIRMATION_PREPARERS: Readonly<Partial<Record<K7ActionId, K7ConfirmationPreparer>>> = Object.freeze({
+  "cai.club.40.font_remove": prepareFontRemove,
+});
+
 const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
   async "cai.whoami.01.whoami"(_input, context, client) {
     return redactWhoami(await request(client, context, "GET", "user", "/users/me"), context);
@@ -306,16 +465,10 @@ const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
     return redactClubSettings(result);
   },
   async "cai.club.04.settings_update"(input, context, client) {
-    const result = await request(client, context, "PUT", "club", `/clubs/${string(input, "club_id")}/settings`, {
-      body: nested(input, "settings"),
-    });
-    return redactClubSettings(result);
+    return redactClubSettings(await settingsWrite(client, context, string(input, "club_id"), nested(input, "settings")));
   },
   async "cai.club.05.design"(input, context, client) {
-    const result = await request(client, context, "PUT", "club", `/clubs/${string(input, "club_id")}/settings`, {
-      body: { design_settings: nested(input, "design_settings") },
-    });
-    return redactClubSettings(result);
+    return redactClubSettings(await settingsWrite(client, context, string(input, "club_id"), { design_settings: nested(input, "design_settings") }));
   },
   async "cai.club.06.department_list"(input, context, client) {
     const data = record(input);
@@ -513,6 +666,42 @@ const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
     }
     const body: JsonObject = { content: string(input, "content"), message_type: "text" };
     return publicMessage(await request(client, context, "POST", "message", `/channels/${channelId}/messages`, { body }), context);
+  },
+
+  // Confirmed removal: the ETag read in the preview goes as If-Match (§ 4.1); without it nothing is sent.
+  async "cai.club.40.font_remove"(input, context, client, bound) {
+    const etag = bound?.etag;
+    if (typeof etag !== "string" || !etag) {
+      throw fontError(context, "CONFIRMATION_MISMATCH", "Die Vorschau fehlt; erst die Vorschau erzeugen, dann bestätigen.");
+    }
+    const answer = await fontCall(client, context, "DELETE", fontPath(input), { if_match: etag });
+    if (answer.value !== undefined) return answer.value;
+    const lost = answer.coded === undefined && isConnectorError(answer.error)
+      && (answer.error.code === "UPSTREAM_TIMEOUT" || answer.error.code === "UPSTREAM_UNAVAILABLE");
+    if (!lost) throw await fontRefusal(client, context, answer, "confirm");
+    // The answer is lost after the DELETE went out: the register says whether the family is still there.
+    const fontId = string(input, "font_id").toLowerCase();
+    let settings: JsonObject;
+    try {
+      settings = record(await request(client, context, "GET", "club", `/clubs/${string(input, "club_id")}/settings`));
+    } catch {
+      throw fontError(context, "UPSTREAM_UNAVAILABLE",
+        "Die Verbindung brach nach dem Entfernen ab; ob die Schrift entfernt wurde, ist unbekannt. Bitte die Vereinsschriften neu lesen (cai.club.03.settings).", true);
+    }
+    const design = settings.design_settings !== null && typeof settings.design_settings === "object" && !Array.isArray(settings.design_settings)
+      ? settings.design_settings : {};
+    const fonts = Array.isArray(design.fonts) ? design.fonts : [];
+    const still = fonts.some((font) => font !== null && typeof font === "object" && !Array.isArray(font)
+      && typeof font.id === "string" && font.id.toLowerCase() === fontId);
+    if (still) {
+      throw fontError(context, "UPSTREAM_UNAVAILABLE",
+        "Die Verbindung brach ab; die Schrift ist weiterhin eingetragen, nichts wurde entfernt. Bitte erneut versuchen.", true);
+    }
+    return {
+      fonts,
+      removed: { font_id: fontId, family: typeof bound?.family === "string" ? bound.family : "", file_ids: bound?.file_ids ?? [] },
+      file_kept: true,
+    };
   },
 
   async "cai.member.01.list"(input, context, client) {

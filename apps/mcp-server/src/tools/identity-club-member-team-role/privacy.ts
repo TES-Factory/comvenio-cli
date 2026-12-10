@@ -286,13 +286,22 @@ export function redactClubSettings(value: unknown): JsonValue {
       if (type !== undefined) safeTokens.type = type;
       safeDesign.tokens = safeTokens;
     }
-    // Club font register (homepage-generator 18): ids, families, formats and
-    // licence notes are the club's own design data, no member data.
+    // Club font register (homepage-generator 18): ids, families, formats,
+    // licence notes and cuts are the club's own design data, no member data.
+    // Every family with its files (homepage-geruest-modus v2.3 § 4.2): a cut-down
+    // list written back would now be refused, and a lost cut would be gone.
     if (Array.isArray(designRecord.fonts)) {
       safeDesign.fonts = designRecord.fonts
         .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === "object" && !Array.isArray(entry))
-        .slice(0, 2)
-        .map((entry) => pick(entry, ["id", "family", "format", "lizenz"]));
+        .map((entry) => {
+          const font = pick(entry, ["id", "family", "format", "lizenz"]);
+          if (Array.isArray(entry.dateien)) {
+            font.dateien = entry.dateien
+              .filter((file): file is Record<string, unknown> => Boolean(file) && typeof file === "object" && !Array.isArray(file))
+              .map((file) => pick(file, ["id", "format", "weight", "weight_max", "style", "size_bytes"]));
+          }
+          return font;
+        });
     }
     const hinweise = missingClubFonts(safeDesign);
     if (hinweise.length > 0) safeDesign.font_hinweise = hinweise;
