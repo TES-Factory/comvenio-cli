@@ -453,6 +453,20 @@ specs.get(key("cai.event.13.program_list_add_update_delete_reorder", "add"))!.pa
 // The event-service needs the club and the area of a programme item (EventProgramItemCreate);
 // without them every add ended in 422 (vereinsjahr simulation on DEV, 2026-12-05).
 specs.get(key("cai.event.13.program_list_add_update_delete_reorder", "add"))!.body = nested("item", (i) => ({ club_id: string(i, "club_id") }));
+/**
+ * event-live-status v1 § 3: the planner answer names a start without an end (ende_fehlt, set by the
+ * event-service). The CLI says the planner's sentence at add and update; an answer without the
+ * field (a service before v1) gets no hint: the CLI does not compute it itself.
+ */
+const PROGRAM_END_MISSING = "Ohne Ende zeigt die Festseite nicht, dass dieser Punkt gerade läuft.";
+const programAnswer = (raw: JsonValue): JsonValue => {
+  // The same redaction as every other answer of the event plan (no user ids of the planners).
+  const value = redactEventPlanValue(raw);
+  if (value === null || typeof value !== "object" || Array.isArray(value) || value.ende_fehlt !== true) return value;
+  return { ...value, hint: PROGRAM_END_MISSING };
+};
+specs.get(key("cai.event.13.program_list_add_update_delete_reorder", "add"))!.response = programAnswer;
+specs.get(key("cai.event.13.program_list_add_update_delete_reorder", "update"))!.response = programAnswer;
 // EventProgramItemReorder wants [{id, sort_order}]; item_ids carries the new order (gaps of 10 leave room).
 simple("cai.event.13.program_list_add_update_delete_reorder", "reorder", "PUT", by("/events/", "event_id", "/program-items/reorder"), {
   body: (i) => ({ items: (i.item_ids as string[]).map((id, index) => ({ id, sort_order: (index + 1) * 10 })) }),
@@ -1398,7 +1412,8 @@ simple(scaffold, "delete", "DELETE", by("/events/", "event_id", "/page-scaffold"
  * not know the web host of its environment.
  */
 simple(scaffold, "preview", "POST", by("/events/", "event_id", "/page-scaffold/preview"), {
-  body: (i) => ({ ...scaffoldBody(i), ...(typeof i.ttl_hours === "number" ? { ttl_hours: i.ttl_hours } : {}), ...phaseBody(i) }),
+  // event-live-status v1 § 6: zeitpunkt only when given; the service binds it to the token.
+  body: (i) => ({ ...scaffoldBody(i), ...(typeof i.ttl_hours === "number" ? { ttl_hours: i.ttl_hours } : {}), ...phaseBody(i), ...(typeof i.zeitpunkt === "string" ? { zeitpunkt: i.zeitpunkt } : {}) }),
   // The event changed its department or was locked while the preview was written (v1.1 § 3.4).
   version_conflict: "scaffold_event_changed",
   response: (value) => {
@@ -1408,8 +1423,10 @@ simple(scaffold, "preview", "POST", by("/events/", "event_id", "/page-scaffold/p
       expires_at: answer.expires_at ?? null,
       url: typeof answer.url === "string" ? answer.url : null,
       ...(answer.phase === undefined ? {} : { phase: scaffoldPhaseOf(answer.phase) }),
+      ...(typeof answer.zeitpunkt === "string" || answer.zeitpunkt === null ? { zeitpunkt: answer.zeitpunkt } : {}),
       ...(Array.isArray(answer.datei_verweise) ? { datei_verweise: fileReferences(answer.datei_verweise) } : {}),
-      hint: "Der Link enthält das Vorschau-Token im Fragment (#t=…): nur an die Personen geben, die die Vorschau sehen sollen. Der Pfad gehört an die Adresse der Web-App dieser Umgebung. preview_revoke mit der preview_id widerruft ihn sofort.",
+      hint: "Der Link enthält das Vorschau-Token im Fragment (#t=…): nur an die Personen geben, die die Vorschau sehen sollen. Der Pfad gehört an die Adresse der Web-App dieser Umgebung. preview_revoke mit der preview_id widerruft ihn sofort."
+        + (typeof answer.zeitpunkt === "string" ? " Die Vorschau zeigt Phase und Live-Status für den gebundenen Zeitpunkt, mit dem Band „Vorschau für …“." : ""),
     };
   },
 });
