@@ -1,6 +1,7 @@
 import type { ComvenioApiClient } from "@comvenio/comvenio-client";
 import { isConnectorError, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
 
+import { containsSensitiveRawValue } from "../../widgets/confirmation/projector.ts";
 import { executeK12Operation } from "./handlers.ts";
 import type { K12ActionDefinition, K12OperationDefinition } from "./types.ts";
 
@@ -14,7 +15,33 @@ const FILE_DETAILS = ["content_type", "size_bytes", "context_type", "context_lab
 // cai.data.02.show (same route, same club check, same minimization). A file
 // already in the trash is no longer readable there; its permanent deletion
 // is previewed with the id only.
-async function filePreview(operation: K12OperationDefinition, data: JsonObject, context: RequestContext, client: ComvenioApiClient): Promise<{ subject: string; summary: string; effect: JsonObject }> {
+function fileSize(bytes: JsonValue | undefined): string | null {
+  if (typeof bytes !== "number" || !Number.isFinite(bytes) || bytes < 0) return null;
+  if (bytes < 1_024) return `${bytes} Byte`;
+  const [value, unit] = bytes < 1_048_576 ? [bytes / 1_024, "KB"] : [bytes / 1_048_576, "MB"];
+  return `${value.toFixed(1).replace(".", ",")} ${unit}`;
+}
+
+// The sentence of the confirmation widget (follow-up of #390): name, type, size
+// and folder. The widget refuses a sentence with a value that looks like an
+// IBAN, an e-mail address or a secret; such a file name is left out instead of
+// losing the whole preview.
+function fileSafeSummary(fileId: string, permanent: boolean, shown: JsonObject | null): string {
+  const effect = permanent ? "wird endgültig gelöscht; das ist nicht rückgängig zu machen." : "wird in den Papierkorb gelegt; mit cai.data.08.restore wiederherstellbar.";
+  if (shown === null) return `Die Datei ${fileId} ${effect}`;
+  const rawName = typeof shown.filename === "string" ? shown.filename.replace(/[„“”"\s]+/gu, " ").trim().slice(0, 120).trim() : "";
+  const name = rawName !== "" && !containsSensitiveRawValue(rawName) ? rawName : null;
+  const parts = [
+    typeof shown.content_type === "string" && shown.content_type !== "" ? shown.content_type : null,
+    fileSize(shown.size_bytes),
+    typeof shown.folder_id === "string" ? `Ordner ${shown.folder_id}` : "ohne Ordner",
+  ].filter((part): part is string => part !== null && !containsSensitiveRawValue(part));
+  return name === null
+    ? `Die Datei (Name nicht angezeigt; ${parts.join(", ")}) ${effect}`
+    : `Die Datei „${name}“ (${parts.join(", ")}) ${effect}`;
+}
+
+async function filePreview(operation: K12OperationDefinition, data: JsonObject, context: RequestContext, client: ComvenioApiClient): Promise<{ subject: string; summary: string; safe_summary: string; effect: JsonObject }> {
   const fileId = String(data.file_id);
   const permanent = operation.operation === "hard_delete";
   let shown: JsonObject | null = null;
@@ -26,16 +53,17 @@ async function filePreview(operation: K12OperationDefinition, data: JsonObject, 
   const named = filename === null ? `Datei ${fileId}` : `Datei „${filename}“ (${fileId})`;
   return {
     subject: named,
+    safe_summary: fileSafeSummary(fileId, permanent, shown),
     summary: permanent ? `${named} endgültig löschen; nicht rückgängig zu machen.` : `${named} in den Papierkorb legen; mit cai.data.08.restore wiederherstellbar.`,
     effect: { type: "file_delete", mode: permanent ? "permanent" : "trash", file_id: fileId, filename, ...details },
   };
 }
 
-export async function buildK12Preview(definition: K12ActionDefinition, operation: K12OperationDefinition, input: JsonValue, context: RequestContext, client: ComvenioApiClient): Promise<{ subject: string; summary: string; effects: JsonValue[] }> {
+export async function buildK12Preview(definition: K12ActionDefinition, operation: K12OperationDefinition, input: JsonValue, context: RequestContext, client: ComvenioApiClient): Promise<{ subject: string; summary: string; safe_summary?: string; effects: JsonValue[] }> {
   const data = record(input);
   if (definition.action_id === "cai.data.07.delete") {
     const file = await filePreview(operation, data, context, client);
-    return { subject: file.subject, summary: file.summary, effects: [{ type: "backend_mutation", action_id: definition.action_id, operation: operation.operation, target: identifier(data), external_effect: operation.external_effect }, file.effect] };
+    return { subject: file.subject, summary: file.summary, safe_summary: file.safe_summary, effects: [{ type: "backend_mutation", action_id: definition.action_id, operation: operation.operation, target: identifier(data), external_effect: operation.external_effect }, file.effect] };
   }
   const effects: JsonValue[] = [{ type: "backend_mutation", action_id: definition.action_id, operation: operation.operation, target: identifier(data), external_effect: operation.external_effect }];
   if (definition.action_id === "cai.homepage.02.apply") effects.push({ type: "homepage_publication", clear_existing: data.clear_existing === true, tab_count: Array.isArray(data.tabs) ? data.tabs.length : 0 });

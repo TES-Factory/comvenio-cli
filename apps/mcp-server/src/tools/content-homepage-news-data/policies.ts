@@ -48,6 +48,7 @@ export class ContentChangeConfirmationPolicy implements K12ConfirmationPort {
       subject: string;
       summary: string;
       effects: JsonValue[];
+      safe_summary?: string;
       confirmation: {
         preview_id: string;
         confirmation_token: string;
@@ -105,6 +106,7 @@ export class ContentChangeConfirmationPolicy implements K12ConfirmationPort {
           subject: request.subject,
           summary: request.summary,
           effects: request.effects,
+          ...(request.safe_summary ? { safe_summary: request.safe_summary } : {}),
           expires_at: new Date(expiresAt).toISOString(),
         },
       };
