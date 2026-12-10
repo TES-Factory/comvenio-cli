@@ -33,6 +33,13 @@ import { mountEventCalendarWidgetAssets } from "../widgets/event-calendar/assets
 import { mountMemberManagementWidgetAssets } from "../widgets/member-management/assets.ts";
 import { mountNewsWidgetAssets } from "../widgets/news/assets.ts";
 
+/**
+ * Largest JSON body of one request, in bytes. createMcpExpressApp of the MCP SDK mounts
+ * express.json() without a limit option, so body-parser's default "100kb" (102400 bytes) applies
+ * to /mcp and /cli alike. Named here so the refusal can say it (docs/fehlerbilder.md).
+ */
+export const CONNECTOR_REQUEST_LIMIT_BYTES = 100 * 1024;
+
 /** Most JSON-RPC messages an anonymous request may batch. */
 const MAX_ANONYMOUS_BATCH = 10;
 
@@ -48,6 +55,49 @@ const CLI_PROTECTED_RESOURCE_ROUTE = "/.well-known/oauth-protected-resource/cli"
 const OPENAI_APPS_CHALLENGE_ROUTE = "/.well-known/openai-apps-challenge" as const;
 const RESOURCE_DOCUMENTATION = "https://www.comvenio.app/datenschutz" as const;
 const MCP_EDGE_HEADER = "x-comvenio-edge-secret" as const;
+
+/**
+ * body-parser's refusal of a body over the limit (http-errors 413, type "entity.too.large"):
+ * the size from Content-Length (`length`) or, without it, the bytes read so far (`received`).
+ */
+function requestTooLarge(error: unknown): { size_bytes: number | null } | null {
+  if (typeof error !== "object" || error === null) return null;
+  const record = error as Record<string, unknown>;
+  if (record.type !== "entity.too.large" && record.status !== 413) return null;
+  const size = [record.length, record.expected, record.received]
+    .find((value): value is number => typeof value === "number" && Number.isSafeInteger(value) && value > 0);
+  return { size_bytes: size ?? null };
+}
+
+/**
+ * The refusal of a request over CONNECTOR_REQUEST_LIMIT_BYTES in the form the CLI shows as its
+ * reason (`error`, public `code`, `detail`; src/errors.ts toPublicError): it names the size and
+ * the limit. Nothing of the body is read or repeated, so nothing ran.
+ */
+function requestTooLargeBody(tooLarge: { size_bytes: number | null }, requestId: UUID): Record<string, unknown> {
+  const limit = `${CONNECTOR_REQUEST_LIMIT_BYTES} Bytes (${CONNECTOR_REQUEST_LIMIT_BYTES / 1024} KiB)`;
+  const size = tooLarge.size_bytes === null ? "größer als die Grenze" : `${tooLarge.size_bytes} Bytes groß`;
+  const detail = `Die Anfrage ist ${size}; der Connector nimmt je Aufruf höchstens ${limit} an. `
+    + "Es wurde nichts ausgeführt. Die Eingabe auf mehrere Aufrufe verteilen oder verkleinern, "
+    + "etwa Inline-SVG als Datei der Vereinsablage einbinden.";
+  return {
+    jsonrpc: "2.0",
+    error: {
+      code: -32602,
+      message: `Die Anfrage ist zu groß (höchstens ${limit} je Aufruf).`,
+      data: {
+        error: "validation_failed",
+        code: "VALIDATION_FAILED",
+        request_id: requestId,
+        retryable: false,
+        detail,
+        limit_bytes: CONNECTOR_REQUEST_LIMIT_BYTES,
+        ...(tooLarge.size_bytes === null ? {} : { size_bytes: tooLarge.size_bytes }),
+      },
+    },
+    id: null,
+  };
+}
 
 function validEdgeSecret(secret: string): boolean {
   return secret.length >= 32
@@ -386,6 +436,11 @@ export class McpHttpServer {
       if (response.headersSent) return;
       const requestId = this.#newRequestId();
       response.setHeader("x-request-id", requestId);
+      const tooLarge = requestTooLarge(error);
+      if (tooLarge) {
+        response.status(413).json(requestTooLargeBody(tooLarge, requestId));
+        return;
+      }
       response.status(400).json(jsonRpcErrorBody({
         code: "VALIDATION_FAILED",
         message: error instanceof SyntaxError
