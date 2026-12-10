@@ -66,6 +66,8 @@ export interface K12ConfirmationPort {
     subject: string;
     summary: string;
     effects: JsonValue[];
+    /** The sentence of the confirmation widget (domain runtime); without it the generic one. */
+    safe_summary?: string;
     confirmation: { preview_id: string; confirmation_token: string } | null;
   }, mutation: () => Promise<JsonValue>): Promise<JsonValue>;
 }
