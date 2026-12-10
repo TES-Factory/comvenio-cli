@@ -11,8 +11,10 @@ import {
   type ComvenioCliState,
   type StoredComvenioCliState,
 } from "../auth.ts";
+import { personaDeviceKeyStore, type DeviceKeyStore } from "../finance-key/keystore.ts";
 import { CliConnectorClient, ConnectorClientError } from "../mcp/client.ts";
 import { fetchMachineAccessToken } from "../oauth/client.ts";
+import { assertActAsAllows, assertNotActingAs } from "./act-as-env.ts";
 import { isPersonaError, PersonaError } from "./errors.ts";
 import { PersonaKeyStore, type PendingCreate, type PersonaRecord } from "./keystore.ts";
 import { grantSecretHash, newGrantSecret, newPassword, passwordHash } from "./secrets.ts";
@@ -32,6 +34,8 @@ export type PersonaDeps = {
   persona: (record: PersonaRecord) => Promise<PersonaConnection>;
   random: (size: number) => Buffer;
   now: () => number;
+  /** The persona's own finance device key (COMVENIO_AS_PERSONA), removed with the persona. */
+  deviceKey: (id: string) => Pick<DeviceKeyStore, "remove">;
 };
 
 /**
@@ -47,6 +51,8 @@ export async function adminConnection(
   load: (stored: StoredComvenioCliState) => Promise<ComvenioCliState> = (stored) => loadStoredOAuthState(stored, { rejectRedirects: true }),
 ): Promise<AdminConnection> {
   if (env[MACHINE_CLIENT_ID_ENV] || env[MACHINE_CLIENT_SECRET_ENV]) throw new PersonaError("PERSONA_MACHINE_GRANT_SET");
+  // Acting as a persona never borrows the admin's sign-in either, also not with an empty selection.
+  assertNotActingAs(env);
   const stored = assertStoredSignInIsDev(env, read);
   const clubId = stored.connector.clubId;
   if (!clubId) throw new PersonaError("PERSONA_TARGET_NOT_DEV");
@@ -74,7 +80,7 @@ export async function adminConnection(
 }
 
 /** The claims of a connector access token (a JWT), unverified; null when it cannot be read. */
-function tokenClaims(token: string): Record<string, unknown> | null {
+export function tokenClaims(token: string): Record<string, unknown> | null {
   const part = token.split(".")[1];
   if (!part) return null;
   try {
@@ -121,7 +127,7 @@ export async function personaConnection(
  * The issuer refused the grant (400/401/403 or an OAuth error naming the client or grant), as
  * opposed to no or no clear answer: 429, 5xx and transport failures are unclear.
  */
-function grantRefused(error: unknown): boolean {
+export function grantRefused(error: unknown): boolean {
   return error instanceof Error
     && /^OAuth-Anfrage fehlgeschlagen: (?:invalid_client|invalid_grant|unauthorized_client|HTTP 40[013])$/u.test(error.message);
 }
@@ -134,6 +140,7 @@ export function defaultPersonaDeps(env: Record<string, string | undefined> = pro
     persona: (record) => personaConnection(record, env),
     random: randomBytes,
     now: Date.now,
+    deviceKey: (id) => personaDeviceKeyStore(id),
   };
 }
 
@@ -282,6 +289,7 @@ export async function foundClubPersona(
  * keeps refusing until a change is confirmed.
  */
 export async function setPersonaPassword(input: { persona: string }, deps: PersonaDeps): Promise<{ user_id: string; password_set_at: string | null }> {
+  assertActAsAllows(input.persona, deps.env);
   const stored = await deps.keystore.require(input.persona);
   const connection = await deps.persona(stored);
   if (connection.sub !== input.persona) throw new PersonaError("PERSONA_IDENTITY_MISMATCH");
@@ -320,6 +328,7 @@ export async function deletePersona(
   input: { persona: string; founded_club?: string; yes: boolean },
   deps: PersonaDeps,
 ): Promise<{ deleted: true; id: string; keychain_removed: boolean }> {
+  assertActAsAllows(input.persona, deps.env);
   if (!UUID.test(input.persona)) throw new PersonaError("PERSONA_NOT_IN_KEYCHAIN");
   if (!input.yes) throw new PersonaError("PERSONA_CONFIRMATION_REQUIRED");
   const admin = await deps.admin();
@@ -331,6 +340,8 @@ export async function deletePersona(
   if (result?.deleted !== true || result.id !== input.persona) throw new PersonaError("PERSONA_DELETE_UNCONFIRMED");
   const listed = deps.keystore.listed().includes(input.persona);
   if (stored || listed) await deps.keystore.remove(input.persona);
+  // The persona's finance device key goes with it: nobody can sign in as the persona any more.
+  await deps.deviceKey(input.persona).remove();
   return { deleted: true, id: input.persona, keychain_removed: Boolean(stored) };
 }
 
@@ -362,6 +373,7 @@ export async function forgetPersonas(deps: PersonaDeps): Promise<{ removed: stri
     const stored = await deps.keystore.load(id);
     if (!stored) {
       await deps.keystore.remove(id);
+      await deps.deviceKey(id).remove();
       removed.push(id);
       continue;
     }
@@ -388,6 +400,7 @@ export async function forgetPersonas(deps: PersonaDeps): Promise<{ removed: stri
     }
     if (ids !== null && refused) {
       await deps.keystore.remove(id);
+      await deps.deviceKey(id).remove();
       removed.push(id);
     } else {
       unverified.push(id);

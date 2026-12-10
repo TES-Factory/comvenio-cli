@@ -30,6 +30,7 @@ export function registerWhoamiCommand(cli: CAC): void {
       const connectorIdentity = await new CliConnectorClient({
         endpoint: state.oauth.resource,
         access_token: state.connectorToken,
+        reject_redirects: state.persona !== undefined,
       }).whoami();
 
       const payload = {
@@ -51,6 +52,8 @@ export function registerWhoamiCommand(cli: CAC): void {
         // A machine grant signs in from COMVENIO_CLIENT_ID/COMVENIO_CLIENT_SECRET
         // and keeps nothing on disk — there is no state file to point at.
         machineGrant: state.machineGrant === true,
+        // Acting as a test persona (COMVENIO_AS_PERSONA): its user id, else null.
+        persona: state.persona ?? null,
         environment: state.environment,
         gatewayBaseUrl: state.gatewayBaseUrl,
         // The connector the calls really go to: a script binds its writes to it, not to the
@@ -72,7 +75,9 @@ export function registerWhoamiCommand(cli: CAC): void {
       console.log(`Umgebung: ${payload.environment}`);
       console.log(`Gateway:  ${payload.gatewayBaseUrl}`);
       console.log(
-        payload.machineGrant
+        payload.persona
+          ? `Anmeldung: Test-Persona ${payload.persona} aus COMVENIO_AS_PERSONA (Grant aus dem Schlüsselbund, nur im Speicher)`
+          : payload.machineGrant
           ? "Anmeldung: Maschinen-Grant aus COMVENIO_CLIENT_ID (nur im Speicher)"
           : `State:    ${payload.stateFile}`,
       );
