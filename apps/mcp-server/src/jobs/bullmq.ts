@@ -14,6 +14,7 @@ import {
   type JobProcessorResult,
   type JobQueuePort,
 } from "./types.ts";
+import { jobFailureCode } from "./failure-code.ts";
 
 interface BullJobData { record: InternalJobRecord; }
 
@@ -32,6 +33,8 @@ export interface BullJobSnapshot {
   processedOn?: number | null;
   finishedOn?: number | null;
   returnvalue?: JobProcessorResult | null;
+  /** BullMQ's stored failure text; the processor puts the executor's connector code in it. */
+  failedReason?: string | null;
 }
 
 /**
@@ -56,7 +59,9 @@ export function projectBullJob(
     finished_at: job.finishedOn ? new Date(job.finishedOn).toISOString() : record.handle.finished_at,
     result_file_id: state === "completed" ? job.returnvalue?.result_file_id ?? null : record.handle.result_file_id,
     result: state === "completed" ? job.returnvalue?.result ?? null : record.handle.result ?? null,
-    error_code: state === "failed" ? job.returnvalue?.error_code ?? "UPSTREAM_UNAVAILABLE" : null,
+    error_code: state === "failed"
+      ? job.returnvalue?.error_code ?? jobFailureCode(job.failedReason) ?? "UPSTREAM_UNAVAILABLE"
+      : null,
   });
   return record;
 }
