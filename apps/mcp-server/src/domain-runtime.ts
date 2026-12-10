@@ -1,3 +1,4 @@
+import { actionToolName, DEVELOPMENT_ONLY_ACTION_IDS, developmentUpstreamsHold, type DomainUpstreams } from "./development-only.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
@@ -746,14 +747,6 @@ class DomainConfirmationRouter {
   }
 }
 
-function actionToolName(actionId: string): string {
-  const base = actionId.replace(/^cai\./u, "cv_").replace(/[^a-z0-9]+/gu, "_")
-    .replace(/^_+|_+$/gu, "");
-  if (base.length <= 64) return base;
-  const hash = createHash("sha256").update(actionId).digest("hex").slice(0, 8);
-  return `${base.slice(0, 55).replace(/_+$/u, "")}_${hash}`;
-}
-
 function actionOutputSchema(
   definition: DomainDefinition,
   resultSchema: z.ZodType,
@@ -1298,29 +1291,13 @@ function highestRisk(operations: DomainOperation[]): ActionRisk {
   return "read";
 }
 
-/**
- * Actions that exist only on DEV (Test-Personas, Tom 2026-12-05): never in the production
- * catalog, never in the provider submissions, never registered on a production connector.
- * The backend route is closed on production as well (auth-service /dev/personas).
- */
-/**
- * Actions released only on DEV until their services run on PROD: the free event page needs
- * event-service and web-page with contract event-seite-geruest v1 on the environment (§ 9.5).
- * An entry leaves this list with the PROD release, which Tom decides.
- */
-// cai.plan.14.model: the 3D site plan, accepted for DEV only (contract event-lageplan-3d v1).
-// cai.event.36.feed_…: the event's guest feed (moments), DEV only for the Jagabluat festival page.
-// cai.event.37/38: image of a moment and the public anchor sources (homepage-datenanker v1.3), DEV only.
-// cai.plan.15.layout, cai.menu.12.allergen_review: Saalplanung (catering v4, lageplan-3d v2), DEV only.
-export const DEVELOPMENT_RELEASED_ACTION_IDS: ReadonlySet<string> = new Set([
-  "cai.event.35.page_scaffold", "cai.plan.14.model", "cai.event.36.feed_list_post_moderation_approve_reject",
-  "cai.event.37.feed_image_upload", "cai.event.38.public_anchor_sources",
-  "cai.plan.15.layout", "cai.menu.12.allergen_review",
-]);
-export const DEVELOPMENT_ONLY_ACTION_IDS: ReadonlySet<string> = new Set([
-  "cai.persona.01.create", "cai.persona.02.list", "cai.persona.03.delete", "cai.persona.04.found_club",
-  ...DEVELOPMENT_RELEASED_ACTION_IDS,
-]);
+export {
+  DEVELOPMENT_ONLY_ACTION_IDS,
+  DEVELOPMENT_RELEASED_ACTION_IDS,
+  DEVELOPMENT_UPSTREAMS,
+  developmentUpstreamsHold,
+  type DomainUpstreams,
+} from "./development-only.ts";
 
 export function availableIn(actionId: string, environment: OAuthEnvironment): boolean {
   return environment !== "production" || !DEVELOPMENT_ONLY_ACTION_IDS.has(actionId);
@@ -1508,6 +1485,8 @@ export function registerFullDomainRuntime(input: {
   state_store: DomainStateStore;
   advertised_security_schemes: Map<string, readonly ToolSecurityScheme[]>;
   job_files?: JobFilePlatform | null;
+  /** The configured upstreams; without them no DEV-only action runs (§ 2.3, fail closed). */
+  upstreams?: DomainUpstreams;
 }): DomainRuntimeRegistration {
   const writeCoordinator = new DomainWriteCoordinator(input.state_store);
   // Every tool set writes through the tracked client (review 455a784d, finding 2).
@@ -1675,6 +1654,16 @@ export function registerFullDomainRuntime(input: {
     phase?: DomainCallPhase;
   }): Promise<Record<string, JsonValue>> {
     const definition = input_.runtime.definition;
+    // Before validation, preview or write: a DEV-only action against other upstreams sends
+    // nothing (contract dev-personas-kennwort v1 § 2.3), also not from action_confirm.
+    if (DEVELOPMENT_ONLY_ACTION_IDS.has(definition.action_id) && !developmentUpstreamsHold(input.upstreams)) {
+      throw createConnectorError({
+        code: "CONFIG_INVALID",
+        message: "Diese Aktion läuft nur gegen die festen Ziele der Entwicklungsumgebung.",
+        request_id: input.context.request_id,
+        retryable: false,
+      });
+    }
     const k7Critical = !definition.operations
       && definition.risk_class === "critical_write";
     const executionInput = !k7Critical && input_.confirmation

@@ -63,6 +63,51 @@ function foundedClubQuery(input: JsonValue): { query?: Record<string, string> } 
   return typeof value === "string" ? { query: { founded_club_id: value } } : {};
 }
 
+const PERSONA_ANSWER_FIELDS = [
+  "user_id", "name", "email", "grant_id", "expires_at", "founded_club_id", "club_id", "member_id", "client_id",
+] as const;
+
+/**
+ * A persona answer of 01/04 reduced to the released fields (dev-personas-kennwort v1 § 6.2): only
+ * these reach the caller and the stored record of the write, which a repeat with the same key
+ * answers from. An answer that still carries a grant secret comes from an auth-service before
+ * § 6.2: it made its own secret and ignored the hash, so the caller's stored secret does not work.
+ * That is no success; the write stays an unknown outcome (the key stays held) and the secret is
+ * dropped here.
+ */
+function personaCreatedAnswer(answer: JsonValue, context: RequestContext): JsonObject {
+  const source = answer !== null && typeof answer === "object" && !Array.isArray(answer) ? answer : {};
+  if (Object.hasOwn(source, "client_secret")) {
+    throw createConnectorError({
+      code: "UPSTREAM_UNAVAILABLE",
+      message: "Der Dienst hat ein eigenes Grant-Secret erzeugt; die Persona ist mit dem gesendeten Hash nicht nutzbar.",
+      detail: "PERSONA_SECRET_FROM_SERVICE",
+      request_id: context.request_id,
+      retryable: false,
+    });
+  }
+  const picked = scalarFields(source, PERSONA_ANSWER_FIELDS);
+  const founded = source.founded_club;
+  if (founded !== null && typeof founded === "object" && !Array.isArray(founded)) {
+    picked.founded_club = scalarFields(founded, ["id", "name", "slug"]);
+  }
+  return picked;
+}
+
+/**
+ * Only the named fields, and only with a scalar value (string, number, boolean, null): a field
+ * that unexpectedly holds an object or array is dropped whole, so nothing nested reaches the
+ * caller or the stored record of the write, which is kept before the output schema is checked.
+ */
+function scalarFields(source: JsonObject, keys: readonly string[]): JsonObject {
+  const picked: JsonObject = {};
+  for (const key of keys) {
+    const value = source[key];
+    if (value === null || typeof value === "string" || typeof value === "number" || typeof value === "boolean") picked[key] = value;
+  }
+  return picked;
+}
+
 async function request(
   client: ComvenioApiClient,
   context: RequestContext,
@@ -958,8 +1003,8 @@ const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
   },
   async "cai.persona.01.create"(input, context, client) {
     const source = record(input);
-    const body = Object.fromEntries((["first_name", "last_name"] as const).flatMap((k) => (source[k] === undefined ? [] : [[k, source[k]!]])));
-    return request(client, context, "POST", "auth", "/dev/personas", { body });
+    const body = Object.fromEntries((["first_name", "last_name", "client_secret_hash"] as const).flatMap((k) => (source[k] === undefined ? [] : [[k, source[k]!]])));
+    return personaCreatedAnswer(await request(client, context, "POST", "auth", "/dev/personas", { body }), context);
   },
   async "cai.persona.02.list"(input, context, client) {
     return request(client, context, "GET", "auth", "/dev/personas", foundedClubQuery(input));
@@ -973,7 +1018,9 @@ const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
     const source = record(input);
     const ownClub: JsonObject = { name: string(input, "club_name") };
     if (typeof source.club_slug === "string") ownClub.slug = source.club_slug;
-    const body: JsonObject = { first_name: string(input, "first_name"), own_club: ownClub };
+    const body: JsonObject = {
+      first_name: string(input, "first_name"), own_club: ownClub, client_secret_hash: string(input, "client_secret_hash"),
+    };
     if (typeof source.last_name === "string") body.last_name = source.last_name;
     // auth-service waits up to 120 s for the create_club job (contract dev-personas-own-club v1).
     const created = record(await request(client, context, "POST", "auth", "/dev/personas", { body, timeout_ms: 120_000 }));
@@ -981,7 +1028,23 @@ const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
     if (founded === null || typeof founded !== "object" || Array.isArray(founded) || typeof founded.id !== "string") {
       throw new Error("Die Persona wurde ohne bestätigten eigenen Verein gemeldet.");
     }
-    return created;
+    return personaCreatedAnswer(created, context);
+  },
+  // Contract dev-personas-kennwort v1 § 3.1: the persona itself, with its own grant. The
+  // auth-service checks the actor token again; the connector refuses another person before
+  // anything is sent.
+  async "cai.persona.05.password"(input, context, client) {
+    const userId = string(input, "user_id");
+    if (userId !== context.subject_id) {
+      throw createConnectorError({
+        code: "PERMISSION_DENIED", message: "Das Kennwort setzt nur die Persona selbst.",
+        request_id: context.request_id, retryable: false,
+      });
+    }
+    const answer = await request(client, context, "POST", "auth", `/dev/personas/${encodeURIComponent(userId)}/password`, {
+      body: { password_hash: string(input, "password_hash") },
+    });
+    return scalarFields(answer !== null && typeof answer === "object" && !Array.isArray(answer) ? answer : {}, ["user_id", "password_set_at"]);
   },
   async "cai.profile.01.show"(_input, context, client) {
     const userId = signedInUser(context);

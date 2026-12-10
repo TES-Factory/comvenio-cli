@@ -115,7 +115,8 @@ describe("TC-04/TC-05: state file cleanup on the first start", () => {
 
 describe("TC-06: help", () => {
   test("the command surface is exactly master §0.4", () => {
-    expect(COMMAND_SURFACE.map((entry) => entry.command)).toEqual(["login", "logout", "whoami", "action", "agent", "finance", "help"]);
+    // persona: test personas of the development environment (dev-personas-kennwort v1, 2026-12-10).
+    expect(COMMAND_SURFACE.map((entry) => entry.command)).toEqual(["login", "logout", "whoami", "action", "agent", "finance", "persona", "help"]);
   });
 });
 

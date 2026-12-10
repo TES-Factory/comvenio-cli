@@ -126,6 +126,7 @@ async function formPost(
   url: string,
   body: URLSearchParams,
   headers: Record<string, string> = {},
+  redirect: "error" | "follow" = "follow",
 ): Promise<Record<string, unknown>> {
   const abbruch = new AbortController();
   const frist = setTimeout(() => abbruch.abort(), OAUTH_TIMEOUT_MS);
@@ -139,6 +140,7 @@ async function formPost(
         ...headers,
       },
       body,
+      redirect,
       signal: abbruch.signal,
     });
   } catch (error) {
@@ -321,6 +323,7 @@ export async function loginWithOAuth(
 export async function refreshOAuthCredentials(
   runtime: OAuthRuntime,
   credentials: OAuthCredentials,
+  options: { rejectRedirects?: boolean } = {},
 ): Promise<OAuthCredentials> {
   const token = tokenResponse(await formPost(
     `${runtime.issuer}/oauth/token`,
@@ -330,6 +333,9 @@ export async function refreshOAuthCredentials(
       client_id: runtime.clientId,
       resource: runtime.resource,
     }),
+    {},
+    // A 307/308 would resend the refresh token to the next address (persona commands).
+    options.rejectRedirects ? "error" : "follow",
   ), runtime.scopes);
   return {
     accessToken: token.access_token,
@@ -400,6 +406,7 @@ function machineTokenResponse(payload: Record<string, unknown>): {
 export async function fetchMachineAccessToken(
   runtime: OAuthRuntime,
   credentials: MachineGrantCredentials,
+  options: { rejectRedirects?: boolean } = {},
 ): Promise<MachineAccessToken> {
   const token = machineTokenResponse(await formPost(
     `${runtime.issuer}/oauth/token`,
@@ -409,6 +416,9 @@ export async function fetchMachineAccessToken(
       client_secret: credentials.clientSecret,
       resource: runtime.resource,
     }),
+    {},
+    // A 307/308 would resend the form with the secret to the next address (persona commands).
+    options.rejectRedirects ? "error" : "follow",
   ));
   return {
     accessToken: token.access_token,

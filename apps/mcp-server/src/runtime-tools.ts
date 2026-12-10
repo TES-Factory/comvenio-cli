@@ -908,6 +908,8 @@ function publicToolDescriptors(environment: OAuthEnvironment): readonly PublicTo
 export function createRuntimeServer(input: {
   environment: OAuthEnvironment;
   api_base_url: string;
+  /** AUTH_SERVICE_BASE_URL; DEV-only actions check it with api_base_url (dev-personas-kennwort v1 § 2.3). */
+  auth_base_url?: string;
   public_origin: string;
   context: StatelessTransportContext;
   club_agent_capabilities?: readonly AgentCapabilityProjection[];
@@ -1122,6 +1124,7 @@ export function createRuntimeServer(input: {
           state_store: input.domain_state_store,
           advertised_security_schemes: advertisedSecuritySchemes,
           job_files: input.job_files ?? null,
+          upstreams: { api_base_url: input.api_base_url, auth_base_url: input.auth_base_url },
         });
         const jobFileTools = domainRuntime.job_binding
           ? registerJobFileTools({

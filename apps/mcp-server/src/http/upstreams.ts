@@ -137,13 +137,17 @@ export class HttpIntrospectionPort implements IntrospectionPort {
   readonly #fetch: FetchLike;
   readonly #cache = new PositiveReadIntrospectionCache();
   readonly #now: () => number;
+  readonly #redirect: "error" | "follow";
 
   constructor(input: {
     auth_base_url: string;
     internal_api_key: string;
     fetch?: FetchLike;
     now?: () => number;
+    /** Refuse 3xx: token and internal key reach no second address (on DEV, dev-personas-kennwort v1). */
+    reject_redirects?: boolean;
   }) {
+    this.#redirect = input.reject_redirects ? "error" : "follow";
     this.#authBaseUrl = normalizeBaseUrl(input.auth_base_url, "AUTH_SERVICE_BASE_URL");
     this.#internalApiKey = input.internal_api_key;
     if (!this.#internalApiKey || /[\r\n]/u.test(this.#internalApiKey)) {
@@ -160,6 +164,7 @@ export class HttpIntrospectionPort implements IntrospectionPort {
     }
     const response = await timedFetch(this.#fetch, endpoint(this.#authBaseUrl, "/oauth/introspect"), {
       method: "POST",
+      redirect: this.#redirect,
       headers: internalHeaders(this.#internalApiKey, input.request_id),
       body: new URLSearchParams({
         token: input.raw_token,
@@ -186,8 +191,10 @@ export class HttpActorTokenPort implements ActorTokenPort {
   readonly #authBaseUrl: HttpsUrl;
   readonly #internalApiKey: string;
   readonly #fetch: FetchLike;
+  readonly #redirect: "error" | "follow";
 
-  constructor(input: { auth_base_url: string; internal_api_key: string; fetch?: FetchLike }) {
+  constructor(input: { auth_base_url: string; internal_api_key: string; fetch?: FetchLike; reject_redirects?: boolean }) {
+    this.#redirect = input.reject_redirects ? "error" : "follow";
     this.#authBaseUrl = normalizeBaseUrl(input.auth_base_url, "AUTH_SERVICE_BASE_URL");
     this.#internalApiKey = input.internal_api_key;
     if (!this.#internalApiKey || /[\r\n]/u.test(this.#internalApiKey)) {
@@ -199,6 +206,7 @@ export class HttpActorTokenPort implements ActorTokenPort {
   async exchange(input: Parameters<ActorTokenPort["exchange"]>[0]): Promise<unknown> {
     const response = await timedFetch(this.#fetch, endpoint(this.#authBaseUrl, "/oauth/actor-token"), {
       method: "POST",
+      redirect: this.#redirect,
       headers: internalHeaders(this.#internalApiKey, input.request_id),
       body: new URLSearchParams({
         token: input.raw_token,
