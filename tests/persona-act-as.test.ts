@@ -2,14 +2,18 @@
 // into the form body to the fixed DEV issuer. Offline: a recording fetch answers the issuer, the
 // key store is in memory. Synthetic identifiers and values only.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { loadState, type StoredComvenioCliState } from "../src/auth.ts";
 import { reportCliError } from "../src/cli-error-report.ts";
 import { connectorClientFor } from "../src/commands/action.ts";
-import { deviceKeyScope } from "../src/finance-key/keystore.ts";
+import { deviceKeyStoreFor, DeviceKeyStore, personaDeviceKeyStore, type SecretBackend } from "../src/finance-key/keystore.ts";
 import { loadPersonaState, resetActAsTokenCache, type ActAsDeps } from "../src/persona/act-as.ts";
 import { isPersonaError } from "../src/persona/errors.ts";
-import { adminConnection } from "../src/persona/flows.ts";
+import { adminConnection, deletePersona, setPersonaPassword, type PersonaDeps } from "../src/persona/flows.ts";
+import { startWebLogin, type WebLoginDeps } from "../src/persona/weblogin.ts";
 import { memoryBackend, memoryIndex, PersonaKeyStore } from "../src/persona/keystore.ts";
 import { PERSONA_TARGETS } from "../src/persona/targets.ts";
 
@@ -17,6 +21,9 @@ const PERSONA = "33333333-3333-4333-8333-333333333333";
 const CLUB = "57eb2f95-0000-4000-8000-000000000001";
 const SECRET = `cvgs_${"S".repeat(43)}`;
 const CLIENT_ID = `cvg_client_${"b".repeat(24)}`;
+const OTHER_PERSONA = "55555555-5555-4555-8555-555555555555";
+const OTHER_CLUB = "57eb2f95-0000-4000-8000-000000000002";
+const REPOSITORY = join(import.meta.dir, "..");
 
 type Captured = { url: string; body: string; redirect: string };
 
@@ -27,7 +34,7 @@ function jwt(claims: Record<string, unknown>): string {
 
 const devStored = (gateway = PERSONA_TARGETS.gateway): StoredComvenioCliState => ({
   schemaVersion: 3, gatewayBaseUrl: gateway, environment: gateway === PERSONA_TARGETS.gateway ? "dev" : "prod",
-  connector: { clientId: "x", resource: "y", scopes: [], clubId: CLUB },
+  connector: { clientId: "x", resource: PERSONA_TARGETS.connector, scopes: [], clubId: CLUB },
 });
 
 describe("COMVENIO_AS_PERSONA", () => {
@@ -35,10 +42,12 @@ describe("COMVENIO_AS_PERSONA", () => {
   let captured: Captured[];
   let keystore: PersonaKeyStore;
   let subject = PERSONA;
+  let tokenClub: string | undefined = CLUB;
 
   beforeEach(async () => {
     captured = [];
     subject = PERSONA;
+    tokenClub = CLUB;
     resetActAsTokenCache();
     const backend = memoryBackend(new Map());
     keystore = new PersonaKeyStore(() => backend, memoryIndex());
@@ -50,7 +59,7 @@ describe("COMVENIO_AS_PERSONA", () => {
       const request = input instanceof Request ? new Request(input, init) : new Request(String(input), init);
       captured.push({ url: request.url, body: await request.text(), redirect: request.redirect });
       return Response.json({
-        access_token: jwt({ sub: subject, club_id: CLUB, aud: PERSONA_TARGETS.connector }),
+        access_token: jwt({ sub: subject, ...(tokenClub ? { club_id: tokenClub } : {}), aud: PERSONA_TARGETS.connector }),
         token_type: "Bearer", expires_in: 900, scope: "club.read finance.read",
       });
     }) as typeof fetch;
@@ -170,8 +179,118 @@ describe("COMVENIO_AS_PERSONA", () => {
     ]);
   });
 
-  test("the persona's finance device key is its own, apart from the admin's", () => {
-    expect(deviceKeyScope({ environment: "dev" })).toBe("dev");
-    expect(deviceKeyScope({ environment: "dev", persona: PERSONA })).toBe(`dev|persona|${PERSONA}`);
+  // codex round 1, no. 2: a set but empty selection is an input error, never a fall back to the admin.
+  test("an empty or blank COMVENIO_AS_PERSONA is an input error, without reading the stored sign-in", async () => {
+    for (const value of ["", "   "]) {
+      process.env.COMVENIO_AS_PERSONA = value;
+      const error = await loadState().catch((caught: unknown) => caught);
+      expect(isPersonaError(error, "PERSONA_ACT_AS_EMPTY")).toBe(true);
+      const admin = await adminConnection({ COMVENIO_AS_PERSONA: value }, () => { throw new Error("must not read"); })
+        .catch((caught: unknown) => caught);
+      expect(isPersonaError(admin, "PERSONA_ACT_AS_CONFLICT")).toBe(true);
+    }
+    expect(captured).toEqual([]);
+  });
+
+  // codex round 1, no. 7: the whole stored target, not only the gateway.
+  test("a stored sign-in mixing DEV and PROD refuses before anything is sent", async () => {
+    const mixed: StoredComvenioCliState[] = [
+      { ...devStored(), environment: "prod" },
+      { ...devStored(), connector: { ...devStored().connector!, resource: "https://mcp.comvenio.app/cli" } },
+      { ...devStored("https://api.comvenio.app"), environment: "dev" },
+    ];
+    for (const stored of mixed) {
+      const error = await loadPersonaState(PERSONA, deps({ storedSignIn: () => stored })).catch((caught: unknown) => caught);
+      expect(isPersonaError(error, "PERSONA_TARGET_NOT_DEV")).toBe(true);
+    }
+    expect(captured).toEqual([]);
+    expect((await loadPersonaState(PERSONA, deps({ storedSignIn: () => devStored() }))).persona).toBe(PERSONA);
+  });
+
+  // codex round 1, no. 8: the token's club against the persona's origin club in the key store.
+  test("a token for another club than the key store entry is refused and not kept", async () => {
+    tokenClub = OTHER_CLUB;
+    for (let round = 0; round < 2; round += 1) {
+      const error = await loadPersonaState(PERSONA, deps()).catch((caught: unknown) => caught);
+      expect(isPersonaError(error, "PERSONA_CLUB_MISMATCH")).toBe(true);
+    }
+    // Nothing was cached: the second attempt asked the issuer again.
+    expect(captured).toHaveLength(2);
+    tokenClub = undefined;
+    resetActAsTokenCache();
+    expect(isPersonaError(await loadPersonaState(PERSONA, deps()).catch((caught: unknown) => caught), "PERSONA_CLUB_MISMATCH")).toBe(true);
+    tokenClub = CLUB;
+    const expected = await loadPersonaState(PERSONA, deps({ env: { COMVENIO_EXPECT_CLUB: OTHER_CLUB } })).catch((caught: unknown) => caught);
+    expect(isPersonaError(expected, "PERSONA_CLUB_NOT_EXPECTED")).toBe(true);
+  });
+
+  test("without a club in the key store entry the binding comes from the issuer's answer", async () => {
+    // The key store validates a club on every entry; an entry without one comes only from a stub.
+    const stored = await keystore.require(PERSONA);
+    const withoutClub = { require: async () => ({ ...stored, club_id: "" }) } as unknown as PersonaKeyStore;
+    tokenClub = OTHER_CLUB;
+    const state = await loadPersonaState(PERSONA, deps({ keystore: withoutClub }));
+    expect([state.clubId, state.oauth.clubId]).toEqual([OTHER_CLUB, OTHER_CLUB]);
+  });
+
+  // codex round 1, no. 5: an explicit --persona must not differ from the selected persona.
+  test("password, web-login and delete refuse a --persona other than COMVENIO_AS_PERSONA before the key store", async () => {
+    let touched = 0;
+    const untouchable = new PersonaKeyStore(() => { touched += 1; throw new Error("must not touch"); }, memoryIndex());
+    const env = { COMVENIO_AS_PERSONA: PERSONA };
+    const personaDeps = {
+      env, keystore: untouchable,
+      admin: async () => { throw new Error("must not sign in"); },
+      persona: async () => { throw new Error("must not sign in"); },
+      random: () => Buffer.alloc(0), now: () => 0,
+    } as unknown as PersonaDeps;
+    const results = [
+      await setPersonaPassword({ persona: OTHER_PERSONA }, personaDeps).catch((caught: unknown) => caught),
+      await deletePersona({ persona: OTHER_PERSONA, yes: true }, personaDeps).catch((caught: unknown) => caught),
+      await startWebLogin(
+        { persona: OTHER_PERSONA, app: "unused", session: "s1", headed: false },
+        { env, keystore: untouchable, sessions: { read: () => ({}) } } as unknown as WebLoginDeps,
+      ).catch((caught: unknown) => caught),
+    ];
+    for (const error of results) expect(isPersonaError(error, "PERSONA_ACT_AS_MISMATCH")).toBe(true);
+    const blank = await setPersonaPassword({ persona: PERSONA }, { ...personaDeps, env: { COMVENIO_AS_PERSONA: " " } })
+      .catch((caught: unknown) => caught);
+    expect(isPersonaError(blank, "PERSONA_ACT_AS_EMPTY")).toBe(true);
+    expect(touched).toBe(0);
+    expect(captured).toEqual([]);
+  });
+
+  // codex round 1, no. 1: login and logout never touch the stored admin sign-in while acting as a persona.
+  test("login and logout refuse while COMVENIO_AS_PERSONA is set and leave the stored sign-in alone", () => {
+    const home = mkdtempSync(join(tmpdir(), "actas-home-"));
+    try {
+      const profile = "actas-selftest";
+      const stateFile = join(home, `.comvenio-cli-state.${profile}.json`);
+      const stored = JSON.stringify(devStored());
+      writeFileSync(stateFile, stored);
+      const env = { PATH: process.env.PATH ?? "", HOME: home, USERPROFILE: home, LANG: "C", COMVENIO_CLI_PROFILE: profile, COMVENIO_AS_PERSONA: PERSONA };
+      // http:// makes an unguarded login stop at its own option check, before any network.
+      for (const args of [["logout", "--json"], ["login", "--env", "dev", "--gateway", "http://127.0.0.1:9", "--json"]]) {
+        const run = Bun.spawnSync([process.execPath, "src/index.ts", ...args], { cwd: REPOSITORY, env, stdout: "pipe", stderr: "pipe" });
+        expect(run.exitCode).not.toBe(0);
+        expect(`${run.stdout.toString()}${run.stderr.toString()}`).toContain("PERSONA_ACT_AS_CONFLICT");
+        expect(existsSync(stateFile)).toBe(true);
+      }
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  test("the persona's finance device key is its own, apart from the admin's and from the CLI profile", async () => {
+    const names: string[] = [];
+    const backend: SecretBackend = {
+      get: async (name) => { names.push(name); return null; },
+      set: async () => undefined,
+      delete: async () => true,
+    };
+    await new DeviceKeyStore("dev", () => backend).load();
+    await personaDeviceKeyStore(PERSONA, () => backend).load();
+    expect(names).toEqual(["default|dev", `persona|dev|${PERSONA}`]);
+    expect(deviceKeyStoreFor({ environment: "dev", persona: PERSONA })).toBeInstanceOf(DeviceKeyStore);
   });
 });

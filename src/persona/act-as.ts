@@ -13,15 +13,9 @@ import { grantRefused, tokenClaims, tokenSubject } from "./flows.ts";
 import { PersonaKeyStore } from "./keystore.ts";
 import { PERSONA_TARGETS, personaRuntime } from "./targets.ts";
 
-export const AS_PERSONA_ENV = "COMVENIO_AS_PERSONA";
+export { AS_PERSONA_ENV } from "./act-as-env.ts";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const EXPIRY_SKEW_MS = 30_000;
-
-/** The persona to act as, or null when COMVENIO_AS_PERSONA is not set. */
-export function asPersonaFromEnv(env: Record<string, string | undefined> = process.env): string | null {
-  const value = env[AS_PERSONA_ENV]?.trim();
-  return value ? value : null;
-}
 
 export type ActAsDeps = {
   env: Record<string, string | undefined>;
@@ -63,7 +57,15 @@ export async function loadPersonaState(userId: string, deps: ActAsDeps = default
   } catch {
     throw new PersonaError("PERSONA_TARGET_NOT_DEV");
   }
-  if (stored && stored.gatewayBaseUrl !== PERSONA_TARGETS.gateway) throw new PersonaError("PERSONA_TARGET_NOT_DEV");
+  // The whole stored target: gateway, environment and connector. A mix (a PROD mark on the DEV
+  // gateway, a PROD connector) refuses like a plain PROD sign-in.
+  if (stored && (
+    stored.gatewayBaseUrl !== PERSONA_TARGETS.gateway
+    || stored.environment !== "dev"
+    || (stored.connector !== undefined && stored.connector.resource !== PERSONA_TARGETS.connector)
+  )) {
+    throw new PersonaError("PERSONA_TARGET_NOT_DEV");
+  }
   const runtime = personaRuntime(env);
   const record = await deps.keystore.require(userId);
   const key = createHash("sha256").update(`${userId}\n${record.client_id}\n${record.client_secret}`, "utf8").digest("hex");
@@ -80,19 +82,29 @@ export async function loadPersonaState(userId: string, deps: ActAsDeps = default
       throw new PersonaError(grantRefused(error) ? "PERSONA_GRANT_REJECTED" : "PERSONA_GRANT_UNREACHABLE");
     }
     if (tokenSubject(token.accessToken) !== userId) throw new PersonaError("PERSONA_IDENTITY_MISMATCH");
+    // The club the token is bound to has to be the persona's origin club from the key store; only
+    // an entry without one takes the binding from the issuer's answer.
+    const bound = tokenClub(token.accessToken);
+    if (record.club_id ? bound !== record.club_id : !bound) throw new PersonaError("PERSONA_CLUB_MISMATCH");
     tokenCache = { key, token };
   }
-  const club = tokenClaims(token.accessToken)?.club_id;
-  const clubId = typeof club === "string" ? club : undefined;
+  const clubId = tokenClub(token.accessToken)!;
+  const expectedClub = env.COMVENIO_EXPECT_CLUB?.trim();
+  if (expectedClub && clubId !== expectedClub) throw new PersonaError("PERSONA_CLUB_NOT_EXPECTED");
   return {
     schemaVersion: 3,
     gatewayBaseUrl: PERSONA_TARGETS.gateway,
     environment: "dev",
-    ...(clubId ? { clubId } : {}),
+    clubId,
     connectorToken: token.accessToken,
     authMode: "oauth",
-    oauth: { clientId: record.client_id, resource: runtime.resource, scopes: [...token.scopes], ...(clubId ? { clubId } : {}) },
+    oauth: { clientId: record.client_id, resource: runtime.resource, scopes: [...token.scopes], clubId },
     machineGrant: true,
     persona: userId,
   };
+}
+
+function tokenClub(token: string): string | undefined {
+  const club = tokenClaims(token)?.club_id;
+  return typeof club === "string" && club ? club : undefined;
 }

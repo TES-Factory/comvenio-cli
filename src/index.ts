@@ -33,6 +33,7 @@ import { deviceBlockRemovedNotice, deviceTokenOptionError, unmatchedCommandError
 import { registerActionCommands } from "./commands/action.ts";
 import { registerHelpCommand } from "./commands/help.ts";
 import { registerPersonaCommands } from "./commands/persona.ts";
+import { assertNotActingAs } from "./persona/act-as-env.ts";
 import pkg from "../package.json" with { type: "json" };
 import { cliVersion } from "./build-info.ts";
 
@@ -99,6 +100,8 @@ cli
   .option("--scopes <csv>", "OAuth-Scopes einschränken, kommasepariert (ohne: alle)")
   .option("--json", "JSON-Ausgabe (maschinenlesbar)")
   .action(async (o: LoginOpts) => {
+    // Acting as a test persona: login would replace the admin's stored sign-in (codex 1, no. 1).
+    assertNotActingAs();
     if (!(o.env in GATEWAY_BY_ENV)) {
       throw new LoginOptionError('Ungültige Umgebung. --env muss "prod" oder "dev" sein.');
     }
@@ -197,6 +200,8 @@ cli
   .command("logout", "OAuth-Sitzung widerrufen und lokale Anmeldung entfernen")
   .option("--json", "JSON-Ausgabe (maschinenlesbar)")
   .action(async (o: { json?: boolean }) => {
+    // Acting as a test persona: logout would revoke and remove the admin's stored sign-in.
+    assertNotActingAs();
     let revoked = false;
     let revokeWarning: string | undefined;
     try {

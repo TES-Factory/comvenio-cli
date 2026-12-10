@@ -458,9 +458,11 @@ command (it unlocks first by itself) or `action call`.
 The CLI reads the persona's grant and secret from the key store inside the
 process and signs in with them on the fixed development environment; the secret
 appears in no variable, argument or output, and no child process inherits it.
-Redirects are not followed. The persona has its own device key, apart from the
-admin's. Writing actions go through the preview and `comvenio action confirm`
-as usual.
+Redirects are not followed. A token not bound to the persona's club in the key
+store is not taken (`PERSONA_CLUB_MISMATCH`). The persona has its own device
+key, apart from the admin's and independent of the profile; `persona delete`
+(once the deletion is confirmed) and `persona forget` remove it as well. Writing
+actions go through the preview and `comvenio action confirm` as usual.
 
 ```bash
 COMVENIO_AS_PERSONA=<user_id> comvenio finance pair --label "Persona Gast"
@@ -470,9 +472,13 @@ COMVENIO_AS_PERSONA=<user_id> comvenio action call cai.finance.01.plan_list --js
 The command stops with a fixed code and sends nothing: without a key store entry
 `PERSONA_NOT_IN_KEYCHAIN`; with `COMVENIO_ENV=prod`, a sign-in of the profile on
 production or another `COMVENIO_EXPECT_CONNECTOR` `PERSONA_TARGET_NOT_DEV`; next
-to `COMVENIO_CLIENT_ID` or `COMVENIO_CLIENT_SECRET` `PERSONA_ACT_AS_CONFLICT`.
-The admin steps (`create`, `found-club`, `delete`, `forget`) also refuse with
-`PERSONA_ACT_AS_CONFLICT` while `COMVENIO_AS_PERSONA` is set.
+to `COMVENIO_CLIENT_ID` or `COMVENIO_CLIENT_SECRET` `PERSONA_ACT_AS_CONFLICT`;
+with the variable set but empty `PERSONA_ACT_AS_EMPTY` (no fall back to the
+admin's sign-in). `login`, `logout` and the admin steps (`create`, `found-club`,
+`delete`, `forget`) refuse with `PERSONA_ACT_AS_CONFLICT` while
+`COMVENIO_AS_PERSONA` is set, before they touch the stored sign-in. `password`,
+`web-login` and `delete` refuse a different `--persona` with
+`PERSONA_ACT_AS_MISMATCH` before they read the key store.
 
 ### Design the header of your own profile
 

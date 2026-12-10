@@ -76,6 +76,7 @@ describe("persona commands", () => {
   let keystore: PersonaKeyStore;
   let secrets: Map<string, string>;
   let index: ReturnType<typeof memoryIndex>;
+  let deviceKeysRemoved: string[];
 
   const rpc = (body: Record<string, unknown>, result: unknown) => Response.json({ jsonrpc: "2.0", id: body.id, result });
   const structured = (actionId: string, result: unknown) => ({ structuredContent: { action_id: actionId, result } });
@@ -87,6 +88,7 @@ describe("persona commands", () => {
 
   beforeEach(() => {
     captured = [];
+    deviceKeysRemoved = [];
     secrets = new Map();
     index = memoryIndex();
     keystore = new PersonaKeyStore(() => memoryBackend(secrets), index);
@@ -125,6 +127,7 @@ describe("persona commands", () => {
       // Deterministic synthetic randomness: grant secret and password are known to the test.
       random: (size) => Buffer.alloc(size, 0x41 + (counter++ % 20)),
       now: () => 1_000_000,
+      deviceKey: (id) => ({ remove: async () => { deviceKeysRemoved.push(id); } }),
       ...overrides,
     };
   }
@@ -432,6 +435,8 @@ describe("persona commands", () => {
         : Response.json(preview(String(args.idempotency_key))));
       await deletePersona({ persona: PERSONA, yes: true }, deps()).catch(() => undefined);
       expect(await keystore.load(PERSONA)).not.toBeNull();
+      // codex act-as round 1, no. 9: the persona's finance device key stays until the deletion is confirmed ...
+      expect(deviceKeysRemoved).toEqual([]);
       answer = { deleted: true, id: PERSONA };
       handler = (tool, args) => (tool === "action_confirm"
         ? Response.json(structured("cai.persona.03.delete", answer))
@@ -439,6 +444,8 @@ describe("persona commands", () => {
       expect(await deletePersona({ persona: PERSONA, yes: true }, deps())).toEqual({ deleted: true, id: PERSONA, keychain_removed: true });
       expect(await keystore.load(PERSONA)).toBeNull();
       expect(index.value.personas).toEqual([]);
+      // ... and goes with it afterwards.
+      expect(deviceKeysRemoved).toEqual([PERSONA]);
     });
 
     test("a persona of a founded club is deleted with founded_club_id", async () => {
@@ -468,6 +475,7 @@ describe("persona commands", () => {
         : Response.json(structured("cai.persona.02.list", [{ user_id: PERSONA, name: "Gast", email: "x" }])));
       const result = await forgetPersonas(deps());
       expect(result).toEqual({ removed: [gone], kept: [PERSONA], unverified: [revokedElsewhere, unlistedAlive], pending_removed: 0 });
+      expect(deviceKeysRemoved).toEqual([gone]);
       expect(await keystore.load(gone)).toBeNull();
       expect(await keystore.load(revokedElsewhere)).not.toBeNull();
       expect(await keystore.load(unlistedAlive)).not.toBeNull();
@@ -480,6 +488,7 @@ describe("persona commands", () => {
       const result = await forgetPersonas(deps({ persona: async () => { throw new Error("network down"); } }));
       expect(result.unverified).toEqual([unclear]);
       expect(await keystore.load(unclear)).not.toBeNull();
+      expect(deviceKeysRemoved).toEqual([]);
     });
   });
 

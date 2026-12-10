@@ -394,10 +394,11 @@ export async function loadState(): Promise<ComvenioCliState> {
   // person who happens to be signed in on the machine.
   // Acting as a test persona: its grant comes from the key store, never from the environment.
   // Loaded lazily, so the persona module does not load with every command.
-  const persona = process.env.COMVENIO_AS_PERSONA?.trim();
-  if (persona) {
+  // A set but empty selection is an input error, never a fall back to the stored sign-in.
+  if (process.env.COMVENIO_AS_PERSONA !== undefined) {
+    const { actAsSelection } = await import("./persona/act-as-env.ts");
     const { loadPersonaState } = await import("./persona/act-as.ts");
-    return loadPersonaState(persona);
+    return loadPersonaState(actAsSelection(process.env)!);
   }
   const machine = machineGrantFromEnv();
   if (machine) return loadMachineState(machine);

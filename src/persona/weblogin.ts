@@ -7,6 +7,7 @@ import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 
 import { checkApp, cleanEnvironment } from "./app.ts";
+import { assertActAsAllows } from "./act-as-env.ts";
 import { PersonaError, type PersonaErrorCode } from "./errors.ts";
 import type { PersonaKeyStore } from "./keystore.ts";
 import { processAlive, SESSION_NAME, type SessionRegistry } from "./sessions.ts";
@@ -171,6 +172,7 @@ export async function startWebLogin(
   input: { persona: string; app: string; session: string; headed: boolean },
   deps: WebLoginDeps,
 ): Promise<WebLoginHandle> {
+  assertActAsAllows(input.persona, deps.env);
   if (!SESSION_NAME.test(input.session)) throw new PersonaError("PERSONA_SESSION_UNKNOWN");
   const running = deps.sessions.read()[input.session];
   if (running && processAlive(running.pid)) throw new PersonaError("PERSONA_SESSION_ACTIVE");
