@@ -54,6 +54,14 @@ function validate(raw: string): DeviceKeyRecord {
   return value;
 }
 
+/**
+ * The environment part of the device key's name for a CLI state: a test persona (COMVENIO_AS_PERSONA)
+ * has its own key, apart from the admin's key of the same profile and environment.
+ */
+export function deviceKeyScope(state: { environment: string; persona?: string }): string {
+  return state.persona ? `${state.environment}|persona|${state.persona}` : state.environment;
+}
+
 /** One device key per CLI profile and environment (the same person may sign in on DEV and PROD). */
 export class DeviceKeyStore {
   constructor(

@@ -35,6 +35,7 @@ export const PERSONA_ERRORS = {
   PERSONA_MACHINE_GRANT_SET: ["USAGE_ERROR", "COMVENIO_CLIENT_ID oder COMVENIO_CLIENT_SECRET ist gesetzt; die Admin-Schritte laufen nur mit der gespeicherten Anmeldung eines Menschen. Es wurde nichts gesendet."],
   PERSONA_CLUB_NOT_EXPECTED: ["CONFIG_INVALID", "Die Anmeldung gehört nicht zum erwarteten Verein (COMVENIO_EXPECT_CLUB); es wurde nichts gesendet."],
   PERSONA_GRANT_UNREACHABLE: ["UPSTREAM_UNAVAILABLE", "Die Anmeldung mit dem Grant der Persona hat keine eindeutige Antwort bekommen."],
+  PERSONA_ACT_AS_CONFLICT: ["USAGE_ERROR", "COMVENIO_AS_PERSONA schließt COMVENIO_CLIENT_ID, COMVENIO_CLIENT_SECRET und die Admin-Schritte der Persona-Befehle aus; es wurde nichts gesendet."],
   PERSONA_LOGIN_TARGET_NOT_DEV: ["CONFIG_INVALID", "Die Web-App wollte das Kennwort nicht an die Anmeldung der Entwicklungsumgebung schicken; der Versand wurde gesperrt."],
 } as const satisfies Record<string, readonly [PublicErrorCode, string]>;
 

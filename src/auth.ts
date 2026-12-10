@@ -65,6 +65,8 @@ export type ComvenioCliState = {
    * credential store.
    */
   machineGrant?: true;
+  /** Acting as this test persona (COMVENIO_AS_PERSONA, persona/act-as.ts): DEV only. */
+  persona?: string;
 };
 
 export class AuthError extends Error {
@@ -390,6 +392,13 @@ export async function loadState(): Promise<ComvenioCliState> {
   // A machine grant in the environment wins over a stored sign-in: a script
   // or CI job that sets both variables means exactly this grant, never the
   // person who happens to be signed in on the machine.
+  // Acting as a test persona: its grant comes from the key store, never from the environment.
+  // Loaded lazily, so the persona module does not load with every command.
+  const persona = process.env.COMVENIO_AS_PERSONA?.trim();
+  if (persona) {
+    const { loadPersonaState } = await import("./persona/act-as.ts");
+    return loadPersonaState(persona);
+  }
   const machine = machineGrantFromEnv();
   if (machine) return loadMachineState(machine);
   return loadStoredOAuthState();
