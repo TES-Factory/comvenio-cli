@@ -196,7 +196,7 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
   festival_not_in_club: { code: "VALIDATION_FAILED", de: "Es wurde nichts geschrieben. Das Fest gehört nicht zum gewählten Verein.", en: "Nothing was written. The festival does not belong to the selected club." },
   // Festival catering (event-festival-catering v1/v2; codex CLI catering 2026-12-07, findings 4 and 8).
   festival_weak_version: { code: "VALIDATION_FAILED", de: "Es wurde nichts geschrieben. Bitte die Fassung ohne W/ mitsenden, so wie sie gelesen wurde.", en: "Nothing was written. Send the version without W/, as it was read." },
-  festival_switch_on_needs_versions: { code: "VALIDATION_FAILED", de: "Es wurde nichts geschrieben. Eine Freigabe geht nur mit den gezeigten Fassungen: bitte version, privacy_notice_version und bei der Freigabe consent_text_version aus mine mitsenden.", en: "Nothing was written. Switching on needs the versions shown: send version, privacy_notice_version and, for the consent, consent_text_version from mine." },
+  festival_switch_on_needs_versions: { code: "VALIDATION_FAILED", de: "Es wurde nichts geschrieben. Eine Freigabe geht nur mit den gezeigten Fassungen: bitte aus mine version, privacy_notice.text_version (als privacy_notice_version) und bei der Freigabe consent_text_version mitsenden.", en: "Nothing was written. Switching on needs the versions shown: send from mine version, privacy_notice.text_version (as privacy_notice_version) and, for the consent, consent_text_version." },
 });
 
 /** The fixed sentence of a connector reason, or null when the reason has none for this code. */
@@ -248,6 +248,8 @@ export function renderPublicError(input: {
   granted_scopes?: readonly string[];
   /** A connector reason (`detail`); a reason of PUBLIC_REASON_SENTENCES adds its sentence. */
   reason?: string | null;
+  /** Waiting time of a RATE_LIMITED answer (Retry-After, fair-use bucket); named in the cause. */
+  retry_after_seconds?: number | null;
 }): PublicError {
   const entry = PUBLIC_ERROR_CATALOG[input.code] ?? PUBLIC_ERROR_CATALOG.UNKNOWN_ERROR!;
   const required = [...new Set(input.required_scopes ?? [])].sort();
@@ -260,16 +262,34 @@ export function renderPublicError(input: {
   const cause = fill(text.cause, values);
   const nextCommand = entry.next_command === null ? null : fill(entry.next_command, values);
   const sentence = publicReasonSentence(input.code, input.reason, input.lang);
+  const wait = input.code === "RATE_LIMITED" ? waitSentence(input.retry_after_seconds, input.lang) : null;
+  const shownCause = cause ?? text.cause.replace(/\s*\{[a-z_]+\}/gu, "");
   return {
     code: input.code,
     message: sentence ? `${text.message} ${sentence}` : text.message,
-    cause: cause ?? text.cause.replace(/\s*\{[a-z_]+\}/gu, ""),
+    cause: wait ? `${shownCause} ${wait}` : shownCause,
     next_command: nextCommand
       ?? (input.code === "SCOPE_REQUIRED" ? "comvenio login" : entry.next_command),
     help: entry.help,
     request_id: input.request_id ?? null,
     lang: input.lang,
   };
+}
+
+/**
+ * The real waiting time of a RATE_LIMITED answer. The limits differ by kind of request (a minute
+ * for reads and writes, an hour for uploads and imports, bucket import_export), so the catalog
+ * cause names no fixed time; the answer's own value is named here (test festival 2026-12-10:
+ * "after a minute" was shown for about 90 minutes).
+ */
+export function waitSentence(seconds: number | null | undefined, lang: PublicErrorLang): string | null {
+  if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds <= 0) return null;
+  const whole = Math.ceil(seconds);
+  if (whole < 90) {
+    return lang === "en" ? `Wait about ${whole} seconds, then repeat the same command.` : `Bitte etwa ${whole} Sekunden warten, dann denselben Befehl wiederholen.`;
+  }
+  const minutes = Math.ceil(whole / 60);
+  return lang === "en" ? `Wait about ${minutes} minutes, then repeat the same command.` : `Bitte etwa ${minutes} Minuten warten, dann denselben Befehl wiederholen.`;
 }
 
 /** Plain-text form shared by the CLI and the connector's text content. */
