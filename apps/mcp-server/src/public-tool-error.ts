@@ -114,7 +114,17 @@ const DATA_ANCHOR_REASONS: readonly string[] = [
   "data_marker_value", "data_outside_anchor", "data_placement", "data_field_unknown", "data_field_role",
   "data_combination", "data_format_unknown", "data_fixed_resource", "data_credit_missing", "data_template_size",
   "data_template_altered",
+  // homepage-datenanker v1.3 § 0.1 and event-seite-geruest v5 § 1 (club-service geruest_datenanker):
+  // a filter the template binds (area_id in bereich, day_event_id in festtag), a source outside
+  // its template (festtag, festtag_bereiche, news_artikel).
+  "data_filter_forbidden", "data_source_context",
 ];
+/**
+ * event-seite-geruest v5: club-service geruest_v5_endzustand (§ 7, a rule without condition hides
+ * text or image in the resting state) and event-service check_tischplan_bereiche (§ 5.1, the table
+ * plan names no public area of the festival). Fixed words of the caller's own skeleton.
+ */
+export const V5_REASONS: readonly string[] = ["bewegung_endzustand", "tischplan_bereich"];
 /** club-service geruest_v2_bewegung.MOTION_GRUENDE after the reasons of v1 § 5. */
 export const MOTION_REASONS: readonly string[] = [
   "animation_name_unknown", "keyframes_property", "motion_count", "motion_flash", "motion_css_declaration",
@@ -189,6 +199,7 @@ const withPhases = (reasons: readonly string[]): string[] =>
 const SCAFFOLD_PHASE_REASONS: readonly string[] = withPhases([
   "html", "format", "slot_name", "slot_kind", "slot_config", "slot_style", "link_scheme", "image_source", "R1", "R2", "R3", "R5",
   "font", "svg_href", "svg_url", ...DATA_ANCHOR_REASONS, ...HEADER_REASONS, ...VOCABULARY_REASONS, ...FILE_STAGE_REASONS,
+  ...V5_REASONS,
 ]);
 const CSS_PHASE_REASONS: readonly string[] = withPhases([
   "syntax", "at_rule", "pattern", "z_index", "size", "keyframes_name", "motion_duration", "motion_value", "motion_important", ...MOTION_REASONS,
@@ -257,6 +268,8 @@ const COLON_DETAIL_FORMS: ReadonlyMap<string, { texts: ReadonlySet<string>; tabs
       ...FILE_STAGE_REASONS,
       ...THEME_REASONS,
       ...MENU_TEMPLATE_REASONS,
+      // event-seite-geruest v5 § 5.1, § 7: the table plan's area and the resting state of motion.
+      ...V5_REASONS,
     ]),
     tabs: false,
   }],

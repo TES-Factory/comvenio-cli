@@ -1,6 +1,6 @@
 // Contract event-seite-geruest v4 stage 3 (party comvenio-cli): § 5 files, assets and font cuts,
 // § 6 E8 the menu card slot and its template, § 12 step 4 ("Alte CLI").
-// - set and preview send rules_version 3; assets go out only when the caller names them
+// - set and preview send the CLI's stage (3 or later: 6 since v5.1, event-page-scaffold-v5); assets go out only when the caller names them
 //   (missing keeps the stored value, null empties), at most 16, names after the pattern of § 5.
 // - The answers of set and preview name datei_verweise; show names the stored assets.
 // - The slot kind event.speisekarte with { title?, bereich_id? } counts as one slot.
@@ -71,15 +71,15 @@ async function run(raw: Record<string, unknown>, answers: Record<string, unknown
 }
 const setBase = { operation: "set", event_id: event, mode: "scaffold", html: HTML, slots: SLOTS, expected_etag: `${row}:4` };
 
-describe("rules_version 3 (v4 § 12 step 4)", () => {
+describe("rules_version from stage 3 on (v4 § 12 step 4)", () => {
   test("the CLI knows the forms of stage 3", () => {
-    expect(SCAFFOLD_WRITER_STAGE).toBe(3);
+    expect(SCAFFOLD_WRITER_STAGE).toBeGreaterThanOrEqual(3);
   });
-  test("set and preview send 3", async () => {
+  test("set and preview send the CLI's stage", async () => {
     const set = await run(setBase, { ...ownEvent, [`PUT ${SCAFFOLD}`]: stored });
-    expect(set.requests.at(-1).body.rules_version).toBe(3);
+    expect(set.requests.at(-1).body.rules_version).toBe(SCAFFOLD_WRITER_STAGE);
     const preview = await run({ operation: "preview", event_id: event, html: HTML, slots: SLOTS }, { ...ownEvent, [`POST ${SCAFFOLD}/preview`]: { preview_id: previewId, expires_at: null, url: null } });
-    expect(preview.requests.at(-1).body.rules_version).toBe(3);
+    expect(preview.requests.at(-1).body.rules_version).toBe(SCAFFOLD_WRITER_STAGE);
   });
 });
 

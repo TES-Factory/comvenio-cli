@@ -1064,6 +1064,9 @@ export const EVENT_DATA_SOURCES = [
   "area", "area_zeiten", "area_programm", "area_partner", "news", "news_artikel", "festtage", "momente", "chronik",
   // homepage-datenanker v1.4 § 4.8: table plan days of an area (club-service behind DATENANKER_V14).
   "area_tischplan_tage",
+  // event-seite-geruest v5 § 1: the bound day and its open areas, only in the template festtag
+  // (club-service datenanker_register.json behind GERUEST_V5; elsewhere data_source_context).
+  "festtag", "festtag_bereiche",
 ] as const;
 /** v4 § 6 E8: the menu card slot of stage 3 (club-service internal_design SPEISEKARTE_KIND). */
 export const MENU_CARD_KIND = "event.speisekarte";
@@ -1071,6 +1074,20 @@ export const MENU_CARD_KIND = "event.speisekarte";
 const menuCardConfig = z.object({
   title: maxChars(80).optional(),
   bereich_id: uuid.optional().describe("Öffentlicher Bereich des Events, dessen Karten der Slot zeigt; ohne ihn bleibt der Slot leer."),
+}).strict();
+/**
+ * event-seite-geruest v5 § 3, § 5, § 5.5 (writer stage 6, v5.1 § 1): platform blocks placed like
+ * event.speisekarte, with the keys the club-service takes (internal_design V5_BAUSTEINE, behind
+ * GERUEST_V5; before that it answers slot_kind). "Hier bist du" acts in the template bereich,
+ * "Alle Karten" in a view; elsewhere both stay without effect. The table plan names its area
+ * outside the template bereich with area_id; whether that area is public and of the festival
+ * the event-service checks (tischplan_bereich). bereich_id is no fallback: the club-service
+ * refuses it here (slot_config).
+ */
+const v5BlockConfig = z.object({ title: maxChars(80).optional() }).strict();
+const tablePlanConfig = z.object({
+  title: maxChars(80).optional(),
+  area_id: uuid.optional().describe("Öffentlicher Bereich des Fests, dessen Tischplan der Slot außerhalb der Vorlage bereich zeigt; dort ist er Pflicht, in der Vorlage bereich gebunden."),
 }).strict();
 const dataFilterValue = z.union([z.string().max(80), z.number().int(), z.boolean(), z.array(z.string().max(80)).max(50)]);
 const dataConfig = z.object({ source: z.enum(EVENT_DATA_SOURCES) }).catchall(dataFilterValue)
@@ -1085,6 +1102,10 @@ const scaffoldSlot = z.discriminatedUnion("kind", [
   // v4 § 6 E8 (stage 3): the platform block of a menu card. A slot of its own, not the whole section
   // event.speisekarten; the club-service takes it only once stage 3 is released (else slot_kind).
   z.object({ kind: z.literal(MENU_CARD_KIND), config: menuCardConfig.nullable().optional() }).strict(),
+  // event-seite-geruest v5 (stage 6): "Hier bist du", the table plan and "Alle Karten".
+  z.object({ kind: z.literal("event.hier"), config: v5BlockConfig.nullable().optional() }).strict(),
+  z.object({ kind: z.literal("event.tischplan"), config: tablePlanConfig.nullable().optional() }).strict(),
+  z.object({ kind: z.literal("event.karten_alle"), config: v5BlockConfig.nullable().optional() }).strict(),
 ] as unknown as [z.ZodObject<any>, z.ZodObject<any>, ...z.ZodObject<any>[]]);
 // The byte limit of all slots (64 KiB) is the service's to judge: it measures its own
 // serialization, which a client cannot repeat exactly (codex round finding 9); 413
