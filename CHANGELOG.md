@@ -9,6 +9,14 @@ Die Einträge folgen
 
 ### Added
 
+- Momente der Eventseite bearbeiten (nur DEV): `cai.event.36…` nimmt die Operation `edit` mit
+  `post_id` und `changes` (`body` höchstens 500 Zeichen, `title` höchstens 200 Zeichen). Kritisch
+  mit Vorschau und `action confirm`, Recht `manage_events` im Verein des Events; der Beitrag muss
+  zum genannten Event gehören. Comvenio lässt nur die Person bearbeiten, die den Beitrag
+  geschrieben hat, und prüft den neuen Text erneut; die Antwort nennt den Stand danach
+  (`moderation_status`). Eine Ablehnung erreicht die Kundschaft als `feed_post_not_editable`.
+  Die Doku nennt zudem, dass `cai.event.04.update` Titel, Beschreibung und Zeiten eines
+  Festtags ändert (de/en, Fehlerbilder).
 - Live-Status der Festseite (event-live-status v1, nur DEV): `cai.event.35.page_scaffold` nimmt
   bei `preview` den optionalen `zeitpunkt` (Datum und Uhrzeit mit Versatz); die Vorschau rechnet
   Phase und Status für diesen Zeitpunkt, die Antwort nennt ihn. `cai.event.13…` gibt bei `add`

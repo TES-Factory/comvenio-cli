@@ -194,11 +194,15 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
   // list is the public feed of a published public event; post writes as the signed-in person,
   // optionally under the club's byline, and goes public after the service's checks; moderation,
   // approve and reject need manage_events in the event's club. approve and reject also read the
-  // moderation list: the post must belong to the named event.
+  // moderation list: the post must belong to the named event. edit changes title and text of a post
+  // (PATCH /feeds/items/{item_id} of the message-service): the planner of the club, the post checked
+  // against the event like approve; the service lets only the post's author edit, and checks the
+  // new text again (an organiser's edit stays public unless the text check flags it).
   // Released on DEV only: DEVELOPMENT_RELEASED_ACTION_IDS in domain-runtime.ts.
-  "cai.event.36.feed_list_post_moderation_approve_reject": action({ action_id: "cai.event.36.feed_list_post_moderation_approve_reject", domain: "event", source_action: "feed list|post|moderation|approve|reject", operations: [
+  "cai.event.36.feed_list_post_moderation_approve_reject": action({ action_id: "cai.event.36.feed_list_post_moderation_approve_reject", domain: "event", source_action: "feed list|post|edit|moderation|approve|reject", operations: [
     op({ name: "list", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "message", "/public/event-feed/{event_id}")] }),
     op({ name: "post", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("POST", "message", "/public/event-feed/{event_id}/posts")] }),
+    op({ name: "edit", risk: "critical_write", effect: "comvenio_public", permissions: policy(["manage_events"]), routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "message", "/event-feed/{event_id}/moderation", "preflight"), route("PATCH", "message", "/feeds/items/{post_id}")] }),
     op({ name: "moderation", permissions: policy(["manage_events"]), routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "message", "/event-feed/{event_id}/moderation")] }),
     op({ name: "approve", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "message", "/event-feed/{event_id}/moderation", "preflight"), route("POST", "message", "/event-feed/posts/{post_id}/approve")] }),
     op({ name: "reject", risk: "reversible_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "message", "/event-feed/{event_id}/moderation", "preflight"), route("POST", "message", "/event-feed/posts/{post_id}/reject")] }),
