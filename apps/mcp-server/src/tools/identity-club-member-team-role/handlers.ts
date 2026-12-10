@@ -300,8 +300,15 @@ const FONT_PHASE_NAMES: Record<string, string> = {
   PRE_EVENT: "vor der Veranstaltung", LIVE: "während der Veranstaltung", POST_EVENT: "nach der Veranstaltung",
 };
 
+// The sentence travels as `detail` as well; public-tool-error.ts lets only its reviewed forms
+// (FONT_REFUSAL_FORMS) reach the customer (homepage-geruest-modus v2.3 § 4.1).
 function fontError(context: RequestContext, code: Parameters<typeof createConnectorError>[0]["code"], message: string, retryable = false): Error {
-  return createConnectorError({ code, message, request_id: context.request_id, retryable });
+  return createConnectorError({ code, message, detail: message, request_id: context.request_id, retryable });
+}
+
+/** A title as one line without quotation marks, so the sentence keeps its reviewed form. */
+function cleanTitle(value: string): string {
+  return value.replace(/[„“”"\s]+/gu, " ").trim().slice(0, 120).trim();
 }
 
 /** A club-service call of the font removal with its coded refusal (`{"detail": {"code": …}}`) kept. */
@@ -336,9 +343,9 @@ async function eventTitle(client: ComvenioApiClient, context: RequestContext, ev
   let title = fallback;
   try {
     const event = await request(client, context, "GET", "event", `/events/${eventId}`);
-    if (event !== null && typeof event === "object" && !Array.isArray(event) && typeof event.title === "string" && event.title.trim()) {
-      title = `„${event.title.trim().slice(0, 120)}“`;
-    }
+    const cleaned = event !== null && typeof event === "object" && !Array.isArray(event) && typeof event.title === "string"
+      ? cleanTitle(event.title) : "";
+    if (cleaned) title = `„${cleaned}“`;
   } catch {
     // Not readable for this sign-in: the neutral name stays.
   }
@@ -351,7 +358,7 @@ async function fontUsageText(client: ComvenioApiClient, context: RequestContext,
   const titles = new Map<string, string>();
   const parts: string[] = [];
   const roles = Array.isArray(usage.rollen) ? usage.rollen.filter((role): role is string => typeof role === "string") : [];
-  for (const role of roles) parts.push(`die Schriftrolle „${FONT_ROLE_NAMES[role] ?? role}“`);
+  for (const role of roles) if (FONT_ROLE_NAMES[role]) parts.push(`die Schriftrolle „${FONT_ROLE_NAMES[role]}“`);
   const pages = Array.isArray(usage.geruest) ? usage.geruest.slice(0, 10) : [];
   for (const hit of pages) {
     const item = hit !== null && typeof hit === "object" && !Array.isArray(hit) ? hit : {};
