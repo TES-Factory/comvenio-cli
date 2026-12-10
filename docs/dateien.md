@@ -74,7 +74,7 @@ Noch nicht als Action verfügbar — in der Web-App erledigen.
 
 - `cai.data.09.move` verschiebt eine Datei in einen anderen Ordner; `target_folder_id: null` verschiebt sie auf die oberste Ebene.
 - `cai.data.10.visibility` setzt die Sichtbarkeit über `operation`: `private` ist ein normaler Schreibzugriff, `public` gilt als `critical_write`.
-- `cai.data.07.delete` verschiebt eine Datei standardmäßig in den Papierkorb (`operation: soft_delete`); endgültiges Löschen (`operation: hard_delete`) ist `critical_write` und nicht rückgängig zu machen — der Aufruf liefert zunächst nur eine Vorschau mit `preview_id` und `confirmation_token`, erst `comvenio action confirm --preview-id <id> --confirmation-token=<token> --idempotency-key <key>` mit diesen Werten führt die Löschung aus.
+- `cai.data.07.delete` verschiebt eine Datei standardmäßig in den Papierkorb (`operation: soft_delete`, mit `cai.data.08.restore` wiederherstellbar); endgültiges Löschen (`operation: hard_delete`) ist nicht rückgängig zu machen. Beide sind `critical_write`: der Aufruf liefert zunächst nur eine Vorschau mit Dateiname, Größe, Ablageort und Ordner (gelesen wie `cai.data.02.show`; eine Datei im Papierkorb nennt beim endgültigen Löschen nur ihre Kennung) sowie `preview_id` und `confirmation_token`, erst `comvenio action confirm --preview-id <id> --confirmation-token=<token> --idempotency-key <key>` mit diesen Werten führt die Löschung aus.
 - `cai.data.08.restore` holt eine weich gelöschte Datei zurück.
 - `cai.data.11.stats` liefert Speicherverbrauch je Verein oder je Abteilung.
 - `cai.data.12.empty_trash` (`critical_write`) leert den Papierkorb einer Abteilung gezielt und läuft über dieselbe Vorschau-/Bestätigungsfolge.
@@ -241,7 +241,7 @@ comvenio action call cai.data.35.export_members_bookings --input '{"operation":"
 - `cai.data.04.url` — reference (lesen) · Scopes: `files.read`
 - `cai.data.05.download` — download (lesen) · Scopes: `files.read`, `files.export`
 - `cai.data.06.upload` — upload (ändern) · Scopes: `files.import`, `files.write`
-- `cai.data.07.delete` — soft_delete, hard_delete (ändern, ändern mit Bestätigung) · Scopes: `files.write`
+- `cai.data.07.delete` — soft_delete, hard_delete (ändern mit Bestätigung) · Scopes: `files.write`
 - `cai.data.08.restore` — restore (ändern) · Scopes: `files.write`
 - `cai.data.09.move` — move (ändern) · Scopes: `files.write`
 - `cai.data.10.visibility` — private, public (ändern, ändern mit Bestätigung) · Scopes: `files.write`
