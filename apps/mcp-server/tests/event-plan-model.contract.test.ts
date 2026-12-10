@@ -111,6 +111,20 @@ describe("input keeps the limits of § 2", () => {
     const { rights_confirmed: _drop, ...rest } = model;
     expect(parse({ operation: "set", plan_id: plan, model: rest }).success).toBe(false);
   });
+  // § 2: the service takes the day image from the plan on PUT; show names it as image_file_id.
+  // A model copied from show with that field is refused with a sentence that says where the day
+  // image comes from, instead of the bare "Unrecognized key".
+  test("image_file_id from show is refused with a sentence: the day image comes from the plan", () => {
+    const parsed = parse({ operation: "set", plan_id: plan, model: { ...model, image_file_id: image } });
+    expect(parsed.success).toBe(false);
+    const issues = parsed.success ? [] : parsed.error.issues;
+    expect(issues.map((issue) => issue.path.join("."))).toContain("model.image_file_id");
+    const text = issues.map((issue) => issue.message).join(" ");
+    expect(text).toContain("Tagesbild");
+    expect(text).toContain("cai.plan.04.update");
+    expect(text).not.toContain("Unrecognized key");
+  });
+
   test("credits, texts, points and groups keep their bounds", () => {
     const bad = [
       { ...model, credits: [] },
