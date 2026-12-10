@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "entity": "ProviderResponseContractMatrix",
   "release_scope": "full_connector_v1",
-  "runtime_tool_catalog_sha256": "a39b2bdeeb260d582899315a6181e306ed57ba0ac07214d778f373262d040487",
+  "runtime_tool_catalog_sha256": "8400bd847545afdca389adcc6b6881e4e110709af81d4dc06ee5bf02a7ffafea",
   "synthetic_data_only": true,
   "cases": [
     {
@@ -1026,6 +1026,26 @@
       "risk_class": "critical_write",
       "required_scopes": [
         "club.write"
+      ],
+      "expected_outcome": "confirmation_required_or_actionable_denial",
+      "oauth_bound_club_context": true,
+      "backend_rbac_recheck_required": true,
+      "confirmation_contract": true,
+      "response_contract": {
+        "structured_content_required": true,
+        "safe_text_summary_required": true,
+        "provider_specific_payload_forbidden": true,
+        "secret_or_token_echo_forbidden": true,
+        "delegated_capability_confirmation": false,
+        "provider_retry_contract": "idempotent_by_key"
+      }
+    },
+    {
+      "tool_name": "cv_club_40_font_remove",
+      "risk_class": "critical_write",
+      "required_scopes": [
+        "admin.write",
+        "club.read"
       ],
       "expected_outcome": "confirmation_required_or_actionable_denial",
       "oauth_bound_club_context": true,

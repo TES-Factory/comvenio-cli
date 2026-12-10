@@ -281,11 +281,24 @@ const fontRole = z.object({
 });
 // The club font register (design_settings.fonts); the club-service checks
 // every tokens.type font_id against it on write.
+// The files of a family with their cut (event-seite-geruest v4 § 5, E10), as the club-service keeps
+// them; read and written back unchanged, so a round trip through 03 and 05 loses no cut
+// (homepage-geruest-modus v2.3 § 4.2).
+const fontWeight = z.number().int().min(100).max(900).multipleOf(100);
+const clubFontFile = z.object({
+  id: uuid,
+  format: z.enum(["woff2", "ttf"]),
+  weight: fontWeight,
+  weight_max: fontWeight.optional(),
+  style: z.enum(["normal", "italic"]),
+  size_bytes: z.number().int().min(0),
+}).strict();
 const clubFont = z.object({
   id: uuid,
   family: z.string().trim().min(1).max(64),
   format: z.enum(["woff2", "ttf"]),
   lizenz: z.string().trim().min(1).max(200),
+  dateien: z.array(clubFontFile).min(1).max(4).optional(),
 }).strict();
 // Mirrors club-service validate_tokens: palette is role -> hex with free role
 // names (surface, ink, accent, nav, on_nav, header, card, button, ...),
@@ -1244,6 +1257,11 @@ export const K7_ACTION_SCHEMAS: Readonly<Record<K7ActionId, K7ActionSchemaContra
     club_id: uuid, channel_id: uuid, limit: z.number().int().min(1).max(100).default(50),
     cursor: uuid.optional(), direction: z.enum(["before", "after"]).default("before"),
   }).strict(), z.object({ messages: z.array(messageOutput).max(100), has_more: z.boolean(), cursor: uuid.nullable().optional() }).strip()),
+  "cai.club.40.font_remove": contract(z.object({ club_id: uuid, font_id: uuid }).strict(), z.object({
+    fonts: z.array(clubFont).max(1_000),
+    removed: z.object({ font_id: uuid, family: z.string().max(64), file_ids: z.array(uuid).max(8) }).strip(),
+    file_kept: z.literal(true),
+  }).strip()),
   "cai.club.39.message_post": contract(z.object({
     club_id: uuid, channel_id: uuid, content: z.string().trim().min(1).max(10_000),
   }).strict(), messageOutput),

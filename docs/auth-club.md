@@ -378,6 +378,33 @@ comvenio action call cai.club.15.font_upload \
   --json
 ```
 
+Vor dem Hochladen ohne Schnitt prüft der Auftrag, ob eine Veranstaltungsseite
+oder ein Design-Thema die bisherige Schrift derselben Familie nutzt. Dann bricht
+er mit `CONFLICT` ab, bevor die Datei verbraucht ist: Die Seite verlöre sonst ihre
+Schrift, weil die Familie eine neue Kennung bekäme. Stattdessen als Schnitt
+hochladen (`weight` und `style`); dann behält die Familie ihre Kennung.
+
+### Vereinsschrift entfernen
+
+`cai.club.40.font_remove` nimmt eine Familie aus `design_settings.fonts`. Der
+Aufruf liefert zuerst eine Vorschau; entfernt wird erst mit `comvenio action
+confirm`. Abgelehnt wird mit `CONFLICT`, solange eine Schriftrolle in
+`tokens.type`, eine Veranstaltungsseite oder ein Design-Thema die Familie nutzt;
+die Meldung nennt die Stellen. Erst dort auf eine andere Schrift umstellen (die
+Rolle mit `cai.club.05.design`), dann entfernen. Die Schriftdateien bleiben
+gespeichert und öffentlich abrufbar und stehen weiter in der Dateiliste des
+Vereins. Die Familie lässt sich mit ihnen wieder eintragen oder neu hochladen.
+Einzelne Schnitte lassen sich noch nicht entfernen.
+
+```bash
+comvenio action call cai.club.40.font_remove   --input '{"club_id":"<club-id>","font_id":"<font-id>"}'   --json
+comvenio action confirm <preview-id> --token <confirmation-token> --json
+```
+
+Eine Schriftliste ohne eine eingetragene Familie über `cai.club.04` oder
+`cai.club.05` lehnt Comvenio ab (`CONFLICT`): Zum Ändern immer die vollständige
+Liste aus `cai.club.03.settings` senden, zum Entfernen diese Action nehmen.
+
 Vor jeder Design-Änderung anschließend die Homepage-Vorschau und -Prüfung
 verwenden. Der vollständige Ablauf für die öffentliche Seite steht im Artikel
 zur Vereins-Homepage.
@@ -627,6 +654,7 @@ comvenio action call cai.profile.01.show --json
 - `cai.club.37.channel_create` — channel-create (ändern mit Bestätigung) · Scopes: `club.write`
 - `cai.club.38.message_list` — message-list (lesen) · Scopes: `club.read`
 - `cai.club.39.message_post` — message-post (ändern mit Bestätigung) · Scopes: `club.write`
+- `cai.club.40.font_remove` — font-remove (ändern mit Bestätigung) · Scopes: `club.read`, `admin.write`
 
 **feedback**
 

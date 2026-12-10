@@ -99,9 +99,8 @@
     },
     "fonts": {
       "type": "ClubFont[]",
-      "max": 2,
-      "entry": { "id": "UUID aus POST /fonts/club/{club_id}/upload", "family": "1–64 Zeichen", "format": "woff2|ttf", "lizenz": "1–200 Zeichen" },
-      "note": "Register der Vereinsschriften (Lastenheft homepage-generator 18 §11). Hochladen und Eintragen: cai.club.15.font_upload; Rollen ohne Registereintrag meldet cai.club.03.settings in design_settings.font_hinweise. Eine noch in tokens.type verwendete Schrift lässt sich nicht allein entfernen (422). Die App lädt nur TTF; WOFF2 zeigt sie in Inter. Öffentliche Einstellungen liefern fonts ohne lizenz."
+      "entry": { "id": "UUID aus POST /fonts/club/{club_id}/upload", "family": "1–64 Zeichen", "format": "woff2|ttf", "lizenz": "1–200 Zeichen", "dateien": "optional, 1–4 Schnitte {id, format, weight, weight_max?, style, size_bytes}" },
+      "note": "Register der Vereinsschriften (Lastenheft homepage-generator 18 §11), beliebig viele Familien. Hochladen und Eintragen: cai.club.15.font_upload; Rollen ohne Registereintrag meldet cai.club.03.settings in design_settings.font_hinweise. Entfernen nur mit cai.club.40.font_remove (Vorschau und Bestätigung; abgelehnt, solange eine Schriftrolle, eine Veranstaltungsseite oder ein Thema die Familie nutzt; die Dateien bleiben gespeichert). Eine Liste ohne eingetragene Familie über cai.club.04/05 → 409 font_remove_required (homepage-geruest-modus v2.3). Die App lädt nur TTF; WOFF2 zeigt sie in Inter. Öffentliche Einstellungen liefern fonts ohne lizenz."
     },
     "custom_css": {
       "scope": ".pub-site-root",
