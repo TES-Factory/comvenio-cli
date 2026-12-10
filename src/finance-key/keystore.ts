@@ -54,15 +54,29 @@ function validate(raw: string): DeviceKeyRecord {
   return value;
 }
 
+/**
+ * The device key of a CLI state. A test persona (COMVENIO_AS_PERSONA) has its own key, apart from
+ * the admin's, and independent of the CLI profile: deleting the persona removes it wherever it was paired.
+ */
+export function deviceKeyStoreFor(state: { environment: string; persona?: string }): DeviceKeyStore {
+  return state.persona ? personaDeviceKeyStore(state.persona) : new DeviceKeyStore(state.environment);
+}
+
+/** The finance device key of a test persona (DEV only). */
+export function personaDeviceKeyStore(id: string, backend: () => SecretBackend = osBackend): DeviceKeyStore {
+  return new DeviceKeyStore("dev", backend, `persona|dev|${id}`);
+}
+
 /** One device key per CLI profile and environment (the same person may sign in on DEV and PROD). */
 export class DeviceKeyStore {
   constructor(
     private readonly environment: string,
     private readonly backend: () => SecretBackend = osBackend,
+    private readonly fixedName?: string,
   ) {}
 
   private get name(): string {
-    return `${cliProfile()}|${this.environment}`;
+    return this.fixedName ?? `${cliProfile()}|${this.environment}`;
   }
 
   async load(): Promise<DeviceKeyRecord | null> {
