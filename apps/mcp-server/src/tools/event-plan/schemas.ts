@@ -1301,8 +1301,13 @@ const plan3dCredit = z.object({
   text: plan3dText,
   url: z.string().trim().max(300).regex(/^https:\/\/[^\s"<>\\`]+$/u, "Nur https-Adressen.").refine(httpsLink, "Nur https-Adressen ohne Benutzername und Kennwort.").nullable().optional(),
 }).strict();
+// § 2: the service takes the day image from the plan when the model is set and names it in show
+// as image_file_id; the body has no such field. A model copied from show is refused with a
+// sentence that says where the day image comes from.
+export const PLAN_3D_DAY_IMAGE_REFUSAL = "Das Tagesbild kommt vom Plan: Der Dienst übernimmt beim Setzen das Bild des Plans, image_file_id wird nicht mitgesendet (show nennt es nur). Ein anderes Tagesbild: erst das Bild des Plans mit cai.plan.04.update ändern, dann das Modell neu setzen.";
 const plan3dModel = z.object({
   file_id: uuid,
+  image_file_id: refused(PLAN_3D_DAY_IMAGE_REFUSAL),
   night_image_file_id: uuid.nullable().optional(),
   image_alt: plan3dText,
   note: plan3dText.nullable().optional(),
