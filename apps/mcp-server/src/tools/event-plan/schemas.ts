@@ -1445,6 +1445,16 @@ const feedPostIn = z.object({
   image_file_id: uuid.optional().describe("Nur ein Bild aus dem Gäste-Feed-Upload genau dieses Events, höchstens 60 Minuten vor dem Beitrag hochgeladen; eine andere Datei des Vereins lehnt der Dienst ab."),
   as_club: z.boolean().default(true).describe("Beitrag im Namen des gewählten Vereins (Vereinszeile); der Dienst lässt die Zeile ohne Recht im Verein still weg."),
 }).strict().refine((value) => (value.body ?? "") !== "" || value.image_file_id !== undefined, "Text (body) oder Bild (image_file_id) angeben.");
+/**
+ * The changes of an edit (FeedItemUpdate of the message-service, title and body only): missing =
+ * unchanged. The text keeps the 500 characters of a post; an empty title clears it. Visibility,
+ * pinning and hiding are not offered: hiding goes over reject, showing again over approve.
+ */
+export const FEED_TITLE_MAX = 200;
+const feedEditIn = z.object({
+  title: z.string().trim().max(FEED_TITLE_MAX).optional().describe("Titel des Beitrags; \"\" leert ihn. Die Momente der Eventseite zeigen nur den Text."),
+  body: z.string().trim().min(1).max(FEED_BODY_MAX).optional(),
+}).strict().refine((value) => value.title !== undefined || value.body !== undefined, "Titel (title) oder Text (body) angeben.");
 const feedUrl = z.string().max(8_192).nullable().optional();
 const feedItemOut = z.object({
   id: uuid, body: optText(2_000), author_name: optText(400), avatar_url: feedUrl,
@@ -1459,7 +1469,12 @@ const feedModerationOut = z.object({
   hidden_by_admin: z.boolean(), flagged_for_review: z.boolean(), reported_count: z.number().int().min(0),
   created_at: z.string().max(64), published_at: z.string().max(64).nullable().optional(),
 });
-const feedOutput = z.union([confirmationPreviewOut, z.array(feedItemOut).max(100), feedPostOut, z.array(feedModerationOut).max(200), feedModerationOut]);
+// An edited post: moderation_status is read after the write; null when that read failed.
+const feedEditOut = z.object({
+  id: uuid, title: optText(FEED_TITLE_MAX), body: optText(2_000), moderation_status: z.string().max(20).nullable(),
+  hidden_by_admin: z.boolean(), flagged_for_review: z.boolean(), updated_at: z.string().max(64).nullable(),
+}).strip();
+const feedOutput = z.union([confirmationPreviewOut, z.array(feedItemOut).max(100), feedPostOut, z.array(feedModerationOut).max(200), feedModerationOut, feedEditOut]);
 
 export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContract>> = Object.freeze({
   "cai.event.01.list": contract(plain({ range: localRange, view: z.string().max(80).optional(), complexity: z.enum(["simple", "multi_day"]).optional(), limit: z.number().int().min(1).max(200).default(50), cursor: z.string().max(500).optional() })),
@@ -1632,6 +1647,7 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
   "cai.event.36.feed_list_post_moderation_approve_reject": contract(union([
     branch("list", { event_id: uuid, limit: z.number().int().min(1).max(100).default(50), offset: z.number().int().min(0).max(100_000).default(0) }),
     branch("post", { event_id: uuid, post: feedPostIn }, true),
+    branch("edit", { event_id: uuid, post_id: uuid, changes: feedEditIn }, true),
     branch("moderation", { event_id: uuid, include_published: z.boolean().default(true), limit: z.number().int().min(1).max(200).default(100), offset: z.number().int().min(0).max(100_000).default(0) }),
     branch("approve", { event_id: uuid, post_id: uuid }, true),
     branch("reject", { event_id: uuid, post_id: uuid }),
