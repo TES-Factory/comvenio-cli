@@ -211,7 +211,17 @@ export abstract class K8ToolSet {
     } catch (error) {
       if (isConnectorError(error) && error.code === "PERMISSION_DENIED") {
         await this.#dependencies.on_backend_forbidden?.({ action_id: definition.action_id, operation: operation.operation, context });
-        throw connectorError(context, "PERMISSION_DENIED", "Der Fachservice hat die Event-/Plan-Aktion im aktuellen Kontext abgelehnt.");
+        // The service's reason stays on the error: publicToolError lets only reviewed sentences
+        // (a festival invitation between clubs that are neither friends nor in one community)
+        // reach the customer, any other text stays cut. Dropping it here showed only the
+        // catalog sentence "your role lacks the right" (test festival 2026-12-10).
+        throw createConnectorError({
+          code: "PERMISSION_DENIED",
+          message: "Der Fachservice hat die Event-/Plan-Aktion im aktuellen Kontext abgelehnt.",
+          request_id: context.request_id,
+          retryable: false,
+          ...(error.detail !== undefined ? { detail: error.detail } : {}),
+        });
       }
       if (isConnectorError(error) && error.code === "NOT_FOUND") {
         // One reviewed reason survives: the event has no page skeleton yet, the next step is

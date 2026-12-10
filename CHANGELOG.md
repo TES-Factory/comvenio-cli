@@ -73,6 +73,14 @@ Die Einträge folgen
 
 ### Fixed
 
+- Gastvereine eines Fests (`cai.event.29…`): Eine abgelehnte Einladung eines Comvenio-Vereins
+  nennt jetzt den Grund („Vereine müssen in derselben Gemeinschaft oder befreundet sein“) statt
+  einer allgemeinen Rechte-Meldung; die Vorschau von `invite` prüft das schon vor der
+  Bestätigung. Die Meldung `festival_switch_on_needs_versions` und die Doku nennen die Fassung
+  des Datenschutzhinweises aus `mine` (`privacy_notice.text_version`), die `respond` als
+  `privacy_notice_version` nimmt.
+- `RATE_LIMITED` nennt die tatsächliche Wartezeit der Antwort (`retry_after_seconds`, auch in
+  `--json`) statt immer „nach einer Minute“; Uploads und Importe haben ein Stundenlimit.
 - `cai.menu.12.allergen_review confirm` sagt bei veralteter Fassung (HTTP 412)
   jetzt klar, was zu tun ist: Grund `allergen_review_stale` mit dem Satz, dass
   sich seit der Prüfung eine Rezeptur oder Zutat geändert hat und der Artikel

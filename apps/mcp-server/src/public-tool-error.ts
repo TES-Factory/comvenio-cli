@@ -702,6 +702,13 @@ const MEETING_SENTENCES: ReadonlySet<string> = new Set([
   "Für diese Abstimmung sind schon Handzeichen als Zahl erfasst; Stimmen mit Namen gehen dann nicht mehr.",
 ]);
 
+// A festival refusal (403) that names the relation of the two clubs, not a club right or an
+// object of another club: the inviting club knows its own friendships and communities
+// (event-service create_guest_club; test festival 2026-12-10).
+const FESTIVAL_REFUSALS: ReadonlySet<string> = new Set([
+  "Vereine müssen in derselben Gemeinschaft oder befreundet sein",
+]);
+
 // Fixed sentences of the event-service festival routes (contracts event-festival-guest-clubs
 // v1/v2, event-festival-public-sections v1): each names a rule of the festival or a stale
 // version, never a person, a contact or an object of another club. Passed only when the
@@ -709,6 +716,7 @@ const MEETING_SENTENCES: ReadonlySet<string> = new Set([
 // with a club name ("<name> hat abgesagt") and "Diesen Verein gibt es nicht" (would tell
 // whether a foreign club id exists).
 const FESTIVAL_SENTENCES: ReadonlySet<string> = new Set([
+  ...FESTIVAL_REFUSALS,
   "Gastvereine gehören zum Fest, nicht zum Festtag",
   "Diese Einladung gilt nicht mehr",
   "Die Rückmeldefrist ist vorbei – bitte direkt beim Gastgeber melden",
@@ -1014,6 +1022,9 @@ export function publicToolError(
   const reviewedReason = statedReason !== null && MARKED_REASONS.has(statedReason) && !marked ? null : statedReason;
   const requiredScopes = connectorError?.required_scopes
     ?? (connectorError?.required_scope ? [connectorError.required_scope] : []);
+  const retryAfter = code === "RATE_LIMITED" && typeof connectorError?.retry_after_seconds === "number"
+    && Number.isFinite(connectorError.retry_after_seconds) && connectorError.retry_after_seconds > 0
+    ? Math.ceil(connectorError.retry_after_seconds) : null;
   const rendered = renderPublicError({
     code,
     lang: "de",
@@ -1024,6 +1035,8 @@ export function publicToolError(
     // adds "Es wurde nichts geschrieben." to the message, so the text, the CLI's terminal text
     // and its --json say it too (steuerprofil v1 § 7, review 1edc32a6, finding 3).
     reason: reviewedReason,
+    // The real waiting time of a RATE_LIMITED answer (test festival 2026-12-10).
+    retry_after_seconds: retryAfter,
   });
   // A connector reason with its own sentence (write_result_not_stored) travels as `detail`, so
   // the CLI renders the same sentence in its language.
@@ -1047,7 +1060,8 @@ export function publicToolError(
   // ("your role lacks the right") would point the wrong way (turnier-rahmen v1).
   const reviewedRefusal = connectorError?.code === "PERMISSION_DENIED" && connectorError.detail !== undefined
     // A reviewed refusal may carry checked extras (result_entry_not_allowed names its reason).
-    && (REVIEWED_REFUSALS.has(connectorError.detail.split(" (")[0]!) || MEETING_SENTENCES.has(connectorError.detail));
+    && (REVIEWED_REFUSALS.has(connectorError.detail.split(" (")[0]!) || MEETING_SENTENCES.has(connectorError.detail)
+      || (actionId?.startsWith("cai.event.29.") === true && FESTIVAL_REFUSALS.has(connectorError.detail)));
   const reviewedNotFound = connectorError?.code === "NOT_FOUND" && connectorError.detail !== undefined
     && actionId !== undefined && REVIEWED_NOT_FOUND.get(connectorError.detail) === actionId;
   const fontDetail = connectorError?.code === "CONFLICT" || connectorError?.code === "VALIDATION_FAILED"
@@ -1081,6 +1095,7 @@ export function publicToolError(
       ...(connectorError?.required_scope ? { required_scope: connectorError.required_scope } : {}),
       ...publicFields,
       ...(detail ?? reasonDetail ? { detail: detail ?? reasonDetail } : {}),
+      ...(retryAfter !== null ? { retry_after_seconds: retryAfter } : {}),
     },
     _meta: { request_id: context.request_id },
     isError: true,
