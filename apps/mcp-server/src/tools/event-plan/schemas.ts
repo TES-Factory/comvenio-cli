@@ -1062,6 +1062,8 @@ export const EVENT_DATA_SOURCES = [
   "guest_clubs", "parade", "parade_groups", "travel", "faq", "registration",
   // homepage-datenanker v1.3 § 1 (web-page register.json, club-service datenanker_register.json).
   "area", "area_zeiten", "area_programm", "area_partner", "news", "news_artikel", "festtage", "momente", "chronik",
+  // homepage-datenanker v1.4 § 4.8: table plan days of an area (club-service behind DATENANKER_V14).
+  "area_tischplan_tage",
 ] as const;
 /** v4 § 6 E8: the menu card slot of stage 3 (club-service internal_design SPEISEKARTE_KIND). */
 export const MENU_CARD_KIND = "event.speisekarte";
