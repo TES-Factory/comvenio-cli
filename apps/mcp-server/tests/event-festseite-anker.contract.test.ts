@@ -388,6 +388,9 @@ describe("cai.event.35: data anchors of homepage-datenanker v1.3 in the skeleton
       expect(parse(SCAFFOLD, slotsWith({ source, ...filters })).success).toBe(true);
     }
   });
+  test("v1.4 § 4.8: the table plan days of an area are a valid data slot", () => {
+    expect(parse(SCAFFOLD, slotsWith({ source: "area_tischplan_tage", area_id: area })).success).toBe(true);
+  });
   test("a source outside the register is refused before the call", () => {
     expect(parse(SCAFFOLD, slotsWith({ source: "gaeste" })).success).toBe(false);
   });

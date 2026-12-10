@@ -9,6 +9,20 @@ Die Einträge folgen
 
 ### Added
 
+- Bild am Bereich (homepage-datenanker v1.4 § 1.2): `cai.event.09…` setzt mit `update` die Felder
+  `image_file_id`, `image_alt` (höchstens 200 Zeichen) und `image_credit` (höchstens 120 Zeichen),
+  `null` leert; `show` und `list` zeigen sie, die öffentliche Ankerquelle `area`/`areas` auch.
+  Neue Gründe `area_image_invalid: <grund>`, `area_image_check_unavailable` und
+  `area_hours_migrated` mit eigenem Satz (Fehlerbilder de/en).
+
+### Changed
+
+- `cai.event.09…` pflegt Öffnungszeiten nur noch über die Zeitfenster (`hours_set`, `hours_show`;
+  homepage-datenanker v1.4.2 § 2): `add`, `update` und `bulk` nehmen `opens_at` und `closes_at`
+  nicht mehr an und lehnen sie mit einem Hinweis auf `hours_set` ab. Die Doku zu
+  `theme_take_over` nennt Rangfolge, `--cv-farbe-<name>`, die Rollennamen und genaue Namen
+  (v1.4.1).
+
 - Eventseite Stufe 3 (event-seite-geruest v4 § 5, § 6, § 12): `cai.event.35.page_scaffold`
   nimmt in `set` und `preview` `assets` (benannte Bilder der Vereinsablage, höchstens 16;
   fehlt das Feld, bleibt der Stand, `null` leert) und nennt `datei_verweise`; neuer Slot
