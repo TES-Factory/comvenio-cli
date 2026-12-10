@@ -94,6 +94,9 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   // event-seite-geruest v4 § 12 "Alte CLI": the stored skeleton or the written one holds forms of
   // a newer v4 stage than the rules_version the writer sent (409). A fixed word of the own event.
   "scaffold_neuere_formen",
+  // event-seite-geruest v5.4 § 4: a recheck that writes back would drop a stored form of writer
+  // stage 7 (409, nothing written). A fixed word of the own event.
+  "scaffold_formen_verloren",
   // event-service app/routes/event_map_model.py (event-lageplan-3d v1 § 3): the model is larger
   // than 6 MiB, or the file check could not reach the content-service (nothing written).
   "plan_3d_too_large",
@@ -125,6 +128,13 @@ const DATA_ANCHOR_REASONS: readonly string[] = [
  * plan names no public area of the festival). Fixed words of the caller's own skeleton.
  */
 export const V5_REASONS: readonly string[] = ["bewegung_endzustand", "tischplan_bereich"];
+/**
+ * event-seite-geruest v5.4 § 4, § 5 Nr. 2 b and v5.4.1 § 3: the event-service refuses a form of
+ * writer stage 7 while v4 stage 4 is not switched on (stufe); the club-service refuses
+ * data-nav-leiste, data-nav-leiste-breite or data-nav-scheibe in another place, with another value
+ * or below stage 4 (nav_leiste). Fixed words of the caller's own skeleton.
+ */
+export const V54_REASONS: readonly string[] = ["stufe", "nav_leiste"];
 /** club-service geruest_v2_bewegung.MOTION_GRUENDE after the reasons of v1 § 5. */
 export const MOTION_REASONS: readonly string[] = [
   "animation_name_unknown", "keyframes_property", "motion_count", "motion_flash", "motion_css_declaration",
@@ -199,7 +209,7 @@ const withPhases = (reasons: readonly string[]): string[] =>
 const SCAFFOLD_PHASE_REASONS: readonly string[] = withPhases([
   "html", "format", "slot_name", "slot_kind", "slot_config", "slot_style", "link_scheme", "image_source", "R1", "R2", "R3", "R5",
   "font", "svg_href", "svg_url", ...DATA_ANCHOR_REASONS, ...HEADER_REASONS, ...VOCABULARY_REASONS, ...FILE_STAGE_REASONS,
-  ...V5_REASONS,
+  ...V5_REASONS, ...V54_REASONS,
 ]);
 const CSS_PHASE_REASONS: readonly string[] = withPhases([
   "syntax", "at_rule", "pattern", "z_index", "size", "keyframes_name", "motion_duration", "motion_value", "motion_important", ...MOTION_REASONS,
@@ -270,6 +280,8 @@ const COLON_DETAIL_FORMS: ReadonlyMap<string, { texts: ReadonlySet<string>; tabs
       ...MENU_TEMPLATE_REASONS,
       // event-seite-geruest v5 § 5.1, § 7: the table plan's area and the resting state of motion.
       ...V5_REASONS,
+      // event-seite-geruest v5.4 § 4, v5.4.1 § 3: stage 4 switched off, the bottom bar's markup.
+      ...V54_REASONS,
     ]),
     tabs: false,
   }],

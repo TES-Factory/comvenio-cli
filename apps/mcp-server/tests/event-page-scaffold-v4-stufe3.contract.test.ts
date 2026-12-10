@@ -75,11 +75,12 @@ describe("rules_version from stage 3 on (v4 § 12 step 4)", () => {
   test("the CLI knows the forms of stage 3", () => {
     expect(SCAFFOLD_WRITER_STAGE).toBeGreaterThanOrEqual(3);
   });
+  // v5.4 § 4.1: without formen_stand the connector sends 6, the stage before 7.
   test("set and preview send the CLI's stage", async () => {
     const set = await run(setBase, { ...ownEvent, [`PUT ${SCAFFOLD}`]: stored });
-    expect(set.requests.at(-1).body.rules_version).toBe(SCAFFOLD_WRITER_STAGE);
+    expect(set.requests.at(-1).body.rules_version).toBe(6);
     const preview = await run({ operation: "preview", event_id: event, html: HTML, slots: SLOTS }, { ...ownEvent, [`POST ${SCAFFOLD}/preview`]: { preview_id: previewId, expires_at: null, url: null } });
-    expect(preview.requests.at(-1).body.rules_version).toBe(SCAFFOLD_WRITER_STAGE);
+    expect(preview.requests.at(-1).body.rules_version).toBe(6);
   });
 });
 

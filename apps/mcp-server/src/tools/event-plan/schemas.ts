@@ -1089,6 +1089,22 @@ const tablePlanConfig = z.object({
   title: maxChars(80).optional(),
   area_id: uuid.optional().describe("Öffentlicher Bereich des Fests, dessen Tischplan der Slot außerhalb der Vorlage bereich zeigt; dort ist er Pflicht, in der Vorlage bereich gebunden."),
 }).strict();
+/**
+ * v4 § 4, v5.4 § 2 (writer stage 7): the platform video. file_id and poster_file_id are files of
+ * the club storage, untertitel_file_id a WebVTT file; whether each is public, ready and of the
+ * right type the event-service resolves (vereinsablage-aufloesen v1). The description has no
+ * length of its own in v4 § 4 (v5.4 § 5 Nr. 4: not cut to 80 characters); it is held to the 8 KiB
+ * of a slot text. The club-service takes the kind only once v4 stage 4 is released (else slot_kind)
+ * and never in the header (kopf_slot_kind).
+ */
+export const VIDEO_KIND = "video";
+const videoConfig = z.object({
+  file_id: uuid.describe("Video der Vereinsablage (MP4, H.264/AAC, höchstens 20 MiB und 60 s)."),
+  poster_file_id: uuid.describe("Standbild der Vereinsablage; es steht, solange das Video nicht läuft, und ersetzt es, wenn es nicht abspielbar ist."),
+  untertitel_file_id: uuid.optional().describe("Untertitel als WebVTT der Vereinsablage; Pflicht, wenn im Video gesprochen wird."),
+  beschreibung: slotText.optional().describe("Beschreibung des Bildinhalts für Screenreader; Pflicht bei wesentlicher Bildinformation."),
+  selbststart: z.boolean().optional().describe("Stumm selbst starten, solange das Video sichtbar ist; nie bei reduzierter Bewegung oder angehaltenem Bewegungsschalter."),
+}).strict();
 const dataFilterValue = z.union([z.string().max(80), z.number().int(), z.boolean(), z.array(z.string().max(80)).max(50)]);
 const dataConfig = z.object({ source: z.enum(EVENT_DATA_SOURCES) }).catchall(dataFilterValue)
   .refine((value) => Object.keys(value).length <= 10, "Höchstens 10 Filter je Datenanker.");
@@ -1106,6 +1122,8 @@ const scaffoldSlot = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("event.hier"), config: v5BlockConfig.nullable().optional() }).strict(),
   z.object({ kind: z.literal("event.tischplan"), config: tablePlanConfig.nullable().optional() }).strict(),
   z.object({ kind: z.literal("event.karten_alle"), config: v5BlockConfig.nullable().optional() }).strict(),
+  // event-seite-geruest v5.4 (writer stage 7): the platform video of v4 § 4.
+  z.object({ kind: z.literal(VIDEO_KIND), config: videoConfig }).strict(),
 ] as unknown as [z.ZodObject<any>, z.ZodObject<any>, ...z.ZodObject<any>[]]);
 // The byte limit of all slots (64 KiB) is the service's to judge: it measures its own
 // serialization, which a client cannot repeat exactly (codex round finding 9); 413
@@ -1175,6 +1193,8 @@ const scaffoldContent = {
   fonts: z.object({ heading: eventFont.nullable().optional(), body: eventFont.nullable().optional() }).strict().nullable().optional().describe("Schriften nur dieser Seite; null nimmt die Vereinsschrift."),
   motion_css: maxBytes(8 * 1024, "Bewegungs-CSS").optional().describe("Dauerbewegung, nur mit eigenem Kopf und Bewegungsschalter; leer nimmt sie weg."),
   assets: scaffoldAssets.nullable().optional().describe("Bilder der Vereinsablage mit Namen (höchstens 16) für <img data-datei>, SVG <image data-datei> und var(--cv-bild-<name>); null nimmt sie weg."),
+  // event-seite-geruest v5.4 § 4.1: the forms the caller knows; the connector sends min(formen_stand, 7), without it 6.
+  formen_stand: z.number().int().min(0).max(7).optional().describe("Welche Gestaltungsformen du kennst: 7 nur, wenn du die Formen von Stufe 4 kennst (Slot video, data-nav-leiste, data-nav-leiste-breite, data-nav-scheibe). Ohne dieses Feld gilt 6; ein gespeichertes Gerüst mit diesen Formen lehnt Comvenio dann ab (scaffold_neuere_formen), damit nichts unbemerkt verloren geht. Nie den Wert rules_version aus show übernehmen."),
 } as const;
 const scaffoldMode = z.enum(["studio", "scaffold"]);
 // event-seite-geruest v3 § 5: the skeleton of one phase; without it the general skeleton.
@@ -1193,6 +1213,8 @@ const scaffoldSlotOut = z.object({
     text: z.string().optional(), content: z.string().optional(), label: z.string().optional(), href: z.string().optional(),
     new_tab: z.boolean().optional(), file_id: z.string().optional(), alt: z.string().optional(), credit: z.string().optional(),
     title: z.string().optional(),
+    // v4 § 4 video (v5.4 § 5 Nr. 4): the description is not cut to the 80 characters of a filter value.
+    poster_file_id: z.string().optional(), untertitel_file_id: z.string().optional(), beschreibung: z.string().optional(), selbststart: z.boolean().optional(),
     // A data anchor: its source and filters (homepage-datenanker v1 §A.1), the caller's own values.
     source: z.string().max(40).optional(),
   }).catchall(dataFilterValue).optional(),
@@ -1226,6 +1248,8 @@ const scaffoldReadOut = z.object({
   phases: z.array(z.object({ phase: scaffoldPhase, etag: z.string().max(200).nullable(), rules_version: z.number().int().nullable(), updated_at: z.string().nullable() })).max(3).optional(),
   current_phase: scaffoldPhase.nullable().optional(),
   phase_until: z.string().max(40).nullable().optional(),
+  // v5.4 § 4.1: the formen_stand set and preview need for a stored form of writer stage 7.
+  formen_stand_noetig: z.number().int().min(0).max(7).optional(),
   warnings: z.array(scaffoldWarningOut).max(SCAFFOLD_MAX_WARNINGS),
   warnings_total: z.number().int().min(0).optional(),
   // v4 § 5: the files a write references (only in the answer of set).
