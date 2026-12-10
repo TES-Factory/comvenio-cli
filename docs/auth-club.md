@@ -397,8 +397,8 @@ Vereins. Die Familie lässt sich mit ihnen wieder eintragen oder neu hochladen.
 Einzelne Schnitte lassen sich noch nicht entfernen.
 
 ```bash
-comvenio action call cai.club.40.font_remove   --input '{"club_id":"<club-id>","font_id":"<font-id>"}'   --json
-comvenio action confirm <preview-id> --token <confirmation-token> --json
+comvenio action call cai.club.40.font_remove   --input '{"font_id":"<font-id>"}'   --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token>   --idempotency-key <schlüssel> --json
 ```
 
 Eine Schriftliste ohne eine eingetragene Familie über `cai.club.04` oder
