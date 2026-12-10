@@ -1235,7 +1235,7 @@ const scaffoldReadOut = z.object({
 const scaffoldDeletedOut = z.object({ deleted: z.literal(true), mode: z.literal("studio"), previews_revoked: z.literal(true) });
 // v3 § 5: deleting one phase names it and says that the general page and the other previews stay.
 const scaffoldPhaseDeletedOut = z.object({ deleted: z.literal(true), phase: scaffoldPhase, previews_revoked: z.literal("phase"), hint: z.string() });
-const scaffoldPreviewOut = z.object({ preview_id: uuid.nullable(), expires_at: z.string().nullable(), url: z.string().max(2_048).nullable(), hint: z.string(), phase: scaffoldPhase.nullable().optional(), datei_verweise: z.array(fileReferenceOut).max(FILE_REFERENCES_MAX).optional() });
+const scaffoldPreviewOut = z.object({ preview_id: uuid.nullable(), expires_at: z.string().nullable(), url: z.string().max(2_048).nullable(), hint: z.string(), phase: scaffoldPhase.nullable().optional(), zeitpunkt: z.string().max(64).nullable().optional(), datei_verweise: z.array(fileReferenceOut).max(FILE_REFERENCES_MAX).optional() });
 // v4 § 6 E8: the checked copy of a menu template (event-service MenuTemplateRead).
 const menuTemplateOut = z.object({
   menu_template: z.object({
@@ -1598,7 +1598,10 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     branch("set", { event_id: uuid, mode: scaffoldMode, ...scaffoldContent, expected_etag: expectedEtag.optional(), create: z.literal(true).optional(), phase: scaffoldPhaseIn }, true),
     branch("mode", { event_id: uuid, mode: scaffoldMode, expected_etag: expectedEtag }, true),
     branch("delete", { event_id: uuid, expected_etag: expectedEtag, phase: scaffoldPhaseIn }, true),
-    branch("preview", { event_id: uuid, ...scaffoldContent, ttl_hours: z.number().int().min(1).max(24).optional(), phase: scaffoldPhaseIn }),
+    // event-live-status v1 § 6: zeitpunkt (date and time with offset, as the event-service's
+    // AwareDatetime) is bound to the token; the preview computes phase and live status for it.
+    branch("preview", { event_id: uuid, ...scaffoldContent, ttl_hours: z.number().int().min(1).max(24).optional(), phase: scaffoldPhaseIn,
+      zeitpunkt: dateTime.optional().describe("Zeitpunkt mit Versatz, z. B. 2027-06-18T21:30:00+02:00: Die Vorschau zeigt Phase und Live-Status (offen, zu, läuft gerade, heute) für diesen Zeitpunkt; er geht einer gesetzten phase vor.") }),
     // v2 § 11.5: without preview_id every preview of the event.
     branch("preview_revoke", { event_id: uuid, preview_id: uuid.optional().describe("Die eine Vorschau aus preview; ohne dieses Feld werden alle Vorschauen des Events widerrufen.") }),
     // v4 § 6 E8, § 5 (stage 3): the menu template and the design theme, each a file of the club
