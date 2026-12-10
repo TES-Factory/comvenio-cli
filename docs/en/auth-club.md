@@ -386,8 +386,8 @@ the club's file list. The family can be registered again with them or uploaded
 anew. Single cuts cannot be removed yet.
 
 ```bash
-comvenio action call cai.club.40.font_remove   --input '{"club_id":"<club-id>","font_id":"<font-id>"}'   --json
-comvenio action confirm <preview-id> --token <confirmation-token> --json
+comvenio action call cai.club.40.font_remove   --input '{"font_id":"<font-id>"}'   --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token>   --idempotency-key <key> --json
 ```
 
 A font list without a registered family sent through `cai.club.04` or
