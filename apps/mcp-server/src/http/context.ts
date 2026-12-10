@@ -39,11 +39,17 @@ function messages(body: unknown): JsonObject[] {
   return values.map(object).filter((value): value is JsonObject => value !== null);
 }
 
-/** Whether any message calls a DEV-only tool by name. */
+/**
+ * Whether any message calls a DEV-only tool by name, or confirms a preview. Which action a
+ * confirmation belongs to is known only after the preview is read, after the token check; so on
+ * DEV every confirmation counts, and none goes out while the upstreams are not the DEV ones.
+ */
 function callsDevelopmentOnlyTool(body: unknown): boolean {
-  return messages(body).some((message) => message.method === "tools/call"
-    && typeof object(message.params)?.name === "string"
-    && DEVELOPMENT_ONLY_TOOL_NAMES.has(object(message.params)!.name as string));
+  return messages(body).some((message) => {
+    const name = object(message.params)?.name;
+    return message.method === "tools/call" && typeof name === "string"
+      && (DEVELOPMENT_ONLY_TOOL_NAMES.has(name) || name === "action_confirm");
+  });
 }
 
 /** Tool names when every message is a tools/call with a string name, else null. */

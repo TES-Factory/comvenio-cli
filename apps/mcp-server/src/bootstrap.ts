@@ -531,13 +531,18 @@ export function createMcpDeploymentCandidate(
     config.cimd_client_pins,
     config.cli_oauth_client_id,
   );
+  // On DEV the bearer token and the internal key follow no redirect (dev-personas-kennwort v1,
+  // Gegenlesen R2 Nr. 3); production keeps its behaviour until checked there.
+  const rejectRedirects = config.environment === "development";
   const introspection = timedIntrospection(new HttpIntrospectionPort({
     auth_base_url: config.auth_base_url,
     internal_api_key: config.internal_api_key,
+    reject_redirects: rejectRedirects,
   }));
   const actorTokens = timedActorTokens(new HttpActorTokenPort({
     auth_base_url: config.auth_base_url,
     internal_api_key: config.internal_api_key,
+    reject_redirects: rejectRedirects,
   }));
   const agentCapabilities = new HttpAgentCapabilityResolver({
     api_base_url: config.api_base_url,

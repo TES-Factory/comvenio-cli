@@ -86,12 +86,24 @@ function personaCreatedAnswer(answer: JsonValue, context: RequestContext): JsonO
       retryable: false,
     });
   }
-  const picked: JsonObject = {};
-  for (const key of PERSONA_ANSWER_FIELDS) if (source[key] !== undefined) picked[key] = source[key]!;
+  const picked = scalarFields(source, PERSONA_ANSWER_FIELDS);
   const founded = source.founded_club;
   if (founded !== null && typeof founded === "object" && !Array.isArray(founded)) {
-    picked.founded_club = Object.fromEntries((["id", "name", "slug"] as const)
-      .flatMap((key) => (founded[key] === undefined ? [] : [[key, founded[key]!]])));
+    picked.founded_club = scalarFields(founded, ["id", "name", "slug"]);
+  }
+  return picked;
+}
+
+/**
+ * Only the named fields, and only with a scalar value (string, number, boolean, null): a field
+ * that unexpectedly holds an object or array is dropped whole, so nothing nested reaches the
+ * caller or the stored record of the write, which is kept before the output schema is checked.
+ */
+function scalarFields(source: JsonObject, keys: readonly string[]): JsonObject {
+  const picked: JsonObject = {};
+  for (const key of keys) {
+    const value = source[key];
+    if (value === null || typeof value === "string" || typeof value === "number" || typeof value === "boolean") picked[key] = value;
   }
   return picked;
 }
@@ -1029,9 +1041,10 @@ const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
         request_id: context.request_id, retryable: false,
       });
     }
-    return request(client, context, "POST", "auth", `/dev/personas/${encodeURIComponent(userId)}/password`, {
+    const answer = await request(client, context, "POST", "auth", `/dev/personas/${encodeURIComponent(userId)}/password`, {
       body: { password_hash: string(input, "password_hash") },
     });
+    return scalarFields(answer !== null && typeof answer === "object" && !Array.isArray(answer) ? answer : {}, ["user_id", "password_set_at"]);
   },
   async "cai.profile.01.show"(_input, context, client) {
     const userId = signedInUser(context);

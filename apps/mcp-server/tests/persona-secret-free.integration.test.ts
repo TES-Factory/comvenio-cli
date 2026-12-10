@@ -89,6 +89,8 @@ describe("persona actions through the connector (dev-personas-kennwort v1)", () 
   const upstreams: { api_base_url: string; auth_base_url: string | undefined } = { api_base_url: DEV_API, auth_base_url: DEV_AUTH };
   // An auth-service before § 6.2 still answers with a secret of its own.
   let legacyAnswer = false;
+  // A faulty service that hides a secret inside allowed fields.
+  let nestedAnswer = false;
   let subject = adminId;
   let server: McpHttpServer;
   let baseUrl: string;
@@ -108,10 +110,18 @@ describe("persona actions through the connector (dev-personas-kennwort v1)", () 
       if (url.pathname === "/rights") return Response.json({});
       if (url.pathname === "/auth/dev/personas" && request.method === "POST") {
         const founded = body.includes("own_club");
-        return Response.json({ ...created(founded), ...(legacyAnswer ? { client_secret: SECRET } : {}) }, { status: 201 });
+        const answer: Record<string, JsonValue> = { ...created(founded), ...(legacyAnswer ? { client_secret: SECRET } : {}) };
+        if (nestedAnswer) {
+          answer.name = { first: "Gast", client_secret: SECRET };
+          answer.grant_id = [SECRET];
+          if (founded) answer.founded_club = { id: foundedId, name: "FEST-SIM Gastverein 1", slug: { secret: SECRET } };
+        }
+        return Response.json(answer, { status: 201 });
       }
       if (url.pathname === `/auth/dev/personas/${personaId}/password` && request.method === "POST") {
-        return Response.json({ user_id: personaId, password_set_at: "2026-12-10T10:00:00+00:00" });
+        return Response.json(nestedAnswer
+          ? { user_id: personaId, password_set_at: { client_secret: SECRET }, extra: SECRET }
+          : { user_id: personaId, password_set_at: "2026-12-10T10:00:00+00:00" });
       }
       return Response.json({ detail: "unexpected" }, { status: 404 });
     }) as typeof fetch;
@@ -286,6 +296,26 @@ describe("persona actions through the connector (dev-personas-kennwort v1)", () 
     }
   });
 
+  test("a secret nested in an allowed field reaches neither the answer nor the stored record (01, 04, 05)", async () => {
+    nestedAnswer = true;
+    try {
+      subject = adminId;
+      const one = await callTool(domainToolName("cai.persona.01.create"), {
+        input: { first_name: "Gast", client_secret_hash: HASH }, idempotency_key: "c6666666-6666-4666-8666-666666666666",
+      });
+      const first = await preview("c7777777-7777-4777-8777-777777777777");
+      const four = await confirm(first.confirmation);
+      subject = personaId;
+      const hash = await Bun.password.hash("synthetic-password-for-the-test", { algorithm: "bcrypt", cost: 12 });
+      const five = await callTool(domainToolName("cai.persona.05.password"), {
+        input: { user_id: personaId, password_hash: hash }, idempotency_key: "c8888888-8888-4888-8888-888888888888",
+      });
+      for (const text of [one.raw, four.raw, five.raw, ...stored]) expect(text.includes(SECRET)).toBe(false);
+    } finally {
+      nestedAnswer = false;
+    }
+  });
+
   // § 2.5: the connector bases swapped one at a time. Nothing arrives anywhere: no body, no bearer
   // token, no internal key, no actor token, before the call is refused.
   for (const [name, api, auth] of [
@@ -294,7 +324,10 @@ describe("persona actions through the connector (dev-personas-kennwort v1)", () 
     ["a look-alike host", "https://apidev.comvenio.app.example.test", DEV_AUTH],
     ["no AUTH_SERVICE_BASE_URL", DEV_API, undefined],
   ] as const) {
-    test(`swapped upstream (${name}): 01, 04 and 05 send no body and no credentials`, async () => {
+    test(`swapped upstream (${name}): 01, 04, 05 and the confirmation of a 04 preview send no body and no credentials`, async () => {
+      subject = adminId;
+      // The preview comes from the correctly configured connector; the confirmation meets the swapped one.
+      const pending = await preview(crypto.randomUUID());
       upstreams.api_base_url = api;
       upstreams.auth_base_url = auth;
       const before = captured.length;
@@ -308,6 +341,7 @@ describe("persona actions through the connector (dev-personas-kennwort v1)", () 
           }),
           await post(domainToolName("cai.persona.05.password"), { input: { user_id: personaId, password_hash: hash }, idempotency_key: crypto.randomUUID() }),
           await post(domainToolName("cai.persona.02.list"), {}),
+          await post("action_confirm", { ...pending.confirmation }),
         ];
         for (const result of calls) {
           expect(result.status).toBe(400);

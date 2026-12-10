@@ -223,6 +223,7 @@ function runtimeForState(state: StoredComvenioCliState): OAuthRuntime {
 
 async function resolveOAuthCredentials(
   state: StoredComvenioCliState,
+  options: { rejectRedirects?: boolean } = {},
 ): Promise<OAuthCredentials> {
   let credentials: OAuthCredentials;
   try {
@@ -238,7 +239,7 @@ async function resolveOAuthCredentials(
   // Testserie 2026-12-05, 10 tables) the writes collided on the locked DPAPI file and the
   // needless refreshes could rotate the refresh token away from the other processes.
   if (credentials.accessExpiresAt > Date.now() + EXPIRY_SKEW_MS) return credentials;
-  return refreshShared(runtime, credentials);
+  return refreshShared(runtime, credentials, options);
 }
 
 /** Whether another process has stored a token that is still valid. */
@@ -251,11 +252,15 @@ function freshFromStore(): OAuthCredentials | null {
   }
 }
 
-async function refreshShared(runtime: OAuthRuntime, credentials: OAuthCredentials): Promise<OAuthCredentials> {
+async function refreshShared(
+  runtime: OAuthRuntime,
+  credentials: OAuthCredentials,
+  options: { rejectRedirects?: boolean } = {},
+): Promise<OAuthCredentials> {
   let lastError: unknown;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const refreshed = await refreshOAuthCredentials(runtime, credentials);
+      const refreshed = await refreshOAuthCredentials(runtime, credentials, options);
       // The new refresh token must reach the store, or the next call cannot refresh.
       saveOAuthCredentials(refreshed);
       return refreshed;
@@ -398,8 +403,9 @@ export async function loadState(): Promise<ComvenioCliState> {
  */
 export async function loadStoredOAuthState(
   state: StoredComvenioCliState = parseStoredState(),
+  options: { rejectRedirects?: boolean } = {},
 ): Promise<ComvenioCliState> {
-  const credentials = await resolveOAuthCredentials(state);
+  const credentials = await resolveOAuthCredentials(state, options);
   return {
     schemaVersion: 3,
     gatewayBaseUrl: state.gatewayBaseUrl,

@@ -24,6 +24,7 @@ import { memorySessions } from "../src/persona/sessions.ts";
 import {
   DRIVER_PATH,
   freeLoopbackPort,
+  PERSONA_LOGIN_URL,
   personaBrowserArgs,
   startWebLogin,
   webLogout,
@@ -45,11 +46,38 @@ function chromiumPath(): string | null {
   }
 }
 
+/**
+ * The sign-in address exactly as the web-page builds it, read from its sources (read only):
+ * VITE_API_GATEWAY of .env.development, the AUTH_SERVICE_URL suffix of config.ts and the path the
+ * form posts to in LoginPage.tsx. The synthetic app posts to this path; the CLI's address must be
+ * this URL. A web-page that builds another address makes the tests fail instead of passing.
+ */
+function webPageLoginUrl(): string | null {
+  const root = [
+    process.env.COMVENIO_WEBPAGE_ROOT,
+    join(import.meta.dir, "..", "..", "..", "web-page", "zweig-3e04043cf7fb"),
+  ].find((candidate): candidate is string => Boolean(candidate) && existsSync(join(candidate as string, "src", "config.ts")));
+  if (!root) return null;
+  try {
+    const config = readFileSync(join(root, "src", "config.ts"), "utf8");
+    const login = readFileSync(join(root, "src", "pages", "main", "LoginPage.tsx"), "utf8");
+    const env = readFileSync(join(root, ".env.development"), "utf8");
+    const suffix = /export const AUTH_SERVICE_URL = str\(\s*import\.meta\.env\.AUTH_SERVICE_URL,\s*IS_LOCAL \? "[^"]*" : `\$\{API_GATEWAY\}([^`]*)`\s*\)/u.exec(config)?.[1];
+    const path = /authApi\.post\("([^"]+)",\s*\{\s*email,/u.exec(login)?.[1];
+    const gateway = /^VITE_API_GATEWAY="?([^"\r\n]+)"?/mu.exec(env)?.[1];
+    return suffix !== undefined && path && gateway ? `${gateway.replace(/\/+$/u, "")}${suffix}${path}` : null;
+  } catch {
+    return null;
+  }
+}
+
 const NODE = Bun.which("node");
 const CHROMIUM = chromiumPath();
-const RUNNABLE = Boolean(NODE && CHROMIUM);
+const WEB_PAGE_LOGIN_URL = webPageLoginUrl();
+const RUNNABLE = Boolean(NODE && CHROMIUM && WEB_PAGE_LOGIN_URL);
+const LOGIN_PATH = WEB_PAGE_LOGIN_URL ? new URL(WEB_PAGE_LOGIN_URL).pathname : "";
 if (!RUNNABLE) {
-  const reason = `${!NODE ? "Node fehlt" : "Chromium fÃ¼r playwright-core fehlt"}; die Browsertests liefen nicht (Nachweis ausstehend)`;
+  const reason = `${!NODE ? "Node fehlt" : !CHROMIUM ? "Chromium fÃ¼r playwright-core fehlt" : "Arbeitsbaum der web-page fehlt (COMVENIO_WEBPAGE_ROOT)"}; die Browsertests liefen nicht (Nachweis ausstehend)`;
   console.warn(`persona-browser: NICHT GELAUFEN â€” ${reason}.`);
   if (process.env.COMVENIO_REQUIRE_BROWSER_TESTS === "1") {
     test("persona browser tests are required here", () => {
@@ -77,14 +105,14 @@ const form = '<form id="f"><div data-ui-spec="comvenio/oeffentlich/login#zugangs
   + 'document.querySelector("input[type=email]").addEventListener("input",e=>email=e.target.value);'
   + 'document.querySelector("input[type=password]").addEventListener("input",e=>password=e.target.value);'
   + 'f.addEventListener("submit",async e=>{e.preventDefault();const remember_me=document.querySelector("input[type=checkbox]").checked;'
-  + 'const r=await fetch("/auth/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({email,password,remember_me})});'
+  + 'const r=await fetch(LOGIN_PATH,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({email,password,remember_me})});'
   + 'if(r.ok)location.href="/home";});</script>';
 http.createServer((req, res) => {
   if (req.url === "/" || req.url === "/home") { res.setHeader("content-type", "text/html"); return res.end("<p>app</p>"); }
-  if (req.url === "/login") { res.setHeader("content-type", "text/html"); return res.end(config.mode === "noform" ? "<p>kein Formular</p>" : form); }
+  if (req.url === "/login") { res.setHeader("content-type", "text/html"); return res.end(config.mode === "noform" ? "<p>kein Formular</p>" : form.replace("LOGIN_PATH", JSON.stringify(config.login_path))); }
   if (req.url === "/redirect") { res.writeHead(302, { location: "http://fremd.localhost:" + config.foreign_port + "/redirect-hit" }); return res.end(); }
   if (req.url === "/ws") { res.setHeader("content-type", "text/html"); return res.end('<script>new WebSocket("ws://fremd.localhost:' + config.foreign_port + '/ws-hit")</script>'); }
-  if (req.url === "/auth/login" && req.method === "POST") {
+  if (req.url === config.login_path && req.method === "POST") {
     let body = "";
     req.on("data", (c) => body += c);
     req.on("end", () => {
@@ -108,7 +136,7 @@ type Run = {
   app: string;
   temp: string;
   spawned: string[][];
-  childOutput: string[];
+  childOutput: Array<{ source: string; text: string }>;
   deps: WebLoginDeps;
   keystore: PersonaKeyStore;
 };
@@ -169,7 +197,7 @@ describe.skipIf(!RUNNABLE)("web-login in the browser (dev-personas-kennwort v1 Â
     mkdirSync(temp);
     writeFileSync(join(app, "package.json"), "{}");
     writeFileSync(join(app, "node_modules", "vite", "bin", "vite.js"), STUB);
-    writeFileSync(join(app, "fake.json"), JSON.stringify({ mode, foreign_port: foreign4.port, control_port: control.port, sub: options.sub ?? PERSONA }));
+    writeFileSync(join(app, "fake.json"), JSON.stringify({ mode, foreign_port: foreign4.port, control_port: control.port, sub: options.sub ?? PERSONA, login_path: LOGIN_PATH }));
     const backend = memoryBackend();
     const keystore = new PersonaKeyStore(() => backend, memoryIndex());
     await keystore.save(PERSONA, {
@@ -177,7 +205,7 @@ describe.skipIf(!RUNNABLE)("web-login in the browser (dev-personas-kennwort v1 Â
       club_id: "57eb2f95-0000-4000-8000-000000000001", password_current: PASSWORD, password_pending: null,
     });
     const spawned: string[][] = [];
-    const childOutput: string[] = [];
+    const childOutput: Array<{ source: string; text: string }> = [];
     const env = { ...process.env, TEMP: temp, TMP: temp, TMPDIR: temp, DEBUG: "pw:*", PWDEBUG: "1" };
     const deps: WebLoginDeps = {
       env,
@@ -194,9 +222,10 @@ describe.skipIf(!RUNNABLE)("web-login in the browser (dev-personas-kennwort v1 Â
       form_timeout_ms: 4_000,
       login_timeout_ms: 15_000,
       vite_timeout_ms: 20_000,
-      observe: (_source, text) => childOutput.push(text),
+      observe: (source, text) => childOutput.push({ source, text }),
       // The synthetic app takes the sign-in itself; null keeps the real DEV address.
-      ...(options.loginUrl === null ? {} : { login_url: options.loginUrl ?? ((appUrl: string) => `${appUrl}/auth/login`) }),
+      // Only the origin is swapped: the path is the one the web-page builds.
+      ...(options.loginUrl === null ? {} : { login_url: options.loginUrl ?? ((appUrl: string) => `${appUrl}${LOGIN_PATH}`) }),
     };
     return { app, temp, spawned, childOutput, deps, keystore };
   }
@@ -305,31 +334,41 @@ describe.skipIf(!RUNNABLE)("web-login in the browser (dev-personas-kennwort v1 Â
     expect(reachable).toBe(false);
   }, 90_000);
 
-  function leaks(run: Run, rendered: string[]): string[] {
+  /** Each output channel as a whole, so a value split over two reads is still found. */
+  function channels(entries: Array<{ source: string; text: string }>): Map<string, string> {
+    const joined = new Map<string, string>();
+    for (const entry of entries) joined.set(entry.source, (joined.get(entry.source) ?? "") + entry.text);
+    return joined;
+  }
+
+  function leaks(run: Run, rendered: Rendered): string[] {
     const found: string[] = [];
-    if (rendered.some((text) => text.includes(PASSWORD))) found.push("stdout/stderr");
-    if (run.childOutput.some((text) => text.includes(PASSWORD))) found.push("child output");
+    for (const [channel, text] of channels(rendered)) if (text.includes(PASSWORD)) found.push(`output ${channel}`);
+    for (const [channel, text] of channels(run.childOutput)) if (text.includes(PASSWORD)) found.push(`child ${channel}`);
     if (run.spawned.some((cmd) => cmd.some((arg) => arg.includes(PASSWORD)))) found.push("child arguments");
     found.push(...filesContaining(run.temp, PASSWORD), ...filesContaining(run.app, PASSWORD));
     return found;
   }
 
-  async function capturedRun(run: () => Promise<unknown>): Promise<{ error: unknown; rendered: string[] }> {
-    const rendered: string[] = [];
+  type Rendered = Array<{ source: string; text: string }>;
+  const allText = (rendered: Rendered) => rendered.map((entry) => entry.text).join("\n");
+
+  async function capturedRun(run: () => Promise<unknown>): Promise<{ error: unknown; rendered: Rendered }> {
+    const rendered: Rendered = [];
     const original = { log: console.log, error: console.error, warn: console.warn, out: process.stdout.write, err: process.stderr.write };
-    console.log = (...args: unknown[]) => { rendered.push(args.join(" ")); };
-    console.error = (...args: unknown[]) => { rendered.push(args.join(" ")); };
-    console.warn = (...args: unknown[]) => { rendered.push(args.join(" ")); };
-    process.stdout.write = ((chunk: unknown) => { rendered.push(String(chunk)); return true; }) as typeof process.stdout.write;
-    process.stderr.write = ((chunk: unknown) => { rendered.push(String(chunk)); return true; }) as typeof process.stderr.write;
+    console.log = (...args: unknown[]) => { rendered.push({ source: "console.log", text: `${args.join(" ")}\n` }); };
+    console.error = (...args: unknown[]) => { rendered.push({ source: "console.error", text: `${args.join(" ")}\n` }); };
+    console.warn = (...args: unknown[]) => { rendered.push({ source: "console.warn", text: `${args.join(" ")}\n` }); };
+    process.stdout.write = ((chunk: unknown) => { rendered.push({ source: "stdout", text: String(chunk) }); return true; }) as typeof process.stdout.write;
+    process.stderr.write = ((chunk: unknown) => { rendered.push({ source: "stderr", text: String(chunk) }); return true; }) as typeof process.stderr.write;
     let error: unknown = null;
     try {
       await run();
     } catch (caught) {
       error = caught;
       // The error as the CLI would print it, in text and JSON, with the debug stack.
-      reportCliError(caught, ["persona", "web-login"], { COMVENIO_DEBUG: "1" }, (text) => rendered.push(text));
-      reportCliError(caught, ["persona", "web-login", "--json"], {}, (text) => rendered.push(text));
+      reportCliError(caught, ["persona", "web-login"], { COMVENIO_DEBUG: "1" }, (text) => rendered.push({ source: "report text", text }));
+      reportCliError(caught, ["persona", "web-login", "--json"], {}, (text) => rendered.push({ source: "report json", text }));
     } finally {
       Object.assign(console, { log: original.log, error: original.error, warn: original.warn });
       process.stdout.write = original.out;
@@ -338,16 +377,33 @@ describe.skipIf(!RUNNABLE)("web-login in the browser (dev-personas-kennwort v1 Â
     return { error, rendered };
   }
 
-  /** The command lines of all processes on this machine, Chromium started by Node included. */
-  async function allCommandLines(): Promise<string> {
+  /**
+   * Processes of this machine whose command line holds the value: only name and PID come back,
+   * never a command line (foreign processes may carry their own secrets). `marker` proves the
+   * scan saw the browser at all.
+   */
+  async function processesHolding(value: string, marker: string): Promise<{ hits: string[]; markerSeen: boolean }> {
     const cmd = process.platform === "win32"
-      ? ["powershell", "-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { $_.CommandLine }"]
-      : ["ps", "-eo", "args"];
+      ? ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+        "Get-CimInstance Win32_Process | ForEach-Object { [string]$_.ProcessId + [char]9 + $_.Name + [char]9 + $_.CommandLine }"]
+      : ["ps", "-eo", "pid=,comm=,args="];
     const child = Bun.spawn(cmd, { stdout: "pipe", stderr: "ignore" });
     const text = await new Response(child.stdout).text();
     await child.exited;
-    return text;
+    const hits: string[] = [];
+    let markerSeen = false;
+    for (const line of text.split(/\r?\n/u)) {
+      if (line.includes(marker)) markerSeen = true;
+      if (!line.includes(value)) continue;
+      const [pid, name] = process.platform === "win32" ? line.split("\t") : line.trim().split(/\s+/u);
+      hits.push(`${name ?? "?"}:${pid ?? "?"}`);
+    }
+    return { hits, markerSeen };
   }
+
+  test("the CLI's sign-in address is exactly the one the web-page builds", () => {
+    expect(PERSONA_LOGIN_URL).toBe(WEB_PAGE_LOGIN_URL!);
+  });
 
   test("the password goes only to the sign-in address: a send elsewhere is blocked before it leaves", async () => {
     // The real address of the CLI (the DEV sign-in); the synthetic app posts to itself instead.
@@ -372,7 +428,7 @@ describe.skipIf(!RUNNABLE)("web-login in the browser (dev-personas-kennwort v1 Â
     loginBodies.length = 0;
     const { error, rendered } = await capturedRun(() => startWebLogin({ persona: PERSONA, app: run.app, session: "gt1", headed: false }, run.deps));
     expect(isPersonaError(error, "PERSONA_LOGIN_FORM_MISSING")).toBe(true);
-    expect(rendered.join("\n")).toContain("PERSONA_LOGIN_FORM_MISSING");
+    expect(allText(rendered)).toContain("PERSONA_LOGIN_FORM_MISSING");
     expect(loginBodies).toEqual([]);
     expect(leaks(run, rendered)).toEqual([]);
   }, 90_000);
@@ -394,9 +450,9 @@ describe.skipIf(!RUNNABLE)("web-login in the browser (dev-personas-kennwort v1 Â
       duringRun = filesContaining(run.temp, PASSWORD);
       // Every process of the machine while browser, driver and Vite run: Chromium and its helpers
       // started by Node included, not only what the CLI started itself.
-      const lines = await allCommandLines();
-      expect(lines).toContain("--remote-debugging-port=");
-      if (lines.includes(PASSWORD)) duringRun.push("process command line");
+      const scan = await processesHolding(PASSWORD, "--remote-debugging-port=");
+      expect(scan.markerSeen).toBe(true);
+      duringRun.push(...scan.hits.map((hit) => `process ${hit}`));
     } finally {
       release();
       loginDelay = null;
@@ -405,7 +461,7 @@ describe.skipIf(!RUNNABLE)("web-login in the browser (dev-personas-kennwort v1 Â
     loginStatus = 200;
     expect(duringRun).toEqual([]);
     expect(isPersonaError(error, "PERSONA_LOGIN_FAILED")).toBe(true);
-    expect(rendered.join("\n")).toContain("PERSONA_LOGIN_FAILED");
+    expect(allText(rendered)).toContain("PERSONA_LOGIN_FAILED");
     expect(leaks(run, rendered)).toEqual([]);
     // The children ran with the cleaned environment: no DEBUG, no PWDEBUG reached them.
     expect(run.spawned.length).toBe(2);
