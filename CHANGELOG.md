@@ -9,6 +9,17 @@ Die Einträge folgen
 
 ### Added
 
+- Live-Status der Festseite (event-live-status v1, nur DEV): `cai.event.35.page_scaffold` nimmt
+  bei `preview` den optionalen `zeitpunkt` (Datum und Uhrzeit mit Versatz); die Vorschau rechnet
+  Phase und Status für diesen Zeitpunkt, die Antwort nennt ihn. `cai.event.13…` gibt bei `add`
+  und `update` zu `ende_fehlt: true` den Satz der Planung als `hint` aus („Ohne Ende zeigt die
+  Festseite nicht, dass dieser Punkt gerade läuft.“). Die Doku nennt die neuen Felder der
+  Datenanker (`status_text`, `offen_bis`, `oeffnet_um`, `jetzt_titel`, `ende`, `laeuft`,
+  `heute`) und die Vorschau mit Zeitpunkt (de/en, Fehlerbilder).
+- Doku zu event-seite-geruest v5.2 (nur DEV, keine neue Form): Kartenplatz in der Vorlage
+  `bereich`, `--karte-akzent` als geerbter Eingang mit Ersatzkette, Akzent als Schrift erst ab
+  4,5:1 (`--karte-akzent-schrift`), Schutz der Pflichtangaben mit Ersatzanzeige, der Kasten ohne
+  Karte mit seinen festen Texten und die Schwellen von `bewegung_endzustand`.
 - Eventseite mit den Formen von event-seite-geruest v5 (Stufe 6 nach v5.1):
   `cai.event.35.page_scaffold` nimmt die Slots `event.hier`, `event.tischplan` (mit `area_id`)
   und `event.karten_alle`, die Datenquellen `festtag` und `festtag_bereiche` für die Vorlage
