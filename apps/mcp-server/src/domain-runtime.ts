@@ -147,7 +147,15 @@ interface DomainToolSet {
     input: unknown;
     context: RequestContext;
     capability_snapshot: CapabilitySnapshot | null;
+    bound?: Record<string, JsonValue>;
   }): Promise<Record<string, JsonValue>>;
+  /** K7: the read before a critical preview and what its confirmation binds (homepage-geruest-modus v2.3 § 4.1). */
+  prepareConfirmation?(input: {
+    action_id: never;
+    input: unknown;
+    context: RequestContext;
+    capability_snapshot: CapabilitySnapshot | null;
+  }): Promise<{ safe_summary: string; bound: Record<string, JsonValue> } | undefined>;
 }
 
 interface DomainMutationRequest {
@@ -569,7 +577,7 @@ export function k7SafeSummary(actionId: string, input: JsonValue): string | unde
   return `Legt die Test-Persona „${person}“ und den Verein „${club}“ an; die Persona ist dort Gründerin mit allen Vereinsrechten.`;
 }
 
-class K7ConfirmationCoordinator {
+export class K7ConfirmationCoordinator {
   readonly #ttlMs = 5 * 60 * 1_000;
 
   constructor(private readonly stateStore: DomainStateStore) {}
@@ -580,8 +588,14 @@ class K7ConfirmationCoordinator {
     payload: JsonValue;
     context: RequestContext;
     confirmation: z.infer<typeof confirmationSchema> | null;
-    execute: () => Promise<T>;
+    execute: (bound?: Record<string, JsonValue>) => Promise<T>;
     safe_summary?: string;
+    /**
+     * Reads before the preview (and may refuse it). Its sentence replaces `safe_summary`; what it
+     * binds is stored sealed with the confirmation record and handed to `execute` on confirm, so
+     * the caller never carries it (homepage-geruest-modus v2.3 § 4.1: the ETag of a font).
+     */
+    prepare?: () => Promise<{ safe_summary: string; bound: Record<string, JsonValue> } | undefined>;
   }): Promise<T | Record<string, JsonValue>> {
     const subjectId = input.context.subject_id;
     const clubId = input.context.club_id;
@@ -595,6 +609,8 @@ class K7ConfirmationCoordinator {
     }
     const payloadHash = digest(input.payload);
     if (!input.confirmation) {
+      const prepared = input.prepare ? await input.prepare() : undefined;
+      const safeSummary = prepared?.safe_summary ?? input.safe_summary;
       const previewId = randomUUID();
       const token = randomBytes(32).toString("base64url");
       const expiresAt = Date.now() + this.#ttlMs;
@@ -610,6 +626,7 @@ class K7ConfirmationCoordinator {
             payloadHash,
             token,
           ),
+          ...(prepared ? { bound: prepared.bound } : {}),
         },
         this.#ttlMs,
       );
@@ -633,7 +650,7 @@ class K7ConfirmationCoordinator {
             action_id: input.action_id,
             operation: input.operation,
             summary: "Kritische Comvenio-Aktion prüfen und ausdrücklich bestätigen.",
-            ...(input.safe_summary ? { safe_summary: input.safe_summary } : {}),
+            ...(safeSummary ? { safe_summary: safeSummary } : {}),
             expires_at: new Date(expiresAt).toISOString(),
           },
         },
@@ -660,7 +677,8 @@ class K7ConfirmationCoordinator {
         retryable: false,
       });
     }
-    return input.execute();
+    const bound = stored.bound;
+    return input.execute(bound !== null && typeof bound === "object" && !Array.isArray(bound) ? bound : undefined);
   }
 }
 
@@ -1696,7 +1714,7 @@ export function registerFullDomainRuntime(input: {
         retryable: false,
       });
     }
-    const execute = () => writeCoordinator.run({
+    const execute = (bound?: Record<string, JsonValue>) => writeCoordinator.run({
       action_id: definition.action_id,
       operation: operation.operation,
       idempotency_key: input_.idempotency_key,
@@ -1719,8 +1737,10 @@ export function registerFullDomainRuntime(input: {
         input: executionInput,
         context: input.context,
         capability_snapshot: input.capability_snapshot,
+        ...(bound ? { bound } : {}),
       });
     });
+    const prepareSet = input_.runtime.set;
     const result = k7Critical
       ? await k7Confirmation.confirmOrPreview({
           action_id: definition.action_id,
@@ -1730,6 +1750,14 @@ export function registerFullDomainRuntime(input: {
           confirmation: input_.confirmation,
           execute,
           safe_summary: k7SafeSummary(definition.action_id, input_.parsed_input),
+          ...(prepareSet.prepareConfirmation ? {
+            prepare: () => prepareSet.prepareConfirmation!({
+              action_id: definition.action_id as never,
+              input: executionInput,
+              context: input.context,
+              capability_snapshot: input.capability_snapshot,
+            }),
+          } : {}),
         })
       : await execute();
     const parsedResult = z.record(z.string(), z.json()).parse(result);

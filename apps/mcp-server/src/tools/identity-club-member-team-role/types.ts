@@ -55,6 +55,7 @@ export const K7_ACTION_IDS = [
   "cai.club.37.channel_create",
   "cai.club.38.message_list",
   "cai.club.39.message_post",
+  "cai.club.40.font_remove",
   "cai.member.01.list",
   "cai.member.02.show",
   "cai.member.03.add",
@@ -205,7 +206,25 @@ export interface K7ExecutionRequest {
   input: unknown;
   context: RequestContext;
   capability_snapshot: CapabilitySnapshot | null;
+  /**
+   * What the confirmation preview read and stored with its record (never from the caller), handed
+   * to the handler on `action confirm` — the ETag of `cai.club.40.font_remove`
+   * (homepage-geruest-modus v2.3 § 4.1).
+   */
+  bound?: { [key: string]: JsonValue };
 }
+
+/** The preview of a critical action that must read first: its sentence and what the confirmation binds. */
+export interface K7PreparedConfirmation {
+  safe_summary: string;
+  bound: { [key: string]: JsonValue };
+}
+
+export type K7ConfirmationPreparer = (
+  input: JsonValue,
+  context: RequestContext,
+  client: ComvenioApiClient,
+) => Promise<K7PreparedConfirmation>;
 
 export interface K7MutationRequest {
   definition: K7ActionDefinition;
@@ -246,4 +265,5 @@ export type K7ActionHandler = (
   input: JsonValue,
   context: RequestContext,
   client: ComvenioApiClient,
+  bound?: { [key: string]: JsonValue },
 ) => Promise<JsonValue>;

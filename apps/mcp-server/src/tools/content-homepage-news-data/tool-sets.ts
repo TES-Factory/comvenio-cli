@@ -91,7 +91,7 @@ export abstract class K12ToolSet {
       } else if (operation.execution_gate === "write_safety") {
         if (!this.#dependencies.write_safety) throw connectorError(context, "CONFIG_INVALID", "Der Write-Safety-Flow ist nicht konfiguriert."); result = await this.#dependencies.write_safety.execute(mutationRequest, mutation);
       } else {
-        const preview = await buildK12Preview(definition, operation, input, context);
+        const preview = await buildK12Preview(definition, operation, input, context, this.#dependencies.client);
         const confirmedMutation = operation.execution_gate === "confirmed_job"
           ? async () => { if (!this.#dependencies.job_starter || !this.#jobs.requiresJob(jobMutationRequest)) throw connectorError(context, "CONFIG_INVALID", "Der sichere Content-Job-Start ist nicht konfiguriert."); return this.#dependencies.job_starter.start(jobMutationRequest); }
           : async () => { if (!this.#dependencies.write_safety) throw connectorError(context, "CONFIG_INVALID", "Der Write-Safety-Flow ist nicht konfiguriert."); return this.#dependencies.write_safety.execute(mutationRequest, mutation); };
