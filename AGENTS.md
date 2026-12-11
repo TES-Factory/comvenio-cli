@@ -116,7 +116,7 @@ comvenio action confirm --preview-id … --confirmation-token=… --idempotency-
   Unter Windows ist die Befehlszeile auf rund 32 KB begrenzt; eine ganze Homepage für
   `cai.homepage.02.apply` passt nur über `@<datei>`. `--file` ist bei `action call` der Datei-Upload,
   keine JSON-Eingabe.
-  Der Connector nimmt je Aufruf höchstens 100 KiB JSON (102400 Bytes) an; darüber kommt
+  Der Connector nimmt je Aufruf höchstens 256 KiB JSON (262144 Bytes) an; darüber kommt
   `VALIDATION_FAILED` (HTTP 413) mit Größe und Grenze im Grund. Dann die Eingabe verkleinern oder
   auf mehrere Aufrufe verteilen (Inline-SVG als Datei der Vereinsablage).
 
