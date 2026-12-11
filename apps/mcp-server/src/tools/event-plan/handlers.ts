@@ -8,6 +8,7 @@ import { rangeQuery, type LocalDateRange } from "./calendar.ts";
 import { FESTIVAL_REQUEST_CONTENT, HELD_REASONS, MEAL_OPTION_READ_FIELDS, MEAL_READ_FIELDS, MOMENT_FIELDS, PLACE_TEXT_NOTICE, PLAN_STAND_NOTICE, SCAFFOLD_MAX_ASSETS, SCAFFOLD_MAX_WARNINGS, SCAFFOLD_PHASES, UNRESOLVED_REASONS } from "./schemas.ts";
 import { EVENT_CLUB_PREFLIGHT, K8_ACTION_DEFINITIONS } from "./definitions.ts";
 import { neededWriterStage, writerStage } from "./scaffold-count.ts";
+import { LABEL_RULE_SENTENCE, namesRoleType, readRoleTypes, roleTypeReview, roleTypesMissing, roleTypesPath, roleTypesUnavailable } from "./festival-role-types.ts";
 import type { K8ActionId } from "./types.ts";
 
 type JsonObject = { [key: string]: JsonValue };
@@ -1388,8 +1389,9 @@ simple(parade, "export", "GET", by("/events/", "event_id", "/parade/export"), {
 // Festival roles with consent per purpose (public-sections v3 § 1.4): the whole list is replaced with the
 // version read (If-Match). member_id comes along: leaving it out of a set would unlink the member.
 const festivalRoles = "cai.event.40.festival_roles" as const;
+// festival-roles v1 § 10.1: role_type_id and role_label (the club's label of the type) pass; role is the mirror.
 const ROLE_FIELDS = [
-  "id", "event_id", "role", "member_id", "display_name", "title", "sort_order", "is_public", "public_basis", "consent_at", "consent_text_version",
+  "id", "event_id", "role", "role_type_id", "role_label", "member_id", "display_name", "title", "sort_order", "is_public", "public_basis", "consent_at", "consent_text_version",
   "is_minor", "guardian_confirmed", "minor_age_14_plus", "minor_own_consent",
   "consent_parade", "consent_parade_at", "consent_parade_text_version", "consent_plan", "consent_plan_at", "consent_plan_text_version",
 ] as const;
@@ -1402,10 +1404,110 @@ function rolesView(value: JsonValue, etag: string | null): JsonObject {
 }
 simple(festivalRoles, "get", "GET", by("/events/", "event_id", "/festival-roles"), { prepare: festivalOfClub, with_etag: rolesView });
 simple(festivalRoles, "set", "PUT", by("/events/", "event_id", "/festival-roles"), {
-  prepare: festivalOfClub,
+  // festival-roles v1 § 6: a set that names role_type_id reads the types first; an older service ends
+  // without writing. Only rows with an old role go to an older service.
+  prepare: async (input, client, context) => {
+    const checked = await festivalOfClub(input, client, context);
+    if (namesRoleType(input.roles)) await readRoleTypes(string(input, "event_id"), client, context);
+    return checked;
+  },
   body: (i) => ({ roles: i.roles! }),
   if_match: (i) => quotedVersion(string(i, "version")),
   with_etag: rolesView,
+});
+
+// Festival role types and club templates (festival-roles v1 § 3.1-3.3, § 10.2-10.5).
+const roleTypes = "cai.event.41.festival_role_types" as const;
+const TYPE_FIELDS = [
+  "id", "event_id", "label", "label_plural", "short_label", "icon", "head_text", "sort_order", "legacy_key",
+  "source_template_id", "person_count", "consented_person_count",
+] as const;
+const TEMPLATE_FIELDS = ["id", "label", "label_plural", "short_label", "icon", "head_text", "sort_order"] as const;
+const pick = (row: JsonObject, fields: readonly string[]): JsonObject =>
+  Object.fromEntries(fields.filter((name) => row[name] !== undefined).map((name) => [name, row[name]!]));
+const rows = (value: JsonValue): JsonObject[] => Array.isArray(value) ? value.map(asObject) : [];
+function typesView(types: JsonObject[], etag: string | null, durchsicht = false): JsonObject {
+  const shaped = types.map((row) => pick(row, TYPE_FIELDS));
+  return {
+    types: shaped,
+    version: plainVersion(etag),
+    ...(durchsicht ? { durchsicht: roleTypeReview(shaped), durchsicht_hinweis: LABEL_RULE_SENTENCE } : {}),
+  };
+}
+/** The 409 of § 3.1 Nr. 1 names the club's label; it passes as a fixed code without it. */
+function roleTypeRefusal(detail: string, code: string): string | undefined {
+  if (code === "CONFLICT" && /^Die Festrolle „[^\n]{0,300}“ hat noch Personen$/u.test(detail)) return "festival_role_type_has_persons";
+  return undefined;
+}
+/** § 10.4: the templates of the club of the sign-in only; the input's club is bound by OAuth, checked again. */
+async function ownClubTemplates(input: JsonObject, _client: ComvenioApiClient, context: RequestContext): Promise<JsonObject> {
+  if (!sameId(input.club_id, context.club_id ?? undefined)) {
+    throw refusal(context, "VALIDATION_FAILED", "festival_role_templates_other_club", "Festrollen-Vorlagen gibt es nur für den angemeldeten Verein.");
+  }
+  return input;
+}
+const templatesPath = (input: JsonObject) => `/clubs/${encodeURIComponent(string(input, "club_id"))}/festival-role-templates`;
+/** Reads the club's templates; an older service ends without writing (§ 6). */
+async function readTemplates(input: JsonObject, client: ComvenioApiClient, context: RequestContext): Promise<JsonObject> {
+  let etag: string | null = null;
+  let value: JsonValue;
+  try {
+    value = await client.request<JsonValue>({ method: "GET", service: "event", path: templatesPath(input), context, on_etag: (header) => { etag = header; } });
+  } catch (error) {
+    if (roleTypesMissing(error)) throw roleTypesUnavailable(context);
+    throw error;
+  }
+  return { templates: rows(value).map((row) => pick(row, TEMPLATE_FIELDS)), version: plainVersion(etag) };
+}
+add(roleTypes, "get", {
+  method: "GET", service: "event", path: by("/events/", "event_id", "/festival-role-types"), prepare: festivalOfClub,
+  run: async (input, client, context) => {
+    const { types, etag } = await readRoleTypes(string(input, "event_id"), client, context);
+    return typesView(types, etag, input.durchsicht === true);
+  },
+});
+simple(roleTypes, "set", "PUT", by("/events/", "event_id", "/festival-role-types"), {
+  // § 6: the read before the write recognises an older service; nothing is written there.
+  prepare: async (input, client, context) => {
+    const checked = await festivalOfClub(input, client, context);
+    await readRoleTypes(string(input, "event_id"), client, context);
+    return checked;
+  },
+  body: (i) => ({ types: i.types! }),
+  if_match: (i) => quotedVersion(string(i, "version")),
+  with_etag: (value, etag) => typesView(rows(value), etag),
+  refusal_reason: roleTypeRefusal,
+});
+add(roleTypes, "suggestions", {
+  method: "GET", service: "event", path: by("/events/", "event_id", "/festival-role-types/suggestions"), prepare: festivalOfClub,
+  run: async (input, client, context) => {
+    let value: JsonValue;
+    try {
+      value = await client.request<JsonValue>({ method: "GET", service: "event", path: `${roleTypesPath(string(input, "event_id"))}/suggestions`, context });
+    } catch (error) {
+      if (roleTypesMissing(error)) throw roleTypesUnavailable(context);
+      throw error;
+    }
+    const answer = asObject(value);
+    return {
+      club: rows(answer.club ?? null).map((row) => pick(row, TEMPLATE_FIELDS)),
+      platform: rows(answer.platform ?? null).map((row) => pick(row, ["label", "label_plural", "head_text", "icon"])),
+    };
+  },
+});
+add(roleTypes, "templates_get", {
+  method: "GET", service: "event", path: templatesPath, prepare: ownClubTemplates, run: readTemplates,
+});
+simple(roleTypes, "templates_set", "PUT", templatesPath, {
+  // The club of the sign-in only (§ 10.4); the read before the write recognises an older service (§ 6).
+  prepare: async (input, client, context) => {
+    const checked = await ownClubTemplates(input, client, context);
+    await readTemplates(checked, client, context);
+    return checked;
+  },
+  body: (i) => ({ templates: i.templates! }),
+  if_match: (i) => quotedVersion(string(i, "version")),
+  with_etag: (value, etag) => ({ templates: rows(value).map((row) => pick(row, TEMPLATE_FIELDS)), version: plainVersion(etag) }),
 });
 
 const festival = "cai.event.31.festival_kinds_profile_template_apply" as const;
@@ -1426,7 +1528,15 @@ simple(festival, "profile", "GET", by("/events/", "event_id", "/festival-profile
     } catch (error) {
       if (!isConnectorError(error)) throw error;
     }
-    return { ...shaped, durchsicht: publicTexts(profile, Array.isArray(groups) ? groups.map(asObject) : []) };
+    // festival-roles v1 § 10.5: the public labels of the role types join the review; an older service
+    // without types (or a refusal) leaves them out.
+    let typeTexts: JsonObject[] = [];
+    try {
+      typeTexts = roleTypeReview((await readRoleTypes(string(input, "event_id"), client, context)).types);
+    } catch (error) {
+      if (!isConnectorError(error)) throw error;
+    }
+    return { ...shaped, durchsicht: [...publicTexts(profile, Array.isArray(groups) ? groups.map(asObject) : []), ...typeTexts] };
   },
 });
 /** The public free texts of a festival profile and its parade, for the review (public-sections v3 § 1.5, § 2.6). */

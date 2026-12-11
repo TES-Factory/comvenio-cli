@@ -107,6 +107,7 @@ const CONTENT: Record<string, { fields: readonly string[]; why: string }> = {
   // sentence of the confirmation preview (unlock; confirm allergens).
   "cai.plan.16.surroundings": { fields: ["$.warnings", ".preview.summary"], why: "the connector's own fixed warning sentences on the plan (event-plan/handlers.ts surroundingsWarnings), and its fixed sentence of the confirmation preview (event-plan/preview.ts)" },
   "cai.event.40.festival_roles": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
+  "cai.event.41.festival_role_types": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
   "cai.plan.15.layout": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
   "cai.menu.12.allergen_review": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (supply-menu-shopping/preview.ts)" },
   "cai.member.07.family_list": { fields: ["[].notes"], why: "family notes entered by the club" },
