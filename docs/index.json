@@ -547,6 +547,37 @@
       }
     },
     {
+      "id": "fehler/copy-key-not-shown",
+      "kategorie": "fehler",
+      "title": {
+        "de": "COPY_KEY_NOT_SHOWN — Text wird nicht angezeigt.",
+        "en": "COPY_KEY_NOT_SHOWN — Text is not shown."
+      },
+      "stichwoerter": {
+        "de": [
+          "text",
+          "textschlüssel",
+          "veranstaltungsseite",
+          "copy-slot",
+          "nicht angezeigt",
+          "verzeichnis"
+        ],
+        "en": [
+          "text",
+          "copy key",
+          "event page",
+          "copy slot",
+          "not shown",
+          "directory"
+        ]
+      },
+      "domaenen": [],
+      "pfad": {
+        "de": "docs/fehler/copy-key-not-shown.md",
+        "en": "docs/en/fehler/copy-key-not-shown.md"
+      }
+    },
+    {
       "id": "fehler/field-not-saved",
       "kategorie": "fehler",
       "title": {

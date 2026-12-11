@@ -92,8 +92,8 @@ describe("formen_stand and the writer stage (v5.4 § 4.1)", () => {
       expect(lower.requests.at(-1).body.rules_version, String(stage)).toBe(stage);
     }
   });
-  test("the schema refuses formen_stand outside 0 to 8 (v5.6) and a rules_version of its own", () => {
-    for (const value of [9, -1, 6.5, "7", null]) {
+  test("the schema refuses formen_stand outside 0 to 9 (event-copy v1) and a rules_version of its own", () => {
+    for (const value of [10, -1, 6.5, "7", null]) {
       expect(parse({ ...setBase, formen_stand: value }).success, String(value)).toBe(false);
       expect(parse({ ...previewBase, formen_stand: value }).success, String(value)).toBe(false);
     }

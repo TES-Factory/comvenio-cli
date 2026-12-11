@@ -102,6 +102,7 @@ const CONTENT: Record<string, { fields: readonly string[]; why: string }> = {
   "cai.event.38.public_anchor_sources": { fields: [".items[].note", ".items[].notes"], why: "the note on an area's opening window the club entered for its public festival page (homepage-datenanker v1.3 § 1.3), and the club's own note on a public event card (supply-service PublicEventMenuRead.notes, lageplan-3d v2 § 4.4)" },
   // Festival requests (event-anfrage v1 § 3.3): the preview names fest and purpose only.
   "cai.event.39.festival_requests": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
+  "cai.club.41.event_copy_defaults": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (event-plan/preview.ts); the texts of the club stage are typed values of the club itself (event-copy v1 § 3)" },
   "cai.plan.14.model": { fields: [".model.note", ".preview.summary"], why: "the club's own note on its 3D site plan, and the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
   // Saalplanung (event-festival-catering v4 § 4, event-lageplan-3d v2 § 4.4): the connector's fixed
   // sentence of the confirmation preview (unlock; confirm allergens).
