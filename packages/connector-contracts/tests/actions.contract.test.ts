@@ -236,8 +236,9 @@ describe("Comvenio connector inventory contract", () => {
     // +1 password of a test persona, DEV only (contract dev-personas-kennwort v1 § 3, cai.persona.05.password).
     // +1 remove a club font family (contract homepage-geruest-modus v2.3 § 4.1, cai.club.40.font_remove).
     // +1 festival requests of the club, DEV only (contract event-anfrage v1 § 3.3, § 4.4, cai.event.39.festival_requests).
-    expect(directActionIds).toHaveLength(479);
-    expect(new Set(directActionIds).size).toBe(479);
+    // +2 surroundings of a 3D plan and festival roles with consent per purpose, DEV only (contracts event-lageplan-3d v3 § 11, event-festival-public-sections v3 § 1.4: cai.plan.16.surroundings, cai.event.40.festival_roles).
+    expect(directActionIds).toHaveLength(481);
+    expect(new Set(directActionIds).size).toBe(481);
     expect(additiveActionIds).toEqual([
       // Chronicle backfill (user-service, task ee9703ef): no legacy command; MasterAdmin only.
       "cai.chronicle.01.backfill",
@@ -303,6 +304,8 @@ describe("Comvenio connector inventory contract", () => {
       "cai.event.38.public_anchor_sources",
       // Festival requests of the club (contract event-anfrage v1 § 3.3, accepted 2026-12-10, DEV only): no legacy command.
       "cai.event.39.festival_requests",
+      // Festival roles with consent per purpose (contract event-festival-public-sections v3 § 1.4, DEV only): no legacy command.
+      "cai.event.40.festival_roles",
       // Feedback to Comvenio: user-service /users/me/feedback, context cli/<agent> <version>.
       "cai.feedback.01.create",
       "cai.feedback.02.list",
@@ -408,6 +411,8 @@ describe("Comvenio connector inventory contract", () => {
       // Layout of a plan: lock, unlock, pin, keep_clear (contract event-festival-catering v4 § 1, § 4,
       // DEV only): no legacy command.
       "cai.plan.15.layout",
+      // Surroundings of a 3D plan (contract event-lageplan-3d v3 § 11, DEV only): no legacy command.
+      "cai.plan.16.surroundings",
       // Header of the own public profile (task a9cc471d): user-service /profile/me/design and the
       // content-service header routes; always the signed-in person, no legacy command.
       "cai.profile.01.show",
@@ -488,8 +493,8 @@ describe("Comvenio connector inventory contract", () => {
     expect(Object.keys(definitions).sort()).toEqual([...directActionIds].sort());
     expect(Object.keys(schemas).sort()).toEqual([...directActionIds].sort());
     expect(summary).toMatchObject({
-      discovered_actions: 479,
-      published_domain_actions: 477,
+      discovered_actions: 481,
+      published_domain_actions: 479,
       blocked_action_ids: [
         "cai.club.01.info",
         "cai.role.15.effective",
@@ -917,17 +922,17 @@ function k8Dependencies(client: ComvenioApiClient): K8ExecutionDependencies {
 }
 
 describe("K8 event and plan adapter contract", () => {
-  test("TC-01/TC-02: exposes EventToolSet, PlanToolSet, preview policy and exactly 38/15 action contracts", () => {
-    expect(K8_EVENT_ACTION_IDS).toHaveLength(38); // +1 cai.event.39.festival_requests (event-anfrage v1, DEV only)
-    expect(K8_PLAN_ACTION_IDS).toHaveLength(15); // +1 cai.plan.15.layout (catering v4, DEV only)
-    expect(K8_ACTION_IDS).toHaveLength(53);
-    expect(Object.keys(K8_ACTION_DEFINITIONS)).toHaveLength(53);
-    expect(Object.keys(K8_ACTION_SCHEMAS)).toHaveLength(53);
+  test("TC-01/TC-02: exposes EventToolSet, PlanToolSet, preview policy and exactly 39/16 action contracts", () => {
+    expect(K8_EVENT_ACTION_IDS).toHaveLength(39); // +1 cai.event.40.festival_roles (public-sections v3, DEV only)
+    expect(K8_PLAN_ACTION_IDS).toHaveLength(16); // +1 cai.plan.16.surroundings (lageplan-3d v3, DEV only)
+    expect(K8_ACTION_IDS).toHaveLength(55);
+    expect(Object.keys(K8_ACTION_DEFINITIONS)).toHaveLength(55);
+    expect(Object.keys(K8_ACTION_SCHEMAS)).toHaveLength(55);
     expect(new EventConfirmationPolicy()).toBeInstanceOf(EventConfirmationPolicy);
 
     const sets = createK8ToolSets(k8Dependencies(k7Client(async () => null)));
-    expect(sets.event.listDefinitions()).toHaveLength(38);
-    expect(sets.plan.listDefinitions()).toHaveLength(15);
+    expect(sets.event.listDefinitions()).toHaveLength(39);
+    expect(sets.plan.listDefinitions()).toHaveLength(16);
     for (const definition of Object.values(K8_ACTION_DEFINITIONS)) {
       expect(Object.keys(definition.operations).length).toBeGreaterThan(0);
     }
