@@ -206,6 +206,20 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
   area_image_check_unavailable: { code: "CONFLICT", de: "Es wurde nichts geschrieben. Die Prüfung des Bilds in der Vereinsablage war nicht erreichbar; bitte in einigen Minuten erneut senden.", en: "Nothing was written. The check of the image in the club storage could not be reached; send it again in a few minutes." },
   // v1.4.2 § 2: the hours of this area live in its windows (/hours); a changed old column is refused.
   area_hours_migrated: { code: "VALIDATION_FAILED", de: "Es wurde nichts geändert. Die Öffnungszeiten dieses Bereichs werden nur noch als Zeitfenster gepflegt: mit operation hours_set setzen, mit hours_show lesen.", en: "Nothing was changed. The opening hours of this area are kept as time windows only: set them with operation hours_set, read them with hours_show." },
+  // fest-planungswarnungen v1 § 7: the refused opening windows by a fixed reason (422, nothing
+  // written); the sentence names no day and no time. The bare code is an unknown reason, cut by the
+  // hours handler (§ 8.4).
+  "hours_invalid: ende_vor_beginn": { code: "VALIDATION_FAILED", de: "Es wurde nichts geändert. Das Ende muss nach dem Beginn liegen.", en: "Nothing was changed. The end must be after the start." },
+  "hours_invalid: zu_lang": { code: "VALIDATION_FAILED", de: "Es wurde nichts geändert. Ein Zeitfenster gilt für einen Tag (höchstens 24 Stunden); bitte je Tag ein Fenster.", en: "Nothing was changed. A time window covers one day (at most 24 hours); please use one window per day." },
+  "hours_invalid: tag_passt_nicht": { code: "VALIDATION_FAILED", de: "Es wurde nichts geändert. Der angegebene Tag passt nicht zum Beginn des Zeitfensters.", en: "Nothing was changed. The given day does not match the start of the time window." },
+  "hours_invalid: ueberschneidung": { code: "VALIDATION_FAILED", de: "Es wurde nichts geändert. Zwei Zeitfenster überschneiden sich.", en: "Nothing was changed. Two time windows overlap." },
+  hours_invalid: { code: "VALIDATION_FAILED", de: "Es wurde nichts geändert. Die Öffnungszeiten sind ungültig.", en: "Nothing was changed. The opening hours are invalid." },
+  // fest-planungswarnungen v1 § 6: a table refused with a fixed code (409, nothing written); the
+  // sentence is the service's fixed message, never its text.
+  table_occupied: { code: "CONFLICT", de: "Es wurde nichts geändert. Der Tisch ist schon belegt – bitte zuerst freigeben oder ersetzen.", en: "Nothing was changed. The table is taken already – release or replace it first." },
+  table_occupation_changed: { code: "CONFLICT", de: "Es wurde nichts geändert. Der Tisch wurde inzwischen anders belegt – bitte neu laden.", en: "Nothing was changed. The table was taken differently meanwhile – please reload." },
+  table_two_parties: { code: "CONFLICT", de: "Es wurde nichts geändert. Ein Tisch kann nur einer Partei zugeordnet sein.", en: "Nothing was changed. A table can belong to one party only." },
+  table_number_taken: { code: "CONFLICT", de: "Es wurde nichts geändert. Diese Tischnummer ist in diesem Plan an diesem Tag schon vergeben.", en: "Nothing was changed. This table number is taken already in this plan on this day." },
   // homepage-datenanker v1.5 (§ 2.1, § 4.1, § 6.1, § 7, § 9 step 4): the new fields of the festival page.
   // Contract event-lageplan-marker-sichtbarkeit v1 § 4.2: the event-service does not know is_public at markers yet.
   marker_visibility_unsupported: { code: "VALIDATION_FAILED", de: "Es wurde nichts geschrieben. Der Dienst kennt die Sichtbarkeit von Markern („Nur intern“) hier noch nicht; ein Marker bliebe öffentlich.", en: "Nothing was written. The service does not know the visibility of markers (\"internal only\") here yet; a marker would stay public." },
