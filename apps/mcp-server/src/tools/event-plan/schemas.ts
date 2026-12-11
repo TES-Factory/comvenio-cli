@@ -263,7 +263,8 @@ const tableData = z.object({
   assignment_label: z.string().max(300).nullable().optional(), registration_id: uuid.nullable().optional(), assigned_club_id: uuid.nullable().optional(), assigned_user_id: uuid.nullable().optional(), logo_file_id: uuid.nullable().optional(), assigned_guest_id: uuid.nullable().optional(),
 }).strict();
 const tableChanges = changesOf(tableData.omit({ event_id: true })).refine((value) => Object.keys(value).length > 0);
-const markerData = z.object({ event_id: uuid, plan_id: uuid.nullable().optional(), marker_type: z.string().min(1).max(100), label: z.string().max(300).nullable().optional(), logo_file_id: uuid.nullable().optional(), assigned_club_id: uuid.nullable().optional(), ...position, size: z.number().positive().max(10).default(1) }).strict();
+const markerData = z.object({ event_id: uuid, plan_id: uuid.nullable().optional(), marker_type: z.string().min(1).max(100), label: z.string().max(300).nullable().optional(), logo_file_id: uuid.nullable().optional(), assigned_club_id: uuid.nullable().optional(), ...position, size: z.number().positive().max(10).default(1), is_public: z.boolean().optional() }).strict();
+// is_public: contract event-lageplan-marker-sichtbarkeit v1 § 4 (false = internal marker, hidden for other clubs and guests).
 const markerChanges = changesOf(markerData.omit({ event_id: true })).refine((value) => Object.keys(value).length > 0);
 const guestData = z.object({ name: shortText, logo_file_id: uuid.nullable().optional() }).strict();
 

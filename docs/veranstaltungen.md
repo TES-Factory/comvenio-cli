@@ -360,6 +360,9 @@ comvenio action call cai.plan.10.detail --input '{"zone_id":"<zone-id>","detail_
 comvenio action call cai.plan.11.export --input '{"event_id":"<event-id>","format":"pdf","hide_zone_ids":[],"hide_marker_ids":[],"hide_tables":false,"hide_labels":false}'   # kritisch
 ```
 
+**Interne Marker** (Vertrag `event-lageplan-marker-sichtbarkeit` v1, nur DEV; Regel vom 2026-12-11: interne Zonen und Marker erscheinen für Fremde und Gäste gar nicht, also weder Name noch Koordinaten): `"is_public":false` in `marker` (`create`) oder `changes` (`update`) macht einen Marker intern, etwa eine Kasse: `--input '{"operation":"update","marker_id":"<marker-id>","changes":{"is_public":false}}'`. Konten fremder Vereine (auch der zugeordnete Gastverein) und Gäste sehen ihn gar nicht; im eigenen Verein sehen ihn Planer und jetzige Mitglieder. Nur `true` oder `false`; weggelassen bleibt der Wert unverändert, neue Marker sind öffentlich. Vor dem Schreiben prüft das CLI, ob der Dienst das Feld kennt (`create`: Planaggregat mit `marker_visibility`, `update`: der Marker selbst); sonst `marker_visibility_unsupported` und es wird nichts geschrieben. Der Planexport (`cai.plan.11.export`) zeigt immer die öffentliche Form, interne Marker fehlen dort.
+
+
 ### 3D-Lageplan
 
 Ein Hauptplan mit Bild (kein Detailplan, Hintergrund und Koordinaten `image`) kann zusätzlich ein 3D-Modell zeigen: Die öffentliche Eventseite lädt es erst nach einem Tippen des Besuchers, das Bild bleibt der Plan für alle anderen. Die Action ist zurzeit nur auf DEV freigegeben und braucht `manage_events` für das Event, auch zum Lesen.
