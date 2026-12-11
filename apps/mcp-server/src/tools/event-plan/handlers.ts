@@ -2289,6 +2289,86 @@ simple(surroundings, "remove", "DELETE", surroundingsPath, {
   deleted_id: "plan_id",
 });
 
+// Sponsor surfaces (event-lageplan-3d v3.2 § 1, § 6): the plan bound to the selected club; show adds
+// tier, is_sponsored and the marking from the links of the festival (root and its days).
+const surfaces = "cai.plan.17.surfaces" as const;
+const surfacesPath = by("/events/map-plans/", "plan_id", "/surfaces");
+const surfacesRefusal = (detail: string, code: string): string | undefined => {
+  if (code === "NOT_FOUND" && detail !== "Plan not found") return "surfaces_unknown_service";
+  if (code === "VALIDATION_FAILED" && /Method Not Allowed/iu.test(detail)) return "surfaces_unknown_service";
+  if (code === "CONFLICT" && /^Die Flächen wurden inzwischen geändert/u.test(detail)) return "surfaces_version_conflict";
+  return undefined;
+};
+/** § 3: the marking the page puts on the surface; the texts themselves are the festival's (cai.event.23). */
+function surfaceMarking(link: JsonObject | undefined): string | undefined {
+  if (!link) return undefined;
+  if (link.is_sponsored === true) return "Sponsor (fester Werbehinweis)";
+  if (link.tier === "supporter") return "Text sponsoren.unterstuetzt des Fests (Vorgabe „Supported by“)";
+  const tier = ["gold", "silver", "bronze", "partner"].includes(String(link.tier)) ? String(link.tier) : "partner";
+  return `Text lageplan.flaeche.${tier} des Fests (Vorgabe „Sponsor“)`;
+}
+const surfacesView = (value: JsonValue, links: JsonObject[] = []): JsonObject => {
+  const row = asObject(value);
+  const byId = new Map(links.map((link) => [String(link.id), link]));
+  const list = Array.isArray(row.surfaces) ? row.surfaces.map(asObject) : [];
+  return {
+    nodes: Array.isArray(row.nodes) ? row.nodes.filter((n): n is string => typeof n === "string") : [],
+    surfaces: list.map((s) => {
+      const link = byId.get(String(s.sponsor_link_id));
+      const base: JsonObject = { node: s.node ?? null, sponsor_link_id: s.sponsor_link_id ?? null, file_id: s.file_id ?? null };
+      return link ? { ...base, tier: link.tier ?? null, is_sponsored: link.is_sponsored === true, kennzeichnung: surfaceMarking(link)! } : base;
+    }),
+    rights_confirmed_at: typeof row.rights_confirmed_at === "string" ? row.rights_confirmed_at : null,
+  };
+};
+function surfacesError(error: unknown, context: RequestContext): unknown {
+  if (!isConnectorError(error)) return error;
+  const reason = surfacesRefusal(error.detail ?? "", error.code);
+  return reason === "surfaces_unknown_service"
+    ? refusal(context, "VALIDATION_FAILED", reason, "Comvenio kennt die Sponsorflächen eines Plans an dieser Stelle noch nicht.")
+    : error;
+}
+simple(surfaces, "show", "GET", surfacesPath, {
+  prepare: planOfClubWithFestival,
+  run: async (input, client, context): Promise<JsonObject> => {
+    let etag: string | null = null;
+    let row: JsonValue;
+    try {
+      row = await client.request<JsonValue>({ method: "GET", service: "event", path: surfacesPath(input), context, on_etag: (value) => { etag = value; } });
+    } catch (error) {
+      throw surfacesError(error, context);
+    }
+    const fest = string(input, "festival_event_id");
+    const links: JsonObject[] = [];
+    const own = await readOptionalList(`/events/${encodeURIComponent(fest)}/sponsor-links`, client, context);
+    links.push(...own);
+    for (const day of await readOptionalList(`/events/${encodeURIComponent(fest)}/children`, client, context)) {
+      if (typeof day.id === "string") links.push(...await readOptionalList(`/events/${encodeURIComponent(day.id)}/sponsor-links`, client, context));
+    }
+    return { ...surfacesView(row, links), etag: plainVersion(etag) };
+  },
+});
+simple(surfaces, "set", "PUT", surfacesPath, {
+  prepare: planOfClub,
+  body: (i) => ({
+    rights_confirmed: true,
+    surfaces: (Array.isArray(i.surfaces) ? i.surfaces.map(asObject) : []).map((s) => ({ node: s.node ?? null, sponsor_link_id: s.sponsor_link_id ?? null, file_id: s.file_id ?? null })),
+  }),
+  if_match: (i) => quotedVersion(string(i, "expected_etag")),
+  refusal_reason: surfacesRefusal,
+  with_etag: (value, etag) => ({ ...surfacesView(value), etag: plainVersion(etag) }),
+});
+/** Reads a list for show only: a refusal leaves it empty. */
+async function readOptionalList(path: string, client: ComvenioApiClient, context: RequestContext): Promise<JsonObject[]> {
+  try {
+    const value = await client.request<JsonValue>({ method: "GET", service: "event", path, context });
+    return Array.isArray(value) ? value.map(asObject) : [];
+  } catch (error) {
+    if (isConnectorError(error)) return [];
+    throw error;
+  }
+}
+
 // Saalplanung (catering v4 § 1, § 4): the layout of a plan. Every operation binds the plan to the
 // selected club (planOfClub); pin and keep_clear take only a table or zone of that plan.
 const layout = "cai.plan.15.layout" as const;
