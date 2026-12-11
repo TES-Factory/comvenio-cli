@@ -152,6 +152,9 @@ export interface EventConfirmationRequest {
   summary: string;
   safe_summary?: string;
   affected_count?: number;
+  // The count is known only after the write; impact_summary says what is created instead.
+  affected_known?: false;
+  impact_summary?: string;
   effects: JsonValue[];
   confirmation: { preview_id: string; confirmation_token: string } | null;
 }
