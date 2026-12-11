@@ -49,7 +49,12 @@ Nur DEV (fest-planungswarnungen v1). Eine Schicht ist eine Aufgabe mit `system_t
 - `ausserhalb_fest`: „Die Zeit liegt außerhalb des Fests.“ (Kontext einer Veranstaltung, die Schicht liegt außerhalb ihres Fests)
 - `doppelt_eingeteilt` mit `member_id`: „Diese Person ist zur selben Zeit schon in einer anderen Schicht eingeteilt.“ Die andere Schicht wird nicht genannt; den Namen zur `member_id` liefert die Mitgliederliste.
 - `pruefung_unvollstaendig`: „Ob die Schicht im Zeitraum des Fests liegt, ließ sich gerade nicht prüfen.“ Später erneut lesen.
+- `aufbau_nach_beginn`: „Der Aufbau liegt nicht vor dem Beginn des Fests.“ (nur bei `task_phase: preparation`)
+- `abbau_vor_ende`: „Der Abbau liegt nicht nach dem Ende des Fests.“ (nur bei `task_phase: followup`)
+- `zu_weit_vom_fest`: „Die Zeit liegt mehr als 14 Tage vom Fest entfernt.“ (nur bei Aufbau oder Abbau)
 - `unbekannt`: „Unbekannter Hinweis des Dienstes.“ Ein Hinweis, den diese CLI noch nicht kennt; die CLI aktualisieren.
+
+**Aufbau und Abbau (`task_phase`).** An einer Schicht (`system_task_type: assign_shift`) bedeutet `task_phase: preparation` Aufbau und `followup` Abbau (`execution` oder kein Wert: Schicht während des Fests). Aufbau muss vor dem Beginn des Fests liegen (sonst `aufbau_nach_beginn`), Abbau nach dem Ende (sonst `abbau_vor_ende`); beide höchstens 14 Tage vom Fest entfernt (sonst `zu_weit_vom_fest`; 14 Tage sind 336 Stunden). Aufbau und Abbau bekommen kein `ausserhalb_fest`; `doppelt_eingeteilt` gilt weiter. Gespeichert wird trotzdem.
 
 Eine leere Liste heißt: geprüft, nichts gefunden. Fehlt das Feld, wurde nicht geprüft (keine Schicht, kein Planungsrecht oder ein älterer Stand von Comvenio). Die CLI rechnet keine Warnung selbst nach. Trägt sich ein Mitglied selbst in eine überschneidende Schicht ein, lehnt Comvenio weiterhin ab.
 
