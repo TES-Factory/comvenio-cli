@@ -4,7 +4,7 @@ import { createConnectorError, HOURS_INVALID_REASONS, isConnectorError, planning
 import { publicExternalSyncConfig, publicExternalSyncResult } from "../../run-reports.ts";
 import { privateCalendarEvent, privateCalendarEvents, redactEventPlanValue } from "./privacy.ts";
 import { rangeQuery, type LocalDateRange } from "./calendar.ts";
-import { HELD_REASONS, MEAL_OPTION_READ_FIELDS, MEAL_READ_FIELDS, MOMENT_FIELDS, PLACE_TEXT_NOTICE, PLAN_STAND_NOTICE, SCAFFOLD_MAX_ASSETS, SCAFFOLD_MAX_WARNINGS, SCAFFOLD_PHASES, UNRESOLVED_REASONS } from "./schemas.ts";
+import { FESTIVAL_REQUEST_CONTENT, HELD_REASONS, MEAL_OPTION_READ_FIELDS, MEAL_READ_FIELDS, MOMENT_FIELDS, PLACE_TEXT_NOTICE, PLAN_STAND_NOTICE, SCAFFOLD_MAX_ASSETS, SCAFFOLD_MAX_WARNINGS, SCAFFOLD_PHASES, UNRESOLVED_REASONS } from "./schemas.ts";
 import { EVENT_CLUB_PREFLIGHT, K8_ACTION_DEFINITIONS } from "./definitions.ts";
 import { neededWriterStage, writerStage } from "./scaffold-count.ts";
 import type { K8ActionId } from "./types.ts";
@@ -16,7 +16,7 @@ type QueryBuilder = (input: JsonObject) => Record<string, string | string[]> | u
 
 interface RouteSpec {
   method: ComvenioHttpMethod;
-  service: "event" | "supply" | "message" | "content";
+  service: "event" | "supply" | "message" | "content" | "club";
   path: PathBuilder;
   body?: BodyBuilder;
   query?: QueryBuilder;
@@ -52,6 +52,11 @@ interface RouteSpec {
    */
   refusal_reason?: (detail: string, code: string) => string | undefined;
   /** Adds a second read to the shaped answer (the planner's venue, event-weather-proxy v1.1 § 6). */
+  /**
+   * Reads more than one route for one answer (the page's programme over its festival days); used
+   * instead of the single request, after `prepare`. Only for reads.
+   */
+  run?: (input: JsonObject, client: ComvenioApiClient, context: RequestContext) => Promise<JsonValue>;
   /** Runs after the response mapping; `raw` is the service answer before it. */
   after?: (answer: JsonValue, input: JsonObject, client: ComvenioApiClient, context: RequestContext, raw: JsonValue) => Promise<JsonValue>;
 }
@@ -1342,7 +1347,8 @@ simple(festival, "profile_set", "PUT", by("/events/", "event_id", "/festival-pro
   create_only: (i) => optionalString(i, "version") === undefined,
   versioned: "profile",
 });
-const SKIP_CODES = new Set(["NOT_MULTI_DAY", "EXISTS", "NO_MATCHING_DAY", "TASK_SERVICE_UNAVAILABLE"]);
+// OUTSIDE_FESTIVAL: a template day or its program item lies outside the festival (event-service #247).
+const SKIP_CODES = new Set(["NOT_MULTI_DAY", "EXISTS", "NO_MATCHING_DAY", "OUTSIDE_FESTIVAL", "TASK_SERVICE_UNAVAILABLE"]);
 simple(festival, "template_apply", "POST", by("/events/", "event_id", "/festival-template/apply"), {
   body: direct(["operation", "club_id", "confirmation", "event_id"]),
   // skipped[].reason is a fixed code of the service; an unknown one becomes OTHER, never free text.
@@ -1677,8 +1683,54 @@ simple(table, "update", "PATCH", by("/events/tables/", "table_id"), { body: nest
 simple(table, "delete", "DELETE", by("/events/tables/", "table_id"), { deleted_id: "table_id" });
 
 const marker = "cai.plan.08.marker_create_update_delete" as const;
-simple(marker, "create", "POST", fixed("/events/map-markers"), { body: nested("marker") });
-simple(marker, "update", "PATCH", by("/events/map-markers/", "marker_id"), { body: nested("changes") });
+/**
+ * Contract event-lageplan-marker-sichtbarkeit v1 § 4.2: an older event-service ignores `is_public`
+ * silently and would keep an "internal" marker public. Before a write that names it, the CLI reads
+ * whether the service knows it (create: `marker_visibility` of the planner aggregate; update: the
+ * marker itself, 405 on an older service) and refuses without writing otherwise.
+ */
+function markerVisibilityUnsupported(context: RequestContext) {
+  return refusal(context, "VALIDATION_FAILED", "marker_visibility_unsupported", "Der Dienst kennt die Sichtbarkeit von Markern noch nicht; es wurde nichts geschrieben.");
+}
+const sentVisibility = (input: JsonObject, field: "marker" | "changes"): boolean => {
+  const value = input[field];
+  return value !== null && typeof value === "object" && !Array.isArray(value) && "is_public" in value;
+};
+async function markerVisibilityKnown(input: JsonObject, client: ComvenioApiClient, context: RequestContext): Promise<JsonObject> {
+  if (sentVisibility(input, "marker")) {
+    const data = asObject(input.marker!);
+    const path = typeof data.plan_id === "string"
+      ? `/events/map-plans/${encodeURIComponent(data.plan_id)}/map`
+      : `/events/${encodeURIComponent(string(data, "event_id"))}/map`;
+    const aggregate = asObject(await client.request<JsonValue>({ method: "GET", service: "event", path, context }));
+    if (aggregate.marker_visibility !== true) throw markerVisibilityUnsupported(context);
+  } else if (sentVisibility(input, "changes")) {
+    let current: JsonObject;
+    try {
+      current = asObject(await client.request<JsonValue>({ method: "GET", service: "event", path: `/events/map-markers/${encodeURIComponent(string(input, "marker_id"))}`, context }));
+    } catch (error) {
+      // 405 (route unknown on an older service) arrives as VALIDATION_FAILED: nothing ran.
+      if (isConnectorError(error) && error.code === "VALIDATION_FAILED") throw markerVisibilityUnsupported(context);
+      throw error;
+    }
+    if (typeof current.is_public !== "boolean") throw markerVisibilityUnsupported(context);
+  }
+  return input;
+}
+/** § 4.3: after the write the answer must carry the wanted value; otherwise the write step counts as partial. */
+function markerVisibilityKept(field: "marker" | "changes") {
+  return async (answer: JsonValue, input: JsonObject, _client: ComvenioApiClient, context: RequestContext, raw: JsonValue): Promise<JsonValue> => {
+    if (!sentVisibility(input, field)) return answer;
+    const wanted = asObject(input[field]!).is_public;
+    const stored = raw !== null && typeof raw === "object" && !Array.isArray(raw) ? (raw as JsonObject).is_public : undefined;
+    if (stored !== wanted) {
+      throw refusal(context, "CONFLICT", "field_not_saved", "Nicht als gespeichert bestätigt: is_public.");
+    }
+    return answer;
+  };
+}
+simple(marker, "create", "POST", fixed("/events/map-markers"), { prepare: markerVisibilityKnown, body: nested("marker"), after: markerVisibilityKept("marker") });
+simple(marker, "update", "PATCH", by("/events/map-markers/", "marker_id"), { prepare: markerVisibilityKnown, body: nested("changes"), after: markerVisibilityKept("changes") });
 simple(marker, "delete", "DELETE", by("/events/map-markers/", "marker_id"), { deleted_id: "marker_id" });
 
 const guest = "cai.plan.09.guest_list_add_update_delete" as const;
@@ -2033,7 +2085,100 @@ const publicArea = (suffix = "") => (input: JsonObject) => `${publicEvent("/area
 anchorRead("areas", "event", publicEvent("/areas"), (i): Record<string, string[]> => (Array.isArray(i.kategorie) ? { area_category: i.kategorie.map(String) } : {}));
 anchorRead("area", "event", publicArea());
 anchorRead("area_hours", "event", publicArea("/hours"));
-anchorRead("program", "event", publicEvent("/program-items"), (i) => queryOf(i, { area_id: "area_id", day_event_id: "day_event_id" }));
+/** As the page's ProgrammSection (web-page quellenEvent.ts sortiereProgramm): items with a time or a time label, by start, then sort order. */
+function pageProgramOrder(items: JsonValue): JsonObject[] {
+  const at = (row: JsonObject) => (typeof row.start_time === "string" && row.start_time !== "" ? Date.parse(row.start_time) : Number.MAX_SAFE_INTEGER);
+  const sort = (row: JsonObject) => (typeof row.sort_order === "number" ? row.sort_order : 0);
+  return (Array.isArray(items) ? items.map(asObject) : [])
+    .filter((row) => Boolean(row.start_time) || Boolean(row.time_label))
+    .sort((a, b) => at(a) - at(b) || sort(a) - sort(b));
+}
+/**
+ * The programme anchor of the page (web-page quellenEvent.ts programmPunkte, homepage-datenanker
+ * v1.3 § 1.8): on a festival with published days the programmes of the days in day order, each read
+ * under the day's own id, and not the festival's own items; otherwise the event's own programme.
+ * day_event_id keeps one of those days (an id that is none of them gives nothing); area_id goes to
+ * the service like the page's filter. A day the service refuses fails the check instead of being
+ * left out silently as on the page.
+ */
+async function pageProgram(input: JsonObject, client: ComvenioApiClient, context: RequestContext): Promise<JsonValue> {
+  const eventId = string(input, "event_id");
+  const start = (row: JsonObject) => (typeof row.start_time === "string" ? Date.parse(row.start_time) || 0 : 0);
+  const days = (await client.request<JsonValue>({ method: "GET", service: "event", path: publicEvent("/children")(input), context }));
+  const dayIds = (Array.isArray(days) ? days.map(asObject) : [])
+    .sort((a, b) => start(a) - start(b))
+    .map((row) => row.id)
+    .filter((id): id is string => typeof id === "string");
+  const sources = dayIds.length ? dayIds : [eventId];
+  const dayFilter = typeof input.day_event_id === "string" ? input.day_event_id : null;
+  const chosen = dayFilter ? sources.filter((id) => sameId(id, dayFilter)) : sources;
+  const query = queryOf(input, { area_id: "area_id" });
+  const items: JsonObject[] = [];
+  for (const source of chosen) {
+    const answer = await client.request<JsonValue>({
+      method: "GET", service: "event", path: `/public/events/${encodeURIComponent(source)}/program-items`, context,
+      ...(Object.keys(query).length ? { query } : {}),
+    });
+    items.push(...pageProgramOrder(answer));
+  }
+  return { quelle: "program", items };
+}
+add(anchor, "program", { method: "GET", service: "event", path: publicEvent("/program-items"), prepare: (input, client, context) => eventOfClub(input, client, context, false), run: pageProgram });
+anchorRead("live", "event", publicEvent("/live"));
+
+// The club's festival requests (event-anfrage v1 § 3.3, § 3.6, § 4.4). The path binds every call to
+// the selected club; the service checks the right per row and purpose and answers 404 for a row the
+// person may not read. Answers of writes carry no content of the request: they are kept for a
+// repeat under the idempotency key (domain-runtime), and the content belongs only on the page.
+const festivalRequests = "cai.event.39.festival_requests" as const;
+const requestsOf = (input: JsonObject) => `/clubs/${encodeURIComponent(string(input, "club_id"))}/event-anfragen`;
+const requestOf = (suffix = "") => (input: JsonObject) => `${requestsOf(input)}/${encodeURIComponent(string(input, "anfrage_id"))}${suffix}`;
+/** The service's "nicht_gefunden" and "ziel_ungueltig" (§ 3.3, § 4.4) as reviewed reasons. */
+const festivalRequestRefusal = (detail: string): string | undefined =>
+  detail === "nicht_gefunden" ? "festival_request_not_found" : detail === "ziel_ungueltig" ? "festival_request_target_invalid" : undefined;
+const ROW_FIELDS = ["id", "event_id", "fest_titel", "zweck", "status", "abgesendet_at", "letzte_antwort_at", "loeschen_faellig_at"] as const;
+function festivalRequestRow(value: JsonValue, withContent: boolean): JsonObject {
+  const row = asObject(value);
+  const keep = withContent ? [...ROW_FIELDS, ...FESTIVAL_REQUEST_CONTENT] : ROW_FIELDS;
+  return Object.fromEntries(keep.flatMap((name) => (row[name] === undefined ? [] : [[name, row[name]!]])));
+}
+simple(festivalRequests, "list", "GET", requestsOf, {
+  service: "club",
+  query: (input) => ({ status: string(input, "status"), ...queryOf(input, { event_id: "event_id", zweck: "zweck" }) }),
+  response: (value, input) => ({
+    inhalt: input.inhalt === true,
+    items: (Array.isArray(value) ? value : []).map((row) => festivalRequestRow(row, input.inhalt === true)),
+  }),
+});
+simple(festivalRequests, "status", "PATCH", requestOf(), {
+  service: "club",
+  body: (input) => ({ status: string(input, "status"), ...(typeof input.antwort_am === "string" ? { antwort_am: input.antwort_am } : {}) }),
+  refusal_reason: festivalRequestRefusal,
+  // § 3.6: a change that makes the row due answers {id, faellig: true} without content.
+  response: (value): JsonValue => {
+    const row = asObject(value);
+    if (row.faellig === true) return { id: row.id ?? null, faellig: true };
+    return {
+      id: row.id ?? null, zweck: row.zweck ?? null, status: row.status ?? null,
+      letzte_antwort_at: row.letzte_antwort_at ?? null, loeschen_faellig_at: row.loeschen_faellig_at ?? null, faellig: false,
+    };
+  },
+});
+simple(festivalRequests, "take_over", "POST", requestOf("/uebernehmen"), {
+  service: "club",
+  body: (input) => ({ club_department_id: string(input, "club_department_id") }),
+  refusal_reason: festivalRequestRefusal,
+  response: (value) => {
+    const row = asObject(value);
+    return { id: row.id ?? null, uebernommen_at: row.uebernommen_at ?? null, advertiser_id: row.advertiser_id ?? null };
+  },
+});
+simple(festivalRequests, "delete", "DELETE", requestOf(), {
+  service: "club",
+  query: (input) => ({ endgueltig: input.endgueltig === true ? "true" : "false" }),
+  refusal_reason: festivalRequestRefusal,
+  deleted_id: "anfrage_id",
+});
 anchorRead("sponsor_links", "event", publicEvent("/sponsor-links"), (i) => queryOf(i, { area_id: "area_id" }));
 anchorRead("festival_days", "event", publicEvent("/children"));
 anchorRead("festival", "event", publicEvent("/festival"));
@@ -2061,6 +2206,7 @@ export async function executeK8Operation(
     ? (input: JsonObject, apiClient: ComvenioApiClient, ctx: RequestContext) => eventOfClub(input, apiClient, ctx, spec.service === "event")
     : undefined);
   const input = prepare ? await prepare(record(inputValue), client, context) : record(inputValue);
+  if (spec.run) return spec.run(input, client, context);
   if (spec.csv) return downloadCsv(spec, input, context, client);
   let result: JsonValue;
   let etag: string | null = null;

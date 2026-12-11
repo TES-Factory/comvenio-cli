@@ -266,7 +266,8 @@ const tableData = z.object({
   assignment_label: z.string().max(300).nullable().optional(), registration_id: uuid.nullable().optional(), assigned_club_id: uuid.nullable().optional(), assigned_user_id: uuid.nullable().optional(), logo_file_id: uuid.nullable().optional(), assigned_guest_id: uuid.nullable().optional(),
 }).strict();
 const tableChanges = changesOf(tableData.omit({ event_id: true })).refine((value) => Object.keys(value).length > 0);
-const markerData = z.object({ event_id: uuid, plan_id: uuid.nullable().optional(), marker_type: z.string().min(1).max(100), label: z.string().max(300).nullable().optional(), logo_file_id: uuid.nullable().optional(), assigned_club_id: uuid.nullable().optional(), ...position, size: z.number().positive().max(10).default(1) }).strict();
+const markerData = z.object({ event_id: uuid, plan_id: uuid.nullable().optional(), marker_type: z.string().min(1).max(100), label: z.string().max(300).nullable().optional(), logo_file_id: uuid.nullable().optional(), assigned_club_id: uuid.nullable().optional(), ...position, size: z.number().positive().max(10).default(1), is_public: z.boolean().optional() }).strict();
+// is_public: contract event-lageplan-marker-sichtbarkeit v1 § 4 (false = internal marker, hidden for other clubs and guests).
 const markerChanges = changesOf(markerData.omit({ event_id: true })).refine((value) => Object.keys(value).length > 0);
 const guestData = z.object({ name: shortText, logo_file_id: uuid.nullable().optional() }).strict();
 
@@ -529,6 +530,8 @@ const previewEffectOut = z.object({
   tables: z.number().int().min(0).max(100_000).optional(),
   parties: z.number().int().min(0).max(1_000).optional(),
   public_groups: z.number().int().min(0).max(1_000).optional(),
+  // template_apply: which kinds of rows the template creates (its switches).
+  parts: z.array(z.enum(["days", "areas", "program", "checklist"])).max(4).optional(),
   // Festival catering stage B: bindings changed by set, the released allergen types, the
   // shopping list's scope, and the allergen states of a guest club's report.
   bound: z.number().int().min(0).max(1_000).optional(),
@@ -570,6 +573,10 @@ const confirmationPreviewOut = z.object({
     safe_summary: z.string().max(1_000).optional(),
     // The exact number of tables a table confirmation or release touches (catering v3 § 2.2).
     affected_count: z.number().int().min(0).optional(),
+    // The count is known only after the write (template_apply skips what exists); the impact
+    // line of the confirmation view then says what is created instead of a fixed count.
+    affected_known: z.literal(false).optional(),
+    impact_summary: z.string().max(300).optional(),
   }),
 });
 const withdrawOut = z.object({ withdrawn: z.literal(true), public_consent: z.literal(false).nullable(), table_public: z.literal(false).nullable() });
@@ -658,7 +665,7 @@ const templateApplyOut = z.object({
   skipped: z.array(z.object({
     what: z.enum(["day", "area", "program", "task", "checklist"]),
     name: z.string().max(300),
-    code: z.enum(["NOT_MULTI_DAY", "EXISTS", "NO_MATCHING_DAY", "TASK_SERVICE_UNAVAILABLE", "OTHER"]),
+    code: z.enum(["NOT_MULTI_DAY", "EXISTS", "NO_MATCHING_DAY", "OUTSIDE_FESTIVAL", "TASK_SERVICE_UNAVAILABLE", "OTHER"]),
   })).max(200),
 });
 // The profile as written by PUT festival-profile (event-service FestivalProfileWrite, extra=forbid).
@@ -1509,6 +1516,25 @@ const anchorMenuOut = z.object({
 });
 export const MOMENT_FIELDS = ["id", "body", "image_path", "published_at", "club_name"] as const;
 const anchorMomentOut = z.object({ id: uuid, body: optText(2_000), image_path: optText(500), published_at: when, club_name: optText(200) });
+// The live status (event-live-status v1 § 5, v1.1 §§ 1-3; event-service app/schemas/event_live.py).
+// The page forms its anchor fields from it (v1 § 6): status_text from an area's status with
+// offen_bis / oeffnet_um, laeuft from a program item's status "laeuft", heute from a day's status "heute".
+const liveWhen = when.nullable().optional();
+const anchorLiveOut = z.object({
+  jetzt: when, phase: z.string().max(40).nullable().optional(), gueltig_bis: when,
+  heute_day_event_id: optId, festkalendertag: z.string().max(10).nullable().optional(), gekuerzt: z.boolean(),
+  festtage: z.array(z.object({
+    day_event_id: uuid, status: z.enum(["heute", "kommt", "vorbei"]).nullable().optional(),
+    jetzt_titel: optText(500), jetzt_ort: optText(200), jetzt_weitere: z.number().int().min(0).optional(),
+  })).max(100),
+  areas: z.array(z.object({
+    area_id: uuid, status: z.enum(["offen", "zu", "heute_zu", "vorbei"]).nullable().optional(),
+    offen_bis: liveWhen, oeffnet_um: liveWhen, jetzt_titel: optText(500),
+    heute_fenster: z.array(z.object({ von: when, bis: when })).max(50).optional(),
+    heute_von: liveWhen, heute_bis: liveWhen, heute_weitere: z.number().int().min(0).optional(),
+  })).max(200),
+  program: z.array(z.object({ item_id: uuid, status: z.enum(["laeuft", "kommt", "vorbei"]).nullable().optional() })).max(500),
+});
 const tagged = <N extends string, T extends z.ZodType>(quelle: N, items: T, max: number) =>
   z.object({ quelle: z.literal(quelle), items: z.array(items).max(max) }).strict();
 const single = <N extends string, T extends z.ZodType>(quelle: N, item: T) => z.object({ quelle: z.literal(quelle), item }).strict();
@@ -1519,6 +1545,36 @@ const anchorOutput = z.discriminatedUnion("quelle", [
   single("news_article", anchorNewsOut.extend({ content: z.string().max(200_000) })),
   z.object({ quelle: z.literal("moments"), items: z.array(anchorMomentOut).max(24), unexpected_fields: z.array(z.string().max(100)).max(100) }).strict(),
   tagged("menus", anchorMenuOut, 200),
+  single("live", anchorLiveOut),
+]);
+
+// The club's festival requests (event-anfrage v1 § 3.3 "Zeile"). Without inhalt the row names the
+// request only: who wrote and what (firma, name, email, telefon, nachricht) stays in the service.
+export const FESTIVAL_REQUEST_CONTENT = ["firma", "name", "email", "telefon", "nachricht"] as const;
+const festivalRequestRow = z.object({
+  id: uuid, event_id: optId, fest_titel: optText(500), zweck: z.enum(["sponsor", "kontakt"]),
+  status: z.enum(["offen", "beantwortet"]),
+  firma: optText(160), name: optText(120), email: optText(254), telefon: optText(40), nachricht: optText(3_000),
+  abgesendet_at: optWhen, letzte_antwort_at: optWhen, loeschen_faellig_at: optWhen,
+}).strip();
+const festivalRequestStatusOut = z.union([
+  z.object({ id: uuid, faellig: z.literal(true) }).strict(),
+  z.object({
+    id: uuid, zweck: z.enum(["sponsor", "kontakt"]), status: z.enum(["offen", "beantwortet"]),
+    letzte_antwort_at: optWhen, loeschen_faellig_at: optWhen, faellig: z.literal(false),
+  }).strict(),
+]);
+/** A calendar day that exists (YYYY-MM-DD); its range is checked by the service (§ 3.6). */
+const calendarDay = date.refine((value) => {
+  const day = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === value;
+}, "Ein Kalendertag im Format JJJJ-MM-TT.");
+const festivalRequestOutput = z.union([
+  confirmationPreviewOut,
+  z.object({ inhalt: z.boolean(), items: z.array(festivalRequestRow).max(2_000) }).strict(),
+  festivalRequestStatusOut,
+  z.object({ id: uuid, uebernommen_at: optWhen, advertiser_id: uuid }).strict(),
+  z.object({ deleted: z.literal(true), id: uuid }).strict(),
 ]);
 
 /** Image types and size the content-service takes for a guest-feed image (event_feed.py, image_safety.py). */
@@ -1755,7 +1811,26 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     branch("moments", { event_id: uuid, limit: z.number().int().min(1).max(24).default(12), nur_bilder: z.boolean().default(false), day_event_id: uuid.optional() }),
     // The public cards of the event (catering v4 § 7, lageplan-3d v2 § 4.4) as the festival page reads them.
     branch("menus", { event_id: uuid }),
+    // event-live-status v1 § 5 "Kein Zeitparameter": the public route takes no moment, so no zeitpunkt.
+    branch("live", { event_id: uuid }),
   ]), anchorOutput),
+  // event-anfrage v1 § 3.3, § 3.6, § 4.4. inhalt: the content of the row only when asked for.
+  "cai.event.39.festival_requests": contract(union([
+    branch("list", {
+      event_id: uuid.optional(), zweck: z.enum(["sponsor", "kontakt"]).optional(),
+      status: z.enum(["offen", "beantwortet", "alle"]).default("offen"),
+      inhalt: z.boolean().default(false).describe("true zeigt Firma, Name, E-Mail, Telefon und Nachricht der Anfragen; ohne nur Fest, Zweck, Status und Fristen."),
+    }),
+    branch("status", {
+      anfrage_id: uuid, status: z.enum(["offen", "beantwortet"]),
+      antwort_am: calendarDay.optional().describe("Tag der Antwort (Europe/Berlin), Pflicht bei beantwortet; vom Eingangstag bis heute."),
+    }).superRefine((value, ctx) => {
+      if (value.status === "beantwortet" && value.antwort_am === undefined) ctx.addIssue({ code: "custom", path: ["antwort_am"], message: "Bei beantwortet den Tag der Antwort angeben (antwort_am)." });
+      if (value.status === "offen" && value.antwort_am !== undefined) ctx.addIssue({ code: "custom", path: ["antwort_am"], message: "antwort_am nur bei beantwortet." });
+    }),
+    branch("take_over", { anfrage_id: uuid, club_department_id: uuid.describe("Abteilung des Vereins, in der du Sponsoren verwalten darfst (manage_sponsors).") }, true),
+    branch("delete", { anfrage_id: uuid, endgueltig: z.boolean().default(false).describe("true löscht sofort endgültig; sonst ist die Anfrage sofort weg und wird spätestens nach 30 Tagen endgültig gelöscht.") }, true),
+  ]), festivalRequestOutput),
   "cai.event.28.menu_list_assign_unassign": contract(union([branch("list", { event_id: uuid }), branch("assign", { event_id: uuid, event_area_id: uuid, menu_id: uuid, notes: text.nullable().optional() }), branch("unassign", { event_menu_id: uuid }, true),
     // lageplan-3d v2 § 4.4: "heute aus" on this card; the whole list is replaced, [] clears it.
     branch("sold_out", { event_id: uuid, event_menu_id: uuid, sold_out_item_ids: z.array(uuid).max(1_000).refine((items) => unique(items, (item) => item), "Jeder Artikel nur einmal.") }, true)])),

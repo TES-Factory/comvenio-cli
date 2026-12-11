@@ -235,8 +235,9 @@ describe("Comvenio connector inventory contract", () => {
     // +2 Saalplanung, DEV only (contracts event-festival-catering v4, event-lageplan-3d v2: cai.plan.15.layout, cai.menu.12.allergen_review).
     // +1 password of a test persona, DEV only (contract dev-personas-kennwort v1 § 3, cai.persona.05.password).
     // +1 remove a club font family (contract homepage-geruest-modus v2.3 § 4.1, cai.club.40.font_remove).
-    expect(directActionIds).toHaveLength(478);
-    expect(new Set(directActionIds).size).toBe(478);
+    // +1 festival requests of the club, DEV only (contract event-anfrage v1 § 3.3, § 4.4, cai.event.39.festival_requests).
+    expect(directActionIds).toHaveLength(479);
+    expect(new Set(directActionIds).size).toBe(479);
     expect(additiveActionIds).toEqual([
       // Chronicle backfill (user-service, task ee9703ef): no legacy command; MasterAdmin only.
       "cai.chronicle.01.backfill",
@@ -300,6 +301,8 @@ describe("Comvenio connector inventory contract", () => {
       // Festival page anchors (contract homepage-datenanker v1.3, accepted 2026-12-09, DEV only): no legacy command.
       "cai.event.37.feed_image_upload",
       "cai.event.38.public_anchor_sources",
+      // Festival requests of the club (contract event-anfrage v1 § 3.3, accepted 2026-12-10, DEV only): no legacy command.
+      "cai.event.39.festival_requests",
       // Feedback to Comvenio: user-service /users/me/feedback, context cli/<agent> <version>.
       "cai.feedback.01.create",
       "cai.feedback.02.list",
@@ -485,8 +488,8 @@ describe("Comvenio connector inventory contract", () => {
     expect(Object.keys(definitions).sort()).toEqual([...directActionIds].sort());
     expect(Object.keys(schemas).sort()).toEqual([...directActionIds].sort());
     expect(summary).toMatchObject({
-      discovered_actions: 478,
-      published_domain_actions: 476,
+      discovered_actions: 479,
+      published_domain_actions: 477,
       blocked_action_ids: [
         "cai.club.01.info",
         "cai.role.15.effective",
@@ -914,16 +917,16 @@ function k8Dependencies(client: ComvenioApiClient): K8ExecutionDependencies {
 }
 
 describe("K8 event and plan adapter contract", () => {
-  test("TC-01/TC-02: exposes EventToolSet, PlanToolSet, preview policy and exactly 37/15 action contracts", () => {
-    expect(K8_EVENT_ACTION_IDS).toHaveLength(37);
+  test("TC-01/TC-02: exposes EventToolSet, PlanToolSet, preview policy and exactly 38/15 action contracts", () => {
+    expect(K8_EVENT_ACTION_IDS).toHaveLength(38); // +1 cai.event.39.festival_requests (event-anfrage v1, DEV only)
     expect(K8_PLAN_ACTION_IDS).toHaveLength(15); // +1 cai.plan.15.layout (catering v4, DEV only)
-    expect(K8_ACTION_IDS).toHaveLength(52);
-    expect(Object.keys(K8_ACTION_DEFINITIONS)).toHaveLength(52);
-    expect(Object.keys(K8_ACTION_SCHEMAS)).toHaveLength(52);
+    expect(K8_ACTION_IDS).toHaveLength(53);
+    expect(Object.keys(K8_ACTION_DEFINITIONS)).toHaveLength(53);
+    expect(Object.keys(K8_ACTION_SCHEMAS)).toHaveLength(53);
     expect(new EventConfirmationPolicy()).toBeInstanceOf(EventConfirmationPolicy);
 
     const sets = createK8ToolSets(k8Dependencies(k7Client(async () => null)));
-    expect(sets.event.listDefinitions()).toHaveLength(37);
+    expect(sets.event.listDefinitions()).toHaveLength(38);
     expect(sets.plan.listDefinitions()).toHaveLength(15);
     for (const definition of Object.values(K8_ACTION_DEFINITIONS)) {
       expect(Object.keys(definition.operations).length).toBeGreaterThan(0);
