@@ -1,13 +1,13 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import type { Server as NodeHttpServer } from "node:http";
 
-import { createMcpExpressApp } from "@modelcontextprotocol/sdk/server/express.js";
+import { hostHeaderValidation } from "@modelcontextprotocol/sdk/server/middleware/hostHeaderValidation.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import type {
-  Express,
-  NextFunction,
-  Request,
-  Response,
+import express, {
+  type Express,
+  type NextFunction,
+  type Request,
+  type Response,
 } from "express";
 import {
   createBearerChallenge,
@@ -34,11 +34,13 @@ import { mountMemberManagementWidgetAssets } from "../widgets/member-management/
 import { mountNewsWidgetAssets } from "../widgets/news/assets.ts";
 
 /**
- * Largest JSON body of one request, in bytes. createMcpExpressApp of the MCP SDK mounts
- * express.json() without a limit option, so body-parser's default "100kb" (102400 bytes) applies
- * to /mcp and /cli alike. Named here so the refusal can say it (docs/fehlerbilder.md).
+ * Largest JSON body of one request, in bytes, for /mcp and /cli alike (decision 2026-12-11: a
+ * page skeleton may fill HTML 64 KiB, CSS 32 KiB, header 16 KiB and motion CSS 8 KiB plus its
+ * slots). createMcpExpressApp of the MCP SDK mounts express.json() without a limit option,
+ * body-parser's default "100kb"; the server therefore mounts its own parser with this limit.
+ * Named here so the refusal can say it (docs/fehlerbilder.md).
  */
-export const CONNECTOR_REQUEST_LIMIT_BYTES = 100 * 1024;
+export const CONNECTOR_REQUEST_LIMIT_BYTES = 256 * 1024;
 
 /** Most JSON-RPC messages an anonymous request may batch. */
 const MAX_ANONYMOUS_BATCH = 10;
@@ -191,10 +193,11 @@ export class McpHttpServer {
       surface: "cli",
     });
     this.#probe = new HealthReadinessProbe(options.readiness_dependencies);
-    this.app = createMcpExpressApp({
-      host: "0.0.0.0",
-      allowedHosts: [...options.allowed_hosts],
-    });
+    // What createMcpExpressApp({ host: "0.0.0.0", allowedHosts }) mounts, in its order, with the
+    // connector's own body limit instead of body-parser's default.
+    this.app = express();
+    this.app.use(express.json({ limit: CONNECTOR_REQUEST_LIMIT_BYTES }));
+    this.app.use(hostHeaderValidation([...options.allowed_hosts]));
     this.app.use((request: Request, response: Response, next: NextFunction) => {
       if (request.path === HEALTH_ROUTE
         || request.path === DEPLOY_READY_ROUTE
