@@ -442,6 +442,30 @@ function retryAfterSeconds(response: Response): number | undefined {
   return Number.isFinite(seconds) && seconds >= 0 ? seconds : undefined;
 }
 
+// Errors this client raised for a 2xx answer that is no JSON. Only the client puts an error here,
+// so a service cannot claim it by its text (decision 2026-12-11).
+const UNREADABLE_SUCCESS = new WeakSet<Error>();
+
+function unreadableSuccess(requestId: string): Error {
+  const error = createConnectorError({
+    code: "UPSTREAM_UNAVAILABLE",
+    message: "Der Comvenio-Dienst hat eine ungültige Antwort geliefert.",
+    request_id: requestId,
+    retryable: false,
+  });
+  UNREADABLE_SUCCESS.add(error);
+  return error;
+}
+
+/**
+ * True for the error of a request the service answered with 2xx but without readable JSON: the
+ * request was carried out, only its answer cannot be read. For a write the connector reports
+ * SAVED_RESPONSE_UNREADABLE instead of an unknown outcome.
+ */
+export function isUnreadableSuccess(error: unknown): boolean {
+  return error instanceof Error && UNREADABLE_SUCCESS.has(error);
+}
+
 function isAbortError(error: unknown): boolean {
   return error instanceof Error && error.name === "AbortError";
 }
@@ -645,21 +669,11 @@ export function createComvenioApiClient(
             try {
               result = JSON.parse(text);
             } catch {
-              throw createConnectorError({
-                code: "UPSTREAM_UNAVAILABLE",
-                message: "Der Comvenio-Dienst hat eine ungültige Antwort geliefert.",
-                request_id: context.request_id,
-                retryable: false,
-              });
+              throw unreadableSuccess(context.request_id);
             }
           }
           if (!isJsonValue(result)) {
-            throw createConnectorError({
-              code: "UPSTREAM_UNAVAILABLE",
-              message: "Der Comvenio-Dienst hat eine ungültige Antwort geliefert.",
-              request_id: context.request_id,
-              retryable: false,
-            });
+            throw unreadableSuccess(context.request_id);
           }
           emit({
             request_id: context.request_id,
