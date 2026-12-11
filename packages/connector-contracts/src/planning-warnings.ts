@@ -1,4 +1,4 @@
-// Planning warnings of festival plans (contract fest-planungswarnungen v1 § 2, § 8): the services
+// Planning warnings of festival plans (contract fest-planungswarnungen v1 § 2, § 8, v1.2 § 1): the services
 // compute them and send a code; the CLI and the connector show only their own fixed text per code.
 // The CLI never computes a warning itself and never passes the service's text (§ 1.1, § 8.1).
 import type { JsonValue } from "./index.ts";
@@ -10,6 +10,10 @@ export const PLANNING_WARNING_TEXTS = Object.freeze({
   ausserhalb_oeffnungszeit: "Der Programmpunkt liegt außerhalb der Öffnungszeiten seines Bereichs.",
   doppelt_eingeteilt: "Diese Person ist zur selben Zeit schon in einer anderen Schicht eingeteilt.",
   pruefung_unvollstaendig: "Ob die Schicht im Zeitraum des Fests liegt, ließ sich gerade nicht prüfen.",
+  // v1.2 § 1: setup and teardown shifts (`task_phase` preparation / followup).
+  aufbau_nach_beginn: "Der Aufbau liegt nicht vor dem Beginn des Fests.",
+  abbau_vor_ende: "Der Abbau liegt nicht nach dem Ende des Fests.",
+  zu_weit_vom_fest: "Die Zeit liegt mehr als 14 Tage vom Fest entfernt.",
 } as const);
 
 export type PlanningWarningCode = keyof typeof PLANNING_WARNING_TEXTS;

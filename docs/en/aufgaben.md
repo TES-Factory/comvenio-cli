@@ -49,7 +49,12 @@ DEV only (fest-planungswarnungen v1). A shift is a task with `system_task_type: 
 - `ausserhalb_fest`: „Die Zeit liegt außerhalb des Fests.“ (context of an event, the shift lies outside its festival)
 - `doppelt_eingeteilt` with `member_id`: „Diese Person ist zur selben Zeit schon in einer anderen Schicht eingeteilt.“ (this person is already assigned to another shift at the same time). The other shift is not named; the member list gives the name for the `member_id`.
 - `pruefung_unvollstaendig`: „Ob die Schicht im Zeitraum des Fests liegt, ließ sich gerade nicht prüfen.“ (could not be checked just now). Read again later.
+- `aufbau_nach_beginn`: „Der Aufbau liegt nicht vor dem Beginn des Fests.“ (setup does not lie before the start of the festival; only with `task_phase: preparation`)
+- `abbau_vor_ende`: „Der Abbau liegt nicht nach dem Ende des Fests.“ (teardown does not lie after the end of the festival; only with `task_phase: followup`)
+- `zu_weit_vom_fest`: „Die Zeit liegt mehr als 14 Tage vom Fest entfernt.“ (more than 14 days away from the festival; only setup or teardown)
 - `unbekannt`: „Unbekannter Hinweis des Dienstes.“ A warning this CLI does not know yet; update the CLI.
+
+**Setup and teardown (`task_phase`).** On a shift (`system_task_type: assign_shift`), `task_phase: preparation` means setup ("Aufbau") and `followup` means teardown ("Abbau"); `execution` or no value is a shift during the festival. Setup must lie before the start of the festival (else `aufbau_nach_beginn`), teardown after its end (else `abbau_vor_ende`); both at most 14 days (336 hours) away from the festival (else `zu_weit_vom_fest`). Setup and teardown never get `ausserhalb_fest`; `doppelt_eingeteilt` still applies. The write is stored anyway.
 
 An empty list means: checked, nothing found. A missing field means: not checked (no shift, no planning right or an older state of Comvenio). The CLI computes no warning itself. A member who signs up for an overlapping shift themselves is still refused by Comvenio.
 
