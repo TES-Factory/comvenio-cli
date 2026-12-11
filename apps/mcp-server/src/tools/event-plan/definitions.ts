@@ -96,6 +96,10 @@ const AREA_CLUB_PREFLIGHT = [route("GET", "event", "/events/areas/{area_id}", "p
 const anchorSource = (name: string, path: string, service: K8BackendRoute["service"] = "event") =>
   op({ name, routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", service, path)] });
 
+/** The club's festival requests (event-anfrage v1 § 3.3): read and handle with either right. */
+const FESTIVAL_REQUESTS = "/clubs/{club_id}/event-anfragen";
+const FESTIVAL_REQUEST_POLICY = policy([], ["manage_sponsors", "manage_events"]);
+
 const planPreflight = [route("GET", "event", "/events/map-plans/{plan_id}/map", "preflight"), route("GET", "event", "/events/{event_id}", "preflight")];
 
 export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefinition>> = Object.freeze({
@@ -230,7 +234,9 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
     anchorSource("areas", "/public/events/{event_id}/areas"),
     anchorSource("area", "/public/events/{event_id}/areas/{area_id}"),
     anchorSource("area_hours", "/public/events/{event_id}/areas/{area_id}/hours"),
-    anchorSource("program", "/public/events/{event_id}/program-items"),
+    // As the page's programme anchor: on a festival with published days the programmes of the days
+    // (each read under the day's own id), else the event's own programme.
+    op({ name: "program", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", "/public/events/{event_id}/children"), route("GET", "event", "/public/events/{event_id}/program-items")] }),
     anchorSource("sponsor_links", "/public/events/{event_id}/sponsor-links"),
     anchorSource("festival_days", "/public/events/{event_id}/children"),
     anchorSource("festival", "/public/events/{event_id}/festival"),
@@ -239,6 +245,23 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
     anchorSource("moments", "/public/event-feed/{event_id}/anker", "message"),
     // The public cards (catering v4 § 7, lageplan-3d v2 § 4.4): age_group, deposit, sold_out, allergens_confirmed.
     anchorSource("menus", "/menu/events/{event_id}/public-menus", "supply"),
+    // event-live-status v1 § 5: the status the page reads, at the service clock (no moment from outside).
+    anchorSource("live", "/public/events/{event_id}/live"),
+  ] }),
+  // The club's festival requests (contract event-anfrage v1 § 3.3, § 3.6, § 4.4; v1.1 unchanged):
+  // the routes of the page "Festanfragen", bound to the selected club by the path. The service
+  // decides per row and purpose (sponsor: manage_sponsors or manage_events; contact: manage_events)
+  // and answers an unreadable, foreign or due row with 404, never 403. No event read first: the
+  // page works without the planner and after the event was deleted (§ 3.3). take_over removes the
+  // content of the request for good (§ 4.4 Nr. 4); delete makes it unreachable for the club at
+  // once (§ 4.1, § 4.2): both are confirmed, and their preview reads the list to name the request
+  // without its content. Correction (§ 3.6 berichtigung) is not offered. Released on DEV only:
+  // DEVELOPMENT_RELEASED_ACTION_IDS in development-only.ts.
+  "cai.event.39.festival_requests": action({ action_id: "cai.event.39.festival_requests", domain: "event", source_action: "festival-requests list|status|take-over|delete", operations: [
+    op({ name: "list", permissions: FESTIVAL_REQUEST_POLICY, routes: [route("GET", "club", FESTIVAL_REQUESTS)] }),
+    op({ name: "status", risk: "reversible_write", permissions: FESTIVAL_REQUEST_POLICY, routes: [route("PATCH", "club", `${FESTIVAL_REQUESTS}/{anfrage_id}`)] }),
+    op({ name: "take_over", risk: "critical_write", permissions: FESTIVAL_REQUEST_POLICY, routes: [route("GET", "club", FESTIVAL_REQUESTS, "preflight"), route("POST", "club", `${FESTIVAL_REQUESTS}/{anfrage_id}/uebernehmen`)] }),
+    op({ name: "delete", risk: "critical_write", permissions: FESTIVAL_REQUEST_POLICY, routes: [route("GET", "club", FESTIVAL_REQUESTS, "preflight"), route("DELETE", "club", `${FESTIVAL_REQUESTS}/{anfrage_id}`)] }),
   ] }),
   "cai.event.28.menu_list_assign_unassign": action({ action_id: "cai.event.28.menu_list_assign_unassign", domain: "event", source_action: "menu list|assign|unassign", operations: [read("list", "/menu/events/{event_id}/menus", "supply"), hostWrite("assign", "POST", "/menu/events/menus", "reversible_write", "supply"), write("unassign", "DELETE", "/menu/events/menus/{event_menu_id}", "critical_write", "supply"),
     // lageplan-3d v2 § 4.4: "heute aus" per event card; public on the festival page, so confirmed.

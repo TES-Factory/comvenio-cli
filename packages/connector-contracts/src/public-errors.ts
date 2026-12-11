@@ -181,6 +181,11 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
   festival_guest_club_not_in_club: { code: "NOT_FOUND", de: "Es wurde nichts geschrieben. Diese Einladung gehört nicht zum gewählten Verein.", en: "Nothing was written. This invitation does not belong to the selected club." },
   festival_guest_club_missing: { code: "NOT_FOUND", de: "Es wurde nichts geschrieben. Diesen Gastverein gibt es bei diesem Fest nicht.", en: "Nothing was written. This guest club is not part of this festival." },
   // Guest feed (cai.event.36): approve or reject named a post that is not in the event's moderation list.
+  // Festival requests (cai.event.39, event-anfrage v1 § 3.3, § 4.4): the service answers a row the
+  // person may not read, a foreign or a due row with 404, and a target department outside the club
+  // or without manage_sponsors with 409.
+  festival_request_not_found: { code: "NOT_FOUND", de: "Es wurde nichts geändert. Diese Festanfrage gibt es nicht mehr oder du darfst sie nicht bearbeiten.", en: "Nothing was changed. This festival request no longer exists or you may not handle it." },
+  festival_request_target_invalid: { code: "CONFLICT", de: "Es wurde nichts übernommen. In dieser Abteilung darfst du keine Sponsoren verwalten, oder die Anfrage wurde schon in eine andere Abteilung übernommen.", en: "Nothing was taken over. You may not manage sponsors in this department, or the request was already taken over into another department." },
   feed_post_not_in_event: { code: "NOT_FOUND", de: "Es wurde nichts geändert. Dieser Beitrag gehört nicht zu diesem Event.", en: "Nothing was changed. This post does not belong to this event." },
   // Guest feed edit (cai.event.36 edit): the message-service's 403, someone else's post or a hidden one.
   feed_post_not_editable: { code: "PERMISSION_DENIED", de: "Es wurde nichts geändert. Einen Beitrag bearbeiten kann nur, wer ihn geschrieben hat, und nur, solange er nicht ausgeblendet ist. Sonst den Beitrag ausblenden (reject) und neu schreiben (post).", en: "Nothing was changed. A post can be edited only by its author, and only while it is not hidden. Otherwise hide it (reject) and write it anew (post)." },
