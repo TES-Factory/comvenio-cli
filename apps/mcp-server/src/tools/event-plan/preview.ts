@@ -422,6 +422,42 @@ function scaffoldPreview(operation: string, input: JsonObject): { effects: JsonV
   };
 }
 
+const FESTIVAL_TEMPLATE = "cai.event.31.festival_kinds_profile_template_apply";
+const TEMPLATE_PARTS = [
+  ["create_days", "days", "Festtage"],
+  ["create_areas", "areas", "Bereiche"],
+  ["create_program", "program", "Programmpunkte"],
+  ["create_checklist", "checklist", "Aufgaben"],
+] as const;
+
+/** "A", "A und B", "A, B und C". */
+function germanList(words: readonly string[]): string {
+  return words.length <= 1 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} und ${words.at(-1)}`;
+}
+
+/**
+ * template_apply creates festival days, areas, program items and tasks (checklist), each only if
+ * its switch is on (default on) and the row does not exist yet. How many is known only after the
+ * service ran, so the preview names what it creates and leaves the count open (affected_known
+ * false), instead of the generic "creates 0, updates 1" (event-service #247, simulation
+ * fest-planer-worker 2026-12-11). With every switch off nothing is created: the exact count 0.
+ */
+function templateApplyPreview(input: JsonObject): { effects: JsonValue[]; safe_summary: string; impact_summary?: string; affected_known?: false; affected_count?: number } {
+  const on = TEMPLATE_PARTS.filter(([flag]) => input[flag] !== false);
+  const kind = typeof input.kind === "string" && input.kind !== "" ? ` (${input.kind})` : "";
+  const effects: JsonValue[] = [{ type: "template_apply", parts: on.map(([, part]) => part) }];
+  if (on.length === 0) {
+    return { effects, affected_count: 0, safe_summary: `Die Festvorlage${kind} wird angewendet und legt nichts an: alle Schalter (create_days, create_areas, create_program, create_checklist) sind aus.` };
+  }
+  const list = germanList(on.map(([, , word]) => word));
+  return {
+    effects,
+    affected_known: false,
+    impact_summary: `Legt ${list} an, soweit sie noch fehlen. Anzahl erst nach Ausführung bekannt.`,
+    safe_summary: `Die Festvorlage${kind} wird auf das Fest angewendet und legt ${list} an, soweit sie noch fehlen; Vorhandenes wird übersprungen. Wie viele es werden, steht erst nach der Ausführung fest: Die Antwort nennt die angelegten Kennungen und je übersprungenem Eintrag den Grund (etwa EXISTS oder OUTSIDE_FESTIVAL für einen Tag außerhalb des Fests).`,
+  };
+}
+
 const GUEST_CLUBS = "cai.event.29.guest_club_list_invite_resend_update_cancel_respond";
 /** The event-service's sentence for clubs that are neither friends nor in one community. */
 export const CLUBS_NOT_CONNECTED = "Vereine müssen in derselben Gemeinschaft oder befreundet sein";
@@ -453,7 +489,7 @@ export async function buildEventPreview(
   inputValue: JsonValue,
   context: RequestContext,
   client: ComvenioApiClient,
-): Promise<{ subject: string; summary: string; effects: JsonValue[]; safe_summary?: string; affected_count?: number }> {
+): Promise<{ subject: string; summary: string; effects: JsonValue[]; safe_summary?: string; affected_count?: number; affected_known?: false; impact_summary?: string }> {
   const input = record(inputValue);
   const mealReport = definition.action_id === "cai.event.32.meal_get_set_orders_summary_export_order" && operation.operation === "order";
   const report = mealReport ? await mealReportPreview(input, context, client) : null;
@@ -482,6 +518,16 @@ export async function buildEventPreview(
   if (report) effects.push(...report.effects);
   let safeSummary: string | undefined = report?.safe_summary;
   let affectedCount: number | undefined;
+  let affectedKnown: false | undefined;
+  let impactSummary: string | undefined;
+  if (definition.action_id === FESTIVAL_TEMPLATE && operation.operation === "template_apply") {
+    const template = templateApplyPreview(input);
+    effects.push(...template.effects);
+    safeSummary = template.safe_summary;
+    affectedCount = template.affected_count;
+    affectedKnown = template.affected_known;
+    impactSummary = template.impact_summary;
+  }
   const meals = definition.action_id === "cai.event.32.meal_get_set_orders_summary_export_order";
   if (meals && operation.operation === "set" && Array.isArray(input.meals)) {
     const bindings = await bindingChanges(input, context, client);
@@ -595,5 +641,8 @@ export async function buildEventPreview(
     ...(safeSummary ? { safe_summary: safeSummary } : {}),
     // The exact number of tables for the confirmation widget (domain-runtime affectedCount).
     ...(affectedCount !== undefined ? { affected_count: affectedCount } : {}),
+    // template_apply: the count is known only after the write; the impact line says what is created.
+    ...(affectedKnown === false ? { affected_known: false as const } : {}),
+    ...(impactSummary ? { impact_summary: impactSummary } : {}),
   };
 }

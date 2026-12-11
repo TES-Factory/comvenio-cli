@@ -79,6 +79,8 @@ export class EventConfirmationPolicy implements EventConfirmationPort {
         effects: request.effects,
         ...(request.safe_summary ? { safe_summary: request.safe_summary } : {}),
         ...(request.affected_count !== undefined ? { affected_count: request.affected_count } : {}),
+        ...(request.affected_known === false ? { affected_known: false } : {}),
+        ...(request.impact_summary ? { impact_summary: request.impact_summary } : {}),
         expires_at: new Date(
           this.#now().getTime() + this.#ttlMs,
         ).toISOString(),
