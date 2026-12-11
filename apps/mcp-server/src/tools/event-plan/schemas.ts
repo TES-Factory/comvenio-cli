@@ -1167,6 +1167,9 @@ const scaffoldSlot = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("event.karten_alle"), config: v5BlockConfig.nullable().optional() }).strict(),
   // event-seite-geruest v5.4 (writer stage 7): the platform video of v4 § 4.
   z.object({ kind: z.literal(VIDEO_KIND), config: videoConfig }).strict(),
+  // event-seite-geruest v5.6 § 1 (writer stage 8): the mark "powered by Comvenio", without configuration;
+  // the service stores {} (empty forms: config missing, null or {}).
+  z.object({ kind: z.literal("event.powered"), config: z.object({}).strict().nullable().optional() }).strict(),
 ] as unknown as [z.ZodObject<any>, z.ZodObject<any>, ...z.ZodObject<any>[]]);
 // The byte limit of all slots (64 KiB) is the service's to judge: it measures its own
 // serialization, which a client cannot repeat exactly (codex round finding 9); 413
@@ -1236,8 +1239,8 @@ const scaffoldContent = {
   fonts: z.object({ heading: eventFont.nullable().optional(), body: eventFont.nullable().optional() }).strict().nullable().optional().describe("Schriften nur dieser Seite; null nimmt die Vereinsschrift."),
   motion_css: maxBytes(8 * 1024, "Bewegungs-CSS").optional().describe("Dauerbewegung, nur mit eigenem Kopf und Bewegungsschalter; leer nimmt sie weg."),
   assets: scaffoldAssets.nullable().optional().describe("Bilder der Vereinsablage mit Namen (höchstens 16) für <img data-datei>, SVG <image data-datei> und var(--cv-bild-<name>); null nimmt sie weg."),
-  // event-seite-geruest v5.4 § 4.1: the forms the caller knows; the connector sends min(formen_stand, 7), without it 6.
-  formen_stand: z.number().int().min(0).max(7).optional().describe("Welche Gestaltungsformen du kennst: 7 nur, wenn du die Formen von Stufe 4 kennst (Slot video, data-nav-leiste, data-nav-leiste-breite, data-nav-scheibe). Ohne dieses Feld gilt 6; ein gespeichertes Gerüst mit diesen Formen lehnt Comvenio dann ab (scaffold_neuere_formen), damit nichts unbemerkt verloren geht. Nie den Wert rules_version aus show übernehmen."),
+  // event-seite-geruest v5.4 § 4.1, v5.6 § 1.3: the forms the caller knows; the connector sends min(formen_stand, 8), without it 6.
+  formen_stand: z.number().int().min(0).max(8).optional().describe("Welche Gestaltungsformen du kennst: 7, wenn du die Formen von Stufe 4 kennst (Slot video, data-nav-leiste, data-nav-leiste-breite, data-nav-scheibe); 8, wenn du zusätzlich den Slot event.powered kennst. Ohne dieses Feld gilt 6; ein gespeichertes Gerüst mit neueren Formen lehnt Comvenio dann ab (scaffold_neuere_formen), damit nichts unbemerkt verloren geht. Nie den Wert rules_version aus show übernehmen."),
 } as const;
 const scaffoldMode = z.enum(["studio", "scaffold"]);
 // event-seite-geruest v3 § 5: the skeleton of one phase; without it the general skeleton.
@@ -1292,7 +1295,7 @@ const scaffoldReadOut = z.object({
   current_phase: scaffoldPhase.nullable().optional(),
   phase_until: z.string().max(40).nullable().optional(),
   // v5.4 § 4.1: the formen_stand set and preview need for a stored form of writer stage 7.
-  formen_stand_noetig: z.number().int().min(0).max(7).optional(),
+  formen_stand_noetig: z.number().int().min(0).max(8).optional(),
   warnings: z.array(scaffoldWarningOut).max(SCAFFOLD_MAX_WARNINGS),
   warnings_total: z.number().int().min(0).optional(),
   // v4 § 5: the files a write references (only in the answer of set).
