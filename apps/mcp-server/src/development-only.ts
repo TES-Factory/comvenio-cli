@@ -21,9 +21,10 @@ export function actionToolName(actionId: string): string {
 // cai.event.36.feed_…: the event's guest feed (moments), DEV only for the Jagabluat festival page.
 // cai.event.37/38: image of a moment and the public anchor sources (homepage-datenanker v1.3), DEV only.
 // cai.plan.15.layout, cai.menu.12.allergen_review: Saalplanung (catering v4, lageplan-3d v2), DEV only.
+// cai.event.39.festival_requests: the club's festival requests (event-anfrage v1, v1.1: DEV only).
 export const DEVELOPMENT_RELEASED_ACTION_IDS: ReadonlySet<string> = new Set([
   "cai.event.35.page_scaffold", "cai.plan.14.model", "cai.event.36.feed_list_post_moderation_approve_reject",
-  "cai.event.37.feed_image_upload", "cai.event.38.public_anchor_sources",
+  "cai.event.37.feed_image_upload", "cai.event.38.public_anchor_sources", "cai.event.39.festival_requests",
   "cai.plan.15.layout", "cai.menu.12.allergen_review",
 ]);
 /**

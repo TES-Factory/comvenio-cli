@@ -198,7 +198,8 @@ describe("cai.event.09: image kind (v1.5 § 3.4) and category fun (§ 3.1)", () 
 
   test("program, festival days and sponsor links keep place_text, day_* and unpaid_support_confirmed", async () => {
     const program = await run(ANCHOR, { operation: "program", event_id: event }, {
-      [`GET /public/events/${event}/program-items`]: [{ id: item, event_id: event, area_id: null, title: "Festzug", sort_order: 0, place_text: "Eingang Giselaweg" }],
+      [`GET /public/events/${event}/children`]: [],
+      [`GET /public/events/${event}/program-items`]: [{ id: item, event_id: event, area_id: null, title: "Festzug", time_label: "10 Uhr", sort_order: 0, place_text: "Eingang Giselaweg" }],
     });
     expect(program.result.items[0].place_text).toBe("Eingang Giselaweg");
     const days = await run(ANCHOR, { operation: "festival_days", event_id: event }, {

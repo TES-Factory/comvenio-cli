@@ -219,6 +219,8 @@ describe("cai.event.38: public anchor sources", () => {
       ["moments", "message", "/public/event-feed/{event_id}/anker"],
       // Saalplanung (lageplan-3d v2 § 4.4): the public cards with age_group, deposit, sold_out.
       ["menus", "supply", "/menu/events/{event_id}/public-menus"],
+      // event-live-status v1 § 5: the live status the page reads (cli-luecken-fest B-20).
+      ["live", "event", "/public/events/{event_id}/live"],
     ];
     expect(Object.keys(ops).sort()).toEqual(expected.map(([name]) => name).sort());
     for (const [name, service, path] of expected) {
@@ -230,8 +232,12 @@ describe("cai.event.38: public anchor sources", () => {
     expect(availableIn(ANCHOR, "production")).toBe(false);
   });
   test("the filters of the page go into the query", async () => {
-    const program = await run(ANCHOR, { operation: "program", event_id: event, area_id: area, day_event_id: day }, { [`GET /public/events/${event}/program-items`]: [] });
-    expect(program.requests[0]).toMatchObject({ service: "event", query: { area_id: area, day_event_id: day } });
+    // The programme of a festival day is read under the day's id, as the page does (cli-luecken-fest B-16).
+    const program = await run(ANCHOR, { operation: "program", event_id: event, area_id: area, day_event_id: day }, {
+      [`GET /public/events/${event}/children`]: [{ id: day, title: "Freitag", start_time: "2027-06-18T18:00:00+02:00" }],
+      [`GET /public/events/${day}/program-items`]: [],
+    });
+    expect(program.requests[1]).toMatchObject({ service: "event", path: `/public/events/${day}/program-items`, query: { area_id: area } });
     const areas = await run(ANCHOR, { operation: "areas", event_id: event, kategorie: ["bar", "food"] }, { [`GET /public/events/${event}/areas`]: [] });
     expect(areas.requests[0].query).toEqual({ area_category: ["bar", "food"] });
     const partners = await run(ANCHOR, { operation: "sponsor_links", event_id: event, area_id: area }, { [`GET /public/events/${event}/sponsor-links`]: [] });
@@ -256,14 +262,14 @@ describe("cai.event.38: public anchor sources", () => {
     expect(leaking.result.items[0].author_name).toBeUndefined();
   });
   test("a program item leaves out the responsible member", async () => {
-    const item = { id: news, event_id: event, area_id: area, title: "Trio Voigas", sort_order: 1, responsible_member_id: sponsor, created_by: null };
-    const { result } = await run(ANCHOR, { operation: "program", event_id: event }, { [`GET /public/events/${event}/program-items`]: [item] });
-    expect(result.items[0]).toEqual({ id: news, event_id: event, area_id: area, title: "Trio Voigas", sort_order: 1 });
+    const item = { id: news, event_id: event, area_id: area, title: "Trio Voigas", time_label: "21 Uhr", sort_order: 1, responsible_member_id: sponsor, created_by: null };
+    const { result } = await run(ANCHOR, { operation: "program", event_id: event }, { [`GET /public/events/${event}/children`]: [], [`GET /public/events/${event}/program-items`]: [item] });
+    expect(result.items[0]).toEqual({ id: news, event_id: event, area_id: area, title: "Trio Voigas", time_label: "21 Uhr", sort_order: 1 });
   });
   test("an event-wide program item without area passes the answer check", async () => {
     // event-service PR #223: items at the hidden default area leave with area_id null.
     const item = { id: news, event_id: event, area_id: null, title: "Festzug", time_label: "9 Uhr", sort_order: 0 };
-    const { result } = await run(ANCHOR, { operation: "program", event_id: event }, { [`GET /public/events/${event}/program-items`]: [item] });
+    const { result } = await run(ANCHOR, { operation: "program", event_id: event }, { [`GET /public/events/${event}/children`]: [], [`GET /public/events/${event}/program-items`]: [item] });
     expect(result.items[0]).toEqual(item);
     expect(K8_ACTION_SCHEMAS[ANCHOR].output.safeParse(result).success).toBe(true);
   });
