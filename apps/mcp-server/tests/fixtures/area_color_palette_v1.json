@@ -1,0 +1,57 @@
+{
+  "fassung": 1,
+  "farben": [
+    {
+      "schluessel": "rot",
+      "hex": "#d0312d"
+    },
+    {
+      "schluessel": "orange",
+      "hex": "#c4600a"
+    },
+    {
+      "schluessel": "senf",
+      "hex": "#9a7b00"
+    },
+    {
+      "schluessel": "oliv",
+      "hex": "#6b8e23"
+    },
+    {
+      "schluessel": "gruen",
+      "hex": "#2e8b47"
+    },
+    {
+      "schluessel": "petrol",
+      "hex": "#00807a"
+    },
+    {
+      "schluessel": "tuerkis",
+      "hex": "#1288a8"
+    },
+    {
+      "schluessel": "blau",
+      "hex": "#2f6fb3"
+    },
+    {
+      "schluessel": "indigo",
+      "hex": "#5b5bd6"
+    },
+    {
+      "schluessel": "violett",
+      "hex": "#9b4fc0"
+    },
+    {
+      "schluessel": "magenta",
+      "hex": "#c2387a"
+    },
+    {
+      "schluessel": "braun",
+      "hex": "#9c6b3c"
+    },
+    {
+      "schluessel": "grau",
+      "hex": "#6b7280"
+    }
+  ]
+}

@@ -235,6 +235,12 @@ interface UpstreamBody {
 const LEADING_SNAKE_CODE = /^([a-z][a-z0-9_]{2,63})(?::|$)/u;
 const SERVICE_ERROR_CODE = /^[A-Z][A-Z0-9_]{2,63}$/u;
 const SNAKE_ERROR_CODE = /^[a-z][a-z0-9_]{2,63}$/u;
+/**
+ * `type` values of a 422 validation list that are a service's own code, not a pydantic word:
+ * event-service area colour outside the palette (area-color-palette v1 § 2 Nr. 2), with
+ * loc ["body", "color"] or ["body", "areas", <index>, "color"].
+ */
+const CODED_VALIDATION_TYPES: ReadonlySet<string> = new Set(["farbe_nicht_in_palette"]);
 /** Upper bound for an error body that is still parsed (1 MiB of text). */
 const MAX_ERROR_BODY_CHARS = 1_048_576;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
@@ -298,8 +304,13 @@ async function upstreamBody(response: Response): Promise<UpstreamBody> {
       line = SNAKE_ERROR_CODE.test(detail) ? `${detail}${detailExtras(body as Record<string, unknown>)}` : detail;
     }
     else if (Array.isArray(detail) && detail.length > 0) {
-      const first = detail[0] as { msg?: unknown; loc?: unknown };
+      const first = detail[0] as { msg?: unknown; loc?: unknown; type?: unknown };
       const where = Array.isArray(first.loc) ? first.loc.filter((part) => part !== "body").join(".") : "";
+      // A validation entry whose type is a reviewed code of the service names the code alone,
+      // never the message beside it (it may quote the refused value).
+      if (typeof first.type === "string" && CODED_VALIDATION_TYPES.has(first.type)) {
+        return { detail: first.type, required_scope: requiredScope, code: first.type };
+      }
       line = typeof first.msg === "string" ? (where ? `${where}: ${first.msg}` : first.msg) : null;
     } else if (detail !== null && typeof detail === "object") {
       // {"code": "TAB_VERSION_CONFLICT", "message": "…", "tabs": [{"tab_id": …}]}

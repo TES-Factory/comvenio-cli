@@ -468,7 +468,23 @@ simple(area, "update", "PATCH", by("/events/areas/", "area_id"), {
 });
 simple(area, "delete", "DELETE", by("/events/areas/", "area_id"), { deleted_id: "area_id" });
 simple(area, "bulk", "POST", fixed("/events/areas/bulk"), { body: (i) => ({ club_id: string(i, "club_id"), event_id: string(i, "event_id"), areas: i.areas! }) });
-simple(area, "copy", "POST", fixed("/events/areas/copy-to-events"), { body: (i) => ({ source_event_id: i.source_event_id!, target_event_ids: i.target_event_ids! }) });
+// area-color-palette v1 § 0, § 5: the service copies the named areas (source_area_ids); until
+// 2026-12-11 the action sent source_event_id, which the service does not know. Sent unchanged.
+simple(area, "copy", "POST", fixed("/events/areas/copy-to-events"), {
+  prepare: (input, client, context) => copyOfClub(input, client, context),
+  body: (i) => ({ source_area_ids: i.source_area_ids!, target_event_ids: i.target_event_ids! }),
+});
+/**
+ * copy names source areas and target events from outside: each source area's event and each target
+ * event must belong to the selected club before anything is written (the service checks only the
+ * person's rights, which may also cover another club).
+ */
+async function copyOfClub(input: JsonObject, client: ComvenioApiClient, context: RequestContext): Promise<JsonObject> {
+  const ids = (key: string) => (Array.isArray(input[key]) ? input[key] : []).filter((id): id is string => typeof id === "string");
+  for (const areaId of new Set(ids("source_area_ids").map((id) => id.toLowerCase()))) await areaOfClub({ ...input, area_id: areaId }, client, context);
+  for (const eventId of new Set(ids("target_event_ids").map((id) => id.toLowerCase()))) await eventOfClub({ ...input, event_id: eventId }, client, context);
+  return input;
+}
 /**
  * An area names no event: it is read first, and its event must belong to the selected club. The
  * service checks only the person's rights, which may also cover another club.
@@ -2194,6 +2210,30 @@ simple(festivalRequests, "delete", "DELETE", requestOf(), {
   refusal_reason: festivalRequestRefusal,
   deleted_id: "anfrage_id",
 });
+/**
+ * A repeat of a festival request's change with the same idempotency key (event-anfrage v1.2 § 4):
+ * before the stored result is given again, exactly this row is read under the person's current
+ * rights. The club-service has no single read of a row; its list answers only the rows the person
+ * may read now (right per row at the department of receipt), so a row missing from the list with
+ * all states is the service's 404. Then the repeat answers an error without id and status.
+ */
+async function festivalRequestStillReadable(input: JsonObject, client: ComvenioApiClient, context: RequestContext): Promise<void> {
+  const rows = await client.request<JsonValue>({ method: "GET", service: "club", path: requestsOf(input), context, query: { status: "alle" } });
+  const wanted = string(input, "anfrage_id").toLowerCase();
+  const found = Array.isArray(rows) && rows.some((row) => sameId(asObject(row).id, wanted));
+  if (!found) throw refusal(context, "NOT_FOUND", "festival_request_not_found", "Diese Festanfrage gibt es nicht mehr oder du darfst sie nicht bearbeiten.");
+}
+
+/**
+ * The check a repeat with the same idempotency key runs before its stored result is given again;
+ * undefined where the stored result may be answered as it is. status only: take_over and delete
+ * are confirmed, and their preview reads the list before any repeat (preview.ts).
+ */
+export function k8ReplayGuard(actionId: K8ActionId, operation: string, inputValue: JsonValue, context: RequestContext, client: ComvenioApiClient): (() => Promise<void>) | undefined {
+  if (actionId !== festivalRequests || operation !== "status") return undefined;
+  const input = record(inputValue);
+  return () => festivalRequestStillReadable(input, client, context);
+}
 anchorRead("sponsor_links", "event", publicEvent("/sponsor-links"), (i) => queryOf(i, { area_id: "area_id" }));
 anchorRead("festival_days", "event", publicEvent("/children"));
 anchorRead("festival", "event", publicEvent("/festival"));
@@ -2205,6 +2245,20 @@ anchorRead("moments", "message", (i) => `/public/event-feed/${encodeURIComponent
 export function hasK8OperationHandler(actionId: K8ActionId, operation: string): boolean {
   return specs.has(key(actionId, operation));
 }
+
+// The festival's overview (festival-overview v1 § 2, § 8): one read of the event-service, the
+// answer of § 2.2 unchanged (no redaction, no calculation; the output schema keeps § 2.2 and
+// refuses an incomplete answer). The event is read first and must belong to the selected club.
+// 409 keine_festwurzel / kein_fest (§ 2.1 Nr. 2) carry the CLI's own reasons.
+add("cai.event.40.festival_overview", "festival_overview", {
+  method: "GET", service: "event", path: by("/events/", "event_id", "/festival-overview"),
+  prepare: (input, client, context) => eventOfClub(input, client, context, false),
+  refusal_reason: (detail, code) => code !== "CONFLICT" ? undefined
+    : detail === "keine_festwurzel" ? "festival_overview_not_root"
+    : detail === "kein_fest" ? "festival_overview_not_festival"
+    : undefined,
+  response: (value) => value,
+});
 
 export async function executeK8Operation(
   actionId: K8ActionId,
