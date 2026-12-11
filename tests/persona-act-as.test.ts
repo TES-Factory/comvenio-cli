@@ -12,7 +12,7 @@ import { connectorClientFor } from "../src/commands/action.ts";
 import { deviceKeyStoreFor, DeviceKeyStore, personaDeviceKeyStore, type SecretBackend } from "../src/finance-key/keystore.ts";
 import { loadPersonaState, resetActAsTokenCache, type ActAsDeps } from "../src/persona/act-as.ts";
 import { isPersonaError } from "../src/persona/errors.ts";
-import { adminConnection, deletePersona, setPersonaPassword, type PersonaDeps } from "../src/persona/flows.ts";
+import { adminConnection, setPersonaPassword, type PersonaDeps } from "../src/persona/flows.ts";
 import { startWebLogin, type WebLoginDeps } from "../src/persona/weblogin.ts";
 import { memoryBackend, memoryIndex, PersonaKeyStore } from "../src/persona/keystore.ts";
 import { PERSONA_TARGETS } from "../src/persona/targets.ts";
@@ -234,7 +234,9 @@ describe("COMVENIO_AS_PERSONA", () => {
   });
 
   // codex round 1, no. 5: an explicit --persona must not differ from the selected persona.
-  test("password, web-login and delete refuse a --persona other than COMVENIO_AS_PERSONA before the key store", async () => {
+  // Since dev-personas-own-club v1.1 § 5.3 `delete` of another persona runs on the founder's own
+  // grant instead (tests/persona-founder.test.ts); password and web-login keep refusing.
+  test("password and web-login refuse a --persona other than COMVENIO_AS_PERSONA before the key store", async () => {
     let touched = 0;
     const untouchable = new PersonaKeyStore(() => { touched += 1; throw new Error("must not touch"); }, memoryIndex());
     const env = { COMVENIO_AS_PERSONA: PERSONA };
@@ -246,7 +248,6 @@ describe("COMVENIO_AS_PERSONA", () => {
     } as unknown as PersonaDeps;
     const results = [
       await setPersonaPassword({ persona: OTHER_PERSONA }, personaDeps).catch((caught: unknown) => caught),
-      await deletePersona({ persona: OTHER_PERSONA, yes: true }, personaDeps).catch((caught: unknown) => caught),
       await startWebLogin(
         { persona: OTHER_PERSONA, app: "unused", session: "s1", headed: false },
         { env, keystore: untouchable, sessions: { read: () => ({}) } } as unknown as WebLoginDeps,

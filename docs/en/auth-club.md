@@ -500,11 +500,35 @@ The command stops with a fixed code and sends nothing: without a key store entry
 production or another `COMVENIO_EXPECT_CONNECTOR` `PERSONA_TARGET_NOT_DEV`; next
 to `COMVENIO_CLIENT_ID` or `COMVENIO_CLIENT_SECRET` `PERSONA_ACT_AS_CONFLICT`;
 with the variable set but empty `PERSONA_ACT_AS_EMPTY` (no fall back to the
-admin's sign-in). `login`, `logout` and the admin steps (`create`, `found-club`,
-`delete`, `forget`) refuse with `PERSONA_ACT_AS_CONFLICT` while
-`COMVENIO_AS_PERSONA` is set, before they touch the stored sign-in. `password`,
-`web-login` and `delete` refuse a different `--persona` with
-`PERSONA_ACT_AS_MISMATCH` before they read the key store.
+admin's sign-in). `login`, `logout`, `found-club` and `forget` refuse with
+`PERSONA_ACT_AS_CONFLICT` while `COMVENIO_AS_PERSONA` is set, before they touch
+the stored sign-in. `password` and `web-login` refuse a different `--persona`
+with `PERSONA_ACT_AS_MISMATCH` before they read the key store. With the variable
+set, `create` and `delete` run as the founding persona (below).
+
+**Founding persona in its own test club.** A persona that founded its club with
+`persona found-club` is its founder there: its grant also carries `admin.write`
+and `role.write` (`whoami` shows them), and the test club is active at once. With
+`COMVENIO_AS_PERSONA=<founder>` it creates further personas as members of its
+club, deletes them again and assigns roles. This holds only on the development
+environment and only in the club it founded itself; the server checks both on
+every call. Created personas are ordinary members without founder rights; each
+sets its own password.
+
+```bash
+COMVENIO_AS_PERSONA=<founder> comvenio persona create --first-name Kassier --json
+comvenio persona password --persona <new_user_id> --json
+COMVENIO_AS_PERSONA=<founder> comvenio action call cai.role.09.assign --input '{"member_id":"<member-id>","role_id":"<role-id>","scope":"club"}' --json
+COMVENIO_AS_PERSONA=<founder> comvenio persona delete --persona <new_user_id> --yes --json
+```
+
+- Without `admin.write` on the persona's token (no founding persona, or founded
+  before this change) `create`/`delete` stop with `PERSONA_ACT_AS_NOT_FOUNDER`;
+  only the sign-in was sent, no action.
+- `delete` of the founding persona itself or with `--founded-club` refuses with
+  `PERSONA_ACT_AS_CONFLICT`. `found-club` stays with people.
+- In another club the server answers `PERMISSION_DENIED`
+  (`PERSONA_FOUNDER_ONLY`).
 
 ### Design the header of your own profile
 
