@@ -169,13 +169,16 @@ const areaImage = {
 };
 // Opening hours of an area (event-service EventAreaHoursSet, at most 21 windows): day follows from
 // opens_at (Europe/Berlin) and must match if sent; an end at exactly 00:00 counts to the day before.
+// End <= start is refused before any request by the hours_set handler with the service's own reason
+// hours_invalid: ende_vor_beginn (fest-planungswarnungen v1 § 8.5); a rule here would answer it as a
+// bare input error without that reason.
 export const AREA_HOURS_MAX = 21;
 const areaHoursWindow = z.object({
   day: date.optional(),
   opens_at: dateTime,
-  closes_at: dateTime,
+  closes_at: dateTime.describe("Ende des Zeitfensters, nach opens_at; sonst lehnt die Action vor dem Senden mit hours_invalid: ende_vor_beginn ab."),
   note: z.string().trim().max(120).nullable().optional(),
-}).strict().refine((value) => Date.parse(value.closes_at) > Date.parse(value.opens_at), "Das Ende liegt nicht nach dem Beginn.");
+}).strict();
 const areaChanges = changesOf(areaData).extend(areaImage).strict().refine((value) => Object.keys(value).length > 0);
 const noteData = z.object({ content: text, is_public: z.boolean().default(false) }).strict();
 const leadData = z.object({ member_id: uuid, role: z.string().max(160).nullable().optional() }).strict();
