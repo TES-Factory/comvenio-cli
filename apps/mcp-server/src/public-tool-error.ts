@@ -138,6 +138,8 @@ export const V5_REASONS: readonly string[] = ["bewegung_endzustand", "tischplan_
  * or below stage 4 (nav_leiste). Fixed words of the caller's own skeleton.
  */
 export const V54_REASONS: readonly string[] = ["stufe", "nav_leiste"];
+/** event-seite-geruest v5.6 § 1.1: the placeholder of event.powered is a link, button or form element. */
+export const V56_REASONS: readonly string[] = ["slot_platz"];
 /** club-service geruest_v2_bewegung.MOTION_GRUENDE after the reasons of v1 § 5. */
 export const MOTION_REASONS: readonly string[] = [
   "animation_name_unknown", "keyframes_property", "motion_count", "motion_flash", "motion_css_declaration",
@@ -212,7 +214,7 @@ const withPhases = (reasons: readonly string[]): string[] =>
 const SCAFFOLD_PHASE_REASONS: readonly string[] = withPhases([
   "html", "format", "slot_name", "slot_kind", "slot_config", "slot_style", "link_scheme", "image_source", "R1", "R2", "R3", "R5",
   "font", "svg_href", "svg_url", ...DATA_ANCHOR_REASONS, ...HEADER_REASONS, ...VOCABULARY_REASONS, ...FILE_STAGE_REASONS,
-  ...V5_REASONS, ...V54_REASONS,
+  ...V5_REASONS, ...V54_REASONS, ...V56_REASONS,
 ]);
 const CSS_PHASE_REASONS: readonly string[] = withPhases([
   "syntax", "at_rule", "pattern", "z_index", "size", "keyframes_name", "motion_duration", "motion_value", "motion_important", ...MOTION_REASONS,
@@ -285,6 +287,7 @@ const COLON_DETAIL_FORMS: ReadonlyMap<string, { texts: ReadonlySet<string>; tabs
       ...V5_REASONS,
       // event-seite-geruest v5.4 § 4, v5.4.1 § 3: stage 4 switched off, the bottom bar's markup.
       ...V54_REASONS,
+      ...V56_REASONS,
     ]),
     tabs: false,
   }],
