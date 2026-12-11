@@ -1417,6 +1417,8 @@ const publicPlanTableOut = z.object({
   id: uuid, number: z.number().int().nullable(), capacity: z.number().int(), shape: z.string().max(40), furniture_type: z.string().max(40),
   pos_x: z.number().nullable(), pos_y: z.number().nullable(), rotation: z.number(), length_m: z.number().nullable(), width_m: z.number().nullable(),
   assignment_type: z.string().max(40), label: z.string().max(300).nullable(), assigned_club_id: uuid.nullable(), logo_file_id: uuid.nullable(),
+  // The released name of a table ("named") and the credit of its logo; null on a reserved table.
+  assignment_label: z.string().max(300).nullable(), logo_credit: z.string().max(300).nullable(),
   is_reserved: z.boolean(),
 });
 const publicPlanOut = z.object({ plan_id: uuid, tent_area_id: uuid.nullable(), has_model: z.boolean(), tables: z.array(publicPlanTableOut).max(2_000) });
