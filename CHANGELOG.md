@@ -10,7 +10,7 @@ Die Einträge folgen
 ### Added
 
 - Festrollen frei einstellen (Vertrag festival-roles v1, nur DEV): neue Action
-  `cai.event.41.festival_role_types` (`get` mit `durchsicht`, `set`, `suggestions`, `templates_get`,
+  `cai.event.42.festival_role_types` (`get` mit `durchsicht`, `set`, `suggestions`, `templates_get`,
   `templates_set`) für die Arten eines Fests und die Vorlagen des Vereins. `set` und `templates_set` sind
   bestätigungspflichtig und schreiben mit `If-Match`; Umbenennen gilt sofort, ohne Zusatzfrage und ohne
   `confirm_consent_scope`. `cai.event.40.festival_roles` reicht `role_type_id` und `role_label` durch, `set`
@@ -22,6 +22,11 @@ Die Einträge folgen
   `festival_role_type_has_persons`, `festival_role_templates_other_club` und die Sätze der Festrollen-Arten
   (siehe `docs/fehlerbilder.md`).
 
+- `cai.event.41.festival_overview` (festival-overview v1 § 8, nur DEV): liest die Lage eines Fests
+  (Kennzahlen, „Diese Woche“, Fristen) unverändert, wie der event-service sie rechnet. `null` bleibt
+  `null`, `unvollstaendig` und `zustaende_bekannt` fehlen nie; eine Antwort ohne diese Felder oder
+  ein gescheitertes Lesen ist ein Fehler, nie ein leerer Stand. Festtag und Veranstaltung ohne
+  Festprofil antworten mit `festival_overview_not_root` bzw. `festival_overview_not_festival`.
 - Umgebung des 3D-Lageplans (`cai.plan.16.surroundings`: `show`, `set`, `remove`, nur DEV; Vertrag
   event-lageplan-3d v3): Orte, Wege, Legende, Umgebungsbild und Flächenbilder in Metern des Modells.
   `set` schreibt mit `If-None-Match: *` (`create: true`) oder `If-Match` (`expected_etag`), zeigt in der
@@ -46,6 +51,18 @@ Die Einträge folgen
   `cloth_color_invalid` (siehe `docs/fehlerbilder.md`).
 
 ### Changed
+
+- Kennfarbe eines Bereichs (area-color-palette v1, nur DEV): `cai.event.09` `add`, `update` und
+  `bulk` nehmen als `color` nur einen Wert der festen Palette (13 Farben, groß oder klein) oder
+  `null`; die Ablehnung nennt die erlaubten Werte, ebenso `farbe_nicht_in_palette` des Diensts.
+  `update` ohne `color` sendet kein Farbfeld. Die Palette ist eine Kopie der Fixture des
+  event-service mit Prüfsumme. Eine unlesbare Antwort auf `update` nennt die Kennung des Bereichs.
+- `cai.event.09` `copy` nimmt und sendet `source_area_ids` statt `source_event_id` (das Feld, das
+  der Dienst verlangt); Quellbereiche und Ziel-Festtage müssen zum gewählten Verein gehören.
+- `cai.event.39.festival_requests` (event-anfrage v1.2, nur DEV): Lesen und Bearbeiten verlangen
+  `manage_events`, die Übernahme zusätzlich `manage_sponsors` in der Zielabteilung. Eine
+  Wiederholung von `status` mit demselben Idempotenzschlüssel liest die Anfrage vorher mit den
+  heutigen Rechten nach; ohne Recht kommt ein Fehler statt des gespeicherten Ergebnisses.
 
 - Neuer öffentlicher Fehlercode `SAVED_RESPONSE_UNREADABLE` („Gespeichert, die Antwort des Dienstes
   war aber nicht lesbar.“): Hat Comvenio eine schreibende Action gespeichert (Antwort 2xx), passt

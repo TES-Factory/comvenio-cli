@@ -137,6 +137,14 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "table_occupation_changed",
   "table_two_parties",
   "table_number_taken",
+  // area-color-palette v1 § 2 Nr. 2: 422 of an area write whose colour is outside the palette; the
+  // client keeps only the code (never the message that may quote the value). Fixed word, after
+  // manage_events at the area's event; the sentence lists the palette, nothing of another club.
+  "farbe_nicht_in_palette",
+  // festival-overview v1 § 2.1: 409 keine_festwurzel / kein_fest, renamed by the overview handler,
+  // only after the right check on the festival root and the CLI's club check of the event.
+  "festival_overview_not_root",
+  "festival_overview_not_festival",
 ]);
 
 // Data anchors, R7 and R8 (homepage-datenanker v1 §A.5): the class names the rule, never a value.

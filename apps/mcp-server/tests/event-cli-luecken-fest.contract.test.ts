@@ -84,7 +84,11 @@ describe("B-19 cai.event.39.festival_requests: the club's side of event-anfrage 
     expect(Object.keys(ops).sort()).toEqual(["delete", "list", "status", "take_over"]);
     const routes = (name: string) => ops[name]!.backend_routes.map((r) => `${r.method} ${r.service} ${r.normalized_path_template} ${r.purpose}`);
     expect(routes("list")).toEqual(["GET club /clubs/{club_id}/event-anfragen read"]);
-    expect(routes("status")).toEqual(["PATCH club /clubs/{club_id}/event-anfragen/{anfrage_id} mutation"]);
+    // event-anfrage v1.2 § 4: a repeat of status reads the list first (the right at this row).
+    expect(routes("status")).toEqual([
+      "GET club /clubs/{club_id}/event-anfragen preflight",
+      "PATCH club /clubs/{club_id}/event-anfragen/{anfrage_id} mutation",
+    ]);
     expect(routes("take_over")).toEqual([
       "GET club /clubs/{club_id}/event-anfragen preflight",
       "POST club /clubs/{club_id}/event-anfragen/{anfrage_id}/uebernehmen mutation",
@@ -99,9 +103,10 @@ describe("B-19 cai.event.39.festival_requests: the club's side of event-anfrage 
     expect(ops.take_over!.risk_class).toBe("critical_write");
     expect(ops.delete!.risk_class).toBe("critical_write");
     for (const op of Object.values(ops)) {
-      // § 3.3: manage_sponsors or manage_events; the service decides per row and purpose.
-      expect(op.permission_policy.any_of.sort()).toEqual(["manage_events", "manage_sponsors"]);
-      expect(op.permission_policy.all_of).toEqual([]);
+      // v1.2 § 1.1, § 4: manage_events reads and handles, take_over needs manage_sponsors as well;
+      // the service decides per row (event-anfrage-v12-cli.contract.test.ts).
+      expect(op.permission_policy.all_of).toContain("manage_events");
+      expect(op.permission_policy.any_of).toEqual([]);
       expect(op.external_effect === "none" || op.external_effect === "comvenio_private").toBe(true);
     }
     expect(availableIn(REQUESTS, "development")).toBe(true);
