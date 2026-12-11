@@ -13,7 +13,8 @@ Saved, but the service's answer could not be read.
 ## Typical causes
 
 - Comvenio accepted and saved the writing action, but its answer had another form than expected,
-  for example a field without a value that the action knows as required.
+  for example a field without a value that the action knows as required, or it was no JSON at
+  all (then the message names no id).
 - The change is definitely saved. Where the id of the entry can be determined for certain, the
   message names it (`ID: …`), and `--json` carries it in the field `saved_id`.
 - A call with the same `--idempotency-key` is not blocked: it gets the same message and writes

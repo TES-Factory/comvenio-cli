@@ -547,6 +547,33 @@
       }
     },
     {
+      "id": "fehler/field-not-saved",
+      "kategorie": "fehler",
+      "title": {
+        "de": "FIELD_NOT_SAVED — Feld nicht übernommen.",
+        "en": "FIELD_NOT_SAVED — Field not taken over."
+      },
+      "stichwoerter": {
+        "de": [
+          "zurücklesen",
+          "feld",
+          "nicht übernommen",
+          "wiederholen"
+        ],
+        "en": [
+          "read back",
+          "field",
+          "not taken over",
+          "repeat"
+        ]
+      },
+      "domaenen": [],
+      "pfad": {
+        "de": "docs/fehler/field-not-saved.md",
+        "en": "docs/en/fehler/field-not-saved.md"
+      }
+    },
+    {
       "id": "fehler/not-found",
       "kategorie": "fehler",
       "title": {
