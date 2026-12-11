@@ -108,4 +108,14 @@ describe("public error catalog (01-fehlermodell)", () => {
       }
     }
   });
+
+  test("FIELD_NOT_SAVED names only field names (homepage-datenanker v1.5.3)", () => {
+    expect(renderPublicError({ code: "FIELD_NOT_SAVED", lang: "de", fields: ["public_stand_date"] }).message)
+      .toBe("Feld nicht übernommen: public_stand_date.");
+    expect(renderPublicError({ code: "FIELD_NOT_SAVED", lang: "en", fields: ["is_public", "place_text"] }).message)
+      .toBe("Field not taken over: is_public, place_text.");
+    expect(renderPublicError({ code: "FIELD_NOT_SAVED", lang: "de", fields: ["Max Mustermann"] }).message).toBe("Feld nicht übernommen.");
+    // Fields belong to this code only.
+    expect(renderPublicError({ code: "CONFLICT", lang: "de", fields: ["is_public"] }).message).not.toContain("is_public");
+  });
 });

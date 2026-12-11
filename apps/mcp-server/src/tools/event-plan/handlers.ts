@@ -1,6 +1,7 @@
 import type { ComvenioApiClient, ComvenioHttpMethod } from "@comvenio/comvenio-client";
 import { createConnectorError, HOURS_INVALID_REASONS, isConnectorError, planningWarnings, withPlanningWarnings, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
 
+import { fieldNotSavedError } from "../../field-not-saved.ts";
 import { publicExternalSyncConfig, publicExternalSyncResult } from "../../run-reports.ts";
 import { privateCalendarEvent, privateCalendarEvents, redactEventPlanValue } from "./privacy.ts";
 import { rangeQuery, type LocalDateRange } from "./calendar.ts";
@@ -149,7 +150,10 @@ const V15_FIELDS: Readonly<Record<string, ReadBackKind>> = {
   image_kind: "value", place_text: "text", public_stand_date: "value",
 };
 function kept(kind: ReadBackKind, sent: JsonValue, stored: JsonValue | undefined): boolean {
-  const now = stored === undefined ? null : stored;
+  // A read that does not carry the field confirms nothing, also not a deleted value: an answer
+  // without the key (an older service, a reader without the field) is no null (v1.5.3, codex 5).
+  if (stored === undefined) return false;
+  const now = stored;
   if (sent === null) return now === null;
   if (kind === "text") return typeof sent === "string" && (sent.trim() === "" ? now === null : now === sent.trim());
   if (kind === "color" || kind === "id") return typeof sent === "string" && typeof now === "string" && now.toLowerCase() === sent.toLowerCase();
@@ -174,7 +178,7 @@ async function readBack(changes: JsonObject, context: RequestContext, read: () =
   }
   const missing = stored === null ? Object.keys(changes).filter((name) => V15_FIELDS[name] !== undefined) : notKept(changes, stored);
   if (missing.length > 0) {
-    throw refusal(context, "CONFLICT", "field_not_saved", `Nicht als gespeichert bestätigt: ${missing.join(", ")}.`);
+    throw fieldNotSavedError(context, missing);
   }
 }
 
@@ -1735,7 +1739,7 @@ function markerVisibilityKept(field: "marker" | "changes") {
     const wanted = asObject(input[field]!).is_public;
     const stored = raw !== null && typeof raw === "object" && !Array.isArray(raw) ? (raw as JsonObject).is_public : undefined;
     if (stored !== wanted) {
-      throw refusal(context, "CONFLICT", "field_not_saved", "Nicht als gespeichert bestätigt: is_public.");
+      throw fieldNotSavedError(context, ["is_public"]);
     }
     return answer;
   };

@@ -3,6 +3,7 @@ import {
   HOURS_INVALID_REASONS,
   isConnectorError,
   publicErrorCode,
+  publicFieldNames,
   publicReasonSentence,
   renderPublicError,
   type RequestContext,
@@ -1146,6 +1147,35 @@ export function savedResponseUnreadable(context: RequestContext, savedId: string
       help: rendered.help,
       request_id: context.request_id,
       ...(id ? { saved_id: id } : {}),
+    },
+    _meta: { request_id: context.request_id },
+    isError: true,
+  };
+}
+
+/**
+ * homepage-datenanker v1.5.3 (decision 2026-12-11): the service answered the write with 2xx, but
+ * reading back did not show these sent fields. The change counts as not saved; the key is not
+ * held, so the same call may be sent again. Only field names are shown.
+ */
+export function fieldNotSavedResult(context: RequestContext, fields: readonly string[], createdId: string | null = null): CallToolResult {
+  const names = publicFieldNames(fields);
+  // After a create (POST) the entry exists: its id, so the field is set by a change, not a second create.
+  const created = createdId !== null && SAVED_ID.test(createdId) ? createdId : null;
+  const rendered = renderPublicError({ code: "FIELD_NOT_SAVED", lang: "de", request_id: context.request_id, fields: names });
+  const assistantHint = `Hilfe: comvenio_hilfe mit operation "fehler" und code "${rendered.code}".`;
+  return {
+    content: [{ type: "text" as const, text: `${formatPublicError(rendered)}${created ? `\nAngelegt, Kennung: ${created}` : ""}\n${assistantHint}` }],
+    structuredContent: {
+      error: "field_not_saved",
+      code: rendered.code,
+      message: rendered.message,
+      cause: rendered.cause,
+      next_command: rendered.next_command,
+      help: rendered.help,
+      request_id: context.request_id,
+      ...(names.length > 0 ? { fields: names } : {}),
+      ...(created ? { saved_id: created } : {}),
     },
     _meta: { request_id: context.request_id },
     isError: true,

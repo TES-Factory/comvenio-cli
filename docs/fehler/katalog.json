@@ -239,6 +239,18 @@
     "next_command": "comvenio action call <action-id> --input '<json>'",
     "help": "fehler/saved-response-unreadable"
   },
+  "FIELD_NOT_SAVED": {
+    "de": {
+      "message": "Feld nicht übernommen.",
+      "cause": "Comvenio hat die Anfrage angenommen, das Zurücklesen hat das genannte Feld aber nicht bestätigt; es gilt als nicht gespeichert. Mit der lesenden Action nachsehen. Eine Änderung darf erneut gesendet werden; wurde etwas angelegt (die Meldung nennt dann die Kennung), nicht erneut anlegen, sondern den angelegten Eintrag ändern. Fehlt das Feld weiter, kennt Comvenio es hier noch nicht."
+    },
+    "en": {
+      "message": "Field not taken over.",
+      "cause": "Comvenio accepted the request, but reading back did not confirm the named field; it counts as not saved. Check with the reading action. A change may be sent again; if something was created (the message then names its id), do not create it again but change the created entry. If the field is still missing, Comvenio does not know it here yet."
+    },
+    "next_command": "comvenio action call <action-id> --input '<json>'",
+    "help": "fehler/field-not-saved"
+  },
   "UPSTREAM_UNAVAILABLE": {
     "de": {
       "message": "Comvenio ist gerade nicht erreichbar.",
