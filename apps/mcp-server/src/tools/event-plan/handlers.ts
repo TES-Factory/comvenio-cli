@@ -1647,8 +1647,54 @@ simple(table, "update", "PATCH", by("/events/tables/", "table_id"), { body: nest
 simple(table, "delete", "DELETE", by("/events/tables/", "table_id"), { deleted_id: "table_id" });
 
 const marker = "cai.plan.08.marker_create_update_delete" as const;
-simple(marker, "create", "POST", fixed("/events/map-markers"), { body: nested("marker") });
-simple(marker, "update", "PATCH", by("/events/map-markers/", "marker_id"), { body: nested("changes") });
+/**
+ * Contract event-lageplan-marker-sichtbarkeit v1 § 4.2: an older event-service ignores `is_public`
+ * silently and would keep an "internal" marker public. Before a write that names it, the CLI reads
+ * whether the service knows it (create: `marker_visibility` of the planner aggregate; update: the
+ * marker itself, 405 on an older service) and refuses without writing otherwise.
+ */
+function markerVisibilityUnsupported(context: RequestContext) {
+  return refusal(context, "VALIDATION_FAILED", "marker_visibility_unsupported", "Der Dienst kennt die Sichtbarkeit von Markern noch nicht; es wurde nichts geschrieben.");
+}
+const sentVisibility = (input: JsonObject, field: "marker" | "changes"): boolean => {
+  const value = input[field];
+  return value !== null && typeof value === "object" && !Array.isArray(value) && "is_public" in value;
+};
+async function markerVisibilityKnown(input: JsonObject, client: ComvenioApiClient, context: RequestContext): Promise<JsonObject> {
+  if (sentVisibility(input, "marker")) {
+    const data = asObject(input.marker!);
+    const path = typeof data.plan_id === "string"
+      ? `/events/map-plans/${encodeURIComponent(data.plan_id)}/map`
+      : `/events/${encodeURIComponent(string(data, "event_id"))}/map`;
+    const aggregate = asObject(await client.request<JsonValue>({ method: "GET", service: "event", path, context }));
+    if (aggregate.marker_visibility !== true) throw markerVisibilityUnsupported(context);
+  } else if (sentVisibility(input, "changes")) {
+    let current: JsonObject;
+    try {
+      current = asObject(await client.request<JsonValue>({ method: "GET", service: "event", path: `/events/map-markers/${encodeURIComponent(string(input, "marker_id"))}`, context }));
+    } catch (error) {
+      // 405 (route unknown on an older service) arrives as VALIDATION_FAILED: nothing ran.
+      if (isConnectorError(error) && error.code === "VALIDATION_FAILED") throw markerVisibilityUnsupported(context);
+      throw error;
+    }
+    if (typeof current.is_public !== "boolean") throw markerVisibilityUnsupported(context);
+  }
+  return input;
+}
+/** § 4.3: after the write the answer must carry the wanted value; otherwise the write step counts as partial. */
+function markerVisibilityKept(field: "marker" | "changes") {
+  return async (answer: JsonValue, input: JsonObject, _client: ComvenioApiClient, context: RequestContext, raw: JsonValue): Promise<JsonValue> => {
+    if (!sentVisibility(input, field)) return answer;
+    const wanted = asObject(input[field]!).is_public;
+    const stored = raw !== null && typeof raw === "object" && !Array.isArray(raw) ? (raw as JsonObject).is_public : undefined;
+    if (stored !== wanted) {
+      throw refusal(context, "CONFLICT", "field_not_saved", "Nicht als gespeichert bestätigt: is_public.");
+    }
+    return answer;
+  };
+}
+simple(marker, "create", "POST", fixed("/events/map-markers"), { prepare: markerVisibilityKnown, body: nested("marker"), after: markerVisibilityKept("marker") });
+simple(marker, "update", "PATCH", by("/events/map-markers/", "marker_id"), { prepare: markerVisibilityKnown, body: nested("changes"), after: markerVisibilityKept("changes") });
 simple(marker, "delete", "DELETE", by("/events/map-markers/", "marker_id"), { deleted_id: "marker_id" });
 
 const guest = "cai.plan.09.guest_list_add_update_delete" as const;

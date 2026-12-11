@@ -332,6 +332,9 @@ comvenio action call cai.plan.10.detail --input '{"zone_id":"<zone-id>","detail_
 comvenio action call cai.plan.11.export --input '{"event_id":"<event-id>","format":"pdf","hide_zone_ids":[],"hide_marker_ids":[],"hide_tables":false,"hide_labels":false}'   # critical
 ```
 
+**Internal markers** (contract `event-lageplan-marker-sichtbarkeit` v1, DEV only; rule of 2026-12-11: internal zones and markers do not appear at all for other clubs and guests, neither name nor coordinates): `"is_public":false` in `marker` (`create`) or `changes` (`update`) makes a marker internal, for example a cash desk: `--input '{"operation":"update","marker_id":"<marker-id>","changes":{"is_public":false}}'`. Accounts of other clubs (also the assigned guest club) and guests do not see it at all; in the own club planners and current members see it. Only `true` or `false`; left out keeps the value, new markers are public. Before writing, the CLI checks that the service knows the field (`create`: plan aggregate with `marker_visibility`, `update`: the marker itself); otherwise `marker_visibility_unsupported` and nothing is written. The plan export (`cai.plan.11.export`) always shows the public form; internal markers are missing there.
+
+
 ### 3D site plan
 
 A main plan with an image (not a detail plan, background and coordinates `image`) can show a 3D model as well: the public event page loads it only after the visitor taps, and the image stays the plan for everyone else. The action is released on DEV only for now and needs `manage_events` for the event, also to read.
