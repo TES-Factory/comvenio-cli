@@ -46,7 +46,14 @@ export type CliPublicError = PublicError & {
    * home directory and URLs; never set for unexpected errors.
    */
   detail?: string;
+  /**
+   * SAVED_RESPONSE_UNREADABLE: the id of the saved object, where the connector found it
+   * certainly (a UUID). Shown as its own line and in --json.
+   */
+  saved_id?: string;
 };
+
+const SAVED_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 
 /** Removes what the customer should not see in a detail line: home path, URLs, service names. */
 export function cleanDetail(text: string, home: string = homedir()): string {
@@ -86,6 +93,7 @@ export function toPublicError(
   let requiredScopes: string[] = [];
   let detail: string | undefined;
   let retryAfter: number | null = null;
+  let savedId: string | undefined;
 
   if (error instanceof PublicCliError) {
     code = error.code;
@@ -104,6 +112,10 @@ export function toPublicError(
       // Current connector answer: `code` is already the public code.
       code = data.code;
       if (typeof data.detail === "string") detail = data.detail;
+      // Saved, the answer unreadable (decision 2026-12-11): the id only as a UUID, never free text.
+      if (code === "SAVED_RESPONSE_UNREADABLE" && typeof data.saved_id === "string" && SAVED_ID.test(data.saved_id)) {
+        savedId = data.saved_id;
+      }
     } else {
       // Older tool answers carry only `error`; JSON-RPC errors only the internal `code`.
       const internal = typeof data?.error === "string"
@@ -154,6 +166,9 @@ export function toPublicError(
         ? `This machine grant lacks ${missing || "the required scope"}. Create a new grant with it in club settings › Automation.`
         : `Diesem Maschinen-Grant fehlt ${missing || "der nötige Scope"}. Lege in den Vereinseinstellungen › Automation einen neuen Grant damit an.`,
     };
+  }
+  if (savedId !== undefined) {
+    return { ...rendered, saved_id: savedId, detail: `${options.lang === "en" ? "ID" : "Kennung"}: ${savedId}` };
   }
   const cleaned = detail ? cleanDetail(detail) : "";
   // A machine grant cannot run `comvenio login`: the way out is the grant in the club

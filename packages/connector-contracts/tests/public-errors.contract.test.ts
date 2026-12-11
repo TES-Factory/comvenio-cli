@@ -94,4 +94,18 @@ describe("public error catalog (01-fehlermodell)", () => {
     const rendered = renderPublicError({ code: "OUTCOME_UNKNOWN", lang: "de" });
     expect(rendered.cause).toContain("Stand prüfen statt wiederholen");
   });
+
+  test("a saved write with an unreadable answer has its own public code (decision 2026-12-11)", () => {
+    const de = renderPublicError({ code: "SAVED_RESPONSE_UNREADABLE", lang: "de" });
+    const en = renderPublicError({ code: "SAVED_RESPONSE_UNREADABLE", lang: "en" });
+    expect(de.message).toBe("Gespeichert, die Antwort des Dienstes war aber nicht lesbar.");
+    expect(en.message).toBe("Saved, but the service's answer could not be read.");
+    expect(de.help).toBe("fehler/saved-response-unreadable");
+    // No internal code maps to it: only the write coordinator's saved phase names it.
+    for (const code of CONNECTOR_ERROR_CODES) {
+      for (const effect of ["read", "write"] as const) {
+        expect(publicErrorCode({ code, retryable: false, effect })).not.toBe("SAVED_RESPONSE_UNREADABLE");
+      }
+    }
+  });
 });
