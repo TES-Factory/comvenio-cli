@@ -227,6 +227,18 @@
     "next_command": "comvenio action call <action-id> --input '<json>'",
     "help": "fehler/outcome-unknown"
   },
+  "SAVED_RESPONSE_UNREADABLE": {
+    "de": {
+      "message": "Gespeichert, die Antwort des Dienstes war aber nicht lesbar.",
+      "cause": "Comvenio hat die schreibende Aktion angenommen und gespeichert; nur die Form der Antwort passte nicht zu der erwarteten. Nicht wiederholen; den gespeicherten Stand bei Bedarf mit der passenden lesenden Action ansehen."
+    },
+    "en": {
+      "message": "Saved, but the service's answer could not be read.",
+      "cause": "Comvenio accepted and saved the writing action; only the form of its answer did not match the expected one. Do not repeat it; if needed, view the saved state with the matching reading action."
+    },
+    "next_command": "comvenio action call <action-id> --input '<json>'",
+    "help": "fehler/saved-response-unreadable"
+  },
   "UPSTREAM_UNAVAILABLE": {
     "de": {
       "message": "Comvenio ist gerade nicht erreichbar.",

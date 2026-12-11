@@ -7,6 +7,17 @@ Die Einträge folgen
 
 ## [Unreleased]
 
+### Changed
+
+- Neuer öffentlicher Fehlercode `SAVED_RESPONSE_UNREADABLE` („Gespeichert, die Antwort des Dienstes
+  war aber nicht lesbar.“): Hat Comvenio eine schreibende Action gespeichert (Antwort 2xx), passt
+  die Antwort aber nicht zur erwarteten Form, meldet der Connector diesen Code statt
+  `OUTCOME_UNKNOWN`, für alle Bereiche an einer Stelle. Die Meldung nennt die Kennung des
+  gespeicherten Eintrags (`saved_id`), wenn sie sicher feststeht. Derselbe Idempotenzschlüssel ist
+  danach nicht gesperrt: ein erneuter Aufruf bekommt dieselbe Meldung und schreibt nichts doppelt.
+  `OUTCOME_UNKNOWN` bleibt für Zeitüberschreitung, Verbindungsabbruch und Serverfehler nach dem
+  Senden.
+
 ### Added
 
 - Interne Marker im Geländeplan (Vertrag event-lageplan-marker-sichtbarkeit v1, nur DEV):
