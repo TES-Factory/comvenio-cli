@@ -269,6 +269,25 @@ describe("cai.plan.14.model on a detail plan (lageplan-3d v2 § 1, § 2.3, § 6)
     expect(JSON.stringify(parsed)).not.toContain("leak");
     expect(routesOf(MODEL, "public_map").at(-1)).toBe("GET /public/map-plans/{plan_id}/map read");
   });
+
+  test("public_map passes the released name (named) in assignment_label with logo_credit; a reserved table stays nameless", async () => {
+    // event-service _to_public_table: a released table (view.mode == "named") carries the name in
+    // assignment_label with is_reserved=false; label is always null in public.
+    const publicPlan = {
+      plan: planAggregate.plan, zones: [], legacy_areas: [], markers: [], tent_area_id: area,
+      tables: [
+        { id: table1, event_id: day, label: null, number: 1, capacity: 10, shape: "rect", furniture_type: "beer_set", rotation: 0, pos_x: 100, pos_y: 200, assignment_type: "free", assignment_label: "Ehrengäste", logo_file_id: file, logo_credit: "Foto: Vereinsarchiv", is_reserved: false, is_mine: true, registration_id: "leak-reg", assigned_user_id: "leak-user", assigned_guest_id: "leak-guest" },
+        { id: table2, event_id: day, label: null, number: 2, capacity: 10, shape: "rect", furniture_type: "beer_set", rotation: 0, pos_x: 300, pos_y: 200, assignment_type: "free", is_reserved: true, is_mine: false },
+      ],
+    };
+    const { parsed } = await run(MODEL, { operation: "public_map", plan_id: plan }, { ...ownPlan, [`GET /public/map-plans/${plan}/map`]: publicPlan });
+    expect(parsed.tables[0]).toMatchObject({ id: table1, label: null, assignment_label: "Ehrengäste", logo_file_id: file, logo_credit: "Foto: Vereinsarchiv", is_reserved: false });
+    expect(parsed.tables[1]).toMatchObject({ id: table2, label: null, assignment_label: null, logo_file_id: null, logo_credit: null, is_reserved: true });
+    for (const row of parsed.tables) {
+      for (const key of ["registration_id", "assigned_user_id", "assigned_guest_id", "is_mine"]) expect(row).not.toHaveProperty(key);
+    }
+    expect(JSON.stringify(parsed)).not.toContain("leak");
+  });
 });
 
 // ── layout: lock, unlock, pin, keep_clear ─────────────────────────────────────
