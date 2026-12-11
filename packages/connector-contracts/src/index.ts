@@ -82,6 +82,18 @@ export const MACHINE_GRANT_BLOCKED_SCOPES = [
   "member.read.details",
 ] as const satisfies readonly OAuthScope[];
 
+/**
+ * The only blocked scopes a machine grant may carry, and only as the founder grant of a DEV test
+ * club (contract dev-personas-own-club v1.1 § 2): the auth-service checks the grant on every token
+ * and marks the introspection with `persona_founder_club_id`; the gateway accepts them only with
+ * that mark and only in the development environment.
+ */
+export const FOUNDER_PERSONA_SCOPES = ["admin.write", "role.write"] as const satisfies readonly OAuthScope[];
+
+export function isFounderPersonaScope(scope: string): scope is OAuthScope {
+  return (FOUNDER_PERSONA_SCOPES as readonly string[]).includes(scope);
+}
+
 export function isMachineGrantScope(scope: string): scope is OAuthScope {
   return (OAUTH_SCOPE_VALUES as readonly string[]).includes(scope)
     && !(MACHINE_GRANT_BLOCKED_SCOPES as readonly string[]).includes(scope);

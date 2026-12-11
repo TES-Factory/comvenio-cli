@@ -14,7 +14,7 @@ import {
 import { personaDeviceKeyStore, type DeviceKeyStore } from "../finance-key/keystore.ts";
 import { CliConnectorClient, ConnectorClientError } from "../mcp/client.ts";
 import { fetchMachineAccessToken } from "../oauth/client.ts";
-import { assertActAsAllows, assertNotActingAs } from "./act-as-env.ts";
+import { actAsSelection, assertActAsAllows, assertNotActingAs } from "./act-as-env.ts";
 import { isPersonaError, PersonaError } from "./errors.ts";
 import { PersonaKeyStore, type PendingCreate, type PersonaRecord } from "./keystore.ts";
 import { grantSecretHash, newGrantSecret, newPassword, passwordHash } from "./secrets.ts";
@@ -31,6 +31,11 @@ export type PersonaDeps = {
   env: Record<string, string | undefined>;
   keystore: PersonaKeyStore;
   admin: () => Promise<AdminConnection>;
+  /**
+   * The founding persona's own grant (COMVENIO_AS_PERSONA, own-club v1.1 § 5.3) for create and
+   * delete in its test club. Absent: the default from act-as.ts.
+   */
+  founder?: (persona: string) => Promise<AdminConnection>;
   persona: (record: PersonaRecord) => Promise<PersonaConnection>;
   random: (size: number) => Buffer;
   now: () => number;
@@ -112,7 +117,8 @@ export async function personaConnection(
     accessToken = (await fetchMachineAccessToken(
       runtime,
       { clientId: record.client_id, clientSecret: record.client_secret },
-      { rejectRedirects: true },
+      // Fixed DEV targets only: a founder grant may carry admin.write/role.write (own-club v1.1 § 5.2).
+      { rejectRedirects: true, allowFounderScopes: true },
     )).accessToken;
   } catch (error) {
     throw new PersonaError(grantRefused(error) ? "PERSONA_GRANT_REJECTED" : "PERSONA_GRANT_UNREACHABLE");
@@ -137,6 +143,7 @@ export function defaultPersonaDeps(env: Record<string, string | undefined> = pro
     env,
     keystore: new PersonaKeyStore(),
     admin: () => adminConnection(env),
+    founder: async (persona) => (await import("./act-as.ts")).founderConnection(persona),
     persona: (record) => personaConnection(record, env),
     random: randomBytes,
     now: Date.now,
@@ -201,8 +208,17 @@ type CreateRequest =
  * lost answer leaves the secret pending; the same command within 24 hours sends the same
  * idempotency key and gets the stored answer of the first call.
  */
+async function founder(persona: string, deps: PersonaDeps): Promise<AdminConnection> {
+  if (deps.founder) return deps.founder(persona);
+  return (await import("./act-as.ts")).founderConnection(persona);
+}
+
 async function createWith(request: CreateRequest, deps: PersonaDeps): Promise<CreatedPersona> {
-  const admin = await deps.admin();
+  // own-club v1.1 § 5.3: under COMVENIO_AS_PERSONA only `create` runs, on the founder's own grant;
+  // found-club stays with people (the server refuses a persona founder as well).
+  const actingAs = actAsSelection(deps.env);
+  if (actingAs !== null && request.kind !== "create") throw new PersonaError("PERSONA_ACT_AS_CONFLICT");
+  const admin = actingAs !== null ? await founder(actingAs, deps) : await deps.admin();
   const fingerprint = createHash("sha256").update(JSON.stringify([
     request.kind, admin.clubId, request.first_name, request.last_name ?? null,
     request.kind === "found-club" ? request.club_name : null, request.kind === "found-club" ? request.club_slug ?? null : null,
@@ -328,12 +344,19 @@ export async function deletePersona(
   input: { persona: string; founded_club?: string; yes: boolean },
   deps: PersonaDeps,
 ): Promise<{ deleted: true; id: string; keychain_removed: boolean }> {
-  assertActAsAllows(input.persona, deps.env);
+  // own-club v1.1 § 5.3: under COMVENIO_AS_PERSONA the founder deletes another persona of its test
+  // club on its own grant; itself and founded clubs stay refused, before anything is read or sent.
+  const actingAs = actAsSelection(deps.env);
+  if (actingAs !== null && (actingAs === input.persona.trim() || input.founded_club !== undefined)) {
+    throw new PersonaError("PERSONA_ACT_AS_CONFLICT");
+  }
   if (!UUID.test(input.persona)) throw new PersonaError("PERSONA_NOT_IN_KEYCHAIN");
   if (!input.yes) throw new PersonaError("PERSONA_CONFIRMATION_REQUIRED");
-  const admin = await deps.admin();
+  const admin = actingAs !== null ? await founder(actingAs, deps) : await deps.admin();
   const stored = await deps.keystore.load(input.persona);
-  const founded = input.founded_club ?? (stored && stored.club_id !== admin.clubId ? stored.club_id : undefined);
+  const founded = actingAs !== null
+    ? undefined
+    : input.founded_club ?? (stored && stored.club_id !== admin.clubId ? stored.club_id : undefined);
   const body: Json = { user_id: input.persona };
   if (founded) body.founded_club_id = founded;
   const result = record(await callAndConfirm(admin.client, "cai.persona.03.delete", body, randomUUID()));

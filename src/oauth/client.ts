@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 
 import {
   OAUTH_SCOPE_VALUES,
+  isFounderPersonaScope,
   isMachineGrantScope,
   type OAuthScope,
 } from "@comvenio/connector-contracts";
@@ -360,7 +361,7 @@ export type MachineAccessToken = {
 export const MACHINE_CLIENT_ID_PREFIX = "cvg_client_";
 export const MACHINE_CLIENT_SECRET_PREFIX = "cvgs_";
 
-function machineTokenResponse(payload: Record<string, unknown>): {
+function machineTokenResponse(payload: Record<string, unknown>, allowFounderScopes = false): {
   access_token: string;
   expires_in: number;
   scopes: OAuthScope[];
@@ -383,10 +384,12 @@ function machineTokenResponse(payload: Record<string, unknown>): {
   if (
     scopes.length === 0
     || new Set(scopes).size !== scopes.length
-    || !scopes.every((scope) => isMachineGrantScope(scope))
+    || !scopes.every((scope) => isMachineGrantScope(scope) || (allowFounderScopes && isFounderPersonaScope(scope)))
   ) {
     // A blocked scope (D-GTA-07) on a machine token is a server fault; the
-    // CLI does not use such a token.
+    // CLI does not use such a token. Only the persona path on the fixed DEV
+    // targets takes admin.write/role.write of a founder grant
+    // (dev-personas-own-club v1.1 § 5.2); the server decides who has them.
     throw new Error("Die OAuth-Tokenantwort enthält unzulässige Scopes.");
   }
   return {
@@ -406,7 +409,7 @@ function machineTokenResponse(payload: Record<string, unknown>): {
 export async function fetchMachineAccessToken(
   runtime: OAuthRuntime,
   credentials: MachineGrantCredentials,
-  options: { rejectRedirects?: boolean } = {},
+  options: { rejectRedirects?: boolean; allowFounderScopes?: boolean } = {},
 ): Promise<MachineAccessToken> {
   const token = machineTokenResponse(await formPost(
     `${runtime.issuer}/oauth/token`,
@@ -419,7 +422,7 @@ export async function fetchMachineAccessToken(
     {},
     // A 307/308 would resend the form with the secret to the next address (persona commands).
     options.rejectRedirects ? "error" : "follow",
-  ));
+  ), options.allowFounderScopes === true);
   return {
     accessToken: token.access_token,
     accessExpiresAt: Date.now() + token.expires_in * 1_000,
