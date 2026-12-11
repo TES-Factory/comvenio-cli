@@ -363,6 +363,8 @@ describe("through the connector: saved is success or SAVED_RESPONSE_UNREADABLE, 
     }
   }
   const posts = (suffix: string) => sent.filter((r) => r.method === "POST" && r.path.endsWith(suffix)).length;
+  // Headers of every request of the CLI's client to the gateway (request id, club binding).
+  const CLI_HEADERS = new Set(["x-request-id", "x-expected-club-id"]);
   const allowedHeaders = new Set(["authorization", "content-type", "x-requested-with", "accept", "origin", "x-internal-api-key", "x-client-version", "if-match", "if-none-match", "x-guest-upload-ticket", "x-guest-club-token", "x-scaffold-preview-token"]);
 
   test("confirm with the contract's answer is a success; one POST", async () => {
@@ -439,7 +441,11 @@ describe("through the connector: saved is success or SAVED_RESPONSE_UNREADABLE, 
       const post = sent.filter((r) => r.method === "POST");
       expect(post).toHaveLength(1);
       expect(new URLSearchParams(post[0]!.search).get("zustaende")).toBe("1");
-      for (const [name] of post[0]!.headers) expect(allowedHeaders.has(name.toLowerCase())).toBe(true);
+      // The mark travels as query parameter, never as a header of its own (SC-A7, § 3.1): the
+      // request carries only the headers every CLI request carries.
+      const names = [...post[0]!.headers.keys()].map((name) => name.toLowerCase());
+      expect(names.filter((name) => !allowedHeaders.has(name) && !CLI_HEADERS.has(name))).toEqual([]);
+      expect(names.some((name) => /zustaend|shift|confirmation/u.test(name))).toBe(false);
     } finally {
       await store.close();
     }

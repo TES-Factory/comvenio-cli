@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { isIanaTimeZone } from "./calendar.ts";
 import { SCAFFOLD_LIMITS, slotPrecheck } from "./scaffold-count.ts";
-import type { K8ActionId, K8ActionSchemaContract } from "./types.ts";
+import type { K8ActionId, K8ActionSchemaContract, K8ResultCheck } from "./types.ts";
 
 const uuid = z.string().uuid();
 const nonEmpty = z.string().trim().min(1).max(500);
@@ -35,7 +35,7 @@ const branch = <N extends string, T extends z.ZodRawShape>(operation: N, shape: 
   critical ? confirmable({ operation: z.literal(operation), ...shape }) : plain({ operation: z.literal(operation), ...shape });
 const union = (items: [z.ZodObject<any>, z.ZodObject<any>, ...z.ZodObject<any>[]]) => z.discriminatedUnion("operation", items);
 const output = z.json();
-const contract = (input: z.ZodType, result: z.ZodType = output): K8ActionSchemaContract => ({ input, output: result });
+const contract = (input: z.ZodType, result: z.ZodType = output, results?: Readonly<Record<string, K8ResultCheck>>): K8ActionSchemaContract => ({ input, output: result, ...(results ? { results } : {}) });
 
 const localRange = z.object({
   from: date,
@@ -1790,6 +1790,18 @@ const calendarDay = date.refine((value) => {
   const day = new Date(`${value}T00:00:00Z`);
   return !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === value;
 }, "Ein Kalendertag im Format JJJJ-MM-TT.");
+/**
+ * menu-sold-out-staff v1 § 3.1, MSO-A9: the switch route answers exactly the card, the item, the new
+ * value and the card's version. Another form (the whole card, no version, another item or value) is
+ * no success; for the saved switch the runtime reports SAVED_RESPONSE_UNREADABLE with the card's id.
+ */
+const soldOutAnswer = z.object({ event_menu_id: uuid, menu_item_id: uuid, sold_out: z.boolean(), version: z.number().int().min(0) }).strict();
+const soldOutSwitched: K8ResultCheck = (result, input) => {
+  const parsed = soldOutAnswer.safeParse(result);
+  const sent = input !== null && typeof input === "object" && !Array.isArray(input) ? input : {};
+  return parsed.success && parsed.data.event_menu_id.toLowerCase() === String(sent.event_menu_id).toLowerCase()
+    && parsed.data.menu_item_id.toLowerCase() === String(sent.menu_item_id).toLowerCase() && parsed.data.sold_out === sent.sold_out;
+};
 const festivalRequestOutput = z.union([
   confirmationPreviewOut,
   z.object({ inhalt: z.boolean(), items: z.array(festivalRequestRow).max(2_000) }).strict(),
@@ -2099,8 +2111,9 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
   // festival-overview v1 § 2.2, § 8: the festival root's event id; the answer unchanged.
   "cai.event.41.festival_overview": contract(plain({ event_id: uuid.describe("Kennung der Festwurzel (des Fests, nicht eines Festtags).") }), festivalOverviewOutput),
   "cai.event.28.menu_list_assign_unassign": contract(union([branch("list", { event_id: uuid }), branch("assign", { event_id: uuid, event_area_id: uuid, menu_id: uuid, notes: text.nullable().optional() }), branch("unassign", { event_menu_id: uuid }, true),
-    // lageplan-3d v2 § 4.4: "heute aus" on this card; the whole list is replaced, [] clears it.
-    branch("sold_out", { event_id: uuid, event_menu_id: uuid, sold_out_item_ids: z.array(uuid).max(1_000).refine((items) => unique(items, (item) => item), "Jeder Artikel nur einmal.") }, true)])),
+    // menu-sold-out-staff v1 § 5: one item of this card on or off over the switch route (§ 3.1),
+    // never the whole list (the list route needs If-Match, § 3.3).
+    branch("sold_out", { event_id: uuid, event_menu_id: uuid, menu_item_id: uuid, sold_out: z.boolean() }, true)]), output, { sold_out: soldOutSwitched }),
 
   "cai.plan.01.list": contract(plain({ event_id: uuid })),
   "cai.plan.02.show": contract(plain({ plan_id: uuid })),

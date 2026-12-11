@@ -288,9 +288,10 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
     op({ name: "set", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("PUT", "event", "/events/{event_id}/festival-roles")] }),
   ] }),
   "cai.event.28.menu_list_assign_unassign": action({ action_id: "cai.event.28.menu_list_assign_unassign", domain: "event", source_action: "menu list|assign|unassign", operations: [read("list", "/menu/events/{event_id}/menus", "supply"), hostWrite("assign", "POST", "/menu/events/menus", "reversible_write", "supply"), write("unassign", "DELETE", "/menu/events/menus/{event_menu_id}", "critical_write", "supply"),
-    // lageplan-3d v2 § 4.4: "heute aus" per event card; public on the festival page, so confirmed.
-    // The card must belong to the named event of the selected club (handlers.ts eventMenuOfEvent).
-    op({ name: "sold_out", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "supply", "/menu/events/{event_id}/menus", "preflight"), route("PUT", "supply", "/menu/events/menus/{event_menu_id}")] })] }),
+    // lageplan-3d v2 § 4.4, menu-sold-out-staff v1 § 3.1, § 5: "heute aus" per item of an event
+    // card over the switch route; public on the festival page, so confirmed. The card must belong to
+    // the named event of the selected club (handlers.ts eventMenuOfEvent).
+    op({ name: "sold_out", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "supply", "/menu/events/{event_id}/menus", "preflight"), route("PUT", "supply", "/menu/events/menus/{event_menu_id}/sold-out/{menu_item_id}")] })] }),
   // Contracts event-festival-guest-clubs v1 § 7/§ 10.13, event-festival-public-sections v1 and
   // event-festival-checklist v1 § 5 (accepted by Tom 2026-12-06). Invitations send a mail to
   // external clubs, so invite and resend need a confirmation; cancel is final.

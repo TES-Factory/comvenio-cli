@@ -9,6 +9,19 @@ Die Einträge folgen
 
 ### Added
 
+- Schichten mit Zusage, Freigabe und Anfrage (shift-confirmation v1 § 10, nur DEV): `cai.task.05/06/07`
+  nehmen `self_takeover` (Freigabe zur Übernahme) und geben `self_takeover` und `besetzung` unverändert
+  aus. `cai.task.08.assign` sendet den Abfrageparameter `zustaende=1` (kein eigener Kopf) und nennt
+  `state` und `bestaetigt_durch`; ohne Freigabe ist ein Selbsteintrag eine Anfrage. `cai.task.12`
+  bekommt `confirm` (Anfrage bestätigen), `reject` (Anfrage ablehnen, mit Bestätigung, Antwort
+  `{rejected: true, id}`) und `respond` (Einladung zu- oder absagen, Absage `{declined: true, id}`);
+  `list`, `show` und eingebettete Einteilungen behalten `state`, `bestaetigt_durch` und
+  `state_changed_at`. Die Ablehnungen des Dienstes (`anfrage_noetig`, `schicht_voll`,
+  `zustand_passt_nicht`, `schicht_begonnen`, `schicht_vorbei`, `schicht_abgesagt`,
+  `schicht_abgeschlossen`, `keine_schicht`, `typwechsel_mit_einteilungen`, `einteilung_nur_planer`,
+  `mitglied_unbekannt`) erreichen die Person mit Grund. Eine gespeicherte Antwort in anderer Form ist
+  `SAVED_RESPONSE_UNREADABLE` mit der Kennung der Einteilung, nie `OUTCOME_UNKNOWN`.
+
 - `cai.event.41.festival_overview` (festival-overview v1 § 8, nur DEV): liest die Lage eines Fests
   (Kennzahlen, „Diese Woche“, Fristen) unverändert, wie der event-service sie rechnet. `null` bleibt
   `null`, `unvollstaendig` und `zustaende_bekannt` fehlen nie; eine Antwort ohne diese Felder oder
@@ -38,6 +51,12 @@ Die Einträge folgen
   `cloth_color_invalid` (siehe `docs/fehlerbilder.md`).
 
 ### Changed
+
+- `cai.event.28` `sold_out` (menu-sold-out-staff v1 § 5, nur DEV): schaltet je Artikel über
+  `PUT /menu/events/menus/{event_menu_id}/sold-out/{menu_item_id}` mit `{"sold_out": bool}` statt die
+  ganze Liste `sold_out_item_ids` zu ersetzen; Eingabe `menu_item_id` und `sold_out`, Ausgabe mit
+  `sold_out` und `version`. Eine Antwort in anderer Form ist `SAVED_RESPONSE_UNREADABLE` mit der Kennung
+  der Karte; 503 `pruefung_nicht_moeglich` heißt „nichts geschrieben“, nie ein unbekannter Ausgang.
 
 - Kennfarbe eines Bereichs (area-color-palette v1, nur DEV): `cai.event.09` `add`, `update` und
   `bulk` nehmen als `color` nur einen Wert der festen Palette (13 Farben, groß oder klein) oder

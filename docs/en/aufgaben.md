@@ -42,6 +42,47 @@ Several tasks, including checklists and assignments, can be created together in 
 
 An assignment explicitly expects a member ID (`member_id`), not a user ID, plus optionally `is_responsible`. Assignments can be fully read and updated through `cai.task.12.assignment_list_show_update_delete` (`reversible_write`); removing one (`operation: delete`) is `critical_write`.
 
+### Shifts: response, release and request
+
+DEV only. A shift is a task with `system_task_type: assign_shift`. Every assignment to a shift has a state `state`:
+
+| `state` | Meaning | takes a place |
+|---|---|---|
+| `invited` | invited: the planners assigned the person, their response is missing | yes |
+| `requested` | requested: the person signed up, the festival management has to confirm | no |
+| `confirmed` | confirmed | yes |
+
+`bestaetigt_durch` says how an assignment was confirmed: `zusage` (the person accepted), `uebernahme` (released shift taken over), `planer_selbst` (a planner assigned themselves), `anfrage_bestaetigt` (request confirmed) or `bestand` (already fixed before the switch, without a personal response); on tasks that are no shift it is empty. `state_changed_at` is the time of the last change. `cai.task.12` `list` and `show` as well as the assignments in `cai.task.02.show` show all three fields.
+
+**Release for taking over (`self_takeover`).** Whoever may plan the shift (`manage_tasks`) sets the field `self_takeover` (`true`/`false`, default `false`) in `cai.task.05.create`, `cai.task.06.bulk` (per task) and `cai.task.07.update`. Without the planning right Comvenio refuses the field. If the shift is released, a self entry is `confirmed` at once. **Without release a self entry is a request** (`requested`), which the festival management confirms or rejects.
+
+**Assigning (`cai.task.08.assign`).** The CLI always sends the query parameter `zustaende=1` (no header of its own). When planners assign another person, that is an invitation (`invited`); when they assign themselves, it is `confirmed`. A member without planning right can only enter themselves: `confirmed` on a released shift, otherwise `requested`. The answer names `state` and `bestaetigt_durch`. Assignments through `cai.task.06.bulk` are always invitations on shifts and need `manage_tasks` for the shift (otherwise `einteilung_nur_planer`).
+
+**Staffing (`besetzung`).** Every shift in `cai.task.02.show`, `cai.task.01.list` and in the answers of create and update carries `besetzung`: `soll`, `obergrenze`, `bestaetigt`, `eingeladen`, `angefragt` (only with planning right, otherwise `null`), `fehlt`, `frei` (`null` = unlimited), `buchbar` and `self_takeover`. The CLI computes none of it itself; tasks that are no shift do not have the field.
+
+**Confirm, reject, respond (`cai.task.12`).**
+
+- `operation: confirm` (planners, `manage_tasks`): confirms a request; the answer is the assignment with `state: confirmed`.
+- `operation: reject` (planners, `critical_write` with preview): rejects a request and deletes it; answer `{"rejected": true, "id": …}`. An assignment confirmed in the meantime stays (`zustand_passt_nicht`).
+- `operation: respond` with `zusage` (`true`/`false`, only the invited person): `true` accepts (answer: the assignment with `state: confirmed`), `false` declines and deletes the invitation (answer `{"declined": true, "id": …}`).
+
+Each of these operations writes exactly once. If the answer after saving does not have this form, the CLI reports `SAVED_RESPONSE_UNREADABLE` with the assignment's id: the change is saved, do not repeat it, view it with `show`.
+
+**Refusals with a reason** (error `CONFLICT`, the reason is in `detail`; nothing was changed):
+
+| Reason | Meaning |
+|---|---|
+| `anfrage_noetig` | The shift is not released and the call did not know the states, or an invitation or request exists already. Update the CLI, view the state with `show`. |
+| `schicht_voll` | no free place left |
+| `zustand_passt_nicht` | The assignment is not in the needed state (respond only from `invited`, confirm and reject only from `requested`). |
+| `schicht_begonnen` | only possible before the shift starts (confirm, decline) |
+| `schicht_vorbei` | a response is only possible until the shift ends |
+| `schicht_abgesagt`, `schicht_abgeschlossen` | The shift is cancelled or completed. |
+| `keine_schicht` | Respond, confirm and reject exist only for shifts. |
+| `typwechsel_mit_einteilungen` | Change the type of a task with assignments from or to shift only after removing them. |
+
+Also `einteilung_nur_planer` (`PERMISSION_DENIED`: assignments to shifts in a bulk creation need `manage_tasks`) and `mitglied_unbekannt` (`NOT_FOUND`: the member does not exist in the shift's club or is not active).
+
 ### Warnings at shifts (planning warnings)
 
 DEV only (fest-planungswarnungen v1). A shift is a task with `system_task_type: assign_shift`. Whoever may plan the shift gets a field `warnings` in the answer of `cai.task.05.create`, `cai.task.06.bulk` (per task), `cai.task.07.update`, `cai.task.08.assign` and `cai.task.09.done`; the write is stored anyway. Each entry has `code` and a fixed German `text`:
@@ -144,6 +185,12 @@ comvenio action call cai.task.12.assignment_list_show_update_delete --input '{"o
 comvenio action call cai.task.12.assignment_list_show_update_delete --input '{"operation":"show","assignment_id":"<assignment-id>"}'
 comvenio action call cai.task.12.assignment_list_show_update_delete --input '{"operation":"update","assignment_id":"<assignment-id>","is_responsible":false}'
 comvenio action call cai.task.12.assignment_list_show_update_delete --input '{"operation":"delete","assignment_id":"<assignment-id>"}'
+
+# Shifts (DEV only): confirm or reject a request, accept or decline an invitation
+comvenio action call cai.task.07.update --input '{"task_id":"<shift-id>","changes":{"self_takeover":true}}'
+comvenio action call cai.task.12.assignment_list_show_update_delete --input '{"operation":"confirm","assignment_id":"<assignment-id>"}'
+comvenio action call cai.task.12.assignment_list_show_update_delete --input '{"operation":"reject","assignment_id":"<assignment-id>"}'
+comvenio action call cai.task.12.assignment_list_show_update_delete --input '{"operation":"respond","assignment_id":"<assignment-id>","zusage":true}'
 ```
 
 ```bash
@@ -183,7 +230,7 @@ Deleting or reordering checklist calls, deleting a context, note or assignment, 
 - `cai.task.09.done` — complete (change) · Scopes: `task.write`
 - `cai.task.10.delete` — delete (change with confirmation) · Scopes: `task.write`
 - `cai.task.11.context_list_show_create_update_delete` — list, show, create, update, delete (read, change, change with confirmation) · Scopes: `task.read`, `task.write`
-- `cai.task.12.assignment_list_show_update_delete` — list, show, update, delete (read, change, change with confirmation) · Scopes: `task.read`, `task.write`
+- `cai.task.12.assignment_list_show_update_delete` — list, show, update, delete, confirm, reject, respond (read, change, change with confirmation) · Scopes: `task.read`, `task.write`
 - `cai.task.13.note_list_add_update_delete` — list, add, update, delete (read, change, change with confirmation) · Scopes: `task.read`, `task.write`
 - `cai.task.14.checklist_list_add_update_toggle_delete_reorder` — list, add, update, toggle, delete, reorder (read, change, change with confirmation) · Scopes: `club.read`, `task.write`
 - Fields and values: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"task"}'` (the sign-in sets `club_id` — never in `--input`)
