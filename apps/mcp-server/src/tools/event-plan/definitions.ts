@@ -96,9 +96,14 @@ const AREA_CLUB_PREFLIGHT = [route("GET", "event", "/events/areas/{area_id}", "p
 const anchorSource = (name: string, path: string, service: K8BackendRoute["service"] = "event") =>
   op({ name, routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", service, path)] });
 
-/** The club's festival requests (event-anfrage v1 § 3.3): read and handle with either right. */
+/**
+ * The club's festival requests (event-anfrage v1.2 § 1.1, § 4): reading and handling need
+ * manage_events (festival department or club-wide); take_over needs manage_sponsors in the target
+ * department in addition. manage_sponsors alone reads no request any more.
+ */
 const FESTIVAL_REQUESTS = "/clubs/{club_id}/event-anfragen";
-const FESTIVAL_REQUEST_POLICY = policy([], ["manage_sponsors", "manage_events"]);
+const FESTIVAL_REQUEST_POLICY = policy(["manage_events"]);
+const FESTIVAL_REQUEST_TAKE_OVER_POLICY = policy(["manage_events", "manage_sponsors"]);
 
 const planPreflight = [route("GET", "event", "/events/map-plans/{plan_id}/map", "preflight"), route("GET", "event", "/events/{event_id}", "preflight")];
 
@@ -137,7 +142,10 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
       // update reads the area back after a write of image_kind (homepage-datenanker v1.5 § 3.4, § 9 step 4).
       op({ name: "update", risk: "reversible_write", routes: [route("PATCH", "event", "/events/areas/{area_id}"), route("GET", "event", "/events/areas/{area_id}")] }),
       write("delete", "DELETE", "/events/areas/{area_id}", "critical_write"),
-      hostWrite("bulk", "POST", "/events/areas/bulk", "critical_write"), write("copy", "POST", "/events/areas/copy-to-events", "critical_write"),
+      hostWrite("bulk", "POST", "/events/areas/bulk", "critical_write"),
+      // copy names source areas (area-color-palette v1 § 5: source_area_ids) and target events: each
+      // is read first and must belong to the selected club (handlers.ts copyOfClub).
+      op({ name: "copy", risk: "critical_write", routes: [...AREA_CLUB_PREFLIGHT, route("POST", "event", "/events/areas/copy-to-events")] }),
       // Opening hours of an area (homepage-datenanker v1.3 § 1.3, table event_area_hours): one window
       // per day. The area is read first; its event must belong to the selected club. hours_set
       // replaces all windows of the area (an empty list removes them); the page shows them publicly.
@@ -248,20 +256,29 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
     // event-live-status v1 § 5: the status the page reads, at the service clock (no moment from outside).
     anchorSource("live", "/public/events/{event_id}/live"),
   ] }),
-  // The club's festival requests (contract event-anfrage v1 § 3.3, § 3.6, § 4.4; v1.1 unchanged):
+  // The club's festival requests (contract event-anfrage v1 § 3.3, § 3.6, § 4.4; v1.2 § 1.1, § 4):
   // the routes of the page "Festanfragen", bound to the selected club by the path. The service
-  // decides per row and purpose (sponsor: manage_sponsors or manage_events; contact: manage_events)
-  // and answers an unreadable, foreign or due row with 404, never 403. No event read first: the
-  // page works without the planner and after the event was deleted (§ 3.3). take_over removes the
+  // decides per row (manage_events club-wide or in the row's department of receipt; take_over also
+  // manage_sponsors in the target department) and answers an unreadable, foreign or due row with
+  // 404, never 403. A repeat of status with the same idempotency key first reads the list under the
+  // current rights and answers an error instead of the stored result when the row is gone (§ 4).
+  // No event read first: the page works without the planner and after the event was deleted (§ 3.3). take_over removes the
   // content of the request for good (§ 4.4 Nr. 4); delete makes it unreachable for the club at
   // once (§ 4.1, § 4.2): both are confirmed, and their preview reads the list to name the request
   // without its content. Correction (§ 3.6 berichtigung) is not offered. Released on DEV only:
   // DEVELOPMENT_RELEASED_ACTION_IDS in development-only.ts.
   "cai.event.39.festival_requests": action({ action_id: "cai.event.39.festival_requests", domain: "event", source_action: "festival-requests list|status|take-over|delete", operations: [
     op({ name: "list", permissions: FESTIVAL_REQUEST_POLICY, routes: [route("GET", "club", FESTIVAL_REQUESTS)] }),
-    op({ name: "status", risk: "reversible_write", permissions: FESTIVAL_REQUEST_POLICY, routes: [route("PATCH", "club", `${FESTIVAL_REQUESTS}/{anfrage_id}`)] }),
-    op({ name: "take_over", risk: "critical_write", permissions: FESTIVAL_REQUEST_POLICY, routes: [route("GET", "club", FESTIVAL_REQUESTS, "preflight"), route("POST", "club", `${FESTIVAL_REQUESTS}/{anfrage_id}/uebernehmen`)] }),
+    op({ name: "status", risk: "reversible_write", permissions: FESTIVAL_REQUEST_POLICY, routes: [route("GET", "club", FESTIVAL_REQUESTS, "preflight"), route("PATCH", "club", `${FESTIVAL_REQUESTS}/{anfrage_id}`)] }),
+    op({ name: "take_over", risk: "critical_write", permissions: FESTIVAL_REQUEST_TAKE_OVER_POLICY, routes: [route("GET", "club", FESTIVAL_REQUESTS, "preflight"), route("POST", "club", `${FESTIVAL_REQUESTS}/{anfrage_id}/uebernehmen`)] }),
     op({ name: "delete", risk: "critical_write", permissions: FESTIVAL_REQUEST_POLICY, routes: [route("GET", "club", FESTIVAL_REQUESTS, "preflight"), route("DELETE", "club", `${FESTIVAL_REQUESTS}/{anfrage_id}`)] }),
+  ] }),
+  // The festival's overview for the planner's festival square (contract festival-overview v1 § 2,
+  // § 8, accepted by Tom 2026-12-11): the event-service computes it, the CLI shows the answer of
+  // § 2.2 unchanged. The service answers only with manage_events as club role (§ 2.1); the event is
+  // read first and must belong to the selected club. Released on DEV only (development-only.ts).
+  "cai.event.41.festival_overview": action({ action_id: "cai.event.41.festival_overview", domain: "event", source_action: "festival-overview", operations: [
+    op({ name: "festival_overview", permissions: policy(["manage_events"]), routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", "/events/{event_id}/festival-overview")] }),
   ] }),
   // Festival roles with consent per purpose (event-festival-public-sections v3 § 1.4). set replaces the
   // whole list (roles left out are removed), names persons on the public page and in the 3D plan, so it
