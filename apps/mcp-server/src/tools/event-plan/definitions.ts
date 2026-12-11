@@ -171,9 +171,8 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
       // Tier, area, order or the advertising mark of a link (homepage-datenanker v1.3 § 1.5, L2). The
       // link must be one of the named event's, and the event one of the selected club's.
       op({ name: "link_update", risk: "reversible_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", "/events/{event_id}/sponsor-links", "preflight"), route("PATCH", "event", "/events/sponsor-links/{link_id}")] }),
-      // "Supported by" (homepage-datenanker v1.5 § 6.1): only a person confirms that the partner gets
-      // nothing in return, with preview and confirmation; the link list is read back afterwards.
-      op({ name: "link_support_confirm", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", "/events/{event_id}/sponsor-links", "preflight"), route("PATCH", "event", "/events/sponsor-links/{link_id}")] }),
+      // "Supported by" needs no confirmation (homepage-datenanker v1.5.2 § 1): tier supporter without
+      // is_sponsored; link_support_confirm is gone.
       read("tier_list", "/events/{event_id}/sponsor-tier-mappings"), write("tier_add", "POST", "/events/{event_id}/sponsor-tier-mappings"), write("tier_update", "PATCH", "/events/sponsor-tier-mappings/{mapping_id}"), write("tier_delete", "DELETE", "/events/sponsor-tier-mappings/{mapping_id}", "critical_write"), write("tier_sync", "POST", "/events/{event_id}/sponsor-tier-mappings/sync", "critical_write"),
       read("program_by_sponsor", "/events/sponsor-links/{link_id}/program-items"), read("program_by_item", "/events/program-items/{item_id}/sponsor-links"), write("program_add", "POST", "/events/sponsor-links/{link_id}/program-items"), write("program_delete", "DELETE", "/events/sponsor-links/{link_id}/program-items/{item_id}", "critical_write"),
     ],

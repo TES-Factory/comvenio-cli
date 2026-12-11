@@ -1,7 +1,6 @@
 import type { ComvenioApiClient } from "@comvenio/comvenio-client";
 import { createConnectorError, isConnectorError, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
 
-import { SUPPORT_NOTICE } from "./schemas.ts";
 import type { K8ActionDefinition, K8OperationDefinition } from "./types.ts";
 
 type JsonObject = { [key: string]: JsonValue };
@@ -573,11 +572,6 @@ export async function buildEventPreview(
     const scaffold = scaffoldPreview(operation.operation, input);
     effects.push(...scaffold.effects);
     safeSummary = scaffold.safe_summary;
-  }
-  // homepage-datenanker v1.5 § 6.1: only a person confirms "Supported by"; the fixed sentence is part of it.
-  if (definition.action_id === "cai.event.18.sponsor_and_sponsor_program_workflows" && operation.operation === "link_support_confirm") {
-    effects.push({ type: "supported_by_confirmed" });
-    safeSummary = `Die Verknüpfung wird als unentgeltliche Unterstützung bestätigt: Mit der Stufe supporter und ohne „gesponsert“ zeigt die Festseite den Partner als „Supported by“. ${SUPPORT_NOTICE} Setzt jemand später „gesponsert“ oder gleicht das Sponsoring ab, entfällt die Bestätigung.`;
   }
   const rights = effects.map(record).find((item) => item.type === "greetings_not_public");
   if (rights) {

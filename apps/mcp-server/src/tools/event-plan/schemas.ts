@@ -207,15 +207,11 @@ const sponsorLinkData = z.object({ advertiser_id: uuid, area_id: uuid.nullable()
 export const SPONSOR_TIERS = ["gold", "silver", "bronze", "partner", "supporter"] as const;
 // PATCH /events/sponsor-links/{id} (EventSponsorLinkUpdate, extra=forbid): only sent fields change;
 // area_id null makes the link event-wide.
-// unpaid_support_confirmed (v1.5 § 6.1): link_update may only clear it; setting it is the confirmed
-// operation link_support_confirm with the fixed sentence. is_sponsored true without the field
-// clears the confirmation in the service.
-export const SUPPORT_NOTICE = "Supported by nur ohne Gegenleistung. Bekommt der Partner etwas dafür, etwa Werbung für Geld, Ware oder eine Leistung, setze ‚gesponsert‘.";
-export const SUPPORT_SET_REFUSAL = "Die Bestätigung „unentgeltlich“ setzt nur operation link_support_confirm mit Vorschau und Bestätigung; link_update kann sie nur mit false entfernen.";
+// "Supported by" needs no confirmation (homepage-datenanker v1.5.2 § 1): unpaid_support_confirmed is
+// not taken any more (unknown key of the strict schema); a partner with a return gets is_sponsored.
 const sponsorLinkChanges = z.object({
   area_id: uuid.nullable().optional(), tier: z.enum(SPONSOR_TIERS).nullable().optional(),
   sort_order: z.number().int().min(-10_000).max(10_000).optional(), is_sponsored: z.boolean().optional(),
-  unpaid_support_confirmed: z.boolean().refine((value) => value === false, SUPPORT_SET_REFUSAL).optional().describe(SUPPORT_SET_REFUSAL),
 }).strict().refine((value) => Object.keys(value).length > 0, "Mindestens eine Änderung ist erforderlich.");
 const invitationData = z.object({ event_id: uuid, member_id: uuid, status: z.string().max(80).optional(), message: text.nullable().optional() }).strict();
 const selectorIds = z.array(uuid).min(1).max(500);
@@ -1600,7 +1596,7 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     branch("assigned", { event_id: uuid }), branch("assignment_list", { event_id: uuid }), branch("assign", { event_id: uuid, tag_id: uuid }), branch("unassign", { assignment_id: uuid }, true), branch("clear", { event_id: uuid }, true),
   ])),
   "cai.event.18.sponsor_and_sponsor_program_workflows": contract(union([
-    branch("link_list", { event_id: uuid }), branch("link_add", { event_id: uuid, link: sponsorLinkData }), branch("link_delete", { link_id: uuid }, true), branch("link_update", { event_id: uuid, link_id: uuid, changes: sponsorLinkChanges }), branch("link_support_confirm", { event_id: uuid, link_id: uuid }, true), branch("tier_list", { event_id: uuid }), branch("tier_add", { event_id: uuid, mapping: z.object({ sponsor_tier_id: uuid, event_tier: z.string().max(160) }).strict() }), branch("tier_update", { mapping_id: uuid, changes: z.object({ event_tier: z.string().max(160).optional(), sponsor_tier_id: uuid.optional() }).strict() }), branch("tier_delete", { mapping_id: uuid }, true), branch("tier_sync", { event_id: uuid }, true),
+    branch("link_list", { event_id: uuid }), branch("link_add", { event_id: uuid, link: sponsorLinkData }), branch("link_delete", { link_id: uuid }, true), branch("link_update", { event_id: uuid, link_id: uuid, changes: sponsorLinkChanges }), branch("tier_list", { event_id: uuid }), branch("tier_add", { event_id: uuid, mapping: z.object({ sponsor_tier_id: uuid, event_tier: z.string().max(160) }).strict() }), branch("tier_update", { mapping_id: uuid, changes: z.object({ event_tier: z.string().max(160).optional(), sponsor_tier_id: uuid.optional() }).strict() }), branch("tier_delete", { mapping_id: uuid }, true), branch("tier_sync", { event_id: uuid }, true),
     branch("program_by_sponsor", { link_id: uuid }), branch("program_by_item", { item_id: uuid }), branch("program_add", { link_id: uuid, item_id: uuid }), branch("program_delete", { link_id: uuid, item_id: uuid }, true),
   ])),
   "cai.event.19.invitation_and_club_invitation_workflows": contract(union([
