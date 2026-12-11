@@ -9,6 +9,9 @@ Die Einträge folgen
 
 ### Added
 
+- Sponsorflächen im 3D-Plan (Vertrag event-lageplan-3d v3.2, nur DEV): neue Action
+  `cai.plan.17.surfaces` (`show`, `set`). Belegt die Flächen `flaeche_*` des Modells mit Sponsoren
+  und Partnern des Fests; `set` mit Bestätigung und `expected_etag`, `show` nennt die Kennzeichnung.
 - Festrollen frei einstellen (Vertrag festival-roles v1, nur DEV): neue Action
   `cai.event.42.festival_role_types` (`get` mit `durchsicht`, `set`, `suggestions`, `templates_get`,
   `templates_set`) für die Arten eines Fests und die Vorlagen des Vereins. `set` und `templates_set` sind

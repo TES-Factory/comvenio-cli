@@ -466,6 +466,19 @@ Verträge `event-lageplan-3d` v3, `event-festival-public-sections` v3 und `event
 7. **Tischdeckenfarbe des Gastvereins** (`cai.event.29… respond`): `"response":{"accept":true,"cloth_color":"#a1b2c3"}`; `""` setzt auf die Vereinsfarbe zurück. Nur der Gastverein setzt sie; das Ändern durch den Gastgeber (`update`) gibt es nicht. Vorgabe ist die Vereinsfarbe (`club_color` in `mine`); `list` zeigt dem Gastgeber `effective_cloth_color`. Zeigt die eigene Einladung kein `club_color` (älterer Dienst), sendet das CLI die Farbe nicht und sagt das (`cloth_notice`); Zu- oder Absage gehen trotzdem.
 8. **Ablehnungen:** `plan_surroundings_invalid: <Teil>` mit `places`, `ways`, `legend`, `text`, `credits`, `image`, `surfaces` oder `plan` (Detailplan); `surroundings_version_conflict` (neu lesen), `parade_role_not_in_festival`, `parade_route_without_anchor`, `cloth_color_invalid`.
 
+### Sponsorflächen im 3D-Plan (nur DEV)
+
+Vertrag `event-lageplan-3d` v3.2. Die leeren Flächen `flaeche_<id>` des Modells belegt der Verein mit Sponsoren und Partnern seines Fests (Festwurzel und Festtage). Das Logo erscheint im öffentlichen 3D-Plan mit einer Kennzeichnung darunter: „Sponsor“ bei einer Verknüpfung mit `is_sponsored` (fest), sonst der Text `sponsoren.unterstuetzt` bei der Stufe `supporter` bzw. `lageplan.flaeche.<stufe>` des Fests (Vorgabe „Sponsor“, setzen mit `cai.event.23`).
+
+```bash
+comvenio action call cai.plan.17.surfaces --input '{"operation":"show","plan_id":"<plan-id>"}' --json
+comvenio action call cai.plan.17.surfaces --input '{"operation":"set","plan_id":"<plan-id>","surfaces":[{"node":"flaeche_dach_1","sponsor_link_id":"<verknuepfung-id>"}],"rights_confirmed":true,"expected_etag":"<etag aus show>"}' --json
+```
+
+- `show` nennt die Knoten des Modells und je belegter Fläche Verknüpfung, Stufe, `is_sponsored` und die Kennzeichnung.
+- `set` ersetzt die ganze Liste, braucht `rights_confirmed: true` (die Bestätigung steht wörtlich in der Vorschau) und den `etag` aus `show`. Ein eigenes Bild statt des Logos aus dem Profil geht als `file_id` (öffentliche Datei des Vereins, höchstens 2048 × 2048).
+- Nur Verknüpfungen dieses Fests und Vereins; sonst `plan_surfaces_invalid: sponsor`. Ein Knoten, den das Modell nicht hat oder den die Umgebung schon belegt: `plan_surfaces_invalid: node`. Inzwischen geändert: `surfaces_version_conflict`.
+
 ### Festrollen frei einstellen (nur DEV)
 
 Vertrag `festival-roles` v1. Festrollen sind je Fest frei einstellbar: Bezeichnung, Mehrzahl, Reihenfolge, Kurzzeichen, Symbol und eine Zeile im Festkopf. Es gibt keine festen Pflichtrollen, und Comvenio deutet keine Bezeichnung. **Festrollen geben keine Rechte.** Wer planen soll, braucht eine Rolle im Verein.
@@ -1280,6 +1293,7 @@ Zweck: Wer arbeitet wann und wo — und wo ist noch Platz für mich?
 - `cai.plan.14.model` — show, set, remove, public_map (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.plan.15.layout` — show, lock, unlock, pin, keep_clear (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.plan.16.surroundings` — show, set, remove (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
+- `cai.plan.17.surfaces` — show, set (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 <!-- /gen:docs -->
 
 ## Fehler
