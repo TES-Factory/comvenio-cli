@@ -1,9 +1,10 @@
-// The connector takes at most 100 KiB of JSON per request: the JSON parser that the MCP SDK's
-// createMcpExpressApp mounts (express.json() without a limit option, body-parser default
-// "100kb"). A larger call (a festival page skeleton with inline SVG over cai.event.35, test
-// festival on DEV 2026-12-10) ended in the server's generic error handler as VALIDATION_FAILED
-// "Die Anfrage ist ungültig." without a reason. The answer now names the limit and the size,
-// in the form the CLI shows as the reason (structured `error`, public `code`, `detail`).
+// The connector takes at most 256 KiB of JSON per request (decision 2026-12-11). Before, the JSON
+// parser that the MCP SDK's createMcpExpressApp mounts applied (express.json() without a limit
+// option, body-parser default "100kb"): a larger call (a festival page skeleton with inline SVG
+// over cai.event.35, test festival on DEV 2026-12-10) ended in the server's generic error handler
+// as VALIDATION_FAILED "Die Anfrage ist ungültig." without a reason. The connector mounts its own
+// parser now, and the answer names the limit and the size in the form the CLI shows as the reason
+// (structured `error`, public `code`, `detail`).
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 import type { CapabilitySnapshot } from "../../../packages/auth/src/index.ts";
@@ -115,17 +116,21 @@ describe("the request size limit of the connector", () => {
     body: text,
   });
 
-  test("the limit is 100 KiB", () => {
-    expect(CONNECTOR_REQUEST_LIMIT_BYTES).toBe(100 * 1024);
+  test("the limit is 256 KiB", () => {
+    expect(CONNECTOR_REQUEST_LIMIT_BYTES).toBe(256 * 1024);
   });
 
-  test("a request at the limit reaches the MCP server", async () => {
-    const response = await post(body(CONNECTOR_REQUEST_LIMIT_BYTES));
-    expect(response.status).toBe(200);
+  test("200 KiB and a request at the limit reach the MCP server", async () => {
+    expect((await post(body(200 * 1024))).status).toBe(200);
+    expect((await post(body(CONNECTOR_REQUEST_LIMIT_BYTES))).status).toBe(200);
   });
 
-  test("one byte more is refused with 413, and the answer names the limit and the size", async () => {
-    const size = CONNECTOR_REQUEST_LIMIT_BYTES + 1;
+  test("one byte more is refused with 413", async () => {
+    expect((await post(body(CONNECTOR_REQUEST_LIMIT_BYTES + 1))).status).toBe(413);
+  });
+
+  test("300 KiB is refused with 413, and the answer names the limit and the size", async () => {
+    const size = 300 * 1024;
     const response = await post(body(size));
     expect(response.status).toBe(413);
     const payload = await response.json() as { error: { message: string; data: Record<string, unknown> } };
@@ -135,15 +140,15 @@ describe("the request size limit of the connector", () => {
     expect(payload.error.data.limit_bytes).toBe(CONNECTOR_REQUEST_LIMIT_BYTES);
     expect(payload.error.data.size_bytes).toBe(size);
     const detail = String(payload.error.data.detail);
-    expect(detail).toContain("102401 Bytes");
-    expect(detail).toContain("102400 Bytes (100 KiB)");
-    expect(payload.error.message).toContain("102400 Bytes");
+    expect(detail).toContain("307200 Bytes");
+    expect(detail).toContain("262144 Bytes (256 KiB)");
+    expect(payload.error.message).toContain("262144 Bytes");
 
     // The CLI shows the reason under the public error (src/errors.ts toPublicError).
     const shown = toPublicError(new ConnectorClientError(payload.error.message, payload.error.data), { lang: "de" });
     expect(shown.code).toBe("VALIDATION_FAILED");
     expect(shown.detail).toBe(detail);
-    expect(formatCliError(shown)).toContain("102401 Bytes");
+    expect(formatCliError(shown)).toContain("307200 Bytes");
   });
 
   test("a broken JSON body keeps its own answer", async () => {

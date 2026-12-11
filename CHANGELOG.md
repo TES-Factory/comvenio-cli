@@ -78,9 +78,10 @@ Die Einträge folgen
 
 ### Fixed
 
-- Ein Aufruf über 100 KiB (102400 Bytes JSON, Grenze des JSON-Parsers im Connector) endete als
-  `VALIDATION_FAILED` „Die Anfrage ist ungültig.“ ohne Grund. Der Connector antwortet jetzt mit
-  HTTP 413 und einem Grund, der Größe und Grenze nennt; die Doku (de/en) nennt die Grenze je Aufruf.
+- Ein Aufruf über 100 KiB (Vorgabe des JSON-Parsers, den das MCP-SDK einhängt) endete als
+  `VALIDATION_FAILED` „Die Anfrage ist ungültig.“ ohne Grund. Der Connector hängt jetzt einen
+  eigenen Parser mit 256 KiB (262144 Bytes) je Aufruf ein und antwortet darüber mit HTTP 413 und
+  einem Grund, der Größe und Grenze nennt; die Doku (de/en) nennt die Grenze je Aufruf.
 - `scaffold_invalid: data_preis_unvollstaendig` (homepage-datenanker v1.5 § 5.2) erreicht die
   Kundschaft mit festem Satz, auch hinter einer Phase und im eigenen Kopf, statt als bloßer Code.
 
