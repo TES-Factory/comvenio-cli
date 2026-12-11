@@ -31,7 +31,7 @@ A `403` means the permission is missing. A `404` can intentionally appear instea
 - Never call the Comvenio API directly — use only the enabled `event` and `plan` actions (`comvenio action call …`). A missing action must be added to the CLI.
 - Before `delete`, `remove`, `clear`, `unassign` and comparably critical operations, ask for explicit confirmation unless the deletion was already clearly requested — the CLI itself requires a preview first for these actions anyway, then `comvenio action confirm`.
 - Never pass `club_id` in `--input` — the club comes from the sign-in, the CLI rejects `club_id` in the input.
-- For multi-day festivals, create program items on the child event; the parent only shows the aggregate.
+- For multi-day festivals, create program items on the child event: the festival page shows the programmes of the published festival days in day order as the festival's programme; items on the parent itself do not appear there once the festival has days.
 - Never delete the automatically created default area.
 - Use `resource … --input '{"operation":"set", …}'` only when the complete target set is known; `operation=add` is additive.
 - Show names instead of identifiers as soon as names are available in the responses.
@@ -58,7 +58,7 @@ A `403` means the permission is missing. A `404` can intentionally appear instea
 
 1. Create the parent event with `event_complexity=multi_day` (see above); it must be public.
 2. Manage festival days: `comvenio action call cai.event.27.child_list_create_invitation_summary --input '{"operation":"list","event_id":"<parent-event-id>"}'`, to create one `--input '{"operation":"create","event_id":"<parent-event-id>","child":{"title":"Samstag","event_type":"party","visibility_scope":"public","organizer_type":"member","start_time":"2026-08-15T16:00:00+02:00","end_time":"2026-08-16T01:00:00+02:00"}}'`. Without `department_id` the day takes the festival's department; another department goes into `child` as `"department_id"`.
-3. Create program items on the respective child event — the parent only shows the aggregate.
+3. Create program items on the respective child event — the festival's programme on the festival page consists of the programmes of the published festival days; it then does not show items on the parent itself.
    Title, description and times of a festival day are changed by `cai.event.04.update` with the festival day's id: `comvenio action call cai.event.04.update --input '{"event_id":"<festtag-id>","changes":{"description":"Abends in der Festbar."}}'`. The description shows on the festival day page (field `beschreibung` of the source `festtag`).
    Festival day page after the mockup (homepage-datenanker v1.5 § 4, DEV only): `cai.event.04.update` with the festival day's id sets `day_title` (title without date, at most 60 characters, e.g. "Auftakt"), `day_color` (`#rgb` or `#rrggbb`, stored in lower case) and an image with `day_image_file_id`, `day_image_alt` (at most 200), `day_image_credit` (at most 120) and `day_image_kind` (`foto` or `zeichnung`): `--input '{"event_id":"<festival-day-id>","changes":{"day_title":"Auftakt","day_color":"#fdead2","day_image_file_id":"<file-id>","day_image_alt":"Trio Voigas im Festzelt","day_image_credit":"Foto: Musikverein","day_image_kind":"zeichnung"}}'`. Texts without line breaks or control characters; `null` removes a field. Comvenio checks the image like the image of an area (`day_image_invalid`). The fields appear publicly only in the festival's list of days and only while the programme section is visible to guests; the table plan then labels its day tabs with `day_title`. The action reports the fields as saved only when reading the festival day back shows them; otherwise `field_not_saved`.
 4. Copy areas between festival days (critical): `comvenio action call cai.event.09.area_list_add_show_update_delete_bulk_copy --input '{"operation":"copy","source_event_id":"<child-event-id>","target_event_ids":["<other-child-event-id>"]}'`, then `comvenio action confirm …`.
@@ -275,6 +275,23 @@ Moments are the guest feed of an event: visitors and the club post text and imag
 | `festival` | festival profile with chronicle | — |
 | `news`, `news_article` | news of the event | `limit` (1–50), `angepinnt_nur`; `news_id` |
 | `moments` | moments | `limit` (1–24), `nur_bilder`, `day_event_id` |
+| `menus` | public menus of the event | — |
+| `live` | live status now (areas, programme items, festival days) | — |
+
+- **`program` shows the same set as the festival page's programme:** If the festival has published festival days, the action reads their programmes in day order, each sorted by start and then by order; items on the festival itself are not part of it then. Without festival days the event's own programme applies. Items without a time and without a time label (`time_label`) are not shown by the page, nor by the action. `day_event_id` narrows to one published festival day of the festival; any other id gives an empty list. Every item names the festival day it belongs to in `event_id`.
+- **`moments` without `day_event_id`** shows, like the festival page, only the moments of the named event itself; read the moments of a festival day with its id in `day_event_id`.
+- **`live`** reads the live status the festival page shows, at the current time: `jetzt`, `phase`, `gueltig_bis`, `heute_day_event_id`, `festkalendertag`, per area `status` (`offen`, `zu`, `heute_zu`, `vorbei`), `offen_bis`, `oeffnet_um`, `jetzt_titel` and the windows of the day (`heute_fenster`, `heute_von`, `heute_bis`), per programme item `status` (`laeuft`, `kommt`, `vorbei`) and per festival day `status` (`heute`, `kommt`, `vorbei`) with `jetzt_titel` and `jetzt_ort`. The page forms the data anchor fields from it: `status_text` from `status` with `offen_bis` or `oeffnet_um` ("Jetzt offen bis …", "Gerade zu, öffnet …"), `laeuft` from a programme item's status `laeuft`, `heute` from a festival day's status `heute`. The public query takes no other moment; check a moment only through a preview of the event page with `zeitpunkt` in the browser.
+
+### Handle festival requests (DEV only)
+
+Sponsor and contact requests that guests send through "Sponsor werden" and "Kontakt" on the festival page are handled with `cai.event.39.festival_requests` – the same list as the page "Festanfragen" in the club area, also after the festival was deleted. Sponsor requests are visible to whoever may manage sponsors or events; contact requests only to whoever may manage events. A request you may not read, that belongs to another club or whose period has run out does not exist for you (`festival_request_not_found`).
+
+1. View requests: `comvenio action call cai.event.39.festival_requests --input '{"operation":"list"}'` shows the open requests with festival, purpose (`sponsor`, `kontakt`), status, receipt (`abgesendet_at`), last answer and deletion date (`loeschen_faellig_at`), but without content. Filters: `event_id`, `zweck`, `status` (`offen`, default; `beantwortet`; `alle`). Company, name, e-mail, phone and message appear only with `"inhalt":true` – only when you want to answer the request, and do not pass the details on.
+2. Mark as answered: `--input '{"operation":"status","anfrage_id":"<request-id>","status":"beantwortet","antwort_am":"2026-12-11"}'` (day of the answer, from the day of receipt up to today); reopen with `"status":"offen"` without `antwort_am`. The answer names status and the new deletion date; if the request is due afterwards, it carries only `"faellig":true` and is gone.
+3. Take a sponsor request over into sponsor management (critical): `--input '{"operation":"take_over","anfrage_id":"<request-id>","club_department_id":"<department-id>"}'`, then `comvenio action confirm …`. Comvenio creates company, contact person, e-mail and phone as a sponsor in the department in which you may manage sponsors; the request then loses its content and is deleted after 7 days. Taking over is no consent to advertising. Taking the same request over again creates no second sponsor; Comvenio then refuses another department (`festival_request_target_invalid`).
+4. Delete (critical): `--input '{"operation":"delete","anfrage_id":"<request-id>"}'` hides the request at once and deletes it for good after 30 days at the latest; with `"endgueltig":true` it is deleted for good at once (for instance at the request of the person who asked). Then `comvenio action confirm …`.
+
+Comvenio sets the periods itself: sponsor requests six months after the end of the festival, contact requests three months after the last answer, at the latest six months after receipt. Correcting details (name, e-mail, phone, company) is possible only on the page "Festanfragen", not through the action.
 
 ### Link files, resources and tags
 
@@ -330,6 +347,9 @@ comvenio action call cai.plan.09.guest_list_add_update_delete \
 comvenio action call cai.plan.10.detail --input '{"zone_id":"<zone-id>","detail_plan":{"name":"Zeltplan Detail"}}'
 comvenio action call cai.plan.11.export --input '{"event_id":"<event-id>","format":"pdf","hide_zone_ids":[],"hide_marker_ids":[],"hide_tables":false,"hide_labels":false}'   # critical
 ```
+
+**Internal markers** (contract `event-lageplan-marker-sichtbarkeit` v1, DEV only; rule of 2026-12-11: internal zones and markers do not appear at all for other clubs and guests, neither name nor coordinates): `"is_public":false` in `marker` (`create`) or `changes` (`update`) makes a marker internal, for example a cash desk: `--input '{"operation":"update","marker_id":"<marker-id>","changes":{"is_public":false}}'`. Accounts of other clubs (also the assigned guest club) and guests do not see it at all; in the own club planners and current members see it. Only `true` or `false`; left out keeps the value, new markers are public. Before writing, the CLI checks that the service knows the field (`create`: plan aggregate with `marker_visibility`, `update`: the marker itself); otherwise `marker_visibility_unsupported` and nothing is written. The plan export (`cai.plan.11.export`) always shows the public form; internal markers are missing there.
+
 
 ### 3D site plan
 
@@ -609,8 +629,9 @@ There is none. Publishing (`cai.event.05.publish`) sets `status=confirmed`; with
 the event also becomes public (`visibility_scope=public`).
 
 **Where do I add the programme of a multi-day festival?**
-On the respective child event, i.e. the festival day. The parent event only shows the aggregate of
-all festival days.
+On the respective child event, i.e. the festival day. The festival page shows the programmes of all
+published festival days in day order as the festival's programme; items on the parent event itself do
+not appear there once the festival has days.
 
 **Is a tournament an event with `event_type=competition`?**
 No. Tournaments are managed through the `tournament` actions as an execution of a tournament
@@ -1136,7 +1157,8 @@ Purpose: Wer arbeitet wann und wo — und wo ist noch Platz für mich?
 - `cai.event.35.page_scaffold` — show, set, mode, delete, preview, preview_revoke, menu_template_show, menu_template_set, menu_template_delete, theme_take_over (read, change with confirmation, change) · Scopes: `event.read`, `event.write`
 - `cai.event.36.feed_list_post_moderation_approve_reject` — list, post, edit, moderation, approve, reject (read, change with confirmation, change) · Scopes: `event.read`, `event.write`
 - `cai.event.37.feed_image_upload` — upload (change) · Scopes: `event.write`, `files.import`, `files.write`
-- `cai.event.38.public_anchor_sources` — areas, area, area_hours, program, sponsor_links, festival_days, festival, news, news_article, moments, menus (read) · Scopes: `event.read`
+- `cai.event.38.public_anchor_sources` — areas, area, area_hours, program, sponsor_links, festival_days, festival, news, news_article, moments, menus, live (read) · Scopes: `event.read`
+- `cai.event.39.festival_requests` — list, status, take_over, delete (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - Fields and values: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"event"}'` (the sign-in sets `club_id` — never in `--input`)
 
 **plan**

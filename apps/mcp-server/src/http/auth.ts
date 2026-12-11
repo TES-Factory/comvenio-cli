@@ -5,6 +5,7 @@ import {
 } from "@comvenio/auth";
 import {
   OAUTH_SCOPE_VALUES,
+  isFounderPersonaScope,
   isMachineGrantScope,
   type OAuthScope,
 } from "@comvenio/connector-contracts";
@@ -37,18 +38,32 @@ const MACHINE_CLIENT_STAND_IN = "https://machine-grant.invalid/";
 export function splitMachineIntrospection(raw: unknown): {
   result: unknown;
   machine_client_id: `cvg_client_${string}` | null;
+  founder_club_id: string | null;
 } {
-  if (raw === null || typeof raw !== "object" || Array.isArray(raw)
-    || !Object.hasOwn(raw, "client_kind")) {
-    return { result: raw, machine_client_id: null };
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    return { result: raw, machine_client_id: null, founder_club_id: null };
   }
-  const { client_kind: clientKind, client_id: clientId, ...rest } = raw as Record<string, unknown>;
+  if (!Object.hasOwn(raw, "client_kind")) {
+    // The founder mark exists only on a machine answer (dev-personas-own-club v1.1 § 5.1).
+    if (Object.hasOwn(raw, "persona_founder_club_id")) throw new Error("Die Introspection-Antwort ist ungültig.");
+    return { result: raw, machine_client_id: null, founder_club_id: null };
+  }
+  const {
+    client_kind: clientKind,
+    client_id: clientId,
+    persona_founder_club_id: founderClub,
+    ...rest
+  } = raw as Record<string, unknown>;
   if (clientKind !== "machine" || typeof clientId !== "string" || !MACHINE_CLIENT_ID.test(clientId)) {
+    throw new Error("Die Introspection-Antwort ist ungültig.");
+  }
+  if (Object.hasOwn(raw, "persona_founder_club_id") && typeof founderClub !== "string") {
     throw new Error("Die Introspection-Antwort ist ungültig.");
   }
   return {
     result: { ...rest, client_id: MACHINE_CLIENT_STAND_IN },
     machine_client_id: clientId as `cvg_client_${string}`,
+    founder_club_id: typeof founderClub === "string" ? founderClub : null,
   };
 }
 
@@ -122,9 +137,11 @@ export class IntrospectionBearerAuthenticator {
     }
     let introspection;
     let machineClientId: `cvg_client_${string}` | null = null;
+    let founderClubId: string | null = null;
     try {
       const split = splitMachineIntrospection(rawResult);
       machineClientId = split.machine_client_id;
+      founderClubId = split.founder_club_id;
       introspection = validateIntrospectionResult(split.result);
     } catch {
       throw runtimeError({
@@ -162,7 +179,12 @@ export class IntrospectionBearerAuthenticator {
         });
       }
       provider = null;
-      scopesAllowed = scopes.every((scope) => isMachineGrantScope(scope));
+      // dev-personas-own-club v1.1 § 5.1: admin.write and role.write only for the founder grant of
+      // a DEV test club, marked by the auth-service for exactly this club, and only in development.
+      const founder = input.environment === "development"
+        && founderClubId !== null && founderClubId === introspection.club_id;
+      scopesAllowed = scopes.every((scope) => isMachineGrantScope(scope)
+        || (founder && isFounderPersonaScope(scope)));
     } else {
       const registration = await this.#registrations.resolve(introspection.client_id);
       if (!registration?.enabled || registration.client_id !== introspection.client_id) {

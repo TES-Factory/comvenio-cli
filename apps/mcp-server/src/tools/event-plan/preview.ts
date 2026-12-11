@@ -422,6 +422,42 @@ function scaffoldPreview(operation: string, input: JsonObject): { effects: JsonV
   };
 }
 
+const FESTIVAL_TEMPLATE = "cai.event.31.festival_kinds_profile_template_apply";
+const TEMPLATE_PARTS = [
+  ["create_days", "days", "Festtage"],
+  ["create_areas", "areas", "Bereiche"],
+  ["create_program", "program", "Programmpunkte"],
+  ["create_checklist", "checklist", "Aufgaben"],
+] as const;
+
+/** "A", "A und B", "A, B und C". */
+function germanList(words: readonly string[]): string {
+  return words.length <= 1 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} und ${words.at(-1)}`;
+}
+
+/**
+ * template_apply creates festival days, areas, program items and tasks (checklist), each only if
+ * its switch is on (default on) and the row does not exist yet. How many is known only after the
+ * service ran, so the preview names what it creates and leaves the count open (affected_known
+ * false), instead of the generic "creates 0, updates 1" (event-service #247, simulation
+ * fest-planer-worker 2026-12-11). With every switch off nothing is created: the exact count 0.
+ */
+function templateApplyPreview(input: JsonObject): { effects: JsonValue[]; safe_summary: string; impact_summary?: string; affected_known?: false; affected_count?: number } {
+  const on = TEMPLATE_PARTS.filter(([flag]) => input[flag] !== false);
+  const kind = typeof input.kind === "string" && input.kind !== "" ? ` (${input.kind})` : "";
+  const effects: JsonValue[] = [{ type: "template_apply", parts: on.map(([, part]) => part) }];
+  if (on.length === 0) {
+    return { effects, affected_count: 0, safe_summary: `Die Festvorlage${kind} wird angewendet und legt nichts an: alle Schalter (create_days, create_areas, create_program, create_checklist) sind aus.` };
+  }
+  const list = germanList(on.map(([, , word]) => word));
+  return {
+    effects,
+    affected_known: false,
+    impact_summary: `Legt ${list} an, soweit sie noch fehlen. Anzahl erst nach Ausführung bekannt.`,
+    safe_summary: `Die Festvorlage${kind} wird auf das Fest angewendet und legt ${list} an, soweit sie noch fehlen; Vorhandenes wird übersprungen. Wie viele es werden, steht erst nach der Ausführung fest: Die Antwort nennt die angelegten Kennungen und je übersprungenem Eintrag den Grund (etwa EXISTS oder OUTSIDE_FESTIVAL für einen Tag außerhalb des Fests).`,
+  };
+}
+
 const GUEST_CLUBS = "cai.event.29.guest_club_list_invite_resend_update_cancel_respond";
 /** The event-service's sentence for clubs that are neither friends nor in one community. */
 export const CLUBS_NOT_CONNECTED = "Vereine müssen in derselben Gemeinschaft oder befreundet sein";
@@ -447,14 +483,68 @@ async function invitableClub(input: JsonObject, context: RequestContext, client:
   }
 }
 
+/** The club's festival requests (event-anfrage v1 § 3.3): confirmed are take_over and delete. */
+const FESTIVAL_REQUESTS = "cai.event.39.festival_requests";
+
+/**
+ * The request named by take_over or delete, read from the list of the page "Festanfragen" (§ 3.3)
+ * under the person's rights: the preview names fest and purpose, never who wrote or what (§ 6).
+ * take_over looks only among sponsor requests (§ 4.4). Not readable, foreign, due or gone: refused
+ * before anything is written.
+ */
+async function festivalRequestPreview(
+  operation: K8OperationDefinition,
+  input: JsonObject,
+  context: RequestContext,
+  client: ComvenioApiClient,
+): Promise<{ subject: string; summary: string; effects: JsonValue[]; safe_summary: string }> {
+  const takeOver = operation.operation === "take_over";
+  const rows = await client.request<JsonValue>({
+    method: "GET", service: "club", context,
+    path: `/clubs/${encodeURIComponent(String(input.club_id))}/event-anfragen`,
+    query: { status: "alle", ...(takeOver ? { zweck: "sponsor" } : {}) },
+  });
+  const wanted = typeof input.anfrage_id === "string" ? input.anfrage_id.toLowerCase() : "";
+  const row = (Array.isArray(rows) ? rows.map(record) : [])
+    .find((item) => typeof item.id === "string" && item.id.toLowerCase() === wanted && (!takeOver || item.zweck === "sponsor"));
+  if (!row) {
+    throw createConnectorError({
+      code: "NOT_FOUND", message: "Diese Festanfrage gibt es nicht oder du darfst sie nicht bearbeiten.",
+      request_id: context.request_id, retryable: false, detail: "festival_request_not_found",
+    });
+  }
+  const kind = row.zweck === "sponsor" ? "Sponsoranfrage" : "Kontaktanfrage";
+  const fest = typeof row.fest_titel === "string" && row.fest_titel !== "" ? ` zu „${row.fest_titel}“` : "";
+  const finalDelete = input.endgueltig === true;
+  const safeSummary = takeOver
+    ? "Die Sponsoranfrage wird in die Sponsorenverwaltung übernommen: Firma, Ansprechperson, E-Mail und Telefon werden als Sponsor in der gewählten Abteilung angelegt. Die Anfrage verliert danach ihren Inhalt, auch die Nachricht, und wird nach 7 Tagen gelöscht. Die Übernahme ist keine Werbeeinwilligung und löst keine Werbung aus."
+    : finalDelete
+      ? "Die Festanfrage wird sofort endgültig gelöscht, mit allen Angaben der anfragenden Person."
+      : "Die Festanfrage wird gelöscht: Sie ist sofort für niemanden im Verein mehr sichtbar und wird spätestens nach 30 Tagen endgültig gelöscht.";
+  return {
+    subject: `${kind}${fest}`.slice(0, 500),
+    summary: `festival-requests: ${operation.operation} erfordert eine zweite, unveränderte Bestätigung.`,
+    effects: [
+      { type: "risk", risk_class: operation.risk_class },
+      { type: "external_effect", external_effect: operation.external_effect },
+      { type: "backend_recheck", enabled: true },
+      { type: "current_state", value: { zweck: row.zweck ?? null, status: row.status ?? null, loeschen_faellig_at: row.loeschen_faellig_at ?? null } },
+      { type: "destructive_change", recoverable: false },
+      ...(takeOver ? [{ type: "festival_request_taken_over", advertising_consent: false }] : [{ type: "festival_request_deleted", final: finalDelete }]),
+    ],
+    safe_summary: safeSummary,
+  };
+}
+
 export async function buildEventPreview(
   definition: K8ActionDefinition,
   operation: K8OperationDefinition,
   inputValue: JsonValue,
   context: RequestContext,
   client: ComvenioApiClient,
-): Promise<{ subject: string; summary: string; effects: JsonValue[]; safe_summary?: string; affected_count?: number }> {
+): Promise<{ subject: string; summary: string; effects: JsonValue[]; safe_summary?: string; affected_count?: number; affected_known?: false; impact_summary?: string }> {
   const input = record(inputValue);
+  if (definition.action_id === FESTIVAL_REQUESTS) return festivalRequestPreview(operation, input, context, client);
   const mealReport = definition.action_id === "cai.event.32.meal_get_set_orders_summary_export_order" && operation.operation === "order";
   const report = mealReport ? await mealReportPreview(input, context, client) : null;
   const current = report ? { subject: report.subject, current_state: null } : await eventSubject(input, context, client, FESTIVAL_PLANNER.has(definition.action_id) ? "festival" : OWN_CLUB_EVENT.has(definition.action_id) ? "event" : false);
@@ -482,6 +572,16 @@ export async function buildEventPreview(
   if (report) effects.push(...report.effects);
   let safeSummary: string | undefined = report?.safe_summary;
   let affectedCount: number | undefined;
+  let affectedKnown: false | undefined;
+  let impactSummary: string | undefined;
+  if (definition.action_id === FESTIVAL_TEMPLATE && operation.operation === "template_apply") {
+    const template = templateApplyPreview(input);
+    effects.push(...template.effects);
+    safeSummary = template.safe_summary;
+    affectedCount = template.affected_count;
+    affectedKnown = template.affected_known;
+    impactSummary = template.impact_summary;
+  }
   const meals = definition.action_id === "cai.event.32.meal_get_set_orders_summary_export_order";
   if (meals && operation.operation === "set" && Array.isArray(input.meals)) {
     const bindings = await bindingChanges(input, context, client);
@@ -595,5 +695,8 @@ export async function buildEventPreview(
     ...(safeSummary ? { safe_summary: safeSummary } : {}),
     // The exact number of tables for the confirmation widget (domain-runtime affectedCount).
     ...(affectedCount !== undefined ? { affected_count: affectedCount } : {}),
+    // template_apply: the count is known only after the write; the impact line says what is created.
+    ...(affectedKnown === false ? { affected_known: false as const } : {}),
+    ...(impactSummary ? { impact_summary: impactSummary } : {}),
   };
 }
