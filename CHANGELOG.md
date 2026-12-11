@@ -17,6 +17,15 @@ Die Einträge folgen
   danach nicht gesperrt: ein erneuter Aufruf bekommt dieselbe Meldung und schreibt nichts doppelt.
   `OUTCOME_UNKNOWN` bleibt für Zeitüberschreitung, Verbindungsabbruch und Serverfehler nach dem
   Senden.
+- Antwortet Comvenio auf einen Schreibaufruf mit 2xx, aber ohne JSON, heißt das ebenfalls
+  `SAVED_RESPONSE_UNREADABLE` (ohne Kennung) statt `OUTCOME_UNKNOWN`.
+- Neuer öffentlicher Fehlercode `FIELD_NOT_SAVED` („Feld nicht übernommen: <Feld>.“, homepage-datenanker
+  v1.5.3, nur DEV): Fehlt nach einer angenommenen Änderung beim Zurücklesen ein gesendetes Feld
+  (bisher `CONFLICT` `field_not_saved`, beim Kunden als `OUTCOME_UNKNOWN` mit 24 Stunden Sperre),
+  nennt die Meldung das Feld; das Feld gilt weiter als nicht gespeichert, auch ein gelöschter Wert,
+  den das Zurücklesen nicht zeigt. Der Aufruf ist nicht gesperrt: derselbe Schlüssel sendet die
+  Änderung erneut; nach einem Anlegen nennt die Meldung die Kennung des angelegten Eintrags, und
+  derselbe Schlüssel antwortet gleich, ohne doppelt anzulegen.
 
 ### Added
 

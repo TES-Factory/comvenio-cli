@@ -13,7 +13,8 @@ Gespeichert, die Antwort des Dienstes war aber nicht lesbar.
 ## Typische Ursachen
 
 - Comvenio hat die schreibende Aktion angenommen und gespeichert, die Antwort hatte aber eine
-  andere Form als erwartet, etwa ein Feld ohne Wert, das die Aktion als Pflichtfeld kennt.
+  andere Form als erwartet, etwa ein Feld ohne Wert, das die Aktion als Pflichtfeld kennt, oder
+  sie war gar kein JSON (dann nennt die Meldung keine Kennung).
 - Die Änderung ist sicher gespeichert. Lässt sich die Kennung des Eintrags sicher bestimmen, steht
   sie in der Meldung (`Kennung: …`) und in `--json` im Feld `saved_id`.
 - Ein Aufruf mit demselben `--idempotency-key` ist nicht gesperrt: Er bekommt dieselbe Meldung und

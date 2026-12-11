@@ -28,6 +28,8 @@ export const PUBLIC_TOOL_ERROR_OUTPUT_SCHEMA = z.object({
   retry_after_seconds: z.number().int().positive().optional(),
   // SAVED_RESPONSE_UNREADABLE only: the id of the saved object, where it is certain.
   saved_id: z.string().uuid().optional(),
+  // FIELD_NOT_SAVED only: the sent fields the read-back did not show (field names).
+  fields: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,63}$/u)).max(32).optional(),
 }).strict();
 
 function withoutDialect(schema: Record<string, unknown>): Record<string, unknown> {

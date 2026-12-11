@@ -8,6 +8,7 @@ import {
   formatPublicError,
   isPublicErrorCode,
   publicErrorCode,
+  publicFieldNames,
   renderPublicError,
   resolvePublicErrorLang,
   type PublicError,
@@ -51,6 +52,8 @@ export type CliPublicError = PublicError & {
    * certainly (a UUID). Shown as its own line and in --json.
    */
   saved_id?: string;
+  /** FIELD_NOT_SAVED: the sent fields the read-back did not show (field names only). */
+  fields?: string[];
 };
 
 const SAVED_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
@@ -94,6 +97,7 @@ export function toPublicError(
   let detail: string | undefined;
   let retryAfter: number | null = null;
   let savedId: string | undefined;
+  let fields: string[] = [];
 
   if (error instanceof PublicCliError) {
     code = error.code;
@@ -113,9 +117,11 @@ export function toPublicError(
       code = data.code;
       if (typeof data.detail === "string") detail = data.detail;
       // Saved, the answer unreadable (decision 2026-12-11): the id only as a UUID, never free text.
-      if (code === "SAVED_RESPONSE_UNREADABLE" && typeof data.saved_id === "string" && SAVED_ID.test(data.saved_id)) {
+      if ((code === "SAVED_RESPONSE_UNREADABLE" || code === "FIELD_NOT_SAVED") && typeof data.saved_id === "string" && SAVED_ID.test(data.saved_id)) {
         savedId = data.saved_id;
       }
+      // A field the read-back did not show (homepage-datenanker v1.5.3): names only.
+      if (code === "FIELD_NOT_SAVED") fields = publicFieldNames(data.fields);
     } else {
       // Older tool answers carry only `error`; JSON-RPC errors only the internal `code`.
       const internal = typeof data?.error === "string"
@@ -155,7 +161,13 @@ export function toPublicError(
     // and in --json.
     reason: detail ?? null,
     retry_after_seconds: retryAfter,
+    fields,
   });
+  if (code === "FIELD_NOT_SAVED" && (fields.length > 0 || savedId !== undefined)) {
+    // After a create: the entry exists; the field is set on it by a change (v1.5.3 § 2).
+    const created = savedId === undefined ? {} : { saved_id: savedId, detail: options.lang === "en" ? `Created, ID: ${savedId}` : `Angelegt, Kennung: ${savedId}` };
+    return { ...rendered, ...(fields.length > 0 ? { fields } : {}), ...created };
+  }
   // A machine grant cannot sign in again with more scopes; a new grant carries them.
   if (code === "SCOPE_REQUIRED" && options.machine_grant) {
     const missing = requiredScopes.join(", ");

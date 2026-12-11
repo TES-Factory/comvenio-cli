@@ -253,6 +253,13 @@ export function publicReasonSentence(
   return entry.code === code ? entry[lang] : null;
 }
 
+/** The field names of a FIELD_NOT_SAVED answer that may be shown: names only, at most 32. */
+export function publicFieldNames(fields: unknown): string[] {
+  if (!Array.isArray(fields)) return [];
+  const names = fields.filter((field): field is string => typeof field === "string" && /^[a-z][a-z0-9_]{0,63}$/u.test(field));
+  return [...new Set(names)].slice(0, 32);
+}
+
 /** --lang wins, then LC_ALL/LANG of the environment, otherwise German. */
 export function resolvePublicErrorLang(
   explicit: string | undefined,
@@ -293,6 +300,8 @@ export function renderPublicError(input: {
   reason?: string | null;
   /** Waiting time of a RATE_LIMITED answer (Retry-After, fair-use bucket); named in the cause. */
   retry_after_seconds?: number | null;
+  /** FIELD_NOT_SAVED: the sent fields the read-back did not show; only field names are named. */
+  fields?: readonly string[] | null;
 }): PublicError {
   const entry = PUBLIC_ERROR_CATALOG[input.code] ?? PUBLIC_ERROR_CATALOG.UNKNOWN_ERROR!;
   const required = [...new Set(input.required_scopes ?? [])].sort();
@@ -307,9 +316,12 @@ export function renderPublicError(input: {
   const sentence = publicReasonSentence(input.code, input.reason, input.lang);
   const wait = input.code === "RATE_LIMITED" ? waitSentence(input.retry_after_seconds, input.lang) : null;
   const shownCause = cause ?? text.cause.replace(/\s*\{[a-z_]+\}/gu, "");
+  // "Feld nicht übernommen: public_stand_date." (homepage-datenanker v1.5.3, decision 2026-12-11).
+  const fields = input.code === "FIELD_NOT_SAVED" ? publicFieldNames(input.fields) : [];
+  const message = fields.length > 0 ? `${text.message.replace(/\.$/u, "")}: ${fields.join(", ")}.` : text.message;
   return {
     code: input.code,
-    message: sentence ? `${text.message} ${sentence}` : text.message,
+    message: sentence ? `${message} ${sentence}` : message,
     cause: wait ? `${shownCause} ${wait}` : shownCause,
     next_command: nextCommand
       ?? (input.code === "SCOPE_REQUIRED" ? "comvenio login" : entry.next_command),

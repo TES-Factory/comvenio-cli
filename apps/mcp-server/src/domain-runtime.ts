@@ -6,7 +6,7 @@ import type {
   CapabilitySnapshot,
   OAuthEnvironment,
 } from "@comvenio/auth";
-import type { ComvenioApiClient } from "@comvenio/comvenio-client";
+import { isUnreadableSuccess, type ComvenioApiClient } from "@comvenio/comvenio-client";
 import {
   ACTION_CONFIRM_INPUT_SCHEMA,
   CONFIRMATION_WIDGET_SCHEMA,
@@ -32,7 +32,8 @@ import type {
   JobFilePlatform,
   JobFileRequestBinding,
 } from "./jobs/platform.ts";
-import { publicToolError, savedResponseUnreadable } from "./public-tool-error.ts";
+import { fieldNotSavedResult, publicToolError, savedResponseUnreadable } from "./public-tool-error.ts";
+import { fieldNotSavedError, notSavedFields } from "./field-not-saved.ts";
 import { BoundedCache, memoizeByIdentity } from "./schema-cache.ts";
 import type { ToolSecurityScheme } from "./tool-security-schemes.ts";
 import {
@@ -178,6 +179,17 @@ interface DomainCallPhase {
    * (decision 2026-12-11). `saved_id` is the id of the saved object where it is certain.
    */
   saved?: { saved_id: string | null };
+  /** Set once a POST of this call came back with 2xx: a repeat of the write would create again. */
+  write_created?: boolean;
+  /** The id of what the last POST of this call created, where its answer names it as a UUID. */
+  created_id?: string;
+  /** Set when a write request came back with 2xx but no readable JSON (isUnreadableSuccess). */
+  unreadable_write?: boolean;
+  /**
+   * Set when the write was answered with 2xx but reading back did not show these sent fields
+   * (homepage-datenanker v1.5.3): FIELD_NOT_SAVED, the change counts as not saved, no lock.
+   */
+  not_saved?: { fields: string[]; created_id: string | null };
 }
 
 interface DomainCallSafety {
@@ -390,6 +402,30 @@ export function savedObjectId(actionId: string, input: JsonValue, result: JsonVa
   return found ? found.toLowerCase() : null;
 }
 
+/**
+ * What the coordinator keeps under a key instead of a result when the write was answered with 2xx
+ * but its answer is no result (decision 2026-12-11): a field the read-back did not show (only after
+ * a POST, so a repeat creates nothing twice) or an answer without JSON. A repeat with the same key
+ * meets the record and hears the same, without a lock.
+ */
+const WRITE_RECORD = "__comvenio_write_record";
+type WriteRecord = { kind: "field_not_saved"; fields: string[]; created_id: string | null } | { kind: "answer_unreadable" };
+function writeRecord(record: WriteRecord): JsonValue {
+  return record.kind === "field_not_saved"
+    ? { [WRITE_RECORD]: record.kind, fields: [...record.fields], created_id: record.created_id }
+    : { [WRITE_RECORD]: record.kind };
+}
+function readWriteRecord(value: JsonValue): WriteRecord | null {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
+  const kind = value[WRITE_RECORD];
+  if (kind === "answer_unreadable" && Object.keys(value).length === 1) return { kind };
+  if (kind === "field_not_saved" && Object.keys(value).length === 3 && Array.isArray(value.fields)) {
+    const created = typeof value.created_id === "string" && SAVED_ID.test(value.created_id) ? value.created_id : null;
+    return { kind, fields: value.fields.filter((field): field is string => typeof field === "string"), created_id: created };
+  }
+  return null;
+}
+
 /** Marks the call as saved: its result is held (decision 2026-12-11). A withheld answer stays unknown. */
 function markSaved(call: DomainCallSafety, result: JsonValue): void {
   if (isAnswerWithheld(result)) return;
@@ -436,10 +472,30 @@ class DomainWriteCoordinator {
           const call = calls.getStore();
           if (call) call.phase.write_dispatched = true;
         }
-        const value = await client.request<T>(request);
+        let value: T;
+        try {
+          value = await client.request<T>(request);
+        } catch (error) {
+          // 2xx without readable JSON: the write was carried out, only its answer is unreadable.
+          const call = writes && isUnreadableSuccess(error) ? calls.getStore() : undefined;
+          if (call) {
+            call.phase.write_step_succeeded = true;
+            call.phase.unreadable_write = true;
+            if (request.method === "POST") call.phase.write_created = true;
+          }
+          throw error;
+        }
         if (writes) {
           const call = calls.getStore();
-          if (call) call.phase.write_step_succeeded = true;
+          if (call) {
+            call.phase.write_step_succeeded = true;
+            if (request.method === "POST") {
+              call.phase.write_created = true;
+              // What the POST created, so a refusal after it can name the entry (v1.5.3 § 2).
+              const created = value !== null && typeof value === "object" && !Array.isArray(value) ? value.id : undefined;
+              if (typeof created === "string" && SAVED_ID.test(created)) call.phase.created_id = created.toLowerCase();
+            }
+          }
         }
         return value;
       },
@@ -515,6 +571,16 @@ class DomainWriteCoordinator {
       });
     }
     if (acquired.status === "completed") {
+      // A repeat meets the record of a write whose answer was no result: the same answer again.
+      const record = readWriteRecord(acquired.result);
+      if (record?.kind === "field_not_saved") {
+        call.phase.not_saved = { fields: record.fields, created_id: record.created_id };
+        throw fieldNotSavedError(request.context, record.fields);
+      }
+      if (record?.kind === "answer_unreadable") {
+        call.phase.saved = { saved_id: null };
+        throw unreadableAnswer(request.context.request_id);
+      }
       // A repeat meets the stored result of the saved write: the same answer, no lock.
       markSaved(call, acquired.result);
       return structuredClone(acquired.result);
@@ -524,6 +590,26 @@ class DomainWriteCoordinator {
     try {
       result = await mutation();
     } catch (error) {
+      // homepage-datenanker v1.5.3: 2xx, but reading back did not show a sent field. The change
+      // counts as not saved and the key is not held: a repeat sends again. After a POST the record
+      // stays instead, so the same key does not create a second object (decision 2026-12-11).
+      const fields = call.phase.write_step_succeeded ? notSavedFields(error) : null;
+      if (fields) {
+        if (call.phase.write_created) {
+          await this.#keep(key, payloadHash, ownerToken, writeRecord({ kind: "field_not_saved", fields: [...fields], created_id: call.phase.created_id ?? null }), request.context.request_id);
+        } else {
+          await this.stateStore.abortWrite(key, payloadHash, ownerToken);
+        }
+        call.phase.not_saved = { fields: [...fields], created_id: call.phase.write_created ? call.phase.created_id ?? null : null };
+        throw error;
+      }
+      // 2xx without readable JSON on the write itself: saved, the answer unreadable. The record
+      // keeps the key, so a repeat answers the same and writes nothing again (decision 2026-12-11).
+      if (call.phase.unreadable_write && isUnreadableSuccess(error)) {
+        await this.#keep(key, payloadHash, ownerToken, writeRecord({ kind: "answer_unreadable" }), request.context.request_id);
+        call.phase.saved = { saved_id: null };
+        throw error;
+      }
       if (call.phase.write_step_succeeded) {
         // An earlier step wrote: the key stays held until it expires (24 hours), and the
         // caller hears an unknown outcome, never a refusal that says nothing ran.
@@ -550,21 +636,24 @@ class DomainWriteCoordinator {
     // took it, and a repeat with the same key meets "running" instead of writing a second time
     // (sixth reading 636c3ca6, 1). The caller hears an unknown outcome that names the lock,
     // not an unexpected error (review 1edc32a6, finding 2).
+    await this.#keep(key, payloadHash, ownerToken, storedWriteResult(call.action_id, call.operation, result), request.context.request_id);
+    // Saved and held: a repeat with the same key answers this result and writes nothing again.
+    // What fails from here on is the reading of the answer, not the write (decision 2026-12-11).
+    markSaved(call, result);
+    return result;
+  }
+
+  /** Keeps a result (or record) under the key; a store that fails leaves the reservation held. */
+  async #keep(key: string, payloadHash: string, ownerToken: string, value: JsonValue, requestId: string): Promise<void> {
     let completed: boolean;
     try {
-      completed = await this.stateStore.completeWrite(
-        key,
-        payloadHash,
-        ownerToken,
-        storedWriteResult(call.action_id, call.operation, result),
-        this.#ttlMs,
-      );
+      completed = await this.stateStore.completeWrite(key, payloadHash, ownerToken, value, this.#ttlMs);
     } catch {
       throw createConnectorError({
         code: "UPSTREAM_UNAVAILABLE",
         message: "Das Ergebnis der Schreibaktion konnte nicht gespeichert werden.",
         detail: WRITE_RESULT_NOT_STORED,
-        request_id: request.context.request_id,
+        request_id: requestId,
         retryable: false,
       });
     }
@@ -572,15 +661,21 @@ class DomainWriteCoordinator {
       throw createConnectorError({
         code: "CONFLICT",
         message: "Der Schreibnachweis ist während der Ausführung abgelaufen.",
-        request_id: request.context.request_id,
+        request_id: requestId,
         retryable: false,
       });
     }
-    // Saved and held: a repeat with the same key answers this result and writes nothing again.
-    // What fails from here on is the reading of the answer, not the write (decision 2026-12-11).
-    markSaved(call, result);
-    return result;
   }
+}
+
+/** The error of a repeat that meets the record of an unreadable answer; the runtime reports it as saved. */
+function unreadableAnswer(requestId: string): Error {
+  return createConnectorError({
+    code: "UPSTREAM_UNAVAILABLE",
+    message: "Der Comvenio-Dienst hat eine ungültige Antwort geliefert.",
+    request_id: requestId,
+    retryable: false,
+  });
 }
 
 /**
@@ -1314,6 +1409,8 @@ function executionError(
   // The write is saved and held (2xx, result stored under the key): whatever failed after it —
   // in every tool set the check of the answer against the output schema — is no unknown outcome
   // (decision 2026-12-11). One place for all tool sets instead of each check on its own.
+  // homepage-datenanker v1.5.3: a sent field the read-back did not show, without lock.
+  if (phase?.not_saved) return fieldNotSavedResult(context, phase.not_saved.fields, phase.not_saved.created_id);
   if (phase?.saved) return savedResponseUnreadable(context, phase.saved.saved_id);
   return publicToolError(context, publicOrigin, error, effect, actionId);
 }
