@@ -2,8 +2,8 @@
 // - cai.event.04 update: festival day fields day_title, day_color, day_image_* (§ 4.1);
 // - cai.event.09 update: image_kind (§ 3.4); category fun in the public filter of cai.event.38 (§ 3.1);
 // - cai.event.13 add/update: place_text with the fixed privacy sentence (§ 2.1);
-// - cai.event.18: unpaid_support_confirmed only over the confirmed operation link_support_confirm
-//   with the fixed sentence; link_update may only clear it (§ 6.1);
+// - cai.event.18: the confirmation of v1.5 § 6.1 is gone with v1.5.2 (tests in
+//   event-v152-supported-texte.contract.test.ts); the read still passes the field on;
 // - cai.plan.04 update: public_stand_date with the fixed planner sentence (§ 7);
 // - a change counts as saved only after a successful read-back (§ 2.1, § 4.1, § 9 step 4).
 import { describe, expect, test } from "bun:test";
@@ -16,7 +16,7 @@ import { K8_ACTION_DEFINITIONS } from "../src/tools/event-plan/definitions.ts";
 import { executeK8Operation } from "../src/tools/event-plan/handlers.ts";
 import { buildEventPreview } from "../src/tools/event-plan/preview.ts";
 import {
-  K8_ACTION_SCHEMAS, PLACE_TEXT_NOTICE, PLAN_STAND_NOTICE, SUPPORT_NOTICE,
+  K8_ACTION_SCHEMAS, PLACE_TEXT_NOTICE, PLAN_STAND_NOTICE,
 } from "../src/tools/event-plan/schemas.ts";
 
 type Args = Parameters<typeof executeK8Operation>;
@@ -243,53 +243,6 @@ describe("cai.event.13: place text (v1.5 § 2.1)", () => {
     const error = await serviceRefuses(PROGRAM, { operation: "update", item_id: item, changes: { area_id: area, place_text: "Eingang" } }, 422, "program_place_with_area: place_text only without an area of its own");
     expect(error.detail).toBe("program_place_with_area");
     expect(shown(error, PROGRAM).message).toContain("Standardbereich");
-  });
-});
-
-describe("cai.event.18: unpaid support (v1.5 § 6.1)", () => {
-  const row = (confirmed: boolean) => ({ id: link, event_id: event, advertiser_id: advertiser, tier: "supporter", sort_order: 0, is_sponsored: false, unpaid_support_confirmed: confirmed });
-
-  test("link_update may clear the confirmation, never set it", () => {
-    expect(parses(SPONSOR, { operation: "link_update", event_id: event, link_id: link, changes: { unpaid_support_confirmed: false } })).toBe(true);
-    const parsed = K8_ACTION_SCHEMAS[SPONSOR].input.safeParse({ club_id: club, operation: "link_update", event_id: event, link_id: link, changes: { unpaid_support_confirmed: true } });
-    expect(parsed.success).toBe(false);
-    expect(JSON.stringify(parsed.error?.issues)).toContain("link_support_confirm");
-  });
-
-  test("link_support_confirm is a confirmed write with the fixed sentence in its preview", async () => {
-    const operation = K8_ACTION_DEFINITIONS[SPONSOR].operations.link_support_confirm!;
-    expect(operation.risk_class).toBe("critical_write");
-    expect(operation.execution_gate).toBe("event_confirmation");
-    expect(operation.external_effect).toBe("comvenio_public");
-    expect(SUPPORT_NOTICE).toBe("Supported by nur ohne Gegenleistung. Bekommt der Partner etwas dafür, etwa Werbung für Geld, Ware oder eine Leistung, setze ‚gesponsert‘.");
-    const input = { club_id: club, operation: "link_support_confirm", event_id: event, link_id: link };
-    const client = { request: async () => ({ id: event, club_id: club, title: "Gründungsfest", status: "planned" }) } as any;
-    const preview = await buildEventPreview(K8_ACTION_DEFINITIONS[SPONSOR], operation, input, context, client);
-    expect(preview.safe_summary).toContain(SUPPORT_NOTICE);
-  });
-
-  test("the write sets only the confirmation; saved after the link list shows it", async () => {
-    const { result, requests } = await run(SPONSOR, { operation: "link_support_confirm", event_id: event, link_id: link }, {
-      [`GET /events/${event}/sponsor-links`]: seq([row(false)], [row(true)]),
-      [`PATCH /events/sponsor-links/${link}`]: row(true),
-    });
-    expect(requests.find((r) => r.method === "PATCH").body).toEqual({ unpaid_support_confirmed: true });
-    expect(result.unpaid_support_confirmed).toBe(true);
-    expect(result.notice).toBe(SUPPORT_NOTICE);
-  });
-
-  test("a service that does not keep it: not saved", async () => {
-    const error = await refused(SPONSOR, { operation: "link_support_confirm", event_id: event, link_id: link }, {
-      [`GET /events/${event}/sponsor-links`]: [row(false)],
-      [`PATCH /events/sponsor-links/${link}`]: row(false),
-    });
-    expect(error.detail).toBe("field_not_saved");
-  });
-
-  test("422 support_and_sponsored has its own sentence", async () => {
-    const error = await serviceRefuses(SPONSOR, { operation: "link_support_confirm", event_id: event, link_id: link }, 422, "support_and_sponsored");
-    expect(error.detail).toBe("support_and_sponsored");
-    expect(shown(error, SPONSOR).message).toContain("gesponsert");
   });
 });
 
