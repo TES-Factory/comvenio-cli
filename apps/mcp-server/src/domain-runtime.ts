@@ -164,6 +164,8 @@ interface DomainMutationRequest {
   operation?: { operation: string };
   input: JsonValue;
   context: RequestContext;
+  /** Checked before a repeat is answered with the stored result (event-anfrage v1.2 § 4). */
+  replay_guard?: () => Promise<void>;
 }
 
 /** The phase a tool call reached: set once it hands a write to the backend or starts a job. */
@@ -403,6 +405,24 @@ export function savedObjectId(actionId: string, input: JsonValue, result: JsonVa
 }
 
 /**
+ * Writes on one object named by the input: an answer without JSON still names that object for
+ * certain (area-color-palette v1 ACP-A6: an unreadable answer of an area update is
+ * SAVED_RESPONSE_UNREADABLE with the area id). Only operations that change exactly this object.
+ */
+const SAVED_TARGET_FIELD: Readonly<Record<string, string>> = {
+  "cai.event.09.area_list_add_show_update_delete_bulk_copy:update": "area_id",
+};
+
+/** The id of the changed object an unreadable answer leaves certain, or null. */
+function savedTargetId(call: DomainCallSafety): string | null {
+  const field = SAVED_TARGET_FIELD[`${call.action_id}:${call.operation}`];
+  const input = call.input;
+  if (!field || input === null || typeof input !== "object" || Array.isArray(input)) return null;
+  const value = input[field];
+  return typeof value === "string" && SAVED_ID.test(value) ? value.toLowerCase() : null;
+}
+
+/**
  * What the coordinator keeps under a key instead of a result when the write was answered with 2xx
  * but its answer is no result (decision 2026-12-11): a field the read-back did not show (only after
  * a POST, so a repeat creates nothing twice) or an answer without JSON. A repeat with the same key
@@ -549,6 +569,10 @@ class DomainWriteCoordinator {
       ownerToken,
       this.#ttlMs,
     );
+    // A repeat of a finished write first runs the check of its action (event-anfrage v1.2 § 4:
+    // the right at exactly this row), before the call counts as write phase: the check is a read,
+    // nothing is written again, and its refusal (or failed read) replaces the stored result.
+    if (acquired.status === "completed" && request.replay_guard) await request.replay_guard();
     // A held or finished key belongs to another run of the same write: its outcome may be
     // unknown, so these answers count as write phase. A newly acquired key enters the write
     // phase only when its first write request leaves (track) or a job starts: a failing
@@ -578,7 +602,7 @@ class DomainWriteCoordinator {
         throw fieldNotSavedError(request.context, record.fields);
       }
       if (record?.kind === "answer_unreadable") {
-        call.phase.saved = { saved_id: null };
+        call.phase.saved = { saved_id: savedTargetId(call) };
         throw unreadableAnswer(request.context.request_id);
       }
       // A repeat meets the stored result of the saved write: the same answer, no lock.
@@ -607,7 +631,7 @@ class DomainWriteCoordinator {
       // keeps the key, so a repeat answers the same and writes nothing again (decision 2026-12-11).
       if (call.phase.unreadable_write && isUnreadableSuccess(error)) {
         await this.#keep(key, payloadHash, ownerToken, writeRecord({ kind: "answer_unreadable" }), request.context.request_id);
-        call.phase.saved = { saved_id: null };
+        call.phase.saved = { saved_id: savedTargetId(call) };
         throw error;
       }
       if (call.phase.write_step_succeeded) {
