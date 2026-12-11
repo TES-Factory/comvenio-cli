@@ -165,16 +165,30 @@ export abstract class K10ToolSet {
         }
         if (result !== null && typeof result === "object" && !Array.isArray(result) && result.confirmation_required === true) status = "confirmation_required";
       }
-      const parsed = K10_ACTION_SCHEMAS[definition.action_id].output.safeParse(result);
-      if (!parsed.success) throw connectorError(context, "UPSTREAM_UNAVAILABLE", "Der Fachservice hat keine freigegebene Buchungs-, Objekt- oder Aufgabenantwort geliefert.");
+      const contract = K10_ACTION_SCHEMAS[definition.action_id];
+      const parsed = contract.output.safeParse(result);
+      // shift-confirmation v1 SC-A11: the answer of a completed shift write must have the contract's
+      // form; another form fails here, after the write was saved, and the runtime reports it as
+      // SAVED_RESPONSE_UNREADABLE (never OUTCOME_UNKNOWN, never a second write).
+      const check = status === "completed" ? contract.results?.[operation.operation] : undefined;
+      if (!parsed.success || (check && !check(parsed.data as JsonValue, input))) throw connectorError(context, "UPSTREAM_UNAVAILABLE", "Der Fachservice hat keine freigegebene Buchungs-, Objekt- oder Aufgabenantwort geliefert.");
       assertJson(parsed.data, context);
       return { action_id: definition.action_id, operation: operation.operation, status, result: parsed.data };
     } catch (error) {
       if (isConnectorError(error) && error.code === "PERMISSION_DENIED") {
         await this.#dependencies.on_backend_forbidden?.({ action_id: definition.action_id, operation: operation.operation, context });
-        throw connectorError(context, "PERMISSION_DENIED", "Der Fachservice hat die Aktion im aktuellen Kontext abgelehnt.");
+        // A reviewed reason of the task-service stays (shift-confirmation v1 § 3.1: assignments to
+        // shifts in a bulk creation need manage_tasks); publicToolError passes only reviewed codes.
+        throw createConnectorError({
+          code: "PERMISSION_DENIED", message: "Der Fachservice hat die Aktion im aktuellen Kontext abgelehnt.", request_id: context.request_id, retryable: false,
+          ...(error.detail === "einteilung_nur_planer" ? { detail: error.detail } : {}),
+        });
       }
-      if (isConnectorError(error) && error.code === "NOT_FOUND") throw connectorError(context, "NOT_FOUND", "Die angeforderte Buchungs-, Objekt- oder Aufgabenressource wurde nicht gefunden.");
+      if (isConnectorError(error) && error.code === "NOT_FOUND") {
+        // shift-confirmation v1 § 3.1: the target member is no active member of the shift's club.
+        const kept = definition.action_id === "cai.task.08.assign" && error.detail === "mitglied_unbekannt" ? { detail: error.detail } : {};
+        throw createConnectorError({ code: "NOT_FOUND", message: "Die angeforderte Buchungs-, Objekt- oder Aufgabenressource wurde nicht gefunden.", request_id: context.request_id, retryable: false, ...kept });
+      }
       throw error;
     }
   }

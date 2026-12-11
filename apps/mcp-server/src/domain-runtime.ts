@@ -411,7 +411,19 @@ export function savedObjectId(actionId: string, input: JsonValue, result: JsonVa
  */
 const SAVED_TARGET_FIELD: Readonly<Record<string, string>> = {
   "cai.event.09.area_list_add_show_update_delete_bulk_copy:update": "area_id",
+  // shift-confirmation v1 § 3.2, § 3.3, § 3.4a (SC-A11): the assignment named in the input.
+  "cai.task.12.assignment_list_show_update_delete:confirm": "assignment_id",
+  "cai.task.12.assignment_list_show_update_delete:reject": "assignment_id",
+  "cai.task.12.assignment_list_show_update_delete:respond": "assignment_id",
+  // menu-sold-out-staff v1 § 3.1 (MSO-A9): the event card whose list the switch changed.
+  "cai.event.28.menu_list_assign_unassign:sold_out": "event_menu_id",
 };
+
+/**
+ * Writes that create an object: only the answer's own id names it; a <domain>_id of the answer or
+ * input would name the parent (cai.task.08.assign: the shift, not the assignment), so without it none.
+ */
+const SAVED_ID_FROM_ANSWER_ONLY: ReadonlySet<string> = new Set(["cai.task.08.assign:assign"]);
 
 /** The id of the changed object an unreadable answer leaves certain, or null. */
 function savedTargetId(call: DomainCallSafety): string | null {
@@ -449,7 +461,12 @@ function readWriteRecord(value: JsonValue): WriteRecord | null {
 /** Marks the call as saved: its result is held (decision 2026-12-11). A withheld answer stays unknown. */
 function markSaved(call: DomainCallSafety, result: JsonValue): void {
   if (isAnswerWithheld(result)) return;
-  call.phase.saved = { saved_id: savedObjectId(call.action_id, call.input, result) };
+  // The object named in the input is certain for writes on exactly that object (SAVED_TARGET_FIELD);
+  // an answer of another form might name a different one.
+  const target = savedTargetId(call);
+  const answerOnly = SAVED_ID_FROM_ANSWER_ONLY.has(`${call.action_id}:${call.operation}`);
+  const own = result !== null && typeof result === "object" && !Array.isArray(result) && typeof result.id === "string" && SAVED_ID.test(result.id) ? result.id.toLowerCase() : null;
+  call.phase.saved = { saved_id: target ?? (answerOnly ? own : savedObjectId(call.action_id, call.input, result)) };
 }
 
 /**

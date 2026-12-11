@@ -630,13 +630,14 @@ export async function buildEventPreview(
     effects.push({ type: "layout_unlocked", reason: typeof input.reason === "string" ? input.reason : "" });
     safeSummary = "Die Aufstellung wird entsperrt: Lage, Maße, Maßstab und freizuhaltende Flächen lassen sich wieder ändern. Das Sperren war ihre Abnahme; nach den Änderungen bitte erneut sperren. Der Grund wird mit Zeit und Person protokolliert. Maßgeblich bleibt der genehmigte Bestuhlungs- und Rettungswegeplan.";
   }
-  // lageplan-3d v2 § 4.4: "heute aus" shows on the festival page and in the tent.
+  // lageplan-3d v2 § 4.4, menu-sold-out-staff v1 § 5: "heute aus" shows on the festival page and in
+  // the tent; one item per call, the other items of the card stay as they are.
   if (definition.action_id === "cai.event.28.menu_list_assign_unassign" && operation.operation === "sold_out") {
-    const items = Array.isArray(input.sold_out_item_ids) ? input.sold_out_item_ids.length : 0;
-    effects.push({ type: "sold_out_items", items });
-    safeSummary = items === 0
-      ? "Auf dieser Karte ist danach nichts mehr „heute aus“."
-      : `${items} Artikel stehen auf dieser Karte öffentlich als „heute aus“ (durchgestrichen); die Liste ersetzt die bisherige.`;
+    const on = input.sold_out === true;
+    effects.push({ type: "sold_out_item", sold_out: on });
+    safeSummary = on
+      ? "Ein Artikel dieser Karte steht danach öffentlich als ausverkauft („heute aus“, durchgestrichen); die übrigen Artikel bleiben, wie sie sind."
+      : "Ein Artikel dieser Karte ist danach wieder verfügbar (nicht mehr ausverkauft); die übrigen Artikel bleiben, wie sie sind.";
   }
   if (definition.action_id === "cai.event.33.own_group_get_set" && Array.isArray(input.groups)) {
     const publicGroups = input.groups.map(record).filter((item) => item.public_on_map === true).length;

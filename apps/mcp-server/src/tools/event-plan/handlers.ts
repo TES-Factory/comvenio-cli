@@ -845,10 +845,13 @@ async function eventMenuOfEvent(input: JsonObject, client: ComvenioApiClient, co
   if (!card) throw refusal(context, "NOT_FOUND", "event_menu_not_in_event", "Die Speisekarte gehört nicht zu diesem Event.");
   return input;
 }
-// "heute aus" (lageplan-3d v2 § 4.4): the whole list of this card is replaced, [] clears it.
-simple(menu, "sold_out", "PUT", by("/menu/events/menus/", "event_menu_id"), {
+// "heute aus" (menu-sold-out-staff v1 § 3.1, § 5): one item of this card on or off, added or removed
+// on its own under the card's lock, so a switch of the counter is never overwritten. The answer
+// {event_menu_id, menu_item_id, sold_out, version} passes unchanged; schemas.ts checks its form.
+simple(menu, "sold_out", "PUT", (i) => `/menu/events/menus/${encodeURIComponent(string(i, "event_menu_id"))}/sold-out/${encodeURIComponent(string(i, "menu_item_id"))}`, {
   service: "supply", prepare: eventMenuOfEvent,
-  body: (i) => ({ sold_out_item_ids: i.sold_out_item_ids ?? [] }),
+  body: (i) => ({ sold_out: i.sold_out! }),
+  response: (value) => value,
 });
 
 // Festival pages (contracts event-festival-guest-clubs v1, event-festival-public-sections v1,

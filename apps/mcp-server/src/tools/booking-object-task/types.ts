@@ -57,7 +57,13 @@ export interface K10ActionDefinition {
   blocker: string | null;
 }
 
-export interface K10ActionSchemaContract { input: z.ZodType; output: z.ZodType; }
+/**
+ * The check of a saved write's answer per operation (shift-confirmation v1 SC-A11): false means the
+ * answer has another form than the contract's. The tool set then answers like a failed output check,
+ * which the runtime reports as SAVED_RESPONSE_UNREADABLE for a saved write (never OUTCOME_UNKNOWN).
+ */
+export type K10ResultCheck = (result: JsonValue, input: JsonValue) => boolean;
+export interface K10ActionSchemaContract { input: z.ZodType; output: z.ZodType; results?: Readonly<Record<string, K10ResultCheck>>; }
 export interface K10ExecutionRequest { action_id: K10ActionId; input: unknown; context: RequestContext; capability_snapshot: CapabilitySnapshot | null; }
 export interface K10MutationRequest { definition: K10ActionDefinition; operation: K10OperationDefinition; input: JsonValue; context: RequestContext; capability_snapshot: CapabilitySnapshot; }
 export interface K10WriteSafetyPort { execute(request: K10MutationRequest, mutation: () => Promise<JsonValue>): Promise<JsonValue>; }

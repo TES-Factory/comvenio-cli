@@ -109,9 +109,16 @@ export interface K8ActionDefinition {
   blocker: string | null;
 }
 
+/**
+ * The check of a saved write's answer per operation (menu-sold-out-staff v1 MSO-A9): false means the
+ * answer has another form than the contract's; the runtime reports that as SAVED_RESPONSE_UNREADABLE.
+ */
+export type K8ResultCheck = (result: JsonValue, input: JsonValue) => boolean;
+
 export interface K8ActionSchemaContract {
   input: z.ZodType;
   output: z.ZodType;
+  results?: Readonly<Record<string, K8ResultCheck>>;
 }
 
 export interface EventPreviewContract extends Record<string, JsonValue> {

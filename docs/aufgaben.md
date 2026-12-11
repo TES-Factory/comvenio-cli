@@ -42,6 +42,47 @@ Mehrere Aufgaben lassen sich inklusive Checklisten und Zuweisungen in einem Aufr
 
 Eine Zuweisung erwartet ausdrücklich eine Mitglieds-ID (`member_id`), keine Benutzer-ID, sowie optional `is_responsible`. Zuweisungen lassen sich über `cai.task.12.assignment_list_show_update_delete` vollständig lesen und aktualisieren (`reversible_write`); das Entfernen (`operation: delete`) ist `critical_write`.
 
+### Schichten: Zusage, Freigabe und Anfrage
+
+Nur DEV. Eine Schicht ist eine Aufgabe mit `system_task_type: assign_shift`. Jede Einteilung an einer Schicht hat einen Zustand `state`:
+
+| `state` | Bedeutung | belegt einen Platz |
+|---|---|---|
+| `invited` | eingeladen: die Planung hat eingeteilt, die Zusage der Person fehlt | ja |
+| `requested` | angefragt: die Person hat sich eingetragen, die Festleitung muss bestätigen | nein |
+| `confirmed` | bestätigt | ja |
+
+`bestaetigt_durch` sagt, wie eine Einteilung bestätigt wurde: `zusage` (die Person hat zugesagt), `uebernahme` (freigegebene Schicht übernommen), `planer_selbst` (die Planung hat sich selbst eingeteilt), `anfrage_bestaetigt` (Anfrage bestätigt) oder `bestand` (stand schon vor der Umstellung fest, ohne persönliche Zusage); an Aufgaben ohne Schicht ist es leer. `state_changed_at` ist der Zeitpunkt des letzten Wechsels. `cai.task.12` `list` und `show` sowie die Einteilungen in `cai.task.02.show` zeigen alle drei Felder.
+
+**Freigabe zur Übernahme (`self_takeover`).** Wer die Schicht planen darf (`manage_tasks`), setzt in `cai.task.05.create`, `cai.task.06.bulk` (je Aufgabe) und `cai.task.07.update` das Feld `self_takeover` (`true`/`false`, Vorgabe `false`). Ohne Planungsrecht lehnt Comvenio das Feld ab. Ist die Schicht freigegeben, ist ein Selbsteintrag sofort `confirmed`. **Ohne Freigabe ist ein Selbsteintrag eine Anfrage** (`requested`), die die Festleitung bestätigt oder ablehnt.
+
+**Einteilen (`cai.task.08.assign`).** Die CLI sendet dabei immer den Abfrageparameter `zustaende=1` (kein eigener Kopf). Teilt die Planung eine andere Person ein, ist das eine Einladung (`invited`); teilt sie sich selbst ein, ist es `confirmed`. Ein Mitglied ohne Planungsrecht kann nur sich selbst eintragen: an einer freigegebenen Schicht `confirmed`, sonst `requested`. Die Antwort nennt `state` und `bestaetigt_durch`. Einteilungen über `cai.task.06.bulk` sind an Schichten immer Einladungen und verlangen `manage_tasks` für die Schicht (sonst `einteilung_nur_planer`).
+
+**Belegung (`besetzung`).** Jede Schicht in `cai.task.02.show`, `cai.task.01.list` und in den Antworten von Anlegen und Ändern trägt `besetzung`: `soll`, `obergrenze`, `bestaetigt`, `eingeladen`, `angefragt` (nur mit Planungsrecht, sonst `null`), `fehlt`, `frei` (`null` = unbegrenzt), `buchbar` und `self_takeover`. Die CLI rechnet nichts davon selbst nach; an Aufgaben ohne Schicht fehlt das Feld.
+
+**Bestätigen, ablehnen, zusagen (`cai.task.12`).**
+
+- `operation: confirm` (Planung, `manage_tasks`): bestätigt eine Anfrage; Antwort ist die Einteilung mit `state: confirmed`.
+- `operation: reject` (Planung, `critical_write` mit Vorschau): lehnt eine Anfrage ab und löscht sie; Antwort `{"rejected": true, "id": …}`. Eine inzwischen bestätigte Einteilung bleibt (`zustand_passt_nicht`).
+- `operation: respond` mit `zusage` (`true`/`false`, nur die eingeladene Person selbst): `true` sagt zu (Antwort: die Einteilung mit `state: confirmed`), `false` sagt ab und löscht die Einladung (Antwort `{"declined": true, "id": …}`, „abgesagt“).
+
+Jede dieser Operationen schreibt genau einmal. Passt die Antwort nach dem Speichern nicht zu dieser Form, meldet die CLI `SAVED_RESPONSE_UNREADABLE` mit der Kennung der Einteilung: Die Änderung ist gespeichert, nicht wiederholen, sondern mit `show` ansehen.
+
+**Ablehnungen mit Grund** (Fehler `CONFLICT`, der Grund steht in `detail`; es wurde nichts geändert):
+
+| Grund | Bedeutung |
+|---|---|
+| `anfrage_noetig` | Die Schicht ist nicht freigegeben und der Aufruf kannte die Zustände nicht, oder es besteht schon eine Einladung oder Anfrage. CLI aktualisieren, mit `show` den Zustand ansehen. |
+| `schicht_voll` | kein freier Platz mehr |
+| `zustand_passt_nicht` | Die Einteilung ist nicht im nötigen Zustand (zusagen nur aus `invited`, bestätigen und ablehnen nur aus `requested`). |
+| `schicht_begonnen` | geht nur vor Beginn der Schicht (bestätigen, absagen) |
+| `schicht_vorbei` | zusagen geht nur bis zum Ende der Schicht |
+| `schicht_abgesagt`, `schicht_abgeschlossen` | Die Schicht ist abgesagt bzw. abgeschlossen. |
+| `keine_schicht` | Zusagen, bestätigen und ablehnen gibt es nur an Schichten. |
+| `typwechsel_mit_einteilungen` | Den Typ einer Aufgabe mit Einteilungen von oder zu Schicht erst nach dem Austragen ändern. |
+
+Dazu `einteilung_nur_planer` (`PERMISSION_DENIED`: Einteilungen an Schichten in einer Sammelanlage brauchen `manage_tasks`) und `mitglied_unbekannt` (`NOT_FOUND`: das Mitglied gibt es im Verein der Schicht nicht oder es ist nicht aktiv).
+
 ### Hinweise an Schichten (Planungswarnungen)
 
 Nur DEV (fest-planungswarnungen v1). Eine Schicht ist eine Aufgabe mit `system_task_type: assign_shift`. Wer die Schicht planen darf, bekommt in der Antwort von `cai.task.05.create`, `cai.task.06.bulk` (je Aufgabe), `cai.task.07.update`, `cai.task.08.assign` und `cai.task.09.done` ein Feld `warnings`; gespeichert wird trotzdem. Jeder Eintrag hat `code` und einen festen `text`:
@@ -144,6 +185,12 @@ comvenio action call cai.task.12.assignment_list_show_update_delete --input '{"o
 comvenio action call cai.task.12.assignment_list_show_update_delete --input '{"operation":"show","assignment_id":"<assignment-id>"}'
 comvenio action call cai.task.12.assignment_list_show_update_delete --input '{"operation":"update","assignment_id":"<assignment-id>","is_responsible":false}'
 comvenio action call cai.task.12.assignment_list_show_update_delete --input '{"operation":"delete","assignment_id":"<assignment-id>"}'
+
+# Schichten (nur DEV): Anfrage bestätigen oder ablehnen, Einladung zusagen oder absagen
+comvenio action call cai.task.07.update --input '{"task_id":"<shift-id>","changes":{"self_takeover":true}}'
+comvenio action call cai.task.12.assignment_list_show_update_delete --input '{"operation":"confirm","assignment_id":"<assignment-id>"}'
+comvenio action call cai.task.12.assignment_list_show_update_delete --input '{"operation":"reject","assignment_id":"<assignment-id>"}'
+comvenio action call cai.task.12.assignment_list_show_update_delete --input '{"operation":"respond","assignment_id":"<assignment-id>","zusage":true}'
 ```
 
 ```bash
@@ -183,7 +230,7 @@ Löschende und neusortierende Checklisten-Aufrufe, das Löschen von Context, Not
 - `cai.task.09.done` — complete (ändern) · Scopes: `task.write`
 - `cai.task.10.delete` — delete (ändern mit Bestätigung) · Scopes: `task.write`
 - `cai.task.11.context_list_show_create_update_delete` — list, show, create, update, delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `task.read`, `task.write`
-- `cai.task.12.assignment_list_show_update_delete` — list, show, update, delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `task.read`, `task.write`
+- `cai.task.12.assignment_list_show_update_delete` — list, show, update, delete, confirm, reject, respond (lesen, ändern, ändern mit Bestätigung) · Scopes: `task.read`, `task.write`
 - `cai.task.13.note_list_add_update_delete` — list, add, update, delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `task.read`, `task.write`
 - `cai.task.14.checklist_list_add_update_toggle_delete_reorder` — list, add, update, toggle, delete, reorder (lesen, ändern, ändern mit Bestätigung) · Scopes: `club.read`, `task.write`
 - Felder und Werte: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"task"}'` (`club_id` setzt die Anmeldung — nie in `--input`)
