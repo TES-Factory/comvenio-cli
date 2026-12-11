@@ -34,6 +34,8 @@ const otherClub = "99999999-9999-4999-8999-999999999999";
 const ownPlan = {
   [`GET /events/map-plans/${plan}/map`]: { plan: { id: plan, event_id: event } },
   [`GET /events/${event}`]: { id: event, club_id: club },
+  // lageplan-3d v3 § 6.5: set reads the surroundings (none here, so no origin confirmation is asked).
+  [`GET /events/map-plans/${plan}/surroundings`]: createConnectorError({ code: "NOT_FOUND", message: "x", detail: "no surroundings", request_id: "r", retryable: false }),
 };
 
 const view = { target: [1, 2], distance: 80, azimuth: 30, elevation: 40 };
@@ -60,6 +62,7 @@ function fakeClient(answers: Record<string, unknown>) {
       requests.push(r);
       const answer = answers[`${r.method} ${r.path}`];
       if (answer === undefined) throw new Error(`unexpected ${r.method} ${r.path}`);
+      if (answer instanceof Error) throw answer;
       return answer;
     },
   } as unknown as Args[4];
@@ -153,8 +156,8 @@ describe("input keeps the limits of § 2", () => {
 describe("handlers", () => {
   test("set sends the model as the body and answers it without the confirming person", async () => {
     const { result, requests } = await run({ operation: "set", plan_id: plan, model }, { [`PUT ${MODEL}`]: stored });
-    expect(requests.map((r) => `${r.method} ${r.path}`)).toEqual([`GET /events/map-plans/${plan}/map`, `GET /events/${event}`, `PUT ${MODEL}`]);
-    expect(requests[2].body).toMatchObject({ file_id: file, rights_confirmed: true, points: [{ area_id: area }] });
+    expect(requests.map((r) => `${r.method} ${r.path}`)).toEqual([`GET /events/map-plans/${plan}/map`, `GET /events/${event}`, `GET /events/map-plans/${plan}/surroundings`, `PUT ${MODEL}`]);
+    expect(requests[3].body).toMatchObject({ file_id: file, rights_confirmed: true, points: [{ area_id: area }] });
     expect(result.model.image_alt).toBe(model.image_alt);
     expect(result.model.rights_confirmed_at).toBe(stored.rights_confirmed_at);
     expect(JSON.stringify(result)).not.toContain(confirmer);
