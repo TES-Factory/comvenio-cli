@@ -526,6 +526,8 @@ const previewEffectOut = z.object({
   tables: z.number().int().min(0).max(100_000).optional(),
   parties: z.number().int().min(0).max(1_000).optional(),
   public_groups: z.number().int().min(0).max(1_000).optional(),
+  // template_apply: which kinds of rows the template creates (its switches).
+  parts: z.array(z.enum(["days", "areas", "program", "checklist"])).max(4).optional(),
   // Festival catering stage B: bindings changed by set, the released allergen types, the
   // shopping list's scope, and the allergen states of a guest club's report.
   bound: z.number().int().min(0).max(1_000).optional(),
@@ -567,6 +569,10 @@ const confirmationPreviewOut = z.object({
     safe_summary: z.string().max(1_000).optional(),
     // The exact number of tables a table confirmation or release touches (catering v3 § 2.2).
     affected_count: z.number().int().min(0).optional(),
+    // The count is known only after the write (template_apply skips what exists); the impact
+    // line of the confirmation view then says what is created instead of a fixed count.
+    affected_known: z.literal(false).optional(),
+    impact_summary: z.string().max(300).optional(),
   }),
 });
 const withdrawOut = z.object({ withdrawn: z.literal(true), public_consent: z.literal(false).nullable(), table_public: z.literal(false).nullable() });
@@ -655,7 +661,7 @@ const templateApplyOut = z.object({
   skipped: z.array(z.object({
     what: z.enum(["day", "area", "program", "task", "checklist"]),
     name: z.string().max(300),
-    code: z.enum(["NOT_MULTI_DAY", "EXISTS", "NO_MATCHING_DAY", "TASK_SERVICE_UNAVAILABLE", "OTHER"]),
+    code: z.enum(["NOT_MULTI_DAY", "EXISTS", "NO_MATCHING_DAY", "OUTSIDE_FESTIVAL", "TASK_SERVICE_UNAVAILABLE", "OTHER"]),
   })).max(200),
 });
 // The profile as written by PUT festival-profile (event-service FestivalProfileWrite, extra=forbid).
