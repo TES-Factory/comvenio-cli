@@ -74,6 +74,7 @@ Each of these operations writes exactly once. If the answer after saving does no
 |---|---|
 | `anfrage_noetig` | The shift is not released and the call did not know the states, or an invitation or request exists already. Update the CLI, view the state with `show`. |
 | `schicht_voll` | no free place left |
+| `ueberschneidung` | The shift overlaps with one of your own invitations or confirmed assignments. |
 | `zustand_passt_nicht` | The assignment is not in the needed state (respond only from `invited`, confirm and reject only from `requested`). |
 | `schicht_begonnen` | only possible before the shift starts (confirm, decline) |
 | `schicht_vorbei` | a response is only possible until the shift ends |
@@ -81,7 +82,7 @@ Each of these operations writes exactly once. If the answer after saving does no
 | `keine_schicht` | Respond, confirm and reject exist only for shifts. |
 | `typwechsel_mit_einteilungen` | Change the type of a task with assignments from or to shift only after removing them. |
 
-Also `einteilung_nur_planer` (`PERMISSION_DENIED`: assignments to shifts in a bulk creation need `manage_tasks`) and `mitglied_unbekannt` (`NOT_FOUND`: the member does not exist in the shift's club or is not active).
+Also `einteilung_nur_planer` (`PERMISSION_DENIED`: assignments to shifts in a bulk creation need `manage_tasks`) `mitglied_unbekannt` (`NOT_FOUND`: the member does not exist in the shift's club or is not active) and `nicht_gefunden` (`NOT_FOUND` for `confirm`, `reject`, `respond`: the assignment no longer exists or is not yours; a request made again has a new id). `mitglied_nicht_pruefbar` and `mitglieder_nicht_verfuegbar` (`CONFLICT`) mean the membership could not be checked just now and nothing was written; send the same call again later.
 
 ### Warnings at shifts (planning warnings)
 

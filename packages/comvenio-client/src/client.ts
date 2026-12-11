@@ -410,6 +410,12 @@ function upstreamError(
   if (status === 503 && service === "supply" && body.code === "pruefung_nicht_moeglich") {
     return { code: "CONFLICT", retryable: false, detail: body.code, nothing_written: true };
   }
+  // shift-confirmation v1 (task-service): the member-service could not be asked whether the target
+  // or the caller is an active member; the task-service refuses with 503 before it writes. Only
+  // these two codes of the task-service.
+  if (status === 503 && service === "task" && (body.code === "mitglied_nicht_pruefbar" || body.code === "mitglieder_nicht_verfuegbar")) {
+    return { code: "CONFLICT", retryable: false, detail: body.code, nothing_written: true };
+  }
   if (status === 413 && service === "event" && body.code === "plan_3d_too_large") {
     return { code: "VALIDATION_FAILED", retryable: false, detail: "plan_3d_too_large" };
   }
