@@ -6,7 +6,7 @@ import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv
 
 import { insufficientScopeToolResult } from "../../src/oauth-tool-challenge.ts";
 import { PUBLIC_TOOL_ERROR_OUTPUT_SCHEMA } from "../../src/public-error-output.ts";
-import { publicToolError } from "../../src/public-tool-error.ts";
+import { publicToolError, savedResponseUnreadable } from "../../src/public-tool-error.ts";
 
 const ORIGIN = "https://mcpdev.comvenio.app";
 
@@ -21,6 +21,8 @@ export function publicErrorForms(context: RequestContext): unknown[] {
     }), "read"),
     publicToolError(context, ORIGIN, new Error("intern"), "read"),
     insufficientScopeToolResult({ public_origin: ORIGIN, required_scopes: ["task.write"], context }),
+    // A saved write whose answer did not fit, with the id of the saved object (decision 2026-12-11).
+    savedResponseUnreadable(context, "70707070-7070-4707-8707-707070707070"),
   ].map((result) => {
     expect(result.isError).toBe(true);
     return result.structuredContent;
