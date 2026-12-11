@@ -888,6 +888,27 @@ function affectedCount(preview: Record<string, unknown>): number | null {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
+/** The impact of a confirmation view from the domain preview (count, unknown count or the kind of the operation). */
+export function previewImpact(
+  definition: Pick<DomainDefinition, "source_action">,
+  operation: Pick<DomainOperation, "operation">,
+  preview: Record<string, unknown>,
+): ReturnType<typeof impactFor> & { affected_known?: false } {
+  // A preview that cannot know the count says so instead of a fixed 1 (steuerprofil recalculate).
+  if (preview.affected_known === false) {
+    // Its own short sentence (template_apply: what it creates), else the generic one.
+    const own = typeof preview.impact_summary === "string" ? preview.impact_summary.trim() : "";
+    const summary = own.length > 0 && own.length <= 300 ? own : "Eine kritische Comvenio-Wirkung wird ausgeführt. Anzahl erst nach Ausführung bekannt.";
+    return { creates: 0, updates: 0, deletes: 0, publishes: 0, imports: 0, exports: 0, affected_total: 0, affected_known: false as const, summary };
+  }
+  // The service counted beforehand (steuerprofil v2 § 3.6): the exact number of changes.
+  const count = affectedCount(preview);
+  if (count !== null) {
+    return { creates: 0, updates: count, deletes: 0, publishes: 0, imports: 0, exports: 0, affected_total: count, summary: `Eine kritische Comvenio-Wirkung wird ausgeführt: ${count} Datensätze werden geändert.` };
+  }
+  return impactFor(definition, operation);
+}
+
 /** The first id of the operation's path ({protocol_id} …) that the input carries, else null. */
 export function targetIdOf(operation: DomainOperation, input: unknown): string | null {
   if (input === null || typeof input !== "object" || Array.isArray(input)) return null;
@@ -948,13 +969,7 @@ function confirmationWidgetResult(input: {
         id: targetIdOf(input.operation, input.target_input),
         label: copy.title,
       },
-      // A preview that cannot know the count says so instead of a fixed 1 (steuerprofil recalculate).
-      impact: input.preview.affected_known === false
-        ? { creates: 0, updates: 0, deletes: 0, publishes: 0, imports: 0, exports: 0, affected_total: 0, affected_known: false as const, summary: "Eine kritische Comvenio-Wirkung wird ausgeführt. Anzahl erst nach Ausführung bekannt." }
-        // The service counted beforehand (steuerprofil v2 § 3.6): the exact number of changes.
-        : affectedCount(input.preview) !== null
-          ? { creates: 0, updates: affectedCount(input.preview)!, deletes: 0, publishes: 0, imports: 0, exports: 0, affected_total: affectedCount(input.preview)!, summary: `Eine kritische Comvenio-Wirkung wird ausgeführt: ${affectedCount(input.preview)} Datensätze werden geändert.` }
-          : impactFor(input.definition, input.operation),
+      impact: previewImpact(input.definition, input.operation, input.preview),
       safe_summary: ownSummary.length > 0 && ownSummary.length <= 1_000
         ? ownSummary
         : `${copy.title} wird erst nach deiner Bestätigung ausgeführt.`,

@@ -1311,7 +1311,8 @@ simple(festival, "profile_set", "PUT", by("/events/", "event_id", "/festival-pro
   create_only: (i) => optionalString(i, "version") === undefined,
   versioned: "profile",
 });
-const SKIP_CODES = new Set(["NOT_MULTI_DAY", "EXISTS", "NO_MATCHING_DAY", "TASK_SERVICE_UNAVAILABLE"]);
+// OUTSIDE_FESTIVAL: a template day or its program item lies outside the festival (event-service #247).
+const SKIP_CODES = new Set(["NOT_MULTI_DAY", "EXISTS", "NO_MATCHING_DAY", "OUTSIDE_FESTIVAL", "TASK_SERVICE_UNAVAILABLE"]);
 simple(festival, "template_apply", "POST", by("/events/", "event_id", "/festival-template/apply"), {
   body: direct(["operation", "club_id", "confirmation", "event_id"]),
   // skipped[].reason is a fixed code of the service; an unknown one becomes OTHER, never free text.
