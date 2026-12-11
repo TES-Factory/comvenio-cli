@@ -62,7 +62,7 @@ function action(input: {
     action_id: input.action_id,
     domain: input.domain,
     source_action: input.source_action,
-    source_path: input.domain === "plan" ? "src/commands/plan.ts" : "src/commands/event.ts; src/commands/event-operations.ts",
+    source_path: input.domain === "plan" ? "src/commands/plan.ts" : input.domain === "club" ? "src/commands/action.ts" : "src/commands/event.ts; src/commands/event-operations.ts",
     operations: Object.freeze(Object.fromEntries(input.operations.map((item) => [item.operation, item]))),
     publication_state: input.blocker ? "blocked" : "implemented",
     blocker: input.blocker ?? null,
@@ -200,7 +200,20 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
   }),
   "cai.event.20.registration_list_add_stats_show_update_adjust_delete_aggregate": action({ action_id: "cai.event.20.registration_list_add_stats_show_update_adjust_delete_aggregate", domain: "event", source_action: "registration list|add|stats|show|update|adjust|delete|aggregate", operations: [read("list", "/events/{event_id}/attendee-registrations"), write("add", "POST", "/events/{event_id}/attendee-registrations"), read("stats", "/events/{event_id}/attendee-stats"), read("show", "/event-attendee-registrations/{registration_id}"), write("update", "PATCH", "/event-attendee-registrations/{registration_id}"), write("adjust", "PATCH", "/event-attendee-registrations/{registration_id}/admin-adjust", "critical_write"), write("delete", "DELETE", "/event-attendee-registrations/{registration_id}", "critical_write"), read("aggregate", "/club-event-invitations/{invitation_id}/aggregate")] }),
   "cai.event.22.design_theme_and_asset_workflows": action({ action_id: "cai.event.22.design_theme_and_asset_workflows", domain: "event", source_action: "design theme and asset workflows", operations: [read("theme_show", "/events/{event_id}/design/theme"), write("theme_set", "PUT", "/events/{event_id}/design/theme"), write("theme_delete", "DELETE", "/events/{event_id}/design/theme", "critical_write"), read("asset_list", "/events/{event_id}/design/assets"), op({ name: "asset_upload", scopes: ["files.write", "event.write"], permissions: policy(["manage_events"]), risk: "critical_write", job: true, routes: [route("POST", "event", "/events/{event_id}/design/assets/upload")] }), write("asset_delete", "DELETE", "/events/{event_id}/design/assets/{asset_id}", "critical_write")] }),
-  "cai.event.23.copy_set_reset": action({ action_id: "cai.event.23.copy_set_reset", domain: "event", source_action: "copy set|reset", operations: [write("set", "PATCH", "/events/{event_id}/public-hub-copy"), write("reset", "DELETE", "/events/{event_id}/public-hub-copy/{key}", "critical_write")] }),
+  // Texts of the event page (contract event-copy v1 § 5): keys lists the directory of showable copy
+  // keys of the CLI's own copy (no request); list reads the stored values with showable / visible
+  // (manage_events, like set); set is checked against the copy before anything is sent; reset
+  // removes any stored names over …/zuruecksetzen (an older service without it: DELETE per name).
+  "cai.event.23.copy_set_reset": action({ action_id: "cai.event.23.copy_set_reset", domain: "event", source_action: "copy set|reset", operations: [
+    op({ name: "keys", routes: [route("GET", "connector", "/event-copy-keys")] }),
+    op({ name: "list", permissions: policy(["manage_events"]), routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", "/events/{event_id}/public-hub-copy")] }),
+    write("set", "PATCH", "/events/{event_id}/public-hub-copy"),
+    op({ name: "reset", risk: "critical_write", routes: [
+      route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"),
+      route("POST", "event", "/events/{event_id}/public-hub-copy/zuruecksetzen"),
+      route("DELETE", "event", "/events/{event_id}/public-hub-copy/{key}"),
+    ] }),
+  ] }),
   "cai.event.24.dj_settings_and_request_workflows": action({ action_id: "cai.event.24.dj_settings_and_request_workflows", domain: "event", source_action: "dj settings and request workflows", operations: [op({ name: "settings", permissions: policy(["manage_events"]), routes: [route("GET", "event", "/events/{event_id}/dj/settings")] }), op({ name: "requests", permissions: policy(["manage_events"]), routes: [route("GET", "event", "/events/{event_id}/dj/requests")] }), write("settings_set", "PATCH", "/events/{event_id}/dj/settings"), write("request_status", "PATCH", "/events/dj/requests/{request_id}/status"), write("reset", "POST", "/events/{event_id}/dj/requests/reset", "critical_write")] }),
   "cai.event.25.external_sync_workflows": action({ action_id: "cai.event.25.external_sync_workflows", domain: "event", source_action: "external-sync workflows", operations: [read("list", "/external-team-syncs/by-club/{club_id}"), write("add", "POST", "/external-team-syncs/"), read("show", "/external-team-syncs/{sync_id}"), write("update", "PATCH", "/external-team-syncs/{sync_id}"), write("delete", "DELETE", "/external-team-syncs/{sync_id}", "critical_write"), read("matches", "/external-team-syncs/{sync_id}/matches"), write("run", "POST", "/external-team-syncs/sync/{club_id}", "critical_write"), read("stats", "/external-team-syncs/stats/{club_id}"), op({ name: "provider_run", risk: "critical_write", effect: "third_party", routes: [route("POST", "event", "/external-team-syncs/sync/by-provider/{provider_id}")] })] }),
   "cai.event.26.instance_previous_next_compare_clone_next": action({ action_id: "cai.event.26.instance_previous_next_compare_clone_next", domain: "event", source_action: "instance previous|next|compare|clone-next", operations: [read("previous", "/events/{event_id}/previous-instance"), read("next", "/events/{event_id}/next-instance"), read("compare", "/events/{event_id}/series-compare"), op({ name: "clone_next", risk: "reversible_write", routes: [route("GET", "event", "/events/{event_id}"), route("GET", "event", "/event-series/{series_id}"), route("POST", "event", "/event-series/{series_id}/materialize-next")] })] }),
@@ -417,6 +430,14 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
     op({ name: "show", permissions: policy(["manage_events"]), routes: [...planPreflight, route("GET", "event", "/events/map-plans/{plan_id}/surroundings"), route("GET", "event", "/events/map-plans/{plan_id}/model", "preflight"), route("GET", "event", "/events/{event_id}/festival-profile", "preflight")] }),
     op({ name: "set", risk: "critical_write", effect: "comvenio_public", routes: [...planPreflight, route("PUT", "event", "/events/map-plans/{plan_id}/surroundings")] }),
     op({ name: "remove", risk: "critical_write", effect: "comvenio_public", routes: [...planPreflight, route("DELETE", "event", "/events/map-plans/{plan_id}/surroundings")] }),
+  ] }),
+  // The club stage of the texts (contract event-copy v1 § 3, § 5.4): a default for all event pages of
+  // the club; a text at the festival comes first. club-service routes, manage_club_settings; the club is
+  // the one of the sign-in (path). Released on DEV only: DEVELOPMENT_RELEASED_ACTION_IDS in development-only.ts.
+  "cai.club.41.event_copy_defaults": action({ action_id: "cai.club.41.event_copy_defaults", domain: "club", source_action: "event-copy-defaults list|set|reset", operations: [
+    op({ name: "list", scopes: ["club.read"], permissions: policy(["manage_club_settings"]), routes: [route("GET", "club", "/clubs/{club_id}/event-copy-defaults/eintraege")] }),
+    op({ name: "set", scopes: ["admin.write"], permissions: policy(["manage_club_settings"]), risk: "reversible_write", effect: "comvenio_public", routes: [route("PATCH", "club", "/clubs/{club_id}/event-copy-defaults")] }),
+    op({ name: "reset", scopes: ["admin.write"], permissions: policy(["manage_club_settings"]), risk: "critical_write", effect: "comvenio_public", routes: [route("POST", "club", "/clubs/{club_id}/event-copy-defaults/zuruecksetzen")] }),
   ] }),
   "cai.plan.13.compose": action({ action_id: "cai.plan.13.compose", domain: "plan", source_action: "compose", operations: [op({ name: "compose", scopes: ["files.write", "event.write"], permissions: policy(["manage_events"]), risk: "critical_write", job: true, routes: [route("GET", "event", "/events/map-plans/{plan_id}/map", "preflight")] })] }),
 });

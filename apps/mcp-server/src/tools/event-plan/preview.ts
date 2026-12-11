@@ -625,6 +625,16 @@ export async function buildEventPreview(
     ].filter(Boolean).join("; ");
     safeSummary = `${tableCount} Tische werden ${assignments.length} Parteien zugewiesen${extra ? `; ${extra}` : ""}, alles oder nichts. Angeheftete Tische lehnt der Dienst ab. Auf dem öffentlichen Sitzplan erscheinen Gastvereine nur mit ihrer Freigabe, eigene Gruppen nur mit public_on_map, sonst „reserviert“.`;
   }
+  // event-copy v1 § 2.1 Nr. 7, § 5.2: reset removes stored texts; the text of the next stage applies again.
+  if ((definition.action_id === "cai.event.23.copy_set_reset" || definition.action_id === "cai.club.41.event_copy_defaults") && operation.operation === "reset") {
+    const names = Array.isArray(input.keys) ? input.keys.length : 1;
+    const club = definition.action_id === "cai.club.41.event_copy_defaults";
+    effects.push({ type: "copy_reset", names, stage: club ? "verein" : "event" });
+    affectedCount = names;
+    safeSummary = club
+      ? `${names} Texte der Vereinsstufe werden entfernt, für alle Veranstaltungen des Vereins; danach gilt der Text am Fest oder die Vorgabe von Comvenio.`
+      : `${names} Texte werden an diesem Event entfernt; danach gilt der Text der Vereinsstufe oder die Vorgabe von Comvenio.`;
+  }
   // catering v4 § 4.1: unlocking opens the accepted layout for changes again.
   if (definition.action_id === "cai.plan.15.layout" && operation.operation === "unlock") {
     effects.push({ type: "layout_unlocked", reason: typeof input.reason === "string" ? input.reason : "" });

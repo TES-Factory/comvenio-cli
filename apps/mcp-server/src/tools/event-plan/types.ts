@@ -73,10 +73,15 @@ export const K8_PLAN_ACTION_IDS = [
   "cai.plan.16.surroundings",
 ] as const;
 
-export const K8_ACTION_IDS = [...K8_EVENT_ACTION_IDS, ...K8_PLAN_ACTION_IDS] as const;
+// event-copy v1 § 5.4: the club stage of the texts of all event pages of the club (club-service), DEV only.
+export const K8_CLUB_ACTION_IDS = [
+  "cai.club.41.event_copy_defaults",
+] as const;
+
+export const K8_ACTION_IDS = [...K8_EVENT_ACTION_IDS, ...K8_PLAN_ACTION_IDS, ...K8_CLUB_ACTION_IDS] as const;
 
 export type K8ActionId = (typeof K8_ACTION_IDS)[number];
-export type K8Domain = "event" | "plan";
+export type K8Domain = "event" | "plan" | "club";
 export type K8ExecutionGate = "inline" | "write_safety" | "event_confirmation" | "job";
 
 export interface K8BackendRoute {
@@ -84,7 +89,8 @@ export interface K8BackendRoute {
   // message: the event's guest feed (moments), cai.event.36/37/38; content: the guest-feed image
   // upload (cai.event.37) and the event's public news (cai.event.38); club: the friendship check
   // in the preview of a guest club invitation (cai.event.29 invite).
-  service: "event" | "supply" | "message" | "content" | "club";
+  // connector: answered by the connector itself without a request (cai.event.23 keys, event-copy v1 § 5.1).
+  service: "event" | "supply" | "message" | "content" | "club" | "connector";
   normalized_path_template: string;
   purpose: "read" | "mutation" | "preflight";
 }

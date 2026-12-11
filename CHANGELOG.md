@@ -9,6 +9,20 @@ Die Einträge folgen
 
 ### Added
 
+- Texte der Veranstaltungsseite (event-copy v1, nur DEV): `cai.event.23.copy_set_reset` kennt
+  `keys` (Verzeichnis der anzeigbaren Textschlüssel, ohne Anfrage; Filter `ort` und `herkunft`) und
+  `list` (gesetzte Werte mit „anzeigbar“ und „sichtbar“, tragendes Event, Seite, Phase). `set` prüft
+  Schlüssel und Werte vor dem Senden und sendet bei einem Fehler nichts; neuer Fehlercode
+  `COPY_KEY_NOT_SHOWN` („Text wird nicht angezeigt: <Schlüssel>.“, `keys` in `--json`), dazu
+  `copy_event_not_carrier` (`event_id`) und `copy_value_invalid: leer|zu_lang|kein_text` (`keys`).
+  Nach `set` meldet die Antwort je Text, ob er auf dieser Seite derzeit sichtbar ist (Warnung, kein
+  Fehler). `reset` nimmt `keys` (1 bis 100 beliebige gespeicherte Namen) oder wie bisher `key`.
+- `cai.club.41.event_copy_defaults` (event-copy v1 § 5.4, nur DEV): `list`, `set`, `reset` der
+  Vereinsstufe, der Vorgabe für alle Veranstaltungen des Vereins; ein Text am Fest geht vor.
+- Gerüst der Eventseite: Copy-Slot `{"kind":"event.copy","config":{"key":"…"}}` (Stufe 9,
+  `formen_stand` 9, `formen_stand_noetig` 9); neue Ablehnung `scaffold_invalid: copy_key`.
+- Doku: Abschnitt „Texte der Veranstaltungsseite“ mit erzeugter Tabelle aller Textschlüssel.
+
 - `cai.event.41.festival_overview` (festival-overview v1 § 8, nur DEV): liest die Lage eines Fests
   (Kennzahlen, „Diese Woche“, Fristen) unverändert, wie der event-service sie rechnet. `null` bleibt
   `null`, `unvollstaendig` und `zustaende_bekannt` fehlen nie; eine Antwort ohne diese Felder oder
