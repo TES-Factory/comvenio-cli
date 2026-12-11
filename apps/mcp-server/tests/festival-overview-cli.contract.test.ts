@@ -1,5 +1,5 @@
 // Contract festival-overview v1 (accepted by Tom 2026-12-11, DEV only), CLI part (§ 8, § 10 row
-// comvenio-cli, FO-A10): cai.event.40.festival_overview reads GET /events/{event_id}/festival-overview
+// comvenio-cli, FO-A10): cai.event.41.festival_overview reads GET /events/{event_id}/festival-overview
 // of the event-service and shows the answer of § 2.2 unchanged: null stays null (never 0),
 // unvollstaendig and zustaende_bekannt are never left out, codes stay as the service sends them, and a
 // failed read is an error, never an empty state. No calculation of its own. The event-service route is
@@ -24,7 +24,7 @@ import { K8_ACTION_SCHEMAS } from "../src/tools/event-plan/schemas.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, "../../..");
-const OVERVIEW = "cai.event.40.festival_overview" as const;
+const OVERVIEW = "cai.event.41.festival_overview" as const;
 type Args = Parameters<typeof executeK8Operation>;
 
 // Test identifiers, not real ones.
@@ -253,7 +253,7 @@ describe("§ 8: the documentation names the codes of § 2.3 and DEV only", () =>
   for (const file of ["docs/veranstaltungen.md", "docs/en/veranstaltungen.md"]) {
     test(file, () => {
       const text = readFileSync(resolve(repo, file), "utf8");
-      const start = text.indexOf("cai.event.40.festival_overview");
+      const start = text.indexOf("cai.event.41.festival_overview");
       expect(start).toBeGreaterThan(-1);
       const section = text.slice(text.lastIndexOf("\n### ", start), text.indexOf("\n### ", start));
       expect(section).toMatch(/nur DEV|DEV only/u);

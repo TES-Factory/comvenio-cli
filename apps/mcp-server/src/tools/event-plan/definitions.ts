@@ -277,8 +277,15 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
   // § 8, accepted by Tom 2026-12-11): the event-service computes it, the CLI shows the answer of
   // § 2.2 unchanged. The service answers only with manage_events as club role (§ 2.1); the event is
   // read first and must belong to the selected club. Released on DEV only (development-only.ts).
-  "cai.event.40.festival_overview": action({ action_id: "cai.event.40.festival_overview", domain: "event", source_action: "festival-overview", operations: [
+  "cai.event.41.festival_overview": action({ action_id: "cai.event.41.festival_overview", domain: "event", source_action: "festival-overview", operations: [
     op({ name: "festival_overview", permissions: policy(["manage_events"]), routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", "/events/{event_id}/festival-overview")] }),
+  ] }),
+  // Festival roles with consent per purpose (event-festival-public-sections v3 § 1.4). set replaces the
+  // whole list (roles left out are removed), names persons on the public page and in the 3D plan, so it
+  // is confirmed. Released on DEV only: DEVELOPMENT_RELEASED_ACTION_IDS in development-only.ts.
+  "cai.event.40.festival_roles": action({ action_id: "cai.event.40.festival_roles", domain: "event", source_action: "festival-roles get|set", operations: [
+    op({ name: "get", permissions: policy(["manage_events"]), routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", "/events/{event_id}/festival-roles")] }),
+    op({ name: "set", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("PUT", "event", "/events/{event_id}/festival-roles")] }),
   ] }),
   "cai.event.28.menu_list_assign_unassign": action({ action_id: "cai.event.28.menu_list_assign_unassign", domain: "event", source_action: "menu list|assign|unassign", operations: [read("list", "/menu/events/{event_id}/menus", "supply"), hostWrite("assign", "POST", "/menu/events/menus", "reversible_write", "supply"), write("unassign", "DELETE", "/menu/events/menus/{event_menu_id}", "critical_write", "supply"),
     // lageplan-3d v2 § 4.4: "heute aus" per event card; public on the festival page, so confirmed.
@@ -382,7 +389,8 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
     // Every operation binds the plan to the selected club first: its event from the aggregate,
     // then the event's club (handlers.ts planOfClub).
     op({ name: "show", permissions: policy(["manage_events"]), routes: [...planPreflight, route("GET", "event", "/events/map-plans/{plan_id}/model")] }),
-    op({ name: "set", risk: "critical_write", effect: "comvenio_public", routes: [...planPreflight, route("PUT", "event", "/events/map-plans/{plan_id}/model")] }),
+    // lageplan-3d v3 § 6.5, § 11: with a surroundings set the writer confirms that origin and north stay, so set reads it first.
+    op({ name: "set", risk: "critical_write", effect: "comvenio_public", routes: [...planPreflight, route("GET", "event", "/events/map-plans/{plan_id}/surroundings", "preflight"), route("PUT", "event", "/events/map-plans/{plan_id}/model")] }),
     op({ name: "remove", risk: "critical_write", effect: "comvenio_public", routes: [...planPreflight, route("DELETE", "event", "/events/map-plans/{plan_id}/model")] }),
     // lageplan-3d v2 § 1.3, catering v4 § 5: the plan as the public reads it (tent_area_id, tables
     // in the public form), to check on DEV what a guest sees in the tent.
@@ -399,6 +407,16 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
     op({ name: "unlock", risk: "critical_write", routes: [...planPreflight, route("PATCH", "event", "/events/map-plans/{plan_id}")] }),
     op({ name: "pin", risk: "reversible_write", routes: [...planPreflight, route("PATCH", "event", "/events/tables/{table_id}")] }),
     op({ name: "keep_clear", risk: "reversible_write", routes: [...planPreflight, route("PATCH", "event", "/events/map-zones/{zone_id}")] }),
+  ] }),
+  // Surroundings of a main plan (contract event-lageplan-3d v3 § 2, § 11, accepted for DEV only). The
+  // service answers them only with manage_events, also on show. set and remove change the public
+  // event page; set needs the written confirmation (§ 9.1), create (If-None-Match: *) or the etag read
+  // (If-Match). show also reads the model and the festival profile for the warnings of § 11.
+  // Released on DEV only: DEVELOPMENT_RELEASED_ACTION_IDS in development-only.ts.
+  "cai.plan.16.surroundings": action({ action_id: "cai.plan.16.surroundings", domain: "plan", source_action: "surroundings show|set|remove", operations: [
+    op({ name: "show", permissions: policy(["manage_events"]), routes: [...planPreflight, route("GET", "event", "/events/map-plans/{plan_id}/surroundings"), route("GET", "event", "/events/map-plans/{plan_id}/model", "preflight"), route("GET", "event", "/events/{event_id}/festival-profile", "preflight")] }),
+    op({ name: "set", risk: "critical_write", effect: "comvenio_public", routes: [...planPreflight, route("PUT", "event", "/events/map-plans/{plan_id}/surroundings")] }),
+    op({ name: "remove", risk: "critical_write", effect: "comvenio_public", routes: [...planPreflight, route("DELETE", "event", "/events/map-plans/{plan_id}/surroundings")] }),
   ] }),
   "cai.plan.13.compose": action({ action_id: "cai.plan.13.compose", domain: "plan", source_action: "compose", operations: [op({ name: "compose", scopes: ["files.write", "event.write"], permissions: policy(["manage_events"]), risk: "critical_write", job: true, routes: [route("GET", "event", "/events/map-plans/{plan_id}/map", "preflight")] })] }),
 });

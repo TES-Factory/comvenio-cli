@@ -39,7 +39,7 @@ interface RouteSpec {
    */
   version_conflict?: string;
   /** Builds the answer from the body and the ETag itself (the page skeleton, its own fields). */
-  with_etag?: (value: JsonValue, etag: string | null) => JsonValue;
+  with_etag?: (value: JsonValue, etag: string | null, input: JsonObject, carryoverLost: string | null | undefined) => JsonValue;
   /** The answer is a CSV file, not JSON: returned as text without the UTF-8 BOM. */
   csv?: { filename: string | ((input: JsonObject) => string); html?: (input: JsonObject) => boolean };
   /**
@@ -855,6 +855,7 @@ simple(menu, "sold_out", "PUT", by("/menu/events/menus/", "event_menu_id"), {
 // event-festival-checklist v1). The guest-club rows carry contact data: the default redaction masks
 // contact_name/contact_phone/external_email like on registrations.
 const guestClub = "cai.event.29.guest_club_list_invite_resend_update_cancel_respond" as const;
+const CLOTH_COLOR_NOTICE = "Tischdeckenfarbe nicht gesendet: Der Festdienst kennt die Farbe noch nicht (die eigene Einladung zeigt keine Vereinsfarbe). Zu- oder Absage sind gesendet.";
 const guestClubPath = (suffix = ""): PathBuilder => (i) =>
   `/events/${encodeURIComponent(string(i, "event_id"))}/guest-clubs/${encodeURIComponent(string(i, "guest_club_id"))}${suffix}`;
 // The planner's list carries contact data, arrivals and the seating plan switches (catering v3
@@ -961,15 +962,24 @@ simple(guestClub, "respond", "POST", guestClubPath("/respond"), {
       ...(version ? { read_version: version } : {}),
       ...(notice ? { read_privacy_notice_version: notice } : {}),
       ...(consentVersion ? { read_consent_text_version: consentVersion } : {}),
+      // guest-clubs v5 § 3: the own invitation shows club_color only on a service that knows the colour.
+      ...("club_color" in row ? { cloth_color_known: true } : {}),
     };
   },
+  refusal_reason: (detail, code) => code === "VALIDATION_FAILED" && /Farbe bitte als #rrggbb/u.test(detail) ? "cloth_color_invalid" : undefined,
+  response: (value, input) => ({
+    ...record(redactEventPlanValue(value)),
+    ...(object(input, "response").cloth_color !== undefined && input.cloth_color_known !== true ? { cloth_notice: CLOTH_COLOR_NOTICE } : {}),
+  }),
   body: (input) => {
     const response = object(input, "response");
     const consent = response.public_consent === true
       ? optionalString(input, "consent_text_version") ?? optionalString(input, "read_consent_text_version") : undefined;
     const notice = optionalString(input, "privacy_notice_version") ?? optionalString(input, "read_privacy_notice_version");
+    // The colour goes only to a service that shows club_color; the answer (accept, decline) goes in any case.
+    const { cloth_color: clothColor, ...rest } = response;
     return {
-      ...response,
+      ...(input.cloth_color_known === true && clothColor !== undefined ? response : rest),
       ...(notice ? { privacy_notice_version: notice } : {}),
       ...(consent ? { consent_text_version: consent } : {}),
     };
@@ -1348,10 +1358,42 @@ simple(tables, "release", "POST", by("/events/", "event_id", "/table-suggestion/
 
 const parade = "cai.event.30.parade_get_set_export" as const;
 simple(parade, "get", "GET", by("/events/", "event_id", "/parade"), { versioned: "groups" });
+// public-sections v3 § 1.2, § 6: flag and role_ids are sent only when the caller names them (missing keeps).
+// On an older service (rows without flag) they are not sent and the answer says so; an empty list is
+// written and the echo says it. The header X-Parade-Carryover-Lost names the positions that lost them.
+const paradeFieldsNamed = (i: JsonObject) => Array.isArray(i.groups) && i.groups.some((group) => {
+  const row = asObject(group);
+  return row.flag !== undefined || row.role_ids !== undefined;
+});
+const PARADE_OLD_SERVICE = "Aufstellung gespeichert; Fahne und Personen nicht gespeichert (Dienst zu alt).";
 simple(parade, "set", "PUT", by("/events/", "event_id", "/parade"), {
+  prepare: async (input, client, context) => {
+    await eventOfClub(input, client, context, true);
+    if (!paradeFieldsNamed(input)) return input;
+    const rows = await client.request<JsonValue>({ method: "GET", service: "event", path: `/events/${encodeURIComponent(string(input, "event_id"))}/parade`, context });
+    const list = Array.isArray(rows) ? rows.map(asObject) : [];
+    if (list.length === 0) return { ...input, parade_echo_check: true };
+    if (list.some((row) => "flag" in row)) return input;
+    const groups = (input.groups as JsonValue[]).map((group) => {
+      const { flag: _flag, role_ids: _roles, ...rest } = asObject(group);
+      return rest;
+    });
+    return { ...input, groups, parade_fields_dropped: true };
+  },
   body: (i) => ({ groups: i.groups! }),
   if_match: (i) => quotedVersion(string(i, "version")),
-  versioned: "groups",
+  refusal_reason: (detail, code) => code === "VALIDATION_FAILED" && /Rolle gehört nicht zu diesem Fest/u.test(detail) ? "parade_role_not_in_festival" : undefined,
+  with_etag: (value, etag, input, lost) => {
+    const groups = redactEventPlanValue(value);
+    const rows = Array.isArray(groups) ? groups.map(asObject) : [];
+    const echoLacksFields = input.parade_echo_check === true && rows.length > 0 && !rows.some((row) => "flag" in row);
+    return {
+      groups,
+      version: plainVersion(etag),
+      ...(typeof lost === "string" ? { carryover_lost: lost.split(",").map((part) => part.trim()).filter((part) => /^\d+$/u.test(part)).map(Number) } : {}),
+      ...(input.parade_fields_dropped === true || echoLacksFields ? { notice: PARADE_OLD_SERVICE } : {}),
+    };
+  },
 });
 // Only the announcer list: the list of the festival lead carries contact names and phone numbers.
 simple(parade, "export", "GET", by("/events/", "event_id", "/parade/export"), {
@@ -1359,11 +1401,92 @@ simple(parade, "export", "GET", by("/events/", "event_id", "/parade/export"), {
   csv: { filename: "aufstellung-sprecher.csv" },
 });
 
+// Festival roles with consent per purpose (public-sections v3 § 1.4): the whole list is replaced with the
+// version read (If-Match). member_id comes along: leaving it out of a set would unlink the member.
+const festivalRoles = "cai.event.40.festival_roles" as const;
+const ROLE_FIELDS = [
+  "id", "event_id", "role", "member_id", "display_name", "title", "sort_order", "is_public", "public_basis", "consent_at", "consent_text_version",
+  "is_minor", "guardian_confirmed", "minor_age_14_plus", "minor_own_consent",
+  "consent_parade", "consent_parade_at", "consent_parade_text_version", "consent_plan", "consent_plan_at", "consent_plan_text_version",
+] as const;
+function rolesView(value: JsonValue, etag: string | null): JsonObject {
+  const rows = Array.isArray(value) ? value.map(asObject) : [];
+  return {
+    roles: rows.map((row) => Object.fromEntries(ROLE_FIELDS.filter((name) => row[name] !== undefined).map((name) => [name, row[name]!]))),
+    version: plainVersion(etag),
+  };
+}
+simple(festivalRoles, "get", "GET", by("/events/", "event_id", "/festival-roles"), { prepare: festivalOfClub, with_etag: rolesView });
+simple(festivalRoles, "set", "PUT", by("/events/", "event_id", "/festival-roles"), {
+  prepare: festivalOfClub,
+  body: (i) => ({ roles: i.roles! }),
+  if_match: (i) => quotedVersion(string(i, "version")),
+  with_etag: rolesView,
+});
+
 const festival = "cai.event.31.festival_kinds_profile_template_apply" as const;
 simple(festival, "kinds", "GET", fixed("/festival-kinds"));
 // A festival without a profile yet answers null, not NOT_FOUND.
 // The version comes along so profile_set can send it back (S7).
-simple(festival, "profile", "GET", by("/events/", "event_id", "/festival-profile"), { empty_on: ["Noch kein Festprofil"], versioned: "profile" });
+simple(festival, "profile", "GET", by("/events/", "event_id", "/festival-profile"), {
+  empty_on: ["Noch kein Festprofil"],
+  versioned: "profile",
+  // public-sections v3 § 6: with durchsicht every public free text of profile and parade is listed.
+  after: async (answer, input, client, context) => {
+    if (input.durchsicht !== true) return answer;
+    const shaped = asObject(answer);
+    const profile = asObject(shaped.profile ?? null);
+    let groups: JsonValue = [];
+    try {
+      groups = await client.request<JsonValue>({ method: "GET", service: "event", path: `/events/${encodeURIComponent(string(input, "event_id"))}/parade`, context });
+    } catch (error) {
+      if (!isConnectorError(error)) throw error;
+    }
+    return { ...shaped, durchsicht: publicTexts(profile, Array.isArray(groups) ? groups.map(asObject) : []) };
+  },
+});
+/** The public free texts of a festival profile and its parade, for the review (public-sections v3 § 1.5, § 2.6). */
+function publicTexts(profile: JsonObject, groups: JsonObject[]): JsonObject[] {
+  const out: JsonObject[] = [];
+  const add = (feld: string, text: JsonValue | undefined) => {
+    if (typeof text === "string" && text.trim() !== "") out.push({ feld, text: text.length > 6_000 ? text.slice(0, 6_000) : text });
+  };
+  const list = (value: JsonValue | undefined): JsonObject[] => Array.isArray(value) ? value.map(asObject) : [];
+  add("motto", profile.motto);
+  list(profile.greetings).forEach((entry, index) => {
+    add(`grusswort_${index + 1}_autor`, entry.author_name); add(`grusswort_${index + 1}_titel`, entry.author_title); add(`grusswort_${index + 1}_text`, entry.text);
+  });
+  const travel = asObject(profile.travel ?? null);
+  for (const [name, value] of Object.entries(travel)) add(`anreise_${name}`, value);
+  list(profile.faq).forEach((entry, index) => { add(`frage_${index + 1}`, entry.question); add(`antwort_${index + 1}`, entry.answer); });
+  list(profile.chronik).forEach((entry) => { add(`chronik_${String(entry.jahr ?? "")}_titel`, entry.titel); add(`chronik_${String(entry.jahr ?? "")}_text`, entry.text); });
+  const route = asObject(profile.parade_route ?? null);
+  add("festzug_aufstellung", route.assembly_text); add("festzug_start", route.start_text); add("festzug_ziel", route.end_text);
+  const rules = asObject(profile.festordnung ?? null);
+  if (rules.status === "published") {
+    add("festordnung_geltungsbereich", rules.scope_text);
+    list(rules.rules).forEach((rule, index) => { add(`festordnung_${index + 1}_titel`, rule.title); add(`festordnung_${index + 1}_text`, rule.text); });
+  }
+  groups.forEach((group) => add(`festzug_gruppe_${String(group.position ?? "")}`, group.name));
+  return out;
+}
+const PROFILE_ECHO_FIELDS = ["start_text", "end_text"] as const;
+/** After a write: the new fields of public-sections v3 that were sent must show in the answer (older service, silent drop). */
+function profileNotKept(sent: JsonObject, stored: JsonObject): string[] {
+  const missing: string[] = [];
+  const route = sent.parade_route !== null && typeof sent.parade_route === "object" && !Array.isArray(sent.parade_route) ? sent.parade_route : null;
+  const storedRoute = asObject(stored.parade_route ?? null);
+  for (const name of PROFILE_ECHO_FIELDS) {
+    const value = route?.[name];
+    if (typeof value === "string" && value.trim() !== "" && storedRoute[name] !== value.trim() && storedRoute[name] !== value) missing.push(name);
+  }
+  const rules = sent.festordnung;
+  if (rules !== null && rules !== undefined && typeof rules === "object" && !Array.isArray(rules)) {
+    const storedRules = stored.festordnung;
+    if (storedRules === null || storedRules === undefined || typeof storedRules !== "object" || Array.isArray(storedRules) || storedRules.status !== rules.status) missing.push("festordnung");
+  }
+  return missing;
+}
 // S7, contract event-festival-public-sections v1 § 9.1: with the read version If-Match, without one
 // the write may only create (If-None-Match: *). Replaces the whole profile; it is public.
 simple(festival, "profile_set", "PUT", by("/events/", "event_id", "/festival-profile"), {
@@ -1377,6 +1500,14 @@ simple(festival, "profile_set", "PUT", by("/events/", "event_id", "/festival-pro
   },
   create_only: (i) => optionalString(i, "version") === undefined,
   versioned: "profile",
+  refusal_reason: (detail, code) => code === "VALIDATION_FAILED" && /Route ohne Tag, Zeit oder Plan/u.test(detail) ? "parade_route_without_anchor" : undefined,
+  // v3 § 6: only the fields the caller named go out (missing keeps); the echo must show them.
+  after: async (answer, input, _client, context) => {
+    const stored = asObject(asObject(answer).profile ?? null);
+    const missing = profileNotKept(object(input, "profile"), stored);
+    if (missing.length > 0) throw fieldNotSavedError(context, missing);
+    return answer;
+  },
 });
 // OUTSIDE_FESTIVAL: a template day or its program item lies outside the festival (event-service #247).
 const SKIP_CODES = new Set(["NOT_MULTI_DAY", "EXISTS", "NO_MATCHING_DAY", "OUTSIDE_FESTIVAL", "TASK_SERVICE_UNAVAILABLE"]);
@@ -1803,6 +1934,7 @@ const cameraOut = (value: JsonValue | undefined): JsonValue => {
   const camera = asObject(value);
   return { target: camera.target ?? [], distance: camera.distance ?? 0, azimuth: camera.azimuth ?? 0, elevation: camera.elevation ?? 0 };
 };
+const PERSONS_TASK = "Modelldatei auf nicht öffentlich stellen und ein Modell ohne den Namen setzen.";
 /**
  * The stored model, field by field: image_alt, note, credits and group names are the club's own
  * texts (the generic privacy filter must not touch them). Who confirmed the rights stays with the
@@ -1841,14 +1973,39 @@ function modelView(value: JsonValue): JsonObject {
       }),
       size_bytes: typeof row.size_bytes === "number" ? row.size_bytes : 0,
       sha256: typeof row.sha256 === "string" ? row.sha256 : "",
+      // v3 § 6.1, § 7.3: the nodes flaeche_… for the surfaces, the roles declared for this file.
+      ...(Array.isArray(row.surface_nodes) ? { surface_nodes: row.surface_nodes.filter((name): name is string => typeof name === "string") } : {}),
+      ...(Array.isArray(row.model_persons) ? { model_persons: row.model_persons.filter((id): id is string => typeof id === "string") } : {}),
     },
     stale: row.stale === true,
     // lageplan-3d v2 § 6: the special names the service found in an inner model.
     special_names: Array.isArray(row.special_names) ? row.special_names.filter((name): name is string => typeof name === "string") : [],
+    // v3 § 7.5: a declared role lost its consent; the task says what to do.
+    ...(row.persons_withheld === true ? { persons_withheld: true, persons_task: PERSONS_TASK } : {}),
   };
 }
 simple(model3d, "show", "GET", by("/events/map-plans/", "plan_id", "/model"), { prepare: planOfClub, response: (value) => modelView(value) });
-simple(model3d, "set", "PUT", by("/events/map-plans/", "plan_id", "/model"), { prepare: planOfClub, body: (i) => object(i, "model"), response: (value) => modelView(value) });
+/**
+ * lageplan-3d v3 § 6.5, § 11: places and ways of the surroundings stay in metres, so a new model must keep
+ * origin and north. While a surroundings is set, the writer confirms that (origin_unchanged); an older
+ * service without the route has nothing to confirm.
+ */
+async function modelSetPrepare(input: JsonObject, client: ComvenioApiClient, context: RequestContext): Promise<JsonObject> {
+  await planOfClub(input, client, context);
+  if (input.origin_unchanged === true) return input;
+  let exists = false;
+  try {
+    await client.request<JsonValue>({ method: "GET", service: "event", path: `/events/map-plans/${encodeURIComponent(string(input, "plan_id"))}/surroundings`, context });
+    exists = true;
+  } catch (error) {
+    if (!isConnectorError(error)) throw error;
+  }
+  if (exists) {
+    throw refusal(context, "VALIDATION_FAILED", "surroundings_origin_unconfirmed", "Der Plan hat eine Umgebung. Bitte mit origin_unchanged: true bestätigen, dass das neue Modell denselben Ursprung und dieselbe Nordrichtung hat, sonst die Umgebung neu setzen.");
+  }
+  return input;
+}
+simple(model3d, "set", "PUT", by("/events/map-plans/", "plan_id", "/model"), { prepare: modelSetPrepare, body: (i) => object(i, "model"), response: (value) => modelView(value) });
 // Removing keeps the files in the club's storage (§ 2 "Beanstandete Datei": delete them or make
 // them private with cai.data.10.visibility).
 simple(model3d, "remove", "DELETE", by("/events/map-plans/", "plan_id", "/model"), { prepare: planOfClub, deleted_id: "plan_id" });
@@ -1883,6 +2040,143 @@ simple(model3d, "public_map", "GET", (i) => `/public/map-plans/${encodeURICompon
       }),
     };
   },
+});
+
+// Surroundings of a main plan (contract event-lageplan-3d v3 § 2, § 11).
+const surroundings = "cai.plan.16.surroundings" as const;
+const surroundingsPath = by("/events/map-plans/", "plan_id", "/surroundings");
+const SURROUNDINGS_UNKNOWN = "Der Dienst kennt die Umgebung noch nicht. Es wurde nichts geschrieben.";
+/** An older service has no route: 404 with another text than "no surroundings", or 405. Named, nothing written. */
+function surroundingsUnknownService(error: unknown, context: RequestContext): unknown {
+  if (!isConnectorError(error)) return error;
+  const detail = error.detail ?? "";
+  const missing = (error.code === "NOT_FOUND" && detail !== "no surroundings") || (error.code === "VALIDATION_FAILED" && /Method Not Allowed/iu.test(detail));
+  return missing ? refusal(context, "VALIDATION_FAILED", "surroundings_unknown_service", SURROUNDINGS_UNKNOWN) : error;
+}
+const surroundingsRefusal = (detail: string, code: string): string | undefined => {
+  if (code === "NOT_FOUND" && detail !== "no surroundings" && detail !== "Plan not found") return "surroundings_unknown_service";
+  if (code === "VALIDATION_FAILED" && /Method Not Allowed/iu.test(detail)) return "surroundings_unknown_service";
+  if (code === "CONFLICT" && /^Die Umgebung (wurde inzwischen geändert|gibt es schon)/u.test(detail)) return "surroundings_version_conflict";
+  if (code === "VALIDATION_FAILED" && /^Bitte die gelesene Fassung mitschicken/u.test(detail)) return "if_match_required";
+  return undefined;
+};
+const numbers = (value: JsonValue | undefined): number[] => Array.isArray(value) ? value.filter((n): n is number => typeof n === "number") : [];
+/** The stored surroundings, field by field: the texts are the club's own (the generic privacy filter must not touch them). */
+function surroundingsView(value: JsonValue): JsonObject {
+  const row = asObject(value);
+  const list = (entry: JsonValue | undefined): JsonObject[] => Array.isArray(entry) ? entry.map(asObject) : [];
+  const image = row.image === null || row.image === undefined ? null : asObject(row.image);
+  return {
+    rights_confirmed: row.rights_confirmed === true,
+    rights_confirmed_at: nullable(row.rights_confirmed_at),
+    credits: list(row.credits).map((credit) => ({ text: typeof credit.text === "string" ? credit.text : "", url: safeLink(credit.url) })),
+    image: image ? { file_id: image.file_id ?? "", frame: numbers(image.frame), alt: typeof image.alt === "string" ? image.alt : "" } : null,
+    places: list(row.places).map((place) => ({
+      id: place.id ?? "", stage: place.stage ?? "", kind: place.kind ?? "", name: place.name ?? "", text: nullable(place.text),
+      position: numbers(place.position), image: Array.isArray(place.image) ? numbers(place.image) : null,
+      angle: typeof place.angle === "number" ? place.angle : null, prio: typeof place.prio === "number" ? place.prio : 5,
+    })),
+    ways: list(row.ways).map((way) => ({ id: way.id ?? "", kind: way.kind ?? "", points: Array.isArray(way.points) ? way.points.map(numbers) : [] })),
+    legend: list(row.legend).map((entry) => ({ kind: entry.kind ?? "", title: entry.title ?? "", text: nullable(entry.text) })),
+    surfaces: list(row.surfaces).map((surface) => ({ node: surface.node ?? "", file_id: surface.file_id ?? "", kind: surface.kind ?? "", credit: nullable(surface.credit) })),
+  };
+}
+/** Every public text and image of the surroundings, for the review before the first public switch (§ 11). */
+function surroundingsReview(view: JsonObject): JsonObject[] {
+  const out: JsonObject[] = [];
+  const add = (feld: string, text: JsonValue | undefined) => { if (typeof text === "string" && text.trim() !== "") out.push({ feld, text }); };
+  const list = (entry: JsonValue | undefined): JsonObject[] => Array.isArray(entry) ? entry.map(asObject) : [];
+  list(view.credits).forEach((credit, index) => { add(`nennung_${index + 1}`, credit.text); add(`nennung_${index + 1}_link`, credit.url ?? undefined); });
+  const image = view.image === null || view.image === undefined ? null : asObject(view.image);
+  if (image) { add("bild_datei", image.file_id); add("bild_beschreibung", image.alt); }
+  list(view.places).forEach((place) => { add(`ort_${String(place.id)}_name`, place.name); add(`ort_${String(place.id)}_text`, place.text ?? undefined); });
+  list(view.legend).forEach((entry, index) => { add(`legende_${index + 1}_titel`, entry.title); add(`legende_${index + 1}_text`, entry.text ?? undefined); });
+  list(view.surfaces).forEach((surface) => { add(`flaeche_${String(surface.node)}_datei`, surface.file_id); add(`flaeche_${String(surface.node)}_nennung`, surface.credit ?? undefined); });
+  return out;
+}
+const distance = (a: number[], b: number[]) => Math.hypot((a[0] ?? 0) - (b[0] ?? 0), (a[1] ?? 0) - (b[1] ?? 0));
+/** The warnings of § 11 from what show read; a read that fails or is missing adds none. */
+function surroundingsWarnings(view: JsonObject, planId: string, model: JsonObject | null, profile: JsonObject | null): JsonObject[] {
+  const warnings: JsonObject[] = [];
+  const ways = Array.isArray(view.ways) ? view.ways.map(asObject) : [];
+  const parade = ways.find((way) => way.kind === "parade");
+  const route = asObject(profile?.parade_route ?? null);
+  if (parade && profile && !sameId(route.map_plan_id, planId)) {
+    warnings.push({ code: "parade_plan_not_linked", text: "Der Plan hat einen Festzugweg, aber parade_route.map_plan_id im Festprofil zeigt nicht auf diesen Plan: Der Weg erscheint öffentlich nicht." });
+  }
+  if (parade && Array.isArray(route.polyline) && route.polyline.length > 0) {
+    warnings.push({ code: "polyline_hides_plan_route", text: "parade_route.polyline ist daneben gesetzt: Die Skizze aus der Polylinie erscheint dann nicht, es gilt der Weg im Plan." });
+  }
+  const points = parade && Array.isArray(parade.points) ? parade.points.map(numbers) : [];
+  const startText = typeof route.start_text === "string" ? route.start_text.trim().toLowerCase() : "";
+  if (points.length >= 2 && startText !== "" && startText === (typeof route.end_text === "string" ? route.end_text.trim().toLowerCase() : "") && distance(points[0]!, points.at(-1)!) > 5) {
+    warnings.push({ code: "start_end_text_far_apart", text: "start_text und end_text sind gleich, Start und Ziel des Festzugwegs liegen im Plan aber mehr als 5 m auseinander: Die Angaben widersprechen sich." });
+  }
+  const nodes = model && Array.isArray(model.surface_nodes) ? model.surface_nodes.filter((name): name is string => typeof name === "string") : null;
+  if (nodes) {
+    for (const surface of Array.isArray(view.surfaces) ? view.surfaces.map(asObject) : []) {
+      if (typeof surface.node === "string" && !nodes.includes(surface.node)) warnings.push({ code: "surface_node_missing", text: `Der Flächenknoten ${surface.node} fehlt im aktuellen Modell: Die Fläche erscheint nicht.` });
+    }
+  }
+  return warnings;
+}
+/** Reads a route for the warnings only: a refusal or an older service just leaves the check out. */
+async function readOptional(path: string, client: ComvenioApiClient, context: RequestContext): Promise<JsonObject | null> {
+  try {
+    const value = await client.request<JsonValue>({ method: "GET", service: "event", path, context });
+    return value !== null && typeof value === "object" && !Array.isArray(value) ? value : null;
+  } catch (error) {
+    if (isConnectorError(error)) return null;
+    throw error;
+  }
+}
+/** The plan bound to the selected club; the festival (root of its event) comes along for the profile read. */
+async function planOfClubWithFestival(input: JsonObject, client: ComvenioApiClient, context: RequestContext): Promise<JsonObject> {
+  const aggregate = await readForClubCheck(`/events/map-plans/${encodeURIComponent(string(input, "plan_id"))}/map`, client, context, false);
+  const plan = aggregate && aggregate.plan && typeof aggregate.plan === "object" && !Array.isArray(aggregate.plan) ? asObject(aggregate.plan) : null;
+  if (!plan || typeof plan.event_id !== "string") {
+    throw refusal(context, "VALIDATION_FAILED", "event_not_in_club", "Das Event gehört nicht zum gewählten Verein.");
+  }
+  const event = await readForClubCheck(`/events/${encodeURIComponent(plan.event_id)}`, client, context, false);
+  if (event && !sameId(event.club_id, input.club_id)) {
+    throw refusal(context, "VALIDATION_FAILED", "event_not_in_club", "Das Event gehört nicht zum gewählten Verein.");
+  }
+  const parent = event && typeof event.parent_event_id === "string" ? event.parent_event_id : plan.event_id;
+  return { ...input, festival_event_id: parent };
+}
+simple(surroundings, "show", "GET", surroundingsPath, {
+  prepare: planOfClubWithFestival,
+  run: async (input, client, context): Promise<JsonObject> => {
+    let etag: string | null = null;
+    let row: JsonValue | null = null;
+    try {
+      row = await client.request<JsonValue>({ method: "GET", service: "event", path: surroundingsPath(input), context, on_etag: (value) => { etag = value; } });
+    } catch (error) {
+      if (isConnectorError(error) && error.code === "NOT_FOUND" && error.detail === "no surroundings") {
+        return { surroundings: null, etag: null, hint: "Für diesen Plan ist noch keine Umgebung gesetzt. Setzen mit set und create: true." };
+      }
+      throw surroundingsUnknownService(error, context);
+    }
+    const view = surroundingsView(row);
+    const planId = string(input, "plan_id");
+    const model = await readOptional(`/events/map-plans/${encodeURIComponent(planId)}/model`, client, context);
+    const profile = await readOptional(`/events/${encodeURIComponent(string(input, "festival_event_id"))}/festival-profile`, client, context);
+    return { surroundings: view, etag: plainVersion(etag), durchsicht: surroundingsReview(view), warnings: surroundingsWarnings(view, planId, model, profile) };
+  },
+});
+simple(surroundings, "set", "PUT", surroundingsPath, {
+  prepare: planOfClub,
+  body: (i) => object(i, "surroundings"),
+  if_match: (i) => { const etag = optionalString(i, "expected_etag"); return etag ? quotedVersion(etag) : undefined; },
+  create_only: (i) => i.create === true,
+  refusal_reason: surroundingsRefusal,
+  with_etag: (value, etag) => ({ surroundings: surroundingsView(value), etag: plainVersion(etag) }),
+});
+simple(surroundings, "remove", "DELETE", surroundingsPath, {
+  prepare: planOfClub,
+  if_match: (i) => quotedVersion(string(i, "expected_etag")),
+  refusal_reason: surroundingsRefusal,
+  deleted_id: "plan_id",
 });
 
 // Saalplanung (catering v4 § 1, § 4): the layout of a plan. Every operation binds the plan to the
@@ -2250,7 +2544,7 @@ export function hasK8OperationHandler(actionId: K8ActionId, operation: string): 
 // answer of § 2.2 unchanged (no redaction, no calculation; the output schema keeps § 2.2 and
 // refuses an incomplete answer). The event is read first and must belong to the selected club.
 // 409 keine_festwurzel / kein_fest (§ 2.1 Nr. 2) carry the CLI's own reasons.
-add("cai.event.40.festival_overview", "festival_overview", {
+add("cai.event.41.festival_overview", "festival_overview", {
   method: "GET", service: "event", path: by("/events/", "event_id", "/festival-overview"),
   prepare: (input, client, context) => eventOfClub(input, client, context, false),
   refusal_reason: (detail, code) => code !== "CONFLICT" ? undefined
@@ -2281,6 +2575,7 @@ export async function executeK8Operation(
   let etag: string | null = null;
   const ifMatch = spec.if_match?.(input);
   let conflict: JsonValue | undefined;
+  let carryoverLost: string | null | undefined;
   try {
     result = await client.request({
       method: spec.method,
@@ -2292,6 +2587,7 @@ export async function executeK8Operation(
       ...(ifMatch !== undefined ? { if_match: ifMatch } : {}),
       ...(spec.create_only?.(input) ? { create_only: true as const } : {}),
       ...(spec.versioned || spec.with_etag ? { on_etag: (value: string | null) => { etag = value; } } : {}),
+      ...(spec.with_etag ? { on_carryover_lost: (value: string | null) => { carryoverLost = value; } } : {}),
       ...(spec.on_conflict ? { on_error_detail: (status: number, detail: JsonValue) => { if (status === 409) conflict = detail; } } : {}),
     });
   } catch (error) {
@@ -2314,8 +2610,14 @@ export async function executeK8Operation(
     throw error;
   }
   if (spec.deleted_id) return { deleted: true, id: string(input, spec.deleted_id) };
-  if (spec.with_etag) return spec.with_etag(result, etag);
-  if (spec.versioned) return { [spec.versioned]: redactEventPlanValue(result), version: plainVersion(etag) };
+  if (spec.with_etag) {
+    const shaped = spec.with_etag(result, etag, input, carryoverLost);
+    return spec.after ? spec.after(shaped, input, client, context, result) : shaped;
+  }
+  if (spec.versioned) {
+    const shaped = { [spec.versioned]: redactEventPlanValue(result), version: plainVersion(etag) };
+    return spec.after ? spec.after(shaped, input, client, context, result) : shaped;
+  }
   const answer = spec.response ? spec.response(result, input, context) : redactEventPlanValue(result);
   return spec.after ? spec.after(answer, input, client, context, result) : answer;
 }

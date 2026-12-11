@@ -103,6 +103,15 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   // than 6 MiB, or the file check could not reach the content-service (nothing written).
   "plan_3d_too_large",
   "file_check_unavailable",
+  // cai.plan.16.surroundings (event-lageplan-3d v3 § 2.2, § 6.5, § 11) and the refusals the connector names itself
+  // after the right check on the plan's event (handlers.ts surroundingsRefusal, modelSetPrepare, parade, profile,
+  // respond): fixed words of the caller's own plan or festival.
+  "surroundings_version_conflict",
+  "surroundings_unknown_service",
+  "surroundings_origin_unconfirmed",
+  "parade_role_not_in_festival",
+  "parade_route_without_anchor",
+  "cloth_color_invalid",
   // job-file-tools.ts: an upload type that follows a DEV-only action outside that release.
   "mime_not_released",
   // event-service PATCH /events/areas/{area_id} (homepage-datenanker v1.4 § 1.2, v1.4.2 § 2), after
@@ -282,7 +291,13 @@ const COLON_DETAIL_FORMS: ReadonlyMap<string, { texts: ReadonlySet<string>; tabs
   // The checks of a 3D site plan model (event-lageplan-3d v1 § 3): "plan_3d_invalid: <part>" with
   // a fixed part word, answered after manage_events on the plan; it names the caller's own body.
   ["plan_3d_invalid", {
-    texts: new Set(["model", "image", "file", "points", "text", "plan"]),
+    // v3 § 7.2, § 7.3: names of festival roles in the model (persons_unavailable for now, persons: a role of another festival).
+    texts: new Set(["model", "image", "file", "points", "text", "plan", "persons_unavailable", "persons"]),
+    tabs: false,
+  }],
+  // The checks of the surroundings of a 3D plan (event-lageplan-3d v3 § 2.6): "plan_surroundings_invalid: <part>".
+  ["plan_surroundings_invalid", {
+    texts: new Set(["places", "ways", "legend", "text", "credits", "image", "surfaces", "plan"]),
     tabs: false,
   }],
   ["scaffold_invalid", {
