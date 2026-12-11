@@ -252,7 +252,7 @@ describe("§ 3, SC-A11: the refusals reach the person with their reason", () => 
     const client = createComvenioApiClient({ gatewayBaseUrl: "https://api.example.test" }, { fetch: fetchImpl });
     return client.request({ method: "POST", service: "task", path: "/task-assignments/", context: rc(), body: {} }).then(() => null, (e) => e);
   }
-  const CONFLICTS = ["anfrage_noetig", "schicht_voll", "zustand_passt_nicht", "schicht_begonnen", "schicht_vorbei", "schicht_abgesagt", "schicht_abgeschlossen", "keine_schicht", "typwechsel_mit_einteilungen"];
+  const CONFLICTS = ["ueberschneidung", "anfrage_noetig", "schicht_voll", "zustand_passt_nicht", "schicht_begonnen", "schicht_vorbei", "schicht_abgesagt", "schicht_abgeschlossen", "keine_schicht", "typwechsel_mit_einteilungen"];
 
   test("each 409 code of § 3 is kept, in all three forms of the body, and shown with its sentence", async () => {
     for (const code of CONFLICTS) {
@@ -271,6 +271,33 @@ describe("§ 3, SC-A11: the refusals reach the person with their reason", () => 
         expect(publicReasonSentence("CONFLICT", code, "en")).not.toBeNull();
       }
     }
+  });
+
+  test("503 mitglied_nicht_pruefbar / mitglieder_nicht_verfuegbar of the task-service: nothing written, never unknown", async () => {
+    for (const code of ["mitglied_nicht_pruefbar", "mitglieder_nicht_verfuegbar"]) {
+      for (const body of [{ detail: code }, { detail: { code, message: "member-service down" } }]) {
+        const error = await refusedWith(503, body);
+        expect(error).toMatchObject({ code: "CONFLICT", detail: code, nothing_written: true });
+        const shown = publicToolError(rc(), "https://mcpdev.comvenio.app", error, "write", "cai.task.08.assign");
+        expect(shown.structuredContent).toMatchObject({ code: "CONFLICT", detail: code });
+        expect(JSON.stringify(shown)).not.toContain("OUTCOME_UNKNOWN");
+        expect(publicReasonSentence("CONFLICT", code, "de")).toContain("nichts geschrieben");
+        expect(publicReasonSentence("CONFLICT", code, "en")).toContain("Nothing was written");
+      }
+    }
+    // The same 503 of another service stays an outage.
+    const fetchImpl = (async () => Response.json({ detail: "mitglied_nicht_pruefbar" }, { status: 503 })) as unknown as typeof fetch;
+    const client = createComvenioApiClient({ gatewayBaseUrl: "https://api.example.test" }, { fetch: fetchImpl });
+    const other = await client.request({ method: "POST", service: "event", path: "/x", context: rc(), body: {} }).then(() => null, (e) => e);
+    expect(other.code).toBe("UPSTREAM_UNAVAILABLE");
+  });
+
+  test("404 nicht_gefunden of confirm, reject and respond keeps its reason", async () => {
+    const error = await refusedWith(404, { detail: { code: "nicht_gefunden", message: "Einteilung nicht gefunden" } });
+    const shown = publicToolError(rc(), "https://mcpdev.comvenio.app", error, "write", ASSIGNMENT);
+    expect(shown.structuredContent).toMatchObject({ code: "NOT_FOUND", detail: "nicht_gefunden" });
+    expect(publicReasonSentence("NOT_FOUND", "nicht_gefunden", "de")).not.toBeNull();
+    expect(publicReasonSentence("NOT_FOUND", "nicht_gefunden", "en")).not.toBeNull();
   });
 
   test("anfrage_noetig names the way: the shift is not released, a self entry is a request", () => {
@@ -464,6 +491,58 @@ describe("through the connector: saved is success or SAVED_RESPONSE_UNREADABLE, 
     }
   });
 
+  test("confirm: 404 nicht_gefunden keeps its reason through the task tool set", async () => {
+    serve({ [`POST /task-assignments/${assignment}/bestaetigen`]: () => Response.json({ detail: { code: "nicht_gefunden", message: "x" } }, { status: 404 }) });
+    const store = new InMemoryDomainStateStore();
+    try {
+      const answer = await call(store, ASSIGNMENT, { operation: "confirm", assignment_id: assignment }, "a1a1a1a1-0011-4011-8011-000000000011");
+      expect(answer.structuredContent).toMatchObject({ code: "NOT_FOUND", detail: "nicht_gefunden" });
+    } finally {
+      await store.close();
+    }
+  });
+
+  test("another task action drops the same 404 reason (the task tool set keeps it only for cai.task.12)", async () => {
+    serve({ [`GET /tasks/${task}`]: () => Response.json({ detail: { code: "nicht_gefunden", message: "x" } }, { status: 404 }) });
+    const store = new InMemoryDomainStateStore();
+    try {
+      const answer = await call(store, "cai.task.02.show", { task_id: task }, "a1a1a1a1-0014-4014-8014-000000000014");
+      expect(answer.structuredContent.code).toBe("NOT_FOUND");
+      expect(answer.structuredContent.detail).toBeUndefined();
+    } finally {
+      await store.close();
+    }
+  });
+
+  test("assign: 503 mitglied_nicht_pruefbar is CONFLICT with nothing written, and the key is free again", async () => {
+    let status = 503;
+    serve({ "POST /task-assignments/": () => status === 503 ? Response.json({ detail: { code: "mitglied_nicht_pruefbar", message: "x" } }, { status: 503 }) : Response.json(assignmentRow({ state: "requested" }), { status: 201 }) });
+    const store = new InMemoryDomainStateStore();
+    try {
+      const key = "a1a1a1a1-0012-4012-8012-000000000012";
+      const refused = await call(store, "cai.task.08.assign", { task_id: task, assignment: { member_id: member } }, key);
+      expect(refused.structuredContent).toMatchObject({ code: "CONFLICT", detail: "mitglied_nicht_pruefbar" });
+      expect(JSON.stringify(refused)).not.toContain("OUTCOME_UNKNOWN");
+      status = 201;
+      const again = await call(store, "cai.task.08.assign", { task_id: task, assignment: { member_id: member } }, key);
+      expect(again.isError).not.toBe(true);
+      expect(again.structuredContent.result).toMatchObject({ id: assignment, state: "requested" });
+    } finally {
+      await store.close();
+    }
+  });
+
+  test("assign: 409 ueberschneidung keeps its reason", async () => {
+    serve({ "POST /task-assignments/": () => Response.json({ detail: { code: "ueberschneidung", message: "x" } }, { status: 409 }) });
+    const store = new InMemoryDomainStateStore();
+    try {
+      const answer = await call(store, "cai.task.08.assign", { task_id: task, assignment: { member_id: member } }, "a1a1a1a1-0013-4013-8013-000000000013");
+      expect(answer.structuredContent).toMatchObject({ code: "CONFLICT", detail: "ueberschneidung" });
+    } finally {
+      await store.close();
+    }
+  });
+
   test("assign: 404 mitglied_unbekannt keeps its reason through the task tool set", async () => {
     serve({ "POST /task-assignments/": () => Response.json({ detail: "mitglied_unbekannt" }, { status: 404 }) });
     const store = new InMemoryDomainStateStore();
@@ -513,8 +592,8 @@ describe("through the connector: saved is success or SAVED_RESPONSE_UNREADABLE, 
 
 describe("§ 10: documentation names states, release and that a self entry without release is a request", () => {
   for (const [file, words] of [
-    ["docs/aufgaben.md", ["`invited`", "`requested`", "`confirmed`", "`self_takeover`", "`besetzung`", "Anfrage", "zustaende=1", "\"operation\":\"confirm\"", "\"operation\":\"reject\"", "\"operation\":\"respond\"", "anfrage_noetig"]],
-    ["docs/en/aufgaben.md", ["`invited`", "`requested`", "`confirmed`", "`self_takeover`", "`besetzung`", "request", "zustaende=1", "\"operation\":\"confirm\"", "\"operation\":\"reject\"", "\"operation\":\"respond\"", "anfrage_noetig"]],
+    ["docs/aufgaben.md", ["ueberschneidung", "nicht_gefunden", "mitglied_nicht_pruefbar", "mitglieder_nicht_verfuegbar", "`invited`", "`requested`", "`confirmed`", "`self_takeover`", "`besetzung`", "Anfrage", "zustaende=1", "\"operation\":\"confirm\"", "\"operation\":\"reject\"", "\"operation\":\"respond\"", "anfrage_noetig"]],
+    ["docs/en/aufgaben.md", ["ueberschneidung", "nicht_gefunden", "mitglied_nicht_pruefbar", "mitglieder_nicht_verfuegbar", "`invited`", "`requested`", "`confirmed`", "`self_takeover`", "`besetzung`", "request", "zustaende=1", "\"operation\":\"confirm\"", "\"operation\":\"reject\"", "\"operation\":\"respond\"", "anfrage_noetig"]],
   ] as const) {
     test(file, () => {
       const text = readFileSync(resolve(repo, file), "utf8");

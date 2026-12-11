@@ -74,6 +74,7 @@ Jede dieser Operationen schreibt genau einmal. Passt die Antwort nach dem Speich
 |---|---|
 | `anfrage_noetig` | Die Schicht ist nicht freigegeben und der Aufruf kannte die Zustände nicht, oder es besteht schon eine Einladung oder Anfrage. CLI aktualisieren, mit `show` den Zustand ansehen. |
 | `schicht_voll` | kein freier Platz mehr |
+| `ueberschneidung` | Die Schicht überschneidet sich mit einer eigenen Einladung oder bestätigten Einteilung. |
 | `zustand_passt_nicht` | Die Einteilung ist nicht im nötigen Zustand (zusagen nur aus `invited`, bestätigen und ablehnen nur aus `requested`). |
 | `schicht_begonnen` | geht nur vor Beginn der Schicht (bestätigen, absagen) |
 | `schicht_vorbei` | zusagen geht nur bis zum Ende der Schicht |
@@ -81,7 +82,7 @@ Jede dieser Operationen schreibt genau einmal. Passt die Antwort nach dem Speich
 | `keine_schicht` | Zusagen, bestätigen und ablehnen gibt es nur an Schichten. |
 | `typwechsel_mit_einteilungen` | Den Typ einer Aufgabe mit Einteilungen von oder zu Schicht erst nach dem Austragen ändern. |
 
-Dazu `einteilung_nur_planer` (`PERMISSION_DENIED`: Einteilungen an Schichten in einer Sammelanlage brauchen `manage_tasks`) und `mitglied_unbekannt` (`NOT_FOUND`: das Mitglied gibt es im Verein der Schicht nicht oder es ist nicht aktiv).
+Dazu `einteilung_nur_planer` (`PERMISSION_DENIED`: Einteilungen an Schichten in einer Sammelanlage brauchen `manage_tasks`) `mitglied_unbekannt` (`NOT_FOUND`: das Mitglied gibt es im Verein der Schicht nicht oder es ist nicht aktiv) und `nicht_gefunden` (`NOT_FOUND` bei `confirm`, `reject`, `respond`: die Einteilung gibt es nicht mehr oder sie gehört nicht dir; eine neu gestellte Anfrage hat eine neue Kennung). `mitglied_nicht_pruefbar` und `mitglieder_nicht_verfuegbar` (`CONFLICT`) heißen: Die Mitgliedschaft ließ sich gerade nicht prüfen, es wurde nichts geschrieben; später mit demselben Aufruf erneut senden.
 
 ### Hinweise an Schichten (Planungswarnungen)
 

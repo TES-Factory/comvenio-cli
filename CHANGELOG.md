@@ -19,7 +19,8 @@ Die Einträge folgen
   `state_changed_at`. Die Ablehnungen des Dienstes (`anfrage_noetig`, `schicht_voll`,
   `zustand_passt_nicht`, `schicht_begonnen`, `schicht_vorbei`, `schicht_abgesagt`,
   `schicht_abgeschlossen`, `keine_schicht`, `typwechsel_mit_einteilungen`, `einteilung_nur_planer`,
-  `mitglied_unbekannt`) erreichen die Person mit Grund. Eine gespeicherte Antwort in anderer Form ist
+  `mitglied_unbekannt`, dazu `ueberschneidung`, `nicht_gefunden` sowie 503 `mitglied_nicht_pruefbar` und
+  `mitglieder_nicht_verfuegbar` als „nichts geschrieben“) erreichen die Person mit Grund. Eine gespeicherte Antwort in anderer Form ist
   `SAVED_RESPONSE_UNREADABLE` mit der Kennung der Einteilung, nie `OUTCOME_UNKNOWN`.
 
 - `cai.event.41.festival_overview` (festival-overview v1 § 8, nur DEV): liest die Lage eines Fests

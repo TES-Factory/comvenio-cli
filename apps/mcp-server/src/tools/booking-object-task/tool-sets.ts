@@ -186,7 +186,10 @@ export abstract class K10ToolSet {
       }
       if (isConnectorError(error) && error.code === "NOT_FOUND") {
         // shift-confirmation v1 § 3.1: the target member is no active member of the shift's club.
-        const kept = definition.action_id === "cai.task.08.assign" && error.detail === "mitglied_unbekannt" ? { detail: error.detail } : {};
+        // confirm, reject and respond: the assignment is unknown or not the caller's (nicht_gefunden).
+        const reviewed = (definition.action_id === "cai.task.08.assign" && error.detail === "mitglied_unbekannt")
+          || (definition.action_id === "cai.task.12.assignment_list_show_update_delete" && error.detail === "nicht_gefunden");
+        const kept = reviewed ? { detail: error.detail } : {};
         throw createConnectorError({ code: "NOT_FOUND", message: "Die angeforderte Buchungs-, Objekt- oder Aufgabenressource wurde nicht gefunden.", request_id: context.request_id, retryable: false, ...kept });
       }
       throw error;
