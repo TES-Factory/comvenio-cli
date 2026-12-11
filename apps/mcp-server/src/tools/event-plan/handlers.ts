@@ -546,6 +546,17 @@ specs.get(key("cai.event.11.lead_list_add_update_delete", "add"))!.path = by("/e
 specs.get(key("cai.event.12.area_note_list_add_update_delete", "list"))!.path = by("/events/areas/", "area_id", "/notes");
 specs.get(key("cai.event.12.area_note_list_add_update_delete", "list"))!.query = (i) => ({ limit: String(i.limit), offset: String(i.offset) });
 specs.get(key("cai.event.12.area_note_list_add_update_delete", "add"))!.path = by("/events/areas/", "area_id", "/notes");
+// EventAreaLeadCreate needs the club (from OAuth) and the area of the lead (checked against the path);
+// without them every add ended in 422 (simulation on DEV, 2026-12-11). The service names the label
+// title; role is the connector's former name of it.
+const leadLabelAsTitle = (lead: JsonObject): JsonObject => {
+  const { role, ...rest } = lead;
+  return role === undefined || "title" in rest ? rest : { ...rest, title: role };
+};
+specs.get(key("cai.event.11.lead_list_add_update_delete", "add"))!.body = (i) => ({
+  ...leadLabelAsTitle(object(i, "lead")), club_id: string(i, "club_id"), event_area_id: string(i, "area_id"),
+});
+specs.get(key("cai.event.11.lead_list_add_update_delete", "update"))!.body = (i) => leadLabelAsTitle(object(i, "changes"));
 
 crudGroup("cai.event.13.program_list_add_update_delete_reorder", "event_id", "item_id", "/events/", "/events/program-items/", "item");
 specs.get(key("cai.event.13.program_list_add_update_delete_reorder", "list"))!.path = by("/events/", "event_id", "/program-items");
