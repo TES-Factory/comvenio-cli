@@ -54,6 +54,12 @@ export interface ComvenioApiRequest {
    */
   on_etag?: (etag: string | null) => void;
   /**
+   * Receives the header `X-Parade-Carryover-Lost` of every answer of `request` (event-festival-public-sections
+   * v3 § 1.2: the positions of the parade whose stored flag or persons could not be carried over), null when
+   * the service sends none.
+   */
+  on_carryover_lost?: (positions: string | null) => void;
+  /**
    * Learns from every answer of `request`, refusals included, whether the event-service guards
    * writes by X-Expected-Club-Id (answer header `X-Expected-Club-Guard: 1`, contract
    * event-write-club-guard v1 § 1, § 3.2).
@@ -610,6 +616,7 @@ export function createComvenioApiClient(
             ...(request.redirect ? { redirect: request.redirect } : {}),
           });
           request.on_etag?.(response.headers.get("etag"));
+          request.on_carryover_lost?.(response.headers.get("x-parade-carryover-lost"));
           request.on_club_guard?.(response.headers.get("x-expected-club-guard") === "1");
 
           if (!response.ok) {

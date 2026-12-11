@@ -367,6 +367,8 @@ const guestClubResponse = z.object({
   // suffix per guest club), switching off always works.
   table_public: z.boolean().optional(),
   logo_credit: z.string().trim().max(200).optional(),
+  // guest-clubs v5 § 1.2: the guest club's own table cloth colour (#rrggbb); missing keeps, "" clears. Never the host's.
+  cloth_color: z.union([z.literal(""), color]).optional().describe("Tischdeckenfarbe als #rrggbb; \"\" setzt auf die Vereinsfarbe zurück. Nur der Gastverein setzt sie."),
   // guest-clubs v4 § 1.2: the guest sees and changes its locality ("" clears, like an objection);
   // flag_slot is the planner's alone (the strict object refuses it, as the service does).
   locality: locality.optional(),
@@ -386,6 +388,9 @@ const paradeGroup = z.object({
   assembly_point: z.string().trim().max(200).optional(),
   announcer_text: z.string().max(1_000).optional(),
   internal_note: z.string().max(1_000).optional(),
+  // public-sections v3 § 1.1: the flag and up to four festival roles of the group; missing keeps the stored value.
+  flag: z.boolean().optional().describe("Die Gruppe trägt eine Fahne."),
+  role_ids: z.array(uuid).max(4).optional().describe("Genannte Personen als Festrollen dieses Fests (cai.event.40), nur mit Einwilligung für den Festzug öffentlich. Keine Personennamen im Gruppennamen."),
 }).strict()
   .refine((value) => value.kind !== "guest_club" || Boolean(value.guest_club_id), "Eine Gastvereins-Gruppe braucht guest_club_id.")
   .refine((value) => value.kind === "guest_club" || (Boolean(value.name) && !value.guest_club_id), "Eigene Gruppen brauchen einen Namen und keine guest_club_id.");
@@ -471,6 +476,12 @@ const guestClubOut = z.object({
   has_logo: z.boolean().optional(),
   // The logo file a consent refers to (v2 § 11.5, § 12.8; codex 2026-12-07, finding 10).
   logo_file_id: uuid.nullable().optional(),
+  // guest-clubs v5 § 1.6: the own choice, the club's colour as read, and for planners the effective colour.
+  cloth_color: z.string().max(7).nullable().optional(),
+  club_color: z.string().max(7).nullable().optional(),
+  effective_cloth_color: z.string().max(7).nullable().optional(),
+  // The connector's sentence when it did not send the colour (older service).
+  cloth_notice: optText(300),
   // The host club's notice to the guest club (v2 § 4.1, § 11.15, § 12.6), as the service wrote it.
   privacy_notice: z.object({
     text_version: z.string().max(200),
@@ -608,10 +619,17 @@ const paradeGroupOut = z.object({
   assembly_point: optText(200),
   announcer_text: optText(1_000),
   internal_note: optText(1_000),
+  flag: z.boolean().optional(),
+  role_ids: z.array(uuid).max(4).optional(),
 });
 const paradeOutput = z.union([
   confirmationPreviewOut,
-  z.object({ groups: z.array(paradeGroupOut).max(300), version: z.string().max(200).nullable() }),
+  z.object({
+    groups: z.array(paradeGroupOut).max(300), version: z.string().max(200).nullable(),
+    // public-sections v3 § 1.2: positions whose stored flag or persons could not be carried over (header X-Parade-Carryover-Lost).
+    carryover_lost: z.array(z.number().int()).max(300).optional(),
+    notice: optText(400),
+  }),
   z.object({ filename: z.string().max(100), content_type: z.literal("text/csv"), csv: z.string().max(500_000) }),
 ]);
 const festivalKindOut = z.object({
@@ -667,6 +685,14 @@ const festivalProfileOut = z.object({
     polyline: z.array(z.array(z.number()).length(2)).max(500).nullable().optional(),
     start_at: time,
     assembly_text: optText(1_000),
+    start_text: optText(120),
+    end_text: optText(120),
+  }).nullable().optional(),
+  festordnung: z.object({
+    status: z.enum(["draft", "published"]),
+    scope_text: optText(160),
+    stand: optText(40),
+    rules: z.array(z.object({ kind: z.enum(["gebot", "verbot"]), title: optText(80), text: z.string().max(600), sort_order: z.number().int().optional() })).max(40).optional(),
   }).nullable().optional(),
   setup_day: z.string().max(10).nullable().optional(),
   template_kind: optText(40),
@@ -706,6 +732,18 @@ const chronikEntry = z.object({
   titel: z.string().trim().min(1).max(80),
   text: z.string().trim().max(400).nullable().optional(),
 }).strict();
+const festordnungRule = z.object({
+  kind: z.enum(["gebot", "verbot"]),
+  title: z.string().trim().min(1).max(80).nullable().optional(),
+  text: z.string().trim().min(1).max(600),
+  sort_order: z.number().int().default(0),
+}).strict();
+const festordnungIn = z.object({
+  status: z.enum(["draft", "published"]),
+  scope_text: z.string().trim().min(1).max(160).nullable().optional().describe("Geltungsbereich, Pflicht bei published (z. B. „Festgelände und Festzelt“); öffentliche Straßen gehören nicht dazu."),
+  rules: z.array(festordnungRule).max(40).default([]),
+}).strict()
+  .refine((value) => value.status !== "published" || (value.scope_text ?? "").trim() !== "", { message: "Geltungsbereich der Festordnung fehlt (scope_text bei published).", path: ["scope_text"] });
 const festivalProfileIn = z.object({
   festival_kind: festivalKind,
   anniversary_years: z.number().int().min(1).max(1_000).nullable().optional(),
@@ -730,16 +768,75 @@ const festivalProfileIn = z.object({
     polyline: z.array(z.tuple([z.number().min(-90).max(90), z.number().min(-180).max(180)])).max(500).nullable().optional(),
     start_at: dateTime.nullable().optional(),
     assembly_text: z.string().max(1_000).nullable().optional(),
-  }).strict().nullable().optional(),
+    // public-sections v3 § 2.1: places of start and end in words; missing keeps, "" or null clears. No private addresses (§ 2.6).
+    start_text: z.string().max(120).nullable().optional(),
+    end_text: z.string().max(120).nullable().optional(),
+  }).strict()
+    // § 2.2: the texts alone do not make a route; the service would answer 422 "Route ohne Tag, Zeit oder Plan".
+    .refine((route) => {
+      const texts = (route.start_text ?? "").trim() !== "" || (route.end_text ?? "").trim() !== "";
+      const anchored = Boolean(route.day_event_id || route.start_at || route.map_plan_id || (route.polyline && route.polyline.length > 0) || (route.assembly_text ?? "").trim() !== "");
+      return !texts || anchored;
+    }, { message: "Route ohne Tag, Zeit oder Plan: start_text und end_text brauchen day_event_id, start_at, map_plan_id, polyline oder assembly_text.", path: ["start_text"] })
+    .nullable().optional(),
   setup_day: date.nullable().optional(),
+  // public-sections v3 § 3.1: the festival rules kept by the club; missing keeps the stored rules, null removes them.
+  festordnung: festordnungIn.nullable().optional(),
 }).strict();
 const festivalOutput = z.union([
   confirmationPreviewOut,
   z.array(festivalKindOut).max(20),
-  z.object({ profile: festivalProfileOut.nullable(), version: z.string().max(200).nullable() }),
+  z.object({
+    profile: festivalProfileOut.nullable(), version: z.string().max(200).nullable(),
+    // public-sections v3 § 6: every public free text of profile and parade, for the review before switching the view on.
+    durchsicht: z.array(z.object({ feld: z.string().max(120), text: z.string().max(6_000) })).max(2_000).optional(),
+  }),
   templateApplyOut,
   z.null(),
 ]);
+
+// ── Festival roles with consent per purpose (public-sections v3 § 1.4) ──────────────────────────
+// Purposes: consent_parade (named in the public parade), consent_plan (named in the 3D plan, a file that can
+// be downloaded). Each purpose is set only with its own time and text version; missing keeps the stored value.
+const festivalRoleKind = z.enum(["patron_person", "festival_lead", "festival_mother", "festival_lady", "other"]);
+const purposeFields = {
+  consent_parade: z.boolean().optional().describe("Einwilligung: Nennung in der öffentlichen Aufstellung des Festzugs. Fehlt das Feld, bleibt der gespeicherte Wert."),
+  consent_parade_at: dateTime.nullable().optional(),
+  consent_parade_text_version: z.string().trim().min(1).max(60).nullable().optional(),
+  consent_plan: z.boolean().optional().describe("Einwilligung: Nennung im 3D-Lageplan als Teil einer herunterladbaren Datei. Fehlt das Feld, bleibt der gespeicherte Wert."),
+  consent_plan_at: dateTime.nullable().optional(),
+  consent_plan_text_version: z.string().trim().min(1).max(60).nullable().optional(),
+} as const;
+const festivalRoleIn = z.object({
+  id: uuid.optional(),
+  role: festivalRoleKind,
+  member_id: uuid.nullable().optional(),
+  display_name: z.string().trim().min(1).max(200),
+  title: z.string().max(200).nullable().optional(),
+  sort_order: z.number().int().default(0),
+  is_public: z.boolean().default(false),
+  public_basis: z.enum(["consent", "public_office"]).nullable().optional(),
+  consent_at: dateTime.nullable().optional(),
+  consent_text_version: z.string().trim().min(1).max(60).nullable().optional(),
+  is_minor: z.boolean().default(false),
+  guardian_confirmed: z.boolean().default(false),
+  minor_age_14_plus: z.boolean().nullable().optional(),
+  minor_own_consent: z.boolean().default(false),
+  ...purposeFields,
+}).strict()
+  .refine((value) => !value.consent_parade || (value.consent_parade_at && value.consent_parade_text_version), { message: "Einwilligung für den Festzug mit Zeit und Textfassung angeben (consent_parade_at, consent_parade_text_version).", path: ["consent_parade"] })
+  .refine((value) => !value.consent_plan || (value.consent_plan_at && value.consent_plan_text_version), { message: "Einwilligung für den 3D-Plan mit Zeit und Textfassung angeben (consent_plan_at, consent_plan_text_version).", path: ["consent_plan"] })
+  .refine((value) => !value.is_public || value.public_basis != null, { message: "Öffentlich nur mit Grundlage (Einwilligung oder Amt).", path: ["public_basis"] });
+const festivalRoleOut = z.object({
+  id: uuid, event_id: uuid.optional(), role: z.string().max(40), member_id: uuid.nullable().optional(),
+  display_name: z.string().max(400), title: optText(400), sort_order: z.number().int(),
+  is_public: z.boolean(), public_basis: z.string().max(20).nullable().optional(),
+  consent_at: time, consent_text_version: optText(80),
+  is_minor: z.boolean().optional(), guardian_confirmed: z.boolean().optional(), minor_age_14_plus: z.boolean().nullable().optional(), minor_own_consent: z.boolean().optional(),
+  consent_parade: z.boolean().optional(), consent_parade_at: time, consent_parade_text_version: optText(80),
+  consent_plan: z.boolean().optional(), consent_plan_at: time, consent_plan_text_version: optText(80),
+});
+const festivalRolesOutput = z.union([confirmationPreviewOut, z.object({ roles: z.array(festivalRoleOut).max(100), version: z.string().max(200).nullable() })]);
 
 // ── Festival catering, stage A (contracts event-festival-catering v1 § 2, § 10–12 and v2) ────────
 // Inputs as the event-service takes them (extra=forbid there, .strict() here).
@@ -1412,6 +1509,9 @@ const plan3dModel = z.object({
   groups: z.array(plan3dGroup).max(6).optional(),
   // lageplan-3d v2 § 1.4: a detail plan needs no point; the service asks a main plan for one.
   points: z.array(plan3dPoint).max(40).default([]),
+  // lageplan-3d v3 § 7.3: festival roles named in the file (at most 6). The service refuses a non-empty list for now
+  // (plan_3d_invalid: persons_unavailable), until it can lock the model file itself on a withdrawal.
+  model_persons: z.array(uuid).max(6).optional().describe("Festrollen, deren Namen in der Modelldatei stehen (höchstens 6). Der Dienst lehnt das vorerst ab (persons_unavailable)."),
 }).strict()
   .refine((value) => unique(value.points, (point) => point.area_id), { message: "Je Bereich höchstens ein Punkt.", path: ["points"] })
   .refine((value) => unique(value.groups ?? [], (group) => group.id), { message: "Jede Gruppen-ID nur einmal.", path: ["groups"] })
@@ -1432,9 +1532,16 @@ const plan3dModelOut = z.object({
       position: z.array(z.number()).max(3), image: z.array(z.number()).max(2).nullable(), view: cameraViewOut.nullable(), provisional: z.boolean(),
     })).max(40),
     size_bytes: z.number().int().min(0), sha256: z.string().max(64),
+    // lageplan-3d v3 § 6.1: the nodes flaeche_… of the file, for the surfaces of the surroundings.
+    surface_nodes: z.array(z.string().max(64)).max(200).optional(),
+    // § 7.3: the roles declared for this file (once the service takes them).
+    model_persons: z.array(uuid).max(6).optional(),
   }),
   // The day image of the plan was swapped or removed: the page shows no 3D until set again (§ 2).
   stale: z.boolean(),
+  // § 7.5: a declared role lost its consent; the public model file is withheld until a model without the name is set.
+  persons_withheld: z.boolean().optional(),
+  persons_task: z.string().max(300).optional(),
   // lageplan-3d v2 § 2.3, § 6: the special names found in an inner model (eingang, fahnenwand_<n>, …).
   special_names: z.array(z.string().max(64)).max(200),
 });
@@ -1451,6 +1558,96 @@ const publicPlanTableOut = z.object({
 const publicPlanOut = z.object({ plan_id: uuid, tent_area_id: uuid.nullable(), has_model: z.boolean(), tables: z.array(publicPlanTableOut).max(2_000) });
 const plan3dRemovedOut = z.object({ deleted: z.literal(true), id: uuid });
 const plan3dOutput = z.union([confirmationPreviewOut, plan3dModelOut, plan3dRemovedOut, publicPlanOut]);
+// ── Surroundings of a 3D plan (contract event-lageplan-3d v3 § 2) ───────────────────────────────
+// Strict like the service. Metres in the frame of the model: [east, north] in the surroundings, [east,
+// north, height] on the festival ground. Counts and ids across lists are checked here as well, so a wrong
+// body never leaves the connector; the service checks files and the frame (§ 2.6).
+const placeText = (max: number) => z.string().trim().min(1)
+  .refine((value) => [...value].length <= max, `Höchstens ${max} Zeichen.`)
+  .refine((value) => !/[\u0000-\u001f]/u.test(value), "Keine Steuerzeichen.");
+const surroundingsId = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,31}$/u, "ID: a-z, 0-9, _ und -, höchstens 32 Zeichen.");
+const AREA_LIMIT_M = 5_000;
+const metres = z.number().finite().min(-AREA_LIMIT_M).max(AREA_LIMIT_M);
+export const SURROUNDINGS_KINDS = ["festplatz", "parking", "bus_parking", "bus_stop", "access", "entrance", "footpath", "no_access", "assembly", "parade_waypoint", "service", "info", "street"] as const;
+export const SURROUNDINGS_GROUND_KINDS = ["office", "service", "info", "entrance", "no_access"] as const;
+const surroundingsPlace = z.object({
+  id: surroundingsId,
+  stage: z.enum(["umgebung", "festplatz"]),
+  kind: z.enum([...SURROUNDINGS_KINDS, "office"]),
+  name: placeText(60),
+  text: placeText(160).nullable().optional(),
+  position: z.array(z.number().finite()).min(2).max(3),
+  image: z.tuple([imagePercent, imagePercent]).nullable().optional().describe("Nur Festplatz: Lage auf dem Ersatzbild in Prozent von links oben."),
+  angle: z.number().finite().min(-180).max(180).nullable().optional().describe("Nur bei kind street: Grad gegen Ost."),
+  prio: z.number().int().min(0).max(9).optional(),
+}).strict().superRefine((place, ctx) => {
+  const bad = (message: string, path: string) => ctx.addIssue({ code: "custom", path: [path], message });
+  if (place.stage === "umgebung") {
+    if (!(SURROUNDINGS_KINDS as readonly string[]).includes(place.kind)) bad("In der Umgebung gibt es diese Art von Ort nicht.", "kind");
+    if (place.position.length !== 2 || place.position.some((value) => Math.abs(value) > AREA_LIMIT_M)) bad("Umgebung: [Ost, Nord] in Metern, höchstens 5.000 m.", "position");
+    if (place.image != null) bad("Das Ersatzbild-Maß gibt es nur auf dem Festplatz.", "image");
+  } else {
+    if (!(SURROUNDINGS_GROUND_KINDS as readonly string[]).includes(place.kind)) bad("Auf dem Festplatz sind nur office, service, info, entrance und no_access erlaubt.", "kind");
+    if (place.position.length !== 3 || place.position.some((value, index) => index < 2 ? Math.abs(value) > AREA_LIMIT_M : value < -50 || value > 200)) bad("Festplatz: [Ost, Nord, Höhe], Höhe −50 bis 200 m.", "position");
+  }
+  if (place.angle != null && place.kind !== "street") bad("angle nur bei kind street.", "angle");
+});
+const surroundingsWay = z.object({
+  id: surroundingsId,
+  kind: z.enum(["car", "foot", "parade"]),
+  points: z.array(z.tuple([metres, metres])).min(2).max(500),
+}).strict();
+const surroundingsLegend = z.object({
+  kind: z.enum(["car", "foot", "bus", "no_access", "parade", "service", "info"]),
+  title: placeText(60),
+  text: placeText(160).nullable().optional(),
+}).strict();
+const surroundingsSurface = z.object({
+  node: z.string().regex(/^flaeche_[a-z0-9][a-z0-9_-]{0,31}$/u, "Knoten: flaeche_<id>."),
+  file_id: uuid,
+  kind: z.enum(["host", "performer", "platform"]),
+  credit: placeText(160).nullable().optional(),
+}).strict().refine((surface) => surface.kind !== "performer" || Boolean(surface.credit), { message: "Eine Fläche für einen Auftretenden braucht die Urhebernennung (credit).", path: ["credit"] });
+const surroundingsImage = z.object({
+  file_id: uuid,
+  frame: z.tuple([metres, metres, metres, metres]).describe("[West, Süd, Ost, Nord] in Metern des Modells; das Bild ist nach Norden ausgerichtet."),
+  alt: placeText(160),
+}).strict().refine((image) => image.frame[0] < image.frame[2] && image.frame[1] < image.frame[3], { message: "Rahmen: West < Ost und Süd < Nord.", path: ["frame"] });
+const surroundingsIn = z.object({
+  rights_confirmed: z.literal(true, { message: "Die Rechte an Bild, Flächenbildern und Kartengrundlage müssen vorliegen und bestätigt werden (rights_confirmed: true); die Bestätigung steht wörtlich in der Vorschau." }),
+  credits: z.array(plan3dCredit).min(1).max(5),
+  image: surroundingsImage.nullable().optional(),
+  places: z.array(surroundingsPlace).max(80).default([]),
+  ways: z.array(surroundingsWay).max(12).default([]),
+  legend: z.array(surroundingsLegend).max(8).default([]),
+  surfaces: z.array(surroundingsSurface).max(12).default([]),
+}).strict()
+  .refine((value) => new Set([...value.places.map((place) => place.id), ...value.ways.map((way) => way.id)]).size === value.places.length + value.ways.length, { message: "Jede ID nur einmal über Orte und Wege.", path: ["places"] })
+  .refine((value) => value.places.filter((place) => place.stage === "umgebung").length <= 60 && value.places.filter((place) => place.stage === "festplatz").length <= 20, { message: "Höchstens 60 Orte in der Umgebung und 20 auf dem Festplatz.", path: ["places"] })
+  .refine((value) => value.places.filter((place) => place.kind === "festplatz").length <= 1, { message: "Höchstens ein Ort mit kind festplatz.", path: ["places"] })
+  .refine((value) => value.ways.filter((way) => way.kind === "parade").length <= 1, { message: "Höchstens ein Weg mit kind parade.", path: ["ways"] });
+const surroundingsOut = z.object({
+  rights_confirmed: z.boolean(),
+  rights_confirmed_at: z.string().max(40).nullable().optional(),
+  credits: z.array(z.object({ text: z.string().max(400), url: z.string().max(300).nullable() })).max(5),
+  image: z.object({ file_id: uuid, frame: z.array(z.number()).max(4), alt: z.string().max(400) }).nullable(),
+  places: z.array(z.object({
+    id: z.string().max(32), stage: z.string().max(12), kind: z.string().max(20), name: z.string().max(400), text: z.string().max(400).nullable(),
+    position: z.array(z.number()).max(3), image: z.array(z.number()).max(2).nullable(), angle: z.number().nullable(), prio: z.number().int(),
+  })).max(80),
+  ways: z.array(z.object({ id: z.string().max(32), kind: z.string().max(10), points: z.array(z.array(z.number()).max(2)).max(500) })).max(12),
+  legend: z.array(z.object({ kind: z.string().max(12), title: z.string().max(400), text: z.string().max(400).nullable() })).max(8),
+  surfaces: z.array(z.object({ node: z.string().max(64), file_id: uuid, kind: z.string().max(12), credit: z.string().max(400).nullable() })).max(12),
+});
+const surroundingsReadOut = z.object({
+  surroundings: surroundingsOut.nullable(),
+  etag: z.string().max(200).nullable(),
+  // § 11: every public text and image, for the review before the first public switch.
+  durchsicht: z.array(z.object({ feld: z.string().max(120), text: z.string().max(600) })).max(600).optional(),
+  warnings: z.array(z.object({ code: z.string().max(60), text: z.string().max(400) })).max(20).optional(),
+  hint: optText(600),
+});
+const surroundingsOutput = z.union([confirmationPreviewOut, surroundingsReadOut, z.object({ deleted: z.literal(true), id: uuid })]);
 // cai.plan.15.layout (catering v4 § 1, § 4): the layout state of a plan and the answers of its writes.
 const layoutShowOut = z.object({
   plan_id: uuid, name: z.string().max(300).nullable(), detail_plan: z.boolean(), layout_locked: z.boolean(), layout_locked_at: z.string().max(64).nullable(),
@@ -1694,8 +1891,13 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
       ctx.addIssue({ code: "custom", message: "public_consent: false oder table_public: false angeben.", path: ["public_consent"] });
     }
   }), guestClubOutput),
+  "cai.event.40.festival_roles": contract(union([
+    branch("get", { event_id: uuid }),
+    // Replaces the whole list: roles left out are removed, member_id comes from get.
+    branch("set", { event_id: uuid, version: rowVersion, roles: z.array(festivalRoleIn).max(100) }, true),
+  ]), festivalRolesOutput),
   "cai.event.30.parade_get_set_export": contract(union([branch("get", { event_id: uuid }), branch("set", { event_id: uuid, version: rowVersion, groups: z.array(paradeGroup).max(300) }, true), branch("export", { event_id: uuid })]), paradeOutput),
-  "cai.event.31.festival_kinds_profile_template_apply": contract(union([branch("kinds", {}), branch("profile", { event_id: uuid }), branch("profile_set", { event_id: uuid, version: rowVersion.optional(), profile: festivalProfileIn }, true), branch("template_apply", { event_id: uuid, kind: festivalKind, create_days: z.boolean().default(true), create_areas: z.boolean().default(true), create_program: z.boolean().default(true), create_checklist: z.boolean().default(true) }, true)]), festivalOutput),
+  "cai.event.31.festival_kinds_profile_template_apply": contract(union([branch("kinds", {}), branch("profile", { event_id: uuid, durchsicht: z.boolean().optional().describe("Zusätzlich alle öffentlichen Freitexte von Profil und Aufstellung zur Durchsicht auflisten (Namen und Privatadressen prüfen).") }), branch("profile_set", { event_id: uuid, version: rowVersion.optional(), profile: festivalProfileIn }, true), branch("template_apply", { event_id: uuid, kind: festivalKind, create_days: z.boolean().default(true), create_areas: z.boolean().default(true), create_program: z.boolean().default(true), create_checklist: z.boolean().default(true) }, true)]), festivalOutput),
   "cai.event.32.meal_get_set_orders_summary_export_order": contract(union([
     branch("get", { event_id: uuid }),
     branch("set", { event_id: uuid, version: rowVersion, meals: z.array(mealIn).max(20) }, true),
@@ -1867,10 +2069,23 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
   "cai.plan.13.compose": contract(plain({ event_id: uuid, plan_id: uuid, illustration_file_id: uuid, draw_lines: z.boolean().default(true), output_format: z.enum(["png", "pdf"]).default("png") })),
   "cai.plan.14.model": contract(union([
     branch("show", { plan_id: uuid }),
-    branch("set", { plan_id: uuid, model: plan3dModel }, true),
+    branch("set", { plan_id: uuid, model: plan3dModel, origin_unchanged: z.literal(true).optional().describe("Bestätigung (lageplan-3d v3 § 6.5): Das neue Modell hat denselben Ursprung und dieselbe Nordrichtung wie das bisherige. Verlangt, solange eine Umgebung gesetzt ist; sonst die Umgebung neu setzen.") }, true),
     branch("remove", { plan_id: uuid }, true),
     branch("public_map", { plan_id: uuid }),
   ]), plan3dOutput),
+  // Surroundings of a main plan (lageplan-3d v3 § 2): set replaces the whole resource; the first set sends
+  // create: true (If-None-Match: *), every other write the etag of show (If-Match).
+  "cai.plan.16.surroundings": contract(union([
+    branch("show", { plan_id: uuid }),
+    branch("set", { plan_id: uuid, surroundings: surroundingsIn, expected_etag: expectedEtag.optional(), create: z.literal(true).optional() }, true),
+    branch("remove", { plan_id: uuid, expected_etag: expectedEtag }, true),
+  ]).superRefine((value, ctx) => {
+    if (value.operation !== "set") return;
+    const given = typeof value.expected_etag === "string";
+    if (given === (value.create === true)) {
+      ctx.addIssue({ code: "custom", path: ["expected_etag"], message: "Entweder expected_etag (aus show) oder create: true für die Erstanlage angeben." });
+    }
+  }), surroundingsOutput),
   "cai.plan.15.layout": contract(union([
     branch("show", { plan_id: uuid }),
     // § 4.1: locking is the acceptance point of the layout.
