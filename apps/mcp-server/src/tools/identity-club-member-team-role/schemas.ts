@@ -249,7 +249,17 @@ const clubProfileFields = {
 
 const clubProfilePatch = z.object(clubProfileFields).strict()
   .refine((value) => Object.keys(value).length > 0, "Mindestens ein Profilfeld ist erforderlich.");
-const clubOutput = z.object({ id: uuid, ...clubProfileFields }).strip();
+// The answer as the club-service sends it (ClubRead): every profile field may be null, and a stored
+// value is not checked again against the input rules (a club founded without a Comvenio address
+// has no subdomain and maybe no slug; the web app may have stored longer texts or other forms).
+// The same names as the input, so only these fields pass; the rest of ClubRead (tax number,
+// account ids, plan, settings) stays stripped. Before 2026-12-11 the input rules were reused here:
+// a club without subdomain failed the answer check after a successful write, and cai.club.02
+// confirm reported OUTCOME_UNKNOWN although the change was saved (simulation on DEV).
+const clubOutput = z.object({
+  id: uuid,
+  ...Object.fromEntries(Object.keys(clubProfileFields).map((name) => [name, z.string().nullable().optional()])),
+}).strip();
 
 // Font roles of the design contract (homepage-generator 18): generic families
 // for source "system", the families of the five font pairs for "plattform",
