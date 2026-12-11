@@ -7,6 +7,31 @@ Die Einträge folgen
 
 ## [Unreleased]
 
+### Added
+
+- Umgebung des 3D-Lageplans (`cai.plan.16.surroundings`: `show`, `set`, `remove`, nur DEV; Vertrag
+  event-lageplan-3d v3): Orte, Wege, Legende, Umgebungsbild und Flächenbilder in Metern des Modells.
+  `set` schreibt mit `If-None-Match: *` (`create: true`) oder `If-Match` (`expected_etag`), zeigt in der
+  Vorschau die Bestätigung des Vertrags wörtlich; `show` listet alle öffentlichen Texte und Bilder zur
+  Durchsicht und warnt (Festzugweg ohne `map_plan_id`, `polyline` daneben, Start- und Zieltext bei mehr
+  als 5 m Abstand, fehlender Flächenknoten). Ein älterer Dienst wird erkannt (`surroundings_unknown_service`),
+  nichts wird geschrieben. `cai.plan.14.model`: `model_persons` (der Dienst lehnt Namen vorerst mit
+  `plan_3d_invalid: persons_unavailable` ab, jetzt mit verständlichem Grund), `surface_nodes`,
+  `persons_withheld`, und beim Modelltausch mit gesetzter Umgebung die Bestätigung `origin_unchanged`.
+- Festzug (Vertrag event-festival-public-sections v3): `flag` und `role_ids` je Gruppe (Weglassen behält;
+  `carryover_lost` aus dem Kopf `X-Parade-Carryover-Lost`; ein älterer Dienst bekommt Fahne und Personen
+  nicht gesendet und die Antwort sagt das), `start_text` und `end_text` der Route, `festordnung` im
+  Festprofil mit Echoprüfung, `durchsicht` am Profil (alle öffentlichen Freitexte). Neue Action
+  `cai.event.40.festival_roles` (`get`, `set`, nur DEV): Festrollen mit Einwilligung je Zweck
+  (`consent_parade`, `consent_plan`, je mit eigener Zeit und Textfassung).
+- Tischdeckenfarbe des Gastvereins (Vertrag event-festival-guest-clubs v5): `cloth_color` in
+  `cai.event.29… respond`; ohne `club_color` in der eigenen Einladung (älterer Dienst) sendet das CLI die
+  Farbe nicht und sagt das, Zu- oder Absage gehen trotzdem. `effective_cloth_color` in `list`.
+- Neue öffentliche Fehlerpunkte: `plan_surroundings_invalid: <Teil>`, `surroundings_version_conflict`,
+  `surroundings_unknown_service`, `surroundings_origin_unconfirmed`, `plan_3d_invalid: persons_unavailable`,
+  `plan_3d_invalid: persons`, `parade_role_not_in_festival`, `parade_route_without_anchor`,
+  `cloth_color_invalid` (siehe `docs/fehlerbilder.md`).
+
 ### Changed
 
 - Neuer öffentlicher Fehlercode `SAVED_RESPONSE_UNREADABLE` („Gespeichert, die Antwort des Dienstes
