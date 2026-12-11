@@ -31,7 +31,7 @@ Ein `403` bedeutet fehlendes Recht. Ein `404` kann bei nicht sichtbaren Daten ab
 - Rufe keine Comvenio-API direkt auf — nutze ausschließlich die freigegebenen `event`- und `plan`-Actions (`comvenio action call …`). Fehlt eine Action, muss das CLI erweitert werden.
 - Frage vor `delete`, `remove`, `clear`, `unassign` und vergleichbar kritischen Vorgängen nach einer ausdrücklichen Bestätigung, wenn die Löschung nicht bereits klar beauftragt ist — das CLI selbst verlangt bei diesen Actions ohnehin erst eine Vorschau, danach `comvenio action confirm`.
 - Gib `club_id` nie im `--input` an — der Verein kommt aus der Anmeldung, das CLI lehnt `club_id` in der Eingabe ab.
-- Lege bei mehrtägigen Festen Programmpunkte am Child-Event an; der Parent zeigt nur das Aggregat.
+- Lege bei mehrtägigen Festen Programmpunkte am Child-Event an: Die Festseite zeigt im Programm des Fests die Programme der veröffentlichten Festtage in Tagesreihenfolge; Punkte am Parent selbst erscheinen dort nicht, sobald das Fest Festtage hat.
 - Lösche nie die automatisch erzeugte Default-Area.
 - Nutze `resource … --input '{"operation":"set", …}'` nur, wenn die vollständige Zielmenge bekannt ist; `operation=add` ist additiv.
 - Zeige Namen statt Kennungen an, sobald Namen aus den Antworten verfügbar sind.
@@ -59,7 +59,7 @@ Ein `403` bedeutet fehlendes Recht. Ein `404` kann bei nicht sichtbaren Daten ab
 
 1. Parent-Event mit `event_complexity=multi_day` anlegen (siehe oben); es muss öffentlich sein.
 2. Festtage verwalten: `comvenio action call cai.event.27.child_list_create_invitation_summary --input '{"operation":"list","event_id":"<parent-event-id>"}'`, zum Anlegen `--input '{"operation":"create","event_id":"<parent-event-id>","child":{"title":"Samstag","event_type":"party","visibility_scope":"public","organizer_type":"member","start_time":"2026-08-15T16:00:00+02:00","end_time":"2026-08-16T01:00:00+02:00"}}'`. Ohne `department_id` übernimmt der Festtag die Abteilung des Fests; eine andere Abteilung steht als `"department_id"` in `child`.
-3. Programmpunkte am jeweiligen Child-Event anlegen — der Parent zeigt nur das Aggregat.
+3. Programmpunkte am jeweiligen Child-Event anlegen — das Programm des Fests auf der Festseite besteht aus den Programmen der veröffentlichten Festtage; Punkte am Parent selbst zeigt es dann nicht.
    Titel, Beschreibung und Zeiten eines Festtags ändert `cai.event.04.update` mit der Kennung des Festtags: `comvenio action call cai.event.04.update --input '{"event_id":"<festtag-id>","changes":{"description":"Abends in der Festbar."}}'`. Die Beschreibung erscheint auf der Festtagsseite (Feld `beschreibung` der Quelle `festtag`).
    Festtagsseite nach Mockup (homepage-datenanker v1.5 § 4, nur DEV): `cai.event.04.update` mit der Kennung des Festtags setzt `day_title` (Titel ohne Datum, höchstens 60 Zeichen, z. B. „Auftakt“), `day_color` (`#rgb` oder `#rrggbb`, gespeichert in Kleinbuchstaben) und ein Bild mit `day_image_file_id`, `day_image_alt` (höchstens 200), `day_image_credit` (höchstens 120) und `day_image_kind` (`foto` oder `zeichnung`): `--input '{"event_id":"<festtag-id>","changes":{"day_title":"Auftakt","day_color":"#fdead2","day_image_file_id":"<file-id>","day_image_alt":"Trio Voigas im Festzelt","day_image_credit":"Foto: Musikverein","day_image_kind":"zeichnung"}}'`. Texte ohne Zeilenumbruch und Steuerzeichen; `null` entfernt ein Feld. Das Bild prüft Comvenio wie das Bild eines Bereichs (`day_image_invalid`). Öffentlich erscheinen die Felder nur in der Liste der Festtage des Fests und nur, solange der Abschnitt Programm für Gäste sichtbar ist; der Tischplan beschriftet seine Tagesreiter dann mit `day_title`. Als gespeichert meldet die Action die Felder erst, wenn sie beim Zurücklesen des Festtags so dastehen; sonst `field_not_saved`.
 4. Bereiche zwischen Festtagen kopieren (kritisch): `comvenio action call cai.event.09.area_list_add_show_update_delete_bulk_copy --input '{"operation":"copy","source_event_id":"<child-event-id>","target_event_ids":["<other-child-event-id>"]}'`, danach `comvenio action confirm …`.
@@ -289,6 +289,23 @@ Die Momente sind der Gäste-Feed eines Events: Besucher und Verein posten Text u
 | `festival` | Festprofil mit Chronik | — |
 | `news`, `news_article` | Neuigkeiten des Events | `limit` (1–50), `angepinnt_nur`; `news_id` |
 | `moments` | Momente | `limit` (1–24), `nur_bilder`, `day_event_id` |
+| `menus` | öffentliche Speisekarten des Events | — |
+| `live` | Live-Status jetzt (Bereiche, Programmpunkte, Festtage) | — |
+
+- **`program` zeigt dieselbe Menge wie das Programm der Festseite:** Hat das Fest veröffentlichte Festtage, liest die Action deren Programme in Tagesreihenfolge, je Tag nach Beginn und dann nach Reihenfolge sortiert; Punkte am Fest selbst gehören dann nicht dazu. Ohne Festtage gilt das eigene Programm des Events. Punkte ohne Uhrzeit und ohne Zeitangabe (`time_label`) zeigt die Seite nicht, die Action auch nicht. `day_event_id` beschränkt auf einen veröffentlichten Festtag des Fests; eine andere Kennung ergibt eine leere Liste. Jeder Punkt nennt in `event_id` den Festtag, zu dem er gehört.
+- **`moments` ohne `day_event_id`** zeigt wie die Festseite nur die Momente am genannten Event selbst; die Momente eines Festtags liest du mit dessen Kennung in `day_event_id`.
+- **`live`** liest den Live-Status, den die Festseite zeigt, zur aktuellen Uhrzeit: `jetzt`, `phase`, `gueltig_bis`, `heute_day_event_id`, `festkalendertag`, je Bereich `status` (`offen`, `zu`, `heute_zu`, `vorbei`), `offen_bis`, `oeffnet_um`, `jetzt_titel` und die Fenster des Tages (`heute_fenster`, `heute_von`, `heute_bis`), je Programmpunkt `status` (`laeuft`, `kommt`, `vorbei`) und je Festtag `status` (`heute`, `kommt`, `vorbei`) mit `jetzt_titel` und `jetzt_ort`. Die Felder der Datenanker bildet die Seite daraus: `status_text` aus `status` mit `offen_bis` bzw. `oeffnet_um` („Jetzt offen bis …“, „Gerade zu, öffnet …“), `laeuft` aus dem Status `laeuft` eines Programmpunkts, `heute` aus dem Status `heute` eines Festtags. Einen anderen Zeitpunkt nimmt die öffentliche Abfrage nicht an; einen Zeitpunkt prüfst du nur über eine Vorschau der Eventseite mit `zeitpunkt` im Browser.
+
+### Festanfragen bearbeiten (nur DEV)
+
+Sponsor- und Kontaktanfragen, die Gäste über „Sponsor werden“ und „Kontakt“ auf der Festseite senden, bearbeitest du mit `cai.event.39.festival_requests` – dieselbe Liste wie die Seite „Festanfragen“ im Vereinsbereich, auch wenn das Fest schon gelöscht ist. Sponsoranfragen sieht, wer Sponsoren oder Veranstaltungen verwalten darf; Kontaktanfragen nur, wer Veranstaltungen verwalten darf. Eine Anfrage, die du nicht lesen darfst, die zu einem anderen Verein gehört oder deren Frist abgelaufen ist, gibt es für dich nicht (`festival_request_not_found`).
+
+1. Anfragen ansehen: `comvenio action call cai.event.39.festival_requests --input '{"operation":"list"}'` zeigt die offenen Anfragen mit Fest, Zweck (`sponsor`, `kontakt`), Status, Eingang (`abgesendet_at`), letzter Antwort und Löschfrist (`loeschen_faellig_at`), aber ohne Inhalt. Filter: `event_id`, `zweck`, `status` (`offen`, Standard; `beantwortet`; `alle`). Firma, Name, E-Mail, Telefon und Nachricht zeigt die Liste erst mit `"inhalt":true` – nur dann, wenn du die Anfrage beantworten willst, und gib die Angaben nicht weiter.
+2. Als beantwortet markieren: `--input '{"operation":"status","anfrage_id":"<anfrage-id>","status":"beantwortet","antwort_am":"2026-12-11"}'` (Tag der Antwort, vom Eingangstag bis heute); wieder öffnen mit `"status":"offen"` ohne `antwort_am`. Die Antwort nennt Status und neue Löschfrist; ist die Anfrage danach fällig, steht dort nur `"faellig":true` und sie ist weg.
+3. Sponsoranfrage in die Sponsorenverwaltung übernehmen (kritisch): `--input '{"operation":"take_over","anfrage_id":"<anfrage-id>","club_department_id":"<abteilungs-id>"}'`, danach `comvenio action confirm …`. Comvenio legt Firma, Ansprechperson, E-Mail und Telefon als Sponsor in der Abteilung an, in der du Sponsoren verwalten darfst; die Anfrage verliert danach ihren Inhalt und wird nach 7 Tagen gelöscht. Die Übernahme ist keine Werbeeinwilligung. Eine zweite Übernahme derselben Anfrage legt keinen zweiten Sponsor an; eine andere Abteilung lehnt Comvenio dann ab (`festival_request_target_invalid`).
+4. Löschen (kritisch): `--input '{"operation":"delete","anfrage_id":"<anfrage-id>"}'` macht die Anfrage sofort unsichtbar und löscht sie spätestens nach 30 Tagen endgültig; mit `"endgueltig":true` sofort endgültig (etwa auf Wunsch der anfragenden Person). Danach `comvenio action confirm …`.
+
+Die Fristen setzt Comvenio selbst: Sponsoranfragen sechs Monate nach dem Festende, Kontaktanfragen drei Monate nach der letzten Antwort, spätestens sechs Monate nach Eingang. Angaben berichtigen (Name, E-Mail, Telefon, Firma) geht nur auf der Seite „Festanfragen“, nicht über die Action.
 
 ### Dateien, Ressourcen und Tags verknüpfen
 
@@ -622,7 +639,9 @@ Den gibt es nicht. Veröffentlichen (`cai.event.05.publish`) setzt `status=confi
 `make_public=true` wird die Veranstaltung zusätzlich öffentlich (`visibility_scope=public`).
 
 **Wo lege ich das Programm eines mehrtägigen Festes an?**
-Am jeweiligen Child-Event, also am Festtag. Das Parent-Event zeigt nur das Aggregat aller Festtage.
+Am jeweiligen Child-Event, also am Festtag. Die Festseite zeigt im Programm des Fests die Programme
+aller veröffentlichten Festtage in Tagesreihenfolge; Punkte am Parent-Event selbst erscheinen dort
+nicht, sobald das Fest Festtage hat.
 
 **Ist ein Turnier eine Veranstaltung mit `event_type=competition`?**
 Nein. Turniere verwaltest du über die `tournament`-Actions als Ausführung einer Turnierserie.
@@ -1146,7 +1165,8 @@ Zweck: Wer arbeitet wann und wo — und wo ist noch Platz für mich?
 - `cai.event.35.page_scaffold` — show, set, mode, delete, preview, preview_revoke, menu_template_show, menu_template_set, menu_template_delete, theme_take_over (lesen, ändern mit Bestätigung, ändern) · Scopes: `event.read`, `event.write`
 - `cai.event.36.feed_list_post_moderation_approve_reject` — list, post, edit, moderation, approve, reject (lesen, ändern mit Bestätigung, ändern) · Scopes: `event.read`, `event.write`
 - `cai.event.37.feed_image_upload` — upload (ändern) · Scopes: `event.write`, `files.import`, `files.write`
-- `cai.event.38.public_anchor_sources` — areas, area, area_hours, program, sponsor_links, festival_days, festival, news, news_article, moments, menus (lesen) · Scopes: `event.read`
+- `cai.event.38.public_anchor_sources` — areas, area, area_hours, program, sponsor_links, festival_days, festival, news, news_article, moments, menus, live (lesen) · Scopes: `event.read`
+- `cai.event.39.festival_requests` — list, status, take_over, delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - Felder und Werte: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"event"}'` (`club_id` setzt die Anmeldung — nie in `--input`)
 
 **plan**

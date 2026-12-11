@@ -4,7 +4,7 @@ import { createConnectorError, isConnectorError, type JsonValue, type RequestCon
 import { publicExternalSyncConfig, publicExternalSyncResult } from "../../run-reports.ts";
 import { privateCalendarEvent, privateCalendarEvents, redactEventPlanValue } from "./privacy.ts";
 import { rangeQuery, type LocalDateRange } from "./calendar.ts";
-import { HELD_REASONS, MEAL_OPTION_READ_FIELDS, MEAL_READ_FIELDS, MOMENT_FIELDS, PLACE_TEXT_NOTICE, PLAN_STAND_NOTICE, SCAFFOLD_MAX_ASSETS, SCAFFOLD_MAX_WARNINGS, SCAFFOLD_PHASES, UNRESOLVED_REASONS } from "./schemas.ts";
+import { FESTIVAL_REQUEST_CONTENT, HELD_REASONS, MEAL_OPTION_READ_FIELDS, MEAL_READ_FIELDS, MOMENT_FIELDS, PLACE_TEXT_NOTICE, PLAN_STAND_NOTICE, SCAFFOLD_MAX_ASSETS, SCAFFOLD_MAX_WARNINGS, SCAFFOLD_PHASES, UNRESOLVED_REASONS } from "./schemas.ts";
 import { EVENT_CLUB_PREFLIGHT, K8_ACTION_DEFINITIONS } from "./definitions.ts";
 import { neededWriterStage, writerStage } from "./scaffold-count.ts";
 import type { K8ActionId } from "./types.ts";
@@ -16,7 +16,7 @@ type QueryBuilder = (input: JsonObject) => Record<string, string | string[]> | u
 
 interface RouteSpec {
   method: ComvenioHttpMethod;
-  service: "event" | "supply" | "message" | "content";
+  service: "event" | "supply" | "message" | "content" | "club";
   path: PathBuilder;
   body?: BodyBuilder;
   query?: QueryBuilder;
@@ -52,6 +52,11 @@ interface RouteSpec {
    */
   refusal_reason?: (detail: string, code: string) => string | undefined;
   /** Adds a second read to the shaped answer (the planner's venue, event-weather-proxy v1.1 § 6). */
+  /**
+   * Reads more than one route for one answer (the page's programme over its festival days); used
+   * instead of the single request, after `prepare`. Only for reads.
+   */
+  run?: (input: JsonObject, client: ComvenioApiClient, context: RequestContext) => Promise<JsonValue>;
   /** Runs after the response mapping; `raw` is the service answer before it. */
   after?: (answer: JsonValue, input: JsonObject, client: ComvenioApiClient, context: RequestContext, raw: JsonValue) => Promise<JsonValue>;
 }
@@ -1997,7 +2002,100 @@ const publicArea = (suffix = "") => (input: JsonObject) => `${publicEvent("/area
 anchorRead("areas", "event", publicEvent("/areas"), (i): Record<string, string[]> => (Array.isArray(i.kategorie) ? { area_category: i.kategorie.map(String) } : {}));
 anchorRead("area", "event", publicArea());
 anchorRead("area_hours", "event", publicArea("/hours"));
-anchorRead("program", "event", publicEvent("/program-items"), (i) => queryOf(i, { area_id: "area_id", day_event_id: "day_event_id" }));
+/** As the page's ProgrammSection (web-page quellenEvent.ts sortiereProgramm): items with a time or a time label, by start, then sort order. */
+function pageProgramOrder(items: JsonValue): JsonObject[] {
+  const at = (row: JsonObject) => (typeof row.start_time === "string" && row.start_time !== "" ? Date.parse(row.start_time) : Number.MAX_SAFE_INTEGER);
+  const sort = (row: JsonObject) => (typeof row.sort_order === "number" ? row.sort_order : 0);
+  return (Array.isArray(items) ? items.map(asObject) : [])
+    .filter((row) => Boolean(row.start_time) || Boolean(row.time_label))
+    .sort((a, b) => at(a) - at(b) || sort(a) - sort(b));
+}
+/**
+ * The programme anchor of the page (web-page quellenEvent.ts programmPunkte, homepage-datenanker
+ * v1.3 § 1.8): on a festival with published days the programmes of the days in day order, each read
+ * under the day's own id, and not the festival's own items; otherwise the event's own programme.
+ * day_event_id keeps one of those days (an id that is none of them gives nothing); area_id goes to
+ * the service like the page's filter. A day the service refuses fails the check instead of being
+ * left out silently as on the page.
+ */
+async function pageProgram(input: JsonObject, client: ComvenioApiClient, context: RequestContext): Promise<JsonValue> {
+  const eventId = string(input, "event_id");
+  const start = (row: JsonObject) => (typeof row.start_time === "string" ? Date.parse(row.start_time) || 0 : 0);
+  const days = (await client.request<JsonValue>({ method: "GET", service: "event", path: publicEvent("/children")(input), context }));
+  const dayIds = (Array.isArray(days) ? days.map(asObject) : [])
+    .sort((a, b) => start(a) - start(b))
+    .map((row) => row.id)
+    .filter((id): id is string => typeof id === "string");
+  const sources = dayIds.length ? dayIds : [eventId];
+  const dayFilter = typeof input.day_event_id === "string" ? input.day_event_id : null;
+  const chosen = dayFilter ? sources.filter((id) => sameId(id, dayFilter)) : sources;
+  const query = queryOf(input, { area_id: "area_id" });
+  const items: JsonObject[] = [];
+  for (const source of chosen) {
+    const answer = await client.request<JsonValue>({
+      method: "GET", service: "event", path: `/public/events/${encodeURIComponent(source)}/program-items`, context,
+      ...(Object.keys(query).length ? { query } : {}),
+    });
+    items.push(...pageProgramOrder(answer));
+  }
+  return { quelle: "program", items };
+}
+add(anchor, "program", { method: "GET", service: "event", path: publicEvent("/program-items"), prepare: (input, client, context) => eventOfClub(input, client, context, false), run: pageProgram });
+anchorRead("live", "event", publicEvent("/live"));
+
+// The club's festival requests (event-anfrage v1 § 3.3, § 3.6, § 4.4). The path binds every call to
+// the selected club; the service checks the right per row and purpose and answers 404 for a row the
+// person may not read. Answers of writes carry no content of the request: they are kept for a
+// repeat under the idempotency key (domain-runtime), and the content belongs only on the page.
+const festivalRequests = "cai.event.39.festival_requests" as const;
+const requestsOf = (input: JsonObject) => `/clubs/${encodeURIComponent(string(input, "club_id"))}/event-anfragen`;
+const requestOf = (suffix = "") => (input: JsonObject) => `${requestsOf(input)}/${encodeURIComponent(string(input, "anfrage_id"))}${suffix}`;
+/** The service's "nicht_gefunden" and "ziel_ungueltig" (§ 3.3, § 4.4) as reviewed reasons. */
+const festivalRequestRefusal = (detail: string): string | undefined =>
+  detail === "nicht_gefunden" ? "festival_request_not_found" : detail === "ziel_ungueltig" ? "festival_request_target_invalid" : undefined;
+const ROW_FIELDS = ["id", "event_id", "fest_titel", "zweck", "status", "abgesendet_at", "letzte_antwort_at", "loeschen_faellig_at"] as const;
+function festivalRequestRow(value: JsonValue, withContent: boolean): JsonObject {
+  const row = asObject(value);
+  const keep = withContent ? [...ROW_FIELDS, ...FESTIVAL_REQUEST_CONTENT] : ROW_FIELDS;
+  return Object.fromEntries(keep.flatMap((name) => (row[name] === undefined ? [] : [[name, row[name]!]])));
+}
+simple(festivalRequests, "list", "GET", requestsOf, {
+  service: "club",
+  query: (input) => ({ status: string(input, "status"), ...queryOf(input, { event_id: "event_id", zweck: "zweck" }) }),
+  response: (value, input) => ({
+    inhalt: input.inhalt === true,
+    items: (Array.isArray(value) ? value : []).map((row) => festivalRequestRow(row, input.inhalt === true)),
+  }),
+});
+simple(festivalRequests, "status", "PATCH", requestOf(), {
+  service: "club",
+  body: (input) => ({ status: string(input, "status"), ...(typeof input.antwort_am === "string" ? { antwort_am: input.antwort_am } : {}) }),
+  refusal_reason: festivalRequestRefusal,
+  // § 3.6: a change that makes the row due answers {id, faellig: true} without content.
+  response: (value): JsonValue => {
+    const row = asObject(value);
+    if (row.faellig === true) return { id: row.id ?? null, faellig: true };
+    return {
+      id: row.id ?? null, zweck: row.zweck ?? null, status: row.status ?? null,
+      letzte_antwort_at: row.letzte_antwort_at ?? null, loeschen_faellig_at: row.loeschen_faellig_at ?? null, faellig: false,
+    };
+  },
+});
+simple(festivalRequests, "take_over", "POST", requestOf("/uebernehmen"), {
+  service: "club",
+  body: (input) => ({ club_department_id: string(input, "club_department_id") }),
+  refusal_reason: festivalRequestRefusal,
+  response: (value) => {
+    const row = asObject(value);
+    return { id: row.id ?? null, uebernommen_at: row.uebernommen_at ?? null, advertiser_id: row.advertiser_id ?? null };
+  },
+});
+simple(festivalRequests, "delete", "DELETE", requestOf(), {
+  service: "club",
+  query: (input) => ({ endgueltig: input.endgueltig === true ? "true" : "false" }),
+  refusal_reason: festivalRequestRefusal,
+  deleted_id: "anfrage_id",
+});
 anchorRead("sponsor_links", "event", publicEvent("/sponsor-links"), (i) => queryOf(i, { area_id: "area_id" }));
 anchorRead("festival_days", "event", publicEvent("/children"));
 anchorRead("festival", "event", publicEvent("/festival"));
@@ -2025,6 +2123,7 @@ export async function executeK8Operation(
     ? (input: JsonObject, apiClient: ComvenioApiClient, ctx: RequestContext) => eventOfClub(input, apiClient, ctx, spec.service === "event")
     : undefined);
   const input = prepare ? await prepare(record(inputValue), client, context) : record(inputValue);
+  if (spec.run) return spec.run(input, client, context);
   if (spec.csv) return downloadCsv(spec, input, context, client);
   let result: JsonValue;
   let etag: string | null = null;
