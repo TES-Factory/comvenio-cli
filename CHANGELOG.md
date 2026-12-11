@@ -7,6 +7,13 @@ Die Einträge folgen
 
 ## [Unreleased]
 
+### Added
+
+- Interne Marker im Geländeplan (Vertrag event-lageplan-marker-sichtbarkeit v1, nur DEV):
+  `cai.plan.08` nimmt `is_public` (nur `true`/`false`) in `create` und `update`. Vor dem Schreiben
+  prüft das CLI, ob der Dienst das Feld kennt; sonst `marker_visibility_unsupported` ohne
+  Schreiben. Eine Antwort mit anderem Wert gilt nicht als gespeichert.
+
 ### Changed
 
 - „Supported by“ ohne Bestätigung (homepage-datenanker v1.5.2, nur DEV): die Operation
