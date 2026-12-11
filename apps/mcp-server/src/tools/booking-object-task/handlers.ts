@@ -1,5 +1,5 @@
 import type { ComvenioApiClient, ComvenioHttpMethod } from "@comvenio/comvenio-client";
-import { createConnectorError, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
+import { createConnectorError, withPlanningWarnings, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
 
 import {
   minimizeGuestStatistics,
@@ -190,11 +190,14 @@ simple(taskList, "mine", "task", "GET", by("/tasks/my-tasks/assigned/", "club_id
 for (const [actionId, suffix] of [["cai.task.02.show", ""], ["cai.task.03.show_subtasks", "/subtasks"], ["cai.task.04.show_chain", "/chain"]] as const) {
   simple(actionId, "show", "task", "GET", by("/tasks/", "task_id", suffix), { response: (value, input, context) => minimizeTaskRelations(assertClub(value, input, context)) });
 }
-simple("cai.task.05.create", "create", "task", "POST", fixed("/tasks/"), { body: (i) => ({ ...object(i, "task"), club_id: i.club_id! }), response: (value, input, context) => minimizeTaskRelations(assertClub(value, input, context)) });
-simple("cai.task.06.bulk", "create", "task", "POST", fixed("/tasks/bulk"), { body: (i) => ({ items: (i.items as JsonValue[]).map((entry) => { const item = record(entry); return { ...item, task: { ...record(item.task ?? {}), club_id: i.club_id! } }; }) }), response: (value, input, context) => minimizeTaskRelations(assertClub(value, input, context)) });
-simple("cai.task.07.update", "update", "task", "PUT", by("/tasks/", "task_id"), { body: nested("changes"), response: (value, input, context) => minimizeTaskRelations(assertClub(value, input, context)) });
-simple("cai.task.08.assign", "assign", "task", "POST", fixed("/task-assignments/"), { body: (i) => ({ ...object(i, "assignment"), task_id: i.task_id!, club_id: i.club_id! }), response: (value) => minimizeTaskRelations(value) });
-simple("cai.task.09.done", "complete", "task", "PUT", by("/tasks/", "task_id"), { body: (i) => ({ status: "completed", completed_at: i.completed_at! }), response: (value, input, context) => minimizeTaskRelations(assertClub(value, input, context)) });
+// fest-planungswarnungen v1 § 4, § 8.2: a shift (task and assignment) carries warnings, sent by the
+// task-service only to a planner; the CLI shows them with its own texts and computes none. Without
+// the field (no planning right, older service) the answer has none either.
+simple("cai.task.05.create", "create", "task", "POST", fixed("/tasks/"), { body: (i) => ({ ...object(i, "task"), club_id: i.club_id! }), response: (value, input, context) => withPlanningWarnings(minimizeTaskRelations(assertClub(value, input, context))) });
+simple("cai.task.06.bulk", "create", "task", "POST", fixed("/tasks/bulk"), { body: (i) => ({ items: (i.items as JsonValue[]).map((entry) => { const item = record(entry); return { ...item, task: { ...record(item.task ?? {}), club_id: i.club_id! } }; }) }), response: (value, input, context) => withPlanningWarnings(minimizeTaskRelations(assertClub(value, input, context))) });
+simple("cai.task.07.update", "update", "task", "PUT", by("/tasks/", "task_id"), { body: nested("changes"), response: (value, input, context) => withPlanningWarnings(minimizeTaskRelations(assertClub(value, input, context))) });
+simple("cai.task.08.assign", "assign", "task", "POST", fixed("/task-assignments/"), { body: (i) => ({ ...object(i, "assignment"), task_id: i.task_id!, club_id: i.club_id! }), response: (value) => withPlanningWarnings(minimizeTaskRelations(value)) });
+simple("cai.task.09.done", "complete", "task", "PUT", by("/tasks/", "task_id"), { body: (i) => ({ status: "completed", completed_at: i.completed_at! }), response: (value, input, context) => withPlanningWarnings(minimizeTaskRelations(assertClub(value, input, context))) });
 simple("cai.task.10.delete", "delete", "task", "DELETE", by("/tasks/", "task_id"), { deleted_id: "task_id" });
 
 const taskContext = "cai.task.11.context_list_show_create_update_delete" as const;

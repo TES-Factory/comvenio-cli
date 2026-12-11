@@ -109,7 +109,12 @@ describe("cai.event.09: anchor fields and opening hours of an area", () => {
     expect(requests[0].body).toEqual({ hours: [] });
     const window = { opens_at: "2027-06-18T20:00:00+02:00", closes_at: "2027-06-19T01:00:00+02:00" };
     expect(parse(AREA, { operation: "hours_set", area_id: area, hours: Array.from({ length: 22 }, () => window) }).success).toBe(false);
-    expect(parse(AREA, { operation: "hours_set", area_id: area, hours: [{ opens_at: window.closes_at, closes_at: window.opens_at }] }).success).toBe(false);
+    // An end before the start is refused by the handler before any request, with the service's own
+    // reason hours_invalid: ende_vor_beginn (fest-planungswarnungen v1 § 8.5).
+    const reversed = K8_ACTION_SCHEMAS[AREA].input.parse({ club_id: club, operation: "hours_set", area_id: area, hours: [{ opens_at: window.closes_at, closes_at: window.opens_at }] }) as Args[2];
+    const refused = fakeClient({});
+    await expect(executeK8Operation(AREA, "hours_set", reversed, context, refused.client)).rejects.toMatchObject({ code: "VALIDATION_FAILED", detail: "hours_invalid: ende_vor_beginn" });
+    expect(refused.requests).toEqual([]);
     expect(parse(AREA, { operation: "hours_set", area_id: area, hours: [{ ...window, note: "x".repeat(121) }] }).success).toBe(false);
     expect(parse(AREA, { operation: "hours_set", area_id: area, hours: [{ ...window, hinweis: "x" }] }).success).toBe(false);
   });

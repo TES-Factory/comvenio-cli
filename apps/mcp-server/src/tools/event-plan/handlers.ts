@@ -1,5 +1,5 @@
 import type { ComvenioApiClient, ComvenioHttpMethod } from "@comvenio/comvenio-client";
-import { createConnectorError, isConnectorError, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
+import { createConnectorError, HOURS_INVALID_REASONS, isConnectorError, planningWarnings, withPlanningWarnings, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
 
 import { publicExternalSyncConfig, publicExternalSyncResult } from "../../run-reports.ts";
 import { privateCalendarEvent, privateCalendarEvents, redactEventPlanValue } from "./privacy.ts";
@@ -470,18 +470,48 @@ async function areaOfClub(input: JsonObject, client: ComvenioApiClient, context:
   await eventOfClub({ ...input, event_id: row.event_id }, client, context);
   return input;
 }
-/** One opening window as the planner reads it (EventAreaHoursRead). */
+/**
+ * One opening window as the planner reads it (EventAreaHoursRead). fest-planungswarnungen v1 § 3.2,
+ * § 8.2: warnings per window with the CLI's own texts; missing when the service sent none.
+ */
 function hoursView(value: JsonValue): JsonObject {
   const row = asObject(value);
   const text = (field: JsonValue | undefined): JsonValue => typeof field === "string" ? field : null;
-  return { id: row.id ?? null, area_id: row.area_id ?? null, day: text(row.day), opens_at: text(row.opens_at), closes_at: text(row.closes_at), note: text(row.note) };
+  const warnings = planningWarnings(row.warnings);
+  return {
+    id: row.id ?? null, area_id: row.area_id ?? null, day: text(row.day), opens_at: text(row.opens_at), closes_at: text(row.closes_at), note: text(row.note),
+    ...(warnings !== undefined ? { warnings: warnings as JsonValue[] } : {}),
+  };
 }
 const hoursList = (value: JsonValue): JsonValue[] => Array.isArray(value) ? value.map(hoursView) : [];
+/**
+ * fest-planungswarnungen v1 § 7, § 8.4: the service refuses the windows with "hours_invalid: <grund>";
+ * a reason this CLI does not know is cut to the bare code, which has its own sentence.
+ */
+function hoursSetReason(detail: string, code: string): string | undefined {
+  if (code !== "VALIDATION_FAILED" || !/^hours_invalid(?::|$)/u.test(detail)) return undefined;
+  const reason = detail.slice("hours_invalid: ".length);
+  return (HOURS_INVALID_REASONS as readonly string[]).includes(reason) ? `hours_invalid: ${reason}` : "hours_invalid";
+}
+/**
+ * § 8.5: the CLI's own check of end <= start, before any request, names the same reason and sentence
+ * as the service for the first such window. The other three reasons only the service decides.
+ */
+function hoursInOrder(input: JsonObject, context: RequestContext): void {
+  const windows = Array.isArray(input.hours) ? input.hours.map(asObject) : [];
+  if (windows.some((window) => !(Date.parse(String(window.closes_at)) > Date.parse(String(window.opens_at))))) {
+    throw refusal(context, "VALIDATION_FAILED", "hours_invalid: ende_vor_beginn", "Das Ende muss nach dem Beginn liegen.");
+  }
+}
 simple(area, "hours_show", "GET", by("/events/areas/", "area_id", "/hours"), { prepare: areaOfClub, response: hoursList });
 simple(area, "hours_set", "PUT", by("/events/areas/", "area_id", "/hours"), {
-  prepare: areaOfClub,
+  prepare: (input, client, context) => {
+    hoursInOrder(input, context);
+    return areaOfClub(input, client, context);
+  },
   body: (i) => ({ hours: Array.isArray(i.hours) ? i.hours : [] }),
   response: hoursList,
+  refusal_reason: hoursSetReason,
 });
 
 const assignment = "cai.event.10.assignment_list_add_remove_clear" as const;
@@ -524,12 +554,18 @@ specs.get(key("cai.event.13.program_list_add_update_delete_reorder", "add"))!.bo
  * field (a service before v1) gets no hint: the CLI does not compute it itself.
  */
 const PROGRAM_END_MISSING = "Ohne Ende zeigt die Festseite nicht, dass dieser Punkt gerade läuft.";
+/**
+ * fest-planungswarnungen v1 § 3.1, § 8.2: the planner answer of a programme item carries warnings;
+ * the CLI shows them with its own texts (an unknown code as "unbekannt") and computes none.
+ */
+const programItem = (raw: JsonValue): JsonValue => withPlanningWarnings(redactEventPlanValue(raw));
 const programAnswer = (raw: JsonValue): JsonValue => {
   // The same redaction as every other answer of the event plan (no user ids of the planners).
-  const value = redactEventPlanValue(raw);
+  const value = programItem(raw);
   if (value === null || typeof value !== "object" || Array.isArray(value) || value.ende_fehlt !== true) return value;
   return { ...value, hint: PROGRAM_END_MISSING };
 };
+specs.get(key("cai.event.13.program_list_add_update_delete_reorder", "list"))!.response = (raw) => Array.isArray(raw) ? raw.map(programItem) : programItem(raw);
 specs.get(key("cai.event.13.program_list_add_update_delete_reorder", "add"))!.response = programAnswer;
 specs.get(key("cai.event.13.program_list_add_update_delete_reorder", "update"))!.response = programAnswer;
 /**

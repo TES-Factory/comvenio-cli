@@ -42,6 +42,17 @@ Several tasks, including checklists and assignments, can be created together in 
 
 An assignment explicitly expects a member ID (`member_id`), not a user ID, plus optionally `is_responsible`. Assignments can be fully read and updated through `cai.task.12.assignment_list_show_update_delete` (`reversible_write`); removing one (`operation: delete`) is `critical_write`.
 
+### Warnings at shifts (planning warnings)
+
+DEV only (fest-planungswarnungen v1). A shift is a task with `system_task_type: assign_shift`. Whoever may plan the shift gets a field `warnings` in the answer of `cai.task.05.create`, `cai.task.06.bulk` (per task), `cai.task.07.update`, `cai.task.08.assign` and `cai.task.09.done`; the write is stored anyway. Each entry has `code` and a fixed German `text`:
+
+- `ausserhalb_fest`: „Die Zeit liegt außerhalb des Fests.“ (context of an event, the shift lies outside its festival)
+- `doppelt_eingeteilt` with `member_id`: „Diese Person ist zur selben Zeit schon in einer anderen Schicht eingeteilt.“ (this person is already assigned to another shift at the same time). The other shift is not named; the member list gives the name for the `member_id`.
+- `pruefung_unvollstaendig`: „Ob die Schicht im Zeitraum des Fests liegt, ließ sich gerade nicht prüfen.“ (could not be checked just now). Read again later.
+- `unbekannt`: „Unbekannter Hinweis des Dienstes.“ A warning this CLI does not know yet; update the CLI.
+
+An empty list means: checked, nothing found. A missing field means: not checked (no shift, no planning right or an older state of Comvenio). The CLI computes no warning itself. A member who signs up for an overlapping shift themselves is still refused by Comvenio.
+
 ### Maintaining contexts, notes and checklists
 
 - `cai.task.11.context_list_show_create_update_delete` manages contexts; deleting is `critical_write`.

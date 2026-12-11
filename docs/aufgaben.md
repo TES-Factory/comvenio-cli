@@ -42,6 +42,17 @@ Mehrere Aufgaben lassen sich inklusive Checklisten und Zuweisungen in einem Aufr
 
 Eine Zuweisung erwartet ausdrücklich eine Mitglieds-ID (`member_id`), keine Benutzer-ID, sowie optional `is_responsible`. Zuweisungen lassen sich über `cai.task.12.assignment_list_show_update_delete` vollständig lesen und aktualisieren (`reversible_write`); das Entfernen (`operation: delete`) ist `critical_write`.
 
+### Hinweise an Schichten (Planungswarnungen)
+
+Nur DEV (fest-planungswarnungen v1). Eine Schicht ist eine Aufgabe mit `system_task_type: assign_shift`. Wer die Schicht planen darf, bekommt in der Antwort von `cai.task.05.create`, `cai.task.06.bulk` (je Aufgabe), `cai.task.07.update`, `cai.task.08.assign` und `cai.task.09.done` ein Feld `warnings`; gespeichert wird trotzdem. Jeder Eintrag hat `code` und einen festen `text`:
+
+- `ausserhalb_fest`: „Die Zeit liegt außerhalb des Fests.“ (Kontext einer Veranstaltung, die Schicht liegt außerhalb ihres Fests)
+- `doppelt_eingeteilt` mit `member_id`: „Diese Person ist zur selben Zeit schon in einer anderen Schicht eingeteilt.“ Die andere Schicht wird nicht genannt; den Namen zur `member_id` liefert die Mitgliederliste.
+- `pruefung_unvollstaendig`: „Ob die Schicht im Zeitraum des Fests liegt, ließ sich gerade nicht prüfen.“ Später erneut lesen.
+- `unbekannt`: „Unbekannter Hinweis des Dienstes.“ Ein Hinweis, den diese CLI noch nicht kennt; die CLI aktualisieren.
+
+Eine leere Liste heißt: geprüft, nichts gefunden. Fehlt das Feld, wurde nicht geprüft (keine Schicht, kein Planungsrecht oder ein älterer Stand von Comvenio). Die CLI rechnet keine Warnung selbst nach. Trägt sich ein Mitglied selbst in eine überschneidende Schicht ein, lehnt Comvenio weiterhin ab.
+
 ### Contexts, Notizen und Checklisten pflegen
 
 - `cai.task.11.context_list_show_create_update_delete` verwaltet Contexts; Löschen ist `critical_write`.

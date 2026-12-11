@@ -1,5 +1,6 @@
 import {
   formatPublicError,
+  HOURS_INVALID_REASONS,
   isConnectorError,
   publicErrorCode,
   publicReasonSentence,
@@ -109,6 +110,17 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "area_image_invalid",
   "area_image_check_unavailable",
   "area_hours_migrated",
+  // fest-planungswarnungen v1 § 7, § 8.4: PUT /events/areas/{area_id}/hours refuses a window by a
+  // fixed reason (COLON_DETAIL_FORMS), after manage_events on the area's event and the CLI's club
+  // check (areaOfClub). Fixed words of the caller's own request, no day and no time.
+  "hours_invalid",
+  // fest-planungswarnungen v1 § 6: 409 of a table write with {"code", "message"}; the client keeps
+  // the code. Each answers after manage_events on the table's festival day and names a rule of the
+  // caller's own plan (taken, changed meanwhile, two parties, number taken), no other party.
+  "table_occupied",
+  "table_occupation_changed",
+  "table_two_parties",
+  "table_number_taken",
 ]);
 
 // Data anchors, R7 and R8 (homepage-datenanker v1 §A.5): the class names the rule, never a value.
@@ -302,6 +314,8 @@ const COLON_DETAIL_FORMS: ReadonlyMap<string, { texts: ReadonlySet<string>; tabs
     texts: new Set(["datei_fremd", "datei_nicht_fertig", "datei_privat", "datei_ordner", "datei_typ", "v4_stufe"]),
     tabs: false,
   }],
+  // fest-planungswarnungen v1 § 7: "hours_invalid: <grund>" with one of four fixed reasons.
+  ["hours_invalid", { texts: new Set(HOURS_INVALID_REASONS), tabs: false }],
   // v1.4.2 § 2: "area_hours_migrated: use PUT /events/areas/<id>/hours …" names the area id: only the code.
   ["area_hours_migrated", { texts: new Set(), tabs: false }],
   // v4 § 7: the part over its limit once the service counts per part; the bare code stays as before.
