@@ -814,9 +814,12 @@ const purposeFields = {
   consent_plan_at: dateTime.nullable().optional(),
   consent_plan_text_version: z.string().trim().min(1).max(60).nullable().optional(),
 } as const;
+// festival-roles v1 § 3.4: the type is named by role_type_id (cai.event.42 get); role stays as the old
+// enumeration for older callers only. A known row without both keeps its stored type; a new row needs one.
 const festivalRoleIn = z.object({
   id: uuid.optional(),
-  role: festivalRoleKind,
+  role_type_id: uuid.optional().describe("Art der Festrolle dieses Fests (cai.event.42.festival_role_types get). Wechsel der Art gilt sofort, Einwilligungen bleiben."),
+  role: festivalRoleKind.optional().describe("Nur für ältere Aufrufer: alter Rollenschlüssel statt role_type_id."),
   member_id: uuid.nullable().optional(),
   display_name: z.string().trim().min(1).max(200),
   title: z.string().max(200).nullable().optional(),
@@ -833,9 +836,12 @@ const festivalRoleIn = z.object({
 }).strict()
   .refine((value) => !value.consent_parade || (value.consent_parade_at && value.consent_parade_text_version), { message: "Einwilligung für den Festzug mit Zeit und Textfassung angeben (consent_parade_at, consent_parade_text_version).", path: ["consent_parade"] })
   .refine((value) => !value.consent_plan || (value.consent_plan_at && value.consent_plan_text_version), { message: "Einwilligung für den 3D-Plan mit Zeit und Textfassung angeben (consent_plan_at, consent_plan_text_version).", path: ["consent_plan"] })
-  .refine((value) => !value.is_public || value.public_basis != null, { message: "Öffentlich nur mit Grundlage (Einwilligung oder Amt).", path: ["public_basis"] });
+  .refine((value) => !value.is_public || value.public_basis != null, { message: "Öffentlich nur mit Grundlage (Einwilligung oder Amt).", path: ["public_basis"] })
+  .refine((value) => value.id !== undefined || value.role_type_id !== undefined || value.role !== undefined, { message: "Bitte eine Festrolle wählen (role_type_id aus cai.event.42.festival_role_types get).", path: ["role_type_id"] });
+// role is the mirror for older readers (§ 2.2); any value passes, also one outside the old list (FR-A7).
 const festivalRoleOut = z.object({
-  id: uuid, event_id: uuid.optional(), role: z.string().max(40), member_id: uuid.nullable().optional(),
+  id: uuid, event_id: uuid.optional(), role: z.string().max(40).optional(), member_id: uuid.nullable().optional(),
+  role_type_id: uuid.nullable().optional(), role_label: optText(200),
   display_name: z.string().max(400), title: optText(400), sort_order: z.number().int(),
   is_public: z.boolean(), public_basis: z.string().max(20).nullable().optional(),
   consent_at: time, consent_text_version: optText(80),
@@ -844,6 +850,53 @@ const festivalRoleOut = z.object({
   consent_plan: z.boolean().optional(), consent_plan_at: time, consent_plan_text_version: optText(80),
 });
 const festivalRolesOutput = z.union([confirmationPreviewOut, z.object({ roles: z.array(festivalRoleOut).max(100), version: z.string().max(200).nullable() })]);
+
+// ── Festival role types and club templates (festival-roles v1 § 2.1, § 2.3, § 2.4, § 3.1-3.3) ─────────
+// Texts are one line (control characters and line breaks are refused like the service does), trimmed by
+// the service; an empty optional text means none. Symbols are a fixed list; a symbol unknown to this CLI
+// in an answer (newer service) passes as text and shows nothing (FR-A7).
+export const FESTIVAL_ROLE_ICONS = ["crown", "star", "flag", "shield", "ribbon", "heart", "wreath", "music", "mug", "target", "person"] as const;
+const ROLE_CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u;
+const roleLine = (max: number) => z.string()
+  .refine((value) => !ROLE_CONTROL.test(value), { message: "Bezeichnung ohne Zeilenumbruch" })
+  .refine((value) => value.trim().length <= max, { message: `Höchstens ${max} Zeichen` });
+const roleTypeFields = {
+  label: roleLine(60).refine((value) => value.trim() !== "", { message: "Bitte eine Bezeichnung angeben" })
+    .describe("Bezeichnung in der Einzahl, etwa „Festfrau“. Benennt eine Rolle, nie eine Person."),
+  label_plural: roleLine(60).nullable().optional().describe("Mehrzahl, etwa „Festfrauen“: eine Karte mit allen Namen ab zwei öffentlichen Personen."),
+  short_label: roleLine(4).nullable().optional().describe("Kurzzeichen, höchstens 4 Zeichen."),
+  icon: z.enum(FESTIVAL_ROLE_ICONS).nullable().optional(),
+  head_text: roleLine(60).nullable().optional().describe("Gesetzt: Die Art steht im Festkopf als „<head_text>: Namen“ (höchstens drei Arten)."),
+  sort_order: z.number().int().min(-100_000).max(100_000).default(0),
+};
+const roleTypeIn = z.object({
+  id: uuid.optional().describe("Kennung einer Art dieses Fests (aus get); ohne id entsteht eine neue Art."),
+  ...roleTypeFields,
+  source_template_id: uuid.nullable().optional().describe("Vorlage des Vereins, aus der die Art stammt (nur zur Anzeige)."),
+}).strict();
+const roleTemplateIn = z.object({ id: uuid.optional(), ...roleTypeFields }).strict();
+const roleTypeOut = z.object({
+  id: uuid, event_id: uuid.optional(), label: z.string().max(200), label_plural: optText(200), short_label: optText(40),
+  icon: optText(40), head_text: optText(200), sort_order: z.number().int(), legacy_key: optText(40),
+  source_template_id: uuid.nullable().optional(), person_count: z.number().int().min(0).optional(),
+  consented_person_count: z.number().int().min(0).optional(),
+});
+const roleTemplateOut = z.object({
+  id: uuid, label: z.string().max(200), label_plural: optText(200), short_label: optText(40), icon: optText(40),
+  head_text: optText(200), sort_order: z.number().int(),
+});
+const roleSuggestionOut = z.object({ label: z.string().max(200), label_plural: optText(200), head_text: optText(200), icon: optText(40) });
+const reviewEntry = z.object({ feld: z.string().max(120), text: z.string().max(6_000) });
+const festivalRoleTypesOutput = z.union([
+  confirmationPreviewOut,
+  z.object({
+    types: z.array(roleTypeOut).max(100), version: z.string().max(200).nullable(),
+    // § 10.5: the public labels of types with consented persons, with the rule of § 8.3.
+    durchsicht: z.array(reviewEntry).max(400).optional(), durchsicht_hinweis: z.string().max(500).optional(),
+  }),
+  z.object({ club: z.array(roleTemplateOut).max(100), platform: z.array(roleSuggestionOut).max(100) }),
+  z.object({ templates: z.array(roleTemplateOut).max(100), version: z.string().max(200).nullable() }),
+]);
 
 // ── Festival catering, stage A (contracts event-festival-catering v1 § 2, § 10–12 and v2) ────────
 // Inputs as the event-service takes them (extra=forbid there, .strict() here).
@@ -1942,6 +1995,15 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     // Replaces the whole list: roles left out are removed, member_id comes from get.
     branch("set", { event_id: uuid, version: rowVersion, roles: z.array(festivalRoleIn).max(100) }, true),
   ]), festivalRolesOutput),
+  // festival-roles v1 § 10.2: version is the ETag of get, shared by types and roles (§ 3.0). No
+  // confirm_consent_scope: renaming a type with consented persons takes effect at once (question 2).
+  "cai.event.42.festival_role_types": contract(union([
+    branch("get", { event_id: uuid, durchsicht: z.boolean().optional().describe("Zusätzlich Bezeichnungen, Mehrzahlen, Kopfzeilen und Kurzzeichen der Arten mit eingewilligten Personen zur Durchsicht auflisten (keine Namen in Bezeichnungen).") }),
+    branch("set", { event_id: uuid, version: rowVersion, types: z.array(roleTypeIn).max(40) }, true),
+    branch("suggestions", { event_id: uuid }),
+    branch("templates_get", {}),
+    branch("templates_set", { version: rowVersion, templates: z.array(roleTemplateIn).max(40) }, true),
+  ]), festivalRoleTypesOutput),
   "cai.event.30.parade_get_set_export": contract(union([branch("get", { event_id: uuid }), branch("set", { event_id: uuid, version: rowVersion, groups: z.array(paradeGroup).max(300) }, true), branch("export", { event_id: uuid })]), paradeOutput),
   "cai.event.31.festival_kinds_profile_template_apply": contract(union([branch("kinds", {}), branch("profile", { event_id: uuid, durchsicht: z.boolean().optional().describe("Zusätzlich alle öffentlichen Freitexte von Profil und Aufstellung zur Durchsicht auflisten (Namen und Privatadressen prüfen).") }), branch("profile_set", { event_id: uuid, version: rowVersion.optional(), profile: festivalProfileIn }, true), branch("template_apply", { event_id: uuid, kind: festivalKind, create_days: z.boolean().default(true), create_areas: z.boolean().default(true), create_program: z.boolean().default(true), create_checklist: z.boolean().default(true) }, true)]), festivalOutput),
   "cai.event.32.meal_get_set_orders_summary_export_order": contract(union([

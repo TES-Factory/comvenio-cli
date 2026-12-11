@@ -1,6 +1,7 @@
 import type { ComvenioApiClient } from "@comvenio/comvenio-client";
 import { createConnectorError, isConnectorError, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
 
+import { LABEL_RULE_SENTENCE, NEW_PERSON_SENTENCE, NO_RIGHTS_SENTENCE, namesRoleType, newPersons, readRoleTypes } from "./festival-role-types.ts";
 import type { K8ActionDefinition, K8OperationDefinition } from "./types.ts";
 
 type JsonObject = { [key: string]: JsonValue };
@@ -660,7 +661,26 @@ export async function buildEventPreview(
     const parade = roles.filter((role) => role.consent_parade === true).length;
     const plan = roles.filter((role) => role.consent_plan === true).length;
     effects.push({ type: "festival_roles", roles: roles.length, consent_parade: parade, consent_plan: plan });
-    safeSummary = `Die Festrollen werden vollständig ersetzt (${roles.length} Rollen; nicht genannte Rollen entfallen). ${parade} Rollen sind für die öffentliche Aufstellung des Festzugs eingewilligt, ${plan} für den 3D-Lageplan. Die 3D-Datei kann heruntergeladen werden; Kopien können nach einem Widerruf nicht zurückgeholt werden. Jeder Zweck braucht seine eigene Zeit und Textfassung; ein Widerruf (Häkchen aus) wirkt beim nächsten Abruf.`;
+    // festival-roles v1 § 6: a set that names a type stops at an older service before it is confirmed;
+    // § 2.2: a changed name or member on a known row is a new person (the stored roles are read for it).
+    if (namesRoleType(input.roles)) await readRoleTypes(String(input.event_id), client, context);
+    const stored = await client.request<JsonValue>({ method: "GET", service: "event", path: `/events/${encodeURIComponent(String(input.event_id))}/festival-roles`, context });
+    const changed = newPersons(input.roles, stored);
+    if (changed > 0) effects.push({ type: "festival_roles_new_person", rows: changed });
+    safeSummary = `Die Festrollen werden vollständig ersetzt (${roles.length} Rollen; nicht genannte Rollen entfallen). ${parade} Rollen sind für die öffentliche Aufstellung des Festzugs eingewilligt, ${plan} für den 3D-Lageplan. Die 3D-Datei kann heruntergeladen werden; Kopien können nach einem Widerruf nicht zurückgeholt werden. Jeder Zweck braucht seine eigene Zeit und Textfassung; ein Widerruf (Häkchen aus) wirkt beim nächsten Abruf. ${NO_RIGHTS_SENTENCE}${changed > 0 ? ` ${NEW_PERSON_SENTENCE}` : ""}`;
+  }
+  // festival-roles v1 § 3.1, § 10.2: the types show publicly; renaming takes effect at once, also for
+  // consented persons (question 2): one confirmation, no further question.
+  if (definition.action_id === "cai.event.42.festival_role_types" && operation.operation === "set") {
+    await readRoleTypes(String(input.event_id), client, context);
+    const types = Array.isArray(input.types) ? input.types.length : 0;
+    effects.push({ type: "festival_role_types", types });
+    safeSummary = `Die Festrollen-Arten des Fests werden vollständig ersetzt (${types} Arten). Nicht genannte Arten entfallen; hat eine davon noch Personen, lehnt Comvenio ab. Bezeichnung, Mehrzahl, Kurzzeichen und Kopfzeile erscheinen öffentlich, sobald eine Person der Art öffentlich ist, und gelten sofort, auch für Personen mit Einwilligung. ${LABEL_RULE_SENTENCE} ${NO_RIGHTS_SENTENCE}`;
+  }
+  if (definition.action_id === "cai.event.42.festival_role_types" && operation.operation === "templates_set") {
+    const templates = Array.isArray(input.templates) ? input.templates.length : 0;
+    effects.push({ type: "festival_role_templates", templates });
+    safeSummary = `Die Festrollen-Vorlagen des Vereins werden vollständig ersetzt (${templates} Vorlagen). Vorlagen sind nur Vorschläge beim Anlegen: Eine Änderung wirkt auf kein bestehendes Fest. Vorlagen enthalten keine Personen und keine Namen.`;
   }
   if (definition.action_id === "cai.event.30.parade_get_set_export" && operation.operation === "set") {
     safeSummary = "Die Aufstellung des Festzugs wird vollständig ersetzt. Namen von Personen nur über Festrollen mit Einwilligung für den Festzug, nicht im Gruppennamen. Kennt der Festdienst Fahne und Personen noch nicht, werden sie nicht gesendet und die Antwort sagt das.";
