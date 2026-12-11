@@ -37,6 +37,15 @@ Die Einträge folgen
 
 ### Added
 
+- Planungswarnungen und feste Ablehnungen (fest-planungswarnungen v1, nur DEV): `cai.event.13`
+  (`list`, `add`, `update`), `cai.event.09` (`hours_show`, `hours_set`) und `cai.task.05` bis `09`
+  zeigen das Feld `warnings` der Dienste als `{code, text, member_id?}` mit den festen Texten der CLI;
+  ein unbekannter Code wird `unbekannt`, ohne Feld bleibt es weg. Neue Gründe
+  `hours_invalid: <grund>` (`ende_vor_beginn`, `zu_lang`, `tag_passt_nicht`, `ueberschneidung`) und
+  die Tisch-Codes `table_occupied`, `table_occupation_changed`, `table_two_parties`,
+  `table_number_taken`, je mit „Es wurde nichts geändert.“. Die eigene Prüfung „Ende nicht nach dem
+  Beginn“ von `hours_set` meldet jetzt `hours_invalid: ende_vor_beginn`.
+
 - `cai.event.39.festival_requests` (event-anfrage v1 § 3.3, § 3.6, § 4.4, nur DEV): Festanfragen des
   Vereins lesen (`list`, Inhalt nur mit `inhalt: true`), als beantwortet markieren oder wieder öffnen
   (`status`), eine Sponsoranfrage in die Sponsorenverwaltung übernehmen (`take_over`, mit Vorschau
