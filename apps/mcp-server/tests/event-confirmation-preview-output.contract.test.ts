@@ -16,9 +16,13 @@ import { K8_ACTION_SCHEMAS } from "../src/tools/event-plan/schemas.ts";
 const club = "11111111-1111-4111-8111-111111111111";
 const event = "22222222-2222-4222-8222-222222222222";
 const context = { club_id: club, subject_id: "44444444-4444-4444-8444-444444444444", request_id: "synthetic" } as any;
+const request = "33333333-3333-4333-8333-333333333333";
 const client = {
   // The festival of the selected club: the festival previews check it first (catering stage B, codex finding 1).
-  request: async () => ({ id: event, club_id: club, title: "FEST-SIM Gründungsfest", status: "planned", visibility_scope: "public", start_time: "2027-06-12T18:00:00+02:00", end_time: null }),
+  // The festival requests' preview reads the club's list of requests instead (event-anfrage v1 § 3.3).
+  request: async (r: any) => r.service === "club" && r.path === `/clubs/${club}/event-anfragen`
+    ? [{ id: request, event_id: event, fest_titel: "FEST-SIM Gründungsfest", zweck: "sponsor", status: "offen" }]
+    : ({ id: event, club_id: club, title: "FEST-SIM Gründungsfest", status: "planned", visibility_scope: "public", start_time: "2027-06-12T18:00:00+02:00", end_time: null }),
 } as any;
 
 const confirmed = Object.values(K8_ACTION_DEFINITIONS).flatMap((definition) =>
@@ -50,7 +54,7 @@ describe("the preview of every confirmed event operation fits its published outp
 
   for (const [definition, operation] of confirmed) {
     test(`${definition.action_id} ${operation.operation}`, async () => {
-      const input = { club_id: club, operation: operation.operation, event_id: event };
+      const input = { club_id: club, operation: operation.operation, event_id: event, anfrage_id: request };
       const preview = await buildEventPreview(definition, operation, input, context, client);
       let wrote = false;
       const result = await new EventConfirmationPolicy().confirmOrPreview(

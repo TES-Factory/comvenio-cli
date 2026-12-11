@@ -44,6 +44,8 @@ export const K8_EVENT_ACTION_IDS = [
   // anchor sources of the festival page as a guest reads them (both DEV only).
   "cai.event.37.feed_image_upload",
   "cai.event.38.public_anchor_sources",
+  // event-anfrage v1 § 3.3, § 4.4: the club's festival requests (page "Festanfragen"), DEV only.
+  "cai.event.39.festival_requests",
 ] as const;
 
 export const K8_PLAN_ACTION_IDS = [

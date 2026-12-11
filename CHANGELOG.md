@@ -9,6 +9,14 @@ Die Einträge folgen
 
 ### Changed
 
+- `cai.event.38.public_anchor_sources` `program` zeigt dieselbe Menge wie das Programm der Festseite:
+  auf einem Fest mit veröffentlichten Festtagen deren Programme in Tagesreihenfolge (je Tag nach
+  Beginn, dann Reihenfolge), ohne die Punkte am Fest selbst; Punkte ohne Uhrzeit und ohne
+  `time_label` entfallen wie auf der Seite. Vorher las die Operation nur das Fest selbst und war auf
+  einem Fest, dessen Programm an den Festtagen hängt, leer. Die Doku sagte „der Parent zeigt nur das
+  Aggregat“; sie nennt jetzt, was die Seite zeigt, und dass `moments` ohne `day_event_id` nur die
+  Momente des genannten Events liest.
+
 - „Supported by“ ohne Bestätigung (homepage-datenanker v1.5.2, nur DEV): die Operation
   `link_support_confirm` an `cai.event.18` entfällt; `link_update` nimmt `unpaid_support_confirmed`
   nicht mehr an. Bei Gegenleistung setzt der Verein `is_sponsored`.
@@ -21,6 +29,15 @@ Die Einträge folgen
   `speisekarte.meide_ohne_zuordnung`, `sponsoren.unterstuetzt`).
 
 ### Added
+
+- `cai.event.39.festival_requests` (event-anfrage v1 § 3.3, § 3.6, § 4.4, nur DEV): Festanfragen des
+  Vereins lesen (`list`, Inhalt nur mit `inhalt: true`), als beantwortet markieren oder wieder öffnen
+  (`status`), eine Sponsoranfrage in die Sponsorenverwaltung übernehmen (`take_over`, mit Vorschau
+  und Bestätigung) und löschen (`delete`, weich oder `endgueltig`, mit Vorschau und Bestätigung).
+  Antworten auf Schreibvorgänge und Vorschauen tragen keinen Inhalt der Anfrage. Neue Gründe
+  `festival_request_not_found`, `festival_request_target_invalid`.
+- `cai.event.38.public_anchor_sources` `live` (event-live-status v1 § 5): der Live-Status, den die
+  Festseite zeigt, zur Uhr des Dienstes; ohne Zeitpunkt, weil die öffentliche Abfrage keinen annimmt.
 
 - Slot `event.powered` der Eventseite (event-seite-geruest v5.6, nur DEV): das Zeichen „powered by
   Comvenio“ als Plattformbaustein, ohne Konfiguration (`config` fehlt, `null` oder `{}`). Schreibstand 8:
