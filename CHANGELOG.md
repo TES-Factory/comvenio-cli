@@ -7,6 +7,19 @@ Die Einträge folgen
 
 ## [Unreleased]
 
+### Changed
+
+- „Supported by“ ohne Bestätigung (homepage-datenanker v1.5.2, nur DEV): die Operation
+  `link_support_confirm` an `cai.event.18` entfällt; `link_update` nimmt `unpaid_support_confirmed`
+  nicht mehr an. Bei Gegenleistung setzt der Verein `is_sponsored`.
+
+### Fixed
+
+- `cai.event.23.copy_set_reset` `set` sendet die Werte unter `copy`, wie der event-service sie
+  verlangt; vorher scheiterte jedes `set` mit 422. Die Doku nennt das Schlüsselformat und die Texte
+  der Festseite (`speisekarte.meide_hinweis`, `speisekarte.meide_hinweis_kurz`,
+  `speisekarte.meide_ohne_zuordnung`, `sponsoren.unterstuetzt`).
+
 ### Added
 
 - Slot `event.powered` der Eventseite (event-seite-geruest v5.6, nur DEV): das Zeichen „powered by

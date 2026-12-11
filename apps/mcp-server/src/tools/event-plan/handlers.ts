@@ -4,7 +4,7 @@ import { createConnectorError, isConnectorError, type JsonValue, type RequestCon
 import { publicExternalSyncConfig, publicExternalSyncResult } from "../../run-reports.ts";
 import { privateCalendarEvent, privateCalendarEvents, redactEventPlanValue } from "./privacy.ts";
 import { rangeQuery, type LocalDateRange } from "./calendar.ts";
-import { HELD_REASONS, MEAL_OPTION_READ_FIELDS, MEAL_READ_FIELDS, MOMENT_FIELDS, PLACE_TEXT_NOTICE, PLAN_STAND_NOTICE, SCAFFOLD_MAX_ASSETS, SCAFFOLD_MAX_WARNINGS, SCAFFOLD_PHASES, SUPPORT_NOTICE, UNRESOLVED_REASONS } from "./schemas.ts";
+import { HELD_REASONS, MEAL_OPTION_READ_FIELDS, MEAL_READ_FIELDS, MOMENT_FIELDS, PLACE_TEXT_NOTICE, PLAN_STAND_NOTICE, SCAFFOLD_MAX_ASSETS, SCAFFOLD_MAX_WARNINGS, SCAFFOLD_PHASES, UNRESOLVED_REASONS } from "./schemas.ts";
 import { EVENT_CLUB_PREFLIGHT, K8_ACTION_DEFINITIONS } from "./definitions.ts";
 import { neededWriterStage, writerStage } from "./scaffold-count.ts";
 import type { K8ActionId } from "./types.ts";
@@ -138,14 +138,13 @@ function refusal(context: RequestContext, code: "CONFLICT" | "NOT_FOUND" | "VALI
  * unknown field silently; then the CLI must not report it as saved. The write itself happened, so
  * the refusal is no "nothing written": the other fields of the same change are saved.
  */
-type ReadBackKind = "text" | "color" | "id" | "value" | "flag";
+type ReadBackKind = "text" | "color" | "id" | "value";
 const V15_FIELDS: Readonly<Record<string, ReadBackKind>> = {
   day_title: "text", day_color: "color", day_image_file_id: "id", day_image_alt: "text", day_image_credit: "text", day_image_kind: "value",
-  image_kind: "value", place_text: "text", unpaid_support_confirmed: "flag", public_stand_date: "value",
+  image_kind: "value", place_text: "text", public_stand_date: "value",
 };
 function kept(kind: ReadBackKind, sent: JsonValue, stored: JsonValue | undefined): boolean {
   const now = stored === undefined ? null : stored;
-  if (kind === "flag") return sent === false ? now === false || now === null : now === sent;
   if (sent === null) return now === null;
   if (kind === "text") return typeof sent === "string" && (sent.trim() === "" ? now === null : now === sent.trim());
   if (kind === "color" || kind === "id") return typeof sent === "string" && typeof now === "string" && now.toLowerCase() === sent.toLowerCase();
@@ -613,21 +612,11 @@ async function sponsorLinkRow(input: JsonObject, client: ComvenioApiClient, cont
   const rows = await client.request<JsonValue>({ method: "GET", service: "event", path: `/events/${encodeURIComponent(string(input, "event_id"))}/sponsor-links`, context });
   return Array.isArray(rows) ? rows.map(asObject).find((row) => sameId(row.id, input.link_id)) ?? null : null;
 }
-const supportReason = (detail: string, code: string) =>
-  code === "VALIDATION_FAILED" && /^support_and_sponsored(?::|$)/u.test(detail) ? "support_and_sponsored" : undefined;
 simple(sponsor, "link_update", "PATCH", by("/events/sponsor-links/", "link_id"), {
-  prepare: sponsorLinkOfEvent, body: nested("changes"), refusal_reason: supportReason,
+  prepare: sponsorLinkOfEvent, body: nested("changes"),
   after: async (answer, input, client, context) => {
     await readBack(object(input, "changes"), context, () => sponsorLinkRow(input, client, context));
     return answer;
-  },
-});
-// "Supported by" only after a person confirmed it (v1.5 § 6.1): the body sets exactly this field.
-simple(sponsor, "link_support_confirm", "PATCH", by("/events/sponsor-links/", "link_id"), {
-  prepare: sponsorLinkOfEvent, body: () => ({ unpaid_support_confirmed: true }), refusal_reason: supportReason,
-  after: async (answer, input, client, context) => {
-    await readBack({ unpaid_support_confirmed: true }, context, () => sponsorLinkRow(input, client, context));
-    return { ...asObject(answer), notice: SUPPORT_NOTICE };
   },
 });
 simple(sponsor, "tier_list", "GET", by("/events/", "event_id", "/sponsor-tier-mappings"));
@@ -688,7 +677,8 @@ simple(design, "asset_list", "GET", by("/events/", "event_id", "/design/assets")
 simple(design, "asset_delete", "DELETE", (i) => `/events/${string(i, "event_id")}/design/assets/${string(i, "asset_id")}`, { deleted_id: "asset_id" });
 
 const copy = "cai.event.23.copy_set_reset" as const;
-simple(copy, "set", "PATCH", by("/events/", "event_id", "/public-hub-copy"), { body: (i) => i.values! });
+// The event-service takes the map under `copy` (PublicHubCopyPatch; homepage-datenanker v1.5.2 § 2.3).
+simple(copy, "set", "PATCH", by("/events/", "event_id", "/public-hub-copy"), { body: (i) => ({ copy: i.values! }) });
 simple(copy, "reset", "DELETE", (i) => `/events/${string(i, "event_id")}/public-hub-copy/${encodeURIComponent(string(i, "key"))}`, { deleted_id: "event_id" });
 
 const dj = "cai.event.24.dj_settings_and_request_workflows" as const;
