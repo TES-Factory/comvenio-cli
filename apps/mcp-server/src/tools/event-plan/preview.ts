@@ -31,6 +31,8 @@ const FESTIVAL_PLANNER: ReadonlySet<string> = new Set([
 const OWN_CLUB_EVENT: ReadonlySet<string> = new Set(["cai.event.35.page_scaffold", "cai.event.36.feed_list_post_moderation_approve_reject"]);
 /** The event's guest feed (moments): bound to the selected club like the free event page. */
 const FEED = "cai.event.36.feed_list_post_moderation_approve_reject";
+/** The confirmation of the surroundings, word for word (event-lageplan-3d v3 § 9.1). */
+export const SURROUNDINGS_RIGHTS_SENTENCE = "Ich habe die Rechte an Bild, Flächenbildern und Kartengrundlage und nenne ihre Quelle und Lizenz. Die Umgebung enthält nur öffentliche Angaben: keine Wohnadressen, keine Hausnummern, keine Namen oder Bilder von Personen, keine internen Orte, keine Werbung und keine Wappen oder Namen von Gastvereinen. Festzug, Parken und Zugänge stehen nicht im Bild, nur in den Daten.";
 
 async function eventSubject(
   input: JsonObject,
@@ -641,12 +643,37 @@ export async function buildEventPreview(
     effects.push({ type: "own_groups_public", public_groups: publicGroups });
     safeSummary = `Die eigenen Gruppen werden vollständig ersetzt. ${publicGroups} Gruppen zeigen ihren Namen auf dem öffentlichen Sitzplan; Gruppennamen bitte ohne Personennamen.`;
   }
+  if (definition.action_id === "cai.plan.16.surroundings") {
+    if (operation.operation === "set") {
+      const body = record(input.surroundings ?? null);
+      const places = Array.isArray(body.places) ? body.places.length : 0;
+      const ways = Array.isArray(body.ways) ? body.ways.length : 0;
+      effects.push({ type: "plan_surroundings", places, ways, public: true });
+      safeSummary = `Die Umgebung des Plans wird vollständig ersetzt (${places} Orte, ${ways} Wege). Sie erscheint öffentlich auf der Festseite, sobald das Modell nutzbar ist. Mit dem Senden bestätigst du: ${SURROUNDINGS_RIGHTS_SENTENCE}`;
+    } else {
+      effects.push({ type: "plan_surroundings", removed: true });
+      safeSummary = "Die Umgebung des Plans wird entfernt: Orte, Wege, Legende, Umgebungsbild und Flächen verschwinden beim nächsten Abruf der Festseite, auch der Festzugweg im Plan. Die Bilddateien bleiben in der Vereinsablage und sind weiter öffentlich, bis du sie löschst oder auf nicht öffentlich stellst.";
+    }
+  }
+  if (definition.action_id === "cai.event.40.festival_roles" && operation.operation === "set") {
+    const roles = Array.isArray(input.roles) ? input.roles.map(record) : [];
+    const parade = roles.filter((role) => role.consent_parade === true).length;
+    const plan = roles.filter((role) => role.consent_plan === true).length;
+    effects.push({ type: "festival_roles", roles: roles.length, consent_parade: parade, consent_plan: plan });
+    safeSummary = `Die Festrollen werden vollständig ersetzt (${roles.length} Rollen; nicht genannte Rollen entfallen). ${parade} Rollen sind für die öffentliche Aufstellung des Festzugs eingewilligt, ${plan} für den 3D-Lageplan. Die 3D-Datei kann heruntergeladen werden; Kopien können nach einem Widerruf nicht zurückgeholt werden. Jeder Zweck braucht seine eigene Zeit und Textfassung; ein Widerruf (Häkchen aus) wirkt beim nächsten Abruf.`;
+  }
+  if (definition.action_id === "cai.event.30.parade_get_set_export" && operation.operation === "set") {
+    safeSummary = "Die Aufstellung des Festzugs wird vollständig ersetzt. Namen von Personen nur über Festrollen mit Einwilligung für den Festzug, nicht im Gruppennamen. Kennt der Festdienst Fahne und Personen noch nicht, werden sie nicht gesendet und die Antwort sagt das.";
+  }
   if (definition.action_id === "cai.plan.14.model") {
     if (operation.operation === "set") {
       const model = record(input.model ?? null);
       const points = Array.isArray(model.points) ? model.points.length : 0;
       effects.push({ type: "plan_model", points, public_files: true });
       safeSummary = `Der Lageplan bekommt ein 3D-Modell mit ${points} Punkten. Modell und Bilder sind öffentliche Dateien: Darin dürfen nur öffentliche Bereiche beschriftet oder klar erkennbar sein, keine Namen, Hausnummern oder erkennbaren Personen. Mit dem Senden bestätigst du, dass die Rechte an Modell, Bildern und Logos vorliegen; bezahlte Logos heißen in den Nennungen „Anzeige“. Öffentlich erscheinen nur Punkte öffentlicher Bereiche.`;
+      if (Array.isArray(model.model_persons) && model.model_persons.length > 0) {
+        safeSummary += " Namen von Festrollen im Modell lehnt der Dienst vorerst ab (persons_unavailable).";
+      }
     } else {
       effects.push({ type: "plan_model", removed: true });
       safeSummary = "Das 3D-Modell wird vom Lageplan entfernt; die Seite zeigt wieder das Bild. Die Dateien bleiben in der Vereinsablage und sind weiter öffentlich, bis du sie löschst oder auf nicht öffentlich stellst.";
@@ -676,6 +703,25 @@ export async function buildEventPreview(
   const rights = effects.map(record).find((item) => item.type === "greetings_not_public");
   if (rights) {
     safeSummary = `Das Festprofil wird ersetzt. Öffentlich nicht gezeigt werden ${String(rights.greetings_without_text_rights)} Grußworte (ohne Grundlage oder bestätigte Textrechte) und ${String(rights.photos_without_rights)} Fotos (ohne Einwilligung oder bestätigte Fotorechte).`;
+  }
+  // public-sections v3 § 2.6, § 3: start and end texts and the festival rules show publicly.
+  if (operation.operation === "profile_set") {
+    const profile = record(input.profile ?? null);
+    const route = profile.parade_route !== null && typeof profile.parade_route === "object" && !Array.isArray(profile.parade_route) ? profile.parade_route : null;
+    const rules = profile.festordnung !== null && typeof profile.festordnung === "object" && !Array.isArray(profile.festordnung) ? profile.festordnung : null;
+    const sentences: string[] = [];
+    if (route && (route.start_text !== undefined || route.end_text !== undefined)) {
+      effects.push({ type: "parade_route_texts" });
+      sentences.push("Start und Ziel des Festzugs stehen öffentlich: Straßen und öffentliche Orte, keine Privatadressen („bei Familie …“, Hausnummern).");
+    }
+    if (rules) {
+      const count = Array.isArray(rules.rules) ? rules.rules.length : 0;
+      effects.push({ type: "festordnung", status: String(rules.status ?? ""), rules: count });
+      sentences.push(rules.status === "published"
+        ? `Die Festordnung (${count} Gebote und Verbote) erscheint öffentlich im Abschnitt Fragen mit dem Geltungsbereich; keine Personen, keine Telefonnummern von Einzelpersonen. Sie ist keine Eintrittsbedingung.`
+        : "Die Festordnung bleibt Entwurf und ist nicht öffentlich.");
+    }
+    if (sentences.length > 0) safeSummary = `${safeSummary ? `${safeSummary} ` : "Das Festprofil wird ersetzt. "}${sentences.join(" ")}`;
   }
   // The chronicle shows publicly on the festival page (homepage-datenanker v1.3 § 1.10): the rule on
   // persons is part of what the planner confirms.

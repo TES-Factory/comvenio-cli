@@ -47,7 +47,9 @@ export const K8_EVENT_ACTION_IDS = [
   // event-anfrage v1 § 3.3, § 4.4: the club's festival requests (page "Festanfragen"), DEV only.
   "cai.event.39.festival_requests",
   // festival-overview v1 § 8: the festival's overview for the planner's festival square, DEV only.
-  "cai.event.40.festival_overview",
+  "cai.event.41.festival_overview",
+  // event-festival-public-sections v3 § 1.4: the festival roles with consent per purpose (Festzug, 3D plan), DEV only.
+  "cai.event.40.festival_roles",
 ] as const;
 
 export const K8_PLAN_ACTION_IDS = [
@@ -67,6 +69,8 @@ export const K8_PLAN_ACTION_IDS = [
   "cai.plan.14.model",
   // Saalplanung (event-festival-catering v4 § 1, § 4): lock, unlock with reason, pin, keep_clear (DEV only).
   "cai.plan.15.layout",
+  // event-lageplan-3d v3 § 2, § 11: the surroundings of a main plan (places, ways, legend, surfaces), DEV only.
+  "cai.plan.16.surroundings",
 ] as const;
 
 export const K8_ACTION_IDS = [...K8_EVENT_ACTION_IDS, ...K8_PLAN_ACTION_IDS] as const;
