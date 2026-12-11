@@ -1121,3 +1121,33 @@ export function publicToolError(
     isError: true,
   };
 }
+
+const SAVED_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
+
+/**
+ * A write the service saved (2xx, result held under the idempotency key) whose answer did not fit
+ * the action's output schema (decision 2026-12-11). Not OUTCOME_UNKNOWN: the outcome is known, a
+ * repeat with the same key answers the same and writes nothing again. `saved_id` names the saved
+ * object where the write coordinator found it certainly (a UUID); nothing of the answer itself
+ * is shown, it did not pass the check.
+ */
+export function savedResponseUnreadable(context: RequestContext, savedId: string | null): CallToolResult {
+  const rendered = renderPublicError({ code: "SAVED_RESPONSE_UNREADABLE", lang: "de", request_id: context.request_id });
+  const id = savedId !== null && SAVED_ID.test(savedId) ? savedId : null;
+  const assistantHint = `Hilfe: comvenio_hilfe mit operation "fehler" und code "${rendered.code}".`;
+  return {
+    content: [{ type: "text" as const, text: `${formatPublicError(rendered)}${id ? `\nKennung: ${id}` : ""}\n${assistantHint}` }],
+    structuredContent: {
+      error: "saved_response_unreadable",
+      code: rendered.code,
+      message: rendered.message,
+      cause: rendered.cause,
+      next_command: rendered.next_command,
+      help: rendered.help,
+      request_id: context.request_id,
+      ...(id ? { saved_id: id } : {}),
+    },
+    _meta: { request_id: context.request_id },
+    isError: true,
+  };
+}

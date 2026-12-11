@@ -32,7 +32,7 @@ import type {
   JobFilePlatform,
   JobFileRequestBinding,
 } from "./jobs/platform.ts";
-import { publicToolError } from "./public-tool-error.ts";
+import { publicToolError, savedResponseUnreadable } from "./public-tool-error.ts";
 import { BoundedCache, memoizeByIdentity } from "./schema-cache.ts";
 import type { ToolSecurityScheme } from "./tool-security-schemes.ts";
 import {
@@ -102,7 +102,7 @@ import { hasK10OperationHandler } from "./tools/booking-object-task/handlers.ts"
 import { hasK11OperationHandler } from "./tools/supply-menu-shopping/handlers.ts";
 import { hasK12OperationHandler } from "./tools/content-homepage-news-data/handlers.ts";
 import { hasK13OperationHandler } from "./tools/sponsor-marketing/handlers.ts";
-import { hasK14OperationHandler } from "./tools/finance/handlers.ts";
+import { hasK14OperationHandler, isAnswerWithheld } from "./tools/finance/handlers.ts";
 
 type ActionRisk = "read" | "reversible_write" | "critical_write";
 
@@ -170,6 +170,14 @@ interface DomainCallPhase {
   write_dispatched: boolean;
   /** Set once a write request of this call (any method but GET) came back successful. */
   write_step_succeeded?: boolean;
+  /**
+   * Set once the write coordinator holds the result of this call's write: the handler returned
+   * (every write request of it was answered with 2xx) and the result is stored under the key, or
+   * a repeat met that stored result. A failure after this point — the tool set's check of the
+   * answer against the output schema — is no unknown outcome but SAVED_RESPONSE_UNREADABLE
+   * (decision 2026-12-11). `saved_id` is the id of the saved object where it is certain.
+   */
+  saved?: { saved_id: string | null };
 }
 
 interface DomainCallSafety {
@@ -365,6 +373,29 @@ export function storedWriteResult(actionId: string, operation: string, result: J
   return keep ? keep(result) : result;
 }
 
+const SAVED_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
+
+/**
+ * The id of the object a write saved, only where it is certain: the answer's own `id`, else the
+ * answer's or the input's `<domain>_id` of the action (cai.member.04.update: member_id,
+ * cai.club.02.update: club_id). Only a UUID counts; an answer that names none gives null.
+ */
+export function savedObjectId(actionId: string, input: JsonValue, result: JsonValue): string | null {
+  const domain = actionId.split(".")[1] ?? "";
+  const field = `${domain}_id`;
+  const candidates: unknown[] = [];
+  if (result !== null && typeof result === "object" && !Array.isArray(result)) candidates.push(result.id, result[field]);
+  if (input !== null && typeof input === "object" && !Array.isArray(input)) candidates.push(input[field]);
+  const found = candidates.find((value): value is string => typeof value === "string" && SAVED_ID.test(value));
+  return found ? found.toLowerCase() : null;
+}
+
+/** Marks the call as saved: its result is held (decision 2026-12-11). A withheld answer stays unknown. */
+function markSaved(call: DomainCallSafety, result: JsonValue): void {
+  if (isAnswerWithheld(result)) return;
+  call.phase.saved = { saved_id: savedObjectId(call.action_id, call.input, result) };
+}
+
 /**
  * True when the service answered the write with a definite refusal (4xx and the like): nothing
  * was written, so the key may be freed. A timeout or an unavailable service is no answer.
@@ -484,6 +515,8 @@ class DomainWriteCoordinator {
       });
     }
     if (acquired.status === "completed") {
+      // A repeat meets the stored result of the saved write: the same answer, no lock.
+      markSaved(call, acquired.result);
       return structuredClone(acquired.result);
     }
 
@@ -543,6 +576,9 @@ class DomainWriteCoordinator {
         retryable: false,
       });
     }
+    // Saved and held: a repeat with the same key answers this result and writes nothing again.
+    // What fails from here on is the reading of the answer, not the write (decision 2026-12-11).
+    markSaved(call, result);
     return result;
   }
 }
@@ -1273,7 +1309,12 @@ function executionError(
   error: unknown,
   effect: "read" | "write",
   actionId?: string,
+  phase?: DomainCallPhase,
 ): CallToolResult {
+  // The write is saved and held (2xx, result stored under the key): whatever failed after it —
+  // in every tool set the check of the answer against the output schema — is no unknown outcome
+  // (decision 2026-12-11). One place for all tool sets instead of each check on its own.
+  if (phase?.saved) return savedResponseUnreadable(context, phase.saved.saved_id);
   return publicToolError(context, publicOrigin, error, effect, actionId);
 }
 
@@ -1927,6 +1968,7 @@ export function registerFullDomainRuntime(input: {
               error,
               operation?.risk_class === "read" || wroteNothing ? "read" : "write",
               canonicalDefinition.action_id,
+              phase,
             );
           }
         });
@@ -2039,7 +2081,7 @@ export function registerFullDomainRuntime(input: {
         // The reached phase decides, as in action_call: a confirmation that failed before it
         // handed the write to the write coordinator (the renewed preview, the binding check)
         // wrote nothing (review d3ed9f2a, 4). From the coordinator on it may have written.
-        return executionError(input.context, input.public_origin, error, phase.write_dispatched ? "write" : "read");
+        return executionError(input.context, input.public_origin, error, phase.write_dispatched ? "write" : "read", undefined, phase);
       }
     });
   }

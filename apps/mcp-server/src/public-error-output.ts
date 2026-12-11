@@ -26,6 +26,8 @@ export const PUBLIC_TOOL_ERROR_OUTPUT_SCHEMA = z.object({
   detail: z.string().optional(),
   // RATE_LIMITED only: seconds until the limit allows the request again.
   retry_after_seconds: z.number().int().positive().optional(),
+  // SAVED_RESPONSE_UNREADABLE only: the id of the saved object, where it is certain.
+  saved_id: z.string().uuid().optional(),
 }).strict();
 
 function withoutDialect(schema: Record<string, unknown>): Record<string, unknown> {

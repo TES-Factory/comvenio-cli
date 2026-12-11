@@ -653,6 +653,33 @@
       }
     },
     {
+      "id": "fehler/saved-response-unreadable",
+      "kategorie": "fehler",
+      "title": {
+        "de": "SAVED_RESPONSE_UNREADABLE — Gespeichert, die Antwort des Dienstes war aber nicht lesbar.",
+        "en": "SAVED_RESPONSE_UNREADABLE — Saved, but the service's answer could not be read."
+      },
+      "stichwoerter": {
+        "de": [
+          "schreibende aktion",
+          "gespeichert",
+          "antwort",
+          "kennung"
+        ],
+        "en": [
+          "writing action",
+          "saved",
+          "answer",
+          "id"
+        ]
+      },
+      "domaenen": [],
+      "pfad": {
+        "de": "docs/fehler/saved-response-unreadable.md",
+        "en": "docs/en/fehler/saved-response-unreadable.md"
+      }
+    },
+    {
       "id": "fehler/scope-required",
       "kategorie": "fehler",
       "title": {
