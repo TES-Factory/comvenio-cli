@@ -671,13 +671,13 @@ export async function buildEventPreview(
   }
   // festival-roles v1 § 3.1, § 10.2: the types show publicly; renaming takes effect at once, also for
   // consented persons (question 2): one confirmation, no further question.
-  if (definition.action_id === "cai.event.41.festival_role_types" && operation.operation === "set") {
+  if (definition.action_id === "cai.event.42.festival_role_types" && operation.operation === "set") {
     await readRoleTypes(String(input.event_id), client, context);
     const types = Array.isArray(input.types) ? input.types.length : 0;
     effects.push({ type: "festival_role_types", types });
     safeSummary = `Die Festrollen-Arten des Fests werden vollständig ersetzt (${types} Arten). Nicht genannte Arten entfallen; hat eine davon noch Personen, lehnt Comvenio ab. Bezeichnung, Mehrzahl, Kurzzeichen und Kopfzeile erscheinen öffentlich, sobald eine Person der Art öffentlich ist, und gelten sofort, auch für Personen mit Einwilligung. ${LABEL_RULE_SENTENCE} ${NO_RIGHTS_SENTENCE}`;
   }
-  if (definition.action_id === "cai.event.41.festival_role_types" && operation.operation === "templates_set") {
+  if (definition.action_id === "cai.event.42.festival_role_types" && operation.operation === "templates_set") {
     const templates = Array.isArray(input.templates) ? input.templates.length : 0;
     effects.push({ type: "festival_role_templates", templates });
     safeSummary = `Die Festrollen-Vorlagen des Vereins werden vollständig ersetzt (${templates} Vorlagen). Vorlagen sind nur Vorschläge beim Anlegen: Eine Änderung wirkt auf kein bestehendes Fest. Vorlagen enthalten keine Personen und keine Namen.`;

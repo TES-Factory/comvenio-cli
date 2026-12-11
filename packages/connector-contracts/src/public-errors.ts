@@ -4,6 +4,7 @@
 // read. Internal connector codes stay unchanged and are mapped here.
 import katalog from "../../../docs/fehler/katalog.json" with { type: "json" };
 
+import { AREA_COLOR_ALLOWED } from "./area-color-palette.ts";
 import type { ConnectorErrorCode } from "./index.ts";
 
 export type PublicErrorLang = "de" | "en";
@@ -201,6 +202,14 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
   // or without manage_sponsors with 409.
   festival_request_not_found: { code: "NOT_FOUND", de: "Es wurde nichts geändert. Diese Festanfrage gibt es nicht mehr oder du darfst sie nicht bearbeiten.", en: "Nothing was changed. This festival request no longer exists or you may not handle it." },
   festival_request_target_invalid: { code: "CONFLICT", de: "Es wurde nichts übernommen. In dieser Abteilung darfst du keine Sponsoren verwalten, oder die Anfrage wurde schon in eine andere Abteilung übernommen.", en: "Nothing was taken over. You may not manage sponsors in this department, or the request was already taken over into another department." },
+  // Area colour (area-color-palette v1 § 2 Nr. 2, ACP-A6): the event-service refuses a newly chosen
+  // colour outside the palette with 422 farbe_nicht_in_palette (a bulk call as a whole). The
+  // sentence names every allowed value, never the refused one.
+  farbe_nicht_in_palette: { code: "VALIDATION_FAILED", de: `Es wurde nichts gespeichert. Die Kennfarbe eines Bereichs kommt aus der festen Palette: ${AREA_COLOR_ALLOWED} (groß oder klein geschrieben), oder null für keine Kennfarbe. Eine bisherige Farbe außerhalb der Palette bleibt, wenn update color weglässt.`, en: `Nothing was saved. The identifying colour of an area comes from the fixed palette: ${AREA_COLOR_ALLOWED} (upper or lower case), or null for no colour. An existing colour outside the palette stays when update leaves color out.` },
+  // Festival overview (festival-overview v1 § 2.1, cai.event.40): 409 of the event-service after
+  // its right check on the festival root; the CLI names its own reasons.
+  festival_overview_not_root: { code: "CONFLICT", de: "Diese Veranstaltung ist ein Festtag. Die Lage gibt es nur für das ganze Fest: mit der Kennung des Fests (parent_event_id des Festtags, cai.event.02.show) erneut lesen.", en: "This event is a festival day. The overview exists only for the whole festival: read again with the festival's id (the day's parent_event_id, cai.event.02.show)." },
+  festival_overview_not_festival: { code: "CONFLICT", de: "Diese Veranstaltung hat kein Festprofil und ist darum kein Fest; die Lage des Fests gibt es erst nach dem Einrichten als Fest (cai.event.31 profile_set oder template_apply).", en: "This event has no festival profile and is therefore no festival; the festival overview exists only once it is set up as a festival (cai.event.31 profile_set or template_apply)." },
   feed_post_not_in_event: { code: "NOT_FOUND", de: "Es wurde nichts geändert. Dieser Beitrag gehört nicht zu diesem Event.", en: "Nothing was changed. This post does not belong to this event." },
   // Guest feed edit (cai.event.36 edit): the message-service's 403, someone else's post or a hidden one.
   feed_post_not_editable: { code: "PERMISSION_DENIED", de: "Es wurde nichts geändert. Einen Beitrag bearbeiten kann nur, wer ihn geschrieben hat, und nur, solange er nicht ausgeblendet ist. Sonst den Beitrag ausblenden (reject) und neu schreiben (post).", en: "Nothing was changed. A post can be edited only by its author, and only while it is not hidden. Otherwise hide it (reject) and write it anew (post)." },

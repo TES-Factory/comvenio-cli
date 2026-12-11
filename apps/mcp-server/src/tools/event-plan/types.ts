@@ -46,10 +46,12 @@ export const K8_EVENT_ACTION_IDS = [
   "cai.event.38.public_anchor_sources",
   // event-anfrage v1 § 3.3, § 4.4: the club's festival requests (page "Festanfragen"), DEV only.
   "cai.event.39.festival_requests",
+  // festival-overview v1 § 8: the festival's overview for the planner's festival square, DEV only.
+  "cai.event.41.festival_overview",
   // event-festival-public-sections v3 § 1.4: the festival roles with consent per purpose (Festzug, 3D plan), DEV only.
   "cai.event.40.festival_roles",
   // festival-roles v1 § 3.1-3.3, § 10.2: the festival's role types and the club's templates, DEV only.
-  "cai.event.41.festival_role_types",
+  "cai.event.42.festival_role_types",
 ] as const;
 
 export const K8_PLAN_ACTION_IDS = [
@@ -140,6 +142,11 @@ export interface K8MutationRequest {
   input: JsonValue;
   context: RequestContext;
   capability_snapshot: CapabilitySnapshot;
+  /**
+   * Runs before a repeat with the same idempotency key is answered with the stored result; a
+   * refusal replaces the result (event-anfrage v1.2 § 4: the right at exactly this row).
+   */
+  replay_guard?: () => Promise<void>;
 }
 
 export interface K8WriteSafetyPort {

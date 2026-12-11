@@ -9,7 +9,7 @@ import {
 import { z } from "zod";
 
 import { K8_ACTION_DEFINITIONS, validateK8Definitions } from "./definitions.ts";
-import { executeK8Operation, hasK8OperationHandler } from "./handlers.ts";
+import { executeK8Operation, hasK8OperationHandler, k8ReplayGuard } from "./handlers.ts";
 import { EventConfirmationPolicy } from "./preview-confirmation.ts";
 import { buildEventPreview } from "./preview.ts";
 import { K8_ACTION_SCHEMAS } from "./schemas.ts";
@@ -180,6 +180,8 @@ export abstract class K8ToolSet {
     }
 
     const mutation = async () => executeK8Operation(definition.action_id, operation.operation, input, context, this.#dependencies.client);
+    const replayGuard = k8ReplayGuard(definition.action_id, operation.operation, input, context, this.#dependencies.client);
+    const replay = replayGuard ? { replay_guard: replayGuard } : {};
     try {
       let result: JsonValue;
       if (operation.execution_gate === "job") {
@@ -187,13 +189,13 @@ export abstract class K8ToolSet {
         result = await this.#dependencies.job_starter.start({ definition, operation, input, context, capability_snapshot: snapshot });
       } else if (operation.execution_gate === "write_safety") {
         if (!this.#dependencies.write_safety) throw connectorError(context, "CONFIG_INVALID", "Der Write-Safety-Flow ist nicht konfiguriert.");
-        result = await this.#dependencies.write_safety.execute({ definition, operation, input, context, capability_snapshot: snapshot }, mutation);
+        result = await this.#dependencies.write_safety.execute({ definition, operation, input, context, capability_snapshot: snapshot, ...replay }, mutation);
       } else if (operation.execution_gate === "event_confirmation") {
         if (!this.#dependencies.write_safety) throw connectorError(context, "CONFIG_INVALID", "Der Write-Safety-Flow ist nicht konfiguriert.");
         const preview = await buildEventPreview(definition, operation, input, context, this.#dependencies.client);
         const confirmationPort = this.#dependencies.event_confirmation ?? this.#confirmation;
         try {
-          result = await confirmationPort.confirmOrPreview({ mutation: { definition, operation, input, context, capability_snapshot: snapshot }, ...preview, confirmation: confirmationFrom(input) }, () => this.#dependencies.write_safety!.execute({ definition, operation, input, context, capability_snapshot: snapshot }, mutation));
+          result = await confirmationPort.confirmOrPreview({ mutation: { definition, operation, input, context, capability_snapshot: snapshot }, ...preview, confirmation: confirmationFrom(input) }, () => this.#dependencies.write_safety!.execute({ definition, operation, input, context, capability_snapshot: snapshot, ...replay }, mutation));
         } catch (error) {
           if (!isConnectorError(error) && error instanceof Error && /Bestätigung/u.test(error.message)) {
             throw connectorError(context, "CONFIRMATION_MISMATCH", "Die Bestätigung ist ungültig, abgelaufen oder passt nicht mehr zur Wirkungsvorschau.");

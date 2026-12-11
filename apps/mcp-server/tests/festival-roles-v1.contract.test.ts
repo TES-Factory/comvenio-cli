@@ -2,7 +2,7 @@
 // - cai.event.40.festival_roles: role_type_id and role_label pass, set names the type by role_type_id,
 //   role stays optional for older callers, an unknown role does not break get (FR-A7), a new person on a
 //   known row is named in the preview (§ 2.2), the older service stops a typed set without writing (§ 6);
-// - cai.event.41.festival_role_types: get (with durchsicht), set, suggestions, templates_get, templates_set;
+// - cai.event.42.festival_role_types: get (with durchsicht), set, suggestions, templates_get, templates_set;
 //   one confirmation for every write, no extra question and no confirm_consent_scope (question 2, FR-A0);
 // - cai.event.31 profile durchsicht takes up the public labels of the role types (§ 10.5).
 import { describe, expect, test } from "bun:test";
@@ -19,7 +19,7 @@ import { K8_ACTION_SCHEMAS } from "../src/tools/event-plan/schemas.ts";
 
 type Args = Parameters<typeof executeK8Operation>;
 const ROLES = "cai.event.40.festival_roles" as const;
-const TYPES = "cai.event.41.festival_role_types" as const;
+const TYPES = "cai.event.42.festival_role_types" as const;
 const FEST = "cai.event.31.festival_kinds_profile_template_apply" as const;
 const club = "11111111-1111-4111-8111-111111111111";
 const otherClub = "99999999-9999-4999-8999-999999999999";
@@ -212,7 +212,7 @@ describe("cai.event.40.festival_roles: role types (festival-roles v1 § 3.4, § 
   });
 });
 
-describe("cai.event.41.festival_role_types: routes, risk, release (§ 3.1-3.3, § 10.2)", () => {
+describe("cai.event.42.festival_role_types: routes, risk, release (§ 3.1-3.3, § 10.2)", () => {
   const cases: Array<[string, string, string, string]> = [
     ["get", "GET", "/events/{event_id}/festival-role-types", "read"],
     ["set", "PUT", "/events/{event_id}/festival-role-types", "critical_write"],
@@ -239,7 +239,7 @@ describe("cai.event.41.festival_role_types: routes, risk, release (§ 3.1-3.3, �
   });
 });
 
-describe("cai.event.41.festival_role_types: input keeps the limits of § 2.1, § 2.4", () => {
+describe("cai.event.42.festival_role_types: input keeps the limits of § 2.1, § 2.4", () => {
   const set = (types: unknown[], extra: Record<string, unknown> = {}) => parse(TYPES, { operation: "set", event_id: event, version: "f1", types, ...extra }).success;
   const one = (extra: Record<string, unknown>) => set([{ label: "Festfrau", sort_order: 0, ...extra }]);
   test("a full type passes; set needs the version read with get", () => {
@@ -277,7 +277,7 @@ describe("cai.event.41.festival_role_types: input keeps the limits of § 2.1, §
   });
 });
 
-describe("cai.event.41.festival_role_types: handlers", () => {
+describe("cai.event.42.festival_role_types: handlers", () => {
   test("get shows the types with their counts and the version shared with the roles", async () => {
     const { result, requests } = await run(TYPES, { operation: "get", event_id: event }, { ...ownEvent, [`GET ${TYPES_URL}`]: { __etag: '"f1"', body: storedTypes } });
     expect(requests.map((r) => `${r.method} ${r.path}`)).toEqual([`GET /events/${event}`, `GET ${TYPES_URL}`]);

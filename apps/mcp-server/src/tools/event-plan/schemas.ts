@@ -1,4 +1,4 @@
-import { ASYNC_JOB_HANDLE_SCHEMA } from "@comvenio/connector-contracts";
+import { AREA_COLOR_ALLOWED, ASYNC_JOB_HANDLE_SCHEMA, isAreaPaletteColor } from "@comvenio/connector-contracts";
 import { z } from "zod";
 
 import { isIanaTimeZone } from "./calendar.ts";
@@ -145,8 +145,15 @@ export const AREA_SYMBOLS = ["zelt", "glas", "bar", "wurst", "besteck", "watte",
 export const AREA_HOURS_REFUSAL = "Öffnungszeiten setzt operation hours_set mit der ganzen Liste der Zeitfenster (lesen mit hours_show); opens_at und closes_at am Bereich werden nicht mehr gesendet.";
 export const AREA_IMAGE_REFUSAL = "Das Bild eines Bereichs setzt operation update mit image_file_id, image_alt, image_credit und image_kind, nachdem der Bereich angelegt ist.";
 const refused = (message: string) => z.never({ error: message }).optional().describe(message);
+/**
+ * The identifying colour of an area (area-color-palette v1 § 1, § 5, ACP-A1): a value of the fixed
+ * palette in upper or lower case, sent as given (the service stores it in lower case), or null for
+ * no colour. The message names the allowed values; it reaches the caller through the input check.
+ */
+export const AREA_COLOR_MESSAGE = `Kennfarbe nur aus der Palette: ${AREA_COLOR_ALLOWED}, groß oder klein geschrieben, oder null für keine Kennfarbe. Eine bisherige Farbe außerhalb der Palette bleibt, wenn update color weglässt.`;
+const areaColor = z.string().max(7).refine(isAreaPaletteColor, { message: AREA_COLOR_MESSAGE }).describe(AREA_COLOR_MESSAGE);
 const areaData = z.object({
-  name: shortText, description: text.nullable().optional(), color: color.nullable().optional(), is_public: z.boolean().default(false), public_description: text.nullable().optional(), area_category: z.string().max(100).nullable().optional().describe("Öffentliche Kategorie: stage, bar, food, info, service oder fun (Spiel und Spaß); andere Werte zeigt die Festseite ohne Kategorietext."),
+  name: shortText, description: text.nullable().optional(), color: areaColor.nullable().optional(), is_public: z.boolean().default(false), public_description: text.nullable().optional(), area_category: z.string().max(100).nullable().optional().describe("Öffentliche Kategorie: stage, bar, food, info, service oder fun (Spiel und Spaß); andere Werte zeigt die Festseite ohne Kategorietext."),
   opens_at: refused(AREA_HOURS_REFUSAL), closes_at: refused(AREA_HOURS_REFUSAL),
   kurztext: z.string().trim().max(80).nullable().optional().describe("Kurzer Text für die öffentliche Bereichsliste, höchstens 80 Zeichen, nur Text."),
   symbol: z.enum(AREA_SYMBOLS).nullable().optional(),
@@ -807,11 +814,11 @@ const purposeFields = {
   consent_plan_at: dateTime.nullable().optional(),
   consent_plan_text_version: z.string().trim().min(1).max(60).nullable().optional(),
 } as const;
-// festival-roles v1 § 3.4: the type is named by role_type_id (cai.event.41 get); role stays as the old
+// festival-roles v1 § 3.4: the type is named by role_type_id (cai.event.42 get); role stays as the old
 // enumeration for older callers only. A known row without both keeps its stored type; a new row needs one.
 const festivalRoleIn = z.object({
   id: uuid.optional(),
-  role_type_id: uuid.optional().describe("Art der Festrolle dieses Fests (cai.event.41.festival_role_types get). Wechsel der Art gilt sofort, Einwilligungen bleiben."),
+  role_type_id: uuid.optional().describe("Art der Festrolle dieses Fests (cai.event.42.festival_role_types get). Wechsel der Art gilt sofort, Einwilligungen bleiben."),
   role: festivalRoleKind.optional().describe("Nur für ältere Aufrufer: alter Rollenschlüssel statt role_type_id."),
   member_id: uuid.nullable().optional(),
   display_name: z.string().trim().min(1).max(200),
@@ -830,7 +837,7 @@ const festivalRoleIn = z.object({
   .refine((value) => !value.consent_parade || (value.consent_parade_at && value.consent_parade_text_version), { message: "Einwilligung für den Festzug mit Zeit und Textfassung angeben (consent_parade_at, consent_parade_text_version).", path: ["consent_parade"] })
   .refine((value) => !value.consent_plan || (value.consent_plan_at && value.consent_plan_text_version), { message: "Einwilligung für den 3D-Plan mit Zeit und Textfassung angeben (consent_plan_at, consent_plan_text_version).", path: ["consent_plan"] })
   .refine((value) => !value.is_public || value.public_basis != null, { message: "Öffentlich nur mit Grundlage (Einwilligung oder Amt).", path: ["public_basis"] })
-  .refine((value) => value.id !== undefined || value.role_type_id !== undefined || value.role !== undefined, { message: "Bitte eine Festrolle wählen (role_type_id aus cai.event.41.festival_role_types get).", path: ["role_type_id"] });
+  .refine((value) => value.id !== undefined || value.role_type_id !== undefined || value.role !== undefined, { message: "Bitte eine Festrolle wählen (role_type_id aus cai.event.42.festival_role_types get).", path: ["role_type_id"] });
 // role is the mirror for older readers (§ 2.2); any value passes, also one outside the old list (FR-A7).
 const festivalRoleOut = z.object({
   id: uuid, event_id: uuid.optional(), role: z.string().max(40).optional(), member_id: uuid.nullable().optional(),
@@ -1844,6 +1851,40 @@ const festivalRequestOutput = z.union([
   z.object({ deleted: z.literal(true), id: uuid }).strict(),
 ]);
 
+/**
+ * The festival's overview (festival-overview v1 § 2.2) as the event-service answers it, never
+ * completed or recomputed (§ 8, FO-A10): every field of § 2.2 is required, a figure is a count or
+ * null (null stays null, never 0), unvollstaendig and zustaende_bekannt are always there, and the
+ * codes of § 2.3 pass as the service sends them (an unknown code or room too). An answer that
+ * lacks a field is no state: the tool set answers it as a failed read. Fields outside § 2.2 are
+ * left out.
+ */
+const overviewCount = z.number().int().min(0).nullable();
+const overviewDate = date;
+const overviewCode = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/u);
+const overviewIds = z.array(uuid).max(5_000);
+const festivalOverviewOutput = z.object({
+  event_id: uuid,
+  stand: z.string().datetime({ offset: true }),
+  fenster_bis: overviewDate,
+  unvollstaendig: z.array(z.string().min(1).max(64)).max(10),
+  zustaende_bekannt: z.boolean().nullable(),
+  kennzahlen: z.object({
+    gastvereine: z.object({ eingeladen: overviewCount, zugesagt: overviewCount, abgesagt: overviewCount, antwort_fehlt: overviewCount, mit_problem: overviewCount }).strip().nullable(),
+    schichten: z.object({ plaetze_soll: overviewCount, plaetze_bestaetigt: overviewCount, plaetze_offen: overviewCount, eingeladen: overviewCount, angefragt: overviewCount }).strip().nullable(),
+    karten: z.object({ bereiche_mit_karte: overviewCount, bereiche_brauchen_karte: overviewCount }).strip().nullable(),
+  }).strip(),
+  punkte: z.array(z.object({
+    regel: overviewCode,
+    anzahl: z.number().int().min(0),
+    faellig_am: overviewDate.nullable(),
+    bezug: z.object({ guest_club_ids: overviewIds.optional(), area_ids: overviewIds.optional(), task_ids: overviewIds.optional() }).strip(),
+    raum: overviewCode,
+  }).strip()).max(100),
+  fristen: z.array(z.object({ art: overviewCode, datum: overviewDate, offen: z.number().int().min(0) }).strip()).max(100),
+  anmeldeschluss: overviewDate.nullable(),
+}).strip();
+
 /** Image types and size the content-service takes for a guest-feed image (event_feed.py, image_safety.py). */
 export const FEED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"] as const;
 export const FEED_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
@@ -1904,7 +1945,12 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
   ])),
   "cai.event.09.area_list_add_show_update_delete_bulk_copy": contract(union([
     branch("list", { event_id: uuid }), branch("add", { event_id: uuid, area: areaCreate }), branch("show", { area_id: uuid }), branch("update", { area_id: uuid, changes: areaChanges }), branch("delete", { area_id: uuid }, true),
-    branch("bulk", { event_id: uuid, areas: z.array(areaCreate).min(1).max(200) }, true), branch("copy", { source_event_id: uuid, target_event_ids: z.array(uuid).min(1).max(100) }, true),
+    branch("bulk", { event_id: uuid, areas: z.array(areaCreate).min(1).max(200) }, true), // area-color-palette v1 § 5: the service copies the named areas (source_area_ids, all of one
+    // event and never the default area); the copy chooses no colour.
+    branch("copy", {
+      source_area_ids: z.array(uuid).min(1).max(100).describe("Die zu kopierenden Bereiche, alle aus demselben Event; die Standardfläche nicht."),
+      target_event_ids: z.array(uuid).min(1).max(100).describe("Festtage derselben Festfamilie, in die kopiert wird."),
+    }, true),
     branch("hours_show", { area_id: uuid }), branch("hours_set", { area_id: uuid, hours: z.array(areaHoursWindow).max(AREA_HOURS_MAX) }),
   ])),
   "cai.event.10.assignment_list_add_remove_clear": contract(union([branch("list", { area_id: uuid }), branch("add", { area_id: uuid, event_id: uuid, member_id: uuid }), branch("remove", { area_id: uuid, member_id: uuid }, true), branch("clear", { area_id: uuid }, true)])),
@@ -1951,7 +1997,7 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
   ]), festivalRolesOutput),
   // festival-roles v1 § 10.2: version is the ETag of get, shared by types and roles (§ 3.0). No
   // confirm_consent_scope: renaming a type with consented persons takes effect at once (question 2).
-  "cai.event.41.festival_role_types": contract(union([
+  "cai.event.42.festival_role_types": contract(union([
     branch("get", { event_id: uuid, durchsicht: z.boolean().optional().describe("Zusätzlich Bezeichnungen, Mehrzahlen, Kopfzeilen und Kurzzeichen der Arten mit eingewilligten Personen zur Durchsicht auflisten (keine Namen in Bezeichnungen).") }),
     branch("set", { event_id: uuid, version: rowVersion, types: z.array(roleTypeIn).max(40) }, true),
     branch("suggestions", { event_id: uuid }),
@@ -2112,6 +2158,8 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     branch("take_over", { anfrage_id: uuid, club_department_id: uuid.describe("Abteilung des Vereins, in der du Sponsoren verwalten darfst (manage_sponsors).") }, true),
     branch("delete", { anfrage_id: uuid, endgueltig: z.boolean().default(false).describe("true löscht sofort endgültig; sonst ist die Anfrage sofort weg und wird spätestens nach 30 Tagen endgültig gelöscht.") }, true),
   ]), festivalRequestOutput),
+  // festival-overview v1 § 2.2, § 8: the festival root's event id; the answer unchanged.
+  "cai.event.41.festival_overview": contract(plain({ event_id: uuid.describe("Kennung der Festwurzel (des Fests, nicht eines Festtags).") }), festivalOverviewOutput),
   "cai.event.28.menu_list_assign_unassign": contract(union([branch("list", { event_id: uuid }), branch("assign", { event_id: uuid, event_area_id: uuid, menu_id: uuid, notes: text.nullable().optional() }), branch("unassign", { event_menu_id: uuid }, true),
     // lageplan-3d v2 § 4.4: "heute aus" on this card; the whole list is replaced, [] clears it.
     branch("sold_out", { event_id: uuid, event_menu_id: uuid, sold_out_item_ids: z.array(uuid).max(1_000).refine((items) => unique(items, (item) => item), "Jeder Artikel nur einmal.") }, true)])),
