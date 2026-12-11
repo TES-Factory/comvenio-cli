@@ -177,8 +177,25 @@ const areaHoursWindow = z.object({
   note: z.string().trim().max(120).nullable().optional(),
 }).strict().refine((value) => Date.parse(value.closes_at) > Date.parse(value.opens_at), "Das Ende liegt nicht nach dem Beginn.");
 const areaChanges = changesOf(areaData).extend(areaImage).strict().refine((value) => Object.keys(value).length > 0);
-const noteData = z.object({ content: text, is_public: z.boolean().default(false) }).strict();
-const leadData = z.object({ member_id: uuid, role: z.string().max(160).nullable().optional() }).strict();
+// Field names of the event-service (EventAreaNoteCreate/Update): only the content. Notes are always
+// internal; is_public was dropped, the service has no such field and ignored it without an error.
+const noteData = z.object({ content: text }).strict();
+// Field names of the event-service (EventAreaLeadCreate/Update); club_id and event_area_id are added by
+// the connector (from OAuth and area_id). The service calls the label title; role is the connector's
+// former name and stays as an alias, so existing calls keep working (simulation on DEV, 2026-12-11).
+const leadLabel = z.string().max(160).nullable().optional();
+const leadFields = {
+  title: leadLabel.describe("Bezeichnung der Leitung, z. B. \"Bereichsleitung\"."),
+  role: leadLabel.describe("Früherer Name von title; wird als title gespeichert. Nicht zusammen mit title."),
+  is_default: z.boolean().optional().describe("Hauptverantwortliche Leitung dieses Bereichs."),
+};
+const oneLeadLabel = (value: { title?: unknown; role?: unknown }) => value.title === undefined || value.role === undefined;
+const LEAD_LABEL_TWICE = "title und role nicht zusammen angeben: role ist der frühere Name von title.";
+const leadData = z.object({ member_id: uuid, ...leadFields }).strict().refine(oneLeadLabel, LEAD_LABEL_TWICE);
+// The member of a lead does not change (EventAreaLeadUpdate has no member_id): delete and add instead.
+const leadChanges = z.object(leadFields).strict()
+  .refine((value) => Object.keys(value).length > 0, "Mindestens eine Änderung angeben.")
+  .refine(oneLeadLabel, LEAD_LABEL_TWICE);
 // Field names of the event-service (EventProgramItemCreate/Update). The columns are unbounded strings;
 // the limits here are the connector's. location was dropped: the service has no such field and
 // ignored it without an error (found 2026-12-09 for the Jagabluat festival page).
@@ -1638,8 +1655,8 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     branch("hours_show", { area_id: uuid }), branch("hours_set", { area_id: uuid, hours: z.array(areaHoursWindow).max(AREA_HOURS_MAX) }),
   ])),
   "cai.event.10.assignment_list_add_remove_clear": contract(union([branch("list", { area_id: uuid }), branch("add", { area_id: uuid, event_id: uuid, member_id: uuid }), branch("remove", { area_id: uuid, member_id: uuid }, true), branch("clear", { area_id: uuid }, true)])),
-  "cai.event.11.lead_list_add_update_delete": contract(union([branch("list", { area_id: uuid }), branch("add", { area_id: uuid, lead: leadData }), branch("update", { lead_id: uuid, changes: leadData.partial().strict() }), branch("delete", { lead_id: uuid }, true)])),
-  "cai.event.12.area_note_list_add_update_delete": contract(union([branch("list", { area_id: uuid, limit: z.number().int().min(1).max(200).default(50), offset: z.number().int().min(0).default(0) }), branch("add", { area_id: uuid, note: noteData }), branch("update", { note_id: uuid, changes: changesOf(noteData) }), branch("delete", { note_id: uuid }, true)])),
+  "cai.event.11.lead_list_add_update_delete": contract(union([branch("list", { area_id: uuid }), branch("add", { area_id: uuid, lead: leadData }), branch("update", { lead_id: uuid, changes: leadChanges }), branch("delete", { lead_id: uuid }, true)])),
+  "cai.event.12.area_note_list_add_update_delete": contract(union([branch("list", { area_id: uuid, limit: z.number().int().min(1).max(200).default(50), offset: z.number().int().min(0).default(0) }), branch("add", { area_id: uuid, note: noteData }), branch("update", { note_id: uuid, changes: noteData }), branch("delete", { note_id: uuid }, true)])),
   "cai.event.13.program_list_add_update_delete_reorder": contract(union([branch("list", { event_id: uuid }), branch("add", { event_id: uuid, item: programData.extend({ area_id: uuid }).strict() }), branch("update", { item_id: uuid, changes: programData.extend({ area_id: uuid }).partial().strict() }), branch("delete", { item_id: uuid }, true), branch("reorder", { event_id: uuid, item_ids: z.array(uuid).min(1).max(1_000) }, true)])),
   "cai.event.14.contact_list_add_update_delete": contract(union([branch("list", { event_id: uuid }), branch("add", { event_id: uuid, contact: contactData.extend({ area_id: uuid }).strict() }), branch("update", { contact_id: uuid, changes: contactData.extend({ area_id: uuid }).partial().strict() }), branch("delete", { contact_id: uuid }, true)])),
   "cai.event.15.resource_list_add_set_remove_link_show_link_update_link_delete_usage_u": contract(union([

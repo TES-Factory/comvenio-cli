@@ -249,8 +249,8 @@ Fehler bei Dateien, Assets, Speisekarte und Design-Thema:
    Bildart (v1.5 § 3.4, nur DEV): `"image_kind":"zeichnung"` oder `"foto"` in `changes` von `update` (ohne Wert gilt `foto`); ob ein Bild rund oder frei gestellt erscheint, regelt das Event-CSS. `image_kind` gehört zu den Bildfeldern: fehlt das Bild öffentlich, fehlt auch die Bildart. Die Kategorie `fun` („Spiel und Spaß“, etwa Schiffsschaukel oder Schießstand) ergänzt `stage`, `bar`, `food`, `info` und `service`; die Festseite zeigt zu jeder Kategorie einen festen Text. Als gespeichert gilt `image_kind` erst nach dem Zurücklesen des Bereichs.
 2. Bereich ändern: `operation=update` mit `area_id` und `changes`. Bereich löschen (kritisch): `operation=delete` mit `area_id`, danach `comvenio action confirm …`.
 3. Mitglieder zuweisen: `comvenio action call cai.event.10.assignment_list_add_remove_clear --input '{"operation":"add","area_id":"<area-id>","event_id":"<event-id>","member_id":"<member-id>"}'`; entfernen (kritisch) mit `operation=remove` und `member_id`, leeren (kritisch) mit `operation=clear`.
-4. Bereichsleitung anlegen: `comvenio action call cai.event.11.lead_list_add_update_delete --input '{"operation":"add","area_id":"<area-id>","lead":{"member_id":"<member-id>","role":"Bereichsleitung"}}'`.
-5. Notiz hinterlegen: `comvenio action call cai.event.12.area_note_list_add_update_delete --input '{"operation":"add","area_id":"<area-id>","note":{"content":"Stromanschluss geprüft","is_public":false}}'`. Notizen auflisten braucht `limit` und `offset`: `--input '{"operation":"list","area_id":"<area-id>","limit":20,"offset":0}'`.
+4. Bereichsleitung anlegen: `comvenio action call cai.event.11.lead_list_add_update_delete --input '{"operation":"add","area_id":"<area-id>","lead":{"member_id":"<member-id>","title":"Bereichsleitung","is_default":true}}'`. `title` ist die Bezeichnung der Leitung, `is_default` markiert die hauptverantwortliche Leitung; Verein und Bereich ergänzt die Action selbst. `role` ist der frühere Name von `title` und wird weiter angenommen, aber nicht zusammen mit `title`. Ändern mit `operation=update`, `lead_id` und `changes` (`title`, `is_default`); das Mitglied einer Leitung lässt sich nicht ändern, dafür die Leitung löschen (kritisch) und neu anlegen.
+5. Notiz hinterlegen: `comvenio action call cai.event.12.area_note_list_add_update_delete --input '{"operation":"add","area_id":"<area-id>","note":{"content":"Stromanschluss geprüft"}}'`. Bereichsnotizen sind immer intern; `is_public` gibt es nicht. Ändern mit `operation=update`, `note_id` und `changes` mit dem ganzen neuen `content`. Notizen auflisten braucht `limit` und `offset`: `--input '{"operation":"list","area_id":"<area-id>","limit":20,"offset":0}'`.
 
 ### Programm und Kontakte pflegen
 
@@ -437,7 +437,7 @@ Mehrere Bereiche in einem Aufruf (`cai.event.09…`, `operation=bulk`, kritisch)
 Bereichsleitung (`lead`-Feld):
 
 ```json
-{"member_id": "<member-id>", "role": "Bereichsleitung"}
+{"member_id": "<member-id>", "title": "Bereichsleitung", "is_default": true}
 ```
 
 Programmpunkt (`item`-Feld von `cai.event.13…`, `operation=add`):
@@ -466,11 +466,12 @@ Kontakt (`contact`-Feld):
 
 ```json
 {
+  "area_id": "<area-id>",
   "name": "Max Mustermann",
   "role": "Technik",
-  "phone_number": "+49...",
+  "phone": "+49...",
   "email": "max@example.org",
-  "is_public": false
+  "visibility": "members"
 }
 ```
 

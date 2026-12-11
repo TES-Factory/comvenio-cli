@@ -221,8 +221,8 @@ Errors with files, assets, menu card and design theme:
    Image kind (v1.5 § 3.4, DEV only): `"image_kind":"zeichnung"` or `"foto"` in the `changes` of `update` (without a value `foto` applies); whether an image appears round or free-standing is up to the event CSS. `image_kind` belongs to the image fields: when the image is missing publicly, the kind is missing too. The category `fun` ("Spiel und Spaß", e.g. swing boat or shooting gallery) joins `stage`, `bar`, `food`, `info` and `service`; the festival page shows a fixed text per category. `image_kind` counts as saved only after the area is read back.
 2. Change an area: `operation=update` with `area_id` and `changes`. Delete an area (critical): `operation=delete` with `area_id`, then `comvenio action confirm …`.
 3. Assign members: `comvenio action call cai.event.10.assignment_list_add_remove_clear --input '{"operation":"add","area_id":"<area-id>","event_id":"<event-id>","member_id":"<member-id>"}'`; remove (critical) with `operation=remove` and `member_id`, clear (critical) with `operation=clear`.
-4. Create an area lead: `comvenio action call cai.event.11.lead_list_add_update_delete --input '{"operation":"add","area_id":"<area-id>","lead":{"member_id":"<member-id>","role":"Bereichsleitung"}}'`.
-5. Add a note: `comvenio action call cai.event.12.area_note_list_add_update_delete --input '{"operation":"add","area_id":"<area-id>","note":{"content":"Stromanschluss geprüft","is_public":false}}'`. Listing notes needs `limit` and `offset`: `--input '{"operation":"list","area_id":"<area-id>","limit":20,"offset":0}'`.
+4. Create an area lead: `comvenio action call cai.event.11.lead_list_add_update_delete --input '{"operation":"add","area_id":"<area-id>","lead":{"member_id":"<member-id>","title":"Bereichsleitung","is_default":true}}'`. `title` is the label of the lead, `is_default` marks the lead mainly in charge; the action adds the club and the area itself. `role` is the former name of `title` and is still accepted, but not together with `title`. Change with `operation=update`, `lead_id` and `changes` (`title`, `is_default`); the member of a lead cannot be changed, delete the lead (critical) and create it again instead.
+5. Add a note: `comvenio action call cai.event.12.area_note_list_add_update_delete --input '{"operation":"add","area_id":"<area-id>","note":{"content":"Stromanschluss geprüft"}}'`. Area notes are always internal; there is no `is_public`. Change with `operation=update`, `note_id` and `changes` with the whole new `content`. Listing notes needs `limit` and `offset`: `--input '{"operation":"list","area_id":"<area-id>","limit":20,"offset":0}'`.
 
 ### Maintain program and contacts
 
@@ -409,7 +409,7 @@ Several areas in one call (`cai.event.09…`, `operation=bulk`, critical):
 Area lead (`lead` field):
 
 ```json
-{"member_id": "<member-id>", "role": "Bereichsleitung"}
+{"member_id": "<member-id>", "title": "Bereichsleitung", "is_default": true}
 ```
 
 Program item (`item` field of `cai.event.13…`, `operation=add`):
@@ -438,11 +438,12 @@ Contact (`contact` field):
 
 ```json
 {
+  "area_id": "<area-id>",
   "name": "Max Mustermann",
   "role": "Technik",
-  "phone_number": "+49...",
+  "phone": "+49...",
   "email": "max@example.org",
-  "is_public": false
+  "visibility": "members"
 }
 ```
 
