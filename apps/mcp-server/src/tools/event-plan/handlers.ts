@@ -1755,7 +1755,10 @@ simple(model3d, "public_map", "GET", (i) => `/public/map-plans/${encodeURICompon
           length_m: numberOrNull(row.length_m), width_m: numberOrNull(row.width_m),
           assignment_type: typeof row.assignment_type === "string" ? row.assignment_type : "none",
           label: typeof row.label === "string" ? row.label : null,
+          // The released name (catering v1 § 12, mode "named"): the service sends it only here.
+          assignment_label: typeof row.assignment_label === "string" ? row.assignment_label : null,
           assigned_club_id: idOrNull(row.assigned_club_id), logo_file_id: idOrNull(row.logo_file_id),
+          logo_credit: typeof row.logo_credit === "string" ? row.logo_credit : null,
           is_reserved: row.is_reserved === true,
         };
       }),
