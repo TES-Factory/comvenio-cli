@@ -273,6 +273,9 @@ Ortstext eines Programmpunkts ohne eigenen Bereich (v1.5 § 2.1, nur DEV): `"pla
 | `ausserhalb_oeffnungszeit` | Der Programmpunkt liegt außerhalb der Öffnungszeiten seines Bereichs. |
 | `doppelt_eingeteilt` | Diese Person ist zur selben Zeit schon in einer anderen Schicht eingeteilt. |
 | `pruefung_unvollstaendig` | Ob die Schicht im Zeitraum des Fests liegt, ließ sich gerade nicht prüfen. |
+| `aufbau_nach_beginn` | Der Aufbau liegt nicht vor dem Beginn des Fests. |
+| `abbau_vor_ende` | Der Abbau liegt nicht nach dem Ende des Fests. |
+| `zu_weit_vom_fest` | Die Zeit liegt mehr als 14 Tage vom Fest entfernt. |
 | `unbekannt` | Unbekannter Hinweis des Dienstes. |
 
 Eine leere Liste heißt: geprüft, nichts gefunden. Fehlt das Feld, wurde nicht geprüft (ohne Planungsrecht oder vor diesem Stand von Comvenio). `unbekannt` steht für einen Hinweis, den diese CLI noch nicht kennt; die CLI aktualisieren. Die CLI rechnet keine Warnung selbst nach. Abhilfe: Zeiten oder Bereich mit `update` bzw. `hours_set` ändern oder die Warnung bewusst stehen lassen. Die Warnungen an Schichten stehen unter [Aufgaben](aufgaben.md).

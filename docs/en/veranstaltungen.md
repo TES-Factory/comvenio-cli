@@ -245,6 +245,9 @@ Place text of a programme item without an area of its own (v1.5 § 2.1, DEV only
 | `ausserhalb_oeffnungszeit` | Der Programmpunkt liegt außerhalb der Öffnungszeiten seines Bereichs. | The item lies outside the opening hours of its area. |
 | `doppelt_eingeteilt` | Diese Person ist zur selben Zeit schon in einer anderen Schicht eingeteilt. | This person is already assigned to another shift at the same time. |
 | `pruefung_unvollstaendig` | Ob die Schicht im Zeitraum des Fests liegt, ließ sich gerade nicht prüfen. | Whether the shift lies within the festival could not be checked just now. |
+| `aufbau_nach_beginn` | Der Aufbau liegt nicht vor dem Beginn des Fests. | Setup does not lie before the start of the festival. |
+| `abbau_vor_ende` | Der Abbau liegt nicht nach dem Ende des Fests. | Teardown does not lie after the end of the festival. |
+| `zu_weit_vom_fest` | Die Zeit liegt mehr als 14 Tage vom Fest entfernt. | More than 14 days away from the festival (setup or teardown). |
 | `unbekannt` | Unbekannter Hinweis des Dienstes. | A warning this CLI does not know. |
 
 An empty list means: checked, nothing found. A missing field means: not checked (no planning right, or a state of Comvenio before this one). `unbekannt` stands for a warning this CLI does not know yet; update the CLI. The CLI computes no warning itself. Remedy: change the times or the area with `update` or `hours_set`, or leave the warning on purpose. The warnings at shifts are described under [Tasks](aufgaben.md).

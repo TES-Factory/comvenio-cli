@@ -64,6 +64,9 @@ const FIXED = {
   ausserhalb_oeffnungszeit: "Der Programmpunkt liegt außerhalb der Öffnungszeiten seines Bereichs.",
   doppelt_eingeteilt: "Diese Person ist zur selben Zeit schon in einer anderen Schicht eingeteilt.",
   pruefung_unvollstaendig: "Ob die Schicht im Zeitraum des Fests liegt, ließ sich gerade nicht prüfen.",
+  aufbau_nach_beginn: "Der Aufbau liegt nicht vor dem Beginn des Fests.",
+  abbau_vor_ende: "Der Abbau liegt nicht nach dem Ende des Fests.",
+  zu_weit_vom_fest: "Die Zeit liegt mehr als 14 Tage vom Fest entfernt.",
 } as const;
 const UNKNOWN = { code: "unbekannt", text: "Unbekannter Hinweis des Dienstes." };
 // The service's own text never reaches the output, even a changed one.
@@ -101,8 +104,21 @@ async function k10(action: K10Args[0], operation: string, raw: Record<string, un
 }
 
 describe("the CLI's own warning texts (§ 2.1, § 8.1)", () => {
-  test("the five codes carry exactly the fixed texts of the contract", () => {
+  test("the eight codes carry exactly the fixed texts of the contract (v1 and v1.2)", () => {
     expect(PLANNING_WARNING_TEXTS).toEqual(FIXED);
+  });
+
+  test("setup and teardown codes (v1.2 § 1) keep their code and fixed text, never become unbekannt", () => {
+    const shown = planningWarnings([
+      { code: "aufbau_nach_beginn", text: serviceText },
+      { code: "abbau_vor_ende", text: serviceText, member_id: member },
+      { code: "zu_weit_vom_fest", text: serviceText },
+    ]);
+    expect(shown).toEqual([
+      { code: "aufbau_nach_beginn", text: FIXED.aufbau_nach_beginn },
+      { code: "abbau_vor_ende", text: FIXED.abbau_vor_ende },
+      { code: "zu_weit_vom_fest", text: FIXED.zu_weit_vom_fest },
+    ]);
   });
 
   test("the service's text is replaced by the CLI's own", () => {
