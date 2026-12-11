@@ -37,6 +37,7 @@ export const PERSONA_ERRORS = {
   PERSONA_GRANT_UNREACHABLE: ["UPSTREAM_UNAVAILABLE", "Die Anmeldung mit dem Grant der Persona hat keine eindeutige Antwort bekommen."],
   PERSONA_ACT_AS_CONFLICT: ["USAGE_ERROR", "COMVENIO_AS_PERSONA schließt COMVENIO_CLIENT_ID, COMVENIO_CLIENT_SECRET, login, logout und die Admin-Schritte der Persona-Befehle aus; es wurde nichts gesendet."],
   PERSONA_ACT_AS_EMPTY: ["USAGE_ERROR", "COMVENIO_AS_PERSONA ist gesetzt, aber leer; erwartet wird die Kennung einer Persona. Es wurde nichts gesendet."],
+  PERSONA_ACT_AS_NOT_FOUNDER: ["PERMISSION_DENIED", "Die Persona aus COMVENIO_AS_PERSONA ist keine Gründungs-Persona mit admin.write; Personas legt sie nur in ihrem selbst gegründeten Testverein an. Es wurde keine Aktion gesendet."],
   PERSONA_ACT_AS_MISMATCH: ["USAGE_ERROR", "--persona weicht von COMVENIO_AS_PERSONA ab; es wurde nichts gelesen und nichts gesendet."],
   PERSONA_CLUB_MISMATCH: ["PERMISSION_DENIED", "Das Token der Persona gehört nicht zu ihrem Verein im Schlüsselbund; es wurde nichts übernommen."],
   PERSONA_LOGIN_TARGET_NOT_DEV: ["CONFIG_INVALID", "Die Web-App wollte das Kennwort nicht an die Anmeldung der Entwicklungsumgebung schicken; der Versand wurde gesperrt."],

@@ -306,7 +306,7 @@ describe("MCP gateway: machine tokens", () => {
 
   test("an answer without the machine marker passes through unchanged", () => {
     const plain = { active: false };
-    expect(splitMachineIntrospection(plain)).toEqual({ result: plain, machine_client_id: null });
+    expect(splitMachineIntrospection(plain)).toEqual({ result: plain, machine_client_id: null, founder_club_id: null });
   });
 });
 

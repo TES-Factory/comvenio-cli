@@ -525,11 +525,35 @@ Anmeldung des Profils auf der Produktivumgebung oder einem anderen
 `COMVENIO_EXPECT_CONNECTOR` `PERSONA_TARGET_NOT_DEV`, neben `COMVENIO_CLIENT_ID`
 oder `COMVENIO_CLIENT_SECRET` `PERSONA_ACT_AS_CONFLICT`; ist die Variable gesetzt,
 aber leer, `PERSONA_ACT_AS_EMPTY` (kein Rückfall auf die Anmeldung des Admins).
-`login`, `logout` und die Admin-Schritte (`create`, `found-club`, `delete`,
-`forget`) verweigern bei gesetztem `COMVENIO_AS_PERSONA` mit
-`PERSONA_ACT_AS_CONFLICT`, bevor sie die gespeicherte Anmeldung berühren.
-`password`, `web-login` und `delete` verweigern ein abweichendes `--persona` mit
-`PERSONA_ACT_AS_MISMATCH`, bevor sie den Schlüsselbund lesen.
+`login`, `logout`, `found-club` und `forget` verweigern bei gesetztem
+`COMVENIO_AS_PERSONA` mit `PERSONA_ACT_AS_CONFLICT`, bevor sie die gespeicherte
+Anmeldung berühren. `password` und `web-login` verweigern ein abweichendes
+`--persona` mit `PERSONA_ACT_AS_MISMATCH`, bevor sie den Schlüsselbund lesen.
+`create` und `delete` laufen bei gesetzter Variable als Gründungs-Persona (unten).
+
+**Gründungs-Persona im eigenen Testverein.** Eine Persona, die ihren Verein mit
+`persona found-club` gegründet hat, ist dort Gründerin: Ihr Grant trägt zusätzlich
+`admin.write` und `role.write` (`whoami` zeigt sie), und der Testverein ist sofort
+aktiv. Mit `COMVENIO_AS_PERSONA=<gründer>` legt sie weitere Personas als Mitglieder
+ihres Vereins an, löscht sie wieder und vergibt Rollen. Das gilt nur auf der
+Entwicklungsumgebung und nur in dem Verein, den sie selbst gegründet hat; der
+Server prüft beides bei jedem Aufruf. Angelegte Personas sind gewöhnliche
+Mitglieder ohne Gründerrechte; ihr Kennwort setzt jede selbst.
+
+```bash
+COMVENIO_AS_PERSONA=<gründer> comvenio persona create --first-name Kassier --json
+comvenio persona password --persona <neue_user_id> --json
+COMVENIO_AS_PERSONA=<gründer> comvenio action call cai.role.09.assign --input '{"member_id":"<member-id>","role_id":"<role-id>","scope":"club"}' --json
+COMVENIO_AS_PERSONA=<gründer> comvenio persona delete --persona <neue_user_id> --yes --json
+```
+
+- Fehlt dem Token der Persona `admin.write` (keine Gründungs-Persona oder vor
+  dieser Änderung gegründet), bricht `create`/`delete` mit
+  `PERSONA_ACT_AS_NOT_FOUNDER` ab; gesendet wurde nur die Anmeldung, keine Action.
+- `delete` für die Gründungs-Persona selbst oder mit `--founded-club` verweigert
+  mit `PERSONA_ACT_AS_CONFLICT`. `found-club` bleibt Menschen vorbehalten.
+- In einem anderen Verein antwortet der Server mit `PERMISSION_DENIED`
+  (`PERSONA_FOUNDER_ONLY`).
 
 Personas gibt es nur in freigegebenen Vereinen. Auf der Produktivumgebung
 fehlen die Actions ganz.

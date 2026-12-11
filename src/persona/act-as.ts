@@ -7,9 +7,10 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 
 import { readStoredState, STATE_FILE, type ComvenioCliState, type StoredComvenioCliState } from "../auth.ts";
+import { CliConnectorClient } from "../mcp/client.ts";
 import { fetchMachineAccessToken, type MachineAccessToken } from "../oauth/client.ts";
 import { PersonaError } from "./errors.ts";
-import { grantRefused, tokenClaims, tokenSubject } from "./flows.ts";
+import { grantRefused, tokenClaims, tokenSubject, type AdminConnection } from "./flows.ts";
 import { PersonaKeyStore } from "./keystore.ts";
 import { PERSONA_TARGETS, personaRuntime } from "./targets.ts";
 
@@ -76,7 +77,8 @@ export async function loadPersonaState(userId: string, deps: ActAsDeps = default
       token = await fetchMachineAccessToken(
         runtime,
         { clientId: record.client_id, clientSecret: record.client_secret },
-        { rejectRedirects: true },
+        // Fixed DEV targets only: a founder grant may carry admin.write/role.write (own-club v1.1 § 5.2).
+        { rejectRedirects: true, allowFounderScopes: true },
       );
     } catch (error) {
       throw new PersonaError(grantRefused(error) ? "PERSONA_GRANT_REJECTED" : "PERSONA_GRANT_UNREACHABLE");
@@ -107,4 +109,19 @@ export async function loadPersonaState(userId: string, deps: ActAsDeps = default
 function tokenClub(token: string): string | undefined {
   const club = tokenClaims(token)?.club_id;
   return typeof club === "string" && club ? club : undefined;
+}
+
+/**
+ * The founding persona's own sign-in for `persona create|delete` under COMVENIO_AS_PERSONA
+ * (contract dev-personas-own-club v1.1 § 5.3): the persona's grant on the fixed DEV targets, never
+ * the admin's. Without admin.write the persona is no founder; then only the token request to the
+ * DEV issuer has left, no action. The server checks the founder grant and the club again.
+ */
+export async function founderConnection(userId: string, deps: ActAsDeps = defaultActAsDeps()): Promise<AdminConnection> {
+  const state = await loadPersonaState(userId, deps);
+  if (!state.oauth.scopes.includes("admin.write")) throw new PersonaError("PERSONA_ACT_AS_NOT_FOUNDER");
+  return {
+    client: new CliConnectorClient({ endpoint: PERSONA_TARGETS.connector, access_token: state.connectorToken, reject_redirects: true }),
+    clubId: state.clubId!,
+  };
 }
