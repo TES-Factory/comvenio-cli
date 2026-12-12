@@ -268,6 +268,10 @@ export abstract class K8ToolSet {
         if (definition.action_id === "cai.event.36.feed_list_post_moderation_approve_reject" && (error.detail === "feed_post_unknown" || error.detail === "feed_report_unknown")) {
           throw createConnectorError({ code: "NOT_FOUND", message: error.message, request_id: context.request_id, retryable: false, detail: error.detail });
         }
+        // festival-areas v1 § 7.4: the run is unknown at this festival (the connector's preview or the service's 404).
+        if (definition.action_id === "cai.event.44.area_merge" && error.detail === "area_merge_lauf_unbekannt") {
+          throw createConnectorError({ code: "NOT_FOUND", message: "Diesen Lauf gibt es für dieses Fest nicht.", request_id: context.request_id, retryable: false, detail: error.detail });
+        }
         throw connectorError(context, "NOT_FOUND", "Die angeforderte Event-/Plan-Ressource wurde nicht gefunden.");
       }
       throw error;

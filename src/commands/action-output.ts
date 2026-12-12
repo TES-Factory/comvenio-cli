@@ -111,7 +111,7 @@ export function formatActionDescription(actionId: string, tool: ConnectorTool): 
  * A different key on confirm is CONFIRMATION_MISMATCH (K16).
  */
 export function formatCallText(result: Json, idempotencyKey: string | undefined, lang: PublicErrorLang = "de"): string {
-  const lines = [JSON.stringify(result, null, 2), ...copyNotices(result, lang)];
+  const lines = [areaMergeText(result, lang) ?? JSON.stringify(result, null, 2), ...copyNotices(result, lang)];
   const confirmation = object(result.confirmation);
   const key = typeof confirmation?.idempotency_key === "string" ? confirmation.idempotency_key : idempotencyKey;
   if (
@@ -129,6 +129,49 @@ export function formatCallText(result: Json, idempotencyKey: string | undefined,
   } else if (key) {
     lines.push("", `Idempotenzschlüssel: ${key} (bei einer Wiederholung unverändert mit --idempotency-key angeben)`);
   }
+  return lines.join("\n");
+}
+
+/** Text output of `action confirm`: the answer as JSON, a merge report as its summary. */
+export function formatConfirmText(result: Json, lang: PublicErrorLang = "de"): string {
+  return areaMergeText(result, lang) ?? JSON.stringify(result, null, 2);
+}
+
+/**
+ * A report of cai.event.44.area_merge (dry_run, run; festival-areas v1 § 7.4) as its summary: state, run id
+ * and plan_hash, pairs per kind, promoted areas, blocks per reason, rows per table and action, services.
+ * The full row list stays in --json. null for any other answer (also a confirmation preview).
+ */
+function areaMergeText(result: Json, lang: PublicErrorLang): string | null {
+  if (result.action_id !== undefined && result.action_id !== "cai.event.44.area_merge") return null;
+  const report = object(result.result);
+  const summary = object(report?.zusammenfassung);
+  if (!report || !summary || typeof report.merge_run_id !== "string") return null;
+  const en = lang === "en";
+  const rows = (value: unknown): Json[] => (Array.isArray(value) ? value.map(object).filter((row): row is Json => row !== null) : []);
+  const yesNo = (value: unknown) => (value === true ? (en ? "yes" : "ja") : value === false ? (en ? "no" : "nein") : "–");
+  const none = en ? "none" : "keine";
+  const pairs = rows(summary.paare).map((row) => `${String(row.art)} ${String(row.anzahl)}`).join(", ") || none;
+  const lines = [
+    `Status: ${String(report.status)}`,
+    `merge_run_id: ${report.merge_run_id}`,
+    `plan_hash: ${typeof report.plan_hash === "string" ? report.plan_hash : "–"}`,
+    ...(typeof report.freigebbar === "boolean" ? [`${en ? "Releasable" : "Freigebbar"}: ${yesNo(report.freigebbar)}`] : []),
+    ...(typeof report.wiederholt === "boolean" ? [`${en ? "Repeated" : "Wiederholt"}: ${yesNo(report.wiederholt)}`] : []),
+    `${en ? "Rights equal" : "Rechte gleich"}: ${yesNo(report.rights_equal)}`,
+    `${en ? "Pairs" : "Paare"}: ${pairs}`,
+    `${en ? "Promoted areas" : "Hochstufungen"}: ${String(summary.hochstufungen ?? 0)}`,
+  ];
+  const block = (title: string, entries: string[]) => {
+    lines.push(`${title}:${entries.length === 0 ? ` ${none}` : ""}`);
+    for (const entry of entries) lines.push(`  ${entry}`);
+  };
+  block(en ? "Blocks" : "Sperren", rows(summary.sperren).map((row) => `${String(row.reason)}: ${String(row.anzahl)}`));
+  block(en ? "Rows" : "Zeilen", rows(summary.zeilen).map((row) => `${String(row.table)} ${String(row.action)}: ${String(row.anzahl)}`));
+  block(en ? "Services" : "Dienste", rows(summary.dienste).map((row) => `${String(row.name)}: ${String(row.status)}`));
+  lines.push(en
+    ? "All rows, blocks with their details and the day matrix: the same call with --json."
+    : "Alle Zeilen, Sperren mit Angaben und die Tagesmatrix: derselbe Aufruf mit --json.");
   return lines.join("\n");
 }
 

@@ -109,6 +109,9 @@ const FESTIVAL_REQUEST_TAKE_OVER_POLICY = policy(["manage_events", "manage_spons
 const FESTIVAL_ROLE_TYPES = "/events/{event_id}/festival-role-types";
 const FESTIVAL_ROLE_TEMPLATES = "/clubs/{club_id}/festival-role-templates";
 
+/** The merge of the day areas of a festival (festival-areas v1 § 7.4; event-service). */
+const AREA_MERGE = "/events/{event_id}/areas/merge";
+
 /** The versions of the guest-club contracts the event-service fulfils (event-festival-guest-clubs v6 § 6.7). */
 const GUEST_CAPABILITIES_PREFLIGHT = route("GET", "event", "/events/{event_id}/guest-capabilities", "preflight");
 const GUEST_CLUB_READ = route("GET", "event", "/events/{event_id}/guest-clubs", "preflight");
@@ -273,6 +276,19 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
     op({ name: "reject", risk: "reversible_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "message", "/event-feed/{event_id}/moderation", "preflight"), route("POST", "message", "/event-feed/posts/{post_id}/reject")] }),
     op({ name: "leinwand", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "message", "/event-feed/{event_id}/moderation", "preflight"), route("GET", "event", "/events/areas/by-event/{event_id}", "preflight"), route("POST", "message", "/event-feed/posts/{post_id}/leinwand")] }),
     op({ name: "report_decide", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "message", "/event-feed/{event_id}/moderation", "preflight"), route("POST", "message", "/event-feed/reports/{report_id}/entscheidung")] }),
+  ] }),
+  // The merge of the day areas of a festival (contract festival-areas v1 § 7.4, § 8). The service checks
+  // manage_events as a club role at the festival root; the festival is read first and must belong to the
+  // selected club. status and compare only read (compare is a POST without a write); dry_run stores a
+  // report and changes no data, so it needs no confirmation; run and rollback change the areas of the
+  // whole festival and are confirmed, their preview reads the runs (merge_run_id, plan_hash, blocks).
+  // Released on DEV only: DEVELOPMENT_RELEASED_ACTION_IDS in development-only.ts.
+  "cai.event.44.area_merge": action({ action_id: "cai.event.44.area_merge", domain: "event", source_action: "area-merge status|dry-run|run|rollback|compare", operations: [
+    op({ name: "status", permissions: policy(["manage_events"]), routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", AREA_MERGE)] }),
+    op({ name: "dry_run", risk: "reversible_write", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("POST", "event", `${AREA_MERGE}/dry-run`)] }),
+    op({ name: "run", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", AREA_MERGE, "preflight"), route("POST", "event", `${AREA_MERGE}/run`)] }),
+    op({ name: "rollback", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", AREA_MERGE, "preflight"), route("POST", "event", `${AREA_MERGE}/rollback`)] }),
+    op({ name: "compare", permissions: policy(["manage_events"]), routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("POST", "event", `${AREA_MERGE}/compare`, "read")] }),
   ] }),
   // The emergency brake "Mitmachen pausieren" of a festival (guest-feed v2.1 § 2): get reads the value of
   // the festival (a festival day follows it), set pulls it at once and lets it go only after a confirmation

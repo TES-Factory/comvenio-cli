@@ -1,6 +1,7 @@
 import type { ComvenioApiClient } from "@comvenio/comvenio-client";
 import { createConnectorError, isConnectorError, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
 
+import { AREA_MERGE, areaMergePreview } from "./area-merge.ts";
 import { feedReviewPreview } from "./feed-moderation.ts";
 import { festivalRootId, namesAssembly, namesMealService, requireGuestCapability, type GuestCapabilityKey } from "./guest-capabilities.ts";
 import { GUEST_SURROUNDINGS_RIGHTS_SENTENCE } from "./schemas.ts";
@@ -603,7 +604,7 @@ export async function buildEventPreview(
   if (definition.action_id === FESTIVAL_REQUESTS) return festivalRequestPreview(operation, input, context, client);
   const mealReport = definition.action_id === "cai.event.32.meal_get_set_orders_summary_export_order" && operation.operation === "order";
   const report = mealReport ? await mealReportPreview(input, context, client) : null;
-  const current = report ? { subject: report.subject, current_state: null } : await eventSubject(input, context, client, FESTIVAL_PLANNER.has(definition.action_id) ? "festival" : OWN_CLUB_EVENT.has(definition.action_id) || definition.action_id === LIVE_PAUSE ? "event" : false);
+  const current = report ? { subject: report.subject, current_state: null } : await eventSubject(input, context, client, FESTIVAL_PLANNER.has(definition.action_id) || definition.action_id === AREA_MERGE ? "festival" : OWN_CLUB_EVENT.has(definition.action_id) || definition.action_id === LIVE_PAUSE ? "event" : false);
   const effects: JsonValue[] = [
     { type: "risk", risk_class: operation.risk_class },
     { type: "external_effect", external_effect: operation.external_effect },
@@ -640,6 +641,12 @@ export async function buildEventPreview(
   let affectedKnown: false | undefined;
   let impactSummary: string | undefined;
   let bound: JsonObject | undefined;
+  if (definition.action_id === AREA_MERGE && (operation.operation === "run" || operation.operation === "rollback")) {
+    // festival-areas v1 § 7.1: the confirmation belongs to exactly this run (and for run its plan_hash).
+    const merge = await areaMergePreview(operation.operation, input, client, context);
+    effects.push(...merge.effects);
+    safeSummary = merge.safe_summary;
+  }
   if (definition.action_id === LIVE_PAUSE) {
     // A festival day follows its festival: the service refuses the brake there, so it is said before the confirmation.
     const own = record(await client.request<JsonValue>({ method: "GET", service: "event", path: `/events/${encodeURIComponent(String(input.event_id))}`, context }));
