@@ -260,7 +260,7 @@ export function registerActionCommands(cli: CAC): void {
         output(
           idempotencyKey ? { ...result, idempotency_key: idempotencyKey } : result,
           options.json,
-          () => formatCallText(result, idempotencyKey),
+          () => formatCallText(result, idempotencyKey, lang),
         );
         return;
       }

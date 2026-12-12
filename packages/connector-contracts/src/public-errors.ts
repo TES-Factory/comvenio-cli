@@ -5,6 +5,7 @@
 import katalog from "../../../docs/fehler/katalog.json" with { type: "json" };
 
 import { AREA_COLOR_ALLOWED } from "./area-color-palette.ts";
+import { eventCopyLimits } from "./event-copy.ts";
 import type { ConnectorErrorCode } from "./index.ts";
 
 export type PublicErrorLang = "de" | "en";
@@ -73,6 +74,12 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
   code: PublicErrorCode;
   de: string;
   en: string;
+  /**
+   * Where the sentence goes: after the message (default), instead of the cause, or after the cause.
+   * A sentence with a placeholder ({event_id}, {laenge}) that cannot be filled uses `fallback`.
+   */
+  place?: "message" | "cause" | "cause_append";
+  fallback?: { de: string; en: string };
 }>> = Object.freeze({
   // The write coordinator could not keep the result of a write that ran (review 1edc32a6,
   // finding 2): the reservation of the key stays until it expires, 24 hours after it was taken.
@@ -138,7 +145,10 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
   scaffold_formen_verloren: { code: "CONFLICT", de: "Es wurde nichts geschrieben. Die erneute Prüfung hätte ein gespeichertes Video, die Leiste unten oder die Zielscheibe entfernt; die Seite bleibt, wie sie ist. Bitte die Gestaltung mit set und formen_stand 7 neu senden.", en: "Nothing was written. Checking again would have removed a stored video, the bottom bar or the target disc; the page stays as it is. Send the design again with set and formen_stand 7." },
   // v5.4 § 4 "Stufe aus, Form eingereicht" (event-service) and v5.4 § 5 Nr. 2 b, v5.4.1 § 3 (club-service).
   "scaffold_invalid: stufe": { code: "VALIDATION_FAILED", de: "Es wurde nichts geschrieben. Video, Leiste unten und Zielscheibe sind auf Comvenio noch nicht freigegeben; ohne diese Formen senden.", en: "Nothing was written. Video, bottom bar and target disc are not released on Comvenio yet; send without these forms." },
-  "scaffold_invalid: slot_platz": { code: "VALIDATION_FAILED", de: "Der Platzhalter von event.powered muss ein <span> oder <div> sein, kein Link, Knopf oder Formularfeld.", en: "The placeholder of event.powered must be a <span> or <div>, not a link, button or form field." },
+  // v5.6 § 1.1 and event-copy v1 § 1.4: the placeholder of event.powered and of a copy slot carries text.
+  "scaffold_invalid: slot_platz": { code: "VALIDATION_FAILED", de: "Der Platzhalter von event.powered und von event.copy muss Text tragen können, etwa ein <span>, <div> oder <p>; kein Link, Knopf, Bild, Medium oder Formularfeld.", en: "The placeholder of event.powered and of event.copy must be able to carry text, for example a <span>, <div> or <p>; not a link, button, image, media or form field." },
+  // event-copy v1 § 1.4: a copy slot names a key outside the directory of copy keys.
+  "scaffold_invalid: copy_key": { code: "VALIDATION_FAILED", de: "Ein Slot event.copy nennt in key keinen Textschlüssel des Verzeichnisses. Die anzeigbaren Schlüssel nennt cai.event.23.copy_set_reset mit operation keys.", en: "A slot event.copy names no copy key of the directory in key. cai.event.23.copy_set_reset with operation keys lists the keys that can be shown." },
   "scaffold_invalid: nav_leiste": { code: "VALIDATION_FAILED", de: "Die Leiste unten ist ungültig: data-nav-leiste=\"unten\" nur am Kopf, data-nav-leiste-breite (320 bis 1100) nur daneben, data-nav-scheibe ohne Wert an genau einem Eintrag des Nav-Slots; alles erst ab Stufe 4.", en: "The bottom bar is invalid: data-nav-leiste=\"unten\" only at the header, data-nav-leiste-breite (320 to 1100) only next to it, data-nav-scheibe without a value at exactly one entry of the nav slot; all only from stage 4 on." },
   // v4 § 7: the part of the skeleton over its slot limit (413 once the service counts per part).
   "scaffold_too_large: slots_haupt": { code: "VALIDATION_FAILED", de: "Im Hauptgerüst stehen mehr als 60 Slots. Inhalte in Ansichten (data-cv-ansicht) oder Dialoge (data-cv-dialog) verlegen oder Slots zusammenfassen.", en: "The main skeleton has more than 60 slots. Move content into views (data-cv-ansicht) or dialogs (data-cv-dialog), or merge slots." },
@@ -266,18 +276,57 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
   festival_not_in_club: { code: "VALIDATION_FAILED", de: "Es wurde nichts geschrieben. Das Fest gehört nicht zum gewählten Verein.", en: "Nothing was written. The festival does not belong to the selected club." },
   // Festival catering (event-festival-catering v1/v2; codex CLI catering 2026-12-07, findings 4 and 8).
   festival_weak_version: { code: "VALIDATION_FAILED", de: "Es wurde nichts geschrieben. Bitte die Fassung ohne W/ mitsenden, so wie sie gelesen wurde.", en: "Nothing was written. Send the version without W/, as it was read." },
+  // event-copy v1 § 5.2: the texts of the event page. Control keys (§ 1.3) are the planner's page
+  // layout; the CLI does not offer them, the cause says so (instead of the catalog cause when all
+  // refused keys are control keys, after it when only some are).
+  copy_key_steuerung: { code: "COPY_KEY_NOT_SHOWN", place: "cause", de: "Seitenaufbau nur im Planer: Reihenfolge und Ausblenden der Abschnitte (_section_…) stellt der Planer der Veranstaltung ein, nicht diese Action.", en: "Page layout only in the planner: the order and hiding of the sections (_section_…) is set in the event planner, not with this action." },
+  copy_key_steuerung_teils: { code: "COPY_KEY_NOT_SHOWN", place: "cause_append", de: "Seitenaufbau nur im Planer: Reihenfolge und Ausblenden der Abschnitte (_section_…) stellt der Planer der Veranstaltung ein, nicht diese Action.", en: "Page layout only in the planner: the order and hiding of the sections (_section_…) is set in the event planner, not with this action." },
+  copy_event_not_carrier: {
+    code: "VALIDATION_FAILED",
+    de: "Es wurde nichts geändert. Texte gehören an die Festwurzel {event_id}; dort setzen.",
+    en: "Nothing was changed. Texts belong to the festival root {event_id}; set them there.",
+    fallback: { de: "Es wurde nichts geändert. Texte gehören an die Festwurzel; dort setzen.", en: "Nothing was changed. Texts belong to the festival root; set them there." },
+  },
+  "copy_value_invalid: leer": { code: "VALIDATION_FAILED", de: "Es wurde nichts geändert. Dieser Text lässt sich nicht ausblenden; mit operation reset kehrt die Vorgabe zurück.", en: "Nothing was changed. This text cannot be hidden; operation reset brings back the default." },
+  "copy_value_invalid: zu_lang": {
+    code: "VALIDATION_FAILED",
+    de: "Es wurde nichts geändert. Der Text ist länger als erlaubt (höchstens {laenge} Zeichen).",
+    en: "Nothing was changed. The text is longer than allowed (at most {laenge} characters).",
+    fallback: { de: "Es wurde nichts geändert. Der Text ist länger als erlaubt.", en: "Nothing was changed. The text is longer than allowed." },
+  },
+  "copy_value_invalid: kein_text": { code: "VALIDATION_FAILED", de: "Es wurde nichts geändert. Der Wert muss Text sein.", en: "Nothing was changed. The value must be text." },
   festival_switch_on_needs_versions: { code: "VALIDATION_FAILED", de: "Es wurde nichts geschrieben. Eine Freigabe geht nur mit den gezeigten Fassungen: bitte aus mine version, privacy_notice.text_version (als privacy_notice_version) und bei der Freigabe consent_text_version mitsenden.", en: "Nothing was written. Switching on needs the versions shown: send from mine version, privacy_notice.text_version (as privacy_notice_version) and, for the consent, consent_text_version." },
 });
 
-/** The fixed sentence of a connector reason, or null when the reason has none for this code. */
+/**
+ * The fixed sentence of a connector reason, or null when the reason has none for this code. Its
+ * placeholders are filled from `values` (event-copy v1: {event_id}, {laenge}); without them the
+ * reason's fallback sentence is used.
+ */
 export function publicReasonSentence(
   code: PublicErrorCode,
   reason: string | null | undefined,
   lang: PublicErrorLang,
+  values: Record<string, string> = {},
 ): string | null {
   if (!reason || !Object.hasOwn(PUBLIC_REASON_SENTENCES, reason)) return null;
   const entry = PUBLIC_REASON_SENTENCES[reason]!;
-  return entry.code === code ? entry[lang] : null;
+  if (entry.code !== code) return null;
+  if (!/\{[a-z_]+\}/u.test(entry[lang])) return entry[lang];
+  return fill(entry[lang], values) ?? entry.fallback?.[lang] ?? entry[lang].replace(/\s*\{[a-z_]+\}/gu, "");
+}
+
+/** Where a reason's sentence goes (event-copy v1 § 5.2: the planner's cause of control keys). */
+function reasonPlace(code: PublicErrorCode, reason: string | null | undefined): "message" | "cause" | "cause_append" {
+  if (!reason || !Object.hasOwn(PUBLIC_REASON_SENTENCES, reason)) return "message";
+  const entry = PUBLIC_REASON_SENTENCES[reason]!;
+  return entry.code === code ? entry.place ?? "message" : "message";
+}
+
+/** The names of a copy refusal that may be shown (event-copy v1 § 2.1 Nr. 5): `?` or a key-like name, at most 10. */
+export function publicCopyKeys(keys: unknown): string[] {
+  if (!Array.isArray(keys)) return [];
+  return keys.filter((key): key is string => typeof key === "string" && (key === "?" || /^[A-Za-z0-9_.-]{1,100}$/u.test(key))).slice(0, 10);
 }
 
 /** The field names of a FIELD_NOT_SAVED answer that may be shown: names only, at most 32. */
@@ -329,6 +378,10 @@ export function renderPublicError(input: {
   retry_after_seconds?: number | null;
   /** FIELD_NOT_SAVED: the sent fields the read-back did not show; only field names are named. */
   fields?: readonly string[] | null;
+  /** event-copy v1 § 5.2: the keys of COPY_KEY_NOT_SHOWN (named in the message) or of copy_value_invalid. */
+  keys?: readonly string[] | null;
+  /** event-copy v1 § 5.2: the festival root of copy_event_not_carrier (a UUID). */
+  event_id?: string | null;
 }): PublicError {
   const entry = PUBLIC_ERROR_CATALOG[input.code] ?? PUBLIC_ERROR_CATALOG.UNKNOWN_ERROR!;
   const required = [...new Set(input.required_scopes ?? [])].sort();
@@ -340,15 +393,26 @@ export function renderPublicError(input: {
   const text = entry[input.lang];
   const cause = fill(text.cause, values);
   const nextCommand = entry.next_command === null ? null : fill(entry.next_command, values);
-  const sentence = publicReasonSentence(input.code, input.reason, input.lang);
+  const keys = publicCopyKeys(input.keys);
+  const limits = eventCopyLimits(keys);
+  const sentence = publicReasonSentence(input.code, input.reason, input.lang, {
+    ...(typeof input.event_id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(input.event_id) ? { event_id: input.event_id } : {}),
+    ...(limits.length > 0 ? { laenge: limits.join(input.lang === "en" ? " or " : " bzw. ") } : {}),
+  });
+  const place = reasonPlace(input.code, input.reason);
   const wait = input.code === "RATE_LIMITED" ? waitSentence(input.retry_after_seconds, input.lang) : null;
-  const shownCause = cause ?? text.cause.replace(/\s*\{[a-z_]+\}/gu, "");
+  const catalogCause = cause ?? text.cause.replace(/\s*\{[a-z_]+\}/gu, "");
+  const shownCause = sentence && place === "cause" ? sentence : sentence && place === "cause_append" ? `${catalogCause} ${sentence}` : catalogCause;
   // "Feld nicht übernommen: public_stand_date." (homepage-datenanker v1.5.3, decision 2026-12-11).
   const fields = input.code === "FIELD_NOT_SAVED" ? publicFieldNames(input.fields) : [];
-  const message = fields.length > 0 ? `${text.message.replace(/\.$/u, "")}: ${fields.join(", ")}.` : text.message;
+  // "Text wird nicht angezeigt: foo.bar. Es wurde nichts geändert." (event-copy v1 § 5.2).
+  const named = input.code === "COPY_KEY_NOT_SHOWN" && keys.length > 0
+    ? text.message.replace(/^([^.]*)\./u, `$1: ${keys.join(", ")}.`)
+    : null;
+  const message = named ?? (fields.length > 0 ? `${text.message.replace(/\.$/u, "")}: ${fields.join(", ")}.` : text.message);
   return {
     code: input.code,
-    message: sentence ? `${message} ${sentence}` : message,
+    message: sentence && place === "message" ? `${message} ${sentence}` : message,
     cause: wait ? `${shownCause} ${wait}` : shownCause,
     next_command: nextCommand
       ?? (input.code === "SCOPE_REQUIRED" ? "comvenio login" : entry.next_command),
