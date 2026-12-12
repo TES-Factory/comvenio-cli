@@ -17,7 +17,7 @@ Die Einträge folgen
   Textausgabe zeigt beim Trockenlauf und Lauf die Zusammenfassung (Paare je Art, Hochstufungen, Sperren je Grund,
   Zeilen je Tabelle und Aktion, Dienste mit Status) mit `merge_run_id` und `plan_hash`; die volle Zeilenliste gibt es
   mit `--json`. Die Antworten sind getypt (nur Kennungen, Codes, Zahlen; Dienste mit Kurznamen). Neue öffentliche
-  Fehlerpunkte `area_merge_<code>` für die zwölf Codes des Dienstes, `area_merge_lauf_abgebrochen` mit Schritt,
+  Fehlerpunkte `area_merge_<code>` für die dreizehn Codes des Dienstes (auch `kein_mehrtagesfest`), `area_merge_lauf_abgebrochen` mit Schritt,
   Dienst, Ursache und Zurückgespieltem.
 
 - Notbremse und Moderation der Momente per CLI (Vertrag guest-feed v2.1, angenommen für DEV; nur DEV):

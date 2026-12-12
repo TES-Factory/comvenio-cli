@@ -12,7 +12,7 @@ export const AREA_MERGE = "cai.event.44.area_merge";
 
 /** The codes of the event-service's merge routes (festival-areas v1 § 7.4; detail.code of 404/409/422/423). */
 export const AREA_MERGE_SERVICE_CODES: readonly string[] = [
-  "fest_schon_umgestellt", "fest_wird_umgestellt", "keine_festwurzel", "fest_ohne_tage", "lauf_unbekannt",
+  "fest_schon_umgestellt", "fest_wird_umgestellt", "keine_festwurzel", "kein_mehrtagesfest", "fest_ohne_tage", "lauf_unbekannt",
   "plan_hash_abweichend", "stand_abweichend", "gesperrt", "lauf_abgebrochen", "lauf_nicht_freigebbar",
   "lauf_nicht_zurueckspielbar", "lauf_nicht_vergleichbar",
 ];

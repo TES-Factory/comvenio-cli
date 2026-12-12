@@ -278,6 +278,7 @@ describe("dry_run", () => {
       [423, "CONFLICT", "fest_wird_umgestellt"],
       [422, "VALIDATION_FAILED", "fest_ohne_tage"],
       [422, "VALIDATION_FAILED", "keine_festwurzel"],
+      [422, "VALIDATION_FAILED", "kein_mehrtagesfest"],
     ];
     for (const [status, code, detail] of cases) {
       const f = fake();
@@ -442,7 +443,7 @@ describe("rollback and compare", () => {
 
 describe("public reasons of every service code", () => {
   const codes: Array<[string, "CONFLICT" | "NOT_FOUND" | "VALIDATION_FAILED"]> = [
-    ["fest_schon_umgestellt", "CONFLICT"], ["fest_wird_umgestellt", "CONFLICT"], ["keine_festwurzel", "VALIDATION_FAILED"],
+    ["fest_schon_umgestellt", "CONFLICT"], ["fest_wird_umgestellt", "CONFLICT"], ["keine_festwurzel", "VALIDATION_FAILED"], ["kein_mehrtagesfest", "VALIDATION_FAILED"],
     ["fest_ohne_tage", "VALIDATION_FAILED"], ["lauf_unbekannt", "NOT_FOUND"], ["plan_hash_abweichend", "CONFLICT"],
     ["stand_abweichend", "CONFLICT"], ["gesperrt", "CONFLICT"], ["lauf_abgebrochen", "CONFLICT"], ["lauf_nicht_freigebbar", "CONFLICT"],
     ["lauf_nicht_zurueckspielbar", "CONFLICT"], ["lauf_nicht_vergleichbar", "CONFLICT"],
