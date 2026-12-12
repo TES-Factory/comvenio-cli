@@ -187,6 +187,11 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
       // replaces all windows of the area (an empty list removes them); the page shows them publicly.
       op({ name: "hours_show", routes: [...AREA_CLUB_PREFLIGHT, route("GET", "event", "/events/areas/{area_id}/hours")] }),
       op({ name: "hours_set", risk: "reversible_write", effect: "comvenio_public", routes: [...AREA_CLUB_PREFLIGHT, route("PUT", "event", "/events/areas/{area_id}/hours")] }),
+      // festival-areas v1 § 2.3, § 2.4, § 8: the day rows of an area of a merged festival (DEV only until the PROD release,
+      // as the services) and the windows of one festival day. Each write is bound to the version of the day row.
+      op({ name: "days_show", routes: [...AREA_CLUB_PREFLIGHT, route("GET", "event", "/events/areas/{area_id}/days")] }),
+      op({ name: "day_set", risk: "reversible_write", effect: "comvenio_public", routes: [...AREA_CLUB_PREFLIGHT, route("PUT", "event", "/events/areas/{area_id}/days/{day_event_id}")] }),
+      op({ name: "hours_day_set", risk: "reversible_write", effect: "comvenio_public", routes: [...AREA_CLUB_PREFLIGHT, route("PUT", "event", "/events/areas/{area_id}/hours/days/{day_event_id}")] }),
     ],
   }),
   "cai.event.10.assignment_list_add_remove_clear": action({ action_id: "cai.event.10.assignment_list_add_remove_clear", domain: "event", source_action: "assignment list|add|remove|clear", operations: [
@@ -380,7 +385,12 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
     // lageplan-3d v2 § 4.4, menu-sold-out-staff v1 § 3.1, § 5: "heute aus" per item of an event
     // card over the switch route; public on the festival page, so confirmed. The card must belong to
     // the named event of the selected club (handlers.ts eventMenuOfEvent).
-    op({ name: "sold_out", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "supply", "/menu/events/{event_id}/menus", "preflight"), route("PUT", "supply", "/menu/events/menus/{event_menu_id}/sold-out/{menu_item_id}")] })] }),
+    op({ name: "sold_out", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "supply", "/menu/events/{event_id}/menus", "preflight"), route("PUT", "supply", "/menu/events/menus/{event_menu_id}/sold-out/{menu_item_id}")] }),
+    // festival-areas v1 § 4.2, § 4.3, § 8: the card rule of an area on one festival day (event_id = the day), public on the
+    // festival page, so confirmed; the planner route reads the effective cards of a day (or of the festival).
+    op({ name: "day_rule", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("PUT", "supply", "/menu/events/{event_id}/areas/{event_area_id}/menu-rule")] }),
+    op({ name: "day_rule_reset", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("DELETE", "supply", "/menu/events/{event_id}/areas/{event_area_id}/menu-rule")] }),
+    op({ name: "day_rule_show", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "supply", "/menu/events/{event_id}/areas/{event_area_id}/effective-menus")] })] }),
   // Contracts event-festival-guest-clubs v1 § 7/§ 10.13, event-festival-public-sections v1 and
   // event-festival-checklist v1 § 5 (accepted by Tom 2026-12-06). Invitations send a mail to
   // external clubs, so invite and resend need a confirmation; cancel is final.
