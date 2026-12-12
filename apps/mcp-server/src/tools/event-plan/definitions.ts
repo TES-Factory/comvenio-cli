@@ -105,6 +105,10 @@ const FESTIVAL_REQUESTS = "/clubs/{club_id}/event-anfragen";
 const FESTIVAL_REQUEST_POLICY = policy(["manage_events"]);
 const FESTIVAL_REQUEST_TAKE_OVER_POLICY = policy(["manage_events", "manage_sponsors"]);
 
+/** Festival role types of a festival and the club's templates (festival-roles v1 § 3.1, § 3.3; event-service). */
+const FESTIVAL_ROLE_TYPES = "/events/{event_id}/festival-role-types";
+const FESTIVAL_ROLE_TEMPLATES = "/clubs/{club_id}/festival-role-templates";
+
 const planPreflight = [route("GET", "event", "/events/map-plans/{plan_id}/map", "preflight"), route("GET", "event", "/events/{event_id}", "preflight")];
 
 export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefinition>> = Object.freeze({
@@ -298,7 +302,21 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
   // is confirmed. Released on DEV only: DEVELOPMENT_RELEASED_ACTION_IDS in development-only.ts.
   "cai.event.40.festival_roles": action({ action_id: "cai.event.40.festival_roles", domain: "event", source_action: "festival-roles get|set", operations: [
     op({ name: "get", permissions: policy(["manage_events"]), routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", "/events/{event_id}/festival-roles")] }),
-    op({ name: "set", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("PUT", "event", "/events/{event_id}/festival-roles")] }),
+    // festival-roles v1 § 6: a set that names role_type_id reads the types first; the preview reads the
+    // stored roles to name a new person on a known row (§ 2.2).
+    op({ name: "set", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", FESTIVAL_ROLE_TYPES, "preflight"), route("GET", "event", "/events/{event_id}/festival-roles", "preflight"), route("PUT", "event", "/events/{event_id}/festival-roles")] }),
+  ] }),
+  // Festival role types and club templates (contract festival-roles v1 § 3.1-3.3, § 10.2-10.5). The types
+  // of a festival show publicly (labels, plural, short label, head line), so set is confirmed; templates are
+  // proposals of the club without effect on any festival, confirmed as a replacement of the whole list.
+  // templates_* work on the club of the sign-in only (§ 10.4). Renaming a type with consented persons needs
+  // no further question (question 2, Tom 2026-12-11). Released on DEV only (development-only.ts).
+  "cai.event.42.festival_role_types": action({ action_id: "cai.event.42.festival_role_types", domain: "event", source_action: "festival-role-types get|set|suggestions|templates-get|templates-set", operations: [
+    op({ name: "get", permissions: policy(["manage_events"]), routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", FESTIVAL_ROLE_TYPES)] }),
+    op({ name: "set", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", FESTIVAL_ROLE_TYPES, "preflight"), route("PUT", "event", FESTIVAL_ROLE_TYPES)] }),
+    op({ name: "suggestions", permissions: policy(["manage_events"]), routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", `${FESTIVAL_ROLE_TYPES}/suggestions`)] }),
+    op({ name: "templates_get", permissions: policy(["manage_events"]), routes: [route("GET", "event", FESTIVAL_ROLE_TEMPLATES)] }),
+    op({ name: "templates_set", risk: "critical_write", routes: [route("GET", "event", FESTIVAL_ROLE_TEMPLATES, "preflight"), route("PUT", "event", FESTIVAL_ROLE_TEMPLATES)] }),
   ] }),
   "cai.event.28.menu_list_assign_unassign": action({ action_id: "cai.event.28.menu_list_assign_unassign", domain: "event", source_action: "menu list|assign|unassign", operations: [read("list", "/menu/events/{event_id}/menus", "supply"), hostWrite("assign", "POST", "/menu/events/menus", "reversible_write", "supply"), write("unassign", "DELETE", "/menu/events/menus/{event_menu_id}", "critical_write", "supply"),
     // lageplan-3d v2 § 4.4: "heute aus" per event card; public on the festival page, so confirmed.

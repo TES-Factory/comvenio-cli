@@ -93,7 +93,18 @@ describe("§ 5.1-5.3: the operations of cai.event.23", () => {
     expect(all.requests).toHaveLength(0);
     expect(all.value.fassung).toBe("event-copy/v1");
     expect(all.value.eintraege).toHaveLength(344);
-    expect(all.value.eintraege[0]).toEqual(EVENT_COPY_ENTRIES[0]);
+    const { standard_leser: _leser, ...erster } = EVENT_COPY_ENTRIES[0]!;
+    expect(all.value.eintraege[0]).toMatchObject({ ...erster, bedingung: expect.any(String), ohne_text: expect.any(String) });
+    // customer language (AGENTS.md): no file references of the web app, no standard_leser
+    const text = JSON.stringify(all.value);
+    expect(text).not.toContain(".tsx");
+    expect(text).not.toContain("standard_leser");
+    expect(text).not.toMatch(/`:\d/);
+    expect(text).not.toContain("homepage-datenanker");
+    expect(text).not.toContain("is_sponsored");
+    expect(all.value.eintraege.find((entry: any) => entry.schluessel === "hero.location").bedingung).toContain("nur ohne Ort am Event");
+    expect(all.value.eintraege.find((entry: any) => entry.schluessel === "hero.day_label").bedingung)
+      .toBe("Copy-Slot im Gerüst; die Standardseite zeigt ihn nicht");
     const kopf = await run(COPY, { operation: "keys", ort: "standardseite" });
     expect(kopf.value.eintraege.length).toBeGreaterThan(0);
     for (const entry of kopf.value.eintraege) expect(entry.standard_orte.some((ort: string) => ort.startsWith("standardseite"))).toBe(true);
