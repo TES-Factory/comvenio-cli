@@ -33,6 +33,16 @@ const SHIFT_DETAIL_CODES: readonly string[] = [
 const SHIFT_DETAIL_SET: ReadonlySet<string> = new Set(SHIFT_DETAIL_CODES);
 
 const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
+  // event-wochenvorschau v1 § 10: fixed codes the cai.club.11/12 handler reads back from the
+  // event-service and ai-service texts (switch, move, key reused, events unreadable, input), and
+  // its own plan_id refusal. They come after the club check of the sign-in and name only the
+  // state of the caller's own club, nothing of another club or person.
+  "weekly_preview_switch_in_progress",
+  "weekly_preview_moved",
+  "idempotency_conflict",
+  "weekly_preview_source_unavailable",
+  "weekly_preview_invalid",
+  "weekly_preview_plan_id_required",
   "automation_changed",
   "automation_paused",
   "automation_limit_reached",
@@ -810,7 +820,8 @@ Object.assign(V2_SENTENCES as Record<string, (x: V2Extras) => string | null>, {
 
 // einteilung_nur_planer (shift-confirmation v1 § 3.1): assignments to shifts in a bulk creation
 // need manage_tasks for the shift; it names the caller's missing right, nothing of another club.
-const REVIEWED_REFUSALS: ReadonlySet<string> = new Set(["invitation_required", "result_entry_not_allowed", "einteilung_nur_planer"]);
+// weekly_preview_rights (event-wochenvorschau v1 § 10): the caller lacks event rights in the department.
+const REVIEWED_REFUSALS: ReadonlySet<string> = new Set(["invitation_required", "result_entry_not_allowed", "einteilung_nur_planer", "weekly_preview_rights"]);
 // One 404 names its reason, and only for its own action: the club of the sign-in has no tax
 // profile at all (steuerprofil v1 § 1). The club comes from the sign-in, so the reason tells
 // nothing about another club.
@@ -829,6 +840,11 @@ const REVIEWED_NOT_FOUND: ReadonlyMap<string, string> = new Map([
   ["nicht_gefunden", "cai.task.12.assignment_list_show_update_delete"],
   // festival-areas v1 § 7.4: the run is unknown at the selected club's festival (after the club check).
   ["area_merge_lauf_unbekannt", "cai.event.44.area_merge"],
+]);
+// event-wochenvorschau v1 § 10: the mode route answers 404 to a caller who is not a member of the
+// club of the sign-in; the same answer for create and list, it names nothing of another club.
+const REVIEWED_NOT_FOUND_MANY: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["weekly_preview_not_found", new Set(["cai.club.11.weekly_preview_create", "cai.club.12.weekly_preview_list"])],
 ]);
 
 // Fixed sentences of the meeting service, passed only when the reason is exactly one of them:
@@ -1300,7 +1316,8 @@ export function publicToolError(
     && (REVIEWED_REFUSALS.has(connectorError.detail.split(" (")[0]!) || MEETING_SENTENCES.has(connectorError.detail)
       || (actionId?.startsWith("cai.event.29.") === true && FESTIVAL_REFUSALS.has(connectorError.detail)));
   const reviewedNotFound = connectorError?.code === "NOT_FOUND" && connectorError.detail !== undefined
-    && actionId !== undefined && REVIEWED_NOT_FOUND.get(connectorError.detail) === actionId;
+    && actionId !== undefined && (REVIEWED_NOT_FOUND.get(connectorError.detail) === actionId
+      || REVIEWED_NOT_FOUND_MANY.get(connectorError.detail)?.has(actionId) === true);
   const fontDetail = connectorError?.code === "CONFLICT" || connectorError?.code === "VALIDATION_FAILED"
     ? fontRefusalDetail(actionId, connectorError.detail)
     : null;
