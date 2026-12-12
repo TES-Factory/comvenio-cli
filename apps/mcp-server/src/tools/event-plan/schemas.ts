@@ -398,7 +398,13 @@ const paradeGroup = z.object({
   // public-sections v3 § 1.1: the flag and up to four festival roles of the group; missing keeps the stored value.
   flag: z.boolean().optional().describe("Die Gruppe trägt eine Fahne."),
   role_ids: z.array(uuid).max(4).optional().describe("Genannte Personen als Festrollen dieses Fests (cai.event.40), nur mit Einwilligung für den Festzug öffentlich. Keine Personennamen im Gruppennamen."),
+  // public-sections v4 § 1: never public; missing keeps the stored value, null clears it.
+  assembly_at: dateTime.nullable().optional().describe("Treffzeit der Gruppe (mit Zeitzone), nicht öffentlich: nur der eigene Gastverein sieht sie. null leert, Weglassen behält."),
+  assembly_plan_id: uuid.nullable().optional().describe("Plan des Festzugs (parade_route.map_plan_id), nur zusammen mit assembly_place_id."),
+  assembly_place_id: z.string().min(1).max(32).nullable().optional().describe("Ort der Art assembly in der öffentlichen oder der Gast-Umgebung dieses Plans."),
 }).strict()
+  .refine((value) => (value.assembly_plan_id === undefined) === (value.assembly_place_id === undefined)
+    && (value.assembly_plan_id === null) === (value.assembly_place_id === null), "assembly_plan_id und assembly_place_id nur zusammen senden (beide gesetzt oder beide null).")
   .refine((value) => value.kind !== "guest_club" || Boolean(value.guest_club_id), "Eine Gastvereins-Gruppe braucht guest_club_id.")
   .refine((value) => value.kind === "guest_club" || (Boolean(value.name) && !value.guest_club_id), "Eigene Gruppen brauchen einen Namen und keine guest_club_id.");
 const festivalKind = z.enum(["founding_anniversary", "flag_consecration", "festival", "village_fair", "other"]);
@@ -445,6 +451,101 @@ const guestMealOrderOut = z.object({
 });
 const mealReportOut = z.object({ meal_id: uuid, no_meal: z.boolean(), reported_at: z.string().max(64) });
 const mealNoteOut = z.object({ kinds: z.array(mealNoteKind).max(3), text: optText(200) });
+// ── guest-clubs v6 § 6.7, § 7, § 8.3; public-sections v4 § 2.4; lageplan-3d v5 § 1.4 ───────────────────
+const contractVersion = z.string().regex(/^v[0-9]{1,3}(?:\.[0-9]{1,3})?$/u).nullable();
+const guestCapabilitiesOut = z.object({
+  guest_clubs: contractVersion, public_sections: contractVersion, catering: contractVersion, lageplan: contractVersion,
+  view_codes_enabled: z.boolean(),
+}).strict();
+const viewCodesSummaryOut = z.object({ active: z.number().int().min(0), revoked: z.number().int().min(0) }).strict();
+const linkRequestOut = z.object({
+  id: uuid, guest_club_id: uuid, club_id: uuid, club_name: optText(255), state: z.string().max(20),
+  created_at: time, expires_at: time, approved_at: time,
+}).strict();
+const GUEST_CONTACT_KEYS = ["contact_label", "contact_phone", "contact_email", "contact_onsite_text"] as const;
+/** § 7: a missing key keeps the value, "" clears it; contact fields need contact_kind; no phone number in the label. */
+const guestSettingsIn = z.object({
+  contact_kind: z.enum(["function", "person_consented"]).optional().describe("function: Funktionskontakt des Vereins; person_consented: die genannte Person hat eingewilligt, auch in die Anzeige für Gastvereine."),
+  contact_label: z.string().trim().max(80).optional().describe("Bezeichnung, z. B. „Festbüro“; ohne Telefonnummer."),
+  contact_phone: z.string().trim().max(50).optional(),
+  contact_email: z.string().trim().max(200).optional(),
+  contact_onsite_text: z.string().trim().max(160).optional(),
+  other_days_text: z.string().trim().max(300).optional().describe("Hinweis zu den anderen Festtagen für Gastvereine."),
+}).strict()
+  .refine((value) => Object.keys(value).length > 0, "Mindestens eine Einstellung angeben.")
+  .refine((value) => !GUEST_CONTACT_KEYS.some((key) => filled(value[key])) || value.contact_kind !== undefined,
+    { message: "Mit Kontaktangaben bitte contact_kind angeben (function oder person_consented).", path: ["contact_kind"] })
+  .refine((value) => !/[0-9]{4}/u.test(value.contact_label ?? ""), { message: "Bezeichnung ohne Telefonnummer oder Ziffernfolge.", path: ["contact_label"] });
+const guestSettingsOut = z.object({
+  contact_kind: optText(40), contact_label: optText(80), contact_phone: optText(50), contact_email: optText(200),
+  contact_onsite_text: optText(160), other_days_text: optText(300), contact_confirmed_at: time, version: z.string().max(200).nullable(),
+}).strict();
+const audience = z.enum(["all_guest_clubs", "flag_delegations", "guest_clubs"]);
+const PROGRAM_HINT = "Nicht öffentlich; keine Namen von Personen.";
+const guestProgramNoteIn = z.object({
+  id: uuid.optional(),
+  program_item_id: uuid,
+  audience,
+  guest_club_ids: z.array(uuid).max(50).optional(),
+  note: z.string().trim().min(1).max(200).describe(`Hinweis an einem öffentlichen Programmpunkt. ${PROGRAM_HINT}`),
+}).strict();
+const guestProgramItemIn = z.object({
+  id: uuid.optional(),
+  day_event_id: uuid,
+  start_time: dateTime,
+  end_time: dateTime.optional(),
+  time_label: z.string().trim().max(40).optional(),
+  title: z.string().trim().min(1).max(120).describe(`Eigener Programmpunkt für Gastvereine. ${PROGRAM_HINT}`),
+  place_text: z.string().trim().max(80).optional(),
+  area_id: uuid.optional(),
+  audience,
+  guest_club_ids: z.array(uuid).max(50).optional(),
+  note: z.string().trim().max(200).optional(),
+  sort_order: z.number().int().min(0).max(10_000).optional(),
+}).strict();
+const entryWarningOut = z.object({ code: z.string().max(80), text: z.string().max(300) }).strict();
+const guestProgramOut = z.object({
+  version: z.string().max(200).nullable(),
+  notes: z.array(z.object({
+    id: uuid, program_item_id: uuid, audience: z.string().max(40), guest_club_ids: z.array(uuid).max(50), note: z.string().max(200),
+    warnings: z.array(entryWarningOut).max(10),
+  }).strict()).max(200),
+  items: z.array(z.object({
+    id: uuid, day_event_id: uuid, start_time: z.string().max(64), end_time: time, time_label: optText(40), title: z.string().max(120),
+    place_text: optText(80), area_id: uuid.nullable().optional(), audience: z.string().max(40), guest_club_ids: z.array(uuid).max(50),
+    note: optText(200), sort_order: z.number().int(), warnings: z.array(entryWarningOut).max(10),
+  }).strict()).max(100),
+}).strict();
+const guestPlaceId = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,31}$/u);
+const meters = z.number().finite();
+const guestPoint = z.tuple([meters, meters]);
+const guestPlaceIn = z.object({
+  id: guestPlaceId,
+  kind: z.enum(["bus_stop", "bus_parking", "parking", "assembly", "entrance", "footpath", "info"]),
+  name: z.string().trim().min(1).max(60).describe("Name des Orts; keine Vereins- oder Personennamen."),
+  text: z.string().trim().max(160).nullable().optional(),
+  position: guestPoint.describe("[Ost, Nord] in Metern wie in der Umgebung des Plans."),
+}).strict();
+const guestWayIn = z.object({
+  id: guestPlaceId,
+  name: z.string().trim().min(1).max(60).describe("z. B. „Fußweg vom Bus zum Festplatz“; keine Vereins- oder Personennamen."),
+  kind: z.enum(["foot", "car"]),
+  points: z.array(guestPoint).min(2).max(500),
+}).strict();
+/** lageplan-3d v5 § 1.4: the sentence the planner confirms with rights_confirmed. */
+export const GUEST_SURROUNDINGS_RIGHTS_SENTENCE = "Die Rechte an Karte und Angaben liegen vor. Die Nutzung der genannten Flächen und Wege durch Gastvereine ist mit den Berechtigten abgestimmt.";
+const guestSurroundingsIn = {
+  rights_confirmed: z.literal(true).describe(GUEST_SURROUNDINGS_RIGHTS_SENTENCE),
+  places: z.array(guestPlaceIn).max(10),
+  ways: z.array(guestWayIn).max(4),
+} as const;
+const guestSurroundingsOut = z.object({
+  version: z.string().max(200).nullable(),
+  rights_confirmed: z.boolean(),
+  places: z.array(z.object({ id: z.string().max(32), kind: z.string().max(40), name: z.string().max(60), text: optText(160), position: z.array(z.number()).max(2) }).strict()).max(10),
+  ways: z.array(z.object({ id: z.string().max(32), name: z.string().max(60), kind: z.string().max(20), points: z.array(z.array(z.number()).max(2)).max(500) }).strict()).max(4),
+  warnings: z.array(z.object({ code: z.string().max(80), way_id: optText(32), place_id: optText(32) }).strict()).max(50),
+}).strict();
 const guestClubOut = z.object({
   id: uuid,
   event_id: uuid,
@@ -534,7 +635,20 @@ const guestClubOut = z.object({
   // while the service checks no versions (v1).
   write_basis: z.enum(["given_version", "current_state", "unprotected"]).optional(),
   write_hint: z.string().max(300).optional(),
+  // guest-clubs v6 § 2.2 Nr. 4, § 3, § 4, § 8.4, § 10.3 (planner only): way, code state and read deadline,
+  // never a code or a hash. Words stay strings: an unknown later value must not break a read (GQ-A10).
+  delivery: optText(20),
+  delivery_state: optText(40),
+  code_state: optText(20),
+  code_pending: z.boolean().optional(),
+  code_generation: z.number().int().min(0).nullable().optional(),
+  read_until: time,
+  opened: z.boolean().optional(),
+  code_warnings: z.array(z.string().max(40)).max(10).nullable().optional(),
+  pre_link_response_message: optText(2_000),
 });
+/** The keys of a guest club row the CLI gives out (guest-clubs v6 GQ-A4: an unknown key never passes). */
+export const GUEST_CLUB_READ_KEYS: readonly string[] = Object.freeze(Object.keys(guestClubOut.shape));
 // The preview block of EventConfirmationPolicy (preview.ts, preview-confirmation.ts). K8ToolSet
 // checks every result against the output schema, the preview too; without this variant every
 // confirmed festival operation failed at the preview with UPSTREAM_UNAVAILABLE (simulation
@@ -615,7 +729,12 @@ const confirmationPreviewOut = z.object({
   }),
 });
 const withdrawOut = z.object({ withdrawn: z.literal(true), public_consent: z.literal(false).nullable(), table_public: z.literal(false).nullable() });
-const guestClubOutput = z.union([confirmationPreviewOut, z.array(guestClubOut).max(500), guestClubOut, z.object({ deleted: z.literal(true), id: uuid }), withdrawOut]);
+const guestClubOutput = z.union([
+  confirmationPreviewOut, z.array(guestClubOut).max(500), guestClubOut, z.object({ deleted: z.literal(true), id: uuid }), withdrawOut,
+  // guest-clubs v6 § 6.7, § 2.3, § 7, § 8.3; public-sections v4 § 2.4; lageplan-3d v5 § 1 (never a code).
+  guestCapabilitiesOut, viewCodesSummaryOut, z.object({ link_requests: z.array(linkRequestOut).max(500) }), linkRequestOut,
+  guestSettingsOut, guestProgramOut, guestSurroundingsOut, z.null(),
+]);
 const paradeGroupOut = z.object({
   id: uuid,
   event_id: uuid.optional(),
@@ -628,6 +747,11 @@ const paradeGroupOut = z.object({
   internal_note: optText(1_000),
   flag: z.boolean().optional(),
   role_ids: z.array(uuid).max(4).optional(),
+  // public-sections v4 § 1.4, § 1.6: the assembly fields and the planner's warning assembly_place_missing.
+  assembly_at: time,
+  assembly_plan_id: uuid.nullable().optional(),
+  assembly_place_id: optText(32),
+  warnings: z.array(z.object({ code: z.string().max(80) }).catchall(z.string().max(300))).max(10).optional(),
 });
 const paradeOutput = z.union([
   confirmationPreviewOut,
@@ -940,6 +1064,10 @@ const mealOptionIn = z.object({
   ...operatorFields,
   ...readFields(MEAL_OPTION_READ_FIELDS),
 }).strict().refine(caterNamed, CATERER_NAME);
+/** catering v4.2 § 1.2: only pick-up and procedure, no prices (the service refuses a currency sign or "EUR"). */
+export const GUEST_NOTE_HINT = "Hinweis für alle zugesagten Gastvereine: nur Abholung und Ablauf. Keine Preise, keine Zahlungsaufforderung, keine Namen von Personen.";
+const guestNote = z.string().max(200, "Höchstens 200 Zeichen.")
+  .refine((value) => !/\bEUR\b/iu.test(value) && !/\p{Sc}/u.test(value), "Preise bitte an der Auswahl angeben.");
 const mealIn = z.object({
   id: uuid.optional(),
   day_event_id: uuid,
@@ -949,6 +1077,10 @@ const mealIn = z.object({
   sort_order: z.number().int().min(0).max(10_000).nullable().optional(),
   options: z.array(mealOptionIn).min(1).max(12),
   ...operatorFields,
+  // catering v4.2 § 1 (never public): missing at a known id keeps, null clears.
+  service_area_id: uuid.nullable().optional().describe("Ausgabe: Bereich desselben Festtags. Sehen nur zugesagte Gastvereine."),
+  service_until: dateTime.nullable().optional().describe("Ausgabeende (mit Zeitzone), nach served_at und am Festtag."),
+  guest_note: guestNote.nullable().optional().describe(GUEST_NOTE_HINT),
   ...readFields(MEAL_READ_FIELDS),
 }).strict().refine((value) => !value.served_at || !value.order_deadline || Date.parse(value.order_deadline) <= Date.parse(value.served_at), "Die Bestellfrist muss vor der Ausgabe liegen.")
   .refine(caterNamed, CATERER_NAME);
@@ -1062,6 +1194,10 @@ const mealOptionOut = z.object({
 const mealOut = z.object({
   id: uuid, day_event_id: uuid, day_title: optText(500), name: z.string().max(200), served_at: time, order_deadline: time,
   sort_order: z.number().int(), options: z.array(mealOptionOut).max(12),
+  // catering v4.2 § 1.4: what the planner set for the guest clubs.
+  service_area_id: uuid.nullable().optional(),
+  service_until: time,
+  guest_note: optText(200),
   operator: operatorOut.nullable().optional(),
   operator_name: optText(200),
   // Options without checked allergen data (not released or outdated, § 13.3).
@@ -1984,7 +2120,22 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
   "cai.event.25.external_sync_workflows": contract(union([branch("list", {}), branch("add", { sync: syncData }), branch("show", { sync_id: uuid }), branch("update", { sync_id: uuid, changes: changesOf(syncData) }), branch("delete", { sync_id: uuid }, true), branch("matches", { sync_id: uuid }), branch("run", {}, true), branch("stats", {}), branch("provider_run", { provider_id: z.string().min(1).max(160) }, true)])),
   "cai.event.26.instance_previous_next_compare_clone_next": contract(union([branch("previous", { event_id: uuid }), branch("next", { event_id: uuid }), branch("compare", { event_id: uuid }), branch("clone_next", { event_id: uuid, start_time: dateTime.optional() })])),
   "cai.event.27.child_list_create_invitation_summary": contract(union([branch("list", { event_id: uuid }), branch("create", { event_id: uuid, child: childEventCreate }), branch("invitation_summary", { event_id: uuid })])),
-  "cai.event.29.guest_club_list_invite_resend_update_cancel_respond": contract(union([branch("list", { event_id: uuid }), branch("invite", { event_id: uuid, guest_club: guestClubInvite }, true), branch("resend", { event_id: uuid, guest_club_id: uuid }, true), branch("update", { event_id: uuid, guest_club_id: uuid, version: rowVersion.optional(), changes: guestClubChanges }), branch("cancel", { event_id: uuid, guest_club_id: uuid }, true), branch("respond", { event_id: uuid, guest_club_id: uuid, version: rowVersion.optional(), privacy_notice_version: rowVersion.optional(), consent_text_version: rowVersion.optional(), response: guestClubResponse }), branch("mine", { event_id: uuid }), branch("withdraw", { event_id: uuid, guest_club_id: uuid, public_consent: z.literal(false).optional(), table_public: z.literal(false).optional() })]).superRefine((value, ctx) => {
+  "cai.event.29.guest_club_list_invite_resend_update_cancel_respond": contract(union([branch("list", { event_id: uuid }), branch("invite", { event_id: uuid, guest_club: guestClubInvite }, true), branch("resend", { event_id: uuid, guest_club_id: uuid }, true), branch("update", { event_id: uuid, guest_club_id: uuid, version: rowVersion.optional(), changes: guestClubChanges }), branch("cancel", { event_id: uuid, guest_club_id: uuid }, true), branch("respond", { event_id: uuid, guest_club_id: uuid, version: rowVersion.optional(), privacy_notice_version: rowVersion.optional(), consent_text_version: rowVersion.optional(), response: guestClubResponse }), branch("mine", { event_id: uuid }), branch("withdraw", { event_id: uuid, guest_club_id: uuid, public_consent: z.literal(false).optional(), table_public: z.literal(false).optional() }),
+    // guest-clubs v6 § 11: planner operations without any code (GQ-A4).
+    branch("capabilities", { event_id: uuid }),
+    branch("lock_code", { event_id: uuid, guest_club_id: uuid, version: rowVersion.optional(), include_view_codes: z.boolean().default(true).describe("Auch alle Ansehen-Codes sperren (Vorgabe).") }, true),
+    branch("view_codes_summary", { event_id: uuid, guest_club_id: uuid }),
+    branch("revoke_view_codes", { event_id: uuid, guest_club_id: uuid, version: rowVersion.optional() }, true),
+    branch("link_requests", { event_id: uuid }),
+    branch("link_request_decide", { event_id: uuid, guest_club_id: uuid, request_id: uuid, decision: z.enum(["approve", "reject"]), version: rowVersion.optional() }, true),
+    branch("guest_settings_get", { event_id: uuid }),
+    branch("guest_settings_set", { event_id: uuid, version: rowVersion, settings: guestSettingsIn }),
+    branch("guest_program_get", { event_id: uuid }),
+    branch("guest_program_set", { event_id: uuid, version: rowVersion, notes: z.array(guestProgramNoteIn).max(200), items: z.array(guestProgramItemIn).max(100) }, true),
+    branch("guest_surroundings_get", { event_id: uuid, plan_id: uuid }),
+    branch("guest_surroundings_set", { event_id: uuid, plan_id: uuid, version: rowVersion.optional().describe("Fassung aus guest_surroundings_get; ohne Fassung wird erstmals angelegt."), ...guestSurroundingsIn }, true),
+    branch("guest_surroundings_delete", { event_id: uuid, plan_id: uuid, version: rowVersion }, true),
+  ]).superRefine((value, ctx) => {
     // Withdrawal only switches off (catering v1 § 12.1, guest-clubs v3 § 1); at least one switch.
     if (value.operation === "withdraw" && value.public_consent === undefined && value.table_public === undefined) {
       ctx.addIssue({ code: "custom", message: "public_consent: false oder table_public: false angeben.", path: ["public_consent"] });
@@ -2004,11 +2155,12 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     branch("templates_get", {}),
     branch("templates_set", { version: rowVersion, templates: z.array(roleTemplateIn).max(40) }, true),
   ]), festivalRoleTypesOutput),
-  "cai.event.30.parade_get_set_export": contract(union([branch("get", { event_id: uuid }), branch("set", { event_id: uuid, version: rowVersion, groups: z.array(paradeGroup).max(300) }, true), branch("export", { event_id: uuid })]), paradeOutput),
+  "cai.event.30.parade_get_set_export": contract(union([branch("get", { event_id: uuid }), branch("set", { event_id: uuid, version: rowVersion, groups: z.array(paradeGroup).max(300), confirm_drop_assembly_group_ids: z.array(uuid).max(300).optional().describe("Gruppen mit Treffzeit oder Aufstellort, die wegfallen dürfen (public-sections v4 § 1.3).") }, true), branch("export", { event_id: uuid })]), paradeOutput),
   "cai.event.31.festival_kinds_profile_template_apply": contract(union([branch("kinds", {}), branch("profile", { event_id: uuid, durchsicht: z.boolean().optional().describe("Zusätzlich alle öffentlichen Freitexte von Profil und Aufstellung zur Durchsicht auflisten (Namen und Privatadressen prüfen).") }), branch("profile_set", { event_id: uuid, version: rowVersion.optional(), profile: festivalProfileIn }, true), branch("template_apply", { event_id: uuid, kind: festivalKind, create_days: z.boolean().default(true), create_areas: z.boolean().default(true), create_program: z.boolean().default(true), create_checklist: z.boolean().default(true) }, true)]), festivalOutput),
   "cai.event.32.meal_get_set_orders_summary_export_order": contract(union([
     branch("get", { event_id: uuid }),
-    branch("set", { event_id: uuid, version: rowVersion, meals: z.array(mealIn).max(20) }, true),
+    // catering v4.2 § 2.2: stored meals with service fields that may go.
+    branch("set", { event_id: uuid, version: rowVersion, meals: z.array(mealIn).max(20), confirm_drop_meal_ids: z.array(uuid).max(50).optional().describe("Mahlzeiten mit Ausgabe oder Hinweis, die entfallen dürfen (sonst lehnt der Dienst ab).") }, true),
     branch("orders", { event_id: uuid }),
     branch("summary", { event_id: uuid }),
     // allergens: the allergen card for the serving point (stage B § 12.7), CSV like the others.

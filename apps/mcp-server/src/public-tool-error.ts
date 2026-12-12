@@ -118,6 +118,16 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "festival_role_types_unavailable",
   "festival_role_type_has_persons",
   "festival_role_templates_other_club",
+  // guest-clubs v6 § 6.7, § 11; public-sections v4 § 1.3; catering v4.2 § 2.2; lageplan-3d v5 § 1.4: an older
+  // service ("Dienst zu alt"), a plan of another festival, the 409 that names positions or meals (list form
+  // below), and the service's refusals of the guest surroundings. Fixed words of the caller's own festival.
+  "guest_service_too_old",
+  "guest_plan_not_in_festival",
+  "parade_assembly_other_group",
+  "parade_assembly_dropped",
+  "meal_service_lost",
+  "guest_surroundings_ids_taken",
+  "guest_surroundings_main_plan_only",
   // job-file-tools.ts: an upload type that follows a DEV-only action outside that release.
   "mime_not_released",
   // event-service PATCH /events/areas/{area_id} (homepage-datenanker v1.4 § 1.2, v1.4.2 § 2), after
@@ -791,6 +801,36 @@ const FESTIVAL_SENTENCES: ReadonlySet<string> = new Set([
   // festival's own role types and the club's own templates, after manage_events on the festival or the club;
   // no label, person or object of another club.
   "Festrolle gehört nicht zu diesem Fest",
+  // public-sections v4 § 1.4, § 2 (event-service app/crud/event_festival.py, event_guest_program.py), catering v4.2
+  // § 1 (event_festival_catering.py), guest-clubs v6 § 7, § 8.3 (guest_club_v6.py), lageplan-3d v5 § 1.1
+  // (event_map_guest_surroundings.py): rules of the planner's own festival, after manage_events on it.
+  "Treffzeit liegt nicht am Tag des Festzugs",
+  "Treffzeit liegt nach dem Start",
+  "Festtag ohne Datum",
+  "Aufstellort gibt es im Plan nicht",
+  "Hinweise gibt es nur an öffentlichen Programmpunkten",
+  "Gastvereine nur bei der Zielgruppe „bestimmte Gastvereine“ angeben",
+  "Bitte mindestens einen Gastverein wählen",
+  "Der Festtag gehört nicht zu diesem Fest",
+  "Der Bereich gehört nicht zu diesem Festtag oder ist nicht öffentlich",
+  "Der Programmpunkt liegt nicht am Festtag",
+  "Das Ende muss nach dem Beginn liegen",
+  "Unbekannter Eintrag im Programm für Gastvereine",
+  "Je Programmpunkt gibt es nur einen Hinweis",
+  "Bereich gehört nicht zu diesem Festtag",
+  "Ausgabeende liegt nicht am Festtag",
+  "Ausgabeende muss nach der Ausgabe liegen",
+  "Preise bitte an der Auswahl angeben",
+  "Die Einstellungen wurden inzwischen geändert – bitte neu laden",
+  "Bitte angeben, ob es ein Funktionskontakt ist oder die Person eingewilligt hat",
+  "Bezeichnung ohne Telefonnummer oder Ziffernfolge",
+  "Der Gastverein wurde inzwischen geändert",
+  "Bitte die aktuelle Fassung mitsenden",
+  "Die Anfrage ist abgelaufen",
+  "Nur eine offene Anfrage lässt sich bestätigen",
+  "Nur eine offene Anfrage lässt sich ablehnen",
+  "Die Gast-Umgebung wurde inzwischen geändert – bitte neu laden",
+  "Die Gast-Umgebung gibt es schon – bitte neu laden",
   "Diese Festrolle gibt es schon",
   "Höchstens 40 Festrollen je Fest",
   "Höchstens drei Festrollen im Festkopf",
@@ -896,6 +936,22 @@ const FESTIVAL_NAMED: ReadonlyArray<readonly [RegExp, string]> = [
   [/^Tisch .{0,300} ist nicht mehr von einer abgesagten Partei belegt$/u, "Ein Tisch ist nicht mehr von einer abgesagten Partei belegt – bitte den Vorschlag neu laden"],
 ];
 
+/**
+ * The 409 of public-sections v4 § 1.3 and catering v4.2 § 2.2 as the event-plan handlers write it: a fixed code
+ * and the positions of the caller's own parade (numbers) or the ids of its own meals (UUIDs), nothing else.
+ */
+const FESTIVAL_LIST_FORMS = [
+  /^parade_assembly_(?:other_group|dropped) \(Positionen: [1-9][0-9]{0,2}(?:, [1-9][0-9]{0,2}){0,39}\)$/u,
+  /^meal_service_lost \(Mahlzeiten: [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:, [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}){0,19}\)$/u,
+];
+function festivalListDetail(detail: string): string | null {
+  return FESTIVAL_LIST_FORMS.some((form) => form.test(detail)) ? detail : null;
+}
+/** The code of a reviewed list form, for its fixed sentence; null for anything else. */
+function festivalListCode(detail: string | null): string | null {
+  return detail !== null && festivalListDetail(detail) !== null ? detail.split(" (")[0]! : null;
+}
+
 function festivalNamed(detail: string): string | null {
   for (const [pattern, sentence] of FESTIVAL_NAMED) if (pattern.test(detail)) return sentence;
   return null;
@@ -975,6 +1031,8 @@ function reviewedTabs(rest: string, cut: boolean): string | null {
  */
 function publicDetail(detail: string): string | null {
   if (MEETING_SENTENCES.has(detail) || FESTIVAL_SENTENCES.has(detail) || FESTIVAL_TABLE_TAKEN.test(detail)) return detail;
+  const listed = festivalListDetail(detail);
+  if (listed !== null) return listed;
   const named = festivalNamed(detail);
   if (named !== null) return named;
   // v4 § 5: a refused file names its place in the caller's own skeleton.
@@ -1096,7 +1154,8 @@ export function publicToolError(
     // Two connector reasons mean the write stopped before its request: the shared error model
     // adds "Es wurde nichts geschrieben." to the message, so the text, the CLI's terminal text
     // and its --json say it too (steuerprofil v1 § 7, review 1edc32a6, finding 3).
-    reason: reviewedReason,
+    // A reviewed list form (positions, meals) takes the sentence of its code.
+    reason: festivalListCode(reviewedReason) ?? reviewedReason,
     // The real waiting time of a RATE_LIMITED answer (test festival 2026-12-10).
     retry_after_seconds: retryAfter,
   });
