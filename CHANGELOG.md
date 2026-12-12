@@ -7,6 +7,10 @@ Die Einträge folgen
 
 ## [Unreleased]
 
+### Fixed
+
+- `action show` für `cai.event.11` nennt beim Hinzufügen einer Leitung das Pflichtfeld `lead.member_id`.
+
 ### Added
 
 - Festtage eines zusammengeführten Fests per CLI (Vertrag festival-areas v1 § 2.3, § 2.4, § 3.6, § 4.2, § 8 und menu-sold-out-staff v1.1 § 5, angenommen für DEV; nur DEV):
