@@ -253,6 +253,8 @@ const leadChanges = z.object(leadFields).strict()
 // ignored it without an error (found 2026-12-09 for the Jagabluat festival page).
 // image_file_id/flyer_file_id: content-service files of the club (header visual, flyer as image or PDF).
 // reference_type is free text in the service; the web app writes "tournament" (with reference_id).
+// event-live-status v2 § 1: the closed list of `art` (checked on write only; a stored unknown value is read raw).
+export const PROGRAM_ARTS = ["musik", "festzug", "einzug", "gottesdienst", "verlosung"] as const;
 const programData = z.object({
   title: shortText, description: text.nullable().optional(), start_time: dateTime.nullable().optional(), end_time: dateTime.nullable().optional(),
   time_label: z.string().trim().max(80).nullable().optional().describe("Angezeigte Zeit statt start_time, z. B. \"Fr 16:00\" oder \"ab Einbruch der Dunkelheit\"."),
@@ -261,6 +263,9 @@ const programData = z.object({
   reference_type: z.string().trim().min(1).max(80).nullable().optional(), reference_id: uuid.nullable().optional(),
   reference_label: z.string().trim().max(300).nullable().optional(), reference_url: z.string().trim().max(2_048).nullable().optional(),
   sort_order: z.number().int().min(0).max(100_000).optional(),
+  // event-live-status v2 § 1, § 6: what runs at the item, shown in the 3D plan; null deletes it at update.
+  // Only items with a start and an end count as running (ende_fehlt, v1 § 3).
+  art: z.enum(PROGRAM_ARTS).nullable().optional().describe("Art des Punkts: musik (Noten und Lichtkegel am Ort), festzug (Figuren auf dem Festzugweg), einzug (Figuren auf dem Einzugsweg des Festplatzes), gottesdienst (ruhendes Zeichen am Ort, keine Figuren), verlosung (keine Wirkung im Plan, nur Text). null: keine Angabe, beim Ändern löscht null die Art. Wirkt nur bei Punkten mit start_time und end_time (sonst ende_fehlt)."),
   // v1.5 § 2.1: the place of an item without an area of its own (only at the default area).
   place_text: plainLine(80).nullable().optional().describe(`Ort eines Punkts ohne eigenen Bereich (nur am Standardbereich), höchstens 80 Zeichen. ${"Dieser Text ist öffentlich sichtbar. Keine Privatadresse und keine Namen von Personen ohne deren Einwilligung."} Ein Wechsel auf einen anderen Bereich ohne place_text löscht ihn.`),
 }).strict();
@@ -1840,9 +1845,9 @@ const surroundingsPlace = z.object({
 });
 const surroundingsWay = z.object({
   id: surroundingsId,
-  kind: z.enum(["car", "foot", "parade"]),
+  kind: z.enum(["car", "foot", "parade", "einzug"]),
   points: z.array(z.tuple([metres, metres])).min(2).max(500),
-}).strict();
+}).strict().refine((way) => way.kind !== "einzug" || way.points.length <= 100, { message: "Ein Weg einzug hat 2 bis 100 Punkte.", path: ["points"] });
 const surroundingsLegend = z.object({
   kind: z.enum(["car", "foot", "bus", "no_access", "parade", "service", "info"]),
   title: placeText(60),
@@ -1871,7 +1876,8 @@ const surroundingsIn = z.object({
   .refine((value) => new Set([...value.places.map((place) => place.id), ...value.ways.map((way) => way.id)]).size === value.places.length + value.ways.length, { message: "Jede ID nur einmal über Orte und Wege.", path: ["places"] })
   .refine((value) => value.places.filter((place) => place.stage === "umgebung").length <= 60 && value.places.filter((place) => place.stage === "festplatz").length <= 20, { message: "Höchstens 60 Orte in der Umgebung und 20 auf dem Festplatz.", path: ["places"] })
   .refine((value) => value.places.filter((place) => place.kind === "festplatz").length <= 1, { message: "Höchstens ein Ort mit kind festplatz.", path: ["places"] })
-  .refine((value) => value.ways.filter((way) => way.kind === "parade").length <= 1, { message: "Höchstens ein Weg mit kind parade.", path: ["ways"] });
+  .refine((value) => value.ways.filter((way) => way.kind === "parade").length <= 1, { message: "Höchstens ein Weg mit kind parade.", path: ["ways"] })
+  .refine((value) => value.ways.filter((way) => way.kind === "einzug").length <= 1, { message: "Höchstens ein Weg mit kind einzug.", path: ["ways"] });
 const surroundingsOut = z.object({
   rights_confirmed: z.boolean(),
   rights_confirmed_at: z.string().max(40).nullable().optional(),
