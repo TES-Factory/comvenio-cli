@@ -239,8 +239,9 @@ describe("Comvenio connector inventory contract", () => {
     // +1 festival overview (festival-overview v1 § 8, cai.event.41.festival_overview), +2 surroundings of a 3D plan and festival roles with consent per purpose, DEV only (contracts event-lageplan-3d v3 § 11, event-festival-public-sections v3 § 1.4: cai.plan.16.surroundings, cai.event.40.festival_roles).
     // +1 club stage of the texts of the event pages, DEV only (contract event-copy v1 § 5.4, cai.club.41.event_copy_defaults).
     // +1 festival role types and club templates, DEV only (contract festival-roles v1 § 10.2, cai.event.42.festival_role_types).
-    expect(directActionIds).toHaveLength(484);
-    expect(new Set(directActionIds).size).toBe(484);
+    // +1 sponsor surfaces of a 3D plan, DEV only (contract event-lageplan-3d v3.2 § 6, cai.plan.17.surfaces).
+    expect(directActionIds).toHaveLength(485);
+    expect(new Set(directActionIds).size).toBe(485);
     expect(additiveActionIds).toEqual([
       // Chronicle backfill (user-service, task ee9703ef): no legacy command; MasterAdmin only.
       "cai.chronicle.01.backfill",
@@ -421,6 +422,8 @@ describe("Comvenio connector inventory contract", () => {
       "cai.plan.15.layout",
       // Surroundings of a 3D plan (contract event-lageplan-3d v3 § 11, DEV only): no legacy command.
       "cai.plan.16.surroundings",
+      // Sponsor surfaces of a 3D plan (contract event-lageplan-3d v3.2 § 6, DEV only): no legacy command.
+      "cai.plan.17.surfaces",
       // Header of the own public profile (task a9cc471d): user-service /profile/me/design and the
       // content-service header routes; always the signed-in person, no legacy command.
       "cai.profile.01.show",
@@ -501,8 +504,8 @@ describe("Comvenio connector inventory contract", () => {
     expect(Object.keys(definitions).sort()).toEqual([...directActionIds].sort());
     expect(Object.keys(schemas).sort()).toEqual([...directActionIds].sort());
     expect(summary).toMatchObject({
-      discovered_actions: 484,
-      published_domain_actions: 482,
+      discovered_actions: 485,
+      published_domain_actions: 483,
       blocked_action_ids: [
         "cai.club.01.info",
         "cai.role.15.effective",
@@ -932,16 +935,16 @@ function k8Dependencies(client: ComvenioApiClient): K8ExecutionDependencies {
 describe("K8 event and plan adapter contract", () => {
   test("TC-01/TC-02: exposes EventToolSet, PlanToolSet, preview policy and exactly 41/16 action contracts", () => {
     expect(K8_EVENT_ACTION_IDS).toHaveLength(41); // +1 cai.event.42.festival_role_types (festival-roles v1), +1 cai.event.40.festival_roles (public-sections v3), +1 cai.event.41.festival_overview (festival-overview v1), +1 cai.event.39.festival_requests (event-anfrage v1), DEV only
-    expect(K8_PLAN_ACTION_IDS).toHaveLength(16); // +1 cai.plan.16.surroundings (lageplan-3d v3, DEV only)
+    expect(K8_PLAN_ACTION_IDS).toHaveLength(17); // +1 cai.plan.16.surroundings (lageplan-3d v3), +1 cai.plan.17.surfaces (lageplan-3d v3.2), DEV only
     // +1 cai.club.41.event_copy_defaults (event-copy v1 § 5.4, DEV only), the K8 club tool set.
-    expect(K8_ACTION_IDS).toHaveLength(58);
-    expect(Object.keys(K8_ACTION_DEFINITIONS)).toHaveLength(58);
-    expect(Object.keys(K8_ACTION_SCHEMAS)).toHaveLength(58);
+    expect(K8_ACTION_IDS).toHaveLength(59);
+    expect(Object.keys(K8_ACTION_DEFINITIONS)).toHaveLength(59);
+    expect(Object.keys(K8_ACTION_SCHEMAS)).toHaveLength(59);
     expect(new EventConfirmationPolicy()).toBeInstanceOf(EventConfirmationPolicy);
 
     const sets = createK8ToolSets(k8Dependencies(k7Client(async () => null)));
     expect(sets.event.listDefinitions()).toHaveLength(41);
-    expect(sets.plan.listDefinitions()).toHaveLength(16);
+    expect(sets.plan.listDefinitions()).toHaveLength(17);
     expect(sets.club.listDefinitions().map((definition) => definition.action_id)).toEqual(["cai.club.41.event_copy_defaults"]);
     for (const definition of Object.values(K8_ACTION_DEFINITIONS)) {
       expect(Object.keys(definition.operations).length).toBeGreaterThan(0);

@@ -457,6 +457,13 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
     op({ name: "set", scopes: ["admin.write"], permissions: policy(["manage_club_settings"]), risk: "reversible_write", effect: "comvenio_public", routes: [route("PATCH", "club", "/clubs/{club_id}/event-copy-defaults")] }),
     op({ name: "reset", scopes: ["admin.write"], permissions: policy(["manage_club_settings"]), risk: "critical_write", effect: "comvenio_public", routes: [route("POST", "club", "/clubs/{club_id}/event-copy-defaults/zuruecksetzen")] }),
   ] }),
+  // Sponsor surfaces of a main plan (contract event-lageplan-3d v3.2 § 1, § 6, accepted for DEV only):
+  // show reads the surfaces with the links of the festival (root and days) for tier and marking; set
+  // replaces the whole list with the written confirmation and the etag of show (If-Match).
+  "cai.plan.17.surfaces": action({ action_id: "cai.plan.17.surfaces", domain: "plan", source_action: "surfaces show|set", operations: [
+    op({ name: "show", permissions: policy(["manage_events"]), routes: [...planPreflight, route("GET", "event", "/events/map-plans/{plan_id}/surfaces"), route("GET", "event", "/events/{event_id}/sponsor-links", "preflight"), route("GET", "event", "/events/{event_id}/children", "preflight")] }),
+    op({ name: "set", risk: "critical_write", effect: "comvenio_public", routes: [...planPreflight, route("PUT", "event", "/events/map-plans/{plan_id}/surfaces")] }),
+  ] }),
   "cai.plan.13.compose": action({ action_id: "cai.plan.13.compose", domain: "plan", source_action: "compose", operations: [op({ name: "compose", scopes: ["files.write", "event.write"], permissions: policy(["manage_events"]), risk: "critical_write", job: true, routes: [route("GET", "event", "/events/map-plans/{plan_id}/map", "preflight")] })] }),
 });
 

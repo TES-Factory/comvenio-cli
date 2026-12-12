@@ -73,6 +73,8 @@ export const K8_PLAN_ACTION_IDS = [
   "cai.plan.15.layout",
   // event-lageplan-3d v3 § 2, § 11: the surroundings of a main plan (places, ways, legend, surfaces), DEV only.
   "cai.plan.16.surroundings",
+  // event-lageplan-3d v3.2 § 6: sponsors of the festival on the surfaces flaeche_* of the model, DEV only.
+  "cai.plan.17.surfaces",
 ] as const;
 
 // event-copy v1 § 5.4: the club stage of the texts of all event pages of the club (club-service), DEV only.
