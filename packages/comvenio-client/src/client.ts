@@ -404,6 +404,18 @@ function upstreamError(
   if (status === 503 && service === "event" && body.code === "file_check_unavailable") {
     return { code: "CONFLICT", retryable: false, detail: body.code, nothing_written: true };
   }
+  // menu-sold-out-staff v1 § 1, § 3.1, MSO-A7: the staff check behind the switch route could not
+  // run (task- or member-service down); the supply-service refuses with 503 before it writes. A
+  // definite refusal, never an unknown outcome. Only this code of the supply-service.
+  if (status === 503 && service === "supply" && body.code === "pruefung_nicht_moeglich") {
+    return { code: "CONFLICT", retryable: false, detail: body.code, nothing_written: true };
+  }
+  // shift-confirmation v1 (task-service): the member-service could not be asked whether the target
+  // or the caller is an active member; the task-service refuses with 503 before it writes. Only
+  // these two codes of the task-service.
+  if (status === 503 && service === "task" && (body.code === "mitglied_nicht_pruefbar" || body.code === "mitglieder_nicht_verfuegbar")) {
+    return { code: "CONFLICT", retryable: false, detail: body.code, nothing_written: true };
+  }
   if (status === 413 && service === "event" && body.code === "plan_3d_too_large") {
     return { code: "VALIDATION_FAILED", retryable: false, detail: "plan_3d_too_large" };
   }

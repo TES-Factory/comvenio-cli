@@ -69,7 +69,8 @@ export function minimizeTaskRelations(value: JsonValue): JsonValue {
   const source = record(redactBookingObjectTaskValue(value));
   const assignments = Array.isArray(source.assignments) ? source.assignments.map((entry) => {
     const assignment = record(entry);
-    return Object.fromEntries(["id", "task_id", "member_id", "is_responsible"]
+    // shift-confirmation v1 § 4, SC-A11: the state of an assignment and its origin stay in the selection.
+    return Object.fromEntries(["id", "task_id", "member_id", "is_responsible", "state", "bestaetigt_durch", "state_changed_at"]
       .filter((key) => assignment[key] !== undefined)
       .map((key) => [key === "id" ? "assignment_id" : key, assignment[key]!]));
   }) : source.assignments;

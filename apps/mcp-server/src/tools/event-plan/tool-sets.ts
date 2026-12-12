@@ -205,10 +205,15 @@ export abstract class K8ToolSet {
       } else {
         result = await mutation();
       }
-      const parsed = K8_ACTION_SCHEMAS[definition.action_id].output.safeParse(result);
+      const contract = K8_ACTION_SCHEMAS[definition.action_id];
+      const parsed = contract.output.safeParse(result);
       if (!parsed.success) throw connectorError(context, "UPSTREAM_UNAVAILABLE", "Der Fachservice hat keine freigegebene Event-/Plan-Antwort geliefert.");
       assertJsonValue(parsed.data, context);
       const needsConfirmation = parsed.data !== null && typeof parsed.data === "object" && !Array.isArray(parsed.data) && parsed.data.confirmation_required === true;
+      // menu-sold-out-staff v1 MSO-A9: the answer of a completed write must have the contract's form;
+      // another form fails here, after the write was saved (SAVED_RESPONSE_UNREADABLE in the runtime).
+      const check = needsConfirmation ? undefined : contract.results?.[operation.operation];
+      if (check && !check(parsed.data, input)) throw connectorError(context, "UPSTREAM_UNAVAILABLE", "Der Fachservice hat keine freigegebene Event-/Plan-Antwort geliefert.");
       return { action_id: definition.action_id, operation: operation.operation, status: needsConfirmation ? "confirmation_required" : "completed", result: parsed.data };
     } catch (error) {
       if (isConnectorError(error) && error.code === "PERMISSION_DENIED") {
