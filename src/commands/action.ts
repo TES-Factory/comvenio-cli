@@ -24,7 +24,7 @@ import {
   isFileUploadAction,
   runFileUpload,
 } from "./action-file-upload.ts";
-import { formatActionDescription, formatCallText, inputVariants, saveScreenshots } from "./action-output.ts";
+import { formatActionDescription, formatCallText, formatConfirmText, inputVariants, saveScreenshots } from "./action-output.ts";
 import { withFeedbackClient } from "./feedback-client.ts";
 import { forgetTools, peekTool, rememberTools, toolCacheIdentity } from "./tool-cache.ts";
 import { INPUT_OPTION_HELP, readInputObject } from "../util/input.ts";
@@ -309,7 +309,7 @@ export function registerActionCommands(cli: CAC): void {
           confirmation_token: options.confirmationToken,
           idempotency_key: options.idempotencyKey,
         });
-        output(result, options.json, () => JSON.stringify(result, null, 2));
+        output(result, options.json, () => formatConfirmText(result, resolveCliLang(process.argv, process.env)));
         return;
       }
       throw new Error('action unterstützt "list", "show", "call" und "confirm".');

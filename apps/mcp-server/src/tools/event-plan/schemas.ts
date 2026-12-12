@@ -762,6 +762,10 @@ const previewEffectOut = z.object({
   entscheidung: optText(40),
   pausiert: z.boolean().optional(),
   reports: z.array(z.object({ id: uuid, grund: optText(80), begruendung: optText(1_000), betroffen: optText(40) })).max(51).optional(),
+  // festival-areas v1 § 7.4: the run and the plan_hash the confirmation of run or rollback is bound to.
+  merge_run_id: uuid.optional(),
+  plan_hash: z.string().regex(/^[0-9a-f]{64}$/u).nullable().optional(),
+  lauf_status: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/u).optional(),
   // Options whose release a replacement of the meals resets.
   options: z.array(z.object({
     name: z.string().max(200), menu_item: optText(500), allergens: z.array(z.string().max(40)).max(14),
@@ -2177,6 +2181,74 @@ const feedEditOut = z.object({
 const feedOutput = z.union([confirmationPreviewOut, z.array(feedItemOut).max(100), feedPostOut, z.array(feedModerationOut).max(200), feedModerationOut, feedEditOut, feedDecisionOut]);
 // The emergency brake of a festival (guest-feed v2.1 § 2): the value, with the festival's id for a festival day.
 const livePauseOut = z.union([confirmationPreviewOut, z.object({ event_id: uuid, pausiert: z.boolean(), fest_id: uuid.optional() }).strict()]);
+/**
+ * The merge of the day areas (festival-areas v1 § 7.4). The answers carry ids, codes and counts; the
+ * connector shapes them (area-merge.ts): a word outside the code form is "unbekannt", maps of the service
+ * (services, balance, the set fields of a row, the extras of a block) are lists of pairs, service names
+ * without their technical suffix. Never an open output.
+ */
+const mergeCode = z.string().regex(/^[A-Za-z0-9_.:-]{1,120}$/u);
+const mergeHash = z.string().regex(/^[0-9a-f]{64}$/u);
+const mergeWhen = z.string().max(64).nullable();
+const mergePair = z.object({ feld: mergeCode, wert: z.string().max(500) }).strict();
+const mergeCount = z.number().int().min(0);
+const mergeService = z.object({ name: mergeCode, status: mergeCode, plan_hash: mergeHash.nullable(), gruende: z.array(z.object({ reason: mergeCode, anzahl: mergeCount }).strict()).max(200) }).strict();
+const mergeSummary = z.object({
+  freigebbar: z.boolean().nullable(),
+  paare: z.array(z.object({ art: mergeCode, anzahl: mergeCount }).strict()).max(50),
+  hochstufungen: mergeCount,
+  sperren: z.array(z.object({ reason: mergeCode, anzahl: mergeCount }).strict()).max(200),
+  zeilen: z.array(z.object({ table: mergeCode, action: mergeCode, anzahl: mergeCount }).strict()).max(500),
+  dienste: z.array(z.object({ name: mergeCode, status: mergeCode }).strict()).max(50),
+}).strict();
+const mergeStatusOut = z.object({
+  festival_id: uuid, areas_merged_at: mergeWhen, wird_umgestellt: z.boolean(),
+  laeufe: z.array(z.object({ merge_run_id: uuid, status: mergeCode, plan_hash: mergeHash.nullable(), created_at: mergeWhen, gesperrt: mergeCount }).strict()).max(100),
+}).strict();
+const mergeReportOut = z.object({
+  merge_run_id: uuid,
+  status: mergeCode,
+  plan_hash: mergeHash.nullable(),
+  freigebbar: z.boolean().optional(),
+  wiederholt: z.boolean().optional(),
+  areas_merged_at: mergeWhen.optional(),
+  festival_id: uuid.nullable(),
+  days: z.array(uuid).max(100),
+  pairs: z.array(z.object({ from_area_id: uuid, to_area_id: uuid, day_event_id: uuid, kind: mergeCode }).strict()).max(5_000),
+  promoted: z.array(z.object({ area_id: uuid, day_event_ids: z.array(uuid).max(100) }).strict()).max(1_000),
+  blocked: z.array(z.object({ reason: mergeCode, angaben: z.array(mergePair).max(50) }).strict()).max(5_000),
+  rows: z.array(z.object({
+    table: mergeCode, row_id: z.string().max(80).nullable(), action: mergeCode, reason: mergeCode.nullable(),
+    from_area_id: uuid.nullable(), to_area_id: uuid.nullable(), day_event_id: uuid.nullable(), set: z.array(mergePair).max(50),
+  }).strict()).max(50_000),
+  matrix: z.array(z.object({ area_id: uuid, day_event_id: uuid, is_active: z.boolean(), public_text: z.string().max(20_000).nullable() }).strict()).max(20_000),
+  slots: z.array(z.object({ scaffold_id: uuid, slot: z.string().max(200), area_id: z.string().max(80) }).strict()).max(5_000),
+  services: z.array(mergeService).max(50),
+  balance: z.array(z.object({ table: mergeCode, action: mergeCode, anzahl: mergeCount }).strict()).max(500),
+  rights_equal: z.boolean().nullable(),
+  gastausgabe_bereiche: z.array(z.string().max(200)).max(5_000),
+  zusammenfassung: mergeSummary,
+}).strict();
+const mergeRollbackOut = z.object({
+  merge_run_id: uuid, status: mergeCode, wiederholt: z.boolean(),
+  event_service: z.array(z.object({ ergebnis: mergeCode, anzahl: mergeCount }).strict()).max(20),
+  abweichend: z.array(z.object({ table: mergeCode, row_id: z.string().max(80), result: mergeCode }).strict()).max(50_000),
+  services: z.array(z.object({ name: mergeCode, status: mergeCode }).strict()).max(50),
+}).strict();
+const mergeCompareOut = z.object({
+  merge_run_id: uuid, status: mergeCode, equal: z.boolean().nullable(), rights_equal: z.boolean().nullable(), guest_equal: z.boolean().nullable(),
+  guest_abweichend: z.array(z.string().max(200)).max(5_000),
+  services: z.array(z.object({ name: mergeCode, equal: z.boolean().nullable(), rights_equal: z.boolean().nullable(), status: mergeCode.nullable() }).strict()).max(50),
+  rows: z.array(z.object({
+    table: mergeCode, row_id: z.string().max(80), field: mergeCode, expected: z.string().max(500).nullable(), current: z.string().max(500).nullable(), equal: z.boolean(),
+  }).strict()).max(50_000),
+}).strict();
+const areaMergeOutput = z.union([confirmationPreviewOut, mergeStatusOut, mergeReportOut, mergeRollbackOut, mergeCompareOut]);
+/** "<day area id>:<festival day id>" → "festbereich_gewinnt" (F2: the festival area wins, Tom per case). */
+const mergeDecisions = z.record(
+  z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu),
+  z.literal("festbereich_gewinnt"),
+).refine((value) => Object.keys(value).length <= 500, "Höchstens 500 Entscheidungen.");
 
 export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContract>> = Object.freeze({
   "cai.event.01.list": contract(plain({ range: localRange, view: z.string().max(80).optional(), complexity: z.enum(["simple", "multi_day"]).optional(), limit: z.number().int().min(1).max(200).default(50), cursor: z.string().max(500).optional() })),
@@ -2412,6 +2484,22 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     }, true),
     branch("reject", { event_id: uuid, post_id: uuid }),
   ]), feedOutput),
+  // The merge of the day areas of a festival (festival-areas v1 § 7.4, § 8): status and compare read, dry_run
+  // writes only its report, run and rollback are confirmed.
+  "cai.event.44.area_merge": contract(union([
+    branch("status", { event_id: uuid.describe("Kennung der Festwurzel (des Fests, nicht eines Festtags).") }),
+    branch("dry_run", {
+      event_id: uuid.describe("Kennung der Festwurzel."),
+      entscheidungen: mergeDecisions.optional().describe("Entscheidungen je gesperrtem Fall mit abweichenden Stammdaten: Schlüssel \"<tagesbereich_id>:<festtag_id>\", Wert \"festbereich_gewinnt\"."),
+    }),
+    branch("run", {
+      event_id: uuid.describe("Kennung der Festwurzel."),
+      merge_run_id: uuid.describe("Kennung des Trockenlaufs (dry_run)."),
+      plan_hash: mergeHash.describe("plan_hash genau dieses Trockenlaufs; ein anderer Stand wird abgelehnt."),
+    }, true),
+    branch("rollback", { event_id: uuid.describe("Kennung der Festwurzel."), merge_run_id: uuid.describe("Kennung des Laufs.") }, true),
+    branch("compare", { event_id: uuid.describe("Kennung der Festwurzel."), merge_run_id: uuid.describe("Kennung des Laufs.") }),
+  ]), areaMergeOutput),
   // The emergency brake "Mitmachen pausieren" (guest-feed v2.1 § 2): get reads, set true at once, false confirmed.
   "cai.event.43.live_pause": contract(union([
     branch("get", { event_id: uuid }),

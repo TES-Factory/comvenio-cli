@@ -9,6 +9,17 @@ Die Einträge folgen
 
 ### Added
 
+- Bereiche eines Fests zusammenführen per CLI (Vertrag festival-areas v1 § 7, § 8, angenommen für DEV; nur DEV):
+  neue Aktion `cai.event.44.area_merge` mit `status` (Stand und letzte Läufe), `dry_run` (schreibt nur den Bericht,
+  ohne Bestätigung; optional `entscheidungen` „festbereich_gewinnt“ je Tagesbereich und Festtag), `run` (mit
+  Vorschau und Bestätigung, gebunden an `merge_run_id` und `plan_hash`; die Vorschau hält bei unbekanntem Lauf,
+  anderem `plan_hash`, Sperren oder laufender Umstellung an), `rollback` (mit Bestätigung) und `compare`. Die
+  Textausgabe zeigt beim Trockenlauf und Lauf die Zusammenfassung (Paare je Art, Hochstufungen, Sperren je Grund,
+  Zeilen je Tabelle und Aktion, Dienste mit Status) mit `merge_run_id` und `plan_hash`; die volle Zeilenliste gibt es
+  mit `--json`. Die Antworten sind getypt (nur Kennungen, Codes, Zahlen; Dienste mit Kurznamen). Neue öffentliche
+  Fehlerpunkte `area_merge_<code>` für die dreizehn Codes des Dienstes (auch `kein_mehrtagesfest`), `area_merge_lauf_abgebrochen` mit Schritt,
+  Dienst, Ursache und Zurückgespieltem.
+
 - Notbremse und Moderation der Momente per CLI (Vertrag guest-feed v2.1, angenommen für DEV; nur DEV):
   `cai.event.36… moderation` liefert die Felder aus guest-feed v2 (`pruefung`, `vorlage_grund`, Ort, `leinwand_wunsch`,
   `leinwand`, `personen`, `meldung_offen`, `vorlaeufig_verborgen`, `freigabe_stand`, `meldungen`), ohne Name und

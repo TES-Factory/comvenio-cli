@@ -202,6 +202,22 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "copy_key_steuerung",
   "copy_key_steuerung_teils",
   "copy_event_not_carrier",
+  // festival-areas v1 § 7.4 (cai.event.44.area_merge, area-merge.ts): the event-service's codes of the merge
+  // routes, prefixed by the connector, after manage_events at the festival root and the CLI's club check of the
+  // festival. Fixed words of the caller's own festival and run; lauf_abgebrochen also in its list form below.
+  "area_merge_fest_schon_umgestellt",
+  "area_merge_fest_wird_umgestellt",
+  "area_merge_keine_festwurzel",
+  "area_merge_kein_mehrtagesfest",
+  "area_merge_fest_ohne_tage",
+  "area_merge_lauf_unbekannt",
+  "area_merge_plan_hash_abweichend",
+  "area_merge_stand_abweichend",
+  "area_merge_gesperrt",
+  "area_merge_lauf_abgebrochen",
+  "area_merge_lauf_nicht_freigebbar",
+  "area_merge_lauf_nicht_zurueckspielbar",
+  "area_merge_lauf_nicht_vergleichbar",
 ]);
 
 // Data anchors, R7 and R8 (homepage-datenanker v1 §A.5): the class names the rule, never a value.
@@ -793,6 +809,8 @@ const REVIEWED_NOT_FOUND: ReadonlyMap<string, string> = new Map([
   ["mitglied_unbekannt", "cai.task.08.assign"],
   // confirm, reject, respond: the assignment is unknown, deleted or not the caller's (one answer).
   ["nicht_gefunden", "cai.task.12.assignment_list_show_update_delete"],
+  // festival-areas v1 § 7.4: the run is unknown at the selected club's festival (after the club check).
+  ["area_merge_lauf_unbekannt", "cai.event.44.area_merge"],
 ]);
 
 // Fixed sentences of the meeting service, passed only when the reason is exactly one of them:
@@ -1005,7 +1023,11 @@ const FESTIVAL_NAMED: ReadonlyArray<readonly [RegExp, string]> = [
  * The 409 of public-sections v4 § 1.3 and catering v4.2 § 2.2 as the event-plan handlers write it: a fixed code
  * and the positions of the caller's own parade (numbers) or the ids of its own meals (UUIDs), nothing else.
  */
+/** A word of the abort detail (area-merge.ts abortDetail): a code or an error class name, or "?". */
+const ABORT_WORD = String.raw`(?:\?|[A-Za-z][A-Za-z0-9_.]{0,63})`;
 const FESTIVAL_LIST_FORMS = [
+  // festival-areas v1 § 7.4: the aborted run with step, service, reason and what was played back (words only).
+  new RegExp(String.raw`^area_merge_lauf_abgebrochen \(schritt: ${ABORT_WORD}, dienst: ${ABORT_WORD}, grund: ${ABORT_WORD}, zurueckgespielt: (?:keine|${ABORT_WORD}=${ABORT_WORD}(?:; ${ABORT_WORD}=${ABORT_WORD}){0,5})\)$`, "u"),
   /^parade_assembly_(?:other_group|dropped) \(Positionen: [1-9][0-9]{0,2}(?:, [1-9][0-9]{0,2}){0,39}\)$/u,
   /^meal_service_lost \(Mahlzeiten: [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:, [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}){0,19}\)$/u,
 ];

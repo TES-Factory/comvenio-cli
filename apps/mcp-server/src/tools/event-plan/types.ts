@@ -54,6 +54,8 @@ export const K8_EVENT_ACTION_IDS = [
   "cai.event.42.festival_role_types",
   // guest-feed v2.1 § 2: the emergency brake "Mitmachen pausieren" of a festival, DEV only.
   "cai.event.43.live_pause",
+  // festival-areas v1 § 7, § 8: the merge of the day areas of a festival (dry run, run, roll back, compare), DEV only.
+  "cai.event.44.area_merge",
 ] as const;
 
 export const K8_PLAN_ACTION_IDS = [
