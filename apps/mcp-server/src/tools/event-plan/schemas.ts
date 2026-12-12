@@ -1707,6 +1707,23 @@ const surroundingsReadOut = z.object({
   warnings: z.array(z.object({ code: z.string().max(60), text: z.string().max(400) })).max(20).optional(),
   hint: optText(600),
 });
+// ── Sponsor surfaces of a 3D plan (contract event-lageplan-3d v3.2 § 1, § 6) ────────────────────────
+const sponsorSurfaceIn = z.object({
+  node: z.string().regex(/^flaeche_[a-z0-9][a-z0-9_-]{0,31}$/u, "Knoten: flaeche_<id>."),
+  sponsor_link_id: uuid,
+  file_id: uuid.nullable().optional(),
+}).strict();
+const sponsorSurfaceOut = z.object({
+  node: z.string().max(64), sponsor_link_id: uuid, file_id: uuid.nullable(),
+  tier: z.string().max(20).nullable().optional(), is_sponsored: z.boolean().nullable().optional(), kennzeichnung: z.string().max(200).optional(),
+});
+const surfacesReadOut = z.object({
+  nodes: z.array(z.string().max(64)).max(200),
+  surfaces: z.array(sponsorSurfaceOut).max(12),
+  rights_confirmed_at: z.string().max(40).nullable().optional(),
+  etag: z.string().max(200).nullable(),
+});
+const surfacesOutput = z.union([confirmationPreviewOut, surfacesReadOut]);
 const surroundingsOutput = z.union([confirmationPreviewOut, surroundingsReadOut, z.object({ deleted: z.literal(true), id: uuid })]);
 // cai.plan.15.layout (catering v4 § 1, § 4): the layout state of a plan and the answers of its writes.
 const layoutShowOut = z.object({
@@ -2196,6 +2213,16 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
       ctx.addIssue({ code: "custom", path: ["expected_etag"], message: "Entweder expected_etag (aus show) oder create: true für die Erstanlage angeben." });
     }
   }), surroundingsOutput),
+  // Sponsor surfaces of a main plan (lageplan-3d v3.2 § 1): set replaces the whole list with the etag of show.
+  "cai.plan.17.surfaces": contract(union([
+    branch("show", { plan_id: uuid }),
+    branch("set", {
+      plan_id: uuid,
+      surfaces: z.array(sponsorSurfaceIn).max(12).refine((list) => new Set(list.map((s) => s.node)).size === list.length, { message: "Jeder Knoten nur einmal." }),
+      rights_confirmed: z.literal(true, { message: "Die Bestätigung ist Pflicht (rights_confirmed: true); sie steht wörtlich in der Vorschau." }),
+      expected_etag: expectedEtag,
+    }, true),
+  ]), surfacesOutput),
   "cai.plan.15.layout": contract(union([
     branch("show", { plan_id: uuid }),
     // § 4.1: locking is the acceptance point of the layout.

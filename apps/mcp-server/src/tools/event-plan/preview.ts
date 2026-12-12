@@ -33,6 +33,8 @@ const OWN_CLUB_EVENT: ReadonlySet<string> = new Set(["cai.event.35.page_scaffold
 /** The event's guest feed (moments): bound to the selected club like the free event page. */
 const FEED = "cai.event.36.feed_list_post_moderation_approve_reject";
 /** The confirmation of the surroundings, word for word (event-lageplan-3d v3 § 9.1). */
+/** The confirmation of the sponsor surfaces, word for word (event-lageplan-3d v3.2 § 1). */
+export const SURFACES_RIGHTS_SENTENCE = "Ich darf diese Logos im 3D-Plan öffentlich zeigen. Bekommt ein Sponsor etwas für seine Unterstützung, ist an seiner Verknüpfung ‚gesponsert‘ gesetzt.";
 export const SURROUNDINGS_RIGHTS_SENTENCE = "Ich habe die Rechte an Bild, Flächenbildern und Kartengrundlage und nenne ihre Quelle und Lizenz. Die Umgebung enthält nur öffentliche Angaben: keine Wohnadressen, keine Hausnummern, keine Namen oder Bilder von Personen, keine internen Orte, keine Werbung und keine Wappen oder Namen von Gastvereinen. Festzug, Parken und Zugänge stehen nicht im Bild, nur in den Daten.";
 
 async function eventSubject(
@@ -655,6 +657,11 @@ export async function buildEventPreview(
       effects.push({ type: "plan_surroundings", removed: true });
       safeSummary = "Die Umgebung des Plans wird entfernt: Orte, Wege, Legende, Umgebungsbild und Flächen verschwinden beim nächsten Abruf der Festseite, auch der Festzugweg im Plan. Die Bilddateien bleiben in der Vereinsablage und sind weiter öffentlich, bis du sie löschst oder auf nicht öffentlich stellst.";
     }
+  }
+  if (definition.action_id === "cai.plan.17.surfaces" && operation.operation === "set") {
+    const surfaces = Array.isArray(input.surfaces) ? input.surfaces.length : 0;
+    effects.push({ type: "plan_sponsor_surfaces", surfaces, public: true });
+    safeSummary = `Die Sponsorflächen des Plans werden vollständig ersetzt (${surfaces} belegt). Die Logos erscheinen mit ihrer Kennzeichnung im öffentlichen 3D-Plan der Festseite. Mit dem Senden bestätigst du: ${SURFACES_RIGHTS_SENTENCE}`;
   }
   if (definition.action_id === "cai.event.40.festival_roles" && operation.operation === "set") {
     const roles = Array.isArray(input.roles) ? input.roles.map(record) : [];
