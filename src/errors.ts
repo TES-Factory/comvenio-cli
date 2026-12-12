@@ -7,6 +7,7 @@ import { homedir } from "node:os";
 import {
   formatPublicError,
   isPublicErrorCode,
+  publicCopyKeys,
   publicErrorCode,
   publicFieldNames,
   renderPublicError,
@@ -54,8 +55,13 @@ export type CliPublicError = PublicError & {
   saved_id?: string;
   /** FIELD_NOT_SAVED: the sent fields the read-back did not show (field names only). */
   fields?: string[];
+  /** COPY_KEY_NOT_SHOWN and copy_value_invalid (event-copy v1 § 5.2): the refused keys, at most 10. */
+  keys?: string[];
+  /** copy_event_not_carrier (event-copy v1 § 5.2): the festival root that carries the texts. */
+  event_id?: string;
 };
 
+const SAVED_ID_ANY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const SAVED_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 
 /** Removes what the customer should not see in a detail line: home path, URLs, service names. */
@@ -98,6 +104,8 @@ export function toPublicError(
   let retryAfter: number | null = null;
   let savedId: string | undefined;
   let fields: string[] = [];
+  let keys: string[] = [];
+  let eventId: string | undefined;
 
   if (error instanceof PublicCliError) {
     code = error.code;
@@ -122,6 +130,9 @@ export function toPublicError(
       }
       // A field the read-back did not show (homepage-datenanker v1.5.3): names only.
       if (code === "FIELD_NOT_SAVED") fields = publicFieldNames(data.fields);
+      // The texts of the event page (event-copy v1 § 5.2): key names and the festival root, checked.
+      if (code === "COPY_KEY_NOT_SHOWN" || code === "VALIDATION_FAILED") keys = publicCopyKeys(data.keys);
+      if (code === "VALIDATION_FAILED" && typeof data.event_id === "string" && SAVED_ID_ANY.test(data.event_id)) eventId = data.event_id;
     } else {
       // Older tool answers carry only `error`; JSON-RPC errors only the internal `code`.
       const internal = typeof data?.error === "string"
@@ -162,6 +173,8 @@ export function toPublicError(
     reason: detail ?? null,
     retry_after_seconds: retryAfter,
     fields,
+    keys,
+    event_id: eventId ?? null,
   });
   if (code === "FIELD_NOT_SAVED" && (fields.length > 0 || savedId !== undefined)) {
     // After a create: the entry exists; the field is set on it by a change (v1.5.3 § 2).
@@ -181,6 +194,15 @@ export function toPublicError(
   }
   if (savedId !== undefined) {
     return { ...rendered, saved_id: savedId, detail: `${options.lang === "en" ? "ID" : "Kennung"}: ${savedId}` };
+  }
+  // event-copy v1 § 5.2: the keys go into --json; the message of COPY_KEY_NOT_SHOWN names them, the
+  // cause carries the planner sentence, so no reason line; a refused value names its keys in it.
+  const copyExtras = { ...(keys.length > 0 ? { keys } : {}), ...(eventId !== undefined ? { event_id: eventId } : {}) };
+  if (code === "COPY_KEY_NOT_SHOWN") return { ...rendered, ...copyExtras };
+  if (Object.keys(copyExtras).length > 0) {
+    const reason = detail ? cleanDetail(detail) : "";
+    const line = reason && keys.length > 0 ? `${reason}: ${keys.join(", ")}` : reason;
+    return { ...rendered, ...copyExtras, ...(line ? { detail: line } : {}) };
   }
   const cleaned = detail ? cleanDetail(detail) : "";
   // A machine grant cannot run `comvenio login`: the way out is the grant in the club

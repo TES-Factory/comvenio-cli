@@ -218,6 +218,7 @@ comvenio action call cai.verify.01.url \
 - `cai.plan.14.model` — show, set, remove, public_map (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.plan.15.layout` — show, lock, unlock, pin, keep_clear (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.plan.16.surroundings` — show, set, remove (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
+- `cai.plan.17.surfaces` — show, set (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 <!-- /gen:docs -->
 
 ## Fehler

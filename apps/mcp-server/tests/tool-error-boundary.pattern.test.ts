@@ -299,7 +299,9 @@ describe("Werkzeugfehler über die geprüfte Grenze (BUG b1c53c74)", () => {
     } finally {
       await client.close();
     }
-  });
+    // Compiles the output schema of every tool (500 and growing); 5 s was the default limit and
+    // ran out on a loaded machine (event-copy v1, 2026-12-11). The assertions are unchanged.
+  }, 20_000);
 
   test("guardToolErrors fängt einen geworfenen ConnectorError und gibt die öffentliche Form", async () => {
     const server = new McpServer({ name: "probe", version: "1.0.0" });

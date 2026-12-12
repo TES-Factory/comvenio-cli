@@ -10,6 +10,7 @@ import {
 } from "@comvenio/connector-contracts";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
+import { copyRefusalExtras } from "./copy-refusal.ts";
 import { insufficientScopeToolResult } from "./oauth-tool-challenge.ts";
 import { FINANCE_DETAIL_CODES } from "./finance-detail-codes.ts";
 import { SLOT_PART_WORDS } from "./tools/event-plan/scaffold-count.ts";
@@ -121,6 +122,9 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "surroundings_version_conflict",
   "surroundings_unknown_service",
   "surroundings_origin_unconfirmed",
+  // cai.plan.17.surfaces (event-lageplan-3d v3.2 § 1, § 6): a changed version, an older service.
+  "surfaces_version_conflict",
+  "surfaces_unknown_service",
   "parade_role_not_in_festival",
   "parade_route_without_anchor",
   "cloth_color_invalid",
@@ -173,6 +177,12 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "mitglieder_nicht_verfuegbar",
   // menu-sold-out-staff v1 § 1: 503 of the switch route, marked by the client (nothing written).
   "pruefung_nicht_moeglich",
+  // event-copy v1 § 2.1 Nr. 5, § 5.2: the texts of the event page, raised by the connector itself
+  // (copy-refusal.ts) before sending or from the 422 of the event-service or club-service, after
+  // the club check of the event. Fixed words; the keys and the festival root travel apart.
+  "copy_key_steuerung",
+  "copy_key_steuerung_teils",
+  "copy_event_not_carrier",
 ]);
 
 // Data anchors, R7 and R8 (homepage-datenanker v1 §A.5): the class names the rule, never a value.
@@ -204,6 +214,8 @@ export const V5_REASONS: readonly string[] = ["bewegung_endzustand", "tischplan_
 export const V54_REASONS: readonly string[] = ["stufe", "nav_leiste"];
 /** event-seite-geruest v5.6 § 1.1: the placeholder of event.powered is a link, button or form element. */
 export const V56_REASONS: readonly string[] = ["slot_platz"];
+/** event-copy v1 § 1.4: a copy slot event.copy names a key outside the directory (club-service check). */
+export const COPY_SLOT_REASONS: readonly string[] = ["copy_key"];
 /** club-service geruest_v2_bewegung.MOTION_GRUENDE after the reasons of v1 § 5. */
 export const MOTION_REASONS: readonly string[] = [
   "animation_name_unknown", "keyframes_property", "motion_count", "motion_flash", "motion_css_declaration",
@@ -278,7 +290,7 @@ const withPhases = (reasons: readonly string[]): string[] =>
 const SCAFFOLD_PHASE_REASONS: readonly string[] = withPhases([
   "html", "format", "slot_name", "slot_kind", "slot_config", "slot_style", "link_scheme", "image_source", "R1", "R2", "R3", "R5",
   "font", "svg_href", "svg_url", ...DATA_ANCHOR_REASONS, ...HEADER_REASONS, ...VOCABULARY_REASONS, ...FILE_STAGE_REASONS,
-  ...V5_REASONS, ...V54_REASONS, ...V56_REASONS,
+  ...V5_REASONS, ...V54_REASONS, ...V56_REASONS, ...COPY_SLOT_REASONS,
 ]);
 const CSS_PHASE_REASONS: readonly string[] = withPhases([
   "syntax", "at_rule", "pattern", "z_index", "size", "keyframes_name", "motion_duration", "motion_value", "motion_important", ...MOTION_REASONS,
@@ -334,6 +346,11 @@ const COLON_DETAIL_FORMS: ReadonlyMap<string, { texts: ReadonlySet<string>; tabs
     texts: new Set(["places", "ways", "legend", "text", "credits", "image", "surfaces", "plan"]),
     tabs: false,
   }],
+  // The checks of the sponsor surfaces (event-lageplan-3d v3.2 § 1): "plan_surfaces_invalid: <part>".
+  ["plan_surfaces_invalid", {
+    texts: new Set(["node", "sponsor", "file", "plan", "form"]),
+    tabs: false,
+  }],
   ["scaffold_invalid", {
     texts: new Set([
       "html", "format", "slot_name", "slot_kind", "slot_config", "slot_style", "link_scheme", "image_source", "R1", "R2", "R3", "R5",
@@ -358,6 +375,8 @@ const COLON_DETAIL_FORMS: ReadonlyMap<string, { texts: ReadonlySet<string>; tabs
       // event-seite-geruest v5.4 § 4, v5.4.1 § 3: stage 4 switched off, the bottom bar's markup.
       ...V54_REASONS,
       ...V56_REASONS,
+      // event-copy v1 § 1.4: the key of a copy slot.
+      ...COPY_SLOT_REASONS,
     ]),
     tabs: false,
   }],
@@ -376,6 +395,8 @@ const COLON_DETAIL_FORMS: ReadonlyMap<string, { texts: ReadonlySet<string>; tabs
   ["hours_invalid", { texts: new Set(HOURS_INVALID_REASONS), tabs: false }],
   // v1.4.2 § 2: "area_hours_migrated: use PUT /events/areas/<id>/hours …" names the area id: only the code.
   ["area_hours_migrated", { texts: new Set(), tabs: false }],
+  // event-copy v1 § 2.1 Nr. 5: "copy_value_invalid: <grund>" with a fixed reason; the keys travel apart.
+  ["copy_value_invalid", { texts: new Set(["leer", "zu_lang", "kein_text"]), tabs: false }],
   // v4 § 7: the part over its limit once the service counts per part; the bare code stays as before.
   ["scaffold_too_large", {
     texts: new Set(SLOT_PART_REASONS),
@@ -1107,7 +1128,9 @@ export function publicToolError(
   actionId?: string,
 ): CallToolResult {
   const connectorError = isConnectorError(error) ? error : null;
-  const code = connectorError ? publicErrorCode({ ...connectorError, effect }) : "UNKNOWN_ERROR";
+  // event-copy v1 § 5.2: a copy refusal of the connector names its keys and the festival root.
+  const copy = copyRefusalExtras(error);
+  const code = copy?.public_code ?? (connectorError ? publicErrorCode({ ...connectorError, effect }) : "UNKNOWN_ERROR");
   // The reason as the reviewed code: a finance-service conflict arrives as "<code>: <text>",
   // and its fixed sentence belongs to the code (Gegenlesen 98d46ef7, 1).
   const statedReason = connectorError?.detail === undefined
@@ -1136,6 +1159,7 @@ export function publicToolError(
     reason: reviewedReason,
     // The real waiting time of a RATE_LIMITED answer (test festival 2026-12-10).
     retry_after_seconds: retryAfter,
+    ...(copy ? { keys: copy.keys, event_id: copy.event_id } : {}),
   });
   // A connector reason with its own sentence (write_result_not_stored) travels as `detail`, so
   // the CLI renders the same sentence in its language.
@@ -1178,7 +1202,8 @@ export function publicToolError(
   // The marked reason is shown as the reason as well, also in the text (Gegenlesen c61ed429).
   const markedReason = marked && reasonDetail !== null && MARKED_REASONS.has(reasonDetail) ? reasonDetail : null;
   const shownReason = detail ?? markedReason;
-  const reason = shownReason ? `\nGrund: ${shownReason}` : "";
+  const copyKeys = copy && copy.public_code === "VALIDATION_FAILED" && copy.keys.length > 0 ? ` (${copy.keys.join(", ")})` : "";
+  const reason = shownReason ? `\nGrund: ${shownReason}${copyKeys}` : "";
   const content = [{ type: "text" as const, text: `${formatPublicError(rendered)}${reason}\n${assistantHint}` }];
   if (connectorError?.code === "SCOPE_REQUIRED" && requiredScopes.length > 0) {
     return insufficientScopeToolResult({
@@ -1195,6 +1220,8 @@ export function publicToolError(
       ...publicFields,
       ...(detail ?? reasonDetail ? { detail: detail ?? reasonDetail } : {}),
       ...(retryAfter !== null ? { retry_after_seconds: retryAfter } : {}),
+      ...(copy && copy.keys.length > 0 ? { keys: [...copy.keys] } : {}),
+      ...(copy?.event_id ? { event_id: copy.event_id } : {}),
     },
     _meta: { request_id: context.request_id },
     isError: true,

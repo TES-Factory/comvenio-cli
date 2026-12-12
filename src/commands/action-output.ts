@@ -4,6 +4,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
+import { eventCopyVisibilityNotice, type PublicErrorLang } from "@comvenio/connector-contracts";
+
 import type { ConnectorImage, ConnectorTool } from "../mcp/client.ts";
 
 type Json = Record<string, unknown>;
@@ -108,8 +110,8 @@ export function formatActionDescription(actionId: string, tool: ConnectorTool): 
  * for a critical write — the complete confirm command with the SAME key.
  * A different key on confirm is CONFIRMATION_MISMATCH (K16).
  */
-export function formatCallText(result: Json, idempotencyKey: string | undefined): string {
-  const lines = [JSON.stringify(result, null, 2)];
+export function formatCallText(result: Json, idempotencyKey: string | undefined, lang: PublicErrorLang = "de"): string {
+  const lines = [JSON.stringify(result, null, 2), ...copyNotices(result, lang)];
   const confirmation = object(result.confirmation);
   const key = typeof confirmation?.idempotency_key === "string" ? confirmation.idempotency_key : idempotencyKey;
   if (
@@ -128,6 +130,23 @@ export function formatCallText(result: Json, idempotencyKey: string | undefined)
     lines.push("", `Idempotenzschlüssel: ${key} (bei einer Wiederholung unverändert mit --idempotency-key angeben)`);
   }
   return lines.join("\n");
+}
+
+/**
+ * After cai.event.23 set (event-copy v1 § 5.2): one line per entry of `sichtbarkeit` in the CLI's
+ * language — a warning for a form that is saved but not visible now (Exit 0, never an error), the
+ * information "hidden", or the matching place. --json keeps `sichtbarkeit` unchanged instead.
+ */
+function copyNotices(result: Json, lang: PublicErrorLang): string[] {
+  if (result.action_id !== "cai.event.23.copy_set_reset" || result.operation !== "set") return [];
+  const rows = object(result.result)?.sichtbarkeit;
+  if (!Array.isArray(rows)) return [];
+  const label = { warnung: lang === "en" ? "Warning" : "Warnung", auskunft: lang === "en" ? "Note" : "Auskunft", stelle: lang === "en" ? "Place" : "Stelle" };
+  const notices = rows.flatMap((row) => {
+    const notice = eventCopyVisibilityNotice(object(row) ?? {}, lang);
+    return notice ? [`${label[notice.art]}: ${notice.text}`] : [];
+  });
+  return notices.length > 0 ? ["", ...notices] : [];
 }
 
 const EXTENSIONS: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" };

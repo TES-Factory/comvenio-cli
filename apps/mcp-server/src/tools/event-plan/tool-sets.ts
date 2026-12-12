@@ -259,6 +259,11 @@ export class PlanToolSet extends K8ToolSet {
   constructor(dependencies: K8ExecutionDependencies) { super("plan", dependencies); }
 }
 
-export function createK8ToolSets(dependencies: K8ExecutionDependencies): { event: EventToolSet; plan: PlanToolSet } {
-  return { event: new EventToolSet(dependencies), plan: new PlanToolSet(dependencies) };
+/** event-copy v1 § 5.4: the club stage of the texts of the event pages (cai.club.41). */
+export class ClubCopyToolSet extends K8ToolSet {
+  constructor(dependencies: K8ExecutionDependencies) { super("club", dependencies); }
+}
+
+export function createK8ToolSets(dependencies: K8ExecutionDependencies): { event: EventToolSet; plan: PlanToolSet; club: ClubCopyToolSet } {
+  return { event: new EventToolSet(dependencies), plan: new PlanToolSet(dependencies), club: new ClubCopyToolSet(dependencies) };
 }

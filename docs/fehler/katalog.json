@@ -131,6 +131,18 @@
     "next_command": "comvenio action list --json",
     "help": "fehler/validation-failed"
   },
+  "COPY_KEY_NOT_SHOWN": {
+    "de": {
+      "message": "Text wird nicht angezeigt. Es wurde nichts geändert.",
+      "cause": "Diesen Schlüssel kann keine Seite der Veranstaltung zeigen, weder die Standardseite noch ein Copy-Slot. Die anzeigbaren Schlüssel nennt operation keys."
+    },
+    "en": {
+      "message": "Text is not shown. Nothing was changed.",
+      "cause": "No page of the event can show this key, neither the standard page nor a copy slot. Operation keys lists the keys that can be shown."
+    },
+    "next_command": "comvenio action call cai.event.23.copy_set_reset --input '{\"operation\":\"keys\"}'",
+    "help": "fehler/copy-key-not-shown"
+  },
   "CONFIRMATION_REQUIRED": {
     "de": {
       "message": "Diese Aktion muss zuerst bestätigt werden.",
