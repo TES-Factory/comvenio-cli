@@ -228,6 +228,9 @@ const areaHoursWindow = z.object({
   closes_at: dateTime.describe("Ende des Zeitfensters, nach opens_at; sonst lehnt die Action vor dem Senden mit hours_invalid: ende_vor_beginn ab."),
   note: z.string().trim().max(120).nullable().optional(),
 }).strict();
+/** festival-areas v1 § 2.4: the version of a day row as days_show gave it; null = a day without a row yet. */
+const dayVersion = z.number().int().min(0).nullable().describe("Stand der Tageszeile aus days_show (version); null bei einem Tag ohne Zeile.");
+const teamDay = uuid.nullable().optional().describe("Festtag der Einteilung (festival-areas v1 § 3.6); ohne Angabe oder null gilt sie an allen Tagen.");
 const areaChanges = changesOf(areaData).extend(areaImage).strict().refine((value) => Object.keys(value).length > 0);
 // Field names of the event-service (EventAreaNoteCreate/Update): only the content. Notes are always
 // internal; is_public was dropped, the service has no such field and ignored it without an error.
@@ -243,7 +246,8 @@ const leadFields = {
 };
 const oneLeadLabel = (value: { title?: unknown; role?: unknown }) => value.title === undefined || value.role === undefined;
 const LEAD_LABEL_TWICE = "title und role nicht zusammen angeben: role ist der frühere Name von title.";
-const leadData = z.object({ member_id: uuid, ...leadFields }).strict().refine(oneLeadLabel, LEAD_LABEL_TWICE);
+// festival-areas v1 § 3.6: the day of a lead at an area of a merged festival; null or missing = every day.
+const leadData = z.object({ member_id: uuid, ...leadFields, day_event_id: uuid.nullable().optional().describe("Festtag der Leitung (Kennung des Festtags); ohne Angabe oder null gilt sie an allen Tagen.") }).strict().refine(oneLeadLabel, LEAD_LABEL_TWICE);
 // The member of a lead does not change (EventAreaLeadUpdate has no member_id): delete and add instead.
 const leadChanges = z.object(leadFields).strict()
   .refine((value) => Object.keys(value).length > 0, "Mindestens eine Änderung angeben.")
@@ -2075,12 +2079,44 @@ const calendarDay = date.refine((value) => {
  * value and the card's version. Another form (the whole card, no version, another item or value) is
  * no success; for the saved switch the runtime reports SAVED_RESPONSE_UNREADABLE with the card's id.
  */
-const soldOutAnswer = z.object({ event_menu_id: uuid, menu_item_id: uuid, sold_out: z.boolean(), version: z.number().int().min(0) }).strict();
+const soldOutAnswer = z.object({ event_menu_id: uuid, menu_item_id: uuid, sold_out: z.boolean(), version: z.number().int().min(0), day_event_id: uuid.optional() }).strict();
 const soldOutSwitched: K8ResultCheck = (result, input) => {
   const parsed = soldOutAnswer.safeParse(result);
   const sent = input !== null && typeof input === "object" && !Array.isArray(input) ? input : {};
   return parsed.success && parsed.data.event_menu_id.toLowerCase() === String(sent.event_menu_id).toLowerCase()
-    && parsed.data.menu_item_id.toLowerCase() === String(sent.menu_item_id).toLowerCase() && parsed.data.sold_out === sent.sold_out;
+    && parsed.data.menu_item_id.toLowerCase() === String(sent.menu_item_id).toLowerCase() && parsed.data.sold_out === sent.sold_out
+    // menu-sold-out-staff v1.1 § 3: with a day sent the answer names that day; a service that ignores the field would
+    // have switched the whole card and answers without it. A day card names its own day without one being sent.
+    && (typeof sent.day_event_id !== "string" || parsed.data.day_event_id?.toLowerCase() === sent.day_event_id.toLowerCase());
+};
+const DAY_RULE_MODES = ["wie_fest", "eigene", "keine"] as const;
+const dayRuleAnswer = z.object({ mode: z.enum(DAY_RULE_MODES), gesetzt: z.boolean(), aktiv: z.boolean(), karten: z.array(uuid).max(500) });
+const sentObject = (input: unknown): Record<string, unknown> => input !== null && typeof input === "object" && !Array.isArray(input) ? input as Record<string, unknown> : {};
+const sameUuid = (left: unknown, right: unknown) => typeof left === "string" && typeof right === "string" && left.toLowerCase() === right.toLowerCase();
+/** festival-areas v1 § 4.2 (K28): the rule as sent, set; the answer's cards say what the day shows. */
+const dayRuleSaved: K8ResultCheck = (result, input) => {
+  const parsed = dayRuleAnswer.safeParse(result);
+  return parsed.success && parsed.data.mode === sentObject(input).mode && parsed.data.gesetzt;
+};
+/** festival-areas v1 § 4.2: reset = back to wie_fest, no rule row. */
+const dayRuleReset: K8ResultCheck = (result) => {
+  const parsed = dayRuleAnswer.safeParse(result);
+  return parsed.success && parsed.data.mode === "wie_fest" && !parsed.data.gesetzt;
+};
+/** festival-areas v1 § 2.4 (K28): the stored row of this day with the sent state; the version rose. */
+const daySaved: K8ResultCheck = (result, input) => {
+  const row = sentObject(result);
+  const sent = sentObject(input);
+  const before = sent.version;
+  return sameUuid(row.day_event_id, sent.day_event_id) && row.is_active === sent.is_active && row.public_text === sent.public_text
+    && typeof row.version === "number" && Number.isInteger(row.version) && row.version > (typeof before === "number" ? before : 0);
+};
+/** festival-areas v1 § 2.3 (K28): the answer names the area and the day and holds as many windows as were sent. */
+const dayHoursSaved: K8ResultCheck = (result, input) => {
+  const row = sentObject(result);
+  const sent = sentObject(input);
+  return sameUuid(row.area_id, sent.area_id) && sameUuid(row.day_event_id, sent.day_event_id) && Array.isArray(row.windows)
+    && Array.isArray(sent.windows) && row.windows.length === sent.windows.length;
 };
 const festivalRequestOutput = z.union([
   confirmationPreviewOut,
@@ -2278,8 +2314,19 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
       target_event_ids: z.array(uuid).min(1).max(100).describe("Festtage derselben Festfamilie, in die kopiert wird."),
     }, true),
     branch("hours_show", { area_id: uuid }), branch("hours_set", { area_id: uuid, hours: z.array(areaHoursWindow).max(AREA_HOURS_MAX) }),
-  ])),
-  "cai.event.10.assignment_list_add_remove_clear": contract(union([branch("list", { area_id: uuid }), branch("add", { area_id: uuid, event_id: uuid, member_id: uuid }), branch("remove", { area_id: uuid, member_id: uuid }, true), branch("clear", { area_id: uuid }, true)])),
+    // festival-areas v1 § 2.3, § 2.4, § 8: the day rows of an area of a merged festival and the windows of one day.
+    // All fields are sent: public_text null = the area's text, version null = a day without row (the stand read by days_show).
+    branch("days_show", { area_id: uuid }),
+    branch("day_set", {
+      area_id: uuid, day_event_id: uuid, is_active: z.boolean(),
+      public_text: z.string().max(20_000).nullable().describe("Öffentlicher Text dieses Tags; null = der Text des Bereichs."),
+      version: dayVersion,
+    }),
+    branch("hours_day_set", { area_id: uuid, day_event_id: uuid, windows: z.array(areaHoursWindow).max(AREA_HOURS_MAX), version: dayVersion }),
+  ]), output, { day_set: daySaved, hours_day_set: dayHoursSaved }),
+  "cai.event.10.assignment_list_add_remove_clear": contract(union([branch("list", { area_id: uuid }), branch("add", { area_id: uuid, event_id: uuid, member_id: uuid, day_event_id: teamDay }), branch("remove", { area_id: uuid, member_id: uuid, day_event_id: uuid.optional().describe("Nur an diesem Festtag entfernen.") }, true),
+    // festival-areas v1 § 3.6: at an area of a merged festival "remove all" names a day or says alle_tage explicitly.
+    branch("clear", { area_id: uuid, day_event_id: uuid.optional().describe("Nur die Einteilung dieses Festtags entfernen."), alle_tage: z.literal(true).optional().describe("Ausdrücklich alle Tage (bei einem Bereich eines zusammengeführten Fests nötig, wenn kein Festtag genannt ist).") }, true).refine((value) => value.day_event_id === undefined || value.alle_tage === undefined, "Entweder day_event_id oder alle_tage angeben, nicht beides.")])),
   "cai.event.11.lead_list_add_update_delete": contract(union([branch("list", { area_id: uuid }), branch("add", { area_id: uuid, lead: leadData }), branch("update", { lead_id: uuid, changes: leadChanges }), branch("delete", { lead_id: uuid }, true)])),
   "cai.event.12.area_note_list_add_update_delete": contract(union([branch("list", { area_id: uuid, limit: z.number().int().min(1).max(200).default(50), offset: z.number().int().min(0).default(0) }), branch("add", { area_id: uuid, note: noteData }), branch("update", { note_id: uuid, changes: noteData }), branch("delete", { note_id: uuid }, true)])),
   "cai.event.13.program_list_add_update_delete_reorder": contract(union([branch("list", { event_id: uuid }), branch("add", { event_id: uuid, item: programData.extend({ area_id: uuid }).strict() }), branch("update", { item_id: uuid, changes: programData.extend({ area_id: uuid }).partial().strict() }), branch("delete", { item_id: uuid }, true), branch("reorder", { event_id: uuid, item_ids: z.array(uuid).min(1).max(1_000) }, true)])),
@@ -2549,7 +2596,12 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
   "cai.event.28.menu_list_assign_unassign": contract(union([branch("list", { event_id: uuid }), branch("assign", { event_id: uuid, event_area_id: uuid, menu_id: uuid, notes: text.nullable().optional() }), branch("unassign", { event_menu_id: uuid }, true),
     // menu-sold-out-staff v1 § 5: one item of this card on or off over the switch route (§ 3.1),
     // never the whole list (the list route needs If-Match, § 3.3).
-    branch("sold_out", { event_id: uuid, event_menu_id: uuid, menu_item_id: uuid, sold_out: z.boolean() }, true)]), output, { sold_out: soldOutSwitched }),
+    // menu-sold-out-staff v1.1 § 3, § 5: day_event_id names the festival day of the switch (mandatory at a card of a merged festival).
+    branch("sold_out", { event_id: uuid, event_menu_id: uuid, menu_item_id: uuid, sold_out: z.boolean(), day_event_id: uuid.optional().describe("Festtag der Umschaltung; bei einer Karte des Fests (nicht einer Tageskarte) eines zusammengeführten Fests nötig.") }, true),
+    // festival-areas v1 § 4.2, § 4.3, § 8: the card rule of an area on one festival day (event_id = the festival day).
+    branch("day_rule", { event_id: uuid.describe("Kennung des Festtags."), event_area_id: uuid.describe("Bereich der Festwurzel."), mode: z.enum(DAY_RULE_MODES).describe("wie_fest: die Karten des Fests; eigene: die Karten dieses Tags; keine: an diesem Tag keine Karte.") }, true),
+    branch("day_rule_reset", { event_id: uuid.describe("Kennung des Festtags."), event_area_id: uuid.describe("Bereich der Festwurzel.") }, true),
+    branch("day_rule_show", { event_id: uuid.describe("Kennung des Fests."), event_area_id: uuid, day_event_id: uuid.optional().describe("Festtag; ohne Angabe die Karten des Fests.") })]), output, { sold_out: soldOutSwitched, day_rule: dayRuleSaved, day_rule_reset: dayRuleReset }),
 
   "cai.plan.01.list": contract(plain({ event_id: uuid })),
   "cai.plan.02.show": contract(plain({ plan_id: uuid })),

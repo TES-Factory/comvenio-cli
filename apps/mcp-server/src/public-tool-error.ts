@@ -218,6 +218,24 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "area_merge_lauf_nicht_freigebbar",
   "area_merge_lauf_nicht_zurueckspielbar",
   "area_merge_lauf_nicht_vergleichbar",
+  // festival-areas v1 § 2.3 to § 4 (handlers.ts AREA_DAY_CODES): the codes of the day routes, prefixed by the connector; the forms
+  // with counts (tag_hat_eintraege) or the festival root (bereich_gehoert_zum_fest) also in FESTIVAL_LIST_FORMS.
+  "area_day_fest_nicht_umgestellt",
+  "area_day_bereich_gehoert_zum_fest",
+  "area_day_text_leer",
+  "area_day_stand_veraltet",
+  "area_day_tag_hat_eintraege",
+  "area_day_pruefung_nicht_moeglich",
+  "area_day_tag_nicht_im_fest",
+  "area_day_bereich_tag_inaktiv",
+  "area_day_bereich_nicht_im_fest",
+  "area_day_bereich_name_vergeben",
+  "area_day_tagesroute_verwenden",
+  "area_day_tag_noetig",
+  "area_day_tag_passt_nicht",
+  "area_day_karte_nicht_am_tag",
+  "area_day_fest_wird_umgestellt",
+  "area_day_bereich_zusammengefuehrt",
 ]);
 
 // Data anchors, R7 and R8 (homepage-datenanker v1 §A.5): the class names the rule, never a value.
@@ -1025,7 +1043,13 @@ const FESTIVAL_NAMED: ReadonlyArray<readonly [RegExp, string]> = [
  */
 /** A word of the abort detail (area-merge.ts abortDetail): a code or an error class name, or "?". */
 const ABORT_WORD = String.raw`(?:\?|[A-Za-z][A-Za-z0-9_.]{0,63})`;
+/** A count of a day (handlers.ts dayCount): digits or "?" for "not countable". */
+const DAY_COUNT = String.raw`(?:\?|[0-9]{1,7})`;
 const FESTIVAL_LIST_FORMS = [
+  // festival-areas v1 § 2.4: the entries of the day that stop its deactivation; numbers or "?" only.
+  new RegExp(String.raw`^area_day_tag_hat_eintraege \(fenster: ${DAY_COUNT}, programm: ${DAY_COUNT}, aufgaben: ${DAY_COUNT}, schichten: ${DAY_COUNT}, karten: ${DAY_COUNT}\)$`, "u"),
+  // festival-areas v1 § 3.1: the festival root an area has to be created at.
+  /^area_day_bereich_gehoert_zum_fest \(fest: [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\)$/u,
   // festival-areas v1 § 7.4: the aborted run with step, service, reason and what was played back (words only).
   new RegExp(String.raw`^area_merge_lauf_abgebrochen \(schritt: ${ABORT_WORD}, dienst: ${ABORT_WORD}, grund: ${ABORT_WORD}, zurueckgespielt: (?:keine|${ABORT_WORD}=${ABORT_WORD}(?:; ${ABORT_WORD}=${ABORT_WORD}){0,5})\)$`, "u"),
   /^parade_assembly_(?:other_group|dropped) \(Positionen: [1-9][0-9]{0,2}(?:, [1-9][0-9]{0,2}){0,39}\)$/u,

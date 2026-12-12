@@ -407,7 +407,9 @@ function upstreamError(
   // menu-sold-out-staff v1 § 1, § 3.1, MSO-A7: the staff check behind the switch route could not
   // run (task- or member-service down); the supply-service refuses with 503 before it writes. A
   // definite refusal, never an unknown outcome. Only this code of the supply-service.
-  if (status === 503 && service === "supply" && body.code === "pruefung_nicht_moeglich") {
+  // festival-areas v1 § 2.4: the event-service's day route refuses the same way when the entries of
+  // the day cannot be counted (task- or supply-service down): the day is never deactivated blindly.
+  if (status === 503 && (service === "supply" || service === "event") && body.code === "pruefung_nicht_moeglich") {
     return { code: "CONFLICT", retryable: false, detail: body.code, nothing_written: true };
   }
   // shift-confirmation v1 (task-service): the member-service could not be asked whether the target
