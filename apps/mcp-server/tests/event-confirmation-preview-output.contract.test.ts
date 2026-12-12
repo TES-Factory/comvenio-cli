@@ -19,6 +19,8 @@ const context = { club_id: club, subject_id: "44444444-4444-4444-8444-4444444444
 const request = "33333333-3333-4333-8333-333333333333";
 const post = "55555555-5555-4555-8555-555555555555";
 const report = "66666666-6666-4666-8666-666666666666";
+const mergeRun = "77777777-7777-4777-8777-777777777777";
+const planHash = "c".repeat(64);
 const client = {
   // The festival of the selected club: the festival previews check it first (catering stage B, codex finding 1).
   // The festival requests' preview reads the club's list of requests instead (event-anfrage v1 § 3.3).
@@ -30,6 +32,9 @@ const client = {
     ? [{ id: post, body: "Hallo", author_name: "Gast", moderation_status: "pending", pruefung: "unauffaellig", freigabe_stand: "2027-06-13T10:00:00Z", meldungen: [{ id: report, grund: "sonstiges", begruendung: "x", sperrt: true }] }]
     : r.path === `/events/areas/by-event/${event}`
     ? []
+    // The merge of the day areas (festival-areas v1 § 7.4): run and rollback read the runs; a run that ran passes both previews.
+    : r.path === `/events/${event}/areas/merge`
+    ? { festival_id: event, areas_merged_at: null, wird_umgestellt: false, laeufe: [{ merge_run_id: mergeRun, status: "gelaufen", plan_hash: planHash, created_at: null, gesperrt: 0 }] }
     : r.path === `/events/${event}/guest-capabilities`
     ? { guest_clubs: "v6", public_sections: "v4", catering: "v4.2", lageplan: "v5", view_codes_enabled: false }
     : ({ id: event, club_id: club, title: "FEST-SIM Gründungsfest", status: "planned", visibility_scope: "public", start_time: "2027-06-12T18:00:00+02:00", end_time: null }),
@@ -64,7 +69,7 @@ describe("the preview of every confirmed event operation fits its published outp
 
   for (const [definition, operation] of confirmed) {
     test(`${definition.action_id} ${operation.operation}`, async () => {
-      const input = { club_id: club, operation: operation.operation, event_id: event, anfrage_id: request, post_id: post, report_id: report, entscheidung: "bleibt", begruendung: "Passt." };
+      const input = { club_id: club, operation: operation.operation, event_id: event, anfrage_id: request, post_id: post, report_id: report, entscheidung: "bleibt", begruendung: "Passt.", merge_run_id: mergeRun, plan_hash: planHash };
       const preview = await buildEventPreview(definition, operation, input, context, client);
       let wrote = false;
       const result = await new EventConfirmationPolicy().confirmOrPreview(

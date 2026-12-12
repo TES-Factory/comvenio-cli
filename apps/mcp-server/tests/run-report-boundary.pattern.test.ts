@@ -110,6 +110,7 @@ const CONTENT: Record<string, { fields: readonly string[]; why: string }> = {
   "cai.plan.16.surroundings": { fields: ["$.warnings", ".preview.summary"], why: "the connector's own fixed warning sentences on the plan (event-plan/handlers.ts surroundingsWarnings), and its fixed sentence of the confirmation preview (event-plan/preview.ts)" },
   "cai.event.40.festival_roles": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
   "cai.event.43.live_pause": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
+  "cai.event.44.area_merge": { fields: [".preview.summary", ".blocked[].reason", ".rows[].reason", ".services[].gruende[].reason", ".zusammenfassung.sperren[].reason"], why: "the connector's fixed sentence of the confirmation preview (event-plan/area-merge.ts), and the merge report's reason codes (festival-areas v1 § 7.4), typed by a code pattern; a word outside it passes as unbekannt (area-merge.ts)" },
   "cai.event.42.festival_role_types": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
   "cai.plan.15.layout": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
   "cai.menu.12.allergen_review": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (supply-menu-shopping/preview.ts)" },
