@@ -748,6 +748,20 @@ const previewEffectOut = z.object({
   allergen_details: z.string().max(300).optional(),
   cross_contact_note: z.string().max(300).optional(),
   option: z.string().max(500).optional(),
+  // guest-feed v2.1: the moment under review (its text and name as the planner shows them, never an
+  // address of a suspicious image) and the reports of a decision (never name or contact of a reporter).
+  post_id: uuid.optional(),
+  text: optText(2_000),
+  author_name: optText(400),
+  ort: optText(400),
+  pruefung: optText(80),
+  personen: optText(80),
+  leinwand_wunsch: z.boolean().optional(),
+  meldung_offen: z.boolean().optional(),
+  bild_hinweis: optText(80),
+  entscheidung: optText(40),
+  pausiert: z.boolean().optional(),
+  reports: z.array(z.object({ id: uuid, grund: optText(80), begruendung: optText(1_000), betroffen: optText(40) })).max(51).optional(),
   // Options whose release a replacement of the meals resets.
   options: z.array(z.object({
     name: z.string().max(200), menu_item: optText(500), allergens: z.array(z.string().max(40)).max(14),
@@ -2131,19 +2145,38 @@ const feedItemOut = z.object({
   image_url: feedUrl, media_type: optText(20), created_at: z.string().max(64), reaction_count: z.number().int().min(0),
 });
 const feedPostOut = feedItemOut.extend({ moderation_status: z.string().max(20), awaiting_approval: z.boolean() });
+// One report as the planner sees it (guest-feed v2.1 § 1 Nr. 1): no name and no contact of the reporter.
+// Unknown values (reason, concerned) are text, never an enum: a new word of the service stays readable.
+const feedReportOut = z.object({
+  id: uuid, grund: optText(80), begruendung: optText(1_000), betroffen: optText(40), sperrt: z.boolean(), angemeldet: z.boolean(),
+  created_at: z.string().max(64), entscheidung: optText(40), entscheidung_begruendung: optText(2_000), entschieden_at: z.string().max(64).nullable().optional(),
+});
 // Without guest_name: author_name carries the guest's name already; the guest's e-mail never leaves the service.
+// The v2 fields (guest-feed v2.1 § 1 Nr. 1) are text as the service words them. A suspicious image comes without
+// any address (GF21-A2); bild_hinweis then says where to look at it.
 const feedModerationOut = z.object({
   id: uuid, body: optText(2_000), author_name: optText(400), posted_as_club_id: uuid.nullable().optional(),
-  image_url: feedUrl, media_type: optText(20), moderation_status: z.string().max(20),
+  image_url: feedUrl, thumb_url: feedUrl, bild_hinweis: optText(80), media_type: optText(20), moderation_status: z.string().max(20),
   hidden_by_admin: z.boolean(), flagged_for_review: z.boolean(), reported_count: z.number().int().min(0),
   created_at: z.string().max(64), published_at: z.string().max(64).nullable().optional(),
+  pruefung: optText(80), vorlage_grund: optText(300), ort_area_id: optText(80), ort_herkunft: optText(80),
+  leinwand_wunsch: z.boolean().optional(), leinwand: z.boolean().optional(), personen: optText(80),
+  meldung_offen: z.boolean().optional(), vorlaeufig_verborgen: z.boolean().optional(), freigabe_stand: z.string().max(64).nullable().optional(),
+  meldungen: z.array(feedReportOut).max(100).optional(),
+});
+// The answer of a decision over reports (message-service POST /event-feed/reports/{id}/entscheidung).
+const feedDecisionOut = z.object({
+  report_ids: z.array(uuid).max(100), entscheidung: z.string().max(40),
+  meldung_offen: z.boolean(), vorlaeufig_verborgen: z.boolean(), hidden_by_admin: z.boolean(),
 });
 // An edited post: moderation_status is read after the write; null when that read failed.
 const feedEditOut = z.object({
   id: uuid, title: optText(FEED_TITLE_MAX), body: optText(2_000), moderation_status: z.string().max(20).nullable(),
   hidden_by_admin: z.boolean(), flagged_for_review: z.boolean(), updated_at: z.string().max(64).nullable(),
 }).strip();
-const feedOutput = z.union([confirmationPreviewOut, z.array(feedItemOut).max(100), feedPostOut, z.array(feedModerationOut).max(200), feedModerationOut, feedEditOut]);
+const feedOutput = z.union([confirmationPreviewOut, z.array(feedItemOut).max(100), feedPostOut, z.array(feedModerationOut).max(200), feedModerationOut, feedEditOut, feedDecisionOut]);
+// The emergency brake of a festival (guest-feed v2.1 § 2): the value, with the festival's id for a festival day.
+const livePauseOut = z.union([confirmationPreviewOut, z.object({ event_id: uuid, pausiert: z.boolean(), fest_id: uuid.optional() }).strict()]);
 
 export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContract>> = Object.freeze({
   "cai.event.01.list": contract(plain({ range: localRange, view: z.string().max(80).optional(), complexity: z.enum(["simple", "multi_day"]).optional(), limit: z.number().int().min(1).max(200).default(50), cursor: z.string().max(500).optional() })),
@@ -2370,9 +2403,20 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     branch("post", { event_id: uuid, post: feedPostIn }, true),
     branch("edit", { event_id: uuid, post_id: uuid, changes: feedEditIn }, true),
     branch("moderation", { event_id: uuid, include_published: z.boolean().default(true), limit: z.number().int().min(1).max(200).default(100), offset: z.number().int().min(0).max(100_000).default(0) }),
-    branch("approve", { event_id: uuid, post_id: uuid }, true),
+    branch("approve", { event_id: uuid, post_id: uuid, leinwand: z.boolean().optional().describe("false = nur auf der Seite („Nur Seite“); ohne Angabe gilt der Wunsch des Gasts, wenn Ort und Angabe zu Personen vorliegen.") }, true),
+    branch("leinwand", { event_id: uuid, post_id: uuid, leinwand: z.boolean().describe("false nimmt den Moment sofort von der Leinwand; true braucht eine Bestätigung.") }, true),
+    branch("report_decide", {
+      event_id: uuid, report_id: uuid, entscheidung: z.enum(["bleibt", "entfernt"]),
+      begruendung: z.string().trim().min(1).max(1_000).describe("Pflicht; geht in der Mitteilung an die Meldenden mit."),
+      weitere_report_ids: z.array(uuid).max(50).optional().describe("Weitere Meldungen desselben Beitrags, über die gleichzeitig entschieden wird."),
+    }, true),
     branch("reject", { event_id: uuid, post_id: uuid }),
   ]), feedOutput),
+  // The emergency brake "Mitmachen pausieren" (guest-feed v2.1 § 2): get reads, set true at once, false confirmed.
+  "cai.event.43.live_pause": contract(union([
+    branch("get", { event_id: uuid }),
+    branch("set", { event_id: uuid, pausiert: z.boolean().describe("true zieht die Notbremse sofort; false löst sie erst nach einer Bestätigung.") }, true),
+  ]), livePauseOut),
   // Image of a moment: the CLI fills source_file_id, filename, content_type and expected_size from --file.
   "cai.event.37.feed_image_upload": contract(plain({
     event_id: uuid, source_file_id: uuid, filename: z.string().trim().min(1).max(255),
