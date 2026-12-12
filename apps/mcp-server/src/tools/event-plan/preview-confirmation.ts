@@ -53,7 +53,7 @@ export class EventConfirmationPolicy implements EventConfirmationPort {
 
   async confirmOrPreview(
     request: EventConfirmationRequest,
-    mutation: () => Promise<JsonValue>,
+    mutation: (bound?: { [key: string]: JsonValue }) => Promise<JsonValue>,
   ): Promise<JsonValue> {
     const context = request.mutation.context;
     if (!context.subject_id || !context.club_id) {
@@ -97,6 +97,8 @@ export class EventConfirmationPolicy implements EventConfirmationPort {
             inputDigest,
             confirmationToken,
           ),
+          // What the preview read for the write (guest-feed v2.1 GF21-A1), sealed like the record.
+          ...(request.bound ? { bound: request.bound } : {}),
         },
         this.#ttlMs,
       );
@@ -125,6 +127,8 @@ export class EventConfirmationPolicy implements EventConfirmationPort {
         "Die Event-Bestätigung ist ungültig, abgelaufen oder gehört zu einem anderen Kontext.",
       );
     }
-    return mutation();
+    // The write sends what the preview read, not what a read at confirmation time would show.
+    const bound = stored.bound;
+    return mutation(bound !== null && typeof bound === "object" && !Array.isArray(bound) ? bound : undefined);
   }
 }

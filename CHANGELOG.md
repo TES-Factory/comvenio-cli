@@ -9,6 +9,20 @@ Die Einträge folgen
 
 ### Added
 
+- Notbremse und Moderation der Momente per CLI (Vertrag guest-feed v2.1, angenommen für DEV; nur DEV):
+  `cai.event.36… moderation` liefert die Felder aus guest-feed v2 (`pruefung`, `vorlage_grund`, Ort, `leinwand_wunsch`,
+  `leinwand`, `personen`, `meldung_offen`, `vorlaeufig_verborgen`, `freigabe_stand`, `meldungen`), ohne Name und
+  Kontakt der Meldenden, ohne E-Mail des Gasts und bei `pruefung = auffaellig` ohne Bildadresse (`bild_hinweis`:
+  „Bild auffällig, im Planer ansehen“). `approve` nimmt `leinwand`, zeigt in der Vorschau Wunsch, Ort, Personen,
+  Prüfung und offene Meldungen und sendet in der Bestätigung genau den `freigabe_stand` der Vorschau; die 409 des
+  Dienstes (`neu_pruefen`, `leinwand_nicht_erlaubt`, `meldung_offen`) werden ohne zweiten Versuch weitergegeben. Neu:
+  `leinwand` (aus: sofort, an: mit Bestätigung) und `report_decide` (immer mit Bestätigung, `begruendung` Pflicht,
+  `weitere_report_ids`). Jeder Schreibschritt prüft vorher, dass Beitrag oder Meldung in der Moderationsliste dieses
+  Events steht (`feed_post_unknown`, `feed_report_unknown`; ersetzt `feed_post_not_in_event`). Neue Aktion
+  `cai.event.43.live_pause` (`get`, `set`): die Notbremse an sofort, aus nur mit Bestätigung, nur über
+  `PUT /events/{id}/live-pause`. Neue öffentliche Fehlerpunkte: `neu_pruefen`, `leinwand_nicht_erlaubt`,
+  `meldung_offen`, `bereits_entschieden`, `nur_entfernen`, `live_pause_requires_festival`.
+
 - Gastvereine per QR, Planer-Seite (Verträge event-festival-guest-clubs v6 § 11, event-festival-public-sections
   v4 § 4, event-festival-catering v4.2 § 4, event-lageplan-3d v5 § 5; nur DEV): neue Operationen in
   `cai.event.29…`: `capabilities`, `lock_code` (kritisch, `include_view_codes`), `view_codes_summary`,

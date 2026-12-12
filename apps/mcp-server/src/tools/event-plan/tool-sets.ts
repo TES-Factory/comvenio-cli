@@ -111,6 +111,23 @@ function validateK8RuntimeCoverage(): void {
   }
 }
 
+/**
+ * Operations that ask for a confirmation in one direction only (guest-feed v2.1): the safe direction
+ * (a moment off the canvas, the brake pulled) is written at once, the other one is confirmed. Their
+ * risk class stays critical_write, so the preview and the confirmation route work as for any other
+ * critical write; the rule only lets the safe call skip them.
+ */
+const CONFIRMS_WHEN: Readonly<Record<string, (input: { [key: string]: JsonValue }) => boolean>> = {
+  "cai.event.36.feed_list_post_moderation_approve_reject:leinwand": (input) => input.leinwand === true,
+  "cai.event.43.live_pause:set": (input) => input.pausiert === false,
+};
+
+function confirmsBeforeWriting(actionId: string, operation: string, input: JsonValue): boolean {
+  const rule = CONFIRMS_WHEN[`${actionId}:${operation}`];
+  if (rule === undefined) return true;
+  return input !== null && typeof input === "object" && !Array.isArray(input) ? rule(input) : true;
+}
+
 export abstract class K8ToolSet {
   readonly domain: K8Domain;
   readonly #dependencies: K8ExecutionDependencies;
@@ -179,23 +196,25 @@ export abstract class K8ToolSet {
       throw connectorError(context, "TENANT_MISMATCH", "Die Aktion überschreitet den gewählten Abteilungskontext.");
     }
 
-    const mutation = async () => executeK8Operation(definition.action_id, operation.operation, input, context, this.#dependencies.client);
+    const mutation = async (bound?: { [key: string]: JsonValue }) => executeK8Operation(definition.action_id, operation.operation, input, context, this.#dependencies.client, bound);
     const replayGuard = k8ReplayGuard(definition.action_id, operation.operation, input, context, this.#dependencies.client);
     const replay = replayGuard ? { replay_guard: replayGuard } : {};
     try {
       let result: JsonValue;
-      if (operation.execution_gate === "job") {
+      const confirmed = operation.execution_gate === "event_confirmation" && confirmsBeforeWriting(definition.action_id, operation.operation, input);
+      const gate = operation.execution_gate === "event_confirmation" && !confirmed ? "write_safety" : operation.execution_gate;
+      if (gate === "job") {
         if (!this.#dependencies.job_starter) throw connectorError(context, "CONFIG_INVALID", "Der sichere Event-Datei-Job-Start ist nicht konfiguriert.");
         result = await this.#dependencies.job_starter.start({ definition, operation, input, context, capability_snapshot: snapshot });
-      } else if (operation.execution_gate === "write_safety") {
+      } else if (gate === "write_safety") {
         if (!this.#dependencies.write_safety) throw connectorError(context, "CONFIG_INVALID", "Der Write-Safety-Flow ist nicht konfiguriert.");
-        result = await this.#dependencies.write_safety.execute({ definition, operation, input, context, capability_snapshot: snapshot, ...replay }, mutation);
-      } else if (operation.execution_gate === "event_confirmation") {
+        result = await this.#dependencies.write_safety.execute({ definition, operation, input, context, capability_snapshot: snapshot, ...replay }, () => mutation());
+      } else if (gate === "event_confirmation") {
         if (!this.#dependencies.write_safety) throw connectorError(context, "CONFIG_INVALID", "Der Write-Safety-Flow ist nicht konfiguriert.");
         const preview = await buildEventPreview(definition, operation, input, context, this.#dependencies.client);
         const confirmationPort = this.#dependencies.event_confirmation ?? this.#confirmation;
         try {
-          result = await confirmationPort.confirmOrPreview({ mutation: { definition, operation, input, context, capability_snapshot: snapshot }, ...preview, confirmation: confirmationFrom(input) }, () => this.#dependencies.write_safety!.execute({ definition, operation, input, context, capability_snapshot: snapshot, ...replay }, mutation));
+          result = await confirmationPort.confirmOrPreview({ mutation: { definition, operation, input, context, capability_snapshot: snapshot }, ...preview, confirmation: confirmationFrom(input) }, (bound) => this.#dependencies.write_safety!.execute({ definition, operation, input, context, capability_snapshot: snapshot, ...replay }, () => mutation(bound)));
         } catch (error) {
           if (!isConnectorError(error) && error instanceof Error && /Bestätigung/u.test(error.message)) {
             throw connectorError(context, "CONFIRMATION_MISMATCH", "Die Bestätigung ist ungültig, abgelaufen oder passt nicht mehr zur Wirkungsvorschau.");
@@ -243,6 +262,11 @@ export abstract class K8ToolSet {
         }
         if (definition.action_id === "cai.event.35.page_scaffold" && error.detail === "stufe_aus") {
           throw createConnectorError({ code: "NOT_FOUND", message: "Diese Funktion ist noch nicht freigegeben.", request_id: context.request_id, retryable: false, detail: "stufe_aus" });
+        }
+        // guest-feed v2.1 GF21-A3: the CLI's own stop before a write, the post or report is not in this event's
+        // moderation list (fixed words with their sentences in public-errors.ts).
+        if (definition.action_id === "cai.event.36.feed_list_post_moderation_approve_reject" && (error.detail === "feed_post_unknown" || error.detail === "feed_report_unknown")) {
+          throw createConnectorError({ code: "NOT_FOUND", message: error.message, request_id: context.request_id, retryable: false, detail: error.detail });
         }
         throw connectorError(context, "NOT_FOUND", "Die angeforderte Event-/Plan-Ressource wurde nicht gefunden.");
       }

@@ -1,6 +1,7 @@
 import type { ComvenioApiClient } from "@comvenio/comvenio-client";
 import { createConnectorError, isConnectorError, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
 
+import { feedReviewPreview } from "./feed-moderation.ts";
 import { festivalRootId, namesAssembly, namesMealService, requireGuestCapability, type GuestCapabilityKey } from "./guest-capabilities.ts";
 import { GUEST_SURROUNDINGS_RIGHTS_SENTENCE } from "./schemas.ts";
 import { LABEL_RULE_SENTENCE, NEW_PERSON_SENTENCE, NO_RIGHTS_SENTENCE, namesRoleType, newPersons, readRoleTypes } from "./festival-role-types.ts";
@@ -34,6 +35,10 @@ const FESTIVAL_PLANNER: ReadonlySet<string> = new Set([
 const OWN_CLUB_EVENT: ReadonlySet<string> = new Set(["cai.event.35.page_scaffold", "cai.event.36.feed_list_post_moderation_approve_reject"]);
 /** The event's guest feed (moments): bound to the selected club like the free event page. */
 const FEED = "cai.event.36.feed_list_post_moderation_approve_reject";
+/** The emergency brake of a festival (guest-feed v2.1 § 2): any event of the selected club, the festival itself checked below. */
+const LIVE_PAUSE = "cai.event.43.live_pause";
+/** guest-feed v2.1 § 2 Nr. 2: the sentence of the confirmation that lets the brake go. */
+export const LIVE_PAUSE_RELEASE_SENTENCE = "Teilen wird wieder möglich; die Leinwand zeigt wieder freigegebene Momente.";
 /** The confirmation of the surroundings, word for word (event-lageplan-3d v3 § 9.1). */
 /** The confirmation of the sponsor surfaces, word for word (event-lageplan-3d v3.2 § 1). */
 export const SURFACES_RIGHTS_SENTENCE = "Ich darf diese Logos im 3D-Plan öffentlich zeigen. Bekommt ein Sponsor etwas für seine Unterstützung, ist an seiner Verknüpfung ‚gesponsert‘ gesetzt.";
@@ -593,12 +598,12 @@ export async function buildEventPreview(
   inputValue: JsonValue,
   context: RequestContext,
   client: ComvenioApiClient,
-): Promise<{ subject: string; summary: string; effects: JsonValue[]; safe_summary?: string; affected_count?: number; affected_known?: false; impact_summary?: string }> {
+): Promise<{ subject: string; summary: string; effects: JsonValue[]; safe_summary?: string; affected_count?: number; affected_known?: false; impact_summary?: string; bound?: JsonObject }> {
   const input = record(inputValue);
   if (definition.action_id === FESTIVAL_REQUESTS) return festivalRequestPreview(operation, input, context, client);
   const mealReport = definition.action_id === "cai.event.32.meal_get_set_orders_summary_export_order" && operation.operation === "order";
   const report = mealReport ? await mealReportPreview(input, context, client) : null;
-  const current = report ? { subject: report.subject, current_state: null } : await eventSubject(input, context, client, FESTIVAL_PLANNER.has(definition.action_id) ? "festival" : OWN_CLUB_EVENT.has(definition.action_id) ? "event" : false);
+  const current = report ? { subject: report.subject, current_state: null } : await eventSubject(input, context, client, FESTIVAL_PLANNER.has(definition.action_id) ? "festival" : OWN_CLUB_EVENT.has(definition.action_id) || definition.action_id === LIVE_PAUSE ? "event" : false);
   const effects: JsonValue[] = [
     { type: "risk", risk_class: operation.risk_class },
     { type: "external_effect", external_effect: operation.external_effect },
@@ -634,6 +639,16 @@ export async function buildEventPreview(
   let affectedCount: number | undefined;
   let affectedKnown: false | undefined;
   let impactSummary: string | undefined;
+  let bound: JsonObject | undefined;
+  if (definition.action_id === LIVE_PAUSE) {
+    // A festival day follows its festival: the service refuses the brake there, so it is said before the confirmation.
+    const own = record(await client.request<JsonValue>({ method: "GET", service: "event", path: `/events/${encodeURIComponent(String(input.event_id))}`, context }));
+    if (typeof own.parent_event_id === "string" && own.parent_event_id !== "") {
+      throw createConnectorError({ code: "VALIDATION_FAILED", message: "Die Notbremse gilt für das ganze Fest, nicht für einen Festtag.", request_id: context.request_id, retryable: false, detail: "live_pause_requires_festival" });
+    }
+    effects.push({ type: "live_pause", pausiert: input.pausiert === true });
+    safeSummary = LIVE_PAUSE_RELEASE_SENTENCE;
+  }
   if (definition.action_id === FESTIVAL_TEMPLATE && operation.operation === "template_apply") {
     const template = templateApplyPreview(input);
     effects.push(...template.effects);
@@ -804,8 +819,11 @@ export async function buildEventPreview(
       effects.push({ type: "feed_post_edited", fields });
       safeSummary = "Der Beitrag in den Momenten der öffentlichen Eventseite wird geändert. Der neue Text wird erneut geprüft: Schlägt die Prüfung an, wird der Beitrag ausgeblendet; ist die Prüfung nicht erreichbar, wartet er auf Freigabe. Bearbeiten kann nur, wer den Beitrag geschrieben hat. Keine Namen oder erkennbaren Personen ohne deren Einverständnis.";
     } else {
-      effects.push({ type: "feed_post_approved" });
-      safeSummary = "Der Beitrag wird freigegeben und erscheint in den Momenten der öffentlichen Eventseite. Ausblenden geht danach mit reject.";
+      // approve, leinwand and report_decide (guest-feed v2.1 § 1): the moment, its facts in words, the stand it binds.
+      const review = await feedReviewPreview(operation.operation, input, context, client);
+      effects.push(...review.effects);
+      safeSummary = review.safe_summary;
+      bound = review.bound;
     }
   } else if (OWN_CLUB_EVENT.has(definition.action_id)) {
     const scaffold = scaffoldPreview(operation.operation, input);
@@ -856,5 +874,7 @@ export async function buildEventPreview(
     // template_apply: the count is known only after the write; the impact line says what is created.
     ...(affectedKnown === false ? { affected_known: false as const } : {}),
     ...(impactSummary ? { impact_summary: impactSummary } : {}),
+    // What the confirmation must send as the person saw it (feed releases); the caller never sees it.
+    ...(bound ? { bound } : {}),
   };
 }
