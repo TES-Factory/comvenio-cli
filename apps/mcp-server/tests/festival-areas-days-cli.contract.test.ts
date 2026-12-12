@@ -433,3 +433,14 @@ describe("the client: a 503 pruefung_nicht_moeglich of the event-service's day r
     expect(error.code).toBe("UPSTREAM_UNAVAILABLE");
   });
 });
+
+describe("menu-sold-out-staff v1.1 § 3: sold_out without a day at a card of a merged festival", () => {
+  test("the service's 422 tag_noetig becomes the reviewed reason area_day_tag_noetig with the reviewed sentence", async () => {
+    const raw = { event_id: fest, event_menu_id: eventMenu, menu_item_id: item, sold_out: true };
+    const { error } = await refusalOf(MENU, "sold_out", raw, { [`PUT ${SOLD_PATH}`]: refused(422, "tag_noetig") });
+    expect(isConnectorError(error)).toBe(true);
+    expect(error.detail).toBe("area_day_tag_noetig");
+    const shown = publicToolError(requestContext(), "https://mcpdev.comvenio.app", error, "write", MENU);
+    expect(shown.structuredContent).toMatchObject({ detail: "area_day_tag_noetig" });
+  });
+});

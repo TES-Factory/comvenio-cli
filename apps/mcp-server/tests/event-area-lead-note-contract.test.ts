@@ -87,3 +87,15 @@ test("note update sends the content with PUT", async () => {
 test("note update without content is refused before any call", () => {
   expect(parses(notes, { operation: "update", note_id: note, changes: {} })).toBe(false);
 });
+
+// `action show` lists the nested fields of an object that describe themselves; the required member of a
+// lead must be one of them (found in the DEV run W8: the show text hid the mandatory lead.member_id).
+test("action show names the required lead.member_id of lead add", async () => {
+  const { z } = await import("zod");
+  const { inputVariants, formatActionDescription } = await import("../../../src/commands/action-output.ts");
+  const inputSchema = z.toJSONSchema(K8_ACTION_SCHEMAS[leads].input);
+  const add = inputVariants(inputSchema).find((variant) => variant.operation === "add")!;
+  const lead = add.fields.find((field) => field.name === "lead")!;
+  expect(lead.nested?.find((inner) => inner.name === "lead.member_id")).toMatchObject({ type: "string", required: true });
+  expect(formatActionDescription(leads, { name: "x", title: "Leitung", inputSchema } as never)).toContain("lead.member_id (string, Pflicht)");
+});
