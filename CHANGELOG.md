@@ -22,6 +22,18 @@ Die Einträge folgen
 - Gerüst der Eventseite: Copy-Slot `{"kind":"event.copy","config":{"key":"…"}}` (Stufe 9,
   `formen_stand` 9, `formen_stand_noetig` 9); neue Ablehnung `scaffold_invalid: copy_key`.
 - Doku: Abschnitt „Texte der Veranstaltungsseite“ mit erzeugter Tabelle aller Textschlüssel.
+- Festrollen frei einstellen (Vertrag festival-roles v1, nur DEV): neue Action
+  `cai.event.42.festival_role_types` (`get` mit `durchsicht`, `set`, `suggestions`, `templates_get`,
+  `templates_set`) für die Arten eines Fests und die Vorlagen des Vereins. `set` und `templates_set` sind
+  bestätigungspflichtig und schreiben mit `If-Match`; Umbenennen gilt sofort, ohne Zusatzfrage und ohne
+  `confirm_consent_scope`. `cai.event.40.festival_roles` reicht `role_type_id` und `role_label` durch, `set`
+  nimmt `role_type_id` (`role` nur noch für ältere Aufrufer), die Vorschau sagt „Festrollen geben keine
+  Rechte. Wer planen soll, braucht eine Rolle im Verein.“ und bei geändertem Namen oder Mitglied „Neue
+  Person: Einwilligungen bitte neu erfassen.“. Ein älterer Stand wird erkannt
+  (`festival_role_types_unavailable`), nichts wird geschrieben. Die Durchsicht des Festprofils listet die
+  öffentlichen Bezeichnungen der Arten. Neue öffentliche Fehlerpunkte: `festival_role_types_unavailable`,
+  `festival_role_type_has_persons`, `festival_role_templates_other_club` und die Sätze der Festrollen-Arten
+  (siehe `docs/fehlerbilder.md`).
 
 - `cai.event.41.festival_overview` (festival-overview v1 § 8, nur DEV): liest die Lage eines Fests
   (Kennzahlen, „Diese Woche“, Fristen) unverändert, wie der event-service sie rechnet. `null` bleibt

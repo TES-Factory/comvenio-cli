@@ -50,6 +50,8 @@ export const K8_EVENT_ACTION_IDS = [
   "cai.event.41.festival_overview",
   // event-festival-public-sections v3 § 1.4: the festival roles with consent per purpose (Festzug, 3D plan), DEV only.
   "cai.event.40.festival_roles",
+  // festival-roles v1 § 3.1-3.3, § 10.2: the festival's role types and the club's templates, DEV only.
+  "cai.event.42.festival_role_types",
 ] as const;
 
 export const K8_PLAN_ACTION_IDS = [
