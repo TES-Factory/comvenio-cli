@@ -29,6 +29,8 @@ export function actionToolName(actionId: string): string {
 // cai.plan.17.surfaces: sponsors on the surfaces of the 3D plan (lageplan-3d v3.2, accepted for DEV only, Tom 2026-12-11).
 // cai.event.42.festival_role_types: role types of a festival and templates of the club (festival-roles v1,
 // accepted for DEV only, Tom 2026-12-11).
+// cai.event.43.live_pause and the moderation of cai.event.36 (approve with leinwand, leinwand, report_decide):
+// guest-feed v2.1, accepted for DEV only (Tom 2026-12-12).
 export const DEVELOPMENT_RELEASED_ACTION_IDS: ReadonlySet<string> = new Set([
   "cai.event.35.page_scaffold", "cai.plan.14.model", "cai.event.36.feed_list_post_moderation_approve_reject",
   "cai.event.37.feed_image_upload", "cai.event.38.public_anchor_sources", "cai.event.39.festival_requests",
@@ -36,6 +38,7 @@ export const DEVELOPMENT_RELEASED_ACTION_IDS: ReadonlySet<string> = new Set([
   "cai.event.41.festival_overview", "cai.club.41.event_copy_defaults",
   "cai.event.42.festival_role_types",
   "cai.plan.17.surfaces",
+  "cai.event.43.live_pause",
 ]);
 /**
  * Actions that exist only on DEV (Test-Personas, Tom 2026-12-05): never in the production

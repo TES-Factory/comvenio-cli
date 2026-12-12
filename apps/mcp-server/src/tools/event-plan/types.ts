@@ -52,6 +52,8 @@ export const K8_EVENT_ACTION_IDS = [
   "cai.event.40.festival_roles",
   // festival-roles v1 § 3.1-3.3, § 10.2: the festival's role types and the club's templates, DEV only.
   "cai.event.42.festival_role_types",
+  // guest-feed v2.1 § 2: the emergency brake "Mitmachen pausieren" of a festival, DEV only.
+  "cai.event.43.live_pause",
 ] as const;
 
 export const K8_PLAN_ACTION_IDS = [
@@ -184,11 +186,17 @@ export interface EventConfirmationRequest {
   affected_known?: false;
   impact_summary?: string;
   effects: JsonValue[];
+  /**
+   * What the preview read and the confirmation must send as the person saw it (guest-feed v2.1
+   * GF21-A1: the freigabe_stand of a moment). Stored with the confirmation, handed to the write
+   * on confirm, never part of the preview the caller sees.
+   */
+  bound?: { [key: string]: JsonValue };
   confirmation: { preview_id: string; confirmation_token: string } | null;
 }
 
 export interface EventConfirmationPort {
-  confirmOrPreview(request: EventConfirmationRequest, mutation: () => Promise<JsonValue>): Promise<JsonValue>;
+  confirmOrPreview(request: EventConfirmationRequest, mutation: (bound?: { [key: string]: JsonValue }) => Promise<JsonValue>): Promise<JsonValue>;
 }
 
 export interface K8ExecutionDependencies {

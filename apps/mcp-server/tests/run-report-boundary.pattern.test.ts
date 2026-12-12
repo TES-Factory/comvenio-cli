@@ -109,6 +109,7 @@ const CONTENT: Record<string, { fields: readonly string[]; why: string }> = {
   "cai.plan.17.surfaces": { fields: [".preview.summary"], why: "the connector's own fixed sentence of the confirmation preview with the confirmation word for word (event-plan/preview.ts)" },
   "cai.plan.16.surroundings": { fields: ["$.warnings", ".preview.summary"], why: "the connector's own fixed warning sentences on the plan (event-plan/handlers.ts surroundingsWarnings), and its fixed sentence of the confirmation preview (event-plan/preview.ts)" },
   "cai.event.40.festival_roles": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
+  "cai.event.43.live_pause": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
   "cai.event.42.festival_role_types": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
   "cai.plan.15.layout": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
   "cai.menu.12.allergen_review": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (supply-menu-shopping/preview.ts)" },
