@@ -724,10 +724,27 @@ export async function buildEventPreview(
   // the tent; one item per call, the other items of the card stay as they are.
   if (definition.action_id === "cai.event.28.menu_list_assign_unassign" && operation.operation === "sold_out") {
     const on = input.sold_out === true;
-    effects.push({ type: "sold_out_item", sold_out: on });
+    const day = typeof input.day_event_id === "string";
+    effects.push({ type: "sold_out_item", sold_out: on, ...(day ? { day: true } : {}) });
     safeSummary = on
       ? "Ein Artikel dieser Karte steht danach öffentlich als ausverkauft („heute aus“, durchgestrichen); die übrigen Artikel bleiben, wie sie sind."
       : "Ein Artikel dieser Karte ist danach wieder verfügbar (nicht mehr ausverkauft); die übrigen Artikel bleiben, wie sie sind.";
+    // menu-sold-out-staff v1.1 § 3: a card of the festival is switched for the named day only.
+    if (day) safeSummary += " Das gilt nur an diesem Festtag; die anderen Tage bleiben, wie sie sind.";
+  }
+  // festival-areas v1 § 4.2: the card rule of one area on one festival day; what a guest sees that day changes.
+  if (definition.action_id === "cai.event.28.menu_list_assign_unassign" && operation.operation === "day_rule") {
+    const mode = typeof input.mode === "string" ? input.mode : "";
+    effects.push({ type: "day_menu_rule", mode });
+    safeSummary = mode === "keine"
+      ? "An diesem Festtag zeigt der Bereich danach keine Karte, öffentlich und im Planer; die Karten des Fests und der anderen Tage bleiben, wie sie sind."
+      : mode === "eigene"
+        ? "An diesem Festtag zeigt der Bereich danach nur die Karten, die diesem Festtag zugewiesen sind; die Karten des Fests und der anderen Tage bleiben, wie sie sind."
+        : "An diesem Festtag zeigt der Bereich danach wieder die Karten des Fests; die anderen Tage bleiben, wie sie sind.";
+  }
+  if (definition.action_id === "cai.event.28.menu_list_assign_unassign" && operation.operation === "day_rule_reset") {
+    effects.push({ type: "day_menu_rule", mode: "wie_fest" });
+    safeSummary = "Die Kartenregel dieses Festtags wird zurückgesetzt: der Bereich zeigt an diesem Tag danach wieder die Karten des Fests; die anderen Tage bleiben, wie sie sind.";
   }
   if (definition.action_id === "cai.event.33.own_group_get_set" && Array.isArray(input.groups)) {
     const publicGroups = input.groups.map(record).filter((item) => item.public_on_map === true).length;

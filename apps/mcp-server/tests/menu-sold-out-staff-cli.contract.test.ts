@@ -164,7 +164,8 @@ describe("§ 1, § 3.1: refusals of the switch route", () => {
   test("a 503 of the same code from another service stays an outage", async () => {
     const fetchImpl = (async () => Response.json({ detail: "pruefung_nicht_moeglich" }, { status: 503 })) as unknown as typeof fetch;
     const client = createComvenioApiClient({ gatewayBaseUrl: "https://api.example.test" }, { fetch: fetchImpl });
-    const error = await client.request({ method: "PUT", service: "event", path: "/x", context: rc(), body: {} }).then(() => null, (e) => e);
+    // The event-service's day route says it too (festival-areas v1 § 2.4, festival-areas-days-cli.contract.test.ts); a club-service does not.
+    const error = await client.request({ method: "PUT", service: "club", path: "/x", context: rc(), body: {} }).then(() => null, (e) => e);
     expect(error.code).toBe("UPSTREAM_UNAVAILABLE");
   });
 

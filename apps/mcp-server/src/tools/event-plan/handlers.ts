@@ -60,6 +60,11 @@ interface RouteSpec {
    * mark); undefined keeps the refusal as it is.
    */
   refusal_reason?: (detail: string, code: string) => string | undefined;
+  /**
+   * Replaces a refusal by its reviewed reason from the coded object of the answer (`{"detail": {"code": …}}`, any
+   * status); undefined keeps it (festival-areas v1: counts of a day, the festival root of an area).
+   */
+  coded_refusal?: (coded: JsonValue, error: unknown, context: RequestContext) => Error | undefined;
   /** Replaces a refusal of this route by the connector's own error (event-copy v1 § 5.2); undefined keeps it. */
   refusal?: (error: unknown, input: JsonObject, context: RequestContext) => Error | undefined;
   /** Adds a second read to the shaped answer (the planner's venue, event-weather-proxy v1.1 § 6). */
@@ -532,13 +537,23 @@ function hoursSetReason(detail: string, code: string): string | undefined {
  * § 8.5: the CLI's own check of end <= start, before any request, names the same reason and sentence
  * as the service for the first such window. The other three reasons only the service decides.
  */
-function hoursInOrder(input: JsonObject, context: RequestContext): void {
-  const windows = Array.isArray(input.hours) ? input.hours.map(asObject) : [];
+function hoursInOrder(input: JsonObject, context: RequestContext, key = "hours"): void {
+  const list = input[key];
+  const windows = Array.isArray(list) ? list.map(asObject) : [];
   if (windows.some((window) => !(Date.parse(String(window.closes_at)) > Date.parse(String(window.opens_at))))) {
     throw refusal(context, "VALIDATION_FAILED", "hours_invalid: ende_vor_beginn", "Das Ende muss nach dem Beginn liegen.");
   }
 }
 simple(area, "hours_show", "GET", by("/events/areas/", "area_id", "/hours"), { prepare: areaOfClub, response: hoursList });
+// festival-areas v1 § 2.3, § 2.4, § 8: the day rows of an area of a merged festival; the answers pass as the service
+// stored them (K28: the write is read back from its own answer, schemas.ts daySaved, dayHoursSaved).
+const dayPath = (suffix: string): PathBuilder => (i) => `/events/areas/${encodeURIComponent(string(i, "area_id"))}${suffix}/${encodeURIComponent(string(i, "day_event_id"))}`;
+simple(area, "days_show", "GET", by("/events/areas/", "area_id", "/days"), { prepare: areaOfClub, response: (value) => value });
+simple(area, "day_set", "PUT", dayPath("/days"), {
+  prepare: areaOfClub,
+  body: (i) => ({ is_active: i.is_active!, public_text: i.public_text ?? null, version: i.version ?? null }),
+  response: (value) => value,
+});
 simple(area, "hours_set", "PUT", by("/events/areas/", "area_id", "/hours"), {
   prepare: (input, client, context) => {
     hoursInOrder(input, context);
@@ -548,12 +563,78 @@ simple(area, "hours_set", "PUT", by("/events/areas/", "area_id", "/hours"), {
   response: hoursList,
   refusal_reason: hoursSetReason,
 });
+simple(area, "hours_day_set", "PUT", dayPath("/hours/days"), {
+  prepare: (input, client, context) => {
+    hoursInOrder(input, context, "windows");
+    return areaOfClub(input, client, context);
+  },
+  body: (i) => ({ windows: Array.isArray(i.windows) ? i.windows : [], version: i.version ?? null }),
+  response: (value) => value,
+  refusal_reason: hoursSetReason,
+});
+
+/**
+ * festival-areas v1 § 2.3, § 2.4, § 3, § 4, menu-sold-out-staff v1.1 § 3: the codes of the services' refusals at the
+ * day routes, as the reviewed reasons area_day_<code> (fixed sentences in public-errors.ts). The prefix keeps a bare
+ * word of another service from taking these sentences. pruefung_nicht_moeglich of the supply-service is the reviewed
+ * bare reason of the staff check and stays as it is there (supplyRoute).
+ */
+export const AREA_DAY_CODES: readonly string[] = [
+  "fest_nicht_umgestellt", "bereich_gehoert_zum_fest", "text_leer", "stand_veraltet", "tag_hat_eintraege", "pruefung_nicht_moeglich",
+  "tag_nicht_im_fest", "bereich_tag_inaktiv", "bereich_nicht_im_fest", "bereich_name_vergeben", "tagesroute_verwenden", "tag_noetig",
+  "tag_passt_nicht", "karte_nicht_am_tag", "fest_wird_umgestellt", "bereich_zusammengefuehrt",
+];
+const AREA_DAY_CODE_SET: ReadonlySet<string> = new Set(AREA_DAY_CODES);
+const AREA_DAY_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+const areaDayCode = (word: string, supplyRoute: boolean): string | undefined =>
+  AREA_DAY_CODE_SET.has(word) && !(supplyRoute && word === "pruefung_nicht_moeglich") ? word : undefined;
+const areaDayRenamed = (error: unknown, context: RequestContext, detail: string): Error | undefined => {
+  if (!isConnectorError(error)) return undefined;
+  return createConnectorError({
+    code: error.code, message: error.message, request_id: context.request_id, retryable: error.retryable, detail,
+    ...(error.nothing_written === true ? { nothing_written: true as const } : {}),
+  });
+};
+/** A counted number of a day as a plain count; anything else "?" (not countable, never read as 0). */
+const dayCount = (value: JsonValue | undefined): string => typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 1_000_000 ? String(value) : "?";
+/** The reviewed reason of a coded refusal: with the counts of a day (tag_hat_eintraege) or the festival root (bereich_gehoert_zum_fest). */
+function areaDayCoded(supplyRoute: boolean): NonNullable<RouteSpec["coded_refusal"]> {
+  return (coded, error, context) => {
+    const word = typeof asObject(coded).code === "string" ? String(asObject(coded).code) : "";
+    if (areaDayCode(word, supplyRoute) === undefined) return undefined;
+    const object = asObject(coded);
+    let detail = `area_day_${word}`;
+    if (word === "tag_hat_eintraege" && object.counts !== null && typeof object.counts === "object" && !Array.isArray(object.counts)) {
+      const counts = asObject(object.counts);
+      detail += ` (fenster: ${dayCount(counts.windows)}, programm: ${dayCount(counts.program)}, aufgaben: ${dayCount(counts.tasks)}, schichten: ${dayCount(counts.shifts)}, karten: ${dayCount(counts.menus_own)})`;
+    } else if (word === "bereich_gehoert_zum_fest" && typeof object.festival_id === "string" && AREA_DAY_UUID.test(object.festival_id)) {
+      detail += ` (fest: ${object.festival_id.toLowerCase()})`;
+    }
+    return areaDayRenamed(error, context, detail);
+  };
+}
+/** A refusal that came as a plain code (no coded object): the reviewed reason of the same word. */
+const areaDayReason = (supplyRoute: boolean, own?: (detail: string, code: string) => string | undefined) => (detail: string, code: string): string | undefined => {
+  const named = own?.(detail, code);
+  if (named !== undefined) return named;
+  const word = detail.split(/[\s(:]/u)[0] ?? "";
+  return areaDayCode(word, supplyRoute) !== undefined ? `area_day_${word}` : undefined;
+};
 
 const assignment = "cai.event.10.assignment_list_add_remove_clear" as const;
 simple(assignment, "list", "GET", by("/events/areas/", "area_id", "/assignments"));
-simple(assignment, "add", "POST", by("/events/areas/", "area_id", "/assign-member"), { body: (i) => ({ club_id: i.club_id!, event_id: i.event_id!, event_area_id: i.area_id!, member_id: i.member_id! }) });
-simple(assignment, "remove", "DELETE", (i) => `/events/areas/${string(i, "area_id")}/assign-member/${string(i, "member_id")}`, { deleted_id: "member_id" });
-simple(assignment, "clear", "DELETE", by("/events/areas/", "area_id", "/assignments"), { deleted_id: "area_id" });
+// festival-areas v1 § 3.6: the day of a team entry (null or missing = every day); "remove" names the day it ends,
+// "clear" a day or alle_tage explicitly (the service answers 422 tag_noetig at a merged festival otherwise).
+simple(assignment, "add", "POST", by("/events/areas/", "area_id", "/assign-member"), {
+  body: (i) => ({ club_id: i.club_id!, event_id: i.event_id!, event_area_id: i.area_id!, member_id: i.member_id!, ...(i.day_event_id !== undefined ? { day_event_id: i.day_event_id } : {}) }),
+});
+simple(assignment, "remove", "DELETE", (i) => `/events/areas/${string(i, "area_id")}/assign-member/${string(i, "member_id")}`, {
+  deleted_id: "member_id", query: (i) => (typeof i.day_event_id === "string" ? { day_event_id: i.day_event_id } : undefined),
+});
+simple(assignment, "clear", "DELETE", by("/events/areas/", "area_id", "/assignments"), {
+  deleted_id: "area_id",
+  query: (i): Record<string, string> | undefined => (typeof i.day_event_id === "string" ? { day_event_id: i.day_event_id } : i.alle_tage === true ? { alle_tage: "true" } : undefined),
+});
 
 const crudGroup = (
   actionId: K8ActionId,
@@ -1047,9 +1128,33 @@ async function eventMenuOfEvent(input: JsonObject, client: ComvenioApiClient, co
 // {event_menu_id, menu_item_id, sold_out, version} passes unchanged; schemas.ts checks its form.
 simple(menu, "sold_out", "PUT", (i) => `/menu/events/menus/${encodeURIComponent(string(i, "event_menu_id"))}/sold-out/${encodeURIComponent(string(i, "menu_item_id"))}`, {
   service: "supply", prepare: eventMenuOfEvent,
-  body: (i) => ({ sold_out: i.sold_out! }),
+  // menu-sold-out-staff v1.1 § 3: the festival day goes in the body (mandatory at a card of a merged festival).
+  body: (i) => ({ sold_out: i.sold_out!, ...(typeof i.day_event_id === "string" ? { day_event_id: i.day_event_id } : {}) }),
   response: (value) => value,
 });
+// festival-areas v1 § 4.2, § 4.3, § 8: the card rule of an area on one festival day. The day must be the selected
+// club's before anything is sent (the supply-service guards by the person's right at the card's club).
+const dayRulePath = (i: JsonObject) => `/menu/events/${encodeURIComponent(string(i, "event_id"))}/areas/${encodeURIComponent(string(i, "event_area_id"))}/menu-rule`;
+const dayEventOfClub = (input: JsonObject, client: ComvenioApiClient, context: RequestContext) => eventOfClub(input, client, context, false);
+simple(menu, "day_rule", "PUT", dayRulePath, { service: "supply", prepare: dayEventOfClub, body: (i) => ({ mode: i.mode! }), response: (value) => value });
+simple(menu, "day_rule_reset", "DELETE", dayRulePath, { service: "supply", prepare: dayEventOfClub, response: (value) => value });
+simple(menu, "day_rule_show", "GET", (i) => `/menu/events/${encodeURIComponent(string(i, "event_id"))}/areas/${encodeURIComponent(string(i, "event_area_id"))}/effective-menus`, {
+  service: "supply", prepare: dayEventOfClub, query: (i) => (typeof i.day_event_id === "string" ? { day_event_id: i.day_event_id } : undefined), response: (value) => value,
+});
+
+/** Gives the day routes' operations the reviewed reasons of the services (festival-areas v1 § 8, menu-sold-out-staff v1.1 § 5). */
+function applyAreaDayReasons(actionId: K8ActionId, operations: readonly string[], supplyRoute = false): void {
+  for (const operation of operations) {
+    const spec = specs.get(key(actionId, operation));
+    if (!spec) throw new Error(`Keine Route für ${actionId} ${operation}.`);
+    spec.refusal_reason = areaDayReason(supplyRoute, spec.refusal_reason);
+    spec.coded_refusal = areaDayCoded(supplyRoute);
+  }
+}
+applyAreaDayReasons(area, ["add", "bulk", "copy", "update", "hours_set", "days_show", "day_set", "hours_day_set"]);
+applyAreaDayReasons(assignment, ["add", "remove", "clear"]);
+applyAreaDayReasons("cai.event.11.lead_list_add_update_delete", ["add"]);
+applyAreaDayReasons(menu, ["assign", "sold_out", "day_rule", "day_rule_reset", "day_rule_show"], true);
 
 // Festival pages (contracts event-festival-guest-clubs v1, event-festival-public-sections v1,
 // event-festival-checklist v1). The guest-club rows carry contact data: the default redaction masks
@@ -3304,6 +3409,7 @@ export async function executeK8Operation(
   let etag: string | null = null;
   const ifMatch = spec.if_match?.(input);
   let conflict: JsonValue | undefined;
+  let coded: JsonValue | undefined;
   let carryoverLost: string | null | undefined;
   try {
     result = await client.request({
@@ -3317,9 +3423,13 @@ export async function executeK8Operation(
       ...(spec.create_only?.(input) ? { create_only: true as const } : {}),
       ...(spec.versioned || spec.with_etag ? { on_etag: (value: string | null) => { etag = value; } } : {}),
       ...(spec.with_etag ? { on_carryover_lost: (value: string | null) => { carryoverLost = value; } } : {}),
-      ...(spec.on_conflict ? { on_error_detail: (status: number, detail: JsonValue) => { if (status === 409) conflict = detail; } } : {}),
+      ...(spec.on_conflict || spec.coded_refusal ? { on_error_detail: (status: number, detail: JsonValue) => { if (spec.on_conflict && status === 409) conflict = detail; coded = detail; } } : {}),
     });
   } catch (error) {
+    if (spec.coded_refusal && coded !== undefined && isConnectorError(error)) {
+      const named = spec.coded_refusal(coded, error, context);
+      if (named) throw named;
+    }
     if (spec.on_conflict && conflict !== undefined && isConnectorError(error) && error.code === "CONFLICT") {
       const answer = spec.on_conflict(conflict, input, context);
       if (answer !== undefined) return answer;
