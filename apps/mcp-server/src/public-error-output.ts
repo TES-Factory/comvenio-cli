@@ -30,6 +30,10 @@ export const PUBLIC_TOOL_ERROR_OUTPUT_SCHEMA = z.object({
   saved_id: z.string().uuid().optional(),
   // FIELD_NOT_SAVED only: the sent fields the read-back did not show (field names).
   fields: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,63}$/u)).max(32).optional(),
+  // COPY_KEY_NOT_SHOWN and copy_value_invalid only (event-copy v1 § 5.2): the refused keys, at most 10.
+  keys: z.array(z.string().regex(/^(?:\?|[A-Za-z0-9_.-]{1,100})$/u)).max(10).optional(),
+  // copy_event_not_carrier only (event-copy v1 § 5.2): the festival root that carries the texts.
+  event_id: z.string().uuid().optional(),
 }).strict();
 
 function withoutDialect(schema: Record<string, unknown>): Record<string, unknown> {

@@ -55,6 +55,10 @@ const VORLAGEN_END = "<!-- /gen:docs vorlagen -->";
 // article, one sub-heading per surface (D-DOK-18), placed before "Befehle und Actions".
 const WEBAPP_START = "<!-- gen:docs web-app -->";
 const WEBAPP_END = "<!-- /gen:docs web-app -->";
+// Texts of the event page (event-copy v1 § 5.5): the table of the copy keys, generated from the
+// CLI's copy of the directory; own marker pair.
+const TEXTKEYS_START = "<!-- gen:docs textschluessel -->";
+const TEXTKEYS_END = "<!-- /gen:docs textschluessel -->";
 export const WEBAPP_SECTION: Record<Lang, string> = { de: "So geht's in der Web-App", en: "How it works in the web app" };
 // Article domain → hub of the guide; an article may carry more domains (veranstaltungen: event, plan).
 const WEBAPP_HUB: Readonly<Record<string, Hub>> = { homepage: "homepage", finance: "finance", event: "event", tournament: "tournament", meeting: "meeting" };
@@ -351,6 +355,58 @@ export function webAppBlock(root: string, domains: readonly string[], lang: Lang
   return lines.join("\n");
 }
 
+interface CopyKeyEntry {
+  schluessel: string;
+  phasen: string;
+  herkunft: string;
+  standard_orte: string[];
+  standard_phasen: string[];
+  laenge: number;
+  leer_erlaubt: boolean;
+  bedingung: string;
+}
+
+/** The CLI's copy of the directory (event-copy v1 § 1.1); `null` when the tree carries none (fixtures). */
+function readCopyKeys(root: string): CopyKeyEntry[] | null {
+  const path = join(root, "packages/connector-contracts/src/event-copy-keys.json");
+  if (!existsSync(path)) return null;
+  try {
+    return (JSON.parse(readFileSync(path, "utf8")) as { eintraege: CopyKeyEntry[] }).eintraege;
+  } catch {
+    return null;
+  }
+}
+
+/** A condition in customer language: without references to the platform's source (file:line). */
+function customerCondition(text: string): string {
+  return text
+    .replace(/; Standard-Leser unerreichbar:.*$/u, "")
+    .replace(/\s*\([^()]*\.tsx[^()]*\)/gu, "")
+    .replaceAll("|", "/")
+    .trim();
+}
+
+/** The generated table of the copy keys (event-copy v1 § 5.5): every entry of the directory. */
+export function textKeysBlock(root: string, lang: Lang): string {
+  const entries = readCopyKeys(root) ?? [];
+  const head = lang === "de"
+    ? ["| Schlüssel | Phasen | Herkunft | Standard-Ort (Phasen) | Länge | `\"\"` | Bedingung |", "|---|---|---|---|---|---|---|"]
+    : ["| Key | Phases | Origin | Standard place (phases) | Length | `\"\"` | Condition (German, as in the directory) |", "|---|---|---|---|---|---|---|"];
+  const yes = lang === "de" ? "ja" : "yes";
+  const no = lang === "de" ? "nein" : "no";
+  const rows = entries.map((entry) => {
+    const places = entry.standard_orte.length > 0
+      ? `${entry.standard_orte.join(", ")}${entry.standard_phasen.length > 0 ? ` (${entry.standard_phasen.join(", ")})` : ""}`
+      : "–";
+    return `| \`${entry.schluessel}\` | ${entry.phasen} | ${entry.herkunft} | ${places} | ${entry.laenge} | ${entry.leer_erlaubt ? yes : no} | ${customerCondition(entry.bedingung) || "–"} |`;
+  });
+  return [TEXTKEYS_START, "", ...head, ...rows, "", TEXTKEYS_END].join("\n");
+}
+
+export function withTextKeysBlock(raw: string, block: string): string | null {
+  return withMarkedBlock(raw, TEXTKEYS_START, TEXTKEYS_END, block);
+}
+
 export function withWebAppBlock(raw: string, block: string): string | null {
   return withMarkedBlock(raw, WEBAPP_START, WEBAPP_END, block);
 }
@@ -408,6 +464,8 @@ export function generateDocs(root: string, inventory: readonly InventoryAction[]
     if (vorlagen !== null) next = vorlagen;
     const webApp = withWebAppBlock(next, webAppBlock(root, article.frontmatter.domaenen, article.lang));
     if (webApp !== null) next = webApp;
+    const textKeys = withTextKeysBlock(next, textKeysBlock(root, article.lang));
+    if (textKeys !== null) next = textKeys;
     if (next !== article.raw) out.set(article.path, next);
   }
   const byId = new Map<string, Partial<Record<Lang, Article>>>();

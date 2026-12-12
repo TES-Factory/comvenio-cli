@@ -31,15 +31,18 @@
  * event.tischplan and event.karten_alle of v5. Writer stage 7 (event-seite-geruest v5.4 § 1, § 2,
  * v5.4.1 § 3): the slot kind video and the attributes data-nav-leiste, data-nav-leiste-breite and
  * data-nav-scheibe of v4 stage 4. Writer stage 8 (event-seite-geruest v5.6 § 1.3): the platform block
- * event.powered.
- * The connector sends min(formen_stand, 8); without formen_stand it sends 6. 4 and 5 carry no forms (v5.4 § 1, § 4.1).
- * An event-service before v5.4 takes 0 to 6 only and refuses 7 with 422; one before v5.6 refuses 8.
+ * event.powered. Writer stage 9 (event-copy v1 § 1.4): the copy slot event.copy.
+ * The connector sends min(formen_stand, 9); without formen_stand it sends 6. 4 and 5 carry no forms (v5.4 § 1, § 4.1).
+ * An event-service before v5.4 takes 0 to 6 only and refuses 7 with 422; one before v5.6 refuses 8, one
+ * before event-copy v1 refuses 9.
  */
-export const SCAFFOLD_WRITER_STAGE = 8;
+export const SCAFFOLD_WRITER_STAGE = 9;
 /** v5.4 § 2, v5.4.1 § 3: the writer stage of the forms of v4 stage 4. */
 const STAGE7 = 7;
 /** v5.6 § 1.3: the slot kinds of writer stage 8. */
 const STAGE8_SLOT_KINDS = new Set(["event.powered"]);
+/** event-copy v1 § 1.4: the slot kinds of writer stage 9 (counted in slots and header.slots, like the service). */
+const STAGE9_SLOT_KINDS = new Set(["event.copy"]);
 /** v5.4 § 4.1: what set and preview send when the caller names no formen_stand (the stage before 7, unchanged by v5.6). */
 export const DEFAULT_WRITER_STAGE = 6;
 /** v5.4 § 4.1: rules_version = min(formen_stand, SCAFFOLD_WRITER_STAGE); without formen_stand 6. */
@@ -310,7 +313,8 @@ function slotsHaveStage7(slots: unknown): boolean {
   ));
 }
 /**
- * The writer stage a stored skeleton needs (v5.4 § 4.1: show names it): 8 when the slots or the header
+ * The writer stage a stored skeleton needs (v5.4 § 4.1: show names it): 9 when the slots or the header
+ * slots hold event.copy (event-copy v1 § 1.4); else 8 when the slots or the header
  * slots hold event.powered (v5.6 § 1.3); else 7 when html, slots, the header or the rich text of a
  * text slot holds a form of v5.4 § 2 / v5.4.1 § 3; else null. Search
  * places as the event-service (geruest_zaehlregel.forms_stage); look-alikes such as
@@ -318,6 +322,7 @@ function slotsHaveStage7(slots: unknown): boolean {
  */
 export function neededWriterStage(row: { html?: unknown; slots?: unknown; header?: unknown }): number | null {
   const header = isRecord(row.header) ? row.header : null;
+  if (slotsHaveKind(row.slots, STAGE9_SLOT_KINDS) || (header !== null && slotsHaveKind(header.slots, STAGE9_SLOT_KINDS))) return 9;
   if (slotsHaveKind(row.slots, STAGE8_SLOT_KINDS) || (header !== null && slotsHaveKind(header.slots, STAGE8_SLOT_KINDS))) return 8;
   const found = htmlHasStage7(row.html) || slotsHaveStage7(row.slots)
     || (header !== null && (htmlHasStage7(header.html) || slotsHaveStage7(header.slots)));
