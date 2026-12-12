@@ -22,6 +22,9 @@ const client = {
   // The festival requests' preview reads the club's list of requests instead (event-anfrage v1 § 3.3).
   request: async (r: any) => r.service === "club" && r.path === `/clubs/${club}/event-anfragen`
     ? [{ id: request, event_id: event, fest_titel: "FEST-SIM Gründungsfest", zweck: "sponsor", status: "offen" }]
+    // The guest-club operations of v6 § 11 read the capabilities before the preview (§ 6.7).
+    : r.path === `/events/${event}/guest-capabilities`
+    ? { guest_clubs: "v6", public_sections: "v4", catering: "v4.2", lageplan: "v5", view_codes_enabled: false }
     : ({ id: event, club_id: club, title: "FEST-SIM Gründungsfest", status: "planned", visibility_scope: "public", start_time: "2027-06-12T18:00:00+02:00", end_time: null }),
 } as any;
 
