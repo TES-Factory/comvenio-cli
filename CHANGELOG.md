@@ -9,6 +9,14 @@ Die Einträge folgen
 
 ### Added
 
+- Festtage eines zusammengeführten Fests per CLI (Vertrag festival-areas v1 § 2.3, § 2.4, § 3.6, § 4.2, § 8 und menu-sold-out-staff v1.1 § 5, angenommen für DEV; nur DEV):
+  `cai.event.09` mit `days_show` (Tageszeilen mit Anzahlen), `day_set` (an die `version` gebunden, liest die gespeicherte Zeile zurück)
+  und `hours_day_set` (nur die Fenster eines Tags); `cai.event.10 add|remove|clear` und `cai.event.11 add` mit `day_event_id`
+  (`clear` mit `day_event_id` oder `alle_tage`); `cai.event.28` mit `day_rule`, `day_rule_reset` (Kartenregel je Festtag, mit
+  Bestätigung), `day_rule_show` und `sold_out` mit `day_event_id` (die Antwort muss den Tag nennen). Die Codes der Dienste kommen als
+  `area_day_<code>` mit festem Satz (`area_day_tag_hat_eintraege` mit den Anzahlen, `area_day_bereich_gehoert_zum_fest` mit der
+  Kennung des Fests). Ein 503 `pruefung_nicht_moeglich` des Event-Dienstes gilt wie beim Speisekarten-Dienst als „nichts geschrieben“.
+
 - Bereiche eines Fests zusammenführen per CLI (Vertrag festival-areas v1 § 7, § 8, angenommen für DEV; nur DEV):
   neue Aktion `cai.event.44.area_merge` mit `status` (Stand und letzte Läufe), `dry_run` (schreibt nur den Bericht,
   ohne Bestätigung; optional `entscheidungen` „festbereich_gewinnt“ je Tagesbereich und Festtag), `run` (mit
