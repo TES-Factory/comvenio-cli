@@ -241,8 +241,9 @@ describe("Comvenio connector inventory contract", () => {
     // +1 festival role types and club templates, DEV only (contract festival-roles v1 § 10.2, cai.event.42.festival_role_types).
     // +1 sponsor surfaces of a 3D plan, DEV only (contract event-lageplan-3d v3.2 § 6, cai.plan.17.surfaces).
     // +1 emergency brake of the festival page, DEV only (contract guest-feed v2.1 § 2, cai.event.43.live_pause).
-    expect(directActionIds).toHaveLength(486);
-    expect(new Set(directActionIds).size).toBe(486);
+    // +1 merge of the day areas of a festival, DEV only (contract festival-areas v1 § 7, § 8, cai.event.44.area_merge).
+    expect(directActionIds).toHaveLength(487);
+    expect(new Set(directActionIds).size).toBe(487);
     expect(additiveActionIds).toEqual([
       // Chronicle backfill (user-service, task ee9703ef): no legacy command; MasterAdmin only.
       "cai.chronicle.01.backfill",
@@ -318,6 +319,8 @@ describe("Comvenio connector inventory contract", () => {
       "cai.event.42.festival_role_types",
       // Emergency brake "Mitmachen pausieren" of a festival (contract guest-feed v2.1 § 2, DEV only): no legacy command.
       "cai.event.43.live_pause",
+      // Merge of the day areas of a festival (contract festival-areas v1 § 7, § 8, DEV only): no legacy command.
+      "cai.event.44.area_merge",
       // Feedback to Comvenio: user-service /users/me/feedback, context cli/<agent> <version>.
       "cai.feedback.01.create",
       "cai.feedback.02.list",
@@ -507,8 +510,8 @@ describe("Comvenio connector inventory contract", () => {
     expect(Object.keys(definitions).sort()).toEqual([...directActionIds].sort());
     expect(Object.keys(schemas).sort()).toEqual([...directActionIds].sort());
     expect(summary).toMatchObject({
-      discovered_actions: 486,
-      published_domain_actions: 484,
+      discovered_actions: 487,
+      published_domain_actions: 485,
       blocked_action_ids: [
         "cai.club.01.info",
         "cai.role.15.effective",
@@ -936,17 +939,17 @@ function k8Dependencies(client: ComvenioApiClient): K8ExecutionDependencies {
 }
 
 describe("K8 event and plan adapter contract", () => {
-  test("TC-01/TC-02: exposes EventToolSet, PlanToolSet, preview policy and exactly 42/17 action contracts", () => {
-    expect(K8_EVENT_ACTION_IDS).toHaveLength(42); // +1 cai.event.43.live_pause (guest-feed v2.1, DEV only), +1 cai.event.42.festival_role_types (festival-roles v1), +1 cai.event.40.festival_roles (public-sections v3), +1 cai.event.41.festival_overview (festival-overview v1), +1 cai.event.39.festival_requests (event-anfrage v1), DEV only
+  test("TC-01/TC-02: exposes EventToolSet, PlanToolSet, preview policy and exactly 43/17 action contracts", () => {
+    expect(K8_EVENT_ACTION_IDS).toHaveLength(43); // +1 cai.event.44.area_merge (festival-areas v1, DEV only), +1 cai.event.43.live_pause (guest-feed v2.1, DEV only), +1 cai.event.42.festival_role_types (festival-roles v1), +1 cai.event.40.festival_roles (public-sections v3), +1 cai.event.41.festival_overview (festival-overview v1), +1 cai.event.39.festival_requests (event-anfrage v1), DEV only
     expect(K8_PLAN_ACTION_IDS).toHaveLength(17); // +1 cai.plan.16.surroundings (lageplan-3d v3), +1 cai.plan.17.surfaces (lageplan-3d v3.2), DEV only
     // +1 cai.club.41.event_copy_defaults (event-copy v1 § 5.4, DEV only), the K8 club tool set.
-    expect(K8_ACTION_IDS).toHaveLength(60);
-    expect(Object.keys(K8_ACTION_DEFINITIONS)).toHaveLength(60);
-    expect(Object.keys(K8_ACTION_SCHEMAS)).toHaveLength(60);
+    expect(K8_ACTION_IDS).toHaveLength(61);
+    expect(Object.keys(K8_ACTION_DEFINITIONS)).toHaveLength(61);
+    expect(Object.keys(K8_ACTION_SCHEMAS)).toHaveLength(61);
     expect(new EventConfirmationPolicy()).toBeInstanceOf(EventConfirmationPolicy);
 
     const sets = createK8ToolSets(k8Dependencies(k7Client(async () => null)));
-    expect(sets.event.listDefinitions()).toHaveLength(42);
+    expect(sets.event.listDefinitions()).toHaveLength(43);
     expect(sets.plan.listDefinitions()).toHaveLength(17);
     expect(sets.club.listDefinitions().map((definition) => definition.action_id)).toEqual(["cai.club.41.event_copy_defaults"]);
     for (const definition of Object.values(K8_ACTION_DEFINITIONS)) {

@@ -13,6 +13,7 @@ import { ASSEMBLY_KEYS, festivalRootId, namesAssembly, namesMealService, readGue
 import { FESTIVAL_REQUEST_CONTENT, GUEST_CLUB_READ_KEYS, HELD_REASONS, MEAL_OPTION_READ_FIELDS, MEAL_READ_FIELDS, MOMENT_FIELDS, PLACE_TEXT_NOTICE, PLAN_STAND_NOTICE, SCAFFOLD_MAX_ASSETS, SCAFFOLD_MAX_WARNINGS, SCAFFOLD_PHASES, UNRESOLVED_REASONS } from "./schemas.ts";
 import { EVENT_CLUB_PREFLIGHT, K8_ACTION_DEFINITIONS } from "./definitions.ts";
 import { neededWriterStage, writerStage } from "./scaffold-count.ts";
+import { AREA_MERGE, areaMergeCompareView, areaMergePath, areaMergeReportView, areaMergeRequest, areaMergeRollbackView, areaMergeStatusView } from "./area-merge.ts";
 import { boundStand, feedCount, feedDecisionView, feedModerationView, findFeedPost, requireFeedPost, requireFeedReports, textOrNull } from "./feed-moderation.ts";
 import { LABEL_RULE_SENTENCE, namesRoleType, readRoleTypes, roleTypeReview, roleTypesMissing, roleTypesPath, roleTypesUnavailable } from "./festival-role-types.ts";
 import type { K8ActionId } from "./types.ts";
@@ -3054,6 +3055,37 @@ add(livePause, "set", {
   body: (input) => ({ pausiert: input.pausiert === true }),
   // The value the service stored; anything but a boolean fails the output check instead of being guessed.
   response: (value, input) => ({ event_id: string(input, "event_id"), pausiert: asObject(value).pausiert ?? null }),
+});
+
+// The merge of the day areas of a festival (festival-areas v1 § 7.4, § 8). The festival is read first by the
+// generic preflight (it must belong to the selected club); each route's refusal becomes its reviewed reason
+// (area-merge.ts). run sends exactly merge_run_id and plan_hash of the confirmed preview, nothing else.
+const areaMerge = AREA_MERGE as K8ActionId;
+add(areaMerge, "status", {
+  method: "GET", service: "event", path: (input) => areaMergePath(input),
+  run: async (input, client, context) => areaMergeStatusView(await areaMergeRequest(client, context, "GET", areaMergePath(input))),
+});
+add(areaMerge, "dry_run", {
+  method: "POST", service: "event", path: (input) => areaMergePath(input, "/dry-run"),
+  run: async (input, client, context) => {
+    const decisions = input.entscheidungen;
+    const body: JsonObject = decisions !== null && typeof decisions === "object" && !Array.isArray(decisions) && Object.keys(decisions).length > 0 ? { entscheidungen: decisions } : {};
+    return areaMergeReportView(await areaMergeRequest(client, context, "POST", areaMergePath(input, "/dry-run"), body));
+  },
+});
+add(areaMerge, "run", {
+  method: "POST", service: "event", path: (input) => areaMergePath(input, "/run"),
+  run: async (input, client, context) => areaMergeReportView(await areaMergeRequest(client, context, "POST", areaMergePath(input, "/run"), {
+    merge_run_id: string(input, "merge_run_id"), plan_hash: string(input, "plan_hash"),
+  })),
+});
+add(areaMerge, "rollback", {
+  method: "POST", service: "event", path: (input) => areaMergePath(input, "/rollback"),
+  run: async (input, client, context) => areaMergeRollbackView(await areaMergeRequest(client, context, "POST", areaMergePath(input, "/rollback"), { merge_run_id: string(input, "merge_run_id") })),
+});
+add(areaMerge, "compare", {
+  method: "POST", service: "event", path: (input) => areaMergePath(input, "/compare"),
+  run: async (input, client, context) => areaMergeCompareView(await areaMergeRequest(client, context, "POST", areaMergePath(input, "/compare"), { merge_run_id: string(input, "merge_run_id") })),
 });
 
 // Public anchor sources of the festival page (homepage-datenanker v1.3 § 1): the public routes the

@@ -252,7 +252,8 @@
         "external-sync workflows",
         "instance previous|next|compare|clone-next",
         "child list|create|invitation-summary",
-        "menu list|assign|unassign"
+        "menu list|assign|unassign",
+        "area-merge status|dry-run|run|rollback|compare (nur DEV, festival-areas v1)"
       ],
       "gaps": [],
       "intentional_exclusions": [
