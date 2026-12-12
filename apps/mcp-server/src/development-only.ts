@@ -26,6 +26,7 @@ export function actionToolName(actionId: string): string {
 // cai.plan.16.surroundings, cai.event.40.festival_roles: surroundings of the 3D plan, festival roles with
 // consent per purpose (lageplan-3d v3, public-sections v3: accepted for DEV only, Tom 2026-12-11).
 // cai.club.41.event_copy_defaults: the club stage of the texts of the event pages (event-copy v1 § 5.4, DEV only).
+// cai.plan.17.surfaces: sponsors on the surfaces of the 3D plan (lageplan-3d v3.2, accepted for DEV only, Tom 2026-12-11).
 // cai.event.42.festival_role_types: role types of a festival and templates of the club (festival-roles v1,
 // accepted for DEV only, Tom 2026-12-11).
 export const DEVELOPMENT_RELEASED_ACTION_IDS: ReadonlySet<string> = new Set([
@@ -34,6 +35,7 @@ export const DEVELOPMENT_RELEASED_ACTION_IDS: ReadonlySet<string> = new Set([
   "cai.plan.15.layout", "cai.menu.12.allergen_review", "cai.plan.16.surroundings", "cai.event.40.festival_roles",
   "cai.event.41.festival_overview", "cai.club.41.event_copy_defaults",
   "cai.event.42.festival_role_types",
+  "cai.plan.17.surfaces",
 ]);
 /**
  * Actions that exist only on DEV (Test-Personas, Tom 2026-12-05): never in the production

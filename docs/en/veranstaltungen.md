@@ -814,6 +814,19 @@ Contracts `event-lageplan-3d` v3, `event-festival-public-sections` v3 and `event
 7. **Table cloth colour of the guest club** (`cai.event.29… respond`): `"response":{"accept":true,"cloth_color":"#a1b2c3"}`; `""` resets to the club colour. Only the guest club sets it; the host cannot change it (`update`). The default is the club colour (`club_color` in `mine`); `list` shows the host `effective_cloth_color`. If the own invitation shows no `club_color` (older service), the CLI does not send the colour and says so (`cloth_notice`); accepting or declining goes through anyway.
 8. **Refusals:** `plan_surroundings_invalid: <part>` with `places`, `ways`, `legend`, `text`, `credits`, `image`, `surfaces` or `plan` (detail plan); `surroundings_version_conflict` (read again), `parade_role_not_in_festival`, `parade_route_without_anchor`, `cloth_color_invalid`.
 
+### Sponsor surfaces in the 3D plan (DEV only)
+
+Contract `event-lageplan-3d` v3.2. The club assigns sponsors and partners of its festival (root and days) to the empty surfaces `flaeche_<id>` of the model. The logo appears in the public 3D plan with a marking below it: "Sponsor" for a link with `is_sponsored` (fixed), otherwise the festival's text `sponsoren.unterstuetzt` for the tier `supporter` or `lageplan.flaeche.<tier>` (default "Sponsor", set with `cai.event.23`).
+
+```bash
+comvenio action call cai.plan.17.surfaces --input '{"operation":"show","plan_id":"<plan-id>"}' --json
+comvenio action call cai.plan.17.surfaces --input '{"operation":"set","plan_id":"<plan-id>","surfaces":[{"node":"flaeche_dach_1","sponsor_link_id":"<link-id>"}],"rights_confirmed":true,"expected_etag":"<etag from show>"}' --json
+```
+
+- `show` names the nodes of the model and, per assigned surface, link, tier, `is_sponsored` and the marking.
+- `set` replaces the whole list, needs `rights_confirmed: true` (the confirmation is quoted in the preview) and the `etag` from `show`. An own image instead of the profile logo goes as `file_id` (public club file, at most 2048 × 2048).
+- Only links of this festival and club; otherwise `plan_surfaces_invalid: sponsor`. A node the model lacks or the surroundings already use: `plan_surfaces_invalid: node`. Changed meanwhile: `surfaces_version_conflict`.
+
 ### Setting festival roles freely (DEV only)
 
 Contract `festival-roles` v1. Festival roles can be set freely per festival: label, plural, order, short label, symbol and a line in the festival header. There are no fixed mandatory roles, and Comvenio interprets no label. **Festival roles grant no rights.** Whoever is to plan needs a role in the club.
@@ -1629,6 +1642,7 @@ Purpose: Wer arbeitet wann und wo — und wo ist noch Platz für mich?
 - `cai.plan.14.model` — show, set, remove, public_map (read, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.plan.15.layout` — show, lock, unlock, pin, keep_clear (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.plan.16.surroundings` — show, set, remove (read, change with confirmation) · Scopes: `event.read`, `event.write`
+- `cai.plan.17.surfaces` — show, set (read, change with confirmation) · Scopes: `event.read`, `event.write`
 <!-- /gen:docs -->
 
 ## Errors

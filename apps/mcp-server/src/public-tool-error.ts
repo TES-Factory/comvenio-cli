@@ -110,6 +110,9 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "surroundings_version_conflict",
   "surroundings_unknown_service",
   "surroundings_origin_unconfirmed",
+  // cai.plan.17.surfaces (event-lageplan-3d v3.2 § 1, § 6): a changed version, an older service.
+  "surfaces_version_conflict",
+  "surfaces_unknown_service",
   "parade_role_not_in_festival",
   "parade_route_without_anchor",
   "cloth_color_invalid",
@@ -313,6 +316,11 @@ const COLON_DETAIL_FORMS: ReadonlyMap<string, { texts: ReadonlySet<string>; tabs
   // The checks of the surroundings of a 3D plan (event-lageplan-3d v3 § 2.6): "plan_surroundings_invalid: <part>".
   ["plan_surroundings_invalid", {
     texts: new Set(["places", "ways", "legend", "text", "credits", "image", "surfaces", "plan"]),
+    tabs: false,
+  }],
+  // The checks of the sponsor surfaces (event-lageplan-3d v3.2 § 1): "plan_surfaces_invalid: <part>".
+  ["plan_surfaces_invalid", {
+    texts: new Set(["node", "sponsor", "file", "plan", "form"]),
     tabs: false,
   }],
   ["scaffold_invalid", {
