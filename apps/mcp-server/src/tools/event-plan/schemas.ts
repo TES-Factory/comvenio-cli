@@ -247,7 +247,7 @@ const leadFields = {
 const oneLeadLabel = (value: { title?: unknown; role?: unknown }) => value.title === undefined || value.role === undefined;
 const LEAD_LABEL_TWICE = "title und role nicht zusammen angeben: role ist der frühere Name von title.";
 // festival-areas v1 § 3.6: the day of a lead at an area of a merged festival; null or missing = every day.
-const leadData = z.object({ member_id: uuid, ...leadFields, day_event_id: uuid.nullable().optional().describe("Festtag der Leitung (Kennung des Festtags); ohne Angabe oder null gilt sie an allen Tagen.") }).strict().refine(oneLeadLabel, LEAD_LABEL_TWICE);
+const leadData = z.object({ member_id: uuid.describe("Mitglied, das die Leitung übernimmt (Pflicht)."), ...leadFields, day_event_id: uuid.nullable().optional().describe("Festtag der Leitung (Kennung des Festtags); ohne Angabe oder null gilt sie an allen Tagen.") }).strict().refine(oneLeadLabel, LEAD_LABEL_TWICE);
 // The member of a lead does not change (EventAreaLeadUpdate has no member_id): delete and add instead.
 const leadChanges = z.object(leadFields).strict()
   .refine((value) => Object.keys(value).length > 0, "Mindestens eine Änderung angeben.")
