@@ -208,6 +208,7 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "area_merge_fest_schon_umgestellt",
   "area_merge_fest_wird_umgestellt",
   "area_merge_keine_festwurzel",
+  "area_merge_kein_mehrtagesfest",
   "area_merge_fest_ohne_tage",
   "area_merge_lauf_unbekannt",
   "area_merge_plan_hash_abweichend",
