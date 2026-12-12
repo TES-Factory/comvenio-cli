@@ -9,6 +9,21 @@ Die Einträge folgen
 
 ### Added
 
+- Gastvereine per QR, Planer-Seite (Verträge event-festival-guest-clubs v6 § 11, event-festival-public-sections
+  v4 § 4, event-festival-catering v4.2 § 4, event-lageplan-3d v5 § 5; nur DEV): neue Operationen in
+  `cai.event.29…`: `capabilities`, `lock_code` (kritisch, `include_view_codes`), `view_codes_summary`,
+  `revoke_view_codes` (kritisch), `link_requests`, `link_request_decide` (kritisch, `approve`/`reject`),
+  `guest_settings_get`, `guest_settings_set` (Echo-Prüfung), `guest_program_get`, `guest_program_set` (kritisch),
+  `guest_surroundings_get`, `guest_surroundings_set` (kritisch, `rights_confirmed`, erste Anlage mit
+  `If-None-Match: *`) und `guest_surroundings_delete` (kritisch). Kein Brief-Code, keine Route mit dem Code des
+  Gastvereins, kein Code in einer Ausgabe. `cai.event.30… set` nimmt `assembly_at`, `assembly_plan_id`,
+  `assembly_place_id` und `confirm_drop_assembly_group_ids`, zeigt die Positionen eines 409 und meldet fehlende
+  Felder im Echo als nicht gespeichert. `cai.event.32… set` nimmt `service_area_id`, `service_until`,
+  `guest_note` und `confirm_drop_meal_ids`. Vor jedem Schreiben dieser Angaben liest das CLI die Fähigkeiten des
+  Dienstes; ein älterer Dienst ergibt „Dienst zu alt“ (`guest_service_too_old`), nichts wird geschrieben. Neue
+  öffentliche Fehlerpunkte: `guest_service_too_old`, `guest_plan_not_in_festival`, `parade_assembly_other_group`,
+  `parade_assembly_dropped`, `meal_service_lost`, `guest_surroundings_ids_taken`, `guest_surroundings_main_plan_only`.
+
 - Schichten mit Zusage, Freigabe und Anfrage (shift-confirmation v1 § 10, nur DEV): `cai.task.05/06/07`
   nehmen `self_takeover` (Freigabe zur Übernahme) und geben `self_takeover` und `besetzung` unverändert
   aus. `cai.task.08.assign` sendet den Abfrageparameter `zustaende=1` (kein eigener Kopf) und nennt
