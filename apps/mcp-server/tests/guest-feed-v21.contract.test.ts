@@ -223,12 +223,12 @@ describe("guest-feed v2.1 § 1 Nr. 2: approve sends the stand of the preview", (
     expect(publicReasonSentence("CONFLICT", "neu_pruefen", "en")).not.toBeNull();
   });
 
-  test("the preview of a suspicious image names no address either", async () => {
+  // guest-feed v2.2 § 1 Nr. 5 replaces this case: a suspicious image is no longer released over the CLI,
+  // the call stops before any preview (guest-feed-v22.contract.test.ts).
+  test("a suspicious image: approve stops before the preview (v2.2 § 1 Nr. 5)", async () => {
     const f = fake([postRow({ pruefung: "auffaellig", image_url: "https://files.example/gross.jpg", media_type: "image" })]);
-    const first = await call(toolSet(f), FEED, { operation: "approve", event_id: event, post_id: post });
-    const text = JSON.stringify(first.result);
-    expect(text).not.toContain("files.example");
-    expect(text).toContain(HINT);
+    await expect(call(toolSet(f), FEED, { operation: "approve", event_id: event, post_id: post })).rejects.toMatchObject({ code: "VALIDATION_FAILED", detail: "bild_im_planer_pruefen" });
+    expect(writes(f)).toHaveLength(0);
   });
 
   test("the preview tells an open report", async () => {
