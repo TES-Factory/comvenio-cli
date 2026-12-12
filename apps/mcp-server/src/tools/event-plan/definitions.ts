@@ -109,6 +109,35 @@ const FESTIVAL_REQUEST_TAKE_OVER_POLICY = policy(["manage_events", "manage_spons
 const FESTIVAL_ROLE_TYPES = "/events/{event_id}/festival-role-types";
 const FESTIVAL_ROLE_TEMPLATES = "/clubs/{club_id}/festival-role-templates";
 
+/** The versions of the guest-club contracts the event-service fulfils (event-festival-guest-clubs v6 § 6.7). */
+const GUEST_CAPABILITIES_PREFLIGHT = route("GET", "event", "/events/{event_id}/guest-capabilities", "preflight");
+const GUEST_CLUB_READ = route("GET", "event", "/events/{event_id}/guest-clubs", "preflight");
+// The plan's aggregate names its event; that event (the festival or one of its days) is read as /events/{event_id}.
+const GUEST_PLAN_PREFLIGHT = [route("GET", "event", "/events/map-plans/{plan_id}/map", "preflight")];
+const v6Write = (name: string, risk: ActionRisk, routes: readonly K8BackendRoute[]) =>
+  op({ name, risk, routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), GUEST_CAPABILITIES_PREFLIGHT, ...routes] });
+const v6Read = (name: string, routes: readonly K8BackendRoute[]) =>
+  op({ name, permissions: policy(["manage_events"]), routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), ...routes] });
+/**
+ * guest-clubs v6 § 4, § 2.3, § 7, § 8.3; public-sections v4 § 2.4; lageplan-3d v5 § 1. The service answers all of
+ * them only to planners of the festival (manage_events). lock_code, link_request_decide and the replacing writes
+ * are confirmed; the settings are a reversible write (§ 11 names no confirmation for them).
+ */
+const GUEST_CLUB_V6_OPERATIONS: readonly K8OperationDefinition[] = [
+  v6Read("capabilities", [route("GET", "event", "/events/{event_id}/guest-capabilities")]),
+  v6Write("lock_code", "critical_write", [GUEST_CLUB_READ, route("POST", "event", "/events/{event_id}/guest-clubs/{guest_club_id}/lock-code")]),
+  v6Read("view_codes_summary", [route("GET", "event", "/events/{event_id}/guest-clubs/{guest_club_id}/view-codes/summary")]),
+  v6Write("revoke_view_codes", "critical_write", [GUEST_CLUB_READ, route("POST", "event", "/events/{event_id}/guest-clubs/{guest_club_id}/view-codes/revoke-all")]),
+  v6Read("link_requests", [route("GET", "event", "/events/{event_id}/guest-clubs/link-requests")]),
+  v6Write("link_request_decide", "critical_write", [GUEST_CLUB_READ, route("POST", "event", "/events/{event_id}/guest-clubs/{guest_club_id}/link-requests/{request_id}/{decision}")]),
+  v6Read("guest_settings_get", [route("GET", "event", "/events/{event_id}/guest-settings")]),
+  v6Write("guest_settings_set", "reversible_write", [route("PUT", "event", "/events/{event_id}/guest-settings")]),
+  v6Read("guest_program_get", [route("GET", "event", "/events/{event_id}/guest-program")]),
+  v6Write("guest_program_set", "critical_write", [route("PUT", "event", "/events/{event_id}/guest-program")]),
+  v6Read("guest_surroundings_get", [...GUEST_PLAN_PREFLIGHT, route("GET", "event", "/events/map-plans/{plan_id}/guest-surroundings")]),
+  v6Write("guest_surroundings_set", "critical_write", [...GUEST_PLAN_PREFLIGHT, route("PUT", "event", "/events/map-plans/{plan_id}/guest-surroundings")]),
+  v6Write("guest_surroundings_delete", "critical_write", [...GUEST_PLAN_PREFLIGHT, route("DELETE", "event", "/events/map-plans/{plan_id}/guest-surroundings")]),
+];
 const planPreflight = [route("GET", "event", "/events/map-plans/{plan_id}/map", "preflight"), route("GET", "event", "/events/{event_id}", "preflight")];
 
 export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefinition>> = Object.freeze({
@@ -326,8 +355,13 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
   // Contracts event-festival-guest-clubs v1 § 7/§ 10.13, event-festival-public-sections v1 and
   // event-festival-checklist v1 § 5 (accepted by Tom 2026-12-06). Invitations send a mail to
   // external clubs, so invite and resend need a confirmation; cancel is final.
-  "cai.event.29.guest_club_list_invite_resend_update_cancel_respond": action({ action_id: "cai.event.29.guest_club_list_invite_resend_update_cancel_respond", domain: "event", source_action: "guest-club list|mine|invite|resend|update|cancel|respond", operations: [op({ name: "list", routes: [route("GET", "event", "/events/{event_id}", "preflight"), route("GET", "event", "/events/{event_id}/guest-clubs")] }), op({ name: "invite", risk: "critical_write", effect: "third_party", routes: [route("GET", "event", "/events/{event_id}", "preflight"), route("GET", "club", "/friendships/check", "preflight"), route("POST", "event", "/events/{event_id}/guest-clubs")] }), op({ name: "resend", risk: "critical_write", effect: "third_party", routes: [route("GET", "event", "/events/{event_id}", "preflight"), route("POST", "event", "/events/{event_id}/guest-clubs/{guest_club_id}/resend")] }), op({ name: "update", risk: "reversible_write", routes: [route("GET", "event", "/events/{event_id}", "preflight"), route("GET", "event", "/events/{event_id}/guest-clubs", "preflight"), route("PATCH", "event", "/events/{event_id}/guest-clubs/{guest_club_id}")] }), write("cancel", "DELETE", "/events/{event_id}/guest-clubs/{guest_club_id}", "critical_write"), op({ name: "respond", risk: "reversible_write", routes: [route("GET", "event", "/events/{event_id}/guest-clubs/mine", "preflight"), route("POST", "event", "/events/{event_id}/guest-clubs/{guest_club_id}/respond")] }), op({ name: "mine", scopes: EVENT_READ, permissions: policy(["manage_events"]), routes: [route("GET", "event", "/events/{event_id}/guest-clubs/mine")] }), op({ name: "withdraw", risk: "reversible_write", routes: [route("GET", "event", "/events/{event_id}/guest-clubs/mine", "preflight"), route("POST", "event", "/events/{event_id}/guest-clubs/{guest_club_id}/consent")] })] }),
-  "cai.event.30.parade_get_set_export": action({ action_id: "cai.event.30.parade_get_set_export", domain: "event", source_action: "parade get|set|export", operations: [read("get", "/events/{event_id}/parade"), write("set", "PUT", "/events/{event_id}/parade", "critical_write"), read("export", "/events/{event_id}/parade/export")] }),
+  "cai.event.29.guest_club_list_invite_resend_update_cancel_respond": action({ action_id: "cai.event.29.guest_club_list_invite_resend_update_cancel_respond", domain: "event", source_action: "guest-club list|mine|invite|resend|update|cancel|respond", operations: [op({ name: "list", routes: [route("GET", "event", "/events/{event_id}", "preflight"), route("GET", "event", "/events/{event_id}/guest-clubs")] }), op({ name: "invite", risk: "critical_write", effect: "third_party", routes: [route("GET", "event", "/events/{event_id}", "preflight"), route("GET", "club", "/friendships/check", "preflight"), route("POST", "event", "/events/{event_id}/guest-clubs")] }), op({ name: "resend", risk: "critical_write", effect: "third_party", routes: [route("GET", "event", "/events/{event_id}", "preflight"), route("POST", "event", "/events/{event_id}/guest-clubs/{guest_club_id}/resend")] }), op({ name: "update", risk: "reversible_write", routes: [route("GET", "event", "/events/{event_id}", "preflight"), route("GET", "event", "/events/{event_id}/guest-clubs", "preflight"), route("PATCH", "event", "/events/{event_id}/guest-clubs/{guest_club_id}")] }), write("cancel", "DELETE", "/events/{event_id}/guest-clubs/{guest_club_id}", "critical_write"), op({ name: "respond", risk: "reversible_write", routes: [route("GET", "event", "/events/{event_id}/guest-clubs/mine", "preflight"), route("POST", "event", "/events/{event_id}/guest-clubs/{guest_club_id}/respond")] }), op({ name: "mine", scopes: EVENT_READ, permissions: policy(["manage_events"]), routes: [route("GET", "event", "/events/{event_id}/guest-clubs/mine")] }), op({ name: "withdraw", risk: "reversible_write", routes: [route("GET", "event", "/events/{event_id}/guest-clubs/mine", "preflight"), route("POST", "event", "/events/{event_id}/guest-clubs/{guest_club_id}/consent")] }),
+    // event-festival-guest-clubs v6 § 11 (accepted for DEV only, Tom 2026-12-11): planner operations without any
+    // code. No letter-code and no route with X-Guest-Club-Token: a code never passes the CLI (GQ-A4). Every write
+    // reads the capabilities first (§ 6.7) and stops with "Dienst zu alt" on an older service.
+    ...GUEST_CLUB_V6_OPERATIONS] }),
+  // public-sections v4 § 4: a set that names assembly fields reads the capabilities of the festival first.
+  "cai.event.30.parade_get_set_export": action({ action_id: "cai.event.30.parade_get_set_export", domain: "event", source_action: "parade get|set|export", operations: [read("get", "/events/{event_id}/parade"), op({ name: "set", risk: "critical_write", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), GUEST_CAPABILITIES_PREFLIGHT, route("PUT", "event", "/events/{event_id}/parade")] }), read("export", "/events/{event_id}/parade/export")] }),
   "cai.event.31.festival_kinds_profile_template_apply": action({ action_id: "cai.event.31.festival_kinds_profile_template_apply", domain: "event", source_action: "festival kinds|profile|profile-set|template-apply", operations: [read("kinds", "/festival-kinds"), read("profile", "/events/{event_id}/festival-profile"), op({ name: "profile_set", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("PUT", "event", "/events/{event_id}/festival-profile")] }), write("template_apply", "POST", "/events/{event_id}/festival-template/apply", "critical_write")] }),
 
   // Festival catering, stage A (contracts event-festival-catering v1 § 7, § 10.15, § 10.22 and v2,
@@ -342,7 +376,8 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
   // nothing; it needs the planner's right like the generation (usage_batch is the precedent).
   "cai.event.32.meal_get_set_orders_summary_export_order": action({ action_id: "cai.event.32.meal_get_set_orders_summary_export_order", domain: "event", source_action: "meal get|set|orders|summary|export|order|host-order|menu-search|allergen-release|shopping", operations: [
     op({ name: "get", routes: [route("GET", "event", "/events/{event_id}", "preflight"), route("GET", "event", "/events/{event_id}/meals")] }),
-    op({ name: "set", risk: "critical_write", routes: [route("GET", "event", "/events/{event_id}", "preflight"), route("PUT", "event", "/events/{event_id}/meals")] }),
+    // catering v4.2 § 4: a set that names the service fields reads the capabilities first.
+    op({ name: "set", risk: "critical_write", routes: [route("GET", "event", "/events/{event_id}", "preflight"), GUEST_CAPABILITIES_PREFLIGHT, route("PUT", "event", "/events/{event_id}/meals")] }),
     op({ name: "orders", routes: [route("GET", "event", "/events/{event_id}", "preflight"), route("GET", "event", "/events/{event_id}/meals/orders")] }),
     op({ name: "summary", routes: [route("GET", "event", "/events/{event_id}", "preflight"), route("GET", "event", "/events/{event_id}/meals/summary")] }),
     op({ name: "export", routes: [route("GET", "event", "/events/{event_id}", "preflight"), route("GET", "event", "/events/{event_id}/meals/{meal_id}/export")] }),

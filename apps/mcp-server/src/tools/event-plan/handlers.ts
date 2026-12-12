@@ -9,7 +9,8 @@ import { fieldNotSavedError } from "../../field-not-saved.ts";
 import { publicExternalSyncConfig, publicExternalSyncResult } from "../../run-reports.ts";
 import { privateCalendarEvent, privateCalendarEvents, redactEventPlanValue } from "./privacy.ts";
 import { rangeQuery, type LocalDateRange } from "./calendar.ts";
-import { FESTIVAL_REQUEST_CONTENT, HELD_REASONS, MEAL_OPTION_READ_FIELDS, MEAL_READ_FIELDS, MOMENT_FIELDS, PLACE_TEXT_NOTICE, PLAN_STAND_NOTICE, SCAFFOLD_MAX_ASSETS, SCAFFOLD_MAX_WARNINGS, SCAFFOLD_PHASES, UNRESOLVED_REASONS } from "./schemas.ts";
+import { ASSEMBLY_KEYS, festivalRootId, namesAssembly, namesMealService, readGuestCapabilities, requireGuestCapability, type GuestCapabilityKey } from "./guest-capabilities.ts";
+import { FESTIVAL_REQUEST_CONTENT, GUEST_CLUB_READ_KEYS, HELD_REASONS, MEAL_OPTION_READ_FIELDS, MEAL_READ_FIELDS, MOMENT_FIELDS, PLACE_TEXT_NOTICE, PLAN_STAND_NOTICE, SCAFFOLD_MAX_ASSETS, SCAFFOLD_MAX_WARNINGS, SCAFFOLD_PHASES, UNRESOLVED_REASONS } from "./schemas.ts";
 import { EVENT_CLUB_PREFLIGHT, K8_ACTION_DEFINITIONS } from "./definitions.ts";
 import { neededWriterStage, writerStage } from "./scaffold-count.ts";
 import { LABEL_RULE_SENTENCE, namesRoleType, readRoleTypes, roleTypeReview, roleTypesMissing, roleTypesPath, roleTypesUnavailable } from "./festival-role-types.ts";
@@ -51,7 +52,7 @@ interface RouteSpec {
    * A 409 whose coded object is an answer for the caller (scope_changed with its preview):
    * returns what the caller gets, or undefined to keep the refusal.
    */
-  on_conflict?: (detail: JsonValue, input: JsonObject) => JsonValue | undefined;
+  on_conflict?: (detail: JsonValue, input: JsonObject, context: RequestContext) => JsonValue | undefined;
   /**
    * Renames a refusal of this route to its reviewed reason (same code, same "nothing written"
    * mark); undefined keeps the refusal as it is.
@@ -1205,6 +1206,237 @@ simple(guestClub, "withdraw", "POST", guestClubPath("/consent"), {
   }),
 });
 
+/** Runs the preparation steps in order; each may add to the input or refuse. */
+const checked = (...steps: Array<(input: JsonObject, client: ComvenioApiClient, context: RequestContext) => Promise<JsonObject>>) =>
+  async (input: JsonObject, client: ComvenioApiClient, context: RequestContext) => {
+    let current = input;
+    for (const step of steps) current = await step(current, client, context);
+    return current;
+  };
+// ── event-festival-guest-clubs v6 § 11 (accepted for DEV only, Tom 2026-12-11) ───────────────────────────
+// Planner operations without any code: no letter-code, no route with X-Guest-Club-Token (GQ-A4). Every answer
+// is shaped field by field, so a key the service may add later (or a code by mistake) never reaches the output.
+// Every write reads the capabilities first (§ 6.7) and stops with "Dienst zu alt" on an older service.
+const UUID_FORM = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+/** "<code> (<label>: a, b)": the reviewed list form of a 409 that names positions or ids (public-tool-error). */
+function listDetail(code: string, label: string, items: readonly (string | number)[]): string {
+  return items.length > 0 ? `${code} (${label}: ${items.join(", ")})` : code;
+}
+function positionsOf(value: JsonValue | undefined): number[] {
+  const list = (Array.isArray(value) ? value : []).filter((item): item is number => typeof item === "number" && Number.isSafeInteger(item))
+    .map((item) => Math.abs(item)).filter((item) => item >= 1 && item <= 999);
+  return [...new Set(list)].sort((a, b) => a - b).slice(0, 40);
+}
+const PARADE_ASSEMBLY_MESSAGES: Readonly<Record<string, string>> = {
+  parade_assembly_other_group: "Treffzeit und Aufstellort gehören zu einer anderen Gruppe – bitte ausdrücklich setzen oder leeren.",
+  parade_assembly_dropped: "Treffzeit und Aufstellort weggelassener Gruppen gingen verloren – bitte mitsenden oder bestätigen.",
+};
+function sameInstant(sent: JsonValue, stored: JsonValue | undefined): boolean {
+  if (stored === undefined) return false;
+  if (sent === null || stored === null) return sent === stored;
+  return typeof sent === "string" && typeof stored === "string" && Date.parse(sent) === Date.parse(stored);
+}
+/** public-sections v4 § 1.3: the sent assembly fields the echo does not show, as "<field>_position_<n>". */
+function paradeEchoMissing(input: JsonObject, answer: JsonValue): string[] {
+  const echo = Array.isArray(asObject(answer).groups) ? (asObject(answer).groups as JsonValue[]).map(asObject) : [];
+  const missing: string[] = [];
+  for (const sent of (Array.isArray(input.groups) ? input.groups : []).map(asObject)) {
+    const named = ASSEMBLY_KEYS.filter((key) => sent[key] !== undefined);
+    if (named.length === 0) continue;
+    const row = (typeof sent.id === "string" ? echo.find((item) => sameId(item.id, sent.id)) : undefined)
+      ?? echo.find((item) => item.position === sent.position);
+    for (const key of named) {
+      const value = sent[key]!;
+      const stored = row?.[key];
+      const kept = key === "assembly_at" ? sameInstant(value, stored)
+        : key === "assembly_plan_id" ? stored !== undefined && (value === null ? stored === null : sameId(value, stored))
+        : stored !== undefined && stored === value;
+      if (!kept) missing.push(`${key}_position_${String(sent.position)}`);
+    }
+  }
+  return missing;
+}
+const pickKeys = (row: JsonObject, keys: readonly string[]): JsonObject =>
+  Object.fromEntries(keys.filter((name) => row[name] !== undefined).map((name) => [name, row[name]!]));
+/** A guest club row of the planner (GuestClubRead), contacts masked, only the reviewed keys. */
+const guestClubView = (value: JsonValue): JsonObject => pickKeys(record(redactEventPlanValue(asObject(value))), GUEST_CLUB_READ_KEYS);
+/** § 6.7 before every write: the festival itself (the v6 routes take only the festival, not a day). */
+const v6Capability = (key: GuestCapabilityKey, version: string) => async (input: JsonObject, client: ComvenioApiClient, context: RequestContext) => {
+  await requireGuestCapability(string(input, "event_id"), key, version, client, context);
+  return input;
+};
+/** The guest club must be a row of this festival; its version binds the write unless the caller gave one (If-Match). */
+async function festivalGuestClub(input: JsonObject, client: ComvenioApiClient, context: RequestContext): Promise<JsonObject> {
+  const rows = await client.request<JsonValue>({ method: "GET", service: "event", path: `/events/${encodeURIComponent(string(input, "event_id"))}/guest-clubs`, context });
+  const row = Array.isArray(rows) ? rows.map(asObject).find((item) => sameId(item.id, input.guest_club_id)) : undefined;
+  if (!row) throw refusal(context, "NOT_FOUND", "festival_guest_club_missing", "Den Gastverein gibt es bei diesem Fest nicht.");
+  const version = optionalString(input, "version") ?? optionalString(row, "version");
+  return { ...input, ...(version ? { read_version: version } : {}) };
+}
+const v6RowVersion = (i: JsonObject) => {
+  const version = optionalString(i, "read_version");
+  return version ? quotedVersion(version) : undefined;
+};
+const guestClubWrite = checked(festivalOfClub, v6Capability("guest_clubs", "v6"), festivalGuestClub);
+
+simple(guestClub, "capabilities", "GET", by("/events/", "event_id", "/guest-capabilities"), {
+  prepare: festivalOfClub,
+  // A missing route counts as nothing there (§ 6.7).
+  run: async (input, client, context) => readGuestCapabilities(string(input, "event_id"), client, context),
+});
+// § 4: lock without cancellation; include_view_codes (default true) locks the view codes as well.
+simple(guestClub, "lock_code", "POST", guestClubPath("/lock-code"), {
+  prepare: guestClubWrite,
+  body: (i) => ({ include_view_codes: i.include_view_codes !== false }),
+  if_match: v6RowVersion,
+  response: guestClubView,
+});
+// § 2.3: the counts only, never a code or a hash.
+simple(guestClub, "view_codes_summary", "GET", guestClubPath("/view-codes/summary"), {
+  prepare: festivalOfClub,
+  response: (value) => {
+    const row = asObject(value);
+    const count = (entry: JsonValue | undefined) => typeof entry === "number" && Number.isSafeInteger(entry) && entry >= 0 ? entry : 0;
+    return { active: count(row.active), revoked: count(row.revoked) };
+  },
+});
+simple(guestClub, "revoke_view_codes", "POST", guestClubPath("/view-codes/revoke-all"), {
+  prepare: guestClubWrite,
+  if_match: v6RowVersion,
+  response: guestClubView,
+});
+const LINK_REQUEST_KEYS = ["id", "guest_club_id", "club_id", "club_name", "state", "created_at", "expires_at", "approved_at"] as const;
+const linkRequestView = (value: JsonValue): JsonObject => {
+  const row = asObject(value);
+  return Object.fromEntries(LINK_REQUEST_KEYS.map((name) => [name, row[name] === undefined ? null : row[name]!]));
+};
+// § 8.3: the planner's list with the target club's name and the state.
+simple(guestClub, "link_requests", "GET", by("/events/", "event_id", "/guest-clubs/link-requests"), {
+  prepare: festivalOfClub,
+  response: (value) => ({ link_requests: (Array.isArray(value) ? value : []).map(linkRequestView) }),
+});
+// § 8.3: approve only sets the state; the guest club completes the link with its code (not in the CLI).
+simple(guestClub, "link_request_decide", "POST", (i) => `${guestClubPath("/link-requests/")(i)}${encodeURIComponent(string(i, "request_id"))}/${string(i, "decision") === "approve" ? "approve" : "reject"}`, {
+  prepare: guestClubWrite,
+  if_match: v6RowVersion,
+  response: linkRequestView,
+});
+// § 7: the host's contact for guest clubs and the text on the other days; never public.
+const GUEST_SETTINGS_KEYS = ["contact_kind", "contact_label", "contact_phone", "contact_email", "contact_onsite_text", "other_days_text", "contact_confirmed_at"] as const;
+const GUEST_SETTINGS_CONTACT = ["contact_label", "contact_phone", "contact_email", "contact_onsite_text"] as const;
+function guestSettingsView(value: JsonValue, etag: string | null): JsonObject {
+  const row = asObject(value);
+  return {
+    ...Object.fromEntries(GUEST_SETTINGS_KEYS.map((name) => [name, row[name] === undefined ? null : row[name]!])),
+    version: optionalString(row, "version") ?? plainVersion(etag),
+  };
+}
+simple(guestClub, "guest_settings_get", "GET", by("/events/", "event_id", "/guest-settings"), { prepare: festivalOfClub, with_etag: guestSettingsView });
+simple(guestClub, "guest_settings_set", "PUT", by("/events/", "event_id", "/guest-settings"), {
+  prepare: checked(festivalOfClub, v6Capability("guest_clubs", "v6")),
+  body: (i) => object(i, "settings"),
+  if_match: (i) => quotedVersion(string(i, "version")),
+  with_etag: guestSettingsView,
+  // GQ-A8: a setting counts as saved only when the echo shows it ("" clears). contact_kind is cleared by the
+  // service when no contact field is left, so it is checked only while one is.
+  after: async (answer, input, _client, context) => {
+    const sent = object(input, "settings");
+    const stored = asObject(answer);
+    const contactLeft = GUEST_SETTINGS_CONTACT.some((name) => typeof stored[name] === "string" && stored[name] !== "");
+    const missing = Object.keys(sent).filter((name) => {
+      if (name === "contact_kind" && !contactLeft) return false;
+      const value = sent[name];
+      const expected = typeof value === "string" && value.trim() === "" ? null : value;
+      return stored[name] !== expected;
+    });
+    if (missing.length > 0) throw fieldNotSavedError(context, missing);
+    return answer;
+  },
+});
+// public-sections v4 § 2.4: notes at public programme items and own guest items; never public.
+const NOTE_KEYS = ["id", "program_item_id", "audience", "guest_club_ids", "note"] as const;
+const ITEM_KEYS = ["id", "day_event_id", "start_time", "end_time", "time_label", "title", "place_text", "area_id", "audience", "guest_club_ids", "note", "sort_order"] as const;
+const entryWarnings = (value: JsonValue | undefined): JsonObject[] => (Array.isArray(value) ? value : []).map(asObject)
+  .filter((item) => typeof item.code === "string" && typeof item.text === "string").map((item) => ({ code: item.code!, text: item.text! }));
+function guestProgramView(value: JsonValue, etag: string | null): JsonObject {
+  const row = asObject(value);
+  const shape = (entry: JsonValue, keys: readonly string[]) => {
+    const item = asObject(entry);
+    return {
+      ...Object.fromEntries(keys.filter((name) => item[name] !== undefined).map((name) => [name, item[name]!])),
+      guest_club_ids: Array.isArray(item.guest_club_ids) ? item.guest_club_ids : [],
+      warnings: entryWarnings(item.warnings),
+    };
+  };
+  return {
+    version: optionalString(row, "version") ?? plainVersion(etag),
+    notes: (Array.isArray(row.notes) ? row.notes : []).map((entry) => shape(entry, NOTE_KEYS)),
+    items: (Array.isArray(row.items) ? row.items : []).map((entry) => {
+      const item: JsonObject = shape(entry, ITEM_KEYS);
+      return { ...item, sort_order: typeof item.sort_order === "number" ? item.sort_order : 0 };
+    }),
+  };
+}
+simple(guestClub, "guest_program_get", "GET", by("/events/", "event_id", "/guest-program"), { prepare: festivalOfClub, with_etag: guestProgramView });
+simple(guestClub, "guest_program_set", "PUT", by("/events/", "event_id", "/guest-program"), {
+  prepare: checked(festivalOfClub, v6Capability("public_sections", "v4")),
+  body: (i) => ({ notes: i.notes ?? [], items: i.items ?? [] }),
+  if_match: (i) => quotedVersion(string(i, "version")),
+  with_etag: guestProgramView,
+});
+// lageplan-3d v5 § 1: the guest surroundings of a main plan of this festival (the festival's or a day's).
+async function guestPlanOfFestival(input: JsonObject, client: ComvenioApiClient, context: RequestContext): Promise<JsonObject> {
+  const aggregate = asObject(await client.request<JsonValue>({ method: "GET", service: "event", path: `/events/map-plans/${encodeURIComponent(string(input, "plan_id"))}/map`, context }));
+  const plan = asObject(aggregate.plan ?? null);
+  const planEvent = typeof plan.event_id === "string" ? plan.event_id : null;
+  let ofFestival = planEvent !== null && sameId(planEvent, input.event_id);
+  if (!ofFestival && planEvent !== null) {
+    const day = asObject(await client.request<JsonValue>({ method: "GET", service: "event", path: `/events/${encodeURIComponent(planEvent)}`, context }));
+    ofFestival = sameId(day.parent_event_id, input.event_id) && sameId(day.club_id, input.club_id);
+  }
+  if (!ofFestival) throw refusal(context, "VALIDATION_FAILED", "guest_plan_not_in_festival", "Der Plan gehört nicht zu diesem Fest.");
+  return input;
+}
+const coordinates = (value: JsonValue | undefined): number[] => (Array.isArray(value) ? value : []).filter((n): n is number => typeof n === "number").slice(0, 2);
+function guestSurroundingsView(value: JsonValue, etag: string | null): JsonObject {
+  const row = asObject(value);
+  const list = (entry: JsonValue | undefined) => (Array.isArray(entry) ? entry : []).map(asObject);
+  return {
+    version: optionalString(row, "version") ?? plainVersion(etag),
+    rights_confirmed: row.rights_confirmed !== false,
+    places: list(row.places).map((place) => ({
+      id: place.id ?? "", kind: place.kind ?? "", name: place.name ?? "", text: place.text === undefined ? null : place.text!, position: coordinates(place.position),
+    })),
+    ways: list(row.ways).map((way) => ({ id: way.id ?? "", name: way.name ?? "", kind: way.kind ?? "", points: (Array.isArray(way.points) ? way.points : []).map(coordinates) })),
+    warnings: list(row.warnings).map((warning) => ({ code: warning.code ?? "", way_id: warning.way_id ?? null, place_id: warning.place_id ?? null })),
+  };
+}
+const guestSurroundingsPath = by("/events/map-plans/", "plan_id", "/guest-surroundings");
+const guestSurroundingsRefusal = (detail: string, code: string): string | undefined => {
+  if (code === "VALIDATION_FAILED" && detail === "guest_surroundings_invalid: ids") return "guest_surroundings_ids_taken";
+  if (code === "VALIDATION_FAILED" && detail === "guest_surroundings_invalid: plan") return "guest_surroundings_main_plan_only";
+  return undefined;
+};
+simple(guestClub, "guest_surroundings_get", "GET", guestSurroundingsPath, {
+  prepare: checked(festivalOfClub, guestPlanOfFestival),
+  empty_on: ["no guest surroundings"],
+  with_etag: guestSurroundingsView,
+});
+// The first creation sends If-None-Match: * (§ 1.1); with the version read it replaces under If-Match.
+simple(guestClub, "guest_surroundings_set", "PUT", guestSurroundingsPath, {
+  prepare: checked(festivalOfClub, v6Capability("lageplan", "v5"), guestPlanOfFestival),
+  body: (i) => ({ rights_confirmed: true, places: i.places ?? [], ways: i.ways ?? [] }),
+  if_match: (i) => (optionalString(i, "version") ? quotedVersion(string(i, "version")) : undefined),
+  create_only: (i) => optionalString(i, "version") === undefined,
+  refusal_reason: guestSurroundingsRefusal,
+  with_etag: guestSurroundingsView,
+});
+simple(guestClub, "guest_surroundings_delete", "DELETE", guestSurroundingsPath, {
+  prepare: checked(festivalOfClub, v6Capability("lageplan", "v5"), guestPlanOfFestival),
+  if_match: (i) => quotedVersion(string(i, "version")),
+  deleted_id: "plan_id",
+});
+
 // Festival catering, stage A (contracts event-festival-catering v1 § 2, § 10–12 and v2).
 const meals = "cai.event.32.meal_get_set_orders_summary_export_order" as const;
 const ownGroups = "cai.event.33.own_group_get_set" as const;
@@ -1218,12 +1450,6 @@ async function strongVersion(input: JsonObject, _client: ComvenioApiClient, cont
   }
   return input;
 }
-const checked = (...steps: Array<(input: JsonObject, client: ComvenioApiClient, context: RequestContext) => Promise<JsonObject>>) =>
-  async (input: JsonObject, client: ComvenioApiClient, context: RequestContext) => {
-    let current = input;
-    for (const step of steps) current = await step(current, client, context);
-    return current;
-  };
 const PARTY_KEYS = ["guest_club_id", "own_group_id"] as const;
 /** A party as confirm takes it: exactly the one id that is set (codex CLI catering, finding 9). */
 function party(value: JsonValue | undefined): JsonValue {
@@ -1261,9 +1487,25 @@ simple(meals, "get", "GET", by("/events/", "event_id", "/meals"), { prepare: fes
 // Replaces the whole catalogue with the version read (If-Match is mandatory, § 2); a dish with
 // orders cannot be removed or renamed (409 of the service, § 10.12).
 simple(meals, "set", "PUT", by("/events/", "event_id", "/meals"), {
-  prepare: checked(strongVersion, festivalOfClub),
-  body: (i) => ({ meals: (Array.isArray(i.meals) ? i.meals : []).map(mealForSet) }),
+  // catering v4.2 § 4: the service fields only when the service reports v4.2 (an older one refuses them
+  // with its strict form; the CLI says so before it writes).
+  prepare: checked(strongVersion, festivalOfClub, async (input, client, context) => {
+    if (namesMealService(input)) await requireGuestCapability(string(input, "event_id"), "catering", "v4.2", client, context);
+    return input;
+  }),
+  body: (i) => ({
+    meals: (Array.isArray(i.meals) ? i.meals : []).map(mealForSet),
+    ...(i.confirm_drop_meal_ids !== undefined ? { confirm_drop_meal_ids: i.confirm_drop_meal_ids } : {}),
+  }),
   if_match: ifMatchGiven,
+  // § 2.2: a stored meal with service fields never goes silently; the 409 names the meals.
+  on_conflict: (detail, _input, context) => {
+    const coded = asObject(detail);
+    if (coded.code !== "meal_service_lost") return undefined;
+    const ids = (Array.isArray(coded.meal_ids) ? coded.meal_ids : []).filter((id): id is string => typeof id === "string" && UUID_FORM.test(id))
+      .map((id) => id.toLowerCase());
+    throw refusal(context, "CONFLICT", listDetail("meal_service_lost", "Mahlzeiten", [...new Set(ids)].sort().slice(0, 20)), "Ausgabe und Hinweis von Mahlzeiten gingen verloren.");
+  },
 });
 simple(meals, "orders", "GET", by("/events/", "event_id", "/meals/orders"), { prepare: festivalOfClub });
 simple(meals, "summary", "GET", by("/events/", "event_id", "/meals/summary"), { prepare: festivalOfClub });
@@ -1566,6 +1808,11 @@ const PARADE_OLD_SERVICE = "Aufstellung gespeichert; Fahne und Personen nicht ge
 simple(parade, "set", "PUT", by("/events/", "event_id", "/parade"), {
   prepare: async (input, client, context) => {
     await eventOfClub(input, client, context, true);
+    // public-sections v4 § 4: assembly fields only when the festival's service reports v4; an older one
+    // would drop them silently (strict form missing), so they are refused before anything is written.
+    if (namesAssembly(input)) {
+      await requireGuestCapability(await festivalRootId(string(input, "event_id"), client, context), "public_sections", "v4", client, context);
+    }
     if (!paradeFieldsNamed(input)) return input;
     const rows = await client.request<JsonValue>({ method: "GET", service: "event", path: `/events/${encodeURIComponent(string(input, "event_id"))}/parade`, context });
     const list = Array.isArray(rows) ? rows.map(asObject) : [];
@@ -1577,9 +1824,22 @@ simple(parade, "set", "PUT", by("/events/", "event_id", "/parade"), {
     });
     return { ...input, groups, parade_fields_dropped: true };
   },
-  body: (i) => ({ groups: i.groups! }),
+  body: (i) => ({ groups: i.groups!, ...(i.confirm_drop_assembly_group_ids !== undefined ? { confirm_drop_assembly_group_ids: i.confirm_drop_assembly_group_ids } : {}) }),
   if_match: (i) => quotedVersion(string(i, "version")),
   refusal_reason: (detail, code) => code === "VALIDATION_FAILED" && /Rolle gehört nicht zu diesem Fest/u.test(detail) ? "parade_role_not_in_festival" : undefined,
+  // § 1.3: the 409 names the positions; the CLI shows them and nothing is written.
+  on_conflict: (detail, _input, context) => {
+    const coded = asObject(detail);
+    const reason = coded.code === "assembly_other_group" ? "parade_assembly_other_group" : coded.code === "assembly_dropped" ? "parade_assembly_dropped" : null;
+    if (reason === null) return undefined;
+    throw refusal(context, "CONFLICT", listDetail(reason, "Positionen", positionsOf(coded.positions)), PARADE_ASSEMBLY_MESSAGES[reason]!);
+  },
+  // § 1.3 "Echo prüfen": every sent assembly field must come back; otherwise "nicht gespeichert" with the positions.
+  after: async (answer, input, _client, context) => {
+    const missing = paradeEchoMissing(input, answer);
+    if (missing.length > 0) throw fieldNotSavedError(context, missing);
+    return answer;
+  },
   with_etag: (value, etag, input, lost) => {
     const groups = redactEventPlanValue(value);
     const rows = Array.isArray(groups) ? groups.map(asObject) : [];
@@ -2978,7 +3238,7 @@ export async function executeK8Operation(
     });
   } catch (error) {
     if (spec.on_conflict && conflict !== undefined && isConnectorError(error) && error.code === "CONFLICT") {
-      const answer = spec.on_conflict(conflict, input);
+      const answer = spec.on_conflict(conflict, input, context);
       if (answer !== undefined) return answer;
     }
     if (spec.version_conflict && isConnectorError(error) && error.code === "CONFLICT" && error.detail === "version_conflict") {

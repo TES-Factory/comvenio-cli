@@ -1,6 +1,8 @@
 import type { ComvenioApiClient } from "@comvenio/comvenio-client";
 import { createConnectorError, isConnectorError, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
 
+import { festivalRootId, namesAssembly, namesMealService, requireGuestCapability, type GuestCapabilityKey } from "./guest-capabilities.ts";
+import { GUEST_SURROUNDINGS_RIGHTS_SENTENCE } from "./schemas.ts";
 import { LABEL_RULE_SENTENCE, NEW_PERSON_SENTENCE, NO_RIGHTS_SENTENCE, namesRoleType, newPersons, readRoleTypes } from "./festival-role-types.ts";
 import type { K8ActionDefinition, K8OperationDefinition } from "./types.ts";
 
@@ -488,6 +490,50 @@ async function invitableClub(input: JsonObject, context: RequestContext, client:
   }
 }
 
+/** guest-clubs v6 § 6.7: the version each confirmed operation of § 11 needs before it writes. */
+const GUEST_V6_CAPABILITY: Readonly<Record<string, readonly [GuestCapabilityKey, string]>> = {
+  lock_code: ["guest_clubs", "v6"],
+  revoke_view_codes: ["guest_clubs", "v6"],
+  link_request_decide: ["guest_clubs", "v6"],
+  guest_program_set: ["public_sections", "v4"],
+  guest_surroundings_set: ["lageplan", "v5"],
+  guest_surroundings_delete: ["lageplan", "v5"],
+};
+
+/** The sentence of the confirmation for the operations of guest-clubs v6 § 11, public-sections v4 § 4, lageplan-3d v5 § 5. */
+function guestV6Preview(operation: string, input: JsonObject): { effect: JsonValue; safe_summary: string } | null {
+  const count = (value: JsonValue | undefined) => (Array.isArray(value) ? value.length : 0);
+  switch (operation) {
+    case "lock_code": {
+      const views = input.include_view_codes !== false;
+      return {
+        effect: { type: "guest_club_code_locked", operation },
+        safe_summary: `Der Code des Gastvereins wird gesperrt: Er kann danach nur noch Freigaben beenden; ein wartender Code verfällt, offene Verbindungsanfragen enden. ${views ? "Ansehen-Codes werden ebenfalls gesperrt." : "Ansehen-Codes bleiben bestehen."} Einladung, Antwort, Bestellungen, Tische und Festzug bleiben. Einen neuen Code gibt es nur durch erneutes Senden der Mail oder einen Brief im Planer.`,
+      };
+    }
+    case "revoke_view_codes":
+      return { effect: { type: "guest_club_view_codes_revoked", operation }, safe_summary: "Alle Ansehen-Codes dieses Gastvereins werden gesperrt. Der Code des Vereins selbst bleibt gültig." };
+    case "link_request_decide":
+      return input.decision === "approve"
+        ? { effect: { type: "guest_club_link_approved", operation }, safe_summary: "Die Verbindungsanfrage wird bestätigt. Die Einladung ändert sich erst, wenn der Gastverein die Verbindung mit seinem Code abschließt: Dann gehört sie zu seinem Comvenio-Verein, sein Code kann nur noch Freigaben beenden und seine Ansehen-Codes enden." }
+        : { effect: { type: "guest_club_link_rejected", operation }, safe_summary: "Die Verbindungsanfrage wird abgelehnt. Die Einladung bleibt, wie sie ist." };
+    case "guest_program_set":
+      return {
+        effect: { type: "guest_program", operation },
+        safe_summary: `Das Programm für Gastvereine wird vollständig ersetzt (${count(input.notes)} Hinweise, ${count(input.items)} Programmpunkte; nicht genannte Einträge entfallen). Nicht öffentlich: Es sehen nur die gewählten Gastvereine auf ihrer Vereinsseite und wer einen Ansehen-Code des Vereins hat. Keine Namen von Personen.`,
+      };
+    case "guest_surroundings_set":
+      return {
+        effect: { type: "plan_guest_surroundings", operation, public: false },
+        safe_summary: `Die Gast-Umgebung des Plans wird vollständig ersetzt (${count(input.places)} Orte, ${count(input.ways)} Wege). Nicht öffentlich: Sie erscheint nur auf den Vereinsseiten zugesagter Gastvereine, nie auf der Festseite. Keine Vereins- oder Personennamen. Mit dem Senden bestätigst du: ${GUEST_SURROUNDINGS_RIGHTS_SENTENCE}`,
+      };
+    case "guest_surroundings_delete":
+      return { effect: { type: "plan_guest_surroundings", operation, removed: true }, safe_summary: "Die Gast-Umgebung des Plans wird entfernt: Gast-Orte und Gast-Wege verschwinden von den Vereinsseiten der Gastvereine. Die öffentliche Umgebung bleibt unverändert." };
+    default:
+      return null;
+  }
+}
+
 /** The club's festival requests (event-anfrage v1 § 3.3): confirmed are take_over and delete. */
 const FESTIVAL_REQUESTS = "cai.event.39.festival_requests";
 
@@ -560,6 +606,15 @@ export async function buildEventPreview(
   ];
   if (current.current_state) effects.push({ type: "current_state", value: current.current_state });
   if (definition.action_id === GUEST_CLUBS && operation.operation === "invite") await invitableClub(input, context, client);
+  // guest-clubs v6 § 6.7: a write stops at an older service before it is confirmed (the handler checks again).
+  const needed = definition.action_id === GUEST_CLUBS ? GUEST_V6_CAPABILITY[operation.operation] : undefined;
+  if (needed) await requireGuestCapability(String(input.event_id), needed[0], needed[1], client, context);
+  if (definition.action_id === "cai.event.30.parade_get_set_export" && operation.operation === "set" && namesAssembly(input)) {
+    await requireGuestCapability(await festivalRootId(String(input.event_id), client, context), "public_sections", "v4", client, context);
+  }
+  if (definition.action_id === "cai.event.32.meal_get_set_orders_summary_export_order" && operation.operation === "set" && namesMealService(input)) {
+    await requireGuestCapability(String(input.event_id), "catering", "v4.2", client, context);
+  }
   if (operation.operation === "publish") {
     effects.push({ type: "state_transition", from: record(current.current_state ?? {}).status ?? null, to: "confirmed" });
     if (input.make_public === true) effects.push({ type: "visibility_transition", to: "public" });
@@ -702,6 +757,25 @@ export async function buildEventPreview(
   }
   if (definition.action_id === "cai.event.30.parade_get_set_export" && operation.operation === "set") {
     safeSummary = "Die Aufstellung des Festzugs wird vollständig ersetzt. Namen von Personen nur über Festrollen mit Einwilligung für den Festzug, nicht im Gruppennamen. Kennt der Festdienst Fahne und Personen noch nicht, werden sie nicht gesendet und die Antwort sagt das.";
+    // public-sections v4 § 1.3, § 1.7: assembly time and place are never public; dropped ones only when confirmed.
+    if (namesAssembly(input)) {
+      const dropped = Array.isArray(input.confirm_drop_assembly_group_ids) ? input.confirm_drop_assembly_group_ids.length : 0;
+      effects.push({ type: "parade_assembly", dropped_groups: dropped });
+      safeSummary += ` Treffzeit und Aufstellort sind nicht öffentlich: Nur der eigene Gastverein sieht sie auf seiner Vereinsseite.${dropped > 0 ? ` Treffzeit und Aufstellort von ${dropped} weggelassenen Gruppen entfallen.` : ""}`;
+    }
+  }
+  if (meals && operation.operation === "set" && namesMealService(input)) {
+    const dropped = Array.isArray(input.confirm_drop_meal_ids) ? input.confirm_drop_meal_ids.length : 0;
+    effects.push({ type: "meal_service", dropped_meals: dropped });
+    const sentence = `Ausgabe, Ausgabeende und Hinweis sehen nur zugesagte Gastvereine auf ihrer Vereinsseite; der Hinweis nennt keine Preise.${dropped > 0 ? ` Ausgabe und Hinweis von ${dropped} weggelassenen Mahlzeiten entfallen.` : ""}`;
+    safeSummary = `${sentence}${safeSummary ? ` ${safeSummary}` : ""}`.slice(0, SUMMARY_MAX);
+  }
+  if (definition.action_id === GUEST_CLUBS) {
+    const own = guestV6Preview(operation.operation, input);
+    if (own) {
+      effects.push(own.effect);
+      safeSummary = own.safe_summary;
+    }
   }
   if (definition.action_id === "cai.plan.14.model") {
     if (operation.operation === "set") {
