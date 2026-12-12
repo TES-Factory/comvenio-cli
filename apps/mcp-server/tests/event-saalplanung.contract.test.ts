@@ -366,15 +366,16 @@ describe("cai.plan.15.layout (catering v4 § 1, § 4), DEV only", () => {
 describe("event cards: sold_out and the public cards (lageplan-3d v2 § 4.4)", () => {
   const cards = [{ id: eventMenu, event_id: fest, menu_id: menu, event_area_id: area, club_id: club, sold_out_item_ids: [] }];
 
-  test("sold_out replaces the list of the card; the card must belong to the event of the club", async () => {
-    const { requests } = await run(MN, { operation: "sold_out", event_id: fest, event_menu_id: eventMenu, sold_out_item_ids: [item1] }, {
+  // menu-sold-out-staff v1 § 5: one item per call over the switch route, never the whole list.
+  test("sold_out switches one item of the card; the card must belong to the event of the club", async () => {
+    const { requests } = await run(MN, { operation: "sold_out", event_id: fest, event_menu_id: eventMenu, menu_item_id: item1, sold_out: true }, {
       ...ownFest, [`GET /menu/events/${fest}/menus`]: cards,
-      [`PUT /menu/events/menus/${eventMenu}`]: { ...cards[0], sold_out_item_ids: [item1] },
+      [`PUT /menu/events/menus/${eventMenu}/sold-out/${item1}`]: { event_menu_id: eventMenu, menu_item_id: item1, sold_out: true, version: 2 },
     });
-    expect(requests.at(-1)).toMatchObject({ method: "PUT", service: "supply", body: { sold_out_item_ids: [item1] } });
-    const other = await refused(MN, { operation: "sold_out", event_id: fest, event_menu_id: group, sold_out_item_ids: [] }, { ...ownFest, [`GET /menu/events/${fest}/menus`]: cards });
+    expect(requests.at(-1)).toMatchObject({ method: "PUT", service: "supply", body: { sold_out: true } });
+    const other = await refused(MN, { operation: "sold_out", event_id: fest, event_menu_id: group, menu_item_id: item1, sold_out: false }, { ...ownFest, [`GET /menu/events/${fest}/menus`]: cards });
     expect(other.error).toMatchObject({ code: "NOT_FOUND", detail: "event_menu_not_in_event" });
-    expect(parse(MN, { operation: "sold_out", event_id: fest, event_menu_id: eventMenu, sold_out_item_ids: [item1, item1] }).success).toBe(false);
+    expect(parse(MN, { operation: "sold_out", event_id: fest, event_menu_id: eventMenu, sold_out_item_ids: [item1] }).success).toBe(false);
     const definition = K8_ACTION_DEFINITIONS[MN].operations.sold_out!;
     expect(definition.risk_class).toBe("critical_write");
     expect(definition.external_effect).toBe("comvenio_public");

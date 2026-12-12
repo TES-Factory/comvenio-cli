@@ -20,6 +20,18 @@ import { SLOT_PART_WORDS } from "./tools/event-plan/scaffold-count.ts";
  * reveals. The automations of the ai-service (automatisierungen-07 DC-3); a new
  * code joins only after the same review.
  */
+/**
+ * shift-confirmation v1 § 1, § 3: fixed codes of the task-service. Sent as "<code>", "<code>: <text>"
+ * or {"code": …}; only the bare code passes, never a text beside it.
+ */
+const SHIFT_DETAIL_CODES: readonly string[] = [
+  "anfrage_noetig", "schicht_voll", "zustand_passt_nicht", "schicht_begonnen", "schicht_vorbei",
+  "schicht_abgesagt", "schicht_abgeschlossen", "keine_schicht", "typwechsel_mit_einteilungen",
+  // Beside the contract's list (task-service PR #54): a self entry overlapping an own assignment.
+  "ueberschneidung",
+];
+const SHIFT_DETAIL_SET: ReadonlySet<string> = new Set(SHIFT_DETAIL_CODES);
+
 const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "automation_changed",
   "automation_paused",
@@ -149,6 +161,22 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   // only after the right check on the festival root and the CLI's club check of the event.
   "festival_overview_not_root",
   "festival_overview_not_festival",
+  // shift-confirmation v1 § 1, § 3 (SC-A11): the task-service's 409 refusals of a self entry, an
+  // assignment, a response, a confirmation or a type change. Each answers after the right check
+  // and names the state of the caller's own shift or assignment, nothing of another person or club.
+  ...SHIFT_DETAIL_CODES,
+  // shift-confirmation v1 § 3.1: 403 and 404 of the task-service, passed only through
+  // REVIEWED_REFUSALS and REVIEWED_NOT_FOUND (cai.task.08.assign).
+  "einteilung_nur_planer",
+  "mitglied_unbekannt",
+  // 404 of confirm, reject and respond (REVIEWED_NOT_FOUND, cai.task.12): an unknown or foreign
+  // assignment, the same answer for both.
+  "nicht_gefunden",
+  // 503 of the task-service, member-service out of reach; marked by the client (nothing written).
+  "mitglied_nicht_pruefbar",
+  "mitglieder_nicht_verfuegbar",
+  // menu-sold-out-staff v1 § 1: 503 of the switch route, marked by the client (nothing written).
+  "pruefung_nicht_moeglich",
   // event-copy v1 § 2.1 Nr. 5, § 5.2: the texts of the event page, raised by the connector itself
   // (copy-refusal.ts) before sending or from the 422 of the event-service or club-service, after
   // the club check of the event. Fixed words; the keys and the festival root travel apart.
@@ -727,7 +755,9 @@ Object.assign(V2_SENTENCES as Record<string, (x: V2Extras) => string | null>, {
   tip_invalid: (x: V2Extras) => `Startnummer ${x.start_no ?? "?"} ist kein bestätigter Eintrag dieses Turniers.`,
 });
 
-const REVIEWED_REFUSALS: ReadonlySet<string> = new Set(["invitation_required", "result_entry_not_allowed"]);
+// einteilung_nur_planer (shift-confirmation v1 § 3.1): assignments to shifts in a bulk creation
+// need manage_tasks for the shift; it names the caller's missing right, nothing of another club.
+const REVIEWED_REFUSALS: ReadonlySet<string> = new Set(["invitation_required", "result_entry_not_allowed", "einteilung_nur_planer"]);
 // One 404 names its reason, and only for its own action: the club of the sign-in has no tax
 // profile at all (steuerprofil v1 § 1). The club comes from the sign-in, so the reason tells
 // nothing about another club.
@@ -739,6 +769,11 @@ const REVIEWED_NOT_FOUND: ReadonlyMap<string, string> = new Map([
   // v4 stage 3: the event has no menu template; the service has not switched stage 3 on yet.
   ["menu_template_not_found", "cai.event.35.page_scaffold"],
   ["stufe_aus", "cai.event.35.page_scaffold"],
+  // shift-confirmation v1 § 3.1: the target member is not an active member of the shift's club.
+  // The same answer for an unknown member and one of another club; the club is the sign-in's.
+  ["mitglied_unbekannt", "cai.task.08.assign"],
+  // confirm, reject, respond: the assignment is unknown, deleted or not the caller's (one answer).
+  ["nicht_gefunden", "cai.task.12.assignment_list_show_update_delete"],
 ]);
 
 // Fixed sentences of the meeting service, passed only when the reason is exactly one of them:
@@ -1020,6 +1055,8 @@ function publicDetail(detail: string): string | null {
   // finance-service "<code>: <text>" or {"code": …}: the bare code only, never the text.
   const financeCode = word.endsWith(":") ? word.slice(0, -1) : word;
   if (FINANCE_DETAIL_CODES.has(financeCode)) return financeCode;
+  // shift-confirmation v1: the task-service's code, with or without text after it: the code only.
+  if (SHIFT_DETAIL_SET.has(financeCode)) return financeCode;
   if (!PUBLIC_DETAIL_CODES.has(word)) return null;
   const rest = detail.slice(word.length);
   if (rest === "" || !shaped) return word;
@@ -1075,7 +1112,7 @@ function fontRefusalDetail(actionId: string | undefined, detail: string | undefi
 }
 
 /** Reasons whose fixed sentence says nothing was written: only with the client's mark. */
-const MARKED_REASONS: ReadonlySet<string> = new Set(["recording_clock_behind", "switch_evidence_unavailable", "scaffold_writes_disabled", "scaffold_phases_disabled", "design_check_unavailable", "file_check_unavailable", "area_image_check_unavailable"]);
+const MARKED_REASONS: ReadonlySet<string> = new Set(["recording_clock_behind", "switch_evidence_unavailable", "scaffold_writes_disabled", "scaffold_phases_disabled", "design_check_unavailable", "file_check_unavailable", "area_image_check_unavailable", "pruefung_nicht_moeglich", "mitglied_nicht_pruefbar", "mitglieder_nicht_verfuegbar"]);
 
 /**
  * The customer-facing tool error: public code, cause and next command from
