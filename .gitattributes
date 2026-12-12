@@ -14,3 +14,7 @@
 *.exe binary
 *.woff binary
 *.woff2 binary
+
+# event-copy v1 § 1.1: the copy of the directory is compared byte for byte (SHA-256) with the
+# copies of the other parties; it is never converted.
+packages/connector-contracts/src/event-copy-keys.json -text

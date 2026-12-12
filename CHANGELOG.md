@@ -24,6 +24,35 @@ Die Einträge folgen
   öffentliche Fehlerpunkte: `guest_service_too_old`, `guest_plan_not_in_festival`, `parade_assembly_other_group`,
   `parade_assembly_dropped`, `meal_service_lost`, `guest_surroundings_ids_taken`, `guest_surroundings_main_plan_only`.
 
+- Schichten mit Zusage, Freigabe und Anfrage (shift-confirmation v1 § 10, nur DEV): `cai.task.05/06/07`
+  nehmen `self_takeover` (Freigabe zur Übernahme) und geben `self_takeover` und `besetzung` unverändert
+  aus. `cai.task.08.assign` sendet den Abfrageparameter `zustaende=1` (kein eigener Kopf) und nennt
+  `state` und `bestaetigt_durch`; ohne Freigabe ist ein Selbsteintrag eine Anfrage. `cai.task.12`
+  bekommt `confirm` (Anfrage bestätigen), `reject` (Anfrage ablehnen, mit Bestätigung, Antwort
+  `{rejected: true, id}`) und `respond` (Einladung zu- oder absagen, Absage `{declined: true, id}`);
+  `list`, `show` und eingebettete Einteilungen behalten `state`, `bestaetigt_durch` und
+  `state_changed_at`. Die Ablehnungen des Dienstes (`anfrage_noetig`, `schicht_voll`,
+  `zustand_passt_nicht`, `schicht_begonnen`, `schicht_vorbei`, `schicht_abgesagt`,
+  `schicht_abgeschlossen`, `keine_schicht`, `typwechsel_mit_einteilungen`, `einteilung_nur_planer`,
+  `mitglied_unbekannt`, dazu `ueberschneidung`, `nicht_gefunden` sowie 503 `mitglied_nicht_pruefbar` und
+  `mitglieder_nicht_verfuegbar` als „nichts geschrieben“) erreichen die Person mit Grund. Eine gespeicherte Antwort in anderer Form ist
+  `SAVED_RESPONSE_UNREADABLE` mit der Kennung der Einteilung, nie `OUTCOME_UNKNOWN`.
+- Texte der Veranstaltungsseite (event-copy v1, nur DEV): `cai.event.23.copy_set_reset` kennt
+  `keys` (Verzeichnis der anzeigbaren Textschlüssel, ohne Anfrage; Filter `ort` und `herkunft`) und
+  `list` (gesetzte Werte mit „anzeigbar“ und „sichtbar“, tragendes Event, Seite, Phase). `set` prüft
+  Schlüssel und Werte vor dem Senden und sendet bei einem Fehler nichts; neuer Fehlercode
+  `COPY_KEY_NOT_SHOWN` („Text wird nicht angezeigt: <Schlüssel>.“, `keys` in `--json`), dazu
+  `copy_event_not_carrier` (`event_id`) und `copy_value_invalid: leer|zu_lang|kein_text` (`keys`).
+  Nach `set` meldet die Antwort je Text, ob er auf dieser Seite derzeit sichtbar ist (Warnung, kein
+  Fehler). `reset` nimmt `keys` (1 bis 100 beliebige gespeicherte Namen) oder wie bisher `key`.
+- `cai.club.41.event_copy_defaults` (event-copy v1 § 5.4, nur DEV): `list`, `set`, `reset` der
+  Vereinsstufe, der Vorgabe für alle Veranstaltungen des Vereins; ein Text am Fest geht vor.
+- Gerüst der Eventseite: Copy-Slot `{"kind":"event.copy","config":{"key":"…"}}` (Stufe 9,
+  `formen_stand` 9, `formen_stand_noetig` 9); neue Ablehnung `scaffold_invalid: copy_key`.
+- Doku: Abschnitt „Texte der Veranstaltungsseite“ mit erzeugter Tabelle aller Textschlüssel.
+- Sponsorflächen im 3D-Plan (Vertrag event-lageplan-3d v3.2, nur DEV): neue Action
+  `cai.plan.17.surfaces` (`show`, `set`). Belegt die Flächen `flaeche_*` des Modells mit Sponsoren
+  und Partnern des Fests; `set` mit Bestätigung und `expected_etag`, `show` nennt die Kennzeichnung.
 - Festrollen frei einstellen (Vertrag festival-roles v1, nur DEV): neue Action
   `cai.event.42.festival_role_types` (`get` mit `durchsicht`, `set`, `suggestions`, `templates_get`,
   `templates_set`) für die Arten eines Fests und die Vorlagen des Vereins. `set` und `templates_set` sind
@@ -66,6 +95,12 @@ Die Einträge folgen
   `cloth_color_invalid` (siehe `docs/fehlerbilder.md`).
 
 ### Changed
+
+- `cai.event.28` `sold_out` (menu-sold-out-staff v1 § 5, nur DEV): schaltet je Artikel über
+  `PUT /menu/events/menus/{event_menu_id}/sold-out/{menu_item_id}` mit `{"sold_out": bool}` statt die
+  ganze Liste `sold_out_item_ids` zu ersetzen; Eingabe `menu_item_id` und `sold_out`, Ausgabe mit
+  `sold_out` und `version`. Eine Antwort in anderer Form ist `SAVED_RESPONSE_UNREADABLE` mit der Kennung
+  der Karte; 503 `pruefung_nicht_moeglich` heißt „nichts geschrieben“, nie ein unbekannter Ausgang.
 
 - Kennfarbe eines Bereichs (area-color-palette v1, nur DEV): `cai.event.09` `add`, `update` und
   `bulk` nehmen als `color` nur einen Wert der festen Palette (13 Farben, groß oder klein) oder

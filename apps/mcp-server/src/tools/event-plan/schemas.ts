@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { isIanaTimeZone } from "./calendar.ts";
 import { SCAFFOLD_LIMITS, slotPrecheck } from "./scaffold-count.ts";
-import type { K8ActionId, K8ActionSchemaContract } from "./types.ts";
+import type { K8ActionId, K8ActionSchemaContract, K8ResultCheck } from "./types.ts";
 
 const uuid = z.string().uuid();
 const nonEmpty = z.string().trim().min(1).max(500);
@@ -35,7 +35,49 @@ const branch = <N extends string, T extends z.ZodRawShape>(operation: N, shape: 
   critical ? confirmable({ operation: z.literal(operation), ...shape }) : plain({ operation: z.literal(operation), ...shape });
 const union = (items: [z.ZodObject<any>, z.ZodObject<any>, ...z.ZodObject<any>[]]) => z.discriminatedUnion("operation", items);
 const output = z.json();
-const contract = (input: z.ZodType, result: z.ZodType = output): K8ActionSchemaContract => ({ input, output: result });
+/** event-copy v1 § 1.2 herkunft. */
+const EVENT_COPY_ORIGINS = ["standard", "unerreichbar", "systemvorgabe", "planer"] as const;
+/** cai.event.23 set and cai.club.41 set (event-copy v1 § 5.2): unchanged form, strings only, 1-100 keys. */
+const copyValues = z.record(z.string().min(1).max(100), z.string().max(5_000))
+  .refine((value) => Object.keys(value).length >= 1 && Object.keys(value).length <= 100)
+  .describe("Schlüssel-Wert-Paare; nur Schlüssel, die eine Seite zeigen kann (operation keys). Comvenio prüft vor dem Senden.");
+/** event-copy v1 § 2.1 Nr. 7, § 5.2: any stored name can be reset; key as before or keys. */
+const copyResetNames = {
+  key: z.string().min(1).max(100).optional().describe("Ein Schlüssel, wie bisher."),
+  keys: z.array(z.string().max(10_000)).min(1).max(100).optional().describe("1 bis 100 gespeicherte Namen, auch nicht anzeigbare (aus list)."),
+} as const;
+const exactlyOneResetName = (value: { key?: unknown; keys?: unknown }, ctx: z.RefinementCtx) => {
+  if ((value.key === undefined) === (value.keys === undefined)) {
+    ctx.addIssue({ code: "custom", message: "Genau eines von key und keys angeben.", path: ["keys"] });
+  }
+};
+/**
+ * event-copy v1 § 3, § 5.4: the typed answers of the club stage (no open output, BUG da6abb50). A
+ * stored value keeps its type down to a list or a flat object of plain values; anything nested
+ * deeper the handler shows as its JSON text (copyValueShown).
+ */
+const copyPlain = z.union([z.string(), z.number(), z.boolean(), z.null()]);
+export const COPY_VALUE_OUT = z.union([copyPlain, z.array(copyPlain), z.object({}).catchall(copyPlain)]);
+// Built when the contracts are built: confirmationPreviewOut is declared further down.
+const copyDefaultsOut = () => z.union([
+  // reset asks for confirmation first (critical write).
+  confirmationPreviewOut,
+  z.object({
+    fassung: z.string().max(40).optional(),
+    eintraege: z.array(z.object({
+      schluessel: z.string().max(10_000),
+      typ: z.enum(["text", "liste", "zahl", "wahrheitswert", "objekt", "null"]),
+      wert: COPY_VALUE_OUT,
+      anzeigbar: z.boolean(),
+      hinweis: z.string().max(40).optional(),
+      anzeige: z.enum(["anzeigbar", "nicht anzeigbar"]),
+    }).strip()).max(10_000),
+  }).strip(),
+  z.object({ entfernt: z.array(z.string().max(10_000)).max(100), fehlten: z.array(z.string().max(10_000)).max(100) }).strip(),
+  // set: the stored map of the club stage (club-service answer).
+  z.object({}).catchall(COPY_VALUE_OUT),
+]);
+const contract = (input: z.ZodType, result: z.ZodType = output, results?: Readonly<Record<string, K8ResultCheck>>): K8ActionSchemaContract => ({ input, output: result, ...(results ? { results } : {}) });
 
 const localRange = z.object({
   from: date,
@@ -1427,6 +1469,8 @@ export const EVENT_DATA_SOURCES = [
   // (club-service datenanker_register.json behind GERUEST_V5; elsewhere data_source_context).
   "festtag", "festtag_bereiche",
 ] as const;
+/** event-copy v1 § 1.4: the copy slot (writer stage 9). */
+export const COPY_SLOT_KIND = "event.copy";
 /** v4 § 6 E8: the menu card slot of stage 3 (club-service internal_design SPEISEKARTE_KIND). */
 export const MENU_CARD_KIND = "event.speisekarte";
 // { title?, bereich_id? }: the area is bound on the page; a foreign or private one stays empty there.
@@ -1486,6 +1530,10 @@ const scaffoldSlot = z.discriminatedUnion("kind", [
   // event-seite-geruest v5.6 § 1 (writer stage 8): the mark "powered by Comvenio", without configuration;
   // the service stores {} (empty forms: config missing, null or {}).
   z.object({ kind: z.literal("event.powered"), config: z.object({}).strict().nullable().optional() }).strict(),
+  // event-copy v1 § 1.4 (writer stage 9): the copy slot shows one text key of the directory as plain
+  // text; exactly {key}. Whether the key is in the directory the club-service judges (copy_key), so a
+  // round trip with a newer directory loses nothing. Body only: the club-service refuses it in the header.
+  z.object({ kind: z.literal(COPY_SLOT_KIND), config: z.object({ key: z.string().min(1).max(100).describe("Textschlüssel des Verzeichnisses (cai.event.23.copy_set_reset operation keys), z. B. \"hero.tagline\".") }).strict() }).strict(),
 ] as unknown as [z.ZodObject<any>, z.ZodObject<any>, ...z.ZodObject<any>[]]);
 // The byte limit of all slots (64 KiB) is the service's to judge: it measures its own
 // serialization, which a client cannot repeat exactly (codex round finding 9); 413
@@ -1556,7 +1604,7 @@ const scaffoldContent = {
   motion_css: maxBytes(8 * 1024, "Bewegungs-CSS").optional().describe("Dauerbewegung, nur mit eigenem Kopf und Bewegungsschalter; leer nimmt sie weg."),
   assets: scaffoldAssets.nullable().optional().describe("Bilder der Vereinsablage mit Namen (höchstens 16) für <img data-datei>, SVG <image data-datei> und var(--cv-bild-<name>); null nimmt sie weg."),
   // event-seite-geruest v5.4 § 4.1, v5.6 § 1.3: the forms the caller knows; the connector sends min(formen_stand, 8), without it 6.
-  formen_stand: z.number().int().min(0).max(8).optional().describe("Welche Gestaltungsformen du kennst: 7, wenn du die Formen von Stufe 4 kennst (Slot video, data-nav-leiste, data-nav-leiste-breite, data-nav-scheibe); 8, wenn du zusätzlich den Slot event.powered kennst. Ohne dieses Feld gilt 6; ein gespeichertes Gerüst mit neueren Formen lehnt Comvenio dann ab (scaffold_neuere_formen), damit nichts unbemerkt verloren geht. Nie den Wert rules_version aus show übernehmen."),
+  formen_stand: z.number().int().min(0).max(9).optional().describe("Welche Gestaltungsformen du kennst: 7, wenn du die Formen von Stufe 4 kennst (Slot video, data-nav-leiste, data-nav-leiste-breite, data-nav-scheibe); 8, wenn du zusätzlich den Slot event.powered kennst; 9, wenn du zusätzlich den Copy-Slot event.copy kennst. Ohne dieses Feld gilt 6; ein gespeichertes Gerüst mit neueren Formen lehnt Comvenio dann ab (scaffold_neuere_formen), damit nichts unbemerkt verloren geht. Nie den Wert rules_version aus show übernehmen."),
 } as const;
 const scaffoldMode = z.enum(["studio", "scaffold"]);
 // event-seite-geruest v3 § 5: the skeleton of one phase; without it the general skeleton.
@@ -1577,6 +1625,8 @@ const scaffoldSlotOut = z.object({
     title: z.string().optional(),
     // v4 § 4 video (v5.4 § 5 Nr. 4): the description is not cut to the 80 characters of a filter value.
     poster_file_id: z.string().optional(), untertitel_file_id: z.string().optional(), beschreibung: z.string().optional(), selbststart: z.boolean().optional(),
+    // event-copy v1 § 1.4: the key of a copy slot (not cut to the 80 characters of a filter value).
+    key: z.string().max(100).optional(),
     // A data anchor: its source and filters (homepage-datenanker v1 §A.1), the caller's own values.
     source: z.string().max(40).optional(),
   }).catchall(dataFilterValue).optional(),
@@ -1611,7 +1661,7 @@ const scaffoldReadOut = z.object({
   current_phase: scaffoldPhase.nullable().optional(),
   phase_until: z.string().max(40).nullable().optional(),
   // v5.4 § 4.1: the formen_stand set and preview need for a stored form of writer stage 7.
-  formen_stand_noetig: z.number().int().min(0).max(8).optional(),
+  formen_stand_noetig: z.number().int().min(0).max(9).optional(),
   warnings: z.array(scaffoldWarningOut).max(SCAFFOLD_MAX_WARNINGS),
   warnings_total: z.number().int().min(0).optional(),
   // v4 § 5: the files a write references (only in the answer of set).
@@ -1843,6 +1893,23 @@ const surroundingsReadOut = z.object({
   warnings: z.array(z.object({ code: z.string().max(60), text: z.string().max(400) })).max(20).optional(),
   hint: optText(600),
 });
+// ── Sponsor surfaces of a 3D plan (contract event-lageplan-3d v3.2 § 1, § 6) ────────────────────────
+const sponsorSurfaceIn = z.object({
+  node: z.string().regex(/^flaeche_[a-z0-9][a-z0-9_-]{0,31}$/u, "Knoten: flaeche_<id>."),
+  sponsor_link_id: uuid,
+  file_id: uuid.nullable().optional(),
+}).strict();
+const sponsorSurfaceOut = z.object({
+  node: z.string().max(64), sponsor_link_id: uuid, file_id: uuid.nullable(),
+  tier: z.string().max(20).nullable().optional(), is_sponsored: z.boolean().nullable().optional(), kennzeichnung: z.string().max(200).optional(),
+});
+const surfacesReadOut = z.object({
+  nodes: z.array(z.string().max(64)).max(200),
+  surfaces: z.array(sponsorSurfaceOut).max(12),
+  rights_confirmed_at: z.string().max(40).nullable().optional(),
+  etag: z.string().max(200).nullable(),
+});
+const surfacesOutput = z.union([confirmationPreviewOut, surfacesReadOut]);
 const surroundingsOutput = z.union([confirmationPreviewOut, surroundingsReadOut, z.object({ deleted: z.literal(true), id: uuid })]);
 // cai.plan.15.layout (catering v4 § 1, § 4): the layout state of a plan and the answers of its writes.
 const layoutShowOut = z.object({
@@ -1979,6 +2046,18 @@ const calendarDay = date.refine((value) => {
   const day = new Date(`${value}T00:00:00Z`);
   return !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === value;
 }, "Ein Kalendertag im Format JJJJ-MM-TT.");
+/**
+ * menu-sold-out-staff v1 § 3.1, MSO-A9: the switch route answers exactly the card, the item, the new
+ * value and the card's version. Another form (the whole card, no version, another item or value) is
+ * no success; for the saved switch the runtime reports SAVED_RESPONSE_UNREADABLE with the card's id.
+ */
+const soldOutAnswer = z.object({ event_menu_id: uuid, menu_item_id: uuid, sold_out: z.boolean(), version: z.number().int().min(0) }).strict();
+const soldOutSwitched: K8ResultCheck = (result, input) => {
+  const parsed = soldOutAnswer.safeParse(result);
+  const sent = input !== null && typeof input === "object" && !Array.isArray(input) ? input : {};
+  return parsed.success && parsed.data.event_menu_id.toLowerCase() === String(sent.event_menu_id).toLowerCase()
+    && parsed.data.menu_item_id.toLowerCase() === String(sent.menu_item_id).toLowerCase() && parsed.data.sold_out === sent.sold_out;
+};
 const festivalRequestOutput = z.union([
   confirmationPreviewOut,
   z.object({ inhalt: z.boolean(), items: z.array(festivalRequestRow).max(2_000) }).strict(),
@@ -2115,7 +2194,24 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
   ])),
   "cai.event.20.registration_list_add_stats_show_update_adjust_delete_aggregate": contract(union([branch("list", { event_id: uuid }), branch("add", { event_id: uuid, registration: registrationData }), branch("stats", { event_id: uuid }), branch("show", { registration_id: uuid }), branch("update", { registration_id: uuid, changes: registrationChanges }), branch("adjust", { registration_id: uuid, participant_count: z.number().int().min(0).max(10_000), reason: text }, true), branch("delete", { registration_id: uuid }, true), branch("aggregate", { invitation_id: uuid })])),
   "cai.event.22.design_theme_and_asset_workflows": contract(union([branch("theme_show", { event_id: uuid }), branch("theme_set", { event_id: uuid, theme: themeData }), branch("theme_delete", { event_id: uuid }, true), branch("asset_list", { event_id: uuid }), branch("asset_upload", { event_id: uuid, file_id: uuid, asset_type: z.enum(["FLYER", "TITLE_PICTURE"]) }, true), branch("asset_delete", { event_id: uuid, asset_id: uuid }, true)])),
-  "cai.event.23.copy_set_reset": contract(union([branch("set", { event_id: uuid, values: z.record(z.string().min(1).max(100), z.string().max(5_000)).refine((value) => Object.keys(value).length >= 1 && Object.keys(value).length <= 100) }), branch("reset", { event_id: uuid, key: z.string().min(1).max(100) }, true)])),
+  // event-copy v1 § 5: keys (the directory, filters ort and herkunft), list (the stored values), set
+  // (values: strings, 1-100 keys; checked against the copy before sending), reset (keys: 1-100 names of
+  // up to 10 000 characters, also empty or with "/", or key as before; exactly one of both).
+  "cai.event.23.copy_set_reset": contract(union([
+    branch("keys", {
+      ort: z.string().trim().min(1).max(80).optional().describe("Nur Einträge, deren Standard-Ort so beginnt, z. B. \"standardseite\" oder \"abschnitt.anmeldung\"."),
+      herkunft: z.enum(EVENT_COPY_ORIGINS).optional().describe("Nur Einträge dieser Herkunft: standard, unerreichbar, systemvorgabe oder planer."),
+    }),
+    branch("list", { event_id: uuid }),
+    branch("set", { event_id: uuid, values: copyValues }),
+    branch("reset", { event_id: uuid, ...copyResetNames }, true).superRefine(exactlyOneResetName),
+  ])),
+  // event-copy v1 § 3, § 5.4: the club stage; same check before sending as cai.event.23 set.
+  "cai.club.41.event_copy_defaults": contract(union([
+    branch("list", {}),
+    branch("set", { values: copyValues }),
+    branch("reset", copyResetNames, true).superRefine(exactlyOneResetName),
+  ]), copyDefaultsOut()),
   "cai.event.24.dj_settings_and_request_workflows": contract(union([branch("settings", { event_id: uuid }), branch("requests", { event_id: uuid }), branch("settings_set", { event_id: uuid, enabled: z.boolean().optional(), requests_open: z.boolean().optional(), max_requests_per_user: z.number().int().min(0).max(100).optional() }), branch("request_status", { request_id: uuid, status: z.enum(["played", "rejected", "pending"]) }), branch("reset", { event_id: uuid }, true)])),
   "cai.event.25.external_sync_workflows": contract(union([branch("list", {}), branch("add", { sync: syncData }), branch("show", { sync_id: uuid }), branch("update", { sync_id: uuid, changes: changesOf(syncData) }), branch("delete", { sync_id: uuid }, true), branch("matches", { sync_id: uuid }), branch("run", {}, true), branch("stats", {}), branch("provider_run", { provider_id: z.string().min(1).max(160) }, true)])),
   "cai.event.26.instance_previous_next_compare_clone_next": contract(union([branch("previous", { event_id: uuid }), branch("next", { event_id: uuid }), branch("compare", { event_id: uuid }), branch("clone_next", { event_id: uuid, start_time: dateTime.optional() })])),
@@ -2313,8 +2409,9 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
   // festival-overview v1 § 2.2, § 8: the festival root's event id; the answer unchanged.
   "cai.event.41.festival_overview": contract(plain({ event_id: uuid.describe("Kennung der Festwurzel (des Fests, nicht eines Festtags).") }), festivalOverviewOutput),
   "cai.event.28.menu_list_assign_unassign": contract(union([branch("list", { event_id: uuid }), branch("assign", { event_id: uuid, event_area_id: uuid, menu_id: uuid, notes: text.nullable().optional() }), branch("unassign", { event_menu_id: uuid }, true),
-    // lageplan-3d v2 § 4.4: "heute aus" on this card; the whole list is replaced, [] clears it.
-    branch("sold_out", { event_id: uuid, event_menu_id: uuid, sold_out_item_ids: z.array(uuid).max(1_000).refine((items) => unique(items, (item) => item), "Jeder Artikel nur einmal.") }, true)])),
+    // menu-sold-out-staff v1 § 5: one item of this card on or off over the switch route (§ 3.1),
+    // never the whole list (the list route needs If-Match, § 3.3).
+    branch("sold_out", { event_id: uuid, event_menu_id: uuid, menu_item_id: uuid, sold_out: z.boolean() }, true)]), output, { sold_out: soldOutSwitched }),
 
   "cai.plan.01.list": contract(plain({ event_id: uuid })),
   "cai.plan.02.show": contract(plain({ plan_id: uuid })),
@@ -2348,6 +2445,16 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
       ctx.addIssue({ code: "custom", path: ["expected_etag"], message: "Entweder expected_etag (aus show) oder create: true für die Erstanlage angeben." });
     }
   }), surroundingsOutput),
+  // Sponsor surfaces of a main plan (lageplan-3d v3.2 § 1): set replaces the whole list with the etag of show.
+  "cai.plan.17.surfaces": contract(union([
+    branch("show", { plan_id: uuid }),
+    branch("set", {
+      plan_id: uuid,
+      surfaces: z.array(sponsorSurfaceIn).max(12).refine((list) => new Set(list.map((s) => s.node)).size === list.length, { message: "Jeder Knoten nur einmal." }),
+      rights_confirmed: z.literal(true, { message: "Die Bestätigung ist Pflicht (rights_confirmed: true); sie steht wörtlich in der Vorschau." }),
+      expected_etag: expectedEtag,
+    }, true),
+  ]), surfacesOutput),
   "cai.plan.15.layout": contract(union([
     branch("show", { plan_id: uuid }),
     // § 4.1: locking is the acceptance point of the layout.

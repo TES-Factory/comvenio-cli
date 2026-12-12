@@ -73,12 +73,19 @@ export const K8_PLAN_ACTION_IDS = [
   "cai.plan.15.layout",
   // event-lageplan-3d v3 § 2, § 11: the surroundings of a main plan (places, ways, legend, surfaces), DEV only.
   "cai.plan.16.surroundings",
+  // event-lageplan-3d v3.2 § 6: sponsors of the festival on the surfaces flaeche_* of the model, DEV only.
+  "cai.plan.17.surfaces",
 ] as const;
 
-export const K8_ACTION_IDS = [...K8_EVENT_ACTION_IDS, ...K8_PLAN_ACTION_IDS] as const;
+// event-copy v1 § 5.4: the club stage of the texts of all event pages of the club (club-service), DEV only.
+export const K8_CLUB_ACTION_IDS = [
+  "cai.club.41.event_copy_defaults",
+] as const;
+
+export const K8_ACTION_IDS = [...K8_EVENT_ACTION_IDS, ...K8_PLAN_ACTION_IDS, ...K8_CLUB_ACTION_IDS] as const;
 
 export type K8ActionId = (typeof K8_ACTION_IDS)[number];
-export type K8Domain = "event" | "plan";
+export type K8Domain = "event" | "plan" | "club";
 export type K8ExecutionGate = "inline" | "write_safety" | "event_confirmation" | "job";
 
 export interface K8BackendRoute {
@@ -86,7 +93,8 @@ export interface K8BackendRoute {
   // message: the event's guest feed (moments), cai.event.36/37/38; content: the guest-feed image
   // upload (cai.event.37) and the event's public news (cai.event.38); club: the friendship check
   // in the preview of a guest club invitation (cai.event.29 invite).
-  service: "event" | "supply" | "message" | "content" | "club";
+  // connector: answered by the connector itself without a request (cai.event.23 keys, event-copy v1 § 5.1).
+  service: "event" | "supply" | "message" | "content" | "club" | "connector";
   normalized_path_template: string;
   purpose: "read" | "mutation" | "preflight";
 }
@@ -111,9 +119,16 @@ export interface K8ActionDefinition {
   blocker: string | null;
 }
 
+/**
+ * The check of a saved write's answer per operation (menu-sold-out-staff v1 MSO-A9): false means the
+ * answer has another form than the contract's; the runtime reports that as SAVED_RESPONSE_UNREADABLE.
+ */
+export type K8ResultCheck = (result: JsonValue, input: JsonValue) => boolean;
+
 export interface K8ActionSchemaContract {
   input: z.ZodType;
   output: z.ZodType;
+  results?: Readonly<Record<string, K8ResultCheck>>;
 }
 
 export interface EventPreviewContract extends Record<string, JsonValue> {

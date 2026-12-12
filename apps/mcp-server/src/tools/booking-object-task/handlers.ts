@@ -196,7 +196,10 @@ for (const [actionId, suffix] of [["cai.task.02.show", ""], ["cai.task.03.show_s
 simple("cai.task.05.create", "create", "task", "POST", fixed("/tasks/"), { body: (i) => ({ ...object(i, "task"), club_id: i.club_id! }), response: (value, input, context) => withPlanningWarnings(minimizeTaskRelations(assertClub(value, input, context))) });
 simple("cai.task.06.bulk", "create", "task", "POST", fixed("/tasks/bulk"), { body: (i) => ({ items: (i.items as JsonValue[]).map((entry) => { const item = record(entry); return { ...item, task: { ...record(item.task ?? {}), club_id: i.club_id! } }; }) }), response: (value, input, context) => withPlanningWarnings(minimizeTaskRelations(assertClub(value, input, context))) });
 simple("cai.task.07.update", "update", "task", "PUT", by("/tasks/", "task_id"), { body: nested("changes"), response: (value, input, context) => withPlanningWarnings(minimizeTaskRelations(assertClub(value, input, context))) });
-simple("cai.task.08.assign", "assign", "task", "POST", fixed("/task-assignments/"), { body: (i) => ({ ...object(i, "assignment"), task_id: i.task_id!, club_id: i.club_id! }), response: (value) => withPlanningWarnings(minimizeTaskRelations(value)) });
+// shift-confirmation v1 § 3.1, § 9, § 10: a client that knows the states says so with the query
+// parameter zustaende=1 (never a header: the gateway's preflight list, SC-A7). The answer carries
+// state and bestaetigt_durch; an older service answers without them (§ 11).
+simple("cai.task.08.assign", "assign", "task", "POST", fixed("/task-assignments/"), { query: () => ({ zustaende: "1" }), body: (i) => ({ ...object(i, "assignment"), task_id: i.task_id!, club_id: i.club_id! }), response: (value) => withPlanningWarnings(minimizeTaskRelations(value)) });
 simple("cai.task.09.done", "complete", "task", "PUT", by("/tasks/", "task_id"), { body: (i) => ({ status: "completed", completed_at: i.completed_at! }), response: (value, input, context) => withPlanningWarnings(minimizeTaskRelations(assertClub(value, input, context))) });
 simple("cai.task.10.delete", "delete", "task", "DELETE", by("/tasks/", "task_id"), { deleted_id: "task_id" });
 
@@ -212,6 +215,15 @@ simple(taskAssignment, "list", "task", "GET", by("/task-assignments/by-task/", "
 simple(taskAssignment, "show", "task", "GET", by("/task-assignments/", "assignment_id"), { response: minimizeTaskRelations });
 simple(taskAssignment, "update", "task", "PUT", by("/task-assignments/", "assignment_id"), { body: (i) => ({ is_responsible: i.is_responsible! }), response: minimizeTaskRelations });
 simple(taskAssignment, "delete", "task", "DELETE", by("/task-assignments/", "assignment_id"), { deleted_id: "assignment_id" });
+// shift-confirmation v1 § 3.3: the planner confirms a request; the answer is the assignment.
+simple(taskAssignment, "confirm", "task", "POST", by("/task-assignments/", "assignment_id", "/bestaetigen"), { response: minimizeTaskRelations });
+// § 3.4a: the planner rejects a request (deleted under the lock); never the general DELETE.
+simple(taskAssignment, "reject", "task", "POST", by("/task-assignments/", "assignment_id", "/ablehnen"), { response: (_value, input) => ({ rejected: true, id: string(input, "assignment_id") }) });
+// § 3.2: the assigned person responds. zusage false deletes the assignment (204): "abgesagt".
+simple(taskAssignment, "respond", "task", "POST", by("/task-assignments/", "assignment_id", "/antwort"), {
+  body: (i) => ({ zusage: i.zusage! }),
+  response: (value, input) => input.zusage === false && value === null ? { declined: true, id: string(input, "assignment_id") } : minimizeTaskRelations(value),
+});
 
 const note = "cai.task.13.note_list_add_update_delete" as const;
 simple(note, "list", "task", "GET", by("/tasks/", "task_id", "/notes"));

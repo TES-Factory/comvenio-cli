@@ -124,7 +124,7 @@ Instead of the design studio, the public event page can show a skeleton of its o
 - **Rich text:** `text` slots (`content`) also take `h2`, `h3`, `h4`, `dl` with `dt` and `dd`, `time`, and `details` with `summary`. Comvenio cleans the text on saving and on display. A whole section with subheadings or a price list thus needs one text slot instead of many slots.
 - **Limits per part:** main skeleton (everything outside views, dialogs and templates) 60 slots, per view 20, per dialog 10, per template 20, together without the header 200, header still 20. A slot counts where its element stands; a slot without an element counts in the main skeleton, a data anchor as one slot. As long as the forms are not released, 60 slots in all apply. Before sending, the CLI refuses only what is too much in any case; Comvenio checks everything else.
 - **Data anchor without a field:** an anchor of the source `event` needs a `data-field`. In a skeleton with `data-cv-*` Comvenio refuses it (`data_ohne_feld`); in an older skeleton a warning stands in `warnings` until it is written again. Visible text belongs in a text slot.
-- **Older CLI:** `set` and `preview` send which design forms this CLI knows. If the stored or the sent skeleton holds forms of a newer version, Comvenio refuses (`scaffold_neuere_formen`) so that nothing is lost unnoticed: update the CLI. The field `rules_version` in the answer of `show` is information of the check and is not sent back. Since stage 3, `data-datei` and the slot `event.speisekarte` count as forms of stage 3; since event-seite-geruest v5.1 the template `festtag` and the slots `event.hier`, `event.tischplan` and `event.karten_alle` count as forms of stage 6: a CLI that knows only a lower stage can neither overwrite such a skeleton nor remove these forms unnoticed. This CLI knows stage 8 (see “Video, bottom bar and target disc” and “powered by Comvenio”) but sends only what you state in `formen_stand`: 6 without the field, 7 with `"formen_stand":7`, 8 with `"formen_stand":8`. State 7 or 8 only if your script knows the forms of that stage; otherwise it would replace a stored video or mark unnoticed. For a skeleton with a form of stage 7, `show` names `formen_stand_noetig: 7`, with `event.powered` `formen_stand_noetig: 8`. An environment whose service does not know a stage yet refuses `set` and `preview` with that stage.
+- **Older CLI:** `set` and `preview` send which design forms this CLI knows. If the stored or the sent skeleton holds forms of a newer version, Comvenio refuses (`scaffold_neuere_formen`) so that nothing is lost unnoticed: update the CLI. The field `rules_version` in the answer of `show` is information of the check and is not sent back. Since stage 3, `data-datei` and the slot `event.speisekarte` count as forms of stage 3; since event-seite-geruest v5.1 the template `festtag` and the slots `event.hier`, `event.tischplan` and `event.karten_alle` count as forms of stage 6: a CLI that knows only a lower stage can neither overwrite such a skeleton nor remove these forms unnoticed. This CLI knows stage 9 (see “Video, bottom bar and target disc”, “powered by Comvenio” and “Copy slot”) but sends only what you state in `formen_stand`: 6 without the field, 7 with `"formen_stand":7`, 8 with `"formen_stand":8`, 9 with `"formen_stand":9`. State 7, 8 or 9 only if your script knows the forms of that stage; otherwise it would replace a stored video or mark unnoticed. For a skeleton with a form of stage 7, `show` names `formen_stand_noetig: 7`, with `event.powered` `formen_stand_noetig: 8`, with `event.copy` `formen_stand_noetig: 9`. An environment whose service does not know a stage yet refuses `set` and `preview` with that stage.
 
 **Video, bottom bar and target disc.** These forms (stage 7, event-seite-geruest v5.4 and v5.4.1) take effect only once Comvenio has released stage 4 of event-seite-geruest v4; before that Comvenio refuses them (`scaffold_invalid: stufe`, at the checker `slot_kind` or `nav_leiste`). Send them with `"formen_stand":7`.
 - **Video:** `{"kind":"video","config":{"file_id":"<video-id>","poster_file_id":"<image-id>","untertitel_file_id":"<vtt-id>","beschreibung":"…","selbststart":true}}`. `file_id` (MP4, H.264/AAC, at most 20 MiB and 60 s) and `poster_file_id` are required; subtitles (WebVTT) are required as soon as someone speaks, the description as soon as the picture shows something essential; it is not limited to 80 characters. All files are public in the club storage. Autostart runs muted, only while the video is visible, never with reduced motion or a paused motion switch; the platform's pause button stays operable. There is no video in the header (`kopf_slot_kind`).
@@ -155,6 +155,7 @@ Instead of the design studio, the public event page can show a skeleton of its o
 - **Alle Karten:** the slot `{"kind":"event.karten_alle"}` in a view (`data-cv-ansicht`) shows the menus of all public areas one after another, each like `event.speisekarte`; outside a view it has no effect. The way in is an `<a data-cv-zeige="…">` to this view, `data-cv-zurueck` leads back. The section `event.speisekarten` stays as it is.
 - **Slots:** `event.hier`, `event.tischplan` and `event.karten_alle` take only `title` (at most 80 characters), the table plan also `area_id`; each counts as one slot, and whatever the skeleton writes into the slot is not shown. They do not stand in the header.
 - **powered by Comvenio (stage 8, event-seite-geruest v5.6):** the slot `{"kind":"event.powered"}` without configuration (`config` missing, `null` or `{}`) shows the platform's mark “powered by Comvenio”, for example in the dark footer; text, target and image are fixed. The placeholder is a `<span>` or `<div>` (no link or button, else `scaffold_invalid: slot_platz`), not in the header (`kopf_slot_kind`) and not in a dialog. Send it with `"formen_stand":8`; an environment without the forms of v5 refuses it (`slot_kind`).
+- **Copy slot (stage 9, event-copy v1, DEV only):** the slot `{"kind":"event.copy","config":{"key":"<copy key>"}}` shows the text of a key of the directory (see “Texts of the event page”) as plain text, never as HTML; `config` has exactly `key`. It reads the text of the carrying event in the phase of the page (`<key>.<PHASE>` before `<key>`) and replaces only the variables of the page such as `{event.title}`; without a text the element stays empty and hidden. Your skeleton decides element and design; the placeholder must be able to carry text (`<span>`, `<div>`, `<p>`, `<h2>` …, no link, button, image or form field, else `scaffold_invalid: slot_platz`), only in the main skeleton, not in the header. A key outside the directory: `scaffold_invalid: copy_key`. Several slots may show the same key. Send it with `"formen_stand":9`.
 - **Order on the phone:** in the template `bereich` the order in the HTML is the reading and focus order. Below 600 px width the CSS must not change it with `order` or grid placement (`grid-template-areas`, `grid-row`, `grid-column`, `grid-auto-flow: dense`). Recommended: name with status, map, times, table plan, "Hier bist du", programme, partners.
 - **Resting state visible:** in the base style of the CSS, text and images are visible; an animation may lead away from the base style and back, but not replace it. A rule without condition that sets `opacity` below 1, `visibility: hidden`, a `clip-path` cutting everything or a translation out of view on an element with text or image or on one of its ancestors is refused (`scaffold_invalid: bewegung_endzustand`). Write a fade-in as `@keyframes` with `from { opacity: 0 }`, not as `opacity: 0` in the base style.
 
@@ -340,10 +341,385 @@ Comvenio sets the periods itself: sponsor requests six months after the end of t
    "Supported by" (homepage-datenanker v1.5.2, DEV only): a partner appears on the festival page as "Supported by" when its tier is `supporter` and it does not carry `is_sponsored`; there is no confirmation any more. If the partner gets something in return, such as advertising for money, goods or a service, set `"is_sponsored":true`; the page then shows the advertising notice. The club is responsible for that. Set the text "Supported by" with the key `sponsoren.unterstuetzt` (step 4).
 2. Link a sponsor to a program item: `--input '{"operation":"program_add","link_id":"<sponsor-link-id>","item_id":"<program-item-id>"}'`.
 3. Set the event theme: `comvenio action call cai.event.22.design_theme_and_asset_workflows --input '{"operation":"theme_set","event_id":"<event-id>","theme":{"name":"Festdesign","css_vars":{"primary":"#123456","accent":"#f59e0b","font_heading":"Inter"},"mood_tags":["festlich"]}}'`. Upload an asset (critical, upload the file through the file actions first): `--input '{"operation":"asset_upload","event_id":"<event-id>","file_id":"<file-id>","asset_type":"FLYER"}'`, then `comvenio action confirm …`; removing an asset is also critical with `operation=asset_delete`. `theme_set` replaces the whole theme: `name` is required, `css_vars` carries colours and fonts as in the design studio (`primary`, `accent`, `secondary`, `bg`, `text`, `font_heading`, `font_body`, `spacing_mode`, `card_radius`, `shadow_intensity`, `header_style`), plus `base_brief`, `mood_tags` and up to four `reference_image_ids`; whatever is left out is cleared.
-4. Merge public-hub copy per key: `comvenio action call cai.event.23.copy_set_reset --input '{"operation":"set","event_id":"<event-id>","values":{"hero.tagline.PRE_EVENT":"Wir freuen uns auf dich.","programm.headline.LIVE":"Unser Programm"}}'`; reset a single key (critical): `--input '{"operation":"reset","event_id":"<event-id>","key":"programm.headline.LIVE"}'`. Keys have the form `{section}.{field}[.{PHASE}]`.
+4. Merge public-hub copy per key: `comvenio action call cai.event.23.copy_set_reset --input '{"operation":"set","event_id":"<event-id>","values":{"hero.tagline.PRE_EVENT":"Wir freuen uns auf dich.","programm.headline.LIVE":"Unser Programm"}}'`; reset a single key (critical): `--input '{"operation":"reset","event_id":"<event-id>","key":"programm.headline.LIVE"}'`. Keys have the form `{section}.{field}[.{PHASE}]`; only keys of the directory (see “Texts of the event page”). `hero.tagline.PRE_EVENT` is saved; the standard page does not show it, a copy slot does.
    Texts of the festival page (homepage-datenanker v1.5.2 § 2, DEV only): `speisekarte.meide_hinweis` (note below "Ich meide"), `speisekarte.meide_hinweis_kurz` (note on the shortened list), `speisekarte.meide_ohne_zuordnung` (sentence when no group is assigned) and `sponsoren.unterstuetzt` (the text "Supported by"). Set them at the festival root (for a festival day whose parent festival is not public or of another club, at the day itself), without phase. `""` hides the text, `reset` restores the default. The page sets them as text, never as HTML. For a template to show the text "Supported by", it uses `data-field="unterstuetzt"`.
 5. DJ settings and requests: `comvenio action call cai.event.24.dj_settings_and_request_workflows --input '{"operation":"settings","event_id":"<event-id>"}'`, requests with `operation=requests`, change settings with `operation=settings_set`, request status with `operation=request_status` and `status` (`played`, `rejected`, `pending`), reset (critical) with `operation=reset`.
 6. Create and run an external team synchronization: `comvenio action call cai.event.25.external_sync_workflows --input '{"operation":"add","sync":{"provider_id":"nuliga_tennis","external_club_id":"<provider-club-id>"}}'`, then run it (critical) with `operation=run`, then `comvenio action confirm …`.
+
+### Texts of the event page
+
+You set the texts of the public event page (headings, notes, labels) key by key with `cai.event.23.copy_set_reset`. Only keys a page can show are set: either a fixed place of the standard page or a copy slot in an own skeleton (event-copy v1, DEV only). All keys that can be shown are in the table at the end of this section.
+
+- **Which event carries the texts:** the festival root. An event without a parent festival carries its own texts; a festival day whose parent festival is not public or belongs to another club carries them itself. If you set texts at a festival day that does not carry them, Comvenio refuses (`copy_event_not_carrier`) and names the festival root; set them there. The page always reads the texts at the carrying event, also on the day addresses and subpages.
+- **Order:** text at the festival before text of the club (club stage) before default of Comvenio. If a stage sets a key without a phase, it applies in all phases and displaces the phase texts of the lower stages; within the same stage `<key>.<PHASE>` comes before `<key>`.
+- **Placeholders:** the page replaces `{phase}`, `{event.title}`, `{event.location}`, `{event.start.weekday}`, `{event.start.date}`, `{event.start.time}`, `{event.duration}`, `{countdown.days}`, `{countdown.hours}` and `{countdown.minutes}`, every occurrence; fixed places know their own placeholders as well (for example `{n}`, `{title}`). Any other text in curly braces appears literally. The four texts of the festival page (`speisekarte.meide_hinweis`, `speisekarte.meide_hinweis_kurz`, `speisekarte.meide_ohne_zuordnung`, `sponsoren.unterstuetzt`) replace nothing.
+- **Forms:** with phases `frei` you store `<key>` (all phases) or `<key>.PRE_EVENT`, `.LIVE`, `.POST_EVENT`; with `fest` the phase is already in the key (`banner.LIVE`, `hero.cta.PRE_EVENT`), with `ohne` there is only `<key>`. The length is limited (column "Length", never cut). `""` hides only where the table shows `yes`, and only without a phase.
+
+1. **Look up the keys that can be shown** (no request to Comvenio): `comvenio action call cai.event.23.copy_set_reset --input '{"operation":"keys"}'`, narrowed with `"ort":"standardseite"` (start of the standard place, for example `abschnitt.anmeldung`) or `"herkunft":"systemvorgabe"` (`standard`, `unerreichbar`, `systemvorgabe`, `planer`).
+2. **Set:** `--input '{"operation":"set","event_id":"<festival-root-id>","values":{"hero.subtitle":"Three days of music and tradition","programm.headline.LIVE":"On stage now"}}'`. The CLI checks every key and value before sending; if one fails, it sends nothing. An example of a text without a fixed place: `"hero.tagline.PRE_EVENT":"Wir freuen uns auf dich."` is saved, but the standard page does not show it; a copy slot does.
+3. **Warning after setting:** the answer holds `sichtbarkeit` per key and `hinweise`: "Saved, but not visible on this page at the moment: <key> (<reason>)." with the reasons "the festival page has no copy slot for it", "only a copy slot in the skeleton can show it" or "appears only in phase <P>"; for visible texts "Matching place for <key>: <place>". An `""` reports "Hidden". This is no error: saved is saved (exit 0). Checked are page, copy slots and phase, not whether the section itself is visible right now.
+4. **Read:** `--input '{"operation":"list","event_id":"<event-id>"}'` shows the stored values with type, value, "anzeigbar" or "nicht anzeigbar", "sichtbar: <place>" or "derzeit nicht sichtbar (<reason>)" and hint, plus the carrying event (`traeger`), the page and the phase. Old values that no page can show any more stay stored and show here as "nicht anzeigbar".
+5. **Reset** (critical, with confirmation): `--input '{"operation":"reset","event_id":"<event-id>","keys":["programm.headline.LIVE","old.key"]}'` or as before with `"key"`. `keys` takes 1 to 100 stored names, also ones that cannot be shown; the answer names `entfernt` and `fehlten`. Afterwards the text of the next stage applies again.
+6. **Club stage** (default for all events of the club; a text at the festival comes first): `comvenio action call cai.club.41.event_copy_defaults --input '{"operation":"list"}'`, set with `{"operation":"set","values":{"anmeldung.headline":"Kommt alle"}}`, reset with `{"operation":"reset","keys":["anmeldung.headline"]}`. Needs the right to manage the club settings; same check before sending, no visibility warning (the stage applies to all festivals).
+7. **Copy slot in the skeleton:** a slot `{"kind":"event.copy","config":{"key":"hero.tagline"}}` shows the text of this key as plain text (see "Designing the event page freely"). This way every key of the table appears, also one without a fixed place.
+
+**Refusals** (nothing is saved, not even a valid neighbouring key):
+- `COPY_KEY_NOT_SHOWN` "Text is not shown: <key>.": no page can show the key (mistyped, made up, a fixed label of the platform, a double name such as `hero.cta`). The CLI does not offer page layout keys (`_section_…`): "page layout only in the planner". In `--json` the keys are listed under `keys`.
+- `VALIDATION_FAILED` with `copy_event_not_carrier`: texts belong to the festival root (in `--json` under `event_id`).
+- `VALIDATION_FAILED` with `copy_value_invalid: leer` (this text cannot be hidden; `reset` restores the default), `zu_lang` (the message names the limit) or `kein_text`; the keys are listed in `--json` under `keys`.
+
+**Copy keys that can be shown** (directory event-copy/v1; an empty "Standard place" means: only through a copy slot; `""` = may hide):
+
+<!-- gen:docs textschluessel -->
+
+| Key | Phases | Origin | Standard place (phases) | Length | `""` | Condition (German, as in the directory) |
+|---|---|---|---|---|---|---|
+| `anmeldung.attending_confirmed` | frei | unerreichbar | – | 80 | yes | Copy-Slot im Gerüst |
+| `anmeldung.attending_on_date` | frei | unerreichbar | – | 80 | yes | Copy-Slot im Gerüst |
+| `anmeldung.attending_plus` | frei | unerreichbar | – | 80 | yes | Copy-Slot im Gerüst |
+| `anmeldung.body` | frei | standard | abschnitt.anmeldung, festseite.vorschau (PRE_EVENT, LIVE, POST_EVENT) | 600 | yes | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `anmeldung.bucket_label.admin_added` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `anmeldung.bucket_label.external` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `anmeldung.bucket_label.from_invited_comvenio_clubs` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `anmeldung.bucket_label.from_organizer_members` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `anmeldung.bucket_label.private_individual` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `anmeldung.button_cancel` | frei | unerreichbar | – | 80 | yes | Copy-Slot im Gerüst |
+| `anmeldung.button_create_account` | frei | standard | abschnitt.anmeldung (PRE_EVENT, LIVE) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `anmeldung.button_login` | frei | standard | abschnitt.anmeldung (PRE_EVENT, LIVE) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `anmeldung.button_rejoin` | frei | unerreichbar | – | 80 | yes | Copy-Slot im Gerüst |
+| `anmeldung.child_day_button` | frei | standard | abschnitt.anmeldung (PRE_EVENT, LIVE) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `anmeldung.child_select_hint` | frei | standard | abschnitt.anmeldung (PRE_EVENT, LIVE) | 600 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `anmeldung.cta_primary` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `anmeldung.cta_secondary` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `anmeldung.deadline_passed_notice` | frei | systemvorgabe | – | 600 | yes | Copy-Slot im Gerüst |
+| `anmeldung.error_cancel` | frei | planer | – | 80 | yes | Copy-Slot im Gerüst |
+| `anmeldung.error_cancel_nicht_moeglich` | frei | unerreichbar | – | 80 | yes | Copy-Slot im Gerüst |
+| `anmeldung.error_name_email_required` | frei | planer | – | 80 | yes | Copy-Slot im Gerüst |
+| `anmeldung.error_order` | frei | planer | – | 80 | yes | Copy-Slot im Gerüst |
+| `anmeldung.error_order_guest_data` | frei | standard | abschnitt.anmeldung (PRE_EVENT, LIVE) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `anmeldung.error_register_retry` | frei | standard | abschnitt.anmeldung (PRE_EVENT, LIVE) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `anmeldung.error_token` | frei | standard | abschnitt.anmeldung (PRE_EVENT, LIVE) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `anmeldung.field_companions` | frei | standard | abschnitt.anmeldung (PRE_EVENT, LIVE) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `anmeldung.field_companions_helper` | frei | standard | abschnitt.anmeldung (PRE_EVENT, LIVE) | 600 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `anmeldung.field_email` | frei | standard | abschnitt.anmeldung, festseite.vorschau (PRE_EVENT, LIVE) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `anmeldung.field_name` | frei | standard | abschnitt.anmeldung, festseite.vorschau (PRE_EVENT, LIVE) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `anmeldung.guest_fallback` | frei | standard | abschnitt.anmeldung (PRE_EVENT, LIVE) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `anmeldung.guest_login_hint` | frei | standard | abschnitt.anmeldung (PRE_EVENT, LIVE) | 600 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `anmeldung.headline` | frei | standard | abschnitt.anmeldung, festseite.vorschau (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst); Festseite: ein Slot-Titel (`config.title`) ersetzt ihn |
+| `anmeldung.hinweis_order_mit_anmeldung` | frei | standard | abschnitt.anmeldung (PRE_EVENT, LIVE) | 600 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `anmeldung.login_required_hint` | frei | standard | abschnitt.anmeldung (PRE_EVENT, LIVE) | 600 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `anmeldung.menu_empty_hint` | frei | standard | abschnitt.anmeldung (PRE_EVENT, LIVE) | 600 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `anmeldung.menu_guest_data_hint` | frei | standard | abschnitt.anmeldung (PRE_EVENT, LIVE) | 600 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `anmeldung.menu_heading` | frei | standard | abschnitt.anmeldung (PRE_EVENT, LIVE) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `anmeldung.menu_options_count` | frei | standard | abschnitt.anmeldung (PRE_EVENT, LIVE) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `anmeldung.menu_sold_out` | frei | standard | abschnitt.anmeldung (PRE_EVENT, LIVE) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `anmeldung.modus_invited.body` | frei | systemvorgabe | – | 600 | yes | Copy-Slot im Gerüst |
+| `anmeldung.modus_invited.cta` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `anmeldung.modus_invited.headline` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `anmeldung.modus_member.body` | frei | systemvorgabe | – | 600 | yes | Copy-Slot im Gerüst |
+| `anmeldung.modus_member.cta` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `anmeldung.modus_member.headline` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `anmeldung.modus_private.body` | frei | systemvorgabe | – | 600 | yes | Copy-Slot im Gerüst |
+| `anmeldung.modus_private.cta` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `anmeldung.modus_private.headline` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `anmeldung.parent_reg_button` | frei | standard | abschnitt.anmeldung (PRE_EVENT, LIVE) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `anmeldung.parent_reg_hint` | frei | standard | abschnitt.anmeldung (PRE_EVENT, LIVE) | 600 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `anmeldung.phase_chip` | frei | standard | abschnitt.anmeldung, festseite.vorschau (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `anmeldung.rejected_hint` | frei | unerreichbar | – | 600 | yes | Copy-Slot im Gerüst |
+| `anmeldung.speisen_hint.body` | frei | systemvorgabe | – | 600 | yes | Copy-Slot im Gerüst |
+| `anmeldung.speisen_hint.cta` | frei | systemvorgabe | – | 600 | yes | Copy-Slot im Gerüst |
+| `anmeldung.speisen_hint.title` | frei | systemvorgabe | – | 600 | yes | Copy-Slot im Gerüst |
+| `anmeldung.stats_confirmed` | frei | planer | – | 80 | yes | Copy-Slot im Gerüst |
+| `anmeldung.stats_deadline` | frei | standard | abschnitt.anmeldung (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `anmeldung.stats_deadline_only` | frei | standard | abschnitt.anmeldung (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `anmeldung.stats_expected` | frei | planer | – | 80 | yes | Copy-Slot im Gerüst |
+| `anmeldung.stats_total` | frei | standard | abschnitt.anmeldung, festseite.vorschau (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `anmeldung.subheadline` | frei | systemvorgabe | – | 600 | yes | Copy-Slot im Gerüst |
+| `anmeldung.success_cancel` | frei | planer | – | 80 | yes | Copy-Slot im Gerüst |
+| `anmeldung.success_order` | frei | planer | – | 80 | yes | Copy-Slot im Gerüst |
+| `anmeldung.success_register` | frei | standard | abschnitt.anmeldung (PRE_EVENT, LIVE) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `anmeldung.success_token` | frei | standard | abschnitt.anmeldung (PRE_EVENT, LIVE) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `anmeldung.token_greeting` | frei | standard | abschnitt.anmeldung (PRE_EVENT, LIVE) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `anmeldung.token_greeting_club` | frei | standard | abschnitt.anmeldung (PRE_EVENT, LIVE) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `anmeldung.token_invalid` | frei | standard | abschnitt.anmeldung (PRE_EVENT, LIVE) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `anmeldung.token_verifying` | frei | standard | abschnitt.anmeldung (PRE_EVENT, LIVE) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `banner.LIVE` | fest | standard | standardseite.hinweisband (LIVE) | 80 | no | nur Standardseite |
+| `banner.POST_EVENT` | fest | standard | standardseite.hinweisband (POST_EVENT) | 80 | no | nur Standardseite |
+| `banner.PRE_EVENT` | fest | standard | standardseite.hinweisband (PRE_EVENT) | 80 | no | nur Standardseite |
+| `banner.dismiss_label` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `banner.read_more_label` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `bereiche.area_lead_label` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `bereiche.body` | frei | standard | abschnitt.bereiche (PRE_EVENT, LIVE, POST_EVENT) | 600 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `bereiche.category_bar` | frei | standard | abschnitt.bereiche (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `bereiche.category_food` | frei | standard | abschnitt.bereiche (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `bereiche.category_info` | frei | standard | abschnitt.bereiche (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `bereiche.category_service` | frei | standard | abschnitt.bereiche (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `bereiche.category_stage` | frei | standard | abschnitt.bereiche (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `bereiche.cta_details` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `bereiche.empty` | frei | planer | – | 600 | yes | Copy-Slot im Gerüst |
+| `bereiche.empty_eyebrow` | frei | planer | – | 600 | yes | Copy-Slot im Gerüst |
+| `bereiche.empty_outro` | frei | planer | – | 600 | yes | Copy-Slot im Gerüst |
+| `bereiche.empty_title` | frei | planer | – | 600 | yes | Copy-Slot im Gerüst |
+| `bereiche.headline` | frei | standard | abschnitt.bereiche (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst); Festseite: ein Slot-Titel (`config.title`) ersetzt ihn |
+| `bereiche.opening_hours_title` | frei | standard | abschnitt.bereiche (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `bereiche.preview_bar` | frei | planer | – | 80 | yes | Copy-Slot im Gerüst |
+| `bereiche.preview_food` | frei | planer | – | 80 | yes | Copy-Slot im Gerüst |
+| `bereiche.preview_info` | frei | planer | – | 80 | yes | Copy-Slot im Gerüst |
+| `bereiche.preview_stage` | frei | planer | – | 80 | yes | Copy-Slot im Gerüst |
+| `bereiche.subheadline` | frei | systemvorgabe | – | 600 | yes | Copy-Slot im Gerüst |
+| `context.all_event_label` | frei | planer | – | 80 | yes | Copy-Slot im Gerüst |
+| `context.day_label` | frei | planer | – | 80 | yes | Copy-Slot im Gerüst |
+| `context.phase_label` | frei | standard | standardseite (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | nur Standardseite |
+| `cta.body` | frei | planer | – | 600 | yes | Copy-Slot im Gerüst |
+| `cta.headline` | frei | planer | – | 80 | yes | Copy-Slot im Gerüst |
+| `dj-mode.body` | frei | standard | unterseite.dj (PRE_EVENT, LIVE, POST_EVENT) | 600 | no | – |
+| `dj-mode.headline` | frei | standard | abschnitt.dj-mode, unterseite.dj (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst); Festseite: ein Slot-Titel (`config.title`) ersetzt ihn |
+| `dj-mode.teaser` | frei | standard | abschnitt.dj-mode (PRE_EVENT, LIVE, POST_EVENT) | 600 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `feed.cta_share` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `feed.cta_upload_after` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `feed.empty_state` | frei | systemvorgabe | – | 600 | yes | Copy-Slot im Gerüst |
+| `feed.headline` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `feed.live_badge` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `feed.subheadline` | frei | systemvorgabe | – | 600 | yes | Copy-Slot im Gerüst |
+| `footer.body` | frei | planer | – | 600 | yes | Copy-Slot im Gerüst |
+| `footer.headline` | frei | planer | – | 80 | yes | Copy-Slot im Gerüst |
+| `gaeste-feed.body` | frei | standard | abschnitt.gaeste-feed, unterseite.momente (PRE_EVENT, LIVE, POST_EVENT) | 600 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `gaeste-feed.headline` | frei | standard | abschnitt.gaeste-feed, unterseite.momente (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst); Festseite: ein Slot-Titel (`config.title`) ersetzt ihn |
+| `galerie.body` | frei | standard | abschnitt.galerie (PRE_EVENT, LIVE, POST_EVENT) | 600 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `galerie.cta_upload` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `galerie.cta_view_all` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `galerie.empty` | frei | planer | – | 600 | yes | Copy-Slot im Gerüst |
+| `galerie.empty_heading` | frei | planer | – | 600 | yes | Copy-Slot im Gerüst |
+| `galerie.empty_state` | frei | systemvorgabe | – | 600 | yes | Copy-Slot im Gerüst |
+| `galerie.headline` | frei | standard | abschnitt.galerie (PRE_EVENT, LIVE, POST_EVENT) | 600 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst); Festseite: ein Slot-Titel (`config.title`) ersetzt ihn |
+| `galerie.live_badge` | frei | standard | abschnitt.galerie (LIVE) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `galerie.load_more` | frei | standard | abschnitt.galerie (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `galerie.pre_empty` | frei | planer | – | 600 | yes | Copy-Slot im Gerüst |
+| `galerie.previous_year_label` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `galerie.subheadline` | frei | systemvorgabe | – | 600 | yes | Copy-Slot im Gerüst |
+| `hero.badge_label` | frei | standard | standardseite.kopf (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | nur Standardseite |
+| `hero.cta.LIVE` | fest | standard | standardseite.kopf (LIVE) | 80 | no | nur Standardseite |
+| `hero.cta.POST_EVENT` | fest | standard | standardseite.kopf (POST_EVENT) | 80 | no | nur Standardseite |
+| `hero.cta.PRE_EVENT` | fest | standard | standardseite.kopf (PRE_EVENT) | 80 | no | nur Standardseite |
+| `hero.cta_primary` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `hero.cta_secondary` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `hero.day_all_label` | frei | standard | standardseite.kopf (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | nur Standardseite |
+| `hero.day_all_sublabel` | frei | standard | standardseite.kopf (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | nur Standardseite |
+| `hero.day_label` | frei | unerreichbar | – | 80 | yes | Copy-Slot im Gerüst |
+| `hero.day_of` | frei | standard | standardseite.kopf (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | nur Standardseite |
+| `hero.eyebrow` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `hero.location` | frei | standard | standardseite.kopf (PRE_EVENT, LIVE, POST_EVENT) | 80 | yes | nur Standardseite; nur ohne Ort am Event |
+| `hero.nav_anmeldung` | frei | standard | standardseite.kopf (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | nur Standardseite; nur ab mittlerer Breite |
+| `hero.nav_infos` | frei | standard | standardseite.kopf (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | nur Standardseite; nur ab mittlerer Breite |
+| `hero.nav_programm` | frei | standard | standardseite.kopf (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | nur Standardseite; nur ab mittlerer Breite |
+| `hero.phase_label` | frei | standard | standardseite.kopf (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | nur Standardseite |
+| `hero.stat_attending` | frei | unerreichbar | – | 80 | yes | Copy-Slot im Gerüst |
+| `hero.stat_event_days` | frei | standard | standardseite.kopf (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | nur Standardseite |
+| `hero.stat_festival_days` | frei | standard | standardseite.kopf (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | nur Standardseite |
+| `hero.stat_program` | frei | standard | standardseite.kopf (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | nur Standardseite |
+| `hero.stat_registrations` | frei | standard | standardseite.kopf (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | nur Standardseite |
+| `hero.status_live` | frei | standard | standardseite.kopf (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | nur Standardseite |
+| `hero.status_past` | frei | standard | standardseite.kopf (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | nur Standardseite |
+| `hero.status_upcoming` | frei | standard | standardseite.kopf (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | nur Standardseite |
+| `hero.subtitle` | frei | standard | standardseite.kopf (PRE_EVENT, LIVE, POST_EVENT) | 200 | no | nur Standardseite |
+| `hero.tagline` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `kontakte.body` | frei | standard | abschnitt.kontakte (PRE_EVENT, LIVE, POST_EVENT) | 600 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `kontakte.emergency_badge` | frei | standard | abschnitt.kontakte (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `kontakte.emergency_helper` | frei | systemvorgabe | – | 600 | yes | Copy-Slot im Gerüst |
+| `kontakte.emergency_label` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `kontakte.headline` | frei | standard | abschnitt.kontakte (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst); Festseite: ein Slot-Titel (`config.title`) ersetzt ihn |
+| `kontakte.role_label` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `kontakte.subheadline` | frei | systemvorgabe | – | 600 | yes | Copy-Slot im Gerüst |
+| `live-ticker.body` | frei | planer | – | 600 | yes | Copy-Slot im Gerüst |
+| `live-ticker.headline` | frei | planer | – | 80 | yes | Copy-Slot im Gerüst |
+| `live_now.elapsed_label` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `live_now.empty_state` | frei | systemvorgabe | – | 600 | yes | Copy-Slot im Gerüst |
+| `live_now.eyebrow` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `live_now.headline` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `live_now.location_label` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `live_now.next_label` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `live_now.next_value` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `nav.title` | frei | standard | standardseite (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | nur Standardseite; im geöffneten Menü |
+| `news.author_prefix` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `news.body` | frei | standard | abschnitt.news (PRE_EVENT, LIVE, POST_EVENT) | 600 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `news.empty_state` | frei | systemvorgabe | – | 600 | yes | Copy-Slot im Gerüst |
+| `news.headline` | frei | standard | abschnitt.news (PRE_EVENT, LIVE, POST_EVENT) | 600 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst); Festseite: ein Slot-Titel (`config.title`) ersetzt ihn |
+| `news.pinned_badge` | frei | standard | abschnitt.news (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `news.read_more` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `news.subheadline` | frei | systemvorgabe | – | 600 | yes | Copy-Slot im Gerüst |
+| `phase_label` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `phase_subtitle` | frei | systemvorgabe | – | 600 | yes | Copy-Slot im Gerüst |
+| `programm.archive_note` | frei | standard | abschnitt.programm (POST_EVENT) | 600 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `programm.area_fallback` | frei | standard | abschnitt.programm (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `programm.body` | frei | standard | abschnitt.programm (PRE_EVENT, LIVE, POST_EVENT) | 600 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `programm.cta_full_program` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `programm.day_label` | frei | standard | abschnitt.programm (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `programm.detail_cta` | frei | standard | abschnitt.programm (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `programm.empty` | frei | planer | – | 600 | yes | Copy-Slot im Gerüst |
+| `programm.empty_eyebrow` | frei | unerreichbar | – | 600 | yes | Copy-Slot im Gerüst |
+| `programm.empty_intro` | frei | unerreichbar | – | 600 | yes | Copy-Slot im Gerüst |
+| `programm.empty_preview_1` | frei | unerreichbar | – | 600 | yes | Copy-Slot im Gerüst |
+| `programm.empty_preview_2` | frei | unerreichbar | – | 600 | yes | Copy-Slot im Gerüst |
+| `programm.empty_preview_3` | frei | unerreichbar | – | 600 | yes | Copy-Slot im Gerüst |
+| `programm.empty_preview_detail` | frei | unerreichbar | – | 600 | yes | Copy-Slot im Gerüst |
+| `programm.empty_state` | frei | systemvorgabe | – | 600 | yes | Copy-Slot im Gerüst |
+| `programm.empty_title` | frei | unerreichbar | – | 600 | yes | Copy-Slot im Gerüst |
+| `programm.eyebrow` | frei | standard | abschnitt.programm (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `programm.filter_all` | frei | standard | abschnitt.programm (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `programm.filter_empty` | frei | standard | abschnitt.programm (PRE_EVENT, LIVE, POST_EVENT) | 600 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `programm.flyer_link` | frei | standard | abschnitt.programm (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `programm.headline` | frei | standard | abschnitt.programm (PRE_EVENT, LIVE, POST_EVENT) | 600 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst); Festseite: ein Slot-Titel (`config.title`) ersetzt ihn |
+| `programm.sponsor_label` | frei | standard | abschnitt.programm (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `programm.status_badge` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `programm.status_live` | frei | standard | abschnitt.programm (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `programm.status_next` | frei | standard | abschnitt.programm (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `programm.status_past` | frei | standard | abschnitt.programm (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `programm.subheadline` | frei | systemvorgabe | – | 600 | yes | Copy-Slot im Gerüst |
+| `programm.tournament_label` | frei | standard | abschnitt.programm (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `programm.tournament_link` | frei | standard | abschnitt.programm (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `save_the_date.body` | frei | systemvorgabe | – | 600 | yes | Copy-Slot im Gerüst |
+| `save_the_date.cta` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `save_the_date.headline` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `save_the_date.subscribe_cta` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `section.anmeldung.nav` | frei | standard | standardseite (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | nur Standardseite |
+| `section.bereiche.nav` | frei | standard | standardseite (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | nur Standardseite |
+| `section.dj-mode.nav` | frei | standard | standardseite (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | nur Standardseite |
+| `section.fest-anreise.nav` | frei | standard | standardseite (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | nur Standardseite |
+| `section.fest-faq.nav` | frei | standard | standardseite (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | nur Standardseite |
+| `section.fest-grussworte.nav` | frei | standard | standardseite (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | nur Standardseite |
+| `section.fest-rollen.nav` | frei | standard | standardseite (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | nur Standardseite |
+| `section.festzug.nav` | frei | standard | standardseite (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | nur Standardseite |
+| `section.gaeste-feed.nav` | frei | standard | standardseite (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | nur Standardseite |
+| `section.galerie.nav` | frei | standard | standardseite (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | nur Standardseite |
+| `section.gastvereine.nav` | frei | standard | standardseite (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | nur Standardseite |
+| `section.gelaendeplan.nav` | frei | standard | standardseite (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | nur Standardseite |
+| `section.kontakte.nav` | frei | standard | standardseite (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | nur Standardseite |
+| `section.news.nav` | frei | standard | standardseite (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | nur Standardseite |
+| `section.programm.nav` | frei | standard | standardseite (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | nur Standardseite |
+| `section.speisekarten.nav` | frei | standard | standardseite (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | nur Standardseite |
+| `section.sponsoren.nav` | frei | standard | standardseite (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | nur Standardseite |
+| `section.turniere.nav` | frei | standard | standardseite (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | nur Standardseite |
+| `section.uebersicht.nav` | frei | standard | standardseite (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | nur Standardseite |
+| `section.wetter.nav` | frei | standard | standardseite (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | nur Standardseite |
+| `sidebar.back_label` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `sidebar.back_label_with_parent` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `sidebar.deadline_label` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `sidebar.deadline_relative` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `sidebar.deadline_value` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `sidebar.section_index_header` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `sidebar.section_label.anmeldung` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `sidebar.section_label.bereiche` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `sidebar.section_label.feed` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `sidebar.section_label.galerie` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `sidebar.section_label.kontakte` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `sidebar.section_label.live_now` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `sidebar.section_label.news` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `sidebar.section_label.programm` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `sidebar.section_label.save_the_date` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `sidebar.section_label.sponsoren` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `speisekarte.meide_hinweis` | ohne | standard | speisekarte.ich_meide (PRE_EVENT, LIVE, POST_EVENT) | 600 | yes | Karte mit „Ich meide“ und mindestens einem zugeordneten Allergentyp |
+| `speisekarte.meide_hinweis_kurz` | ohne | standard | speisekarte.ich_meide (PRE_EVENT, LIVE, POST_EVENT) | 600 | yes | verkürzte Auswahlliste |
+| `speisekarte.meide_ohne_zuordnung` | ohne | standard | speisekarte.ich_meide (PRE_EVENT, LIVE, POST_EVENT) | 600 | yes | Karte ohne zugeordnete Allergene |
+| `speisekarten.body` | frei | standard | abschnitt.speisekarten (PRE_EVENT, LIVE, POST_EVENT) | 600 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `speisekarten.headline` | frei | standard | abschnitt.speisekarten (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst); Festseite: ein Slot-Titel (`config.title`) ersetzt ihn |
+| `sponsoren.body` | frei | standard | abschnitt.sponsoren (PRE_EVENT, LIVE, POST_EVENT) | 600 | yes | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `sponsoren.cta_become_sponsor` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `sponsoren.headline` | frei | standard | abschnitt.sponsoren (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst); Festseite: ein Slot-Titel (`config.title`) ersetzt ihn |
+| `sponsoren.subheadline` | frei | systemvorgabe | – | 600 | yes | Copy-Slot im Gerüst |
+| `sponsoren.tier.bronze` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `sponsoren.tier.gold` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `sponsoren.tier.partner` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `sponsoren.tier.silver` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `sponsoren.tier.supporter` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `sponsoren.tier_bronze` | frei | planer | – | 80 | yes | Copy-Slot im Gerüst |
+| `sponsoren.tier_gold` | frei | planer | – | 80 | yes | Copy-Slot im Gerüst |
+| `sponsoren.tier_partner` | frei | planer | – | 80 | yes | Copy-Slot im Gerüst |
+| `sponsoren.tier_silver` | frei | planer | – | 80 | yes | Copy-Slot im Gerüst |
+| `sponsoren.tier_supporter` | frei | planer | – | 80 | yes | Copy-Slot im Gerüst |
+| `sponsoren.unterstuetzt` | ohne | standard | festseite.datenanker.unterstuetzt (PRE_EVENT, LIVE, POST_EVENT) | 80 | yes | Vorlage im Gerüst mit `data-field="unterstuetzt"`; Partner der Stufe `supporter` mit `is_sponsored = false` (homepage-datenanker v1.5.2 §1.2, §2.1) |
+| `story.areas_body` | frei | standard | standardseite (PRE_EVENT, LIVE, POST_EVENT) | 600 | no | nur Standardseite |
+| `story.areas_eyebrow` | frei | standard | standardseite (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | nur Standardseite |
+| `story.areas_headline` | frei | standard | standardseite (PRE_EVENT, LIVE, POST_EVENT) | 600 | no | nur Standardseite |
+| `story.celebration_body` | frei | standard | standardseite (PRE_EVENT, LIVE, POST_EVENT) | 600 | no | nur Standardseite |
+| `story.celebration_eyebrow` | frei | standard | standardseite (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | nur Standardseite |
+| `story.celebration_headline` | frei | standard | standardseite (PRE_EVENT, LIVE, POST_EVENT) | 600 | no | nur Standardseite |
+| `tag_switcher.label` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `tag_switcher.previous_label` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `tag_switcher.upcoming_label` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `tag_switcher.you_are_here` | frei | systemvorgabe | – | 80 | yes | Copy-Slot im Gerüst |
+| `teaser.eyebrow` | frei | standard | standardseite (PRE_EVENT, LIVE, POST_EVENT) | 600 | no | nur Standardseite |
+| `teaser.headline` | frei | standard | standardseite (PRE_EVENT, LIVE, POST_EVENT) | 600 | no | nur Standardseite |
+| `turnier.body` | frei | standard | abschnitt.turniere (PRE_EVENT, LIVE, POST_EVENT) | 600 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `turnier.date_open` | frei | standard | abschnitt.turniere (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `turnier.empty_body` | frei | planer | – | 600 | yes | Copy-Slot im Gerüst |
+| `turnier.empty_title` | frei | planer | – | 600 | yes | Copy-Slot im Gerüst |
+| `turnier.eyebrow` | frei | standard | abschnitt.turniere (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `turnier.feed_fallback_body` | frei | standard | abschnitt.turniere (PRE_EVENT, LIVE, POST_EVENT) | 600 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `turnier.feed_fallback_title` | frei | standard | abschnitt.turniere (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `turnier.full_page_cta` | frei | standard | abschnitt.turniere (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `turnier.headline` | frei | standard | abschnitt.turniere (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst); Festseite: ein Slot-Titel (`config.title`) ersetzt ihn |
+| `turnier.highlights_empty` | frei | standard | abschnitt.turniere (PRE_EVENT, LIVE, POST_EVENT) | 600 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `turnier.match_ended_title` | frei | standard | abschnitt.turniere (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `turnier.match_live` | frei | standard | abschnitt.turniere (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `turnier.matches_empty` | frei | standard | abschnitt.turniere (PRE_EVENT, LIVE, POST_EVENT) | 600 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `turnier.metric_kickoff` | frei | standard | abschnitt.turniere (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `turnier.metric_live` | frei | standard | abschnitt.turniere (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `turnier.metric_matches` | frei | standard | abschnitt.turniere (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `turnier.metric_participants` | frei | standard | abschnitt.turniere (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `turnier.metric_standings` | frei | standard | abschnitt.turniere (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `turnier.metric_standings_active` | frei | standard | abschnitt.turniere (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `turnier.metric_standings_open` | frei | standard | abschnitt.turniere (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `turnier.panel_highlights_title` | frei | standard | abschnitt.turniere (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `turnier.panel_live_title` | frei | standard | abschnitt.turniere (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `turnier.panel_next_title` | frei | standard | abschnitt.turniere (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `turnier.panel_standings_title` | frei | standard | abschnitt.turniere (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `turnier.panel_ticker_title` | frei | standard | abschnitt.turniere (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `turnier.sport_fallback` | frei | standard | abschnitt.turniere (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst); Turnier mit diesem Wert |
+| `turnier.sport_football` | frei | standard | abschnitt.turniere (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst); Turnier mit diesem Wert |
+| `turnier.sport_tennis` | frei | standard | abschnitt.turniere (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst); Turnier mit diesem Wert |
+| `turnier.sport_watten` | frei | standard | abschnitt.turniere (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst); Turnier mit diesem Wert |
+| `turnier.standings_empty` | frei | standard | abschnitt.turniere (PRE_EVENT, LIVE, POST_EVENT) | 600 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `turnier.status_active` | frei | standard | abschnitt.turniere (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst); Turnier mit diesem Wert |
+| `turnier.status_archived` | frei | standard | abschnitt.turniere (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst); Turnier mit diesem Wert |
+| `turnier.status_cancelled` | frei | standard | abschnitt.turniere (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst); Turnier mit diesem Wert |
+| `turnier.status_completed` | frei | standard | abschnitt.turniere (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst); Turnier mit diesem Wert |
+| `turnier.status_draft` | frei | standard | abschnitt.turniere (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst); Turnier mit diesem Wert |
+| `turnier.status_draw` | frei | standard | abschnitt.turniere (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst); Turnier mit diesem Wert |
+| `turnier.status_registration` | frei | standard | abschnitt.turniere (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst); Turnier mit diesem Wert |
+| `turnier.status_registration_closed` | frei | planer | – | 80 | yes | Copy-Slot im Gerüst |
+| `turnier.status_registration_open` | frei | planer | – | 80 | yes | Copy-Slot im Gerüst |
+| `turnier.status_scheduled` | frei | standard | abschnitt.turniere (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst); Turnier mit diesem Wert |
+| `turnier.team_open` | frei | standard | abschnitt.turniere (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `turnier.ticker_empty` | frei | standard | abschnitt.turniere (PRE_EVENT, LIVE, POST_EVENT) | 600 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `uebersicht.body` | frei | standard | abschnitt.uebersicht (PRE_EVENT, LIVE, POST_EVENT) | 600 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `uebersicht.festival_day_label` | frei | standard | abschnitt.uebersicht (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `uebersicht.festival_state_live` | frei | standard | abschnitt.uebersicht (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `uebersicht.festival_state_past` | frei | standard | abschnitt.uebersicht (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `uebersicht.festival_state_upcoming` | frei | standard | abschnitt.uebersicht (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `uebersicht.headline` | frei | standard | abschnitt.uebersicht (PRE_EVENT, LIVE, POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst); Festseite: ein Slot-Titel (`config.title`) ersetzt ihn |
+| `uebersicht.live_next_eyebrow` | frei | standard | abschnitt.uebersicht (LIVE) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `uebersicht.live_now` | frei | standard | abschnitt.uebersicht (LIVE) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `uebersicht.live_remaining` | frei | standard | abschnitt.uebersicht (LIVE) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `uebersicht.live_since` | frei | standard | abschnitt.uebersicht (LIVE) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `uebersicht.live_spotlight_eyebrow` | frei | standard | abschnitt.uebersicht (LIVE) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `uebersicht.post.body` | frei | standard | abschnitt.uebersicht (POST_EVENT) | 600 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `uebersicht.post.headline` | frei | standard | abschnitt.uebersicht (POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `uebersicht.preview_highlight` | frei | standard | abschnitt.uebersicht (PRE_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `uebersicht.stats_guests` | frei | standard | abschnitt.uebersicht (POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `uebersicht.stats_photos` | frei | standard | abschnitt.uebersicht (POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `uebersicht.stats_program` | frei | standard | abschnitt.uebersicht (POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `uebersicht.up_next.pre` | frei | standard | abschnitt.uebersicht (PRE_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `uebersicht.up_next_live` | frei | standard | abschnitt.uebersicht (LIVE) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `wetter.LIVE.subtitle` | fest | standard | abschnitt.wetter (LIVE) | 600 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `wetter.LIVE.title` | fest | standard | abschnitt.wetter (LIVE) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst); Festseite: ein Slot-Titel (`config.title`) ersetzt ihn |
+| `wetter.POST_EVENT.subtitle` | fest | standard | abschnitt.wetter (POST_EVENT) | 600 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `wetter.POST_EVENT.title` | fest | standard | abschnitt.wetter (POST_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst); Festseite: ein Slot-Titel (`config.title`) ersetzt ihn |
+| `wetter.PRE_EVENT.subtitle` | fest | standard | abschnitt.wetter (PRE_EVENT) | 600 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst) |
+| `wetter.PRE_EVENT.title` | fest | standard | abschnitt.wetter (PRE_EVENT) | 80 | no | Abschnitt sichtbar (Phase, `feature_profile`, ausgeblendet; Festseite: Slot im Gerüst); Festseite: ein Slot-Titel (`config.title`) ersetzt ihn |
+| `wetter.body` | frei | planer | – | 600 | yes | Copy-Slot im Gerüst |
+| `wetter.headline` | frei | planer | – | 80 | yes | Copy-Slot im Gerüst |
+
+<!-- /gen:docs textschluessel -->
 
 ### Site plan
 
@@ -414,7 +790,7 @@ Contracts `event-festival-guest-clubs` v4, `event-festival-catering` v4 and `eve
 4. **Confirm, move, free** (critical, all or nothing): `confirm` with the same `rules` and `release_inactive` as the suggestion, plus `"release_table_ids":[…]` (from `release`) and `"vacate_table_ids":[…]` (a party's previous tables on this plan when it gets new ones in the same confirmation). `assignments` may then be empty. Pinned tables are refused (409).
 5. **Layout:** `comvenio action call cai.plan.15.layout --input '{"operation":"show","plan_id":"<plan-id>"}'` shows the lock, the keep-clear areas and the pinned tables. `"operation":"lock"` locks the layout (its acceptance); `"operation":"unlock"` (critical) needs a `"reason"` (at most 200 characters, no personal data). `"operation":"pin"` with `table_id` and `pinned` pins a table (also on a locked plan); `"operation":"keep_clear"` with `zone_id` and `keep_clear` marks aisles and emergency exits (409 on a locked plan). The lock does not replace the approved seating and escape route plan.
 6. **Inner model of the tent:** `cai.plan.14.model` also takes detail plans (scale required, `points` optional, no tables in the model). `show` lists the recognised nodes under `special_names` (`eingang`, `buehne`, `fahnenwand_<n>`, `schaenke`, `ausgabe` …). `"operation":"public_map"` shows the plan as visitors see it: `tent_area_id` (the tent's public area) and the tables in the public form: a released table (for example an own group with `public_on_map: true` or a guest club with `table_public: true`) carries its name in `assignment_label`, plus `logo_file_id` and `logo_credit`, and `is_reserved: false`; a table without release appears as "reserved" (`is_reserved: true`, `assignment_label: null`). `label` is always empty in public.
-7. **Menu in the tent:** "sold out today" per event card (critical, public): `cai.event.28… --input '{"operation":"sold_out","event_id":"<event-id>","event_menu_id":"<card-id>","sold_out_item_ids":["<item-id>"]}'` (the list replaces the previous one, `[]` clears). What visitors see: `cai.event.38… "operation":"menus"` with `age_group`, `deposit`, `allergens_confirmed` and `sold_out` per item. Deposit and allergen review: see [Menus](speisekarten.md).
+7. **Menu in the tent:** "sold out today" per item of an event card (critical, public, DEV only in this form): `cai.event.28… --input '{"operation":"sold_out","event_id":"<event-id>","event_menu_id":"<card-id>","menu_item_id":"<item-id>","sold_out":true}'` switches exactly this item off, `"sold_out":false` on again; the other items of the card stay as they are, including what the counter staff just switched. The answer names `event_menu_id`, `menu_item_id`, `sold_out` and the card's new `version`. The CLI no longer sets a whole list. `pruefung_nicht_moeglich` means nothing was written, the permission check was not possible just now; send again later. If the answer after switching does not have this form, the CLI reports `SAVED_RESPONSE_UNREADABLE` with the card's id: it is switched, do not repeat. What visitors see: `cai.event.38… "operation":"menus"` with `age_group`, `deposit`, `allergens_confirmed` and `sold_out` per item. Deposit and allergen review: see [Menus](speisekarten.md).
 
 ### Surroundings, parade, festival rules and table cloths (DEV only)
 
@@ -437,6 +813,19 @@ Contracts `event-lageplan-3d` v3, `event-festival-public-sections` v3 and `event
 6. **Review before the first switch:** `cai.event.31… {"operation":"profile","event_id":"<festival-id>","durchsicht":true}` lists all public free texts of profile and parade (motto, greetings, travel, questions, chronicle, start and end, festival rules, group names). Existing group names and texts may contain names; the club checks them.
 7. **Table cloth colour of the guest club** (`cai.event.29… respond`): `"response":{"accept":true,"cloth_color":"#a1b2c3"}`; `""` resets to the club colour. Only the guest club sets it; the host cannot change it (`update`). The default is the club colour (`club_color` in `mine`); `list` shows the host `effective_cloth_color`. If the own invitation shows no `club_color` (older service), the CLI does not send the colour and says so (`cloth_notice`); accepting or declining goes through anyway.
 8. **Refusals:** `plan_surroundings_invalid: <part>` with `places`, `ways`, `legend`, `text`, `credits`, `image`, `surfaces` or `plan` (detail plan); `surroundings_version_conflict` (read again), `parade_role_not_in_festival`, `parade_route_without_anchor`, `cloth_color_invalid`.
+
+### Sponsor surfaces in the 3D plan (DEV only)
+
+Contract `event-lageplan-3d` v3.2. The club assigns sponsors and partners of its festival (root and days) to the empty surfaces `flaeche_<id>` of the model. The logo appears in the public 3D plan with a marking below it: "Sponsor" for a link with `is_sponsored` (fixed), otherwise the festival's text `sponsoren.unterstuetzt` for the tier `supporter` or `lageplan.flaeche.<tier>` (default "Sponsor", set with `cai.event.23`).
+
+```bash
+comvenio action call cai.plan.17.surfaces --input '{"operation":"show","plan_id":"<plan-id>"}' --json
+comvenio action call cai.plan.17.surfaces --input '{"operation":"set","plan_id":"<plan-id>","surfaces":[{"node":"flaeche_dach_1","sponsor_link_id":"<link-id>"}],"rights_confirmed":true,"expected_etag":"<etag from show>"}' --json
+```
+
+- `show` names the nodes of the model and, per assigned surface, link, tier, `is_sponsored` and the marking.
+- `set` replaces the whole list, needs `rights_confirmed: true` (the confirmation is quoted in the preview) and the `etag` from `show`. An own image instead of the profile logo goes as `file_id` (public club file, at most 2048 × 2048).
+- Only links of this festival and club; otherwise `plan_surfaces_invalid: sponsor`. A node the model lacks or the surroundings already use: `plan_surfaces_invalid: node`. Changed meanwhile: `surfaces_version_conflict`.
 
 ### Setting festival roles freely (DEV only)
 
@@ -634,7 +1023,7 @@ Setting an event theme:
 Public-hub copy is merged per key:
 
 ```json
-{"operation": "set", "event_id": "<event-id>", "values": {"hero_kicker": "Vereinsfest", "program_title": "Unser Programm"}}
+{"operation": "set", "event_id": "<event-id>", "values": {"hero.subtitle": "Vereinsfest", "programm.headline.LIVE": "Unser Programm"}}
 ```
 
 Creating an external team synchronization:
@@ -1232,7 +1621,7 @@ Purpose: Wer arbeitet wann und wo — und wo ist noch Platz für mich?
 - `cai.event.19.invitation_and_club_invitation_workflows` — member_mine, member_list, member_show, member_add, member_add_groups, member_add_departments, member_add_org_groups, member_update, member_status, member_delete, member_notified, club_list, club_attending, club_incoming, club_accepted, club_show, club_add, club_external, club_self_join, club_update, club_respond, club_delete (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.event.20.registration_list_add_stats_show_update_adjust_delete_aggregate` — list, add, stats, show, update, adjust, delete, aggregate (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.event.22.design_theme_and_asset_workflows` — theme_show, theme_set, theme_delete, asset_list, asset_upload, asset_delete (read, change, change with confirmation) · Scopes: `event.read`, `event.write`, `files.write`
-- `cai.event.23.copy_set_reset` — set, reset (change, change with confirmation) · Scopes: `event.write`
+- `cai.event.23.copy_set_reset` — keys, list, set, reset (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.event.24.dj_settings_and_request_workflows` — settings, requests, settings_set, request_status, reset (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.event.25.external_sync_workflows` — list, add, show, update, delete, matches, run, stats, provider_run (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.event.26.instance_previous_next_compare_clone_next` — previous, next, compare, clone_next (read, change) · Scopes: `event.read`, `event.write`
@@ -1272,6 +1661,7 @@ Purpose: Wer arbeitet wann und wo — und wo ist noch Platz für mich?
 - `cai.plan.14.model` — show, set, remove, public_map (read, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.plan.15.layout` — show, lock, unlock, pin, keep_clear (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.plan.16.surroundings` — show, set, remove (read, change with confirmation) · Scopes: `event.read`, `event.write`
+- `cai.plan.17.surfaces` — show, set (read, change with confirmation) · Scopes: `event.read`, `event.write`
 <!-- /gen:docs -->
 
 ## Errors

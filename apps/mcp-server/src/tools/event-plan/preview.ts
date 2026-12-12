@@ -35,6 +35,8 @@ const OWN_CLUB_EVENT: ReadonlySet<string> = new Set(["cai.event.35.page_scaffold
 /** The event's guest feed (moments): bound to the selected club like the free event page. */
 const FEED = "cai.event.36.feed_list_post_moderation_approve_reject";
 /** The confirmation of the surroundings, word for word (event-lageplan-3d v3 § 9.1). */
+/** The confirmation of the sponsor surfaces, word for word (event-lageplan-3d v3.2 § 1). */
+export const SURFACES_RIGHTS_SENTENCE = "Ich darf diese Logos im 3D-Plan öffentlich zeigen. Bekommt ein Sponsor etwas für seine Unterstützung, ist an seiner Verknüpfung ‚gesponsert‘ gesetzt.";
 export const SURROUNDINGS_RIGHTS_SENTENCE = "Ich habe die Rechte an Bild, Flächenbildern und Kartengrundlage und nenne ihre Quelle und Lizenz. Die Umgebung enthält nur öffentliche Angaben: keine Wohnadressen, keine Hausnummern, keine Namen oder Bilder von Personen, keine internen Orte, keine Werbung und keine Wappen oder Namen von Gastvereinen. Festzug, Parken und Zugänge stehen nicht im Bild, nur in den Daten.";
 
 async function eventSubject(
@@ -681,18 +683,29 @@ export async function buildEventPreview(
     ].filter(Boolean).join("; ");
     safeSummary = `${tableCount} Tische werden ${assignments.length} Parteien zugewiesen${extra ? `; ${extra}` : ""}, alles oder nichts. Angeheftete Tische lehnt der Dienst ab. Auf dem öffentlichen Sitzplan erscheinen Gastvereine nur mit ihrer Freigabe, eigene Gruppen nur mit public_on_map, sonst „reserviert“.`;
   }
+  // event-copy v1 § 2.1 Nr. 7, § 5.2: reset removes stored texts; the text of the next stage applies again.
+  if ((definition.action_id === "cai.event.23.copy_set_reset" || definition.action_id === "cai.club.41.event_copy_defaults") && operation.operation === "reset") {
+    const names = Array.isArray(input.keys) ? input.keys.length : 1;
+    const club = definition.action_id === "cai.club.41.event_copy_defaults";
+    effects.push({ type: "copy_reset", names, stage: club ? "verein" : "event" });
+    affectedCount = names;
+    safeSummary = club
+      ? `${names} Texte der Vereinsstufe werden entfernt, für alle Veranstaltungen des Vereins; danach gilt der Text am Fest oder die Vorgabe von Comvenio.`
+      : `${names} Texte werden an diesem Event entfernt; danach gilt der Text der Vereinsstufe oder die Vorgabe von Comvenio.`;
+  }
   // catering v4 § 4.1: unlocking opens the accepted layout for changes again.
   if (definition.action_id === "cai.plan.15.layout" && operation.operation === "unlock") {
     effects.push({ type: "layout_unlocked", reason: typeof input.reason === "string" ? input.reason : "" });
     safeSummary = "Die Aufstellung wird entsperrt: Lage, Maße, Maßstab und freizuhaltende Flächen lassen sich wieder ändern. Das Sperren war ihre Abnahme; nach den Änderungen bitte erneut sperren. Der Grund wird mit Zeit und Person protokolliert. Maßgeblich bleibt der genehmigte Bestuhlungs- und Rettungswegeplan.";
   }
-  // lageplan-3d v2 § 4.4: "heute aus" shows on the festival page and in the tent.
+  // lageplan-3d v2 § 4.4, menu-sold-out-staff v1 § 5: "heute aus" shows on the festival page and in
+  // the tent; one item per call, the other items of the card stay as they are.
   if (definition.action_id === "cai.event.28.menu_list_assign_unassign" && operation.operation === "sold_out") {
-    const items = Array.isArray(input.sold_out_item_ids) ? input.sold_out_item_ids.length : 0;
-    effects.push({ type: "sold_out_items", items });
-    safeSummary = items === 0
-      ? "Auf dieser Karte ist danach nichts mehr „heute aus“."
-      : `${items} Artikel stehen auf dieser Karte öffentlich als „heute aus“ (durchgestrichen); die Liste ersetzt die bisherige.`;
+    const on = input.sold_out === true;
+    effects.push({ type: "sold_out_item", sold_out: on });
+    safeSummary = on
+      ? "Ein Artikel dieser Karte steht danach öffentlich als ausverkauft („heute aus“, durchgestrichen); die übrigen Artikel bleiben, wie sie sind."
+      : "Ein Artikel dieser Karte ist danach wieder verfügbar (nicht mehr ausverkauft); die übrigen Artikel bleiben, wie sie sind.";
   }
   if (definition.action_id === "cai.event.33.own_group_get_set" && Array.isArray(input.groups)) {
     const publicGroups = input.groups.map(record).filter((item) => item.public_on_map === true).length;
@@ -710,6 +723,11 @@ export async function buildEventPreview(
       effects.push({ type: "plan_surroundings", removed: true });
       safeSummary = "Die Umgebung des Plans wird entfernt: Orte, Wege, Legende, Umgebungsbild und Flächen verschwinden beim nächsten Abruf der Festseite, auch der Festzugweg im Plan. Die Bilddateien bleiben in der Vereinsablage und sind weiter öffentlich, bis du sie löschst oder auf nicht öffentlich stellst.";
     }
+  }
+  if (definition.action_id === "cai.plan.17.surfaces" && operation.operation === "set") {
+    const surfaces = Array.isArray(input.surfaces) ? input.surfaces.length : 0;
+    effects.push({ type: "plan_sponsor_surfaces", surfaces, public: true });
+    safeSummary = `Die Sponsorflächen des Plans werden vollständig ersetzt (${surfaces} belegt). Die Logos erscheinen mit ihrer Kennzeichnung im öffentlichen 3D-Plan der Festseite. Mit dem Senden bestätigst du: ${SURFACES_RIGHTS_SENTENCE}`;
   }
   if (definition.action_id === "cai.event.40.festival_roles" && operation.operation === "set") {
     const roles = Array.isArray(input.roles) ? input.roles.map(record) : [];

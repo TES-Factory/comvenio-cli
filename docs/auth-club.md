@@ -709,6 +709,7 @@ comvenio action call cai.profile.01.show --json
 - `cai.club.38.message_list` — message-list (lesen) · Scopes: `club.read`
 - `cai.club.39.message_post` — message-post (ändern mit Bestätigung) · Scopes: `club.write`
 - `cai.club.40.font_remove` — font-remove (ändern mit Bestätigung) · Scopes: `club.read`, `admin.write`
+- `cai.club.41.event_copy_defaults` — list, set, reset (lesen, ändern, ändern mit Bestätigung) · Scopes: `club.read`, `admin.write`
 
 **feedback**
 
