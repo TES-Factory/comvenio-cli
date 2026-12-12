@@ -1,7 +1,8 @@
+import type { JsonValue } from "@comvenio/connector-contracts";
 import { z } from "zod";
 
 import { isIanaTimeZone } from "../event-plan/calendar.ts";
-import type { K10ActionId, K10ActionSchemaContract } from "./types.ts";
+import type { K10ActionId, K10ActionSchemaContract, K10ResultCheck } from "./types.ts";
 
 const uuid = z.string().uuid();
 const short = z.string().trim().min(1).max(300);
@@ -18,7 +19,7 @@ const grouped = <N extends string, T extends z.ZodRawShape>(operation: N, shape:
   z.object({ ...club, operation: z.literal(operation), ...shape, confirmation: confirmation.optional() }).strict();
 const single = <T extends z.ZodRawShape>(shape: T) => z.object({ ...club, ...shape, confirmation: confirmation.optional() }).strict();
 const union = (items: [z.ZodObject<any>, z.ZodObject<any>, ...z.ZodObject<any>[]]) => z.discriminatedUnion("operation", items);
-const contract = (input: z.ZodType): K10ActionSchemaContract => ({ input, output: z.json() });
+const contract = (input: z.ZodType, results?: Readonly<Record<string, K10ResultCheck>>): K10ActionSchemaContract => ({ input, output: z.json(), ...(results ? { results } : {}) });
 
 const reservationStatus = z.enum(["requested", "approved", "rejected", "cancelled"]);
 const participantStatus = z.enum(["invited", "accepted", "declined", "cancelled"]);
@@ -116,6 +117,9 @@ const taskFields = {
   system_task_type: systemTaskType.default("none"), system_data_id: uuid.nullable().optional(), task_phase: taskPhase.nullable().optional(),
   scheduled_start: dateTime.nullable().optional(), scheduled_end: dateTime.nullable().optional(), required_assignees: z.number().int().min(1).nullable().optional(),
   max_assignees: z.number().int().min(1).nullable().optional(), task_context_id: uuid,
+  // shift-confirmation v1 § 2: release of a shift for taking over; only sent when given (the
+  // service keeps false, and refuses the field from someone without manage_tasks with 403).
+  self_takeover: z.boolean().optional(),
 } as const;
 const taskChanges = z.object({
   title: short.optional(), description: text.nullable().optional(), status: taskStatus.optional(), priority: taskPriority.optional(), due_date: dateTime.nullable().optional(),
@@ -123,9 +127,38 @@ const taskChanges = z.object({
   completion_rate: z.number().int().min(0).max(100).nullable().optional(), completed_at: dateTime.nullable().optional(), system_task_type: systemTaskType.optional(),
   system_data_id: uuid.nullable().optional(), task_phase: taskPhase.nullable().optional(), scheduled_start: dateTime.nullable().optional(), scheduled_end: dateTime.nullable().optional(),
   required_assignees: z.number().int().min(1).nullable().optional(), max_assignees: z.number().int().min(1).nullable().optional(),
+  self_takeover: z.boolean().optional(),
 }).strict().refine((value) => Object.keys(value).length > 0, "Mindestens eine Änderung ist erforderlich.");
 const checklistItem = z.object({ title: short, description: text.nullable().optional(), order_index: z.number().int().min(0).max(100_000).default(0) }).strict();
 const assignment = z.object({ member_id: uuid, is_responsible: z.boolean().default(false) }).strict();
+
+/**
+ * The answers of the shift writes (shift-confirmation v1 § 3, § 4, § 10). A form other than these is
+ * no success: for a saved write the runtime reports it as SAVED_RESPONSE_UNREADABLE (SC-A11).
+ */
+const stateCode = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/u);
+const assignmentAnswer = z.object({
+  id: uuid,
+  state: stateCode.optional(),
+  bestaetigt_durch: stateCode.nullable().optional(),
+});
+const settledAssignment = assignmentAnswer.extend({ state: z.literal("confirmed"), bestaetigt_durch: stateCode.nullable() });
+function field(value: JsonValue, key: string): JsonValue | undefined {
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? value[key] : undefined;
+}
+const sameId = (a: JsonValue | undefined, b: JsonValue | undefined) => typeof a === "string" && typeof b === "string" && a.toLowerCase() === b.toLowerCase();
+/** The assignment named in the input, now confirmed (§ 3.2, § 3.3). */
+const confirmedAssignment: K10ResultCheck = (result, input) => settledAssignment.safeParse(result).success && sameId(field(result, "id"), field(input, "assignment_id"));
+const assignmentChecks: Readonly<Record<string, K10ResultCheck>> = {
+  confirm: confirmedAssignment,
+  // § 3.2: zusage true answers the confirmed assignment; false is deleted (204) and becomes
+  // {declined: true, id} in the handler, any other answer to it has another form.
+  respond: (result, input) => field(input, "zusage") === false
+    ? field(result, "declined") === true && sameId(field(result, "id"), field(input, "assignment_id")) && Object.keys(result as object).length === 2
+    : confirmedAssignment(result, input),
+};
+// § 3.1, § 11: an assignment with its id; state is missing only from an older service (entered).
+const assignChecks: Readonly<Record<string, K10ResultCheck>> = { assign: (result) => assignmentAnswer.safeParse(result).success };
 
 const schemas: Record<K10ActionId, K10ActionSchemaContract> = {
   "cai.booking.01.list": contract(union([grouped("list", { ...range, ...pagination }), grouped("list_object", { object_id: uuid, ...range, ...pagination })])),
@@ -183,7 +216,7 @@ const schemas: Record<K10ActionId, K10ActionSchemaContract> = {
   "cai.task.05.create": contract(single({ task: z.object(taskFields).strict() })),
   "cai.task.06.bulk": contract(single({ items: z.array(z.object({ task: z.object(taskFields).strict(), checklist_items: z.array(checklistItem).max(500).default([]), assignments: z.array(assignment).max(500).default([]) }).strict()).min(1).max(100) })),
   "cai.task.07.update": contract(single({ task_id: uuid, changes: taskChanges })),
-  "cai.task.08.assign": contract(single({ task_id: uuid, assignment })),
+  "cai.task.08.assign": contract(single({ task_id: uuid, assignment }), assignChecks),
   "cai.task.09.done": contract(single({ task_id: uuid, completed_at: dateTime })),
   "cai.task.10.delete": contract(single({ task_id: uuid })),
   "cai.task.11.context_list_show_create_update_delete": contract(union([
@@ -192,7 +225,10 @@ const schemas: Record<K10ActionId, K10ActionSchemaContract> = {
   ])),
   "cai.task.12.assignment_list_show_update_delete": contract(union([
     grouped("list", { task_id: uuid }), grouped("show", { assignment_id: uuid }), grouped("update", { assignment_id: uuid, is_responsible: z.boolean() }), grouped("delete", { assignment_id: uuid }),
-  ])),
+    // shift-confirmation v1 § 3.2, § 3.3, § 3.4a: planner confirms or rejects a request, the
+    // assigned person responds to an invitation.
+    grouped("confirm", { assignment_id: uuid }), grouped("reject", { assignment_id: uuid }), grouped("respond", { assignment_id: uuid, zusage: z.boolean() }),
+  ]), assignmentChecks),
   "cai.task.13.note_list_add_update_delete": contract(union([
     grouped("list", { task_id: uuid }), grouped("add", { task_id: uuid, content: text.min(1) }), grouped("update", { note_id: uuid, content: text.min(1) }), grouped("delete", { note_id: uuid }),
   ])),

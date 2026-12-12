@@ -5,6 +5,7 @@
 import katalog from "../../../docs/fehler/katalog.json" with { type: "json" };
 
 import { AREA_COLOR_ALLOWED } from "./area-color-palette.ts";
+import { eventCopyLimits } from "./event-copy.ts";
 import type { ConnectorErrorCode } from "./index.ts";
 
 export type PublicErrorLang = "de" | "en";
@@ -73,6 +74,12 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
   code: PublicErrorCode;
   de: string;
   en: string;
+  /**
+   * Where the sentence goes: after the message (default), instead of the cause, or after the cause.
+   * A sentence with a placeholder ({event_id}, {laenge}) that cannot be filled uses `fallback`.
+   */
+  place?: "message" | "cause" | "cause_append";
+  fallback?: { de: string; en: string };
 }>> = Object.freeze({
   // The write coordinator could not keep the result of a write that ran (review 1edc32a6,
   // finding 2): the reservation of the key stays until it expires, 24 hours after it was taken.
@@ -110,6 +117,9 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
   // event-lageplan-3d v3 § 2.2, § 2.6, § 11: the surroundings of a 3D plan.
   surroundings_version_conflict: { code: "CONFLICT", de: "Es wurde nichts geschrieben. Die Umgebung wurde inzwischen geändert oder es gibt sie schon. Mit show neu lesen und den neuen etag als expected_etag mitgeben (die Erstanlage mit create: true).", en: "Nothing was written. The surroundings changed in the meantime or already exist. Read them again with show and pass the new etag as expected_etag (the first set with create: true)." },
   surroundings_unknown_service: { code: "VALIDATION_FAILED", de: "Es wurde nichts geschrieben. Comvenio kennt die Umgebung eines Plans an dieser Stelle noch nicht.", en: "Nothing was written. Comvenio does not know the surroundings of a plan here yet." },
+  // event-lageplan-3d v3.2 § 1, § 6: the sponsor surfaces of a 3D plan.
+  surfaces_version_conflict: { code: "CONFLICT", de: "Es wurde nichts geschrieben. Die Flächen wurden inzwischen geändert. Mit show neu lesen und den neuen etag als expected_etag mitgeben.", en: "Nothing was written. The surfaces changed in the meantime. Read them again with show and pass the new etag as expected_etag." },
+  surfaces_unknown_service: { code: "VALIDATION_FAILED", de: "Es wurde nichts geschrieben. Comvenio kennt die Sponsorflächen eines Plans an dieser Stelle noch nicht.", en: "Nothing was written. Comvenio does not know the sponsor surfaces of a plan here yet." },
   surroundings_origin_unconfirmed: { code: "VALIDATION_FAILED", de: "Es wurde nichts geschrieben. Der Plan hat eine Umgebung, deren Orte und Wege in Metern zum Ursprung des Modells stehen. Mit origin_unchanged: true bestätigen, dass das neue Modell denselben Ursprung und dieselbe Nordrichtung hat, sonst die Umgebung neu setzen.", en: "Nothing was written. The plan has surroundings whose places and ways are in metres from the model's origin. Confirm with origin_unchanged: true that the new model has the same origin and north, or set the surroundings again." },
   // event-festival-public-sections v3 § 1.2, § 2.2 and guest-clubs v5 § 1.2: the service's own refusals, as fixed codes.
   parade_role_not_in_festival: { code: "VALIDATION_FAILED", de: "Es wurde nichts geändert. Eine Rolle in role_ids gehört nicht zu diesem Fest oder ist gelöscht. Nur Festrollen dieses Fests nennen (cai.event.40 get).", en: "Nothing was changed. A role in role_ids does not belong to this festival or is deleted. Name only festival roles of this festival (cai.event.40 get)." },
@@ -143,7 +153,10 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
   scaffold_formen_verloren: { code: "CONFLICT", de: "Es wurde nichts geschrieben. Die erneute Prüfung hätte ein gespeichertes Video, die Leiste unten oder die Zielscheibe entfernt; die Seite bleibt, wie sie ist. Bitte die Gestaltung mit set und formen_stand 7 neu senden.", en: "Nothing was written. Checking again would have removed a stored video, the bottom bar or the target disc; the page stays as it is. Send the design again with set and formen_stand 7." },
   // v5.4 § 4 "Stufe aus, Form eingereicht" (event-service) and v5.4 § 5 Nr. 2 b, v5.4.1 § 3 (club-service).
   "scaffold_invalid: stufe": { code: "VALIDATION_FAILED", de: "Es wurde nichts geschrieben. Video, Leiste unten und Zielscheibe sind auf Comvenio noch nicht freigegeben; ohne diese Formen senden.", en: "Nothing was written. Video, bottom bar and target disc are not released on Comvenio yet; send without these forms." },
-  "scaffold_invalid: slot_platz": { code: "VALIDATION_FAILED", de: "Der Platzhalter von event.powered muss ein <span> oder <div> sein, kein Link, Knopf oder Formularfeld.", en: "The placeholder of event.powered must be a <span> or <div>, not a link, button or form field." },
+  // v5.6 § 1.1 and event-copy v1 § 1.4: the placeholder of event.powered and of a copy slot carries text.
+  "scaffold_invalid: slot_platz": { code: "VALIDATION_FAILED", de: "Der Platzhalter von event.powered und von event.copy muss Text tragen können, etwa ein <span>, <div> oder <p>; kein Link, Knopf, Bild, Medium oder Formularfeld.", en: "The placeholder of event.powered and of event.copy must be able to carry text, for example a <span>, <div> or <p>; not a link, button, image, media or form field." },
+  // event-copy v1 § 1.4: a copy slot names a key outside the directory of copy keys.
+  "scaffold_invalid: copy_key": { code: "VALIDATION_FAILED", de: "Ein Slot event.copy nennt in key keinen Textschlüssel des Verzeichnisses. Die anzeigbaren Schlüssel nennt cai.event.23.copy_set_reset mit operation keys.", en: "A slot event.copy names no copy key of the directory in key. cai.event.23.copy_set_reset with operation keys lists the keys that can be shown." },
   "scaffold_invalid: nav_leiste": { code: "VALIDATION_FAILED", de: "Die Leiste unten ist ungültig: data-nav-leiste=\"unten\" nur am Kopf, data-nav-leiste-breite (320 bis 1100) nur daneben, data-nav-scheibe ohne Wert an genau einem Eintrag des Nav-Slots; alles erst ab Stufe 4.", en: "The bottom bar is invalid: data-nav-leiste=\"unten\" only at the header, data-nav-leiste-breite (320 to 1100) only next to it, data-nav-scheibe without a value at exactly one entry of the nav slot; all only from stage 4 on." },
   // v4 § 7: the part of the skeleton over its slot limit (413 once the service counts per part).
   "scaffold_too_large: slots_haupt": { code: "VALIDATION_FAILED", de: "Im Hauptgerüst stehen mehr als 60 Slots. Inhalte in Ansichten (data-cv-ansicht) oder Dialoge (data-cv-dialog) verlegen oder Slots zusammenfassen.", en: "The main skeleton has more than 60 slots. Move content into views (data-cv-ansicht) or dialogs (data-cv-dialog), or merge slots." },
@@ -214,6 +227,29 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
   // colour outside the palette with 422 farbe_nicht_in_palette (a bulk call as a whole). The
   // sentence names every allowed value, never the refused one.
   farbe_nicht_in_palette: { code: "VALIDATION_FAILED", de: `Es wurde nichts gespeichert. Die Kennfarbe eines Bereichs kommt aus der festen Palette: ${AREA_COLOR_ALLOWED} (groß oder klein geschrieben), oder null für keine Kennfarbe. Eine bisherige Farbe außerhalb der Palette bleibt, wenn update color weglässt.`, en: `Nothing was saved. The identifying colour of an area comes from the fixed palette: ${AREA_COLOR_ALLOWED} (upper or lower case), or null for no colour. An existing colour outside the palette stays when update leaves color out.` },
+  // Shift confirmation (shift-confirmation v1 § 1, § 3, SC-A11): the task-service's refusals of a
+  // self entry, an assignment, a response, a confirmation or a type change. Each names the state of
+  // the caller's own shift or assignment, nothing of another person or club.
+  anfrage_noetig: { code: "CONFLICT", de: "Es wurde nichts eingetragen. Die Schicht ist nicht zur Übernahme freigegeben: Ein Selbsteintrag ist dort eine Anfrage, die die Festleitung bestätigt, oder es besteht schon eine Einladung oder Anfrage. Bitte die CLI aktualisieren; mit cai.task.12 show den Zustand ansehen.", en: "Nothing was entered. The shift is not released for taking over: a self entry there is a request the festival management confirms, or an invitation or request exists already. Update the CLI; view the state with cai.task.12 show." },
+  schicht_voll: { code: "CONFLICT", de: "Es wurde nichts eingetragen. Die Schicht ist voll besetzt (kein freier Platz, siehe besetzung mit cai.task.02.show).", en: "Nothing was entered. The shift is fully staffed (no free place, see besetzung with cai.task.02.show)." },
+  zustand_passt_nicht: { code: "CONFLICT", de: "Es wurde nichts geändert. Die Einteilung ist nicht (mehr) in dem Zustand, den dieser Schritt verlangt (zusagen nur aus invited, bestätigen und ablehnen nur aus requested). Mit cai.task.12 show den Zustand ansehen.", en: "Nothing was changed. The assignment is not (or no longer) in the state this step needs (respond only from invited, confirm and reject only from requested). View the state with cai.task.12 show." },
+  schicht_begonnen: { code: "CONFLICT", de: "Es wurde nichts geändert. Die Schicht hat schon begonnen; das geht nur vor Beginn.", en: "Nothing was changed. The shift has already begun; this is only possible before it starts." },
+  schicht_vorbei: { code: "CONFLICT", de: "Es wurde nichts geändert. Die Schicht ist vorbei; zusagen geht nur bis zu ihrem Ende.", en: "Nothing was changed. The shift is over; a response is only possible until it ends." },
+  schicht_abgesagt: { code: "CONFLICT", de: "Es wurde nichts geändert. Die Schicht ist abgesagt.", en: "Nothing was changed. The shift is cancelled." },
+  schicht_abgeschlossen: { code: "CONFLICT", de: "Es wurde nichts geändert. Die Schicht ist abgeschlossen.", en: "Nothing was changed. The shift is completed." },
+  keine_schicht: { code: "CONFLICT", de: "Es wurde nichts geändert. Diese Aufgabe ist keine Schicht (system_task_type assign_shift); zusagen, bestätigen und ablehnen gibt es nur an Schichten.", en: "Nothing was changed. This task is no shift (system_task_type assign_shift); respond, confirm and reject exist only for shifts." },
+  typwechsel_mit_einteilungen: { code: "CONFLICT", de: "Es wurde nichts geändert. Die Aufgabe hat Einteilungen; ihren Typ von oder zu Schicht erst ändern, wenn alle ausgetragen sind.", en: "Nothing was changed. The task has assignments; change its type from or to shift only after everyone is removed." },
+  einteilung_nur_planer: { code: "PERMISSION_DENIED", de: "Es wurde nichts angelegt. Einteilungen an Schichten in einer Sammelanlage oder Kopie verlangen das Recht manage_tasks für die Schicht; ohne dieses Recht die Schichten ohne assignments anlegen.", en: "Nothing was created. Assignments to shifts in a bulk creation or copy need the right manage_tasks for the shift; without it create the shifts without assignments." },
+  mitglied_unbekannt: { code: "NOT_FOUND", de: "Es wurde nichts eingetragen. Dieses Mitglied gibt es im Verein der Schicht nicht oder es ist nicht aktiv (member_id, nicht die Benutzerkennung).", en: "Nothing was entered. This member does not exist in the shift's club or is not active (member_id, not the user id)." },
+  // task-service codes beside the contract's list (task-service PR #54): an overlap with an own
+  // assignment, an unknown assignment, and the member-service out of reach (503, nothing written).
+  ueberschneidung: { code: "CONFLICT", de: "Es wurde nichts eingetragen. Die Schicht überschneidet sich mit einer eigenen Einladung oder bestätigten Einteilung zur selben Zeit.", en: "Nothing was entered. The shift overlaps with one of your own invitations or confirmed assignments at the same time." },
+  nicht_gefunden: { code: "NOT_FOUND", de: "Es wurde nichts geändert. Diese Einteilung gibt es nicht (mehr), oder sie gehört nicht dir; eine zurückgezogene und neu gestellte Anfrage hat eine neue Kennung (cai.task.12 list).", en: "Nothing was changed. This assignment no longer exists or is not yours; a request withdrawn and made again has a new id (cai.task.12 list)." },
+  mitglied_nicht_pruefbar: { code: "CONFLICT", de: "Es wurde nichts geschrieben. Die Mitgliedschaft ließ sich gerade nicht prüfen; bitte in einigen Minuten erneut senden.", en: "Nothing was written. The membership could not be checked just now; send it again in a few minutes." },
+  mitglieder_nicht_verfuegbar: { code: "CONFLICT", de: "Es wurde nichts geschrieben. Die Mitglieder ließen sich gerade nicht abrufen; bitte in einigen Minuten erneut senden.", en: "Nothing was written. The members could not be retrieved just now; send it again in a few minutes." },
+  // menu-sold-out-staff v1 § 1, MSO-A7: the staff check of the switch route could not run; the
+  // supply-service refused before writing (client mark nothing_written).
+  pruefung_nicht_moeglich: { code: "CONFLICT", de: "Es wurde nichts geschrieben. Die Prüfung der Berechtigung war gerade nicht möglich; bitte in einigen Minuten erneut senden.", en: "Nothing was written. The permission check was not possible just now; send it again in a few minutes." },
   // Festival overview (festival-overview v1 § 2.1, cai.event.40): 409 of the event-service after
   // its right check on the festival root; the CLI names its own reasons.
   festival_overview_not_root: { code: "CONFLICT", de: "Diese Veranstaltung ist ein Festtag. Die Lage gibt es nur für das ganze Fest: mit der Kennung des Fests (parent_event_id des Festtags, cai.event.02.show) erneut lesen.", en: "This event is a festival day. The overview exists only for the whole festival: read again with the festival's id (the day's parent_event_id, cai.event.02.show)." },
@@ -271,18 +307,57 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
   festival_not_in_club: { code: "VALIDATION_FAILED", de: "Es wurde nichts geschrieben. Das Fest gehört nicht zum gewählten Verein.", en: "Nothing was written. The festival does not belong to the selected club." },
   // Festival catering (event-festival-catering v1/v2; codex CLI catering 2026-12-07, findings 4 and 8).
   festival_weak_version: { code: "VALIDATION_FAILED", de: "Es wurde nichts geschrieben. Bitte die Fassung ohne W/ mitsenden, so wie sie gelesen wurde.", en: "Nothing was written. Send the version without W/, as it was read." },
+  // event-copy v1 § 5.2: the texts of the event page. Control keys (§ 1.3) are the planner's page
+  // layout; the CLI does not offer them, the cause says so (instead of the catalog cause when all
+  // refused keys are control keys, after it when only some are).
+  copy_key_steuerung: { code: "COPY_KEY_NOT_SHOWN", place: "cause", de: "Seitenaufbau nur im Planer: Reihenfolge und Ausblenden der Abschnitte (_section_…) stellt der Planer der Veranstaltung ein, nicht diese Action.", en: "Page layout only in the planner: the order and hiding of the sections (_section_…) is set in the event planner, not with this action." },
+  copy_key_steuerung_teils: { code: "COPY_KEY_NOT_SHOWN", place: "cause_append", de: "Seitenaufbau nur im Planer: Reihenfolge und Ausblenden der Abschnitte (_section_…) stellt der Planer der Veranstaltung ein, nicht diese Action.", en: "Page layout only in the planner: the order and hiding of the sections (_section_…) is set in the event planner, not with this action." },
+  copy_event_not_carrier: {
+    code: "VALIDATION_FAILED",
+    de: "Es wurde nichts geändert. Texte gehören an die Festwurzel {event_id}; dort setzen.",
+    en: "Nothing was changed. Texts belong to the festival root {event_id}; set them there.",
+    fallback: { de: "Es wurde nichts geändert. Texte gehören an die Festwurzel; dort setzen.", en: "Nothing was changed. Texts belong to the festival root; set them there." },
+  },
+  "copy_value_invalid: leer": { code: "VALIDATION_FAILED", de: "Es wurde nichts geändert. Dieser Text lässt sich nicht ausblenden; mit operation reset kehrt die Vorgabe zurück.", en: "Nothing was changed. This text cannot be hidden; operation reset brings back the default." },
+  "copy_value_invalid: zu_lang": {
+    code: "VALIDATION_FAILED",
+    de: "Es wurde nichts geändert. Der Text ist länger als erlaubt (höchstens {laenge} Zeichen).",
+    en: "Nothing was changed. The text is longer than allowed (at most {laenge} characters).",
+    fallback: { de: "Es wurde nichts geändert. Der Text ist länger als erlaubt.", en: "Nothing was changed. The text is longer than allowed." },
+  },
+  "copy_value_invalid: kein_text": { code: "VALIDATION_FAILED", de: "Es wurde nichts geändert. Der Wert muss Text sein.", en: "Nothing was changed. The value must be text." },
   festival_switch_on_needs_versions: { code: "VALIDATION_FAILED", de: "Es wurde nichts geschrieben. Eine Freigabe geht nur mit den gezeigten Fassungen: bitte aus mine version, privacy_notice.text_version (als privacy_notice_version) und bei der Freigabe consent_text_version mitsenden.", en: "Nothing was written. Switching on needs the versions shown: send from mine version, privacy_notice.text_version (as privacy_notice_version) and, for the consent, consent_text_version." },
 });
 
-/** The fixed sentence of a connector reason, or null when the reason has none for this code. */
+/**
+ * The fixed sentence of a connector reason, or null when the reason has none for this code. Its
+ * placeholders are filled from `values` (event-copy v1: {event_id}, {laenge}); without them the
+ * reason's fallback sentence is used.
+ */
 export function publicReasonSentence(
   code: PublicErrorCode,
   reason: string | null | undefined,
   lang: PublicErrorLang,
+  values: Record<string, string> = {},
 ): string | null {
   if (!reason || !Object.hasOwn(PUBLIC_REASON_SENTENCES, reason)) return null;
   const entry = PUBLIC_REASON_SENTENCES[reason]!;
-  return entry.code === code ? entry[lang] : null;
+  if (entry.code !== code) return null;
+  if (!/\{[a-z_]+\}/u.test(entry[lang])) return entry[lang];
+  return fill(entry[lang], values) ?? entry.fallback?.[lang] ?? entry[lang].replace(/\s*\{[a-z_]+\}/gu, "");
+}
+
+/** Where a reason's sentence goes (event-copy v1 § 5.2: the planner's cause of control keys). */
+function reasonPlace(code: PublicErrorCode, reason: string | null | undefined): "message" | "cause" | "cause_append" {
+  if (!reason || !Object.hasOwn(PUBLIC_REASON_SENTENCES, reason)) return "message";
+  const entry = PUBLIC_REASON_SENTENCES[reason]!;
+  return entry.code === code ? entry.place ?? "message" : "message";
+}
+
+/** The names of a copy refusal that may be shown (event-copy v1 § 2.1 Nr. 5): `?` or a key-like name, at most 10. */
+export function publicCopyKeys(keys: unknown): string[] {
+  if (!Array.isArray(keys)) return [];
+  return keys.filter((key): key is string => typeof key === "string" && (key === "?" || /^[A-Za-z0-9_.-]{1,100}$/u.test(key))).slice(0, 10);
 }
 
 /** The field names of a FIELD_NOT_SAVED answer that may be shown: names only, at most 32. */
@@ -334,6 +409,10 @@ export function renderPublicError(input: {
   retry_after_seconds?: number | null;
   /** FIELD_NOT_SAVED: the sent fields the read-back did not show; only field names are named. */
   fields?: readonly string[] | null;
+  /** event-copy v1 § 5.2: the keys of COPY_KEY_NOT_SHOWN (named in the message) or of copy_value_invalid. */
+  keys?: readonly string[] | null;
+  /** event-copy v1 § 5.2: the festival root of copy_event_not_carrier (a UUID). */
+  event_id?: string | null;
 }): PublicError {
   const entry = PUBLIC_ERROR_CATALOG[input.code] ?? PUBLIC_ERROR_CATALOG.UNKNOWN_ERROR!;
   const required = [...new Set(input.required_scopes ?? [])].sort();
@@ -345,15 +424,26 @@ export function renderPublicError(input: {
   const text = entry[input.lang];
   const cause = fill(text.cause, values);
   const nextCommand = entry.next_command === null ? null : fill(entry.next_command, values);
-  const sentence = publicReasonSentence(input.code, input.reason, input.lang);
+  const keys = publicCopyKeys(input.keys);
+  const limits = eventCopyLimits(keys);
+  const sentence = publicReasonSentence(input.code, input.reason, input.lang, {
+    ...(typeof input.event_id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(input.event_id) ? { event_id: input.event_id } : {}),
+    ...(limits.length > 0 ? { laenge: limits.join(input.lang === "en" ? " or " : " bzw. ") } : {}),
+  });
+  const place = reasonPlace(input.code, input.reason);
   const wait = input.code === "RATE_LIMITED" ? waitSentence(input.retry_after_seconds, input.lang) : null;
-  const shownCause = cause ?? text.cause.replace(/\s*\{[a-z_]+\}/gu, "");
+  const catalogCause = cause ?? text.cause.replace(/\s*\{[a-z_]+\}/gu, "");
+  const shownCause = sentence && place === "cause" ? sentence : sentence && place === "cause_append" ? `${catalogCause} ${sentence}` : catalogCause;
   // "Feld nicht übernommen: public_stand_date." (homepage-datenanker v1.5.3, decision 2026-12-11).
   const fields = input.code === "FIELD_NOT_SAVED" ? publicFieldNames(input.fields) : [];
-  const message = fields.length > 0 ? `${text.message.replace(/\.$/u, "")}: ${fields.join(", ")}.` : text.message;
+  // "Text wird nicht angezeigt: foo.bar. Es wurde nichts geändert." (event-copy v1 § 5.2).
+  const named = input.code === "COPY_KEY_NOT_SHOWN" && keys.length > 0
+    ? text.message.replace(/^([^.]*)\./u, `$1: ${keys.join(", ")}.`)
+    : null;
+  const message = named ?? (fields.length > 0 ? `${text.message.replace(/\.$/u, "")}: ${fields.join(", ")}.` : text.message);
   return {
     code: input.code,
-    message: sentence ? `${message} ${sentence}` : message,
+    message: sentence && place === "message" ? `${message} ${sentence}` : message,
     cause: wait ? `${shownCause} ${wait}` : shownCause,
     next_command: nextCommand
       ?? (input.code === "SCOPE_REQUIRED" ? "comvenio login" : entry.next_command),

@@ -1,6 +1,10 @@
 import type { ComvenioApiClient, ComvenioHttpMethod } from "@comvenio/comvenio-client";
-import { createConnectorError, HOURS_INVALID_REASONS, isConnectorError, planningWarnings, withPlanningWarnings, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
+import {
+  checkEventCopyValues, createConnectorError, EVENT_COPY_ENTRIES, EVENT_COPY_VERSION, eventCopyHiddenReason, eventCopyVisibilityNotice,
+  HOURS_INVALID_REASONS, isConnectorError, parseEventCopyServiceRefusal, planningWarnings, withPlanningWarnings, type JsonValue, type RequestContext,
+} from "@comvenio/connector-contracts";
 
+import { copyRefusalError } from "../../copy-refusal.ts";
 import { fieldNotSavedError } from "../../field-not-saved.ts";
 import { publicExternalSyncConfig, publicExternalSyncResult } from "../../run-reports.ts";
 import { privateCalendarEvent, privateCalendarEvents, redactEventPlanValue } from "./privacy.ts";
@@ -54,6 +58,8 @@ interface RouteSpec {
    * mark); undefined keeps the refusal as it is.
    */
   refusal_reason?: (detail: string, code: string) => string | undefined;
+  /** Replaces a refusal of this route by the connector's own error (event-copy v1 § 5.2); undefined keeps it. */
+  refusal?: (error: unknown, input: JsonObject, context: RequestContext) => Error | undefined;
   /** Adds a second read to the shaped answer (the planner's venue, event-weather-proxy v1.1 § 6). */
   /**
    * Reads more than one route for one answer (the page's programme over its festival days); used
@@ -751,9 +757,196 @@ simple(design, "asset_list", "GET", by("/events/", "event_id", "/design/assets")
 simple(design, "asset_delete", "DELETE", (i) => `/events/${string(i, "event_id")}/design/assets/${string(i, "asset_id")}`, { deleted_id: "asset_id" });
 
 const copy = "cai.event.23.copy_set_reset" as const;
+const copyDefaults = "cai.club.41.event_copy_defaults" as const;
+
+/**
+ * event-copy v1 § 5.2: the values are checked against the CLI's copy of the directory before any
+ * request, also before the club check of the event; a refusal sends nothing.
+ */
+function copyChecked(input: JsonObject, context: RequestContext): void {
+  const refusal = checkEventCopyValues(object(input, "values"));
+  if (refusal) throw copyRefusalError(context, refusal);
+}
+
+/** § 2.1 Nr. 5, § 3: the 422 of the event-service or club-service as the connector's own refusal. */
+function copyServiceRefusal(error: unknown, _input: JsonObject, context: RequestContext): Error | undefined {
+  if (!isConnectorError(error) || error.code !== "VALIDATION_FAILED" || typeof error.detail !== "string") return undefined;
+  const refusal = parseEventCopyServiceRefusal(error.detail);
+  return refusal ? copyRefusalError(context, refusal) : undefined;
+}
+
+/**
+ * A text of the directory in the club's language (AGENTS.md): no source file references of the web app
+ * (`Hero.tsx:125`, `:722-728`), no internal field names. The meaning stays; only the evidence goes.
+ */
+export function copyKundenText(text: string): string {
+  return text
+    .replace(/\s*\([^()]*?(?:\.tsx|`:\d)[^()]*?\)/g, "")
+    .replace(/`[^`]*\.tsx[^`]*`/g, "")
+    .replace(/`:\d[^`]*`/g, "")
+    .replace(/\s*\([^()]*?(?:homepage-datenanker|event-copy|event-seite-geruest)[^()]*?\)/g, "")
+    .replace(/`is_sponsored = false`/g, "nicht als bezahlte Werbung gekennzeichnet")
+    .replace(/`supporter`/g, "Förderer")
+    .replace(/`feature_profile`/g, "Module des Fests")
+    .replace(/`config\.title`/g, "Titel des Abschnitts")
+    .replace(/\s+([,;.)])/g, "$1")
+    .replace(/\(\s*\)/g, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/[,;]\s*$/g, "")
+    .trim();
+}
+
+/**
+ * § 5.1: the entries of the copy; ort is a prefix of standard_orte, herkunft exact. Shown in the club's
+ * language (AGENTS.md): without `standard_leser` (file and line of the web app) and without file
+ * references in `bedingung` and `ohne_text`; an unreachable fixed reader reads "die Standardseite zeigt ihn nicht".
+ */
+function copyKeys(input: JsonObject): JsonValue {
+  const ort = typeof input.ort === "string" ? input.ort : null;
+  const herkunft = typeof input.herkunft === "string" ? input.herkunft : null;
+  const eintraege = EVENT_COPY_ENTRIES.filter((entry) =>
+    (ort === null || entry.standard_orte.some((place) => place.startsWith(ort)))
+    && (herkunft === null || entry.herkunft === herkunft))
+    .map(({ standard_leser: _leser, ...entry }) => ({
+      ...entry,
+      bedingung: entry.herkunft === "unerreichbar"
+        ? "Copy-Slot im Gerüst; die Standardseite zeigt ihn nicht"
+        : copyKundenText(entry.bedingung),
+      ohne_text: copyKundenText(entry.ohne_text),
+    }));
+  return { fassung: EVENT_COPY_VERSION, anzahl: eintraege.length, eintraege: structuredClone(eintraege) as unknown as JsonValue };
+}
+
+/**
+ * § 5.3, § 5.4: each stored value with "anzeigbar" / "nicht anzeigbar" and, where the service names
+ * it, "sichtbar: <wo>" / "derzeit nicht sichtbar (<Grund>)". The service's fields stay unchanged; the
+ * texts are the club's own (no redaction of the map).
+ */
+function copyListAnswer(value: JsonValue): JsonValue {
+  const answer = asObject(value);
+  const rows = Array.isArray(answer.eintraege) ? answer.eintraege : [];
+  return {
+    ...answer,
+    eintraege: rows.map((item) => {
+      const row = asObject(item);
+      const key = typeof row.schluessel === "string" ? row.schluessel : "";
+      const wo = Array.isArray(row.wo) ? row.wo.filter((place): place is string => typeof place === "string") : [];
+      const shown: JsonObject = { ...row, anzeige: row.anzeigbar === true ? "anzeigbar" : "nicht anzeigbar" };
+      if (typeof row.sichtbar === "boolean") {
+        shown.sichtbarkeit = row.sichtbar
+          ? `sichtbar: ${wo.join(", ")}`
+          : `derzeit nicht sichtbar (${row.anzeigbar === true || row.hinweis !== undefined ? eventCopyHiddenReason(row.hinweis, key, "de") : "nicht anzeigbar"})`;
+      }
+      return shown;
+    }),
+  };
+}
+
+/**
+ * § 2.1 Nr. 6, § 5.2: the answer of set keeps `sichtbarkeit` unchanged and adds one notice per entry:
+ * a warning for a form that is saved but not visible now, the information "ausgeblendet", or the
+ * matching place. Never an error. An older service without sichtbarkeit adds nothing.
+ */
+function copySetAnswer(value: JsonValue): JsonValue {
+  const answer = asObject(value);
+  if (!Array.isArray(answer.sichtbarkeit)) return answer;
+  const hinweise = answer.sichtbarkeit.flatMap((row) => {
+    const notice = eventCopyVisibilityNotice(asObject(row), "de");
+    return notice ? [notice as unknown as JsonValue] : [];
+  });
+  return { ...answer, hinweise };
+}
+
+/**
+ * A stored value of the club stage as its typed answer shows it (BUG da6abb50): plain values, a list
+ * or a flat object of plain values unchanged; anything nested deeper as its JSON text.
+ */
+const plainValue = (value: JsonValue) => value === null || ["string", "number", "boolean"].includes(typeof value);
+function copyValueShown(value: JsonValue): JsonValue {
+  if (plainValue(value)) return value;
+  if (Array.isArray(value)) return value.every(plainValue) ? value : JSON.stringify(value);
+  return Object.values(value as JsonObject).every(plainValue) ? value : JSON.stringify(value);
+}
+function copyDefaultsList(value: JsonValue): JsonValue {
+  const answer = asObject(copyListAnswer(value));
+  const rows = Array.isArray(answer.eintraege) ? answer.eintraege : [];
+  return { ...answer, eintraege: rows.map((row) => ({ ...asObject(row), wert: copyValueShown(asObject(row).wert ?? null) })) };
+}
+const copyDefaultsMap = (value: JsonValue): JsonValue =>
+  Object.fromEntries(Object.entries(asObject(value)).map(([key, entry]) => [key, copyValueShown(entry)]));
+
+/** An older service has no …/zuruecksetzen: FastAPI answers the POST on the DELETE path with 405. */
+const oldServiceWithoutReset = (error: unknown) =>
+  isConnectorError(error) && error.code === "VALIDATION_FAILED" && error.detail === "Method Not Allowed";
+const deletableName = (name: string) => name.length >= 1 && name.length <= 100 && !name.includes("/");
+
+/**
+ * § 2.1 Nr. 7, § 5.2: reset sends every name (keys, or key as before) to …/zuruecksetzen and answers
+ * { entfernt, fehlten }. An event-service before event-copy v1 has only DELETE …/{key}: then each name
+ * goes by DELETE (404 = fehlte), so reset keeps working there; names DELETE cannot address keep the 405.
+ */
+async function copyReset(input: JsonObject, client: ComvenioApiClient, context: RequestContext, service: "event" | "club", base: string): Promise<JsonValue> {
+  const names = Array.isArray(input.keys) ? input.keys.filter((name): name is string => typeof name === "string") : [string(input, "key")];
+  try {
+    const answer = asObject(await client.request<JsonValue>({ method: "POST", service, path: `${base}/zuruecksetzen`, body: { schluessel: names }, context }));
+    return { entfernt: answer.entfernt ?? [], fehlten: answer.fehlten ?? [] };
+  } catch (error) {
+    if (service !== "event" || !oldServiceWithoutReset(error) || !names.every(deletableName)) throw error;
+    const entfernt: string[] = [];
+    const fehlten: string[] = [];
+    for (const name of [...new Set(names)]) {
+      try {
+        await client.request({ method: "DELETE", service, path: `${base}/${encodeURIComponent(name)}`, context });
+        entfernt.push(name);
+      } catch (deleteError) {
+        if (isConnectorError(deleteError) && deleteError.code === "NOT_FOUND") fehlten.push(name);
+        else throw deleteError;
+      }
+    }
+    return { entfernt, fehlten };
+  }
+}
+
+// § 5.1: no request at all.
+add(copy, "keys", { method: "GET", service: "event", path: fixed("/event-copy-keys"), run: async (input) => copyKeys(input) });
+// § 2.5, § 5.3: the stored values of the event of the selected club.
+simple(copy, "list", "GET", by("/events/", "event_id", "/public-hub-copy"), {
+  prepare: (input, client, context) => eventOfClub(input, client, context, false),
+  response: copyListAnswer,
+});
 // The event-service takes the map under `copy` (PublicHubCopyPatch; homepage-datenanker v1.5.2 § 2.3).
-simple(copy, "set", "PATCH", by("/events/", "event_id", "/public-hub-copy"), { body: (i) => ({ copy: i.values! }) });
-simple(copy, "reset", "DELETE", (i) => `/events/${string(i, "event_id")}/public-hub-copy/${encodeURIComponent(string(i, "key"))}`, { deleted_id: "event_id" });
+simple(copy, "set", "PATCH", by("/events/", "event_id", "/public-hub-copy"), {
+  prepare: async (input, client, context) => {
+    copyChecked(input, context);
+    return eventOfClub(input, client, context);
+  },
+  body: (i) => ({ copy: i.values! }),
+  refusal: copyServiceRefusal,
+  response: copySetAnswer,
+});
+simple(copy, "reset", "POST", by("/events/", "event_id", "/public-hub-copy/zuruecksetzen"), {
+  prepare: (input, client, context) => eventOfClub(input, client, context),
+  run: (input, client, context) => copyReset(input, client, context, "event", `/events/${encodeURIComponent(string(input, "event_id"))}/public-hub-copy`),
+});
+
+// event-copy v1 § 3, § 5.4: the club stage, a default for all event pages of the club; the club is the
+// one of the sign-in (the tool set binds club_id to it). Same check before sending as cai.event.23 set.
+const clubCopy = (i: JsonObject) => `/clubs/${encodeURIComponent(string(i, "club_id"))}/event-copy-defaults`;
+add(copyDefaults, "list", { method: "GET", service: "club", path: (i) => `${clubCopy(i)}/eintraege`, response: copyDefaultsList });
+add(copyDefaults, "set", {
+  method: "PATCH", service: "club", path: clubCopy,
+  prepare: async (input, _client, context) => {
+    copyChecked(input, context);
+    return input;
+  },
+  body: (i) => object(i, "values"),
+  refusal: copyServiceRefusal,
+  response: copyDefaultsMap,
+});
+add(copyDefaults, "reset", {
+  method: "POST", service: "club", path: (i) => `${clubCopy(i)}/zuruecksetzen`,
+  run: (input, client, context) => copyReset(input, client, context, "club", clubCopy(input)),
+});
 
 const dj = "cai.event.24.dj_settings_and_request_workflows" as const;
 // Vertrag event-dj-admin-read v1 (Tom 2026-12-06): the manager paths; the public ones
@@ -847,10 +1040,13 @@ async function eventMenuOfEvent(input: JsonObject, client: ComvenioApiClient, co
   if (!card) throw refusal(context, "NOT_FOUND", "event_menu_not_in_event", "Die Speisekarte gehört nicht zu diesem Event.");
   return input;
 }
-// "heute aus" (lageplan-3d v2 § 4.4): the whole list of this card is replaced, [] clears it.
-simple(menu, "sold_out", "PUT", by("/menu/events/menus/", "event_menu_id"), {
+// "heute aus" (menu-sold-out-staff v1 § 3.1, § 5): one item of this card on or off, added or removed
+// on its own under the card's lock, so a switch of the counter is never overwritten. The answer
+// {event_menu_id, menu_item_id, sold_out, version} passes unchanged; schemas.ts checks its form.
+simple(menu, "sold_out", "PUT", (i) => `/menu/events/menus/${encodeURIComponent(string(i, "event_menu_id"))}/sold-out/${encodeURIComponent(string(i, "menu_item_id"))}`, {
   service: "supply", prepare: eventMenuOfEvent,
-  body: (i) => ({ sold_out_item_ids: i.sold_out_item_ids ?? [] }),
+  body: (i) => ({ sold_out: i.sold_out! }),
+  response: (value) => value,
 });
 
 // Festival pages (contracts event-festival-guest-clubs v1, event-festival-public-sections v1,
@@ -2549,6 +2745,86 @@ simple(surroundings, "remove", "DELETE", surroundingsPath, {
   deleted_id: "plan_id",
 });
 
+// Sponsor surfaces (event-lageplan-3d v3.2 § 1, § 6): the plan bound to the selected club; show adds
+// tier, is_sponsored and the marking from the links of the festival (root and its days).
+const surfaces = "cai.plan.17.surfaces" as const;
+const surfacesPath = by("/events/map-plans/", "plan_id", "/surfaces");
+const surfacesRefusal = (detail: string, code: string): string | undefined => {
+  if (code === "NOT_FOUND" && detail !== "Plan not found") return "surfaces_unknown_service";
+  if (code === "VALIDATION_FAILED" && /Method Not Allowed/iu.test(detail)) return "surfaces_unknown_service";
+  if (code === "CONFLICT" && /^Die Flächen wurden inzwischen geändert/u.test(detail)) return "surfaces_version_conflict";
+  return undefined;
+};
+/** § 3: the marking the page puts on the surface; the texts themselves are the festival's (cai.event.23). */
+function surfaceMarking(link: JsonObject | undefined): string | undefined {
+  if (!link) return undefined;
+  if (link.is_sponsored === true) return "Sponsor (fester Werbehinweis)";
+  if (link.tier === "supporter") return "Text sponsoren.unterstuetzt des Fests (Vorgabe „Supported by“)";
+  const tier = ["gold", "silver", "bronze", "partner"].includes(String(link.tier)) ? String(link.tier) : "partner";
+  return `Text lageplan.flaeche.${tier} des Fests (Vorgabe „Sponsor“)`;
+}
+const surfacesView = (value: JsonValue, links: JsonObject[] = []): JsonObject => {
+  const row = asObject(value);
+  const byId = new Map(links.map((link) => [String(link.id), link]));
+  const list = Array.isArray(row.surfaces) ? row.surfaces.map(asObject) : [];
+  return {
+    nodes: Array.isArray(row.nodes) ? row.nodes.filter((n): n is string => typeof n === "string") : [],
+    surfaces: list.map((s) => {
+      const link = byId.get(String(s.sponsor_link_id));
+      const base: JsonObject = { node: s.node ?? null, sponsor_link_id: s.sponsor_link_id ?? null, file_id: s.file_id ?? null };
+      return link ? { ...base, tier: link.tier ?? null, is_sponsored: link.is_sponsored === true, kennzeichnung: surfaceMarking(link)! } : base;
+    }),
+    rights_confirmed_at: typeof row.rights_confirmed_at === "string" ? row.rights_confirmed_at : null,
+  };
+};
+function surfacesError(error: unknown, context: RequestContext): unknown {
+  if (!isConnectorError(error)) return error;
+  const reason = surfacesRefusal(error.detail ?? "", error.code);
+  return reason === "surfaces_unknown_service"
+    ? refusal(context, "VALIDATION_FAILED", reason, "Comvenio kennt die Sponsorflächen eines Plans an dieser Stelle noch nicht.")
+    : error;
+}
+simple(surfaces, "show", "GET", surfacesPath, {
+  prepare: planOfClubWithFestival,
+  run: async (input, client, context): Promise<JsonObject> => {
+    let etag: string | null = null;
+    let row: JsonValue;
+    try {
+      row = await client.request<JsonValue>({ method: "GET", service: "event", path: surfacesPath(input), context, on_etag: (value) => { etag = value; } });
+    } catch (error) {
+      throw surfacesError(error, context);
+    }
+    const fest = string(input, "festival_event_id");
+    const links: JsonObject[] = [];
+    const own = await readOptionalList(`/events/${encodeURIComponent(fest)}/sponsor-links`, client, context);
+    links.push(...own);
+    for (const day of await readOptionalList(`/events/${encodeURIComponent(fest)}/children`, client, context)) {
+      if (typeof day.id === "string") links.push(...await readOptionalList(`/events/${encodeURIComponent(day.id)}/sponsor-links`, client, context));
+    }
+    return { ...surfacesView(row, links), etag: plainVersion(etag) };
+  },
+});
+simple(surfaces, "set", "PUT", surfacesPath, {
+  prepare: planOfClub,
+  body: (i) => ({
+    rights_confirmed: true,
+    surfaces: (Array.isArray(i.surfaces) ? i.surfaces.map(asObject) : []).map((s) => ({ node: s.node ?? null, sponsor_link_id: s.sponsor_link_id ?? null, file_id: s.file_id ?? null })),
+  }),
+  if_match: (i) => quotedVersion(string(i, "expected_etag")),
+  refusal_reason: surfacesRefusal,
+  with_etag: (value, etag) => ({ ...surfacesView(value), etag: plainVersion(etag) }),
+});
+/** Reads a list for show only: a refusal leaves it empty. */
+async function readOptionalList(path: string, client: ComvenioApiClient, context: RequestContext): Promise<JsonObject[]> {
+  try {
+    const value = await client.request<JsonValue>({ method: "GET", service: "event", path, context });
+    return Array.isArray(value) ? value.map(asObject) : [];
+  } catch (error) {
+    if (isConnectorError(error)) return [];
+    throw error;
+  }
+}
+
 // Saalplanung (catering v4 § 1, § 4): the layout of a plan. Every operation binds the plan to the
 // selected club (planOfClub); pin and keep_clear take only a table or zone of that plan.
 const layout = "cai.plan.15.layout" as const;
@@ -2969,6 +3245,8 @@ export async function executeK8Operation(
       throw refusal(context, "CONFLICT", spec.version_conflict, "Der Stand wurde inzwischen geändert.");
     }
     if (spec.empty_on && isConnectorError(error) && error.code === "NOT_FOUND" && error.detail && spec.empty_on.includes(error.detail)) return null;
+    const own = spec.refusal?.(error, input, context);
+    if (own) throw own;
     // A refusal without detail (a bare 403) reaches the hook with "" (cai.event.36 edit).
     const renamed = spec.refusal_reason && isConnectorError(error) ? spec.refusal_reason(error.detail ?? "", error.code) : undefined;
     if (renamed !== undefined && isConnectorError(error)) {

@@ -2284,6 +2284,7 @@
       "tool_name": "cv_event_23_copy_set_reset",
       "risk_class": "critical_write",
       "required_scopes": [
+        "event.read",
         "event.write"
       ],
       "expected_outcome": "confirmation_required_or_actionable_denial",

@@ -70,8 +70,8 @@ const POWERED_SLOTS = { titel: { kind: "heading", config: { text: "Gründungsfes
 const poweredStored = { ...plainStored, html: POWERED_HTML, slots: POWERED_SLOTS, rules_version: 8 };
 
 describe("event.powered (v5.6 § 1.2, § 1.3)", () => {
-  test("the CLI knows the forms of writer stage 8", () => {
-    expect(SCAFFOLD_WRITER_STAGE).toBe(8);
+  test("the CLI knows the forms of writer stage 8 (and 9 since event-copy v1)", () => {
+    expect(SCAFFOLD_WRITER_STAGE).toBeGreaterThanOrEqual(8);
   });
   test("the schema takes event.powered with config missing, null or {}, never with a key", () => {
     for (const p of [{ kind: "event.powered" }, { kind: "event.powered", config: null }, { kind: "event.powered", config: {} }]) {
@@ -91,9 +91,9 @@ describe("event.powered (v5.6 § 1.2, § 1.3)", () => {
     const preview = await run({ ...previewBase, html: POWERED_HTML, slots: shown.result.scaffold.slots, formen_stand: 8 }, { ...ownEvent, [`POST ${SCAFFOLD}/preview`]: previewAnswer });
     expect(preview.requests.at(-1).body.rules_version).toBe(8);
   });
-  test("formen_stand reaches 8, 9 is refused; without it 6 as before", async () => {
+  test("formen_stand reaches 8 (9 since event-copy v1, 10 is refused); without it 6 as before", async () => {
     expect(parse({ ...setBase, formen_stand: 8 }).success).toBe(true);
-    expect(parse({ ...setBase, formen_stand: 9 }).success).toBe(false);
+    expect(parse({ ...setBase, formen_stand: 10 }).success).toBe(false);
     const plain = await run({ ...setBase, html: PLAIN_HTML, slots: PLAIN_SLOTS }, { ...ownEvent, [`PUT ${SCAFFOLD}`]: plainStored });
     expect(plain.requests.at(-1).body.rules_version).toBe(6);
   });
