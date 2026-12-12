@@ -454,6 +454,72 @@ async function settingsWrite(client: ComvenioApiClient, context: RequestContext,
 
 const UUID_TEXT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
+// ── Weekly preview (event-wochenvorschau v1 § 9.3, § 10) ──────────────────────
+
+/**
+ * The § 10 texts of the event-service and the ai-service (`{"detail": "<text>", "code": …}`),
+ * read back to their code: the client keeps the text as `detail`, and only a reviewed code
+ * reaches the person, with its fixed sentence (public-errors.ts). Any other text keeps the
+ * generic answer of its status.
+ */
+const WEEKLY_PREVIEW_TEXTS: ReadonlyMap<string, { code: "PERMISSION_DENIED" | "NOT_FOUND" | "CONFLICT" | "VALIDATION_FAILED"; reason: string; nothing_written?: true }> = new Map([
+  ["Dafür brauchst du Veranstaltungsrechte in dieser Abteilung.", { code: "PERMISSION_DENIED", reason: "weekly_preview_rights" }],
+  ["Wochenvorschau nicht gefunden", { code: "NOT_FOUND", reason: "weekly_preview_not_found" }],
+  ["Die Wochenvorschau wird gerade umgestellt. Bitte versuche es in ein paar Minuten erneut.", { code: "CONFLICT", reason: "weekly_preview_switch_in_progress" }],
+  ["Die Wochenvorschau ist umgezogen. Bitte lade die Seite neu oder aktualisiere die Kommandozeile.", { code: "CONFLICT", reason: "weekly_preview_moved" }],
+  ["Diese Anfrage wurde schon mit anderen Angaben gestellt.", { code: "CONFLICT", reason: "idempotency_conflict" }],
+  ["Die Angaben für die Wochenvorschau passen nicht.", { code: "VALIDATION_FAILED", reason: "weekly_preview_invalid" }],
+  // 502: the events could not be read; the service refused before it stored anything.
+  ["Die Termine konnten gerade nicht geladen werden. Bitte versuche es gleich noch einmal.", { code: "CONFLICT", reason: "weekly_preview_source_unavailable", nothing_written: true }],
+]);
+
+function weeklyPreviewRefusal(context: RequestContext, reason: string): Error {
+  return createConnectorError({ code: "CONFLICT", message: "Die Wochenvorschau ist gerade nicht möglich.", detail: reason, request_id: context.request_id, retryable: false });
+}
+
+/** Runs one call of the weekly preview and turns a § 10 text into its reviewed code. */
+async function weeklyPreviewCall(context: RequestContext, run: () => Promise<JsonValue>): Promise<JsonValue> {
+  try {
+    return await run();
+  } catch (error) {
+    const known = isConnectorError(error) && error.detail !== undefined ? WEEKLY_PREVIEW_TEXTS.get(error.detail) : undefined;
+    if (!known) throw error;
+    throw createConnectorError({
+      code: known.code,
+      message: "Der Comvenio-Dienst hat die Wochenvorschau abgelehnt.",
+      detail: known.reason,
+      request_id: context.request_id,
+      retryable: false,
+      ...(known.nothing_written ? { nothing_written: true as const } : {}),
+    });
+  }
+}
+
+/**
+ * § 5.9: the mode of the club. A 404 without a § 10 text means the event-service has no weekly
+ * preview yet (part A not delivered): no club can be switched, so the mode is `alt` (as the
+ * ai-service reads it). `rueckweg` counts as `umstellung`; both, and an unknown answer, stop here.
+ */
+async function weeklyPreviewMode(client: ComvenioApiClient, context: RequestContext, clubId: string): Promise<"alt" | "neu"> {
+  let answer: JsonValue;
+  try {
+    answer = await weeklyPreviewCall(context, () => request(client, context, "GET", "event", `/weekly-previews/club/${clubId}/mode`));
+  } catch (error) {
+    if (isConnectorError(error) && error.code === "NOT_FOUND" && error.detail !== "weekly_preview_not_found") return "alt";
+    throw error;
+  }
+  const mode = answer !== null && typeof answer === "object" && !Array.isArray(answer) ? answer.mode : undefined;
+  if (mode === "alt" || mode === "neu") return mode;
+  if (mode === "umstellung" || mode === "rueckweg") throw weeklyPreviewRefusal(context, "weekly_preview_switch_in_progress");
+  // Nothing was sent yet: a refusal, not an unknown outcome.
+  throw createConnectorError({
+    code: "CONFLICT",
+    message: "Der Stand der Wochenvorschau ist gerade nicht lesbar.",
+    request_id: context.request_id,
+    retryable: false,
+  });
+}
+
 export const K7_CONFIRMATION_PREPARERS: Readonly<Partial<Record<K7ActionId, K7ConfirmationPreparer>>> = Object.freeze({
   "cai.club.40.font_remove": prepareFontRemove,
 });
@@ -500,18 +566,76 @@ const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
     await request(client, context, "DELETE", "club", `/departments/${id}`);
     return { deleted: true, id };
   },
-  async "cai.club.11.weekly_preview_create"(input, context, client) {
-    return request(client, context, "POST", "ai",
-      `/club-agents/${string(input, "club_id")}/weekly-previews/create`, {
-        body: without(record(input), ["club_id"]),
-      });
+  async "cai.club.11.weekly_preview_create"(input, context, client): Promise<JsonValue> {
+    const clubId = string(input, "club_id");
+    const mode = await weeklyPreviewMode(client, context, clubId);
+    if (mode === "alt") {
+      const run = await weeklyPreviewCall(context, () => request(client, context, "POST", "ai",
+        `/club-agents/${clubId}/weekly-previews/create`, { body: without(record(input), ["club_id"]) }));
+      const answer: JsonObject = { ...record(run), weekly_preview_id: null };
+      return answer;
+    }
+    // § 5.1: only fields of the contract (the service answers unknown ones with 422).
+    const values = record(input);
+    const body: JsonObject = { department_id: string(input, "department_id") };
+    for (const key of ["team_ids", "event_ids", "range", "telegram", "idempotency_key"] as const) {
+      if (values[key] !== undefined) body[key] = values[key]!;
+    }
+    body.ausloeser = "cli";
+    const preview = record(await weeklyPreviewCall(context, () => request(client, context, "POST", "event",
+      `/weekly-previews/club/${clubId}`, { body })));
+    return {
+      weekly_preview_id: preview.id ?? null,
+      status: preview.zustand ?? null,
+      error: null,
+      run_id: null,
+      plan_id: null,
+      function_run_id: null,
+    };
   },
   async "cai.club.12.weekly_preview_list"(input, context, client) {
-    const query: Record<string, string> = { plan_id: string(input, "plan_id") };
-    const limit = record(input).limit;
-    if (typeof limit === "number") query.limit = String(limit);
-    return request(client, context, "GET", "ai",
-      `/club-agents/${string(input, "club_id")}/weekly-previews`, { query });
+    const clubId = string(input, "club_id");
+    const values = record(input);
+    const mode = await weeklyPreviewMode(client, context, clubId);
+    if (mode === "alt") {
+      if (typeof values.plan_id !== "string") {
+        throw createConnectorError({
+          code: "VALIDATION_FAILED",
+          message: "Die alte Wochenvorschau-Liste braucht plan_id.",
+          detail: "weekly_preview_plan_id_required",
+          request_id: context.request_id,
+          retryable: false,
+        });
+      }
+      const query: Record<string, string> = { plan_id: values.plan_id };
+      if (typeof values.limit === "number") query.limit = String(values.limit);
+      const rows = await weeklyPreviewCall(context, () => request(client, context, "GET", "ai",
+        `/club-agents/${clubId}/weekly-previews`, { query }));
+      const list = Array.isArray(rows) ? rows : [];
+      // The old list reads one plan; a department filter is applied here.
+      return typeof values.department_id === "string"
+        ? list.filter((row) => row !== null && typeof row === "object" && !Array.isArray(row) && row.department_id === values.department_id)
+        : list;
+    }
+    const query: Record<string, string> = {};
+    for (const key of ["department_id", "plan_id"] as const) {
+      if (typeof values[key] === "string") query[key] = values[key] as string;
+    }
+    if (typeof values.limit === "number") query.limit = String(values.limit);
+    const rows = await weeklyPreviewCall(context, () => request(client, context, "GET", "event",
+      `/weekly-previews/club/${clubId}`, { query }));
+    return (Array.isArray(rows) ? rows : []).map((row) => {
+      const item = row !== null && typeof row === "object" && !Array.isArray(row) ? row : {};
+      const origin = item.ausloeser !== null && typeof item.ausloeser === "object" && !Array.isArray(item.ausloeser)
+        ? item.ausloeser : {};
+      // § 5.2 read form in the old list's shape; share address and token never leave.
+      return {
+        ...without(item, ["share_url", "share_token", "ausloeser"]),
+        plan_id: typeof origin.plan_id === "string" ? origin.plan_id : null,
+        plan_run_id: null,
+        publish_at: null,
+      };
+    });
   },
   async "cai.club.13.forum_board_list"(input, context, client) {
     return request(client, context, "GET", "message", "/forum/boards", {
