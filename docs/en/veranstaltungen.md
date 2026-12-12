@@ -438,6 +438,26 @@ Contracts `event-lageplan-3d` v3, `event-festival-public-sections` v3 and `event
 7. **Table cloth colour of the guest club** (`cai.event.29… respond`): `"response":{"accept":true,"cloth_color":"#a1b2c3"}`; `""` resets to the club colour. Only the guest club sets it; the host cannot change it (`update`). The default is the club colour (`club_color` in `mine`); `list` shows the host `effective_cloth_color`. If the own invitation shows no `club_color` (older service), the CLI does not send the colour and says so (`cloth_notice`); accepting or declining goes through anyway.
 8. **Refusals:** `plan_surroundings_invalid: <part>` with `places`, `ways`, `legend`, `text`, `credits`, `image`, `surfaces` or `plan` (detail plan); `surroundings_version_conflict` (read again), `parade_role_not_in_festival`, `parade_route_without_anchor`, `cloth_color_invalid`.
 
+### Setting festival roles freely (DEV only)
+
+Contract `festival-roles` v1. Festival roles can be set freely per festival: label, plural, order, short label, symbol and a line in the festival header. There are no fixed mandatory roles, and Comvenio interprets no label. **Festival roles grant no rights.** Whoever is to plan needs a role in the club.
+
+1. **Types of the festival** (`cai.event.42.festival_role_types`):
+   ```bash
+   comvenio action call cai.event.42.festival_role_types --input '{"operation":"get","event_id":"<festival-id>"}' --json
+   comvenio action call cai.event.42.festival_role_types --input '{"operation":"suggestions","event_id":"<festival-id>"}' --json
+   comvenio action call cai.event.42.festival_role_types --input '{"operation":"set","event_id":"<festival-id>","version":"<version from get>","types":[{"label":"Festfrau","label_plural":"Festfrauen","icon":"ribbon","sort_order":0},{"label":"Schirmherr","head_text":"Schirmherrschaft","icon":"shield","sort_order":1}]}' --json
+   ```
+   - `get` returns the types with `person_count` and `consented_person_count` and the `version`. This version covers types **and** persons together: after a `set` of the types, read `cai.event.40 get` again first.
+   - `set` (critical, public) replaces the whole list. Send an existing type with its `id` from `get`, otherwise it is removed; a type that still has persons is refused (`festival_role_type_has_persons`). Fields: `label` (1 to 60 characters, required), `label_plural`, `head_text` (up to 60 each), `short_label` (up to 4), `icon` (`crown`, `star`, `flag`, `shield`, `ribbon`, `heart`, `wreath`, `music`, `mug`, `target`, `person`), `sort_order`, `source_template_id`. At most 40 types, at most three with `head_text`; each label once per festival; no line breaks.
+   - **Renaming and changing the type take effect at once**, also for persons with consent: no further question, the consents stay. The club is responsible for the new label; every change is logged with old and new value.
+   - **Labels name a role, never a person** ("Festfrau", not "Festfrau Carolin"). `{"operation":"get","event_id":"<festival-id>","durchsicht":true}` lists label, plural, header line and short label of every type with consented persons for review; the same entries appear in `cai.event.31… "operation":"profile","durchsicht":true`.
+   - `suggestions` returns the club's templates (`club`) and Comvenio's proposals (`platform`). Nothing is taken over by itself: send the chosen entries with `set`.
+2. **Templates of the club:** `{"operation":"templates_get"}` and `{"operation":"templates_set","version":"<version>","templates":[{"label":"Festfrau","label_plural":"Festfrauen","sort_order":0}]}` (critical). They always apply to the signed-in club; there is no other `club_id`. Templates are proposals only: a change affects no existing festival. No persons and no names in templates. This needs the planning right club-wide, not only in one department.
+3. **Persons** (`cai.event.40.festival_roles`): `get` also returns `role_type_id` and `role_label` (the label of the type) per person. `set` names the type with `role_type_id`; `role` (the old keys) remains for older callers only. An existing person without both fields keeps its type; a new one needs one. If `set` changes the name or the member of an existing row, it counts as a new person: the preview says "Neue Person: Einwilligungen bitte neu erfassen.", basis and consents are reset and recorded again in a separate, later `set`. This also applies to a mere spelling correction.
+4. **Older state:** If Comvenio does not know the types here yet, the CLI says "Festrollen-Arten nicht verfügbar (Dienst zu alt)." and writes nothing (`festival_role_types_unavailable`). A `cai.event.40 set` with `role_type_id` ends the same way; only persons with an old `role` go through.
+5. **Refusals:** `festival_role_type_has_persons`, `festival_role_types_unavailable`, "Jemand hat die Liste inzwischen geändert – bitte neu laden" (read again), "Diese Festrolle gibt es schon", "Höchstens drei Festrollen im Festkopf", "Festrolle gehört nicht zu diesem Fest", "Bitte eine Festrolle wählen" (see [error patterns](fehlerbilder.md)).
+
 ## Examples
 
 Event object on create (the `event` field of `cai.event.03.create`):
@@ -1212,6 +1232,7 @@ Purpose: Wer arbeitet wann und wo — und wo ist noch Platz für mich?
 - `cai.event.39.festival_requests` — list, status, take_over, delete (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.event.40.festival_roles` — get, set (read, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.event.41.festival_overview` — festival_overview (read) · Scopes: `event.read`
+- `cai.event.42.festival_role_types` — get, set, suggestions, templates_get, templates_set (read, change with confirmation) · Scopes: `event.read`, `event.write`
 - Fields and values: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"event"}'` (the sign-in sets `club_id` — never in `--input`)
 
 **plan**

@@ -124,6 +124,12 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "parade_role_not_in_festival",
   "parade_route_without_anchor",
   "cloth_color_invalid",
+  // cai.event.40/41 (festival-roles v1 § 3.1 Nr. 1, § 6, § 10.4): the connector's own codes after the check that
+  // the festival belongs to the selected club: an older service without role types, a type that should go but
+  // still has persons (the service names the club's label, the code does not), templates of another club.
+  "festival_role_types_unavailable",
+  "festival_role_type_has_persons",
+  "festival_role_templates_other_club",
   // job-file-tools.ts: an upload type that follows a DEV-only action outside that release.
   "mime_not_released",
   // event-service PATCH /events/areas/{area_id} (homepage-datenanker v1.4 § 1.2, v1.4.2 § 2), after
@@ -816,6 +822,18 @@ const FESTIVAL_SENTENCES: ReadonlySet<string> = new Set([
   "Der Gastverein gehört nicht zu diesem Fest",
   "Nur Mitglieder des ausrichtenden Vereins",
   "Unbekannte Festrolle",
+  // festival-roles v1 § 2.1, § 3.1, § 3.3, § 3.4 (event-service app/crud/festival_role_types.py): rules of the
+  // festival's own role types and the club's own templates, after manage_events on the festival or the club;
+  // no label, person or object of another club.
+  "Festrolle gehört nicht zu diesem Fest",
+  "Diese Festrolle gibt es schon",
+  "Höchstens 40 Festrollen je Fest",
+  "Höchstens drei Festrollen im Festkopf",
+  "Diese Vorlage gehört nicht zum ausrichtenden Verein",
+  "Diese Festrolle gibt es bei diesem Fest nicht. Bitte die Seite neu laden oder die CLI aktualisieren.",
+  "Bitte eine Festrolle wählen",
+  "Diese Vorlage gehört nicht zu diesem Verein",
+  "Höchstens 40 Vorlagen je Verein",
   "Das Festprofil gehört zum Fest, nicht zum Festtag",
   "Das Festprofil wurde gerade angelegt – bitte neu laden",
   "Neues Festprofil bitte mit If-None-Match: * anlegen",

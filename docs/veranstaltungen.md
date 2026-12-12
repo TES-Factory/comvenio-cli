@@ -466,6 +466,26 @@ Verträge `event-lageplan-3d` v3, `event-festival-public-sections` v3 und `event
 7. **Tischdeckenfarbe des Gastvereins** (`cai.event.29… respond`): `"response":{"accept":true,"cloth_color":"#a1b2c3"}`; `""` setzt auf die Vereinsfarbe zurück. Nur der Gastverein setzt sie; das Ändern durch den Gastgeber (`update`) gibt es nicht. Vorgabe ist die Vereinsfarbe (`club_color` in `mine`); `list` zeigt dem Gastgeber `effective_cloth_color`. Zeigt die eigene Einladung kein `club_color` (älterer Dienst), sendet das CLI die Farbe nicht und sagt das (`cloth_notice`); Zu- oder Absage gehen trotzdem.
 8. **Ablehnungen:** `plan_surroundings_invalid: <Teil>` mit `places`, `ways`, `legend`, `text`, `credits`, `image`, `surfaces` oder `plan` (Detailplan); `surroundings_version_conflict` (neu lesen), `parade_role_not_in_festival`, `parade_route_without_anchor`, `cloth_color_invalid`.
 
+### Festrollen frei einstellen (nur DEV)
+
+Vertrag `festival-roles` v1. Festrollen sind je Fest frei einstellbar: Bezeichnung, Mehrzahl, Reihenfolge, Kurzzeichen, Symbol und eine Zeile im Festkopf. Es gibt keine festen Pflichtrollen, und Comvenio deutet keine Bezeichnung. **Festrollen geben keine Rechte.** Wer planen soll, braucht eine Rolle im Verein.
+
+1. **Arten des Fests** (`cai.event.42.festival_role_types`):
+   ```bash
+   comvenio action call cai.event.42.festival_role_types --input '{"operation":"get","event_id":"<fest-id>"}' --json
+   comvenio action call cai.event.42.festival_role_types --input '{"operation":"suggestions","event_id":"<fest-id>"}' --json
+   comvenio action call cai.event.42.festival_role_types --input '{"operation":"set","event_id":"<fest-id>","version":"<version aus get>","types":[{"label":"Festfrau","label_plural":"Festfrauen","icon":"ribbon","sort_order":0},{"label":"Schirmherr","head_text":"Schirmherrschaft","icon":"shield","sort_order":1}]}' --json
+   ```
+   - `get` liefert die Arten mit `person_count` und `consented_person_count` und die `version`. Diese Fassung gilt für Arten **und** Personen zusammen: Nach einem `set` der Arten erst `cai.event.40 get` neu lesen.
+   - `set` (kritisch, öffentlich) ersetzt die ganze Liste. Eine bestehende Art mit ihrer `id` aus `get` mitsenden, sonst entfällt sie; eine Art mit Personen lehnt Comvenio ab (`festival_role_type_has_persons`). Felder: `label` (1 bis 60 Zeichen, Pflicht), `label_plural`, `head_text` (je bis 60), `short_label` (bis 4), `icon` (`crown`, `star`, `flag`, `shield`, `ribbon`, `heart`, `wreath`, `music`, `mug`, `target`, `person`), `sort_order`, `source_template_id`. Höchstens 40 Arten, höchstens drei mit `head_text`; jede Bezeichnung nur einmal je Fest; keine Zeilenumbrüche.
+   - **Umbenennen und Wechsel der Art gelten sofort**, auch bei Personen mit Einwilligung: keine Zusatzfrage, die Einwilligungen bleiben. Der Verein trägt die Verantwortung für die neue Bezeichnung; jede Änderung wird mit altem und neuem Wert protokolliert.
+   - **Bezeichnungen benennen eine Rolle, nie eine Person** („Festfrau“, nicht „Festfrau Carolin“). `{"operation":"get","event_id":"<fest-id>","durchsicht":true}` listet Bezeichnung, Mehrzahl, Kopfzeile und Kurzzeichen jeder Art mit eingewilligten Personen zur Durchsicht; dieselben Einträge stehen in `cai.event.31… "operation":"profile","durchsicht":true`.
+   - `suggestions` liefert die Vorlagen des Vereins (`club`) und die Vorschläge von Comvenio (`platform`). Übernommen wird nichts von selbst: gewählte Einträge mit `set` senden.
+2. **Vorlagen des Vereins:** `{"operation":"templates_get"}` und `{"operation":"templates_set","version":"<version>","templates":[{"label":"Festfrau","label_plural":"Festfrauen","sort_order":0}]}` (kritisch). Sie gelten immer für den angemeldeten Verein, eine andere `club_id` gibt es nicht. Vorlagen sind nur Vorschläge: Eine Änderung wirkt auf kein bestehendes Fest. Keine Personen und keine Namen in Vorlagen. Dafür braucht es das Planungsrecht vereinsweit, nicht nur in einer Abteilung.
+3. **Personen** (`cai.event.40.festival_roles`): `get` liefert je Person zusätzlich `role_type_id` und `role_label` (die Bezeichnung der Art). `set` nennt die Art mit `role_type_id`; `role` (die alten Schlüssel) ist nur noch für ältere Aufrufer da. Eine bestehende Person ohne beide Felder behält ihre Art; eine neue braucht eine. Ändert `set` den Namen oder das Mitglied einer bestehenden Zeile, gilt sie als neue Person: Die Vorschau sagt „Neue Person: Einwilligungen bitte neu erfassen.“, Grundlage und Einwilligungen werden zurückgesetzt und in einem eigenen, späteren `set` neu erfasst. Das gilt auch für eine reine Korrektur der Schreibweise.
+4. **Älterer Stand:** Kennt Comvenio die Arten an dieser Stelle noch nicht, sagt die CLI „Festrollen-Arten nicht verfügbar (Dienst zu alt).“ und schreibt nichts (`festival_role_types_unavailable`). Ein `cai.event.40 set` mit `role_type_id` endet dann ebenso; nur Personen mit einem alten `role` gehen durch.
+5. **Ablehnungen:** `festival_role_type_has_persons`, `festival_role_types_unavailable`, „Jemand hat die Liste inzwischen geändert – bitte neu laden“ (neu lesen), „Diese Festrolle gibt es schon“, „Höchstens drei Festrollen im Festkopf“, „Festrolle gehört nicht zu diesem Fest“, „Bitte eine Festrolle wählen“ (siehe [Fehlerbilder](fehlerbilder.md)).
+
 ## Beispiele
 
 Event-Objekt beim Anlegen (`event`-Feld von `cai.event.03.create`):
@@ -1239,6 +1259,7 @@ Zweck: Wer arbeitet wann und wo — und wo ist noch Platz für mich?
 - `cai.event.39.festival_requests` — list, status, take_over, delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.event.40.festival_roles` — get, set (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.event.41.festival_overview` — festival_overview (lesen) · Scopes: `event.read`
+- `cai.event.42.festival_role_types` — get, set, suggestions, templates_get, templates_set (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - Felder und Werte: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"event"}'` (`club_id` setzt die Anmeldung — nie in `--input`)
 
 **plan**

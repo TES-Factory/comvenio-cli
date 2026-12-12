@@ -408,7 +408,8 @@ describe("cai.event.40.festival_roles: consent per purpose (public-sections v3 �
   });
   test("the confirmation names the purposes and that copies cannot be recalled", async () => {
     const definition = K8_ACTION_DEFINITIONS[ROLES];
-    const { client } = fakeClient(ownEvent);
+    // festival-roles v1 § 2.2: the preview reads the stored roles to name a new person on a known row.
+    const { client } = fakeClient({ ...ownEvent, [`GET ${ROLES_URL}`]: { __etag: '"r1"', body: [{ ...roleIn, event_id: event }] } });
     const preview = await buildEventPreview(definition, definition.operations.set!, { club_id: club, operation: "set", event_id: event, version: "r1", roles: [{ ...roleIn, consent_plan: true, consent_plan_at: "2026-12-02T10:00:00Z", consent_plan_text_version: "plan-v1" }] } as never, context, client);
     expect(preview.safe_summary).toContain("heruntergeladen");
     expect(preview.safe_summary).toContain("nicht zurückgeholt");
@@ -458,6 +459,8 @@ describe("cai.event.31 profile: start_text, end_text, festordnung (public-sectio
     const { result } = await run(FEST, { operation: "profile", event_id: event, durchsicht: true }, {
       [`GET /events/${event}/festival-profile`]: { __etag: '"p"', body: { id: group1, event_id: event, festival_kind: "festival", motto: "Gemeinsam feiern", faq: [{ question: "Parken?", answer: "Beim Sportplatz." }], parade_route: { start_text: "Eingang Giselaweg", assembly_text: "Aufstellung am Platz", map_plan_id: null }, festordnung: { status: "published", scope_text: "Festgelände", rules: [{ kind: "verbot", text: "Kein Glas", sort_order: 1 }] }, greetings: [{ author_name: "Ernst", text: "Willkommen", sort_order: 1 }], chronik: [{ jahr: 1946, titel: "Gründung", text: "Der Verein entsteht" }] } },
       [`GET /events/${event}/parade`]: { __etag: '"o"', body: [{ id: group1, position: 1, kind: "own_group", name: "Festdamen", announcer_text: "Ansage Text", flag: true, role_ids: [] }] },
+      // festival-roles v1 § 10.5: the review reads the role types too (none here).
+      [`GET /events/${event}/festival-role-types`]: { __etag: '"f"', body: [] },
     });
     const review = JSON.stringify(result.durchsicht);
     for (const text of ["Gemeinsam feiern", "Beim Sportplatz", "Eingang Giselaweg", "Aufstellung am Platz", "Kein Glas", "Festgelände", "Willkommen", "Gründung", "Festdamen"]) expect(review).toContain(text);
