@@ -2156,8 +2156,8 @@ const feedReportOut = z.object({
   created_at: z.string().max(64), entscheidung: optText(40), entscheidung_begruendung: optText(2_000), entschieden_at: z.string().max(64).nullable().optional(),
 });
 // Without guest_name: author_name carries the guest's name already; the guest's e-mail never leaves the service.
-// The v2 fields (guest-feed v2.1 § 1 Nr. 1) are text as the service words them. A suspicious image comes without
-// any address (GF21-A2); bild_hinweis then says where to look at it.
+// The v2 fields (guest-feed v2.1 § 1 Nr. 1) are text as the service words them. An image address only for a
+// released row (guest-feed v2.2 § 1 Nr. 1, GF22-A1), never in a write answer; bild_hinweis then says where to look at it.
 const feedModerationOut = z.object({
   id: uuid, body: optText(2_000), author_name: optText(400), posted_as_club_id: uuid.nullable().optional(),
   image_url: feedUrl, thumb_url: feedUrl, bild_hinweis: optText(80), media_type: optText(20), moderation_status: z.string().max(20),

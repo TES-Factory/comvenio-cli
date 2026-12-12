@@ -13,8 +13,20 @@ const FEED_MODERATION_PAGES = 5;
 /** The sentence of the confirmation dialog holds at most 1,000 characters. */
 const SUMMARY_MAX = 1_000;
 
-/** guest-feed v2.1 § 1 Nr. 1: a suspicious image is never given as an address to the caller's tool. */
-export const IMAGE_SUSPICIOUS_NOTICE = "Bild auffällig, im Planer ansehen";
+/**
+ * guest-feed v2.2 § 1 Nr. 4: the notice that stands instead of an image address, the first that applies.
+ * An image goes to the caller's tool only after an explicitly unsuspicious check without an open report.
+ */
+export const IMAGE_NOTICE = {
+  write: "Bild im Planer ansehen",
+  reported: "Bild gemeldet, im Planer ansehen",
+  suspicious: "Bild auffällig, im Planer ansehen",
+  unchecked: "Bild nicht geprüft, im Planer ansehen",
+  no_result: "Bild ohne Prüfergebnis, im Planer ansehen",
+  withheld: "Bild zurückgehalten, im Planer ansehen",
+} as const;
+/** guest-feed v2.1 § 1 Nr. 1 (kept for v2.2 as the row "auffaellig"). */
+export const IMAGE_SUSPICIOUS_NOTICE = IMAGE_NOTICE.suspicious;
 /** guest-feed v2 § 3 Nr. 9: the hint beside the buttons, no checklist. */
 export const PERSONS_NOTICE = "Passt die Angabe zu Personen? Minderjährige mit Alkohol nicht freigeben.";
 
@@ -33,10 +45,73 @@ function refuse(context: RequestContext, code: "NOT_FOUND" | "VALIDATION_FAILED"
   return createConnectorError({ code, message, request_id: context.request_id, retryable: false, detail: reason });
 }
 
+/**
+ * guest-feed v2.2 § 1 Nr. 4: hat_bild of the service marks an image attachment even without a resolvable
+ * address; an older service without the field is read as in v2.1. Either sign counts (the safe direction).
+ */
 function hasImage(row: JsonObject): boolean {
   const filled = (value: JsonValue | undefined) => typeof value === "string" && value !== "";
   const kind = typeof row.media_type === "string" ? row.media_type : "";
-  return filled(row.image_url) || filled(row.thumb_url) || (kind !== "" && kind !== "text");
+  return row.hat_bild === true || filled(row.image_url) || filled(row.thumb_url) || (kind !== "" && kind !== "text");
+}
+
+/** A report without a decision (missing, null or blank) is open, also a non-blocking repeated report. */
+const undecided = (report: JsonValue): boolean => {
+  const decision = asObject(report).entscheidung;
+  return typeof decision !== "string" || decision.trim() === "";
+};
+
+/** The planner sees a report on the post: a blocking field set, or a report without a decision. */
+function reported(row: JsonObject): boolean {
+  return row.meldung_offen === true || row.vorlaeufig_verborgen === true || (Array.isArray(row.meldungen) && row.meldungen.some(undecided));
+}
+
+/**
+ * guest-feed v2.2 § 1 Nr. 1: a row is released only when the check said exactly "unauffaellig", both
+ * blocking fields are exactly false, every report is decided with "bleibt" and the team has not hidden it.
+ * A missing field or another type counts as not released.
+ */
+export function feedPostReleased(row: JsonObject): boolean {
+  return row.pruefung === "unauffaellig"
+    && row.meldung_offen === false && row.vorlaeufig_verborgen === false
+    && Array.isArray(row.meldungen) && row.meldungen.every((report) => asObject(report).entscheidung === "bleibt")
+    && row.hidden_by_admin === false;
+}
+
+/** guest-feed v2.2 § 1 Nr. 4: the notice for an image whose address is not given, the first row that applies. */
+function withheldNotice(row: JsonObject): string {
+  if (reported(row)) return IMAGE_NOTICE.reported;
+  if (row.pruefung === "auffaellig") return IMAGE_NOTICE.suspicious;
+  if (row.pruefung === "nicht_geprueft") return IMAGE_NOTICE.unchecked;
+  if (row.pruefung !== "unauffaellig") return IMAGE_NOTICE.no_result;
+  return IMAGE_NOTICE.withheld;
+}
+
+/** The image part of a row: addresses only for a released row of a read; the notice when an image has none. */
+function imageFields(row: JsonObject, write: boolean): JsonObject {
+  const shown = !write && feedPostReleased(row);
+  const image_url = shown ? textOrNull(row.image_url) : null;
+  const thumb_url = shown ? textOrNull(row.thumb_url) : null;
+  const notice = !hasImage(row) || image_url !== null || thumb_url !== null ? null : write ? IMAGE_NOTICE.write : withheldNotice(row);
+  return { image_url, thumb_url, bild_hinweis: notice };
+}
+
+const PERSONS_GIVEN: ReadonlySet<string> = new Set(["keine", "einverstanden"]);
+const IN_PLANNER = "Bitte im Planer ansehen und dort entscheiden.";
+
+/**
+ * guest-feed v2.2 § 1 Nr. 5 (GF22-A2): approve, leinwand true and report_decide bleibt stop before preview
+ * and write when the post has an image that is not released (or, for a release, has no statement on
+ * persons). report_decide bleibt stops for every post with an image. Text moments are not touched.
+ */
+export function requireImageReleasable(row: JsonObject, operation: "approve" | "leinwand" | "report_decide", context: RequestContext): void {
+  if (!hasImage(row)) return;
+  let lead: string | null = null;
+  if (operation === "report_decide" || reported(row)) lead = "Das Bild ist gemeldet.";
+  else if (row.pruefung !== "unauffaellig") lead = "Das Bild wurde nicht als unauffällig geprüft.";
+  else if (!feedPostReleased(row)) lead = "Das Bild ist zurückgehalten.";
+  else if (typeof row.personen !== "string" || !PERSONS_GIVEN.has(row.personen)) lead = "Zum Bild fehlt die Angabe zu Personen.";
+  if (lead !== null) throw refuse(context, "VALIDATION_FAILED", "bild_im_planer_pruefen", `${lead} ${IN_PLANNER}`);
 }
 
 /** One report, field by field (EventFeedReportRead): no name, no contact, whatever the service sends. */
@@ -54,16 +129,14 @@ export function feedReportView(value: JsonValue): JsonObject {
 
 /**
  * A post of the moderation list (EventFeedModerationItem) without guest_name (author_name carries it)
- * and without the guest's e-mail. A suspicious image comes without any address: only the notice.
+ * and without the guest's e-mail. An image address only for a released row (guest-feed v2.2 § 1 Nr. 2);
+ * a write answer never carries one (§ 1 Nr. 3), so a repeat of the call returns none either.
  */
-export function feedModerationView(value: JsonValue): JsonObject {
+export function feedModerationView(value: JsonValue, write = false): JsonObject {
   const row = asObject(value);
-  const suspicious = row.pruefung === "auffaellig";
-  const withheld = suspicious && hasImage(row);
   return {
     id: row.id ?? null, body: textOrNull(row.body), author_name: textOrNull(row.author_name), posted_as_club_id: textOrNull(row.posted_as_club_id),
-    image_url: suspicious ? null : textOrNull(row.image_url), thumb_url: suspicious ? null : textOrNull(row.thumb_url),
-    bild_hinweis: withheld ? IMAGE_SUSPICIOUS_NOTICE : null,
+    ...imageFields(row, write),
     media_type: textOrNull(row.media_type),
     moderation_status: typeof row.moderation_status === "string" ? row.moderation_status : "",
     hidden_by_admin: row.hidden_by_admin === true, flagged_for_review: row.flagged_for_review === true, reported_count: feedCount(row.reported_count),
@@ -170,7 +243,6 @@ function placeWords(row: JsonObject, name: string | null): string {
 
 /** The moment as the person who decides sees it (the planner's wording); text and name stay out of the dialog sentence. */
 function reviewEffect(row: JsonObject, place: string): JsonObject {
-  const suspicious = row.pruefung === "auffaellig" && hasImage(row);
   return {
     type: "feed_post_review", post_id: typeof row.id === "string" ? row.id : null,
     text: typeof row.body === "string" ? row.body.slice(0, 2_000) : null,
@@ -178,7 +250,8 @@ function reviewEffect(row: JsonObject, place: string): JsonObject {
     ort: place, pruefung: typeof row.pruefung === "string" ? clean(row.pruefung, 80) : null,
     personen: typeof row.personen === "string" ? clean(row.personen, 80) : null,
     leinwand_wunsch: row.leinwand_wunsch === true, meldung_offen: row.meldung_offen === true,
-    bild_hinweis: suspicious ? IMAGE_SUSPICIOUS_NOTICE : null,
+    // The preview never carries an address; the notice follows the table of § 1 Nr. 4.
+    bild_hinweis: hasImage(row) ? (feedPostReleased(row) ? null : withheldNotice(row)) : null,
   };
 }
 
@@ -189,7 +262,7 @@ function factsSentence(row: JsonObject, place: string): string {
     `Personen: ${inWords(PERSONS_WORDS, row.personen, "keine Angabe")}.`,
     `Prüfung: ${inWords(CHECK_WORDS, row.pruefung, "keine Angabe")}.`,
   ];
-  if (row.pruefung === "auffaellig" && hasImage(row)) parts.push(`${IMAGE_SUSPICIOUS_NOTICE}.`);
+  if (hasImage(row) && !feedPostReleased(row)) parts.push(`${withheldNotice(row)}.`);
   if (row.meldung_offen === true) parts.push("Eine Meldung ist offen: der Dienst lehnt jede Freigabe ab (meldung_offen).");
   return parts.join(" ");
 }
@@ -210,6 +283,7 @@ export async function feedReviewPreview(
 ): Promise<{ effects: JsonValue[]; safe_summary: string; bound?: JsonObject }> {
   if (operation === "report_decide") return reportDecisionPreview(input, context, client);
   const row = await requireFeedPost(input, client, context);
+  if (operation === "approve" || input.leinwand === true) requireImageReleasable(row, operation === "leinwand" ? "leinwand" : "approve", context);
   const place = placeWords(row, typeof row.ort_area_id === "string" ? await areaName(String(input.event_id), row.ort_area_id, client, context) : null);
   const stand = typeof row.freigabe_stand === "string" && row.freigabe_stand !== "" ? row.freigabe_stand : undefined;
   let lead: string;
@@ -232,6 +306,7 @@ export async function feedReviewPreview(
 
 async function reportDecisionPreview(input: JsonObject, context: RequestContext, client: ComvenioApiClient): Promise<{ effects: JsonValue[]; safe_summary: string }> {
   const { post, reports } = await requireFeedReports(input, client, context);
+  if (input.entscheidung === "bleibt") requireImageReleasable(post, "report_decide", context);
   const place = placeWords(post, null);
   const decision = input.entscheidung === "entfernt" ? "entfernt" : "bleibt";
   const grounds = [...new Set(reports.map((report) => typeof report.grund === "string" ? clean(report.grund, 40) : "").filter((word) => word !== ""))].slice(0, 5);
