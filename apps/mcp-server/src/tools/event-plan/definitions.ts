@@ -261,13 +261,26 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
   // against the event like approve; the service lets only the post's author edit, and checks the
   // new text again (an organiser's edit stays public unless the text check flags it).
   // Released on DEV only: DEVELOPMENT_RELEASED_ACTION_IDS in domain-runtime.ts.
-  "cai.event.36.feed_list_post_moderation_approve_reject": action({ action_id: "cai.event.36.feed_list_post_moderation_approve_reject", domain: "event", source_action: "feed list|post|edit|moderation|approve|reject", operations: [
+  "cai.event.36.feed_list_post_moderation_approve_reject": action({ action_id: "cai.event.36.feed_list_post_moderation_approve_reject", domain: "event", source_action: "feed list|post|edit|moderation|approve|leinwand|report-decide|reject", operations: [
     op({ name: "list", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "message", "/public/event-feed/{event_id}")] }),
     op({ name: "post", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("POST", "message", "/public/event-feed/{event_id}/posts")] }),
     op({ name: "edit", risk: "critical_write", effect: "comvenio_public", permissions: policy(["manage_events"]), routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "message", "/event-feed/{event_id}/moderation", "preflight"), route("PATCH", "message", "/feeds/items/{post_id}")] }),
     op({ name: "moderation", permissions: policy(["manage_events"]), routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "message", "/event-feed/{event_id}/moderation")] }),
-    op({ name: "approve", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "message", "/event-feed/{event_id}/moderation", "preflight"), route("POST", "message", "/event-feed/posts/{post_id}/approve")] }),
+    // guest-feed v2.1 § 1: approve reads the moderation list and the areas for its preview and sends the
+    // freigabe_stand the preview read; leinwand asks for a confirmation only to put a moment on the
+    // canvas (tool-sets.ts CONFIRMS_WHEN); report_decide always does, it sends messages.
+    op({ name: "approve", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "message", "/event-feed/{event_id}/moderation", "preflight"), route("GET", "event", "/events/areas/by-event/{event_id}", "preflight"), route("POST", "message", "/event-feed/posts/{post_id}/approve")] }),
     op({ name: "reject", risk: "reversible_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "message", "/event-feed/{event_id}/moderation", "preflight"), route("POST", "message", "/event-feed/posts/{post_id}/reject")] }),
+    op({ name: "leinwand", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "message", "/event-feed/{event_id}/moderation", "preflight"), route("GET", "event", "/events/areas/by-event/{event_id}", "preflight"), route("POST", "message", "/event-feed/posts/{post_id}/leinwand")] }),
+    op({ name: "report_decide", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "message", "/event-feed/{event_id}/moderation", "preflight"), route("POST", "message", "/event-feed/reports/{report_id}/entscheidung")] }),
+  ] }),
+  // The emergency brake "Mitmachen pausieren" of a festival (guest-feed v2.1 § 2): get reads the value of
+  // the festival (a festival day follows it), set pulls it at once and lets it go only after a confirmation
+  // (tool-sets.ts CONFIRMS_WHEN). Its own route; never a write of the event's feature_profile.
+  // Released on DEV only: DEVELOPMENT_RELEASED_ACTION_IDS in development-only.ts.
+  "cai.event.43.live_pause": action({ action_id: "cai.event.43.live_pause", domain: "event", source_action: "live-pause get|set", operations: [
+    op({ name: "get", permissions: policy(["manage_events"]), routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", "/events/{parent_event_id}", "preflight")] }),
+    op({ name: "set", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("PUT", "event", "/events/{event_id}/live-pause")] }),
   ] }),
   // Image of a moment (homepage-datenanker v1.3 § 1.9): the guest-feed upload of the content-service
   // takes only an image with a ticket of the message-service (guest-feed-approval v1 § 2). A job

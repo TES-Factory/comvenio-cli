@@ -88,6 +88,15 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "design_check_unavailable",
   // 404 of show, mode and delete; shown only for cai.event.35 (REVIEWED_NOT_FOUND).
   "scaffold_not_found",
+  // message-service and event-service refusals of the moderation (guest-feed v2 § 3 Nr. 9, § 6, § 7; v2.1): the
+  // post's state, a report that is open or decided, and the brake of a festival day. They come after the right
+  // check (manage_events) in the event of the selected club and say nothing about another club or person.
+  "neu_pruefen",
+  "leinwand_nicht_erlaubt",
+  "meldung_offen",
+  "bereits_entschieden",
+  "nur_entfernen",
+  "live_pause_requires_festival",
   // cai.menu.12.allergen_review confirm (event-lageplan-3d v2 § 4.4): the handler names the 412 and
   // the 428 of the supply-service by these codes, answered after the club is in the path and the
   // menu write right was checked; they say nothing about another club or person.

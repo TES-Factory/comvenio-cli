@@ -13,6 +13,7 @@ import { ASSEMBLY_KEYS, festivalRootId, namesAssembly, namesMealService, readGue
 import { FESTIVAL_REQUEST_CONTENT, GUEST_CLUB_READ_KEYS, HELD_REASONS, MEAL_OPTION_READ_FIELDS, MEAL_READ_FIELDS, MOMENT_FIELDS, PLACE_TEXT_NOTICE, PLAN_STAND_NOTICE, SCAFFOLD_MAX_ASSETS, SCAFFOLD_MAX_WARNINGS, SCAFFOLD_PHASES, UNRESOLVED_REASONS } from "./schemas.ts";
 import { EVENT_CLUB_PREFLIGHT, K8_ACTION_DEFINITIONS } from "./definitions.ts";
 import { neededWriterStage, writerStage } from "./scaffold-count.ts";
+import { boundStand, feedCount, feedDecisionView, feedModerationView, findFeedPost, requireFeedPost, requireFeedReports, textOrNull } from "./feed-moderation.ts";
 import { LABEL_RULE_SENTENCE, namesRoleType, readRoleTypes, roleTypeReview, roleTypesMissing, roleTypesPath, roleTypesUnavailable } from "./festival-role-types.ts";
 import type { K8ActionId } from "./types.ts";
 
@@ -65,7 +66,7 @@ interface RouteSpec {
    * Reads more than one route for one answer (the page's programme over its festival days); used
    * instead of the single request, after `prepare`. Only for reads.
    */
-  run?: (input: JsonObject, client: ComvenioApiClient, context: RequestContext) => Promise<JsonValue>;
+  run?: (input: JsonObject, client: ComvenioApiClient, context: RequestContext, bound?: JsonObject) => Promise<JsonValue>;
   /** Runs after the response mapping; `raw` is the service answer before it. */
   after?: (answer: JsonValue, input: JsonObject, client: ComvenioApiClient, context: RequestContext, raw: JsonValue) => Promise<JsonValue>;
 }
@@ -2897,10 +2898,6 @@ simple(layout, "keep_clear", "PATCH", by("/events/map-zones/", "zone_id"), {
 
 // Guest feed (moments) of an event (message-service app/routes/message.py).
 const feed = "cai.event.36.feed_list_post_moderation_approve_reject" as const;
-const FEED_MODERATION_PAGE = 200;
-const FEED_MODERATION_PAGES = 5;
-const textOrNull = (value: JsonValue | undefined): JsonValue => typeof value === "string" ? value : null;
-const feedCount = (value: JsonValue | undefined): number => typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : 0;
 /** A post of the public feed, field by field (PublicEventFeedItem; context, tournament and match ids stay out). */
 function feedItemView(value: JsonValue): JsonObject {
   const row = asObject(value);
@@ -2911,42 +2908,17 @@ function feedItemView(value: JsonValue): JsonObject {
     created_at: typeof row.created_at === "string" ? row.created_at : "", reaction_count: feedCount(row.reaction_count),
   };
 }
-/** A post of the moderation list (EventFeedModerationItem) without guest_name: author_name carries it. */
-function feedModerationView(value: JsonValue): JsonObject {
-  const row = asObject(value);
-  return {
-    id: row.id ?? null, body: textOrNull(row.body), author_name: textOrNull(row.author_name), posted_as_club_id: textOrNull(row.posted_as_club_id),
-    image_url: textOrNull(row.image_url), media_type: textOrNull(row.media_type),
-    moderation_status: typeof row.moderation_status === "string" ? row.moderation_status : "",
-    hidden_by_admin: row.hidden_by_admin === true, flagged_for_review: row.flagged_for_review === true, reported_count: feedCount(row.reported_count),
-    created_at: typeof row.created_at === "string" ? row.created_at : "", published_at: textOrNull(row.published_at),
-  };
-}
 const feedList = (value: JsonValue, view: (row: JsonValue) => JsonObject): JsonValue[] => Array.isArray(value) ? value.map(view) : [];
 /**
- * approve and reject name only the post: the event of the call must belong to the selected club,
- * and the post to that event (its whole moderation list, published posts included). Otherwise a
- * planner of two clubs could decide on a post of the other club in this club's context.
+ * reject and edit name only the post: the event of the call must belong to the selected club, and the
+ * post to that event (its whole moderation list, published posts included). Otherwise a planner of two
+ * clubs could decide on a post of the other club in this club's context. approve, leinwand and
+ * report_decide check the same inside their handlers (feed-moderation.ts).
  */
 async function feedPostOfEvent(input: JsonObject, client: ComvenioApiClient, context: RequestContext): Promise<JsonObject> {
   await eventOfClub(input, client, context, false);
-  if (await feedModerationRow(input, client, context) !== null) return input;
-  throw refusal(context, "NOT_FOUND", "feed_post_not_in_event", "Dieser Beitrag gehört nicht zu diesem Event.");
-}
-/** The post's row in the event's whole moderation list (published posts included), or null. */
-async function feedModerationRow(input: JsonObject, client: ComvenioApiClient, context: RequestContext): Promise<JsonObject | null> {
-  const eventId = encodeURIComponent(string(input, "event_id"));
-  for (let page = 0; page < FEED_MODERATION_PAGES; page += 1) {
-    const rows = await client.request<JsonValue>({
-      method: "GET", service: "message", path: `/event-feed/${eventId}/moderation`, context,
-      query: { include_published: "true", limit: String(FEED_MODERATION_PAGE), offset: String(page * FEED_MODERATION_PAGE) },
-    });
-    const items = Array.isArray(rows) ? rows.map(asObject) : [];
-    const row = items.find((item) => sameId(item.id, input.post_id));
-    if (row) return row;
-    if (items.length < FEED_MODERATION_PAGE) break;
-  }
-  return null;
+  await requireFeedPost(input, client, context);
+  return input;
 }
 simple(feed, "list", "GET", by("/public/event-feed/", "event_id"), {
   service: "message",
@@ -2996,7 +2968,7 @@ simple(feed, "edit", "PATCH", by("/feeds/items/", "post_id"), {
   refusal_reason: (_detail, code) => code === "PERMISSION_DENIED" ? "feed_post_not_editable" : undefined,
   after: async (answer, input, client, context) => {
     try {
-      const row = await feedModerationRow(input, client, context);
+      const row = await findFeedPost(input, client, context);
       return { ...asObject(answer), moderation_status: row && typeof row.moderation_status === "string" ? row.moderation_status : null };
     } catch {
       return answer;
@@ -3008,8 +2980,81 @@ simple(feed, "moderation", "GET", by("/event-feed/", "event_id", "/moderation"),
   query: (i) => ({ include_published: i.include_published === false ? "false" : "true", limit: String(i.limit), offset: String(i.offset) }),
   response: (value) => feedList(value, feedModerationView),
 });
-simple(feed, "approve", "POST", by("/event-feed/posts/", "post_id", "/approve"), { service: "message", prepare: feedPostOfEvent, response: (value) => feedModerationView(value) });
+// guest-feed v2.1 § 1 Nr. 2: approve reads the post in the event's moderation list first and sends the
+// freigabe_stand the preview bound (never one read now: GF21-A1) and, when given, leinwand. Without a bound
+// stand (no preview ran) none is sent, and the service lets only an unchanged post through. A refusal of the
+// service (409 neu_pruefen, leinwand_nicht_erlaubt, meldung_offen) passes on as it is, with no second try.
+add(feed, "approve", {
+  method: "POST", service: "message", path: by("/event-feed/posts/", "post_id", "/approve"),
+  run: async (input, client, context, bound) => {
+    await requireFeedPost(input, client, context);
+    const stand = boundStand(bound);
+    const body: JsonObject = { ...(typeof input.leinwand === "boolean" ? { leinwand: input.leinwand } : {}), ...(stand ? { freigabe_stand: stand } : {}) };
+    const answer = await client.request<JsonValue>({
+      method: "POST", service: "message", path: `/event-feed/posts/${encodeURIComponent(string(input, "post_id"))}/approve`, context,
+      ...(Object.keys(body).length > 0 ? { body } : {}),
+    });
+    return feedModerationView(answer);
+  },
+});
 simple(feed, "reject", "POST", by("/event-feed/posts/", "post_id", "/reject"), { service: "message", prepare: feedPostOfEvent, response: (value) => feedModerationView(value) });
+// § 1 Nr. 3: leinwand false (a moment off the canvas) is written at once with the stand just read; true
+// comes after a confirmation and sends the stand of its preview (tool-sets.ts CONFIRMS_WHEN).
+add(feed, "leinwand", {
+  method: "POST", service: "message", path: by("/event-feed/posts/", "post_id", "/leinwand"),
+  run: async (input, client, context, bound) => {
+    const row = await requireFeedPost(input, client, context);
+    const on = input.leinwand === true;
+    const stand = on ? boundStand(bound) : (typeof row.freigabe_stand === "string" && row.freigabe_stand !== "" ? row.freigabe_stand : undefined);
+    const answer = await client.request<JsonValue>({
+      method: "POST", service: "message", path: `/event-feed/posts/${encodeURIComponent(string(input, "post_id"))}/leinwand`, context,
+      body: { leinwand: on, ...(stand ? { freigabe_stand: stand } : {}) },
+    });
+    return feedModerationView(answer);
+  },
+});
+// § 1 Nr. 4: the decision over one report and the further reports of the same post. The report must be in
+// the moderation list of this event, the further ones in the same post (feed_report_unknown, nothing written).
+add(feed, "report_decide", {
+  method: "POST", service: "message", path: by("/event-feed/reports/", "report_id", "/entscheidung"),
+  run: async (input, client, context) => {
+    await requireFeedReports(input, client, context);
+    const further = Array.isArray(input.weitere_report_ids) ? input.weitere_report_ids : [];
+    const answer = await client.request<JsonValue>({
+      method: "POST", service: "message", path: `/event-feed/reports/${encodeURIComponent(string(input, "report_id"))}/entscheidung`, context,
+      body: { entscheidung: string(input, "entscheidung"), begruendung: string(input, "begruendung"), ...(further.length > 0 ? { weitere_report_ids: further } : {}) },
+    });
+    return feedDecisionView(answer);
+  },
+});
+
+// The emergency brake "Mitmachen pausieren" (guest-feed v2.1 § 2). The key lives at the festival, a festival
+// day follows it; get names the festival of a day. set goes only over PUT /events/{id}/live-pause, never over the
+// feature_profile of an event (GF21-A6); a festival day is refused by the service (live_pause_requires_festival).
+const livePause = "cai.event.43.live_pause" as const;
+const LIVE_PAUSE_KEY = "live_mitmachen_pausiert";
+add(livePause, "get", {
+  method: "GET", service: "event", path: by("/events/", "event_id"),
+  prepare: (input, client, context) => eventOfClub(input, client, context, false),
+  run: async (input, client, context) => {
+    const eventId = string(input, "event_id");
+    const own = asObject(await client.request<JsonValue>({ method: "GET", service: "event", path: `/events/${encodeURIComponent(eventId)}`, context }));
+    const festId = typeof own.parent_event_id === "string" && own.parent_event_id !== "" ? own.parent_event_id : null;
+    let holder = own;
+    if (festId !== null) {
+      holder = asObject(await client.request<JsonValue>({ method: "GET", service: "event", path: `/events/${encodeURIComponent(festId)}`, context }));
+      if (!sameId(holder.club_id, input.club_id)) throw refusal(context, "VALIDATION_FAILED", "event_not_in_club", "Das Event gehört nicht zum gewählten Verein.");
+    }
+    const profile = asObject(holder.feature_profile ?? null);
+    return { event_id: eventId, pausiert: profile[LIVE_PAUSE_KEY] === true, ...(festId !== null ? { fest_id: festId } : {}) };
+  },
+});
+add(livePause, "set", {
+  method: "PUT", service: "event", path: by("/events/", "event_id", "/live-pause"),
+  body: (input) => ({ pausiert: input.pausiert === true }),
+  // The value the service stored; anything but a boolean fails the output check instead of being guessed.
+  response: (value, input) => ({ event_id: string(input, "event_id"), pausiert: asObject(value).pausiert ?? null }),
+});
 
 // Public anchor sources of the festival page (homepage-datenanker v1.3 § 1): the public routes the
 // page reads. The services read no token there, so the answer is what a guest sees.
@@ -3206,6 +3251,7 @@ export async function executeK8Operation(
   inputValue: JsonValue,
   context: RequestContext,
   client: ComvenioApiClient,
+  bound?: JsonObject,
 ): Promise<JsonValue> {
   const spec = specs.get(key(actionId, operation));
   if (!spec) throw new Error(`${actionId}:${operation}: Der typisierte Handler fehlt.`);
@@ -3215,7 +3261,7 @@ export async function executeK8Operation(
     ? (input: JsonObject, apiClient: ComvenioApiClient, ctx: RequestContext) => eventOfClub(input, apiClient, ctx, spec.service === "event")
     : undefined);
   const input = prepare ? await prepare(record(inputValue), client, context) : record(inputValue);
-  if (spec.run) return spec.run(input, client, context);
+  if (spec.run) return spec.run(input, client, context, bound);
   if (spec.csv) return downloadCsv(spec, input, context, client);
   let result: JsonValue;
   let etag: string | null = null;

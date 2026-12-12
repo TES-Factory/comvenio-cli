@@ -943,13 +943,13 @@
       "id": "channel",
       "service": "message-service",
       "verdict": "partial-gap",
-      "summary": "Kanäle des Vereins lesen und anlegen sowie Nachrichten lesen und senden gehen über cai.club.36–39; Kanalverwaltung, Mitglieder, Forum-Verwaltung und die Gäste-Post-Moderation haben noch keinen CLI-Zugang.",
+      "summary": "Kanäle des Vereins lesen und anlegen sowie Nachrichten lesen und senden gehen über cai.club.36–39; Kanalverwaltung, Mitglieder, Forum-Verwaltung und die Gäste-Post-Moderation der Turnier-Feeds haben noch keinen CLI-Zugang. Die Gäste-Post-Moderation der Event-Feeds (Momente: Liste, freigeben, Leinwand, Meldung entscheiden, ablehnen) und die Notbremse „Mitmachen pausieren“ gehen über cai.event.36 und cai.event.43 (nur DEV).",
       "missing_workflows": [
         "Channels bearbeiten, archivieren, löschen (Event/Objekt/Sitzung/Custom)",
         "Channel-Mitglieder verwalten (hinzufügen, entfernen, Rolle ändern, bannen, stummschalten)",
         "Forum-Boards anlegen und deren Permissions setzen",
         "Thread-Moderation (sperren, anpinnen, als gelöst markieren)",
-        "Gäste-Post-Moderation für Event- und Turnier-Feeds (Liste, freigeben, ablehnen)",
+        "Gäste-Post-Moderation für Turnier-Feeds (Liste, freigeben, ablehnen)",
         "Vereins-Posts und Umfragen im Feed veröffentlichen"
       ],
       "proposed_actions": [
@@ -958,11 +958,11 @@
         "forum board list|show|create|update|delete",
         "forum board-permission list|add|remove",
         "forum thread list|show|create|lock|pin|solve",
-        "feed moderation-list --context event|tournament <id>",
+        "feed moderation-list --context tournament <id>",
         "feed approve <post-id> | reject <post-id>",
         "feed post --context-type <t> --context-id <id> --body <html>"
       ],
-      "rationale": "Die Gäste-Post-Moderation ist ein DSGVO-relevanter, wiederkehrender Admin-Workflow und existiert bisher nur im Web-UI. Chat selbst (Nachrichten senden, Reactions, Typing, Read-Receipts) ist bewusst KEIN CLI-Ziel — das ist Endnutzer-Echtzeitkommunikation."
+      "rationale": "Die Gäste-Post-Moderation ist ein DSGVO-relevanter, wiederkehrender Admin-Workflow; für Event-Feeds besteht sie seit guest-feed v2.1 auch im CLI (nur DEV), für Turnier-Feeds bisher nur im Web-UI. Chat selbst (Nachrichten senden, Reactions, Typing, Read-Receipts) ist bewusst KEIN CLI-Ziel — das ist Endnutzer-Echtzeitkommunikation."
     },
     {
       "id": "marketing-platform",

@@ -131,6 +131,9 @@ describe("cai.event.36: guest feed (moments)", () => {
       ["moderation", "GET", "/event-feed/{event_id}/moderation", "read"],
       ["approve", "POST", "/event-feed/posts/{post_id}/approve", "critical_write"],
       ["reject", "POST", "/event-feed/posts/{post_id}/reject", "reversible_write"],
+      // guest-feed v2.1 § 1: leinwand and report_decide (tests in guest-feed-v21.contract.test.ts)
+      ["leinwand", "POST", "/event-feed/posts/{post_id}/leinwand", "critical_write"],
+      ["report_decide", "POST", "/event-feed/reports/{report_id}/entscheidung", "critical_write"],
     ];
     expect(Object.keys(ops).sort()).toEqual(expected.map(([name]) => name).sort());
     for (const [name, method, path, risk] of expected) {
@@ -143,7 +146,7 @@ describe("cai.event.36: guest feed (moments)", () => {
     // Editing is the planner's: manage_events in the event's club, the post checked against the event.
     expect(ops.edit!.permission_policy.all_of).toEqual(["manage_events"]);
     expect(ops.edit!.backend_routes[1]).toMatchObject({ method: "GET", service: "message", normalized_path_template: "/event-feed/{event_id}/moderation", purpose: "preflight" });
-    for (const name of ["post", "edit", "approve", "reject"]) expect(ops[name]!.external_effect).toBe("comvenio_public");
+    for (const name of ["post", "edit", "approve", "reject", "leinwand", "report_decide"]) expect(ops[name]!.external_effect).toBe("comvenio_public");
     expect(availableIn(FEED, "development")).toBe(true);
     expect(availableIn(FEED, "production")).toBe(false);
   });
@@ -208,7 +211,7 @@ describe("cai.event.36: guest feed (moments)", () => {
     test(`${decision} of a post of another event changes nothing`, async () => {
       const input = K8_ACTION_SCHEMAS[FEED].input.parse({ club_id: club, operation: decision, event_id: event, post_id: post }) as Args[2];
       const { client, requests } = fakeClient({ [`GET ${MODERATION}`]: [] });
-      await expect(executeK8Operation(FEED, decision, input, context, client)).rejects.toMatchObject({ code: "NOT_FOUND", detail: "feed_post_not_in_event" });
+      await expect(executeK8Operation(FEED, decision, input, context, client)).rejects.toMatchObject({ code: "NOT_FOUND", detail: "feed_post_unknown" });
       expect(requests.some((r) => r.method === "POST")).toBe(false);
     });
   }
@@ -274,7 +277,7 @@ describe("cai.event.36: guest feed (moments)", () => {
   test("edit of a post of another event changes nothing", async () => {
     const input = K8_ACTION_SCHEMAS[FEED].input.parse({ club_id: club, operation: "edit", event_id: event, post_id: post, changes: { body: "Hallo" } }) as Args[2];
     const { client, requests } = fakeClient({ [`GET ${MODERATION}`]: [] });
-    await expect(executeK8Operation(FEED, "edit", input, context, client)).rejects.toMatchObject({ code: "NOT_FOUND", detail: "feed_post_not_in_event" });
+    await expect(executeK8Operation(FEED, "edit", input, context, client)).rejects.toMatchObject({ code: "NOT_FOUND", detail: "feed_post_unknown" });
     expect(requests.some((r) => r.method === "PATCH")).toBe(false);
   });
 
@@ -313,7 +316,7 @@ describe("cai.event.36: guest feed (moments)", () => {
   });
 
   test("the refusal has its fixed sentence", () => {
-    expect(publicReasonSentence("NOT_FOUND", "feed_post_not_in_event", "de")).toContain("Beitrag gehört nicht zu diesem Event");
+    expect(publicReasonSentence("NOT_FOUND", "feed_post_unknown", "de")).toContain("Beitrag gehört nicht zu diesem Event");
   });
 
   test("preview of post and approve names the public effect", async () => {
@@ -322,7 +325,9 @@ describe("cai.event.36: guest feed (moments)", () => {
     const posted = await buildEventPreview(definition, definition.operations.post!, { club_id: club, operation: "post", event_id: event, post: { body: "Hallo", as_club: true } }, context, client);
     expect(posted.subject).toBe("Gründungsfest");
     expect(posted.safe_summary).toContain("öffentlichen Eventseite");
-    const approved = await buildEventPreview(definition, definition.operations.approve!, { club_id: club, operation: "approve", event_id: event, post_id: post }, context, client);
+    // approve reads the moderation list: the preview shows the post and binds its stand (guest-feed v2.1).
+    const { client: reading } = fakeClient({ [`GET ${MODERATION}`]: [moderationItem], [`GET /events/areas/by-event/${event}`]: [] });
+    const approved = await buildEventPreview(definition, definition.operations.approve!, { club_id: club, operation: "approve", event_id: event, post_id: post }, context, reading);
     expect(approved.safe_summary).toContain("freigegeben");
     const { client: foreign } = fakeClient({}, otherClub);
     await expect(buildEventPreview(definition, definition.operations.post!, { club_id: club, operation: "post", event_id: event, post: { body: "Hallo" } }, context, foreign)).rejects.toMatchObject({ detail: "event_not_in_club" });
