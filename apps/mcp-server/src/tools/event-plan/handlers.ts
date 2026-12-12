@@ -14,7 +14,7 @@ import { FESTIVAL_REQUEST_CONTENT, GUEST_CLUB_READ_KEYS, HELD_REASONS, MEAL_OPTI
 import { EVENT_CLUB_PREFLIGHT, K8_ACTION_DEFINITIONS } from "./definitions.ts";
 import { neededWriterStage, writerStage } from "./scaffold-count.ts";
 import { AREA_MERGE, areaMergeCompareView, areaMergePath, areaMergeReportView, areaMergeRequest, areaMergeRollbackView, areaMergeStatusView } from "./area-merge.ts";
-import { boundStand, feedCount, feedDecisionView, feedModerationView, findFeedPost, requireFeedPost, requireFeedReports, textOrNull } from "./feed-moderation.ts";
+import { boundStand, feedCount, feedDecisionView, feedModerationView, findFeedPost, requireFeedPost, requireFeedReports, requireImageReleasable, textOrNull } from "./feed-moderation.ts";
 import { LABEL_RULE_SENTENCE, namesRoleType, readRoleTypes, roleTypeReview, roleTypesMissing, roleTypesPath, roleTypesUnavailable } from "./festival-role-types.ts";
 import type { K8ActionId } from "./types.ts";
 
@@ -2988,17 +2988,19 @@ simple(feed, "moderation", "GET", by("/event-feed/", "event_id", "/moderation"),
 add(feed, "approve", {
   method: "POST", service: "message", path: by("/event-feed/posts/", "post_id", "/approve"),
   run: async (input, client, context, bound) => {
-    await requireFeedPost(input, client, context);
+    // guest-feed v2.2 § 1 Nr. 5: the confirmation reads the row again and stops when its image is no longer released.
+    requireImageReleasable(await requireFeedPost(input, client, context), "approve", context);
     const stand = boundStand(bound);
     const body: JsonObject = { ...(typeof input.leinwand === "boolean" ? { leinwand: input.leinwand } : {}), ...(stand ? { freigabe_stand: stand } : {}) };
     const answer = await client.request<JsonValue>({
       method: "POST", service: "message", path: `/event-feed/posts/${encodeURIComponent(string(input, "post_id"))}/approve`, context,
       ...(Object.keys(body).length > 0 ? { body } : {}),
     });
-    return feedModerationView(answer);
+    return feedModerationView(answer, true);
   },
 });
-simple(feed, "reject", "POST", by("/event-feed/posts/", "post_id", "/reject"), { service: "message", prepare: feedPostOfEvent, response: (value) => feedModerationView(value) });
+// guest-feed v2.2 § 1 Nr. 3: write answers never carry an image address (nor does a repeat of the call).
+simple(feed, "reject", "POST", by("/event-feed/posts/", "post_id", "/reject"), { service: "message", prepare: feedPostOfEvent, response: (value) => feedModerationView(value, true) });
 // § 1 Nr. 3: leinwand false (a moment off the canvas) is written at once with the stand just read; true
 // comes after a confirmation and sends the stand of its preview (tool-sets.ts CONFIRMS_WHEN).
 add(feed, "leinwand", {
@@ -3006,12 +3008,13 @@ add(feed, "leinwand", {
   run: async (input, client, context, bound) => {
     const row = await requireFeedPost(input, client, context);
     const on = input.leinwand === true;
+    if (on) requireImageReleasable(row, "leinwand", context);
     const stand = on ? boundStand(bound) : (typeof row.freigabe_stand === "string" && row.freigabe_stand !== "" ? row.freigabe_stand : undefined);
     const answer = await client.request<JsonValue>({
       method: "POST", service: "message", path: `/event-feed/posts/${encodeURIComponent(string(input, "post_id"))}/leinwand`, context,
       body: { leinwand: on, ...(stand ? { freigabe_stand: stand } : {}) },
     });
-    return feedModerationView(answer);
+    return feedModerationView(answer, true);
   },
 });
 // § 1 Nr. 4: the decision over one report and the further reports of the same post. The report must be in
@@ -3019,7 +3022,9 @@ add(feed, "leinwand", {
 add(feed, "report_decide", {
   method: "POST", service: "message", path: by("/event-feed/reports/", "report_id", "/entscheidung"),
   run: async (input, client, context) => {
-    await requireFeedReports(input, client, context);
+    const { post } = await requireFeedReports(input, client, context);
+    // guest-feed v2.2 § 1 Nr. 5: a decision "bleibt" on a post with an image only in the planner.
+    if (input.entscheidung === "bleibt") requireImageReleasable(post, "report_decide", context);
     const further = Array.isArray(input.weitere_report_ids) ? input.weitere_report_ids : [];
     const answer = await client.request<JsonValue>({
       method: "POST", service: "message", path: `/event-feed/reports/${encodeURIComponent(string(input, "report_id"))}/entscheidung`, context,
