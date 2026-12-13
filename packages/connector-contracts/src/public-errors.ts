@@ -374,6 +374,16 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
     fallback: { de: "Es wurde nichts geändert. Der Text ist länger als erlaubt.", en: "Nothing was changed. The text is longer than allowed." },
   },
   "copy_value_invalid: kein_text": { code: "VALIDATION_FAILED", de: "Es wurde nichts geändert. Der Wert muss Text sein.", en: "Nothing was changed. The value must be text." },
+  // event-wochenvorschau v1 § 10 (cai.club.11/12): the fixed texts of the event-service and the
+  // ai-service, read back to their code by the handler; cai.club.12 in mode `alt` needs plan_id.
+  weekly_preview_rights: { code: "PERMISSION_DENIED", de: "Dafür brauchst du Veranstaltungsrechte in dieser Abteilung.", en: "You need event rights in this department for that." },
+  weekly_preview_not_found: { code: "NOT_FOUND", de: "Wochenvorschau nicht gefunden", en: "Weekly preview not found" },
+  weekly_preview_switch_in_progress: { code: "CONFLICT", de: "Die Wochenvorschau wird gerade umgestellt. Bitte versuche es in ein paar Minuten erneut.", en: "The weekly preview is being switched over right now. Please try again in a few minutes." },
+  weekly_preview_moved: { code: "CONFLICT", de: "Die Wochenvorschau ist umgezogen. Bitte lade die Seite neu oder aktualisiere die Kommandozeile.", en: "The weekly preview has moved. Please reload the page or update the command line." },
+  idempotency_conflict: { code: "CONFLICT", de: "Diese Anfrage wurde schon mit anderen Angaben gestellt.", en: "This request was already made with other details." },
+  weekly_preview_source_unavailable: { code: "CONFLICT", de: "Die Termine konnten gerade nicht geladen werden. Bitte versuche es gleich noch einmal.", en: "The events could not be loaded right now. Please try again shortly." },
+  weekly_preview_invalid: { code: "VALIDATION_FAILED", de: "Die Angaben für die Wochenvorschau passen nicht.", en: "The details for the weekly preview do not fit." },
+  weekly_preview_plan_id_required: { code: "VALIDATION_FAILED", de: "Für diesen Verein braucht die Liste noch plan_id (aus der Antwort von cai.club.11.weekly_preview_create).", en: "For this club the list still needs plan_id (from the answer of cai.club.11.weekly_preview_create)." },
   festival_switch_on_needs_versions: { code: "VALIDATION_FAILED", de: "Es wurde nichts geschrieben. Eine Freigabe geht nur mit den gezeigten Fassungen: bitte aus mine version, privacy_notice.text_version (als privacy_notice_version) und bei der Freigabe consent_text_version mitsenden.", en: "Nothing was written. Switching on needs the versions shown: send from mine version, privacy_notice.text_version (as privacy_notice_version) and, for the consent, consent_text_version." },
 });
 

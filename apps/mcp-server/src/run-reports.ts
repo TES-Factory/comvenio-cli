@@ -76,6 +76,11 @@ export const SYNC_ERROR_CODES: ReadonlySet<string> = new Set([
 export const PLAN_RUN_STATUSES: ReadonlySet<string> = new Set([
   "pending", "queued", "running", "waiting", "awaiting_approval", "completed", "failed",
 ]);
+/** event-service weekly_previews.zustand (event-wochenvorschau v1 § 2). */
+export const WEEKLY_PREVIEW_STATES: ReadonlySet<string> = new Set([
+  "entwurf", "freigegeben", "veroeffentlicht", "abgelehnt", "ersetzt", "gesperrt",
+]);
+const WEEKLY_PREVIEW_ANSWER_STATUSES: ReadonlySet<string> = new Set([...PLAN_RUN_STATUSES, ...WEEKLY_PREVIEW_STATES]);
 /** services/club_agent/weekly_preview.py: why an event stays out of the preview. */
 export const WEEKLY_PREVIEW_HIDDEN_REASONS: ReadonlySet<string> = new Set(["cancelled", "not_public"]);
 /** services/club_agent/run_refs.py record_run_ref kinds. */
@@ -202,7 +207,8 @@ export function publicCalendarSubscription<T>(subscription: T): T {
 
 export function publicWeeklyPreviewRun<T>(run: T): T {
   const report = { ...(run as Report) };
-  const status = known(report.status, PLAN_RUN_STATUSES, UNKNOWN);
+  // A run status of the ai-service (mode alt) or a state of the event-service (mode neu).
+  const status = known(report.status, WEEKLY_PREVIEW_ANSWER_STATUSES, UNKNOWN);
   assign(report, "status", status);
   assign(report, "error", report.error != null || status === "failed" ? RUN_FAILED : report.error);
   return report as T;
@@ -219,6 +225,7 @@ export function publicWeeklyPreviewEntry<T>(entry: T): T {
 export function publicWeeklyPreviewSnapshot<T>(snapshot: T): T {
   const report = { ...(snapshot as Report) };
   assignShaped(report, ["range_start", "range_end", "publish_at", "published_at", "created_at"], INSTANT);
+  assign(report, "zustand", known(report.zustand, WEEKLY_PREVIEW_STATES, UNKNOWN));
   return report as T;
 }
 
