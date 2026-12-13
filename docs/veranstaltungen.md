@@ -171,6 +171,25 @@ Statt des Design-Studios kann die öffentliche Eventseite ein eigenes Gerüst ze
              "offen":{"kind":"data","config":{"source":"festtag_bereiche"}}}}
    ```
 
+**Tagesauswahl und Tagesmarken (event-seite-geruest v5.8, nur DEV, nur in der Vorlage `bereich`).** Für ein Fest, dessen Bereiche zusammengeführt sind (siehe „Bereiche eines Fests zusammenführen“), zeigt die Seite eines Bereichs je Festtag eine eigene Adresse; die Vorlage `bereich` gilt für alle. Diese Formen wirken, sobald Comvenio sie freigegeben hat; vorher lehnt Comvenio sie ab.
+- **Baustein `event.tagwahl`:** Der Slot `{"kind":"event.tagwahl"}` (Form wie `event.hier`, nur `title` mit höchstens 80 Zeichen; einen Slot-Typ `block` gibt es nicht) zeigt die Tagesauswahl der Plattform: „Alle“ (erster bis letzter Tag), dann jeden veröffentlichten Festtag; ein Tag, an dem der Bereich nicht da ist, steht durchgestrichen mit „nicht da“ und ohne Link. Die Links bildet Comvenio („Alle“ → Seite des Bereichs, ein Tag → Seite des Bereichs an diesem Tag), die gewählte Zeile trägt `aria-current="page"`. Er ist kein Datenanker und nimmt keinen Filter, zählt als ein Slot und steht höchstens einmal in der Vorlage `bereich`. Dein CSS darf ihn gestalten; verdeckt es einen Link oder die gewählte Zeile, ist er zu klein oder zu kontrastarm, zeigt die Seite die Grundgestaltung der Plattform. Fehlt er, gibt es keine Tagesauswahl.
+- **Tagesmarken:** Comvenio füllt sie, du platzierst sie, überall in der Vorlage `bereich` (auch außerhalb von Wiederholungen und im Text eines Slots), Inhalt nur als Text:
+  - `<span data-cv-tag="wort"></span>`: „am Freitag“; ohne gewählten Tag leer.
+  - `<span data-cv-tag="titel"></span>` (auch `<p>`): „Freitag, 18. Juni“; ohne Tag leer.
+  - `<a data-cv-tag-link></a>`: Link auf die Seite des gewählten Festtags, Text „Freitag“; ohne Tag ausgeblendet.
+  - `<a data-cv-alle-tage></a>`: Link auf die Seite „Alle“, Text „Alle Tage ansehen“; ohne Tag ausgeblendet.
+- **Beispiel** (Vorlage `bereich` mit Tagesauswahl über dem Kopf, Pfad „Freitag / Festzelt“, „Geöffnet am Freitag“ und „Programm am Freitag“):
+   ```json
+   {"operation":"preview","event_id":"<fest-id>","phase":"LIVE",
+    "html":"<main><h1 data-slot=\"titel\"></h1></main><section data-cv-vorlage=\"bereich\" aria-label=\"Bereich\"><div data-slot=\"b-tage\"></div><header data-slot=\"b-kopf\"><a data-cv-tag-link></a> / <h2 data-field=\"name\"></h2><p data-cv-tag=\"titel\"></p></header><div data-slot=\"b-zeiten-t\"></div><h3>Programm <span data-cv-tag=\"wort\"></span></h3><ul data-slot=\"b-prog\"><li data-repeat><span data-field=\"title\"></span></li></ul></section>",
+    "slots":{"titel":{"kind":"heading","config":{"text":"Gründungsfest"}},
+             "b-tage":{"kind":"event.tagwahl"},
+             "b-kopf":{"kind":"data","config":{"source":"area"}},
+             "b-zeiten-t":{"kind":"text","config":{"content":"Geöffnet <span data-cv-tag=\"wort\"></span> <a data-cv-alle-tage></a>"}},
+             "b-prog":{"kind":"data","config":{"source":"area_programm"}}}}
+   ```
+- **Fehler:** `event.tagwahl` außerhalb der Vorlage `bereich`: `scaffold_invalid: vokabular_kontext`; eine Tagesmarke außerhalb der Vorlage `bereich` oder `data-cv-tag` mit einem anderen Wert als `wort` oder `titel`: `scaffold_invalid: vokabular_attribut`; zwei `event.tagwahl` in einer Vorlage: `scaffold_invalid: vokabular_anzahl`. Die CLI prüft nur die Form des Slots und reicht diese Antworten von Comvenio unverändert weiter. Es wurde nichts geschrieben.
+
 **Live-Status: offen, zu, läuft gerade, heute (event-live-status v1).** Nur auf DEV. Die Felder wirken, sobald Comvenio sie freigegeben hat; vorher lehnt Comvenio sie beim Speichern ab (`scaffold_invalid: data_field_unknown`), und eine ältere Web-App lässt sie leer. Comvenio rechnet den Status **nach Plan** mit der eigenen Uhr, nicht mit der Uhr des Geräts: aus den Öffnungszeiten der Bereiche (`hours_set`) und aus Beginn und Ende der Programmpunkte. Die Seite fragt ihn regelmäßig neu ab, ohne Neuladen. Einen Status gibt es vom Beginn der Festtage (Phase `LIVE`) bis 5:00 Uhr nach dem letzten Festtag; eine Nacht bis 4:59 Uhr zählt zum Vortag. Davor und danach sind alle neuen Felder leer, die Seite zeigt nur die Zeiten.
 - `areas`, `area`, `festtag_bereiche`: `status_text` (fester Text der Plattform: „Jetzt offen bis 1 Uhr“, „Gerade zu, öffnet um 20 Uhr“, „Heute zu, öffnet Samstag um 18 Uhr“ oder „Für dieses Fest geschlossen“; volle Stunden ohne Minuten, sonst etwa „20:30 Uhr“), `offen_bis` (Zeit, nur solange offen), `oeffnet_um` (Zeit, nur wenn gerade oder heute zu), `jetzt_titel` (Titel des Programmpunkts, der in diesem Bereich gerade läuft).
 - `program`, `area_programm`: `ende` (Zeit, aus `end_time`), `laeuft` („läuft gerade“ oder leer).

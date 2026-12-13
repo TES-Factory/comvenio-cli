@@ -10,15 +10,17 @@ import { createHash } from "node:crypto";
 import { describe, expect, test } from "bun:test";
 
 import type { ComvenioApiClient, ComvenioApiRequest } from "@comvenio/comvenio-client";
-import { ASYNC_JOB_RESULT_SCHEMA, publicReasonSentence, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
+import { ASYNC_JOB_RESULT_SCHEMA, createConnectorError, publicReasonSentence, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
 
 import { FILE_UPLOAD_ACTIONS, feedImageResult, formatFileUploadResult } from "../../../src/commands/action-file-upload.ts";
 import { availableIn } from "../src/domain-runtime.ts";
+import { publicToolError } from "../src/public-tool-error.ts";
 import type { JobExecutionContext } from "../src/jobs/executors.ts";
 import { FEED_IMAGE_UPLOAD_EXECUTOR } from "../src/jobs/feed-image-upload-executor.ts";
 import { K8_ACTION_DEFINITIONS } from "../src/tools/event-plan/definitions.ts";
 import { executeK8Operation } from "../src/tools/event-plan/handlers.ts";
 import { buildEventPreview } from "../src/tools/event-plan/preview.ts";
+import { countSlots } from "../src/tools/event-plan/scaffold-count.ts";
 import { K8_ACTION_SCHEMAS } from "../src/tools/event-plan/schemas.ts";
 import { executeK13Operation } from "../src/tools/sponsor-marketing/handlers.ts";
 import { K13_ACTION_SCHEMAS } from "../src/tools/sponsor-marketing/schemas.ts";
@@ -405,4 +407,118 @@ describe("cai.event.35: data anchors of homepage-datenanker v1.3 in the skeleton
   test("a source outside the register is refused before the call", () => {
     expect(parse(SCAFFOLD, slotsWith({ source: "gaeste" })).success).toBe(false);
   });
+});
+
+// Contract event-seite-geruest v5.8 § 3 and § 7 (accepted 2026-12-13, DEV only): the day choice
+// block event.tagwahl and the day marks data-cv-tag="wort|titel", data-cv-tag-link and
+// data-cv-alle-tage, valid only in the template bereich. Reading (verbindlich): the slot is
+// {"kind":"event.tagwahl"} like event.hier (v5), there is no slot kind "block". The CLI checks the
+// form; the place (template bereich), the mark values and the count are the club-service's
+// (§ 3.4), and its fixed words reach the caller unchanged.
+describe("cai.event.35: day choice event.tagwahl and day marks (event-seite-geruest v5.8 § 3, § 7)", () => {
+  const SCAFFOLD = "cai.event.35.page_scaffold" as const;
+  const ROW = "abababab-abab-4bab-8bab-abababababab";
+  const BEREICH = [
+    '<main><h1 data-slot="titel"></h1></main>',
+    '<section data-cv-vorlage="bereich" aria-label="Bereich">',
+    '<div data-slot="b-tage"></div>',
+    '<header data-slot="b-kopf"><a data-cv-tag-link></a> / <span data-field="name"></span><p data-cv-tag="titel"></p></header>',
+    '<div data-slot="b-zeiten-t"></div>',
+    "</section>",
+  ].join("");
+  const BEREICH_SLOTS = {
+    titel: { kind: "heading", config: { text: "Gründungsfest" } },
+    "b-tage": { kind: "event.tagwahl" },
+    "b-kopf": { kind: "data", config: { source: "area" } },
+    "b-zeiten-t": { kind: "text", config: { content: 'Geöffnet <span data-cv-tag="wort"></span> <a data-cv-alle-tage></a>' } },
+  };
+  const setBase = { operation: "set", event_id: event, mode: "scaffold", html: BEREICH, slots: BEREICH_SLOTS, expected_etag: `${ROW}:4` };
+  const previewBase = { operation: "preview", event_id: event, html: BEREICH, slots: BEREICH_SLOTS };
+
+  test("the block passes the input check in the template bereich (set and preview, map and list form)", () => {
+    expect(parse(SCAFFOLD, setBase).success).toBe(true);
+    expect(parse(SCAFFOLD, previewBase).success).toBe(true);
+    const list = Object.entries(BEREICH_SLOTS).map(([name, slot]) => ({ name, ...slot }));
+    expect(parse(SCAFFOLD, { ...setBase, slots: list }).success).toBe(true);
+    expect(parse(SCAFFOLD, { ...previewBase, slots: list, phase: "LIVE" }).success).toBe(true);
+  });
+  test("its config is the one of event.hier: only title, at most 80 characters", () => {
+    const withConfig = (config: unknown) => parse(SCAFFOLD, { ...setBase, slots: { ...BEREICH_SLOTS, "b-tage": { kind: "event.tagwahl", config } } }).success;
+    expect(withConfig(null)).toBe(true);
+    expect(withConfig({})).toBe(true);
+    expect(withConfig({ title: "Tage" })).toBe(true);
+    expect(withConfig({ title: "x".repeat(81) })).toBe(false);
+    expect(withConfig({ area_id: area })).toBe(false);
+    expect(withConfig({ block: "event.tagwahl" })).toBe(false);
+  });
+  test("there is no slot kind block, and look-alikes stay unknown", () => {
+    for (const slot of [{ kind: "block", config: { block: "event.tagwahl" } }, { kind: "event.tagwahl_x" }, { kind: "event.tageswahl" }, { kind: "tagwahl" }]) {
+      expect(parse(SCAFFOLD, { ...setBase, slots: { ...BEREICH_SLOTS, "b-tage": slot } }).success, JSON.stringify(slot)).toBe(false);
+    }
+  });
+  test("the block has no place in the header", () => {
+    const header = { html: '<nav data-slot="nav"><a data-nav-link="verein"></a></nav><div data-slot="t"></div>', slots: { nav: { kind: "nav" }, t: { kind: "event.tagwahl" } } };
+    expect(parse(SCAFFOLD, { ...setBase, header }).success).toBe(false);
+  });
+  test("the block counts as a slot of the template bereich (count rule v4 § 7 unchanged)", () => {
+    const counted = countSlots(BEREICH, BEREICH_SLOTS);
+    expect(counted.main).toEqual(["titel"]);
+    expect(counted.parts.find((part) => part.kind === "vorlage" && part.name === "bereich")?.keys).toEqual(["b-tage", "b-kopf", "b-zeiten-t"]);
+    expect(counted.total).toBe(4);
+  });
+  test("set and preview send the block and the marks as written", async () => {
+    const stored = { id: ROW, event_id: event, mode: "scaffold", html: BEREICH, css: "", slots: { ...BEREICH_SLOTS, "b-tage": { kind: "event.tagwahl", config: {} } }, rules_version: 2, version: 5, warnings: [] };
+    const set = await run(SCAFFOLD, setBase, { [`PUT /events/${event}/page-scaffold`]: stored });
+    expect(set.requests.at(-1).body.slots["b-tage"]).toEqual({ kind: "event.tagwahl" });
+    expect(set.requests.at(-1).body.html).toBe(BEREICH);
+    const preview = await run(SCAFFOLD, previewBase, { [`POST /events/${event}/page-scaffold/preview`]: { preview_id: file, expires_at: null, url: null } });
+    expect(preview.requests.at(-1).body.slots["b-tage"]).toEqual({ kind: "event.tagwahl" });
+  });
+
+  // The club-service refuses (§ 3.4); the answer is mocked like in the other contract tests.
+  const OUTSIDE = '<main><h1 data-slot="titel"></h1><p data-cv-tag="wort"></p><a data-cv-alle-tage></a></main>';
+  const REFUSALS: Array<[string, Record<string, unknown>, string]> = [
+    ["the block outside the template bereich", { html: '<main><h1 data-slot="titel"></h1><div data-slot="b-tage"></div></main>', slots: { titel: BEREICH_SLOTS.titel, "b-tage": { kind: "event.tagwahl" } } }, "vokabular_kontext"],
+    ["a day mark outside the template bereich", { html: OUTSIDE, slots: { titel: BEREICH_SLOTS.titel } }, "vokabular_attribut"],
+    ["data-cv-tag with another value", { html: BEREICH.replace('data-cv-tag="titel"', 'data-cv-tag="datum"') }, "vokabular_attribut"],
+    ["two event.tagwahl in one template", { html: BEREICH.replace('<div data-slot="b-zeiten-t"></div>', '<div data-slot="b-zeiten-t"></div><div data-slot="b-tage-2"></div>'), slots: { ...BEREICH_SLOTS, "b-tage-2": { kind: "event.tagwahl" } } }, "vokabular_anzahl"],
+  ];
+  const refusingClient = (detail: string) => {
+    const requests: any[] = [];
+    const client = {
+      request: async (r: any) => {
+        requests.push(r);
+        if (r.method === "GET" && r.path === `/events/${event}`) return { id: event, club_id: club, title: "Gründungsfest" };
+        throw createConnectorError({ code: "VALIDATION_FAILED", message: "Das Gerüst ist ungültig.", detail, request_id: "r", retryable: false });
+      },
+    } as unknown as Args[4];
+    return { client, requests };
+  };
+  const rc = (): RequestContext => ({
+    request_id: "77777777-7777-4777-8777-777777777777", surface: "mcp", provider: "anthropic",
+    subject_id: "44444444-4444-4444-8444-444444444444", oauth_grant_id: "88888888-8888-4888-8888-888888888888",
+    club_id: club, department_id: null, scopes: ["event.read", "event.write"], capability_version: null, locale: "de-DE", timezone: "Europe/Berlin",
+  });
+  for (const [name, change, word] of REFUSALS) {
+    for (const base of [setBase, previewBase]) {
+      test(`${name}: the CLI sends it, the club-service's ${word} reaches the caller unchanged (${base.operation})`, async () => {
+        const raw = { ...base, ...change };
+        expect(parse(SCAFFOLD, raw).success).toBe(true);
+        const detail = `scaffold_invalid: ${word}`;
+        const { client, requests } = refusingClient(detail);
+        const input = K8_ACTION_SCHEMAS[SCAFFOLD].input.parse({ club_id: club, ...raw }) as Args[2];
+        let thrown: unknown;
+        try {
+          await executeK8Operation(SCAFFOLD, base.operation, input, context, client);
+        } catch (error) {
+          thrown = error;
+        }
+        expect(requests.some((r) => r.method !== "GET")).toBe(true);
+        expect((thrown as { code?: string }).code).toBe("VALIDATION_FAILED");
+        expect((thrown as { detail?: string }).detail).toBe(detail);
+        const shown = publicToolError(rc(), "https://mcp.comvenio.app", thrown as any, "write", SCAFFOLD).structuredContent as { detail?: string };
+        expect(shown.detail).toBe(detail);
+      });
+    }
+  }
 });
