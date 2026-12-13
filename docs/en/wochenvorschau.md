@@ -2,7 +2,7 @@
 id: wochenvorschau
 kategorie: thema
 domaenen: [weekly-preview]
-stichwoerter: [weekly preview, flyer, template, telegram, plan, switch, draft]
+stichwoerter: [weekly preview, weekend preview, weekend, flyer, template, telegram, plan, switch, draft]
 ---
 
 # Weekly preview
@@ -39,8 +39,8 @@ CLI.
 2. Without `"team_ids"`, all teams of the department are included; with
    `"team_ids":["<team-id-a>","<team-id-b>"]` only the ones named. `"event_ids"` selects individual
    events.
-3. `"range"` is `next_week` or `next_7_days`; with `"telegram": true` the draft also goes to the
-   linked Telegram chats after approval.
+3. `"range"` is `next_week`, `next_7_days` or `weekend`; with `"telegram": true` the draft also
+   goes to the linked Telegram chats after approval.
 4. The action is `critical_write`: the call first returns a preview with `preview_id` and
    `confirmation_token`; the draft itself is only created on confirmation and then waits for
    approval in the web or the app.
@@ -51,6 +51,28 @@ CLI.
 6. Optionally `"idempotency_key"` (1 to 120 characters) in the input: the same key with the same
    details returns the same weekly preview; the same key with other details is refused
    (`idempotency_conflict`).
+
+### Weekend preview (Friday to Sunday)
+
+1. `"range":"weekend"` creates a weekend preview for the coming weekend, Friday 00:00 to Sunday
+   24:00 (German time). While a weekend is running, that whole weekend counts, including events
+   already past. Card, approval and share page are the same as for the weekly preview; only the
+   title reads "Wochenendvorschau" (weekend preview) and the strip shows Fri, Sat, Sun.
+2. **Only for switched clubs.** If the club is not switched yet, the CLI refuses before any write:
+   `weekly_preview_weekend_unavailable` ("The weekend preview is not available for this club
+   yet."). No weekly preview is created in its place; for a week, call explicitly with
+   `next_week` or `next_7_days`.
+3. While the club is being switched, `weekly_preview_switch_in_progress` comes first, as for every
+   range.
+4. If the service does not know the weekend yet, the answer is `weekly_preview_invalid`; nothing is
+   retried with a week either.
+
+### Changing automations with a range
+
+`cai.club.21.automation_update` with `"args"` sends the ranges this CLI knows. If the stored
+automation uses a range this version does not know yet, the service changes nothing and answers
+`automation_client_outdated`: read the automation again with `cai.club.18.automation_show` and
+update the CLI. Changes without `"args"` (name, schedule, pause) always work.
 
 ### Viewing weekly previews
 
@@ -104,6 +126,10 @@ comvenio action call cai.club.12.weekly_preview_list --input '{"plan_id":"<plan-
   `comvenio help fehler CONFLICT`.
 - `CONFLICT` with `weekly_preview_moved` — "The weekly preview has moved. Please reload the page or
   update the command line." An older CLI version took the old path: update the CLI and call again.
+- `CONFLICT` with `weekly_preview_weekend_unavailable` — "The weekend preview is not available for
+  this club yet." The club is not switched yet; nothing was created.
+- `CONFLICT` with `automation_client_outdated` — for `cai.club.21.automation_update` with `"args"`:
+  the automation uses a range this CLI version does not know. Read it again, update the CLI.
 - `CONFLICT` with `idempotency_conflict` — "This request was already made with other details." Use
   a new `idempotency_key` for new details.
 - `CONFLICT` with `weekly_preview_source_unavailable` — "The events could not be loaded right now.

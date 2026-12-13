@@ -1579,6 +1579,8 @@
       "stichwoerter": {
         "de": [
           "wochenvorschau",
+          "wochenendvorschau",
+          "wochenende",
           "flyer",
           "vorlage",
           "template",
@@ -1589,6 +1591,8 @@
         ],
         "en": [
           "weekly preview",
+          "weekend preview",
+          "weekend",
           "flyer",
           "template",
           "telegram",
