@@ -743,6 +743,11 @@ export function k7SafeSummary(actionId: string, input: JsonValue): string | unde
   if (actionId === "cai.club.39.message_post") {
     return `Sendet eine Nachricht in den Kanal ${String(input.channel_id)}; wer den Kanal liest, sieht sie und wird je nach Einstellung benachrichtigt.`;
   }
+  // Contract pii-scrub v1 § 2: the run names its target types; the values themselves are never shown.
+  if (actionId === "cai.audit.02.pii_scrub_run" && Array.isArray(input.target_types)) {
+    const types = input.target_types.filter((item): item is string => typeof item === "string").join(", ");
+    return `Ersetzt in den Audit-Einträgen der Typen ${types} die Werte von phone, email, address, contact_phone, contact_email und external_email durch „[geleert]“, in allen Vereinen; gelöscht wird nichts. Der Dienst lehnt ab, solange die Bereinigung dort nicht eingeschaltet ist.`;
+  }
   if (actionId !== "cai.persona.04.found_club") return undefined;
   const person = [input.first_name, input.last_name ?? "Testperson"].filter((part) => typeof part === "string").join(" ");
   const club = typeof input.club_name === "string" ? input.club_name : "";

@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "tool_sync_version": "8400bd847545afdca389adcc6b6881e4e110709af81d4dc06ee5bf02a7ffafea",
+  "tool_sync_version": "96b2319ab4fac658031d845e2e8ae7c47c86c185d4061b56e179ba44daa3832d",
   "coverage": "every_published_tool",
   "cases": [
     {
@@ -22,6 +22,36 @@
       "tool_name": "comvenio_hilfe",
       "happy_path_prompt": "Führe „Comvenio: Hilfe und Fehlercodes“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
       "permission_denied_prompt": "Prüfe „Comvenio: Hilfe und Fehlercodes“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
+      "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
+      "required_clients": [
+        "mcp_inspector",
+        "claude_custom_connector"
+      ],
+      "required_surfaces": [
+        "web",
+        "desktop",
+        "mobile"
+      ]
+    },
+    {
+      "tool_name": "cv_audit_01_pii_scrub_count",
+      "happy_path_prompt": "Führe „Comvenio: audit – audit pii scrub count“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
+      "permission_denied_prompt": "Prüfe „Comvenio: audit – audit pii scrub count“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
+      "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
+      "required_clients": [
+        "mcp_inspector",
+        "claude_custom_connector"
+      ],
+      "required_surfaces": [
+        "web",
+        "desktop",
+        "mobile"
+      ]
+    },
+    {
+      "tool_name": "cv_audit_02_pii_scrub_run",
+      "happy_path_prompt": "Führe „Comvenio: audit – audit pii scrub run“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
+      "permission_denied_prompt": "Prüfe „Comvenio: audit – audit pii scrub run“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
       "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
       "required_clients": [
         "mcp_inspector",

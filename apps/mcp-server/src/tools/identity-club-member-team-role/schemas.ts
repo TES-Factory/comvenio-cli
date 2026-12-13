@@ -79,6 +79,41 @@ const chronicleBackfillOutput = z.object({
   failed: z.number().int().nonnegative(),
   users: z.number().int().nonnegative(),
 }).strip();
+// Contract pii-scrub v1 (log-service POST /logs/admin/pii-scrub): numbers only. The handler turns the
+// service's map by_target_type into rows (target_type plus counts of the six field names the service
+// blanks), so no open key leaves the connector; a value never fits where a number belongs.
+const PII_SCRUB_FIELDS = ["phone", "email", "address", "contact_phone", "contact_email", "external_email"] as const;
+const piiScrubCount = z.number().int().nonnegative();
+const piiScrubTargetType = z.string().regex(/^[A-Za-z0-9_.:-]{1,64}$/u);
+const piiScrubPaging = {
+  batch_size: z.number().int().min(1).max(5000).optional(),
+  after_id: uuid.optional(),
+  max_batches: z.number().int().min(1).optional(),
+};
+const piiScrubCountInput = z.object({
+  club_id: uuid,
+  target_types: z.array(piiScrubTargetType).min(1).max(50).optional(),
+  ...piiScrubPaging,
+}).strict();
+const piiScrubRunInput = z.object({
+  club_id: uuid,
+  target_types: z.array(piiScrubTargetType).min(1).max(50),
+  ...piiScrubPaging,
+}).strict();
+const piiScrubTypeRow = z.object({
+  target_type: piiScrubTargetType,
+  ...(Object.fromEntries(PII_SCRUB_FIELDS.map((name) => [name, piiScrubCount.optional()])) as Record<(typeof PII_SCRUB_FIELDS)[number], z.ZodOptional<typeof piiScrubCount>>),
+}).strip();
+const piiScrubOutput = z.object({
+  dry_run: z.boolean(),
+  batches: piiScrubCount,
+  scanned_entries: piiScrubCount,
+  affected_entries: piiScrubCount,
+  updated_entries: piiScrubCount,
+  unreadable_entries: piiScrubCount,
+  by_target_type: z.array(piiScrubTypeRow).max(1000),
+  next_after_id: uuid.nullable(),
+}).strip();
 // Club friendships (club-service ClubFriendshipRead; contract club-friendships-cli v1 § 1, codex
 // finding 1): clubs and status only. The ids of the persons who asked or answered never leave the
 // connector; the request text only for those who manage the requests (manage_communities).
@@ -1447,6 +1482,8 @@ export const K7_ACTION_SCHEMAS: Readonly<Record<K7ActionId, K7ActionSchemaContra
   "cai.feedback.01.create": contract(feedbackCreate, feedbackOutput),
   "cai.feedback.02.list": contract(clubContext, z.array(feedbackOutput)),
   "cai.chronicle.01.backfill": contract(clubContext, chronicleBackfillOutput),
+  "cai.audit.01.pii_scrub_count": contract(piiScrubCountInput, piiScrubOutput),
+  "cai.audit.02.pii_scrub_run": contract(piiScrubRunInput, piiScrubOutput),
   "cai.persona.01.create": contract(z.object({ club_id: uuid, first_name: z.string().trim().min(1).max(60), last_name: z.string().trim().min(1).max(60).optional(), client_secret_hash: personaSecretHash }).strict(), personaCreated),
   "cai.persona.02.list": contract(personaClubContext, z.array(personaItem).max(500)),
   "cai.persona.03.delete": contract(personaClubContext.extend({ user_id: uuid }).strict(), deleted),

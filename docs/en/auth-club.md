@@ -1,8 +1,8 @@
 ---
 id: auth-club
 kategorie: thema
-domaenen: [login, logout, whoami, action, club, feedback, chronicle, profile, persona, follow, notification]
-stichwoerter: [login, sign-in, club, scopes, permissions, machine-grant, automation, ci, feedback, wish, chronicle, profile, header-image, persona, test-account, follow, follow-request, notification]
+domaenen: [login, logout, whoami, action, club, feedback, chronicle, audit, profile, persona, follow, notification]
+stichwoerter: [login, sign-in, club, scopes, permissions, machine-grant, automation, ci, feedback, wish, chronicle, audit, contact-values, profile, header-image, persona, test-account, follow, follow-request, notification]
 ---
 
 # Sign-in and club context
@@ -424,6 +424,31 @@ The call returns a preview; it starts only with `comvenio action confirm`. The
 answer carries counts only (`members`, `created`, `updated`, `failed`, `users`). A second run
 corrects title and date of the entries the backfill created itself.
 
+### Blanking contact values in the audit log (platform admins only)
+
+Older entries of the audit log can hold phone numbers, e-mail addresses and
+postal addresses. Two actions count and blank them, across all clubs and
+therefore only for the `MasterAdmin` role; everyone else gets `FORBIDDEN`.
+
+- `cai.audit.01.pii_scrub_count` only counts (dry run, no confirmation).
+- `cai.audit.02.pii_scrub_run` replaces the values of the fields `phone`,
+  `email`, `address`, `contact_phone`, `contact_email` and `external_email`
+  with `[geleert]`. The entry types (`target_types`) are required; the call
+  returns a preview, it starts only with `comvenio action confirm`. Nothing is
+  deleted, and a second run changes nothing.
+
+Both take `target_types`, `batch_size` (1–5000), `after_id` and `max_batches`.
+The answer carries counts per type and field only, never a value;
+`next_after_id` is the `after_id` of the next call. If the cleanup is not
+switched on in the environment, the run is refused with `CONFLICT` and changes
+nothing; the dry run always works.
+
+```bash
+comvenio action call cai.audit.01.pii_scrub_count --input '{"club_id":"<club-id>"}' --json
+comvenio action call cai.audit.02.pii_scrub_run --input '{"club_id":"<club-id>","target_types":["<type>"]}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> --idempotency-key <key>
+```
+
 ### Test personas (development environment only)
 
 On the development environment a club admin creates test personas: an account,
@@ -692,6 +717,11 @@ comvenio action call cai.profile.01.show --json
 **chronicle**
 
 - `cai.chronicle.01.backfill` — chronicle backfill (change with confirmation) · Scopes: `admin.write`
+
+**audit**
+
+- `cai.audit.01.pii_scrub_count` — audit pii-scrub count (read) · Scopes: `admin.write`
+- `cai.audit.02.pii_scrub_run` — audit pii-scrub run (change with confirmation) · Scopes: `admin.write`
 
 **profile**
 

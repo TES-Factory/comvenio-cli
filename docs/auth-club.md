@@ -1,8 +1,8 @@
 ---
 id: auth-club
 kategorie: thema
-domaenen: [login, logout, whoami, action, club, feedback, chronicle, profile, persona, follow, notification]
-stichwoerter: [login, anmeldung, verein, club, scopes, rechte, maschinen-grant, automation, ci, feedback, wunsch, chronik, profil, titelbild, persona, testkonto, folgen, folgeanfrage, benachrichtigung]
+domaenen: [login, logout, whoami, action, club, feedback, chronicle, audit, profile, persona, follow, notification]
+stichwoerter: [login, anmeldung, verein, club, scopes, rechte, maschinen-grant, automation, ci, feedback, wunsch, chronik, audit, kontaktwerte, profil, titelbild, persona, testkonto, folgen, folgeanfrage, benachrichtigung]
 ---
 
 # Anmeldung und Vereinskontext
@@ -437,6 +437,31 @@ gestartet wird erst mit `comvenio action confirm`. Die Antwort nennt nur Zahlen
 (`members`, `created`, `updated`, `failed`, `users`). Ein zweiter Lauf
 korrigiert Titel und Datum der Einträge, die der Abgleich selbst angelegt hat.
 
+### Kontaktwerte im Audit-Protokoll leeren (nur Plattform-Admins)
+
+Ältere Einträge im Audit-Protokoll können Telefonnummern, E-Mail-Adressen und
+Anschriften enthalten. Zwei Actions zählen und leeren sie, über alle Vereine und
+deshalb nur für die Rolle `MasterAdmin`; alle anderen bekommen `FORBIDDEN`.
+
+- `cai.audit.01.pii_scrub_count` zählt nur (Trockenlauf, ohne Bestätigung).
+- `cai.audit.02.pii_scrub_run` ersetzt die Werte der Felder `phone`, `email`,
+  `address`, `contact_phone`, `contact_email` und `external_email` durch
+  `[geleert]`. Die Typen der Einträge (`target_types`) sind Pflicht; der Aufruf
+  liefert eine Vorschau, gestartet wird erst mit `comvenio action confirm`.
+  Gelöscht wird nichts, ein zweiter Lauf ändert nichts.
+
+Beide nehmen `target_types`, `batch_size` (1–5000), `after_id` und
+`max_batches`. Die Antwort nennt nur Zahlen je Typ und Feld, nie einen Wert;
+`next_after_id` ist der Wert für `after_id` des nächsten Aufrufs. Ist die
+Bereinigung auf der Umgebung nicht eingeschaltet, lehnt der Lauf mit `CONFLICT`
+ab und ändert nichts; der Trockenlauf geht immer.
+
+```bash
+comvenio action call cai.audit.01.pii_scrub_count --input '{"club_id":"<club-id>"}' --json
+comvenio action call cai.audit.02.pii_scrub_run --input '{"club_id":"<club-id>","target_types":["<typ>"]}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> --idempotency-key <schlüssel>
+```
+
 ### Test-Personas (nur Entwicklungsumgebung)
 
 Auf der Entwicklungsumgebung legt ein Vereinsadmin Test-Personas an: ein Konto,
@@ -719,6 +744,11 @@ comvenio action call cai.profile.01.show --json
 **chronicle**
 
 - `cai.chronicle.01.backfill` — chronicle backfill (ändern mit Bestätigung) · Scopes: `admin.write`
+
+**audit**
+
+- `cai.audit.01.pii_scrub_count` — audit pii-scrub count (lesen) · Scopes: `admin.write`
+- `cai.audit.02.pii_scrub_run` — audit pii-scrub run (ändern mit Bestätigung) · Scopes: `admin.write`
 
 **profile**
 
