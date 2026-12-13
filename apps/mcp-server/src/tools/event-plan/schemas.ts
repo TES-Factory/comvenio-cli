@@ -1552,6 +1552,10 @@ const scaffoldSlot = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("event.hier"), config: v5BlockConfig.nullable().optional() }).strict(),
   z.object({ kind: z.literal("event.tischplan"), config: tablePlanConfig.nullable().optional() }).strict(),
   z.object({ kind: z.literal("event.karten_alle"), config: v5BlockConfig.nullable().optional() }).strict(),
+  // event-seite-geruest v5.8 § 3.1: the day choice, a block like event.hier ({"kind":"event.tagwahl"};
+  // there is no slot kind "block"). Valid only in the template bereich, at most one per template: the
+  // club-service checks place and count (vokabular_kontext, vokabular_anzahl); it counts as a slot.
+  z.object({ kind: z.literal("event.tagwahl"), config: v5BlockConfig.nullable().optional() }).strict(),
   // event-seite-geruest v5.4 (writer stage 7): the platform video of v4 § 4.
   z.object({ kind: z.literal(VIDEO_KIND), config: videoConfig }).strict(),
   // event-seite-geruest v5.6 § 1 (writer stage 8): the mark "powered by Comvenio", without configuration;

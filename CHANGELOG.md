@@ -13,6 +13,11 @@ Die Einträge folgen
 
 ### Added
 
+- Tagesauswahl der Bereichsseite (Vertrag event-seite-geruest v5.8 § 3, § 7, angenommen für DEV; nur DEV): `cai.event.35`
+  nimmt den Slot `{"kind":"event.tagwahl"}` (Form wie `event.hier`, nur `title`); er zählt als Slot. Die Tagesmarken
+  `data-cv-tag="wort|titel"`, `data-cv-tag-link` und `data-cv-alle-tage` und ein Beispiel der Vorlage `bereich` stehen in
+  der Doku. Ort, Werte und Anzahl prüft der club-service; `vokabular_kontext`, `vokabular_attribut` und `vokabular_anzahl`
+  kommen unverändert beim Aufrufer an.
 - Festtage eines zusammengeführten Fests per CLI (Vertrag festival-areas v1 § 2.3, § 2.4, § 3.6, § 4.2, § 8 und menu-sold-out-staff v1.1 § 5, angenommen für DEV; nur DEV):
   `cai.event.09` mit `days_show` (Tageszeilen mit Anzahlen), `day_set` (an die `version` gebunden, liest die gespeicherte Zeile zurück)
   und `hours_day_set` (nur die Fenster eines Tags); `cai.event.10 add|remove|clear` und `cai.event.11 add` mit `day_event_id`
