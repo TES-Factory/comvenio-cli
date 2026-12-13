@@ -1061,6 +1061,7 @@ const roleTypeFields = {
   icon: z.enum(FESTIVAL_ROLE_ICONS).nullable().optional(),
   head_text: roleLine(60).nullable().optional().describe("Gesetzt: Die Art steht im Festkopf als „<head_text>: Namen“ (höchstens drei Arten)."),
   sort_order: z.number().int().min(-100_000).max(100_000).default(0),
+  im_einsatz_nennen: z.boolean().optional().describe("festival-overview v1.1 § 4.7: Personen dieser Art erscheinen im Einsatz als Ansprechpartner (Name für Helfer und Mitglieder sichtbar; die Telefonnummer nur mit Freigabe der Person). Weggelassen: unverändert. Gibt kein Recht, ändert nichts an der Festseite."),
 };
 const roleTypeIn = z.object({
   id: uuid.optional().describe("Kennung einer Art dieses Fests (aus get); ohne id entsteht eine neue Art."),
@@ -1071,12 +1072,13 @@ const roleTemplateIn = z.object({ id: uuid.optional(), ...roleTypeFields }).stri
 const roleTypeOut = z.object({
   id: uuid, event_id: uuid.optional(), label: z.string().max(200), label_plural: optText(200), short_label: optText(40),
   icon: optText(40), head_text: optText(200), sort_order: z.number().int(), legacy_key: optText(40),
+  im_einsatz_nennen: z.boolean().optional(),
   source_template_id: uuid.nullable().optional(), person_count: z.number().int().min(0).optional(),
   consented_person_count: z.number().int().min(0).optional(),
 });
 const roleTemplateOut = z.object({
   id: uuid, label: z.string().max(200), label_plural: optText(200), short_label: optText(40), icon: optText(40),
-  head_text: optText(200), sort_order: z.number().int(),
+  head_text: optText(200), sort_order: z.number().int(), im_einsatz_nennen: z.boolean().optional(),
 });
 const roleSuggestionOut = z.object({ label: z.string().max(200), label_plural: optText(200), head_text: optText(200), icon: optText(40) });
 const reviewEntry = z.object({ feld: z.string().max(120), text: z.string().max(6_000) });
@@ -2122,6 +2124,31 @@ const dayHoursSaved: K8ResultCheck = (result, input) => {
   return sameUuid(row.area_id, sent.area_id) && sameUuid(row.day_event_id, sent.day_event_id) && Array.isArray(row.windows)
     && Array.isArray(sent.windows) && row.windows.length === sent.windows.length;
 };
+/**
+ * festival-overview v1.1 § 4.8 (K28): the stored contact answers with the flag as sent. An older service
+ * that ignores the field answers without it (or with the old value) and the write counts as not saved.
+ */
+const dienstnummerSaved: K8ResultCheck = (result, input) => {
+  const row = sentObject(result);
+  const sent = sentObject(input);
+  return typeof sent.dienstnummer === "boolean" && row.dienstnummer === sent.dienstnummer;
+};
+/** The row of a type or template in the answer that belongs to a sent one: by id, else by its label. */
+const sentTypeRows = (list: unknown): Record<string, unknown>[] => Array.isArray(list) ? list.map(sentObject) : [];
+const sameLabel = (left: unknown, right: unknown) => typeof left === "string" && typeof right === "string" && left.trim() === right.trim();
+/**
+ * festival-overview v1.1 § 4.7 (K28): every sent row that names im_einsatz_nennen comes back with that
+ * value in the stored list. An older service ignores the field: the answer lacks it and the write is
+ * reported as not confirmed, never as saved.
+ */
+const rolesFlagSaved = (listKey: "types" | "templates"): K8ResultCheck => (result, input) => {
+  const stored = sentTypeRows(sentObject(result)[listKey]);
+  return sentTypeRows(sentObject(input)[listKey]).every((row) => {
+    if (typeof row.im_einsatz_nennen !== "boolean") return true;
+    const match = stored.find((candidate) => (typeof row.id === "string" ? sameUuid(candidate.id, row.id) : sameLabel(candidate.label, row.label)));
+    return match !== undefined && match.im_einsatz_nennen === row.im_einsatz_nennen;
+  });
+};
 const festivalRequestOutput = z.union([
   confirmationPreviewOut,
   z.object({ inhalt: z.boolean(), items: z.array(festivalRequestRow).max(2_000) }).strict(),
@@ -2162,7 +2189,54 @@ const festivalOverviewOutput = z.object({
   }).strip()).max(100),
   fristen: z.array(z.object({ art: overviewCode, datum: overviewDate, offen: z.number().int().min(0) }).strip()).max(100),
   anmeldeschluss: overviewDate.nullable(),
+  // v1.1 (§ 2.2, § 3): optional, an older service sends none of them (§ 9); never calculated here.
+  tag: uuid.nullable().optional(),
+  festweit: z.array(overviewCode).max(20).optional(),
+  tage: z.array(z.object({ day_event_id: uuid, start_time: z.string().max(64).nullable().optional(), end_time: z.string().max(64).nullable().optional() }).strip()).max(100).optional(),
+  schichten_bezug: overviewCode.optional(),
+  orte: z.array(z.object({
+    area_id: uuid,
+    punkte: z.array(overviewCode).max(100),
+    schichten: z.object({ soll: overviewCount, bestaetigt: overviewCount, fehlt: overviewCount, eingeladen: overviewCount, angefragt: overviewCount }).strip().nullable(),
+    karte: overviewCode.nullable(),
+    leitung: z.object({ name: z.string().max(400).nullable(), weitere: z.number().int().min(0) }).strip().nullable(),
+  }).strip()).max(2_000).optional(),
 }).strip();
+
+/**
+ * The contacts in the operation (festival-overview v1.1 § 4.1, § 8) as the event-service answers them,
+ * never completed: a number is text or null (null stays null), the codes pass as sent. The answer
+ * is read, not stored; a telephone number appears only with the person's release and an own
+ * confirmed shift, and only until telefon_bis.
+ */
+const einsatzKontakteOutput = z.object({
+  event_id: uuid,
+  stand: z.string().datetime({ offset: true }),
+  tag: uuid.nullable(),
+  rolle: overviewCode,
+  telefon_bis: z.string().datetime({ offset: true }).nullable(),
+  unvollstaendig: z.array(z.string().min(1).max(64)).max(10),
+  ansprechpartner: z.array(z.object({
+    eintrag_id: z.string().min(1).max(64),
+    name: z.string().max(400),
+    funktionen: z.array(z.string().max(400)).max(20),
+    quelle: z.array(overviewCode).max(10).optional(),
+    telefon: z.string().max(100).nullable().optional(),
+    notfall: z.boolean().optional(),
+  }).strip()).max(200),
+  meine_schichten: z.array(z.object({
+    task_id: uuid,
+    area_id: uuid,
+    beginn: z.string().max(64).nullable(),
+    ende: z.string().max(64).nullable(),
+    ansprechpartner: z.string().max(64).nullable(),
+    nachfolge: z.object({ beginn: z.string().max(64).nullable().optional(), namen: z.array(z.string().max(200)).max(50), weitere: z.number().int().min(0) }).strip().nullable(),
+  }).strip()).max(20),
+}).strip();
+
+/** Shared fields of cai.event.41 (festival-overview v1.1 § 2.1, § 4.1): the festival's root and the optional day. */
+const overviewEvent = uuid.describe("Kennung der Festwurzel (des Fests, nicht eines Festtags).");
+const overviewTag = uuid.optional().describe("Festtag (Kennung des Festtags dieses Fests): nur dieser Tag; ohne Angabe das ganze Fest (festival_overview) bzw. der Tag von heute (einsatz_kontakte).");
 
 /** Image types and size the content-service takes for a guest-feed image (event_feed.py, image_safety.py). */
 export const FEED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"] as const;
@@ -2375,7 +2449,11 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
   "cai.event.11.lead_list_add_update_delete": contract(union([branch("list", { area_id: uuid }), branch("add", { area_id: uuid, lead: leadData }), branch("update", { lead_id: uuid, changes: leadChanges }), branch("delete", { lead_id: uuid }, true)])),
   "cai.event.12.area_note_list_add_update_delete": contract(union([branch("list", { area_id: uuid, limit: z.number().int().min(1).max(200).default(50), offset: z.number().int().min(0).default(0) }), branch("add", { area_id: uuid, note: noteData }), branch("update", { note_id: uuid, changes: noteData }), branch("delete", { note_id: uuid }, true)])),
   "cai.event.13.program_list_add_update_delete_reorder": contract(union([branch("list", { event_id: uuid }), branch("add", { event_id: uuid, item: programData.extend({ area_id: uuid }).strict() }), branch("update", { item_id: uuid, changes: programData.extend({ area_id: uuid }).partial().strict() }), branch("delete", { item_id: uuid }, true), branch("reorder", { event_id: uuid, item_ids: z.array(uuid).min(1).max(1_000) }, true)])),
-  "cai.event.14.contact_list_add_update_delete": contract(union([branch("list", { event_id: uuid }), branch("add", { event_id: uuid, contact: contactData.extend({ area_id: uuid }).strict() }), branch("update", { contact_id: uuid, changes: contactData.extend({ area_id: uuid }).partial().strict() }), branch("delete", { contact_id: uuid }, true)])),
+  "cai.event.14.contact_list_add_update_delete": contract(union([branch("list", { event_id: uuid }), branch("add", { event_id: uuid, contact: contactData.extend({ area_id: uuid }).strict() }), branch("update", { contact_id: uuid, changes: contactData.extend({ area_id: uuid }).partial().strict() }), branch("delete", { contact_id: uuid }, true), branch("dienstnummer", { contact_id: uuid, dienstnummer: z.boolean().describe("true: die Nummer des Kontakts ist eine Dienst- oder Organisationsnummer (etwa die Leitstelle eines Sanitätsdienstes), keine Privatnummer; false setzt das Kennzeichen zurück."), dienstnummer_bestaetigt: z.boolean().optional().describe("Pflicht bei dienstnummer: true, nur nach ausdrücklicher Bestätigung der Person: „Das ist eine Dienst- oder Organisationsnummer, keine private Nummer“. Nur an einem Kontakt ohne Mitglied.") }, true).superRefine((value, ctx) => {
+    if (value.dienstnummer === true && value.dienstnummer_bestaetigt !== true) {
+      ctx.addIssue({ code: "custom", message: "dienstnummer_bestaetigt: true angeben: ohne ausdrückliche Bestätigung, dass es eine Dienst- oder Organisationsnummer ist, wird das Kennzeichen nicht gesetzt.", path: ["dienstnummer_bestaetigt"] });
+    }
+  })]), output, { dienstnummer: dienstnummerSaved }),
   "cai.event.15.resource_list_add_set_remove_link_show_link_update_link_delete_usage_u": contract(union([
     branch("list", { event_id: uuid }), branch("add", { event_id: uuid, resource: resourceTarget }), branch("set", { event_id: uuid, resources: z.array(resourceTarget).max(500) }), branch("remove", { event_id: uuid, target_type: z.string().max(80), target_id: uuid }, true),
     branch("link_show", { link_id: uuid }), branch("link_update", { link_id: uuid, changes: resourceTarget.partial().strict() }), branch("link_delete", { link_id: uuid }, true),
@@ -2453,7 +2531,7 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     branch("suggestions", { event_id: uuid }),
     branch("templates_get", {}),
     branch("templates_set", { version: rowVersion, templates: z.array(roleTemplateIn).max(40) }, true),
-  ]), festivalRoleTypesOutput),
+  ]), festivalRoleTypesOutput, { set: rolesFlagSaved("types"), templates_set: rolesFlagSaved("templates") }),
   "cai.event.30.parade_get_set_export": contract(union([branch("get", { event_id: uuid }), branch("set", { event_id: uuid, version: rowVersion, groups: z.array(paradeGroup).max(300), confirm_drop_assembly_group_ids: z.array(uuid).max(300).optional().describe("Gruppen mit Treffzeit oder Aufstellort, die wegfallen dürfen (public-sections v4 § 1.3).") }, true), branch("export", { event_id: uuid })]), paradeOutput),
   "cai.event.31.festival_kinds_profile_template_apply": contract(union([branch("kinds", {}), branch("profile", { event_id: uuid, durchsicht: z.boolean().optional().describe("Zusätzlich alle öffentlichen Freitexte von Profil und Aufstellung zur Durchsicht auflisten (Namen und Privatadressen prüfen).") }), branch("profile_set", { event_id: uuid, version: rowVersion.optional(), profile: festivalProfileIn }, true), branch("template_apply", { event_id: uuid, kind: festivalKind, create_days: z.boolean().default(true), create_areas: z.boolean().default(true), create_program: z.boolean().default(true), create_checklist: z.boolean().default(true) }, true)]), festivalOutput),
   "cai.event.32.meal_get_set_orders_summary_export_order": contract(union([
@@ -2642,7 +2720,11 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     branch("delete", { anfrage_id: uuid, endgueltig: z.boolean().default(false).describe("true löscht sofort endgültig; sonst ist die Anfrage sofort weg und wird spätestens nach 30 Tagen endgültig gelöscht.") }, true),
   ]), festivalRequestOutput),
   // festival-overview v1 § 2.2, § 8: the festival root's event id; the answer unchanged.
-  "cai.event.41.festival_overview": contract(plain({ event_id: uuid.describe("Kennung der Festwurzel (des Fests, nicht eines Festtags).") }), festivalOverviewOutput),
+  // festival-overview v1.1 § 8: festival_overview with the optional day (tag), einsatz_kontakte as a read.
+  "cai.event.41.festival_overview": contract(union([
+    branch("festival_overview", { event_id: overviewEvent, tag: overviewTag }),
+    branch("einsatz_kontakte", { event_id: overviewEvent, tag: overviewTag }),
+  ]), z.union([festivalOverviewOutput, einsatzKontakteOutput])),
   "cai.event.28.menu_list_assign_unassign": contract(union([branch("list", { event_id: uuid }), branch("assign", { event_id: uuid, event_area_id: uuid, menu_id: uuid, notes: text.nullable().optional() }), branch("unassign", { event_menu_id: uuid }, true),
     // menu-sold-out-staff v1 § 5: one item of this card on or off over the switch route (§ 3.1),
     // never the whole list (the list route needs If-Match, § 3.3).

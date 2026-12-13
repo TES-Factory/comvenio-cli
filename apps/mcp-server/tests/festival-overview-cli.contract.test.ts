@@ -88,7 +88,7 @@ function k8Client(answers: Record<string, unknown>) {
   return { client, requests };
 }
 async function read(eventId: string, answer: unknown) {
-  const input = K8_ACTION_SCHEMAS[OVERVIEW].input.parse({ club_id: club, event_id: eventId }) as Args[2];
+  const input = K8_ACTION_SCHEMAS[OVERVIEW].input.parse({ club_id: club, operation: "festival_overview", event_id: eventId }) as Args[2];
   const { client, requests } = k8Client({ [`GET /events/${eventId}/festival-overview`]: answer });
   const result: { value?: any; error?: any } = await executeK8Operation(OVERVIEW, "festival_overview", input, k8Context, client).then((value) => ({ value }), (error) => ({ error }));
   return { ...result, requests };
@@ -98,7 +98,7 @@ describe("§ 8: the read operation festival_overview", () => {
   test("route, read only, the festival of the selected club first, DEV only", () => {
     const definition = K8_ACTION_DEFINITIONS[OVERVIEW];
     expect(definition.domain).toBe("event");
-    expect(Object.keys(definition.operations)).toEqual(["festival_overview"]);
+    expect(Object.keys(definition.operations)).toEqual(["festival_overview", "einsatz_kontakte"]);
     const op = definition.operations.festival_overview!;
     expect(op.risk_class).toBe("read");
     expect(op.required_scopes).toEqual(["event.read"]);
@@ -114,10 +114,11 @@ describe("§ 8: the read operation festival_overview", () => {
 
   test("the input is the festival's event id and nothing else", () => {
     const parse = (raw: Record<string, unknown>) => K8_ACTION_SCHEMAS[OVERVIEW].input.safeParse({ club_id: club, ...raw });
-    expect(parse({ event_id: fest }).success).toBe(true);
-    expect(parse({}).success).toBe(false);
-    expect(parse({ event_id: "kein-uuid" }).success).toBe(false);
-    expect(parse({ event_id: fest, jetzt: "2027-01-10T09:40:00+01:00" }).success).toBe(false);
+    const op = { operation: "festival_overview" };
+    expect(parse({ ...op, event_id: fest }).success).toBe(true);
+    expect(parse({ ...op }).success).toBe(false);
+    expect(parse({ ...op, event_id: "kein-uuid" }).success).toBe(false);
+    expect(parse({ ...op, event_id: fest, jetzt: "2027-01-10T09:40:00+01:00" }).success).toBe(false);
   });
 
   test("§ 2.2 unchanged: one GET of the route, no query, the answer exactly as the service sent it", async () => {
@@ -127,7 +128,7 @@ describe("§ 8: the read operation festival_overview", () => {
     const overview = requests.filter((r) => r.path === overviewPath);
     expect(overview).toHaveLength(1);
     expect(overview[0]).toMatchObject({ method: "GET", service: "event" });
-    expect(overview[0].query).toBeUndefined();
+    expect(overview[0].query ?? {}).toEqual({});
   });
 
   test("FO-A10: unvollstaendig [task-service] and schichten null stay as they are, null never becomes 0", async () => {
@@ -216,7 +217,7 @@ describe("FO-A10 through the connector: a failed read is an error, never an empt
     const client = new Client({ name: "test-client", version: "1.0.0" });
     await client.connect(clientTransport);
     try {
-      return await client.callTool({ name: domainToolName(OVERVIEW), arguments: { input: { event_id: fest } } }) as unknown as { isError?: boolean; structuredContent: Record<string, any> };
+      return await client.callTool({ name: domainToolName(OVERVIEW), arguments: { input: { operation: "festival_overview", event_id: fest } } }) as unknown as { isError?: boolean; structuredContent: Record<string, any> };
     } finally {
       await client.close();
       await store.close();

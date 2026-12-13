@@ -13,6 +13,11 @@ Die Einträge folgen
 
 ### Added
 
+- Lage und Einsatz je Festtag (Vertrag festival-overview v1.1 § 8, angenommen für DEV; nur DEV): `cai.event.41` nimmt
+  `operation` `festival_overview` (neu mit optionalem `tag`; die Antwort trägt `tag`, `festweit`, `tage`, `orte`,
+  `schichten_bezug`) und `einsatz_kontakte` (Ansprechpartner im Einsatz, lesend). `cai.event.42` setzt je Art und Vorlage
+  `im_einsatz_nennen`; `cai.event.14` kennt `dienstnummer` nur mit ausdrücklicher Bestätigung (`dienstnummer_bestaetigt`,
+  Vorschau und `action confirm`). Beide Schreibwege lesen nach dem Speichern zurück; `null` bleibt `null`.
 - Tagesauswahl der Bereichsseite (Vertrag event-seite-geruest v5.8 § 3, § 7, angenommen für DEV; nur DEV): `cai.event.35`
   nimmt den Slot `{"kind":"event.tagwahl"}` (Form wie `event.hier`, nur `title`); er zählt als Slot. Die Tagesmarken
   `data-cv-tag="wort|titel"`, `data-cv-tag-link` und `data-cv-alle-tage` und ein Beispiel der Vorlage `bereich` stehen in
