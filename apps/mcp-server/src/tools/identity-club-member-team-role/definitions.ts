@@ -143,16 +143,26 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
     permission: policy(["manage_club_areas"]), risk: "critical_write",
     routes: [route("route.029", "DELETE", "club", "/departments/{department_id}")],
   }),
-  // The service checks department rights (manage_club_settings or manage_events); the draft
-  // then waits in the caller's agent DM for approval in web or app.
+  // Weekly preview (event-wochenvorschau v1 § 9.3): the mode of the club decides the route — a
+  // switched club creates and lists in the event-service, a club in mode `alt` keeps the old
+  // routes. The service checks department rights (manage_club_settings or manage_events); the
+  // draft is approved only in web or app (no action approves, blocks or replaces).
   "cai.club.11.weekly_preview_create": definition({
     action_id: "cai.club.11.weekly_preview_create", domain: "club", source_action: "weekly-preview-create", scopes: CLUB_WRITE,
     permission: policy([], "optional", true), risk: "critical_write",
-    routes: [route(null, "POST", "ai", "/club-agents/{club_id}/weekly-previews/create")],
+    routes: [
+      route(null, "GET", "event", "/weekly-previews/club/{club_id}/mode", "preflight"),
+      route(null, "POST", "event", "/weekly-previews/club/{club_id}"),
+      route(null, "POST", "ai", "/club-agents/{club_id}/weekly-previews/create"),
+    ],
   }),
   "cai.club.12.weekly_preview_list": definition({
     action_id: "cai.club.12.weekly_preview_list", domain: "club", source_action: "weekly-preview-list", scopes: CLUB_READ,
-    routes: [route(null, "GET", "ai", "/club-agents/{club_id}/weekly-previews")],
+    routes: [
+      route(null, "GET", "event", "/weekly-previews/club/{club_id}/mode", "preflight"),
+      route(null, "GET", "event", "/weekly-previews/club/{club_id}"),
+      route(null, "GET", "ai", "/club-agents/{club_id}/weekly-previews"),
+    ],
   }),
   // Forum read access (Feature 55e553b2 K3): boards and threads of the club.
   // The message-service decides visibility — private boards by grant, channel

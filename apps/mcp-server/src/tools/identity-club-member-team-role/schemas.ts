@@ -1017,18 +1017,21 @@ const fontUploadInput = z.object({
   path: ["weight"],
 });
 
-// Weekly preview (ai-service): a run starts a draft; the share token of a snapshot stays out.
+// Weekly preview (event-wochenvorschau v1 § 9.3): a club in mode `neu` answers with the id and
+// state of the event-service draft (run ids null), a club in mode `alt` with the ai-service run
+// (weekly_preview_id null). The share token and the share address of a snapshot stay out.
 const weeklyPreviewRunOutput = z.object({
-  run_id: uuid,
-  plan_id: uuid,
+  weekly_preview_id: uuid.nullable().default(null),
+  run_id: uuid.nullable(),
+  plan_id: uuid.nullable(),
   status: z.string().max(40),
   error: z.string().max(2_000).nullable(),
-  function_run_id: uuid,
+  function_run_id: uuid.nullable(),
 }).strip().overwrite(publicWeeklyPreviewRun);
 const weeklyPreviewEntry = z.object({
   event_id: z.string().max(80),
   title: z.string().max(500),
-  start_time: z.string().max(40),
+  start_time: z.string().max(40).nullable(),
   end_time: z.string().max(40).nullable().optional(),
   location: z.string().max(500).nullable().optional(),
   reason: z.string().max(40).optional(),
@@ -1045,6 +1048,10 @@ const weeklyPreviewSnapshotOutput = z.object({
   publish_at: z.string().max(40).nullable(),
   published_at: z.string().max(40).nullable(),
   created_at: z.string().max(40).nullable(),
+  // Only rows of the event-service (mode `neu`) carry state, emptiness and version.
+  zustand: z.string().max(40).optional(),
+  leer: z.boolean().optional(),
+  version: z.number().int().min(0).optional(),
 }).strip().overwrite(publicWeeklyPreviewSnapshot);
 
 // Automatisierungen (ai-service, automatisierungen-07): the routes of 01. `args` follow the intent
@@ -1152,7 +1159,13 @@ export const K7_ACTION_SCHEMAS: Readonly<Record<K7ActionId, K7ActionSchemaContra
     weeklyPreviewRunOutput,
   ),
   "cai.club.12.weekly_preview_list": contract(
-    z.object({ club_id: uuid, plan_id: uuid, limit: z.number().int().min(1).max(100).default(20) }).strict(),
+    z.object({
+      club_id: uuid,
+      department_id: uuid.optional(),
+      // Required while the club is in mode `alt` (the old list reads one plan).
+      plan_id: uuid.optional(),
+      limit: z.number().int().min(1).max(100).default(20),
+    }).strict(),
     z.array(weeklyPreviewSnapshotOutput),
   ),
 

@@ -1583,14 +1583,18 @@
           "vorlage",
           "template",
           "telegram",
-          "plan"
+          "plan",
+          "umstellung",
+          "entwurf"
         ],
         "en": [
           "weekly preview",
           "flyer",
           "template",
           "telegram",
-          "plan"
+          "plan",
+          "switch",
+          "draft"
         ]
       },
       "domaenen": [
