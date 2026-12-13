@@ -418,6 +418,12 @@ function upstreamError(
   if (status === 503 && service === "task" && (body.code === "mitglied_nicht_pruefbar" || body.code === "mitglieder_nicht_verfuegbar")) {
     return { code: "CONFLICT", retryable: false, detail: body.code, nothing_written: true };
   }
+  // pii-scrub v1 § 1.3: the log service refuses a run while its switch PII_SCRUB_ENABLED is off,
+  // before it reads or writes anything. Not a missing right: the caller passed the MasterAdmin
+  // check or never reaches it, so the reason is kept. Only this code of the log service.
+  if (status === 403 && service === "log" && body.code === "pii-scrub-disabled") {
+    return { code: "CONFLICT", retryable: false, detail: "pii_scrub_disabled", nothing_written: true };
+  }
   if (status === 413 && service === "event" && body.code === "plan_3d_too_large") {
     return { code: "VALIDATION_FAILED", retryable: false, detail: "plan_3d_too_large" };
   }

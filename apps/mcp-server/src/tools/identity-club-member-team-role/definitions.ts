@@ -25,6 +25,7 @@ const sourcePath: Record<K7Domain, string> = {
   role: "src/commands/role.ts",
   feedback: "src/commands/action.ts",
   chronicle: "src/commands/action.ts",
+  audit: "src/commands/action.ts",
   profile: "src/commands/action.ts",
   persona: "src/commands/action.ts",
   follow: "src/commands/action.ts",
@@ -763,6 +764,19 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
     action_id: "cai.chronicle.01.backfill", domain: "chronicle", source_action: "chronicle backfill", scopes: ADMIN_WRITE,
     permission: policy([], "optional", true), risk: "critical_write",
     routes: [route(null, "POST", "user", "/chronicle/admin/backfill")],
+  }),
+  // Contract pii-scrub v1 (finding B-2026-12-13-1-25): contact values that old audit entries still
+  // carry. Counting is a POST that writes nothing (the handler always sends dry_run true), so it
+  // needs no confirmation; the run blanks values across all clubs and is confirmed. The service
+  // decides who may (MasterAdmin) and refuses a run while its switch is off.
+  "cai.audit.01.pii_scrub_count": definition({
+    action_id: "cai.audit.01.pii_scrub_count", domain: "audit", source_action: "audit pii-scrub count", scopes: ADMIN_WRITE,
+    permission: policy([], "optional", true), routes: [route(null, "POST", "log", "/logs/admin/pii-scrub", "read")],
+  }),
+  "cai.audit.02.pii_scrub_run": definition({
+    action_id: "cai.audit.02.pii_scrub_run", domain: "audit", source_action: "audit pii-scrub run", scopes: ADMIN_WRITE,
+    permission: policy([], "optional", true), risk: "critical_write",
+    routes: [route(null, "POST", "log", "/logs/admin/pii-scrub")],
   }),
   // Test personas on DEV (Tom 2026-12-05: "so könntest du ganze vereine simulieren"): account,
   // membership and a machine grant that acts as the persona. Club admins only; the auth-service

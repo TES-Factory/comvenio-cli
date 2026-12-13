@@ -108,6 +108,32 @@ function scalarFields(source: JsonObject, keys: readonly string[]): JsonObject {
   return picked;
 }
 
+/** The body of the log service's scrub route (pii-scrub v1 § 1.1): dry_run first, then the named fields only. */
+function piiScrubBody(input: JsonValue, dryRun: boolean): JsonObject {
+  const source = record(input);
+  const body: JsonObject = { dry_run: dryRun };
+  for (const key of ["target_types", "batch_size", "after_id", "max_batches"] as const) {
+    if (source[key] !== undefined) body[key] = source[key]!;
+  }
+  return body;
+}
+
+/**
+ * The service answers by_target_type as a map {type: {field: count}}; the connector passes rows
+ * {target_type, <field>: count} so its output has no open keys. The output schema keeps only the six
+ * field names and numbers (pii-scrub v1 § 1.2).
+ */
+function piiScrubAnswer(value: JsonValue): JsonValue {
+  const answer = record(value);
+  const byType = answer.by_target_type;
+  if (byType === null || typeof byType !== "object" || Array.isArray(byType)) return answer;
+  const rows: JsonValue[] = Object.entries(byType).map(([targetType, fields]) => ({
+    ...(fields !== null && typeof fields === "object" && !Array.isArray(fields) ? fields : {}),
+    target_type: targetType,
+  }));
+  return { ...answer, by_target_type: rows };
+}
+
 async function request(
   client: ComvenioApiClient,
   context: RequestContext,
@@ -1383,6 +1409,13 @@ const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
   },
   async "cai.chronicle.01.backfill"(_input, context, client) {
     return request(client, context, "POST", "user", "/chronicle/admin/backfill");
+  },
+  // Contract pii-scrub v1 § 2: dry_run is fixed by the action, never taken from the input.
+  async "cai.audit.01.pii_scrub_count"(input, context, client) {
+    return piiScrubAnswer(await request(client, context, "POST", "log", "/logs/admin/pii-scrub", { body: piiScrubBody(input, true) }));
+  },
+  async "cai.audit.02.pii_scrub_run"(input, context, client) {
+    return piiScrubAnswer(await request(client, context, "POST", "log", "/logs/admin/pii-scrub", { body: piiScrubBody(input, false) }));
   },
   async "cai.persona.01.create"(input, context, client) {
     const source = record(input);

@@ -215,6 +215,8 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "mitglieder_nicht_verfuegbar",
   // menu-sold-out-staff v1 § 1: 503 of the switch route, marked by the client (nothing written).
   "pruefung_nicht_moeglich",
+  // pii-scrub v1 § 1.3: 403 of the log service while its switch is off, marked by the client.
+  "pii_scrub_disabled",
   // event-copy v1 § 2.1 Nr. 5, § 5.2: the texts of the event page, raised by the connector itself
   // (copy-refusal.ts) before sending or from the 422 of the event-service or club-service, after
   // the club check of the event. Fixed words; the keys and the festival root travel apart.
@@ -1262,7 +1264,7 @@ function fontRefusalDetail(actionId: string | undefined, detail: string | undefi
 }
 
 /** Reasons whose fixed sentence says nothing was written: only with the client's mark. */
-const MARKED_REASONS: ReadonlySet<string> = new Set(["recording_clock_behind", "switch_evidence_unavailable", "scaffold_writes_disabled", "scaffold_phases_disabled", "design_check_unavailable", "file_check_unavailable", "area_image_check_unavailable", "pruefung_nicht_moeglich", "mitglied_nicht_pruefbar", "mitglieder_nicht_verfuegbar"]);
+const MARKED_REASONS: ReadonlySet<string> = new Set(["recording_clock_behind", "switch_evidence_unavailable", "scaffold_writes_disabled", "scaffold_phases_disabled", "design_check_unavailable", "file_check_unavailable", "area_image_check_unavailable", "pruefung_nicht_moeglich", "mitglied_nicht_pruefbar", "mitglieder_nicht_verfuegbar", "pii_scrub_disabled"]);
 
 /**
  * The customer-facing tool error: public code, cause and next command from

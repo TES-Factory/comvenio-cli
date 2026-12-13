@@ -13,6 +13,9 @@ Die Einträge folgen
 
 ### Added
 
+- Kontaktwerte im Audit-Protokoll (Vertrag pii-scrub v1, nur Plattform-Admins): `cai.audit.01.pii_scrub_count` zählt
+  ohne Bestätigung, `cai.audit.02.pii_scrub_run` leert die Werte mit Vorschau und `action confirm`; die Antwort nennt nur
+  Zahlen. Ist die Bereinigung auf der Umgebung aus, lehnt der Lauf mit `CONFLICT` und `pii_scrub_disabled` ab.
 - Tagesauswahl der Bereichsseite (Vertrag event-seite-geruest v5.8 § 3, § 7, angenommen für DEV; nur DEV): `cai.event.35`
   nimmt den Slot `{"kind":"event.tagwahl"}` (Form wie `event.hier`, nur `title`); er zählt als Slot. Die Tagesmarken
   `data-cv-tag="wort|titel"`, `data-cv-tag-link` und `data-cv-alle-tage` und ein Beispiel der Vorlage `bereich` stehen in

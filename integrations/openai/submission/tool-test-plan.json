@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "catalog_source_hash_sha256": "8400bd847545afdca389adcc6b6881e4e110709af81d4dc06ee5bf02a7ffafea",
+  "catalog_source_hash_sha256": "96b2319ab4fac658031d845e2e8ae7c47c86c185d4061b56e179ba44daa3832d",
   "coverage": "every_published_tool",
   "cases": [
     {
@@ -21,6 +21,36 @@
     {
       "tool_name": "comvenio_hilfe",
       "prompt": "Prüfe „Comvenio: Hilfe und Fehlercodes“ mit synthetischen Daten im ausgewählten Testverein.",
+      "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
+      "required_surfaces": [
+        "web",
+        "mobile"
+      ],
+      "verifies": [
+        "schema",
+        "security_schemes",
+        "annotations",
+        "rbac_recheck"
+      ]
+    },
+    {
+      "tool_name": "cv_audit_01_pii_scrub_count",
+      "prompt": "Prüfe „Comvenio: audit – audit pii scrub count“ mit synthetischen Daten im ausgewählten Testverein.",
+      "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
+      "required_surfaces": [
+        "web",
+        "mobile"
+      ],
+      "verifies": [
+        "schema",
+        "security_schemes",
+        "annotations",
+        "rbac_recheck"
+      ]
+    },
+    {
+      "tool_name": "cv_audit_02_pii_scrub_run",
+      "prompt": "Prüfe „Comvenio: audit – audit pii scrub run“ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",

@@ -305,6 +305,11 @@ export class ChronicleToolSet extends K7ToolSet {
   constructor(dependencies: K7ExecutionDependencies) { super("chronicle", dependencies); }
 }
 
+// Contact values in stock audit entries, MasterAdmin only (contract pii-scrub v1).
+export class AuditToolSet extends K7ToolSet {
+  constructor(dependencies: K7ExecutionDependencies) { super("audit", dependencies); }
+}
+
 // Header of the own public profile: show, design, header image (task a9cc471d).
 export class ProfileToolSet extends K7ToolSet {
   constructor(dependencies: K7ExecutionDependencies) { super("profile", dependencies); }
@@ -334,6 +339,7 @@ export interface K7ToolSets {
   role: RoleToolSet;
   feedback: FeedbackToolSet;
   chronicle: ChronicleToolSet;
+  audit: AuditToolSet;
   profile: ProfileToolSet;
   persona: PersonaToolSet;
   follow: FollowToolSet;
@@ -350,6 +356,7 @@ export function createK7ToolSets(dependencies: K7ExecutionDependencies): K7ToolS
     role: new RoleToolSet(dependencies),
     feedback: new FeedbackToolSet(dependencies),
     chronicle: new ChronicleToolSet(dependencies),
+    audit: new AuditToolSet(dependencies),
     profile: new ProfileToolSet(dependencies),
     persona: new PersonaToolSet(dependencies),
     follow: new FollowToolSet(dependencies),
