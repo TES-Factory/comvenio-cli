@@ -24,10 +24,11 @@
 // then the hub itself).
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { brauchtOrt, lokalOrt } from "./lokal-ort";
 import { join } from "node:path";
 
 const CLI_DIR = join(import.meta.dir, "..");
-const HERE = process.env.FLUSS_Z2_DIR ?? join(import.meta.dir, "finance-flow-z2");
+const HERE = lokalOrt("finance-flow-z2", "FLUSS_Z2_DIR");
 /** Where a run keeps its state, log and report. */
 export const runDir = () => HERE;
 export const DEV_CLUB = "57eb2f95-238c-4f3f-a932-aa8e20959510";
@@ -285,7 +286,7 @@ export function assertDevClub(who: any): void {
 
 async function main() {
   if (RESERVED_YEARS.includes(YEAR)) throw new Error(`Das Jahr ${YEAR} gehört einem anderen Lauf — FLUSS_Z2_YEAR anders setzen.`);
-  mkdirSync(HERE, { recursive: true });
+  mkdirSync(brauchtOrt(HERE, "FLUSS_Z2_DIR"), { recursive: true });
   state = existsSync(STATE_FILE) ? JSON.parse(readFileSync(STATE_FILE, "utf8")) : {};
   assertDevClub(cli(["whoami", "--json"]));
 

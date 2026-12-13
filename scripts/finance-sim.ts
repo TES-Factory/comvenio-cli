@@ -1,15 +1,17 @@
 // Two-year finance simulation for the Comvenio club — CLI only (comvenio finance run / action call).
 // Every created id is stored in state.json; a rerun skips finished steps.
 // Runs: (none) 2024+2025 · 2026 · saison · korrektur · abteilungen · invest · export <jahr> · bereich-als-sicht
-// State, log and audit exports live in FINANCE_SIM_DIR (default scripts/finance-sim/, not versioned);
-// the report of the run bereich-als-sicht lies in scripts/finance-sim/berichte/ (bereich-als-sicht-05 §4.3).
+// State, log, audit exports and reports live in the local place of the product (FINANCE_SIM_DIR,
+// default <local_root>/comvenio-cli/finance-sim, see lokal-ort.ts) — never in this repository: they show
+// the club's finances. The club's department ids are read from abteilungen.json in that place.
 // Only the Comvenio club — `comvenio whoami` must name 0ec34e70-999a-47c4-a1b1-bdb293110fa5 (PROD)
 // or, with COMVENIO_CLI_PROFILE=dev and FINANCE_SIM_DEPARTMENT, 57eb2f95-238c-4f3f-a932-aa8e20959510 (DEV).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { brauchtOrt, lokalOrt } from "./lokal-ort";
 
 const CLI_DIR = join(import.meta.dir, "..");
-const HERE = process.env.FINANCE_SIM_DIR ?? join(import.meta.dir, "finance-sim");
+const HERE = brauchtOrt(lokalOrt("finance-sim", "FINANCE_SIM_DIR"), "FINANCE_SIM_DIR");
 mkdirSync(HERE, { recursive: true });
 const STATE_FILE = join(HERE, "state.json");
 const LOG_FILE = join(HERE, "log.jsonl");
@@ -54,8 +56,14 @@ async function step<T>(key: string, fn: () => T): Promise<T> {
 }
 
 // ── Stammdaten ──────────────────────────────────────────────────────────
+// Department ids of the club are club data: they lie in the local place, not in this repository.
+// abteilungen.json: { "verein", "webApp", "mobileApp", "architektur", "webpage" } (department ids).
+type Abteilungen = { verein: string; webApp: string; mobileApp: string; architektur: string; webpage: string };
+const ABTEILUNGEN_FILE = join(HERE, "abteilungen.json");
+if (!existsSync(ABTEILUNGEN_FILE)) throw new Error(`Abteilungen des Vereins fehlen: ${ABTEILUNGEN_FILE} anlegen (verein, webApp, mobileApp, architektur, webpage).`);
+const ABTEILUNGEN = JSON.parse(readFileSync(ABTEILUNGEN_FILE, "utf8")) as Abteilungen;
 // Department "Verein" of the Comvenio club; on DEV it has another id (FINANCE_SIM_DEPARTMENT).
-const DEFAULT_DEPARTMENT = process.env.FINANCE_SIM_DEPARTMENT ?? "9b66e0e9-2ed9-4d2b-80ab-b38a779aea7a";
+const DEFAULT_DEPARTMENT = process.env.FINANCE_SIM_DEPARTMENT ?? ABTEILUNGEN.verein;
 const COMVENIO_CLUBS = new Set(["0ec34e70-999a-47c4-a1b1-bdb293110fa5", "57eb2f95-238c-4f3f-a932-aa8e20959510"]);
 const YEARS = [2024, 2025] as const;
 const PREFIX = "[Finanz-Simulation]";
@@ -400,11 +408,7 @@ const monatlich = (y: number, von: number, bis: number, tag: number, text: strin
   Array.from({ length: bis - von + 1 }, (_, i) => ({ date: d(y, von + i, tag), share: 1 / 12, text: `${text} ${String(von + i).padStart(2, "0")}/${y}` }));
 const quartal = (y: number, text: string) => [1, 4, 7, 10].map((m, i) => ({ date: d(y, m, 10), share: 0.25, text: `${text} Q${i + 1}/${y}` }));
 
-const ABT = {
-  webApp: "a7ee6dea-2718-40e5-82a7-6463307beb15",
-  mobileApp: "8151f9d8-b238-4256-919a-9ec179e7d9d8",
-  architektur: "c9df185b-476c-4073-95c4-7b10dada842a",
-};
+const ABT = { webApp: ABTEILUNGEN.webApp, mobileApp: ABTEILUNGEN.mobileApp, architektur: ABTEILUNGEN.architektur };
 
 const WEB_APP_2026: AbtPlan = {
   key: "webapp_2026", departmentId: ABT.webApp, label: "Web-App 2026", periodType: "CALENDAR_YEAR", year: 2026,
@@ -681,10 +685,10 @@ async function simulateKorrektur() {
 // „Webpage“ stands for the „Jugend“ of the contract: the Comvenio club has no
 // youth — Webpage is the department without an own account that books on the
 // club account only after its grant (TC-04).
-const WEBPAGE = "4a57fad3-0b66-48c7-a2d2-ef70a31da9b2";
+const WEBPAGE = ABTEILUNGEN.webpage;
 const APP_JAHR = "2026-04-01";
 const D42 = "Umstellung Bereich als Sicht (D42)";
-const BERICHTE = join(import.meta.dir, "finance-sim", "berichte");
+const BERICHTE = join(HERE, "berichte");
 
 /** The service's code in a refusal the CLI passed on. */
 const dienstCode = (error: unknown): string => /abgelehnt: ([a-z]+(?:_[a-z]+)+):/.exec(String((error as Error)?.message ?? error))?.[1] ?? "";

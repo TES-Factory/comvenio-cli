@@ -21,8 +21,9 @@ bun run probelauf -- --klasse fachfrage  # nur eine Aufgabenklasse; --alle für 
 bun run probelauf vergleich <a>/bericht.json <b>/bericht.json   # Wiederholbarkeit, Exit 0 = stabil
 ```
 
-Bericht und Transkripte liegen unter `probelauf/berichte/<lauf>/` (nicht
-versioniert — Bauaufgaben lesen echte Vereinsdaten). Der Bericht geht als
+Bericht und Transkripte liegen unter `<lauf>/` im lokalen Ort des Produkts
+(`--ziel`, `PROBELAUF_ZIEL` oder `local_root` aus `produkt.json`, siehe
+`scripts/lokal-ort.ts`), nie im Repositorium — Bauaufgaben lesen echte Vereinsdaten. Der Bericht geht als
 Note an den RTS-Vorgang des Doku-Standes.
 
 ## Sandbox
