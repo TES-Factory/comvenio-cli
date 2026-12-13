@@ -21,6 +21,15 @@ Die Einträge folgen
   `area_day_<code>` mit festem Satz (`area_day_tag_hat_eintraege` mit den Anzahlen, `area_day_bereich_gehoert_zum_fest` mit der
   Kennung des Fests). Ein 503 `pruefung_nicht_moeglich` des Event-Dienstes gilt wie beim Speisekarten-Dienst als „nichts geschrieben“.
 
+- Festtag oder Event löschen, Stufe 1: nur die Vorschau (Vertrag event-loeschen v1 § 2.1, § 7, § 11, angenommen für DEV;
+  nur DEV): neue Aktion `cai.event.45.event_delete` mit `preview` (Trockenlauf des Löschens, speichert nur den Bericht,
+  löscht nichts, ohne Bestätigung). Die Antwort reicht den Bericht unverändert in `bericht` durch (nur die Felder aus
+  § 2.1 und die Zusätze der Stufe 1, nie Kennungen von Personen) und fasst ihn in `zusammenfassung` zusammen (Art, Zahl
+  der Events, Sperrgründe, nötige Bestätigungen, Summen je Bereich, „nicht geprüft (Stufe 3)“, `gueltig_bis`); die
+  Textausgabe zeigt die Zusammenfassung mit `deletion_run_id` und `plan_hash`. Neue öffentliche Fehlerpunkte
+  `event_delete_<code>` für `event_nicht_gefunden`, `recht_wurzel_noetig`, `fest_wird_umgestellt`, `lauf_unterbrochen`
+  und `loeschung_laeuft`. `run`, `status`, `deleted_list` und `restore` folgen in Stufe 2.
+
 - Bereiche eines Fests zusammenführen per CLI (Vertrag festival-areas v1 § 7, § 8, angenommen für DEV; nur DEV):
   neue Aktion `cai.event.44.area_merge` mit `status` (Stand und letzte Läufe), `dry_run` (schreibt nur den Bericht,
   ohne Bestätigung; optional `entscheidungen` „festbereich_gewinnt“ je Tagesbereich und Festtag), `run` (mit

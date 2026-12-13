@@ -13,6 +13,7 @@ import { ASSEMBLY_KEYS, festivalRootId, namesAssembly, namesMealService, readGue
 import { FESTIVAL_REQUEST_CONTENT, GUEST_CLUB_READ_KEYS, HELD_REASONS, MEAL_OPTION_READ_FIELDS, MEAL_READ_FIELDS, MOMENT_FIELDS, PLACE_TEXT_NOTICE, PLAN_STAND_NOTICE, SCAFFOLD_MAX_ASSETS, SCAFFOLD_MAX_WARNINGS, SCAFFOLD_PHASES, UNRESOLVED_REASONS } from "./schemas.ts";
 import { EVENT_CLUB_PREFLIGHT, K8_ACTION_DEFINITIONS } from "./definitions.ts";
 import { neededWriterStage, writerStage } from "./scaffold-count.ts";
+import { EVENT_DELETE, eventDeleteDryRun, eventDeletePath } from "./event-delete.ts";
 import { AREA_MERGE, areaMergeCompareView, areaMergePath, areaMergeReportView, areaMergeRequest, areaMergeRollbackView, areaMergeStatusView } from "./area-merge.ts";
 import { boundStand, feedCount, feedDecisionView, feedModerationView, findFeedPost, requireFeedPost, requireFeedReports, requireImageReleasable, textOrNull } from "./feed-moderation.ts";
 import { LABEL_RULE_SENTENCE, namesRoleType, readRoleTypes, roleTypeReview, roleTypesMissing, roleTypesPath, roleTypesUnavailable } from "./festival-role-types.ts";
@@ -3196,6 +3197,14 @@ add(areaMerge, "rollback", {
 add(areaMerge, "compare", {
   method: "POST", service: "event", path: (input) => areaMergePath(input, "/compare"),
   run: async (input, client, context) => areaMergeCompareView(await areaMergeRequest(client, context, "POST", areaMergePath(input, "/compare"), { merge_run_id: string(input, "merge_run_id") })),
+});
+
+// Deleting a festival day or an event (event-loeschen v1 § 2.1, § 7), stage 1: the dry run only. The event is read
+// first by the generic preflight (it must belong to the selected club); a refusal becomes its reviewed reason
+// event_delete_<code> (event-delete.ts). The dry run takes no body.
+add(EVENT_DELETE as K8ActionId, "preview", {
+  method: "POST", service: "event", path: (input) => eventDeletePath(input, "/dry-run"),
+  run: async (input, client, context) => eventDeleteDryRun(input, client, context),
 });
 
 // Public anchor sources of the festival page (homepage-datenanker v1.3 § 1): the public routes the

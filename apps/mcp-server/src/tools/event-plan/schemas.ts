@@ -2285,6 +2285,47 @@ const mergeDecisions = z.record(
   z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu),
   z.literal("festbereich_gewinnt"),
 ).refine((value) => Object.keys(value).length <= 500, "Höchstens 500 Entscheidungen.");
+/**
+ * The report of the deletion dry run (event-loeschen v1 § 2.1, stage 1): ids, codes, counts and hashes as the
+ * event-service sent them (event-delete.ts keeps only these fields), with the connector's German summary built
+ * from them. The stage-1 extras (stufe; geprueft and hinweis per service; teilwert, markiert and codes per
+ * kind) are optional, later stages may leave them out. Never an open output; person ids never pass (EL-A11).
+ */
+const deleteCode = z.string().regex(/^[A-Za-z0-9_.:-]{1,120}$/u);
+const deleteCount = z.number().int().min(0);
+const deleteContract = z.string().regex(/^[a-z0-9-]{1,60}\/[0-9]{1,4}$/u);
+const deleteKind = z.object({
+  art: deleteCode, loeschen: deleteCount, nur_verbergen: deleteCount, bleibt: deleteCount, sperrt: deleteCount, schon_geloescht: deleteCount,
+  teilwert: deleteCount.optional(), markiert: deleteCount.optional(), codes: z.array(deleteCode).max(100).optional(),
+}).strict();
+const deleteService = z.object({
+  service: deleteCode, vertrag: deleteContract.nullable(), plan_hash: mergeHash.nullable(),
+  geprueft: z.boolean().optional(), hinweis: z.string().max(200).nullable().optional(),
+  arten: z.array(deleteKind).max(200),
+}).strict();
+// § 3.6: null, or the first reason the target is in operation: the day (null for shifts), the reason word
+// (zeitfenster, tag_ohne_zeit, schichten, schichten_unbekannt), the end of the window or the number of shifts.
+const deleteInOperation = z.object({
+  event_id: uuid.nullable(), grund: deleteCode, bis: z.string().max(64).optional(), anzahl: deleteCount.optional(),
+}).strict().nullable();
+const deleteReport = z.object({
+  vertrag: deleteContract,
+  stufe: z.number().int().min(1).max(9).optional(),
+  deletion_run_id: uuid,
+  art: z.enum(["festtag", "event"]),
+  event_id: uuid,
+  event_ids: z.array(uuid).min(1).max(101),
+  plan_hash: mergeHash,
+  gueltig_bis: z.string().max(64),
+  bestaetigungen_noetig: z.array(deleteCode).max(20),
+  gesperrt: z.array(z.object({ service: deleteCode, code: deleteCode, anzahl: deleteCount }).strict()).max(500),
+  dienste: z.array(deleteService).max(50),
+  personen_betroffen: z.object({ eingeteilte: deleteCount, eingeladene: deleteCount }).strict(),
+  im_betrieb: deleteInOperation,
+  benachrichtigung_vorgabe: z.boolean(),
+  recht_wurzel_noetig: z.boolean(),
+}).strict();
+const eventDeleteOutput = z.object({ bericht: deleteReport, zusammenfassung: z.string().max(10_000) }).strict();
 
 export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContract>> = Object.freeze({
   "cai.event.01.list": contract(plain({ range: localRange, view: z.string().max(80).optional(), complexity: z.enum(["simple", "multi_day"]).optional(), limit: z.number().int().min(1).max(200).default(50), cursor: z.string().max(500).optional() })),
@@ -2547,6 +2588,11 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     branch("rollback", { event_id: uuid.describe("Kennung der Festwurzel."), merge_run_id: uuid.describe("Kennung des Laufs.") }, true),
     branch("compare", { event_id: uuid.describe("Kennung der Festwurzel."), merge_run_id: uuid.describe("Kennung des Laufs.") }),
   ]), areaMergeOutput),
+  // Deleting a festival day or an event (event-loeschen v1 § 7), stage 1: only preview, the dry run without a
+  // confirmation. Stage 2 makes this a union with run, status, deleted_list and restore.
+  "cai.event.45.event_delete": contract(branch("preview", {
+    event_id: uuid.describe("Kennung des Festtags (löscht nur diesen Tag) oder des Events (löscht es mit allen Festtagen)."),
+  }), eventDeleteOutput),
   // The emergency brake "Mitmachen pausieren" (guest-feed v2.1 § 2): get reads, set true at once, false confirmed.
   "cai.event.43.live_pause": contract(union([
     branch("get", { event_id: uuid }),
