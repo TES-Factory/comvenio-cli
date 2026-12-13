@@ -33,6 +33,7 @@ export function actionToolName(actionId: string): string {
 // guest-feed v2.1, accepted for DEV only (Tom 2026-12-12).
 // cai.event.44.area_merge: the merge of the day areas of a festival (festival-areas v1 § 7, § 8, accepted for DEV
 // only, 2026-12-11).
+// cai.event.45.event_delete: deleting a festival day or an event (event-loeschen v1 § 7, accepted for DEV only, 2026-12-13).
 export const DEVELOPMENT_RELEASED_ACTION_IDS: ReadonlySet<string> = new Set([
   "cai.event.35.page_scaffold", "cai.plan.14.model", "cai.event.36.feed_list_post_moderation_approve_reject",
   "cai.event.37.feed_image_upload", "cai.event.38.public_anchor_sources", "cai.event.39.festival_requests",
@@ -42,6 +43,7 @@ export const DEVELOPMENT_RELEASED_ACTION_IDS: ReadonlySet<string> = new Set([
   "cai.plan.17.surfaces",
   "cai.event.43.live_pause",
   "cai.event.44.area_merge",
+  "cai.event.45.event_delete",
 ]);
 /**
  * Actions that exist only on DEV (Test-Personas, Tom 2026-12-05): never in the production

@@ -272,6 +272,10 @@ export abstract class K8ToolSet {
         if (definition.action_id === "cai.event.44.area_merge" && error.detail === "area_merge_lauf_unbekannt") {
           throw createConnectorError({ code: "NOT_FOUND", message: "Diesen Lauf gibt es für dieses Fest nicht.", request_id: context.request_id, retryable: false, detail: error.detail });
         }
+        // event-loeschen v1 § 2.1: the event is unknown (or of another club) at the dry run; the reviewed reason.
+        if (definition.action_id === "cai.event.45.event_delete" && error.detail === "event_delete_event_nicht_gefunden") {
+          throw createConnectorError({ code: "NOT_FOUND", message: "Dieses Event gibt es nicht.", request_id: context.request_id, retryable: false, detail: error.detail });
+        }
         throw connectorError(context, "NOT_FOUND", "Die angeforderte Event-/Plan-Ressource wurde nicht gefunden.");
       }
       throw error;
