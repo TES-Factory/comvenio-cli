@@ -1999,10 +1999,10 @@ simple(festivalRoles, "set", "PUT", by("/events/", "event_id", "/festival-roles"
 // Festival role types and club templates (festival-roles v1 § 3.1-3.3, § 10.2-10.5).
 const roleTypes = "cai.event.42.festival_role_types" as const;
 const TYPE_FIELDS = [
-  "id", "event_id", "label", "label_plural", "short_label", "icon", "head_text", "sort_order", "legacy_key",
+  "id", "event_id", "label", "label_plural", "short_label", "icon", "head_text", "sort_order", "im_einsatz_nennen", "legacy_key",
   "source_template_id", "person_count", "consented_person_count",
 ] as const;
-const TEMPLATE_FIELDS = ["id", "label", "label_plural", "short_label", "icon", "head_text", "sort_order"] as const;
+const TEMPLATE_FIELDS = ["id", "label", "label_plural", "short_label", "icon", "head_text", "sort_order", "im_einsatz_nennen"] as const;
 const pick = (row: JsonObject, fields: readonly string[]): JsonObject =>
   Object.fromEntries(fields.filter((name) => row[name] !== undefined).map((name) => [name, row[name]!]));
 const rows = (value: JsonValue): JsonObject[] => Array.isArray(value) ? value.map(asObject) : [];
@@ -3386,14 +3386,38 @@ export function hasK8OperationHandler(actionId: K8ActionId, operation: string): 
 // answer of § 2.2 unchanged (no redaction, no calculation; the output schema keeps § 2.2 and
 // refuses an incomplete answer). The event is read first and must belong to the selected club.
 // 409 keine_festwurzel / kein_fest (§ 2.1 Nr. 2) carry the CLI's own reasons.
+/** § 2.1, § 4.1: 409 keine_festwurzel / kein_fest and 422 of the day, with the CLI's own reasons. */
+function overviewReason(detail: string, code: string): string | undefined {
+  if (code === "CONFLICT") return detail === "keine_festwurzel" ? "festival_overview_not_root" : detail === "kein_fest" ? "festival_overview_not_festival" : undefined;
+  if (code === "VALIDATION_FAILED") return detail === "tag_ungueltig" ? "festival_overview_tag_invalid" : detail === "tag_nicht_im_fest" ? "festival_overview_tag_not_in_festival" : undefined;
+  return undefined;
+}
 add("cai.event.41.festival_overview", "festival_overview", {
   method: "GET", service: "event", path: by("/events/", "event_id", "/festival-overview"),
   prepare: (input, client, context) => eventOfClub(input, client, context, false),
-  refusal_reason: (detail, code) => code !== "CONFLICT" ? undefined
-    : detail === "keine_festwurzel" ? "festival_overview_not_root"
-    : detail === "kein_fest" ? "festival_overview_not_festival"
-    : undefined,
+  refusal_reason: overviewReason,
+  // festival-overview v1.1 § 2.1: the optional day goes on as the query parameter tag, nothing else.
+  query: (input) => (typeof input.tag === "string" ? { tag: input.tag } : undefined),
   response: (value) => value,
+});
+// festival-overview v1.1 § 4, § 8: the contacts in the operation, the answer of § 4.1 unchanged (also telefon_bis).
+// The event is read first and belongs to the selected club; the service's 409 keine_festwurzel / kein_fest
+// carry the same reasons as the overview. The answer is not stored by the CLI.
+add("cai.event.41.festival_overview", "einsatz_kontakte", {
+  method: "GET", service: "event", path: by("/events/", "event_id", "/einsatz-kontakte"),
+  prepare: (input, client, context) => eventOfClub(input, client, context, false),
+  query: (input) => (typeof input.tag === "string" ? { tag: input.tag } : undefined),
+  refusal_reason: overviewReason,
+  response: (value) => value,
+});
+// festival-overview v1.1 § 4.8: the flag of a contact on the route of update, with the confirmation of the person
+// in the body (dienstnummer_bestaetigt only when setting). The service checks the club, the member and the right.
+simple("cai.event.14.contact_list_add_update_delete", "dienstnummer", "PATCH", by("/events/contacts/", "contact_id"), {
+  body: (i) => ({ dienstnummer: i.dienstnummer!, ...(i.dienstnummer === true ? { dienstnummer_bestaetigt: i.dienstnummer_bestaetigt! } : {}) }),
+  refusal_reason: (detail, code) => code !== "VALIDATION_FAILED" ? undefined
+    : detail === "dienstnummer_nur_ohne_mitglied" ? "contact_dienstnummer_member"
+    : detail === "bestaetigung_fehlt" ? "contact_dienstnummer_confirmation_missing"
+    : undefined,
 });
 
 export async function executeK8Operation(

@@ -199,6 +199,11 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   // only after the right check on the festival root and the CLI's club check of the event.
   "festival_overview_not_root",
   "festival_overview_not_festival",
+  // festival-overview v1.1 § 2.1, § 4.8: 422 tag_ungueltig / tag_nicht_im_fest and of the flag, renamed by the handlers.
+  "festival_overview_tag_invalid",
+  "festival_overview_tag_not_in_festival",
+  "contact_dienstnummer_member",
+  "contact_dienstnummer_confirmation_missing",
   // shift-confirmation v1 § 1, § 3 (SC-A11): the task-service's 409 refusals of a self entry, an
   // assignment, a response, a confirmation or a type change. Each answers after the right check
   // and names the state of the caller's own shift or assignment, nothing of another person or club.
