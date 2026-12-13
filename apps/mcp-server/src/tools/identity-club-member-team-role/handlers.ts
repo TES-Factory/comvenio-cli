@@ -520,6 +520,42 @@ async function weeklyPreviewMode(client: ComvenioApiClient, context: RequestCont
   });
 }
 
+/** v1.2 W4.4, S5: every range of weekly_preview.create this CLI can show and keep. */
+const AUTOMATION_KNOWN_RANGES = ["next_week", "next_7_days", "this_week", "today", "weekend"] as const;
+
+/**
+ * S10: the ai-service answers an outdated client with 409 {"detail": "automation_changed",
+ * "reason": "automation_client_outdated"}; the client writes it as "automation_changed (reason:
+ * automation_client_outdated)". The bare code counts as well.
+ */
+function isClientOutdated(detail: string | undefined): boolean {
+  if (detail === undefined) return false;
+  return detail === "automation_client_outdated"
+    || (detail.startsWith("automation_changed (") && /(?:\(|, )reason: automation_client_outdated(?:,|\))/u.test(detail));
+}
+
+/**
+ * v1.2 W5.2, W13 S1, S10: saving weekend is refused with 422 {"detail": "capability_input_invalid",
+ * "field": "range", "reason": "weekend_club_only" | "weekend_not_switched"}; the client writes it as
+ * "capability_input_invalid (field: range, reason: <reason>)". Each reason gets its own reviewed
+ * code with the fixed sentence; any other refusal stays as it was.
+ */
+const WEEKEND_SAVE_REASONS: ReadonlySet<string> = new Set(["weekend_club_only", "weekend_not_switched"]);
+const WEEKEND_SAVE_DETAIL = /^capability_input_invalid \((?:[^)]*, )?reason: ([a-z_]+)(?:,[^)]*)?\)$/u;
+
+function weekendSaveRefusal(context: RequestContext, error: unknown): unknown {
+  if (!isConnectorError(error) || error.code !== "VALIDATION_FAILED" || error.detail === undefined) return error;
+  const reason = WEEKEND_SAVE_DETAIL.exec(error.detail)?.[1];
+  if (reason === undefined || !WEEKEND_SAVE_REASONS.has(reason)) return error;
+  return createConnectorError({
+    code: "VALIDATION_FAILED",
+    message: "Die Automatisierung wurde nicht gespeichert.",
+    detail: reason,
+    request_id: context.request_id,
+    retryable: false,
+  });
+}
+
 export const K7_CONFIRMATION_PREPARERS: Readonly<Partial<Record<K7ActionId, K7ConfirmationPreparer>>> = Object.freeze({
   "cai.club.40.font_remove": prepareFontRemove,
 });
@@ -569,6 +605,11 @@ const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
   async "cai.club.11.weekly_preview_create"(input, context, client): Promise<JsonValue> {
     const clubId = string(input, "club_id");
     const mode = await weeklyPreviewMode(client, context, clubId);
+    // v1.2 W7, F2: only the new way has the weekend. The old way refuses before any write and
+    // never retries with a week (WV-A17); `umstellung`/`rueckweg` already stopped above (S10).
+    if (mode === "alt" && record(input).range === "weekend") {
+      throw weeklyPreviewRefusal(context, "weekly_preview_weekend_unavailable");
+    }
     if (mode === "alt") {
       const run = await weeklyPreviewCall(context, () => request(client, context, "POST", "ai",
         `/club-agents/${clubId}/weekly-previews/create`, { body: without(record(input), ["club_id"]) }));
@@ -674,12 +715,34 @@ const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
     return request(client, context, "GET", "ai", `${automationPath(input)}/runs`);
   },
   async "cai.club.20.automation_create"(input, context, client) {
-    return request(client, context, "POST", "ai", `/automations/${string(input, "club_id")}`, {
-      body: nested(input, "automation"),
-    });
+    try {
+      return await request(client, context, "POST", "ai", `/automations/${string(input, "club_id")}`, {
+        body: nested(input, "automation"),
+      });
+    } catch (error) {
+      throw weekendSaveRefusal(context, error);
+    }
   },
   async "cai.club.21.automation_update"(input, context, client) {
-    return request(client, context, "PATCH", "ai", automationPath(input), { body: nested(input, "changes") });
+    const changes = nested(input, "changes");
+    // event-wochenvorschau v1.2 W4.4, W13 S5: with args, name the ranges this CLI knows, so the
+    // ai-service refuses instead of letting an unknown stored range be replaced silently.
+    const body: JsonObject = changes.args === undefined ? changes : { ...changes, known_ranges: [...AUTOMATION_KNOWN_RANGES] };
+    try {
+      return await request(client, context, "PATCH", "ai", automationPath(input), { body });
+    } catch (error) {
+      error = weekendSaveRefusal(context, error);
+      if (isConnectorError(error) && isClientOutdated(error.detail)) {
+        throw createConnectorError({
+          code: "CONFLICT",
+          message: "Die Automatisierung wurde nicht geändert.",
+          detail: "automation_client_outdated",
+          request_id: context.request_id,
+          retryable: false,
+        });
+      }
+      throw error;
+    }
   },
   async "cai.club.22.automation_pause"(input, context, client) {
     return request(client, context, "POST", "ai", `${automationPath(input)}/pause`, { query: versionQuery(input) });
