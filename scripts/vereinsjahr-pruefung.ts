@@ -30,6 +30,7 @@
 //   COMVENIO_CLI_PROFILE=dev VEREIN_SIM_DIR=<dir> bun run scripts/vereinsjahr-pruefung.ts [2023 2024 2025 2026] [--out <file>]
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { brauchtOrt, lokalOrt } from "./lokal-ort";
 import { POSITIONS } from "./vereinsjahr-positions";
 
 export const DEV_CLUB = "57eb2f95-238c-4f3f-a932-aa8e20959510";
@@ -432,7 +433,7 @@ const cliHub: Hub = {
 };
 
 if (import.meta.main) {
-  const dir = process.env.VEREIN_SIM_DIR ?? join(import.meta.dir, "vereinsjahr-sim");
+  const dir = brauchtOrt(lokalOrt("vereinsjahr-sim", "VEREIN_SIM_DIR"), "VEREIN_SIM_DIR");
   const code = run(process.argv.slice(2), {
     loadState: () => {
       const file = join(dir, "state.json");

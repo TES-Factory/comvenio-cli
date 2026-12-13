@@ -18,3 +18,11 @@ apps/mcp-server/dist/
 # Probelauf (comvenio-cli-doku 09): transcripts and reports can show club data — never commit them
 probelauf/berichte/
 /docs/tech/inventar.yaml
+
+# Simulation and test-run data can show club data — it lies in the product's local place
+# (scripts/lokal-ort.ts), never in this repository
+scripts/finance-sim/berichte/
+scripts/vereinsjahr-sim/berichte/
+scripts/*/berichte/
+scripts/**/state*.json
+scripts/**/log.jsonl

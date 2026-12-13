@@ -19,11 +19,12 @@
 // A repeated run writes nothing twice: state file, stable idempotency keys, and the
 // take-over itself answers "already taken over".
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { brauchtOrt, lokalOrt } from "./lokal-ort";
 import { join } from "node:path";
 
 import { assertDevClub, cli, dayOf, fin, idOf, list } from "./finance-flow-z2";
 
-const HERE = process.env.FLUSS_Z4_DIR ?? join(import.meta.dir, "finance-flow-z4");
+const HERE = lokalOrt("finance-flow-z4", "FLUSS_Z4_DIR");
 const PREFIX = "[Fluss Z4]";
 const YEAR = Number(process.env.FLUSS_Z4_YEAR ?? 2021);
 /** Years other runs own: never book there. */
@@ -225,7 +226,7 @@ function project(): { id: string; items: Record<ItemKey, string>; sources: Recor
 
 async function main() {
   if (RESERVED_YEARS.includes(YEAR)) throw new Error(`Das Jahr ${YEAR} gehört einem anderen Lauf — FLUSS_Z4_YEAR anders setzen.`);
-  mkdirSync(HERE, { recursive: true });
+  mkdirSync(brauchtOrt(HERE, "FLUSS_Z4_DIR"), { recursive: true });
   state = existsSync(STATE_FILE) ? JSON.parse(readFileSync(STATE_FILE, "utf8")) : {};
   assertDevClub(cli(["whoami", "--json"]));
 

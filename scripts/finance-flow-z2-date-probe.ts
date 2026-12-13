@@ -18,6 +18,7 @@
 //   COMVENIO_CLI_PROFILE=dev bun run scripts/finance-flow-z2-date-probe.ts   # run on DEV
 //   bun run scripts/finance-flow-z2-date-probe.ts --check                    # offline
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { brauchtOrt } from "./lokal-ort";
 import { join } from "node:path";
 
 import { act, assertDevClub, cli, dayOf, DEV_CLUB, fin, idOf, list, RESERVED_YEARS, runDir, stepKey } from "./finance-flow-z2.ts";
@@ -149,7 +150,7 @@ async function main() {
   if (process.env.FLUSS_Z2_YEAR !== undefined) throw new Error("FLUSS_Z2_YEAR gehört zum anderen Lauf und änderte die Schlüssel dieses Laufs — bitte entfernen.");
   const wrong = checkSoll();
   if (wrong.length) throw new Error(wrong.join("; "));
-  mkdirSync(DIR, { recursive: true });
+  mkdirSync(brauchtOrt(DIR, "FLUSS_Z2_DIR"), { recursive: true });
   state = existsSync(STATE_FILE) ? JSON.parse(readFileSync(STATE_FILE, "utf8")) : {};
   report("läuft"); // an aborted run never leaves an older green report behind
   assertDevClub(cli(["whoami", "--json"]));

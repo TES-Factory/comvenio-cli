@@ -12,16 +12,17 @@
 //
 // Only the Comvenio DEV club 57eb2f95-238c-4f3f-a932-aa8e20959510 — checked
 // before the first write. Run:
-//   COMVENIO_CLI_PROFILE=dev VEREIN_SIM_DIR=<dir> VEREIN_SIM_PRUEFER=<persona.json> \
+//   COMVENIO_CLI_PROFILE=dev [VEREIN_SIM_DIR=<dir>] VEREIN_SIM_PRUEFER=<persona.json> \
 //     bun run scripts/vereinsjahr-sim.ts [2023 2024 2025]
 // VEREIN_SIM_PRUEFER points to the create answer of cai.persona.01.create (client
 // id and secret of the second person); it is read, never logged.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { brauchtOrt, lokalOrt } from "./lokal-ort";
 import { POSITIONS, speisenSatz, type EventKey, type Pos } from "./vereinsjahr-positions";
 
 const CLI_DIR = join(import.meta.dir, "..");
-const HERE = process.env.VEREIN_SIM_DIR ?? join(import.meta.dir, "vereinsjahr-sim");
+const HERE = brauchtOrt(lokalOrt("vereinsjahr-sim", "VEREIN_SIM_DIR"), "VEREIN_SIM_DIR");
 mkdirSync(join(HERE, "berichte"), { recursive: true });
 const STATE_FILE = join(HERE, "state.json");
 const LOG_FILE = join(HERE, "log.jsonl");
