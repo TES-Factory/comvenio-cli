@@ -2,7 +2,7 @@
 id: wochenvorschau
 kategorie: thema
 domaenen: [weekly-preview]
-stichwoerter: [wochenvorschau, flyer, vorlage, template, telegram, plan, umstellung, entwurf]
+stichwoerter: [wochenvorschau, wochenendvorschau, wochenende, flyer, vorlage, template, telegram, plan, umstellung, entwurf]
 ---
 
 # Wochenvorschau
@@ -40,8 +40,8 @@ oder App, nie über das CLI.
 2. Ohne `"team_ids"` fließen alle Mannschaften der Abteilung ein; mit
    `"team_ids":["<team-id-a>","<team-id-b>"]` nur die genannten. `"event_ids"` wählt einzelne
    Termine aus.
-3. `"range"` ist `next_week` oder `next_7_days`; mit `"telegram": true` geht der Entwurf nach der
-   Freigabe zusätzlich an die verknüpften Telegram-Chats.
+3. `"range"` ist `next_week`, `next_7_days` oder `weekend`; mit `"telegram": true` geht der
+   Entwurf nach der Freigabe zusätzlich an die verknüpften Telegram-Chats.
 4. Die Action ist `critical_write`: Der Aufruf liefert zunächst eine Vorschau mit `preview_id` und
    `confirmation_token`; der Entwurf selbst entsteht erst mit der Bestätigung und wartet danach in
    Web oder App auf die Freigabe.
@@ -53,6 +53,35 @@ oder App, nie über das CLI.
 6. Optional `"idempotency_key"` (1 bis 120 Zeichen) in der Eingabe: Derselbe Schlüssel mit
    denselben Angaben liefert dieselbe Wochenvorschau; derselbe Schlüssel mit anderen Angaben wird
    abgelehnt (`idempotency_conflict`).
+
+### Wochenendvorschau (Freitag bis Sonntag)
+
+1. `"range":"weekend"` erstellt eine Wochenendvorschau für das kommende Wochenende, Freitag 00:00
+   bis Sonntag 24:00 (deutsche Zeit). Läuft gerade ein Wochenende, gilt dieses ganze Wochenende,
+   auch mit den schon vergangenen Terminen. Karte, Freigabe und Teilen-Seite sind dieselben wie bei
+   der Wochenvorschau; nur der Titel heißt „Wochenendvorschau“ und die Leiste zeigt Fr, Sa, So.
+2. **Nur für umgestellte Vereine.** Ist der Verein noch nicht umgestellt, sagt das CLI vor jedem
+   Schreiben ab: `weekly_preview_weekend_unavailable` („Die Wochenendvorschau gibt es für diesen
+   Verein noch nicht.“). Es entsteht keine Wochenvorschau an ihrer Stelle; wer eine Woche will,
+   ruft ausdrücklich mit `next_week` oder `next_7_days` auf.
+3. Wird der Verein gerade umgestellt, kommt wie bei jedem Zeitraum zuerst
+   `weekly_preview_switch_in_progress`.
+4. Kennt der Dienst das Wochenende noch nicht, kommt `weekly_preview_invalid`; auch dann wird nichts
+   mit einer Woche nachgeholt.
+
+### Automatisierungen mit Zeitraum ändern
+
+`cai.club.21.automation_update` mit `"args"` sendet die Zeiträume mit, die dieses CLI kennt. Nutzt
+die gespeicherte Automatisierung einen Zeitraum, den diese Fassung noch nicht kennt, ändert der
+Dienst nichts und antwortet mit `automation_client_outdated`: Automatisierung mit
+`cai.club.18.automation_show` neu lesen und das CLI aktualisieren. Änderungen ohne `"args"` (Name,
+Zeitplan, Pause) gehen immer.
+
+Eine Automatisierung mit `"range":"weekend"` speichert der Dienst (`cai.club.20.automation_create`,
+`cai.club.21.automation_update`) nur als Vereinsautomatisierung und nur für einen umgestellten
+Verein. Sonst ändert er nichts und antwortet mit `weekend_club_only` („Das Wochenende gibt es
+bisher nur für Vereinsautomatisierungen.“) bzw. `weekend_not_switched` („Die Wochenendvorschau gibt
+es für diesen Verein noch nicht.“).
 
 ### Wochenvorschauen ansehen
 
@@ -77,6 +106,7 @@ Noch nicht als Action verfügbar — in der Web-App erledigen.
 comvenio action call cai.club.11.weekly_preview_create --input '{"department_id":"<department-id>","range":"next_week","telegram":false}'
 comvenio action confirm --preview-id <preview-id> --confirmation-token=<confirmation-token> --idempotency-key <schlüssel>
 comvenio action call cai.club.11.weekly_preview_create --input '{"department_id":"<department-id>","team_ids":["<team-id-a>","<team-id-b>"],"range":"next_7_days","telegram":true}'
+comvenio action call cai.club.11.weekly_preview_create --input '{"department_id":"<department-id>","range":"weekend","telegram":false}'
 comvenio action call cai.club.12.weekly_preview_list --input '{"department_id":"<department-id>","limit":20}'
 comvenio action call cai.club.12.weekly_preview_list --input '{"plan_id":"<plan-id>","limit":20}'
 ```
@@ -107,6 +137,11 @@ comvenio action call cai.club.12.weekly_preview_list --input '{"plan_id":"<plan-
 - `CONFLICT` mit `weekly_preview_moved` — „Die Wochenvorschau ist umgezogen. Bitte lade die Seite
   neu oder aktualisiere die Kommandozeile.“ Eine ältere CLI-Fassung hat den alten Weg genommen:
   CLI aktualisieren und erneut aufrufen.
+- `CONFLICT` mit `weekly_preview_weekend_unavailable` — „Die Wochenendvorschau gibt es für diesen
+  Verein noch nicht.“ Der Verein ist noch nicht umgestellt; es wurde nichts angelegt.
+- `CONFLICT` mit `automation_client_outdated` — bei `cai.club.21.automation_update` mit `"args"`:
+  die Automatisierung nutzt einen Zeitraum, den diese CLI-Fassung nicht kennt. Neu lesen, CLI
+  aktualisieren.
 - `CONFLICT` mit `idempotency_conflict` — „Diese Anfrage wurde schon mit anderen Angaben
   gestellt.“ Für neue Angaben einen neuen `idempotency_key` nehmen.
 - `CONFLICT` mit `weekly_preview_source_unavailable` — „Die Termine konnten gerade nicht geladen

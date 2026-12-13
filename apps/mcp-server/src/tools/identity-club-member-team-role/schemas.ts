@@ -1152,7 +1152,8 @@ export const K7_ACTION_SCHEMAS: Readonly<Record<K7ActionId, K7ActionSchemaContra
       department_name: shortText.optional(),
       team_ids: z.array(uuid).max(100).optional(),
       event_ids: z.array(uuid).max(100).optional(),
-      range: z.enum(["next_week", "next_7_days"]).default("next_week"),
+      // event-wochenvorschau v1.2 W7: weekend (Fr–So) only for clubs in mode `neu`; the handler refuses it otherwise.
+      range: z.enum(["next_week", "next_7_days", "weekend"]).default("next_week"),
       telegram: z.boolean().default(false),
       idempotency_key: z.string().trim().min(1).max(120).optional(),
     }).strict(),
