@@ -55,11 +55,12 @@
 //   bun run scripts/finance-flow-z42.ts --check                           # offline
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { brauchtOrt, lokalOrt } from "./lokal-ort";
 import { join } from "node:path";
 
 import { act, cli, DEV_CLUB, dayOf, idOf, list } from "./finance-flow-z2";
 
-const HERE = process.env.FLUSS_Z42_DIR ?? join(import.meta.dir, "finance-flow-z42");
+const HERE = lokalOrt("finance-flow-z42", "FLUSS_Z42_DIR");
 const PREFIX = "[Fluss Z4.2]";
 const YEAR = Number(process.env.FLUSS_Z42_YEAR ?? 2030);
 const NEXT = YEAR + 1;
@@ -915,7 +916,7 @@ async function main() {
   const bookings: any[] = dataset.verlauf.buchungen.filter((b: any) => b.art !== "TRANSFER");
   const [bsd1, bsd2] = ["BSD1", "BSD2"].map((id) => dataset.verlauf.bescheide.find((b: any) => b.id === id));
   const projectTitle = `${PREFIX} ${YEAR} ${S.vorhaben.titel}`;
-  mkdirSync(HERE, { recursive: true });
+  mkdirSync(brauchtOrt(HERE, "FLUSS_Z42_DIR"), { recursive: true });
   state = existsSync(STATE_FILE) ? JSON.parse(readFileSync(STATE_FILE, "utf8")) : {};
   report("läuft"); // an aborted run never leaves an older green report behind
   bindDev(false);

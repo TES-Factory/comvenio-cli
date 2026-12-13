@@ -48,6 +48,7 @@ import {
   WEB_DOMAINS,
   werteAus,
 } from "./probelauf.ts";
+import { brauchtOrt, lokalOrt } from "./lokal-ort.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -133,7 +134,7 @@ if (whoami.ok) {
 }
 
 const lauf = new Date().toISOString().replace(/[:.]/gu, "-");
-const ziel = resolve(option("--ziel") ?? join(ROOT, "probelauf", "berichte"), lauf);
+const ziel = resolve(option("--ziel") ?? brauchtOrt(lokalOrt("probelauf", "PROBELAUF_ZIEL"), "PROBELAUF_ZIEL (oder --ziel)"), lauf);
 mkdirSync(ziel, { recursive: true });
 writeFileSync(join(ziel, "katalog.json"), `${JSON.stringify(katalog, null, 2)}\n`);
 
