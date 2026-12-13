@@ -48,6 +48,10 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   // name only the state of the caller's own club or of this program.
   "weekly_preview_weekend_unavailable",
   "automation_client_outdated",
+  // v1.2 W5.2, W13 S1/S10: the ai-service's refusal to save weekend (personal automation, club
+  // not switched yet); fixed words about the caller's own club, read back from `reason`.
+  "weekend_club_only",
+  "weekend_not_switched",
   "automation_changed",
   "automation_paused",
   "automation_limit_reached",

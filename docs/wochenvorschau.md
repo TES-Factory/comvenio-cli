@@ -77,6 +77,12 @@ Dienst nichts und antwortet mit `automation_client_outdated`: Automatisierung mi
 `cai.club.18.automation_show` neu lesen und das CLI aktualisieren. Änderungen ohne `"args"` (Name,
 Zeitplan, Pause) gehen immer.
 
+Eine Automatisierung mit `"range":"weekend"` speichert der Dienst (`cai.club.20.automation_create`,
+`cai.club.21.automation_update`) nur als Vereinsautomatisierung und nur für einen umgestellten
+Verein. Sonst ändert er nichts und antwortet mit `weekend_club_only` („Das Wochenende gibt es
+bisher nur für Vereinsautomatisierungen.“) bzw. `weekend_not_switched` („Die Wochenendvorschau gibt
+es für diesen Verein noch nicht.“).
+
 ### Wochenvorschauen ansehen
 
 1. Umgestellter Verein:

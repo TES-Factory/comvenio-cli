@@ -230,4 +230,58 @@ describe("Automatisierungen over OAuth (automatisierungen-07, cai.club.16–25)"
     const caught = await handler(input as Args[0], context, client as unknown as Args[2]).then(() => null, (error: unknown) => error);
     expect(caught).toMatchObject({ code: "CONFLICT", detail: "automation_changed (live_version: 4)" });
   });
+
+  // event-wochenvorschau v1.2 W5.2, W13 S1, S10: saving weekend is refused with 422
+  // {"detail": "capability_input_invalid", "field": "range", "reason": …}; each reason gets its own sentence.
+  for (const [reason, sentence] of [
+    ["weekend_club_only", "Das Wochenende gibt es bisher nur für Vereinsautomatisierungen."],
+    ["weekend_not_switched", "Die Wochenendvorschau gibt es für diesen Verein noch nicht."],
+  ] as const) {
+    for (const actionId of ["cai.club.20.automation_create", "cai.club.21.automation_update"] as const) {
+      test(`S10: ${actionId} 422 ${reason} reaches the person as its fixed sentence`, async () => {
+        const { createComvenioApiClient } = await import("@comvenio/comvenio-client");
+        const { K7_ACTION_HANDLERS } = await import("../src/tools/identity-club-member-team-role/handlers.ts");
+        const { publicToolError } = await import("../src/public-tool-error.ts");
+        const handler = K7_ACTION_HANDLERS[actionId]!;
+        type Args = Parameters<typeof handler>;
+        const context = {
+          request_id: "66666666-6666-4666-8666-666666666666", surface: "cli", provider: null, subject_id: userId,
+          oauth_grant_id: "77777777-7777-4777-8777-777777777777", club_id: clubId, department_id: null,
+          scopes: ["club.read", "club.write"], capability_version: "A".repeat(43), locale: "de-DE", timezone: "Europe/Berlin",
+        } as unknown as Args[1];
+        const client = createComvenioApiClient({ gatewayBaseUrl: "https://apidev.comvenio.app" }, {
+          fetch: async () => Response.json({ detail: "capability_input_invalid", field: "range", reason }, { status: 422 }),
+        });
+        const raw = actionId === "cai.club.20.automation_create"
+          ? { club_id: clubId, automation: { kind: "personal", name: "N", capability_id: "weekly_preview.create", trigger: { type: "manual" }, args: { range: "weekend" } } }
+          : { club_id: clubId, automation_id: automationId, changes: { expected_version: 3, args: { range: "weekend" } } };
+        const input = K7_ACTION_SCHEMAS[actionId].input.parse(raw);
+        const caught = await handler(input as Args[0], context, client as unknown as Args[2]).then(() => null, (error: unknown) => error);
+        expect(caught).toMatchObject({ code: "VALIDATION_FAILED", detail: reason });
+        const answer = publicToolError(context as never, "https://mcp.comvenio.app", caught, "write", actionId);
+        expect(answer.structuredContent).toMatchObject({ code: "VALIDATION_FAILED", detail: reason });
+        const text = (answer.content[0] as { text: string }).text;
+        expect(text).toContain(sentence);
+        expect(text).not.toContain("capability_input_invalid");
+      });
+    }
+  }
+
+  test("S10: another capability_input_invalid stays as it was", async () => {
+    const { createComvenioApiClient } = await import("@comvenio/comvenio-client");
+    const { K7_ACTION_HANDLERS } = await import("../src/tools/identity-club-member-team-role/handlers.ts");
+    const handler = K7_ACTION_HANDLERS["cai.club.21.automation_update"]!;
+    type Args = Parameters<typeof handler>;
+    const context = {
+      request_id: "66666666-6666-4666-8666-666666666666", surface: "cli", provider: null, subject_id: userId,
+      oauth_grant_id: "77777777-7777-4777-8777-777777777777", club_id: clubId, department_id: null,
+      scopes: ["club.read", "club.write"], capability_version: "A".repeat(43), locale: "de-DE", timezone: "Europe/Berlin",
+    } as unknown as Args[1];
+    const client = createComvenioApiClient({ gatewayBaseUrl: "https://apidev.comvenio.app" }, {
+      fetch: async () => Response.json({ detail: "capability_input_invalid", field: "range" }, { status: 422 }),
+    });
+    const input = K7_ACTION_SCHEMAS["cai.club.21.automation_update"].input.parse({ club_id: clubId, automation_id: automationId, changes: { expected_version: 3, args: { range: "x" } } });
+    const caught = await handler(input as Args[0], context, client as unknown as Args[2]).then(() => null, (error: unknown) => error);
+    expect(caught).toMatchObject({ code: "VALIDATION_FAILED", detail: "capability_input_invalid (field: range)" });
+  });
 });

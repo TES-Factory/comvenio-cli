@@ -74,6 +74,12 @@ automation uses a range this version does not know yet, the service changes noth
 `automation_client_outdated`: read the automation again with `cai.club.18.automation_show` and
 update the CLI. Changes without `"args"` (name, schedule, pause) always work.
 
+The service saves an automation with `"range":"weekend"` (`cai.club.20.automation_create`,
+`cai.club.21.automation_update`) only as a club automation and only for a switched club. Otherwise
+it changes nothing and answers `weekend_club_only` ("The weekend is available only for club
+automations so far.") or `weekend_not_switched` ("The weekend preview is not available for this
+club yet.").
+
 ### Viewing weekly previews
 
 1. Switched club:
