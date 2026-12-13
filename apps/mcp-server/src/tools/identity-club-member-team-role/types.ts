@@ -56,6 +56,10 @@ export const K7_ACTION_IDS = [
   "cai.club.38.message_list",
   "cai.club.39.message_post",
   "cai.club.40.font_remove",
+  // Release of club data for Comvenio Studio (contract club-data-read v1 § 4.4).
+  "cai.club.42.studio_share_get",
+  "cai.club.43.studio_share_set",
+  "cai.club.44.studio_share_revoke",
   "cai.member.01.list",
   "cai.member.02.show",
   "cai.member.03.add",

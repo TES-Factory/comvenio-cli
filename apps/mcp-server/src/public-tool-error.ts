@@ -60,6 +60,16 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "invalid_args",
   "invalid_schedule",
   "invalid_trigger",
+  // club-service club_studio_share.py (club-data-read v1 § 4.2, § 4.4), answered only after
+  // manage_club_settings as a real club role in the club of the sign-in: a space id bound to another
+  // club (the code names no club), a source outside the register or not offered here. share_changed is
+  // the connector's own stop of cai.club.43/44 before any write.
+  "space_taken",
+  "share_source_unknown",
+  "source_unknown",
+  "share_changed",
+  // 404 of the revocation; shown only for cai.club.44 (REVIEWED_NOT_FOUND).
+  "share_not_found",
   // club-service club_home_publish.py, 409 on a stale base (community-hub 15 DC-3,
   // BUG 15339d90): the client turns it into the bare code (no changed/added/removed
   // rows), and cai.community.06.club_page publish only sends after assertOwnClubPage
@@ -866,6 +876,8 @@ const REVIEWED_NOT_FOUND: ReadonlyMap<string, string> = new Map([
   ["area_merge_lauf_unbekannt", "cai.event.44.area_merge"],
   // event-loeschen v1 § 2.1, § 2.6: the event is unknown; the service answers an event of another club the same way.
   ["event_delete_event_nicht_gefunden", "cai.event.45.event_delete"],
+  // club-data-read v1 § 4.4: the club of the sign-in has no active release for Comvenio Studio.
+  ["share_not_found", "cai.club.44.studio_share_revoke"],
 ]);
 // event-wochenvorschau v1 § 10: the mode route answers 404 to a caller who is not a member of the
 // club of the sign-in; the same answer for create and list, it names nothing of another club.
