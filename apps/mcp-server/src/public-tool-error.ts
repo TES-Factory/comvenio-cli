@@ -43,6 +43,11 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "weekly_preview_source_unavailable",
   "weekly_preview_invalid",
   "weekly_preview_plan_id_required",
+  // event-wochenvorschau v1.2 W7, W13 S5/S10: the CLI's own refusal of the weekend for a club not
+  // in mode `neu` (before any write), and the ai-service's refusal of an outdated client. Both
+  // name only the state of the caller's own club or of this program.
+  "weekly_preview_weekend_unavailable",
+  "automation_client_outdated",
   "automation_changed",
   "automation_paused",
   "automation_limit_reached",

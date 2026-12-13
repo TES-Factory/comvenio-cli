@@ -40,6 +40,7 @@ const TEXTS = {
   idempotency_conflict: "Diese Anfrage wurde schon mit anderen Angaben gestellt.",
   weekly_preview_invalid: "Die Angaben für die Wochenvorschau passen nicht.",
 } as const;
+const WEEKEND_UNAVAILABLE = "Die Wochenendvorschau gibt es für diesen Verein noch nicht.";
 type Code = keyof typeof TEXTS;
 const STATUS: Record<Code, number> = {
   weekly_preview_switch_in_progress: 409, weekly_preview_moved: 409, weekly_preview_rights: 403,
@@ -159,10 +160,13 @@ describe("Wochenvorschau: definitions (event-wochenvorschau v1 § 9.3)", () => {
     }
   });
 
-  test("create input: same fields, range only next_week/next_7_days, unknown fields refused", () => {
+  test("create input: same fields, range next_week/next_7_days/weekend (v1.2 W7), unknown fields refused", () => {
     const schema = K7_ACTION_SCHEMAS[CREATE].input;
     const input = schema.parse({ club_id: clubId, department_id: departmentId }) as Record<string, unknown>;
     expect(input.range).toBe("next_week");
+    expect((schema.parse({ club_id: clubId, department_id: departmentId, range: "weekend" }) as Record<string, unknown>).range).toBe("weekend");
+    expect(() => schema.parse({ club_id: clubId, department_id: departmentId, range: "today" })).toThrow();
+    expect(() => schema.parse({ club_id: clubId, department_id: departmentId, range: "Wochenende" })).toThrow();
     expect(input.telegram).toBe(false);
     expect(() => schema.parse({ club_id: clubId, department_id: departmentId, range: "this_week" })).toThrow();
     expect(() => schema.parse({ club_id: clubId, department_id: departmentId, approve: true })).toThrow();
@@ -315,5 +319,60 @@ describe("Wochenvorschauen ansehen (cai.club.12) je Modus", () => {
     const { client } = gateway({ [MODE]: mode("alt"), [OLD_LIST]: refusal("weekly_preview_moved") });
     const error = await refused(LIST, { club_id: clubId, plan_id: planId }, client);
     expect(shownText(error, LIST, "read")).toContain(TEXTS.weekly_preview_moved);
+  });
+});
+
+// Contract event-wochenvorschau v1.2 W7, W8.2, W9 Nr. 12, W13 S10: only the new way gets the
+// weekend; every other mode refuses before any write and never falls back to a week.
+describe("Wochenendvorschau (cai.club.11, range weekend) je Modus", () => {
+  test("neu: weekend reaches the event-service unchanged", async () => {
+    const weekendRead = { ...previewRead, range_kind: "weekend" };
+    const { client, seen } = gateway({ [MODE]: mode("neu"), [NEW_CREATE]: { status: 201, body: weekendRead } });
+    const out = await call(CREATE, { club_id: clubId, department_id: departmentId, range: "weekend" }, client);
+    expect(seen.map((item) => `${item.method} ${item.path}`)).toEqual([MODE, NEW_CREATE]);
+    expect(seen[1]!.body).toEqual({ department_id: departmentId, range: "weekend", telegram: false, ausloeser: "cli" });
+    expect(out).toMatchObject({ weekly_preview_id: previewId, status: "entwurf" });
+  });
+
+  test("alt: refused before any write with its own reason, no second try with a week", async () => {
+    const { client, seen } = gateway({ [MODE]: mode("alt"), [OLD_CREATE]: { status: 201, body: oldRun } });
+    const error = await refused(CREATE, { club_id: clubId, department_id: departmentId, range: "weekend" }, client);
+    expect(error).toMatchObject({ code: "CONFLICT", detail: "weekly_preview_weekend_unavailable" });
+    expect(seen.map((item) => `${item.method} ${item.path}`)).toEqual([MODE]);
+    const text = shownText(error, CREATE, "write");
+    expect(text).toContain(WEEKEND_UNAVAILABLE);
+    expect(text).not.toMatch(/Capability|Skill|Plan|Lauf/u);
+  });
+
+  test("alt through a 404 of the mode route without a code: the same refusal, nothing written", async () => {
+    const { client, seen } = gateway({ [OLD_CREATE]: { status: 201, body: oldRun } });
+    const error = await refused(CREATE, { club_id: clubId, department_id: departmentId, range: "weekend" }, client);
+    expect(error).toMatchObject({ code: "CONFLICT", detail: "weekly_preview_weekend_unavailable" });
+    expect(seen).toHaveLength(1);
+  });
+
+  for (const value of ["umstellung", "rueckweg"]) {
+    test(`${value}: the switch text of § 10 comes first (S10), nothing written`, async () => {
+      const { client, seen } = gateway({ [MODE]: mode(value) });
+      const error = await refused(CREATE, { club_id: clubId, department_id: departmentId, range: "weekend" }, client);
+      expect(error).toMatchObject({ code: "CONFLICT", detail: "weekly_preview_switch_in_progress" });
+      expect(seen).toHaveLength(1);
+      expect(shownText(error, CREATE, "write")).toContain(TEXTS.weekly_preview_switch_in_progress);
+    });
+  }
+
+  test("an older event-service answers 422: the § 10 text, exactly one create, no week", async () => {
+    const { client, seen } = gateway({ [MODE]: mode("neu"), [NEW_CREATE]: refusal("weekly_preview_invalid") });
+    const error = await refused(CREATE, { club_id: clubId, department_id: departmentId, range: "weekend" }, client);
+    expect(error).toMatchObject({ code: "VALIDATION_FAILED", detail: "weekly_preview_invalid" });
+    expect(seen.map((item) => `${item.method} ${item.path}`)).toEqual([MODE, NEW_CREATE]);
+    expect(seen.some((item) => (item.body as Record<string, unknown> | undefined)?.range === "next_week")).toBe(false);
+    expect(shownText(error, CREATE, "write")).toContain(TEXTS.weekly_preview_invalid);
+  });
+
+  test("a week stays as before in mode alt (WV-A19)", async () => {
+    const { client, seen } = gateway({ [MODE]: mode("alt"), [OLD_CREATE]: { status: 201, body: oldRun } });
+    await call(CREATE, { club_id: clubId, department_id: departmentId, range: "next_7_days" }, client);
+    expect(seen.map((item) => `${item.method} ${item.path}`)).toEqual([MODE, OLD_CREATE]);
   });
 });
