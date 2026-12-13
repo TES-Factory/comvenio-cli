@@ -295,6 +295,14 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
     op({ name: "rollback", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", AREA_MERGE, "preflight"), route("POST", "event", `${AREA_MERGE}/rollback`)] }),
     op({ name: "compare", permissions: policy(["manage_events"]), routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("POST", "event", `${AREA_MERGE}/compare`, "read")] }),
   ] }),
+  // Deleting a festival day or an event with all its days (contract event-loeschen v1 § 2.1, § 7). Stage 1 builds
+  // only preview: the event-service's dry run stores a report and deletes nothing, so it is a reversible write
+  // without a confirmation (§ 7). The service checks manage_events (§ 2.6); the event is read first and must
+  // belong to the selected club. run, status, deleted_list and restore follow in stage 2.
+  // Released on DEV only: DEVELOPMENT_RELEASED_ACTION_IDS in development-only.ts.
+  "cai.event.45.event_delete": action({ action_id: "cai.event.45.event_delete", domain: "event", source_action: "event-delete preview", operations: [
+    op({ name: "preview", risk: "reversible_write", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("POST", "event", "/events/{event_id}/deletion/dry-run")] }),
+  ] }),
   // The emergency brake "Mitmachen pausieren" of a festival (guest-feed v2.1 § 2): get reads the value of
   // the festival (a festival day follows it), set pulls it at once and lets it go only after a confirmation
   // (tool-sets.ts CONFIRMS_WHEN). Its own route; never a write of the event's feature_profile.

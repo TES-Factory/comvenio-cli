@@ -228,6 +228,14 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "area_merge_lauf_nicht_freigebbar",
   "area_merge_lauf_nicht_zurueckspielbar",
   "area_merge_lauf_nicht_vergleichbar",
+  // event-loeschen v1 § 2.1, § 11 (cai.event.45.event_delete, event-delete.ts): the event-service's codes of the
+  // dry run, prefixed by the connector, after the CLI's club check of the event. Fixed words of the caller's own
+  // event; the 404 and the 403 pass only for their action (REVIEWED_NOT_FOUND, REVIEWED_REFUSALS).
+  "event_delete_event_nicht_gefunden",
+  "event_delete_recht_wurzel_noetig",
+  "event_delete_fest_wird_umgestellt",
+  "event_delete_lauf_unterbrochen",
+  "event_delete_loeschung_laeuft",
   // festival-areas v1 § 2.3 to § 4 (handlers.ts AREA_DAY_CODES): the codes of the day routes, prefixed by the connector; the forms
   // with counts (tag_hat_eintraege) or the festival root (bereich_gehoert_zum_fest) also in FESTIVAL_LIST_FORMS.
   "area_day_fest_nicht_umgestellt",
@@ -821,7 +829,9 @@ Object.assign(V2_SENTENCES as Record<string, (x: V2Extras) => string | null>, {
 // einteilung_nur_planer (shift-confirmation v1 § 3.1): assignments to shifts in a bulk creation
 // need manage_tasks for the shift; it names the caller's missing right, nothing of another club.
 // weekly_preview_rights (event-wochenvorschau v1 § 10): the caller lacks event rights in the department.
-const REVIEWED_REFUSALS: ReadonlySet<string> = new Set(["invitation_required", "result_entry_not_allowed", "einteilung_nur_planer", "weekly_preview_rights"]);
+// event_delete_recht_wurzel_noetig (event-loeschen v1 § 2.6): deleting this festival day also touches structures of
+// the festival root, where the caller lacks manage_events; it names the caller's missing right, nothing else.
+const REVIEWED_REFUSALS: ReadonlySet<string> = new Set(["invitation_required", "result_entry_not_allowed", "einteilung_nur_planer", "weekly_preview_rights", "event_delete_recht_wurzel_noetig"]);
 // One 404 names its reason, and only for its own action: the club of the sign-in has no tax
 // profile at all (steuerprofil v1 § 1). The club comes from the sign-in, so the reason tells
 // nothing about another club.
@@ -840,6 +850,8 @@ const REVIEWED_NOT_FOUND: ReadonlyMap<string, string> = new Map([
   ["nicht_gefunden", "cai.task.12.assignment_list_show_update_delete"],
   // festival-areas v1 § 7.4: the run is unknown at the selected club's festival (after the club check).
   ["area_merge_lauf_unbekannt", "cai.event.44.area_merge"],
+  // event-loeschen v1 § 2.1, § 2.6: the event is unknown; the service answers an event of another club the same way.
+  ["event_delete_event_nicht_gefunden", "cai.event.45.event_delete"],
 ]);
 // event-wochenvorschau v1 § 10: the mode route answers 404 to a caller who is not a member of the
 // club of the sign-in; the same answer for create and list, it names nothing of another club.

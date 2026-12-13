@@ -111,7 +111,7 @@ export function formatActionDescription(actionId: string, tool: ConnectorTool): 
  * A different key on confirm is CONFIRMATION_MISMATCH (K16).
  */
 export function formatCallText(result: Json, idempotencyKey: string | undefined, lang: PublicErrorLang = "de"): string {
-  const lines = [areaMergeText(result, lang) ?? JSON.stringify(result, null, 2), ...copyNotices(result, lang)];
+  const lines = [areaMergeText(result, lang) ?? eventDeleteText(result, lang) ?? JSON.stringify(result, null, 2), ...copyNotices(result, lang)];
   const confirmation = object(result.confirmation);
   const key = typeof confirmation?.idempotency_key === "string" ? confirmation.idempotency_key : idempotencyKey;
   if (
@@ -135,6 +135,23 @@ export function formatCallText(result: Json, idempotencyKey: string | undefined,
 /** Text output of `action confirm`: the answer as JSON, a merge report as its summary. */
 export function formatConfirmText(result: Json, lang: PublicErrorLang = "de"): string {
   return areaMergeText(result, lang) ?? JSON.stringify(result, null, 2);
+}
+
+/**
+ * The preview of cai.event.45.event_delete (event-loeschen v1 § 7, stage 1) as the connector's summary with
+ * deletion_run_id and plan_hash; the full report stays in --json. null for any other answer.
+ */
+function eventDeleteText(result: Json, lang: PublicErrorLang): string | null {
+  if (result.action_id !== "cai.event.45.event_delete") return null;
+  const answer = object(result.result);
+  const report = object(answer?.bericht);
+  if (!answer || !report || typeof answer.zusammenfassung !== "string") return null;
+  return [
+    answer.zusammenfassung,
+    `deletion_run_id: ${typeof report.deletion_run_id === "string" ? report.deletion_run_id : "–"}`,
+    `plan_hash: ${typeof report.plan_hash === "string" ? report.plan_hash : "–"}`,
+    lang === "en" ? "The full report (services, kinds, codes): the same call with --json." : "Der volle Bericht (Dienste, Arten, Codes): derselbe Aufruf mit --json.",
+  ].join("\n");
 }
 
 /**
