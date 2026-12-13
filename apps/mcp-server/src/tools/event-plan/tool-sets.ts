@@ -120,6 +120,8 @@ function validateK8RuntimeCoverage(): void {
 const CONFIRMS_WHEN: Readonly<Record<string, (input: { [key: string]: JsonValue }) => boolean>> = {
   "cai.event.36.feed_list_post_moderation_approve_reject:leinwand": (input) => input.leinwand === true,
   "cai.event.43.live_pause:set": (input) => input.pausiert === false,
+  // festival-overview v1.1 § 4.8: setting the flag is confirmed, taking it back is the safe direction.
+  "cai.event.14.contact_list_add_update_delete:dienstnummer": (input) => input.dienstnummer === true,
 };
 
 function confirmsBeforeWriting(actionId: string, operation: string, input: JsonValue): boolean {
