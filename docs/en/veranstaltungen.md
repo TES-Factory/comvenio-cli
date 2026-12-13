@@ -348,6 +348,20 @@ If a festival has its areas twice – once at the festival and once more per fes
 
 The answers carry ids, codes and counts only. A word this CLI does not know appears as `unbekannt`. Services carry short names (`content`, `message`, `task`, `supply`, `event`).
 
+### Delete a festival day or an event: preview (DEV only, stage 1)
+
+`cai.event.45.event_delete` prepares deleting a festival day or an event with all its festival days (contract event-loeschen v1, DEV only). This stage has only the preview (`preview`): Comvenio runs a dry run, stores its report and **deletes nothing**. The preview needs no confirmation, but the scope `event.write` and `manage_events` (for a festival day at the day, for areas of the whole festival also at the festival; for an event at the event). The event must belong to the selected club. Deleting comes with the next stage (`run` with confirmation), together with the state, the list of deleted events and restoring.
+
+```bash
+comvenio action call cai.event.45.event_delete --input '{"operation":"preview","event_id":"<festival-day-id or event-id>"}'
+```
+
+- The id of a festival day (with `parent_event_id`) deletes only this day (`art: festtag`); the id of an event without a parent deletes it with all its festival days (`art: event`).
+- The text output shows the summary (in German): kind, number of events, blocks per part, confirmations needed, persons concerned (counts only), the sums per part (delete, only hide, stays, blocks, already deleted, partial value, marked) and `gueltig_bis`, plus `deletion_run_id` and `plan_hash`. Parts this stage does not check yet read "nicht geprüft (Stufe 3)" and block at the same time (`dienst_nicht_pruefbar`); a part that did not answer reads "nicht prüfbar (…)".
+- With `--json` the full report comes unchanged in `bericht` (`vertrag`, `stufe`, `deletion_run_id`, `art`, `event_id`, `event_ids`, `plan_hash`, `gueltig_bis`, `bestaetigungen_noetig`, `gesperrt`, `dienste` with `arten` per part, `personen_betroffen`, `im_betrieb`, `benachrichtigung_vorgabe`, `recht_wurzel_noetig`) and the summary in `zusammenfassung`. The report never contains ids of persons.
+- The report is valid until `gueltig_bis` (15 minutes); a new preview for the same target makes earlier ones invalid.
+- Blocks and errors are listed in [fehlerbilder.md](fehlerbilder.md) under `event_delete_…` and the blocks of `cai.event.45.event_delete`.
+
 ### Handle festival requests (DEV only)
 
 Sponsor and contact requests that guests send through "Sponsor werden" and "Kontakt" on the festival page are handled with `cai.event.39.festival_requests` – the same list as the page "Festanfragen" in the club area, also after the festival was deleted. Whoever may manage events (`manage_events`) reads and handles them – club-wide or in the festival department, the department the festival was in when the request arrived; this holds for sponsor and contact requests. Taking a request over as a sponsor needs `manage_sponsors` in the target department in addition. Whoever may only manage sponsors (`manage_sponsors`) sees no festival request. A request you may not read, that belongs to another club or whose period has run out does not exist for you (`festival_request_not_found`).
@@ -1682,6 +1696,7 @@ Purpose: Wer arbeitet wann und wo — und wo ist noch Platz für mich?
 - `cai.event.42.festival_role_types` — get, set, suggestions, templates_get, templates_set (read, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.event.43.live_pause` — get, set (read, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.event.44.area_merge` — status, dry_run, run, rollback, compare (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
+- `cai.event.45.event_delete` — preview (change) · Scopes: `event.write`
 - Fields and values: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"event"}'` (the sign-in sets `club_id` — never in `--input`)
 
 **plan**

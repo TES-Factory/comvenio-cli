@@ -376,6 +376,20 @@ Hat ein Fest Bereiche doppelt – einmal am Fest und je Festtag noch einmal als 
 
 Die Antworten enthalten nur Kennungen, Codes und Zahlen. Ein Wort, das diese CLI nicht kennt, erscheint als `unbekannt`. Die Dienste heißen kurz (`content`, `message`, `task`, `supply`, `event`).
 
+### Festtag oder Event löschen: Vorschau (nur DEV, Stufe 1)
+
+`cai.event.45.event_delete` bereitet das Löschen eines Festtags oder eines Events mit allen Festtagen vor (Vertrag event-loeschen v1, nur DEV). In dieser Stufe gibt es nur die Vorschau (`preview`): Comvenio macht einen Trockenlauf, speichert dessen Bericht und **löscht nichts**. Die Vorschau braucht keine Bestätigung, aber den Scope `event.write` und `manage_events` (beim Festtag am Festtag, für Bereiche des ganzen Fests zusätzlich am Fest; beim Event am Event). Das Event muss zum gewählten Verein gehören. Gelöscht wird erst mit der nächsten Stufe (`run` mit Bestätigung); dann gibt es auch Status, die Liste gelöschter Events und das Wiederherstellen.
+
+```bash
+comvenio action call cai.event.45.event_delete --input '{"operation":"preview","event_id":"<festtag-id oder event-id>"}'
+```
+
+- Die Kennung eines Festtags (mit `parent_event_id`) löscht nur diesen Tag (`art: festtag`); die Kennung eines Events ohne Elternteil löscht es mit allen Festtagen (`art: event`).
+- Die Textausgabe zeigt die Zusammenfassung: Art, Zahl der Events, Sperrgründe je Bereich, nötige Bestätigungen, betroffene Personen (nur Zahlen), die Summen je Bereich (löschen, nur verbergen, bleibt, sperrt, schon gelöscht, Teilwert, markiert) und `gueltig_bis`, dazu `deletion_run_id` und `plan_hash`. Bereiche, die diese Stufe noch nicht prüft, stehen als „nicht geprüft (Stufe 3)“ da und sperren zugleich (`dienst_nicht_pruefbar`); hat ein Bereich nicht geantwortet, steht „nicht prüfbar (…)“ da.
+- Mit `--json` kommt der volle Bericht unverändert in `bericht` (`vertrag`, `stufe`, `deletion_run_id`, `art`, `event_id`, `event_ids`, `plan_hash`, `gueltig_bis`, `bestaetigungen_noetig`, `gesperrt`, `dienste` mit `arten` je Bereich, `personen_betroffen`, `im_betrieb`, `benachrichtigung_vorgabe`, `recht_wurzel_noetig`) und die Zusammenfassung in `zusammenfassung`. Kennungen von Personen enthält der Bericht nie.
+- Der Bericht gilt bis `gueltig_bis` (15 Minuten); eine neue Vorschau für dasselbe Ziel macht frühere ungültig.
+- Sperrgründe und Fehler stehen in [fehlerbilder.md](fehlerbilder.md) unter `event_delete_…` und den Sperrgründen von `cai.event.45.event_delete`.
+
 ### Festanfragen bearbeiten (nur DEV)
 
 Sponsor- und Kontaktanfragen, die Gäste über „Sponsor werden“ und „Kontakt“ auf der Festseite senden, bearbeitest du mit `cai.event.39.festival_requests` – dieselbe Liste wie die Seite „Festanfragen“ im Vereinsbereich, auch wenn das Fest schon gelöscht ist. Lesen und bearbeiten darf, wer Veranstaltungen verwalten darf (`manage_events`) – vereinsweit oder in der Festabteilung, also der Abteilung, in der das Fest beim Eingang der Anfrage lag; das gilt für Sponsor- und Kontaktanfragen. Für die Übernahme als Sponsor brauchst du zusätzlich `manage_sponsors` in der Zielabteilung. Wer nur Sponsoren verwalten darf (`manage_sponsors`), sieht keine Festanfrage. Eine Anfrage, die du nicht lesen darfst, die zu einem anderen Verein gehört oder deren Frist abgelaufen ist, gibt es für dich nicht (`festival_request_not_found`).
@@ -1709,6 +1723,7 @@ Zweck: Wer arbeitet wann und wo — und wo ist noch Platz für mich?
 - `cai.event.42.festival_role_types` — get, set, suggestions, templates_get, templates_set (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.event.43.live_pause` — get, set (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.event.44.area_merge` — status, dry_run, run, rollback, compare (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
+- `cai.event.45.event_delete` — preview (ändern) · Scopes: `event.write`
 - Felder und Werte: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"event"}'` (`club_id` setzt die Anmeldung — nie in `--input`)
 
 **plan**

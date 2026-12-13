@@ -56,6 +56,8 @@ export const K8_EVENT_ACTION_IDS = [
   "cai.event.43.live_pause",
   // festival-areas v1 § 7, § 8: the merge of the day areas of a festival (dry run, run, roll back, compare), DEV only.
   "cai.event.44.area_merge",
+  // event-loeschen v1 § 7: deleting a festival day or an event with all its days; stage 1 only the preview (dry run), DEV only.
+  "cai.event.45.event_delete",
 ] as const;
 
 export const K8_PLAN_ACTION_IDS = [
