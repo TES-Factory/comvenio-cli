@@ -534,6 +534,28 @@ function isClientOutdated(detail: string | undefined): boolean {
     || (detail.startsWith("automation_changed (") && /(?:\(|, )reason: automation_client_outdated(?:,|\))/u.test(detail));
 }
 
+/**
+ * v1.2 W5.2, W13 S1, S10: saving weekend is refused with 422 {"detail": "capability_input_invalid",
+ * "field": "range", "reason": "weekend_club_only" | "weekend_not_switched"}; the client writes it as
+ * "capability_input_invalid (field: range, reason: <reason>)". Each reason gets its own reviewed
+ * code with the fixed sentence; any other refusal stays as it was.
+ */
+const WEEKEND_SAVE_REASONS: ReadonlySet<string> = new Set(["weekend_club_only", "weekend_not_switched"]);
+const WEEKEND_SAVE_DETAIL = /^capability_input_invalid \((?:[^)]*, )?reason: ([a-z_]+)(?:,[^)]*)?\)$/u;
+
+function weekendSaveRefusal(context: RequestContext, error: unknown): unknown {
+  if (!isConnectorError(error) || error.code !== "VALIDATION_FAILED" || error.detail === undefined) return error;
+  const reason = WEEKEND_SAVE_DETAIL.exec(error.detail)?.[1];
+  if (reason === undefined || !WEEKEND_SAVE_REASONS.has(reason)) return error;
+  return createConnectorError({
+    code: "VALIDATION_FAILED",
+    message: "Die Automatisierung wurde nicht gespeichert.",
+    detail: reason,
+    request_id: context.request_id,
+    retryable: false,
+  });
+}
+
 export const K7_CONFIRMATION_PREPARERS: Readonly<Partial<Record<K7ActionId, K7ConfirmationPreparer>>> = Object.freeze({
   "cai.club.40.font_remove": prepareFontRemove,
 });
@@ -693,9 +715,13 @@ const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
     return request(client, context, "GET", "ai", `${automationPath(input)}/runs`);
   },
   async "cai.club.20.automation_create"(input, context, client) {
-    return request(client, context, "POST", "ai", `/automations/${string(input, "club_id")}`, {
-      body: nested(input, "automation"),
-    });
+    try {
+      return await request(client, context, "POST", "ai", `/automations/${string(input, "club_id")}`, {
+        body: nested(input, "automation"),
+      });
+    } catch (error) {
+      throw weekendSaveRefusal(context, error);
+    }
   },
   async "cai.club.21.automation_update"(input, context, client) {
     const changes = nested(input, "changes");
@@ -705,6 +731,7 @@ const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
     try {
       return await request(client, context, "PATCH", "ai", automationPath(input), { body });
     } catch (error) {
+      error = weekendSaveRefusal(context, error);
       if (isConnectorError(error) && isClientOutdated(error.detail)) {
         throw createConnectorError({
           code: "CONFLICT",
