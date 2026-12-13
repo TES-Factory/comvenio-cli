@@ -347,6 +347,30 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
       route(null, "GET", "event", "/events/{event_id}", "preflight"),
     ],
   }),
+  // Release of club data for Comvenio Studio (contract club-data-read v1 § 4.3, § 4.4): the club-service
+  // checks manage_club_settings as a real club role (nur_vereinsrolle). Setting and revoking read the
+  // release first, so the confirmation names the space and what happens to an active release.
+  "cai.club.42.studio_share_get": definition({
+    action_id: "cai.club.42.studio_share_get", domain: "club", source_action: "studio-share-get", scopes: CLUB_READ,
+    permission: policy(["manage_club_settings"]),
+    routes: [route(null, "GET", "club", "/clubs/{club_id}/studio-data-share")],
+  }),
+  "cai.club.43.studio_share_set": definition({
+    action_id: "cai.club.43.studio_share_set", domain: "club", source_action: "studio-share-set", scopes: [...CLUB_READ, ...ADMIN_WRITE],
+    permission: policy(["manage_club_settings"]), risk: "critical_write",
+    routes: [
+      route(null, "GET", "club", "/clubs/{club_id}/studio-data-share", "preflight"),
+      route(null, "PUT", "club", "/clubs/{club_id}/studio-data-share"),
+    ],
+  }),
+  "cai.club.44.studio_share_revoke": definition({
+    action_id: "cai.club.44.studio_share_revoke", domain: "club", source_action: "studio-share-revoke", scopes: [...CLUB_READ, ...ADMIN_WRITE],
+    permission: policy(["manage_club_settings"]), risk: "critical_write",
+    routes: [
+      route(null, "GET", "club", "/clubs/{club_id}/studio-data-share", "preflight"),
+      route(null, "DELETE", "club", "/clubs/{club_id}/studio-data-share"),
+    ],
+  }),
 
   "cai.member.01.list": definition({
     action_id: "cai.member.01.list", domain: "member", source_action: "list", scopes: MEMBER_BASIC,

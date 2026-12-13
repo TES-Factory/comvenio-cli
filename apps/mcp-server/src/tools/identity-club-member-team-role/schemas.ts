@@ -295,6 +295,55 @@ const fontRole = z.object({
 // them; read and written back unchanged, so a round trip through 03 and 05 loses no cut
 // (homepage-geruest-modus v2.3 § 4.2).
 const fontWeight = z.number().int().min(100).max(900).multipleOf(100);
+// Release of club data for Comvenio Studio (contract club-data-read v1 § 4.2, § 4.4, § 5): sources of
+// the register v1 in its order; the club-service refuses a source it does not offer (source_unknown).
+export const STUDIO_SHARE_SOURCES = [
+  "club_profile", "events", "event", "program", "areas", "festival_head",
+  "travel", "faq", "sponsors", "menu", "news",
+] as const;
+const studioSpaceId = z.string().regex(/^[a-z0-9][a-z0-9-]{2,63}$/u);
+const studioShareSet = z.object({
+  club_id: uuid,
+  studio_space_id: studioSpaceId,
+  sources: z.array(z.enum(STUDIO_SHARE_SOURCES)).min(1).max(STUDIO_SHARE_SOURCES.length)
+    .refine((list) => new Set(list).size === list.length, "sources nennt jede Quelle höchstens einmal."),
+  note: z.string().trim().min(1).max(200).optional(),
+}).strict();
+const studioInstant = z.string().max(64);
+const studioShareOutput = z.object({
+  id: uuid,
+  club_id: uuid,
+  recipient: z.string().max(40),
+  studio_space_id: z.string().max(64),
+  sources: z.array(z.string().max(40)).max(STUDIO_SHARE_SOURCES.length),
+  register_version: z.string().max(20),
+  replaces_share_id: uuid.nullable().optional(),
+  granted_by: uuid,
+  granted_at: studioInstant,
+  revoked_by: uuid.nullable().optional(),
+  revoked_at: studioInstant.nullable().optional(),
+  end_reason: z.string().max(40).nullable().optional(),
+  note: z.string().max(200).nullable().optional(),
+}).strip();
+const studioSnapshotProof = z.object({
+  snapshot_id: uuid,
+  share_id: uuid,
+  register_version: z.string().max(20),
+  sources: z.array(z.string().max(40)).max(STUDIO_SHARE_SOURCES.length),
+  taken_at: studioInstant,
+  completed_at: studioInstant,
+  studio_ref: z.string().max(200),
+  content_sha256: z.string().regex(/^[0-9a-f]{64}$/u),
+  files: z.array(z.object({
+    file_id: uuid, sha256: z.string().regex(/^[0-9a-f]{64}$/u), size: z.number().int().nonnegative(), content_type: z.string().max(100),
+  }).strip()).max(1_000),
+}).strip();
+const studioShareOverview = z.object({
+  active: studioShareOutput.nullable(),
+  history: z.array(studioShareOutput).max(100),
+  snapshots: z.array(studioSnapshotProof).max(100),
+}).strip();
+const studioShareRevoked = z.object({ revoked: z.literal(true), share_id: uuid, studio_space_id: z.string().max(64) }).strict();
 const clubFontFile = z.object({
   id: uuid,
   format: z.enum(["woff2", "ttf"]),
@@ -1289,6 +1338,9 @@ export const K7_ACTION_SCHEMAS: Readonly<Record<K7ActionId, K7ActionSchemaContra
   "cai.club.39.message_post": contract(z.object({
     club_id: uuid, channel_id: uuid, content: z.string().trim().min(1).max(10_000),
   }).strict(), messageOutput),
+  "cai.club.42.studio_share_get": contract(clubContext, studioShareOverview),
+  "cai.club.43.studio_share_set": contract(studioShareSet, studioShareOutput),
+  "cai.club.44.studio_share_revoke": contract(clubContext, studioShareRevoked),
   "cai.member.01.list": contract(z.object({ club_id: uuid, limit: z.number().int().min(1).max(100).default(50), offset: z.number().int().min(0).default(0) }).strict(), z.object({ items: z.array(memberListItem), limit: z.number().int(), offset: z.number().int(), total: z.number().int().nullable() }).strict()),
   "cai.member.02.show": contract(entityContext("member_id"), memberDetail),
   "cai.member.03.add": contract(z.object({ club_id: uuid, member: memberCreate }).strict(), memberListItem),

@@ -556,8 +556,97 @@ function weekendSaveRefusal(context: RequestContext, error: unknown): unknown {
   });
 }
 
+// Release of club data for Comvenio Studio (contract club-data-read v1 § 4.4). The confirmation
+// carries the statements of the dialog; the contract's paragraph signs stay out of the customer text.
+const STUDIO_SHARE_REGISTER_ORDER = [
+  "club_profile", "events", "event", "program", "areas", "festival_head",
+  "travel", "faq", "sponsors", "menu", "news",
+] as const;
+const STUDIO_SHARE_SCOPE = "Umfang: Studio liest nur, was Comvenio ohne Anmeldung ausgibt und was eure Schalter für Homepage, Termine und News öffentlich stellen. "
+  + "Freitexte, Anreise und Bilder können Personen erkennbar machen.";
+const STUDIO_SHARE_COPIES = "Kopien: Studio kann einen festen Stand (Snapshot) samt Bildern als Kopie speichern, um eine Präsentation abzunehmen.";
+const STUDIO_SHARE_REVOCATION = "Widerruf: Nach dem Widerruf liest Studio nichts mehr; offene Ansichten in Studio enden spätestens nach 60 Sekunden; "
+  + "gespeicherte Snapshots zeigt Studio nicht mehr an. Eine spätere neue Freigabe macht alte Snapshots nicht wieder sichtbar.";
+const STUDIO_SPACE_TEXT = /^[a-z0-9][a-z0-9-]{2,63}$/u;
+
+function studioSharePath(input: JsonValue): string {
+  return `/clubs/${string(input, "club_id")}/studio-data-share`;
+}
+
+function studioRecipient(spaceId: string): string {
+  return `Empfänger: Comvenio Studio (Produkt von TES), Bereich \`${spaceId}\`.`;
+}
+
+/** Sources in the order of the register; only known keys are named. */
+function studioSourceList(value: JsonValue | undefined): string {
+  const given = Array.isArray(value) ? value : [];
+  return STUDIO_SHARE_REGISTER_ORDER.filter((source) => given.includes(source)).join(", ");
+}
+
+/** The active release as the club-service reads it, reduced to what a confirmation names. */
+async function activeStudioShare(client: ComvenioApiClient, context: RequestContext, input: JsonValue): Promise<{ id: string; space: string; sources: string } | null> {
+  const overview = await request(client, context, "GET", "club", studioSharePath(input));
+  const active = overview !== null && typeof overview === "object" && !Array.isArray(overview) ? overview.active : undefined;
+  if (active === null) return null;
+  if (active === undefined || typeof active !== "object" || Array.isArray(active)
+    || typeof active.id !== "string" || !UUID_TEXT.test(active.id)
+    || typeof active.studio_space_id !== "string" || !STUDIO_SPACE_TEXT.test(active.studio_space_id)) {
+    throw createConnectorError({
+      code: "UPSTREAM_UNAVAILABLE", message: "Der Comvenio-Dienst hat keine freigegebene Antwortform geliefert.",
+      request_id: context.request_id, retryable: false,
+    });
+  }
+  return { id: active.id, space: active.studio_space_id, sources: studioSourceList(active.sources) };
+}
+
+function studioShareChanged(context: RequestContext): Error {
+  return createConnectorError({
+    code: "CONFLICT", message: "Die Freigabe für Comvenio Studio wurde seit der Vorschau geändert; nichts wurde gesendet.",
+    detail: "share_changed", request_id: context.request_id, retryable: false, nothing_written: true,
+  });
+}
+
+const prepareStudioShareSet: K7ConfirmationPreparer = async (input, context, client) => {
+  const active = await activeStudioShare(client, context, input);
+  const space = string(input, "studio_space_id");
+  const effect = active === null
+    ? ""
+    : active.space === space
+      ? ` Ersetzt die bestehende Freigabe für diesen Bereich (bisher: ${active.sources}).`
+      : ` Widerruft die bestehende Freigabe für Bereich \`${active.space}\`; deren Snapshots zeigt Studio nicht mehr an.`;
+  return {
+    safe_summary: `Gibt Daten des Vereins für Comvenio Studio frei.${effect} ${studioRecipient(space)} `
+      + `Quellen: ${studioSourceList(record(input).sources)}. ${STUDIO_SHARE_SCOPE} ${STUDIO_SHARE_COPIES} ${STUDIO_SHARE_REVOCATION}`,
+    bound: { active_share_id: active?.id ?? null },
+  };
+};
+
+const prepareStudioShareRevoke: K7ConfirmationPreparer = async (input, context, client) => {
+  const active = await activeStudioShare(client, context, input);
+  if (active === null) {
+    throw createConnectorError({
+      code: "NOT_FOUND", message: "Der Verein hat keine aktive Freigabe für Comvenio Studio.",
+      detail: "share_not_found", request_id: context.request_id, retryable: false,
+    });
+  }
+  return {
+    safe_summary: `Widerruft die Freigabe der Vereinsdaten für Comvenio Studio. ${studioRecipient(active.space)} `
+      + `Quellen bisher: ${active.sources}. ${STUDIO_SHARE_REVOCATION}`,
+    bound: { share_id: active.id, studio_space_id: active.space },
+  };
+};
+
+function studioPreviewMissing(context: RequestContext): Error {
+  return createConnectorError({
+    code: "CONFIRMATION_MISMATCH", message: "Die Vorschau fehlt; erst die Vorschau erzeugen, dann bestätigen.",
+    request_id: context.request_id, retryable: false,
+  });
+}
+
 export const K7_CONFIRMATION_PREPARERS: Readonly<Partial<Record<K7ActionId, K7ConfirmationPreparer>>> = Object.freeze({
   "cai.club.40.font_remove": prepareFontRemove,
+  "cai.club.43.studio_share_set": prepareStudioShareSet,
+  "cai.club.44.studio_share_revoke": prepareStudioShareRevoke,
 });
 
 const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
@@ -896,6 +985,53 @@ const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
       removed: { font_id: fontId, family: typeof bound?.family === "string" ? bound.family : "", file_ids: bound?.file_ids ?? [] },
       file_kept: true,
     };
+  },
+
+  // Release of club data for Comvenio Studio (contract club-data-read v1 § 4.4).
+  async "cai.club.42.studio_share_get"(input, context, client) {
+    return request(client, context, "GET", "club", studioSharePath(input));
+  },
+  // Confirmed release: sent only while the release the preview named is still the active one.
+  async "cai.club.43.studio_share_set"(input, context, client, bound) {
+    if (bound === undefined || !Object.hasOwn(bound, "active_share_id")) throw studioPreviewMissing(context);
+    const active = await activeStudioShare(client, context, input);
+    if ((active?.id ?? null) !== bound.active_share_id) throw studioShareChanged(context);
+    const data = record(input);
+    const body: JsonObject = { studio_space_id: string(input, "studio_space_id"), sources: data.sources ?? [] };
+    if (typeof data.note === "string") body.note = data.note;
+    return request(client, context, "PUT", "club", studioSharePath(input), { body });
+  },
+  // Confirmed revocation of the release the preview named; a lost answer is resolved by reading it.
+  async "cai.club.44.studio_share_revoke"(input, context, client, bound) {
+    const shareId = bound?.share_id;
+    const space = bound?.studio_space_id;
+    if (typeof shareId !== "string" || typeof space !== "string") throw studioPreviewMissing(context);
+    const active = await activeStudioShare(client, context, input);
+    if (active?.id !== shareId) throw studioShareChanged(context);
+    const revoked = { revoked: true, share_id: shareId, studio_space_id: space };
+    try {
+      await request(client, context, "DELETE", "club", studioSharePath(input));
+      return revoked;
+    } catch (error) {
+      const lost = isConnectorError(error) && (error.code === "UPSTREAM_TIMEOUT" || error.code === "UPSTREAM_UNAVAILABLE");
+      if (!lost) throw error;
+    }
+    let after: { id: string } | null;
+    try {
+      after = await activeStudioShare(client, context, input);
+    } catch {
+      throw createConnectorError({
+        code: "UPSTREAM_UNAVAILABLE", retryable: true, request_id: context.request_id,
+        message: "Die Verbindung brach nach dem Widerruf ab; ob die Freigabe widerrufen wurde, ist unbekannt. Bitte die Freigabe neu lesen (cai.club.42.studio_share_get).",
+      });
+    }
+    if (after?.id === shareId) {
+      throw createConnectorError({
+        code: "UPSTREAM_UNAVAILABLE", retryable: true, request_id: context.request_id,
+        message: "Die Verbindung brach ab; die Freigabe besteht weiterhin, nichts wurde widerrufen. Bitte erneut versuchen.",
+      });
+    }
+    return revoked;
   },
 
   async "cai.member.01.list"(input, context, client) {

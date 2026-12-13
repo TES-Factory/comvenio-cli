@@ -374,6 +374,36 @@ design theme uses the current font of the same family. If so, it stops with
 the family would get a new id. Upload it as a cut instead (`weight` and
 `style`); the family then keeps its id.
 
+### Releasing club data for Comvenio Studio
+
+A club can allow Comvenio Studio (a TES product) to read chosen sources of its
+public data for one Studio space (contract `club-data-read` v1 § 4). All three
+actions need the club-wide right `manage_club_settings` as a real club role; a
+right only in a department or operator access is not enough.
+
+- `cai.club.42.studio_share_get` shows the active release, the last ended ones
+  and the snapshot proofs.
+- `cai.club.43.studio_share_set` grants or changes the release: space id
+  `studio_space_id` (shown in Comvenio Studio in the club's space), sources
+  `sources` out of `club_profile`, `events`, `event`, `program`, `areas`,
+  `festival_head`, `travel`, `faq`, `sponsors`, `menu`, `news` and an optional
+  purpose `note` (at most 200 characters, no personal data). Other sources for
+  the same space replace the release; another space revokes the current one and
+  starts a new one.
+- `cai.club.44.studio_share_revoke` revokes the active release.
+
+Granting, changing and revoking first return a preview naming recipient,
+sources, scope, copies and revocation. Only `comvenio action confirm` makes it
+effective. If the release changed since the preview, the confirmation sends
+nothing (`CONFLICT` `share_changed`).
+
+```bash
+comvenio action call cai.club.42.studio_share_get --json
+comvenio action call cai.club.43.studio_share_set   --input '{"studio_space_id":"<space>","sources":["events","program"]}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token>   --idempotency-key <key> --json
+comvenio action call cai.club.44.studio_share_revoke --json
+```
+
 ### Removing a club font
 
 `cai.club.40.font_remove` takes one family out of `design_settings.fonts`. The
@@ -683,6 +713,9 @@ comvenio action call cai.profile.01.show --json
 - `cai.club.39.message_post` — message-post (change with confirmation) · Scopes: `club.write`
 - `cai.club.40.font_remove` — font-remove (change with confirmation) · Scopes: `club.read`, `admin.write`
 - `cai.club.41.event_copy_defaults` — list, set, reset (read, change, change with confirmation) · Scopes: `club.read`, `admin.write`
+- `cai.club.42.studio_share_get` — studio-share-get (read) · Scopes: `club.read`
+- `cai.club.43.studio_share_set` — studio-share-set (change with confirmation) · Scopes: `club.read`, `admin.write`
+- `cai.club.44.studio_share_revoke` — studio-share-revoke (change with confirmation) · Scopes: `club.read`, `admin.write`
 
 **feedback**
 

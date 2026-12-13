@@ -342,6 +342,11 @@ async function upstreamBody(response: Response): Promise<UpstreamBody> {
           }).slice(0, 10)
           : [];
         line = `${code}${text}${tabs.length ? ` (Tabs: ${tabs.join(", ")})` : ""}`;
+      } else if (entry.code === undefined && typeof (entry as { error?: unknown }).error === "string"
+        && SNAKE_ERROR_CODE.test((entry as { error: string }).error)) {
+        // {"error": "space_taken"} (club-service studio-data-share, club-data-read v1 § 4.4): the
+        // bare code only, never anything beside it.
+        line = (entry as { error: string }).error;
       }
     }
     if (!line) return { detail: null, required_scope: requiredScope, code: ownCode };

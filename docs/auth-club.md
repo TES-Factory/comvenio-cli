@@ -384,6 +384,37 @@ er mit `CONFLICT` ab, bevor die Datei verbraucht ist: Die Seite verlöre sonst i
 Schrift, weil die Familie eine neue Kennung bekäme. Stattdessen als Schnitt
 hochladen (`weight` und `style`); dann behält die Familie ihre Kennung.
 
+### Vereinsdaten für Comvenio Studio freigeben
+
+Ein Verein kann Comvenio Studio (Produkt von TES) erlauben, ausgewählte Quellen
+seiner öffentlichen Daten für einen Studio-Bereich zu lesen (Vertrag
+`club-data-read` v1 § 4). Alle drei Actions brauchen das vereinsweite Recht
+`manage_club_settings` als echte Vereinsrolle; ein Recht nur in einer Abteilung
+oder ein Betreiberzugang genügt nicht.
+
+- `cai.club.42.studio_share_get` zeigt die aktive Freigabe, die letzten
+  beendeten und die Snapshot-Nachweise.
+- `cai.club.43.studio_share_set` erteilt oder ändert die Freigabe: Bereichskennung
+  `studio_space_id` (steht in Comvenio Studio im Bereich des Vereins), Quellen
+  `sources` aus `club_profile`, `events`, `event`, `program`, `areas`,
+  `festival_head`, `travel`, `faq`, `sponsors`, `menu`, `news` und optional ein
+  Zweck `note` (höchstens 200 Zeichen, keine Personendaten). Andere Quellen für
+  denselben Bereich ersetzen die Freigabe; ein anderer Bereich widerruft die
+  bisherige und beginnt eine neue.
+- `cai.club.44.studio_share_revoke` widerruft die aktive Freigabe.
+
+Erteilen, Ändern und Widerrufen liefern zuerst eine Vorschau; sie nennt
+Empfänger, Quellen, Umfang, Kopien und Widerruf. Wirksam wird erst
+`comvenio action confirm`. Hat sich die Freigabe seit der Vorschau geändert,
+sendet die Bestätigung nichts (`CONFLICT` `share_changed`).
+
+```bash
+comvenio action call cai.club.42.studio_share_get --json
+comvenio action call cai.club.43.studio_share_set   --input '{"studio_space_id":"<bereich>","sources":["events","program"]}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token>   --idempotency-key <schlüssel> --json
+comvenio action call cai.club.44.studio_share_revoke --json
+```
+
 ### Vereinsschrift entfernen
 
 `cai.club.40.font_remove` nimmt eine Familie aus `design_settings.fonts`. Der
@@ -710,6 +741,9 @@ comvenio action call cai.profile.01.show --json
 - `cai.club.39.message_post` — message-post (ändern mit Bestätigung) · Scopes: `club.write`
 - `cai.club.40.font_remove` — font-remove (ändern mit Bestätigung) · Scopes: `club.read`, `admin.write`
 - `cai.club.41.event_copy_defaults` — list, set, reset (lesen, ändern, ändern mit Bestätigung) · Scopes: `club.read`, `admin.write`
+- `cai.club.42.studio_share_get` — studio-share-get (lesen) · Scopes: `club.read`
+- `cai.club.43.studio_share_set` — studio-share-set (ändern mit Bestätigung) · Scopes: `club.read`, `admin.write`
+- `cai.club.44.studio_share_revoke` — studio-share-revoke (ändern mit Bestätigung) · Scopes: `club.read`, `admin.write`
 
 **feedback**
 
