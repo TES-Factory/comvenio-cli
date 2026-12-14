@@ -153,4 +153,8 @@ export const FINANCE_DETAIL_CODES: ReadonlySet<string> = new Set([
   "instalment_entry_taken", "instalment_link_changed", "instalment_entry_changed", "instalment_loan_repaid",
   "instalment_receipt_ambiguous", "booking_date_required", "payment_date_required",
   "liquidity_window_invalid", "capital_confirmation_mismatch", "capital_confirmation_required", "service_type_invalid",
+  // Reasons of the v1.2/v1.3 routes the first lists missed (found 2026-12-14, when the Z4.2 run on DEV
+  // showed only "Die Eingabe passt nicht zur Action"). All of them answer after the finance right.
+  "take_over_duplicate_line", "take_over_sphere_required", "flow_link_conflict", "flow_node_changed",
+  "transfer_position_no_project", "reassign_transfer_entry", "reassign_external_source", "invalid_reference_date",
 ]);
