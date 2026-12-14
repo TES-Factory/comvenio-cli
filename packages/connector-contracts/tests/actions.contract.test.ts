@@ -245,8 +245,9 @@ describe("Comvenio connector inventory contract", () => {
     // +1 deleting a festival day or an event, stage 1 preview only, DEV only (contract event-loeschen v1 § 7, cai.event.45.event_delete).
     // +3 release of club data for Comvenio Studio (contract club-data-read v1 § 4.4, cai.club.42..44).
     // +2 announcements and supply requests of a festival, DEV only (contract festival-announcement v1.1 § 8, cai.event.46.announce, cai.event.47.supply_requests).
-    expect(directActionIds).toHaveLength(493);
-    expect(new Set(directActionIds).size).toBe(493);
+    // +1 "Ich helfe gern", the help offers of a festival, DEV only (contract shift-confirmation v1.1 § 7, cai.task.15.help_offer).
+    expect(directActionIds).toHaveLength(494);
+    expect(new Set(directActionIds).size).toBe(494);
     expect(additiveActionIds).toEqual([
       // Chronicle backfill (user-service, task ee9703ef): no legacy command; MasterAdmin only.
       "cai.chronicle.01.backfill",
@@ -456,6 +457,8 @@ describe("Comvenio connector inventory contract", () => {
       "cai.shopping.procurement.template_deactivate",
       "cai.shopping.procurement.template_update",
       "cai.shopping.procurement.templates",
+      // "Ich helfe gern", the help offers of a festival (contract shift-confirmation v1.1 § 7, DEV only): no legacy command.
+      "cai.task.15.help_offer",
       // Saisonale Mannschaften (K9): additive CLI namespace `comvenio teams`.
       "cai.teams.01.list",
       "cai.teams.02.show",
@@ -522,8 +525,8 @@ describe("Comvenio connector inventory contract", () => {
     expect(Object.keys(definitions).sort()).toEqual([...directActionIds].sort());
     expect(Object.keys(schemas).sort()).toEqual([...directActionIds].sort());
     expect(summary).toMatchObject({
-      discovered_actions: 493,
-      published_domain_actions: 491,
+      discovered_actions: 494,
+      published_domain_actions: 492,
       blocked_action_ids: [
         "cai.club.01.info",
         "cai.role.15.effective",
@@ -1213,20 +1216,20 @@ function k10Dependencies(client: ComvenioApiClient): K10ExecutionDependencies {
 }
 
 describe("K10 booking, object and task adapter contract", () => {
-  test("TC-01/TC-02: exposes all required entities and exactly 12/9/14 action contracts", () => {
+  test("TC-01/TC-02: exposes all required entities and exactly 12/9/15 action contracts", () => {
     expect(K10_BOOKING_ACTION_IDS).toHaveLength(12);
     expect(K10_OBJECT_ACTION_IDS).toHaveLength(9);
-    expect(K10_TASK_ACTION_IDS).toHaveLength(14);
-    expect(K10_ACTION_IDS).toHaveLength(35);
-    expect(Object.keys(K10_ACTION_DEFINITIONS)).toHaveLength(35);
-    expect(Object.keys(K10_ACTION_SCHEMAS)).toHaveLength(35);
+    expect(K10_TASK_ACTION_IDS).toHaveLength(15); // +1 cai.task.15.help_offer (shift-confirmation v1.1 § 7, DEV only)
+    expect(K10_ACTION_IDS).toHaveLength(36);
+    expect(Object.keys(K10_ACTION_DEFINITIONS)).toHaveLength(36);
+    expect(Object.keys(K10_ACTION_SCHEMAS)).toHaveLength(36);
     const client = k7Client(async () => []);
     const availability = new AvailabilityContract(client);
     expect(new BookingConflictPolicy(availability)).toBeInstanceOf(BookingConflictPolicy);
     const sets = createK10ToolSets(k10Dependencies(client));
     expect(sets.booking.listDefinitions()).toHaveLength(12);
     expect(sets.object.listDefinitions()).toHaveLength(9);
-    expect(sets.task.listDefinitions()).toHaveLength(14);
+    expect(sets.task.listDefinitions()).toHaveLength(15);
   });
 
   test("TC-03: booking reads require an explicit club, bounded range and IANA timezone", () => {

@@ -188,7 +188,9 @@ export abstract class K10ToolSet {
         // shift-confirmation v1 § 3.1: the target member is no active member of the shift's club.
         // confirm, reject and respond: the assignment is unknown or not the caller's (nicht_gefunden).
         const reviewed = (definition.action_id === "cai.task.08.assign" && error.detail === "mitglied_unbekannt")
-          || (definition.action_id === "cai.task.12.assignment_list_show_update_delete" && error.detail === "nicht_gefunden");
+          || (definition.action_id === "cai.task.12.assignment_list_show_update_delete" && error.detail === "nicht_gefunden")
+          // shift-confirmation v1.1 § 2.1, § 2.5: the festival or the own offer is unknown or not visible (one answer).
+          || (definition.action_id === "cai.task.15.help_offer" && error.detail === "help_offer_nicht_gefunden");
         const kept = reviewed ? { detail: error.detail } : {};
         throw createConnectorError({ code: "NOT_FOUND", message: "Die angeforderte Buchungs-, Objekt- oder Aufgabenressource wurde nicht gefunden.", request_id: context.request_id, retryable: false, ...kept });
       }

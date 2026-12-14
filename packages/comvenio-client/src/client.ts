@@ -418,7 +418,10 @@ function upstreamError(
   // definite refusal, never an unknown outcome. Only this code of the supply-service.
   // festival-areas v1 § 2.4: the event-service's day route refuses the same way when the entries of
   // the day cannot be counted (task- or supply-service down): the day is never deactivated blindly.
-  if (status === 503 && (service === "supply" || service === "event") && body.code === "pruefung_nicht_moeglich") {
+  // The task-service refuses the same way when the event-service cannot confirm a festival day of a
+  // task (festival-areas v1 § 3 Nr. 5) or the festival readers of a help offer (shift-confirmation
+  // v1.1 § 2: "Fällt die Auskunft aus: 503 pruefung_nicht_moeglich, nichts geschrieben").
+  if (status === 503 && (service === "supply" || service === "event" || service === "task") && body.code === "pruefung_nicht_moeglich") {
     return { code: "CONFLICT", retryable: false, detail: body.code, nothing_written: true };
   }
   // shift-confirmation v1 (task-service): the member-service could not be asked whether the target

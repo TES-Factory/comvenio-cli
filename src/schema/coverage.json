@@ -341,7 +341,8 @@
         "context list|show|create|update|delete",
         "assignment list|show|update|delete",
         "note list|add|update|delete",
-        "checklist list|add|update|toggle|delete|reorder"
+        "checklist list|add|update|toggle|delete|reorder",
+        "help-offer get|set|withdraw|list|mine|withdraw-mine (nur DEV, shift-confirmation v1.1)"
       ],
       "gaps": [],
       "intentional_exclusions": [],

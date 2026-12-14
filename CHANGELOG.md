@@ -13,6 +13,15 @@ Die Einträge folgen
 
 ### Added
 
+- „Ich helfe gern“ und Festtag an Aufgaben (Verträge shift-confirmation v1.1 § 7 und festival-areas v1 § 3 Nr. 5, angenommen
+  für DEV; nur DEV): neue Aktion `cai.task.15.help_offer` mit `help_offer_get`, `help_offer_set`, `help_offer_withdraw`
+  (eigenes Angebot, ohne Körper, Verein als Abfrageparameter), `help_offers_list` mit `nur_ohne_einsatz` (nur Kennungen:
+  `member_id`, `einsatz`, `anfrage_offen`), `help_offers_mine` und `help_offer_withdraw_mine`. Eine Antwort anderer Form nach
+  dem Speichern ist `SAVED_RESPONSE_UNREADABLE` mit der Kennung. `cai.task.05.create`, `cai.task.06.bulk` (je Aufgabe) und
+  `cai.task.07.update` nehmen `day_event_id` (UUID oder `null`); fehlt der gesendete Tag in der Antwort, ist das
+  `SAVED_RESPONSE_UNREADABLE`. Neue öffentliche Fehlerpunkte `help_offer_<code>` und `task_day_<code>`; 503
+  `pruefung_nicht_moeglich` des Aufgaben-Dienstes gilt als „nichts geschrieben“.
+
 - Durchsage an Helfer und Nachschub per CLI (Vertrag festival-announcement v1.1 § 8, angenommen für DEV; nur DEV):
   neue Aktion `cai.event.46.announce`: `announce` fordert nur die Vorschau des Event-Dienstes an (Zahl, Kreis, Push) und
   verlangt die Bestätigung; erst `action confirm` sendet mit der gebundenen Vorschau und einem aus dem Idempotenzschlüssel

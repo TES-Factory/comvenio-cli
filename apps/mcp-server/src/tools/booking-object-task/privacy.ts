@@ -84,3 +84,46 @@ export function removeDirectContactData(value: JsonValue): JsonValue {
     .filter(([key]) => !directContact.test(key) && !forbidden.test(key))
     .map(([key, entry]) => [key, removeDirectContactData(entry)]));
 }
+
+/**
+ * shift-confirmation v1.1 § 2.1, § 2.2, § 2.5, § 7: the help offers. Only the contract's fields pass,
+ * unchanged (a missing field stays missing, so the answer check sees the service's own form). The
+ * planner list carries ids only: member_id, einsatz and anfrage_offen, never a name or contact.
+ */
+function picked(source: JsonObject, keys: readonly string[]): JsonObject {
+  return Object.fromEntries(keys.filter((key) => source[key] !== undefined).map((key) => [key, source[key]!]));
+}
+
+export function minimizeOwnHelpOffer(value: JsonValue): JsonValue {
+  return picked(record(value), ["festival_event_id", "angeboten", "angeboten_at"]);
+}
+
+export function minimizeWithdrawnHelpOffer(value: JsonValue): JsonValue {
+  return picked(record(value), ["offer_id", "angeboten"]);
+}
+
+export function minimizeHelpOfferList(value: JsonValue): JsonValue {
+  const source = record(value);
+  const list = picked(source, ["festival_event_id", "stand", "gesamt", "ohne_einsatz"]);
+  if (source.angebote === undefined) return list;
+  return {
+    ...list,
+    angebote: Array.isArray(source.angebote)
+      ? source.angebote.map((entry) => picked(record(entry), ["member_id", "angeboten_at", "einsatz", "anfrage_offen"]))
+      : source.angebote,
+  };
+}
+
+export function minimizeMyHelpOffers(value: JsonValue): JsonValue {
+  const source = record(value);
+  if (!Array.isArray(source.angebote)) return picked(source, ["angebote"]);
+  return {
+    angebote: source.angebote.map((entry) => {
+      const offer = picked(record(entry), ["offer_id", "angeboten_at", "fest"]);
+      const fest = offer.fest;
+      return fest !== undefined && fest !== null && typeof fest === "object" && !Array.isArray(fest)
+        ? { ...offer, fest: picked(fest, ["festival_event_id", "titel", "beginn"]) }
+        : offer;
+    }),
+  };
+}

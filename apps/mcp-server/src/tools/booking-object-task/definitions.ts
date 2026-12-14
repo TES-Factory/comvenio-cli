@@ -104,6 +104,17 @@ export const K10_ACTION_DEFINITIONS: Readonly<Record<K10ActionId, K10ActionDefin
     taskWrite("respond", "POST", "/task-assignments/{assignment_id}/antwort", "task_edit")]),
   "cai.task.13.note_list_add_update_delete": action("cai.task.13.note_list_add_update_delete", "task", "note list|add|update|delete", [taskRead("list", "/tasks/{task_id}/notes"), taskWrite("add", "POST", "/tasks/{task_id}/notes"), taskWrite("update", "PUT", "/tasks/notes/{note_id}"), taskWrite("delete", "DELETE", "/tasks/notes/{note_id}", "task_edit", true)]),
   "cai.task.14.checklist_list_add_update_toggle_delete_reorder": action("cai.task.14.checklist_list_add_update_toggle_delete_reorder", "task", "checklist list|add|update|toggle|delete|reorder", [canonicalTaskRead("list", "/tasks/{task_id}/checklist-items"), taskWrite("add", "POST", "/tasks/{task_id}/checklist-items"), taskWrite("update", "PUT", "/tasks/checklist-items/{item_id}"), taskWrite("toggle", "PATCH", "/tasks/checklist-items/{item_id}/toggle"), taskWrite("delete", "DELETE", "/tasks/checklist-items/{item_id}", "task_edit", true), taskWrite("reorder", "PATCH", "/tasks/{task_id}/checklist-items/reorder", "task_edit", true)]),
+  // shift-confirmation v1.1 § 2.1, § 2.2, § 2.5, § 7: the own help offer (any member; the service
+  // checks the active membership and the festival read right), the planner list (manage_tasks as a
+  // club role at the festival root, checked by the service) and the account-bound own offers.
+  "cai.task.15.help_offer": action("cai.task.15.help_offer", "task", "help-offer get|set|withdraw|list|mine|withdraw-mine", [
+    taskRead("help_offer_get", "/festival-help-offers/{festival_event_id}/me"),
+    taskWrite("help_offer_set", "PUT", "/festival-help-offers/{festival_event_id}/me", "task_member"),
+    taskWrite("help_offer_withdraw", "DELETE", "/festival-help-offers/{festival_event_id}/me", "task_member"),
+    op({ name: "help_offers_list", domain: "task", service: "task", method: "GET", path: "/festival-help-offers/{festival_event_id}", permission: "task_manage" }),
+    taskRead("help_offers_mine", "/festival-help-offers/mine"),
+    taskWrite("help_offer_withdraw_mine", "DELETE", "/festival-help-offers/mine/{offer_id}", "task_member"),
+  ]),
 });
 
 export function validateK10Definitions(): void {

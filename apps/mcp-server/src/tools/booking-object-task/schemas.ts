@@ -19,7 +19,7 @@ const grouped = <N extends string, T extends z.ZodRawShape>(operation: N, shape:
   z.object({ ...club, operation: z.literal(operation), ...shape, confirmation: confirmation.optional() }).strict();
 const single = <T extends z.ZodRawShape>(shape: T) => z.object({ ...club, ...shape, confirmation: confirmation.optional() }).strict();
 const union = (items: [z.ZodObject<any>, z.ZodObject<any>, ...z.ZodObject<any>[]]) => z.discriminatedUnion("operation", items);
-const contract = (input: z.ZodType, results?: Readonly<Record<string, K10ResultCheck>>): K10ActionSchemaContract => ({ input, output: z.json(), ...(results ? { results } : {}) });
+const contract = (input: z.ZodType, results?: Readonly<Record<string, K10ResultCheck>>, output: z.ZodType = z.json()): K10ActionSchemaContract => ({ input, output, ...(results ? { results } : {}) });
 
 const reservationStatus = z.enum(["requested", "approved", "rejected", "cancelled"]);
 const participantStatus = z.enum(["invited", "accepted", "declined", "cancelled"]);
@@ -120,6 +120,9 @@ const taskFields = {
   // shift-confirmation v1 § 2: release of a shift for taking over; only sent when given (the
   // service keeps false, and refuses the field from someone without manage_tasks with 403).
   self_takeover: z.boolean().optional(),
+  // festival-areas v1 § 3 Nr. 5: the festival day of a task or shift at an area of a merged festival;
+  // null or not sent = the whole festival. The task-service checks that the day belongs to the area's festival.
+  day_event_id: uuid.nullable().optional(),
 } as const;
 const taskChanges = z.object({
   title: short.optional(), description: text.nullable().optional(), status: taskStatus.optional(), priority: taskPriority.optional(), due_date: dateTime.nullable().optional(),
@@ -128,6 +131,8 @@ const taskChanges = z.object({
   system_data_id: uuid.nullable().optional(), task_phase: taskPhase.nullable().optional(), scheduled_start: dateTime.nullable().optional(), scheduled_end: dateTime.nullable().optional(),
   required_assignees: z.number().int().min(1).nullable().optional(), max_assignees: z.number().int().min(1).nullable().optional(),
   self_takeover: z.boolean().optional(),
+  // festival-areas v1 § 3 Nr. 5: null = for the whole festival again; not sent = unchanged.
+  day_event_id: uuid.nullable().optional(),
 }).strict().refine((value) => Object.keys(value).length > 0, "Mindestens eine Änderung ist erforderlich.");
 const checklistItem = z.object({ title: short, description: text.nullable().optional(), order_index: z.number().int().min(0).max(100_000).default(0) }).strict();
 const assignment = z.object({ member_id: uuid, is_responsible: z.boolean().default(false) }).strict();
@@ -159,6 +164,70 @@ const assignmentChecks: Readonly<Record<string, K10ResultCheck>> = {
 };
 // § 3.1, § 11: an assignment with its id; state is missing only from an older service (entered).
 const assignChecks: Readonly<Record<string, K10ResultCheck>> = { assign: (result) => assignmentAnswer.safeParse(result).success };
+
+/**
+ * festival-areas v1 § 3 Nr. 5: a task written with a festival day must come back with that day
+ * (the task-service drops day_event_id from its answer when it is null). A service that does not
+ * know the field ignores it; the answer then lacks the day, and the saved write is reported as
+ * SAVED_RESPONSE_UNREADABLE instead of a silent success without the day.
+ */
+const dayOf = (value: JsonValue | undefined): string | null => (typeof value === "string" ? value.toLowerCase() : null);
+const sameDay = (answer: JsonValue | undefined, sent: JsonValue | undefined) => dayOf(field(answer ?? null, "day_event_id")) === dayOf(sent);
+const dayChecks = {
+  create: ((result, input) => {
+    const sent = field(field(input, "task") ?? null, "day_event_id");
+    return sent === undefined || sameDay(result, sent);
+  }) as K10ResultCheck,
+  bulk: ((result, input) => {
+    const items = field(input, "items");
+    if (!Array.isArray(items)) return true;
+    const sent = items.map((item) => field(field(item, "task") ?? null, "day_event_id"));
+    if (sent.every((day) => day === undefined)) return true;
+    if (!Array.isArray(result) || result.length !== sent.length) return false;
+    const count = (days: (string | null)[]) => days.reduce<Record<string, number>>((all, day) => ({ ...all, [day ?? "-"]: (all[day ?? "-"] ?? 0) + 1 }), {});
+    const want = count(sent.map(dayOf));
+    const got = count(result.map((task) => dayOf(field(task, "day_event_id"))));
+    return Object.keys(want).length === Object.keys(got).length && Object.entries(want).every(([day, n]) => got[day] === n);
+  }) as K10ResultCheck,
+  update: ((result, input) => {
+    const sent = field(field(input, "changes") ?? null, "day_event_id");
+    return sent === undefined || sameDay(result, sent);
+  }) as K10ResultCheck,
+};
+
+/**
+ * shift-confirmation v1.1 § 2.1, § 2.5, § 7 (K28): the answers of the own help offer. A write reads
+ * back its state; another form is SAVED_RESPONSE_UNREADABLE with the festival or offer id, never a
+ * second write.
+ */
+const isoOrNull = dateTime.nullable();
+const ownOffer = z.object({ festival_event_id: uuid, angeboten: z.boolean(), angeboten_at: isoOrNull }).strict();
+const ownOfferIs = (offered: boolean): K10ResultCheck => (result, input) => {
+  const parsed = ownOffer.safeParse(result);
+  return parsed.success && parsed.data.angeboten === offered && (parsed.data.angeboten_at !== null) === offered
+    && sameId(field(result, "festival_event_id"), field(input, "festival_event_id"));
+};
+const offerList = z.object({
+  festival_event_id: uuid, stand: dateTime, gesamt: z.number().int().min(0), ohne_einsatz: z.number().int().min(0),
+  angebote: z.array(z.object({ member_id: uuid, angeboten_at: dateTime, einsatz: z.boolean(), anfrage_offen: z.number().int().min(0) }).strict()),
+}).strict();
+const myOffers = z.object({
+  angebote: z.array(z.object({
+    offer_id: uuid, angeboten_at: dateTime,
+    fest: z.object({ festival_event_id: uuid, titel: z.string().max(300), beginn: isoOrNull }).strict().nullable(),
+  }).strict()),
+}).strict();
+const withdrawnOffer = z.object({ offer_id: uuid, angeboten: z.literal(false) }).strict();
+/** The published output of cai.task.15: exactly the four forms of § 2.1, § 2.2 and § 2.5, nothing open. */
+const helpOfferOutput = z.union([ownOffer, withdrawnOffer, offerList, myOffers]);
+const helpOfferChecks: Readonly<Record<string, K10ResultCheck>> = {
+  help_offer_get: (result, input) => ownOffer.safeParse(result).success && sameId(field(result, "festival_event_id"), field(input, "festival_event_id")),
+  help_offer_set: ownOfferIs(true),
+  help_offer_withdraw: ownOfferIs(false),
+  help_offers_list: (result, input) => offerList.safeParse(result).success && sameId(field(result, "festival_event_id"), field(input, "festival_event_id")),
+  help_offers_mine: (result) => myOffers.safeParse(result).success,
+  help_offer_withdraw_mine: (result, input) => withdrawnOffer.safeParse(result).success && sameId(field(result, "offer_id"), field(input, "offer_id")),
+};
 
 const schemas: Record<K10ActionId, K10ActionSchemaContract> = {
   "cai.booking.01.list": contract(union([grouped("list", { ...range, ...pagination }), grouped("list_object", { object_id: uuid, ...range, ...pagination })])),
@@ -213,9 +282,9 @@ const schemas: Record<K10ActionId, K10ActionSchemaContract> = {
   "cai.task.02.show": contract(single({ task_id: uuid })),
   "cai.task.03.show_subtasks": contract(single({ task_id: uuid })),
   "cai.task.04.show_chain": contract(single({ task_id: uuid })),
-  "cai.task.05.create": contract(single({ task: z.object(taskFields).strict() })),
-  "cai.task.06.bulk": contract(single({ items: z.array(z.object({ task: z.object(taskFields).strict(), checklist_items: z.array(checklistItem).max(500).default([]), assignments: z.array(assignment).max(500).default([]) }).strict()).min(1).max(100) })),
-  "cai.task.07.update": contract(single({ task_id: uuid, changes: taskChanges })),
+  "cai.task.05.create": contract(single({ task: z.object(taskFields).strict() }), { create: dayChecks.create }),
+  "cai.task.06.bulk": contract(single({ items: z.array(z.object({ task: z.object(taskFields).strict(), checklist_items: z.array(checklistItem).max(500).default([]), assignments: z.array(assignment).max(500).default([]) }).strict()).min(1).max(100) }), { create: dayChecks.bulk }),
+  "cai.task.07.update": contract(single({ task_id: uuid, changes: taskChanges }), { update: dayChecks.update }),
   "cai.task.08.assign": contract(single({ task_id: uuid, assignment }), assignChecks),
   "cai.task.09.done": contract(single({ task_id: uuid, completed_at: dateTime })),
   "cai.task.10.delete": contract(single({ task_id: uuid })),
@@ -237,6 +306,12 @@ const schemas: Record<K10ActionId, K10ActionSchemaContract> = {
     grouped("update", { item_id: uuid, changes: z.object({ title: short.optional(), description: text.nullable().optional(), is_completed: z.boolean().optional() }).strict().refine((value) => Object.keys(value).length > 0) }),
     grouped("toggle", { item_id: uuid }), grouped("delete", { item_id: uuid }), grouped("reorder", { task_id: uuid, ordered_ids: z.array(uuid).min(1).max(500) }),
   ])),
+  // shift-confirmation v1.1 § 7: always for the signed-in person; no field names another person.
+  "cai.task.15.help_offer": contract(union([
+    grouped("help_offer_get", { festival_event_id: uuid }), grouped("help_offer_set", { festival_event_id: uuid }),
+    grouped("help_offer_withdraw", { festival_event_id: uuid }), grouped("help_offers_list", { festival_event_id: uuid, nur_ohne_einsatz: z.boolean().default(false) }),
+    grouped("help_offers_mine", {}), grouped("help_offer_withdraw_mine", { offer_id: uuid }),
+  ]), helpOfferChecks, helpOfferOutput),
 };
 
 export const K10_ACTION_SCHEMAS: Readonly<Record<K10ActionId, K10ActionSchemaContract>> = Object.freeze(schemas);

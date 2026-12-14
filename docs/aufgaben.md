@@ -84,6 +84,42 @@ Jede dieser Operationen schreibt genau einmal. Passt die Antwort nach dem Speich
 
 Dazu `einteilung_nur_planer` (`PERMISSION_DENIED`: Einteilungen an Schichten in einer Sammelanlage brauchen `manage_tasks`) `mitglied_unbekannt` (`NOT_FOUND`: das Mitglied gibt es im Verein der Schicht nicht oder es ist nicht aktiv) und `nicht_gefunden` (`NOT_FOUND` bei `confirm`, `reject`, `respond`: die Einteilung gibt es nicht mehr oder sie gehört nicht dir; eine neu gestellte Anfrage hat eine neue Kennung). `mitglied_nicht_pruefbar` und `mitglieder_nicht_verfuegbar` (`CONFLICT`) heißen: Die Mitgliedschaft ließ sich gerade nicht prüfen, es wurde nichts geschrieben; später mit demselben Aufruf erneut senden.
 
+### Festtag einer Aufgabe oder Schicht (`day_event_id`)
+
+Nur DEV (festival-areas v1 § 3 Nr. 5). Bei einem Fest, dessen Bereiche zusammengeführt sind (`cai.event.44.area_merge`), liegen Aufgaben und Schichten am Bereich des ganzen Fests; der Festtag steht an der Aufgabe. `cai.task.05.create`, `cai.task.06.bulk` (je Aufgabe) und `cai.task.07.update` nehmen dafür das Feld `day_event_id`: die Kennung des Festtags (UUID) oder `null` für das ganze Fest. Ohne das Feld gilt beim Anlegen das ganze Fest, beim Ändern bleibt der Tag unverändert; `null` beim Ändern stellt die Aufgabe wieder auf das ganze Fest.
+
+Comvenio prüft, dass der Tag zum Fest des Bereichs gehört und der Bereich an diesem Tag aktiv ist; die Antwort nennt `day_event_id` nur, wenn ein Tag gesetzt ist. Kommt die Antwort ohne den gesendeten Tag zurück, meldet die CLI `SAVED_RESPONSE_UNREADABLE` mit der Kennung: Die Aufgabe ist gespeichert, aber ohne bestätigten Tag; mit `cai.task.02.show` ansehen, nicht wiederholen. Ablehnungen (es wurde nichts geschrieben): `task_day_tag_nicht_im_fest` (Tag gehört nicht zum Fest des Bereichs, oder die Aufgabe liegt an keinem Bereich), `task_day_fest_nicht_umgestellt` (Bereiche des Fests noch nicht zusammengeführt), `task_day_bereich_tag_inaktiv` (Bereich an diesem Tag nicht aktiv), `task_day_tag_passt_nicht` (die Aufgabe gehört zur Checkliste eines anderen Festtags), `task_day_pruefung_nicht_moeglich` (`CONFLICT`: der Tag ließ sich gerade nicht prüfen, später erneut senden).
+
+### „Ich helfe gern“: Hilfsangebot für ein Fest (`cai.task.15.help_offer`)
+
+Nur DEV (shift-confirmation v1.1). Ein Mitglied sagt damit: Ich will bei diesem Fest helfen, auch ohne eine bestimmte Schicht. Das Angebot ist keine Einteilung: Es belegt keinen Platz, gibt keine Rechte, erscheint nicht im Bereichs-Team und nicht öffentlich, und niemand wird benachrichtigt. Es enthält nur, dass die Person helfen will, und wann sie das gesagt hat — keinen Text, keine Tage, keine Kontaktdaten. Jede Operation handelt für die angemeldete Person; für eine andere Person gibt es kein Feld. `festival_event_id` ist immer die Kennung des Fests (Festwurzel), nie die eines Festtags.
+
+| `operation` | Eingabe | Wirkung und Antwort |
+|---|---|---|
+| `help_offer_get` | `festival_event_id` | eigener Stand: `{festival_event_id, angeboten, angeboten_at}` |
+| `help_offer_set` | `festival_event_id` | Angebot setzen; mehrfach senden ändert nichts (`angeboten_at` bleibt). Antwort wie `help_offer_get` mit `angeboten: true` |
+| `help_offer_withdraw` | `festival_event_id` | Angebot zurückziehen; es wird gelöscht. Antwort mit `angeboten: false`. Geht auch nach dem Fest und während einer Umstellung |
+| `help_offers_list` | `festival_event_id`, `nur_ohne_einsatz` (`true`/`false`, Vorgabe `false`) | Liste für die Planung, nur mit „Aufgaben verwalten“ (`manage_tasks`) als Vereinsrolle am Fest und Sicht auf das Fest: `{festival_event_id, stand, gesamt, ohne_einsatz, angebote: [{member_id, angeboten_at, einsatz, anfrage_offen}]}` |
+| `help_offers_mine` | – | alle eigenen Angebote: `{angebote: [{offer_id, angeboten_at, fest}]}`; `fest` ist `{festival_event_id, titel, beginn}` oder `null`, wenn du das Fest nicht mehr sehen darfst |
+| `help_offer_withdraw_mine` | `offer_id` | eigenes Angebot über seine Kennung zurückziehen, auch ohne Sicht auf das Fest: `{offer_id, angeboten: false}` |
+
+- **Liste:** nur Kennungen, keine Namen und keine Kontaktdaten; Namen liefert die Mitgliederliste. `einsatz: true` heißt: Die Person ist an einer Schicht des Fests eingeladen oder bestätigt. `anfrage_offen` zählt ihre offenen Anfragen nur an Schichten, die du planen darfst. `gesamt` zählt alle Angebote aktiver Mitglieder, `ohne_einsatz` die ohne Einsatz. Mit `nur_ohne_einsatz: true` stehen nur Angebote ohne Einsatz in `angebote`. Eingeteilt wird wie bisher mit `cai.task.08.assign` (Einladung).
+- **Sichtbarkeit:** Wer helfen will, sehen nur Personen mit `manage_tasks` am Fest; ohne dieses Recht antwortet Comvenio wie bei einem unbekannten Fest.
+- **Löschung:** Ein Angebot wird beim Zurückziehen gelöscht, beim Austritt aus dem Verein, nach dem Ende des Fests und beim Löschen des Fests. Nach dem Ende oder einer Absage zeigt die Liste keine Angebote mehr.
+- **Gespeichert, aber unlesbar:** Passt die Antwort von `help_offer_set`, `help_offer_withdraw` oder `help_offer_withdraw_mine` nach dem Speichern nicht zu dieser Form, meldet die CLI `SAVED_RESPONSE_UNREADABLE` mit der Kennung des Fests bzw. Angebots; nicht wiederholen, mit `help_offer_get` oder `help_offers_mine` nachsehen.
+
+**Ablehnungen mit Grund** (in `detail`; es wurde nichts geändert):
+
+| Grund | Bedeutung |
+|---|---|
+| `help_offer_nicht_gefunden` (`NOT_FOUND`) | Fest unbekannt, aus einem anderen Verein oder nicht sichtbar, keine aktive Mitgliedschaft; bei der Liste auch: `manage_tasks` am Fest fehlt; bei `help_offer_withdraw_mine`: das Angebot gehört nicht dir oder ist schon gelöscht |
+| `help_offer_keine_festwurzel` | Das ist ein Festtag; die Kennung des Fests angeben (`parent_event_id` des Festtags) |
+| `help_offer_kein_fest` | Die Veranstaltung ist kein Fest |
+| `help_offer_fest_vorbei` | Das Fest ist vorbei oder abgesagt; kein neues Angebot, keine Liste mehr. Zurückziehen geht weiter |
+| `help_offer_fest_wird_umgestellt` | Die Bereiche des Fests werden gerade zusammengeführt; später erneut senden |
+| `help_offer_zu_viele_angebote` | Das Fest hat schon 2000 Angebote |
+| `help_offer_pruefung_nicht_moeglich` | Sicht oder Mitgliedschaft ließen sich gerade nicht prüfen; nichts gespeichert, nie eine leere Liste. Später erneut senden |
+
 ### Hinweise an Schichten (Planungswarnungen)
 
 Nur DEV (fest-planungswarnungen v1). Eine Schicht ist eine Aufgabe mit `system_task_type: assign_shift`. Wer die Schicht planen darf, bekommt in der Antwort von `cai.task.05.create`, `cai.task.06.bulk` (je Aufgabe), `cai.task.07.update`, `cai.task.08.assign` und `cai.task.09.done` ein Feld `warnings`; gespeichert wird trotzdem. Jeder Eintrag hat `code` und einen festen `text`:
@@ -214,6 +250,20 @@ comvenio action call cai.task.14.checklist_list_add_update_toggle_delete_reorder
 
 Löschende und neusortierende Checklisten-Aufrufe, das Löschen von Context, Notiz oder Zuweisung und `bulk` sind `critical_write` und laufen über dieselbe Vorschau-/Bestätigungsfolge wie oben bei `cai.task.10.delete` gezeigt. Die geprüften Felder je Action zeigt zusätzlich `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"task"}'`.
 
+```bash
+# Festtag einer Schicht (nur DEV): Tag setzen oder wieder auf das ganze Fest stellen
+comvenio action call cai.task.07.update --input '{"task_id":"<shift-id>","changes":{"day_event_id":"<festtag-id>"}}'
+comvenio action call cai.task.07.update --input '{"task_id":"<shift-id>","changes":{"day_event_id":null}}'
+
+# „Ich helfe gern“ (nur DEV)
+comvenio action call cai.task.15.help_offer --input '{"operation":"help_offer_set","festival_event_id":"<fest-id>"}'
+comvenio action call cai.task.15.help_offer --input '{"operation":"help_offer_get","festival_event_id":"<fest-id>"}'
+comvenio action call cai.task.15.help_offer --input '{"operation":"help_offer_withdraw","festival_event_id":"<fest-id>"}'
+comvenio action call cai.task.15.help_offer --input '{"operation":"help_offers_list","festival_event_id":"<fest-id>","nur_ohne_einsatz":true}'
+comvenio action call cai.task.15.help_offer --input '{"operation":"help_offers_mine"}'
+comvenio action call cai.task.15.help_offer --input '{"operation":"help_offer_withdraw_mine","offer_id":"<offer-id>"}'
+```
+
 ## Befehle und Actions
 
 <!-- gen:docs befehle -->
@@ -234,6 +284,7 @@ Löschende und neusortierende Checklisten-Aufrufe, das Löschen von Context, Not
 - `cai.task.12.assignment_list_show_update_delete` — list, show, update, delete, confirm, reject, respond (lesen, ändern, ändern mit Bestätigung) · Scopes: `task.read`, `task.write`
 - `cai.task.13.note_list_add_update_delete` — list, add, update, delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `task.read`, `task.write`
 - `cai.task.14.checklist_list_add_update_toggle_delete_reorder` — list, add, update, toggle, delete, reorder (lesen, ändern, ändern mit Bestätigung) · Scopes: `club.read`, `task.write`
+- `cai.task.15.help_offer` — help_offer_get, help_offer_set, help_offer_withdraw, help_offers_list, help_offers_mine, help_offer_withdraw_mine (lesen, ändern) · Scopes: `task.read`, `task.write`
 - Felder und Werte: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"task"}'` (`club_id` setzt die Anmeldung — nie in `--input`)
 <!-- /gen:docs -->
 

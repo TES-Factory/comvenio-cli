@@ -1,8 +1,12 @@
 import type { ComvenioApiClient, ComvenioHttpMethod } from "@comvenio/comvenio-client";
-import { createConnectorError, withPlanningWarnings, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
+import { createConnectorError, isConnectorError, withPlanningWarnings, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
 
 import {
   minimizeGuestStatistics,
+  minimizeHelpOfferList,
+  minimizeMyHelpOffers,
+  minimizeOwnHelpOffer,
+  minimizeWithdrawnHelpOffer,
   minimizeReservation,
   minimizeReservationParticipants,
   minimizeReservations,
@@ -61,14 +65,42 @@ const handlers = new Map<string, Handler>();
 const key = (actionId: K10ActionId, operation: string) => `${actionId}:${operation}`;
 const add = (actionId: K10ActionId, operation: string, handler: Handler) => handlers.set(key(actionId, operation), handler);
 
+/**
+ * A refusal of the task-service with one of the reviewed codes becomes the reason <prefix>_<code>
+ * (fixed sentences in public-errors.ts); the prefix keeps a bare word of another service from
+ * taking these sentences. The "nothing written" mark stays where the client set it.
+ */
+function renamedRefusal(prefix: string, codes: ReadonlySet<string>) {
+  return (error: unknown, coded: JsonValue, context: RequestContext): Error | undefined => {
+    if (!isConnectorError(error)) return undefined;
+    const object = coded !== null && typeof coded === "object" && !Array.isArray(coded) ? coded : {};
+    const word = typeof object.code === "string" ? object.code : (error.detail ?? "").split(/[\s(:]/u)[0] ?? "";
+    if (!codes.has(word)) return undefined;
+    return createConnectorError({
+      code: error.code, message: error.message, request_id: context.request_id, retryable: error.retryable, detail: `${prefix}_${word}`,
+      ...(error.nothing_written === true ? { nothing_written: true as const } : {}),
+    });
+  };
+}
+
 function simple(actionId: K10ActionId, operation: string, service: K10Service, method: ComvenioHttpMethod, path: (input: JsonObject) => string, options: {
   query?: (input: JsonObject) => Record<string, string>;
   body?: (input: JsonObject) => JsonValue;
   response?: (value: JsonValue, input: JsonObject, context: RequestContext) => JsonValue;
   deleted_id?: string;
+  refusal?: (error: unknown, coded: JsonValue, context: RequestContext) => Error | undefined;
 } = {}): void {
   add(actionId, operation, async (input, context, client) => {
-    const value = await client.request<JsonValue>({ method, service, path: path(input), context, ...(options.query ? { query: options.query(input) } : {}), ...(options.body ? { body: options.body(input) } : {}) });
+    let coded: JsonValue = null;
+    let value: JsonValue;
+    try {
+      value = await client.request<JsonValue>({
+        method, service, path: path(input), context, ...(options.query ? { query: options.query(input) } : {}), ...(options.body ? { body: options.body(input) } : {}),
+        ...(options.refusal ? { on_error_detail: (_status: number, detail: JsonValue) => { coded = detail; } } : {}),
+      });
+    } catch (error) {
+      throw options.refusal?.(error, coded, context) ?? error;
+    }
     if (options.deleted_id) return { deleted: true, id: string(input, options.deleted_id) };
     return options.response ? options.response(value, input, context) : redactBookingObjectTaskValue(assertClub(value, input, context));
   });
@@ -193,9 +225,12 @@ for (const [actionId, suffix] of [["cai.task.02.show", ""], ["cai.task.03.show_s
 // fest-planungswarnungen v1 § 4, § 8.2: a shift (task and assignment) carries warnings, sent by the
 // task-service only to a planner; the CLI shows them with its own texts and computes none. Without
 // the field (no planning right, older service) the answer has none either.
-simple("cai.task.05.create", "create", "task", "POST", fixed("/tasks/"), { body: (i) => ({ ...object(i, "task"), club_id: i.club_id! }), response: (value, input, context) => withPlanningWarnings(minimizeTaskRelations(assertClub(value, input, context))) });
-simple("cai.task.06.bulk", "create", "task", "POST", fixed("/tasks/bulk"), { body: (i) => ({ items: (i.items as JsonValue[]).map((entry) => { const item = record(entry); return { ...item, task: { ...record(item.task ?? {}), club_id: i.club_id! } }; }) }), response: (value, input, context) => withPlanningWarnings(minimizeTaskRelations(assertClub(value, input, context))) });
-simple("cai.task.07.update", "update", "task", "PUT", by("/tasks/", "task_id"), { body: nested("changes"), response: (value, input, context) => withPlanningWarnings(minimizeTaskRelations(assertClub(value, input, context))) });
+// festival-areas v1 § 3 Nr. 5: the task-service's refusals of a festival day (app/utils/festival_day.py),
+// as task_day_<code>; each is answered before anything is written.
+const taskDayRefusal = renamedRefusal("task_day", new Set(["tag_nicht_im_fest", "tag_passt_nicht", "fest_nicht_umgestellt", "bereich_tag_inaktiv", "pruefung_nicht_moeglich"]));
+simple("cai.task.05.create", "create", "task", "POST", fixed("/tasks/"), { body: (i) => ({ ...object(i, "task"), club_id: i.club_id! }), response: (value, input, context) => withPlanningWarnings(minimizeTaskRelations(assertClub(value, input, context))), refusal: taskDayRefusal });
+simple("cai.task.06.bulk", "create", "task", "POST", fixed("/tasks/bulk"), { body: (i) => ({ items: (i.items as JsonValue[]).map((entry) => { const item = record(entry); return { ...item, task: { ...record(item.task ?? {}), club_id: i.club_id! } }; }) }), response: (value, input, context) => withPlanningWarnings(minimizeTaskRelations(assertClub(value, input, context))), refusal: taskDayRefusal });
+simple("cai.task.07.update", "update", "task", "PUT", by("/tasks/", "task_id"), { body: nested("changes"), response: (value, input, context) => withPlanningWarnings(minimizeTaskRelations(assertClub(value, input, context))), refusal: taskDayRefusal });
 // shift-confirmation v1 § 3.1, § 9, § 10: a client that knows the states says so with the query
 // parameter zustaende=1 (never a header: the gateway's preflight list, SC-A7). The answer carries
 // state and bestaetigt_durch; an older service answers without them (§ 11).
@@ -238,6 +273,24 @@ simple(checklist, "update", "task", "PUT", by("/tasks/checklist-items/", "item_i
 simple(checklist, "toggle", "task", "PATCH", by("/tasks/checklist-items/", "item_id", "/toggle"));
 simple(checklist, "delete", "task", "DELETE", by("/tasks/checklist-items/", "item_id"), { deleted_id: "item_id" });
 simple(checklist, "reorder", "task", "PATCH", by("/tasks/", "task_id", "/checklist-items/reorder"), { body: (i) => ({ ordered_ids: i.ordered_ids! }) });
+
+// shift-confirmation v1.1 § 2.1, § 2.2, § 2.5, § 7: "Ich helfe gern". The club travels as query
+// parameter club_id (the service needs it for the festival read right), never as a header; the own
+// routes have no body. Every code of § 2 reaches the person as help_offer_<code>.
+const helpOffer = "cai.task.15.help_offer" as const;
+const helpOfferRefusal = renamedRefusal("help_offer", new Set(["nicht_gefunden", "keine_festwurzel", "kein_fest", "fest_vorbei", "fest_wird_umgestellt", "zu_viele_angebote", "pruefung_nicht_moeglich"]));
+const festivalClub = (i: JsonObject) => ({ club_id: string(i, "club_id") });
+const ownOfferPath = (i: JsonObject) => `/festival-help-offers/${encodeURIComponent(string(i, "festival_event_id"))}/me`;
+simple(helpOffer, "help_offer_get", "task", "GET", ownOfferPath, { query: festivalClub, response: minimizeOwnHelpOffer, refusal: helpOfferRefusal });
+simple(helpOffer, "help_offer_set", "task", "PUT", ownOfferPath, { query: festivalClub, response: minimizeOwnHelpOffer, refusal: helpOfferRefusal });
+simple(helpOffer, "help_offer_withdraw", "task", "DELETE", ownOfferPath, { query: festivalClub, response: minimizeOwnHelpOffer, refusal: helpOfferRefusal });
+simple(helpOffer, "help_offers_list", "task", "GET", (i) => `/festival-help-offers/${encodeURIComponent(string(i, "festival_event_id"))}`, {
+  query: (i) => ({ ...festivalClub(i), ...(i.nur_ohne_einsatz === true ? { nur_ohne_einsatz: "1" } : {}) }), response: minimizeHelpOfferList, refusal: helpOfferRefusal,
+});
+simple(helpOffer, "help_offers_mine", "task", "GET", fixed("/festival-help-offers/mine"), { response: minimizeMyHelpOffers, refusal: helpOfferRefusal });
+simple(helpOffer, "help_offer_withdraw_mine", "task", "DELETE", (i) => `/festival-help-offers/mine/${encodeURIComponent(string(i, "offer_id"))}`, {
+  response: minimizeWithdrawnHelpOffer, refusal: helpOfferRefusal,
+});
 
 export function hasK10OperationHandler(actionId: K10ActionId, operation: string): boolean {
   return handlers.has(key(actionId, operation));

@@ -22,6 +22,8 @@ export const K10_TASK_ACTION_IDS = [
   "cai.task.06.bulk", "cai.task.07.update", "cai.task.08.assign", "cai.task.09.done", "cai.task.10.delete",
   "cai.task.11.context_list_show_create_update_delete", "cai.task.12.assignment_list_show_update_delete",
   "cai.task.13.note_list_add_update_delete", "cai.task.14.checklist_list_add_update_toggle_delete_reorder",
+  // shift-confirmation v1.1 § 7: "Ich helfe gern", the help offer of a person for a festival (DEV only).
+  "cai.task.15.help_offer",
 ] as const;
 
 export const K10_ACTION_IDS = [...K10_BOOKING_ACTION_IDS, ...K10_OBJECT_ACTION_IDS, ...K10_TASK_ACTION_IDS] as const;
