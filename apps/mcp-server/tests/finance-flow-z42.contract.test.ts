@@ -523,6 +523,9 @@ describe("finanz-fluss v1.3 B13: Codes", () => {
     "instalment_position_not_club_wide", "flow_link_node_not_club_wide", "instalment_already_booked", "instalment_entry_taken",
     "instalment_link_changed", "instalment_entry_changed", "instalment_loan_repaid", "instalment_receipt_ambiguous", "booking_date_required",
     "payment_date_required", "liquidity_window_invalid", "capital_confirmation_mismatch", "capital_confirmation_required",
+    // missed until 2026-12-14
+    "take_over_duplicate_line", "take_over_sphere_required", "flow_link_conflict", "flow_node_changed",
+    "transfer_position_no_project", "reassign_transfer_entry", "reassign_external_source", "invalid_reference_date",
     // from the stock
     "plan_closed", "entry_locked", "document_group_entry_taken", "payment_date_confirmation_required", "status_transition_invalid", "repayment_terms_loan_only",
   ];
@@ -534,6 +537,7 @@ describe("finanz-fluss v1.3 B13: Codes", () => {
       ["CONFLICT", `open_item_plan_mismatch: The repayment lands in plan ${caseId}`],
       ["CONFLICT", `instalment_entry_taken: Entry ${entryId} belongs to another instalment`],
       ["VALIDATION_FAILED", `final_cost_below_paid: Final costs below the paid ${entryId}`],
+      ["VALIDATION_FAILED", "take_over_sphere_required: The club is nonprofit in 2030: every part needs its tax sphere"],
       ["VALIDATION_FAILED", "loan_schedule_negative_amortization: The rate does not cover the interest"],
     ] as const;
     for (const [code, detail] of cases) {
