@@ -13,6 +13,15 @@ Die Einträge folgen
 
 ### Added
 
+- Durchsage an Helfer und Nachschub per CLI (Vertrag festival-announcement v1.1 § 8, angenommen für DEV; nur DEV):
+  neue Aktion `cai.event.46.announce`: `announce` fordert nur die Vorschau des Event-Dienstes an (Zahl, Kreis, Push) und
+  verlangt die Bestätigung; erst `action confirm` sendet mit der gebundenen Vorschau und einem aus dem Idempotenzschlüssel
+  gebildeten Schlüssel. 201 und 200 sind Erfolg; hat sich der Kreis geändert, nennt der Grund die neue Zahl und das CLI
+  sendet nicht selbst nach. `list` (Lesestand nur als Zahl) und `mine`. Neue Aktion `cai.event.47.supply_requests` mit
+  `list`, `mine`, `report`, `uebernehmen`, `gebracht`, `zurueckgeben` (je mit `version`). Neue öffentliche Fehlerpunkte
+  `festival_announcement_<code>` und `festival_supply_<code>` für jeden Code aus § 10, dazu `empfaenger_nicht_ermittelbar`
+  (503, nichts gesendet). Der Client liest Ablehnungen der Form `{"code": …}` ohne `detail` wie einen codierten `detail`.
+
 - Lage und Einsatz je Festtag (Vertrag festival-overview v1.1 § 8, angenommen für DEV; nur DEV): `cai.event.41` nimmt
   `operation` `festival_overview` (neu mit optionalem `tag`; die Antwort trägt `tag`, `festweit`, `tage`, `orte`,
   `schichten_bezug`) und `einsatz_kontakte` (Ansprechpartner im Einsatz, lesend). `cai.event.42` setzt je Art und Vorlage

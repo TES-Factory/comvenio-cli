@@ -7,6 +7,7 @@ import { festivalRootId, namesAssembly, namesMealService, requireGuestCapability
 import { GUEST_SURROUNDINGS_RIGHTS_SENTENCE } from "./schemas.ts";
 import { LABEL_RULE_SENTENCE, NEW_PERSON_SENTENCE, NO_RIGHTS_SENTENCE, namesRoleType, newPersons, readRoleTypes } from "./festival-role-types.ts";
 import type { K8ActionDefinition, K8OperationDefinition } from "./types.ts";
+import { ANNOUNCE, announcePreview } from "./festival-durchsage.ts";
 
 type JsonObject = { [key: string]: JsonValue };
 
@@ -599,8 +600,11 @@ export async function buildEventPreview(
   inputValue: JsonValue,
   context: RequestContext,
   client: ComvenioApiClient,
+  idempotencyKey?: string | null,
 ): Promise<{ subject: string; summary: string; effects: JsonValue[]; safe_summary?: string; affected_count?: number; affected_known?: false; impact_summary?: string; bound?: JsonObject }> {
   const input = record(inputValue);
+  // festival-announcement v1.1 § 2.6, § 8: the event-service's own preview, bound to the confirmation.
+  if (definition.action_id === ANNOUNCE) return announcePreview(operation, input, context, client, idempotencyKey);
   if (definition.action_id === FESTIVAL_REQUESTS) return festivalRequestPreview(operation, input, context, client);
   const mealReport = definition.action_id === "cai.event.32.meal_get_set_orders_summary_export_order" && operation.operation === "order";
   const report = mealReport ? await mealReportPreview(input, context, client) : null;

@@ -149,6 +149,8 @@ interface DomainToolSet {
     context: RequestContext;
     capability_snapshot: CapabilitySnapshot | null;
     bound?: Record<string, JsonValue>;
+    /** The call's idempotency key; a tool set may form a service key from it (festival-announcement v1.1 § 8). */
+    idempotency_key?: string | null;
   }): Promise<Record<string, JsonValue>>;
   /** K7: the read before a critical preview and what its confirmation binds (homepage-geruest-modus v2.3 § 4.1). */
   prepareConfirmation?(input: {
@@ -1932,6 +1934,7 @@ export function registerFullDomainRuntime(input: {
         context: input.context,
         capability_snapshot: input.capability_snapshot,
         ...(bound ? { bound } : {}),
+        idempotency_key: input_.idempotency_key,
       });
     });
     const prepareSet = input_.runtime.set;

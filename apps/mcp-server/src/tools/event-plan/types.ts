@@ -58,6 +58,10 @@ export const K8_EVENT_ACTION_IDS = [
   "cai.event.44.area_merge",
   // event-loeschen v1 § 7: deleting a festival day or an event with all its days; stage 1 only the preview (dry run), DEV only.
   "cai.event.45.event_delete",
+  // festival-announcement v1.1 § 8: the announcement to the helpers (preview, then confirmation), its list and the own ones, DEV only.
+  "cai.event.46.announce",
+  // festival-announcement v1.1 § 6, § 8: supply requests of a festival (list, own, report, take over, brought, give back), DEV only.
+  "cai.event.47.supply_requests",
 ] as const;
 
 export const K8_PLAN_ACTION_IDS = [
@@ -155,6 +159,11 @@ export interface K8ExecutionRequest {
   input: unknown;
   context: RequestContext;
   capability_snapshot: CapabilitySnapshot | null;
+  /**
+   * The idempotency key of the call (the same for call and confirm). festival-announcement v1.1 § 8 forms the
+   * service's own `schluessel` from it, so a repeat with the same key sends the same key to the service.
+   */
+  idempotency_key?: string | null;
 }
 
 export interface K8MutationRequest {

@@ -770,6 +770,13 @@ const previewEffectOut = z.object({
   merge_run_id: uuid.optional(),
   plan_hash: z.string().regex(/^[0-9a-f]{64}$/u).nullable().optional(),
   lauf_status: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/u).optional(),
+  // festival-announcement v1.1 § 2.6, § 8: the preview of an announcement (count, circle, push as the helpers see it).
+  adressiert: z.number().int().min(0).max(100_000).optional(),
+  ziel: z.enum(["im_dienst", "alle", "bereiche"]).optional(),
+  bereiche: z.number().int().min(0).max(50).optional(),
+  push_title: z.string().max(400).optional(),
+  push_body: z.string().max(400).optional(),
+  gueltig_bis: z.string().max(64).optional(),
   // Options whose release a replacement of the meals resets.
   options: z.array(z.object({
     name: z.string().max(200), menu_item: optText(500), allergens: z.array(z.string().max(40)).max(14),
@@ -2293,6 +2300,28 @@ const feedEditOut = z.object({
   hidden_by_admin: z.boolean(), flagged_for_review: z.boolean(), updated_at: z.string().max(64).nullable(),
 }).strip();
 const feedOutput = z.union([confirmationPreviewOut, z.array(feedItemOut).max(100), feedPostOut, z.array(feedModerationOut).max(200), feedModerationOut, feedEditOut, feedDecisionOut]);
+// festival-announcement v1.1 § 2.1.1, § 2.4.1: the read count as a number only, never names or person ids.
+const annWhen = z.string().max(64).nullable();
+const annVersand = z.enum(["angenommen", "ausstehend", "fehlgeschlagen", "keine_empfangenden"]);
+const announceSent = z.object({ id: uuid, adressiert: z.number().int().min(0), versand: annVersand, gesendet_at: annWhen, gelesen: z.number().int().min(0) }).strip();
+const announceRow = z.object({
+  id: uuid, text: z.string().max(400), ziel: z.enum(["im_dienst", "alle", "bereiche"]), area_ids: z.array(uuid).max(50),
+  adressiert: z.number().int().min(0), gelesen: z.number().int().min(0), versand: annVersand, gesendet_at: annWhen,
+}).strip();
+const announceMine = z.object({ id: uuid, event_id: uuid, text: z.string().max(400), gesendet_at: annWhen, gelesen_at: annWhen }).strip();
+const announceOutput = z.union([confirmationPreviewOut, announceSent, z.array(announceRow).max(200), z.array(announceMine).max(200)]);
+// festival-announcement v1.1 § 6.7: the view per role as the service shapes it; never the reporting person.
+const supplyStand = z.enum(["angenommen", "ausstehend", "keine_empfangenden", "fehlgeschlagen"]);
+export const supplyView = z.object({
+  id: uuid, status: z.enum(["offen", "uebernommen", "gebracht"]), version: z.number().int().min(0),
+  artikel_name: z.string().max(200), menge: z.number().int().min(1).max(99), einheit: z.string().max(20), dringlichkeit: z.enum(["bald", "fehlt_jetzt"]),
+  offen_seit: annWhen, gebracht_at: annWhen, area_id: uuid, bereich: z.string().max(200).nullable(), hinweis: z.string().max(200).nullable(),
+  uebernommen_vorname: z.string().max(100).nullable().optional(), uebernommen_at: annWhen.optional(), ist_meine_uebernahme: z.boolean().optional(),
+  eskaliert_at: annWhen.optional(),
+  versand: z.union([supplyStand, z.object({ art: z.enum(["meldung", "offen", "unterwegs"]), stand: supplyStand, uebergeben: z.number().int().min(0).nullable().optional() }).strip()]).nullable().optional(),
+}).strip();
+const supplyReported = z.object({ id: uuid, status: z.literal("offen"), versand: supplyStand, artikel_name: z.string().max(200) }).strip();
+const supplyOutput = z.union([supplyReported, supplyView, z.array(supplyView).max(500)]);
 // The emergency brake of a festival (guest-feed v2.1 § 2): the value, with the festival's id for a festival day.
 const livePauseOut = z.union([confirmationPreviewOut, z.object({ event_id: uuid, pausiert: z.boolean(), fest_id: uuid.optional() }).strict()]);
 /**
@@ -2670,6 +2699,55 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     branch("rollback", { event_id: uuid.describe("Kennung der Festwurzel."), merge_run_id: uuid.describe("Kennung des Laufs.") }, true),
     branch("compare", { event_id: uuid.describe("Kennung der Festwurzel."), merge_run_id: uuid.describe("Kennung des Laufs.") }),
   ]), areaMergeOutput),
+  // festival-announcement v1.1 § 8: announce (preview, then confirmation), the lead's list and the own ones.
+  "cai.event.46.announce": contract(union([
+    branch("announce", {
+      event_id: uuid.describe("Kennung der Festwurzel."),
+      text: z.string().trim().min(1).max(180).describe("Text der Durchsage, 1 bis 180 Zeichen. Er steht im Push und damit auf dem Sperrbildschirm: keine Namen, keine Gesundheitsangaben; Telefonnummer und E-Mail-Adresse lehnt Comvenio ab."),
+      ziel: z.enum(["im_dienst", "alle", "bereiche"]).describe("im_dienst: Helfer mit Schicht jetzt und in der nächsten Stunde; alle: alle eingeteilten Helfer des Fests; bereiche: Helfer der genannten Bereiche."),
+      area_ids: z.array(uuid).min(1).max(50).optional().describe("Nur bei ziel bereiche: 1 bis 50 Bereiche des Fests."),
+    }, true).superRefine((value, ctx) => {
+      if (value.ziel === "bereiche" && value.area_ids === undefined) ctx.addIssue({ code: "custom", path: ["area_ids"], message: "Bei ziel bereiche die Bereiche angeben (area_ids)." });
+      if (value.ziel !== "bereiche" && value.area_ids !== undefined) ctx.addIssue({ code: "custom", path: ["area_ids"], message: "area_ids nur bei ziel bereiche." });
+    }),
+    branch("list", { event_id: uuid.describe("Kennung der Festwurzel.") }),
+    branch("mine", { event_id: uuid.describe("Kennung der Festwurzel.") }),
+  ]), announceOutput, { announce: (result) => announceSent.safeParse(result).success }),
+  // festival-announcement v1.1 § 6, § 8: supply requests; every state change with the version it read.
+  "cai.event.47.supply_requests": contract(union([
+    branch("list", { event_id: uuid.describe("Kennung der Festwurzel."), status: z.enum(["offen", "uebernommen", "gebracht"]).optional().describe("Ohne: alle drei Zustände.") }),
+    branch("mine", { area_id: uuid.describe("Bereich (Schank), an dem du meldest.") }),
+    branch("report", {
+      area_id: uuid.describe("Bereich (Schank), für den du meldest."),
+      artikel_art: z.enum(["karte", "betrieb", "sonstiges"]).describe("karte: Artikel der Schankkarte des Tages; betrieb: Eis, Gläser, Becher; sonstiges: freier Artikelname."),
+      menu_item_id: uuid.optional().describe("Nur bei karte: Artikel der Schankkarte dieses Bereichs am laufenden Festtag."),
+      day_event_id: uuid.optional().describe("Nur bei karte: der laufende Festtag der Schankkarte."),
+      betrieb: z.enum(["eis", "glaeser", "becher"]).optional().describe("Nur bei betrieb."),
+      artikel_text: z.string().trim().min(1).max(40).refine((value) => !/\p{Cc}/u.test(value), "Keine Steuerzeichen.").optional().describe("Nur bei sonstiges: 1 bis 40 Zeichen, ohne Namen und Telefonnummern."),
+      menge: z.number().int().min(1).max(99),
+      einheit: z.enum(["stueck", "flasche", "kiste", "fass", "sack", "pack"]),
+      dringlichkeit: z.enum(["bald", "fehlt_jetzt"]),
+      hinweis: z.string().trim().max(80).refine((value) => !/\p{Cc}/u.test(value), "Keine Steuerzeichen.").optional().describe("0 bis 80 Zeichen; nie im Push, sichtbar für die Versorgung und die Festleitung. Keine Namen oder Telefonnummern."),
+      trotzdem: z.boolean().optional().describe("true meldet erneut, obwohl dieselbe Meldung in den letzten 10 Minuten schon offen ist."),
+    }).superRefine((value, ctx) => {
+      const own: Record<string, readonly string[]> = { karte: ["menu_item_id", "day_event_id"], betrieb: ["betrieb"], sonstiges: ["artikel_text"] };
+      for (const field of ["menu_item_id", "day_event_id", "betrieb", "artikel_text"] as const) {
+        const wanted = own[value.artikel_art]!.includes(field);
+        if (wanted && value[field] === undefined) ctx.addIssue({ code: "custom", path: [field], message: `Bei ${value.artikel_art} ${field} angeben.` });
+        if (!wanted && value[field] !== undefined) ctx.addIssue({ code: "custom", path: [field], message: `${field} gehört nicht zu ${value.artikel_art}.` });
+      }
+    }),
+    ...(["uebernehmen", "gebracht", "zurueckgeben"] as const).map((name) => branch(name, {
+      event_id: uuid.describe("Kennung der Festwurzel der Meldung."),
+      request_id: uuid.describe("Kennung der Meldung (aus list)."),
+      version: z.number().int().min(0).describe("version der Meldung, wie list sie zuletzt zeigte."),
+    })) as [z.ZodObject<any>, z.ZodObject<any>, z.ZodObject<any>],
+  ]), supplyOutput, {
+    report: (result) => supplyReported.safeParse(result).success,
+    uebernehmen: (result) => supplyView.safeParse(result).success,
+    gebracht: (result) => supplyView.safeParse(result).success,
+    zurueckgeben: (result) => supplyView.safeParse(result).success,
+  }),
   // Deleting a festival day or an event (event-loeschen v1 § 7), stage 1: only preview, the dry run without a
   // confirmation. Stage 2 makes this a union with run, status, deleted_list and restore.
   "cai.event.45.event_delete": contract(branch("preview", {

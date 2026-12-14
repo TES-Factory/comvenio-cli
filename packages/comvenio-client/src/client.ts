@@ -290,8 +290,12 @@ async function upstreamBody(response: Response): Promise<UpstreamBody> {
     const text = await response.text();
     if (text.length > MAX_ERROR_BODY_CHARS) return { detail: null, required_scope: null };
     const parsed: unknown = JSON.parse(text);
-    const body = parsed !== null && typeof parsed === "object" ? parsed as { detail?: unknown; required_scope?: unknown } : {};
-    const detail = body.detail;
+    const body = parsed !== null && typeof parsed === "object" ? parsed as { detail?: unknown; required_scope?: unknown; code?: unknown } : {};
+    // A coded body without detail — {"code": "empfaenger_geaendert", "adressiert": 32, …} (event-service festival
+    // routes, festival-announcement v1.1 § 10) — is read like a coded detail object: the code and its plain
+    // extras, never free text beside it. Only a snake_case code; anything else stays without a reason.
+    const topCoded = body.detail === undefined && !Array.isArray(parsed) && typeof body.code === "string" && SNAKE_ERROR_CODE.test(body.code);
+    const detail = topCoded ? parsed : body.detail;
     // A service answers a token without the needed scope with
     // {"detail": "insufficient_scope", "required_scope": "<scope>"}.
     const requiredScope = detail === "insufficient_scope"
@@ -420,6 +424,11 @@ function upstreamError(
   // shift-confirmation v1 (task-service): the member-service could not be asked whether the target
   // or the caller is an active member; the task-service refuses with 503 before it writes. Only
   // these two codes of the task-service.
+  // festival-announcement v1.1 § 3.2: the event-service could not resolve the recipients (task-, member- or
+  // role-service down) and refused before it stored anything. Only this code of the event-service.
+  if (status === 503 && service === "event" && body.code === "empfaenger_nicht_ermittelbar") {
+    return { code: "CONFLICT", retryable: false, detail: body.code, nothing_written: true };
+  }
   if (status === 503 && service === "task" && (body.code === "mitglied_nicht_pruefbar" || body.code === "mitglieder_nicht_verfuegbar")) {
     return { code: "CONFLICT", retryable: false, detail: body.code, nothing_written: true };
   }

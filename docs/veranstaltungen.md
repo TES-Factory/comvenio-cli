@@ -382,6 +382,34 @@ Hat ein Fest Bereiche doppelt – einmal am Fest und je Festtag noch einmal als 
 
 Die Antworten enthalten nur Kennungen, Codes und Zahlen. Ein Wort, das diese CLI nicht kennt, erscheint als `unbekannt`. Die Dienste heißen kurz (`content`, `message`, `task`, `supply`, `event`).
 
+### Durchsage an Helfer und Nachschub (nur DEV)
+
+`cai.event.46.announce` schickt eine Durchsage der Festleitung an eingeteilte Helfer (Vertrag festival-announcement v1.1, nur DEV). Der Aufruf fordert **nur die Vorschau** an: Comvenio ermittelt die Empfänger, nennt ihre Zahl, den Kreis und den Push, wie er auf dem Handy erscheint, und sendet nichts. Erst die Bestätigung sendet. Nötig sind `manage_events` für das Fest und der Scope `event.write`; das Fest muss zum gewählten Verein gehören.
+
+```bash
+comvenio action call cai.event.46.announce --input '{"operation":"announce","event_id":"<fest-id>","text":"Bitte alle um 18 Uhr zum Festzelt.","ziel":"im_dienst"}'
+comvenio action confirm --preview-id <preview_id> --confirmation-token=<token> --idempotency-key <derselbe Schlüssel>
+```
+
+- `ziel`: `im_dienst` (Schicht jetzt und in der nächsten Stunde), `alle` (alle eingeteilten Helfer) oder `bereiche` mit `area_ids`.
+- Der Text (1 bis 180 Zeichen) steht im Push und damit auf dem Sperrbildschirm: keine Namen, keine Gesundheitsangaben. Telefonnummern und E-Mail-Adressen lehnt Comvenio ab.
+- Die Vorschau gilt 5 Minuten. Hat sich der Kreis bis zur Bestätigung geändert, wird nichts gesendet; der Grund nennt die neue Zahl (`adressiert`). Dann neu anfordern und erst nach Prüfung der Zahl bestätigen; das CLI sendet nie selbst nach.
+- Eine Bestätigung mit demselben Idempotenzschlüssel sendet nicht doppelt.
+- `operation: list` zeigt der Festleitung die Durchsagen mit Versandstand und Lesestand nur als Zahl (`gelesen` von `adressiert`), nie Namen. `operation: mine` zeigt die eigenen Durchsagen.
+
+`cai.event.47.supply_requests` ist der Nachschub zwischen Schank und Festbüro. Rechte prüft Comvenio bei jedem Aufruf (Schicht im Bereich zum Melden, Schicht im Festbüro oder Festleitung zum Übernehmen):
+
+```bash
+comvenio action call cai.event.47.supply_requests --input '{"operation":"report","area_id":"<schank-id>","artikel_art":"betrieb","betrieb":"eis","menge":2,"einheit":"sack","dringlichkeit":"fehlt_jetzt"}'
+comvenio action call cai.event.47.supply_requests --input '{"operation":"list","event_id":"<fest-id>","status":"offen"}'
+comvenio action call cai.event.47.supply_requests --input '{"operation":"uebernehmen","event_id":"<fest-id>","request_id":"<meldung>","version":0}'
+```
+
+- `report`: `artikel_art` `karte` (mit `menu_item_id` und `day_event_id` des laufenden Festtags), `betrieb` (`eis`, `glaeser`, `becher`) oder `sonstiges` (`artikel_text`); `menge` 1 bis 99, `einheit` `stueck`, `flasche`, `kiste`, `fass`, `sack`, `pack`; `dringlichkeit` `bald` oder `fehlt_jetzt`; `hinweis` bis 80 Zeichen (nie im Push). Wer denselben Artikel binnen 10 Minuten noch einmal meldet, bekommt `festival_supply_schon_gemeldet`; mit `trotzdem: true` geht es trotzdem.
+- `mine` (mit `area_id`): die eigenen Meldungen mit Stand und Vornamen der Person, die es bringt.
+- `uebernehmen`, `gebracht`, `zurueckgeben` senden die `version` aus `list`. Ist sie veraltet oder hat jemand anderes übernommen, wird nichts geändert; `list` neu laden.
+- Fehler stehen in [fehlerbilder.md](fehlerbilder.md) unter `festival_announcement_…` und `festival_supply_…`.
+
 ### Festtag oder Event löschen: Vorschau (nur DEV, Stufe 1)
 
 `cai.event.45.event_delete` bereitet das Löschen eines Festtags oder eines Events mit allen Festtagen vor (Vertrag event-loeschen v1, nur DEV). In dieser Stufe gibt es nur die Vorschau (`preview`): Comvenio macht einen Trockenlauf, speichert dessen Bericht und **löscht nichts**. Die Vorschau braucht keine Bestätigung, aber den Scope `event.write` und `manage_events` (beim Festtag am Festtag, für Bereiche des ganzen Fests zusätzlich am Fest; beim Event am Event). Das Event muss zum gewählten Verein gehören. Gelöscht wird erst mit der nächsten Stufe (`run` mit Bestätigung); dann gibt es auch Status, die Liste gelöschter Events und das Wiederherstellen.
@@ -1730,6 +1758,8 @@ Zweck: Wer arbeitet wann und wo — und wo ist noch Platz für mich?
 - `cai.event.43.live_pause` — get, set (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.event.44.area_merge` — status, dry_run, run, rollback, compare (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.event.45.event_delete` — preview (ändern) · Scopes: `event.write`
+- `cai.event.46.announce` — announce, list, mine (ändern mit Bestätigung, lesen) · Scopes: `event.write`, `event.read`
+- `cai.event.47.supply_requests` — list, mine, report, uebernehmen, gebracht, zurueckgeben (lesen, ändern) · Scopes: `event.read`, `event.write`
 - Felder und Werte: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"event"}'` (`club_id` setzt die Anmeldung — nie in `--input`)
 
 **plan**

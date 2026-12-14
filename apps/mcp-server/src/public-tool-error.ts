@@ -252,6 +252,36 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "area_merge_lauf_nicht_freigebbar",
   "area_merge_lauf_nicht_zurueckspielbar",
   "area_merge_lauf_nicht_vergleichbar",
+  // festival-announcement v1.1 § 10 (festival-durchsage.ts): the event-service's codes of announcements and supply
+  // requests, prefixed by the connector; fixed words of the caller's own festival. The 404 and the 403 pass only for
+  // their actions (REVIEWED_NOT_FOUND_MANY, REVIEWED_REFUSALS); the forms with counts in FESTIVAL_LIST_FORMS.
+  "festival_announcement_vorschau_fehlt",
+  "festival_announcement_feld_unzulaessig",
+  "festival_announcement_text_telefonnummer",
+  "festival_announcement_text_email",
+  "festival_announcement_text_unzulaessig",
+  "festival_announcement_keine_empfangenden",
+  "festival_announcement_zu_viele_empfangende",
+  "festival_announcement_vorschau_unbekannt",
+  "festival_announcement_nicht_gefunden",
+  "festival_announcement_vorschau_passt_nicht",
+  "festival_announcement_vorschau_abgelaufen",
+  "festival_announcement_vorschau_verbraucht",
+  "festival_announcement_empfaenger_geaendert",
+  "festival_announcement_keine_festwurzel",
+  "festival_announcement_schluessel_belegt",
+  "festival_supply_feld_unzulaessig",
+  "festival_supply_text_unzulaessig",
+  "festival_supply_artikel_nicht_auf_karte",
+  "festival_supply_schon_gemeldet",
+  "festival_supply_schluessel_belegt",
+  "festival_supply_schon_uebernommen",
+  "festival_supply_schon_gebracht",
+  "festival_supply_stand_veraltet",
+  "festival_supply_keine_festwurzel",
+  "festival_supply_nicht_deine_uebernahme",
+  "festival_supply_nicht_gefunden",
+  "empfaenger_nicht_ermittelbar",
   // event-loeschen v1 § 2.1, § 11 (cai.event.45.event_delete, event-delete.ts): the event-service's codes of the
   // dry run, prefixed by the connector, after the CLI's club check of the event. Fixed words of the caller's own
   // event; the 404 and the 403 pass only for their action (REVIEWED_NOT_FOUND, REVIEWED_REFUSALS).
@@ -855,7 +885,7 @@ Object.assign(V2_SENTENCES as Record<string, (x: V2Extras) => string | null>, {
 // weekly_preview_rights (event-wochenvorschau v1 § 10): the caller lacks event rights in the department.
 // event_delete_recht_wurzel_noetig (event-loeschen v1 § 2.6): deleting this festival day also touches structures of
 // the festival root, where the caller lacks manage_events; it names the caller's missing right, nothing else.
-const REVIEWED_REFUSALS: ReadonlySet<string> = new Set(["invitation_required", "result_entry_not_allowed", "einteilung_nur_planer", "weekly_preview_rights", "event_delete_recht_wurzel_noetig"]);
+const REVIEWED_REFUSALS: ReadonlySet<string> = new Set(["invitation_required", "result_entry_not_allowed", "einteilung_nur_planer", "weekly_preview_rights", "event_delete_recht_wurzel_noetig", "festival_supply_nicht_deine_uebernahme"]);
 // One 404 names its reason, and only for its own action: the club of the sign-in has no tax
 // profile at all (steuerprofil v1 § 1). The club comes from the sign-in, so the reason tells
 // nothing about another club.
@@ -883,6 +913,10 @@ const REVIEWED_NOT_FOUND: ReadonlyMap<string, string> = new Map([
 // club of the sign-in; the same answer for create and list, it names nothing of another club.
 const REVIEWED_NOT_FOUND_MANY: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   ["weekly_preview_not_found", new Set(["cai.club.11.weekly_preview_create", "cai.club.12.weekly_preview_list"])],
+  // festival-announcement v1.1 § 10: the preview or the request is unknown for this person at this festival.
+  ["festival_announcement_vorschau_unbekannt", new Set(["cai.event.46.announce"])],
+  ["festival_announcement_nicht_gefunden", new Set(["cai.event.46.announce"])],
+  ["festival_supply_nicht_gefunden", new Set(["cai.event.47.supply_requests"])],
 ]);
 
 // Fixed sentences of the meeting service, passed only when the reason is exactly one of them:
@@ -1107,6 +1141,10 @@ const FESTIVAL_LIST_FORMS = [
   // festival-areas v1 § 7.4: the aborted run with step, service, reason and what was played back (words only).
   new RegExp(String.raw`^area_merge_lauf_abgebrochen \(schritt: ${ABORT_WORD}, dienst: ${ABORT_WORD}, grund: ${ABORT_WORD}, zurueckgespielt: (?:keine|${ABORT_WORD}=${ABORT_WORD}(?:; ${ABORT_WORD}=${ABORT_WORD}){0,5})\)$`, "u"),
   /^parade_assembly_(?:other_group|dropped) \(Positionen: [1-9][0-9]{0,2}(?:, [1-9][0-9]{0,2}){0,39}\)$/u,
+  // festival-announcement v1.1 § 2.1.1, § 6.1.2 (festival-durchsage.ts): the new count of recipients; count and unit
+  // of the request already reported (a unit from the fixed list). Numbers and fixed words only.
+  /^festival_announcement_empfaenger_geaendert \(adressiert: [0-9]{1,6}\)$/u,
+  /^festival_supply_schon_gemeldet \(menge: [0-9]{1,2}, einheit: (?:stueck|flasche|kiste|fass|sack|pack)\)$/u,
   /^meal_service_lost \(Mahlzeiten: [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:, [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}){0,19}\)$/u,
 ];
 function festivalListDetail(detail: string): string | null {
@@ -1279,7 +1317,7 @@ function fontRefusalDetail(actionId: string | undefined, detail: string | undefi
 }
 
 /** Reasons whose fixed sentence says nothing was written: only with the client's mark. */
-const MARKED_REASONS: ReadonlySet<string> = new Set(["recording_clock_behind", "switch_evidence_unavailable", "scaffold_writes_disabled", "scaffold_phases_disabled", "design_check_unavailable", "file_check_unavailable", "area_image_check_unavailable", "pruefung_nicht_moeglich", "mitglied_nicht_pruefbar", "mitglieder_nicht_verfuegbar"]);
+const MARKED_REASONS: ReadonlySet<string> = new Set(["recording_clock_behind", "switch_evidence_unavailable", "scaffold_writes_disabled", "scaffold_phases_disabled", "design_check_unavailable", "file_check_unavailable", "area_image_check_unavailable", "pruefung_nicht_moeglich", "mitglied_nicht_pruefbar", "mitglieder_nicht_verfuegbar", "empfaenger_nicht_ermittelbar"]);
 
 /**
  * The customer-facing tool error: public code, cause and next command from

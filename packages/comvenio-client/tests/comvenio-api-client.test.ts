@@ -131,6 +131,27 @@ describe("ComvenioApiClient", () => {
     expect(seen).toEqual([[409, { code: "scope_changed", message: "anderer Umfang", stored_scope: "all", preview: { changes: { added: 1 } } }]]);
   });
 
+  test("a top-level coded body is read like a coded detail (festival-announcement v1.1, event-service festival routes)", async () => {
+    let answer: { status: number; body: unknown } = { status: 409, body: { code: "empfaenger_geaendert", adressiert: 32, vorschau_id: "66666666-6666-4666-8666-666666666666" } };
+    const client = createComvenioApiClient(
+      { gatewayBaseUrl: "https://api.comvenio.app" },
+      { fetch: async () => new Response(JSON.stringify(answer.body), { status: answer.status, headers: { "Content-Type": "application/json" } }) },
+    );
+    const seen: unknown[] = [];
+    const on_error_detail = (code: number, detail: unknown) => { seen.push([code, detail]); };
+    const conflict = await client.request({ method: "POST", service: "event", path: "/events/x/announcements", body: {}, context: cliContext, on_error_detail }).then(() => null, (e) => e);
+    expect(conflict).toMatchObject({ code: "CONFLICT", detail: "empfaenger_geaendert" });
+    expect(seen).toEqual([[409, answer.body]]);
+    // 503 empfaenger_nicht_ermittelbar of the event-service refuses before anything is stored (v1.1 § 3.2).
+    answer = { status: 503, body: { code: "empfaenger_nicht_ermittelbar" } };
+    const unavailable = await client.request({ method: "POST", service: "event", path: "/events/x/announcements/vorschau", body: {}, context: cliContext }).then(() => null, (e) => e);
+    expect(unavailable).toMatchObject({ code: "CONFLICT", detail: "empfaenger_nicht_ermittelbar", nothing_written: true });
+    // A top-level text that is no code stays without a reason.
+    answer = { status: 409, body: { code: "Nicht erlaubt!" } };
+    const plain = await client.request({ method: "POST", service: "event", path: "/events/x/announcements", body: {}, context: cliContext }).then(() => null, (e) => e);
+    expect(plain.detail).toBeUndefined();
+  });
+
   test("create_only is sent as If-None-Match: * and only when asked (festival profile, public-sections v1 § 9.1)", async () => {
     const sent: (string | null)[] = [];
     const client = createComvenioApiClient(
