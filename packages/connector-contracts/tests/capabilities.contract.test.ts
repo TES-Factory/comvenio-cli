@@ -188,6 +188,30 @@ describe("effective permission self contract", () => {
     expect(validateEffectivePermissionRead(empty).permissions).toEqual({});
   });
 
+  test("accepts a department role outside the membership only when role-service lists its department", () => {
+    // A department role makes its department visible (role-service lists it in department_ids).
+    const roleDepartmentId = "99999999-9999-4999-8999-999999999999";
+    const withRole = effectiveRead();
+    withRole.department_ids = [departmentId, roleDepartmentId];
+    withRole.permissions = { ...withRole.permissions, manage_events: true };
+    withRole.sources = [...withRole.sources, {
+      permission_key: "manage_events",
+      allowed: true,
+      scope: "department",
+      department_id: roleDepartmentId,
+      assignment_type: "direct",
+    }];
+    withRole.capability_version = computeCapabilityVersion(withRole);
+    const normalized = validateEffectivePermissionRead(withRole);
+    expect(normalized.department_ids).toEqual([departmentId, roleDepartmentId]);
+    expect(normalized.permissions.manage_events).toBe(true);
+
+    // Fail closed stays: a source on a department outside department_ids is rejected.
+    const hidden = { ...withRole, department_ids: [departmentId] };
+    hidden.capability_version = computeCapabilityVersion(hidden);
+    expect(() => validateEffectivePermissionRead(hidden)).toThrow("unsichtbare Abteilung");
+  });
+
   test("builds only the authenticated self endpoint and never accepts a member id", () => {
     expect(buildEffectivePermissionSelfPath({ club_id: clubId, department_id: departmentId }))
       .toBe(`/permissions/effective/self?club_id=${clubId}&department_id=${departmentId}`);
