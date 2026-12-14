@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "tool_sync_version": "af1a210e70f2eb605d3b35657540a2f308d2f386903c0a44902c69f9bea5c0b8",
+  "tool_sync_version": "7a7fa370f38b43e2e7f329f63492e313f6ac2457bd4af6d67bc5fc5842a8b547",
   "coverage": "every_published_tool",
   "cases": [
     {
@@ -2707,6 +2707,21 @@
       "tool_name": "cv_finance_47_document_group",
       "happy_path_prompt": "Führe „Comvenio: Finanzen – document group“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
       "permission_denied_prompt": "Prüfe „Comvenio: Finanzen – document group“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
+      "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
+      "required_clients": [
+        "mcp_inspector",
+        "claude_custom_connector"
+      ],
+      "required_surfaces": [
+        "web",
+        "desktop",
+        "mobile"
+      ]
+    },
+    {
+      "tool_name": "cv_finance_48_audit_assignment",
+      "happy_path_prompt": "Führe „Comvenio: Finanzen – audit assignment“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
+      "permission_denied_prompt": "Prüfe „Comvenio: Finanzen – audit assignment“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
       "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
       "required_clients": [
         "mcp_inspector",

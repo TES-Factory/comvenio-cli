@@ -521,3 +521,57 @@ describe("finance run payment-date and document-group: explicit confirmation", (
     }
   });
 });
+
+// finance-audit-assignment v1 § 8: list reads, create ends with the preview and the confirm command,
+// end is confirmed by the command itself like a revoked grant; the area belongs to the whole club.
+describe("finance run audit-assignment", () => {
+  const token = "t".repeat(43);
+  function recorder() {
+    const calls: Array<{ action_id: string; input: Record<string, unknown>; idempotency_key?: string }> = [];
+    let confirmed = 0;
+    const client = {
+      async callAction(input: { action_id: string; input: Record<string, unknown>; idempotency_key?: string }) {
+        calls.push(input);
+        if (input.input.operation === "list") return { status: "completed", result: [] };
+        return { widget: "confirmation", data: { preview: { preview_id: "p-1", safe_summary: "Vorschau" } }, confirmation: { preview_id: "p-1", confirmation_token: token, idempotency_key: "k" } };
+      },
+      async confirm() { confirmed++; return { status: "completed" }; },
+    } as unknown as CliConnectorClient;
+    return { calls, client, confirmed: () => confirmed };
+  }
+
+  test("the area names the action; the data of the club must be open", () => {
+    expect(FINANCE_AREAS["audit-assignment"]).toBe("cai.finance.48.audit_assignment");
+    expect(needsFinanceUnlock("cai.finance.48.audit_assignment")).toBe(true);
+  });
+
+  test("list reads without a key", async () => {
+    const { calls, client, confirmed } = recorder();
+    await runHub(client, "audit-assignment", "list", { input: '{"include_ended": true}' });
+    expect(calls.map((call) => [call.action_id, call.input.operation, call.idempotency_key === undefined])).toEqual([["cai.finance.48.audit_assignment", "list", true]]);
+    expect(calls[0]?.input).toMatchObject({ include_ended: true });
+    expect(confirmed()).toBe(0);
+  });
+
+  test("create ends with the preview and the confirm command, never with a confirmation", async () => {
+    const { calls, client, confirmed } = recorder();
+    const result = await runHub(client, "audit-assignment", "create", { input: '{"finance_plan_id": "p", "user_id": "u", "valid_until": "2027-03-31"}' });
+    expect(calls.map((call) => call.input.operation)).toEqual(["create"]);
+    expect(confirmed()).toBe(0);
+    expect(result.confirmation_required).toBe(true);
+    expect(String(result.next_step)).toMatch(/^comvenio action confirm --preview-id p-1 --confirmation-token=t{43} --idempotency-key [0-9a-f-]{36}$/u);
+  });
+
+  test("end is confirmed by the command itself", async () => {
+    const { calls, client, confirmed } = recorder();
+    await runHub(client, "audit-assignment", "end", { input: '{"assignment_id": "a"}' });
+    expect(calls.map((call) => call.input.operation)).toEqual(["end"]);
+    expect(confirmed()).toBe(1);
+  });
+
+  test("--department is refused before any call", async () => {
+    const { calls, client } = recorder();
+    await expect(runHub(client, "audit-assignment", "list", { input: "{}", department: "22222222-2222-4222-8222-222222222222" })).rejects.toThrow("--department");
+    expect(calls).toEqual([]);
+  });
+});

@@ -154,6 +154,17 @@ function optional(input: JsonObject, keys: string[]): Record<string, string> {
 const club = (input: JsonObject) => `/clubs/${str(input, "club_id")}`;
 const byId = (input: JsonObject) => `${club(input)}/finance-plans/by-id/${str(input, "plan_id")}`;
 const BY_ID = "/clubs/{club_id}/finance-plans/by-id/{plan_id}";
+const AUDIT_ASSIGNMENTS = "/clubs/{club_id}/finance/audit-assignments";
+const auditAssignments = (input: JsonObject) => `${club(input)}/finance/audit-assignments`;
+// finance-audit-assignment v1 § 3: has_finance_right true means the person holds a finance right
+// besides (club-wide or at a department), so the assignment does not limit them. The answer says
+// it in words, because the bare flag reads like "this person may see everything anyway".
+const FINANCE_RIGHT_NOTE = "Die Person hat daneben ein Finanzrecht. Die Zuweisung begrenzt sie nicht: Sie sieht weiter, was dieses Recht ihr erlaubt.";
+function auditAssignmentRow(value: JsonValue): JsonValue {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
+  return value.has_finance_right === true ? { ...value, finance_right_note: FINANCE_RIGHT_NOTE } : value;
+}
+function auditAssignmentsAnswer(value: JsonValue): JsonValue { return Array.isArray(value) ? value.map(auditAssignmentRow) : auditAssignmentRow(value); }
 const SHORTFALLS = "/clubs/{club_id}/finance/cash-shortfalls";
 const shortfalls = (input: JsonObject) => `${club(input)}/finance/cash-shortfalls`;
 // A real calendar day: 2026-02-31 never reaches the service (Gegenlesen c2f5d308, 12).
@@ -1329,6 +1340,23 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
       body: bodyOf(["kind", "payment_date", "reason", "receipt_file_id", "supersedes_group_correction_id"]),
       preflight: { template: GROUP, check: PREFLIGHT.groupNote }, reads: GROUP_READS, ...groupWrite, map: groupAnswer("note") },
   ] },
+  // Contract finance-audit-assignment v1 § 3, § 8: a member is assigned one budget year to audit.
+  // Club context only; the service lets only the club-wide write right (manage_finances,
+  // manage_club_settings) list, create and end, so a read needs the same right as a write.
+  // GET /mine and the reading as an auditor are not part of the CLI (§ 8).
+  "cai.finance.48.audit_assignment": { source: "audit-assignment", ops: [
+    { op: "list", method: "GET", template: AUDIT_ASSIGNMENTS, path: auditAssignments, risk: "read", access: "manage", clubWide: true,
+      shape: { include_ended: z.boolean().optional() }, query: (i) => optional(i, ["include_ended"]), map: auditAssignmentsAnswer },
+    // Critical: the person reads the whole year (figures, bookings, receipts) until valid_until.
+    { op: "create", method: "POST", template: AUDIT_ASSIGNMENTS, path: auditAssignments, risk: "critical", clubWide: true,
+      shape: { finance_plan_id: uuid, user_id: uuid, valid_until: calendarDate },
+      body: (i) => ({ finance_plan_id: str(i, "finance_plan_id"), user_id: str(i, "user_id"), valid_until: str(i, "valid_until") }) as JsonValue,
+      keepsKeyAfterSend: true, noRedirect: true, map: auditAssignmentsAnswer },
+    // Critical like grant_revoke: it ends the person's access to the year for good (a new
+    // assignment is needed, and key grants of the club are revoked with it, § 7).
+    { op: "end", method: "POST", template: `${AUDIT_ASSIGNMENTS}/{assignment_id}/end`, path: (i) => `${auditAssignments(i)}/${str(i, "assignment_id")}/end`, risk: "critical", clubWide: true,
+      shape: { assignment_id: uuid }, body: () => ({}), keepsKeyAfterSend: true, noRedirect: true, map: auditAssignmentsAnswer },
+  ] },
 };
 
 // ── Definitionen, Schemas, Handler ───────────────────────────────────────
@@ -1546,6 +1574,32 @@ function paymentNotesOutput(actionId: string, source: string, operations: readon
 }
 const PAYMENT_DATE_OUTPUT = paymentNotesOutput("cai.finance.46.payment_date", "payment-date", ["set", "note"], PAYMENT_DATE_VIEW);
 const DOCUMENT_GROUP_OUTPUT = paymentNotesOutput("cai.finance.47.document_group", "document-group", ["create", "add", "replace", "dissolve", "approve", "reverse", "note"], DOCUMENT_GROUP_VIEW);
+// Typed output of finance-audit-assignment v1 § 3: the answer of the service without the person
+// who assigned (created_by falls to the privacy filter). plan_label is the name of the plan.
+// has_finance_right keeps its name; finance_right_note says in words what true means.
+const AUDIT_ASSIGNMENT = z.object({
+  id: uuid, club_id: uuid, finance_plan_id: uuid, plan_year: z.number().int().min(1900).max(2999), plan_label: z.string().max(200).nullable().optional(),
+  user_id: uuid, valid_until: calendarDay, active: z.boolean(), has_finance_right: z.boolean(), finance_right_note: z.literal(FINANCE_RIGHT_NOTE).optional(),
+  created_at: timestamp, ended_by: uuid.nullable().optional(), ended_at: timestamp.nullable().optional(),
+}).strip();
+const AUDIT_ASSIGNMENT_EFFECT = z.object({
+  type: z.enum(["backend_mutation", "audit_assignment_create", "audit_assignment_end"]), action_id: z.literal("cai.finance.48.audit_assignment"), operation: z.enum(["create", "end"]),
+  target: z.string().max(64), external_effect: z.enum(["none", "comvenio_private", "comvenio_public"]),
+  finance_plan_id: uuid, user_id: uuid, valid_until: calendarDay, assignment_id: uuid,
+  read_only: z.boolean(), may_mark_as_audited: z.boolean(), ends_access_for_good: z.boolean(),
+}).partial().strip();
+const AUDIT_ASSIGNMENT_OUTPUT = z.union([
+  z.object({
+    confirmation_required: z.literal(true),
+    preview: z.object({
+      preview_id: uuid, confirmation_token: z.string().min(32).max(512), action_id: z.literal("cai.finance.48.audit_assignment"), operation: z.enum(["create", "end"]),
+      subject: z.string().max(64), summary: z.enum(["audit-assignment: create", "audit-assignment: end"]), effects: z.array(AUDIT_ASSIGNMENT_EFFECT).max(10),
+      safe_summary: z.string().min(1).max(1000), affected_count: count.optional(), expires_at: isoTime,
+    }).strip(),
+  }).strip(),
+  AUDIT_ASSIGNMENT,
+  z.array(AUDIT_ASSIGNMENT).max(1000),
+]);
 const TYPED_OUTPUTS: Readonly<Record<string, z.ZodType>> = {
   "cai.finance.40.crypto": CRYPTO_OUTPUT,
   "cai.finance.42.tax_profile": TAX_PROFILE_OUTPUT,
@@ -1553,6 +1607,7 @@ const TYPED_OUTPUTS: Readonly<Record<string, z.ZodType>> = {
   "cai.finance.45.payment_date_probe": PAYMENT_DATE_PROBE_OUTPUT,
   "cai.finance.46.payment_date": PAYMENT_DATE_OUTPUT,
   "cai.finance.47.document_group": DOCUMENT_GROUP_OUTPUT,
+  "cai.finance.48.audit_assignment": AUDIT_ASSIGNMENT_OUTPUT,
 };
 
 export const HUB_ACTION_SCHEMAS: Readonly<Record<string, K14ActionSchemaContract>> = Object.freeze(Object.fromEntries(

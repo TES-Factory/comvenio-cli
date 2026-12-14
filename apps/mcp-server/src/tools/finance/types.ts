@@ -45,6 +45,9 @@ export const K14_FINANCE_ACTION_IDS = [
   // Contract finance-payment-notes-cli v1 § 1: the payment day of an entry with its chain of notes,
   // and the payment groups.
   "cai.finance.46.payment_date", "cai.finance.47.document_group",
+  // Contract finance-audit-assignment v1 § 3, § 8: who audits which budget year, until when.
+  // Managing side only (list, create, end); reading as an auditor is not part of the CLI.
+  "cai.finance.48.audit_assignment",
 ] as const;
 
 export type K14ActionId = (typeof K14_FINANCE_ACTION_IDS)[number];

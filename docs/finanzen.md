@@ -298,6 +298,39 @@ geschrieben; dann neu lesen und eine neue Vorschau erstellen. Passt eine Gruppe 
 in die Vorschau (über 1.000 Zeichen), gibt es keine Bestätigung. Gründe und Freigabenotizen
 bleiben im Verein: keine Namen Dritter, keine Gesundheits- oder Kontodaten.
 
+### Kassenprüfung zuweisen
+
+Wer die Vereinsfinanzen verwaltet, weist einem Mitglied ein Haushaltsjahr zur Kassenprüfung zu,
+sieht die Zuweisungen und beendet sie. Alle drei Schritte setzen das Recht „Finanzen verwalten“
+voraus (auch das Lesen der Liste) und gelten für den ganzen Verein, nicht für eine Abteilung.
+
+1. Zuweisungen lesen: `comvenio finance run audit-assignment list` (mit
+   `--input '{"include_ended": true}'` auch beendete und abgelaufene). Die Zeile nennt Jahr und
+   Bezeichnung des Plans, die Person, den letzten Tag mit Zugang (`valid_until`) und `active`.
+2. Zuweisen: `comvenio finance run audit-assignment create --input '{"finance_plan_id": "…",
+   "user_id": "…", "valid_until": "2027-03-31"}'`. Die Person muss Mitglied des Vereins sein, der
+   Plan darf kein Entwurf sein, und der letzte Tag liegt frühestens heute und höchstens 12 Monate
+   in der Zukunft. Je Person und Plan gibt es nur eine wirksame Zuweisung; verlängern heißt
+   beenden und neu zuweisen. Der Befehl endet mit der Vorschau und nennt unter `next_step` den
+   Befehl `comvenio action confirm …`; erst die Bestätigung schreibt.
+3. Beenden: `comvenio finance run audit-assignment end --input '{"assignment_id": "…"}'`. Der
+   Zugang der Person zum Jahr endet sofort und lebt nicht wieder auf. Bleibt ihr weder ein
+   Finanzrecht noch eine andere Zuweisung, werden auch ihre Zugänge zu den verschlüsselten
+   Finanzdaten des Vereins widerrufen.
+
+**`has_finance_right`:** `true` heißt, die Person hat daneben ein Finanzrecht (im ganzen Verein
+oder an einer Abteilung). Die Zuweisung begrenzt sie dann nicht: Sie sieht weiter, was dieses
+Recht erlaubt. Die Ausgabe sagt es zusätzlich in `finance_right_note`. Wer wirklich nur ein Jahr
+sehen soll, braucht ein Konto ohne Finanzrolle. Die Prüferansicht selbst (`GET mine`) ist nicht
+Teil des CLI.
+
+Bleibt die Zuweisung aus, nennt der Befehl den Grund als Code: `audit_plan_is_draft` (Plan im
+Entwurf), `audit_assignment_exists` (es gibt schon eine wirksame), `audit_evidence_pending` (der
+Nachweis der Umstellung auf den Zahlungstag fehlt noch; er entsteht, wenn eine Person mit
+Schreibrecht die Finanzdaten entsperrt),
+`audit_assignment_ended` (schon beendet oder abgelaufen), `audit_assignment_date_invalid` (letzter
+Tag außerhalb der Grenzen) und `audit_assignee_not_member` (die Person ist kein Mitglied).
+
 ### Was hier (noch) nicht geht
 
 | Bereich | Lage |
@@ -684,6 +717,7 @@ Zweck: Der Arbeitsplatz des Kassiers für alles, was als Beleg hereinkommt: zuor
 - `cai.finance.45.payment_date_probe` — report (lesen) · Scopes: `finance.read`
 - `cai.finance.46.payment_date` — show, set, note (lesen, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.47.document_group` — show, create, add, replace, remove, dissolve, approve, reverse, note (lesen, ändern mit Bestätigung, ändern) · Scopes: `finance.read`, `finance.write`
+- `cai.finance.48.audit_assignment` — list, create, end (lesen, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
 <!-- /gen:docs -->
 
 ## Fehler

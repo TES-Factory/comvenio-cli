@@ -59,6 +59,8 @@ export const FINANCE_AREAS: Record<string, string> = {
   // finance-payment-notes-cli v1 § 1: payment day and chain of notes of an entry, payment groups.
   "payment-date": "cai.finance.46.payment_date",
   "document-group": "cai.finance.47.document_group",
+  // finance-audit-assignment v1 § 8: assign a member a budget year to audit (list, create, end).
+  "audit-assignment": "cai.finance.48.audit_assignment",
 };
 
 // Critical steps the typed command does NOT confirm by itself: the person sees the preview and
@@ -74,6 +76,9 @@ const EXPLICIT_CONFIRMATION = new Set<string>([
   "cai.finance.47.document_group:create", "cai.finance.47.document_group:add", "cai.finance.47.document_group:replace",
   "cai.finance.47.document_group:dissolve", "cai.finance.47.document_group:approve", "cai.finance.47.document_group:reverse",
   "cai.finance.47.document_group:note",
+  // finance-audit-assignment v1 § 3: a new assignment opens a whole year to a person; it stops after
+  // the preview, a person confirms it. Ending is the command itself, like a revoked grant.
+  "cai.finance.48.audit_assignment:create",
   // finanz-fluss v1.2: moving a project link or an entry stops after the preview (Gegenlesen 1b519f34, 1).
   "cai.finance.25.entry_correction:flow_link_set", "cai.finance.25.entry_correction:flow_link_remove",
   "cai.finance.25.entry_correction:entry_reassign",
@@ -84,7 +89,7 @@ const EXPLICIT_CONFIRMATION = new Set<string>([
 ]);
 // Areas that belong to the club as a whole: --department has no meaning there and is refused
 // instead of ignored (second reading 6086287a finding 6; finance-payment-notes-cli v1 § 1).
-const CLUB_WIDE_AREAS = new Set<string>(["tax-profile", "payment-date-probe", "payment-date", "document-group"]);
+const CLUB_WIDE_AREAS = new Set<string>(["tax-profile", "payment-date-probe", "payment-date", "document-group", "audit-assignment"]);
 
 /**
  * --idempotency-key where nothing takes it: refused before the sign-in (Gegenlesen eb0c91a9, 2).

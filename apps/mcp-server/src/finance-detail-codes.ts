@@ -157,4 +157,9 @@ export const FINANCE_DETAIL_CODES: ReadonlySet<string> = new Set([
   // showed only "Die Eingabe passt nicht zur Action"). All of them answer after the finance right.
   "take_over_duplicate_line", "take_over_sphere_required", "flow_link_conflict", "flow_node_changed",
   "transfer_position_no_project", "reassign_transfer_entry", "reassign_external_source", "invalid_reference_date",
+  // finance-audit-assignment v1 § 3 (all but the 404 audit_assignment_not_found and the 503
+  // member_service_unavailable): the assignment of a member to a budget year. They answer after
+  // the club-wide write right, so they speak of the caller's own club.
+  "audit_plan_is_draft", "audit_assignment_exists", "audit_evidence_pending", "audit_assignment_ended",
+  "audit_assignment_date_invalid", "audit_assignee_not_member",
 ]);
