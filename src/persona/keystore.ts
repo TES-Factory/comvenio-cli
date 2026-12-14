@@ -30,6 +30,17 @@ export type PendingCreate = {
   created_at: number;
 };
 
+/**
+ * persona-grant-reissue v1 § 9 Nr. 2: the new grant secret, stored before the reissue is sent, under
+ * its own name `dev|reissue|<user_id>`. A repeat for the same persona continues with this secret;
+ * the auth-service recognises the order by its hash.
+ */
+export type PendingReissue = {
+  user_id: string;
+  client_secret: string;
+  created_at: number;
+};
+
 export interface PersonaSecretBackend {
   get(name: string): Promise<string | null>;
   set(name: string, value: string): Promise<void>;
@@ -192,6 +203,33 @@ export class PersonaKeyStore {
 
   pendingKeys(): string[] {
     return [...this.index.read().pending];
+  }
+
+  private static reissueName(userId: string): string {
+    if (!UUID.test(userId)) throw new PersonaError("PERSONA_NOT_IN_KEYCHAIN");
+    return `${ENVIRONMENT}|reissue|${userId}`;
+  }
+
+  async savePendingReissue(entry: PendingReissue): Promise<void> {
+    await this.put(PersonaKeyStore.reissueName(entry.user_id), JSON.stringify(entry));
+  }
+
+  /** The pending reissue of this persona; an unreadable one counts as unavailable, never as absent. */
+  async loadPendingReissue(userId: string): Promise<PendingReissue | null> {
+    const raw = await this.call((backend) => backend.get(PersonaKeyStore.reissueName(userId)));
+    if (raw === null) return null;
+    try {
+      const value = JSON.parse(raw) as PendingReissue;
+      if (value.user_id === userId && typeof value.client_secret === "string" && value.client_secret.startsWith("cvgs_")
+        && typeof value.created_at === "number") return value;
+    } catch {
+      // fall through
+    }
+    throw new PersonaError("PERSONA_KEYCHAIN_UNAVAILABLE");
+  }
+
+  async removePendingReissue(userId: string): Promise<void> {
+    await this.call((backend) => backend.delete(PersonaKeyStore.reissueName(userId)));
   }
 }
 

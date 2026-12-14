@@ -643,7 +643,45 @@ function studioPreviewMissing(context: RequestContext): Error {
   });
 }
 
+const PERSONA_REISSUE_FIELDS = [
+  "user_id", "club_id", "email", "grant_id", "client_id", "expires_at", "founded_club_id", "replayed",
+] as const;
+
+/** persona-grant-reissue v1 § 4: a persona never reissues itself; refused before anything is sent. */
+function refusePersonaSelf(input: JsonValue, context: RequestContext): string {
+  const userId = string(input, "user_id");
+  if (userId === context.subject_id) {
+    throw createConnectorError({
+      code: "PERMISSION_DENIED", message: "Eine Persona stellt ihren eigenen Zugang nicht neu aus.",
+      request_id: context.request_id, retryable: false,
+    });
+  }
+  return userId;
+}
+
+/**
+ * § 8: the preview names the persona's active grant with grant_id and created_at, read from the
+ * club's persona list (the reissue ends the access of every machine that holds it, § 2.5).
+ */
+const preparePersonaReissue: K7ConfirmationPreparer = async (input, context, client) => {
+  const userId = refusePersonaSelf(input, context);
+  const listed = await request(client, context, "GET", "auth", "/dev/personas", foundedClubQuery(input));
+  const row = (Array.isArray(listed) ? listed : [])
+    .map((entry) => (entry !== null && typeof entry === "object" && !Array.isArray(entry) ? entry : {}) as JsonObject)
+    .find((entry) => entry.user_id === userId);
+  const text = (value: JsonValue | undefined) => (typeof value === "string" ? value.slice(0, 120) : null);
+  const name = text(row?.name);
+  const who = name ? `„${name}“ (${userId})` : userId;
+  const grantId = text(row?.grant_id);
+  const summary = grantId
+    ? `Stellt den Zugang der Test-Persona ${who} neu aus. Widerrufen wird ihr aktiver Zugang ${grantId}, `
+      + `ausgestellt ${text(row?.created_at) ?? "unbekannt"}; jeder andere Rechner mit diesem Zugang verliert ihn.`
+    : `Stellt den Zugang der Test-Persona ${who} neu aus. Die Liste des Vereins zeigt für sie keinen aktiven Zugang.`;
+  return { safe_summary: summary, bound: { active_grant_id: grantId } };
+};
+
 export const K7_CONFIRMATION_PREPARERS: Readonly<Partial<Record<K7ActionId, K7ConfirmationPreparer>>> = Object.freeze({
+  "cai.persona.06.reissue": preparePersonaReissue,
   "cai.club.40.font_remove": prepareFontRemove,
   "cai.club.43.studio_share_set": prepareStudioShareSet,
   "cai.club.44.studio_share_revoke": prepareStudioShareRevoke,
@@ -1564,6 +1602,26 @@ const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
       body: { password_hash: string(input, "password_hash") },
     });
     return scalarFields(answer !== null && typeof answer === "object" && !Array.isArray(answer) ? answer : {}, ["user_id", "password_set_at"]);
+  },
+  // Contract persona-grant-reissue v1 § 8: only the hash travels; an answer that carries a secret or
+  // a hash, or names another persona, is an error of the action (fail closed), never passed on.
+  async "cai.persona.06.reissue"(input, context, client) {
+    const userId = refusePersonaSelf(input, context);
+    const answer = await request(client, context, "POST", "auth", `/dev/personas/${encodeURIComponent(userId)}/reissue`, {
+      body: { client_secret_hash: string(input, "client_secret_hash") }, ...foundedClubQuery(input),
+    });
+    const source = answer !== null && typeof answer === "object" && !Array.isArray(answer) ? answer : {};
+    if (Object.hasOwn(source, "client_secret") || Object.hasOwn(source, "client_secret_hash") || source.user_id !== userId) {
+      throw createConnectorError({
+        code: "UPSTREAM_UNAVAILABLE", message: "Die Antwort des Dienstes hatte nicht die freigegebene Form.",
+        detail: "PERSONA_REISSUE_ANSWER_INVALID", request_id: context.request_id, retryable: false,
+      });
+    }
+    const picked = scalarFields(source, PERSONA_REISSUE_FIELDS);
+    picked.revoked_grant_ids = Array.isArray(source.revoked_grant_ids)
+      ? source.revoked_grant_ids.filter((id): id is string => typeof id === "string")
+      : [];
+    return picked;
   },
   async "cai.profile.01.show"(_input, context, client) {
     const userId = signedInUser(context);

@@ -339,6 +339,109 @@ export async function setPersonaPassword(input: { persona: string }, deps: Perso
   return { user_id: input.persona, password_set_at: typeof result.password_set_at === "string" ? result.password_set_at : null };
 }
 
+export type ReissuedPersona = {
+  user_id: string;
+  email: string;
+  club_id: string;
+  grant_id: string;
+  expires_at: string;
+  replayed: boolean;
+  keychain: { service: string; name: string };
+  next: string;
+};
+
+function connectorFailure(error: unknown): { code: string | null; detail: string | null } {
+  const details = error instanceof ConnectorClientError ? record(error.details) : null;
+  return {
+    code: typeof details?.code === "string" ? details.code : null,
+    detail: typeof details?.detail === "string" ? details.detail : null,
+  };
+}
+
+/**
+ * persona-grant-reissue v1 § 9: a new grant for an existing persona. The secret is made here and
+ * stored as a pending entry first; only its hash is sent. A lost or unclear answer keeps the pending
+ * entry, and the same command continues with the same secret (the service answers `replayed` or
+ * reissues). The secret never reaches the output.
+ */
+export async function reissuePersona(
+  input: { persona: string; founded_club?: string; yes: boolean },
+  deps: PersonaDeps,
+): Promise<ReissuedPersona> {
+  const persona = input.persona.trim();
+  const actingAs = actAsSelection(deps.env);
+  // Before anything is read or sent: never the persona itself, never a founded club as founder.
+  if (actingAs !== null && actingAs === persona) throw new PersonaError("PERSONA_REISSUE_SELF");
+  if (actingAs !== null && input.founded_club !== undefined) throw new PersonaError("PERSONA_ACT_AS_CONFLICT");
+  if (!UUID.test(persona)) throw new PersonaError("PERSONA_NOT_IN_KEYCHAIN");
+  if (!input.yes) throw new PersonaError("PERSONA_CONFIRMATION_REQUIRED");
+  // The fixed DEV targets are checked here, before the key store is touched (§ 3.4).
+  const admin = actingAs !== null ? await founder(actingAs, deps) : await deps.admin();
+  let pending = await deps.keystore.loadPendingReissue(persona);
+  if (!pending) {
+    pending = { user_id: persona, client_secret: newGrantSecret(deps.random), created_at: deps.now() };
+    await deps.keystore.savePendingReissue(pending);
+  }
+  const stored = await deps.keystore.load(persona).catch(() => null);
+  const founded = actingAs !== null
+    ? undefined
+    : input.founded_club ?? (stored && stored.club_id !== admin.clubId ? stored.club_id : undefined);
+  const body: Json = { user_id: persona, client_secret_hash: grantSecretHash(pending.client_secret) };
+  if (founded) body.founded_club_id = founded;
+  let answer: unknown;
+  try {
+    answer = await callAndConfirm(admin.client, "cai.persona.06.reissue", body, randomUUID());
+  } catch (error) {
+    if (error instanceof PersonaError) throw new PersonaError("PERSONA_REISSUE_UNKNOWN");
+    const { code, detail } = connectorFailure(error);
+    if (code === "CONFLICT" && detail === "PERSONA_SECRET_REUSED") {
+      await deps.keystore.removePendingReissue(persona);
+      throw new PersonaError("PERSONA_REISSUE_SUPERSEDED");
+    }
+    if (code === "CONFLICT" && (detail === "PERSONA_BINDING_AMBIGUOUS" || detail === "PERSONA_SCOPES_EMPTY")) {
+      await deps.keystore.removePendingReissue(persona);
+      throw new PersonaError("PERSONA_REISSUE_REJECTED");
+    }
+    if (code === "RATE_LIMITED") throw new PersonaError("PERSONA_REISSUE_RATE");
+    // Every other conflict (a running reissue, a held idempotency key) is unclear, not a refusal.
+    if (code !== "CONFLICT" && definitelyRejected(error)) {
+      await deps.keystore.removePendingReissue(persona);
+      throw new PersonaError("PERSONA_REISSUE_REJECTED");
+    }
+    throw new PersonaError("PERSONA_REISSUE_UNKNOWN");
+  }
+  const result = record(answer);
+  if (
+    !result || result.user_id !== persona
+    || typeof result.client_id !== "string" || !result.client_id.startsWith("cvg_client_")
+    || typeof result.email !== "string" || !result.email
+    || typeof result.club_id !== "string" || !UUID.test(result.club_id)
+    || typeof result.grant_id !== "string" || typeof result.expires_at !== "string"
+  ) {
+    // The call may have worked: the pending secret stays for the repeat.
+    throw new PersonaError("PERSONA_REISSUE_UNKNOWN");
+  }
+  const fresh: PersonaRecord = {
+    client_id: result.client_id, client_secret: pending.client_secret, email: result.email, club_id: result.club_id,
+    password_current: null, password_pending: null,
+  };
+  await deps.keystore.save(persona, fresh);
+  await deps.keystore.removePendingReissue(persona);
+  // § 9 Nr. 4: the new grant signs in as exactly this persona.
+  const connection = await deps.persona(fresh);
+  if (connection.sub !== persona) throw new PersonaError("PERSONA_IDENTITY_MISMATCH");
+  return {
+    user_id: persona,
+    email: result.email,
+    club_id: result.club_id,
+    grant_id: result.grant_id,
+    expires_at: result.expires_at,
+    replayed: result.replayed === true,
+    keychain: { service: "comvenio-cli-persona", name: `dev|${persona}` },
+    next: `comvenio persona password --persona ${persona}`,
+  };
+}
+
 /** § 6.4: 03 with confirmation; the key store entry goes only after `{deleted: true, id}`. */
 export async function deletePersona(
   input: { persona: string; founded_club?: string; yes: boolean },

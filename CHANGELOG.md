@@ -13,6 +13,12 @@ Die Einträge folgen
 
 ### Added
 
+- Zugang einer Test-Persona neu ausstellen (Vertrag persona-grant-reissue v1, angenommen für DEV; nur DEV): neue Aktion
+  `cai.persona.06.reissue` (kritisch, Vorschau mit dem aktiven Zugang) und `comvenio persona reissue --persona <user_id> --yes`.
+  Das Secret entsteht lokal, liegt zuerst als vorbereiteter Eintrag `dev|reissue|<user_id>` im Schlüsselbund und wird bei
+  unklarem Ausgang mit demselben Secret wiederholt; gesendet wird nur sein SHA-256, keine Ausgabe zeigt es. Neue Fehlercodes
+  `PERSONA_REISSUE_SELF`, `PERSONA_REISSUE_UNKNOWN`, `PERSONA_REISSUE_REJECTED`, `PERSONA_REISSUE_RATE`,
+  `PERSONA_REISSUE_SUPERSEDED`.
 - „Ich helfe gern“ und Festtag an Aufgaben (Verträge shift-confirmation v1.1 § 7 und festival-areas v1 § 3 Nr. 5, angenommen
   für DEV; nur DEV): neue Aktion `cai.task.15.help_offer` mit `help_offer_get`, `help_offer_set`, `help_offer_withdraw`
   (eigenes Angebot, ohne Körper, Verein als Abfrageparameter), `help_offers_list` mit `nur_ohne_einsatz` (nur Kennungen:

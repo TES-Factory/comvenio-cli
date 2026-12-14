@@ -59,7 +59,7 @@ export const DEVELOPMENT_RELEASED_ACTION_IDS: ReadonlySet<string> = new Set([
  */
 export const DEVELOPMENT_ONLY_ACTION_IDS: ReadonlySet<string> = new Set([
   "cai.persona.01.create", "cai.persona.02.list", "cai.persona.03.delete", "cai.persona.04.found_club",
-  "cai.persona.05.password",
+  "cai.persona.05.password", "cai.persona.06.reissue",
   ...DEVELOPMENT_RELEASED_ACTION_IDS,
 ]);
 

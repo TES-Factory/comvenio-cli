@@ -137,6 +137,12 @@ const personaFoundedClub = personaCreated.extend({
   founded_club: z.object({ id: uuid, name: z.string().max(120), slug: z.string().max(80) }).strip(),
 }).strip();
 const personaClubContext = z.object({ club_id: uuid, founded_club_id: uuid.optional() }).strict();
+// Contract persona-grant-reissue v1 § 2.3: no secret and no hash in the answer.
+const personaReissued = z.object({
+  user_id: uuid, club_id: uuid, email: z.string().max(200), grant_id: uuid,
+  client_id: z.string().regex(/^cvg_client_[a-f0-9]{24}$/u), expires_at: z.string().max(64),
+  revoked_grant_ids: z.array(uuid).max(50), founded_club_id: uuid.nullable(), replayed: z.boolean(),
+}).strip();
 const entityContext = (field: string) => z.object({ club_id: uuid, [field]: uuid }).strict();
 // Follow requests (contract folgeanfragen v1). The other person is reduced to id and name:
 // avatar and anything else the service may add later stay out of the answer.
@@ -1513,6 +1519,10 @@ export const K7_ACTION_SCHEMAS: Readonly<Record<K7ActionId, K7ActionSchemaContra
   "cai.persona.05.password": contract(
     z.object({ club_id: uuid, user_id: uuid, password_hash: z.string().regex(PERSONA_PASSWORD_HASH) }).strict(),
     z.object({ user_id: uuid, password_set_at: z.string().max(64) }).strip(),
+  ),
+  "cai.persona.06.reissue": contract(
+    z.object({ club_id: uuid, user_id: uuid, client_secret_hash: personaSecretHash, founded_club_id: uuid.optional() }).strict(),
+    personaReissued,
   ),
   "cai.profile.01.show": contract(clubContext, profileShowOutput),
   "cai.profile.02.design_update": contract(z.object({ club_id: uuid, design: profileDesign }).strict(), z.object({ user_id: uuid, design: profileDesign }).strict()),
