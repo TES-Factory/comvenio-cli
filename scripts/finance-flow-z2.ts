@@ -148,6 +148,8 @@ export function cli(args: string[]): any {
     err = (proc.stderr ?? "").toString().trim();
     // Only the step and its outcome: answers can carry other accounts of the club (finding 10).
     const { code } = refusalOf(err || out);
+    // Z4 and Z4.2 import this caller without running Z2, so its folder may not exist yet.
+    mkdirSync(brauchtOrt(HERE, "FLUSS_Z2_DIR"), { recursive: true });
     writeFileSync(join(HERE, "log.jsonl"), JSON.stringify({ at: new Date().toISOString(), call: args.slice(0, 4), attempt, exit: proc.exitCode, code }) + "\n", { flag: "a" });
     if (proc.exitCode === 0 || attempt >= 4 || !TRANSIENT.test(err || out)) break;
     Bun.sleepSync(5000 * attempt);
