@@ -173,6 +173,19 @@ profile takes over the latest earlier one.
    validity and legal source; without `on` all rows. The values are law, not data of the club:
    you need a sign-in with a club (`comvenio login`), but no finance right, and the finance data
    are not unlocked for it.
+6. Set the VAT of an entry: `comvenio finance run entry entry_vat --input
+   '{"entry_id": "…", "vat_treatment": "TAXABLE", "vat_rate_bp": 1900, "reason": "Added later"}'`
+   (action: `cai.finance.25.entry_correction`, operation `entry_vat`). `vat_treatment` is
+   `NOT_TAXABLE`, `EXEMPT`, `TAXABLE` or `null` (no statement). `vat_rate_bp` is the rate in basis
+   points, 1900 is 19 %. Both fields always belong in the input, `null` included: the command
+   replaces the whole statement. It works while the entry is open and the budget is active
+   (otherwise `entry_locked` or `plan_read_only`). A reversal follows its entry
+   (`entry_reversal_fixed`).
+7. Set the default of a budget position: `comvenio finance run entry vat_default --input
+   '{"position_id": "…", "vat_treatment": "EXEMPT", "vat_rate_bp": null, "input_tax_share_bp": null}'`
+   (operation `vat_default`). It applies to new entries without their own statement; existing ones
+   do not change. `input_tax_share_bp: null` means the input tax share of the tax profile. After
+   the budget is closed it is refused (`plan_closed`, `plan_audited`).
 
 The values of the profile:
 
@@ -266,7 +279,6 @@ parties, no health or account data.
 | Event finances, purchasing bridge, sponsoring deal | exists read-only, coming here later |
 | Investment planning, funding sources, scenarios | exists, intentionally not planned here |
 | Stripe: Connect, invoices, payouts, subscriptions | exists, intentionally not planned here |
-| VAT per entry, VAT default of a budget position | exists, coming here later |
 | Membership fees, donations, club invoices, chart of accounts | not implemented yet — there is nothing to operate there |
 
 ## Examples
@@ -630,7 +642,7 @@ Purpose: Der Arbeitsplatz des Kassiers für alles, was als Beleg hereinkommt: zu
 - `cai.finance.22.plan_lifecycle` — close, next_period (change with confirmation) · Scopes: `finance.write`
 - `cai.finance.23.settings` — show, update (read, change) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.24.money_account` — list, create, update, opening, opening_versions, cash_book, reconciliation, grants, grant_set, grant_revoke, transfers, transfer_show, transfer_create, transfer_reverse, shortfalls, shortfall_show, shortfall_versions, shortfall_assign, shortfall_resolve, shortfall_reopen, booking_accounts (read, change, change with confirmation) · Scopes: `finance.read`, `finance.write`
-- `cai.finance.25.entry_correction` — entry_create, entry_create_unplanned, reverse, receipt, versions, receipt_scan_create, receipt_candidates, receipt_attach, receipt_book, receipt_reject, receipt_event_set, receipt_withdraw, receipt_file, position_link_set, position_link_remove, flow_link_set, flow_link_remove, classification, flow_versions, entry_reassign, tax_sphere, objection_create, objections, objection_withdraw (change, change with confirmation, read) · Scopes: `finance.write`, `finance.read`
+- `cai.finance.25.entry_correction` — entry_create, entry_create_unplanned, reverse, receipt, versions, receipt_scan_create, receipt_candidates, receipt_attach, receipt_book, receipt_reject, receipt_event_set, receipt_withdraw, receipt_file, position_link_set, position_link_remove, flow_link_set, flow_link_remove, classification, flow_versions, entry_reassign, tax_sphere, entry_vat, vat_default, objection_create, objections, objection_withdraw (change, change with confirmation, read) · Scopes: `finance.write`, `finance.read`
 - `cai.finance.26.cash_report` — list, create, show, submit, reject, entries, deviations, approve_entries, approve, tax_report (read, change, change with confirmation) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.27.department_transfer` — list, account_choices, show, create, confirm, reject, withdraw, reverse (read, change, change with confirmation) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.28.plan_result` — result, reconciliation, open_items, open_item_create, open_item_update, open_item_delete, resolutions, resolution_create, resolution_update, resolution_delete (read, change, change with confirmation) · Scopes: `finance.read`, `finance.write`
