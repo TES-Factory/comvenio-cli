@@ -176,3 +176,16 @@ describe("finance pruefung — Haushaltsjahr geprüft", () => {
 });
 
 type JsonLike = Record<string, unknown>;
+
+test("every rule of the service has a name in the report, no raw code in the table", () => {
+  // finance-service app/crud/audit_check.py REGELN (2026-12-14).
+  const codes = [
+    "JOURNAL_GAP", "OUT_OF_PERIOD", "LATE_ENTRY", "PERIOD_NOT_CLOSED", "SOFT_DELETED_ENTRY", "ENTRY_NOT_APPROVED",
+    "RECEIPT_MISSING", "SELF_ISSUED", "SPHERE_MISSING", "TAX_PROFILE_MISSING", "VAT_MISSING",
+    "PROJECT_CLASSIFICATION_OPEN", "CASH_NEGATIVE", "CASH_NEGATIVE_RESOLVED", "RECONCILIATION_OPEN",
+    "ENTRY_WITHOUT_ACCOUNT", "PROCEDURE_DOC_MISSING",
+  ];
+  const rules = codes.map((code) => ({ code, requirement: "B-00", severity: "ERROR", fulfilled: true, count: 0, detail: null, findings: [] }));
+  const bericht = renderPruefbericht({ ...ERGEBNIS, rules } as never, 2025);
+  expect(codes.filter((code) => bericht.includes(`| ${code} |`))).toEqual([]);
+});
