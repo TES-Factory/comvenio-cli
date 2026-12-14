@@ -156,6 +156,43 @@ describe("Finance Hub: Mandant und Vorprüfung", () => {
     }
   });
 
+  test("Umsatzsteuer je Buchung und Vorgabe am Posten (steuerprofil v1 § 3.2, § 4, § 7)", async () => {
+    const positionId = "acacacac-acac-4cac-8cac-acacacacacac";
+    const run = async (input: Record<string, JsonValue>, owner = clubId) => {
+      const target = recording(() => ({ id: String(input.entry_id ?? input.position_id), club_id: owner }));
+      const outcome = await createK14ToolSet({ client: target.client, write_safety: allowWrites })
+        .execute({ action_id: "cai.finance.25.entry_correction", input: { club_id: clubId, ...input }, context, capability_snapshot: manager })
+        .then(() => null, (error: unknown) => error);
+      return { calls: target.calls, outcome };
+    };
+    const entry = { operation: "entry_vat", entry_id: entryId, vat_treatment: "TAXABLE", vat_rate_bp: 1900 };
+    const position = { operation: "vat_default", position_id: positionId, vat_treatment: "EXEMPT", vat_rate_bp: null, input_tax_share_bp: null };
+
+    const changed = await run({ ...entry, reason: "Nachtrag" });
+    expect(changed.outcome).toBeNull();
+    expect(changed.calls.map((call) => `${call.method} ${call.path}`)).toEqual([`GET /entries/${entryId}`, `PUT /entries/${entryId}/vat`]);
+    expect(changed.calls[1]?.body).toEqual({ vat_treatment: "TAXABLE", vat_rate_bp: 1900, reason: "Nachtrag" });
+    const preset = await run(position);
+    expect(preset.outcome).toBeNull();
+    expect(preset.calls.map((call) => `${call.method} ${call.path}`)).toEqual([`GET /positions/${positionId}`, `PUT /positions/${positionId}/vat-default`]);
+    expect(preset.calls[1]?.body).toEqual({ vat_treatment: "EXEMPT", vat_rate_bp: null, input_tax_share_bp: null });
+
+    // Another club: refused before the write.
+    for (const input of [entry, position]) {
+      const foreign = await run(input, otherClubId);
+      expect(foreign.outcome).toMatchObject({ code: "TENANT_MISMATCH" });
+      expect(foreign.calls.map((call) => call.method)).toEqual(["GET"]);
+    }
+    // An omitted field would clear a stored value in silence: refused before any call.
+    const { vat_rate_bp: _rate, ...withoutRate } = entry;
+    const { input_tax_share_bp: _share, ...withoutShare } = position;
+    for (const input of [withoutRate, withoutShare, { ...entry, vat_treatment: "REDUCED" }]) {
+      const refused = await run(input);
+      expect(refused.outcome).toMatchObject({ code: "VALIDATION_FAILED" });
+      expect(refused.calls).toHaveLength(0);
+    }
+  });
+
   test("ein Geldkonto, das nicht in der Liste des Vereins steht, wird nicht geändert", async () => {
     const { calls, client } = recording(() => [{ id: "12121212-1212-4212-8212-121212121212", club_id: clubId }]);
     const finance = createK14ToolSet({ client, write_safety: allowWrites });

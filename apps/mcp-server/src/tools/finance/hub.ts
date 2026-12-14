@@ -65,6 +65,12 @@ const confirmation = z.object({ preview_id: uuid, confirmation_token: z.string()
 const base = { club_id: uuid, department_id: uuid.nullable().optional(), confirmation: confirmation.optional() } as const;
 const year = z.number().int().min(1900).max(2200);
 const data = z.record(z.string(), z.json());
+// steuerprofil v1 § 3, § 4. Every field is named, null included: both PUT routes replace the
+// whole statement, so an omitted field would clear a stored value without a word.
+const vatFields = {
+  vat_treatment: z.enum(["NOT_TAXABLE", "EXEMPT", "TAXABLE"]).nullable(),
+  vat_rate_bp: z.number().int().min(0).max(10_000).nullable(),
+} as const;
 // buchhaltung-10-01/-04: what a budget position can be linked to.
 // EVENT_SERIES (buchhaltung-10 TD-10-28): a year without its own date hangs at the series.
 const linkTarget = z.enum(["EVENT", "EVENT_SERIES", "BOOKING_OBJECT", "ROOM", "BUILDING"]);
@@ -946,6 +952,15 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
       shape: { entry_id: uuid, position_id: uuid, reason: z.string().max(500) },
       body: (i) => ({ position_id: str(i, "position_id"), reason: str(i, "reason") }) as JsonValue, preflight: reassignOwn, reads: "/positions/{position_id}" },
     { op: "tax_sphere", method: "PUT", template: "/positions/{position_id}/tax-sphere", path: (i) => `/positions/${str(i, "position_id")}/tax-sphere`, risk: "write", shape: { position_id: uuid, data }, body: payload, preflight: positionOwn },
+    // steuerprofil v1 § 3.2, § 7: the VAT of an open entry, and the default of a position for new entries.
+    { op: "entry_vat", method: "PUT", template: "/entries/{entry_id}/vat", path: (i) => `/entries/${str(i, "entry_id")}/vat`, risk: "write",
+      shape: { entry_id: uuid, ...vatFields, reason: z.string().max(500).optional() },
+      body: (i) => ({ vat_treatment: i.vat_treatment, vat_rate_bp: i.vat_rate_bp, ...(typeof i.reason === "string" ? { reason: i.reason } : {}) }) as JsonValue,
+      preflight: entryOwn },
+    { op: "vat_default", method: "PUT", template: "/positions/{position_id}/vat-default", path: (i) => `/positions/${str(i, "position_id")}/vat-default`, risk: "write",
+      shape: { position_id: uuid, ...vatFields, input_tax_share_bp: z.number().int().min(0).max(10_000).nullable() },
+      body: (i) => ({ vat_treatment: i.vat_treatment, vat_rate_bp: i.vat_rate_bp, input_tax_share_bp: i.input_tax_share_bp }) as JsonValue,
+      preflight: positionOwn },
     // Korrekturschleife (Tom 2026-09-23): Beanstandung einer Buchung mit Grund.
     // Erledigt wird sie durch Korrektur, Storno, Beleg oder Rückzug.
     { op: "objection_create", method: "POST", template: "/entries/{entry_id}/objections", path: (i) => `/entries/${str(i, "entry_id")}/objections`, risk: "write", shape: { entry_id: uuid, data }, body: payload, preflight: entryOwn },
