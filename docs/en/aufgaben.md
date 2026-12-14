@@ -84,6 +84,42 @@ Each of these operations writes exactly once. If the answer after saving does no
 
 Also `einteilung_nur_planer` (`PERMISSION_DENIED`: assignments to shifts in a bulk creation need `manage_tasks`) `mitglied_unbekannt` (`NOT_FOUND`: the member does not exist in the shift's club or is not active) and `nicht_gefunden` (`NOT_FOUND` for `confirm`, `reject`, `respond`: the assignment no longer exists or is not yours; a request made again has a new id). `mitglied_nicht_pruefbar` and `mitglieder_nicht_verfuegbar` (`CONFLICT`) mean the membership could not be checked just now and nothing was written; send the same call again later.
 
+### Festival day of a task or shift (`day_event_id`)
+
+DEV only (festival-areas v1 § 3 Nr. 5). At a festival whose areas are merged (`cai.event.44.area_merge`), tasks and shifts sit at the area of the whole festival; the festival day is set on the task. `cai.task.05.create`, `cai.task.06.bulk` (per task) and `cai.task.07.update` take the field `day_event_id`: the id of the festival day (UUID) or `null` for the whole festival. Without the field a new task applies to the whole festival and an update leaves the day unchanged; `null` in an update sets the task back to the whole festival.
+
+Comvenio checks that the day belongs to the festival of the area and that the area is active on that day; the answer names `day_event_id` only when a day is set. If the answer comes back without the day sent, the CLI reports `SAVED_RESPONSE_UNREADABLE` with the id: the task is saved, but without a confirmed day; look at it with `cai.task.02.show`, do not repeat. Refusals (nothing was written): `task_day_tag_nicht_im_fest` (the day does not belong to the festival of the area, or the task is not at an area), `task_day_fest_nicht_umgestellt` (the festival's areas are not merged yet), `task_day_bereich_tag_inaktiv` (the area is not active on that day), `task_day_tag_passt_nicht` (the task belongs to the checklist of another festival day), `task_day_pruefung_nicht_moeglich` (`CONFLICT`: the day could not be checked just now, send again later).
+
+### "Ich helfe gern": help offer for a festival (`cai.task.15.help_offer`)
+
+DEV only (shift-confirmation v1.1). A member says: I want to help at this festival, even without a particular shift. The offer is no assignment: it takes no place, gives no rights, does not appear in the area team or in public, and nobody is notified. It only holds that the person wants to help and when they said so — no text, no days, no contact data. Every operation acts for the signed-in person; there is no field for another person. `festival_event_id` is always the id of the festival (festival root), never that of a festival day.
+
+| `operation` | Input | Effect and answer |
+|---|---|---|
+| `help_offer_get` | `festival_event_id` | own state: `{festival_event_id, angeboten, angeboten_at}` |
+| `help_offer_set` | `festival_event_id` | set the offer; sending it again changes nothing (`angeboten_at` stays). Answer like `help_offer_get` with `angeboten: true` |
+| `help_offer_withdraw` | `festival_event_id` | withdraw the offer; it is deleted. Answer with `angeboten: false`. Also works after the festival and during a merge |
+| `help_offers_list` | `festival_event_id`, `nur_ohne_einsatz` (`true`/`false`, default `false`) | list for planning, only with "manage tasks" (`manage_tasks`) as a club role at the festival and sight of the festival: `{festival_event_id, stand, gesamt, ohne_einsatz, angebote: [{member_id, angeboten_at, einsatz, anfrage_offen}]}` |
+| `help_offers_mine` | – | all own offers: `{angebote: [{offer_id, angeboten_at, fest}]}`; `fest` is `{festival_event_id, titel, beginn}` or `null` when you may no longer see the festival |
+| `help_offer_withdraw_mine` | `offer_id` | withdraw an own offer by its id, also without sight of the festival: `{offer_id, angeboten: false}` |
+
+- **List:** ids only, no names and no contact data; names come from the member list. `einsatz: true` means the person is invited or confirmed at a shift of the festival. `anfrage_offen` counts their open requests only at shifts you may plan. `gesamt` counts all offers of active members, `ohne_einsatz` those without an assignment. With `nur_ohne_einsatz: true` only offers without an assignment are in `angebote`. Assigning works as before with `cai.task.08.assign` (invitation).
+- **Visibility:** only people with `manage_tasks` at the festival see who wants to help; without this right Comvenio answers as for an unknown festival.
+- **Deletion:** an offer is deleted when withdrawn, when the member leaves the club, after the end of the festival and when the festival is deleted. After the end or a cancellation the list shows no offers any more.
+- **Saved but unreadable:** if the answer of `help_offer_set`, `help_offer_withdraw` or `help_offer_withdraw_mine` does not have this form after saving, the CLI reports `SAVED_RESPONSE_UNREADABLE` with the id of the festival or offer; do not repeat, check with `help_offer_get` or `help_offers_mine`.
+
+**Refusals with a reason** (in `detail`; nothing was changed):
+
+| Reason | Meaning |
+|---|---|
+| `help_offer_nicht_gefunden` (`NOT_FOUND`) | festival unknown, of another club or not visible, no active membership; for the list also: `manage_tasks` at the festival is missing; for `help_offer_withdraw_mine`: the offer is not yours or already deleted |
+| `help_offer_keine_festwurzel` | this is a festival day; give the festival's id (`parent_event_id` of the day) |
+| `help_offer_kein_fest` | the event is not a festival |
+| `help_offer_fest_vorbei` | the festival is over or cancelled; no new offer, no list any more. Withdrawing still works |
+| `help_offer_fest_wird_umgestellt` | the festival's areas are being merged right now; send again later |
+| `help_offer_zu_viele_angebote` | the festival already has 2000 offers |
+| `help_offer_pruefung_nicht_moeglich` | sight or membership could not be checked just now; nothing stored, never an empty list. Send again later |
+
 ### Warnings at shifts (planning warnings)
 
 DEV only (fest-planungswarnungen v1). A shift is a task with `system_task_type: assign_shift`. Whoever may plan the shift gets a field `warnings` in the answer of `cai.task.05.create`, `cai.task.06.bulk` (per task), `cai.task.07.update`, `cai.task.08.assign` and `cai.task.09.done`; the write is stored anyway. Each entry has `code` and a fixed German `text`:
@@ -214,6 +250,20 @@ comvenio action call cai.task.14.checklist_list_add_update_toggle_delete_reorder
 
 Deleting or reordering checklist calls, deleting a context, note or assignment, and `bulk` are `critical_write` and run through the same preview/confirm sequence shown above for `cai.task.10.delete`. The verified fields per action are also shown by `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"task"}'`.
 
+```bash
+# Festival day of a shift (DEV only): set the day or go back to the whole festival
+comvenio action call cai.task.07.update --input '{"task_id":"<shift-id>","changes":{"day_event_id":"<festival-day-id>"}}'
+comvenio action call cai.task.07.update --input '{"task_id":"<shift-id>","changes":{"day_event_id":null}}'
+
+# "Ich helfe gern" (DEV only)
+comvenio action call cai.task.15.help_offer --input '{"operation":"help_offer_set","festival_event_id":"<festival-id>"}'
+comvenio action call cai.task.15.help_offer --input '{"operation":"help_offer_get","festival_event_id":"<festival-id>"}'
+comvenio action call cai.task.15.help_offer --input '{"operation":"help_offer_withdraw","festival_event_id":"<festival-id>"}'
+comvenio action call cai.task.15.help_offer --input '{"operation":"help_offers_list","festival_event_id":"<festival-id>","nur_ohne_einsatz":true}'
+comvenio action call cai.task.15.help_offer --input '{"operation":"help_offers_mine"}'
+comvenio action call cai.task.15.help_offer --input '{"operation":"help_offer_withdraw_mine","offer_id":"<offer-id>"}'
+```
+
 ## Commands and actions
 
 <!-- gen:docs befehle -->
@@ -234,6 +284,7 @@ Deleting or reordering checklist calls, deleting a context, note or assignment, 
 - `cai.task.12.assignment_list_show_update_delete` — list, show, update, delete, confirm, reject, respond (read, change, change with confirmation) · Scopes: `task.read`, `task.write`
 - `cai.task.13.note_list_add_update_delete` — list, add, update, delete (read, change, change with confirmation) · Scopes: `task.read`, `task.write`
 - `cai.task.14.checklist_list_add_update_toggle_delete_reorder` — list, add, update, toggle, delete, reorder (read, change, change with confirmation) · Scopes: `club.read`, `task.write`
+- `cai.task.15.help_offer` — help_offer_get, help_offer_set, help_offer_withdraw, help_offers_list, help_offers_mine, help_offer_withdraw_mine (read, change) · Scopes: `task.read`, `task.write`
 - Fields and values: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"task"}'` (the sign-in sets `club_id` — never in `--input`)
 <!-- /gen:docs -->
 

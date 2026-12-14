@@ -417,6 +417,10 @@ const SAVED_TARGET_FIELD: Readonly<Record<string, string>> = {
   "cai.task.12.assignment_list_show_update_delete:confirm": "assignment_id",
   "cai.task.12.assignment_list_show_update_delete:reject": "assignment_id",
   "cai.task.12.assignment_list_show_update_delete:respond": "assignment_id",
+  // shift-confirmation v1.1 § 7 (K28): the festival of the own help offer, the own offer withdrawn by its id.
+  "cai.task.15.help_offer:help_offer_set": "festival_event_id",
+  "cai.task.15.help_offer:help_offer_withdraw": "festival_event_id",
+  "cai.task.15.help_offer:help_offer_withdraw_mine": "offer_id",
   // menu-sold-out-staff v1 § 3.1 (MSO-A9): the event card whose list the switch changed.
   "cai.event.28.menu_list_assign_unassign:sold_out": "event_menu_id",
 };

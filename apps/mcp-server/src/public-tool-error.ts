@@ -308,6 +308,23 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "area_day_karte_nicht_am_tag",
   "area_day_fest_wird_umgestellt",
   "area_day_bereich_zusammengefuehrt",
+  // festival-areas v1 § 3 Nr. 5 (cai.task.05/06/07 with day_event_id): the task-service's refusals of a festival day,
+  // prefixed by the connector (booking-object-task/handlers.ts). Fixed words of the caller's own task and day.
+  "task_day_tag_nicht_im_fest",
+  "task_day_tag_passt_nicht",
+  "task_day_fest_nicht_umgestellt",
+  "task_day_bereich_tag_inaktiv",
+  "task_day_pruefung_nicht_moeglich",
+  // shift-confirmation v1.1 § 2, § 7 (cai.task.15.help_offer): the task-service's codes of the help offers,
+  // prefixed by the connector. Each names the state of the festival or of the caller's own offer, nothing of
+  // another person; the 404 passes only for its action (REVIEWED_NOT_FOUND_MANY).
+  "help_offer_nicht_gefunden",
+  "help_offer_keine_festwurzel",
+  "help_offer_kein_fest",
+  "help_offer_fest_vorbei",
+  "help_offer_fest_wird_umgestellt",
+  "help_offer_zu_viele_angebote",
+  "help_offer_pruefung_nicht_moeglich",
 ]);
 
 // Data anchors, R7 and R8 (homepage-datenanker v1 §A.5): the class names the rule, never a value.
@@ -917,6 +934,9 @@ const REVIEWED_NOT_FOUND_MANY: ReadonlyMap<string, ReadonlySet<string>> = new Ma
   ["festival_announcement_vorschau_unbekannt", new Set(["cai.event.46.announce"])],
   ["festival_announcement_nicht_gefunden", new Set(["cai.event.46.announce"])],
   ["festival_supply_nicht_gefunden", new Set(["cai.event.47.supply_requests"])],
+  // shift-confirmation v1.1 § 2.1, § 2.2, § 2.5: unknown, foreign or not visible festival, no active membership,
+  // or an offer that is not the caller's: one answer for all, it tells nothing about another club or person.
+  ["help_offer_nicht_gefunden", new Set(["cai.task.15.help_offer"])],
 ]);
 
 // Fixed sentences of the meeting service, passed only when the reason is exactly one of them:
