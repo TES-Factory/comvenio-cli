@@ -156,6 +156,8 @@ const CONTENT: Record<string, { fields: readonly string[]; why: string }> = {
   // Contract finance-payment-notes-cli v1 § 4.3: the summary is the connector's fixed "<area>: <operation>" (an enum in the schema).
   "cai.finance.46.payment_date": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (finance/preview.ts)" },
   "cai.finance.47.document_group": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (finance/preview.ts)" },
+  // Contract finance-audit-assignment v1 § 8: the summary is the connector's fixed "audit-assignment: <operation>" (an enum in the schema).
+  "cai.finance.48.audit_assignment": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (finance/preview.ts)" },
   "cai.finance.43.tax_values": { fields: ["[].note"],why: "the explanation of a legal value (rate, limit, allowance) in the service's table of tax values — law, no report" },
   "cai.turnier.14.tennis_draw": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (meeting-tournament/preview.ts)" },
   "cai.turnier.15.matches": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (meeting-tournament/preview.ts)" },

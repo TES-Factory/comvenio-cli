@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "catalog_source_hash_sha256": "af1a210e70f2eb605d3b35657540a2f308d2f386903c0a44902c69f9bea5c0b8",
+  "catalog_source_hash_sha256": "7a7fa370f38b43e2e7f329f63492e313f6ac2457bd4af6d67bc5fc5842a8b547",
   "coverage": "every_published_tool",
   "cases": [
     {
@@ -2706,6 +2706,21 @@
     {
       "tool_name": "cv_finance_47_document_group",
       "prompt": "Prüfe „Comvenio: Finanzen – document group“ mit synthetischen Daten im ausgewählten Testverein.",
+      "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
+      "required_surfaces": [
+        "web",
+        "mobile"
+      ],
+      "verifies": [
+        "schema",
+        "security_schemes",
+        "annotations",
+        "rbac_recheck"
+      ]
+    },
+    {
+      "tool_name": "cv_finance_48_audit_assignment",
+      "prompt": "Prüfe „Comvenio: Finanzen – audit assignment“ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",

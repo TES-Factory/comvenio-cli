@@ -8,7 +8,7 @@ import type { K14ActionDefinition, K14OperationDefinition, K14PreviewContent } f
 type JsonObject = { [key: string]: JsonValue };
 function record(value: JsonValue): JsonObject { return value !== null && typeof value === "object" && !Array.isArray(value) ? value : {}; }
 function identifier(input: JsonObject): string {
-  for (const key of ["group_id", "entry_id", "transfer_id", "position_id", "year", "club_id"]) if (input[key] !== undefined && input[key] !== null) return String(input[key]);
+  for (const key of ["group_id", "assignment_id", "entry_id", "transfer_id", "position_id", "year", "club_id"]) if (input[key] !== undefined && input[key] !== null) return String(input[key]);
   return "Finanzen";
 }
 
@@ -853,6 +853,27 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
     const changes = record(data.changes ?? null);
     effects.push({ type: "booking_correction", entry_id: data.entry_id ?? null, fields: Object.keys(changes).filter((key) => key !== "reason").sort(), reason: changes.reason ?? null });
   }
+  // finance-audit-assignment v1 § 2, § 7: what the person confirms, before the click. Nothing is
+  // read: the ids are checked by the service (404 for a plan of another club), and the answer
+  // names the plan year and its label.
+  let auditAssignment: Pick<K14PreviewContent, "safe_summary"> = {};
+  if (definition.action_id === "cai.finance.48.audit_assignment" && operation.operation === "create") {
+    effects.push({
+      type: "audit_assignment_create", finance_plan_id: data.finance_plan_id ?? null, user_id: data.user_id ?? null, valid_until: data.valid_until ?? null,
+      read_only: true, may_mark_as_audited: true, ends_access_for_good: false,
+    });
+    auditAssignment = {
+      safe_summary: `Die Person ${String(data.user_id)} darf den Plan ${String(data.finance_plan_id)} bis einschließlich ${String(data.valid_until)} lesen und als geprüft kennzeichnen, sonst nichts ändern. `
+        + "Sie muss Mitglied des Vereins sein; der Plan darf kein Entwurf sein. Hat die Person daneben ein Finanzrecht, begrenzt die Zuweisung sie nicht.",
+    };
+  }
+  if (definition.action_id === "cai.finance.48.audit_assignment" && operation.operation === "end") {
+    effects.push({ type: "audit_assignment_end", assignment_id: data.assignment_id ?? null, ends_access_for_good: true });
+    auditAssignment = {
+      safe_summary: `Die Zuweisung ${String(data.assignment_id)} wird beendet. Der Zugang der Person zum Haushaltsjahr endet sofort und lebt nicht wieder auf; `
+        + "wer es weiter prüfen soll, braucht eine neue Zuweisung.",
+    };
+  }
   let funding: Pick<K14PreviewContent, "safe_summary"> = {};
   if (definition.action_id === FUNDING_ACTION) {
     const shown = await fundingPreview(operation.operation, data, context, client);
@@ -860,5 +881,5 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
   }
   if (definition.action_id === "cai.finance.19.entry_delete") effects.push({ type: "booking_removal", entry_id: data.entry_id ?? null, changes_actual_totals: true });
   if (definition.action_id === "cai.finance.20.entry_approve") effects.push({ type: "booking_approval", entry_id: data.entry_id ?? null, marks_entry_as_verified: true });
-  return { subject: identifier(data), summary: `${definition.source_action}: ${operation.operation}`, effects, ...taxRecalculation, ...deviceRevocation, ...shortfallResolution, ...paymentNotes, ...funding };
+  return { subject: identifier(data), summary: `${definition.source_action}: ${operation.operation}`, effects, ...taxRecalculation, ...deviceRevocation, ...shortfallResolution, ...paymentNotes, ...auditAssignment, ...funding };
 }

@@ -271,6 +271,37 @@ again and create a new preview. A group that does not fit into the preview compl
 characters) gets no confirmation. Reasons and approval notes stay in the club: no names of third
 parties, no health or account data.
 
+### Assigning a cash audit
+
+Whoever manages the club's finances assigns a member one budget year to audit, sees the
+assignments and ends them. All three steps need the right "manage finances" (the list too) and
+apply to the whole club, not to a department.
+
+1. Read assignments: `comvenio finance run audit-assignment list` (with
+   `--input '{"include_ended": true}'` also ended and expired ones). A row names the year and
+   label of the plan, the person, the last day with access (`valid_until`) and `active`.
+2. Assign: `comvenio finance run audit-assignment create --input '{"finance_plan_id": "…",
+   "user_id": "…", "valid_until": "2027-03-31"}'`. The person must be a member of the club, the
+   plan must not be a draft, and the last day lies today at the earliest and 12 months ahead at
+   the latest. A person and plan have only one effective assignment; to extend, end and assign
+   again. The command stops after the preview and names the command `comvenio action confirm …`
+   under `next_step`; only the confirmation writes.
+3. End: `comvenio finance run audit-assignment end --input '{"assignment_id": "…"}'`. The person's
+   access to the year ends at once and does not come back. If they keep neither a finance right
+   nor another assignment, their access to the club's encrypted finance data is revoked too.
+
+**`has_finance_right`:** `true` means the person also holds a finance right (club-wide or at a
+department). The assignment then does not limit them: they keep seeing what that right allows.
+The output says so in `finance_right_note` as well. Whoever should see just one year needs an
+account without a finance role. The auditor's own view (`GET mine`) is not part of the CLI.
+
+When the assignment is refused, the command names the reason as a code: `audit_plan_is_draft`
+(plan is a draft), `audit_assignment_exists` (an effective one exists), `audit_evidence_pending`
+(the proof of the switch to the payment day is missing; it arises when a person with write right
+unlocks the finance data), `audit_assignment_ended` (already ended or expired),
+`audit_assignment_date_invalid` (last day outside the limits) and `audit_assignee_not_member` (the
+person is not a member).
+
 ### What this does not (yet) cover
 
 | Area | Status |
@@ -664,6 +695,7 @@ Purpose: Der Arbeitsplatz des Kassiers für alles, was als Beleg hereinkommt: zu
 - `cai.finance.45.payment_date_probe` — report (read) · Scopes: `finance.read`
 - `cai.finance.46.payment_date` — show, set, note (read, change with confirmation) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.47.document_group` — show, create, add, replace, remove, dissolve, approve, reverse, note (read, change with confirmation, change) · Scopes: `finance.read`, `finance.write`
+- `cai.finance.48.audit_assignment` — list, create, end (read, change with confirmation) · Scopes: `finance.read`, `finance.write`
 <!-- /gen:docs -->
 
 ## Errors

@@ -247,8 +247,9 @@ describe("Comvenio connector inventory contract", () => {
     // +2 announcements and supply requests of a festival, DEV only (contract festival-announcement v1.1 § 8, cai.event.46.announce, cai.event.47.supply_requests).
     // +1 "Ich helfe gern", the help offers of a festival, DEV only (contract shift-confirmation v1.1 § 7, cai.task.15.help_offer).
     // +1 new grant for an existing test persona, DEV only (contract persona-grant-reissue v1 § 8, cai.persona.06.reissue).
-    expect(directActionIds).toHaveLength(495);
-    expect(new Set(directActionIds).size).toBe(495);
+    // +1 audit assignment of a budget year to a member (contract finance-audit-assignment v1 § 3, § 8, cai.finance.48.audit_assignment).
+    expect(directActionIds).toHaveLength(496);
+    expect(new Set(directActionIds).size).toBe(496);
     expect(additiveActionIds).toEqual([
       // Chronicle backfill (user-service, task ee9703ef): no legacy command; MasterAdmin only.
       "cai.chronicle.01.backfill",
@@ -400,6 +401,8 @@ describe("Comvenio connector inventory contract", () => {
       // Contract finance-payment-notes-cli v1 § 1: payment day and notes of an entry, payment groups — new in the service.
       "cai.finance.46.payment_date",
       "cai.finance.47.document_group",
+      // Contract finance-audit-assignment v1 § 3, § 8: who audits which budget year — new in the service.
+      "cai.finance.48.audit_assignment",
       // Follow requests (user-service /follows, contract folgeanfragen v1): always the signed-in
       // person, no legacy command.
       "cai.follow.01.request",
@@ -527,8 +530,8 @@ describe("Comvenio connector inventory contract", () => {
     expect(Object.keys(definitions).sort()).toEqual([...directActionIds].sort());
     expect(Object.keys(schemas).sort()).toEqual([...directActionIds].sort());
     expect(summary).toMatchObject({
-      discovered_actions: 495,
-      published_domain_actions: 493,
+      discovered_actions: 496,
+      published_domain_actions: 494,
       blocked_action_ids: [
         "cai.club.01.info",
         "cai.role.15.effective",
