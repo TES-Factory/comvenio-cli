@@ -198,7 +198,8 @@ export abstract class K8ToolSet {
       throw connectorError(context, "TENANT_MISMATCH", "Die Aktion überschreitet den gewählten Abteilungskontext.");
     }
 
-    const mutation = async (bound?: { [key: string]: JsonValue }) => executeK8Operation(definition.action_id, operation.operation, input, context, this.#dependencies.client, bound);
+    const idempotencyKey = requestInput.idempotency_key ?? null;
+    const mutation = async (bound?: { [key: string]: JsonValue }) => executeK8Operation(definition.action_id, operation.operation, input, context, this.#dependencies.client, bound, idempotencyKey);
     const replayGuard = k8ReplayGuard(definition.action_id, operation.operation, input, context, this.#dependencies.client);
     const replay = replayGuard ? { replay_guard: replayGuard } : {};
     try {
@@ -213,7 +214,7 @@ export abstract class K8ToolSet {
         result = await this.#dependencies.write_safety.execute({ definition, operation, input, context, capability_snapshot: snapshot, ...replay }, () => mutation());
       } else if (gate === "event_confirmation") {
         if (!this.#dependencies.write_safety) throw connectorError(context, "CONFIG_INVALID", "Der Write-Safety-Flow ist nicht konfiguriert.");
-        const preview = await buildEventPreview(definition, operation, input, context, this.#dependencies.client);
+        const preview = await buildEventPreview(definition, operation, input, context, this.#dependencies.client, idempotencyKey);
         const confirmationPort = this.#dependencies.event_confirmation ?? this.#confirmation;
         try {
           result = await confirmationPort.confirmOrPreview({ mutation: { definition, operation, input, context, capability_snapshot: snapshot }, ...preview, confirmation: confirmationFrom(input) }, (bound) => this.#dependencies.write_safety!.execute({ definition, operation, input, context, capability_snapshot: snapshot, ...replay }, () => mutation(bound)));
@@ -277,6 +278,11 @@ export abstract class K8ToolSet {
         // event-loeschen v1 § 2.1: the event is unknown (or of another club) at the dry run; the reviewed reason.
         if (definition.action_id === "cai.event.45.event_delete" && error.detail === "event_delete_event_nicht_gefunden") {
           throw createConnectorError({ code: "NOT_FOUND", message: "Dieses Event gibt es nicht.", request_id: context.request_id, retryable: false, detail: error.detail });
+        }
+        // festival-announcement v1.1 § 10: the preview or the request is unknown at this festival; the reviewed reasons.
+        if ((definition.action_id === "cai.event.46.announce" || definition.action_id === "cai.event.47.supply_requests")
+          && (error.detail === "festival_announcement_vorschau_unbekannt" || error.detail === "festival_announcement_nicht_gefunden" || error.detail === "festival_supply_nicht_gefunden")) {
+          throw createConnectorError({ code: "NOT_FOUND", message: error.message, request_id: context.request_id, retryable: false, detail: error.detail });
         }
         throw connectorError(context, "NOT_FOUND", "Die angeforderte Event-/Plan-Ressource wurde nicht gefunden.");
       }

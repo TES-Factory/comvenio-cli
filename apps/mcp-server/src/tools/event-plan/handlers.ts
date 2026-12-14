@@ -14,6 +14,7 @@ import { FESTIVAL_REQUEST_CONTENT, GUEST_CLUB_READ_KEYS, HELD_REASONS, MEAL_OPTI
 import { EVENT_CLUB_PREFLIGHT, K8_ACTION_DEFINITIONS } from "./definitions.ts";
 import { neededWriterStage, writerStage } from "./scaffold-count.ts";
 import { EVENT_DELETE, eventDeleteDryRun, eventDeletePath } from "./event-delete.ts";
+import { ANNOUNCE, announceList, announceMine, announceSend, SUPPLY_REQUESTS, supplyAction, supplyList, supplyMine, supplyReport } from "./festival-durchsage.ts";
 import { AREA_MERGE, areaMergeCompareView, areaMergePath, areaMergeReportView, areaMergeRequest, areaMergeRollbackView, areaMergeStatusView } from "./area-merge.ts";
 import { boundStand, feedCount, feedDecisionView, feedModerationView, findFeedPost, requireFeedPost, requireFeedReports, requireImageReleasable, textOrNull } from "./feed-moderation.ts";
 import { LABEL_RULE_SENTENCE, namesRoleType, readRoleTypes, roleTypeReview, roleTypesMissing, roleTypesPath, roleTypesUnavailable } from "./festival-role-types.ts";
@@ -73,7 +74,7 @@ interface RouteSpec {
    * Reads more than one route for one answer (the page's programme over its festival days); used
    * instead of the single request, after `prepare`. Only for reads.
    */
-  run?: (input: JsonObject, client: ComvenioApiClient, context: RequestContext, bound?: JsonObject) => Promise<JsonValue>;
+  run?: (input: JsonObject, client: ComvenioApiClient, context: RequestContext, bound?: JsonObject, idempotencyKey?: string | null) => Promise<JsonValue>;
   /** Runs after the response mapping; `raw` is the service answer before it. */
   after?: (answer: JsonValue, input: JsonObject, client: ComvenioApiClient, context: RequestContext, raw: JsonValue) => Promise<JsonValue>;
 }
@@ -3207,6 +3208,18 @@ add(EVENT_DELETE as K8ActionId, "preview", {
   run: async (input, client, context) => eventDeleteDryRun(input, client, context),
 });
 
+// Announcements and supply requests of a festival (festival-announcement v1.1 § 2, § 6, § 8; festival-durchsage.ts).
+// announce runs only after the confirmation, with what the preview bound (preview.ts); the club checks run there.
+add(ANNOUNCE, "announce", { method: "POST", service: "event", path: by("/events/", "event_id", "/announcements"), prepare: async (input) => input, run: (input, client, context, bound) => announceSend(input, client, context, bound) });
+add(ANNOUNCE, "list", { method: "GET", service: "event", path: by("/events/", "event_id", "/announcements"), prepare: async (input) => input, run: (input, client, context) => announceList(input, client, context) });
+add(ANNOUNCE, "mine", { method: "GET", service: "event", path: by("/events/", "event_id", "/announcements/mine"), prepare: async (input) => input, run: (input, client, context) => announceMine(input, client, context) });
+add(SUPPLY_REQUESTS, "list", { method: "GET", service: "event", path: by("/events/", "event_id", "/supply-requests"), prepare: async (input) => input, run: (input, client, context) => supplyList(input, client, context) });
+add(SUPPLY_REQUESTS, "mine", { method: "GET", service: "event", path: by("/events/areas/", "area_id", "/supply-requests/mine"), prepare: async (input) => input, run: (input, client, context) => supplyMine(input, client, context) });
+add(SUPPLY_REQUESTS, "report", { method: "POST", service: "event", path: by("/events/areas/", "area_id", "/supply-requests"), prepare: async (input) => input, run: (input, client, context, _bound, key) => supplyReport(input, client, context, key) });
+for (const aktion of ["uebernehmen", "gebracht", "zurueckgeben"] as const) {
+  add(SUPPLY_REQUESTS, aktion, { method: "POST", service: "event", path: by("/events/supply-requests/", "request_id", `/${aktion}`), prepare: async (input) => input, run: (input, client, context) => supplyAction(aktion, input, client, context) });
+}
+
 // Public anchor sources of the festival page (homepage-datenanker v1.3 § 1): the public routes the
 // page reads. The services read no token there, so the answer is what a guest sees.
 const anchor = "cai.event.38.public_anchor_sources" as const;
@@ -3427,6 +3440,7 @@ export async function executeK8Operation(
   context: RequestContext,
   client: ComvenioApiClient,
   bound?: JsonObject,
+  idempotencyKey?: string | null,
 ): Promise<JsonValue> {
   const spec = specs.get(key(actionId, operation));
   if (!spec) throw new Error(`${actionId}:${operation}: Der typisierte Handler fehlt.`);
@@ -3436,7 +3450,7 @@ export async function executeK8Operation(
     ? (input: JsonObject, apiClient: ComvenioApiClient, ctx: RequestContext) => eventOfClub(input, apiClient, ctx, spec.service === "event")
     : undefined);
   const input = prepare ? await prepare(record(inputValue), client, context) : record(inputValue);
-  if (spec.run) return spec.run(input, client, context, bound);
+  if (spec.run) return spec.run(input, client, context, bound, idempotencyKey);
   if (spec.csv) return downloadCsv(spec, input, context, client);
   let result: JsonValue;
   let etag: string | null = null;

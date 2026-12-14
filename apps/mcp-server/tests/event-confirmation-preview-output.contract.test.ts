@@ -35,6 +35,9 @@ const client = {
     // The merge of the day areas (festival-areas v1 § 7.4): run and rollback read the runs; a run that ran passes both previews.
     : r.path === `/events/${event}/areas/merge`
     ? { festival_id: event, areas_merged_at: null, wird_umgestellt: false, laeufe: [{ merge_run_id: mergeRun, status: "gelaufen", plan_hash: planHash, created_at: null, gesperrt: 0 }] }
+    // The announcement's own preview (festival-announcement v1.1 § 2.6).
+    : r.path === `/events/${event}/announcements/vorschau`
+    ? { vorschau_id: post, adressiert: 31, gueltig_bis: "2027-06-12T18:05:00+02:00", push: { title: "Durchsage: FEST-SIM Gründungsfest", body: "TEST" } }
     : r.path === `/events/${event}/guest-capabilities`
     ? { guest_clubs: "v6", public_sections: "v4", catering: "v4.2", lageplan: "v5", view_codes_enabled: false }
     : ({ id: event, club_id: club, title: "FEST-SIM Gründungsfest", status: "planned", visibility_scope: "public", start_time: "2027-06-12T18:00:00+02:00", end_time: null }),
@@ -69,7 +72,7 @@ describe("the preview of every confirmed event operation fits its published outp
 
   for (const [definition, operation] of confirmed) {
     test(`${definition.action_id} ${operation.operation}`, async () => {
-      const input = { club_id: club, operation: operation.operation, event_id: event, anfrage_id: request, post_id: post, report_id: report, entscheidung: "bleibt", begruendung: "Passt.", merge_run_id: mergeRun, plan_hash: planHash };
+      const input = { club_id: club, operation: operation.operation, event_id: event, anfrage_id: request, post_id: post, report_id: report, entscheidung: "bleibt", begruendung: "Passt.", merge_run_id: mergeRun, plan_hash: planHash, text: "TEST", ziel: "alle" };
       const preview = await buildEventPreview(definition, operation, input, context, client);
       let wrote = false;
       const result = await new EventConfirmationPolicy().confirmOrPreview(

@@ -354,6 +354,34 @@ If a festival has its areas twice – once at the festival and once more per fes
 
 The answers carry ids, codes and counts only. A word this CLI does not know appears as `unbekannt`. Services carry short names (`content`, `message`, `task`, `supply`, `event`).
 
+### Announcement to helpers and supply requests (DEV only)
+
+`cai.event.46.announce` sends an announcement of the festival lead to the helpers with a shift (contract festival-announcement v1.1, DEV only). The call asks **only for the preview**: Comvenio resolves the recipients, names their count, the circle and the push as it appears on the phone, and sends nothing. Only the confirmation sends. It needs `manage_events` for the festival and the scope `event.write`; the festival must belong to the selected club.
+
+```bash
+comvenio action call cai.event.46.announce --input '{"operation":"announce","event_id":"<festival-id>","text":"Everyone to the tent at 6 pm, please.","ziel":"im_dienst"}'
+comvenio action confirm --preview-id <preview_id> --confirmation-token=<token> --idempotency-key <the same key>
+```
+
+- `ziel`: `im_dienst` (shift now and within the next hour), `alle` (all helpers with a shift) or `bereiche` with `area_ids`.
+- The text (1 to 180 characters) appears in the push and so on the lock screen: no names, no health details. Comvenio refuses phone numbers and e-mail addresses.
+- The preview is valid for 5 minutes. If the circle changed until the confirmation, nothing is sent; the reason names the new count (`adressiert`). Request again and confirm only after checking the count; the CLI never sends again by itself.
+- A confirmation with the same idempotency key does not send twice.
+- `operation: list` shows the festival lead the announcements with their delivery state and the read count only as a number (`gelesen` of `adressiert`), never names. `operation: mine` shows the own announcements.
+
+`cai.event.47.supply_requests` is the supply between bar and festival office. Comvenio checks the rights on every call (a shift at the area to report, a shift at the festival office or the festival lead to take over):
+
+```bash
+comvenio action call cai.event.47.supply_requests --input '{"operation":"report","area_id":"<bar-id>","artikel_art":"betrieb","betrieb":"eis","menge":2,"einheit":"sack","dringlichkeit":"fehlt_jetzt"}'
+comvenio action call cai.event.47.supply_requests --input '{"operation":"list","event_id":"<festival-id>","status":"offen"}'
+comvenio action call cai.event.47.supply_requests --input '{"operation":"uebernehmen","event_id":"<festival-id>","request_id":"<request>","version":0}'
+```
+
+- `report`: `artikel_art` `karte` (with `menu_item_id` and the `day_event_id` of the running festival day), `betrieb` (`eis`, `glaeser`, `becher`) or `sonstiges` (`artikel_text`); `menge` 1 to 99, `einheit` `stueck`, `flasche`, `kiste`, `fass`, `sack`, `pack`; `dringlichkeit` `bald` or `fehlt_jetzt`; `hinweis` up to 80 characters (never in the push). Reporting the same article again within 10 minutes gives `festival_supply_schon_gemeldet`; `trotzdem: true` reports anyway.
+- `mine` (with `area_id`): the own requests with their state and the first name of the person bringing it.
+- `uebernehmen`, `gebracht`, `zurueckgeben` send the `version` from `list`. If it is old or someone else took over, nothing changes; reload `list`.
+- Errors are in [fehlerbilder.md](fehlerbilder.md) under `festival_announcement_…` and `festival_supply_…`.
+
 ### Delete a festival day or an event: preview (DEV only, stage 1)
 
 `cai.event.45.event_delete` prepares deleting a festival day or an event with all its festival days (contract event-loeschen v1, DEV only). This stage has only the preview (`preview`): Comvenio runs a dry run, stores its report and **deletes nothing**. The preview needs no confirmation, but the scope `event.write` and `manage_events` (for a festival day at the day, for areas of the whole festival also at the festival; for an event at the event). The event must belong to the selected club. Deleting comes with the next stage (`run` with confirmation), together with the state, the list of deleted events and restoring.
@@ -1703,6 +1731,8 @@ Purpose: Wer arbeitet wann und wo — und wo ist noch Platz für mich?
 - `cai.event.43.live_pause` — get, set (read, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.event.44.area_merge` — status, dry_run, run, rollback, compare (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.event.45.event_delete` — preview (change) · Scopes: `event.write`
+- `cai.event.46.announce` — announce, list, mine (change with confirmation, read) · Scopes: `event.write`, `event.read`
+- `cai.event.47.supply_requests` — list, mine, report, uebernehmen, gebracht, zurueckgeben (read, change) · Scopes: `event.read`, `event.write`
 - Fields and values: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"event"}'` (the sign-in sets `club_id` — never in `--input`)
 
 **plan**

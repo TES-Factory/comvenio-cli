@@ -305,6 +305,31 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
   "cai.event.45.event_delete": action({ action_id: "cai.event.45.event_delete", domain: "event", source_action: "event-delete preview", operations: [
     op({ name: "preview", risk: "reversible_write", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("POST", "event", "/events/{event_id}/deletion/dry-run")] }),
   ] }),
+  // The announcement of the festival lead to the helpers (contract festival-announcement v1.1 § 2, § 8, accepted for
+  // DEV only 2026-12-14). announce asks the event-service for its preview (§ 2.6: count, circle, push; it stores only
+  // the preview and sends nothing) and shows it with the confirmation; only the confirmation sends (§ 2.1.1) with the
+  // bound vorschau_id. list (festival lead) carries the read count as a number only (§ 2.4.1, § 2.7); mine is the
+  // person's own announcements. The service checks the rights; the festival is read first and must belong to the club.
+  // Released on DEV only: DEVELOPMENT_RELEASED_ACTION_IDS in development-only.ts.
+  "cai.event.46.announce": action({ action_id: "cai.event.46.announce", domain: "event", source_action: "announce|list|mine", operations: [
+    op({ name: "announce", risk: "critical_write", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("POST", "event", "/events/{event_id}/announcements/vorschau", "preflight"), route("POST", "event", "/events/{event_id}/announcements")] }),
+    op({ name: "list", permissions: policy(["manage_events"]), routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", "/events/{event_id}/announcements")] }),
+    op({ name: "mine", permissions: policy([]), routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", "/events/{event_id}/announcements/mine")] }),
+  ] }),
+  // Supply requests of a festival (contract festival-announcement v1.1 § 6, § 8, DEV only). The rights are the
+  // service's (§ 6.2: staff-check of the area to report, supply right or festival lead to list and act, re-checked on
+  // every call), so no club role is asked here. Reports and the three state changes carry no confirmation: they are
+  // the work at the bar and the festival office; every change sends the version it read (§ 6.6). A state change
+  // names its festival; the request must be in that festival's list before the write.
+  "cai.event.47.supply_requests": action({ action_id: "cai.event.47.supply_requests", domain: "event", source_action: "supply-requests list|mine|report|uebernehmen|gebracht|zurueckgeben", operations: [
+    op({ name: "list", permissions: policy([]), routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", "/events/{event_id}/supply-requests")] }),
+    op({ name: "mine", permissions: policy([]), routes: [...AREA_CLUB_PREFLIGHT, route("GET", "event", "/events/areas/{area_id}/supply-requests/mine")] }),
+    op({ name: "report", risk: "reversible_write", permissions: policy([]), routes: [...AREA_CLUB_PREFLIGHT, route("POST", "event", "/events/areas/{area_id}/supply-requests")] }),
+    ...(["uebernehmen", "gebracht", "zurueckgeben"] as const).map((name) => op({ name, risk: "reversible_write", permissions: policy([]), routes: [
+      route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", "/events/{event_id}/supply-requests", "preflight"),
+      route("POST", "event", `/events/supply-requests/{request_id}/${name}`),
+    ] })),
+  ] }),
   // The emergency brake "Mitmachen pausieren" of a festival (guest-feed v2.1 § 2): get reads the value of
   // the festival (a festival day follows it), set pulls it at once and lets it go only after a confirmation
   // (tool-sets.ts CONFIRMS_WHEN). Its own route; never a write of the event's feature_profile.
