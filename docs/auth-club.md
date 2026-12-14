@@ -483,6 +483,7 @@ erwarteten Verein.
 ```bash
 comvenio persona create --first-name Gast --json        # Persona im angemeldeten Verein
 comvenio persona found-club --first-name Gast --club-name "FEST-SIM Verein" --yes --json
+comvenio persona reissue --persona <user_id> --yes --json  # Zugang neu ausstellen (anderer Rechner)
 comvenio persona password --persona <user_id> --json   # Kennwort für das Anmeldeformular
 comvenio persona web-login --persona <user_id> --app <arbeitsbaum> --session <name>
 comvenio persona web-logout --session <name>
@@ -496,6 +497,14 @@ comvenio persona forget --json                          # Einträge ohne Persona
   Anlegen nur der SHA-256 des Secrets, beim Setzen des Kennworts nur sein
   bcrypt-Hash. Keine Ausgabe zeigt ein Secret oder Kennwort. Ohne Schlüsselbund
   speichert das CLI nichts, auch nicht in einer Datei.
+- **Zugang neu ausstellen.** `persona reissue` widerruft den Zugang der Persona
+  und stellt einen neuen für dieselbe Persona aus, etwa für einen zweiten Rechner
+  oder nach Verlust des Schlüsselbunds (nur mit `--yes`, mit Vorschau). Das neue
+  Secret liegt zuerst als vorbereiteter Eintrag (`dev|reissue|<user_id>`) im
+  Schlüsselbund; ist der Ausgang unklar (`PERSONA_REISSUE_UNKNOWN`,
+  `PERSONA_REISSUE_RATE`), denselben Befehl später wiederholen, er nimmt dasselbe
+  Secret. Danach ist das Kennwort auf diesem Rechner unbekannt: `persona password`
+  ausführen. Der Zugang anderer Rechner endet; dort räumt `persona forget` auf.
 - **Kennwort.** `persona password` meldet sich mit dem Grant der Persona an und
   setzt ein neues Zufallskennwort. Ist der Ausgang unbekannt (`OUTCOME_UNKNOWN`),
   den Befehl wiederholen; bis dahin verweigert `web-login`.
@@ -521,7 +530,8 @@ comvenio persona forget --json                          # Einträge ohne Persona
 - Als Actions: `cai.persona.01.create` und `cai.persona.04.found_club` verlangen
   `client_secret_hash`, `cai.persona.02.list` zeigt die Personas des Vereins,
   `cai.persona.03.delete` widerruft den Grant, beendet die Mitgliedschaft und
-  entfernt das Konto, `cai.persona.05.password` setzt nur die Persona selbst.
+  entfernt das Konto, `cai.persona.05.password` setzt nur die Persona selbst,
+  `cai.persona.06.reissue` stellt den Zugang einer Persona neu aus (mit Bestätigung).
 
 Mehr Rechte als Mitglied bekommt eine Persona mit `cai.role.09.assign`; die Zuweisung
 antwortet zuerst mit einer Vorschau, die `comvenio action confirm` ausführt. Für die
@@ -768,6 +778,7 @@ comvenio action call cai.profile.01.show --json
 - `cai.persona.03.delete` — persona delete (ändern mit Bestätigung) · Scopes: `club.write`
 - `cai.persona.04.found_club` — persona found-club (ändern mit Bestätigung) · Scopes: `club.write`
 - `cai.persona.05.password` — persona password (ändern) · Scopes: `club.write`
+- `cai.persona.06.reissue` — persona reissue (ändern mit Bestätigung) · Scopes: `club.write`
 
 **follow**
 

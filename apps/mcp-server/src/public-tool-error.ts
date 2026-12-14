@@ -32,6 +32,16 @@ const SHIFT_DETAIL_CODES: readonly string[] = [
 ];
 const SHIFT_DETAIL_SET: ReadonlySet<string> = new Set(SHIFT_DETAIL_CODES);
 
+/**
+ * persona-grant-reissue v1 § 9 Nr. 4: the auth-service's conflict codes of the reissue route, sent
+ * as {"code": …, "message": …}. The CLI decides by them whether its pending secret stays; only the
+ * bare code passes, never the text beside it. They name the state of a test persona of the
+ * caller's own club (DEV only), nothing of another club.
+ */
+const PERSONA_REISSUE_DETAIL_SET: ReadonlySet<string> = new Set([
+  "PERSONA_SECRET_REUSED", "PERSONA_REISSUE_RUNNING", "PERSONA_BINDING_AMBIGUOUS", "PERSONA_SCOPES_EMPTY",
+]);
+
 const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   // event-wochenvorschau v1 § 10: fixed codes the cai.club.11/12 handler reads back from the
   // event-service and ai-service texts (switch, move, key reused, events unreadable, input), and
@@ -1282,6 +1292,7 @@ function publicDetail(detail: string): string | null {
   if (FINANCE_DETAIL_CODES.has(financeCode)) return financeCode;
   // shift-confirmation v1: the task-service's code, with or without text after it: the code only.
   if (SHIFT_DETAIL_SET.has(financeCode)) return financeCode;
+  if (PERSONA_REISSUE_DETAIL_SET.has(financeCode)) return financeCode;
   if (!PUBLIC_DETAIL_CODES.has(word)) return null;
   const rest = detail.slice(word.length);
   if (rest === "" || !shaped) return word;

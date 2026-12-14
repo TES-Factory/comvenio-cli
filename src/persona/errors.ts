@@ -40,6 +40,12 @@ export const PERSONA_ERRORS = {
   PERSONA_ACT_AS_NOT_FOUNDER: ["PERMISSION_DENIED", "Die Persona aus COMVENIO_AS_PERSONA ist keine Gründungs-Persona mit admin.write; Personas legt sie nur in ihrem selbst gegründeten Testverein an. Es wurde keine Aktion gesendet."],
   PERSONA_ACT_AS_MISMATCH: ["USAGE_ERROR", "--persona weicht von COMVENIO_AS_PERSONA ab; es wurde nichts gelesen und nichts gesendet."],
   PERSONA_CLUB_MISMATCH: ["PERMISSION_DENIED", "Das Token der Persona gehört nicht zu ihrem Verein im Schlüsselbund; es wurde nichts übernommen."],
+  // persona-grant-reissue v1 § 9 Nr. 6.
+  PERSONA_REISSUE_SELF: ["USAGE_ERROR", "Eine Persona stellt ihren eigenen Zugang nicht neu aus; es wurde nichts gesendet."],
+  PERSONA_REISSUE_UNKNOWN: ["OUTCOME_UNKNOWN", "Ob der Zugang neu ausgestellt wurde, ist unbekannt. Das vorbereitete Secret bleibt im Schlüsselbund; denselben Befehl später wiederholen."],
+  PERSONA_REISSUE_REJECTED: ["PERMISSION_DENIED", "Der Zugang wurde nicht neu ausgestellt; es wurde nichts geändert."],
+  PERSONA_REISSUE_RATE: ["RATE_LIMITED", "Zu viele Neuausstellungen in der letzten Stunde. Das vorbereitete Secret bleibt im Schlüsselbund; denselben Befehl später wiederholen."],
+  PERSONA_REISSUE_SUPERSEDED: ["CONFLICT", "Ein anderer Vorgang hat den Zugang inzwischen ersetzt; das vorbereitete Secret ist verworfen."],
   PERSONA_LOGIN_TARGET_NOT_DEV: ["CONFIG_INVALID", "Die Web-App wollte das Kennwort nicht an die Anmeldung der Entwicklungsumgebung schicken; der Versand wurde gesperrt."],
 } as const satisfies Record<string, readonly [PublicErrorCode, string]>;
 

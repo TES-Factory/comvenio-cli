@@ -10,6 +10,7 @@ import {
   deletePersona,
   forgetPersonas,
   foundClubPersona,
+  reissuePersona,
   setPersonaPassword,
   type CreatedPersona,
 } from "../persona/flows.ts";
@@ -30,7 +31,7 @@ type Options = {
   json?: boolean;
 };
 
-export const PERSONA_VERBS = ["create", "found-club", "password", "web-login", "web-logout", "delete", "forget"] as const;
+export const PERSONA_VERBS = ["create", "found-club", "reissue", "password", "web-login", "web-logout", "delete", "forget"] as const;
 
 function required(value: unknown, option: string): string {
   if (typeof value !== "string" || value.trim() === "") throw new Error(`${option} fehlt.`);
@@ -50,18 +51,18 @@ export function registerPersonaCommands(cli: CAC): void {
   cli
     .command(
       "persona <verb>",
-      "Test-Personas der Entwicklungsumgebung (create | found-club | password | web-login | web-logout | delete | forget)",
+      "Test-Personas der Entwicklungsumgebung (create | found-club | reissue | password | web-login | web-logout | delete | forget)",
     )
     .option("--first-name <name>", "Vorname der Persona (create, found-club)")
     .option("--last-name <name>", "Nachname der Persona (create, found-club)")
     .option("--club-name <name>", "Name des eigenen Testvereins (found-club)")
     .option("--club-slug <slug>", "Kurzname des Testvereins, beginnt mit test- (found-club)")
-    .option("--persona <user_id>", "Kennung der Persona (password, web-login, delete)")
-    .option("--founded-club <club_id>", "Gegründeter Verein der Persona (delete)")
+    .option("--persona <user_id>", "Kennung der Persona (reissue, password, web-login, delete)")
+    .option("--founded-club <club_id>", "Gegründeter Verein der Persona (reissue, delete)")
     .option("--app <arbeitsbaum>", "Arbeitsbaum der Web-App (web-login)")
     .option("--session <name>", "Name der Browsersitzung (web-login, web-logout)")
     .option("--headed", "Browserfenster zeigen (web-login)")
-    .option("--yes", "Schritt mit Bestätigung ausführen (found-club, delete)")
+    .option("--yes", "Schritt mit Bestätigung ausführen (found-club, reissue, delete)")
     .option("--json", "JSON-Ausgabe (maschinenlesbar)")
     .action(async (verb: string, options: Options) => {
       const deps = defaultPersonaDeps();
@@ -82,6 +83,21 @@ export function registerPersonaCommands(cli: CAC): void {
           yes: options.yes === true,
         }, deps);
         output(created, options.json, () => createdText(created));
+        return;
+      }
+      if (verb === "reissue") {
+        // persona-grant-reissue v1 § 9 Nr. 5: never the secret, also not with --json.
+        const result = await reissuePersona({
+          persona: required(options.persona, "--persona"),
+          ...(options.foundedClub ? { founded_club: options.foundedClub.trim() } : {}),
+          yes: options.yes === true,
+        }, deps);
+        output(result, options.json, () => [
+          `Zugang der Persona ${result.user_id} neu ausgestellt (${result.email})${result.replayed ? "; schon vorher wirksam" : ""}.`,
+          `Grant ${result.grant_id}, gültig bis ${result.expires_at}.`,
+          `Grant-Secret im Schlüsselbund: ${result.keychain.service} / ${result.keychain.name}.`,
+          `Nächster Schritt: ${result.next}`,
+        ].join("\n"));
         return;
       }
       if (verb === "password") {

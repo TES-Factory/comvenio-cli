@@ -821,6 +821,13 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
     permission: policy([], "optional", true), risk: "reversible_write",
     routes: [route(null, "POST", "auth", "/dev/personas/{user_id}/password")],
   }),
+  // Contract persona-grant-reissue v1 § 8 (Tom 2026-12-14, DEV only): revoke the persona's grant and
+  // issue a new one for the same persona. Critical: the access of every other machine ends.
+  "cai.persona.06.reissue": definition({
+    action_id: "cai.persona.06.reissue", domain: "persona", source_action: "persona reissue", scopes: CLUB_WRITE,
+    permission: policy(["manage_club_settings"]), risk: "critical_write",
+    routes: [route(null, "POST", "auth", "/dev/personas/{user_id}/reissue")],
+  }),
   // Header of the own public profile (task a9cc471d, Tom 2026-12-04: "header bild … sowie design
   // hintergrund etc per cli tool anbieten"). Always the signed-in person (context.subject_id): the
   // user-service and content-service accept only the own profile, so no club right is involved.

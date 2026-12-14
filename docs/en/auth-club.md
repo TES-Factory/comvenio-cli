@@ -468,6 +468,7 @@ come from `comvenio login --env dev`, otherwise nothing is sent. With
 ```bash
 comvenio persona create --first-name Gast --json
 comvenio persona found-club --first-name Gast --club-name "FEST-SIM Verein" --yes --json
+comvenio persona reissue --persona <user_id> --yes --json  # issue the access anew (another machine)
 comvenio persona password --persona <user_id> --json
 comvenio persona web-login --persona <user_id> --app <work-tree> --session <name>
 comvenio persona web-logout --session <name>
@@ -481,6 +482,14 @@ comvenio persona forget --json
   SHA-256 of the secret, setting the password only its bcrypt hash. No output
   shows a secret or password. Without a key store the CLI stores nothing, not
   in a file either.
+- **Issue the access anew.** `persona reissue` revokes the persona's access and
+  issues a new one for the same persona, for a second machine or after a lost
+  key store (only with `--yes`, with a preview). The new secret is first stored
+  as a pending entry (`dev|reissue|<user_id>`); when the outcome is unclear
+  (`PERSONA_REISSUE_UNKNOWN`, `PERSONA_REISSUE_RATE`), repeat the same command
+  later, it takes the same secret. The password is then unknown on this machine:
+  run `persona password`. Other machines lose their access; `persona forget`
+  cleans up there.
 - **Password.** `persona password` signs in with the persona's grant and sets a
   new random password. If the outcome is unknown (`OUTCOME_UNKNOWN`), run it
   again; until then `web-login` refuses.
@@ -505,7 +514,8 @@ comvenio persona forget --json
 - As actions: `cai.persona.01.create` and `cai.persona.04.found_club` require
   `client_secret_hash`, `cai.persona.02.list` shows the club's personas,
   `cai.persona.03.delete` revokes the grant, ends the membership and removes the
-  account, `cai.persona.05.password` is set by the persona itself only.
+  account, `cai.persona.05.password` is set by the persona itself only,
+  `cai.persona.06.reissue` issues a persona's access anew (with confirmation).
   Personas exist only in approved clubs; on production the actions are absent.
 
 **Acting as a persona.** With `COMVENIO_AS_PERSONA=<user_id>` every command acts
@@ -740,6 +750,7 @@ comvenio action call cai.profile.01.show --json
 - `cai.persona.03.delete` — persona delete (change with confirmation) · Scopes: `club.write`
 - `cai.persona.04.found_club` — persona found-club (change with confirmation) · Scopes: `club.write`
 - `cai.persona.05.password` — persona password (change) · Scopes: `club.write`
+- `cai.persona.06.reissue` — persona reissue (change with confirmation) · Scopes: `club.write`
 
 **follow**
 
