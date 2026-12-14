@@ -1028,7 +1028,9 @@ async function main() {
     return takeOverPositions(fin("investment-plan", "take_over", { investment_plan_id: project, data: { finance_plan_id: planId, preview: false, lines } }, step), { ...items, ...sources }, year);
   });
   const years = dataset.tilgungsplan.je_jahr;
-  const line = (type: string, target: string, fn: string, cents: number, over = false) => ({ target_type: type, target_id: target, function: fn, amount_cents: cents, ...(over ? { allow_over_estimate: true } : {}) });
+  // The club is nonprofit, so the service refuses a line without a sphere (take_over_sphere_required).
+  // One sphere for all: coverage, instalments and liquidity do not read it; the split of the data set is not proven here.
+  const line = (type: string, target: string, fn: string, cents: number, over = false) => ({ target_type: type, target_id: target, function: fn, amount_cents: cents, tax_sphere: "IDEELL", ...(over ? { allow_over_estimate: true } : {}) });
   const positionsY = takeOver(YEAR, planY, [
     ...S.posten.filter((p: any) => p.haushaltsjahr === 2026).map((p: any) => line("INVESTMENT_ITEM", items[p.key]!, "COST", p.ansatz_cents)),
     line("FUNDING_SOURCE", sources.zuschuss!, "GRANT", S.quellen.find((q: any) => q.key === "zuschuss").plan_cents),
