@@ -78,13 +78,25 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
    * Where the sentence goes: after the message (default), instead of the cause, or after the cause.
    * A sentence with a placeholder ({event_id}, {laenge}) that cannot be filled uses `fallback`.
    */
-  place?: "message" | "cause" | "cause_append";
+  place?: "message" | "cause" | "cause_append" | "replace";
   fallback?: { de: string; en: string };
 }>> = Object.freeze({
   // The write coordinator could not keep the result of a write that ran (review 1edc32a6,
   // finding 2): the reservation of the key stays until it expires, 24 hours after it was taken.
   // cai.event.26 clone_next creates the next edition of a yearly series; an event without one
   // has nothing to continue (2026-12-06).
+  // FPS-1 (finanz-pruefsicherheit v1a § 3, v1b § 3, § 4, v1c § 1): a technical 422 of the finance-service
+  // with its own code. The sentence replaces the general "input does not match the action"
+  // (place "replace"); the code stays as the reason line.
+  booking_date_in_future: { code: "VALIDATION_FAILED", place: "replace", de: "Das Buchungsdatum liegt nach heute. Gebucht wird höchstens zum heutigen Tag.", en: "The booking date lies after today. Entries are booked for today at the latest." },
+  period_not_ended: { code: "VALIDATION_FAILED", place: "replace", de: "Die Periode ist noch nicht zu Ende. Abschließen lässt sie sich erst nach ihrem letzten Tag.", en: "The period has not ended yet. It can only be closed after its last day." },
+  statement_missing: { code: "VALIDATION_FAILED", place: "replace", de: "Für ein Konto mit Bewegungen fehlt der Auszug zum Periodenende. Je Konto den Auszug zum letzten Tag der Periode erfassen.", en: "An account with movements has no statement for the end of the period. Record the statement of the last day of the period for each account." },
+  statement_not_at_period_end: { code: "VALIDATION_FAILED", place: "replace", de: "Der Auszug gehört nicht zum letzten Tag der Periode. Den Auszug zum Periodenende erfassen.", en: "The statement does not belong to the last day of the period. Record the statement for the end of the period." },
+  statement_difference: { code: "VALIDATION_FAILED", place: "replace", de: "Der Auszug weicht vom berechneten Bestand ab. Die Differenz vorher buchen oder klären, dann erneut abschließen.", en: "The statement differs from the calculated balance. Book or clarify the difference first, then close again." },
+  statement_incomplete: { code: "VALIDATION_FAILED", place: "replace", de: "Saldo und Datum des Auszugs gehören zusammen. Beide Felder zusammen angeben.", en: "The balance and the date of a statement belong together. Send both fields." },
+  statement_date_outside_period: { code: "VALIDATION_FAILED", place: "replace", de: "Das Datum des Auszugs liegt außerhalb der Periode oder nach heute.", en: "The date of the statement lies outside the period or after today." },
+  statement_negative: { code: "VALIDATION_FAILED", place: "replace", de: "Ein Kassensturz unter null ist kein Zählergebnis. Den gezählten Bestand eintragen (0 oder mehr).", en: "A cash count below zero is not a count. Enter the counted amount (0 or more)." },
+  receipt_file_invalid: { code: "VALIDATION_FAILED", place: "replace", de: "Die Belegdatei gehört nicht zu diesem Verein und Plan oder ist nicht abrufbar. Es wurde nichts angehängt.", en: "The receipt file does not belong to this club and plan or cannot be retrieved. Nothing was attached." },
   event_not_in_yearly_series: {
     code: "VALIDATION_FAILED",
     de: "Das Event gehört zu keiner Jahresserie. Mit cai.event.08 promote_yearly wird es zur Jahresserie; danach legt clone_next die nächste Ausgabe an.",
@@ -490,7 +502,7 @@ export function publicReasonSentence(
 }
 
 /** Where a reason's sentence goes (event-copy v1 § 5.2: the planner's cause of control keys). */
-function reasonPlace(code: PublicErrorCode, reason: string | null | undefined): "message" | "cause" | "cause_append" {
+function reasonPlace(code: PublicErrorCode, reason: string | null | undefined): "message" | "cause" | "cause_append" | "replace" {
   if (!reason || !Object.hasOwn(PUBLIC_REASON_SENTENCES, reason)) return "message";
   const entry = PUBLIC_REASON_SENTENCES[reason]!;
   return entry.code === code ? entry.place ?? "message" : "message";
@@ -585,8 +597,8 @@ export function renderPublicError(input: {
   const message = named ?? (fields.length > 0 ? `${text.message.replace(/\.$/u, "")}: ${fields.join(", ")}.` : text.message);
   return {
     code: input.code,
-    message: sentence && place === "message" ? `${message} ${sentence}` : message,
-    cause: wait ? `${shownCause} ${wait}` : shownCause,
+    message: sentence && place === "message" ? `${message} ${sentence}` : sentence && place === "replace" ? sentence : message,
+    cause: wait ? `${shownCause} ${wait}` : sentence && place === "replace" ? "" : shownCause,
     next_command: nextCommand
       ?? (input.code === "SCOPE_REQUIRED" ? "comvenio login" : entry.next_command),
     help: entry.help,
@@ -617,7 +629,7 @@ export function formatPublicError(error: PublicError): string {
   const more = error.lang === "en" ? "More" : "Mehr";
   const label = error.lang === "en" ? "Error" : "Fehler";
   return [
-    `${label} ${error.code}: ${error.message} ${error.cause}`,
+    `${label} ${error.code}: ${error.message}${error.cause ? ` ${error.cause}` : ""}`,
     ...(error.next_command ? [`→ ${error.next_command}`] : []),
     `${more}: comvenio help fehler ${error.code}`,
     ...(error.request_id ? [`${reference}: ${error.request_id}`] : []),

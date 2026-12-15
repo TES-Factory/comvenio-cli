@@ -1411,7 +1411,12 @@ export function publicToolError(
   // A reason that says "nothing was written" counts only with the client's mark: a service
   // cannot claim it by its text (recording_clock_behind, steuerprofil v2.9 § 7; Gegenlesen c61ed429).
   const marked = connectorError?.nothing_written === true;
-  const reviewedReason = statedReason !== null && MARKED_REASONS.has(statedReason) && !marked ? null : statedReason;
+  const markedChecked = statedReason !== null && MARKED_REASONS.has(statedReason) && !marked ? null : statedReason;
+  // FPS-1: a 422 of the finance-service arrives as "<code>" or "<code>: <english text>". Its
+  // reviewed code (not the text) selects the sentence of the code, like the conflicts above.
+  const financeRefusal = connectorError?.code === "VALIDATION_FAILED" && markedChecked !== null
+    ? publicDetail(markedChecked) : null;
+  const reviewedReason = financeRefusal !== null && FINANCE_DETAIL_CODES.has(financeRefusal) ? financeRefusal : markedChecked;
   const requiredScopes = connectorError?.required_scopes
     ?? (connectorError?.required_scope ? [connectorError.required_scope] : []);
   const retryAfter = code === "RATE_LIMITED" && typeof connectorError?.retry_after_seconds === "number"

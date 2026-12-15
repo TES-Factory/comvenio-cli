@@ -49,14 +49,16 @@ describe("finance-flow-z42", () => {
 
   test("stand-in years: free, consecutive, 4·n years after 2026", () => {
     expect(yearProblem(2030)).toBeNull();
+    expect(yearProblem(2014)).toBeNull(); // the default
+    expect(yearProblem(2017)).toContain("4·n");
     expect(yearProblem(2026)).toContain("anderen Lauf");
     expect(yearProblem(2018)).toContain("anderen Lauf"); // 2019 follows
     expect(yearProblem(2031)).toContain("4·n");
     expect(yearProblem(Number.NaN)).toContain("Jahreszahl");
     expect(RESERVED_YEARS).toEqual([2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026, 2027]);
-    expect(shift("2026-02-28")).toBe("2030-02-28");
-    expect(shift("2027-01-31")).toBe("2031-01-31");
-    expect(shift("2046-04-30")).toBe("2050-04-30");
+    expect(shift("2026-02-28")).toBe("2014-02-28");
+    expect(shift("2027-01-31")).toBe("2015-01-31");
+    expect(shift("2046-04-30")).toBe("2034-04-30");
   });
 });
 
@@ -268,7 +270,7 @@ describe("finance-flow-z42: Runde 2 — Listen- und Detailform der Buchungen (R2
   });
 
   test("Raten zählen aus den Buchungsdetails der eigenen Zins- und Tilgungsposten", () => {
-    const st = { plan_2030: id(4), plan_2031: id(5), take_over_first: { "darlehen:LOAN_INTEREST": id(6), "darlehen:LOAN_PRINCIPAL": id(7) }, take_over_next: { "darlehen:LOAN_INTEREST": id(8) } };
+    const st = { plan_2014: id(4), plan_2015: id(5), take_over_first: { "darlehen:LOAN_INTEREST": id(6), "darlehen:LOAN_PRINCIPAL": id(7) }, take_over_next: { "darlehen:LOAN_INTEREST": id(8) } };
     expect(ownLoanPositions(st)).toEqual({ plans: [id(4), id(5)], interest_entry_id: [id(6), id(8)], principal_entry_id: [id(7)] });
   });
 });
