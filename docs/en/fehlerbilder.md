@@ -328,4 +328,53 @@ article under `fehler/` with meaning, typical causes and solution.
 | `Error CONFLICT` with `idempotency_conflict` ("This request was already made with other details.") for `cai.club.11.weekly_preview_create` | The same `idempotency_key` was already used for a weekly preview with other details. | Use a new `idempotency_key` for new details; for a repeat send exactly the same details. |
 | `Error VALIDATION_FAILED` with `weekly_preview_invalid` ("The details for the weekly preview do not fit.") | An id or a field does not fit the weekly preview. | Compare the input with `comvenio action show cai.club.11.weekly_preview_create`. |
 | `Error VALIDATION_FAILED` with `weekly_preview_plan_id_required` for `cai.club.12.weekly_preview_list` | The club is not switched yet; there the list reads the previews of one routine and needs `plan_id`. | Pass `plan_id` from the answer of `cai.club.11.weekly_preview_create`. |
+| `track_conflict` | Two tracks were specified. | Choose an existing track or create one. |
+| `series_required` | The series is missing. | Select the series first. |
+| `series_sport_mismatch` | The sport differs from the series. | Choose a matching preset. |
+| `copy_sport_mismatch` | The source has a different sport. | Copy an edition of the same sport. |
+| `track_not_found` | The track is missing from the series. | Reload the list. |
+| `track_invalid` | Invalid track settings. | Check the title, month and recurrence. |
+| `track_title_taken` | This title is taken. | Choose a different title. |
+| `track_in_use` | Editions or historical entries exist. | Review links before deleting. |
+| `tracks_invalid` | Invalid cut-off date. | Use YYYY-MM-DD. |
+| `history_invalid` | The historical entry is incomplete. | Check the year, title and notice to anyone named. |
+| `history_year_taken` | The year is already recorded. | Edit the existing entry. |
+| `history_not_found` | The historical entry is missing. | Reload the history. |
+| `not_ready` | The edition is not ready. | Check readiness for outstanding items. |
+| `draw_changed` | The draw changed. | Review the pairings again. |
+| `sheet_moved` | The scoresheet changed. | Compare the latest score before entering more points. |
+| `game_status_invalid` | The game no longer allows this action. | Check the current score. |
+| `place_invalid` | Invalid place. | Check its name, type and parent. |
+| `place_name_taken` | The name is taken. | Rename the place. |
+| `place_not_found` | The place is missing. | Reload the edition’s places. |
+| `place_in_use` | Games use this place. | Check assignments before deleting. |
+| `place_blocked` | The target is blocked. | Choose a free place. |
+| `place_busy` | The place is busy. | Check times and linked pitches. |
+| `place_limit` | Too many places. | Use at most 60 per edition. |
+| `layout_not_found` | The layout is missing. | Select a current club layout. |
+| `layout_version_conflict` | The layout changed. | Reload the latest version and review the selection. |
+| `layout_conflict` | A different layout is linked. | Review the link before switching. |
+| `layout_unavailable` | The layout is unavailable. | Try importing later. |
+| `entry_invalid` | Invalid entry. | Check the game, notice version or undo sequence. |
+| `confirm_required` | The edition is running. | Set confirm to acknowledge deletion. |
+| `not_enough_places` | Too few free places. | Check blocks and add places if necessary. |
+| `track_edition_planned` | An edition is already planned. | Open the draft or current registration. |
+| `request_key_reused` | This key was used with different data. | Check the existing edition first. |
+| `solos_unpaired` | Single players are waiting. | Pair them before the draw. |
+| `client_entry_reused` | The identifier belongs to another score entry. | Check the sheet first. |
+| `writer_changed` | The writer changed. | Reload the sheet and agree who will write. |
+| `undo_not_last` | This is not the latest outstanding entry. | Check the last entry. |
+| `client_op_reused` | This identifier belongs to another report. | Check the existing result. |
+| `game_changed` | The game changed. | Reload the game before confirming or reporting. |
+| `age_class_unconfirmed` | Age class is unknown. | Confirm adults only when everyone is an adult. |
+| `age_class_locked` | The youth tournament has started. | Keep its age class. |
+| `youth_names_locked` | Youth or unknown ages require hidden names. | Use start numbers. |
+| `rankings_invalid` | Invalid rankings selection. | Check the series, track and competition. |
+| `engagement_off` | Managers disabled this feature. | Check the edition settings. |
+| `LAYOUT_INVALID` | Invalid layout. | Check bounds, names, overlaps and object assignments. |
+| `LAYOUT_VERSION_CONFLICT` | The layout changed. | Reload it before editing. |
+| `BLOCK_LIMIT` | Too many blocks overlap. | Check active blocks. |
+| `BLOCK_LIFTED` | The block was already lifted. | Reload the list. |
+| `BLOCK_INVALID` | Invalid block period. | Check start and end. |
+| `AVAILABILITY_INVALID` | Invalid availability request. | Check object selection and interval length. |
 | `Error UNKNOWN_ERROR` | A case without a description. | Report it as a bug (issue form) with the request id and time. |

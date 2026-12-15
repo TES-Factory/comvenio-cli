@@ -285,6 +285,30 @@ comvenio action call cai.booking.12.stats_object_guests \
 
 ## Commands and actions
 
+### Manage a venue layout
+
+Members can use `cai.object.10.layout_list_show_create_update_delete` with `list` and optional `sport`, or `show` with `layout_id`. Saving requires permission to manage objects in the department.
+
+- `create` takes `department_id`, `name`, `sport` and `items`. The canvas is 1000 × 600. Each item needs a short `id`, name, centre `x` and `y`, width `w`, height `h` and rotation `r` in steps of 90 degrees from 0 to 270. Use `kind` equal to `place` for a playing area or `landmark` with a mark such as `entrance`. Include 1–60 playing areas and up to 60 landmarks.
+- `update` replaces the full plan. Include all items, `layout_id` and the last `version` read. `delete` also needs both identifiers. Reload on a version conflict. Review the preview for each change and confirm using `comvenio action confirm`.
+
+### Block or reopen a place
+
+`cai.object.11.block_list_create_lift` needs `object.write`. Use `list` for active blocks with optional `from`, `to` and `object_id`. Anyone authorised to confirm club bookings or manage that object can confirm `create` and `lift` after preview. For `create` supply `object_id` and `reason` from `rain`, `damage`, `maintenance` or `other`. Omit `start_time` for immediate effect. Omit `end_time` for an indefinite block. Use `lift` with `block_id` to reopen. Existing reservations remain.
+
+### Check availability and find a time
+
+`cai.booking.13.availability_check_search` requires `booking.read`. Both operations accept up to 60 distinct `object_ids`. For a small pitch, supply `object_id` and `parent_object_id` together.
+
+- `check` accepts up to 24 hours between `start_time` and `end_time` with time zones. Check `approval_required` even for a free place.
+- `search` finds the first common free day from `from_date` over up to 28 days. Times are local to Berlin. A null date means no match.
+
+```json
+{"operation":"search","object_ids":["<place>"],"from_date":"2027-08-01","days":14,"start_local":"09:00","end_local":"12:00"}
+```
+
+The result does not reserve a place. Book the time separately.
+
 <!-- gen:docs befehle -->
 
 **booking**
@@ -301,6 +325,7 @@ comvenio action call cai.booking.12.stats_object_guests \
 - `cai.booking.10.participant_list_show_add_add_groups_update_remove` — list, show, add, add_groups, update, remove (read, change, change with confirmation) · Scopes: `booking.read`, `booking.write`
 - `cai.booking.11.link_list_club_add_remove` — list, club, add, remove (read, change, change with confirmation) · Scopes: `booking.read`, `booking.write`
 - `cai.booking.12.stats_object_guests` — object, guests (read) · Scopes: `booking.read`
+- `cai.booking.13.availability_check_search` — check, search (read) · Scopes: `booking.read`
 - Fields and values: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"booking"}'` (the sign-in sets `club_id` — never in `--input`)
 
 **object**
@@ -314,6 +339,8 @@ comvenio action call cai.booking.12.stats_object_guests \
 - `cai.object.07.room_list_show_create_update_delete` — list, show, create, update, delete (read, change, change with confirmation) · Scopes: `object.read`, `object.write`
 - `cai.object.08.booking_rule_list_show_create_bulk_update_delete` — list, list_object, show, create, bulk, update, delete (read, change, change with confirmation) · Scopes: `object.read`, `object.write`
 - `cai.object.09.task_rule_list_show_create_update_delete` — list, list_object, show, create, update, delete (read, change, change with confirmation) · Scopes: `object.read`, `object.write`
+- `cai.object.10.layout_list_show_create_update_delete` — list, show, create, update, delete (read, change with confirmation) · Scopes: `object.read`, `object.write`
+- `cai.object.11.block_list_create_lift` — list, create, lift (read, change with confirmation) · Scopes: `object.write`
 - Fields and values: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"object"}'` (the sign-in sets `club_id` — never in `--input`)
 <!-- /gen:docs -->
 

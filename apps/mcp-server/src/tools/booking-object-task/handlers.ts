@@ -162,6 +162,21 @@ const stats = "cai.booking.12.stats_object_guests" as const;
 simple(stats, "object", "object", "GET", (i) => `/object-reservations/object/${string(i, "object_id")}/stats`, { query: (i) => query(i, ["year", "month"]) });
 simple(stats, "guests", "object", "GET", by("/object-reservations/statistics/guests/", "club_id"), { query: (i) => query(i, ["from_date", "to_date"]), response: (value, input, context) => minimizeGuestStatistics(assertClub(value, input, context), Number(input.limit)) });
 
+const layout = "cai.object.10.layout_list_show_create_update_delete";
+const blocks = "cai.object.11.block_list_create_lift";
+const availability = "cai.booking.13.availability_check_search";
+const venueBody = (i: JsonObject) => without(i, ["operation", "confirmation", "layout_id"]);
+simple(layout, "list", "object", "GET", by("/object-layouts/club/", "club_id"), { query: (i) => query(i, ["sport"]) });
+simple(layout, "show", "object", "GET", by("/object-layouts/", "layout_id"));
+simple(layout, "create", "object", "POST", fixed("/object-layouts/"), { body: venueBody });
+simple(layout, "update", "object", "PUT", by("/object-layouts/", "layout_id"), { body: venueBody });
+simple(layout, "delete", "object", "DELETE", by("/object-layouts/", "layout_id"), { query: (i) => query(i, ["version"]), deleted_id: "layout_id" });
+simple(blocks, "list", "object", "GET", by("/object-blocks/club/", "club_id"), { query: (i) => query(i, ["from", "to", "object_id"]) });
+simple(blocks, "create", "object", "POST", fixed("/object-blocks/"), { body: venueBody });
+simple(blocks, "lift", "object", "POST", by("/object-blocks/", "block_id", "/lift"));
+simple(availability, "check", "object", "POST", fixed("/object-availability"), { body: venueBody });
+simple(availability, "search", "object", "POST", fixed("/object-availability/search"), { body: venueBody });
+
 simple("cai.object.01.list", "list", "object", "GET", (i) => `/objects/club/${string(i, "club_id")}${typeof i.type === "string" ? `/${i.type}` : ""}`, { query: () => ({ withAll: "true" }), response: (value, input, context) => removeDirectContactData(assertClub(value, input, context)) });
 simple("cai.object.02.show", "show", "object", "GET", by("/objects/", "object_id"), { query: () => ({ withAll: "true" }), response: (value, input, context) => removeDirectContactData(assertClub(value, input, context)) });
 simple("cai.object.03.create", "create", "object", "POST", fixed("/objects/"), { body: (i) => ({ ...object(i, "object"), club_id: i.club_id!, department_id: i.department_id!, room_id: i.room_id ?? null, is_default: i.is_default! }) });

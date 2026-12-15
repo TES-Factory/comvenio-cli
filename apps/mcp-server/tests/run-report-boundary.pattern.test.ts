@@ -137,6 +137,11 @@ const CONTENT: Record<string, { fields: readonly string[]; why: string }> = {
   "cai.teams.31.termin_create": { fields: ["$.note"], why: "the team appointment's note entered by the club" },
   "cai.teams.32.termin_update": { fields: ["$.note"], why: "the team appointment's note entered by the club" },
   // Turnier-Kern v2 (tournament-service app/v2): the club's own tournament texts.
+  "cai.booking.13.availability_check_search": { fields: [".objects[].block.reason", ".objects[].rule.detail"], why: "fixed block reason and time grid enums only" },
+  "cai.object.10.layout_list_show_create_update_delete": { fields: [".preview.summary"], why: "fixed confirmation text from the booking preview" },
+  "cai.object.11.block_list_create_lift": { fields: ["$.reason", "[].reason", ".preview.summary"], why: "fixed block reason enum and confirmation text from the booking preview" },
+  "cai.turnier.11.tracks": { fields: [".preview.summary"], why: "fixed confirmation text from the tournament preview" },
+  "cai.turnier.12.places": { fields: [".preview.summary"], why: "fixed confirmation text from the tournament preview" },
   "cai.turnier.01.presets": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (meeting-tournament/preview.ts)" },
   "cai.turnier.02.series": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (meeting-tournament/preview.ts)" },
   "cai.turnier.03.tournament": { fields: ["$.notes", ".tournaments[].notes", ".preview.summary"], why: "notes entered by the tournament leaders, the fixed word zurückgezogen of app/v2/service.py, and the connector's fixed sentence of the confirmation preview (meeting-tournament/preview.ts)" },

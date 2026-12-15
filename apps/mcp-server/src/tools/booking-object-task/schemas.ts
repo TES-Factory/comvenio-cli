@@ -229,6 +229,70 @@ const helpOfferChecks: Readonly<Record<string, K10ResultCheck>> = {
   help_offer_withdraw_mine: (result, input) => withdrawnOffer.safeParse(result).success && sameId(field(result, "offer_id"), field(input, "offer_id")),
 };
 
+const layoutSport = z.enum(["tennis", "football", "watten", "other"]);
+const itemId = z.string().regex(/^[A-Za-z0-9_-]{1,16}$/u);
+const rectangle = {
+  id: itemId, name: z.string().trim().min(1).max(24), x: z.int().min(0).max(1000), y: z.int().min(0).max(600),
+  w: z.int().min(10).max(1000), h: z.int().min(10).max(600), r: z.literal([0, 90, 180, 270]),
+};
+const place = z.strictObject({
+  ...rectangle, kind: z.literal("place"), object_id: uuid.nullish(), parent_id: itemId.nullish(),
+  surface: z.enum(["clay", "grass", "artificial_turf", "indoor"]).nullish(),
+});
+const landmark = z.strictObject({
+  ...rectangle, kind: z.literal("landmark"),
+  mark: z.enum(["clubhouse", "entrance", "parking", "path", "tree", "stand", "bar", "stage", "door", "window", "pillar", "toilets"]),
+});
+const layoutHeader = {
+  department_id: uuid, name: z.string().trim().min(1).max(36), sport: layoutSport, building_id: uuid.nullish(), room_id: uuid.nullish(),
+  template: z.enum(["grid", "row", "staggered", "two_small", "u_shape", "rows"]).nullish(),
+  canvas: z.strictObject({ width: z.literal(1000), height: z.literal(600) }).optional(),
+};
+const layoutInput = {
+  ...layoutHeader,
+  items: z.array(z.discriminatedUnion("kind", [place, landmark])).min(1).max(120).refine((items) => {
+    const places = items.filter((item) => item.kind === "place");
+    const objects = places.flatMap((p) => p.object_id ? [p.object_id.toLowerCase()] : []);
+    return places.length > 0 && places.length <= 60 && items.length - places.length <= 60 &&
+      new Set(items.map((item) => item.id)).size === items.length && new Set(objects).size === objects.length &&
+      new Set(places.map((p) => p.name.toLowerCase())).size === places.length;
+  }),
+};
+const layoutVersion = { version: z.int().positive() };
+const savedLayout = z.object({ ...club, ...layoutHeader, ...layoutVersion, id: uuid, updated_at: dateTime });
+const layoutOutput = savedLayout.extend({
+  items: z.array(z.discriminatedUnion("kind", [
+    place.strip().extend({ object_state: z.enum(["ok", "inactive", "deleted", "foreign"]).nullish() }), landmark.strip(),
+  ])).max(120),
+});
+const venuePreview = z.object({
+  confirmation_required: z.literal(true),
+  preview: z.object({
+    preview_id: uuid, confirmation_token: z.string().max(512), action_id: short, operation: short, subject: short,
+    summary: text, expires_at: dateTime, availability: z.tuple([]),
+    effects: z.array(z.object({ type: short, risk_class: short.optional(), enabled: z.boolean().optional(), recoverable: z.boolean().optional(),
+      value: z.object({ is_active: z.boolean().nullable() }).optional() })).max(20),
+  }),
+});
+const blockReason = z.enum(["rain", "damage", "maintenance", "other"]);
+const period = { start_time: dateTime, end_time: dateTime };
+const blockPeriod = z.object({ start_time: dateTime, end_time: dateTime.nullable(), reason: blockReason });
+const blockRead = blockPeriod.extend({ id: uuid, object_id: uuid });
+const selection = {
+  object_ids: z.array(z.union([uuid, z.strictObject({ object_id: uuid, parent_object_id: uuid.nullish() })])).min(1).max(60)
+    .refine((refs) => new Set(refs.map((ref) => (typeof ref === "string" ? ref : ref.object_id).toLowerCase())).size === refs.length),
+};
+const busy = z.array(z.object(period));
+const availabilityOutput = z.object({
+  ...period, checked_at: dateTime,
+  objects: z.array(z.object({
+    object_id: uuid, state: z.enum(["unavailable", "blocked", "busy", "outside_rules", "free"]), approval_required: z.boolean(),
+    busy, block: blockPeriod.nullish(), parent_busy: busy.nullish(), next_busy_from: dateTime.nullish(),
+    rule: z.object({ kind: z.enum(["overnight", "window", "granularity", "duration"]), detail: bookingGranularity.nullish() }).nullish(),
+  })).max(60),
+});
+const ordered = (start?: string | null, end?: string | null) => !start || !end || Date.parse(start) < Date.parse(end);
+
 const schemas: Record<K10ActionId, K10ActionSchemaContract> = {
   "cai.booking.01.list": contract(union([grouped("list", { ...range, ...pagination }), grouped("list_object", { object_id: uuid, ...range, ...pagination })])),
   "cai.booking.02.show": contract(single({ reservation_id: uuid, timezone })),
@@ -255,6 +319,22 @@ const schemas: Record<K10ActionId, K10ActionSchemaContract> = {
     grouped("guests", { from_date: dateTime.optional(), to_date: dateTime.optional(), limit: z.number().int().min(1).max(100).default(50) }),
   ])),
 
+  "cai.booking.13.availability_check_search": contract(union([
+    grouped("check", { ...selection, ...period }).refine(({ start_time, end_time }) =>
+      ordered(start_time, end_time) && Date.parse(end_time) - Date.parse(start_time) <= 86_400_000),
+    grouped("search", { ...selection, start_local: time, end_local: time, from_date: z.iso.date(), days: z.int().min(1).max(28) })
+      .refine(({ start_local, end_local }) => start_local.padEnd(8, ":00") < end_local.padEnd(8, ":00")),
+  ]), undefined, z.union([availabilityOutput, z.object({ date: z.iso.date().nullable(), approval_required_any: z.boolean().nullish() })])),
+  "cai.object.10.layout_list_show_create_update_delete": contract(union([
+    grouped("list", { sport: layoutSport.optional() }), grouped("show", { layout_id: uuid }), grouped("create", layoutInput),
+    grouped("update", { layout_id: uuid, ...layoutVersion, ...layoutInput }), grouped("delete", { layout_id: uuid, ...layoutVersion }),
+  ]), undefined, z.union([venuePreview, layoutOutput, z.array(savedLayout.extend({ place_count: z.int() })).max(50), z.object({ deleted: z.literal(true), id: uuid })])),
+  "cai.object.11.block_list_create_lift": contract(union([
+    grouped("list", { object_id: uuid.optional(), from: dateTime.optional(), to: dateTime.optional() }).refine((i) => ordered(i.from, i.to)),
+    grouped("create", { object_id: uuid, reason: blockReason, start_time: dateTime.nullish(), end_time: dateTime.nullish() })
+      .refine((i) => ordered(i.start_time, i.end_time)),
+    grouped("lift", { block_id: uuid }),
+  ]), undefined, z.union([venuePreview, blockRead, z.array(blockRead)])),
   "cai.object.01.list": contract(single({ type: objectType.optional(), ...pagination })),
   "cai.object.02.show": contract(single({ object_id: uuid })),
   "cai.object.03.create": contract(single({ department_id: uuid, room_id: uuid.nullable().optional(), is_default: z.boolean().default(false), object: z.object(objectFields).strict() })),

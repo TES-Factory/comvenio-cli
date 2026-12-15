@@ -376,4 +376,53 @@ Ursachen und Lösung.
 | `Fehler CONFLICT` mit `idempotency_conflict` („Diese Anfrage wurde schon mit anderen Angaben gestellt.“) bei `cai.club.11.weekly_preview_create` | Derselbe `idempotency_key` wurde schon für eine Wochenvorschau mit anderen Angaben verwendet. | Für neue Angaben einen neuen `idempotency_key` nehmen; für eine Wiederholung genau dieselben Angaben senden. |
 | `Fehler VALIDATION_FAILED` mit `weekly_preview_invalid` („Die Angaben für die Wochenvorschau passen nicht.“) | Eine Kennung oder ein Feld passt nicht zur Wochenvorschau. | Eingabe mit `comvenio action show cai.club.11.weekly_preview_create` vergleichen. |
 | `Fehler VALIDATION_FAILED` mit `weekly_preview_plan_id_required` bei `cai.club.12.weekly_preview_list` | Der Verein ist noch nicht umgestellt; die Liste liest dort die Vorschauen einer Routine und braucht `plan_id`. | `plan_id` aus der Antwort von `cai.club.11.weekly_preview_create` mitgeben. |
+| `track_conflict` | Die Zuordnung ist doppelt. | Wähle eine bestehende Linie oder lege eine neue an. |
+| `series_required` | Die Serie fehlt. | Wähle zuerst die Serie aus. |
+| `series_sport_mismatch` | Die Sportart weicht von der Serie ab. | Wähle eine passende Vorlage. |
+| `copy_sport_mismatch` | Die Vorlage hat eine andere Sportart. | Kopiere eine Ausgabe derselben Sportart. |
+| `track_not_found` | Das Turnier gehört nicht zur gewählten Serie. | Lade die Liste neu. |
+| `track_invalid` | Die Angaben zum Turnier passen nicht. | Prüfe Titel, Monat und Rhythmus. |
+| `track_title_taken` | Dieser Titel ist schon vergeben. | Wähle einen anderen Titel. |
+| `track_in_use` | Es gibt Ausgaben oder Nachträge. | Prüfe die Zuordnungen vor dem Löschen. |
+| `tracks_invalid` | Das Enddatum ist ungültig. | Gib das Datum im Format JJJJ-MM-TT an. |
+| `history_invalid` | Der Nachtrag ist unvollständig. | Prüfe Jahr und Titel und bestätige bei Texten, dass alle Genannten informiert sind. |
+| `history_year_taken` | Das Jahr ist schon erfasst. | Bearbeite den vorhandenen Eintrag. |
+| `history_not_found` | Der Nachtrag fehlt. | Lade die Nachträge neu. |
+| `not_ready` | Die Ausgabe ist noch nicht startbereit. | Prüfe die offenen Punkte mit readiness. |
+| `draw_changed` | Die Auslosung hat sich geändert. | Prüfe die Paarungen erneut. |
+| `sheet_moved` | Der Spielzettel hat sich geändert. | Vergleiche den aktuellen Stand vor der nächsten Eingabe. |
+| `game_status_invalid` | Das Spiel lässt diese Aktion nicht mehr zu. | Prüfe den aktuellen Spielstand. |
+| `place_invalid` | Die Spielfläche ist ungültig. | Prüfe Namen, Art und Zuordnung. |
+| `place_name_taken` | Der Name ist bereits vergeben. | Benenne die Spielfläche um. |
+| `place_not_found` | Die Spielfläche fehlt. | Lade die Flächen der Ausgabe neu. |
+| `place_in_use` | Spiele sind der Fläche zugeordnet. | Prüfe die Zuordnung vor dem Löschen. |
+| `place_blocked` | Die Zielfläche ist gesperrt. | Wähle eine freie Fläche. |
+| `place_busy` | Die Spielfläche ist belegt. | Prüfe Uhrzeit und verbundene Felder. |
+| `place_limit` | Die Ausgabe hat zu viele Flächen. | Plane höchstens 60 Spielflächen ein. |
+| `layout_not_found` | Die Anlage fehlt. | Wähle eine aktuelle Anlage des Vereins. |
+| `layout_version_conflict` | Die Anlage hat sich geändert. | Lade die aktuelle Fassung und prüfe die Auswahl. |
+| `layout_conflict` | Eine andere Anlage ist verknüpft. | Prüfe die bestehende Verbindung vor dem Wechsel. |
+| `layout_unavailable` | Die Anlage ist gerade nicht erreichbar. | Versuche die Übernahme später erneut. |
+| `entry_invalid` | Die Eingabe passt nicht zum Spiel oder Eintrag. | Prüfe Spielkennung, Hinweisfassung oder die Nummer der Rücknahme. |
+| `confirm_required` | Die Ausgabe läuft noch. | Bestätige das Löschen ausdrücklich mit confirm. |
+| `not_enough_places` | Es fehlen freie Spielflächen. | Prüfe Sperren und ergänze bei Bedarf Flächen. |
+| `track_edition_planned` | Es gibt bereits eine geplante Ausgabe. | Öffne den Entwurf oder die laufende Anmeldung. |
+| `request_key_reused` | Diese Kennung gehört zu einer anderen Eingabe. | Prüfe zuerst die vorhandene Ausgabe. |
+| `solos_unpaired` | Einzelne warten noch auf Partner. | Bilde vor der Auslosung Paare. |
+| `client_entry_reused` | Die Kennung wurde für eine andere Buchung verwendet. | Vergleiche zuerst den Spielzettel. |
+| `writer_changed` | Das Schreibrecht hat gewechselt. | Lade den Zettel neu und kläre, wer schreibt. |
+| `undo_not_last` | Die Buchung ist nicht die letzte offene Buchung. | Prüfe den letzten Eintrag. |
+| `client_op_reused` | Diese Kennung gehört zu einer anderen Meldung. | Prüfe das vorhandene Ergebnis. |
+| `game_changed` | Das Spiel hat sich geändert. | Lade das Spiel vor dem Bestätigen oder Melden neu. |
+| `age_class_unconfirmed` | Die Altersklasse ist ungeklärt. | Bestätige Erwachsene nur bei durchgehend volljähriger Besetzung. |
+| `age_class_locked` | Das Jugendturnier hat bereits begonnen. | Behalte die Altersklasse bei. |
+| `youth_names_locked` | Bei Jugend oder ungeklärtem Alter bleiben Namen verborgen. | Verwende Startnummern. |
+| `rankings_invalid` | Die Auswahl der Rangliste ist ungültig. | Prüfe Serie, Turnier und Wettbewerb. |
+| `engagement_off` | Die Leitung hat diese Funktion ausgeschaltet. | Prüfe die Einstellungen der Ausgabe. |
+| `LAYOUT_INVALID` | Der Plan ist ungültig. | Prüfe Grenzen, Namen, Überlappungen und Objektzuordnungen. |
+| `LAYOUT_VERSION_CONFLICT` | Die Anlage wurde inzwischen gespeichert. | Öffne die aktuelle Fassung vor dem Bearbeiten. |
+| `BLOCK_LIMIT` | Es überschneiden sich zu viele Sperren. | Prüfe die aktiven Sperren. |
+| `BLOCK_LIFTED` | Die Sperre wurde bereits aufgehoben. | Lade die Sperren neu. |
+| `BLOCK_INVALID` | Der Sperrzeitraum ist ungültig. | Prüfe Beginn und Ende. |
+| `AVAILABILITY_INVALID` | Die Abfrage ist ungültig. | Prüfe die Objekte und die Länge des Zeitraums. |
 | `Fehler UNKNOWN_ERROR` | Ein Fall ohne Beschreibung. | Als Fehlerbericht melden (Issue-Formular) mit Anfrage-ID und Uhrzeit. |

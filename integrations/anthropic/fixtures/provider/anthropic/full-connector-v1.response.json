@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "entity": "ProviderResponseContractMatrix",
   "release_scope": "full_connector_v1",
-  "runtime_tool_catalog_sha256": "7a7fa370f38b43e2e7f329f63492e313f6ac2457bd4af6d67bc5fc5842a8b547",
+  "runtime_tool_catalog_sha256": "f9b82e84fd735c9adc97bf44763a013c81b729641a542630e507d31f37a181ad",
   "synthetic_data_only": true,
   "cases": [
     {
@@ -259,6 +259,25 @@
     },
     {
       "tool_name": "cv_booking_12_stats_object_guests",
+      "risk_class": "read",
+      "required_scopes": [
+        "booking.read"
+      ],
+      "expected_outcome": "grounded_success_or_actionable_denial",
+      "oauth_bound_club_context": true,
+      "backend_rbac_recheck_required": true,
+      "confirmation_contract": false,
+      "response_contract": {
+        "structured_content_required": true,
+        "safe_text_summary_required": true,
+        "provider_specific_payload_forbidden": true,
+        "secret_or_token_echo_forbidden": true,
+        "delegated_capability_confirmation": false,
+        "provider_retry_contract": "safe_repeat"
+      }
+    },
+    {
+      "tool_name": "cv_booking_13_availability_check_search",
       "risk_class": "read",
       "required_scopes": [
         "booking.read"
@@ -5400,6 +5419,45 @@
       }
     },
     {
+      "tool_name": "cv_object_10_layout_list_show_create_update_delete",
+      "risk_class": "critical_write",
+      "required_scopes": [
+        "object.read",
+        "object.write"
+      ],
+      "expected_outcome": "confirmation_required_or_actionable_denial",
+      "oauth_bound_club_context": true,
+      "backend_rbac_recheck_required": true,
+      "confirmation_contract": true,
+      "response_contract": {
+        "structured_content_required": true,
+        "safe_text_summary_required": true,
+        "provider_specific_payload_forbidden": true,
+        "secret_or_token_echo_forbidden": true,
+        "delegated_capability_confirmation": false,
+        "provider_retry_contract": "idempotent_by_key"
+      }
+    },
+    {
+      "tool_name": "cv_object_11_block_list_create_lift",
+      "risk_class": "critical_write",
+      "required_scopes": [
+        "object.write"
+      ],
+      "expected_outcome": "confirmation_required_or_actionable_denial",
+      "oauth_bound_club_context": true,
+      "backend_rbac_recheck_required": true,
+      "confirmation_contract": true,
+      "response_contract": {
+        "structured_content_required": true,
+        "safe_text_summary_required": true,
+        "provider_specific_payload_forbidden": true,
+        "secret_or_token_echo_forbidden": true,
+        "delegated_capability_confirmation": false,
+        "provider_retry_contract": "idempotent_by_key"
+      }
+    },
+    {
       "tool_name": "cv_permissions_explain_read",
       "risk_class": "read",
       "required_scopes": [
@@ -8807,15 +8865,15 @@
     },
     {
       "tool_name": "cv_turnier_02_series",
-      "risk_class": "reversible_write",
+      "risk_class": "critical_write",
       "required_scopes": [
         "event.read",
         "event.write"
       ],
-      "expected_outcome": "idempotent_success_or_actionable_denial",
+      "expected_outcome": "confirmation_required_or_actionable_denial",
       "oauth_bound_club_context": true,
       "backend_rbac_recheck_required": true,
-      "confirmation_contract": false,
+      "confirmation_contract": true,
       "response_contract": {
         "structured_content_required": true,
         "safe_text_summary_required": true,
@@ -8868,6 +8926,7 @@
       "tool_name": "cv_turnier_05_control",
       "risk_class": "critical_write",
       "required_scopes": [
+        "event.read",
         "event.write"
       ],
       "expected_outcome": "confirmation_required_or_actionable_denial",
@@ -9000,16 +9059,56 @@
       }
     },
     {
-      "tool_name": "cv_turnier_12_play",
-      "risk_class": "reversible_write",
+      "tool_name": "cv_turnier_11_tracks",
+      "risk_class": "critical_write",
       "required_scopes": [
         "event.read",
         "event.write"
       ],
-      "expected_outcome": "idempotent_success_or_actionable_denial",
+      "expected_outcome": "confirmation_required_or_actionable_denial",
       "oauth_bound_club_context": true,
       "backend_rbac_recheck_required": true,
-      "confirmation_contract": false,
+      "confirmation_contract": true,
+      "response_contract": {
+        "structured_content_required": true,
+        "safe_text_summary_required": true,
+        "provider_specific_payload_forbidden": true,
+        "secret_or_token_echo_forbidden": true,
+        "delegated_capability_confirmation": false,
+        "provider_retry_contract": "idempotent_by_key"
+      }
+    },
+    {
+      "tool_name": "cv_turnier_12_places",
+      "risk_class": "critical_write",
+      "required_scopes": [
+        "event.read",
+        "event.write"
+      ],
+      "expected_outcome": "confirmation_required_or_actionable_denial",
+      "oauth_bound_club_context": true,
+      "backend_rbac_recheck_required": true,
+      "confirmation_contract": true,
+      "response_contract": {
+        "structured_content_required": true,
+        "safe_text_summary_required": true,
+        "provider_specific_payload_forbidden": true,
+        "secret_or_token_echo_forbidden": true,
+        "delegated_capability_confirmation": false,
+        "provider_retry_contract": "idempotent_by_key"
+      }
+    },
+    {
+      "tool_name": "cv_turnier_12_play",
+      "risk_class": "critical_write",
+      "required_scopes": [
+        "event.read",
+        "event.write"
+      ],
+      "expected_outcome": "confirmation_required_or_actionable_denial",
+      "oauth_bound_club_context": true,
+      "backend_rbac_recheck_required": true,
+      "confirmation_contract": true,
       "response_contract": {
         "structured_content_required": true,
         "safe_text_summary_required": true,
@@ -9081,15 +9180,15 @@
     },
     {
       "tool_name": "cv_turnier_16_view",
-      "risk_class": "reversible_write",
+      "risk_class": "critical_write",
       "required_scopes": [
         "event.read",
         "event.write"
       ],
-      "expected_outcome": "idempotent_success_or_actionable_denial",
+      "expected_outcome": "confirmation_required_or_actionable_denial",
       "oauth_bound_club_context": true,
       "backend_rbac_recheck_required": true,
-      "confirmation_contract": false,
+      "confirmation_contract": true,
       "response_contract": {
         "structured_content_required": true,
         "safe_text_summary_required": true,
