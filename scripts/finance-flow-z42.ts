@@ -10,7 +10,7 @@
 // without the data set --check fails. The run reads its scenario (bookings, decisions, master
 // data) from the same data set.
 //
-// Isolation: two consecutive stand-in years (FLUSS_Z42_YEAR, default 2030, and the year after),
+// Isolation: two consecutive stand-in years (FLUSS_Z42_YEAR, default 2017, and the year after),
 // outside RESERVED_YEARS and the Z4 year 2021, and 4·n years after 2026, so every date of the
 // data set (and the loan schedule up to 2046) keeps its weekday-free calendar: same leap years,
 // same last days of February. Own plans, own money account, own project.
@@ -62,7 +62,9 @@ import { act, cli, DEV_CLUB, dayOf, idOf, list } from "./finance-flow-z2";
 
 const HERE = lokalOrt("finance-flow-z42", "FLUSS_Z42_DIR");
 const PREFIX = "[Fluss Z4.2]";
-const YEAR = Number(process.env.FLUSS_Z42_YEAR ?? 2030);
+// A year that has ended: since finanz-pruefsicherheit v1a the service refuses booking days after
+// today (2030/2031 were used before; their DEV plans stay as they are). 2017/2018 are free on DEV.
+const YEAR = Number(process.env.FLUSS_Z42_YEAR ?? 2017);
 const NEXT = YEAR + 1;
 /** Years other runs own (Z2 and its date probe, Z4, finance-flow-sim, club year, Z5): never book there. */
 export const RESERVED_YEARS = [2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026, 2027];

@@ -1,22 +1,30 @@
-// Simulation of the year 2027 for the Comvenio club on DEV — CLI only (comvenio finance run).
-// Z5 of the finance hub: one full year booked with a tax profile from the start, closed,
-// audited (finance pruefung) and exported; the report reconciles every euro.
+// Simulation of one budget year for the Comvenio club on DEV — CLI only (comvenio finance run).
+// Z5 of the finance hub: a full year booked with a tax profile from the start, closed with
+// year-end statements, audited (finance pruefung) and exported; the report reconciles every euro.
+// 2027 ran on 2026-12-15 (before finanz-pruefsicherheit v1a); since v1a only years that have
+// ended can be simulated: the service refuses a booking day after today.
 //
-// Stages (each rerun skips finished steps, state in <local_root>/comvenio-cli/finance-sim-2027):
-//   bun run scripts/finance-sim-2027.ts buchen      plan from the closed 2026, VAT defaults, entries, cash reports
-//   COMVENIO_AS_PERSONA=<second person> bun run scripts/finance-sim-2027.ts freigeben
-//                                                   four-eyes: the second person approves entries and reports
-//   bun run scripts/finance-sim-2027.ts abschluss   close, audit check, audit export, reconciliation report
+// Stages (each rerun skips finished steps; state per year in <local_root>/comvenio-cli/finance-sim-<jahr>):
+//   bun run scripts/finance-sim-jahr.ts <jahr> buchen     plan (take-over of a closed previous year,
+//                                                          else a new plan with openings), tax profile
+//                                                          check, VAT defaults, entries, cash reports
+//   COMVENIO_AS_PERSONA=<second person> bun run scripts/finance-sim-jahr.ts <jahr> freigeben
+//                                                          four-eyes: the second person approves
+//   bun run scripts/finance-sim-jahr.ts <jahr> abschluss  close without statements (must be refused,
+//                                                          v1b), statements at 31.12., close, audit
+//                                                          check, audit export, reconciliation report
 //
-// Only the DEV club 57eb2f95 (COMVENIO_CLI_PROFILE=dev): the dates lie in 2027, a simulation
-// of a future year must never reach PROD. Ids of the 2026 plan and the money accounts are
-// looked up by their simulation names, never created here.
+// Only the DEV club 57eb2f95 (COMVENIO_CLI_PROFILE=dev). The money accounts are looked up by their
+// simulation names, never created here. A plan of the year that this run did not create (or take
+// over into an empty draft) is never written to: the run stops (finanz-pruefsicherheit v1a § 6 T2).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { brauchtOrt, lokalOrt } from "./lokal-ort";
 
 const CLI_DIR = join(import.meta.dir, "..");
-const HERE = brauchtOrt(lokalOrt("finance-sim-2027", "FINANCE_SIM_2027_DIR"), "FINANCE_SIM_2027_DIR");
+const YEAR = Number(process.argv[2]);
+if (!Number.isInteger(YEAR) || YEAR < 2000) throw new Error("Jahr fehlt: bun run scripts/finance-sim-jahr.ts <jahr> buchen|freigeben|abschluss");
+const HERE = brauchtOrt(lokalOrt(`finance-sim-${YEAR}`, "FINANCE_SIM_JAHR_DIR"), "FINANCE_SIM_JAHR_DIR");
 mkdirSync(HERE, { recursive: true });
 const STATE_FILE = join(HERE, "state.json");
 const LOG_FILE = join(HERE, "log.jsonl");
@@ -24,7 +32,6 @@ const state: Record<string, any> = existsSync(STATE_FILE) ? JSON.parse(readFileS
 const save = () => writeFileSync(STATE_FILE, JSON.stringify(state, null, 2));
 
 const DEV_CLUB = "57eb2f95-238c-4f3f-a932-aa8e20959510";
-const YEAR = 2027;
 const PREFIX = "[Finanz-Simulation]";
 const FACTOR = 1.08;
 
@@ -57,12 +64,12 @@ const writeTmp = (body: object) => {
 };
 
 // Seeded random for reproducible amounts (another seed than 2024–2026).
-let seed = 20270101;
+let seed = YEAR * 10000 + 101;
 const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
 const vary = (cents: number, pct = 0.08) => Math.max(100, Math.round(cents * (1 - pct + 2 * pct * rnd()) / 100) * 100);
 const d = (m: number, day: number) => `${YEAR}-${String(m).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 
-// VAT default per position (steuerprofil v1 § 4). The profile 2027 is REGULAR with a partial
+// VAT default per position (steuerprofil v1 § 4). The profile of the year is REGULAR with a partial
 // input tax share; a share of 0 marks the ideal sphere, 10000 the commercial operation, null
 // takes the share of the profile (mixed use).
 type Vat = { vat_treatment: "NOT_TAXABLE" | "EXEMPT" | "TAXABLE"; vat_rate_bp: number | null; input_tax_share_bp: number | null };
@@ -121,26 +128,53 @@ function guardClub() {
 function lookups() {
   const plans = fin("plan-period", "list") as any[];
   const clubPlan = (year: number) => plans.find((p) => p.year === year && !p.department_id);
-  const plan2026 = clubPlan(2026);
-  if (!plan2026 || plan2026.status !== "CLOSED") throw new Error("Vereinsplan 2026 fehlt oder ist nicht abgeschlossen.");
+  const previous = clubPlan(YEAR - 1);
   const accounts = fin("money-account", "list") as any[];
   const byName = (name: string) => {
     const found = accounts.find((a) => a.name === `${PREFIX} ${name}`);
     if (!found) throw new Error(`Geldkonto „${PREFIX} ${name}“ fehlt.`);
     return found.id as string;
   };
-  return { plan2026: plan2026.id as string, plan2027: clubPlan(YEAR)?.id as string | undefined, bank: byName("Girokonto Sparkasse"), cash: byName("Barkasse Vereinsheim") };
+  return {
+    previous: previous?.status === "CLOSED" ? (previous.id as string) : undefined,
+    target: clubPlan(YEAR) as any | undefined,
+    bank: byName("Girokonto Sparkasse"), cash: byName("Barkasse Vereinsheim"),
+  };
 }
 
 // ── buchen ──────────────────────────────────────────────────────────────
+// Ownership (v1a § 6 T2): the plan of the year is this run's own — created or filled by it —
+// or there is none yet. A plan this run does not know stops it before anything is written.
+function ownPlanOrNone(target: any | undefined) {
+  if (!target) return;
+  if (state.plan === target.id) return;
+  const positions = fin("plan-period", "positions", { plan_id: target.id }) as any[];
+  if (target.status === "DRAFT" && positions.length === 0) return; // an empty draft is taken over
+  throw new Error(`Vereinsplan ${YEAR} (${target.id}, ${target.status}, ${positions.length} Positionen) gehört nicht zu diesem Lauf — Abbruch, nichts geschrieben.`);
+}
+
 function buchen() {
+  const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" });
+  if (`${YEAR}-12-31` >= today) throw new Error(`${YEAR} ist noch nicht vorbei (heute ${today}); gebucht wird nur bis heute (finanz-pruefsicherheit v1a).`);
   const ids = lookups();
-  step("next_period", () => fin("plan-lifecycle", "next_period", { plan_id: ids.plan2026, data: { include_non_recurring: false } }) && true);
-  const planId: string = step("plan", () => {
-    const found = (fin("plan-period", "list") as any[]).find((p) => p.year === YEAR && !p.department_id);
-    if (!found) throw new Error(`Folgeplan ${YEAR} nicht gefunden.`);
-    return found.id;
-  });
+  ownPlanOrNone(ids.target);
+  const profile = cli(["action", "call", "cai.finance.42.tax_profile", "--input", JSON.stringify({ operation: "show", year: YEAR }), "--json"]);
+  const shown = profile?.result ?? profile?.data?.result ?? profile;
+  if (shown?.stored !== true || !shown?.vat_regime) throw new Error(`Steuerprofil ${YEAR} fehlt — erst im Finanz-Hub anlegen (Z5: Steuerprofil von Beginn an).`);
+  let planId: string;
+  if (ids.previous) {
+    step("next_period", () => fin("plan-lifecycle", "next_period", { plan_id: ids.previous, data: { include_non_recurring: false } }) && true);
+    planId = step("plan", () => {
+      const found = (fin("plan-period", "list") as any[]).find((p) => p.year === YEAR && !p.department_id);
+      if (!found) throw new Error(`Folgeplan ${YEAR} nicht gefunden.`);
+      return found.id;
+    });
+  } else {
+    // No closed previous year: a new plan with openings, like the first year of finance-sim.ts.
+    planId = step("plan", () => ids.target?.id ?? fin("plan-period", "create", { data: { year: YEAR, available_capital_cents: 0, notes: `${PREFIX} Haushaltsplan ${YEAR}` } }).id);
+    step("opening_bank", () => fin("money-account", "opening", { plan_id: planId, account_id: ids.bank, data: { opening_date: d(1, 1), opening_balance_cents: 1_850_000, reason: "Anfangsbestand laut Kontoauszug 31.12. des Vorjahres" } }) && true);
+    step("opening_cash", () => fin("money-account", "opening", { plan_id: planId, account_id: ids.cash, data: { opening_date: d(1, 1), opening_balance_cents: 45_000, reason: "Kassenbestand laut Kassensturz 31.12. des Vorjahres" } }) && true);
+  }
   step("plan_notes", () => fin("plan-period", "update", { plan_id: planId, data: { notes: `${PREFIX} Haushaltsplan ${YEAR} (Z5: Steuerprofil von Beginn an)` } }).id);
 
   const existing: any[] = fin("plan-period", "positions", { plan_id: planId });
@@ -212,14 +246,30 @@ function freigeben() {
 // ── abschluss ───────────────────────────────────────────────────────────
 function abschluss() {
   const planId = state.plan;
-  if (!planId) throw new Error("Plan 2027 fehlt — erst Stufe buchen.");
+  if (!planId) throw new Error(`Plan ${YEAR} fehlt — erst Stufe buchen.`);
   // Year-end statement per account before closing (RECONCILIATION_OPEN): the statement of
   // 31 December goes into the opening of the plan, the opening values stay as they are.
   // In the simulation the bank statement shows exactly the computed balance.
-  const reconciliation = fin("money-account", "reconciliation", { plan_id: planId }) as any[];
+  // v1b T2: the first close without statements must be refused, the plan stays ACTIVE.
+  step("close_refused", () => {
+    try {
+      fin("plan-lifecycle", "close", { plan_id: planId, note: `Abschlussversuch ${YEAR} ohne Auszug (Nachweis v1b)` });
+    } catch (err) {
+      const text = String((err as Error).message);
+      if (!text.includes("statement_missing")) throw err;
+      const status = (fin("plan-period", "list") as any[]).find((p) => p.id === planId)?.status;
+      if (status !== "ACTIVE") throw new Error(`Nach dem abgelehnten Abschluss ist der Plan ${status}, nicht ACTIVE.`);
+      return "statement_missing";
+    }
+    throw new Error("Der Abschluss ohne Auszug wurde angenommen — finanz-pruefsicherheit v1b ist nicht wirksam.");
+  });
+  // The reconciliation answers an object with `accounts` (schemas/money_account.py).
+  const answer = fin("money-account", "reconciliation", { plan_id: planId }) as any;
+  const reconciliation: any[] = Array.isArray(answer) ? answer : answer.accounts ?? [];
   for (const z of reconciliation) {
     const id = z.account?.id ?? z.money_account_id;
-    if (!z.entry_count || z.statement_balance_cents != null) continue;
+    const moved = (z.period_revenue_cents ?? 0) + (z.period_expense_cents ?? 0) + (z.entry_count ?? 0);
+    if (z.plan_only || !moved || z.statement_balance_cents != null) continue;
     step(`statement_${id}`, () => {
       fin("money-account", "opening", { plan_id: planId, account_id: id, data: {
         opening_date: z.opening_date, opening_balance_cents: z.opening_balance_cents,
@@ -250,7 +300,7 @@ function abschluss() {
 }
 
 guardClub();
-const stage = process.argv[2];
+const stage = process.argv[3];
 if (stage === "buchen") buchen();
 else if (stage === "freigeben") freigeben();
 else if (stage === "abschluss") abschluss();

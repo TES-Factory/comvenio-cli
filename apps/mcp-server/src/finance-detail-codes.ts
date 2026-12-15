@@ -167,4 +167,10 @@ export const FINANCE_DETAIL_CODES: ReadonlySet<string> = new Set([
   // and club_encryption_not_set_up are Datenhoheit codes in PUBLIC_DETAIL_CODES. device_not_waiting
   // is the connector's own 404 of the grant_add preview (nothing sent), passed only for that action.
   "device_not_waiting",
+  // finanz-pruefsicherheit v1a § 3 (no booking day after today, Europe/Berlin) and v1b § 3, § 4
+  // (closing only after the period with a statement per account): 422 after the finance right,
+  // they speak of the caller's own plan and accounts.
+  "booking_date_in_future",
+  "period_not_ended", "statement_missing", "statement_not_at_period_end", "statement_difference",
+  "statement_incomplete", "statement_date_outside_period", "statement_negative",
 ]);
