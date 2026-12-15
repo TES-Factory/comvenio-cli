@@ -6,7 +6,7 @@ import { executeK14Operation, hasK14OperationHandler, isAnswerWithheld } from ".
 import { checkBeforePreview, normalizeServiceInput } from "./hub.ts";
 import { PAYMENT_NOTES_CRITICAL } from "./payment-notes.ts";
 import { FinanceConfirmationPolicy } from "./policies.ts";
-import { buildK14Preview, detailCode, recalculationTokens, TAX_PROFILE_MISSING } from "./preview.ts";
+import { buildK14Preview, detailCode, DEVICE_NOT_WAITING, recalculationTokens, TAX_PROFILE_MISSING } from "./preview.ts";
 import { RECEIPT_UPLOAD_ACTION_ID, readReceiptTarget } from "./receipt-upload.ts";
 import { K14_ACTION_SCHEMAS } from "./schemas.ts";
 import type { K14ActionDefinition, K14ActionResult, K14ExecutionDependencies, K14ExecutionRequest, K14MutationRequest, K14OperationDefinition } from "./types.ts";
@@ -17,6 +17,11 @@ type JsonObject = { [key: string]: JsonValue };
 const PLAN_ACTIONS = new Set<string>([
   "cai.finance.01.plan_list", "cai.finance.02.plan_show", "cai.finance.03.plan_create",
   "cai.finance.04.plan_update", "cai.finance.05.plan_close", "cai.finance.07.plan_copy",
+]);
+// finance-key-grant-cli v1 § 5: the refusals of grant_add that keep their code.
+const GRANT_REFUSALS: ReadonlyMap<string, { code: string; message: string }> = new Map([
+  ["grant_manage_required", { code: "grant_manage_required", message: "Zugang zum Finanzschlüssel gibt nur, wer Finanzen oder den Verein verwaltet (Kassier, Vereinsadmin) und entsperrt ist." }],
+  ["target_has_no_finance_right", { code: "target_has_no_finance_right", message: "Die Person hat weder ein Finanzrecht noch eine wirksame Prüferzuweisung; erst Recht oder Zuweisung geben." }],
 ]);
 // Previews that bind the confirmation to the state they read: the confirmed call reads it
 // again, and a changed state stops it (steuerprofil, second reading c13a79a9 finding 4).
@@ -176,11 +181,21 @@ export class FinanceToolSet {
       assertJson(parsed.data, context);
       return { action_id: definition.action_id, operation: operation.operation, status, result: parsed.data };
     } catch (cause) {
-      if (isConnectorError(cause) && cause.code === "PERMISSION_DENIED") { await this.#dependencies.on_backend_forbidden?.({ action_id: definition.action_id, operation: operation.operation, context }); throw error(context, "PERMISSION_DENIED", "Der Finance-Service hat die Buchhaltungs-Aktion im aktuellen Kontext abgelehnt."); }
+      if (isConnectorError(cause) && cause.code === "PERMISSION_DENIED") {
+        await this.#dependencies.on_backend_forbidden?.({ action_id: definition.action_id, operation: operation.operation, context });
+        // finance-key-grant-cli v1 § 5: the two refusals of a grant name their next step (a treasurer
+        // gives access; the person needs a finance right or an assignment first). Both answer only
+        // after the finance check in the club of the sign-in; every other refusal stays generic.
+        const grantRefusal = definition.action_id === "cai.finance.40.crypto" && operation.operation === "grant_add" ? GRANT_REFUSALS.get(detailCode(cause.detail) ?? "") : undefined;
+        if (grantRefusal) throw createConnectorError({ code: "PERMISSION_DENIED", message: grantRefusal.message, detail: grantRefusal.code, request_id: context.request_id, retryable: false });
+        throw error(context, "PERMISSION_DENIED", "Der Finance-Service hat die Buchhaltungs-Aktion im aktuellen Kontext abgelehnt.");
+      }
       if (isConnectorError(cause) && cause.code === "NOT_FOUND") {
         // One reason of a 404 names nothing foreign: the club of the sign-in has no tax profile
         // (steuerprofil v1 § 1, finding 7). Every other 404 keeps saying nothing.
         if (definition.action_id === "cai.finance.42.tax_profile" && detailCode(cause.detail) === TAX_PROFILE_MISSING) throw createConnectorError({ code: "NOT_FOUND", message: "Der Verein hat noch kein Steuerprofil, auch keines aus einem Vorjahr.", detail: TAX_PROFILE_MISSING, request_id: context.request_id, retryable: false });
+        // finance-key-grant-cli v1 § 5: the preview of grant_add found no waiting device (nothing sent).
+        if (definition.action_id === "cai.finance.40.crypto" && operation.operation === "grant_add" && cause.detail === DEVICE_NOT_WAITING) throw cause;
         throw error(context, "NOT_FOUND", "Der angeforderte Finanz-Datensatz wurde nicht gefunden.");
       }
       throw cause;

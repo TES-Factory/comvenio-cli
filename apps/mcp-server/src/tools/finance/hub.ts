@@ -81,6 +81,24 @@ const analysisKind = z.enum(["EVENT", "BOOKING_OBJECT", "ROOM", "BUILDING", "DEP
 const deviceLabel = z.string().trim().min(1).max(120);
 const publicKey = z.string().regex(/^[A-Za-z0-9_-]{87}$/u, "Erwartet wird ein P-256-Schlüssel (65 Bytes, base64url).");
 const clubSecret = z.string().regex(/^[A-Za-z0-9_-]{40,4096}$/u, "Erwartet wird das Vereinsgeheimnis als base64url.");
+// finance-key-grant-cli v1 § 2: a device grant is the club secret sealed for the target device
+// (0x02 ‖ eph_pk ‖ nonce ‖ ct‖tag) as b64u; the service takes at most 4096 bytes.
+const wrappedGrant = z.string().regex(/^[A-Za-z0-9_-]{1,4096}$/u, "Erwartet wird der versiegelte Zugang als base64url (höchstens 4096 Zeichen).");
+const deviceFields = ["id", "user_id", "kind", "label", "public_key", "created_at"] as const;
+const grantFields = ["id", "kind", "user_id", "device_id", "created_at"] as const;
+function pick(value: JsonValue, fields: readonly string[]): JsonValue {
+  const row = value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
+  return Object.fromEntries(fields.filter((key) => row[key] !== undefined).map((key) => [key, row[key]!]));
+}
+// waiting_devices (§ 2): of the access list only the devices that wait for a grant — no grants,
+// no recovery, no device that already has access.
+function waitingDevicesAnswer(value: JsonValue): JsonValue {
+  const row = value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
+  return { waiting_devices: (Array.isArray(row.waiting_devices) ? row.waiting_devices : []).map((device) => pick(device, deviceFields)) };
+}
+// grant_add (§ 2): the answer of the service without `wrapped` — a positive list, so a service
+// that echoed the sealed grant would not pass it on either.
+function grantAnswer(value: JsonValue): JsonValue { return pick(value, grantFields); }
 // The unlock answer passes only the time and the count of waiting jobs.
 function unlockAnswer(value: JsonValue): JsonValue {
   const row = value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
@@ -1254,6 +1272,15 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     { op: "device_revoke", method: "DELETE", template: "/finance-crypto/me/devices/{device_id}", path: (i) => `/finance-crypto/me/devices/${str(i, "device_id")}`, risk: "critical", shape: { device_id: uuid }, reads: "/finance-crypto/me/devices" },
     { op: "grant_mine", method: "GET", template: "/finance-crypto/clubs/{club_id}/grants/mine", path: (i) => `/finance-crypto${club(i)}/grants/mine`, risk: "read", shape: { device_id: uuid }, query: (i) => ({ kind: "device", device_id: str(i, "device_id") }) },
     { op: "unlock", method: "POST", template: "/finance-crypto/clubs/{club_id}/unlock", path: (i) => `/finance-crypto${club(i)}/unlock`, risk: "read", shape: { secret: clubSecret }, body: (i) => ({ secret: str(i, "secret") }), map: unlockAnswer },
+    // Contract finance-key-grant-cli v1 § 2: a treasurer gives a waiting device access to the club
+    // key. Club context only. waiting_devices reads the access list and passes only the waiting
+    // devices; grant_add is critical: its preview reads the same list and names person and device,
+    // and the confirmation is bound to the whole input (grant_id, device_id, wrapped).
+    { op: "waiting_devices", method: "GET", template: "/finance-crypto/clubs/{club_id}/members-with-access", path: (i) => `/finance-crypto${club(i)}/members-with-access`, risk: "read", shape: {}, clubWide: true, map: waitingDevicesAnswer },
+    { op: "grant_add", method: "POST", template: "/finance-crypto/clubs/{club_id}/grants", path: (i) => `/finance-crypto${club(i)}/grants`, risk: "critical", clubWide: true,
+      shape: { grant_id: uuid, user_id: uuid, device_id: uuid, wrapped: wrappedGrant }, reads: "/finance-crypto/clubs/{club_id}/members-with-access",
+      body: (i) => ({ id: str(i, "grant_id"), kind: "device", user_id: str(i, "user_id"), device_id: str(i, "device_id"), wrapped: str(i, "wrapped") }),
+      keepsKeyAfterSend: true, noRedirect: true, map: grantAnswer },
   ] },
   "cai.finance.38.entry_detail": { source: "entry-detail", ops: [
     { op: "entry", method: "GET", template: "/entries/{entry_id}/detail", path: (i) => `/entries/${str(i, "entry_id")}/detail`, risk: "read", shape: { entry_id: uuid }, preflight: entryOwn },
@@ -1409,6 +1436,14 @@ const DEVICE_REVOCATION_EFFECT = z.object({
   device_id: uuid.nullable(), device_read: z.boolean(), label: z.string().max(120).nullable(), kind: z.enum(["cli", "mobile", "browser"]).nullable(),
   created_at: isoTime.nullable(), ends_finance_access: z.literal(true),
 }).partial().strip();
+// The confirmation of grant_add (finance-key-grant-cli v1 § 2): the person and the waiting device
+// the preview read — never the sealed grant, never the public key.
+const DEVICE_GRANT_EFFECT = z.object({
+  type: z.enum(["backend_mutation", "device_grant"]), action_id: z.literal("cai.finance.40.crypto"), operation: z.literal("grant_add"),
+  target: z.string().max(64), external_effect: z.enum(["none", "comvenio_private", "comvenio_public"]),
+  grant_id: uuid, device_id: uuid, user_id: uuid, device_read: z.literal(true), label: z.string().max(120).nullable(), kind: z.enum(["cli", "mobile", "browser"]).nullable(),
+  created_at: isoTime.nullable(), opens_finance_access: z.literal(true),
+}).partial().strip();
 const CRYPTO_OUTPUT = z.union([
   z.object({
     confirmation_required: z.literal(true),
@@ -1418,12 +1453,23 @@ const CRYPTO_OUTPUT = z.union([
       safe_summary: z.string().min(1).max(1000).optional(), expires_at: isoTime,
     }).strip(),
   }).strip(),
+  z.object({
+    confirmation_required: z.literal(true),
+    preview: z.object({
+      preview_id: uuid, confirmation_token: z.string().min(32).max(512), action_id: z.literal("cai.finance.40.crypto"), operation: z.literal("grant_add"),
+      subject: z.string().max(64), summary: z.literal("crypto: grant_add"), effects: z.array(DEVICE_GRANT_EFFECT).max(10),
+      safe_summary: z.string().min(1).max(1000).optional(), expires_at: isoTime,
+    }).strip(),
+  }).strip(),
   z.object({ club_id: uuid, set_up: z.boolean(), public_key: z.string().max(200).nullable(), unlocked: z.boolean(), unlocked_until: isoTime.nullable(), can_set_up: z.boolean(), deferred_pending: z.number().int().min(0), my_grants: z.array(cryptoGrant).max(100) }).strict(),
   z.object({ devices: z.array(cryptoDevice).max(100) }).strict(),
+  z.object({ waiting_devices: z.array(cryptoDevice).max(100) }).strict(),
   z.object({ grants: z.array(cryptoGrant.extend({ salt: z.string().max(200).nullable(), wrapped: z.string().max(4096) }).strip()).max(20) }).strict(),
   z.object({ unlocked_until: isoTime.nullable(), deferred_pending: z.number().int().min(0) }).strict(),
   z.object({ deleted: z.literal(true) }).strict(),
   cryptoDevice,
+  // grant_add: the new grant, without wrapped (strict: a grant answer with `wrapped` is refused).
+  z.object({ id: uuid, kind: z.literal("device"), user_id: uuid, device_id: uuid, created_at: isoTime.nullable().optional() }).strict(),
 ]);
 // Typed outputs of steuerprofil v1: TaxProfileRead (updated_by is dropped by the privacy
 // filter), the recalculation counts, the confirmation preview of recalculate and the rows of

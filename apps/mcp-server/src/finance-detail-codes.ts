@@ -162,4 +162,9 @@ export const FINANCE_DETAIL_CODES: ReadonlySet<string> = new Set([
   // the club-wide write right, so they speak of the caller's own club.
   "audit_plan_is_draft", "audit_assignment_exists", "audit_evidence_pending", "audit_assignment_ended",
   "audit_assignment_date_invalid", "audit_assignee_not_member",
+  // finance-key-grant-cli v1 § 5: grant_manage_required and target_has_no_finance_right stand
+  // above (403, passed only for cai.finance.40.crypto, REVIEWED_REFUSALS_OF_ACTION); finance_locked
+  // and club_encryption_not_set_up are Datenhoheit codes in PUBLIC_DETAIL_CODES. device_not_waiting
+  // is the connector's own 404 of the grant_add preview (nothing sent), passed only for that action.
+  "device_not_waiting",
 ]);

@@ -74,24 +74,38 @@ async function deviceGrant(client: Client, record: DeviceKeyRecord & { device_id
   }
 }
 
-/** Opens the club secret with the device key and unlocks the club for this user (D-08). */
-export async function ensureFinanceUnlocked(client: Client, store: DeviceKeyStore): Promise<{ unlocked_until: string | null }> {
+/**
+ * Opens the club secret with this device's key (grant_mine, openSealed) — only in memory. The
+ * caller overwrites it with fill(0) when done; it never goes into an answer, an error or a file.
+ */
+export async function openClubSecret(client: Client, store: DeviceKeyStore): Promise<Uint8Array> {
   const record = await requireRecord(store);
   const grant = await deviceGrant(client, record);
   if (!grant) {
     throw conflict("Dieses Gerät hat noch keinen Zugang zu den Finanzdaten des Vereins.", `Gekoppelt wird in der ${WEB_PATH}: unter „Deine Geräte“ auf „Koppeln“, oder ein Kassier gibt dem Gerät „Zugang“.`);
   }
-  let secret: Uint8Array;
   try {
-    secret = await openSealed(await loadPrivate(unb64u(record.sk)), unb64u(grant.wrapped), deviceInfo(record.device_id), grantAad(grant.id));
+    return await openSealed(await loadPrivate(unb64u(record.sk)), unb64u(grant.wrapped), deviceInfo(record.device_id), grantAad(grant.id));
   } catch {
     throw conflict("Der Zugang dieses Geräts lässt sich mit seinem Schlüssel nicht öffnen.", `Der Schlüssel im Schlüsselbund passt nicht zum Zugang. „comvenio finance unpair“, dann „comvenio finance pair“ und in der ${WEB_PATH} neu koppeln.`);
   }
+}
+
+/** Unlocks the club for this user at the finance-service with an opened secret; does not clear it. */
+export async function unlockWithSecret(client: Client, secret: Uint8Array): Promise<{ unlocked_until: string | null }> {
   try {
     const answer = inner(await client.callAction({ action_id: CRYPTO_ACTION, input: { operation: "unlock", secret: b64u(secret) } }) as JsonObject);
     return { unlocked_until: typeof answer.unlocked_until === "string" ? answer.unlocked_until : null };
   } catch (error) {
     throw explainKeyRefusal(error);
+  }
+}
+
+/** Opens the club secret with the device key and unlocks the club for this user (D-08). */
+export async function ensureFinanceUnlocked(client: Client, store: DeviceKeyStore): Promise<{ unlocked_until: string | null }> {
+  const secret = await openClubSecret(client, store);
+  try {
+    return await unlockWithSecret(client, secret);
   } finally {
     secret.fill(0);
   }

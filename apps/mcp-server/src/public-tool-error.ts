@@ -913,6 +913,14 @@ Object.assign(V2_SENTENCES as Record<string, (x: V2Extras) => string | null>, {
 // event_delete_recht_wurzel_noetig (event-loeschen v1 § 2.6): deleting this festival day also touches structures of
 // the festival root, where the caller lacks manage_events; it names the caller's missing right, nothing else.
 const REVIEWED_REFUSALS: ReadonlySet<string> = new Set(["invitation_required", "result_entry_not_allowed", "einteilung_nur_planer", "weekly_preview_rights", "event_delete_recht_wurzel_noetig", "festival_supply_nicht_deine_uebernahme"]);
+// finance-key-grant-cli v1 § 5: the two refusals of a device grant, only for cai.finance.40.crypto
+// (the tool set passes them only for grant_add). Both answer after the finance check in the club
+// of the sign-in: the caller may not give access, or the person of the caller's own club has
+// neither a finance right nor an assignment. Without the code the CLI could not name the next step.
+const REVIEWED_REFUSALS_OF_ACTION: ReadonlyMap<string, string> = new Map([
+  ["grant_manage_required", "cai.finance.40.crypto"],
+  ["target_has_no_finance_right", "cai.finance.40.crypto"],
+]);
 // One 404 names its reason, and only for its own action: the club of the sign-in has no tax
 // profile at all (steuerprofil v1 § 1). The club comes from the sign-in, so the reason tells
 // nothing about another club.
@@ -935,6 +943,9 @@ const REVIEWED_NOT_FOUND: ReadonlyMap<string, string> = new Map([
   ["event_delete_event_nicht_gefunden", "cai.event.45.event_delete"],
   // club-data-read v1 § 4.4: the club of the sign-in has no active release for Comvenio Studio.
   ["share_not_found", "cai.club.44.studio_share_revoke"],
+  // finance-key-grant-cli v1 § 5: the preview of grant_add found the device not in the club's
+  // waiting list; nothing was sent. The list is the one of the club of the sign-in.
+  ["device_not_waiting", "cai.finance.40.crypto"],
 ]);
 // event-wochenvorschau v1 § 10: the mode route answers 404 to a caller who is not a member of the
 // club of the sign-in; the same answer for create and list, it names nothing of another club.
@@ -1421,7 +1432,8 @@ export function publicToolError(
   const reviewedRefusal = connectorError?.code === "PERMISSION_DENIED" && connectorError.detail !== undefined
     // A reviewed refusal may carry checked extras (result_entry_not_allowed names its reason).
     && (REVIEWED_REFUSALS.has(connectorError.detail.split(" (")[0]!) || MEETING_SENTENCES.has(connectorError.detail)
-      || (actionId?.startsWith("cai.event.29.") === true && FESTIVAL_REFUSALS.has(connectorError.detail)));
+      || (actionId?.startsWith("cai.event.29.") === true && FESTIVAL_REFUSALS.has(connectorError.detail))
+      || (actionId !== undefined && REVIEWED_REFUSALS_OF_ACTION.get(connectorError.detail) === actionId));
   const reviewedNotFound = connectorError?.code === "NOT_FOUND" && connectorError.detail !== undefined
     && actionId !== undefined && (REVIEWED_NOT_FOUND.get(connectorError.detail) === actionId
       || REVIEWED_NOT_FOUND_MANY.get(connectorError.detail)?.has(actionId) === true);
