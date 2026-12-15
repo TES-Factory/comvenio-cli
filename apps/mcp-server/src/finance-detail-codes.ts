@@ -172,5 +172,5 @@ export const FINANCE_DETAIL_CODES: ReadonlySet<string> = new Set([
   // they speak of the caller's own plan and accounts.
   "booking_date_in_future",
   "period_not_ended", "statement_missing", "statement_not_at_period_end", "statement_difference",
-  "statement_incomplete", "statement_date_outside_period",
+  "statement_incomplete", "statement_date_outside_period", "statement_negative",
 ]);
