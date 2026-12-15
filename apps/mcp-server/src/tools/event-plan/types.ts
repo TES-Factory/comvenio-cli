@@ -65,6 +65,8 @@ export const K8_EVENT_ACTION_IDS = [
   // festival-setup v1 § 6: the setup state of a festival (read) and "eingerichtet" / skipped steps (write), DEV only.
   "cai.event.48.festival_setup",
   "cai.event.49.festival_setup_set",
+  // festival-setup v2 § 2.3, § 2.4, § 4: the festival lead of a festival (get, set), DEV only.
+  "cai.event.50.festival_lead",
 ] as const;
 
 export const K8_PLAN_ACTION_IDS = [

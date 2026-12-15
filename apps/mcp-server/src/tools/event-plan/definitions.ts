@@ -111,6 +111,8 @@ const FESTIVAL_ROLE_TEMPLATES = "/clubs/{club_id}/festival-role-templates";
 
 /** The setup state of a festival (festival-setup v1 § 2, § 4; event-service). */
 const FESTIVAL_SETUP_ROUTE = "/events/{event_id}/festival-setup";
+/** The festival lead of a festival (festival-setup v2 § 2.3, § 2.4; event-service). */
+const FESTIVAL_LEAD_ROUTE = "/events/{event_id}/festival-lead";
 
 /** The merge of the day areas of a festival (festival-areas v1 § 7.4; event-service). */
 const AREA_MERGE = "/events/{event_id}/areas/merge";
@@ -352,6 +354,17 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
       route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"),
       route("PUT", "event", `${FESTIVAL_SETUP_ROUTE}/schritte/{schritt}/uebersprungen`), route("DELETE", "event", `${FESTIVAL_SETUP_ROUTE}/schritte/{schritt}/uebersprungen`),
       route("GET", "event", FESTIVAL_SETUP_ROUTE, "read"),
+    ] }),
+  ] }),
+  // The festival lead of a festival (contract festival-setup v2 § 2.3, § 2.4, § 4, accepted 2026-12-15, DEV only): get
+  // reads it (manage_events), set names one or two members (manage_events and the club-wide view_members, § 2.4) and
+  // reads back over the read route (FS-A6). The naming grants no right. Released on DEV only (development-only.ts).
+  "cai.event.50.festival_lead": action({ action_id: "cai.event.50.festival_lead", domain: "event", source_action: "festival-lead get|set", operations: [
+    op({ name: "get", permissions: policy(["manage_events"]), routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", FESTIVAL_LEAD_ROUTE)] }),
+    op({ name: "set", risk: "reversible_write", permissions: policy(["manage_events", "view_members"]), routes: [
+      route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"),
+      route("PUT", "event", FESTIVAL_LEAD_ROUTE),
+      route("GET", "event", FESTIVAL_LEAD_ROUTE, "read"),
     ] }),
   ] }),
   // The emergency brake "Mitmachen pausieren" of a festival (guest-feed v2.1 § 2): get reads the value of

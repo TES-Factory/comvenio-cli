@@ -372,14 +372,14 @@ Fehlt in der Antwort ein Feld (etwa `unvollstaendig` oder `zustaende_bekannt`) o
 
 ### Einrichtungsstand eines Fests (nur DEV)
 
-`cai.event.48.festival_setup` liest den Einrichtungsstand eines Fests, wie ihn die Einrichte-Liste im Planer zeigt (festival-setup v1, nur DEV): `comvenio action call cai.event.48.festival_setup --input '{"operation":"festival_setup","event_id":"<fest-id>"}'`. Die Kennung ist die des Fests (Festwurzel mit Festprofil); das Fest muss zum gewählten Verein gehören, und du brauchst `manage_events` als Vereinsrolle. Ohne Recht, bei einem unbekannten Fest oder einem Fest eines anderen Vereins antwortet Comvenio gleich: `festival_setup_nicht_gefunden`. Für einen Festtag kommt `festival_setup_keine_festwurzel`, für eine Veranstaltung ohne Festprofil `festival_setup_kein_fest`.
+`cai.event.48.festival_setup` liest den Einrichtungsstand eines Fests, wie ihn die Einrichte-Liste im Planer zeigt (festival-setup v2, nur DEV): `comvenio action call cai.event.48.festival_setup --input '{"operation":"festival_setup","event_id":"<fest-id>"}'`. Die Kennung ist die des Fests (Festwurzel mit Festprofil); das Fest muss zum gewählten Verein gehören, und du brauchst `manage_events` als Vereinsrolle. Ohne Recht, bei einem unbekannten Fest oder einem Fest eines anderen Vereins antwortet Comvenio gleich: `festival_setup_nicht_gefunden`. Für einen Festtag kommt `festival_setup_keine_festwurzel`, für eine Veranstaltung ohne Festprofil `festival_setup_kein_fest`.
 
 Die Antwort kommt unverändert so, wie Comvenio sie rechnet; die Action rechnet nichts selbst:
 
 - `eingerichtet_at` (Zeitpunkt oder `null`) und `eingerichtet_quelle` (`planer`, `bestand` oder `null`): Solange `eingerichtet_at` `null` ist und `bestand` nicht in `unvollstaendig` steht, ist die Einrichte-Liste die Startseite des Fests im Planer.
-- `unvollstaendig`: der Name des Aufgabendiensts (Schichtzahlen nicht abrufbar), `umstellung` (Bereiche werden zusammengeführt) oder `bestand` (die Übernahme bestehender Feste läuft noch; dann ist nur `eingerichtet_at` unbekannt).
+- `unvollstaendig`: `umstellung` (Bereiche werden zusammengeführt) oder `bestand` (die Übernahme bestehender Feste läuft noch; dann ist nur `eingerichtet_at` unbekannt).
 - `fertig`: Zahl der Schritte, die fertig oder übersprungen sind.
-- `schritte`: die sechs Schritte `tage_ort`, `gelaende_bereiche`, `schichten`, `leute_einladen`, `gaeste_partner`, `gestalten`, je mit `zustand` (`fertig`, `teilweise`, `offen` oder `null`), `uebersprungen`, `raum`, `section` und `zahlen`. Fehlt eine Quelle, sind `zustand` und `zahlen` des betroffenen Schritts `null`: das heißt „Stand nicht verfügbar“, nie „offen“ und nie 0. `null` bleibt `null`.
+- `schritte`: die vier Basis-Schritte `tage_ort`, `gelaende_bereiche`, `festleitung_team` (Zahlen `festleitung`, `bereiche`, `mit_leitung`) und `gestalten` (Zahlen `festseite_angelegt`, `festseite_veroeffentlicht`, `oeffentliche_bereiche`), je mit `zustand` (`fertig`, `teilweise`, `offen` oder `null`), `uebersprungen`, `raum`, `section` und `zahlen`. Fehlt eine Quelle, sind `zustand` und `zahlen` des betroffenen Schritts `null`: das heißt „Stand nicht verfügbar“, nie „offen“ und nie 0. `null` bleibt `null`.
 
 Fehlt in der Antwort ein Feld oder scheitert das Lesen, meldet die Action einen Fehler und nie einen leeren Stand.
 
@@ -391,10 +391,20 @@ comvenio action call cai.event.49.festival_setup_set --input '{"operation":"eing
 # Zurücksetzen (nur hier möglich): erst Vorschau, dann action confirm
 comvenio action call cai.event.49.festival_setup_set --input '{"operation":"eingerichtet","event_id":"<fest-id>","eingerichtet":false}'
 # Einen Schritt als „nicht nötig“ markieren (false: „doch nötig“)
-comvenio action call cai.event.49.festival_setup_set --input '{"operation":"uebersprungen","event_id":"<fest-id>","schritt":"gaeste_partner","uebersprungen":true}'
+comvenio action call cai.event.49.festival_setup_set --input '{"operation":"uebersprungen","event_id":"<fest-id>","schritt":"festleitung_team","uebersprungen":true}'
 ```
 
-Zurücksetzen bringt die Einrichte-Liste für alle zurück, die das Fest planen; übersprungene Schritte bleiben übersprungen. Darum geht es nur über die Vorschau und `action confirm`. Setzen und Überspringen brauchen keine Bestätigung; das Überspringen ändert den `zustand` des Schritts nicht. Nach jedem Schreiben liest das CLI den Einrichtungsstand zurück und vergleicht ihn mit dem erwarteten Folgezustand (gesetzt: `eingerichtet_at` nicht `null`; zurückgesetzt: `null`; Schritt mit dem gesendeten `uebersprungen`). Die Antwort ist der zurückgelesene Stand. Zeigt die Antwort des Dienstes oder das Zurückgelesene diesen Zustand nicht, meldet das CLI `SAVED_RESPONSE_UNREADABLE` und nie „gespeichert“: Den Stand dann mit `cai.event.48.festival_setup` lesen. Ein unbekannter Schritt gibt `festival_setup_schritt_unbekannt`.
+Zurücksetzen bringt die Einrichte-Liste für alle zurück, die das Fest planen; übersprungene Schritte bleiben übersprungen. Darum geht es nur über die Vorschau und `action confirm`. Setzen und Überspringen brauchen keine Bestätigung; das Überspringen ändert den `zustand` des Schritts nicht. Nach jedem Schreiben liest das CLI den Einrichtungsstand zurück und vergleicht ihn mit dem erwarteten Folgezustand (gesetzt: `eingerichtet_at` nicht `null`; zurückgesetzt: `null`; Schritt mit dem gesendeten `uebersprungen`). Die Antwort ist der zurückgelesene Stand. Zeigt die Antwort des Dienstes oder das Zurückgelesene diesen Zustand nicht, meldet das CLI `SAVED_RESPONSE_UNREADABLE` und nie „gespeichert“: Den Stand dann mit `cai.event.48.festival_setup` lesen. Ein unbekannter Schritt gibt `festival_setup_schritt_unbekannt`; die früheren Schritte `schichten`, `leute_einladen` und `gaeste_partner` nimmt das CLI nicht mehr an (Schichten, Einladungen und Gäste zeigen sich als Fortschritt auf dem Festplatz).
+
+**Festleitung.** `cai.event.50.festival_lead` liest und setzt die Festleitung eines Fests: ein oder zwei aktive Mitglieder des Vereins (festival-setup v2, nur DEV). Die Benennung gibt kein Recht; wer mitplanen soll, braucht die Rolle im Verein.
+
+```bash
+comvenio action call cai.event.50.festival_lead --input '{"operation":"get","event_id":"<fest-id>"}'
+# Die ganze Festleitung in Reihenfolge; [] entfernt sie
+comvenio action call cai.event.50.festival_lead --input '{"operation":"set","event_id":"<fest-id>","member_ids":["<mitglied-id>"]}'
+```
+
+Lesen braucht `manage_events`, Setzen zusätzlich `view_members` im ganzen Verein (sonst `festival_lead_auswahl_ohne_recht`). Die Antwort nennt je Person `member_id`, `name` und `aktiv`; wer nicht mehr Mitglied ist, steht mit `name` `null` und `aktiv` `false` da, bis die Festleitung neu gesetzt wird. Ist die Mitgliederauskunft nicht erreichbar, sind `name` und `aktiv` `null` und `unvollstaendig` nennt sie. Nach dem Setzen liest das CLI die Festleitung zurück und vergleicht sie mit der gesendeten Liste; sonst `SAVED_RESPONSE_UNREADABLE`. Fehler: `festival_lead_zu_viele` (mehr als zwei), `festival_lead_doppelt`, `festival_lead_kein_mitglied` (unbekannt, fremd oder ausgetreten), `festival_lead_nicht_pruefbar` (nichts geändert, später erneut).
 
 ### Bereiche eines Fests zusammenführen (nur DEV)
 
@@ -1788,6 +1798,7 @@ Zweck: Wer arbeitet wann und wo — und wo ist noch Platz für mich?
 - `cai.event.47.supply_requests` — list, mine, report, uebernehmen, gebracht, zurueckgeben (lesen, ändern) · Scopes: `event.read`, `event.write`
 - `cai.event.48.festival_setup` — festival_setup (lesen) · Scopes: `event.read`
 - `cai.event.49.festival_setup_set` — eingerichtet, uebersprungen (ändern mit Bestätigung, ändern) · Scopes: `event.write`
+- `cai.event.50.festival_lead` — get, set (lesen, ändern) · Scopes: `event.read`, `event.write`
 - Felder und Werte: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"event"}'` (`club_id` setzt die Anmeldung — nie in `--input`)
 
 **plan**

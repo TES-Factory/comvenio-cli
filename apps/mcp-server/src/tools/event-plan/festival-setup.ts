@@ -19,8 +19,11 @@ type JsonObject = { [key: string]: JsonValue };
 export const FESTIVAL_SETUP = "cai.event.48.festival_setup" as const;
 export const FESTIVAL_SETUP_SET = "cai.event.49.festival_setup_set" as const;
 
-/** § 2: the six steps of v1 in their fixed order; another step comes only with a new version. */
-export const FESTIVAL_SETUP_STEPS = ["tage_ort", "gelaende_bereiche", "schichten", "leute_einladen", "gaeste_partner", "gestalten"] as const;
+/**
+ * festival-setup v2 § 1 (replaces the six steps of v1 § 2): the four basic steps in their fixed order; another step
+ * comes only with a new version. A dropped step (schichten, leute_einladen, gaeste_partner) is refused before sending.
+ */
+export const FESTIVAL_SETUP_STEPS = ["tage_ort", "gelaende_bereiche", "festleitung_team", "gestalten"] as const;
 
 const uuid = z.string().uuid();
 const code = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/u);
@@ -38,6 +41,8 @@ const festivalSetupNumbers = z.object({
   plaetze_bestaetigt: count.optional(), eingeladen: count.optional(), plaetze_offen: count.optional(),
   gastvereine_eingeladen: count.optional(), antwort_fehlt: count.optional(), sponsoren: count.optional(),
   oeffentliche_bereiche: count.optional(), festseite_veroeffentlicht: z.boolean().optional(),
+  // festival-setup v2 § 1, § 4: the lead of the festival (0 to 2) and whether the festival page has content.
+  festleitung: count.optional(), festseite_angelegt: z.boolean().optional(),
 }).strip();
 
 /**

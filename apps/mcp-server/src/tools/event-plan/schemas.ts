@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { isIanaTimeZone } from "./calendar.ts";
 import { FESTIVAL_SETUP_STEPS, festivalSetupAnswer, showsFollowUpState } from "./festival-setup.ts";
+import { FESTIVAL_LEAD_MAX, festivalLeadAnswer, showsSentLead } from "./festival-lead.ts";
 import { SCAFFOLD_LIMITS, slotPrecheck } from "./scaffold-count.ts";
 import type { K8ActionId, K8ActionSchemaContract, K8ResultCheck } from "./types.ts";
 
@@ -2821,6 +2822,15 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
       uebersprungen: z.boolean().describe("true: der Schritt ist für dieses Fest nicht nötig; false: doch nötig. Der Zustand des Schritts bleibt, wie der Dienst ihn rechnet."),
     }),
   ]), z.union([confirmationPreviewOut, festivalSetupAnswer]), { eingerichtet: showsFollowUpState, uebersprungen: showsFollowUpState }),
+  // festival-setup v2 § 2.3, § 2.4: read the festival lead, or set it whole (0 to 2 members in order, [] removes it).
+  // The answer is the lead read back; it must name exactly the sent member ids in order (FS-A6).
+  "cai.event.50.festival_lead": contract(union([
+    branch("get", { event_id: uuid.describe("Kennung der Festwurzel (des Fests, nicht eines Festtags).") }),
+    branch("set", {
+      event_id: uuid.describe("Kennung der Festwurzel (des Fests, nicht eines Festtags)."),
+      member_ids: z.array(uuid).max(FESTIVAL_LEAD_MAX).describe("Die ganze Festleitung in Reihenfolge: ein oder zwei aktive Mitglieder des Vereins (Mitgliedskennungen); [] entfernt sie. Die Benennung gibt kein Recht."),
+    }),
+  ]), festivalLeadAnswer, { set: showsSentLead }),
   "cai.event.28.menu_list_assign_unassign": contract(union([branch("list", { event_id: uuid }), branch("assign", { event_id: uuid, event_area_id: uuid, menu_id: uuid, notes: text.nullable().optional() }), branch("unassign", { event_menu_id: uuid }, true),
     // menu-sold-out-staff v1 § 5: one item of this card on or off over the switch route (§ 3.1),
     // never the whole list (the list route needs If-Match, § 3.3).
