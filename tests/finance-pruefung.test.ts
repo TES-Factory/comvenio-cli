@@ -178,11 +178,12 @@ describe("finance pruefung — Haushaltsjahr geprüft", () => {
 type JsonLike = Record<string, unknown>;
 
 test("every rule of the service has a name in the report, no raw code in the table", () => {
-  // finance-service app/crud/audit_check.py REGELN (2026-12-14).
+  // finance-service app/crud/audit_check.py REGELN (2026-12-15, with the four B13 rules).
   const codes = [
     "JOURNAL_GAP", "OUT_OF_PERIOD", "LATE_ENTRY", "PERIOD_NOT_CLOSED", "SOFT_DELETED_ENTRY", "ENTRY_NOT_APPROVED",
     "RECEIPT_MISSING", "SELF_ISSUED", "SPHERE_MISSING", "TAX_PROFILE_MISSING", "VAT_MISSING",
-    "PROJECT_CLASSIFICATION_OPEN", "CASH_NEGATIVE", "CASH_NEGATIVE_RESOLVED", "RECONCILIATION_OPEN",
+    "PROJECT_CLASSIFICATION_OPEN", "FUNDING_CASE_ASSESSMENT_OPEN", "FUNDING_CONDITIONS_OPEN", "LOAN_OWN_SHARE_CHECK",
+    "LOAN_INSTALMENT_UNCLEAR", "CASH_NEGATIVE", "CASH_NEGATIVE_RESOLVED", "RECONCILIATION_OPEN",
     "ENTRY_WITHOUT_ACCOUNT", "PROCEDURE_DOC_MISSING",
   ];
   const rules = codes.map((code) => ({ code, requirement: "B-00", severity: "ERROR", fulfilled: true, count: 0, detail: null, findings: [] }));
