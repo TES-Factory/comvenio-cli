@@ -178,5 +178,5 @@ export const FINANCE_DETAIL_CODES: ReadonlySet<string> = new Set([
   // receipt_file_invalid (422) and finance_permission_required (403) stand above;
   // finance_locked (423) is a Datenhoheit code in PUBLIC_DETAIL_CODES.
   "receipt_checksum_mismatch", "receipt_file_other_plan", "content_service_unavailable",
-  "audit_export_without_receipt_list", "audit_export_package_busy", "audit_export_protocol_unavailable",
+  "audit_export_without_receipt_list", "audit_export_package_busy", "audit_export_protocol_unavailable", "audit_export_integrity",
 ]);
