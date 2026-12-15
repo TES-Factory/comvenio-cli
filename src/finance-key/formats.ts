@@ -87,7 +87,10 @@ export async function openSealed(sk: CryptoKey, blob: Uint8Array, info: Uint8Arr
   }
 }
 
-/** seal() as the server and the browser write it — the CLI never seals; for the tests. */
+/**
+ * seal() as the server and the browser write it. The CLI seals only the club secret for a waiting
+ * device (`comvenio finance grant`, finance-key-grant-cli v1 § 3), as wrapForDevice in the web app.
+ */
 export async function seal(recipientPublic: Uint8Array, plaintext: Uint8Array, info: Uint8Array, aad: Uint8Array): Promise<Uint8Array> {
   const eph = await subtle().generateKey(CURVE, true, ["deriveBits"]) as CryptoKeyPair;
   const shared = new Uint8Array(await subtle().deriveBits({ name: "ECDH", public: await loadPublic(recipientPublic) }, eph.privateKey, 256));

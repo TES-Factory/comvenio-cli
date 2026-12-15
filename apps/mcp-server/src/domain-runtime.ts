@@ -2162,12 +2162,16 @@ export function registerFullDomainRuntime(input: {
       },
     }, async (arguments_) => {
       const phase: DomainCallPhase = { write_dispatched: false };
+      // The action of the confirmed preview: its reviewed reasons pass on confirm as on call
+      // (finance-key-grant-cli v1 § 5: the refusals of grant_add arrive only here).
+      let confirmedActionId: string | undefined;
       try {
         const parsed = ACTION_CONFIRM_INPUT_SCHEMA.parse(arguments_);
         const pending = await domainConfirmationRouter.consume({
           ...parsed,
           context: input.context,
         });
+        confirmedActionId = pending.action_id;
         const runtime = runtimeActions.get(pending.action_id);
         const stillVisible = runtime?.set.listVisible({
           context: input.context,
@@ -2226,7 +2230,7 @@ export function registerFullDomainRuntime(input: {
         // The reached phase decides, as in action_call: a confirmation that failed before it
         // handed the write to the write coordinator (the renewed preview, the binding check)
         // wrote nothing (review d3ed9f2a, 4). From the coordinator on it may have written.
-        return executionError(input.context, input.public_origin, error, phase.write_dispatched ? "write" : "read", undefined, phase);
+        return executionError(input.context, input.public_origin, error, phase.write_dispatched ? "write" : "read", confirmedActionId, phase);
       }
     });
   }

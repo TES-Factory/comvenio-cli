@@ -93,12 +93,14 @@ const CLUB_WIDE_AREAS = new Set<string>(["tax-profile", "payment-date-probe", "p
 
 /**
  * --idempotency-key where nothing takes it: refused before the sign-in (Gegenlesen eb0c91a9, 2).
- * The device key steps (pair, unpair) write in several steps with keys of their own, key-status
+ * The device key steps (pair, unpair, grant) write in several steps with keys of their own, key-status
  * and belege only read, and finance pruefung writes only with --kennzeichnen.
  */
 export function assertKeyOptionTaken(action: string, opts: Pick<FinanceCommandOpts, "idempotencyKey" | "kennzeichnen">): void {
   if (opts.idempotencyKey === undefined) return;
-  const takesNoKey = action === "pair" || action === "unpair" || action === "key-status" || action === "belege"
+  // grant makes a new grant_id and a new sealed grant on every run: a fixed key would replay or
+  // refuse instead of granting (finance-key-grant-cli v1 § 3).
+  const takesNoKey = action === "pair" || action === "unpair" || action === "key-status" || action === "grant" || action === "belege"
     || (action === "pruefung" && !opts.kennzeichnen);
   if (takesNoKey) {
     throw new Error(`--idempotency-key gilt nicht für finance ${action}${action === "pruefung" ? " ohne --kennzeichnen" : ""} — nur finance run, die Kurzbefehle und finance pruefung --kennzeichnen nehmen einen festen Schlüssel.`);

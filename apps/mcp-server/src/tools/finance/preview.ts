@@ -414,6 +414,23 @@ async function ownDevice(client: ComvenioApiClient, context: RequestContext, dev
   }
 }
 
+// finance-key-grant-cli v1 § 2: the waiting device a grant opens the club key for, read from the
+// club's access list before the confirmation. A refusal of the read (403, 423, …) stays what it
+// is; only a device that is not waiting — or waits for another person — is device_not_waiting.
+export const DEVICE_NOT_WAITING = "device_not_waiting";
+async function waitingDevice(client: ComvenioApiClient, context: RequestContext, deviceId: string, userId: string | null): Promise<JsonObject> {
+  if (!context.club_id) throw createConnectorError({ code: "CLUB_SELECTION_REQUIRED", message: "Bitte wähle zuerst einen Verein aus.", request_id: context.request_id, retryable: false });
+  const answer = record(await request(client, context, "GET", `/finance-crypto/clubs/${context.club_id}/members-with-access`));
+  const device = (Array.isArray(answer.waiting_devices) ? answer.waiting_devices.map(record) : []).find((row) => row.id === deviceId);
+  if (!device || device.user_id !== userId) {
+    throw createConnectorError({
+      code: "NOT_FOUND", detail: DEVICE_NOT_WAITING, retryable: false, request_id: context.request_id,
+      message: "Das Gerät wartet in diesem Verein nicht auf einen Zugang; es wurde nichts gesendet. „comvenio finance grant“ ohne Angabe listet die wartenden Geräte.",
+    });
+  }
+  return device;
+}
+
 // finanz-fluss v1.1a § 6.5: the case a manual resolution closes, read before the confirmation.
 // null when it cannot be read or belongs to another club — the preview then says so.
 async function shortfallCase(client: ComvenioApiClient, context: RequestContext, caseId: string): Promise<JsonObject | null> {
@@ -806,6 +823,31 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
       safe_summary: `${label ? `Das Gerät „${label}“` : "Das Gerät"} wird für die Finanzdaten des Vereins abgemeldet. Danach öffnet es die Finanzdaten nicht mehr; für einen neuen Zugang wird es neu gekoppelt.`,
     };
   }
+  // finance-key-grant-cli v1 § 2: the grant names the person and the waiting device (label, kind,
+  // registered at). Without the device in the waiting list the preview ends with 404
+  // device_not_waiting and nothing is sent. The confirmed call reads nothing again: the
+  // confirmation is bound to the digest of the whole input (grant_id, device_id, wrapped).
+  // Neither `wrapped` nor the public key of the device appears in the preview.
+  let deviceGrant: Pick<K14PreviewContent, "safe_summary"> = {};
+  if (definition.action_id === "cai.finance.40.crypto" && operation.operation === "grant_add") {
+    const deviceId = typeof data.device_id === "string" ? data.device_id : null;
+    const userId = typeof data.user_id === "string" ? data.user_id : null;
+    if (client && deviceId) {
+      const device = await waitingDevice(client, context, deviceId, userId);
+      const label = typeof device.label === "string" ? device.label.slice(0, 120) : null;
+      const kind = typeof device.kind === "string" && ["cli", "mobile", "browser"].includes(device.kind) ? device.kind : null;
+      const createdAt = typeof device.created_at === "string" ? device.created_at.slice(0, 64) : null;
+      effects.push({
+        type: "device_grant", action_id: definition.action_id, operation: operation.operation, grant_id: data.grant_id ?? null, device_id: deviceId, user_id: userId,
+        device_read: true, label, kind, created_at: createdAt, opens_finance_access: true,
+      });
+      const art = kind === "cli" ? "CLI" : kind === "mobile" ? "App" : kind === "browser" ? "Browser" : "Gerät";
+      deviceGrant = {
+        safe_summary: `Die Person ${String(userId)} bekommt mit dem Gerät „${label ?? deviceId}“ (${art}, angemeldet am ${createdAt?.slice(0, 10) ?? "—"}) Zugang zum Finanzschlüssel des Vereins. `
+          + "Das Gerät öffnet danach die Finanzdaten so weit, wie die Rechte oder die Prüferzuweisung der Person reichen.",
+      };
+    }
+  }
   // finanz-fluss v1.1a § 6.5: a case resolved by hand no longer blocks the close of the year. The
   // preview names the case (days, amount, state) and the count the caller gives as evidence.
   if (definition.action_id === "cai.finance.24.money_account" && operation.operation === "shortfall_resolve") {
@@ -881,5 +923,5 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
   }
   if (definition.action_id === "cai.finance.19.entry_delete") effects.push({ type: "booking_removal", entry_id: data.entry_id ?? null, changes_actual_totals: true });
   if (definition.action_id === "cai.finance.20.entry_approve") effects.push({ type: "booking_approval", entry_id: data.entry_id ?? null, marks_entry_as_verified: true });
-  return { subject: identifier(data), summary: `${definition.source_action}: ${operation.operation}`, effects, ...taxRecalculation, ...deviceRevocation, ...shortfallResolution, ...paymentNotes, ...auditAssignment, ...funding };
+  return { subject: identifier(data), summary: `${definition.source_action}: ${operation.operation}`, effects, ...taxRecalculation, ...deviceRevocation, ...deviceGrant, ...shortfallResolution, ...paymentNotes, ...auditAssignment, ...funding };
 }

@@ -37,7 +37,8 @@ selbst; einmal koppeln genügt.
    `cai.finance.40.crypto`, Operation `device_register`). Der private Schlüssel entsteht auf
    diesem Rechner und liegt nur im Schlüsselbund des Betriebssystems — nie in einer Datei.
 2. Zugang geben: in der Web-App → Admin-Bereich → Datenhoheit → Verschlüsselung unter
-   „Deine Geräte" auf „Koppeln" — oder ein Kassier gibt dem Gerät „Zugang".
+   „Deine Geräte" auf „Koppeln" — oder ein Kassier gibt dem Gerät „Zugang", in der Web-App oder
+   mit `comvenio finance grant` (siehe unten).
 3. Stand ansehen: `comvenio finance key-status` (gekoppelt, Zugang, entsperrt bis).
 4. Gerät abmelden: `comvenio finance unpair` (Operation `device_revoke`, löscht den Schlüssel
    aus dem Schlüsselbund). Die Abmeldung ist ein Schritt mit Bestätigung: Die Vorschau nennt das
@@ -45,6 +46,31 @@ selbst; einmal koppeln genügt.
    Gerät bleibt dann angemeldet und der Schlüssel im Schlüsselbund. Über
    `comvenio action call cai.finance.40.crypto` antwortet `device_revoke` zuerst mit der Vorschau,
    die `comvenio action confirm` ausführt.
+
+Einem wartenden Gerät Zugang geben (Kassier oder Vereinsadmin, mit dem eigenen gekoppelten
+Gerät):
+
+1. Wartende Geräte ansehen: `comvenio finance grant` (Person, Bezeichnung, Art, Kennung; Action
+   `cai.finance.40.crypto`, Operation `waiting_devices`). Ein Gerät wartet, sobald es für diesen
+   Verein angemeldet ist — ein Browser in der Web-App, eine App oder ein anderes CLI mit
+   `comvenio finance pair`.
+2. Zugang geben: `comvenio finance grant --device <Kennung>`. Das CLI öffnet den Vereinsschlüssel
+   mit dem eigenen Gerät wie beim Entsperren, verpackt ihn für das Zielgerät im Format der Web-App
+   und legt den Zugang an (Operation `grant_add`). Das ist ein Schritt mit Bestätigung: Die
+   Vorschau nennt Person und Gerät (Bezeichnung, Art, angemeldet am), der Befehl bestätigt sie
+   selbst; mit `--no-confirm` hält er an der Vorschau an. Steht das Gerät nicht in der Warteliste,
+   endet die Vorschau mit `device_not_waiting`, und es wird nichts gesendet.
+3. Der Vereinsschlüssel steht dabei nur im Speicher und wird danach überschrieben; weder er noch
+   der verpackte Zugang erscheint in einer Ausgabe (auch nicht mit `--json`) oder in einer Datei.
+
+Ob gegeben werden darf, entscheidet der Finanzdienst: Geben darf, wer Finanzen oder den Verein
+verwaltet und entsperrt ist; die Person des Zielgeräts braucht ein Finanzrecht oder eine wirksame
+Prüferzuweisung (`audit-assignment`). Ein Kassenprüfer gibt keinen Zugang weiter. Ablehnungen
+(`grant_manage_required`, `target_has_no_finance_right`, `finance_locked`,
+`club_encryption_not_set_up`) beendet der Befehl ohne zweiten Versuch;
+[fehlerbilder.md](fehlerbilder.md) nennt den nächsten Schritt. `finance grant` gilt für den ganzen
+Verein (kein `--department`) und nimmt keinen `--idempotency-key`: Jeder Lauf erzeugt einen neuen
+Zugang.
 
 Das CLI sperrt nach einem Befehl nicht wieder: Das würde die Browser-Sitzung derselben Person
 beenden. Der Finanzdienst vergisst den Schlüssel nach 30 Minuten ohne Aktivität.
@@ -357,8 +383,8 @@ comvenio finance pruefung --year 2025 --kennzeichnen --notes "Kassenprüfung" --
 `--idempotency-key <uuid>` hält einen Schreibschritt fest: Wer denselben Aufruf mit demselben
 Schlüssel wiederholt, bekommt 24 Stunden lang das erste Ergebnis statt einer zweiten Wirkung.
 Den Schlüssel nehmen `finance run`, die Kurzbefehle (etwa `entry-create`, `beleg-buchen`) und
-`finance pruefung --kennzeichnen`. `pair`, `unpair`, `key-status`, `belege` und `pruefung` ohne
-`--kennzeichnen` lehnen ihn ab, bevor etwas gesendet wird.
+`finance pruefung --kennzeichnen`. `pair`, `unpair`, `key-status`, `grant`, `belege` und `pruefung`
+ohne `--kennzeichnen` lehnen ihn ab, bevor etwas gesendet wird.
 
 ## Begriffe und Zusammenhänge
 
@@ -710,7 +736,7 @@ Zweck: Der Arbeitsplatz des Kassiers für alles, was als Beleg hereinkommt: zuor
 - `cai.finance.37.budget_season` — seasons, season_tree, season_frame_set, season_frame_versions, frame_proposal (lesen, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.38.entry_detail` — entry, open_items (lesen) · Scopes: `finance.read`
 - `cai.finance.39.budget_period` — show, set, tree, frame_set, frame_versions, statement, window_position_create, window_position_update (lesen, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
-- `cai.finance.40.crypto` — status, devices, device_register, device_revoke, grant_mine, unlock (lesen, ändern, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
+- `cai.finance.40.crypto` — status, devices, device_register, device_revoke, grant_mine, unlock, waiting_devices, grant_add (lesen, ändern, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.41.receipt_upload` — upload (ändern) · Scopes: `finance.write`, `files.import`, `files.write`
 - `cai.finance.42.tax_profile` — list, show, set, recalculate (lesen, ändern, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.43.tax_values` — list (lesen) · Scopes: `club.read`

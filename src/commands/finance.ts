@@ -6,6 +6,7 @@ import { connector } from "./action.ts";
 import { assertClubWideOptions, assertKeyOptionTaken, callFinance, checkClubChoice, FINANCE_AREAS, needsFinanceUnlock, runBelege, runClassic, runHub, runPruefung } from "./finance-connector.ts";
 import { deviceKeyStoreFor } from "../finance-key/keystore.ts";
 import { explainKeyRefusal, keyStatus, pairDevice, unlockIfSetUp, unpairDevice } from "../finance-key/unlock.ts";
+import { grantDevice, listWaitingDevices, waitingDevicesText } from "../finance-key/grant.ts";
 import { INPUT_OPTION_HELP } from "../util/input.ts";
 
 // Vereins-Buchhaltung des finance-service: Jahresplan, Budgetposten, Buchungen,
@@ -56,13 +57,16 @@ export type FinanceCommandOpts = {
   idempotencyKey?: string;
   // finance pair: the device label shown in the web app (default "CLI · <hostname>").
   label?: string;
+  // finance grant: the waiting device that gets access to the club key (finance-key-grant-cli v1 § 3).
+  device?: string;
 };
 
 /**
- * Datenhoheit Stufe 2: the device key of this CLI. These three commands manage it and
- * need no unlock; every other finance command unlocks with it first (D-08).
+ * Datenhoheit Stufe 2: the device key of this CLI. These commands manage it and need no unlock
+ * before them; every other finance command unlocks with it first (D-08). `grant` lists without
+ * an unlock and, with --device, opens and unlocks the club secret itself (finance-key-grant-cli v1).
  */
-export const FINANCE_KEY_ACTIONS = new Set(["pair", "unpair", "key-status"]);
+export const FINANCE_KEY_ACTIONS = new Set(["pair", "unpair", "key-status", "grant"]);
 
 /**
  * Receipt uploads sent the file to the content-service with the device token
@@ -117,9 +121,12 @@ export function registerFinanceCommands(cli: CAC): void {
     .option("--no-confirm", "Kritische Schritte nicht selbst bestätigen, sondern die Vorschau ausgeben")
     .option("--idempotency-key <uuid>", "finance run, die Kurzbefehle (etwa entry-create) und finance pruefung --kennzeichnen: fester Schlüssel eines Schreibschritts — ein Wiederholungslauf mit demselben Schlüssel und derselben Eingabe liefert 24 Stunden lang das erste Ergebnis statt einer zweiten Wirkung")
     .option("--label <text>", "finance pair: Name des Geräts in der Web-App (Vorgabe: CLI · <Rechnername>)")
+    .option("--device <id>", "finance grant: dem wartenden Gerät mit dieser Kennung Zugang zum Finanzschlüssel des Vereins geben")
     .option("--json", "Maschinenlesbare JSON-Ausgabe")
     .example("  $ comvenio finance pair")
     .example("  $ comvenio finance key-status")
+    .example("  $ comvenio finance grant")
+    .example("  $ comvenio finance grant --device <geraete-id>")
     .example("  $ comvenio finance run money-account list")
     .example("  $ comvenio finance run cash-report create --input '{\"data\": {\"period_start\": \"2026-01-01\", \"period_end\": \"2026-01-31\", \"money_account_id\": \"…\"}}'")
     .example("  $ comvenio finance pruefung --year 2025 --out pruefung-2025")
@@ -145,6 +152,18 @@ export function registerFinanceCommands(cli: CAC): void {
       const keys = deviceKeyStoreFor(state);
       const write = (actionId: string, input: Parameters<typeof callFinance>[2]) =>
         callFinance(via, actionId, input, { write: true, confirm: opts.confirm !== false });
+      if (action === "grant") {
+        // finance-key-grant-cli v1 § 2: club context only.
+        if (opts.department !== undefined) throw new Error("finance grant gilt für den ganzen Verein — --department ist hier nicht zulässig.");
+        if (opts.device === undefined) {
+          const waiting = await listWaitingDevices(via);
+          output(waiting, opts.json, () => waitingDevicesText(waiting));
+          return;
+        }
+        const granted = await grantDevice(via, write, keys, opts.device);
+        output(granted, opts.json, () => JSON.stringify(granted, null, 2));
+        return;
+      }
       if (FINANCE_KEY_ACTIONS.has(action)) {
         const result = action === "pair"
           ? await pairDevice(write, keys, opts.label)

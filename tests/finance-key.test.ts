@@ -242,6 +242,6 @@ describe("finance pair, unpair, key-status", () => {
   });
 
   test("die Schlüsselbefehle brauchen keine Entsperrung", () => {
-    expect([...FINANCE_KEY_ACTIONS].sort()).toEqual(["key-status", "pair", "unpair"]);
+    expect([...FINANCE_KEY_ACTIONS].sort()).toEqual(["grant", "key-status", "pair", "unpair"]);
   });
 });

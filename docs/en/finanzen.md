@@ -328,14 +328,25 @@ comvenio finance pruefung --year 2025 --kennzeichnen --notes "Cash audit" --idem
 `--idempotency-key <uuid>` pins one write step: whoever repeats the same call with the same key
 gets the first result for 24 hours instead of a second effect. `finance run`, the short commands
 (such as `entry-create`, `beleg-buchen`) and `finance pruefung --kennzeichnen` take the key.
-`pair`, `unpair`, `key-status`, `belege` and `pruefung` without `--kennzeichnen` refuse it before
-anything is sent.
+`pair`, `unpair`, `key-status`, `grant`, `belege` and `pruefung` without `--kennzeichnen` refuse it
+before anything is sent.
 
 `comvenio finance unpair` (operation `device_revoke` of `cai.finance.40.crypto`) is a step with
 confirmation: the preview names the device, the command confirms it itself. With `--no-confirm` it
 stops at the preview; the device then stays registered and its key stays in the key store. Through
 `comvenio action call` the operation first answers with the preview, which `comvenio action confirm`
 carries out.
+
+`comvenio finance grant` lists the devices waiting for access to the club key (person, label, kind,
+id; operation `waiting_devices`). `comvenio finance grant --device <id>` gives one of them access: the
+CLI opens the club key with its own paired device as when unlocking, seals it for the target device
+in the web app's format and creates the grant (operation `grant_add`, a step with confirmation whose
+preview names person and device; the command confirms it itself, `--no-confirm` stops at the
+preview). A device not in the waiting list ends the preview with `device_not_waiting`; nothing is
+sent. The club key stays in memory only and is overwritten afterwards; neither it nor the sealed
+grant appears in any output, also not with `--json`. The finance service decides who may give
+access (managing finances or the club, unlocked) and who may receive it (a finance right or an
+effective audit assignment); a refusal ends the command without a second try.
 
 ## Concepts and how they connect
 
@@ -688,7 +699,7 @@ Purpose: Der Arbeitsplatz des Kassiers für alles, was als Beleg hereinkommt: zu
 - `cai.finance.37.budget_season` — seasons, season_tree, season_frame_set, season_frame_versions, frame_proposal (read, change with confirmation) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.38.entry_detail` — entry, open_items (read) · Scopes: `finance.read`
 - `cai.finance.39.budget_period` — show, set, tree, frame_set, frame_versions, statement, window_position_create, window_position_update (read, change with confirmation) · Scopes: `finance.read`, `finance.write`
-- `cai.finance.40.crypto` — status, devices, device_register, device_revoke, grant_mine, unlock (read, change, change with confirmation) · Scopes: `finance.read`, `finance.write`
+- `cai.finance.40.crypto` — status, devices, device_register, device_revoke, grant_mine, unlock, waiting_devices, grant_add (read, change, change with confirmation) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.41.receipt_upload` — upload (change) · Scopes: `finance.write`, `files.import`, `files.write`
 - `cai.finance.42.tax_profile` — list, show, set, recalculate (read, change, change with confirmation) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.43.tax_values` — list (read) · Scopes: `club.read`
