@@ -342,6 +342,32 @@ The answer comes unchanged as Comvenio computes it; the action computes nothing 
 
 If a field is missing in the answer (for instance `unvollstaendig` or `zustaende_bekannt`) or the read fails, the action reports an error and never an empty state.
 
+### Setup state of a festival (DEV only)
+
+`cai.event.48.festival_setup` reads the setup state of a festival as the setup list in the planner shows it (festival-setup v1, DEV only): `comvenio action call cai.event.48.festival_setup --input '{"operation":"festival_setup","event_id":"<festival-id>"}'`. The id is the festival's (the root with a festival profile); the festival must belong to the selected club, and you need `manage_events` as a club role. Without the right, for an unknown festival or a festival of another club Comvenio answers the same: `festival_setup_nicht_gefunden`. A festival day gets `festival_setup_keine_festwurzel`, an event without festival profile `festival_setup_kein_fest`.
+
+The answer comes unchanged as Comvenio computes it; the action computes nothing itself:
+
+- `eingerichtet_at` (a time or `null`) and `eingerichtet_quelle` (`planer`, `bestand` or `null`): as long as `eingerichtet_at` is `null` and `bestand` is not in `unvollstaendig`, the setup list is the festival's start page in the planner.
+- `unvollstaendig`: the name of the task service (shift numbers not available), `umstellung` (areas are being merged) or `bestand` (the transfer of existing festivals is still running; then only `eingerichtet_at` is unknown).
+- `fertig`: the number of steps that are done or skipped.
+- `schritte`: the six steps `tage_ort`, `gelaende_bereiche`, `schichten`, `leute_einladen`, `gaeste_partner`, `gestalten`, each with `zustand` (`fertig`, `teilweise`, `offen` or `null`), `uebersprungen`, `raum`, `section` and `zahlen`. If a source is missing, `zustand` and `zahlen` of the affected step are `null`: that means "state not available", never "open" and never 0. `null` stays `null`.
+
+If a field is missing in the answer or the read fails, the action reports an error and never an empty state.
+
+**Writing.** `cai.event.49.festival_setup_set` has two sub-operations:
+
+```bash
+# The festival is set up: the setup list is no longer the start page
+comvenio action call cai.event.49.festival_setup_set --input '{"operation":"eingerichtet","event_id":"<festival-id>","eingerichtet":true}'
+# Reset (only possible here): preview first, then action confirm
+comvenio action call cai.event.49.festival_setup_set --input '{"operation":"eingerichtet","event_id":"<festival-id>","eingerichtet":false}'
+# Mark a step as "not needed" (false: "needed after all")
+comvenio action call cai.event.49.festival_setup_set --input '{"operation":"uebersprungen","event_id":"<festival-id>","schritt":"gaeste_partner","uebersprungen":true}'
+```
+
+Resetting brings the setup list back for everyone who plans the festival; skipped steps stay skipped. That is why it goes only through the preview and `action confirm`. Setting and skipping need no confirmation; skipping does not change the step's `zustand`. After every write the CLI reads the setup state back and compares it with the expected follow-up state (set: `eingerichtet_at` not `null`; reset: `null`; the step with the `uebersprungen` sent). The answer is the state read back. If the service's answer or the read-back does not show this state, the CLI reports `SAVED_RESPONSE_UNREADABLE` and never "saved": then read the state with `cai.event.48.festival_setup`. An unknown step gives `festival_setup_schritt_unbekannt`.
+
 ### Merge the areas of a festival (DEV only)
 
 If a festival has its areas twice – once at the festival and once more per festival day as a day area of the same name –, `cai.event.44.area_merge` merges the day areas into the areas of the festival (contract festival-areas v1 § 7, DEV only). Nothing is deleted: programme, time windows, leads, team, notes, tasks, shifts, menus, files and feed then belong to the festival's area with their day; the day areas are only marked as merged. The id is always the festival's (the festival root), never a festival day's; the festival must belong to the selected club, and you need `manage_events` as a club role at the festival root. Reading (`status`, `compare`) needs the scope `event.read`, `dry_run`, `run` and `rollback` need `event.write`.
@@ -1733,6 +1759,8 @@ Purpose: Wer arbeitet wann und wo — und wo ist noch Platz für mich?
 - `cai.event.45.event_delete` — preview (change) · Scopes: `event.write`
 - `cai.event.46.announce` — announce, list, mine (change with confirmation, read) · Scopes: `event.write`, `event.read`
 - `cai.event.47.supply_requests` — list, mine, report, uebernehmen, gebracht, zurueckgeben (read, change) · Scopes: `event.read`, `event.write`
+- `cai.event.48.festival_setup` — festival_setup (read) · Scopes: `event.read`
+- `cai.event.49.festival_setup_set` — eingerichtet, uebersprungen (change with confirmation, change) · Scopes: `event.write`
 - Fields and values: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"event"}'` (the sign-in sets `club_id` — never in `--input`)
 
 **plan**

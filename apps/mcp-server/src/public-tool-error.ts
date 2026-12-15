@@ -222,6 +222,13 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   // festival-overview v1.1 § 2.1, § 4.8: 422 tag_ungueltig / tag_nicht_im_fest and of the flag, renamed by the handlers.
   "festival_overview_tag_invalid",
   "festival_overview_tag_not_in_festival",
+  // festival-setup v1 § 1 Nr. 2, 3, § 4: 409 keine_festwurzel / kein_fest and 422 schritt_unbekannt, renamed by the
+  // handlers (festival-setup.ts) after the CLI's club check of the festival; the 404 passes only for its actions
+  // (REVIEWED_NOT_FOUND_MANY). Fixed words of the caller's own festival.
+  "festival_setup_nicht_gefunden",
+  "festival_setup_keine_festwurzel",
+  "festival_setup_kein_fest",
+  "festival_setup_schritt_unbekannt",
   "contact_dienstnummer_member",
   "contact_dienstnummer_confirmation_missing",
   // shift-confirmation v1 § 1, § 3 (SC-A11): the task-service's 409 refusals of a self entry, an
@@ -944,6 +951,8 @@ const REVIEWED_NOT_FOUND_MANY: ReadonlyMap<string, ReadonlySet<string>> = new Ma
   ["festival_announcement_vorschau_unbekannt", new Set(["cai.event.46.announce"])],
   ["festival_announcement_nicht_gefunden", new Set(["cai.event.46.announce"])],
   ["festival_supply_nicht_gefunden", new Set(["cai.event.47.supply_requests"])],
+  // festival-setup v1 § 1 Nr. 3: the same answer for no right, an unknown festival and one of another club.
+  ["festival_setup_nicht_gefunden", new Set(["cai.event.48.festival_setup", "cai.event.49.festival_setup_set"])],
   // shift-confirmation v1.1 § 2.1, § 2.2, § 2.5: unknown, foreign or not visible festival, no active membership,
   // or an offer that is not the caller's: one answer for all, it tells nothing about another club or person.
   ["help_offer_nicht_gefunden", new Set(["cai.task.15.help_offer"])],

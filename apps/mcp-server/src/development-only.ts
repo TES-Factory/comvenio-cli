@@ -36,6 +36,7 @@ export function actionToolName(actionId: string): string {
 // cai.event.45.event_delete: deleting a festival day or an event (event-loeschen v1 § 7, accepted for DEV only, 2026-12-13).
 // cai.event.46.announce, cai.event.47.supply_requests: announcements and supply requests of a festival
 // (festival-announcement v1.1 § 8, accepted for DEV only, 2026-12-14).
+// cai.event.48.festival_setup, cai.event.49.festival_setup_set: festival-setup v1 § 6, accepted 2026-12-15, DEV only.
 // cai.task.15.help_offer: "Ich helfe gern", the help offers of a festival (shift-confirmation v1.1 § 7,
 // accepted for DEV only, 2026-12-13).
 export const DEVELOPMENT_RELEASED_ACTION_IDS: ReadonlySet<string> = new Set([
@@ -50,6 +51,9 @@ export const DEVELOPMENT_RELEASED_ACTION_IDS: ReadonlySet<string> = new Set([
   "cai.event.45.event_delete",
   "cai.event.46.announce",
   "cai.event.47.supply_requests",
+  // festival-setup v1 § 6, accepted 2026-12-15, DEV only.
+  "cai.event.48.festival_setup",
+  "cai.event.49.festival_setup_set",
   "cai.task.15.help_offer",
 ]);
 /**

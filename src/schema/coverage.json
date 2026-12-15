@@ -256,7 +256,9 @@
         "area-merge status|dry-run|run|rollback|compare (nur DEV, festival-areas v1)",
         "event-delete preview (nur DEV, event-loeschen v1 Stufe 1)",
         "announce|list|mine (nur DEV, festival-announcement v1.1)",
-        "supply-requests list|mine|report|uebernehmen|gebracht|zurueckgeben (nur DEV, festival-announcement v1.1)"
+        "supply-requests list|mine|report|uebernehmen|gebracht|zurueckgeben (nur DEV, festival-announcement v1.1)",
+        "festival-setup (nur DEV, festival-setup v1)",
+        "festival-setup eingerichtet|uebersprungen (nur DEV, festival-setup v1)"
       ],
       "gaps": [],
       "intentional_exclusions": [

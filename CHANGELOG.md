@@ -13,6 +13,13 @@ Die Einträge folgen
 
 ### Added
 
+- Einrichtungsstand eines Fests per CLI (Vertrag festival-setup v1 § 6, angenommen 2026-12-15; nur DEV): neue Aktion
+  `cai.event.48.festival_setup` liest den Stand der Einrichte-Liste unverändert (`null` in `zustand`, `zahlen` und
+  `eingerichtet_at` bleibt `null`). Neue Aktion `cai.event.49.festival_setup_set` mit `eingerichtet` (setzen; Zurücksetzen
+  nur mit Vorschau und `action confirm`) und `uebersprungen` (Schritt „nicht nötig“ / „doch nötig“); nach jedem Schreiben
+  liest das CLI den Stand zurück und vergleicht ihn mit dem Folgezustand, sonst `SAVED_RESPONSE_UNREADABLE`. Neue öffentliche
+  Fehlerpunkte `festival_setup_nicht_gefunden`, `festival_setup_keine_festwurzel`, `festival_setup_kein_fest`,
+  `festival_setup_schritt_unbekannt`.
 - Zugang einer Test-Persona neu ausstellen (Vertrag persona-grant-reissue v1, angenommen für DEV; nur DEV): neue Aktion
   `cai.persona.06.reissue` (kritisch, Vorschau mit dem aktiven Zugang) und `comvenio persona reissue --persona <user_id> --yes`.
   Das Secret entsteht lokal, liegt zuerst als vorbereiteter Eintrag `dev|reissue|<user_id>` im Schlüsselbund und wird bei

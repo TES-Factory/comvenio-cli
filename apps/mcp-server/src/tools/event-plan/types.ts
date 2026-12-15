@@ -62,6 +62,9 @@ export const K8_EVENT_ACTION_IDS = [
   "cai.event.46.announce",
   // festival-announcement v1.1 § 6, § 8: supply requests of a festival (list, own, report, take over, brought, give back), DEV only.
   "cai.event.47.supply_requests",
+  // festival-setup v1 § 6: the setup state of a festival (read) and "eingerichtet" / skipped steps (write), DEV only.
+  "cai.event.48.festival_setup",
+  "cai.event.49.festival_setup_set",
 ] as const;
 
 export const K8_PLAN_ACTION_IDS = [
