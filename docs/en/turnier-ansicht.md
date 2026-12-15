@@ -49,7 +49,7 @@ switched on. Every person can object to their name at any time, also for the pas
   all own entries of the tournament; the partner cannot lift it.
 - For persons without an account: the management with `cai.turnier.04.entries`, `update`,
   `changes.hidden_by_manager: true`.
-- Anonymising a finished or cancelled Watten tournament: `cai.turnier.03.tournament`,
+- Anonymising a finished or cancelled tournament: `cai.turnier.03.tournament`,
   `operation: anonymize`, `confirm_title` with the exact title. This cannot be undone. Tournaments
   due for it are listed by `cai.turnier.02.series`, `show`, in `anonymize_due`.
 
@@ -92,8 +92,7 @@ comvenio action call cai.turnier.16.view --input '{"operation":"resolve","slug":
 ## Frequently asked questions
 
 **Why does the view show "Paar 7" instead of names?**
-Names are off until the management switches them on, or a member of the pair objected, or the
-period for names is over.
+Check age class, name settings and notice evidence for both people. An objection or expired retention period also hides names.
 
 **Can I give an old short name again?**
 A changed short name stays reserved for two years as a pointer to the old target, so QR codes
@@ -112,6 +111,21 @@ The web app guide follows as soon as interface specifications with code anchors 
 <!-- /gen:docs web-app -->
 
 ## Commands and actions
+
+### Age class and notice
+
+Managers set `changes.age_class` to `youth` or `adults` with `update` in `cai.turnier.03.tournament`. Youth and unknown age (`null`) keep names hidden. Set `confirm_adults` to `true` when changing from unknown to adults only if everyone is an adult. A youth tournament cannot switch to adults after the start. Use `engagement` for reactions, tips and cheers.
+
+For `register` and `accept` in `cai.turnier.11.registration`, your name is hidden by default. Set `hide_name` to `false` to allow display if all other conditions are met. Send `notice` only for the notice actually shown. Version 1 covers the tournament. Version 2 also covers series rankings, the chronicle and the right to object.
+
+Managers can record evidence at creation (`add`) or per entry (`update`) in `cai.turnier.04.entries`. Set `informed` to `true` and supply `notice` only after informing everyone. The `names_informed` switch alone is insufficient.
+
+### Rankings and chronicle
+
+- Use `club_tournaments` in `cai.turnier.16.view` to see tournaments visible to you. Use `rankings` with `series_id` and `scope` set to `series`, or use `track` and include `track_id`. Tennis requires `competition`. Page with `after` and `limit`.
+- Use `order` to choose `titles`, `wins` or `points` for one request. Managers save the default with `cai.turnier.02.series`, `update`, `version` and `changes.ranking_order`.
+- `chronicle` with `series_id` and optional `track_id` and `competition` returns the honour roll, records and all-time leaders. `head_to_head` compares counted starts in the same series. Supply their `ref` values as `a` and `b`. Private historical entries stay excluded.
+- Only finished adult editions with version 2 evidence count across editions. Use `rankings_objection` with `object` set to `true` to opt out across all series in the club or `false` to withdraw your objection. Your tournament name setting stays unchanged.
 
 <!-- gen:docs befehle -->
 
@@ -150,21 +164,23 @@ The web app guide follows as soon as interface specifications with code anchors 
 - `cai.tournament.31.match_result` — set (change) · Scopes: `event.write`
 - `cai.tournament.32.deadline` — show, set_deadline, set_policy (read, change) · Scopes: `event.read`, `event.write`
 - `cai.turnier.01.presets` — list (read) · Scopes: `event.read`
-- `cai.turnier.02.series` — list, show, create, update (read, change) · Scopes: `event.read`, `event.write`
+- `cai.turnier.02.series` — history_list, history_add, history_update, history_delete, list, show, create, update (read, change with confirmation, change) · Scopes: `event.read`, `event.write`
 - `cai.turnier.03.tournament` — list, show, create, update, delete, anonymize (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.04.entries` — add, update, withdraw, reinstate (change, change with confirmation) · Scopes: `event.write`
-- `cai.turnier.05.control` — open, draft, start, next_round, finish, cancel, reset (change, change with confirmation) · Scopes: `event.write`
+- `cai.turnier.05.control` — readiness, draw_preview, open, draft, start, next_round, finish, cancel, reset (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.06.pairings` — set (change) · Scopes: `event.write`
 - `cai.turnier.07.games` — list (read) · Scopes: `event.read`
 - `cai.turnier.08.result` — set, confirm, table_set, table_confirm, claim, release, table_claim, table_release (change) · Scopes: `event.write`
 - `cai.turnier.09.evaluate` — standings, summary (read) · Scopes: `event.read`
 - `cai.turnier.10.scoresheet` — create, show, entry, list (change, read) · Scopes: `event.write`, `event.read`
 - `cai.turnier.11.registration` — status, configure, list, pair, remove_solo, register, mine, invite, accept, withdraw, hide_name, invitations_create, invitations_list, invitation_revoke (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
-- `cai.turnier.12.play` — games, standings, claim, release, set, confirm, dispute, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute (read, change) · Scopes: `event.read`, `event.write`
+- `cai.turnier.11.tracks` — list, list_club, create, update, delete (read, change with confirmation) · Scopes: `event.read`, `event.write`
+- `cai.turnier.12.places` — list, create, from_layout, unlink_layout, update, reorder, block, unblock, delete, move (read, change with confirmation) · Scopes: `event.read`, `event.write`
+- `cai.turnier.12.play` — table_set, table_confirm, table_dispute, table_claim, table_release, games, standings, claim, release, set, confirm, dispute, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute (change with confirmation, read, change) · Scopes: `event.write`, `event.read`
 - `cai.turnier.13.competitions` — list, create, update, delete (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.14.tennis_draw` — seeds_list, seeds_set, byes_set, groups_set, bracket (read, change) · Scopes: `event.read`, `event.write`
 - `cai.turnier.15.matches` — list, groups, set, confirm, patch (read, change) · Scopes: `event.read`, `event.write`
-- `cai.turnier.16.view` — tournament, ticker, series, resolve, player_card, react, tip (read, change) · Scopes: `event.read`, `event.write`
+- `cai.turnier.16.view` — rankings, chronicle, head_to_head, club_tournaments, rankings_objection, tournament, ticker, series, resolve, player_card, react, tip (read, change with confirmation, change) · Scopes: `event.read`, `event.write`
 <!-- /gen:docs -->
 
 ## Errors

@@ -70,7 +70,7 @@ describe("turnier-ansicht v1", () => {
     const view = K9_ACTION_SCHEMAS["cai.turnier.16.view"];
     const ops = K9_ACTION_DEFINITIONS["cai.turnier.16.view"].operations;
     // turnier-mitmachen v1 added player_card (read), react and tip (writes of the person itself).
-    expect(Object.keys(ops).sort()).toEqual(["player_card", "react", "resolve", "series", "ticker", "tip", "tournament"]);
+    expect(Object.keys(ops).sort()).toEqual(["chronicle", "club_tournaments", "head_to_head", "player_card", "rankings", "rankings_objection", "react", "resolve", "series", "ticker", "tip", "tournament"]);
     expect(["player_card", "resolve", "series", "ticker", "tournament"].every((n) => ops[n]!.risk_class === "read")).toBe(true);
     const { sent, client } = recorder();
     await executeK9Operation("cai.turnier.16.view", "resolve", { club_id, operation: "resolve", slug: "preiswatten", edition: "2026-2" }, context, client);

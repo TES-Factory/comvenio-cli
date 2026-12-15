@@ -3283,6 +3283,30 @@ describe("K9 meeting and tournament tenant/RBAC isolation", () => {
     expect(calls).toBe(0);
   });
 
+  test("private history needs management even on read, track creation requires confirmation", async () => {
+    const calls: string[] = [];
+    const tournament = createK9ToolSets({
+      client: adapterClient(async (req) => { calls.push(req.method); return { title: "Winter" }; }),
+      write_safety: { async execute(_request, mutation) { return mutation(); } },
+    }).tournament;
+    await expect(tournament.execute({
+      action_id: "cai.turnier.02.series", input: { club_id: clubId, operation: "history_list", series_id: tournamentId },
+      context: { ...context, scopes: ["event.read"] }, capability_snapshot: { ...capabilitySnapshot, permissions: { view_tournaments: true } },
+    })).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    const request = {
+      action_id: "cai.turnier.11.tracks", input: { club_id: clubId, operation: "create", series_id: tournamentId, title: "Winter" },
+      context: { ...context, scopes: ["event.write"] as RequestContext["scopes"] },
+      capability_snapshot: { ...capabilitySnapshot, permissions: { manage_tournaments: true } },
+    } as const;
+    const pending = await tournament.execute(request);
+    expect(pending.status).toBe("confirmation_required");
+    expect(calls).toEqual([]);
+    const { preview_id, confirmation_token } = (pending.result as { preview: { preview_id: string; confirmation_token: string } }).preview;
+    const result = await tournament.execute({ ...request, input: { ...request.input, confirmation: { preview_id, confirmation_token } } });
+    expect(result.result).toEqual({ title: "Winter" });
+    expect(calls).toEqual(["POST"]);
+  });
+
   test("Turnier-Kern v2: a critical step keeps its confirmation preview in the typed answer", async () => {
     const tournament = createK9ToolSets({
       client: adapterClient(async () => ({ id: tournamentId, title: "Probe", status: "running" })),
@@ -3355,6 +3379,32 @@ describe("K10 booking, object and task tenant/RBAC isolation", () => {
       },
     };
   }
+
+  test("booking approvers can lift a block after confirmation but cannot delete a layout", async () => {
+    const calls: string[] = [];
+    const object = createK10ToolSets({
+      client: adapterClient(async (req) => {
+        calls.push(req.method);
+        return { id: objectId, object_id: objectId, start_time: "2027-01-02T10:00:00Z", end_time: null, reason: "rain", created_by: clubId };
+      }),
+      write_safety: { async execute(_request, mutation) { return mutation(); } },
+    }).object;
+    const request = {
+      action_id: "cai.object.11.block_list_create_lift", input: { club_id: clubId, operation: "lift", block_id: objectId },
+      context: { ...context, scopes: ["object.write"] as RequestContext["scopes"] },
+      capability_snapshot: { ...capabilitySnapshot, permissions: { confirm_object_bookings: true } },
+    } as const;
+    await expect(object.execute({ ...request, action_id: "cai.object.10.layout_list_show_create_update_delete",
+      input: { club_id: clubId, operation: "delete", layout_id: objectId, version: 1 } })).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    const pending = await object.execute(request);
+    expect(pending.status).toBe("confirmation_required");
+    expect(calls).toEqual([]);
+    const { preview_id, confirmation_token } = (pending.result as { preview: { preview_id: string; confirmation_token: string } }).preview;
+    const done = await object.execute({ ...request, input: { ...request.input, confirmation: { preview_id, confirmation_token } } });
+    expect(done.status).toBe("completed");
+    expect(done.result).not.toHaveProperty("created_by");
+    expect(calls).toEqual(["POST"]);
+  });
 
   test("canonical task reads use club.read and still enforce tenant and backend rights", async () => {
     for (const item of [

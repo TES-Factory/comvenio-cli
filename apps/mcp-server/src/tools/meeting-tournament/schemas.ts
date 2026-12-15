@@ -241,6 +241,7 @@ const retentionYears = z.number().int().min(0).max(20).nullable();
 // One scoresheet entry. kind "violation" reports a rule break: side is the side that broke the
 // rule, the service books the tournament's consequence for the opponent (watten-penalty-rules v1).
 const sheetEntryInput = {
+  client_entry_id: uuid.optional(), after_seq: z.int().nonnegative().optional(), writer_gen: z.int().nonnegative().optional(), undoes_seq: z.int().positive().optional(),
   scoresheet_id: uuid, side: z.enum(["home", "away"]), points: z.number().int().min(-30).max(30).optional(),
   kind: z.enum(["game", "penalty", "correction", "violation"]).default("game"), note: z.string().trim().max(200).optional(),
   rule: z.enum(["tense_bid", "overbid"]).optional(), value_before: z.number().int().min(2).max(30).optional(),
@@ -268,13 +269,22 @@ const oSettings = z.object({
   ranking: z.array(oStr).max(10), penalty_rule_break: oInt, penalty_tense: oInt,
   tense_bid_rule: oStr, overbid_rule: oStr, tense_penalty_hand: oStr, overbid_game_value: oStr, prizes: z.array(oInt).max(20), entry_fee: oInt.nullable(),
 }).partial().strip();
+const oMember = z.object({
+  name: oStr, member_id: uuid.nullish(), role: oStr.optional(), confirmed_at: oStr.nullish(), gender: oStr.nullish(),
+}).strip();
 const oEntry = z.object({
   id: uuid, start_no: oInt, name: oStr, kind: oStr, status: oStr,
-  members: z.array(z.object({ name: oStr, member_id: uuid.nullable().optional(), role: oStr.optional(), confirmed_at: oStr.optional(), gender: oStr.optional() }).strip()).max(12),
+  members: z.array(oMember).max(12),
   competition_id: uuid.nullable(),
   // turnier-ansicht v1, 1.3: whether the name is hidden (never who objected); the hide_name answer names the entry by entry_id.
   hide_name: z.boolean(), hidden_by_manager: z.boolean(), entry_id: uuid,
 }).partial().strip();
+// The service includes evidence only for management. Keep it out of registration and public views.
+const oManagedEntry = oEntry.extend({
+  members: z.array(oMember.extend({
+    informed: z.object({ at: dateTime, via: z.enum(["self", "management"]), notice: z.literal([1, 2]) }).strip().nullish(),
+  })).max(12).optional(),
+});
 const oCompetitionFields = {
   id: uuid.nullable(), key: oStr, title: oStr, format: oStr, entry_kind: oStr, settings: oSettings, position: oInt, entries_count: oInt,
 } as const;
@@ -294,8 +304,10 @@ const oRegistration = {
 const oRound = z.object({
   id: uuid, number: oInt, label: oStr, status: oStr, draw_mode: oStr, random_seed: oInt.nullable(), repeat_count: oInt, games_total: oInt, games_confirmed: oInt,
 }).partial().strip();
-const oTeamRef = z.object({ entry_id: uuid, start_no: oInt.nullable(), name: oStr.nullable() }).partial().strip();
+const oTeamRef = z.object({ label: oStr, entry_id: uuid, start_no: oInt.nullable(), name: oStr.nullable() }).partial().strip();
+const oGameState = { place_id: uuid.nullable(), place_name: oStr.nullable(), result_version: oInt, replayed: z.boolean(), changed: z.boolean() };
 const oGame = z.object({
+  ...oGameState, writer_gen: oInt, writer: oStr.nullable(),
   id: uuid, round: oInt.nullable(), table_no: oInt, home: oTeamRef, away: oTeamRef.nullable(), is_bye: z.boolean(),
   result: oResult.nullable(), result_source: oStr.nullable(), status: oStr, label: oStr,
   claimed: z.boolean(), writer_name: oStr.nullable(), claimed_at: oStr.nullable(),
@@ -303,7 +315,28 @@ const oGame = z.object({
   reported_side: oStr.nullable(),
   dispute: z.object({ by_side: oStr, result: oResult.nullable(), at: oStr }).partial().strip().nullable(),
 }).partial().strip();
+const oEdition = z.object({
+  tournament_id: uuid, starts_at: oStr.nullable(), status: oStr, edition: oStr.nullable(), preset: oStr.nullable(),
+}).partial().strip();
+const oTrack = z.object({
+  id: uuid, series_id: uuid, title: oStr, every_years: oInt.nullable(), month: oInt.nullable(), position: oInt, version: oInt,
+  last: oEdition.nullable(), running: oEdition.nullable(), planned: oEdition.nullable(), state: oStr, missing_date: z.boolean(),
+  series: z.object({ id: uuid, title: oStr, sport: oStr }).partial().strip(),
+  counts: z.object({ editions: oInt, history: oInt }).partial().strip(),
+  suggestion: z.object({ date: oStr, time: oStr, creatable_from: oStr, creatable: z.boolean(), copy_from: uuid }).partial().strip().nullable(),
+}).partial().strip();
+const oHistory = z.object({
+  id: uuid, series_id: uuid, track_id: uuid.nullable(), title: oStr, year: oInt, champion_label: oStr.nullable(),
+  story: z.string().max(500).nullable(), version: oInt, anonymized_at: oStr.nullable(),
+}).partial().strip();
+const oPlace = z.object({
+  id: uuid, name: oStr, kind: oStr, sort_order: oInt, parent_id: uuid.nullable(), is_blocked: z.boolean(), block_reason: oStr.nullable(),
+  object_id: uuid.nullable(), layout_item_id: oStr.nullable(), version: oInt, busy_game: uuid.nullable(),
+}).partial().strip();
 const oTournament = {
+  track_id: uuid.nullable(), track: oTrack, preset: oStr.nullable(), copied_from: uuid.nullable(), venue_mode: oStr,
+  layout_id: uuid.nullable(), layout_version: oInt.nullable(), places: z.array(oPlace).max(60),
+  age_class: oStr.nullable(), live_scores: oStr, engagement: z.object({ reactions: z.boolean(), tips: z.boolean(), cheers: z.boolean() }).partial().strip(),
   id: uuid, club_id: uuid, title: oStr, sport: oStr, format: oStr, status: oStr, allowed_next: z.array(oStr).max(10), settings: oSettings,
   series_id: uuid.nullable(), starts_at: oStr.nullable(), venue: oStr.nullable(), notes: oText.nullable(), is_public: z.boolean(),
   current_round: oInt, version: oInt, created_at: oStr.nullable(), round: oInt, pairings_missing: z.boolean(),
@@ -325,16 +358,18 @@ const oPreview = {
   }).partial().strip(),
 } as const;
 const oSheet = {
+  ...oGameState, writer_gen: oInt,
   id: uuid, game_id: uuid.nullable(), partie_no: oInt, home_label: oStr, away_label: oStr, target_points: oInt, tense_at: oInt, status: oStr,
   winner: oStr.nullable(), score: z.object({ home: oInt, away: oInt }).strip(), tense: z.object({ home: z.boolean(), away: z.boolean() }).strip(),
   needed: z.object({ home: oInt, away: oInt }).strip(), finished: z.boolean(),
-  entries: z.array(z.object({ seq: oInt, side: oStr, points: oInt, kind: oStr, note: oStr.nullable(), rule: oStr.nullable() }).partial().strip()).max(500),
+  entries: z.array(z.object({ seq: oInt, client_entry_id: uuid.nullable(), undoes_seq: oInt.nullable(), side: oStr, points: oInt, kind: oStr, note: oStr.nullable(), rule: oStr.nullable() }).partial().strip()).max(500),
   game_result: oResult.nullable(), game_status: oStr,
   violation: z.object({ rule: oStr, booked_side: oStr, booked_kind: oStr, booked_points: oInt, hand: oStr.nullable() }).partial().strip().nullable(),
 } as const;
 const oSheetObject = z.object(oSheet).partial().strip();
 const oPodium = z.object({ rank: oInt, name: oStr.nullable(), points: oInt, wins: oInt, prize: oInt.nullable() }).partial().strip();
 const oSeries = {
+  ranking_order: oStr, history_ids: z.array(uuid).max(500),
   id: uuid, title: oStr, sport: oStr, description: oText.nullable(),
   // View settings (turnier-ansicht v1, 1.1) and the editions due for anonymisation (7.3).
   visibility: oStr, names_retention: z.object({ winners: oInt.nullable(), others: oInt.nullable() }).partial().strip(),
@@ -347,7 +382,7 @@ const oSeries = {
     }).partial().strip()).max(10),
   }).partial().strip()).max(500),
 } as const;
-const oRow = z.object({
+const oRow = z.object({ label: oStr,
   entry_id: uuid, name: oStr, start_no: oInt, status: oStr, points: oInt, wins: oInt, points_against: oInt, matches: oInt, matches_won: oInt,
   byes: oInt, diff: oInt, rank: oInt, rank_shared: z.boolean(), note: oStr,
   // Tennis (tennis-core v1): shared places run from rank to rank_to; before the end how far an entry came.
@@ -370,11 +405,12 @@ const oMatchResult = z.object({
   goals: oScore.nullable(), extra_time: oScore.nullable(), penalties: oScore.nullable(),
 }).partial().strip();
 // A schleiferl side lists its persons; its name is "Anna / Ben" (tennis-core v5).
-const oMatchRef = z.object({
+const oMatchRef = z.object({ label: oStr,
   entry_id: uuid.nullable(), name: oStr.nullable(), start_no: oInt.nullable(), placeholder: oStr,
-  players: z.array(z.object({ entry_id: uuid, name: oStr.nullable(), start_no: oInt.nullable() }).partial().strip()).max(2),
+  players: z.array(oTeamRef).max(2),
 }).partial().strip();
 const oMatchFields = {
+  ...oGameState,
   id: uuid, competition_id: uuid, bracket: oStr, phase: oStr, group: oStr.nullable(), round: oInt, slot: oInt, match_no: oInt.nullable(), label: oStr.nullable(), is_bye: z.boolean(),
   home: oMatchRef.nullable(), away: oMatchRef.nullable(), result: oMatchResult.nullable(),
   totals: z.object({ home: z.object({ sets: oInt, games: oInt, goals: oInt }).partial().strip(), away: z.object({ sets: oInt, games: oInt, goals: oInt }).partial().strip() }).partial().strip().nullable(),
@@ -424,27 +460,42 @@ const oTickerItem = z.object({
   // turnier-mitmachen v1 §3: counts only; mine only in the answer to the person itself.
   reactions: oReactions, mine: oStr.nullable(),
 }).partial().strip();
+const oLabel = z.object({ label: oStr, ref: oStr }).partial().strip();
+const oRank = oLabel.extend({ rank: oInt, rank_shared: z.boolean(), titles: oInt, wins: oInt, points: oInt, starts: oInt }).partial();
+const oExplain = z.object({ counted_editions: oInt, excluded_starts: oInt }).partial().strip();
+const oChart = z.array(z.object({ edition: oStr.nullable(), value: z.number() }).strip()).max(500);
 const oView = {
+  scope: oStr, order: oStr, order_source: oStr, explain: oExplain, last: oInt, object: z.boolean(), track_id: uuid.nullable(),
+  a: oStr, b: oStr, played: oInt, a_won: oInt, b_won: oInt, drawn: oInt,
+  honor_roll: z.array(z.object({
+    tournament_id: uuid, edition: oStr.nullable(), title: oStr, winners: z.array(oLabel).max(500), starts: oInt,
+  }).partial().strip()).max(500),
+  eternal: z.object({ items: z.array(oRank).max(5), explain: oExplain }).partial().strip(),
+  charts: z.object({ winner_wins: oChart, avg_points: oChart }).partial().strip(),
+  lead: z.object({ kind: oStr, count: oInt, previous_edition: oStr.nullable() }).partial().strip(),
   // tournament (section 4)
   id: uuid, club_id: uuid, series_id: uuid.nullable(), edition: oStr.nullable(), title: oStr, sport: oStr, format: oStr, status: oStr, phase: oStr,
   starts_at: oStr.nullable(), venue: oStr.nullable(), appearance: oStr, video: z.object({ provider: oStr, id: oStr }).partial().strip().nullable(),
   registration: z.object({ open: z.boolean(), closes_at: oStr.nullable(), max_entries: oInt.nullable(), places_free: oInt.nullable(), entry_fee: oInt.nullable() }).partial().strip(),
   core: oViewCore.nullable(),
   // ticker (section 5)
-  items: z.array(oTickerItem).max(100), last_seq: oInt, has_more: z.boolean(),
+  items: z.array(oTickerItem.extend({
+    ...oRank.shape, id: uuid.optional(), series_id: uuid.nullish(), title: oStr.optional(), edition: oStr.nullish(), sport: oStr.optional(),
+    status: oStr.optional(), phase: oStr.optional(), starts_at: oStr.nullish(),
+  })).max(100), last_seq: oInt, has_more: z.boolean(),
   // series (section 3)
   description: oText.nullable(), cover_file_id: uuid.nullable(), slug: oStr.nullable(),
-  editions: z.array(z.object({
+  editions: z.array(z.union([oStr.nullable(), z.object({
     tournament_id: uuid, edition: oStr.nullable(), title: oStr, starts_at: oStr.nullable(), status: oStr, venue: oStr.nullable(), entries: oInt,
     podium: z.array(z.object({ rank: oInt, label: oStr.nullable() }).partial().strip()).max(10),
     // player card (turnier-mitmachen v1 §1)
     series_id: uuid.nullable(), rank: oInt.nullable(), rank_shared: z.boolean(), final: z.boolean(), wins: oInt.nullable(),
     matches_won: oInt.nullable(), points: oInt.nullable(),
-  }).partial().strip()).max(500),
+  }).partial().strip()])).max(500),
   current: z.object({ tournament_id: uuid, edition: oStr.nullable(), status: oStr }).partial().strip().nullable(),
   // series: the title holders; player card: the number of own titles
   titles: z.union([oInt, z.array(z.object({ label: oStr, count: oInt, editions: z.array(oStr.nullable()).max(200) }).partial().strip()).max(10)]),
-  records: z.array(z.object({ key: oStr, value: oInt, label: oStr.nullable(), edition: oStr.nullable() }).partial().strip()).max(10),
+  records: z.array(z.object({ key: oStr, value: z.number(), label: oStr.nullable(), edition: oStr.nullable(), holders: z.array(oLabel).max(3) }).partial().strip()).max(100),
   counts: z.object({ editions: oInt, entries: oInt }).partial().strip(),
   // resolve (section 2)
   kind: oStr,
@@ -452,15 +503,30 @@ const oView = {
   entries: oInt,
   badges: z.array(z.object({ key: oStr, value: oInt, series_id: uuid, edition: oStr.nullable() }).partial().strip()).max(100),
   head_to_head: z.array(z.object({ opponent_label: oStr, played: oInt, won: oInt }).partial().strip()).max(10),
-  reactions_version: oInt, seq: oInt, reactions: oReactions, mine: oStr.nullable(),
+  reactions_version: oInt, seq: oInt, reactions: oReactions, mine: z.union([oStr, oRank]).nullable(),
   tips: z.object({ count: oInt, mine: oInt.nullable(), winner_start_nos: z.array(oInt).max(50), correct: oInt }).partial().strip(),
 } as const;
+const oPresetScalar = z.union([oStr, z.number(), z.boolean()]);
+const oPresetField = z.object({
+  key: oStr, type: oStr, min: z.number(), max: z.number(), advanced: z.boolean(), options: z.array(oPresetScalar).max(100),
+  default: z.union([oPresetScalar, z.array(z.union([oPresetScalar, z.array(oInt).max(2)])).max(100)]).nullable(),
+}).partial().strip();
 const turnierOutputs = {
-  "cai.turnier.01.presets": { presets: z.array(z.object({ key: oStr, label: oStr, sport: oStr, format: oStr, description: oText, settings: oSettings, frame_settings: oFrameSettings }).partial().strip()).max(20), sports: z.array(oStr).max(10), formats: z.array(oStr).max(10) },
-  "cai.turnier.02.series": { ...oSeries, series: z.array(z.object(oSeries).partial().strip()).max(500) },
-  "cai.turnier.03.tournament": { ...oTournament, tournaments: z.array(oTournamentObject).max(500), entries: z.array(oEntry).max(500), rounds: z.array(oRound).max(20), deleted: z.boolean() },
-  "cai.turnier.04.entries": { id: uuid, start_no: oInt, name: oStr, kind: oStr, status: oStr, members: oEntry.shape.members, entries: z.array(oEntry).max(500) },
-  "cai.turnier.05.control": oTournament,
+  "cai.turnier.11.tracks": { ...oTrack.shape, tracks: z.array(oTrack).max(500), deleted: z.boolean() },
+  "cai.turnier.12.places": {
+    ...oPlace.shape, places: z.array(oPlace).max(60), venue_mode: oStr, deleted: z.boolean(), free_until: oStr.nullable(),
+    moved: z.array(z.object({ game_id: uuid, match_id: uuid, from_place_id: uuid.nullable(), to_place_id: uuid }).partial().strip()).max(3000),
+  },
+  "cai.turnier.01.presets": { sports_meta: z.array(z.object({ key: oStr, place_word: oStr, unit: oStr, self_registration: z.array(oStr).max(10), result_form: oStr }).partial().strip()).max(10),
+    presets: z.array(z.object({ key: oStr, label: oStr, title: oStr, schema: z.array(oPresetField).max(200), sport: oStr, format: oStr, description: oText.nullable(), settings: oSettings, frame_settings: oFrameSettings }).partial().strip()).max(20), sports: z.array(oStr).max(10), formats: z.array(oStr).max(10) },
+  "cai.turnier.02.series": { ...oSeries, ...oHistory.shape, history: z.array(oHistory).max(500), deleted: z.boolean(), series: z.array(z.object(oSeries).partial().strip()).max(500) },
+  "cai.turnier.03.tournament": { ...oTournament, tournaments: z.array(oTournamentObject).max(500), entries: z.array(oManagedEntry).max(500), rounds: z.array(oRound).max(20), deleted: z.boolean() },
+  "cai.turnier.04.entries": { id: uuid, start_no: oInt, name: oStr, kind: oStr, status: oStr, members: oManagedEntry.shape.members, entries: z.array(oManagedEntry).max(500) },
+  "cai.turnier.05.control": {
+    ...oTournament, ready: z.boolean(), seed: oInt, draw_fingerprint: oStr,
+    checks: z.array(z.object({ key: oStr, ok: z.boolean(), have: oInt, need: oInt, count: oInt, free: oInt, blocking: z.boolean() }).partial().strip()).max(100),
+    pairings: z.array(z.object({ table_no: oInt, place_id: uuid.nullable(), home: oTeamRef, away: oTeamRef.nullable() }).partial().strip()).max(500),
+  },
   "cai.turnier.06.pairings": { round: oRound, games: z.array(oGame).max(300) },
   "cai.turnier.07.games": { tournament_id: uuid, current_round: oInt, pairings_missing: z.boolean(), games: z.array(oGame).max(3000) },
   "cai.turnier.08.result": oGame.shape,
@@ -480,7 +546,7 @@ const turnierOutputs = {
     // Shown once to the captain to pass on to the partner; the service stores only its hash.
     invite_token: z.string().min(20).max(200).nullable(), left: oStr, teams: z.array(oEntry).max(250), left_over: z.array(oSolo).max(1000),
     // The naming mode for the privacy notice before signing up; mine: the own objection (turnier-ansicht v1, 1.3, 7.2).
-    visibility: oStr, public_names: oStr, mine: z.boolean(),
+    visibility: oStr, public_names: oStr, mine: z.boolean(), hide_name: z.boolean(),
   },
   "cai.turnier.12.play": {
     ...oGame.shape, ...oMatchFields, home: z.union([oMatchRef, oTeamRef]).nullable(), away: z.union([oMatchRef, oTeamRef]).nullable(),
@@ -500,31 +566,93 @@ const turnierOutputs = {
   "cai.turnier.16.view": oView,
 } as const;
 
+const registrationSettings = { open: z.boolean().optional(), entry_mode: z.enum(["closed", "open", "invitation"]).optional(), max_entries: z.number().int().min(2).max(500).nullable().optional(), closes_at: dateTime.nullable().optional(), partner_mode: z.enum(["draw", "organizer"]).optional() };
+const notice = z.literal([1, 2]).optional();
+const rankingOrder = z.enum(["titles", "wins", "points"]);
+const startRef = z.string().regex(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}:[1-9][0-9]{0,3}$/iu);
+const viewPage = { after: z.int().nonnegative().optional(), limit: z.int().min(1).max(100).optional() };
+const seriesScope = { series_id: uuid, track_id: uuid.optional() };
+const competitionKey = z.string().regex(/^[a-z0-9_]{1,32}$/u).optional();
+const version = z.int().positive();
+const trackTitle = z.string().trim().min(1).max(195);
+const rhythm = { title: trackTitle, every_years: z.int().min(1).max(10).nullish(), month: z.int().min(1).max(12).nullish() };
+const trackFields = { ...rhythm, position: z.int().min(0).max(999).optional() };
+const completeRhythm = (i: { every_years?: number | null; month?: number | null }) => (i.every_years == null) === (i.month == null);
+const historyFields = {
+  title: trackTitle, year: z.int().min(1900).refine((year) => year < Number(new Intl.DateTimeFormat("en", { timeZone: "Europe/Berlin", year: "numeric" }).format(new Date()))),
+  track_id: uuid.nullish(), champion_label: z.string().max(200).nullish(), story: z.string().max(500).nullish(), informed: z.boolean().optional(),
+};
+const informedHistory = (i: { champion_label?: string | null; story?: string | null; informed?: boolean }) =>
+  !(i.champion_label || i.story) || i.informed === true;
+const placeName = z.string().trim().min(1).max(40);
+const placeFields = { name: placeName, kind: z.enum(["table", "court", "field"]).optional() };
+const placeKey = { place_id: uuid };
+const resultGuard = { client_op_id: uuid.optional(), expect_version: z.int().nonnegative().optional() };
+const writerGuard = { ...resultGuard, writer_gen: z.int().nonnegative().optional() };
+const gameTarget = { game_id: uuid, ...writerGuard };
+const tableTarget = {
+  ...turnierTournament, table_no: z.int().min(1).max(500), round: z.int().min(1).max(20).optional(), game_id: uuid.optional(), ...writerGuard,
+};
+const validTable = (i: { game_id?: string; client_op_id?: string; expect_version?: number; writer_gen?: number }) =>
+  !!i.game_id || (i.client_op_id === undefined && i.expect_version === undefined && i.writer_gen === undefined);
+const claimFields = { name: z.string().trim().min(1).max(120).optional(), takeover: z.boolean().optional() };
+const counterResult = { home: turnierSide.optional(), away: turnierSide.optional() };
+const bothSides = (i: { home?: unknown; away?: unknown }) => !!i.home === !!i.away;
+const validUndo = (i: { kind: string; undoes_seq?: number }) => i.undoes_seq === undefined || i.kind === "correction";
+
 const turnierSchemas = {
   "cai.turnier.01.presets": tcontract(turnierOutputs["cai.turnier.01.presets"], single({})),
   "cai.turnier.02.series": tcontract(turnierOutputs["cai.turnier.02.series"], union([
     grouped("list", {}), grouped("show", { series_id: uuid }),
-    grouped("create", { title: z.string().trim().min(1).max(200), sport: z.literal("watten").default("watten"), description: z.string().max(2000).optional() }),
+    grouped("create", { title: z.string().trim().min(1).max(200), sport: z.enum(["watten", "football", "tennis"]).default("watten"), description: z.string().max(2000).optional(),
+      slug: viewSlug.nullish(), appearance: z.enum(["club", "sport"]).optional(), visibility: viewVisibility.optional() }),
     grouped("update", { series_id: uuid, version: z.number().int().min(1), changes: z.object({
       title: z.string().trim().min(1).max(200).optional(), description: z.string().max(2000).nullable().optional(),
       visibility: viewVisibility.optional(), appearance: z.enum(["club", "sport"]).optional(), cover_file_id: uuid.nullable().optional(),
       names_retention: z.object({ winners: retentionYears.optional(), others: retentionYears.optional() }).strict().optional(),
-      slug: viewSlug.nullable().optional(),
+      slug: viewSlug.nullish(), ranking_order: rankingOrder.optional(),
     }).strict() }),
+    grouped("history_list", { series_id: uuid }),
+    grouped("history_add", { series_id: uuid, ...historyFields }).refine(informedHistory),
+    grouped("history_update", { history_id: uuid, version, changes: z.strictObject(historyFields).partial().refine(informedHistory) }),
+    grouped("history_delete", { history_id: uuid }),
+  ])),
+  "cai.turnier.11.tracks": tcontract(turnierOutputs["cai.turnier.11.tracks"], union([
+    grouped("list", { series_id: uuid }), grouped("list_club", { suggest_until: z.iso.date().optional() }),
+    grouped("create", { series_id: uuid, ...trackFields }).refine(completeRhythm),
+    grouped("update", { track_id: uuid, version, changes: z.strictObject(trackFields).partial() }),
+    grouped("delete", { track_id: uuid }),
+  ])),
+  "cai.turnier.12.places": tcontract(turnierOutputs["cai.turnier.12.places"], union([
+    grouped("list", turnierTournament),
+    grouped("create", { ...turnierTournament, places: z.array(z.strictObject({ ...placeFields, parent_id: uuid.nullish() })).min(1).max(60) }),
+    grouped("from_layout", { ...turnierTournament, layout_id: uuid, layout_version: version,
+      item_ids: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,16}$/u)).min(1).max(60).refine((items) => new Set(items).size === items.length).optional() }),
+    grouped("unlink_layout", turnierTournament),
+    grouped("update", { ...placeKey, version, changes: z.strictObject({ ...placeFields, parent_id: uuid.nullish() }).partial() }),
+    grouped("reorder", { ...turnierTournament, place_ids: z.array(uuid).min(1).max(60).refine((ids) => distinct(ids, (id) => id.toLowerCase())) }),
+    grouped("block", { ...placeKey, reason: z.string().max(200).optional() }), grouped("unblock", placeKey), grouped("delete", placeKey),
+    grouped("move", { ...turnierTournament, to_place_id: uuid, game_id: uuid.optional(), match_id: uuid.optional(), from_place_id: uuid.optional() })
+      .refine((i) => [i.game_id, i.match_id, i.from_place_id].filter(Boolean).length === 1),
   ])),
   "cai.turnier.03.tournament": tcontract(turnierOutputs["cai.turnier.03.tournament"], union([
     grouped("list", { status: turnierStatus.optional(), series_id: uuid.optional() }),
     grouped("show", turnierTournament),
     grouped("create", {
-      // Every tournament comes from a preset of its sport (contract turnier-rahmen v2).
+      track_id: uuid.optional(), track: z.strictObject(rhythm).refine(completeRhythm).optional(), copy_from: uuid.optional(), request_key: uuid.optional(),
+      places: z.array(z.strictObject({ ...placeFields, parent_name: placeName.nullish() })).max(60).optional(),
+      registration: z.strictObject(registrationSettings).optional(),
       title: z.string().trim().min(1).max(200),
-      preset: z.enum(["preiswatten", "preiswatten_11", "watten_abend_6", "tennis_ko", "tennis_ko_classic", "tennis_kurz", "tennis_ko_trost", "tennis_gruppen", "tennis_liga", "tennis_schleiferl", "fussball_turnier", "fussball_liga", "fussball_ko"]),
+      preset: z.enum(["preiswatten", "preiswatten_11", "watten_abend_6", "tennis_ko", "tennis_ko_classic", "tennis_kurz", "tennis_ko_trost", "tennis_gruppen", "tennis_liga", "tennis_schleiferl", "fussball_turnier", "fussball_liga", "fussball_ko"]).optional(),
       // Sport and format come from the preset; the service replaces what is sent here.
       sport: z.enum(["watten", "tennis", "football"]).optional(), format: z.enum(["rounds", "knockout", "groups", "groups_knockout", "schleiferl"]).optional(), settings: turnierAnySettings.default({}),
       frame_settings: turnierFrameSettings.optional(),
       series_id: uuid.optional(), starts_at: dateTime.optional(), venue: z.string().trim().max(200).optional(), notes: z.string().max(4000).optional(), is_public: z.boolean().default(false),
-    }),
+    }).refine((i) => !!(i.preset || i.copy_from) && !(i.track && i.track_id) && (!(i.track || i.track_id) || !!i.series_id)),
     grouped("update", { ...turnierTournament, changes: z.object({
+      track_id: uuid.nullish(), age_class: z.enum(["adults", "youth"]).nullish(), confirm_adults: z.boolean().optional(),
+      engagement: z.strictObject({ reactions: z.boolean(), tips: z.boolean(), cheers: z.boolean() }).partial().optional(),
+      live_scores: z.enum(["off", "management", "reporters"]).optional(),
       title: z.string().trim().min(1).max(200).optional(), settings: turnierAnySettings.optional(), frame_settings: turnierFrameSettings.optional(), starts_at: dateTime.optional(),
       venue: z.string().trim().max(200).optional(), notes: z.string().max(4000).optional(), is_public: z.boolean().optional(),
       // View fields (turnier-ansicht v1, 1.2); names need the confirmation that everybody entered was informed.
@@ -532,21 +660,23 @@ const turnierSchemas = {
       slug: viewSlug.nullable().optional(),
       video: z.object({ provider: z.enum(["youtube", "vimeo"]), id: z.string().regex(/^[A-Za-z0-9_-]{6,20}$/) }).strict().nullable().optional(),
     }).strict() }),
-    grouped("delete", turnierTournament),
+    grouped("delete", { ...turnierTournament, confirm: z.boolean().optional() }),
     grouped("anonymize", { ...turnierTournament, confirm_title: z.string().trim().min(1).max(200) }),
   ])),
   "cai.turnier.04.entries": tcontract(turnierOutputs["cai.turnier.04.entries"], union([
-    grouped("add", { ...turnierTournament, entries: z.array(turnierEntry).min(1).max(200), informed: z.boolean().default(false) }),
+    grouped("add", { ...turnierTournament, entries: z.array(turnierEntry).min(1).max(200), informed: z.boolean().default(false), notice }),
     grouped("update", { ...turnierTournament, entry_id: uuid, changes: z.object({
       name: z.string().trim().min(1).max(200).optional(), start_no: z.number().int().min(1).max(9999).optional(), members: z.array(turnierMember).max(12).optional(),
-      hidden_by_manager: z.boolean().optional(), informed: z.boolean().optional(),
+      hidden_by_manager: z.boolean().optional(), informed: z.boolean().optional(), notice,
     }).strict() }),
     grouped("withdraw", { ...turnierTournament, entry_id: uuid }),
     grouped("reinstate", { ...turnierTournament, entry_id: uuid }),
   ])),
   "cai.turnier.05.control": tcontract(turnierOutputs["cai.turnier.05.control"], union([
     grouped("open", turnierTournament), grouped("draft", turnierTournament),
-    grouped("start", { ...turnierTournament, seed: z.number().int().min(0).max(2_147_483_647).optional() }),
+    grouped("readiness", turnierTournament),
+    grouped("draw_preview", { ...turnierTournament, seed: z.int().min(0).max(2_147_483_647).optional() }),
+    grouped("start", { ...turnierTournament, expect_fingerprint: z.string().regex(/^sha256:[a-f0-9]{64}$/u).optional(), seed: z.number().int().min(0).max(2_147_483_647).optional() }),
     grouped("next_round", { ...turnierTournament, seed: z.number().int().min(0).max(2_147_483_647).optional() }),
     grouped("finish", { ...turnierTournament, early: z.boolean().default(false) }),
     grouped("cancel", turnierTournament), grouped("reset", turnierTournament),
@@ -561,29 +691,27 @@ const turnierSchemas = {
   })),
   "cai.turnier.07.games": tcontract(turnierOutputs["cai.turnier.07.games"], single({ ...turnierTournament, round: z.number().int().min(1).max(20).optional() })),
   "cai.turnier.08.result": tcontract(turnierOutputs["cai.turnier.08.result"], union([
-    grouped("set", { game_id: uuid, home: turnierSide, away: turnierSide, confirm: z.boolean().default(false) }),
-    grouped("confirm", { game_id: uuid }),
-    grouped("table_set", { ...turnierTournament, table_no: z.number().int().min(1).max(500), round: z.number().int().min(1).max(20).optional(), home: turnierSide, away: turnierSide, confirm: z.boolean().default(false) }),
-    grouped("table_confirm", { ...turnierTournament, table_no: z.number().int().min(1).max(500), round: z.number().int().min(1).max(20).optional() }),
-    grouped("claim", { game_id: uuid, name: z.string().trim().min(1).max(120).optional(), takeover: z.boolean().default(false) }),
-    grouped("release", { game_id: uuid }),
-    grouped("table_claim", { ...turnierTournament, table_no: z.number().int().min(1).max(500), round: z.number().int().min(1).max(20).optional(), name: z.string().trim().min(1).max(120).optional(), takeover: z.boolean().default(false) }),
-    grouped("table_release", { ...turnierTournament, table_no: z.number().int().min(1).max(500), round: z.number().int().min(1).max(20).optional() }),
+    grouped("set", { ...gameTarget, home: turnierSide, away: turnierSide, confirm: z.boolean().default(false) }),
+    grouped("confirm", gameTarget), grouped("claim", { ...gameTarget, ...claimFields, takeover: z.boolean().default(false) }), grouped("release", gameTarget),
+    grouped("table_set", { ...tableTarget, home: turnierSide, away: turnierSide, confirm: z.boolean().default(false) }).refine(validTable),
+    grouped("table_confirm", tableTarget).refine(validTable),
+    grouped("table_claim", { ...tableTarget, ...claimFields, takeover: z.boolean().default(false) }).refine(validTable),
+    grouped("table_release", tableTarget).refine(validTable),
   ])),
   "cai.turnier.09.evaluate": tcontract(turnierOutputs["cai.turnier.09.evaluate"], union([grouped("standings", turnierTournament), grouped("summary", turnierTournament)])),
   "cai.turnier.11.registration": tcontract(turnierOutputs["cai.turnier.11.registration"], union([
     grouped("status", turnierTournament),
-    grouped("configure", { ...turnierTournament, open: z.boolean().optional(), entry_mode: z.enum(["closed", "open", "invitation"]).optional(), max_entries: z.number().int().min(2).max(500).nullable().optional(), closes_at: dateTime.nullable().optional(), partner_mode: z.enum(["draw", "organizer"]).optional() }),
+    grouped("configure", { ...turnierTournament, ...registrationSettings }),
     grouped("list", turnierTournament),
     // Without pairs the open solos are drawn (seed); with pairs the organiser sets them by solo id.
     grouped("pair", { ...turnierTournament, seed: z.number().int().min(0).max(2_147_483_647).optional(), pairs: z.array(z.tuple([uuid, uuid])).min(1).max(100).optional() }),
     grouped("remove_solo", { ...turnierTournament, solo_id: uuid }),
     grouped("register", {
-      ...turnierTournament, as: z.enum(["team", "solo", "single"]), display_name: z.string().trim().min(1).max(120), team_name: z.string().trim().min(1).max(200).optional(),
+      ...turnierTournament, hide_name: z.boolean().optional(), notice, as: z.enum(["team", "solo", "single"]), display_name: z.string().trim().min(1).max(120), team_name: z.string().trim().min(1).max(200).optional(),
       competition_id: uuid.optional(), invitation_token: z.string().trim().min(20).max(200).optional(), gender: turnierGender.optional(),
     }),
     grouped("mine", turnierTournament), grouped("invite", turnierTournament),
-    grouped("accept", { token: z.string().trim().min(20).max(200), display_name: z.string().trim().min(1).max(120) }),
+    grouped("accept", { tournament_id: uuid.optional(), hide_name: z.boolean().optional(), notice, token: z.string().trim().min(20).max(200), display_name: z.string().trim().min(1).max(120) }),
     grouped("withdraw", turnierTournament),
     grouped("invitations_create", {
       ...turnierTournament, count: z.number().int().min(1).max(200).optional(), label: z.string().trim().max(120).optional(),
@@ -613,6 +741,12 @@ const turnierSchemas = {
     grouped("bracket", { ...turnierTournament, competition_id: uuid.optional(), bracket: z.enum(["main", "third_place", "play_off", "consolation"]).optional() }),
   ])),
   "cai.turnier.16.view": tcontract(turnierOutputs["cai.turnier.16.view"], union([
+    grouped("rankings", { ...seriesScope, ...viewPage, scope: z.enum(["series", "track"]), order: rankingOrder.optional(), competition: competitionKey })
+      .refine((i) => (i.scope === "track") === !!i.track_id),
+    grouped("chronicle", { ...seriesScope, competition: competitionKey }),
+    grouped("head_to_head", { ...seriesScope, a: startRef, b: startRef }),
+    grouped("club_tournaments", { ...viewPage, status: turnierStatus.optional() }),
+    grouped("rankings_objection", { object: z.boolean() }),
     grouped("tournament", turnierTournament),
     grouped("ticker", { ...turnierTournament, after: z.number().int().min(0).optional(), limit: z.number().int().min(1).max(100).optional() }),
     grouped("series", { series_id: uuid }),
@@ -627,27 +761,29 @@ const turnierSchemas = {
       phase: matchPhase.optional(), group: groupName.optional(), round: matchRound.optional(),
     }),
     grouped("groups", { ...turnierTournament, competition_id: uuid.optional() }),
-    grouped("set", { match_id: uuid, ...tennisResultInput, confirm: z.boolean().default(false) }),
-    grouped("confirm", { match_id: uuid }),
-    grouped("patch", { match_id: uuid, changes: z.object({ court: z.string().trim().max(60).nullable().optional(), starts_at: dateTime.nullable().optional() }).strict() }),
+    grouped("set", { match_id: uuid, ...resultGuard, ...tennisResultInput, confirm: z.boolean().default(false) }),
+    grouped("confirm", { match_id: uuid, ...resultGuard }),
+    grouped("patch", { match_id: uuid, changes: z.object({ place_id: uuid.nullish(), court: z.string().trim().max(60).nullable().optional(), starts_at: dateTime.nullable().optional() }).strict() }),
   ])),
   "cai.turnier.12.play": tcontract(turnierOutputs["cai.turnier.12.play"], union([
     grouped("games", { ...turnierTournament, round: z.number().int().min(1).max(20).optional() }),
     grouped("standings", turnierTournament),
-    grouped("claim", { game_id: uuid, name: z.string().trim().min(1).max(120).optional() }),
-    grouped("release", { game_id: uuid }),
-    grouped("set", { game_id: uuid, home: turnierSide, away: turnierSide }),
-    grouped("confirm", { game_id: uuid }),
-    grouped("dispute", { game_id: uuid, home: turnierSide.optional(), away: turnierSide.optional() }),
+    grouped("claim", { ...gameTarget, ...claimFields }), grouped("release", gameTarget),
+    grouped("set", { ...gameTarget, home: turnierSide, away: turnierSide }), grouped("confirm", gameTarget),
+    grouped("dispute", { ...gameTarget, ...counterResult }).refine(bothSides),
+    grouped("table_set", { ...tableTarget, home: turnierSide, away: turnierSide }).refine(validTable),
+    grouped("table_confirm", tableTarget).refine(validTable),
+    grouped("table_dispute", { ...tableTarget, ...counterResult }).refine(validTable).refine(bothSides),
+    grouped("table_claim", { ...tableTarget, ...claimFields }).refine(validTable), grouped("table_release", tableTarget).refine(validTable),
     grouped("sheet_create", { game_id: uuid, partie_no: z.number().int().min(1).max(9).optional() }),
-    grouped("sheet_entry", { ...sheetEntryInput }),
+    grouped("sheet_entry", sheetEntryInput).refine(validUndo),
     grouped("sheet_list", { game_id: uuid }),
     grouped("matches", { ...turnierTournament, competition_id: uuid.optional(), round: matchRound.optional(), phase: matchPhase.optional(), group: groupName.optional() }),
     grouped("groups", { ...turnierTournament, competition_id: uuid.optional() }),
     grouped("bracket", { ...turnierTournament, competition_id: uuid.optional() }),
-    grouped("match_set", { match_id: uuid, ...tennisResultInput }),
-    grouped("match_confirm", { match_id: uuid }),
-    grouped("match_dispute", { match_id: uuid, ...tennisResultInput }),
+    grouped("match_set", { match_id: uuid, ...resultGuard, ...tennisResultInput }),
+    grouped("match_confirm", { match_id: uuid, ...resultGuard }),
+    grouped("match_dispute", { match_id: uuid, ...resultGuard, ...tennisResultInput }),
   ])),
   "cai.turnier.10.scoresheet": tcontract(turnierOutputs["cai.turnier.10.scoresheet"], union([
     grouped("create", {
@@ -655,7 +791,7 @@ const turnierSchemas = {
       away_label: z.string().trim().max(200).optional(), target_points: z.number().int().min(5).max(30).optional(), tense_at: z.number().int().min(1).max(29).optional(),
     }),
     grouped("show", { scoresheet_id: uuid }),
-    grouped("entry", { ...sheetEntryInput }),
+    grouped("entry", sheetEntryInput).refine(validUndo),
     grouped("list", { game_id: uuid }),
   ])),
 } as const;

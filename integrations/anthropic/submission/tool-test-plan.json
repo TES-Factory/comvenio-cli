@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "tool_sync_version": "7a7fa370f38b43e2e7f329f63492e313f6ac2457bd4af6d67bc5fc5842a8b547",
+  "tool_sync_version": "f9b82e84fd735c9adc97bf44763a013c81b729641a542630e507d31f37a181ad",
   "coverage": "every_published_tool",
   "cases": [
     {
@@ -202,6 +202,21 @@
       "tool_name": "cv_booking_12_stats_object_guests",
       "happy_path_prompt": "Führe „Comvenio: Buchungen – stats object guests“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
       "permission_denied_prompt": "Prüfe „Comvenio: Buchungen – stats object guests“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
+      "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
+      "required_clients": [
+        "mcp_inspector",
+        "claude_custom_connector"
+      ],
+      "required_surfaces": [
+        "web",
+        "desktop",
+        "mobile"
+      ]
+    },
+    {
+      "tool_name": "cv_booking_13_availability_check_search",
+      "happy_path_prompt": "Führe „Comvenio: Buchungen – availability check search“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
+      "permission_denied_prompt": "Prüfe „Comvenio: Buchungen – availability check search“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
       "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
       "required_clients": [
         "mcp_inspector",
@@ -4189,6 +4204,36 @@
       ]
     },
     {
+      "tool_name": "cv_object_10_layout_list_show_create_update_delete",
+      "happy_path_prompt": "Führe „Comvenio: Objekte – layout list show create update delete“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
+      "permission_denied_prompt": "Prüfe „Comvenio: Objekte – layout list show create update delete“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
+      "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
+      "required_clients": [
+        "mcp_inspector",
+        "claude_custom_connector"
+      ],
+      "required_surfaces": [
+        "web",
+        "desktop",
+        "mobile"
+      ]
+    },
+    {
+      "tool_name": "cv_object_11_block_list_create_lift",
+      "happy_path_prompt": "Führe „Comvenio: Objekte – block list create lift“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
+      "permission_denied_prompt": "Prüfe „Comvenio: Objekte – block list create lift“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
+      "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
+      "required_clients": [
+        "mcp_inspector",
+        "claude_custom_connector"
+      ],
+      "required_surfaces": [
+        "web",
+        "desktop",
+        "mobile"
+      ]
+    },
+    {
       "tool_name": "cv_permissions_explain_read",
       "happy_path_prompt": "Führe „Comvenio: Eigene Rechte erklären“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
       "permission_denied_prompt": "Prüfe „Comvenio: Eigene Rechte erklären“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
@@ -6860,8 +6905,8 @@
     },
     {
       "tool_name": "cv_turnier_02_series",
-      "happy_path_prompt": "Führe „Comvenio: Turniere – turnier series list show create update“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
-      "permission_denied_prompt": "Prüfe „Comvenio: Turniere – turnier series list show create update“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
+      "happy_path_prompt": "Führe „Comvenio: Turniere – turnier series list show create update history list history add history update history delete“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
+      "permission_denied_prompt": "Prüfe „Comvenio: Turniere – turnier series list show create update history list history add history update history delete“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
       "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
       "required_clients": [
         "mcp_inspector",
@@ -6905,8 +6950,8 @@
     },
     {
       "tool_name": "cv_turnier_05_control",
-      "happy_path_prompt": "Führe „Comvenio: Turniere – turnier control open draft start next round finish cancel reset“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
-      "permission_denied_prompt": "Prüfe „Comvenio: Turniere – turnier control open draft start next round finish cancel reset“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
+      "happy_path_prompt": "Führe „Comvenio: Turniere – turnier control readiness draw preview open draft start next round finish cancel reset“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
+      "permission_denied_prompt": "Prüfe „Comvenio: Turniere – turnier control readiness draw preview open draft start next round finish cancel reset“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
       "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
       "required_clients": [
         "mcp_inspector",
@@ -7009,6 +7054,36 @@
       ]
     },
     {
+      "tool_name": "cv_turnier_11_tracks",
+      "happy_path_prompt": "Führe „Comvenio: Turniere – turnier tracks list list club create update delete“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
+      "permission_denied_prompt": "Prüfe „Comvenio: Turniere – turnier tracks list list club create update delete“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
+      "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
+      "required_clients": [
+        "mcp_inspector",
+        "claude_custom_connector"
+      ],
+      "required_surfaces": [
+        "web",
+        "desktop",
+        "mobile"
+      ]
+    },
+    {
+      "tool_name": "cv_turnier_12_places",
+      "happy_path_prompt": "Führe „Comvenio: Turniere – turnier places list create from layout unlink layout update reorder block unblock delete move“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
+      "permission_denied_prompt": "Prüfe „Comvenio: Turniere – turnier places list create from layout unlink layout update reorder block unblock delete move“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
+      "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
+      "required_clients": [
+        "mcp_inspector",
+        "claude_custom_connector"
+      ],
+      "required_surfaces": [
+        "web",
+        "desktop",
+        "mobile"
+      ]
+    },
+    {
       "tool_name": "cv_turnier_12_play",
       "happy_path_prompt": "Führe „Comvenio: Turniere – turnier play games standings claim release set confirm dispute sheet create sheet entry sheet list “ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
       "permission_denied_prompt": "Prüfe „Comvenio: Turniere – turnier play games standings claim release set confirm dispute sheet create sheet entry sheet list “ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
@@ -7070,8 +7145,8 @@
     },
     {
       "tool_name": "cv_turnier_16_view",
-      "happy_path_prompt": "Führe „Comvenio: Turniere – turnier view tournament ticker series resolve player card react tip“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
-      "permission_denied_prompt": "Prüfe „Comvenio: Turniere – turnier view tournament ticker series resolve player card react tip“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
+      "happy_path_prompt": "Führe „Comvenio: Turniere – turnier view tournament ticker series resolve player card react tip rankings chronicle head to head“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
+      "permission_denied_prompt": "Prüfe „Comvenio: Turniere – turnier view tournament ticker series resolve player card react tip rankings chronicle head to head“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
       "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
       "required_clients": [
         "mcp_inspector",

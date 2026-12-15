@@ -98,12 +98,12 @@ test("the invitation code reaches the captain, every other token-like key stays 
   }) } as unknown as Args[4];
   const tournamentId = "11111111-1111-4111-8111-111111111111";
   for (const operation of ["register", "invite"]) {
-    const out = await executeK9Operation("cai.turnier.11.registration", operation, { tournament_id: tournamentId, as: "team", display_name: "Anna" }, {} as Args[3], client) as Record<string, unknown>;
+    const out = await executeK9Operation("cai.turnier.11.registration", operation, { club_id: "22222222-2222-4222-8222-222222222222", tournament_id: tournamentId, as: "team", display_name: "Anna" }, {} as Args[3], client) as Record<string, unknown>;
     expect(out.invite_token).toBe("abcdefghijklmnopqrstuvwxyz012345");
     expect(out.access_token).toBeUndefined();
     expect(JSON.stringify(out)).not.toContain("u1");
   }
-  const mine = await executeK9Operation("cai.turnier.11.registration", "mine", { tournament_id: tournamentId }, {} as Args[3], client) as Record<string, unknown>;
+  const mine = await executeK9Operation("cai.turnier.11.registration", "mine", { club_id: "22222222-2222-4222-8222-222222222222", tournament_id: tournamentId }, {} as Args[3], client) as Record<string, unknown>;
   expect(mine.invite_token).toBeUndefined();
 });
 

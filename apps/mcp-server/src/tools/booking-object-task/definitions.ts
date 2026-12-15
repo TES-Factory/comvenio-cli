@@ -4,12 +4,13 @@ import type { ActionRisk, PermissionPolicy } from "@comvenio/tool-catalog";
 
 import { K10_ACTION_IDS, type K10ActionDefinition, type K10ActionId, type K10BackendRoute, type K10Domain, type K10ExecutionGate, type K10OperationDefinition, type K10Service } from "./types.ts";
 
-type PermissionProfile = "member" | "booking_self" | "booking_admin" | "booking_guest_stats" | "object_manage" | "task_member" | "task_create" | "task_edit" | "task_manage";
+type PermissionProfile = "member" | "booking_self" | "booking_admin" | "booking_guest_stats" | "object_manage" | "block_manage" | "task_member" | "task_create" | "task_edit" | "task_manage";
 const profiles: Record<PermissionProfile, { any_of: string[]; self: boolean }> = {
   member: { any_of: [], self: false },
   booking_self: { any_of: [], self: true },
   booking_admin: { any_of: ["booking_manage", "confirm_object_bookings"], self: false },
   booking_guest_stats: { any_of: ["booking_manage", "confirm_object_bookings", "object_manage", "manage_objects"], self: false },
+  block_manage: { any_of: ["confirm_object_bookings", "manage_objects"], self: false },
   object_manage: { any_of: ["object_manage", "manage_objects"], self: false },
   task_member: { any_of: [], self: false },
   task_create: { any_of: ["task_manage", "create_tasks", "manage_tasks"], self: false },
@@ -74,6 +75,22 @@ export const K10_ACTION_DEFINITIONS: Readonly<Record<K10ActionId, K10ActionDefin
     bookingWrite("add", "POST", "/reservation-links/"), bookingWrite("remove", "DELETE", "/reservation-links/{link_id}", "booking_self", true),
   ]),
   "cai.booking.12.stats_object_guests": action("cai.booking.12.stats_object_guests", "booking", "stats object|guests", [bookingRead("object", "/object-reservations/object/{object_id}/stats"), read("booking", "object", "guests", "/object-reservations/statistics/guests/{club_id}", "booking_guest_stats")]),
+
+  "cai.booking.13.availability_check_search": action("cai.booking.13.availability_check_search", "booking", "availability check|search", [
+    // The selection travels in the body. Neither operation creates a reservation.
+    ...["check", "search"].map((name) => op({ name, domain: "booking", service: "object", permission: "member", risk: "read",
+      routes: [route("POST", "object", name === "check" ? "/object-availability" : "/object-availability/search", "read")] })),
+  ]),
+  "cai.object.10.layout_list_show_create_update_delete": action("cai.object.10.layout_list_show_create_update_delete", "object", "layout list|show|create|update|delete", [
+    objectRead("list", "/object-layouts/club/{club_id}"), objectRead("show", "/object-layouts/{layout_id}"),
+    objectWrite("create", "POST", "/object-layouts/", true), objectWrite("update", "PUT", "/object-layouts/{layout_id}", true),
+    objectWrite("delete", "DELETE", "/object-layouts/{layout_id}", true),
+  ]),
+  "cai.object.11.block_list_create_lift": action("cai.object.11.block_list_create_lift", "object", "block list|create|lift", [
+    op({ name: "list", domain: "object", service: "object", method: "GET", path: "/object-blocks/club/{club_id}", permission: "member", scopes: ["object.write"] }),
+    write("object", "object", "create", "POST", "/object-blocks/", "block_manage", true),
+    write("object", "object", "lift", "POST", "/object-blocks/{block_id}/lift", "block_manage", true),
+  ]),
 
   "cai.object.01.list": action("cai.object.01.list", "object", "list", [objectRead("list", "/objects/club/{club_id}{type_suffix}")]),
   "cai.object.02.show": action("cai.object.02.show", "object", "show", [objectRead("show", "/objects/{object_id}")]),

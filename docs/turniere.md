@@ -365,6 +365,39 @@ Web-App-Führung folgt, sobald UI-Spezifikationen mit Code-Ankern vorliegen.
 
 ## Befehle und Actions
 
+### Ein wiederkehrendes Turnier planen
+
+1. Mit `cai.turnier.02.series` und `create` legst du die Serie an. Wähle Sportart, Kurzname (`slug`), Gestaltung (`appearance`) und Sichtbarkeit (`visibility`). Nur die Leitung darf die Serie ändern.
+2. `cai.turnier.11.tracks` verwaltet die Turniere einer Serie. `list` zeigt sie mit `series_id`, `list_club` durchsucht alle Serien. Mit `suggest_until` im Format `2028-01-31` begrenzt du die Vorschläge. `create` braucht `series_id` und `title`. Für einen Rhythmus gib `every_years` von 1 bis 10 und `month` von 1 bis 12 zusammen an. `update` nimmt `track_id`, `version` und `changes`. Mit `every_years` auf `null` enden die Vorschläge. `delete` braucht eine Bestätigung und geht nur ohne Ausgaben und Nachträge.
+3. `cai.turnier.03.tournament` mit `create` legt eine Ausgabe an. Verbinde sie über `series_id` und entweder `track_id` oder ein neues `track` mit Titel und Rhythmus. `update` mit `changes.track_id` ordnet bestehende Ausgaben zu oder löst die Zuordnung mit `null`. Pro Turnier kann nur eine Ausgabe im Entwurf oder zur Anmeldung offen sein.
+4. Übernimm mit `copy_from` die Regeln der letzten Ausgabe oder wähle eine Vorlage aus `cai.turnier.01.presets`. `schema` beschreibt die Einstellungen, `sports_meta` die Sportarten. Gib bei Bedarf `places` und `registration` direkt mit. Bei einer Wiederholung derselben Anfrage verwendest du denselben `request_key`. Eine Kopie enthält keine Anmeldungen, Spielstände, Namensfreigaben oder Buchungen.
+
+Beispiel für die Eingabe bei `cai.turnier.11.tracks`
+
+```json
+{"operation":"create","series_id":"<Serie>","title":"Winterwatten","every_years":1,"month":1}
+```
+
+### Ein Jahr nachtragen
+
+Nur die Turnierleitung sieht und verwaltet Nachträge mit `cai.turnier.02.series`. `history_list` zeigt die Jahre der `series_id`. `history_add` braucht `series_id`, `year` ab 1900 bis zum Vorjahr und `title`. `track_id` ist optional. Bei `champion_label` oder `story` bestätigst du mit `informed` auf `true`, dass die genannten Personen informiert sind oder nur Mannschaften oder Vereine vorkommen. Nenne bei Jugendturnieren nur Mannschaft oder Verein.
+
+Mit `history_update` sendest du `history_id`, `version` und `changes`. Setze einen Text auf `null`, um ihn zu entfernen. `history_delete` löscht den Nachtrag nach Bestätigung endgültig. Nachträge bleiben aus Chronik und Ranglisten ausgeschlossen. Für die Texte gilt die Frist der Sieger ab Jahresende, bei unbegrenzter Frist zehn Jahre.
+
+### Spielflächen und Start
+
+- `cai.turnier.12.places` mit `list` zeigt den Spielenden und der Leitung die Flächen einer Ausgabe. Die Leitung fügt mit `create` bis zu 60 Flächen unter `places` hinzu. Jede braucht einen Namen ohne Personenangaben. Für Kleinfelder gibt es `parent_id`, beim Anlegen der Ausgabe `parent_name`.
+- `from_layout` übernimmt die Anlage mit `layout_id` und `layout_version`. Mit `item_ids` wählst du einzelne Flächen. `unlink_layout` entfernt die Verknüpfung. **Dabei entsteht keine Buchung.** Änderungen an der Anlage musst du gesondert übernehmen.
+- `update` braucht `place_id`, `version` und `changes`. `reorder` ordnet alle `place_ids` der Ausgabe neu. `delete` entfernt eine ungenutzte Fläche nach Bestätigung.
+- Mit Ergebnisrechten kannst du per `block` und `unblock` eine Fläche nur im Turnier sperren oder freigeben. `move` braucht `tournament_id`, `to_place_id` und genau eine Quelle. Wähle `game_id` für Watten, `match_id` für Tennis oder Fußball oder `from_place_id` für die offenen Spiele einer Fläche.
+- Die Leitung prüft mit `cai.turnier.05.control` und `readiness`, was zum Start fehlt. Verbinde Einzelne zuerst mit `pair` in der Anmeldung. Für die erste Wattenrunde liefert `draw_preview` einen `seed` und einen `draw_fingerprint`. Gib beide bei `start` als `seed` und `expect_fingerprint` mit. Zum Löschen einer laufenden Ausgabe braucht `delete` zusätzlich `confirm` auf `true`.
+
+### Spielzettel und sichere Wiederholung
+
+`cai.turnier.10.scoresheet` mit `entry` und `cai.turnier.12.play` mit `sheet_entry` nehmen je Buchung eine feste `client_entry_id`, die bisherige Eintragszahl `after_seq` und die Schreibgeneration `writer_gen` an. Für die Rücknahme des letzten Eintrags wähle `kind` gleich `correction` und dessen `undoes_seq`. Bei `claim` mit `takeover` auf `true` wechselt das Schreibrecht. Lies danach den Zettel neu.
+
+Für `set`, `confirm` und den Widerspruch der Gegenseite (`dispute`) gelten `client_op_id` und `expect_version` aus `result_version`. Das gilt auch für `match_set`, `match_confirm` und `match_dispute` sowie für die Leitung über `cai.turnier.08.result` und `cai.turnier.15.matches`. Am Tisch heißen die Vorgänge `table_set`, `table_confirm`, `table_dispute`, `table_claim` und `table_release`. Gib zu `tournament_id` und `table_no` bei jeder Versions- oder Wiederholungsprüfung die `game_id` mit. Verwende dieselbe Kennung nur für eine unveränderte Wiederholung.
+
 <!-- gen:docs befehle -->
 
 **tournament**
@@ -402,21 +435,23 @@ Web-App-Führung folgt, sobald UI-Spezifikationen mit Code-Ankern vorliegen.
 - `cai.tournament.31.match_result` — set (ändern) · Scopes: `event.write`
 - `cai.tournament.32.deadline` — show, set_deadline, set_policy (lesen, ändern) · Scopes: `event.read`, `event.write`
 - `cai.turnier.01.presets` — list (lesen) · Scopes: `event.read`
-- `cai.turnier.02.series` — list, show, create, update (lesen, ändern) · Scopes: `event.read`, `event.write`
+- `cai.turnier.02.series` — history_list, history_add, history_update, history_delete, list, show, create, update (lesen, ändern mit Bestätigung, ändern) · Scopes: `event.read`, `event.write`
 - `cai.turnier.03.tournament` — list, show, create, update, delete, anonymize (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.04.entries` — add, update, withdraw, reinstate (ändern, ändern mit Bestätigung) · Scopes: `event.write`
-- `cai.turnier.05.control` — open, draft, start, next_round, finish, cancel, reset (ändern, ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.turnier.05.control` — readiness, draw_preview, open, draft, start, next_round, finish, cancel, reset (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.06.pairings` — set (ändern) · Scopes: `event.write`
 - `cai.turnier.07.games` — list (lesen) · Scopes: `event.read`
 - `cai.turnier.08.result` — set, confirm, table_set, table_confirm, claim, release, table_claim, table_release (ändern) · Scopes: `event.write`
 - `cai.turnier.09.evaluate` — standings, summary (lesen) · Scopes: `event.read`
 - `cai.turnier.10.scoresheet` — create, show, entry, list (ändern, lesen) · Scopes: `event.write`, `event.read`
 - `cai.turnier.11.registration` — status, configure, list, pair, remove_solo, register, mine, invite, accept, withdraw, hide_name, invitations_create, invitations_list, invitation_revoke (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
-- `cai.turnier.12.play` — games, standings, claim, release, set, confirm, dispute, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute (lesen, ändern) · Scopes: `event.read`, `event.write`
+- `cai.turnier.11.tracks` — list, list_club, create, update, delete (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
+- `cai.turnier.12.places` — list, create, from_layout, unlink_layout, update, reorder, block, unblock, delete, move (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
+- `cai.turnier.12.play` — table_set, table_confirm, table_dispute, table_claim, table_release, games, standings, claim, release, set, confirm, dispute, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute (ändern mit Bestätigung, lesen, ändern) · Scopes: `event.write`, `event.read`
 - `cai.turnier.13.competitions` — list, create, update, delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.14.tennis_draw` — seeds_list, seeds_set, byes_set, groups_set, bracket (lesen, ändern) · Scopes: `event.read`, `event.write`
 - `cai.turnier.15.matches` — list, groups, set, confirm, patch (lesen, ändern) · Scopes: `event.read`, `event.write`
-- `cai.turnier.16.view` — tournament, ticker, series, resolve, player_card, react, tip (lesen, ändern) · Scopes: `event.read`, `event.write`
+- `cai.turnier.16.view` — rankings, chronicle, head_to_head, club_tournaments, rankings_objection, tournament, ticker, series, resolve, player_card, react, tip (lesen, ändern mit Bestätigung, ändern) · Scopes: `event.read`, `event.write`
 <!-- /gen:docs -->
 
 ## Fehler

@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "suite": "ResponseQualitySuite",
   "release_scope": "full_connector_v1",
-  "runtime_tool_catalog_sha256": "7a7fa370f38b43e2e7f329f63492e313f6ac2457bd4af6d67bc5fc5842a8b547",
+  "runtime_tool_catalog_sha256": "f9b82e84fd735c9adc97bf44763a013c81b729641a542630e507d31f37a181ad",
   "providers": [
     "openai",
     "anthropic"

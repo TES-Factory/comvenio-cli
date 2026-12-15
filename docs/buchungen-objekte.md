@@ -288,6 +288,30 @@ comvenio action call cai.booking.12.stats_object_guests \
 
 ## Befehle und Actions
 
+### Anlage verwalten
+
+Mit `cai.object.10.layout_list_show_create_update_delete` können Mitglieder die Anlagen über `list` nach `sport` filtern und mit `show` und `layout_id` den Plan öffnen. Zum Speichern braucht die Platzverwaltung das Recht, Objekte in der Abteilung zu verwalten.
+
+- `create` braucht `department_id`, `name`, `sport` und `items`. Die Zeichenfläche misst 1000 × 600. Gib je Element eine kurze `id`, einen Namen, den Mittelpunkt `x` und `y`, Breite `w`, Höhe `h` und Drehung `r` in Vierteldrehungen von 0 bis 270 Grad an. Für einen Spielort wähle `kind` gleich `place`, für einen Orientierungspunkt `landmark` und eine Markierung wie `entrance`. Erlaubt sind 1 bis 60 Spielorte und bis zu 60 Orientierungspunkte.
+- `update` ersetzt den gesamten Plan. Sende alle Elemente mit `layout_id` und der zuletzt gelesenen `version`. Auch `delete` braucht beide Angaben. Bei einem Versionskonflikt öffne den aktuellen Plan erneut. Prüfe bei jeder Änderung die Vorschau und bestätige sie mit `comvenio action confirm`.
+
+### Sperren setzen und aufheben
+
+`cai.object.11.block_list_create_lift` benötigt `object.write`. `list` zeigt aktive Sperren, optional nach `from`, `to` und `object_id` gefiltert. Wer Buchungen im Verein bestätigen oder das betreffende Objekt verwalten darf, kann `create` und `lift` nach Vorschau bestätigen. Für `create` gib `object_id` und `reason` an. Wähle `rain`, `damage`, `maintenance` oder `other`. Ohne `start_time` beginnt die Sperre sofort, ohne `end_time` bleibt sie bis zum Aufheben mit `lift` und `block_id` bestehen. Bestehende Buchungen bleiben erhalten.
+
+### Belegung prüfen und freie Zeit suchen
+
+`cai.booking.13.availability_check_search` braucht `booking.read`. Beide Vorgänge prüfen bis zu 60 verschiedene `object_ids`. Für ein Kleinfeld kannst du `object_id` und `parent_object_id` zusammen angeben.
+
+- `check` zeigt die Belegung für höchstens 24 Stunden. Gib `start_time` und `end_time` mit Zeitzone an. Prüfe auch `approval_required`, selbst wenn der Platz frei ist.
+- `search` sucht den ersten gemeinsamen freien Tag ab `from_date` für höchstens 28 Tage. Die Uhrzeiten gelten in der Ortszeit von Berlin. Ein leeres Datum bedeutet, dass es keinen gemeinsamen Termin gibt.
+
+```json
+{"operation":"search","object_ids":["<Platz>"],"from_date":"2027-08-01","days":14,"start_local":"09:00","end_local":"12:00"}
+```
+
+Die Anzeige reserviert keinen Platz. Buche den gewünschten Termin anschließend separat.
+
 <!-- gen:docs befehle -->
 
 **booking**
@@ -304,6 +328,7 @@ comvenio action call cai.booking.12.stats_object_guests \
 - `cai.booking.10.participant_list_show_add_add_groups_update_remove` — list, show, add, add_groups, update, remove (lesen, ändern, ändern mit Bestätigung) · Scopes: `booking.read`, `booking.write`
 - `cai.booking.11.link_list_club_add_remove` — list, club, add, remove (lesen, ändern, ändern mit Bestätigung) · Scopes: `booking.read`, `booking.write`
 - `cai.booking.12.stats_object_guests` — object, guests (lesen) · Scopes: `booking.read`
+- `cai.booking.13.availability_check_search` — check, search (lesen) · Scopes: `booking.read`
 - Felder und Werte: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"booking"}'` (`club_id` setzt die Anmeldung — nie in `--input`)
 
 **object**
@@ -317,6 +342,8 @@ comvenio action call cai.booking.12.stats_object_guests \
 - `cai.object.07.room_list_show_create_update_delete` — list, show, create, update, delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `object.read`, `object.write`
 - `cai.object.08.booking_rule_list_show_create_bulk_update_delete` — list, list_object, show, create, bulk, update, delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `object.read`, `object.write`
 - `cai.object.09.task_rule_list_show_create_update_delete` — list, list_object, show, create, update, delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `object.read`, `object.write`
+- `cai.object.10.layout_list_show_create_update_delete` — list, show, create, update, delete (lesen, ändern mit Bestätigung) · Scopes: `object.read`, `object.write`
+- `cai.object.11.block_list_create_lift` — list, create, lift (lesen, ändern mit Bestätigung) · Scopes: `object.write`
 - Felder und Werte: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"object"}'` (`club_id` setzt die Anmeldung — nie in `--input`)
 <!-- /gen:docs -->
 
