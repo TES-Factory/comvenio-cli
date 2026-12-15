@@ -14,6 +14,7 @@ import { FESTIVAL_REQUEST_CONTENT, GUEST_CLUB_READ_KEYS, HELD_REASONS, MEAL_OPTI
 import { EVENT_CLUB_PREFLIGHT, K8_ACTION_DEFINITIONS } from "./definitions.ts";
 import { neededWriterStage, writerStage } from "./scaffold-count.ts";
 import { EVENT_DELETE, eventDeleteDryRun, eventDeletePath } from "./event-delete.ts";
+import { FESTIVAL_SETUP, FESTIVAL_SETUP_SET, festivalSetupPath, festivalSetupReason, festivalSetupWrite } from "./festival-setup.ts";
 import { ANNOUNCE, announceList, announceMine, announceSend, SUPPLY_REQUESTS, supplyAction, supplyList, supplyMine, supplyReport } from "./festival-durchsage.ts";
 import { AREA_MERGE, areaMergeCompareView, areaMergePath, areaMergeReportView, areaMergeRequest, areaMergeRollbackView, areaMergeStatusView } from "./area-merge.ts";
 import { boundStand, feedCount, feedDecisionView, feedModerationView, findFeedPost, requireFeedPost, requireFeedReports, requireImageReleasable, textOrNull } from "./feed-moderation.ts";
@@ -3423,6 +3424,23 @@ add("cai.event.41.festival_overview", "einsatz_kontakte", {
   refusal_reason: overviewReason,
   response: (value) => value,
 });
+// The setup state of a festival (festival-setup v1 § 2, § 6): one read of the event-service, the answer of § 2
+// unchanged (no calculation; null stays null, FS-A6; the output schema refuses an incomplete answer). The festival is
+// read first and must belong to the selected club; 404, 409 keine_festwurzel / kein_fest carry the CLI's own reasons.
+add(FESTIVAL_SETUP, "festival_setup", {
+  method: "GET", service: "event", path: (input) => festivalSetupPath(string(input, "event_id")),
+  prepare: (input, client, context) => eventOfClub(input, client, context, false),
+  refusal_reason: festivalSetupReason,
+  response: (value) => value,
+});
+// festival-setup v1 § 4, § 6: the four write routes, each read back over the read route (festival-setup.ts). The
+// festival is read first by the generic preflight (it must belong to the selected club) before anything is written.
+for (const operation of ["eingerichtet", "uebersprungen"] as const) {
+  add(FESTIVAL_SETUP_SET, operation, {
+    method: "PUT", service: "event", path: (input) => festivalSetupPath(string(input, "event_id")),
+    run: (input, client, context) => festivalSetupWrite(input, client, context),
+  });
+}
 // festival-overview v1.1 § 4.8: the flag of a contact on the route of update, with the confirmation of the person
 // in the body (dienstnummer_bestaetigt only when setting). The service checks the club, the member and the right.
 simple("cai.event.14.contact_list_add_update_delete", "dienstnummer", "PATCH", by("/events/contacts/", "contact_id"), {

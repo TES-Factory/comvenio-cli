@@ -370,6 +370,32 @@ Die Antwort kommt unverändert so, wie Comvenio sie rechnet; die Action rechnet 
 
 Fehlt in der Antwort ein Feld (etwa `unvollstaendig` oder `zustaende_bekannt`) oder scheitert das Lesen, meldet die Action einen Fehler und nie einen leeren Stand.
 
+### Einrichtungsstand eines Fests (nur DEV)
+
+`cai.event.48.festival_setup` liest den Einrichtungsstand eines Fests, wie ihn die Einrichte-Liste im Planer zeigt (festival-setup v1, nur DEV): `comvenio action call cai.event.48.festival_setup --input '{"operation":"festival_setup","event_id":"<fest-id>"}'`. Die Kennung ist die des Fests (Festwurzel mit Festprofil); das Fest muss zum gewählten Verein gehören, und du brauchst `manage_events` als Vereinsrolle. Ohne Recht, bei einem unbekannten Fest oder einem Fest eines anderen Vereins antwortet Comvenio gleich: `festival_setup_nicht_gefunden`. Für einen Festtag kommt `festival_setup_keine_festwurzel`, für eine Veranstaltung ohne Festprofil `festival_setup_kein_fest`.
+
+Die Antwort kommt unverändert so, wie Comvenio sie rechnet; die Action rechnet nichts selbst:
+
+- `eingerichtet_at` (Zeitpunkt oder `null`) und `eingerichtet_quelle` (`planer`, `bestand` oder `null`): Solange `eingerichtet_at` `null` ist und `bestand` nicht in `unvollstaendig` steht, ist die Einrichte-Liste die Startseite des Fests im Planer.
+- `unvollstaendig`: der Name des Aufgabendiensts (Schichtzahlen nicht abrufbar), `umstellung` (Bereiche werden zusammengeführt) oder `bestand` (die Übernahme bestehender Feste läuft noch; dann ist nur `eingerichtet_at` unbekannt).
+- `fertig`: Zahl der Schritte, die fertig oder übersprungen sind.
+- `schritte`: die sechs Schritte `tage_ort`, `gelaende_bereiche`, `schichten`, `leute_einladen`, `gaeste_partner`, `gestalten`, je mit `zustand` (`fertig`, `teilweise`, `offen` oder `null`), `uebersprungen`, `raum`, `section` und `zahlen`. Fehlt eine Quelle, sind `zustand` und `zahlen` des betroffenen Schritts `null`: das heißt „Stand nicht verfügbar“, nie „offen“ und nie 0. `null` bleibt `null`.
+
+Fehlt in der Antwort ein Feld oder scheitert das Lesen, meldet die Action einen Fehler und nie einen leeren Stand.
+
+**Schreiben.** `cai.event.49.festival_setup_set` hat zwei Teiloperationen:
+
+```bash
+# Fest ist eingerichtet: die Einrichte-Liste ist danach nicht mehr die Startseite
+comvenio action call cai.event.49.festival_setup_set --input '{"operation":"eingerichtet","event_id":"<fest-id>","eingerichtet":true}'
+# Zurücksetzen (nur hier möglich): erst Vorschau, dann action confirm
+comvenio action call cai.event.49.festival_setup_set --input '{"operation":"eingerichtet","event_id":"<fest-id>","eingerichtet":false}'
+# Einen Schritt als „nicht nötig“ markieren (false: „doch nötig“)
+comvenio action call cai.event.49.festival_setup_set --input '{"operation":"uebersprungen","event_id":"<fest-id>","schritt":"gaeste_partner","uebersprungen":true}'
+```
+
+Zurücksetzen bringt die Einrichte-Liste für alle zurück, die das Fest planen; übersprungene Schritte bleiben übersprungen. Darum geht es nur über die Vorschau und `action confirm`. Setzen und Überspringen brauchen keine Bestätigung; das Überspringen ändert den `zustand` des Schritts nicht. Nach jedem Schreiben liest das CLI den Einrichtungsstand zurück und vergleicht ihn mit dem erwarteten Folgezustand (gesetzt: `eingerichtet_at` nicht `null`; zurückgesetzt: `null`; Schritt mit dem gesendeten `uebersprungen`). Die Antwort ist der zurückgelesene Stand. Zeigt die Antwort des Dienstes oder das Zurückgelesene diesen Zustand nicht, meldet das CLI `SAVED_RESPONSE_UNREADABLE` und nie „gespeichert“: Den Stand dann mit `cai.event.48.festival_setup` lesen. Ein unbekannter Schritt gibt `festival_setup_schritt_unbekannt`.
+
 ### Bereiche eines Fests zusammenführen (nur DEV)
 
 Hat ein Fest Bereiche doppelt – einmal am Fest und je Festtag noch einmal als gleichnamigen Tagesbereich –, führt `cai.event.44.area_merge` die Tagesbereiche in die Bereiche des Fests zusammen (Vertrag festival-areas v1 § 7, nur DEV). Nichts wird gelöscht: Programm, Fenster, Leitung, Team, Notizen, Aufgaben, Schichten, Karten, Dateien und Feed hängen danach am Bereich des Fests mit ihrem Tag; die Tagesbereiche sind nur noch als zusammengeführt markiert. Die Kennung ist immer die des Fests (Festwurzel), nicht die eines Festtags; das Fest muss zum gewählten Verein gehören, und du brauchst `manage_events` als Vereinsrolle an der Festwurzel. Lesen (`status`, `compare`) braucht den Scope `event.read`, `dry_run`, `run` und `rollback` brauchen `event.write`.
@@ -1760,6 +1786,8 @@ Zweck: Wer arbeitet wann und wo — und wo ist noch Platz für mich?
 - `cai.event.45.event_delete` — preview (ändern) · Scopes: `event.write`
 - `cai.event.46.announce` — announce, list, mine (ändern mit Bestätigung, lesen) · Scopes: `event.write`, `event.read`
 - `cai.event.47.supply_requests` — list, mine, report, uebernehmen, gebracht, zurueckgeben (lesen, ändern) · Scopes: `event.read`, `event.write`
+- `cai.event.48.festival_setup` — festival_setup (lesen) · Scopes: `event.read`
+- `cai.event.49.festival_setup_set` — eingerichtet, uebersprungen (ändern mit Bestätigung, ändern) · Scopes: `event.write`
 - Felder und Werte: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"event"}'` (`club_id` setzt die Anmeldung — nie in `--input`)
 
 **plan**

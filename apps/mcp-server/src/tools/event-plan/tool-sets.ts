@@ -122,6 +122,9 @@ const CONFIRMS_WHEN: Readonly<Record<string, (input: { [key: string]: JsonValue 
   "cai.event.43.live_pause:set": (input) => input.pausiert === false,
   // festival-overview v1.1 § 4.8: setting the flag is confirmed, taking it back is the safe direction.
   "cai.event.14.contact_list_add_update_delete:dienstnummer": (input) => input.dienstnummer === true,
+  // festival-setup v1 § 6: resetting "eingerichtet" brings the setup list back for every planner, so it is confirmed;
+  // setting it is the planner's own click in the list and needs no confirmation.
+  "cai.event.49.festival_setup_set:eingerichtet": (input) => input.eingerichtet === false,
 };
 
 function confirmsBeforeWriting(actionId: string, operation: string, input: JsonValue): boolean {
@@ -283,6 +286,10 @@ export abstract class K8ToolSet {
         if ((definition.action_id === "cai.event.46.announce" || definition.action_id === "cai.event.47.supply_requests")
           && (error.detail === "festival_announcement_vorschau_unbekannt" || error.detail === "festival_announcement_nicht_gefunden" || error.detail === "festival_supply_nicht_gefunden")) {
           throw createConnectorError({ code: "NOT_FOUND", message: error.message, request_id: context.request_id, retryable: false, detail: error.detail });
+        }
+        // festival-setup v1 § 1 Nr. 3: no right, an unknown festival or one of another club; the same reviewed reason.
+        if ((definition.action_id === "cai.event.48.festival_setup" || definition.action_id === "cai.event.49.festival_setup_set") && error.detail === "festival_setup_nicht_gefunden") {
+          throw createConnectorError({ code: "NOT_FOUND", message: "Dieses Fest gibt es für dich nicht.", request_id: context.request_id, retryable: false, detail: error.detail });
         }
         throw connectorError(context, "NOT_FOUND", "Die angeforderte Event-/Plan-Ressource wurde nicht gefunden.");
       }

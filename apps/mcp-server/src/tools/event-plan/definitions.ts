@@ -109,6 +109,9 @@ const FESTIVAL_REQUEST_TAKE_OVER_POLICY = policy(["manage_events", "manage_spons
 const FESTIVAL_ROLE_TYPES = "/events/{event_id}/festival-role-types";
 const FESTIVAL_ROLE_TEMPLATES = "/clubs/{club_id}/festival-role-templates";
 
+/** The setup state of a festival (festival-setup v1 § 2, § 4; event-service). */
+const FESTIVAL_SETUP_ROUTE = "/events/{event_id}/festival-setup";
+
 /** The merge of the day areas of a festival (festival-areas v1 § 7.4; event-service). */
 const AREA_MERGE = "/events/{event_id}/areas/merge";
 
@@ -329,6 +332,27 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
       route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", "/events/{event_id}/supply-requests", "preflight"),
       route("POST", "event", `/events/supply-requests/{request_id}/${name}`),
     ] })),
+  ] }),
+  // The setup state of a festival and "eingerichtet" (contract festival-setup v1 § 2, § 4, § 6, accepted 2026-12-15,
+  // DEV only). The event-service computes every state and checks manage_events as club role at the festival root
+  // (§ 1 Nr. 3); the CLI reads the festival first (it must belong to the selected club) and shows § 2 unchanged.
+  // The write takes one of the four routes of § 4 and reads back over the read route (§ 6, FS-A6). Resetting
+  // "eingerichtet" exists in v1 only here and brings the setup list back for every planner: it is confirmed
+  // (tool-sets.ts CONFIRMS_WHEN); setting it and skipping a step are not. Released on DEV only (development-only.ts).
+  "cai.event.48.festival_setup": action({ action_id: "cai.event.48.festival_setup", domain: "event", source_action: "festival-setup", operations: [
+    op({ name: "festival_setup", permissions: policy(["manage_events"]), routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", FESTIVAL_SETUP_ROUTE)] }),
+  ] }),
+  "cai.event.49.festival_setup_set": action({ action_id: "cai.event.49.festival_setup_set", domain: "event", source_action: "festival-setup eingerichtet|uebersprungen", operations: [
+    op({ name: "eingerichtet", risk: "critical_write", routes: [
+      route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"),
+      route("PUT", "event", `${FESTIVAL_SETUP_ROUTE}/eingerichtet`), route("DELETE", "event", `${FESTIVAL_SETUP_ROUTE}/eingerichtet`),
+      route("GET", "event", FESTIVAL_SETUP_ROUTE, "read"),
+    ] }),
+    op({ name: "uebersprungen", risk: "reversible_write", routes: [
+      route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"),
+      route("PUT", "event", `${FESTIVAL_SETUP_ROUTE}/schritte/{schritt}/uebersprungen`), route("DELETE", "event", `${FESTIVAL_SETUP_ROUTE}/schritte/{schritt}/uebersprungen`),
+      route("GET", "event", FESTIVAL_SETUP_ROUTE, "read"),
+    ] }),
   ] }),
   // The emergency brake "Mitmachen pausieren" of a festival (guest-feed v2.1 § 2): get reads the value of
   // the festival (a festival day follows it), set pulls it at once and lets it go only after a confirmation

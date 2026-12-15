@@ -2,6 +2,7 @@ import { AREA_COLOR_ALLOWED, ASYNC_JOB_HANDLE_SCHEMA, isAreaPaletteColor } from 
 import { z } from "zod";
 
 import { isIanaTimeZone } from "./calendar.ts";
+import { FESTIVAL_SETUP_STEPS, festivalSetupAnswer, showsFollowUpState } from "./festival-setup.ts";
 import { SCAFFOLD_LIMITS, slotPrecheck } from "./scaffold-count.ts";
 import type { K8ActionId, K8ActionSchemaContract, K8ResultCheck } from "./types.ts";
 
@@ -2803,6 +2804,23 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     branch("festival_overview", { event_id: overviewEvent, tag: overviewTag }),
     branch("einsatz_kontakte", { event_id: overviewEvent, tag: overviewTag }),
   ]), z.union([festivalOverviewOutput, einsatzKontakteOutput])),
+  // festival-setup v1 § 2, § 6: the festival root's event id; the answer of § 2 unchanged (null stays null, FS-A6).
+  "cai.event.48.festival_setup": contract(branch("festival_setup", {
+    event_id: uuid.describe("Kennung der Festwurzel (des Fests, nicht eines Festtags)."),
+  }), festivalSetupAnswer),
+  // festival-setup v1 § 4, § 6: "eingerichtet" set (PUT) or reset (DELETE, confirmed), a step skipped (PUT) or not
+  // (DELETE). The answer is the state read back over the read route; it must show the follow-up state of § 4.
+  "cai.event.49.festival_setup_set": contract(union([
+    branch("eingerichtet", {
+      event_id: uuid.describe("Kennung der Festwurzel (des Fests, nicht eines Festtags)."),
+      eingerichtet: z.boolean().describe("true: das Fest ist eingerichtet, die Einrichte-Liste ist nicht mehr die Startseite; false setzt das zurück (mit Bestätigung), die Liste ist wieder die Startseite."),
+    }, true),
+    branch("uebersprungen", {
+      event_id: uuid.describe("Kennung der Festwurzel (des Fests, nicht eines Festtags)."),
+      schritt: z.enum(FESTIVAL_SETUP_STEPS).describe("Schritt der Einrichte-Liste."),
+      uebersprungen: z.boolean().describe("true: der Schritt ist für dieses Fest nicht nötig; false: doch nötig. Der Zustand des Schritts bleibt, wie der Dienst ihn rechnet."),
+    }),
+  ]), z.union([confirmationPreviewOut, festivalSetupAnswer]), { eingerichtet: showsFollowUpState, uebersprungen: showsFollowUpState }),
   "cai.event.28.menu_list_assign_unassign": contract(union([branch("list", { event_id: uuid }), branch("assign", { event_id: uuid, event_area_id: uuid, menu_id: uuid, notes: text.nullable().optional() }), branch("unassign", { event_menu_id: uuid }, true),
     // menu-sold-out-staff v1 § 5: one item of this card on or off over the switch route (§ 3.1),
     // never the whole list (the list route needs If-Match, § 3.3).

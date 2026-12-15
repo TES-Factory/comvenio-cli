@@ -39,6 +39,10 @@ const OWN_CLUB_EVENT: ReadonlySet<string> = new Set(["cai.event.35.page_scaffold
 const FEED = "cai.event.36.feed_list_post_moderation_approve_reject";
 /** The emergency brake of a festival (guest-feed v2.1 § 2): any event of the selected club, the festival itself checked below. */
 const LIVE_PAUSE = "cai.event.43.live_pause";
+/** festival-setup v1 § 4, § 6: the reset of "eingerichtet" (the only confirmed write of cai.event.49). */
+const FESTIVAL_SETUP_SET = "cai.event.49.festival_setup_set";
+/** The sentence of the confirmation that resets "eingerichtet" (festival-setup v1 § 4, § 7). */
+export const FESTIVAL_SETUP_RESET_SENTENCE = "Das Fest gilt danach nicht mehr als eingerichtet: Die Einrichte-Liste ist wieder die Startseite des Fests im Planer, für alle, die es planen. Übersprungene Schritte bleiben übersprungen; an den Daten des Fests ändert sich nichts.";
 /** guest-feed v2.1 § 2 Nr. 2: the sentence of the confirmation that lets the brake go. */
 export const LIVE_PAUSE_RELEASE_SENTENCE = "Teilen wird wieder möglich; die Leinwand zeigt wieder freigegebene Momente.";
 /** The confirmation of the surroundings, word for word (event-lageplan-3d v3 § 9.1). */
@@ -608,7 +612,7 @@ export async function buildEventPreview(
   if (definition.action_id === FESTIVAL_REQUESTS) return festivalRequestPreview(operation, input, context, client);
   const mealReport = definition.action_id === "cai.event.32.meal_get_set_orders_summary_export_order" && operation.operation === "order";
   const report = mealReport ? await mealReportPreview(input, context, client) : null;
-  const current = report ? { subject: report.subject, current_state: null } : await eventSubject(input, context, client, FESTIVAL_PLANNER.has(definition.action_id) || definition.action_id === AREA_MERGE ? "festival" : OWN_CLUB_EVENT.has(definition.action_id) || definition.action_id === LIVE_PAUSE ? "event" : false);
+  const current = report ? { subject: report.subject, current_state: null } : await eventSubject(input, context, client, FESTIVAL_PLANNER.has(definition.action_id) || definition.action_id === AREA_MERGE ? "festival" : OWN_CLUB_EVENT.has(definition.action_id) || definition.action_id === LIVE_PAUSE || definition.action_id === FESTIVAL_SETUP_SET ? "event" : false);
   const effects: JsonValue[] = [
     { type: "risk", risk_class: operation.risk_class },
     { type: "external_effect", external_effect: operation.external_effect },
@@ -659,6 +663,10 @@ export async function buildEventPreview(
     }
     effects.push({ type: "live_pause", pausiert: input.pausiert === true });
     safeSummary = LIVE_PAUSE_RELEASE_SENTENCE;
+  }
+  if (definition.action_id === FESTIVAL_SETUP_SET && operation.operation === "eingerichtet") {
+    effects.push({ type: "festival_setup", eingerichtet: input.eingerichtet === true });
+    safeSummary = FESTIVAL_SETUP_RESET_SENTENCE;
   }
   if (definition.action_id === FESTIVAL_TEMPLATE && operation.operation === "template_apply") {
     const template = templateApplyPreview(input);
