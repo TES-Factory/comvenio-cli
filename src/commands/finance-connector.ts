@@ -377,6 +377,11 @@ const REGEL_TITEL: Record<string, string> = {
   TAX_PROFILE_MISSING: "Steuerprofil für den Zeitraum",
   VAT_MISSING: "Umsatzsteuer-Angabe je Buchung",
   PROJECT_CLASSIFICATION_OPEN: "Einordnung der Vorhaben-Posten",
+  // finanz-fluss v1.3 B13: notes on the projects booked in the plan.
+  FUNDING_CASE_ASSESSMENT_OPEN: "Steuerliche Bewertung der Zuschüsse",
+  FUNDING_CONDITIONS_OPEN: "Auflagen der Förderbescheide",
+  LOAN_OWN_SHARE_CHECK: "Darlehen als Eigenanteil",
+  LOAN_INSTALMENT_UNCLEAR: "Darlehensraten geklärt",
   CASH_NEGATIVE: "Kasse nie unter null",
   CASH_NEGATIVE_RESOLVED: "Geklärte Kassenfehlbeträge",
   RECONCILIATION_OPEN: "Abgleich mit dem Kontoauszug",
