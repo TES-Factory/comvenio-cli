@@ -229,6 +229,16 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "festival_setup_keine_festwurzel",
   "festival_setup_kein_fest",
   "festival_setup_schritt_unbekannt",
+  // festival-setup v2 § 2.3, § 2.4 (cai.event.50.festival_lead, festival-lead.ts): the event-service's codes, renamed
+  // after the CLI's club check of the festival; the 404 and the 403 pass only for their action. Fixed words.
+  "festival_lead_nicht_gefunden",
+  "festival_lead_keine_festwurzel",
+  "festival_lead_kein_fest",
+  "festival_lead_auswahl_ohne_recht",
+  "festival_lead_zu_viele",
+  "festival_lead_doppelt",
+  "festival_lead_kein_mitglied",
+  "festival_lead_nicht_pruefbar",
   "contact_dienstnummer_member",
   "contact_dienstnummer_confirmation_missing",
   // shift-confirmation v1 § 1, § 3 (SC-A11): the task-service's 409 refusals of a self entry, an
@@ -927,6 +937,8 @@ const REVIEWED_REFUSALS: ReadonlySet<string> = new Set(["invitation_required", "
 const REVIEWED_REFUSALS_OF_ACTION: ReadonlyMap<string, string> = new Map([
   ["grant_manage_required", "cai.finance.40.crypto"],
   ["target_has_no_finance_right", "cai.finance.40.crypto"],
+  // festival-setup v2 § 2.4: naming needs the club-wide view_members; tells nothing about another club or person.
+  ["festival_lead_auswahl_ohne_recht", "cai.event.50.festival_lead"],
 ]);
 // One 404 names its reason, and only for its own action: the club of the sign-in has no tax
 // profile at all (steuerprofil v1 § 1). The club comes from the sign-in, so the reason tells
@@ -964,6 +976,8 @@ const REVIEWED_NOT_FOUND_MANY: ReadonlyMap<string, ReadonlySet<string>> = new Ma
   ["festival_supply_nicht_gefunden", new Set(["cai.event.47.supply_requests"])],
   // festival-setup v1 § 1 Nr. 3: the same answer for no right, an unknown festival and one of another club.
   ["festival_setup_nicht_gefunden", new Set(["cai.event.48.festival_setup", "cai.event.49.festival_setup_set"])],
+  // festival-setup v2 § 2.3, § 2.4: the same answer for no right, an unknown festival and one of another club.
+  ["festival_lead_nicht_gefunden", new Set(["cai.event.50.festival_lead"])],
   // shift-confirmation v1.1 § 2.1, § 2.2, § 2.5: unknown, foreign or not visible festival, no active membership,
   // or an offer that is not the caller's: one answer for all, it tells nothing about another club or person.
   ["help_offer_nicht_gefunden", new Set(["cai.task.15.help_offer"])],
@@ -1368,7 +1382,7 @@ function fontRefusalDetail(actionId: string | undefined, detail: string | undefi
 }
 
 /** Reasons whose fixed sentence says nothing was written: only with the client's mark. */
-const MARKED_REASONS: ReadonlySet<string> = new Set(["recording_clock_behind", "switch_evidence_unavailable", "scaffold_writes_disabled", "scaffold_phases_disabled", "design_check_unavailable", "file_check_unavailable", "area_image_check_unavailable", "pruefung_nicht_moeglich", "mitglied_nicht_pruefbar", "mitglieder_nicht_verfuegbar", "empfaenger_nicht_ermittelbar"]);
+const MARKED_REASONS: ReadonlySet<string> = new Set(["recording_clock_behind", "switch_evidence_unavailable", "scaffold_writes_disabled", "scaffold_phases_disabled", "design_check_unavailable", "file_check_unavailable", "area_image_check_unavailable", "pruefung_nicht_moeglich", "mitglied_nicht_pruefbar", "mitglieder_nicht_verfuegbar", "empfaenger_nicht_ermittelbar", "festival_lead_nicht_pruefbar"]);
 
 /**
  * The customer-facing tool error: public code, cause and next command from

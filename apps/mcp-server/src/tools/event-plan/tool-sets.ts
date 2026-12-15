@@ -291,6 +291,10 @@ export abstract class K8ToolSet {
         if ((definition.action_id === "cai.event.48.festival_setup" || definition.action_id === "cai.event.49.festival_setup_set") && error.detail === "festival_setup_nicht_gefunden") {
           throw createConnectorError({ code: "NOT_FOUND", message: "Dieses Fest gibt es für dich nicht.", request_id: context.request_id, retryable: false, detail: error.detail });
         }
+        // festival-setup v2 § 2.3, § 2.4: the same reviewed reason for the festival lead.
+        if (definition.action_id === "cai.event.50.festival_lead" && error.detail === "festival_lead_nicht_gefunden") {
+          throw createConnectorError({ code: "NOT_FOUND", message: "Dieses Fest gibt es für dich nicht.", request_id: context.request_id, retryable: false, detail: error.detail });
+        }
         throw connectorError(context, "NOT_FOUND", "Die angeforderte Event-/Plan-Ressource wurde nicht gefunden.");
       }
       throw error;

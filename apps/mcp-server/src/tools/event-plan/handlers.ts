@@ -15,6 +15,7 @@ import { EVENT_CLUB_PREFLIGHT, K8_ACTION_DEFINITIONS } from "./definitions.ts";
 import { neededWriterStage, writerStage } from "./scaffold-count.ts";
 import { EVENT_DELETE, eventDeleteDryRun, eventDeletePath } from "./event-delete.ts";
 import { FESTIVAL_SETUP, FESTIVAL_SETUP_SET, festivalSetupPath, festivalSetupReason, festivalSetupWrite } from "./festival-setup.ts";
+import { FESTIVAL_LEAD, festivalLeadGet, festivalLeadPath, festivalLeadSet } from "./festival-lead.ts";
 import { ANNOUNCE, announceList, announceMine, announceSend, SUPPLY_REQUESTS, supplyAction, supplyList, supplyMine, supplyReport } from "./festival-durchsage.ts";
 import { AREA_MERGE, areaMergeCompareView, areaMergePath, areaMergeReportView, areaMergeRequest, areaMergeRollbackView, areaMergeStatusView } from "./area-merge.ts";
 import { boundStand, feedCount, feedDecisionView, feedModerationView, findFeedPost, requireFeedPost, requireFeedReports, requireImageReleasable, textOrNull } from "./feed-moderation.ts";
@@ -3441,6 +3442,17 @@ for (const operation of ["eingerichtet", "uebersprungen"] as const) {
     run: (input, client, context) => festivalSetupWrite(input, client, context),
   });
 }
+// festival-setup v2 § 2.3: the festival lead, one read, the answer unchanged; the festival is read first and must
+// belong to the selected club. § 2.4: the whole lead, then the read-back (festival-lead.ts, FS-A6).
+add(FESTIVAL_LEAD, "get", {
+  method: "GET", service: "event", path: (input) => festivalLeadPath(string(input, "event_id")),
+  prepare: (input, client, context) => eventOfClub(input, client, context, false),
+  run: (input, client, context) => festivalLeadGet(input, client, context),
+});
+add(FESTIVAL_LEAD, "set", {
+  method: "PUT", service: "event", path: (input) => festivalLeadPath(string(input, "event_id")),
+  run: (input, client, context) => festivalLeadSet(input, client, context),
+});
 // festival-overview v1.1 § 4.8: the flag of a contact on the route of update, with the confirmation of the person
 // in the body (dienstnummer_bestaetigt only when setting). The service checks the club, the member and the right.
 simple("cai.event.14.contact_list_add_update_delete", "dienstnummer", "PATCH", by("/events/contacts/", "contact_id"), {

@@ -1,4 +1,5 @@
-// Contract festival-setup v1 (accepted 2026-12-15, DEV only), CLI part (§ 6, § 10 row comvenio-cli, FS-A6):
+// Contract festival-setup v1 (accepted 2026-12-15, DEV only), CLI part (§ 6, § 10 row comvenio-cli, FS-A6),
+// with the four steps of festival-setup v2 § 1, § 4 (accepted 2026-12-15); the festival lead in festival-lead-cli.contract.test.ts:
 // - cai.event.48.festival_setup reads GET /events/{event_id}/festival-setup and shows the answer of § 2
 //   unchanged: null in zustand, zahlen and eingerichtet_at stays null (never 0, never "offen").
 // - cai.event.49.festival_setup_set writes the four routes of § 4 (eingerichtet set and reset, a step
@@ -48,24 +49,23 @@ const skipPath = (schritt: string) => `/events/${fest}/festival-setup/schritte/$
 
 type Step = { schritt: string; zustand: string | null; uebersprungen: boolean; raum: string; section: string | null; zahlen: Record<string, number | boolean> | null };
 /** § 2, the example of the contract. */
+/** festival-setup v2 § 1 (replaces the six steps of v1 § 2): the four basic steps. */
 const STEPS: Step[] = [
   { schritt: "tage_ort", zustand: "fertig", uebersprungen: false, raum: "gestalten", section: "stammdaten", zahlen: { tage: 3, ort_gesetzt: true } },
   { schritt: "gelaende_bereiche", zustand: "fertig", uebersprungen: false, raum: "gelaende", section: null, zahlen: { bereiche: 10, mit_leitung: 6 } },
-  { schritt: "schichten", zustand: "teilweise", uebersprungen: false, raum: "leute", section: "schichtplan", zahlen: { schichten: 36, plaetze_soll: 108, bereichstage_ohne_schicht: 5 } },
-  { schritt: "leute_einladen", zustand: "teilweise", uebersprungen: false, raum: "leute", section: null, zahlen: { plaetze_bestaetigt: 37, eingeladen: 1, plaetze_offen: 71 } },
-  { schritt: "gaeste_partner", zustand: "offen", uebersprungen: false, raum: "gaeste", section: null, zahlen: { gastvereine_eingeladen: 0, antwort_fehlt: 0, sponsoren: 0 } },
-  { schritt: "gestalten", zustand: "offen", uebersprungen: false, raum: "gestalten", section: null, zahlen: { oeffentliche_bereiche: 8, festseite_veroeffentlicht: false } },
+  { schritt: "festleitung_team", zustand: "teilweise", uebersprungen: false, raum: "gestalten", section: "festleitung", zahlen: { festleitung: 1, bereiche: 10, mit_leitung: 6 } },
+  { schritt: "gestalten", zustand: "offen", uebersprungen: false, raum: "gestalten", section: "festseite", zahlen: { festseite_angelegt: false, festseite_veroeffentlicht: false, oeffentliche_bereiche: 8 } },
 ];
 const OPEN = {
   event_id: fest, stand: "2026-12-14T10:00:00+01:00", eingerichtet_at: null, eingerichtet_quelle: null,
   unvollstaendig: [] as string[], fertig: 2, schritte: STEPS,
 };
-/** § 1 Nr. 4: task-service down and an area merge under way; the dependent steps are null, never 0 or "offen". */
+/** v2 § 1 Ausl. 2: an area merge under way; the dependent steps are null, never 0 or "offen". */
 const UNKNOWN = {
   ...OPEN,
-  unvollstaendig: ["task-service", "umstellung", "bestand"],
+  unvollstaendig: ["umstellung", "bestand"],
   fertig: 1,
-  schritte: STEPS.map((step) => ["gelaende_bereiche", "schichten", "leute_einladen"].includes(step.schritt) ? { ...step, zustand: null, zahlen: null } : step),
+  schritte: STEPS.map((step) => ["gelaende_bereiche", "festleitung_team"].includes(step.schritt) ? { ...step, zustand: null, zahlen: null } : step),
 };
 const DONE_STATE = { ...OPEN, eingerichtet_at: "2026-12-15T09:00:00+01:00", eingerichtet_quelle: "planer" };
 const skipped = (state: typeof OPEN, schritt: string, value: boolean) => ({
@@ -175,7 +175,7 @@ describe("§ 6: the two actions, their routes and rights, DEV only", () => {
     }
   });
 
-  test("input: the festival's id; the six steps of v1 and a boolean, nothing else", () => {
+  test("input: the festival's id; the four steps of v2 and a boolean, nothing else", () => {
     const read = (raw: Record<string, unknown>) => K8_ACTION_SCHEMAS[SETUP].input.safeParse({ club_id: club, operation: "festival_setup", ...raw }).success;
     expect(read({ event_id: fest })).toBe(true);
     expect(read({})).toBe(false);
@@ -190,8 +190,12 @@ describe("§ 6: the two actions, their routes and rights, DEV only", () => {
       expect(write({ operation: "uebersprungen", schritt, uebersprungen: true })).toBe(true);
     }
     expect(write({ operation: "uebersprungen", schritt: "verwaltung", uebersprungen: true })).toBe(false);
-    expect(write({ operation: "uebersprungen", schritt: "schichten" })).toBe(false);
-    expect(write({ operation: "uebersprungen", schritt: "schichten", uebersprungen: true, eingerichtet: true })).toBe(false);
+    // v2 § 3: the dropped steps are refused before sending
+    for (const schritt of ["schichten", "leute_einladen", "gaeste_partner"]) {
+      expect(write({ operation: "uebersprungen", schritt, uebersprungen: true })).toBe(false);
+    }
+    expect(write({ operation: "uebersprungen", schritt: "gestalten" })).toBe(false);
+    expect(write({ operation: "uebersprungen", schritt: "gestalten", uebersprungen: true, eingerichtet: true })).toBe(false);
   });
 });
 
@@ -213,18 +217,18 @@ describe("§ 2, FS-A6: the read shows the answer unchanged, null stays null", ()
     const result = await run(sets(f), SETUP, { operation: "festival_setup", event_id: fest });
     expect(result.result).toEqual(UNKNOWN);
     const shown = result.result as any;
-    const schichten = shown.schritte.find((step: Step) => step.schritt === "schichten");
+    const schichten = shown.schritte.find((step: Step) => step.schritt === "festleitung_team");
     expect(schichten.zustand).toBeNull();
     expect(schichten.zahlen).toBeNull();
     expect(shown.eingerichtet_at).toBeNull();
     expect(shown.eingerichtet_quelle).toBeNull();
-    expect(shown.unvollstaendig).toEqual(["task-service", "umstellung", "bestand"]);
+    expect(shown.unvollstaendig).toEqual(["umstellung", "bestand"]);
     expect(JSON.stringify(shown)).not.toContain("\"zustand\":\"offen\",\"uebersprungen\":false,\"raum\":\"leute\"");
   });
 
   test("an unknown step or state passes as sent (a later version); a number this CLI does not know is left out", () => {
     const later = { ...OPEN, schritte: [...STEPS, { schritt: "neuer_schritt", zustand: "neu", uebersprungen: false, raum: "neuer_raum", section: null, zahlen: { neu: 1 } }] };
-    expect(K8_ACTION_SCHEMAS[SETUP].output.parse(later)).toEqual({ ...later, schritte: [...STEPS, { ...later.schritte[6]!, zahlen: {} }] });
+    expect(K8_ACTION_SCHEMAS[SETUP].output.parse(later)).toEqual({ ...later, schritte: [...STEPS, { ...later.schritte[4]!, zahlen: {} }] });
   });
 
   test("an answer without a field of § 2 is no state", () => {
@@ -304,21 +308,21 @@ describe("§ 4: each write route, then read back and compared with its follow-up
   test("PUT and DELETE uebersprungen of a step: the step's flag read back", async () => {
     for (const value of [true, false]) {
       const f = fake();
-      const state = skipped(OPEN, "gaeste_partner", value);
-      answer(f, `${value ? "PUT" : "DELETE"} ${skipPath("gaeste_partner")}`, state);
+      const state = skipped(OPEN, "festleitung_team", value);
+      answer(f, `${value ? "PUT" : "DELETE"} ${skipPath("festleitung_team")}`, state);
       answer(f, `GET ${READ}`, state);
-      const result = await run(sets(f), SET, { operation: "uebersprungen", event_id: fest, schritt: "gaeste_partner", uebersprungen: value });
+      const result = await run(sets(f), SET, { operation: "uebersprungen", event_id: fest, schritt: "festleitung_team", uebersprungen: value });
       expect(result.status).toBe("completed");
-      expect(writes(f).map((r) => `${r.method} ${r.path}`)).toEqual([`${value ? "PUT" : "DELETE"} ${skipPath("gaeste_partner")}`]);
+      expect(writes(f).map((r) => `${r.method} ${r.path}`)).toEqual([`${value ? "PUT" : "DELETE"} ${skipPath("festleitung_team")}`]);
       expect(reads(f)).toHaveLength(1);
-      expect((result.result as any).schritte.find((step: Step) => step.schritt === "gaeste_partner").uebersprungen).toBe(value);
+      expect((result.result as any).schritte.find((step: Step) => step.schritt === "festleitung_team").uebersprungen).toBe(value);
     }
   });
 
   test("a festival of another club is refused before anything is written", async () => {
     const f = fake();
     f.eventClub = otherClub;
-    const error = await caught(run(sets(f), SET, { operation: "uebersprungen", event_id: fest, schritt: "schichten", uebersprungen: true }));
+    const error = await caught(run(sets(f), SET, { operation: "uebersprungen", event_id: fest, schritt: "gestalten", uebersprungen: true }));
     expect(isConnectorError(error)).toBe(true);
     expect(writes(f)).toEqual([]);
   });
@@ -332,9 +336,9 @@ describe("§ 4: each write route, then read back and compared with its follow-up
     ["PUT eingerichtet, the write answer of another form", { operation: "eingerichtet", eingerichtet: true }, `PUT ${DONE}`, { ok: true }, DONE_STATE],
     ["PUT eingerichtet, the read-back of another form", { operation: "eingerichtet", eingerichtet: true }, `PUT ${DONE}`, DONE_STATE, { ...DONE_STATE, schritte: undefined }],
     ["PUT eingerichtet, the read-back fails", { operation: "eingerichtet", eingerichtet: true }, `PUT ${DONE}`, DONE_STATE, createConnectorError({ code: "UPSTREAM_UNAVAILABLE", message: "down", request_id: "synthetic", retryable: true })],
-    ["PUT uebersprungen, read back not skipped", { operation: "uebersprungen", schritt: "schichten", uebersprungen: true }, `PUT ${skipPath("schichten")}`, skipped(OPEN, "schichten", true), OPEN],
-    ["DELETE uebersprungen, read back still skipped", { operation: "uebersprungen", schritt: "schichten", uebersprungen: false }, `DELETE ${skipPath("schichten")}`, OPEN, skipped(OPEN, "schichten", true)],
-    ["PUT uebersprungen, the step missing in the read-back", { operation: "uebersprungen", schritt: "schichten", uebersprungen: true }, `PUT ${skipPath("schichten")}`, skipped(OPEN, "schichten", true), { ...OPEN, schritte: STEPS.filter((step) => step.schritt !== "schichten") }],
+    ["PUT uebersprungen, read back not skipped", { operation: "uebersprungen", schritt: "gestalten", uebersprungen: true }, `PUT ${skipPath("gestalten")}`, skipped(OPEN, "gestalten", true), OPEN],
+    ["DELETE uebersprungen, read back still skipped", { operation: "uebersprungen", schritt: "gestalten", uebersprungen: false }, `DELETE ${skipPath("gestalten")}`, OPEN, skipped(OPEN, "gestalten", true)],
+    ["PUT uebersprungen, the step missing in the read-back", { operation: "uebersprungen", schritt: "gestalten", uebersprungen: true }, `PUT ${skipPath("gestalten")}`, skipped(OPEN, "gestalten", true), { ...OPEN, schritte: STEPS.filter((step) => step.schritt !== "gestalten") }],
   ];
   for (const [name, input, route, written, readBack] of MISMATCH) {
     test(`${name}: no success (UPSTREAM_UNAVAILABLE in the tool set), one write`, async () => {
@@ -364,8 +368,8 @@ describe("§ 4: each write route, then read back and compared with its follow-up
       [404, "NOT_FOUND", "nicht_gefunden", "festival_setup_nicht_gefunden"],
     ] as const) {
       const f = fake();
-      f.fails.set(`PUT ${skipPath("schichten")}`, { status, code, body: { code: service } });
-      const error = await caught(run(sets(f), SET, { operation: "uebersprungen", event_id: fest, schritt: "schichten", uebersprungen: true }));
+      f.fails.set(`PUT ${skipPath("gestalten")}`, { status, code, body: { code: service } });
+      const error = await caught(run(sets(f), SET, { operation: "uebersprungen", event_id: fest, schritt: "gestalten", uebersprungen: true }));
       expect(error).toMatchObject({ code, detail: reason });
       expect(reads(f)).toEqual([]);
       const shown = publicToolError(toolContext, "https://mcp.example", error, "write", SET);
@@ -404,7 +408,7 @@ describe("FS-A6 through the connector: saved is success or SAVED_RESPONSE_UNREAD
       if (method === "GET" && target.pathname.endsWith(READ)) return Response.json(readBack);
       if (method !== "GET") {
         writesSent.push(`${method} ${target.pathname}`);
-        if (target.pathname.endsWith(skipPath("schichten"))) return Response.json(written);
+        if (target.pathname.endsWith(skipPath("gestalten"))) return Response.json(written);
       }
       return Response.json({ detail: "unexpected" }, { status: 404 });
     }) as unknown as typeof fetch;
@@ -425,14 +429,14 @@ describe("FS-A6 through the connector: saved is success or SAVED_RESPONSE_UNREAD
     const client = new Client({ name: "test-client", version: "1.0.0" });
     await client.connect(clientTransport);
     try {
-      return await client.callTool({ name: domainToolName(SET), arguments: { input: { operation: "uebersprungen", event_id: fest, schritt: "schichten", uebersprungen: true }, idempotency_key: key } }) as unknown as Answer;
+      return await client.callTool({ name: domainToolName(SET), arguments: { input: { operation: "uebersprungen", event_id: fest, schritt: "gestalten", uebersprungen: true }, idempotency_key: key } }) as unknown as Answer;
     } finally {
       await client.close();
     }
   }
 
   test("the follow-up state read back: success with the state, one write", async () => {
-    const state = skipped(OPEN, "schichten", true);
+    const state = skipped(OPEN, "gestalten", true);
     serve(state, state);
     const store = new InMemoryDomainStateStore();
     try {
@@ -440,15 +444,15 @@ describe("FS-A6 through the connector: saved is success or SAVED_RESPONSE_UNREAD
       expect(answer.isError).not.toBe(true);
       expect(answer.structuredContent.result).toEqual(state);
       expect(writesSent).toHaveLength(1);
-      expect(writesSent[0]!.startsWith("PUT ") && writesSent[0]!.endsWith(skipPath("schichten"))).toBe(true);
+      expect(writesSent[0]!.startsWith("PUT ") && writesSent[0]!.endsWith(skipPath("gestalten"))).toBe(true);
     } finally {
       await store.close();
     }
   });
 
   for (const [name, written, readBack] of [
-    ["the read-back does not show the step skipped", skipped(OPEN, "schichten", true), OPEN],
-    ["the write answer of another form", { gespeichert: true }, skipped(OPEN, "schichten", true)],
+    ["the read-back does not show the step skipped", skipped(OPEN, "gestalten", true), OPEN],
+    ["the write answer of another form", { gespeichert: true }, skipped(OPEN, "gestalten", true)],
   ] as const) {
     test(`${name}: SAVED_RESPONSE_UNREADABLE, never "saved", one write`, async () => {
       serve(written, readBack);

@@ -13,6 +13,12 @@ Die Einträge folgen
 
 ### Added
 
+- Festleitung je Fest und vier Basis-Schritte (Vertrag festival-setup v2, angenommen 2026-12-15; nur DEV): neue Aktion
+  `cai.event.50.festival_lead` mit `get` und `set` (ein oder zwei aktive Mitglieder, `[]` entfernt; Setzen braucht
+  zusätzlich `view_members`, liest zurück und vergleicht mit der gesendeten Liste, sonst `SAVED_RESPONSE_UNREADABLE`).
+  Der Einrichtungsstand kennt die vier Schritte `tage_ort`, `gelaende_bereiche`, `festleitung_team`, `gestalten` und die
+  Zahlen `festleitung` und `festseite_angelegt`; die entfallenen Schritte nimmt `cai.event.49` nicht mehr an. Neue
+  öffentliche Fehlerpunkte `festival_lead_*`; 503 `festleitung_nicht_pruefbar` gilt als „nichts geschrieben“.
 - Einrichtungsstand eines Fests per CLI (Vertrag festival-setup v1 § 6, angenommen 2026-12-15; nur DEV): neue Aktion
   `cai.event.48.festival_setup` liest den Stand der Einrichte-Liste unverändert (`null` in `zustand`, `zahlen` und
   `eingerichtet_at` bleibt `null`). Neue Aktion `cai.event.49.festival_setup_set` mit `eingerichtet` (setzen; Zurücksetzen

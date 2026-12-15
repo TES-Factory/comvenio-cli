@@ -429,7 +429,9 @@ function upstreamError(
   // these two codes of the task-service.
   // festival-announcement v1.1 § 3.2: the event-service could not resolve the recipients (task-, member- or
   // role-service down) and refused before it stored anything. Only this code of the event-service.
-  if (status === 503 && service === "event" && body.code === "empfaenger_nicht_ermittelbar") {
+  // festival-setup v2 § 2.4: 503 festleitung_nicht_pruefbar, the member-service could not confirm the members; the
+  // event-service refused before it wrote anything.
+  if (status === 503 && service === "event" && (body.code === "empfaenger_nicht_ermittelbar" || body.code === "festleitung_nicht_pruefbar")) {
     return { code: "CONFLICT", retryable: false, detail: body.code, nothing_written: true };
   }
   if (status === 503 && service === "task" && (body.code === "mitglied_nicht_pruefbar" || body.code === "mitglieder_nicht_verfuegbar")) {
