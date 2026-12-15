@@ -96,6 +96,37 @@ describe("finance belege", () => {
     }
   });
 
+  // finanz-pruefsicherheit v1c § 5, C4 (CLI part): with only view_finances the command stays usable.
+  // It reads the journal and calls `receipt_file` per entry (GET /entries/{id}/receipt/file); it
+  // never touches the audit export or its package, which need the club-wide manage_finances.
+  test("C4: finance belege ruft nur lesende Operationen und nie ein Paket oder einen Export (view_finances genügt)", async () => {
+    const ordner = mkdtempSync(join(tmpdir(), "belege-"));
+    const aufrufe: JsonLike[] = [];
+    const aktionen: string[] = [];
+    const fake = {
+      async callAction(input: { action_id?: string; input: JsonLike }) {
+        aktionen.push(String(input.action_id));
+        return client(aufrufe).callAction(input as never);
+      },
+    } as unknown as CliConnectorClient;
+    try {
+      const antwort = await runBelege(fake, { year: "2025", out: ordner });
+      expect(antwort).toMatchObject({ entries: 4, downloaded: 2, failed: 0 });
+      const operationen = new Set(aufrufe.map((a) => String(a.operation)));
+      expect([...operationen].sort()).toEqual(["journal", "list", "receipt_file"]);
+      expect(aufrufe.filter((a) => a.operation === "receipt_file").map((a) => a.entry_id)).toEqual(["e1", "e3"]);
+      // Neither the audit-export area nor a package operation is called.
+      expect(aktionen.some((a) => a.includes("audit_export"))).toBe(false);
+      expect(aufrufe.some((a) => /package|audit_export|download/u.test(JSON.stringify(a)))).toBe(false);
+      // The operation behind `receipt_file` is the single-receipt route, read only.
+      const hub = readFileSync(join(import.meta.dir, "../apps/mcp-server/src/tools/finance/hub.ts"), "utf-8");
+      expect(hub).toMatch(/op: "receipt_file", method: "GET", template: "\/entries\/\{entry_id\}\/receipt\/file"[^\n]*risk: "read"/u);
+      expect(hub).not.toContain("/package");
+    } finally {
+      rmSync(ordner, { recursive: true, force: true });
+    }
+  });
+
   test("vorhandene Dateien bleiben, ein Fehler steht im Verzeichnis und setzt Exit 1", async () => {
     const ordner = mkdtempSync(join(tmpdir(), "belege-"));
     const vorher = process.exitCode;
