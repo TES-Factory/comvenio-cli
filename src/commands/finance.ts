@@ -117,7 +117,7 @@ export function registerFinanceCommands(cli: CAC): void {
     .option("--none", "beleg-event: das Event des Belegs entfernen")
     .option("--event-posten", "beleg-buchen: statt --position auf den Hauptposten des Events buchen — fehlt er, wird er im Vereinsplan des Eventjahrs angelegt")
     .option("--input <json>", `finance run: Eingabe als ${INPUT_OPTION_HELP} (ohne club_id — der Verein kommt aus der Anmeldung)`)
-    .option("--out <datei>", "finance run audit-export download: den Prüfexport als Datei schreiben (Prüfsumme wird geprüft); finance pruefung: Basisname für <name>.md und <name>.json")
+    .option("--out <datei>", "finance run audit-export download|package: den Prüfexport bzw. das Paket mit Belegen als Datei schreiben (Prüfsumme wird geprüft); finance pruefung: Basisname für <name>.md und <name>.json")
     .option("--no-confirm", "Kritische Schritte nicht selbst bestätigen, sondern die Vorschau ausgeben")
     .option("--idempotency-key <uuid>", "finance run, die Kurzbefehle (etwa entry-create) und finance pruefung --kennzeichnen: fester Schlüssel eines Schreibschritts — ein Wiederholungslauf mit demselben Schlüssel und derselben Eingabe liefert 24 Stunden lang das erste Ergebnis statt einer zweiten Wirkung")
     .option("--label <text>", "finance pair: Name des Geräts in der Web-App (Vorgabe: CLI · <Rechnername>)")
