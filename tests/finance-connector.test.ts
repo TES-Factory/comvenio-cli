@@ -1,4 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { assertClubWideOptions, callFinance, CLUB_WIDE_OPERATIONS, checkClubChoice, FINANCE_AREAS, findConfirmation, mapClassic, needsFinanceUnlock, runClassic, runHub } from "../src/commands/finance-connector.ts";
 import type { CliConnectorClient } from "../src/mcp/client.ts";
@@ -573,5 +577,39 @@ describe("finance run audit-assignment", () => {
     const { calls, client } = recorder();
     await expect(runHub(client, "audit-assignment", "list", { input: "{}", department: "22222222-2222-4222-8222-222222222222" })).rejects.toThrow("--department");
     expect(calls).toEqual([]);
+  });
+});
+
+// finanz-pruefsicherheit v1c: package and packages of an audit export read without a key or confirmation.
+describe("finance run audit-export package", () => {
+  function recorder() {
+    const calls: Array<{ action_id: string; input: Record<string, unknown>; idempotency_key?: string }> = [];
+    const bytes = Buffer.from("PK-paket");
+    const client = {
+      async callAction(input: { action_id: string; input: Record<string, unknown>; idempotency_key?: string }) {
+        calls.push(input);
+        if (input.input.operation === "package") {
+          return { status: "completed", result: { content_type: "application/zip", size_bytes: bytes.byteLength, sha256: createHash("sha256").update(bytes).digest("hex"), content_base64: bytes.toString("base64") } };
+        }
+        return { status: "completed", result: [] };
+      },
+      async confirm() { throw new Error("no confirmation expected"); },
+    } as unknown as CliConnectorClient;
+    return { calls, client, bytes };
+  }
+
+  test("packages reads without a key", async () => {
+    const { calls, client } = recorder();
+    await runHub(client, "audit-export", "packages", { input: '{"plan_id": "p", "export_id": "e"}' });
+    expect(calls.map((call) => [call.action_id, call.input.operation, call.idempotency_key === undefined])).toEqual([["cai.finance.30.audit_export", "packages", true]]);
+  });
+
+  test("package with --out writes the file after checking the checksum", async () => {
+    const { calls, client, bytes } = recorder();
+    const out = join(mkdtempSync(join(tmpdir(), "pkg-")), "paket.zip");
+    const result = await runHub(client, "audit-export", "package", { input: '{"plan_id": "p", "export_id": "e"}', out });
+    expect(calls.map((call) => [call.input.operation, call.idempotency_key === undefined])).toEqual([["package", true]]);
+    expect(readFileSync(out).equals(bytes)).toBe(true);
+    expect(result).toMatchObject({ written: out, size_bytes: bytes.byteLength });
   });
 });

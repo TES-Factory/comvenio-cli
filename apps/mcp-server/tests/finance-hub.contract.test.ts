@@ -297,6 +297,60 @@ describe("Finance Hub: Prüfexport als Datei", () => {
   });
 });
 
+describe("Finance Hub: Paket mit Belegen (finanz-pruefsicherheit v1c § 4-6)", () => {
+  const base = `/clubs/${clubId}/finance-plans/by-id/${planId}/audit-exports/${reportId}`;
+
+  test("package and packages are read operations", () => {
+    const operations = HUB_ACTION_DEFINITIONS["cai.finance.30.audit_export"]!.operations;
+    expect(Object.keys(operations)).toEqual(expect.arrayContaining(["package", "packages"]));
+    expect(operations.package!.execution_gate).toBe("inline");
+    expect(operations.packages!.execution_gate).toBe("inline");
+  });
+
+  test("package returns the bytes like download, on the package route", async () => {
+    const bytes = new TextEncoder().encode("PK-paket-mit-belegen");
+    const { calls, client } = recording(() => null, { content_type: "application/zip", bytes });
+    const result = await createK14ToolSet({ client }).execute({
+      action_id: "cai.finance.30.audit_export",
+      input: { club_id: clubId, operation: "package", plan_id: planId, export_id: reportId },
+      context,
+      capability_snapshot: manager,
+    });
+    expect(calls[0]?.method).toBe("GET");
+    expect(calls[0]?.path).toBe(`${base}/package`);
+    expect(result.result).toEqual({
+      content_type: "application/zip",
+      size_bytes: bytes.byteLength,
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+      content_base64: Buffer.from(bytes).toString("base64"),
+    });
+  });
+
+  test("packages lists as JSON on the packages route", async () => {
+    const { calls, client } = recording(() => [{ package_id: "p-1" }]);
+    const result = await createK14ToolSet({ client }).execute({
+      action_id: "cai.finance.30.audit_export",
+      input: { club_id: clubId, operation: "packages", plan_id: planId, export_id: reportId },
+      context,
+      capability_snapshot: manager,
+    });
+    expect(calls[0]?.method).toBe("GET");
+    expect(calls[0]?.path).toBe(`${base}/packages`);
+    expect(result.result).toEqual([{ package_id: "p-1" }]);
+  });
+
+  test("package needs plan_id and export_id", async () => {
+    const { calls, client } = recording(() => null, { content_type: "application/zip", bytes: new Uint8Array(1) });
+    await expect(createK14ToolSet({ client }).execute({
+      action_id: "cai.finance.30.audit_export",
+      input: { club_id: clubId, operation: "package", plan_id: planId },
+      context,
+      capability_snapshot: manager,
+    })).rejects.toBeDefined();
+    expect(calls).toHaveLength(0);
+  });
+});
+
 // budget-organigramm-04 (cai.finance.36): Baum, Rahmen, Abrechnung, Rubriken, Aufteilen.
 describe("Finance Hub: Budget im Organigramm", () => {
   const jugendId = "abababab-abab-4bab-8bab-abababababab";

@@ -1057,6 +1057,9 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     // Ein übergebener Stand für die Betriebsprüfung — gespeichert, nie gelöscht.
     { op: "create", method: "POST", template: `${BY_ID}/audit-exports`, path: (i) => `${byId(i)}/audit-exports`, risk: "critical", shape: { plan_id: uuid }, body: () => ({}), multiDepartment: true },
     { op: "download", method: "GET", template: `${BY_ID}/audit-exports/{export_id}/download`, path: (i) => `${byId(i)}/audit-exports/${str(i, "export_id")}/download`, risk: "read", shape: { plan_id: uuid, export_id: uuid }, binary: true },
+    // finanz-pruefsicherheit v1c § 4-6: the package with receipts (binary, same buffered path and size limit as download) and its issued list.
+    { op: "package", method: "GET", template: `${BY_ID}/audit-exports/{export_id}/package`, path: (i) => `${byId(i)}/audit-exports/${str(i, "export_id")}/package`, risk: "read", shape: { plan_id: uuid, export_id: uuid }, binary: true },
+    { op: "packages", method: "GET", template: `${BY_ID}/audit-exports/{export_id}/packages`, path: (i) => `${byId(i)}/audit-exports/${str(i, "export_id")}/packages`, risk: "read", shape: { plan_id: uuid, export_id: uuid } },
   ] },
   "cai.finance.31.finance_views": { source: "event-finance|views", ops: [
     // belegerfassung-01/-03: the club's receipt inbox and one receipt (its

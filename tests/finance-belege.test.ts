@@ -121,7 +121,10 @@ describe("finance belege", () => {
       // The operation behind `receipt_file` is the single-receipt route, read only.
       const hub = readFileSync(join(import.meta.dir, "../apps/mcp-server/src/tools/finance/hub.ts"), "utf-8");
       expect(hub).toMatch(/op: "receipt_file", method: "GET", template: "\/entries\/\{entry_id\}\/receipt\/file"[^\n]*risk: "read"/u);
-      expect(hub).not.toContain("/package");
+      // The package route exists since finanz-pruefsicherheit v1c, but only as an audit-export operation, never in the receipt_file line.
+      const receiptLine = hub.split(/\r?\n/u).find((line) => line.includes('op: "receipt_file"')) ?? "";
+      expect(receiptLine).not.toContain("/package");
+      expect(hub.split(/\r?\n/u).filter((line) => line.includes("/package")).every((line) => /op: "packages?"/u.test(line))).toBe(true);
     } finally {
       rmSync(ordner, { recursive: true, force: true });
     }
