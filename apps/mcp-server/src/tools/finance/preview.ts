@@ -655,6 +655,58 @@ async function fundingPreview(operation: string, data: JsonObject, context: Requ
   return null;
 }
 
+// finance-audit-assignment v1.3 § 5: what the web app warns about when it assigns, computed the same
+// way before the click. The reads (candidates of the plan, the plan) are the ones of the preview only.
+type AuditReason = "FINANCE_RIGHT" | "BOOKED" | "CLOSED";
+const AUDIT_REASON_WORDS: Readonly<Record<AuditReason, string>> = { FINANCE_RIGHT: "verwaltet Finanzen", BOOKED: "hat im Jahr gebucht", CLOSED: "hat abgeschlossen" };
+function dayOf(value: JsonValue | undefined): string | null { return typeof value === "string" && /^\d{4}-\d{2}-\d{2}/u.test(value) ? value.slice(0, 10) : null; }
+async function auditConfirmCheck(client: ComvenioApiClient | undefined, context: RequestContext, data: JsonObject): Promise<{ effect: { may_confirm: boolean | null; independent: boolean | null; not_independent_reason: JsonValue; period_end: string | null; confirm_hints: string[] }; sentences: string[] }> {
+  const planId = typeof data.finance_plan_id === "string" ? data.finance_plan_id : null;
+  const userId = typeof data.user_id === "string" ? data.user_id : null;
+  let independent: boolean | null = null;
+  let reason: AuditReason | null = null;
+  let periodKnown = false;
+  let periodEnd: string | null = null;
+  if (client && context.club_id && planId && userId) {
+    try {
+      const rows = await request(client, context, "GET", `/clubs/${context.club_id}/finance-plans/by-id/${planId}/audit-candidates`);
+      const found = Array.isArray(rows) ? rows.map(record).find((row) => row.user_id === userId) : undefined;
+      if (found && typeof found.independent === "boolean") {
+        independent = found.independent;
+        const word = found.not_independent_reason ?? found.reason;
+        if (word === "FINANCE_RIGHT" || word === "BOOKED" || word === "CLOSED") reason = word;
+      }
+    } catch { /* unknown stays null */ }
+    try {
+      const plan = record(await request(client, context, "GET", `/clubs/${context.club_id}/finance-plans/by-id/${planId}`));
+      // A plan of another club shows nothing: the preview runs before the service's own checks.
+      if (plan.id === planId && plan.club_id === context.club_id) { periodKnown = true; periodEnd = dayOf(plan.period_end); }
+    } catch { /* unknown stays unread */ }
+  }
+  const validUntil = dayOf(data.valid_until as JsonValue);
+  const hints: string[] = [];
+  const sentences: string[] = [];
+  if (independent === false) {
+    hints.push("not_independent");
+    sentences.push(`Die Person ist für diesen Plan nicht unabhängig${reason ? ` (${AUDIT_REASON_WORDS[reason]})` : ""}: Die Zuweisung ruht, der Dienst lehnt sie ab oder sie kann nicht bestätigen.`);
+  } else if (independent === null) {
+    hints.push("independence_unknown");
+    sentences.push("Ob die Person unabhängig ist, konnte nicht gelesen werden.");
+  }
+  if (!periodKnown) {
+    hints.push("period_unknown");
+    sentences.push("Das Ende des Zeitraums konnte nicht gelesen werden.");
+  } else if (periodEnd === null) {
+    hints.push("period_undefined");
+    sentences.push("Der Zeitraum des Plans ist unvollständig: Bestätigen ist erst mit Anfang und Ende möglich.");
+  } else if (validUntil !== null && validUntil <= periodEnd) {
+    hints.push("valid_until_not_after_period_end");
+    sentences.push(`Mit diesem Enddatum kann die Person lesen, aber nicht bestätigen: Der Zeitraum endet am ${periodEnd}.`);
+  }
+  const mayConfirm = independent === null || !periodKnown ? null : hints.length === 0;
+  return { effect: { may_confirm: mayConfirm, independent, not_independent_reason: reason, period_end: periodEnd, confirm_hints: hints }, sentences };
+}
+
 export async function buildK14Preview(definition: K14ActionDefinition, operation: K14OperationDefinition, input: JsonValue, context: RequestContext, client?: ComvenioApiClient): Promise<K14PreviewContent> {
   const data = record(input);
   if (definition.action_id === "cai.finance.39.budget_period") await periodDefaults(data, context, client, PERIOD_WINDOW_OPS.has(operation.operation));
@@ -900,20 +952,34 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
   // names the plan year and its label.
   let auditAssignment: Pick<K14PreviewContent, "safe_summary"> = {};
   if (definition.action_id === "cai.finance.48.audit_assignment" && operation.operation === "create") {
+    // finance-audit-assignment v1.3 § 5: may_confirm from the independence (candidates) and from
+    // valid_until against period_end of the plan. null (never a guess) when a read fails.
+    const check = await auditConfirmCheck(client, context, data);
     effects.push({
       type: "audit_assignment_create", finance_plan_id: data.finance_plan_id ?? null, user_id: data.user_id ?? null, valid_until: data.valid_until ?? null,
-      read_only: true, may_mark_as_audited: true, ends_access_for_good: false,
+      read_only: true, ends_access_for_good: false, ...check.effect,
     });
     auditAssignment = {
-      safe_summary: `Die Person ${String(data.user_id)} darf den Plan ${String(data.finance_plan_id)} bis einschließlich ${String(data.valid_until)} lesen und als geprüft kennzeichnen, sonst nichts ändern. `
-        + "Sie muss Mitglied des Vereins sein; der Plan darf kein Entwurf sein. Hat die Person daneben ein Finanzrecht, begrenzt die Zuweisung sie nicht.",
+      safe_summary: `Die Person ${String(data.user_id)} darf den Plan ${String(data.finance_plan_id)} bis einschließlich ${String(data.valid_until)} lesen`
+        + (check.effect.may_confirm === true ? " und nach dem Ende des Zeitraums bestätigen, sonst nichts ändern. " : ", sonst nichts ändern. ")
+        + "Sie muss Mitglied des Vereins sein; der Plan darf kein Entwurf sein. Hat die Person daneben ein Finanzrecht, begrenzt die Zuweisung sie nicht."
+        + check.sentences.map((sentence) => ` ${sentence}`).join("")
+        + " Die Person erhält einen Hinweis in Comvenio und per E-Mail.",
     };
   }
   if (definition.action_id === "cai.finance.48.audit_assignment" && operation.operation === "end") {
     effects.push({ type: "audit_assignment_end", assignment_id: data.assignment_id ?? null, ends_access_for_good: true });
     auditAssignment = {
       safe_summary: `Die Zuweisung ${String(data.assignment_id)} wird beendet. Der Zugang der Person zum Haushaltsjahr endet sofort und lebt nicht wieder auf; `
-        + "wer es weiter prüfen soll, braucht eine neue Zuweisung.",
+        + "wer es weiter prüfen soll, braucht eine neue Zuweisung. Die Person erhält einen Hinweis.",
+    };
+  }
+  // finance-audit-assignment v1.4 § 2.5: the notice goes out again; at most 3 times per assignment.
+  if (definition.action_id === "cai.finance.48.audit_assignment" && operation.operation === "notice") {
+    effects.push({ type: "audit_assignment_notice", assignment_id: data.assignment_id ?? null, read_only: true });
+    auditAssignment = {
+      safe_summary: `Der Hinweis zur Zuweisung ${String(data.assignment_id)} wird erneut per Comvenio und E-Mail an die Person gesendet (höchstens 3 Wiederholungen). `
+        + "Der Zugang ändert sich nicht; der Hinweis ist kein Zugang.",
     };
   }
   // steuerprofil v2: what the person confirms before a case is closed by hand, a declaration is

@@ -47,6 +47,8 @@ export type FinanceCommandOpts = {
   // belegerfassung-01/-03: beleg-anhaengen, beleg-buchen.
   entry?: string;
   position?: string;
+  // finance-audit-assignment v1.3 § 5: finance run audit-assignment candidates --plan <id>.
+  plan?: string;
   // belegerfassung-10: beleg-event --event, beleg-event --none, beleg-buchen --event-posten.
   event?: string;
   none?: boolean;
@@ -112,6 +114,7 @@ export function registerFinanceCommands(cli: CAC): void {
     .option("--account <id>", "entry-create: Geldkonto der Buchung (Pflicht, sobald der Verein Geldkonten führt)")
     .option("--receipt-reason <text>", "entry-create: Begründung eines Eigenbelegs (10–500 Zeichen), wenn kein Beleg vorliegt")
     .option("--entry <id>", "beleg-anhaengen: die Buchung, an die der Beleg kommt")
+    .option("--plan <id>", "finance run audit-assignment candidates: der Plan, für den Prüfer gewählt werden")
     .option("--position <id>", "beleg-buchen: der Posten, auf den der Beleg gebucht wird (etwa der Posten eines Events)")
     .option("--event <id>", "beleg-event: das Event, zu dem der Beleg gehört")
     .option("--none", "beleg-event: das Event des Belegs entfernen")

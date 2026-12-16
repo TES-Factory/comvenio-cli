@@ -59,7 +59,8 @@ export const FINANCE_AREAS: Record<string, string> = {
   // finance-payment-notes-cli v1 § 1: payment day and chain of notes of an entry, payment groups.
   "payment-date": "cai.finance.46.payment_date",
   "document-group": "cai.finance.47.document_group",
-  // finance-audit-assignment v1 § 8: assign a member a budget year to audit (list, create, end).
+  // finance-audit-assignment v1 § 8, v1.3 § 5, v1.4 § 2: assign a member a budget year to audit
+  // (list, candidates, create, end, notice).
   "audit-assignment": "cai.finance.48.audit_assignment",
   // steuerprofil v2.4 § C, v2 § 5, v2.2 § A: clarification cases, declarations towards the tax office,
   // input tax allocation keys.
@@ -349,7 +350,7 @@ export function mapClassic(action: string, id: string | undefined, opts: Finance
 
 /** Lesende Teiloperationen des Hubs — alles andere schreibt und bekommt einen Idempotenz-Schlüssel. */
 const READ_OPERATIONS = new Set([
-  "list", "show", "positions", "summary", "journal", "entries_without_receipt", "sphere_report", "dashboard", "audit_check", "audit_labels", "receipt_file",
+  "list", "candidates", "show", "positions", "summary", "journal", "entries_without_receipt", "sphere_report", "dashboard", "audit_check", "audit_labels", "receipt_file",
   "opening_versions", "cash_book", "reconciliation", "versions", "account_choices", "result",
   "open_items", "resolutions", "version", "download", "package", "packages", "event", "event_reconciliation", "series_comparison",
   "department_history", "object", "feasibility", "funding_summary", "loan_details", "loan_show", "cashflow_list",
@@ -660,6 +661,14 @@ export async function runHub(client: CliConnectorClient, area: string | undefine
   if (parsed) input = { ...input, ...(parsed as JsonObject) };
   if ("club_id" in input) throw new Error("Der Verein kommt aus der OAuth-Anmeldung; club_id gehört nicht in die Eingabe.");
   assertClubWideOptions(area, opts, operation, input);
+  // finance-audit-assignment v1.3 § 5: --plan names the plan of `audit-assignment candidates`.
+  if (opts.plan !== undefined) {
+    if (area !== "audit-assignment" || operation !== "candidates") throw new Error("--plan gilt nur für finance run audit-assignment candidates.");
+    input = { ...input, finance_plan_id: opts.plan };
+  }
+  if (area === "audit-assignment" && operation === "candidates" && typeof input.finance_plan_id !== "string") {
+    throw new Error("finance run audit-assignment candidates braucht den Plan: --plan <id>.");
+  }
   const write = !READ_OPERATIONS.has(operation);
   if (write && EXPLICIT_CONFIRMATION.has(`${actionId}:${operation}`)) {
     const result = await callFinance(client, actionId, { ...input, operation }, { write, confirm: false, key: opts.idempotencyKey });

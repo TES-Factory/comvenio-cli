@@ -612,7 +612,9 @@ describe("K14: der Routenvertrag nennt die Vorpruefungen", () => {
       // finance-payment-notes-cli v1 § 4.1: every entry and group with the positive club check, every group with its account.
       "cai.finance.46.payment_date", "cai.finance.47.document_group",
       // steuerprofil v2: update reads the stored declaration or key before the PUT (it replaces the record).
-      "cai.finance.50.tax_declaration", "cai.finance.51.input_tax_key"];
+      "cai.finance.50.tax_declaration", "cai.finance.51.input_tax_key",
+      // finance-audit-assignment v1.3 § 5: the preview of create reads the candidates and the plan.
+      "cai.finance.48.audit_assignment"];
     for (const definition of finance.listDefinitions()) {
       const routen = Object.values(definition.operations).flatMap((operation) => operation.backend_routes);
       const hatPreflight = routen.some((route) => route.purpose === "preflight");
@@ -644,7 +646,7 @@ describe("K16-01: das Leserecht Finanzen einsehen", () => {
     // finanz-fluss v1.1a § 6.5: the cash shortfall cases name the responsible person, reasons and
     // references — the service reads them only with „Finanzen verwalten“ (Gegenlesen PR C, 25).
     // finance-audit-assignment v1 § 3: the list of the assignments names persons — the same right as the write.
-    const nurVerwaltenLesen = new Set(["cai.finance.24.money_account shortfalls", "cai.finance.24.money_account shortfall_show", "cai.finance.24.money_account shortfall_versions", "cai.finance.48.audit_assignment list"]);
+    const nurVerwaltenLesen = new Set(["cai.finance.24.money_account shortfalls", "cai.finance.24.money_account shortfall_show", "cai.finance.24.money_account shortfall_versions", "cai.finance.48.audit_assignment list", "cai.finance.48.audit_assignment candidates"]);
     const verwaltet = definitionen.flatMap((definition) => Object.values(definition.operations).filter((operation) => nurVerwaltenLesen.has(`${definition.action_id} ${operation.operation}`)));
     // definitionen lists the hub actions twice (K14 and hub); every named operation is found.
     expect(new Set(definitionen.flatMap((definition) => Object.values(definition.operations).map((operation) => `${definition.action_id} ${operation.operation}`)).filter((key) => nurVerwaltenLesen.has(key)))).toEqual(nurVerwaltenLesen);

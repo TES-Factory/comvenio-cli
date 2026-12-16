@@ -937,6 +937,8 @@ const REVIEWED_REFUSALS: ReadonlySet<string> = new Set(["invitation_required", "
 const REVIEWED_REFUSALS_OF_ACTION: ReadonlyMap<string, string> = new Map([
   ["grant_manage_required", "cai.finance.40.crypto"],
   ["target_has_no_finance_right", "cai.finance.40.crypto"],
+  // finance-audit-assignment v1.3 § 2: only a person with an effective, independent assignment sets the label.
+  ["audit_label_assignee_only", "cai.finance.21.plan_period"],
   // festival-setup v2 § 2.4: naming needs the club-wide view_members; tells nothing about another club or person.
   ["festival_lead_auswahl_ohne_recht", "cai.event.50.festival_lead"],
 ]);
@@ -1469,7 +1471,9 @@ export function publicToolError(
     ? fontRefusalDetail(actionId, connectorError.detail)
     : null;
   const passedDetail = fontDetail ?? (connectorError?.detail
-    && (connectorError.code === "CONFLICT" || connectorError.code === "VALIDATION_FAILED" || reviewedRefusal || reviewedNotFound)
+    // finance-audit-assignment v1.4 § 2.5: the limit of the resend names itself (a wait of a minute does not lift it).
+    && (connectorError.code === "CONFLICT" || connectorError.code === "VALIDATION_FAILED" || reviewedRefusal || reviewedNotFound
+      || (connectorError.code === "RATE_LIMITED" && actionId === "cai.finance.48.audit_assignment" && connectorError.detail === "audit_notice_limit"))
     ? publicDetail(connectorError.detail)
     : null);
   // A reason that says "nothing was written" travels as detail only with the client's mark too:

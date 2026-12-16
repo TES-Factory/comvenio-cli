@@ -280,15 +280,32 @@ apply to the whole club, not to a department.
 1. Read assignments: `comvenio finance run audit-assignment list` (with
    `--input '{"include_ended": true}'` also ended and expired ones). A row names the year and
    label of the plan, the person, the last day with access (`valid_until`) and `active`.
-2. Assign: `comvenio finance run audit-assignment create --input '{"finance_plan_id": "…",
+   It also carries `independent` and `not_independent_reason` (`FINANCE_RIGHT`: manages finances,
+   `BOOKED`: booked or approved in the plan, `CLOSED`: closed or reopened it) and
+   `notice_created_state` (state of the notice to the person: `PENDING`, `QUEUED`, `FAILED`,
+   `NOT_CONFIGURED`; `QUEUED` means accepted, not delivered). A row with `independent: false` is
+   dormant: the person cannot confirm.
+2. Choice: `comvenio finance run audit-assignment candidates --plan <plan-id>` names for each
+   active member with an account `user_id`, `member_id`, `independent` and the reason, without
+   names or roles. Assigning refuses a biased person (`audit_assignee_not_independent`).
+3. Assign: `comvenio finance run audit-assignment create --input '{"finance_plan_id": "…",
    "user_id": "…", "valid_until": "2027-03-31"}'`. The person must be a member of the club, the
    plan must not be a draft, and the last day lies today at the earliest and 12 months ahead at
    the latest. A person and plan have only one effective assignment; to extend, end and assign
    again. The command stops after the preview and names the command `comvenio action confirm …`
-   under `next_step`; only the confirmation writes.
-3. End: `comvenio finance run audit-assignment end --input '{"assignment_id": "…"}'`. The person's
+   under `next_step`; only the confirmation writes. The preview computes `may_confirm`: whether
+   the person counts as independent and whether `valid_until` lies after the end of the period
+   (`period_end`) of the plan; otherwise `confirm_hints` names the reason and the text says "the
+   person can read but not confirm". Confirming is possible only after the period has ended. If
+   something cannot be read, `may_confirm` is `null`. The answer carries `notice` (`QUEUED`,
+   `FAILED`, `NOT_CONFIGURED`): the person gets a notice in Comvenio and by e-mail.
+4. End: `comvenio finance run audit-assignment end --input '{"assignment_id": "…"}'`. The person's
    access to the year ends at once and does not come back. If they keep neither a finance right
-   nor another assignment, their access to the club's encrypted finance data is revoked too.
+   nor another assignment, their access to the club's encrypted finance data is revoked too. The
+   answer carries `notice` here as well.
+5. Send the notice again: `comvenio finance run audit-assignment notice --input
+   '{"assignment_id": "…"}'`, at most three times per assignment (then `audit_notice_limit`); an
+   ended assignment gives `audit_assignment_ended`. The notice is not an access.
 
 **`has_finance_right`:** `true` means the person also holds a finance right (club-wide or at a
 department). The assignment then does not limit them: they keep seeing what that right allows.
@@ -299,8 +316,15 @@ When the assignment is refused, the command names the reason as a code: `audit_p
 (plan is a draft), `audit_assignment_exists` (an effective one exists), `audit_evidence_pending`
 (the proof of the switch to the payment day is missing; it arises when a person with write right
 unlocks the finance data), `audit_assignment_ended` (already ended or expired),
-`audit_assignment_date_invalid` (last day outside the limits) and `audit_assignee_not_member` (the
-person is not a member).
+`audit_assignment_date_invalid` (last day outside the limits), `audit_assignee_not_member` (the
+person is not a member) and `audit_assignee_not_independent` (the person has a finance right, booked
+or closed; the reason is in the message).
+
+The label "budget year audited" is set only by a person with an effective, independent assignment
+for the plan (`audit_label_assignee_only`, 403, for `plan-period audit_label_set` and
+`finance pruefung --kennzeichnen`), and only after the period has ended (`plan_period_not_ended`,
+409). Each person confirms for themselves; the plan counts as audited once the number of
+confirmations reaches the club's setting.
 
 ### VAT: clarification cases, declarations and input tax allocation keys
 
@@ -783,7 +807,7 @@ Purpose: Der Arbeitsplatz des Kassiers für alles, was als Beleg hereinkommt: zu
 - `cai.finance.45.payment_date_probe` — report (read) · Scopes: `finance.read`
 - `cai.finance.46.payment_date` — show, set, note (read, change with confirmation) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.47.document_group` — show, create, add, replace, remove, dissolve, approve, reverse, note (read, change with confirmation, change) · Scopes: `finance.read`, `finance.write`
-- `cai.finance.48.audit_assignment` — list, create, end (read, change with confirmation) · Scopes: `finance.read`, `finance.write`
+- `cai.finance.48.audit_assignment` — list, create, end, notice, candidates (read, change with confirmation) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.49.tax_clarification` — list, show, versions, resolve, reopen (read, change with confirmation, change) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.50.tax_declaration` — list, show, create, update, delete (read, change, change with confirmation) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.51.input_tax_key` — list, show, turnover_suggestion, create, update, delete, finalize (read, change, change with confirmation) · Scopes: `finance.read`, `finance.write`
