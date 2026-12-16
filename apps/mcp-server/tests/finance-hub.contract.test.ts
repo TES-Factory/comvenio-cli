@@ -60,22 +60,25 @@ function recording(answer: (request: ComvenioApiRequest) => JsonValue, bytes?: C
 }
 
 describe("Finance Hub: Inventar", () => {
-  test("26 Aktionen mit ihren Teiloperationen, keine davon öffnet einen Plan wieder", () => {
+  test("29 Aktionen mit ihren Teiloperationen, keine davon öffnet einen Plan wieder", () => {
     // +1 budget-saison-03 (cai.finance.37.budget_season), +1 buchhaltung-13-04 (cai.finance.38.entry_detail),
     // +1 bereich-als-sicht-04 (cai.finance.39.budget_period), +1 Datenhoheit Stufe 2 (cai.finance.40.crypto),
     // +2 steuerprofil v1 (cai.finance.42.tax_profile, cai.finance.43.tax_values),
     // +1 steuerprofil v2.5 § H.2 (cai.finance.45.payment_date_probe),
     // +2 finance-payment-notes-cli v1 (cai.finance.46.payment_date, cai.finance.47.document_group),
-    // +1 finance-audit-assignment v1 (cai.finance.48.audit_assignment).
-    expect(Object.keys(HUB_ACTION_DEFINITIONS)).toHaveLength(26);
+    // +1 finance-audit-assignment v1 (cai.finance.48.audit_assignment),
+    // +3 steuerprofil v2 (cai.finance.49.tax_clarification, .50.tax_declaration, .51.input_tax_key).
+    expect(Object.keys(HUB_ACTION_DEFINITIONS)).toHaveLength(29);
     expect(hubOperationCount()).toBeGreaterThan(70);
     const routes = Object.values(HUB_ACTION_DEFINITIONS).flatMap((definition) => Object.values(definition.operations).flatMap((operation) => operation.backend_routes));
     // finanz-fluss v1.1a § 6.5: shortfall_reopen reopens a cash shortfall case, never a plan.
     const shortfallReopen = "/clubs/{club_id}/finance/cash-shortfalls/{case_id}/reopen";
     // finanz-fluss v1.2 A3: item_reopen reopens a completed investment item, never a plan.
     const itemReopen = "/investment-items/{item_id}/reopen";
+    // steuerprofil v2.4 § C: reopen of a clarification case a person closed by hand, never a plan.
+    const clarificationReopen = "/clubs/{club_id}/tax/clarifications/{clarification_id}/reopen";
     expect(routes.some((route) => route.normalized_path_template.includes("reopen")
-      && ![shortfallReopen, itemReopen].includes(route.normalized_path_template))).toBe(false);
+      && ![shortfallReopen, itemReopen, clarificationReopen].includes(route.normalized_path_template))).toBe(false);
   });
 
   test("kritische Schreibvorgänge verlangen eine Bestätigung", () => {

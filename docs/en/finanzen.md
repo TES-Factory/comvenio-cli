@@ -302,6 +302,83 @@ unlocks the finance data), `audit_assignment_ended` (already ended or expired),
 `audit_assignment_date_invalid` (last day outside the limits) and `audit_assignee_not_member` (the
 person is not a member).
 
+### VAT: clarification cases, declarations and input tax allocation keys
+
+Three areas belong to the club's tax profile and apply to the whole club, not to a department
+(`--department` is not allowed here). Reading needs "view finances", writing "manage finances".
+Writing changes the version mark of the years that use these data: read again with `comvenio finance
+run tax-profile show` before a conditional `set` follows.
+
+**Clarification cases** (`comvenio finance run tax-clarification …`, action
+`cai.finance.49.tax_clarification`): the service opens a case when the tax profile leaves something
+open (unconfirmed regime, unclear declaration, founding year without a notice, adjustment under
+§ 15a). There is no create and no delete.
+
+1. Read cases: `list`, filtered with `--input '{"period": "2026", "status": "OPEN"}'` (`period` as
+   `YYYY` or `YYYY-MM`, `status` `OPEN`, `RESOLVED_IN_HUB`, `RESOLVED_EXTERNALLY` or
+   `NOT_APPLICABLE`). `show --input '{"clarification_id": "…"}'` shows one case, `versions` its
+   versions (needs unlocked finance data; the CLI unlocks first). The output does not name the person
+   who resolved.
+2. Resolve by hand: only `DECLARATION_UNRESOLVED` and `FOUNDER_FILING`; the service closes every
+   other kind itself once the data is right (`clarification_resolved_by_source`).
+   `resolve --input '{"clarification_id": "…", "seen_revision": 3, "status": "RESOLVED_EXTERNALLY",
+   "resolution_reference": "Notice of 12 Dec", "reason": "…"}'` (`status` may also be
+   `NOT_APPLICABLE`; with `RESOLVED_EXTERNALLY` the reference is required; `evidence_file_id` is
+   optional). `seen_revision` is the `revision` of the case you saw; a stale one ends with
+   `clarification_stale`, then read again. The command ends with the preview and names the command
+   `comvenio action confirm …` under `next_step`. The cause in the data remains, and so does the
+   conflict in the tax profile.
+3. Reopen: `reopen --input '{"clarification_id": "…", "seen_revision": 4, "reason": "…"}'`, only for
+   cases resolved by hand whose cause still exists.
+
+**Declarations towards the tax office** (`comvenio finance run tax-declaration …`, action
+`cai.finance.50.tax_declaration`): waiver of the small business rule, permission for cash
+accounting, filing order, § 23a election and more (kinds and deadlines: contract steuerprofil v2 § 5).
+
+1. `list` and `show --input '{"declaration_id": "…"}'`: the output names the derived status
+   (`status.value`, with the reasons in `status.reasons` on conflicts), the deciding date
+   `decisive_on` and the binding `binding_until`. The file number appears only shortened (`...0123`).
+2. Create: `create --input '{"kind": "SMALL_BUSINESS_WAIVER", "effective_from": "2027-01-01",
+   "declared_on": "2026-12-10", "note": "…"}'`. `kind` and `effective_from` are required; by kind also
+   `ordered_period` (`MONTH` or `QUARTER`), `ground` or `revokes_id`. Every change writes the profile
+   log and raises the version of the touched years. A late or overlapping declaration is stored; its
+   status is then `UNCONFIRMED` or `OVERLAP` and produces a clarification case.
+3. Change: `update --input '{"declaration_id": "…", "note": "…"}'`. The service replaces the whole
+   declaration; the CLI reads the stored one first and keeps what you do not name. `null` clears a
+   field on purpose. If `kind` changes, `ordered_period`, `ground` and `revokes_id` of the old kind
+   are cleared.
+4. Delete: `delete --input '{"declaration_id": "…"}'`. The command confirms the preview itself. The
+   declaration's effect ends for all years it targeted; if a revocation names it, the service refuses
+   (`tax_declaration_referenced`).
+
+**Input tax allocation keys** (`comvenio finance run input-tax-key …`, action
+`cai.finance.51.input_tax_key`): the share of input tax that may be deducted when an expense does not
+serve taxable turnover entirely (§ 15 (4) UStG).
+
+1. `list` (with `--input '{"year": 2026}'` for one year), `show --input '{"key_id": "…"}'` and
+   `turnover_suggestion --input '{"key_id": "…"}'` (for now only `value: null` with the basis
+   `RULE_PENDING_ADVISOR`). `in_use` shows whether a tax profile uses the key.
+2. Create: `create --input '{"year": 2026, "name": "Clubhouse", "method": "FLOOR_AREA",
+   "area_total_m2": 100, "area_deductible_m2": 40, "reason": "Area per plan"}'`. Methods:
+   `TURNOVER_KEY` (share `share_bp` in whole percent, 0 to 10000), `FLOOR_AREA` (both areas
+   required; the service derives the share and never takes it; `reason` required) and
+   `OTHER_ECONOMIC` (`share_bp` and `reason` required). The name is unique per club and year.
+3. Change: `update --input '{"key_id": "…", "name": "…"}'`. As with declarations the CLI keeps what you
+   do not name; a change of method leaves out share and areas of the old method.
+4. Finalize: `finalize --input '{"key_id": "…", "share_bp": 4800}'` fixes the final share of the
+   annual reconciliation. The key cannot be changed afterwards (`input_tax_key_final`). The command
+   ends with the preview and names `comvenio action confirm …`.
+5. Delete: `delete --input '{"key_id": "…"}'`; a key that a tax profile names as its default stays
+   (`input_tax_key_in_use`).
+
+The reason of a refusal appears as a code in the error: for clarification cases
+`clarification_status_invalid`, `clarification_reason_required`, `clarification_resolution_incomplete`,
+`clarification_evidence_invalid`, `clarification_transition_invalid`, `clarification_stale`; for
+declarations `tax_declaration_kind_invalid`, `tax_declaration_effective_invalid`,
+`tax_declaration_field_required`, `tax_declaration_revokes_nothing`; for keys
+`input_tax_key_method_invalid`, `input_tax_key_share_invalid`, `input_tax_key_area_invalid`,
+`input_tax_key_reason_required`, `input_tax_key_name_taken`, `input_tax_key_year_invalid`.
+
 ### What this does not (yet) cover
 
 | Area | Status |
@@ -707,6 +784,9 @@ Purpose: Der Arbeitsplatz des Kassiers für alles, was als Beleg hereinkommt: zu
 - `cai.finance.46.payment_date` — show, set, note (read, change with confirmation) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.47.document_group` — show, create, add, replace, remove, dissolve, approve, reverse, note (read, change with confirmation, change) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.48.audit_assignment` — list, create, end (read, change with confirmation) · Scopes: `finance.read`, `finance.write`
+- `cai.finance.49.tax_clarification` — list, show, versions, resolve, reopen (read, change with confirmation, change) · Scopes: `finance.read`, `finance.write`
+- `cai.finance.50.tax_declaration` — list, show, create, update, delete (read, change, change with confirmation) · Scopes: `finance.read`, `finance.write`
+- `cai.finance.51.input_tax_key` — list, show, turnover_suggestion, create, update, delete, finalize (read, change, change with confirmation) · Scopes: `finance.read`, `finance.write`
 <!-- /gen:docs -->
 
 ## Errors

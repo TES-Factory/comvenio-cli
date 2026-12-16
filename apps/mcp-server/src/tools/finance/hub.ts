@@ -194,6 +194,92 @@ function realDay(text: string): boolean {
 const calendarDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u, "als YYYY-MM-DD").refine(realDay, "kein Kalendertag");
 // A moment as the service reads it (ISO 8601 with time; declared here, ACTIONS is built on load).
 const recordedAt = z.string().regex(/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,9})?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)?$/u, "als ISO-Zeitpunkt, z. B. 2026-12-31T23:59:59Z").refine(realDay, "kein Kalendertag");
+// ── steuerprofil v2: Klärfälle (v2.4 § C), Erklärungen (v2 § 5), Aufteilungsschlüssel (v2.2 § A) ──
+// All three belong to the club as a whole, like the profile. The routes carry only the club in
+// the path; a foreign id under the own club answers 404 in the service, so no ownership read
+// is needed — except before a PUT, which replaces the whole record (the merge below).
+const TAX_CLARIFICATIONS = "/clubs/{club_id}/tax/clarifications";
+const TAX_CLARIFICATION = `${TAX_CLARIFICATIONS}/{clarification_id}`;
+const taxClarifications = (input: JsonObject) => `${club(input)}/tax/clarifications`;
+const taxClarification = (input: JsonObject) => `${taxClarifications(input)}/${str(input, "clarification_id")}`;
+const TAX_DECLARATIONS = "/clubs/{club_id}/tax/declarations";
+const TAX_DECLARATION = `${TAX_DECLARATIONS}/{declaration_id}`;
+const taxDeclarations = (input: JsonObject) => `${club(input)}/tax/declarations`;
+const taxDeclaration = (input: JsonObject) => `${taxDeclarations(input)}/${str(input, "declaration_id")}`;
+const TAX_KEYS = "/clubs/{club_id}/tax/input-tax-keys";
+const TAX_KEY = `${TAX_KEYS}/{key_id}`;
+const taxKeys = (input: JsonObject) => `${club(input)}/tax/input-tax-keys`;
+const taxKey = (input: JsonObject) => `${taxKeys(input)}/${str(input, "key_id")}`;
+// The persons who resolved, changed or finalized stay in the service (like approved_by).
+const TAX_PERSON_KEYS: ReadonlySet<string> = new Set(["by", "resolved_by", "finalized_by"]);
+function withoutTaxPersons(value: JsonValue): JsonValue {
+  if (Array.isArray(value)) return value.map(withoutTaxPersons);
+  if (value === null || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value).filter(([key]) => !TAX_PERSON_KEYS.has(key)).map(([key, entry]) => [key, withoutTaxPersons(entry)]));
+}
+// The file number of a declaration leaves the connector only shortened, like the tax number.
+function taxDeclarationAnswer(value: JsonValue): JsonValue {
+  if (Array.isArray(value)) return value.map(taxDeclarationAnswer);
+  if (value === null || typeof value !== "object") return value;
+  const row = withoutTaxPersons(value) as JsonObject;
+  return row.authority_reference === undefined ? row : { ...row, authority_reference: maskTaxId(row.authority_reference) };
+}
+// The enumerations stay open in the input: the service answers an unknown value with its own code
+// (clarification_status_invalid, tax_declaration_kind_invalid, input_tax_key_method_invalid).
+const enumWord = z.string().regex(/^[A-Z][A-Z0-9_]{0,59}$/u, "in Großbuchstaben, z. B. RESOLVED_EXTERNALLY");
+const clarificationPeriod = z.string().regex(/^\d{4}(?:-\d{2})?$/u, "als YYYY oder YYYY-MM");
+const noteText = z.string().max(2000);
+const declarationFields = ["kind", "effective_from", "effective_until", "declared_on", "received_by_office_on", "revokes_id", "ordered_period", "ground", "activity_scope", "confirmed_effective", "document_file_id", "authority_reference", "note"] as const;
+// The fields that only make sense for one kind: a changed kind does not carry them over (v2 § 5).
+const declarationKindBound: readonly string[] = ["revokes_id", "ordered_period", "ground"];
+const declarationShape: z.ZodRawShape = {
+  kind: enumWord, effective_from: calendarDate, effective_until: calendarDate.nullable().optional(), declared_on: calendarDate.nullable().optional(),
+  received_by_office_on: calendarDate.nullable().optional(), revokes_id: z.string().uuid().nullable().optional(), ordered_period: enumWord.nullable().optional(),
+  ground: enumWord.nullable().optional(), activity_scope: z.string().max(500).nullable().optional(), confirmed_effective: z.boolean().optional(),
+  document_file_id: z.string().uuid().nullable().optional(), authority_reference: z.string().max(200).nullable().optional(), note: z.string().max(500).nullable().optional(),
+};
+const declarationUpdateShape: z.ZodRawShape = { declaration_id: z.string().uuid(), ...Object.fromEntries(Object.entries(declarationShape).map(([name, schema]) => [name, (schema as z.ZodType).optional()])) };
+function taxNotWritten(context: RequestContext, what: string): Error {
+  return createConnectorError({ code: "CONFLICT", message: `${what} ließ sich vor dem Schreiben nicht lesen; es wurde nichts geschrieben.`, request_id: context.request_id, retryable: true });
+}
+// PUT replaces the whole declaration: before it goes out, what the caller did not name is taken
+// over from the stored one (null clears on purpose), so no value is lost without a word.
+const declarationOwn = {
+  template: TAX_DECLARATION,
+  check: async (input: JsonObject, context: RequestContext, client: ComvenioApiClient) => {
+    const stored = assertHerkunft(await request(client, context, "GET", taxDeclaration(input)), context, "Erklärung");
+    if (typeof stored.kind !== "string" || typeof stored.effective_from !== "string") throw taxNotWritten(context, "Die gespeicherte Erklärung");
+    const kindChanged = typeof input.kind === "string" && input.kind !== stored.kind;
+    for (const field of declarationFields) {
+      if (input[field] !== undefined) continue;
+      if (kindChanged && declarationKindBound.includes(field)) { input[field] = null; continue; }
+      if (stored[field] !== undefined) input[field] = stored[field]!;
+    }
+  },
+};
+const keyFields = ["year", "name", "method", "share_bp", "provisional", "area_total_m2", "area_deductible_m2", "reason", "object_id"] as const;
+const keyArea = z.union([z.number(), z.string().regex(/^-?\d{1,12}(?:\.\d{1,6})?$/u, "als Zahl mit höchstens zwei Nachkommastellen")]).nullable().optional();
+const keyShape: z.ZodRawShape = {
+  year: z.number().int(), name: z.string().min(1).max(200), method: enumWord, share_bp: z.number().int().nullable().optional(), provisional: z.boolean().optional(),
+  area_total_m2: keyArea, area_deductible_m2: keyArea, reason: z.string().max(500).nullable().optional(), object_id: z.string().uuid().nullable().optional(),
+};
+const keyUpdateShape: z.ZodRawShape = { key_id: z.string().uuid(), ...Object.fromEntries(Object.entries(keyShape).map(([name, schema]) => [name, (schema as z.ZodType).optional()])) };
+// The same for a key (v2.2 § A): the derived share of FLOOR_AREA is not sent (the service derives
+// it from the areas), the areas only with FLOOR_AREA — a changed method must not drag the old ones along.
+const keyOwn = {
+  template: TAX_KEY,
+  check: async (input: JsonObject, context: RequestContext, client: ComvenioApiClient) => {
+    const stored = await request(client, context, "GET", taxKey(input));
+    if (stored === null || typeof stored !== "object" || Array.isArray(stored) || stored.id !== input.key_id || typeof stored.method !== "string") throw taxNotWritten(context, "Der gespeicherte Schlüssel");
+    const method = typeof input.method === "string" ? input.method : stored.method;
+    for (const field of keyFields) {
+      if (input[field] !== undefined) continue;
+      if (field === "share_bp" && method === "FLOOR_AREA") continue;
+      if ((field === "area_total_m2" || field === "area_deductible_m2") && method !== "FLOOR_AREA") continue;
+      if (stored[field] !== undefined) input[field] = stored[field]!;
+    }
+  },
+};
 // A cash shortfall case (and its versions with before/after) without the persons who resolved
 // or changed it: like approved_by and closed_by, the figure does not need them. The responsible
 // person stays — assigning it is what shortfall_assign does.
@@ -1387,6 +1473,53 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     { op: "end", method: "POST", template: `${AUDIT_ASSIGNMENTS}/{assignment_id}/end`, path: (i) => `${auditAssignments(i)}/${str(i, "assignment_id")}/end`, risk: "critical", clubWide: true,
       shape: { assignment_id: uuid }, body: () => ({}), keepsKeyAfterSend: true, noRedirect: true, map: auditAssignmentsAnswer },
   ] },
+  // Contract steuerprofil v2.4 § C: the clarification cases are made by the service; there is no
+  // POST to create and no DELETE. Reading needs the finance right (view_finances included); resolve
+  // and reopen the right to manage. resolve ends a case by hand for good-faith evidence (the cause
+  // in the data stays and the profile conflict with it): critical, with preview and confirmation.
+  // The case is bound to the revision the person saw (seen_revision, § C.5): a stale one is 409.
+  "cai.finance.49.tax_clarification": { source: "tax-clarification", ops: [
+    { op: "list", method: "GET", template: TAX_CLARIFICATIONS, path: taxClarifications, risk: "read", clubWide: true,
+      shape: { period: clarificationPeriod.optional(), status: enumWord.optional() }, query: (i) => optional(i, ["period", "status"]), map: withoutTaxPersons },
+    { op: "show", method: "GET", template: TAX_CLARIFICATION, path: taxClarification, risk: "read", clubWide: true, shape: { clarification_id: uuid }, map: withoutTaxPersons },
+    { op: "versions", method: "GET", template: `${TAX_CLARIFICATION}/versions`, path: (i) => `${taxClarification(i)}/versions`, risk: "read", clubWide: true, shape: { clarification_id: uuid }, map: withoutTaxPersons },
+    { op: "resolve", method: "POST", template: `${TAX_CLARIFICATION}/resolve`, path: (i) => `${taxClarification(i)}/resolve`, risk: "critical", clubWide: true,
+      shape: { clarification_id: uuid, seen_revision: z.number().int(), status: enumWord, resolution_reference: noteText.nullable().optional(), evidence_file_id: uuid.nullable().optional(), reason: noteText.nullable().optional() },
+      body: bodyOf(["seen_revision", "status", "resolution_reference", "evidence_file_id", "reason"]), keepsKeyAfterSend: true, noRedirect: true, map: withoutTaxPersons },
+    { op: "reopen", method: "POST", template: `${TAX_CLARIFICATION}/reopen`, path: (i) => `${taxClarification(i)}/reopen`, risk: "write", clubWide: true,
+      shape: { clarification_id: uuid, seen_revision: z.number().int(), reason: noteText.nullable().optional() },
+      body: bodyOf(["seen_revision", "reason"]), keepsKeyAfterSend: true, noRedirect: true, map: withoutTaxPersons },
+  ] },
+  // Contract steuerprofil v2 § 5: declarations towards the tax office (waiver, permission for cash
+  // accounting, filing order, § 23a election, …). Writing changes the tax profile of every year the
+  // declaration acts on, but is replaceable by the next write: a write without preview. DELETE
+  // deletes softly and removes the effect of the declaration: critical, with confirmation. update
+  // reads the stored declaration first (PUT replaces it); the file number leaves only shortened.
+  "cai.finance.50.tax_declaration": { source: "tax-declaration", ops: [
+    { op: "list", method: "GET", template: TAX_DECLARATIONS, path: taxDeclarations, risk: "read", clubWide: true, shape: {}, map: taxDeclarationAnswer },
+    { op: "show", method: "GET", template: TAX_DECLARATION, path: taxDeclaration, risk: "read", clubWide: true, shape: { declaration_id: uuid }, map: taxDeclarationAnswer },
+    { op: "create", method: "POST", template: TAX_DECLARATIONS, path: taxDeclarations, risk: "write", clubWide: true, shape: declarationShape,
+      body: bodyOf(declarationFields), keepsKeyAfterSend: true, noRedirect: true, map: taxDeclarationAnswer },
+    { op: "update", method: "PUT", template: TAX_DECLARATION, path: taxDeclaration, risk: "write", clubWide: true, shape: declarationUpdateShape, preflight: declarationOwn,
+      body: bodyOf(declarationFields), keepsKeyAfterSend: true, noRedirect: true, map: taxDeclarationAnswer },
+    { op: "delete", method: "DELETE", template: TAX_DECLARATION, path: taxDeclaration, risk: "critical", clubWide: true, shape: { declaration_id: uuid }, keepsKeyAfterSend: true, noRedirect: true },
+  ] },
+  // Contract steuerprofil v2.2 § A: the input tax allocation keys of a year (v2 § 7). The routes are
+  // read with view_finances, written with the right to manage. finalize fixes the final share of
+  // the annual reconciliation and the key can no longer be changed, deleted or finalized again:
+  // critical, with confirmation, like delete (it ends the use of the key; a used key is refused).
+  "cai.finance.51.input_tax_key": { source: "input-tax-key", ops: [
+    { op: "list", method: "GET", template: TAX_KEYS, path: taxKeys, risk: "read", clubWide: true, shape: { year: z.number().int().optional() }, query: (i) => optional(i, ["year"]), map: withoutTaxPersons },
+    { op: "show", method: "GET", template: TAX_KEY, path: taxKey, risk: "read", clubWide: true, shape: { key_id: uuid }, map: withoutTaxPersons },
+    { op: "turnover_suggestion", method: "GET", template: `${TAX_KEY}/turnover-suggestion`, path: (i) => `${taxKey(i)}/turnover-suggestion`, risk: "read", clubWide: true, shape: { key_id: uuid }, map: withoutTaxPersons },
+    { op: "create", method: "POST", template: TAX_KEYS, path: taxKeys, risk: "write", clubWide: true, shape: keyShape,
+      body: bodyOf(keyFields), keepsKeyAfterSend: true, noRedirect: true, map: withoutTaxPersons },
+    { op: "update", method: "PUT", template: TAX_KEY, path: taxKey, risk: "write", clubWide: true, shape: keyUpdateShape, preflight: keyOwn,
+      body: bodyOf(keyFields), keepsKeyAfterSend: true, noRedirect: true, map: withoutTaxPersons },
+    { op: "delete", method: "DELETE", template: TAX_KEY, path: taxKey, risk: "critical", clubWide: true, shape: { key_id: uuid }, keepsKeyAfterSend: true, noRedirect: true },
+    { op: "finalize", method: "POST", template: `${TAX_KEY}/finalize`, path: (i) => `${taxKey(i)}/finalize`, risk: "critical", clubWide: true,
+      shape: { key_id: uuid, share_bp: z.number().int() }, body: bodyOf(["share_bp"]), keepsKeyAfterSend: true, noRedirect: true, map: withoutTaxPersons },
+  ] },
 };
 
 // ── Definitionen, Schemas, Handler ───────────────────────────────────────
@@ -1649,7 +1782,91 @@ const AUDIT_ASSIGNMENT_OUTPUT = z.union([
   AUDIT_ASSIGNMENT,
   z.array(AUDIT_ASSIGNMENT).max(1000),
 ]);
+// Typed outputs of steuerprofil v2 (clarification cases, declarations, input tax keys). Codes and
+// enumerations are patterns, never sentences; the free texts are the club's own (reason,
+// reference, note, name) and bounded. The persons who resolved or changed are not part of them.
+const looseCode = z.string().regex(/^[A-Za-z0-9_.:-]{1,80}$/u);
+const periodWord = z.string().regex(/^\d{4}(?:-\d{2})?$/u);
+const nullable = <T extends z.ZodType>(schema: T) => schema.nullable().optional();
+const TAX_DERIVED = z.object({ value: nullable(looseCode), basis: looseCode.optional(), reasons: z.array(looseCode).max(50).optional() }).strip();
+const TAX_DECLARATION_VIEW = z.object({
+  id: uuid, kind: enumCode, effective_from: calendarDay, own_end: nullable(calendarDay), status: nullable(enumCode), ordered_period: nullable(enumCode),
+}).strip();
+// source and cause of a case by kind (v2.4 § A.1): only the typed keys of the kinds pass.
+const CLARIFICATION_SOURCE = z.object({
+  document_id: uuid, line_id: uuid, entry_id: uuid, declaration_id: uuid, object_id: uuid, profile_id: uuid, unit_id: uuid, unit_entry_id: uuid,
+  input_tax_key_id: uuid, kind: enumCode, year: z.number().int().min(1900).max(2999), value_key: looseCode,
+}).partial().strip();
+const CLARIFICATION_CAUSE = z.object({
+  finding: looseCode, input_tax_key_id: uuid, needs_confirmation: z.array(looseCode).max(50), status: enumCode, reasons: z.array(looseCode).max(50),
+  effective_from: calendarDay, own_end: calendarDay.nullable(), ordered_period: enumCode.nullable(), involved: z.array(TAX_DECLARATION_VIEW).max(200),
+  relevant_on: calendarDay.nullable(), situation: looseCode.nullable(), uncovered: z.array(periodWord).max(500), filings: z.array(TAX_DECLARATION_VIEW).max(200),
+  findings: z.array(looseCode).max(20), original_use_share_bp: z.number().int().nullable(), use_share_bp: z.number().int().nullable(), disposed_on: calendarDay.nullable(),
+}).partial().strip();
+const CLARIFICATION_STATE = z.object({
+  id: uuid, kind: enumCode, revision: count, source: CLARIFICATION_SOURCE, periods: z.array(periodWord).max(1000), affects: z.array(enumCode).max(10),
+  cause: nullable(CLARIFICATION_CAUSE), amount_known_cents: nullable(z.number().int()), status: enumCode,
+  resolved_amount_cents: nullable(z.number().int()), resolved_tax_cents: nullable(z.number().int()),
+  resolution_reference: nullable(z.string().max(2000)), evidence_file_id: nullable(uuid), resolved_at: nullable(timestamp), reason: nullable(z.string().max(2000)),
+  created_at: nullable(timestamp), updated_at: nullable(timestamp),
+}).strip();
+const TAX_CLARIFICATION_ROW = CLARIFICATION_STATE.extend({ manual_resolution: z.boolean() }).strip();
+const TAX_CLARIFICATION_VERSION = z.object({
+  id: uuid, clarification_id: uuid, revision: count, action: enumCode, origin: enumCode, reason_code: looseCode, changed_fields: z.array(looseCode).max(30),
+  before: nullable(CLARIFICATION_STATE.partial().strip()), after: CLARIFICATION_STATE.partial().strip(), at: timestamp,
+}).strip();
+const TAX_DECLARATION_ROW = z.object({
+  id: uuid, club_id: uuid, kind: enumCode, effective_from: calendarDay, effective_until: nullable(calendarDay), declared_on: nullable(calendarDay),
+  received_by_office_on: nullable(calendarDay), decisive_on: nullable(calendarDay), revokes_id: nullable(uuid), ordered_period: nullable(enumCode), ground: nullable(enumCode),
+  activity_scope: nullable(z.string().max(500)), confirmed_effective: z.boolean(), document_file_id: nullable(uuid), authority_reference: nullable(masked),
+  note: nullable(z.string().max(500)), binding_until: nullable(calendarDay), status: TAX_DERIVED, created_at: nullable(timestamp), updated_at: nullable(timestamp),
+}).strip();
+const keyDecimal = z.union([z.number(), z.string().regex(/^-?\d{1,12}(?:\.\d{1,6})?$/u)]);
+const TAX_KEY_ROW = z.object({
+  id: uuid, year: taxYear, name: z.string().max(200), method: enumCode, share_bp: z.number().int(), provisional: z.boolean(),
+  area_total_m2: nullable(keyDecimal), area_deductible_m2: nullable(keyDecimal), reason: nullable(z.string().max(500)), object_id: nullable(uuid),
+  final_share_bp: nullable(z.number().int()), finalized_at: nullable(timestamp), created_at: nullable(timestamp), updated_at: nullable(timestamp),
+  in_use: z.boolean(), adjustment_cents: TAX_DERIVED,
+}).strip();
+const TAX_TURNOVER_SUGGESTION = z.object({
+  key_id: uuid, year: taxYear, value: nullable(z.number().int()), basis: looseCode, reasons: z.array(looseCode).max(50),
+  numerator_cents: nullable(z.number().int()), denominator_cents: nullable(z.number().int()), skipped_lines: z.array(z.object({}).strip()).max(1000),
+}).strip();
+// The confirmation preview of the critical steps (resolve, delete, finalize): the connector's own
+// fixed sentence of summary, the subject and the effect named by its type.
+function taxPreviewOutput(actionId: string, source: string, operations: readonly [string, ...string[]], effectTypes: readonly string[]) {
+  const effect = z.object({
+    type: z.enum(["backend_mutation", ...effectTypes] as [string, ...string[]]), action_id: z.literal(actionId), operation: z.enum(operations),
+    target: z.string().max(64), external_effect: z.enum(["none", "comvenio_private", "comvenio_public"]),
+    clarification_id: uuid, declaration_id: uuid, key_id: uuid, seen_revision: z.number().int(), status: enumCode, share_bp: z.number().int(),
+    evidence_attached: z.boolean(), ends_manual_review_only: z.boolean(), changes_profile_years: z.boolean(), key_unchangeable_afterwards: z.boolean(),
+  }).partial().strip();
+  return z.object({
+    confirmation_required: z.literal(true),
+    preview: z.object({
+      preview_id: uuid, confirmation_token: z.string().min(32).max(512), action_id: z.literal(actionId), operation: z.enum(operations),
+      subject: z.string().max(64), summary: z.enum(operations.map((operation) => `${source}: ${operation}`) as [string, ...string[]]), effects: z.array(effect).max(10),
+      safe_summary: z.string().min(1).max(1000), affected_count: count.optional(), expires_at: isoTime,
+    }).strip(),
+  }).strip();
+}
+const DELETED = z.object({ deleted: z.literal(true) }).strip();
+const TAX_CLARIFICATION_OUTPUT = z.union([
+  taxPreviewOutput("cai.finance.49.tax_clarification", "tax-clarification", ["resolve"], ["tax_clarification_resolve"]),
+  TAX_CLARIFICATION_ROW, z.array(TAX_CLARIFICATION_ROW).max(2000), z.array(TAX_CLARIFICATION_VERSION).max(2000),
+]);
+const TAX_DECLARATION_OUTPUT = z.union([
+  taxPreviewOutput("cai.finance.50.tax_declaration", "tax-declaration", ["delete"], ["tax_declaration_delete"]),
+  TAX_DECLARATION_ROW, z.array(TAX_DECLARATION_ROW).max(1000), DELETED,
+]);
+const TAX_KEY_OUTPUT = z.union([
+  taxPreviewOutput("cai.finance.51.input_tax_key", "input-tax-key", ["delete", "finalize"], ["input_tax_key_delete", "input_tax_key_finalize"]),
+  TAX_KEY_ROW, z.array(TAX_KEY_ROW).max(1000), TAX_TURNOVER_SUGGESTION, DELETED,
+]);
 const TYPED_OUTPUTS: Readonly<Record<string, z.ZodType>> = {
+  "cai.finance.49.tax_clarification": TAX_CLARIFICATION_OUTPUT,
+  "cai.finance.50.tax_declaration": TAX_DECLARATION_OUTPUT,
+  "cai.finance.51.input_tax_key": TAX_KEY_OUTPUT,
   "cai.finance.40.crypto": CRYPTO_OUTPUT,
   "cai.finance.42.tax_profile": TAX_PROFILE_OUTPUT,
   "cai.finance.43.tax_values": TAX_VALUES_OUTPUT,

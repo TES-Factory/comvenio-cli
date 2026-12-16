@@ -48,6 +48,9 @@ export const K14_FINANCE_ACTION_IDS = [
   // Contract finance-audit-assignment v1 § 3, § 8: who audits which budget year, until when.
   // Managing side only (list, create, end); reading as an auditor is not part of the CLI.
   "cai.finance.48.audit_assignment",
+  // Contracts steuerprofil v2.4 § C, v2 § 5 and v2.2 § A: the clarification cases, the declarations
+  // towards the tax office and the input tax allocation keys of the club.
+  "cai.finance.49.tax_clarification", "cai.finance.50.tax_declaration", "cai.finance.51.input_tax_key",
 ] as const;
 
 export type K14ActionId = (typeof K14_FINANCE_ACTION_IDS)[number];

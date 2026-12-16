@@ -159,6 +159,11 @@ const CONTENT: Record<string, { fields: readonly string[]; why: string }> = {
   "cai.finance.47.document_group": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (finance/preview.ts)" },
   // Contract finance-audit-assignment v1 § 8: the summary is the connector's fixed "audit-assignment: <operation>" (an enum in the schema).
   "cai.finance.48.audit_assignment": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (finance/preview.ts)" },
+  // Contracts steuerprofil v2.4 § C, v2 § 5, v2.2 § A: the reason of the person who closed or reopened a case, the note of a declaration, the reason
+  // of a key (all the club's own text, bounded), and the connector's fixed "<area>: <operation>" summary (an enum in the schema).
+  "cai.finance.49.tax_clarification": { fields: ["$.reason", "[].reason", "[].before.reason", "[].after.reason", ".preview.summary"], why: "the club's own reason of a manual resolution or reopening (steuerprofil v2.4 § C.5), and the connector's fixed sentence of the confirmation preview (finance/preview.ts)" },
+  "cai.finance.50.tax_declaration": { fields: ["$.note", "[].note", ".preview.summary"], why: "the club's own note on a declaration towards the tax office (steuerprofil v2 § 5, at most 500 characters), and the connector's fixed sentence of the confirmation preview (finance/preview.ts)" },
+  "cai.finance.51.input_tax_key": { fields: ["$.reason", "[].reason", ".preview.summary"], why: "the club's own reason for an input tax key (steuerprofil v2.2 § A, at most 500 characters), and the connector's fixed sentence of the confirmation preview (finance/preview.ts)" },
   "cai.finance.43.tax_values": { fields: ["[].note"],why: "the explanation of a legal value (rate, limit, allowance) in the service's table of tax values — law, no report" },
   "cai.turnier.14.tennis_draw": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (meeting-tournament/preview.ts)" },
   "cai.turnier.15.matches": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (meeting-tournament/preview.ts)" },

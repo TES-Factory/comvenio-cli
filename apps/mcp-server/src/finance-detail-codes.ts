@@ -179,4 +179,17 @@ export const FINANCE_DETAIL_CODES: ReadonlySet<string> = new Set([
   // finance_locked (423) is a Datenhoheit code in PUBLIC_DETAIL_CODES.
   "receipt_checksum_mismatch", "receipt_file_other_plan", "content_service_unavailable",
   "audit_export_without_receipt_list", "audit_export_package_busy", "audit_export_protocol_unavailable", "audit_export_integrity",
+  // steuerprofil v2.4 § C.8 (all but the 404 clarification_not_found; content_service_unavailable stands
+  // above, finance_locked is a Datenhoheit code): the clarification cases of the club. They answer after
+  // the finance right of the club of the sign-in, so they speak of the caller's own club.
+  "clarification_filter_invalid", "clarification_status_invalid", "clarification_reason_required", "clarification_reason_invalid",
+  "clarification_resolution_incomplete", "clarification_resolution_invalid", "clarification_evidence_invalid",
+  "clarification_resolved_by_source", "clarification_stale", "clarification_transition_invalid", "clarification_audit_failed",
+  // steuerprofil v2 § 5 (all but the 404 tax_declaration_not_found): declarations towards the tax office.
+  "tax_declaration_kind_invalid", "tax_declaration_effective_invalid", "tax_declaration_field_required", "tax_declaration_revokes_nothing",
+  "tax_declaration_document_invalid", "tax_declaration_referenced",
+  // steuerprofil v2.2 § A.5 and v2 § 7 (all but the 404 input_tax_key_not_found): the input tax allocation keys.
+  "input_tax_key_area_invalid", "input_tax_key_final", "input_tax_key_in_use", "input_tax_key_method_invalid", "input_tax_key_method_unspecified",
+  "input_tax_key_name_taken", "input_tax_key_object_invalid", "input_tax_key_reason_required", "input_tax_key_share_invalid",
+  "input_tax_key_whole_percent", "input_tax_key_year_invalid",
 ]);

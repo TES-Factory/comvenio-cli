@@ -201,7 +201,7 @@ describe("K14: was der Dienst im Rumpf verlangt", () => {
     const finance = createK14ToolSet({ client: client(async () => null), write_safety: allowWrites });
     const ids = finance.listDefinitions().map((definition) => definition.action_id);
     // 19 aus K14, 16 aus dem vollständigen Finance Hub (hub.ts) — keine davon öffnet wieder.
-    expect(ids).toHaveLength(46); // +1 finance-audit-assignment v1 (cai.finance.48), +1 budget-organigramm-04 (cai.finance.36), +1 budget-saison-03 (cai.finance.37), +1 buchhaltung-13-04 (cai.finance.38), +1 bereich-als-sicht-04 (cai.finance.39), +1 Datenhoheit Stufe 2 (cai.finance.40), +1 Beleg-Upload (cai.finance.41), +2 steuerprofil v1 (cai.finance.42, .43), +1 steuerprofil v2.5 (cai.finance.45), +2 finance-payment-notes-cli v1 (cai.finance.46, .47)
+    expect(ids).toHaveLength(49); // +3 steuerprofil v2 (cai.finance.49 Klärfälle, .50 Erklärungen, .51 Aufteilungsschlüssel), +1 finance-audit-assignment v1 (cai.finance.48), +1 budget-organigramm-04 (cai.finance.36), +1 budget-saison-03 (cai.finance.37), +1 buchhaltung-13-04 (cai.finance.38), +1 bereich-als-sicht-04 (cai.finance.39), +1 Datenhoheit Stufe 2 (cai.finance.40), +1 Beleg-Upload (cai.finance.41), +2 steuerprofil v1 (cai.finance.42, .43), +1 steuerprofil v2.5 (cai.finance.45), +2 finance-payment-notes-cli v1 (cai.finance.46, .47)
     expect(ids.some((id) => id.includes("reopen"))).toBe(false);
   });
 
@@ -610,7 +610,9 @@ describe("K14: der Routenvertrag nennt die Vorpruefungen", () => {
       // steuerprofil v1: set liest das gespeicherte Profil des Jahres, die Vorschau von recalculate das geltende.
       "cai.finance.42.tax_profile",
       // finance-payment-notes-cli v1 § 4.1: every entry and group with the positive club check, every group with its account.
-      "cai.finance.46.payment_date", "cai.finance.47.document_group"];
+      "cai.finance.46.payment_date", "cai.finance.47.document_group",
+      // steuerprofil v2: update reads the stored declaration or key before the PUT (it replaces the record).
+      "cai.finance.50.tax_declaration", "cai.finance.51.input_tax_key"];
     for (const definition of finance.listDefinitions()) {
       const routen = Object.values(definition.operations).flatMap((operation) => operation.backend_routes);
       const hatPreflight = routen.some((route) => route.purpose === "preflight");
