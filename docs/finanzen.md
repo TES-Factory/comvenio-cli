@@ -333,16 +333,33 @@ voraus (auch das Lesen der Liste) und gelten für den ganzen Verein, nicht für 
 1. Zuweisungen lesen: `comvenio finance run audit-assignment list` (mit
    `--input '{"include_ended": true}'` auch beendete und abgelaufene). Die Zeile nennt Jahr und
    Bezeichnung des Plans, die Person, den letzten Tag mit Zugang (`valid_until`) und `active`.
-2. Zuweisen: `comvenio finance run audit-assignment create --input '{"finance_plan_id": "…",
+   Dazu kommen `independent` und `not_independent_reason` (`FINANCE_RIGHT`: verwaltet Finanzen,
+   `BOOKED`: hat im Plan gebucht oder freigegeben, `CLOSED`: hat abgeschlossen oder
+   wiedereröffnet) und `notice_created_state` (Stand des Hinweises an die Person: `PENDING`,
+   `QUEUED`, `FAILED`, `NOT_CONFIGURED`; `QUEUED` heißt angenommen, nicht zugestellt). Eine
+   Zeile mit `independent: false` ruht: Die Person kann nicht bestätigen.
+2. Auswahl: `comvenio finance run audit-assignment candidates --plan <plan-id>` nennt je aktivem
+   Mitglied mit Konto `user_id`, `member_id`, `independent` und den Grund, ohne Namen und Rollen.
+   Befangene Personen lehnt das Zuweisen ab (`audit_assignee_not_independent`).
+3. Zuweisen: `comvenio finance run audit-assignment create --input '{"finance_plan_id": "…",
    "user_id": "…", "valid_until": "2027-03-31"}'`. Die Person muss Mitglied des Vereins sein, der
    Plan darf kein Entwurf sein, und der letzte Tag liegt frühestens heute und höchstens 12 Monate
    in der Zukunft. Je Person und Plan gibt es nur eine wirksame Zuweisung; verlängern heißt
    beenden und neu zuweisen. Der Befehl endet mit der Vorschau und nennt unter `next_step` den
-   Befehl `comvenio action confirm …`; erst die Bestätigung schreibt.
-3. Beenden: `comvenio finance run audit-assignment end --input '{"assignment_id": "…"}'`. Der
+   Befehl `comvenio action confirm …`; erst die Bestätigung schreibt. Die Vorschau rechnet
+   `may_confirm` aus: ob die Person als unabhängig gilt und ob `valid_until` nach dem Ende des
+   Zeitraums (`period_end`) des Plans liegt; sonst steht in `confirm_hints` der Grund und der Text
+   sagt „kann die Person lesen, aber nicht bestätigen“. Bestätigen darf die Person erst nach
+   dem Ende des Zeitraums. Ist etwas nicht lesbar, steht `may_confirm: null`. Die Antwort trägt
+   `notice` (`QUEUED`, `FAILED`, `NOT_CONFIGURED`): Die Person bekommt einen Hinweis in Comvenio
+   und per E-Mail.
+4. Beenden: `comvenio finance run audit-assignment end --input '{"assignment_id": "…"}'`. Der
    Zugang der Person zum Jahr endet sofort und lebt nicht wieder auf. Bleibt ihr weder ein
    Finanzrecht noch eine andere Zuweisung, werden auch ihre Zugänge zu den verschlüsselten
-   Finanzdaten des Vereins widerrufen.
+   Finanzdaten des Vereins widerrufen. Auch hier trägt die Antwort `notice`.
+5. Hinweis erneut senden: `comvenio finance run audit-assignment notice --input
+   '{"assignment_id": "…"}'`, höchstens dreimal je Zuweisung (danach `audit_notice_limit`); eine
+   beendete Zuweisung ergibt `audit_assignment_ended`. Der Hinweis ist kein Zugang.
 
 **`has_finance_right`:** `true` heißt, die Person hat daneben ein Finanzrecht (im ganzen Verein
 oder an einer Abteilung). Die Zuweisung begrenzt sie dann nicht: Sie sieht weiter, was dieses
@@ -355,7 +372,15 @@ Entwurf), `audit_assignment_exists` (es gibt schon eine wirksame), `audit_eviden
 Nachweis der Umstellung auf den Zahlungstag fehlt noch; er entsteht, wenn eine Person mit
 Schreibrecht die Finanzdaten entsperrt),
 `audit_assignment_ended` (schon beendet oder abgelaufen), `audit_assignment_date_invalid` (letzter
-Tag außerhalb der Grenzen) und `audit_assignee_not_member` (die Person ist kein Mitglied).
+Tag außerhalb der Grenzen), `audit_assignee_not_member` (die Person ist kein Mitglied) und
+`audit_assignee_not_independent` (die Person hat Finanzrecht, gebucht oder abgeschlossen; der
+Grund steht in der Meldung).
+
+Das Kennzeichen „Haushaltsjahr geprüft“ setzt nur noch, wer eine wirksame, unabhängige
+Zuweisung für den Plan hat (`audit_label_assignee_only`, 403, bei `plan-period audit_label_set`
+und `finance pruefung --kennzeichnen`), und erst nach dem Ende des Zeitraums
+(`plan_period_not_ended`, 409). Jede Person bestätigt für sich; der Plan gilt als geprüft, wenn
+die Zahl der Bestätigungen die Einstellung des Vereins erreicht.
 
 ### Umsatzsteuer: Klärfälle, Erklärungen und Aufteilungsschlüssel
 
@@ -823,7 +848,7 @@ Zweck: Der Arbeitsplatz des Kassiers für alles, was als Beleg hereinkommt: zuor
 - `cai.finance.45.payment_date_probe` — report (lesen) · Scopes: `finance.read`
 - `cai.finance.46.payment_date` — show, set, note (lesen, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.47.document_group` — show, create, add, replace, remove, dissolve, approve, reverse, note (lesen, ändern mit Bestätigung, ändern) · Scopes: `finance.read`, `finance.write`
-- `cai.finance.48.audit_assignment` — list, create, end (lesen, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
+- `cai.finance.48.audit_assignment` — list, create, end, notice, candidates (lesen, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.49.tax_clarification` — list, show, versions, resolve, reopen (lesen, ändern mit Bestätigung, ändern) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.50.tax_declaration` — list, show, create, update, delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.51.input_tax_key` — list, show, turnover_suggestion, create, update, delete, finalize (lesen, ändern, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`

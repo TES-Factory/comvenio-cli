@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import type { JsonValue, RequestContext } from "@comvenio/connector-contracts";
+import { createConnectorError, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
 import type { ComvenioApiClient, ComvenioApiRequest } from "@comvenio/comvenio-client";
 import type { CapabilitySnapshot } from "../../../packages/auth/src/index.ts";
 
 import { FINANCE_DETAIL_CODES } from "../src/finance-detail-codes.ts";
+import { publicToolError } from "../src/public-tool-error.ts";
 import { createK14ToolSet, FinanceConfirmationPolicy, HUB_ACTION_DEFINITIONS } from "../src/tools/finance/index.ts";
 import { FINANCE_AREAS } from "../../../src/commands/finance-connector.ts";
 
@@ -67,12 +68,17 @@ describe("finance-audit-assignment: Inventar und Routen (§ 3, § 8)", () => {
   test("eine Aktion mit list, create und end; nur die drei Routen der Verwaltung", () => {
     const definition = HUB_ACTION_DEFINITIONS[ACTION]!;
     expect(definition.domain).toBe("finance");
-    expect(Object.keys(definition.operations).sort()).toEqual(["create", "end", "list"]);
+    expect(Object.keys(definition.operations).sort()).toEqual(["candidates", "create", "end", "list", "notice"]);
     const base = "/clubs/{club_id}/finance/audit-assignments";
+    const plan = "/clubs/{club_id}/finance-plans/by-id/{finance_plan_id}";
     const routes = (name: string) => definition.operations[name]!.backend_routes.map((route) => `${route.method} ${route.normalized_path_template}`);
     expect(routes("list")).toEqual([`GET ${base}`]);
-    expect(routes("create")).toEqual([`POST ${base}`]);
+    // v1.3 § 5: the preview of create reads the candidates and the plan.
+    expect(routes("create")).toEqual([`GET ${plan}/audit-candidates`, `GET ${plan}`, `POST ${base}`]);
     expect(routes("end")).toEqual([`POST ${base}/{assignment_id}/end`]);
+    // v1.4 § 2.5 (resend) and v1.3 § 1.6 (candidates).
+    expect(routes("notice")).toEqual([`POST ${base}/{assignment_id}/notice`]);
+    expect(routes("candidates")).toEqual([`GET ${plan}/audit-candidates`]);
     // No GET /mine, and no reading as an auditor.
     expect(Object.values(definition.operations).flatMap((operation) => operation.backend_routes).some((route) => route.normalized_path_template.includes("mine"))).toBe(false);
   });
@@ -82,6 +88,8 @@ describe("finance-audit-assignment: Inventar und Routen (§ 3, § 8)", () => {
     expect(operations.list).toMatchObject({ required_scopes: ["finance.read"], risk_class: "read", execution_gate: "inline" });
     expect(operations.create).toMatchObject({ required_scopes: ["finance.write"], risk_class: "critical_write", execution_gate: "confirmation" });
     expect(operations.end).toMatchObject({ required_scopes: ["finance.write"], risk_class: "critical_write", execution_gate: "confirmation" });
+    expect(operations.notice).toMatchObject({ required_scopes: ["finance.write"], risk_class: "critical_write", execution_gate: "confirmation" });
+    expect(operations.candidates).toMatchObject({ required_scopes: ["finance.read"], risk_class: "read", execution_gate: "inline" });
     for (const operation of Object.values(operations)) {
       // view_finances reaches nothing here: the list names persons (§ 3).
       expect(operation.permission_policy.any_of).toEqual(["manage_finances", "manage_club_settings"]);
@@ -95,6 +103,10 @@ describe("finance-audit-assignment: Inventar und Routen (§ 3, § 8)", () => {
       expect(FINANCE_DETAIL_CODES.has(code), code).toBe(true);
     }
     // The 404 and the 503 are not listed: a 404 names nothing, the 503 is read by its own client path.
+    // v1.3 § 5 and v1.4 § 2: the new reasons of the assignment, the confirmation and the resend.
+    for (const code of ["audit_assignee_not_independent", "plan_period_not_ended", "audit_label_assignee_only", "audit_notice_limit"]) {
+      expect(FINANCE_DETAIL_CODES.has(code), code).toBe(true);
+    }
     expect(FINANCE_DETAIL_CODES.has("audit_assignment_not_found")).toBe(false);
     expect(FINANCE_DETAIL_CODES.has("member_service_unavailable")).toBe(false);
   });
@@ -144,7 +156,8 @@ describe("finance-audit-assignment: create mit Vorschau und Bestätigung", () =>
     const { calls, client } = recording(() => row());
     const finance = toolSet(client);
     const shown = await run(finance, input);
-    expect(calls).toHaveLength(0);
+    // The preview only reads (candidates and plan, v1.3 § 5); nothing is written.
+    expect(calls.every((call) => call.method === "GET")).toBe(true);
     expect(shown.status).toBe("confirmation_required");
     const preview = (shown.result as { preview: { preview_id: string; confirmation_token: string; summary: string; safe_summary: string; effects: Array<Record<string, JsonValue>> } }).preview;
     expect(preview.summary).toBe("audit-assignment: create");
@@ -155,8 +168,9 @@ describe("finance-audit-assignment: create mit Vorschau und Bestätigung", () =>
 
     const done = await run(finance, { ...input, confirmation: confirmWith(preview) });
     expect(done.status).toBe("completed");
-    expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([`POST /clubs/${clubId}/finance/audit-assignments`]);
-    expect(calls[0]?.body).toEqual({ finance_plan_id: planId, user_id: userId, valid_until: "2027-03-31" });
+    const posts = calls.filter((call) => call.method === "POST");
+    expect(posts.map((call) => call.path)).toEqual([`/clubs/${clubId}/finance/audit-assignments`]);
+    expect(posts[0]?.body).toEqual({ finance_plan_id: planId, user_id: userId, valid_until: "2027-03-31" });
     expect(done.result).toMatchObject({ id: assignmentId, active: true, has_finance_right: false });
   });
 
@@ -166,7 +180,7 @@ describe("finance-audit-assignment: create mit Vorschau und Bestätigung", () =>
     const shown = await run(finance, input);
     const preview = (shown.result as { preview: { preview_id: string; confirmation_token: string } }).preview;
     await expect(run(finance, { ...input, valid_until: "2027-06-30", confirmation: confirmWith(preview) })).rejects.toMatchObject({ code: "CONFIRMATION_MISMATCH" });
-    expect(calls).toHaveLength(0);
+    expect(calls.filter((call) => call.method === "POST")).toHaveLength(0);
   });
 
   test("Eingabe streng: fehlende oder fremde Felder und kein Kalendertag werden vor jedem Aufruf abgewiesen", async () => {
@@ -218,5 +232,197 @@ describe("finance-audit-assignment: end", () => {
     const { calls, client } = recording(() => row());
     await expect(run(toolSet(client), { operation: "end", assignment_id: "../../mine" })).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
     expect(calls).toHaveLength(0);
+  });
+});
+
+// ── v1.3 § 1.5, § 1.6, § 5: independence in the list, candidates, may_confirm in the preview ─────
+const candidatesPath = `/clubs/${clubId}/finance-plans/by-id/${planId}/audit-candidates`;
+const planPath = `/clubs/${clubId}/finance-plans/by-id/${planId}`;
+const candidate = (extra: Record<string, JsonValue> = {}): Record<string, JsonValue> => ({ user_id: userId, member_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", independent: true, not_independent_reason: null, ...extra });
+const planRow = (extra: Record<string, JsonValue> = {}): Record<string, JsonValue> => ({ id: planId, club_id: clubId, year: 2026, period_start: "2026-01-01", period_end: "2026-12-31", ...extra });
+
+describe("finance-audit-assignment v1.3: list und candidates", () => {
+  test("list trägt independent, den Grund und den Stand des Hinweises", async () => {
+    const { client } = recording(() => [
+      row({ independent: true, not_independent_reason: null, notice_created_state: "QUEUED" }),
+      row({ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", independent: false, not_independent_reason: "BOOKED", notice_created_state: "FAILED" }),
+    ]);
+    const rows = (await run(toolSet(client), { operation: "list" })).result as Array<Record<string, JsonValue>>;
+    expect(rows[0]).toMatchObject({ independent: true, not_independent_reason: null, notice_created_state: "QUEUED" });
+    expect(rows[1]).toMatchObject({ independent: false, not_independent_reason: "BOOKED", notice_created_state: "FAILED" });
+  });
+
+  test("ein unbekannter Grund oder Stand wird nicht ausgegeben", async () => {
+    const { client } = recording(() => [row({ independent: false, not_independent_reason: "Max Mustermann hat gebucht" })]);
+    await expect(run(toolSet(client), { operation: "list" })).rejects.toMatchObject({ code: "UPSTREAM_UNAVAILABLE" });
+  });
+
+  test("candidates: GET audit-candidates des Plans; nur user_id, member_id, independent und Grund", async () => {
+    const { calls, client } = recording(() => [candidate({ roles: ["x"], display_name: "Name" }), candidate({ user_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", independent: false, not_independent_reason: "FINANCE_RIGHT" })]);
+    const answer = await run(toolSet(client), { operation: "candidates", finance_plan_id: planId });
+    expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([`GET ${candidatesPath}`]);
+    const rows = answer.result as Array<Record<string, JsonValue>>;
+    expect(rows).toHaveLength(2);
+    expect(Object.keys(rows[0]!).sort()).toEqual(["independent", "member_id", "not_independent_reason", "user_id"]);
+    expect(rows[1]).toMatchObject({ independent: false, not_independent_reason: "FINANCE_RIGHT" });
+  });
+
+  test("candidates: ohne Schreibrecht verweigert, Plan-Kennung muss eine UUID sein", async () => {
+    const { calls, client } = recording(() => []);
+    await expect(run(toolSet(client), { operation: "candidates", finance_plan_id: planId }, snapshot({ view_finances: true }))).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    await expect(run(toolSet(client), { operation: "candidates", finance_plan_id: "../x" })).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe("finance-audit-assignment v1.3 § 5: may_confirm in der Vorschau von create", () => {
+  const input = { operation: "create", finance_plan_id: planId, user_id: userId, valid_until: "2027-03-31" };
+  async function previewOf(candidates: JsonValue | "fail", plan: JsonValue | "fail", extra: Record<string, JsonValue> = {}) {
+    const { calls, client } = recording((request) => {
+      const answer = request.path === candidatesPath ? candidates : request.path === planPath ? plan : row();
+      if (answer === "fail") throw new Error("nicht lesbar");
+      return answer;
+    });
+    const shown = await run(toolSet(client), { ...input, ...extra });
+    const preview = (shown.result as { preview: { safe_summary: string; effects: Array<Record<string, JsonValue>> } }).preview;
+    return { calls, preview, effect: preview.effects[1]! };
+  }
+
+  test("unabhängig und Zugang über das Ende des Zeitraums hinaus: may_confirm true, keine Warnung", async () => {
+    const { calls, effect, preview } = await previewOf([candidate()], planRow());
+    expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([`GET ${candidatesPath}`, `GET ${planPath}`]);
+    expect(effect).toMatchObject({ may_confirm: true, independent: true, period_end: "2026-12-31", confirm_hints: [] });
+    expect(effect).not.toHaveProperty("may_mark_as_audited");
+    expect(preview.safe_summary).toContain("2027-03-31");
+    expect(preview.safe_summary).toContain("bestätigen");
+  });
+
+  test("valid_until nicht nach period_end: may_confirm false mit der Warnung der Web-App", async () => {
+    for (const validUntil of ["2026-12-31", "2026-06-30"]) {
+      const { effect, preview } = await previewOf([candidate()], planRow(), { valid_until: validUntil });
+      expect(effect).toMatchObject({ may_confirm: false, confirm_hints: ["valid_until_not_after_period_end"] });
+      expect(preview.safe_summary).toContain("kann die Person lesen, aber nicht bestätigen");
+    }
+  });
+
+  test("befangene Person: may_confirm false, Grund genannt, ruht", async () => {
+    const { effect, preview } = await previewOf([candidate({ independent: false, not_independent_reason: "CLOSED" })], planRow());
+    expect(effect).toMatchObject({ may_confirm: false, independent: false, not_independent_reason: "CLOSED", confirm_hints: ["not_independent"] });
+    expect(preview.safe_summary).toContain("nicht unabhängig");
+    expect(preview.safe_summary.length).toBeLessThanOrEqual(1000);
+  });
+
+  test("Zeitraum ohne Ende: may_confirm false; beides kann zusammen gelten", async () => {
+    const open = await previewOf([candidate()], planRow({ period_end: null }));
+    expect(open.effect).toMatchObject({ may_confirm: false, period_end: null, confirm_hints: ["period_undefined"] });
+    const both = await previewOf([candidate({ independent: false, not_independent_reason: "BOOKED" })], planRow(), { valid_until: "2026-12-31" });
+    expect(both.effect.confirm_hints).toEqual(["not_independent", "valid_until_not_after_period_end"]);
+  });
+
+  test("nicht lesbar oder Person nicht in der Auswahl: may_confirm null, nie eine geratene Zahl", async () => {
+    const unreadable = await previewOf("fail", "fail");
+    expect(unreadable.effect).toMatchObject({ may_confirm: null, independent: null, period_end: null });
+    expect(unreadable.effect.confirm_hints).toEqual(["independence_unknown", "period_unknown"]);
+    const absent = await previewOf([candidate({ user_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc" })], planRow());
+    expect(absent.effect).toMatchObject({ may_confirm: null, independent: null });
+  });
+
+  test("ein Plan eines anderen Vereins wird nicht gelesen", async () => {
+    const { effect } = await previewOf([candidate()], planRow({ club_id: otherClubId }));
+    expect(effect).toMatchObject({ may_confirm: null, period_end: null });
+  });
+});
+
+describe("finance-audit-assignment v1.4: notice und das Feld notice", () => {
+  test("create und end tragen notice; ein anderer Wert wird nicht ausgegeben", async () => {
+    const created = recording((request) => (request.method === "GET" ? [] : row({ notice: "QUEUED" })));
+    const finance = toolSet(created.client);
+    const input = { operation: "create", finance_plan_id: planId, user_id: userId, valid_until: "2027-03-31" };
+    const preview = ((await run(finance, input)).result as { preview: { preview_id: string; confirmation_token: string } }).preview;
+    expect((await run(finance, { ...input, confirmation: confirmWith(preview) })).result).toMatchObject({ id: assignmentId, notice: "QUEUED" });
+
+    const ended = recording(() => row({ active: false, ended_at: "2026-12-16T08:00:00Z", notice: "NOT_CONFIGURED" }));
+    const endSet = toolSet(ended.client);
+    const endInput = { operation: "end", assignment_id: assignmentId };
+    const endPreview = ((await run(endSet, endInput)).result as { preview: { preview_id: string; confirmation_token: string } }).preview;
+    expect((await run(endSet, { ...endInput, confirmation: confirmWith(endPreview) })).result).toMatchObject({ notice: "NOT_CONFIGURED" });
+
+    const wrong = recording((request) => (request.method === "GET" ? [] : row({ notice: "SENT" })));
+    const wrongSet = toolSet(wrong.client);
+    const wrongPreview = ((await run(wrongSet, input)).result as { preview: { preview_id: string; confirmation_token: string } }).preview;
+    await expect(run(wrongSet, { ...input, confirmation: confirmWith(wrongPreview) })).rejects.toMatchObject({ code: "UPSTREAM_UNAVAILABLE" });
+  });
+
+  const input = { operation: "notice", assignment_id: assignmentId };
+  test("Vorschau, dann POST /{id}/notice mit leerem Rumpf; Antwort mit notice", async () => {
+    const { calls, client } = recording(() => row({ notice: "QUEUED", notice_created_state: "QUEUED" }));
+    const finance = toolSet(client);
+    const shown = await run(finance, input);
+    expect(calls).toHaveLength(0);
+    expect(shown.status).toBe("confirmation_required");
+    const preview = (shown.result as { preview: { preview_id: string; confirmation_token: string; subject: string; summary: string; safe_summary: string } }).preview;
+    expect(preview.subject).toBe(assignmentId);
+    expect(preview.summary).toBe("audit-assignment: notice");
+    expect(preview.safe_summary).toContain("höchstens 3");
+    const done = await run(finance, { ...input, confirmation: confirmWith(preview) });
+    expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([`POST /clubs/${clubId}/finance/audit-assignments/${assignmentId}/notice`]);
+    expect(calls[0]?.body).toEqual({});
+    expect(done.result).toMatchObject({ id: assignmentId, notice: "QUEUED" });
+  });
+
+  test("409 audit_assignment_ended und 429 audit_notice_limit behalten Art und Code", async () => {
+    for (const [code, detail] of [["CONFLICT", "audit_assignment_ended"], ["RATE_LIMITED", "audit_notice_limit"]] as const) {
+      const { calls, client } = recording((request) => {
+        if (request.method === "POST") throw createConnectorError({ code, message: "abgelehnt", detail, request_id: context.request_id, retryable: false });
+        return [];
+      });
+      const finance = toolSet(client);
+      const preview = ((await run(finance, input)).result as { preview: { preview_id: string; confirmation_token: string } }).preview;
+      await expect(run(finance, { ...input, confirmation: confirmWith(preview) })).rejects.toMatchObject({ code, detail });
+      expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
+    }
+  });
+
+  test("eine Kennung, die keine UUID ist, geht nie in den Pfad", async () => {
+    const { calls, client } = recording(() => row());
+    await expect(run(toolSet(client), { operation: "notice", assignment_id: "../../x" })).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe("finance-audit-assignment v1.3 § 2: audit_label_assignee_only (403)", () => {
+  const LABEL_ACTION = "cai.finance.21.plan_period";
+  const labelInput = { operation: "audit_label_set", plan_id: planId };
+  test("403 audit_label_assignee_only bei audit_label_set behält seinen Code; jede andere 403 bleibt allgemein", async () => {
+    for (const [detail, kept] of [["audit_label_assignee_only", true], ["finance_permission_required", false]] as const) {
+      const { client } = recording(() => { throw createConnectorError({ code: "PERMISSION_DENIED", message: "abgelehnt", detail, request_id: context.request_id, retryable: false }); });
+      const error = await toolSet(client).execute({ action_id: LABEL_ACTION as never, input: { club_id: clubId, ...labelInput }, context, capability_snapshot: manager }).catch((e: unknown) => e);
+      expect(error).toMatchObject({ code: "PERMISSION_DENIED" });
+      expect((error as { detail?: string }).detail).toBe(kept ? detail : undefined);
+    }
+  });
+});
+
+describe("finance-audit-assignment v1.3/v1.4: die Codes erreichen den Menschen", () => {
+  test("409, 403 und 429 tragen ihren Code als detail", () => {
+    const cases: Array<[string, string, string, number | undefined]> = [
+      ["CONFLICT", "audit_assignee_not_independent", ACTION, undefined],
+      ["CONFLICT", "plan_period_not_ended", "cai.finance.21.plan_period", undefined],
+      ["CONFLICT", "audit_assignment_ended", ACTION, undefined],
+      ["PERMISSION_DENIED", "audit_label_assignee_only", "cai.finance.21.plan_period", undefined],
+      ["RATE_LIMITED", "audit_notice_limit", ACTION, 60],
+    ];
+    for (const [code, detail, action, wait] of cases) {
+      const failure = createConnectorError({ code, message: "x", detail, request_id: context.request_id, retryable: false, ...(wait ? { retry_after_seconds: wait } : {}) } as never);
+      const result = publicToolError(context, "https://example.test", failure, "write", action);
+      expect(JSON.stringify(result.structuredContent ?? result.content), `${code} ${detail}`).toContain(`"detail":"${detail}"`);
+    }
+  });
+
+  test("dieselben Codes unter einer fremden Action bleiben ohne detail (403 und 429)", () => {
+    for (const [code, detail] of [["PERMISSION_DENIED", "audit_label_assignee_only"], ["RATE_LIMITED", "audit_notice_limit"]] as const) {
+      const failure = createConnectorError({ code, message: "x", detail, request_id: context.request_id, retryable: false } as never);
+      expect(JSON.stringify(publicToolError(context, "https://example.test", failure, "write", "cai.finance.01.plan_list").structuredContent)).not.toContain(`"detail":"${detail}"`);
+    }
   });
 });

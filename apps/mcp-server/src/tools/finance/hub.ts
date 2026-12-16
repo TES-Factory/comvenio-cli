@@ -174,6 +174,9 @@ const byId = (input: JsonObject) => `${club(input)}/finance-plans/by-id/${str(in
 const BY_ID = "/clubs/{club_id}/finance-plans/by-id/{plan_id}";
 const AUDIT_ASSIGNMENTS = "/clubs/{club_id}/finance/audit-assignments";
 const auditAssignments = (input: JsonObject) => `${club(input)}/finance/audit-assignments`;
+// finance-audit-assignment v1.3 § 1.6: the candidates of a plan (also read by the preview of create).
+const AUDIT_PLAN = "/clubs/{club_id}/finance-plans/by-id/{finance_plan_id}";
+const auditCandidates = (input: JsonObject) => `${club(input)}/finance-plans/by-id/${str(input, "finance_plan_id")}/audit-candidates`;
 // finance-audit-assignment v1 § 3: has_finance_right true means the person holds a finance right
 // besides (club-wide or at a department), so the assignment does not limit them. The answer says
 // it in words, because the bare flag reads like "this person may see everything anyway".
@@ -181,6 +184,15 @@ const FINANCE_RIGHT_NOTE = "Die Person hat daneben ein Finanzrecht. Die Zuweisun
 function auditAssignmentRow(value: JsonValue): JsonValue {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
   return value.has_finance_right === true ? { ...value, finance_right_note: FINANCE_RIGHT_NOTE } : value;
+}
+// v1.3 § 1.6: only user_id, member_id, independent and the reason; the service names no roles.
+function auditCandidatesAnswer(value: JsonValue): JsonValue {
+  if (!Array.isArray(value)) return value;
+  return value.map((row) => {
+    if (row === null || typeof row !== "object" || Array.isArray(row)) return row;
+    const reason = row.not_independent_reason ?? row.reason ?? null;
+    return { user_id: row.user_id ?? null, member_id: row.member_id ?? null, independent: row.independent ?? null, not_independent_reason: reason };
+  });
 }
 function auditAssignmentsAnswer(value: JsonValue): JsonValue { return Array.isArray(value) ? value.map(auditAssignmentRow) : auditAssignmentRow(value); }
 const SHORTFALLS = "/clubs/{club_id}/finance/cash-shortfalls";
@@ -1466,12 +1478,21 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     // Critical: the person reads the whole year (figures, bookings, receipts) until valid_until.
     { op: "create", method: "POST", template: AUDIT_ASSIGNMENTS, path: auditAssignments, risk: "critical", clubWide: true,
       shape: { finance_plan_id: uuid, user_id: uuid, valid_until: calendarDate },
+      // v1.3 § 5: the preview reads the candidates (independence) and the plan (period_end) for may_confirm.
+      reads: [`${AUDIT_PLAN}/audit-candidates`, AUDIT_PLAN],
       body: (i) => ({ finance_plan_id: str(i, "finance_plan_id"), user_id: str(i, "user_id"), valid_until: str(i, "valid_until") }) as JsonValue,
       keepsKeyAfterSend: true, noRedirect: true, map: auditAssignmentsAnswer },
     // Critical like grant_revoke: it ends the person's access to the year for good (a new
     // assignment is needed, and key grants of the club are revoked with it, § 7).
     { op: "end", method: "POST", template: `${AUDIT_ASSIGNMENTS}/{assignment_id}/end`, path: (i) => `${auditAssignments(i)}/${str(i, "assignment_id")}/end`, risk: "critical", clubWide: true,
       shape: { assignment_id: uuid }, body: () => ({}), keepsKeyAfterSend: true, noRedirect: true, map: auditAssignmentsAnswer },
+    // v1.4 § 2.5: send the notice again (at most 3 times; 409 audit_assignment_ended, 429 audit_notice_limit).
+    // Critical like end: it sends an e-mail to a person, and the confirmation names it.
+    { op: "notice", method: "POST", template: `${AUDIT_ASSIGNMENTS}/{assignment_id}/notice`, path: (i) => `${auditAssignments(i)}/${str(i, "assignment_id")}/notice`, risk: "critical", clubWide: true,
+      shape: { assignment_id: uuid }, body: () => ({}), keepsKeyAfterSend: true, noRedirect: true, map: auditAssignmentsAnswer },
+    // v1.3 § 1.6: who can be chosen and whether they are independent; the same right as the list.
+    { op: "candidates", method: "GET", template: `${AUDIT_PLAN}/audit-candidates`, path: auditCandidates, risk: "read", access: "manage", clubWide: true,
+      shape: { finance_plan_id: uuid }, map: auditCandidatesAnswer },
   ] },
   // Contract steuerprofil v2.4 § C: the clarification cases are made by the service; there is no
   // POST to create and no DELETE. Reading needs the finance right (view_finances included); resolve
@@ -1763,24 +1784,37 @@ const AUDIT_ASSIGNMENT = z.object({
   id: uuid, club_id: uuid, finance_plan_id: uuid, plan_year: z.number().int().min(1900).max(2999), plan_label: z.string().max(200).nullable().optional(),
   user_id: uuid, valid_until: calendarDay, active: z.boolean(), has_finance_right: z.boolean(), finance_right_note: z.literal(FINANCE_RIGHT_NOTE).optional(),
   created_at: timestamp, ended_by: uuid.nullable().optional(), ended_at: timestamp.nullable().optional(),
+  // v1.3 § 1.5: independence as of the request; v1.4 § 2.6: the state of the notice (list) and
+  // what the call itself did (create, end, notice). QUEUED means accepted, not delivered.
+  independent: z.boolean().optional(), not_independent_reason: z.enum(["FINANCE_RIGHT", "BOOKED", "CLOSED"]).nullable().optional(),
+  notice_created_state: z.enum(["PENDING", "QUEUED", "FAILED", "NOT_CONFIGURED"]).nullable().optional(),
+  notice: z.enum(["QUEUED", "FAILED", "NOT_CONFIGURED"]).optional(),
+}).strip();
+// v1.3 § 1.6: one candidate of the choice; no name, no role.
+const AUDIT_CANDIDATE = z.object({
+  user_id: uuid, member_id: uuid, independent: z.boolean(), not_independent_reason: z.enum(["FINANCE_RIGHT", "BOOKED", "CLOSED"]).nullable(),
 }).strip();
 const AUDIT_ASSIGNMENT_EFFECT = z.object({
-  type: z.enum(["backend_mutation", "audit_assignment_create", "audit_assignment_end"]), action_id: z.literal("cai.finance.48.audit_assignment"), operation: z.enum(["create", "end"]),
+  type: z.enum(["backend_mutation", "audit_assignment_create", "audit_assignment_end", "audit_assignment_notice"]), action_id: z.literal("cai.finance.48.audit_assignment"), operation: z.enum(["create", "end", "notice"]),
   target: z.string().max(64), external_effect: z.enum(["none", "comvenio_private", "comvenio_public"]),
   finance_plan_id: uuid, user_id: uuid, valid_until: calendarDay, assignment_id: uuid,
-  read_only: z.boolean(), may_mark_as_audited: z.boolean(), ends_access_for_good: z.boolean(),
+  read_only: z.boolean(), ends_access_for_good: z.boolean(),
+  // v1.3 § 5: may_confirm is null when the independence or the period could not be read.
+  may_confirm: z.boolean().nullable(), independent: z.boolean().nullable(), not_independent_reason: z.enum(["FINANCE_RIGHT", "BOOKED", "CLOSED"]).nullable(),
+  period_end: calendarDay.nullable(), confirm_hints: z.array(z.enum(["not_independent", "independence_unknown", "period_undefined", "period_unknown", "valid_until_not_after_period_end"])).max(5),
 }).partial().strip();
 const AUDIT_ASSIGNMENT_OUTPUT = z.union([
   z.object({
     confirmation_required: z.literal(true),
     preview: z.object({
-      preview_id: uuid, confirmation_token: z.string().min(32).max(512), action_id: z.literal("cai.finance.48.audit_assignment"), operation: z.enum(["create", "end"]),
-      subject: z.string().max(64), summary: z.enum(["audit-assignment: create", "audit-assignment: end"]), effects: z.array(AUDIT_ASSIGNMENT_EFFECT).max(10),
+      preview_id: uuid, confirmation_token: z.string().min(32).max(512), action_id: z.literal("cai.finance.48.audit_assignment"), operation: z.enum(["create", "end", "notice"]),
+      subject: z.string().max(64), summary: z.enum(["audit-assignment: create", "audit-assignment: end", "audit-assignment: notice"]), effects: z.array(AUDIT_ASSIGNMENT_EFFECT).max(10),
       safe_summary: z.string().min(1).max(1000), affected_count: count.optional(), expires_at: isoTime,
     }).strip(),
   }).strip(),
   AUDIT_ASSIGNMENT,
   z.array(AUDIT_ASSIGNMENT).max(1000),
+  z.array(AUDIT_CANDIDATE).max(5000),
 ]);
 // Typed outputs of steuerprofil v2 (clarification cases, declarations, input tax keys). Codes and
 // enumerations are patterns, never sentences; the free texts are the club's own (reason,

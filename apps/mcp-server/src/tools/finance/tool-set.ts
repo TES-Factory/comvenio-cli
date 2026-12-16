@@ -23,6 +23,7 @@ const GRANT_REFUSALS: ReadonlyMap<string, { code: string; message: string }> = n
   ["grant_manage_required", { code: "grant_manage_required", message: "Zugang zum Finanzschlüssel gibt nur, wer Finanzen oder den Verein verwaltet (Kassier, Vereinsadmin) und entsperrt ist." }],
   ["target_has_no_finance_right", { code: "target_has_no_finance_right", message: "Die Person hat weder ein Finanzrecht noch eine wirksame Prüferzuweisung; erst Recht oder Zuweisung geben." }],
 ]);
+const AUDIT_LABEL_ASSIGNEE_ONLY = "audit_label_assignee_only";
 // Previews that bind the confirmation to the state they read: the confirmed call reads it
 // again, and a changed state stops it (steuerprofil, second reading c13a79a9 finding 4).
 // finance-payment-notes-cli v1 § 4.3: every critical step of the payment day and the payment
@@ -188,6 +189,11 @@ export class FinanceToolSet {
         // after the finance check in the club of the sign-in; every other refusal stays generic.
         const grantRefusal = definition.action_id === "cai.finance.40.crypto" && operation.operation === "grant_add" ? GRANT_REFUSALS.get(detailCode(cause.detail) ?? "") : undefined;
         if (grantRefusal) throw createConnectorError({ code: "PERMISSION_DENIED", message: grantRefusal.message, detail: grantRefusal.code, request_id: context.request_id, retryable: false });
+        // finance-audit-assignment v1.3 § 2: the label is set only by a person with an effective, independent
+        // assignment; a finance right alone no longer suffices. It answers after the finance check of the sign-in's club.
+        if (definition.action_id === "cai.finance.21.plan_period" && operation.operation === "audit_label_set" && detailCode(cause.detail) === AUDIT_LABEL_ASSIGNEE_ONLY) {
+          throw createConnectorError({ code: "PERMISSION_DENIED", message: "Als geprüft kennzeichnen darf nur, wer für diesen Plan eine wirksame, unabhängige Prüferzuweisung hat.", detail: AUDIT_LABEL_ASSIGNEE_ONLY, request_id: context.request_id, retryable: false });
+        }
         throw error(context, "PERMISSION_DENIED", "Der Finance-Service hat die Buchhaltungs-Aktion im aktuellen Kontext abgelehnt.");
       }
       if (isConnectorError(cause) && cause.code === "NOT_FOUND") {

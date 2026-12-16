@@ -536,7 +536,7 @@ describe("finance run audit-assignment", () => {
     const client = {
       async callAction(input: { action_id: string; input: Record<string, unknown>; idempotency_key?: string }) {
         calls.push(input);
-        if (input.input.operation === "list") return { status: "completed", result: [] };
+        if (input.input.operation === "list" || input.input.operation === "candidates") return { status: "completed", result: [] };
         return { widget: "confirmation", data: { preview: { preview_id: "p-1", safe_summary: "Vorschau" } }, confirmation: { preview_id: "p-1", confirmation_token: token, idempotency_key: "k" } };
       },
       async confirm() { confirmed++; return { status: "completed" }; },
@@ -570,6 +570,31 @@ describe("finance run audit-assignment", () => {
     const { calls, client, confirmed } = recorder();
     await runHub(client, "audit-assignment", "end", { input: '{"assignment_id": "a"}' });
     expect(calls.map((call) => call.input.operation)).toEqual(["end"]);
+    expect(confirmed()).toBe(1);
+  });
+
+  // v1.3 § 5 (T10): candidates reads without a key; --plan names the plan (finance_plan_id).
+  test("candidates reads without a key; --plan is the plan", async () => {
+    const { calls, client, confirmed } = recorder();
+    await runHub(client, "audit-assignment", "candidates", { plan: "plan-1" });
+    await runHub(client, "audit-assignment", "candidates", { input: '{"finance_plan_id": "plan-2"}' });
+    expect(calls.map((call) => [call.input.operation, call.input.finance_plan_id, call.idempotency_key === undefined])).toEqual([["candidates", "plan-1", true], ["candidates", "plan-2", true]]);
+    expect(confirmed()).toBe(0);
+  });
+
+  test("candidates without a plan is refused before any call; --plan is refused elsewhere", async () => {
+    const { calls, client } = recorder();
+    await expect(runHub(client, "audit-assignment", "candidates", {})).rejects.toThrow("--plan");
+    await expect(runHub(client, "audit-assignment", "list", { plan: "plan-1" })).rejects.toThrow("--plan");
+    expect(calls).toEqual([]);
+  });
+
+  // v1.4 § 2.5: the resend is a write with its own key; the command confirms it like end.
+  test("notice is confirmed by the command itself", async () => {
+    const { calls, client, confirmed } = recorder();
+    await runHub(client, "audit-assignment", "notice", { input: '{"assignment_id": "a"}' });
+    expect(calls.map((call) => call.input.operation)).toEqual(["notice"]);
+    expect(calls[0]?.idempotency_key).toBeDefined();
     expect(confirmed()).toBe(1);
   });
 
