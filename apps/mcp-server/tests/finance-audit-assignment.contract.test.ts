@@ -252,6 +252,20 @@ describe("finance-audit-assignment v1.3: list und candidates", () => {
     expect(rows[1]).toMatchObject({ independent: false, not_independent_reason: "BOOKED", notice_created_state: "FAILED" });
   });
 
+  test("list nimmt die echte Antwort des Dienstes: notice ist null, alle Felder stehen, Zeitstempel mit Mikrosekunden", async () => {
+    // AuditAssignmentListRead inherits notice (Optional, default None) from AuditAssignmentRead,
+    // so the service sends "notice": null on every list row.
+    const real = (extra: Record<string, JsonValue> = {}) => row({
+      created_at: "2026-12-15T09:30:00.123456Z", ended_by: null, ended_at: null, notice: null,
+      independent: true, not_independent_reason: null, notice_created_state: null, ...extra,
+    });
+    const { client } = recording(() => [real(), real({ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", has_finance_right: true, notice_created_state: "NOT_CONFIGURED" })]);
+    const rows = (await run(toolSet(client), { operation: "list" })).result as Array<Record<string, JsonValue>>;
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).not.toHaveProperty("created_by");
+    expect(rows[0]).toMatchObject({ independent: true, notice_created_state: null });
+  });
+
   test("ein unbekannter Grund oder Stand wird nicht ausgegeben", async () => {
     const { client } = recording(() => [row({ independent: false, not_independent_reason: "Max Mustermann hat gebucht" })]);
     await expect(run(toolSet(client), { operation: "list" })).rejects.toMatchObject({ code: "UPSTREAM_UNAVAILABLE" });

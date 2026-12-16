@@ -1102,6 +1102,9 @@ export function targetIdOf(operation: DomainOperation, input: unknown): string |
   return null;
 }
 
+/** Actions whose preview effects are handed to the CLI beside the widget. */
+const PREVIEW_EFFECTS_IN_META: ReadonlySet<string> = new Set(["cai.finance.48.audit_assignment"]);
+
 function confirmationWidgetResult(input: {
   definition: DomainDefinition;
   operation: DomainOperation;
@@ -1200,6 +1203,12 @@ function confirmationWidgetResult(input: {
         confirmation_token: input.preview.confirmation_token,
         idempotency_key: input.idempotency_key,
       },
+      // The widget shows only the sentence of the preview. For the actions that name it, the typed
+      // effects travel in _meta too, so the CLI can show them (finance-audit-assignment v1.3 § 5:
+      // may_confirm and its warning). They are the effects the preview already carries.
+      ...(PREVIEW_EFFECTS_IN_META.has(input.definition.action_id) && Array.isArray(input.preview.effects)
+        ? { "comvenio/preview": { effects: input.preview.effects } }
+        : {}),
       ...confirmationToolMetadata(input.environment)._meta,
     },
   };
