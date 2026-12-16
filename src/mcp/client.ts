@@ -300,8 +300,11 @@ export class CliConnectorClient {
       .filter((entry): entry is JsonObject =>
         entry?.type === "image" && typeof entry.data === "string" && typeof entry.mimeType === "string")
       .map((entry) => ({ data: entry.data as string, mime_type: entry.mimeType as string }));
+    // The typed effects of a preview (may_confirm and its hints) travel in _meta beside the widget.
+    const preview = object(object(result._meta)?.["comvenio/preview"]);
+    const withCredential = credential ? { ...structured, confirmation: credential } : structured;
     return {
-      result: credential ? { ...structured, confirmation: credential } : structured,
+      result: preview && Array.isArray(preview.effects) ? { ...withCredential, preview_effects: preview.effects } : withCredential,
       images,
     };
   }

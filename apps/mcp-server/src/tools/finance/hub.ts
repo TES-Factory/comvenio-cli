@@ -1788,7 +1788,7 @@ const AUDIT_ASSIGNMENT = z.object({
   // what the call itself did (create, end, notice). QUEUED means accepted, not delivered.
   independent: z.boolean().optional(), not_independent_reason: z.enum(["FINANCE_RIGHT", "BOOKED", "CLOSED"]).nullable().optional(),
   notice_created_state: z.enum(["PENDING", "QUEUED", "FAILED", "NOT_CONFIGURED"]).nullable().optional(),
-  notice: z.enum(["QUEUED", "FAILED", "NOT_CONFIGURED"]).optional(),
+  notice: z.enum(["QUEUED", "FAILED", "NOT_CONFIGURED"]).nullable().optional(),
 }).strip();
 // v1.3 § 1.6: one candidate of the choice; no name, no role.
 const AUDIT_CANDIDATE = z.object({
