@@ -8,7 +8,7 @@ import type { K14ActionDefinition, K14OperationDefinition, K14PreviewContent } f
 type JsonObject = { [key: string]: JsonValue };
 function record(value: JsonValue): JsonObject { return value !== null && typeof value === "object" && !Array.isArray(value) ? value : {}; }
 function identifier(input: JsonObject): string {
-  for (const key of ["group_id", "assignment_id", "entry_id", "transfer_id", "position_id", "year", "club_id"]) if (input[key] !== undefined && input[key] !== null) return String(input[key]);
+  for (const key of ["group_id", "assignment_id", "clarification_id", "declaration_id", "key_id", "entry_id", "transfer_id", "position_id", "year", "club_id"]) if (input[key] !== undefined && input[key] !== null) return String(input[key]);
   return "Finanzen";
 }
 
@@ -916,6 +916,40 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
         + "wer es weiter prüfen soll, braucht eine neue Zuweisung.",
     };
   }
+  // steuerprofil v2: what the person confirms before a case is closed by hand, a declaration is
+  // deleted or an input tax key is deleted or finalized. Nothing is read: the service refuses
+  // a foreign id (404) and a used or final key (409) when the confirmed call arrives.
+  let taxV2: Pick<K14PreviewContent, "safe_summary"> = {};
+  if (definition.action_id === "cai.finance.49.tax_clarification" && operation.operation === "resolve") {
+    effects.push({
+      type: "tax_clarification_resolve", clarification_id: data.clarification_id ?? null, seen_revision: data.seen_revision ?? null, status: data.status ?? null,
+      evidence_attached: typeof data.evidence_file_id === "string", ends_manual_review_only: true,
+    });
+    taxV2 = {
+      safe_summary: `Der Klärfall ${String(data.clarification_id)} (gesehener Stand ${String(data.seen_revision)}) wird von Hand mit dem Status ${String(data.status)} erledigt. `
+        + "Die Ursache in den Daten besteht weiter, ebenso der Konflikt im Steuerprofil; ändert sich die Ursache, öffnet der Dienst den Fall wieder. Wiedereröffnen ist möglich.",
+    };
+  }
+  if (definition.action_id === "cai.finance.50.tax_declaration" && operation.operation === "delete") {
+    effects.push({ type: "tax_declaration_delete", declaration_id: data.declaration_id ?? null, changes_profile_years: true });
+    taxV2 = {
+      safe_summary: `Die Erklärung ${String(data.declaration_id)} wird gelöscht. Ihre Wirkung entfällt für alle Jahre, auf die sie zielte, und das Steuerprofil dieser Jahre ändert sich. `
+        + "Wird sie von einem Widerruf genannt, lehnt der Dienst das Löschen ab.",
+    };
+  }
+  if (definition.action_id === "cai.finance.51.input_tax_key" && operation.operation === "delete") {
+    effects.push({ type: "input_tax_key_delete", key_id: data.key_id ?? null, changes_profile_years: true });
+    taxV2 = {
+      safe_summary: `Der Aufteilungsschlüssel ${String(data.key_id)} wird gelöscht. Nennt ihn ein Steuerprofil als Standard, lehnt der Dienst das Löschen ab; ein abgestimmter Schlüssel lässt sich nicht löschen.`,
+    };
+  }
+  if (definition.action_id === "cai.finance.51.input_tax_key" && operation.operation === "finalize") {
+    effects.push({ type: "input_tax_key_finalize", key_id: data.key_id ?? null, share_bp: data.share_bp ?? null, key_unchangeable_afterwards: true });
+    taxV2 = {
+      safe_summary: `Der Aufteilungsschlüssel ${String(data.key_id)} wird mit dem Endanteil ${String(data.share_bp)} Basispunkten abgestimmt. `
+        + "Danach ist er unveränderlich: kein Ändern, kein Löschen, keine zweite Abstimmung.",
+    };
+  }
   let funding: Pick<K14PreviewContent, "safe_summary"> = {};
   if (definition.action_id === FUNDING_ACTION) {
     const shown = await fundingPreview(operation.operation, data, context, client);
@@ -923,5 +957,5 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
   }
   if (definition.action_id === "cai.finance.19.entry_delete") effects.push({ type: "booking_removal", entry_id: data.entry_id ?? null, changes_actual_totals: true });
   if (definition.action_id === "cai.finance.20.entry_approve") effects.push({ type: "booking_approval", entry_id: data.entry_id ?? null, marks_entry_as_verified: true });
-  return { subject: identifier(data), summary: `${definition.source_action}: ${operation.operation}`, effects, ...taxRecalculation, ...deviceRevocation, ...deviceGrant, ...shortfallResolution, ...paymentNotes, ...auditAssignment, ...funding };
+  return { subject: identifier(data), summary: `${definition.source_action}: ${operation.operation}`, effects, ...taxRecalculation, ...deviceRevocation, ...deviceGrant, ...shortfallResolution, ...paymentNotes, ...auditAssignment, ...taxV2, ...funding };
 }

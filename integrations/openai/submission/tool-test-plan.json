@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "catalog_source_hash_sha256": "7a7fa370f38b43e2e7f329f63492e313f6ac2457bd4af6d67bc5fc5842a8b547",
+  "catalog_source_hash_sha256": "b9f7b6e8418ade0fd81f92adf02e5c4a3064caeb57cd75646dcfc635a62fdf03",
   "coverage": "every_published_tool",
   "cases": [
     {
@@ -2721,6 +2721,51 @@
     {
       "tool_name": "cv_finance_48_audit_assignment",
       "prompt": "Prüfe „Comvenio: Finanzen – audit assignment“ mit synthetischen Daten im ausgewählten Testverein.",
+      "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
+      "required_surfaces": [
+        "web",
+        "mobile"
+      ],
+      "verifies": [
+        "schema",
+        "security_schemes",
+        "annotations",
+        "rbac_recheck"
+      ]
+    },
+    {
+      "tool_name": "cv_finance_49_tax_clarification",
+      "prompt": "Prüfe „Comvenio: Finanzen – tax clarification“ mit synthetischen Daten im ausgewählten Testverein.",
+      "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
+      "required_surfaces": [
+        "web",
+        "mobile"
+      ],
+      "verifies": [
+        "schema",
+        "security_schemes",
+        "annotations",
+        "rbac_recheck"
+      ]
+    },
+    {
+      "tool_name": "cv_finance_50_tax_declaration",
+      "prompt": "Prüfe „Comvenio: Finanzen – tax declaration“ mit synthetischen Daten im ausgewählten Testverein.",
+      "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
+      "required_surfaces": [
+        "web",
+        "mobile"
+      ],
+      "verifies": [
+        "schema",
+        "security_schemes",
+        "annotations",
+        "rbac_recheck"
+      ]
+    },
+    {
+      "tool_name": "cv_finance_51_input_tax_key",
+      "prompt": "Prüfe „Comvenio: Finanzen – input tax key“ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",

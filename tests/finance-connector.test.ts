@@ -613,3 +613,66 @@ describe("finance run audit-export package", () => {
     expect(result).toMatchObject({ written: out, size_bytes: bytes.byteLength });
   });
 });
+
+// steuerprofil v2.4 § C, v2 § 5, v2.2 § A: the three areas belong to the whole club; closing a case by
+// hand and finalizing a key end with the preview, delete is confirmed by the command itself.
+describe("finance run tax-clarification, tax-declaration, input-tax-key", () => {
+  const token = "t".repeat(43);
+  function recorder() {
+    const calls: Array<{ action_id: string; input: Record<string, unknown>; idempotency_key?: string }> = [];
+    let confirmed = 0;
+    const client = {
+      async callAction(input: { action_id: string; input: Record<string, unknown>; idempotency_key?: string }) {
+        calls.push(input);
+        if (["list", "show"].includes(String(input.input.operation))) return { status: "completed", result: [] };
+        return { widget: "confirmation", data: { preview: { preview_id: "p-1", safe_summary: "Vorschau" } }, confirmation: { preview_id: "p-1", confirmation_token: token, idempotency_key: "k" } };
+      },
+      async confirm() { confirmed++; return { status: "completed" }; },
+    } as unknown as CliConnectorClient;
+    return { calls, client, confirmed: () => confirmed };
+  }
+
+  test("the areas name their actions; the data of the club must be open", () => {
+    expect(FINANCE_AREAS["tax-clarification"]).toBe("cai.finance.49.tax_clarification");
+    expect(FINANCE_AREAS["tax-declaration"]).toBe("cai.finance.50.tax_declaration");
+    expect(FINANCE_AREAS["input-tax-key"]).toBe("cai.finance.51.input_tax_key");
+    for (const id of Object.values(FINANCE_AREAS).filter((action) => /\.(49|50|51)\./u.test(action))) expect(needsFinanceUnlock(id)).toBe(true);
+  });
+
+  test("list reads without a key and without a confirmation", async () => {
+    const { calls, client, confirmed } = recorder();
+    await runHub(client, "tax-clarification", "list", { input: '{"period": "2026", "status": "OPEN"}' });
+    expect(calls.map((call) => [call.action_id, call.input.operation, call.idempotency_key === undefined])).toEqual([["cai.finance.49.tax_clarification", "list", true]]);
+    expect(calls[0]?.input).toMatchObject({ period: "2026", status: "OPEN" });
+    expect(confirmed()).toBe(0);
+  });
+
+  test("resolve and finalize end with the preview and the confirm command", async () => {
+    for (const [area, operation, input] of [
+      ["tax-clarification", "resolve", '{"clarification_id": "c", "seen_revision": 1, "status": "NOT_APPLICABLE", "reason": "r"}'],
+      ["input-tax-key", "finalize", '{"key_id": "k", "share_bp": 4800}'],
+    ] as const) {
+      const { calls, client, confirmed } = recorder();
+      const result = await runHub(client, area, operation, { input });
+      expect(calls.map((call) => call.input.operation)).toEqual([operation]);
+      expect(confirmed()).toBe(0);
+      expect(result.confirmation_required).toBe(true);
+      expect(String(result.next_step)).toMatch(/^comvenio action confirm --preview-id p-1 --confirmation-token=t{43} --idempotency-key [0-9a-f-]{36}$/u);
+    }
+  });
+
+  test("delete is confirmed by the command itself", async () => {
+    const { calls, client, confirmed } = recorder();
+    await runHub(client, "tax-declaration", "delete", { input: '{"declaration_id": "d"}' });
+    expect(calls.map((call) => call.input.operation)).toEqual(["delete"]);
+    expect(confirmed()).toBe(1);
+  });
+
+  test("--department is refused before any call", async () => {
+    const { calls, client } = recorder();
+    for (const area of ["tax-clarification", "tax-declaration", "input-tax-key"]) {
+      await expect(runHub(client, area, "list", { input: "{}", department: "22222222-2222-4222-8222-222222222222" })).rejects.toThrow("--department");
+    }
+    expect(calls).toEqual([]);
+  });
+});

@@ -250,8 +250,9 @@ describe("Comvenio connector inventory contract", () => {
     // +1 audit assignment of a budget year to a member (contract finance-audit-assignment v1 § 3, § 8, cai.finance.48.audit_assignment).
     // +2 setup state of a festival and "eingerichtet", DEV only (contract festival-setup v1 § 6, cai.event.48.festival_setup, cai.event.49.festival_setup_set).
     // +1 festival lead of a festival, DEV only (contract festival-setup v2 § 4, cai.event.50.festival_lead).
-    expect(directActionIds).toHaveLength(499);
-    expect(new Set(directActionIds).size).toBe(499);
+    // +3 clarification cases, declarations and input tax keys (contracts steuerprofil v2.4 § C, v2 § 5, v2.2 § A, cai.finance.49 to .51).
+    expect(directActionIds).toHaveLength(502);
+    expect(new Set(directActionIds).size).toBe(502);
     expect(additiveActionIds).toEqual([
       // Chronicle backfill (user-service, task ee9703ef): no legacy command; MasterAdmin only.
       "cai.chronicle.01.backfill",
@@ -410,6 +411,10 @@ describe("Comvenio connector inventory contract", () => {
       "cai.finance.47.document_group",
       // Contract finance-audit-assignment v1 § 3, § 8: who audits which budget year — new in the service.
       "cai.finance.48.audit_assignment",
+      // Contracts steuerprofil v2.4 § C, v2 § 5, v2.2 § A: clarification cases, declarations, input tax keys — new in the service.
+      "cai.finance.49.tax_clarification",
+      "cai.finance.50.tax_declaration",
+      "cai.finance.51.input_tax_key",
       // Follow requests (user-service /follows, contract folgeanfragen v1): always the signed-in
       // person, no legacy command.
       "cai.follow.01.request",
@@ -537,8 +542,8 @@ describe("Comvenio connector inventory contract", () => {
     expect(Object.keys(definitions).sort()).toEqual([...directActionIds].sort());
     expect(Object.keys(schemas).sort()).toEqual([...directActionIds].sort());
     expect(summary).toMatchObject({
-      discovered_actions: 499,
-      published_domain_actions: 497,
+      discovered_actions: 502,
+      published_domain_actions: 500,
       blocked_action_ids: [
         "cai.club.01.info",
         "cai.role.15.effective",

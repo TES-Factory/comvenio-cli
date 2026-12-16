@@ -357,6 +357,86 @@ Schreibrecht die Finanzdaten entsperrt),
 `audit_assignment_ended` (schon beendet oder abgelaufen), `audit_assignment_date_invalid` (letzter
 Tag außerhalb der Grenzen) und `audit_assignee_not_member` (die Person ist kein Mitglied).
 
+### Umsatzsteuer: Klärfälle, Erklärungen und Aufteilungsschlüssel
+
+Drei Bereiche gehören zum Steuerprofil des Vereins und gelten für den ganzen Verein, nicht für eine
+Abteilung (`--department` ist hier nicht zulässig). Lesen setzt „Finanzen sehen“ voraus, Schreiben
+„Finanzen verwalten“. Bei Änderungen am Steuerprofil gilt danach: Jahre, die diese Angaben nutzen,
+ändern ihre Fassungsmarke; mit `comvenio finance run tax-profile show` neu lesen, bevor ein
+bedingtes `set` folgt.
+
+**Klärfälle** (`comvenio finance run tax-clarification …`, Action `cai.finance.49.tax_clarification`):
+Den Fall legt der Dienst an, wenn das Steuerprofil etwas offen lässt (nicht bestätigtes Regime,
+unklare Erklärung, Gründungsjahr ohne Bescheid, Berichtigung nach § 15a). Anlegen und Löschen gibt
+es nicht.
+
+1. Fälle lesen: `list`, mit `--input '{"period": "2026", "status": "OPEN"}'` gefiltert (`period` als
+   `JJJJ` oder `JJJJ-MM`, `status` `OPEN`, `RESOLVED_IN_HUB`, `RESOLVED_EXTERNALLY` oder
+   `NOT_APPLICABLE`). Einen Fall zeigt `show --input '{"clarification_id": "…"}'`, seine Fassungen
+   `versions` (setzt entsperrte Finanzdaten voraus; das CLI entsperrt vorher selbst). Die Person,
+   die erledigt hat, nennt die Ausgabe nicht.
+2. Von Hand erledigen: nur `DECLARATION_UNRESOLVED` und `FOUNDER_FILING`; alle anderen Arten
+   erledigt der Dienst, sobald die Daten stimmen (`clarification_resolved_by_source`).
+   `resolve --input '{"clarification_id": "…", "seen_revision": 3, "status": "RESOLVED_EXTERNALLY",
+   "resolution_reference": "Bescheid vom 12.12.", "reason": "…"}'` (`status` auch
+   `NOT_APPLICABLE`; mit `RESOLVED_EXTERNALLY` ist die Referenz Pflicht; `evidence_file_id` ist
+   optional). `seen_revision` ist die `revision` des Falls, die du gesehen hast; ein veralteter
+   Stand endet mit `clarification_stale`, dann neu lesen. Der Befehl endet mit der Vorschau und
+   nennt unter `next_step` den Befehl `comvenio action confirm …`. Die Ursache in den Daten besteht
+   weiter, ebenso der Konflikt im Steuerprofil.
+3. Wieder öffnen: `reopen --input '{"clarification_id": "…", "seen_revision": 4, "reason": "…"}'`,
+   nur für von Hand erledigte Fälle, deren Ursache noch besteht.
+
+**Erklärungen gegenüber dem Finanzamt** (`comvenio finance run tax-declaration …`, Action
+`cai.finance.50.tax_declaration`): Verzicht auf die Kleinunternehmerregel, Gestattung der
+Ist-Versteuerung, Bescheid zum Abgabezeitraum, § 23a-Wahl und weitere (Arten und Fristen: Vertrag
+steuerprofil v2 § 5).
+
+1. `list` und `show --input '{"declaration_id": "…"}'`: Die Ausgabe nennt den abgeleiteten Status
+   (`status.value`, bei Konflikten mit den Gründen in `status.reasons`), den Stichtag `decisive_on`
+   und die Bindung `binding_until`. Das Aktenzeichen steht nur gekürzt (`...0123`).
+2. Anlegen: `create --input '{"kind": "SMALL_BUSINESS_WAIVER", "effective_from": "2027-01-01",
+   "declared_on": "2026-12-10", "note": "…"}'`. Pflicht sind `kind` und `effective_from`; je nach Art
+   `ordered_period` (`MONTH` oder `QUARTER`), `ground` oder `revokes_id`. Jede Änderung schreibt das
+   Profilprotokoll und erhöht die Fassung der berührten Jahre. Eine verspätete oder überschneidende
+   Erklärung wird gespeichert; ihr Status ist dann `UNCONFIRMED` bzw. `OVERLAP` und ergibt einen
+   Klärfall.
+3. Ändern: `update --input '{"declaration_id": "…", "note": "…"}'`. Der Dienst ersetzt die ganze
+   Erklärung; das CLI liest die gespeicherte vorher und übernimmt, was du nicht nennst. `null` leert
+   ein Feld ausdrücklich. Wechselt `kind`, werden `ordered_period`, `ground` und `revokes_id` der
+   alten Art geleert.
+4. Löschen: `delete --input '{"declaration_id": "…"}'`. Der Befehl bestätigt die Vorschau selbst. Die
+   Wirkung der Erklärung entfällt für alle Jahre, auf die sie zielte; nennt sie ein Widerruf, lehnt
+   der Dienst ab (`tax_declaration_referenced`).
+
+**Aufteilungsschlüssel der Vorsteuer** (`comvenio finance run input-tax-key …`, Action
+`cai.finance.51.input_tax_key`): der Anteil der Vorsteuer, der abgezogen werden darf, wenn eine
+Ausgabe nicht ganz für steuerpflichtige Umsätze dient (§ 15 Abs. 4 UStG).
+
+1. `list` (mit `--input '{"year": 2026}'` für ein Jahr), `show --input '{"key_id": "…"}'` und
+   `turnover_suggestion --input '{"key_id": "…"}'` (liefert vorerst nur `value: null` mit der
+   Basis `RULE_PENDING_ADVISOR`). `in_use` zeigt, ob ein Steuerprofil den Schlüssel nutzt.
+2. Anlegen: `create --input '{"year": 2026, "name": "Vereinsheim", "method": "FLOOR_AREA",
+   "area_total_m2": 100, "area_deductible_m2": 40, "reason": "Fläche nach Plan"}'`. Methoden:
+   `TURNOVER_KEY` (Anteil `share_bp` in vollen Prozent, 0 bis 10000), `FLOOR_AREA` (beide Flächen
+   Pflicht; der Dienst leitet den Anteil ab und sendet ihn nie mit; `reason` Pflicht) und
+   `OTHER_ECONOMIC` (`share_bp` und `reason` Pflicht). Der Name ist je Verein und Jahr einmalig.
+3. Ändern: `update --input '{"key_id": "…", "name": "…"}'`. Wie bei den Erklärungen übernimmt das CLI,
+   was du nicht nennst; ein Wechsel der Methode lässt Anteil und Flächen der alten Methode weg.
+4. Abstimmen: `finalize --input '{"key_id": "…", "share_bp": 4800}'` legt den Endanteil der
+   Jahresabstimmung fest. Danach ist der Schlüssel unveränderlich (`input_tax_key_final`). Der Befehl
+   endet mit der Vorschau und nennt `comvenio action confirm …`.
+5. Löschen: `delete --input '{"key_id": "…"}'`; ein Schlüssel, den ein Steuerprofil als Standard
+   nennt, bleibt (`input_tax_key_in_use`).
+
+Die Gründe einer Ablehnung stehen als Code in der Fehlermeldung: bei den Klärfällen
+`clarification_status_invalid`, `clarification_reason_required`, `clarification_resolution_incomplete`,
+`clarification_evidence_invalid`, `clarification_transition_invalid`, `clarification_stale`; bei den
+Erklärungen `tax_declaration_kind_invalid`, `tax_declaration_effective_invalid`,
+`tax_declaration_field_required`, `tax_declaration_revokes_nothing`; bei den Schlüsseln
+`input_tax_key_method_invalid`, `input_tax_key_share_invalid`, `input_tax_key_area_invalid`,
+`input_tax_key_reason_required`, `input_tax_key_name_taken`, `input_tax_key_year_invalid`.
+
 ### Was hier (noch) nicht geht
 
 | Bereich | Lage |
@@ -744,6 +824,9 @@ Zweck: Der Arbeitsplatz des Kassiers für alles, was als Beleg hereinkommt: zuor
 - `cai.finance.46.payment_date` — show, set, note (lesen, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.47.document_group` — show, create, add, replace, remove, dissolve, approve, reverse, note (lesen, ändern mit Bestätigung, ändern) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.48.audit_assignment` — list, create, end (lesen, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
+- `cai.finance.49.tax_clarification` — list, show, versions, resolve, reopen (lesen, ändern mit Bestätigung, ändern) · Scopes: `finance.read`, `finance.write`
+- `cai.finance.50.tax_declaration` — list, show, create, update, delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
+- `cai.finance.51.input_tax_key` — list, show, turnover_suggestion, create, update, delete, finalize (lesen, ändern, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
 <!-- /gen:docs -->
 
 ## Fehler
