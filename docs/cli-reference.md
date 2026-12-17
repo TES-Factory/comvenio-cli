@@ -133,11 +133,8 @@ verändernde Schritte laufen erst nach fachlicher oder visueller Prüfung.
 
 ### Prüfen mit `verify`
 
-> Auf DEV (Stand 2026-12-17) sind `cai.verify.01` bis `cai.verify.06` nicht
-> freigegeben; der Aufruf endet mit `ACTION_NOT_LISTED` (geprüft mit `01` bis
-> `06`). Die Befehle stehen im Katalog des CLI
-> (`apps/mcp-server/src/tools/content-homepage-news-data/definitions.ts`);
-> ob sie auf einer Umgebung gehen, zeigt `comvenio action list`.
+> Nicht jede Action ist für jede Verbindung freigegeben. Endet ein Aufruf mit
+> `ACTION_NOT_LISTED`, zeigt `comvenio action list`, was deine Verbindung kann.
 
 ```bash
 comvenio action call cai.verify.01.url \

@@ -41,7 +41,7 @@ Eine Zuordnung verbindet einen Sponsor mit einem Produkt für einen Zeitraum und
 
 Unterschriebene Vertragsdokumente werden mit einer einzelnen Zuordnung als Datei-Übertragung (`asset`: `source_file_id`, `filename`, `content_type`, `expected_size`) direkt übergeben, sind privat gespeichert und tragen ein Label. `cai.sponsor.19.doc_list` listet die Dokumente einer Zuordnung.
 
-> Auf DEV (Stand 2026-12-17) ist `cai.sponsor.20.doc_upload` nicht freigegeben; der Aufruf endet mit `ACTION_NOT_LISTED`. Im Katalog steht die Action (`apps/mcp-server/src/tools/sponsor-marketing/definitions.ts:55`); `comvenio action list` zeigt, was die Verbindung kann.
+> Endet `cai.sponsor.20.doc_upload` mit `ACTION_NOT_LISTED`, ist die Action für deine Verbindung nicht freigegeben; `comvenio action list` zeigt, was sie kann.
 
 ### Verantwortliche Vereinsmitglieder
 

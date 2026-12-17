@@ -132,11 +132,8 @@ run only after a factual or visual check.
 
 ### Checking with `verify`
 
-> On DEV (as of 2026-12-17) `cai.verify.01` to `cai.verify.06` are not enabled;
-> the call ends with `ACTION_NOT_LISTED` (checked with `01` to `06`). The
-> commands are in the CLI catalog
-> (`apps/mcp-server/src/tools/content-homepage-news-data/definitions.ts`);
-> whether they work on an environment is shown by `comvenio action list`.
+> Not every action is enabled for every connection. If a call ends with
+> `ACTION_NOT_LISTED`, `comvenio action list` shows what your connection can do.
 
 ```bash
 comvenio action call cai.verify.01.url \
