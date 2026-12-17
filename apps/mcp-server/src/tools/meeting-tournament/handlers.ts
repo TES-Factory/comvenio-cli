@@ -422,6 +422,7 @@ simple(t11, "invitations_list", "tournament", "GET", v2("/tournaments/", "tourna
 simple(t11, "invitation_revoke", "tournament", "POST", v2("/invitations/", "invitation_id", "/revoke"), { query: clubQuery });
 // Play at one's own table: the service checks the player of this game.
 const t12 = turnier(12, "play");
+simple(t12, "tournament", "tournament", "GET", tournamentPath(""));
 simple(t12, "games", "tournament", "GET", v2("/tournaments/", "tournament_id", "/games"), { query: (i) => query(i, ["round"]) });
 simple(t12, "standings", "tournament", "GET", v2("/tournaments/", "tournament_id", "/standings"));
 simple(t12, "sheet_create", "tournament", "POST", fixed("/v2/scoresheets"), { body: pick(["game_id", "partie_no"]) });
@@ -476,7 +477,11 @@ simple(t16, "head_to_head", "tournament", "GET", v2("/view/series/", "series_id"
 simple(t16, "club_tournaments", "tournament", "GET", v2("/view/clubs/", "club_id", "/tournaments"), { query: (i) => query(i, ["status", "after", "limit"]) });
 simple(t16, "rankings_objection", "tournament", "PUT", fixed("/v2/view/players/me/rankings-objection"), { body: pick(["object"]) });
 simple(t16, "tournament", "tournament", "GET", v2("/view/tournaments/", "tournament_id"));
-simple(t16, "ticker", "tournament", "GET", v2("/view/tournaments/", "tournament_id", "/ticker"), { query: (i) => query(i, ["after", "limit"]) });
+simple(t16, "games", "tournament", "GET", v2("/view/tournaments/", "tournament_id", "/games"), { query: (i) => query(i, ["round"]) });
+simple(t16, "match", "tournament", "GET", (i) => `/v2/view/tournaments/${encodeURIComponent(string(i, "tournament_id"))}/matches/${encodeURIComponent(string(i, "ref"))}`);
+simple(t16, "ticker", "tournament", "GET", v2("/view/tournaments/", "tournament_id", "/ticker"), {
+  query: (i) => query(i, ["after", "limit", "kinds", "round", "start_no", "highlights"]),
+});
 simple(t16, "series", "tournament", "GET", v2("/view/series/", "series_id"));
 simple(t16, "resolve", "tournament", "GET", (i) => `/v2/view/resolve/${encodeURIComponent(string(i, "slug"))}${typeof i.edition === "string" ? `/${encodeURIComponent(i.edition)}` : ""}`);
 // turnier-mitmachen v1: the person comes from the sign-in, never from the input.

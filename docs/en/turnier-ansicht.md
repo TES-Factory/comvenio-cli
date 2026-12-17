@@ -2,7 +2,7 @@
 id: turnier-ansicht
 kategorie: thema
 domaenen: [tournament]
-stichwoerter: [tournament, view, public, visibility, short address, ticker, history, series, names, privacy, anonymise, video]
+stichwoerter: [tournament, view, public, visibility, short address, ticker, match history, table totals, round schedule, history, series, names, privacy, anonymise, video]
 ---
 
 # Tournament view (visibility, names, short address, ticker)
@@ -55,8 +55,47 @@ switched on. Every person can object to their name at any time, also for the pas
 
 ### Read the view
 
-`cai.turnier.16.view` with `tournament`, `ticker` (`after`, `limit`), `series` or `resolve`
-(`slug`, optional `edition`).
+Use `cai.turnier.16.view` with `resolve` to find an edition by `slug` and optionally `edition`.
+Use `series` to read the series. The following reads need `tournament_id`. If the view is hidden,
+stop there. Do not switch to the player view.
+
+### Follow a Watten table
+
+`tournament` shows planned and binding [round times](watten-turnier.md) in `core.round_schedule`
+even before the draw. Find provisional scores in `core.tables[].live`. Use `games` with `round`
+to read the tables for one round in `items[]`.
+
+- `total_points` adds up the scores for `home` and `away` across all sheets in the match. It already includes the game on display. `partien` counts wins.
+- `last_play` gives the side and value of the last valid ordinary play across all sheets. After a withdrawal it may show the previous play again.
+- A value of `null` means the figure is unknown. With no active sheet, `live` itself is `null`. Leave missing fields in older responses unknown.
+
+### Read individual plays in the ticker
+
+Read `ticker` without a kind filter first. Rely on the filter only if `filters` contains `kinds`,
+even on an empty page. Set `kinds` to `play_booked,play_withdrawn` for ordinary plays and their
+withdrawals. Omit it for all kinds. You can also filter by `round`, `start_no` or `highlights`.
+Ordinary plays are never highlights.
+
+1. Start with `after` set to 0. `limit` counts matching rows and ranges from 1 to 100, with a default of 50.
+2. When `has_more` is true, use `last_seq` as the next `after`. Track each filter separately, even when skipping unknown kinds.
+3. A withdrawal links to the original `seq` via `ref_seq`, even across pages. The original shows `withdrawn` as `true`. A `play_withdrawn` row retains the play number and value. The scores in `home_points` and `away_points` already reflect the correction.
+4. `reset_seq` identifies the latest reset and starts at 0. When it increases, discard old rows, links and cursors for all filters and read again. Ignore late replies from previous runs.
+
+### Read a match history
+
+Use `match` with a `ref` such as `w-3-4` for round 3, table 4. In `course.partien[].steps[]`,
+`home` and `away` show the scores after each step. `step_no` counts all sheet entries and
+`play_no` counts ordinary plays only. After withdrawing play 10, the next play is 11.
+`side` and `points` describe the credit. Both are `null` for a withdrawal and `undoes_step_no`
+identifies the original step. Link ticker rows and steps only if the edition, `reset_seq`, `ref`,
+`partie_no` and `step_no` are all present and match.
+
+For `protected` steps, rule breaks, penalties and their withdrawals (`protected_withdrawn`) show
+start numbers only. Never add names or send reactions. Before registration, explain which plays
+and start numbers are visible, to whom and for how long. Without a reliable link or at most
+30 days after the end, only scores remain. A `complete` value of `false` indicates an incomplete
+history. `truncated` marks a cut to four games of up to 60 steps each. Never infer missing plays
+from score differences.
 
 ### Taking part: player card, reaction, tip
 
@@ -78,6 +117,8 @@ switched on. Every person can object to their name at any time, also for the pas
 comvenio action call cai.turnier.02.series --input '{"operation":"update","series_id":"<series-id>","version":3,"changes":{"visibility":"public","slug":"preiswatten","names_retention":{"winners":null,"others":2}}}'
 comvenio action call cai.turnier.03.tournament --input '{"operation":"update","tournament_id":"<tournament-id>","changes":{"visibility":"public","public_names":"names","names_informed":true}}'
 comvenio action call cai.turnier.16.view --input '{"operation":"resolve","slug":"preiswatten","edition":"2026"}'
+comvenio action call cai.turnier.16.view --input '{"operation":"ticker","tournament_id":"<tournament-id>","kinds":"play_booked,play_withdrawn","after":117,"limit":1}' --json
+comvenio action call cai.turnier.16.view --input '{"operation":"match","tournament_id":"<tournament-id>","ref":"w-3-4"}' --json
 ```
 
 ## Concepts and how they connect
@@ -99,7 +140,7 @@ A changed short name stays reserved for two years as a pointer to the old target
 already handed out keep working.
 
 **What remains after anonymising?**
-Results, ranks and ticker without names. Names, members and links to persons are removed; the
+Results and ranks without names. The ticker is cleared immediately. Names, members and links to people are removed and the
 tournament can no longer be reset.
 
 ## How it works in the web app
@@ -176,11 +217,11 @@ Managers can record evidence at creation (`add`) or per entry (`update`) in `cai
 - `cai.turnier.11.registration` — status, configure, list, pair, remove_solo, register, mine, invite, accept, withdraw, hide_name, invitations_create, invitations_list, invitation_revoke (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.11.tracks` — list, list_club, create, update, delete (read, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.12.places` — list, create, from_layout, unlink_layout, update, reorder, block, unblock, delete, move (read, change with confirmation) · Scopes: `event.read`, `event.write`
-- `cai.turnier.12.play` — table_set, table_confirm, table_dispute, table_claim, table_release, games, standings, claim, release, set, confirm, dispute, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute (change with confirmation, read, change) · Scopes: `event.write`, `event.read`
+- `cai.turnier.12.play` — table_set, table_confirm, table_dispute, table_claim, table_release, tournament, games, standings, claim, release, set, confirm, dispute, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute (change with confirmation, read, change) · Scopes: `event.write`, `event.read`
 - `cai.turnier.13.competitions` — list, create, update, delete (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.14.tennis_draw` — seeds_list, seeds_set, byes_set, groups_set, bracket (read, change) · Scopes: `event.read`, `event.write`
 - `cai.turnier.15.matches` — list, groups, set, confirm, patch (read, change) · Scopes: `event.read`, `event.write`
-- `cai.turnier.16.view` — rankings, chronicle, head_to_head, club_tournaments, rankings_objection, tournament, ticker, series, resolve, player_card, react, tip (read, change with confirmation, change) · Scopes: `event.read`, `event.write`
+- `cai.turnier.16.view` — rankings, chronicle, head_to_head, club_tournaments, rankings_objection, tournament, games, match, ticker, series, resolve, player_card, react, tip (read, change with confirmation, change) · Scopes: `event.read`, `event.write`
 <!-- /gen:docs -->
 
 ## Errors

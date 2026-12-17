@@ -659,7 +659,7 @@ const V2_WORDS: Readonly<Record<string, ReadonlySet<string>>> = {
     "visibility", "appearance", "names_retention", "slug", "title", "description", "version", "video", "public_names",
     "month", "every_years", "position", "suggest_until", "year", "champion_label", "story", "track_id", "informed", "notice",
     "name", "parent_id", "sort_order", "block_reason", "layout_id", "layout_version", "item_ids", "undoes_seq", "game_id",
-    "age_class", "engagement", "live_scores", "ranking_order", "scope", "series_id", "order", "after", "limit", "starts_at",
+    "age_class", "engagement", "live_scores", "ranking_order", "scope", "series_id", "order", "after", "limit", "starts_at", "round_schedule",
     // turnier-mitmachen v1: tip_invalid
     "start_no",
   ]),
@@ -833,6 +833,7 @@ const V2_SENTENCES: Readonly<Record<string, (x: V2Extras) => string | null>> = {
   anonymize_not_available: () => "Anonymisieren gibt es zurzeit nur für Watten-Turniere.",
   version_conflict: (x) => `Der Eintrag wurde inzwischen geändert${x.version ? ` (aktuelle Fassung ${x.version})` : ""}; bitte neu laden und mit der aktuellen version senden.`,
   not_found: () => "Nicht gefunden – oder für diese Anmeldung nicht sichtbar.",
+  kinds_invalid: () => "Eine Tickerart ist leer oder unbekannt. Trenne gültige Arten mit Kommas, etwa play_booked,play_withdrawn. Für alle Arten lass kinds weg.",
   series_invalid: (x) => ({
     visibility: "Sichtbarkeit (visibility): admins, members oder public.",
     appearance: "Gestaltung (appearance): club oder sport.",
@@ -843,6 +844,7 @@ const V2_SENTENCES: Readonly<Record<string, (x: V2Extras) => string | null>> = {
     version: "Die aktuelle Fassung (version) der Serie fehlt; sie steht in cai.turnier.02.series (show).",
   } as Record<string, string>)[x.t2_reason ?? ""] ?? "Die Einstellungen der Serie sind ungültig.",
   tournament_invalid: (x) => ({
+    round_schedule: "Prüfe den Rundenzeitplan. Gib jede vorgesehene Runde höchstens einmal an, mit Startzeit samt Zeitzone und Status planned oder binding.",
     visibility: "Sichtbarkeit (visibility): admins, members oder public.",
     age_class: "Wähle adults, youth oder null für ungeklärtes Alter.",
     engagement: "Prüfe die Schalter für Reaktionen, Tipps und Anfeuern.",

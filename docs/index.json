@@ -1386,6 +1386,9 @@
           "sichtbarkeit",
           "kurzadresse",
           "ticker",
+          "spielverlauf",
+          "tischsummen",
+          "rundenzeitplan",
           "chronik",
           "serie",
           "namen",
@@ -1400,6 +1403,9 @@
           "visibility",
           "short address",
           "ticker",
+          "match history",
+          "table totals",
+          "round schedule",
           "history",
           "series",
           "names",
@@ -1550,7 +1556,11 @@
           "kartenturnier",
           "durchgang",
           "punktezettel",
-          "rangliste"
+          "rangliste",
+          "rundenzeitplan",
+          "mein turnier",
+          "preisplätze",
+          "gespannte siege"
         ],
         "en": [
           "watten",
@@ -1558,7 +1568,11 @@
           "prize tournament",
           "round",
           "scoresheet",
-          "ranking"
+          "ranking",
+          "round schedule",
+          "my tournament",
+          "prize places",
+          "tense wins"
         ]
       },
       "domaenen": [

@@ -414,6 +414,8 @@ Ursachen und Lösung.
 | `undo_not_last` | Die Buchung ist nicht die letzte offene Buchung. | Prüfe den letzten Eintrag. |
 | `client_op_reused` | Diese Kennung gehört zu einer anderen Meldung. | Prüfe das vorhandene Ergebnis. |
 | `game_changed` | Das Spiel hat sich geändert. | Lade das Spiel vor dem Bestätigen oder Melden neu. |
+| 422 `kinds_invalid` | Eine Tickerart ist leer oder unbekannt. | Trenne gültige Arten mit Kommas, etwa `play_booked,play_withdrawn`. Lass `kinds` für alle Arten weg. |
+| 422 `tournament_invalid` mit `t2_reason: round_schedule` | Der Rundenzeitplan ist ungültig. Die gesamte Änderung entfällt. | Prüfe jede Runde auf den Bereich 1 bis `rounds_planned` und doppelte Einträge. Gib `starts_at` mit Zeitzone und `status` als `planned` oder `binding` an. Zum Leeren sende `[]`. |
 | `age_class_unconfirmed` | Die Altersklasse ist ungeklärt. | Bestätige Erwachsene nur bei durchgehend volljähriger Besetzung. |
 | `age_class_locked` | Das Jugendturnier hat bereits begonnen. | Behalte die Altersklasse bei. |
 | `youth_names_locked` | Bei Jugend oder ungeklärtem Alter bleiben Namen verborgen. | Verwende Startnummern. |

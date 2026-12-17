@@ -2,7 +2,7 @@
 id: turnier-ansicht
 kategorie: thema
 domaenen: [tournament]
-stichwoerter: [turnier, ansicht, öffentlich, sichtbarkeit, kurzadresse, ticker, chronik, serie, namen, datenschutz, anonymisieren, video]
+stichwoerter: [turnier, ansicht, öffentlich, sichtbarkeit, kurzadresse, ticker, spielverlauf, tischsummen, rundenzeitplan, chronik, serie, namen, datenschutz, anonymisieren, video]
 ---
 
 # Turnier-Ansicht (Sichtbarkeit, Namen, Kurzadresse, Ticker)
@@ -59,8 +59,47 @@ widersprechen, auch rückwirkend.
 
 ### Ansicht lesen
 
-`cai.turnier.16.view` mit `tournament`, `ticker` (`after`, `limit`), `series` oder `resolve`
-(`slug`, optional `edition`).
+Mit `cai.turnier.16.view` findest du über `resolve` eine Ausgabe anhand von `slug` und optional
+`edition`. Mit `series` liest du die Serie. Für die folgenden Abfragen brauchst du die `tournament_id`.
+Ist die Ansicht verborgen, endet die Abfrage. Wechsle dann nicht zur Spieleransicht.
+
+### Watten am Tisch verfolgen
+
+`tournament` zeigt unter `core.round_schedule` schon vor der Auslosung die geplanten und verbindlichen
+[Rundenzeiten](watten-turnier.md). Unter `core.tables[].live` steht der vorläufige Stand. Mit `games`
+und `round` bekommst du die Tische einer Runde unter `items[]`.
+
+- `total_points` summiert die Punkte für `home` und `away` über alle Zettel der Begegnung. Die angezeigte Partie ist schon enthalten. `partien` zählt die Siege.
+- `last_play` nennt Seite und Wert des letzten gültigen gewöhnlichen Spiels über alle Zettel. Nach einer Rücknahme kann hier wieder das vorige Spiel stehen.
+- Bei `null` ist die jeweilige Angabe offen. Ohne laufenden Zettel ist `live` selbst `null`. Fehlende Angaben in älteren Antworten bleiben offen.
+
+### Einzelspiele im Ticker lesen
+
+Lies zuerst `ticker` ohne Artenfilter. Nur wenn `filters` den Wert `kinds` enthält, kannst du dich auf
+den Filter verlassen, auch bei einer leeren Seite. Für gewöhnliche Spiele samt Rücknahmen nimm
+`kinds` mit dem Wert `play_booked,play_withdrawn`. Ohne `kinds` erhältst du alle Arten. Du kannst
+zusätzlich nach `round`, `start_no` oder `highlights` filtern. Gewöhnliche Spiele sind keine Höhepunkte.
+
+1. Beginne mit `after` gleich 0. `limit` gilt für Treffer und liegt zwischen 1 und 100, standardmäßig bei 50.
+2. Lies bei `has_more` mit `last_seq` als nächstem `after` weiter. Merke dir diesen Stand je Filter getrennt, auch wenn du unbekannte Arten überspringst.
+3. Eine Rücknahme verweist mit `ref_seq` auf die ursprüngliche `seq`, auch über Seitengrenzen. Am Original steht dann `withdrawn` auf `true`. Bei `play_withdrawn` bleiben Spielnummer und Buchungswert erhalten. `home_points` und `away_points` zeigen bereits den korrigierten Stand.
+4. `reset_seq` bezeichnet den letzten Neustart, anfangs 0. Steigt die Zahl, verwirf alle alten Zeilen, Verknüpfungen und Lesestände und lies neu. Ignoriere verspätete Antworten älterer Läufe.
+
+### Spielverlauf lesen
+
+Mit `match` und `ref` wie `w-3-4` für Runde 3, Tisch 4 liest du `course.partien[].steps[]`.
+`home` und `away` sind die Stände nach jedem Schritt. `step_no` zählt alle Zettelzeilen,
+`play_no` nur gewöhnliche Spiele. Nach Rücknahme von Spiel 10 folgt Spiel 11. `side` und `points`
+nennen die Gutschrift. Bei Rücknahmen sind beide `null` und `undoes_step_no` nennt das Ziel.
+Verbinde Ticker und Verlauf nur bei gleicher Ausgabe, `reset_seq`, `ref`, `partie_no` und `step_no`.
+Fehlt eine Angabe, bleibt die Zuordnung offen.
+
+Bei `protected` bleiben Regelverstöße, Strafen und ihre Rücknahmen (`protected_withdrawn`) auf
+Startnummern beschränkt. Keine Namen ergänzen und keine Reaktionen senden. Informiere vor der
+Teilnahme über sichtbare Spielzüge, Startnummern, Zuschauer und die Frist. Ohne sicheren Bezug
+oder spätestens 30 Tage nach Ende bleiben nur die Stände. Bei `complete` gleich `false` ist der
+Einzelspielverlauf unvollständig. `truncated` kennzeichnet eine Kürzung auf vier Partien mit je
+höchstens 60 Schritten. Leite fehlende Spiele nie aus Punktdifferenzen ab.
 
 ### Mitmachen: Spielerkarte, Reaktion, Tipp
 
@@ -83,6 +122,8 @@ widersprechen, auch rückwirkend.
 comvenio action call cai.turnier.02.series --input '{"operation":"update","series_id":"<series-id>","version":3,"changes":{"visibility":"public","slug":"preiswatten","names_retention":{"winners":null,"others":2}}}'
 comvenio action call cai.turnier.03.tournament --input '{"operation":"update","tournament_id":"<tournament-id>","changes":{"visibility":"public","public_names":"names","names_informed":true}}'
 comvenio action call cai.turnier.16.view --input '{"operation":"resolve","slug":"preiswatten","edition":"2026"}'
+comvenio action call cai.turnier.16.view --input '{"operation":"ticker","tournament_id":"<tournament-id>","kinds":"play_booked,play_withdrawn","after":117,"limit":1}' --json
+comvenio action call cai.turnier.16.view --input '{"operation":"match","tournament_id":"<tournament-id>","ref":"w-3-4"}' --json
 ```
 
 ## Begriffe und Zusammenhänge
@@ -104,7 +145,7 @@ Ein geänderter Kurzname bleibt zwei Jahre als Verweis auf das alte Ziel reservi
 QR-Codes weiter funktionieren.
 
 **Was bleibt nach dem Anonymisieren?**
-Ergebnisse, Ränge und Ticker ohne Namen. Namen, Mitglieder und Verknüpfungen zu Personen sind
+Ergebnisse und Ränge ohne Namen. Der Ticker wird sofort geleert. Namen, Mitglieder und Verknüpfungen zu Personen sind
 entfernt; das Turnier lässt sich danach nicht mehr zurücksetzen.
 
 ## So geht's in der Web-App
@@ -181,11 +222,11 @@ Die Leitung kann den Nachweis beim Hinzufügen (`add`) oder für einen Eintrag (
 - `cai.turnier.11.registration` — status, configure, list, pair, remove_solo, register, mine, invite, accept, withdraw, hide_name, invitations_create, invitations_list, invitation_revoke (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.11.tracks` — list, list_club, create, update, delete (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.12.places` — list, create, from_layout, unlink_layout, update, reorder, block, unblock, delete, move (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
-- `cai.turnier.12.play` — table_set, table_confirm, table_dispute, table_claim, table_release, games, standings, claim, release, set, confirm, dispute, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute (ändern mit Bestätigung, lesen, ändern) · Scopes: `event.write`, `event.read`
+- `cai.turnier.12.play` — table_set, table_confirm, table_dispute, table_claim, table_release, tournament, games, standings, claim, release, set, confirm, dispute, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute (ändern mit Bestätigung, lesen, ändern) · Scopes: `event.write`, `event.read`
 - `cai.turnier.13.competitions` — list, create, update, delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.14.tennis_draw` — seeds_list, seeds_set, byes_set, groups_set, bracket (lesen, ändern) · Scopes: `event.read`, `event.write`
 - `cai.turnier.15.matches` — list, groups, set, confirm, patch (lesen, ändern) · Scopes: `event.read`, `event.write`
-- `cai.turnier.16.view` — rankings, chronicle, head_to_head, club_tournaments, rankings_objection, tournament, ticker, series, resolve, player_card, react, tip (lesen, ändern mit Bestätigung, ändern) · Scopes: `event.read`, `event.write`
+- `cai.turnier.16.view` — rankings, chronicle, head_to_head, club_tournaments, rankings_objection, tournament, games, match, ticker, series, resolve, player_card, react, tip (lesen, ändern mit Bestätigung, ändern) · Scopes: `event.read`, `event.write`
 <!-- /gen:docs -->
 
 ## Fehler
