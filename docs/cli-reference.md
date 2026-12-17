@@ -12,9 +12,8 @@ stichwoerter: [cli, referenz, befehle, schema, verify]
 Dieser Artikel ist der Einstieg in das comvenio CLI: die Grundregeln jedes
 Aufrufs, die Bereiche im Überblick mit Verweis auf ihren eigenen Artikel,
 sowie die Themenbefehle `schema` und `verify`, die kein eigenes Thema,
-sondern jeden anderen Bereich begleiten. Die vollständige Workflow-Coverage
-mit bekannten Lücken und bewussten Ausschlüssen je Bereich steht in
-[`coverage.md`](coverage.md).
+sondern jeden anderen Bereich begleiten. Was für deine Verbindung
+freigegeben ist, zeigt `comvenio action list`.
 
 ## Voraussetzungen und Rechte
 
@@ -133,6 +132,9 @@ Vorschau und Prüfung ersetzen keine Freigabe. Veröffentlichende oder
 verändernde Schritte laufen erst nach fachlicher oder visueller Prüfung.
 
 ### Prüfen mit `verify`
+
+> Nicht jede Action ist für jede Verbindung freigegeben. Endet ein Aufruf mit
+> `ACTION_NOT_LISTED`, zeigt `comvenio action list`, was deine Verbindung kann.
 
 ```bash
 comvenio action call cai.verify.01.url \

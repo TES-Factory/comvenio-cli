@@ -12,9 +12,8 @@ stichwoerter: [cli, reference, commands, schema, verify]
 This article is the entry point to the comvenio CLI: the ground rules for
 every call, an overview of the areas with a pointer to their own article,
 and the topic commands `schema` and `verify`, which don't form a topic of
-their own but accompany every other area. The full workflow coverage with
-known gaps and deliberate exclusions per area is in
-[`coverage.md`](coverage.md).
+their own but accompany every other area. What is enabled for your
+connection is shown by `comvenio action list`.
 
 ## Requirements and permissions
 
@@ -132,6 +131,9 @@ Preview and checking never replace approval. Publishing or changing steps
 run only after a factual or visual check.
 
 ### Checking with `verify`
+
+> Not every action is enabled for every connection. If a call ends with
+> `ACTION_NOT_LISTED`, `comvenio action list` shows what your connection can do.
 
 ```bash
 comvenio action call cai.verify.01.url \
