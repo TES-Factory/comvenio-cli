@@ -41,6 +41,8 @@ Eine Zuordnung verbindet einen Sponsor mit einem Produkt für einen Zeitraum und
 
 Unterschriebene Vertragsdokumente werden mit einer einzelnen Zuordnung als Datei-Übertragung (`asset`: `source_file_id`, `filename`, `content_type`, `expected_size`) direkt übergeben, sind privat gespeichert und tragen ein Label. `cai.sponsor.19.doc_list` listet die Dokumente einer Zuordnung.
 
+> Auf DEV (Stand 2026-12-17) ist `cai.sponsor.20.doc_upload` nicht freigegeben; der Aufruf endet mit `ACTION_NOT_LISTED`. Im Katalog steht die Action (`apps/mcp-server/src/tools/sponsor-marketing/definitions.ts:55`); `comvenio action list` zeigt, was die Verbindung kann.
+
 ### Verantwortliche Vereinsmitglieder
 
 Einem Sponsor lassen sich mit `cai.sponsor.22.responsible_add` (Abteilung, Sponsor, Mitglieds-ID, Rolle, `is_primary`) verantwortliche Mitglieder zuweisen; eines davon kann als primärer Kontakt markiert werden. Dabei wird ausdrücklich eine Mitglieds-ID erwartet, keine Benutzer-ID. `cai.sponsor.23.responsible_update` ändert eine Zuweisung, `cai.sponsor.24.responsible_remove` entfernt sie (`critical_write`); `cai.sponsor.21.responsible_list` listet nach Sponsor oder Mitglied gefiltert.

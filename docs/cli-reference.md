@@ -12,9 +12,8 @@ stichwoerter: [cli, referenz, befehle, schema, verify]
 Dieser Artikel ist der Einstieg in das comvenio CLI: die Grundregeln jedes
 Aufrufs, die Bereiche im Überblick mit Verweis auf ihren eigenen Artikel,
 sowie die Themenbefehle `schema` und `verify`, die kein eigenes Thema,
-sondern jeden anderen Bereich begleiten. Die vollständige Workflow-Coverage
-mit bekannten Lücken und bewussten Ausschlüssen je Bereich steht in
-[`coverage.md`](coverage.md).
+sondern jeden anderen Bereich begleiten. Was für deine Verbindung
+freigegeben ist, zeigt `comvenio action list`.
 
 ## Voraussetzungen und Rechte
 
@@ -133,6 +132,12 @@ Vorschau und Prüfung ersetzen keine Freigabe. Veröffentlichende oder
 verändernde Schritte laufen erst nach fachlicher oder visueller Prüfung.
 
 ### Prüfen mit `verify`
+
+> Auf DEV (Stand 2026-12-17) sind `cai.verify.01` bis `cai.verify.06` nicht
+> freigegeben; der Aufruf endet mit `ACTION_NOT_LISTED` (geprüft mit `01` bis
+> `06`). Die Befehle stehen im Katalog des CLI
+> (`apps/mcp-server/src/tools/content-homepage-news-data/definitions.ts`);
+> ob sie auf einer Umgebung gehen, zeigt `comvenio action list`.
 
 ```bash
 comvenio action call cai.verify.01.url \

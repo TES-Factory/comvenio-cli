@@ -68,8 +68,7 @@ fälschlich per `POST /matches/{id}/result` gesetzt wurden.
 > sich darauf verlässt — und zieht ihn nach, wenn er nicht mehr stimmt.
 
 Die 26 Top-Level-Commands decken **nicht** die ganze Plattform ab. Diese Bereiche haben
-**gar keinen** Command — sie sind in `docs/coverage.md` unter „Nicht erschlossene
-Themengebiete" mit Verdikt und Begründung geführt:
+**gar keinen** Command — sie sind unten aufgeführt (`docs/coverage.md` gibt es nicht mehr):
 
 | Gebiet | Verdikt | Kurz |
 |--------|---------|------|
@@ -187,7 +186,7 @@ comvenio action confirm --preview-id … --confirmation-token=… --idempotency-
 > **Vor jeder Veranstaltungsarbeit lesen.**
 
 > **Weitere eigenständige Referenzen:** `docs/cli-reference.md` (alle Commands),
-> `docs/coverage.md` (verifizierte Abdeckung/Lücken), `docs/auth-club.md`,
+> `docs/auth-club.md`,
 > `docs/aufgaben.md`, `docs/mitglieder-teams.md`, `docs/buchungen-objekte.md`,
 > `docs/dateien.md`, `docs/vereinsnews.md`, `docs/turniere.md`,
 > `docs/sponsoring.md`, `docs/meetings.md` und `docs/rollen-rechte.md`.

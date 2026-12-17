@@ -41,6 +41,8 @@ An assignment connects a sponsor to a product for a period and optionally a quan
 
 Signed contract documents are passed directly to a single assignment as a file transfer (`asset`: `source_file_id`, `filename`, `content_type`, `expected_size`), are stored privately, and carry a label. `cai.sponsor.19.doc_list` lists an assignment's documents.
 
+> On DEV (as of 2026-12-17) `cai.sponsor.20.doc_upload` is not enabled; the call ends with `ACTION_NOT_LISTED`. The action is in the catalog (`apps/mcp-server/src/tools/sponsor-marketing/definitions.ts:55`); `comvenio action list` shows what the connection can do.
+
 ### Responsible club members
 
 Responsible members with a role can be assigned to a sponsor with `cai.sponsor.22.responsible_add` (department, sponsor, member ID, role, `is_primary`); one of them can be marked as the primary contact. This expects a member ID specifically, not a user ID. `cai.sponsor.23.responsible_update` changes an assignment, `cai.sponsor.24.responsible_remove` removes it (`critical_write`); `cai.sponsor.21.responsible_list` filters by sponsor or member.
