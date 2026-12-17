@@ -366,6 +366,8 @@ article under `fehler/` with meaning, typical causes and solution.
 | `undo_not_last` | This is not the latest outstanding entry. | Check the last entry. |
 | `client_op_reused` | This identifier belongs to another report. | Check the existing result. |
 | `game_changed` | The game changed. | Reload the game before confirming or reporting. |
+| 422 `kinds_invalid` | A ticker kind is empty or unknown. | Separate valid kinds with commas, for example `play_booked,play_withdrawn`. Omit `kinds` for all kinds. |
+| 422 `tournament_invalid` with `t2_reason: round_schedule` | The round schedule is invalid. The entire update was rejected. | Check for duplicate rounds and numbers outside 1 to `rounds_planned`. Include a time zone in `starts_at` and set `status` to `planned` or `binding`. Send `[]` to clear the schedule. |
 | `age_class_unconfirmed` | Age class is unknown. | Confirm adults only when everyone is an adult. |
 | `age_class_locked` | The youth tournament has started. | Keep its age class. |
 | `youth_names_locked` | Youth or unknown ages require hidden names. | Use start numbers. |

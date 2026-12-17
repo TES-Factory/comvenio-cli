@@ -2,7 +2,7 @@
 id: watten-turnier
 kategorie: thema
 domaenen: [tournament]
-stichwoerter: [watten, card tournament, prize tournament, round, scoresheet, ranking]
+stichwoerter: [watten, card tournament, prize tournament, round, scoresheet, ranking, round schedule, my tournament, prize places, tense wins]
 ---
 
 # Watten tournament (Preiswatten)
@@ -32,6 +32,35 @@ Optionally a table records every game digitally (scoresheet), and the match resu
    Every tournament comes from a preset (`preset`); `settings` only changes single values.
 3. Add all teams at once: `cai.turnier.04.entries` with `operation: add` and a list `entries`.
    Without `start_no` the next free start number is used.
+
+### Set round times
+
+Tournament managers can set the schedule before the draw and change upcoming times during
+the tournament. Send the entire schedule for this edition with `cai.turnier.03.tournament` and `update`.
+
+```bash
+comvenio action call cai.turnier.03.tournament --input '{"operation":"update","tournament_id":"<tournament-id>","changes":{"round_schedule":[{"round":1,"starts_at":"2027-07-10T10:30:00+02:00","status":"binding"},{"round":2,"starts_at":"2027-07-10T13:00:00+02:00","status":"planned"}]}}' --json
+```
+
+Include each `round` from 1 to `rounds_planned` at most once. Supply a time zone in `starts_at`.
+Set `status` to `binding` for a firm time or `planned` for a tentative time. To move round 2 alone,
+include round 1 unchanged. Set `changes.round_schedule` to `[]` to clear the schedule. Omit the
+field to keep it. Check `core.round_schedule` in the [tournament view](turnier-ansicht.md) with
+`cai.turnier.16.view` and `tournament`. If a round or the field is missing, its start time is unknown.
+
+### My tournament
+
+As a participant, use `cai.turnier.12.play` with your `tournament_id`. You get the player view
+even with additional club permissions.
+
+```bash
+comvenio action call cai.turnier.12.play --input '{"operation":"tournament","tournament_id":"<tournament-id>"}' --json
+comvenio action call cai.turnier.12.play --input '{"operation":"games","tournament_id":"<tournament-id>"}' --json
+```
+
+- `tournament` returns the number of prize places for this edition in `prize_places` (0 to 20). With three prize places, two pairs tied for third share the third prize. Use only confirmed matches in the tournament view's `core.standings` for rank and distance to a prize. Table totals are provisional.
+- `entries[].tense_turns` counts games your entry won after only the opposing side had reached the tense threshold. Only confirmed matches against an opponent count. A complete record with no such wins gives `0`. Before the first confirmation or with incomplete evidence the value is `null`.
+- For your own matches, `games` shows who confirmed the current `result_version` in `games[].confirmed_by_role`. With `both_sides`, one side reported the result and the other confirmed it. With `management`, the organisers confirmed or decided it. A dispute or reopening clears the role. A confirmed result without a recorded role, including automatic confirmation, has `null`. Leave fields missing in older replies unknown.
 
 ### Run the tournament
 
@@ -247,11 +276,11 @@ The web app guide follows as soon as interface specifications with code anchors 
 - `cai.turnier.11.registration` — status, configure, list, pair, remove_solo, register, mine, invite, accept, withdraw, hide_name, invitations_create, invitations_list, invitation_revoke (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.11.tracks` — list, list_club, create, update, delete (read, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.12.places` — list, create, from_layout, unlink_layout, update, reorder, block, unblock, delete, move (read, change with confirmation) · Scopes: `event.read`, `event.write`
-- `cai.turnier.12.play` — table_set, table_confirm, table_dispute, table_claim, table_release, games, standings, claim, release, set, confirm, dispute, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute (change with confirmation, read, change) · Scopes: `event.write`, `event.read`
+- `cai.turnier.12.play` — table_set, table_confirm, table_dispute, table_claim, table_release, tournament, games, standings, claim, release, set, confirm, dispute, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute (change with confirmation, read, change) · Scopes: `event.write`, `event.read`
 - `cai.turnier.13.competitions` — list, create, update, delete (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.14.tennis_draw` — seeds_list, seeds_set, byes_set, groups_set, bracket (read, change) · Scopes: `event.read`, `event.write`
 - `cai.turnier.15.matches` — list, groups, set, confirm, patch (read, change) · Scopes: `event.read`, `event.write`
-- `cai.turnier.16.view` — rankings, chronicle, head_to_head, club_tournaments, rankings_objection, tournament, ticker, series, resolve, player_card, react, tip (read, change with confirmation, change) · Scopes: `event.read`, `event.write`
+- `cai.turnier.16.view` — rankings, chronicle, head_to_head, club_tournaments, rankings_objection, tournament, games, match, ticker, series, resolve, player_card, react, tip (read, change with confirmation, change) · Scopes: `event.read`, `event.write`
 <!-- /gen:docs -->
 
 ## Errors

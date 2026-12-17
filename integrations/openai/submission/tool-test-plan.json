@@ -7085,7 +7085,7 @@
     },
     {
       "tool_name": "cv_turnier_12_play",
-      "prompt": "Prüfe „Comvenio: Turniere – turnier play games standings claim release set confirm dispute sheet create sheet entry sheet list “ mit synthetischen Daten im ausgewählten Testverein.",
+      "prompt": "Prüfe „Comvenio: Turniere – turnier play tournament games standings claim release set confirm dispute sheet create sheet entry “ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",
@@ -7145,7 +7145,7 @@
     },
     {
       "tool_name": "cv_turnier_16_view",
-      "prompt": "Prüfe „Comvenio: Turniere – turnier view tournament ticker series resolve player card react tip rankings chronicle head to head“ mit synthetischen Daten im ausgewählten Testverein.",
+      "prompt": "Prüfe „Comvenio: Turniere – turnier view tournament games match ticker series resolve player card react tip rankings chronicle “ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",

@@ -282,12 +282,13 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
   ]),
   // A registered player at their own table: check in, report, keep the sheets; with result_entry the other side
   // confirms or disputes (watten-result-entry v1, section 6); the service decides who is a side.
-  "cai.turnier.12.play": action("cai.turnier.12.play", "tournament", "turnier play games|standings|claim|release|set|confirm|dispute|sheet_create|sheet_entry|sheet_list|matches|bracket|groups|match_set|match_confirm|match_dispute|table_set|table_confirm|table_dispute|table_claim|table_release", [
+  "cai.turnier.12.play": action("cai.turnier.12.play", "tournament", "turnier play tournament|games|standings|claim|release|set|confirm|dispute|sheet_create|sheet_entry|sheet_list|matches|bracket|groups|match_set|match_confirm|match_dispute|table_set|table_confirm|table_dispute|table_claim|table_release", [
     playerWrite("table_set", "PUT", "/v2/tournaments/{tournament_id}/tables/{table_no}/result", true),
     playerWrite("table_confirm", "POST", "/v2/tournaments/{tournament_id}/tables/{table_no}/confirm", true),
     playerWrite("table_dispute", "POST", "/v2/tournaments/{tournament_id}/tables/{table_no}/dispute", true),
     playerWrite("table_claim", "POST", "/v2/tournaments/{tournament_id}/tables/{table_no}/claim", true),
     playerWrite("table_release", "POST", "/v2/tournaments/{tournament_id}/tables/{table_no}/release", true),
+    playerRead("tournament", "/v2/tournaments/{tournament_id}"),
     playerRead("games", "/v2/tournaments/{tournament_id}/games"), playerRead("standings", "/v2/tournaments/{tournament_id}/standings"),
     playerWrite("claim", "POST", "/v2/games/{game_id}/claim"), playerWrite("release", "POST", "/v2/games/{game_id}/release"),
     playerWrite("set", "PUT", "/v2/games/{game_id}/result"),
@@ -326,13 +327,15 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
   // The view (turnier-ansicht v1): what a guest, a club member or the management sees; the
   // service decides by the token which level applies.
   // Taking part (turnier-mitmachen v1): the own player card, a reaction in the ticker, a tip on the winner.
-  "cai.turnier.16.view": action("cai.turnier.16.view", "tournament", "turnier view tournament|ticker|series|resolve|player_card|react|tip|rankings|chronicle|head_to_head|club_tournaments|rankings_objection", [
+  "cai.turnier.16.view": action("cai.turnier.16.view", "tournament", "turnier view tournament|games|match|ticker|series|resolve|player_card|react|tip|rankings|chronicle|head_to_head|club_tournaments|rankings_objection", [
     playerRead("rankings", "/v2/view/rankings"),
     playerRead("chronicle", "/v2/view/series/{series_id}/chronicle"),
     playerRead("head_to_head", "/v2/view/series/{series_id}/head-to-head"),
     playerRead("club_tournaments", "/v2/view/clubs/{club_id}/tournaments"),
     playerWrite("rankings_objection", "PUT", "/v2/view/players/me/rankings-objection", true),
     playerRead("tournament", "/v2/view/tournaments/{tournament_id}"),
+    playerRead("games", "/v2/view/tournaments/{tournament_id}/games"),
+    playerRead("match", "/v2/view/tournaments/{tournament_id}/matches/{ref}"),
     playerRead("ticker", "/v2/view/tournaments/{tournament_id}/ticker"),
     playerRead("series", "/v2/view/series/{series_id}"),
     op({ name: "resolve", domain: "tournament", permission: "player", risk: "read", routes: [

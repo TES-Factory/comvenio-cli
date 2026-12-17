@@ -2,7 +2,7 @@
 id: watten-turnier
 kategorie: thema
 domaenen: [tournament]
-stichwoerter: [watten, preiswatten, partnerwatten, kartenturnier, durchgang, punktezettel, rangliste]
+stichwoerter: [watten, preiswatten, partnerwatten, kartenturnier, durchgang, punktezettel, rangliste, rundenzeitplan, mein turnier, preisplätze, gespannte siege]
 ---
 
 # Watten-Turnier (Preiswatten)
@@ -34,6 +34,36 @@ Das Ergebnis der Begegnung entsteht dann von selbst, die Turnierleitung bestäti
    Jedes Turnier entsteht aus einer Vorlage (`preset`); `settings` ändert nur einzelne Werte.
 3. Teams eintragen, alle auf einmal: `cai.turnier.04.entries` mit `operation: add` und einer Liste
    `entries`. Ohne `start_no` vergibt die App die nächste freie Startnummer.
+
+### Rundenzeiten festlegen
+
+Die Turnierleitung kann schon vor der Auslosung den Rundenzeitplan setzen und während des
+Turniers kommende Zeiten ändern. Sende mit `cai.turnier.03.tournament` und `update` immer den
+gesamten gewünschten Plan für diese Ausgabe.
+
+```bash
+comvenio action call cai.turnier.03.tournament --input '{"operation":"update","tournament_id":"<tournament-id>","changes":{"round_schedule":[{"round":1,"starts_at":"2027-07-10T10:30:00+02:00","status":"binding"},{"round":2,"starts_at":"2027-07-10T13:00:00+02:00","status":"planned"}]}}' --json
+```
+
+Jede `round` von 1 bis `rounds_planned` darf einmal vorkommen. `starts_at` braucht eine Zeitzone.
+`binding` heißt verbindlich, `planned` geplant. Um nur Runde 2 zu verschieben, sende auch Runde 1
+unverändert mit. `changes.round_schedule` mit `[]` leert den Plan. Lässt du das Feld weg, bleibt er
+erhalten. Prüfe ihn in der [Turnieransicht](turnier-ansicht.md) mit `cai.turnier.16.view` und
+`tournament` unter `core.round_schedule`. Fehlt eine Runde oder das Feld, ist die Startzeit offen.
+
+### Mein Turnier
+
+Nutze als Teilnehmerin oder Teilnehmer `cai.turnier.12.play` mit deiner `tournament_id`.
+Auch mit zusätzlichen Vereinsrechten bekommst du hier die Spieleransicht.
+
+```bash
+comvenio action call cai.turnier.12.play --input '{"operation":"tournament","tournament_id":"<tournament-id>"}' --json
+comvenio action call cai.turnier.12.play --input '{"operation":"games","tournament_id":"<tournament-id>"}' --json
+```
+
+- `tournament` nennt in `prize_places` die Zahl der Preisplätze dieser Ausgabe (0 bis 20). Bei drei Preisplätzen teilen sich zwei Paare auf Rang 3 den dritten Preis. Für Rang und Preisabstand zählt nur `core.standings` der Turnieransicht mit bestätigten Begegnungen. Tischsummen bleiben vorläufig.
+- `entries[].tense_turns` zählt am eigenen Start gewonnene Partien, in denen zuvor nur die Gegenseite gespannt war. Es zählen bestätigte Begegnungen mit Gegner. `0` ist eine vollständige Bilanz ohne solchen Sieg. Vor der ersten Bestätigung oder bei nicht auswertbaren Zetteln bleibt die Zahl `null`.
+- `games` zeigt bei eigenen Begegnungen in `games[].confirmed_by_role`, wer die aktuelle `result_version` bestätigt hat. `both_sides` bedeutet Meldung und Bestätigung durch die Gegenseite, `management` eine Bestätigung oder Entscheidung der Leitung. Bei Widerspruch oder Wiederöffnung entfällt die Rolle. Ist das Ergebnis ohne belegte Rolle bestätigt, etwa automatisch, bleibt der Wert `null`. Fehlt ein Feld in älteren Antworten, lass die Angabe offen.
 
 ### Turnier durchführen
 
@@ -291,11 +321,11 @@ Web-App-Führung folgt, sobald UI-Spezifikationen mit Code-Ankern vorliegen.
 - `cai.turnier.11.registration` — status, configure, list, pair, remove_solo, register, mine, invite, accept, withdraw, hide_name, invitations_create, invitations_list, invitation_revoke (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.11.tracks` — list, list_club, create, update, delete (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.12.places` — list, create, from_layout, unlink_layout, update, reorder, block, unblock, delete, move (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
-- `cai.turnier.12.play` — table_set, table_confirm, table_dispute, table_claim, table_release, games, standings, claim, release, set, confirm, dispute, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute (ändern mit Bestätigung, lesen, ändern) · Scopes: `event.write`, `event.read`
+- `cai.turnier.12.play` — table_set, table_confirm, table_dispute, table_claim, table_release, tournament, games, standings, claim, release, set, confirm, dispute, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute (ändern mit Bestätigung, lesen, ändern) · Scopes: `event.write`, `event.read`
 - `cai.turnier.13.competitions` — list, create, update, delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.14.tennis_draw` — seeds_list, seeds_set, byes_set, groups_set, bracket (lesen, ändern) · Scopes: `event.read`, `event.write`
 - `cai.turnier.15.matches` — list, groups, set, confirm, patch (lesen, ändern) · Scopes: `event.read`, `event.write`
-- `cai.turnier.16.view` — rankings, chronicle, head_to_head, club_tournaments, rankings_objection, tournament, ticker, series, resolve, player_card, react, tip (lesen, ändern mit Bestätigung, ändern) · Scopes: `event.read`, `event.write`
+- `cai.turnier.16.view` — rankings, chronicle, head_to_head, club_tournaments, rankings_objection, tournament, games, match, ticker, series, resolve, player_card, react, tip (lesen, ändern mit Bestätigung, ändern) · Scopes: `event.read`, `event.write`
 <!-- /gen:docs -->
 
 ## Fehler
