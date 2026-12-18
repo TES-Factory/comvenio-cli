@@ -177,6 +177,9 @@ export async function startWebLogin(
   const running = deps.sessions.read()[input.session];
   if (running && processAlive(running.pid)) throw new PersonaError("PERSONA_SESSION_ACTIVE");
   const stored = await deps.keystore.require(input.persona);
+  // dev-personas-help-capture v1 § 2.1: a run bound to a club stops before anything starts or is sent.
+  const expectedClub = deps.env.COMVENIO_EXPECT_CLUB?.trim();
+  if (expectedClub && stored.club_id !== expectedClub) throw new PersonaError("PERSONA_CLUB_NOT_EXPECTED");
   if (stored.password_pending !== null) throw new PersonaError("PERSONA_PASSWORD_PENDING");
   if (!stored.password_current) throw new PersonaError("PERSONA_NO_PASSWORD");
   // § 2.2: the targets are fixed before the browser starts.

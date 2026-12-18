@@ -261,6 +261,29 @@ describe("COMVENIO_AS_PERSONA", () => {
     expect(captured).toEqual([]);
   });
 
+  // dev-personas-help-capture v1 § 2.1 and § 11: web-login bound to another club starts nothing.
+  test("web-login refuses a persona outside COMVENIO_EXPECT_CLUB before Vite, driver or any request", async () => {
+    const started: string[] = [];
+    const record = { club_id: OTHER_CLUB, password_pending: null, password_current: "x", email: "p@personas.invalid" };
+    const loginDeps = (env: Record<string, string>) => ({
+      env, keystore: { require: async () => record }, sessions: { read: () => ({}) },
+      node: "node", driver: "missing-driver",
+      spawn: () => { started.push("spawn"); throw new Error("must not spawn"); },
+      freePort: async () => { started.push("port"); throw new Error("must not pick a port"); },
+    }) as unknown as WebLoginDeps;
+    const input = { persona: PERSONA, app: "unused", session: "s1", headed: false };
+    const refused = await startWebLogin(input, loginDeps({ COMVENIO_AS_PERSONA: PERSONA, COMVENIO_EXPECT_CLUB: ` ${CLUB} ` }))
+      .catch((caught: unknown) => caught);
+    expect(isPersonaError(refused, "PERSONA_CLUB_NOT_EXPECTED")).toBe(true);
+    // Same club or no binding: the check passes and web-login goes on to its usual next checks.
+    for (const env of [{ COMVENIO_AS_PERSONA: PERSONA, COMVENIO_EXPECT_CLUB: OTHER_CLUB }, { COMVENIO_AS_PERSONA: PERSONA }]) {
+      const next = await startWebLogin(input, loginDeps(env)).catch((caught: unknown) => caught);
+      expect(isPersonaError(next, "PERSONA_CLUB_NOT_EXPECTED")).toBe(false);
+    }
+    expect(started).toEqual([]);
+    expect(captured).toEqual([]);
+  });
+
   // codex round 1, no. 1: login and logout never touch the stored admin sign-in while acting as a persona.
   test("login and logout refuse while COMVENIO_AS_PERSONA is set and leave the stored sign-in alone", () => {
     const home = mkdtempSync(join(tmpdir(), "actas-home-"));
