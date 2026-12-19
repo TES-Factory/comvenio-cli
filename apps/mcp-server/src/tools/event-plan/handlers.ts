@@ -15,6 +15,7 @@ import { EVENT_CLUB_PREFLIGHT, K8_ACTION_DEFINITIONS } from "./definitions.ts";
 import { neededWriterStage, writerStage } from "./scaffold-count.ts";
 import { EVENT_DELETE, eventDeleteDryRun, eventDeletePath } from "./event-delete.ts";
 import { FESTIVAL_SETUP, FESTIVAL_SETUP_SET, festivalSetupPath, festivalSetupReason, festivalSetupWrite } from "./festival-setup.ts";
+import { confirmBreakQuery, PUBLIC_ADDRESS, publicAddressBody, publicAddressPath, publicAddressRefusal, publicAddressSet } from "./public-address.ts";
 import { FESTIVAL_LEAD, festivalLeadGet, festivalLeadPath, festivalLeadSet } from "./festival-lead.ts";
 import { ANNOUNCE, announceList, announceMine, announceSend, SUPPLY_REQUESTS, supplyAction, supplyList, supplyMine, supplyReport } from "./festival-durchsage.ts";
 import { AREA_MERGE, areaMergeCompareView, areaMergePath, areaMergeReportView, areaMergeRequest, areaMergeRollbackView, areaMergeStatusView } from "./area-merge.ts";
@@ -3453,6 +3454,15 @@ add(FESTIVAL_LEAD, "set", {
   method: "PUT", service: "event", path: (input) => festivalLeadPath(string(input, "event_id")),
   run: (input, client, context) => festivalLeadSet(input, client, context),
 });
+// event-kurzadresse v1 § 4: the short address of an event. The club check of the event runs before every call (the
+// routes declare the event read as preflight); the answers are unchanged, the service's codes become reasons.
+// set sends `preview_confirmed: true`: it runs only after the confirmation (public-address.ts, preview.ts).
+simple(PUBLIC_ADDRESS, "show", "GET", (i) => publicAddressPath(string(i, "event_id")), { response: (value) => value, refusal_reason: publicAddressRefusal });
+simple(PUBLIC_ADDRESS, "check", "POST", (i) => `${publicAddressPath(string(i, "event_id"))}/check`, { body: (i) => publicAddressBody(i, false), response: (value) => value, refusal_reason: publicAddressRefusal });
+add(PUBLIC_ADDRESS, "set", { method: "PUT", service: "event", path: (i) => publicAddressPath(string(i, "event_id")), prepare: async (input) => input, run: (input, client, context) => publicAddressSet(input, client, context) });
+simple(PUBLIC_ADDRESS, "delete", "DELETE", (i) => publicAddressPath(string(i, "event_id")), { deleted_id: "event_id", refusal_reason: publicAddressRefusal });
+simple(PUBLIC_ADDRESS, "release_former_path", "DELETE", (i) => `${publicAddressPath(string(i, "event_id"))}/former/path/${encodeURIComponent(string(i, "name"))}`, { query: confirmBreakQuery, deleted_id: "name", refusal_reason: publicAddressRefusal });
+simple(PUBLIC_ADDRESS, "release_former_subpage", "DELETE", (i) => `${publicAddressPath(string(i, "event_id"))}/former/subpage/${encodeURIComponent(string(i, "key"))}/${encodeURIComponent(string(i, "name"))}`, { query: confirmBreakQuery, deleted_id: "name", refusal_reason: publicAddressRefusal });
 // festival-overview v1.1 § 4.8: the flag of a contact on the route of update, with the confirmation of the person
 // in the body (dienstnummer_bestaetigt only when setting). The service checks the club, the member and the right.
 simple("cai.event.14.contact_list_add_update_delete", "dienstnummer", "PATCH", by("/events/contacts/", "contact_id"), {

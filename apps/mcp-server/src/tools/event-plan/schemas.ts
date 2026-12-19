@@ -4,6 +4,7 @@ import { z } from "zod";
 import { isIanaTimeZone } from "./calendar.ts";
 import { FESTIVAL_SETUP_STEPS, festivalSetupAnswer, showsFollowUpState } from "./festival-setup.ts";
 import { FESTIVAL_LEAD_MAX, festivalLeadAnswer, showsSentLead } from "./festival-lead.ts";
+import { publicAddressAnswer, publicAddressCheckAnswer, showsSavedAddress, SUBPAGE_KEYS } from "./public-address.ts";
 import { SCAFFOLD_LIMITS, slotPrecheck } from "./scaffold-count.ts";
 import type { K8ActionId, K8ActionSchemaContract, K8ResultCheck } from "./types.ts";
 
@@ -35,6 +36,18 @@ const confirmable = <T extends z.ZodRawShape>(shape: T) => z.object({ ...club, .
 const plain = <T extends z.ZodRawShape>(shape: T) => z.object({ ...club, ...shape }).strict();
 const branch = <N extends string, T extends z.ZodRawShape>(operation: N, shape: T, critical = false) =>
   critical ? confirmable({ operation: z.literal(operation), ...shape }) : plain({ operation: z.literal(operation), ...shape });
+/** An address name as the event-service normalizes it (§ 3.1): the service decides; the CLI bounds the length only. */
+const addressName = z.string().trim().min(1).max(100);
+/** § 4.3: the body of check and set; `preview_confirmed` is not here: only the confirmation sends it. */
+const publicAddressFields = {
+  event_id: uuid.describe("Kennung des Events (ohne Eltern-Event, keine Vorlage)."),
+  path: addressName.describe("Der Pfad der Adresse, etwa gruendungsfest. Comvenio macht ihn klein, ä/ö/ü/ß zu ae/oe/ue/ss, Leerraum zu Bindestrich; erlaubt sind a bis z, Ziffern und Bindestrich, 2 bis 63 Zeichen."),
+  preview_title: z.string().trim().min(1).max(90).describe("Titel der Vorschau (1 bis 90 Zeichen). Er ist öffentlich: keine Namen, Telefonnummern oder Anschriften von Personen."),
+  preview_description: z.string().trim().max(200).describe("Text der Vorschau (0 bis 200 Zeichen). Er ist öffentlich, wie der Titel."),
+  preview_image_file_id: uuid.nullable().optional().describe("Bild aus der Vereinsablage (öffentlich, Typ Bild); ohne Bild erzeugt Comvenio eine Karte aus Titel, Text und Logo."),
+  subpage_names: z.object({ map: addressName, program: addressName, area: addressName, moments: addressName, dj: addressName }).partial().strict().optional().describe("Eigene Namen der Unterseiten (Lageplan, Programm, Bereich, Momente, DJ); fehlende bleiben bei der Vorgabe."),
+  take_over: z.boolean().optional().describe("true übernimmt einen früheren Pfadnamen eines anderen eigenen Events; braucht das Recht an beiden Events."),
+} as const;
 const union = (items: [z.ZodObject<any>, z.ZodObject<any>, ...z.ZodObject<any>[]]) => z.discriminatedUnion("operation", items);
 const output = z.json();
 /** event-copy v1 § 1.2 herkunft. */
@@ -717,6 +730,12 @@ const previewEffectOut = z.object({
   to: z.string().max(40).nullable().optional(),
   value: z.object({ status: optText(40), visibility_scope: optText(40), start_time: time, end_time: time }).nullable().optional(),
   removed_greetings: z.number().int().min(0).max(100).optional(),
+  // event-kurzadresse v1 § 4.3 Nr. 4: the address and every public output of a preview as a messenger shows it.
+  address_path: z.string().max(100).optional(),
+  pages: z.array(z.object({ page: z.string().max(20), address: z.string().max(200), title: z.string().max(200), description: z.string().max(200) }).strip()).max(10).optional(),
+  preview_image: z.string().max(300).optional(),
+  fallback_card: z.boolean().optional(),
+  take_over: z.boolean().optional(),
   // 3D site plan (event-lageplan-3d v1): points of the model, public files, removal.
   points: z.number().int().min(0).max(40).optional(),
   public_files: z.boolean().optional(),
@@ -2831,6 +2850,25 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
       member_ids: z.array(uuid).max(FESTIVAL_LEAD_MAX).describe("Die ganze Festleitung in Reihenfolge: ein oder zwei aktive Mitglieder des Vereins (Mitgliedskennungen); [] entfernt sie. Die Benennung gibt kein Recht."),
     }),
   ]), festivalLeadAnswer, { set: showsSentLead }),
+  // event-kurzadresse v1 § 4, § 4.9: the short address and the preview of an event. set is confirmed (the preview shows
+  // what a messenger will show); `preview_confirmed` is never an input, the CLI sends it only after the confirmation.
+  "cai.event.51.public_address": contract(union([
+    branch("show", { event_id: uuid.describe("Kennung des Events (ohne Eltern-Event, keine Vorlage).") }),
+    branch("check", { ...publicAddressFields }),
+    branch("set", { ...publicAddressFields }, true),
+    branch("delete", { event_id: uuid.describe("Kennung des Events.") }),
+    branch("release_former_path", {
+      event_id: uuid.describe("Kennung des Events."),
+      name: addressName.describe("Der frühere Pfadname, der frei werden soll."),
+      confirm_break: z.boolean().optional().describe("true, wenn der Name noch keine 12 Monate früher ist (sonst former_name_recent). Alte Links dieses Namens führen dann ins Leere."),
+    }, true),
+    branch("release_former_subpage", {
+      event_id: uuid.describe("Kennung des Events."),
+      key: z.enum(SUBPAGE_KEYS).describe("Schlüssel der Unterseite: map, program, area, moments oder dj."),
+      name: addressName.describe("Der frühere Name dieser Unterseite, der frei werden soll."),
+      confirm_break: z.boolean().optional().describe("true, wenn der Name noch keine 12 Monate früher ist (sonst former_name_recent). Alte Links dieses Namens führen dann ins Leere."),
+    }, true),
+  ]), z.union([confirmationPreviewOut, publicAddressAnswer, publicAddressCheckAnswer, z.object({ deleted: z.literal(true), id: z.string().max(200) })]), { set: showsSavedAddress }),
   "cai.event.28.menu_list_assign_unassign": contract(union([branch("list", { event_id: uuid }), branch("assign", { event_id: uuid, event_area_id: uuid, menu_id: uuid, notes: text.nullable().optional() }), branch("unassign", { event_menu_id: uuid }, true),
     // menu-sold-out-staff v1 § 5: one item of this card on or off over the switch route (§ 3.1),
     // never the whole list (the list route needs If-Match, § 3.3).

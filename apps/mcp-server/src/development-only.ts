@@ -56,6 +56,8 @@ export const DEVELOPMENT_RELEASED_ACTION_IDS: ReadonlySet<string> = new Set([
   "cai.event.49.festival_setup_set",
   // festival-setup v2 § 2.3, § 2.4, § 4, accepted 2026-12-15, DEV only.
   "cai.event.50.festival_lead",
+  // event-kurzadresse v1 § 4.9, accepted 2026-12-19, DEV only (the event-service has it on dev).
+  "cai.event.51.public_address",
   "cai.task.15.help_offer",
 ]);
 /**
