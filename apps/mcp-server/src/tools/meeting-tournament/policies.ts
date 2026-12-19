@@ -23,7 +23,7 @@ function canonical(value: JsonValue): string {
   return JSON.stringify(value);
 }
 
-function digest(request: K9MutationRequest): string {
+function digest(request: K9MutationRequest, summary: string): string {
   const input = request.input !== null
       && typeof request.input === "object"
       && !Array.isArray(request.input)
@@ -31,11 +31,14 @@ function digest(request: K9MutationRequest): string {
       Object.entries(request.input).filter(([key]) => key !== "confirmation"),
     )
     : request.input;
-  return createHash("sha256")
-    .update(
-      `${request.definition.action_id}\n${request.operation.operation}\n${canonical(input)}`,
-    )
-    .digest("hex");
+  const hash = createHash("sha256").update(
+    `${request.definition.action_id}\n${request.operation.operation}\n${canonical(input)}`,
+  );
+  // A renewed ceremony preview must describe exactly the effect the organiser saw.
+  if (request.definition.action_id === "cai.turnier.05.control" && input && typeof input === "object" && "run_id" in input) {
+    hash.update(`\n${summary}`);
+  }
+  return hash.digest("hex");
 }
 
 export class AgendaActionPolicy implements AgendaConfirmationPort {
@@ -64,7 +67,7 @@ export class AgendaActionPolicy implements AgendaConfirmationPort {
         "Für die Bestätigung fehlt der Actor- oder Vereinskontext.",
       );
     }
-    const inputDigest = digest(request.mutation);
+    const inputDigest = digest(request.mutation, request.summary);
     if (!request.confirmation) {
       const preview: K9ConfirmationPreview = {
         preview_id: randomUUID(),

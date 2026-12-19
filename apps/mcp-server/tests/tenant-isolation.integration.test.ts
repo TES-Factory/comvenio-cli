@@ -3315,8 +3315,9 @@ describe("K9 meeting and tournament tenant/RBAC isolation", () => {
     const writes: unknown[] = [];
     const tournament = createK9ToolSets({
       client: adapterClient(async (req): Promise<JsonValue> => {
+        if (req.path.includes("/view/")) return { ceremony_mode: "legacy" };
         expect(req.query?.view).toBe("management");
-        if (req.method === "GET") return { title: "Cup", reveal_run: tournamentId, reveal_step: 0 };
+        if (req.method === "GET") return { title: "Cup", reveal_run: run, reveal_step: 0 };
         writes.push(req.body);
         return { changed: true, reveal_step: 1 };
       }),

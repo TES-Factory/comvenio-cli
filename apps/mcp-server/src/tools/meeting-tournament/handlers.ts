@@ -2,6 +2,7 @@ import type { ComvenioApiClient, ComvenioHttpMethod } from "@comvenio/comvenio-c
 import { createConnectorError, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
 
 import { fieldNotSavedError } from "../../field-not-saved.ts";
+import { ceremonyControl, ceremonyResult, ceremonyRoutes, validPublicStage } from "./ceremony.ts";
 import {
   minimizeMeetingParticipants,
   minimizeTournamentParticipant,
@@ -63,6 +64,12 @@ function simple(actionId: K9ActionId, operation: string, service: K9Domain, meth
       ...(view || params ? { query: { ...params, ...(view ? { view } : {}) } } : {}),
       ...(options.body ? { body: options.body(input) } : {}),
     });
+    if (actionId === "cai.turnier.16.view") {
+      const result = record(redactMeetingTournamentValue(value));
+      if (operation !== "tournament") return without(result, ["ceremony", "ceremony_mode"]);
+      if (result.ceremony && !validPublicStage(result)) return without(result, ["ceremony"]);
+      return result;
+    }
     if (options.deleted_id) return { deleted: true, id: string(input, options.deleted_id) };
     return options.response ? options.response(value, input, context) : redactMeetingTournamentValue(value);
   });
@@ -315,6 +322,12 @@ simple(turnier(2, "series"), "update", "tournament", "PATCH", v2("/series/", "se
 });
 simple(turnier(3, "tournament"), "list", "tournament", "GET", fixed("/v2/tournaments"), { query: (i) => query(i, ["club_id", "status", "series_id"]) });
 simple(turnier(3, "tournament"), "show", "tournament", "GET", v2("/tournaments/", "tournament_id"), { query: clubQuery });
+simple(turnier(3, "tournament"), "ceremony_control", "tournament", "GET", v2("/tournaments/", "tournament_id", "/ceremony/control"), {
+  query: clubQuery, response: value => {
+    const control = ceremonyControl.parse(value);
+    return control.viewer_permissions?.can_control_ceremony ? control : { viewer_permissions: { can_control_ceremony: false } };
+  },
+});
 const createEdition = pick(["club_id", "title", "preset", "copy_from", "request_key", "sport", "format", "settings",
   "frame_settings", "series_id", "starts_at", "venue", "notes", "is_public", "auto_assign_places", "match_duration_minutes",
   "break_minutes", "public_table_stats", "public_day_plan", "names_retention", "results_hidden", "reveal_mode"]);
@@ -352,8 +365,15 @@ const entryPath = (i: JsonObject) => `/v2/tournaments/${encodeURIComponent(strin
 simple(turnier(4, "entries"), "update", "tournament", "PATCH", entryPath, { query: clubQuery, body: nested("changes") });
 simple(turnier(4, "entries"), "withdraw", "tournament", "PATCH", entryPath, { query: clubQuery, body: () => ({ status: "withdrawn" }) });
 simple(turnier(4, "entries"), "reinstate", "tournament", "PATCH", entryPath, { query: clubQuery, body: () => ({ status: "confirmed" }) });
-for (const [operation, segment] of [["open", "open"], ["draft", "draft"], ["start", "start"], ["next_round", "next-round"], ["finish", "finish"], ["cancel", "cancel"], ["reset", "reset"], ["reveal", "reveal"], ["reveal_step", "reveal/step"]] as const) {
-  simple(turnier(5, "control"), operation, "tournament", "POST", v2("/tournaments/", "tournament_id", `/${segment}`), { query: clubQuery, body: pick(["seed", "early", "reveal_run", "step"]) });
+for (const [operation, segment] of [["open", "open"], ["draft", "draft"], ["start", "start"], ["next_round", "next-round"], ["finish", "finish"], ["cancel", "cancel"], ["reset", "reset"]] as const) {
+  simple(turnier(5, "control"), operation, "tournament", "POST", v2("/tournaments/", "tournament_id", `/${segment}`), { query: clubQuery, body: pick(["seed", "early", "reveal_run"]) });
+}
+for (const [operation, segment] of Object.entries(ceremonyRoutes)) {
+  simple(turnier(5, "control"), operation, "tournament", "POST", v2("/tournaments/", "tournament_id", `/${segment}`), {
+    query: clubQuery,
+    body: pick(["run_id", "expected_version", "request_id", "direction", "reveal_run", "step"]),
+    response: (value, input) => input.run_id ? ceremonyResult.parse(value) : redactMeetingTournamentValue(value),
+  });
 }
 simple(turnier(6, "pairings"), "set", "tournament", "POST", (i) => `/v2/tournaments/${encodeURIComponent(string(i, "tournament_id"))}/rounds/${Number(i.round)}/pairings`, {
   query: clubQuery, body: pick(["pairings"]),

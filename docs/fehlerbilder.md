@@ -60,7 +60,13 @@ Ursachen und Lösung.
 | `results_visibility_disabled` | Neue Einstellungen für verdeckte Ergebnisse sind gesperrt. | Bei den Turniervorlagen prüfen, ob `supported` und `enabled` beide aktiv sind. Bestehende verdeckte Turniere lassen sich weiterhin freigeben. |
 | `results_visibility_locked` | Einstellung nach dem ersten Start geändert oder Reset während der Ehrung versucht. | Für die Freigabe `reveal` verwenden. Ein Reset ist erst nach vollständiger Freigabe wieder möglich. |
 | `results_hidden_knockout` | Ein Wettbewerb beginnt direkt mit K.-o. | Alle Wettbewerbe prüfen. Eine Gruppenphase vorsehen oder die Ausgabe offen anlegen. |
-| `tournament_invalid` | Laufkennung, Zielschritt oder Einstellung ungültig. | Das Feld in `t2_reason` prüfen. Nur die gelesene Laufkennung und eine ganze Schrittzahl ab 1 verwenden. |
+| `tournament_invalid` | Auftrag oder Einstellung ungültig. | Prüfe `t2_reason`. Verwende den angezeigten Lauf und die ganzzahlige Bildversion ab 0. Mische keine Rangziele mit Bildbefehlen. |
+| `ceremony_disabled` | Die Bildsteuerung ist derzeit gesperrt. | Prüfe Verfügbarkeit und Betriebsart erneut. |
+| `ceremony_request_conflict` | Die Auftragskennung gehört zu einer anderen Eingabe. | Lies den Stand neu und verwende für eine neue Absicht eine neue Kennung. |
+| `ceremony_version_conflict` | Die Bildversion stimmt nicht mehr. | Lies den Stand neu und bestätige die gewünschte Wirkung erneut. |
+| `ceremony_input_too_fast` | Zwei Eingaben lagen weniger als 400 Millisekunden auseinander. | Lies den Stand neu und entscheide erneut. |
+| `ceremony_not_allowed` | Das gewünschte Bild ist derzeit nicht erreichbar. | Prüfe Abschluss, Endplätze und aktuelles Bild. |
+| `ceremony_version_required` | Ein numerisches Rangziel reicht nicht mehr aus. | Lies die Bildversion neu und bestätige den nächsten Bildwechsel. |
 | `reveal_run_changed` | Das Turnier wurde inzwischen zurückgesetzt. | Turnier neu lesen und die Aktion für den neuen Lauf bewusst neu entscheiden. |
 | `reveal_not_allowed` | Die Freigabe passt nicht zum aktuellen Stand. | Für einzelne Schritte braucht es einen manuellen Abschluss mit Endplätzen und noch verdeckten Ergebnissen. |
 | `reveal_step_conflict` | Das Ziel überspringt einen Schritt oder liegt hinter dem letzten Platz. | `reveal_step` und `reveal_steps` neu lesen. Nur den nächsten Schritt bestätigen. |

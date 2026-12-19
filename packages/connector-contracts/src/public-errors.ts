@@ -96,6 +96,36 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
     de: "Ein Wettbewerb mit reinem K.-o. braucht offene Ergebnisse. Prüfe auch die Nebenwettbewerbe.",
     en: "A straight knockout requires open results. Check the side competitions too.",
   },
+  ceremony_disabled: {
+    code: "CONFLICT", place: "replace",
+    de: "Die Bildsteuerung ist derzeit gesperrt. Prüfe Verfügbarkeit und Betriebsart erneut.",
+    en: "Picture controls are currently disabled. Check availability and mode again.",
+  },
+  ceremony_request_conflict: {
+    code: "CONFLICT", place: "replace",
+    de: "Die Auftragskennung gehört zu einer anderen Eingabe. Lies den Stand neu und verwende für eine neue Absicht eine neue Kennung.",
+    en: "The request ID belongs to another command. Reload the state and use a new ID for a new intent.",
+  },
+  ceremony_version_conflict: {
+    code: "CONFLICT", place: "replace",
+    de: "Die Bildversion stimmt nicht mehr. Lies den Stand neu und bestätige die gewünschte Wirkung erneut.",
+    en: "The display version has changed. Reload the state and confirm the intended effect again.",
+  },
+  ceremony_input_too_fast: {
+    code: "CONFLICT", place: "replace",
+    de: "Zwei Eingaben lagen weniger als 400 Millisekunden auseinander. Lies den Stand neu und entscheide erneut.",
+    en: "Two commands were less than 400 milliseconds apart. Reload the state and decide again.",
+  },
+  ceremony_not_allowed: {
+    code: "CONFLICT", place: "replace",
+    de: "Das gewünschte Bild ist derzeit nicht erreichbar. Prüfe Abschluss, Endplätze und aktuelles Bild.",
+    en: "The requested picture is unavailable. Check completion, final places and the current picture.",
+  },
+  ceremony_version_required: {
+    code: "CONFLICT", place: "replace",
+    de: "Ein numerisches Rangziel reicht nicht mehr aus. Lies die Bildversion neu und bestätige den nächsten Bildwechsel.",
+    en: "A numeric rank target is no longer sufficient. Read the display version and confirm the next picture change.",
+  },
   reveal_run_changed: {
     code: "CONFLICT", place: "replace",
     de: "Das Turnier wurde zurückgesetzt. Lade die aktuelle Durchführung und entscheide erneut.",

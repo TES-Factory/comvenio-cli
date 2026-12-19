@@ -1,5 +1,6 @@
 import type { ComvenioHttpMethod } from "@comvenio/comvenio-client";
 import type { OAuthScope } from "@comvenio/connector-contracts";
+import { ceremonyRoutes } from "./ceremony.ts";
 import type { ActionRisk, PermissionPolicy } from "@comvenio/tool-catalog";
 
 import {
@@ -203,8 +204,9 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
     // View settings of a series (turnier-ansicht v1, 1.1): visibility, name periods, look, short name.
     tournamentWrite("update", "PATCH", "/v2/series/{series_id}"),
   ]),
-  "cai.turnier.03.tournament": action("cai.turnier.03.tournament", "tournament", "turnier tournament list|show|create|update|delete|anonymize", [
+  "cai.turnier.03.tournament": action("cai.turnier.03.tournament", "tournament", "turnier tournament list|show|ceremony_control|create|update|delete|anonymize", [
     tournamentRead("list", "/v2/tournaments?club_id={club_id}"), tournamentRead("show", "/v2/tournaments/{tournament_id}"),
+    playerRead("ceremony_control", "/v2/tournaments/{tournament_id}/ceremony/control"),
     withPresets(tournamentWrite("create", "POST", "/v2/tournaments")), withPresets(tournamentWrite("update", "PATCH", "/v2/tournaments/{tournament_id}")),
     tournamentWrite("delete", "DELETE", "/v2/tournaments/{tournament_id}", "tournament_manage", true),
     // Irreversible (turnier-ansicht v1, 7.3): names and person links of a finished tournament removed.
@@ -216,14 +218,21 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
     tournamentWrite("withdraw", "PATCH", "/v2/tournaments/{tournament_id}/entries/{entry_id}", "tournament_participants", true),
     tournamentWrite("reinstate", "PATCH", "/v2/tournaments/{tournament_id}/entries/{entry_id}", "tournament_participants"),
   ]),
-  "cai.turnier.05.control": action("cai.turnier.05.control", "tournament", "turnier control open|draft|start|next_round|finish|cancel|reset|reveal|reveal_step", [
+  "cai.turnier.05.control": action("cai.turnier.05.control", "tournament", "turnier control open|draft|start|next_round|finish|cancel|reset|ceremony_start|ceremony_display|ceremony_show_all|reveal_step|reveal", [
     tournamentWrite("open", "POST", "/v2/tournaments/{tournament_id}/open"), tournamentWrite("draft", "POST", "/v2/tournaments/{tournament_id}/draft"),
     tournamentWrite("start", "POST", "/v2/tournaments/{tournament_id}/start"), tournamentWrite("next_round", "POST", "/v2/tournaments/{tournament_id}/next-round"),
     tournamentWrite("finish", "POST", "/v2/tournaments/{tournament_id}/finish", "tournament_manage", true),
     tournamentWrite("cancel", "POST", "/v2/tournaments/{tournament_id}/cancel", "tournament_manage", true),
     tournamentWrite("reset", "POST", "/v2/tournaments/{tournament_id}/reset", "tournament_manage", true),
-    op({ name: "reveal", domain: "tournament", method: "POST", path: "/v2/tournaments/{tournament_id}/reveal", permission: "tournament_manage", risk: "critical_write", effect: "comvenio_public" }),
-    op({ name: "reveal_step", domain: "tournament", method: "POST", path: "/v2/tournaments/{tournament_id}/reveal/step", permission: "tournament_manage", risk: "critical_write", effect: "comvenio_public" }),
+    ...Object.entries(ceremonyRoutes).map(([name, path]) => op({
+      name, domain: "tournament", permission: "tournament_manage", risk: "critical_write", effect: "comvenio_public",
+      routes: [
+        route("GET", "tournament", "/v2/tournaments/{tournament_id}", "preflight"),
+        route("GET", "tournament", "/v2/presets", "preflight"),
+        route("GET", "tournament", "/v2/view/tournaments/{tournament_id}", "preflight"),
+        route("POST", "tournament", `/v2/tournaments/{tournament_id}/${path}`),
+      ],
+    })),
   ]),
   "cai.turnier.06.pairings": action("cai.turnier.06.pairings", "tournament", "turnier pairings", [tournamentWrite("set", "POST", "/v2/tournaments/{tournament_id}/rounds/{round}/pairings")]),
   "cai.turnier.07.games": action("cai.turnier.07.games", "tournament", "turnier games", [tournamentRead("list", "/v2/tournaments/{tournament_id}/games", "tournament_schedule")]),
