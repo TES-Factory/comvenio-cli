@@ -350,6 +350,28 @@ const studioShareOverview = z.object({
   snapshots: z.array(studioSnapshotProof).max(100),
 }).strip();
 const studioShareRevoked = z.object({ revoked: z.literal(true), share_id: uuid, studio_space_id: z.string().max(64) }).strict();
+// Club switch for the sign-in with Comvenio Studio (contract comvenio-sign-in v3 § 4.9, § 6): the text
+// of the board (`verein-1`) comes from the club-service; set carries no text of its own, it binds the
+// confirmation to the hash the preview named.
+const studioSignInPermission = z.object({
+  permission_id: uuid,
+  club_id: uuid,
+  notice_sha256: z.string().regex(/^[0-9a-f]{64}$/u),
+  granted_by: uuid,
+  granted_at: studioInstant,
+  revoked_by: uuid.nullable().optional(),
+  revoked_at: studioInstant.nullable().optional(),
+}).strip();
+const studioSignInOverview = z.object({
+  active: studioSignInPermission.nullable(),
+  history: z.array(studioSignInPermission).max(20),
+  notice: z.object({
+    version: z.string().max(20),
+    paragraphs: z.array(z.string().max(2_000)).max(10),
+    sha256: z.string().regex(/^[0-9a-f]{64}$/u),
+  }).strip(),
+}).strip();
+const studioSignInRevoked = z.object({ revoked: z.literal(true), permission_id: uuid }).strict();
 const clubFontFile = z.object({
   id: uuid,
   format: z.enum(["woff2", "ttf"]),
@@ -1347,6 +1369,9 @@ export const K7_ACTION_SCHEMAS: Readonly<Record<K7ActionId, K7ActionSchemaContra
   "cai.club.42.studio_share_get": contract(clubContext, studioShareOverview),
   "cai.club.43.studio_share_set": contract(studioShareSet, studioShareOutput),
   "cai.club.44.studio_share_revoke": contract(clubContext, studioShareRevoked),
+  "cai.club.45.studio_sign_in_permission_get": contract(clubContext, studioSignInOverview),
+  "cai.club.46.studio_sign_in_permission_set": contract(clubContext, studioSignInPermission),
+  "cai.club.47.studio_sign_in_permission_revoke": contract(clubContext, studioSignInRevoked),
   "cai.member.01.list": contract(z.object({ club_id: uuid, limit: z.number().int().min(1).max(100).default(50), offset: z.number().int().min(0).default(0) }).strict(), z.object({ items: z.array(memberListItem), limit: z.number().int(), offset: z.number().int(), total: z.number().int().nullable() }).strict()),
   "cai.member.02.show": contract(entityContext("member_id"), memberDetail),
   "cai.member.03.add": contract(z.object({ club_id: uuid, member: memberCreate }).strict(), memberListItem),

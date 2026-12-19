@@ -60,6 +60,10 @@ export const K7_ACTION_IDS = [
   "cai.club.42.studio_share_get",
   "cai.club.43.studio_share_set",
   "cai.club.44.studio_share_revoke",
+  // Club switch for the sign-in with Comvenio Studio (contract comvenio-sign-in v3 § 4.9, § 6; 45 to 47 were free).
+  "cai.club.45.studio_sign_in_permission_get",
+  "cai.club.46.studio_sign_in_permission_set",
+  "cai.club.47.studio_sign_in_permission_revoke",
   "cai.member.01.list",
   "cai.member.02.show",
   "cai.member.03.add",

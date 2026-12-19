@@ -58,6 +58,11 @@ export const DEVELOPMENT_RELEASED_ACTION_IDS: ReadonlySet<string> = new Set([
   "cai.event.50.festival_lead",
   // event-kurzadresse v1 § 4.9, accepted 2026-12-19, DEV only (the event-service has it on dev).
   "cai.event.51.public_address",
+  // comvenio-sign-in v3 § 6, § 9 Nr. 1.5: the club switch for the sign-in with Comvenio Studio; on PROD only
+  // with the release of v3 (§ 9 Nr. 7 f.), which Tom decides (2026-12-19).
+  "cai.club.45.studio_sign_in_permission_get",
+  "cai.club.46.studio_sign_in_permission_set",
+  "cai.club.47.studio_sign_in_permission_revoke",
   "cai.task.15.help_offer",
 ]);
 /**

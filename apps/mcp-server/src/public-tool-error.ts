@@ -80,6 +80,13 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "share_changed",
   // 404 of the revocation; shown only for cai.club.44 (REVIEWED_NOT_FOUND).
   "share_not_found",
+  // club-service club_studio_sign_in_permission (comvenio-sign-in v3 § 4.9, § 6), after manage_club_settings
+  // as a real club role in the club of the sign-in: the text of the board is outdated; permission_not_found
+  // is the 404 of the revocation (REVIEWED_NOT_FOUND); permission_conflict is the connector's own stop of
+  // cai.club.46/47 before any write.
+  "notice_outdated",
+  "permission_not_found",
+  "permission_conflict",
   // club-service club_home_publish.py, 409 on a stale base (community-hub 15 DC-3,
   // BUG 15339d90): the client turns it into the bare code (no changed/added/removed
   // rows), and cai.community.06.club_page publish only sends after assertOwnClubPage
@@ -982,6 +989,8 @@ const REVIEWED_NOT_FOUND: ReadonlyMap<string, string> = new Map([
   ["event_delete_event_nicht_gefunden", "cai.event.45.event_delete"],
   // club-data-read v1 § 4.4: the club of the sign-in has no active release for Comvenio Studio.
   ["share_not_found", "cai.club.44.studio_share_revoke"],
+  // comvenio-sign-in v3 § 6: the club of the sign-in has no active permission for the sign-in with Comvenio.
+  ["permission_not_found", "cai.club.47.studio_sign_in_permission_revoke"],
   // finance-key-grant-cli v1 § 5: the preview of grant_add found the device not in the club's
   // waiting list; nothing was sent. The list is the one of the club of the sign-in.
   ["device_not_waiting", "cai.finance.40.crypto"],

@@ -636,6 +636,81 @@ const prepareStudioShareRevoke: K7ConfirmationPreparer = async (input, context, 
   };
 };
 
+// Club switch for the sign-in with Comvenio Studio (contract comvenio-sign-in v3 § 4.9, § 6). The text
+// `verein-1` belongs to the club-service; the connector shows it and sends back only its hash.
+const SIGN_IN_PATH_SUFFIX = "studio-sign-in-permission";
+const SHA256_TEXT = /^[0-9a-f]{64}$/u;
+const SUMMARY_MAX = 1_000;
+
+function signInPath(input: JsonValue): string {
+  return `/clubs/${string(input, "club_id")}/${SIGN_IN_PATH_SUFFIX}`;
+}
+
+type SignInState = { active_id: string | null; notice_sha256: string; version: string; paragraphs: string[] };
+
+/** The permission as the club-service reads it, reduced to what a confirmation names and binds. */
+async function signInState(client: ComvenioApiClient, context: RequestContext, input: JsonValue): Promise<SignInState> {
+  const overview = await request(client, context, "GET", "club", signInPath(input));
+  const body = overview !== null && typeof overview === "object" && !Array.isArray(overview) ? overview : {};
+  const active = body.active;
+  const notice = body.notice !== null && typeof body.notice === "object" && !Array.isArray(body.notice) ? body.notice : {};
+  const paragraphs = Array.isArray(notice.paragraphs) ? notice.paragraphs.filter((p): p is string => typeof p === "string") : [];
+  const activeId = active !== null && active !== undefined && typeof active === "object" && !Array.isArray(active) ? active.permission_id : null;
+  if ((active !== null && !(typeof activeId === "string" && UUID_TEXT.test(activeId)))
+    || typeof notice.sha256 !== "string" || !SHA256_TEXT.test(notice.sha256) || typeof notice.version !== "string" || paragraphs.length === 0) {
+    throw createConnectorError({
+      code: "UPSTREAM_UNAVAILABLE", message: "Der Comvenio-Dienst hat keine freigegebene Antwortform geliefert.",
+      request_id: context.request_id, retryable: false,
+    });
+  }
+  return { active_id: active === null ? null : (activeId as string), notice_sha256: notice.sha256, version: notice.version, paragraphs };
+}
+
+function signInChanged(context: RequestContext, detail: "permission_conflict" | "notice_outdated"): Error {
+  return createConnectorError({
+    code: "CONFLICT", detail, request_id: context.request_id, retryable: false, nothing_written: true,
+    message: detail === "notice_outdated"
+      ? "Der Text für die Vereinsleitung hat sich seit der Vorschau geändert; nichts wurde gesendet."
+      : "Die Erlaubnis für die Anmeldung mit Comvenio wurde seit der Vorschau geändert; nichts wurde gesendet.",
+  });
+}
+
+const prepareSignInSet: K7ConfirmationPreparer = async (input, context, client) => {
+  const state = await signInState(client, context, input);
+  const head = state.active_id === null
+    ? "Erlaubt die Anmeldung mit Comvenio für Comvenio Studio: Mitglieder dürfen ihre Mitgliedschaft an Comvenio Studio geben. "
+    : "Die Erlaubnis ist schon aktiv; es ändert sich nichts. ";
+  const tail = ` Text ${state.version} (Prüfsumme ${state.notice_sha256.slice(0, 12)}); alle Absätze: cai.club.45.studio_sign_in_permission_get, Feld notice.`;
+  // The confirmation holds 1000 characters: the paragraphs of the text in their order, word for word,
+  // as many as fit whole; the complete text stays readable through the get action.
+  let shown = "";
+  for (const paragraph of state.paragraphs) {
+    const next = shown === "" ? paragraph : `${shown} ${paragraph}`;
+    if (head.length + next.length + tail.length > SUMMARY_MAX) break;
+    shown = next;
+  }
+  return {
+    safe_summary: `${head}${shown}${tail}`.slice(0, SUMMARY_MAX),
+    bound: { active_permission_id: state.active_id, notice_sha256: state.notice_sha256 },
+  };
+};
+
+const prepareSignInRevoke: K7ConfirmationPreparer = async (input, context, client) => {
+  const state = await signInState(client, context, input);
+  if (state.active_id === null) {
+    throw createConnectorError({
+      code: "NOT_FOUND", message: "Der Verein hat keine aktive Erlaubnis für die Anmeldung mit Comvenio.",
+      detail: "permission_not_found", request_id: context.request_id, retryable: false,
+    });
+  }
+  return {
+    safe_summary: "Nimmt die Erlaubnis zurück, dass Mitglieder ihre Mitgliedschaft an Comvenio Studio geben dürfen. "
+      + "Ab dann zeigt und gibt Comvenio den Verein bei keiner neuen Anmeldung mehr weiter; bereits erteilte "
+      + "Einwilligungen von Mitgliedern und gesendete Anfragen bleiben unberührt.",
+    bound: { permission_id: state.active_id },
+  };
+};
+
 function studioPreviewMissing(context: RequestContext): Error {
   return createConnectorError({
     code: "CONFIRMATION_MISMATCH", message: "Die Vorschau fehlt; erst die Vorschau erzeugen, dann bestätigen.",
@@ -685,6 +760,8 @@ export const K7_CONFIRMATION_PREPARERS: Readonly<Partial<Record<K7ActionId, K7Co
   "cai.club.40.font_remove": prepareFontRemove,
   "cai.club.43.studio_share_set": prepareStudioShareSet,
   "cai.club.44.studio_share_revoke": prepareStudioShareRevoke,
+  "cai.club.46.studio_sign_in_permission_set": prepareSignInSet,
+  "cai.club.47.studio_sign_in_permission_revoke": prepareSignInRevoke,
 });
 
 const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
@@ -1067,6 +1144,53 @@ const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
       throw createConnectorError({
         code: "UPSTREAM_UNAVAILABLE", retryable: true, request_id: context.request_id,
         message: "Die Verbindung brach ab; die Freigabe besteht weiterhin, nichts wurde widerrufen. Bitte erneut versuchen.",
+      });
+    }
+    return revoked;
+  },
+
+  // Club switch for the sign-in with Comvenio Studio (contract comvenio-sign-in v3 § 4.9, § 6).
+  async "cai.club.45.studio_sign_in_permission_get"(input, context, client) {
+    return request(client, context, "GET", "club", signInPath(input));
+  },
+  // Confirmed permission: sent only while the state and the text the preview named are still current;
+  // the body carries the hash of that text, so the club-service answers 409 notice_outdated on a newer one.
+  async "cai.club.46.studio_sign_in_permission_set"(input, context, client, bound) {
+    if (bound === undefined || !Object.hasOwn(bound, "active_permission_id") || typeof bound.notice_sha256 !== "string") {
+      throw studioPreviewMissing(context);
+    }
+    const state = await signInState(client, context, input);
+    if (state.notice_sha256 !== bound.notice_sha256) throw signInChanged(context, "notice_outdated");
+    if (state.active_id !== bound.active_permission_id) throw signInChanged(context, "permission_conflict");
+    return request(client, context, "PUT", "club", signInPath(input), { body: { notice_sha256: bound.notice_sha256 } });
+  },
+  // Confirmed revocation of the permission the preview named; a lost answer is resolved by reading it.
+  async "cai.club.47.studio_sign_in_permission_revoke"(input, context, client, bound) {
+    const permissionId = bound?.permission_id;
+    if (typeof permissionId !== "string") throw studioPreviewMissing(context);
+    const state = await signInState(client, context, input);
+    if (state.active_id !== permissionId) throw signInChanged(context, "permission_conflict");
+    const revoked = { revoked: true, permission_id: permissionId };
+    try {
+      await request(client, context, "DELETE", "club", signInPath(input));
+      return revoked;
+    } catch (error) {
+      const lost = isConnectorError(error) && (error.code === "UPSTREAM_TIMEOUT" || error.code === "UPSTREAM_UNAVAILABLE");
+      if (!lost) throw error;
+    }
+    let after: SignInState;
+    try {
+      after = await signInState(client, context, input);
+    } catch {
+      throw createConnectorError({
+        code: "UPSTREAM_UNAVAILABLE", retryable: true, request_id: context.request_id,
+        message: "Die Verbindung brach nach der Rücknahme ab; ob die Erlaubnis zurückgenommen wurde, ist unbekannt. Bitte neu lesen (cai.club.45.studio_sign_in_permission_get).",
+      });
+    }
+    if (after.active_id === permissionId) {
+      throw createConnectorError({
+        code: "UPSTREAM_UNAVAILABLE", retryable: true, request_id: context.request_id,
+        message: "Die Verbindung brach ab; die Erlaubnis besteht weiterhin, nichts wurde zurückgenommen. Bitte erneut versuchen.",
       });
     }
     return revoked;
