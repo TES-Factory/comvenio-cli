@@ -12,9 +12,7 @@ stichwoerter: [cli, referenz, befehle, schema, verify]
 Dieser Artikel ist der Einstieg in das comvenio CLI: die Grundregeln jedes
 Aufrufs, die Bereiche im Überblick mit Verweis auf ihren eigenen Artikel,
 sowie die Themenbefehle `schema` und `verify`, die kein eigenes Thema,
-sondern jeden anderen Bereich begleiten. Die vollständige Workflow-Coverage
-mit bekannten Lücken und bewussten Ausschlüssen je Bereich steht in
-[`coverage.md`](coverage.md).
+sondern jeden anderen Bereich begleiten.
 
 ## Voraussetzungen und Rechte
 

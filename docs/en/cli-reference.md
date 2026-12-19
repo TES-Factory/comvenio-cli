@@ -12,9 +12,7 @@ stichwoerter: [cli, reference, commands, schema, verify]
 This article is the entry point to the comvenio CLI: the ground rules for
 every call, an overview of the areas with a pointer to their own article,
 and the topic commands `schema` and `verify`, which don't form a topic of
-their own but accompany every other area. The full workflow coverage with
-known gaps and deliberate exclusions per area is in
-[`coverage.md`](coverage.md).
+their own but accompany every other area.
 
 ## Requirements and permissions
 
