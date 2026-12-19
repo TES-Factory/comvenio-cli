@@ -39,6 +39,8 @@ const FACHLICH_422 = [
   "booking_date_in_future", "period_not_ended", "statement_missing", "statement_not_at_period_end",
   "statement_difference", "statement_incomplete", "statement_date_outside_period", "statement_negative",
   "receipt_file_invalid",
+  // Datenprüfung 2026-12-19: a club without season start answered only "Die Eingabe passt nicht".
+  "season_not_configured",
 ];
 
 async function failure(promise: Promise<unknown>) {

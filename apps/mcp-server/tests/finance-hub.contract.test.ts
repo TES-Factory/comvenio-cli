@@ -1416,3 +1416,23 @@ describe("Finance Hub: Grund eines abgelehnten Downloads an der MCP-Grenze (BUG 
     expect((result.content[0] as { text: string }).text).not.toContain("another club");
   });
 });
+
+describe("Datenprüfung 2026-12-19: account_choices", () => {
+  const jugendId = "abababab-abab-4bab-8bab-abababababab";
+
+  test("sends the department as query, the service requires it", async () => {
+    const { calls, client } = recording(() => [] as JsonValue);
+    await createK14ToolSet({ client, write_safety: allowWrites }).execute({
+      action_id: "cai.finance.27.department_transfer", input: { club_id: clubId, operation: "account_choices", department_id: jugendId }, context, capability_snapshot: manager,
+    });
+    expect(calls[0]).toMatchObject({ method: "GET", path: `/clubs/${clubId}/department-transfers/account-choices`, query: { department_id: jugendId } });
+  });
+
+  test("without a department nothing is sent", async () => {
+    const { calls, client } = recording(() => [] as JsonValue);
+    await expect(createK14ToolSet({ client, write_safety: allowWrites }).execute({
+      action_id: "cai.finance.27.department_transfer", input: { club_id: clubId, operation: "account_choices" }, context, capability_snapshot: manager,
+    })).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+    expect(calls).toHaveLength(0);
+  });
+});
