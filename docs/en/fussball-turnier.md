@@ -50,6 +50,19 @@ counts points and goals; the order of the criteria is set per tournament, also w
    or disputes (`match_dispute`). The management sets them with `cai.turnier.15.matches`, `set`.
 4. Finish: `cai.turnier.05.control` with `finish`; the places are in `cai.turnier.09.evaluate`.
 
+### Report half-time
+
+Organisers read `cai.turnier.15.matches` with `list` (scope `event.read`). If the score is
+already 1–0 in run 1, version 3, switch to half-time with `live` (scope `event.write`).
+
+```json
+{"operation":"live","match_id":"<match ID>","run":1,"version":3,"regular":{"home":1,"away":0},"period":"half_time"}
+```
+
+Save a goal in the correct half first. Use the new version to switch to half-time without the
+goal minute. Include `extra_time` and `penalties` in the full score when applicable.
+See [pitch assignment, day plan and resets](turnier-ansicht.md).
+
 ## Examples
 
 Report a 2:2 group match:
@@ -142,7 +155,7 @@ The web app guide follows as soon as interface specifications with code anchors 
 - `cai.turnier.12.play` — games, standings, claim, release, set, confirm, dispute, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute (read, change) · Scopes: `event.read`, `event.write`
 - `cai.turnier.13.competitions` — list, create, update, delete (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.14.tennis_draw` — seeds_list, seeds_set, byes_set, groups_set, bracket (read, change) · Scopes: `event.read`, `event.write`
-- `cai.turnier.15.matches` — list, groups, set, confirm, patch (read, change) · Scopes: `event.read`, `event.write`
+- `cai.turnier.15.matches` — list, groups, set, confirm, patch, live (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.16.view` — tournament, ticker, series, resolve, player_card, react, tip (read, change) · Scopes: `event.read`, `event.write`
 <!-- /gen:docs -->
 

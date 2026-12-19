@@ -7100,7 +7100,7 @@
     },
     {
       "tool_name": "cv_turnier_15_matches",
-      "prompt": "Prüfe „Comvenio: Turniere – turnier matches list groups set confirm patch“ mit synthetischen Daten im ausgewählten Testverein.",
+      "prompt": "Prüfe „Comvenio: Turniere – turnier matches list groups set confirm patch live“ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",

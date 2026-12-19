@@ -2,6 +2,8 @@ import {
   createConnectorError,
   isConnectorError,
   normalizeRequestContext,
+  publicLiveRefusal,
+  type LiveRefusal,
   OAUTH_SCOPE_VALUES,
   type ConnectorErrorCode,
   type OAuthScope,
@@ -226,6 +228,7 @@ function isJsonValue(value: unknown, seen = new WeakSet<object>()): value is Jso
  * 2026-09-23). A validation error (a list) gives its first message.
  */
 interface UpstreamBody {
+  live_refusal?: LiveRefusal;
   detail: string | null;
   /** Set when the service rejected the token for a missing OAuth scope. */
   required_scope: OAuthScope | null;
@@ -282,7 +285,7 @@ function detailExtras(body: Record<string, unknown>): string {
   return parts.length ? ` (${parts.join(", ")})` : "";
 }
 
-async function upstreamBody(response: Response): Promise<UpstreamBody> {
+async function upstreamBody(response: Response, liveMatch = false): Promise<UpstreamBody> {
   try {
     // Parse the whole body, bounded: cutting it before JSON.parse broke a valid
     // answer whose rows carry page content (409 tab_changed with live widgets,
@@ -360,6 +363,7 @@ async function upstreamBody(response: Response): Promise<UpstreamBody> {
       detail: clean.length > 300 ? `${clean.slice(0, 297)}...` : clean,
       required_scope: requiredScope,
       code: ownCode,
+      ...(liveMatch ? { live_refusal: publicLiveRefusal(response.status, parsed) } : {}),
       ...(coded !== undefined ? { coded } : {}),
     };
   } catch {
@@ -665,7 +669,8 @@ export function createComvenioApiClient(
 
           if (!response.ok) {
             const willRetry = canRetry && RETRYABLE_STATUS.has(response.status) && attempt < MAX_ATTEMPTS;
-            const body = willRetry ? null : await upstreamBody(response);
+            const liveMatch = request.service === "tournament" && /^\/v2\/matches\/[^/]+\/live$/u.test(request.path);
+            const body = willRetry ? null : await upstreamBody(response, liveMatch);
             const detail = body?.detail ?? null;
             if (willRetry) await discardResponseBody(response);
             if (willRetry) {
@@ -701,6 +706,7 @@ export function createComvenioApiClient(
             });
             const shown = mapped.detail ?? detail;
             throw createConnectorError({
+              ...(body?.live_refusal ? { live_refusal: body.live_refusal } : {}),
               code: mapped.code,
               message: shown
                 ? `Der Comvenio-Dienst hat die Anfrage abgelehnt: ${shown}`

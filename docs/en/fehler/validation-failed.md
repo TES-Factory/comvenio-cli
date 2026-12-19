@@ -20,3 +20,6 @@ The input does not match the action.
 
 1. Look at the action's input schema: `comvenio action list --json`
 2. Correct the input accordingly and call the action again.
+
+In football, `live_invalid` with `t2_reason: period` and `t2_reason_detail: goals_in_half_time`
+means the score changed at half-time. Save the goal in the correct half, then switch to half-time.

@@ -66,6 +66,18 @@ match 5) is visible to everyone.
 4. Finish: `cai.turnier.05.control` with `operation: finish` once every match is confirmed. The
    places are then in `cai.turnier.09.evaluate` (`standings`).
 
+### Report a set in progress
+
+Organisers read `cai.turnier.15.matches` with `list` (scope `event.read`), then send all sets
+including the current one with `live` (scope `event.write`). This example reports 3–2 in the
+first set after reading run 1 and version 2.
+
+```json
+{"operation":"live","match_id":"<match ID>","run":1,"version":2,"sets":[{"home":3,"away":2}]}
+```
+
+Rotating doubles have no live scores. See [court assignment, day plan and resets](turnier-ansicht.md).
+
 ### Who enters results
 
 `frame_settings.result_entry` decides who enters: `organizer` (the management only),
@@ -232,7 +244,7 @@ The web app guide follows as soon as interface specifications with code anchors 
 - `cai.turnier.12.play` — games, standings, claim, release, set, confirm, dispute, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute (read, change) · Scopes: `event.read`, `event.write`
 - `cai.turnier.13.competitions` — list, create, update, delete (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.14.tennis_draw` — seeds_list, seeds_set, byes_set, groups_set, bracket (read, change) · Scopes: `event.read`, `event.write`
-- `cai.turnier.15.matches` — list, groups, set, confirm, patch (read, change) · Scopes: `event.read`, `event.write`
+- `cai.turnier.15.matches` — list, groups, set, confirm, patch, live (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.16.view` — tournament, ticker, series, resolve, player_card, react, tip (read, change) · Scopes: `event.read`, `event.write`
 <!-- /gen:docs -->
 

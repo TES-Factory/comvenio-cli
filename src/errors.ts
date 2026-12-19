@@ -10,6 +10,8 @@ import {
   publicCopyKeys,
   publicErrorCode,
   publicFieldNames,
+  publicLiveRefusal,
+  type LiveRefusal,
   renderPublicError,
   resolvePublicErrorLang,
   type PublicError,
@@ -42,6 +44,9 @@ export class PublicCliError extends Error {
 }
 
 export type CliPublicError = PublicError & {
+  current?: Extract<LiveRefusal, { detail: "live_version_conflict" }>["current"];
+  t2_reason?: string;
+  t2_reason_detail?: string;
   /**
    * The CLI's own sentence for this case where it adds something to the
    * catalog sentence (usage and sign-in errors, tool detail). Cleaned of the
@@ -106,6 +111,7 @@ export function toPublicError(
   let fields: string[] = [];
   let keys: string[] = [];
   let eventId: string | undefined;
+  let live: LiveRefusal | undefined;
 
   if (error instanceof PublicCliError) {
     code = error.code;
@@ -124,6 +130,7 @@ export function toPublicError(
       // Current connector answer: `code` is already the public code.
       code = data.code;
       if (typeof data.detail === "string") detail = data.detail;
+      if (detail === "live_version_conflict" || detail === "live_invalid") live = publicLiveRefusal(code, data);
       // Saved, the answer unreadable (decision 2026-12-11): the id only as a UUID, never free text.
       if ((code === "SAVED_RESPONSE_UNREADABLE" || code === "FIELD_NOT_SAVED") && typeof data.saved_id === "string" && SAVED_ID.test(data.saved_id)) {
         savedId = data.saved_id;
@@ -170,7 +177,7 @@ export function toPublicError(
     // A connector reason with a fixed sentence (write_result_not_stored, write_step_partial,
     // "Es wurde nichts geschrieben.") is rendered in the CLI's language, in the terminal text
     // and in --json.
-    reason: detail ?? null,
+    reason: live?.detail === "live_invalid" ? live.t2_reason_detail ?? detail : detail ?? null,
     retry_after_seconds: retryAfter,
     fields,
     keys,
@@ -208,7 +215,7 @@ export function toPublicError(
   // A machine grant cannot run `comvenio login`: the way out is the grant in the club
   // settings (the detail line says so), never a browser sign-in.
   const result = code === "AUTH_REQUIRED" && options.machine_grant ? { ...rendered, next_command: null } : rendered;
-  return cleaned ? { ...result, detail: cleaned } : result;
+  return cleaned ? { ...result, detail: cleaned, ...live } : result;
 }
 
 export function formatCliError(error: CliPublicError): string {
@@ -216,6 +223,8 @@ export function formatCliError(error: CliPublicError): string {
   if (!error.detail) return text;
   const [first, ...rest] = text.split("\n");
   const detail = error.detail.split("\n").map((line) => `  ${line}`);
+  if (error.current) detail.push(`  ${error.lang === "en" ? "Current score" : "Aktueller Stand"}  ${JSON.stringify(error.current)}`);
+  if (error.t2_reason && !error.t2_reason_detail) detail.push(`  ${error.t2_reason}`);
   return [first, ...detail, ...rest].join("\n");
 }
 

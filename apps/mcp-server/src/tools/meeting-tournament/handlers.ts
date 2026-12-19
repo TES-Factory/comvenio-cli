@@ -301,7 +301,8 @@ simple(turnier(2, "series"), "update", "tournament", "PATCH", v2("/series/", "se
 simple(turnier(3, "tournament"), "list", "tournament", "GET", fixed("/v2/tournaments"), { query: (i) => query(i, ["club_id", "status", "series_id"]) });
 simple(turnier(3, "tournament"), "show", "tournament", "GET", v2("/tournaments/", "tournament_id"), { query: clubQuery });
 simple(turnier(3, "tournament"), "create", "tournament", "POST", fixed("/v2/tournaments"), {
-  body: pick(["club_id", "title", "preset", "sport", "format", "settings", "frame_settings", "series_id", "starts_at", "venue", "notes", "is_public"]),
+  body: pick(["club_id", "title", "preset", "sport", "format", "settings", "frame_settings", "series_id", "starts_at", "venue", "notes", "is_public",
+    "auto_assign_places", "match_duration_minutes", "break_minutes", "public_table_stats", "public_day_plan", "names_retention"]),
 });
 simple(turnier(3, "tournament"), "update", "tournament", "PATCH", v2("/tournaments/", "tournament_id"), { query: clubQuery, body: nested("changes") });
 simple(turnier(3, "tournament"), "delete", "tournament", "DELETE", v2("/tournaments/", "tournament_id"), { query: clubQuery });
@@ -405,6 +406,14 @@ simple(t14, "byes_set", "tournament", "PUT", v2("/tournaments/", "tournament_id"
 simple(t14, "groups_set", "tournament", "PUT", v2("/tournaments/", "tournament_id", "/groups"), { query: clubQuery, body: pick(["competition_id", "groups"]) });
 simple(t14, "bracket", "tournament", "GET", v2("/tournaments/", "tournament_id", "/bracket"), { query: (i) => query(i, ["club_id", "competition_id", "bracket"]) });
 const t15 = turnier(15, "matches");
+add(t15, "live", async (input, context, client) => {
+  const reset = input.confirm === true;
+  const body = pick(reset ? ["run", "version", "confirm"] : ["run", "version", "sets", "regular", "period", "minute", "extra_time", "penalties"])(input);
+  return redactMeetingTournamentValue(await client.request<JsonValue>({
+    method: reset ? "DELETE" : "PUT", service: "tournament", path: v2("/matches/", "match_id", "/live")(input),
+    context, query: clubQuery(input), body,
+  }));
+});
 simple(t15, "list", "tournament", "GET", v2("/tournaments/", "tournament_id", "/matches"), { query: (i) => query(i, ["club_id", "competition_id", "bracket", "phase", "group", "round"]) });
 simple(t15, "groups", "tournament", "GET", v2("/tournaments/", "tournament_id", "/groups"), { query: compQuery });
 simple(t15, "set", "tournament", "PUT", v2("/matches/", "match_id", "/result"), { query: clubQuery, body: pick(["type", "winner", "sets", "retired_at", "goals", "extra_time", "penalties", "confirm"]) });

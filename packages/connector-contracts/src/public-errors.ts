@@ -81,6 +81,16 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
   place?: "message" | "cause" | "cause_append" | "replace";
   fallback?: { de: string; en: string };
 }>> = Object.freeze({
+  live_version_conflict: {
+    code: "CONFLICT", place: "replace",
+    de: "Der Live-Stand hat sich geändert. Vergleiche deinen Entwurf mit dem aktuellen Lauf und der Version, bevor du erneut speicherst.",
+    en: "The live score has changed. Compare your draft with the current run and version before saving again.",
+  },
+  goals_in_half_time: {
+    code: "VALIDATION_FAILED", place: "replace",
+    de: "In der Pause lassen sich Tore nicht ändern. Speichere das Tor in der passenden Halbzeit und wechsle dann in die Pause.",
+    en: "Goals cannot be changed at half-time. Save the goal in the correct half, then switch to half-time.",
+  },
   // The write coordinator could not keep the result of a write that ran (review 1edc32a6,
   // finding 2): the reservation of the key stays until it expires, 24 hours after it was taken.
   // cai.event.26 clone_next creates the next edition of a yearly series; an event without one

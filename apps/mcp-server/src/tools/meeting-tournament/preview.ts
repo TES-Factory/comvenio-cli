@@ -44,6 +44,10 @@ export async function buildK9Preview(definition: K9ActionDefinition, operation: 
     { type: "backend_rbac_recheck", enabled: true },
   ];
   if (current.state) effects.push({ type: "current_state", value: current.state });
+  if (definition.action_id === "cai.turnier.15.matches" && operation.operation === "live") {
+    effects.push({ type: "destructive_change", recoverable: false });
+    return { subject: `Spiel ${input.match_id}`, summary: `Live-Stand in Lauf ${input.run}, Version ${input.version} zurücksetzen?`, effects };
+  }
   if (/delete|remove|clear|reset|retract|cancel|decline/u.test(operation.operation)) effects.push({ type: "destructive_change", recoverable: false });
   if (/publish|approve|promote|confirm|start|complete|advance|close|cast|tally|result/u.test(operation.operation)) effects.push({ type: "domain_effect", operation: operation.operation });
   if (/bulk|reorder|options_add|proxy_bulk/u.test(operation.operation)) effects.push({ type: "mass_effect", operation: operation.operation });

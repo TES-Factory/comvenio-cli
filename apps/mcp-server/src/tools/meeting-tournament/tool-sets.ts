@@ -37,6 +37,10 @@ function operationFor(definition: K9ActionDefinition, input: JsonValue): K9Opera
   const name = typeof data.operation === "string" ? data.operation : names.length === 1 ? names[0] : null;
   const operation = name ? definition.operations[name] : null;
   if (!operation) throw new Error("Die Teiloperation ist nicht definiert.");
+  // The combined operation advertises the highest risk. Only a reset needs the second confirmation.
+  if (definition.action_id === "cai.turnier.15.matches" && name === "live" && data.confirm !== true) {
+    return { ...operation, risk_class: "reversible_write", execution_gate: "write_safety" };
+  }
   return operation;
 }
 

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { activeLiveScore, liveGoals, livePair, liveScoreFields, liveSet } from "@comvenio/connector-contracts";
 
 import { isIanaTimeZone } from "../event-plan/calendar.ts";
 import type { K9ActionId, K9ActionSchemaContract } from "./types.ts";
@@ -238,6 +239,24 @@ const turnierTournament = { tournament_id: uuid } as const;
 const viewVisibility = z.enum(["admins", "members", "public"]);
 const viewSlug = z.string().regex(/^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/);
 const retentionYears = z.number().int().min(0).max(20).nullable();
+const retention = z.object({ winners: retentionYears.optional(), others: retentionYears.optional() });
+const dayOptions = {
+  auto_assign_places: z.boolean().optional(), match_duration_minutes: z.int().min(1).max(480).nullish(),
+  break_minutes: z.int().min(0).max(180).optional(), public_table_stats: z.boolean().optional(), public_day_plan: z.boolean().optional(),
+  names_retention: retention.strict().nullish(),
+};
+const goalsInput = liveGoals.strict();
+const liveInput = grouped("live", {
+  match_id: uuid, ...livePair,
+  sets: z.array(liveSet.strict()).min(1).max(5).optional(),
+  regular: goalsInput.optional(), period: liveScoreFields.period.optional(), minute: liveScoreFields.minute,
+  extra_time: goalsInput.nullish(), penalties: goalsInput.nullish(), confirm: z.literal(true).optional(),
+}).refine((value) => {
+  const football = value.regular !== undefined || value.period !== undefined || value.minute !== undefined
+    || value.extra_time !== undefined || value.penalties !== undefined;
+  if (value.confirm) return !football && !value.sets;
+  return value.sets ? !football : !!value.regular && !!value.period;
+}, "Sätze oder regulären Spielstand und Spielphase angeben. Zum Zurücksetzen nur confirm: true mit Lauf und Version senden.");
 // One scoresheet entry. kind "violation" reports a rule break: side is the side that broke the
 // rule, the service books the tournament's consequence for the opponent (watten-penalty-rules v1).
 const sheetEntryInput = {
@@ -304,6 +323,7 @@ const oGame = z.object({
   dispute: z.object({ by_side: oStr, result: oResult.nullable(), at: oStr }).partial().strip().nullable(),
 }).partial().strip();
 const oTournament = {
+  ...dayOptions, names_retention: retention.nullable(),
   id: uuid, club_id: uuid, title: oStr, sport: oStr, format: oStr, status: oStr, allowed_next: z.array(oStr).max(10), settings: oSettings,
   series_id: uuid.nullable(), starts_at: oStr.nullable(), venue: oStr.nullable(), notes: oText.nullable(), is_public: z.boolean(),
   current_round: oInt, version: oInt, created_at: oStr.nullable(), round: oInt, pairings_missing: z.boolean(),
@@ -374,7 +394,12 @@ const oMatchRef = z.object({
   entry_id: uuid.nullable(), name: oStr.nullable(), start_no: oInt.nullable(), placeholder: oStr,
   players: z.array(z.object({ entry_id: uuid, name: oStr.nullable(), start_no: oInt.nullable() }).partial().strip()).max(2),
 }).partial().strip();
+const dayPlan = {
+  stage: oStr.nullable(), queue_pos: oInt.positive().nullable(), planned_at: oStr.nullable(),
+  expected_at: oStr.nullable(), delay_minutes: oInt.nonnegative().nullable(),
+};
 const oMatchFields = {
+  ...dayPlan, place_id: uuid.nullable(), place_name: oStr.nullable(), result_version: oInt,
   id: uuid, competition_id: uuid, bracket: oStr, phase: oStr, group: oStr.nullable(), round: oInt, slot: oInt, match_no: oInt.nullable(), label: oStr.nullable(), is_bye: z.boolean(),
   home: oMatchRef.nullable(), away: oMatchRef.nullable(), result: oMatchResult.nullable(),
   totals: z.object({ home: z.object({ sets: oInt, games: oInt, goals: oInt }).partial().strip(), away: z.object({ sets: oInt, games: oInt, goals: oInt }).partial().strip() }).partial().strip().nullable(),
@@ -382,6 +407,7 @@ const oMatchFields = {
   dispute: z.object({ by_side: oStr, result: oMatchResult.nullable(), at: oStr }).partial().strip().nullable(), court: oStr.nullable(), starts_at: oStr.nullable(),
 };
 const oMatch = z.object(oMatchFields).partial().strip();
+const managementMatch = oMatch.extend({ live_run: livePair.run.optional(), live: activeLiveScore.nullish() });
 const oBracketRound = z.object({ round: oInt, label: oStr.nullable(), matches: z.array(oMatch).max(64) }).partial().strip();
 // A row of a group table: counts only, no free text (BUG 7b331d46).
 const oGroupRow = z.object({
@@ -401,7 +427,32 @@ const oViewTable = z.object({
   table_no: oInt, status: oStr, source: oStr.nullable(), home: oViewSide.nullable(), away: oViewSide.nullable(), result: oResult.nullable(),
   live: z.object({ partie_no: oInt, home_points: oInt, away_points: oInt, home_tense: z.boolean(), away_tense: z.boolean(), partien: z.object({ home: oInt, away: oInt }).partial().strip() }).partial().strip().nullable(),
 }).partial().strip();
+// The public view never inherits management identifiers or the live comparison pair.
+const publicSide = z.union([oViewSide, z.array(oViewSide).max(2)]).nullable();
+const publicMatch = z.object({
+  ...dayPlan, ref: oStr, round: oInt, bracket: oStr, phase: oStr, group: oStr.nullable(), status: oStr,
+  place: oStr.nullable(), starts_at: oStr.nullable(), home: publicSide, away: publicSide,
+  result: z.object({
+    outcome: oStr, winner: oStr.nullable(), sets: liveScoreFields.sets,
+    goals: oScore.nullable(), extra_time: oScore.nullable(), penalties: oScore.nullable(),
+  }).partial().strip().nullable(),
+  live: z.object({ ...liveScoreFields, at: oStr }).partial().strip().nullable(),
+}).partial().strip();
+const publicRank = oViewSide.extend({ rank: oInt.nullish(), rank_to: oInt.nullish(), reached: oStr.nullish() });
+const publicStanding = publicRank.extend({
+  prev_rank: oInt.nullable(), group: oStr.nullable(), state: oStr, reached_round: oInt.nullable(), out_round: oInt.nullable(),
+  played: oInt, wins: oInt, draws: oInt, losses: oInt, points: oInt.nullable(), won: oInt, drawn: oInt, lost: oInt,
+  sets_for: oInt, sets_against: oInt, games_for: oInt, games_against: oInt, games_won: oInt, games_lost: oInt,
+  goals_for: oInt, goals_against: oInt, goal_difference: oInt,
+}).partial().strip();
+const publicCompetition = z.object({
+  key: oStr, title: oStr, format: oStr, entry_kind: oStr, rounds_planned: oInt, current_round: oInt,
+  ranking: z.array(oStr).max(20), placement_ranking: z.array(oStr).max(20), group_placement: oStr, sit_out_score: oStr,
+  matches: z.array(publicMatch).max(3000), standings: z.array(publicStanding).max(500), podium: z.array(publicRank).max(500),
+  groups: z.array(z.object({ name: oStr, table: z.array(publicStanding).max(500) }).partial().strip()).max(50),
+}).partial().strip();
 const oViewCore = z.object({
+  competitions: z.array(publicCompetition).max(50),
   kind: oStr, rounds_planned: oInt, current_round: oInt, pairings_missing: z.boolean(),
   settings: z.object({ games_per_match: oInt, target_points: oInt, tense_at: oInt, ranking: z.array(oStr).max(10) }).partial().strip(),
   tables: z.array(oViewTable).max(300), standings: z.array(oViewRow).max(500),
@@ -496,7 +547,10 @@ const turnierOutputs = {
     // The consolation of a knockout (tennis-core v6): its own rounds.
     consolation: z.array(oBracketRound).max(10),
   },
-  "cai.turnier.15.matches": { ...oMatchFields, tournament_id: uuid, matches: z.array(oMatch).max(500), ...oGroups },
+  "cai.turnier.15.matches": {
+    ...oMatchFields, tournament_id: uuid, matches: z.array(managementMatch).max(3000), ...oGroups,
+    ...livePair, ...liveScoreFields,
+  },
   "cai.turnier.16.view": oView,
 } as const;
 
@@ -508,7 +562,7 @@ const turnierSchemas = {
     grouped("update", { series_id: uuid, version: z.number().int().min(1), changes: z.object({
       title: z.string().trim().min(1).max(200).optional(), description: z.string().max(2000).nullable().optional(),
       visibility: viewVisibility.optional(), appearance: z.enum(["club", "sport"]).optional(), cover_file_id: uuid.nullable().optional(),
-      names_retention: z.object({ winners: retentionYears.optional(), others: retentionYears.optional() }).strict().optional(),
+      names_retention: retention.strict().optional(),
       slug: viewSlug.nullable().optional(),
     }).strict() }),
   ])),
@@ -517,6 +571,7 @@ const turnierSchemas = {
     grouped("show", turnierTournament),
     grouped("create", {
       // Every tournament comes from a preset of its sport (contract turnier-rahmen v2).
+      ...dayOptions,
       title: z.string().trim().min(1).max(200),
       preset: z.enum(["preiswatten", "preiswatten_11", "watten_abend_6", "tennis_ko", "tennis_ko_classic", "tennis_kurz", "tennis_ko_trost", "tennis_gruppen", "tennis_liga", "tennis_schleiferl", "fussball_turnier", "fussball_liga", "fussball_ko"]),
       // Sport and format come from the preset; the service replaces what is sent here.
@@ -525,6 +580,7 @@ const turnierSchemas = {
       series_id: uuid.optional(), starts_at: dateTime.optional(), venue: z.string().trim().max(200).optional(), notes: z.string().max(4000).optional(), is_public: z.boolean().default(false),
     }),
     grouped("update", { ...turnierTournament, changes: z.object({
+      ...dayOptions,
       title: z.string().trim().min(1).max(200).optional(), settings: turnierAnySettings.optional(), frame_settings: turnierFrameSettings.optional(), starts_at: dateTime.optional(),
       venue: z.string().trim().max(200).optional(), notes: z.string().max(4000).optional(), is_public: z.boolean().optional(),
       // View fields (turnier-ansicht v1, 1.2); names need the confirmation that everybody entered was informed.
@@ -629,7 +685,8 @@ const turnierSchemas = {
     grouped("groups", { ...turnierTournament, competition_id: uuid.optional() }),
     grouped("set", { match_id: uuid, ...tennisResultInput, confirm: z.boolean().default(false) }),
     grouped("confirm", { match_id: uuid }),
-    grouped("patch", { match_id: uuid, changes: z.object({ court: z.string().trim().max(60).nullable().optional(), starts_at: dateTime.nullable().optional() }).strict() }),
+    grouped("patch", { match_id: uuid, changes: z.object({ court: z.string().trim().max(60).nullable().optional(), place_id: uuid.nullable().optional(), starts_at: dateTime.nullable().optional() }).strict() }),
+    liveInput,
   ])),
   "cai.turnier.12.play": tcontract(turnierOutputs["cai.turnier.12.play"], union([
     grouped("games", { ...turnierTournament, round: z.number().int().min(1).max(20).optional() }),

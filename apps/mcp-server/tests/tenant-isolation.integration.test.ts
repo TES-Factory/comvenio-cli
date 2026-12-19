@@ -3283,6 +3283,33 @@ describe("K9 meeting and tournament tenant/RBAC isolation", () => {
     expect(calls).toBe(0);
   });
 
+  test("live writes directly, reset waits for confirmation bound to this run and version", async () => {
+    const methods: string[] = [];
+    const tournament = createK9ToolSets({
+      client: adapterClient(async (request): Promise<JsonValue> => {
+        methods.push(request.method);
+        return request.method === "DELETE" ? { run: 2, version: 0 } : { run: 1, version: 1, sets: [{ home: 0, away: 0 }] };
+      }),
+      write_safety: { async execute(_request, mutation) { return mutation(); } },
+    }).tournament;
+    const run = (input: Record<string, unknown>) => tournament.execute({
+      action_id: "cai.turnier.15.matches",
+      input: { club_id: clubId, operation: "live", match_id: tournamentId, run: 1, ...input },
+      context: { ...context, scopes: ["event.write"] },
+      capability_snapshot: { ...capabilitySnapshot, permissions: { manage_tournaments: true } },
+    });
+    expect((await run({ version: 0, sets: [{ home: 0, away: 0 }] })).status).toBe("completed");
+    const reset = { confirm: true, version: 1 };
+    const preview = await run(reset);
+    expect(preview.status).toBe("confirmation_required");
+    expect(methods).toEqual(["PUT"]);
+    const { preview_id, confirmation_token } = (preview.result as { preview: Record<string, string> }).preview;
+    const confirmation = { preview_id, confirmation_token };
+    await expect(run({ ...reset, run: 2, confirmation })).rejects.toMatchObject({ code: "CONFIRMATION_MISMATCH" });
+    expect((await run({ ...reset, confirmation })).result).toEqual({ run: 2, version: 0 });
+    expect(methods).toEqual(["PUT", "DELETE"]);
+  });
+
   test("Turnier-Kern v2: a critical step keeps its confirmation preview in the typed answer", async () => {
     const tournament = createK9ToolSets({
       client: adapterClient(async () => ({ id: tournamentId, title: "Probe", status: "running" })),

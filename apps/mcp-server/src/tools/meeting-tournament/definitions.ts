@@ -286,12 +286,16 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
     tournamentRead("bracket", "/v2/tournaments/{tournament_id}/bracket"),
   ]),
   // Tennis matches for the management: results, confirming, court and time; the group tables.
-  "cai.turnier.15.matches": action("cai.turnier.15.matches", "tournament", "turnier matches list|groups|set|confirm|patch", [
+  "cai.turnier.15.matches": action("cai.turnier.15.matches", "tournament", "turnier matches list|groups|set|confirm|patch|live", [
     tournamentRead("list", "/v2/tournaments/{tournament_id}/matches"),
     tournamentRead("groups", "/v2/tournaments/{tournament_id}/groups"),
     tournamentWrite("set", "PUT", "/v2/matches/{match_id}/result", "tournament_results"),
     tournamentWrite("confirm", "POST", "/v2/matches/{match_id}/confirm", "tournament_results"),
     tournamentWrite("patch", "PATCH", "/v2/matches/{match_id}"),
+    op({ name: "live", domain: "tournament", permission: "tournament_manage", risk: "critical_write", routes: [
+      route("PUT", "tournament", "/v2/matches/{match_id}/live"),
+      route("DELETE", "tournament", "/v2/matches/{match_id}/live"),
+    ] }),
   ]),
   // The view (turnier-ansicht v1): what a guest, a club member or the management sees; the
   // service decides by the token which level applies.

@@ -46,6 +46,40 @@ widersprechen, auch rückwirkend.
 4. Video: `changes.video` mit `provider` (`youtube` oder `vimeo`) und der Kennung des Videos.
    Die Seite lädt das Video erst nach einem Klick.
 
+### Tennis und Fußball am Turniertag
+
+Die Leitung liest mit `cai.turnier.03.tournament` und `show` die Einstellungen der Ausgabe
+(Scope `event.read`). Beim Anlegen mit `create` stehen die Felder neben `preset`, beim Ändern
+mit `update` in `changes` (Scope `event.write`). Weggelassene Felder bleiben beim Ändern erhalten.
+
+> Auch ohne Namen können Startnummer, Platz und Uhrzeit Personen erkennbar machen, besonders in kleinen Jugendgruppen. Wählt für dieses Turnier getrennt, welche Tabellenzahlen und Spielzeiten mit Platz ihr zeigt und wie lange Namen sichtbar bleiben.
+
+- `public_table_stats` gibt die Tabellenzahlen frei, `public_day_plan` zeigt Platz und Spielzeiten.
+  Beide Schalter stehen bei neuen Turnieren auf `true`. Bei `false` bleiben Rang und Spielstufe sichtbar.
+- `names_retention` regelt die Namensfrist für Platz 1 bis 3 (`winners`) und die übrigen Plätze
+  (`others`) getrennt. Jeweils 0 bis 20 Jahre ab Abschluss oder `null` für unbefristet.
+  `"names_retention":null` entfernt die Abweichung von der Serie. Bei Jugend und ungeklärter
+  Altersklasse bleiben Namen verborgen.
+- `auto_assign_places` ist bei neuen Turnieren aktiv. Abschalten erhält vergebene Plätze.
+  `match_duration_minutes` schätzt ein Spiel auf 1 bis 480 Minuten oder lässt die Dauer mit
+  `null` offen. `break_minutes` erlaubt 0 bis 180 Minuten Wechselpause. Diese drei Vorgaben
+  sind bis zum Abschluss oder Abbruch änderbar.
+
+Für den Tagesplan liest die Leitung `cai.turnier.15.matches` mit `list` und `tournament_id`
+(Scope `event.read`). `queue_pos` zählt ab 1 je Platz. `planned_at` ist der Sollbeginn,
+`expected_at` der erwartete Beginn. Bei `delay_minutes` bedeutet 0 weniger als eine Minute
+Verzug, `null` bedeutet unbekannt. Mit `patch` und `match_id` setzt die Leitung in `changes`
+einen anderen `place_id` oder einen festen Beginn `starts_at`. `"starts_at":null` hebt ihn auf.
+
+Zum Fortschreiben nach jeder Verbindung neu lesen. Bei vorhandenem `live` dessen `run` und
+`version` übernehmen. Nur bei `live: null` mit `live_run` beginnt dieser Lauf bei Version 0.
+Ohne verlässliches Wertepaar nur lesen. `result_version` gehört zum Ergebnis.
+Für `live` und `patch` braucht die Leitung `event.write`.
+
+Zum Zurücksetzen nur `operation: live`, `match_id`, `run`, `version` und `confirm: true`
+senden und die Vorschau mit `comvenio action confirm` bestätigen. Der neue Lauf beginnt bei
+Version 0. Bei `live_version_conflict` den Entwurf mit `current` vergleichen und bewusst neu entscheiden.
+
 ### Widerspruch und Anonymisieren
 
 - Eigener Widerspruch: `cai.turnier.11.registration`, `operation: hide_name`, `hide: true`. Er gilt
@@ -61,6 +95,13 @@ widersprechen, auch rückwirkend.
 
 `cai.turnier.16.view` mit `tournament`, `ticker` (`after`, `limit`), `series` oder `resolve`
 (`slug`, optional `edition`).
+
+Bei Tennis und Fußball zeigt `tournament` unter `core.competitions` je Wettbewerb die Spiele
+(`matches`, mit `ref` und `stage`), Gruppentabellen (`groups[].table`), Rangliste (`standings`)
+und das vollständige Podium (`podium`). `rank` und `rank_to` begrenzen geteilte Plätze.
+`reached` nennt die erreichte Stufe, `prev_rank` den vergleichbaren früheren Rang.
+`ranking` nennt die Kriterien in Reihenfolge. `points: null` bedeutet keine Punktewertung.
+Für die öffentliche Anzeige nur die gelieferten Angaben verwenden.
 
 ### Mitmachen: Spielerkarte, Reaktion, Tipp
 
@@ -168,7 +209,7 @@ Web-App-Führung folgt, sobald UI-Spezifikationen mit Code-Ankern vorliegen.
 - `cai.turnier.12.play` — games, standings, claim, release, set, confirm, dispute, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute (lesen, ändern) · Scopes: `event.read`, `event.write`
 - `cai.turnier.13.competitions` — list, create, update, delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.14.tennis_draw` — seeds_list, seeds_set, byes_set, groups_set, bracket (lesen, ändern) · Scopes: `event.read`, `event.write`
-- `cai.turnier.15.matches` — list, groups, set, confirm, patch (lesen, ändern) · Scopes: `event.read`, `event.write`
+- `cai.turnier.15.matches` — list, groups, set, confirm, patch, live (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.16.view` — tournament, ticker, series, resolve, player_card, react, tip (lesen, ändern) · Scopes: `event.read`, `event.write`
 <!-- /gen:docs -->
 
