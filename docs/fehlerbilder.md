@@ -57,6 +57,15 @@ Ursachen und Lösung.
 
 | Meldung (Auszug) | Ursache | Richtig |
 |---|---|---|
+| `results_visibility_disabled` | Neue Einstellungen für verdeckte Ergebnisse sind gesperrt. | Bei den Turniervorlagen prüfen, ob `supported` und `enabled` beide aktiv sind. Bestehende verdeckte Turniere lassen sich weiterhin freigeben. |
+| `results_visibility_locked` | Einstellung nach dem ersten Start geändert oder Reset während der Ehrung versucht. | Für die Freigabe `reveal` verwenden. Ein Reset ist erst nach vollständiger Freigabe wieder möglich. |
+| `results_hidden_knockout` | Ein Wettbewerb beginnt direkt mit K.-o. | Alle Wettbewerbe prüfen. Eine Gruppenphase vorsehen oder die Ausgabe offen anlegen. |
+| `tournament_invalid` | Laufkennung, Zielschritt oder Einstellung ungültig. | Das Feld in `t2_reason` prüfen. Nur die gelesene Laufkennung und eine ganze Schrittzahl ab 1 verwenden. |
+| `reveal_run_changed` | Das Turnier wurde inzwischen zurückgesetzt. | Turnier neu lesen und die Aktion für den neuen Lauf bewusst neu entscheiden. |
+| `reveal_not_allowed` | Die Freigabe passt nicht zum aktuellen Stand. | Für einzelne Schritte braucht es einen manuellen Abschluss mit Endplätzen und noch verdeckten Ergebnissen. |
+| `reveal_step_conflict` | Das Ziel überspringt einen Schritt oder liegt hinter dem letzten Platz. | `reveal_step` und `reveal_steps` neu lesen. Nur den nächsten Schritt bestätigen. |
+| `engagement_off` | Tipps, Reaktionen und Jubel pausieren. | Die Freigabe abwarten und die Turnieransicht neu laden. |
+| `request_key_reused` | Derselbe Schlüssel wurde für einen anderen Auftrag benutzt. | Vor einer neuen Anlage die Turnierliste prüfen. Nur unveränderte Aufträge mit demselben Schlüssel wiederholen. |
 | `Fehler USAGE_ERROR` mit „… gibt es im CLI nicht mehr." (früher: `Fehler OAUTH_ONLY`) | Ein klassischer Befehl, den das CLI nicht mehr hat. | `comvenio action list` → passende Action mit `comvenio action call <id> --input '{…}'`. Gibt es keine: als Wunsch über das Issue-Formular melden. |
 | `Fehler SCOPE_REQUIRED` (früher: „… in deinem aktuellen Vereins- und Rechtekontext nicht verfügbar.") | Der Anmeldung fehlt der genannte Scope — etwa ein Schreib-Scope für eine bestätigungspflichtige Action. | Den angezeigten Befehl `comvenio login --scopes …` ausführen; er enthält die bisherigen und die fehlenden Scopes. |
 | `Fehler PERMISSION_DENIED` | Die Scopes stimmen, aber die Rolle im Verein erlaubt die Aktion nicht. | Das Recht vergibt ein Administrator des Vereins. |

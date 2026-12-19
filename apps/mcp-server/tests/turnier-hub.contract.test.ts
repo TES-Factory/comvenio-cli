@@ -32,14 +32,14 @@ function fixture(...answers: unknown[]) {
 test("day options are siblings of settings, preserving omissions, false, zero and explicit null", async () => {
   const options = { auto_assign_places: true, match_duration_minutes: 480, break_minutes: 180, public_table_stats: false, public_day_plan: true };
   const changes = { auto_assign_places: false, match_duration_minutes: null, break_minutes: 0, names_retention: { winners: null, others: 20 } };
-  const { call, sent } = fixture(options, changes, { tournaments: [options] });
+  const { call, sent } = fixture({}, options, changes, { tournaments: [options] });
   expect(await call({ operation: "create", title: "Cup", preset: "fussball_ko", ...options }, tournament)).toEqual(options);
-  expect(sent[0]).toMatchObject({ method: "POST", path: "/v2/tournaments", body: options });
+  expect(sent[1]).toMatchObject({ method: "POST", path: "/v2/tournaments", body: options });
   expect(await call({ operation: "update", tournament_id, changes }, tournament)).toEqual(changes);
-  expect(sent[1]?.body).toEqual(changes);
+  expect(sent[2]?.body).toEqual(changes);
   expect(await call({ operation: "list" }, tournament)).toEqual({ tournaments: [options] });
   await call({ operation: "update", tournament_id, changes: { names_retention: null } }, tournament);
-  expect(sent[3]?.body).toEqual({ names_retention: null });
+  expect(sent[4]?.body).toEqual({ names_retention: null });
   for (const bad of [{ match_duration_minutes: 0 }, { match_duration_minutes: 481 }, { break_minutes: -1 }, { break_minutes: 181 },
     { break_minutes: 1.5 }, { auto_assign_places: 1 }, { public_table_stats: null }, { public_day_plan: "true" }, { names_retention: { others: 21 } }]) {
     expect(K9_ACTION_SCHEMAS[tournament].input.safeParse({ club_id, tournament_id, operation: "update", changes: bad }).success).toBe(false);
@@ -52,7 +52,7 @@ test("filtered matches keep the edition plan, player responses omit management s
   const { call, sent } = fixture(full, { matches: [row] });
   expect(await call(list)).toEqual(full);
   expect(await call({ ...list, round: 2 })).toEqual({ matches: [row] });
-  expect(sent[1]?.query).toEqual({ club_id, round: "2" });
+  expect(sent[1]?.query).toEqual({ club_id, round: "2", view: "management" });
   const changes = { place_id: tournament_id, starts_at: null };
   await call({ operation: "patch", match_id, changes });
   expect(sent[2]?.body).toEqual(changes);

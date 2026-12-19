@@ -57,6 +57,15 @@ article under `fehler/` with meaning, typical causes and solution.
 
 | Message (excerpt) | Cause | Correct path |
 |---|---|---|
+| `results_visibility_disabled` | New result visibility settings are disabled. | Check that both `supported` and `enabled` are true in the presets. Existing hidden results can still be released. |
+| `results_visibility_locked` | Settings changed after the first start or a reset was attempted during awards. | Use `reveal` for full release. Reset becomes available again after release. |
+| `results_hidden_knockout` | A competition starts with a straight knockout. | Check all competitions. Add a group stage or create an open edition. |
+| `tournament_invalid` | Invalid run, target step or setting. | Check the field in `t2_reason`. Use the displayed run and an integer step starting at 1. |
+| `reveal_run_changed` | The tournament has been reset. | Reload the tournament and decide again for the new run. |
+| `reveal_not_allowed` | Release is unavailable at this stage. | Individual steps require a manual finish with final places and hidden results. |
+| `reveal_step_conflict` | The target skips a step or goes beyond the last place. | Read `reveal_step` and `reveal_steps` again. Confirm only the next step. |
+| `engagement_off` | Predictions, reactions and cheers are paused. | Wait for release and reload the tournament view. |
+| `request_key_reused` | Another request used this key. | Check the tournament list first. Repeat only identical requests with the same key. |
 | `Error USAGE_ERROR` with "… gibt es im CLI nicht mehr." (formerly: `Error OAUTH_ONLY`) | A classic command the CLI no longer has. | `comvenio action list` → the matching action with `comvenio action call <id> --input '{…}'`. If none exists: report it as a wish through the issue form. |
 | `Error SCOPE_REQUIRED` (formerly: "… not available in your current club and permission context.") | The sign-in is missing the named scope — for example a write scope for an action that requires confirmation. | Run the displayed `comvenio login --scopes …` command; it includes the previous and the missing scopes. |
 | `Error PERMISSION_DENIED` | The scopes are correct, but the role in the club does not allow the action. | An administrator of the club grants the permission. |

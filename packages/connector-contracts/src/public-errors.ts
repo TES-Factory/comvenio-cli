@@ -81,6 +81,46 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
   place?: "message" | "cause" | "cause_append" | "replace";
   fallback?: { de: string; en: string };
 }>> = Object.freeze({
+  results_visibility_disabled: {
+    code: "CONFLICT", place: "replace",
+    de: "Neue Einstellungen für verdeckte Ergebnisse sind derzeit gesperrt. Prüfe die Verfügbarkeit vor dem Anlegen.",
+    en: "New hidden result settings are currently disabled. Check availability before creating a tournament.",
+  },
+  results_visibility_locked: {
+    code: "CONFLICT", place: "replace",
+    de: "Ab dem ersten Start ist die Einstellung fest. Während der Siegerehrung ist auch das Zurücksetzen gesperrt.",
+    en: "The setting is locked after the first start. Reset is also locked during the awards ceremony.",
+  },
+  results_hidden_knockout: {
+    code: "VALIDATION_FAILED", place: "replace",
+    de: "Ein Wettbewerb mit reinem K.-o. braucht offene Ergebnisse. Prüfe auch die Nebenwettbewerbe.",
+    en: "A straight knockout requires open results. Check the side competitions too.",
+  },
+  reveal_run_changed: {
+    code: "CONFLICT", place: "replace",
+    de: "Das Turnier wurde zurückgesetzt. Lade die aktuelle Durchführung und entscheide erneut.",
+    en: "The tournament was reset. Reload the current run and decide again.",
+  },
+  reveal_not_allowed: {
+    code: "CONFLICT", place: "replace",
+    de: "Diese Freigabe ist jetzt nicht möglich. Einzelne Plätze kannst du nach dem Abschluss im manuellen Modus aufdecken.",
+    en: "This release is unavailable now. Individual places can be revealed after finishing in manual mode.",
+  },
+  reveal_step_conflict: {
+    code: "CONFLICT", place: "replace",
+    de: "Du kannst nur die nächste Rangstufe aufdecken. Lade den Stand neu und prüfe den nächsten Schritt.",
+    en: "Only the next place can be revealed. Reload the ceremony and check the next step.",
+  },
+  engagement_off: {
+    code: "CONFLICT", place: "replace",
+    de: "Tipps, Reaktionen und Jubel sind für dieses Turnier derzeit ausgeschaltet.",
+    en: "Predictions, reactions and cheers are currently disabled for this tournament.",
+  },
+  request_key_reused: {
+    code: "CONFLICT", place: "replace",
+    de: "Dieser Schlüssel gehört zu einem anderen Auftrag. Prüfe zuerst, ob das Turnier bereits angelegt wurde.",
+    en: "This key belongs to a different request. Check whether the tournament already exists.",
+  },
   live_version_conflict: {
     code: "CONFLICT", place: "replace",
     de: "Der Live-Stand hat sich geändert. Vergleiche deinen Entwurf mit dem aktuellen Lauf und der Version, bevor du erneut speicherst.",

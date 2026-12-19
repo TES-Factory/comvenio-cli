@@ -1,6 +1,7 @@
 import type { ComvenioApiClient } from "@comvenio/comvenio-client";
 import type { JsonValue, RequestContext } from "@comvenio/connector-contracts";
 
+import { turnierView } from "./handlers.ts";
 import type { K9ActionDefinition, K9OperationDefinition } from "./types.ts";
 
 type JsonObject = { [key: string]: JsonValue };
@@ -19,7 +20,8 @@ async function subject(input: JsonObject, definition: K9ActionDefinition, contex
   try {
     if (typeof input.tournament_id === "string") {
       const v2 = definition.action_id.startsWith("cai.turnier.");
-      const current = await client.request<JsonValue>({ method: "GET", service: "tournament", path: v2 ? `/v2/tournaments/${input.tournament_id}` : `/tournaments/${input.tournament_id}`, context, ...(v2 && typeof input.club_id === "string" ? { query: { club_id: input.club_id } } : {}) });
+      const view = turnierView(definition.action_id, String(input.operation));
+      const current = await client.request<JsonValue>({ method: "GET", service: "tournament", path: v2 ? `/v2/tournaments/${input.tournament_id}` : `/tournaments/${input.tournament_id}`, context, ...(v2 && typeof input.club_id === "string" ? { query: { club_id: input.club_id, ...(view ? { view } : {}) } } : {}) });
       return { label: label(current, `Turnier ${input.tournament_id}`), state: { status: record(current).status ?? null } };
     }
     if (typeof input.protocol_id === "string") {
@@ -44,6 +46,19 @@ export async function buildK9Preview(definition: K9ActionDefinition, operation: 
     { type: "backend_rbac_recheck", enabled: true },
   ];
   if (current.state) effects.push({ type: "current_state", value: current.state });
+  if (definition.action_id === "cai.turnier.05.control") {
+    if (operation.operation === "reveal" || operation.operation === "reveal_step") {
+      effects.push({ type: "domain_effect", operation: operation.operation, recoverable: false });
+      const summary = operation.operation === "reveal"
+        ? "Alle Ergebnisse und Platzierungen dieser Durchführung endgültig freigeben?"
+        : `Schritt ${input.step} der Siegerehrung aufdecken? Spielstände bleiben bis zur vollständigen Freigabe verdeckt.`;
+      return { subject: current.label, summary, effects };
+    }
+    if (operation.operation === "finish") {
+      effects.push({ type: "domain_effect", operation: "finish" });
+      return { subject: current.label, summary: "Turnier abschließen? Bei automatischer Freigabe werden alle Ergebnisse sichtbar.", effects };
+    }
+  }
   if (definition.action_id === "cai.turnier.15.matches" && operation.operation === "live") {
     effects.push({ type: "destructive_change", recoverable: false });
     return { subject: `Spiel ${input.match_id}`, summary: `Live-Stand in Lauf ${input.run}, Version ${input.version} zurücksetzen?`, effects };

@@ -23,6 +23,8 @@ counts points and goals; the order of the criteria is set per tournament, also w
 
 ## Workflows
 
+Results are open by default. Choose `results_hidden: true` before the first start for [hidden results and awards](turnier-ansicht.md). Straight knockout requires open results. The first knockout pairing determined by group results releases all results.
+
 ### Create a tournament
 
 1. Presets: `fussball_turnier` (two groups, the best two into a knockout, penalties), `fussball_liga`
@@ -48,7 +50,7 @@ counts points and goals; the order of the criteria is set per tournament, also w
    `groups`.
 3. Results: one side reports (`cai.turnier.12.play`, `match_set`), the other confirms (`match_confirm`)
    or disputes (`match_dispute`). The management sets them with `cai.turnier.15.matches`, `set`.
-4. Finish: `cai.turnier.05.control` with `finish`; the places are in `cai.turnier.09.evaluate`.
+4. Read `reveal_run` with `cai.turnier.03.tournament` and `show`. Pass it to `cai.turnier.05.control` with `finish`; the places are in `cai.turnier.09.evaluate`.
 
 ### Report half-time
 
@@ -145,7 +147,7 @@ The web app guide follows as soon as interface specifications with code anchors 
 - `cai.turnier.02.series` — list, show, create, update (read, change) · Scopes: `event.read`, `event.write`
 - `cai.turnier.03.tournament` — list, show, create, update, delete, anonymize (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.04.entries` — add, update, withdraw, reinstate (change, change with confirmation) · Scopes: `event.write`
-- `cai.turnier.05.control` — open, draft, start, next_round, finish, cancel, reset (change, change with confirmation) · Scopes: `event.write`
+- `cai.turnier.05.control` — open, draft, start, next_round, finish, cancel, reset, reveal, reveal_step (change, change with confirmation) · Scopes: `event.write`
 - `cai.turnier.06.pairings` — set (change) · Scopes: `event.write`
 - `cai.turnier.07.games` — list (read) · Scopes: `event.read`
 - `cai.turnier.08.result` — set, confirm, table_set, table_confirm, claim, release, table_claim, table_release (change) · Scopes: `event.write`

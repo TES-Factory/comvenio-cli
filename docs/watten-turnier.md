@@ -19,7 +19,7 @@ Das Ergebnis der Begegnung entsteht dann von selbst, die Turnierleitung bestäti
 - Anmeldung mit `comvenio login`. Zum Lesen genügt `event.read`, zum Anlegen und Steuern braucht es
   `event.write`.
 - Vereinsrolle mit dem Recht, Turniere zu verwalten. Ergebnisse und Punktezettel darf auch eintragen,
-  wer Turnierergebnisse verwalten darf.
+  wer Turnierergebnisse verwalten darf. Bei Verdeckung gilt dieses Ergebnisrecht nur für eigene Spiele.
 - Für Spielerinnen und Spieler genügt das eigene Konto: anmelden (`cai.turnier.11.registration`) und
   am eigenen Tisch schreiben (`cai.turnier.12.play`) geht ohne Vereinsrecht. Bestätigen darf je nach
   `result_entry` auch die andere Seite; entscheiden tut die Turnierleitung.
@@ -31,7 +31,8 @@ Das Ergebnis der Begegnung entsteht dann von selbst, die Turnierleitung bestäti
 1. Voreinstellungen ansehen: `comvenio action call cai.turnier.01.presets`.
 2. Turnier anlegen, etwa mit der Voreinstellung `preiswatten` (3 Durchgänge, 4 Partien je
    Begegnung, Partie bis 15, gespannt ab 13): `cai.turnier.03.tournament` mit `operation: create`.
-   Jedes Turnier entsteht aus einer Vorlage (`preset`); `settings` ändert nur einzelne Werte.
+   Bei aktivierter Funktion beginnt neues Watten verdeckt mit manueller Freigabe.
+   Für offene Ergebnisse wähle `results_hidden: false`. Siehe [Siegerehrung](turnier-ansicht.md).
 3. Teams eintragen, alle auf einmal: `cai.turnier.04.entries` mit `operation: add` und einer Liste
    `entries`. Ohne `start_no` vergibt die App die nächste freie Startnummer.
 
@@ -52,8 +53,8 @@ Das Ergebnis der Begegnung entsteht dann von selbst, die Turnierleitung bestäti
    `07.games` zeigt je Begegnung `claimed` und `writer_name`.
 4. Ist jede Begegnung bestätigt, kommt der nächste Durchgang: `cai.turnier.05.control` mit
    `operation: next_round`.
-5. Nach dem letzten Durchgang abschließen: `operation: finish`. Das schreibt Platzierung und Preise
-   und braucht eine Bestätigung.
+5. Lies `reveal_run` mit `cai.turnier.03.tournament` und `show`. Übergib den Wert an `finish` und bestätige.
+   Im manuellen Modus deckt `reveal_step` Plätze auf. `reveal` gibt alles frei.
 
 ### Auslosung wählen
 
@@ -229,7 +230,7 @@ ist Dritter. Abgerundet wird auf ganze Euro; `prizes_paid` in der Zusammenfassun
 weiteres Kriterium entscheiden, kommt es in `ranking`, etwa `["wins","points","diff","matches_won"]`.
 
 **Kann man ein Turnier zum Üben zurücksetzen?**
-Ja, `cai.turnier.05.control` mit `operation: reset` löscht Durchgänge und Ergebnisse. Die Teams
+Ja, `cai.turnier.05.control` mit `operation: reset` und aktuellem `reveal_run` löscht Durchgänge und Ergebnisse. Die Teams
 bleiben, das Turnier steht wieder auf „Anmeldung offen“.
 
 ## So geht's in der Web-App
@@ -282,7 +283,7 @@ Web-App-Führung folgt, sobald UI-Spezifikationen mit Code-Ankern vorliegen.
 - `cai.turnier.02.series` — list, show, create, update (lesen, ändern) · Scopes: `event.read`, `event.write`
 - `cai.turnier.03.tournament` — list, show, create, update, delete, anonymize (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.04.entries` — add, update, withdraw, reinstate (ändern, ändern mit Bestätigung) · Scopes: `event.write`
-- `cai.turnier.05.control` — open, draft, start, next_round, finish, cancel, reset (ändern, ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.turnier.05.control` — open, draft, start, next_round, finish, cancel, reset, reveal, reveal_step (ändern, ändern mit Bestätigung) · Scopes: `event.write`
 - `cai.turnier.06.pairings` — set (ändern) · Scopes: `event.write`
 - `cai.turnier.07.games` — list (lesen) · Scopes: `event.read`
 - `cai.turnier.08.result` — set, confirm, table_set, table_confirm, claim, release, table_claim, table_release (ändern) · Scopes: `event.write`

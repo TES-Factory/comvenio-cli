@@ -14,6 +14,8 @@ concrete executions: register participants, run the draw, generate a schedule, r
 view the standings. A match pairs participants — a team, an individual, or a doubles pair — not
 necessarily a fixed Comvenio team.
 
+For Watten, tennis and football, see [hidden results and awards](turnier-ansicht.md). The organiser can release all results at once or reveal places step by step.
+
 ## Requirements and permissions
 
 Sign in with `comvenio login`; which actions your club enables and which scopes they need is shown by
@@ -401,7 +403,7 @@ The web app guide follows as soon as interface specifications with code anchors 
 - `cai.turnier.02.series` — list, show, create, update (read, change) · Scopes: `event.read`, `event.write`
 - `cai.turnier.03.tournament` — list, show, create, update, delete, anonymize (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.04.entries` — add, update, withdraw, reinstate (change, change with confirmation) · Scopes: `event.write`
-- `cai.turnier.05.control` — open, draft, start, next_round, finish, cancel, reset (change, change with confirmation) · Scopes: `event.write`
+- `cai.turnier.05.control` — open, draft, start, next_round, finish, cancel, reset, reveal, reveal_step (change, change with confirmation) · Scopes: `event.write`
 - `cai.turnier.06.pairings` — set (change) · Scopes: `event.write`
 - `cai.turnier.07.games` — list (read) · Scopes: `event.read`
 - `cai.turnier.08.result` — set, confirm, table_set, table_confirm, claim, release, table_claim, table_release (change) · Scopes: `event.write`

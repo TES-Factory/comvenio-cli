@@ -17,7 +17,7 @@ Optionally a table records every game digitally (scoresheet), and the match resu
 
 - Sign in with `comvenio login`. Reading needs `event.read`; creating and running needs `event.write`.
 - A club role that may manage tournaments. Results and scoresheets may also be entered by anyone who
-  may manage tournament results.
+  may manage tournament results. Hidden results restrict this permission to your own games.
 - Players only need their own account: registering (`cai.turnier.11.registration`) and writing at
   their own table (`cai.turnier.12.play`) need no club permission. Depending on `result_entry` the other
   side may confirm too; the leaders decide.
@@ -29,7 +29,8 @@ Optionally a table records every game digitally (scoresheet), and the match resu
 1. Look at the presets: `cai.turnier.01.presets`.
 2. Create the tournament, for example with the preset `preiswatten` (3 rounds, 4 games per match,
    games to 15, tense from 13): `cai.turnier.03.tournament` with `operation: create`.
-   Every tournament comes from a preset (`preset`); `settings` only changes single values.
+   Once enabled, new Watten tournaments default to hidden results and manual release.
+   Choose `results_hidden: false` for open play. See [hidden results and awards](turnier-ansicht.md).
 3. Add all teams at once: `cai.turnier.04.entries` with `operation: add` and a list `entries`.
    Without `start_no` the next free start number is used.
 
@@ -49,7 +50,8 @@ Optionally a table records every game digitally (scoresheet), and the match resu
    table, releases, and takes over with `table_claim` and `takeover: true`. `07.games` shows `claimed` and
    `writer_name` per match.
 4. When every match is confirmed: `cai.turnier.05.control` with `operation: next_round`.
-5. After the last round: `operation: finish` writes placements and prizes; it needs a confirmation.
+5. Read `reveal_run` with `cai.turnier.03.tournament` and `show`. Pass it to `finish` and confirm.
+   In manual mode use `reveal_step` for places and `reveal` for full release.
 
 ### Choose the draw
 
@@ -186,7 +188,7 @@ whole euros; `prizes_paid` in the summary shows the total. Another criterion goe
 example `["wins","points","diff","matches_won"]`.
 
 **Can a practice tournament be reset?**
-Yes, `cai.turnier.05.control` with `operation: reset` removes rounds and results; teams stay.
+Yes, `cai.turnier.05.control` with `operation: reset` and the current `reveal_run` removes rounds and results; teams stay.
 
 ## How it works in the web app
 
@@ -238,7 +240,7 @@ The web app guide follows as soon as interface specifications with code anchors 
 - `cai.turnier.02.series` — list, show, create, update (read, change) · Scopes: `event.read`, `event.write`
 - `cai.turnier.03.tournament` — list, show, create, update, delete, anonymize (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.04.entries` — add, update, withdraw, reinstate (change, change with confirmation) · Scopes: `event.write`
-- `cai.turnier.05.control` — open, draft, start, next_round, finish, cancel, reset (change, change with confirmation) · Scopes: `event.write`
+- `cai.turnier.05.control` — open, draft, start, next_round, finish, cancel, reset, reveal, reveal_step (change, change with confirmation) · Scopes: `event.write`
 - `cai.turnier.06.pairings` — set (change) · Scopes: `event.write`
 - `cai.turnier.07.games` — list (read) · Scopes: `event.read`
 - `cai.turnier.08.result` — set, confirm, table_set, table_confirm, claim, release, table_claim, table_release (change) · Scopes: `event.write`

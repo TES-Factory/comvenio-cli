@@ -25,6 +25,8 @@ ist je Turnier einstellbar, auch mit dem direkten Vergleich weit vorne.
 
 ## Abläufe
 
+Ergebnisse sind zunächst offen. Mit `results_hidden: true` kannst du sie vor dem ersten Start [verdecken und zur Siegerehrung aufdecken](turnier-ansicht.md). Reines K.-o. setzt offene Ergebnisse voraus. Die erste aus Gruppenergebnissen bestimmte K.-o.-Paarung gibt alles frei.
+
 ### Turnier anlegen
 
 1. Vorlagen: `fussball_turnier` (zwei Gruppen, die zwei Besten in den K.-o., Elfmeterschießen),
@@ -51,7 +53,7 @@ ist je Turnier einstellbar, auch mit dem direkten Vergleich weit vorne.
 3. Ergebnisse: Eine Seite meldet (`cai.turnier.12.play`, `match_set`), die andere bestätigt
    (`match_confirm`) oder widerspricht (`match_dispute`). Die Leitung setzt mit
    `cai.turnier.15.matches`, `set`.
-4. Abschließen: `cai.turnier.05.control` mit `finish`; die Plätze stehen in `cai.turnier.09.evaluate`.
+4. Lies `reveal_run` mit `cai.turnier.03.tournament` und `show`. Übergib den Wert an `cai.turnier.05.control` mit `finish`; die Plätze stehen in `cai.turnier.09.evaluate`.
 
 ### Halbzeit melden
 
@@ -149,7 +151,7 @@ Web-App-Führung folgt, sobald UI-Spezifikationen mit Code-Ankern vorliegen.
 - `cai.turnier.02.series` — list, show, create, update (lesen, ändern) · Scopes: `event.read`, `event.write`
 - `cai.turnier.03.tournament` — list, show, create, update, delete, anonymize (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.04.entries` — add, update, withdraw, reinstate (ändern, ändern mit Bestätigung) · Scopes: `event.write`
-- `cai.turnier.05.control` — open, draft, start, next_round, finish, cancel, reset (ändern, ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.turnier.05.control` — open, draft, start, next_round, finish, cancel, reset, reveal, reveal_step (ändern, ändern mit Bestätigung) · Scopes: `event.write`
 - `cai.turnier.06.pairings` — set (ändern) · Scopes: `event.write`
 - `cai.turnier.07.games` — list (lesen) · Scopes: `event.read`
 - `cai.turnier.08.result` — set, confirm, table_set, table_confirm, claim, release, table_claim, table_release (ändern) · Scopes: `event.write`

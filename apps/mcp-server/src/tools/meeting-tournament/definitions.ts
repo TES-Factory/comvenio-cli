@@ -12,7 +12,7 @@ import {
   type K9OperationDefinition,
 } from "./types.ts";
 
-type PermissionProfile = "player" | "meeting_view" | "meeting_manage" | "agenda_add" | "agenda_manage" | "notes_add" | "vote" | "validate" | "tournament_view" | "tournament_manage" | "tournament_participants" | "tournament_results";
+type PermissionProfile = "player" | "meeting_view" | "meeting_manage" | "agenda_add" | "agenda_manage" | "notes_add" | "vote" | "validate" | "tournament_view" | "tournament_schedule" | "tournament_manage" | "tournament_participants" | "tournament_results";
 
 const permissions: Record<PermissionProfile, string[]> = {
   // A player acts with their own account and needs no club permission; the tournament-service
@@ -30,6 +30,7 @@ const permissions: Record<PermissionProfile, string[]> = {
   // can_validate is gone (contract meeting-validate-right v1, section 3): approval roles only.
   validate: ["meeting_manage", "can_manage_protocol", "manage_meetings"],
   tournament_view: ["tournament_view", "view_tournaments", "manage_tournaments"],
+  tournament_schedule: ["tournament_view", "view_tournaments", "manage_tournaments", "manage_tournament_results"],
   tournament_manage: ["tournament_manage", "manage_tournaments"],
   tournament_participants: ["tournament_manage", "manage_tournament_participants", "register_tournament_participant", "manage_tournaments"],
   tournament_results: ["tournament_manage", "manage_tournament_results", "manage_tournaments"],
@@ -81,7 +82,10 @@ const meetingWrite = (name: string, method: ComvenioHttpMethod, path: string, pe
 const decisionChecked = (operation: K9OperationDefinition): K9OperationDefinition => ({
   ...operation, backend_routes: [route("GET", "meeting", "/decisions/{decision_id}/agenda-item", "preflight"), ...operation.backend_routes],
 });
-const tournamentRead = (name: string, path: string) => op({ name, domain: "tournament", method: "GET", path, permission: "tournament_view" });
+const withPresets = (operation: K9OperationDefinition): K9OperationDefinition => ({
+  ...operation, backend_routes: [route("GET", "tournament", "/v2/presets", "preflight"), ...operation.backend_routes],
+});
+const tournamentRead = (name: string, path: string, permission: PermissionProfile = "tournament_view") => op({ name, domain: "tournament", method: "GET", path, permission });
 const playerRead = (name: string, path: string) => op({ name, domain: "tournament", method: "GET", path, permission: "player" });
 const playerWrite = (name: string, method: ComvenioHttpMethod, path: string, critical = false) => op({ name, domain: "tournament", method, path, permission: "player", ...(critical ? { risk: "critical_write" as const } : {}) });
 const tournamentWrite = (name: string, method: ComvenioHttpMethod, path: string, permission: PermissionProfile = "tournament_manage", critical = false) => op({ name, domain: "tournament", method, path, permission, ...(critical ? { risk: "critical_write" as const } : {}) });
@@ -201,7 +205,7 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
   ]),
   "cai.turnier.03.tournament": action("cai.turnier.03.tournament", "tournament", "turnier tournament list|show|create|update|delete|anonymize", [
     tournamentRead("list", "/v2/tournaments?club_id={club_id}"), tournamentRead("show", "/v2/tournaments/{tournament_id}"),
-    tournamentWrite("create", "POST", "/v2/tournaments"), tournamentWrite("update", "PATCH", "/v2/tournaments/{tournament_id}"),
+    withPresets(tournamentWrite("create", "POST", "/v2/tournaments")), withPresets(tournamentWrite("update", "PATCH", "/v2/tournaments/{tournament_id}")),
     tournamentWrite("delete", "DELETE", "/v2/tournaments/{tournament_id}", "tournament_manage", true),
     // Irreversible (turnier-ansicht v1, 7.3): names and person links of a finished tournament removed.
     tournamentWrite("anonymize", "POST", "/v2/tournaments/{tournament_id}/anonymize", "tournament_manage", true),
@@ -212,15 +216,17 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
     tournamentWrite("withdraw", "PATCH", "/v2/tournaments/{tournament_id}/entries/{entry_id}", "tournament_participants", true),
     tournamentWrite("reinstate", "PATCH", "/v2/tournaments/{tournament_id}/entries/{entry_id}", "tournament_participants"),
   ]),
-  "cai.turnier.05.control": action("cai.turnier.05.control", "tournament", "turnier control open|draft|start|next_round|finish|cancel|reset", [
+  "cai.turnier.05.control": action("cai.turnier.05.control", "tournament", "turnier control open|draft|start|next_round|finish|cancel|reset|reveal|reveal_step", [
     tournamentWrite("open", "POST", "/v2/tournaments/{tournament_id}/open"), tournamentWrite("draft", "POST", "/v2/tournaments/{tournament_id}/draft"),
     tournamentWrite("start", "POST", "/v2/tournaments/{tournament_id}/start"), tournamentWrite("next_round", "POST", "/v2/tournaments/{tournament_id}/next-round"),
     tournamentWrite("finish", "POST", "/v2/tournaments/{tournament_id}/finish", "tournament_manage", true),
     tournamentWrite("cancel", "POST", "/v2/tournaments/{tournament_id}/cancel", "tournament_manage", true),
     tournamentWrite("reset", "POST", "/v2/tournaments/{tournament_id}/reset", "tournament_manage", true),
+    op({ name: "reveal", domain: "tournament", method: "POST", path: "/v2/tournaments/{tournament_id}/reveal", permission: "tournament_manage", risk: "critical_write", effect: "comvenio_public" }),
+    op({ name: "reveal_step", domain: "tournament", method: "POST", path: "/v2/tournaments/{tournament_id}/reveal/step", permission: "tournament_manage", risk: "critical_write", effect: "comvenio_public" }),
   ]),
   "cai.turnier.06.pairings": action("cai.turnier.06.pairings", "tournament", "turnier pairings", [tournamentWrite("set", "POST", "/v2/tournaments/{tournament_id}/rounds/{round}/pairings")]),
-  "cai.turnier.07.games": action("cai.turnier.07.games", "tournament", "turnier games", [tournamentRead("list", "/v2/tournaments/{tournament_id}/games")]),
+  "cai.turnier.07.games": action("cai.turnier.07.games", "tournament", "turnier games", [tournamentRead("list", "/v2/tournaments/{tournament_id}/games", "tournament_schedule")]),
   "cai.turnier.08.result": action("cai.turnier.08.result", "tournament", "turnier result set|confirm|table_set|table_confirm|claim|release|table_claim|table_release", [
     tournamentWrite("set", "PUT", "/v2/games/{game_id}/result", "tournament_results"), tournamentWrite("confirm", "POST", "/v2/games/{game_id}/confirm", "tournament_results"),
     tournamentWrite("table_set", "PUT", "/v2/tournaments/{tournament_id}/tables/{table_no}/result", "tournament_results"),
@@ -287,7 +293,7 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
   ]),
   // Tennis matches for the management: results, confirming, court and time; the group tables.
   "cai.turnier.15.matches": action("cai.turnier.15.matches", "tournament", "turnier matches list|groups|set|confirm|patch|live", [
-    tournamentRead("list", "/v2/tournaments/{tournament_id}/matches"),
+    tournamentRead("list", "/v2/tournaments/{tournament_id}/matches", "tournament_schedule"),
     tournamentRead("groups", "/v2/tournaments/{tournament_id}/groups"),
     tournamentWrite("set", "PUT", "/v2/matches/{match_id}/result", "tournament_results"),
     tournamentWrite("confirm", "POST", "/v2/matches/{match_id}/confirm", "tournament_results"),

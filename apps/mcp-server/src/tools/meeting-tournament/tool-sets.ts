@@ -1,5 +1,5 @@
 import { ToolVisibilityPolicy, type CapabilitySnapshot, type ProviderToolUpdateMode } from "@comvenio/auth";
-import { createConnectorError, isConnectorError, normalizeRequestContext, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
+import { createConnectorError, visibilityField, isConnectorError, normalizeRequestContext, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
 import { z } from "zod";
 
 import { K9_ACTION_DEFINITIONS, validateK9Definitions } from "./definitions.ts";
@@ -136,6 +136,14 @@ export abstract class K9ToolSet {
     try {
       input = K9_ACTION_SCHEMAS[definition.action_id].input.parse(requestInput.input);
     } catch (error) {
+      if (error instanceof z.ZodError && ["cai.turnier.03.tournament", "cai.turnier.05.control"].includes(definition.action_id)) {
+        const first = error.issues[0];
+        const field = visibilityField.safeParse(first?.code === "unrecognized_keys" ? first.keys[0] : first?.path.at(-1));
+        if (field.success) throw createConnectorError({
+          code: "VALIDATION_FAILED", request_id: context.request_id, retryable: false, detail: "tournament_invalid",
+          message: "Die Angabe für die Ergebnisfreigabe ist ungültig.", visibility_refusal: { detail: "tournament_invalid", t2_reason: field.data },
+        });
+      }
       if (error instanceof z.ZodError) throw connectorError(context, "VALIDATION_FAILED", `Die Tool-Eingabe entspricht nicht dem freigegebenen Meeting-/Turnier-Schema.${turnierIssue(definition.action_id, error)}`);
       throw error;
     }
