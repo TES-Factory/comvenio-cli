@@ -1,6 +1,8 @@
 import type { ComvenioApiClient, ComvenioHttpMethod } from "@comvenio/comvenio-client";
 import { createConnectorError, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
 
+import { fieldNotSavedError } from "../../field-not-saved.ts";
+import { ceremonyControl, ceremonyResult, ceremonyRoutes, validPublicStage } from "./ceremony.ts";
 import {
   minimizeMeetingParticipants,
   minimizeTournamentParticipant,
@@ -55,7 +57,19 @@ interface SimpleOptions {
 
 function simple(actionId: K9ActionId, operation: string, service: K9Domain, method: ComvenioHttpMethod, path: (input: JsonObject) => string, options: SimpleOptions = {}): void {
   add(actionId, operation, async (input, context, client) => {
-    const value = await client.request<JsonValue>({ method, service, path: path(input), context, ...(options.query ? { query: options.query(input) } : {}), ...(options.body ? { body: options.body(input) } : {}) });
+    const params = options.query?.(input);
+    const view = turnierView(actionId, operation);
+    const value = await client.request<JsonValue>({
+      method, service, path: path(input), context,
+      ...(view || params ? { query: { ...params, ...(view ? { view } : {}) } } : {}),
+      ...(options.body ? { body: options.body(input) } : {}),
+    });
+    if (actionId === "cai.turnier.16.view") {
+      const result = record(redactMeetingTournamentValue(value));
+      if (operation !== "tournament") return without(result, ["ceremony", "ceremony_mode"]);
+      if (result.ceremony && !validPublicStage(result)) return without(result, ["ceremony"]);
+      return result;
+    }
     if (options.deleted_id) return { deleted: true, id: string(input, options.deleted_id) };
     return options.response ? options.response(value, input, context) : redactMeetingTournamentValue(value);
   });
@@ -285,8 +299,16 @@ add(tournament(32, "deadline"), "set_policy", async (input, context, client) => 
   return redactMeetingTournamentValue(await client.request({ method: "PATCH", service: "tournament", path: `/tournaments/${string(input, "tournament_id")}`, context, body: { rules_config: rules } }));
 });
 
-// Turnier-Kern v2 (/v2). Every call carries club_id as query: the v2 routes refuse an
-// object of another club with 404 (tenant check beside the role check of the service).
+// The choice of view belongs to the operation, never to user-provided fields.
+export function turnierView(actionId: K9ActionId, operation: string) {
+  if (!actionId.startsWith("cai.turnier.") || actionId === "cai.turnier.16.view") return;
+  if (actionId === "cai.turnier.12.play") return "player";
+  if (actionId === "cai.turnier.11.registration") {
+    if (operation === "status") return;
+    if (["register", "mine", "invite", "accept", "withdraw", "hide_name"].includes(operation)) return "player";
+  }
+  return "management";
+}
 const turnier = (number: number, suffix: string) => `cai.turnier.${String(number).padStart(2, "0")}.${suffix}` as K9ActionId;
 const clubQuery = (i: JsonObject) => ({ club_id: string(i, "club_id") });
 const v2 = (prefix: string, field: string, suffix = "") => by(`/v2${prefix}`, field, suffix);
@@ -300,10 +322,42 @@ simple(turnier(2, "series"), "update", "tournament", "PATCH", v2("/series/", "se
 });
 simple(turnier(3, "tournament"), "list", "tournament", "GET", fixed("/v2/tournaments"), { query: (i) => query(i, ["club_id", "status", "series_id"]) });
 simple(turnier(3, "tournament"), "show", "tournament", "GET", v2("/tournaments/", "tournament_id"), { query: clubQuery });
-simple(turnier(3, "tournament"), "create", "tournament", "POST", fixed("/v2/tournaments"), {
-  body: pick(["club_id", "title", "preset", "sport", "format", "settings", "frame_settings", "series_id", "starts_at", "venue", "notes", "is_public"]),
+simple(turnier(3, "tournament"), "ceremony_control", "tournament", "GET", v2("/tournaments/", "tournament_id", "/ceremony/control"), {
+  query: clubQuery, response: value => {
+    const control = ceremonyControl.parse(value);
+    return control.viewer_permissions?.can_control_ceremony ? control : { viewer_permissions: { can_control_ceremony: false } };
+  },
 });
-simple(turnier(3, "tournament"), "update", "tournament", "PATCH", v2("/tournaments/", "tournament_id"), { query: clubQuery, body: nested("changes") });
+const createEdition = pick(["club_id", "title", "preset", "copy_from", "request_key", "sport", "format", "settings",
+  "frame_settings", "series_id", "starts_at", "venue", "notes", "is_public", "auto_assign_places", "match_duration_minutes",
+  "break_minutes", "public_table_stats", "public_day_plan", "names_retention", "results_hidden", "reveal_mode"]);
+for (const operation of ["create", "update"] as const) {
+  add(turnier(3, "tournament"), operation, async (input, context, client) => {
+    const creating = operation === "create";
+    const body = creating ? createEdition(input) : object(input, "changes");
+    const options = ["results_hidden", "reveal_mode"].filter(field => body[field] !== undefined);
+    const query = { ...clubQuery(input), view: "management" };
+    if (creating || options.length) {
+      const catalog = await client.request<{ capabilities?: { results_visibility?: { supported?: boolean; enabled?: boolean } } }>({
+        method: "GET", service: "tournament", path: "/v2/presets", query, context,
+      });
+      const signal = catalog.capabilities?.results_visibility;
+      // After deactivation only the service can distinguish an identical replay from a new keyed request.
+      const keyedReplay = creating && body.request_key !== undefined && signal?.enabled === false;
+      if (options.length && (signal?.supported !== true || (signal.enabled !== true && !keyedReplay))) {
+        throw createConnectorError({ code: "CONFLICT", detail: "results_visibility_disabled", visibility_refusal: { detail: "results_visibility_disabled" }, retryable: false,
+          request_id: context.request_id, message: "Die Auswahl für verdeckte Ergebnisse ist noch nicht verfügbar." });
+      }
+    }
+    const answer = await client.request<JsonObject>({
+      method: creating ? "POST" : "PATCH", service: "tournament", query, body, context,
+      path: creating ? "/v2/tournaments" : v2("/tournaments/", "tournament_id")(input),
+    });
+    const missing = options.filter(field => answer[field] !== body[field]);
+    if (missing.length) throw fieldNotSavedError(context, missing);
+    return redactMeetingTournamentValue(answer);
+  });
+}
 simple(turnier(3, "tournament"), "delete", "tournament", "DELETE", v2("/tournaments/", "tournament_id"), { query: clubQuery });
 simple(turnier(3, "tournament"), "anonymize", "tournament", "POST", v2("/tournaments/", "tournament_id", "/anonymize"), { query: clubQuery, body: pick(["confirm_title"]) });
 simple(turnier(4, "entries"), "add", "tournament", "POST", v2("/tournaments/", "tournament_id", "/entries"), { query: clubQuery, body: pick(["entries", "informed"]) });
@@ -312,7 +366,14 @@ simple(turnier(4, "entries"), "update", "tournament", "PATCH", entryPath, { quer
 simple(turnier(4, "entries"), "withdraw", "tournament", "PATCH", entryPath, { query: clubQuery, body: () => ({ status: "withdrawn" }) });
 simple(turnier(4, "entries"), "reinstate", "tournament", "PATCH", entryPath, { query: clubQuery, body: () => ({ status: "confirmed" }) });
 for (const [operation, segment] of [["open", "open"], ["draft", "draft"], ["start", "start"], ["next_round", "next-round"], ["finish", "finish"], ["cancel", "cancel"], ["reset", "reset"]] as const) {
-  simple(turnier(5, "control"), operation, "tournament", "POST", v2("/tournaments/", "tournament_id", `/${segment}`), { query: clubQuery, body: pick(["seed", "early"]) });
+  simple(turnier(5, "control"), operation, "tournament", "POST", v2("/tournaments/", "tournament_id", `/${segment}`), { query: clubQuery, body: pick(["seed", "early", "reveal_run"]) });
+}
+for (const [operation, segment] of Object.entries(ceremonyRoutes)) {
+  simple(turnier(5, "control"), operation, "tournament", "POST", v2("/tournaments/", "tournament_id", `/${segment}`), {
+    query: clubQuery,
+    body: pick(["run_id", "expected_version", "request_id", "direction", "reveal_run", "step"]),
+    response: (value, input) => input.run_id ? ceremonyResult.parse(value) : redactMeetingTournamentValue(value),
+  });
 }
 simple(turnier(6, "pairings"), "set", "tournament", "POST", (i) => `/v2/tournaments/${encodeURIComponent(string(i, "tournament_id"))}/rounds/${Number(i.round)}/pairings`, {
   query: clubQuery, body: pick(["pairings"]),
@@ -405,6 +466,14 @@ simple(t14, "byes_set", "tournament", "PUT", v2("/tournaments/", "tournament_id"
 simple(t14, "groups_set", "tournament", "PUT", v2("/tournaments/", "tournament_id", "/groups"), { query: clubQuery, body: pick(["competition_id", "groups"]) });
 simple(t14, "bracket", "tournament", "GET", v2("/tournaments/", "tournament_id", "/bracket"), { query: (i) => query(i, ["club_id", "competition_id", "bracket"]) });
 const t15 = turnier(15, "matches");
+add(t15, "live", async (input, context, client) => {
+  const reset = input.confirm === true;
+  const body = pick(reset ? ["run", "version", "confirm"] : ["run", "version", "sets", "regular", "period", "minute", "extra_time", "penalties"])(input);
+  return redactMeetingTournamentValue(await client.request<JsonValue>({
+    method: reset ? "DELETE" : "PUT", service: "tournament", path: v2("/matches/", "match_id", "/live")(input),
+    context, query: { ...clubQuery(input), view: "management" }, body,
+  }));
+});
 simple(t15, "list", "tournament", "GET", v2("/tournaments/", "tournament_id", "/matches"), { query: (i) => query(i, ["club_id", "competition_id", "bracket", "phase", "group", "round"]) });
 simple(t15, "groups", "tournament", "GET", v2("/tournaments/", "tournament_id", "/groups"), { query: compQuery });
 simple(t15, "set", "tournament", "PUT", v2("/matches/", "match_id", "/result"), { query: clubQuery, body: pick(["type", "winner", "sets", "retired_at", "goals", "extra_time", "penalties", "confirm"]) });

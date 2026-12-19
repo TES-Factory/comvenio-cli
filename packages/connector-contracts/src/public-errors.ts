@@ -81,6 +81,86 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
   place?: "message" | "cause" | "cause_append" | "replace";
   fallback?: { de: string; en: string };
 }>> = Object.freeze({
+  results_visibility_disabled: {
+    code: "CONFLICT", place: "replace",
+    de: "Neue Einstellungen für verdeckte Ergebnisse sind derzeit gesperrt. Prüfe die Verfügbarkeit vor dem Anlegen.",
+    en: "New hidden result settings are currently disabled. Check availability before creating a tournament.",
+  },
+  results_visibility_locked: {
+    code: "CONFLICT", place: "replace",
+    de: "Ab dem ersten Start ist die Einstellung fest. Während der Siegerehrung ist auch das Zurücksetzen gesperrt.",
+    en: "The setting is locked after the first start. Reset is also locked during the awards ceremony.",
+  },
+  results_hidden_knockout: {
+    code: "VALIDATION_FAILED", place: "replace",
+    de: "Ein Wettbewerb mit reinem K.-o. braucht offene Ergebnisse. Prüfe auch die Nebenwettbewerbe.",
+    en: "A straight knockout requires open results. Check the side competitions too.",
+  },
+  ceremony_disabled: {
+    code: "CONFLICT", place: "replace",
+    de: "Die Bildsteuerung ist derzeit gesperrt. Prüfe Verfügbarkeit und Betriebsart erneut.",
+    en: "Picture controls are currently disabled. Check availability and mode again.",
+  },
+  ceremony_request_conflict: {
+    code: "CONFLICT", place: "replace",
+    de: "Die Auftragskennung gehört zu einer anderen Eingabe. Lies den Stand neu und verwende für eine neue Absicht eine neue Kennung.",
+    en: "The request ID belongs to another command. Reload the state and use a new ID for a new intent.",
+  },
+  ceremony_version_conflict: {
+    code: "CONFLICT", place: "replace",
+    de: "Die Bildversion stimmt nicht mehr. Lies den Stand neu und bestätige die gewünschte Wirkung erneut.",
+    en: "The display version has changed. Reload the state and confirm the intended effect again.",
+  },
+  ceremony_input_too_fast: {
+    code: "CONFLICT", place: "replace",
+    de: "Zwei Eingaben lagen weniger als 400 Millisekunden auseinander. Lies den Stand neu und entscheide erneut.",
+    en: "Two commands were less than 400 milliseconds apart. Reload the state and decide again.",
+  },
+  ceremony_not_allowed: {
+    code: "CONFLICT", place: "replace",
+    de: "Das gewünschte Bild ist derzeit nicht erreichbar. Prüfe Abschluss, Endplätze und aktuelles Bild.",
+    en: "The requested picture is unavailable. Check completion, final places and the current picture.",
+  },
+  ceremony_version_required: {
+    code: "CONFLICT", place: "replace",
+    de: "Ein numerisches Rangziel reicht nicht mehr aus. Lies die Bildversion neu und bestätige den nächsten Bildwechsel.",
+    en: "A numeric rank target is no longer sufficient. Read the display version and confirm the next picture change.",
+  },
+  reveal_run_changed: {
+    code: "CONFLICT", place: "replace",
+    de: "Das Turnier wurde zurückgesetzt. Lade die aktuelle Durchführung und entscheide erneut.",
+    en: "The tournament was reset. Reload the current run and decide again.",
+  },
+  reveal_not_allowed: {
+    code: "CONFLICT", place: "replace",
+    de: "Diese Freigabe ist jetzt nicht möglich. Einzelne Plätze kannst du nach dem Abschluss im manuellen Modus aufdecken.",
+    en: "This release is unavailable now. Individual places can be revealed after finishing in manual mode.",
+  },
+  reveal_step_conflict: {
+    code: "CONFLICT", place: "replace",
+    de: "Du kannst nur die nächste Rangstufe aufdecken. Lade den Stand neu und prüfe den nächsten Schritt.",
+    en: "Only the next place can be revealed. Reload the ceremony and check the next step.",
+  },
+  engagement_off: {
+    code: "CONFLICT", place: "replace",
+    de: "Tipps, Reaktionen und Jubel sind für dieses Turnier derzeit ausgeschaltet.",
+    en: "Predictions, reactions and cheers are currently disabled for this tournament.",
+  },
+  request_key_reused: {
+    code: "CONFLICT", place: "replace",
+    de: "Dieser Schlüssel gehört zu einem anderen Auftrag. Prüfe zuerst, ob das Turnier bereits angelegt wurde.",
+    en: "This key belongs to a different request. Check whether the tournament already exists.",
+  },
+  live_version_conflict: {
+    code: "CONFLICT", place: "replace",
+    de: "Der Live-Stand hat sich geändert. Vergleiche deinen Entwurf mit dem aktuellen Lauf und der Version, bevor du erneut speicherst.",
+    en: "The live score has changed. Compare your draft with the current run and version before saving again.",
+  },
+  goals_in_half_time: {
+    code: "VALIDATION_FAILED", place: "replace",
+    de: "In der Pause lassen sich Tore nicht ändern. Speichere das Tor in der passenden Halbzeit und wechsle dann in die Pause.",
+    en: "Goals cannot be changed at half-time. Save the goal in the correct half, then switch to half-time.",
+  },
   // The write coordinator could not keep the result of a write that ran (review 1edc32a6,
   // finding 2): the reservation of the key stays until it expires, 24 hours after it was taken.
   // cai.event.26 clone_next creates the next edition of a yearly series; an event without one

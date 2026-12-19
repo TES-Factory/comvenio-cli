@@ -1017,7 +1017,15 @@ function confirmationPreview(
   }
   const preview = resultRecord.preview;
   const parsed = domainConfirmationPreviewSchema.safeParse(preview);
-  return parsed.success ? parsed.data : null;
+  if (!parsed.success) return null;
+  // The ceremony preview contains a fixed sentence with the requested step, never a tournament title.
+  if (result.action_id === "cai.turnier.05.control" && ["finish", "reveal", "reveal_step", "ceremony_start", "ceremony_display", "ceremony_show_all"].includes(String(result.operation))) {
+    if (typeof parsed.data.summary !== "string" || !parsed.data.summary.trim() || parsed.data.summary.length > 1_000) {
+      throw new Error("Die Wirkungsvorschau fehlt.");
+    }
+    return { ...parsed.data, safe_summary: parsed.data.summary };
+  }
+  return parsed.data;
 }
 
 export function impactFor(
@@ -1039,7 +1047,7 @@ export function impactFor(
   const action = `${verbs.join(" ")} ${operation.operation}`.toLowerCase();
   const kind = /(?:delete|remove|reject|cancel)/u.test(action)
     ? "deletes"
-    : /(?:publish|public)/u.test(action)
+    : /(?:publish|public|\breveal(?:_step)?$)/u.test(action)
       ? "publishes"
       : /import/u.test(action)
         ? "imports"

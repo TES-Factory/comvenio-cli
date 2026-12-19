@@ -1391,7 +1391,10 @@
           "namen",
           "datenschutz",
           "anonymisieren",
-          "video"
+          "video",
+          "verdeckte Ergebnisse",
+          "Siegerehrung",
+          "Aufdecken"
         ],
         "en": [
           "tournament",
@@ -1405,7 +1408,9 @@
           "names",
           "privacy",
           "anonymise",
-          "video"
+          "video",
+          "hidden results",
+          "awards"
         ]
       },
       "domaenen": [

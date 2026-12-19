@@ -4,6 +4,8 @@ import {
   isConnectorError,
   publicErrorCode,
   publicFieldNames,
+  publicLiveRefusal,
+  publicVisibilityRefusal,
   publicReasonSentence,
   renderPublicError,
   type RequestContext,
@@ -675,6 +677,7 @@ const V2_INTEGER_FIELDS: ReadonlySet<string> = new Set([
 const V2_WORDS: Readonly<Record<string, ReadonlySet<string>>> = {
   t2_status: new Set(["draft", "open", "running", "finished", "cancelled"]),
   t2_reason: new Set([
+    "auto_assign_places", "match_duration_minutes", "break_minutes", "public_table_stats", "public_day_plan",
     "shape", "wins_sum", "points_range", "side", "kind", "game_min_2", "penalty_range", "correction_range",
     "entry_twice", "entries_mismatch", "bye_count", "name_missing", "start_no_unknown",
     "display_name", "team_name", "as", "settings", "solo_unknown", "rule", "value_before", "points",
@@ -825,6 +828,12 @@ const V2_SENTENCES: Readonly<Record<string, (x: V2Extras) => string | null>> = {
     version: "Die aktuelle Fassung (version) der Serie fehlt; sie steht in cai.turnier.02.series (show).",
   } as Record<string, string>)[x.t2_reason ?? ""] ?? "Die Einstellungen der Serie sind ungültig.",
   tournament_invalid: (x) => ({
+    auto_assign_places: "Die automatische Platzvergabe lässt sich bei Tennis und Fußball ein- oder ausschalten.",
+    match_duration_minutes: "Die Spieldauer beträgt 1 bis 480 ganze Minuten oder bleibt offen.",
+    break_minutes: "Die Wechselpause beträgt 0 bis 180 ganze Minuten.",
+    public_table_stats: "Öffentliche Tabellenzahlen lassen sich bei Tennis und Fußball ein- oder ausschalten.",
+    public_day_plan: "Der öffentliche Tagesplan lässt sich bei Tennis und Fußball ein- oder ausschalten.",
+    names_retention: "Die Namensfrist beträgt 0 bis 20 Jahre oder bleibt unbefristet.",
     visibility: "Sichtbarkeit (visibility): admins, members oder public.",
     public_names: "Namen (public_names): start_no oder names.",
     slug: "Kurzname (slug): 3 bis 40 Zeichen aus a–z, 0–9 und Bindestrich, nicht am Rand; admin, api, neu, new, t, id und public sind gesperrt.",
@@ -1430,6 +1439,10 @@ export function publicToolError(
   // event-copy v1 § 5.2: a copy refusal of the connector names its keys and the festival root.
   const copy = copyRefusalExtras(error);
   const code = copy?.public_code ?? (connectorError ? publicErrorCode({ ...connectorError, effect }) : "UNKNOWN_ERROR");
+  const visibility = actionId?.startsWith("cai.turnier.") && connectorError?.visibility_refusal
+    ? publicVisibilityRefusal(code, connectorError.visibility_refusal) : undefined;
+  const live = actionId === "cai.turnier.15.matches" && connectorError?.live_refusal
+    ? publicLiveRefusal(code, connectorError.live_refusal) : undefined;
   // The reason as the reviewed code: a finance-service conflict arrives as "<code>: <text>",
   // and its fixed sentence belongs to the code (Gegenlesen 98d46ef7, 1).
   const statedReason = connectorError?.detail === undefined
@@ -1461,7 +1474,7 @@ export function publicToolError(
     // adds "Es wurde nichts geschrieben." to the message, so the text, the CLI's terminal text
     // and its --json say it too (steuerprofil v1 § 7, review 1edc32a6, finding 3).
     // A reviewed list form (positions, meals) takes the sentence of its code.
-    reason: festivalListCode(reviewedReason) ?? reviewedReason,
+    reason: live?.detail === "live_invalid" ? live.t2_reason_detail ?? live.detail : live?.detail ?? visibility?.detail ?? festivalListCode(reviewedReason) ?? reviewedReason,
     // The real waiting time of a RATE_LIMITED answer (test festival 2026-12-10).
     retry_after_seconds: retryAfter,
     ...(copy ? { keys: copy.keys, event_id: copy.event_id } : {}),
@@ -1528,6 +1541,8 @@ export function publicToolError(
       ...(connectorError?.required_scope ? { required_scope: connectorError.required_scope } : {}),
       ...publicFields,
       ...(detail ?? reasonDetail ? { detail: detail ?? reasonDetail } : {}),
+      ...live,
+      ...visibility,
       ...(retryAfter !== null ? { retry_after_seconds: retryAfter } : {}),
       ...(copy && copy.keys.length > 0 ? { keys: [...copy.keys] } : {}),
       ...(copy?.event_id ? { event_id: copy.event_id } : {}),

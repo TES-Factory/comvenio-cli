@@ -2,7 +2,7 @@
 id: turnier-ansicht
 kategorie: thema
 domaenen: [tournament]
-stichwoerter: [tournament, view, public, visibility, short address, ticker, history, series, names, privacy, anonymise, video]
+stichwoerter: [tournament, view, public, visibility, short address, ticker, history, series, names, privacy, anonymise, video, hidden results, awards]
 ---
 
 # Tournament view (visibility, names, short address, ticker)
@@ -43,6 +43,107 @@ switched on. Every person can object to their name at any time, also for the pas
 4. Video: `changes.video` with `provider` (`youtube` or `vimeo`) and the id of the video. The page
    loads it only after a click.
 
+### Hide results and reveal places
+
+The organiser chooses one setting for the entire edition, including side competitions.
+Check `cai.turnier.01.presets` for `supported` and `enabled` under `capabilities.results_visibility`.
+When both are `true`, new Watten tournaments default to hidden results. Tennis and football
+default to open results. Copies made with `copy_from` follow the same defaults. Existing
+tournaments without these fields stay open. Reuse a `request_key` only for an identical request.
+
+In `cai.turnier.03.tournament`, supply `results_hidden` and `reveal_mode` alongside `preset`
+when creating an edition or inside `changes` when preparing it. Before the first start,
+choose `true` to hide results or `false` to show them. Updates preserve omitted fields.
+In the default `manual` mode, finishing keeps hidden results private. With `on_finish`, a
+successful finish releases them. Cancellation never releases results.
+
+```bash
+comvenio action call cai.turnier.03.tournament --input '{"operation":"create","title":"Watten Cup","preset":"preiswatten","results_hidden":true,"reveal_mode":"manual"}' --json
+comvenio action call cai.turnier.03.tournament --input '{"operation":"update","tournament_id":"<tournament>","changes":{"reveal_mode":"on_finish"}}' --json
+```
+
+**Knockout** competitions without a group stage require open results. In groups followed
+by a knockout, the first result-dependent pairing releases the entire edition. This can
+happen as soon as the last group match is confirmed.
+
+### Awards ceremony step by step
+
+1. Read `cai.turnier.03.tournament` with `show`. Use `reveal_run` for `finish` and `reset`.
+   Once finished, tournaments with final places start on the waiting picture, even with open results.
+   Organisers see the full sequence under `ceremony.ceremony_steps`. Use `ceremony_control`
+   for the compact status. Without control rights it only returns `can_control_ceremony: false`.
+2. Check `capabilities.ceremony` in `cai.turnier.01.presets` and `ceremony_mode` in
+   `cai.turnier.16.view` with `tournament`. Pictures require both `supported` and `enabled`
+   and mode `active`. The public sequence ends at the current picture.
+3. For each `cai.turnier.05.control` command, copy `ceremony.run_id` and the displayed
+   `display_version` as `expected_version`. Choose a fresh UUID for `request_id`. The versions
+   below are examples. Review the effect, confirm with `comvenio action confirm` using the
+   supplied values and reload the tournament before deciding again.
+
+```bash
+comvenio action call cai.turnier.03.tournament --input '{"operation":"show","tournament_id":"<ID>"}' --json
+comvenio action call cai.turnier.03.tournament --input '{"operation":"ceremony_control","tournament_id":"<ID>"}' --json
+comvenio action call cai.turnier.16.view --input '{"operation":"tournament","tournament_id":"<ID>"}' --json
+comvenio action call cai.turnier.05.control --input '{"operation":"ceremony_start","tournament_id":"<ID>","run_id":"<run>","expected_version":1,"request_id":"<UUID>"}' --json
+comvenio action call cai.turnier.05.control --input '{"operation":"ceremony_display","direction":"next","tournament_id":"<ID>","run_id":"<run>","expected_version":2,"request_id":"<UUID>"}' --json
+```
+
+| Operation | Effect |
+|---|---|
+| `ceremony_start` | From picture 0 show all places below the top three together. Even an empty list locks reset for hidden results. |
+| `ceremony_display` | Use `next` for the question marks and then each occupied podium rank. Ties appear together. Use `previous` to go back one picture. Published places stay visible. |
+| `reveal_step` | With `direction: "next"`, start at picture 0 or advance one picture. |
+| `ceremony_show_all` | Jump to the final picture and permanently reveal all places. Hidden scores stay hidden. |
+| `reveal` | Permanently release all results without changing the picture, even during play or without final places. This also unlocks reset after a partial release. |
+
+With open results, picture commands only affect the display. During `paused`, only versioned full release
+is available if supported. Only in `legacy` use `reveal_run` with `reveal` or with `reveal_step` and the
+next numeric `step`. Never mix forms. If a reply is lost, read first and repeat only the identical order.
+`changed: false` means no change. After a conflict reload and confirm a new decision.
+A reset changes the run. A finished edition counts towards the series once results are open.
+
+**What you can see** depends on the state and your role.
+
+- During `hidden` and `partial`, `cai.turnier.12.play` always shows the personal view, even
+  for organisers. Your games include both scores. `my_points` gives points from played
+  games per entry and competition, excluding byes and breaks. Zero points appear as `0`,
+  no points scoring as `null`. Results permission alone gives no access to other games.
+- `cai.turnier.16.view` with `tournament` lists all places revealed so far in `revealed_places`
+  from `revealed_from_rank` during `partial`. Standings stay empty. The ticker, predictions,
+  reactions and cheers pause. The display leaves missing values blank.
+- Once `open`, the usual name, table and schedule settings apply. Read the ticker again from 0.
+
+### Tennis and football on tournament day
+
+Organisers read the edition settings with `cai.turnier.03.tournament` and `show` (scope
+`event.read`). Supply these fields alongside `preset` on `create` or inside `changes` on
+`update` (scope `event.write`). Omitted fields keep their values on update.
+
+> Even without names, a start number, place and time may identify someone, especially in small youth groups. Choose separately which statistics and match times with locations to show and how long names stay visible.
+
+- `public_table_stats` displays table statistics and `public_day_plan` displays places and times.
+  Both default to `true` for new tournaments. Ranks and match stages remain visible when switched off.
+- Set `names_retention` independently for the top three (`winners`) and everyone else (`others`).
+  Each takes 0 to 20 years after completion or `null` for unlimited retention.
+  `"names_retention":null` removes the edition override. Names stay hidden for youth and unknown age classes.
+- New tournaments enable `auto_assign_places`. Switching it off keeps existing assignments.
+  Set `match_duration_minutes` to 1–480 minutes or `null` for unknown duration and `break_minutes`
+  to 0–180 minutes between matches. These three settings can change until completion or cancellation.
+
+Read `cai.turnier.15.matches` with `list` and `tournament_id` (scope `event.read`).
+`queue_pos` starts at 1 per court or pitch. `planned_at` and `expected_at` give the scheduled and
+estimated start. A `delay_minutes` of 0 means less than one minute late, `null` means unknown.
+Use `patch` with `match_id` and supply `place_id` or a fixed `starts_at` in `changes`.
+Set `"starts_at":null` to remove that override.
+
+Read again after reconnecting. Use `run` and `version` from `live`. Only when `live: null`
+comes with `live_run` can you use that run and version 0. Without a reliable pair, stay in
+read mode. `result_version` belongs to the result. Organisers need `event.write` for `live` and `patch`.
+
+To reset, send only `operation: live`, `match_id`, `run`, `version` and `confirm: true`,
+then confirm the preview with `comvenio action confirm`. The new run starts at version 0.
+On `live_version_conflict`, compare your draft with `current` before deciding what to save.
+
 ### Objection and anonymising
 
 - Own objection: `cai.turnier.11.registration`, `operation: hide_name`, `hide: true`. It applies to
@@ -57,6 +158,12 @@ switched on. Every person can object to their name at any time, also for the pas
 
 `cai.turnier.16.view` with `tournament`, `ticker` (`after`, `limit`), `series` or `resolve`
 (`slug`, optional `edition`).
+
+With results open in tennis and football, `tournament` shows each competition under `core.competitions`.
+Read `matches` by `ref` with the match `stage`, group tables in `groups[].table`, `standings`
+and the full `podium`. `rank` and `rank_to` describe ties, `reached` shows the stage reached
+and `prev_rank` the comparable previous rank. `ranking` lists the criteria in order.
+`points: null` means no points ranking. Use only the returned fields for public displays.
 
 ### Taking part: player card, reaction, tip
 
@@ -151,9 +258,9 @@ The web app guide follows as soon as interface specifications with code anchors 
 - `cai.tournament.32.deadline` — show, set_deadline, set_policy (read, change) · Scopes: `event.read`, `event.write`
 - `cai.turnier.01.presets` — list (read) · Scopes: `event.read`
 - `cai.turnier.02.series` — list, show, create, update (read, change) · Scopes: `event.read`, `event.write`
-- `cai.turnier.03.tournament` — list, show, create, update, delete, anonymize (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
+- `cai.turnier.03.tournament` — list, show, ceremony_control, create, update, delete, anonymize (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.04.entries` — add, update, withdraw, reinstate (change, change with confirmation) · Scopes: `event.write`
-- `cai.turnier.05.control` — open, draft, start, next_round, finish, cancel, reset (change, change with confirmation) · Scopes: `event.write`
+- `cai.turnier.05.control` — open, draft, start, next_round, finish, cancel, reset, ceremony_start, ceremony_display, ceremony_show_all, reveal_step, reveal (change, change with confirmation) · Scopes: `event.write`
 - `cai.turnier.06.pairings` — set (change) · Scopes: `event.write`
 - `cai.turnier.07.games` — list (read) · Scopes: `event.read`
 - `cai.turnier.08.result` — set, confirm, table_set, table_confirm, claim, release, table_claim, table_release (change) · Scopes: `event.write`
@@ -163,7 +270,7 @@ The web app guide follows as soon as interface specifications with code anchors 
 - `cai.turnier.12.play` — games, standings, claim, release, set, confirm, dispute, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute (read, change) · Scopes: `event.read`, `event.write`
 - `cai.turnier.13.competitions` — list, create, update, delete (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.14.tennis_draw` — seeds_list, seeds_set, byes_set, groups_set, bracket (read, change) · Scopes: `event.read`, `event.write`
-- `cai.turnier.15.matches` — list, groups, set, confirm, patch (read, change) · Scopes: `event.read`, `event.write`
+- `cai.turnier.15.matches` — list, groups, set, confirm, patch, live (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.16.view` — tournament, ticker, series, resolve, player_card, react, tip (read, change) · Scopes: `event.read`, `event.write`
 <!-- /gen:docs -->
 

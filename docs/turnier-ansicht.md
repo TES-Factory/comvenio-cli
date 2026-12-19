@@ -2,7 +2,7 @@
 id: turnier-ansicht
 kategorie: thema
 domaenen: [tournament]
-stichwoerter: [turnier, ansicht, öffentlich, sichtbarkeit, kurzadresse, ticker, chronik, serie, namen, datenschutz, anonymisieren, video]
+stichwoerter: [turnier, ansicht, öffentlich, sichtbarkeit, kurzadresse, ticker, chronik, serie, namen, datenschutz, anonymisieren, video, verdeckte Ergebnisse, Siegerehrung, Aufdecken]
 ---
 
 # Turnier-Ansicht (Sichtbarkeit, Namen, Kurzadresse, Ticker)
@@ -46,6 +46,111 @@ widersprechen, auch rückwirkend.
 4. Video: `changes.video` mit `provider` (`youtube` oder `vimeo`) und der Kennung des Videos.
    Die Seite lädt das Video erst nach einem Klick.
 
+### Ergebnisse verdecken und Plätze aufdecken
+
+Die Turnierleitung entscheidet für die gesamte Ausgabe einschließlich aller Nebenwettbewerbe.
+Prüfe mit `cai.turnier.01.presets`, ob unter `capabilities.results_visibility` sowohl
+`supported` als auch `enabled` auf `true` stehen. Dann startet neues Watten standardmäßig verdeckt,
+Tennis und Fußball offen. Das gilt auch für eine Kopie mit `copy_from`. Bestehende Turniere
+ohne diese Angaben bleiben offen. Verwende denselben `request_key` nur für einen unveränderten Auftrag.
+
+Bei `cai.turnier.03.tournament` stehen `results_hidden` und `reveal_mode` beim Anlegen neben
+`preset`, beim Vorbereiten unter `changes`. Vor dem ersten Start kannst du die Verdeckung
+mit `true` ein- und mit `false` ausschalten. Weggelassene Einstellungen bleiben beim Ändern erhalten.
+Bei der Vorgabe `manual` bleibt die Wertung nach Abschluss verdeckt. Mit `on_finish` gibt der erfolgreiche
+Abschluss alle Ergebnisse frei. Ein Abbruch gibt nichts frei.
+
+```bash
+comvenio action call cai.turnier.03.tournament --input '{"operation":"create","title":"Preiswatten","preset":"preiswatten","results_hidden":true,"reveal_mode":"manual"}' --json
+comvenio action call cai.turnier.03.tournament --input '{"operation":"update","tournament_id":"<Turnier>","changes":{"reveal_mode":"on_finish"}}' --json
+```
+
+**K.-o.** Reines K.-o. erfordert eine offene Ausgabe. Bei Gruppen mit anschließender K.-o.-Runde
+öffnet bereits die erste ergebnisabhängige Besetzung des Baums die ganze Wertung. Das kann
+schon beim Bestätigen des letzten Gruppenspiels passieren.
+
+### Siegerehrung Schritt für Schritt
+
+1. Lies das Turnier mit `cai.turnier.03.tournament` und `show`. Für `finish` und `reset` brauchst du
+   `reveal_run`. Nach Abschluss mit Endplätzen beginnt die Ehrung beim Wartebild, auch bei offener Wertung.
+   Die Leitung sieht unter `ceremony.ceremony_steps` die ganze Bildfolge. Für den kurzen Steuerstand
+   verwende `ceremony_control`. Ohne Steuerrecht erhältst du nur `can_control_ceremony: false`.
+2. Prüfe `capabilities.ceremony` in `cai.turnier.01.presets` und `ceremony_mode` in
+   `cai.turnier.16.view` mit `tournament`. Bildwechsel erfordern `supported` und `enabled` auf
+   `true` und den Modus `active`. Die öffentliche Bildfolge endet beim aktuellen Bild.
+3. Übernimm für jeden Auftrag mit `cai.turnier.05.control` aus `ceremony` die `run_id` und die
+   angezeigte `display_version` als `expected_version`. Wähle je Absicht eine neue UUID als
+   `request_id`. Die Versionen unten sind Beispiele. Prüfe die Wirkung, bestätige mit
+   `comvenio action confirm` und den angezeigten Angaben und lies vor dem nächsten Schritt neu.
+
+```bash
+comvenio action call cai.turnier.03.tournament --input '{"operation":"show","tournament_id":"<ID>"}' --json
+comvenio action call cai.turnier.03.tournament --input '{"operation":"ceremony_control","tournament_id":"<ID>"}' --json
+comvenio action call cai.turnier.16.view --input '{"operation":"tournament","tournament_id":"<ID>"}' --json
+comvenio action call cai.turnier.05.control --input '{"operation":"ceremony_start","tournament_id":"<ID>","run_id":"<run>","expected_version":1,"request_id":"<UUID>"}' --json
+comvenio action call cai.turnier.05.control --input '{"operation":"ceremony_display","direction":"next","tournament_id":"<ID>","run_id":"<run>","expected_version":2,"request_id":"<UUID>"}' --json
+```
+
+| Aktion | Wirkung |
+|---|---|
+| `ceremony_start` | Zeigt ab Bild 0 alle Plätze hinter den ersten drei gemeinsam. Bei Verdeckung sperrt schon eine leere Liste das Zurücksetzen. |
+| `ceremony_display` | `next` zeigt zuerst die Fragezeichen und dann jeden belegten Podiumsplatz. Gleichstände erscheinen gemeinsam. `previous` geht ein Bild zurück. Veröffentlichte Plätze bleiben sichtbar. |
+| `reveal_step` | Mit `direction: "next"` bei Bild 0 starten, sonst ein Bild weiter. |
+| `ceremony_show_all` | **Podium zeigen** springt zum Schlussbild und deckt alle Plätze dauerhaft auf. Verdeckte Spielstände bleiben verdeckt. |
+| `reveal` | **Alles freigeben** veröffentlicht alle Ergebnisse endgültig und lässt das Bild stehen. Das geht schon während des Turniers und ohne Endplätze. Nach einer Teilfreigabe wird das Zurücksetzen damit wieder möglich. |
+
+Bei offener Wertung ändern Bildbefehle nur die Anzeige. In der Pause (`paused`) bleibt bei bestätigter
+Unterstützung die versionierte Vollfreigabe möglich. Nur im bisherigen Modus `legacy` verwendest du
+`reveal_run` mit `reveal` oder mit `reveal_step` und dem nächsten Zahlenziel `step`. Mische die Formen nie.
+Fehlt die Antwort, lies zuerst neu und wiederhole höchstens den identischen Auftrag.
+`changed: false` bedeutet, dass sich nichts geändert hat. Bei Konflikten neu lesen und erneut bestätigen.
+Ein Reset wechselt den Lauf. Die abgeschlossene Ausgabe zählt für die Serie, sobald die Wertung offen ist.
+
+**Was sichtbar ist** hängt vom Stand und der Rolle ab.
+
+- Bei `hidden` und `partial` zeigt `cai.turnier.12.play` auch der Leitung nur die persönliche
+  Ansicht. Eigene Spiele enthalten beide Seiten. `my_points` zeigt Punkte aus gespielten
+  Begegnungen je Start und Wettbewerb, ohne Freilos oder Pause. Null Punkte sind `0`,
+  ohne Punktewertung steht dort `null`. Das reine Ergebnisrecht öffnet keine fremden Spiele.
+- `cai.turnier.16.view` mit `tournament` zeigt bei `partial` die bisher aufgedeckten Plätze
+  in `revealed_places` ab `revealed_from_rank`. Die Tabelle bleibt leer. Ticker, Tipps,
+  Reaktionen und Jubel pausieren. Die Anzeige lädt keine fehlenden Werte nach.
+- Bei `open` gelten die üblichen Freigaben für Namen, Tabellen und Plan. Lies den Ticker ab 0 neu.
+
+### Tennis und Fußball am Turniertag
+
+Die Leitung liest mit `cai.turnier.03.tournament` und `show` die Einstellungen der Ausgabe
+(Scope `event.read`). Beim Anlegen mit `create` stehen die Felder neben `preset`, beim Ändern
+mit `update` in `changes` (Scope `event.write`). Weggelassene Felder bleiben beim Ändern erhalten.
+
+> Auch ohne Namen können Startnummer, Platz und Uhrzeit Personen erkennbar machen, besonders in kleinen Jugendgruppen. Wählt für dieses Turnier getrennt, welche Tabellenzahlen und Spielzeiten mit Platz ihr zeigt und wie lange Namen sichtbar bleiben.
+
+- `public_table_stats` gibt die Tabellenzahlen frei, `public_day_plan` zeigt Platz und Spielzeiten.
+  Beide Schalter stehen bei neuen Turnieren auf `true`. Bei `false` bleiben Rang und Spielstufe sichtbar.
+- `names_retention` regelt die Namensfrist für Platz 1 bis 3 (`winners`) und die übrigen Plätze
+  (`others`) getrennt. Jeweils 0 bis 20 Jahre ab Abschluss oder `null` für unbefristet.
+  `"names_retention":null` entfernt die Abweichung von der Serie. Bei Jugend und ungeklärter
+  Altersklasse bleiben Namen verborgen.
+- `auto_assign_places` ist bei neuen Turnieren aktiv. Abschalten erhält vergebene Plätze.
+  `match_duration_minutes` schätzt ein Spiel auf 1 bis 480 Minuten oder lässt die Dauer mit
+  `null` offen. `break_minutes` erlaubt 0 bis 180 Minuten Wechselpause. Diese drei Vorgaben
+  sind bis zum Abschluss oder Abbruch änderbar.
+
+Für den Tagesplan liest die Leitung `cai.turnier.15.matches` mit `list` und `tournament_id`
+(Scope `event.read`). `queue_pos` zählt ab 1 je Platz. `planned_at` ist der Sollbeginn,
+`expected_at` der erwartete Beginn. Bei `delay_minutes` bedeutet 0 weniger als eine Minute
+Verzug, `null` bedeutet unbekannt. Mit `patch` und `match_id` setzt die Leitung in `changes`
+einen anderen `place_id` oder einen festen Beginn `starts_at`. `"starts_at":null` hebt ihn auf.
+
+Zum Fortschreiben nach jeder Verbindung neu lesen. Bei vorhandenem `live` dessen `run` und
+`version` übernehmen. Nur bei `live: null` mit `live_run` beginnt dieser Lauf bei Version 0.
+Ohne verlässliches Wertepaar nur lesen. `result_version` gehört zum Ergebnis.
+Für `live` und `patch` braucht die Leitung `event.write`.
+
+Zum Zurücksetzen nur `operation: live`, `match_id`, `run`, `version` und `confirm: true`
+senden und die Vorschau mit `comvenio action confirm` bestätigen. Der neue Lauf beginnt bei
+Version 0. Bei `live_version_conflict` den Entwurf mit `current` vergleichen und bewusst neu entscheiden.
+
 ### Widerspruch und Anonymisieren
 
 - Eigener Widerspruch: `cai.turnier.11.registration`, `operation: hide_name`, `hide: true`. Er gilt
@@ -61,6 +166,13 @@ widersprechen, auch rückwirkend.
 
 `cai.turnier.16.view` mit `tournament`, `ticker` (`after`, `limit`), `series` oder `resolve`
 (`slug`, optional `edition`).
+
+Bei offenen Ergebnissen zeigt `tournament` für Tennis und Fußball unter `core.competitions` je Wettbewerb die Spiele
+(`matches`, mit `ref` und `stage`), Gruppentabellen (`groups[].table`), Rangliste (`standings`)
+und das vollständige Podium (`podium`). `rank` und `rank_to` begrenzen geteilte Plätze.
+`reached` nennt die erreichte Stufe, `prev_rank` den vergleichbaren früheren Rang.
+`ranking` nennt die Kriterien in Reihenfolge. `points: null` bedeutet keine Punktewertung.
+Für die öffentliche Anzeige nur die gelieferten Angaben verwenden.
 
 ### Mitmachen: Spielerkarte, Reaktion, Tipp
 
@@ -156,9 +268,9 @@ Web-App-Führung folgt, sobald UI-Spezifikationen mit Code-Ankern vorliegen.
 - `cai.tournament.32.deadline` — show, set_deadline, set_policy (lesen, ändern) · Scopes: `event.read`, `event.write`
 - `cai.turnier.01.presets` — list (lesen) · Scopes: `event.read`
 - `cai.turnier.02.series` — list, show, create, update (lesen, ändern) · Scopes: `event.read`, `event.write`
-- `cai.turnier.03.tournament` — list, show, create, update, delete, anonymize (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
+- `cai.turnier.03.tournament` — list, show, ceremony_control, create, update, delete, anonymize (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.04.entries` — add, update, withdraw, reinstate (ändern, ändern mit Bestätigung) · Scopes: `event.write`
-- `cai.turnier.05.control` — open, draft, start, next_round, finish, cancel, reset (ändern, ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.turnier.05.control` — open, draft, start, next_round, finish, cancel, reset, ceremony_start, ceremony_display, ceremony_show_all, reveal_step, reveal (ändern, ändern mit Bestätigung) · Scopes: `event.write`
 - `cai.turnier.06.pairings` — set (ändern) · Scopes: `event.write`
 - `cai.turnier.07.games` — list (lesen) · Scopes: `event.read`
 - `cai.turnier.08.result` — set, confirm, table_set, table_confirm, claim, release, table_claim, table_release (ändern) · Scopes: `event.write`
@@ -168,7 +280,7 @@ Web-App-Führung folgt, sobald UI-Spezifikationen mit Code-Ankern vorliegen.
 - `cai.turnier.12.play` — games, standings, claim, release, set, confirm, dispute, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute (lesen, ändern) · Scopes: `event.read`, `event.write`
 - `cai.turnier.13.competitions` — list, create, update, delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.14.tennis_draw` — seeds_list, seeds_set, byes_set, groups_set, bracket (lesen, ändern) · Scopes: `event.read`, `event.write`
-- `cai.turnier.15.matches` — list, groups, set, confirm, patch (lesen, ändern) · Scopes: `event.read`, `event.write`
+- `cai.turnier.15.matches` — list, groups, set, confirm, patch, live (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.16.view` — tournament, ticker, series, resolve, player_card, react, tip (lesen, ändern) · Scopes: `event.read`, `event.write`
 <!-- /gen:docs -->
 
