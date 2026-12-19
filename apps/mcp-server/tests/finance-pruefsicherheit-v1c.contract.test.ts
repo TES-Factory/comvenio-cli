@@ -41,6 +41,8 @@ const FACHLICH_422 = [
   "receipt_file_invalid",
   // Datenprüfung 2026-12-19: a club without season start answered only "Die Eingabe passt nicht".
   "season_not_configured",
+  // Prüferjahr 2026-12-19 (Befund B-2026-12-19-5-03): refusals of the year run on DEV.
+  "plan_not_bookable", "receipt_required", "unapproved_entries_in_period", "procedure_doc_invalid",
 ];
 
 async function failure(promise: Promise<unknown>) {

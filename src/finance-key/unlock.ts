@@ -13,6 +13,7 @@ import { b64u, deviceInfo, generateDeviceKey, grantAad, loadPrivate, openSealed,
 import type { DeviceKeyRecord, DeviceKeyStore } from "./keystore.ts";
 
 export const CRYPTO_ACTION = "cai.finance.40.crypto";
+const CRYPTO_TOOL = "cv_finance_40_crypto";
 const WEB_PATH = "Web-App → Admin-Bereich → Datenhoheit → Verschlüsselung";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -36,6 +37,12 @@ export function refusalCode(error: unknown): string | null {
 function publicCode(error: unknown): string | null {
   if (!(error instanceof ConnectorClientError) || !isObject(error.details)) return null;
   return typeof error.details.code === "string" ? error.details.code : null;
+}
+
+/** "Tool cv_finance_40_crypto not found", uncoded from the protocol layer (as toolNotOffered in commands/action.ts). */
+function cryptoToolNotOffered(error: unknown): boolean {
+  return error instanceof ConnectorClientError && publicCode(error) === null
+    && error.message.includes(`Tool ${CRYPTO_TOOL} not found`);
 }
 
 /** Turns a key-state refusal of any finance call into the next step; anything else stays. */
@@ -123,6 +130,14 @@ export async function unlockIfSetUp(client: Client, store: DeviceKeyStore): Prom
     status = inner(await client.callAction({ action_id: CRYPTO_ACTION, input: { operation: "status" } }) as JsonObject);
   } catch (error) {
     if (publicCode(error) === "NOT_FOUND") return { unlocked_until: null, skipped: "not_available" };
+    // A sign-in without the finance area (no finance right, or finance.read missing): the
+    // connector does not offer the tool at all. An assigned auditor reads the year in the web
+    // app; reading as auditor is not part of the CLI (finance-audit-assignment v1 § 8).
+    if (cryptoToolNotOffered(error)) {
+      throw new PublicCliError("PERMISSION_DENIED", "Dein Zugang sieht den Finanzbereich dieses Vereins nicht.", {
+        detail: "Die finance-Befehle brauchen ein Finanzrecht im Verein und den Scope finance.read. Wer als Kassenprüferin oder Kassenprüfer ein Jahr prüft, liest und bestätigt es in der Web-App unter Finanzen → Prüfung.",
+      });
+    }
     throw explainKeyRefusal(error);
   }
   if (status.set_up !== true) return { unlocked_until: null, skipped: "not_set_up" };
