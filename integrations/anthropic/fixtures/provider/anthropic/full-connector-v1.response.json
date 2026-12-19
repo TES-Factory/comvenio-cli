@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "entity": "ProviderResponseContractMatrix",
   "release_scope": "full_connector_v1",
-  "runtime_tool_catalog_sha256": "b9f7b6e8418ade0fd81f92adf02e5c4a3064caeb57cd75646dcfc635a62fdf03",
+  "runtime_tool_catalog_sha256": "4a06ef0bc8d0d21f11b8a582bbfe7e47df4e3420818c34ea2d22aba815cfec34",
   "synthetic_data_only": true,
   "cases": [
     {
@@ -1101,6 +1101,65 @@
     },
     {
       "tool_name": "cv_club_44_studio_share_revoke",
+      "risk_class": "critical_write",
+      "required_scopes": [
+        "admin.write",
+        "club.read"
+      ],
+      "expected_outcome": "confirmation_required_or_actionable_denial",
+      "oauth_bound_club_context": true,
+      "backend_rbac_recheck_required": true,
+      "confirmation_contract": true,
+      "response_contract": {
+        "structured_content_required": true,
+        "safe_text_summary_required": true,
+        "provider_specific_payload_forbidden": true,
+        "secret_or_token_echo_forbidden": true,
+        "delegated_capability_confirmation": false,
+        "provider_retry_contract": "idempotent_by_key"
+      }
+    },
+    {
+      "tool_name": "cv_club_45_studio_sign_in_permission_get",
+      "risk_class": "read",
+      "required_scopes": [
+        "club.read"
+      ],
+      "expected_outcome": "grounded_success_or_actionable_denial",
+      "oauth_bound_club_context": true,
+      "backend_rbac_recheck_required": true,
+      "confirmation_contract": false,
+      "response_contract": {
+        "structured_content_required": true,
+        "safe_text_summary_required": true,
+        "provider_specific_payload_forbidden": true,
+        "secret_or_token_echo_forbidden": true,
+        "delegated_capability_confirmation": false,
+        "provider_retry_contract": "safe_repeat"
+      }
+    },
+    {
+      "tool_name": "cv_club_46_studio_sign_in_permission_set",
+      "risk_class": "critical_write",
+      "required_scopes": [
+        "admin.write",
+        "club.read"
+      ],
+      "expected_outcome": "confirmation_required_or_actionable_denial",
+      "oauth_bound_club_context": true,
+      "backend_rbac_recheck_required": true,
+      "confirmation_contract": true,
+      "response_contract": {
+        "structured_content_required": true,
+        "safe_text_summary_required": true,
+        "provider_specific_payload_forbidden": true,
+        "secret_or_token_echo_forbidden": true,
+        "delegated_capability_confirmation": false,
+        "provider_retry_contract": "idempotent_by_key"
+      }
+    },
+    {
+      "tool_name": "cv_club_47_studio_sign_in_permission_revoke",
       "risk_class": "critical_write",
       "required_scopes": [
         "admin.write",

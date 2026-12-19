@@ -252,8 +252,9 @@ describe("Comvenio connector inventory contract", () => {
     // +1 festival lead of a festival, DEV only (contract festival-setup v2 § 4, cai.event.50.festival_lead).
     // +3 clarification cases, declarations and input tax keys (contracts steuerprofil v2.4 § C, v2 § 5, v2.2 § A, cai.finance.49 to .51).
     // +1 short address and preview of an event, DEV only (contract event-kurzadresse v1 § 4.9, cai.event.51.public_address).
-    expect(directActionIds).toHaveLength(503);
-    expect(new Set(directActionIds).size).toBe(503);
+    // +3 club switch for the sign-in with Comvenio Studio (contract comvenio-sign-in v3 § 4.9, § 6, cai.club.45..47).
+    expect(directActionIds).toHaveLength(506);
+    expect(new Set(directActionIds).size).toBe(506);
     expect(additiveActionIds).toEqual([
       // Chronicle backfill (user-service, task ee9703ef): no legacy command; MasterAdmin only.
       "cai.chronicle.01.backfill",
@@ -299,6 +300,10 @@ describe("Comvenio connector inventory contract", () => {
       "cai.club.42.studio_share_get",
       "cai.club.43.studio_share_set",
       "cai.club.44.studio_share_revoke",
+      // Club switch for the sign-in with Comvenio Studio (comvenio-sign-in v3 § 4.9, § 6): no legacy command.
+      "cai.club.45.studio_sign_in_permission_get",
+      "cai.club.46.studio_sign_in_permission_set",
+      "cai.club.47.studio_sign_in_permission_revoke",
       // Kein Legacy-Gegenstueck: Die Seite einer Community (community-hub 14)
       // entstand nach dem Legacy-Inventar; der Verein der Anmeldung muss
       // Mitgliedsverein der Community sein.
@@ -545,8 +550,8 @@ describe("Comvenio connector inventory contract", () => {
     expect(Object.keys(definitions).sort()).toEqual([...directActionIds].sort());
     expect(Object.keys(schemas).sort()).toEqual([...directActionIds].sort());
     expect(summary).toMatchObject({
-      discovered_actions: 503,
-      published_domain_actions: 501,
+      discovered_actions: 506,
+      published_domain_actions: 504,
       blocked_action_ids: [
         "cai.club.01.info",
         "cai.role.15.effective",
@@ -717,13 +722,13 @@ function k7Dependencies(client: ComvenioApiClient): K7ExecutionDependencies {
 }
 
 describe("K7 identity, club, member, team and role contract", () => {
-  test("TC-01/TC-02: maps all seven domains and exactly 145 inventoried actions", () => {
+  test("TC-01/TC-02: maps all seven domains and exactly 148 inventoried actions", () => {
     // +1 cai.persona.05.password (dev-personas-kennwort v1, DEV only).
     // +3 cai.club.42..44 release for Comvenio Studio (club-data-read v1 § 4.4).
     // +1 cai.persona.06.reissue (persona-grant-reissue v1 § 8, DEV only).
-    expect(K7_ACTION_IDS).toHaveLength(145);
-    expect(Object.keys(K7_ACTION_DEFINITIONS)).toHaveLength(145);
-    expect(Object.keys(K7_ACTION_SCHEMAS)).toHaveLength(145);
+    expect(K7_ACTION_IDS).toHaveLength(148);
+    expect(Object.keys(K7_ACTION_DEFINITIONS)).toHaveLength(148);
+    expect(Object.keys(K7_ACTION_SCHEMAS)).toHaveLength(148);
 
     const sets = createK7ToolSets(k7Dependencies(k7Client(async () => null)));
     expect({
@@ -738,7 +743,7 @@ describe("K7 identity, club, member, team and role contract", () => {
       profile: sets.profile.listDefinitions().length,
       follow: sets.follow.listDefinitions().length,
       notification: sets.notification.listDefinitions().length,
-    }).toEqual({ identity: 1, club: 43, member: 21, team: 7, teams: 34, role: 15, feedback: 2, chronicle: 1, profile: 4, follow: 10, notification: 1 });
+    }).toEqual({ identity: 1, club: 46, member: 21, team: 7, teams: 34, role: 15, feedback: 2, chronicle: 1, profile: 4, follow: 10, notification: 1 });
     expect(K7_ACTION_IDS.some((id) => /login|logout|log_service|master.?admin/iu.test(id))).toBe(false);
   });
 

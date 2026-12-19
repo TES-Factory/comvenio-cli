@@ -415,6 +415,40 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token>  
 comvenio action call cai.club.44.studio_share_revoke --json
 ```
 
+### Anmeldung mit Comvenio für Comvenio Studio erlauben
+
+Mitglieder ab 16 Jahren können sich in Comvenio Studio mit ihrem Comvenio-Konto
+anmelden und dabei selbst entscheiden, ob Comvenio ihre Mitgliedschaft (Name und
+Kennung des Vereins) an Comvenio Studio gibt. Dafür muss die Vereinsleitung es
+einmal erlauben; ohne Erlaubnis bleibt der Verein dort unsichtbar (Vertrag
+`comvenio-sign-in` v3 § 4.9). Alle drei Actions brauchen das vereinsweite Recht
+`manage_club_settings` als echte Vereinsrolle, auch das Lesen.
+
+- `cai.club.45.studio_sign_in_permission_get` zeigt die aktive Erlaubnis, die
+  letzten 20 zurückgenommenen und den aktuellen Text für die Vereinsleitung
+  (`notice`, Fassung `verein-1`, mit Prüfsumme).
+- `cai.club.46.studio_sign_in_permission_set` erlaubt die Anmeldung. Eine Eingabe
+  außer `club_id` gibt es nicht: die Bestätigung bindet sich an die Prüfsumme des
+  Textes, den die Vorschau genannt hat. Ist die Erlaubnis schon aktiv, ändert sich
+  nichts.
+- `cai.club.47.studio_sign_in_permission_revoke` nimmt die Erlaubnis zurück; bei
+  keiner neuen Anmeldung gibt Comvenio den Verein dann noch weiter.
+
+Erlauben und Zurücknehmen liefern zuerst eine Vorschau. Die Vorschau der
+Erlaubnis zeigt den Text `verein-1` Absatz für Absatz wörtlich, so weit er in die
+Vorschau passt; den vollständigen Text liest man vorher mit
+`cai.club.45.studio_sign_in_permission_get` (`notice.paragraphs`). Hat sich der
+Text oder der Stand seit der Vorschau geändert, sendet die Bestätigung nichts
+(`CONFLICT` `notice_outdated` oder `permission_conflict`). Ob der Verein das
+erlauben darf und wie er seine Mitglieder informiert, verantwortet der Verein.
+
+```bash
+comvenio action call cai.club.45.studio_sign_in_permission_get --json
+comvenio action call cai.club.46.studio_sign_in_permission_set --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token>   --idempotency-key <schlüssel> --json
+comvenio action call cai.club.47.studio_sign_in_permission_revoke --json
+```
+
 ### Vereinsschrift entfernen
 
 `cai.club.40.font_remove` nimmt eine Familie aus `design_settings.fonts`. Der
@@ -754,6 +788,9 @@ comvenio action call cai.profile.01.show --json
 - `cai.club.42.studio_share_get` — studio-share-get (lesen) · Scopes: `club.read`
 - `cai.club.43.studio_share_set` — studio-share-set (ändern mit Bestätigung) · Scopes: `club.read`, `admin.write`
 - `cai.club.44.studio_share_revoke` — studio-share-revoke (ändern mit Bestätigung) · Scopes: `club.read`, `admin.write`
+- `cai.club.45.studio_sign_in_permission_get` — studio-sign-in-permission-get (lesen) · Scopes: `club.read`
+- `cai.club.46.studio_sign_in_permission_set` — studio-sign-in-permission-set (ändern mit Bestätigung) · Scopes: `club.read`, `admin.write`
+- `cai.club.47.studio_sign_in_permission_revoke` — studio-sign-in-permission-revoke (ändern mit Bestätigung) · Scopes: `club.read`, `admin.write`
 
 **feedback**
 

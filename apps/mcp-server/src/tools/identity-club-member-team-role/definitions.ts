@@ -371,6 +371,30 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
       route(null, "DELETE", "club", "/clubs/{club_id}/studio-data-share"),
     ],
   }),
+  // Club switch for the sign-in with Comvenio Studio (contract comvenio-sign-in v3 § 4.9, § 6, H27): the
+  // club-service checks manage_club_settings as a real club role, also on GET. Setting and revoking read
+  // the permission first, so the confirmation names the text and what is active.
+  "cai.club.45.studio_sign_in_permission_get": definition({
+    action_id: "cai.club.45.studio_sign_in_permission_get", domain: "club", source_action: "studio-sign-in-permission-get", scopes: CLUB_READ,
+    permission: policy(["manage_club_settings"]),
+    routes: [route(null, "GET", "club", "/clubs/{club_id}/studio-sign-in-permission")],
+  }),
+  "cai.club.46.studio_sign_in_permission_set": definition({
+    action_id: "cai.club.46.studio_sign_in_permission_set", domain: "club", source_action: "studio-sign-in-permission-set", scopes: [...CLUB_READ, ...ADMIN_WRITE],
+    permission: policy(["manage_club_settings"]), risk: "critical_write",
+    routes: [
+      route(null, "GET", "club", "/clubs/{club_id}/studio-sign-in-permission", "preflight"),
+      route(null, "PUT", "club", "/clubs/{club_id}/studio-sign-in-permission"),
+    ],
+  }),
+  "cai.club.47.studio_sign_in_permission_revoke": definition({
+    action_id: "cai.club.47.studio_sign_in_permission_revoke", domain: "club", source_action: "studio-sign-in-permission-revoke", scopes: [...CLUB_READ, ...ADMIN_WRITE],
+    permission: policy(["manage_club_settings"]), risk: "critical_write",
+    routes: [
+      route(null, "GET", "club", "/clubs/{club_id}/studio-sign-in-permission", "preflight"),
+      route(null, "DELETE", "club", "/clubs/{club_id}/studio-sign-in-permission"),
+    ],
+  }),
 
   "cai.member.01.list": definition({
     action_id: "cai.member.01.list", domain: "member", source_action: "list", scopes: MEMBER_BASIC,
