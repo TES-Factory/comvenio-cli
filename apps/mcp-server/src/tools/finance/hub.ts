@@ -1119,7 +1119,7 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
   ] },
   "cai.finance.27.department_transfer": { source: "department-transfer", ops: [
     { op: "list", method: "GET", template: "/clubs/{club_id}/department-transfers", path: (i) => `${club(i)}/department-transfers`, risk: "read", shape: { status: z.string().max(20).optional() }, query: (i) => optional(i, ["status"]), multiDepartment: true },
-    { op: "account_choices", method: "GET", template: "/clubs/{club_id}/department-transfers/account-choices", path: (i) => `${club(i)}/department-transfers/account-choices`, risk: "read", shape: {}, multiDepartment: true },
+    { op: "account_choices", method: "GET", template: "/clubs/{club_id}/department-transfers/account-choices", path: (i) => `${club(i)}/department-transfers/account-choices`, risk: "read", shape: { department_id: uuid }, query: (i) => optional(i, ["department_id"]), multiDepartment: true },
     { op: "show", method: "GET", template: "/clubs/{club_id}/department-transfers/{transfer_id}", path: (i) => `${club(i)}/department-transfers/${str(i, "transfer_id")}`, risk: "read", shape: { transfer_id: uuid }, multiDepartment: true },
     { op: "create", method: "POST", template: "/clubs/{club_id}/department-transfers", path: (i) => `${club(i)}/department-transfers`, risk: "write", shape: { data }, body: payload, multiDepartment: true },
     // buchhaltung-13-04 DC-4: Bestätigen, Ablehnen und Zurückziehen bucht oder
