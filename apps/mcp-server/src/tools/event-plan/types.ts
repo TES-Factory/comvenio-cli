@@ -67,6 +67,8 @@ export const K8_EVENT_ACTION_IDS = [
   "cai.event.49.festival_setup_set",
   // festival-setup v2 § 2.3, § 2.4, § 4: the festival lead of a festival (get, set), DEV only.
   "cai.event.50.festival_lead",
+  // event-kurzadresse v1 § 4, § 4.9: the short address and the preview of an event (show, check, set, delete, release), DEV only.
+  "cai.event.51.public_address",
 ] as const;
 
 export const K8_PLAN_ACTION_IDS = [

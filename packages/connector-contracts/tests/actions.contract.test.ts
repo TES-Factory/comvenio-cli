@@ -251,8 +251,9 @@ describe("Comvenio connector inventory contract", () => {
     // +2 setup state of a festival and "eingerichtet", DEV only (contract festival-setup v1 § 6, cai.event.48.festival_setup, cai.event.49.festival_setup_set).
     // +1 festival lead of a festival, DEV only (contract festival-setup v2 § 4, cai.event.50.festival_lead).
     // +3 clarification cases, declarations and input tax keys (contracts steuerprofil v2.4 § C, v2 § 5, v2.2 § A, cai.finance.49 to .51).
-    expect(directActionIds).toHaveLength(502);
-    expect(new Set(directActionIds).size).toBe(502);
+    // +1 short address and preview of an event, DEV only (contract event-kurzadresse v1 § 4.9, cai.event.51.public_address).
+    expect(directActionIds).toHaveLength(503);
+    expect(new Set(directActionIds).size).toBe(503);
     expect(additiveActionIds).toEqual([
       // Chronicle backfill (user-service, task ee9703ef): no legacy command; MasterAdmin only.
       "cai.chronicle.01.backfill",
@@ -344,6 +345,8 @@ describe("Comvenio connector inventory contract", () => {
       "cai.event.49.festival_setup_set",
       // The festival lead of a festival (contract festival-setup v2 § 4, DEV only): no legacy command.
       "cai.event.50.festival_lead",
+      // The short address and the preview of an event (contract event-kurzadresse v1 § 4.9, DEV only): no legacy command.
+      "cai.event.51.public_address",
       // Feedback to Comvenio: user-service /users/me/feedback, context cli/<agent> <version>.
       "cai.feedback.01.create",
       "cai.feedback.02.list",
@@ -542,8 +545,8 @@ describe("Comvenio connector inventory contract", () => {
     expect(Object.keys(definitions).sort()).toEqual([...directActionIds].sort());
     expect(Object.keys(schemas).sort()).toEqual([...directActionIds].sort());
     expect(summary).toMatchObject({
-      discovered_actions: 502,
-      published_domain_actions: 500,
+      discovered_actions: 503,
+      published_domain_actions: 501,
       blocked_action_ids: [
         "cai.club.01.info",
         "cai.role.15.effective",
@@ -973,17 +976,17 @@ function k8Dependencies(client: ComvenioApiClient): K8ExecutionDependencies {
 }
 
 describe("K8 event and plan adapter contract", () => {
-  test("TC-01/TC-02: exposes EventToolSet, PlanToolSet, preview policy and exactly 49/17 action contracts", () => {
-    expect(K8_EVENT_ACTION_IDS).toHaveLength(49); // +1 cai.event.50.festival_lead (festival-setup v2, DEV only), +2 cai.event.48.festival_setup, cai.event.49.festival_setup_set (festival-setup v1, DEV only), +2 cai.event.46.announce, cai.event.47.supply_requests (festival-announcement v1.1, DEV only), +1 cai.event.45.event_delete (event-loeschen v1, stage 1, DEV only), +1 cai.event.44.area_merge (festival-areas v1, DEV only), +1 cai.event.43.live_pause (guest-feed v2.1, DEV only), +1 cai.event.42.festival_role_types (festival-roles v1), +1 cai.event.40.festival_roles (public-sections v3), +1 cai.event.41.festival_overview (festival-overview v1), +1 cai.event.39.festival_requests (event-anfrage v1), DEV only
+  test("TC-01/TC-02: exposes EventToolSet, PlanToolSet, preview policy and exactly 50/17 action contracts", () => {
+    expect(K8_EVENT_ACTION_IDS).toHaveLength(50); // +1 cai.event.51.public_address (event-kurzadresse v1, DEV only), +1 cai.event.50.festival_lead (festival-setup v2, DEV only), +2 cai.event.48.festival_setup, cai.event.49.festival_setup_set (festival-setup v1, DEV only), +2 cai.event.46.announce, cai.event.47.supply_requests (festival-announcement v1.1, DEV only), +1 cai.event.45.event_delete (event-loeschen v1, stage 1, DEV only), +1 cai.event.44.area_merge (festival-areas v1, DEV only), +1 cai.event.43.live_pause (guest-feed v2.1, DEV only), +1 cai.event.42.festival_role_types (festival-roles v1), +1 cai.event.40.festival_roles (public-sections v3), +1 cai.event.41.festival_overview (festival-overview v1), +1 cai.event.39.festival_requests (event-anfrage v1), DEV only
     expect(K8_PLAN_ACTION_IDS).toHaveLength(17); // +1 cai.plan.16.surroundings (lageplan-3d v3), +1 cai.plan.17.surfaces (lageplan-3d v3.2), DEV only
     // +1 cai.club.41.event_copy_defaults (event-copy v1 § 5.4, DEV only), the K8 club tool set.
-    expect(K8_ACTION_IDS).toHaveLength(67);
-    expect(Object.keys(K8_ACTION_DEFINITIONS)).toHaveLength(67);
-    expect(Object.keys(K8_ACTION_SCHEMAS)).toHaveLength(67);
+    expect(K8_ACTION_IDS).toHaveLength(68);
+    expect(Object.keys(K8_ACTION_DEFINITIONS)).toHaveLength(68);
+    expect(Object.keys(K8_ACTION_SCHEMAS)).toHaveLength(68);
     expect(new EventConfirmationPolicy()).toBeInstanceOf(EventConfirmationPolicy);
 
     const sets = createK8ToolSets(k8Dependencies(k7Client(async () => null)));
-    expect(sets.event.listDefinitions()).toHaveLength(49);
+    expect(sets.event.listDefinitions()).toHaveLength(50);
     expect(sets.plan.listDefinitions()).toHaveLength(17);
     expect(sets.club.listDefinitions().map((definition) => definition.action_id)).toEqual(["cai.club.41.event_copy_defaults"]);
     for (const definition of Object.values(K8_ACTION_DEFINITIONS)) {

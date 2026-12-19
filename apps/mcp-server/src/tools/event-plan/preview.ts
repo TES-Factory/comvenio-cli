@@ -8,6 +8,7 @@ import { GUEST_SURROUNDINGS_RIGHTS_SENTENCE } from "./schemas.ts";
 import { LABEL_RULE_SENTENCE, NEW_PERSON_SENTENCE, NO_RIGHTS_SENTENCE, namesRoleType, newPersons, readRoleTypes } from "./festival-role-types.ts";
 import type { K8ActionDefinition, K8OperationDefinition } from "./types.ts";
 import { ANNOUNCE, announcePreview } from "./festival-durchsage.ts";
+import { PUBLIC_ADDRESS, publicAddressPreview } from "./public-address.ts";
 
 type JsonObject = { [key: string]: JsonValue };
 
@@ -609,6 +610,8 @@ export async function buildEventPreview(
   const input = record(inputValue);
   // festival-announcement v1.1 § 2.6, § 8: the event-service's own preview, bound to the confirmation.
   if (definition.action_id === ANNOUNCE) return announcePreview(operation, input, context, client, idempotencyKey);
+  // event-kurzadresse v1 § 4.3 Nr. 4: set shows what a messenger will show; the release of a name uses the default.
+  if (definition.action_id === PUBLIC_ADDRESS && operation.operation === "set") return publicAddressPreview(operation, input, context, client);
   if (definition.action_id === FESTIVAL_REQUESTS) return festivalRequestPreview(operation, input, context, client);
   const mealReport = definition.action_id === "cai.event.32.meal_get_set_orders_summary_export_order" && operation.operation === "order";
   const report = mealReport ? await mealReportPreview(input, context, client) : null;
@@ -633,7 +636,7 @@ export async function buildEventPreview(
     effects.push({ type: "state_transition", from: record(current.current_state ?? {}).status ?? null, to: "confirmed" });
     if (input.make_public === true) effects.push({ type: "visibility_transition", to: "public" });
   }
-  if (/delete|remove|clear|reset|unassign|unlink/u.test(operation.operation)) {
+  if (/delete|remove|clear|reset|unassign|unlink|release_former/u.test(operation.operation)) {
     effects.push({ type: "destructive_change", recoverable: false });
   }
   if (/bulk|copy|materialize|sync|run|reorder|promote|adjust/u.test(operation.operation)) {

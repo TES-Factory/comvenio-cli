@@ -406,6 +406,28 @@ comvenio action call cai.event.50.festival_lead --input '{"operation":"set","eve
 
 Lesen braucht `manage_events`, Setzen zusätzlich `view_members` im ganzen Verein (sonst `festival_lead_auswahl_ohne_recht`). Die Antwort nennt je Person `member_id`, `name` und `aktiv`; wer nicht mehr Mitglied ist, steht mit `name` `null` und `aktiv` `false` da, bis die Festleitung neu gesetzt wird. Ist die Mitgliederauskunft nicht erreichbar, sind `name` und `aktiv` `null` und `unvollstaendig` nennt sie. Nach dem Setzen liest das CLI die Festleitung zurück und vergleicht sie mit der gesendeten Liste; sonst `SAVED_RESPONSE_UNREADABLE`. Fehler: `festival_lead_zu_viele` (mehr als zwei), `festival_lead_doppelt`, `festival_lead_kein_mitglied` (unbekannt, fremd oder ausgetreten), `festival_lead_nicht_pruefbar` (nichts geändert, später erneut).
 
+### Kurzadresse und Vorschau eines Events (nur DEV)
+
+`cai.event.51.public_address` liest, prüft, setzt und entfernt die eigene Adresse eines öffentlichen Events und gibt frühere Namen frei (event-kurzadresse v1, nur DEV). Der Verein gibt dem Event einen Pfad (etwa `gruendungsfest`) und eine Vorschau aus eigenem Titel, Text und Bild; wer den Link in einem Messenger teilt, sieht genau diese Vorschau. Gilt nur für ein Event ohne Eltern-Event, das keine Vorlage ist (nicht für einen Festtag). Du brauchst `manage_events`; das Event muss zum gewählten Verein gehören.
+
+```bash
+comvenio action call cai.event.51.public_address --input '{"operation":"show","event_id":"<event-id>"}'
+# Prüfen, ohne zu schreiben: normalisierter Name und Probleme (Name vergeben, reserviert, ungültig)
+comvenio action call cai.event.51.public_address --input '{"operation":"check","event_id":"<event-id>","path":"Gründungsfest","preview_title":"Gründungsfest","preview_description":"12.06.2027 · Festplatz"}'
+# Setzen: erst die Vorschau, dann action confirm
+comvenio action call cai.event.51.public_address --input '{"operation":"set","event_id":"<event-id>","path":"Gründungsfest","preview_title":"Gründungsfest","preview_description":"12.06.2027 · Festplatz","preview_image_file_id":"<datei-id>"}'
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> --idempotency-key <key>
+# Adresse entfernen (Weiterleitungen der alten Namen bleiben belegt)
+comvenio action call cai.event.51.public_address --input '{"operation":"delete","event_id":"<event-id>"}'
+# Früheren Namen freigeben (Vorschau, dann action confirm; confirm_break, wenn er noch keine 12 Monate früher ist)
+comvenio action call cai.event.51.public_address --input '{"operation":"release_former_path","event_id":"<event-id>","name":"sommerfest"}'
+comvenio action call cai.event.51.public_address --input '{"operation":"release_former_subpage","event_id":"<event-id>","key":"map","name":"plan","confirm_break":true}'
+```
+
+**Vor dem Speichern zeigt die Vorschau**, was ein Messenger zeigen wird: die Hauptseite und jede Unterseite (Lageplan, Programm, Momente, DJ) mit Adresse, Titel und Text, das Bild (oder die erzeugte Karte aus Titel, Text und Logo, die erscheint, wenn das Bild ungültig wird) und den Hinweis, dass Adresse, Titel, Text, Ort und Bild öffentlich sind und keine Namen, Telefonnummern oder Anschriften von Personen enthalten sollen. Die Seiten eines öffentlichen Bereichs tragen später den Namen des Bereichs als Vorsatz des Titels; sie kommen vom Dienst und stehen nicht in der Vorschau. Gespeichert wird erst mit `action confirm`: Erst dann sendet das CLI `preview_confirmed: true`. Das Prüfen läuft schon bei der Vorschau; ein Problem (Name vergeben, reserviert, ungültig) kommt vor der Bestätigung.
+
+Namen: Kleinbuchstaben, Ziffern und einzelne Bindestriche, 2 bis 63 Zeichen; Eingaben werden normalisiert (`Gründungsfest` wird `gruendungsfest`). Ein Pfad gilt je Verein einmal; ändert sich der Pfad, leitet der alte Name weiter und bleibt belegt, bis du ihn freigibst oder er 12 Monate keine Weiterleitung mehr geliefert hat. Ein früherer Pfad eines anderen eigenen Events geht nur mit `take_over: true` und dem Recht an beiden Events. Die Antwort zeigt `path`, `public_url`, `resolves_publicly` (ist die Adresse jetzt öffentlich auflösbar?), `former_names` und `variants_pending`. Fehler: `public_address_path_taken`, `public_address_path_former_reserved`, `public_address_name_reserved`, `public_address_name_invalid`, `public_address_former_name_recent`, `public_address_disabled` und weitere (siehe `fehlerbilder.md`).
+
 ### Bereiche eines Fests zusammenführen (nur DEV)
 
 Hat ein Fest Bereiche doppelt – einmal am Fest und je Festtag noch einmal als gleichnamigen Tagesbereich –, führt `cai.event.44.area_merge` die Tagesbereiche in die Bereiche des Fests zusammen (Vertrag festival-areas v1 § 7, nur DEV). Nichts wird gelöscht: Programm, Fenster, Leitung, Team, Notizen, Aufgaben, Schichten, Karten, Dateien und Feed hängen danach am Bereich des Fests mit ihrem Tag; die Tagesbereiche sind nur noch als zusammengeführt markiert. Die Kennung ist immer die des Fests (Festwurzel), nicht die eines Festtags; das Fest muss zum gewählten Verein gehören, und du brauchst `manage_events` als Vereinsrolle an der Festwurzel. Lesen (`status`, `compare`) braucht den Scope `event.read`, `dry_run`, `run` und `rollback` brauchen `event.write`.
@@ -1799,6 +1821,7 @@ Zweck: Wer arbeitet wann und wo — und wo ist noch Platz für mich?
 - `cai.event.48.festival_setup` — festival_setup (lesen) · Scopes: `event.read`
 - `cai.event.49.festival_setup_set` — eingerichtet, uebersprungen (ändern mit Bestätigung, ändern) · Scopes: `event.write`
 - `cai.event.50.festival_lead` — get, set (lesen, ändern) · Scopes: `event.read`, `event.write`
+- `cai.event.51.public_address` — show, check, set, delete, release_former_path, release_former_subpage (lesen, ändern mit Bestätigung, ändern) · Scopes: `event.read`, `event.write`
 - Felder und Werte: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"event"}'` (`club_id` setzt die Anmeldung — nie in `--input`)
 
 **plan**

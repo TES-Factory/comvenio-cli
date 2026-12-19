@@ -113,6 +113,8 @@ const FESTIVAL_ROLE_TEMPLATES = "/clubs/{club_id}/festival-role-templates";
 const FESTIVAL_SETUP_ROUTE = "/events/{event_id}/festival-setup";
 /** The festival lead of a festival (festival-setup v2 § 2.3, § 2.4; event-service). */
 const FESTIVAL_LEAD_ROUTE = "/events/{event_id}/festival-lead";
+/** The short address and the preview of an event (event-kurzadresse v1 § 4; event-service). */
+const PUBLIC_ADDRESS_ROUTE = "/events/{event_id}/public-address";
 
 /** The merge of the day areas of a festival (festival-areas v1 § 7.4; event-service). */
 const AREA_MERGE = "/events/{event_id}/areas/merge";
@@ -366,6 +368,19 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
       route("PUT", "event", FESTIVAL_LEAD_ROUTE),
       route("GET", "event", FESTIVAL_LEAD_ROUTE, "read"),
     ] }),
+  ] }),
+  // The short address and the preview of an event (contract event-kurzadresse v1 § 4, § 4.9, accepted 2026-12-19, DEV
+  // only). The service checks manage_events at the event and the club guard; the event is read first and must belong to
+  // the selected club. show and check read (check writes nothing); set is confirmed: the preview shows what a messenger
+  // will show (§ 4.3 Nr. 4) and only the confirmation sends `preview_confirmed: true`; delete takes the address back
+  // (reversible); releasing a former name is confirmed (§ 3.5 Nr. 5). Released on DEV only (development-only.ts).
+  "cai.event.51.public_address": action({ action_id: "cai.event.51.public_address", domain: "event", source_action: "public-address show|check|set|delete|release", operations: [
+    op({ name: "show", permissions: policy(["manage_events"]), routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", PUBLIC_ADDRESS_ROUTE)] }),
+    op({ name: "check", permissions: policy(["manage_events"]), routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("POST", "event", `${PUBLIC_ADDRESS_ROUTE}/check`, "read")] }),
+    op({ name: "set", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("POST", "event", `${PUBLIC_ADDRESS_ROUTE}/check`, "preflight"), route("PUT", "event", PUBLIC_ADDRESS_ROUTE)] }),
+    op({ name: "delete", risk: "reversible_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("DELETE", "event", PUBLIC_ADDRESS_ROUTE)] }),
+    op({ name: "release_former_path", risk: "critical_write", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("DELETE", "event", `${PUBLIC_ADDRESS_ROUTE}/former/path/{name}`)] }),
+    op({ name: "release_former_subpage", risk: "critical_write", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("DELETE", "event", `${PUBLIC_ADDRESS_ROUTE}/former/subpage/{key}/{name}`)] }),
   ] }),
   // The emergency brake "Mitmachen pausieren" of a festival (guest-feed v2.1 § 2): get reads the value of
   // the festival (a festival day follows it), set pulls it at once and lets it go only after a confirmation

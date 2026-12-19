@@ -239,6 +239,21 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "festival_lead_doppelt",
   "festival_lead_kein_mitglied",
   "festival_lead_nicht_pruefbar",
+  // event-kurzadresse v1 § 4.10 (cai.event.51.public_address): the event-service's codes, prefixed; fixed words.
+  "public_address_disabled",
+  "public_address_take_over_forbidden",
+  "public_address_path_taken",
+  "public_address_path_former_reserved",
+  "public_address_subpage_name_duplicate",
+  "public_address_former_name_recent",
+  "public_address_name_invalid",
+  "public_address_name_reserved",
+  "public_address_preview_text_invalid",
+  "public_address_preview_not_confirmed",
+  "public_address_preview_image_invalid",
+  "public_address_root_only",
+  "public_address_limit",
+  "public_address_body_invalid",
   "contact_dienstnummer_member",
   "contact_dienstnummer_confirmation_missing",
   // shift-confirmation v1 § 1, § 3 (SC-A11): the task-service's 409 refusals of a self entry, an
@@ -941,6 +956,9 @@ const REVIEWED_REFUSALS_OF_ACTION: ReadonlyMap<string, string> = new Map([
   ["audit_label_assignee_only", "cai.finance.21.plan_period"],
   // festival-setup v2 § 2.4: naming needs the club-wide view_members; tells nothing about another club or person.
   ["festival_lead_auswahl_ohne_recht", "cai.event.50.festival_lead"],
+  // event-kurzadresse v1 § 4.10: the switch of the club and the missing right at the other event; they name no other club.
+  ["public_address_disabled", "cai.event.51.public_address"],
+  ["public_address_take_over_forbidden", "cai.event.51.public_address"],
 ]);
 // One 404 names its reason, and only for its own action: the club of the sign-in has no tax
 // profile at all (steuerprofil v1 § 1). The club comes from the sign-in, so the reason tells

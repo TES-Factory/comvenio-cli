@@ -259,7 +259,8 @@
         "supply-requests list|mine|report|uebernehmen|gebracht|zurueckgeben (nur DEV, festival-announcement v1.1)",
         "festival-setup (nur DEV, festival-setup v1)",
         "festival-setup eingerichtet|uebersprungen (nur DEV, festival-setup v1)",
-        "festival-lead get|set (nur DEV, festival-setup v2)"
+        "festival-lead get|set (nur DEV, festival-setup v2)",
+        "public-address show|check|set|delete|release (nur DEV, event-kurzadresse v1)"
       ],
       "gaps": [],
       "intentional_exclusions": [

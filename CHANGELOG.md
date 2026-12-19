@@ -13,6 +13,11 @@ Die Einträge folgen
 
 ### Added
 
+- Kurzadresse und Vorschau eines Events per CLI (Vertrag event-kurzadresse v1, angenommen 2026-12-19; nur DEV): neue
+  Aktion `cai.event.51.public_address` mit `show`, `check` (schreibt nichts), `set`, `delete`, `release_former_path` und
+  `release_former_subpage`. `set` zeigt vor der Bestätigung, was ein Messenger zeigen wird (Hauptseite und Unterseiten,
+  Bild oder Ersatzkarte, Hinweis zur Öffentlichkeit) und sendet `preview_confirmed: true` erst nach `action confirm`; ein
+  Problem der Prüfung kommt schon vor der Bestätigung. Neue öffentliche Fehlerpunkte `public_address_*`.
 - Festleitung je Fest und vier Basis-Schritte (Vertrag festival-setup v2, angenommen 2026-12-15; nur DEV): neue Aktion
   `cai.event.50.festival_lead` mit `get` und `set` (ein oder zwei aktive Mitglieder, `[]` entfernt; Setzen braucht
   zusätzlich `view_members`, liest zurück und vergleicht mit der gesendeten Liste, sonst `SAVED_RESPONSE_UNREADABLE`).
