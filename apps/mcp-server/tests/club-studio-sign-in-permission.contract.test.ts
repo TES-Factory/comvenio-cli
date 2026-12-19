@@ -2,6 +2,9 @@ import { describe, expect, test } from "bun:test";
 
 import { createConnectorError, isConnectorError, type JsonValue } from "@comvenio/connector-contracts";
 
+import { publishedRuntimeToolNames } from "../src/runtime-tools.ts";
+import { DEVELOPMENT_ONLY_TOOL_NAMES, actionToolName } from "../src/development-only.ts";
+import { DEVELOPMENT_RELEASED_ACTION_IDS, availableIn, developmentUpstreamsHold } from "../src/domain-runtime.ts";
 import { K7_ACTION_DEFINITIONS, K7_ACTION_SCHEMAS } from "../src/tools/identity-club-member-team-role/index.ts";
 
 // Contract comvenio-sign-in v3 § 4.9, § 6: the club board allows the sign-in with Comvenio for Studio.
@@ -222,5 +225,32 @@ describe("refusals reach the customer as reviewed codes", () => {
     expect(out.text).toContain("keine aktive Erlaubnis");
     // Another 404 of the revocation keeps the catalog sentence.
     expect((await published(coded("NOT_FOUND", "club_not_found"), REVOKE)).detail).toBeUndefined();
+  });
+});
+
+describe("release on DEV only until v3 goes to PROD (comvenio-sign-in v3 § 9 Nr. 1.5, 7 f.)", () => {
+  test("all three actions are DEV-only: offered on development, absent on production", () => {
+    for (const id of [GET, SET, REVOKE]) {
+      expect(DEVELOPMENT_RELEASED_ACTION_IDS.has(id)).toBe(true);
+      expect(availableIn(id, "development")).toBe(true);
+      expect(availableIn(id, "production")).toBe(false);
+      expect(DEVELOPMENT_ONLY_TOOL_NAMES.has(actionToolName(id))).toBe(true);
+    }
+  });
+
+  test("the published tool catalog lists them on development and not on production", () => {
+    const names = [GET, SET, REVOKE].map(actionToolName);
+    const prod = publishedRuntimeToolNames("production", "full_connector_v1");
+    const dev = publishedRuntimeToolNames("development", "full_connector_v1");
+    for (const name of names) {
+      expect(prod).not.toContain(name);
+      expect(dev).toContain(name);
+    }
+  });
+
+  test("a call runs only while the connector points to the DEV upstreams", () => {
+    expect(developmentUpstreamsHold({ api_base_url: "https://apidev.comvenio.app", auth_base_url: "https://apidev.comvenio.app/auth" })).toBe(true);
+    expect(developmentUpstreamsHold({ api_base_url: "https://api.comvenio.app", auth_base_url: "https://api.comvenio.app/auth" })).toBe(false);
+    expect(developmentUpstreamsHold(undefined)).toBe(false);
   });
 });

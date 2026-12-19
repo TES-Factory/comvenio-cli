@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "catalog_source_hash_sha256": "4a06ef0bc8d0d21f11b8a582bbfe7e47df4e3420818c34ea2d22aba815cfec34",
+  "catalog_source_hash_sha256": "b9f7b6e8418ade0fd81f92adf02e5c4a3064caeb57cd75646dcfc635a62fdf03",
   "coverage": "every_published_tool",
   "cases": [
     {
@@ -861,51 +861,6 @@
     {
       "tool_name": "cv_club_44_studio_share_revoke",
       "prompt": "Prüfe „Comvenio: Verein – studio share revoke“ mit synthetischen Daten im ausgewählten Testverein.",
-      "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
-      "required_surfaces": [
-        "web",
-        "mobile"
-      ],
-      "verifies": [
-        "schema",
-        "security_schemes",
-        "annotations",
-        "rbac_recheck"
-      ]
-    },
-    {
-      "tool_name": "cv_club_45_studio_sign_in_permission_get",
-      "prompt": "Prüfe „Comvenio: Verein – studio sign in permission get“ mit synthetischen Daten im ausgewählten Testverein.",
-      "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
-      "required_surfaces": [
-        "web",
-        "mobile"
-      ],
-      "verifies": [
-        "schema",
-        "security_schemes",
-        "annotations",
-        "rbac_recheck"
-      ]
-    },
-    {
-      "tool_name": "cv_club_46_studio_sign_in_permission_set",
-      "prompt": "Prüfe „Comvenio: Verein – studio sign in permission set“ mit synthetischen Daten im ausgewählten Testverein.",
-      "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
-      "required_surfaces": [
-        "web",
-        "mobile"
-      ],
-      "verifies": [
-        "schema",
-        "security_schemes",
-        "annotations",
-        "rbac_recheck"
-      ]
-    },
-    {
-      "tool_name": "cv_club_47_studio_sign_in_permission_revoke",
-      "prompt": "Prüfe „Comvenio: Verein – studio sign in permission revoke“ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",

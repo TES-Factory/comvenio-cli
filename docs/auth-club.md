@@ -423,6 +423,8 @@ Kennung des Vereins) an Comvenio Studio gibt. Dafür muss die Vereinsleitung es
 einmal erlauben; ohne Erlaubnis bleibt der Verein dort unsichtbar (Vertrag
 `comvenio-sign-in` v3 § 4.9). Alle drei Actions brauchen das vereinsweite Recht
 `manage_club_settings` als echte Vereinsrolle, auch das Lesen.
+Die drei Actions sind nur auf DEV freigeschaltet, bis die Anmeldung mit Comvenio
+(v3) auf PROD geht; auf PROD kennt der Connector sie noch nicht.
 
 - `cai.club.45.studio_sign_in_permission_get` zeigt die aktive Erlaubnis, die
   letzten 20 zurückgenommenen und den aktuellen Text für die Vereinsleitung

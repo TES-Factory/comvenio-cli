@@ -412,6 +412,8 @@ id of the club) to Comvenio Studio. The club board has to allow this once;
 without it the club stays invisible there (contract `comvenio-sign-in` v3 § 4.9).
 All three actions need the club-wide right `manage_club_settings` as a real club
 role, reading included.
+The three actions are released on DEV only until the sign-in with Comvenio (v3)
+goes to PROD; on PROD the connector does not know them yet.
 
 - `cai.club.45.studio_sign_in_permission_get` shows the active permission, the
   last 20 revoked ones and the current text for the board (`notice`, version
