@@ -95,6 +95,15 @@ describe("finance pruefung", () => {
     expect(md).toContain("| zwei Zeilen | Posten p-1, Konto k-1 |");
   });
 
+  test("finanz-pruefsicherheit v1d § 4: RECEIPT_DUPLICATE und ENTRY_BEFORE_EVENT mit Titel statt Code", () => {
+    const regel = (code: string) => ({ code, requirement: "B-10", severity: "NOTE", fulfilled: true, count: 0, findings: [] });
+    const md = renderPruefbericht({ ...ERGEBNIS, rules: [regel("RECEIPT_DUPLICATE"), regel("ENTRY_BEFORE_EVENT")] }, 2025);
+    expect(md).toContain("| Gleicher Beleg an mehreren Buchungen | B-10 |");
+    expect(md).toContain("| Erfasst vor dem Buchungstag |");
+    expect(md).not.toContain("| RECEIPT_DUPLICATE |");
+    expect(md).not.toContain("| ENTRY_BEFORE_EVENT |");
+  });
+
   test("ein senkrechter Strich im Detail bricht die Tabelle nicht", () => {
     const md = renderPruefbericht({ ...ERGEBNIS, rules: [{ ...ERGEBNIS.rules[0]!, findings: [{ journal_number: 1, detail: "A | B" }] }] }, 2025);
     expect(md).toContain(String.raw`A \| B`);
