@@ -24,6 +24,7 @@ export const PUBLIC_TOOL_ERROR_OUTPUT_SCHEMA = z.object({
   required_scope: z.string().optional(),
   required_scopes: z.array(z.string()).optional(),
   detail: z.string().optional(),
+  display_version: z.int().nonnegative().optional(),
   reveal_step: z.int().nonnegative().optional(),
   reveal_steps: z.int().positive().optional(),
   t2_reason: z.union([visibilityField, liveRefusal.options[1].shape.t2_reason]).optional(),

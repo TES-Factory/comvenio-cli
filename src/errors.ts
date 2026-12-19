@@ -46,6 +46,7 @@ export class PublicCliError extends Error {
 
 export type CliPublicError = PublicError & {
   current?: Extract<LiveRefusal, { detail: "live_version_conflict" }>["current"];
+  display_version?: number;
   reveal_step?: number;
   reveal_steps?: number;
   t2_reason?: string;
@@ -228,6 +229,7 @@ export function formatCliError(error: CliPublicError): string {
   if (!error.detail) return text;
   const [first, ...rest] = text.split("\n");
   const detail = error.detail.split("\n").map((line) => `  ${line}`);
+  if (error.display_version !== undefined) detail.push(`  ${error.lang === "en" ? "Display version" : "Bildversion"} ${error.display_version}`);
   if (error.reveal_step !== undefined) detail.push(`  ${error.lang === "en" ? "Step" : "Schritt"} ${error.reveal_step} / ${error.reveal_steps}`);
   if (error.current) detail.push(`  ${error.lang === "en" ? "Current score" : "Aktueller Stand"}  ${JSON.stringify(error.current)}`);
   if (error.t2_reason && !error.t2_reason_detail) detail.push(`  ${error.t2_reason}`);

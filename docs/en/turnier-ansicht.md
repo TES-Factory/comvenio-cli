@@ -66,27 +66,41 @@ comvenio action call cai.turnier.03.tournament --input '{"operation":"update","t
 by a knockout, the first result-dependent pairing releases the entire edition. This can
 happen as soon as the last group match is confirmed.
 
-**Awards ceremony** with `cai.turnier.05.control`
+### Awards ceremony step by step
 
-1. Read the tournament with `cai.turnier.03.tournament` and `show`. Pass the displayed
-   `reveal_run` and `tournament_id` to `finish`, `reset`, `reveal_step` and `reveal`.
-   Review the preview before confirming each action.
-2. Use `finish`. For manual awards, send `reveal_step + 1` as the target `step` with
-   `reveal_step`. With five places and two tied for third, the sequence is fifth, both
-   thirds, second and first. Equal places across competitions and groups appear together.
-3. **Release everything** with `reveal`, even after first place. You can also do this
-   during play in either mode. Release is permanent. With no final places, only full release
-   is available. The series counts the edition once it is both finished and released.
+1. Read `cai.turnier.03.tournament` with `show`. Use `reveal_run` for `finish` and `reset`.
+   Once finished, tournaments with final places start on the waiting picture, even with open results.
+   Organisers see the full sequence under `ceremony.ceremony_steps`. Use `ceremony_control`
+   for the compact status. Without control rights it only returns `can_control_ceremony: false`.
+2. Check `capabilities.ceremony` in `cai.turnier.01.presets` and `ceremony_mode` in
+   `cai.turnier.16.view` with `tournament`. Pictures require both `supported` and `enabled`
+   and mode `active`. The public sequence ends at the current picture.
+3. For each `cai.turnier.05.control` command, copy `ceremony.run_id` and the displayed
+   `display_version` as `expected_version`. Choose a fresh UUID for `request_id`. The versions
+   below are examples. Review the effect, confirm with `comvenio action confirm` using the
+   supplied values and reload the tournament before deciding again.
 
 ```bash
-comvenio action call cai.turnier.05.control --input '{"operation":"reveal_step","tournament_id":"<tournament>","reveal_run":"<run>","step":1}' --json
-comvenio action call cai.turnier.05.control --input '{"operation":"reveal","tournament_id":"<tournament>","reveal_run":"<run>"}' --json
+comvenio action call cai.turnier.03.tournament --input '{"operation":"show","tournament_id":"<ID>"}' --json
+comvenio action call cai.turnier.03.tournament --input '{"operation":"ceremony_control","tournament_id":"<ID>"}' --json
+comvenio action call cai.turnier.16.view --input '{"operation":"tournament","tournament_id":"<ID>"}' --json
+comvenio action call cai.turnier.05.control --input '{"operation":"ceremony_start","tournament_id":"<ID>","run_id":"<run>","expected_version":1,"request_id":"<UUID>"}' --json
+comvenio action call cai.turnier.05.control --input '{"operation":"ceremony_display","direction":"next","tournament_id":"<ID>","run_id":"<run>","expected_version":2,"request_id":"<UUID>"}' --json
 ```
 
-Repeat with the same run and target. `changed: false` means that target was already reached.
-After a conflict, read again and decide anew. A reset changes the run and is blocked from
-the first step until full release. Settings stay locked after the first start. Create a new
-edition to hide results again after release.
+| Operation | Effect |
+|---|---|
+| `ceremony_start` | From picture 0 show all places below the top three together. Even an empty list locks reset for hidden results. |
+| `ceremony_display` | Use `next` for the question marks and then each occupied podium rank. Ties appear together. Use `previous` to go back one picture. Published places stay visible. |
+| `reveal_step` | With `direction: "next"`, start at picture 0 or advance one picture. |
+| `ceremony_show_all` | Jump to the final picture and permanently reveal all places. Hidden scores stay hidden. |
+| `reveal` | Permanently release all results without changing the picture, even during play or without final places. This also unlocks reset after a partial release. |
+
+With open results, picture commands only affect the display. During `paused`, only versioned full release
+is available if supported. Only in `legacy` use `reveal_run` with `reveal` or with `reveal_step` and the
+next numeric `step`. Never mix forms. If a reply is lost, read first and repeat only the identical order.
+`changed: false` means no change. After a conflict reload and confirm a new decision.
+A reset changes the run. A finished edition counts towards the series once results are open.
 
 **What you can see** depends on the state and your role.
 
@@ -244,9 +258,9 @@ The web app guide follows as soon as interface specifications with code anchors 
 - `cai.tournament.32.deadline` — show, set_deadline, set_policy (read, change) · Scopes: `event.read`, `event.write`
 - `cai.turnier.01.presets` — list (read) · Scopes: `event.read`
 - `cai.turnier.02.series` — list, show, create, update (read, change) · Scopes: `event.read`, `event.write`
-- `cai.turnier.03.tournament` — list, show, create, update, delete, anonymize (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
+- `cai.turnier.03.tournament` — list, show, ceremony_control, create, update, delete, anonymize (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.04.entries` — add, update, withdraw, reinstate (change, change with confirmation) · Scopes: `event.write`
-- `cai.turnier.05.control` — open, draft, start, next_round, finish, cancel, reset, reveal, reveal_step (change, change with confirmation) · Scopes: `event.write`
+- `cai.turnier.05.control` — open, draft, start, next_round, finish, cancel, reset, ceremony_start, ceremony_display, ceremony_show_all, reveal_step, reveal (change, change with confirmation) · Scopes: `event.write`
 - `cai.turnier.06.pairings` — set (change) · Scopes: `event.write`
 - `cai.turnier.07.games` — list (read) · Scopes: `event.read`
 - `cai.turnier.08.result` — set, confirm, table_set, table_confirm, claim, release, table_claim, table_release (change) · Scopes: `event.write`

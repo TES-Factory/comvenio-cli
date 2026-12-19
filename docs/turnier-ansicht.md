@@ -69,28 +69,42 @@ comvenio action call cai.turnier.03.tournament --input '{"operation":"update","t
 öffnet bereits die erste ergebnisabhängige Besetzung des Baums die ganze Wertung. Das kann
 schon beim Bestätigen des letzten Gruppenspiels passieren.
 
-**Siegerehrung** mit `cai.turnier.05.control`
+### Siegerehrung Schritt für Schritt
 
-1. Lies das Turnier mit `cai.turnier.03.tournament` und `show`. Übernimm die angezeigte
-   Laufkennung `reveal_run` zusammen mit `tournament_id` für `finish`, `reset`, `reveal_step` und
-   `reveal`. Prüfe vor jeder Bestätigung die Vorschau.
-2. Schließe mit `finish` ab. Beim manuellen Aufdecken ist das nächste Ziel `reveal_step + 1`.
-   Sende diese Zahl als `step` mit der Aktion `reveal_step`. Bei fünf Plätzen mit zwei Dritten
-   zeigen die Schritte nacheinander Platz 5, beide Dritten, Platz 2 und Platz 1.
-   Gleiche Plätze aller Wettbewerbe und Gruppen erscheinen zusammen.
-3. **Alles freigeben** mit `reveal` ist auch nach Platz 1 ein eigener Schritt. Das geht bereits
-   während des Turniers in beiden Modi und ist endgültig. Ohne platzierte Starts gibt es nur diese
-   Freigabe. Erst nach Freigabe und Abschluss zählt die Ausgabe für die Serie.
+1. Lies das Turnier mit `cai.turnier.03.tournament` und `show`. Für `finish` und `reset` brauchst du
+   `reveal_run`. Nach Abschluss mit Endplätzen beginnt die Ehrung beim Wartebild, auch bei offener Wertung.
+   Die Leitung sieht unter `ceremony.ceremony_steps` die ganze Bildfolge. Für den kurzen Steuerstand
+   verwende `ceremony_control`. Ohne Steuerrecht erhältst du nur `can_control_ceremony: false`.
+2. Prüfe `capabilities.ceremony` in `cai.turnier.01.presets` und `ceremony_mode` in
+   `cai.turnier.16.view` mit `tournament`. Bildwechsel erfordern `supported` und `enabled` auf
+   `true` und den Modus `active`. Die öffentliche Bildfolge endet beim aktuellen Bild.
+3. Übernimm für jeden Auftrag mit `cai.turnier.05.control` aus `ceremony` die `run_id` und die
+   angezeigte `display_version` als `expected_version`. Wähle je Absicht eine neue UUID als
+   `request_id`. Die Versionen unten sind Beispiele. Prüfe die Wirkung, bestätige mit
+   `comvenio action confirm` und den angezeigten Angaben und lies vor dem nächsten Schritt neu.
 
 ```bash
-comvenio action call cai.turnier.05.control --input '{"operation":"reveal_step","tournament_id":"<Turnier>","reveal_run":"<Lauf>","step":1}' --json
-comvenio action call cai.turnier.05.control --input '{"operation":"reveal","tournament_id":"<Turnier>","reveal_run":"<Lauf>"}' --json
+comvenio action call cai.turnier.03.tournament --input '{"operation":"show","tournament_id":"<ID>"}' --json
+comvenio action call cai.turnier.03.tournament --input '{"operation":"ceremony_control","tournament_id":"<ID>"}' --json
+comvenio action call cai.turnier.16.view --input '{"operation":"tournament","tournament_id":"<ID>"}' --json
+comvenio action call cai.turnier.05.control --input '{"operation":"ceremony_start","tournament_id":"<ID>","run_id":"<run>","expected_version":1,"request_id":"<UUID>"}' --json
+comvenio action call cai.turnier.05.control --input '{"operation":"ceremony_display","direction":"next","tournament_id":"<ID>","run_id":"<run>","expected_version":2,"request_id":"<UUID>"}' --json
 ```
 
-Bei einer Wiederholung bleiben Lauf und Ziel gleich. `changed: false` bedeutet, dass das Ziel
-schon erreicht ist. Bei einem Konflikt neu lesen und erneut entscheiden. Ein Reset wechselt den
-Lauf und ist vom ersten Schritt bis zur Vollfreigabe gesperrt. Die Einstellung bleibt nach dem
-ersten Start gesperrt. Für einen neuen verdeckten Durchgang nach Freigabe eine neue Ausgabe anlegen.
+| Aktion | Wirkung |
+|---|---|
+| `ceremony_start` | Zeigt ab Bild 0 alle Plätze hinter den ersten drei gemeinsam. Bei Verdeckung sperrt schon eine leere Liste das Zurücksetzen. |
+| `ceremony_display` | `next` zeigt zuerst die Fragezeichen und dann jeden belegten Podiumsplatz. Gleichstände erscheinen gemeinsam. `previous` geht ein Bild zurück. Veröffentlichte Plätze bleiben sichtbar. |
+| `reveal_step` | Mit `direction: "next"` bei Bild 0 starten, sonst ein Bild weiter. |
+| `ceremony_show_all` | **Podium zeigen** springt zum Schlussbild und deckt alle Plätze dauerhaft auf. Verdeckte Spielstände bleiben verdeckt. |
+| `reveal` | **Alles freigeben** veröffentlicht alle Ergebnisse endgültig und lässt das Bild stehen. Das geht schon während des Turniers und ohne Endplätze. Nach einer Teilfreigabe wird das Zurücksetzen damit wieder möglich. |
+
+Bei offener Wertung ändern Bildbefehle nur die Anzeige. In der Pause (`paused`) bleibt bei bestätigter
+Unterstützung die versionierte Vollfreigabe möglich. Nur im bisherigen Modus `legacy` verwendest du
+`reveal_run` mit `reveal` oder mit `reveal_step` und dem nächsten Zahlenziel `step`. Mische die Formen nie.
+Fehlt die Antwort, lies zuerst neu und wiederhole höchstens den identischen Auftrag.
+`changed: false` bedeutet, dass sich nichts geändert hat. Bei Konflikten neu lesen und erneut bestätigen.
+Ein Reset wechselt den Lauf. Die abgeschlossene Ausgabe zählt für die Serie, sobald die Wertung offen ist.
 
 **Was sichtbar ist** hängt vom Stand und der Rolle ab.
 
@@ -254,9 +268,9 @@ Web-App-Führung folgt, sobald UI-Spezifikationen mit Code-Ankern vorliegen.
 - `cai.tournament.32.deadline` — show, set_deadline, set_policy (lesen, ändern) · Scopes: `event.read`, `event.write`
 - `cai.turnier.01.presets` — list (lesen) · Scopes: `event.read`
 - `cai.turnier.02.series` — list, show, create, update (lesen, ändern) · Scopes: `event.read`, `event.write`
-- `cai.turnier.03.tournament` — list, show, create, update, delete, anonymize (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
+- `cai.turnier.03.tournament` — list, show, ceremony_control, create, update, delete, anonymize (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.04.entries` — add, update, withdraw, reinstate (ändern, ändern mit Bestätigung) · Scopes: `event.write`
-- `cai.turnier.05.control` — open, draft, start, next_round, finish, cancel, reset, reveal, reveal_step (ändern, ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.turnier.05.control` — open, draft, start, next_round, finish, cancel, reset, ceremony_start, ceremony_display, ceremony_show_all, reveal_step, reveal (ändern, ändern mit Bestätigung) · Scopes: `event.write`
 - `cai.turnier.06.pairings` — set (ändern) · Scopes: `event.write`
 - `cai.turnier.07.games` — list (lesen) · Scopes: `event.read`
 - `cai.turnier.08.result` — set, confirm, table_set, table_confirm, claim, release, table_claim, table_release (ändern) · Scopes: `event.write`

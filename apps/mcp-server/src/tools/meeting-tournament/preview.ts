@@ -2,6 +2,8 @@ import type { ComvenioApiClient } from "@comvenio/comvenio-client";
 import type { JsonValue, RequestContext } from "@comvenio/connector-contracts";
 
 import { turnierView } from "./handlers.ts";
+import { ceremonyRoutes } from "./ceremony.ts";
+import { ceremonyPreview } from "./ceremony-preview.ts";
 import type { K9ActionDefinition, K9OperationDefinition } from "./types.ts";
 
 type JsonObject = { [key: string]: JsonValue };
@@ -40,20 +42,19 @@ async function subject(input: JsonObject, definition: K9ActionDefinition, contex
 
 export async function buildK9Preview(definition: K9ActionDefinition, operation: K9OperationDefinition, inputValue: JsonValue, context: RequestContext, client: ComvenioApiClient): Promise<{ subject: string; summary: string; effects: JsonValue[] }> {
   const input = record(inputValue);
-  const current = await subject(input, definition, context, client);
+  const control = definition.action_id === "cai.turnier.05.control";
   const effects: JsonValue[] = [
     { type: "risk", risk_class: operation.risk_class },
     { type: "backend_rbac_recheck", enabled: true },
   ];
+  if (control && Object.hasOwn(ceremonyRoutes, operation.operation)) {
+    const { summary, publishes } = await ceremonyPreview(operation.operation, input, context, client);
+    effects.push({ type: "domain_effect", operation: operation.operation, recoverable: !publishes });
+    return { subject: "Siegerehrung", summary, effects };
+  }
+  const current = await subject(input, definition, context, client);
   if (current.state) effects.push({ type: "current_state", value: current.state });
-  if (definition.action_id === "cai.turnier.05.control") {
-    if (operation.operation === "reveal" || operation.operation === "reveal_step") {
-      effects.push({ type: "domain_effect", operation: operation.operation, recoverable: false });
-      const summary = operation.operation === "reveal"
-        ? "Alle Ergebnisse und Platzierungen dieser Durchführung endgültig freigeben?"
-        : `Schritt ${input.step} der Siegerehrung aufdecken? Spielstände bleiben bis zur vollständigen Freigabe verdeckt.`;
-      return { subject: current.label, summary, effects };
-    }
+  if (control) {
     if (operation.operation === "finish") {
       effects.push({ type: "domain_effect", operation: "finish" });
       return { subject: current.label, summary: "Turnier abschließen? Bei automatischer Freigabe werden alle Ergebnisse sichtbar.", effects };

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { capability, ceremonyControl, ceremonyMode, ceremonyOrder, ceremonyPlan, place, publicCeremony, viewerPermissions } from "./ceremony.ts";
 import { activeLiveScore, liveGoals, livePair, liveScoreFields, liveSet } from "@comvenio/connector-contracts";
 
 import { isIanaTimeZone } from "../event-plan/calendar.ts";
@@ -509,9 +510,8 @@ const oView = {
     round: oInt, rounds_planned: oInt, games_in_round: oInt, games_reported_in_round: oInt, games_confirmed_in_round: oInt,
   }).partial().nullable(),
   revealed_from_rank: oInt.positive().nullable(),
-  revealed_places: z.array(z.object({
-    competition: oStr, group: oStr.nullable(), rank: oInt.positive(), rank_to: oInt.positive(), start_no: oInt, label: oStr.nullable(),
-  })),
+  revealed_places: z.array(place),
+  ceremony_mode: ceremonyMode, ceremony: publicCeremony,
   // tournament (section 4)
   id: uuid, club_id: uuid, series_id: uuid.nullable(), edition: oStr.nullable(), title: oStr, sport: oStr, format: oStr, status: oStr, phase: oStr,
   starts_at: oStr.nullable(), venue: oStr.nullable(), appearance: oStr, video: z.object({ provider: oStr, id: oStr }).partial().strip().nullable(),
@@ -544,12 +544,13 @@ const oView = {
   tips: z.object({ count: oInt, mine: oInt.nullable(), winner_start_nos: z.array(oInt), correct: oInt }).partial().strip(),
 } as const;
 const turnierOutputs = {
-  "cai.turnier.01.presets": { capabilities: z.object({ results_visibility: z.object({ supported: z.boolean(), enabled: z.boolean() }).partial().optional() }),
+  "cai.turnier.01.presets": { capabilities: z.object({ results_visibility: capability.optional(), ceremony: capability.optional() }),
     presets: z.array(z.object({ key: oStr, label: oStr, sport: oStr, format: oStr, description: oText, settings: oSettings, frame_settings: oFrameSettings }).partial().strip()).max(20), sports: z.array(oStr).max(10), formats: z.array(oStr).max(10) },
   "cai.turnier.02.series": { ...oSeries, series: z.array(z.object(oSeries).partial().strip()).max(500) },
-  "cai.turnier.03.tournament": { ...oTournament, my_points, tournaments: z.array(oTournamentObject).max(500), entries: z.array(oEntry).max(500), rounds: z.array(oRound).max(20), deleted: z.boolean() },
+  "cai.turnier.03.tournament": { ...oTournament, my_points, ceremony: ceremonyPlan.partial(), viewer_permissions: viewerPermissions,
+    tournaments: z.array(oTournamentObject).max(500), entries: z.array(oEntry).max(500), rounds: z.array(oRound).max(20), deleted: z.boolean() },
   "cai.turnier.04.entries": { id: uuid, start_no: oInt, name: oStr, kind: oStr, status: oStr, members: oEntry.shape.members, entries: z.array(oEntry).max(500) },
-  "cai.turnier.05.control": { ...oTournament, changed: z.boolean() },
+  "cai.turnier.05.control": { ...oTournament, ...ceremonyControl.shape, changed: z.boolean() },
   "cai.turnier.06.pairings": { round: oRound, games: z.array(oGame).max(300) },
   "cai.turnier.07.games": { ...personalResults, tournament_id: uuid, current_round: oInt, pairings_missing: z.boolean(), games: z.array(oGame).max(3000) },
   "cai.turnier.08.result": oGame.shape,
@@ -611,7 +612,7 @@ const turnierSchemas = {
   ])),
   "cai.turnier.03.tournament": tcontract(turnierOutputs["cai.turnier.03.tournament"], union([
     grouped("list", { status: turnierStatus.optional(), series_id: uuid.optional() }),
-    grouped("show", turnierTournament),
+    grouped("show", turnierTournament), grouped("ceremony_control", turnierTournament),
     grouped("create", {
       ...dayOptions, ...resultOptions, copy_from: uuid.optional(), request_key: uuid.optional(),
       title: z.string().trim().min(1).max(200),
@@ -642,13 +643,18 @@ const turnierSchemas = {
     grouped("withdraw", { ...turnierTournament, entry_id: uuid }),
     grouped("reinstate", { ...turnierTournament, entry_id: uuid }),
   ])),
-  "cai.turnier.05.control": tcontract(turnierOutputs["cai.turnier.05.control"], union([
+  "cai.turnier.05.control": tcontract(turnierOutputs["cai.turnier.05.control"], z.union([
     grouped("open", turnierTournament), grouped("draft", turnierTournament),
     grouped("start", { ...turnierTournament, seed: z.number().int().min(0).max(2_147_483_647).optional() }),
     grouped("next_round", { ...turnierTournament, seed: z.number().int().min(0).max(2_147_483_647).optional() }),
     grouped("finish", { ...runTarget, early: z.boolean().default(false) }),
     grouped("cancel", turnierTournament), grouped("reset", runTarget),
     grouped("reveal", runTarget), grouped("reveal_step", { ...runTarget, step: z.int().positive() }),
+    grouped("ceremony_start", { ...turnierTournament, ...ceremonyOrder }),
+    grouped("ceremony_show_all", { ...turnierTournament, ...ceremonyOrder }),
+    grouped("ceremony_display", { ...turnierTournament, ...ceremonyOrder, direction: z.enum(["next", "previous"]) }),
+    grouped("reveal", { ...turnierTournament, ...ceremonyOrder }),
+    grouped("reveal_step", { ...turnierTournament, ...ceremonyOrder, direction: z.literal("next") }),
   ])),
   "cai.turnier.06.pairings": tcontract(turnierOutputs["cai.turnier.06.pairings"], single({
     ...turnierTournament, round: z.number().int().min(1).max(20),

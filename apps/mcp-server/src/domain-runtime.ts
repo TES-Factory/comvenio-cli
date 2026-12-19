@@ -1019,7 +1019,10 @@ function confirmationPreview(
   const parsed = domainConfirmationPreviewSchema.safeParse(preview);
   if (!parsed.success) return null;
   // The ceremony preview contains a fixed sentence with the requested step, never a tournament title.
-  if (result.action_id === "cai.turnier.05.control" && ["finish", "reveal", "reveal_step"].includes(String(result.operation))) {
+  if (result.action_id === "cai.turnier.05.control" && ["finish", "reveal", "reveal_step", "ceremony_start", "ceremony_display", "ceremony_show_all"].includes(String(result.operation))) {
+    if (typeof parsed.data.summary !== "string" || !parsed.data.summary.trim() || parsed.data.summary.length > 1_000) {
+      throw new Error("Die Wirkungsvorschau fehlt.");
+    }
     return { ...parsed.data, safe_summary: parsed.data.summary };
   }
   return parsed.data;

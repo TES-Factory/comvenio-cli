@@ -31,6 +31,109 @@ const caps = (supported: boolean, enabled: boolean) => ({ capabilities: { result
 const enabled = caps(true, true);
 const create = { title: "Cup", preset: "preiswatten" };
 
+const order = { run_id: reveal_run, expected_version: 1, request_id: game_id };
+const permission = { can_control_ceremony: true };
+const capability = { capabilities: { ceremony: { supported: true, enabled: true } } };
+
+test("16 keeps a neutral wait and never accepts a future picture or a row outside the released places", async () => {
+  const wait = { step: 0, kind: "waiting", rank: null, entries: [] };
+  const neutral = { ...hidden, ceremony_mode: "active", revealed_places: [], revealed_from_rank: null,
+    ceremony: { state: "waiting", display_step: 0, display_version: 1, ceremony_steps: [wait] } };
+  const row = { competition: "main", group: null, rank: 4, rank_to: 4, start_no: 2, label: "Secret" };
+  const list = { step: 1, kind: "list", rank: null, entries: [row] };
+  const injected = { ...neutral, ceremony: { ...neutral.ceremony, ceremony_steps: [wait, list] } };
+  const f = fixture(neutral, injected, { ...injected, results_state: "partial", ceremony: { ...injected.ceremony, display_step: 1 } },
+    { ceremony: neutral.ceremony, ceremony_mode: "active", items: [] });
+  expect(await f.call(16, "tournament", target)).toEqual(neutral);
+  for (let i = 0; i < 2; i++) expect(JSON.stringify(await f.call(16, "tournament", target))).not.toContain("Secret");
+  expect(await f.call(16, "ticker", target)).toEqual({ items: [] });
+});
+
+test("05 explicit alias replay keeps the full original command and uses the returned current state", async () => {
+  const body = { ...order, direction: "next" };
+  const replay = { changed: false, viewer_permissions: permission, id: tournament_id, cache_generation: 1,
+    ceremony: { run_id: reveal_run, display_version: 7, display_step: 0, next_display_step: 1, state: "waiting" } };
+  const f = fixture({ ...replay, changed: true }, replay);
+  await f.call(5, "reveal_step", { ...target, ...body });
+  expect(await f.call(5, "reveal_step", { ...target, ...body })).toEqual(replay);
+  expect(f.sent.map(req => req.body)).toEqual([body, body]);
+});
+
+test("01, 03 and 16 preserve separate ceremony projections through rollout and reduced reads", async () => {
+  const f = fixture(capability, hidden, { viewer_permissions: { can_control_ceremony: false } }, ...["legacy", "active", "paused", "active"].map(ceremony_mode => ({ ceremony_mode })));
+  expect(await f.call(1, "list")).toEqual(capability);
+  expect(await f.call(3, "show", target)).toEqual(hidden);
+  expect(await f.call(3, "ceremony_control", target)).toEqual({ viewer_permissions: { can_control_ceremony: false } });
+  expect(f.sent[2]).toMatchObject({ method: "GET", path: `/v2/tournaments/${tournament_id}/ceremony/control`, query: { club_id, view: "management" } });
+  for (const ceremony_mode of ["legacy", "active", "paused", "active"]) {
+    expect(await f.call(16, "tournament", target)).toEqual({ ceremony_mode });
+  }
+});
+
+test("03 full plan, 16 visible rows, 05 compact response at every picture, including gaps and 51 shared winners", async () => {
+  for (const ranks of [[3, 3, 2, 1], [2, 1], [3, 3, 1, 1], Array<number>(51).fill(1)]) {
+    const podium = [...new Set(ranks)];
+    const steps = ["waiting", "list", "podium", ...podium.map(() => "rank")].map((kind, step) => ({
+      kind, step, rank: podium[step - 3] ?? null, release_target: Math.max(0, step - 2),
+    }));
+    const rows = ranks.map((rank, i) => ({ rank, rank_to: rank + ranks.filter(r => r === rank).length - 1,
+      competition: "main", group: null, start_no: i + 1, label: "Team " + i }));
+    for (const open of [false, true]) {
+      let released = 0;
+      for (const [version, display_step] of [...steps.map(s => s.step), 2].entries()) {
+        const final = display_step === steps.length - 1;
+        released = open ? 0 : Math.max(released, steps[display_step]!.release_target);
+        const common = { state: final ? "final" : display_step ? "presenting" : "waiting", display_step, display_version: version + 1,
+          ceremony_started_at: version ? "2026-12-19T13:00:00Z" : null, ceremony_completed_at: version >= steps.length - 1 ? "2026-12-19T13:01:00Z" : null };
+        const privateStage = { ...common, run_id: reveal_run, next_display_step: final ? null : display_step + 1 };
+        const detail = { ...management, ceremony: { ...privateStage, ceremony_steps: steps }, reveal_steps: podium.length,
+          results_hidden: !open, results_state: open ? "open" : version ? "partial" : "hidden", reveal_step: released };
+        const control = { id: tournament_id, cache_generation: 1, viewer_permissions: permission, ceremony: privateStage };
+        const pictures = steps.slice(0, display_step + 1).map(({ step, kind, rank }) => ({ step, kind, rank, entries: rows.filter(r => r.rank === rank) }));
+        const view = { ceremony_mode: "active", results_state: detail.results_state, results_hidden: !open,
+          revealed_places: rows.filter(r => podium.indexOf(r.rank) < released), revealed_from_rank: podium[released - 1] ?? null,
+          ceremony: { ...common, ceremony_steps: pictures } };
+        const f = fixture(detail, control, { ...view, run_id: reveal_run, ceremony: { ...view.ceremony, ...privateStage, release_target: 2 } },
+          { ...control, changed: true, ceremony: detail.ceremony, entries: rows, reveal_run });
+        expect(await f.call(3, "show", target)).toEqual(detail);
+        expect(await f.call(3, "ceremony_control", target)).toEqual(control);
+        expect(await f.call(16, "tournament", target)).toEqual(view);
+        if (!version) continue;
+        const direction = version === steps.length ? "previous" : "next";
+        const body = { ...order, expected_version: version, direction };
+        expect(await f.call(5, direction === "next" ? "reveal_step" : "ceremony_display", { ...target, ...body })).toEqual({ ...control, changed: true });
+        expect(f.sent.at(-1)?.body).toEqual(body);
+      }
+    }
+  }
+});
+
+test("05 strict forms and critical management gate, no mixing of numeric and versioned targets", () => {
+  for (const operation of ["ceremony_start", "ceremony_display", "ceremony_show_all", "reveal", "reveal_step"]) {
+    const input = { club_id, ...target, operation, ...order, ...(["ceremony_display", "reveal_step"].includes(operation) ? { direction: "next" } : {}) };
+    expect(definitions[id(5)].operations[operation]).toMatchObject({ risk_class: "critical_write", execution_gate: "agenda_confirmation",
+      external_effect: "comvenio_public", permission_policy: { any_of: ["tournament_manage", "manage_tournaments"] } });
+    expect(schemas[id(5)].input.parse(input)).toEqual(input);
+    for (const bad of [{ reveal_run }, { step: 1 }, { request_id: "bad" }, { run_id: undefined }, { expected_version: true },
+      { expected_version: -1 }, { expected_version: 0.1 }, { direction: operation === "ceremony_display" ? undefined : "previous" }]) {
+      expect(schemas[id(5)].input.safeParse({ ...input, ...bad }).success).toBe(false);
+    }
+  }
+});
+
+test("05 conflicts expose only reviewed fields and never retry or downgrade the order", async () => {
+  for (const detail of ["ceremony_disabled", "ceremony_not_allowed", "ceremony_request_conflict", "ceremony_input_too_fast",
+    "ceremony_version_required", "ceremony_version_conflict", "reveal_run_changed", "tournament_invalid"]) {
+    const error = { detail, ...(detail === "ceremony_version_conflict" ? { display_version: 0 } : {}),
+      ...(detail === "tournament_invalid" ? { t2_reason: "run_id" } : {}) };
+    const f = http(() => Response.json({ ...error, current: management }, { status: detail === "tournament_invalid" ? 422 : 409 }));
+    const answer = await f.run(5, "reveal_step", { ...target, ...order, direction: "next" });
+    expect(answer).toMatchObject(error);
+    expect(answer).not.toHaveProperty("current");
+    expect(f.calls).toHaveLength(1);
+  }
+});
+
 type Request = { path: string; method: string; query?: Record<string, string>; body?: unknown };
 function fixture(...answers: unknown[]) {
   const sent: Request[] = [];
@@ -104,7 +207,7 @@ test("05 preview shows target, same and delayed steps leave all places protected
   for (const bad of [0, true, "1", 1.5, -1]) {
     expect(schemas[id(5)].input.safeParse({ club_id, operation: "reveal_step", ...step(1), step: bad }).success).toBe(false);
   }
-  const f = fixture({ ...management, title: "Cup", status: "finished", secret: "private" });
+  const f = fixture({ ...management, title: "Cup", status: "finished", secret: "private" }, { ceremony_mode: "legacy" });
   const def = definitions[id(5)];
   for (const name of ["reveal", "reveal_step"]) expect(def.operations[name]?.execution_gate).toBe("agenda_confirmation");
   const preview = await buildK9Preview(def, def.operations.reveal_step!, { club_id, ...step(1) }, context, f.client);

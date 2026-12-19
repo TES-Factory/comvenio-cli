@@ -60,7 +60,13 @@ article under `fehler/` with meaning, typical causes and solution.
 | `results_visibility_disabled` | New result visibility settings are disabled. | Check that both `supported` and `enabled` are true in the presets. Existing hidden results can still be released. |
 | `results_visibility_locked` | Settings changed after the first start or a reset was attempted during awards. | Use `reveal` for full release. Reset becomes available again after release. |
 | `results_hidden_knockout` | A competition starts with a straight knockout. | Check all competitions. Add a group stage or create an open edition. |
-| `tournament_invalid` | Invalid run, target step or setting. | Check the field in `t2_reason`. Use the displayed run and an integer step starting at 1. |
+| `tournament_invalid` | Invalid command or setting. | Check `t2_reason`. Use the displayed run and integer display version (0 or higher). Keep numeric targets separate from picture commands. |
+| `ceremony_disabled` | Picture controls are currently disabled. | Check availability and mode again. |
+| `ceremony_request_conflict` | The request ID belongs to another command. | Reload the state and use a new ID for a new intent. |
+| `ceremony_version_conflict` | The display version has changed. | Reload the state and confirm the intended effect again. |
+| `ceremony_input_too_fast` | Two commands were less than 400 milliseconds apart. | Reload the state and decide again. |
+| `ceremony_not_allowed` | The requested picture is unavailable. | Check completion, final places and the current picture. |
+| `ceremony_version_required` | A numeric rank target is no longer sufficient. | Read the display version and confirm the next picture change. |
 | `reveal_run_changed` | The tournament has been reset. | Reload the tournament and decide again for the new run. |
 | `reveal_not_allowed` | Release is unavailable at this stage. | Individual steps require a manual finish with final places and hidden results. |
 | `reveal_step_conflict` | The target skips a step or goes beyond the last place. | Read `reveal_step` and `reveal_steps` again. Confirm only the next step. |
