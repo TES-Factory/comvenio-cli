@@ -382,6 +382,8 @@ const REGEL_TITEL: Record<string, string> = {
   ENTRY_NOT_APPROVED: "Freigabe je Buchung",
   RECEIPT_MISSING: "Beleg oder Begründung je Buchung",
   SELF_ISSUED: "Eigenbelege",
+  // finanz-pruefsicherheit v1d § 4: the same receipt content at several entries of the plan.
+  RECEIPT_DUPLICATE: "Gleicher Beleg an mehreren Buchungen",
   SPHERE_MISSING: "Steuerliche Sphäre je Posten",
   TAX_PROFILE_MISSING: "Steuerprofil für den Zeitraum",
   VAT_MISSING: "Umsatzsteuer-Angabe je Buchung",
@@ -397,6 +399,7 @@ const REGEL_TITEL: Record<string, string> = {
   ENTRY_WITHOUT_ACCOUNT: "Geldkonto je Buchung",
   OUT_OF_PERIOD: "Buchungsdatum im Zeitraum",
   LATE_ENTRY: "Zeitgerechte Erfassung",
+  ENTRY_BEFORE_EVENT: "Erfasst vor dem Buchungstag",
   SOFT_DELETED_ENTRY: "Weich gelöschte Altbuchungen",
   PROCEDURE_DOC_MISSING: "Verfahrensdokumentation",
 };
