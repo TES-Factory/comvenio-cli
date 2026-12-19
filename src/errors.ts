@@ -11,6 +11,7 @@ import {
   publicErrorCode,
   publicFieldNames,
   publicLiveRefusal,
+  publicVisibilityRefusal, type VisibilityRefusal,
   type LiveRefusal,
   renderPublicError,
   resolvePublicErrorLang,
@@ -45,6 +46,8 @@ export class PublicCliError extends Error {
 
 export type CliPublicError = PublicError & {
   current?: Extract<LiveRefusal, { detail: "live_version_conflict" }>["current"];
+  reveal_step?: number;
+  reveal_steps?: number;
   t2_reason?: string;
   t2_reason_detail?: string;
   /**
@@ -112,6 +115,7 @@ export function toPublicError(
   let keys: string[] = [];
   let eventId: string | undefined;
   let live: LiveRefusal | undefined;
+  let visibility: VisibilityRefusal | undefined;
 
   if (error instanceof PublicCliError) {
     code = error.code;
@@ -130,6 +134,7 @@ export function toPublicError(
       // Current connector answer: `code` is already the public code.
       code = data.code;
       if (typeof data.detail === "string") detail = data.detail;
+      visibility = publicVisibilityRefusal(code, data);
       if (detail === "live_version_conflict" || detail === "live_invalid") live = publicLiveRefusal(code, data);
       // Saved, the answer unreadable (decision 2026-12-11): the id only as a UUID, never free text.
       if ((code === "SAVED_RESPONSE_UNREADABLE" || code === "FIELD_NOT_SAVED") && typeof data.saved_id === "string" && SAVED_ID.test(data.saved_id)) {
@@ -215,7 +220,7 @@ export function toPublicError(
   // A machine grant cannot run `comvenio login`: the way out is the grant in the club
   // settings (the detail line says so), never a browser sign-in.
   const result = code === "AUTH_REQUIRED" && options.machine_grant ? { ...rendered, next_command: null } : rendered;
-  return cleaned ? { ...result, detail: cleaned, ...live } : result;
+  return cleaned ? { ...result, detail: cleaned, ...live, ...visibility } : result;
 }
 
 export function formatCliError(error: CliPublicError): string {
@@ -223,6 +228,7 @@ export function formatCliError(error: CliPublicError): string {
   if (!error.detail) return text;
   const [first, ...rest] = text.split("\n");
   const detail = error.detail.split("\n").map((line) => `  ${line}`);
+  if (error.reveal_step !== undefined) detail.push(`  ${error.lang === "en" ? "Step" : "Schritt"} ${error.reveal_step} / ${error.reveal_steps}`);
   if (error.current) detail.push(`  ${error.lang === "en" ? "Current score" : "Aktueller Stand"}  ${JSON.stringify(error.current)}`);
   if (error.t2_reason && !error.t2_reason_detail) detail.push(`  ${error.t2_reason}`);
   return [first, ...detail, ...rest].join("\n");

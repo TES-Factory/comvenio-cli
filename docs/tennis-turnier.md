@@ -27,6 +27,8 @@ die Gegenseite bestätigt; die Turnierleitung entscheidet bei Streit. Der Baum m
 
 ## Abläufe
 
+Ergebnisse sind zunächst offen. Mit `results_hidden: true` kannst du sie vor dem ersten Start [verdecken und zur Siegerehrung aufdecken](turnier-ansicht.md). Reines K.-o. setzt offene Ergebnisse voraus. Die erste aus Gruppenergebnissen bestimmte K.-o.-Paarung gibt alles frei.
+
 ### Turnier anlegen
 
 1. Vorlagen ansehen: `comvenio action call cai.turnier.01.presets`. Für Tennis gibt es
@@ -65,7 +67,7 @@ die Gegenseite bestätigt; die Turnierleitung entscheidet bei Streit. Der Baum m
    bestätigt (`match_confirm`) oder widerspricht (`match_dispute`, gern mit eigenem Ergebnis). Die
    Leitung setzt oder bestätigt mit `cai.turnier.15.matches` (`set` mit `confirm: true`, `confirm`).
    Mit jedem bestätigten Ergebnis rückt der Sieger auf.
-4. Abschließen: `cai.turnier.05.control` mit `operation: finish`, wenn alle Spiele bestätigt sind.
+4. Lies `reveal_run` mit `cai.turnier.03.tournament` und `show`. Übergib den Wert an `cai.turnier.05.control` mit `operation: finish`, wenn alle Spiele bestätigt sind.
    Die Plätze stehen dann in `cai.turnier.09.evaluate` (`standings`).
 
 ### Laufenden Satz melden
@@ -241,7 +243,7 @@ Web-App-Führung folgt, sobald UI-Spezifikationen mit Code-Ankern vorliegen.
 - `cai.turnier.02.series` — list, show, create, update (lesen, ändern) · Scopes: `event.read`, `event.write`
 - `cai.turnier.03.tournament` — list, show, create, update, delete, anonymize (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.04.entries` — add, update, withdraw, reinstate (ändern, ändern mit Bestätigung) · Scopes: `event.write`
-- `cai.turnier.05.control` — open, draft, start, next_round, finish, cancel, reset (ändern, ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.turnier.05.control` — open, draft, start, next_round, finish, cancel, reset, reveal, reveal_step (ändern, ändern mit Bestätigung) · Scopes: `event.write`
 - `cai.turnier.06.pairings` — set (ändern) · Scopes: `event.write`
 - `cai.turnier.07.games` — list (lesen) · Scopes: `event.read`
 - `cai.turnier.08.result` — set, confirm, table_set, table_confirm, claim, release, table_claim, table_release (ändern) · Scopes: `event.write`

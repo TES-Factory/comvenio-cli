@@ -5,6 +5,7 @@ import {
   publicErrorCode,
   publicFieldNames,
   publicLiveRefusal,
+  publicVisibilityRefusal,
   publicReasonSentence,
   renderPublicError,
   type RequestContext,
@@ -1429,6 +1430,8 @@ export function publicToolError(
   // event-copy v1 § 5.2: a copy refusal of the connector names its keys and the festival root.
   const copy = copyRefusalExtras(error);
   const code = copy?.public_code ?? (connectorError ? publicErrorCode({ ...connectorError, effect }) : "UNKNOWN_ERROR");
+  const visibility = actionId?.startsWith("cai.turnier.") && connectorError?.visibility_refusal
+    ? publicVisibilityRefusal(code, connectorError.visibility_refusal) : undefined;
   const live = actionId === "cai.turnier.15.matches" && connectorError?.live_refusal
     ? publicLiveRefusal(code, connectorError.live_refusal) : undefined;
   // The reason as the reviewed code: a finance-service conflict arrives as "<code>: <text>",
@@ -1462,7 +1465,7 @@ export function publicToolError(
     // adds "Es wurde nichts geschrieben." to the message, so the text, the CLI's terminal text
     // and its --json say it too (steuerprofil v1 § 7, review 1edc32a6, finding 3).
     // A reviewed list form (positions, meals) takes the sentence of its code.
-    reason: live?.detail === "live_invalid" ? live.t2_reason_detail ?? live.detail : live?.detail ?? festivalListCode(reviewedReason) ?? reviewedReason,
+    reason: live?.detail === "live_invalid" ? live.t2_reason_detail ?? live.detail : live?.detail ?? visibility?.detail ?? festivalListCode(reviewedReason) ?? reviewedReason,
     // The real waiting time of a RATE_LIMITED answer (test festival 2026-12-10).
     retry_after_seconds: retryAfter,
     ...(copy ? { keys: copy.keys, event_id: copy.event_id } : {}),
@@ -1530,6 +1533,7 @@ export function publicToolError(
       ...publicFields,
       ...(detail ?? reasonDetail ? { detail: detail ?? reasonDetail } : {}),
       ...live,
+      ...visibility,
       ...(retryAfter !== null ? { retry_after_seconds: retryAfter } : {}),
       ...(copy && copy.keys.length > 0 ? { keys: [...copy.keys] } : {}),
       ...(copy?.event_id ? { event_id: copy.event_id } : {}),
