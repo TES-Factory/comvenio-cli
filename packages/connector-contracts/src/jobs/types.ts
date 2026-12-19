@@ -89,7 +89,8 @@ export type FairUseBucket =
   | "reversible_write"
   | "critical_flow"
   | "import_export"
-  | "heavy_job";
+  | "heavy_job"
+  | "receipt_upload";
 
 export type FairUseKeyDimension = "ip" | "subject_id" | "club_id";
 
