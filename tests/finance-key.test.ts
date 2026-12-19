@@ -173,6 +173,18 @@ describe("Entsperren nur, wo der Verein eingerichtet ist", () => {
     expect((error as PublicCliError).detail).toContain("comvenio finance pair");
   });
 
+  test("ohne Finanzbereich im Zugang (Prüfer ohne Finanzrecht) eine klare Meldung statt UNKNOWN_ERROR", async () => {
+    // Befund B-2026-12-19-5-01: the connector does not offer cv_finance_40_crypto to a sign-in
+    // without a finance right and answers on the protocol layer, uncoded.
+    const store = new DeviceKeyStore("dev", () => memoryBackend());
+    const client = { async callAction() { throw new ConnectorClientError("MCP error -32602: Tool cv_finance_40_crypto not found"); } };
+    const error = await unlockIfSetUp(client as never, store).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(PublicCliError);
+    expect((error as PublicCliError).code).toBe("PERMISSION_DENIED");
+    expect((error as PublicCliError).detail).toContain("Web-App");
+    expect((error as PublicCliError).detail).toContain("Prüfung");
+  });
+
   test("andere Fehler beim Status werden nicht verschluckt", async () => {
     const store = new DeviceKeyStore("dev", () => memoryBackend());
     const client = { async callAction() { throw refusal("UPSTREAM_UNAVAILABLE"); } };
