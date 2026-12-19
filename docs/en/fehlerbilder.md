@@ -50,7 +50,7 @@ Request id: …
 command, help reference, request id and language. The language is chosen
 with `--lang de|en`, otherwise the system's language setting, otherwise
 German. All codes with their texts are in
-[fehler/katalog.json](fehler/katalog.json); each code also has its own
+[fehler/katalog.json](../fehler/katalog.json); each code also has its own
 article under `fehler/` with meaning, typical causes and solution.
 
 ## Symptoms
