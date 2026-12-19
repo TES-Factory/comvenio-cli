@@ -115,6 +115,9 @@ export const FAIR_USE_BUCKET_SCHEMA = z.enum([
   "critical_flow",
   "import_export",
   "heavy_job",
+  // Receipts of the bookkeeping: many small files per club and year (DEV 2026-12-19:
+  // 3 per hour under import_export left a treasurer 60+ hours for 200 receipts).
+  "receipt_upload",
 ]);
 
 export const FAIR_USE_POLICY_SCHEMA = z.object({
@@ -128,7 +131,7 @@ export const FAIR_USE_POLICY_SCHEMA = z.object({
 
 export const RATE_LIMIT_CONFIG_SCHEMA = z.object({
   contract_version: z.literal("1.0.0"),
-  policies: z.array(FAIR_USE_POLICY_SCHEMA).length(6),
+  policies: z.array(FAIR_USE_POLICY_SCHEMA).length(FAIR_USE_BUCKET_SCHEMA.options.length),
   max_concurrent_heavy_jobs_per_subject_club: z.literal(1),
   polling_seconds: z.tuple([
     z.literal(1),
@@ -141,7 +144,7 @@ export const RATE_LIMIT_CONFIG_SCHEMA = z.object({
 }).strict().superRefine((config, context) => {
   const expected = new Set(FAIR_USE_BUCKET_SCHEMA.options);
   for (const policy of config.policies) expected.delete(policy.bucket);
-  if (expected.size > 0 || new Set(config.policies.map((policy) => policy.bucket)).size !== 6) {
+  if (expected.size > 0 || new Set(config.policies.map((policy) => policy.bucket)).size !== FAIR_USE_BUCKET_SCHEMA.options.length) {
     context.addIssue({
       code: "custom",
       message: "Jeder Fair-Use-Bucket muss genau einmal konfiguriert sein.",

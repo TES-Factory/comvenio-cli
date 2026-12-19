@@ -34,7 +34,7 @@ export interface JobExecutor {
   readonly operation: string;
   /** Scopes the job actor is requested with; a subset of the action's OAuth scopes. */
   readonly required_scopes: readonly OAuthScope[];
-  readonly fair_use_bucket: "import_export" | "heavy_job";
+  readonly fair_use_bucket: "import_export" | "heavy_job" | "receipt_upload";
   readonly cancellable: boolean;
   execute(context: JobExecutionContext): Promise<JsonValue>;
   /**

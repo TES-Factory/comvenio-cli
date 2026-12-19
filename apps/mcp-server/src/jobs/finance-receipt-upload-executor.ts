@@ -75,7 +75,7 @@ export const FINANCE_RECEIPT_UPLOAD_EXECUTOR: JobExecutor = Object.freeze({
   action_id: RECEIPT_UPLOAD_ACTION_ID,
   operation: "upload",
   required_scopes: Object.freeze(["finance.write", "files.import", "files.write"] as const),
-  fair_use_bucket: "import_export" as const,
+  fair_use_bucket: "receipt_upload" as const,
   cancellable: false,
   async execute(job: JobExecutionContext): Promise<JsonValue> {
     const context = job.envelope.context;

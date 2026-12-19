@@ -117,6 +117,7 @@ describe("K15 jobs and fair-use contract", () => {
         { bucket: "critical_flow", limit: 10, window_seconds: 60, key_dimensions: ["subject_id", "club_id"] },
         { bucket: "import_export", limit: 3, window_seconds: 3600, key_dimensions: ["subject_id", "club_id"] },
         { bucket: "heavy_job", limit: 5, window_seconds: 3600, key_dimensions: ["subject_id", "club_id"] },
+        { bucket: "receipt_upload", limit: 120, window_seconds: 3600, key_dimensions: ["subject_id", "club_id"] },
       ],
       max_concurrent_heavy_jobs_per_subject_club: 1,
       polling_seconds: [1, 2, 4, 8, 15],

@@ -25,7 +25,7 @@ export interface InternalJobRecord {
    */
   call_reference?: UUID;
   idempotency_key: UUID;
-  fair_use_bucket: "import_export" | "heavy_job";
+  fair_use_bucket: "import_export" | "heavy_job" | "receipt_upload";
   heavy_slot_key: string | null;
   cancellable: boolean;
 }
@@ -54,7 +54,7 @@ export interface JobStartRequest {
   /** See InternalJobRecord.call_reference. */
   call_reference?: UUID;
   idempotency_key: UUID;
-  fair_use_bucket: "import_export" | "heavy_job";
+  fair_use_bucket: "import_export" | "heavy_job" | "receipt_upload";
   cancellable: boolean;
 }
 

@@ -36,6 +36,12 @@
       "limit": 5,
       "window_seconds": 3600,
       "key_dimensions": ["subject_id", "club_id"]
+    },
+    {
+      "bucket": "receipt_upload",
+      "limit": 120,
+      "window_seconds": 3600,
+      "key_dimensions": ["subject_id", "club_id"]
     }
   ],
   "max_concurrent_heavy_jobs_per_subject_club": 1,
