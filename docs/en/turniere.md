@@ -33,6 +33,37 @@ A critical (`critical_write`) action first returns a preview with a `preview_id`
 
 ## Workflows
 
+### Edit an edition and manage a series
+
+For [Watten](watten-turnier.md), [tennis](tennis-turnier.md) and football, use `cai.turnier`.
+Check that `capabilities.tournament_management` in `cai.turnier.01.presets` reports both `supported`
+and `enabled`. Organisers use `cai.turnier.03.tournament` with `show` to read the current `version`,
+registration settings and `editable_fields`. Pass the displayed version as `expected_version`.
+For example, reschedule the tournament and make registration free in one operation.
+
+```bash
+comvenio action call cai.turnier.03.tournament --input '{"operation":"update","tournament_id":"<tournament>","expected_version":12,"changes":{"starts_at":"2027-03-20T14:00:00+01:00","settings":{"entry_fee":0},"registration":{"closes_at":"2027-03-18T18:00:00+01:00","partner_mode":"organizer"}}}' --json
+```
+
+Check Berlin time, the fee and who can see the change. Use `comvenio action confirm` with the preview details
+to save all changes together. Notify participants yourself. After a conflict refresh and review again.
+Depending on the stage you can also change `title`, `venue` and `visibility`. Omit fields to keep them.
+Use `null` to clear the start, venue, fee or deadline. Registration must close before the start.
+The fee applies to each confirmed main entry, including existing entries. Use whole euros from 0 to 100000.
+No payment is collected. To change the main fee through `cai.turnier.13.competitions` and `update`, include
+`tournament_id`, `competition_id` and the edition version. Use `cai.turnier.11.registration` with `configure`
+for separate registration changes.
+
+Use `cai.turnier.02.series` with `list` and `state` set to `active`, `archived` or `all`.
+Before each change read `show` with `series_id`. Check counts and available actions in `lifecycle`.
+Supply `series_id` and the **series version** as `expected_version`.
+
+- `delete` permanently removes only an empty series without editions, tracks or historical entries. Links expire.
+- `archive` requires a nonempty series with no active edition. Drafts count as active. Direct links retain their visibility.
+- `restore` allows new editions again. Existing access stays unchanged.
+
+Review each preview. The older series actions below use different identifiers.
+
 ### Creating a tournament series
 
 1. Create a series with a title, sport, format family, template, participation mode, eligible scope
@@ -400,16 +431,16 @@ The web app guide follows as soon as interface specifications with code anchors 
 - `cai.tournament.31.match_result` — set (change) · Scopes: `event.write`
 - `cai.tournament.32.deadline` — show, set_deadline, set_policy (read, change) · Scopes: `event.read`, `event.write`
 - `cai.turnier.01.presets` — list (read) · Scopes: `event.read`
-- `cai.turnier.02.series` — list, show, create, update (read, change) · Scopes: `event.read`, `event.write`
+- `cai.turnier.02.series` — list, show, create, update, delete, archive, restore (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.03.tournament` — list, show, ceremony_control, create, update, delete, anonymize (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
-- `cai.turnier.04.entries` — add, update, withdraw, reinstate (change, change with confirmation) · Scopes: `event.write`
-- `cai.turnier.05.control` — open, draft, start, next_round, finish, cancel, reset, ceremony_start, ceremony_display, ceremony_show_all, reveal_step, reveal (change, change with confirmation) · Scopes: `event.write`
+- `cai.turnier.04.entries` — add, update, withdraw, reinstate (change with confirmation) · Scopes: `event.write`
+- `cai.turnier.05.control` — readiness, draw_preview, open, draft, start, next_round, finish, cancel, reset, ceremony_start, ceremony_display, ceremony_show_all, reveal_step, reveal (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.06.pairings` — set (change) · Scopes: `event.write`
 - `cai.turnier.07.games` — list (read) · Scopes: `event.read`
 - `cai.turnier.08.result` — set, confirm, table_set, table_confirm, claim, release, table_claim, table_release (change) · Scopes: `event.write`
 - `cai.turnier.09.evaluate` — standings, summary (read) · Scopes: `event.read`
 - `cai.turnier.10.scoresheet` — create, show, entry, list (change, read) · Scopes: `event.write`, `event.read`
-- `cai.turnier.11.registration` — status, configure, list, pair, remove_solo, register, mine, invite, accept, withdraw, hide_name, invitations_create, invitations_list, invitation_revoke (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
+- `cai.turnier.11.registration` — status, options, list, receipt, guest_cases, guest_change, configure, add_solo, complete_pair, split_pair, pair, remove_solo, register, mine, invite, accept, withdraw, hide_name, invitations_create, invitations_list, invitation_revoke (read, change with confirmation, change) · Scopes: `event.read`, `event.write`
 - `cai.turnier.12.play` — games, standings, claim, release, set, confirm, dispute, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute (read, change) · Scopes: `event.read`, `event.write`
 - `cai.turnier.13.competitions` — list, create, update, delete (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.14.tennis_draw` — seeds_list, seeds_set, byes_set, groups_set, bracket (read, change) · Scopes: `event.read`, `event.write`

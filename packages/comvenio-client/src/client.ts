@@ -277,8 +277,14 @@ const DETAIL_EXTRA_WORD = /^[A-Za-z0-9_.:-]{1,80}$/u;
 // A list of start numbers ("3,4,7", at most 20) is the only extra with commas.
 const DETAIL_EXTRA_LIST: Partial<Record<(typeof DETAIL_EXTRA_FIELDS)[number], RegExp>> = { missing_start_nos: /^[0-9]{1,4}(?:,[0-9]{1,4}){0,19}$/u };
 
-function detailExtras(body: Record<string, unknown>): string {
+function detailExtras(body: Record<string, unknown>, tournament = false): string {
   const parts: string[] = [];
+  if (tournament) {
+    for (const key of ["version", "editions", "tracks", "history", "active_editions", "count", "year"]) {
+      const n = body[key];
+      if (typeof n === "number" && Number.isSafeInteger(n) && n >= 0) parts.push(`${key}: ${n}`);
+    }
+  }
   for (const key of DETAIL_EXTRA_FIELDS) {
     const value = body[key];
     if (typeof value === "number" && Number.isSafeInteger(value)) parts.push(`${key}: ${value}`);
@@ -316,7 +322,7 @@ async function upstreamBody(response: Response, liveMatch = false, tournament = 
         : null;
     let coded: JsonValue | undefined;
     if (typeof detail === "string") {
-      line = SNAKE_ERROR_CODE.test(detail) ? `${detail}${detailExtras(body as Record<string, unknown>)}` : detail;
+      line = SNAKE_ERROR_CODE.test(detail) ? `${detail}${detailExtras(body as Record<string, unknown>, tournament)}` : detail;
     }
     else if (Array.isArray(detail) && detail.length > 0) {
       const first = detail[0] as { msg?: unknown; loc?: unknown; type?: unknown };

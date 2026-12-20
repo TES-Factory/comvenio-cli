@@ -34,8 +34,12 @@ function digest(request: K9MutationRequest, summary: string): string {
   const hash = createHash("sha256").update(
     `${request.definition.action_id}\n${request.operation.operation}\n${canonical(input)}`,
   );
-  // A renewed ceremony preview must describe exactly the effect the organiser saw.
-  if (request.definition.action_id === "cai.turnier.05.control" && input && typeof input === "object" && "run_id" in input) {
+  if (request.definition.action_id.startsWith("cai.turnier.")) {
+    hash.update(JSON.stringify([request.context.oauth_grant_id, request.context.department_id, request.context.surface]));
+  }
+  // Bind the effect read under current rights as well as the normalized input.
+  if (request.definition.action_id.startsWith("cai.turnier.") && input && typeof input === "object"
+      && ("expected_version" in input || request.definition.action_id === "cai.turnier.11.registration")) {
     hash.update(`\n${summary}`);
   }
   return hash.digest("hex");

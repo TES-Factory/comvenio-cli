@@ -2,6 +2,7 @@ import type { ComvenioApiClient } from "@comvenio/comvenio-client";
 import type { JsonValue, RequestContext } from "@comvenio/connector-contracts";
 
 import { turnierView } from "./handlers.ts";
+import { managementPreview } from "./management-preview.ts";
 import { ceremonyRoutes } from "./ceremony.ts";
 import { ceremonyPreview } from "./ceremony-preview.ts";
 import type { K9ActionDefinition, K9OperationDefinition } from "./types.ts";
@@ -40,7 +41,7 @@ async function subject(input: JsonObject, definition: K9ActionDefinition, contex
   return { label: definition.domain === "meeting" ? "Sitzungsobjekt" : "Turnierobjekt", state: null };
 }
 
-export async function buildK9Preview(definition: K9ActionDefinition, operation: K9OperationDefinition, inputValue: JsonValue, context: RequestContext, client: ComvenioApiClient): Promise<{ subject: string; summary: string; effects: JsonValue[] }> {
+export async function buildK9Preview(definition: K9ActionDefinition, operation: K9OperationDefinition, inputValue: JsonValue, context: RequestContext, client: ComvenioApiClient): Promise<{ subject: string; summary: string; effects: JsonValue[]; configurationDelta?: JsonObject }> {
   const input = record(inputValue);
   const control = definition.action_id === "cai.turnier.05.control";
   const effects: JsonValue[] = [
@@ -51,6 +52,12 @@ export async function buildK9Preview(definition: K9ActionDefinition, operation: 
     const { summary, publishes } = await ceremonyPreview(operation.operation, input, context, client);
     effects.push({ type: "domain_effect", operation: operation.operation, recoverable: !publishes });
     return { subject: "Siegerehrung", summary, effects };
+  }
+  const management = await managementPreview(definition.action_id, input, context, client);
+  if (management) {
+    effects.push({ type: "domain_effect", operation: operation.operation, recoverable: management.recoverable });
+    return { subject: management.subject, summary: management.summary, effects,
+      ...("configurationDelta" in management ? { configurationDelta: management.configurationDelta } : {}) };
   }
   const current = await subject(input, definition, context, client);
   if (current.state) effects.push({ type: "current_state", value: current.state });

@@ -8867,15 +8867,15 @@
     },
     {
       "tool_name": "cv_turnier_02_series",
-      "risk_class": "reversible_write",
+      "risk_class": "critical_write",
       "required_scopes": [
         "event.read",
         "event.write"
       ],
-      "expected_outcome": "idempotent_success_or_actionable_denial",
+      "expected_outcome": "confirmation_required_or_actionable_denial",
       "oauth_bound_club_context": true,
       "backend_rbac_recheck_required": true,
-      "confirmation_contract": false,
+      "confirmation_contract": true,
       "response_contract": {
         "structured_content_required": true,
         "safe_text_summary_required": true,
@@ -8928,6 +8928,7 @@
       "tool_name": "cv_turnier_05_control",
       "risk_class": "critical_write",
       "required_scopes": [
+        "event.read",
         "event.write"
       ],
       "expected_outcome": "confirmation_required_or_actionable_denial",
