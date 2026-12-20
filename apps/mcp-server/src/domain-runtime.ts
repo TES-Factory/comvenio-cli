@@ -1018,8 +1018,16 @@ function confirmationPreview(
   const preview = resultRecord.preview;
   const parsed = domainConfirmationPreviewSchema.safeParse(preview);
   if (!parsed.success) return null;
-  // The ceremony preview contains a fixed sentence with the requested step, never a tournament title.
-  if (result.action_id === "cai.turnier.05.control" && ["finish", "reveal", "reveal_step", "ceremony_start", "ceremony_display", "ceremony_show_all"].includes(String(result.operation))) {
+  // Only these operations generate fixed sentences without free text or personal data.
+  const managed = ({
+    "cai.turnier.02.series": ["archive", "restore", "delete"],
+    "cai.turnier.03.tournament": ["update"],
+    "cai.turnier.04.entries": ["add", "update", "withdraw", "reinstate"],
+    "cai.turnier.11.registration": ["configure", "add_solo", "complete_pair", "split_pair", "pair", "remove_solo",
+      "guest_change", "register", "invite", "accept", "hide_name", "withdraw"],
+    "cai.turnier.13.competitions": ["update"],
+  } as Record<string, string[]>)[String(result.action_id)]?.includes(String(result.operation));
+  if (managed || result.action_id === "cai.turnier.05.control" && ["finish", "reveal", "reveal_step", "ceremony_start", "ceremony_display", "ceremony_show_all"].includes(String(result.operation))) {
     if (typeof parsed.data.summary !== "string" || !parsed.data.summary.trim() || parsed.data.summary.length > 1_000) {
       throw new Error("Die Wirkungsvorschau fehlt.");
     }

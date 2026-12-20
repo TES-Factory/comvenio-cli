@@ -35,11 +35,11 @@ switched on. Every person can object to their name at any time, also for the pas
 
 ### Show a tournament and switch names on
 
-1. `cai.turnier.03.tournament`, `operation: update`, `changes.visibility` to `members` or `public`.
+1. `cai.turnier.03.tournament`, `operation: update`, `expected_version` from `show`, `changes.visibility` to `members` or `public`.
    The tournament then gets a permanent path in its series, such as `2026`.
 2. Show names: `changes.public_names: names` together with `names_informed: true`, confirming that
    everybody entered was informed. Tournaments with minors keep start numbers.
-3. Entries added or renamed afterwards need `informed: true` (`cai.turnier.04.entries`).
+3. Entries added or renamed afterwards need `informed: true` and `notice: 2` (`cai.turnier.04.entries`).
 4. Video: `changes.video` with `provider` (`youtube` or `vimeo`) and the id of the video. The page
    loads it only after a click.
 
@@ -148,8 +148,8 @@ On `live_version_conflict`, compare your draft with `current` before deciding wh
 
 - Own objection: `cai.turnier.11.registration`, `operation: hide_name`, `hide: true`. It applies to
   all own entries of the tournament; the partner cannot lift it.
-- For persons without an account: the management with `cai.turnier.04.entries`, `update`,
-  `changes.hidden_by_manager: true`.
+- Organisers use `cai.turnier.11.registration` with `guest_cases`. Distinguish people with identical names by their individual cases. After verification send `guest_change` with `tournament_id`, `expected_version`, `guest_ref` and exactly one change. Use `display_name` to correct a name, `blocked` for a precautionary block or `objected` for an objection. Verify the guest's request before removing an objection. `withdraw:true` withdraws a guest before the start and may affect the whole pair. `erase:true` permanently removes personal data. Resolve open registrations first. Review the preview and use `comvenio action confirm`.
+- The shared block `changes.hidden_by_manager` in `cai.turnier.04.entries` with `update` and the edition version applies independently. Any active block protects the whole pair.
 - Anonymising a finished or cancelled Watten tournament: `cai.turnier.03.tournament`,
   `operation: anonymize`, `confirm_title` with the exact title. This cannot be undone. Tournaments
   due for it are listed by `cai.turnier.02.series`, `show`, in `anonymize_due`.
@@ -183,7 +183,8 @@ and `prev_rank` the comparable previous rank. `ranking` lists the criteria in or
 
 ```bash
 comvenio action call cai.turnier.02.series --input '{"operation":"update","series_id":"<series-id>","version":3,"changes":{"visibility":"public","slug":"preiswatten","names_retention":{"winners":null,"others":2}}}'
-comvenio action call cai.turnier.03.tournament --input '{"operation":"update","tournament_id":"<tournament-id>","changes":{"visibility":"public","public_names":"names","names_informed":true}}'
+comvenio action call cai.turnier.03.tournament --input '{"operation":"update","tournament_id":"<tournament-id>","expected_version":7,"changes":{"visibility":"public"}}' --json
+comvenio action call cai.turnier.03.tournament --input '{"operation":"update","tournament_id":"<tournament-id>","changes":{"public_names":"names","names_informed":true}}'
 comvenio action call cai.turnier.16.view --input '{"operation":"resolve","slug":"preiswatten","edition":"2026"}'
 ```
 
@@ -257,16 +258,16 @@ The web app guide follows as soon as interface specifications with code anchors 
 - `cai.tournament.31.match_result` — set (change) · Scopes: `event.write`
 - `cai.tournament.32.deadline` — show, set_deadline, set_policy (read, change) · Scopes: `event.read`, `event.write`
 - `cai.turnier.01.presets` — list (read) · Scopes: `event.read`
-- `cai.turnier.02.series` — list, show, create, update (read, change) · Scopes: `event.read`, `event.write`
+- `cai.turnier.02.series` — list, show, create, update, delete, archive, restore (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.03.tournament` — list, show, ceremony_control, create, update, delete, anonymize (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
-- `cai.turnier.04.entries` — add, update, withdraw, reinstate (change, change with confirmation) · Scopes: `event.write`
-- `cai.turnier.05.control` — open, draft, start, next_round, finish, cancel, reset, ceremony_start, ceremony_display, ceremony_show_all, reveal_step, reveal (change, change with confirmation) · Scopes: `event.write`
+- `cai.turnier.04.entries` — add, update, withdraw, reinstate (change with confirmation) · Scopes: `event.write`
+- `cai.turnier.05.control` — readiness, draw_preview, open, draft, start, next_round, finish, cancel, reset, ceremony_start, ceremony_display, ceremony_show_all, reveal_step, reveal (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.06.pairings` — set (change) · Scopes: `event.write`
 - `cai.turnier.07.games` — list (read) · Scopes: `event.read`
 - `cai.turnier.08.result` — set, confirm, table_set, table_confirm, claim, release, table_claim, table_release (change) · Scopes: `event.write`
 - `cai.turnier.09.evaluate` — standings, summary (read) · Scopes: `event.read`
 - `cai.turnier.10.scoresheet` — create, show, entry, list (change, read) · Scopes: `event.write`, `event.read`
-- `cai.turnier.11.registration` — status, configure, list, pair, remove_solo, register, mine, invite, accept, withdraw, hide_name, invitations_create, invitations_list, invitation_revoke (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
+- `cai.turnier.11.registration` — status, options, list, receipt, guest_cases, guest_change, configure, add_solo, complete_pair, split_pair, pair, remove_solo, register, mine, invite, accept, withdraw, hide_name, invitations_create, invitations_list, invitation_revoke (read, change with confirmation, change) · Scopes: `event.read`, `event.write`
 - `cai.turnier.12.play` — games, standings, claim, release, set, confirm, dispute, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute (read, change) · Scopes: `event.read`, `event.write`
 - `cai.turnier.13.competitions` — list, create, update, delete (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.14.tennis_draw` — seeds_list, seeds_set, byes_set, groups_set, bracket (read, change) · Scopes: `event.read`, `event.write`

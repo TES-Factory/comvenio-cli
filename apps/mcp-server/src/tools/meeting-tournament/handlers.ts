@@ -1,6 +1,8 @@
 import type { ComvenioApiClient, ComvenioHttpMethod } from "@comvenio/comvenio-client";
 import { createConnectorError, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
 
+import * as mg from "./management.ts";
+import { K9_ACTION_DEFINITIONS } from "./definitions.ts";
 import { fieldNotSavedError } from "../../field-not-saved.ts";
 import { ceremonyControl, ceremonyResult, ceremonyRoutes, validPublicStage } from "./ceremony.ts";
 import {
@@ -69,6 +71,16 @@ function simple(actionId: K9ActionId, operation: string, service: K9Domain, meth
       if (operation !== "tournament") return without(result, ["ceremony", "ceremony_mode"]);
       if (result.ceremony && !validPublicStage(result)) return without(result, ["ceremony"]);
       return result;
+    }
+    if (actionId === mg.registration && operation === "status") {
+      return pick(["tournament_id", "title", "status", "starts_at", "venue", "entry_fee", "open", "closes_at", "max_entries",
+        "places_taken", "places_free", "teams_confirmed", "teams_waiting_partner", "solos_open", "waitlist", "partner_mode", "entry_mode"])(record(value));
+    }
+    if (actionId === mg.registration && operation === "list") {
+      return without(record(redactMeetingTournamentValue(value)), ["items", "entry", "solo", "invitations"]);
+    }
+    if (actionId === mg.registration && mg.personal.includes(operation)) {
+      return personalResponse(record(value), operation, context);
     }
     if (options.deleted_id) return { deleted: true, id: string(input, options.deleted_id) };
     return options.response ? options.response(value, input, context) : redactMeetingTournamentValue(value);
@@ -305,7 +317,7 @@ export function turnierView(actionId: K9ActionId, operation: string) {
   if (actionId === "cai.turnier.12.play") return "player";
   if (actionId === "cai.turnier.11.registration") {
     if (operation === "status") return;
-    if (["register", "mine", "invite", "accept", "withdraw", "hide_name"].includes(operation)) return "player";
+    if (mg.personal.includes(operation)) return "player";
   }
   return "management";
 }
@@ -313,8 +325,8 @@ const turnier = (number: number, suffix: string) => `cai.turnier.${String(number
 const clubQuery = (i: JsonObject) => ({ club_id: string(i, "club_id") });
 const v2 = (prefix: string, field: string, suffix = "") => by(`/v2${prefix}`, field, suffix);
 const pick = (keys: readonly string[]) => (i: JsonObject) => Object.fromEntries(keys.flatMap((k) => (i[k] === undefined ? [] : [[k, i[k]!]])));
-simple(turnier(1, "presets"), "list", "tournament", "GET", fixed("/v2/presets"));
-simple(turnier(2, "series"), "list", "tournament", "GET", fixed("/v2/series"), { query: clubQuery });
+simple(turnier(1, "presets"), "list", "tournament", "GET", fixed("/v2/presets"), { query: clubQuery });
+simple(turnier(2, "series"), "list", "tournament", "GET", fixed("/v2/series"), { query: i => query(i, ["club_id", "state"]) });
 simple(turnier(2, "series"), "show", "tournament", "GET", v2("/series/", "series_id"), { query: clubQuery });
 simple(turnier(2, "series"), "create", "tournament", "POST", fixed("/v2/series"), { body: pick(["club_id", "title", "sport", "description"]) });
 simple(turnier(2, "series"), "update", "tournament", "PATCH", v2("/series/", "series_id"), {
@@ -360,14 +372,17 @@ for (const operation of ["create", "update"] as const) {
 }
 simple(turnier(3, "tournament"), "delete", "tournament", "DELETE", v2("/tournaments/", "tournament_id"), { query: clubQuery });
 simple(turnier(3, "tournament"), "anonymize", "tournament", "POST", v2("/tournaments/", "tournament_id", "/anonymize"), { query: clubQuery, body: pick(["confirm_title"]) });
-simple(turnier(4, "entries"), "add", "tournament", "POST", v2("/tournaments/", "tournament_id", "/entries"), { query: clubQuery, body: pick(["entries", "informed"]) });
+// Non-pair entries and deployments before the management cutover retain the original shape.
+simple(turnier(4, "entries"), "add", "tournament", "POST", v2("/tournaments/", "tournament_id", "/entries"), { query: clubQuery, body: pick(["entries", "informed", "notice"]) });
 const entryPath = (i: JsonObject) => `/v2/tournaments/${encodeURIComponent(string(i, "tournament_id"))}/entries/${encodeURIComponent(string(i, "entry_id"))}`;
 simple(turnier(4, "entries"), "update", "tournament", "PATCH", entryPath, { query: clubQuery, body: nested("changes") });
 simple(turnier(4, "entries"), "withdraw", "tournament", "PATCH", entryPath, { query: clubQuery, body: () => ({ status: "withdrawn" }) });
 simple(turnier(4, "entries"), "reinstate", "tournament", "PATCH", entryPath, { query: clubQuery, body: () => ({ status: "confirmed" }) });
 for (const [operation, segment] of [["open", "open"], ["draft", "draft"], ["start", "start"], ["next_round", "next-round"], ["finish", "finish"], ["cancel", "cancel"], ["reset", "reset"]] as const) {
-  simple(turnier(5, "control"), operation, "tournament", "POST", v2("/tournaments/", "tournament_id", `/${segment}`), { query: clubQuery, body: pick(["seed", "early", "reveal_run"]) });
+  simple(turnier(5, "control"), operation, "tournament", "POST", v2("/tournaments/", "tournament_id", `/${segment}`), { query: clubQuery, body: pick(["seed", "early", "reveal_run", "expect_fingerprint"]) });
 }
+simple(turnier(5, "control"), "readiness", "tournament", "GET", v2("/tournaments/", "tournament_id", "/readiness"), { query: clubQuery });
+simple(turnier(5, "control"), "draw_preview", "tournament", "GET", v2("/tournaments/", "tournament_id", "/draw-preview"), { query: i => query(i, ["club_id", "seed"]) });
 for (const [operation, segment] of Object.entries(ceremonyRoutes)) {
   simple(turnier(5, "control"), operation, "tournament", "POST", v2("/tournaments/", "tournament_id", `/${segment}`), {
     query: clubQuery,
@@ -398,26 +413,48 @@ simple(turnier(10, "scoresheet"), "create", "tournament", "POST", fixed("/v2/sco
 simple(turnier(10, "scoresheet"), "show", "tournament", "GET", v2("/scoresheets/", "scoresheet_id"), { query: clubQuery });
 simple(turnier(10, "scoresheet"), "entry", "tournament", "POST", v2("/scoresheets/", "scoresheet_id", "/entries"), { query: clubQuery, body: pick(["side", "points", "kind", "note", "rule", "value_before"]) });
 simple(turnier(10, "scoresheet"), "list", "tournament", "GET", v2("/games/", "game_id", "/scoresheets"), { query: clubQuery });
-// Self-registration (no tenant check in the service: players may come from any club).
+// Personal operations always use the selected club, including invitation acceptance.
 const t11 = turnier(11, "registration");
 simple(t11, "status", "tournament", "GET", v2("/public/tournaments/", "tournament_id", "/registration"));
+simple(t11, "options", "tournament", "POST", v2("/tournaments/", "tournament_id", "/register/options"), {
+  query: clubQuery, body: pick(["token", "invitation_token"]),
+});
+simple(t11, "receipt", "tournament", "GET", i => `/v2/tournaments/${i.tournament_id}/registration-receipts/${i.request_id}`, { query: clubQuery });
+simple(t11, "guest_cases", "tournament", "GET", v2("/tournaments/", "tournament_id", "/guest-cases"), { query: clubQuery });
 simple(t11, "configure", "tournament", "PUT", v2("/tournaments/", "tournament_id", "/registration"), { query: clubQuery, body: pick(["open", "entry_mode", "max_entries", "closes_at", "partner_mode"]) });
 simple(t11, "list", "tournament", "GET", v2("/tournaments/", "tournament_id", "/registrations"), { query: clubQuery });
 simple(t11, "pair", "tournament", "POST", v2("/tournaments/", "tournament_id", "/solos/pair"), { query: clubQuery, body: pick(["seed", "pairs"]) });
 simple(t11, "remove_solo", "tournament", "DELETE", (i) => `/v2/tournaments/${encodeURIComponent(string(i, "tournament_id"))}/solos/${encodeURIComponent(string(i, "solo_id"))}`, { query: clubQuery });
-// The invitation code is the one secret meant for the caller: the captain passes it to the partner.
-// It is shown once (the service keeps only its hash); every other token-like key stays redacted.
-const withInvite = (value: JsonValue): JsonValue => {
-  const code = value !== null && typeof value === "object" && !Array.isArray(value) ? value.invite_token : undefined;
-  const rest = redactMeetingTournamentValue(value);
-  return typeof code === "string" && rest !== null && typeof rest === "object" && !Array.isArray(rest) ? { ...rest, invite_token: code } : rest;
-};
-simple(t11, "register", "tournament", "POST", v2("/tournaments/", "tournament_id", "/register"), { body: pick(["as", "display_name", "team_name", "competition_id", "invitation_token", "gender"]), response: withInvite });
-simple(t11, "mine", "tournament", "GET", v2("/tournaments/", "tournament_id", "/register"));
-simple(t11, "invite", "tournament", "POST", v2("/tournaments/", "tournament_id", "/register/invite"), { response: withInvite });
-simple(t11, "accept", "tournament", "POST", fixed("/v2/invites/accept"), { body: pick(["token", "display_name"]) });
-simple(t11, "withdraw", "tournament", "POST", v2("/tournaments/", "tournament_id", "/register/withdraw"));
-simple(t11, "hide_name", "tournament", "POST", v2("/tournaments/", "tournament_id", "/register/hide-name"), { body: pick(["hide"]) });
+function personalResponse(value: JsonObject, operation: string, context: RequestContext): JsonValue {
+  if (operation === "options") return pick(["competitions"])(value);
+  if (operation === "hide_name") return {
+    ...pick(["mine", "hide_name"])(value),
+    entries: Array.isArray(value.entries) ? value.entries.map(record).map(pick(["entry_id", "hide_name"])) : [],
+  };
+  const out = pick(["role", "kind", "hide_name", "hide_name_mine", "visibility", "public_names", "left", "solo"])(value);
+  if (value.entry) {
+    const row = record(value.entry);
+    const members = Array.isArray(row.members) ? row.members.map(record) : [];
+    const own = members.filter(m => context.subject_id && m.user_id === context.subject_id);
+    // Old responses include the partner and an unfiltered team name.
+    out.entry = {
+      ...pick(["id", "status", "kind", "start_no", "competition_id"])(row),
+      ...(typeof row.name === "string" && (/^(Paar|Start|Team) [0-9]{1,4}$/.test(row.name)
+        || members.length === 1 && own.length === 1 && !("hidden_by_manager" in row || "hide_name" in row)) ? { name: row.name } : {}),
+      ...(row.members ? { members: own.map(pick(["name", "gender", "role", "confirmed_at"])) } : {}),
+    };
+  }
+  if (["register", "invite"].includes(operation) && typeof value.invite_token === "string") out.invite_token = value.invite_token;
+  return out;
+}
+simple(t11, "register", "tournament", "POST", v2("/tournaments/", "tournament_id", "/register"), {
+  query: clubQuery, body: pick(["as", "display_name", "team_name", "competition_id", "invitation_token", "gender", "hide_name", "notice"]),
+});
+simple(t11, "mine", "tournament", "GET", v2("/tournaments/", "tournament_id", "/register"), { query: clubQuery });
+simple(t11, "invite", "tournament", "POST", v2("/tournaments/", "tournament_id", "/register/invite"), { query: clubQuery });
+simple(t11, "accept", "tournament", "POST", fixed("/v2/invites/accept"), { query: clubQuery, body: pick(["token", "display_name", "tournament_id", "notice", "hide_name"]) });
+simple(t11, "withdraw", "tournament", "POST", v2("/tournaments/", "tournament_id", "/register/withdraw"), { query: clubQuery });
+simple(t11, "hide_name", "tournament", "POST", v2("/tournaments/", "tournament_id", "/register/hide-name"), { query: clubQuery, body: pick(["hide"]) });
 // Invitations of the management: the tokens are meant for the caller to hand out and are shown
 // only here (the service keeps their hashes); everything else stays redacted.
 const withInvitationTokens = (value: JsonValue): JsonValue => {
@@ -487,6 +524,33 @@ simple(t12, "match_set", "tournament", "PUT", v2("/matches/", "match_id", "/resu
 simple(t12, "match_confirm", "tournament", "POST", v2("/matches/", "match_id", "/confirm"));
 simple(t12, "match_dispute", "tournament", "POST", v2("/matches/", "match_id", "/dispute"), { body: matchBody });
 
+// Only a confirmed mutation reaches the versioned path. A failed write never tries the old path.
+for (const action of [mg.series, mg.edition, mg.entries, mg.registration, mg.competitions] as const) {
+  for (const { operation, backend_routes } of Object.values(K9_ACTION_DEFINITIONS[action].operations)) {
+    const route = backend_routes.find(r => r.normalized_path_template.startsWith("/v2/management/"));
+    if (!route) continue;
+    const legacy = handlers.get(key(action, operation));
+    add(action, operation, async (input, context, client) => {
+      if (legacy && input.expected_version === undefined) return legacy(input, context, client);
+      const path = route.normalized_path_template.replace(/\{(\w+)\}/g, (_, field) => encodeURIComponent(string(input, field)));
+      const query = { ...clubQuery(input), view: "management" };
+      const confirm = action === mg.series || operation === "split_pair" || input.erase || input.withdraw;
+      const body: JsonObject = input.changes ? { ...object(input, "changes"), expected_version: input.expected_version! }
+        : without(input, ["club_id", "operation", "confirmation", "tournament_id", "series_id", "entry_id", "solo_id"]);
+      if (operation === "withdraw" || operation === "reinstate") body.status = operation === "withdraw" ? "withdrawn" : "confirmed";
+      if (confirm) body.confirm = true;
+      const result = await client.request<JsonValue>({
+        method: route.method, service: "tournament", context, path,
+        ...(route.method === "DELETE" ? { query: { ...query, expected_version: String(input.expected_version), ...(confirm ? { confirm: "true" } : {}) } }
+          : { query, body }),
+      });
+      const response = record(redactMeetingTournamentValue(result));
+      if (operation === "guest_change") return pick(["version", "changed"])(response);
+      return without(response, ["items", "invitations"]);
+    });
+  }
+}
+
 export function hasK9OperationHandler(actionId: K9ActionId, operation: string): boolean {
   return handlers.has(key(actionId, operation));
 }
@@ -494,15 +558,21 @@ export function hasK9OperationHandler(actionId: K9ActionId, operation: string): 
 export async function executeK9Operation(actionId: K9ActionId, operation: string, inputValue: JsonValue, context: RequestContext, client: ComvenioApiClient): Promise<JsonValue> {
   const handler = handlers.get(key(actionId, operation));
   if (!handler) throw new Error(`${actionId}:${operation}: Der typisierte Handler fehlt.`);
-  return handler(record(inputValue), context, client);
+  const input = record(inputValue);
+  if ((actionId === mg.registration && ["options", "receipt", "guest_cases"].includes(operation)
+      || actionId === mg.series && input.state !== undefined
+      || actionId === "cai.turnier.05.control" && ["readiness", "draw_preview"].includes(operation)) && !await mg.enabled(client, context, turnierView(actionId, operation))) {
+    mg.fail(context, "management_disabled");
+  }
+  return handler(input, context, client);
 }
 
 // The view (turnier-ansicht v1): read with the caller's token; the service gives what that level may see.
 const t16 = turnier(16, "view");
-simple(t16, "tournament", "tournament", "GET", v2("/view/tournaments/", "tournament_id"));
-simple(t16, "ticker", "tournament", "GET", v2("/view/tournaments/", "tournament_id", "/ticker"), { query: (i) => query(i, ["after", "limit"]) });
-simple(t16, "series", "tournament", "GET", v2("/view/series/", "series_id"));
-simple(t16, "resolve", "tournament", "GET", (i) => `/v2/view/resolve/${encodeURIComponent(string(i, "slug"))}${typeof i.edition === "string" ? `/${encodeURIComponent(i.edition)}` : ""}`);
+simple(t16, "tournament", "tournament", "GET", v2("/view/tournaments/", "tournament_id"), { query: clubQuery });
+simple(t16, "ticker", "tournament", "GET", v2("/view/tournaments/", "tournament_id", "/ticker"), { query: (i) => query(i, ["club_id", "after", "limit"]) });
+simple(t16, "series", "tournament", "GET", v2("/view/series/", "series_id"), { query: clubQuery });
+simple(t16, "resolve", "tournament", "GET", (i) => `/v2/view/resolve/${encodeURIComponent(string(i, "slug"))}${typeof i.edition === "string" ? `/${encodeURIComponent(i.edition)}` : ""}`, { query: clubQuery });
 // turnier-mitmachen v1: the person comes from the sign-in, never from the input.
 simple(t16, "player_card", "tournament", "GET", fixed("/v2/view/players/me"), { query: clubQuery });
 simple(t16, "react", "tournament", "PUT", (i) => `/v2/view/tournaments/${encodeURIComponent(string(i, "tournament_id"))}/ticker/${Number(i.seq)}/reaction`,

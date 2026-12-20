@@ -57,6 +57,19 @@ Ursachen und Lösung.
 
 | Meldung (Auszug) | Ursache | Richtig |
 |---|---|---|
+| `management_disabled` | Die Verwaltung ist noch gesperrt. | Prüfe die Freischaltung unter den Turniervorlagen. |
+| `management_version_required`, `version_conflict` | Version fehlt oder ist veraltet. | Serie oder Ausgabe neu lesen, Änderungen prüfen und eine neue Vorschau anfordern. Nie ohne Version wiederholen. |
+| `confirm_required` | Die Bestätigung fehlt. | Vorschau prüfen und den ausgegebenen `comvenio action confirm` verwenden. |
+| `request_key_reused` | Auftragskennung schon anders verwendet. | Mit `receipt` den eigenen Beleg prüfen. Keine doppelte Anlage. |
+| `not_found`, `resource_not_found`, `series_not_found`, `forbidden`, `unauthorized` | Anmeldung, Verein, Ziel oder Rechte passen nicht. | Anmeldung und Verein prüfen. Nur die Leitung bearbeitet Anmeldungen anderer Personen. |
+| `series_invalid`, `series_in_use`, `series_empty`, `series_active`, `series_archived` | Serienzustand oder Eingabe unzulässig. | `show` und `lifecycle` prüfen. Nur leere Serien löschen, nur belegte ohne aktive Ausgabe archivieren. Bei Bedarf zuerst wiederherstellen. |
+| `tournament_invalid`, `tournament_fields_locked`, `tournament_status_invalid`, `history_year_taken` | Feld, Phase oder Jahr unzulässig. | `editable_fields`, Zeitzone, Gebührenrahmen und Nachträge im Berliner Kalenderjahr prüfen. |
+| `registration_invalid`, `entry_invalid`, `entry_kind_not_allowed` | Anmeldung passt nicht zum Wettbewerb oder Formular. | `t2_reason` prüfen. Meldeschluss vor Beginn setzen. Für Paare zwei Personen oder ausdrücklich eine leere Liste eingeben. |
+| `pairings_invalid`, `solo_not_open`, `already_registered`, `start_no_exhausted` | Auswahl oder nächste Nummer ungültig. | Jede offene Person einmal im selben Wettbewerb wählen. Handwahl und Los trennen. Höchste Startnummer ist 9999. |
+| `pair_change_required`, `pair_not_waiting`, `pair_in_use`, `pair_not_splittable` | Besetzung geändert, unklar oder gebunden. | `can_complete` und `can_split` neu lesen. Keine Kontokennung übertragen. Setzung, Gruppen und Spiele prüfen. |
+| `partners_missing`, `pairs_invalid`, `solos_unpaired`, `not_ready`, `draw_changed` | Start oder Auslosung blockiert. | Mit `readiness` offene Paare und Einzelne prüfen. Danach `draw_preview` erneuern. |
+| `invite_other_tournament`, `invite_invalid`, `registration_closed` | Partnerlink oder Frist ungültig. | Turnier und Meldeschluss prüfen. Bei Bedarf einen neuen Link anfordern. |
+| `invitation_required`, `invitation_not_found`, `invitation_revoked`, `invitation_expired`, `invitation_used`, `invitation_competition_mismatch` | Leitungseinladung fehlt oder passt nicht. | Mit `options` das Ziel prüfen oder die Leitung um eine gültige Einladung bitten. |
 | `results_visibility_disabled` | Neue Einstellungen für verdeckte Ergebnisse sind gesperrt. | Bei den Turniervorlagen prüfen, ob `supported` und `enabled` beide aktiv sind. Bestehende verdeckte Turniere lassen sich weiterhin freigeben. |
 | `results_visibility_locked` | Einstellung nach dem ersten Start geändert oder Reset während der Ehrung versucht. | Für die Freigabe `reveal` verwenden. Ein Reset ist erst nach vollständiger Freigabe wieder möglich. |
 | `results_hidden_knockout` | Ein Wettbewerb beginnt direkt mit K.-o. | Alle Wettbewerbe prüfen. Eine Gruppenphase vorsehen oder die Ausgabe offen anlegen. |

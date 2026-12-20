@@ -57,6 +57,19 @@ article under `fehler/` with meaning, typical causes and solution.
 
 | Message (excerpt) | Cause | Correct path |
 |---|---|---|
+| `management_disabled` | Management is unavailable. | Check availability in the tournament presets. |
+| `management_version_required`, `version_conflict` | Missing or stale version. | Refresh the series or edition, review the changes and request a new preview. Never retry without a version. |
+| `confirm_required` | Missing confirmation. | Review the preview and use the returned `comvenio action confirm` command. |
+| `request_key_reused` | Request ID reused for different data. | Check your `receipt` before adding another entry. |
+| `not_found`, `resource_not_found`, `series_not_found`, `forbidden`, `unauthorized` | Sign-in, club, target or permissions do not match. | Check the selected club and account. Only organisers manage others’ entries. |
+| `series_invalid`, `series_in_use`, `series_empty`, `series_active`, `series_archived` | Invalid series input or state. | Check `show` and `lifecycle`. Delete only empty series. Archive nonempty series with no active edition. Restore first when needed. |
+| `tournament_invalid`, `tournament_fields_locked`, `tournament_status_invalid`, `history_year_taken` | Invalid field, stage or year. | Check `editable_fields`, time zone, fee limits and historical records in the Berlin calendar year. |
+| `registration_invalid`, `entry_invalid`, `entry_kind_not_allowed` | Invalid registration, entry or competition type. | Check `t2_reason`. Set the deadline before the start. Enter two people or explicitly choose an empty member list for a pair. |
+| `pairings_invalid`, `solo_not_open`, `already_registered`, `start_no_exhausted` | Invalid selection or next number. | Select each open solo once in the same competition. Separate manual pairing and draw. The last number is 9999. |
+| `pair_change_required`, `pair_not_waiting`, `pair_in_use`, `pair_not_splittable` | Changed, unclear or assigned pair. | Refresh `can_complete` and `can_split`. Never transfer account IDs. Check seeds, groups and matches. |
+| `partners_missing`, `pairs_invalid`, `solos_unpaired`, `not_ready`, `draw_changed` | Draw or start blocked. | Check incomplete pairs and solos with `readiness`, then refresh `draw_preview`. |
+| `invite_other_tournament`, `invite_invalid`, `registration_closed` | Partner link or deadline invalid. | Check the tournament and deadline. Request a fresh link if needed. |
+| `invitation_required`, `invitation_not_found`, `invitation_revoked`, `invitation_expired`, `invitation_used`, `invitation_competition_mismatch` | Missing or invalid organiser invitation. | Check the target with `options` or ask the organiser for a valid invitation. |
 | `results_visibility_disabled` | New result visibility settings are disabled. | Check that both `supported` and `enabled` are true in the presets. Existing hidden results can still be released. |
 | `results_visibility_locked` | Settings changed after the first start or a reset was attempted during awards. | Use `reveal` for full release. Reset becomes available again after release. |
 | `results_hidden_knockout` | A competition starts with a straight knockout. | Check all competitions. Add a group stage or create an open edition. |

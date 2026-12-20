@@ -34,6 +34,28 @@ Optionally a table records every game digitally (scoresheet), and the match resu
 3. Add all teams at once: `cai.turnier.04.entries` with `operation: add` and a list `entries`.
    Without `start_no` the next free start number is used.
 
+### Add individuals and form pairs
+
+As an organiser, read `cai.turnier.11.registration` with `list`. Use the returned `version` as
+`expected_version`. Replace the placeholders and sample version below. Check the positions in the
+preview, run the returned `comvenio action confirm` command and refresh the list after each change.
+
+```bash
+comvenio action call cai.turnier.11.registration --input '{"operation":"list","tournament_id":"<tournament>"}' --json
+comvenio action call cai.turnier.11.registration --input '{"operation":"add_solo","tournament_id":"<tournament>","expected_version":7,"request_id":"<new UUID>","display_name":"Mia"}' --json
+```
+
+- **One name** such as Mia is a solo guest. Inform guests about data use in advance. Send `informed:true` and `notice:2` only after confirming delivery of the notice about names and series. Guests get no account rights.
+- **Two people** use `cai.turnier.04.entries` with `add`, `expected_version`, a fresh `request_id` and `entries:[{"kind":"pair","name":"Mia / Eva","members":[{"name":"Mia"},{"name":"Eva"}]}]`. Use `members:[]` only for an explicitly chosen pair name. Such entries cannot be split. Never supply account IDs. Keep both `person_ref` values on a member correction with `update`.
+- **Lost the response?** Check `11.registration` with `receipt`, `tournament_id` and the same `request_id` within 24 hours. IDs follow input order. A missing receipt leaves the outcome unclear. Avoid duplicate entries.
+- **Complete a pair** when `can_complete` is true. Use `complete_pair`, `entry_id` and either `partner:{"solo_id":"<solo>"}` for an open registration with or without an account or `partner:{"display_name":"Eva","informed":true,"notice":2}` for an informed guest. The number and place remain, the partner link expires.
+- **Manual pairing** uses `pair` with `pairs:[["<solo A>","<solo B>"]]`. Use each ID once within the same competition. **Random pairing** uses `pair` without `pairs`, optionally with `seed`. An odd person remains open in each competition. Both modes allow solo registration.
+- **Split a pair** with `split_pair` and `entry_id` when `can_split` is true. Both people return as solos. Tips and links expire. Use `remove_solo` with `solo_id` for an open or waitlisted person. To withdraw a whole entry use `04.entries` with `withdraw`, `entry_id`, `expected_version` and the previous `expected_status`.
+
+Organisers can form pairs in draft and open editions even after registration closes.
+Before starting, check `cai.turnier.05.control` with `readiness` for unpaired people, missing partners and invalid pairs.
+For automatic draws use `draw_preview`, then pass the returned `seed` and the `draw_fingerprint` as `expect_fingerprint` to `start`. Refresh the preview after roster changes.
+
 ### Run the tournament
 
 1. Open and start: `cai.turnier.05.control` with `operation: open`, then `start`. Start draws round 1
@@ -91,10 +113,10 @@ A sheet without `game_id` is a free game, for example at the regulars' table.
 The leaders open registration; the QR code on the notice leads to the tournament's registration
 page. Everyone registers with their own account.
 
-1. Set it up: `cai.turnier.11.registration` with `operation: configure`, for example `open: true`,
+1. Set it up: `cai.turnier.11.registration` with `operation: configure`, `expected_version` and only the changed fields, for example `open: true`,
    `max_entries: 40` (teams), `closes_at` and `partner_mode` (`draw` or `organizer`).
-2. As a team: `operation: register` with `as: team`, `display_name` and `team_name`. The answer shows
-   `invite_token` once; the partner accepts it with `operation: accept` and `token`. Only then is the
+2. Use `options` for available competitions and registration types. Supply either `invitation_token` or the partner `token` if needed. This does not reserve a place. Send the selected `competition_id`, name preference `hide_name` and, after receiving the notice, `notice:2` with `register`. As a team: `operation: register` with `as: team`, `display_name` and `team_name`. The answer shows
+   `invite_token` once; the partner accepts it with `operation: accept`, `tournament_id`, `display_name`, name preference, notice version and `token`. Only then is the
    team confirmed.
 3. Alone: `operation: register` with `as: solo`. The leaders draw the open solos with
    `operation: pair` (`seed`) or pair them by hand (`pairs`); with an odd number one stays open.
@@ -237,16 +259,16 @@ The web app guide follows as soon as interface specifications with code anchors 
 - `cai.tournament.31.match_result` — set (change) · Scopes: `event.write`
 - `cai.tournament.32.deadline` — show, set_deadline, set_policy (read, change) · Scopes: `event.read`, `event.write`
 - `cai.turnier.01.presets` — list (read) · Scopes: `event.read`
-- `cai.turnier.02.series` — list, show, create, update (read, change) · Scopes: `event.read`, `event.write`
+- `cai.turnier.02.series` — list, show, create, update, delete, archive, restore (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.03.tournament` — list, show, ceremony_control, create, update, delete, anonymize (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
-- `cai.turnier.04.entries` — add, update, withdraw, reinstate (change, change with confirmation) · Scopes: `event.write`
-- `cai.turnier.05.control` — open, draft, start, next_round, finish, cancel, reset, ceremony_start, ceremony_display, ceremony_show_all, reveal_step, reveal (change, change with confirmation) · Scopes: `event.write`
+- `cai.turnier.04.entries` — add, update, withdraw, reinstate (change with confirmation) · Scopes: `event.write`
+- `cai.turnier.05.control` — readiness, draw_preview, open, draft, start, next_round, finish, cancel, reset, ceremony_start, ceremony_display, ceremony_show_all, reveal_step, reveal (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.06.pairings` — set (change) · Scopes: `event.write`
 - `cai.turnier.07.games` — list (read) · Scopes: `event.read`
 - `cai.turnier.08.result` — set, confirm, table_set, table_confirm, claim, release, table_claim, table_release (change) · Scopes: `event.write`
 - `cai.turnier.09.evaluate` — standings, summary (read) · Scopes: `event.read`
 - `cai.turnier.10.scoresheet` — create, show, entry, list (change, read) · Scopes: `event.write`, `event.read`
-- `cai.turnier.11.registration` — status, configure, list, pair, remove_solo, register, mine, invite, accept, withdraw, hide_name, invitations_create, invitations_list, invitation_revoke (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
+- `cai.turnier.11.registration` — status, options, list, receipt, guest_cases, guest_change, configure, add_solo, complete_pair, split_pair, pair, remove_solo, register, mine, invite, accept, withdraw, hide_name, invitations_create, invitations_list, invitation_revoke (read, change with confirmation, change) · Scopes: `event.read`, `event.write`
 - `cai.turnier.12.play` — games, standings, claim, release, set, confirm, dispute, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute (read, change) · Scopes: `event.read`, `event.write`
 - `cai.turnier.13.competitions` — list, create, update, delete (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.14.tennis_draw` — seeds_list, seeds_set, byes_set, groups_set, bracket (read, change) · Scopes: `event.read`, `event.write`

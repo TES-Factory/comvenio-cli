@@ -66,10 +66,14 @@ describe("05 ceremony confirmation through the CLI", () => {
       port: 0,
       async fetch(request) {
         const url = new URL(request.url);
-        if (url.pathname.endsWith("/v2/presets")) return Response.json({ capabilities: { ceremony: { supported: true, enabled } } });
+        if (url.pathname.endsWith("/v2/presets")) return Response.json({ capabilities: { ceremony: { supported: true, enabled }, tournament_management: { supported: true, enabled } } });
         if (url.pathname.endsWith(`/view/tournaments/${tournament_id}`)) return Response.json({ ceremony_mode: mode });
         if (url.searchParams.get("view") !== "management") return new Response(null, { status: 403 });
         if (request.method === "GET") return Response.json(detail);
+        if (url.pathname.endsWith("/management/tournaments/" + tournament_id)) {
+          writes.push({ method: request.method, query: Object.fromEntries(url.searchParams), body: await request.json() });
+          return Response.json({ version: 8, changed: true, changed_fields: ["title", "settings.entry_fee"] });
+        }
         writes.push({ path: url.pathname.split(tournament_id)[1], body: await request.json() });
         if (conflict) return Response.json({ detail: "ceremony_version_conflict", display_version: 8 }, { status: 409 });
         return Response.json({ id: tournament_id, viewer_permissions: { can_control_ceremony: true }, changed: true,
@@ -207,6 +211,22 @@ describe("05 ceremony confirmation through the CLI", () => {
   const preview = (operation: string, extra = {}) => callTool(control, {
     input: { tournament_id, operation, run_id, request_id: crypto.randomUUID(), expected_version: 7, ...extra },
     idempotency_key: crypto.randomUUID(),
+  });
+
+  test("03 binds a single edition patch to the CLI confirmation and hides the title", async () => {
+    setup();
+    detail = { id: tournament_id, version: 7, settings: { entry_fee: 12 }, registration: { closes_at: null },
+      editable_fields: ["title", "settings.entry_fee"], title: "Privater Name" };
+    const changes = { title: "Neuer Name", settings: { entry_fee: 0 } };
+    const answer = await callTool(domainToolName("cai.turnier.03.tournament"), {
+      input: { tournament_id, operation: "update", expected_version: 7, changes }, idempotency_key: crypto.randomUUID(),
+    });
+    expect(writes).toEqual([]);
+    expect(summaryOf(answer)).toContain("12 € auf 0 €");
+    expect(summaryOf(answer)).not.toContain("Name");
+    const confirmed = await callTool("action_confirm", confirmationOf(answer));
+    expect(confirmed.result.isError).not.toBe(true);
+    expect(writes).toEqual([{ method: "PATCH", query: { club_id: clubId, view: "management" }, body: { expected_version: 7, ...changes } }]);
   });
 
   test("each visible summary describes the exact confirmed transition", async () => {
