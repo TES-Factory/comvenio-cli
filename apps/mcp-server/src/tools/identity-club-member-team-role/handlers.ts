@@ -718,6 +718,31 @@ function studioPreviewMissing(context: RequestContext): Error {
   });
 }
 
+/**
+ * dev-personas-kennwort v2 § E Nr. 1: the self actions 07 to 09. Only the persona itself, with its
+ * own grant; another person is refused before anything is sent (the auth-service checks the actor
+ * token again, § B.1, § C.2).
+ */
+function personaSelf(input: JsonValue, context: RequestContext, message: string): string {
+  const userId = string(input, "user_id");
+  if (userId !== context.subject_id) {
+    throw createConnectorError({ code: "PERMISSION_DENIED", message, request_id: context.request_id, retryable: false });
+  }
+  return userId;
+}
+
+/** § C.4: the preview of leaving names the persona and the target club; nothing is read or sent. */
+const preparePersonaClubLeave: K7ConfirmationPreparer = async (input, context) => {
+  const userId = personaSelf(input, context, "Aus einem Verein tritt nur die Persona selbst aus.");
+  const target = string(input, "target_club_id");
+  return {
+    safe_summary: `Beendet die Mitgliedschaft der Test-Persona ${userId} im Verein ${target} (Testfamilie, nur DEV). `
+      + "Der Datensatz wird gelöscht markiert; ist die Mitgliedschaft dort verändert worden (weitere Rolle, Abteilung, "
+      + "Position oder Foto), bleibt sie unverändert und der Dienst antwortet mit PERSONA_MEMBERSHIP_CHANGED.",
+    bound: { user_id: userId, target_club_id: target },
+  };
+};
+
 const PERSONA_REISSUE_FIELDS = [
   "user_id", "club_id", "email", "grant_id", "client_id", "expires_at", "founded_club_id", "replayed",
 ] as const;
@@ -757,6 +782,7 @@ const preparePersonaReissue: K7ConfirmationPreparer = async (input, context, cli
 
 export const K7_CONFIRMATION_PREPARERS: Readonly<Partial<Record<K7ActionId, K7ConfirmationPreparer>>> = Object.freeze({
   "cai.persona.06.reissue": preparePersonaReissue,
+  "cai.persona.09.club_leave": preparePersonaClubLeave,
   "cai.club.40.font_remove": prepareFontRemove,
   "cai.club.43.studio_share_set": prepareStudioShareSet,
   "cai.club.44.studio_share_revoke": prepareStudioShareRevoke,
@@ -1746,6 +1772,31 @@ const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
       ? source.revoked_grant_ids.filter((id): id is string => typeof id === "string")
       : [];
     return picked;
+  },
+  // dev-personas-kennwort v2 § B.1: the body is exactly {"birthdate": "YYYY-MM-DD" | null}.
+  async "cai.persona.07.birthdate"(input, context, client) {
+    const userId = personaSelf(input, context, "Das Geburtsdatum setzt nur die Persona selbst.");
+    const birthdate = record(input).birthdate;
+    const answer = await request(client, context, "PUT", "auth", `/dev/personas/${encodeURIComponent(userId)}/birthdate`, {
+      body: { birthdate: typeof birthdate === "string" ? birthdate : null },
+    });
+    const source = answer !== null && typeof answer === "object" && !Array.isArray(answer) ? answer : {};
+    return { user_id: source.user_id ?? null, birthdate: source.birthdate ?? null };
+  },
+  // § C.2: target_club_id goes to the route as club_id; the OAuth club stays the grant's club.
+  async "cai.persona.08.club_join"(input, context, client) {
+    const userId = personaSelf(input, context, "Einem Verein tritt nur die Persona selbst bei.");
+    const answer = await request(client, context, "POST", "auth", `/dev/personas/${encodeURIComponent(userId)}/clubs`, {
+      body: { club_id: string(input, "target_club_id") },
+    });
+    return scalarFields(answer !== null && typeof answer === "object" && !Array.isArray(answer) ? answer : {}, ["user_id", "club_id", "member_id"]);
+  },
+  // § C.4: 204 without a body.
+  async "cai.persona.09.club_leave"(input, context, client) {
+    const userId = personaSelf(input, context, "Aus einem Verein tritt nur die Persona selbst aus.");
+    const target = string(input, "target_club_id");
+    await request(client, context, "DELETE", "auth", `/dev/personas/${encodeURIComponent(userId)}/clubs/${encodeURIComponent(target)}`);
+    return { left: true, user_id: userId, club_id: target };
   },
   async "cai.profile.01.show"(_input, context, client) {
     const userId = signedInUser(context);

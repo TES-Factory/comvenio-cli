@@ -13,6 +13,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { copyRefusalExtras } from "./copy-refusal.ts";
 import { insufficientScopeToolResult } from "./oauth-tool-challenge.ts";
 import { FINANCE_DETAIL_CODES } from "./finance-detail-codes.ts";
+import { PERSONA_SERVICE_DETAIL_CODES } from "./development-only.ts";
 import { SLOT_PART_WORDS } from "./tools/event-plan/scaffold-count.ts";
 
 /**
@@ -1356,6 +1357,8 @@ function publicDetail(detail: string): string | null {
   // shift-confirmation v1: the task-service's code, with or without text after it: the code only.
   if (SHIFT_DETAIL_SET.has(financeCode)) return financeCode;
   if (PERSONA_REISSUE_DETAIL_SET.has(financeCode)) return financeCode;
+  // dev-personas-kennwort v2 § E Nr. 3: the persona routes' promised codes, the code only.
+  if (PERSONA_SERVICE_DETAIL_CODES.has(financeCode)) return financeCode;
   if (!PUBLIC_DETAIL_CODES.has(word)) return null;
   const rest = detail.slice(word.length);
   if (rest === "" || !shaped) return word;
@@ -1419,6 +1422,15 @@ const MARKED_REASONS: ReadonlySet<string> = new Set(["recording_clock_behind", "
  * so providers can re-authorize; `error` keeps the internal code for existing
  * consumers, `code` is the public one.
  */
+/**
+ * dev-personas-kennwort v2 § E Nr. 3: a 403 or 404 of a persona action names the service's promised
+ * code (PERSONA_SELF_ONLY, PERSONA_NOT_MEMBER, …). The K7 tool set has reduced it to the bare code;
+ * it names the caller's own persona and nothing of another club.
+ */
+function personaRefusalDetail(actionId: string | undefined, detail: string): boolean {
+  return actionId?.startsWith("cai.persona.") === true && PERSONA_SERVICE_DETAIL_CODES.has(detail);
+}
+
 export function publicToolError(
   context: RequestContext,
   publicOrigin: string,
@@ -1490,10 +1502,12 @@ export function publicToolError(
     // A reviewed refusal may carry checked extras (result_entry_not_allowed names its reason).
     && (REVIEWED_REFUSALS.has(connectorError.detail.split(" (")[0]!) || MEETING_SENTENCES.has(connectorError.detail)
       || (actionId?.startsWith("cai.event.29.") === true && FESTIVAL_REFUSALS.has(connectorError.detail))
-      || (actionId !== undefined && REVIEWED_REFUSALS_OF_ACTION.get(connectorError.detail) === actionId));
+      || (actionId !== undefined && REVIEWED_REFUSALS_OF_ACTION.get(connectorError.detail) === actionId)
+      || personaRefusalDetail(actionId, connectorError.detail));
   const reviewedNotFound = connectorError?.code === "NOT_FOUND" && connectorError.detail !== undefined
     && actionId !== undefined && (REVIEWED_NOT_FOUND.get(connectorError.detail) === actionId
-      || REVIEWED_NOT_FOUND_MANY.get(connectorError.detail)?.has(actionId) === true);
+      || REVIEWED_NOT_FOUND_MANY.get(connectorError.detail)?.has(actionId) === true
+      || personaRefusalDetail(actionId, connectorError.detail));
   const fontDetail = connectorError?.code === "CONFLICT" || connectorError?.code === "VALIDATION_FAILED"
     ? fontRefusalDetail(actionId, connectorError.detail)
     : null;

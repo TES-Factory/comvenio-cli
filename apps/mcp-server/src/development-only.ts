@@ -73,6 +73,8 @@ export const DEVELOPMENT_RELEASED_ACTION_IDS: ReadonlySet<string> = new Set([
 export const DEVELOPMENT_ONLY_ACTION_IDS: ReadonlySet<string> = new Set([
   "cai.persona.01.create", "cai.persona.02.list", "cai.persona.03.delete", "cai.persona.04.found_club",
   "cai.persona.05.password", "cai.persona.06.reissue",
+  // dev-personas-kennwort v2 § E Nr. 1 (Tom 2026-12-20): birthdate, joining and leaving the test family.
+  "cai.persona.07.birthdate", "cai.persona.08.club_join", "cai.persona.09.club_leave",
   ...DEVELOPMENT_RELEASED_ACTION_IDS,
 ]);
 
@@ -96,3 +98,22 @@ export function developmentUpstreamsHold(upstreams: DomainUpstreams | undefined)
 
 /** The tool names of the DEV-only actions. */
 export const DEVELOPMENT_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([...DEVELOPMENT_ONLY_ACTION_IDS].map(actionToolName));
+
+/**
+ * dev-personas-kennwort v2 § B to § D, § E Nr. 3: the auth-service's promised refusals of the persona
+ * routes, sent as {"detail": {"code": …}} (some without a message). Only the bare code passes to the
+ * caller, never a text beside it; none names a club or another person. They belong to DEV-only
+ * actions of the caller's own persona or club.
+ */
+export const PERSONA_SERVICE_DETAIL_CODES: ReadonlySet<string> = new Set([
+  "PERSONA_SELF_ONLY", "PERSONA_CLUB_NOT_ALLOWED", "PERSONA_ONLY", "PERSONA_ROLE_FORBIDDEN", "PERSONA_NOT_FOUND",
+  "PERSONA_BIRTHDATE_INVALID", "PERSONA_REQUEST_INVALID", "PERSONA_FAMILY_ONLY", "PERSONA_MEMBER_CONFLICT",
+  "PERSONA_HOME_CLUB", "PERSONA_MEMBERSHIP_CHANGED", "PERSONA_NOT_MEMBER", "PERSONA_FOREIGN_MEMBERSHIP",
+]);
+
+/** The promised persona code at the start of a service detail ("CODE" or "CODE: text"), else null. */
+export function personaServiceDetail(detail: unknown): string | null {
+  if (typeof detail !== "string") return null;
+  const word = detail.split(/[\s(:]/u)[0] ?? "";
+  return PERSONA_SERVICE_DETAIL_CODES.has(word) ? word : null;
+}

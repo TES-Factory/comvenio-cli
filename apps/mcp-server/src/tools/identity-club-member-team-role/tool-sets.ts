@@ -12,6 +12,7 @@ import {
 } from "@comvenio/connector-contracts";
 import { z } from "zod";
 
+import { personaServiceDetail } from "../../development-only.ts";
 import { K7_ACTION_DEFINITIONS, validateK7Definitions } from "./definitions.ts";
 import { K7_ACTION_HANDLERS, K7_CONFIRMATION_PREPARERS } from "./handlers.ts";
 import { K7_ACTION_SCHEMAS } from "./schemas.ts";
@@ -50,6 +51,20 @@ function connectorError(
   message: string,
 ): Error {
   return createConnectorError({ code, message, request_id: context.request_id, retryable: false });
+}
+
+/**
+ * dev-personas-kennwort v2 § E Nr. 3: a 403 or 404 of the persona routes keeps the service's promised
+ * code (bare, never a text beside it), so the CLI can name it; every other refusal stays generic.
+ */
+function personaRefusal(definition: K7ActionDefinition, error: Error & { code: string; detail?: string }, context: RequestContext): Error | null {
+  if (definition.domain !== "persona") return null;
+  const detail = personaServiceDetail(error.detail);
+  if (detail === null) return null;
+  return createConnectorError({
+    code: error.code as Parameters<typeof createConnectorError>[0]["code"], message: "Der Dienst hat die Aktion abgelehnt.",
+    detail, request_id: context.request_id, retryable: false,
+  });
 }
 
 function assertJsonValue(value: unknown, context: RequestContext): asserts value is JsonValue {
@@ -198,10 +213,12 @@ export abstract class K7ToolSet {
     } catch (error) {
       if (isConnectorError(error) && error.code === "PERMISSION_DENIED") {
         await this.#dependencies.on_backend_forbidden?.({ action_id: definition.action_id, context });
-        throw connectorError(context, "PERMISSION_DENIED", "Der Fachservice hat die Aktion im aktuellen Kontext abgelehnt.");
+        throw personaRefusal(definition, error, context)
+          ?? connectorError(context, "PERMISSION_DENIED", "Der Fachservice hat die Aktion im aktuellen Kontext abgelehnt.");
       }
       if (isConnectorError(error) && error.code === "NOT_FOUND") {
-        throw connectorError(context, "NOT_FOUND", "Die angeforderte Ressource wurde nicht gefunden.");
+        throw personaRefusal(definition, error, context)
+          ?? connectorError(context, "NOT_FOUND", "Die angeforderte Ressource wurde nicht gefunden.");
       }
       throw error;
     }

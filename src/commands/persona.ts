@@ -10,7 +10,10 @@ import {
   deletePersona,
   forgetPersonas,
   foundClubPersona,
+  joinPersonaClub,
+  leavePersonaClub,
   reissuePersona,
+  setPersonaBirthdate,
   setPersonaPassword,
   type CreatedPersona,
 } from "../persona/flows.ts";
@@ -24,6 +27,9 @@ type Options = {
   clubSlug?: string;
   persona?: string;
   foundedClub?: string;
+  club?: string;
+  date?: string;
+  clear?: boolean;
   app?: string;
   session?: string;
   headed?: boolean;
@@ -31,7 +37,9 @@ type Options = {
   json?: boolean;
 };
 
-export const PERSONA_VERBS = ["create", "found-club", "reissue", "password", "web-login", "web-logout", "delete", "forget"] as const;
+export const PERSONA_VERBS = [
+  "create", "found-club", "reissue", "password", "birthdate", "join-club", "leave-club", "web-login", "web-logout", "delete", "forget",
+] as const;
 
 function required(value: unknown, option: string): string {
   if (typeof value !== "string" || value.trim() === "") throw new Error(`${option} fehlt.`);
@@ -51,18 +59,21 @@ export function registerPersonaCommands(cli: CAC): void {
   cli
     .command(
       "persona <verb>",
-      "Test-Personas der Entwicklungsumgebung (create | found-club | reissue | password | web-login | web-logout | delete | forget)",
+      "Test-Personas der Entwicklungsumgebung (create | found-club | reissue | password | birthdate | join-club | leave-club | web-login | web-logout | delete | forget)",
     )
     .option("--first-name <name>", "Vorname der Persona (create, found-club)")
     .option("--last-name <name>", "Nachname der Persona (create, found-club)")
     .option("--club-name <name>", "Name des eigenen Testvereins (found-club)")
     .option("--club-slug <slug>", "Kurzname des Testvereins, beginnt mit test- (found-club)")
-    .option("--persona <user_id>", "Kennung der Persona (reissue, password, web-login, delete)")
+    .option("--persona <user_id>", "Kennung der Persona (reissue, password, birthdate, join-club, leave-club, web-login, delete)")
+    .option("--date <JJJJ-MM-TT>", "Geburtsdatum der Persona (birthdate)")
+    .option("--clear", "Geburtsdatum entfernen (birthdate)")
+    .option("--club <club_id>", "Verein der Testfamilie (join-club, leave-club)")
     .option("--founded-club <club_id>", "Gegründeter Verein der Persona (reissue, delete)")
     .option("--app <arbeitsbaum>", "Arbeitsbaum der Web-App (web-login)")
     .option("--session <name>", "Name der Browsersitzung (web-login, web-logout)")
     .option("--headed", "Browserfenster zeigen (web-login)")
-    .option("--yes", "Schritt mit Bestätigung ausführen (found-club, reissue, delete)")
+    .option("--yes", "Schritt mit Bestätigung ausführen (found-club, reissue, leave-club, delete)")
     .option("--json", "JSON-Ausgabe (maschinenlesbar)")
     .action(async (verb: string, options: Options) => {
       const deps = defaultPersonaDeps();
@@ -103,6 +114,30 @@ export function registerPersonaCommands(cli: CAC): void {
       if (verb === "password") {
         const result = await setPersonaPassword({ persona: required(options.persona, "--persona") }, deps);
         output(result, options.json, () => `Kennwort für ${result.user_id} gesetzt und im Schlüsselbund abgelegt.`);
+        return;
+      }
+      // dev-personas-kennwort v2 § E Nr. 2: with the persona's own grant from the key store.
+      if (verb === "birthdate") {
+        const date = typeof options.date === "string" ? options.date.trim() : undefined;
+        if ((date === undefined) === (options.clear !== true)) throw new Error("Genau eines von --date <JJJJ-MM-TT> oder --clear angeben.");
+        const result = await setPersonaBirthdate({ persona: required(options.persona, "--persona"), birthdate: date ?? null }, deps);
+        output(result, options.json, () => (result.birthdate
+          ? `Geburtsdatum der Persona ${result.user_id} gesetzt: ${result.birthdate}.`
+          : `Geburtsdatum der Persona ${result.user_id} entfernt.`));
+        return;
+      }
+      if (verb === "join-club") {
+        const result = await joinPersonaClub({ persona: required(options.persona, "--persona"), club: required(options.club, "--club") }, deps);
+        output(result, options.json, () => `Persona ${result.user_id} ist dem Verein ${result.club_id} beigetreten (Mitglied).`);
+        return;
+      }
+      if (verb === "leave-club") {
+        const result = await leavePersonaClub({
+          persona: required(options.persona, "--persona"), club: required(options.club, "--club"), yes: options.yes === true,
+        }, deps);
+        output(result, options.json, () => (result.left
+          ? `Persona ${result.user_id} ist aus dem Verein ${result.club_id} ausgetreten.`
+          : [`Vorschau, nichts geändert: ${result.preview}`, `Bestätigen: ${result.next}`].join("\n")));
         return;
       }
       if (verb === "delete") {

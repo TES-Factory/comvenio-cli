@@ -15,7 +15,7 @@ import { personaDeviceKeyStore, type DeviceKeyStore } from "../finance-key/keyst
 import { CliConnectorClient, ConnectorClientError } from "../mcp/client.ts";
 import { fetchMachineAccessToken } from "../oauth/client.ts";
 import { actAsSelection, assertActAsAllows, assertNotActingAs } from "./act-as-env.ts";
-import { isPersonaError, PersonaError } from "./errors.ts";
+import { isPersonaError, PERSONA_ERRORS, PersonaError, type PersonaErrorCode } from "./errors.ts";
 import { PersonaKeyStore, type PendingCreate, type PersonaRecord } from "./keystore.ts";
 import { grantSecretHash, newGrantSecret, newPassword, passwordHash } from "./secrets.ts";
 import { assertStoredSignInIsDev, PERSONA_TARGETS, personaRuntime, type PersonaTargets } from "./targets.ts";
@@ -442,6 +442,123 @@ export async function reissuePersona(
   };
 }
 
+/** dev-personas-kennwort v2 § B to § D: the service codes the CLI passes on under their own name. */
+const PERSONA_SERVICE_CODES: ReadonlySet<string> = new Set([
+  "PERSONA_SELF_ONLY", "PERSONA_CLUB_NOT_ALLOWED", "PERSONA_ONLY", "PERSONA_ROLE_FORBIDDEN", "PERSONA_NOT_FOUND",
+  "PERSONA_BIRTHDATE_INVALID", "PERSONA_REQUEST_INVALID", "PERSONA_FAMILY_ONLY", "PERSONA_MEMBER_CONFLICT",
+  "PERSONA_HOME_CLUB", "PERSONA_NOT_MEMBER", "PERSONA_MEMBERSHIP_CHANGED", "PERSONA_FOREIGN_MEMBERSHIP",
+]);
+
+/** § E Nr. 3: a promised refusal of the service becomes the CLI error of the same code; else the error itself. */
+function servicePersonaError(error: unknown): unknown {
+  const { detail } = connectorFailure(error);
+  const code = detail?.split(/[\s(:]/u)[0] ?? "";
+  return PERSONA_SERVICE_CODES.has(code) && code in PERSONA_ERRORS ? new PersonaError(code as PersonaErrorCode) : error;
+}
+
+/**
+ * v2 § E Nr. 2: the persona's own grant from the key store, like `persona password` (v1 § 3.3). A
+ * selection COMVENIO_AS_PERSONA of another persona is refused before anything is read or sent; the
+ * token has to name exactly this persona.
+ */
+async function ownPersonaConnection(persona: string, deps: PersonaDeps): Promise<PersonaConnection> {
+  assertActAsAllows(persona, deps.env);
+  if (!UUID.test(persona)) throw new PersonaError("PERSONA_NOT_IN_KEYCHAIN");
+  const stored = await deps.keystore.require(persona);
+  const connection = await deps.persona(stored);
+  if (connection.sub !== persona) throw new PersonaError("PERSONA_IDENTITY_MISMATCH");
+  return connection;
+}
+
+const BIRTHDATE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/u;
+
+/** v2 § B.1: the persona sets (YYYY-MM-DD) or removes (null) its own birthdate. */
+export async function setPersonaBirthdate(
+  input: { persona: string; birthdate: string | null },
+  deps: PersonaDeps,
+): Promise<{ user_id: string; birthdate: string | null }> {
+  const persona = input.persona.trim();
+  if (input.birthdate !== null && !BIRTHDATE.test(input.birthdate)) throw new PersonaError("PERSONA_BIRTHDATE_INVALID");
+  const connection = await ownPersonaConnection(persona, deps);
+  let answer: unknown;
+  try {
+    answer = actionResult(await connection.client.callAction({
+      action_id: "cai.persona.07.birthdate",
+      input: { user_id: persona, birthdate: input.birthdate },
+      idempotency_key: randomUUID(),
+    }));
+  } catch (error) {
+    throw servicePersonaError(error);
+  }
+  const result = record(answer);
+  if (result?.user_id !== persona) throw new PersonaError("PERSONA_ANSWER_INVALID");
+  return { user_id: persona, birthdate: typeof result.birthdate === "string" ? result.birthdate : null };
+}
+
+/** v2 § C.2: the persona joins a club of its test family; the target travels as target_club_id. */
+export async function joinPersonaClub(
+  input: { persona: string; club: string },
+  deps: PersonaDeps,
+): Promise<{ user_id: string; club_id: string; member_id: string | null }> {
+  const persona = input.persona.trim();
+  const club = input.club.trim();
+  if (!UUID.test(club)) throw new PersonaError("PERSONA_REQUEST_INVALID");
+  const connection = await ownPersonaConnection(persona, deps);
+  let answer: unknown;
+  try {
+    answer = actionResult(await connection.client.callAction({
+      action_id: "cai.persona.08.club_join",
+      input: { user_id: persona, target_club_id: club },
+      idempotency_key: randomUUID(),
+    }));
+  } catch (error) {
+    throw servicePersonaError(error);
+  }
+  const result = record(answer);
+  if (result?.user_id !== persona || result.club_id !== club) throw new PersonaError("PERSONA_ANSWER_INVALID");
+  return { user_id: persona, club_id: club, member_id: typeof result.member_id === "string" ? result.member_id : null };
+}
+
+export type PersonaClubLeave =
+  | { left: true; user_id: string; club_id: string }
+  | { left: false; preview: string; user_id: string; club_id: string; next: string };
+
+/**
+ * v2 § C.4: leaving is a critical write. Without --yes only the connector's preview is made and
+ * shown (nothing is confirmed, nothing changes); with --yes the preview is confirmed.
+ */
+export async function leavePersonaClub(
+  input: { persona: string; club: string; yes: boolean },
+  deps: PersonaDeps,
+): Promise<PersonaClubLeave> {
+  const persona = input.persona.trim();
+  const club = input.club.trim();
+  if (!UUID.test(club)) throw new PersonaError("PERSONA_REQUEST_INVALID");
+  const connection = await ownPersonaConnection(persona, deps);
+  const body: Json = { user_id: persona, target_club_id: club };
+  const key = randomUUID();
+  try {
+    if (!input.yes) {
+      const preview = await connection.client.callAction({ action_id: "cai.persona.09.club_leave", input: body, idempotency_key: key });
+      const confirmation = record(preview.confirmation);
+      if (typeof confirmation?.preview_id !== "string") throw new PersonaError("PERSONA_ANSWER_INVALID");
+      // The confirmation widget carries the connector's summary in data.preview.safe_summary.
+      const shown = record(record(preview.data)?.preview)?.safe_summary;
+      const summary = typeof shown === "string" ? shown : `Beendet die Mitgliedschaft der Test-Persona ${persona} im Verein ${club}.`;
+      return {
+        left: false, preview: summary, user_id: persona, club_id: club,
+        next: `comvenio persona leave-club --persona ${persona} --club ${club} --yes`,
+      };
+    }
+    const result = record(await callAndConfirm(connection.client, "cai.persona.09.club_leave", body, key));
+    if (result?.left !== true || result.user_id !== persona || result.club_id !== club) throw new PersonaError("PERSONA_ANSWER_INVALID");
+    return { left: true, user_id: persona, club_id: club };
+  } catch (error) {
+    if (error instanceof PersonaError) throw error;
+    throw servicePersonaError(error);
+  }
+}
+
 /** § 6.4: 03 with confirmation; the key store entry goes only after `{deleted: true, id}`. */
 export async function deletePersona(
   input: { persona: string; founded_club?: string; yes: boolean },
@@ -462,7 +579,15 @@ export async function deletePersona(
     : input.founded_club ?? (stored && stored.club_id !== admin.clubId ? stored.club_id : undefined);
   const body: Json = { user_id: input.persona };
   if (founded) body.founded_club_id = founded;
-  const result = record(await callAndConfirm(admin.client, "cai.persona.03.delete", body, randomUUID()));
+  let answer: unknown;
+  try {
+    answer = await callAndConfirm(admin.client, "cai.persona.03.delete", body, randomUUID());
+  } catch (error) {
+    // v2 § D, § E Nr. 4: 409 PERSONA_MEMBERSHIP_CHANGED or PERSONA_FOREIGN_MEMBERSHIP name the next
+    // step, never a club; the key store entry stays.
+    throw servicePersonaError(error);
+  }
+  const result = record(answer);
   if (result?.deleted !== true || result.id !== input.persona) throw new PersonaError("PERSONA_DELETE_UNCONFIRMED");
   const listed = deps.keystore.listed().includes(input.persona);
   if (stored || listed) await deps.keystore.remove(input.persona);

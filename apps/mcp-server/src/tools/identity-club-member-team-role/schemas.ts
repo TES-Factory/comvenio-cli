@@ -124,6 +124,8 @@ const messageOutput = z.object({
 const personaSecretHash = z.string().regex(/^[a-f0-9]{64}$/u);
 // § 3.2: the only hash form the user-service accepts (bcrypt 2b, cost 12, canonical padding bits).
 export const PERSONA_PASSWORD_HASH = /^\$2b\$12\$[./A-Za-z0-9]{21}[.Oeu][./A-Za-z0-9]{30}[.CGKOSWaeimquy26]$/u;
+// dev-personas-kennwort v2 § B.1: a calendar day YYYY-MM-DD; range and existence are the service's.
+export const PERSONA_BIRTHDATE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/u;
 const personaItem = z.object({
   user_id: uuid, name: z.string().max(130), email: z.string().max(200), grant_id: uuid.nullable().optional(), expires_at: z.string().max(64).nullable().optional(),
   founded_club_id: uuid.nullable().optional(),
@@ -1548,6 +1550,19 @@ export const K7_ACTION_SCHEMAS: Readonly<Record<K7ActionId, K7ActionSchemaContra
   "cai.persona.06.reissue": contract(
     z.object({ club_id: uuid, user_id: uuid, client_secret_hash: personaSecretHash, founded_club_id: uuid.optional() }).strict(),
     personaReissued,
+  ),
+  // dev-personas-kennwort v2 § B.1, § C.2, § C.4: the auth-service checks the range of the day (422).
+  "cai.persona.07.birthdate": contract(
+    z.object({ club_id: uuid, user_id: uuid, birthdate: z.string().regex(PERSONA_BIRTHDATE).nullable() }).strict(),
+    z.object({ user_id: uuid, birthdate: z.string().regex(PERSONA_BIRTHDATE).nullable() }).strip(),
+  ),
+  "cai.persona.08.club_join": contract(
+    z.object({ club_id: uuid, user_id: uuid, target_club_id: uuid }).strict(),
+    z.object({ user_id: uuid, club_id: uuid, member_id: z.string().max(64) }).strip(),
+  ),
+  "cai.persona.09.club_leave": contract(
+    z.object({ club_id: uuid, user_id: uuid, target_club_id: uuid }).strict(),
+    z.object({ left: z.literal(true), user_id: uuid, club_id: uuid }).strict(),
   ),
   "cai.profile.01.show": contract(clubContext, profileShowOutput),
   "cai.profile.02.design_update": contract(z.object({ club_id: uuid, design: profileDesign }).strict(), z.object({ user_id: uuid, design: profileDesign }).strict()),

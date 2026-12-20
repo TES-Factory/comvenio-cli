@@ -521,6 +521,9 @@ comvenio persona create --first-name Gast --json        # Persona im angemeldete
 comvenio persona found-club --first-name Gast --club-name "FEST-SIM Verein" --yes --json
 comvenio persona reissue --persona <user_id> --yes --json  # Zugang neu ausstellen (anderer Rechner)
 comvenio persona password --persona <user_id> --json   # Kennwort für das Anmeldeformular
+comvenio persona birthdate --persona <user_id> --date 2010-06-15 --json   # oder --clear
+comvenio persona join-club --persona <user_id> --club <club_id> --json
+comvenio persona leave-club --persona <user_id> --club <club_id> --yes --json
 comvenio persona web-login --persona <user_id> --app <arbeitsbaum> --session <name>
 comvenio persona web-logout --session <name>
 comvenio persona delete --persona <user_id> --yes --json
@@ -544,6 +547,31 @@ comvenio persona forget --json                          # Einträge ohne Persona
 - **Kennwort.** `persona password` meldet sich mit dem Grant der Persona an und
   setzt ein neues Zufallskennwort. Ist der Ausgang unbekannt (`OUTCOME_UNKNOWN`),
   den Befehl wiederholen; bis dahin verweigert `web-login`.
+- **Geburtsdatum und Testfamilie** (Vertrag dev-personas-kennwort v2 § E, nur DEV).
+  `persona birthdate`, `persona join-club` und `persona leave-club` laufen wie
+  `persona password` mit dem Grant der Persona aus dem Schlüsselbund und prüfen,
+  dass das Token genau diese Persona nennt. Mit `COMVENIO_AS_PERSONA` einer anderen
+  Persona brechen sie mit `PERSONA_ACT_AS_MISMATCH` ab, bevor etwas gelesen wird.
+  - `birthdate --date JJJJ-MM-TT` setzt das Geburtsdatum (1900-01-01 bis heute),
+    `--clear` entfernt es. Eine andere Form ergibt `PERSONA_BIRTHDATE_INVALID`.
+  - `join-club --club <club_id>` tritt einem Verein derselben Testfamilie bei
+    (gleiche Gründungsherkunft, in der Freigabeliste des Durchlaufs, nicht der
+    eigene Verein); die Persona wird dort Mitglied, ohne Grant. Sonst
+    `PERSONA_FAMILY_ONLY`; ein schon vorhandener Eintrag ergibt `PERSONA_MEMBER_CONFLICT`.
+  - `leave-club --club <club_id>` zeigt ohne `--yes` nur die Vorschau und ändert
+    nichts; mit `--yes` tritt die Persona aus. Aus dem eigenen Verein:
+    `PERSONA_HOME_CLUB`; ohne Mitgliedschaft `PERSONA_NOT_MEMBER`; hat der Verein
+    die Mitgliedschaft verändert (weitere Rolle, Abteilung, Position, Foto):
+    `PERSONA_MEMBERSHIP_CHANGED`, dann bereinigt der Verwalter des Vereins von Hand.
+  - Die Fehlercodes des Dienstes kommen unverändert als CLI-Fehlercode an
+    (`PERSONA_SELF_ONLY`, `PERSONA_CLUB_NOT_ALLOWED`, `PERSONA_NOT_FOUND`, …).
+- **Löschen mit Familienvereinen.** `persona delete` beendet zuerst die
+  Mitgliedschaften in Vereinen der Testfamilie. `PERSONA_FOREIGN_MEMBERSHIP`: Die
+  Persona ist auch Mitglied außerhalb der Familie; nichts wurde gelöscht, der
+  Verwalter dieses Vereins beendet die Mitgliedschaft von Hand, danach
+  `persona delete` erneut. `PERSONA_MEMBERSHIP_CHANGED`: Eine Familienmitgliedschaft
+  wurde verändert; Zugang und Konto bleiben, nach der Bereinigung setzt derselbe
+  Befehl fort. Beide Meldungen nennen keinen Verein.
 - **Anmelden im Browser.** `web-login` startet die Web-App aus dem Arbeitsbaum
   und einen Browser, der nur die eigene Maschine und die Entwicklungsumgebung
   erreicht, und meldet die Persona über das normale Formular an („Angemeldet
@@ -567,7 +595,11 @@ comvenio persona forget --json                          # Einträge ohne Persona
   `client_secret_hash`, `cai.persona.02.list` zeigt die Personas des Vereins,
   `cai.persona.03.delete` widerruft den Grant, beendet die Mitgliedschaft und
   entfernt das Konto, `cai.persona.05.password` setzt nur die Persona selbst,
-  `cai.persona.06.reissue` stellt den Zugang einer Persona neu aus (mit Bestätigung).
+  `cai.persona.06.reissue` stellt den Zugang einer Persona neu aus (mit Bestätigung),
+  `cai.persona.07.birthdate`, `cai.persona.08.club_join` und
+  `cai.persona.09.club_leave` (mit Bestätigung) handeln nur für die Persona selbst;
+  der Zielverein heißt dort `target_club_id`, weil `club_id` immer der Verein der
+  Anmeldung ist.
 
 Mehr Rechte als Mitglied bekommt eine Persona mit `cai.role.09.assign`; die Zuweisung
 antwortet zuerst mit einer Vorschau, die `comvenio action confirm` ausführt. Für die
@@ -818,6 +850,9 @@ comvenio action call cai.profile.01.show --json
 - `cai.persona.04.found_club` — persona found-club (ändern mit Bestätigung) · Scopes: `club.write`
 - `cai.persona.05.password` — persona password (ändern) · Scopes: `club.write`
 - `cai.persona.06.reissue` — persona reissue (ändern mit Bestätigung) · Scopes: `club.write`
+- `cai.persona.07.birthdate` — persona birthdate (ändern) · Scopes: `club.write`
+- `cai.persona.08.club_join` — persona join-club (ändern) · Scopes: `club.write`
+- `cai.persona.09.club_leave` — persona leave-club (ändern mit Bestätigung) · Scopes: `club.write`
 
 **follow**
 

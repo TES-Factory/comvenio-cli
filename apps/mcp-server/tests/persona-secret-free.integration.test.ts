@@ -24,6 +24,8 @@ const clubId = "57eb2f95-0000-4000-8000-000000000001";
 const adminId = "77777777-7777-4777-8777-777777777777";
 const personaId = "33333333-3333-4333-8333-333333333333";
 const foundedId = "22222222-2222-4222-8222-222222222222";
+// v2 § C: a club of the persona's test family, not the grant's club (clubId).
+const familyClub = "66666666-6666-4666-8666-666666666666";
 const SECRET = `cvgs_${"Z".repeat(43)}`;
 const HASH = "d".repeat(64);
 const DEV_API = "https://apidev.comvenio.app";
@@ -92,6 +94,8 @@ describe("persona actions through the connector (dev-personas-kennwort v1)", () 
   // A faulty service that hides a secret inside allowed fields.
   let nestedAnswer = false;
   let subject = adminId;
+  // v2 § D: the answer of the delete route (null: 200 as before).
+  let deleteRefusal: string | null = null;
   let server: McpHttpServer;
   let baseUrl: string;
   let store: InMemoryDomainStateStore;
@@ -122,6 +126,21 @@ describe("persona actions through the connector (dev-personas-kennwort v1)", () 
         return Response.json(nestedAnswer
           ? { user_id: personaId, password_set_at: { client_secret: SECRET }, extra: SECRET }
           : { user_id: personaId, password_set_at: "2026-12-10T10:00:00+00:00" });
+      }
+      // dev-personas-kennwort v2 § B.1, § C.2, § C.4, § D (auth-service on DEV, synthetic).
+      if (url.pathname === `/auth/dev/personas/${personaId}/birthdate` && request.method === "PUT") {
+        return Response.json({ user_id: personaId, birthdate: (JSON.parse(body) as { birthdate: string | null }).birthdate });
+      }
+      if (url.pathname === `/auth/dev/personas/${personaId}/clubs` && request.method === "POST") {
+        const target = (JSON.parse(body) as { club_id: string }).club_id;
+        return Response.json({ user_id: personaId, club_id: target, member_id: "abababab-abab-4bab-8bab-abababababab" }, { status: 201 });
+      }
+      if (url.pathname === `/auth/dev/personas/${personaId}/clubs/${familyClub}` && request.method === "DELETE") {
+        return new Response(null, { status: 204 });
+      }
+      if (url.pathname === `/auth/dev/personas/${personaId}` && request.method === "DELETE") {
+        if (deleteRefusal !== null) return Response.json({ detail: { code: deleteRefusal } }, { status: 409 });
+        return Response.json({ deleted: true });
       }
       return Response.json({ detail: "unexpected" }, { status: 404 });
     }) as typeof fetch;
@@ -271,10 +290,96 @@ describe("persona actions through the connector (dev-personas-kennwort v1)", () 
     expect(other.answer.result.isError).toBe(true);
   });
 
+  // dev-personas-kennwort v2 § E, § H.1 (§ C): from the CLI's call through the connector to the
+  // auth-service. The grant club (clubId) and target_club_id differ: the route gets the target.
+  test("07: the persona sets and clears its birthdate; the body is exactly {birthdate}", async () => {
+    subject = personaId;
+    for (const birthdate of ["2010-06-15", null]) {
+      const { answer } = await callTool(domainToolName("cai.persona.07.birthdate"), {
+        input: { user_id: personaId, birthdate }, idempotency_key: crypto.randomUUID(),
+      });
+      expect(answer.result.isError).not.toBe(true);
+      expect(answer.result.structuredContent).toMatchObject({ action_id: "cai.persona.07.birthdate", result: { user_id: personaId, birthdate } });
+      expect(captured.at(-1)).toMatchObject({ url: `${DEV_API}/auth/dev/personas/${personaId}/birthdate`, method: "PUT" });
+      expect(JSON.parse(captured.at(-1)!.body)).toEqual({ birthdate });
+    }
+  });
+
+  test("08: grant club and target_club_id differ; the membership is asked for in the target club", async () => {
+    subject = personaId;
+    expect(familyClub).not.toBe(clubId);
+    const { answer } = await callTool(domainToolName("cai.persona.08.club_join"), {
+      input: { user_id: personaId, target_club_id: familyClub }, idempotency_key: crypto.randomUUID(),
+    });
+    expect(answer.result.isError).not.toBe(true);
+    expect(answer.result.structuredContent).toMatchObject({ action_id: "cai.persona.08.club_join", result: { user_id: personaId, club_id: familyClub } });
+    expect(captured.at(-1)).toMatchObject({ url: `${DEV_API}/auth/dev/personas/${personaId}/clubs`, method: "POST" });
+    expect(JSON.parse(captured.at(-1)!.body)).toEqual({ club_id: familyClub });
+    // club_id itself stays the connector's: an input naming it is refused before anything is sent.
+    const before = captured.length;
+    const bound = await post(domainToolName("cai.persona.08.club_join"), {
+      input: { user_id: personaId, club_id: familyClub, target_club_id: familyClub }, idempotency_key: crypto.randomUUID(),
+    });
+    expect(bound.raw).toContain("isError");
+    expect(captured.slice(before).filter((entry) => entry.url.includes("/dev/personas"))).toEqual([]);
+  });
+
+  test("09: preview first, nothing sent; the confirmation leaves the target club", async () => {
+    subject = personaId;
+    const before = captured.length;
+    const { answer } = await callTool(domainToolName("cai.persona.09.club_leave"), {
+      input: { user_id: personaId, target_club_id: familyClub }, idempotency_key: crypto.randomUUID(),
+    });
+    expect(answer.result.structuredContent.widget).toBe("confirmation");
+    expect(captured.slice(before).filter((entry) => entry.url.includes("/dev/personas"))).toEqual([]);
+    const confirmation = answer.result._meta?.["comvenio/confirmation"] as { preview_id: string; confirmation_token: string; idempotency_key: string };
+    const confirmed = await confirm(confirmation);
+    expect(confirmed.answer.result.isError).not.toBe(true);
+    expect(captured.at(-1)).toMatchObject({ url: `${DEV_API}/auth/dev/personas/${personaId}/clubs/${familyClub}`, method: "DELETE" });
+  });
+
+  test("07 to 09 for another person: refused, nothing reaches the auth-service", async () => {
+    subject = adminId;
+    const before = captured.length;
+    for (const [id, input] of [
+      ["cai.persona.07.birthdate", { user_id: personaId, birthdate: "2010-06-15" }],
+      ["cai.persona.08.club_join", { user_id: personaId, target_club_id: familyClub }],
+      ["cai.persona.09.club_leave", { user_id: personaId, target_club_id: familyClub }],
+    ] as const) {
+      const { answer } = await callTool(domainToolName(id), { input, idempotency_key: crypto.randomUUID() });
+      expect(answer.result.isError).toBe(true);
+      expect(answer.result.structuredContent.code).toBe("PERMISSION_DENIED");
+    }
+    expect(captured.slice(before).filter((entry) => entry.url.includes("/dev/personas"))).toEqual([]);
+  });
+
+  for (const code of ["PERSONA_FOREIGN_MEMBERSHIP", "PERSONA_MEMBERSHIP_CHANGED"]) {
+    test(`03 delete with 409 ${code}: the confirmation answers CONFLICT with the bare code, no club id`, async () => {
+      subject = adminId;
+      deleteRefusal = code;
+      try {
+        const { answer } = await callTool(domainToolName("cai.persona.03.delete"), { input: { user_id: personaId }, idempotency_key: crypto.randomUUID() });
+        const confirmation = answer.result._meta?.["comvenio/confirmation"] as { preview_id: string; confirmation_token: string; idempotency_key: string };
+        const confirmed = await confirm(confirmation);
+        expect(confirmed.answer.result.isError).toBe(true);
+        expect(confirmed.answer.result.structuredContent).toMatchObject({ code: "CONFLICT", detail: code });
+        expect(confirmed.raw).not.toContain(familyClub);
+      } finally {
+        deleteRefusal = null;
+      }
+    });
+  }
+
   test("the positive runs did send the token only to the DEV auth base and the actor token only to the DEV API", () => {
     const withToken = captured.filter((entry) => entry.body.includes(BEARER) || entry.authorization?.includes("backend-actor-token"));
     expect(withToken.length).toBeGreaterThan(0);
-    for (const entry of withToken) expect([`${DEV_AUTH}/oauth/introspect`, `${DEV_API}/rights`, `${DEV_API}/auth/dev/personas`, `${DEV_API}/auth/dev/personas/${personaId}/password`]).toContain(entry.url);
+    for (const entry of withToken) {
+      expect([
+        `${DEV_AUTH}/oauth/introspect`, `${DEV_API}/rights`, `${DEV_API}/auth/dev/personas`, `${DEV_API}/auth/dev/personas/${personaId}/password`,
+        `${DEV_API}/auth/dev/personas/${personaId}/birthdate`, `${DEV_API}/auth/dev/personas/${personaId}/clubs`,
+        `${DEV_API}/auth/dev/personas/${personaId}/clubs/${familyClub}`, `${DEV_API}/auth/dev/personas/${personaId}`,
+      ]).toContain(entry.url);
+    }
   });
 
   test("an answer with a secret of the service is no success: unknown outcome, secret dropped, no second write", async () => {
@@ -324,7 +429,7 @@ describe("persona actions through the connector (dev-personas-kennwort v1)", () 
     ["a look-alike host", "https://apidev.comvenio.app.example.test", DEV_AUTH],
     ["no AUTH_SERVICE_BASE_URL", DEV_API, undefined],
   ] as const) {
-    test(`swapped upstream (${name}): 01, 04, 05 and the confirmation of a 04 preview send no body and no credentials`, async () => {
+    test(`swapped upstream (${name}): 01, 04, 05, 07, 08, 09 and the confirmation of a 04 preview send no body and no credentials`, async () => {
       subject = adminId;
       // The preview comes from the correctly configured connector; the confirmation meets the swapped one.
       const pending = await preview(crypto.randomUUID());
@@ -340,6 +445,10 @@ describe("persona actions through the connector (dev-personas-kennwort v1)", () 
             input: { first_name: "Gast", club_name: "FEST-SIM Gastverein 1", client_secret_hash: HASH }, idempotency_key: crypto.randomUUID(),
           }),
           await post(domainToolName("cai.persona.05.password"), { input: { user_id: personaId, password_hash: hash }, idempotency_key: crypto.randomUUID() }),
+          // dev-personas-kennwort v2 § E Nr. 1: the new self actions run only with the fixed DEV targets as well.
+          await post(domainToolName("cai.persona.07.birthdate"), { input: { user_id: personaId, birthdate: "2010-06-15" }, idempotency_key: crypto.randomUUID() }),
+          await post(domainToolName("cai.persona.08.club_join"), { input: { user_id: personaId, target_club_id: familyClub }, idempotency_key: crypto.randomUUID() }),
+          await post(domainToolName("cai.persona.09.club_leave"), { input: { user_id: personaId, target_club_id: familyClub }, idempotency_key: crypto.randomUUID() }),
           await post(domainToolName("cai.persona.02.list"), {}),
           await post("action_confirm", { ...pending.confirmation }),
         ];
