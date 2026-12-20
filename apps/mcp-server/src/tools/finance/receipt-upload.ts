@@ -1,5 +1,6 @@
 import type { ComvenioApiClient } from "@comvenio/comvenio-client";
 import { createConnectorError, type RequestContext } from "@comvenio/connector-contracts";
+import { z } from "zod";
 
 import { assertHerkunft, request } from "./handlers.ts";
 
@@ -64,4 +65,46 @@ export async function readReceiptTarget(
     }
   }
   return { entry_id: entryId, plan_id: planId };
+}
+
+
+/** The budget position a receipt is stored for before its entry exists, and the plan of that position. */
+export interface ReceiptPositionTarget {
+  position_id: string;
+  plan_id: string;
+}
+
+// The same UUID validation as the input schema (z.string().uuid()), so a plan id passes here
+// only if it would pass there.
+const planIdSchema = z.string().uuid();
+
+/**
+ * Reads the position a receipt is uploaded for (finance-receipt-upload v1 § 2.2). Runs at the
+ * start of the action and once more in the job before the connector file is consumed. A refused
+ * read (403/404) ends the action with the translated service error. The position must be exactly
+ * the requested one, proven to belong to the club of the sign-in (assertHerkunft) and, in a
+ * department context, carry that department as a string: a club-wide position (null) or one
+ * without the field is refused. Its plan must be a UUID. Whether the plan is open is not checked
+ * here; creating the entry refuses a plan that is not bookable.
+ */
+export async function readReceiptPositionTarget(
+  client: ComvenioApiClient,
+  context: RequestContext,
+  positionId: string,
+): Promise<ReceiptPositionTarget> {
+  const position = await request(client, context, "GET", `/positions/${encodeURIComponent(positionId)}`);
+  const row = position !== null && typeof position === "object" && !Array.isArray(position) ? position : null;
+  if (!row || typeof row.id !== "string" || row.id.toLowerCase() !== positionId.toLowerCase()) {
+    throw createConnectorError({ code: "UPSTREAM_UNAVAILABLE", message: "Der Finance-Service hat eine andere Position geliefert.", request_id: context.request_id, retryable: false });
+  }
+  assertHerkunft(row, context, "Position");
+  // assertHerkunft lets a row without department_id pass when it names a budget position; a
+  // position must carry its own department, so the department context is checked here strictly.
+  if (context.department_id && (typeof row.department_id !== "string" || row.department_id !== context.department_id)) {
+    throw createConnectorError({ code: "TENANT_MISMATCH", message: "Position: Die Position gehört nicht zur gewählten Abteilung.", request_id: context.request_id, retryable: false });
+  }
+  if (!planIdSchema.safeParse(row.finance_plan_id).success) {
+    throw createConnectorError({ code: "UPSTREAM_UNAVAILABLE", message: "Der Jahresplan der Position ist nicht feststellbar.", request_id: context.request_id, retryable: false });
+  }
+  return { position_id: positionId, plan_id: row.finance_plan_id as string };
 }

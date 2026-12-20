@@ -88,20 +88,35 @@ const entryChanges = nonEmpty({
 );
 
 /**
- * Receipt for a booking entry (cai.finance.41.receipt_upload): photo or PDF, at most 20 MB —
- * the size the finance-service still hands out as the entry's receipt file.
+ * Receipt for a booking entry or, before the entry exists, for its budget position
+ * (cai.finance.41.receipt_upload, finance-receipt-upload v1): photo or PDF, at most 20 MB —
+ * the size the finance-service still hands out as the entry's receipt file. Exactly one of
+ * entry_id and position_id; both or neither fail as a general input error.
  */
 export const FINANCE_RECEIPT_MAX_BYTES = 20 * 1024 * 1024;
 export const FINANCE_RECEIPT_CONTENT_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp"] as const;
 export const receiptUploadInput = z.object({
   club_id: uuid,
   department_id: uuid.nullable().optional(),
-  entry_id: uuid,
+  entry_id: uuid.optional().describe(
+    "Beleg an eine bestehende Buchung hängen. Genau eines von entry_id und position_id angeben.",
+  ),
+  position_id: uuid.optional().describe(
+    "Beleg für eine Position hochladen, bevor die Buchung angelegt ist; nichts wird angehängt. "
+    + "Danach die Buchung mit cai.finance.25.entry_correction anlegen: operation \"entry_create\", dieselbe position_id, "
+    + "in data receipt_file_id = file_id des Ergebnisses (ohne receipt_exemption_reason), dazu money_account_id, "
+    + "wo der Verein ein Geldkonto verlangt. Braucht ein CLI, dessen Build den Commit 6942324 enthält "
+    + "(comvenio --version zeigt 0.1.0+<datum>.<commit>); "
+    + "ältere Fassungen melden nach dem Upload keine Datei-ID. Genau eines von entry_id und position_id angeben.",
+  ),
   source_file_id: uuid,
   filename: z.string().trim().min(1).max(255),
   content_type: z.enum(FINANCE_RECEIPT_CONTENT_TYPES),
   expected_size: z.number().int().min(1).max(FINANCE_RECEIPT_MAX_BYTES),
-}).strict();
+}).strict().refine(
+  (value) => (value.entry_id === undefined) !== (value.position_id === undefined),
+  "Genau eines von entry_id und position_id angeben.",
+);
 
 export const K14_ACTION_SCHEMAS: Readonly<Record<K14ActionId, K14ActionSchemaContract>> = Object.freeze({
   "cai.finance.01.plan_list": contract(single({ limit: z.number().int().min(1).max(100).default(50) })),

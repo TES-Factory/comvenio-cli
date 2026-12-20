@@ -72,6 +72,17 @@ export const FINANCE_RECEIPT_JOB_RESULT_SCHEMA = z.object({
   size_bytes: z.number().int().positive().max(20_971_520),
 }).strict();
 
+/**
+ * Receipt stored for a budget position before its entry exists (cai.finance.41.receipt_upload
+ * with position_id, finance-receipt-upload v1 § 2.4); at most 20 MB. Plan and file name stay out.
+ */
+export const FINANCE_RECEIPT_FILE_JOB_RESULT_SCHEMA = z.object({
+  kind: z.literal("finance_receipt_file"),
+  position_id: uuid,
+  file_id: uuid,
+  size_bytes: z.number().int().positive().max(20_971_520),
+}).strict();
+
 /** Image of a moment in the event's guest feed (cai.event.37.feed_image_upload); at most 10 MB. */
 export const FEED_IMAGE_JOB_RESULT_SCHEMA = z.object({
   kind: z.literal("feed_image"),
@@ -85,6 +96,7 @@ export const ASYNC_JOB_RESULT_SCHEMA = z.discriminatedUnion("kind", [
   CLUB_FONT_JOB_RESULT_SCHEMA,
   PROFILE_HEADER_JOB_RESULT_SCHEMA,
   FINANCE_RECEIPT_JOB_RESULT_SCHEMA,
+  FINANCE_RECEIPT_FILE_JOB_RESULT_SCHEMA,
   FEED_IMAGE_JOB_RESULT_SCHEMA,
 ]);
 

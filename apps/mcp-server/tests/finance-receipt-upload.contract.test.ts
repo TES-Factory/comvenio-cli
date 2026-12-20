@@ -93,6 +93,8 @@ describe("cai.finance.41.receipt_upload: definition", () => {
     expect(operation.backend_routes.map((r) => `${r.method} ${r.service} ${r.normalized_path_template}`)).toEqual([
       "GET finance /entries/{entry_id}",
       "GET finance /positions/{budget_position_id}",
+      // finance-receipt-upload v1 § 2.2: the position read of the position way.
+      "GET finance /positions/{position_id}",
       "POST content /files/presign-upload",
       "POST content /files/{file_id}/finalize",
       "PUT finance /entries/{entry_id}/receipt",

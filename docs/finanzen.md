@@ -156,6 +156,16 @@ Für seltenere Felder (`position_number`, `context_type`, `context_id`, `parent_
    Buchung schon einen, oder ist sie eine Stornobuchung, lehnt das CLI vor dem Hochladen ab.
    Nötig sind das Recht „Finanzen verwalten“ und die Scopes `finance.write`, `files.write` und
    `files.import`.
+8. Beleg schon beim Anlegen einer Buchung: erst den Beleg für die Position hochladen,
+   `comvenio action call cai.finance.41.receipt_upload --file <beleg.pdf> --input
+   '{"position_id":"<position-id>"}'`. Der Beleg wird als Beleg des Jahresplans der Position
+   abgelegt und an nichts angehängt; die Antwort nennt die Datei-ID und den nächsten Schritt.
+   Dann die Buchung mit `cai.finance.25.entry_correction` anlegen: `operation: "entry_create"`,
+   dieselbe `position_id`, in `data` `receipt_file_id` = Datei-ID (ohne Eigenbeleg-Begründung)
+   und `money_account_id`, wo der Verein ein Geldkonto verlangt. Genau eines von `entry_id` und
+   `position_id` angeben. Der Weg braucht ein CLI, dessen Build den Commit `6942324` enthält
+   (`comvenio --version` zeigt `0.1.0+<datum>.<commit>`); ältere Fassungen melden nach dem Upload
+   keine Datei-ID.
 
 **Beträge sind Cent, immer ganze Zahlen.** 45,50 € sind `4550`. Wer `45.50` schreibt, meint Euro —
 die CLI lehnt das ab, statt klaglos eine Buchung über 45 Cent anzulegen.

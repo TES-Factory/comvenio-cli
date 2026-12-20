@@ -13,6 +13,17 @@ Die Einträge folgen
 
 ### Added
 
+- Beleg per CLI vor der Buchung (Vertrag finance-receipt-upload v1, angenommen 2026-12-20):
+  `cai.finance.41.receipt_upload` nimmt statt `entry_id` auch `position_id` (genau eines von beiden). Der Beleg wird
+  als privater Beleg des Plans der Position abgelegt und an nichts angehängt; das Jobergebnis hat die neue strikte Form
+  `finance_receipt_file` (`position_id`, `file_id`, `size_bytes`), die Form `finance_receipt` bleibt unverändert. Das CLI
+  gibt die Datei-ID aus und nennt den Folgeschritt `cai.finance.25.entry_correction` (`entry_create` mit
+  `data.receipt_file_id`). Neues Fehlerbild „receipt_required beim Anlegen per CLI“. Das CLI prüft Form und Kennung
+  des Ergebnisses gegen das verlangte Ziel; auf dem Weg über die Position endet ein fehlendes oder widersprüchliches
+  Ergebnis mit `OUTCOME_UNKNOWN`. Mindestfassung: ein Build, der den Commit `6942324` enthält (`comvenio --version`).
+  Antiziel A2 (Datei aus Plan A an einer Buchung in Plan B ergibt 422 `receipt_file_invalid`) ist eine Regel des
+  Finanzdienstes; nachgewiesen wird es durch dessen eigenen Test und den Simulationslauf nach E445, nicht durch einen
+  Test im CLI.
 - Kurzadresse und Vorschau eines Events per CLI (Vertrag event-kurzadresse v1, angenommen 2026-12-19; nur DEV): neue
   Aktion `cai.event.51.public_address` mit `show`, `check` (schreibt nichts), `set`, `delete`, `release_former_path` und
   `release_former_subpage`. `set` zeigt vor der Bestätigung, was ein Messenger zeigen wird (Hauptseite und Unterseiten,

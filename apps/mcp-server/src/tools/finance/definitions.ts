@@ -92,6 +92,9 @@ export const K14_ACTION_DEFINITIONS: Readonly<Record<K14ActionId, K14ActionDefin
   // and it only adds the document the books ask for. The job refuses before it consumes the
   // file when the entry already has a receipt or is a reversal. A confirmation would sit in
   // front of a step whose only effect is the one the caller asked for with the file.
+  // With position_id instead of entry_id the job stores the receipt in the position's plan and
+  // attaches nothing; the entry is created afterwards with receipt_file_id
+  // (finance-receipt-upload v1 § 2).
   "cai.finance.41.receipt_upload": action("cai.finance.41.receipt_upload", "receipt-upload", [operation({
     name: "upload",
     scopes: ["finance.write", "files.import", "files.write"],
@@ -101,8 +104,12 @@ export const K14_ACTION_DEFINITIONS: Readonly<Record<K14ActionId, K14ActionDefin
       route("GET", "/entries/{entry_id}", "preflight"),
       // Only for an entry that does not name its plan itself.
       route("GET", "/positions/{budget_position_id}", "preflight"),
+      // Only with position_id: the receipt is stored for the position, nothing is attached
+      // (finance-receipt-upload v1 § 2.2, § 2.3).
+      route("GET", "/positions/{position_id}", "preflight"),
       route("POST", "/files/presign-upload", "job_input", "content"),
       route("POST", "/files/{file_id}/finalize", "job_input", "content"),
+      // Only with entry_id.
       route("PUT", "/entries/{entry_id}/receipt", "job_input"),
     ],
   })]),
