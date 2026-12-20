@@ -8,11 +8,12 @@ import { DATA_UPLOAD_EXECUTOR } from "../src/jobs/data-upload-executor.ts";
 import type { JobExecutionContext, JobExecutor } from "../src/jobs/executors.ts";
 import { FINANCE_RECEIPT_UPLOAD_EXECUTOR } from "../src/jobs/finance-receipt-upload-executor.ts";
 
-// B-2026-12-20-8-01: on DEV the content-service received the job's one finalize twice
-// (22:42:01 200, 22:42:02 404 "already finalized", via two different edge proxies); the job
-// saw only the 404 and failed with NOT_FOUND although its upload was stored. A finalize 404 is
-// accepted only for the job's own file, read back as finalized with the job's club, context
-// and owner. Everything else stays the original NOT_FOUND.
+// B-2026-12-20-8-01: on DEV the content-service logged two finalize requests for the job's one
+// file (22:42:01 200, 22:42:02 404 "already finalized", via two different edge proxies); the job
+// saw only the 404 and failed with NOT_FOUND although its upload was stored. The plausible cause
+// is a replay on the way to the service (not proven). A finalize 404 is accepted only for the
+// job's own file, read back as finalized with the job's club, context, owner and exact size.
+// Everything else stays the original NOT_FOUND.
 const clubId = "0ec34e70-999a-47c4-a1b1-bdb293110fa5";
 const otherClubId = "11111111-1111-4111-8111-111111111111";
 const actorId = "44444444-4444-4444-8444-444444444444";
@@ -24,6 +25,11 @@ const sourceFileId = "66666666-6666-4666-8666-666666666666";
 const uploadId = "99999999-9999-4999-8999-999999999999";
 const fileId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const otherFileId = "abababab-abab-4bab-8bab-abababababab";
+const departmentId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const otherDepartmentId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+const subContextId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+const otherSubContextId = "efefefef-efef-4fef-8fef-efefefefefef";
+const contextId = "f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f0f0";
 const pdf = new TextEncoder().encode("%PDF-1.7\n1 0 obj<<>>endobj\n%%EOF\n");
 const thema = new TextEncoder().encode(JSON.stringify({ fassung: 1, farben: { primary: "#b3122e" } }));
 
@@ -89,6 +95,8 @@ const CASES: Case[] = [
 type Options = {
   /** Answer of GET /files/{id} after the finalize 404; a function may throw. */
   readBack?: (() => JsonValue) | null;
+  context?: RequestContext;
+  input?: Record<string, JsonValue>;
 };
 
 function harness(c: Case, options: Options = {}) {
@@ -119,7 +127,7 @@ function harness(c: Case, options: Options = {}) {
   };
   const job = {
     record: { handle: { club_id: clubId, subject_id: actorId } },
-    envelope: { input: c.input, context },
+    envelope: { input: options.input ?? c.input, context: options.context ?? context },
     async freshActor() { return api; },
     files: {
       async consumeCleanUpload() {
@@ -162,6 +170,13 @@ for (const c of CASES) {
       expect(((await c.executor.execute(h.job)) as Record<string, JsonValue>).file_id).toBe(fileId);
     });
 
+    test("finalize and its read-back follow no redirect (a 307/308 would send the POST again)", async () => {
+      const h = harness(c);
+      await c.executor.execute(h.job);
+      const tail = h.calls.slice(-2);
+      expect(tail.map((call) => call.redirect)).toEqual(["manual", "manual"]);
+    });
+
     const REFUSED: { why: string; readBack: (() => JsonValue) | null }[] = [
       { why: "the file is still UPLOADING", readBack: () => ({ ...c.stored, status: "uploading" }) },
       { why: "the file is deleted", readBack: () => ({ ...c.stored, status: "deleted" }) },
@@ -173,6 +188,12 @@ for (const c of CASES) {
       { why: "the file has no owner", readBack: () => ({ ...c.stored, created_by: null }) },
       { why: "the read itself is refused", readBack: () => { throw notFound(); } },
       { why: "the read answers no file entry", readBack: () => ({ ok: true }) },
+      { why: "the stored size is missing", readBack: () => { const { size_bytes: _s, ...rest } = c.stored; return rest; } },
+      { why: "the stored size is null", readBack: () => ({ ...c.stored, size_bytes: null }) },
+      { why: "the stored size is 0", readBack: () => ({ ...c.stored, size_bytes: 0 }) },
+      { why: "the stored file is truncated (smaller)", readBack: () => ({ ...c.stored, size_bytes: c.bytes.byteLength - 1 }) },
+      { why: "the stored file is larger", readBack: () => ({ ...c.stored, size_bytes: c.bytes.byteLength + 1 }) },
+      { why: "the file has a sub-context the job did not send", readBack: () => ({ ...c.stored, sub_context_id: subContextId }) },
     ];
     for (const refused of REFUSED) {
       test(`stays NOT_FOUND when ${refused.why}`, async () => {
@@ -189,4 +210,37 @@ test("data upload: a context id that the job did not send stays NOT_FOUND", asyn
   const c = CASES[1]!;
   const h = harness(c, { readBack: () => ({ ...c.stored, context_id: planId }) });
   await expect(c.executor.execute(h.job)).rejects.toMatchObject({ code: "NOT_FOUND" });
+});
+
+describe("data upload: the read-back compares the context the job sent", () => {
+  const c = CASES[1]!;
+  const sent = { ...c.input, context_type: "event", context_id: contextId, sub_context_id: subContextId };
+  const stored = { ...c.stored, context_type: "event", context_id: contextId, sub_context_id: subContextId };
+  const inDepartment: RequestContext = { ...context, department_id: departmentId };
+
+  test("its own file with the sent sub-context and department passes", async () => {
+    const h = harness(c, { input: sent, context: inDepartment, readBack: () => ({ ...stored, club_department_id: departmentId.toUpperCase() }) });
+    expect(((await c.executor.execute(h.job)) as Record<string, JsonValue>).file_id).toBe(fileId);
+    expect(h.calls.find((call) => call.path === "/files/presign-upload")!.body).toMatchObject({ club_department_id: departmentId, sub_context_id: subContextId });
+  });
+
+  test("without a sent department, a department the service assigned by default is not compared", async () => {
+    const h = harness(c, { input: sent, readBack: () => ({ ...stored, club_department_id: otherDepartmentId }) });
+    expect(((await c.executor.execute(h.job)) as Record<string, JsonValue>).file_id).toBe(fileId);
+  });
+
+  for (const [why, readBack, ctx] of [
+    ["another sub-context", () => ({ ...stored, club_department_id: departmentId, sub_context_id: otherSubContextId }), inDepartment],
+    ["no sub-context", () => ({ ...stored, club_department_id: departmentId, sub_context_id: null }), inDepartment],
+    ["another department than the one sent", () => ({ ...stored, club_department_id: otherDepartmentId }), inDepartment],
+    ["no department although one was sent", () => ({ ...stored, club_department_id: null }), inDepartment],
+    ["another context id", () => ({ ...stored, context_id: otherFileId }), context],
+  ] as const) {
+    test(`stays NOT_FOUND with ${why}`, async () => {
+      const h = harness(c, { input: sent, context: ctx, readBack });
+      await expect(c.executor.execute(h.job)).rejects.toMatchObject({ code: "NOT_FOUND" });
+      expect(h.presigns()).toBe(1);
+      expect(h.finalizes()).toBe(1);
+    });
+  }
 });

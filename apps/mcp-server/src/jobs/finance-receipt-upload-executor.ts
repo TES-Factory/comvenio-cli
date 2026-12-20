@@ -190,17 +190,16 @@ export const FINANCE_RECEIPT_UPLOAD_EXECUTOR: JobExecutor = Object.freeze({
     await job.reportProgress(65);
 
     const finalizeClient = await job.freshActor();
-    // A replayed finalize answers 404 for the job's own, finalized file: read back, not failed
-    // (B-2026-12-20-8-01).
+    // A finalize 404 for the job's own, finalized file (plausibly a replayed request) is read
+    // back, not failed (B-2026-12-20-8-01). The helper follows no redirect.
     const finalized = finalizeResponseSchema.safeParse(await finalizeOwnContentUpload(finalizeClient, context, {
       file_id: presigned.data.file_id,
       club_id: input.club_id,
       context_type: "finance_receipt",
       context_id: target.plan_id,
+      sub_context_id: null,
       created_by: job.record.handle.subject_id,
-    }, {
-      // A sent write follows no redirect: a 307/308 would send it again (Gegenlesen 455a784d, 5).
-      redirect: "manual",
+      size_bytes: bytes.byteLength,
     }));
     if (!finalized.success) {
       throw failure(context, "UPSTREAM_UNAVAILABLE", "Der Fachservice hat den Upload nicht bestätigt.");
