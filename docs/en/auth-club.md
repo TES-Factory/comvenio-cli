@@ -505,6 +505,9 @@ comvenio persona create --first-name Gast --json
 comvenio persona found-club --first-name Gast --club-name "FEST-SIM Verein" --yes --json
 comvenio persona reissue --persona <user_id> --yes --json  # issue the access anew (another machine)
 comvenio persona password --persona <user_id> --json
+comvenio persona birthdate --persona <user_id> --date 2010-06-15 --json   # or --clear
+comvenio persona join-club --persona <user_id> --club <club_id> --json
+comvenio persona leave-club --persona <user_id> --club <club_id> --yes --json
 comvenio persona web-login --persona <user_id> --app <work-tree> --session <name>
 comvenio persona web-logout --session <name>
 comvenio persona delete --persona <user_id> --yes --json
@@ -528,6 +531,30 @@ comvenio persona forget --json
 - **Password.** `persona password` signs in with the persona's grant and sets a
   new random password. If the outcome is unknown (`OUTCOME_UNKNOWN`), run it
   again; until then `web-login` refuses.
+- **Birthdate and test family** (contract dev-personas-kennwort v2 § E, DEV only).
+  `persona birthdate`, `persona join-club` and `persona leave-club` run like
+  `persona password` on the persona's grant from the key store and check that the
+  token names exactly this persona. With `COMVENIO_AS_PERSONA` of another persona
+  they stop with `PERSONA_ACT_AS_MISMATCH` before anything is read.
+  - `birthdate --date YYYY-MM-DD` sets the birthdate (1900-01-01 to today),
+    `--clear` removes it. Any other form gives `PERSONA_BIRTHDATE_INVALID`.
+  - `join-club --club <club_id>` joins a club of the same test family (same
+    founding origin, on the run's allow list, not the persona's own club); the
+    persona becomes a member there, without a grant. Otherwise
+    `PERSONA_FAMILY_ONLY`; an existing entry gives `PERSONA_MEMBER_CONFLICT`.
+  - `leave-club --club <club_id>` shows only the preview without `--yes` and
+    changes nothing; with `--yes` the persona leaves. From its own club:
+    `PERSONA_HOME_CLUB`; without a membership `PERSONA_NOT_MEMBER`; if the club
+    changed the membership (another role, department, position, photo):
+    `PERSONA_MEMBERSHIP_CHANGED`, then the club's admin cleans up by hand.
+  - The service's error codes reach the CLI unchanged as its error code
+    (`PERSONA_SELF_ONLY`, `PERSONA_CLUB_NOT_ALLOWED`, `PERSONA_NOT_FOUND`, …).
+- **Deleting with family clubs.** `persona delete` first ends the memberships in
+  clubs of the test family. `PERSONA_FOREIGN_MEMBERSHIP`: the persona is also a
+  member outside the family; nothing was deleted, that club's admin ends the
+  membership by hand, then `persona delete` again. `PERSONA_MEMBERSHIP_CHANGED`: a
+  family membership was changed; access and account stay, after the cleanup the
+  same command continues. Neither message names a club.
 - **Browser sign-in.** `web-login` starts the web app from the work tree and a
   browser that reaches only the own machine and the development environment,
   and signs the persona in on the normal form ("stay signed in" off). The output
@@ -550,7 +577,11 @@ comvenio persona forget --json
   `client_secret_hash`, `cai.persona.02.list` shows the club's personas,
   `cai.persona.03.delete` revokes the grant, ends the membership and removes the
   account, `cai.persona.05.password` is set by the persona itself only,
-  `cai.persona.06.reissue` issues a persona's access anew (with confirmation).
+  `cai.persona.06.reissue` issues a persona's access anew (with confirmation),
+  `cai.persona.07.birthdate`, `cai.persona.08.club_join` and
+  `cai.persona.09.club_leave` (with confirmation) act for the persona itself
+  only; the target club is `target_club_id` there, because `club_id` is always the
+  club of the sign-in.
   Personas exist only in approved clubs; on production the actions are absent.
 
 **Acting as a persona.** With `COMVENIO_AS_PERSONA=<user_id>` every command acts
@@ -789,6 +820,9 @@ comvenio action call cai.profile.01.show --json
 - `cai.persona.04.found_club` — persona found-club (change with confirmation) · Scopes: `club.write`
 - `cai.persona.05.password` — persona password (change) · Scopes: `club.write`
 - `cai.persona.06.reissue` — persona reissue (change with confirmation) · Scopes: `club.write`
+- `cai.persona.07.birthdate` — persona birthdate (change) · Scopes: `club.write`
+- `cai.persona.08.club_join` — persona join-club (change) · Scopes: `club.write`
+- `cai.persona.09.club_leave` — persona leave-club (change with confirmation) · Scopes: `club.write`
 
 **follow**
 

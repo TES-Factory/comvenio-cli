@@ -157,6 +157,10 @@ export const K7_ACTION_IDS = [
   "cai.persona.05.password",
   // A new grant for an existing persona (contract persona-grant-reissue v1 § 8).
   "cai.persona.06.reissue",
+  // The persona's birthdate and its memberships in the test family (contract dev-personas-kennwort v2 § E).
+  "cai.persona.07.birthdate",
+  "cai.persona.08.club_join",
+  "cai.persona.09.club_leave",
   "cai.profile.01.show",
   "cai.profile.02.design_update",
   "cai.profile.03.header_upload",

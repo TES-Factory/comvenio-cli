@@ -46,6 +46,20 @@ export const PERSONA_ERRORS = {
   PERSONA_REISSUE_REJECTED: ["PERMISSION_DENIED", "Der Zugang wurde nicht neu ausgestellt; es wurde nichts geändert."],
   PERSONA_REISSUE_RATE: ["RATE_LIMITED", "Zu viele Neuausstellungen in der letzten Stunde. Das vorbereitete Secret bleibt im Schlüsselbund; denselben Befehl später wiederholen."],
   PERSONA_REISSUE_SUPERSEDED: ["CONFLICT", "Ein anderer Vorgang hat den Zugang inzwischen ersetzt; das vorbereitete Secret ist verworfen."],
+  // dev-personas-kennwort v2 § B to § D: the auth-service's promised refusals, passed on under their own code.
+  PERSONA_SELF_ONLY: ["PERMISSION_DENIED", "Das darf nur die Persona selbst mit ihrem eigenen aktiven Zugang; es wurde nichts geändert."],
+  PERSONA_CLUB_NOT_ALLOWED: ["PERMISSION_DENIED", "Der Verein der Persona ist für Test-Personas nicht freigegeben; es wurde nichts geändert."],
+  PERSONA_ONLY: ["PERMISSION_DENIED", "Das Konto ist keine Test-Persona; es wurde nichts geändert."],
+  PERSONA_ROLE_FORBIDDEN: ["PERMISSION_DENIED", "Das Konto hat eine Rolle, für die das nicht vorgesehen ist; es wurde nichts geändert."],
+  PERSONA_NOT_FOUND: ["NOT_FOUND", "Die Persona wurde nicht gefunden; es wurde nichts geändert."],
+  PERSONA_BIRTHDATE_INVALID: ["VALIDATION_FAILED", "Das Geburtsdatum ist ungültig: erlaubt ist ein Kalendertag JJJJ-MM-TT von 1900-01-01 bis heute, oder --clear. Es wurde nichts geändert."],
+  PERSONA_REQUEST_INVALID: ["VALIDATION_FAILED", "Die Anfrage hatte nicht die verlangte Form; es wurde nichts geändert."],
+  PERSONA_FAMILY_ONLY: ["PERMISSION_DENIED", "Der Verein gehört nicht zur Testfamilie der Persona, steht nicht in der Freigabeliste des Durchlaufs oder ist ihr eigener Verein; es wurde nichts geändert."],
+  PERSONA_MEMBER_CONFLICT: ["CONFLICT", "Im Verein gibt es schon einen Eintrag mit diesem Konto oder dieser Adresse (auch eine offene Einladung oder einen gelöschten Eintrag von Hand); es wurde nichts geändert."],
+  PERSONA_HOME_CLUB: ["CONFLICT", "Aus ihrem eigenen Verein tritt eine Persona nicht aus; dafür „comvenio persona delete“. Es wurde nichts geändert."],
+  PERSONA_NOT_MEMBER: ["NOT_FOUND", "Die Persona ist in diesem Verein nicht Mitglied; es wurde nichts geändert."],
+  PERSONA_MEMBERSHIP_CHANGED: ["CONFLICT", "Eine Mitgliedschaft der Persona in einem Verein ihrer Testfamilie wurde dort verändert (weitere Rolle, Abteilung, Position oder Foto) und bleibt bestehen; Zugang und Konto bleiben. Nächster Schritt: Der Verwalter dieses Vereins beendet die Mitgliedschaft von Hand, danach denselben Befehl erneut ausführen; schon beendete Mitgliedschaften bleiben beendet, der Aufruf setzt fort."],
+  PERSONA_FOREIGN_MEMBERSHIP: ["CONFLICT", "Die Persona ist Mitglied in einem Verein außerhalb ihrer Testfamilie (von Hand angelegt, Herkunftsverein, nicht mehr freigegeben oder ausgeschlossen); es wurde nichts gelöscht. Nächster Schritt: Der Verwalter dieses Vereins beendet die Mitgliedschaft von Hand, danach „comvenio persona delete“ erneut."],
   PERSONA_LOGIN_TARGET_NOT_DEV: ["CONFIG_INVALID", "Die Web-App wollte das Kennwort nicht an die Anmeldung der Entwicklungsumgebung schicken; der Versand wurde gesperrt."],
 } as const satisfies Record<string, readonly [PublicErrorCode, string]>;
 

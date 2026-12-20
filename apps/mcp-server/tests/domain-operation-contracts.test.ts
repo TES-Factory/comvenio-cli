@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { fullDomainCatalogSummary, fullDomainOperationContracts } from "../src/domain-runtime.ts";
+import { domainToolName, fullDomainCatalogSummary, fullDomainOperationContracts } from "../src/domain-runtime.ts";
 
 describe("runtime operation inventory", () => {
   test("available team writes share the canonical club.write scope and retain confirmation", () => {
@@ -112,9 +112,15 @@ test("test personas exist only on DEV: absent from the production catalog and th
   const { availableIn } = await import("../src/domain-runtime.ts");
   const names = (env: "production" | "development") => createRuntimeToolCatalog(env, "full_connector_v1").protected_tools.map((t) => t.tool_name);
   expect(names("production").some((n) => n.includes("persona"))).toBe(false);
-  // 01–04, 05.password (dev-personas-kennwort v1) and 06.reissue (persona-grant-reissue v1).
-  expect(names("development").filter((n) => n.includes("persona")).length).toBe(6);
+  // 01–04, 05.password (dev-personas-kennwort v1), 06.reissue (persona-grant-reissue v1) and
+  // 07.birthdate, 08.club_join, 09.club_leave (dev-personas-kennwort v2 § E).
+  expect(names("development").filter((n) => n.includes("persona")).length).toBe(9);
   expect(availableIn("cai.persona.06.reissue", "production")).toBe(false);
+  for (const id of ["cai.persona.07.birthdate", "cai.persona.08.club_join", "cai.persona.09.club_leave"]) {
+    expect(availableIn(id, "production")).toBe(false);
+    expect(names("development")).toContain(domainToolName(id));
+    expect(names("production")).not.toContain(domainToolName(id));
+  }
   expect(availableIn("cai.persona.01.create", "production")).toBe(false);
   expect(availableIn("cai.turnier.11.registration", "production")).toBe(true);
 });

@@ -253,8 +253,9 @@ describe("Comvenio connector inventory contract", () => {
     // +3 clarification cases, declarations and input tax keys (contracts steuerprofil v2.4 § C, v2 § 5, v2.2 § A, cai.finance.49 to .51).
     // +1 short address and preview of an event, DEV only (contract event-kurzadresse v1 § 4.9, cai.event.51.public_address).
     // +3 club switch for the sign-in with Comvenio Studio (contract comvenio-sign-in v3 § 4.9, § 6, cai.club.45..47).
-    expect(directActionIds).toHaveLength(506);
-    expect(new Set(directActionIds).size).toBe(506);
+    // +3 birthdate, joining and leaving the test family of a test persona, DEV only (contract dev-personas-kennwort v2 § E, cai.persona.07..09).
+    expect(directActionIds).toHaveLength(509);
+    expect(new Set(directActionIds).size).toBe(509);
     expect(additiveActionIds).toEqual([
       // Chronicle backfill (user-service, task ee9703ef): no legacy command; MasterAdmin only.
       "cai.chronicle.01.backfill",
@@ -458,6 +459,9 @@ describe("Comvenio connector inventory contract", () => {
       "cai.persona.04.found_club",
       "cai.persona.05.password",
       "cai.persona.06.reissue",
+      "cai.persona.07.birthdate",
+      "cai.persona.08.club_join",
+      "cai.persona.09.club_leave",
       // 3D model of a site plan (contract event-lageplan-3d v1 § 6, accepted 2026-12-09 for DEV):
       // no legacy command.
       "cai.plan.14.model",
@@ -550,8 +554,8 @@ describe("Comvenio connector inventory contract", () => {
     expect(Object.keys(definitions).sort()).toEqual([...directActionIds].sort());
     expect(Object.keys(schemas).sort()).toEqual([...directActionIds].sort());
     expect(summary).toMatchObject({
-      discovered_actions: 506,
-      published_domain_actions: 504,
+      discovered_actions: 509,
+      published_domain_actions: 507,
       blocked_action_ids: [
         "cai.club.01.info",
         "cai.role.15.effective",
@@ -722,13 +726,14 @@ function k7Dependencies(client: ComvenioApiClient): K7ExecutionDependencies {
 }
 
 describe("K7 identity, club, member, team and role contract", () => {
-  test("TC-01/TC-02: maps all seven domains and exactly 148 inventoried actions", () => {
+  test("TC-01/TC-02: maps all seven domains and exactly 151 inventoried actions", () => {
     // +1 cai.persona.05.password (dev-personas-kennwort v1, DEV only).
     // +3 cai.club.42..44 release for Comvenio Studio (club-data-read v1 § 4.4).
     // +1 cai.persona.06.reissue (persona-grant-reissue v1 § 8, DEV only).
-    expect(K7_ACTION_IDS).toHaveLength(148);
-    expect(Object.keys(K7_ACTION_DEFINITIONS)).toHaveLength(148);
-    expect(Object.keys(K7_ACTION_SCHEMAS)).toHaveLength(148);
+    // +3 cai.persona.07..09 (dev-personas-kennwort v2 § E, DEV only).
+    expect(K7_ACTION_IDS).toHaveLength(151);
+    expect(Object.keys(K7_ACTION_DEFINITIONS)).toHaveLength(151);
+    expect(Object.keys(K7_ACTION_SCHEMAS)).toHaveLength(151);
 
     const sets = createK7ToolSets(k7Dependencies(k7Client(async () => null)));
     expect({

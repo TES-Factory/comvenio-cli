@@ -7,6 +7,17 @@ Die Einträge folgen
 
 ## [Unreleased]
 
+### Added
+
+- Test-Personas, nur DEV (Vertrag dev-personas-kennwort v2 § E): `comvenio persona birthdate --persona <id>
+  (--date JJJJ-MM-TT | --clear)`, `persona join-club --persona <id> --club <club_id>` und `persona leave-club --persona
+  <id> --club <club_id> [--yes]` (ohne `--yes` nur die Vorschau). Sie laufen mit dem Grant der Persona aus dem
+  Schlüsselbund und prüfen, dass das Token genau diese Persona nennt. Dazu die Actions `cai.persona.07.birthdate`,
+  `cai.persona.08.club_join` und `cai.persona.09.club_leave` (mit Bestätigung), alle nur auf DEV registriert; der
+  Zielverein heißt `target_club_id`. Die zugesagten Fehlercodes des Dienstes (`PERSONA_SELF_ONLY`,
+  `PERSONA_FAMILY_ONLY`, `PERSONA_MEMBERSHIP_CHANGED`, …) kommen als CLI-Fehlercode an; `persona delete` erklärt
+  `PERSONA_FOREIGN_MEMBERSHIP` und `PERSONA_MEMBERSHIP_CHANGED` mit dem nächsten Schritt, ohne Vereinskennungen.
+
 ### Fixed
 
 - Beleg- und Datei-Upload per `--file` (`cai.finance.41.receipt_upload`, `cai.data.06.upload`) scheitern nicht mehr mit

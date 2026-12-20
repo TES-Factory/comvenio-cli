@@ -852,6 +852,26 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
     permission: policy(["manage_club_settings"]), risk: "critical_write",
     routes: [route(null, "POST", "auth", "/dev/personas/{user_id}/reissue")],
   }),
+  // Contract dev-personas-kennwort v2 § E Nr. 1 (Tom 2026-12-20, DEV only): self actions like 05.
+  // The persona sets its own birthdate (§ B.1), joins (§ C.2) or leaves (§ C.4) a club of its test
+  // family. The target is target_club_id: the connector binds club_id to the OAuth club.
+  "cai.persona.07.birthdate": definition({
+    action_id: "cai.persona.07.birthdate", domain: "persona", source_action: "persona birthdate", scopes: CLUB_WRITE,
+    permission: policy([], "optional", true), risk: "reversible_write",
+    routes: [route(null, "PUT", "auth", "/dev/personas/{user_id}/birthdate")],
+  }),
+  "cai.persona.08.club_join": definition({
+    action_id: "cai.persona.08.club_join", domain: "persona", source_action: "persona join-club", scopes: CLUB_WRITE,
+    permission: policy([], "optional", true), risk: "reversible_write",
+    routes: [route(null, "POST", "auth", "/dev/personas/{user_id}/clubs")],
+  }),
+  // § E Nr. 1 names the class destructive_write; the connector's class with preview and
+  // confirmation is critical_write. The route's {club_id} is the input's target_club_id.
+  "cai.persona.09.club_leave": definition({
+    action_id: "cai.persona.09.club_leave", domain: "persona", source_action: "persona leave-club", scopes: CLUB_WRITE,
+    permission: policy([], "optional", true), risk: "critical_write",
+    routes: [route(null, "DELETE", "auth", "/dev/personas/{user_id}/clubs/{club_id}")],
+  }),
   // Header of the own public profile (task a9cc471d, Tom 2026-12-04: "header bild … sowie design
   // hintergrund etc per cli tool anbieten"). Always the signed-in person (context.subject_id): the
   // user-service and content-service accept only the own profile, so no club right is involved.
