@@ -8,7 +8,7 @@ import {
 } from "@comvenio/connector-contracts";
 import { z } from "zod";
 
-import { RECEIPT_UPLOAD_ACTION_ID, readReceiptTarget } from "../tools/finance/receipt-upload.ts";
+import { RECEIPT_UPLOAD_ACTION_ID, readReceiptPositionTarget, readReceiptTarget } from "../tools/finance/receipt-upload.ts";
 import { FINANCE_RECEIPT_MAX_BYTES, receiptUploadInput } from "../tools/finance/schemas.ts";
 import type { JobExecutionContext, JobExecutor } from "./executors.ts";
 
@@ -36,6 +36,15 @@ const receiptResultSchema = z.object({
   file_id: z.string().uuid(),
   size_bytes: z.number().int().positive().max(FINANCE_RECEIPT_MAX_BYTES),
 }).strict();
+
+// The stored output of the position way (finance-receipt-upload v1 § 2.4); stored results of
+// older jobs have only the entry form above.
+const receiptFileResultSchema = z.object({
+  position_id: z.string().uuid(),
+  file_id: z.string().uuid(),
+  size_bytes: z.number().int().positive().max(FINANCE_RECEIPT_MAX_BYTES),
+}).strict();
+const storedResultSchema = z.union([receiptResultSchema, receiptFileResultSchema]);
 
 function failure(context: RequestContext, code: "VALIDATION_FAILED" | "TENANT_MISMATCH" | "CONFLICT" | "UPSTREAM_UNAVAILABLE", message: string): Error {
   return createConnectorError({ code, message, request_id: context.request_id, retryable: false });
@@ -70,6 +79,9 @@ function stringHeaders(value: Record<string, unknown>): Record<string, string> {
  * job actor is obtained, so a revoked grant stops the job before the next
  * effect. A failure after the content upload leaves an unattached private
  * receipt file of the plan; a refused attachment leaves the entry unchanged.
+ * With position_id instead of entry_id (finance-receipt-upload v1 § 2.3) the
+ * position is read again instead, the file goes into the position's plan and
+ * the attach step is skipped: the entry is created later with the file id.
  */
 export const FINANCE_RECEIPT_UPLOAD_EXECUTOR: JobExecutor = Object.freeze({
   action_id: RECEIPT_UPLOAD_ACTION_ID,
@@ -101,8 +113,11 @@ export const FINANCE_RECEIPT_UPLOAD_EXECUTOR: JobExecutor = Object.freeze({
     }
     if (job.signal?.aborted) throw failure(context, "CONFLICT", "Der Job wurde abgebrochen.");
 
-    // The entry may have changed since the start: read it with the job actor before anything is used up.
-    const target = await readReceiptTarget(await job.freshActor(), context, input.entry_id);
+    // The entry or position may have changed since the start: read it with the job actor before
+    // anything is used up.
+    const target = input.position_id !== undefined
+      ? await readReceiptPositionTarget(await job.freshActor(), context, input.position_id)
+      : await readReceiptTarget(await job.freshActor(), context, String(input.entry_id));
     await job.reportProgress(10);
 
     // The file authorization of the consumption resolves a fresh snapshot with this actor.
@@ -187,6 +202,16 @@ export const FINANCE_RECEIPT_UPLOAD_EXECUTOR: JobExecutor = Object.freeze({
     }
     await job.reportProgress(85);
 
+    // Position way: nothing is attached; the entry is created later with receipt_file_id.
+    if ("position_id" in target) {
+      await job.reportProgress(100);
+      return receiptFileResultSchema.parse({
+        position_id: target.position_id,
+        file_id: presigned.data.file_id,
+        size_bytes: finalized.data.size_bytes || bytes.byteLength,
+      });
+    }
+
     // The finance-service checks the file (ready, same club, finance_receipt of the entry's plan)
     // and the entry once more under a row lock.
     const attachClient = await job.freshActor();
@@ -209,9 +234,13 @@ export const FINANCE_RECEIPT_UPLOAD_EXECUTOR: JobExecutor = Object.freeze({
       size_bytes: finalized.data.size_bytes || bytes.byteLength,
     });
   },
-  // Only the entry, the receipt file and its size reach the job owner; plan and file name stay internal.
+  // Only the entry or position, the receipt file and its size reach the job owner; plan and file
+  // name stay internal.
   projectResult(output: JsonValue): AsyncJobResult {
-    const stored = receiptResultSchema.parse(output);
+    const stored = storedResultSchema.parse(output);
+    if ("position_id" in stored) {
+      return { kind: "finance_receipt_file", position_id: stored.position_id, file_id: stored.file_id, size_bytes: stored.size_bytes };
+    }
     return { kind: "finance_receipt", entry_id: stored.entry_id, file_id: stored.file_id, size_bytes: stored.size_bytes };
   },
 });

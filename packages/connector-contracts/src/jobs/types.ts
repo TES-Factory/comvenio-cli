@@ -45,6 +45,14 @@ export interface FinanceReceiptJobResult {
   size_bytes: number;
 }
 
+/** Receipt the job stored for a budget position, not attached to an entry (finance-receipt-upload v1 § 2.4). */
+export interface FinanceReceiptFileJobResult {
+  kind: "finance_receipt_file";
+  position_id: UUID;
+  file_id: UUID;
+  size_bytes: number;
+}
+
 /** Image of a moment the job uploaded to the event's guest feed (cai.event.37.feed_image_upload). */
 export interface FeedImageJobResult {
   kind: "feed_image";
@@ -53,7 +61,7 @@ export interface FeedImageJobResult {
   size_bytes: number;
 }
 
-export type AsyncJobResult = DataShareFileJobResult | ClubFontJobResult | ProfileHeaderJobResult | FinanceReceiptJobResult | FeedImageJobResult;
+export type AsyncJobResult = DataShareFileJobResult | ClubFontJobResult | ProfileHeaderJobResult | FinanceReceiptJobResult | FinanceReceiptFileJobResult | FeedImageJobResult;
 
 export interface AsyncJobHandle {
   job_id: UUID;

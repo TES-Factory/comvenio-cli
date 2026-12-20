@@ -105,6 +105,15 @@ override individual fields from the file.
    entry. An attached receipt is never replaced: if the entry already has one, or it is a
    reversal, the CLI refuses before the upload. You need the right "manage finances" and the
    scopes `finance.write`, `files.write` and `files.import`.
+8. Receipt already when creating an entry: first upload the receipt for the position,
+   `comvenio action call cai.finance.41.receipt_upload --file <receipt.pdf> --input
+   '{"position_id":"<position-id>"}'`. The receipt is stored as a receipt of the position's
+   annual plan and attached to nothing; the answer names the file id and the next step. Then
+   create the entry with `cai.finance.25.entry_correction`: `operation: "entry_create"`, the
+   same `position_id`, in `data` `receipt_file_id` = file id (without own-receipt reason) and
+   `money_account_id` where the club requires a money account. Give exactly one of `entry_id`
+   and `position_id`. This way needs a CLI from 20 December 2026 or later; older versions
+   report no file id after the upload.
 
 **Amounts are cents, always whole numbers.** €45.50 is `4550`. Writing `45.50` means euros — the
 CLI rejects that instead of silently creating a 45-cent entry.

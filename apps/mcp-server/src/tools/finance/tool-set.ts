@@ -7,7 +7,7 @@ import { checkBeforePreview, normalizeServiceInput } from "./hub.ts";
 import { PAYMENT_NOTES_CRITICAL } from "./payment-notes.ts";
 import { FinanceConfirmationPolicy } from "./policies.ts";
 import { buildK14Preview, detailCode, DEVICE_NOT_WAITING, recalculationTokens, TAX_PROFILE_MISSING } from "./preview.ts";
-import { RECEIPT_UPLOAD_ACTION_ID, readReceiptTarget } from "./receipt-upload.ts";
+import { RECEIPT_UPLOAD_ACTION_ID, readReceiptPositionTarget, readReceiptTarget } from "./receipt-upload.ts";
 import { K14_ACTION_SCHEMAS } from "./schemas.ts";
 import type { K14ActionDefinition, K14ActionResult, K14ExecutionDependencies, K14ExecutionRequest, K14MutationRequest, K14OperationDefinition } from "./types.ts";
 
@@ -149,7 +149,12 @@ export class FinanceToolSet {
         if (!this.#dependencies.job_starter) throw error(context, "CONFIG_INVALID", "Der sichere Datei-Job-Start ist nicht konfiguriert.");
         // A receipt the service would refuse is refused here, where the caller sees the reason;
         // the job checks again before it consumes the file.
-        if (definition.action_id === RECEIPT_UPLOAD_ACTION_ID) await readReceiptTarget(this.#dependencies.client, context, String((input as { entry_id: string }).entry_id));
+        if (definition.action_id === RECEIPT_UPLOAD_ACTION_ID) {
+          // Exactly one of both is set (input schema); a position needs no entry yet (finance-receipt-upload v1 § 2.2).
+          const target = input as { entry_id?: string; position_id?: string };
+          if (typeof target.position_id === "string") await readReceiptPositionTarget(this.#dependencies.client, context, target.position_id);
+          else await readReceiptTarget(this.#dependencies.client, context, String(target.entry_id));
+        }
         result = await this.#dependencies.job_starter.start(mutationRequest);
       } else if (operation.execution_gate === "inline") result = await mutation();
       else if (operation.execution_gate === "write_safety") { if (!this.#dependencies.write_safety) throw error(context, "CONFIG_INVALID", "Der Write-Safety-Flow ist nicht konfiguriert."); result = await this.#dependencies.write_safety.execute(safeMutationRequest, mutation); }
