@@ -12,6 +12,7 @@ import {
 import { z } from "zod";
 
 import { K12_ACTION_SCHEMAS } from "../tools/content-homepage-news-data/schemas.ts";
+import { finalizeOwnContentUpload } from "./content-finalize.ts";
 import type { JobExecutionContext, JobExecutor } from "./executors.ts";
 
 const DOWNLOAD_URL_TTL_SECONDS = 5 * 60;
@@ -191,11 +192,19 @@ export const DATA_UPLOAD_EXECUTOR: JobExecutor = Object.freeze({
     await job.reportProgress(80);
 
     const finalizeClient = await job.freshActor();
-    const finalized = finalizeResponseSchema.safeParse(await finalizeClient.request<JsonValue>({
-      method: "POST",
-      service: "content",
-      path: `/files/${encodeURIComponent(presigned.data.file_id)}/finalize`,
-      context,
+    // A finalize 404 for the job's own, finalized file (plausibly a replayed request) is read
+    // back, not failed (B-2026-12-20-8-01). The helper follows no redirect, so a 307/308 cannot
+    // send the POST again.
+    const finalized = finalizeResponseSchema.safeParse(await finalizeOwnContentUpload(finalizeClient, context, {
+      file_id: presigned.data.file_id,
+      club_id: input.club_id,
+      context_type: input.context_type,
+      context_id: input.context_id ?? null,
+      sub_context_id: input.sub_context_id ?? null,
+      // Only the department sent with the presign above; the service may assign a default one.
+      ...(context.department_id ? { club_department_id: context.department_id } : {}),
+      created_by: job.record.handle.subject_id,
+      size_bytes: bytes.byteLength,
     }));
     if (!finalized.success) {
       throw failure(context, "UPSTREAM_UNAVAILABLE", "Der Fachservice hat den Upload nicht bestätigt.");

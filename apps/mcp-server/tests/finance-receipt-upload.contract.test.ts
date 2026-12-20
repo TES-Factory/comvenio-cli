@@ -97,6 +97,8 @@ describe("cai.finance.41.receipt_upload: definition", () => {
       "GET finance /positions/{position_id}",
       "POST content /files/presign-upload",
       "POST content /files/{file_id}/finalize",
+      // B-2026-12-20-8-01: the read-back of the job's own file after a finalize 404.
+      "GET content /files/{file_id}",
       "PUT finance /entries/{entry_id}/receipt",
     ]);
   });
