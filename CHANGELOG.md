@@ -9,6 +9,11 @@ Die Einträge folgen
 
 ### Fixed
 
+- Beleg- und Datei-Upload per `--file` (`cai.finance.41.receipt_upload`, `cai.data.06.upload`) scheitern nicht mehr mit
+  `NOT_FOUND`, wenn die eine Abschluss-Anfrage (`finalize`) unterwegs doppelt beim Inhaltsdienst ankam und der Auftrag
+  nur die zweite Antwort („bereits abgeschlossen“, 404) sah (DEV 2026-12-20). Nach diesem 404 liest der Auftrag die
+  Datei nach und macht nur weiter, wenn sie abgeschlossen ist und genau sein eigener Upload ist (gleiche Datei, Verein,
+  Kontext und Person); sonst bleibt `NOT_FOUND`. Kein zweiter Upload, kein zweites Presign. Befund B-2026-12-20-8-01.
 - `action show` für `cai.event.11` nennt beim Hinzufügen einer Leitung das Pflichtfeld `lead.member_id`.
 
 ### Added

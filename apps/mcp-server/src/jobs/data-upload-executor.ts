@@ -12,6 +12,7 @@ import {
 import { z } from "zod";
 
 import { K12_ACTION_SCHEMAS } from "../tools/content-homepage-news-data/schemas.ts";
+import { finalizeOwnContentUpload } from "./content-finalize.ts";
 import type { JobExecutionContext, JobExecutor } from "./executors.ts";
 
 const DOWNLOAD_URL_TTL_SECONDS = 5 * 60;
@@ -191,11 +192,14 @@ export const DATA_UPLOAD_EXECUTOR: JobExecutor = Object.freeze({
     await job.reportProgress(80);
 
     const finalizeClient = await job.freshActor();
-    const finalized = finalizeResponseSchema.safeParse(await finalizeClient.request<JsonValue>({
-      method: "POST",
-      service: "content",
-      path: `/files/${encodeURIComponent(presigned.data.file_id)}/finalize`,
-      context,
+    // A replayed finalize answers 404 for the job's own, finalized file: read back, not failed
+    // (B-2026-12-20-8-01).
+    const finalized = finalizeResponseSchema.safeParse(await finalizeOwnContentUpload(finalizeClient, context, {
+      file_id: presigned.data.file_id,
+      club_id: input.club_id,
+      context_type: input.context_type,
+      context_id: input.context_id ?? null,
+      created_by: job.record.handle.subject_id,
     }));
     if (!finalized.success) {
       throw failure(context, "UPSTREAM_UNAVAILABLE", "Der Fachservice hat den Upload nicht bestätigt.");

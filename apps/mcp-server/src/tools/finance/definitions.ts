@@ -109,6 +109,8 @@ export const K14_ACTION_DEFINITIONS: Readonly<Record<K14ActionId, K14ActionDefin
       route("GET", "/positions/{position_id}", "preflight"),
       route("POST", "/files/presign-upload", "job_input", "content"),
       route("POST", "/files/{file_id}/finalize", "job_input", "content"),
+      // Only after a finalize 404: reads back the job's own file (B-2026-12-20-8-01).
+      route("GET", "/files/{file_id}", "job_input", "content"),
       // Only with entry_id.
       route("PUT", "/entries/{entry_id}/receipt", "job_input"),
     ],
