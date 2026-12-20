@@ -112,8 +112,9 @@ override individual fields from the file.
    create the entry with `cai.finance.25.entry_correction`: `operation: "entry_create"`, the
    same `position_id`, in `data` `receipt_file_id` = file id (without own-receipt reason) and
    `money_account_id` where the club requires a money account. Give exactly one of `entry_id`
-   and `position_id`. This way needs a CLI from 20 December 2026 or later; older versions
-   report no file id after the upload.
+   and `position_id`. This way needs a CLI whose build contains commit `6942324`
+   (`comvenio --version` shows `0.1.0+<date>.<commit>`); older versions report no file id after
+   the upload.
 
 **Amounts are cents, always whole numbers.** €45.50 is `4550`. Writing `45.50` means euros — the
 CLI rejects that instead of silently creating a 45-cent entry.

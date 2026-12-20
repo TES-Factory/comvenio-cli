@@ -13,6 +13,7 @@ import {
 import { z } from "zod";
 
 import { FILE_UPLOAD_ACTIONS, financeReceiptResult, formatFileUploadResult } from "../../../src/commands/action-file-upload.ts";
+import { SnapshotFileAuthorization } from "../src/jobs/authorization.ts";
 import type { JobExecutionContext } from "../src/jobs/executors.ts";
 import { FINANCE_RECEIPT_UPLOAD_EXECUTOR } from "../src/jobs/finance-receipt-upload-executor.ts";
 import { K14_ACTION_DEFINITIONS, K14_ACTION_SCHEMAS, createK14ToolSet } from "../src/tools/finance/index.ts";
@@ -21,11 +22,15 @@ import { readReceiptPositionTarget } from "../src/tools/finance/receipt-upload.t
 import type { CapabilitySnapshot } from "../../../packages/auth/src/index.ts";
 
 // finance-receipt-upload v1: a receipt for a position before its entry exists (§ 2 to § 5).
+// A2 (a file of plan A on an entry in plan B ends with 422 receipt_file_invalid, no entry) is a
+// rule of the finance-service; this repository has no harness that runs against it. It is proven
+// by the service's own test (tests/test_receipts.py, test_tc05_foreign_or_unfinished_files, case
+// "another plan") and by the E445 simulation run of the contract (§ 6), not by a CLI test.
 const ACTION = "cai.finance.41.receipt_upload" as const;
 const MAX = 20_971_520;
 const clubId = "0ec34e70-999a-47c4-a1b1-bdb293110fa5";
 const otherClubId = "11111111-1111-4111-8111-111111111111";
-const positionId = "22222222-2222-4222-8222-222222222222";
+const positionId = "2b2c2d2e-af10-4b2c-9d3e-abcdefabcdef";
 const otherPositionId = "12121212-1212-4212-8212-121212121212";
 const entryId = "33333333-3333-4333-8333-333333333333";
 const actorId = "44444444-4444-4444-8444-444444444444";
@@ -35,6 +40,8 @@ const uploadId = "99999999-9999-4999-8999-999999999999";
 const receiptFileId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const departmentId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const otherDepartmentId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+// Hex in UUID form that z.string().uuid() rejects (version and variant digits).
+const NOT_A_UUID = "11111111-1111-1111-1111-111111111111";
 const pdf = new TextEncoder().encode("%PDF-1.7\n1 0 obj<<>>endobj\n%%EOF\n");
 
 const context: RequestContext = {
@@ -140,12 +147,19 @@ describe("§ 2.1 input: exactly one of entry_id and position_id", () => {
     }
   });
 
-  test("the help names both ways and the minimum CLI", () => {
-    const json = JSON.stringify(z.toJSONSchema(schema, { io: "input" }));
-    expect(json).toContain("position_id");
-    expect(json).toContain("entry_id");
-    expect(json).toContain("cai.finance.25.entry_correction");
-    expect(json).toContain("receipt_file_id");
+  test("the help names both ways and the minimum CLI by its build identifier", () => {
+    const help = z.toJSONSchema(schema, { io: "input" }) as { properties: Record<string, { description?: string }> };
+    const forEntry = help.properties.entry_id!.description!;
+    const forPosition = help.properties.position_id!.description!;
+    expect(forEntry).toContain("position_id");
+    expect(forPosition).toContain("entry_id");
+    expect(forPosition).toContain("cai.finance.25.entry_correction");
+    expect(forPosition).toContain("receipt_file_id");
+    // The minimum CLI: a build that contains the commit of the CLI evaluation, as
+    // `comvenio --version` shows it (0.1.0+<date>.<commit>).
+    expect(forPosition).toContain("comvenio --version");
+    expect(forPosition).toContain("0.1.0+<datum>.<commit>");
+    expect(forPosition).toContain("6942324");
   });
 
   test("the definition names the position read as preflight", () => {
@@ -161,9 +175,17 @@ describe("§ 2.2 pre-check with position_id", () => {
     expect(calls.map((c) => `${c.method} ${c.service} ${c.path}`)).toEqual([`GET finance /positions/${positionId}`]);
   });
 
-  test("the id is compared without case", async () => {
-    const { client: adapter } = client(() => position({ id: positionId.toUpperCase() }));
-    expect(await readReceiptPositionTarget(adapter, context, positionId)).toEqual({ position_id: positionId, plan_id: planId });
+  test("the id is compared without case, in every casing", async () => {
+    const mixed = "2B2c2D2e-Af10-4B2c-9D3e-AbCdEfAbCdEf";
+    for (const [answered, requested] of [
+      [positionId.toUpperCase(), positionId],
+      [mixed, positionId],
+      [positionId, positionId.toUpperCase()],
+      [positionId, mixed],
+    ]) {
+      const { client: adapter } = client(() => position({ id: answered! }));
+      expect(await readReceiptPositionTarget(adapter, context, requested!)).toEqual({ position_id: requested!, plan_id: planId });
+    }
   });
 
   test("in a department context the position of that department passes", async () => {
@@ -178,7 +200,8 @@ describe("§ 2.2 pre-check with position_id", () => {
     });
   }
 
-  for (const plan of [null, "plan-2024", 42]) {
+  // The last one is hex in UUID form, but no UUID for the input schema (variant digit 1).
+  for (const plan of [null, "plan-2024", 42, NOT_A_UUID]) {
     test(`a plan that is not a UUID (${JSON.stringify(plan)}) ends with UPSTREAM_UNAVAILABLE`, async () => {
       const { client: adapter } = client(() => position({ finance_plan_id: plan }));
       await expect(readReceiptPositionTarget(adapter, context, positionId)).rejects.toMatchObject({
@@ -186,6 +209,15 @@ describe("§ 2.2 pre-check with position_id", () => {
       });
     });
   }
+
+  test("at the call: a plan that is not a UUID starts no job", async () => {
+    const { client: adapter } = client(() => position({ finance_plan_id: NOT_A_UUID }));
+    const jobs = starter();
+    const finance = createK14ToolSet({ client: adapter, job_starter: jobs.port });
+    await expect(finance.execute({ action_id: ACTION, input: positionInput, context, capability_snapshot: treasurer }))
+      .rejects.toMatchObject({ code: "UPSTREAM_UNAVAILABLE" });
+    expect(jobs.started).toHaveLength(0);
+  });
 
   test("at the call: reads the position, then starts the job with the validated input", async () => {
     const { client: adapter, calls } = client(() => position());
@@ -218,9 +250,14 @@ type HarnessOptions = {
   source?: Partial<{ club_id: string; purpose: string; mime_type: string; size_bytes: number }>;
   /** The fresh actor call (1-based) from which the grant counts as revoked. */
   revokeAt?: number;
-  /** The file authorization refuses the consumption (finance right withdrawn). */
-  consumeRefused?: boolean;
+  /** Club rights the real file authorization sees at the consumption (default: the finance right). */
+  rights?: Record<string, boolean>;
+  /** The entry the job reads (entry way). */
+  entry?: JsonValue;
 };
+
+const authorization = (permissions: Record<string, boolean>) =>
+  new SnapshotFileAuthorization(async () => ({ ...treasurer, permissions }));
 
 function harness(options: HarnessOptions = {}) {
   const bytes = options.bytes ?? pdf;
@@ -235,7 +272,7 @@ function harness(options: HarnessOptions = {}) {
     async request<T extends JsonValue>(request: ComvenioApiRequest): Promise<T> {
       calls.push(request);
       if (request.method === "GET" && request.path === `/positions/${positionId}`) return (options.position ?? (() => position()))(request) as T;
-      if (request.method === "GET" && request.path === `/entries/${entryId}`) return entry() as T;
+      if (request.method === "GET" && request.path === `/entries/${entryId}`) return (options.entry ?? entry()) as T;
       if (request.path === "/files/presign-upload") {
         return { file_id: receiptFileId, object_key: "x", upload_url: "https://s3.test/put/receipt", headers: { "Content-Type": "application/pdf" } } as unknown as T;
       }
@@ -256,7 +293,9 @@ function harness(options: HarnessOptions = {}) {
     },
     files: {
       async consumeCleanUpload() {
-        if (options.consumeRefused) throw createConnectorError({ code: "PERMISSION_DENIED", message: "no finance right", request_id: context.request_id, retryable: false });
+        // The production file authorization, as the file service runs it before every consumption.
+        await authorization(options.rights ?? { manage_finances: true })
+          .reauthorize({ context: jobContext, action: "file_consume", purpose: "finance_receipt" });
         consumed += 1;
         return { object_key: "mcp-clean/x", size_bytes: bytes.byteLength, sha256: sha };
       },
@@ -311,9 +350,12 @@ describe("§ 2.3 job with position_id", () => {
   }
 
   test("a plan that is not a UUID ends the job before the file is consumed", async () => {
-    const h = harness({ position: () => position({ finance_plan_id: "x" }) });
-    await expect(FINANCE_RECEIPT_UPLOAD_EXECUTOR.execute(h.job)).rejects.toMatchObject({ code: "UPSTREAM_UNAVAILABLE" });
-    expect(h.consumed()).toBe(0);
+    for (const plan of ["x", NOT_A_UUID]) {
+      const h = harness({ position: () => position({ finance_plan_id: plan }) });
+      await expect(FINANCE_RECEIPT_UPLOAD_EXECUTOR.execute(h.job)).rejects.toMatchObject({ code: "UPSTREAM_UNAVAILABLE" });
+      expect(h.consumed()).toBe(0);
+      expect(h.effects()).toBe(0);
+    }
   });
 });
 
@@ -356,11 +398,22 @@ describe("A5: source file, grant and finance right, per way", () => {
       }
     });
 
-    test(`${way}: a finance right withdrawn before the consumption is refused by the file authorization`, async () => {
-      const h = harness({ input, consumeRefused: true });
+    test(`${way}: a finance right present at the call and withdrawn before the consumption is refused by the real file authorization`, async () => {
+      // At the call the treasurer holds the finance right: the action starts the job.
+      const { client: adapter } = client((request) => request.path.startsWith("/entries/") ? entry() : position());
+      const jobs = starter();
+      await createK14ToolSet({ client: adapter, job_starter: jobs.port })
+        .execute({ action_id: ACTION, input, context, capability_snapshot: treasurer });
+      expect(jobs.started).toHaveLength(1);
+      // The same file authorization opens the consumption while the right is there ...
+      await expect(authorization({ manage_finances: true }).reauthorize({ context, action: "file_consume", purpose: "finance_receipt" }))
+        .resolves.toEqual({ capability_version: "test-1" });
+      // ... and refuses it once the right is gone: the file stays unconsumed, nothing is written.
+      const h = harness({ input, rights: {} });
       await expect(FINANCE_RECEIPT_UPLOAD_EXECUTOR.execute(h.job)).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
       expect(h.consumed()).toBe(0);
       expect(h.effects()).toBe(0);
+      expect(h.calls.filter((c) => c.method !== "GET")).toEqual([]);
     });
   }
 
@@ -374,6 +427,21 @@ describe("A5: source file, grant and finance right, per way", () => {
     const h = harness({ input: { ...positionInput, department_id: departmentId }, context: inDepartment, position: () => position({ department_id: otherDepartmentId }) });
     await expect(FINANCE_RECEIPT_UPLOAD_EXECUTOR.execute(h.job)).rejects.toMatchObject({ code: "TENANT_MISMATCH" });
     expect(h.consumed()).toBe(0);
+    expect(h.effects()).toBe(0);
+  });
+
+  test("entry_id: a department of the position changed between call and job ends before the file is consumed", async () => {
+    // At the call the entry's position belonged to the department of the context.
+    const { client: adapter } = client((request) => request.path.startsWith("/entries/") ? entry() : position({ department_id: departmentId }));
+    const jobs = starter();
+    await createK14ToolSet({ client: adapter, job_starter: jobs.port })
+      .execute({ action_id: ACTION, input: { ...entryInput, department_id: departmentId }, context: inDepartment, capability_snapshot: treasurer });
+    expect(jobs.started).toHaveLength(1);
+    const h = harness({ input: { ...entryInput, department_id: departmentId }, context: inDepartment, position: () => position({ department_id: otherDepartmentId }) });
+    await expect(FINANCE_RECEIPT_UPLOAD_EXECUTOR.execute(h.job)).rejects.toMatchObject({ code: "TENANT_MISMATCH" });
+    expect(h.calls.map((c) => c.path)).toEqual([`/entries/${entryId}`, `/positions/${positionId}`]);
+    expect(h.consumed()).toBe(0);
+    expect(h.effects()).toBe(0);
   });
 });
 

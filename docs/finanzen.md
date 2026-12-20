@@ -163,8 +163,9 @@ Für seltenere Felder (`position_number`, `context_type`, `context_id`, `parent_
    Dann die Buchung mit `cai.finance.25.entry_correction` anlegen: `operation: "entry_create"`,
    dieselbe `position_id`, in `data` `receipt_file_id` = Datei-ID (ohne Eigenbeleg-Begründung)
    und `money_account_id`, wo der Verein ein Geldkonto verlangt. Genau eines von `entry_id` und
-   `position_id` angeben. Der Weg braucht ein CLI ab dem Stand vom 20. Dezember 2026; ältere
-   Fassungen melden nach dem Upload keine Datei-ID.
+   `position_id` angeben. Der Weg braucht ein CLI, dessen Build den Commit `6942324` enthält
+   (`comvenio --version` zeigt `0.1.0+<datum>.<commit>`); ältere Fassungen melden nach dem Upload
+   keine Datei-ID.
 
 **Beträge sind Cent, immer ganze Zahlen.** 45,50 € sind `4550`. Wer `45.50` schreibt, meint Euro —
 die CLI lehnt das ab, statt klaglos eine Buchung über 45 Cent anzulegen.

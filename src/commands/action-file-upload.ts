@@ -450,12 +450,31 @@ export function profileHeaderResult(job: Record<string, unknown>): Record<string
   return { kind: "profile_header", file_id: result.file_id, size_bytes: result.size_bytes };
 }
 
+/** The target a receipt upload asked for: an entry (§ 1) or a position (finance-receipt-upload v1 § 2). */
+export type ReceiptTarget = { entry_id: string } | { position_id: string };
+
+/** The target named in the action input, or null when it names none. */
+export function receiptTargetOf(input: Record<string, unknown>): ReceiptTarget | null {
+  if (typeof input.position_id === "string") return { position_id: input.position_id };
+  if (typeof input.entry_id === "string") return { entry_id: input.entry_id };
+  return null;
+}
+
+const sameId = (left: unknown, right: string): boolean => typeof left === "string" && left.toLowerCase() === right.toLowerCase();
+
 /**
  * The receipt a finished cai.finance.41.receipt_upload job reports, or null: attached to an entry
  * (finance_receipt) or stored for a position before its entry exists (finance_receipt_file,
- * finance-receipt-upload v1 § 2.4).
+ * finance-receipt-upload v1 § 2.4). With a target, only the form of that target with its id counts.
  */
-export function financeReceiptResult(job: Record<string, unknown>): Record<string, unknown> | null {
+export function financeReceiptResult(job: Record<string, unknown>, target?: ReceiptTarget): Record<string, unknown> | null {
+  const read = readFinanceReceiptResult(job);
+  if (!read || !target) return read;
+  if ("position_id" in target) return read.kind === "finance_receipt_file" && sameId(read.position_id, target.position_id) ? read : null;
+  return read.kind === "finance_receipt" && sameId(read.entry_id, target.entry_id) ? read : null;
+}
+
+function readFinanceReceiptResult(job: Record<string, unknown>): Record<string, unknown> | null {
   const result = object(job.result);
   if (result?.kind === "finance_receipt_file") {
     if (typeof result.position_id !== "string" || typeof result.file_id !== "string" || typeof result.size_bytes !== "number") return null;
@@ -486,11 +505,24 @@ export function feedImageResult(job: Record<string, unknown>): Record<string, un
   return { kind: "feed_image", event_id: result.event_id, file_id: result.file_id, size_bytes: result.size_bytes };
 }
 
+const POSITION_RECEIPT_RETRY = "den Beleg neu hochladen und erst mit der neuen Datei-ID weiterarbeiten.";
+
 /** Human-readable summary of a finished upload (the non-JSON output). */
 export function formatFileUploadResult(result: Record<string, unknown>): string {
   const file = object(result.file) ?? {};
   const job = object(result.job) ?? {};
   const stored = object(result.result);
+  const receiptTarget = object(result.receipt_target);
+  if (result.action_id === FINANCE_RECEIPT_ACTION_ID && typeof receiptTarget?.position_id === "string"
+    && (stored?.kind !== "finance_receipt_file" || !sameId(stored.position_id, receiptTarget.position_id))) {
+    // Position way without a matching result: no entry exists, so nothing points to one.
+    return [
+      `Hochgeladen: ${String(file.filename)} (${String(file.content_type)}, ${String(file.size_bytes)} Bytes)`,
+      `Hintergrundauftrag: ${String(job.job_id)} — ${String(job.state)}`,
+      `Beleg: Der Server hat keine passende Datei-ID für die Position gemeldet; ${POSITION_RECEIPT_RETRY}`,
+      `Idempotenzschlüssel: ${String(result.idempotency_key)}`,
+    ].join("\n");
+  }
   if (result.action_id === FINANCE_RECEIPT_ACTION_ID && stored?.kind === "finance_receipt_file") {
     // The receipt belongs to no entry yet: name the file id and the step that creates the entry
     // with it (finance-receipt-upload v1 § 2.5, § 3).
@@ -579,6 +611,8 @@ export async function runFileUpload(
   const declared = FILE_UPLOAD_ACTIONS[actionId];
   if (!declared) throw new Error(`--file ist für ${actionId} nicht vorgesehen.`);
   const target = { ...declared, ...declared.for_input?.(request.input) };
+  // The receipt target (entry or position) asked for; the job result is checked against it.
+  const receiptTarget = actionId === FINANCE_RECEIPT_ACTION_ID ? receiptTargetOf(request.input) : null;
   const fetchImpl = deps.fetch ?? globalThis.fetch.bind(globalThis);
   const sleep = deps.sleep ?? defaultSleep;
   const now = deps.now ?? Date.now;
@@ -753,15 +787,25 @@ export async function runFileUpload(
     }
   }
 
+  // Position way (finance-receipt-upload v1 § 3): the file id is the only way on. Without a result
+  // of the requested position the outcome is unknown; no entry exists to look at.
+  const positionTarget = receiptTarget && "position_id" in receiptTarget ? receiptTarget : null;
+  if (positionTarget && !financeReceiptResult(job, positionTarget)) {
+    const detail = `Der Hintergrundauftrag ${jobId} hat keine passende Datei-ID für die Position gemeldet; ${POSITION_RECEIPT_RETRY}`;
+    throw new PublicCliError("OUTCOME_UNKNOWN", detail, { detail });
+  }
+
   return {
     action_id: actionId,
     status: "succeeded",
     job,
+    // The requested position travels to the output; the entry way keeps its output unchanged.
+    ...(positionTarget ? { receipt_target: positionTarget } : {}),
     // The stored file (DataShare file or club font); null when the server does not report it.
     result: actionId === FONT_UPLOAD_ACTION_ID
       ? clubFontResult(job)
       : actionId === PROFILE_HEADER_ACTION_ID ? profileHeaderResult(job)
-        : actionId === FINANCE_RECEIPT_ACTION_ID ? financeReceiptResult(job)
+        : actionId === FINANCE_RECEIPT_ACTION_ID ? financeReceiptResult(job, receiptTarget ?? undefined)
           : actionId === FEED_IMAGE_ACTION_ID ? feedImageResult(job) : dataShareFileResult(job),
     file: {
       source_file_id: fileId,

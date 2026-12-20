@@ -1,5 +1,6 @@
 import type { ComvenioApiClient } from "@comvenio/comvenio-client";
 import { createConnectorError, type RequestContext } from "@comvenio/connector-contracts";
+import { z } from "zod";
 
 import { assertHerkunft, request } from "./handlers.ts";
 
@@ -73,7 +74,9 @@ export interface ReceiptPositionTarget {
   plan_id: string;
 }
 
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+// The same UUID validation as the input schema (z.string().uuid()), so a plan id passes here
+// only if it would pass there.
+const planIdSchema = z.string().uuid();
 
 /**
  * Reads the position a receipt is uploaded for (finance-receipt-upload v1 § 2.2). Runs at the
@@ -100,8 +103,8 @@ export async function readReceiptPositionTarget(
   if (context.department_id && (typeof row.department_id !== "string" || row.department_id !== context.department_id)) {
     throw createConnectorError({ code: "TENANT_MISMATCH", message: "Position: Die Position gehört nicht zur gewählten Abteilung.", request_id: context.request_id, retryable: false });
   }
-  if (typeof row.finance_plan_id !== "string" || !UUID_PATTERN.test(row.finance_plan_id)) {
+  if (!planIdSchema.safeParse(row.finance_plan_id).success) {
     throw createConnectorError({ code: "UPSTREAM_UNAVAILABLE", message: "Der Jahresplan der Position ist nicht feststellbar.", request_id: context.request_id, retryable: false });
   }
-  return { position_id: positionId, plan_id: row.finance_plan_id };
+  return { position_id: positionId, plan_id: row.finance_plan_id as string };
 }

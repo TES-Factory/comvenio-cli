@@ -105,7 +105,8 @@ export const receiptUploadInput = z.object({
     "Beleg für eine Position hochladen, bevor die Buchung angelegt ist; nichts wird angehängt. "
     + "Danach die Buchung mit cai.finance.25.entry_correction anlegen: operation \"entry_create\", dieselbe position_id, "
     + "in data receipt_file_id = file_id des Ergebnisses (ohne receipt_exemption_reason), dazu money_account_id, "
-    + "wo der Verein ein Geldkonto verlangt. Braucht ein CLI ab dem Stand vom 2026-12-20; "
+    + "wo der Verein ein Geldkonto verlangt. Braucht ein CLI, dessen Build den Commit 6942324 enthält "
+    + "(comvenio --version zeigt 0.1.0+<datum>.<commit>); "
     + "ältere Fassungen melden nach dem Upload keine Datei-ID. Genau eines von entry_id und position_id angeben.",
   ),
   source_file_id: uuid,
