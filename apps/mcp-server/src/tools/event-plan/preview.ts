@@ -9,6 +9,7 @@ import { LABEL_RULE_SENTENCE, NEW_PERSON_SENTENCE, NO_RIGHTS_SENTENCE, namesRole
 import type { K8ActionDefinition, K8OperationDefinition } from "./types.ts";
 import { ANNOUNCE, announcePreview } from "./festival-durchsage.ts";
 import { PUBLIC_ADDRESS, publicAddressPreview } from "./public-address.ts";
+import { STUDIO_PUBLICATION_CONFIRMED, studioPublicationPreview } from "./studio-publication.ts";
 
 type JsonObject = { [key: string]: JsonValue };
 
@@ -612,6 +613,8 @@ export async function buildEventPreview(
   if (definition.action_id === ANNOUNCE) return announcePreview(operation, input, context, client, idempotencyKey);
   // event-kurzadresse v1 § 4.3 Nr. 4: set shows what a messenger will show; the release of a name uses the default.
   if (definition.action_id === PUBLIC_ADDRESS && operation.operation === "set") return publicAddressPreview(operation, input, context, client);
+  // publication v1 § 7.6, v2 § 8.1: the dialog before confirming; confirm binds the read version, withdraw the read state.
+  if (STUDIO_PUBLICATION_CONFIRMED.has(definition.action_id)) return studioPublicationPreview(definition.action_id, operation, input, context, client);
   if (definition.action_id === FESTIVAL_REQUESTS) return festivalRequestPreview(operation, input, context, client);
   const mealReport = definition.action_id === "cai.event.32.meal_get_set_orders_summary_export_order" && operation.operation === "order";
   const report = mealReport ? await mealReportPreview(input, context, client) : null;

@@ -38,6 +38,9 @@ const client = {
     // The check of the short address (event-kurzadresse v1 § 4.6): the preview of set asks it first.
     : r.path === `/events/${event}/public-address/check`
     ? { ok: true, normalized: { path: "gruendungsfest", subpage_names: {} }, problems: [] }
+    // An order from Comvenio Studio (publication v1 § 7.2): confirm, reject and withdraw read it before the preview.
+    : r.path === `/events/${event}/studio-publications/${post}`
+    ? { id: post, state: "submitted", target: { kind: "event_page", event_id: event, phase: null }, target_key: `event_page:${event}:general`, sha256: "d".repeat(64), content_sha256: "e".repeat(64), activation: { mode: "immediate", at: null }, phase_rows: [] }
     // The announcement's own preview (festival-announcement v1.1 § 2.6).
     : r.path === `/events/${event}/announcements/vorschau`
     ? { vorschau_id: post, adressiert: 31, gueltig_bis: "2027-06-12T18:05:00+02:00", push: { title: "Durchsage: FEST-SIM Gründungsfest", body: "TEST" } }
@@ -75,7 +78,7 @@ describe("the preview of every confirmed event operation fits its published outp
 
   for (const [definition, operation] of confirmed) {
     test(`${definition.action_id} ${operation.operation}`, async () => {
-      const input = { club_id: club, operation: operation.operation, event_id: event, anfrage_id: request, post_id: post, report_id: report, entscheidung: "bleibt", begruendung: "Passt.", merge_run_id: mergeRun, plan_hash: planHash, text: "TEST", ziel: "alle", path: "Gründungsfest", preview_title: "TEST", preview_description: "TEST", name: "sommerfest", key: "map" };
+      const input = { club_id: club, operation: operation.operation, event_id: event, anfrage_id: request, post_id: post, report_id: report, entscheidung: "bleibt", begruendung: "Passt.", merge_run_id: mergeRun, plan_hash: planHash, text: "TEST", ziel: "alle", path: "Gründungsfest", preview_title: "TEST", preview_description: "TEST", name: "sommerfest", key: "map", publication_id: post, reason_text: "TEST" };
       const preview = await buildEventPreview(definition, operation, input, context, client);
       let wrote = false;
       const result = await new EventConfirmationPolicy().confirmOrPreview(

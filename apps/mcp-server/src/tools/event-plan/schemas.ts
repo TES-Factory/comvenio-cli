@@ -6,6 +6,9 @@ import { FESTIVAL_SETUP_STEPS, festivalSetupAnswer, showsFollowUpState } from ".
 import { FESTIVAL_LEAD_MAX, festivalLeadAnswer, showsSentLead } from "./festival-lead.ts";
 import { publicAddressAnswer, publicAddressCheckAnswer, showsSavedAddress, SUBPAGE_KEYS } from "./public-address.ts";
 import { SCAFFOLD_LIMITS, slotPrecheck } from "./scaffold-count.ts";
+import {
+  showsConfirmed, showsRejected, showsWithdrawn, studioListOut, studioPreviewOut, studioPublicationDetailOut, studioPublicationWriteOut,
+} from "./studio-publication.ts";
 import type { K8ActionId, K8ActionSchemaContract, K8ResultCheck } from "./types.ts";
 
 const uuid = z.string().uuid();
@@ -730,6 +733,8 @@ const previewEffectOut = z.object({
   to: z.string().max(40).nullable().optional(),
   value: z.object({ status: optText(40), visibility_scope: optText(40), start_time: time, end_time: time }).nullable().optional(),
   removed_greetings: z.number().int().min(0).max(100).optional(),
+  // publication v1 § 7.6, v2 § 8.1: the lines of the dialog before confirming, rejecting or withdrawing.
+  dialog: z.array(z.string().max(600)).max(20).optional(),
   // event-kurzadresse v1 § 4.3 Nr. 4: the address and every public output of a preview as a messenger shows it.
   address_path: z.string().max(100).optional(),
   pages: z.array(z.object({ page: z.string().max(20), address: z.string().max(200), title: z.string().max(200), description: z.string().max(200) }).strip()).max(10).optional(),
@@ -1528,6 +1533,15 @@ export const EVENT_DATA_SOURCES = [
 ] as const;
 /** event-copy v1 § 1.4: the copy slot (writer stage 9). */
 export const COPY_SLOT_KIND = "event.copy";
+/** publication v2 § 11.1: the frame slot of an app (writer stage 10). */
+export const RAHMEN_SLOT_KIND = "rahmen";
+const rahmenConfig = z.object({
+  app_key: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/u).describe("Schlüssel der App desselben Events (a-z, 0-9, Bindestrich, höchstens 40 Zeichen), etwa faschingsspiel. Gezeigt wird nur eine App, die Comvenio geprüft und der Verein bestätigt hat."),
+  titel: z.string().max(80).refine((value) => value.trim() !== "", "Der Titel braucht Text.").describe("Sichtbare Überschrift und Name des Startknopfs, 1 bis 80 Zeichen."),
+  hoehe: z.number().int().min(240).max(900).describe("Höhe in CSS-Pixeln vor dem Vollbild (240 bis 900)."),
+  seitenverhaeltnis: z.enum(["16:9", "4:3", "1:1", "3:4", "9:16"]).optional().describe("Ersetzt die Höhe, wenn gesetzt."),
+  poster_file_id: uuid.optional().describe("Bild der Vereinsablage vor dem Start (öffentlich, fertig, Bild)."),
+}).strict();
 /** v4 § 6 E8: the menu card slot of stage 3 (club-service internal_design SPEISEKARTE_KIND). */
 export const MENU_CARD_KIND = "event.speisekarte";
 // { title?, bereich_id? }: the area is bound on the page; a foreign or private one stays empty there.
@@ -1595,6 +1609,10 @@ const scaffoldSlot = z.discriminatedUnion("kind", [
   // text; exactly {key}. Whether the key is in the directory the club-service judges (copy_key), so a
   // round trip with a newer directory loses nothing. Body only: the club-service refuses it in the header.
   z.object({ kind: z.literal(COPY_SLOT_KIND), config: z.object({ key: z.string().min(1).max(100).describe("Textschlüssel des Verzeichnisses (cai.event.23.copy_set_reset operation keys), z. B. \"hero.tagline\".") }).strict() }).strict(),
+  // publication v2 § 11.1 (writer stage 10): the frame of an app of the same event. The form the club-service checks
+  // (geruest_rahmen.check_config); whether the app is active is the event-service's question (inactive: app null).
+  // Body only: the club-service refuses it in the header (slot_kind_not_allowed); at most two per row.
+  z.object({ kind: z.literal(RAHMEN_SLOT_KIND), config: rahmenConfig }).strict(),
 ] as unknown as [z.ZodObject<any>, z.ZodObject<any>, ...z.ZodObject<any>[]]);
 // The byte limit of all slots (64 KiB) is the service's to judge: it measures its own
 // serialization, which a client cannot repeat exactly (codex round finding 9); 413
@@ -1665,7 +1683,7 @@ const scaffoldContent = {
   motion_css: maxBytes(8 * 1024, "Bewegungs-CSS").optional().describe("Dauerbewegung, nur mit eigenem Kopf und Bewegungsschalter; leer nimmt sie weg."),
   assets: scaffoldAssets.nullable().optional().describe("Bilder der Vereinsablage mit Namen (höchstens 16) für <img data-datei>, SVG <image data-datei> und var(--cv-bild-<name>); null nimmt sie weg."),
   // event-seite-geruest v5.4 § 4.1, v5.6 § 1.3: the forms the caller knows; the connector sends min(formen_stand, 8), without it 6.
-  formen_stand: z.number().int().min(0).max(9).optional().describe("Welche Gestaltungsformen du kennst: 7, wenn du die Formen von Stufe 4 kennst (Slot video, data-nav-leiste, data-nav-leiste-breite, data-nav-scheibe); 8, wenn du zusätzlich den Slot event.powered kennst; 9, wenn du zusätzlich den Copy-Slot event.copy kennst. Ohne dieses Feld gilt 6; ein gespeichertes Gerüst mit neueren Formen lehnt Comvenio dann ab (scaffold_neuere_formen), damit nichts unbemerkt verloren geht. Nie den Wert rules_version aus show übernehmen."),
+  formen_stand: z.number().int().min(0).max(10).optional().describe("Welche Gestaltungsformen du kennst: 7, wenn du die Formen von Stufe 4 kennst (Slot video, data-nav-leiste, data-nav-leiste-breite, data-nav-scheibe); 8, wenn du zusätzlich den Slot event.powered kennst; 9, wenn du zusätzlich den Copy-Slot event.copy kennst; 10, wenn du zusätzlich den Rahmen-Slot rahmen kennst. Ohne dieses Feld gilt 6; ein gespeichertes Gerüst mit neueren Formen lehnt Comvenio dann ab (scaffold_neuere_formen), damit nichts unbemerkt verloren geht. Nie den Wert rules_version aus show übernehmen."),
 } as const;
 const scaffoldMode = z.enum(["studio", "scaffold"]);
 // event-seite-geruest v3 § 5: the skeleton of one phase; without it the general skeleton.
@@ -1722,7 +1740,7 @@ const scaffoldReadOut = z.object({
   current_phase: scaffoldPhase.nullable().optional(),
   phase_until: z.string().max(40).nullable().optional(),
   // v5.4 § 4.1: the formen_stand set and preview need for a stored form of writer stage 7.
-  formen_stand_noetig: z.number().int().min(0).max(9).optional(),
+  formen_stand_noetig: z.number().int().min(0).max(10).optional(),
   warnings: z.array(scaffoldWarningOut).max(SCAFFOLD_MAX_WARNINGS),
   warnings_total: z.number().int().min(0).optional(),
   // v4 § 5: the files a write references (only in the answer of set).
@@ -2852,6 +2870,33 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
   ]), festivalLeadAnswer, { set: showsSentLead }),
   // event-kurzadresse v1 § 4, § 4.9: the short address and the preview of an event. set is confirmed (the preview shows
   // what a messenger will show); `preview_confirmed` is never an input, the CLI sends it only after the confirmation.
+  // publication v1 § 7, v2 § 5.3, § 8, § 13 (DEV only): the club's view of Studio publications. confirm takes no sha256,
+  // date or phase ETags of its own: the confirmation sends what the preview read (an optional sha256 must match it).
+  "cai.event.52.studio_publication_list": contract(branch("list", {
+    event_id: uuid.describe("Kennung der Veranstaltung."),
+  }), studioListOut),
+  "cai.event.53.studio_publication_show": contract(branch("show", {
+    event_id: uuid.describe("Kennung der Veranstaltung."),
+    publication_id: uuid.describe("Kennung des Auftrags (aus cai.event.52.studio_publication_list, Feld id)."),
+  }), studioPublicationDetailOut),
+  "cai.event.54.studio_publication_preview": contract(branch("preview", {
+    event_id: uuid.describe("Kennung der Veranstaltung."),
+    publication_id: uuid.describe("Kennung des offenen Auftrags."),
+  }), studioPreviewOut),
+  "cai.event.55.studio_publication_confirm": contract(branch("confirm", {
+    event_id: uuid.describe("Kennung der Veranstaltung."),
+    publication_id: uuid.describe("Kennung des Auftrags im Zustand submitted."),
+    sha256: z.string().regex(/^[0-9a-f]{64}$/u).optional().describe("Prüfsumme, die du gesehen hast (aus show); weicht sie ab, wird nichts bestätigt."),
+  }, true), z.union([confirmationPreviewOut, studioPublicationWriteOut]), { confirm: showsConfirmed }),
+  "cai.event.56.studio_publication_reject": contract(branch("reject", {
+    event_id: uuid.describe("Kennung der Veranstaltung."),
+    publication_id: uuid.describe("Kennung des Auftrags im Zustand submitted."),
+    reason_text: z.string().min(1).max(500).refine((value) => value.trim() !== "", "Die Begründung braucht Text.").describe("Begründung für Studio (1 bis 500 Zeichen); Studio sieht sie ohne deinen Namen."),
+  }, true), z.union([confirmationPreviewOut, studioPublicationWriteOut]), { reject: showsRejected }),
+  "cai.event.57.studio_publication_withdraw": contract(branch("withdraw", {
+    event_id: uuid.describe("Kennung der Veranstaltung."),
+    publication_id: uuid.describe("Kennung des Auftrags (submitted, confirmed oder active)."),
+  }, true), z.union([confirmationPreviewOut, studioPublicationWriteOut]), { withdraw: showsWithdrawn }),
   "cai.event.51.public_address": contract(union([
     branch("show", { event_id: uuid.describe("Kennung des Events (ohne Eltern-Event, keine Vorlage).") }),
     branch("check", { ...publicAddressFields }),

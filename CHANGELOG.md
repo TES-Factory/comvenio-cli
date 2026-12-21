@@ -9,6 +9,15 @@ Die Einträge folgen
 
 ### Added
 
+- Veröffentlichungen aus Comvenio Studio per CLI (Verträge publication v1 und v2; nur DEV): sechs neue Aktionen
+  `cai.event.52.studio_publication_list`, `…53…_show`, `…54…_preview`, `…55…_confirm`, `…56…_reject` und `…57…_withdraw`.
+  `show` nennt Zustand, Prüfstand und Größe eines Spiels, `confirmed_by` und den Ausgabestand mit Beleg (`placement`).
+  `confirm`, `reject` und `withdraw` laufen nur mit `action confirm`; die Vorschau von `confirm` zeigt den Dialog aus
+  v1 § 7.6 und v2 § 8.1, die Bestätigung sendet genau die gelesene Prüfsumme, den Termin und die Phasenstände. Neue
+  öffentliche Fehlerpunkte `studio_publication_*`.
+- Gerüst der Veranstaltungsseite: Slot `rahmen` für ein Spiel derselben Veranstaltung (publication v2 § 11.1),
+  Schreibstand 10 (`formen_stand` bis 10, `formen_stand_noetig: 10`); Fehlerpunkte `scaffold_invalid: rahmen_config`
+  und `slot_kind_not_allowed`.
 - Test-Personas, nur DEV (Vertrag dev-personas-kennwort v2 § E): `comvenio persona birthdate --persona <id>
   (--date JJJJ-MM-TT | --clear)`, `persona join-club --persona <id> --club <club_id>` und `persona leave-club --persona
   <id> --club <club_id> [--yes]` (ohne `--yes` nur die Vorschau). Sie laufen mit dem Grant der Persona aus dem

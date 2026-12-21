@@ -260,7 +260,8 @@
         "festival-setup (nur DEV, festival-setup v1)",
         "festival-setup eingerichtet|uebersprungen (nur DEV, festival-setup v1)",
         "festival-lead get|set (nur DEV, festival-setup v2)",
-        "public-address show|check|set|delete|release (nur DEV, event-kurzadresse v1)"
+        "public-address show|check|set|delete|release (nur DEV, event-kurzadresse v1)",
+        "studio-publication list|show|preview|confirm|reject|withdraw (nur DEV, publication v1, v2)"
       ],
       "gaps": [],
       "intentional_exclusions": [

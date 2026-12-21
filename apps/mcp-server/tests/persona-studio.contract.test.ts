@@ -34,7 +34,7 @@ async function run(id: Id, raw: Record<string, unknown>, answer: unknown, subjec
 
 describe("cai.persona.07..09 (v2 § E Nr. 1)", () => {
   test("DEV only, not released, self actions with the classes of § E", () => {
-    const expected: Record<Id, { risk: string; method: string; path: string }> = {
+    const expected: Record<Id, { risk: "read" | "reversible_write" | "critical_write"; method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string }> = {
       "cai.persona.07.birthdate": { risk: "reversible_write", method: "PUT", path: "/dev/personas/{user_id}/birthdate" },
       "cai.persona.08.club_join": { risk: "reversible_write", method: "POST", path: "/dev/personas/{user_id}/clubs" },
       "cai.persona.09.club_leave": { risk: "critical_write", method: "DELETE", path: "/dev/personas/{user_id}/clubs/{club_id}" },

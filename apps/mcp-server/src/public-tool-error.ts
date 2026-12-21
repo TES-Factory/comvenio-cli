@@ -262,6 +262,22 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "public_address_root_only",
   "public_address_limit",
   "public_address_body_invalid",
+  // publication v1 § 12, v2 § 17 (cai.event.52 to .57, studio-publication.ts): the event-service's codes, prefixed; fixed
+  // words. state_changed is the connector's own (withdraw after a changed state).
+  "studio_publication_not_previewable",
+  "studio_publication_not_confirmable",
+  "studio_publication_confirmation_mismatch",
+  "studio_publication_confirmation_blocked",
+  "studio_publication_activation_time_passed",
+  "studio_publication_review_pending",
+  "studio_publication_reviewer_conflict",
+  "studio_publication_not_withdrawable",
+  "studio_publication_target_changed",
+  "studio_publication_kill_switch",
+  "studio_publication_rules_changed",
+  "studio_publication_state_changed",
+  // publication v2 § 11.1, § 17: rahmen in the header, or without the switch.
+  "slot_kind_not_allowed",
   "contact_dienstnummer_member",
   "contact_dienstnummer_confirmation_missing",
   // shift-confirmation v1 § 1, § 3 (SC-A11): the task-service's 409 refusals of a self entry, an
@@ -408,6 +424,8 @@ export const V54_REASONS: readonly string[] = ["stufe", "nav_leiste"];
 export const V56_REASONS: readonly string[] = ["slot_platz"];
 /** event-copy v1 § 1.4: a copy slot event.copy names a key outside the directory (club-service check). */
 export const COPY_SLOT_REASONS: readonly string[] = ["copy_key"];
+/** publication v2 § 11.1: the form of a frame slot (club-service geruest_rahmen). */
+export const RAHMEN_SLOT_REASONS: readonly string[] = ["rahmen_config"];
 /** club-service geruest_v2_bewegung.MOTION_GRUENDE after the reasons of v1 § 5. */
 export const MOTION_REASONS: readonly string[] = [
   "animation_name_unknown", "keyframes_property", "motion_count", "motion_flash", "motion_css_declaration",
@@ -569,6 +587,8 @@ const COLON_DETAIL_FORMS: ReadonlyMap<string, { texts: ReadonlySet<string>; tabs
       ...V56_REASONS,
       // event-copy v1 § 1.4: the key of a copy slot.
       ...COPY_SLOT_REASONS,
+      // publication v2 § 11.1: the form of a frame slot.
+      ...RAHMEN_SLOT_REASONS,
     ]),
     tabs: false,
   }],
@@ -967,6 +987,8 @@ const REVIEWED_REFUSALS_OF_ACTION: ReadonlyMap<string, string> = new Map([
   // event-kurzadresse v1 § 4.10: the switch of the club and the missing right at the other event; they name no other club.
   ["public_address_disabled", "cai.event.51.public_address"],
   ["public_address_take_over_forbidden", "cai.event.51.public_address"],
+  // publication v2 § 8.1 Nr. 1, § 17: a reviewer of this order may not confirm it; names no other person.
+  ["studio_publication_reviewer_conflict", "cai.event.55.studio_publication_confirm"],
 ]);
 // One 404 names its reason, and only for its own action: the club of the sign-in has no tax
 // profile at all (steuerprofil v1 § 1). The club comes from the sign-in, so the reason tells
