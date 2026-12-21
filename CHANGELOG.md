@@ -9,6 +9,21 @@ Die Einträge folgen
 
 ### Added
 
+- Anfangsbestand berichtigen (Vertrag finance-opening-correction v1, Fassung 3, § 8): zwei neue Operationen an
+  `cai.finance.24.money_account`, beide mit Scope `finance.write` und nur auf Vereinsebene.
+  `opening_correction_position` holt die Systemposition „Bestandskorrektur“ des Plans (Ziel für den Belegupload).
+  `opening_correction` bucht eine Bestandskorrektur mit Vorschau und Bestätigung: Die Vorschau liest die Vorschau des
+  Finanzdienstes (erfasster Anfang, Herkunft, bisherige Korrekturen, Endbestand vorher und nachher, frühester
+  Buchungstag, Folgejahre, Ablehnungsgründe, Hinweis zur Zweckbindung und zu § 153 AO); die Bestätigung sendet deren
+  `expected_corrections_cents`, `expected_end_balance_cents` und `expected_ledger_version` und einen
+  `Idempotency-Key`, der aus dem Idempotenzschlüssel des CLI-Aufrufs folgt (je Vorschau erzeugt, bei einer Wiederholung
+  mit demselben `--idempotency-key` derselbe). Die Vorschau sendet auch den Buchungstag; ihre vollständigen Angaben
+  (alle Folgejahre, Hinweise) kommen als `preview_effects` an. `not_found` kommt mit seinem Satz an. `finance run
+  money-account opening_correction` endet mit der Vorschau. Die Codes des Dienstes kommen unverändert durch
+  (`opening_not_fixed`, `correction_stale`, `successor_opening_fixed`, `opening_missing`, `opening_derivable`,
+  `correction_kind_unsupported`, `correction_amount_invalid`, `opening_error_not_confirmed`,
+  `booking_date_outside_plan`, `correction_position_fixed`, `opening_corrected`, `idempotency_conflict`); Einträge in
+  `docs/fehlerbilder.md`. Der Dienst-Client sendet auf Wunsch den Kopf `Idempotency-Key`. Befund B-2026-12-21-1-01.
 - Veröffentlichungen aus Comvenio Studio per CLI (Verträge publication v1 und v2; nur DEV): sechs neue Aktionen
   `cai.event.52.studio_publication_list`, `…53…_show`, `…54…_preview`, `…55…_confirm`, `…56…_reject` und `…57…_withdraw`.
   `show` nennt Zustand, Prüfstand und Größe eines Spiels, `confirmed_by` und den Ausgabestand mit Beleg (`placement`).

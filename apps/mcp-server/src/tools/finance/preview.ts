@@ -2,6 +2,7 @@ import type { ComvenioApiClient } from "@comvenio/comvenio-client";
 import type { JsonValue, RequestContext } from "@comvenio/connector-contracts";
 import { createConnectorError, isConnectorError } from "@comvenio/connector-contracts";
 import { request } from "./handlers.ts";
+import { OPENING_CORRECTION_ACTION, OPENING_CORRECTION_OPERATION, openingCorrectionPreview } from "./opening-correction.ts";
 import { DOCUMENT_GROUP_ACTION, PAYMENT_DATE_ACTION, paymentNotesPreview } from "./payment-notes.ts";
 import type { K14ActionDefinition, K14OperationDefinition, K14PreviewContent } from "./types.ts";
 
@@ -933,6 +934,14 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
         : `Der Fehlbetragsfall vom ${String(fall.first_day)} bis ${String(fall.last_day)} (Fehlbetrag ${euro(fall.shortfall_cents)}) soll von Hand geklärt werden: gezählt ${euro(eingabe.counted_balance_cents)} am ${gezaehltAm ?? "—"}, Nachweis ${nachweis ?? (typeof eingabe.receipt_file_id === "string" ? "Beleg" : "—")}. Fehlt eine Pflichtangabe, lehnt der Dienst ab. Danach sperrt dieser Fall den Abschluss nicht mehr; andere offene Fälle der Kasse sperren weiter.`,
     };
   }
+  // finance-opening-correction v1 § 8 no. 2: the figures of the service's preview, bound to the
+  // confirmation; the confirmed call reads them again (tool-set) and sends them (§ 2).
+  let openingCorrection: Pick<K14PreviewContent, "safe_summary" | "binding" | "binding_stale"> = {};
+  if (definition.action_id === OPENING_CORRECTION_ACTION && operation.operation === OPENING_CORRECTION_OPERATION) {
+    const shown = await openingCorrectionPreview(data, context, client);
+    effects.push(shown.effect);
+    openingCorrection = shown.content;
+  }
   // finance-payment-notes-cli v1 § 4.3: the state read before the click (entry with its head and
   // partner, group with its members and amounts, both groups of a reversal), the effect in words
   // and the fingerprint the confirmation is bound to. The confirmed call reads again (tool-set).
@@ -1023,5 +1032,5 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
   }
   if (definition.action_id === "cai.finance.19.entry_delete") effects.push({ type: "booking_removal", entry_id: data.entry_id ?? null, changes_actual_totals: true });
   if (definition.action_id === "cai.finance.20.entry_approve") effects.push({ type: "booking_approval", entry_id: data.entry_id ?? null, marks_entry_as_verified: true });
-  return { subject: identifier(data), summary: `${definition.source_action}: ${operation.operation}`, effects, ...taxRecalculation, ...deviceRevocation, ...deviceGrant, ...shortfallResolution, ...paymentNotes, ...auditAssignment, ...taxV2, ...funding };
+  return { subject: identifier(data), summary: `${definition.source_action}: ${operation.operation}`, effects, ...taxRecalculation, ...deviceRevocation, ...deviceGrant, ...shortfallResolution, ...paymentNotes, ...auditAssignment, ...taxV2, ...funding, ...openingCorrection };
 }

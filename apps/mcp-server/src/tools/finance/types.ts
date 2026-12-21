@@ -83,7 +83,11 @@ export interface K14ActionDefinition {
 export interface K14ActionSchemaContract { input: z.ZodType; output: z.ZodType; }
 export interface K14ExecutionRequest { action_id: K14ActionId; input: unknown; context: RequestContext; capability_snapshot: CapabilitySnapshot | null; }
 export interface K14MutationRequest { definition: K14ActionDefinition; operation: K14OperationDefinition; input: JsonValue; context: RequestContext; capability_snapshot: CapabilitySnapshot; }
-export interface K14WriteSafetyPort { execute(request: K14MutationRequest, mutation: () => Promise<JsonValue>): Promise<JsonValue>; }
+export interface K14WriteSafetyPort {
+  execute(request: K14MutationRequest, mutation: () => Promise<JsonValue>): Promise<JsonValue>;
+  /** The idempotency key of the running call (the CLI's key), where the runtime names it. */
+  idempotency_key?(): string | null;
+}
 /** What a preview shows and binds (buildK14Preview). */
 export interface K14PreviewContent {
   subject: string;

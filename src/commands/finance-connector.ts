@@ -78,6 +78,9 @@ export const FINANCE_AREAS: Record<string, string> = {
 const EXPLICIT_CONFIRMATION = new Set<string>([
   "cai.finance.42.tax_profile:recalculate",
   "cai.finance.24.money_account:shortfall_resolve",
+  // finance-opening-correction v1 § 8: a correction of a fixed opening balance is a booking that is
+  // only reversed, never changed; it stops after the preview (figures, following years, purpose).
+  "cai.finance.24.money_account:opening_correction",
   "cai.finance.46.payment_date:set", "cai.finance.46.payment_date:note",
   "cai.finance.47.document_group:create", "cai.finance.47.document_group:add", "cai.finance.47.document_group:replace",
   "cai.finance.47.document_group:dissolve", "cai.finance.47.document_group:approve", "cai.finance.47.document_group:reverse",
