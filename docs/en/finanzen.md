@@ -286,8 +286,11 @@ parties, no health or account data.
 for an explicit confirmation. The preview asks the service's check route (it writes nothing) and
 puts one hint per touched year in front, e.g. "Achtung: Der Vermerk verschiebt 10,00 € (Bankkonto
 IBAN-Ende 2051) in das geprüfte Jahr 2022 (abgeschlossen am 21.12.2026, 2 von 2
-Prüfbestätigungen)." The closing record and stored exports stay unchanged; live figures and new
-exports show the note as an explained deviation, the following year as a reconciliation item. The
+Prüfbestätigungen)." The closing record and stored exports stay unchanged. If the note moves money
+into or out of the year, live figures and new exports show it as an explained deviation, the
+following year as a reconciliation item. If it only moves the day within the year, only the cash
+book and the daily balances of that year change; annual totals, end balances and the following
+year stay the same. The
 touched years are also in the details of the preview (`preview_effects`: `closed_periods`,
 `closed_plan_ids`). Only `comvenio action confirm` sends the confirmation
 (`confirmed_closed_plan_ids` of the preview); there is no such input field. If the service does

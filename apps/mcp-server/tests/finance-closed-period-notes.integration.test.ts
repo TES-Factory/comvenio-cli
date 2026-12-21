@@ -293,6 +293,41 @@ describe("finanz-fluss v1.4 § 3 through the runtime", () => {
     check = required([period()]);
   });
 
+  test("§ 3 no. 1, § 1 no. 3: the closing words say per direction what happens (B-2026-12-21-32-01)", async () => {
+    const SHIFT = "Live gerechnete Werte und neue Exporte von";
+    const DEVIATION = "als erklärte Abweichung";
+    const FOLLOWING = "Überleitung";
+    const plan2023Period = { plan_id: plan2023, year: 2023, period_start: "2023-01-01", period_end: "2023-12-31" };
+    const summaryFor = async (periods: Row[]) => {
+      check = required(periods);
+      const shown = await rpc(DAY_TOOL, { input: entryNote, idempotency_key: nextKey() });
+      expect(shown.result.isError, JSON.stringify(periods)).not.toBe(true);
+      return summaryOf(shown);
+    };
+    // WITHIN: the day moves inside the closed year; totals, balances and the following year stay.
+    const within = await summaryFor([period({ direction: "WITHIN", amount_cents: 0 })]);
+    expect(within).toContain("Der Abschlussbeleg und gespeicherte Exporte bleiben unverändert.");
+    expect(within).toContain("Im Jahr 2022 ändern sich nur Kassenbuch und Tagesbestände; Jahressummen, Endbestände und das Folgejahr bleiben gleich.");
+    expect(within).not.toContain(SHIFT);
+    expect(within).not.toContain(DEVIATION);
+    expect(within).not.toContain(FOLLOWING);
+    // INTO and OUT_OF keep the sentence of § 3 no. 1.
+    for (const direction of ["INTO", "OUT_OF"]) {
+      const moved = await summaryFor([period({ direction, amount_cents: direction === "INTO" ? -1000 : 1000 })]);
+      expect(moved).toContain("Live gerechnete Werte und neue Exporte von 2022 zeigen den Vermerk als erklärte Abweichung; das Folgejahr zeigt ihn als Überleitung.");
+      expect(moved).not.toContain("Kassenbuch");
+    }
+    // Mixed: a shift in 2023 and a move inside 2022; each year gets its own words.
+    const mixed = await summaryFor([period({ direction: "WITHIN", amount_cents: 0 }), period(plan2023Period)]);
+    expect(mixed).toContain("Live gerechnete Werte und neue Exporte von 2023 zeigen den Vermerk als erklärte Abweichung; das Folgejahr zeigt ihn als Überleitung.");
+    expect(mixed).toContain("Im Jahr 2022 ändern sich nur Kassenbuch und Tagesbestände; Jahressummen, Endbestände und das Folgejahr bleiben gleich.");
+    // WITHIN and a shift in the same year (two accounts): the shift decides, the year is named once.
+    const both = await summaryFor([period({ direction: "WITHIN", amount_cents: 0 }), period()]);
+    expect(both).toContain("neue Exporte von 2022 zeigen");
+    expect(both).not.toContain("Kassenbuch");
+    check = required([period()]);
+  });
+
   test("§ 3 no. 1: without a touched closed plan the preview stays as before and the note sends no confirmation", async () => {
     check = required([]);
     const before = writes(ENTRY_NOTE).length;

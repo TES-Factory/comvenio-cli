@@ -340,8 +340,10 @@ oder innerhalb davon, verlangt der Dienst eine ausdrückliche Bestätigung. Die 
 die Prüfroute des Dienstes (sie schreibt nichts) und stellt je berührtem Jahr einen Hinweis voran,
 etwa „Achtung: Der Vermerk verschiebt 10,00 € (Bankkonto IBAN-Ende 2051) in das geprüfte Jahr 2022
 (abgeschlossen am 21.12.2026, 2 von 2 Prüfbestätigungen).“ Abschlussbeleg und gespeicherte Exporte
-bleiben unverändert; live gerechnete Werte und neue Exporte zeigen den Vermerk als erklärte
-Abweichung, das Folgejahr als Überleitung. Die berührten Jahre stehen auch in den Angaben der
+bleiben unverändert. Verschiebt der Vermerk Geld in das Jahr oder aus ihm, zeigen live gerechnete
+Werte und neue Exporte ihn als erklärte Abweichung, das Folgejahr als Überleitung. Verschiebt er
+nur den Tag innerhalb des Jahres, ändern sich nur Kassenbuch und Tagesbestände des Jahres;
+Jahressummen, Endbestände und das Folgejahr bleiben gleich. Die berührten Jahre stehen auch in den Angaben der
 Vorschau (`preview_effects`: `closed_periods`, `closed_plan_ids`). Erst `comvenio action confirm`
 sendet die Bestätigung (`confirmed_closed_plan_ids` aus der Vorschau); als Eingabe gibt es dieses
 Feld nicht. Kennt der Dienst die Prüfroute noch nicht, schreibt die CLI keinen Vermerk
