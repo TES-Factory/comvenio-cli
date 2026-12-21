@@ -330,8 +330,8 @@ describe("§ 1.4: the copy slot event.copy and writer stage 9", () => {
   const setBase = { operation: "set", event_id: event, mode: "scaffold", html: HTML, slots: SLOTS, expected_etag: `${row}:4` };
   const etagged = (answer: unknown) => (r: any) => { r.on_etag?.(`"${row}:4"`); return answer; };
 
-  test("the CLI knows writer stage 9; event.copy needs 9", () => {
-    expect(SCAFFOLD_WRITER_STAGE).toBe(9);
+  test("the CLI knows writer stage 9 (10 since publication v2); event.copy needs 9", () => {
+    expect(SCAFFOLD_WRITER_STAGE).toBeGreaterThanOrEqual(9);
     expect(neededWriterStage({ slots: SLOTS })).toBe(9);
     expect(neededWriterStage({ html: "<header></header>", header: { html: "<header></header>", slots: { k: { kind: "event.copy", config: { key: "hero.tagline" } } } } })).toBe(9);
   });
@@ -341,7 +341,8 @@ describe("§ 1.4: the copy slot event.copy and writer stage 9", () => {
       const slots = { ...SLOTS, tagline: { kind: "event.copy", ...(config === undefined ? {} : { config }) } };
       expect(parse(SCAFFOLD_ID, { ...setBase, slots }).success, JSON.stringify(config)).toBe(false);
     }
-    expect(parse(SCAFFOLD_ID, { ...setBase, formen_stand: 10 }).success).toBe(false);
+    // publication v2 § 11.1: 10 is the frame slot rahmen; 11 is refused.
+    expect(parse(SCAFFOLD_ID, { ...setBase, formen_stand: 11 }).success).toBe(false);
   });
   test("event.copy only in the body: the header offers it not (club-service: body slots only)", () => {
     const header = { html: '<header><nav data-slot="nav"></nav><span data-slot="k"></span></header>', slots: { nav: { kind: "nav" }, k: { kind: "event.copy", config: { key: "hero.tagline" } } } };

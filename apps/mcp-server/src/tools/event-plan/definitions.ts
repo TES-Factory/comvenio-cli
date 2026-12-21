@@ -115,6 +115,9 @@ const FESTIVAL_SETUP_ROUTE = "/events/{event_id}/festival-setup";
 const FESTIVAL_LEAD_ROUTE = "/events/{event_id}/festival-lead";
 /** The short address and the preview of an event (event-kurzadresse v1 § 4; event-service). */
 const PUBLIC_ADDRESS_ROUTE = "/events/{event_id}/public-address";
+/** Publications from Comvenio Studio, the club's routes (publication v1 § 7; event-service). */
+const STUDIO_PUBLICATIONS = "/events/{event_id}/studio-publications";
+const STUDIO_PUBLICATION = `${STUDIO_PUBLICATIONS}/{publication_id}`;
 
 /** The merge of the day areas of a festival (festival-areas v1 § 7.4; event-service). */
 const AREA_MERGE = "/events/{event_id}/areas/merge";
@@ -381,6 +384,29 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
     op({ name: "delete", risk: "reversible_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("DELETE", "event", PUBLIC_ADDRESS_ROUTE)] }),
     op({ name: "release_former_path", risk: "critical_write", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("DELETE", "event", `${PUBLIC_ADDRESS_ROUTE}/former/path/{name}`)] }),
     op({ name: "release_former_subpage", risk: "critical_write", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("DELETE", "event", `${PUBLIC_ADDRESS_ROUTE}/former/subpage/{key}/{name}`)] }),
+  ] }),
+  // Publications from Comvenio Studio (contract publication v1 § 7, v2 § 3, § 5.3, § 8, § 13; accepted for DEV only).
+  // The service checks manage_events from a club role at the event's department, without the operator bypass (§ 7.1);
+  // the event is read first and must belong to the selected club. confirm, reject and withdraw are confirmed (v1 § 7.6);
+  // confirm and withdraw change the public page (comvenio_public). No action for review decisions (v2 § 7.5).
+  // Released on DEV only (development-only.ts).
+  "cai.event.52.studio_publication_list": action({ action_id: "cai.event.52.studio_publication_list", domain: "event", source_action: "studio-publication list", operations: [
+    op({ name: "list", permissions: policy(["manage_events"]), routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", STUDIO_PUBLICATIONS)] }),
+  ] }),
+  "cai.event.53.studio_publication_show": action({ action_id: "cai.event.53.studio_publication_show", domain: "event", source_action: "studio-publication show", operations: [
+    op({ name: "show", permissions: policy(["manage_events"]), routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", STUDIO_PUBLICATION), route("GET", "event", `${STUDIO_PUBLICATIONS}/output`)] }),
+  ] }),
+  "cai.event.54.studio_publication_preview": action({ action_id: "cai.event.54.studio_publication_preview", domain: "event", source_action: "studio-publication preview", operations: [
+    op({ name: "preview", risk: "reversible_write", permissions: policy(["manage_events"]), routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("POST", "event", `${STUDIO_PUBLICATION}/preview`)] }),
+  ] }),
+  "cai.event.55.studio_publication_confirm": action({ action_id: "cai.event.55.studio_publication_confirm", domain: "event", source_action: "studio-publication confirm", operations: [
+    op({ name: "confirm", risk: "critical_write", effect: "comvenio_public", permissions: policy(["manage_events"]), routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", STUDIO_PUBLICATION, "preflight"), route("POST", "event", `${STUDIO_PUBLICATION}/confirm`)] }),
+  ] }),
+  "cai.event.56.studio_publication_reject": action({ action_id: "cai.event.56.studio_publication_reject", domain: "event", source_action: "studio-publication reject", operations: [
+    op({ name: "reject", risk: "critical_write", permissions: policy(["manage_events"]), routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", STUDIO_PUBLICATION, "preflight"), route("POST", "event", `${STUDIO_PUBLICATION}/reject`)] }),
+  ] }),
+  "cai.event.57.studio_publication_withdraw": action({ action_id: "cai.event.57.studio_publication_withdraw", domain: "event", source_action: "studio-publication withdraw", operations: [
+    op({ name: "withdraw", risk: "critical_write", effect: "comvenio_public", permissions: policy(["manage_events"]), routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", STUDIO_PUBLICATION, "preflight"), route("POST", "event", `${STUDIO_PUBLICATION}/withdraw`)] }),
   ] }),
   // The emergency brake "Mitmachen pausieren" of a festival (guest-feed v2.1 § 2): get reads the value of
   // the festival (a festival day follows it), set pulls it at once and lets it go only after a confirmation

@@ -58,6 +58,14 @@ export const DEVELOPMENT_RELEASED_ACTION_IDS: ReadonlySet<string> = new Set([
   "cai.event.50.festival_lead",
   // event-kurzadresse v1 § 4.9, accepted 2026-12-19, DEV only (the event-service has it on dev).
   "cai.event.51.public_address",
+  // publication v1 § 7.6 and v2 (accepted for DEV only; PROD only after F1-F15, v1 § 18): the club's view of Studio
+  // publications. An entry leaves this list with the PROD release of event-service S43, which Tom decides.
+  "cai.event.52.studio_publication_list",
+  "cai.event.53.studio_publication_show",
+  "cai.event.54.studio_publication_preview",
+  "cai.event.55.studio_publication_confirm",
+  "cai.event.56.studio_publication_reject",
+  "cai.event.57.studio_publication_withdraw",
   // comvenio-sign-in v3 § 6, § 9 Nr. 1.5: the club switch for the sign-in with Comvenio Studio; on PROD only
   // with the release of v3 (§ 9 Nr. 7 f.), which Tom decides (2026-12-19).
   "cai.club.45.studio_sign_in_permission_get",

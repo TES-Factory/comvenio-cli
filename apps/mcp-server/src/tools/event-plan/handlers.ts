@@ -16,6 +16,11 @@ import { neededWriterStage, writerStage } from "./scaffold-count.ts";
 import { EVENT_DELETE, eventDeleteDryRun, eventDeletePath } from "./event-delete.ts";
 import { FESTIVAL_SETUP, FESTIVAL_SETUP_SET, festivalSetupPath, festivalSetupReason, festivalSetupWrite } from "./festival-setup.ts";
 import { confirmBreakQuery, PUBLIC_ADDRESS, publicAddressBody, publicAddressPath, publicAddressRefusal, publicAddressSet } from "./public-address.ts";
+import {
+  STUDIO_PUBLICATION_CONFIRM, STUDIO_PUBLICATION_LIST, STUDIO_PUBLICATION_PREVIEW, STUDIO_PUBLICATION_REJECT, STUDIO_PUBLICATION_SHOW,
+  STUDIO_PUBLICATION_WITHDRAW, studioPublicationConfirm, studioPublicationList, studioPublicationPath, studioPublicationPreviewCreate,
+  studioPublicationRefusal, studioPublicationReject, studioPublicationShow, studioPublicationsPath, studioPublicationWithdraw,
+} from "./studio-publication.ts";
 import { FESTIVAL_LEAD, festivalLeadGet, festivalLeadPath, festivalLeadSet } from "./festival-lead.ts";
 import { ANNOUNCE, announceList, announceMine, announceSend, SUPPLY_REQUESTS, supplyAction, supplyList, supplyMine, supplyReport } from "./festival-durchsage.ts";
 import { AREA_MERGE, areaMergeCompareView, areaMergePath, areaMergeReportView, areaMergeRequest, areaMergeRollbackView, areaMergeStatusView } from "./area-merge.ts";
@@ -3463,6 +3468,15 @@ add(PUBLIC_ADDRESS, "set", { method: "PUT", service: "event", path: (i) => publi
 simple(PUBLIC_ADDRESS, "delete", "DELETE", (i) => publicAddressPath(string(i, "event_id")), { deleted_id: "event_id", refusal_reason: publicAddressRefusal });
 simple(PUBLIC_ADDRESS, "release_former_path", "DELETE", (i) => `${publicAddressPath(string(i, "event_id"))}/former/path/${encodeURIComponent(string(i, "name"))}`, { query: confirmBreakQuery, deleted_id: "name", refusal_reason: publicAddressRefusal });
 simple(PUBLIC_ADDRESS, "release_former_subpage", "DELETE", (i) => `${publicAddressPath(string(i, "event_id"))}/former/subpage/${encodeURIComponent(string(i, "key"))}/${encodeURIComponent(string(i, "name"))}`, { query: confirmBreakQuery, deleted_id: "name", refusal_reason: publicAddressRefusal });
+// publication v1 § 7, v2 § 5.3, § 8, § 13: the club's routes of Studio publications. The generic preflight reads the
+// event first (it must belong to the selected club); the service's codes become reasons studio_publication_<code>.
+// confirm sends what its preview read (bound); withdraw checks the state its preview read (studio-publication.ts).
+add(STUDIO_PUBLICATION_LIST, "list", { method: "GET", service: "event", path: (i) => studioPublicationsPath(string(i, "event_id")), run: (i, c, ctx) => studioPublicationList(i, c, ctx) });
+add(STUDIO_PUBLICATION_SHOW, "show", { method: "GET", service: "event", path: (i) => studioPublicationPath(string(i, "event_id"), string(i, "publication_id")), refusal_reason: studioPublicationRefusal, run: (i, c, ctx) => studioPublicationShow(i, c, ctx) });
+add(STUDIO_PUBLICATION_PREVIEW, "preview", { method: "POST", service: "event", path: (i) => `${studioPublicationPath(string(i, "event_id"), string(i, "publication_id"))}/preview`, run: (i, c, ctx) => studioPublicationPreviewCreate(i, c, ctx) });
+add(STUDIO_PUBLICATION_CONFIRM, "confirm", { method: "POST", service: "event", path: (i) => `${studioPublicationPath(string(i, "event_id"), string(i, "publication_id"))}/confirm`, run: (i, c, ctx, bound) => studioPublicationConfirm(i, c, ctx, bound) });
+add(STUDIO_PUBLICATION_REJECT, "reject", { method: "POST", service: "event", path: (i) => `${studioPublicationPath(string(i, "event_id"), string(i, "publication_id"))}/reject`, run: (i, c, ctx) => studioPublicationReject(i, c, ctx) });
+add(STUDIO_PUBLICATION_WITHDRAW, "withdraw", { method: "POST", service: "event", path: (i) => `${studioPublicationPath(string(i, "event_id"), string(i, "publication_id"))}/withdraw`, run: (i, c, ctx, bound) => studioPublicationWithdraw(i, c, ctx, bound) });
 // festival-overview v1.1 § 4.8: the flag of a contact on the route of update, with the confirmation of the person
 // in the body (dienstnummer_bestaetigt only when setting). The service checks the club, the member and the right.
 simple("cai.event.14.contact_list_add_update_delete", "dienstnummer", "PATCH", by("/events/contacts/", "contact_id"), {

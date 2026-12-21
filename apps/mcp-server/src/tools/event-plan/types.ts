@@ -69,6 +69,14 @@ export const K8_EVENT_ACTION_IDS = [
   "cai.event.50.festival_lead",
   // event-kurzadresse v1 § 4, § 4.9: the short address and the preview of an event (show, check, set, delete, release), DEV only.
   "cai.event.51.public_address",
+  // publication v1 § 7.6, v2 § 5.3, § 13: publications from Comvenio Studio (list, show, preview; confirm, reject and
+  // withdraw with confirmation), DEV only.
+  "cai.event.52.studio_publication_list",
+  "cai.event.53.studio_publication_show",
+  "cai.event.54.studio_publication_preview",
+  "cai.event.55.studio_publication_confirm",
+  "cai.event.56.studio_publication_reject",
+  "cai.event.57.studio_publication_withdraw",
 ] as const;
 
 export const K8_PLAN_ACTION_IDS = [
