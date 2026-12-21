@@ -203,7 +203,7 @@ export const FINANCE_DETAIL_CODES: ReadonlySet<string> = new Set([
   // fixed opening balance. They answer after the club-wide finance write right, so they speak of the
   // caller's own plan and accounts; the sentence after a code can name an account, only the code
   // passes. plan_closed, period_reported, opening_derived, reason_required, receipt_required,
-  // cash_negative and booking_before_opening stand above; not_found is a 404 and stays NOT_FOUND;
+  // cash_negative and booking_before_opening stand above; the 404 not_found passes by REVIEWED_NOT_FOUND (public-tool-error);
   // finance_locked is a Datenhoheit code (PUBLIC_DETAIL_CODES). idempotency_conflict is public as a
   // bare word there; the finance-service writes it with a sentence after the colon, so it is here too.
   "idempotency_conflict", "opening_not_fixed", "correction_stale", "successor_opening_fixed", "opening_missing", "opening_derivable",

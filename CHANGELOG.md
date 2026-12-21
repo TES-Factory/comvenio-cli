@@ -16,7 +16,9 @@ Die Einträge folgen
   Finanzdienstes (erfasster Anfang, Herkunft, bisherige Korrekturen, Endbestand vorher und nachher, frühester
   Buchungstag, Folgejahre, Ablehnungsgründe, Hinweis zur Zweckbindung und zu § 153 AO); die Bestätigung sendet deren
   `expected_corrections_cents`, `expected_end_balance_cents` und `expected_ledger_version` und einen
-  `Idempotency-Key` je Vorschau, den eine Wiederholung derselben Bestätigung wiederverwendet. `finance run
+  `Idempotency-Key`, der aus dem Idempotenzschlüssel des CLI-Aufrufs folgt (je Vorschau erzeugt, bei einer Wiederholung
+  mit demselben `--idempotency-key` derselbe). Die Vorschau sendet auch den Buchungstag; ihre vollständigen Angaben
+  (alle Folgejahre, Hinweise) kommen als `preview_effects` an. `not_found` kommt mit seinem Satz an. `finance run
   money-account opening_correction` endet mit der Vorschau. Die Codes des Dienstes kommen unverändert durch
   (`opening_not_fixed`, `correction_stale`, `successor_opening_fixed`, `opening_missing`, `opening_derivable`,
   `correction_kind_unsupported`, `correction_amount_invalid`, `opening_error_not_confirmed`,

@@ -4,7 +4,7 @@ import { z } from "zod";
 import { K14_ACTION_DEFINITIONS, validateK14Definitions } from "./definitions.ts";
 import { executeK14Operation, hasK14OperationHandler, isAnswerWithheld } from "./handlers.ts";
 import { checkBeforePreview, normalizeServiceInput } from "./hub.ts";
-import { hasOpeningCorrectionPreview } from "./opening-correction.ts";
+import { OPENING_CORRECTION_ACTION, OPENING_CORRECTION_OPERATION, openingCorrectionNotFound, rememberCliKey } from "./opening-correction.ts";
 import { PAYMENT_NOTES_CRITICAL } from "./payment-notes.ts";
 import { FinanceConfirmationPolicy } from "./policies.ts";
 import { buildK14Preview, detailCode, DEVICE_NOT_WAITING, recalculationTokens, TAX_PROFILE_MISSING } from "./preview.ts";
@@ -144,7 +144,13 @@ export class FinanceToolSet {
     if (!snapshot) throw error(context, "PERMISSION_DENIED", "Der aktuelle Berechtigungskontext fehlt.");
     const mutationRequest: K14MutationRequest = { definition, operation, input, context, capability_snapshot: snapshot };
     const safeMutationRequest = { ...mutationRequest, input: withoutConfirmation(input) };
-    const mutation = () => executeK14Operation(definition.action_id, operation.operation, input, context, this.#dependencies.client);
+    const mutation = () => {
+      // finance-opening-correction v1 § 8 no. 3: the service key follows the key of this CLI call.
+      if (definition.action_id === OPENING_CORRECTION_ACTION && operation.operation === OPENING_CORRECTION_OPERATION) {
+        rememberCliKey(input as JsonObject, this.#dependencies.write_safety?.idempotency_key?.() ?? null);
+      }
+      return executeK14Operation(definition.action_id, operation.operation, input, context, this.#dependencies.client);
+    };
     try {
       let result: JsonValue; let status: K14ActionResult["status"] = "completed";
       if (operation.execution_gate === "job") {
@@ -174,7 +180,7 @@ export class FinanceToolSet {
         // result (review d3ed9f2a, 3; 7b1dcac0, 1).
         // The same for the payment day and the groups: a stored "day A" never answers a new
         // confirmation made after the day had changed to B (Gegenlesen bc4e4228, 4).
-        const bound = recalculationTokens.has(input as JsonObject) || hasOpeningCorrectionPreview(input as JsonObject) || PAYMENT_NOTES_CRITICAL.includes(`${definition.action_id}:${operation.operation}`);
+        const bound = recalculationTokens.has(input as JsonObject) || PAYMENT_NOTES_CRITICAL.includes(`${definition.action_id}:${operation.operation}`);
         const keyed = bound && preview.binding !== undefined
           ? { ...safeMutationRequest, input: { ...(safeMutationRequest.input as JsonObject), preview_binding: preview.binding } }
           : safeMutationRequest;
@@ -209,6 +215,11 @@ export class FinanceToolSet {
         if (definition.action_id === "cai.finance.42.tax_profile" && detailCode(cause.detail) === TAX_PROFILE_MISSING) throw createConnectorError({ code: "NOT_FOUND", message: "Der Verein hat noch kein Steuerprofil, auch keines aus einem Vorjahr.", detail: TAX_PROFILE_MISSING, request_id: context.request_id, retryable: false });
         // finance-key-grant-cli v1 § 5: the preview of grant_add found no waiting device (nothing sent).
         if (definition.action_id === "cai.finance.40.crypto" && operation.operation === "grant_add" && cause.detail === DEVICE_NOT_WAITING) throw cause;
+        // finance-opening-correction v1 § 8 no. 4: not_found (plan or account not of the club, or not
+        // kept in the plan) passes as its code; the text after it can name an account and stays behind.
+        if (definition.action_id === OPENING_CORRECTION_ACTION && openingCorrectionNotFound(operation.operation, cause.detail)) {
+          throw createConnectorError({ code: "NOT_FOUND", message: "Der Plan oder das Geldkonto wurde nicht gefunden oder wird in diesem Plan nicht geführt.", detail: "not_found", request_id: context.request_id, retryable: false });
+        }
         throw error(context, "NOT_FOUND", "Der angeforderte Finanz-Datensatz wurde nicht gefunden.");
       }
       throw cause;

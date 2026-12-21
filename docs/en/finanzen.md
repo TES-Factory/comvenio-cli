@@ -301,8 +301,15 @@ never counts as income or expense of the year. Only the club level corrects (tre
    allowed booking day, for each closed following year the gap before and after and whether the
    opening date fits, the refusals of the service and the note on purpose and § 153 AO. Only
    `comvenio action confirm …` books. The confirmation sends the values of the preview
-   (`expected_corrections_cents`, `expected_end_balance_cents`, `expected_ledger_version`) and one
-   key per preview; repeating the same confirmation never books twice.
+   (`expected_corrections_cents`, `expected_end_balance_cents`, `expected_ledger_version`) and an
+   `Idempotency-Key` that follows the idempotency key of the call (`--idempotency-key`; without it the
+   CLI makes one per preview and names it in the `confirm` command). The full preview (every following
+   year, the notes) is in `preview_effects`.
+4. If no answer arrived after the confirmation: the same confirmation is refused
+   (`CONFIRMATION_MISMATCH`). Repeat the call of step 2 **with the same `--idempotency-key`** and confirm
+   the new preview. If the first correction was booked, its answer comes back; if its outcome is
+   unknown, the connector does not book again (`OUTCOME_UNKNOWN`); at the service every repetition
+   carries the same key. A new key is a new correction.
 
 If anything on the account changes between preview and confirmation, it ends with
 `correction_stale`; create a new preview. A missing income or expense of the year is no opening

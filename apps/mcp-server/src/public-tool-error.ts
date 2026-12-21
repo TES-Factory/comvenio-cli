@@ -1017,6 +1017,10 @@ const REVIEWED_NOT_FOUND: ReadonlyMap<string, string> = new Map([
   // finance-key-grant-cli v1 § 5: the preview of grant_add found the device not in the club's
   // waiting list; nothing was sent. The list is the one of the club of the sign-in.
   ["device_not_waiting", "cai.finance.40.crypto"],
+  // finance-opening-correction v1 § 2, § 3: plan or account not of the club of the sign-in, or not
+  // kept in the plan. The tool set passes it only for the two correction operations; its reviewed
+  // sentence ("Nicht gefunden – oder für diese Anmeldung nicht sichtbar.") is the visible detail.
+  ["not_found", "cai.finance.24.money_account"],
 ]);
 // event-wochenvorschau v1 § 10: the mode route answers 404 to a caller who is not a member of the
 // club of the sign-in; the same answer for create and list, it names nothing of another club.

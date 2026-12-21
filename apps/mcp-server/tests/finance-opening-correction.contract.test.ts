@@ -58,7 +58,9 @@ const snapshot = (permissions: Record<string, boolean>): CapabilitySnapshot => (
 });
 const treasurer = snapshot({ manage_finances: true });
 const auditor = snapshot({ view_finances: true });
-const allowWrites = { async execute(_request: unknown, mutation: () => Promise<JsonValue>) { return mutation(); } };
+// The idempotency key of the CLI call, as the write coordinator of the runtime names it.
+const CLI_KEY = "f3000001-0000-4000-8000-000000000001";
+const allowWrites = { async execute(_request: unknown, mutation: () => Promise<JsonValue>) { return mutation(); }, idempotency_key: () => CLI_KEY };
 
 const REASON = "Anfangsbestand 2.500,00 € erfasst, Kontoauszug vom 01.01.2023 zeigt 1.500,00 €.";
 const data = (extra: Record<string, JsonValue> = {}): Record<string, JsonValue> => ({
@@ -205,7 +207,8 @@ describe("finance-opening-correction v1 § 8 no. 2: the preview", () => {
     const { calls, client } = service();
     const shown = await previewOf(toolSet(client));
     expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([`GET ${PREVIEW_PATH}`]);
-    expect(calls[0]?.query).toEqual({ amount_cents: "-100000" });
+    // The day of the later booking goes along (Gegenlesen PR #475, finding 2).
+    expect(calls[0]?.query).toEqual({ amount_cents: "-100000", booking_date: "2023-01-01" });
     const effect = shown.effects.find((row) => row.type === "opening_correction")!;
     expect(effect).toMatchObject({
       money_account_id: accountId, money_account_name: "Girokonto", opening_input_cents: 250000, opening_date: "2023-01-01",
@@ -233,6 +236,12 @@ describe("finance-opening-correction v1 § 8 no. 2: the preview", () => {
     expect(shown.safe_summary).toContain("opening_not_fixed");
   });
 
+  test("a plan fully covered by approved cash reports is named in the sentence (§ 9)", async () => {
+    const { client } = service({ preview: () => preview({ refusals: ["period_reported"], recommended: false, earliest_booking_date: null }) });
+    const shown = await previewOf(toolSet(client));
+    expect(shown.safe_summary).toContain("dafür hat v1 keinen Weg");
+  });
+
   test("an answer of another account, plan or amount is no preview", async () => {
     const overs: Record<string, JsonValue>[] = [{ money_account_id: successorId }, { plan_id: successorId }, { amount_cents: 5 }, { ledger_version: "7" }, { corrections_cents: null }];
     for (const over of overs) {
@@ -255,29 +264,47 @@ describe("finance-opening-correction v1 § 8 no. 3: confirmation with key", () =
     expect(post).toHaveLength(1);
     expect(post[0]?.path).toBe(POST_PATH);
     expect(post[0]?.body).toEqual({ ...data(), expected_corrections_cents: 0, expected_end_balance_cents: 250000, expected_ledger_version: 7 });
-    expect(post[0]?.idempotency_key).toBe(`opening-correction-${shown.preview_id}`);
+    expect(post[0]?.idempotency_key).toMatch(/^opening-correction-[0-9a-f]{48}$/u);
     expect(post[0]?.idempotency_key!.length).toBeGreaterThanOrEqual(8);
     expect(post[0]?.idempotency_key!.length).toBeLessThanOrEqual(200);
     // A POST that may have run keeps its key: no redirect is followed.
     expect(post[0]?.redirect).toBe("manual");
   });
 
-  test("a repetition of the same confirmation uses the same key; a new preview makes a new one", async () => {
+  test("the key follows the CLI key of the call, not the preview: a new preview with the same CLI key keeps it", async () => {
+    // The real repetition through coordinator and both confirmation layers is checked in
+    // finance-opening-correction.integration.test.ts; here only the derivation of the key.
     const { calls, client } = service();
-    // A policy that lets the same confirmation run twice, as a repeated send after a broken connection.
-    const again = { async confirmOrPreview(request: { confirmation: unknown }, mutation: () => Promise<JsonValue>) {
-      return request.confirmation ? mutation() : new FinanceConfirmationPolicy().confirmOrPreview(request as never, mutation);
-    } };
-    const set = createK14ToolSet({ client, write_safety: allowWrites, confirmation: again as never });
-    const first = await previewOf(set);
-    const confirmed = { ...correctionInput(), confirmation: { preview_id: first.preview_id, confirmation_token: first.confirmation_token } };
-    await call(set, confirmed);
-    await call(set, confirmed);
-    const second = await previewOf(set);
-    await call(set, { ...correctionInput(), confirmation: { preview_id: second.preview_id, confirmation_token: second.confirmation_token } });
+    let cliKey = CLI_KEY;
+    const set = createK14ToolSet({ client, write_safety: { ...allowWrites, idempotency_key: () => cliKey }, confirmation: new FinanceConfirmationPolicy() });
+    for (const key of [CLI_KEY, CLI_KEY, "f3000001-0000-4000-8000-000000000002"]) {
+      cliKey = key;
+      const shown = await previewOf(set);
+      await call(set, { ...correctionInput(), confirmation: { preview_id: shown.preview_id, confirmation_token: shown.confirmation_token } });
+    }
     const keys = calls.filter((c) => c.method === "POST").map((c) => c.idempotency_key);
-    expect(keys).toEqual([`opening-correction-${first.preview_id}`, `opening-correction-${first.preview_id}`, `opening-correction-${second.preview_id}`]);
-    expect(first.preview_id).not.toBe(second.preview_id);
+    expect(keys[0]).toBe(keys[1]!);
+    expect(keys[2]).not.toBe(keys[0]!);
+  });
+
+  test("without a CLI key nothing is sent", async () => {
+    const { calls, client } = service();
+    const set = createK14ToolSet({ client, write_safety: { ...allowWrites, idempotency_key: () => null }, confirmation: new FinanceConfirmationPolicy() });
+    const shown = await previewOf(set);
+    await expect(call(set, { ...correctionInput(), confirmation: { preview_id: shown.preview_id, confirmation_token: shown.confirmation_token } })).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(0);
+  });
+
+  test("ids in capitals from the service are the same ids (UUIDs compared without case)", async () => {
+    const plan = "abcdef12-abcd-4bcd-8bcd-abcdefabcdef";
+    const account = "fedcba98-fedc-4edc-8edc-fedcbafedcba";
+    const client: ComvenioApiClient = {
+      timeout_ms: 15_000,
+      async request<T extends JsonValue>(): Promise<T> { return preview({ plan_id: plan.toUpperCase(), money_account_id: account.toUpperCase() }) as T; },
+    };
+    const shown = await call(toolSet(client), { ...correctionInput(), plan_id: plan, account_id: account }) as unknown as PreviewResult;
+    expect(shown.status).toBe("confirmation_required");
+    expect(shown.result.preview.effects.some((row) => row.type === "opening_correction")).toBe(true);
   });
 
   test("a sent POST without a readable answer keeps the key: the outcome is unknown, never an error that frees it", async () => {
@@ -361,11 +388,19 @@ describe("finance-opening-correction v1 § 8 no. 4: the codes of the service pas
     expect(JSON.stringify(visible.structuredContent)).toContain("finance_locked");
   });
 
-  test("a refusal of the preview itself (404 not_found) writes nothing", async () => {
+  test("not_found (404) of the preview and of the system position passes as its code, without the text", async () => {
     const http = createComvenioApiClient(
       { gatewayBaseUrl: "https://api.comvenio.app" },
-      { fetch: async () => new Response(JSON.stringify({ detail: "not_found: Plan or account" }), { status: 404, headers: { "Content-Type": "application/json" } }) },
+      { fetch: async () => new Response(JSON.stringify({ detail: `not_found: Plan or account ${accountId}` }), { status: 404, headers: { "Content-Type": "application/json" } }) },
     );
-    await expect(call(toolSet(http), correctionInput())).rejects.toMatchObject({ code: "NOT_FOUND" });
+    for (const input of [correctionInput(), { operation: "opening_correction_position", plan_id: planId }]) {
+      const error = await failure(call(toolSet(http), input));
+      expect(error.code).toBe("NOT_FOUND");
+      expect(error.detail).toBe("not_found");
+      const visible = publicToolError(context(), "https://mcp.comvenio.app", error, "write", MONEY);
+      // The code reaches the caller with its reviewed sentence; the service's text stays behind.
+      expect(visible.structuredContent).toMatchObject({ code: "NOT_FOUND", error: "not_found", detail: "Nicht gefunden – oder für diese Anmeldung nicht sichtbar." });
+      expect(JSON.stringify(visible)).not.toContain(accountId);
+    }
   });
 });

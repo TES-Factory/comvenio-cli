@@ -355,7 +355,14 @@ Vorstand mit „Finanzen verwalten“), keine Abteilung.
    die Ablehnungsgründe des Dienstes und den Hinweis zur Zweckbindung und zu § 153 AO. Erst
    `comvenio action confirm …` bucht. Die Bestätigung sendet die Werte der Vorschau
    (`expected_corrections_cents`, `expected_end_balance_cents`, `expected_ledger_version`) und einen
-   Schlüssel je Vorschau; eine Wiederholung derselben Bestätigung bucht nicht doppelt.
+   `Idempotency-Key`, der aus dem Idempotenzschlüssel des Aufrufs folgt (`--idempotency-key`; ohne
+   Angabe erzeugt die CLI ihn je Vorschau und nennt ihn im `confirm`-Befehl). Die vollständigen Angaben
+   der Vorschau (alle Folgejahre, Hinweise) stehen in `preview_effects`.
+4. Kam nach der Bestätigung keine Antwort an: dieselbe Bestätigung lehnt der Connector ab
+   (`CONFIRMATION_MISMATCH`). Den Aufruf aus Schritt 2 **mit demselben `--idempotency-key`** wiederholen
+   und die neue Vorschau bestätigen. War die erste Korrektur gebucht, kommt deren Antwort zurück; ist
+   ihr Ausgang unbekannt, bucht der Connector nicht noch einmal (`OUTCOME_UNKNOWN`); beim Dienst trägt
+   jede Wiederholung denselben Schlüssel. Ein neuer Schlüssel ist eine neue Korrektur.
 
 Ändert sich auf dem Konto zwischen Vorschau und Bestätigung etwas, endet sie mit
 `correction_stale`; dann eine neue Vorschau erstellen. Fehlt eine Einnahme oder Ausgabe des Jahres,

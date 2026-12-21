@@ -9,9 +9,12 @@
 //   the confirmation is a digest of what the person saw; a change refuses before the POST with
 //   the service's own code correction_stale. Otherwise the POST carries exactly the three
 //   expected values of that preview (§ 2) — the service checks them again under its lock.
-// - The Idempotency-Key is made per preview: it derives from the preview id of the
-//   confirmation, so a repeat of the same confirmation sends the same key, and a new preview a
-//   new one (§ 8 no. 3).
+// - The Idempotency-Key of the service derives from the idempotency key of the CLI call, which
+//   the CLI makes per preview and keeps for `action confirm` (§ 8 no. 3). A repetition after a
+//   lost answer is the same call with the same key: the write coordinator answers the first
+//   result or keeps an unknown outcome, and whatever reaches the service carries the same key
+//   (Gegenlesen PR #475, finding 1). The identical confirmation is used up by the runtime; a new
+//   preview with the same CLI key is the way back.
 import { createHash } from "node:crypto";
 
 import type { ComvenioApiClient } from "@comvenio/comvenio-client";
@@ -30,11 +33,14 @@ export const OPENING_CORRECTION_POSITION = "/clubs/{club_id}/finance-plans/by-id
 export const OPENING_CORRECTION_EVIDENCE = ["BANK_STATEMENT", "CASH_COUNT", "PRIOR_CLOSING", "OTHER"] as const;
 const STALE = "correction_stale";
 const KEY_PREFIX = "opening-correction-";
+const NOT_FOUND = "not_found";
 const SUMMARY_MAX = 1_000;
 
 interface Expected { corrections: number; end: number; ledger: number }
 /** The three expected values of the preview a confirmation showed, per input of the confirmed call. */
 const expectations = new WeakMap<JsonObject, Expected>();
+/** The idempotency key of the CLI call, per input of the confirmed call (set by the tool set). */
+const cliKeys = new WeakMap<JsonObject, string | null>();
 
 function record(value: JsonValue | undefined): JsonObject { return value !== null && value !== undefined && typeof value === "object" && !Array.isArray(value) ? value : {}; }
 function int(value: JsonValue | undefined): value is number { return typeof value === "number" && Number.isSafeInteger(value); }
@@ -44,6 +50,10 @@ const CODE = /^[a-z][a-z0-9_]{0,79}$/u;
 
 export function openingCorrectionPath(input: JsonObject): string {
   return `/clubs/${String(input.club_id)}/finance-plans/by-id/${String(input.plan_id)}/money-accounts/${String(input.account_id)}/opening-corrections`;
+}
+
+function sameId(left: JsonValue | undefined, right: JsonValue | undefined): boolean {
+  return typeof left === "string" && typeof right === "string" && left.toLowerCase() === right.toLowerCase();
 }
 
 function unreadable(context: RequestContext): Error {
@@ -68,7 +78,8 @@ function euro(cents: number | null): string {
 /** The answer of the preview route, checked field by field; anything else is no preview. */
 function readPreview(answer: JsonValue, input: JsonObject, amount: number, context: RequestContext) {
   const row = record(answer);
-  if (row.plan_id !== input.plan_id || row.money_account_id !== input.account_id || row.amount_cents !== amount) throw unreadable(context);
+  // UUIDs compare without case (Gegenlesen PR #475, finding 6).
+  if (!sameId(row.plan_id, input.plan_id) || !sameId(row.money_account_id, input.account_id) || row.amount_cents !== amount) throw unreadable(context);
   for (const key of ["corrections_cents", "end_balance_cents", "end_balance_after_cents", "ledger_version"]) if (!int(row[key])) throw unreadable(context);
   if (!Array.isArray(row.successor_checks) || !Array.isArray(row.refusals) || typeof row.recommended !== "boolean") throw unreadable(context);
   const checks = row.successor_checks.map((entry) => {
@@ -103,7 +114,7 @@ function summary(shown: ReturnType<typeof readPreview>, body: JsonObject): strin
   const origin = shown.derivation_state === "INPUT" ? "erfasst" : shown.derivation_state ?? "kein Anfang erfasst";
   const checks = shown.successor_checks.slice(0, 3).map((check) =>
     `Lücke ${euro(check.gap_cents_before)} → ${euro(check.gap_cents_after)}, Stichtag ${check.opening_date_ok ? "passt" : "passt nicht (keine Korrektur behebt ihn)"}`);
-  const more = shown.successor_checks.length > 3 ? ` und ${shown.successor_checks.length - 3} weitere` : "";
+  const more = shown.successor_checks.length > 3 ? ` und ${shown.successor_checks.length - 3} weitere (alle in den Angaben der Vorschau)` : "";
   const receipt = typeof body.receipt_file_id === "string" ? "mit Datei" : "ohne Datei (Eigenbeleg)";
   const parts = [
     `Bestandskorrektur für ${shown.money_account_name ?? "das Geldkonto"}: Anfangsbestand ${euro(shown.opening_input_cents)} (${origin}${shown.opening_date ? ` zum ${shown.opening_date}` : ""}),`
@@ -112,9 +123,12 @@ function summary(shown: ReturnType<typeof readPreview>, body: JsonObject): strin
     `Buchungstag ${String(body.booking_date)}, frühester zulässiger Tag ${shown.earliest_booking_date ?? "keiner"}; Nachweis ${String(body.evidence_kind)} ${receipt}.`,
     shown.successor_checks.length ? `Abgeschlossene Folgejahre: ${checks.join("; ")}${more}.` : "Kein abgeschlossenes Folgejahr.",
     shown.refusals.length ? `Der Dienst lehnt so ab: ${shown.refusals.join(", ")}.` : shown.recommended ? "Die Vorschau empfiehlt die Korrektur." : "Die Vorschau empfiehlt die Korrektur nicht.",
+    // § 9: every day of the plan lies in approved cash reports of the account.
+    shown.earliest_booking_date === null && shown.refusals.includes("period_reported")
+      ? "Freigegebene Kassenberichte sperren jeden Tag des Plans für dieses Konto; dafür hat v1 keinen Weg." : "",
     "Nur für einen falsch erfassten Anfangsbestand: Eine fehlende Einnahme oder Ausgabe des Jahres wird auf ihrer Position nachgeholt. Der Hinweis zu § 153 AO steht in der Vorschau.",
   ];
-  const sentence = parts.join(" ");
+  const sentence = parts.filter((part) => part !== "").join(" ");
   return sentence.length <= SUMMARY_MAX ? sentence : `${sentence.slice(0, SUMMARY_MAX - 1)}…`;
 }
 
@@ -134,7 +148,11 @@ export async function openingCorrectionPreview(input: JsonObject, context: Reque
   const body = record(input.data);
   const amount = body.amount_cents;
   if (!int(amount)) throw createConnectorError({ code: "VALIDATION_FAILED", message: "opening_correction: data.amount_cents als ganze Zahl in Cent angeben.", request_id: context.request_id, retryable: false });
-  const answer = await request(client, context, "GET", `${openingCorrectionPath(input)}/preview`, { query: { amount_cents: String(amount) } });
+  // The day of the later booking goes along, so the refusals of the preview are those of that day
+  // (Gegenlesen PR #475, finding 2).
+  const query: Record<string, string> = { amount_cents: String(amount) };
+  if (typeof body.booking_date === "string") query.booking_date = body.booking_date;
+  const answer = await request(client, context, "GET", `${openingCorrectionPath(input)}/preview`, { query });
   const shown = readPreview(answer, input, amount, context);
   expectations.set(input, { corrections: shown.corrections_cents, end: shown.end_balance_cents, ledger: shown.ledger_version });
   return {
@@ -142,14 +160,13 @@ export async function openingCorrectionPreview(input: JsonObject, context: Reque
       type: "opening_correction", plan_id: input.plan_id ?? null, money_account_id: input.account_id ?? null, ...shown,
       booking_date: body.booking_date ?? null, evidence_kind: body.evidence_kind ?? null, found_on: body.found_on ?? null,
       receipt_attached: typeof body.receipt_file_id === "string", confirm_opening_error: body.confirm_opening_error === true,
-      reason: text(body.reason, 1_000),
+      // The free reason stays out of the preview: the CLI shows these effects as they are.
+      reason_given: typeof body.reason === "string" && body.reason.trim().length > 0,
     },
     content: { safe_summary: summary(shown, body), binding: binding(shown, input), binding_stale: () => stale(context) },
   };
 }
 
-/** True once the preview of this input was read (the confirmation binds its key to it). */
-export function hasOpeningCorrectionPreview(input: JsonObject): boolean { return expectations.has(input); }
 
 /** § 2: the body of the POST — the input of the caller and the three expected values of the preview. */
 export function openingCorrectionBody(input: JsonObject, context: RequestContext): JsonValue {
@@ -158,9 +175,22 @@ export function openingCorrectionBody(input: JsonObject, context: RequestContext
   return { ...record(input.data), expected_corrections_cents: expected.corrections, expected_end_balance_cents: expected.end, expected_ledger_version: expected.ledger };
 }
 
-/** § 8 no. 3: the key made per preview — the same confirmation repeated sends the same key. */
+/** The tool set names the idempotency key of the running CLI call before the handler runs. */
+export function rememberCliKey(input: JsonObject, key: string | null): void { cliKeys.set(input, key); }
+
+/**
+ * § 8 no. 3: the service key of the CLI call — the same CLI key gives the same service key for the
+ * same club, plan and account; the CLI key itself does not leave the connector.
+ */
 export function openingCorrectionKey(input: JsonObject, context: RequestContext): string {
-  const previewId = record(input.confirmation).preview_id;
-  if (typeof previewId !== "string" || previewId.length === 0) throw createConnectorError({ code: "CONFLICT", message: "Zur Bestandskorrektur fehlt die bestätigte Vorschau. Bitte erstelle eine neue Vorschau.", request_id: context.request_id, retryable: false });
-  return `${KEY_PREFIX}${previewId}`;
+  const cliKey = cliKeys.get(input);
+  if (typeof cliKey !== "string" || cliKey.length === 0) throw createConnectorError({ code: "VALIDATION_FAILED", message: "Für diese Schreibaktion fehlt ein gültiger Idempotenzschlüssel.", request_id: context.request_id, retryable: false });
+  const seed = [context.club_id, input.plan_id, input.account_id].map((id) => String(id).toLowerCase()).join("|");
+  return `${KEY_PREFIX}${createHash("sha256").update(`${seed}|${cliKey}`).digest("hex").slice(0, 48)}`;
+}
+
+/** finance-opening-correction v1 § 2, § 3: the service's 404 code passes, without its text (finding 5). */
+export function openingCorrectionNotFound(operation: string, detail: string | undefined): boolean {
+  return (operation === OPENING_CORRECTION_OPERATION || operation === "opening_correction_position")
+    && typeof detail === "string" && detail.split(/[\s:(]/u)[0] === NOT_FOUND;
 }
