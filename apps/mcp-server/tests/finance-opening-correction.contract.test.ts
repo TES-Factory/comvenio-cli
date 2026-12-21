@@ -404,3 +404,60 @@ describe("finance-opening-correction v1 § 8 no. 4: the codes of the service pas
     }
   });
 });
+
+// Contract finance-opening-correction v2 § 3 and § 6 no. 2: the operation `reconciliation` passes the
+// three fields of v2 § 1 and § 1a unchanged — name and value, also negative and null. It has no map
+// of its own and runs only through redactFinanceValue; a later filter or map must keep them.
+describe("finance-opening-correction v2 § 3: reconciliation passes the three fields", () => {
+  const RECONCILIATION_PATH = `${BASE}/money-accounts/reconciliation`;
+  const otherAccountId = "b2222222-2222-4222-8222-222222222222";
+  const answer: JsonValue = {
+    accounts: [
+      {
+        account: { id: accountId, club_id: clubId, name: "Girokonto", kind: "BANK" },
+        plan_only: false, entry_count: 3, opening_date: "2021-01-01",
+        opening_balance_cents: 250000, opening_effective_cents: 240000, opening_gap_explained_cents: -10000,
+        revenue_cents: 671000, expense_cents: 571000, opening_corrections_cents: -100000,
+        computed_balance_cents: 240000, statement_balance_cents: 240000, statement_date: "2021-12-31", difference_cents: 0,
+        period_revenue_cents: 671000, period_expense_cents: 571000, period_opening_corrections_cents: -120000,
+        period_end_balance_cents: 220000,
+      },
+      {
+        account: { id: otherAccountId, club_id: clubId, name: "Jugendkasse", kind: "CASH" },
+        plan_only: true, entry_count: 1, opening_balance_cents: null, revenue_cents: 1000, expense_cents: 0,
+        computed_balance_cents: null, period_revenue_cents: null, period_expense_cents: null, period_end_balance_cents: null,
+        opening_corrections_cents: 0, period_opening_corrections_cents: null, opening_gap_explained_cents: 0,
+      },
+    ],
+    entries_without_account: { count: 0, revenue_cents: 0, expense_cents: 0 },
+    switch_evidence: null,
+  };
+  const FIELDS = ["opening_corrections_cents", "period_opening_corrections_cents", "opening_gap_explained_cents"] as const;
+
+  for (const [who, capability] of [["treasurer", treasurer], ["auditor", auditor]] as const) {
+    test(`name and value pass unchanged (${who})`, async () => {
+      const calls: ComvenioApiRequest[] = [];
+      const client: ComvenioApiClient = {
+        timeout_ms: 15_000,
+        async request<T extends JsonValue>(request: ComvenioApiRequest): Promise<T> {
+          calls.push(request);
+          if (request.method === "GET" && request.path === RECONCILIATION_PATH) return structuredClone(answer) as T;
+          throw new Error(`unexpected ${request.method} ${request.path}`);
+        },
+      };
+      const result = await call(toolSet(client), { operation: "reconciliation", plan_id: planId }, capability);
+      expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([`GET ${RECONCILIATION_PATH}`]);
+      const rows = (result.result as { accounts: Record<string, JsonValue>[] }).accounts;
+      const sent = (answer as { accounts: Record<string, JsonValue>[] }).accounts;
+      expect(rows).toHaveLength(2);
+      for (const [index, row] of rows.entries()) {
+        for (const field of FIELDS) {
+          expect(Object.hasOwn(row, field)).toBe(true);
+          expect(row[field]).toEqual(sent[index]![field]!);
+        }
+      }
+      expect(rows[0]).toMatchObject({ opening_corrections_cents: -100000, period_opening_corrections_cents: -120000, opening_gap_explained_cents: -10000 });
+      expect(rows[1]).toMatchObject({ opening_corrections_cents: 0, period_opening_corrections_cents: null, opening_gap_explained_cents: 0 });
+    });
+  }
+});
