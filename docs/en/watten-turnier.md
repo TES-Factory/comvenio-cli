@@ -38,6 +38,7 @@ Optionally a table records every game digitally (scoresheet), and the match resu
 1. Open and start: `cai.turnier.05.control` with `operation: open`, then `start`. Start draws round 1
    and numbers the tables.
 2. See the matches: `cai.turnier.07.games` (optionally with `round`).
+   With hidden results each own real match shows `rules` with the number of parties, target, tense threshold and the penalty rules (turnier-ansicht v7); byes, prizes and ranking stay hidden.
 3. Enter a result, easiest by table as on the slip: `cai.turnier.08.result` with `operation: table_set`,
    `tournament_id`, `table_no`, wins and points per team (current round, another with `round`); with
    `confirm: true` it is confirmed at once, otherwise later with `operation: table_confirm`. By match id:
