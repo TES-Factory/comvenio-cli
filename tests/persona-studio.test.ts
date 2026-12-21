@@ -117,19 +117,29 @@ describe("persona birthdate, join-club, leave-club (v2 § E)", () => {
   });
 
   describe("only with the persona's own grant", () => {
-    test("birthdate: the persona's token, exactly {user_id, birthdate}; --clear sends null", async () => {
+    test("birthdate: the persona's token, exactly {user_id, birthdate}; --clear sends null; the answer has no day (v2.1 § 2.15)", async () => {
       await keystore.save(PERSONA, record());
       handler = (tool, args) => {
         expect(tool).toBe("cv_persona_07_birthdate");
         const input = args.input as { birthdate: string | null };
-        return structured("cai.persona.07.birthdate", { user_id: PERSONA, birthdate: input.birthdate });
+        return structured("cai.persona.07.birthdate", { user_id: PERSONA, birthdate_set: input.birthdate !== null });
       };
-      expect(await setPersonaBirthdate({ persona: PERSONA, birthdate: "2010-06-15" }, deps())).toEqual({ user_id: PERSONA, birthdate: "2010-06-15" });
+      expect(await setPersonaBirthdate({ persona: PERSONA, birthdate: "2010-06-15" }, deps())).toEqual({ user_id: PERSONA, birthdate_set: true });
       expect(calls[0]!.args.input).toEqual({ user_id: PERSONA, birthdate: "2010-06-15" });
       expect(calls[0]!.authorization).toBe(`Bearer ${jwt(PERSONA)}`);
       expect(calls[0]!.authorization).not.toContain(adminToken);
-      expect(await setPersonaBirthdate({ persona: PERSONA, birthdate: null }, deps())).toEqual({ user_id: PERSONA, birthdate: null });
+      expect(await setPersonaBirthdate({ persona: PERSONA, birthdate: null }, deps())).toEqual({ user_id: PERSONA, birthdate_set: false });
       expect(calls[1]!.args.input).toEqual({ user_id: PERSONA, birthdate: null });
+    });
+
+    test("birthdate: an answer that contradicts the request (or names the day instead) is no success", async () => {
+      await keystore.save(PERSONA, record());
+      for (const answer of [{ user_id: PERSONA, birthdate_set: false }, { user_id: PERSONA, birthdate: "2010-06-15" }]) {
+        handler = () => structured("cai.persona.07.birthdate", answer);
+        const error = await setPersonaBirthdate({ persona: PERSONA, birthdate: "2010-06-15" }, deps()).catch((caught: unknown) => caught);
+        expect(isPersonaError(error, "PERSONA_ANSWER_INVALID")).toBe(true);
+        expect((error as Error).message).not.toContain("2010-06-15");
+      }
     });
 
     test("a grant of another subject: PERSONA_IDENTITY_MISMATCH, nothing reaches the connector", async () => {
@@ -162,7 +172,7 @@ describe("persona birthdate, join-club, leave-club (v2 § E)", () => {
 
     test("the same persona in COMVENIO_AS_PERSONA is allowed", async () => {
       await keystore.save(PERSONA, record());
-      handler = () => structured("cai.persona.07.birthdate", { user_id: PERSONA, birthdate: "2010-06-15" });
+      handler = () => structured("cai.persona.07.birthdate", { user_id: PERSONA, birthdate_set: true });
       await setPersonaBirthdate({ persona: PERSONA, birthdate: "2010-06-15" }, deps({ env: { COMVENIO_AS_PERSONA: PERSONA } }));
       expect(calls).toHaveLength(1);
     });
@@ -275,8 +285,15 @@ describe("persona birthdate, join-club, leave-club (v2 § E)", () => {
     }
 
     test("the fixed sentences of the new codes name no club id", () => {
-      for (const code of ["PERSONA_FOREIGN_MEMBERSHIP", "PERSONA_MEMBERSHIP_CHANGED", "PERSONA_FAMILY_ONLY", "PERSONA_HOME_CLUB"] as const) {
+      for (const code of [
+        "PERSONA_FOREIGN_MEMBERSHIP", "PERSONA_MEMBERSHIP_CHANGED", "PERSONA_FAMILY_ONLY", "PERSONA_HOME_CLUB",
+        // v2.1 § 2.20 and member-service S7: each also names its next step.
+        "PERSONA_SCOPE_REQUIRED", "PERSONA_NOT_ACTIVE", "PERSONA_DEPENDENTS_REMAIN", "PERSONA_BINDING_AMBIGUOUS", "PERSONA_JOIN_UNFINISHED",
+      ] as const) {
         expect(PERSONA_ERRORS[code][1]).not.toMatch(/[0-9a-f]{8}-/u);
+      }
+      for (const code of ["PERSONA_SCOPE_REQUIRED", "PERSONA_NOT_ACTIVE", "PERSONA_DEPENDENTS_REMAIN", "PERSONA_BINDING_AMBIGUOUS", "PERSONA_JOIN_UNFINISHED"] as const) {
+        expect(PERSONA_ERRORS[code][1]).toContain("Nächster Schritt");
       }
     });
   });

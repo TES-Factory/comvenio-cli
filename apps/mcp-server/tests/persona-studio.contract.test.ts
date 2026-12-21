@@ -72,12 +72,16 @@ describe("cai.persona.07..09 (v2 § E Nr. 1)", () => {
     }
   });
 
-  test("07: the body is exactly {birthdate}, also for null", async () => {
+  test("07: the body is exactly {birthdate}, also for null; the result names no day (v2.1 § 2.15)", async () => {
     const set = await run("cai.persona.07.birthdate", { club_id: clubId, user_id: userId, birthdate: "2010-02-28" }, { user_id: userId, birthdate: "2010-02-28" });
     expect(set.calls).toEqual([{ method: "PUT", service: "auth", path: `/dev/personas/${userId}/birthdate`, context: set.context, body: { birthdate: "2010-02-28" } }]);
-    expect(K7_ACTION_SCHEMAS["cai.persona.07.birthdate"].output.parse(set.result)).toEqual({ user_id: userId, birthdate: "2010-02-28" });
+    expect(K7_ACTION_SCHEMAS["cai.persona.07.birthdate"].output.parse(set.result)).toEqual({ user_id: userId, birthdate_set: true });
+    expect(JSON.stringify(set.result)).not.toContain("2010-02-28");
     const cleared = await run("cai.persona.07.birthdate", { club_id: clubId, user_id: userId, birthdate: null }, { user_id: userId, birthdate: null });
     expect(cleared.calls[0]).toMatchObject({ body: { birthdate: null } });
+    expect(K7_ACTION_SCHEMAS["cai.persona.07.birthdate"].output.parse(cleared.result)).toEqual({ user_id: userId, birthdate_set: false });
+    // The old form with the day does not pass the output schema.
+    expect(K7_ACTION_SCHEMAS["cai.persona.07.birthdate"].output.safeParse({ user_id: userId, birthdate_set: true, birthdate: "2010-02-28" }).success).toBe(false);
   });
 
   test("08 and 09: the grant club and target_club_id differ; the route gets the target as club_id", async () => {

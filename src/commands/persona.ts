@@ -121,8 +121,9 @@ export function registerPersonaCommands(cli: CAC): void {
         const date = typeof options.date === "string" ? options.date.trim() : undefined;
         if ((date === undefined) === (options.clear !== true)) throw new Error("Genau eines von --date <JJJJ-MM-TT> oder --clear angeben.");
         const result = await setPersonaBirthdate({ persona: required(options.persona, "--persona"), birthdate: date ?? null }, deps);
-        output(result, options.json, () => (result.birthdate
-          ? `Geburtsdatum der Persona ${result.user_id} gesetzt: ${result.birthdate}.`
+        // v2.1 § 2.15: the day itself is never shown.
+        output(result, options.json, () => (result.birthdate_set
+          ? `Geburtsdatum der Persona ${result.user_id} gesetzt.`
           : `Geburtsdatum der Persona ${result.user_id} entfernt.`));
         return;
       }

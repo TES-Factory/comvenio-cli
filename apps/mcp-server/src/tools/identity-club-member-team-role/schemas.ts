@@ -1554,7 +1554,8 @@ export const K7_ACTION_SCHEMAS: Readonly<Record<K7ActionId, K7ActionSchemaContra
   // dev-personas-kennwort v2 § B.1, § C.2, § C.4: the auth-service checks the range of the day (422).
   "cai.persona.07.birthdate": contract(
     z.object({ club_id: uuid, user_id: uuid, birthdate: z.string().regex(PERSONA_BIRTHDATE).nullable() }).strict(),
-    z.object({ user_id: uuid, birthdate: z.string().regex(PERSONA_BIRTHDATE).nullable() }).strip(),
+    // v2.1 § 2.15 Nr. 3: the answer says only whether a day is set.
+    z.object({ user_id: uuid, birthdate_set: z.boolean() }).strict(),
   ),
   "cai.persona.08.club_join": contract(
     z.object({ club_id: uuid, user_id: uuid, target_club_id: uuid }).strict(),

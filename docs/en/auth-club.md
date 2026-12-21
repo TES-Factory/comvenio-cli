@@ -538,6 +538,9 @@ comvenio persona forget --json
   they stop with `PERSONA_ACT_AS_MISMATCH` before anything is read.
   - `birthdate --date YYYY-MM-DD` sets the birthdate (1900-01-01 to today),
     `--clear` removes it. Any other form gives `PERSONA_BIRTHDATE_INVALID`.
+    The output is only `{user_id, birthdate_set}` (v2.1 § 2.15): the day appears
+    in no output, no error message and no action result; it stays only in the
+    shell history of the calling machine.
   - `join-club --club <club_id>` joins a club of the same test family (same
     founding origin, on the run's allow list, not the persona's own club); the
     persona becomes a member there, without a grant. Otherwise
@@ -548,13 +551,28 @@ comvenio persona forget --json
     changed the membership (another role, department, position, photo):
     `PERSONA_MEMBERSHIP_CHANGED`, then the club's admin cleans up by hand.
   - The service's error codes reach the CLI unchanged as its error code
-    (`PERSONA_SELF_ONLY`, `PERSONA_CLUB_NOT_ALLOWED`, `PERSONA_NOT_FOUND`, …).
+    (`PERSONA_SELF_ONLY`, `PERSONA_CLUB_NOT_ALLOWED`, `PERSONA_NOT_FOUND`, …),
+    since v2.1 also `PERSONA_SCOPE_REQUIRED` (access without `club.write`; have an
+    admin delete the persona), `PERSONA_NOT_ACTIVE` (no active access;
+    `persona reissue` or `persona delete`) and `PERSONA_JOIN_UNFINISHED` (join
+    stored but hidden; end it with `leave-club --yes`, then join again). Each
+    message names the next step and no club (`docs/en/fehlerbilder.md`).
+  - **Unknown outcome** (`OUTCOME_UNKNOWN` after 502/503, v2.1 § 2.13):
+    `birthdate` can be repeated (the same value is harmless). Before joining
+    again, first read the target club's member list; one entry per club and
+    account is ensured, a repeat with an existing entry gives
+    `PERSONA_MEMBER_CONFLICT`. Repeating `leave-club` after a success gives
+    `PERSONA_NOT_MEMBER`, which means "already ended".
 - **Deleting with family clubs.** `persona delete` first ends the memberships in
   clubs of the test family. `PERSONA_FOREIGN_MEMBERSHIP`: the persona is also a
   member outside the family; nothing was deleted, that club's admin ends the
   membership by hand, then `persona delete` again. `PERSONA_MEMBERSHIP_CHANGED`: a
   family membership was changed; access and account stay, after the cleanup the
-  same command continues. Neither message names a club.
+  same command continues. Neither message names a club. Since v2.1:
+  `PERSONA_DEPENDENTS_REMAIN` (a founding persona goes only after the personas
+  it created in its test club; delete those first) and
+  `PERSONA_BINDING_AMBIGUOUS` (accesses in more than one club; nothing changed,
+  the platform's operators clean up by hand).
 - **Browser sign-in.** `web-login` starts the web app from the work tree and a
   browser that reaches only the own machine and the development environment,
   and signs the persona in on the normal form ("stay signed in" off). The output
