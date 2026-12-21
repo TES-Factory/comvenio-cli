@@ -125,6 +125,10 @@ function service() {
     if (request.method === "GET" && match && groups.has(match[1]!)) return groups.get(match[1]!)!;
     match = /^\/entries\/([^/]+)\/payment-date$/u.exec(request.path);
     if (request.method === "PUT" && match) return { ...entries.get(match[1]!)!, payment_date: body.payment_date!, payment_date_origin: "ENTERED", payment_date_unconfirmed: false };
+    // finanz-fluss v1.4 § 2 no. 3: the check route of both notes; here no closed plan is touched.
+    if (request.method === "POST" && /^\/(?:entries|document-groups)\/[^/]+\/payment-date-correction\/check$/u.test(request.path)) {
+      return { confirmation_required: false, closed_plan_ids: [], closed_periods: [] };
+    }
     match = /^\/entries\/([^/]+)\/payment-date-correction$/u.exec(request.path);
     if (request.method === "POST" && match) {
       const row = entries.get(match[1]!)!;
@@ -159,7 +163,8 @@ function service() {
     timeout_ms: 15_000,
     async request<T extends JsonValue>(request: ComvenioApiRequest): Promise<T> { calls.push(request); return structuredClone(answer(request)) as T; },
   };
-  const writes = () => calls.filter((call) => call.method !== "GET");
+  // The check route of a note (finanz-fluss v1.4 § 2 no. 3) writes nothing.
+  const writes = () => calls.filter((call) => call.method !== "GET" && !call.path.endsWith("/payment-date-correction/check"));
   return { client, calls, writes, entries, groups, overrides };
 }
 
@@ -761,6 +766,8 @@ describe("finance-payment-notes-cli v1 § 4.4: the key keeps every write once se
           fetch: async (url: string | URL | Request, init?: RequestInit) => {
             const method = init?.method ?? "GET";
             const path = new URL(String(url)).pathname.replace(/^\/finance/u, "");
+            // The check route of a note writes nothing (finanz-fluss v1.4 § 2 no. 3): it answers like a read.
+            if (method !== "GET" && path.endsWith("/payment-date-correction/check")) return Response.json(await world.client.request({ method: "POST", service: "finance", path, context: context() }));
             if (method !== "GET") { sent++; return outcome(); }
             return Response.json(await world.client.request({ method: "GET", service: "finance", path, context: context(), ...(path.endsWith("/money-accounts") ? { query: { include_archived: "true" } } : {}) }));
           },

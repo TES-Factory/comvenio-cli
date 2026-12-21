@@ -340,7 +340,13 @@ function digest(value: JsonValue): string {
 // (review d3ed9f2a, 2). Any other request flagged so still counts as a write.
 // The target is service and path: the finance service and the club the call is bound to (7b1dcac0, 2).
 const FREE_PREVIEW_PATH = /^\/clubs\/([0-9A-Fa-f-]{36})\/tax-profiles\/\d{4}\/recalculate$/u;
+// finanz-fluss v1.4 § 2 no. 3: the check route of a payment-date note runs the way of the note up
+// to its check point and always rolls back — no link, version, log or deviation row. Its body is
+// the body of the note; the club check of entry or group ran before (preflight of the preview).
+const FREE_CHECK_PATH = /^\/(?:entries|document-groups)\/[0-9A-Fa-f-]{36}\/payment-date-correction\/check$/u;
 export function writesNothing(request: Parameters<ComvenioApiClient["request"]>[0]): boolean {
+  if (request.writes_nothing === true && request.method === "POST" && request.redirect === "manual" && request.service === "finance"
+    && request.query === undefined && FREE_CHECK_PATH.test(request.path)) return true;
   const club = FREE_PREVIEW_PATH.exec(request.path)?.[1];
   return request.writes_nothing === true && request.method === "POST" && request.redirect === "manual"
     && request.service === "finance" && request.query === undefined
@@ -1109,7 +1115,12 @@ const PREVIEW_EFFECTS_IN_META: ReadonlySet<string> = new Set(["cai.finance.48.au
  * every following year, the purpose and § 153 AO notes and the note of a fully reported period do
  * not fit the sentence of the widget).
  */
-const PREVIEW_EFFECTS_OF_OPERATION_IN_META: ReadonlySet<string> = new Set(["cai.finance.24.money_account:opening_correction"]);
+const PREVIEW_EFFECTS_OF_OPERATION_IN_META: ReadonlySet<string> = new Set([
+  "cai.finance.24.money_account:opening_correction",
+  // finanz-fluss v1.4 § 3 no. 1: the closed plans a payment-date note touches (closed_periods,
+  // closed_plan_ids) travel beside the hint of the sentence.
+  "cai.finance.46.payment_date:note", "cai.finance.47.document_group:note",
+]);
 
 function confirmationWidgetResult(input: {
   definition: DomainDefinition;

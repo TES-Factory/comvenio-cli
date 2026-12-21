@@ -334,6 +334,27 @@ geschrieben; dann neu lesen und eine neue Vorschau erstellen. Passt eine Gruppe 
 in die Vorschau (über 1.000 Zeichen), gibt es keine Bestätigung. Gründe und Freigabenotizen
 bleiben im Verein: keine Namen Dritter, keine Gesundheits- oder Kontodaten.
 
+**Vermerk in ein abgeschlossenes Jahr** (Vertrag finanz-fluss v1.4). Verschiebt ein Vermerk
+(`payment-date note`, `document-group note`) Geld in ein abgeschlossenes Jahr, aus ihm heraus
+oder innerhalb davon, verlangt der Dienst eine ausdrückliche Bestätigung. Die Vorschau fragt dazu
+die Prüfroute des Dienstes (sie schreibt nichts) und stellt je berührtem Jahr einen Hinweis voran,
+etwa „Achtung: Der Vermerk verschiebt 10,00 € (Bankkonto IBAN-Ende 2051) in das geprüfte Jahr 2022
+(abgeschlossen am 21.12.2026, 2 von 2 Prüfbestätigungen).“ Abschlussbeleg und gespeicherte Exporte
+bleiben unverändert; live gerechnete Werte und neue Exporte zeigen den Vermerk als erklärte
+Abweichung, das Folgejahr als Überleitung. Die berührten Jahre stehen auch in den Angaben der
+Vorschau (`preview_effects`: `closed_periods`, `closed_plan_ids`). Erst `comvenio action confirm`
+sendet die Bestätigung (`confirmed_closed_plan_ids` aus der Vorschau); als Eingabe gibt es dieses
+Feld nicht. Kennt der Dienst die Prüfroute noch nicht, schreibt die CLI keinen Vermerk
+(`CONFLICT` mit `closed_period_check_missing`). Ändern sich die berührten Jahre zwischen Vorschau
+und Bestätigung, wird nichts geschrieben (`CONFLICT` oder `closed_period_confirmation_required`);
+dann eine neue Vorschau anfordern.
+
+Im Abgleich der Geldkonten (`cai.finance.24.money_account`, `reconciliation`) und im Ergebnis des
+Plans (`cai.finance.28.plan_result`) erscheinen dazu `post_close_notes_cents`,
+`period_post_close_notes_cents`, `difference_open_cents`, `unexplained_difference_cents` und
+`deviates_unexplained`; die Überleitung (`reconciliation`) nennt an `explained_deviations[]`
+`direction`, `entry_plan_id` und `closed_period_confirmed`.
+
 ### Anfangsbestand berichtigen (Bestandskorrektur)
 
 War der Anfangsbestand eines Geldkontos falsch erfasst und ist er schon festgeschrieben, gleicht

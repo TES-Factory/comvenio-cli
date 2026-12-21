@@ -123,6 +123,13 @@ export const FINANCE_DETAIL_CODES: ReadonlySet<string> = new Set([
   // is a 404 and stays NOT_FOUND. switch_evidence_unavailable is a 503 that wrote nothing: like
   // recording_clock_behind it is NOT here, the client reads it by its code (client.ts).
   "payment_day_in_closed_period", "money_account_foreign", "report_not_approved",
+  // finanz-fluss v1.4 § 2 no. 2, § 3 no. 4: a payment-date note that touches a closed plan without
+  // the matching confirmation (422, nothing written). The sentence after the code names the plan
+  // and its id; only the code passes, with the fixed sentence of PUBLIC_REASON_SENTENCES.
+  "closed_period_confirmation_required",
+  // The connector's own (v1.4 § 3 no. 4): the check route is missing (older service, 404/405);
+  // the note is not sent.
+  "closed_period_check_missing",
   "cash_shortfall_open", "cash_shortfall_evidence_required", "cash_shortfall_reason_required",
   "cash_shortfall_transition_invalid", "cash_shortfall_filter_invalid",
   // finanz-fluss v1.2 (Z4.1): project links, take-over, completion, classification, reassign.

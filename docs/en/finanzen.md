@@ -281,6 +281,27 @@ again and create a new preview. A group that does not fit into the preview compl
 characters) gets no confirmation. Reasons and approval notes stay in the club: no names of third
 parties, no health or account data.
 
+**A note into a closed year** (contract finanz-fluss v1.4). If a note (`payment-date note`,
+`document-group note`) moves money into a closed year, out of it or within it, the service asks
+for an explicit confirmation. The preview asks the service's check route (it writes nothing) and
+puts one hint per touched year in front, e.g. "Achtung: Der Vermerk verschiebt 10,00 € (Bankkonto
+IBAN-Ende 2051) in das geprüfte Jahr 2022 (abgeschlossen am 21.12.2026, 2 von 2
+Prüfbestätigungen)." The closing record and stored exports stay unchanged; live figures and new
+exports show the note as an explained deviation, the following year as a reconciliation item. The
+touched years are also in the details of the preview (`preview_effects`: `closed_periods`,
+`closed_plan_ids`). Only `comvenio action confirm` sends the confirmation
+(`confirmed_closed_plan_ids` of the preview); there is no such input field. If the service does
+not know the check route yet, the CLI writes no note (`CONFLICT` with
+`closed_period_check_missing`). If the touched years change between preview and confirmation,
+nothing is written (`CONFLICT` or `closed_period_confirmation_required`); then request a new
+preview.
+
+The reconciliation of the money accounts (`cai.finance.24.money_account`, `reconciliation`) and
+the plan result (`cai.finance.28.plan_result`) carry `post_close_notes_cents`,
+`period_post_close_notes_cents`, `difference_open_cents`, `unexplained_difference_cents` and
+`deviates_unexplained`; the plan reconciliation (`reconciliation`) names `direction`,
+`entry_plan_id` and `closed_period_confirmed` at `explained_deviations[]`.
+
 ### Correcting an opening balance (opening correction)
 
 If the opening balance of a money account was recorded wrongly and is already fixed, a separate

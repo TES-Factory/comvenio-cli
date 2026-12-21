@@ -9,6 +9,20 @@ Die Einträge folgen
 
 ### Added
 
+- Zahlungstagsvermerk in ein abgeschlossenes Jahr (Vertrag finanz-fluss v1.4 § 3): Die Vorschau von
+  `cai.finance.46.payment_date` und `cai.finance.47.document_group` (Operation `note`) fragt die neue Prüfroute des
+  Finanzdienstes (`POST …/payment-date-correction/check`, schreibt nichts) mit dem Körper, den der Vermerk senden wird.
+  Berührt der Vermerk ein abgeschlossenes Jahr, stellt sie je Jahr einen Hinweis voran („Achtung: Der Vermerk verschiebt
+  10,00 € (Bankkonto IBAN-Ende 2051) in das geprüfte Jahr 2022 …“, Wortlaut je Prüfzustand und Richtung, aus den Feldern
+  gebaut, ohne Konto- oder Plannamen) und gibt `closed_periods` (höchstens 20, ohne Freitext) und `closed_plan_ids` in
+  den Angaben der Vorschau aus (`preview_effects`). Die Bestätigung bindet die berührten Jahre; erst
+  `comvenio action confirm` sendet `confirmed_closed_plan_ids` aus der Vorschau. Das Feld ist keine Eingabe
+  (`VALIDATION_FAILED`). Ohne Prüfroute (älterer Dienst, 404/405) schreibt die CLI nicht (`CONFLICT`,
+  `closed_period_check_missing`). 422 `closed_period_confirmation_required` kommt als Code mit dem Satz „Der Stand hat sich
+  seit der Vorschau geändert; bitte die Vorschau neu anfordern“ an; beide Einträge in `docs/fehlerbilder.md`. Die neuen
+  Felder in `cai.finance.24` (`reconciliation`) und `cai.finance.28` (`post_close_notes_cents`,
+  `period_post_close_notes_cents`, `difference_open_cents`, `unexplained_difference_cents`, `deviates_unexplained`,
+  `direction`, `entry_plan_id`, `closed_period_confirmed`) kommen ungeschwärzt durch. Befund B-2026-12-21-24-01.
 - Anfangsbestand berichtigen (Vertrag finance-opening-correction v1, Fassung 3, § 8): zwei neue Operationen an
   `cai.finance.24.money_account`, beide mit Scope `finance.write` und nur auf Vereinsebene.
   `opening_correction_position` holt die Systemposition „Bestandskorrektur“ des Plans (Ziel für den Belegupload).
