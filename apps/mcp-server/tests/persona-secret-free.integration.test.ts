@@ -299,7 +299,9 @@ describe("persona actions through the connector (dev-personas-kennwort v1)", () 
         input: { user_id: personaId, birthdate }, idempotency_key: crypto.randomUUID(),
       });
       expect(answer.result.isError).not.toBe(true);
-      expect(answer.result.structuredContent).toMatchObject({ action_id: "cai.persona.07.birthdate", result: { user_id: personaId, birthdate } });
+      // v2.1 § 2.15: the result says only whether a day is set.
+      expect(answer.result.structuredContent).toMatchObject({ action_id: "cai.persona.07.birthdate", result: { user_id: personaId, birthdate_set: birthdate !== null } });
+      if (birthdate !== null) expect(JSON.stringify(answer.result)).not.toContain(birthdate);
       expect(captured.at(-1)).toMatchObject({ url: `${DEV_API}/auth/dev/personas/${personaId}/birthdate`, method: "PUT" });
       expect(JSON.parse(captured.at(-1)!.body)).toEqual({ birthdate });
     }

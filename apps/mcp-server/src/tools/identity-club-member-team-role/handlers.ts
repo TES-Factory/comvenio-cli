@@ -1781,7 +1781,8 @@ const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
       body: { birthdate: typeof birthdate === "string" ? birthdate : null },
     });
     const source = answer !== null && typeof answer === "object" && !Array.isArray(answer) ? answer : {};
-    return { user_id: source.user_id ?? null, birthdate: source.birthdate ?? null };
+    // v2.1 § 2.15 Nr. 3: only whether a day is set, never the day itself.
+    return { user_id: source.user_id ?? null, birthdate_set: typeof source.birthdate === "string" };
   },
   // § C.2: target_club_id goes to the route as club_id; the OAuth club stays the grant's club.
   async "cai.persona.08.club_join"(input, context, client) {

@@ -445,6 +445,14 @@ function upstreamError(
   if (status === 413 && service === "event" && body.code === "plan_3d_too_large") {
     return { code: "VALIDATION_FAILED", retryable: false, detail: "plan_3d_too_large" };
   }
+  // dev-personas-kennwort v2.1 § 2.8, § 2.13 (member-service S7, handed on by the auth-service's DEV
+  // persona route): the join stored a hidden row with the member role but could not make it
+  // visible. A known state to clean up (leave-club, persona delete), not an outage: as
+  // UPSTREAM_UNAVAILABLE a write would be an unknown outcome. Something was written, so no
+  // nothing_written mark. Only this code of the auth-service; the route answers 404 outside DEV.
+  if (status === 503 && service === "auth" && body.code === "PERSONA_JOIN_UNFINISHED") {
+    return { code: "CONFLICT", retryable: false, detail: body.code };
+  }
   return errorForStatus(status);
 }
 

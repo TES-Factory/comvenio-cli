@@ -60,7 +60,14 @@ export const PERSONA_ERRORS = {
   PERSONA_NOT_MEMBER: ["NOT_FOUND", "Die Persona ist in diesem Verein nicht Mitglied; es wurde nichts geändert."],
   PERSONA_MEMBERSHIP_CHANGED: ["CONFLICT", "Eine Mitgliedschaft der Persona in einem Verein ihrer Testfamilie wurde dort verändert (weitere Rolle, Abteilung, Position oder Foto) und bleibt bestehen; Zugang und Konto bleiben. Nächster Schritt: Der Verwalter dieses Vereins beendet die Mitgliedschaft von Hand, danach denselben Befehl erneut ausführen; schon beendete Mitgliedschaften bleiben beendet, der Aufruf setzt fort."],
   PERSONA_FOREIGN_MEMBERSHIP: ["CONFLICT", "Die Persona ist Mitglied in einem Verein außerhalb ihrer Testfamilie (von Hand angelegt, Herkunftsverein, nicht mehr freigegeben oder ausgeschlossen); es wurde nichts gelöscht. Nächster Schritt: Der Verwalter dieses Vereins beendet die Mitgliedschaft von Hand, danach „comvenio persona delete“ erneut."],
-  PERSONA_LOGIN_TARGET_NOT_DEV: ["CONFIG_INVALID", "Die Web-App wollte das Kennwort nicht an die Anmeldung der Entwicklungsumgebung schicken; der Versand wurde gesperrt."],
+  // dev-personas-kennwort v2.1 § 2.20: further promised refusals, each with its next step and without a club id.
+  PERSONA_SCOPE_REQUIRED: ["PERMISSION_DENIED", "Der Zugang der Persona hat kein Schreibrecht (club.write); es wurde nichts geändert. Nächster Schritt: Persona durch einen Verwalter löschen lassen („comvenio persona delete“)."],
+  PERSONA_NOT_ACTIVE: ["CONFLICT", "Die Persona hat keinen aktiven Zugang; es wurde nichts geändert. Nächster Schritt: Zugang neu ausstellen („comvenio persona reissue“, als Verwalter) oder „comvenio persona delete“."],
+  PERSONA_DEPENDENTS_REMAIN: ["CONFLICT", "Im Testverein dieser Gründungs-Persona gibt es noch Personas, die sie angelegt hat; es wurde nichts gelöscht. Nächster Schritt: Zuerst die von dieser Gründungs-Persona angelegten Personas löschen, danach „comvenio persona delete“ erneut."],
+  PERSONA_BINDING_AMBIGUOUS: ["CONFLICT", "Die Zugänge der Persona gehören zu mehr als einem Verein oder Herkunftsverein (mehrdeutige Bindung); es wurde nichts geändert. Nächster Schritt: Bereinigung von Hand durch den Betrieb der Plattform; bis dahin nichts wiederholen."],
+  // member-service S7: the member role is assigned, the row stayed hidden; a repetition is safe (v2.1 § 2.8, § 2.13).
+  PERSONA_JOIN_UNFINISHED: ["CONFLICT", "Der Beitritt wurde nicht abgeschlossen: Die Mitgliedschaft ist angelegt, aber noch verborgen und erscheint in keiner Mitgliederliste. Nächster Schritt: „comvenio persona leave-club“ mit demselben Verein und --yes beendet sie, danach „comvenio persona join-club“ erneut; oder „comvenio persona delete“."],
+  PERSONA_LOGIN_TARGET_NOT_DEV:["CONFIG_INVALID", "Die Web-App wollte das Kennwort nicht an die Anmeldung der Entwicklungsumgebung schicken; der Versand wurde gesperrt."],
 } as const satisfies Record<string, readonly [PublicErrorCode, string]>;
 
 export type PersonaErrorCode = keyof typeof PERSONA_ERRORS;

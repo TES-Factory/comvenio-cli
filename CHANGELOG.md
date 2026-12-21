@@ -41,6 +41,15 @@ Die Einträge folgen
   Zielverein heißt `target_club_id`. Die zugesagten Fehlercodes des Dienstes (`PERSONA_SELF_ONLY`,
   `PERSONA_FAMILY_ONLY`, `PERSONA_MEMBERSHIP_CHANGED`, …) kommen als CLI-Fehlercode an; `persona delete` erklärt
   `PERSONA_FOREIGN_MEMBERSHIP` und `PERSONA_MEMBERSHIP_CHANGED` mit dem nächsten Schritt, ohne Vereinskennungen.
+- Test-Personas, nur DEV (Vertrag dev-personas-kennwort v2.1 § 2.20): die Fehlercodes `PERSONA_SCOPE_REQUIRED`,
+  `PERSONA_NOT_ACTIVE`, `PERSONA_DEPENDENTS_REMAIN`, `PERSONA_BINDING_AMBIGUOUS` und `PERSONA_JOIN_UNFINISHED`
+  (member-service, beim Beitritt) kommen unter eigenem Namen mit dem nächsten Schritt an, ohne Vereinskennung;
+  Fehlerbilder de/en, dazu der ungewisse Ausgang nach 502/503 (§ 2.13).
+
+### Changed
+
+- `comvenio persona birthdate` und `cai.persona.07.birthdate` geben nur noch `{user_id, birthdate_set}` aus, nicht
+  mehr den Tag (dev-personas-kennwort v2.1 § 2.15).
 
 ### Fixed
 

@@ -554,6 +554,9 @@ comvenio persona forget --json                          # Einträge ohne Persona
   Persona brechen sie mit `PERSONA_ACT_AS_MISMATCH` ab, bevor etwas gelesen wird.
   - `birthdate --date JJJJ-MM-TT` setzt das Geburtsdatum (1900-01-01 bis heute),
     `--clear` entfernt es. Eine andere Form ergibt `PERSONA_BIRTHDATE_INVALID`.
+    Die Ausgabe ist nur `{user_id, birthdate_set}` (v2.1 § 2.15): Der Tag erscheint
+    in keiner Ausgabe, keiner Fehlermeldung und keinem Action-Ergebnis; er steht
+    nur im Shell-Verlauf des aufrufenden Rechners.
   - `join-club --club <club_id>` tritt einem Verein derselben Testfamilie bei
     (gleiche Gründungsherkunft, in der Freigabeliste des Durchlaufs, nicht der
     eigene Verein); die Persona wird dort Mitglied, ohne Grant. Sonst
@@ -564,14 +567,30 @@ comvenio persona forget --json                          # Einträge ohne Persona
     die Mitgliedschaft verändert (weitere Rolle, Abteilung, Position, Foto):
     `PERSONA_MEMBERSHIP_CHANGED`, dann bereinigt der Verwalter des Vereins von Hand.
   - Die Fehlercodes des Dienstes kommen unverändert als CLI-Fehlercode an
-    (`PERSONA_SELF_ONLY`, `PERSONA_CLUB_NOT_ALLOWED`, `PERSONA_NOT_FOUND`, …).
+    (`PERSONA_SELF_ONLY`, `PERSONA_CLUB_NOT_ALLOWED`, `PERSONA_NOT_FOUND`, …),
+    seit v2.1 auch `PERSONA_SCOPE_REQUIRED` (Zugang ohne `club.write`; Persona
+    durch einen Verwalter löschen lassen), `PERSONA_NOT_ACTIVE` (kein aktiver
+    Zugang; `persona reissue` oder `persona delete`) und `PERSONA_JOIN_UNFINISHED`
+    (Beitritt angelegt, aber verborgen; mit `leave-club --yes` beenden, dann erneut
+    beitreten). Jede Meldung nennt den nächsten Schritt und keinen Verein
+    (`docs/fehlerbilder.md`).
+  - **Ungewisser Ausgang** (`OUTCOME_UNKNOWN` nach 502/503, v2.1 § 2.13):
+    `birthdate` ist wiederholbar (derselbe Wert ist unschädlich). Vor einem
+    erneuten `join-club` zuerst die Mitgliederliste des Zielvereins lesen; ein
+    Eintrag je Verein und Konto ist gesichert, eine Wiederholung bei schon
+    bestehendem Eintrag ergibt `PERSONA_MEMBER_CONFLICT`. Ein wiederholtes
+    `leave-club` nach Erfolg ergibt `PERSONA_NOT_MEMBER`, das heißt „schon beendet“.
 - **Löschen mit Familienvereinen.** `persona delete` beendet zuerst die
   Mitgliedschaften in Vereinen der Testfamilie. `PERSONA_FOREIGN_MEMBERSHIP`: Die
   Persona ist auch Mitglied außerhalb der Familie; nichts wurde gelöscht, der
   Verwalter dieses Vereins beendet die Mitgliedschaft von Hand, danach
   `persona delete` erneut. `PERSONA_MEMBERSHIP_CHANGED`: Eine Familienmitgliedschaft
   wurde verändert; Zugang und Konto bleiben, nach der Bereinigung setzt derselbe
-  Befehl fort. Beide Meldungen nennen keinen Verein.
+  Befehl fort. Beide Meldungen nennen keinen Verein. Seit v2.1:
+  `PERSONA_DEPENDENTS_REMAIN` (eine Gründungs-Persona geht erst nach den
+  Personas, die sie in ihrem Testverein angelegt hat; diese zuerst löschen) und
+  `PERSONA_BINDING_AMBIGUOUS` (Zugänge in mehr als einem Verein; nichts geändert,
+  Bereinigung von Hand durch den Betrieb der Plattform).
 - **Anmelden im Browser.** `web-login` startet die Web-App aus dem Arbeitsbaum
   und einen Browser, der nur die eigene Maschine und die Entwicklungsumgebung
   erreicht, und meldet die Persona über das normale Formular an („Angemeldet

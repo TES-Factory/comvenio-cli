@@ -447,6 +447,9 @@ const PERSONA_SERVICE_CODES: ReadonlySet<string> = new Set([
   "PERSONA_SELF_ONLY", "PERSONA_CLUB_NOT_ALLOWED", "PERSONA_ONLY", "PERSONA_ROLE_FORBIDDEN", "PERSONA_NOT_FOUND",
   "PERSONA_BIRTHDATE_INVALID", "PERSONA_REQUEST_INVALID", "PERSONA_FAMILY_ONLY", "PERSONA_MEMBER_CONFLICT",
   "PERSONA_HOME_CLUB", "PERSONA_NOT_MEMBER", "PERSONA_MEMBERSHIP_CHANGED", "PERSONA_FOREIGN_MEMBERSHIP",
+  // v2.1 § 2.20 and member-service S7 (handed on by the auth-service at the join).
+  "PERSONA_SCOPE_REQUIRED", "PERSONA_NOT_ACTIVE", "PERSONA_DEPENDENTS_REMAIN", "PERSONA_BINDING_AMBIGUOUS",
+  "PERSONA_JOIN_UNFINISHED",
 ]);
 
 /** § E Nr. 3: a promised refusal of the service becomes the CLI error of the same code; else the error itself. */
@@ -472,11 +475,14 @@ async function ownPersonaConnection(persona: string, deps: PersonaDeps): Promise
 
 const BIRTHDATE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/u;
 
-/** v2 § B.1: the persona sets (YYYY-MM-DD) or removes (null) its own birthdate. */
+/**
+ * v2 § B.1: the persona sets (YYYY-MM-DD) or removes (null) its own birthdate. v2.1 § 2.15: the
+ * answer is only {user_id, birthdate_set}; the day itself never appears in an output or an error.
+ */
 export async function setPersonaBirthdate(
   input: { persona: string; birthdate: string | null },
   deps: PersonaDeps,
-): Promise<{ user_id: string; birthdate: string | null }> {
+): Promise<{ user_id: string; birthdate_set: boolean }> {
   const persona = input.persona.trim();
   if (input.birthdate !== null && !BIRTHDATE.test(input.birthdate)) throw new PersonaError("PERSONA_BIRTHDATE_INVALID");
   const connection = await ownPersonaConnection(persona, deps);
@@ -491,8 +497,11 @@ export async function setPersonaBirthdate(
     throw servicePersonaError(error);
   }
   const result = record(answer);
-  if (result?.user_id !== persona) throw new PersonaError("PERSONA_ANSWER_INVALID");
-  return { user_id: persona, birthdate: typeof result.birthdate === "string" ? result.birthdate : null };
+  // The action answers {user_id, birthdate_set}; it must say what was asked for (set or removed).
+  if (result?.user_id !== persona || result.birthdate_set !== (input.birthdate !== null)) {
+    throw new PersonaError("PERSONA_ANSWER_INVALID");
+  }
+  return { user_id: persona, birthdate_set: result.birthdate_set };
 }
 
 /** v2 § C.2: the persona joins a club of its test family; the target travels as target_club_id. */
