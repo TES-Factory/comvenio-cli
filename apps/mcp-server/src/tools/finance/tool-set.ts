@@ -4,6 +4,7 @@ import { z } from "zod";
 import { K14_ACTION_DEFINITIONS, validateK14Definitions } from "./definitions.ts";
 import { executeK14Operation, hasK14OperationHandler, isAnswerWithheld } from "./handlers.ts";
 import { checkBeforePreview, normalizeServiceInput } from "./hub.ts";
+import { hasOpeningCorrectionPreview } from "./opening-correction.ts";
 import { PAYMENT_NOTES_CRITICAL } from "./payment-notes.ts";
 import { FinanceConfirmationPolicy } from "./policies.ts";
 import { buildK14Preview, detailCode, DEVICE_NOT_WAITING, recalculationTokens, TAX_PROFILE_MISSING } from "./preview.ts";
@@ -28,7 +29,8 @@ const AUDIT_LABEL_ASSIGNEE_ONLY = "audit_label_assignee_only";
 // again, and a changed state stops it (steuerprofil, second reading c13a79a9 finding 4).
 // finance-payment-notes-cli v1 § 4.3: every critical step of the payment day and the payment
 // groups binds its confirmation to a fingerprint of the read state; a change refuses the write.
-const REREAD_ON_CONFIRM = new Set<string>(["cai.finance.42.tax_profile:recalculate", ...PAYMENT_NOTES_CRITICAL]);
+// finance-opening-correction v1 § 8: the correction binds the figures of the service's preview.
+const REREAD_ON_CONFIRM = new Set<string>(["cai.finance.42.tax_profile:recalculate", ...PAYMENT_NOTES_CRITICAL, "cai.finance.24.money_account:opening_correction"]);
 
 export interface K14VisibilityRequest { context: RequestContext; capability_snapshot: CapabilitySnapshot | null; provider_tool_updates?: ProviderToolUpdateMode; }
 function error(context: RequestContext, code: Parameters<typeof createConnectorError>[0]["code"], message: string): Error { return createConnectorError({ code, message, request_id: context.request_id, retryable: false }); }
@@ -172,7 +174,7 @@ export class FinanceToolSet {
         // result (review d3ed9f2a, 3; 7b1dcac0, 1).
         // The same for the payment day and the groups: a stored "day A" never answers a new
         // confirmation made after the day had changed to B (Gegenlesen bc4e4228, 4).
-        const bound = recalculationTokens.has(input as JsonObject) || PAYMENT_NOTES_CRITICAL.includes(`${definition.action_id}:${operation.operation}`);
+        const bound = recalculationTokens.has(input as JsonObject) || hasOpeningCorrectionPreview(input as JsonObject) || PAYMENT_NOTES_CRITICAL.includes(`${definition.action_id}:${operation.operation}`);
         const keyed = bound && preview.binding !== undefined
           ? { ...safeMutationRequest, input: { ...(safeMutationRequest.input as JsonObject), preview_binding: preview.binding } }
           : safeMutationRequest;

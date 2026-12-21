@@ -488,6 +488,7 @@ describe("finance run payment-date and document-group: explicit confirmation", (
     ["payment-date", "note", '{"entry_id": "e", "payment_date": "2027-01-05", "reason": "Kontoauszug"}'],
     ...["create", "add", "replace", "dissolve", "approve", "reverse", "note"].map((op) => ["document-group", op, '{"group_id": "g"}'] as [string, string, string]),
     ["money-account", "shortfall_resolve", '{"case_id": "c", "data": {}}'],
+    ["money-account", "opening_correction", '{"plan_id": "p", "account_id": "a", "data": {}}'],
   ];
 
   test("the areas name the two actions", () => {

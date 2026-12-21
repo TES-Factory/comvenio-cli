@@ -49,6 +49,11 @@ export interface ComvenioApiRequest {
    */
   create_only?: true;
   /**
+   * Sent as `Idempotency-Key` (finance-opening-correction v1 § 2): the service answers a repeat
+   * with the same key and content with its first answer. `request` only.
+   */
+  idempotency_key?: string;
+  /**
    * Receives the `ETag` header of every answer of `request`, refusals included (a 404 of a
    * year without profile carries the mark of its first write), null when there is none.
    */
@@ -638,6 +643,7 @@ export function createComvenioApiClient(
       if (request.body !== undefined) headers["Content-Type"] = "application/json";
       if (request.if_match !== undefined) headers["If-Match"] = request.if_match;
       if (request.create_only === true) headers["If-None-Match"] = "*";
+      if (request.idempotency_key !== undefined) headers["Idempotency-Key"] = request.idempotency_key;
       if (request.guest_upload_ticket !== undefined) headers["X-Guest-Upload-Ticket"] = request.guest_upload_ticket;
       setExpectedClub(request, headers);
       const payload = request.form ?? (request.body === undefined ? undefined : JSON.stringify(request.body));

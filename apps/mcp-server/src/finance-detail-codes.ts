@@ -199,4 +199,14 @@ export const FINANCE_DETAIL_CODES: ReadonlySet<string> = new Set([
   "input_tax_key_area_invalid", "input_tax_key_final", "input_tax_key_in_use", "input_tax_key_method_invalid", "input_tax_key_method_unspecified",
   "input_tax_key_name_taken", "input_tax_key_object_invalid", "input_tax_key_reason_required", "input_tax_key_share_invalid",
   "input_tax_key_whole_percent", "input_tax_key_year_invalid",
+  // finance-opening-correction v1 § 2, § 4 no. 2, § 5 no. 1 (finance-service #198): the correction of a
+  // fixed opening balance. They answer after the club-wide finance write right, so they speak of the
+  // caller's own plan and accounts; the sentence after a code can name an account, only the code
+  // passes. plan_closed, period_reported, opening_derived, reason_required, receipt_required,
+  // cash_negative and booking_before_opening stand above; not_found is a 404 and stays NOT_FOUND;
+  // finance_locked is a Datenhoheit code (PUBLIC_DETAIL_CODES). idempotency_conflict is public as a
+  // bare word there; the finance-service writes it with a sentence after the colon, so it is here too.
+  "idempotency_conflict", "opening_not_fixed", "correction_stale", "successor_opening_fixed", "opening_missing", "opening_derivable",
+  "correction_kind_unsupported", "correction_amount_invalid", "opening_error_not_confirmed", "booking_date_outside_plan",
+  "correction_position_fixed", "opening_corrected",
 ]);

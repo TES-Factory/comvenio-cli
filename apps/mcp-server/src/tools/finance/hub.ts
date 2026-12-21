@@ -38,6 +38,10 @@ import {
   bodyOf, DOCUMENT_GROUP_SHAPES, entryAnswer, groupAnswer, paymentNotesCheck, PAYMENT_DATE_SHAPES, PREFLIGHT, verifyGroupShow,
 } from "./payment-notes.ts";
 import { accountTransferShow, periodDefaults, readTaxProfileMarked, recalculationTokens, transferAccounts, transferCheck, transferDateDefault, unplannedCheck } from "./preview.ts";
+import {
+  OPENING_CORRECTION_EVIDENCE, OPENING_CORRECTION_POSITION, OPENING_CORRECTION_PREVIEW, OPENING_CORRECTIONS,
+  openingCorrectionBody, openingCorrectionKey, openingCorrectionPath,
+} from "./opening-correction.ts";
 import { redactFinanceValue } from "./privacy.ts";
 import type { K14ActionDefinition, K14ActionId, K14ActionSchemaContract, K14BackendRoute, K14ExecutionGate, K14OperationDefinition } from "./types.ts";
 
@@ -152,6 +156,8 @@ interface Op {
   noRedirect?: true;
   /** The mark of a conditional write, sent as If-Match (steuerprofil v2 § 3.4); throws before sending without one. */
   ifMatch?: (input: JsonObject, context: RequestContext) => string;
+  /** The key of a write the service keeps by itself, sent as Idempotency-Key (finance-opening-correction v1 § 2). */
+  idempotencyKey?: (input: JsonObject, context: RequestContext) => string;
   /** Formt die Antwort nach dem Vereinsabgleich (Positivliste statt Durchreichen). */
   map?: (value: JsonValue, input: JsonObject, context: RequestContext) => JsonValue;
   /** A read checked against further reads before it leaves (the account of a payment group, § 4.1). */
@@ -940,6 +946,14 @@ const GROUP_READS = [ACCOUNTS, ENTRY] as const;
 // without its record.
 const groupWrite = { keepsKeyAfterSend: true, noRedirect: true, answerRequired: true } as const;
 
+// finance-opening-correction v1 § 2: the fields of the caller (extra=forbid like the service). The
+// rules of amount, reason, receipt and confirmation stay with the service and come back as its
+// codes; the three expected values are never typed — the connector takes them from the preview.
+const openingCorrectionData = z.object({
+  amount_cents: z.number().int(), booking_date: calendarDate, evidence_kind: z.enum(OPENING_CORRECTION_EVIDENCE), reason: z.string(),
+  receipt_file_id: uuid.nullable().optional(), found_on: calendarDate, confirm_opening_error: z.boolean(),
+}).strict();
+
 // ── Die Aktionen ─────────────────────────────────────────────────────────
 const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
   "cai.finance.21.plan_period": { source: "plan-by-id", ops: [
@@ -1015,6 +1029,16 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
       shape: { case_id: uuid, data }, body: payload, reads: `${SHORTFALLS}/{case_id}`, map: shortfallOf("id") },
     { op: "shortfall_reopen", method: "POST", template: `${SHORTFALLS}/{case_id}/reopen`, path: (i) => `${shortfalls(i)}/${str(i, "case_id")}/reopen`, risk: "write", access: "manage", clubWide: true,
       shape: { case_id: uuid, reason: z.string().min(3).max(500) }, body: (i) => ({ reason: str(i, "reason") }), map: shortfallOf("id") },
+    // finance-opening-correction v1 § 3: the system position „Bestandskorrektur“ of the plan, the
+    // target of the receipt upload before the first correction. Idempotent; club level only (§ 9).
+    { op: "opening_correction_position", method: "POST", template: OPENING_CORRECTION_POSITION, path: (i) => `${byId(i)}/opening-corrections/position`, risk: "write", clubWide: true,
+      shape: { plan_id: uuid } },
+    // finance-opening-correction v1 § 2, § 8: a correction booking for a wrong, fixed opening balance.
+    // Critical: the preview reads the service's preview (opening-correction.ts); the confirmation
+    // sends its three expected values and a key made per preview. Once sent, the key keeps the write.
+    { op: "opening_correction", method: "POST", template: OPENING_CORRECTIONS, path: openingCorrectionPath, risk: "critical", clubWide: true,
+      shape: { plan_id: uuid, account_id: uuid, data: openingCorrectionData }, reads: OPENING_CORRECTION_PREVIEW,
+      body: openingCorrectionBody, idempotencyKey: openingCorrectionKey, keepsKeyAfterSend: true, noRedirect: true },
     { op: "booking_accounts", method: "GET", template: `${BY_ID}/booking-accounts`, path: (i) => `${byId(i)}/booking-accounts`, risk: "read", shape: { plan_id: uuid, node_kind: nodeKind.optional(), node_id: nodeId.optional() }, query: (i) => optional(i, ["node_kind", "node_id"]), multiDepartment: true, prepare: (i, c, cl) => periodDefaults(i, c, cl) },
   ] },
   "cai.finance.25.entry_correction": { source: "entry-create|reverse|receipt|tax-sphere|objections", ops: [
@@ -1993,11 +2017,13 @@ for (const [id, spec] of Object.entries(ACTIONS)) {
       }
       const body = op.body ? { body: op.body(input, context) } : {};
       const ifMatch = op.ifMatch?.(input, context);
+      const idempotencyKey = op.idempotencyKey?.(input, context);
       const send = () => request(client, context, op.method, op.path(input), {
         ...body,
         ...(query && Object.keys(query).length ? { query } : {}),
         ...(op.noRedirect ? { redirect: "manual" as const } : {}),
         ...(ifMatch !== undefined ? { if_match: ifMatch } : {}),
+        ...(idempotencyKey !== undefined ? { idempotency_key: idempotencyKey } : {}),
       });
       const shape = (value: JsonValue): JsonValue => {
         if (op.method === "DELETE" && value === null && !op.answerRequired) return { deleted: true };

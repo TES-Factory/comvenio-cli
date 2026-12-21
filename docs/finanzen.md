@@ -334,6 +334,34 @@ geschrieben; dann neu lesen und eine neue Vorschau erstellen. Passt eine Gruppe 
 in die Vorschau (über 1.000 Zeichen), gibt es keine Bestätigung. Gründe und Freigabenotizen
 bleiben im Verein: keine Namen Dritter, keine Gesundheits- oder Kontodaten.
 
+### Anfangsbestand berichtigen (Bestandskorrektur)
+
+War der Anfangsbestand eines Geldkontos falsch erfasst und ist er schon festgeschrieben, gleicht
+eine eigene Korrekturbuchung „Anfangsbestand berichtigt“ den Fehler aus. Der erfasste Anfang
+bleibt unverändert; die Korrektur steht mit Nachweis und Begründung im Journal und im Prüfexport
+und zählt nicht als Einnahme oder Ausgabe des Jahres. Nur die Vereinsebene korrigiert (Kassier,
+Vorstand mit „Finanzen verwalten“), keine Abteilung.
+
+1. Systemposition holen (für den Beleg): `comvenio finance run money-account opening_correction_position --input '{"plan_id": "…"}'`.
+   Die Antwort nennt `position_id` (und `created`). Den Kontoauszug, das Zählprotokoll oder den
+   Vorjahresabschluss mit `cai.finance.41.receipt_upload` an diese Position (`position_id`) hochladen.
+2. Korrektur buchen: `comvenio finance run money-account opening_correction --input '{"plan_id": "…", "account_id": "…", "data": {"amount_cents": -100000, "booking_date": "2023-01-01", "evidence_kind": "BANK_STATEMENT", "reason": "…", "receipt_file_id": "…", "found_on": "2026-12-21", "confirm_opening_error": true}}'`.
+   `amount_cents` positiv erhöht den Bestand, negativ senkt ihn. `evidence_kind` ist
+   `BANK_STATEMENT`, `CASH_COUNT`, `PRIOR_CLOSING` (je mit Datei) oder `OTHER` (Eigenbeleg).
+   `reason` braucht 30 bis 1.000 Zeichen und nennt den falschen und den richtigen Wert.
+3. Der Schritt ist kritisch: `finance run` endet mit der Vorschau. Sie nennt erfassten Anfang und
+   Herkunft, bisherige Korrekturen, Betrag, Endbestand vorher und nachher, den frühesten zulässigen
+   Buchungstag, je abgeschlossenem Folgejahr die Lücke vorher und nachher und ob der Stichtag passt,
+   die Ablehnungsgründe des Dienstes und den Hinweis zur Zweckbindung und zu § 153 AO. Erst
+   `comvenio action confirm …` bucht. Die Bestätigung sendet die Werte der Vorschau
+   (`expected_corrections_cents`, `expected_end_balance_cents`, `expected_ledger_version`) und einen
+   Schlüssel je Vorschau; eine Wiederholung derselben Bestätigung bucht nicht doppelt.
+
+Ändert sich auf dem Konto zwischen Vorschau und Bestätigung etwas, endet sie mit
+`correction_stale`; dann eine neue Vorschau erstellen. Fehlt eine Einnahme oder Ausgabe des Jahres,
+ist das keine Bestandskorrektur: Sie wird als Buchung auf ihre Position nachgeholt. Storniert wird
+eine Korrektur nur als Ganzes (`cai.finance.25.entry_correction` mit `reverse`).
+
 ### Kassenprüfung zuweisen
 
 Wer die Vereinsfinanzen verwaltet, weist einem Mitglied ein Haushaltsjahr zur Kassenprüfung zu,
@@ -835,7 +863,7 @@ Zweck: Der Arbeitsplatz des Kassiers für alles, was als Beleg hereinkommt: zuor
 - `cai.finance.21.plan_period` — list, create, show, update, positions, position_create, summary, journal, entries_without_receipt, sphere_report, audit_check, audit_labels, audit_label_set, dashboard (lesen, ändern) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.22.plan_lifecycle` — close, next_period (ändern mit Bestätigung) · Scopes: `finance.write`
 - `cai.finance.23.settings` — show, update (lesen, ändern) · Scopes: `finance.read`, `finance.write`
-- `cai.finance.24.money_account` — list, create, update, opening, opening_versions, cash_book, reconciliation, grants, grant_set, grant_revoke, transfers, transfer_show, transfer_create, transfer_reverse, shortfalls, shortfall_show, shortfall_versions, shortfall_assign, shortfall_resolve, shortfall_reopen, booking_accounts (lesen, ändern, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
+- `cai.finance.24.money_account` — list, create, update, opening, opening_versions, cash_book, reconciliation, grants, grant_set, grant_revoke, transfers, transfer_show, transfer_create, transfer_reverse, shortfalls, shortfall_show, shortfall_versions, shortfall_assign, shortfall_resolve, shortfall_reopen, opening_correction_position, opening_correction, booking_accounts (lesen, ändern, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.25.entry_correction` — entry_create, entry_create_unplanned, reverse, receipt, versions, receipt_scan_create, receipt_candidates, receipt_attach, receipt_book, receipt_reject, receipt_event_set, receipt_withdraw, receipt_file, position_link_set, position_link_remove, flow_link_set, flow_link_remove, classification, flow_versions, entry_reassign, tax_sphere, entry_vat, vat_default, objection_create, objections, objection_withdraw (ändern, ändern mit Bestätigung, lesen) · Scopes: `finance.write`, `finance.read`
 - `cai.finance.26.cash_report` — list, create, show, submit, reject, entries, deviations, approve_entries, approve, tax_report (lesen, ändern, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.27.department_transfer` — list, account_choices, show, create, confirm, reject, withdraw, reverse (lesen, ändern, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`

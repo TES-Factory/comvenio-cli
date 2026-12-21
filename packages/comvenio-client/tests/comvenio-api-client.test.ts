@@ -110,6 +110,20 @@ describe("ComvenioApiClient", () => {
     expect(seen).toEqual(['"t2026-p2-snone-r0-f0"', '"t2026-p2-snone-r0-f0"', '"t2026-pnone-snone-r0-f0"']);
   });
 
+  test("idempotency_key is sent as Idempotency-Key, only when given (finance-opening-correction v1 § 2)", async () => {
+    const sent: (string | null)[] = [];
+    const client = createComvenioApiClient(
+      { gatewayBaseUrl: "https://api.comvenio.app" },
+      { fetch: async (_url, init) => {
+        sent.push(new Headers((init as RequestInit).headers).get("Idempotency-Key"));
+        return new Response(JSON.stringify({ ok: true }), { headers: { "Content-Type": "application/json" } });
+      } },
+    );
+    await client.request({ method: "POST", service: "finance", path: "/clubs/x/finance-plans/by-id/p/money-accounts/a/opening-corrections", body: {}, context: cliContext, idempotency_key: "oc-0123456789" });
+    await client.request({ method: "POST", service: "finance", path: "/clubs/x/finance-plans/by-id/p/opening-corrections/position", context: cliContext });
+    expect(sent).toEqual(["oc-0123456789", null]);
+  });
+
   test("on_error_detail receives the coded object of a refusal, not of a success (scope_changed, supply v1 § 12.14)", async () => {
     let status = 409;
     const client = createComvenioApiClient(
