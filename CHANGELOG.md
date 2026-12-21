@@ -7,6 +7,14 @@ Die Einträge folgen
 
 ## [Unreleased]
 
+### Fixed
+
+- Vorschau eines Zahlungstagsvermerks innerhalb eines abgeschlossenen Jahres (Richtung `WITHIN`, Vertrag finanz-fluss
+  v1.4 § 1 Nr. 3): Der Hinweis behauptete wie bei `INTO` und `OUT_OF`, das Jahr zeige den Vermerk als erklärte
+  Abweichung und das Folgejahr als Überleitung; beides geschieht bei `WITHIN` nicht. Der Schlusssatz steht jetzt je
+  Richtung: bei `INTO`/`OUT_OF` wie bisher, bei `WITHIN` „Im Jahr 2022 ändern sich nur Kassenbuch und Tagesbestände;
+  Jahressummen, Endbestände und das Folgejahr bleiben gleich.“ Befund B-2026-12-21-32-01.
+
 ### Added
 
 - Zahlungstagsvermerk in ein abgeschlossenes Jahr (Vertrag finanz-fluss v1.4 § 3): Die Vorschau von

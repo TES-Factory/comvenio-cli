@@ -638,10 +638,21 @@ function closedHint(check: ClosedCheck, accounts: JsonObject[]): string {
     });
     return `Achtung: Der Vermerk verschiebt ${moves.join(" und ")} (${stateWords(rows[0]!)}).`;
   });
-  const years = [...new Set(check.periods.map((row) => String(row.year)))];
-  const yearList = years.length > 1 ? `${years.slice(0, -1).join(", ")} und ${years.at(-1)}` : years[0];
-  return `${hints.join(" ")} Der Abschlussbeleg und gespeicherte Exporte bleiben unverändert. Live gerechnete Werte und neue Exporte von ${yearList} `
-    + "zeigen den Vermerk als erklärte Abweichung; das Folgejahr zeigt ihn als Überleitung.";
+  // § 1 no. 3, § 4.1, § 6 no. 3: only INTO and OUT_OF change the year end, so only they give an explained deviation
+  // and a reconciliation item in the following year. WITHIN moves the day inside the year: cash book and daily
+  // balances change, totals, end balances and the following year stay.
+  const listOf = (years: string[]) => years.length > 1 ? `${years.slice(0, -1).join(", ")} und ${years.at(-1)}` : years[0];
+  const shifted = [...new Set(check.periods.filter((row) => row.direction !== "WITHIN").map((row) => String(row.year)))];
+  const within = [...new Set(check.periods.filter((row) => row.direction === "WITHIN").map((row) => String(row.year)))]
+    .filter((year) => !shifted.includes(year));
+  const closing = ["Der Abschlussbeleg und gespeicherte Exporte bleiben unverändert."];
+  if (shifted.length > 0) {
+    closing.push(`Live gerechnete Werte und neue Exporte von ${listOf(shifted)} zeigen den Vermerk als erklärte Abweichung; das Folgejahr zeigt ihn als Überleitung.`);
+  }
+  if (within.length > 0) {
+    closing.push(`${within.length > 1 ? "In den Jahren" : "Im Jahr"} ${listOf(within)} ändern sich nur Kassenbuch und Tagesbestände; Jahressummen, Endbestände und das Folgejahr bleiben gleich.`);
+  }
+  return `${hints.join(" ")} ${closing.join(" ")}`;
 }
 /** What the effects of the preview carry of the check (§ 3 no. 1): no free text, at most 20 periods. */
 function closedEffect(check: ClosedCheck): { closed_periods: JsonValue; closed_plan_ids: JsonValue } {
