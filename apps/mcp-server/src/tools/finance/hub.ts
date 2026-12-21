@@ -35,7 +35,8 @@ import { z } from "zod";
 
 import { ANSWER_WITHHELD, addK14Handler, assertHerkunft, assertTenant, request, sendKeepingKey } from "./handlers.ts";
 import {
-  bodyOf, DOCUMENT_GROUP_SHAPES, entryAnswer, groupAnswer, paymentNotesCheck, PAYMENT_DATE_SHAPES, PREFLIGHT, verifyGroupShow,
+  bodyOf, DOCUMENT_GROUP_NOTE_FIELDS, DOCUMENT_GROUP_SHAPES, entryAnswer, groupAnswer, MAX_CLOSED_PERIODS, noteBody, paymentNotesCheck, PAYMENT_DATE_NOTE_FIELDS,
+  PAYMENT_DATE_SHAPES, PREFLIGHT, verifyGroupShow,
 } from "./payment-notes.ts";
 import { accountTransferShow, periodDefaults, readTaxProfileMarked, recalculationTokens, transferAccounts, transferCheck, transferDateDefault, unplannedCheck } from "./preview.ts";
 import {
@@ -1458,7 +1459,9 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
       keepsKeyAfterSend: true, noRedirect: true, map: entryAnswer("set") },
     { op: "note", method: "POST", template: `${ENTRY}/payment-date-correction`, path: (i) => `${entryPath(i)}/payment-date-correction`, risk: "critical", clubWide: true,
       shape: PAYMENT_DATE_SHAPES.note, check: (i, c) => paymentNotesCheck("cai.finance.46.payment_date", "note", i, c),
-      body: bodyOf(["kind", "payment_date", "reason", "receipt_file_id", "supersedes_id", "partner_receipt_file_id"]),
+      // finanz-fluss v1.4 § 3: the preview reads the check route (writes nothing); the confirmed
+      // note carries confirmed_closed_plan_ids of that preview, never an input.
+      body: noteBody(PAYMENT_DATE_NOTE_FIELDS), previews: `${ENTRY}/payment-date-correction/check`, reads: ACCOUNTS,
       preflight: { template: ENTRY, check: PREFLIGHT.entryNote }, keepsKeyAfterSend: true, noRedirect: true, map: entryAnswer("note") },
   ] },
   // Contract finance-payment-notes-cli v1 § 2.2: the payment groups. Club context only (§ 1): a
@@ -1489,7 +1492,7 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
       shape: DOCUMENT_GROUP_SHAPES.reverse, body: bodyOf(["reason", "booking_date"]), preflight: { template: GROUP, check: PREFLIGHT.group }, reads: GROUP_READS, ...groupWrite, map: groupAnswer("reverse") },
     { op: "note", method: "POST", template: `${GROUP}/payment-date-correction`, path: (i) => `${groupPath(i)}/payment-date-correction`, risk: "critical", clubWide: true,
       shape: DOCUMENT_GROUP_SHAPES.note, check: (i, c) => paymentNotesCheck("cai.finance.47.document_group", "note", i, c),
-      body: bodyOf(["kind", "payment_date", "reason", "receipt_file_id", "supersedes_group_correction_id"]),
+      body: noteBody(DOCUMENT_GROUP_NOTE_FIELDS), previews: `${GROUP}/payment-date-correction/check`,
       preflight: { template: GROUP, check: PREFLIGHT.groupNote }, reads: GROUP_READS, ...groupWrite, map: groupAnswer("note") },
   ] },
   // Contract finance-audit-assignment v1 § 3, § 8: a member is assigned one budget year to audit.
@@ -1774,17 +1777,24 @@ const GROUP_FACTS = z.object({
   group_total_cents: z.number().int().nullable(), group_correction_id: uuid.nullable(), reversal_group_of: uuid.nullable(), members: z.array(ENTRY_FACTS).max(1000),
 }).strict();
 const noteKindOut = z.enum(["DAY", "CLARIFICATION", "WITHDRAWAL"]);
+// finanz-fluss v1.4 § 3 no. 1: the closed plans a note touches, from the check route, without free text.
+const CLOSED_PERIOD = z.object({
+  plan_id: uuid, year: z.number().int().min(1900).max(2999), department_id: uuid.nullable(), period_start: calendarDay, period_end: calendarDay,
+  closed_at: isoTime, audit_state: z.enum(["NOT_AUDITED", "IN_PROGRESS", "AUDITED"]), audit_confirmations: count, audit_required: count,
+  money_account_id: uuid, direction: z.enum(["INTO", "OUT_OF", "WITHIN"]), amount_cents: z.number().int(), entry_ids: z.array(uuid).min(1).max(1000),
+}).strict();
+const closedFields = { closed_periods: z.array(CLOSED_PERIOD).max(MAX_CLOSED_PERIODS).optional(), closed_plan_ids: z.array(uuid).max(1000).optional() };
 function paymentNotesOutput(actionId: string, source: string, operations: readonly [string, ...string[]], read: z.ZodType): z.ZodType {
   const base = z.object({ type: z.literal("backend_mutation"), action_id: z.literal(actionId), operation: z.enum(operations), target: z.string().max(64), external_effect: z.enum(["none", "comvenio_private", "comvenio_public"]) }).strict();
   const change = actionId === "cai.finance.46.payment_date"
     ? z.object({
       type: z.literal("payment_date_change"), entry: ENTRY_FACTS, partner: ENTRY_FACTS.nullable(), new_payment_date: calendarDay.nullable(),
-      kind: noteKindOut.nullable(), supersedes_id: uuid.nullable(), origin_becomes_entered: z.boolean(), never_deleted: z.boolean(),
+      kind: noteKindOut.nullable(), supersedes_id: uuid.nullable(), origin_becomes_entered: z.boolean(), never_deleted: z.boolean(), ...closedFields,
     }).strict()
     : z.object({
       type: z.literal("document_group_change"), group: GROUP_FACTS.nullable(), other_group: GROUP_FACTS.nullable(), account_label: z.string().max(80).nullable(),
       joining: z.array(ENTRY_FACTS).max(25), leaving: z.array(uuid).max(1000), new_payment_date: calendarDay.nullable(), kind: noteKindOut.nullable(),
-      final: z.boolean(), fixes_open_members: z.boolean(), origin_becomes_entered: z.boolean(), never_deleted: z.boolean(),
+      final: z.boolean(), fixes_open_members: z.boolean(), origin_becomes_entered: z.boolean(), never_deleted: z.boolean(), ...closedFields,
     }).strict();
   return z.union([
     z.object({

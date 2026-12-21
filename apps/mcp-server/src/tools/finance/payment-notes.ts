@@ -12,7 +12,7 @@
 //   fingerprint the confirmation is bound to (§ 4.3).
 // No import of hub.ts or preview.ts: both import this module.
 import type { ComvenioApiClient } from "@comvenio/comvenio-client";
-import { createConnectorError, type ConnectorErrorCode, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
+import { createConnectorError, isConnectorError, type ConnectorErrorCode, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 
@@ -81,6 +81,27 @@ export const DOCUMENT_GROUP_SHAPES = {
 /** The body of a write: exactly the named fields the caller gave, nothing else. */
 export function bodyOf(keys: readonly string[]) {
   return (input: JsonObject): JsonValue => Object.fromEntries(keys.flatMap((key) => (input[key] === undefined ? [] : [[key, input[key]!]])));
+}
+/** The fields of a note the caller gives (§ 2); the check route gets the same body (finanz-fluss v1.4 § 2 no. 3). */
+export const PAYMENT_DATE_NOTE_FIELDS = ["kind", "payment_date", "reason", "receipt_file_id", "supersedes_id", "partner_receipt_file_id"] as const;
+export const DOCUMENT_GROUP_NOTE_FIELDS = ["kind", "payment_date", "reason", "receipt_file_id", "supersedes_group_correction_id"] as const;
+/**
+ * The closed plans the preview of this very call read from the check route, per input object of
+ * the call (finanz-fluss v1.4 § 3 no. 2). The confirmed call reads the preview again (tool-set,
+ * REREAD_ON_CONFIRM) and its binding holds the same ids, so what is sent is what the person saw.
+ */
+const CONFIRMED_CLOSED_PLANS = new WeakMap<JsonObject, string[]>();
+/**
+ * The body of a note: the fields of the caller and — only where the check named closed plans —
+ * confirmed_closed_plan_ids of the preview. Never an input of the connector (v1.4 § 3 no. 3).
+ */
+export function noteBody(keys: readonly string[]) {
+  const fields = bodyOf(keys);
+  return (input: JsonObject): JsonValue => {
+    const body = fields(input) as JsonObject;
+    const confirmed = CONFIRMED_CLOSED_PLANS.get(input);
+    return confirmed && confirmed.length > 0 ? { ...body, confirmed_closed_plan_ids: [...confirmed] } : body;
+  };
 }
 
 function fail(code: ConnectorErrorCode, message: string, context: RequestContext, retryable = false): never {
@@ -491,6 +512,146 @@ function groupText(seen: GroupSeen): string {
     + `${facts.members.length} Mitglieder (${memberList(facts.members)}), Zahlung ${euro(facts.payment_cents)}`;
 }
 
+// ── Closed periods (finanz-fluss v1.4 § 2 no. 3, § 3) ─────────────────────
+/** One entry of closed_periods as the preview shows it: without the free texts (label, account name). */
+interface ClosedPeriod {
+  plan_id: string; year: number; department_id: string | null; period_start: string; period_end: string; closed_at: string;
+  audit_state: "NOT_AUDITED" | "IN_PROGRESS" | "AUDITED"; audit_confirmations: number; audit_required: number;
+  money_account_id: string; direction: "INTO" | "OUT_OF" | "WITHIN"; amount_cents: number; entry_ids: string[];
+}
+interface ClosedCheck { plan_ids: string[]; periods: ClosedPeriod[] }
+/** At most this many closed periods in the effects of the preview (§ 3 no. 1); the binding holds all. */
+export const MAX_CLOSED_PERIODS = 20;
+const AUDIT_STATES = new Set(["NOT_AUDITED", "IN_PROGRESS", "AUDITED"]);
+const DIRECTIONS = new Set(["INTO", "OUT_OF", "WITHIN"]);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+const DAY_TEXT = /^\d{4}-\d{2}-\d{2}$/u;
+const MOMENT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})?$/u;
+const uuidOf = (value: JsonValue | undefined): string | null => (typeof value === "string" && UUID.test(value.toLowerCase()) ? value.toLowerCase() : null);
+const whole = (value: JsonValue | undefined): value is number => typeof value === "number" && Number.isSafeInteger(value);
+
+/** The connector's own reason (v1.4 § 3 no. 4): the service has no check route yet; nothing was written. */
+export const CLOSED_PERIOD_CHECK_MISSING = "closed_period_check_missing";
+function oldCheckService(context: RequestContext): never {
+  throw createConnectorError({
+    code: "CONFLICT", message: "Der Finanzdienst kennt die Prüfung auf abgeschlossene Jahre noch nicht; es wurde nichts geschrieben.",
+    detail: CLOSED_PERIOD_CHECK_MISSING, request_id: context.request_id, retryable: false,
+  });
+}
+function unreadableCheck(context: RequestContext): never {
+  return fail("CONFLICT", "Die Prüfung auf abgeschlossene Jahre ließ sich nicht lesen; ohne sie gibt es keine Bestätigung, es wurde nichts geschrieben.", context);
+}
+
+/**
+ * The answer of the check route, field by field (§ 2 no. 3). Anything else is no answer: the
+ * flag must match the list, the plan ids must be exactly those of the list, every moved entry must
+ * be one this call writes at, and every account one of the club (§ 4.1 of payment-notes-cli).
+ */
+function readClosedCheck(answer: JsonValue, moved: Set<string>, accounts: JsonObject[] | null, context: RequestContext): ClosedCheck {
+  if (!isRecord(answer) || typeof answer.confirmation_required !== "boolean" || !Array.isArray(answer.closed_plan_ids) || !Array.isArray(answer.closed_periods)) {
+    return unreadableCheck(context);
+  }
+  const planIds = answer.closed_plan_ids.map(uuidOf);
+  if (planIds.some((id) => id === null) || new Set(planIds).size !== planIds.length) return unreadableCheck(context);
+  const periods = answer.closed_periods.map((value): ClosedPeriod => {
+    if (!isRecord(value)) return unreadableCheck(context);
+    const planId = uuidOf(value.plan_id);
+    const accountId = uuidOf(value.money_account_id);
+    const department = value.department_id === null || value.department_id === undefined ? null : uuidOf(value.department_id);
+    const entryIds = Array.isArray(value.entry_ids) ? value.entry_ids.map(uuidOf) : [null];
+    if (planId === null || accountId === null || (value.department_id !== null && value.department_id !== undefined && department === null)
+      || !whole(value.year) || value.year < 1900 || value.year > 2999
+      || typeof value.period_start !== "string" || !DAY_TEXT.test(value.period_start) || typeof value.period_end !== "string" || !DAY_TEXT.test(value.period_end)
+      || typeof value.closed_at !== "string" || !MOMENT.test(value.closed_at) || Number.isNaN(Date.parse(value.closed_at))
+      || typeof value.audit_state !== "string" || !AUDIT_STATES.has(value.audit_state)
+      || !whole(value.audit_confirmations) || value.audit_confirmations < 0 || !whole(value.audit_required) || value.audit_required < 0
+      || typeof value.direction !== "string" || !DIRECTIONS.has(value.direction) || !whole(value.amount_cents)
+      || entryIds.length === 0 || entryIds.some((id) => id === null || !moved.has(id))) {
+      return unreadableCheck(context);
+    }
+    if (accounts !== null) ownAccount(accounts, accountId, context, "Abgeschlossenes Jahr");
+    return {
+      plan_id: planId, year: value.year, department_id: department, period_start: value.period_start, period_end: value.period_end, closed_at: value.closed_at,
+      audit_state: value.audit_state as ClosedPeriod["audit_state"], audit_confirmations: value.audit_confirmations, audit_required: value.audit_required,
+      money_account_id: accountId, direction: value.direction as ClosedPeriod["direction"], amount_cents: value.amount_cents, entry_ids: entryIds as string[],
+    };
+  });
+  const listed = new Set(periods.map((row) => row.plan_id));
+  if (answer.confirmation_required !== periods.length > 0 || !sameSet(listed, new Set(planIds as string[]))) return unreadableCheck(context);
+  return { plan_ids: (planIds as string[]).sort(), periods };
+}
+
+/**
+ * § 3 no. 1: the preview reads the check route with the body the note will send. An older
+ * service without the route (404 without a code, 405) gets no note: without the check it could
+ * write one into a closed year without a confirmation (§ 3 no. 4, § 7 no. 3). A refusal of the
+ * way before the check point (chain, pair, unchanged, rights) keeps its code — the note would
+ * end the same.
+ */
+async function closedCheck(client: ComvenioApiClient, context: RequestContext, path: string, body: JsonValue, moved: Set<string>, accounts: JsonObject[]): Promise<ClosedCheck> {
+  let answer: JsonValue;
+  try {
+    answer = await request(client, context, "POST", `${path}/check`, { body, writes_nothing: true, redirect: "manual" });
+  } catch (cause) {
+    if (isConnectorError(cause)) {
+      const detail = typeof cause.detail === "string" ? cause.detail : "";
+      if (cause.code === "NOT_FOUND" && !/^[a-z][a-z0-9_]{2,63}(?::|$)/u.test(detail)) return oldCheckService(context);
+      if (cause.code === "VALIDATION_FAILED" && /^method not allowed$/iu.test(detail.trim())) return oldCheckService(context);
+    }
+    throw cause;
+  }
+  const check = readClosedCheck(answer, moved, accounts, context);
+  return check;
+}
+
+// The words of the hint (§ 3 no. 1), built from the fields, never a sentence of the service.
+const BERLIN_DAY = new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", day: "2-digit", month: "2-digit", year: "numeric" });
+/** The account by its kind and the last four digits of its IBAN (or the start of its id); never its name. */
+function accountWords(account: JsonObject | undefined, accountId: string): string {
+  const word = (account && typeof account.kind === "string" ? ACCOUNT_KIND[account.kind] : undefined) ?? "Geldkonto";
+  const last4 = account && typeof account.iban_last4 === "string" && /^\d{4}$/u.test(account.iban_last4) ? account.iban_last4 : null;
+  return last4 ? `${word} IBAN-Ende ${last4}` : `${word} Kennung ${accountId.slice(0, 8)}`;
+}
+/** „in das geprüfte Jahr 2022“, „aus dem abgeschlossenen Jahr 2022“, „innerhalb des geprüften Jahres 2022“. */
+function yearWords(direction: ClosedPeriod["direction"], period: ClosedPeriod): string {
+  const audited = period.audit_state === "AUDITED";
+  if (direction === "INTO") return `in das ${audited ? "geprüfte" : "abgeschlossene"} Jahr ${period.year}`;
+  if (direction === "OUT_OF") return `aus dem ${audited ? "geprüften" : "abgeschlossenen"} Jahr ${period.year}`;
+  return `innerhalb des ${audited ? "geprüften" : "abgeschlossenen"} Jahres ${period.year}`;
+}
+function stateWords(period: ClosedPeriod): string {
+  const closed = `abgeschlossen am ${BERLIN_DAY.format(new Date(period.closed_at))}`;
+  if (period.audit_state === "AUDITED") return `${closed}, ${period.audit_confirmations} von ${period.audit_required} Prüfbestätigungen`;
+  if (period.audit_state === "IN_PROGRESS") return `Prüfung läuft, ${period.audit_confirmations} von ${period.audit_required}; ${closed}`;
+  return closed;
+}
+/** One hint per touched closed plan and one closing sentence; empty without a touched plan. */
+function closedHint(check: ClosedCheck, accounts: JsonObject[]): string {
+  if (check.periods.length === 0) return "";
+  const plans = [...new Set(check.periods.map((row) => row.plan_id))];
+  const hints = plans.map((planId) => {
+    const rows = check.periods.filter((row) => row.plan_id === planId);
+    const moves = rows.map((row) => {
+      const account = accountWords(accounts.find((entry) => sameId(entry.id, row.money_account_id)), row.money_account_id);
+      const what = row.direction === "WITHIN" ? `den Zahlungstag (${account})` : `${euro(Math.abs(row.amount_cents))} (${account})`;
+      return `${what} ${yearWords(row.direction, row)}`;
+    });
+    return `Achtung: Der Vermerk verschiebt ${moves.join(" und ")} (${stateWords(rows[0]!)}).`;
+  });
+  const years = [...new Set(check.periods.map((row) => String(row.year)))];
+  const yearList = years.length > 1 ? `${years.slice(0, -1).join(", ")} und ${years.at(-1)}` : years[0];
+  return `${hints.join(" ")} Der Abschlussbeleg und gespeicherte Exporte bleiben unverändert. Live gerechnete Werte und neue Exporte von ${yearList} `
+    + "zeigen den Vermerk als erklärte Abweichung; das Folgejahr zeigt ihn als Überleitung.";
+}
+/** What the effects of the preview carry of the check (§ 3 no. 1): no free text, at most 20 periods. */
+function closedEffect(check: ClosedCheck): { closed_periods: JsonValue; closed_plan_ids: JsonValue } {
+  return { closed_periods: check.periods.slice(0, MAX_CLOSED_PERIODS) as unknown as JsonValue, closed_plan_ids: check.plan_ids };
+}
+/** What the binding holds of the check: every period, so a change after the preview refuses the confirmation. */
+function closedState(check: ClosedCheck): JsonValue {
+  return { plan_ids: check.plan_ids, periods: check.periods as unknown as JsonValue };
+}
+
 /** affected: the number of entries the run changes or reverses, for the count of the confirmation view. */
 interface PaymentNotesPreview { effect: JsonValue; safe_summary: string; binding: string; affected: number }
 
@@ -526,13 +687,27 @@ async function paymentDatePreview(operation: string, input: JsonObject, context:
         + `Herkunft ${origin(partner.payment_date_origin)}; Kopf der Kette: ${headText(partner.head)}): Der Dienst schreibt das Glied an beiden Buchungen.`;
     }
   }
+  // finanz-fluss v1.4 § 3: a note asks the check route which closed plans it touches.
+  let closed: ClosedCheck | null = null;
+  if (operation === "note") {
+    const accounts = await accountsOf(client, context);
+    const moved = new Set([entry.entry_id.toLowerCase(), ...(partner ? [partner.entry_id.toLowerCase()] : [])]);
+    closed = await closedCheck(client, context, `/entries/${str(input, "entry_id")}/payment-date-correction`, bodyOf(PAYMENT_DATE_NOTE_FIELDS)(input), moved, accounts);
+    const hint = closedHint(closed, accounts);
+    if (hint) summary = `${hint} ${summary}`;
+    CONFIRMED_CLOSED_PLANS.set(input, closed.plan_ids);
+  }
   return {
     effect: {
       type: "payment_date_change", entry: entry as unknown as JsonValue, partner: partner as unknown as JsonValue,
       new_payment_date: newDay, kind, supersedes_id: supersedes, origin_becomes_entered: operation === "set", never_deleted: operation === "note",
+      ...(closed ? closedEffect(closed) : {}),
     },
     safe_summary: summary,
-    binding: paymentNotesBinding({ action: PAYMENT_DATE_ACTION, operation, entry: entryState(row), partner: partnerRow ? entryState(partnerRow) : null }),
+    binding: paymentNotesBinding({
+      action: PAYMENT_DATE_ACTION, operation, entry: entryState(row), partner: partnerRow ? entryState(partnerRow) : null,
+      ...(closed ? { closed: closedState(closed) } : {}),
+    }),
     affected: partner ? 2 : 1,
   };
 }
@@ -607,6 +782,14 @@ async function documentGroupPreview(operation: string, input: JsonObject, contex
     summary = `Zahlungstagsvermerk an der Beleggruppe (${groupSentence}; Gruppenvermerk: ${seen.facts.group_correction_id === null ? "keiner" : "vorhanden"}): `
       + `je Mitglied ein neues Glied der Art ${kindText(kind)}${kind === "DAY" ? ` mit dem Tag ${day(text(input.payment_date))}` : ""}. Ein Glied wird nie gelöscht; berichtigt wird nur durch ein Folgeglied.`;
   }
+  // finanz-fluss v1.4 § 3: a note asks the check route which closed plans it touches — for every
+  // member of the group and of its group of reversals.
+  let closed: ClosedCheck | null = null;
+  if (operation === "note") {
+    const moved = new Set([...seen.facts.members, ...(other?.facts.members ?? [])].map((member) => member.entry_id.toLowerCase()));
+    closed = await closedCheck(client, context, `/document-groups/${str(input, "group_id")}/payment-date-correction`, bodyOf(DOCUMENT_GROUP_NOTE_FIELDS)(input), moved, accounts);
+    CONFIRMED_CLOSED_PLANS.set(input, closed.plan_ids);
+  }
   if (other) {
     const otherSentence = groupText(other);
     if (operation === "note") affected += other.facts.members.length;
@@ -616,13 +799,15 @@ async function documentGroupPreview(operation: string, input: JsonObject, contex
         ? ` Die Gruppe ist storniert: Der Dienst schreibt das Glied auch an jedes Mitglied ihrer Gegenbuchungsgruppe (${otherSentence}).`
         : ` Zur stornierten Gruppe gehört die Gegenbuchungsgruppe (${otherSentence}).`;
   }
+  const hint = closed ? closedHint(closed, accounts) : "";
   return {
-    effect: groupEffect(operation, seen.facts, other?.facts ?? null, joining, leaving.map((entry) => entry.entry_id), input, null),
-    safe_summary: summary,
+    effect: { ...(groupEffect(operation, seen.facts, other?.facts ?? null, joining, leaving.map((entry) => entry.entry_id), input, null) as JsonObject), ...(closed ? closedEffect(closed) : {}) },
+    safe_summary: hint ? `${hint} ${summary}` : summary,
     affected,
     binding: paymentNotesBinding({
       action: DOCUMENT_GROUP_ACTION, operation, group: groupState(seen.group), members: seen.rows.map(entryState),
       other: other ? { group: groupState(other.group), members: other.rows.map(entryState) } : null, entries: asked.map(entryState),
+      ...(closed ? { closed: closedState(closed) } : {}),
     }),
   };
 }

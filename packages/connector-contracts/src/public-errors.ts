@@ -219,6 +219,13 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
   scaffold_version_conflict: { code: "CONFLICT", de: "Das Gerüst wurde inzwischen geändert oder besteht schon. Mit show neu lesen und den neuen etag als expected_etag mitgeben.", en: "The skeleton changed in the meantime or exists already. Read it again with show and pass the new etag as expected_etag." },
   // The event row changed or was locked during a preview or its revocation (v1.1 § 3.4).
   scaffold_event_changed: { code: "CONFLICT", de: "Das Event wurde während der Anfrage geändert. Bitte den Schritt erneut senden.", en: "The event changed during the request. Send the step again." },
+  // finanz-fluss v1.4 § 3 no. 4: the finance-service refused a payment-date note with 422
+  // closed_period_confirmation_required — the closed plans it touches are not those confirmed in
+  // the preview (a plan was closed or reopened in between). Nothing was written.
+  closed_period_confirmation_required: { code: "VALIDATION_FAILED", de: "Es wurde nichts geschrieben. Der Stand hat sich seit der Vorschau geändert; bitte die Vorschau neu anfordern.", en: "Nothing was written. The state changed since the preview; request a new preview." },
+  // finanz-fluss v1.4 § 3 no. 4, the connector's own: the finance-service has no check route for
+  // closed years yet (404/405); the note is not sent, because the service could write it without a confirmation.
+  closed_period_check_missing: { code: "CONFLICT", de: "Es wurde nichts geschrieben. Der Finanzdienst kennt die Prüfung auf abgeschlossene Jahre noch nicht.", en: "Nothing was written. The finance service does not know the check for closed years yet." },
   recording_clock_behind: { code: "CONFLICT", de: "Es wurde nichts geschrieben. Bitte den Vorgang in einigen Minuten erneut starten.", en: "Nothing was written. Start the step again in a few minutes." },
   // finance-service 503 switch_evidence_unavailable, read as CONFLICT by the client (finanz-fluss
   // v1.1a § 7): the evidence of the switch to the effective payment day could not be completed,
