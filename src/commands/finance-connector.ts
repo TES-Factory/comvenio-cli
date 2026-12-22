@@ -22,6 +22,7 @@ import type { CliConnectorClient } from "../mcp/client.ts";
 import { readJsonFile } from "../util/file.ts";
 import { readInputObject } from "../util/input.ts";
 import type { FinanceCommandOpts } from "./finance.ts";
+import { AUDIT_AREA, assertAuditOptions, auditInput, auditOperation } from "./finance-audit.ts";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type JsonObject = { [key: string]: Json };
@@ -60,7 +61,8 @@ export const FINANCE_AREAS: Record<string, string> = {
   "payment-date": "cai.finance.46.payment_date",
   "document-group": "cai.finance.47.document_group",
   // finance-audit-assignment v1 § 8, v1.3 § 5, v1.4 § 2: assign a member a budget year to audit
-  // (list, candidates, create, end, notice).
+  // (list, candidates, create, end, notice); v2 § 12: also a person without an account (reissue,
+  // extend, device-remove, access-summary, access-events; finance-audit.ts).
   "audit-assignment": "cai.finance.48.audit_assignment",
   // steuerprofil v2.4 § C, v2 § 5, v2.2 § A: clarification cases, declarations towards the tax office,
   // input tax allocation keys.
@@ -88,6 +90,8 @@ const EXPLICIT_CONFIRMATION = new Set<string>([
   // finance-audit-assignment v1 § 3: a new assignment opens a whole year to a person; it stops after
   // the preview, a person confirms it. Ending is the command itself, like a revoked grant.
   "cai.finance.48.audit_assignment:create",
+  // v2 § 2.2 no. 10: the same for more time.
+  "cai.finance.48.audit_assignment:extend",
   // steuerprofil v2.4 § C.6, v2.2 § A.1: closing a case by hand and finalizing an input tax key
   // (the key is unchangeable afterwards) stop after the preview; a person confirms them.
   "cai.finance.49.tax_clarification:resolve", "cai.finance.51.input_tax_key:finalize",
@@ -353,7 +357,7 @@ export function mapClassic(action: string, id: string | undefined, opts: Finance
 
 /** Lesende Teiloperationen des Hubs — alles andere schreibt und bekommt einen Idempotenz-Schlüssel. */
 const READ_OPERATIONS = new Set([
-  "list", "candidates", "show", "positions", "summary", "journal", "entries_without_receipt", "sphere_report", "dashboard", "audit_check", "audit_labels", "receipt_file",
+  "list", "candidates", "access_summary", "access_events", "show", "positions", "summary", "journal", "entries_without_receipt", "sphere_report", "dashboard", "audit_check", "audit_labels", "receipt_file",
   "opening_versions", "cash_book", "reconciliation", "versions", "account_choices", "result",
   "open_items", "resolutions", "version", "download", "package", "packages", "event", "event_reconciliation", "series_comparison",
   "department_history", "object", "feasibility", "funding_summary", "loan_details", "loan_show", "cashflow_list",
@@ -656,25 +660,21 @@ export async function runClassic(client: CliConnectorClient, action: string, id:
  * `comvenio finance run <bereich> <operation>` — jede Teiloperation des Hubs.
  * Die Eingabe kommt aus --input/--file; `operation` setzt der Befehl.
  */
-export async function runHub(client: CliConnectorClient, area: string | undefined, operation: string | undefined, opts: FinanceCommandOpts): Promise<JsonObject> {
+export async function runHub(client: CliConnectorClient, area: string | undefined, named: string | undefined, opts: FinanceCommandOpts, ids: readonly string[] = []): Promise<JsonObject> {
   const actionId = area ? FINANCE_AREAS[area] : undefined;
-  if (!actionId || !operation) {
+  if (!actionId || !named) {
     throw new Error(`finance run <bereich> <operation> — Bereiche: ${Object.keys(FINANCE_AREAS).join(", ")}.`);
   }
+  assertAuditOptions("run", area, opts, ids);
+  const operation = area === AUDIT_AREA ? auditOperation(named) : named;
   let input: JsonObject = fileInput(opts);
   // JSON text, @<file> or - (stdin), as in `action call`.
   const parsed = readInputObject(opts.input);
   if (parsed) input = { ...input, ...(parsed as JsonObject) };
   if ("club_id" in input) throw new Error("Der Verein kommt aus der OAuth-Anmeldung; club_id gehört nicht in die Eingabe.");
   assertClubWideOptions(area, opts, operation, input);
-  // finance-audit-assignment v1.3 § 5: --plan names the plan of `audit-assignment candidates`.
-  if (opts.plan !== undefined) {
-    if (area !== "audit-assignment" || operation !== "candidates") throw new Error("--plan gilt nur für finance run audit-assignment candidates.");
-    input = { ...input, finance_plan_id: opts.plan };
-  }
-  if (area === "audit-assignment" && operation === "candidates" && typeof input.finance_plan_id !== "string") {
-    throw new Error("finance run audit-assignment candidates braucht den Plan: --plan <id>.");
-  }
+  // finance-audit-assignment v1.3 § 5, v2 § 12: --plan, --name, --until, the ids behind the operation, …
+  if (area === AUDIT_AREA) input = auditInput(operation, input, opts, ids);
   const write = !READ_OPERATIONS.has(operation);
   if (write && EXPLICIT_CONFIRMATION.has(`${actionId}:${operation}`)) {
     const result = await callFinance(client, actionId, { ...input, operation }, { write, confirm: false, key: opts.idempotencyKey });
