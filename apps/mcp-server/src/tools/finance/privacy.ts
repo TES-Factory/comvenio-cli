@@ -7,10 +7,11 @@ function record(value: JsonValue): JsonObject { return value !== null && typeof 
 // freigegeben hat. Der Zeitpunkt (`closed_at`, `approved_at`) bleibt sichtbar,
 // weil er den Zustand des Satzes beschreibt und keine Person benennt.
 const forbidden = /(?:^|_)(?:authorization|token|secret|password|credential|hash|created_by|updated_by|deleted_by|closed_by|approved_by|audit|internal|log)(?:$|_)/iu;
-export function redactFinanceValue(value: JsonValue): JsonValue {
-  if (Array.isArray(value)) return value.map(redactFinanceValue);
+/** `keep` names single keys an operation needs although their name matches (audit-link.ts). */
+export function redactFinanceValue(value: JsonValue, keep: readonly string[] = []): JsonValue {
+  if (Array.isArray(value)) return value.map((entry) => redactFinanceValue(entry, keep));
   if (value === null || typeof value !== "object") return value;
-  return Object.fromEntries(Object.entries(value).filter(([key]) => !forbidden.test(key)).map(([key, entry]) => [key, redactFinanceValue(entry)]));
+  return Object.fromEntries(Object.entries(value).filter(([key]) => keep.includes(key) || !forbidden.test(key)).map(([key, entry]) => [key, redactFinanceValue(entry, keep)]));
 }
 function select(value: JsonValue, fields: readonly [string, string][]): JsonValue {
   const source = record(redactFinanceValue(value));

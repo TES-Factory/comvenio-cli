@@ -38,6 +38,10 @@ import {
   bodyOf, DOCUMENT_GROUP_NOTE_FIELDS, DOCUMENT_GROUP_REVERSE_FIELDS, DOCUMENT_GROUP_SHAPES, reversalBody, reversalInputCheck, entryAnswer, groupAnswer, MAX_CLOSED_PERIODS, noteBody, noteRefusedAfterPreview, paymentNotesCheck, PAYMENT_DATE_NOTE_FIELDS,
   PAYMENT_DATE_SHAPES, PREFLIGHT, verifyGroupShow,
 } from "./payment-notes.ts";
+import {
+  AUDIT_EVENTS_KEEPS, AUDIT_SETTINGS, AUDIT_SUMMARY_KEEPS, auditCreateBody, auditCreateCheck, auditEventsAnswer, auditLinkClosed,
+  auditLinkIssued, auditLinkRow, DETAIL_HELD_BACK_NOTE, LINK_CODE_GONE_NOTE, LINK_CODE_NOTE,
+} from "./audit-link.ts";
 import { accountTransferShow, periodDefaults, readTaxProfileMarked, recalculationTokens, transferAccounts, transferCheck, transferDateDefault, unplannedCheck } from "./preview.ts";
 import {
   OPENING_CORRECTION_EVIDENCE, OPENING_CORRECTION_POSITION, OPENING_CORRECTION_PREVIEW, OPENING_CORRECTIONS,
@@ -159,6 +163,8 @@ interface Op {
   ifMatch?: (input: JsonObject, context: RequestContext) => string;
   /** The key of a write the service keeps by itself, sent as Idempotency-Key (finance-opening-correction v1 § 2). */
   idempotencyKey?: (input: JsonObject, context: RequestContext) => string;
+  /** Single keys of the answer the privacy filter would drop for a word in their name. */
+  keeps?: readonly string[];
   /** Formt die Antwort nach dem Vereinsabgleich (Positivliste statt Durchreichen). */
   map?: (value: JsonValue, input: JsonObject, context: RequestContext) => JsonValue;
   /** A read checked against further reads before it leaves (the account of a payment group, § 4.1). */
@@ -215,7 +221,13 @@ function auditCandidatesAnswer(value: JsonValue): JsonValue {
     return { user_id: row.user_id ?? null, member_id: row.member_id ?? null, independent: row.independent ?? null, not_independent_reason: reason };
   });
 }
-function auditAssignmentsAnswer(value: JsonValue): JsonValue { return Array.isArray(value) ? value.map(auditAssignmentRow) : auditAssignmentRow(value); }
+// finance-audit-assignment v2 § 8.2: which answer carries the code or the e-mail (audit-link.ts).
+const auditAnswer = (shape: (value: JsonValue) => JsonValue) => (value: JsonValue): JsonValue =>
+  Array.isArray(value) ? value.map((row) => auditAssignmentRow(shape(row))) : auditAssignmentRow(shape(value));
+const AUDIT_ASSIGNMENT_ID = `${AUDIT_ASSIGNMENTS}/{assignment_id}`;
+const auditAssignmentPath = (input: JsonObject) => `${auditAssignments(input)}/${str(input, "assignment_id")}`;
+/** A list of words as the service reads it: one parameter, separated by commas. */
+const kindsQuery = (input: JsonObject): Record<string, string> => (Array.isArray(input.kinds) ? { kinds: input.kinds.join(",") } : {});
 const SHORTFALLS = "/clubs/{club_id}/finance/cash-shortfalls";
 const shortfalls = (input: JsonObject) => `${club(input)}/finance/cash-shortfalls`;
 // A real calendar day: 2026-02-31 never reaches the service (Gegenlesen c2f5d308, 12).
@@ -1006,8 +1018,8 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     { op: "next_period", method: "POST", template: `${BY_ID}/next-period`, path: (i) => `${byId(i)}/next-period`, risk: "critical", shape: { plan_id: uuid, data: data.optional() }, body: (i) => (i.data ?? {}) as JsonValue, multiDepartment: true },
   ] },
   "cai.finance.23.settings": { source: "settings", ops: [
-    { op: "show", method: "GET", template: "/clubs/{club_id}/finance-settings", path: (i) => `${club(i)}/finance-settings`, risk: "read", shape: {} },
-    { op: "update", method: "PUT", template: "/clubs/{club_id}/finance-settings", path: (i) => `${club(i)}/finance-settings`, risk: "write", shape: { data }, body: payload },
+    { op: "show", method: "GET", template: "/clubs/{club_id}/finance-settings", path: (i) => `${club(i)}/finance-settings`, risk: "read", shape: {}, keeps: AUDIT_SETTINGS },
+    { op: "update", method: "PUT", template: "/clubs/{club_id}/finance-settings", path: (i) => `${club(i)}/finance-settings`, risk: "write", shape: { data }, body: payload, keeps: AUDIT_SETTINGS },
   ] },
   "cai.finance.24.money_account": { source: "money-account", ops: [
     { op: "list", method: "GET", template: "/clubs/{club_id}/money-accounts", path: (i) => `${club(i)}/money-accounts`, risk: "read", shape: { include_archived: z.boolean().optional() }, query: (i) => optional(i, ["include_archived"]), multiDepartment: true },
@@ -1525,25 +1537,49 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
   // Contract finance-audit-assignment v1 § 3, § 8: a member is assigned one budget year to audit.
   // Club context only; the service lets only the club-wide write right (manage_finances,
   // manage_club_settings) list, create and end, so a read needs the same right as a write.
-  // GET /mine and the reading as an auditor are not part of the CLI (§ 8).
+  // GET /mine and the reading as an auditor are not part of the CLI (§ 8). v2 § 12: the same for a
+  // person without an account (kind LINK); no session over the audit link in the CLI.
   "cai.finance.48.audit_assignment": { source: "audit-assignment", ops: [
     { op: "list", method: "GET", template: AUDIT_ASSIGNMENTS, path: auditAssignments, risk: "read", access: "manage", clubWide: true,
-      shape: { include_ended: z.boolean().optional() }, query: (i) => optional(i, ["include_ended"]), map: auditAssignmentsAnswer },
+      // v2 § 14 no. 2: without kinds the service names only the assignments with an account.
+      shape: { include_ended: z.boolean().optional(), kinds: z.array(z.enum(["ACCOUNT", "LINK"])).min(1).max(2).optional() },
+      query: (i) => ({ ...optional(i, ["include_ended"]), ...kindsQuery(i) }), keeps: AUDIT_SUMMARY_KEEPS, map: auditAnswer(auditLinkRow) },
     // Critical: the person reads the whole year (figures, bookings, receipts) until valid_until.
+    // v2 § 8.2: either user_id (a member) or auditor with appointment_basis (a person without an account).
     { op: "create", method: "POST", template: AUDIT_ASSIGNMENTS, path: auditAssignments, risk: "critical", clubWide: true,
-      shape: { finance_plan_id: uuid, user_id: uuid, valid_until: calendarDate },
+      shape: {
+        finance_plan_id: uuid, user_id: uuid.optional(), valid_until: calendarDate,
+        auditor: z.object({ name: z.string().max(400), email: z.string().max(400) }).strict().optional(),
+        appointment_basis: z.string().max(2_000).optional(), confirm_similar_name: z.boolean().optional(),
+      },
+      check: auditCreateCheck,
       // v1.3 § 5: the preview reads the candidates (independence) and the plan (period_end) for may_confirm.
-      reads: [`${AUDIT_PLAN}/audit-candidates`, AUDIT_PLAN],
-      body: (i) => ({ finance_plan_id: str(i, "finance_plan_id"), user_id: str(i, "user_id"), valid_until: str(i, "valid_until") }) as JsonValue,
-      keepsKeyAfterSend: true, noRedirect: true, map: auditAssignmentsAnswer },
+      // v2 § 12: for a person without an account the plan and the four-eyes setting.
+      reads: [`${AUDIT_PLAN}/audit-candidates`, AUDIT_PLAN, "/clubs/{club_id}/finance-settings"],
+      body: auditCreateBody, keepsKeyAfterSend: true, noRedirect: true, map: auditAnswer(auditLinkIssued) },
     // Critical like grant_revoke: it ends the person's access to the year for good (a new
     // assignment is needed, and key grants of the club are revoked with it, § 7).
-    { op: "end", method: "POST", template: `${AUDIT_ASSIGNMENTS}/{assignment_id}/end`, path: (i) => `${auditAssignments(i)}/${str(i, "assignment_id")}/end`, risk: "critical", clubWide: true,
-      shape: { assignment_id: uuid }, body: () => ({}), keepsKeyAfterSend: true, noRedirect: true, map: auditAssignmentsAnswer },
+    { op: "end", method: "POST", template: `${AUDIT_ASSIGNMENT_ID}/end`, path: (i) => `${auditAssignmentPath(i)}/end`, risk: "critical", clubWide: true,
+      shape: { assignment_id: uuid }, body: () => ({}), keepsKeyAfterSend: true, noRedirect: true, map: auditAnswer(auditLinkClosed) },
     // v1.4 § 2.5: send the notice again (at most 3 times; 409 audit_assignment_ended, 429 audit_notice_limit).
     // Critical like end: it sends an e-mail to a person, and the confirmation names it.
-    { op: "notice", method: "POST", template: `${AUDIT_ASSIGNMENTS}/{assignment_id}/notice`, path: (i) => `${auditAssignments(i)}/${str(i, "assignment_id")}/notice`, risk: "critical", clubWide: true,
-      shape: { assignment_id: uuid }, body: () => ({}), keepsKeyAfterSend: true, noRedirect: true, map: auditAssignmentsAnswer },
+    { op: "notice", method: "POST", template: `${AUDIT_ASSIGNMENT_ID}/notice`, path: (i) => `${auditAssignmentPath(i)}/notice`, risk: "critical", clubWide: true,
+      shape: { assignment_id: uuid }, body: () => ({}), keepsKeyAfterSend: true, noRedirect: true, map: auditAnswer(auditLinkClosed) },
+    // v2 § 2.2 no. 6: a new link and a new code; the old ones and every session end (at most 5 times).
+    { op: "reissue", method: "POST", template: `${AUDIT_ASSIGNMENT_ID}/link/reissue`, path: (i) => `${auditAssignmentPath(i)}/link/reissue`, risk: "critical", clubWide: true,
+      shape: { assignment_id: uuid }, body: () => ({}), keepsKeyAfterSend: true, noRedirect: true, map: auditAnswer(auditLinkIssued) },
+    // v2 § 2.2 no. 10, both kinds: the service ends the row and makes a new one; link and devices go over.
+    { op: "extend", method: "POST", template: `${AUDIT_ASSIGNMENT_ID}/extend`, path: (i) => `${auditAssignmentPath(i)}/extend`, risk: "critical", clubWide: true,
+      shape: { assignment_id: uuid, valid_until: calendarDate }, body: (i) => ({ valid_until: str(i, "valid_until") }), keepsKeyAfterSend: true, noRedirect: true, map: auditAnswer(auditLinkRow) },
+    // v2 § 5 no. 5: ends the access of one device of a person without an account for good.
+    { op: "device_remove", method: "DELETE", template: `${AUDIT_ASSIGNMENT_ID}/devices/{device_id}`, path: (i) => `${auditAssignmentPath(i)}/devices/${str(i, "device_id")}`, risk: "critical", clubWide: true,
+      shape: { assignment_id: uuid, device_id: uuid }, keepsKeyAfterSend: true, noRedirect: true },
+    // v2 § 7.4: the protocol of the access; single lines only when the assignment allows them.
+    { op: "access_summary", method: "GET", template: `${AUDIT_ASSIGNMENT_ID}/access-summary`, path: (i) => `${auditAssignmentPath(i)}/access-summary`, risk: "read", access: "manage", clubWide: true,
+      shape: { assignment_id: uuid }, keeps: AUDIT_SUMMARY_KEEPS },
+    { op: "access_events", method: "GET", template: `${AUDIT_ASSIGNMENT_ID}/access-events`, path: (i) => `${auditAssignmentPath(i)}/access-events`, risk: "read", access: "manage", clubWide: true,
+      shape: { assignment_id: uuid, before: recordedAt.optional(), limit: z.number().int().min(1).max(200).optional(), kinds: z.array(enumWord).min(1).max(30).optional() },
+      query: (i) => ({ ...optional(i, ["before", "limit"]), ...kindsQuery(i) }), keeps: AUDIT_EVENTS_KEEPS, map: auditEventsAnswer },
     // v1.3 § 1.6: who can be chosen and whether they are independent; the same right as the list.
     { op: "candidates", method: "GET", template: `${AUDIT_PLAN}/audit-candidates`, path: auditCandidates, risk: "read", access: "manage", clubWide: true,
       shape: { finance_plan_id: uuid }, map: auditCandidatesAnswer },
@@ -1850,41 +1886,85 @@ const DOCUMENT_GROUP_OUTPUT = paymentNotesOutput("cai.finance.47.document_group"
 // Typed output of finance-audit-assignment v1 § 3: the answer of the service without the person
 // who assigned (created_by falls to the privacy filter). plan_label is the name of the plan.
 // has_finance_right keeps its name; finance_right_note says in words what true means.
+// v2 § 7.4 no. 2, § 8.2: the summary of the access, the link (the code only beside link_code_note,
+// after create or reissue) and the person without an account. created_by_name falls to the
+// privacy filter like created_by.
+const auditDeviceState = z.enum(["NONE", "PENDING", "APPROVED"]).nullable().optional();
+const AUDIT_ACCESS_SUMMARY = z.object({
+  redeem_count: count, first_redeemed_at: timestamp.nullable().optional(), last_redeemed_at: timestamp.nullable().optional(), last_access_at: timestamp.nullable().optional(),
+  device_state: auditDeviceState, device_waiting_since: timestamp.nullable().optional(), device_approved_at: timestamp.nullable().optional(),
+  device_approved_by_name: z.string().max(400).nullable().optional(), labeled: z.boolean(), labeled_at: timestamp.nullable().optional(), remark_count: count,
+}).strip();
+const AUDIT_ACCESS_EVENTS = z.object({
+  detail_visible: z.boolean(), detail_note: z.literal(DETAIL_HELD_BACK_NOTE).optional(), summary: AUDIT_ACCESS_SUMMARY,
+  events: z.array(z.object({
+    id: uuid, audit_assignment_id: uuid, at: timestamp, kind: enumCode, route: z.string().max(400).nullable().optional(), target_id: uuid.nullable().optional(),
+    status: z.number().int().nullable().optional(), session_id: uuid.nullable().optional(),
+    // The keys the protocol writes (§ 7.2); the figures of a year or a text are never among them.
+    // reason is a word of the independence or the error code of a service that did not answer (v2.1 § 7 no. 2).
+    details: z.object({
+      matched: z.boolean().nullable(), independent: z.boolean().nullable(), reason: z.string().regex(/^[A-Za-z0-9_]{1,80}$/u).nullable(), attempts_left: count.nullable(), end_reason: enumCode.nullable(),
+      bundle_sha256: z.string().max(64).nullable(), manifest_sha256: z.string().max(64).nullable(), with_receipts: z.boolean().nullable(), bytes: count.nullable(),
+      device_id: uuid.nullable(), by: uuid.nullable(), remark_id: uuid.nullable(),
+    }).partial().strip().nullable().optional(),
+  }).strip()).max(200),
+}).strip();
 const AUDIT_ASSIGNMENT = z.object({
   id: uuid, club_id: uuid, finance_plan_id: uuid, plan_year: z.number().int().min(1900).max(2999), plan_label: z.string().max(200).nullable().optional(),
-  user_id: uuid, valid_until: calendarDay, active: z.boolean(), has_finance_right: z.boolean(), finance_right_note: z.literal(FINANCE_RIGHT_NOTE).optional(),
+  // v2 § 14 no. 1: empty for a person without an account.
+  user_id: uuid.nullable(), valid_until: calendarDay, active: z.boolean(), has_finance_right: z.boolean(), finance_right_note: z.literal(FINANCE_RIGHT_NOTE).optional(),
   created_at: timestamp, ended_by: uuid.nullable().optional(), ended_at: timestamp.nullable().optional(),
   // v1.3 § 1.5: independence as of the request; v1.4 § 2.6: the state of the notice (list) and
   // what the call itself did (create, end, notice). QUEUED means accepted, not delivered.
-  independent: z.boolean().optional(), not_independent_reason: z.enum(["FINANCE_RIGHT", "BOOKED", "CLOSED"]).nullable().optional(),
+  // The v2 service answers create, end, notice and extend of an account with null.
+  independent: z.boolean().nullable().optional(), not_independent_reason: z.enum(["FINANCE_RIGHT", "BOOKED", "CLOSED"]).nullable().optional(),
   notice_created_state: z.enum(["PENDING", "QUEUED", "FAILED", "NOT_CONFIGURED"]).nullable().optional(),
   notice: z.enum(["QUEUED", "FAILED", "NOT_CONFIGURED"]).nullable().optional(),
+  // v2 § 8.2
+  auditor_kind: z.enum(["ACCOUNT", "LINK"]).optional(), auditor_key: uuid.nullable().optional(), auditor_name: z.string().max(400).nullable().optional(),
+  auditor_email: z.string().max(400).nullable().optional(), appointment_basis: z.string().max(2_000).nullable().optional(),
+  access_detail_visibility: z.enum(["AFTER_END", "ALWAYS"]).optional(), extended_from_id: uuid.nullable().optional(),
+  link: z.object({
+    code: z.string().min(1).max(64).optional(), issued_at: timestamp, issued_by: uuid.nullable().optional(),
+    link_state: z.enum(["ISSUED", "REDEEMED", "LOCKED", "EXPIRED", "REVOKED"]), reissue_count: count,
+  }).strip().nullable().optional(),
+  link_code_note: z.enum([LINK_CODE_NOTE, LINK_CODE_GONE_NOTE]).optional(),
+  similar_check: z.enum(["FULL", "PARTIAL"]).nullable().optional(), four_eyes_possible: z.boolean().nullable().optional(), hints: z.array(enumCode).max(20).optional(),
+  device_state: auditDeviceState, device_waiting_since: timestamp.nullable().optional(), summary: AUDIT_ACCESS_SUMMARY.nullable().optional(),
 }).strip();
 // v1.3 § 1.6: one candidate of the choice; no name, no role.
 const AUDIT_CANDIDATE = z.object({
   user_id: uuid, member_id: uuid, independent: z.boolean(), not_independent_reason: z.enum(["FINANCE_RIGHT", "BOOKED", "CLOSED"]).nullable(),
 }).strip();
+const AUDIT_STEPS = ["create", "end", "notice", "reissue", "extend", "device_remove"] as const;
 const AUDIT_ASSIGNMENT_EFFECT = z.object({
-  type: z.enum(["backend_mutation", "audit_assignment_create", "audit_assignment_end", "audit_assignment_notice"]), action_id: z.literal("cai.finance.48.audit_assignment"), operation: z.enum(["create", "end", "notice"]),
+  type: z.enum(["backend_mutation", "audit_assignment_create", "audit_assignment_end", "audit_assignment_notice", "audit_link_reissue", "audit_assignment_extend", "audit_device_remove"]),
+  action_id: z.literal("cai.finance.48.audit_assignment"), operation: z.enum(AUDIT_STEPS),
   target: z.string().max(64), external_effect: z.enum(["none", "comvenio_private", "comvenio_public"]),
   finance_plan_id: uuid, user_id: uuid, valid_until: calendarDay, assignment_id: uuid,
   read_only: z.boolean(), ends_access_for_good: z.boolean(),
   // v1.3 § 5: may_confirm is null when the independence or the period could not be read.
   may_confirm: z.boolean().nullable(), independent: z.boolean().nullable(), not_independent_reason: z.enum(["FINANCE_RIGHT", "BOOKED", "CLOSED"]).nullable(),
-  period_end: calendarDay.nullable(), confirm_hints: z.array(z.enum(["not_independent", "independence_unknown", "period_undefined", "period_unknown", "valid_until_not_after_period_end"])).max(5),
+  period_end: calendarDay.nullable(), confirm_hints: z.array(z.enum(["not_independent", "independence_unknown", "period_undefined", "period_unknown", "valid_until_not_after_period_end", "four_eyes_unknown"])).max(5),
+  // v2 § 12: a person without an account, never with the e-mail; four_eyes_possible is null until the service knows the assignment.
+  auditor_kind: z.literal("LINK"), auditor_name: z.string().max(400), appointment_basis: z.string().max(2_000), confirm_similar_name: z.literal(true),
+  four_eyes_possible: z.literal(true).nullable(), device_id: uuid, ends_running_sessions: z.literal(true),
 }).partial().strip();
 const AUDIT_ASSIGNMENT_OUTPUT = z.union([
   z.object({
     confirmation_required: z.literal(true),
     preview: z.object({
-      preview_id: uuid, confirmation_token: z.string().min(32).max(512), action_id: z.literal("cai.finance.48.audit_assignment"), operation: z.enum(["create", "end", "notice"]),
-      subject: z.string().max(64), summary: z.enum(["audit-assignment: create", "audit-assignment: end", "audit-assignment: notice"]), effects: z.array(AUDIT_ASSIGNMENT_EFFECT).max(10),
+      preview_id: uuid, confirmation_token: z.string().min(32).max(512), action_id: z.literal("cai.finance.48.audit_assignment"), operation: z.enum(AUDIT_STEPS),
+      subject: z.string().max(64), summary: z.enum(AUDIT_STEPS.map((step) => `audit-assignment: ${step}` as const)), effects: z.array(AUDIT_ASSIGNMENT_EFFECT).max(10),
       safe_summary: z.string().min(1).max(1000), affected_count: count.optional(), expires_at: isoTime,
     }).strip(),
   }).strip(),
   AUDIT_ASSIGNMENT,
   z.array(AUDIT_ASSIGNMENT).max(1000),
   z.array(AUDIT_CANDIDATE).max(5000),
+  AUDIT_ACCESS_EVENTS,
+  AUDIT_ACCESS_SUMMARY,
+  z.object({ deleted: z.literal(true) }).strip(),
 ]);
 // Typed outputs of steuerprofil v2 (clarification cases, declarations, input tax keys). Codes and
 // enumerations are patterns, never sentences; the free texts are the club's own (reason,
@@ -1998,7 +2078,9 @@ const MAX_EXPORT_BYTES = 20 * 1024 * 1024;
 // Only checks that read nothing and change nothing.
 // finanz-fluss v1.6 § 4 no. 2: the club check of the entry or transfer before the preview reads its check route.
 const CHECK_BEFORE_PREVIEW = new Set(["cai.finance.34.investment_funding:decision_create", "cai.finance.34.investment_funding:instalment_book",
-  "cai.finance.25.entry_correction:reverse", "cai.finance.24.money_account:transfer_reverse", "cai.finance.27.department_transfer:reverse"]);
+  "cai.finance.25.entry_correction:reverse", "cai.finance.24.money_account:transfer_reverse", "cai.finance.27.department_transfer:reverse",
+  // finance-audit-assignment v2 § 8.2: exactly one of user_id and auditor, with a valid name, e-mail and appointment.
+  "cai.finance.48.audit_assignment:create"]);
 /**
  * Before the preview of a decision or an instalment: the input check, and — where the preview
  * reads (client given) — the ownership check of the execution: the case, or the loan of the
@@ -2078,7 +2160,7 @@ for (const [id, spec] of Object.entries(ACTIONS)) {
         : sendOnce;
       const shape = (value: JsonValue): JsonValue => {
         if (op.method === "DELETE" && value === null && !op.answerRequired) return { deleted: true };
-        const safe = redactFinanceValue(assertTenant(value, context, !op.multiDepartment));
+        const safe = redactFinanceValue(assertTenant(value, context, !op.multiDepartment), op.keeps);
         return op.map ? op.map(safe, input, context) : safe;
       };
       // Only a refusal of the service (4xx) or a client error before sending shows that

@@ -104,6 +104,7 @@ import { hasK11OperationHandler } from "./tools/supply-menu-shopping/handlers.ts
 import { hasK12OperationHandler } from "./tools/content-homepage-news-data/handlers.ts";
 import { hasK13OperationHandler } from "./tools/sponsor-marketing/handlers.ts";
 import { hasK14OperationHandler, isAnswerWithheld } from "./tools/finance/handlers.ts";
+import { storedAuditLinkResult } from "./tools/finance/audit-link.ts";
 
 type ActionRisk = "read" | "reversible_write" | "critical_write";
 
@@ -373,6 +374,10 @@ const WRITE_STEP_PARTIAL = "write_step_partial";
  * link, so a repeat names the preview to revoke instead of handing out the token again.
  */
 const STORED_RESULT: Readonly<Record<string, (result: JsonValue) => JsonValue>> = {
+  // finance-audit-assignment v2 § 8.2: the code of the audit link stands in one answer only; the
+  // store keeps the assignment without code and e-mail, and a repeat names reissue as the way on.
+  "cai.finance.48.audit_assignment:create": storedAuditLinkResult,
+  "cai.finance.48.audit_assignment:reissue": storedAuditLinkResult,
   // The exact venue is read under the rights of the moment, never replayed from the store: a
   // repeat answers the write without it (event-weather-proxy v1.1 § 6; codex CLI 2026-12-08, finding 2).
   "cai.event.04.update:update": (result) => {

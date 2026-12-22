@@ -1,0 +1,462 @@
+import { describe, expect, test } from "bun:test";
+
+import { createConnectorError, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
+import { PUBLIC_REASON_SENTENCES } from "../../../packages/connector-contracts/src/public-errors.ts";
+import { createComvenioApiClient, type ComvenioApiClient, type ComvenioApiRequest } from "@comvenio/comvenio-client";
+import type { CapabilitySnapshot } from "../../../packages/auth/src/index.ts";
+
+import { storedWriteResult } from "../src/domain-runtime.ts";
+import { FINANCE_DETAIL_CODES } from "../src/finance-detail-codes.ts";
+import { publicToolError } from "../src/public-tool-error.ts";
+import { createK14ToolSet, FinanceConfirmationPolicy, HUB_ACTION_DEFINITIONS } from "../src/tools/finance/index.ts";
+
+// Contract finance-audit-assignment v2 § 12, § 8.1, § 8.2, § 8.4 and v2.1 § 5, § 8: the auditor
+// without an account (kind LINK) in the management over the CLI. The answers have the form of the
+// finance-service (AuditAssignmentRead, AuditAssignmentListRead, AccessSummary, AccessEvents).
+
+const ACTION = "cai.finance.48.audit_assignment";
+const SETTINGS = "cai.finance.23.settings";
+const CRYPTO = "cai.finance.40.crypto";
+const clubId = "0ec34e70-999a-47c4-a1b1-bdb293110fa5";
+const actorId = "44444444-4444-4444-8444-444444444444";
+const planId = "55555555-5555-4555-8555-555555555555";
+const userId = "66666666-6666-4666-8666-666666666666";
+const assignmentId = "99999999-9999-4999-8999-999999999999";
+const auditorKey = "c9e4c9e4-c9e4-49e4-89e4-c9e4c9e4c9e4";
+const deviceId = "d0d0d0d0-d0d0-40d0-80d0-d0d0d0d0d0d0";
+const EMAIL = "erika@example.org";
+const CODE = "K7M4-Q9TP";
+const BASIS = "Mitgliederversammlung vom 14.03.2026, TOP 5";
+const baseUrl = `/clubs/${clubId}/finance/audit-assignments`;
+const planPath = `/clubs/${clubId}/finance-plans/by-id/${planId}`;
+const settingsPath = `/clubs/${clubId}/finance-settings`;
+
+const context: RequestContext = {
+  request_id: "77777777-7777-4777-8777-777777777777", surface: "mcp", provider: "anthropic", subject_id: actorId,
+  oauth_grant_id: "22222222-2222-4222-8222-222222222222", club_id: clubId, department_id: null,
+  scopes: ["finance.read", "finance.write"], capability_version: "test-1", locale: "de-DE", timezone: "Europe/Berlin",
+};
+const snapshot = (permissions: Record<string, boolean>): CapabilitySnapshot => ({
+  member_id: actorId, subject_id: actorId, club_id: clubId, department_ids: [], permissions, sources: [], capability_version: "test-1",
+  generated_at: "2026-12-22T00:00:00Z", observed_at: "2026-12-22T00:00:00Z", expires_at: "2099-01-01T00:00:00Z",
+});
+const manager = snapshot({ manage_finances: true });
+const allowWrites = { async execute(_request: unknown, mutation: () => Promise<JsonValue>) { return mutation(); } };
+
+type Row = Record<string, JsonValue>;
+const summary = (extra: Row = {}): Row => ({
+  redeem_count: 2, first_redeemed_at: "2027-01-08T09:20:00Z", last_redeemed_at: "2027-01-09T10:00:00Z", last_access_at: "2027-01-09T10:15:00.123456Z",
+  device_state: "APPROVED", device_waiting_since: null, device_approved_at: "2027-01-08T18:00:00Z", device_approved_by_name: "Vera Vorstand",
+  labeled: false, labeled_at: null, remark_count: 1, ...extra,
+});
+/** AuditAssignmentRead of a person without an account; link.code only where the service sends it. */
+const linkRow = (extra: Row = {}): Row => ({
+  id: assignmentId, club_id: clubId, finance_plan_id: planId, plan_year: 2026, plan_label: "Haushalt 2026", user_id: null, auditor_kind: "LINK",
+  valid_until: "2027-03-31", active: true, has_finance_right: false, created_at: "2027-01-08T09:12:00.123456Z", ended_at: null,
+  created_by: actorId, ended_by: null, auditor_key: auditorKey, auditor_name: "Erika Muster", auditor_email: EMAIL, appointment_basis: BASIS,
+  created_by_name: "Karl Kasse", access_detail_visibility: "AFTER_END", extended_from_id: null,
+  link: { issued_at: "2027-01-08T09:12:00Z", issued_by: actorId, link_state: "ISSUED", reissue_count: 0, code: null },
+  similar_check: null, four_eyes_possible: null, hints: [], independent: null, not_independent_reason: null, notice: null, ...extra,
+});
+const withCode = (extra: Row = {}): Row => linkRow({
+  link: { issued_at: "2027-01-08T09:12:00Z", issued_by: actorId, link_state: "ISSUED", reissue_count: 0, code: CODE },
+  similar_check: "FULL", four_eyes_possible: false, hints: ["FOUR_EYES_NOT_POSSIBLE"], independent: true, notice: "QUEUED", ...extra,
+});
+const accountFields: Row = {
+  user_id: userId, auditor_kind: "ACCOUNT", auditor_key: null, auditor_name: null, auditor_email: null, appointment_basis: null, link: null,
+};
+
+function recording(answer: (request: ComvenioApiRequest) => JsonValue) {
+  const calls: ComvenioApiRequest[] = [];
+  const client: ComvenioApiClient = {
+    timeout_ms: 15_000,
+    async request<T extends JsonValue>(request: ComvenioApiRequest): Promise<T> { calls.push(request); return answer(request) as T; },
+  };
+  return { calls, client };
+}
+const toolSet = (client: ComvenioApiClient) => createK14ToolSet({ client, write_safety: allowWrites, confirmation: new FinanceConfirmationPolicy() });
+const run = (finance: ReturnType<typeof toolSet>, input: Row, snap: CapabilitySnapshot = manager, action: string = ACTION) =>
+  finance.execute({ action_id: action as never, input: { club_id: clubId, ...input }, context, capability_snapshot: snap });
+type Preview = { preview_id: string; confirmation_token: string; summary: string; safe_summary: string; effects: Row[] };
+const previewOf = async (finance: ReturnType<typeof toolSet>, input: Row, action: string = ACTION): Promise<Preview> => {
+  const shown = await run(finance, input, manager, action);
+  expect(shown.status).toBe("confirmation_required");
+  return (shown.result as unknown as { preview: Preview }).preview;
+};
+const confirmed = async (finance: ReturnType<typeof toolSet>, input: Row, action: string = ACTION) => {
+  const preview = await previewOf(finance, input, action);
+  return run(finance, { ...input, confirmation: { preview_id: preview.preview_id, confirmation_token: preview.confirmation_token } }, manager, action);
+};
+/** The plan and the settings the preview of create reads. */
+const previewReads = (request: ComvenioApiRequest, fourEyes: JsonValue = true): JsonValue | undefined =>
+  request.path === planPath ? { id: planId, club_id: clubId, year: 2026, period_start: "2026-01-01", period_end: "2026-12-31" }
+    : request.path === settingsPath ? { club_id: clubId, audit_link_four_eyes: fourEyes } : undefined;
+
+const createInput: Row = {
+  operation: "create", finance_plan_id: planId, auditor: { name: "Erika Muster", email: EMAIL }, appointment_basis: BASIS, valid_until: "2027-03-31",
+};
+
+describe("finance-audit-assignment v2 § 8.2: list mit Zeilen ohne Konto", () => {
+  test("eine Zeile der Art LINK (user_id null) wird ausgegeben, mit Name, E-Mail, Beschluss, Link ohne Code und Zusammenfassung", async () => {
+    const { client } = recording(() => [
+      linkRow({ independent: true, notice_created_state: "QUEUED", device_state: "PENDING", device_waiting_since: "2027-01-08T09:20:00Z", four_eyes_possible: true, summary: summary() }),
+      linkRow({ ...accountFields, id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", independent: true, notice_created_state: null, device_state: null, device_waiting_since: null, summary: summary({ device_state: null, device_approved_by_name: null }) }),
+    ]);
+    const rows = (await run(toolSet(client), { operation: "list", kinds: ["ACCOUNT", "LINK"] })).result as Row[];
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({
+      user_id: null, auditor_kind: "LINK", auditor_key: auditorKey, auditor_name: "Erika Muster", auditor_email: EMAIL, appointment_basis: BASIS,
+      access_detail_visibility: "AFTER_END", device_state: "PENDING", device_waiting_since: "2027-01-08T09:20:00Z", four_eyes_possible: true,
+      link: { link_state: "ISSUED", reissue_count: 0, issued_by: actorId }, summary: { redeem_count: 2, device_approved_by_name: "Vera Vorstand" },
+    });
+    expect(rows[0]).not.toHaveProperty("created_by");
+    expect(rows[1]).toMatchObject({ user_id: userId, auditor_kind: "ACCOUNT", link: null });
+  });
+
+  test("eine Zeile mit user_id null ist auch ohne kinds in der Eingabe lesbar", async () => {
+    const { client } = recording(() => [linkRow({ independent: true, notice_created_state: "QUEUED" })]);
+    expect(((await run(toolSet(client), { operation: "list" })).result as Row[])[0]).toMatchObject({ user_id: null, auditor_name: "Erika Muster" });
+  });
+
+  test("kinds geht als Komma-Liste an den Dienst; ohne kinds bleibt die Abfrage wie bisher", async () => {
+    const { calls, client } = recording(() => []);
+    await run(toolSet(client), { operation: "list", kinds: ["ACCOUNT", "LINK"], include_ended: true });
+    await run(toolSet(client), { operation: "list" });
+    expect(calls.map((call) => call.query ?? {})).toEqual([{ kinds: "ACCOUNT,LINK", include_ended: "true" }, {}]);
+  });
+
+  test("ein Code, den der Dienst gegen den Vertrag in der Liste schickte, wird nicht ausgegeben", async () => {
+    const { client } = recording(() => [withCode({ notice: null, notice_created_state: "QUEUED" })]);
+    const answer = await run(toolSet(client), { operation: "list", kinds: ["LINK"] });
+    expect(JSON.stringify(answer)).not.toContain(CODE);
+  });
+
+  test("eine Antwort der Art ACCOUNT nach v2 (independent null, neue Felder) bleibt für create und end lesbar", async () => {
+    const account = linkRow({ ...accountFields, notice: "QUEUED" });
+    const { client } = recording((request) => (request.method === "GET" ? [] : account));
+    const done = await confirmed(toolSet(client), { operation: "create", finance_plan_id: planId, user_id: userId, valid_until: "2027-03-31" });
+    expect(done.result).toMatchObject({ id: assignmentId, user_id: userId, notice: "QUEUED" });
+    const ended = recording(() => linkRow({ ...accountFields, active: false, ended_at: "2027-01-10T08:00:00Z", notice: "QUEUED" }));
+    expect((await confirmed(toolSet(ended.client), { operation: "end", assignment_id: assignmentId })).result).toMatchObject({ active: false });
+  });
+});
+
+describe("finance-audit-assignment v2 § 12: Inventar", () => {
+  test("neue Teiloperationen mit Route, Risiko, Scope und Recht wie die Geschwister", () => {
+    const operations = HUB_ACTION_DEFINITIONS[ACTION]!.operations;
+    expect(Object.keys(operations).sort()).toEqual(["access_events", "access_summary", "candidates", "create", "device_remove", "end", "extend", "list", "notice", "reissue"]);
+    const base = "/clubs/{club_id}/finance/audit-assignments";
+    const routes = (name: string) => operations[name]!.backend_routes.map((route) => `${route.method} ${route.normalized_path_template}`);
+    expect(routes("reissue")).toEqual([`POST ${base}/{assignment_id}/link/reissue`]);
+    expect(routes("extend")).toEqual([`POST ${base}/{assignment_id}/extend`]);
+    expect(routes("device_remove")).toEqual([`DELETE ${base}/{assignment_id}/devices/{device_id}`]);
+    expect(routes("access_summary")).toEqual([`GET ${base}/{assignment_id}/access-summary`]);
+    expect(routes("access_events")).toEqual([`GET ${base}/{assignment_id}/access-events`]);
+    for (const name of ["reissue", "extend", "device_remove"]) {
+      expect(operations[name], name).toMatchObject({ required_scopes: ["finance.write"], risk_class: "critical_write", execution_gate: "confirmation" });
+    }
+    for (const name of ["access_summary", "access_events"]) {
+      expect(operations[name], name).toMatchObject({ required_scopes: ["finance.read"], risk_class: "read", execution_gate: "inline" });
+    }
+    for (const operation of Object.values(operations)) {
+      expect(operation.permission_policy.any_of).toEqual(["manage_finances", "manage_club_settings"]);
+      expect(operation.permission_policy.department_scope).toBe("forbidden");
+    }
+    // No session over the audit link in the CLI (§ 12).
+    expect(Object.values(operations).flatMap((operation) => operation.backend_routes).some((route) => route.normalized_path_template.includes("/audit-link/"))).toBe(false);
+  });
+});
+
+describe("finance-audit-assignment v2 § 8.2: create ohne Konto", () => {
+  test("Vorschau ohne E-Mail und ohne Schreiben; dann der Rumpf des Vertrags; die Antwort trägt den Code", async () => {
+    const { calls, client } = recording((request) => previewReads(request) ?? withCode());
+    const finance = toolSet(client);
+    const preview = await previewOf(finance, createInput);
+    expect(calls.map((call) => `${call.method} ${call.path}`).sort()).toEqual([`GET ${planPath}`, `GET ${settingsPath}`].sort());
+    expect(JSON.stringify(preview)).not.toContain(EMAIL);
+    expect(preview.safe_summary).toContain("Erika Muster");
+    expect(preview.safe_summary).toContain("genau einmal");
+    expect(preview.safe_summary.length).toBeLessThanOrEqual(1000);
+    expect(preview.effects[1]).toMatchObject({ type: "audit_assignment_create", auditor_kind: "LINK", auditor_name: "Erika Muster", appointment_basis: BASIS, valid_until: "2027-03-31" });
+
+    const done = await run(finance, { ...createInput, confirmation: { preview_id: preview.preview_id, confirmation_token: preview.confirmation_token } });
+    const posts = calls.filter((call) => call.method === "POST");
+    expect(posts.map((call) => call.path)).toEqual([baseUrl]);
+    expect(posts[0]?.body).toEqual({ finance_plan_id: planId, auditor: { name: "Erika Muster", email: EMAIL }, appointment_basis: BASIS, valid_until: "2027-03-31" });
+    expect(done.result).toMatchObject({
+      id: assignmentId, auditor_email: EMAIL, link: { code: CODE, link_state: "ISSUED" }, notice: "QUEUED", similar_check: "FULL",
+      four_eyes_possible: false, hints: ["FOUR_EYES_NOT_POSSIBLE"],
+    });
+    expect(String((done.result as Row).link_code_note)).toContain("nicht per E-Mail");
+  });
+
+  test("confirm_similar_name geht nur mit, wenn es gesetzt ist, und steht in der Vorschau", async () => {
+    const { calls, client } = recording((request) => previewReads(request) ?? withCode());
+    const finance = toolSet(client);
+    const input = { ...createInput, confirm_similar_name: true };
+    const preview = await previewOf(finance, input);
+    expect(preview.effects[1]).toMatchObject({ confirm_similar_name: true });
+    await run(finance, { ...input, confirmation: { preview_id: preview.preview_id, confirmation_token: preview.confirmation_token } });
+    expect(calls.find((call) => call.method === "POST")?.body).toMatchObject({ confirm_similar_name: true });
+  });
+
+  test("may_confirm und four_eyes_possible: nur, was vor dem Anlegen feststeht, sonst null", async () => {
+    const effectOf = async (fourEyes: JsonValue, extra: Row = {}) => {
+      const { client } = recording((request) => previewReads(request, fourEyes) ?? withCode());
+      return (await previewOf(toolSet(client), { ...createInput, ...extra })).effects[1]!;
+    };
+    // Four eyes on: whether a second person can approve the device is known only after the creation.
+    expect(await effectOf(true)).toMatchObject({ may_confirm: null, independent: null, four_eyes_possible: null, period_end: "2026-12-31", confirm_hints: ["independence_unknown", "four_eyes_unknown"] });
+    // Four eyes off: the service answers true as well (§ 2.3 no. 6).
+    expect(await effectOf(false)).toMatchObject({ four_eyes_possible: true, confirm_hints: ["independence_unknown"] });
+    // An older service has no such setting: unknown.
+    expect(await effectOf(null)).toMatchObject({ four_eyes_possible: null });
+    // The access ends with the period: the person can never confirm, whoever it is.
+    expect(await effectOf(true, { valid_until: "2026-12-31" })).toMatchObject({ may_confirm: false });
+  });
+
+  test("genau eines von user_id und auditor; Name, E-Mail und Beschluss vor jeder Vorschau geprüft, mit dem Code des Dienstes", async () => {
+    const { calls, client } = recording(() => withCode());
+    const finance = toolSet(client);
+    const { auditor: _auditor, ...nobody } = createInput;
+    const { appointment_basis: _basis, ...withoutBasis } = createInput;
+    const cases: Array<[Row, string]> = [
+      [nobody, "audit_assignee_ambiguous"],
+      [{ ...createInput, user_id: userId }, "audit_assignee_ambiguous"],
+      [{ operation: "create", finance_plan_id: planId, user_id: userId, valid_until: "2027-03-31", appointment_basis: BASIS }, "audit_assignee_ambiguous"],
+      [{ operation: "create", finance_plan_id: planId, user_id: userId, valid_until: "2027-03-31", confirm_similar_name: true }, "audit_assignee_ambiguous"],
+      [withoutBasis, "audit_appointment_required"],
+      [{ ...createInput, appointment_basis: "  " }, "audit_appointment_required"],
+      [{ ...createInput, auditor: { name: "E", email: EMAIL } }, "audit_auditor_invalid"],
+      [{ ...createInput, auditor: { name: "Erika Muster", email: "keine-adresse" } }, "audit_auditor_invalid"],
+    ];
+    for (const [input, detail] of cases) {
+      const error = await run(finance, input).catch((cause: unknown) => cause) as { code: string; detail?: string; message: string };
+      expect({ code: error.code, detail: error.detail }, detail).toEqual({ code: "VALIDATION_FAILED", detail });
+      expect(error.message).not.toContain(EMAIL);
+    }
+    await expect(run(finance, { ...createInput, auditor: { name: "Erika Muster", email: EMAIL, phone: "1" } })).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe("finance-audit-assignment v2 § 8.2: reissue, extend, device_remove", () => {
+  test("reissue: Vorschau, POST /{id}/link/reissue mit leerem Rumpf, neuer Code in der Antwort", async () => {
+    const { calls, client } = recording(() => withCode({ similar_check: null }));
+    const finance = toolSet(client);
+    const preview = await previewOf(finance, { operation: "reissue", assignment_id: assignmentId });
+    expect(calls).toHaveLength(0);
+    expect(preview.summary).toBe("audit-assignment: reissue");
+    expect(preview.safe_summary).toContain("bisherige");
+    expect(preview.effects[1]).toMatchObject({ type: "audit_link_reissue", assignment_id: assignmentId });
+    const done = await run(finance, { operation: "reissue", assignment_id: assignmentId, confirmation: { preview_id: preview.preview_id, confirmation_token: preview.confirmation_token } });
+    expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([`POST ${baseUrl}/${assignmentId}/link/reissue`]);
+    expect(calls[0]?.body).toEqual({});
+    expect(done.result).toMatchObject({ link: { code: CODE } });
+  });
+
+  test("extend: POST /{id}/extend mit valid_until; neue Zeile ohne Code und ohne Codehinweis", async () => {
+    const { calls, client } = recording(() => linkRow({ extended_from_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", valid_until: "2027-06-30" }));
+    const finance = toolSet(client);
+    const input = { operation: "extend", assignment_id: assignmentId, valid_until: "2027-06-30" };
+    const preview = await previewOf(finance, input);
+    expect(preview.safe_summary).toContain("2027-06-30");
+    expect(preview.effects[1]).toMatchObject({ type: "audit_assignment_extend", assignment_id: assignmentId, valid_until: "2027-06-30" });
+    const done = await run(finance, { ...input, confirmation: { preview_id: preview.preview_id, confirmation_token: preview.confirmation_token } });
+    expect(calls.map((call) => [`${call.method} ${call.path}`, call.body])).toEqual([[`POST ${baseUrl}/${assignmentId}/extend`, { valid_until: "2027-06-30" }]]);
+    expect(done.result).toMatchObject({ extended_from_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", valid_until: "2027-06-30" });
+    expect((done.result as { link: Row }).link).not.toHaveProperty("code");
+    expect(done.result).not.toHaveProperty("link_code_note");
+  });
+
+  test("device_remove: DELETE /{id}/devices/{device_id}; 204 heißt entfernt", async () => {
+    const { calls, client } = recording(() => null);
+    const finance = toolSet(client);
+    const input = { operation: "device_remove", assignment_id: assignmentId, device_id: deviceId };
+    const preview = await previewOf(finance, input);
+    expect(preview.effects[1]).toMatchObject({ type: "audit_device_remove", assignment_id: assignmentId, device_id: deviceId });
+    const done = await run(finance, { ...input, confirmation: { preview_id: preview.preview_id, confirmation_token: preview.confirmation_token } });
+    expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([`DELETE ${baseUrl}/${assignmentId}/devices/${deviceId}`]);
+    expect(done.result).toEqual({ deleted: true });
+  });
+
+  test("Kennungen, die keine UUID sind, gehen nie in den Pfad", async () => {
+    const { calls, client } = recording(() => null);
+    const finance = toolSet(client);
+    for (const operation of ["reissue", "access_summary", "access_events"]) {
+      await expect(run(finance, { operation, assignment_id: "../../mine" })).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+    }
+    await expect(run(finance, { operation: "device_remove", assignment_id: assignmentId, device_id: "../x" })).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+    expect(calls).toHaveLength(0);
+  });
+
+  test("end einer Zuweisung ohne Konto: Antwort lesbar, ohne E-Mail und ohne Code", async () => {
+    const { client } = recording(() => linkRow({ active: false, ended_at: "2027-01-10T08:00:00Z", link: null, notice: "QUEUED" }));
+    const done = await confirmed(toolSet(client), { operation: "end", assignment_id: assignmentId });
+    expect(done.result).toMatchObject({ active: false, auditor_kind: "LINK", auditor_name: "Erika Muster", notice: "QUEUED" });
+    expect(JSON.stringify(done.result)).not.toContain(EMAIL);
+  });
+});
+
+describe("finance-audit-assignment v2 § 7.4: access_summary und access_events", () => {
+  test("access_summary nennt auch, wer das Gerät freigegeben hat", async () => {
+    const { calls, client } = recording(() => summary());
+    const answer = await run(toolSet(client), { operation: "access_summary", assignment_id: assignmentId });
+    expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([`GET ${baseUrl}/${assignmentId}/access-summary`]);
+    expect(answer.result).toEqual(summary() as never);
+  });
+
+  test("access_events: before, limit und kinds als Abfrage; die Zeilen mit Zuweisung und Einzelheiten", async () => {
+    const event: Row = {
+      id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", audit_assignment_id: assignmentId, at: "2027-01-09T10:15:00.123456Z", kind: "DEVICE_APPROVED",
+      route: null, target_id: deviceId, status: null, session_id: null, details: { device_id: deviceId, by: actorId }, row_hash: "a".repeat(64), prev_hash: "0".repeat(64),
+    };
+    // v2.1 § 7 no. 2: a redemption another service prevented carries the error code as the reason.
+    const prevented: Row = { ...event, id: "efefefef-efef-4fef-8fef-efefefefefef", kind: "REDEEM_OK", route: "POST /audit-link/redeem", target_id: null, status: 503, details: { matched: null, independent: null, reason: "member_service_unavailable" } };
+    const { calls, client } = recording(() => ({ detail_visible: true, summary: summary(), events: [event, prevented] }));
+    const answer = await run(toolSet(client), { operation: "access_events", assignment_id: assignmentId, kinds: ["DEVICE_APPROVED", "READ"], limit: 20, before: "2027-02-01T00:00:00Z" });
+    expect(calls.map((call) => [call.path, call.query])).toEqual([[`${baseUrl}/${assignmentId}/access-events`, { kinds: "DEVICE_APPROVED,READ", limit: "20", before: "2027-02-01T00:00:00Z" }]]);
+    const { row_hash: _row, prev_hash: _prev, ...shown } = event;
+    expect(answer.result).toMatchObject({ detail_visible: true, events: [shown, { details: { reason: "member_service_unavailable" } }] });
+    expect(answer.result).not.toHaveProperty("detail_note");
+  });
+
+  test("zurückgehaltene Einzelzeilen werden als solche benannt, nicht als leeres Protokoll", async () => {
+    const { client } = recording(() => ({ detail_visible: false, summary: summary(), events: [] }));
+    const result = (await run(toolSet(client), { operation: "access_events", assignment_id: assignmentId })).result as Row;
+    expect(result).toMatchObject({ detail_visible: false, events: [] });
+    expect(String(result.detail_note)).toContain("nach Ende der Prüfung sichtbar");
+  });
+
+  test("mit view_finances allein ist das Protokoll nicht erlaubt", async () => {
+    const { calls, client } = recording(() => summary());
+    for (const operation of ["access_summary", "access_events"]) {
+      await expect(run(toolSet(client), { operation, assignment_id: assignmentId }, snapshot({ view_finances: true }))).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    }
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe("finance-audit-assignment v2 § 12: Einstellungen", () => {
+  const audit = { audit_link_four_eyes: true, audit_access_detail_visibility: "AFTER_END", audit_person_retention_years: 3 };
+  test("show und update zeigen die drei Einstellungen; andere gesperrte Felder bleiben weg", async () => {
+    const { calls, client } = recording(() => ({ club_id: clubId, required_auditors: 2, ...audit, created_by: actorId, audit_log: "x" }));
+    const finance = toolSet(client);
+    const shown = await run(finance, { operation: "show" }, manager, SETTINGS);
+    expect(shown.result).toMatchObject(audit);
+    expect(shown.result).not.toHaveProperty("created_by");
+    expect(shown.result).not.toHaveProperty("audit_log");
+    const updated = await run(finance, { operation: "update", data: { audit_link_four_eyes: false } }, manager, SETTINGS);
+    expect(updated.result).toMatchObject(audit);
+    expect(calls[1]?.body).toEqual({ audit_link_four_eyes: false });
+  });
+});
+
+describe("finance-audit-assignment v2: der Code im gespeicherten Ergebnis", () => {
+  test("create und reissue: gespeichert wird ohne Code und ohne E-Mail, mit dem Weg zu einem neuen Code", () => {
+    for (const operation of ["create", "reissue"]) {
+      const kept = storedWriteResult(ACTION, operation, withCode({ link_code_note: "x" })) as Row;
+      expect(JSON.stringify(kept), operation).not.toContain(CODE);
+      expect(JSON.stringify(kept), operation).not.toContain(EMAIL);
+      expect(kept).toMatchObject({ id: assignmentId, link: { link_state: "ISSUED" } });
+      expect(String(kept.link_code_note)).toContain("reissue");
+    }
+    // An assignment with an account has no code: its stored result stays the answer.
+    const account = linkRow({ ...accountFields, notice: "QUEUED" });
+    expect(storedWriteResult(ACTION, "create", account)).not.toHaveProperty("link_code_note");
+  });
+});
+
+// The codes of § 8.1, § 8.2, § 8.4 and v2.1 § 8 with the kind the CLI shows.
+const CODES: Readonly<Record<string, string>> = {
+  audit_session_invalid: "AUTH_REQUIRED", device_id_required: "VALIDATION_FAILED", no_grant: "PERMISSION_DENIED",
+  audit_link_approval_declaration_required: "VALIDATION_FAILED", audit_link_not_found: "NOT_FOUND", audit_link_expired: "CONFLICT",
+  audit_link_code_wrong: "AUTH_REQUIRED", audit_link_locked: "CONFLICT", audit_link_rate_limited: "RATE_LIMITED", audit_link_device_limit: "CONFLICT",
+  audit_link_four_eyes: "PERMISSION_DENIED", audit_session_recheck_required: "CONFLICT", audit_independence_declaration_required: "VALIDATION_FAILED",
+  audit_bundle_running: "CONFLICT", audit_link_not_configured: "CONFLICT", user_service_unavailable: "CONFLICT",
+  member_service_unavailable: "UPSTREAM_UNAVAILABLE", audit_log_unavailable: "UPSTREAM_UNAVAILABLE",
+  audit_assignee_ambiguous: "VALIDATION_FAILED", audit_auditor_name_similar: "CONFLICT", audit_auditor_invalid: "VALIDATION_FAILED",
+  audit_appointment_required: "VALIDATION_FAILED", audit_link_use_reissue: "CONFLICT", audit_link_reissue_limit: "RATE_LIMITED",
+  audit_remark_text_invalid: "VALIDATION_FAILED", audit_remark_entry_invalid: "VALIDATION_FAILED", audit_remark_limit: "CONFLICT",
+  audit_remark_closed: "CONFLICT", audit_remark_answered: "CONFLICT",
+  audit_assignment_not_link: "CONFLICT", audit_link_device_removed: "CONFLICT", audit_device_not_found: "NOT_FOUND", audit_remark_not_found: "NOT_FOUND",
+  audit_remark_not_yours: "PERMISSION_DENIED", kinds_invalid: "VALIDATION_FAILED",
+};
+
+describe("finance-audit-assignment v2 § 12: die Codes", () => {
+  test("jeder Code steht in FINANCE_DETAIL_CODES, hat seine Art mit deutschem und englischem Satz und eine Zeile in docs/fehlerbilder.md", async () => {
+    const docs = await Bun.file(new URL("../../../docs/fehlerbilder.md", import.meta.url)).text();
+    for (const [code, kind] of Object.entries(CODES)) {
+      expect(FINANCE_DETAIL_CODES.has(code), code).toBe(true);
+      expect(PUBLIC_REASON_SENTENCES[code]?.code, code).toBe(kind as never);
+      expect(PUBLIC_REASON_SENTENCES[code]!.de.length, code).toBeGreaterThan(20);
+      expect(PUBLIC_REASON_SENTENCES[code]!.en.length, code).toBeGreaterThan(20);
+      expect(docs.split("\n").some((line) => line.startsWith(`| \`Fehler ${kind}\` mit`) && line.split("|")[1]!.includes(`\`${code}\``)), `${code}: ${kind}`).toBe(true);
+    }
+  });
+
+  test("409, 422 und 429 der Verwaltung erreichen den Menschen mit Code und Satz, in der Form des Dienstes", () => {
+    for (const code of ["audit_auditor_name_similar", "audit_link_use_reissue", "audit_assignment_not_link", "audit_auditor_invalid", "audit_appointment_required", "audit_assignee_ambiguous", "kinds_invalid", "audit_link_reissue_limit"]) {
+      const kind = CODES[code]!;
+      const failure = createConnectorError({ code: kind as never, message: "x", detail: `${code}: The English text of the service, erika@example.org`, request_id: context.request_id, retryable: false });
+      const shown = JSON.stringify(publicToolError(context, "https://example.test", failure, "write", ACTION));
+      expect(shown, code).toContain(`"detail":"${code}"`);
+      expect(shown, code).toContain(PUBLIC_REASON_SENTENCES[code]!.de.slice(0, 40));
+      expect(shown, code).not.toContain("English text");
+      expect(shown, code).not.toContain(EMAIL);
+    }
+  });
+
+  test("429 audit_notice_limit behält seinen Code auch in der Form des Dienstes", () => {
+    const failure = createConnectorError({ code: "RATE_LIMITED", message: "x", detail: "audit_notice_limit: The notice was sent again 3 times already", request_id: context.request_id, retryable: false });
+    expect(JSON.stringify(publicToolError(context, "https://example.test", failure, "write", ACTION).structuredContent)).toContain('"detail":"audit_notice_limit"');
+    expect(JSON.stringify(publicToolError(context, "https://example.test", failure, "write", "cai.finance.01.plan_list").structuredContent)).not.toContain('"detail":"audit_notice_limit"');
+  });
+
+  test("404 audit_device_not_found nennt das Gerät; jede andere 404 bleibt allgemein", async () => {
+    const input = { operation: "device_remove", assignment_id: assignmentId, device_id: deviceId };
+    for (const [detail, kept] of [["audit_device_not_found", true], ["audit_assignment_not_found", false]] as const) {
+      const { client } = recording(() => { throw createConnectorError({ code: "NOT_FOUND", message: "x", detail: `${detail}: Unknown`, request_id: context.request_id, retryable: false }); });
+      const error = await confirmed(toolSet(client), input).catch((cause: unknown) => cause) as { code: string; detail?: string };
+      expect({ code: error.code, detail: error.detail }).toEqual({ code: "NOT_FOUND", detail: kept ? detail : undefined });
+      const shown = JSON.stringify(publicToolError(context, "https://example.test", error, "write", ACTION).structuredContent);
+      expect(shown.includes(`"detail":"${detail}"`)).toBe(kept);
+    }
+  });
+
+  test("403 audit_link_four_eyes bei grant_add behält seinen Code; unter einer anderen Operation bleibt die 403 allgemein", async () => {
+    const denied = () => createConnectorError({ code: "PERMISSION_DENIED", message: "x", detail: "audit_link_four_eyes: Someone who knows the code", request_id: context.request_id, retryable: false });
+    const target = { id: deviceId, user_id: userId, kind: "browser", label: "Browser", public_key: "p", created_at: null };
+    const { calls, client } = recording((request) => { if (request.method === "POST") throw denied(); return { waiting_devices: [target] }; });
+    const grant = { operation: "grant_add", grant_id: "abababab-abab-4bab-8bab-abababababab", user_id: userId, device_id: deviceId, wrapped: "x".repeat(80) };
+    const error = await confirmed(toolSet(client), grant, CRYPTO).catch((cause: unknown) => cause) as { code: string; detail?: string };
+    expect(calls.some((call) => call.method === "POST")).toBe(true);
+    expect({ code: error.code, detail: error.detail }).toEqual({ code: "PERMISSION_DENIED", detail: "audit_link_four_eyes" });
+    const shown = JSON.stringify(publicToolError(context, "https://example.test", error, "write", CRYPTO));
+    expect(shown).toContain('"detail":"audit_link_four_eyes"');
+    expect(shown).toContain("Vier-Augen-Prinzip");
+
+    const other = recording(() => { throw denied(); });
+    const generic = await confirmed(toolSet(other.client), { operation: "reissue", assignment_id: assignmentId }).catch((cause: unknown) => cause) as { code: string; detail?: string };
+    expect({ code: generic.code, detail: generic.detail }).toEqual({ code: "PERMISSION_DENIED", detail: undefined });
+  });
+
+  test("503 audit_link_not_configured und user_service_unavailable heißen: nichts geschrieben; member_service_unavailable bleibt ein Ausfall", async () => {
+    const answering = (detail: string, service: ComvenioApiRequest["service"] = "finance") => createComvenioApiClient(
+      { gatewayBaseUrl: "https://api.comvenio.app" }, { fetch: async () => new Response(JSON.stringify({ detail }), { status: 503 }) },
+    ).request({ method: "POST", service, path: `${baseUrl}/${assignmentId}/link/reissue`, context, body: {} }).then(() => { throw new Error("expected a refusal"); }, (cause: unknown) => cause as { code: string; detail?: string; nothing_written?: boolean });
+    for (const code of ["audit_link_not_configured", "user_service_unavailable"]) {
+      const error = await answering(`${code}: The English text`);
+      expect(error, code).toMatchObject({ code: "CONFLICT", detail: code, nothing_written: true });
+      expect(JSON.stringify(publicToolError(context, "https://example.test", error, "write", ACTION).structuredContent), code).toContain("Es wurde nichts geschrieben.");
+      // The same word of another service, or as the text of a 409, claims nothing.
+      expect((await answering(`${code}: The English text`, "event")).code, code).toBe("UPSTREAM_UNAVAILABLE");
+      const claimed = createConnectorError({ code: "CONFLICT", message: "x", detail: code, request_id: context.request_id, retryable: false });
+      expect(JSON.stringify(publicToolError(context, "https://example.test", claimed, "write", ACTION).structuredContent), code).not.toContain("Es wurde nichts geschrieben.");
+    }
+    const outage = await answering("member_service_unavailable: The rights could not be established");
+    expect(outage.code).toBe("UPSTREAM_UNAVAILABLE");
+    expect(publicToolError(context, "https://example.test", outage, "write", ACTION).structuredContent).toMatchObject({ code: "OUTCOME_UNKNOWN" });
+    expect(publicToolError(context, "https://example.test", outage, "read", ACTION).structuredContent).toMatchObject({ code: "UPSTREAM_UNAVAILABLE", detail: "member_service_unavailable" });
+  });
+});

@@ -1028,6 +1028,8 @@ const REVIEWED_REFUSALS_OF_ACTION: ReadonlyMap<string, string> = new Map([
   ["target_has_no_finance_right", "cai.finance.40.crypto"],
   // finance-audit-assignment v1.3 § 2: only a person with an effective, independent assignment sets the label.
   ["audit_label_assignee_only", "cai.finance.21.plan_period"],
+  // finance-audit-assignment v2 § 2.3 no. 4: whoever knows the code may not approve the device (grant_add).
+  ["audit_link_four_eyes", "cai.finance.40.crypto"],
   // festival-setup v2 § 2.4: naming needs the club-wide view_members; tells nothing about another club or person.
   ["festival_lead_auswahl_ohne_recht", "cai.event.50.festival_lead"],
   // event-kurzadresse v1 § 4.10: the switch of the club and the missing right at the other event; they name no other club.
@@ -1063,6 +1065,9 @@ const REVIEWED_NOT_FOUND: ReadonlyMap<string, string> = new Map([
   // finance-key-grant-cli v1 § 5: the preview of grant_add found the device not in the club's
   // waiting list; nothing was sent. The list is the one of the club of the sign-in.
   ["device_not_waiting", "cai.finance.40.crypto"],
+  // finance-audit-assignment v2 § 8.2: the device is not one of the assignment (device_remove). The
+  // service answers it after the assignment was found in the club of the sign-in.
+  ["audit_device_not_found", "cai.finance.48.audit_assignment"],
   // finance-opening-correction v1 § 2, § 3: plan or account not of the club of the sign-in, or not
   // kept in the plan. The tool set passes it only for the two correction operations; its reviewed
   // sentence ("Nicht gefunden – oder für diese Anmeldung nicht sichtbar.") is the visible detail.
@@ -1485,8 +1490,12 @@ function fontRefusalDetail(actionId: string | undefined, detail: string | undefi
   return FONT_REFUSAL_FORMS.get(actionId)?.(detail) ? detail : null;
 }
 
+/** Kinds whose detail may be "<code>: <english text>" of the finance-service; only the code selects a sentence. */
+const FINANCE_CODED: ReadonlySet<string> = new Set(["VALIDATION_FAILED", "RATE_LIMITED", "UPSTREAM_UNAVAILABLE"]);
+/** finance-audit-assignment v1.4 § 2.5 and v2 § 2.2 no. 6: how often notice and reissue go out per assignment. */
+const AUDIT_LIMITS: ReadonlySet<string> = new Set(["audit_notice_limit", "audit_link_reissue_limit"]);
 /** Reasons whose fixed sentence says nothing was written: only with the client's mark. */
-const MARKED_REASONS: ReadonlySet<string> = new Set(["recording_clock_behind", "switch_evidence_unavailable", "scaffold_writes_disabled", "scaffold_phases_disabled", "design_check_unavailable", "file_check_unavailable", "area_image_check_unavailable", "pruefung_nicht_moeglich", "mitglied_nicht_pruefbar", "mitglieder_nicht_verfuegbar", "empfaenger_nicht_ermittelbar", "festival_lead_nicht_pruefbar"]);
+const MARKED_REASONS: ReadonlySet<string> = new Set(["recording_clock_behind", "switch_evidence_unavailable", "scaffold_writes_disabled", "scaffold_phases_disabled", "design_check_unavailable", "file_check_unavailable", "area_image_check_unavailable", "pruefung_nicht_moeglich", "mitglied_nicht_pruefbar", "mitglieder_nicht_verfuegbar", "empfaenger_nicht_ermittelbar", "festival_lead_nicht_pruefbar", "audit_link_not_configured", "user_service_unavailable"]);
 
 /**
  * The customer-facing tool error: public code, cause and next command from
@@ -1531,7 +1540,8 @@ export function publicToolError(
   const markedChecked = statedReason !== null && MARKED_REASONS.has(statedReason) && !marked ? null : statedReason;
   // FPS-1: a 422 of the finance-service arrives as "<code>" or "<code>: <english text>". Its
   // reviewed code (not the text) selects the sentence of the code, like the conflicts above.
-  const financeRefusal = connectorError?.code === "VALIDATION_FAILED" && markedChecked !== null
+  // finance-audit-assignment v2 § 8.1, § 8.2: the same for a limit (429) and an outage (503) with a code.
+  const financeRefusal = connectorError !== null && FINANCE_CODED.has(connectorError.code) && markedChecked !== null
     ? publicDetail(markedChecked) : null;
   const reviewedReason = financeRefusal !== null && FINANCE_DETAIL_CODES.has(financeRefusal) ? financeRefusal : markedChecked;
   const requiredScopes = connectorError?.required_scopes
@@ -1592,9 +1602,9 @@ export function publicToolError(
     ? fontRefusalDetail(actionId, connectorError.detail)
     : null;
   const passedDetail = fontDetail ?? (connectorError?.detail
-    // finance-audit-assignment v1.4 § 2.5: the limit of the resend names itself (a wait of a minute does not lift it).
+    // finance-audit-assignment v1.4 § 2.5, v2 § 2.2: the limits of the resend name themselves (a wait of a minute does not lift them).
     && (connectorError.code === "CONFLICT" || connectorError.code === "VALIDATION_FAILED" || reviewedRefusal || reviewedNotFound
-      || (connectorError.code === "RATE_LIMITED" && actionId === "cai.finance.48.audit_assignment" && connectorError.detail === "audit_notice_limit"))
+      || (connectorError.code === "RATE_LIMITED" && actionId === "cai.finance.48.audit_assignment" && AUDIT_LIMITS.has(publicDetail(connectorError.detail) ?? "")))
     ? publicDetail(connectorError.detail)
     : null);
   // A reason that says "nothing was written" travels as detail only with the client's mark too:

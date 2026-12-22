@@ -441,9 +441,11 @@ eine Korrektur nur als Ganzes (`cai.finance.25.entry_correction` mit `reverse`).
 
 ### Kassenprüfung zuweisen
 
-Wer die Vereinsfinanzen verwaltet, weist einem Mitglied ein Haushaltsjahr zur Kassenprüfung zu,
-sieht die Zuweisungen und beendet sie. Alle drei Schritte setzen das Recht „Finanzen verwalten“
-voraus (auch das Lesen der Liste) und gelten für den ganzen Verein, nicht für eine Abteilung.
+Wer die Vereinsfinanzen verwaltet, weist einem Mitglied oder einer Person ohne Konto (siehe
+„Prüfer ohne Konto“) ein Haushaltsjahr zur Kassenprüfung zu, sieht die Zuweisungen und beendet
+sie. Alle Schritte setzen das Recht „Finanzen verwalten“ voraus (auch das Lesen der Liste) und
+gelten für den ganzen Verein, nicht für eine Abteilung. Die Kennung der Zuweisung steht hinter der
+Operation (`… end <zuweisungs-id>`) oder als `assignment_id` in `--input`.
 
 1. Zuweisungen lesen: `comvenio finance run audit-assignment list` (mit
    `--input '{"include_ended": true}'` auch beendete und abgelaufene). Die Zeile nennt Jahr und
@@ -459,8 +461,10 @@ voraus (auch das Lesen der Liste) und gelten für den ganzen Verein, nicht für 
 3. Zuweisen: `comvenio finance run audit-assignment create --input '{"finance_plan_id": "…",
    "user_id": "…", "valid_until": "2027-03-31"}'`. Die Person muss Mitglied des Vereins sein, der
    Plan darf kein Entwurf sein, und der letzte Tag liegt frühestens heute und höchstens 12 Monate
-   in der Zukunft. Je Person und Plan gibt es nur eine wirksame Zuweisung; verlängern heißt
-   beenden und neu zuweisen. Der Befehl endet mit der Vorschau und nennt unter `next_step` den
+   in der Zukunft. Je Person und Plan gibt es nur eine wirksame Zuweisung; mehr Zeit gibt
+   `comvenio finance run audit-assignment extend <zuweisungs-id> --until 2027-06-30` (die Zuweisung
+   bekommt dabei eine neue Kennung). `create` und `extend` nehmen den letzten Tag mit `--until`,
+   `create` den Plan mit `--plan`. Der Befehl endet mit der Vorschau und nennt unter `next_step` den
    Befehl `comvenio action confirm …`; erst die Bestätigung schreibt. Die Vorschau rechnet
    `may_confirm` aus: ob die Person als unabhängig gilt und ob `valid_until` nach dem Ende des
    Zeitraums (`period_end`) des Plans liegt; sonst steht in `confirm_hints` der Grund und der Text
@@ -475,6 +479,56 @@ voraus (auch das Lesen der Liste) und gelten für den ganzen Verein, nicht für 
 5. Hinweis erneut senden: `comvenio finance run audit-assignment notice --input
    '{"assignment_id": "…"}'`, höchstens dreimal je Zuweisung (danach `audit_notice_limit`); eine
    beendete Zuweisung ergibt `audit_assignment_ended`. Der Hinweis ist kein Zugang.
+
+#### Prüfer ohne Konto
+
+Eine Person ohne Konto bei Comvenio prüft über einen Prüflink mit Code. Der Link geht per E-Mail an
+sie; den Code gibst du ihr selbst, persönlich oder am Telefon.
+
+1. Zuweisen: `comvenio finance run audit-assignment create --plan <plan-id> --name "Erika Muster"
+   --email erika@example.org --appointment-basis "Mitgliederversammlung 14.03.2026, TOP 5" --until
+   2027-03-31`. `--appointment-basis` nennt den Beschluss, mit dem die Person bestellt wurde (3 bis
+   300 Zeichen). Der Befehl endet mit der Vorschau; sie nennt Name, Beschluss und Enddatum, nie die
+   E-Mail-Adresse. Ob die Person unabhängig ist, prüft Comvenio erst beim Anlegen: `may_confirm`
+   ist deshalb `null`, oder `false`, wenn sie schon wegen des Enddatums nicht bestätigen kann.
+2. **Der Code erscheint genau einmal:** in der Antwort auf `comvenio action confirm …`, unter
+   `link.code`. Er wird nirgends gespeichert; auch eine Wiederholung mit demselben Schlüssel nennt
+   ihn nicht mehr. Notiere ihn und gib ihn nicht per E-Mail weiter. Ging er verloren:
+   `comvenio finance run audit-assignment reissue <zuweisungs-id>`.
+3. Neu senden: `reissue` erzeugt einen neuen Link und einen neuen Code; der bisherige Link gilt
+   sofort nicht mehr und offene Sitzungen enden. Der Befehl bestätigt selbst und zeigt den Code
+   einmal. Das geht höchstens fünfmal je Zuweisung (danach `audit_link_reissue_limit`). `notice` gilt
+   nur für Mitglieder mit Konto (`audit_link_use_reissue`).
+4. Liste: `comvenio finance run audit-assignment list --kinds ACCOUNT,LINK`. Ohne `--kinds` stehen
+   nur Zuweisungen an Mitglieder mit Konto darin. Eine Person ohne Konto hat `user_id: null`, dazu
+   `auditor_name`, `auditor_email`, `appointment_basis`, den Stand des Links (`link.link_state`:
+   `ISSUED` ausgestellt, `REDEEMED` geöffnet, `LOCKED` gesperrt, `EXPIRED`, `REVOKED`), des Geräts
+   (`device_state`) und eine Zusammenfassung der Zugriffe.
+5. Vier Augen: Führt der Verein verschlüsselte Finanzdaten, gibt eine zweite Person das Gerät frei,
+   nicht wer den Code kennt. `four_eyes_possible` sagt, ob es eine solche Person gibt. Vor dem
+   Anlegen steht dort `null` (oder `true`, wenn der Verein die Regel abgeschaltet hat), die Antwort
+   nennt den genauen Wert. Das Gerät einer Person ohne Konto gibst du in der Web-App frei, weil dazu
+   eine Erklärung gehört; `comvenio finance grant` geht dafür nicht.
+6. Ein Gerät entfernen: `comvenio finance run audit-assignment device-remove <zuweisungs-id>
+   <geräte-id>`. Es lässt sich nicht wieder freigeben; die Person meldet ein neues an. Die Kennung
+   eines wartenden Geräts nennt `comvenio finance grant`, die eines freigegebenen `access-events`
+   (Art `DEVICE_APPROVED`, sobald einzelne Zugriffe sichtbar sind).
+7. Zugriffe ansehen: `… access-summary <zuweisungs-id>` zeigt die Zusammenfassung, `…
+   access-events <zuweisungs-id> --kinds READ,BUNDLE` einzelne Zugriffe (mit `--input
+   '{"limit": 100, "before": "…"}'` weiter zurück). Solange die Prüfung läuft, hält Comvenio die
+   einzelnen Zugriffe zurück (`detail_visible: false`), wenn der Verein das nicht anders einstellt.
+   Beides gibt es auch für Mitglieder mit Konto.
+
+Steht für denselben Plan schon eine Person mit ähnlichem Namen, lehnt Comvenio mit
+`audit_auditor_name_similar` ab. Ist es wirklich eine andere Person, den Befehl mit
+`--confirm-similar-name` wiederholen.
+
+Drei Einstellungen des Vereins gehören dazu (`comvenio finance run settings show`, ändern mit
+`comvenio finance run settings update --input '{"data": {"audit_link_four_eyes": true}}'`):
+`audit_link_four_eyes` (Vier-Augen-Freigabe des Geräts), `audit_access_detail_visibility`
+(`AFTER_END` oder `ALWAYS`: ab wann einzelne Zugriffe sichtbar sind) und
+`audit_person_retention_years` (1 bis 10 Jahre bis zum Löschen der Angaben zur Person). Den Prüflink
+selbst öffnet die Person im Browser; im CLI gibt es dafür keinen Zugang.
 
 **`has_finance_right`:** `true` heißt, die Person hat daneben ein Finanzrecht (im ganzen Verein
 oder an einer Abteilung). Die Zuweisung begrenzt sie dann nicht: Sie sieht weiter, was dieses
@@ -494,7 +548,8 @@ Grund steht in der Meldung).
 Das Kennzeichen „Haushaltsjahr geprüft“ setzt nur noch, wer eine wirksame, unabhängige
 Zuweisung für den Plan hat (`audit_label_assignee_only`, 403, bei `plan-period audit_label_set`
 und `finance pruefung --kennzeichnen`), und erst nach dem Ende des Zeitraums
-(`plan_period_not_ended`, 409). Jede Person bestätigt für sich; der Plan gilt als geprüft, wenn
+(`plan_period_not_ended`, 409). Verlangt Comvenio dabei die Erklärung zur eigenen Unabhängigkeit
+(`audit_independence_declaration_required`, 422), geht das nur in der Web-App. Jede Person bestätigt für sich; der Plan gilt als geprüft, wenn
 die Zahl der Bestätigungen die Einstellung des Vereins erreicht.
 
 ### Umsatzsteuer: Klärfälle, Erklärungen und Aufteilungsschlüssel
@@ -963,7 +1018,7 @@ Zweck: Der Arbeitsplatz des Kassiers für alles, was als Beleg hereinkommt: zuor
 - `cai.finance.45.payment_date_probe` — report (lesen) · Scopes: `finance.read`
 - `cai.finance.46.payment_date` — show, set, note (lesen, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.47.document_group` — show, create, add, replace, remove, dissolve, approve, reverse, note (lesen, ändern mit Bestätigung, ändern) · Scopes: `finance.read`, `finance.write`
-- `cai.finance.48.audit_assignment` — list, create, end, notice, candidates (lesen, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
+- `cai.finance.48.audit_assignment` — list, create, end, notice, reissue, extend, device_remove, access_summary, access_events, candidates (lesen, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.49.tax_clarification` — list, show, versions, resolve, reopen (lesen, ändern mit Bestätigung, ändern) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.50.tax_declaration` — list, show, create, update, delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.51.input_tax_key` — list, show, turnover_suggestion, create, update, delete, finalize (lesen, ändern, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`

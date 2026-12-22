@@ -385,8 +385,12 @@ async function upstreamBody(response: Response, liveMatch = false, tournament = 
   }
 }
 
-/** finance-service 503 codes that refuse before any write (steuerprofil v2.9 § 7, finanz-fluss v1.1a § 7). */
-const FINANCE_NOTHING_WRITTEN_503: ReadonlySet<string> = new Set(["recording_clock_behind", "switch_evidence_unavailable"]);
+/**
+ * finance-service 503 codes that refuse before any write (steuerprofil v2.9 § 7, finanz-fluss v1.1a § 7;
+ * finance-audit-assignment v2 § 8.1: the audit link is not set up, the accounts of an e-mail are unknown).
+ * member_service_unavailable is none of them: some routes answer it after a commit.
+ */
+const FINANCE_NOTHING_WRITTEN_503: ReadonlySet<string> = new Set(["recording_clock_behind", "switch_evidence_unavailable", "audit_link_not_configured", "user_service_unavailable"]);
 
 function upstreamError(
   status: number,

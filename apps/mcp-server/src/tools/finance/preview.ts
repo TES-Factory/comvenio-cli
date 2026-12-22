@@ -1,6 +1,7 @@
 import type { ComvenioApiClient } from "@comvenio/comvenio-client";
 import type { JsonValue, RequestContext } from "@comvenio/connector-contracts";
 import { createConnectorError, isConnectorError } from "@comvenio/connector-contracts";
+import { auditLinkCreatePreview, auditLinkStepPreview, type AuditPeriod } from "./audit-link.ts";
 import { request } from "./handlers.ts";
 import { OPENING_CORRECTION_ACTION, OPENING_CORRECTION_OPERATION, openingCorrectionPreview } from "./opening-correction.ts";
 import { DATA_REVERSALS, DOCUMENT_GROUP_ACTION, PAYMENT_DATE_ACTION, paymentNotesPreview, reversalPreview } from "./payment-notes.ts";
@@ -661,13 +662,22 @@ async function fundingPreview(operation: string, data: JsonObject, context: Requ
 type AuditReason = "FINANCE_RIGHT" | "BOOKED" | "CLOSED";
 const AUDIT_REASON_WORDS: Readonly<Record<AuditReason, string>> = { FINANCE_RIGHT: "verwaltet Finanzen", BOOKED: "hat im Jahr gebucht", CLOSED: "hat abgeschlossen" };
 function dayOf(value: JsonValue | undefined): string | null { return typeof value === "string" && /^\d{4}-\d{2}-\d{2}/u.test(value) ? value.slice(0, 10) : null; }
+async function auditPeriod(client: ComvenioApiClient | undefined, context: RequestContext, planId: string | null): Promise<AuditPeriod> {
+  if (!client || !context.club_id || !planId) return { known: false, end: null };
+  try {
+    const plan = record(await request(client, context, "GET", `/clubs/${context.club_id}/finance-plans/by-id/${planId}`));
+    // A plan of another club shows nothing: the preview runs before the service's own checks.
+    return plan.id === planId && plan.club_id === context.club_id ? { known: true, end: dayOf(plan.period_end) } : { known: false, end: null };
+  } catch {
+    return { known: false, end: null };
+  }
+}
 async function auditConfirmCheck(client: ComvenioApiClient | undefined, context: RequestContext, data: JsonObject): Promise<{ effect: { may_confirm: boolean | null; independent: boolean | null; not_independent_reason: JsonValue; period_end: string | null; confirm_hints: string[] }; sentences: string[] }> {
   const planId = typeof data.finance_plan_id === "string" ? data.finance_plan_id : null;
   const userId = typeof data.user_id === "string" ? data.user_id : null;
   let independent: boolean | null = null;
   let reason: AuditReason | null = null;
-  let periodKnown = false;
-  let periodEnd: string | null = null;
+  let period: AuditPeriod = { known: false, end: null };
   if (client && context.club_id && planId && userId) {
     try {
       const rows = await request(client, context, "GET", `/clubs/${context.club_id}/finance-plans/by-id/${planId}/audit-candidates`);
@@ -678,12 +688,9 @@ async function auditConfirmCheck(client: ComvenioApiClient | undefined, context:
         if (word === "FINANCE_RIGHT" || word === "BOOKED" || word === "CLOSED") reason = word;
       }
     } catch { /* unknown stays null */ }
-    try {
-      const plan = record(await request(client, context, "GET", `/clubs/${context.club_id}/finance-plans/by-id/${planId}`));
-      // A plan of another club shows nothing: the preview runs before the service's own checks.
-      if (plan.id === planId && plan.club_id === context.club_id) { periodKnown = true; periodEnd = dayOf(plan.period_end); }
-    } catch { /* unknown stays unread */ }
+    period = await auditPeriod(client, context, planId);
   }
+  const { known: periodKnown, end: periodEnd } = period;
   const validUntil = dayOf(data.valid_until as JsonValue);
   const hints: string[] = [];
   const sentences: string[] = [];
@@ -968,7 +975,12 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
   // read: the ids are checked by the service (404 for a plan of another club), and the answer
   // names the plan year and its label.
   let auditAssignment: Pick<K14PreviewContent, "safe_summary"> = {};
-  if (definition.action_id === "cai.finance.48.audit_assignment" && operation.operation === "create") {
+  if (definition.action_id === "cai.finance.48.audit_assignment" && operation.operation === "create" && data.auditor !== undefined) {
+    // finance-audit-assignment v2 § 12: a person without an account, never with the e-mail.
+    const shown = await auditLinkCreatePreview(data, await auditPeriod(client, context, typeof data.finance_plan_id === "string" ? data.finance_plan_id : null), context, client);
+    effects.push(shown.effect);
+    auditAssignment = { safe_summary: shown.safe_summary };
+  } else if (definition.action_id === "cai.finance.48.audit_assignment" && operation.operation === "create") {
     // finance-audit-assignment v1.3 § 5: may_confirm from the independence (candidates) and from
     // valid_until against period_end of the plan. null (never a guess) when a read fails.
     const check = await auditConfirmCheck(client, context, data);
@@ -998,6 +1010,12 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
       safe_summary: `Der Hinweis zur Zuweisung ${String(data.assignment_id)} wird erneut per Comvenio und E-Mail an die Person gesendet (höchstens 3 Wiederholungen). `
         + "Der Zugang ändert sich nicht; der Hinweis ist kein Zugang.",
     };
+  }
+  // finance-audit-assignment v2 § 2.2, § 5: a new link, a longer access, a device taken away.
+  const auditStep = definition.action_id === "cai.finance.48.audit_assignment" ? auditLinkStepPreview(operation.operation, data) : null;
+  if (auditStep) {
+    effects.push(auditStep.effect);
+    auditAssignment = { safe_summary: auditStep.safe_summary };
   }
   // steuerprofil v2: what the person confirms before a case is closed by hand, a declaration is
   // deleted or an input tax key is deleted or finalized. Nothing is read: the service refuses

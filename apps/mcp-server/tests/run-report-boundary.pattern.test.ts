@@ -167,7 +167,9 @@ const CONTENT: Record<string, { fields: readonly string[]; why: string }> = {
   "cai.finance.46.payment_date": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (finance/preview.ts)" },
   "cai.finance.47.document_group": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (finance/preview.ts)" },
   // Contract finance-audit-assignment v1 § 8: the summary is the connector's fixed "audit-assignment: <operation>" (an enum in the schema).
-  "cai.finance.48.audit_assignment": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (finance/preview.ts)" },
+  // v2 § 7.4: summary is an object of counts, times and states; the details of an event are typed by key, its reason is one
+  // code word without spaces (independence or the error code of a service that did not answer), never a sentence.
+  "cai.finance.48.audit_assignment": { fields: [".preview.summary", "$.summary", "[].summary", ".events[].details", ".events[].details.reason"], why: "the connector's fixed sentence of the confirmation preview (finance/preview.ts), the counts of the access protocol and the code words of its events" },
   // Contracts steuerprofil v2.4 § C, v2 § 5, v2.2 § A: the reason of the person who closed or reopened a case, the note of a declaration, the reason
   // of a key (all the club's own text, bounded), and the connector's fixed "<area>: <operation>" summary (an enum in the schema).
   "cai.finance.49.tax_clarification": { fields: ["$.reason", "[].reason", "[].before.reason", "[].after.reason", ".preview.summary"], why: "the club's own reason of a manual resolution or reopening (steuerprofil v2.4 § C.5), and the connector's fixed sentence of the confirmation preview (finance/preview.ts)" },

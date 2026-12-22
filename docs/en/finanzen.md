@@ -384,9 +384,11 @@ correction: book it on its position. A correction is only reversed as a whole
 
 ### Assigning a cash audit
 
-Whoever manages the club's finances assigns a member one budget year to audit, sees the
-assignments and ends them. All three steps need the right "manage finances" (the list too) and
-apply to the whole club, not to a department.
+Whoever manages the club's finances assigns a member or a person without an account (see "Auditors
+without an account") one budget year to audit, sees the assignments and ends them. All steps need
+the right "manage finances" (the list too) and apply to the whole club, not to a department. The id
+of the assignment stands behind the operation (`… end <assignment-id>`) or as `assignment_id` in
+`--input`.
 
 1. Read assignments: `comvenio finance run audit-assignment list` (with
    `--input '{"include_ended": true}'` also ended and expired ones). A row names the year and
@@ -402,8 +404,10 @@ apply to the whole club, not to a department.
 3. Assign: `comvenio finance run audit-assignment create --input '{"finance_plan_id": "…",
    "user_id": "…", "valid_until": "2027-03-31"}'`. The person must be a member of the club, the
    plan must not be a draft, and the last day lies today at the earliest and 12 months ahead at
-   the latest. A person and plan have only one effective assignment; to extend, end and assign
-   again. The command stops after the preview and names the command `comvenio action confirm …`
+   the latest. A person and plan have only one effective assignment; more time gives
+   `comvenio finance run audit-assignment extend <assignment-id> --until 2027-06-30` (the assignment
+   gets a new id). `create` and `extend` take the last day with `--until`, `create` the plan with
+   `--plan`. The command stops after the preview and names the command `comvenio action confirm …`
    under `next_step`; only the confirmation writes. The preview computes `may_confirm`: whether
    the person counts as independent and whether `valid_until` lies after the end of the period
    (`period_end`) of the plan; otherwise `confirm_hints` names the reason and the text says "the
@@ -417,6 +421,56 @@ apply to the whole club, not to a department.
 5. Send the notice again: `comvenio finance run audit-assignment notice --input
    '{"assignment_id": "…"}'`, at most three times per assignment (then `audit_notice_limit`); an
    ended assignment gives `audit_assignment_ended`. The notice is not an access.
+
+#### Auditors without an account
+
+A person without a Comvenio account audits over an audit link with a code. The link goes to them by
+e-mail; you pass on the code yourself, in person or by phone.
+
+1. Assign: `comvenio finance run audit-assignment create --plan <plan-id> --name "Erika Muster"
+   --email erika@example.org --appointment-basis "Mitgliederversammlung 14.03.2026, TOP 5" --until
+   2027-03-31`. `--appointment-basis` names the resolution that appointed the person (3 to 300
+   characters). The command stops after the preview; it names the person, the resolution and the last
+   day, never the e-mail address. Comvenio checks the independence only when it creates the
+   assignment: `may_confirm` is therefore `null`, or `false` when the last day alone rules it out.
+2. **The code appears exactly once:** in the answer to `comvenio action confirm …`, under
+   `link.code`. It is stored nowhere; a repeat with the same key does not name it again. Write it
+   down and do not pass it on by e-mail. If it got lost: `comvenio finance run audit-assignment
+   reissue <assignment-id>`.
+3. Send again: `reissue` makes a new link and a new code; the previous link stops working at once and
+   open sessions end. The command confirms by itself and shows the code once. This works at most five
+   times per assignment (then `audit_link_reissue_limit`). `notice` is only for members with an
+   account (`audit_link_use_reissue`).
+4. List: `comvenio finance run audit-assignment list --kinds ACCOUNT,LINK`. Without `--kinds` it
+   names only assignments to members with an account. A person without an account has `user_id: null`
+   together with `auditor_name`, `auditor_email`, `appointment_basis`, the state of the link
+   (`link.link_state`: `ISSUED`, `REDEEMED` opened, `LOCKED`, `EXPIRED`, `REVOKED`), of the device
+   (`device_state`) and a summary of the accesses.
+5. Four eyes: if the club keeps encrypted finance data, a second person approves the device, not the
+   one who knows the code. `four_eyes_possible` says whether there is such a person. Before the
+   creation it is `null` (or `true` when the club switched the rule off); the answer names the exact
+   value. You approve the device of a person without an account in the web app, because a declaration
+   belongs to it; `comvenio finance grant` does not work for it.
+6. Remove a device: `comvenio finance run audit-assignment device-remove <assignment-id>
+   <device-id>`. It cannot be approved again; the person registers a new one. `comvenio finance
+   grant` names the id of a waiting device, `access-events` the id of an approved one (kind
+   `DEVICE_APPROVED`, once single accesses are visible).
+7. See the accesses: `… access-summary <assignment-id>` shows the summary, `… access-events
+   <assignment-id> --kinds READ,BUNDLE` single accesses (with `--input '{"limit": 100, "before":
+   "…"}'` further back). While the audit runs, Comvenio holds the single accesses back
+   (`detail_visible: false`) unless the club sets it otherwise. Both work for members with an account
+   too.
+
+If a person with a similar name is assigned to the same plan already, Comvenio refuses with
+`audit_auditor_name_similar`. If it really is another person, repeat the command with
+`--confirm-similar-name`.
+
+Three settings of the club belong to it (`comvenio finance run settings show`, change with
+`comvenio finance run settings update --input '{"data": {"audit_link_four_eyes": true}}'`):
+`audit_link_four_eyes` (four-eyes approval of the device), `audit_access_detail_visibility`
+(`AFTER_END` or `ALWAYS`: from when single accesses are visible) and `audit_person_retention_years`
+(1 to 10 years until the details of the person are deleted). The person opens the audit link in the
+browser; the CLI has no access over it.
 
 **`has_finance_right`:** `true` means the person also holds a finance right (club-wide or at a
 department). The assignment then does not limit them: they keep seeing what that right allows.
@@ -434,7 +488,8 @@ or closed; the reason is in the message).
 The label "budget year audited" is set only by a person with an effective, independent assignment
 for the plan (`audit_label_assignee_only`, 403, for `plan-period audit_label_set` and
 `finance pruefung --kennzeichnen`), and only after the period has ended (`plan_period_not_ended`,
-409). Each person confirms for themselves; the plan counts as audited once the number of
+409). If Comvenio asks for the person's declaration of independence
+(`audit_independence_declaration_required`, 422), this works only in the web app. Each person confirms for themselves; the plan counts as audited once the number of
 confirmations reaches the club's setting.
 
 ### VAT: clarification cases, declarations and input tax allocation keys
@@ -918,7 +973,7 @@ Purpose: Der Arbeitsplatz des Kassiers für alles, was als Beleg hereinkommt: zu
 - `cai.finance.45.payment_date_probe` — report (read) · Scopes: `finance.read`
 - `cai.finance.46.payment_date` — show, set, note (read, change with confirmation) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.47.document_group` — show, create, add, replace, remove, dissolve, approve, reverse, note (read, change with confirmation, change) · Scopes: `finance.read`, `finance.write`
-- `cai.finance.48.audit_assignment` — list, create, end, notice, candidates (read, change with confirmation) · Scopes: `finance.read`, `finance.write`
+- `cai.finance.48.audit_assignment` — list, create, end, notice, reissue, extend, device_remove, access_summary, access_events, candidates (read, change with confirmation) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.49.tax_clarification` — list, show, versions, resolve, reopen (read, change with confirmation, change) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.50.tax_declaration` — list, show, create, update, delete (read, change, change with confirmation) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.51.input_tax_key` — list, show, turnover_suggestion, create, update, delete, finalize (read, change, change with confirmation) · Scopes: `finance.read`, `finance.write`

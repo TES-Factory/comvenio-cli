@@ -648,7 +648,9 @@ describe("K16-01: das Leserecht Finanzen einsehen", () => {
     // finanz-fluss v1.1a § 6.5: the cash shortfall cases name the responsible person, reasons and
     // references — the service reads them only with „Finanzen verwalten“ (Gegenlesen PR C, 25).
     // finance-audit-assignment v1 § 3: the list of the assignments names persons — the same right as the write.
-    const nurVerwaltenLesen = new Set(["cai.finance.24.money_account shortfalls", "cai.finance.24.money_account shortfall_show", "cai.finance.24.money_account shortfall_versions", "cai.finance.48.audit_assignment list", "cai.finance.48.audit_assignment candidates"]);
+    const nurVerwaltenLesen = new Set(["cai.finance.24.money_account shortfalls", "cai.finance.24.money_account shortfall_show", "cai.finance.24.money_account shortfall_versions", "cai.finance.48.audit_assignment list", "cai.finance.48.audit_assignment candidates",
+      // v2 § 7.4 no. 4: the protocol of the access tells what a person read.
+      "cai.finance.48.audit_assignment access_summary", "cai.finance.48.audit_assignment access_events"]);
     const verwaltet = definitionen.flatMap((definition) => Object.values(definition.operations).filter((operation) => nurVerwaltenLesen.has(`${definition.action_id} ${operation.operation}`)));
     // definitionen lists the hub actions twice (K14 and hub); every named operation is found.
     expect(new Set(definitionen.flatMap((definition) => Object.values(definition.operations).map((operation) => `${definition.action_id} ${operation.operation}`)).filter((key) => nurVerwaltenLesen.has(key)))).toEqual(nurVerwaltenLesen);

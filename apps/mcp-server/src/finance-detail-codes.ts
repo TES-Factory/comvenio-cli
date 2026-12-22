@@ -167,8 +167,8 @@ export const FINANCE_DETAIL_CODES: ReadonlySet<string> = new Set([
   // showed only "Die Eingabe passt nicht zur Action"). All of them answer after the finance right.
   "take_over_duplicate_line", "take_over_sphere_required", "flow_link_conflict", "flow_node_changed",
   "transfer_position_no_project", "reassign_transfer_entry", "reassign_external_source", "invalid_reference_date",
-  // finance-audit-assignment v1 § 3 (all but the 404 audit_assignment_not_found and the 503
-  // member_service_unavailable): the assignment of a member to a budget year. They answer after
+  // finance-audit-assignment v1 § 3 (all but the 404 audit_assignment_not_found): the assignment of a
+  // member to a budget year. They answer after
   // the club-wide write right, so they speak of the caller's own club.
   "audit_plan_is_draft", "audit_assignment_exists", "audit_evidence_pending", "audit_assignment_ended",
   "audit_assignment_date_invalid", "audit_assignee_not_member",
@@ -176,6 +176,19 @@ export const FINANCE_DETAIL_CODES: ReadonlySet<string> = new Set([
   // not yet ended (409), a confirmation without an effective assignment (403, passed only for the
   // audit label of cai.finance.21.plan_period) and the limit of the resend (429).
   "audit_assignee_not_independent", "plan_period_not_ended", "audit_label_assignee_only", "audit_notice_limit",
+  // finance-audit-assignment v2 § 12 (§ 8.1, § 8.2, § 8.4) and v2.1 § 8: the auditor without an account
+  // (no_grant stands above). A 403 and a 404 pass only where tool-set.ts names them; audit_link_not_configured
+  // and user_service_unavailable only with the client's mark "nothing written" (MARKED_REASONS).
+  "audit_session_invalid", "audit_link_code_wrong", "audit_link_four_eyes", "audit_remark_not_yours",
+  "audit_link_not_found", "audit_device_not_found", "audit_remark_not_found", "audit_link_expired",
+  "audit_link_locked", "audit_link_device_limit", "audit_link_device_removed",
+  "audit_session_recheck_required", "audit_bundle_running", "audit_auditor_name_similar",
+  "audit_link_use_reissue", "audit_assignment_not_link", "audit_remark_limit", "audit_remark_closed",
+  "audit_remark_answered", "audit_link_not_configured", "user_service_unavailable", "device_id_required",
+  "audit_link_approval_declaration_required", "audit_independence_declaration_required",
+  "audit_assignee_ambiguous", "audit_auditor_invalid", "audit_appointment_required",
+  "audit_remark_text_invalid", "audit_remark_entry_invalid", "kinds_invalid", "audit_link_rate_limited",
+  "audit_link_reissue_limit", "member_service_unavailable", "audit_log_unavailable",
   // finance-key-grant-cli v1 § 5: grant_manage_required and target_has_no_finance_right stand
   // above (403, passed only for cai.finance.40.crypto, REVIEWED_REFUSALS_OF_ACTION); finance_locked
   // and club_encryption_not_set_up are Datenhoheit codes in PUBLIC_DETAIL_CODES. device_not_waiting
