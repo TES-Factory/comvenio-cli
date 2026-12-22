@@ -72,7 +72,8 @@ export const DOCUMENT_GROUP_SHAPES = {
   remove: { group_id: uuid, entry_id: uuid },
   dissolve: { group_id: uuid, reason: requiredReason },
   approve: { group_id: uuid, note: z.string().max(500).optional().describe(NOTE_HINT) },
-  reverse: { group_id: uuid, reason: requiredReason, booking_date: contractDay.optional() },
+  // finanz-fluss v1.6 § 4 no. 2: the receipt of a reversal into an audited year (sent as given).
+  reverse: { group_id: uuid, reason: requiredReason, booking_date: contractDay.optional(), receipt_file_id: uuid.optional() },
   note: {
     group_id: uuid, kind: noteKind.optional(), payment_date: contractDay.optional(), reason: requiredReason,
     receipt_file_id: uuid.optional(), supersedes_group_correction_id: uuid.optional(),
@@ -86,6 +87,8 @@ export function bodyOf(keys: readonly string[]) {
 /** The fields of a note the caller gives (§ 2); the check route gets the same body (finanz-fluss v1.4 § 2 no. 3). */
 export const PAYMENT_DATE_NOTE_FIELDS = ["kind", "payment_date", "reason", "receipt_file_id", "supersedes_id", "partner_receipt_file_id"] as const;
 export const DOCUMENT_GROUP_NOTE_FIELDS = ["kind", "payment_date", "reason", "receipt_file_id", "supersedes_group_correction_id"] as const;
+/** finanz-fluss v1.6 § 2.10 no. 3: the reversal of a group with the receipt of a protected reversal. */
+export const DOCUMENT_GROUP_REVERSE_FIELDS = ["reason", "booking_date", "receipt_file_id"] as const;
 /**
  * The closed plans the preview of this very call read from the check route, per input object of
  * the call (finanz-fluss v1.4 § 3 no. 2). The confirmed call reads the preview again (tool-set,
@@ -518,11 +521,15 @@ function groupText(seen: GroupSeen): string {
 interface ClosedPeriod {
   plan_id: string; year: number; department_id: string | null; period_start: string; period_end: string; closed_at: string;
   audit_state: "NOT_AUDITED" | "IN_PROGRESS" | "AUDITED"; audit_confirmations: number; audit_required: number;
-  money_account_id: string; direction: "INTO" | "OUT_OF" | "WITHIN"; amount_cents: number; entry_ids: string[];
+  money_account_id: string; direction: Direction; amount_cents: number; entry_ids: string[];
   // finanz-fluss v1.5 § 4 no. 2: only in the answer of a service after v1.5.
   money_account_kind?: AccountKind; receipt_required?: boolean;
 }
 type AccountKind = "BANK" | "CASH" | "PAYMENT_PROVIDER";
+/** finanz-fluss v1.6 § 2.10 no. 2, § 2.11: OPENING names a closed following year whose opening changes. */
+type Direction = "INTO" | "OUT_OF" | "WITHIN" | "OPENING";
+/** Who changes the closed year: a payment-date note or a reversal (finanz-fluss v1.6 § 4 no. 2). */
+type Subject = "note" | "reversal";
 type Refusal = "payment_date_receipt_required" | "cash_negative";
 /** v1.5 § 4 no. 3: the earliest day a cash box of a closed plan would fall to a new or deeper minus. */
 interface CashShortfall { plan_id: string; year: number; money_account_id: string; day: string; balance_cents: number; balance_before_cents: number }
@@ -542,7 +549,9 @@ const ACCOUNT_KINDS = new Set(["BANK", "CASH", "PAYMENT_PROVIDER"]);
 const REFUSAL_ORDER: readonly Refusal[] = ["payment_date_receipt_required", "cash_negative"];
 /** The fixed tax note of the service is over 400 characters; a longer text is no answer. */
 const MAX_TAX_NOTE_CHARS = 2_000;
-const DIRECTIONS = new Set(["INTO", "OUT_OF", "WITHIN"]);
+const DIRECTIONS = new Set(["INTO", "OUT_OF", "WITHIN", "OPENING"]);
+// v1.6 § 2.10 no. 2: a reversal changes the plan of its day (INTO) and the following years (OPENING), nothing else.
+const REVERSAL_DIRECTIONS = new Set(["INTO", "OPENING"]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const DAY_TEXT = /^\d{4}-\d{2}-\d{2}$/u;
 const MOMENT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})?$/u;
@@ -566,7 +575,7 @@ function unreadableCheck(context: RequestContext): never {
  * flag must match the list, the plan ids must be exactly those of the list, every moved entry must
  * be one this call writes at, and every account one of the club (§ 4.1 of payment-notes-cli).
  */
-function readClosedCheck(answer: JsonValue, moved: Set<string>, accounts: JsonObject[] | null, context: RequestContext): ClosedCheck {
+function readClosedCheck(answer: JsonValue, moved: Set<string> | null, accounts: JsonObject[] | null, context: RequestContext, subject: Subject = "note"): ClosedCheck {
   if (!isRecord(answer) || typeof answer.confirmation_required !== "boolean" || !Array.isArray(answer.closed_plan_ids) || !Array.isArray(answer.closed_periods)) {
     return unreadableCheck(context);
   }
@@ -586,8 +595,8 @@ function readClosedCheck(answer: JsonValue, moved: Set<string>, accounts: JsonOb
       || typeof value.closed_at !== "string" || !MOMENT.test(value.closed_at) || Number.isNaN(Date.parse(value.closed_at))
       || typeof value.audit_state !== "string" || !AUDIT_STATES.has(value.audit_state)
       || !whole(value.audit_confirmations) || value.audit_confirmations < 0 || !whole(value.audit_required) || value.audit_required < 0
-      || typeof value.direction !== "string" || !DIRECTIONS.has(value.direction) || !whole(value.amount_cents)
-      || entryIds.length === 0 || entryIds.some((id) => id === null || !moved.has(id))) {
+      || typeof value.direction !== "string" || !(subject === "reversal" ? REVERSAL_DIRECTIONS : DIRECTIONS).has(value.direction) || !whole(value.amount_cents)
+      || entryIds.length === 0 || entryIds.some((id) => id === null || (moved !== null && !moved.has(id)))) {
       return unreadableCheck(context);
     }
     if (accounts !== null) ownAccount(accounts, accountId, context, "Abgeschlossenes Jahr");
@@ -598,6 +607,7 @@ function readClosedCheck(answer: JsonValue, moved: Set<string>, accounts: JsonOb
     };
     if (!checksV15) return row;
     // v1.5 § 4 no. 2: receipt_required exactly for AUDITED with INTO or OUT_OF; another value is no answer.
+    // v1.6 § 2.10 no. 2, § 2.11 no. 3: OPENING too (an audited following year needs the receipt).
     if (typeof value.money_account_kind !== "string" || !ACCOUNT_KINDS.has(value.money_account_kind) || typeof value.receipt_required !== "boolean"
       || value.receipt_required !== (row.audit_state === "AUDITED" && row.direction !== "WITHIN")) {
       return unreadableCheck(context);
@@ -651,39 +661,63 @@ function readRefusals(answer: JsonObject, periods: ClosedPeriod[], context: Requ
  * end the same.
  */
 async function closedCheck(client: ComvenioApiClient, context: RequestContext, path: string, body: JsonValue, moved: Set<string>, accounts: JsonObject[]): Promise<ClosedCheck> {
-  let answer: JsonValue;
-  try {
-    answer = await request(client, context, "POST", `${path}/check`, { body, writes_nothing: true, redirect: "manual" });
-  } catch (cause) {
-    if (isConnectorError(cause)) {
-      const detail = typeof cause.detail === "string" ? cause.detail : "";
-      if (cause.code === "NOT_FOUND" && !/^[a-z][a-z0-9_]{2,63}(?::|$)/u.test(detail)) return oldCheckService(context);
-      if (cause.code === "VALIDATION_FAILED" && /^method not allowed$/iu.test(detail.trim())) return oldCheckService(context);
-    }
-    throw cause;
-  }
+  const answer = await askCheck(client, context, path, body);
+  if (answer === MISSING) return oldCheckService(context);
   const check = readClosedCheck(answer, moved, accounts, context);
   // v1.5 § 6 no. 5: a service after v1.4 would write a note into an audited year without a receipt.
   if (!check.checks_v15 && check.periods.length > 0) {
     throw withRefusalNotes(createConnectorError({ code: "CONFLICT", message: OLD_REFUSAL_SERVICE, request_id: context.request_id, retryable: false }), [OLD_REFUSAL_SERVICE]);
   }
   // v1.5 § 6 no. 3: no confirmation and nothing sent; the first code, one sentence per code.
-  if (check.refusals.length > 0) throw refusalError(check, accounts, context);
+  if (check.refusals.length > 0) throw refusalError(check, accounts, context, "note");
+  return check;
+}
+const MISSING = Symbol("check route missing");
+/** The check route with the body of the write; MISSING for a service without it (404 without a code, 405). */
+async function askCheck(client: ComvenioApiClient, context: RequestContext, path: string, body: JsonValue): Promise<JsonValue | typeof MISSING> {
+  try {
+    return await request(client, context, "POST", `${path}/check`, { body, writes_nothing: true, redirect: "manual" });
+  } catch (cause) {
+    if (isConnectorError(cause)) {
+      const detail = typeof cause.detail === "string" ? cause.detail : "";
+      if (cause.code === "NOT_FOUND" && !/^[a-z][a-z0-9_]{2,63}(?::|$)/u.test(detail)) return MISSING;
+      if (cause.code === "VALIDATION_FAILED" && /^method not allowed$/iu.test(detail.trim())) return MISSING;
+    }
+    throw cause;
+  }
+}
+/**
+ * finanz-fluss v1.6 § 4 no. 2: the preview of a reversal reads the check route of its way with the
+ * body of the call. A service before v1.6 has none (404 without a code, 405): the reversal runs as
+ * before, without a hint (F-28) — such a service protects no reversal. A code of the way (v1.6
+ * § 2.10 no. 4.1) passes as it is. Refusals: no confirmation, nothing sent.
+ */
+async function reversalCheck(client: ComvenioApiClient, context: RequestContext, path: string, body: JsonValue, moved: Set<string> | null, accounts: JsonObject[] | null): Promise<ClosedCheck | null> {
+  const answer = await askCheck(client, context, path, body);
+  if (answer === MISSING) return null;
+  const check = readClosedCheck(answer, moved, accounts, context, "reversal");
+  // A route of v1.6 always answers with the fields of v1.5 § 4 no. 3.
+  if (!check.checks_v15) return unreadableCheck(context);
+  if (check.refusals.length > 0) throw refusalError(check, accounts ?? [], context, "reversal");
   return check;
 }
 
 const OLD_REFUSAL_SERVICE = "Der Finanzdienst kennt die Prüfung auf Beleg und Kassenbestand im abgeschlossenen Jahr noch nicht; es wurde nichts geschrieben.";
-/** The refusal of the preview (v1.5 § 6 no. 3), as the service would refuse the note: VALIDATION_FAILED with the first code. */
-function refusalError(check: ClosedCheck, accounts: JsonObject[], context: RequestContext): Error {
+/** The refusal of the preview (v1.5 § 6 no. 3, v1.6 § 4 no. 2), as the service would refuse the write: VALIDATION_FAILED with the first code. */
+function refusalError(check: ClosedCheck, accounts: JsonObject[], context: RequestContext, subject: Subject): Error {
   const sentences = check.refusals.map((code) => {
     if (code === "payment_date_receipt_required") {
       const years = [...new Set(check.periods.filter((row) => row.receipt_required === true).map((row) => row.year))].sort((a, b) => a - b);
-      return `Ein Vermerk, der Geld in ${years.length > 1 ? "die geprüften Jahre" : "das geprüfte Jahr"} ${listOf(years.map(String))} oder aus ${years.length > 1 ? "ihnen" : "ihm"} verschiebt, braucht einen Beleg (receipt_file_id), etwa den Kontoauszug. Nichts wurde geschrieben.`;
+      const many = years.length > 1;
+      if (subject === "reversal") {
+        return `Ein Storno, das den Bestand ${many ? "der geprüften Jahre" : "des geprüften Jahres"} ${listOf(years.map(String))} ändert, braucht einen Beleg (receipt_file_id), etwa den Kontoauszug. Nichts wurde geschrieben.`;
+      }
+      return `Ein Vermerk, der Geld in ${many ? "die geprüften Jahre" : "das geprüfte Jahr"} ${listOf(years.map(String))} oder aus ${many ? "ihnen" : "ihm"} verschiebt, braucht einen Beleg (receipt_file_id), etwa den Kontoauszug. Nichts wurde geschrieben.`;
     }
     // The first shortfall in the order of the service (§ 4 no. 3: by day, then account).
     const first = [...check.cash_shortfalls].sort((a, b) => a.day.localeCompare(b.day) || a.money_account_id.localeCompare(b.money_account_id))[0]!;
     const account = accountWords(accounts.find((entry) => sameId(entry.id, first.money_account_id)), first.money_account_id, "CASH");
-    return `Der Vermerk ließe die Kasse (${account}) am ${day(first.day)} im abgeschlossenen Jahr ${first.year} auf ${euro(first.balance_cents)} fallen. Das Kassenbuch eines abgeschlossenen Jahres darf nicht unter null fallen. Nichts wurde geschrieben.`;
+    return `${subject === "reversal" ? "Das Storno" : "Der Vermerk"} ließe die Kasse (${account}) am ${day(first.day)} im abgeschlossenen Jahr ${first.year} auf ${euro(first.balance_cents)} fallen. Das Kassenbuch eines abgeschlossenen Jahres darf nicht unter null fallen. Nichts wurde geschrieben.`;
   });
   return withRefusalNotes(createConnectorError({
     code: "VALIDATION_FAILED", message: sentences.join(" "), detail: check.refusals[0]!, request_id: context.request_id, retryable: false,
@@ -724,43 +758,156 @@ function stateWords(period: ClosedPeriod): string {
   if (period.audit_state === "IN_PROGRESS") return `Prüfung läuft, ${period.audit_confirmations} von ${period.audit_required}; ${closed}`;
   return closed;
 }
-/** One hint per touched closed plan and one closing sentence; empty without a touched plan. */
-function closedHint(check: ClosedCheck, accounts: JsonObject[]): string {
-  if (check.periods.length === 0) return "";
+const adjective = (period: ClosedPeriod): string => (period.audit_state === "AUDITED" ? "geprüften" : "abgeschlossenen");
+/** Years in the order the check names them, each once. */
+const yearsOf = (rows: ClosedPeriod[]): string[] => [...new Set(rows.map((row) => String(row.year)))];
+/**
+ * The parts of the hint (v1.4 § 3, v1.5 § 6, v1.6 § 3 no. 3 and § 4 no. 2): one hint per touched
+ * closed plan, the closing sentences, one sentence per cash box without a shortfall and the tax
+ * note. The short form (stage 2) keeps the hints word for word and replaces the other parts by
+ * their short sentences; it is built as a whole, never cut. Empty without a touched plan.
+ */
+function closedParts(check: ClosedCheck, accounts: JsonObject[], subject: Subject, short: boolean): string[] {
+  if (check.periods.length === 0) return [];
+  const words = (row: ClosedPeriod): string => accountWords(accounts.find((entry) => sameId(entry.id, row.money_account_id)), row.money_account_id, row.money_account_kind);
   const plans = [...new Set(check.periods.map((row) => row.plan_id))];
-  const hints = plans.map((planId) => {
-    const rows = check.periods.filter((row) => row.plan_id === planId);
-    const moves = rows.map((row) => {
-      const account = accountWords(accounts.find((entry) => sameId(entry.id, row.money_account_id)), row.money_account_id, row.money_account_kind);
-      const what = row.direction === "WITHIN" ? `den Zahlungstag (${account})` : `${euro(Math.abs(row.amount_cents))} (${account})`;
-      return `${what} ${yearWords(row.direction, row)}`;
+  // One move per plan, account and direction: a reversal of a group names an entry per member
+  // (v1.6 § 2.10 no. 2); the hint names their sum, as one entry of v1.4 does.
+  const merged = [...check.periods.reduce((rows, row) => {
+    const key = `${row.plan_id}|${row.money_account_id}|${row.direction}`;
+    const seen = rows.get(key);
+    rows.set(key, seen ? { ...seen, amount_cents: seen.amount_cents + row.amount_cents } : row);
+    return rows;
+  }, new Map<string, ClosedPeriod>()).values()];
+  const hints = plans.flatMap((planId) => {
+    const rows = merged.filter((row) => row.plan_id === planId);
+    const first = rows[0]!;
+    const state = stateWords(first);
+    // v1.6 § 3 no. 3 (F-38): an OPENING of a plan that has its own INTO or OUT_OF on the same
+    // account is appended to that move before the state; otherwise it gets its own sentence.
+    const openings = rows.filter((row) => row.direction === "OPENING");
+    const used = new Set<ClosedPeriod>();
+    const moves = rows.filter((row) => row.direction !== "OPENING").map((row) => {
+      const opening = row.direction === "WITHIN" ? undefined : openings.find((open) => !used.has(open) && open.money_account_id === row.money_account_id);
+      if (opening) used.add(opening);
+      const tail = opening ? `, Eröffnung ${euro(opening.amount_cents)}` : "";
+      // § 3 no. 3: the amount of a note without sign, of a reversal with sign (its effect on the end balance).
+      if (subject === "reversal") return `${euro(row.amount_cents)} (${words(row)})${tail}`;
+      const what = row.direction === "WITHIN" ? `den Zahlungstag (${words(row)})` : `${euro(Math.abs(row.amount_cents))} (${words(row)})`;
+      return `${what} ${yearWords(row.direction, row)}${tail}`;
     });
-    return `Achtung: Der Vermerk verschiebt ${moves.join(" und ")} (${stateWords(rows[0]!)}).`;
+    const sentences: string[] = [];
+    if (moves.length > 0) {
+      sentences.push(subject === "reversal"
+        ? `Achtung: Das Storno ändert den Endbestand des ${adjective(first)} Jahres ${first.year} um ${moves.join(" und ")} (${state}).`
+        : `Achtung: Der Vermerk verschiebt ${moves.join(" und ")} (${state}).`);
+    }
+    const alone = openings.filter((open) => !used.has(open));
+    if (alone.length > 0) {
+      sentences.push(`Achtung: Damit ändert sich die Eröffnung des ${adjective(first)} Jahres ${first.year} um ${alone.map((open) => `${euro(open.amount_cents)} (${words(open)})`).join(" und ")} (${state}).`);
+    }
+    return sentences;
   });
   // § 1 no. 3, § 4.1, § 6 no. 3: only INTO and OUT_OF change the year end, so only they give an explained deviation
   // and a reconciliation item in the following year. WITHIN moves the day inside the year: cash book and daily
-  // balances change, totals, end balances and the following year stay.
-  const shifted = [...new Set(check.periods.filter((row) => row.direction !== "WITHIN").map((row) => String(row.year)))];
-  const within = [...new Set(check.periods.filter((row) => row.direction === "WITHIN").map((row) => String(row.year)))]
-    .filter((year) => !shifted.includes(year));
-  const closing = ["Der Abschlussbeleg und gespeicherte Exporte bleiben unverändert."];
-  if (shifted.length > 0) {
-    closing.push(`Live gerechnete Werte und neue Exporte von ${listOf(shifted)} zeigen den Vermerk als erklärte Abweichung; das Folgejahr zeigt ihn als Überleitung.`);
+  // balances change, totals, end balances and the following year stay. v1.6 § 2.11: OPENING changes the following year.
+  const shifted = yearsOf(check.periods.filter((row) => row.direction === "INTO" || row.direction === "OUT_OF"));
+  const changed = yearsOf(check.periods.filter((row) => row.direction !== "WITHIN"));
+  const within = yearsOf(check.periods.filter((row) => row.direction === "WITHIN")).filter((year) => !changed.includes(year));
+  const what = subject === "reversal" ? "das Storno" : "den Vermerk";
+  const closing: string[] = [];
+  if (short) {
+    if (changed.length > 0) closing.push(`Abschlussbeleg und gespeicherte Exporte bleiben unverändert; neue Werte und Exporte von ${listOf(changed)} zeigen ${what} als erklärte Abweichung.`);
+    if (within.length > 0) closing.push(`${within.length > 1 ? "In den Jahren" : "Im Jahr"} ${listOf(within)} ändern sich Kassenbuch, Tagesbestände und neue Exporte, nicht Endbestände und Folgejahr.`);
+  } else if (subject === "reversal") {
+    closing.push(`Das Storno folgt dem Zahlungstag der Buchung. Der Abschlussbeleg und gespeicherte Exporte bleiben unverändert; live gerechnete Werte und neue Exporte von ${listOf(changed)} zeigen das Storno als erklärte Abweichung.`);
+  } else {
+    closing.push("Der Abschlussbeleg und gespeicherte Exporte bleiben unverändert.");
+    if (shifted.length > 0) {
+      closing.push(`Live gerechnete Werte und neue Exporte von ${listOf(shifted)} zeigen den Vermerk als erklärte Abweichung; das Folgejahr zeigt ihn als Überleitung.`);
+    }
+    if (within.length > 0) {
+      // B-2026-12-21-34-02: new exports of that year list the note (zahlungsvermerke.csv, nach_abschluss ja), so the
+      // sentence names them instead of saying „nur“ cash book and daily balances change.
+      closing.push(`${within.length > 1 ? "In den Jahren" : "Im Jahr"} ${listOf(within)} ändern sich Kassenbuch und Tagesbestände, und neue Exporte von ${listOf(within)} führen den Vermerk in zahlungsvermerke.csv; Jahressummen, Endbestände und das Folgejahr bleiben gleich.`);
+    }
   }
-  if (within.length > 0) {
-    // B-2026-12-21-34-02: new exports of that year list the note (zahlungsvermerke.csv, nach_abschluss ja), so the
-    // sentence names them instead of saying „nur“ cash book and daily balances change.
-    closing.push(`${within.length > 1 ? "In den Jahren" : "Im Jahr"} ${listOf(within)} ändern sich Kassenbuch und Tagesbestände, und neue Exporte von ${listOf(within)} führen den Vermerk in zahlungsvermerke.csv; Jahressummen, Endbestände und das Folgejahr bleiben gleich.`);
-  }
-  // v1.5 § 6 no. 2: per cash box without a shortfall (a shortfall never reaches a shown preview).
+  // v1.5 § 6 no. 2: per cash box without a shortfall (a shortfall never reaches a shown preview), the
+  // following years over the opening too (v1.6 § 2.10 no. 2: every day of that year moves).
   const cash = [...new Map(check.periods.filter((row) => row.money_account_kind === "CASH")
     .map((row) => [`${row.plan_id}|${row.money_account_id}`, row] as const)).values()]
-    .filter((row) => !check.cash_shortfalls.some((short) => short.plan_id === row.plan_id && short.money_account_id === row.money_account_id))
-    .map((row) => `Der Vermerk ändert die Tagesbestände der Kasse (${accountWords(accounts.find((entry) => sameId(entry.id, row.money_account_id)), row.money_account_id, "CASH")}) im Kassenbuch von ${row.year}; kein Tag fällt dadurch unter null.`);
+    .filter((row) => !check.cash_shortfalls.some((gap) => gap.plan_id === row.plan_id && gap.money_account_id === row.money_account_id))
+    .map((row) => {
+      const account = accountWords(accounts.find((entry) => sameId(entry.id, row.money_account_id)), row.money_account_id, "CASH");
+      return short
+        ? `Kassenbuch ${row.year} (${account}): kein Tag unter null.`
+        : `${subject === "reversal" ? "Das Storno" : "Der Vermerk"} ändert die Tagesbestände der Kasse (${account}) im Kassenbuch von ${row.year}; kein Tag fällt dadurch unter null.`;
+    });
   // v1.5 § 6 no. 2, § 5 no. 1: the short form as a whole, conditional sentence; the full one is in the effects.
-  const tax = check.tax_note !== null ? [TAX_NOTE_SHORT] : [];
-  return [...hints, ...closing, ...cash, ...tax].join(" ");
+  const tax = check.tax_note !== null ? [short ? TAX_NOTE_SHORTER : TAX_NOTE_SHORT] : [];
+  return [...hints, ...closing, ...cash, ...tax];
 }
+/** The hint of the full form (stage 1). */
+function closedHint(check: ClosedCheck, accounts: JsonObject[], subject: Subject = "note"): string {
+  return closedParts(check, accounts, subject, false).join(" ");
+}
+/** The hint of the short form (stage 2, v1.6 § 3 no. 3). */
+function closedShortHint(check: ClosedCheck, accounts: JsonObject[], subject: Subject = "note"): string {
+  return closedParts(check, accounts, subject, true).join(" ");
+}
+/** v1.6 § 3 no. 3: the tax note of the short form (116 characters, still conditional). */
+export const TAX_NOTE_SHORTER = "Bei schon abgegebener Erklärung ggf. Anzeige nach § 153 Abs. 1 AO (ggf. § 63 Abs. 3 AO); voller Hinweis in tax_note.";
+
+// ── Length of the hint (finanz-fluss v1.6 § 3) ────────────────────────────
+/** The connector's own reason (v1.6 § 3 no. 5): even the short form exceeds 1,000 characters; nothing was written. */
+export const CLOSED_PERIOD_HINT_TOO_LONG = "closed_period_hint_too_long";
+const HINT_TOO_LONG = "Der Hinweis zum abgeschlossenen Jahr passt auch gekürzt nicht in die Bestätigung (über 1.000 Zeichen). Es wurde nichts geschrieben. Den Vorgang bitte in kleinere Schritte teilen oder melden.";
+/** Both forms as built and the one shown (null: none fits), for the length probes of the tests. */
+export interface SummaryForms { full: string; short: string; shown: string | null }
+/**
+ * finance-payment-notes-cli v1.1 § 2: the members of a group stand as a count with their sum in the
+ * short form only because a human sees the effects before the confirmation (proof: the CLI test
+ * „v1.1 § 2: the preview output of a group shows every member …“). `group_members_in_effects`
+ * false is the switch of the test double (v1.1 § 4 no. 3): the short form then lists the members.
+ * `observe` sees both built forms; production leaves it null.
+ */
+export const SUMMARY_FORM_SEAM: { group_members_in_effects: boolean; observe: ((forms: SummaryForms) => void) | null } = {
+  group_members_in_effects: true,
+  observe: null,
+};
+/**
+ * v1.6 § 3 no. 3 and 5: the full form when it fits, else the short form built as a whole; when that
+ * does not fit either, no confirmation and nothing written (CONFLICT, closed_period_hint_too_long).
+ * The shown form is always exactly one of both texts, never cut.
+ */
+function chosenForm(full: string, short: string, context: RequestContext): string {
+  const forms: SummaryForms = { full: full.trim(), short: short.trim(), shown: null };
+  forms.shown = forms.full.length <= MAX_SUMMARY_CHARS ? forms.full : forms.short.length <= MAX_SUMMARY_CHARS ? forms.short : null;
+  SUMMARY_FORM_SEAM.observe?.(forms);
+  if (forms.shown === null) {
+    throw createConnectorError({ code: "CONFLICT", message: HINT_TOO_LONG, detail: CLOSED_PERIOD_HINT_TOO_LONG, request_id: context.request_id, retryable: false });
+  }
+  return forms.shown;
+}
+/** <Art> of the operation sentence (§ 3 no. 3): „Vermerk Tag zum 31.12.2025“, „Vermerk Klarstellung“ or „Storno“. */
+function operationKind(kind: string | null, paymentDay: string | null): string {
+  if (kind === null) return "Storno";
+  return `Vermerk ${KIND[kind] ?? kind}${paymentDay !== null ? ` zum ${day(paymentDay)}` : ""}`;
+}
+/** „Nr. 101 (Ausgabe 10,00 €)“ of § 3 no. 3. */
+const entryWords = (entry: EntryFacts): string => `${label(entry)} (${amountText(entry)})`;
+const memberCount = (count: number): string => `${count} ${count === 1 ? "Mitglied" : "Mitgliedern"}`;
+/**
+ * A group in the operation sentence: the count with the sum when the members stand in the
+ * effects (payment-notes-cli v1.1 § 1), else the members with their amount as in v1 (v1.1 § 2 no. 3).
+ */
+function groupWords(facts: GroupFacts): string {
+  const members = SUMMARY_FORM_SEAM.group_members_in_effects
+    ? `(Summe ${euro(facts.members.reduce((sum, entry) => sum + entry.amount_cents, 0))})`
+    : `(${memberList(facts.members)})`;
+  return `${facts.group_id.slice(0, 8)} mit ${memberCount(facts.members.length)} ${members}`;
+}
+
 /** v1.5 § 6 no. 2: the short form of the tax note (F-6); the service's full sentence goes into the effects as tax_note. */
 export const TAX_NOTE_SHORT = "Wurde für ein betroffenes Jahr schon eine Steuererklärung oder ein Mittelverwendungsnachweis abgegeben, kann eine Anzeige und Berichtigung nach § 153 Abs. 1 AO nötig sein (ggf. § 63 Abs. 3 AO); voller Hinweis in tax_note.";
 /** What the effects of the preview carry of the check (§ 3 no. 1): no free text, at most 20 periods. */
@@ -818,8 +965,12 @@ async function paymentDatePreview(operation: string, input: JsonObject, context:
     const accounts = await accountsOf(client, context);
     const moved = new Set([entry.entry_id.toLowerCase(), ...(partner ? [partner.entry_id.toLowerCase()] : [])]);
     closed = await closedCheck(client, context, `/entries/${str(input, "entry_id")}/payment-date-correction`, bodyOf(PAYMENT_DATE_NOTE_FIELDS)(input), moved, accounts);
-    const hint = closedHint(closed, accounts);
-    if (hint) summary = `${hint} ${summary}`;
+    if (closed.periods.length > 0) {
+      // v1.6 § 3 no. 3: over 1,000 characters the short form with one operation sentence.
+      const operationSentence = `Vorgang: ${operationKind(kind, newDay)} an Buchung ${entryWords(entry)}`
+        + `${partner ? ` und ihrem Stornopaar ${entryWords(partner)}` : ""}; Einzelheiten in effects.`;
+      summary = chosenForm(`${closedHint(closed, accounts)} ${summary}`, `${closedShortHint(closed, accounts)} ${operationSentence}`, context);
+    }
     CONFIRMED_CLOSED_PLANS.set(input, closed.plan_ids);
   }
   return {
@@ -884,6 +1035,7 @@ async function documentGroupPreview(operation: string, input: JsonObject, contex
   const takesOver = joiningText(joining, input.confirm_payment_date === true, seen.facts.payment_date);
   let summary: string;
   let affected = seen.facts.members.length;
+  let closed: ClosedCheck | null = null;
   if (operation === "add") {
     summary = `Beleggruppe (${groupSentence}): hinzu kommen ${joining.length} Buchungen (${memberList(joining)}). ${takesOver}`;
     affected = joining.length;
@@ -900,6 +1052,10 @@ async function documentGroupPreview(operation: string, input: JsonObject, contex
     affected = open.length;
   } else if (operation === "reverse") {
     const booking = text(input.booking_date);
+    // finanz-fluss v1.6 § 2.9 no. 2, § 4 no. 2: one set of touched plans over all members, one confirmation, one receipt.
+    const moved = new Set(seen.facts.members.map((member) => member.entry_id.toLowerCase()));
+    closed = await reversalCheck(client, context, `/document-groups/${str(input, "group_id")}/reverse`, bodyOf(DOCUMENT_GROUP_REVERSE_FIELDS)(input), moved, accounts);
+    if (closed) CONFIRMED_CLOSED_PLANS.set(input, closed.plan_ids);
     summary = `Storno der Beleggruppe (${groupSentence}): Jedes Mitglied erhält einen Storno ${booking === null ? "am ersten offenen Tag" : `mit dem Buchungstag ${day(booking)}`}; `
       + "die Storni bilden eine neue, feste Gegenbuchungsgruppe. Das ist endgültig.";
   } else {
@@ -909,7 +1065,6 @@ async function documentGroupPreview(operation: string, input: JsonObject, contex
   }
   // finanz-fluss v1.4 § 3: a note asks the check route which closed plans it touches — for every
   // member of the group and of its group of reversals.
-  let closed: ClosedCheck | null = null;
   if (operation === "note") {
     const moved = new Set([...seen.facts.members, ...(other?.facts.members ?? [])].map((member) => member.entry_id.toLowerCase()));
     closed = await closedCheck(client, context, `/document-groups/${str(input, "group_id")}/payment-date-correction`, bodyOf(DOCUMENT_GROUP_NOTE_FIELDS)(input), moved, accounts);
@@ -924,10 +1079,19 @@ async function documentGroupPreview(operation: string, input: JsonObject, contex
         ? ` Die Gruppe ist storniert: Der Dienst schreibt das Glied auch an jedes Mitglied ihrer Gegenbuchungsgruppe (${otherSentence}).`
         : ` Zur stornierten Gruppe gehört die Gegenbuchungsgruppe (${otherSentence}).`;
   }
-  const hint = closed ? closedHint(closed, accounts) : "";
+  if (closed && closed.periods.length > 0) {
+    // v1.6 § 3 no. 3, payment-notes-cli v1.1 § 1: the short form names the group by its count and sum.
+    const subject: Subject = operation === "reverse" ? "reversal" : "note";
+    const kind = operation === "reverse" ? null : (text(input.kind) ?? "DAY");
+    const otherWords = other
+      ? ` und ${seen.facts.reversal_group_of !== null ? "der stornierten Beleggruppe" : "ihrer Gegenbuchungsgruppe"} ${groupWords(other.facts)}`
+      : "";
+    const operationSentence = `Vorgang: ${operationKind(kind, operation === "reverse" ? null : text(input.payment_date))} an Beleggruppe ${groupWords(seen.facts)}${otherWords}; Einzelheiten in effects.`;
+    summary = chosenForm(`${closedHint(closed, accounts, subject)} ${summary}`, `${closedShortHint(closed, accounts, subject)} ${operationSentence}`, context);
+  }
   return {
     effect: { ...(groupEffect(operation, seen.facts, other?.facts ?? null, joining, leaving.map((entry) => entry.entry_id), input, null) as JsonObject), ...(closed ? closedEffect(closed) : {}) },
-    safe_summary: hint ? `${hint} ${summary}` : summary,
+    safe_summary: summary,
     affected,
     binding: paymentNotesBinding({
       action: DOCUMENT_GROUP_ACTION, operation, group: groupState(seen.group), members: seen.rows.map(entryState),
@@ -967,4 +1131,80 @@ export async function paymentNotesPreview(actionId: string, operation: string, i
     return noConfirmation(context, "Die Vorschau passt nicht vollständig in die Bestätigung (über 1.000 Zeichen, meist zu viele Mitglieder); es wurde nichts geschrieben. Die Gruppe bitte in der Web-App bearbeiten.");
   }
   return { ...preview, safe_summary: summary };
+}
+
+// ── Protected reversals (finanz-fluss v1.6 § 2.10, § 4 no. 2) ─────────────
+export const ENTRY_REVERSAL = "cai.finance.25.entry_correction:reverse";
+export const ACCOUNT_TRANSFER_REVERSAL = "cai.finance.24.money_account:transfer_reverse";
+export const DEPARTMENT_TRANSFER_REVERSAL = "cai.finance.27.department_transfer:reverse";
+/** The three ways whose body is the free `data` of the caller; the group way is cai.finance.47 reverse. */
+export const DATA_REVERSALS: readonly string[] = [ENTRY_REVERSAL, ACCOUNT_TRANSFER_REVERSAL, DEPARTMENT_TRANSFER_REVERSAL];
+/** All four ways: preview with the check route, the confirmation re-reads it (tool-set). */
+export const REVERSAL_CRITICAL: readonly string[] = [...DATA_REVERSALS, `${DOCUMENT_GROUP_ACTION}:reverse`];
+
+/** v1.4 § 3 no. 3, v1.6 § 4 no. 2: confirmed_closed_plan_ids comes from the preview, never from the call. */
+export function reversalInputCheck(input: JsonObject, context: RequestContext): void {
+  if (isRecord(input.data) && "confirmed_closed_plan_ids" in input.data) {
+    fail("VALIDATION_FAILED", "confirmed_closed_plan_ids ist keine Eingabe: Die Vorschau nennt die berührten abgeschlossenen Jahre, die Bestätigung sendet sie.", context);
+  }
+}
+/** The body of the check route: the data of the call and the receipt of the new input field. */
+function reversalCheckBody(input: JsonObject): JsonObject {
+  const body: JsonObject = isRecord(input.data) ? { ...input.data } : {};
+  if (typeof input.receipt_file_id === "string") body.receipt_file_id = input.receipt_file_id;
+  return body;
+}
+/** The body of the reversal: that of the check and — only where the check named closed plans — confirmed_closed_plan_ids of the preview. */
+export function reversalBody(input: JsonObject): JsonValue {
+  const body = reversalCheckBody(input);
+  const confirmed = CONFIRMED_CLOSED_PLANS.get(input);
+  return confirmed && confirmed.length > 0 ? { ...body, confirmed_closed_plan_ids: [...confirmed] } : body;
+}
+function reversalPath(key: string, input: JsonObject, context: RequestContext): string {
+  if (key === ENTRY_REVERSAL) return `/entries/${str(input, "entry_id")}/reverse`;
+  const kind = key === ACCOUNT_TRANSFER_REVERSAL ? "account-transfers" : "department-transfers";
+  return `/clubs/${context.club_id}/${kind}/${str(input, "transfer_id")}/reverse`;
+}
+
+/**
+ * The preview of a reversal of an entry or a transfer (v1.6 § 4 no. 2): the check route with the
+ * body of the call; with a touched closed plan the hint (full or short form, § 3) before a sentence
+ * on what is reversed, closed_periods in the effects, the check in the binding. Without the route
+ * (service before v1.6) nothing changes (F-28): no hint, the binding names the missing route.
+ */
+export async function reversalPreview(actionId: string, operation: string, input: JsonObject, context: RequestContext, client?: ComvenioApiClient): Promise<{ effect: JsonValue; safe_summary?: string; binding: string }> {
+  const key = `${actionId}:${operation}`;
+  reversalInputCheck(input, context);
+  if (!client || !context.club_id) return noConfirmation(context, "Ohne gelesenen Stand gibt es keine Bestätigung; es wurde nichts geschrieben. Bitte erneut aufrufen.");
+  // A reversal may run in a department (multiDepartment): without the club's account list the hint
+  // names each account by its kind and the start of its id, and the club check of the accounts is left to the service.
+  const read = await accountsOf(client, context).catch(() => null);
+  const accounts = read ?? [];
+  const entryId = key === ENTRY_REVERSAL ? str(input, "entry_id").toLowerCase() : null;
+  // The bookings of a transfer are not named by the call; their ids are not checked here.
+  const check = await reversalCheck(client, context, reversalPath(key, input, context), reversalCheckBody(input), entryId ? new Set([entryId]) : null, read);
+  const binding = paymentNotesBinding({ action: key, input: canonicalInput(input), closed: check ? closedState(check) : "check_route_missing" });
+  const effect: JsonObject = { type: "reversal_closed_periods", check_route: check !== null, ...(check ? closedEffect(check) : {}) };
+  if (check === null) return { effect, binding };
+  CONFIRMED_CLOSED_PLANS.set(input, check.plan_ids);
+  if (check.periods.length === 0) return { effect, binding };
+  let what: string;
+  let operationSentence: string;
+  if (entryId !== null) {
+    const entry = entryFacts(await readEntry(client, context, entryId), context);
+    effect.entry = entry as unknown as JsonValue;
+    what = `Storno der Buchung ${entryWords(entry)}.`;
+    operationSentence = `Vorgang: Storno an Buchung ${entryWords(entry)}; Einzelheiten in effects.`;
+  } else {
+    const transfer = str(input, "transfer_id").slice(0, 8);
+    const noun = key === ACCOUNT_TRANSFER_REVERSAL ? "Kontoübertrag" : "Abteilungsübertrag";
+    what = `Storno des ${noun}s ${transfer} mit beiden Buchungen.`;
+    operationSentence = `Vorgang: Storno an ${noun} ${transfer} mit beiden Buchungen; Einzelheiten in effects.`;
+  }
+  const safe_summary = chosenForm(`${closedHint(check, accounts, "reversal")} ${what}`, `${closedShortHint(check, accounts, "reversal")} ${operationSentence}`, context);
+  return { effect, safe_summary, binding };
+}
+/** The fields of the call the binding holds (data and receipt), in a fixed order. */
+function canonicalInput(input: JsonObject): JsonValue {
+  return { entry_id: orNull(input.entry_id), transfer_id: orNull(input.transfer_id), body: reversalCheckBody(input) };
 }

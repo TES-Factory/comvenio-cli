@@ -130,10 +130,16 @@ describe("finanz-fluss v1.5 § 6 through the runtime", () => {
       booked_payment_date: "2023-01-31", corrected_payment_date: "2022-12-30", recorded_at: "2026-12-21T10:00:00Z", reason: "Kontoauszug Erika Musterfrau",
       direction: "INTO", entry_plan_id: plan2023, closed_period_confirmed: true,
     },
+    // finanz-fluss v1.6 § 2.3, § 4 no. 2: the entry of a reversal names its original; reason is the reason of the reversal.
+    {
+      kind: "PAYMENT_DATE_CORRECTION", entry_id: e(9), reversal_of_entry_id: e(1), correction_id: noteId, moving_correction_id: "cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd01", money_account_id: bankId, amount_cents: 1000,
+      booked_payment_date: null, corrected_payment_date: "2022-12-30", recorded_at: "2026-12-22T10:00:00Z", reason: "Storno wegen Erika Musterfrau",
+      direction: "INTO", entry_plan_id: plan2023, closed_period_confirmed: true,
+    },
     { kind: "TIMING", entry_id: e(2), correction_id: null, money_account_id: bankId, amount_cents: -500, reason: "Überweisung Max Mustermann am Jahresende" },
     { kind: "OPENING_CORRECTION", entry_id: null, correction_id: "cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd02", money_account_id: cashId, amount_cents: 200, reason: "Zählprotokoll" },
   ];
-  const planReconciliation: Row = { plan_id: plan2022, explained_deviations: deviations, explained_deviation_cents: -1300, timing_cents: -1000, difference_cents: 0 };
+  const planReconciliation: Row = { plan_id: plan2022, explained_deviations: deviations, explained_deviation_cents: -300, timing_cents: -1000, difference_cents: 0 };
 
   beforeAll(async () => {
     api = Bun.serve({
@@ -277,15 +283,14 @@ describe("finanz-fluss v1.5 § 6 through the runtime", () => {
     expect(summaryOf(shown)).not.toContain(BANK_NAME);
   });
 
-  test("§ 6 no. 2, § 11 no. 2: length probe with one plan, two accounts (bank and cash box) and all sentences — over 1,000 characters it is CONFLICT, never cut", async () => {
+  test("§ 6 no. 2, § 11 no. 2: length probe with one plan, two accounts (bank and cash box) and all sentences — since v1.6 § 3 the short form, never cut", async () => {
     check = answer([period(), cashPeriod()]);
-    const before = writes(ENTRY_NOTE).length;
-    const refused = await rpc(DAY_TOOL, { input: entryNote, idempotency_key: nextKey() });
-    // Measured: 1,037 characters with the sentence of the entry (finance-payment-notes-cli v1 § 4.3).
-    expect(refused.result.isError).toBe(true);
-    expect(refused.result.structuredContent.code).toBe("CONFLICT");
-    expect(refused.result._meta?.["comvenio/confirmation"]).toBeUndefined();
-    expect(writes(ENTRY_NOTE)).toHaveLength(before);
+    const shown = await rpc(DAY_TOOL, { input: entryNote, idempotency_key: nextKey() });
+    // The full form measured 1,037 characters with the sentence of the entry; finanz-fluss v1.6 § 3
+    // shows the short form instead (the measured cases are in finance-closed-period-notes-v16).
+    expect(shown.result.isError, JSON.stringify(shown.result.structuredContent)).not.toBe(true);
+    expect(summaryOf(shown).length).toBeLessThanOrEqual(900);
+    expect(shown.result._meta?.["comvenio/confirmation"]).toBeDefined();
   });
 
   test("§ 5 no. 1, § 6 no. 2: only WITHIN — no short form, tax_note null; the cash sentence stays for a cash box", async () => {
@@ -430,13 +435,13 @@ describe("finanz-fluss v1.5 § 6 through the runtime", () => {
   });
 
   for (const [who, rights] of [["club", { manage_finances: true }], ["auditor", { view_finances: true }]] as const) {
-    test(`§ 6 no. 4: cai.finance.28 reconciliation without reason at every kind, all other fields unchanged (${who})`, async () => {
+    test(`§ 6 no. 4, v1.6 § 4 no. 2: cai.finance.28 reconciliation without reason at every kind, reversal_of_entry_id passes, all other fields unchanged (${who})`, async () => {
       permissions = rights;
       try {
         const plan = await rpc(domainToolName("cai.finance.28.plan_result"), { input: { operation: "reconciliation", plan_id: plan2022 } });
         expect(plan.result.isError, JSON.stringify(plan.result.structuredContent)).not.toBe(true);
         const text = JSON.stringify(plan.result.structuredContent);
-        for (const reason of ["Kontoauszug Erika Musterfrau", "Überweisung Max Mustermann", "Zählprotokoll", '"reason"']) expect(text, reason).not.toContain(reason);
+        for (const reason of ["Kontoauszug Erika Musterfrau", "Storno wegen Erika Musterfrau", "Überweisung Max Mustermann", "Zählprotokoll", '"reason"']) expect(text, reason).not.toContain(reason);
         // The answer of the service, wherever the tool result carries it.
         const find = (value: JsonValue): Row | null => {
           if (value === null || typeof value !== "object") return null;
@@ -446,7 +451,7 @@ describe("finanz-fluss v1.5 § 6 through the runtime", () => {
         };
         const data = find(plan.result.structuredContent as JsonValue)!;
         expect(data.explained_deviations).toEqual(deviations.map(({ reason: _reason, ...rest }) => rest));
-        expect(data.explained_deviation_cents).toBe(-1300);
+        expect(data.explained_deviation_cents).toBe(-300);
       } finally {
         permissions = { manage_finances: true };
       }

@@ -329,14 +329,13 @@ describe("finanz-fluss v1.4 § 3 through the runtime", () => {
       expect(moved).toContain("Live gerechnete Werte und neue Exporte von 2022 zeigen den Vermerk als erklärte Abweichung; das Folgejahr zeigt ihn als Überleitung.");
       expect(moved).not.toContain("Kassenbuch");
     }
-    // Mixed: a shift in 2023 and a move inside 2022. Since finanz-fluss v1.5 § 6 no. 2 the short
-    // tax note joins the sentence, and two plans with both closing sentences exceed 1,000
-    // characters: no confirmation, never a cut sentence (CONFLICT; the contract allows it for
-    // several plans). The words of each year are shown in the cases above.
-    check = required([period({ direction: "WITHIN", amount_cents: 0 }), period(plan2023Period)]);
-    const mixed = await rpc(DAY_TOOL, { input: entryNote, idempotency_key: nextKey() });
-    expect(mixed.result.isError).toBe(true);
-    expect(mixed.result.structuredContent.code).toBe("CONFLICT");
+    // Mixed: a shift in 2023 and a move inside 2022. With the short tax note of v1.5 § 6 no. 2 the
+    // full form exceeds 1,000 characters (1,197); since finanz-fluss v1.6 § 3 the short form is
+    // shown, with the short closing sentence per direction.
+    const mixed = await summaryFor([period({ direction: "WITHIN", amount_cents: 0 }), period(plan2023Period)]);
+    expect(mixed.length).toBeLessThanOrEqual(900);
+    expect(mixed).toContain("neue Werte und Exporte von 2023 zeigen den Vermerk als erklärte Abweichung.");
+    expect(mixed).toContain("Im Jahr 2022 ändern sich Kassenbuch, Tagesbestände und neue Exporte, nicht Endbestände und Folgejahr.");
     // WITHIN and a shift in the same year (two accounts): the shift decides, the year is named once.
     const both = await summaryFor([period({ direction: "WITHIN", amount_cents: 0 }), period()]);
     expect(both).toContain("neue Exporte von 2022 zeigen");

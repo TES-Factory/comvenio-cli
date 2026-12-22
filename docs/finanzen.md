@@ -366,14 +366,38 @@ Finanzdienstes zeigen die Angaben der Vorschau (`preview_effects`, `tax_note`). 
 erst beim Bestätigen mit einem der beiden Codes ab, hat sich der Stand seit der Vorschau geändert;
 nichts wurde geschrieben, bitte eine neue Vorschau anfordern. Kennt der Finanzdienst diese
 Prüfung noch nicht, schreibt die CLI keinen Vermerk, der ein abgeschlossenes Jahr berührt
-(`CONFLICT`). Eine Vorschau mit mehreren Jahren oder Konten kann länger als 1.000 Zeichen werden;
-dann gibt es keine Bestätigung über die CLI.
+(`CONFLICT`).
+
+**Kurzform und Folgejahr** (Vertrag finanz-fluss v1.6 § 3, § 2.11). Der Satz der Bestätigung hat
+höchstens 1.000 Zeichen. Ist die volle Form länger (mehrere Jahre oder Konten, Stornopaar, Gruppe),
+zeigt die Vorschau die Kurzform: dieselben Hinweise je Jahr mit allen Beträgen, Konten, Jahren und
+Prüfständen, kurze Schlusssätze und einen Satz zum Vorgang, etwa „Vorgang: Vermerk Tag zum
+30.12.2022 an Buchung Nr. 101 (Ausgabe 10,00 €); Einzelheiten in effects.“ Eine Gruppe steht dort
+als Anzahl mit Summe („mit 30 Mitgliedern (Summe …)“); jedes Mitglied mit Nummer und Betrag zeigen
+die Angaben der Vorschau (`preview_effects`, Vertrag finance-payment-notes-cli v1.1). Gekürzt wird
+nie durch Abschneiden: Gezeigt wird immer eine der beiden vollständig gebauten Formen. Passt auch
+die Kurzform nicht, gibt es keine Bestätigung (`CONFLICT`, `closed_period_hint_too_long`); dann den
+Vorgang in kleinere Schritte teilen. Ändert ein Vermerk über die Eröffnung auch den Endbestand eines
+abgeschlossenen Folgejahres, nennt die Vorschau es mit „Achtung: Damit ändert sich die Eröffnung des
+geprüften Jahres 2023 um -10,00 € (…)“ oder hängt „, Eröffnung …“ an den Hinweis des Jahres an;
+bestätigt werden alle genannten Jahre.
+
+**Storno ins abgeschlossene Jahr** (Vertrag finanz-fluss v1.6 § 2.10, § 4 Nr. 2). Ein Storno folgt
+dem Zahlungstag der Buchung. Ändert es dadurch den Endbestand eines abgeschlossenen Jahres, gilt
+derselbe Schutz wie für einen Vermerk: Die Vorschau von `cai.finance.25.entry_correction`
+(`reverse`), `cai.finance.24.money_account` (`transfer_reverse`), `cai.finance.27.department_transfer`
+(`reverse`) und `cai.finance.47.document_group` (`reverse`) fragt die Prüfroute des Finanzdienstes,
+nennt je Jahr „Achtung: Das Storno ändert den Endbestand des geprüften Jahres 2022 um -10,00 € (…)“
+und die Folgejahre über die Eröffnung; erst `comvenio action confirm` sendet die bestätigten Jahre.
+Bei einem geprüften Jahr braucht das Storno einen Beleg: das neue Eingabefeld `receipt_file_id` der
+vier Operationen. Kennt der Finanzdienst die Prüfroute noch nicht, läuft das Storno wie bisher.
 
 Im Abgleich der Geldkonten (`cai.finance.24.money_account`, `reconciliation`) und im Ergebnis des
 Plans (`cai.finance.28.plan_result`) erscheinen dazu `post_close_notes_cents`,
 `period_post_close_notes_cents`, `difference_open_cents`, `unexplained_difference_cents` und
 `deviates_unexplained`; die Überleitung (`reconciliation`) nennt an `explained_deviations[]`
-`direction`, `entry_plan_id`, `closed_period_confirmed` und `moving_correction_id`. Den Grund
+`direction`, `entry_plan_id`, `closed_period_confirmed`, `moving_correction_id` und, am Eintrag eines
+Stornos, `reversal_of_entry_id`. Den Grund
 (`reason`) einer erklärten Abweichung gibt die CLI nicht aus, bei keiner Art; auf ihn verweist
 `correction_id`.
 

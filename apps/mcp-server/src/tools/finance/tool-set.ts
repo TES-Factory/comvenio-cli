@@ -5,7 +5,7 @@ import { K14_ACTION_DEFINITIONS, validateK14Definitions } from "./definitions.ts
 import { executeK14Operation, hasK14OperationHandler, isAnswerWithheld } from "./handlers.ts";
 import { checkBeforePreview, normalizeServiceInput } from "./hub.ts";
 import { OPENING_CORRECTION_ACTION, OPENING_CORRECTION_OPERATION, openingCorrectionNotFound, rememberCliKey } from "./opening-correction.ts";
-import { PAYMENT_NOTES_CRITICAL } from "./payment-notes.ts";
+import { PAYMENT_NOTES_CRITICAL, REVERSAL_CRITICAL } from "./payment-notes.ts";
 import { FinanceConfirmationPolicy } from "./policies.ts";
 import { buildK14Preview, detailCode, DEVICE_NOT_WAITING, recalculationTokens, TAX_PROFILE_MISSING } from "./preview.ts";
 import { RECEIPT_UPLOAD_ACTION_ID, readReceiptPositionTarget, readReceiptTarget } from "./receipt-upload.ts";
@@ -30,7 +30,7 @@ const AUDIT_LABEL_ASSIGNEE_ONLY = "audit_label_assignee_only";
 // finance-payment-notes-cli v1 § 4.3: every critical step of the payment day and the payment
 // groups binds its confirmation to a fingerprint of the read state; a change refuses the write.
 // finance-opening-correction v1 § 8: the correction binds the figures of the service's preview.
-const REREAD_ON_CONFIRM = new Set<string>(["cai.finance.42.tax_profile:recalculate", ...PAYMENT_NOTES_CRITICAL, "cai.finance.24.money_account:opening_correction"]);
+const REREAD_ON_CONFIRM = new Set<string>(["cai.finance.42.tax_profile:recalculate", ...PAYMENT_NOTES_CRITICAL, ...REVERSAL_CRITICAL, "cai.finance.24.money_account:opening_correction"]);
 
 export interface K14VisibilityRequest { context: RequestContext; capability_snapshot: CapabilitySnapshot | null; provider_tool_updates?: ProviderToolUpdateMode; }
 function error(context: RequestContext, code: Parameters<typeof createConnectorError>[0]["code"], message: string): Error { return createConnectorError({ code, message, request_id: context.request_id, retryable: false }); }
@@ -180,7 +180,9 @@ export class FinanceToolSet {
         // result (review d3ed9f2a, 3; 7b1dcac0, 1).
         // The same for the payment day and the groups: a stored "day A" never answers a new
         // confirmation made after the day had changed to B (Gegenlesen bc4e4228, 4).
-        const bound = recalculationTokens.has(input as JsonObject) || PAYMENT_NOTES_CRITICAL.includes(`${definition.action_id}:${operation.operation}`);
+        // finanz-fluss v1.6 § 4 no. 2: the check of a reversal (closed periods, refusals, tax note) is bound too.
+        const bound = recalculationTokens.has(input as JsonObject) || PAYMENT_NOTES_CRITICAL.includes(`${definition.action_id}:${operation.operation}`)
+          || REVERSAL_CRITICAL.includes(`${definition.action_id}:${operation.operation}`);
         const keyed = bound && preview.binding !== undefined
           ? { ...safeMutationRequest, input: { ...(safeMutationRequest.input as JsonObject), preview_binding: preview.binding } }
           : safeMutationRequest;

@@ -614,7 +614,9 @@ describe("K14: der Routenvertrag nennt die Vorpruefungen", () => {
       // steuerprofil v2: update reads the stored declaration or key before the PUT (it replaces the record).
       "cai.finance.50.tax_declaration", "cai.finance.51.input_tax_key",
       // finance-audit-assignment v1.3 § 5: the preview of create reads the candidates and the plan.
-      "cai.finance.48.audit_assignment"];
+      "cai.finance.48.audit_assignment",
+      // finanz-fluss v1.6 § 4 no. 2: the preview of a reversal of a department transfer reads the accounts and the check route.
+      "cai.finance.27.department_transfer"];
     for (const definition of finance.listDefinitions()) {
       const routen = Object.values(definition.operations).flatMap((operation) => operation.backend_routes);
       const hatPreflight = routen.some((route) => route.purpose === "preflight");
