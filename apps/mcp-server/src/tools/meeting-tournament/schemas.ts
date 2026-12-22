@@ -338,6 +338,11 @@ const oRound = z.object({
   id: uuid, number: oInt, label: oStr, status: oStr, draw_mode: oStr, random_seed: oInt.nullable(), repeat_count: oInt, games_reported: oInt, games_total: oInt, games_confirmed: oInt,
 }).partial().strip();
 const oTeamRef = z.object({ label: oStr.nullable(), entry_id: uuid, start_no: oInt.nullable(), name: oStr.nullable() }).partial().strip();
+// turnier-ansicht v7 §1.1 no. 1: rules of the own Watten game in hidden mode; anything else is dropped.
+const oOwnRules = z.object({
+  games_per_match: oInt, target_points: oInt, tense_at: oInt, penalty_rule_break: oInt, penalty_tense: oInt,
+  tense_bid_rule: oStr, overbid_rule: oStr, tense_penalty_hand: oStr, overbid_game_value: oStr,
+}).partial().strip();
 const oGame = z.object({
   confirmed_by_role: oStr.nullable(), writer_gen: oInt, result_version: oInt, writer: oStr.nullable(), place_id: uuid.nullable(), place_name: oStr.nullable(),
   id: uuid, round: oInt.nullable(), table_no: oInt, home: oTeamRef, away: oTeamRef.nullable(), is_bye: z.boolean(),
@@ -346,6 +351,7 @@ const oGame = z.object({
   // watten-result-entry v1: the reporting side and the other side's dispute (status may be "disputed").
   reported_side: oStr.nullable(),
   dispute: z.object({ by_side: oStr, result: oResult.nullable(), at: oStr }).partial().strip().nullable(),
+  rules: oOwnRules,
 }).partial().strip();
 const oTournament = {
   age_class: oStr.nullable(), live_scores: oStr, venue_mode: oStr, track_id: uuid.nullable(),

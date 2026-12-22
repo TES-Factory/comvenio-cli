@@ -64,6 +64,7 @@ Für eine automatische Auslosung `draw_preview` lesen und bei `start` den `seed`
 1. Anmeldung öffnen und starten: `cai.turnier.05.control` mit `operation: open`, dann `start`. Beim
    Start wird Durchgang 1 ausgelost, die Tischnummern vergibt die App.
 2. Begegnungen ansehen: `cai.turnier.07.games` (optional mit `round`).
+   Bei verdeckten Ergebnissen zeigt jede eigene, echte Begegnung `rules` mit Partienzahl, Ziel, „gespannt ab“ und den Strafregeln (turnier-ansicht v7); Freilos, Preise und Rangfolge bleiben verdeckt.
 3. Ergebnis eintragen, am einfachsten wie auf dem Zettel per Tisch: `cai.turnier.08.result` mit
    `operation: table_set`, `tournament_id`, `table_no` und Siegen und Punkten je Team. Es gilt der
    laufende Durchgang, ein anderer mit `round`. Mit `confirm: true` ist es sofort bestätigt, sonst
