@@ -3260,11 +3260,11 @@ describe("K9 meeting and tournament tenant/RBAC isolation", () => {
     await run("cai.turnier.08.result", { operation: "table_confirm", tournament_id: tournamentId, table_no: 3, round: 1 });
     await run("cai.turnier.06.pairings", { tournament_id: tournamentId, round: 1, pairings: [{ home_start_no: 5, away_start_no: 1 }, { home_start_no: 3 }] });
     expect(seen).toEqual([
-      `GET /v2/tournaments/${tournamentId}/games {"club_id":"${clubId}","round":"2"}`,
-      `PUT /v2/games/${gameId}/result {"club_id":"${clubId}"}`,
-      `PUT /v2/tournaments/${tournamentId}/tables/3/result {"club_id":"${clubId}"}`,
-      `POST /v2/tournaments/${tournamentId}/tables/3/confirm {"club_id":"${clubId}","round":"1"}`,
-      `POST /v2/tournaments/${tournamentId}/rounds/1/pairings {"club_id":"${clubId}"}`,
+      `GET /v2/tournaments/${tournamentId}/games {"club_id":"${clubId}","round":"2","view":"management"}`,
+      `PUT /v2/games/${gameId}/result {"club_id":"${clubId}","view":"management"}`,
+      `PUT /v2/tournaments/${tournamentId}/tables/3/result {"club_id":"${clubId}","view":"management"}`,
+      `POST /v2/tournaments/${tournamentId}/tables/3/confirm {"club_id":"${clubId}","round":"1","view":"management"}`,
+      `POST /v2/tournaments/${tournamentId}/rounds/1/pairings {"club_id":"${clubId}","view":"management"}`,
     ]);
     expect(result.result).toMatchObject({ id: gameId, status: "entered", result: { home: { wins: 3, points: 52 } } });
     expect(result.result).not.toHaveProperty("secret_hint");
@@ -3283,6 +3283,80 @@ describe("K9 meeting and tournament tenant/RBAC isolation", () => {
     expect(calls).toBe(0);
   });
 
+  test("live writes directly, reset waits for confirmation bound to this run and version", async () => {
+    const methods: string[] = [];
+    const tournament = createK9ToolSets({
+      client: adapterClient(async (request): Promise<JsonValue> => {
+        methods.push(request.method);
+        return request.method === "DELETE" ? { run: 2, version: 0 } : { run: 1, version: 1, sets: [{ home: 0, away: 0 }] };
+      }),
+      write_safety: { async execute(_request, mutation) { return mutation(); } },
+    }).tournament;
+    const run = (input: Record<string, unknown>) => tournament.execute({
+      action_id: "cai.turnier.15.matches",
+      input: { club_id: clubId, operation: "live", match_id: tournamentId, run: 1, ...input },
+      context: { ...context, scopes: ["event.write"] },
+      capability_snapshot: { ...capabilitySnapshot, permissions: { manage_tournaments: true } },
+    });
+    expect((await run({ version: 0, sets: [{ home: 0, away: 0 }] })).status).toBe("completed");
+    const reset = { confirm: true, version: 1 };
+    const preview = await run(reset);
+    expect(preview.status).toBe("confirmation_required");
+    expect(methods).toEqual(["PUT"]);
+    const { preview_id, confirmation_token } = (preview.result as { preview: Record<string, string> }).preview;
+    const confirmation = { preview_id, confirmation_token };
+    await expect(run({ ...reset, run: 2, confirmation })).rejects.toMatchObject({ code: "CONFIRMATION_MISMATCH" });
+    expect((await run({ ...reset, confirmation })).result).toEqual({ run: 2, version: 0 });
+    expect(methods).toEqual(["PUT", "DELETE"]);
+  });
+
+  test("a ceremony confirmation cannot be reused for another step, another run or a full release", async () => {
+    const run = "88888888-8888-4888-8888-888888888888";
+    const writes: unknown[] = [];
+    const tournament = createK9ToolSets({
+      client: adapterClient(async (req): Promise<JsonValue> => {
+        if (req.path.includes("/view/")) return { ceremony_mode: "legacy" };
+        expect(req.query?.view).toBe("management");
+        if (req.method === "GET") return { title: "Cup", reveal_run: run, reveal_step: 0 };
+        writes.push(req.body);
+        return { changed: true, reveal_step: 1 };
+      }),
+      write_safety: { async execute(_request, mutation) { return mutation(); } },
+    }).tournament;
+    const call = (fields: Record<string, unknown>) => tournament.execute({
+      action_id: "cai.turnier.05.control",
+      input: { club_id: clubId, tournament_id: tournamentId, reveal_run: run, operation: "reveal_step", ...fields },
+      context: { ...context, scopes: ["event.write"] },
+      capability_snapshot: { ...capabilitySnapshot, permissions: { manage_tournaments: true } },
+    });
+    const preview = await call({ step: 1 });
+    expect(preview.result).toMatchObject({ preview: { summary: expect.stringContaining("Schritt 1") } });
+    const { preview_id, confirmation_token } = (preview.result as { preview: Record<string, string> }).preview;
+    const confirmation = { preview_id, confirmation_token };
+    for (const change of [{ step: 2 }, { step: 1, reveal_run: tournamentId }, { operation: "reveal" }]) {
+      await expect(call({ ...change, confirmation })).rejects.toMatchObject({ code: "CONFIRMATION_MISMATCH" });
+    }
+    expect(writes).toEqual([]);
+    expect((await call({ step: 1, confirmation })).result).toEqual({ changed: true, reveal_step: 1 });
+    expect(writes).toEqual([{ reveal_run: run, step: 1 }]);
+  });
+
+  test("results staff can read the filtered games and matches, without management controls", async () => {
+    const tournament = createK9ToolSets({
+      client: adapterClient(async (req): Promise<JsonValue> => req.path.endsWith("/games") ? { games: [], my_points: [] } : { matches: [], my_points: [] }),
+    }).tournament;
+    const auth = {
+      context: { ...context, scopes: ["event.read" as const] },
+      capability_snapshot: { ...capabilitySnapshot, permissions: { manage_tournament_results: true } },
+    };
+    for (const [action_id, fields, key] of [
+      ["cai.turnier.07.games", {}, "games"], ["cai.turnier.15.matches", { operation: "list" }, "matches"],
+    ] as const) {
+      const result = await tournament.execute({ ...auth, action_id, input: { club_id: clubId, tournament_id: tournamentId, ...fields } });
+      expect(result.result).toEqual({ [key]: [], my_points: [] });
+    }
+  });
+
   test("Turnier-Kern v2: a critical step keeps its confirmation preview in the typed answer", async () => {
     const tournament = createK9ToolSets({
       client: adapterClient(async () => ({ id: tournamentId, title: "Probe", status: "running" })),
@@ -3292,7 +3366,7 @@ describe("K9 meeting and tournament tenant/RBAC isolation", () => {
       } },
     }).tournament;
     const result = await tournament.execute({
-      action_id: "cai.turnier.05.control", input: { club_id: clubId, operation: "finish", tournament_id: tournamentId },
+      action_id: "cai.turnier.05.control", input: { club_id: clubId, operation: "finish", tournament_id: tournamentId, reveal_run: tournamentId },
       context: { ...context, scopes: ["event.write"] },
       capability_snapshot: { ...capabilitySnapshot, permissions: { manage_tournaments: true } },
     });

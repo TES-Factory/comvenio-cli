@@ -2,6 +2,9 @@ import {
   createConnectorError,
   isConnectorError,
   normalizeRequestContext,
+  publicLiveRefusal,
+  publicVisibilityRefusal, type VisibilityRefusal,
+  type LiveRefusal,
   OAUTH_SCOPE_VALUES,
   type ConnectorErrorCode,
   type OAuthScope,
@@ -231,6 +234,8 @@ function isJsonValue(value: unknown, seen = new WeakSet<object>()): value is Jso
  * 2026-09-23). A validation error (a list) gives its first message.
  */
 interface UpstreamBody {
+  live_refusal?: LiveRefusal;
+  visibility_refusal?: VisibilityRefusal;
   detail: string | null;
   /** Set when the service rejected the token for a missing OAuth scope. */
   required_scope: OAuthScope | null;
@@ -277,8 +282,14 @@ const DETAIL_EXTRA_WORD = /^[A-Za-z0-9_.:-]{1,80}$/u;
 // A list of start numbers ("3,4,7", at most 20) is the only extra with commas.
 const DETAIL_EXTRA_LIST: Partial<Record<(typeof DETAIL_EXTRA_FIELDS)[number], RegExp>> = { missing_start_nos: /^[0-9]{1,4}(?:,[0-9]{1,4}){0,19}$/u };
 
-function detailExtras(body: Record<string, unknown>): string {
+function detailExtras(body: Record<string, unknown>, tournament = false): string {
   const parts: string[] = [];
+  if (tournament) {
+    for (const key of ["version", "editions", "tracks", "history", "active_editions", "count", "year"]) {
+      const n = body[key];
+      if (typeof n === "number" && Number.isSafeInteger(n) && n >= 0) parts.push(`${key}: ${n}`);
+    }
+  }
   for (const key of DETAIL_EXTRA_FIELDS) {
     const value = body[key];
     if (typeof value === "number" && Number.isSafeInteger(value)) parts.push(`${key}: ${value}`);
@@ -287,7 +298,7 @@ function detailExtras(body: Record<string, unknown>): string {
   return parts.length ? ` (${parts.join(", ")})` : "";
 }
 
-async function upstreamBody(response: Response): Promise<UpstreamBody> {
+async function upstreamBody(response: Response, liveMatch = false, tournament = false): Promise<UpstreamBody> {
   try {
     // Parse the whole body, bounded: cutting it before JSON.parse broke a valid
     // answer whose rows carry page content (409 tab_changed with live widgets,
@@ -316,7 +327,7 @@ async function upstreamBody(response: Response): Promise<UpstreamBody> {
         : null;
     let coded: JsonValue | undefined;
     if (typeof detail === "string") {
-      line = SNAKE_ERROR_CODE.test(detail) ? `${detail}${detailExtras(body as Record<string, unknown>)}` : detail;
+      line = SNAKE_ERROR_CODE.test(detail) ? `${detail}${detailExtras(body as Record<string, unknown>, tournament)}` : detail;
     }
     else if (Array.isArray(detail) && detail.length > 0) {
       const first = detail[0] as { msg?: unknown; loc?: unknown; type?: unknown };
@@ -365,6 +376,8 @@ async function upstreamBody(response: Response): Promise<UpstreamBody> {
       detail: clean.length > 300 ? `${clean.slice(0, 297)}...` : clean,
       required_scope: requiredScope,
       code: ownCode,
+      ...(tournament ? { visibility_refusal: publicVisibilityRefusal(response.status, parsed) } : {}),
+      ...(liveMatch ? { live_refusal: publicLiveRefusal(response.status, parsed) } : {}),
       ...(coded !== undefined ? { coded } : {}),
     };
   } catch {
@@ -679,7 +692,8 @@ export function createComvenioApiClient(
 
           if (!response.ok) {
             const willRetry = canRetry && RETRYABLE_STATUS.has(response.status) && attempt < MAX_ATTEMPTS;
-            const body = willRetry ? null : await upstreamBody(response);
+            const liveMatch = request.service === "tournament" && /^\/v2\/matches\/[^/]+\/live$/u.test(request.path);
+            const body = willRetry ? null : await upstreamBody(response, liveMatch, request.service === "tournament" && request.path.startsWith("/v2/"));
             const detail = body?.detail ?? null;
             if (willRetry) await discardResponseBody(response);
             if (willRetry) {
@@ -715,6 +729,8 @@ export function createComvenioApiClient(
             });
             const shown = mapped.detail ?? detail;
             throw createConnectorError({
+              ...(body?.visibility_refusal ? { visibility_refusal: body.visibility_refusal } : {}),
+              ...(body?.live_refusal ? { live_refusal: body.live_refusal } : {}),
               code: mapped.code,
               message: shown
                 ? `Der Comvenio-Dienst hat die Anfrage abgelehnt: ${shown}`

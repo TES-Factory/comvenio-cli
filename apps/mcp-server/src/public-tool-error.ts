@@ -4,6 +4,8 @@ import {
   isConnectorError,
   publicErrorCode,
   publicFieldNames,
+  publicLiveRefusal,
+  publicVisibilityRefusal,
   publicReasonSentence,
   renderPublicError,
   type RequestContext,
@@ -692,11 +694,15 @@ const V2_INTEGER_FIELDS: ReadonlySet<string> = new Set([
   "needed", "have", "need", "start_no", "partie_no", "current", "missing", "unknown", "byes", "table_no",
   "set_no", "match_no", "expected", "given", "minimum", "rounds",
   // turnier-ansicht v1: the current version of a series
-  "version",
+  "version", "editions", "active_editions", "tracks", "history", "count", "year",
 ]);
 const V2_WORDS: Readonly<Record<string, ReadonlySet<string>>> = {
   t2_status: new Set(["draft", "open", "running", "finished", "cancelled"]),
   t2_reason: new Set([
+    "auto_assign_places", "match_duration_minutes", "break_minutes", "public_table_stats", "public_day_plan",
+    "expected_version", "request_id", "partner", "partner.solo_id", "solo_id", "solo_duplicate", "mode", "notice", "changes",
+    "starts_at", "registration.closes_at", "registration.partner_mode", "partner_mode", "closes_at", "settings.entry_fee",
+    "guest_ref", "state", "body", "expected_status", "max_entries", "entry_mode", "venue", "partner.notice",
     "shape", "wins_sum", "points_range", "side", "kind", "game_min_2", "penalty_range", "correction_range",
     "entry_twice", "entries_mismatch", "bye_count", "name_missing", "start_no_unknown",
     "display_name", "team_name", "as", "settings", "solo_unknown", "rule", "value_before", "points",
@@ -792,6 +798,9 @@ const V2_SENTENCES: Readonly<Record<string, (x: V2Extras) => string | null>> = {
     points: "Für diesen Eintrag fehlen die Punkte (points).",
   } as Record<string, string>)[x.t2_reason ?? ""] ?? "Der Eintrag passt nicht zum Punktezettel.",
   pairings_invalid: (x) => ({
+    mode: "Wähle entweder Paare von Hand oder ein Los.",
+    solo_duplicate: "Jede Einzelanmeldung darf nur einmal in der Auswahl stehen.",
+    competition: "Beide Personen müssen im selben Wettbewerb angemeldet sein.",
     entry_twice: x.start_no ? `Startnummer ${x.start_no} steht doppelt in den Paarungen.` : "Ein Team steht doppelt in den Paarungen.",
     entries_mismatch: `Die Paarungen passen nicht zu den Teams: ${x.missing ?? "?"} ${x.missing === "1" ? "fehlt" : "fehlen"}, ${x.unknown ?? "?"} ${x.unknown === "1" ? "ist" : "sind"} unbekannt.`
       + (x.missing_start_nos ? ` Es fehlen die Startnummern ${x.missing_start_nos.split(",").join(", ")}.` : ""),
@@ -801,7 +810,9 @@ const V2_SENTENCES: Readonly<Record<string, (x: V2Extras) => string | null>> = {
   } as Record<string, string>)[x.t2_reason ?? ""] ?? "Die Paarungen sind ungültig.",
   settings_invalid: (x) => `Die Einstellung ${x.t2_setting ?? "settings"} ist ungültig.`,
   settings_locked: (x) => `Die Einstellung ${x.t2_setting ?? "?"} lässt sich im Status „${STATUS_DE[x.t2_status ?? ""] ?? "?"}“ nicht mehr ändern.`,
-  entry_invalid: (x: V2Extras) => x.t2_reason === "gender"
+  entry_invalid: (x: V2Extras) => x.t2_reason === "notice" ? "Bestätige die erfolgte Information mit Hinweisfassung 2."
+    : x.t2_reason === "request_id" ? "Für diese Anlage fehlt eine gültige Auftragskennung."
+    : x.t2_reason === "gender"
     ? "Das Geschlecht ist f, m oder d (nur für Mixed, freiwillig)."
     : x.t2_reason === "members"
       ? "Ein Einzel hat genau eine Person."
@@ -819,7 +830,33 @@ const V2_SENTENCES: Readonly<Record<string, (x: V2Extras) => string | null>> = {
   invite_invalid: () => "Dieser Einladungslink gilt nicht mehr: schon benutzt, abgelaufen oder unbekannt. Der Kapitän kann einen neuen erzeugen (invite).",
   invite_own_team: () => "Das ist der Einladungslink deines eigenen Teams; annehmen muss ihn dein Partner.",
   team_complete: () => "Dein Team ist schon vollständig; ein neuer Einladungslink ist nicht nötig.",
+  management_disabled: () => "Die neue Turnierverwaltung ist momentan nicht freigeschaltet. Bitte später neu laden.",
+  management_version_required: () => "Lade den Stand neu und bestätige die Änderung mit der angezeigten Version.",
+  request_key_reused: () => "Die Auftragskennung gehört zu einer anderen Eingabe. Prüfe zuerst den Beleg.",
+  confirm_required: () => "Die Bestätigung fehlt. Bitte eine neue Vorschau anfordern.",
+  invite_other_tournament: () => "Der Partnerlink gehört zu einem anderen Turnier.",
+  solo_not_open: () => "Diese Einzelanmeldung steht nicht mehr zur Auswahl. Bitte die Liste neu laden.",
+  pair_not_waiting: () => "Dieser Start wartet nicht mehr auf eine zweite Person.",
+  pair_in_use: () => "Das Paar ist bereits zugeteilt. Prüfe Setzung, Gruppen und Spiele.",
+  pair_not_splittable: () => "Nur bestätigte Paare mit zwei eindeutig zugeordneten Personen lassen sich lösen.",
+  pair_change_required: () => "Prüfe die Paarbesetzung. Verwende Ergänzen oder Lösen für einen Partnerwechsel.",
+  start_no_exhausted: () => "Es gibt keine weitere Startnummer bis 9999.",
+  solos_unpaired: () => "Es gibt noch offene Einzelanmeldungen. Bitte vor dem Start zuordnen.",
+  partners_missing: () => "Mindestens einem Paar fehlt die zweite Person.",
+  pairs_invalid: () => "Prüfe die Besetzung der bestätigten Paare vor der Auslosung.",
+  not_ready: () => "Das Turnier ist noch nicht startbereit. Prüfe die offenen Punkte mit readiness.",
+  draw_changed: () => "Die Auslosung hat sich geändert. Bitte eine neue Vorschau prüfen.",
+  tournament_fields_locked: () => "In dieser Phase ist mindestens ein Feld gesperrt. Bitte die bearbeitbaren Felder neu laden.",
+  history_year_taken: () => "Für dieses Jahr ist die Linie bereits belegt. Prüfe Nachträge und Turniertermine.",
+  series_in_use: () => "Die Serie enthält Ausgaben, Linien oder Nachträge. Nur leere Serien lassen sich löschen.",
+  series_empty: () => "Eine leere Serie lässt sich nicht archivieren.",
+  series_active: () => "Mindestens eine Ausgabe ist noch aktiv. Prüfe auch Entwürfe und offene Anmeldungen.",
+  series_archived: () => "Stelle die Serie vor dieser Änderung aus dem Archiv wieder her.",
   registration_invalid: (x) => ({
+    partner: "Wähle eine offene Einzelanmeldung oder gib einen Gastnamen an.",
+    "registration.closes_at": "Der Meldeschluss muss vor dem Beginn liegen.",
+    closes_at: "Prüfe Zeitpunkt und Zeitzone. Der Meldeschluss muss vor dem Beginn liegen.",
+    "registration.partner_mode": "Für diesen Modus wird ein Paarwettbewerb benötigt.",
     display_name: "Der Name für die Anmeldung fehlt oder ist zu lang (höchstens 120 Zeichen).",
     team_name: "Der Teamname fehlt oder ist zu lang.",
     as: "Anmelden geht als team oder als solo.",
@@ -836,7 +873,7 @@ const V2_SENTENCES: Readonly<Record<string, (x: V2Extras) => string | null>> = {
   tournament_anonymized: () => "Das Turnier ist anonymisiert: Namen eintragen, Namen anzeigen und Zurücksetzen gehen nicht mehr.",
   confirm_mismatch: () => "Zur Sicherheit muss confirm_title genau dem Titel des Turniers entsprechen.",
   anonymize_not_available: () => "Anonymisieren gibt es zurzeit nur für Watten-Turniere.",
-  version_conflict: (x) => `Die Serie wurde inzwischen geändert${x.version ? ` (aktuelle Fassung ${x.version})` : ""}; bitte neu laden und mit der aktuellen version senden.`,
+  version_conflict: (x) => `Der Stand hat sich geändert${x.version ? ` (aktuelle Fassung ${x.version})` : ""}. Bitte neu laden und die Änderung erneut prüfen.`,
   not_found: () => "Nicht gefunden – oder für diese Anmeldung nicht sichtbar.",
   series_invalid: (x) => ({
     visibility: "Sichtbarkeit (visibility): admins, members oder public.",
@@ -847,6 +884,14 @@ const V2_SENTENCES: Readonly<Record<string, (x: V2Extras) => string | null>> = {
     version: "Die aktuelle Fassung (version) der Serie fehlt; sie steht in cai.turnier.02.series (show).",
   } as Record<string, string>)[x.t2_reason ?? ""] ?? "Die Einstellungen der Serie sind ungültig.",
   tournament_invalid: (x) => ({
+    starts_at: "Prüfe Beginn und Zeitzone. Eine Kopie muss später beginnen als die Vorlage derselben Linie.",
+    "settings.entry_fee": "Gib das Startgeld in ganzen Euro von 0 bis 100000 an oder entferne es.",
+    auto_assign_places: "Die automatische Platzvergabe lässt sich bei Tennis und Fußball ein- oder ausschalten.",
+    match_duration_minutes: "Die Spieldauer beträgt 1 bis 480 ganze Minuten oder bleibt offen.",
+    break_minutes: "Die Wechselpause beträgt 0 bis 180 ganze Minuten.",
+    public_table_stats: "Öffentliche Tabellenzahlen lassen sich bei Tennis und Fußball ein- oder ausschalten.",
+    public_day_plan: "Der öffentliche Tagesplan lässt sich bei Tennis und Fußball ein- oder ausschalten.",
+    names_retention: "Die Namensfrist beträgt 0 bis 20 Jahre oder bleibt unbefristet.",
     visibility: "Sichtbarkeit (visibility): admins, members oder public.",
     public_names: "Namen (public_names): start_no oder names.",
     slug: "Kurzname (slug): 3 bis 40 Zeichen aus a–z, 0–9 und Bindestrich, nicht am Rand; admin, api, neu, new, t, id und public sind gesperrt.",
@@ -1469,6 +1514,10 @@ export function publicToolError(
   // event-copy v1 § 5.2: a copy refusal of the connector names its keys and the festival root.
   const copy = copyRefusalExtras(error);
   const code = copy?.public_code ?? (connectorError ? publicErrorCode({ ...connectorError, effect }) : "UNKNOWN_ERROR");
+  const visibility = actionId?.startsWith("cai.turnier.") && connectorError?.visibility_refusal
+    ? publicVisibilityRefusal(code, connectorError.visibility_refusal) : undefined;
+  const live = actionId === "cai.turnier.15.matches" && connectorError?.live_refusal
+    ? publicLiveRefusal(code, connectorError.live_refusal) : undefined;
   // The reason as the reviewed code: a finance-service conflict arrives as "<code>: <text>",
   // and its fixed sentence belongs to the code (Gegenlesen 98d46ef7, 1).
   const statedReason = connectorError?.detail === undefined
@@ -1500,7 +1549,7 @@ export function publicToolError(
     // adds "Es wurde nichts geschrieben." to the message, so the text, the CLI's terminal text
     // and its --json say it too (steuerprofil v1 § 7, review 1edc32a6, finding 3).
     // A reviewed list form (positions, meals) takes the sentence of its code.
-    reason: festivalListCode(reviewedReason) ?? reviewedReason,
+    reason: live?.detail === "live_invalid" ? live.t2_reason_detail ?? live.detail : live?.detail ?? visibility?.detail ?? festivalListCode(reviewedReason) ?? reviewedReason,
     // The real waiting time of a RATE_LIMITED answer (test festival 2026-12-10).
     retry_after_seconds: retryAfter,
     ...(copy ? { keys: copy.keys, event_id: copy.event_id } : {}),
@@ -1574,6 +1623,8 @@ export function publicToolError(
       ...publicFields,
       ...(detail ?? reasonDetail ? { detail: detail ?? reasonDetail } : {}),
       ...(notes.length > 0 ? { notes: [...notes] } : {}),
+      ...live,
+      ...visibility,
       ...(retryAfter !== null ? { retry_after_seconds: retryAfter } : {}),
       ...(copy && copy.keys.length > 0 ? { keys: [...copy.keys] } : {}),
       ...(copy?.event_id ? { event_id: copy.event_id } : {}),
