@@ -566,7 +566,7 @@ const oView = {
 } as const;
 const turnierOutputs = {
   "cai.turnier.01.presets": { capabilities: z.object({ tournament_management: capability.optional(), results_visibility: capability.optional(), ceremony: capability.optional() }),
-    presets: z.array(z.object({ key: oStr, label: oStr, sport: oStr, format: oStr, description: oText, settings: oSettings, frame_settings: oFrameSettings }).partial().strip()).max(20), sports: z.array(oStr).max(10), formats: z.array(oStr).max(10) },
+    presets: z.array(z.object({ key: oStr, label: oStr, sport: oStr, format: oStr, description: oText.nullable(), settings: oSettings, frame_settings: oFrameSettings }).partial().strip()).max(20), sports: z.array(oStr).max(10), formats: z.array(oStr).max(10) },
   "cai.turnier.02.series": { ...oSeries, deleted: z.boolean(), changed: z.boolean(), series: z.array(z.object(oSeries).partial().strip()).max(500) },
   "cai.turnier.03.tournament": { ...oTournament, changed: z.boolean(), changed_fields: z.array(oStr), my_points, ceremony: ceremonyPlan.partial(), viewer_permissions: viewerPermissions,
     tournaments: z.array(oTournamentObject).max(500), entries: z.array(oEntry).max(500), rounds: z.array(oRound).max(20), deleted: z.boolean() },
