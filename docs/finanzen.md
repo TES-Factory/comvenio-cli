@@ -342,8 +342,8 @@ etwa „Achtung: Der Vermerk verschiebt 10,00 € (Bankkonto IBAN-Ende 2051) in 
 (abgeschlossen am 21.12.2026, 2 von 2 Prüfbestätigungen).“ Abschlussbeleg und gespeicherte Exporte
 bleiben unverändert. Verschiebt der Vermerk Geld in das Jahr oder aus ihm, zeigen live gerechnete
 Werte und neue Exporte ihn als erklärte Abweichung, das Folgejahr als Überleitung. Verschiebt er
-nur den Tag innerhalb des Jahres, ändern sich nur Kassenbuch und Tagesbestände des Jahres;
-Jahressummen, Endbestände und das Folgejahr bleiben gleich. Die berührten Jahre stehen auch in den Angaben der
+nur den Tag innerhalb des Jahres, ändern sich Kassenbuch und Tagesbestände des Jahres, und neue
+Exporte des Jahres führen den Vermerk in `zahlungsvermerke.csv`; Jahressummen, Endbestände und das Folgejahr bleiben gleich. Die berührten Jahre stehen auch in den Angaben der
 Vorschau (`preview_effects`: `closed_periods`, `closed_plan_ids`). Erst `comvenio action confirm`
 sendet die Bestätigung (`confirmed_closed_plan_ids` aus der Vorschau); als Eingabe gibt es dieses
 Feld nicht. Kennt der Dienst die Prüfroute noch nicht, schreibt die CLI keinen Vermerk

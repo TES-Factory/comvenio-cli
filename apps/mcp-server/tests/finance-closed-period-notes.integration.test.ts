@@ -307,7 +307,9 @@ describe("finanz-fluss v1.4 § 3 through the runtime", () => {
     // WITHIN: the day moves inside the closed year; totals, balances and the following year stay.
     const within = await summaryFor([period({ direction: "WITHIN", amount_cents: 0 })]);
     expect(within).toContain("Der Abschlussbeleg und gespeicherte Exporte bleiben unverändert.");
-    expect(within).toContain("Im Jahr 2022 ändern sich nur Kassenbuch und Tagesbestände; Jahressummen, Endbestände und das Folgejahr bleiben gleich.");
+    expect(within).toContain("Im Jahr 2022 ändern sich Kassenbuch und Tagesbestände, und neue Exporte von 2022 führen den Vermerk in zahlungsvermerke.csv; Jahressummen, Endbestände und das Folgejahr bleiben gleich.");
+    // B-2026-12-21-34-02: new exports do carry the note (zahlungsvermerke.csv), so not „nur“.
+    expect(within).not.toContain("ändern sich nur");
     expect(within).not.toContain(SHIFT);
     expect(within).not.toContain(DEVIATION);
     expect(within).not.toContain(FOLLOWING);
@@ -320,7 +322,7 @@ describe("finanz-fluss v1.4 § 3 through the runtime", () => {
     // Mixed: a shift in 2023 and a move inside 2022; each year gets its own words.
     const mixed = await summaryFor([period({ direction: "WITHIN", amount_cents: 0 }), period(plan2023Period)]);
     expect(mixed).toContain("Live gerechnete Werte und neue Exporte von 2023 zeigen den Vermerk als erklärte Abweichung; das Folgejahr zeigt ihn als Überleitung.");
-    expect(mixed).toContain("Im Jahr 2022 ändern sich nur Kassenbuch und Tagesbestände; Jahressummen, Endbestände und das Folgejahr bleiben gleich.");
+    expect(mixed).toContain("Im Jahr 2022 ändern sich Kassenbuch und Tagesbestände, und neue Exporte von 2022 führen den Vermerk in zahlungsvermerke.csv; Jahressummen, Endbestände und das Folgejahr bleiben gleich.");
     // WITHIN and a shift in the same year (two accounts): the shift decides, the year is named once.
     const both = await summaryFor([period({ direction: "WITHIN", amount_cents: 0 }), period()]);
     expect(both).toContain("neue Exporte von 2022 zeigen");
