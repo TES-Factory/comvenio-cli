@@ -1,3 +1,8 @@
+import type { LiveRefusal } from "./tournament-live.ts";
+export * from "./tournament-live.ts";
+import type { VisibilityRefusal } from "./tournament-visibility.ts";
+export * from "./tournament-visibility.ts";
+
 export type UUID = string;
 export type IanaTimeZone = string;
 export type JsonPrimitive = string | number | boolean | null;
@@ -172,6 +177,8 @@ export const CONNECTOR_ERROR_CODES = [
 export type ConnectorErrorCode = (typeof CONNECTOR_ERROR_CODES)[number];
 
 export interface ConnectorError {
+  live_refusal?: LiveRefusal;
+  visibility_refusal?: VisibilityRefusal;
   code: ConnectorErrorCode;
   message: string;
   request_id: UUID;
@@ -247,6 +254,8 @@ export function createConnectorError(input: ConnectorError): Error & ConnectorEr
   error.code = input.code;
   error.request_id = input.request_id;
   error.retryable = input.retryable;
+  if (input.live_refusal) error.live_refusal = input.live_refusal;
+  if (input.visibility_refusal) error.visibility_refusal = input.visibility_refusal;
   if (input.retry_after_seconds !== undefined) {
     error.retry_after_seconds = input.retry_after_seconds;
   }

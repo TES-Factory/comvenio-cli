@@ -19,7 +19,7 @@ Das Ergebnis der Begegnung entsteht dann von selbst, die Turnierleitung bestäti
 - Anmeldung mit `comvenio login`. Zum Lesen genügt `event.read`, zum Anlegen und Steuern braucht es
   `event.write`.
 - Vereinsrolle mit dem Recht, Turniere zu verwalten. Ergebnisse und Punktezettel darf auch eintragen,
-  wer Turnierergebnisse verwalten darf.
+  wer Turnierergebnisse verwalten darf. Bei Verdeckung gilt dieses Ergebnisrecht nur für eigene Spiele.
 - Für Spielerinnen und Spieler genügt das eigene Konto: anmelden (`cai.turnier.11.registration`) und
   am eigenen Tisch schreiben (`cai.turnier.12.play`) geht ohne Vereinsrecht. Bestätigen darf je nach
   `result_entry` auch die andere Seite; entscheiden tut die Turnierleitung.
@@ -31,9 +31,33 @@ Das Ergebnis der Begegnung entsteht dann von selbst, die Turnierleitung bestäti
 1. Voreinstellungen ansehen: `comvenio action call cai.turnier.01.presets`.
 2. Turnier anlegen, etwa mit der Voreinstellung `preiswatten` (3 Durchgänge, 4 Partien je
    Begegnung, Partie bis 15, gespannt ab 13): `cai.turnier.03.tournament` mit `operation: create`.
-   Jedes Turnier entsteht aus einer Vorlage (`preset`); `settings` ändert nur einzelne Werte.
+   Bei aktivierter Funktion beginnt neues Watten verdeckt mit manueller Freigabe.
+   Für offene Ergebnisse wähle `results_hidden: false`. Siehe [Siegerehrung](turnier-ansicht.md).
 3. Teams eintragen, alle auf einmal: `cai.turnier.04.entries` mit `operation: add` und einer Liste
    `entries`. Ohne `start_no` vergibt die App die nächste freie Startnummer.
+
+### Einzelne aufnehmen und Paare bilden
+
+Lies zuerst mit `cai.turnier.11.registration` und `list` die Anmeldungen. Du brauchst die Turnierleitung.
+Verwende die angezeigte `version` als `expected_version`. Alle Beispiele beziehen sich auf dieselbe
+Ausgabe. Ersetze die Platzhalter und die Beispielversion. Jeder Schreibauftrag zeigt zuerst eine Vorschau.
+Prüfe die Positionen und bestätige mit dem ausgegebenen `comvenio action confirm`. Lies danach neu.
+
+```bash
+comvenio action call cai.turnier.11.registration --input '{"operation":"list","tournament_id":"<Turnier>"}' --json
+comvenio action call cai.turnier.11.registration --input '{"operation":"add_solo","tournament_id":"<Turnier>","expected_version":7,"request_id":"<neue UUID>","display_name":"Mia"}' --json
+```
+
+- **Ein Name** wie Mia ist eine Einzelanmeldung ohne Konto. Vorab auch Gäste über die Verwendung ihrer Daten informieren. Bei bestätigter Information zur Namensanzeige und Serie zusätzlich `informed:true` und `notice:2` senden. Ohne Konto entstehen keine Spielrechte.
+- **Zwei Personen** über `cai.turnier.04.entries` mit `add`, `expected_version`, neuer `request_id` und `entries:[{"kind":"pair","name":"Mia / Eva","members":[{"name":"Mia"},{"name":"Eva"}]}]` eintragen. Nur für einen ausdrücklich gewählten Paarnamen `members:[]` setzen. So ein Start lässt sich später nicht teilen. Keine Konto-ID eintragen. Zur Berichtigung mit `update` beide `person_ref` beibehalten.
+- **Antwort verloren?** Mit `11.registration`, `receipt`, `tournament_id` und derselben `request_id` innerhalb von 24 Stunden den Beleg prüfen. Die Kennungen stehen in Eingabereihenfolge. Fehlt der Beleg, bleibt der Ausgang offen. Keine Doppeleingabe auf Verdacht.
+- **Halbes Paar** mit `can_complete` über `complete_pair` und `entry_id` ergänzen. Verwende entweder `partner:{"solo_id":"<Solo>"}` für eine offene Anmeldung mit oder ohne Konto oder `partner:{"display_name":"Eva","informed":true,"notice":2}` für einen informierten Gast. Startnummer und Platz bleiben, der Partnerlink verfällt.
+- **Handwahl** über `pair` mit `pairs:[["<Solo A>","<Solo B>"]]`. Jede Kennung nur einmal im selben Wettbewerb verwenden. **Los** über `pair` ohne `pairs`, optional mit `seed`. Je Wettbewerb bleibt ein ungerader Rest offen. Beide Modi erlauben die Einzelanmeldung.
+- **Paar lösen** mit `split_pair` und `entry_id`, wenn `can_split` gilt. Beide Personen stehen danach einzeln bereit. Tipps und Links verfallen. Mit `remove_solo` und `solo_id` eine offene oder wartende Person entfernen. Bei Absage eines ganzen Starts stattdessen `04.entries` mit `withdraw`, `entry_id`, `expected_version` und bisherigem `expected_status` verwenden.
+
+Die Leitung kann Paare im Entwurf und bei geöffneter Ausgabe auch nach Meldeschluss bilden.
+Vor dem Start mit `cai.turnier.05.control` und `readiness` offene Einzelne, fehlende Partner und fehlerhafte Paare prüfen.
+Für eine automatische Auslosung `draw_preview` lesen und bei `start` den `seed` und `draw_fingerprint` als `expect_fingerprint` übernehmen. Nach Besetzungsänderungen die Vorschau erneuern.
 
 ### Turnier durchführen
 
@@ -52,8 +76,8 @@ Das Ergebnis der Begegnung entsteht dann von selbst, die Turnierleitung bestäti
    `07.games` zeigt je Begegnung `claimed` und `writer_name`.
 4. Ist jede Begegnung bestätigt, kommt der nächste Durchgang: `cai.turnier.05.control` mit
    `operation: next_round`.
-5. Nach dem letzten Durchgang abschließen: `operation: finish`. Das schreibt Platzierung und Preise
-   und braucht eine Bestätigung.
+5. Lies `reveal_run` mit `cai.turnier.03.tournament` und `show`. Übergib den Wert an `finish` und bestätige.
+   Starte die [Siegerehrung](turnier-ansicht.md) mit `ceremony_start`. Nur `reveal` gibt alle Ergebnisse frei.
 
 ### Auslosung wählen
 
@@ -98,14 +122,14 @@ Ein Zettel ohne `game_id` ist eine freie Partie, etwa am Stammtisch.
 Die Leitung öffnet die Anmeldung, und der QR-Code am Aushang führt auf die Anmeldeseite des
 Turniers. Jede Person meldet sich mit dem eigenen Konto an.
 
-1. Anmeldung einstellen: `cai.turnier.11.registration` mit `operation: configure`, zum Beispiel
+1. Anmeldung einstellen: `cai.turnier.11.registration` mit `operation: configure`, `expected_version` und nur geänderten Feldern, zum Beispiel
    `entry_mode: open`, `max_entries: 40` (Teams), `closes_at` und `partner_mode` (`draw` = zulosen,
    `organizer` = die Leitung paart). `entry_mode` ist `open` (jede Person mit Zugang zum Verein),
    `invitation` (nur mit Einladung der Leitung) oder `closed` (nur die Leitung trägt ein). Das
    frühere `open: true` bzw. `open: false` gilt weiter als `open` bzw. `closed`.
-2. Als Team: `operation: register` mit `as: team`, `display_name` und `team_name`. Die Antwort
+2. Mit `options` zuerst die erlaubten Wettbewerbe und Anmeldearten abrufen. Dafür gegebenenfalls `invitation_token` oder den Partnercode `token` verwenden. Das belegt keinen Platz. Bei `register` die gewählte `competition_id`, die Namenswahl `hide_name` und nach erfolgter Information `notice:2` mitsenden. Als Team: `operation: register` mit `as: team`, `display_name` und `team_name`. Die Antwort
    enthält einmalig `invite_token`. Diesen Link schickt man dem Partner, der ihn mit
-   `operation: accept` und `token` annimmt. Erst dann ist das Team bestätigt.
+   `operation: accept`, `tournament_id`, `display_name`, Namenswahl, Hinweisfassung und `token` annimmt. Erst dann ist das Team bestätigt.
 3. Allein: `operation: register` mit `as: solo`. Die Leitung lost die offenen Einzelspieler mit
    `operation: pair` zu (`seed`) oder paart sie von Hand (`pairs`). Bei ungerader Zahl bleibt
    einer übrig.
@@ -229,7 +253,7 @@ ist Dritter. Abgerundet wird auf ganze Euro; `prizes_paid` in der Zusammenfassun
 weiteres Kriterium entscheiden, kommt es in `ranking`, etwa `["wins","points","diff","matches_won"]`.
 
 **Kann man ein Turnier zum Üben zurücksetzen?**
-Ja, `cai.turnier.05.control` mit `operation: reset` löscht Durchgänge und Ergebnisse. Die Teams
+Ja, `cai.turnier.05.control` mit `operation: reset` und aktuellem `reveal_run` löscht Durchgänge und Ergebnisse. Die Teams
 bleiben, das Turnier steht wieder auf „Anmeldung offen“.
 
 ## So geht's in der Web-App
@@ -279,20 +303,20 @@ Web-App-Führung folgt, sobald UI-Spezifikationen mit Code-Ankern vorliegen.
 - `cai.tournament.31.match_result` — set (ändern) · Scopes: `event.write`
 - `cai.tournament.32.deadline` — show, set_deadline, set_policy (lesen, ändern) · Scopes: `event.read`, `event.write`
 - `cai.turnier.01.presets` — list (lesen) · Scopes: `event.read`
-- `cai.turnier.02.series` — list, show, create, update (lesen, ändern) · Scopes: `event.read`, `event.write`
-- `cai.turnier.03.tournament` — list, show, create, update, delete, anonymize (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
-- `cai.turnier.04.entries` — add, update, withdraw, reinstate (ändern, ändern mit Bestätigung) · Scopes: `event.write`
-- `cai.turnier.05.control` — open, draft, start, next_round, finish, cancel, reset (ändern, ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.turnier.02.series` — list, show, create, update, delete, archive, restore (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
+- `cai.turnier.03.tournament` — list, show, ceremony_control, create, update, delete, anonymize (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
+- `cai.turnier.04.entries` — add, update, withdraw, reinstate (ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.turnier.05.control` — readiness, draw_preview, open, draft, start, next_round, finish, cancel, reset, ceremony_start, ceremony_display, ceremony_show_all, reveal_step, reveal (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.06.pairings` — set (ändern) · Scopes: `event.write`
 - `cai.turnier.07.games` — list (lesen) · Scopes: `event.read`
 - `cai.turnier.08.result` — set, confirm, table_set, table_confirm, claim, release, table_claim, table_release (ändern) · Scopes: `event.write`
 - `cai.turnier.09.evaluate` — standings, summary (lesen) · Scopes: `event.read`
 - `cai.turnier.10.scoresheet` — create, show, entry, list (ändern, lesen) · Scopes: `event.write`, `event.read`
-- `cai.turnier.11.registration` — status, configure, list, pair, remove_solo, register, mine, invite, accept, withdraw, hide_name, invitations_create, invitations_list, invitation_revoke (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
+- `cai.turnier.11.registration` — status, options, list, receipt, guest_cases, guest_change, configure, add_solo, complete_pair, split_pair, pair, remove_solo, register, mine, invite, accept, withdraw, hide_name, invitations_create, invitations_list, invitation_revoke (lesen, ändern mit Bestätigung, ändern) · Scopes: `event.read`, `event.write`
 - `cai.turnier.12.play` — games, standings, claim, release, set, confirm, dispute, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute (lesen, ändern) · Scopes: `event.read`, `event.write`
 - `cai.turnier.13.competitions` — list, create, update, delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.14.tennis_draw` — seeds_list, seeds_set, byes_set, groups_set, bracket (lesen, ändern) · Scopes: `event.read`, `event.write`
-- `cai.turnier.15.matches` — list, groups, set, confirm, patch (lesen, ändern) · Scopes: `event.read`, `event.write`
+- `cai.turnier.15.matches` — list, groups, set, confirm, patch, live (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.16.view` — tournament, ticker, series, resolve, player_card, react, tip (lesen, ändern) · Scopes: `event.read`, `event.write`
 <!-- /gen:docs -->
 

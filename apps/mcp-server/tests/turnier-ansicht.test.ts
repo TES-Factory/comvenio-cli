@@ -21,6 +21,39 @@ const recorder = () => {
   return { sent, client: { request: async (r: Sent) => { sent.push(r); return {}; } } as never };
 };
 
+describe("turnier-ansicht v4", () => {
+  const view = K9_ACTION_SCHEMAS["cai.turnier.16.view"].output;
+  const side = { start_no: 7, label: "Start 7" };
+  const plan = { queue_pos: 2, planned_at: "2026-12-19T09:35:00Z", expected_at: "2026-12-19T09:45:00Z", delay_minutes: 10 };
+  test("public switches are independent, with neither internal keys nor reconstructed values", () => {
+    for (const stats of [false, true]) for (const showPlan of [false, true]) {
+      const row = { ...side, rank: 1, reached: "final", ...(stats ? { played: 2, wins: 2, draws: 0, losses: 0, goals_for: 4, goals_against: 2, points: 3, prev_rank: null } : {}) };
+      const match = { ref: "b-main-2", stage: "final", phase: "knockout", place: showPlan ? "A" : null, starts_at: null,
+        ...(showPlan ? plan : {}), home: side, live: { regular: { home: 0, away: 0 }, period: "half_time", at: plan.planned_at } };
+      const field = { key: "main", ranking: ["points", "lot"], group_placement: "shared", standings: [row], matches: [match] };
+      const raw = { ...field, id: M, standings: [{ ...row, entry_id: M, prize: 2 }], matches: [{ ...match, live_run: 1,
+        live: { ...match.live, run: 1, version: 3 }, home: { ...side, name: "private" } }] };
+      expect(view.parse({ core: { competitions: [raw] } })).toEqual({ core: { competitions: [field] } });
+    }
+  });
+
+  test("tennis aliases, rank ranges and tied podium survive without special result reasons", () => {
+    const standings = [1, 1, 3, 3, 5, 5, 7].map((rank, i) => ({ start_no: i + 1, rank, rank_to: rank === 7 ? 7 : rank + 1, reached: "group", points: null }));
+    const table = [{ ...side, games_for: 11, games_against: 10, games_won: 11, games_lost: 10, points: null, won: 1, wins: 1 }];
+    const podium = standings.slice(0, 4).map(({ start_no, rank, rank_to, reached }) => ({ start_no, rank, rank_to, reached }));
+    const field = { standings, groups: [{ name: "A", table }], podium, placement_ranking: ["group_rank", "lot"] };
+    const result = { outcome: "awarded", winner: "home" };
+    expect(view.parse({ core: { competitions: [{ ...field, matches: [{ result: { ...result, reason: "private" } }] }] } }))
+      .toEqual({ core: { competitions: [{ ...field, matches: [{ result }] }] } });
+  });
+
+  test("rotating doubles retain start numbers, partner order and sit-out rule", () => {
+    const field = { sit_out_score: "average", ranking: ["points"], standings: [{ ...side, games_won: 3, games_lost: 3, points: 1 }],
+      matches: [3, 2].map(start_no => ({ stage: "schleiferl", home: [side, { start_no }] })) };
+    expect(view.parse({ core: { competitions: [field] } })).toEqual({ core: { competitions: [field] } });
+  });
+});
+
 describe("turnier-ansicht v1", () => {
   test("series update sends version and the changes", async () => {
     const series = K9_ACTION_SCHEMAS["cai.turnier.02.series"];

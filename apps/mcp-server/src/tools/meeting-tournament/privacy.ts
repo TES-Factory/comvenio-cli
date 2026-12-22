@@ -19,6 +19,29 @@ export function redactMeetingTournamentValue(value: JsonValue): JsonValue {
     .map(([key, entry]) => [key, redactMeetingTournamentValue(entry)]));
 }
 
+// Old editions may return the roster to a reader or unfettered podium names.
+// A missing release state is not evidence that the podium has been released.
+export function tournamentReadView(action: string, value: JsonValue, manager: boolean): JsonValue {
+  const data = record(value);
+  if (action === "cai.turnier.02.series" && Array.isArray(data.honor_roll)) {
+    const current = "archived_at" in data || !!data.lifecycle;
+    return { ...data, honor_roll: data.honor_roll.map(item => {
+      const edition = record(item);
+      const podium = edition.results_state === "open" && Array.isArray(edition.podium) ? edition.podium : [];
+      return { ...edition, podium: current ? podium : podium.map(place => {
+        const p = record(place);
+        return { ...p, name: typeof p.name === "string" && /^(Paar|Start|Team) [0-9]{1,4}$/.test(p.name) ? p.name : null };
+      }) };
+    }) };
+  }
+  if (action !== "cai.turnier.03.tournament" || manager || !Array.isArray(data.entries)) return value;
+  const { notes, ceremony, registration, editable_fields, pair_competition_ids, ...safe } = data;
+  return { ...safe, entries: data.entries.map(item => {
+    const { name, members, hidden_by_manager, hide_name, can_split, can_complete, ...entry } = record(item);
+    return { ...entry, members: [], name: typeof entry.start_no === "number" ? "Start " + entry.start_no : "Start" };
+  }) };
+}
+
 export function minimizeTournamentParticipant(value: JsonValue): JsonValue {
   const source = record(value);
   const allowed = ["id", "name", "display_name", "participant_kind", "registration_status", "seed", "status"] as const;

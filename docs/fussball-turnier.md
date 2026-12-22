@@ -25,6 +25,8 @@ ist je Turnier einstellbar, auch mit dem direkten Vergleich weit vorne.
 
 ## Abläufe
 
+Ergebnisse sind zunächst offen. Mit `results_hidden: true` kannst du sie vor dem ersten Start [verdecken und zur Siegerehrung aufdecken](turnier-ansicht.md). Reines K.-o. setzt offene Ergebnisse voraus. Die erste aus Gruppenergebnissen bestimmte K.-o.-Paarung gibt alles frei.
+
 ### Turnier anlegen
 
 1. Vorlagen: `fussball_turnier` (zwei Gruppen, die zwei Besten in den K.-o., Elfmeterschießen),
@@ -51,7 +53,20 @@ ist je Turnier einstellbar, auch mit dem direkten Vergleich weit vorne.
 3. Ergebnisse: Eine Seite meldet (`cai.turnier.12.play`, `match_set`), die andere bestätigt
    (`match_confirm`) oder widerspricht (`match_dispute`). Die Leitung setzt mit
    `cai.turnier.15.matches`, `set`.
-4. Abschließen: `cai.turnier.05.control` mit `finish`; die Plätze stehen in `cai.turnier.09.evaluate`.
+4. Lies `reveal_run` mit `cai.turnier.03.tournament` und `show`. Übergib den Wert an `cai.turnier.05.control` mit `finish`; die Plätze stehen in `cai.turnier.09.evaluate`.
+
+### Halbzeit melden
+
+Die Leitung liest `cai.turnier.15.matches` mit `list` (Scope `event.read`). Steht es in Lauf 1,
+Version 3 bereits 1 zu 0, beginnt die Pause mit folgendem Aufruf von `live` (Scope `event.write`).
+
+```json
+{"operation":"live","match_id":"<Spiel-ID>","run":1,"version":3,"regular":{"home":1,"away":0},"period":"half_time"}
+```
+
+Ein Tor zuerst in der passenden Halbzeit speichern. Dann die neue Version für den Pausenwechsel
+ohne Torminute verwenden. Bei Verlängerung und Elfmeterschießen gehören `extra_time` und
+`penalties` zum vollständigen Stand. Siehe [Platzvergabe, Tagesplan und Zurücksetzen](turnier-ansicht.md).
 
 ## Beispiele
 
@@ -133,20 +148,20 @@ Web-App-Führung folgt, sobald UI-Spezifikationen mit Code-Ankern vorliegen.
 - `cai.tournament.31.match_result` — set (ändern) · Scopes: `event.write`
 - `cai.tournament.32.deadline` — show, set_deadline, set_policy (lesen, ändern) · Scopes: `event.read`, `event.write`
 - `cai.turnier.01.presets` — list (lesen) · Scopes: `event.read`
-- `cai.turnier.02.series` — list, show, create, update (lesen, ändern) · Scopes: `event.read`, `event.write`
-- `cai.turnier.03.tournament` — list, show, create, update, delete, anonymize (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
-- `cai.turnier.04.entries` — add, update, withdraw, reinstate (ändern, ändern mit Bestätigung) · Scopes: `event.write`
-- `cai.turnier.05.control` — open, draft, start, next_round, finish, cancel, reset (ändern, ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.turnier.02.series` — list, show, create, update, delete, archive, restore (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
+- `cai.turnier.03.tournament` — list, show, ceremony_control, create, update, delete, anonymize (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
+- `cai.turnier.04.entries` — add, update, withdraw, reinstate (ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.turnier.05.control` — readiness, draw_preview, open, draft, start, next_round, finish, cancel, reset, ceremony_start, ceremony_display, ceremony_show_all, reveal_step, reveal (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.06.pairings` — set (ändern) · Scopes: `event.write`
 - `cai.turnier.07.games` — list (lesen) · Scopes: `event.read`
 - `cai.turnier.08.result` — set, confirm, table_set, table_confirm, claim, release, table_claim, table_release (ändern) · Scopes: `event.write`
 - `cai.turnier.09.evaluate` — standings, summary (lesen) · Scopes: `event.read`
 - `cai.turnier.10.scoresheet` — create, show, entry, list (ändern, lesen) · Scopes: `event.write`, `event.read`
-- `cai.turnier.11.registration` — status, configure, list, pair, remove_solo, register, mine, invite, accept, withdraw, hide_name, invitations_create, invitations_list, invitation_revoke (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
+- `cai.turnier.11.registration` — status, options, list, receipt, guest_cases, guest_change, configure, add_solo, complete_pair, split_pair, pair, remove_solo, register, mine, invite, accept, withdraw, hide_name, invitations_create, invitations_list, invitation_revoke (lesen, ändern mit Bestätigung, ändern) · Scopes: `event.read`, `event.write`
 - `cai.turnier.12.play` — games, standings, claim, release, set, confirm, dispute, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute (lesen, ändern) · Scopes: `event.read`, `event.write`
 - `cai.turnier.13.competitions` — list, create, update, delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.14.tennis_draw` — seeds_list, seeds_set, byes_set, groups_set, bracket (lesen, ändern) · Scopes: `event.read`, `event.write`
-- `cai.turnier.15.matches` — list, groups, set, confirm, patch (lesen, ändern) · Scopes: `event.read`, `event.write`
+- `cai.turnier.15.matches` — list, groups, set, confirm, patch, live (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.16.view` — tournament, ticker, series, resolve, player_card, react, tip (lesen, ändern) · Scopes: `event.read`, `event.write`
 <!-- /gen:docs -->
 
