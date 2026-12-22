@@ -406,18 +406,18 @@ comvenio action call cai.club.44.studio_share_revoke --json
 
 ### Allowing the sign-in with Comvenio for Comvenio Studio
 
-Members aged 16 or over can sign in to Comvenio Studio with their Comvenio
+Members aged 18 or over can sign in to Comvenio Studio with their Comvenio
 account and decide themselves whether Comvenio passes their membership (name and
 id of the club) to Comvenio Studio. The club board has to allow this once;
-without it the club stays invisible there (contract `comvenio-sign-in` v3 § 4.9).
-All three actions need the club-wide right `manage_club_settings` as a real club
+without it the club stays invisible there (contract `comvenio-sign-in` v3 § 4.9,
+age limit v4 § 1). All three actions need the club-wide right `manage_club_settings` as a real club
 role, reading included.
 The three actions are released on DEV only until the sign-in with Comvenio (v3)
 goes to PROD; on PROD the connector does not know them yet.
 
 - `cai.club.45.studio_sign_in_permission_get` shows the active permission, the
   last 20 revoked ones and the current text for the board (`notice`, version
-  `verein-1`, with its hash).
+  `verein-2`, with its hash).
 - `cai.club.46.studio_sign_in_permission_set` allows the sign-in. There is no
   input besides `club_id`: the confirmation binds to the hash of the text the
   preview named. If the permission is already active, nothing changes.
@@ -425,7 +425,7 @@ goes to PROD; on PROD the connector does not know them yet.
   sign-in passes the club on afterwards.
 
 Allowing and revoking first return a preview. The preview of the permission shows
-the text `verein-1` paragraph by paragraph, word for word, as far as it fits; read
+the text `verein-2` paragraph by paragraph, word for word, as far as it fits; read
 the complete text beforehand with `cai.club.45.studio_sign_in_permission_get`
 (`notice.paragraphs`). If the text or the state changed since the preview, the
 confirmation sends nothing (`CONFLICT` `notice_outdated` or `permission_conflict`).
