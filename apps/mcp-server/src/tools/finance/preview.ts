@@ -3,7 +3,7 @@ import type { JsonValue, RequestContext } from "@comvenio/connector-contracts";
 import { createConnectorError, isConnectorError } from "@comvenio/connector-contracts";
 import { request } from "./handlers.ts";
 import { OPENING_CORRECTION_ACTION, OPENING_CORRECTION_OPERATION, openingCorrectionPreview } from "./opening-correction.ts";
-import { DOCUMENT_GROUP_ACTION, PAYMENT_DATE_ACTION, paymentNotesPreview } from "./payment-notes.ts";
+import { DATA_REVERSALS, DOCUMENT_GROUP_ACTION, PAYMENT_DATE_ACTION, paymentNotesPreview, reversalPreview } from "./payment-notes.ts";
 import type { K14ActionDefinition, K14OperationDefinition, K14PreviewContent } from "./types.ts";
 
 type JsonObject = { [key: string]: JsonValue };
@@ -951,6 +951,14 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
     effects.push(notes.effect);
     paymentNotes = { safe_summary: notes.safe_summary, binding: notes.binding, affected_count: notes.affected };
   }
+  // finanz-fluss v1.6 § 4 no. 2: a reversal of an entry or a transfer asks the check route of its
+  // way; a touched closed year gives the hint, closed_periods in the effects and the binding.
+  let reversal: Pick<K14PreviewContent, "safe_summary" | "binding"> = {};
+  if (DATA_REVERSALS.includes(`${definition.action_id}:${operation.operation}`)) {
+    const shown = await reversalPreview(definition.action_id, operation.operation, data, context, client);
+    effects.push(shown.effect);
+    reversal = { binding: shown.binding, ...(shown.safe_summary === undefined ? {} : { safe_summary: shown.safe_summary }) };
+  }
   // Eine Korrektur nennt die geänderten Felder und ihren Grund.
   if (definition.action_id === "cai.finance.18.entry_update") {
     const changes = record(data.changes ?? null);
@@ -1032,5 +1040,5 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
   }
   if (definition.action_id === "cai.finance.19.entry_delete") effects.push({ type: "booking_removal", entry_id: data.entry_id ?? null, changes_actual_totals: true });
   if (definition.action_id === "cai.finance.20.entry_approve") effects.push({ type: "booking_approval", entry_id: data.entry_id ?? null, marks_entry_as_verified: true });
-  return { subject: identifier(data), summary: `${definition.source_action}: ${operation.operation}`, effects, ...taxRecalculation, ...deviceRevocation, ...deviceGrant, ...shortfallResolution, ...paymentNotes, ...auditAssignment, ...taxV2, ...funding, ...openingCorrection };
+  return { subject: identifier(data), summary: `${definition.source_action}: ${operation.operation}`, effects, ...taxRecalculation, ...deviceRevocation, ...deviceGrant, ...shortfallResolution, ...paymentNotes, ...reversal, ...auditAssignment, ...taxV2, ...funding, ...openingCorrection };
 }

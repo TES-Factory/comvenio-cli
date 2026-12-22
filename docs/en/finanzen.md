@@ -299,11 +299,53 @@ not know the check route yet, the CLI writes no note (`CONFLICT` with
 nothing is written (`CONFLICT` or `closed_period_confirmation_required`); then request a new
 preview.
 
+**Receipt, cash box and tax note** (contract finanz-fluss v1.5). A note that moves money into or
+out of an **audited** year needs a receipt (`receipt_file_id`, such as the bank statement); a note
+within the year needs none. A note must not take the cash book of a closed year to a new or deeper
+minus on any day. The preview already reports both: it offers no confirmation, sends nothing and
+names the code (`payment_date_receipt_required` or `cash_negative`) with a sentence. If an allowed
+note touches a cash box, the preview says that the daily balances in the cash book of the year
+change and no day falls below zero. If it moves money into or out of a closed year, the preview
+carries the conditional note on § 153 (1) AO (possibly § 63 (3) AO) in short form; the full
+sentence of the finance service is in the details of the preview (`preview_effects`, `tax_note`).
+If the service refuses only at the confirmation with one of the two codes, the state changed since
+the preview; nothing was written, request a new preview. If the finance service does not know this
+check yet, the CLI writes no note that touches a closed year (`CONFLICT`).
+
+**Short form and following year** (contract finanz-fluss v1.6 § 3, § 2.11). The sentence of the
+confirmation has at most 1,000 characters. Where the full form is longer (several years or
+accounts, a reversal pair, a group), the preview shows the short form: the same hint per year with
+every amount, account, year and audit state, short closing sentences and one sentence on the
+operation, such as „Vorgang: Vermerk Tag zum 30.12.2022 an Buchung Nr. 101 (Ausgabe 10,00 €);
+Einzelheiten in effects.“ A group stands there as a count with its sum; every member with its
+number and amount is in the details of the preview (`preview_effects`, contract
+finance-payment-notes-cli v1.1). Nothing is ever cut: the preview shows one of both fully built
+forms. If the short form does not fit either, there is no confirmation (`CONFLICT`,
+`closed_period_hint_too_long`); split the step into smaller ones. If a note also changes the end
+balance of a closed following year over its opening, the preview names it („Achtung: Damit ändert
+sich die Eröffnung des geprüften Jahres 2023 um -10,00 € (…)“, or „, Eröffnung …“ appended to the
+hint of that year); every named year is confirmed.
+
+**Reversal into a closed year** (contract finanz-fluss v1.6 § 2.10, § 4 no. 2, v1.7). A reversal follows
+the payment day of the entry. If it thereby changes the end balance of a closed year compared with
+its closing, it gets the protection of a note: the preview of `cai.finance.25.entry_correction` (`reverse`),
+`cai.finance.24.money_account` (`transfer_reverse`), `cai.finance.27.department_transfer`
+(`reverse`) and `cai.finance.47.document_group` (`reverse`) asks the check route of the finance
+service, names the year of the payment day („Achtung: Das Storno ändert den Endbestand des geprüften
+Jahres 2022 um -10,00 € (…)“) and a following year over its opening („Achtung: Damit ändert sich die
+Eröffnung …“); only `comvenio action confirm` sends the confirmed years. This also holds when only a
+following year is touched that was closed after a note; the hint then names only the opening. An audited year needs a receipt: the new input field `receipt_file_id` of the four
+operations. If the finance service does not know the check route yet, the reversal runs as before; a
+given receipt is then not stored at the reversal, and the preview says so before the confirmation.
+
 The reconciliation of the money accounts (`cai.finance.24.money_account`, `reconciliation`) and
 the plan result (`cai.finance.28.plan_result`) carry `post_close_notes_cents`,
 `period_post_close_notes_cents`, `difference_open_cents`, `unexplained_difference_cents` and
 `deviates_unexplained`; the plan reconciliation (`reconciliation`) names `direction`,
-`entry_plan_id` and `closed_period_confirmed` at `explained_deviations[]`.
+`entry_plan_id`, `closed_period_confirmed`, `moving_correction_id` and, at the entry of a reversal,
+`reversal_of_entry_id` at `explained_deviations[]`.
+The CLI never shows the reason (`reason`) of an explained deviation, of any kind; `correction_id`
+points to it.
 
 ### Correcting an opening balance (opening correction)
 
