@@ -16,6 +16,7 @@ import { createConnectorError, isConnectorError, type ConnectorErrorCode, type J
 import { createHash } from "node:crypto";
 import { z } from "zod";
 
+import { withRefusalNotes } from "../../refusal-notes.ts";
 import { request } from "./handlers.ts";
 
 type JsonObject = { [key: string]: JsonValue };
@@ -518,11 +519,29 @@ interface ClosedPeriod {
   plan_id: string; year: number; department_id: string | null; period_start: string; period_end: string; closed_at: string;
   audit_state: "NOT_AUDITED" | "IN_PROGRESS" | "AUDITED"; audit_confirmations: number; audit_required: number;
   money_account_id: string; direction: "INTO" | "OUT_OF" | "WITHIN"; amount_cents: number; entry_ids: string[];
+  // finanz-fluss v1.5 § 4 no. 2: only in the answer of a service after v1.5.
+  money_account_kind?: AccountKind; receipt_required?: boolean;
 }
-interface ClosedCheck { plan_ids: string[]; periods: ClosedPeriod[] }
+type AccountKind = "BANK" | "CASH" | "PAYMENT_PROVIDER";
+type Refusal = "payment_date_receipt_required" | "cash_negative";
+/** v1.5 § 4 no. 3: the earliest day a cash box of a closed plan would fall to a new or deeper minus. */
+interface CashShortfall { plan_id: string; year: number; money_account_id: string; day: string; balance_cents: number; balance_before_cents: number }
+/**
+ * The check as read. `checks_v15` is false for a service after v1.4 (no refusals): it knows neither
+ * the receipt nor the cash rule of a closed year (v1.5 § 6 no. 5).
+ */
+interface ClosedCheck {
+  plan_ids: string[]; periods: ClosedPeriod[]; checks_v15: boolean;
+  refusals: Refusal[]; cash_shortfalls: CashShortfall[]; tax_note: string | null;
+}
 /** At most this many closed periods in the effects of the preview (§ 3 no. 1); the binding holds all. */
 export const MAX_CLOSED_PERIODS = 20;
 const AUDIT_STATES = new Set(["NOT_AUDITED", "IN_PROGRESS", "AUDITED"]);
+const ACCOUNT_KINDS = new Set(["BANK", "CASH", "PAYMENT_PROVIDER"]);
+/** v1.5 § 1 no. 1.4: the order of the two refusals the check route reports. */
+const REFUSAL_ORDER: readonly Refusal[] = ["payment_date_receipt_required", "cash_negative"];
+/** The fixed tax note of the service is over 400 characters; a longer text is no answer. */
+const MAX_TAX_NOTE_CHARS = 2_000;
 const DIRECTIONS = new Set(["INTO", "OUT_OF", "WITHIN"]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const DAY_TEXT = /^\d{4}-\d{2}-\d{2}$/u;
@@ -553,6 +572,8 @@ function readClosedCheck(answer: JsonValue, moved: Set<string>, accounts: JsonOb
   }
   const planIds = answer.closed_plan_ids.map(uuidOf);
   if (planIds.some((id) => id === null) || new Set(planIds).size !== planIds.length) return unreadableCheck(context);
+  // v1.5 § 4 no. 3, § 6 no. 5: refusals marks a service after v1.5; then every new field is due.
+  const checksV15 = "refusals" in answer;
   const periods = answer.closed_periods.map((value): ClosedPeriod => {
     if (!isRecord(value)) return unreadableCheck(context);
     const planId = uuidOf(value.plan_id);
@@ -570,15 +591,56 @@ function readClosedCheck(answer: JsonValue, moved: Set<string>, accounts: JsonOb
       return unreadableCheck(context);
     }
     if (accounts !== null) ownAccount(accounts, accountId, context, "Abgeschlossenes Jahr");
-    return {
+    const row: ClosedPeriod = {
       plan_id: planId, year: value.year, department_id: department, period_start: value.period_start, period_end: value.period_end, closed_at: value.closed_at,
       audit_state: value.audit_state as ClosedPeriod["audit_state"], audit_confirmations: value.audit_confirmations, audit_required: value.audit_required,
       money_account_id: accountId, direction: value.direction as ClosedPeriod["direction"], amount_cents: value.amount_cents, entry_ids: entryIds as string[],
     };
+    if (!checksV15) return row;
+    // v1.5 § 4 no. 2: receipt_required exactly for AUDITED with INTO or OUT_OF; another value is no answer.
+    if (typeof value.money_account_kind !== "string" || !ACCOUNT_KINDS.has(value.money_account_kind) || typeof value.receipt_required !== "boolean"
+      || value.receipt_required !== (row.audit_state === "AUDITED" && row.direction !== "WITHIN")) {
+      return unreadableCheck(context);
+    }
+    return { ...row, money_account_kind: value.money_account_kind as AccountKind, receipt_required: value.receipt_required };
   });
   const listed = new Set(periods.map((row) => row.plan_id));
   if (answer.confirmation_required !== periods.length > 0 || !sameSet(listed, new Set(planIds as string[]))) return unreadableCheck(context);
-  return { plan_ids: (planIds as string[]).sort(), periods };
+  const base = { plan_ids: (planIds as string[]).sort(), periods };
+  if (!checksV15) return { ...base, checks_v15: false, refusals: [], cash_shortfalls: [], tax_note: null };
+  return { ...base, checks_v15: true, ...readRefusals(answer, periods, context) };
+}
+
+/**
+ * v1.5 § 4 no. 3: refusals in the order of § 1 no. 1.4, each once; a shortfall per refused cash
+ * box of a listed closed plan, below zero, on a day of that plan; cash_negative exactly with a
+ * shortfall, a receipt refusal only with a period that requires one; tax_note text exactly when
+ * an entry is INTO or OUT_OF, else null.
+ */
+function readRefusals(answer: JsonObject, periods: ClosedPeriod[], context: RequestContext): Pick<ClosedCheck, "refusals" | "cash_shortfalls" | "tax_note"> {
+  const { refusals, cash_shortfalls: shortfalls, tax_note: taxNote } = answer;
+  if (!Array.isArray(refusals) || !Array.isArray(shortfalls) || !("tax_note" in answer)) return unreadableCheck(context);
+  const codes = refusals.map((code) => (typeof code === "string" ? REFUSAL_ORDER.indexOf(code as Refusal) : -1));
+  if (codes.some((rank, index) => rank < 0 || (index > 0 && rank <= codes[index - 1]!))) return unreadableCheck(context);
+  const read = shortfalls.map((value): CashShortfall => {
+    if (!isRecord(value)) return unreadableCheck(context);
+    const planId = uuidOf(value.plan_id);
+    const accountId = uuidOf(value.money_account_id);
+    const cash = periods.find((row) => row.plan_id === planId && row.money_account_id === accountId && row.money_account_kind === "CASH");
+    if (!cash || value.year !== cash.year || typeof value.day !== "string" || !DAY_TEXT.test(value.day) || !realDay(value.day)
+      || value.day < cash.period_start || value.day > cash.period_end
+      || !whole(value.balance_cents) || value.balance_cents >= 0 || !whole(value.balance_before_cents)) {
+      return unreadableCheck(context);
+    }
+    return { plan_id: cash.plan_id, year: cash.year, money_account_id: cash.money_account_id, day: value.day, balance_cents: value.balance_cents, balance_before_cents: value.balance_before_cents };
+  });
+  const named = refusals as Refusal[];
+  if (named.includes("cash_negative") !== read.length > 0) return unreadableCheck(context);
+  if (named.includes("payment_date_receipt_required") && !periods.some((row) => row.receipt_required === true)) return unreadableCheck(context);
+  if (taxNote !== null && (typeof taxNote !== "string" || taxNote.trim().length === 0 || taxNote.length > MAX_TAX_NOTE_CHARS)) return unreadableCheck(context);
+  // § 4 no. 3, § 5 no. 1: the tax note exactly when an entry moves money into or out of a closed year.
+  if ((taxNote !== null) !== periods.some((row) => row.direction !== "WITHIN")) return unreadableCheck(context);
+  return { refusals: [...named], cash_shortfalls: read, tax_note: taxNote };
 }
 
 /**
@@ -601,14 +663,51 @@ async function closedCheck(client: ComvenioApiClient, context: RequestContext, p
     throw cause;
   }
   const check = readClosedCheck(answer, moved, accounts, context);
+  // v1.5 § 6 no. 5: a service after v1.4 would write a note into an audited year without a receipt.
+  if (!check.checks_v15 && check.periods.length > 0) {
+    throw withRefusalNotes(createConnectorError({ code: "CONFLICT", message: OLD_REFUSAL_SERVICE, request_id: context.request_id, retryable: false }), [OLD_REFUSAL_SERVICE]);
+  }
+  // v1.5 § 6 no. 3: no confirmation and nothing sent; the first code, one sentence per code.
+  if (check.refusals.length > 0) throw refusalError(check, accounts, context);
   return check;
 }
 
+const OLD_REFUSAL_SERVICE = "Der Finanzdienst kennt die Prüfung auf Beleg und Kassenbestand im abgeschlossenen Jahr noch nicht; es wurde nichts geschrieben.";
+/** The refusal of the preview (v1.5 § 6 no. 3), as the service would refuse the note: VALIDATION_FAILED with the first code. */
+function refusalError(check: ClosedCheck, accounts: JsonObject[], context: RequestContext): Error {
+  const sentences = check.refusals.map((code) => {
+    if (code === "payment_date_receipt_required") {
+      const years = [...new Set(check.periods.filter((row) => row.receipt_required === true).map((row) => row.year))].sort((a, b) => a - b);
+      return `Ein Vermerk, der Geld in ${years.length > 1 ? "die geprüften Jahre" : "das geprüfte Jahr"} ${listOf(years.map(String))} oder aus ${years.length > 1 ? "ihnen" : "ihm"} verschiebt, braucht einen Beleg (receipt_file_id), etwa den Kontoauszug. Nichts wurde geschrieben.`;
+    }
+    // The first shortfall in the order of the service (§ 4 no. 3: by day, then account).
+    const first = [...check.cash_shortfalls].sort((a, b) => a.day.localeCompare(b.day) || a.money_account_id.localeCompare(b.money_account_id))[0]!;
+    const account = accountWords(accounts.find((entry) => sameId(entry.id, first.money_account_id)), first.money_account_id, "CASH");
+    return `Der Vermerk ließe die Kasse (${account}) am ${day(first.day)} im abgeschlossenen Jahr ${first.year} auf ${euro(first.balance_cents)} fallen. Das Kassenbuch eines abgeschlossenen Jahres darf nicht unter null fallen. Nichts wurde geschrieben.`;
+  });
+  return withRefusalNotes(createConnectorError({
+    code: "VALIDATION_FAILED", message: sentences.join(" "), detail: check.refusals[0]!, request_id: context.request_id, retryable: false,
+  }), sentences);
+}
+
+/**
+ * v1.5 § 6 no. 3: the service refused the confirmed note with a code of the check after the
+ * preview had none — the state changed. The code passes, with the sentence of v1.4 § 3 no. 4.
+ */
+export const STATE_CHANGED_NOTE = "Es wurde nichts geschrieben. Der Stand hat sich seit der Vorschau geändert; bitte die Vorschau neu anfordern.";
+export function noteRefusedAfterPreview(cause: unknown): void {
+  if (!isConnectorError(cause) || cause.code !== "VALIDATION_FAILED" || typeof cause.detail !== "string") return;
+  const code = cause.detail.split(":")[0]!.trim();
+  if ((REFUSAL_ORDER as readonly string[]).includes(code)) withRefusalNotes(cause as unknown as Error, [STATE_CHANGED_NOTE]);
+}
+
 // The words of the hint (§ 3 no. 1), built from the fields, never a sentence of the service.
+const listOf = (years: string[]): string => (years.length > 1 ? `${years.slice(0, -1).join(", ")} und ${years.at(-1)}` : years[0] ?? "");
 const BERLIN_DAY = new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", day: "2-digit", month: "2-digit", year: "numeric" });
 /** The account by its kind and the last four digits of its IBAN (or the start of its id); never its name. */
-function accountWords(account: JsonObject | undefined, accountId: string): string {
-  const word = (account && typeof account.kind === "string" ? ACCOUNT_KIND[account.kind] : undefined) ?? "Geldkonto";
+function accountWords(account: JsonObject | undefined, accountId: string, kind?: AccountKind): string {
+  // The kind of the check route (v1.5 § 4 no. 2) where it names one, else the kind of the account list.
+  const word = (kind ? ACCOUNT_KIND[kind] : undefined) ?? (account && typeof account.kind === "string" ? ACCOUNT_KIND[account.kind] : undefined) ?? "Geldkonto";
   const last4 = account && typeof account.iban_last4 === "string" && /^\d{4}$/u.test(account.iban_last4) ? account.iban_last4 : null;
   return last4 ? `${word} IBAN-Ende ${last4}` : `${word} Kennung ${accountId.slice(0, 8)}`;
 }
@@ -632,7 +731,7 @@ function closedHint(check: ClosedCheck, accounts: JsonObject[]): string {
   const hints = plans.map((planId) => {
     const rows = check.periods.filter((row) => row.plan_id === planId);
     const moves = rows.map((row) => {
-      const account = accountWords(accounts.find((entry) => sameId(entry.id, row.money_account_id)), row.money_account_id);
+      const account = accountWords(accounts.find((entry) => sameId(entry.id, row.money_account_id)), row.money_account_id, row.money_account_kind);
       const what = row.direction === "WITHIN" ? `den Zahlungstag (${account})` : `${euro(Math.abs(row.amount_cents))} (${account})`;
       return `${what} ${yearWords(row.direction, row)}`;
     });
@@ -641,7 +740,6 @@ function closedHint(check: ClosedCheck, accounts: JsonObject[]): string {
   // § 1 no. 3, § 4.1, § 6 no. 3: only INTO and OUT_OF change the year end, so only they give an explained deviation
   // and a reconciliation item in the following year. WITHIN moves the day inside the year: cash book and daily
   // balances change, totals, end balances and the following year stay.
-  const listOf = (years: string[]) => years.length > 1 ? `${years.slice(0, -1).join(", ")} und ${years.at(-1)}` : years[0];
   const shifted = [...new Set(check.periods.filter((row) => row.direction !== "WITHIN").map((row) => String(row.year)))];
   const within = [...new Set(check.periods.filter((row) => row.direction === "WITHIN").map((row) => String(row.year)))]
     .filter((year) => !shifted.includes(year));
@@ -654,15 +752,29 @@ function closedHint(check: ClosedCheck, accounts: JsonObject[]): string {
     // sentence names them instead of saying „nur“ cash book and daily balances change.
     closing.push(`${within.length > 1 ? "In den Jahren" : "Im Jahr"} ${listOf(within)} ändern sich Kassenbuch und Tagesbestände, und neue Exporte von ${listOf(within)} führen den Vermerk in zahlungsvermerke.csv; Jahressummen, Endbestände und das Folgejahr bleiben gleich.`);
   }
-  return `${hints.join(" ")} ${closing.join(" ")}`;
+  // v1.5 § 6 no. 2: per cash box without a shortfall (a shortfall never reaches a shown preview).
+  const cash = [...new Map(check.periods.filter((row) => row.money_account_kind === "CASH")
+    .map((row) => [`${row.plan_id}|${row.money_account_id}`, row] as const)).values()]
+    .filter((row) => !check.cash_shortfalls.some((short) => short.plan_id === row.plan_id && short.money_account_id === row.money_account_id))
+    .map((row) => `Der Vermerk ändert die Tagesbestände der Kasse (${accountWords(accounts.find((entry) => sameId(entry.id, row.money_account_id)), row.money_account_id, "CASH")}) im Kassenbuch von ${row.year}; kein Tag fällt dadurch unter null.`);
+  // v1.5 § 6 no. 2, § 5 no. 1: the short form as a whole, conditional sentence; the full one is in the effects.
+  const tax = check.tax_note !== null ? [TAX_NOTE_SHORT] : [];
+  return [...hints, ...closing, ...cash, ...tax].join(" ");
 }
+/** v1.5 § 6 no. 2: the short form of the tax note (F-6); the service's full sentence goes into the effects as tax_note. */
+export const TAX_NOTE_SHORT = "Wurde für ein betroffenes Jahr schon eine Steuererklärung oder ein Mittelverwendungsnachweis abgegeben, kann eine Anzeige und Berichtigung nach § 153 Abs. 1 AO nötig sein (ggf. § 63 Abs. 3 AO); voller Hinweis in tax_note.";
 /** What the effects of the preview carry of the check (§ 3 no. 1): no free text, at most 20 periods. */
-function closedEffect(check: ClosedCheck): { closed_periods: JsonValue; closed_plan_ids: JsonValue } {
-  return { closed_periods: check.periods.slice(0, MAX_CLOSED_PERIODS) as unknown as JsonValue, closed_plan_ids: check.plan_ids };
+function closedEffect(check: ClosedCheck): { closed_periods: JsonValue; closed_plan_ids: JsonValue; tax_note: JsonValue } {
+  // v1.5 § 6 no. 2: the full tax note of the service (a fixed sentence, § 4 no. 3) beside the short form.
+  return { closed_periods: check.periods.slice(0, MAX_CLOSED_PERIODS) as unknown as JsonValue, closed_plan_ids: check.plan_ids, tax_note: check.tax_note };
 }
 /** What the binding holds of the check: every period, so a change after the preview refuses the confirmation. */
 function closedState(check: ClosedCheck): JsonValue {
-  return { plan_ids: check.plan_ids, periods: check.periods as unknown as JsonValue };
+  // v1.5 § 6 no. 3: refusals, cash_shortfalls and receipt_required (in each period) are bound too.
+  return {
+    plan_ids: check.plan_ids, periods: check.periods as unknown as JsonValue,
+    refusals: check.refusals, cash_shortfalls: check.cash_shortfalls as unknown as JsonValue, tax_note: check.tax_note,
+  };
 }
 
 /** affected: the number of entries the run changes or reverses, for the count of the confirmation view. */

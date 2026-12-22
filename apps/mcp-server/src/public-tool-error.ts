@@ -11,6 +11,7 @@ import {
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
 import { copyRefusalExtras } from "./copy-refusal.ts";
+import { refusalNotes } from "./refusal-notes.ts";
 import { insufficientScopeToolResult } from "./oauth-tool-challenge.ts";
 import { FINANCE_DETAIL_CODES } from "./finance-detail-codes.ts";
 import { PERSONA_SERVICE_DETAIL_CODES } from "./development-only.ts";
@@ -1507,10 +1508,14 @@ export function publicToolError(
   // A connector reason with its own sentence (write_result_not_stored) travels as `detail`, so
   // the CLI renders the same sentence in its language.
   const reasonDetail = reviewedReason !== null && publicReasonSentence(code, reviewedReason, "de") !== null ? reviewedReason : null;
+  // finanz-fluss v1.5 § 6 no. 3, no. 5: the connector's own sentences of a refusal, built from
+  // checked fields, take the place of the catalog's cause (a missing receipt is no wrong field).
+  const notes = refusalNotes(error);
+  const shownRendered = notes.length > 0 ? { ...rendered, cause: notes.join(" ") } : rendered;
   const publicFields = {
     code: rendered.code,
     message: rendered.message,
-    cause: rendered.cause,
+    cause: shownRendered.cause,
     next_command: rendered.next_command,
     help: rendered.help,
     request_id: context.request_id,
@@ -1553,7 +1558,7 @@ export function publicToolError(
   const shownReason = detail ?? markedReason;
   const copyKeys = copy && copy.public_code === "VALIDATION_FAILED" && copy.keys.length > 0 ? ` (${copy.keys.join(", ")})` : "";
   const reason = shownReason ? `\nGrund: ${shownReason}${copyKeys}` : "";
-  const content = [{ type: "text" as const, text: `${formatPublicError(rendered)}${reason}\n${assistantHint}` }];
+  const content = [{ type: "text" as const, text: `${formatPublicError(shownRendered)}${reason}\n${assistantHint}` }];
   if (connectorError?.code === "SCOPE_REQUIRED" && requiredScopes.length > 0) {
     return insufficientScopeToolResult({
       public_origin: publicOrigin,
@@ -1568,6 +1573,7 @@ export function publicToolError(
       ...(connectorError?.required_scope ? { required_scope: connectorError.required_scope } : {}),
       ...publicFields,
       ...(detail ?? reasonDetail ? { detail: detail ?? reasonDetail } : {}),
+      ...(notes.length > 0 ? { notes: [...notes] } : {}),
       ...(retryAfter !== null ? { retry_after_seconds: retryAfter } : {}),
       ...(copy && copy.keys.length > 0 ? { keys: [...copy.keys] } : {}),
       ...(copy?.event_id ? { event_id: copy.event_id } : {}),

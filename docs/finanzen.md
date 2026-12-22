@@ -351,11 +351,31 @@ Feld nicht. Kennt der Dienst die Prüfroute noch nicht, schreibt die CLI keinen 
 und Bestätigung, wird nichts geschrieben (`CONFLICT` oder `closed_period_confirmation_required`);
 dann eine neue Vorschau anfordern.
 
+**Beleg, Kasse und Steuerhinweis** (Vertrag finanz-fluss v1.5). Verschiebt ein Vermerk Geld in ein
+**geprüftes** Jahr oder aus ihm, braucht er einen Beleg (`receipt_file_id`, etwa den Kontoauszug);
+ein Vermerk innerhalb des Jahres braucht keinen. Ein Vermerk darf das Kassenbuch eines
+abgeschlossenen Jahres an keinem Tag neu oder tiefer unter null bringen. Beides meldet schon die
+Vorschau: Sie bietet dann keine Bestätigung an, sendet nichts und nennt den Code
+(`payment_date_receipt_required` oder `cash_negative`) mit einem Satz, etwa „Ein Vermerk, der Geld
+in das geprüfte Jahr 2022 oder aus ihm verschiebt, braucht einen Beleg (receipt_file_id), etwa den
+Kontoauszug. Nichts wurde geschrieben.“ Berührt ein erlaubter Vermerk eine Kasse, sagt die
+Vorschau, dass sich die Tagesbestände im Kassenbuch des Jahres ändern und kein Tag unter null
+fällt. Verschiebt er Geld in ein abgeschlossenes Jahr oder aus ihm, steht in der Vorschau der
+bedingte Hinweis auf § 153 Abs. 1 AO (ggf. § 63 Abs. 3 AO) in Kurzform; den vollen Satz des
+Finanzdienstes zeigen die Angaben der Vorschau (`preview_effects`, `tax_note`). Lehnt der Dienst
+erst beim Bestätigen mit einem der beiden Codes ab, hat sich der Stand seit der Vorschau geändert;
+nichts wurde geschrieben, bitte eine neue Vorschau anfordern. Kennt der Finanzdienst diese
+Prüfung noch nicht, schreibt die CLI keinen Vermerk, der ein abgeschlossenes Jahr berührt
+(`CONFLICT`). Eine Vorschau mit mehreren Jahren oder Konten kann länger als 1.000 Zeichen werden;
+dann gibt es keine Bestätigung über die CLI.
+
 Im Abgleich der Geldkonten (`cai.finance.24.money_account`, `reconciliation`) und im Ergebnis des
 Plans (`cai.finance.28.plan_result`) erscheinen dazu `post_close_notes_cents`,
 `period_post_close_notes_cents`, `difference_open_cents`, `unexplained_difference_cents` und
 `deviates_unexplained`; die Überleitung (`reconciliation`) nennt an `explained_deviations[]`
-`direction`, `entry_plan_id` und `closed_period_confirmed`.
+`direction`, `entry_plan_id`, `closed_period_confirmed` und `moving_correction_id`. Den Grund
+(`reason`) einer erklärten Abweichung gibt die CLI nicht aus, bei keiner Art; auf ihn verweist
+`correction_id`.
 
 ### Anfangsbestand berichtigen (Bestandskorrektur)
 

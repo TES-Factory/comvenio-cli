@@ -299,11 +299,27 @@ not know the check route yet, the CLI writes no note (`CONFLICT` with
 nothing is written (`CONFLICT` or `closed_period_confirmation_required`); then request a new
 preview.
 
+**Receipt, cash box and tax note** (contract finanz-fluss v1.5). A note that moves money into or
+out of an **audited** year needs a receipt (`receipt_file_id`, such as the bank statement); a note
+within the year needs none. A note must not take the cash book of a closed year to a new or deeper
+minus on any day. The preview already reports both: it offers no confirmation, sends nothing and
+names the code (`payment_date_receipt_required` or `cash_negative`) with a sentence. If an allowed
+note touches a cash box, the preview says that the daily balances in the cash book of the year
+change and no day falls below zero. If it moves money into or out of a closed year, the preview
+carries the conditional note on § 153 (1) AO (possibly § 63 (3) AO) in short form; the full
+sentence of the finance service is in the details of the preview (`preview_effects`, `tax_note`).
+If the service refuses only at the confirmation with one of the two codes, the state changed since
+the preview; nothing was written, request a new preview. If the finance service does not know this
+check yet, the CLI writes no note that touches a closed year (`CONFLICT`). A preview with several
+years or accounts can exceed 1,000 characters; then there is no confirmation through the CLI.
+
 The reconciliation of the money accounts (`cai.finance.24.money_account`, `reconciliation`) and
 the plan result (`cai.finance.28.plan_result`) carry `post_close_notes_cents`,
 `period_post_close_notes_cents`, `difference_open_cents`, `unexplained_difference_cents` and
 `deviates_unexplained`; the plan reconciliation (`reconciliation`) names `direction`,
-`entry_plan_id` and `closed_period_confirmed` at `explained_deviations[]`.
+`entry_plan_id`, `closed_period_confirmed` and `moving_correction_id` at `explained_deviations[]`.
+The CLI never shows the reason (`reason`) of an explained deviation, of any kind; `correction_id`
+points to it.
 
 ### Correcting an opening balance (opening correction)
 

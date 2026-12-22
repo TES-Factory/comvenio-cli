@@ -81,17 +81,26 @@ const group = (extra: Row = {}): Row => ({
   entries: [e(2), e(3)], ...extra,
 });
 
-/** One entry of closed_periods (§ 2 no. 3), with the free texts the service sends. */
-const period = (extra: Row = {}): Row => ({
-  plan_id: plan2022, year: 2022, label: "Haushalt 2022 Max Mustermann", department_id: null,
-  period_start: "2022-01-01", period_end: "2022-12-31", closed_at: "2026-12-21T09:30:00Z",
-  audit_state: "AUDITED", audit_confirmations: 2, audit_required: 2,
-  money_account_id: accountId, money_account_name: ACCOUNT_NAME, direction: "INTO", amount_cents: -1000, entry_ids: [e(1)], ...extra,
-});
+/**
+ * One entry of closed_periods (§ 2 no. 3), with the free texts the service sends — in the form of
+ * the service after finanz-fluss v1.5 § 4 no. 2 (money_account_kind, receipt_required); a CLI after
+ * v1.5 refuses a check without them once a closed year is touched (v1.5 § 6 no. 5, own test file).
+ * The receipt of a note into an audited year is given (receipt_file_id), so nothing is refused.
+ */
+const period = (extra: Row = {}): Row => {
+  const row: Row = {
+    plan_id: plan2022, year: 2022, label: "Haushalt 2022 Max Mustermann", department_id: null,
+    period_start: "2022-01-01", period_end: "2022-12-31", closed_at: "2026-12-21T09:30:00Z",
+    audit_state: "AUDITED", audit_confirmations: 2, audit_required: 2,
+    money_account_id: accountId, money_account_name: ACCOUNT_NAME, money_account_kind: "BANK", direction: "INTO", amount_cents: -1000, entry_ids: [e(1)], ...extra,
+  };
+  return { ...row, receipt_required: row.audit_state === "AUDITED" && row.direction !== "WITHIN" };
+};
 const required = (periods: Row[]): Row => ({
   confirmation_required: periods.length > 0,
   closed_plan_ids: [...new Set(periods.map((row) => String(row.plan_id)))].sort(),
   closed_periods: periods,
+  refusals: [], cash_shortfalls: [], tax_note: periods.some((row) => row.direction !== "WITHIN") ? "Wurde für ein betroffenes Jahr schon … (TAX_NOTE)" : null,
 });
 
 describe("finanz-fluss v1.4 § 3 through the runtime", () => {
@@ -260,7 +269,8 @@ describe("finanz-fluss v1.4 § 3 through the runtime", () => {
     expect(change.closed_plan_ids).toEqual([plan2022]);
     expect(change.closed_periods).toEqual([{
       plan_id: plan2022, year: 2022, department_id: null, period_start: "2022-01-01", period_end: "2022-12-31", closed_at: "2026-12-21T09:30:00Z",
-      audit_state: "AUDITED", audit_confirmations: 2, audit_required: 2, money_account_id: accountId, direction: "INTO", amount_cents: -1000, entry_ids: [e(1)],
+      audit_state: "AUDITED", audit_confirmations: 2, audit_required: 2, money_account_id: accountId, money_account_kind: "BANK", direction: "INTO", amount_cents: -1000,
+      entry_ids: [e(1)], receipt_required: true,
     }]);
     expect(writes(ENTRY_NOTE)).toHaveLength(0);
 
@@ -319,10 +329,14 @@ describe("finanz-fluss v1.4 § 3 through the runtime", () => {
       expect(moved).toContain("Live gerechnete Werte und neue Exporte von 2022 zeigen den Vermerk als erklärte Abweichung; das Folgejahr zeigt ihn als Überleitung.");
       expect(moved).not.toContain("Kassenbuch");
     }
-    // Mixed: a shift in 2023 and a move inside 2022; each year gets its own words.
-    const mixed = await summaryFor([period({ direction: "WITHIN", amount_cents: 0 }), period(plan2023Period)]);
-    expect(mixed).toContain("Live gerechnete Werte und neue Exporte von 2023 zeigen den Vermerk als erklärte Abweichung; das Folgejahr zeigt ihn als Überleitung.");
-    expect(mixed).toContain("Im Jahr 2022 ändern sich Kassenbuch und Tagesbestände, und neue Exporte von 2022 führen den Vermerk in zahlungsvermerke.csv; Jahressummen, Endbestände und das Folgejahr bleiben gleich.");
+    // Mixed: a shift in 2023 and a move inside 2022. Since finanz-fluss v1.5 § 6 no. 2 the short
+    // tax note joins the sentence, and two plans with both closing sentences exceed 1,000
+    // characters: no confirmation, never a cut sentence (CONFLICT; the contract allows it for
+    // several plans). The words of each year are shown in the cases above.
+    check = required([period({ direction: "WITHIN", amount_cents: 0 }), period(plan2023Period)]);
+    const mixed = await rpc(DAY_TOOL, { input: entryNote, idempotency_key: nextKey() });
+    expect(mixed.result.isError).toBe(true);
+    expect(mixed.result.structuredContent.code).toBe("CONFLICT");
     // WITHIN and a shift in the same year (two accounts): the shift decides, the year is named once.
     const both = await summaryFor([period({ direction: "WITHIN", amount_cents: 0 }), period()]);
     expect(both).toContain("neue Exporte von 2022 zeigen");

@@ -563,6 +563,20 @@ export function publicCopyKeys(keys: unknown): string[] {
   return keys.filter((key): key is string => typeof key === "string" && (key === "?" || /^[A-Za-z0-9_.-]{1,100}$/u.test(key))).slice(0, 10);
 }
 
+/**
+ * The sentences a connector refusal carries beside its code (finanz-fluss v1.5 § 6 no. 3, no. 5):
+ * one printable line each, at most 400 characters, at most four. A longer one is never cut; it is
+ * left out. The connector builds them only from checked fields, never from a service's text.
+ */
+export function publicRefusalNotes(notes: unknown): string[] {
+  if (!Array.isArray(notes)) return [];
+  return notes
+    .filter((note): note is string => typeof note === "string")
+    .map((note) => note.trim())
+    .filter((note) => note.length > 0 && note.length <= 400 && !/[\u0000-\u001f\u007f]/u.test(note))
+    .slice(0, 4);
+}
+
 /** The field names of a FIELD_NOT_SAVED answer that may be shown: names only, at most 32. */
 export function publicFieldNames(fields: unknown): string[] {
   if (!Array.isArray(fields)) return [];

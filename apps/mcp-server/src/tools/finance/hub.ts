@@ -35,7 +35,7 @@ import { z } from "zod";
 
 import { ANSWER_WITHHELD, addK14Handler, assertHerkunft, assertTenant, request, sendKeepingKey } from "./handlers.ts";
 import {
-  bodyOf, DOCUMENT_GROUP_NOTE_FIELDS, DOCUMENT_GROUP_SHAPES, entryAnswer, groupAnswer, MAX_CLOSED_PERIODS, noteBody, paymentNotesCheck, PAYMENT_DATE_NOTE_FIELDS,
+  bodyOf, DOCUMENT_GROUP_NOTE_FIELDS, DOCUMENT_GROUP_SHAPES, entryAnswer, groupAnswer, MAX_CLOSED_PERIODS, noteBody, noteRefusedAfterPreview, paymentNotesCheck, PAYMENT_DATE_NOTE_FIELDS,
   PAYMENT_DATE_SHAPES, PREFLIGHT, verifyGroupShow,
 } from "./payment-notes.ts";
 import { accountTransferShow, periodDefaults, readTaxProfileMarked, recalculationTokens, transferAccounts, transferCheck, transferDateDefault, unplannedCheck } from "./preview.ts";
@@ -167,8 +167,22 @@ interface Op {
   answerRequired?: true;
   /** A read whose route an older service lacks: its 404 after the preflight is this answer (v1.3 § 3). */
   onNotFound?: (input: JsonObject) => JsonValue;
+  /** Sees a refusal of the sent write before it is thrown (finanz-fluss v1.5 § 6 no. 3: attaches the sentence). */
+  onRefusal?: (cause: unknown) => void;
 }
 
+/** finanz-fluss v1.5 § 6 no. 4: explained_deviations[] without reason; every other field unchanged. */
+function withoutDeviationReasons(value: JsonValue): JsonValue {
+  if (value === null || typeof value !== "object" || Array.isArray(value) || !Array.isArray(value.explained_deviations)) return value;
+  return {
+    ...value,
+    explained_deviations: value.explained_deviations.map((row) => {
+      if (row === null || typeof row !== "object" || Array.isArray(row)) return row;
+      const { reason: _reason, ...rest } = row;
+      return rest;
+    }),
+  };
+}
 function str(input: JsonObject, key: string): string { const value = input[key]; if (typeof value !== "string") throw new Error(`${key} fehlt.`); return value; }
 function int(input: JsonObject, key: string): number { const value = input[key]; if (typeof value !== "number" || !Number.isInteger(value)) throw new Error(`${key} fehlt.`); return value; }
 function payload(input: JsonObject): JsonValue { return (input.data ?? {}) as JsonValue; }
@@ -1160,7 +1174,10 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     // finanz-fluss v1 § 8 with v1.1a: from the result of the year to the change of its money, at
     // as_of (default: end of the plan) and as recorded at as_recorded. Reads only.
     { op: "reconciliation", method: "GET", template: `${BY_ID}/reconciliation`, path: (i) => `${byId(i)}/reconciliation`, risk: "read",
-      shape: { plan_id: uuid, as_of: calendarDate.optional(), as_recorded: recordedAt.optional() }, query: (i) => optional(i, ["as_of", "as_recorded"]), multiDepartment: true },
+      shape: { plan_id: uuid, as_of: calendarDate.optional(), as_recorded: recordedAt.optional() }, query: (i) => optional(i, ["as_of", "as_recorded"]), multiDepartment: true,
+      // finanz-fluss v1.5 § 6 no. 4: no reason of an explained deviation leaves the connector, at
+      // every kind; correction_id points to it. Not over the privacy list: reason is a code elsewhere.
+      map: withoutDeviationReasons },
     { op: "open_items", method: "GET", template: `${BY_ID}/open-items`, path: (i) => `${byId(i)}/open-items`, risk: "read", shape: { plan_id: uuid } },
     { op: "open_item_create", method: "POST", template: `${BY_ID}/open-items`, path: (i) => `${byId(i)}/open-items`, risk: "write", shape: { plan_id: uuid, data }, body: payload },
     { op: "open_item_update", method: "PATCH", template: `${BY_ID}/open-items/{item_id}`, path: (i) => `${byId(i)}/open-items/${str(i, "item_id")}`, risk: "write", shape: { plan_id: uuid, item_id: uuid, data }, body: payload },
@@ -1462,7 +1479,8 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
       // finanz-fluss v1.4 § 3: the preview reads the check route (writes nothing); the confirmed
       // note carries confirmed_closed_plan_ids of that preview, never an input.
       body: noteBody(PAYMENT_DATE_NOTE_FIELDS), previews: `${ENTRY}/payment-date-correction/check`, reads: ACCOUNTS,
-      preflight: { template: ENTRY, check: PREFLIGHT.entryNote }, keepsKeyAfterSend: true, noRedirect: true, map: entryAnswer("note") },
+      // finanz-fluss v1.5 § 6 no. 3: a receipt or cash refusal after the preview means the state changed.
+      preflight: { template: ENTRY, check: PREFLIGHT.entryNote }, keepsKeyAfterSend: true, noRedirect: true, onRefusal: noteRefusedAfterPreview, map: entryAnswer("note") },
   ] },
   // Contract finance-payment-notes-cli v1 § 2.2: the payment groups. Club context only (§ 1): a
   // note of a reversed group writes at its group of reversals too. Every group operation proves
@@ -1493,7 +1511,7 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     { op: "note", method: "POST", template: `${GROUP}/payment-date-correction`, path: (i) => `${groupPath(i)}/payment-date-correction`, risk: "critical", clubWide: true,
       shape: DOCUMENT_GROUP_SHAPES.note, check: (i, c) => paymentNotesCheck("cai.finance.47.document_group", "note", i, c),
       body: noteBody(DOCUMENT_GROUP_NOTE_FIELDS), previews: `${GROUP}/payment-date-correction/check`,
-      preflight: { template: GROUP, check: PREFLIGHT.groupNote }, reads: GROUP_READS, ...groupWrite, map: groupAnswer("note") },
+      preflight: { template: GROUP, check: PREFLIGHT.groupNote }, reads: GROUP_READS, ...groupWrite, onRefusal: noteRefusedAfterPreview, map: groupAnswer("note") },
   ] },
   // Contract finance-audit-assignment v1 § 3, § 8: a member is assigned one budget year to audit.
   // Club context only; the service lets only the club-wide write right (manage_finances,
@@ -1782,8 +1800,14 @@ const CLOSED_PERIOD = z.object({
   plan_id: uuid, year: z.number().int().min(1900).max(2999), department_id: uuid.nullable(), period_start: calendarDay, period_end: calendarDay,
   closed_at: isoTime, audit_state: z.enum(["NOT_AUDITED", "IN_PROGRESS", "AUDITED"]), audit_confirmations: count, audit_required: count,
   money_account_id: uuid, direction: z.enum(["INTO", "OUT_OF", "WITHIN"]), amount_cents: z.number().int(), entry_ids: z.array(uuid).min(1).max(1000),
+  // finanz-fluss v1.5 § 4 no. 2: only from a service after v1.5.
+  money_account_kind: z.enum(["BANK", "CASH", "PAYMENT_PROVIDER"]).optional(), receipt_required: z.boolean().optional(),
 }).strict();
-const closedFields = { closed_periods: z.array(CLOSED_PERIOD).max(MAX_CLOSED_PERIODS).optional(), closed_plan_ids: z.array(uuid).max(1000).optional() };
+const closedFields = {
+  closed_periods: z.array(CLOSED_PERIOD).max(MAX_CLOSED_PERIODS).optional(), closed_plan_ids: z.array(uuid).max(1000).optional(),
+  // v1.5 § 6 no. 2: the full tax note of the service, a fixed sentence (§ 4 no. 3).
+  tax_note: z.string().max(2000).nullable().optional(),
+};
 function paymentNotesOutput(actionId: string, source: string, operations: readonly [string, ...string[]], read: z.ZodType): z.ZodType {
   const base = z.object({ type: z.literal("backend_mutation"), action_id: z.literal(actionId), operation: z.enum(operations), target: z.string().max(64), external_effect: z.enum(["none", "comvenio_private", "comvenio_public"]) }).strict();
   const change = actionId === "cai.finance.46.payment_date"
@@ -2028,13 +2052,16 @@ for (const [id, spec] of Object.entries(ACTIONS)) {
       const body = op.body ? { body: op.body(input, context) } : {};
       const ifMatch = op.ifMatch?.(input, context);
       const idempotencyKey = op.idempotencyKey?.(input, context);
-      const send = () => request(client, context, op.method, op.path(input), {
+      const sendOnce = () => request(client, context, op.method, op.path(input), {
         ...body,
         ...(query && Object.keys(query).length ? { query } : {}),
         ...(op.noRedirect ? { redirect: "manual" as const } : {}),
         ...(ifMatch !== undefined ? { if_match: ifMatch } : {}),
         ...(idempotencyKey !== undefined ? { idempotency_key: idempotencyKey } : {}),
       });
+      const send = op.onRefusal
+        ? async () => { try { return await sendOnce(); } catch (cause) { op.onRefusal!(cause); throw cause; } }
+        : sendOnce;
       const shape = (value: JsonValue): JsonValue => {
         if (op.method === "DELETE" && value === null && !op.answerRequired) return { deleted: true };
         const safe = redactFinanceValue(assertTenant(value, context, !op.multiDepartment));

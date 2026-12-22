@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { createConnectorError, type RequestContext } from "@comvenio/connector-contracts";
 
 import { publicToolError } from "../apps/mcp-server/src/public-tool-error.ts";
+import { withRefusalNotes } from "../apps/mcp-server/src/refusal-notes.ts";
 import { AuthError, LoginOptionError } from "../src/auth.ts";
 import {
   PublicCliError,
@@ -262,5 +263,31 @@ describe("RATE_LIMITED names the waiting time of the answer (test festival 2026-
     expect(rendered.code).toBe("RATE_LIMITED");
     expect(rendered.cause).toContain("90 Minuten");
     expect(rendered.cause).not.toContain("nach einer Minute");
+  });
+
+  test("finanz-fluss v1.5 § 6 no. 3: the connector's sentences of a refused note reach the terminal and --json, the code stays the detail", () => {
+    const context: RequestContext = {
+      request_id: requestId, surface: "cli", provider: null, subject_id: "22222222-2222-4222-8222-222222222222",
+      oauth_grant_id: "55555555-5555-4555-8555-555555555555", club_id: "33333333-3333-4333-8333-333333333333", department_id: null,
+      scopes: ["finance.read", "finance.write"], capability_version: null, locale: "de-DE", timezone: "Europe/Berlin",
+    };
+    const sentences = [
+      "Ein Vermerk, der Geld in das geprüfte Jahr 2022 oder aus ihm verschiebt, braucht einen Beleg (receipt_file_id), etwa den Kontoauszug. Nichts wurde geschrieben.",
+      "Der Vermerk ließe die Kasse (Kasse Kennung cacacaca) am 30.12.2022 im abgeschlossenen Jahr 2022 auf -5,00 € fallen. Das Kassenbuch eines abgeschlossenen Jahres darf nicht unter null fallen. Nichts wurde geschrieben.",
+    ];
+    const error = withRefusalNotes(createConnectorError({
+      code: "VALIDATION_FAILED", message: "intern", request_id: requestId, retryable: false, detail: "payment_date_receipt_required",
+    }), sentences);
+    const tool = publicToolError(context, "https://mcp.comvenio.app", error, "write");
+    expect(tool.structuredContent).toMatchObject({ code: "VALIDATION_FAILED", detail: "payment_date_receipt_required", notes: sentences, cause: sentences.join(" ") });
+    const rendered = toPublicError(new ConnectorClientError("x", tool.structuredContent), { lang: "de" });
+    expect(rendered.notes).toEqual(sentences);
+    const output = formatCliError(rendered);
+    expect(output.split("\n")[0]).toContain(sentences[0]!);
+    expect(output.split("\n")[0]).toContain(sentences[1]!);
+    expect(output.split("\n")[1]).toBe("  payment_date_receipt_required");
+    // A line break or an overlong text from an answer is never shown.
+    const odd = toPublicError(new ConnectorClientError("x", { ...tool.structuredContent, notes: ["a\nb", "x".repeat(401), 7] }), { lang: "de" });
+    expect(odd.notes).toBeUndefined();
   });
 });

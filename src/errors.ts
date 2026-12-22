@@ -10,6 +10,7 @@ import {
   publicCopyKeys,
   publicErrorCode,
   publicFieldNames,
+  publicRefusalNotes,
   renderPublicError,
   resolvePublicErrorLang,
   type PublicError,
@@ -53,6 +54,11 @@ export type CliPublicError = PublicError & {
    * certainly (a UUID). Shown as its own line and in --json.
    */
   saved_id?: string;
+  /**
+   * The connector's own sentences of a refusal (finanz-fluss v1.5 § 6 no. 3, no. 5), built from
+   * checked fields; they take the place of the catalog's cause and stand in --json.
+   */
+  notes?: string[];
   /** FIELD_NOT_SAVED: the sent fields the read-back did not show (field names only). */
   fields?: string[];
   /** COPY_KEY_NOT_SHOWN and copy_value_invalid (event-copy v1 § 5.2): the refused keys, at most 10. */
@@ -106,6 +112,7 @@ export function toPublicError(
   let fields: string[] = [];
   let keys: string[] = [];
   let eventId: string | undefined;
+  let notes: string[] = [];
 
   if (error instanceof PublicCliError) {
     code = error.code;
@@ -133,6 +140,8 @@ export function toPublicError(
       // The texts of the event page (event-copy v1 § 5.2): key names and the festival root, checked.
       if (code === "COPY_KEY_NOT_SHOWN" || code === "VALIDATION_FAILED") keys = publicCopyKeys(data.keys);
       if (code === "VALIDATION_FAILED" && typeof data.event_id === "string" && SAVED_ID_ANY.test(data.event_id)) eventId = data.event_id;
+      // finanz-fluss v1.5 § 6 no. 3, no. 5: the sentences of a payment-date note refused before or at the confirmation.
+      if (code === "VALIDATION_FAILED" || code === "CONFLICT") notes = publicRefusalNotes(data.notes);
     } else {
       // Older tool answers carry only `error`; JSON-RPC errors only the internal `code`.
       const internal = typeof data?.error === "string"
@@ -205,6 +214,10 @@ export function toPublicError(
     return { ...rendered, ...copyExtras, ...(line ? { detail: line } : {}) };
   }
   const cleaned = detail ? cleanDetail(detail) : "";
+  if (notes.length > 0) {
+    const withNotes = { ...rendered, cause: notes.join(" "), notes };
+    return cleaned ? { ...withNotes, detail: cleaned } : withNotes;
+  }
   // A machine grant cannot run `comvenio login`: the way out is the grant in the club
   // settings (the detail line says so), never a browser sign-in.
   const result = code === "AUTH_REQUIRED" && options.machine_grant ? { ...rendered, next_command: null } : rendered;
