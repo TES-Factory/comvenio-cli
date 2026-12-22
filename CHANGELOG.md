@@ -9,6 +9,11 @@ Die Einträge folgen
 
 ### Fixed
 
+- Vorschau eines Zahlungstagsvermerks innerhalb eines abgeschlossenen Jahres (`WITHIN`): Der Schlusssatz sagte, es
+  änderten sich „nur“ Kassenbuch und Tagesbestände; neue Exporte des Jahres führen den Vermerk aber in
+  `zahlungsvermerke.csv`. Er lautet jetzt „Im Jahr 2022 ändern sich Kassenbuch und Tagesbestände, und neue Exporte von
+  2022 führen den Vermerk in zahlungsvermerke.csv; Jahressummen, Endbestände und das Folgejahr bleiben gleich.“
+  Befund B-2026-12-21-34-02.
 - Vorschau eines Zahlungstagsvermerks innerhalb eines abgeschlossenen Jahres (Richtung `WITHIN`, Vertrag finanz-fluss
   v1.4 § 1 Nr. 3): Der Hinweis behauptete wie bei `INTO` und `OUT_OF`, das Jahr zeige den Vermerk als erklärte
   Abweichung und das Folgejahr als Überleitung; beides geschieht bei `WITHIN` nicht. Der Schlusssatz steht jetzt je

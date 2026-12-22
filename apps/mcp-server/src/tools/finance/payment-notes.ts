@@ -650,7 +650,9 @@ function closedHint(check: ClosedCheck, accounts: JsonObject[]): string {
     closing.push(`Live gerechnete Werte und neue Exporte von ${listOf(shifted)} zeigen den Vermerk als erklärte Abweichung; das Folgejahr zeigt ihn als Überleitung.`);
   }
   if (within.length > 0) {
-    closing.push(`${within.length > 1 ? "In den Jahren" : "Im Jahr"} ${listOf(within)} ändern sich nur Kassenbuch und Tagesbestände; Jahressummen, Endbestände und das Folgejahr bleiben gleich.`);
+    // B-2026-12-21-34-02: new exports of that year list the note (zahlungsvermerke.csv, nach_abschluss ja), so the
+    // sentence names them instead of saying „nur“ cash book and daily balances change.
+    closing.push(`${within.length > 1 ? "In den Jahren" : "Im Jahr"} ${listOf(within)} ändern sich Kassenbuch und Tagesbestände, und neue Exporte von ${listOf(within)} führen den Vermerk in zahlungsvermerke.csv; Jahressummen, Endbestände und das Folgejahr bleiben gleich.`);
   }
   return `${hints.join(" ")} ${closing.join(" ")}`;
 }
