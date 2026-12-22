@@ -1,10 +1,11 @@
 import { ToolVisibilityPolicy, type CapabilitySnapshot, type ProviderToolUpdateMode } from "@comvenio/auth";
-import { createConnectorError, isConnectorError, normalizeRequestContext, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
+import { createConnectorError, visibilityField, isConnectorError, normalizeRequestContext, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
 import { z } from "zod";
 
 import { K9_ACTION_DEFINITIONS, validateK9Definitions } from "./definitions.ts";
 import { executeK9Operation, hasK9OperationHandler } from "./handlers.ts";
 import { AgendaActionPolicy, TournamentJobPolicy } from "./policies.ts";
+import { tournamentReadView } from "./privacy.ts";
 import { buildK9Preview } from "./preview.ts";
 import { K9_ACTION_SCHEMAS } from "./schemas.ts";
 import type {
@@ -37,6 +38,10 @@ function operationFor(definition: K9ActionDefinition, input: JsonValue): K9Opera
   const name = typeof data.operation === "string" ? data.operation : names.length === 1 ? names[0] : null;
   const operation = name ? definition.operations[name] : null;
   if (!operation) throw new Error("Die Teiloperation ist nicht definiert.");
+  // The combined operation advertises the highest risk. Only a reset needs the second confirmation.
+  if (definition.action_id === "cai.turnier.15.matches" && name === "live" && data.confirm !== true) {
+    return { ...operation, risk_class: "reversible_write", execution_gate: "write_safety" };
+  }
   return operation;
 }
 
@@ -132,6 +137,14 @@ export abstract class K9ToolSet {
     try {
       input = K9_ACTION_SCHEMAS[definition.action_id].input.parse(requestInput.input);
     } catch (error) {
+      if (error instanceof z.ZodError && ["cai.turnier.03.tournament", "cai.turnier.05.control"].includes(definition.action_id)) {
+        const first = error.issues[0];
+        const field = visibilityField.safeParse(first?.code === "unrecognized_keys" ? first.keys[0] : first?.path.at(-1));
+        if (field.success) throw createConnectorError({
+          code: "VALIDATION_FAILED", request_id: context.request_id, retryable: false, detail: "tournament_invalid",
+          message: "Die Angabe für die Ergebnisfreigabe ist ungültig.", visibility_refusal: { detail: "tournament_invalid", t2_reason: field.data },
+        });
+      }
       if (error instanceof z.ZodError) throw connectorError(context, "VALIDATION_FAILED", `Die Tool-Eingabe entspricht nicht dem freigegebenen Meeting-/Turnier-Schema.${turnierIssue(definition.action_id, error)}`);
       throw error;
     }
@@ -166,10 +179,14 @@ export abstract class K9ToolSet {
         result = await this.#dependencies.write_safety.execute(mutationRequest, mutation);
       } else if (operation.execution_gate === "agenda_confirmation") {
         if (!this.#dependencies.write_safety) throw connectorError(context, "CONFIG_INVALID", "Der Write-Safety-Flow ist nicht konfiguriert.");
-        const preview = await buildK9Preview(definition, operation, input, context, this.#dependencies.client);
+        const { configurationDelta, ...preview } = await buildK9Preview(definition, operation, input, context, this.#dependencies.client);
+        // Keep the entire request bound to the confirmation, but send only effective registration changes.
+        const commit = configurationDelta ? () => executeK9Operation(definition.action_id, operation.operation, {
+          club_id: data.club_id!, tournament_id: data.tournament_id!, expected_version: data.expected_version!, ...configurationDelta,
+        }, context, this.#dependencies.client) : mutation;
         const confirmation = this.#dependencies.agenda_confirmation ?? this.#confirmation;
         try {
-          result = await confirmation.confirmOrPreview({ mutation: mutationRequest, ...preview, confirmation: confirmationFrom(input) }, () => this.#dependencies.write_safety!.execute(mutationRequest, mutation));
+          result = await confirmation.confirmOrPreview({ mutation: mutationRequest, ...preview, confirmation: confirmationFrom(input) }, () => this.#dependencies.write_safety!.execute(mutationRequest, commit));
         } catch (error) {
           if (!isConnectorError(error) && error instanceof Error && /Bestätigung/u.test(error.message)) throw connectorError(context, "CONFIRMATION_MISMATCH", "Die Bestätigung ist ungültig, abgelaufen oder passt nicht mehr zur Wirkungsvorschau.");
           throw error;
@@ -177,6 +194,10 @@ export abstract class K9ToolSet {
         if (result !== null && typeof result === "object" && !Array.isArray(result) && result.confirmation_required === true) status = "confirmation_required";
       } else {
         result = await mutation();
+      }
+      if (operation.operation === "show" && definition.action_id.startsWith("cai.turnier.")) {
+        const manage = snapshot.permissions.manage_tournaments === true || snapshot.permissions.tournament_manage === true;
+        result = tournamentReadView(definition.action_id, result, manage);
       }
       const parsed = K9_ACTION_SCHEMAS[definition.action_id].output.safeParse(result);
       if (!parsed.success) throw connectorError(context, "UPSTREAM_UNAVAILABLE", "Der Fachservice hat keine freigegebene Meeting-/Turnier-Antwort geliefert.");

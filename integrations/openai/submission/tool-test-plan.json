@@ -6905,7 +6905,7 @@
     },
     {
       "tool_name": "cv_turnier_02_series",
-      "prompt": "Prüfe „Comvenio: Turniere – turnier series list show create update“ mit synthetischen Daten im ausgewählten Testverein.",
+      "prompt": "Prüfe „Comvenio: Turniere – turnier series list show create update delete archive restore“ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",
@@ -6920,7 +6920,7 @@
     },
     {
       "tool_name": "cv_turnier_03_tournament",
-      "prompt": "Prüfe „Comvenio: Turniere – turnier tournament list show create update delete anonymize“ mit synthetischen Daten im ausgewählten Testverein.",
+      "prompt": "Prüfe „Comvenio: Turniere – turnier tournament list show ceremony control create update delete anonymize“ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",
@@ -6950,7 +6950,7 @@
     },
     {
       "tool_name": "cv_turnier_05_control",
-      "prompt": "Prüfe „Comvenio: Turniere – turnier control open draft start next round finish cancel reset“ mit synthetischen Daten im ausgewählten Testverein.",
+      "prompt": "Prüfe „Comvenio: Turniere – turnier control readiness draw preview open draft start next round finish cancel reset ceremony sta“ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",
@@ -7040,7 +7040,7 @@
     },
     {
       "tool_name": "cv_turnier_11_registration",
-      "prompt": "Prüfe „Comvenio: Turniere – turnier registration status configure list pair remove solo register mine invite accept withdraw in“ mit synthetischen Daten im ausgewählten Testverein.",
+      "prompt": "Prüfe „Comvenio: Turniere – turnier registration status options configure list add solo complete pair split pair receipt guest “ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",
@@ -7100,7 +7100,7 @@
     },
     {
       "tool_name": "cv_turnier_15_matches",
-      "prompt": "Prüfe „Comvenio: Turniere – turnier matches list groups set confirm patch“ mit synthetischen Daten im ausgewählten Testverein.",
+      "prompt": "Prüfe „Comvenio: Turniere – turnier matches list groups set confirm patch live“ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",

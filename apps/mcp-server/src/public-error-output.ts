@@ -1,4 +1,4 @@
-import { PUBLIC_ERROR_CATALOG } from "@comvenio/connector-contracts";
+import { PUBLIC_ERROR_CATALOG, visibilityField, liveRefusal } from "@comvenio/connector-contracts";
 import { z } from "zod";
 
 const PUBLIC_ERROR_CODES = Object.keys(PUBLIC_ERROR_CATALOG) as [string, ...string[]];
@@ -24,6 +24,12 @@ export const PUBLIC_TOOL_ERROR_OUTPUT_SCHEMA = z.object({
   required_scope: z.string().optional(),
   required_scopes: z.array(z.string()).optional(),
   detail: z.string().optional(),
+  display_version: z.int().nonnegative().optional(),
+  reveal_step: z.int().nonnegative().optional(),
+  reveal_steps: z.int().positive().optional(),
+  t2_reason: z.union([visibilityField, liveRefusal.options[1].shape.t2_reason]).optional(),
+  t2_reason_detail: liveRefusal.options[1].shape.t2_reason_detail,
+  current: liveRefusal.options[0].shape.current.optional(),
   // RATE_LIMITED only: seconds until the limit allows the request again.
   retry_after_seconds: z.number().int().positive().optional(),
   // SAVED_RESPONSE_UNREADABLE only: the id of the saved object, where it is certain.

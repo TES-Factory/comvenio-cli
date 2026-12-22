@@ -1,6 +1,10 @@
 import type { ComvenioApiClient } from "@comvenio/comvenio-client";
 import type { JsonValue, RequestContext } from "@comvenio/connector-contracts";
 
+import { turnierView } from "./handlers.ts";
+import { managementPreview } from "./management-preview.ts";
+import { ceremonyRoutes } from "./ceremony.ts";
+import { ceremonyPreview } from "./ceremony-preview.ts";
 import type { K9ActionDefinition, K9OperationDefinition } from "./types.ts";
 
 type JsonObject = { [key: string]: JsonValue };
@@ -19,7 +23,8 @@ async function subject(input: JsonObject, definition: K9ActionDefinition, contex
   try {
     if (typeof input.tournament_id === "string") {
       const v2 = definition.action_id.startsWith("cai.turnier.");
-      const current = await client.request<JsonValue>({ method: "GET", service: "tournament", path: v2 ? `/v2/tournaments/${input.tournament_id}` : `/tournaments/${input.tournament_id}`, context, ...(v2 && typeof input.club_id === "string" ? { query: { club_id: input.club_id } } : {}) });
+      const view = turnierView(definition.action_id, String(input.operation));
+      const current = await client.request<JsonValue>({ method: "GET", service: "tournament", path: v2 ? `/v2/tournaments/${input.tournament_id}` : `/tournaments/${input.tournament_id}`, context, ...(v2 && typeof input.club_id === "string" ? { query: { club_id: input.club_id, ...(view ? { view } : {}) } } : {}) });
       return { label: label(current, `Turnier ${input.tournament_id}`), state: { status: record(current).status ?? null } };
     }
     if (typeof input.protocol_id === "string") {
@@ -36,14 +41,36 @@ async function subject(input: JsonObject, definition: K9ActionDefinition, contex
   return { label: definition.domain === "meeting" ? "Sitzungsobjekt" : "Turnierobjekt", state: null };
 }
 
-export async function buildK9Preview(definition: K9ActionDefinition, operation: K9OperationDefinition, inputValue: JsonValue, context: RequestContext, client: ComvenioApiClient): Promise<{ subject: string; summary: string; effects: JsonValue[] }> {
+export async function buildK9Preview(definition: K9ActionDefinition, operation: K9OperationDefinition, inputValue: JsonValue, context: RequestContext, client: ComvenioApiClient): Promise<{ subject: string; summary: string; effects: JsonValue[]; configurationDelta?: JsonObject }> {
   const input = record(inputValue);
-  const current = await subject(input, definition, context, client);
+  const control = definition.action_id === "cai.turnier.05.control";
   const effects: JsonValue[] = [
     { type: "risk", risk_class: operation.risk_class },
     { type: "backend_rbac_recheck", enabled: true },
   ];
+  if (control && Object.hasOwn(ceremonyRoutes, operation.operation)) {
+    const { summary, publishes } = await ceremonyPreview(operation.operation, input, context, client);
+    effects.push({ type: "domain_effect", operation: operation.operation, recoverable: !publishes });
+    return { subject: "Siegerehrung", summary, effects };
+  }
+  const management = await managementPreview(definition.action_id, input, context, client);
+  if (management) {
+    effects.push({ type: "domain_effect", operation: operation.operation, recoverable: management.recoverable });
+    return { subject: management.subject, summary: management.summary, effects,
+      ...("configurationDelta" in management ? { configurationDelta: management.configurationDelta } : {}) };
+  }
+  const current = await subject(input, definition, context, client);
   if (current.state) effects.push({ type: "current_state", value: current.state });
+  if (control) {
+    if (operation.operation === "finish") {
+      effects.push({ type: "domain_effect", operation: "finish" });
+      return { subject: current.label, summary: "Turnier abschließen? Bei automatischer Freigabe werden alle Ergebnisse sichtbar.", effects };
+    }
+  }
+  if (definition.action_id === "cai.turnier.15.matches" && operation.operation === "live") {
+    effects.push({ type: "destructive_change", recoverable: false });
+    return { subject: `Spiel ${input.match_id}`, summary: `Live-Stand in Lauf ${input.run}, Version ${input.version} zurücksetzen?`, effects };
+  }
   if (/delete|remove|clear|reset|retract|cancel|decline/u.test(operation.operation)) effects.push({ type: "destructive_change", recoverable: false });
   if (/publish|approve|promote|confirm|start|complete|advance|close|cast|tally|result/u.test(operation.operation)) effects.push({ type: "domain_effect", operation: operation.operation });
   if (/bulk|reorder|options_add|proxy_bulk/u.test(operation.operation)) effects.push({ type: "mass_effect", operation: operation.operation });
