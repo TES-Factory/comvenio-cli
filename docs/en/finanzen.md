@@ -335,7 +335,8 @@ service, names the year of the payment day („Achtung: Das Storno ändert den E
 Jahres 2022 um -10,00 € (…)“) and a following year over its opening („Achtung: Damit ändert sich die
 Eröffnung …“); only `comvenio action confirm` sends the confirmed years. This also holds when only a
 following year is touched that was closed after a note; the hint then names only the opening. An audited year needs a receipt: the new input field `receipt_file_id` of the four
-operations. If the finance service does not know the check route yet, the reversal runs as before.
+operations. If the finance service does not know the check route yet, the reversal runs as before; a
+given receipt is then not stored at the reversal, and the preview says so before the confirmation.
 
 The reconciliation of the money accounts (`cai.finance.24.money_account`, `reconciliation`) and
 the plan result (`cai.finance.28.plan_result`) carry `post_close_notes_cents`,

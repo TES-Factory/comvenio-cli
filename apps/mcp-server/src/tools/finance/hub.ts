@@ -1829,6 +1829,8 @@ function paymentNotesOutput(actionId: string, source: string, operations: readon
       type: z.literal("document_group_change"), group: GROUP_FACTS.nullable(), other_group: GROUP_FACTS.nullable(), account_label: z.string().max(80).nullable(),
       joining: z.array(ENTRY_FACTS).max(25), leaving: z.array(uuid).max(1000), new_payment_date: calendarDay.nullable(), kind: noteKindOut.nullable(),
       final: z.boolean(), fixes_open_members: z.boolean(), origin_becomes_entered: z.boolean(), never_deleted: z.boolean(), ...closedFields,
+      // finanz-fluss v1.6 F-28: a receipt of a group reversal the service before v1.6 cannot store.
+      receipt_stored: z.literal(false).optional(),
     }).strict();
   return z.union([
     z.object({

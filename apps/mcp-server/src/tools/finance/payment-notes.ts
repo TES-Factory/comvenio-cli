@@ -96,13 +96,35 @@ export const DOCUMENT_GROUP_REVERSE_FIELDS = ["reason", "booking_date", "receipt
  */
 const CONFIRMED_CLOSED_PLANS = new WeakMap<JsonObject, string[]>();
 /**
+ * finanz-fluss v1.6 F-28: the calls of a reversal whose preview found no check route. A service
+ * before v1.6 does not know receipt_file_id at a reversal: the entry and the transfers ignore it,
+ * the group refuses it (extra fields forbidden). The reversal runs as before, so the field is not
+ * sent; the preview says so before the confirmation (RECEIPT_NOT_STORED).
+ */
+const RECEIPT_NOT_SENT = new WeakSet<JsonObject>();
+export const RECEIPT_NOT_STORED = "Der Beleg (receipt_file_id) wird bei dieser Fassung des Finanzdienstes nicht am Storno gespeichert; das Storno läuft ohne Beleg.";
+/** F-28: marks the call when it carries a receipt the service cannot store; true when it does. */
+function receiptNotStored(input: JsonObject, checked: boolean): boolean {
+  if (checked || typeof input.receipt_file_id !== "string") {
+    RECEIPT_NOT_SENT.delete(input);
+    return false;
+  }
+  RECEIPT_NOT_SENT.add(input);
+  return true;
+}
+const withoutReceipt = (input: JsonObject, body: JsonObject): JsonObject => {
+  if (!RECEIPT_NOT_SENT.has(input)) return body;
+  const { receipt_file_id: _dropped, ...rest } = body;
+  return rest;
+};
+/**
  * The body of a note: the fields of the caller and — only where the check named closed plans —
  * confirmed_closed_plan_ids of the preview. Never an input of the connector (v1.4 § 3 no. 3).
  */
 export function noteBody(keys: readonly string[]) {
   const fields = bodyOf(keys);
   return (input: JsonObject): JsonValue => {
-    const body = fields(input) as JsonObject;
+    const body = withoutReceipt(input, fields(input) as JsonObject);
     const confirmed = CONFIRMED_CLOSED_PLANS.get(input);
     return confirmed && confirmed.length > 0 ? { ...body, confirmed_closed_plan_ids: [...confirmed] } : body;
   };
@@ -1036,6 +1058,7 @@ async function documentGroupPreview(operation: string, input: JsonObject, contex
   let summary: string;
   let affected = seen.facts.members.length;
   let closed: ClosedCheck | null = null;
+  let receiptDropped = false;
   if (operation === "add") {
     summary = `Beleggruppe (${groupSentence}): hinzu kommen ${joining.length} Buchungen (${memberList(joining)}). ${takesOver}`;
     affected = joining.length;
@@ -1056,8 +1079,9 @@ async function documentGroupPreview(operation: string, input: JsonObject, contex
     const moved = new Set(seen.facts.members.map((member) => member.entry_id.toLowerCase()));
     closed = await reversalCheck(client, context, `/document-groups/${str(input, "group_id")}/reverse`, bodyOf(DOCUMENT_GROUP_REVERSE_FIELDS)(input), moved, accounts);
     if (closed) CONFIRMED_CLOSED_PLANS.set(input, closed.plan_ids);
+    receiptDropped = receiptNotStored(input, closed !== null);
     summary = `Storno der Beleggruppe (${groupSentence}): Jedes Mitglied erhält einen Storno ${booking === null ? "am ersten offenen Tag" : `mit dem Buchungstag ${day(booking)}`}; `
-      + "die Storni bilden eine neue, feste Gegenbuchungsgruppe. Das ist endgültig.";
+      + `die Storni bilden eine neue, feste Gegenbuchungsgruppe. Das ist endgültig.${receiptDropped ? ` ${RECEIPT_NOT_STORED}` : ""}`;
   } else {
     const kind = text(input.kind) ?? "DAY";
     summary = `Zahlungstagsvermerk an der Beleggruppe (${groupSentence}; Gruppenvermerk: ${seen.facts.group_correction_id === null ? "keiner" : "vorhanden"}): `
@@ -1090,7 +1114,10 @@ async function documentGroupPreview(operation: string, input: JsonObject, contex
     summary = chosenForm(`${closedHint(closed, accounts, subject)} ${summary}`, `${closedShortHint(closed, accounts, subject)} ${operationSentence}`, context);
   }
   return {
-    effect: { ...(groupEffect(operation, seen.facts, other?.facts ?? null, joining, leaving.map((entry) => entry.entry_id), input, null) as JsonObject), ...(closed ? closedEffect(closed) : {}) },
+    effect: {
+      ...(groupEffect(operation, seen.facts, other?.facts ?? null, joining, leaving.map((entry) => entry.entry_id), input, null) as JsonObject),
+      ...(closed ? closedEffect(closed) : {}), ...(receiptDropped ? { receipt_stored: false } : {}),
+    },
     safe_summary: summary,
     affected,
     binding: paymentNotesBinding({
@@ -1156,7 +1183,7 @@ function reversalCheckBody(input: JsonObject): JsonObject {
 }
 /** The body of the reversal: that of the check and — only where the check named closed plans — confirmed_closed_plan_ids of the preview. */
 export function reversalBody(input: JsonObject): JsonValue {
-  const body = reversalCheckBody(input);
+  const body = withoutReceipt(input, reversalCheckBody(input));
   const confirmed = CONFIRMED_CLOSED_PLANS.get(input);
   return confirmed && confirmed.length > 0 ? { ...body, confirmed_closed_plan_ids: [...confirmed] } : body;
 }
@@ -1185,6 +1212,8 @@ export async function reversalPreview(actionId: string, operation: string, input
   const check = await reversalCheck(client, context, reversalPath(key, input, context), reversalCheckBody(input), entryId ? new Set([entryId]) : null, read);
   const binding = paymentNotesBinding({ action: key, input: canonicalInput(input), closed: check ? closedState(check) : "check_route_missing" });
   const effect: JsonObject = { type: "reversal_closed_periods", check_route: check !== null, ...(check ? closedEffect(check) : {}) };
+  // F-28: no check route — the reversal as before; a receipt of the call is named as not stored.
+  if (receiptNotStored(input, check !== null)) return { effect: { ...effect, receipt_stored: false }, safe_summary: RECEIPT_NOT_STORED, binding };
   if (check === null) return { effect, binding };
   CONFIRMED_CLOSED_PLANS.set(input, check.plan_ids);
   if (check.periods.length === 0) return { effect, binding };

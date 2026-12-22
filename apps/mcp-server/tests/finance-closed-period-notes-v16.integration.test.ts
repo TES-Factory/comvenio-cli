@@ -7,7 +7,7 @@
 //   both built texts, never cut;
 // - OPENING (§ 2.11, F-38) as its own sentence or appended to the hint of its plan;
 // - the four ways of a reversal with the check route, confirmation and receipt; without the route
-//   (404) as before (F-28);
+//   (404) as before (F-28), a receipt of the call then named as not stored and not sent;
 // - payment-notes-cli v1.1: a group with 30 members in the short form, the proof that the preview
 //   output of the CLI shows every member with its number and amount, and the switch of the double;
 // - finanz-fluss v1.7 § 5 no. 1: per way a check route that names only OPENING (case A for the plan
@@ -55,6 +55,8 @@ const TAX_NOTE = "Wurde für ein betroffenes Jahr schon eine Steuererklärung od
 const SHORTER_TAX = "Bei schon abgegebener Erklärung ggf. Anzeige nach § 153 Abs. 1 AO (ggf. § 63 Abs. 3 AO); voller Hinweis in tax_note.";
 const STATE = "abgeschlossen am 21.12.2026, 2 von 2 Prüfbestätigungen";
 const TOO_LONG = "passt auch gekürzt nicht in die Bestätigung";
+// F-28: the sentence of the preview when a receipt goes to a service before v1.6.
+const RECEIPT_NOT_STORED = "Der Beleg (receipt_file_id) wird bei dieser Fassung des Finanzdienstes nicht am Storno gespeichert; das Storno läuft ohne Beleg.";
 // The worst case of § 3 no. 4: seven-digit amounts, five-digit journal numbers.
 const BIG = 123_456_789;
 
@@ -200,6 +202,10 @@ describe("finanz-fluss v1.6 § 3, § 4 no. 2 and payment-notes-cli v1.1 through 
           return Response.json({ id: departmentTransferId, club_id: clubId, status: "REVERSED" });
         }
         if (request.method === "POST" && path === `/document-groups/${groupId}/reverse`) {
+          // A service before v1.6 forbids unknown fields at the group reversal (DocumentGroupReverse, extra="forbid").
+          if (typeof reverseCheck === "string" && "receipt_file_id" in (JSON.parse(body || "{}") as Row)) {
+            return Response.json({ detail: [{ type: "extra_forbidden", loc: ["body", "receipt_file_id"], msg: "Extra inputs are not permitted" }] }, { status: 422 });
+          }
           return Response.json(groupRow("cbababab-abab-4bab-8bab-abababababa9", [12, 13], -1000, { reversal_group_of: groupId, fixed: true }));
         }
         return Response.json({ detail: "Not Found" }, { status: 404 });
@@ -647,6 +653,35 @@ describe("finanz-fluss v1.6 § 3, § 4 no. 2 and payment-notes-cli v1.1 through 
         expect(posts(way.write), missing).toHaveLength(1);
         expect(JSON.parse(posts(way.write)[0]!.body)).not.toHaveProperty("confirmed_closed_plan_ids");
       }
+    });
+
+    test(`F-28 ${way.name}: a receipt against a service before v1.6 — the preview says it is not stored, the reversal runs as before without it`, async () => {
+      for (const missing of ["missing", "not_allowed"] as const) {
+        upstream.length = 0;
+        reverseCheck = missing;
+        const input = { ...way.input, receipt_file_id: receiptId };
+        const shown = await rpc(way.tool, { input: input as Record<string, JsonValue>, idempotency_key: nextKey() });
+        expect(shown.result.isError, JSON.stringify(shown.result.structuredContent)).not.toBe(true);
+        expect(summaryOf(shown), missing).toContain(RECEIPT_NOT_STORED);
+        expect(summaryOf(shown)).not.toContain("Achtung");
+        expect(effectsOf(shown).some((row) => row.receipt_stored === false), missing).toBe(true);
+        const done = await confirm(shown);
+        expect(done.result.isError, JSON.stringify(done.result.structuredContent)).not.toBe(true);
+        expect(posts(way.write), missing).toHaveLength(1);
+        // The body as before v1.6: the old service ignores the field (entry, transfers) or refuses it (group).
+        expect(JSON.parse(posts(way.write)[0]!.body)).not.toHaveProperty("receipt_file_id");
+        expect(JSON.parse(posts(way.write)[0]!.body)).not.toHaveProperty("confirmed_closed_plan_ids");
+      }
+      // Without a receipt no such sentence; with the route (v1.6) the receipt is sent and stored.
+      reverseCheck = "missing";
+      const plain = await rpc(way.tool, { input: way.input as Record<string, JsonValue>, idempotency_key: nextKey() });
+      expect(summaryOf(plain)).not.toContain(RECEIPT_NOT_STORED);
+      reverseCheck = answer([]);
+      const current = await rpc(way.tool, { input: { ...way.input, receipt_file_id: receiptId } as Record<string, JsonValue>, idempotency_key: nextKey() });
+      expect(summaryOf(current)).not.toContain(RECEIPT_NOT_STORED);
+      await confirm(current);
+      expect(JSON.parse(posts(way.write).at(-1)!.body)).toMatchObject({ receipt_file_id: receiptId });
+      upstream.length = 0;
     });
 
     test(`§ 4 no. 2 ${way.name}: a change between preview and confirmation writes nothing`, async () => {

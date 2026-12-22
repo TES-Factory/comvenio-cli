@@ -392,7 +392,8 @@ um -10,00 € (…)“ und ein Folgejahr über die Eröffnung mit „Achtung: Da
 …“; erst `comvenio action confirm` sendet die bestätigten Jahre. Das gilt auch, wenn nur ein Folgejahr
 betroffen ist, das nach einem Vermerk abgeschlossen wurde; der Hinweis nennt dann nur die Eröffnung.
 Bei einem geprüften Jahr braucht das Storno einen Beleg: das neue Eingabefeld `receipt_file_id` der
-vier Operationen. Kennt der Finanzdienst die Prüfroute noch nicht, läuft das Storno wie bisher.
+vier Operationen. Kennt der Finanzdienst die Prüfroute noch nicht, läuft das Storno wie bisher; einen
+mitgegebenen Beleg speichert er dann nicht am Storno, und die Vorschau sagt das vor der Bestätigung.
 
 Im Abgleich der Geldkonten (`cai.finance.24.money_account`, `reconciliation`) und im Ergebnis des
 Plans (`cai.finance.28.plan_result`) erscheinen dazu `post_close_notes_cents`,
