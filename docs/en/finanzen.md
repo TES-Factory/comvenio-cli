@@ -326,14 +326,15 @@ balance of a closed following year over its opening, the preview names it („Ac
 sich die Eröffnung des geprüften Jahres 2023 um -10,00 € (…)“, or „, Eröffnung …“ appended to the
 hint of that year); every named year is confirmed.
 
-**Reversal into a closed year** (contract finanz-fluss v1.6 § 2.10, § 4 no. 2). A reversal follows
-the payment day of the entry. If it thereby changes the end balance of a closed year, it gets the
-protection of a note: the preview of `cai.finance.25.entry_correction` (`reverse`),
+**Reversal into a closed year** (contract finanz-fluss v1.6 § 2.10, § 4 no. 2, v1.7). A reversal follows
+the payment day of the entry. If it thereby changes the end balance of a closed year compared with
+its closing, it gets the protection of a note: the preview of `cai.finance.25.entry_correction` (`reverse`),
 `cai.finance.24.money_account` (`transfer_reverse`), `cai.finance.27.department_transfer`
 (`reverse`) and `cai.finance.47.document_group` (`reverse`) asks the check route of the finance
-service, names each year („Achtung: Das Storno ändert den Endbestand des geprüften Jahres 2022 um
--10,00 € (…)“) and the following years over the opening; only `comvenio action confirm` sends the
-confirmed years. An audited year needs a receipt: the new input field `receipt_file_id` of the four
+service, names the year of the payment day („Achtung: Das Storno ändert den Endbestand des geprüften
+Jahres 2022 um -10,00 € (…)“) and a following year over its opening („Achtung: Damit ändert sich die
+Eröffnung …“); only `comvenio action confirm` sends the confirmed years. This also holds when only a
+following year is touched that was closed after a note; the hint then names only the opening. An audited year needs a receipt: the new input field `receipt_file_id` of the four
 operations. If the finance service does not know the check route yet, the reversal runs as before.
 
 The reconciliation of the money accounts (`cai.finance.24.money_account`, `reconciliation`) and

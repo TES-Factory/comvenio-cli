@@ -382,13 +382,15 @@ abgeschlossenen Folgejahres, nennt die Vorschau es mit „Achtung: Damit ändert
 geprüften Jahres 2023 um -10,00 € (…)“ oder hängt „, Eröffnung …“ an den Hinweis des Jahres an;
 bestätigt werden alle genannten Jahre.
 
-**Storno ins abgeschlossene Jahr** (Vertrag finanz-fluss v1.6 § 2.10, § 4 Nr. 2). Ein Storno folgt
-dem Zahlungstag der Buchung. Ändert es dadurch den Endbestand eines abgeschlossenen Jahres, gilt
-derselbe Schutz wie für einen Vermerk: Die Vorschau von `cai.finance.25.entry_correction`
+**Storno ins abgeschlossene Jahr** (Vertrag finanz-fluss v1.6 § 2.10, § 4 Nr. 2, v1.7). Ein Storno folgt
+dem Zahlungstag der Buchung. Ändert es dadurch den Endbestand eines abgeschlossenen Jahres gegenüber
+dessen Abschluss, gilt derselbe Schutz wie für einen Vermerk: Die Vorschau von `cai.finance.25.entry_correction`
 (`reverse`), `cai.finance.24.money_account` (`transfer_reverse`), `cai.finance.27.department_transfer`
 (`reverse`) und `cai.finance.47.document_group` (`reverse`) fragt die Prüfroute des Finanzdienstes,
-nennt je Jahr „Achtung: Das Storno ändert den Endbestand des geprüften Jahres 2022 um -10,00 € (…)“
-und die Folgejahre über die Eröffnung; erst `comvenio action confirm` sendet die bestätigten Jahre.
+nennt das Jahr des Zahlungstags mit „Achtung: Das Storno ändert den Endbestand des geprüften Jahres 2022
+um -10,00 € (…)“ und ein Folgejahr über die Eröffnung mit „Achtung: Damit ändert sich die Eröffnung
+…“; erst `comvenio action confirm` sendet die bestätigten Jahre. Das gilt auch, wenn nur ein Folgejahr
+betroffen ist, das nach einem Vermerk abgeschlossen wurde; der Hinweis nennt dann nur die Eröffnung.
 Bei einem geprüften Jahr braucht das Storno einen Beleg: das neue Eingabefeld `receipt_file_id` der
 vier Operationen. Kennt der Finanzdienst die Prüfroute noch nicht, läuft das Storno wie bisher.
 

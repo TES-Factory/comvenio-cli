@@ -9,7 +9,10 @@
 // - the four ways of a reversal with the check route, confirmation and receipt; without the route
 //   (404) as before (F-28);
 // - payment-notes-cli v1.1: a group with 30 members in the short form, the proof that the preview
-//   output of the CLI shows every member with its number and amount, and the switch of the double.
+//   output of the CLI shows every member with its number and amount, and the switch of the double;
+// - finanz-fluss v1.7 § 5 no. 1: per way a check route that names only OPENING (case A for the plan
+//   of the day, a following year closed after the note) — confirmation offered, the hint only the
+//   line „Eröffnung“ with closing, cash and tax sentence, the receipt asked for and sent.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
 import type { JsonValue } from "@comvenio/connector-contracts";
@@ -572,6 +575,63 @@ describe("finanz-fluss v1.6 § 3, § 4 no. 2 and payment-notes-cli v1.1 through 
       const done = await confirm(shown);
       expect(done.result.isError, JSON.stringify(done.result.structuredContent)).not.toBe(true);
       expect(JSON.parse(posts(way.write).at(-1)!.body).confirmed_closed_plan_ids).toEqual([plan(2022), plan(2023)]);
+      upstream.length = 0;
+    });
+
+    test(`v1.7 § 5 no. 1 ${way.name}: only OPENING (case A for the plan of the day, following year closed after the note) — confirmation offered, the hint only the line „Eröffnung“, receipt sent`, async () => {
+      // v1.7 § 2 no. 4, § 7 case 45: the check route names the following year alone, no INTO.
+      reverseCheck = answer([cash(2023, { direction: "OPENING", amount_cents: 1000, entry_ids: way.entryIds })]);
+      const input = { ...way.input, receipt_file_id: receiptId };
+      const shown = await rpc(way.tool, { input: input as Record<string, JsonValue>, idempotency_key: nextKey() });
+      expect(shown.result.isError, JSON.stringify(shown.result.structuredContent)).not.toBe(true);
+      expect(shown.result._meta?.["comvenio/confirmation"]).toBeDefined();
+      expect(JSON.parse(posts(way.check).at(-1)!.body)).toMatchObject({ receipt_file_id: receiptId });
+      const built = lastForms();
+      const opening = `Achtung: Damit ändert sich die Eröffnung des geprüften Jahres 2023 um 10,00 € (Kasse Kennung cacacaca) (${STATE}).`;
+      for (const form of [built.full, built.short]) {
+        expect(form).toContain(opening);
+        // No line of the plan of the day: the hint is only the line „Eröffnung“.
+        expect(form).not.toContain("Das Storno ändert den Endbestand");
+        expect(form.match(/Achtung:/gu)).toHaveLength(1);
+      }
+      expect(summaryOf(shown)).toBe(built.shown!);
+      // Closing, cash and tax sentence as v1.6 § 4 no. 2, for the following year.
+      expect(built.full).toContain("Das Storno folgt dem Zahlungstag der Buchung. Der Abschlussbeleg und gespeicherte Exporte bleiben unverändert; live gerechnete Werte und neue Exporte von 2023 zeigen das Storno als erklärte Abweichung.");
+      expect(built.full).toContain("Das Storno ändert die Tagesbestände der Kasse (Kasse Kennung cacacaca) im Kassenbuch von 2023; kein Tag fällt dadurch unter null.");
+      expect(built.full).toContain("voller Hinweis in tax_note.");
+      expect(built.short).toContain("Abschlussbeleg und gespeicherte Exporte bleiben unverändert; neue Werte und Exporte von 2023 zeigen das Storno als erklärte Abweichung.");
+      expect(built.short).toContain("Kassenbuch 2023 (Kasse Kennung cacacaca): kein Tag unter null.");
+      expect(built.short).toContain(SHORTER_TAX);
+      const change = effectsOf(shown).find((row) => Array.isArray(row.closed_periods))!;
+      expect(change.closed_plan_ids).toEqual([plan(2023)]);
+      expect(change.tax_note).toBe(TAX_NOTE);
+      expect(posts(way.write)).toHaveLength(0);
+      const done = await confirm(shown);
+      expect(done.result.isError, JSON.stringify(done.result.structuredContent)).not.toBe(true);
+      expect(posts(way.write)).toHaveLength(1);
+      expect(JSON.parse(posts(way.write)[0]!.body)).toMatchObject({ confirmed_closed_plan_ids: [plan(2023)], receipt_file_id: receiptId });
+      upstream.length = 0;
+    });
+
+    test(`v1.7 § 5 no. 1 ${way.name}: only OPENING of an audited year without a receipt — refused with the receipt sentence, no confirmation, nothing sent`, async () => {
+      // v1.7 § 2 no. 2, § 7 case 46: receipt_required at an OPENING entry leads to the receipt.
+      reverseCheck = answer([cash(2023, { direction: "OPENING", amount_cents: 1000, entry_ids: way.entryIds })], { refusals: ["payment_date_receipt_required"] });
+      const refused = await rpc(way.tool, { input: way.input as Record<string, JsonValue>, idempotency_key: nextKey() });
+      expect(refused.result.isError).toBe(true);
+      expect(refused.result.structuredContent).toMatchObject({ code: "VALIDATION_FAILED", detail: "payment_date_receipt_required" });
+      expect(textOf(refused)).toContain("Ein Storno, das den Bestand des geprüften Jahres 2023 ändert, braucht einen Beleg (receipt_file_id), etwa den Kontoauszug. Nichts wurde geschrieben.");
+      expect(refused.result._meta?.["comvenio/confirmation"]).toBeUndefined();
+      expect(posts(way.write)).toHaveLength(0);
+      // A year closed, not audited: no receipt, the confirmation names the year as „abgeschlossen“.
+      reverseCheck = answer([period(2023, { direction: "OPENING", amount_cents: 1000, entry_ids: way.entryIds, audit_state: "NOT_AUDITED", audit_confirmations: 0 })]);
+      const shown = await rpc(way.tool, { input: way.input as Record<string, JsonValue>, idempotency_key: nextKey() });
+      expect(shown.result.isError, JSON.stringify(shown.result.structuredContent)).not.toBe(true);
+      expect(summaryOf(shown)).toContain(`Achtung: Damit ändert sich die Eröffnung des abgeschlossenen Jahres 2023 um 10,00 € (Bankkonto IBAN-Ende 2051) (abgeschlossen am 21.12.2026).`);
+      const done = await confirm(shown);
+      expect(done.result.isError, JSON.stringify(done.result.structuredContent)).not.toBe(true);
+      const sent = JSON.parse(posts(way.write).at(-1)!.body) as Row;
+      expect(sent.confirmed_closed_plan_ids).toEqual([plan(2023)]);
+      expect(sent).not.toHaveProperty("receipt_file_id");
       upstream.length = 0;
     });
 
