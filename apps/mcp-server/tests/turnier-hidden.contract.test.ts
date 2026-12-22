@@ -150,6 +150,14 @@ function fixture(...answers: unknown[]) {
   } };
 }
 
+test("01 lists presets without a description, as the service sends them", async () => {
+  // Only the Watten presets carry a text; the service sends null for all others (B-2026-12-22-18-19).
+  const catalog = { ...enabled, sports: ["watten", "tennis"], formats: ["rounds", "knockout"], presets: [
+    { key: "preiswatten", label: "Preiswatten", sport: "watten", format: "rounds", description: "Three rounds", settings: { round_count: 3 }, frame_settings: {} },
+    { key: "tennis_ko", label: "Tennis", sport: "tennis", format: "knockout", description: null, settings: {}, frame_settings: {} }] };
+  expect(await fixture(catalog).call(1, "list")).toEqual(catalog);
+});
+
 test("01 before 03, defaults come from the resolved sport, replay and copy do not copy state", async () => {
   for (const [preset, results_hidden] of [["preiswatten", true], ["tennis_liga", false], ["fussball_liga", false]] as const) {
     const response = { results_hidden, reveal_mode: "manual", sport: preset === "preiswatten" ? "watten" : preset === "tennis_liga" ? "tennis" : "football" };
