@@ -14,16 +14,16 @@ const answer = (row: Record<string, unknown>) => ({ tournament_id: ID, current_r
 describe("turnier-ansicht v7 own rules", () => {
   test("all nine rule values of an own game pass unchanged", () => {
     const out = games.output.parse(answer({ id: ID, table_no: 1, is_bye: false, rules: RULES })) as { games: { rules: unknown }[] };
-    expect(out.games[0].rules).toEqual(RULES);
+    expect(out.games[0]!.rules).toEqual(RULES);
   });
 
   test("values that are not rules of the own game are dropped", () => {
     const out = games.output.parse(answer({ id: ID, table_no: 1, rules: { ...RULES, bye_result: { wins: 2, points: 30 }, prizes: [50] } })) as { games: { rules: Record<string, unknown> }[] };
-    expect(out.games[0].rules).toEqual(RULES);
+    expect(out.games[0]!.rules).toEqual(RULES);
   });
 
   test("a row without rules stays valid", () => {
     const out = games.output.parse(answer({ id: ID, table_no: 2, is_bye: true })) as { games: Record<string, unknown>[] };
-    expect("rules" in out.games[0]).toBe(false);
+    expect("rules" in out.games[0]!).toBe(false);
   });
 });
