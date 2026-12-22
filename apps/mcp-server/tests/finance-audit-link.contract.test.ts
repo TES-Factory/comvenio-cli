@@ -32,7 +32,7 @@ const planPath = `/clubs/${clubId}/finance-plans/by-id/${planId}`;
 const settingsPath = `/clubs/${clubId}/finance-settings`;
 
 const context: RequestContext = {
-  request_id: "77777777-7777-4777-8777-777777777777", surface: "mcp", provider: "anthropic", subject_id: actorId,
+  request_id: "77777777-7777-4777-8777-777777777777", surface: "cli", provider: null, subject_id: actorId,
   oauth_grant_id: "22222222-2222-4222-8222-222222222222", club_id: clubId, department_id: null,
   scopes: ["finance.read", "finance.write"], capability_version: "test-1", locale: "de-DE", timezone: "Europe/Berlin",
 };
@@ -75,8 +75,8 @@ function recording(answer: (request: ComvenioApiRequest) => JsonValue) {
   return { calls, client };
 }
 const toolSet = (client: ComvenioApiClient) => createK14ToolSet({ client, write_safety: allowWrites, confirmation: new FinanceConfirmationPolicy() });
-const run = (finance: ReturnType<typeof toolSet>, input: Row, snap: CapabilitySnapshot = manager, action: string = ACTION) =>
-  finance.execute({ action_id: action as never, input: { club_id: clubId, ...input }, context, capability_snapshot: snap });
+const run = (finance: ReturnType<typeof toolSet>, input: Row, snap: CapabilitySnapshot = manager, action: string = ACTION, ctx: RequestContext = context) =>
+  finance.execute({ action_id: action as never, input: { club_id: clubId, ...input }, context: ctx, capability_snapshot: snap });
 type Preview = { preview_id: string; confirmation_token: string; summary: string; safe_summary: string; effects: Row[] };
 const previewOf = async (finance: ReturnType<typeof toolSet>, input: Row, action: string = ACTION): Promise<Preview> => {
   const shown = await run(finance, input, manager, action);
@@ -295,6 +295,45 @@ describe("finance-audit-assignment v2 § 8.2: reissue, extend, device_remove", (
     const done = await confirmed(toolSet(client), { operation: "end", assignment_id: assignmentId });
     expect(done.result).toMatchObject({ active: false, auditor_kind: "LINK", auditor_name: "Erika Muster", notice: "QUEUED" });
     expect(JSON.stringify(done.result)).not.toContain(EMAIL);
+  });
+});
+
+describe("der Code gehört nur ins CLI: Anlegen ohne Konto und reissue über einen KI-Assistenten", () => {
+  const assistant: RequestContext = { ...context, surface: "mcp", provider: "anthropic" };
+
+  test("create mit auditor und reissue enden vor jedem Aufruf, mit Satz und Weg", async () => {
+    const { calls, client } = recording((request) => previewReads(request) ?? withCode());
+    for (const input of [createInput, { operation: "reissue", assignment_id: assignmentId }]) {
+      const error = await run(toolSet(client), input, manager, ACTION, assistant).catch((cause: unknown) => cause) as { code: string; detail?: string };
+      expect({ code: error.code, detail: error.detail }, String(input.operation)).toEqual({ code: "CONFLICT", detail: "audit_link_code_cli_only" });
+      const shown = JSON.stringify(publicToolError(assistant, "https://example.test", error, "read", ACTION));
+      expect(shown).toContain("KI-Assistenten");
+      expect(shown).toContain("Web-App");
+      expect(shown).toContain("comvenio finance run audit-assignment");
+      expect(shown).not.toContain(EMAIL);
+    }
+    expect(calls).toHaveLength(0);
+    expect(await Bun.file(new URL("../../../docs/fehlerbilder.md", import.meta.url)).text()).toContain("| `Fehler CONFLICT` mit `audit_link_code_cli_only`");
+  });
+
+  test("eine im CLI erzeugte Vorschau bestätigt der Weg über den Assistenten nicht", async () => {
+    const { calls, client } = recording((request) => previewReads(request) ?? withCode());
+    const finance = toolSet(client);
+    for (const input of [createInput, { operation: "reissue", assignment_id: assignmentId }] as Row[]) {
+      const { preview_id, confirmation_token } = await previewOf(finance, input);
+      await expect(run(finance, { ...input, confirmation: { preview_id, confirmation_token } }, manager, ACTION, assistant)).rejects.toMatchObject({ code: "CONFLICT", detail: "audit_link_code_cli_only" });
+    }
+    expect(calls.filter((call) => call.method === "POST")).toHaveLength(0);
+  });
+
+  test("ein Mitglied mit Konto zuweisen bleibt möglich; ein Code, den der Dienst dabei gegen den Vertrag schickte, kommt nicht heraus", async () => {
+    const { client } = recording((request) => (request.method === "GET" ? [] : withCode({ user_id: userId, auditor_kind: "ACCOUNT" })));
+    const finance = toolSet(client);
+    const input: Row = { operation: "create", finance_plan_id: planId, user_id: userId, valid_until: "2027-03-31" };
+    const { preview_id, confirmation_token } = ((await run(finance, input, manager, ACTION, assistant)).result as unknown as { preview: Preview }).preview;
+    const done = await run(finance, { ...input, confirmation: { preview_id, confirmation_token } }, manager, ACTION, assistant);
+    expect(done.result).toMatchObject({ user_id: userId });
+    expect(JSON.stringify(done)).not.toContain(CODE);
   });
 });
 

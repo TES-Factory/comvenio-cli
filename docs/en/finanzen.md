@@ -425,7 +425,9 @@ of the assignment stands behind the operation (`… end <assignment-id>`) or as 
 #### Auditors without an account
 
 A person without a Comvenio account audits over an audit link with a code. The link goes to them by
-e-mail; you pass on the code yourself, in person or by phone.
+e-mail; you pass on the code yourself, in person or by phone. So that the code never stands in a chat,
+assigning a person without an account and `reissue` work only in the CLI and in the web app, not over
+an AI assistant (`audit_link_code_cli_only`); every other step works there too.
 
 1. Assign: `comvenio finance run audit-assignment create --plan <plan-id> --name "Erika Muster"
    --email erika@example.org --appointment-basis "Mitgliederversammlung 14.03.2026, TOP 5" --until
@@ -454,7 +456,8 @@ e-mail; you pass on the code yourself, in person or by phone.
 6. Remove a device: `comvenio finance run audit-assignment device-remove <assignment-id>
    <device-id>`. It cannot be approved again; the person registers a new one. `comvenio finance
    grant` names the id of a waiting device, `access-events` the id of an approved one (kind
-   `DEVICE_APPROVED`, once single accesses are visible).
+   `DEVICE_APPROVED`, once single accesses are visible). As long as the id of an approved device is
+   not visible, remove it in the web app.
 7. See the accesses: `… access-summary <assignment-id>` shows the summary, `… access-events
    <assignment-id> --kinds READ,BUNDLE` single accesses (with `--input '{"limit": 100, "before":
    "…"}'` further back). While the audit runs, Comvenio holds the single accesses back

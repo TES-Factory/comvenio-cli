@@ -483,7 +483,9 @@ Operation (`… end <zuweisungs-id>`) oder als `assignment_id` in `--input`.
 #### Prüfer ohne Konto
 
 Eine Person ohne Konto bei Comvenio prüft über einen Prüflink mit Code. Der Link geht per E-Mail an
-sie; den Code gibst du ihr selbst, persönlich oder am Telefon.
+sie; den Code gibst du ihr selbst, persönlich oder am Telefon. Damit der Code nie in einem Chat steht,
+gehen das Zuweisen einer Person ohne Konto und `reissue` nur im CLI und in der Web-App, nicht über
+einen KI-Assistenten (`audit_link_code_cli_only`); alle anderen Schritte gehen auch dort.
 
 1. Zuweisen: `comvenio finance run audit-assignment create --plan <plan-id> --name "Erika Muster"
    --email erika@example.org --appointment-basis "Mitgliederversammlung 14.03.2026, TOP 5" --until
@@ -512,7 +514,8 @@ sie; den Code gibst du ihr selbst, persönlich oder am Telefon.
 6. Ein Gerät entfernen: `comvenio finance run audit-assignment device-remove <zuweisungs-id>
    <geräte-id>`. Es lässt sich nicht wieder freigeben; die Person meldet ein neues an. Die Kennung
    eines wartenden Geräts nennt `comvenio finance grant`, die eines freigegebenen `access-events`
-   (Art `DEVICE_APPROVED`, sobald einzelne Zugriffe sichtbar sind).
+   (Art `DEVICE_APPROVED`, sobald einzelne Zugriffe sichtbar sind). Solange die Kennung eines
+   freigegebenen Geräts nicht sichtbar ist, entfernst du es in der Web-App.
 7. Zugriffe ansehen: `… access-summary <zuweisungs-id>` zeigt die Zusammenfassung, `…
    access-events <zuweisungs-id> --kinds READ,BUNDLE` einzelne Zugriffe (mit `--input
    '{"limit": 100, "before": "…"}'` weiter zurück). Solange die Prüfung läuft, hält Comvenio die

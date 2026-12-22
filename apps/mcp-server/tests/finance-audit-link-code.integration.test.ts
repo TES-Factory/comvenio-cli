@@ -3,6 +3,7 @@
 // server with a fake finance-service, and every sink is searched for the code: the state store
 // (confirmations and stored write results), telemetry, the console, every request to a service and
 // every other answer — previews, effects, errors, the repeat with the same key, list, extend, end.
+// The one answer goes only to the CLI (/cli): over an AI assistant (/mcp) both steps are refused.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 import type { JsonValue } from "@comvenio/connector-contracts";
@@ -24,6 +25,7 @@ const clubId = "0ec34e70-999a-47c4-a1b1-bdb293110fa5";
 const actorId = "77777777-7777-4777-8777-777777777777";
 const planId = "55555555-5555-4555-8555-555555555555";
 const assignmentId = "99999999-9999-4999-8999-999999999999";
+const deviceId = "d0d0d0d0-d0d0-40d0-80d0-d0d0d0d0d0d0";
 const EMAIL = "erika@example.org";
 // The codes the fake service hands out, one per link.
 const CODES = { create: "K7M4-Q9TP", reissue: "ZX3W-81HN", unreadable: "QQ7R-55TV", assistant: "N4WB-6YTC", cli: "J2KM-9PWA" } as const;
@@ -105,6 +107,7 @@ describe("finance-audit-assignment v2: the code of the audit link leaves exactly
         }
         if (request.method === "GET" && path === BASE) return Response.json([row(null, { notice: null, notice_created_state: "QUEUED" })]);
         if (path === `${BASE}/${assignmentId}/extend`) return Response.json(row(null, { valid_until: "2027-06-30" }), { status: 201 });
+        if (request.method === "DELETE" && path === `${BASE}/${assignmentId}/devices/${deviceId}`) return new Response(null, { status: 204 });
         if (path === `${BASE}/${assignmentId}/end`) return Response.json(row(null, { active: false, ended_at: "2027-01-10T08:00:00Z" }));
         return Response.json({ detail: "unexpected" }, { status: 404 });
       },
@@ -219,19 +222,66 @@ describe("finance-audit-assignment v2: the code of the audit link leaves exactly
     expectNoCode();
   });
 
-  test("over an AI assistant (/mcp) the same: the code stands in the one confirmed answer", async () => {
-    nextCode = CODES.assistant;
+  const CLI_ONLY = "audit_link_code_cli_only";
+  const overAssistant = async <T>(run: () => Promise<T>): Promise<T> => {
     route = "/mcp";
-    try {
-      const { result } = await rpc("action_confirm", await preview({ operation: "reissue", assignment_id: assignmentId }, "45454545-4545-4545-8545-454545454545"));
-      expect(result.isError).not.toBe(true);
-      expect((result.structuredContent.result as { link: Row }).link.code).toBe(CODES.assistant);
-      await quiet(domainToolName(ACTION), { input: { operation: "list", kinds: ["LINK"] } });
+    try { return await run(); } finally { route = "/cli"; }
+  };
+  const expectRefused = (answer: ToolAnswer): void => {
+    expect(answer.isError).toBe(true);
+    expect(answer.structuredContent).toMatchObject({ code: "CONFLICT", detail: CLI_ONLY });
+    expect(JSON.stringify(answer)).not.toContain(EMAIL);
+    expect(answer._meta?.["comvenio/confirmation"]).toBeUndefined();
+  };
+  const REISSUE = `${BASE}/${assignmentId}/link/reissue`;
+
+  test("over an AI assistant (/mcp) create and reissue are refused before any request; no preview, no code", async () => {
+    nextCode = CODES.assistant;
+    const before = sinks.upstream.length;
+    await overAssistant(async () => {
+      expectRefused(await quiet(domainToolName(ACTION), { input: createInput, idempotency_key: "45454545-4545-4545-8545-454545454541" }));
+      expectRefused(await quiet(domainToolName(ACTION), { input: { operation: "reissue", assignment_id: assignmentId }, idempotency_key: "45454545-4545-4545-8545-454545454542" }));
+    });
+    expect(sinks.upstream).toHaveLength(before);
+    expectNoCode();
+  });
+
+  test("a preview made over /cli and confirmed over /mcp writes nothing and gives no code; /cli goes on with a new preview", async () => {
+    nextCode = CODES.assistant;
+    const created = posts(BASE);
+    const reissued = posts(REISSUE);
+    for (const [input, key] of [
+      [createInput, "46464646-4646-4646-8646-464646464641"], [{ operation: "reissue", assignment_id: assignmentId }, "46464646-4646-4646-8646-464646464642"],
+    ] as Array<[Row, string]>) {
+      const confirmation = await preview(input, key);
+      expectRefused(await overAssistant(() => quiet("action_confirm", confirmation)));
+    }
+    expect([posts(BASE), posts(REISSUE)]).toEqual([created, reissued]);
+    expectNoCode();
+    // The key of the refused confirmation is free: the same step over /cli gives the code there.
+    const { result } = await rpc("action_confirm", await preview({ operation: "reissue", assignment_id: assignmentId }, "46464646-4646-4646-8646-464646464642"));
+    expect((result.structuredContent.result as { link: Row }).link.code).toBe(CODES.assistant);
+    expect(posts(REISSUE)).toBe(reissued + 1);
+    // And the finished step asked again over /mcp with the same key answers nothing of it.
+    expectRefused(await overAssistant(() => quiet(domainToolName(ACTION), { input: { operation: "reissue", assignment_id: assignmentId }, idempotency_key: "46464646-4646-4646-8646-464646464642" })));
+    expectNoCode();
+  });
+
+  test("over /mcp list, extend, end and device_remove stay possible, without a code", async () => {
+    await overAssistant(async () => {
+      const listed = await quiet(domainToolName(ACTION), { input: { operation: "list", kinds: ["LINK"] } });
+      expect((listed.structuredContent.result as Row[])[0]).toMatchObject({ auditor_kind: "LINK" });
+      for (const [input, key] of [
+        [{ operation: "extend", assignment_id: assignmentId, valid_until: "2027-06-30" }, "47474747-4747-4747-8747-474747474741"],
+        [{ operation: "end", assignment_id: assignmentId }, "47474747-4747-4747-8747-474747474742"],
+        [{ operation: "device_remove", assignment_id: assignmentId, device_id: deviceId }, "47474747-4747-4747-8747-474747474743"],
+      ] as Array<[Row, string]>) {
+        const done = await quiet("action_confirm", await preview(input, key));
+        expect(done.isError, String(input.operation)).not.toBe(true);
+      }
       // The telemetry sink records /mcp requests.
       await Bun.sleep(20);
-    } finally {
-      route = "/cli";
-    }
+    });
     expectNoCode();
   });
 

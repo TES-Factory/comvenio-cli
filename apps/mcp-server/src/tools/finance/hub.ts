@@ -39,7 +39,7 @@ import {
   PAYMENT_DATE_SHAPES, PREFLIGHT, verifyGroupShow,
 } from "./payment-notes.ts";
 import {
-  AUDIT_EVENTS_KEEPS, AUDIT_SETTINGS, AUDIT_SUMMARY_KEEPS, auditCreateBody, auditCreateCheck, auditEventsAnswer, auditLinkClosed,
+  AUDIT_EVENTS_KEEPS, AUDIT_SETTINGS, AUDIT_SUMMARY_KEEPS, auditCodeCheck, auditCreateBody, auditCreateCheck, auditEventsAnswer, auditLinkClosed,
   auditLinkIssued, auditLinkRow, DETAIL_HELD_BACK_NOTE, LINK_CODE_GONE_NOTE, LINK_CODE_NOTE,
 } from "./audit-link.ts";
 import { accountTransferShow, periodDefaults, readTaxProfileMarked, recalculationTokens, transferAccounts, transferCheck, transferDateDefault, unplannedCheck } from "./preview.ts";
@@ -222,8 +222,8 @@ function auditCandidatesAnswer(value: JsonValue): JsonValue {
   });
 }
 // finance-audit-assignment v2 § 8.2: which answer carries the code or the e-mail (audit-link.ts).
-const auditAnswer = (shape: (value: JsonValue) => JsonValue) => (value: JsonValue): JsonValue =>
-  Array.isArray(value) ? value.map((row) => auditAssignmentRow(shape(row))) : auditAssignmentRow(shape(value));
+const auditAnswer = (shape: (value: JsonValue, context: RequestContext) => JsonValue) => (value: JsonValue, _input: JsonObject, context: RequestContext): JsonValue =>
+  Array.isArray(value) ? value.map((row) => auditAssignmentRow(shape(row, context))) : auditAssignmentRow(shape(value, context));
 const AUDIT_ASSIGNMENT_ID = `${AUDIT_ASSIGNMENTS}/{assignment_id}`;
 const auditAssignmentPath = (input: JsonObject) => `${auditAssignments(input)}/${str(input, "assignment_id")}`;
 /** A list of words as the service reads it: one parameter, separated by commas. */
@@ -1567,7 +1567,7 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
       shape: { assignment_id: uuid }, body: () => ({}), keepsKeyAfterSend: true, noRedirect: true, map: auditAnswer(auditLinkClosed) },
     // v2 § 2.2 no. 6: a new link and a new code; the old ones and every session end (at most 5 times).
     { op: "reissue", method: "POST", template: `${AUDIT_ASSIGNMENT_ID}/link/reissue`, path: (i) => `${auditAssignmentPath(i)}/link/reissue`, risk: "critical", clubWide: true,
-      shape: { assignment_id: uuid }, body: () => ({}), keepsKeyAfterSend: true, noRedirect: true, map: auditAnswer(auditLinkIssued) },
+      shape: { assignment_id: uuid }, check: auditCodeCheck, body: () => ({}), keepsKeyAfterSend: true, noRedirect: true, map: auditAnswer(auditLinkIssued) },
     // v2 § 2.2 no. 10, both kinds: the service ends the row and makes a new one; link and devices go over.
     { op: "extend", method: "POST", template: `${AUDIT_ASSIGNMENT_ID}/extend`, path: (i) => `${auditAssignmentPath(i)}/extend`, risk: "critical", clubWide: true,
       shape: { assignment_id: uuid, valid_until: calendarDate }, body: (i) => ({ valid_until: str(i, "valid_until") }), keepsKeyAfterSend: true, noRedirect: true, map: auditAnswer(auditLinkRow) },
@@ -2080,7 +2080,8 @@ const MAX_EXPORT_BYTES = 20 * 1024 * 1024;
 const CHECK_BEFORE_PREVIEW = new Set(["cai.finance.34.investment_funding:decision_create", "cai.finance.34.investment_funding:instalment_book",
   "cai.finance.25.entry_correction:reverse", "cai.finance.24.money_account:transfer_reverse", "cai.finance.27.department_transfer:reverse",
   // finance-audit-assignment v2 § 8.2: exactly one of user_id and auditor, with a valid name, e-mail and appointment.
-  "cai.finance.48.audit_assignment:create"]);
+  // create without an account and reissue answer with the code: only over the CLI.
+  "cai.finance.48.audit_assignment:create", "cai.finance.48.audit_assignment:reissue"]);
 /**
  * Before the preview of a decision or an instalment: the input check, and — where the preview
  * reads (client given) — the ownership check of the execution: the case, or the loan of the

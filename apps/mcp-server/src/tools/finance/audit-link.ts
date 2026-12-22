@@ -4,6 +4,8 @@
 // - The code of the audit link leaves the connector once: in the answer of the confirmed create or
 //   reissue. Every other answer drops it, and the result kept for a repeat with the same key is
 //   built without it (STORED_RESULT in domain-runtime.ts).
+// - It leaves only to the CLI, never to an AI assistant (/mcp): there both steps are refused before
+//   the preview and again at the confirmation, so a preview made over the CLI gives no code either.
 // - The e-mail of the person stands where § 8.2 names it (create, list, reissue, extend); never in
 //   a preview, an error, the stored result or the answer of end and notice.
 // - The input is checked before the preview with the codes of the service, so nobody confirms a
@@ -47,11 +49,13 @@ function withoutCode(row: JsonObject): JsonObject {
 export function auditLinkRow(value: JsonValue): JsonValue {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? withoutCode(value) : value;
 }
+/** Only the CLI may show the code; a surface added later gets it only when it is named here. */
+const mayShowCode = (context: RequestContext): boolean => context.surface === "cli";
 /** The answer of create and reissue: the only place the code passes. */
-export function auditLinkIssued(value: JsonValue): JsonValue {
+export function auditLinkIssued(value: JsonValue, context: RequestContext): JsonValue {
   const row = record(value);
   const code = record(row.link).code;
-  if (typeof code !== "string") return auditLinkRow(value);
+  if (typeof code !== "string" || !mayShowCode(context)) return auditLinkRow(value);
   return { ...row, link: { ...linkState(row.link), code }, link_code_note: LINK_CODE_NOTE };
 }
 /** The answer of end and notice: neither code nor e-mail. */
@@ -79,6 +83,15 @@ const text = (value: JsonValue | undefined): string => (typeof value === "string
 const characters = (value: string): number => [...value].length;
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/u;
 
+/** Before the preview and before the confirmed call: a step whose answer carries the code belongs to the CLI. */
+export function auditCodeCheck(_input: JsonObject, context: RequestContext): void {
+  if (mayShowCode(context)) return;
+  throw createConnectorError({
+    code: "CONFLICT", detail: "audit_link_code_cli_only", request_id: context.request_id, retryable: false,
+    message: "Der Code des Prüflinks wird nicht über einen KI-Assistenten ausgegeben.",
+  });
+}
+
 /** The rules of the service, before the preview; a message never repeats a value of the person. */
 export function auditCreateCheck(input: JsonObject, context: RequestContext): void {
   const withAccount = typeof input.user_id === "string";
@@ -90,6 +103,7 @@ export function auditCreateCheck(input: JsonObject, context: RequestContext): vo
     }
     return;
   }
+  auditCodeCheck(input, context);
   const auditor = record(input.auditor);
   const name = characters(text(auditor.name));
   const email = text(auditor.email);
