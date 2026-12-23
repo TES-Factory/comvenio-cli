@@ -359,8 +359,8 @@ eingetragenen Anfangsbestand des Folgejahres nicht widersprechen (finanz-fluss v
 im abgeschlossenen Jahr des Zahlungstags noch keinen eigenen Stand hat oder dieses Jahr erst nach dem
 Folgejahr erfasst wurde. Der Weg führt über dieses Jahr und die abgeschlossenen Jahre danach
 (wiedereröffnen lassen, Anfangsbestand prüfen, Zahlungstag erfassen, der Reihe nach wieder
-abschließen). Wiedereröffnen kann nur Comvenio; bitte den Support darum. Hält ein genehmigter Kassenbericht
-den Anfangsbestand fest oder eines dieser Jahre geschlossen, geht das nicht; dann bleibt der Zahlungstag im laufenden Jahr. Alle drei Gründe meldet schon die
+abschließen). Wiedereröffnen kann nur Comvenio; bitte den Support darum. Verhindert ein genehmigter Kassenbericht
+das Wiedereröffnen oder den neuen Abschluss, bleibt der Zahlungstag, wie er ist. Alle drei Gründe meldet schon die
 Vorschau: Sie bietet dann keine Bestätigung an, sendet nichts und nennt den Code
 (`payment_day_in_closed_period`, `payment_date_receipt_required` oder `cash_negative`) mit einem Satz, etwa „Ein Vermerk, der Geld
 in das geprüfte Jahr 2022 oder aus ihm verschiebt, braucht einen Beleg (receipt_file_id), etwa den

@@ -307,9 +307,8 @@ by hand (finanz-fluss v1.7), for example because the account has no state of its
 year of the payment day, or because that year was entered after the following one. The way leads over that
 year and the closed years after it (have them reopened, check the opening balance, record the payment day,
 close them again in order). Only Comvenio can reopen a year; ask the support
-for it. If an approved cash report holds the opening balance or keeps one of these
-years closed, that is not possible; the payment day then
-stays in the running year. The preview already reports all three: it offers
+for it. If an approved cash report prevents the reopening or the new
+close, the payment day stays as it is. The preview already reports all three: it offers
 no confirmation, sends nothing and names the code (`payment_day_in_closed_period`,
 `payment_date_receipt_required` or `cash_negative`) with a sentence. If an allowed
 note touches a cash box, the preview says that the daily balances in the cash book of the year
