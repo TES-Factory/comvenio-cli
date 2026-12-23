@@ -549,7 +549,8 @@ describe("the age class of a tournament", () => {
     expect([answers.age_create!.status, answers.age_versioned!.status]).toEqual([422, 422]);
     expect(schema.safeParse({ club_id: HOST, operation: "create", title: "Herbstcup", preset: "fussball_ko" }).success).toBe(true);
     expect(schema.safeParse({ club_id: HOST, operation: "create", title: "Herbstcup", preset: "fussball_ko", age_key: "U11" }).success).toBe(false);
-    expect(schema.safeParse({ club_id: HOST, ...order, expected_version: 1 }).success).toBe(false);
+    expect(schema.safeParse({ club_id: HOST, ...order, expected_version: 1 }).error!.issues[0]!.message)
+      .toBe("Die Altersklasse in einem eigenen Auftrag ohne expected_version senden.");
     for (const changes of [{ age_key: "U4" }, { age_key: "u13" }, { confirm_adults: true }, { age_key: null, confirm_adults: true }, { age_key: "ADULT", confirm_adults: false }]) {
       expect(schema.safeParse({ club_id: HOST, ...order, changes }).success).toBe(false);
     }

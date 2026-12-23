@@ -668,7 +668,11 @@ const turnierSchemas = {
       video: z.object({ provider: z.enum(["youtube", "vimeo"]), id: z.string().regex(/^[A-Za-z0-9_-]{6,20}$/) }).strict().nullable().optional(),
       // The age class (sport-register v1 § 4). The service derives from it whether the tournament is for adults or youth.
       age_key: ageKey.nullable().optional(), confirm_adults: z.literal(true).optional(),
-    }).strict().refine(v => v.confirm_adults === undefined || !!v.age_key, { path: ["confirm_adults"] }) }).refine(v => v.expected_version ? mg.header.safeParse(v.changes).success
+    }).strict().refine(v => v.confirm_adults === undefined || !!v.age_key, { path: ["confirm_adults"], message: "confirm_adults gehört zu einer Altersklasse (age_key)." }) })
+      // The versioned way knows only the head of the tournament.
+      .refine(v => !v.expected_version || !("age_key" in v.changes), { path: ["changes", "age_key"],
+        message: "Die Altersklasse in einem eigenen Auftrag ohne expected_version senden." })
+      .refine(v => v.expected_version ? mg.header.safeParse(v.changes).success
       : !v.changes.registration && v.changes.starts_at !== null && v.changes.venue !== null),
     grouped("delete", turnierTournament),
     grouped("anonymize", { ...turnierTournament, confirm_title: z.string().trim().min(1).max(200) }),
