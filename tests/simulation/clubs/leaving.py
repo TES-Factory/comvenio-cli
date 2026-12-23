@@ -57,7 +57,7 @@ def leaving(sim) -> None:
                   effect={teams("ESV Doppelbach"): [{"team_name": "Andere", "status": "confirmed"}, {"team_name": "Erste", "status": "confirmed"}]})
         cli.read(c, "overview", "Hanna", "17", {"operation": "overview", "tournament_id": t}, sim.overview(t))
 
-    everybody = sorted([A.name, OTHER.name, "ESV Doppelbach", "ESV Doppelbach"])
+    everybody = {"je_nach_stand": sorted([A.name, OTHER.name]), "selbst": ["ESV Doppelbach", "ESV Doppelbach"]}  # typed in, no address
 
     def told(kind: str):  # section 9: a running report counts, whatever became of the invitation
         def tells(book) -> None:
@@ -68,10 +68,10 @@ def leaving(sim) -> None:
     with run.step("Hanna (Turnierleitung)", "AUSL-5", "03 update: verlegen; ein ausgeladener Verein spielt noch mit, ein anderer hat abgesagt") as (c, out):
         now = sim.host("GET", f"/v2/tournaments/{t}").body["version"]
         cli.order(c, "Hanna", "03", {"operation": "update", "tournament_id": t, "expected_version": now, "changes": {"venue": "Ausweichplatz am Kanal"}},
-                  {"stand": now, "ändert": ["Ort ändern"], "je_nach_stand": everybody}, tells=told("moved"))
+                  {"stand": now, "ändert": ["Ort ändern"], **everybody}, tells=told("moved"))
 
     with run.step("Hanna (Turnierleitung)", "AUSL-6", "05 cancel: absagen mit denselben Vereinen") as (c, out):
-        cli.order(c, "Hanna", "05", {"operation": "cancel", "tournament_id": t}, {"gegenstand": TITLE, "ende": "absagen", "je_nach_stand": everybody}, tells=told("cancelled"))
+        cli.order(c, "Hanna", "05", {"operation": "cancel", "tournament_id": t}, {"gegenstand": TITLE, "ende": "absagen", **everybody}, tells=told("cancelled"))
 
     second = "Lindenauer Kehrauscup"
     with run.step("Hanna (Turnierleitung), Gero, Berta", "AUSL-7", "03 delete ohne vorherige Absage: ein ausgeladener Verein spielt noch mit, ein anderer hat abgesagt") as (c, out):

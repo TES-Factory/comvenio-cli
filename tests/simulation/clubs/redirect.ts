@@ -36,6 +36,7 @@ async function led(input: string | URL | Request, init?: RequestInit): Promise<R
   const text = await answer.text();
   if (SIM_LOSE_HOW === "cut") return new Response(text.slice(0, text.length / 2), { status: 200, headers: { "Content-Type": "application/json" } });
   if (SIM_LOSE_HOW === "502") return new Response("<html>Bad gateway</html>", { status: 502 });
+  if (SIM_LOSE_HOW === "gateway") return Response.json({ error: "Gateway error" }, { status: 502 }); // Comvenio's own gateway
   if (SIM_LOSE_HOW === "timeout") throw new DOMException("The operation timed out.", "TimeoutError");
   throw Object.assign(new Error("The socket connection was closed unexpectedly."), { code: "ECONNRESET" });
 }

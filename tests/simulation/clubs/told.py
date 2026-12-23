@@ -56,7 +56,7 @@ def _sentences() -> list[tuple[re.Pattern, object]]:
         (r"Einladung über Comvenio an (.+?)\.(?= |$)", lambda m: {"an": [(x.strip(), "comvenio") for x in re.findall(r"([^,()]+?) \([^)]*\)", m[1])]}),
         (r"Einladung per E-Mail an die angegebene Adresse von (.+?)\. Die Mail nennt den eigenen Verein mit Kontakt und enthält einen persönlichen Link\.",
          lambda m: {"an": [(x, "mail") for x in m[1].split(", ")], "link": True}),
-        (r"Keine Einladung bekommt, wer schon eine hat, in 72 Stunden zwei Nachrichten bekam oder keine mehr möchte; das Ergebnis nennt es je Verein\.", {"vorbehalt": True}),
+        (r"Keine Einladung bekommt, wer schon eine hat, in 72 Stunden zwei Nachrichten bekam, keine mehr möchte oder eine ungültige Adresse hat; das Ergebnis nennt es je Verein\.", {"vorbehalt": True}),
         (r"Schon dabei, bekommt nichts Neues: (.+?)\.(?= |$)", lambda m: {"schon_dabei": [x.strip() for x in re.findall(r"([^,()]+?) \([^)]*\)", m[1])]}),
         (r"Der eigene Verein wird nicht eingeladen; seine Mannschaft trägt add_team ein\.", {"eigener": "nicht"}),
         (r"Die Nachricht mit (\d+) Zeichen geht mit\.", lambda m: {"nachricht": int(m[1])}),
@@ -132,8 +132,10 @@ def _sentences() -> list[tuple[re.Pattern, object]]:
         (r"Wartende können nachrücken, Links früher verfallen\.", {"rückt_nach": True}),
         (r"Einstellungen ändern\. Sichtbarkeit gemäß Freigabe prüfen\.", {"ändert": ["Einstellungen"]}),
         (r"(absagen|löschen)\.", lambda m: {"ende": m[1]}),
-        (r"Eingeladene und gemeldete Vereine bekommen je nach Stand eine Nachricht: (.+)\.$", lambda m: {"je_nach_stand": sorted(m[1].split(", "))}),
+        (r"Eingeladene und gemeldete Vereine bekommen je nach Stand eine Nachricht: (.+?)\.(?= Wahrscheinlich nicht erreichbar|$)", lambda m: {"je_nach_stand": sorted(m[1].split(", "))}),
         (r"Eingeladene und gemeldete Vereine bekommen je nach Stand eine Nachricht\. Welche das sind, lässt sich gerade nicht nachsehen\.", {"je_nach_stand": None}),
+        (r"Wahrscheinlich nicht erreichbar \(keine Adresse hinterlegt oder letzte E-Mail nicht zugestellt\), bitte selbst informieren: (.+)\.$",
+         lambda m: {"selbst": sorted(m[1].split(", "))}),
     ]]
 
 

@@ -73,9 +73,9 @@ def unclear(sim) -> None:
         c.eq("jetzt gemeldet", count("t2_club_team"), 2)
         out["zustellung"] = book.settle(c)
 
-    with run.step("Hanna, Greta", "UNKL-4", "die Antwort des Connectors kommt bei der CLI nicht an, auf vier Arten; dieselbe Bestätigung und derselbe Auftrag noch einmal") as (c, out):
+    with run.step("Hanna, Greta", "UNKL-4", "die Antwort des Connectors kommt bei der CLI nicht an, auf fünf Arten; dieselbe Bestätigung und derselbe Auftrag noch einmal") as (c, out):
         entry = lambda how: {"operation": "add_team", "tournament_id": t, "request_id": rid(), "club": {"name": f"ESV Funkstille {how}"}, "team_name": "Erste", "age_key": "U11"}  # noqa: E731
-        for how in ("closed", "timeout", "502", "cut"):
+        for how in ("closed", "timeout", "502", "gateway", "cut"):
             order, before = entry(how), count("t2_club_team")
             shown = cli.preview(c, "Hanna", "17", order)
             unknown(c, how, cli.confirm("Hanna", shown, lose="action_confirm", SIM_LOSE_HOW=how))

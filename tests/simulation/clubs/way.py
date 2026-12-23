@@ -231,7 +231,7 @@ def way(sim) -> str:
                   effect={status("neuling", "bruckfeld"): [{"neuling": "withdrawn", "bruckfeld": "waitlist"}]})
         out["übersicht"] = cli.read(c, "overview", "Hanna", "17", {"operation": "overview", "tournament_id": t}, sim.overview(t))
 
-    everybody = sorted([A.name, B.name, HOST.name, AUENTAL, later, "ESV Neuling"])  # nobody declined or was taken back
+    everybody = {"je_nach_stand": sorted([A.name, B.name, HOST.name, AUENTAL, later]), "selbst": ["ESV Neuling"]}  # nobody declined or was taken back
     with run.step("Hanna (Turnierleitung)", "WEG-8", "03 update: Beginn und Ort verlegen; die Vorschau nennt, wer davon hören kann") as (c, out):
         def tells(book) -> None:  # who has a running report, or accepted and reported nothing yet (v1.1, section 9)
             book.notice(CHG, "moved", A, TITLE, ["Greta", "Gustav", "Gero"])
@@ -239,7 +239,7 @@ def way(sim) -> str:
             book.mail(bruck2, "moved", TITLE)
         now = version()
         cli.order(c, "Hanna", "03", {"operation": "update", "tournament_id": t, "expected_version": now, "changes": {"starts_at": day(61), "venue": "Ausweichplatz am Kanal"}},
-                  {"stand": now, "ändert": ["Ort ändern"], "beginn": berlin(day(61)), "je_nach_stand": everybody}, tells=tells,
+                  {"stand": now, "ändert": ["Ort ändern"], "beginn": berlin(day(61)), "je_nach_stand": sorted([A.name, HOST.name, later])}, tells=tells,
                   effect={row("venue, starts_at at time zone 'UTC' as starts_at"): [{"venue": "Ausweichplatz am Kanal", "starts_at": day(61)[:-1]}]})
         now = version()
         cli.order(c, "Hanna", "03", {"operation": "update", "tournament_id": t, "expected_version": now, "changes": {"title": TITLE}}, {"stand": now, "ändert": ["Titel ändern"]})
@@ -251,11 +251,11 @@ def way(sim) -> str:
             book.notice(CHG, "cancelled", HOST, TITLE, exp.team_managers(HOST))
             book.mail(MAIL, "cancelled", TITLE)
             book.mail(bruck2, "cancelled", TITLE)
-        cli.order(c, "Hanna", "05", {"operation": "cancel", "tournament_id": t}, {**head, "ende": "absagen", "je_nach_stand": everybody}, tells=tells,
+        cli.order(c, "Hanna", "05", {"operation": "cancel", "tournament_id": t}, {**head, "ende": "absagen", **everybody}, tells=tells,
                   effect={row("status"): [{"status": "cancelled"}]})
 
     with run.step("Hanna (Turnierleitung)", "WEG-9", "03 delete: nach der Absage geht keine zweite Nachricht hinaus, alles Persönliche ist weg") as (c, out):
-        cli.order(c, "Hanna", "03", {"operation": "delete", "tournament_id": t}, {**head, "ende": "löschen", "je_nach_stand": everybody})
+        cli.order(c, "Hanna", "03", {"operation": "delete", "tournament_id": t}, {**head, "ende": "löschen"})
         left = sim.rows(f"select (select count(*) from t2_club_team where tournament_id = '{t}' and jsonb_array_length(roster::jsonb) > 0) as kader, "
                         f"(select count(*) from t2_club_invitation where tournament_id = '{t}' and email is not null) as adressen, "
                         f"(select count(*) from t2_tournament where id = '{t}' and deleted_at is null) as turnier")
