@@ -325,7 +325,7 @@ comvenio action call cai.turnier.17.clubs \
 comvenio action call cai.turnier.18.guest --input '{"operation":"calls","sport":"football","postal_code":"12345","radius_km":50}' --json
 comvenio action call cai.turnier.18.guest --input '{"operation":"teams","sport":"football"}' --json
 comvenio action call cai.turnier.18.guest \
-  --input '{"operation":"report","tournament_id":"<Turnier>","team_season_id":"<Saison der Mannschaft>","request_id":"<neue UUID>","notice":1,"roster":[{"roster_id":"<Kadereintrag>","captain":true},{"roster_id":"<Kadereintrag>"}]}' --json
+  --input '{"operation":"report","tournament_id":"<Turnier>","team_season_id":"<Saison der Mannschaft>","request_id":"<neue UUID>","notice":1,"roster":[{"roster_id":"<Kadereintrag>","captain":true}]}' --json
 ```
 
 **Kader und Datenschutz**

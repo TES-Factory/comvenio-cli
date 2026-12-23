@@ -323,7 +323,7 @@ comvenio action call cai.turnier.17.clubs \
 comvenio action call cai.turnier.18.guest --input '{"operation":"calls","sport":"football","postal_code":"12345","radius_km":50}' --json
 comvenio action call cai.turnier.18.guest --input '{"operation":"teams","sport":"football"}' --json
 comvenio action call cai.turnier.18.guest \
-  --input '{"operation":"report","tournament_id":"<tournament>","team_season_id":"<season of the team>","request_id":"<new UUID>","notice":1,"roster":[{"roster_id":"<squad entry>","captain":true},{"roster_id":"<squad entry>"}]}' --json
+  --input '{"operation":"report","tournament_id":"<tournament>","team_season_id":"<season of the team>","request_id":"<new UUID>","notice":1,"roster":[{"roster_id":"<squad entry>","captain":true}]}' --json
 ```
 
 **Squads and privacy**

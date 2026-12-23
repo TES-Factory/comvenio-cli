@@ -75,7 +75,7 @@ export const NOTICE_TEXT = "Hinweis (Fassung 1): Die Turnierleitung bekommt Name
 const person = { captain: flag, hide: flag };
 const distinct = (rows: { roster_id: string }[]) => new Set(rows.map((row) => row.roster_id.toLowerCase())).size === rows.length;
 /** Persons of the team area by their roster entry; the service takes the names from there. */
-export const chosenRoster = z.array(z.object({ roster_id: uuid, ...person }).strict()).max(99).refine(distinct);
+export const chosenRoster = z.array(z.object({ roster_id: uuid, ...person }).strict()).max(99).refine(distinct, { message: "Jede Person nur einmal." });
 /** Persons the host enters by hand. */
 export const namedRoster = z.array(z.object({ name: clubName, number: z.number().int().min(0).max(999).nullable().optional(), ...person }).strict()).max(99);
 const notice = z.literal(NOTICE).optional();
