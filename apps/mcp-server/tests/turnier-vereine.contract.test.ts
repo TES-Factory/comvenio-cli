@@ -433,6 +433,11 @@ describe("the preview promises what the service does", () => {
     const typed = ((real.overview_no_address!.body as Row).clubs as Row[])[0]!;
     expect(await says(HOST, [real.overview_no_address!], { operation: "revoke", tournament_id, invitation_id: typed.invitation_id!, expected_version: 1 }))
       .toBe("Verein „SV Eichenried“: Ausladen, ohne Nachricht, weil keine E-Mail-Adresse hinterlegt ist.");
+    // The last mail failed, or the address was reported as wrong and is deleted: nobody can promise a message.
+    const failed = structuredClone(real.overview_no_address!);
+    ((failed.body as Row).clubs as Row[])[0]!.mail_status = "failed";
+    expect(await says(HOST, [failed], { operation: "revoke", tournament_id, invitation_id: typed.invitation_id!, expected_version: 1 }))
+      .toBe("Verein „SV Eichenried“: Ausladen, der Link endet. Der Verein erfährt es wahrscheinlich nicht: Die letzte E-Mail kam nicht an, oder die Adresse wurde als falsch gemeldet.");
   });
 
   test("the same answer again changes nothing, and the person reads that", async () => {

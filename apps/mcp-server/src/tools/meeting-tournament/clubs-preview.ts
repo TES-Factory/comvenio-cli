@@ -206,8 +206,10 @@ export async function clubsPreview(action: string, input: Row, context: RequestC
     if (op === "revoke") {
       const teams = rows(club.teams).filter((team) => ["submitted", "waitlist", "confirmed"].includes(String(team.status)));
       const confirmed = teams.filter((team) => team.status === "confirmed").length;
-      // Without an account only an address reaches the club; one that never had a mail has none.
+      // Without an account only an address reaches the club; one that never had a mail has none. "failed" also stands for
+      // an address reported as wrong, which the service has deleted.
       return result(subject, (byMail && !club.mail_status ? "Ausladen, ohne Nachricht, weil keine E-Mail-Adresse hinterlegt ist"
+        : byMail && club.mail_status === "failed" ? "Ausladen, der Link endet. Der Verein erfährt es wahrscheinlich nicht: Die letzte E-Mail kam nicht an, oder die Adresse wurde als falsch gemeldet"
         : `Ausladen. Der Verein bekommt Bescheid${byMail ? ", sein Link endet" : ""}`)
         + "."
         + (teams.length > confirmed ? ` ${amount(teams.length - confirmed, "Meldung ohne Bestätigung wird", "Meldungen ohne Bestätigung werden")} zurückgezogen, die Kader dazu gelöscht.` : "")
