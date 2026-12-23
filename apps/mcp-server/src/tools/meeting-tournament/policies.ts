@@ -81,7 +81,7 @@ export class AgendaActionPolicy implements AgendaConfirmationPort {
         action_id: request.mutation.definition.action_id,
         operation: request.mutation.operation.operation,
         subject: request.subject,
-        summary: request.summary,
+        summary: request.shown ?? request.summary,
         effects: request.effects,
         expires_at: new Date(
           this.#now().getTime() + this.#ttlMs,

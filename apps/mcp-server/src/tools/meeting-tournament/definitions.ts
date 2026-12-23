@@ -93,6 +93,10 @@ const decisionChecked = (operation: K9OperationDefinition): K9OperationDefinitio
 const withPresets = (operation: K9OperationDefinition): K9OperationDefinition => ({
   ...operation, backend_routes: [route("GET", "tournament", "/v2/presets", "preflight"), ...operation.backend_routes],
 });
+// The preview names the clubs that may hear of a cancellation, a deletion or a move (turnier-vereine v1.1 § 12).
+const namesClubs = (operation: K9OperationDefinition): K9OperationDefinition => ({
+  ...operation, backend_routes: [...operation.backend_routes, route("GET", "tournament", "/v2/tournaments/{tournament_id}/clubs", "preflight")],
+});
 const tournamentRead = (name: string, path: string, permission: PermissionProfile = "tournament_view") => op({ name, domain: "tournament", method: "GET", path, permission });
 const playerRead = (name: string, path: string) => op({ name, domain: "tournament", method: "GET", path, permission: "player" });
 const playerWrite = (name: string, method: ComvenioHttpMethod, path: string, critical = false) => op({ name, domain: "tournament", method, path, permission: "player", ...(critical ? { risk: "critical_write" as const } : {}) });
@@ -268,8 +272,8 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
   "cai.turnier.03.tournament": action("cai.turnier.03.tournament", "tournament", "turnier tournament list|show|ceremony_control|create|update|delete|anonymize", [
     tournamentRead("list", "/v2/tournaments?club_id={club_id}"), tournamentRead("show", "/v2/tournaments/{tournament_id}"),
     playerRead("ceremony_control", "/v2/tournaments/{tournament_id}/ceremony/control"),
-    withPresets(tournamentWrite("create", "POST", "/v2/tournaments")), managementWrite("update", "PATCH", managed, true, true),
-    tournamentWrite("delete", "DELETE", "/v2/tournaments/{tournament_id}", "tournament_manage", true),
+    withPresets(tournamentWrite("create", "POST", "/v2/tournaments")), namesClubs(managementWrite("update", "PATCH", managed, true, true)),
+    namesClubs(tournamentWrite("delete", "DELETE", "/v2/tournaments/{tournament_id}", "tournament_manage", true)),
     // Irreversible (turnier-ansicht v1, 7.3): names and person links of a finished tournament removed.
     tournamentWrite("anonymize", "POST", "/v2/tournaments/{tournament_id}/anonymize", "tournament_manage", true),
   ]),
@@ -283,7 +287,7 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
     tournamentWrite("open", "POST", "/v2/tournaments/{tournament_id}/open"), tournamentWrite("draft", "POST", "/v2/tournaments/{tournament_id}/draft"),
     tournamentWrite("start", "POST", "/v2/tournaments/{tournament_id}/start"), tournamentWrite("next_round", "POST", "/v2/tournaments/{tournament_id}/next-round"),
     tournamentWrite("finish", "POST", "/v2/tournaments/{tournament_id}/finish", "tournament_manage", true),
-    tournamentWrite("cancel", "POST", "/v2/tournaments/{tournament_id}/cancel", "tournament_manage", true),
+    namesClubs(tournamentWrite("cancel", "POST", "/v2/tournaments/{tournament_id}/cancel", "tournament_manage", true)),
     tournamentWrite("reset", "POST", "/v2/tournaments/{tournament_id}/reset", "tournament_manage", true),
     ...Object.entries(ceremonyRoutes).map(([name, path]) => op({
       name, domain: "tournament", permission: "tournament_manage", risk: "critical_write", effect: "comvenio_public",

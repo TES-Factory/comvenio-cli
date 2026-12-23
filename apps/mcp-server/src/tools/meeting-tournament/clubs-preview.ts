@@ -1,5 +1,5 @@
 import { tournamentRefusalLine, type ComvenioApiClient } from "@comvenio/comvenio-client";
-import type { JsonValue, RequestContext } from "@comvenio/connector-contracts";
+import { isConnectorError, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
 
 import { containsSensitiveRawValue } from "../../widgets/confirmation/projector.ts";
 import { addTeamBody, areaPath, clubs, NOTICE_TEXT, reportBody } from "./clubs.ts";
@@ -15,7 +15,7 @@ const words = (value?: JsonValue): string[] => Array.isArray(value) ? value.filt
 const MAX = 1000;
 
 /** A name from outside as one short line, or the fallback where the confirmation must not show it. */
-function shown(value: JsonValue | undefined, fallback: string, max = 120): string {
+export function shown(value: JsonValue | undefined, fallback: string, max = 120): string {
   const text = typeof value === "string" ? value.replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}„“”"]/gu, " ").replace(/\s+/gu, " ").trim() : "";
   if (!text || containsSensitiveRawValue(text)) return fallback;
   const letters = [...text];
@@ -44,6 +44,25 @@ const HINT: Record<string, string> = {
 function hints(value?: JsonValue): string {
   const named = words(value).flatMap((word) => HINT[word] ?? []);
   return named.length ? ` Hinweise: ${named.join(", ")}.` : "";
+}
+
+/**
+ * Cancelling, deleting or moving a tournament: the clubs that may hear of it, "" where the area is off or no club takes
+ * part. Who really gets a message is the service's rule (an unanswered invitation hears nothing of a move, nobody hears
+ * of the deletion of a finished tournament). Here stands everybody who neither declined nor was withdrawn.
+ */
+export async function clubsNotice(tournament_id: string, room: number, context: RequestContext, client: ComvenioApiClient): Promise<string> {
+  const text = "Eingeladene und gemeldete Vereine bekommen je nach Stand eine Nachricht";
+  try {
+    const { clubs } = await client.request<Row>({
+      method: "GET", service: "tournament", path: `/v2/tournaments/${tournament_id}/clubs`, query: { club_id: context.club_id!, view: "management" }, context,
+    });
+    const names = rows(clubs).filter((club) => club.status !== "declined" && club.status !== "revoked").map((club) => shown(club.name, "ein Verein ohne lesbaren Namen"));
+    return names.length ? `${text}: ${list(names, room - text.length - 60, "overview")}.` : "";
+  } catch (error) {
+    if (isConnectorError(error) && error.code === "NOT_FOUND") return "";
+    return `${text}. Welche das sind, lässt sich gerade nicht nachsehen.`;
+  }
 }
 
 export interface ClubsPreview { subject: string; summary: string; recoverable: boolean }
@@ -259,11 +278,11 @@ export async function clubsPreview(action: string, input: Row, context: RequestC
 }
 
 /** As many names as fit, then how many are left. */
-function list(names: string[], room: number): string {
+function list(names: string[], room: number, all = "call_preview"): string {
   let out = "";
   for (const [at, name] of names.entries()) {
     const next = out ? `${out}, ${name}` : name;
-    if (next.length > room) return `${out ? `${out} und ` : ""}${names.length - at} weitere (alle in call_preview)`;
+    if (next.length > room) return `${out ? `${out} und ` : ""}${names.length - at} weitere (alle in ${all})`;
     out = next;
   }
   return out;

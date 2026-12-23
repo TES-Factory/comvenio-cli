@@ -155,6 +155,8 @@ export interface AgendaConfirmationRequest {
   mutation: K9MutationRequest;
   subject: string;
   summary: string;
+  /** What the person reads instead of `summary`. The confirmation stays bound to `summary`. */
+  shown?: string;
   effects: JsonValue[];
   confirmation: { preview_id: string; confirmation_token: string } | null;
 }
