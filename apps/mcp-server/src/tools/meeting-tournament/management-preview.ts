@@ -44,6 +44,29 @@ function editText(input: Row, current: Row, context: RequestContext) {
   return fields.join(", ") + ". Sichtbar gemäß Freigabe und Anmeldung. Bitte Angemeldete selbst informieren.";
 }
 
+const AGE = { youth: "Jugend", adults: "Erwachsene" };
+const ageClass = (key: string) => key.startsWith("U") ? "youth" : "adults";
+const ageName = (key?: JsonValue) => typeof key !== "string" ? "offen" : key === "ADULT" ? AGE.adults : key.replace(/^O/u, "Ü");
+
+/** The age class (sport-register v1 § 4): from what to what, what it changes for everybody, and what the service would refuse. */
+function ageText(change: Row, current: Row, context: RequestContext) {
+  // A service without the field calls it invalid, which would read here as a wrong age class.
+  if (!("age_key" in current)) fail(context, "age_key_unsupported");
+  const others = Object.keys(change).some(key => key !== "age_key" && key !== "confirm_adults") ? " Dazu weitere Einstellungen ändern." : "";
+  const [old, key] = [current.age_class, change.age_key];
+  const known = old === "youth" || old === "adults" ? old : null;
+  if (typeof key !== "string") {
+    return "Altersklasse entfernen, bisher " + ageName(current.age_key) + "." + (known ? " Das Turnier bleibt eines für " + AGE[known] + "." : "") + others;
+  }
+  const next = ageClass(key);
+  if (known === "youth" && next === "adults" && current.status !== "draft" && current.status !== "open") fail(context, "age_class_locked");
+  if (!known && next === "adults" && change.confirm_adults !== true) fail(context, "age_class_unconfirmed");
+  return "Altersklasse von " + ageName(current.age_key) + " auf " + ageName(key) + ". Das Turnier ist damit für " + AGE[next] + "."
+    + (next === "youth" ? " Öffentlich stehen keine Namen von Personen und keine Kader."
+      : known ? "" : " Bestätigt wird, dass nur Erwachsene teilnehmen.")
+    + " Die Namen gemeldeter Mannschaften und eine Ausschreibung ändern sich sofort mit." + others;
+}
+
 function configurationText(i: Row) {
   const changes = [];
   if (i.entry_mode || "open" in i) changes.push(i.entry_mode === "invitation" ? "nur mit Einladung" : i.open || i.entry_mode === "open" ? "öffnen" : "schließen");
@@ -114,6 +137,11 @@ export async function managementPreview(action: string, input: Row, context: Req
     }
     if (action !== entries) {
       if (action === registration) return result(op === "configure" ? configurationText(input) : op === "pair" ? "Einzelanmeldungen paaren." : "Einzelanmeldung entfernen.");
+      if (action === edition && "age_key" in change) {
+        const state = await get(path);
+        if (state.id !== input.tournament_id) fail(context, "not_found");
+        return result(ageText(change, state, context));
+      }
       return result("Einstellungen ändern. Sichtbarkeit gemäß Freigabe prüfen.");
     }
   }

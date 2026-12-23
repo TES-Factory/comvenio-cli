@@ -1,6 +1,6 @@
 import * as mg from "./management.ts";
 import { z } from "zod";
-import { clubsInput, clubsOutput, guestInput, guestOutput } from "./clubs.ts";
+import { ageKey, clubsInput, clubsOutput, guestInput, guestOutput } from "./clubs.ts";
 import { capability, ceremonyControl, ceremonyMode, ceremonyOrder, ceremonyPlan, place, publicCeremony, viewerPermissions } from "./ceremony.ts";
 import { activeLiveScore, liveGoals, livePair, liveScoreFields, liveSet } from "@comvenio/connector-contracts";
 
@@ -317,6 +317,8 @@ const oEntry = z.object({
   competition_id: uuid.nullable(),
   // turnier-ansicht v1, 1.3: whether the name is hidden (never who objected); the hide_name answer names the entry by entry_id.
   hide_name: z.boolean(), hidden_by_manager: z.boolean(), entry_id: uuid,
+  // Only for the management: another entry of the same competition has this name too.
+  same_name: z.boolean(),
 }).partial().strip();
 const oCompetitionFields = {
   id: uuid.nullable(), key: oStr, title: oStr, format: oStr, entry_kind: oStr, settings: oSettings, position: oInt, entries_count: oInt,
@@ -664,7 +666,9 @@ const turnierSchemas = {
       visibility: viewVisibility.optional(), public_names: z.enum(["start_no", "names"]).optional(), names_informed: z.boolean().optional(),
       slug: viewSlug.nullable().optional(),
       video: z.object({ provider: z.enum(["youtube", "vimeo"]), id: z.string().regex(/^[A-Za-z0-9_-]{6,20}$/) }).strict().nullable().optional(),
-    }).strict() }).refine(v => v.expected_version ? mg.header.safeParse(v.changes).success
+      // The age class (sport-register v1 § 4). The service derives from it whether the tournament is for adults or youth.
+      age_key: ageKey.nullable().optional(), confirm_adults: z.literal(true).optional(),
+    }).strict().refine(v => v.confirm_adults === undefined || !!v.age_key, { path: ["confirm_adults"] }) }).refine(v => v.expected_version ? mg.header.safeParse(v.changes).success
       : !v.changes.registration && v.changes.starts_at !== null && v.changes.venue !== null),
     grouped("delete", turnierTournament),
     grouped("anonymize", { ...turnierTournament, confirm_title: z.string().trim().min(1).max(200) }),

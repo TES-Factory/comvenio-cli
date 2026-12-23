@@ -46,7 +46,7 @@ const noRight = (x: Extras) => x.reason === "age_key_missing"
 const SENTENCES: Readonly<Record<string, (x: Extras) => string>> = {
   // settings and call
   clubs_not_supported: () => "In dieser Sportart melden Vereine keine Mannschaften. Eine öffentliche Ausschreibung (access: open) geht, dort melden sich Personen selbst an.",
-  call_incomplete: (x) => `Für die Ausschreibung fehlt am Turnier noch: ${list(x.missing_fields, MISSING) || "eine Angabe"}. Bitte erst ergänzen.`,
+  call_incomplete: (x) => `Für die Ausschreibung fehlt am Turnier noch: ${list(x.missing_fields, MISSING) || "eine Angabe"}. Ergänze es zuerst mit cai.turnier.03.tournament (update).`,
   call_needs_registration: () => "Für eine Ausschreibung in dieser Sportart muss die Anmeldung für alle offen sein (entry_mode: open).",
   club_not_verified: () => "Der eigene Verein ist bei Comvenio noch nicht geprüft. Bis dahin sind öffentliche Ausschreibungen nicht möglich, Einladungen schon.",
   roster_public_locked: () => "Kader dürfen nur öffentlich sein, wenn das Turnier für Erwachsene ist und Namen öffentlich zeigt.",
@@ -58,7 +58,7 @@ const SENTENCES: Readonly<Record<string, (x: Extras) => string>> = {
     return Number.isFinite(at) ? `Dieser Verein hat erst vor Kurzem eine Nachricht bekommen. Wieder möglich ab ${berlin.format(new Date(at))} Uhr.`
       : "Dieser Verein hat erst vor Kurzem eine Nachricht bekommen. Bitte später erneut.";
   },
-  host_contact_incomplete: (x) => `Für E-Mails an Vereine ohne Comvenio fehlt beim eigenen Verein noch: ${list(x.missing_fields, MISSING) || "eine Kontaktangabe"}. Bitte in den Vereinsdaten ergänzen.`,
+  host_contact_incomplete: (x) => `Für E-Mails an Vereine ohne Comvenio fehlt beim eigenen Verein noch: ${list(x.missing_fields, MISSING) || "eine Kontaktangabe"}. Ergänze es zuerst mit cai.club.02.update.`,
   address_missing: () => "Für diesen Verein ist keine E-Mail-Adresse hinterlegt. Trage sie zuerst mit correct ein.",
   address_in_use: () => "Diese Adresse gehört in diesem Turnier schon zu einem anderen eingeladenen Verein.",
   club_has_account: () => "Dieser Verein ist bei Comvenio. Name und Kontakt pflegt er selbst.",

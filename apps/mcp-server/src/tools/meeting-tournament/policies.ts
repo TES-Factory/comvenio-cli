@@ -41,7 +41,7 @@ function digest(request: K9MutationRequest, summary: string): string {
   // Bind the effect read under current rights as well as the normalized input.
   if (request.definition.action_id.startsWith("cai.turnier.") && input && typeof input === "object"
       && ("expected_version" in input || request.definition.action_id === "cai.turnier.11.registration"
-        || isClubAction(request.definition.action_id))) {
+        || request.definition.action_id === "cai.turnier.03.tournament" || isClubAction(request.definition.action_id))) {
     hash.update(`\n${summary}`);
   }
   return hash.digest("hex");
