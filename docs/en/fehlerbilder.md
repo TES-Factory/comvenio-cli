@@ -85,6 +85,15 @@ article under `fehler/` with meaning, typical causes and solution.
 | `reveal_step_conflict` | The target skips a step or goes beyond the last place. | Read `reveal_step` and `reveal_steps` again. Confirm only the next step. |
 | `engagement_off` | Predictions, reactions and cheers are paused. | Wait for release and reload the tournament view. |
 | `request_key_reused` | Another request used this key. | Check the tournament list first. Repeat only identical requests with the same key. |
+| “The area “clubs and teams” is not switched on for tournaments yet.” for `cai.turnier.17.clubs`, `cai.turnier.18.guest` | Club invitations and reports are still disabled in this environment. Nothing was changed. | Wait for the activation. The ID is not the problem. |
+| “… was not found, or the area “clubs and teams” is not switched on yet.” | The CLI could not tell the two apart. | Check the ID and the club of your sign-in, then read again later. |
+| Reason “Der eigene Verein ist bei Comvenio noch nicht geprüft.” | Only verified clubs can publish a call. | Wait for the verification. Inviting works before that with `access: invited`. |
+| Reason “Für die Ausschreibung fehlt am Turnier noch: …” | Start, registration deadline or age class is missing. | Complete the tournament, then read `call_preview`. |
+| Reason “Ein Verein mit diesem Namen ist im Turnier schon eingetragen.” | `add_team` names a club that is already in the tournament under the same name. | Name the same club as `club.invitation_id`. If it is another one, set `club.other_club` to `true`. |
+| Reason “Dieser Verein hat erst vor Kurzem eine Nachricht bekommen. Wieder möglich ab …” | There is a waiting time between two messages to one club. | Wait until the time shown. |
+| Reason “… aber bei der Mannschaft fehlt die Altersklasse.” | The coaching staff can only report teams with an age class. | Set `age_key` with `cai.team.04.update`. |
+| Reason “Die Vorschau kann nicht alle Vereine nennen.” | One invitation names too many clubs. | Split it into several requests, each with its own `request_id`. |
+| Reason “Im Stand „…“ geht das nicht, nur bei: …” or “Der Stand hat sich inzwischen geändert” | The team or invitation is in another state than expected. | Read it again with `overview`, `team` or `show` and decide again. |
 | `Error USAGE_ERROR` with "… gibt es im CLI nicht mehr." (formerly: `Error OAUTH_ONLY`) | A classic command the CLI no longer has. | `comvenio action list` → the matching action with `comvenio action call <id> --input '{…}'`. If none exists: report it as a wish through the issue form. |
 | `Error SCOPE_REQUIRED` (formerly: "… not available in your current club and permission context.") | The sign-in is missing the named scope — for example a write scope for an action that requires confirmation. | Run the displayed `comvenio login --scopes …` command; it includes the previous and the missing scopes. |
 | `Error PERMISSION_DENIED` | The scopes are correct, but the role in the club does not allow the action. | An administrator of the club grants the permission. |

@@ -274,6 +274,74 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
   --idempotency-key <schlüssel> --json
 ```
 
+### Vereine und Mannschaften einladen und melden
+
+Nur DEV. Ein Verein lädt andere Vereine zu seinem Turnier ein oder schreibt es öffentlich aus; sie melden
+Mannschaften mit Kader, und die Turnierleitung prüft. Der Gastgeber arbeitet mit `cai.turnier.17.clubs`,
+der Gastverein mit `cai.turnier.18.guest`. Für welchen Verein du handelst, bestimmt immer deine Anmeldung.
+
+Jede Änderung zeigt zuerst eine Vorschau: an welchen Verein etwas geht und was öffentlich wird. Erst
+`comvenio action confirm` führt sie aus. Hat sich inzwischen etwas geändert, gilt die Vorschau nicht mehr.
+
+**Als Gastgeber**
+
+1. Einstellungen lesen (`settings_get`) und ändern (`settings_set` mit `expected_version`). `access` bestimmt
+   den Zugang: `off`, `invited` (nur eingeladene Vereine), `open` (öffentliche Ausschreibung) oder `both`.
+2. Vor einer Ausschreibung mit `call_preview` ansehen, was alle im Internet lesen. Beginn, Meldeschluss und
+   Altersklasse müssen am Turnier stehen; fehlt etwas, nennt es die Ablehnung. Die Altersklasse eines Turniers
+   lässt sich mit dem CLI noch nicht setzen.
+3. Vereine suchen (`search`) und einladen (`invite`). Einem Verein ohne Comvenio schickst du eine E-Mail: mit
+   `name`, `email` und `address_source`, also woher die Adresse stammt.
+4. Stand lesen (`overview`): Vereine, Mannschaften, freie Plätze und unter `todo`, was offen ist. Eine Einladung
+   berichtigen (`correct`), daran erinnern (`remind`) oder den Verein ausladen (`revoke`).
+5. Eine Mannschaft ansehen (`team`), bestätigen (`confirm`), auf die Warteliste setzen (`waitlist`), ablehnen
+   (`reject` mit `message`) oder zurückziehen (`withdraw`).
+6. Eine Mannschaft selbst eintragen (`add_team`): eine eigene mit `team_season_id` oder die eines anderen
+   Vereins mit `club` und `team_name`.
+
+```bash
+comvenio action call cai.turnier.17.clubs --input '{"operation":"settings_get","tournament_id":"<Turnier>"}' --json
+comvenio action call cai.turnier.17.clubs \
+  --input '{"operation":"settings_set","tournament_id":"<Turnier>","expected_version":1,"access":"invited","teams_per_club":2,"roster_min":7,"roster_max":18}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
+  --idempotency-key <schlüssel> --json
+
+comvenio action call cai.turnier.17.clubs --input '{"operation":"search","tournament_id":"<Turnier>","q":"Musterort"}' --json
+comvenio action call cai.turnier.17.clubs \
+  --input '{"operation":"invite","tournament_id":"<Turnier>","request_id":"<neue UUID>","clubs":[{"club_id":"<Verein>"},{"name":"SV Musterort","email":"info@example.org","address_source":"club_website"}],"message":"Wir freuen uns auf euch."}' --json
+```
+
+**Als Gastverein**
+
+1. Eigene Einladungen (`invitations`) oder öffentliche Ausschreibungen (`calls`) lesen, auf Wunsch nach Sportart
+   und mit `postal_code` und `radius_km` im Umkreis. Entfernungen beruhen auf Daten von GeoNames (CC BY 4.0).
+2. Ein Turnier (`show` mit `tournament_id`) oder die eigene Meldung (`show` mit `team_id`) ansehen.
+3. Zusagen oder absagen (`respond`).
+4. Mit `teams` und `sport` lesen, welche Mannschaften du melden darfst, mit `teams` und `team_season_id` deren Kader.
+   Melden dürfen das Trainerteam der laufenden Saison und wer Mannschaften verwalten darf.
+5. Melden (`report`), den Kader ersetzen (`roster`) oder die Mannschaft zurückziehen (`withdraw`).
+
+```bash
+comvenio action call cai.turnier.18.guest --input '{"operation":"calls","sport":"football","postal_code":"12345","radius_km":50}' --json
+comvenio action call cai.turnier.18.guest --input '{"operation":"teams","sport":"football"}' --json
+comvenio action call cai.turnier.18.guest \
+  --input '{"operation":"report","tournament_id":"<Turnier>","team_season_id":"<Saison der Mannschaft>","request_id":"<neue UUID>","notice":1,"roster":[{"roster_id":"<Kadereintrag>","captain":true},{"roster_id":"<Kadereintrag>"}]}' --json
+```
+
+**Kader und Datenschutz**
+
+- Wer Namen weitergibt, sendet `notice: 1` mit. Die Vorschau zeigt den Hinweis dazu: Die Turnierleitung bekommt
+  die Namen, und 30 Tage nach dem Turnier werden sie gelöscht. Informiere die Beteiligten selbst.
+- Öffentlich steht ein Kader nur, wenn beide Seiten es erlauben: der Gastgeber mit `roster_public`, der Gastverein mit
+  `roster_public_ok`. Bei Mannschaften unter U20 steht er nie öffentlich.
+- Eine einzelne Person verbirgst du beim Eintragen mit `hide` im Kader oder später mit der Operation `hide`. `person`
+  ist die Stelle im Kader aus `team` oder `show`, beginnend bei 0.
+- E-Mail-Adressen und persönliche Links der Einladungen gibt das CLI nicht aus. Wer eine E-Mail bekommen hat,
+  antwortet über deren Link.
+
+`request_id` ist deine Kennung für den Auftrag. Weißt du nach einer Unterbrechung nicht, ob er ankam, lies zuerst
+den Stand mit `overview` oder `show`. Mit derselben Kennung wiederholt, wird er nicht doppelt ausgeführt.
+
 ### Noch nicht als Action verfügbar / Abgrenzung
 
 Öffentliche Anmeldung und Zuschauer-Einsicht gehören zur Web-Oberfläche, nicht zu diesem
@@ -450,6 +518,8 @@ Web-App-Führung folgt, sobald UI-Spezifikationen mit Code-Ankern vorliegen.
 - `cai.turnier.14.tennis_draw` — seeds_list, seeds_set, byes_set, groups_set, bracket (lesen, ändern) · Scopes: `event.read`, `event.write`
 - `cai.turnier.15.matches` — list, groups, set, confirm, patch, live (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.16.view` — tournament, ticker, series, resolve, player_card, react, tip (lesen, ändern) · Scopes: `event.read`, `event.write`
+- `cai.turnier.17.clubs` — settings_get, settings_set, call_preview, search, invite, overview, team, correct, remind, revoke, confirm, waitlist, reject, withdraw, roster, hide, add_team (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
+- `cai.turnier.18.guest` — invitations, calls, show, teams, respond, report, roster, hide, withdraw (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `club.read`, `event.write`
 <!-- /gen:docs -->
 
 ## Fehler

@@ -85,6 +85,15 @@ Ursachen und Lösung.
 | `reveal_step_conflict` | Das Ziel überspringt einen Schritt oder liegt hinter dem letzten Platz. | `reveal_step` und `reveal_steps` neu lesen. Nur den nächsten Schritt bestätigen. |
 | `engagement_off` | Tipps, Reaktionen und Jubel pausieren. | Die Freigabe abwarten und die Turnieransicht neu laden. |
 | `request_key_reused` | Derselbe Schlüssel wurde für einen anderen Auftrag benutzt. | Vor einer neuen Anlage die Turnierliste prüfen. Nur unveränderte Aufträge mit demselben Schlüssel wiederholen. |
+| „Der Bereich „Vereine und Teams“ ist für Turniere noch nicht eingeschaltet.“ bei `cai.turnier.17.clubs`, `cai.turnier.18.guest` | Einladungen und Meldungen von Vereinen sind in dieser Umgebung noch gesperrt. Es wurde nichts geändert. | Auf die Freischaltung warten. An der Kennung liegt es nicht. |
+| „… wurde nicht gefunden, oder der Bereich „Vereine und Teams“ ist noch nicht eingeschaltet.“ | Das CLI konnte beides gerade nicht unterscheiden. | Kennung und Verein der Anmeldung prüfen, später erneut lesen. |
+| „Der eigene Verein ist bei Comvenio noch nicht geprüft.“ | Nur geprüfte Vereine schreiben öffentlich aus. | Prüfung abwarten. Einladen geht schon vorher mit `access: invited`. |
+| „Für die Ausschreibung fehlt am Turnier noch: …“ | Beginn, Meldeschluss oder Altersklasse fehlt. | Die genannten Angaben am Turnier ergänzen, dann `call_preview` lesen. |
+| „Ein Verein mit diesem Namen ist im Turnier schon eingetragen.“ | `add_team` nennt einen Verein, den es im Turnier unter demselben Namen gibt. | Denselben Verein als `club.invitation_id` nennen. Ist es ein anderer, `club.other_club` auf `true` setzen. |
+| „Dieser Verein hat erst vor Kurzem eine Nachricht bekommen. Wieder möglich ab …“ | Zwischen zwei Nachrichten an einen Verein liegt eine Wartezeit. | Den genannten Zeitpunkt abwarten. |
+| „… aber bei der Mannschaft fehlt die Altersklasse.“ | Das Trainerteam darf nur Mannschaften mit Altersklasse melden. | `age_key` mit `cai.team.04.update` eintragen. |
+| „Die Vorschau kann nicht alle Vereine nennen.“ | Eine Einladung nennt zu viele Vereine auf einmal. | Auf mehrere Aufträge verteilen, je mit eigener `request_id`. |
+| „Im Stand „…“ geht das nicht, nur bei: …“, „Der Stand hat sich inzwischen geändert“ | Mannschaft oder Einladung hat einen anderen Stand als gedacht. | Mit `overview`, `team` oder `show` neu lesen und neu entscheiden. |
 | `Fehler USAGE_ERROR` mit „… gibt es im CLI nicht mehr." (früher: `Fehler OAUTH_ONLY`) | Ein klassischer Befehl, den das CLI nicht mehr hat. | `comvenio action list` → passende Action mit `comvenio action call <id> --input '{…}'`. Gibt es keine: als Wunsch über das Issue-Formular melden. |
 | `Fehler SCOPE_REQUIRED` (früher: „… in deinem aktuellen Vereins- und Rechtekontext nicht verfügbar.") | Der Anmeldung fehlt der genannte Scope — etwa ein Schreib-Scope für eine bestätigungspflichtige Action. | Den angezeigten Befehl `comvenio login --scopes …` ausführen; er enthält die bisherigen und die fehlenden Scopes. |
 | `Fehler PERMISSION_DENIED` | Die Scopes stimmen, aber die Rolle im Verein erlaubt die Aktion nicht. | Das Recht vergibt ein Administrator des Vereins. |

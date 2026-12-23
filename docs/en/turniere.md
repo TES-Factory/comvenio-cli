@@ -272,6 +272,74 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
   --idempotency-key <key> --json
 ```
 
+### Inviting clubs and reporting teams
+
+DEV only. A club invites other clubs to its tournament or publishes a call; they report teams with a squad, and the
+organisers review them. The host works with `cai.turnier.17.clubs`, the guest club with `cai.turnier.18.guest`. Your
+sign-in always decides which club you act for.
+
+Every change first shows a preview: which club it goes to and what becomes public. Only `comvenio action confirm`
+carries it out. If something changed in the meantime, the preview is no longer valid.
+
+**As the host**
+
+1. Read the settings (`settings_get`) and change them (`settings_set` with `expected_version`). `access` decides who
+   may take part: `off`, `invited` (invited clubs only), `open` (public call) or `both`.
+2. Before publishing a call, use `call_preview` to see what everybody on the internet will read. The tournament needs a
+   start, a registration deadline and an age class; the refusal names what is missing. The CLI cannot set the age
+   class of a tournament yet.
+3. Find clubs (`search`) and invite them (`invite`). A club without Comvenio gets an email: give `name`, `email` and
+   `address_source`, which says where the address comes from.
+4. Read the state (`overview`): clubs, teams, free places and, under `todo`, what is open. Correct an invitation
+   (`correct`), send a reminder (`remind`) or withdraw the invitation (`revoke`).
+5. View a team (`team`), confirm it (`confirm`), put it on the waiting list (`waitlist`), reject it (`reject` with
+   `message`) or withdraw it (`withdraw`).
+6. Enter a team yourself (`add_team`): one of your own with `team_season_id`, or another club's with `club` and
+   `team_name`.
+
+```bash
+comvenio action call cai.turnier.17.clubs --input '{"operation":"settings_get","tournament_id":"<tournament>"}' --json
+comvenio action call cai.turnier.17.clubs \
+  --input '{"operation":"settings_set","tournament_id":"<tournament>","expected_version":1,"access":"invited","teams_per_club":2,"roster_min":7,"roster_max":18}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
+  --idempotency-key <key> --json
+
+comvenio action call cai.turnier.17.clubs --input '{"operation":"search","tournament_id":"<tournament>","q":"Sampletown"}' --json
+comvenio action call cai.turnier.17.clubs \
+  --input '{"operation":"invite","tournament_id":"<tournament>","request_id":"<new UUID>","clubs":[{"club_id":"<club>"},{"name":"Sampletown FC","email":"info@example.org","address_source":"club_website"}],"message":"We look forward to seeing you."}' --json
+```
+
+**As the guest club**
+
+1. Read your own invitations (`invitations`) or public calls (`calls`), optionally by sport and, with `postal_code` and
+   `radius_km`, within a radius. Distances are based on GeoNames data (CC BY 4.0).
+2. View a tournament (`show` with `tournament_id`) or your own report (`show` with `team_id`).
+3. Accept or decline (`respond`).
+4. Use `teams` with `sport` to see which teams you may report, and `teams` with `team_season_id` for their squad.
+   The coaching staff of the current season and anyone who may manage teams can report.
+5. Report a team (`report`), replace the squad (`roster`) or withdraw the team (`withdraw`).
+
+```bash
+comvenio action call cai.turnier.18.guest --input '{"operation":"calls","sport":"football","postal_code":"12345","radius_km":50}' --json
+comvenio action call cai.turnier.18.guest --input '{"operation":"teams","sport":"football"}' --json
+comvenio action call cai.turnier.18.guest \
+  --input '{"operation":"report","tournament_id":"<tournament>","team_season_id":"<season of the team>","request_id":"<new UUID>","notice":1,"roster":[{"roster_id":"<squad entry>","captain":true},{"roster_id":"<squad entry>"}]}' --json
+```
+
+**Squads and privacy**
+
+- Whoever passes on names sends `notice: 1`. The preview shows the notice (in German): the organisers get the names,
+  and they are deleted 30 days after the tournament. Inform the people concerned yourself.
+- A squad is public only if both sides allow it: the host with `roster_public`, the guest club with
+  `roster_public_ok`. Squads of teams below U20 are never public.
+- Hide a single person with `hide` in the squad when you enter it, or later with the `hide` operation. `person` is
+  the position in the squad from `team` or `show`, starting at 0.
+- The CLI never shows email addresses or personal links of invitations. Whoever received an email answers through its
+  link.
+
+`request_id` is your own ID for the request. If you do not know after an interruption whether it arrived, first read
+the state with `overview` or `show`. Repeated with the same ID, it is not carried out twice.
+
 ### Not yet available as an action / scope
 
 Public registration and spectator viewing belong to the web interface, not to this actions area.
@@ -446,6 +514,8 @@ The web app guide follows as soon as interface specifications with code anchors 
 - `cai.turnier.14.tennis_draw` — seeds_list, seeds_set, byes_set, groups_set, bracket (read, change) · Scopes: `event.read`, `event.write`
 - `cai.turnier.15.matches` — list, groups, set, confirm, patch, live (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.16.view` — tournament, ticker, series, resolve, player_card, react, tip (read, change) · Scopes: `event.read`, `event.write`
+- `cai.turnier.17.clubs` — settings_get, settings_set, call_preview, search, invite, overview, team, correct, remind, revoke, confirm, waitlist, reject, withdraw, roster, hide, add_team (read, change with confirmation) · Scopes: `event.read`, `event.write`
+- `cai.turnier.18.guest` — invitations, calls, show, teams, respond, report, roster, hide, withdraw (read, change with confirmation) · Scopes: `event.read`, `club.read`, `event.write`
 <!-- /gen:docs -->
 
 ## Errors
