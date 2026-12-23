@@ -47,9 +47,8 @@ const RECEIPT_REFUSAL = "Ein Vermerk, der Geld in das geprüfte Jahr 2022 oder a
 const CASH_REFUSAL = "Der Vermerk ließe die Kasse (Kasse Kennung cacacaca) am 30.12.2022 im abgeschlossenen Jahr 2022 auf -5,00 € fallen. Das Kassenbuch eines abgeschlossenen Jahres darf nicht unter null fallen. Nichts wurde geschrieben.";
 // finanz-fluss v1.7 § 2 no. 8, § 5 no. 1: an opening entered by hand. The check route names only the
 // code, so the sentences name every case (no opening, opening from the year before, next year closed, an approved report).
-const OPENING_REFUSAL = "Der Anfangsbestand des Kontos im Jahr nach diesem Zahlungstag steht fest, weil er nicht aus dem Vorjahr übernommen wurde. Das abgeschlossene Jahr davor darf ihm nicht widersprechen. Nichts wurde geschrieben.";
-const OPENING_WAY = "Der Weg: das abgeschlossene Jahr und alle abgeschlossenen Jahre danach wiedereröffnen und im ersten den Anfangsbestand des Kontos prüfen. Fehlt er, eintragen; lässt er sich nicht eintragen, weil er aus dem Vorjahr kommt, die Differenz buchen. Dann den Zahlungstag erfassen und die Jahre der Reihe nach wieder abschließen. Wiedereröffnen kann nur Comvenio, bitte dort darum.";
-const OPENING_HELD = "Hält ein genehmigter Kassenbericht den Anfangsbestand fest, geht das nicht; dann bleibt der Zahlungstag im laufenden Jahr.";
+const OPENING_REFUSAL = "Der Anfangsbestand des Kontos im Jahr nach diesem Zahlungstag steht fest, weil er nicht aus dem Vorjahr übernommen wurde. Das abgeschlossene Jahr davor darf ihm nicht widersprechen. Nichts wurde geschrieben. Hält ihn ein genehmigter Kassenbericht fest, bleibt der Zahlungstag im laufenden Jahr.";
+const OPENING_WAY = "Sonst ist der Weg: das abgeschlossene Jahr und alle abgeschlossenen Jahre danach wiedereröffnen und im ersten den Anfangsbestand des Kontos prüfen. Fehlt er, eintragen; lässt er sich nicht eintragen, weil er aus dem Vorjahr kommt, die Differenz buchen. Dann den Zahlungstag erfassen und die Jahre der Reihe nach wieder abschließen. Wiedereröffnen kann nur Comvenio, bitte dort darum.";
 const STATE_CHANGED = "Es wurde nichts geschrieben. Der Stand hat sich seit der Vorschau geändert; bitte die Vorschau neu anfordern.";
 const OLD_SERVICE = "Der Finanzdienst kennt die Prüfung auf Beleg und Kassenbestand im abgeschlossenen Jahr noch nicht";
 
@@ -326,9 +325,9 @@ describe("finanz-fluss v1.5 § 6 through the runtime", () => {
       // Both codes: both sentences, the code of the first.
       [answer([cashPeriod()], { refusals: ["payment_date_receipt_required", "cash_negative"], cash_shortfalls: [shortfall()] }), "payment_date_receipt_required", [RECEIPT_REFUSAL, CASH_REFUSAL]],
       // finanz-fluss v1.7 § 2 no. 8, § 5 no. 1: the opening entered by hand, also without any closed period, before the other two.
-      [answer([], { refusals: ["payment_day_in_closed_period"] }), "payment_day_in_closed_period", [OPENING_REFUSAL, OPENING_WAY, OPENING_HELD]],
-      [answer([period()], { refusals: ["payment_day_in_closed_period", "payment_date_receipt_required"] }), "payment_day_in_closed_period", [OPENING_REFUSAL, OPENING_WAY, OPENING_HELD, RECEIPT_REFUSAL]],
-      [answer([cashPeriod()], { refusals: ["payment_day_in_closed_period", "payment_date_receipt_required", "cash_negative"], cash_shortfalls: [shortfall()] }), "payment_day_in_closed_period", [OPENING_REFUSAL, OPENING_WAY, OPENING_HELD, RECEIPT_REFUSAL, CASH_REFUSAL]],
+      [answer([], { refusals: ["payment_day_in_closed_period"] }), "payment_day_in_closed_period", [OPENING_REFUSAL, OPENING_WAY]],
+      [answer([period()], { refusals: ["payment_day_in_closed_period", "payment_date_receipt_required"] }), "payment_day_in_closed_period", [OPENING_REFUSAL, OPENING_WAY, RECEIPT_REFUSAL]],
+      [answer([cashPeriod()], { refusals: ["payment_day_in_closed_period", "payment_date_receipt_required", "cash_negative"], cash_shortfalls: [shortfall()] }), "payment_day_in_closed_period", [OPENING_REFUSAL, OPENING_WAY, RECEIPT_REFUSAL, CASH_REFUSAL]],
     ];
     for (const [tool, input, suffix] of [[DAY_TOOL, entryNote, ENTRY_NOTE], [GROUP_TOOL, groupNote, GROUP_NOTE]] as const) {
       for (const [shape, code, sentences] of cases) {
