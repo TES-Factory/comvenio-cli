@@ -62,9 +62,11 @@ describe("age class and new sports of a team", () => {
     }
   });
 
-  test("a sport this connector does not know yet does not take the list away", () => {
+  test("a sport or age class this connector does not know yet does not take the list away", () => {
     const [row] = answers.member_team_list!.body as Row[];
-    expect(schemas["cai.team.01.list"].output.parse([{ ...row!, sport_type: "KEGELN" }])).toMatchObject([{ sport_type: "KEGELN" }]);
+    for (const action of ["cai.team.01.list", "cai.teams.01.list"] as const) {
+      expect(schemas[action].output.parse([{ ...row!, sport_type: "KEGELN", age_key: "O85" }])).toMatchObject([{ sport_type: "KEGELN", age_key: "O85" }]);
+    }
   });
 
   test("the schema the command line shows names them", () => {
