@@ -164,7 +164,9 @@ export async function clubsPreview(action: string, input: Row, context: RequestC
     const subject = `Verein „${name}“`;
     if (op === "remind") {
       if (typeof club.can_remind_at === "string" && Date.parse(club.can_remind_at) > Date.now()) refuse({ detail: "remind_too_early", can_remind_at: club.can_remind_at });
-      return result(subject, byMail ? "Erinnerung per E-Mail an die hinterlegte Adresse, mit neuem Link." : "Erinnerung an die Einladung über Comvenio.");
+      return result(subject, !byMail ? "Erinnerung an die Einladung über Comvenio."
+        : club.status === "invited" ? "Erinnerung per E-Mail an die hinterlegte Adresse, mit neuem Link."
+          : "E-Mail mit neuem Link an die hinterlegte Adresse. Der Verein hat schon geantwortet und wird nicht noch einmal gefragt.");
     }
     if (op === "revoke") {
       const teams = rows(club.teams).filter((team) => ["submitted", "waitlist", "confirmed"].includes(String(team.status)));
@@ -179,7 +181,7 @@ export async function clubsPreview(action: string, input: Row, context: RequestC
     return result(subject, [
       change.name !== undefined ? `Name ändern auf „${shown(change.name, "neuer Name")}“, auch an seinen öffentlichen Mannschaften.` : "",
       change.contact_name !== undefined ? change.contact_name === null ? "Kontaktperson entfernen." : "Kontaktperson ändern." : "",
-      change.email !== undefined ? "Adresse ändern. Eine andere Adresse bekommt sofort eine Einladung mit neuem Link, der bisherige Link endet." : "",
+      change.email !== undefined ? "Adresse ändern. Eine andere Adresse bekommt sofort eine E-Mail, der bisherige Link endet." : "",
       change.address_source !== undefined ? "Herkunft der Adresse festhalten." : "",
     ].filter(Boolean).join(" "), true);
   }

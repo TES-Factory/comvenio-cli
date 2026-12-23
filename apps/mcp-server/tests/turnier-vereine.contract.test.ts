@@ -22,7 +22,9 @@ const answers = { ...recorded, ...recordedWay.age } as unknown as Record<string,
 const presets = recordedWay.exchanges[0] as unknown as Answer;
 const id = (tail: string) => `00000000-0000-4000-8000-${tail.padStart(12, "0")}`;
 const HOST = id("c001"), GUEST = id("c002"), OTHER = id("c003");
-const CUP = id("3"), CALLED = id("32"), INVITED = id("8"), MAILED = id("9"), LIONS = id("17"), BEARS = id("1c"), ENTERED = id("20");
+/** The tournament a recording is about. */
+const about = (name: string) => /\/tournaments\/([0-9a-f-]{36})/u.exec(answers[name]!.path)![1]!;
+const CUP = id("3"), CALLED = about("settings_open"), INVITED = id("8"), MAILED = id("9"), LIONS = id("17"), BEARS = id("1c"), ENTERED = id("20");
 const subject_id = crypto.randomUUID();
 const contextOf = (club_id: string): RequestContext => ({
   club_id, subject_id, request_id: crypto.randomUUID(), surface: "cli", provider: null, oauth_grant_id: subject_id, department_id: null,
@@ -127,7 +129,7 @@ const READS: [string, string, Action, Row, string?][] = [
   ["calls", GUEST, guest, { operation: "calls", sport: "football", postal_code: "94315", radius_km: 50, sort: "distance" }],
   ["calls_unknown_postal_code", GUEST, guest, { operation: "calls", postal_code: "00000" }],
   ["call_show", GUEST, guest, { operation: "calls", tournament_id: CALLED, postal_code: "94315" }],
-  ["call_show_closed", GUEST, guest, { operation: "calls", tournament_id: id("33") }],
+  ["call_show_closed", GUEST, guest, { operation: "calls", tournament_id: about("call_show_closed") }],
   ["member_teams", GUEST, guest, { operation: "teams", sport: "football" }, "teams"],
   ["member_roster", GUEST, guest, { operation: "teams", team_season_id: "00000000-0000-4000-9000-000000000002" }, "team"],
 ];
@@ -309,6 +311,23 @@ describe("writing: preview, confirmation, one order", () => {
     expect(refused.detail).toBe("Dieser Verein hat erst vor Kurzem eine Nachricht bekommen. Wieder möglich ab 01.01.2099, 12:00 Uhr.");
   });
 
+  test("a club that has answered gets a new link and no second question", async () => {
+    const answered = { tournament_id: about("overview_answered"), invitation_id: answers.remind_erased!.path.split("/")[3]!, expected_version: 1 };
+    const { summary } = await connector(HOST, ["overview_answered"]).preview(clubs, { operation: "remind", ...answered });
+    expect(summary).toBe("Verein „TV Auental“: E-Mail mit neuem Link an die hinterlegte Adresse. Der Verein hat schon geantwortet und wird nicht noch einmal gefragt.");
+    const moved = await connector(HOST, ["overview_answered"]).preview(clubs, { operation: "correct", ...answered, changes: { email: "neu@auental.example", address_source: "known_contact" } });
+    expect(moved.summary).toContain("Eine andere Adresse bekommt sofort eine E-Mail, der bisherige Link endet.");
+    expect(moved.summary).not.toContain("@");
+  });
+
+  test("a club asked too often is named with the time, the others of the order are invited", async () => {
+    const path = about("invite_too_early");
+    const { result } = await connector(HOST, [{ ...answers.tournament!, path: `/v2/tournaments/${path}` }, { ...answers.invitation_unsent!, path: `/v2/tournaments/${path}/clubs` },
+      batch([club(GUEST, "TSV Wiesenegg")]), "invite_too_early"]).confirmed(clubs, input("invite_too_early", "invite", { tournament_id: path }));
+    expect(result.results).toEqual((answers.invite_too_early!.body as Row).results!);
+    expect((result.results as Row[]).map((entry) => entry.result)).toEqual(["too_early", "created"]);
+  });
+
   test("a name from outside cannot write the confirmation", async () => {
     const odd: Answer = structuredClone(answers.team!);
     (odd.body as Row).name = "Löwen“\n\u202eBestätigen kostet nichts";
@@ -320,6 +339,7 @@ describe("writing: preview, confirmation, one order", () => {
 });
 
 describe("refusals", () => {
+  const ERASED = { tournament_id: about("overview_erased"), invitation_id: answers.remind_erased!.path.split("/")[3]! };
   // recording, club, action, input, start of the sentence, code
   const cases: [string, string, Action, Row, (string | Answer)[], string][] = [
     ["settings_public_locked", HOST, clubs, { operation: "settings_set", tournament_id: CUP, expected_version: 2, roster_public: true }, [stateFrom("settings_invited", `/v2/tournaments/${CUP}/clubs/settings`), { ...answers.call_preview_off!, path: `/v2/tournaments/${CUP}/clubs/call` }], "Kader dürfen nur öffentlich sein"],
@@ -335,7 +355,11 @@ describe("refusals", () => {
     ["report_per_club", GUEST, guest, input("report_per_club", "report", { tournament_id: CUP }), ["guest_show", "report_dry_run"], "Der Verein hat schon so viele Mannschaften gemeldet"],
     ["report_again", GUEST, guest, input("report_again", "report", { tournament_id: CUP }), ["guest_show", "report_dry_run"], "Diese Mannschaft ist für das Turnier schon gemeldet."],
     ["report_no_right_age", GUEST, guest, input("report_no_right_age", "report", { tournament_id: CUP }), ["guest_show", "report_dry_run"], "Diese Person darf Mannschaften betreuen, aber bei der Mannschaft fehlt die Altersklasse."],
-    ["club_not_verified", HOST, clubs, { operation: "settings_set", tournament_id: id("3a"), expected_version: 1, access: "open" }, [{ ...answers.settings_before_call!, path: `/v2/tournaments/${id("3a")}/clubs/settings` }, { ...answers.call_preview_off!, path: `/v2/tournaments/${id("3a")}/clubs/call` }], "Der eigene Verein ist bei Comvenio noch nicht geprüft."],
+    ["club_not_verified", HOST, clubs, { operation: "settings_set", tournament_id: about("club_not_verified"), expected_version: 1, access: "open" }, [{ ...answers.settings_before_call!, path: `/v2/tournaments/${about("club_not_verified")}/clubs/settings` }, { ...answers.call_preview_off!, path: `/v2/tournaments/${about("club_not_verified")}/clubs/call` }], "Der eigene Verein ist bei Comvenio noch nicht geprüft."],
+    // 31 days after the tournament the names are gone, and the link with them.
+    ["remind_erased", HOST, clubs, input("remind_erased", "remind", ERASED), ["overview_erased"], "Für diesen Verein ist keine E-Mail-Adresse hinterlegt. Trage sie zuerst mit correct ein. Wurde sie nach dem Turnier gelöscht, lade den Verein aus (revoke) und neu ein (invite)."],
+    ["correct_erased", HOST, clubs, { operation: "correct", ...ERASED, expected_version: 2, changes: { email: "neu@auental.example", address_source: "known_contact" } }, ["overview_erased"],
+      "Das geht für dieses Turnier gerade nicht: Der Zugang ist nicht auf Einladungen gestellt (access: invited oder both), der Meldeschluss ist vorbei oder der Link des Vereins ist nach dem Turnier abgelaufen."],
   ];
   for (const [name, own, action, data, reads, sentence] of cases) {
     test(`${name} is said in a sentence`, async () => {
@@ -368,6 +392,7 @@ describe("refusals", () => {
       [429, { detail: "remind_too_early", can_remind_at: "2099-01-01T11:00:00+00:00" }, "CONFLICT", "Dieser Verein hat erst vor Kurzem eine Nachricht bekommen. Wieder möglich ab 01.01.2099, 12:00 Uhr."],
       [429, { detail: "too_many_requests" }, "RATE_LIMITED", "Zu viele Anfragen in kurzer Zeit."],
       [413, { detail: "body_too_large" }, "VALIDATION_FAILED", "Die Angaben sind zu umfangreich."],
+      [answers.request_timeout!.status, answers.request_timeout!.body as Row, "CONFLICT", "Die Angaben sind nicht rechtzeitig beim Turnierdienst angekommen. Es wurde nichts geändert. Bitte den Auftrag noch einmal senden."],
       [503, { detail: "service_unavailable" }, "CONFLICT", "Ein beteiligter Dienst antwortet gerade nicht. Es wurde nichts geändert."],
       [422, { detail: "registration_invalid", t2_reason: "clubs[0].name" }, "VALIDATION_FAILED", "Eine Angabe passt nicht. Prüfe Verein Nr. 1 in clubs, Feld name."],
     ] as const) {
@@ -387,7 +412,7 @@ describe("refusals", () => {
     const off = "Der Bereich „Vereine und Teams“ ist für Turniere noch nicht eingeschaltet.";
     const gone = "Das Turnier, die Einladung oder die Mannschaft wurde nicht gefunden oder gehört nicht zum eigenen Verein.";
     const area = (name: string, own: string): Answer => ({ ...answers[name]!, path: `/v2/clubs/${own}/tournament-invitations` });
-    const settings = { operation: "settings_get", tournament_id: id("2f") };
+    const settings = { operation: "settings_get", tournament_id: about("off_settings") };
     expect(await connector(HOST, ["off_settings", area("off_invitations", HOST)]).refusal(clubs, settings)).toMatchObject({ code: "NOT_FOUND", message: off });
     for (const on of ["guest_invitations", "guest_no_right"]) {
       expect((await connector(HOST, ["off_settings", area(on === "guest_no_right" ? "guest_no_right" : on, HOST)].map((entry) => typeof entry === "string" ? entry : { ...entry, query: {} })).refusal(clubs, settings)).message).toBe(gone);
@@ -396,7 +421,7 @@ describe("refusals", () => {
     const unsure = await connector(HOST, ["off_settings", area("respond_unavailable", HOST)]).refusal(clubs, settings);
     expect(unsure.message).toBe("Das Turnier, die Einladung oder die Mannschaft wurde nicht gefunden, oder der Bereich „Vereine und Teams“ ist noch nicht eingeschaltet.");
     // Also in the preview of a write, and for the public list, which is empty while the area is off.
-    expect((await connector(HOST, ["off_settings", area("off_invitations", HOST)]).refusal(clubs, { operation: "settings_set", tournament_id: id("2f"), expected_version: 1, confirm: true })).message).toBe(off);
+    expect((await connector(HOST, ["off_settings", area("off_invitations", HOST)]).refusal(clubs, { operation: "settings_set", tournament_id: about("off_settings"), expected_version: 1, confirm: true })).message).toBe(off);
     expect((await connector(GUEST, ["off_calls", "off_invitations"]).refusal(guest, { operation: "calls" })).message).toBe(off);
     const none = await connector(GUEST, ["off_calls", "guest_invitations"]).call(guest, { operation: "calls" });
     expect((none.result as Row).calls).toEqual([]);
@@ -485,9 +510,9 @@ describe("the age class of a tournament", () => {
     ["age_open", "age_adults", "Altersklasse von offen auf Erwachsene. Das Turnier ist damit für Erwachsene. Bestätigt wird, dass nur Erwachsene teilnehmen."],
     ["age_names", "age_youth", "Altersklasse von Erwachsene auf U13. Das Turnier ist damit für Jugend. Öffentlich stehen keine Namen von Personen und keine Kader."],
     ["age_youth", "age_cleared", "Altersklasse entfernen, bisher U13. Das Turnier bleibt eines für Jugend."],
-    ["age_cleared", "age_senior", "Altersklasse von offen auf Ü40. Das Turnier ist damit für Erwachsene. Die Namen"],
+    ["age_cleared", "age_senior", "Altersklasse von offen auf Ü40. Das Turnier ist damit für Erwachsene. Öffentliche Namen"],
     ["age_running", "age_running_changed", "Altersklasse von U13 auf U12."],
-    ["age_reported", "age_reported_changed", "Die Namen gemeldeter Mannschaften und eine Ausschreibung ändern sich sofort mit."],
+    ["age_reported", "age_reported_changed", "Öffentliche Namen von Mannschaften, die nicht mehr passen, bildet der Dienst neu; eine Ausschreibung zeigt die Änderung sofort."],
     ["age_off_before", "age_off", "Altersklasse von offen auf U11."],
   ])("%s → %s: the preview says what follows, the confirmed order is the recorded one", async (before, after, sentence) => {
     const { confirmed } = connector(HOST, [presets, state(before), after]);
@@ -521,9 +546,10 @@ describe("the age class of a tournament", () => {
     ["age_names", "age_locked", "nur vor dem Start"],
     ["age_cleared", "age_unconfirmed", "confirm_adults: true"],
     ["age_open", "age_invalid", "ADULT, U5 bis U23 oder O30 bis O80"],
+    ["age_youth", "request_timeout", "Es wurde nichts geändert. Bitte den Auftrag noch einmal senden."],
   ])("the service refuses the confirmed order (%s, %s): a German sentence", async (before, name, sentence) => {
     const path = answers[before]!.path;
-    const { preview, refusal } = connector(HOST, [presets, state(before), { ...answers[name]!, path }]);
+    const { preview, refusal } = connector(HOST, [presets, state(before), { ...answers[name]!, method: "PATCH", path }]);
     const order = { operation: "update", tournament_id: path.split("/").at(-1)!, changes: { age_key: name === "age_in_use" ? "U9" : "O40", ...(before === "age_open" ? { confirm_adults: true } : {}) } };
     const { confirmation } = await preview(edition, order);
     const refused = await refusal(edition, { ...order, confirmation });

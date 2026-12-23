@@ -95,6 +95,8 @@ article under `fehler/` with meaning, typical causes and solution.
 | Reason “Der Turnierdienst kennt die Altersklasse in dieser Umgebung noch nicht.” | This environment still runs an older version. Nothing was changed. | Wait until it is switched on. |
 | Reason “Ein Verein mit diesem Namen ist im Turnier schon eingetragen.” | `add_team` names a club that is already in the tournament under the same name. | Name the same club as `club.invitation_id`. If it is another one, set `club.other_club` to `true`. |
 | Reason “Dieser Verein hat erst vor Kurzem eine Nachricht bekommen. Wieder möglich ab …” | There is a waiting time between two messages to one club. | Wait until the time shown. |
+| Reason “Für diesen Verein ist keine E-Mail-Adresse hinterlegt. …” | The address is missing, or it was erased 30 days after the tournament. | Enter it with `correct`. After the erasure, withdraw the invitation (`revoke`) and invite the club again (`invite`). |
+| Reason “Die Angaben sind nicht rechtzeitig beim Turnierdienst angekommen.” | The connection was too slow or was interrupted. Nothing was changed. | Send the order again. |
 | Reason “… aber bei der Mannschaft fehlt die Altersklasse.” | The coaching staff can only report teams with an age class. | Set `age_key` with `cai.team.04.update`. |
 | Reason “Die Vorschau kann nicht alle Vereine nennen.” | One invitation names too many clubs. | Split it into several requests, each with its own `request_id`. |
 | Reason “Im Stand „…“ geht das nicht, nur bei: …” or “Der Stand hat sich inzwischen geändert” | The team or invitation is in another state than expected. | Read it again with `overview`, `team` or `show` and decide again. |

@@ -64,7 +64,7 @@ function ageText(change: Row, current: Row, context: RequestContext) {
   return "Altersklasse von " + ageName(current.age_key) + " auf " + ageName(key) + ". Das Turnier ist damit für " + AGE[next] + "."
     + (next === "youth" ? " Öffentlich stehen keine Namen von Personen und keine Kader."
       : known ? "" : " Bestätigt wird, dass nur Erwachsene teilnehmen.")
-    + " Die Namen gemeldeter Mannschaften und eine Ausschreibung ändern sich sofort mit." + others;
+    + " Öffentliche Namen von Mannschaften, die nicht mehr passen, bildet der Dienst neu; eine Ausschreibung zeigt die Änderung sofort." + others;
 }
 
 function configurationText(i: Row) {

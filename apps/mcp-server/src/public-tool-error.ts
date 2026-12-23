@@ -868,6 +868,7 @@ const V2_SENTENCES: Readonly<Record<string, (x: V2Extras) => string | null>> = {
   preset_unknown: () => "Unbekannte Voreinstellung; erlaubt: preiswatten, preiswatten_11, watten_abend_6.",
   preset_required: () => "Ein Turnier entsteht immer aus einer Vorlage (preset); die Vorlagen zeigt cai.turnier.01.presets.",
   sport_not_supported: () => "Diese Sportart gibt es im neuen Turnierkern noch nicht (zurzeit: watten).",
+  request_timeout: () => "Die Angaben sind nicht rechtzeitig beim Turnierdienst angekommen. Es wurde nichts geändert. Bitte den Auftrag noch einmal senden.",
   // The age class of a tournament (turnier-ansicht v2 § 11, sport-register v1 § 4)
   age_class_unconfirmed: () => "Ein Turnier für Erwachsene braucht die Bestätigung, dass nur Erwachsene teilnehmen: confirm_adults: true mitsenden.",
   age_class_locked: () => "Aus einem Jugendturnier wird nur vor dem Start ein Turnier für Erwachsene.",

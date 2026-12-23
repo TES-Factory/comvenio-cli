@@ -294,7 +294,8 @@ Jede Änderung zeigt zuerst eine Vorschau: an welchen Verein etwas geht und was 
    Altersklasse müssen am Turnier stehen; fehlt etwas, nennt es die Ablehnung. Fehlen Anschrift oder E-Mail-Adresse
    des eigenen Vereins, trägst du sie mit `cai.club.02.update` ein.
 4. Vereine suchen (`search`) und einladen (`invite`). Einem Verein ohne Comvenio schickst du eine E-Mail: mit
-   `name`, `email` und `address_source`, also woher die Adresse stammt.
+   `name`, `email` und `address_source`, also woher die Adresse stammt. In 72 Stunden gehen höchstens zwei Nachrichten
+   an denselben Verein. Steht im Ergebnis `too_early`, nennt `can_remind_at`, ab wann es wieder geht.
 5. Stand lesen (`overview`): Vereine, Mannschaften, freie Plätze und unter `todo`, was offen ist. Eine Einladung
    berichtigen (`correct`), daran erinnern (`remind`) oder den Verein ausladen (`revoke`).
 6. Eine Mannschaft ansehen (`team`), bestätigen (`confirm`), auf die Warteliste setzen (`waitlist`), ablehnen

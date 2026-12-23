@@ -51,7 +51,7 @@ const SENTENCES: Readonly<Record<string, (x: Extras) => string>> = {
   club_not_verified: () => "Der eigene Verein ist bei Comvenio noch nicht geprüft. Bis dahin sind öffentliche Ausschreibungen nicht möglich, Einladungen schon.",
   roster_public_locked: () => "Kader dürfen nur öffentlich sein, wenn das Turnier für Erwachsene ist und Namen öffentlich zeigt.",
   // invitations
-  invitations_closed: () => "Einladungen sind gerade nicht möglich: Der Zugang ist nicht auf Einladungen gestellt (access: invited oder both) oder der Meldeschluss ist vorbei.",
+  invitations_closed: () => "Das geht für dieses Turnier gerade nicht: Der Zugang ist nicht auf Einladungen gestellt (access: invited oder both), der Meldeschluss ist vorbei oder der Link des Vereins ist nach dem Turnier abgelaufen.",
   mail_limit: (x) => `Für heute ist die Grenze${x.limit ? ` von ${x.limit}` : ""} E-Mails an Vereine ohne Comvenio erreicht. Morgen geht es weiter.`,
   remind_too_early: (x) => {
     const at = Date.parse(x.can_remind_at ?? "");
@@ -59,7 +59,7 @@ const SENTENCES: Readonly<Record<string, (x: Extras) => string>> = {
       : "Dieser Verein hat erst vor Kurzem eine Nachricht bekommen. Bitte später erneut.";
   },
   host_contact_incomplete: (x) => `Für E-Mails an Vereine ohne Comvenio fehlt beim eigenen Verein noch: ${list(x.missing_fields, MISSING) || "eine Kontaktangabe"}. Ergänze es zuerst mit cai.club.02.update.`,
-  address_missing: () => "Für diesen Verein ist keine E-Mail-Adresse hinterlegt. Trage sie zuerst mit correct ein.",
+  address_missing: () => "Für diesen Verein ist keine E-Mail-Adresse hinterlegt. Trage sie zuerst mit correct ein. Wurde sie nach dem Turnier gelöscht, lade den Verein aus (revoke) und neu ein (invite).",
   address_in_use: () => "Diese Adresse gehört in diesem Turnier schon zu einem anderen eingeladenen Verein.",
   club_has_account: () => "Dieser Verein ist bei Comvenio. Name und Kontakt pflegt er selbst.",
   no_more_invitations: () => "Dieser Verein möchte keine weiteren E-Mails des eigenen Vereins bekommen.",
@@ -95,6 +95,7 @@ const SENTENCES: Readonly<Record<string, (x: Extras) => string>> = {
   registration_invalid: (x) => field(x, "Eine Angabe passt nicht."),
   tournament_invalid: (x) => field(x, "Eine Einstellung passt nicht."),
   too_many_requests: () => "Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.",
+  request_timeout: () => "Die Angaben sind nicht rechtzeitig beim Turnierdienst angekommen. Es wurde nichts geändert. Bitte den Auftrag noch einmal senden.",
   body_too_large: () => "Die Angaben sind zu umfangreich. Teile sie auf mehrere Aufträge auf.",
   forbidden: () => "Diese Person darf das für diesen Verein nicht entscheiden.",
   service_unavailable: () => "Ein beteiligter Dienst antwortet gerade nicht. Es wurde nichts geändert. Bitte später erneut.",

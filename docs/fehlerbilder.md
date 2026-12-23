@@ -95,6 +95,8 @@ Ursachen und Lösung.
 | „Der Turnierdienst kennt die Altersklasse in dieser Umgebung noch nicht.“ | Die Umgebung hat noch eine ältere Fassung. Es wurde nichts geändert. | Auf die Freischaltung warten. |
 | „Ein Verein mit diesem Namen ist im Turnier schon eingetragen.“ | `add_team` nennt einen Verein, den es im Turnier unter demselben Namen gibt. | Denselben Verein als `club.invitation_id` nennen. Ist es ein anderer, `club.other_club` auf `true` setzen. |
 | „Dieser Verein hat erst vor Kurzem eine Nachricht bekommen. Wieder möglich ab …“ | Zwischen zwei Nachrichten an einen Verein liegt eine Wartezeit. | Den genannten Zeitpunkt abwarten. |
+| „Für diesen Verein ist keine E-Mail-Adresse hinterlegt. …“ | Die Adresse fehlt, oder sie wurde 30 Tage nach dem Turnier gelöscht. | Mit `correct` eintragen. Nach dem Löschen den Verein ausladen (`revoke`) und neu einladen (`invite`). |
+| „Die Angaben sind nicht rechtzeitig beim Turnierdienst angekommen.“ | Die Verbindung war zu langsam oder unterbrochen. Es wurde nichts geändert. | Den Auftrag noch einmal senden. |
 | „… aber bei der Mannschaft fehlt die Altersklasse.“ | Das Trainerteam darf nur Mannschaften mit Altersklasse melden. | `age_key` mit `cai.team.04.update` eintragen. |
 | „Die Vorschau kann nicht alle Vereine nennen.“ | Eine Einladung nennt zu viele Vereine auf einmal. | Auf mehrere Aufträge verteilen, je mit eigener `request_id`. |
 | „Im Stand „…“ geht das nicht, nur bei: …“, „Der Stand hat sich inzwischen geändert“ | Mannschaft oder Einladung hat einen anderen Stand als gedacht. | Mit `overview`, `team` oder `show` neu lesen und neu entscheiden. |
