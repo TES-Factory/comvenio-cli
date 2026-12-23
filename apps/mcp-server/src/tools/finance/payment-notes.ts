@@ -552,7 +552,7 @@ type AccountKind = "BANK" | "CASH" | "PAYMENT_PROVIDER";
 type Direction = "INTO" | "OUT_OF" | "WITHIN" | "OPENING";
 /** Who changes the closed year: a payment-date note or a reversal (finanz-fluss v1.6 § 4 no. 2). */
 type Subject = "note" | "reversal";
-type Refusal = "payment_date_receipt_required" | "cash_negative";
+type Refusal = "payment_day_in_closed_period" | "payment_date_receipt_required" | "cash_negative";
 /** v1.5 § 4 no. 3: the earliest day a cash box of a closed plan would fall to a new or deeper minus. */
 interface CashShortfall { plan_id: string; year: number; money_account_id: string; day: string; balance_cents: number; balance_before_cents: number }
 /**
@@ -567,8 +567,12 @@ interface ClosedCheck {
 export const MAX_CLOSED_PERIODS = 20;
 const AUDIT_STATES = new Set(["NOT_AUDITED", "IN_PROGRESS", "AUDITED"]);
 const ACCOUNT_KINDS = new Set(["BANK", "CASH", "PAYMENT_PROVIDER"]);
-/** v1.5 § 1 no. 1.4: the order of the two refusals the check route reports. */
-const REFUSAL_ORDER: readonly Refusal[] = ["payment_date_receipt_required", "cash_negative"];
+/**
+ * v1.5 § 1 no. 1.4: the order of the refusals the check route reports; finanz-fluss v1.7 § 2 no. 8,
+ * § 5 no. 1: payment_day_in_closed_period (an opening entered by hand) first, also without any
+ * closed period in the answer.
+ */
+const REFUSAL_ORDER: readonly Refusal[] = ["payment_day_in_closed_period", "payment_date_receipt_required", "cash_negative"];
 /** The fixed tax note of the service is over 400 characters; a longer text is no answer. */
 const MAX_TAX_NOTE_CHARS = 2_000;
 const DIRECTIONS = new Set(["INTO", "OUT_OF", "WITHIN", "OPENING"]);
@@ -727,7 +731,15 @@ async function reversalCheck(client: ComvenioApiClient, context: RequestContext,
 const OLD_REFUSAL_SERVICE = "Der Finanzdienst kennt die Prüfung auf Beleg und Kassenbestand im abgeschlossenen Jahr noch nicht; es wurde nichts geschrieben.";
 /** The refusal of the preview (v1.5 § 6 no. 3, v1.6 § 4 no. 2), as the service would refuse the write: VALIDATION_FAILED with the first code. */
 function refusalError(check: ClosedCheck, accounts: JsonObject[], context: RequestContext, subject: Subject): Error {
-  const sentences = check.refusals.map((code) => {
+  const sentences = check.refusals.flatMap((code) => {
+    // finanz-fluss v1.7 § 2 no. 8: the answer names neither the account nor the years, so the way holds in
+    // every case: no opening in the closed year, one derived from the year before, the next year closed too.
+    if (code === "payment_day_in_closed_period") {
+      return [
+        "Das Konto hat im abgeschlossenen Jahr dieses Zahlungstags noch keinen eigenen Stand, und sein Anfangsbestand im Jahr danach wurde von Hand eingetragen. Nichts wurde geschrieben.",
+        `Der Weg: das abgeschlossene Jahr wiedereröffnen, dort den Anfangsbestand des Kontos eintragen oder, wenn er aus dem Vorjahr kommt, die Differenz buchen, dann ${subject === "reversal" ? "das Storno ausführen" : "den Zahlungstag erfassen"} und das Jahr wieder abschließen. Ist das Folgejahr auch abgeschlossen, muss es eventuell ebenfalls wiedereröffnet werden.`,
+      ];
+    }
     if (code === "payment_date_receipt_required") {
       const years = [...new Set(check.periods.filter((row) => row.receipt_required === true).map((row) => row.year))].sort((a, b) => a - b);
       const many = years.length > 1;

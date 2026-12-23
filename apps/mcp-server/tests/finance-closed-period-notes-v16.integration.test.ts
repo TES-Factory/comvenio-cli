@@ -557,6 +557,25 @@ describe("finanz-fluss v1.6 § 3, § 4 no. 2 and payment-notes-cli v1.1 through 
       expect(posts(way.write)).toHaveLength(0);
     });
 
+    test(`v1.7 § 2 no. 8 ${way.name}: an opening entered by hand — refused with the way, also without closed periods, before receipt and cash`, async () => {
+      const sentences = [
+        "Das Konto hat im abgeschlossenen Jahr dieses Zahlungstags noch keinen eigenen Stand, und sein Anfangsbestand im Jahr danach wurde von Hand eingetragen. Nichts wurde geschrieben.",
+        "Der Weg: das abgeschlossene Jahr wiedereröffnen, dort den Anfangsbestand des Kontos eintragen oder, wenn er aus dem Vorjahr kommt, die Differenz buchen, dann das Storno ausführen und das Jahr wieder abschließen. Ist das Folgejahr auch abgeschlossen, muss es eventuell ebenfalls wiedereröffnet werden.",
+      ];
+      reverseCheck = answer([], { refusals: ["payment_day_in_closed_period"] });
+      const refused = await rpc(way.tool, { input: way.input as Record<string, JsonValue>, idempotency_key: nextKey() });
+      expect(refused.result.isError).toBe(true);
+      expect(refused.result.structuredContent).toMatchObject({ code: "VALIDATION_FAILED", detail: "payment_day_in_closed_period", notes: sentences });
+      expect(textOf(refused)).toContain(sentences.join(" "));
+      expect(refused.result._meta?.["comvenio/confirmation"]).toBeUndefined();
+      reverseCheck = answer([cash(2022, { amount_cents: 1000, entry_ids: way.entryIds })], { refusals: ["payment_day_in_closed_period", "payment_date_receipt_required"] });
+      const both = await rpc(way.tool, { input: way.input as Record<string, JsonValue>, idempotency_key: nextKey() });
+      expect(both.result.structuredContent).toMatchObject({ code: "VALIDATION_FAILED", detail: "payment_day_in_closed_period" });
+      expect(both.result.structuredContent.notes).toHaveLength(3);
+      expect(textOf(both)).toContain("Ein Storno, das den Bestand des geprüften Jahres 2022 ändert, braucht einen Beleg");
+      expect(posts(way.write)).toHaveLength(0);
+    });
+
     test(`§ 4 no. 2 ${way.name}: case A — no hint, no confirmed plans`, async () => {
       reverseCheck = answer([]);
       const shown = await rpc(way.tool, { input: way.input as Record<string, JsonValue>, idempotency_key: nextKey() });

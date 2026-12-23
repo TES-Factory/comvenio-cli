@@ -354,16 +354,20 @@ dann eine neue Vorschau anfordern.
 **Beleg, Kasse und Steuerhinweis** (Vertrag finanz-fluss v1.5). Verschiebt ein Vermerk Geld in ein
 **geprüftes** Jahr oder aus ihm, braucht er einen Beleg (`receipt_file_id`, etwa den Kontoauszug);
 ein Vermerk innerhalb des Jahres braucht keinen. Ein Vermerk darf das Kassenbuch eines
-abgeschlossenen Jahres an keinem Tag neu oder tiefer unter null bringen. Beides meldet schon die
+abgeschlossenen Jahres an keinem Tag neu oder tiefer unter null bringen. Und er darf einem von Hand
+eingetragenen Anfangsbestand des Folgejahres nicht widersprechen (finanz-fluss v1.7): Hat das Konto im
+abgeschlossenen Jahr des Zahlungstags noch keinen eigenen Stand, führt der Weg über dieses Jahr
+(wiedereröffnen, Anfangsbestand eintragen oder die Differenz buchen, Zahlungstag erfassen, wieder
+abschließen). Alle drei Gründe meldet schon die
 Vorschau: Sie bietet dann keine Bestätigung an, sendet nichts und nennt den Code
-(`payment_date_receipt_required` oder `cash_negative`) mit einem Satz, etwa „Ein Vermerk, der Geld
+(`payment_day_in_closed_period`, `payment_date_receipt_required` oder `cash_negative`) mit einem Satz, etwa „Ein Vermerk, der Geld
 in das geprüfte Jahr 2022 oder aus ihm verschiebt, braucht einen Beleg (receipt_file_id), etwa den
 Kontoauszug. Nichts wurde geschrieben.“ Berührt ein erlaubter Vermerk eine Kasse, sagt die
 Vorschau, dass sich die Tagesbestände im Kassenbuch des Jahres ändern und kein Tag unter null
 fällt. Verschiebt er Geld in ein abgeschlossenes Jahr oder aus ihm, steht in der Vorschau der
 bedingte Hinweis auf § 153 Abs. 1 AO (ggf. § 63 Abs. 3 AO) in Kurzform; den vollen Satz des
 Finanzdienstes zeigen die Angaben der Vorschau (`preview_effects`, `tax_note`). Lehnt der Dienst
-erst beim Bestätigen mit einem der beiden Codes ab, hat sich der Stand seit der Vorschau geändert;
+erst beim Bestätigen mit einem der drei Codes ab, hat sich der Stand seit der Vorschau geändert;
 nichts wurde geschrieben, bitte eine neue Vorschau anfordern. Kennt der Finanzdienst diese
 Prüfung noch nicht, schreibt die CLI keinen Vermerk, der ein abgeschlossenes Jahr berührt
 (`CONFLICT`).

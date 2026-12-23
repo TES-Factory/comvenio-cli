@@ -45,6 +45,10 @@ const SHORT_TAX = "Wurde für ein betroffenes Jahr schon eine Steuererklärung o
 const CASH_SENTENCE = "Der Vermerk ändert die Tagesbestände der Kasse (Kasse Kennung cacacaca) im Kassenbuch von 2022; kein Tag fällt dadurch unter null.";
 const RECEIPT_REFUSAL = "Ein Vermerk, der Geld in das geprüfte Jahr 2022 oder aus ihm verschiebt, braucht einen Beleg (receipt_file_id), etwa den Kontoauszug. Nichts wurde geschrieben.";
 const CASH_REFUSAL = "Der Vermerk ließe die Kasse (Kasse Kennung cacacaca) am 30.12.2022 im abgeschlossenen Jahr 2022 auf -5,00 € fallen. Das Kassenbuch eines abgeschlossenen Jahres darf nicht unter null fallen. Nichts wurde geschrieben.";
+// finanz-fluss v1.7 § 2 no. 8, § 5 no. 1: an opening entered by hand. The check route names only the
+// code, so the way holds in all three cases (no opening, opening from the year before, next year closed).
+const OPENING_REFUSAL = "Das Konto hat im abgeschlossenen Jahr dieses Zahlungstags noch keinen eigenen Stand, und sein Anfangsbestand im Jahr danach wurde von Hand eingetragen. Nichts wurde geschrieben.";
+const OPENING_WAY = "Der Weg: das abgeschlossene Jahr wiedereröffnen, dort den Anfangsbestand des Kontos eintragen oder, wenn er aus dem Vorjahr kommt, die Differenz buchen, dann den Zahlungstag erfassen und das Jahr wieder abschließen. Ist das Folgejahr auch abgeschlossen, muss es eventuell ebenfalls wiedereröffnet werden.";
 const STATE_CHANGED = "Es wurde nichts geschrieben. Der Stand hat sich seit der Vorschau geändert; bitte die Vorschau neu anfordern.";
 const OLD_SERVICE = "Der Finanzdienst kennt die Prüfung auf Beleg und Kassenbestand im abgeschlossenen Jahr noch nicht";
 
@@ -167,6 +171,8 @@ describe("finanz-fluss v1.5 § 6 through the runtime", () => {
             refuseNext = null;
             const sentence = code === "cash_negative"
               ? `cash_negative: Cash on 2022-12-30 would be -5.00 on the cash box (${cashId}) in the closed plan 2022 (${plan2022}) — a note must not take the cash book of a closed year below zero`
+              : code === "payment_day_in_closed_period"
+              ? "payment_day_in_closed_period: The account Kasse Erika Musterfrau has no opening in the closed plan 2022-01-01–2022-12-31, and its opening in the plan 2023-01-01–2023-12-31 was entered by hand — reopen the closed plan, enter the opening balance of the account there, record the payment day and close it again"
               : `payment_date_receipt_required: The note moves money into the audited plan 2022 (${plan2022}) — a note into or out of an audited year needs a receipt (receipt_file_id), such as the bank statement`;
             return Response.json({ detail: sentence }, { status: 422 });
           }
@@ -318,6 +324,10 @@ describe("finanz-fluss v1.5 § 6 through the runtime", () => {
       [answer([cashPeriod()], { refusals: ["cash_negative"], cash_shortfalls: [shortfall()] }), "cash_negative", [CASH_REFUSAL]],
       // Both codes: both sentences, the code of the first.
       [answer([cashPeriod()], { refusals: ["payment_date_receipt_required", "cash_negative"], cash_shortfalls: [shortfall()] }), "payment_date_receipt_required", [RECEIPT_REFUSAL, CASH_REFUSAL]],
+      // finanz-fluss v1.7 § 2 no. 8, § 5 no. 1: the opening entered by hand, also without any closed period, before the other two.
+      [answer([], { refusals: ["payment_day_in_closed_period"] }), "payment_day_in_closed_period", [OPENING_REFUSAL, OPENING_WAY]],
+      [answer([period()], { refusals: ["payment_day_in_closed_period", "payment_date_receipt_required"] }), "payment_day_in_closed_period", [OPENING_REFUSAL, OPENING_WAY, RECEIPT_REFUSAL]],
+      [answer([cashPeriod()], { refusals: ["payment_day_in_closed_period", "payment_date_receipt_required", "cash_negative"], cash_shortfalls: [shortfall()] }), "payment_day_in_closed_period", [OPENING_REFUSAL, OPENING_WAY, RECEIPT_REFUSAL, CASH_REFUSAL]],
     ];
     for (const [tool, input, suffix] of [[DAY_TOOL, entryNote, ENTRY_NOTE], [GROUP_TOOL, groupNote, GROUP_NOTE]] as const) {
       for (const [shape, code, sentences] of cases) {
@@ -386,8 +396,8 @@ describe("finanz-fluss v1.5 § 6 through the runtime", () => {
     expect(writes(ENTRY_NOTE)).toHaveLength(before);
   });
 
-  test("§ 6 no. 3: 422 payment_date_receipt_required or cash_negative at the confirmation — the code passes, the state changed, nothing written", async () => {
-    for (const code of ["payment_date_receipt_required", "cash_negative"]) {
+  test("§ 6 no. 3: 422 payment_day_in_closed_period, payment_date_receipt_required or cash_negative at the confirmation — the code passes, the state changed, nothing written", async () => {
+    for (const code of ["payment_day_in_closed_period", "payment_date_receipt_required", "cash_negative"]) {
       check = answer([period()]);
       const shown = await rpc(DAY_TOOL, { input: entryNote, idempotency_key: nextKey() });
       expect(shown.result.isError).not.toBe(true);
@@ -411,6 +421,8 @@ describe("finanz-fluss v1.5 § 6 through the runtime", () => {
       // an unknown refusal, or closed_period_confirmation_required (never in refusals).
       answer([period()], { refusals: ["closed_period_confirmation_required"] }),
       answer([period()], { refusals: ["cash_negative", "payment_date_receipt_required"], cash_shortfalls: [shortfall()] }),
+      // v1.7 § 5 no. 1: payment_day_in_closed_period stands before the other two.
+      answer([period()], { refusals: ["payment_date_receipt_required", "payment_day_in_closed_period"] }),
       // cash_negative without a shortfall, or a shortfall without cash_negative.
       answer([cashPeriod()], { refusals: ["cash_negative"] }),
       answer([cashPeriod()], { cash_shortfalls: [shortfall()] }),

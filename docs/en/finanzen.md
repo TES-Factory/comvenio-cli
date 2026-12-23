@@ -302,13 +302,17 @@ preview.
 **Receipt, cash box and tax note** (contract finanz-fluss v1.5). A note that moves money into or
 out of an **audited** year needs a receipt (`receipt_file_id`, such as the bank statement); a note
 within the year needs none. A note must not take the cash book of a closed year to a new or deeper
-minus on any day. The preview already reports both: it offers no confirmation, sends nothing and
-names the code (`payment_date_receipt_required` or `cash_negative`) with a sentence. If an allowed
+minus on any day. And it must not contradict an opening balance of the following year that was entered
+by hand (finanz-fluss v1.7): if the account has no state of its own yet in the closed year of the
+payment day, the way leads over that year (reopen it, enter the opening balance or book the
+difference, record the payment day, close it again). The preview already reports all three: it offers
+no confirmation, sends nothing and names the code (`payment_day_in_closed_period`,
+`payment_date_receipt_required` or `cash_negative`) with a sentence. If an allowed
 note touches a cash box, the preview says that the daily balances in the cash book of the year
 change and no day falls below zero. If it moves money into or out of a closed year, the preview
 carries the conditional note on § 153 (1) AO (possibly § 63 (3) AO) in short form; the full
 sentence of the finance service is in the details of the preview (`preview_effects`, `tax_note`).
-If the service refuses only at the confirmation with one of the two codes, the state changed since
+If the service refuses only at the confirmation with one of the three codes, the state changed since
 the preview; nothing was written, request a new preview. If the finance service does not know this
 check yet, the CLI writes no note that touches a closed year (`CONFLICT`).
 
