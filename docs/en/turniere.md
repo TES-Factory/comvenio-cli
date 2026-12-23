@@ -292,8 +292,8 @@ carries it out. If something changed in the meantime, the preview is no longer v
    start, a registration deadline and an age class; the refusal names what is missing. If the postal
    address or email address of your own club is missing, enter it with `cai.club.02.update`.
 4. Find clubs (`search`) and invite them (`invite`). A club without Comvenio gets an email: give `name`, `email` and
-   `address_source`, which says where the address comes from. A club gets at most two messages in 72 hours. If the
-   result says `too_early`, `can_remind_at` gives the time from which it works again.
+   `address_source`, which says where the address comes from. A club gets at most two invitations or
+   reminders in 72 hours. If the result says `too_early`, `can_remind_at` gives the time from which it works again.
 5. Read the state (`overview`): clubs, teams, free places and, under `todo`, what is open. Correct an invitation
    (`correct`), send a reminder (`remind`) or withdraw the invitation (`revoke`).
 6. View a team (`team`), confirm it (`confirm`), put it on the waiting list (`waitlist`), reject it (`reject` with
