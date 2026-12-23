@@ -37,7 +37,7 @@ def main() -> int:
         raise SystemExit(f"checks without a text or without a step: {sorted(sums.keys() ^ texts['ergebnisse'].keys())}")
 
     folder = git("rev-parse", "--show-prefix").rstrip("/")
-    fields = {**texts["felder"], "Treiber": f"{folder}/driver.py @ {ran['driver']}", "Personas": f"{folder}/ground.py @ {ran['driver']}",
+    fields = {**texts["felder"], "Treiber": f"{folder}/driver.py @ {ran['driver']}", "Personas": f"tests/simulation/clubs/world.py @ {ran['sim1']}",  # of the tournament-service
               "Commit": f"comvenio-cli @ {ran['cli']}", "Erwartungsliste": f"{folder}/erwartung.json @ {ran['driver']}",
               "Gegenstände": ", ".join(x["gegenstand"] for x in expected), "Stichtage": ", ".join(sorted({x["stichtag"] for x in expected}))}
     report = run / "bericht.md"

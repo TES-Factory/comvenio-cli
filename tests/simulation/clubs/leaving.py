@@ -22,7 +22,7 @@ def leaving(sim) -> None:
     mine = lambda club, op, **more: {"operation": op, "tournament_id": t, "invitation_id": sim.club(t, club.name)["invitation_id"], "expected_version": sim.club(t, club.name)["version"], **more}  # noqa: E731
     report = lambda key: {"operation": "report", "tournament_id": t, "team_season_id": sim.stock[key]["season"], "request_id": rid(), "roster": sim.squad(key), "notice": 1}  # noqa: E731
 
-    with run.step("Hanna, Gero, Gustav, Bodo", "AUSL-1", "Aufbau: zwei Vereine, drei Meldungen, eine davon bestätigt", art="vorbereitung") as (c, out):
+    with run.step("Hanna, Gero, Gustav, Bodo", "AUSL-1", "Aufbau: zwei Vereine, drei Meldungen, eine davon bestätigt") as (c, out):
         cli.do("Hanna", "03", {"operation": "update", "tournament_id": t, "changes": {"age_key": "U11"}})
         cli.do("Hanna", "17", {"operation": "settings_set", "tournament_id": t, "expected_version": 1, "access": "invited"})
         cli.do("Hanna", "17", {"operation": "invite", "tournament_id": t, "request_id": rid(), "clubs": [{"club_id": A.id}, {"club_id": B.id}]})

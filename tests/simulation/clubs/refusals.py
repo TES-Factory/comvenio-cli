@@ -34,7 +34,7 @@ def refusals(sim) -> None:
         ids[key] = cli.do(person, "18", report(key))["ids"][0]
         book.answer("submitted", TITLE, TEAMS[key].club.name, f"{TEAMS[key].club.name} U11")
 
-    with run.step("Hanna, Gero, Bodo", "NEIN-1", "Aufbau: Turnier mit zwei Plätzen, zwei Vereine, drei Meldungen", art="vorbereitung") as (c, out):
+    with run.step("Hanna, Gero, Bodo", "NEIN-1", "Aufbau: Turnier mit zwei Plätzen, zwei Vereine, drei Meldungen") as (c, out):
         cli.do("Hanna", "03", {"operation": "update", "tournament_id": t, "changes": {"age_key": "U11"}})
         cli.do("Hanna", "11", {"operation": "configure", "tournament_id": t, "expected_version": sim.host("GET", f"/v2/tournaments/{t}").body["version"], "max_entries": 2, "closes_at": day(25, 18)})
         cli.do("Hanna", "17", settings(access="invited"))
