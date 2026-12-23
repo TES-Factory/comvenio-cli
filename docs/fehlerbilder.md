@@ -99,6 +99,7 @@ Ursachen und Lösung.
 | „Die Angaben sind nicht rechtzeitig beim Turnierdienst angekommen.“ | Die Verbindung war zu langsam oder unterbrochen. Es wurde nichts geändert. | Den Auftrag noch einmal senden. |
 | „Die Angaben sind zu umfangreich.“ | Der Auftrag ist größer, als der Turnierdienst annimmt. Es wurde nichts geändert. | Auf mehrere Aufträge verteilen. |
 | „Welche das sind, lässt sich gerade nicht nachsehen.“ in der Vorschau | Das CLI konnte die Vereine des Turniers nicht lesen. Der Auftrag geht trotzdem. | Vor dem Bestätigen mit `cai.turnier.17.clubs` und `overview` nachsehen. |
+| „Wahrscheinlich nicht erreichbar (…), bitte selbst informieren: …“ in der Vorschau beim Absagen, Löschen oder Verlegen | Diese Vereine nutzen Comvenio nicht. Für sie ist keine E-Mail-Adresse hinterlegt, oder die letzte E-Mail kam nicht an. | Die genannten Vereine selbst anrufen oder anschreiben. Oder vor dem Bestätigen mit `cai.turnier.17.clubs` und `correct` eine gültige Adresse eintragen, dann schreibt Comvenio ihnen. |
 | „… aber bei der Mannschaft fehlt die Altersklasse.“ | Das Trainerteam darf nur Mannschaften mit Altersklasse melden. | `age_key` mit `cai.team.04.update` eintragen. |
 | „Die Vorschau kann nicht alle Vereine nennen.“ | Eine Einladung nennt zu viele Vereine auf einmal. | Auf mehrere Aufträge verteilen, je mit eigener `request_id`. |
 | „Im Stand „…“ geht das nicht, nur bei: …“, „Der Stand hat sich inzwischen geändert“ | Mannschaft oder Einladung hat einen anderen Stand als gedacht. | Mit `overview`, `team` oder `show` neu lesen und neu entscheiden. |

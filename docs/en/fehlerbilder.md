@@ -99,6 +99,7 @@ article under `fehler/` with meaning, typical causes and solution.
 | Reason “Die Angaben sind nicht rechtzeitig beim Turnierdienst angekommen.” | The connection was too slow or was interrupted. Nothing was changed. | Send the order again. |
 | Reason “Die Angaben sind zu umfangreich.” | The order is larger than the tournament service accepts. Nothing was changed. | Split it into several orders. |
 | “Welche das sind, lässt sich gerade nicht nachsehen.” in the preview | The CLI could not read the clubs of the tournament. The order still works. | Check with `cai.turnier.17.clubs` and `overview` before you confirm. |
+| “Wahrscheinlich nicht erreichbar (…), bitte selbst informieren: …” in the preview of cancelling, deleting or moving | These clubs do not use Comvenio. No email address is stored for them, or the last email was not delivered. | Call or write to the named clubs yourself. Or enter a valid address with `cai.turnier.17.clubs` and `correct` before you confirm; Comvenio then writes to them. |
 | Reason “… aber bei der Mannschaft fehlt die Altersklasse.” | The coaching staff can only report teams with an age class. | Set `age_key` with `cai.team.04.update`. |
 | Reason “Die Vorschau kann nicht alle Vereine nennen.” | One invitation names too many clubs. | Split it into several requests, each with its own `request_id`. |
 | Reason “Im Stand „…“ geht das nicht, nur bei: …” or “Der Stand hat sich inzwischen geändert” | The team or invitation is in another state than expected. | Read it again with `overview`, `team` or `show` and decide again. |
