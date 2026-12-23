@@ -272,7 +272,7 @@ describe("writing: preview, confirmation, one order", () => {
     const reads = ["tournament", "invitation_unsent", batch([club(GUEST, "TSV Wiesenegg"), club(OTHER, "SC Fichtenau", { city: null }), club(HOST, "SV Lindenau")])];
     const { summary } = await connector(HOST, reads).preview(clubs, asked);
     expect(summary).toBe("Turnier „Sommercup“: Einladung über Comvenio an SC Fichtenau. Einladung per E-Mail an die angegebene Adresse von TV Moosbach. "
-      + "Die Mail nennt den eigenen Verein mit Kontakt und enthält einen persönlichen Link. Keine Einladung bekommt, wer schon eine hat, in 72 Stunden zwei Nachrichten bekam oder keine mehr möchte; "
+      + "Die Mail nennt den eigenen Verein mit Kontakt und enthält einen persönlichen Link. Keine Einladung bekommt, wer schon eine hat, in 72 Stunden zwei Nachrichten bekam, keine mehr möchte oder eine ungültige Adresse hat; "
       + "das Ergebnis nennt es je Verein. Schon dabei, bekommt nichts Neues: TSV Wiesenegg (Wiesenegg). "
       + "Der eigene Verein wird nicht eingeladen; seine Mannschaft trägt add_team ein. Die Nachricht mit 6 Zeichen geht mit.");
     // Named twice in one order is invited once: the same account, and the same address however it is written.
@@ -317,6 +317,21 @@ describe("writing: preview, confirmation, one order", () => {
     const named = await connector(HOST, ["tournament", twice]).refusal(clubs, input("add_team", "add_team", { tournament_id: CUP }));
     expect(named.detail).toContain(`club.invitation_id (${id("21")})`);
     expect([...stale.writes(), ...old.writes(), ...place.writes()]).toHaveLength(0);
+  });
+
+  test("a message is only announced when somebody is invited", async () => {
+    const asked: Row = { operation: "invite", tournament_id: CUP, request_id: crypto.randomUUID(), message: "Servus", clubs: [{ club_id: GUEST }] };
+    const { summary } = await connector(HOST, ["tournament", "invitation_unsent", batch([club(GUEST, "TSV Wiesenegg")])]).preview(clubs, asked);
+    expect(summary).toBe("Turnier „Sommercup“: Schon dabei, bekommt nichts Neues: TSV Wiesenegg (Wiesenegg).");
+  });
+
+  test("a club without an address is not reminded, and the person reads why before confirming", async () => {
+    const noAddress = (recordedReleased as unknown as Record<string, Answer>).overview_no_address!;
+    const typed = ((noAddress.body as Row).clubs as Row[])[0]!;
+    const f = connector(HOST, [noAddress]);
+    const refused = await f.refusal(clubs, { operation: "remind", tournament_id: noAddress.path.split("/")[3]!, invitation_id: typed.invitation_id!, expected_version: typed.version! });
+    expect(refused.detail).toStartWith("Für diesen Verein ist keine E-Mail-Adresse hinterlegt.");
+    expect(f.writes()).toHaveLength(0);
   });
 
   test("a reminder that comes too early says from when it is possible", async () => {
@@ -475,18 +490,19 @@ describe("the preview promises what the service does", () => {
 describe("cancelling, deleting and moving a tournament with clubs", () => {
   const TOLD = about("told_clubs"), NOBODY = about("told_nobody");
   const HEAR = "Eingeladene und gemeldete Vereine bekommen je nach Stand eine Nachricht";
-  // SV Birkenau has declined, TV Moosbach was withdrawn.
-  const NAMED = `${HEAR}: SC Fichtenau, TSV Wiesenegg, TV Auental.`;
+  // SV Birkenau has declined, TV Moosbach was withdrawn. SC Fichtenau has not answered yet: a new date is no news to it.
+  const NAMED = `${HEAR}: SC Fichtenau, TSV Wiesenegg, TV Auental.`, MOVED = `${HEAR}: TSV Wiesenegg, TV Auental.`;
   const deleted: Answer = { ...answers.told_cancel!, method: "DELETE", path: `/v2/tournaments/${TOLD}`, body: { deleted: true, id: TOLD } };
   const moving = { operation: "update", expected_version: 1, changes: { venue: "Halle am Bach", starts_at: "2099-06-13T10:00:00Z" } };
-  const orders: [string, Action, Row, (string | Answer)[], string][] = [
-    ["cancel", control, { operation: "cancel" }, ["told_cancel"], "Turnier „Sommercup“ absagen."],
-    ["delete", edition, { operation: "delete" }, [deleted], "Turnier „Sommercup“ löschen."],
-    ["move", edition, moving, ["told_moved"], ""],
+  const orders: [string, Action, Row, (string | Answer)[], string, string][] = [
+    ["cancel", control, { operation: "cancel" }, ["told_cancel"], "Turnier „Sommercup“ absagen.", NAMED],
+    ["delete", edition, { operation: "delete" }, [deleted], "Turnier „Sommercup“ löschen.", NAMED],
+    ["move", edition, moving, ["told_moved"], "", MOVED],
   ];
+  const SELF = "Wahrscheinlich nicht erreichbar (keine Adresse hinterlegt oder letzte E-Mail nicht zugestellt), bitte selbst informieren";
   const at = (tournament_id: string, status: number, body: JsonValue): Answer => ({ ...answers.told_clubs!, path: `/v2/tournaments/${tournament_id}/clubs`, status, body });
 
-  for (const [name, action, data, write, start] of orders) {
+  for (const [name, action, data, write, start, named] of orders) {
     const asked = { tournament_id: TOLD, ...data };
     const general = async (clubsAnswer: string | Answer) => (await connector(HOST, [presets, "told_head", clubsAnswer]).preview(action, asked)).summary;
 
@@ -494,7 +510,7 @@ describe("cancelling, deleting and moving a tournament with clubs", () => {
       const f = connector(HOST, [presets, "told_head", "told_clubs", ...write]);
       const { summary } = await f.confirmed(action, asked);
       expect(summary).toStartWith(start);
-      expect(summary).toEndWith(` ${NAMED}`);
+      expect(summary).toEndWith(` ${named}`);
       // Asked once: the confirming step does not need the names.
       expect(f.sent.filter((entry) => entry.path.endsWith("/clubs"))).toHaveLength(1);
     });
@@ -518,6 +534,23 @@ describe("cancelling, deleting and moving a tournament with clubs", () => {
       }
     });
 
+    test(`${name}: a club that no message reaches is named for the person to tell`, async () => {
+      const mixed = structuredClone(answers.told_clubs!), all = (mixed.body as Row).clubs as Row[];
+      const accepted = all.find((entry) => entry.name === "TV Auental")!;
+      const byMail = (club: string, more: Row): Row => ({ ...accepted, club_id: null, name: club, mail_status: null, can_remind_at: null, ...more });
+      all.push(byMail("SV Eichenried", {}), byMail("FC Haselbach", { mail_status: "failed" }),
+        byMail("TSV Erlengrund", { mail_status: "sent", can_remind_at: "2099-01-01T11:00:00+00:00" }),
+        // A new link that was dropped leaves no mail status behind, but the address is there.
+        byMail("SV Ulmenhof", { can_remind_at: "2026-12-23T10:00:00+00:00" }),
+        byMail("SC Weidenau", { status: "declined" }));
+      const summary = await general(mixed);
+      expect(summary).toEndWith(` ${named.slice(0, -1)}, TSV Erlengrund, SV Ulmenhof. ${SELF}: SV Eichenried, FC Haselbach.`);
+      (mixed.body as Row).clubs = [byMail("SV Eichenried", {})];
+      const alone = await general(mixed);
+      expect(alone).toEndWith(` ${SELF}: SV Eichenried.`);
+      expect(alone).not.toContain(HEAR);
+    });
+
     test(`${name}: a failed lookup is said and stops nothing`, async () => {
       for (const failed of [at(TOLD, 503, { detail: "service_unavailable" }), at(TOLD, 500, { detail: "x" }), at(TOLD, 403, { detail: "forbidden" })]) {
         const f = connector(HOST, [presets, "told_head", failed, ...write]);
@@ -527,6 +560,24 @@ describe("cancelling, deleting and moving a tournament with clubs", () => {
     });
   }
 
+  test("a move is news only to who takes part", async () => {
+    for (const [status, team, hears] of [["accepted", "withdrawn", false], ["accepted", "rejected", false], ["invited", "submitted", true], ["accepted", "waitlist", true]] as const) {
+      const one = structuredClone(answers.told_clubs!), first = ((one.body as Row).clubs as Row[])[0]!;
+      (one.body as Row).clubs = [{ ...first, status, teams: [{ team_id: id("77"), status: team }] }];
+      const { summary } = await connector(HOST, [presets, "told_head", one]).preview(edition, { ...moving, tournament_id: TOLD });
+      expect([status, team, summary.includes(HEAR)]).toEqual([status, team, hears]);
+    }
+  });
+
+  test("deleting a tournament that is cancelled or over tells nobody", async () => {
+    for (const status of ["cancelled", "finished"]) {
+      const f = connector(HOST, [presets, { ...answers.told_head!, body: { ...(answers.told_head!.body as Row), status } }]);
+      const { summary } = await f.preview(edition, { operation: "delete", tournament_id: TOLD });
+      expect(summary).not.toContain("Verein");
+      expect(f.sent.some((entry) => entry.path.endsWith("/clubs"))).toBe(false);
+    }
+  });
+
   test("only another start or venue is a move", async () => {
     const f = connector(HOST, [presets, "told_head"]);
     const { summary } = await f.preview(edition, { operation: "update", tournament_id: TOLD, expected_version: 1, changes: { title: "Herbstcup" } });
@@ -534,7 +585,7 @@ describe("cancelling, deleting and moving a tournament with clubs", () => {
     expect(f.sent.some((entry) => entry.path.endsWith("/clubs"))).toBe(false);
     for (const changes of [{ venue: null }, { starts_at: "2099-06-13T10:00:00Z" }] as Row[]) {
       const moved = await connector(HOST, [presets, "told_head", "told_clubs"]).preview(edition, { operation: "update", tournament_id: TOLD, expected_version: 1, changes });
-      expect(moved.summary).toEndWith(NAMED);
+      expect(moved.summary).toEndWith(MOVED);
     }
   });
 

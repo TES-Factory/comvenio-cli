@@ -64,19 +64,32 @@ function publicNames(age_key: JsonValue | undefined, status: JsonValue | undefin
 }
 
 /**
- * Cancelling, deleting or moving a tournament: the clubs that may hear of it, "" where the area is off or no club takes
- * part. Who really gets a message is the service's rule (an unanswered invitation hears nothing of a move, nobody hears
- * of the deletion of a finished tournament). Here stands everybody who neither declined nor was withdrawn, and those who
- * did but still have a team in.
+ * A club without an account that has no address. A wrong address is deleted and stays as "failed"; a new link that was
+ * dropped leaves no status behind, but such a club can still be reminded.
  */
-export async function clubsNotice(tournament_id: string, room: number, context: RequestContext, client: ComvenioApiClient): Promise<string> {
+const noAddress = (club: Row) => !club.club_id && !club.can_remind_at && (!club.mail_status || club.mail_status === "failed");
+
+/**
+ * Cancelling, deleting or moving a tournament: the clubs that may hear of it, "" where the area is off or no club takes
+ * part. Who really gets a message is the service's rule. Here stands everybody who neither declined nor was withdrawn,
+ * and those who did but still have a team in; of a move only who takes part. A club that no message reaches stands
+ * apart, for the person to tell.
+ */
+export async function clubsNotice(tournament_id: string, moves: boolean, room: number, context: RequestContext, client: ComvenioApiClient): Promise<string> {
   const text = "Eingeladene und gemeldete Vereine bekommen je nach Stand eine Nachricht";
+  const self = "Wahrscheinlich nicht erreichbar (keine Adresse hinterlegt oder letzte E-Mail nicht zugestellt), bitte selbst informieren";
   try {
     const { clubs } = await client.request<Row>({
       method: "GET", service: "tournament", path: `/v2/tournaments/${tournament_id}/clubs`, query: { club_id: context.club_id!, view: "management" }, context,
     });
-    const names = rows(clubs).filter((club) => !["declined", "revoked"].includes(String(club.status)) || rows(club.teams).some(isIn)).map((club) => shown(club.name, "ein Verein ohne lesbaren Namen"));
-    return names.length ? `${text}: ${list(names, room - text.length - 60, "overview")}.` : "";
+    const concerned = rows(clubs).filter((club) => rows(club.teams).some(isIn)
+      || (moves ? club.status === "accepted" && !rows(club.teams).length : !["declined", "revoked"].includes(String(club.status))));
+    const lost = (club: Row) => noAddress(club) || !club.club_id && club.mail_status === "failed"; // or its address does not work
+    const named = (some: Row[]) => some.map((club) => shown(club.name, "ein Verein ohne lesbaren Namen"));
+    const [reached, alone] = [named(concerned.filter((club) => !lost(club))), named(concerned.filter(lost))];
+    const second = alone.length ? `${self}: ${list(alone, reached.length ? 200 : room - self.length - 60, "overview")}.` : "";
+    const first = reached.length ? `${text}: ${list(reached, room - text.length - second.length - 60, "overview")}.` : "";
+    return [first, second].filter(Boolean).join(" ");
   } catch (error) {
     if (isConnectorError(error) && error.code === "NOT_FOUND") return "";
     return `${text}. Welche das sind, lässt sich gerade nicht nachsehen.`;
@@ -200,10 +213,10 @@ export async function clubsPreview(action: string, input: Row, context: RequestC
       invited.length ? `Einladung über Comvenio an ${invited.join(", ")}.` : "",
       mailed.length ? `Einladung per E-Mail an die angegebene Adresse von ${mailed.join(", ")}. Die Mail nennt den eigenen Verein mit Kontakt und enthält einen persönlichen Link.` : "",
       // Only the service knows these; its answer names them per club.
-      invited.length || mailed.length ? "Keine Einladung bekommt, wer schon eine hat, in 72 Stunden zwei Nachrichten bekam oder keine mehr möchte; das Ergebnis nennt es je Verein." : "",
+      invited.length || mailed.length ? "Keine Einladung bekommt, wer schon eine hat, in 72 Stunden zwei Nachrichten bekam, keine mehr möchte oder eine ungültige Adresse hat; das Ergebnis nennt es je Verein." : "",
       known.length ? `Schon dabei, bekommt nichts Neues: ${known.join(", ")}.` : "",
       ids.includes(own) ? "Der eigene Verein wird nicht eingeladen; seine Mannschaft trägt add_team ein." : "",
-      typeof input.message === "string" ? `Die Nachricht mit ${[...input.message].length} Zeichen geht mit.` : "",
+      typeof input.message === "string" && (invited.length || mailed.length) ? `Die Nachricht mit ${[...input.message].length} Zeichen geht mit.` : "",
     ].filter(Boolean).join(" ");
     return result(subject, text);
   }
@@ -213,6 +226,7 @@ export async function clubsPreview(action: string, input: Row, context: RequestC
     const byMail = club.club_id === null || club.club_id === undefined;
     const subject = `Verein „${name}“`;
     if (op === "remind") {
+      if (byMail && noAddress(club)) refuse({ detail: "address_missing" });
       if (typeof club.can_remind_at === "string" && Date.parse(club.can_remind_at) > Date.now()) refuse({ detail: "remind_too_early", can_remind_at: club.can_remind_at });
       return result(subject, !byMail ? "Erinnerung an die Einladung über Comvenio."
         : club.status === "invited" ? "Erinnerung per E-Mail an die hinterlegte Adresse, mit neuem Link."

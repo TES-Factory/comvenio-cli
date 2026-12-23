@@ -44,14 +44,16 @@ async function subject(input: JsonObject, definition: K9ActionDefinition, contex
 }
 
 /** Cancelled, deleted, another start or venue: what the person reads instead of the summary when clubs hear of it. */
-async function withClubs(definition: K9ActionDefinition, op: string, input: JsonObject, context: RequestContext, client: ComvenioApiClient, effects: JsonValue[], sentence: string): Promise<{ shown?: string }> {
+async function withClubs(definition: K9ActionDefinition, op: string, input: JsonObject, context: RequestContext, client: ComvenioApiClient, effects: JsonValue[], sentence: string, state: JsonValue | null = null): Promise<{ shown?: string }> {
   const edition = definition.action_id === "cai.turnier.03.tournament";
   const moves = edition && op === "update" && ["starts_at", "venue"].some((key) => key in record(input.changes ?? null));
   const ends = edition && op === "delete" || definition.action_id === "cai.turnier.05.control" && op === "cancel";
   // The confirming step does not ask again and is not bound to the names: neither a club that joined in between nor a
   // lookup that fails may stop a cancellation.
   if (!moves && !ends || input.confirmation) return {};
-  const notice = await clubsNotice(String(input.tournament_id), 1_000 - sentence.length, context, client);
+  // Its clubs have heard of the cancellation, or it took place: the service tells nobody of the deletion.
+  if (["cancelled", "finished"].includes(String(record(state).status))) return {};
+  const notice = await clubsNotice(String(input.tournament_id), moves, 1_000 - sentence.length, context, client);
   if (!notice) return {};
   effects.push({ type: "clubs_notice" });
   return { shown: `${sentence} ${notice}` };
@@ -101,6 +103,6 @@ export async function buildK9Preview(definition: K9ActionDefinition, operation: 
     summary: `${definition.source_action}: ${operation.operation} benötigt eine zweite, unveränderte Bestätigung.`,
     effects,
     ...await withClubs(definition, operation.operation, input, context, client, effects,
-      `Turnier${current.state ? ` „${shown(current.label, "ohne lesbaren Titel")}“` : ""} ${control ? "absagen" : "löschen"}.`),
+      `Turnier${current.state ? ` „${shown(current.label, "ohne lesbaren Titel")}“` : ""} ${control ? "absagen" : "löschen"}.`, current.state),
   };
 }

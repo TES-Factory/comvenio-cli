@@ -191,7 +191,7 @@ describe("clubs and teams through the runtime", () => {
       };
       const [told, off] = [await read(["told_clubs"]), await read(["told_off"])];
       expect(told).toStartWith(start);
-      expect(told).toEndWith(` ${named}`);
+      expect(told).toEndWith(` ${data.operation === "update" ? named.replace("SC Fichtenau, ", "") : named}`);
       expect(off).not.toContain("Vereine");
       if (data.operation !== "update") expect(off).toMatch(/^Comvenio: .* wird erst nach deiner Bestätigung ausgeführt\.$/u);
     }

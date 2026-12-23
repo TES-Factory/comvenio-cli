@@ -71,12 +71,12 @@ export function connectorToolActionId(tool: ConnectorTool): string | null {
     : null;
 }
 
-/** DNS failure or refused connection: the request was never sent. */
+/** DNS failure, refused connection or rejected certificate: the request was never sent. */
 export function connectionNeverOpened(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   const code = (error as { code?: unknown }).code;
   const text = `${typeof code === "string" ? code : ""} ${error.message}`;
-  return /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ConnectionRefused|getaddrinfo/u.test(text);
+  return /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ConnectionRefused|getaddrinfo|CERT|UNABLE_TO_VERIFY/u.test(text);
 }
 
 export class ConnectorClientError extends Error {
@@ -203,8 +203,8 @@ export class CliConnectorClient {
         }),
       });
     } catch (error) {
-      // The request never reached the connector (name not resolvable,
-      // connection refused): nothing can have run, so this is a plain
+      // The request never reached the connector (name not resolvable, connection
+      // refused, certificate rejected): nothing can have run, so this is a plain
       // UPSTREAM_UNAVAILABLE, not an unknown error. After anything else — a
       // timeout, a closed connection — a write may have been carried out.
       if (connectionNeverOpened(error)) {
@@ -224,11 +224,17 @@ export class CliConnectorClient {
     } catch (error) {
       throw mayHaveRun ? outcomeUnknown() : error;
     }
-    let payload: JsonRpcResponse;
+    let payload: JsonRpcResponse | null = null;
     try {
-      payload = JSON.parse(raw) as JsonRpcResponse;
-    } catch {
-      if (mayHaveRun) throw outcomeUnknown();
+      payload = object(JSON.parse(raw)) as JsonRpcResponse | null;
+    } catch { /* no JSON */ }
+    // Only the connector's own answer to this request says how a write ended; its refusals carry the id null. Anything
+    // else leaves that open, also readable JSON: the gateway reports a lost connection as {"error":"Gateway error"}.
+    const answered = payload !== null && (object(payload.error)
+      ? payload.id === id || payload.id === null || payload.id === undefined
+      : payload.id === id && object(payload.result) !== null);
+    if (mayHaveRun && !answered) throw outcomeUnknown();
+    if (!payload) {
       throw new ConnectorClientError(
         `Der Connector hat keine gültige JSON-Antwort geliefert (HTTP ${response.status}).`,
       );
@@ -281,7 +287,8 @@ export class CliConnectorClient {
     const result = await this.#request("tools/call", {
       name,
       arguments: arguments_,
-      // Only a write carries an idempotency key; the caller leaves it out for an action it knows to read.
+      // A write always carries an idempotency key. So does a read the CLI has no hint about yet; it then ends as
+      // OUTCOME_UNKNOWN as well, which asks for nothing harmful.
     }, typeof arguments_.idempotency_key === "string");
     if (result.isError === true) {
       const structured = object(result.structuredContent);
