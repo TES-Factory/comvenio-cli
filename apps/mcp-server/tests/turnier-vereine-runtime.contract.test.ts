@@ -197,6 +197,23 @@ describe("clubs and teams through the runtime", () => {
     }
   });
 
+  test("deleting a tournament that is cancelled or over: the person reads which one, and of no club", async () => {
+    const tournament_id = answers.told_head!.path.split("/")[3]!, before = answers.told_head!.body;
+    for (const status of ["cancelled", "finished"]) {
+      answers.told_head!.body = { ...before, status };
+      try {
+        const sent = serve(["told_head", "presets"]);
+        await runtime(HOST, async (call) => {
+          const first = await call("cai.turnier.03.tournament", { input: { operation: "delete", tournament_id }, idempotency_key: crypto.randomUUID() });
+          expect(first.structuredContent.data.preview.safe_summary).toBe("Turnier „Sommercup“ löschen.");
+        });
+        expect(sent.some((entry) => entry.includes("/clubs"))).toBe(false);
+      } finally {
+        answers.told_head!.body = before;
+      }
+    }
+  });
+
   test("while the area is off the message says so", async () => {
     serve(["off_guest", "off_invitations"]);
     await runtime(GUEST, async (call) => {
