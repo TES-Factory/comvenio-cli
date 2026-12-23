@@ -508,6 +508,16 @@ describe("cancelling, deleting and moving a tournament with clubs", () => {
       expect([nobody, await general(left)]).toEqual([off, off]);
     });
 
+    test(`${name}: a club that was withdrawn or declined and still has a team in hears of it`, async () => {
+      for (const status of ["submitted", "waitlist", "confirmed", "rejected", "withdrawn"]) {
+        const still = structuredClone(answers.told_clubs!);
+        const gone = ((still.body as Row).clubs as Row[]).find((entry) => entry.status === "revoked")!;
+        gone.teams = [{ team_id: id("77"), status }];
+        const summary = await general(still);
+        expect([status, summary.includes(String(gone.name))]).toEqual([status, ["submitted", "waitlist", "confirmed"].includes(status)]);
+      }
+    });
+
     test(`${name}: a failed lookup is said and stops nothing`, async () => {
       for (const failed of [at(TOLD, 503, { detail: "service_unavailable" }), at(TOLD, 500, { detail: "x" }), at(TOLD, 403, { detail: "forbidden" })]) {
         const f = connector(HOST, [presets, "told_head", failed, ...write]);

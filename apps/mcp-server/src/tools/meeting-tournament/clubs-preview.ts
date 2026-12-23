@@ -9,6 +9,8 @@ import { fail, type Row } from "./management.ts";
 // what becomes public, what cannot be undone. Read under the current rights right before both steps; the confirmation
 // is bound to the sentence (policies.ts), so it only holds for what was shown.
 
+/** A team that is reported, waiting or confirmed: only these count for its club. */
+const isIn = (team: Row) => ["submitted", "waitlist", "confirmed"].includes(String(team.status));
 const row = (value?: JsonValue): Row => value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
 const rows = (value?: JsonValue): Row[] => Array.isArray(value) ? value.map((item) => row(item)) : [];
 const words = (value?: JsonValue): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
@@ -64,7 +66,8 @@ function publicNames(age_key: JsonValue | undefined, status: JsonValue | undefin
 /**
  * Cancelling, deleting or moving a tournament: the clubs that may hear of it, "" where the area is off or no club takes
  * part. Who really gets a message is the service's rule (an unanswered invitation hears nothing of a move, nobody hears
- * of the deletion of a finished tournament). Here stands everybody who neither declined nor was withdrawn.
+ * of the deletion of a finished tournament). Here stands everybody who neither declined nor was withdrawn, and those who
+ * did but still have a team in.
  */
 export async function clubsNotice(tournament_id: string, room: number, context: RequestContext, client: ComvenioApiClient): Promise<string> {
   const text = "Eingeladene und gemeldete Vereine bekommen je nach Stand eine Nachricht";
@@ -72,7 +75,7 @@ export async function clubsNotice(tournament_id: string, room: number, context: 
     const { clubs } = await client.request<Row>({
       method: "GET", service: "tournament", path: `/v2/tournaments/${tournament_id}/clubs`, query: { club_id: context.club_id!, view: "management" }, context,
     });
-    const names = rows(clubs).filter((club) => club.status !== "declined" && club.status !== "revoked").map((club) => shown(club.name, "ein Verein ohne lesbaren Namen"));
+    const names = rows(clubs).filter((club) => !["declined", "revoked"].includes(String(club.status)) || rows(club.teams).some(isIn)).map((club) => shown(club.name, "ein Verein ohne lesbaren Namen"));
     return names.length ? `${text}: ${list(names, room - text.length - 60, "overview")}.` : "";
   } catch (error) {
     if (isConnectorError(error) && error.code === "NOT_FOUND") return "";
@@ -216,7 +219,7 @@ export async function clubsPreview(action: string, input: Row, context: RequestC
           : "E-Mail mit neuem Link an die hinterlegte Adresse. Der Verein hat schon geantwortet und wird nicht noch einmal gefragt.");
     }
     if (op === "revoke") {
-      const teams = rows(club.teams).filter((team) => ["submitted", "waitlist", "confirmed"].includes(String(team.status)));
+      const teams = rows(club.teams).filter(isIn);
       const confirmed = teams.filter((team) => team.status === "confirmed").length;
       // Without an account only an address reaches the club; one that never had a mail has none. "failed" also stands for
       // an address reported as wrong, which the service has deleted.
