@@ -193,11 +193,13 @@ class Cli:
         """Whom the preview named, against whom a notice or a mail really reached. What goes to nobody but the person who
         gave the order is no news to anybody else; the ledger still counts it."""
         notices, mails = after[0] - before[0], after[1] - before[1]
+        inboxes = {k[1] for k in notices}
         notices = Counter({k: n for k, n in notices.items() if k[0] != person or any(x[1] == k[1] and x[0] != person for x in notices)})
         clubs = {(inbox, "comvenio") for _, inbox, *_ in notices} | {(self.club_of(to), "mail") for to, *_ in mails}
         named = {(club or claims["gegenstand"], way) for club, way in claims.get("an", [])}
         if "je_nach_stand" in claims or "selbst" in claims:  # the preview may name a wider circle; in these scenes it does not have to
-            c.eq("Vereine mit Nachricht und in der Vorschau genannte", sorted({x for x, _ in clubs}), sorted(set(claims.get("je_nach_stand", []))))
+            # the own club too, also where only the person who gave the order hears of it
+            c.eq("Vereine mit Nachricht und in der Vorschau genannte", sorted(inboxes | {x for x, way in clubs if way == "mail"}), sorted(set(claims.get("je_nach_stand", []))))
             return
         if claims.get("rückt_nach"):  # the club that moves up is not named
             clubs = {x for x in clubs if (x[0], "") in named or x in named or not self.moved_up(x[0], notices, mails)}
