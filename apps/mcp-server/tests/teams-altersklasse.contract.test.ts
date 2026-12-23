@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import type { JsonValue } from "@comvenio/connector-contracts";
+import type { ComvenioApiClient } from "@comvenio/comvenio-client";
+import type { JsonValue, RequestContext } from "@comvenio/connector-contracts";
 
 import recorded from "./fixtures/tournament-clubs.json" with { type: "json" };
 import team from "../../../src/schema/team.json" with { type: "json" };
+import { notSavedFields } from "../src/field-not-saved.ts";
+import { K7_ACTION_HANDLERS as handlers } from "../src/tools/identity-club-member-team-role/handlers.ts";
 import { K7_ACTION_SCHEMAS as schemas } from "../src/tools/identity-club-member-team-role/index.ts";
 
 // Contract sport-register v1: the sports STOCKSPORT and DARTS and the age class of a team. The answers were given by the
@@ -59,6 +62,25 @@ describe("age class and new sports of a team", () => {
     }
     for (const action of ["cai.team.02.show", "cai.team.03.create", "cai.team.04.update", "cai.teams.02.show", "cai.teams.03.create", "cai.teams.04.update"] as const) {
       expect(schemas[action].output.parse(answers.member_team_update!.body)).toMatchObject({ sport_type: "DARTS", age_key: "O50" });
+    }
+  });
+
+  test("an age class the service did not keep is reported, and only that", async () => {
+    const saved = answers.member_team_update!.body as Row;
+    const { age_key: _none, ...older } = saved;
+    const context = { club_id: clubId, request_id: crypto.randomUUID() } as RequestContext;
+    const run = (action: (typeof CREATE | typeof UPDATE)[number], fields: Row, answer: Row) => handlers[action]!(
+      { club_id: clubId, ...(action.includes(".03.") ? { team: fields } : { team_id: teamId, changes: fields }) }, context,
+      { timeout_ms: 1, request: async () => structuredClone(answer) } as unknown as ComvenioApiClient);
+    for (const action of [...CREATE, ...UPDATE]) {
+      expect(await run(action, { name: "Löwen", age_key: "O50" }, saved)).toEqual(saved);
+      expect(await run(action, { age_key: null }, { ...saved, age_key: null })).toMatchObject({ age_key: null });
+      // Whoever does not send it goes on as before, whether the service derives one or does not know the field.
+      for (const answer of [saved, older]) expect(await run(action, { name: "Löwen" }, answer)).toEqual(answer);
+      for (const [sent, answer] of [["U11", older], ["U11", saved], ["U11", { ...saved, age_key: null }], [null, saved], [null, older]] as [string | null, Row][]) {
+        const error = await run(action, { name: "Löwen", age_key: sent }, answer).then(() => null, (thrown: unknown) => thrown);
+        expect(notSavedFields(error)).toEqual(["age_key"]);
+      }
     }
   });
 

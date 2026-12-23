@@ -144,7 +144,8 @@ Valid sport types: `FOOTBALL`, `HANDBALL`, `BASKETBALL`, `VOLLEYBALL`, `TENNIS`,
 The age class is in `age_key`: `ADULT` for adults, `U5` to `U23` for youth, `O30` to `O80` for seniors. If it is
 missing when you create a team, Comvenio derives it from `age_group` if that text is unambiguous. `null` clears it.
 Without an age class, the coaching staff cannot report the team to [tournaments of other clubs](turniere.md).
-The same applies to `cai.teams.03.create` and `cai.teams.04.update`.
+The same applies to `cai.teams.03.create` and `cai.teams.04.update`. If Comvenio does not know the age class in your
+environment yet, the command reports `FIELD_NOT_SAVED` with `age_key`; everything else is saved then.
 
 ### A team's squad
 

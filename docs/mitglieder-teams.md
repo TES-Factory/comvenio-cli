@@ -145,7 +145,8 @@ Gültige Sportarten: `FOOTBALL`, `HANDBALL`, `BASKETBALL`, `VOLLEYBALL`, `TENNIS
 Die Altersklasse steht in `age_key`: `ADULT` für Erwachsene, `U5` bis `U23` für die Jugend, `O30` bis `O80` für
 Ältere. Fehlt sie beim Anlegen, leitet Comvenio sie aus `age_group` ab, wenn der Text eindeutig ist. `null` leert sie.
 Ohne Altersklasse darf das Trainerteam die Mannschaft nicht zu [Turnieren anderer Vereine](turniere.md) melden.
-Dasselbe gilt für `cai.teams.03.create` und `cai.teams.04.update`.
+Dasselbe gilt für `cai.teams.03.create` und `cai.teams.04.update`. Kennt Comvenio die Altersklasse auf deiner Umgebung
+noch nicht, meldet der Befehl `FIELD_NOT_SAVED` mit `age_key`; die übrigen Angaben sind dann gespeichert.
 
 ### Kader eines Teams
 

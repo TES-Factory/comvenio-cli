@@ -15,7 +15,8 @@ Feld nicht übernommen. Die Meldung nennt das Feld, etwa „Feld nicht übernomm
 - Comvenio hat die Anfrage angenommen, beim Zurücklesen fehlte aber ein gesendetes Feld oder es
   hatte einen anderen Wert. Das Feld gilt als **nicht gespeichert**. Auch ein gelöschter Wert
   (`null`) gilt nur als gespeichert, wenn das Zurücklesen das Feld leer zeigt.
-- Comvenio kennt das Feld auf dieser Umgebung noch nicht, etwa ein neues Feld der Festseite.
+- Comvenio kennt das Feld auf dieser Umgebung noch nicht, etwa ein neues Feld der Festseite oder die
+  Altersklasse einer Mannschaft (`age_key`). Die übrigen Angaben sind gespeichert.
 - Das Zurücklesen selbst gelang nicht; dann ist das Feld ebenfalls nicht bestätigt.
 - Der Aufruf ist nicht gesperrt. In `--json` stehen die Felder unter `fields`.
 
