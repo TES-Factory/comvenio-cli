@@ -1,0 +1,268 @@
+import { tournamentRefusalLine, type ComvenioApiClient } from "@comvenio/comvenio-client";
+import type { JsonValue, RequestContext } from "@comvenio/connector-contracts";
+
+import { containsSensitiveRawValue } from "../../widgets/confirmation/projector.ts";
+import { addTeamBody, areaPath, clubs, NOTICE_TEXT, reportBody } from "./clubs.ts";
+import { fail, type Row } from "./management.ts";
+
+// What a person confirms before a write of cai.turnier.17 and 18 (contract turnier-vereine v1): the club it goes to,
+// what becomes public, what cannot be undone. Read under the current rights right before both steps; the confirmation
+// is bound to the sentence (policies.ts), so it only holds for what was shown.
+
+const row = (value?: JsonValue): Row => value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
+const rows = (value?: JsonValue): Row[] => Array.isArray(value) ? value.map((item) => row(item)) : [];
+const words = (value?: JsonValue): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+const MAX = 1000;
+
+/** A name from outside as one short line, or the fallback where the confirmation must not show it. */
+function shown(value: JsonValue | undefined, fallback: string, max = 120): string {
+  const text = typeof value === "string" ? value.replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}„“”"]/gu, " ").replace(/\s+/gu, " ").trim() : "";
+  if (!text || containsSensitiveRawValue(text)) return fallback;
+  const letters = [...text];
+  return letters.length > max ? `${letters.slice(0, max - 1).join("")}…` : text;
+}
+const berlin = new Intl.DateTimeFormat("de-DE", {
+  timeZone: "Europe/Berlin", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit",
+});
+const time = (value: JsonValue | undefined) => typeof value === "string" && Number.isFinite(Date.parse(value)) ? `${berlin.format(new Date(value))} Uhr` : "offen";
+const amount = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+const people = (n: number) => amount(n, "Person", "Personen");
+
+const SPORT: Record<string, string> = {
+  football: "Fußball", tennis: "Tennis", watten: "Watten", stocksport: "Stocksport", darts: "Darts", handball: "Handball",
+  volleyball: "Volleyball", basketball: "Basketball", table_tennis: "Tischtennis", other: "andere Sportart",
+};
+function age(tournament: Row): string {
+  const key = tournament.age_key;
+  if (typeof key === "string" && key !== "ADULT") return key.replace(/^O/u, "Ü");
+  return key === "ADULT" || tournament.age_class === "adults" ? "Erwachsene" : tournament.age_class === "youth" ? "Jugend" : "offen";
+}
+const HINT: Record<string, string> = {
+  roster_missing: "Kader fehlt", roster_too_small: "Kader zu klein", roster_too_large: "Kader zu groß",
+  age_check: "Altersklasse prüfen", team_too_old: "Mannschaft ist zu alt",
+};
+function hints(value?: JsonValue): string {
+  const named = words(value).flatMap((word) => HINT[word] ?? []);
+  return named.length ? ` Hinweise: ${named.join(", ")}.` : "";
+}
+
+export interface ClubsPreview { subject: string; summary: string; recoverable: boolean }
+
+export async function clubsPreview(action: string, input: Row, context: RequestContext, client: ComvenioApiClient): Promise<ClubsPreview> {
+  const op = String(input.operation);
+  const host = action === clubs;
+  const query = { club_id: context.club_id!, ...(host ? { view: "management" } : {}) };
+  const get = (path: string) => client.request<Row>({ method: "GET", service: "tournament", path, query, context });
+  const refuse = (body: Row): never => fail(context, tournamentRefusalLine(body));
+  const current = (state: Row): Row => {
+    if (state.version !== input.expected_version) refuse({ detail: "version_conflict", version: state.version ?? null });
+    return state;
+  };
+  const base = `/v2/tournaments/${input.tournament_id}`;
+  const result = (subject: string, summary: string, recoverable = false): ClubsPreview => {
+    const text = `${subject}: ${summary}`;
+    if (text.length > MAX) fail(context, "clubs_preview_too_long");
+    return { subject, summary: text, recoverable };
+  };
+  /** The title is an addition: without the right to read the tournament its number stands there. */
+  const titled = async () => {
+    try {
+      return `Turnier „${shown((await get(base)).title, String(input.tournament_id).slice(0, 8))}“`;
+    } catch {
+      return `Turnier ${String(input.tournament_id).slice(0, 8)}…`;
+    }
+  };
+  const answerText = (label: string) => {
+    if (typeof input.message !== "string") return "";
+    const text = shown(input.message, "", 500);
+    return text ? ` ${label}: „${text}“` : ` ${label} mit ${[...input.message].length} Zeichen geht mit.`;
+  };
+  const releaseText = (value?: JsonValue) => value === true
+    ? " Namen und Nummern dürfen öffentlich stehen, außer bei verborgenen Personen und Mannschaften unter U20."
+    : value === false ? " Der Kader bleibt nicht öffentlich." : "";
+  const noticeText = () => Array.isArray(input.roster) && input.roster.length ? ` ${NOTICE_TEXT}` : "";
+
+  // ── The settings: what the whole world can read afterwards ──
+  if (op === "settings_set") {
+    const settings = current(await get(`${base}/clubs/settings`));
+    const next: Row = { ...settings, ...input };
+    const view = await get(`${base}/clubs/call`);
+    const call = row(view.call);
+    const tournament = row(call.tournament);
+    const subject = `Turnier „${shown(tournament.title, String(input.tournament_id).slice(0, 8))}“`;
+    const calls = (value?: JsonValue) => value === "open" || value === "both";
+    const parts: string[] = [];
+    if (input.access !== undefined) {
+      parts.push({ off: "Vereine sind nicht mehr zugelassen", invited: "Nur eingeladene Vereine dürfen melden",
+        open: "Öffentliche Ausschreibung", both: "Einladungen und öffentliche Ausschreibung" }[String(input.access)] ?? "Zugang ändern");
+    }
+    if (input.confirm !== undefined) parts.push(input.confirm ? "Meldungen warten auf die Prüfung der Leitung" : "Meldungen gelten sofort ohne Prüfung, solange Plätze frei sind");
+    if (input.teams_per_club !== undefined) parts.push(input.teams_per_club === null ? "keine Grenze je Verein" : `höchstens ${amount(Number(input.teams_per_club), "Mannschaft", "Mannschaften")} je Verein`);
+    if (input.roster_min !== undefined || input.roster_max !== undefined) parts.push(`Kadergröße ${next.roster_min ?? "offen"} bis ${next.roster_max ?? "offen"}`);
+    if (input.reply_by !== undefined) parts.push(input.reply_by === null ? "keine Antwortfrist" : `Antwort bis ${time(input.reply_by)}`);
+    if (input.roster_public !== undefined) {
+      parts.push(input.roster_public ? "Namen und Nummern bestätigter Mannschaften werden öffentlich, wo ihr Verein es erlaubt hat (nie unter U20)" : "Kader sind nicht öffentlich");
+    }
+    let text = `${parts.join("; ")}.`;
+    if (calls(next.access)) {
+      if (view.hint) refuse({ detail: view.hint, ...(words(view.missing).length ? { missing: view.missing! } : {}) });
+      const from = row(call.host);
+      const places = row(call.places);
+      const fee = typeof tournament.entry_fee === "number" ? `${tournament.entry_fee} €` : "ohne Angabe";
+      const teams = call.action === "report_team";
+      const named = Array.isArray(call.clubs) ? rows(call.clubs) : [];
+      text += ` Öffentlich für alle, auch ohne Anmeldung: Titel, Beginn ${time(tournament.starts_at)}, Ort ${shown(tournament.venue, "offen")},`
+        + ` ${SPORT[String(tournament.sport)] ?? "Sportart"}, ${age(tournament)}, Meldeschluss ${time(tournament.closes_at)}, Startgeld ${fee},`
+        + (teams ? ` Kadergröße ${next.roster_min ?? "offen"} bis ${next.roster_max ?? "offen"},` : "")
+        + ` Plätze ${places.max === null || places.max === undefined ? "ohne Grenze" : `${places.free} von ${places.max} frei`},`
+        + `${call.waitlist_open ? " Warteliste offen," : ""} Gastgeber ${shown(from.name, "eigener Verein")} mit Logo und Ort ${shown(from.city, "offen")}`;
+      text += Array.isArray(call.clubs) ? `; bestätigte Vereine mit Logo und Mannschaften, auch künftige${named.length ? `, jetzt: ${list(named.map((club) =>
+        `${shown(club.name, "Verein")} (${words(club.teams).map((team) => shown(team, "Mannschaft")).join(", ")})`), MAX - subject.length - text.length - 180)}` : ""}.` : ".";
+      text += " Nicht öffentlich: Einladungen, Antworten, Meldungen ohne Bestätigung, Kontakte.";
+    } else if (calls(settings.access)) {
+      text += " Die öffentliche Ausschreibung und ihr Link enden sofort.";
+    }
+    return result(subject, text, true);
+  }
+
+  // ── Clubs: invite, correct, remind, revoke ──
+  const clubNames = async (ids: string[]): Promise<Map<string, string>> => {
+    if (!ids.length) return new Map();
+    const found = await client.request<JsonValue>({ method: "GET", service: "club", path: "/clubs/batch", context, query: { ids } });
+    return new Map(rows(found).filter((club) => club.is_active !== false && !club.deleted_at).map((club) => {
+      const city = shown(club.city, "", 60);
+      return [String(club.id).toLowerCase(), `${shown(club.name, `Verein ${String(club.id).slice(0, 8)}…`)}${city ? ` (${city})` : ""}`];
+    }));
+  };
+  const invitationOf = async (id: JsonValue | undefined) => {
+    const found = rows((await get(`${base}/clubs`)).clubs).find((club) => club.invitation_id === id);
+    return found ?? fail(context, "not_found");
+  };
+  if (op === "invite") {
+    const asked = rows(input.clubs);
+    const ids = asked.flatMap((club) => typeof club.club_id === "string" ? [club.club_id.toLowerCase()] : []);
+    const [subject, names, overview] = [await titled(), await clubNames(ids), await get(`${base}/clubs`)];
+    if (ids.some((id) => !names.has(id))) fail(context, "club_unknown");
+    const there = new Set(rows(overview.clubs).filter((club) => ["invited", "accepted"].includes(String(club.status))).map((club) => String(club.club_id).toLowerCase()));
+    const own = context.club_id!.toLowerCase();
+    const invited = ids.filter((id) => !there.has(id) && id !== own).map((id) => names.get(id)!);
+    const mailed = asked.filter((club) => club.club_id === undefined).map((club, at) => shown(club.name, `Verein Nr. ${at + 1} ohne Comvenio`));
+    const known = ids.filter((id) => there.has(id)).map((id) => names.get(id)!);
+    const text = [
+      invited.length ? `Einladung über Comvenio an ${invited.join(", ")}.` : "",
+      mailed.length ? `Einladung per E-Mail an die angegebene Adresse von ${mailed.join(", ")}. Die Mail nennt den eigenen Verein mit Kontakt und enthält einen persönlichen Link.` : "",
+      known.length ? `Schon dabei, bekommt nichts Neues: ${known.join(", ")}.` : "",
+      ids.includes(own) ? "Der eigene Verein wird nicht eingeladen; seine Mannschaft trägt add_team ein." : "",
+      typeof input.message === "string" ? `Die Nachricht mit ${[...input.message].length} Zeichen geht mit.` : "",
+    ].filter(Boolean).join(" ");
+    return result(subject, text);
+  }
+  if (op === "correct" || op === "remind" || op === "revoke") {
+    const club = current(await invitationOf(input.invitation_id));
+    const name = shown(club.name, "Verein ohne Namen");
+    const byMail = club.club_id === null || club.club_id === undefined;
+    const subject = `Verein „${name}“`;
+    if (op === "remind") {
+      if (typeof club.can_remind_at === "string" && Date.parse(club.can_remind_at) > Date.now()) refuse({ detail: "remind_too_early", can_remind_at: club.can_remind_at });
+      return result(subject, byMail ? "Erinnerung per E-Mail an die hinterlegte Adresse, mit neuem Link." : "Erinnerung an die Einladung über Comvenio.");
+    }
+    if (op === "revoke") {
+      const teams = rows(club.teams).filter((team) => ["submitted", "waitlist", "confirmed"].includes(String(team.status)));
+      const confirmed = teams.filter((team) => team.status === "confirmed").length;
+      return result(subject, "Ausladen. Der Verein bekommt Bescheid"
+        + (byMail ? ", sein Link endet" : "")
+        + "."
+        + (teams.length > confirmed ? ` ${amount(teams.length - confirmed, "Meldung ohne Bestätigung wird", "Meldungen ohne Bestätigung werden")} zurückgezogen, die Kader dazu gelöscht.` : "")
+        + (confirmed ? ` ${amount(confirmed, "bestätigte Mannschaft bleibt", "bestätigte Mannschaften bleiben")}.` : ""));
+    }
+    const change = row(input.changes);
+    return result(subject, [
+      change.name !== undefined ? `Name ändern auf „${shown(change.name, "neuer Name")}“, auch an seinen öffentlichen Mannschaften.` : "",
+      change.contact_name !== undefined ? change.contact_name === null ? "Kontaktperson entfernen." : "Kontaktperson ändern." : "",
+      change.email !== undefined ? "Adresse ändern. Eine andere Adresse bekommt sofort eine Einladung mit neuem Link, der bisherige Link endet." : "",
+      change.address_source !== undefined ? "Herkunft der Adresse festhalten." : "",
+    ].filter(Boolean).join(" "), true);
+  }
+
+  // ── The own club answers ──
+  if (op === "respond" || op === "report") {
+    const page = await get(`${base}/guest`);
+    const from = shown(row(page.host).name, "Gastgeber");
+    const subject = `Turnier „${shown(row(page.tournament).title, String(input.tournament_id).slice(0, 8))}“ von ${from}`;
+    if (op === "report") return result(subject, await entered(`${base}/guest/teams`, reportBody(input), `Meldung an ${from}`));
+    const invitation = row(page.invitation);
+    if (invitation.id !== input.invitation_id) fail(context, "not_found");
+    current(invitation);
+    const open = rows(page.teams).filter((team) => ["submitted", "waitlist"].includes(String(team.status))).length;
+    return result(subject, (input.answer === "accepted" ? `Zusage an ${from}. Mannschaften meldet danach report.`
+      : `Absage an ${from}.${open ? ` ${amount(open, "Meldung wird", "Meldungen werden")} zurückgezogen, die Kader dazu gelöscht.` : ""}`) + answerText("Nachricht"), true);
+  }
+
+  /** What the service would do with this new team, tried out by itself without a trace. */
+  async function entered(path: string, body: Row, start: string): Promise<string> {
+    const outcome = await client.request<Row>({
+      method: "POST", service: "tournament", path, context, ...(host ? { query } : {}), body: { ...body, dry_run: true },
+    });
+    const error = rows(outcome.errors)[0];
+    if (error) refuse(error);
+    const status = { submitted: "wartet auf die Prüfung der Leitung", confirmed: "ist damit bestätigt", waitlist: "kommt auf die Warteliste" }[String(outcome.status)];
+    if (!status) fail(context, "clubs_preview_unknown");
+    const count = Array.isArray(input.roster) ? input.roster.length : 0;
+    return `${start}. Die Mannschaft ${status}. Öffentlicher Name nach der Bestätigung: „${shown(outcome.public_name, "wird vergeben")}“, keine Personennamen.`
+      + ` ${count ? `Kader mit ${amount(count, "Person", "Personen")}.` : "Ohne Kader."}${releaseText(input.roster_public_ok)}${hints(outcome.hints)}${noticeText()}`;
+  }
+  if (op === "add_team") {
+    const club = row(input.club);
+    const subject = await titled();
+    let name = "des eigenen Vereins aus dem Team-Bereich";
+    if (typeof club.club_id === "string") {
+      const id = club.club_id.toLowerCase();
+      name = `für ${(await clubNames([id])).get(id) ?? fail(context, "club_unknown")}`;
+    } else if (club.invitation_id !== undefined) name = `für ${shown((await invitationOf(club.invitation_id)).name, "Verein ohne Namen")}`;
+    else if (club.name !== undefined) name = `für ${shown(club.name, "Verein ohne Namen")}${club.other_club ? " (ein anderer Verein gleichen Namens)" : ""}`;
+    return result(subject, await entered(`${base}/clubs/teams`, addTeamBody(input), `Mannschaft ${name} eintragen`));
+  }
+
+  // ── One reported team ──
+  const team = current(await get(`/v2/club-teams/${input.team_id}`));
+  const club = shown(row(team.club).name, "Verein");
+  let to = `an ${club}`;
+  if (!host) {
+    const page = rows((await client.request<Row>({ method: "GET", service: "tournament", path: areaPath(context), context })).invitations)
+      .find((item) => row(item.invitation).id === team.invitation_id);
+    to = page ? `an ${shown(row(page.host).name, "den Gastgeber")}` : "an den Gastgeber";
+  }
+  const subject = `Mannschaft „${shown(team.name, "ohne Namen")}“ (${club})`;
+  const count = typeof team.roster_count === "number" ? team.roster_count : 0;
+  if (op === "confirm") {
+    return result(subject, `Bestätigen, Nachricht ${to}. Öffentlich steht sie als „${shown(team.public_name, "wird vergeben")}“ im Turnier, ohne Personennamen.${hints(team.hints)}`);
+  }
+  if (op === "waitlist") return result(subject, `Auf die Warteliste setzen, Nachricht ${to}. Wird ein Platz frei, rückt sie nach.`);
+  if (op === "reject") return result(subject, `Ablehnen, Nachricht ${to}. Der Kader (${people(count)}) wird sofort gelöscht.${answerText("Begründung")}`);
+  if (op === "withdraw") {
+    return result(subject, `Zurückziehen, Nachricht ${to}. Der Kader (${people(count)}) wird sofort gelöscht; die nächste Mannschaft der Warteliste rückt nach.`);
+  }
+  if (op === "hide") {
+    const place = Number(input.person);
+    if (place >= count) refuse({ detail: "registration_invalid", t2_reason: "person" });
+    const person = row(rows(team.roster)[place]);
+    const number = typeof person.number === "number" ? ` (Nr. ${person.number})` : "";
+    return result(subject, `Person an Stelle ${place + 1} von ${count}${number} verbergen. Ihr Name steht dann nicht mehr öffentlich`
+      + `${person.hide === true ? "; sie ist schon verborgen" : ""}. Sonst ändert sich nichts.`, true);
+  }
+  // roster: replaces all of it
+  const size = Array.isArray(input.roster) ? input.roster.length : null;
+  return result(subject, (size === null ? "" : size ? `Kader durch ${people(size)} ersetzen, bisher ${people(count)}.` : `Kader leeren, bisher ${people(count)}.`)
+    + `${releaseText(input.roster_public_ok)}${noticeText()}`);
+}
+
+/** As many names as fit, then how many are left. */
+function list(names: string[], room: number): string {
+  let out = "";
+  for (const [at, name] of names.entries()) {
+    const next = out ? `${out}, ${name}` : name;
+    if (next.length > room) return `${out ? `${out} und ` : ""}${names.length - at} weitere (alle in call_preview)`;
+    out = next;
+  }
+  return out;
+}

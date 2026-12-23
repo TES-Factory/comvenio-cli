@@ -1024,7 +1024,9 @@ function confirmationPreview(
   const preview = resultRecord.preview;
   const parsed = domainConfirmationPreviewSchema.safeParse(preview);
   if (!parsed.success) return null;
-  // Only these operations generate fixed sentences without free text or personal data.
+  // Only these operations generate fixed sentences without free text or personal data. The two club actions
+  // (turnier-vereine v1) also name clubs, teams and the tournament, and the reason of a refusal its sender wrote:
+  // clubs-preview.ts puts each of them on one short line and leaves out what looks like an address or a key.
   const managed = ({
     "cai.turnier.02.series": ["archive", "restore", "delete"],
     "cai.turnier.03.tournament": ["update"],
@@ -1032,6 +1034,9 @@ function confirmationPreview(
     "cai.turnier.11.registration": ["configure", "add_solo", "complete_pair", "split_pair", "pair", "remove_solo",
       "guest_change", "register", "invite", "accept", "hide_name", "withdraw"],
     "cai.turnier.13.competitions": ["update"],
+    "cai.turnier.17.clubs": ["settings_set", "invite", "correct", "remind", "revoke", "confirm", "waitlist", "reject", "withdraw",
+      "roster", "hide", "add_team"],
+    "cai.turnier.18.guest": ["respond", "report", "roster", "hide", "withdraw"],
   } as Record<string, string[]>)[String(result.action_id)]?.includes(String(result.operation));
   if (managed || result.action_id === "cai.turnier.05.control" && ["finish", "reveal", "reveal_step", "ceremony_start", "ceremony_display", "ceremony_show_all"].includes(String(result.operation))) {
     if (typeof parsed.data.summary !== "string" || !parsed.data.summary.trim() || parsed.data.summary.length > 1_000) {

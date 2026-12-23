@@ -2,6 +2,7 @@ import { ToolVisibilityPolicy, type CapabilitySnapshot, type ProviderToolUpdateM
 import { createConnectorError, visibilityField, isConnectorError, normalizeRequestContext, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
 import { z } from "zod";
 
+import { clubsNotFound, isClubAction } from "./clubs.ts";
 import { K9_ACTION_DEFINITIONS, validateK9Definitions } from "./definitions.ts";
 import { executeK9Operation, hasK9OperationHandler } from "./handlers.ts";
 import { AgendaActionPolicy, TournamentJobPolicy } from "./policies.ts";
@@ -216,6 +217,9 @@ export abstract class K9ToolSet {
           retryable: false,
           ...(error.detail !== undefined ? { detail: error.detail } : {}),
         });
+      }
+      if (isConnectorError(error) && error.code === "NOT_FOUND" && isClubAction(definition.action_id)) {
+        throw await clubsNotFound(this.#dependencies.client, context, error.detail);
       }
       if (isConnectorError(error) && error.code === "NOT_FOUND") throw connectorError(context, "NOT_FOUND", "Die angeforderte Meeting-/Turnier-Ressource wurde nicht gefunden.");
       throw error;

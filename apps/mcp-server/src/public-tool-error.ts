@@ -17,6 +17,8 @@ import { insufficientScopeToolResult } from "./oauth-tool-challenge.ts";
 import { FINANCE_DETAIL_CODES } from "./finance-detail-codes.ts";
 import { PERSONA_SERVICE_DETAIL_CODES } from "./development-only.ts";
 import { SLOT_PART_WORDS } from "./tools/event-plan/scaffold-count.ts";
+import { isClubAction } from "./tools/meeting-tournament/clubs.ts";
+import { clubRefusal } from "./tools/meeting-tournament/clubs-refusals.ts";
 
 /**
  * Service codes whose reason may reach the customer, each reviewed for what it
@@ -1513,7 +1515,8 @@ export function publicToolError(
   // event-copy v1 § 5.2: a copy refusal of the connector names its keys and the festival root.
   const copy = copyRefusalExtras(error);
   const code = copy?.public_code ?? (connectorError ? publicErrorCode({ ...connectorError, effect }) : "UNKNOWN_ERROR");
-  const visibility = actionId?.startsWith("cai.turnier.") && connectorError?.visibility_refusal
+  // Clubs and teams have sentences of their own for the same codes (clubs-refusals.ts).
+  const visibility = actionId?.startsWith("cai.turnier.") && !isClubAction(actionId) && connectorError?.visibility_refusal
     ? publicVisibilityRefusal(code, connectorError.visibility_refusal) : undefined;
   const live = actionId === "cai.turnier.15.matches" && connectorError?.live_refusal
     ? publicLiveRefusal(code, connectorError.live_refusal) : undefined;
@@ -1586,7 +1589,10 @@ export function publicToolError(
   const fontDetail = connectorError?.code === "CONFLICT" || connectorError?.code === "VALIDATION_FAILED"
     ? fontRefusalDetail(actionId, connectorError.detail)
     : null;
-  const passedDetail = fontDetail ?? (connectorError?.detail
+  // Clubs and teams in a tournament (turnier-vereine v1): every refusal has its own sentence, also a 403, a 429 and
+  // an unknown team; none of them tells more than the caller's own club may know.
+  const clubDetail = actionId !== undefined && isClubAction(actionId) && connectorError?.detail ? clubRefusal(connectorError.detail) : null;
+  const passedDetail = clubDetail ?? fontDetail ?? (connectorError?.detail
     // finance-audit-assignment v1.4 § 2.5: the limit of the resend names itself (a wait of a minute does not lift it).
     && (connectorError.code === "CONFLICT" || connectorError.code === "VALIDATION_FAILED" || reviewedRefusal || reviewedNotFound
       || (connectorError.code === "RATE_LIMITED" && actionId === "cai.finance.48.audit_assignment" && connectorError.detail === "audit_notice_limit"))

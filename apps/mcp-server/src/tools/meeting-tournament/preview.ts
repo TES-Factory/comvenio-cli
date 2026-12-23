@@ -2,6 +2,8 @@ import type { ComvenioApiClient } from "@comvenio/comvenio-client";
 import type { JsonValue, RequestContext } from "@comvenio/connector-contracts";
 
 import { turnierView } from "./handlers.ts";
+import { isClubAction } from "./clubs.ts";
+import { clubsPreview } from "./clubs-preview.ts";
 import { managementPreview } from "./management-preview.ts";
 import { ceremonyRoutes } from "./ceremony.ts";
 import { ceremonyPreview } from "./ceremony-preview.ts";
@@ -52,6 +54,11 @@ export async function buildK9Preview(definition: K9ActionDefinition, operation: 
     const { summary, publishes } = await ceremonyPreview(operation.operation, input, context, client);
     effects.push({ type: "domain_effect", operation: operation.operation, recoverable: !publishes });
     return { subject: "Siegerehrung", summary, effects };
+  }
+  if (isClubAction(definition.action_id)) {
+    const { subject, summary, recoverable } = await clubsPreview(definition.action_id, input, context, client);
+    effects.push({ type: "domain_effect", operation: operation.operation, recoverable });
+    return { subject, summary, effects };
   }
   const management = await managementPreview(definition.action_id, input, context, client);
   if (management) {

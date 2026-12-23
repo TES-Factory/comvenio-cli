@@ -1,5 +1,6 @@
 import * as mg from "./management.ts";
 import { z } from "zod";
+import { clubsInput, clubsOutput, guestInput, guestOutput } from "./clubs.ts";
 import { capability, ceremonyControl, ceremonyMode, ceremonyOrder, ceremonyPlan, place, publicCeremony, viewerPermissions } from "./ceremony.ts";
 import { activeLiveScore, liveGoals, livePair, liveScoreFields, liveSet } from "@comvenio/connector-contracts";
 
@@ -354,7 +355,7 @@ const oGame = z.object({
   rules: oOwnRules,
 }).partial().strip();
 const oTournament = {
-  age_class: oStr.nullable(), live_scores: oStr, venue_mode: oStr, track_id: uuid.nullable(),
+  age_class: oStr.nullable(), age_key: oStr.nullable(), live_scores: oStr, venue_mode: oStr, track_id: uuid.nullable(),
   places: z.array(z.object({ id: uuid, name: oStr, kind: oStr, parent_id: uuid.nullable(), is_blocked: z.boolean() }).partial()).max(60),
   ...resultsVisibility, reveal_mode: revealMode, reveal_run: uuid, reveal_steps: oInt.nonnegative(), engagement, round_schedule,
   ...dayOptions, names_retention: retention.nullable(),
@@ -623,8 +624,11 @@ const turnierOutputs = {
     ...livePair, ...liveScoreFields,
   },
   "cai.turnier.16.view": oView,
+  "cai.turnier.17.clubs": clubsOutput,
+  "cai.turnier.18.guest": guestOutput,
 } as const;
 
+const variants = (items: z.ZodObject<any>[]) => union(items as Parameters<typeof union>[0]);
 const turnierSchemas = {
   "cai.turnier.01.presets": tcontract(turnierOutputs["cai.turnier.01.presets"], single({})),
   "cai.turnier.02.series": tcontract(turnierOutputs["cai.turnier.02.series"], union([
@@ -781,6 +785,8 @@ const turnierSchemas = {
     grouped("react", { ...turnierTournament, seq: z.number().int().min(1).max(10_000_000), reaction: z.enum(["applaus", "staunen", "lachen"]).nullable() }),
     grouped("tip", { ...turnierTournament, start_no: z.number().int().min(1).max(9999) }),
   ])),
+  "cai.turnier.17.clubs": tcontract(turnierOutputs["cai.turnier.17.clubs"], variants(clubsInput(grouped))),
+  "cai.turnier.18.guest": tcontract(turnierOutputs["cai.turnier.18.guest"], variants(guestInput(grouped))),
   "cai.turnier.15.matches": tcontract(turnierOutputs["cai.turnier.15.matches"], union([
     grouped("list", {
       ...turnierTournament, competition_id: uuid.optional(), bracket: z.enum(["main", "third_place", "play_off", "consolation"]).optional(),

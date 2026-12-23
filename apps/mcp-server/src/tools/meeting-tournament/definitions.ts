@@ -14,7 +14,7 @@ import {
   type K9OperationDefinition,
 } from "./types.ts";
 
-type PermissionProfile = "player" | "meeting_view" | "meeting_manage" | "agenda_add" | "agenda_manage" | "notes_add" | "vote" | "validate" | "tournament_view" | "tournament_schedule" | "tournament_manage" | "tournament_participants" | "tournament_results";
+type PermissionProfile = "player" | "meeting_view" | "meeting_manage" | "agenda_add" | "agenda_manage" | "notes_add" | "vote" | "validate" | "tournament_view" | "tournament_schedule" | "tournament_manage" | "tournament_participants" | "tournament_results" | "tournament_review" | "guest_club";
 
 const permissions: Record<PermissionProfile, string[]> = {
   // A player acts with their own account and needs no club permission; the tournament-service
@@ -36,19 +36,25 @@ const permissions: Record<PermissionProfile, string[]> = {
   tournament_manage: ["tournament_manage", "manage_tournaments"],
   tournament_participants: ["tournament_manage", "manage_tournament_participants", "register_tournament_participant", "manage_tournaments"],
   tournament_results: ["tournament_manage", "manage_tournament_results", "manage_tournaments"],
+  // turnier-vereine v1 § 10 no. 1: inviting, reviewing and reading rosters. Not register_tournament_participant,
+  // which every member has.
+  tournament_review: ["tournament_manage", "manage_tournaments", "manage_tournament_participants"],
+  // turnier-vereine v1 § 4: a trainer may report a team without any club right, so no club right is named here;
+  // the member- and the tournament-service decide per team and season.
+  guest_club: [],
 };
 
 function policy(profile: PermissionProfile): PermissionPolicy {
   return {
     all_of: [],
     any_of: [...permissions[profile]],
-    owner_or_self_allowed: profile === "player" || profile === "meeting_view",
+    owner_or_self_allowed: profile === "player" || profile === "guest_club" || profile === "meeting_view",
     department_scope: "optional",
     backend_audit_refs: [`k9:${profile}`],
   };
 }
 
-function route(method: ComvenioHttpMethod, service: K9Domain, path: string, purpose?: K9BackendRoute["purpose"]): K9BackendRoute {
+function route(method: ComvenioHttpMethod, service: K9BackendRoute["service"], path: string, purpose?: K9BackendRoute["purpose"]): K9BackendRoute {
   return { method, service, normalized_path_template: path, purpose: purpose ?? (method === "GET" ? "read" : "mutation") };
 }
 
@@ -123,6 +129,25 @@ function managementWrite(name: string, method: ComvenioHttpMethod, path: string,
     ],
   });
 }
+
+// Clubs and teams in a tournament (turnier-vereine v1): every write is previewed and confirmed. The preview reads what
+// the summary names: the club it goes to and what becomes public.
+const clubSettings = "/v2/tournaments/{tournament_id}/clubs/settings";
+const clubCall = "/v2/tournaments/{tournament_id}/clubs/call";
+const clubList = "/v2/tournaments/{tournament_id}/clubs";
+const clubTeam = "/v2/club-teams/{team_id}";
+const guestPage = "/v2/tournaments/{tournament_id}/guest";
+const areaCheck = route("GET", "tournament", "/v2/clubs/{club_id}/tournament-invitations", "preflight");
+function clubRead(name: string, path: string, permission: PermissionProfile, more: { routes?: K9BackendRoute[]; scopes?: OAuthScope[] } = {}) {
+  return op({ name, domain: "tournament", permission, risk: "read", ...(more.scopes ? { scopes: more.scopes } : {}),
+    routes: [...(path ? [route("GET", "tournament", path)] : []), ...(more.routes ?? []), areaCheck] });
+}
+function clubWrite(name: string, method: ComvenioHttpMethod, path: string, permission: PermissionProfile, reads: K9BackendRoute[], publicChange = false) {
+  return op({ name, domain: "tournament", permission, risk: "critical_write",
+    effect: publicChange ? "comvenio_public" : "comvenio_private",
+    routes: [route(method, "tournament", path), ...reads, areaCheck] });
+}
+const before = (path: string, method: ComvenioHttpMethod = "GET", service: K9BackendRoute["service"] = "tournament") => route(method, service, path, "preflight");
 
 function action(action_id: K9ActionId, domain: K9Domain, source_action: string, operations: K9OperationDefinition[]): K9ActionDefinition {
   return {
@@ -369,6 +394,40 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
     playerRead("player_card", "/v2/view/players/me"),
     playerWrite("react", "PUT", "/v2/view/tournaments/{tournament_id}/ticker/{seq}/reaction"),
     playerWrite("tip", "PUT", "/v2/tournaments/{tournament_id}/tip"),
+  ]),
+  // The host of a tournament (turnier-vereine v1 § 2, § 3, § 5, § 7).
+  "cai.turnier.17.clubs": action("cai.turnier.17.clubs", "tournament", "turnier clubs settings_get|settings_set|call_preview|search|invite|overview|team|correct|remind|revoke|confirm|waitlist|reject|withdraw|roster|hide|add_team", [
+    clubRead("settings_get", clubSettings, "tournament_manage"),
+    clubWrite("settings_set", "PUT", clubSettings, "tournament_manage", [before(clubSettings), before(clubCall)], true),
+    clubRead("call_preview", clubCall, "tournament_manage"),
+    clubRead("search", clubList + "/search", "tournament_review"),
+    clubWrite("invite", "POST", clubList + "/invitations", "tournament_review", [before("/v2/tournaments/{tournament_id}"), before(clubList), before("/clubs/batch", "GET", "club")]),
+    clubRead("overview", clubList, "tournament_review"),
+    clubRead("team", clubTeam, "tournament_review"),
+    clubWrite("correct", "PATCH", "/v2/club-invitations/{invitation_id}", "tournament_review", [before(clubList)], true),
+    ...(["remind", "revoke"] as const).map((name) =>
+      clubWrite(name, "POST", `/v2/club-invitations/{invitation_id}/${name}`, "tournament_review", [before(clubList)])),
+    ...(["confirm", "waitlist", "reject", "withdraw"] as const).map((name) =>
+      clubWrite(name, "POST", `${clubTeam}/${name}`, "tournament_review", [before(clubTeam)], name === "confirm" || name === "withdraw")),
+    clubWrite("roster", "PUT", clubTeam + "/roster", "tournament_review", [before(clubTeam)], true),
+    clubWrite("hide", "POST", clubTeam + "/hide", "tournament_review", [before(clubTeam)], true),
+    clubWrite("add_team", "POST", clubList + "/teams", "tournament_review", [
+      before(clubList + "/teams", "POST"), before("/v2/tournaments/{tournament_id}"), before(clubList), before("/clubs/batch", "GET", "club"),
+    ], true),
+  ]),
+  // The club that is invited or answers a call (turnier-vereine v1 § 4, § 7). `club_id` is always the club of the sign-in.
+  "cai.turnier.18.guest": action("cai.turnier.18.guest", "tournament", "turnier guest invitations|calls|show|teams|respond|report|roster|hide|withdraw", [
+    clubRead("invitations", "/v2/clubs/{club_id}/tournament-invitations", "guest_club"),
+    clubRead("calls", "/v2/public/tournament-calls", "guest_club", { routes: [route("GET", "tournament", "/v2/public/tournaments/{tournament_id}/call")] }),
+    clubRead("show", guestPage, "guest_club", { routes: [route("GET", "tournament", clubTeam)] }),
+    clubRead("teams", "", "guest_club", { scopes: ["event.read", "club.read"], routes: [
+      route("GET", "member", "/clubs/{club_id}/tournament-teams"), route("GET", "member", "/team-seasons/{team_season_id}/tournament-roster"),
+    ] }),
+    clubWrite("respond", "POST", "/v2/club-invitations/{invitation_id}/respond", "guest_club", [before(guestPage)]),
+    clubWrite("report", "POST", guestPage + "/teams", "guest_club", [before(guestPage), before(guestPage + "/teams", "POST")], true),
+    clubWrite("roster", "PUT", clubTeam + "/roster", "guest_club", [before(clubTeam)], true),
+    clubWrite("hide", "POST", clubTeam + "/hide", "guest_club", [before(clubTeam)], true),
+    clubWrite("withdraw", "POST", clubTeam + "/withdraw", "guest_club", [before(clubTeam)], true),
   ]),
 });
 

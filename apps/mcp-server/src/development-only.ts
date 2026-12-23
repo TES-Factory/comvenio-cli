@@ -72,6 +72,10 @@ export const DEVELOPMENT_RELEASED_ACTION_IDS: ReadonlySet<string> = new Set([
   "cai.club.46.studio_sign_in_permission_set",
   "cai.club.47.studio_sign_in_permission_revoke",
   "cai.task.15.help_offer",
+  // turnier-vereine v1 § 12: clubs and teams in a tournament; on PROD only with the release of the tournament-service
+  // that has the area switched on, which Tom decides.
+  "cai.turnier.17.clubs",
+  "cai.turnier.18.guest",
 ]);
 /**
  * Actions that exist only on DEV (Test-Personas, Tom 2026-12-05): never in the production
