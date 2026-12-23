@@ -223,6 +223,7 @@ export async function clubsPreview(action: string, input: Row, context: RequestC
   async function entered(path: string, body: Row, start: string): Promise<string> {
     const outcome = await client.request<Row>({
       method: "POST", service: "tournament", path, context, ...(host ? { query } : {}), body: { ...body, dry_run: true },
+      writes_nothing: true, redirect: "manual",
     });
     const error = rows(outcome.errors)[0];
     if (error) refuse(error);

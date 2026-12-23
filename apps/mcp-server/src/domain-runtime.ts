@@ -334,7 +334,7 @@ function digest(value: JsonValue): string {
   return createHash("sha256").update(canonical(withoutConfirmation(value))).digest("hex");
 }
 
-// The only request the connector trusts to write nothing although it is no GET: the service's own
+// The only requests the connector trusts to write nothing although they are no GET: first the service's own
 // preview of the recalculation (steuerprofil v2 § 3.6), with exactly its body and following no
 // redirect, so a 307/308 never carries it to a target where that promise does not hold
 // (review d3ed9f2a, 2). Any other request flagged so still counts as a write.
@@ -344,7 +344,18 @@ const FREE_PREVIEW_PATH = /^\/clubs\/([0-9A-Fa-f-]{36})\/tax-profiles\/\d{4}\/re
 // to its check point and always rolls back — no link, version, log or deviation row. Its body is
 // the body of the note; the club check of entry or group ran before (preflight of the preview).
 const FREE_CHECK_PATH = /^\/(?:entries|document-groups)\/[0-9A-Fa-f-]{36}\/payment-date-correction\/check$/u;
+// turnier-vereine v1 § 5: with `dry_run` the service tries out a report or a team entered by the host and rolls all of
+// it back. A guest club names itself in the body, the host in the query.
+const TRY_TEAM_PATH = /^\/v2\/tournaments\/[0-9A-Fa-f-]{36}\/(guest|clubs)\/teams$/u;
+function triesTeam(request: Parameters<ComvenioApiClient["request"]>[0]): boolean {
+  const side = TRY_TEAM_PATH.exec(request.path)?.[1];
+  const { body, query, context } = request;
+  if (!side || body === null || typeof body !== "object" || Array.isArray(body) || body.dry_run !== true || !context.club_id) return false;
+  return side === "guest" ? query === undefined && String(body.club_id).toLowerCase() === context.club_id.toLowerCase()
+    : query !== undefined && canonical(query as JsonValue) === canonical({ club_id: context.club_id, view: "management" });
+}
 export function writesNothing(request: Parameters<ComvenioApiClient["request"]>[0]): boolean {
+  if (request.writes_nothing === true && request.method === "POST" && request.redirect === "manual" && request.service === "tournament") return triesTeam(request);
   if (request.writes_nothing === true && request.method === "POST" && request.redirect === "manual" && request.service === "finance"
     && request.query === undefined && FREE_CHECK_PATH.test(request.path)) return true;
   const club = FREE_PREVIEW_PATH.exec(request.path)?.[1];

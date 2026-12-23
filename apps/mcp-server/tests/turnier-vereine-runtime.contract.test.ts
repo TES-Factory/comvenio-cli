@@ -5,7 +5,7 @@ import type { RequestContext } from "@comvenio/connector-contracts";
 
 import recorded from "./fixtures/tournament-clubs.json" with { type: "json" };
 import recordedWay from "./fixtures/tournament-way.json" with { type: "json" };
-import { availableIn, domainToolName } from "../src/domain-runtime.ts";
+import { availableIn, domainToolName, writesNothing } from "../src/domain-runtime.ts";
 import { InMemoryDomainStateStore } from "../src/domain-state-store.ts";
 import { DEVELOPMENT_ONLY_ACTION_IDS } from "../src/development-only.ts";
 import type { StatelessTransportContext } from "../src/http/types.ts";
@@ -23,16 +23,18 @@ const realFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = realFetch; });
 
 type Answer = { isError?: boolean; content: { text: string }[]; structuredContent: Record<string, any>; _meta?: Record<string, any> };
-async function runtime(club_id: string, run: (call: (action: string, args: Record<string, unknown>) => Promise<Answer>) => Promise<void>) {
+type Call = (action: string, args: Record<string, unknown>) => Promise<Answer>;
+/** `confirm` runs what the person read in the preview, as the client does it. */
+async function runtime(club_id: string, run: (call: Call, confirm: (preview: Answer) => Promise<Answer>) => Promise<void>) {
   const request: RequestContext = {
     request_id: "a5a5a5a5-4444-4444-8444-444444444444", subject_id: subject, club_id, department_id: null, oauth_grant_id: "a5a5a5a5-5555-4555-8555-555555555555",
-    scopes: ["club.read", "event.read", "event.write"], provider: null, surface: "cli", capability_version: "C".repeat(43), locale: "de-DE", timezone: "Europe/Berlin",
+    scopes: ["club.read", "club.write", "event.read", "event.write"], provider: null, surface: "cli", capability_version: "C".repeat(43), locale: "de-DE", timezone: "Europe/Berlin",
   };
   const now = new Date();
   const context: StatelessTransportContext = {
     provider_request: { request_id: request.request_id, provider: "openai", client_kind: "chatgpt", authenticated: true, protocol_version: null, received_at: now.toISOString() },
     request, backend_actor_token: "backend-actor-token-0123456789", risk: "write",
-    capability_snapshot: { subject_id: subject, member_id: member, club_id, department_ids: [], permissions: { manage_tournaments: true }, sources: [], capability_version: "C".repeat(43),
+    capability_snapshot: { subject_id: subject, member_id: member, club_id, department_ids: [], permissions: { manage_tournaments: true, manage_teams: true }, sources: [], capability_version: "C".repeat(43),
       generated_at: now.toISOString(), observed_at: now.toISOString(), expires_at: new Date(now.getTime() + 60_000).toISOString() },
   };
   const store = new InMemoryDomainStateStore();
@@ -46,7 +48,11 @@ async function runtime(club_id: string, run: (call: (action: string, args: Recor
   const client = new Client({ name: "test-client", version: "1.0.0" });
   await client.connect(clientTransport);
   try {
-    await run(async (action, args) => await client.callTool({ name: domainToolName(action), arguments: args }) as unknown as Answer);
+    const tool = async (name: string, args: Record<string, unknown>) => await client.callTool({ name, arguments: args }) as unknown as Answer;
+    await run((action, args) => tool(domainToolName(action), args), (preview) => {
+      const { preview_id, confirmation_token, idempotency_key } = preview._meta!["comvenio/confirmation"];
+      return tool("action_confirm", { preview_id, confirmation_token, idempotency_key });
+    });
   } finally {
     await client.close();
     await store.close();
@@ -65,6 +71,81 @@ function serve(names: string[], change: Record<string, Record<string, unknown>> 
   }) as unknown as typeof fetch;
   return sent;
 }
+
+/** Answers by rule; "drop" is a request whose answer never arrives. */
+function answering(rule: (method: string, path: string, body: Record<string, any> | null) => { status: number; body: unknown } | "drop") {
+  const sent: { method: string; body: Record<string, any> | null }[] = [];
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    const method = init?.method ?? "GET", body = init?.body ? JSON.parse(String(init.body)) as Record<string, any> : null;
+    if (method !== "GET") sent.push({ method, body });
+    const answer = rule(method, new URL(url instanceof Request ? url.url : String(url)).pathname, body);
+    if (answer === "drop") throw new TypeError("fetch failed");
+    return Response.json(answer.body, { status: answer.status });
+  }) as unknown as typeof fetch;
+  return sent;
+}
+
+// Both orders the preview tries out with dry_run: one of the host, one of a guest club.
+const TRIED = [
+  [clubs, HOST, "add_team", "add_team_dry_run"],
+  [guest, GUEST, "report", "report_dry_run"],
+] as const;
+for (const [action, club_id, operation, dry] of TRIED) {
+  describe(`${operation}: tried out in the preview, then ordered`, () => {
+    const { dry_run: _dry, club_id: _club, ...order } = (answers[dry] as unknown as { request: Record<string, unknown> }).request;
+    const input = { operation, tournament_id: CUP, ...JSON.parse(JSON.stringify(order).replace('"notice":3', '"notice":1')) };
+    const run = async (real: { status: number; body: unknown } | "drop", tried: { status: number; body: unknown } | "drop" = answers[dry]!) => {
+      const sent = answering((method, path, body) => method === "POST" ? body!.dry_run ? tried : real
+        : path.endsWith("/guest") ? answers.guest_show! : { status: 200, body: { id: CUP, title: "Sommercup" } });
+      const idempotency_key = crypto.randomUUID();
+      const said: string[] = [];
+      // Twice the same order with the same key: a held key lets no second one out.
+      await runtime(club_id, async (call, confirm) => {
+        for (let turn = 0; turn < 2; turn++) {
+          const first = await call(action, { input, idempotency_key });
+          said.push((first.isError ? first : await confirm(first)).structuredContent.code);
+        }
+      });
+      return { said, orders: sent.filter((entry) => !entry.body!.dry_run).length };
+    };
+
+    test("a refusal after the confirmation wrote nothing: it is said, and the key is free again", async () => {
+      for (const [status, detail, code] of [[409, "request_key_reused", "CONFLICT"], [429, "too_many_requests", "RATE_LIMITED"], [503, "service_unavailable", "CONFLICT"]] as const) {
+        expect(await run({ status, body: { detail } })).toEqual({ said: [code, code], orders: 2 });
+      }
+    });
+
+    test("an order without an answer stays unclear and keeps its key", async () => {
+      for (const lost of ["drop", { status: 502, body: { detail: "bad gateway" } }] as const) {
+        expect(await run(lost)).toEqual({ said: ["OUTCOME_UNKNOWN", "CONFLICT"], orders: 1 });
+      }
+    });
+
+    test("a try without an answer is a failed read, never an unclear write", async () => {
+      const { said, orders } = await run("drop", "drop");
+      expect(said).toEqual(["UPSTREAM_UNAVAILABLE", "UPSTREAM_UNAVAILABLE"]);
+      expect(orders).toBe(0);
+    });
+  });
+}
+
+test("only a new team tried out with dry_run for the bound club writes nothing", () => {
+  const context = { club_id: HOST } as RequestContext;
+  const free = { method: "POST" as const, service: "tournament", context, writes_nothing: true as const, redirect: "manual" as const };
+  const host = { ...free, path: `/v2/tournaments/${CUP}/clubs/teams`, query: { club_id: HOST, view: "management" }, body: { club: { name: "SV Test" }, dry_run: true } };
+  const own = { ...free, path: `/v2/tournaments/${CUP}/guest/teams`, body: { club_id: HOST, dry_run: true } };
+  for (const trial of [host, own]) {
+    expect(writesNothing(trial)).toBe(true);
+    for (const other of [
+      { ...trial, body: { ...trial.body, dry_run: false } }, { ...trial, body: { ...trial.body, dry_run: "true" } }, { ...trial, body: undefined },
+      { ...trial, method: "PUT" as const }, { ...trial, service: "finance" }, { ...trial, redirect: undefined }, { ...trial, writes_nothing: undefined },
+      { ...trial, context: { club_id: GUEST } as RequestContext }, { ...trial, query: { a: "1" } }, { ...trial, path: `${trial.path}/x` },
+      { ...trial, path: `/v2/tournaments/${CUP}/clubs/invitations` }, { ...trial, path: `/v2/club-teams/${CUP}/confirm` },
+    ]) expect(writesNothing(other)).toBe(false);
+  }
+  expect(writesNothing({ ...host, query: { ...host.query, club_id: GUEST } })).toBe(false);
+  expect(writesNothing({ ...own, body: { ...own.body, club_id: GUEST } })).toBe(false);
+});
 
 describe("clubs and teams through the runtime", () => {
   test("confirming a team: the person reads who hears of it and what becomes public, then one write", async () => {
@@ -124,6 +205,20 @@ describe("clubs and teams through the runtime", () => {
       expect(refused.structuredContent).toMatchObject({ code: "NOT_FOUND", message: "Der Bereich „Vereine und Teams“ ist für Turniere noch nicht eingeschaltet." });
       expect(refused.content[0]!.text).toContain("noch nicht eingeschaltet");
     });
+  });
+
+  test("an age class the member-service does not know is said; the rest is saved and the key is free", async () => {
+    const stored = { ...(answers.member_team_update!.body), name: "Löwen" } as Record<string, unknown>;
+    delete stored.age_key;
+    const sent = answering(() => ({ status: 200, body: stored }));
+    await runtime(GUEST, async (call, confirm) => {
+      const order = { input: { team_id: stored.id, changes: { name: "Löwen", age_key: "U11" } }, idempotency_key: crypto.randomUUID() };
+      const done = await confirm(await call("cai.team.04.update", order));
+      expect(done.structuredContent).toMatchObject({ code: "FIELD_NOT_SAVED", message: "Feld nicht übernommen: age_key." });
+      expect(done.content[0]!.text).toContain("die übrigen Angaben sind gespeichert");
+      expect((await call("cai.team.04.update", order)).isError).not.toBe(true);
+    });
+    expect(sent.filter((entry) => entry.method === "PATCH")).toHaveLength(1);
   });
 
   test("both actions exist on DEV only until the release", () => {
