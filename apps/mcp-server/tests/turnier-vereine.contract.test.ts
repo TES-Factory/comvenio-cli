@@ -272,11 +272,19 @@ describe("writing: preview, confirmation, one order", () => {
     const reads = ["tournament", "invitation_unsent", batch([club(GUEST, "TSV Wiesenegg"), club(OTHER, "SC Fichtenau", { city: null }), club(HOST, "SV Lindenau")])];
     const { summary } = await connector(HOST, reads).preview(clubs, asked);
     expect(summary).toBe("Turnier „Sommercup“: Einladung über Comvenio an SC Fichtenau. Einladung per E-Mail an die angegebene Adresse von TV Moosbach. "
-      + "Die Mail nennt den eigenen Verein mit Kontakt und enthält einen persönlichen Link. Schon dabei, bekommt nichts Neues: TSV Wiesenegg (Wiesenegg). "
+      + "Die Mail nennt den eigenen Verein mit Kontakt und enthält einen persönlichen Link. Keine Einladung bekommt, wer schon eine hat, in 72 Stunden zwei Nachrichten bekam oder keine mehr möchte; "
+      + "das Ergebnis nennt es je Verein. Schon dabei, bekommt nichts Neues: TSV Wiesenegg (Wiesenegg). "
       + "Der eigene Verein wird nicht eingeladen; seine Mannschaft trägt add_team ein. Die Nachricht mit 6 Zeichen geht mit.");
-    // A club that cannot be named is not invited; more names than the preview holds are to be split.
-    const gone = connector(HOST, ["tournament", "invitation_unsent", batch([club(GUEST, "TSV Wiesenegg"), club(OTHER, "SC Fichtenau", { deleted_at: "2026-01-01T00:00:00Z" }), club(HOST, "SV Lindenau")])]);
-    expect((await gone.refusal(clubs, asked)).detail).toStartWith("Einen der genannten Vereine gibt es bei Comvenio nicht");
+    // Named twice in one order is invited once: the same account, and the same address however it is written.
+    const twice = await connector(HOST, reads).preview(clubs, { ...asked, clubs: [...asked.clubs as Row[], { club_id: OTHER.toUpperCase() },
+      { name: "TV Moosbach 1912", email: "Info@Moosbach.example", address_source: "known_contact" }] });
+    expect(twice.summary).toBe(summary);
+    // A club the service would not invite is named before the confirmation; more names than the preview holds are to be split.
+    for (const not of <Row[]>[{ deleted_at: "2026-01-01T00:00:00Z" }, { is_active: false }, { is_verified: false }, { is_demo: true }]) {
+      const gone = connector(HOST, ["tournament", "invitation_unsent", batch([club(GUEST, "TSV Wiesenegg"), club(OTHER, "SC Fichtenau", not), club(HOST, "SV Lindenau")])]);
+      expect((await gone.refusal(clubs, asked)).detail).toStartWith("Einen der genannten Vereine gibt es bei Comvenio nicht");
+      expect(gone.writes()).toHaveLength(0);
+    }
     const many = Array.from({ length: 50 }, (_, at) => ({ name: `Turn- und Sportverein Musterort ${at}`, email: `verein${at}@example.org`, address_source: "club_website" }));
     expect((await connector(HOST, ["tournament", "invitation_unsent"]).refusal(clubs, { ...asked, clubs: many })).detail).toStartWith("Die Vorschau kann nicht alle Vereine nennen.");
   });

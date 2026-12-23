@@ -64,7 +64,7 @@ const SENTENCES: Readonly<Record<string, (x: Extras) => string>> = {
   club_has_account: () => "Dieser Verein ist bei Comvenio. Name und Kontakt pflegt er selbst.",
   no_more_invitations: () => "Dieser Verein möchte keine weiteren E-Mails des eigenen Vereins bekommen.",
   club_revoked: () => "Die Turnierleitung hat diesen Verein ausgeladen. Bitte direkt beim Gastgeber nachfragen.",
-  club_unknown: () => "Einen der genannten Vereine gibt es bei Comvenio nicht oder nicht mehr. Es wurde nichts verschickt. Suche ihn mit search.",
+  club_unknown: () => "Einen der genannten Vereine gibt es bei Comvenio nicht oder nicht mehr, oder er ist noch nicht geprüft und kann deshalb nicht eingeladen werden. Es wurde nichts verschickt. Suche ihn mit search.",
   // teams
   club_name_in_use: (x) => `Ein Verein mit diesem Namen ist im Turnier schon eingetragen. Ist er gemeint, nenne ihn als club.invitation_id${
     x.invitations ? ` (${x.invitations.split(",").join(" oder ")})` : " aus overview"}; ist es ein anderer Verein, setze club.other_club auf true.`,

@@ -161,10 +161,13 @@ export async function clubsPreview(action: string, input: Row, context: RequestC
   }
 
   // ── Clubs: invite, correct, remind, revoke ──
-  const clubNames = async (ids: string[]): Promise<Map<string, string>> => {
+  const active = (club: Row) => club.is_active !== false && !club.deleted_at;
+  // The service's own rule for a club that may be invited: checked, active, no demo.
+  const invitable = (club: Row) => club.is_verified === true && club.is_active === true && club.is_demo === false && !club.deleted_at;
+  const clubNames = async (ids: string[], may = active): Promise<Map<string, string>> => {
     if (!ids.length) return new Map();
     const found = await client.request<JsonValue>({ method: "GET", service: "club", path: "/clubs/batch", context, query: { ids } });
-    return new Map(rows(found).filter((club) => club.is_active !== false && !club.deleted_at).map((club) => {
+    return new Map(rows(found).filter(may).map((club) => {
       const city = shown(club.city, "", 60);
       return [String(club.id).toLowerCase(), `${shown(club.name, `Verein ${String(club.id).slice(0, 8)}…`)}${city ? ` (${city})` : ""}`];
     }));
@@ -175,17 +178,26 @@ export async function clubsPreview(action: string, input: Row, context: RequestC
   };
   if (op === "invite") {
     const asked = rows(input.clubs);
-    const ids = asked.flatMap((club) => typeof club.club_id === "string" ? [club.club_id.toLowerCase()] : []);
-    const [subject, names, overview] = [await titled(), await clubNames(ids), await get(`${base}/clubs`)];
-    if (ids.some((id) => !names.has(id))) fail(context, "club_unknown");
-    const there = new Set(rows(overview.clubs).filter((club) => ["invited", "accepted"].includes(String(club.status))).map((club) => String(club.club_id).toLowerCase()));
+    const ids = [...new Set(asked.flatMap((club) => typeof club.club_id === "string" ? [club.club_id.toLowerCase()] : []))];
     const own = context.club_id!.toLowerCase();
-    const invited = ids.filter((id) => !there.has(id) && id !== own).map((id) => names.get(id)!);
-    const mailed = asked.filter((club) => club.club_id === undefined).map((club, at) => shown(club.name, `Verein Nr. ${at + 1} ohne Comvenio`));
-    const known = ids.filter((id) => there.has(id)).map((id) => names.get(id)!);
+    const others = ids.filter((id) => id !== own);
+    const [subject, names, overview] = [await titled(), await clubNames(others, invitable), await get(`${base}/clubs`)];
+    if (others.some((id) => !names.has(id))) fail(context, "club_unknown");
+    const there = new Set(rows(overview.clubs).filter((club) => ["invited", "accepted"].includes(String(club.status))).map((club) => String(club.club_id).toLowerCase()));
+    const invited = others.filter((id) => !there.has(id)).map((id) => names.get(id)!);
+    // The same address twice in one order is one mail, to the name that comes first.
+    const mails = new Map<string, Row>();
+    for (const club of asked) if (club.club_id === undefined) {
+      const address = String(club.email).trim().toLowerCase();
+      if (!mails.has(address)) mails.set(address, club);
+    }
+    const mailed = [...mails.values()].map((club, at) => shown(club.name, `Verein Nr. ${at + 1} ohne Comvenio`));
+    const known = others.filter((id) => there.has(id)).map((id) => names.get(id)!);
     const text = [
       invited.length ? `Einladung über Comvenio an ${invited.join(", ")}.` : "",
       mailed.length ? `Einladung per E-Mail an die angegebene Adresse von ${mailed.join(", ")}. Die Mail nennt den eigenen Verein mit Kontakt und enthält einen persönlichen Link.` : "",
+      // Only the service knows these; its answer names them per club.
+      invited.length || mailed.length ? "Keine Einladung bekommt, wer schon eine hat, in 72 Stunden zwei Nachrichten bekam oder keine mehr möchte; das Ergebnis nennt es je Verein." : "",
       known.length ? `Schon dabei, bekommt nichts Neues: ${known.join(", ")}.` : "",
       ids.includes(own) ? "Der eigene Verein wird nicht eingeladen; seine Mannschaft trägt add_team ein." : "",
       typeof input.message === "string" ? `Die Nachricht mit ${[...input.message].length} Zeichen geht mit.` : "",
