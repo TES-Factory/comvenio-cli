@@ -96,7 +96,7 @@ const SENTENCES: Readonly<Record<string, (x: Extras) => string>> = {
   tournament_invalid: (x) => field(x, "Eine Einstellung passt nicht."),
   too_many_requests: () => "Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.",
   request_timeout: () => "Die Angaben sind nicht rechtzeitig beim Turnierdienst angekommen. Es wurde nichts geändert. Bitte den Auftrag noch einmal senden.",
-  body_too_large: () => "Die Angaben sind zu umfangreich. Teile sie auf mehrere Aufträge auf.",
+  body_too_large: () => "Die Angaben sind zu umfangreich. Es wurde nichts geändert. Teile sie auf mehrere Aufträge auf.",
   forbidden: () => "Diese Person darf das für diesen Verein nicht entscheiden.",
   service_unavailable: () => "Ein beteiligter Dienst antwortet gerade nicht. Es wurde nichts geändert. Bitte später erneut.",
   // of the preview

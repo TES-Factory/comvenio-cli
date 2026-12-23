@@ -502,14 +502,14 @@ function upstreamError(
   if (status === 503 && service === "task" && (body.code === "mitglied_nicht_pruefbar" || body.code === "mitglieder_nicht_verfuegbar")) {
     return { code: "CONFLICT", retryable: false, detail: body.code, nothing_written: true };
   }
-  // tournament-service: the body did not arrive in time. It is read before any route begins, so nothing ran.
+  // tournament-service: the body did not arrive in time or is too large. It is read before any route begins, so nothing ran.
   if (service === "tournament" && status === 408 && body.code === "request_timeout") return { code: "CONFLICT", retryable: false, nothing_written: true };
-  // tournament-service, clubs and teams (turnier-vereine v1 § 3, § 10): a limit that no wait of a minute lifts, a body
-  // that is too large, and a service beside it that does not answer. It asks the others before it opens its own
-  // change, so all three are refusals with nothing written.
+  if (service === "tournament" && status === 413 && body.code === "body_too_large") return { code: "VALIDATION_FAILED", retryable: false };
+  // tournament-service, clubs and teams (turnier-vereine v1 § 3, § 10): a limit that no wait of a minute lifts, and a
+  // service beside it that does not answer. It asks the others before it opens its own change, so both are refusals
+  // with nothing written.
   if (service === "tournament" && CLUB_ROUTE.test(path)) {
     if (status === 429 && (body.code === "remind_too_early" || body.code === "mail_limit")) return { code: "CONFLICT", retryable: false };
-    if (status === 413 && body.code === "body_too_large") return { code: "VALIDATION_FAILED", retryable: false };
     if (status === 503 && body.code === "service_unavailable") return { code: "CONFLICT", retryable: false, nothing_written: true };
   }
   if (status === 413 && service === "event" && body.code === "plan_3d_too_large") {
