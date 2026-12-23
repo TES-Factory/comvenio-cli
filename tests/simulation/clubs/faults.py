@@ -83,6 +83,17 @@ def deviations(folder: Path) -> list[dict]:
     return json.loads(file.read_text("utf-8")) if file.exists() else []
 
 
+def remove(file: Path) -> None:
+    """Windows keeps the log of a stopped program locked for a moment."""
+    for left in range(40, -1, -1):
+        try:
+            return file.unlink(missing_ok=True)
+        except PermissionError:
+            if not left:
+                raise
+            time.sleep(0.25)
+
+
 def main() -> int:
     ask = argparse.ArgumentParser()
     ask.add_argument("commit")
@@ -106,7 +117,7 @@ def main() -> int:
             fault, t0, file = FAULTS[name], time.monotonic(), copy / FAULTS[name].file
             for log in ("connector.log", "production.log"):  # each fault is searched for in its own lines
                 env.stop(log.split(".")[0])
-                (env.LOGS / log).unlink(missing_ok=True)
+                remove(env.LOGS / log)
             try:
                 file.write_text(broken(name, fault, clean[name]), "utf-8", newline="\n")
                 sim = driver.fresh(copy, a.folder / name, people, watch)
