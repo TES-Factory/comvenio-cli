@@ -104,7 +104,7 @@ import { hasK11OperationHandler } from "./tools/supply-menu-shopping/handlers.ts
 import { hasK12OperationHandler } from "./tools/content-homepage-news-data/handlers.ts";
 import { hasK13OperationHandler } from "./tools/sponsor-marketing/handlers.ts";
 import { hasK14OperationHandler, isAnswerWithheld } from "./tools/finance/handlers.ts";
-import { storedAuditLinkResult } from "./tools/finance/audit-link.ts";
+import { auditUnknownOutcome, storedAuditExtendResult, storedAuditLinkResult } from "./tools/finance/audit-link.ts";
 
 type ActionRisk = "read" | "reversible_write" | "critical_write";
 
@@ -378,6 +378,7 @@ const STORED_RESULT: Readonly<Record<string, (result: JsonValue) => JsonValue>> 
   // store keeps the assignment without code and e-mail, and a repeat names reissue as the way on.
   "cai.finance.48.audit_assignment:create": storedAuditLinkResult,
   "cai.finance.48.audit_assignment:reissue": storedAuditLinkResult,
+  "cai.finance.48.audit_assignment:extend": storedAuditExtendResult,
   // The exact venue is read under the rights of the moment, never replayed from the store: a
   // repeat answers the write without it (event-weather-proxy v1.1 § 6; codex CLI 2026-12-08, finding 2).
   "cai.event.04.update:update": (result) => {
@@ -1510,6 +1511,7 @@ function executionError(
   effect: "read" | "write",
   actionId?: string,
   phase?: DomainCallPhase,
+  unknownOutcomeReason: string | null = null,
 ): CallToolResult {
   // The write is saved and held (2xx, result stored under the key): whatever failed after it —
   // in every tool set the check of the answer against the output schema — is no unknown outcome
@@ -1517,7 +1519,16 @@ function executionError(
   // homepage-datenanker v1.5.3: a sent field the read-back did not show, without lock.
   if (phase?.not_saved) return fieldNotSavedResult(context, phase.not_saved.fields, phase.not_saved.created_id);
   if (phase?.saved) return savedResponseUnreadable(context, phase.saved.saved_id);
-  return publicToolError(context, publicOrigin, error, effect, actionId);
+  return publicToolError(context, publicOrigin, error, effect, actionId, unknownOutcomeReason);
+}
+
+/** The way on after an unknown outcome, for the steps where "check the state" alone would mislead. */
+const UNKNOWN_OUTCOME_REASON: Readonly<Record<string, (input: JsonValue) => string | null>> = {
+  "cai.finance.48.audit_assignment:create": (input) => auditUnknownOutcome("create", input),
+  "cai.finance.48.audit_assignment:reissue": (input) => auditUnknownOutcome("reissue", input),
+};
+function unknownOutcomeReason(actionId: string, operation: string | undefined, input: JsonValue): string | null {
+  return UNKNOWN_OUTCOME_REASON[`${actionId}:${operation}`]?.(input) ?? null;
 }
 
 function asToolSet(value: unknown): DomainToolSet {
@@ -2174,6 +2185,7 @@ export function registerFullDomainRuntime(input: {
               operation?.risk_class === "read" || wroteNothing ? "read" : "write",
               canonicalDefinition.action_id,
               phase,
+              unknownOutcomeReason(canonicalDefinition.action_id, operation?.operation, parsedInput),
             );
           }
         });
@@ -2225,6 +2237,7 @@ export function registerFullDomainRuntime(input: {
       // The action of the confirmed preview: its reviewed reasons pass on confirm as on call
       // (finance-key-grant-cli v1 § 5: the refusals of grant_add arrive only here).
       let confirmedActionId: string | undefined;
+      let wayOn: string | null = null;
       try {
         const parsed = ACTION_CONFIRM_INPUT_SCHEMA.parse(arguments_);
         const pending = await domainConfirmationRouter.consume({
@@ -2232,6 +2245,7 @@ export function registerFullDomainRuntime(input: {
           context: input.context,
         });
         confirmedActionId = pending.action_id;
+        wayOn = unknownOutcomeReason(pending.action_id, pending.operation, pending.input);
         const runtime = runtimeActions.get(pending.action_id);
         const stillVisible = runtime?.set.listVisible({
           context: input.context,
@@ -2290,7 +2304,7 @@ export function registerFullDomainRuntime(input: {
         // The reached phase decides, as in action_call: a confirmation that failed before it
         // handed the write to the write coordinator (the renewed preview, the binding check)
         // wrote nothing (review d3ed9f2a, 4). From the coordinator on it may have written.
-        return executionError(input.context, input.public_origin, error, phase.write_dispatched ? "write" : "read", confirmedActionId, phase);
+        return executionError(input.context, input.public_origin, error, phase.write_dispatched ? "write" : "read", confirmedActionId, phase, wayOn);
       }
     });
   }

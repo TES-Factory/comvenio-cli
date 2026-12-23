@@ -1495,7 +1495,7 @@ const FINANCE_CODED: ReadonlySet<string> = new Set(["VALIDATION_FAILED", "RATE_L
 /** finance-audit-assignment v1.4 § 2.5 and v2 § 2.2 no. 6: how often notice and reissue go out per assignment. */
 const AUDIT_LIMITS: ReadonlySet<string> = new Set(["audit_notice_limit", "audit_link_reissue_limit"]);
 /** Reasons whose fixed sentence says nothing was written: only with the client's mark. */
-const MARKED_REASONS: ReadonlySet<string> = new Set(["recording_clock_behind", "switch_evidence_unavailable", "scaffold_writes_disabled", "scaffold_phases_disabled", "design_check_unavailable", "file_check_unavailable", "area_image_check_unavailable", "pruefung_nicht_moeglich", "mitglied_nicht_pruefbar", "mitglieder_nicht_verfuegbar", "empfaenger_nicht_ermittelbar", "festival_lead_nicht_pruefbar", "audit_link_not_configured", "user_service_unavailable"]);
+const MARKED_REASONS: ReadonlySet<string> = new Set(["recording_clock_behind", "switch_evidence_unavailable", "scaffold_writes_disabled", "scaffold_phases_disabled", "design_check_unavailable", "file_check_unavailable", "area_image_check_unavailable", "pruefung_nicht_moeglich", "mitglied_nicht_pruefbar", "mitglieder_nicht_verfuegbar", "empfaenger_nicht_ermittelbar", "festival_lead_nicht_pruefbar", "audit_link_not_configured", "user_service_unavailable", "audit_member_check_unavailable"]);
 
 /**
  * The customer-facing tool error: public code, cause and next command from
@@ -1518,6 +1518,8 @@ export function publicToolError(
   error: unknown,
   effect: "read" | "write",
   actionId?: string,
+  /** Connector reason of PUBLIC_REASON_SENTENCES that names the way on when the outcome stays unknown. */
+  unknownOutcomeReason: string | null = null,
 ): CallToolResult {
   const connectorError = isConnectorError(error) ? error : null;
   // event-copy v1 § 5.2: a copy refusal of the connector names its keys and the festival root.
@@ -1543,7 +1545,10 @@ export function publicToolError(
   // finance-audit-assignment v2 § 8.1, § 8.2: the same for a limit (429) and an outage (503) with a code.
   const financeRefusal = connectorError !== null && FINANCE_CODED.has(connectorError.code) && markedChecked !== null
     ? publicDetail(markedChecked) : null;
-  const reviewedReason = financeRefusal !== null && FINANCE_DETAIL_CODES.has(financeRefusal) ? financeRefusal : markedChecked;
+  const statedOrReviewed = financeRefusal !== null && FINANCE_DETAIL_CODES.has(financeRefusal) ? financeRefusal : markedChecked;
+  // The way on of this step wins over every other reason of an unknown outcome.
+  const wayOn = code === "OUTCOME_UNKNOWN" ? unknownOutcomeReason : null;
+  const reviewedReason = wayOn ?? statedOrReviewed;
   const requiredScopes = connectorError?.required_scopes
     ?? (connectorError?.required_scope ? [connectorError.required_scope] : []);
   const retryAfter = code === "RATE_LIMITED" && typeof connectorError?.retry_after_seconds === "number"
@@ -1609,7 +1614,7 @@ export function publicToolError(
     : null);
   // A reason that says "nothing was written" travels as detail only with the client's mark too:
   // the CLI turns the detail into that sentence (codex round event-lageplan-3d, finding 10).
-  const detail = passedDetail !== null && MARKED_REASONS.has(passedDetail) && !marked ? null : passedDetail;
+  const detail = wayOn !== null || (passedDetail !== null && MARKED_REASONS.has(passedDetail) && !marked) ? null : passedDetail;
   // Assistants read the article through the public help tool (05-ki-zugang).
   const assistantHint = `Hilfe: comvenio_hilfe mit operation "fehler" und code "${rendered.code}".`;
   // The marked reason is shown as the reason as well, also in the text (Gegenlesen c61ed429).

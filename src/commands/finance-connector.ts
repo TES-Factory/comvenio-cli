@@ -92,6 +92,8 @@ const EXPLICIT_CONFIRMATION = new Set<string>([
   "cai.finance.48.audit_assignment:create",
   // v2 § 2.2 no. 10: the same for more time.
   "cai.finance.48.audit_assignment:extend",
+  // v2 § 12: one person could then hand out the code and approve the device; a person confirms it.
+  "cai.finance.23.settings:four_eyes_off",
   // steuerprofil v2.4 § C.6, v2.2 § A.1: closing a case by hand and finalizing an input tax key
   // (the key is unchangeable afterwards) stop after the preview; a person confirms them.
   "cai.finance.49.tax_clarification:resolve", "cai.finance.51.input_tax_key:finalize",

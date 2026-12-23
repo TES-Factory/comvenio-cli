@@ -429,9 +429,11 @@ of the assignment stands behind the operation (`… end <assignment-id>`) or as 
 #### Auditors without an account
 
 A person without a Comvenio account audits over an audit link with a code. The link goes to them by
-e-mail; you pass on the code yourself, in person or by phone. So that the code never stands in a chat,
-assigning a person without an account and `reissue` work only in the CLI and in the web app, not over
-an AI assistant (`audit_link_code_cli_only`); every other step works there too.
+e-mail; you pass on the code yourself, in person or by phone. Comvenio does not hand the code to a
+connected AI assistant: assigning a person without an account and `reissue` work only in the CLI and
+in the web app (`audit_link_code_cli_only`), every other step over the assistant too. That does not
+help when an AI agent operates the CLI on your computer itself: it sees the output and with it the
+code. In that case run `create` and `reissue` yourself in a terminal of your own.
 
 1. Assign: `comvenio finance run audit-assignment create --plan <plan-id> --name "Erika Muster"
    --email erika@example.org --appointment-basis "Mitgliederversammlung 14.03.2026, TOP 5" --until
@@ -442,7 +444,11 @@ an AI assistant (`audit_link_code_cli_only`); every other step works there too.
 2. **The code appears exactly once:** in the answer to `comvenio action confirm …`, under
    `link.code`. It is stored nowhere; a repeat with the same key does not name it again. Write it
    down and do not pass it on by e-mail. If it got lost: `comvenio finance run audit-assignment
-   reissue <assignment-id>`.
+   reissue <assignment-id>`. If the answer did not arrive (`OUTCOME_UNKNOWN`), do not create the
+   assignment again: look first with `… list --kinds LINK` whether the person is assigned already, then
+   use `reissue`. `notice` says whether the e-mail with the link went out: `QUEUED` means handed over.
+   With `FAILED` or `NOT_CONFIGURED` the person probably has no link; `reissue` sends a new one with a
+   new code.
 3. Send again: `reissue` makes a new link and a new code; the previous link stops working at once and
    open sessions end. The command confirms by itself and shows the code once. This works at most five
    times per assignment (then `audit_link_reissue_limit`). `notice` is only for members with an
@@ -455,7 +461,9 @@ an AI assistant (`audit_link_code_cli_only`); every other step works there too.
 5. Four eyes: if the club keeps encrypted finance data, a second person approves the device, not the
    one who knows the code. `four_eyes_possible` says whether there is such a person. Before the
    creation it is `null` (or `true` when the club switched the rule off); the answer names the exact
-   value. You approve the device of a person without an account in the web app, because a declaration
+   value. If `hints` contains `FOUR_EYES_NOT_POSSIBLE`, there is no second person who may approve: give
+   one the right ("manage finances" and an own access to the finance key) or switch the rule off (see
+   below). You approve the device of a person without an account in the web app, because a declaration
    belongs to it; `comvenio finance grant` does not work for it.
 6. Remove a device: `comvenio finance run audit-assignment device-remove <assignment-id>
    <device-id>`. It cannot be approved again; the person registers a new one. `comvenio finance
@@ -469,15 +477,20 @@ an AI assistant (`audit_link_code_cli_only`); every other step works there too.
    too.
 
 If a person with a similar name is assigned to the same plan already, Comvenio refuses with
-`audit_auditor_name_similar`. If it really is another person, repeat the command with
-`--confirm-similar-name`.
+`audit_auditor_name_similar` and names the similar name. Look first with `… list --kinds
+ACCOUNT,LINK`: if it is the same person, for example from an attempt whose answer did not arrive, do
+not create the assignment again but use `extend` or `reissue`. Only for another person repeat the
+command with `--confirm-similar-name`.
 
 Three settings of the club belong to it (`comvenio finance run settings show`, change with
-`comvenio finance run settings update --input '{"data": {"audit_link_four_eyes": true}}'`):
+`comvenio finance run settings update --input '{"data": {"audit_person_retention_years": 3}}'`):
 `audit_link_four_eyes` (four-eyes approval of the device), `audit_access_detail_visibility`
 (`AFTER_END` or `ALWAYS`: from when single accesses are visible) and `audit_person_retention_years`
-(1 to 10 years until the details of the person are deleted). The person opens the audit link in the
-browser; the CLI has no access over it.
+(1 to 10 years until the details of the person are deleted). `update` only switches the four-eyes rule
+on. Switching it off is a step of its own with a confirmation: `comvenio finance run settings
+four_eyes_off` shows the consequences and stops after the preview. If Comvenio does not know a sent
+field yet, the command says "Field not taken over" (`FIELD_NOT_SAVED`). The person opens the audit link
+in the browser; the CLI has no access over it.
 
 **`has_finance_right`:** `true` means the person also holds a finance right (club-wide or at a
 department). The assignment then does not limit them: they keep seeing what that right allows.
@@ -485,7 +498,8 @@ The output says so in `finance_right_note` as well. Whoever should see just one 
 account without a finance role. The auditor's own view (`GET mine`) is not part of the CLI.
 
 When the assignment is refused, the command names the reason as a code: `audit_plan_is_draft`
-(plan is a draft), `audit_assignment_exists` (an effective one exists), `audit_evidence_pending`
+(plan is a draft), `audit_assignment_exists` (an effective one exists; `extend` gives more time,
+`reissue` a new link with a code), `audit_evidence_pending`
 (the proof of the switch to the payment day is missing; it arises when a person with write right
 unlocks the finance data), `audit_assignment_ended` (already ended or expired),
 `audit_assignment_date_invalid` (last day outside the limits), `audit_assignee_not_member` (the
@@ -495,9 +509,10 @@ or closed; the reason is in the message).
 The label "budget year audited" is set only by a person with an effective, independent assignment
 for the plan (`audit_label_assignee_only`, 403, for `plan-period audit_label_set` and
 `finance pruefung --kennzeichnen`), and only after the period has ended (`plan_period_not_ended`,
-409). If Comvenio asks for the person's declaration of independence
-(`audit_independence_declaration_required`, 422), this works only in the web app. Each person confirms for themselves; the plan counts as audited once the number of
-confirmations reaches the club's setting.
+409). Confirming includes the person's own declaration of independence, and that is made only in the
+web app: in the CLI the step ends with `audit_independence_declaration_required` (422) for that person
+too. Each person confirms for themselves; the plan counts as audited once the number of confirmations
+reaches the club's setting.
 
 ### VAT: clarification cases, declarations and input tax allocation keys
 
@@ -596,14 +611,13 @@ comvenio finance position-create --year 2026 --name "Summer party" --category Ev
 comvenio finance entry-create <position-id> --description "Beverages" --expense 4550 --date 2026-07-01
 comvenio finance entry-approve <entry-id> --notes "Receipt on file"
 comvenio finance summary --year 2026 --department <department-id>
-comvenio finance pruefung --year 2025 --kennzeichnen --notes "Cash audit" --idempotency-key <uuid>
+comvenio finance pruefung --year 2025 --out audit-2025
 ```
 
 `--idempotency-key <uuid>` pins one write step: whoever repeats the same call with the same key
-gets the first result for 24 hours instead of a second effect. `finance run`, the short commands
-(such as `entry-create`, `beleg-buchen`) and `finance pruefung --kennzeichnen` take the key.
-`pair`, `unpair`, `key-status`, `grant`, `belege` and `pruefung` without `--kennzeichnen` refuse it
-before anything is sent.
+gets the first result for 24 hours instead of a second effect. `finance run` and the short commands
+(such as `entry-create`, `beleg-buchen`) take the key. `pair`, `unpair`, `key-status`, `grant`,
+`belege` and `pruefung` refuse it before anything is sent.
 
 `comvenio finance unpair` (operation `device_revoke` of `cai.finance.40.crypto`) is a step with
 confirmation: the preview names the device, the command confirms it itself. With `--no-confirm` it
@@ -956,7 +970,7 @@ Purpose: Der Arbeitsplatz des Kassiers für alles, was als Beleg hereinkommt: zu
 - `cai.finance.20.entry_approve` — approve (change with confirmation) · Scopes: `finance.write`
 - `cai.finance.21.plan_period` — list, create, show, update, positions, position_create, summary, journal, entries_without_receipt, sphere_report, audit_check, audit_labels, audit_label_set, dashboard (read, change) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.22.plan_lifecycle` — close, next_period (change with confirmation) · Scopes: `finance.write`
-- `cai.finance.23.settings` — show, update (read, change) · Scopes: `finance.read`, `finance.write`
+- `cai.finance.23.settings` — show, update, four_eyes_off (read, change, change with confirmation) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.24.money_account` — list, create, update, opening, opening_versions, cash_book, reconciliation, grants, grant_set, grant_revoke, transfers, transfer_show, transfer_create, transfer_reverse, shortfalls, shortfall_show, shortfall_versions, shortfall_assign, shortfall_resolve, shortfall_reopen, opening_correction_position, opening_correction, booking_accounts (read, change, change with confirmation) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.25.entry_correction` — entry_create, entry_create_unplanned, reverse, receipt, versions, receipt_scan_create, receipt_candidates, receipt_attach, receipt_book, receipt_reject, receipt_event_set, receipt_withdraw, receipt_file, position_link_set, position_link_remove, flow_link_set, flow_link_remove, classification, flow_versions, entry_reassign, tax_sphere, entry_vat, vat_default, objection_create, objections, objection_withdraw (change, change with confirmation, read) · Scopes: `finance.write`, `finance.read`
 - `cai.finance.26.cash_report` — list, create, show, submit, reject, entries, deviations, approve_entries, approve, tax_report (read, change, change with confirmation) · Scopes: `finance.read`, `finance.write`

@@ -39,6 +39,26 @@ export function assertAuditOptions(action: string, area: string | undefined, opt
   }
 }
 
+/**
+ * Name, e-mail and appointment as they were typed: the command line parser turns a bare number into
+ * a Number ("0815" becomes 815), but each of them is text for the service.
+ */
+export function auditTextOptions(opts: FinanceCommandOpts, rawArgs: readonly string[]): FinanceCommandOpts {
+  const typed = { ...opts };
+  for (const option of ["name", "email", "appointmentBasis"] as const) {
+    const value: unknown = opts[option];
+    if (typeof value !== "number") continue;
+    const flag = FLAGS[option];
+    let text = String(value);
+    for (const [index, arg] of rawArgs.entries()) {
+      if (arg === flag) text = rawArgs[index + 1] ?? text;
+      else if (arg.startsWith(`${flag}=`)) text = arg.slice(flag.length + 1);
+    }
+    typed[option] = text;
+  }
+  return typed;
+}
+
 /** The input of one operation; everything that is missing or out of place ends here, before any call. */
 export function auditInput(operation: string, given: JsonObject, opts: FinanceCommandOpts, ids: readonly string[]): JsonObject {
   const command = `finance run ${AUDIT_AREA} ${operation.replaceAll("_", "-")}`;

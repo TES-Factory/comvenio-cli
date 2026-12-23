@@ -1,7 +1,7 @@
 import type { ComvenioApiClient } from "@comvenio/comvenio-client";
 import type { JsonValue, RequestContext } from "@comvenio/connector-contracts";
 import { createConnectorError, isConnectorError } from "@comvenio/connector-contracts";
-import { auditLinkCreatePreview, auditLinkStepPreview, type AuditPeriod } from "./audit-link.ts";
+import { auditLinkCreatePreview, auditLinkStepPreview, fourEyesOffPreview, type AuditPeriod } from "./audit-link.ts";
 import { request } from "./handlers.ts";
 import { OPENING_CORRECTION_ACTION, OPENING_CORRECTION_OPERATION, openingCorrectionPreview } from "./opening-correction.ts";
 import { DATA_REVERSALS, DOCUMENT_GROUP_ACTION, PAYMENT_DATE_ACTION, paymentNotesPreview, reversalPreview } from "./payment-notes.ts";
@@ -1016,6 +1016,12 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
   if (auditStep) {
     effects.push(auditStep.effect);
     auditAssignment = { safe_summary: auditStep.safe_summary };
+  }
+  // finance-audit-assignment v2 § 12: the four-eyes rule of the club is switched off only by a confirmation.
+  if (definition.action_id === "cai.finance.23.settings" && operation.operation === "four_eyes_off") {
+    const shown = fourEyesOffPreview();
+    effects.push(shown.effect);
+    auditAssignment = { safe_summary: shown.safe_summary };
   }
   // steuerprofil v2: what the person confirms before a case is closed by hand, a declaration is
   // deleted or an input tax key is deleted or finalized. Nothing is read: the service refuses

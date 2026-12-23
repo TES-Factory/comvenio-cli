@@ -33,14 +33,16 @@ import type { ActionRisk, PermissionPolicy } from "@comvenio/tool-catalog";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 
+import { fieldNotSavedError } from "../../field-not-saved.ts";
 import { ANSWER_WITHHELD, addK14Handler, assertHerkunft, assertTenant, request, sendKeepingKey } from "./handlers.ts";
 import {
   bodyOf, DOCUMENT_GROUP_NOTE_FIELDS, DOCUMENT_GROUP_REVERSE_FIELDS, DOCUMENT_GROUP_SHAPES, reversalBody, reversalInputCheck, entryAnswer, groupAnswer, MAX_CLOSED_PERIODS, noteBody, noteRefusedAfterPreview, paymentNotesCheck, PAYMENT_DATE_NOTE_FIELDS,
   PAYMENT_DATE_SHAPES, PREFLIGHT, verifyGroupShow,
 } from "./payment-notes.ts";
 import {
-  AUDIT_EVENTS_KEEPS, AUDIT_SETTINGS, AUDIT_SUMMARY_KEEPS, auditCodeCheck, auditCreateBody, auditCreateCheck, auditEventsAnswer, auditLinkClosed,
-  auditLinkIssued, auditLinkRow, DETAIL_HELD_BACK_NOTE, LINK_CODE_GONE_NOTE, LINK_CODE_NOTE,
+  AUDIT_EVENTS_KEEPS, AUDIT_SETTINGS, AUDIT_SUMMARY_KEEPS, auditCodeCheck, auditCreateBody, auditCreateCheck, auditCreateRefused, auditEventsAnswer, auditLinkClosed,
+  auditLinkIssued, auditLinkRow, auditSettingsCheck, DETAIL_HELD_BACK_NOTE, FOUR_EYES_NOTE, FOUR_EYES_OFF, LINK_CODE_GONE_NOTE, LINK_CODE_NOTE,
+  LINK_MAIL_FAILED_NOTE, LINK_MAIL_NOT_CONFIGURED_NOTE,
 } from "./audit-link.ts";
 import { accountTransferShow, periodDefaults, readTaxProfileMarked, recalculationTokens, transferAccounts, transferCheck, transferDateDefault, unplannedCheck } from "./preview.ts";
 import {
@@ -167,14 +169,17 @@ interface Op {
   keeps?: readonly string[];
   /** Formt die Antwort nach dem Vereinsabgleich (Positivliste statt Durchreichen). */
   map?: (value: JsonValue, input: JsonObject, context: RequestContext) => JsonValue;
-  /** A read checked against further reads before it leaves (the account of a payment group, § 4.1). */
+  /** The raw answer checked before it leaves: against further reads (the account of a payment group, § 4.1) or against what was sent (settings). */
   verify?: (value: JsonValue, input: JsonObject, context: RequestContext, client: ComvenioApiClient) => Promise<void>;
   /** The answer must be the record itself: an empty answer of a DELETE is no success either. */
   answerRequired?: true;
   /** A read whose route an older service lacks: its 404 after the preflight is this answer (v1.3 § 3). */
   onNotFound?: (input: JsonObject) => JsonValue;
-  /** Sees a refusal of the sent write before it is thrown (finanz-fluss v1.5 § 6 no. 3: attaches the sentence). */
-  onRefusal?: (cause: unknown) => void;
+  /**
+   * Sees a refusal of the sent write before it is thrown (finanz-fluss v1.5 § 6 no. 3: attaches the
+   * sentence), with the coded object of the answer or null.
+   */
+  onRefusal?: (cause: unknown, coded: JsonValue | null) => void;
 }
 
 /** finanz-fluss v1.5 § 6 no. 4: explained_deviations[] without reason; every other field unchanged. */
@@ -192,6 +197,18 @@ function withoutDeviationReasons(value: JsonValue): JsonValue {
 function str(input: JsonObject, key: string): string { const value = input[key]; if (typeof value !== "string") throw new Error(`${key} fehlt.`); return value; }
 function int(input: JsonObject, key: string): number { const value = input[key]; if (typeof value !== "number" || !Number.isInteger(value)) throw new Error(`${key} fehlt.`); return value; }
 function payload(input: JsonObject): JsonValue { return (input.data ?? {}) as JsonValue; }
+/**
+ * The settings answer names every field the service knows; a field it does not know is dropped
+ * without a word (an older version behind a newer connector). A sent field missing in the answer
+ * was not taken over: FIELD_NOT_SAVED instead of "completed". Only presence is checked.
+ */
+function settingsTaken(sent: (input: JsonObject) => JsonObject): NonNullable<Op["verify"]> {
+  return async (value, input, context) => {
+    const answer = value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
+    const missing = Object.keys(sent(input)).filter((field) => !Object.hasOwn(answer, field));
+    if (missing.length > 0) throw fieldNotSavedError(context, missing);
+  };
+}
 function optional(input: JsonObject, keys: string[]): Record<string, string> {
   return Object.fromEntries(keys.flatMap((key) => (input[key] === undefined || input[key] === null ? [] : [[key, String(input[key])]])));
 }
@@ -1019,7 +1036,12 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
   ] },
   "cai.finance.23.settings": { source: "settings", ops: [
     { op: "show", method: "GET", template: "/clubs/{club_id}/finance-settings", path: (i) => `${club(i)}/finance-settings`, risk: "read", shape: {}, keeps: AUDIT_SETTINGS },
-    { op: "update", method: "PUT", template: "/clubs/{club_id}/finance-settings", path: (i) => `${club(i)}/finance-settings`, risk: "write", shape: { data }, body: payload, keeps: AUDIT_SETTINGS },
+    { op: "update", method: "PUT", template: "/clubs/{club_id}/finance-settings", path: (i) => `${club(i)}/finance-settings`, risk: "write", shape: { data }, body: payload, keeps: AUDIT_SETTINGS,
+      check: auditSettingsCheck, verify: settingsTaken((i) => objectOf(payload(i))) },
+    // finance-audit-assignment v2 § 12: without the four-eyes rule one person hands out the code and
+    // approves the device. update runs without a preview, so this one step has its own, confirmed.
+    { op: "four_eyes_off", method: "PUT", template: "/clubs/{club_id}/finance-settings", path: (i) => `${club(i)}/finance-settings`, risk: "critical", shape: {}, body: () => FOUR_EYES_OFF, keeps: AUDIT_SETTINGS,
+      verify: settingsTaken(() => FOUR_EYES_OFF) },
   ] },
   "cai.finance.24.money_account": { source: "money-account", ops: [
     { op: "list", method: "GET", template: "/clubs/{club_id}/money-accounts", path: (i) => `${club(i)}/money-accounts`, risk: "read", shape: { include_archived: z.boolean().optional() }, query: (i) => optional(i, ["include_archived"]), multiDepartment: true },
@@ -1556,7 +1578,7 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
       // v1.3 § 5: the preview reads the candidates (independence) and the plan (period_end) for may_confirm.
       // v2 § 12: for a person without an account the plan and the four-eyes setting.
       reads: [`${AUDIT_PLAN}/audit-candidates`, AUDIT_PLAN, "/clubs/{club_id}/finance-settings"],
-      body: auditCreateBody, keepsKeyAfterSend: true, noRedirect: true, map: auditAnswer(auditLinkIssued) },
+      body: auditCreateBody, keepsKeyAfterSend: true, noRedirect: true, onRefusal: auditCreateRefused, map: auditAnswer(auditLinkIssued) },
     // Critical like grant_revoke: it ends the person's access to the year for good (a new
     // assignment is needed, and key grants of the club are revoked with it, § 7).
     { op: "end", method: "POST", template: `${AUDIT_ASSIGNMENT_ID}/end`, path: (i) => `${auditAssignmentPath(i)}/end`, risk: "critical", clubWide: true,
@@ -1928,7 +1950,7 @@ const AUDIT_ASSIGNMENT = z.object({
     code: z.string().min(1).max(64).optional(), issued_at: timestamp, issued_by: uuid.nullable().optional(),
     link_state: z.enum(["ISSUED", "REDEEMED", "LOCKED", "EXPIRED", "REVOKED"]), reissue_count: count,
   }).strip().nullable().optional(),
-  link_code_note: z.enum([LINK_CODE_NOTE, LINK_CODE_GONE_NOTE]).optional(),
+  link_code_note: z.enum([LINK_CODE_NOTE, LINK_MAIL_FAILED_NOTE, LINK_MAIL_NOT_CONFIGURED_NOTE, LINK_CODE_GONE_NOTE]).optional(), four_eyes_note: z.literal(FOUR_EYES_NOTE).optional(),
   similar_check: z.enum(["FULL", "PARTIAL"]).nullable().optional(), four_eyes_possible: z.boolean().nullable().optional(), hints: z.array(enumCode).max(20).optional(),
   device_state: auditDeviceState, device_waiting_since: timestamp.nullable().optional(), summary: AUDIT_ACCESS_SUMMARY.nullable().optional(),
 }).strip();
@@ -2149,15 +2171,17 @@ for (const [id, spec] of Object.entries(ACTIONS)) {
       const body = op.body ? { body: op.body(input, context) } : {};
       const ifMatch = op.ifMatch?.(input, context);
       const idempotencyKey = op.idempotencyKey?.(input, context);
+      let coded: JsonValue | null = null;
       const sendOnce = () => request(client, context, op.method, op.path(input), {
         ...body,
         ...(query && Object.keys(query).length ? { query } : {}),
         ...(op.noRedirect ? { redirect: "manual" as const } : {}),
         ...(ifMatch !== undefined ? { if_match: ifMatch } : {}),
         ...(idempotencyKey !== undefined ? { idempotency_key: idempotencyKey } : {}),
+        ...(op.onRefusal ? { on_error_detail: (_status: number, detail: JsonValue) => { coded = detail; } } : {}),
       });
       const send = op.onRefusal
-        ? async () => { try { return await sendOnce(); } catch (cause) { op.onRefusal!(cause); throw cause; } }
+        ? async () => { try { return await sendOnce(); } catch (cause) { op.onRefusal!(cause, coded); throw cause; } }
         : sendOnce;
       const shape = (value: JsonValue): JsonValue => {
         if (op.method === "DELETE" && value === null && !op.answerRequired) return { deleted: true };

@@ -191,6 +191,8 @@ export const FINANCE_DETAIL_CODES: ReadonlySet<string> = new Set([
   "audit_link_reissue_limit", "member_service_unavailable", "audit_log_unavailable",
   // The connector's own refusal over an AI assistant (/mcp): the code of the audit link leaves only over the CLI.
   "audit_link_code_cli_only",
+  // Its own refusal of settings update, and member_service_unavailable where the client can say "nothing written".
+  "audit_link_four_eyes_off_confirm", "audit_member_check_unavailable",
   // finance-key-grant-cli v1 § 5: grant_manage_required and target_has_no_finance_right stand
   // above (403, passed only for cai.finance.40.crypto, REVIEWED_REFUSALS_OF_ACTION); finance_locked
   // and club_encryption_not_set_up are Datenhoheit codes in PUBLIC_DETAIL_CODES. device_not_waiting

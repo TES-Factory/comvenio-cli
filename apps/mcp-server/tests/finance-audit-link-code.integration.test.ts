@@ -7,6 +7,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 import type { JsonValue } from "@comvenio/connector-contracts";
+import { renderPublicError } from "../../../packages/connector-contracts/src/public-errors.ts";
 import type { CapabilitySnapshot } from "../../../packages/auth/src/index.ts";
 import { runHub } from "../../../src/commands/finance-connector.ts";
 import { CliConnectorClient } from "../../../src/mcp/client.ts";
@@ -76,6 +77,7 @@ describe("finance-audit-assignment v2: the code of the audit link leaves exactly
   const sinks = { store: [] as string[], telemetry: [] as string[], console: [] as string[], upstream: [] as string[], answers: [] as string[] };
   let nextCode: string = CODES.create;
   let answerFor: ((code: string) => Row) | null = null;
+  let failWith: (() => Response) | null = null;
   let api: ReturnType<typeof Bun.serve>;
   let store: InMemoryDomainStateStore;
   let server: McpHttpServer;
@@ -100,6 +102,7 @@ describe("finance-audit-assignment v2: the code of the audit link leaves exactly
         const path = url.pathname;
         sinks.upstream.push(`${request.method} ${path}${url.search} ${await request.text()}`);
         if (path.endsWith(`/finance-plans/by-id/${planId}`)) return Response.json({ id: planId, club_id: clubId, year: 2026, period_start: "2026-01-01", period_end: "2026-12-31" });
+        if (failWith && request.method === "POST") return failWith();
         if (path.endsWith("/finance-settings")) return Response.json({ club_id: clubId, audit_link_four_eyes: true });
         if (request.method === "POST" && (path === BASE || path === `${BASE}/${assignmentId}/link/reissue`)) {
           const answer = answerFor ? answerFor(nextCode) : row(nextCode);
@@ -296,6 +299,90 @@ describe("finance-audit-assignment v2: the code of the audit link leaves exactly
       expect(done.isError, String(input.operation)).not.toBe(true);
     }
     expectNoCode();
+  });
+
+  test("the store keeps no e-mail of any step, extend included", () => {
+    const kept = sinks.store.filter((line) => line.startsWith("completeWrite ["));
+    expect(kept.filter((line) => line.includes("2027-06-30")).length).toBeGreaterThan(0);
+    expect(kept.filter((line) => line.includes(EMAIL))).toEqual([]);
+  });
+
+  test("an unknown outcome of create and reissue names the way: look first, then reissue; extend stays general", async () => {
+    failWith = () => Response.json({ detail: "boom" }, { status: 500 });
+    try {
+      const unknown = async (input: Row, key: string) => {
+        const answer = await quiet("action_confirm", await preview(input, key));
+        expect(answer.isError, key).toBe(true);
+        expect(answer.structuredContent.code, key).toBe("OUTCOME_UNKNOWN");
+        return { ...answer.structuredContent, text: String(answer.content[0]?.text) } as Row & { text: string };
+      };
+      const created = await unknown(createInput, "48484848-4848-4848-8848-484848484841");
+      expect(created.detail).toBe("audit_link_create_unknown");
+      const similar = await unknown({ ...createInput, confirm_similar_name: true }, "48484848-4848-4848-8848-484848484842");
+      expect(similar.detail).toBe("audit_link_create_unknown");
+      const reissued = await unknown({ operation: "reissue", assignment_id: assignmentId }, "48484848-4848-4848-8848-484848484843");
+      expect(reissued.detail).toBe("audit_link_reissue_unknown");
+      for (const shown of [created, similar, reissued]) {
+        for (const text of [String(shown.cause), shown.text]) {
+          expect(text).toContain("comvenio finance run audit-assignment list --kinds LINK");
+          expect(text).toContain("comvenio finance run audit-assignment reissue");
+          expect(text.indexOf("list --kinds LINK")).toBeLessThan(text.indexOf("audit-assignment reissue"));
+        }
+        expect(JSON.stringify(shown)).not.toContain(EMAIL);
+      }
+      expect(String(created.cause)).toContain("--confirm-similar-name");
+      const extended = await unknown({ operation: "extend", assignment_id: assignmentId, valid_until: "2027-06-30" }, "48484848-4848-4848-8848-484848484844");
+      expect(extended).not.toHaveProperty("detail");
+      // The same key again: still the way, and nothing is sent a second time.
+      const sent = posts(BASE);
+      expect((await unknown(createInput, "48484848-4848-4848-8848-484848484841")).detail).toBe("audit_link_create_unknown");
+      expect(posts(BASE)).toBe(sent);
+    } finally {
+      failWith = null;
+    }
+    expectNoCode();
+  });
+
+  test("the CLI shows the way of an unknown create in both languages", async () => {
+    for (const lang of ["de", "en"] as const) {
+      const rendered = renderPublicError({ code: "OUTCOME_UNKNOWN", lang, reason: "audit_link_create_unknown" });
+      expect(rendered.cause).toContain("list --kinds LINK");
+      expect(rendered.cause).toContain("reissue");
+      expect(rendered.cause).toContain("--confirm-similar-name");
+    }
+  });
+
+  test("settings: a field the service dropped is reported as not taken over; the four-eyes rule ends only after a confirmation", async () => {
+    const SETTINGS = domainToolName("cai.finance.23.settings");
+    const puts = () => sinks.upstream.filter((line) => line.startsWith(`PUT /finance/clubs/${clubId}/finance-settings `));
+    await overAssistant(async () => {
+      const dropped = await quiet(SETTINGS, { input: { operation: "update", data: { audit_person_retention_years: 5 } }, idempotency_key: "50505050-5050-4050-8050-505050505051" });
+      expect(dropped.isError).toBe(true);
+      expect(dropped.structuredContent).toMatchObject({ code: "FIELD_NOT_SAVED" });
+      expect(String(dropped.structuredContent.message)).toContain("audit_person_retention_years");
+      const refused = await quiet(SETTINGS, { input: { operation: "update", data: { audit_link_four_eyes: false } }, idempotency_key: "50505050-5050-4050-8050-505050505052" });
+      expect(refused.structuredContent).toMatchObject({ code: "VALIDATION_FAILED", detail: "audit_link_four_eyes_off_confirm" });
+      expect(puts()).toHaveLength(1);
+      const shown = await quiet(SETTINGS, { input: { operation: "four_eyes_off" }, idempotency_key: "50505050-5050-4050-8050-505050505053" });
+      expect(shown.structuredContent.widget).toBe("confirmation");
+      expect(JSON.stringify(shown)).toContain("Vier-Augen-Prinzip");
+      expect(puts()).toHaveLength(1);
+      expect((await quiet("action_confirm", shown._meta?.["comvenio/confirmation"] as Row)).isError).not.toBe(true);
+    });
+    expect(puts()).toHaveLength(2);
+    expect(puts()[1]).toEndWith('{"audit_link_four_eyes":false}');
+  });
+
+  test("a second attempt with a similar name shows whose assignment is there", async () => {
+    failWith = () => Response.json({ detail: "audit_auditor_name_similar: A similar name", similar_to: ["Erika Muster"] }, { status: 409 });
+    try {
+      const answer = await quiet("action_confirm", await preview(createInput, "49494949-4949-4949-8949-494949494941"));
+      expect(answer.structuredContent).toMatchObject({ code: "CONFLICT", detail: "audit_auditor_name_similar" });
+      expect(JSON.stringify(answer.structuredContent.notes)).toContain("Erika Muster");
+      expect(String(answer.content[0]?.text)).toContain("Erika Muster");
+    } finally {
+      failWith = null;
+    }
   });
 
   test("the CLI prints the code of a reissue once and hands it to no sink", async () => {

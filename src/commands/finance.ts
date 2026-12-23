@@ -3,7 +3,7 @@ import { loadState } from "../auth.ts";
 import { PublicCliError } from "../errors.ts";
 import { output } from "../format.ts";
 import { connector } from "./action.ts";
-import { assertAuditOptions } from "./finance-audit.ts";
+import { AUDIT_AREA, assertAuditOptions, auditTextOptions } from "./finance-audit.ts";
 import { assertClubWideOptions, assertKeyOptionTaken, callFinance, checkClubChoice, FINANCE_AREAS, needsFinanceUnlock, runBelege, runClassic, runHub, runPruefung } from "./finance-connector.ts";
 import { deviceKeyStoreFor } from "../finance-key/keystore.ts";
 import { explainKeyRefusal, keyStatus, pairDevice, unlockIfSetUp, unpairDevice } from "../finance-key/unlock.ts";
@@ -114,7 +114,7 @@ export function registerFinanceCommands(cli: CAC): void {
     .option("--source-type <typ>", "entry-list nach Herkunft filtern (manual, supply, sponsoring, …)")
     .option("--reason <text>", "Begründung — PFLICHT bei plan-reopen (mindestens 3 Zeichen); bei entry-update der Grund der Korrektur (Pflicht, solange die Buchung beanstandet ist)")
     .option("--force", "plan-close auch bei offenen Posten erzwingen")
-    .option("--kennzeichnen", "finance pruefung: ein abgeschlossenes, fehlerfreies Jahr als „Haushaltsjahr geprüft“ kennzeichnen (--notes wird die Notiz)")
+    .option("--kennzeichnen", "finance pruefung: als „Haushaltsjahr geprüft“ kennzeichnen — der Dienst lehnt das hier ab: Bestätigen kann nur, wem das Jahr zur Prüfung zugewiesen ist, mit eigener Erklärung in der Web-App")
     .option("--overwrite", "position-import-shopping: vorhandene Schätzung überschreiben")
     .option("--include-non-recurring", "plan-copy: auch einmalige Posten übernehmen")
     .option("--positions <ids>", "plan-copy: nur diese Posten übernehmen (Komma-getrennt)")
@@ -145,7 +145,6 @@ export function registerFinanceCommands(cli: CAC): void {
     .example("  $ comvenio finance run money-account list")
     .example("  $ comvenio finance run cash-report create --input '{\"data\": {\"period_start\": \"2026-01-01\", \"period_end\": \"2026-01-31\", \"money_account_id\": \"…\"}}'")
     .example("  $ comvenio finance pruefung --year 2025 --out pruefung-2025")
-    .example("  $ comvenio finance pruefung --year 2025 --kennzeichnen --notes \"Kassenprüfung 12.03.\"")
     .example("  $ comvenio finance belege --year 2025 --out belege-2025")
     .example("  $ comvenio finance run audit-assignment create --plan <plan-id> --name \"Erika Muster\" --email erika@example.org --appointment-basis \"Mitgliederversammlung 14.03.2026, TOP 5\" --until 2027-03-31")
     .example("  $ comvenio finance run audit-assignment list --kinds ACCOUNT,LINK")
@@ -159,7 +158,8 @@ export function registerFinanceCommands(cli: CAC): void {
     .example("  $ comvenio finance beleg-buchen <beleg-id> --event-posten --expense 45900 --date 2026-07-05 --account <konto-id> --description \"Getränke Sommerfest\"")
     .example("  $ comvenio finance beleg-liste")
     .example("  $ comvenio finance beleg-buchen <beleg-id> --position <posten-id> --expense 45900 --date 2026-07-01 --account <konto-id> --description \"Getränke Maifest\"")
-    .action(async (action: string, id: string | undefined, operation: string | undefined, ids: string[], opts: FinanceCommandOpts) => {
+    .action(async (action: string, id: string | undefined, operation: string | undefined, ids: string[], given: FinanceCommandOpts) => {
+      const opts = action === "run" && id === AUDIT_AREA ? auditTextOptions(given, cli.rawArgs) : given;
       if (REMOVED_FINANCE_ACTIONS.has(action)) throw removedFinanceActionError(action);
       // A wrong option fails before the sign-in, the key status or an unlock (third reading 2).
       if (action === "run") assertClubWideOptions(id, opts, operation);

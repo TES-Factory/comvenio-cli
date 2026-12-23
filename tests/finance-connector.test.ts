@@ -4,7 +4,10 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { assertAuditOptions } from "../src/commands/finance-audit.ts";
+import { cac } from "cac";
+
+import { assertAuditOptions, auditTextOptions } from "../src/commands/finance-audit.ts";
+import { registerFinanceCommands, type FinanceCommandOpts } from "../src/commands/finance.ts";
 import { assertClubWideOptions, callFinance, CLUB_WIDE_OPERATIONS, checkClubChoice, FINANCE_AREAS, findConfirmation, mapClassic, needsFinanceUnlock, runClassic, runHub } from "../src/commands/finance-connector.ts";
 import type { CliConnectorClient } from "../src/mcp/client.ts";
 import { HUB_ACTION_DEFINITIONS } from "../apps/mcp-server/src/tools/finance/index.ts";
@@ -607,6 +610,22 @@ describe("finance run audit-assignment", () => {
   });
 });
 
+// v2 § 6.2: confirming a year needs the person's own declaration, which only the web app shows.
+describe("finance pruefung --kennzeichnen", () => {
+  test("die Hilfe sagt, wer bestätigt und wo; kein Beispiel zeigt es mehr als Weg des CLI", () => {
+    const cli = cac("comvenio");
+    registerFinanceCommands(cli);
+    const command = cli.commands.find((entry) => entry.name === "finance")!;
+    const option = command.options.find((entry) => entry.name === "kennzeichnen")!;
+    expect(option.description).toContain("Web-App");
+    expect(command.examples.map((example) => (typeof example === "function" ? example("comvenio") : example)).filter((example) => example.includes("--kennzeichnen"))).toEqual([]);
+    for (const article of ["docs/finanzen.md", "docs/en/finanzen.md"]) {
+      const text = readFileSync(join(import.meta.dir, "..", article), "utf8");
+      expect(text.split("\n").filter((line) => line.trimStart().startsWith("comvenio finance pruefung") && line.includes("--kennzeichnen")), article).toEqual([]);
+    }
+  });
+});
+
 // finance-audit-assignment v2 § 12: the commands for an auditor without an account. The options and the
 // ids after the operation become the input of cai.finance.48; the code comes back in the answer only.
 describe("finance run audit-assignment: Prüfer ohne Konto (v2 § 12)", () => {
@@ -655,6 +674,29 @@ describe("finance run audit-assignment: Prüfer ohne Konto (v2 § 12)", () => {
       { operation: "device_remove", assignment_id: ID, device_id: DEVICE },
       { operation: "extend", assignment_id: ID, valid_until: "2027-06-30" },
     ]);
+  });
+
+  // The parser of the command line turns a bare number into a Number and drops leading zeros.
+  test("eine reine Zahl als Name, E-Mail oder Beschluss bleibt der getippte Text", async () => {
+    const cli = cac("comvenio");
+    registerFinanceCommands(cli);
+    const argv = ["bun", "comvenio", "finance", "run", "audit-assignment", "create", "--plan", "plan-1", "--name", "0815", "--email=007", "--appointment-basis", "2026", "--until", "2027-03-31"];
+    cli.parse(argv, { run: false });
+    const opts = auditTextOptions(cli.options as FinanceCommandOpts, cli.rawArgs);
+    expect([opts.name, opts.email, opts.appointmentBasis]).toEqual(["0815", "007", "2026"]);
+    const { calls, client } = recorder();
+    await runHub(client, "audit-assignment", "create", opts);
+    expect(calls[0]?.input).toMatchObject({ auditor: { name: "0815", email: "007" }, appointment_basis: "2026" });
+    // A text stays as it is, a missing option stays missing.
+    expect(auditTextOptions({ name: "Erika Muster" }, ["--name", "Erika Muster"])).toEqual({ name: "Erika Muster" });
+  });
+
+  test("das Vier-Augen-Prinzip schaltet erst eine Bestätigung ab: der Befehl endet mit der Vorschau", async () => {
+    const { calls, client, confirmed } = recorder();
+    const result = await runHub(client, "settings", "four_eyes_off", {});
+    expect(calls.map((call) => call.input)).toEqual([{ operation: "four_eyes_off" }]);
+    expect(confirmed()).toBe(0);
+    expect(String(result.next_step)).toStartWith("comvenio action confirm --preview-id p-1 ");
   });
 
   test("access-summary, access-events und list --kinds lesen ohne Schlüssel", async () => {

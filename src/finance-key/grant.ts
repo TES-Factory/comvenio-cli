@@ -49,6 +49,11 @@ export function explainGrantRefusal(error: unknown): unknown {
       });
     case "device_not_waiting":
       return notWaiting();
+    // finance-audit-assignment v2.2 § 5 no. 3: the device went away between the list and the grant.
+    case "device_unknown":
+      return new PublicCliError("VALIDATION_FAILED", "Dieses Gerät ist im Verein nicht angemeldet und bekommt keinen Zugang.", {
+        detail: "Es wurde entfernt, gehört zu einem anderen Verein oder die Kennung stimmt nicht. „comvenio finance grant“ ohne Angabe listet die Geräte, die jetzt warten.",
+      });
     default:
       return explainKeyRefusal(error);
   }
