@@ -3,6 +3,7 @@ import { createComvenioApiClient, isConnectorError } from "@comvenio/comvenio-cl
 import type { JsonValue, RequestContext } from "@comvenio/connector-contracts";
 
 import recorded from "./fixtures/tournament-clubs.json" with { type: "json" };
+import recordedReleased from "./fixtures/tournament-clubs-released.json" with { type: "json" };
 import recordedWay from "./fixtures/tournament-way.json" with { type: "json" };
 import { publicToolError } from "../src/public-tool-error.ts";
 import { clubs, guest, NOTICE_TEXT } from "../src/tools/meeting-tournament/clubs.ts";
@@ -163,7 +164,7 @@ const WRITES: [string, string, Action, Row, (string | Answer)[], string[]][] = [
     ["Mannschaft für SV Eichenried eintragen", "ist damit bestätigt", "„SV Eichenried U11“", "Kader mit 1 Person", NOTICE_TEXT]],
   ["respond", GUEST, guest, input("respond", "respond", { tournament_id: CUP, invitation_id: INVITED }), PAGE, ["Turnier „Sommercup“ von SV Lindenau: Zusage an SV Lindenau", "„Wir kommen gern“"]],
   ["report", GUEST, guest, input("report", "report", { tournament_id: CUP }), ["guest_show", "report_dry_run"],
-    ["Meldung an SV Lindenau", "wartet auf die Prüfung der Leitung", "„TSV Wiesenegg U11“", "Kader mit 2 Personen", "dürfen öffentlich stehen", "unter U20", NOTICE_TEXT]],
+    ["Meldung an SV Lindenau", "wartet auf die Prüfung der Leitung", "„TSV Wiesenegg U11“", "Kader mit 2 Personen", "ab der Bestätigung öffentlich", "unter U20", NOTICE_TEXT]],
   ["roster_guest", GUEST, guest, input("roster_guest", "roster", { team_id: LIONS }), [guestTeam("roster_management"), ...PAGE], ["Kader durch 2 Personen ersetzen", "bleibt nicht öffentlich"]],
   ["hide_guest", GUEST, guest, input("hide_guest", "hide", { team_id: LIONS }), [guestTeam("hide"), ...PAGE], ["Person an Stelle 2 von 2", "verbergen"]],
   ["withdraw_guest", GUEST, guest, input("withdraw_guest", "withdraw", { team_id: LIONS }), [guestTeam("hide_guest"), ...PAGE], ["Zurückziehen, Nachricht an SV Lindenau", "Der Kader (2 Personen) wird sofort gelöscht"]],
@@ -341,6 +342,120 @@ describe("writing: preview, confirmation, one order", () => {
     const { summary } = await connector(HOST, [odd]).preview(clubs, input("confirm", "confirm", { team_id: LIONS }));
     expect(summary).toStartWith("Mannschaft „Löwen Bestätigen kostet nichts“ (Verein): Bestätigen");
     expect(summary).not.toContain("@");
+  });
+});
+
+describe("the preview promises what the service does", () => {
+  // A tournament that shows rosters, with teams of adults whose rosters are released (fixtures/tournament-clubs-released.json).
+  const real = recordedReleased as unknown as Record<string, Answer>;
+  const HERREN = (real.adults_team!.body as Row).id as string, SENIORS = (real.adults_entered!.body as Row).id as string;
+  const WAITING = (real.entered_waiting!.body as Row).id as string;
+  const SHOWN = "sind Namen und Nummern der nicht verborgenen Personen";
+  const says = async (own: string, reads: (string | Answer)[], data: Row) => (await connector(own, reads).preview(own === GUEST ? guest : clubs, data)).summary;
+  const change = (answer: Answer, body: Row): Answer => ({ ...answer, body: { ...(answer.body as Row), ...body } });
+  const person = { roster_id: id("6") };
+  /** The recorded answer to the confirmation is the state after it. */
+  const CONFIRMED: Answer = { ...real.adults_team!, body: real.adults_confirm!.body };
+
+  test("confirming a team of adults says that a released roster becomes public with it", async () => {
+    const confirm = (answer: Answer) => says(HOST, [answer], { operation: "confirm", team_id: HERREN, expected_version: 1 });
+    expect(await confirm(real.adults_team!)).toBe("Mannschaft „Herren I“ (TSV Wiesenegg): Bestätigen, Nachricht an TSV Wiesenegg. "
+      + `Öffentlich steht sie als „TSV Wiesenegg Herren I“ im Turnier. Zeigt das Turnier Kader, ${SHOWN} sofort öffentlich. Hinweise: Kader zu klein.`);
+    for (const age_key of ["O40", "U20", "U23"]) expect(await confirm(change(real.adults_team!, { age_key }))).not.toContain("ohne Personennamen");
+    // Not released, no roster, under 20 or without an age class: the service shows no name.
+    for (const none of [{ roster_public_ok: false }, { roster_count: 0 }, { age_key: "U19" }, { age_key: null }] as Row[]) {
+      expect(await confirm(change(real.adults_team!, none))).toContain("„TSV Wiesenegg Herren I“ im Turnier, ohne Personennamen.");
+    }
+    const waiting = await says(HOST, [real.adults_team!], { operation: "waitlist", team_id: HERREN, expected_version: 1 });
+    expect(waiting).toContain(`rückt sie nach. Zeigt das Turnier Kader, ${SHOWN} mit dem Nachrücken öffentlich.`);
+  });
+
+  test("a new roster says that the stored release stays, and for whom", async () => {
+    const own = (answer: Answer, more: Row = {}) => says(GUEST, [answer, "guest_invitations"], { operation: "roster", team_id: HERREN, expected_version: 2, notice: 1, roster: [person], ...more });
+    const kept = "Die Freigabe des Kaders gilt weiter, auch für neue Personen.";
+    expect(await own(real.adults_team_guest!)).toContain(`${kept} Zeigt das Turnier Kader, ${SHOWN} sofort öffentlich, nur nicht unter U20 oder ohne Altersklasse.`);
+    expect(await own(change(real.adults_team_guest!, { status: "submitted" }))).toContain(`${SHOWN} ab der Bestätigung öffentlich`);
+    const again = await own(real.adults_team_guest!, { roster_public_ok: true });
+    expect(again).toContain(`${SHOWN} sofort öffentlich`);
+    expect(again).not.toContain(kept);
+    for (const silent of [await own(real.adults_team_guest!, { roster_public_ok: false }), await own(change(real.adults_team_guest!, { roster_public_ok: false })), await own(real.adults_team_guest!, { roster: [] })]) {
+      expect(silent).not.toContain(SHOWN);
+      expect(silent).not.toContain(kept);
+    }
+    // The management cannot release anybody of a club's team, but everybody it adds to its own.
+    const managed = (answer: Answer, team_id: string, version: number) => says(HOST, [answer], { operation: "roster", team_id, expected_version: version, notice: 1, roster: [{ name: "Toni Test" }] });
+    expect(await managed(CONFIRMED, HERREN, 2)).toContain("Die Freigabe des Vereins gilt weiter; neu eingetragene Personen bleiben verborgen, bis er sie freigibt. Zeigt das Turnier Kader");
+    expect(await managed(real.adults_entered!, SENIORS, 1)).toContain(`${kept} Zeigt das Turnier Kader, ${SHOWN} sofort öffentlich.`);
+    expect(await managed(change(real.adults_entered!, { age_key: "U15" }), SENIORS, 1)).toContain("Personennamen stehen nicht öffentlich, solange die Mannschaft unter U20 oder ohne Altersklasse ist.");
+  });
+
+  test("entering or reporting a team with a release says when its names become public", async () => {
+    const tid = real.adults_settings!.path.split("/")[3]!;
+    const { dry_run: _dry, ...asked } = real.adults_add_team_dry_run!.request!;
+    const head: Answer = { ...answers.tournament!, path: `/v2/tournaments/${tid}`, body: { ...(answers.tournament!.body as Row), results_hidden: false } };
+    const add = (reads: Answer[], more: Row = {}) => says(HOST, [...reads, real.adults_add_team_dry_run!], { operation: "add_team", tournament_id: tid, ...asked, ...more });
+    const name = "Öffentlicher Name nach der Bestätigung: „SV Eichenried Herren II“";
+    const known = await add([head, real.adults_settings!]);
+    expect(known).toContain(`${name}. Kader mit 1 Person. Das Turnier zeigt Kader: Namen und Nummern der nicht verborgenen Personen sind sofort öffentlich.`);
+    // What cannot be read, is switched off or still hidden stays a condition.
+    for (const reads of [[head, change(real.adults_settings!, { roster_public: false })], [change(head, { results_hidden: true }), real.adults_settings!],
+      [head, { ...real.adults_settings!, status: 403, body: { detail: "forbidden" } }]]) {
+      expect(await add(reads)).toContain(`${name}. Kader mit 1 Person. Zeigt das Turnier Kader, ${SHOWN} sofort öffentlich.`);
+    }
+    for (const none of [{ roster_public_ok: false }, { age_key: "U11" }, { age_key: null }] as Row[]) expect(await add([head, real.adults_settings!], none)).toContain(`${name}, keine Personennamen.`);
+    const report = await says(GUEST, ["guest_show", "report_dry_run"], input("report", "report", { tournament_id: CUP }));
+    expect(report).toContain(`„TSV Wiesenegg U11“. Kader mit 2 Personen. Zeigt das Turnier Kader, ${SHOWN} ab der Bestätigung öffentlich, nur nicht unter U20 oder ohne Altersklasse.`);
+    expect(await says(GUEST, ["guest_show", "report_dry_run"], input("report", "report", { tournament_id: CUP, roster_public_ok: false }))).toContain("„TSV Wiesenegg U11“, keine Personennamen.");
+  });
+
+  test("the settings say whose names they make public", async () => {
+    const tid = real.adults_settings!.path.split("/")[3]!;
+    const set = (more: Row, stored: Row = {}) => says(HOST, [change(real.adults_settings!, stored), { ...answers.call_preview_off!, path: `/v2/tournaments/${tid}/clubs/call` }],
+      { operation: "settings_set", tournament_id: tid, expected_version: 1, ...more });
+    expect(await set({ roster_public: true }, { roster_public: false })).toContain("Namen und Nummern bestätigter Mannschaften mit freigegebenem Kader werden öffentlich, nie unter U20 oder ohne Altersklasse.");
+    expect(await set({ confirm: false })).toContain("Meldungen gelten sofort ohne Prüfung, solange Plätze frei sind; freigegebene Kader sind damit sofort öffentlich.");
+    expect(await set({ confirm: false }, { roster_public: false })).not.toContain("öffentlich.");
+  });
+
+  test("a message is promised only where the service sends one", async () => {
+    const none = "ohne Nachricht, weil die Leitung sie eingetragen hat.";
+    const withdraw = (answer: Answer, team_id: string, version: number) => says(HOST, [answer], { operation: "withdraw", team_id, expected_version: version });
+    expect(await withdraw(real.adults_entered!, SENIORS, 1)).toContain(`Zurückziehen, ${none}`);
+    expect(await says(HOST, [real.entered_waiting!], { operation: "reject", team_id: WAITING, expected_version: 1, message: "Kein Platz" })).toContain(`Ablehnen, ${none}`);
+    // Reported by the club: it is told. Once the club has changed a team, the answer no longer says who entered it.
+    expect(await says(HOST, [real.adults_team!], { operation: "reject", team_id: HERREN, expected_version: 1, message: "Kein Platz" })).toContain("Ablehnen, Nachricht an TSV Wiesenegg. ");
+    expect(await withdraw(CONFIRMED, HERREN, 2)).toContain("Zurückziehen, Nachricht an TSV Wiesenegg, wenn der Verein sie selbst gemeldet hat. ");
+    expect(await withdraw(CONFIRMED, HERREN, 2)).toEndWith("rückt nach, ein freigegebener Kader kann damit öffentlich werden.");
+    const own: Answer = { ...real.adults_entered!, query: { club_id: GUEST } };
+    expect(await says(GUEST, [own, "guest_invitations"], { operation: "withdraw", team_id: SENIORS, expected_version: 1 })).toContain("Zurückziehen, Nachricht an den Gastgeber. ");
+    // A club without an account and without an address cannot be told.
+    const tournament_id = real.adults_settings!.path.split("/")[3]!;
+    const typed = ((real.overview_no_address!.body as Row).clubs as Row[])[0]!;
+    expect(await says(HOST, [real.overview_no_address!], { operation: "revoke", tournament_id, invitation_id: typed.invitation_id!, expected_version: 1 }))
+      .toBe("Verein „SV Eichenried“: Ausladen, ohne Nachricht, weil keine E-Mail-Adresse hinterlegt ist.");
+  });
+
+  test("the same answer again changes nothing, and the person reads that", async () => {
+    const page = real.respond_page!, respond = { operation: "respond", tournament_id: page.path.split("/")[3]!, invitation_id: real.respond_again!.path.split("/")[3]!, expected_version: 2 };
+    expect((real.respond_again!.body as Row).invitation).toEqual((page.body as Row).invitation!);
+    const again = await says(GUEST, [page], { ...respond, answer: "accepted", message: "Wir kommen später" });
+    expect(again).toBe("Turnier „Sommercup“ von SV Lindenau: Die Zusage an SV Lindenau steht schon. Es ändert sich nichts, auch die Nachricht geht nicht hinaus.");
+    expect(await says(GUEST, [page], { ...respond, answer: "accepted" })).toEndWith("steht schon. Es ändert sich nichts.");
+    expect(await says(GUEST, [page], { ...respond, answer: "declined", message: "Leider nein" })).toEndWith("Absage an SV Lindenau. Nachricht: „Leider nein“");
+  });
+
+  test("while a call rests, only what the service refuses is refused", async () => {
+    const tournament_id = real.rests_settings!.path.split("/")[3]!;
+    for (const [name, data] of [["rests_public_off", { roster_public: false }], ["rests_same_access", { access: "both", teams_per_club: 2 }], ["rests_off", { access: "off" }]] as [string, Row][]) {
+      const write = real[name]!, expected_version = write.request!.expected_version!;
+      const { summary } = await connector(HOST, [change(real.rests_settings!, { version: expected_version }), real.rests_call!, write]).confirmed(clubs, { operation: "settings_set", tournament_id, expected_version, ...data });
+      if (name === "rests_off") expect(summary).toContain("Die öffentliche Ausschreibung und ihr Link enden sofort.");
+      else expect(summary).toEndWith(" Die öffentliche Ausschreibung ruht weiter; was fehlt, zeigt call_preview.");
+      expect(summary).not.toContain("Öffentlich für alle");
+    }
+    const refused = await connector(HOST, [real.rests_settings!, real.rests_call!]).refusal(clubs, { operation: "settings_set", tournament_id, expected_version: 1, access: "open" });
+    expect((real.rests_other_access!.body as Row).detail).toBe("call_incomplete");
+    expect(refused.detail).toStartWith("Für die Ausschreibung fehlt am Turnier noch: der Beginn.");
   });
 });
 

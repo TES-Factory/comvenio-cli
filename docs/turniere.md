@@ -291,7 +291,8 @@ Jede Änderung zeigt zuerst eine Vorschau: an welchen Verein etwas geht und was 
 2. Einstellungen lesen (`settings_get`) und ändern (`settings_set` mit `expected_version`). `access` bestimmt
    den Zugang: `off`, `invited` (nur eingeladene Vereine), `open` (öffentliche Ausschreibung) oder `both`.
 3. Vor einer Ausschreibung mit `call_preview` ansehen, was alle im Internet lesen. Beginn, Meldeschluss und
-   Altersklasse müssen am Turnier stehen; fehlt etwas, nennt es die Ablehnung. Fehlen Anschrift oder E-Mail-Adresse
+   Altersklasse müssen am Turnier stehen; fehlt etwas, nennt es die Ablehnung. Andere Einstellungen änderst du auch,
+   während eine Ausschreibung ruht. Fehlen Anschrift oder E-Mail-Adresse
    des eigenen Vereins, trägst du sie mit `cai.club.02.update` ein.
 4. Vereine suchen (`search`) und einladen (`invite`). Einem Verein ohne Comvenio schickst du eine E-Mail: mit
    `name`, `email` und `address_source`, also woher die Adresse stammt. In 72 Stunden gehen höchstens zwei Einladungen
@@ -299,7 +300,8 @@ Jede Änderung zeigt zuerst eine Vorschau: an welchen Verein etwas geht und was 
 5. Stand lesen (`overview`): Vereine, Mannschaften, freie Plätze und unter `todo`, was offen ist. Eine Einladung
    berichtigen (`correct`), daran erinnern (`remind`) oder den Verein ausladen (`revoke`).
 6. Eine Mannschaft ansehen (`team`), bestätigen (`confirm`), auf die Warteliste setzen (`waitlist`), ablehnen
-   (`reject` mit `message`) oder zurückziehen (`withdraw`).
+   (`reject` mit `message`) oder zurückziehen (`withdraw`). Eine Nachricht bekommt der Verein nur zu Mannschaften, die
+   er selbst gemeldet hat.
 7. Eine Mannschaft selbst eintragen (`add_team`): eine eigene mit `team_season_id` oder die eines anderen
    Vereins mit `club` und `team_name`.
 8. Das Turnier absagen (`cai.turnier.05.control` mit `cancel`), löschen oder Beginn und Ort ändern
@@ -357,7 +359,11 @@ Entfernungen: [GeoNames](https://www.geonames.org), CC BY 4.0. Das gilt für `ca
 - Wer Namen weitergibt, sendet `notice: 1` mit. Die Vorschau zeigt den Hinweis dazu: Die Turnierleitung bekommt
   die Namen, und 30 Tage nach dem Turnier werden sie gelöscht. Informiere die Beteiligten selbst.
 - Öffentlich steht ein Kader nur, wenn beide Seiten es erlauben: der Gastgeber mit `roster_public`, der Gastverein mit
-  `roster_public_ok`. Bei Mannschaften unter U20 steht er nie öffentlich.
+  `roster_public_ok` (bei selbst eingetragenen Mannschaften die Leitung). Bei Mannschaften unter U20 oder ohne
+  Altersklasse steht er nie öffentlich.
+- Ist ein Kader freigegeben, werden Namen und Nummern mit der Bestätigung der Mannschaft öffentlich; die Vorschau sagt
+  das. Ersetzt du den Kader ohne `roster_public_ok`, bleibt die Freigabe bestehen und gilt auch für neue Personen.
+  Trägt der Gastgeber beim Kader eines Gastvereins jemanden nach, bleibt diese Person verborgen.
 - Eine einzelne Person verbirgst du beim Eintragen mit `hide` im Kader oder später mit der Operation `hide`. `person`
   ist die Stelle im Kader aus `team` oder `show`, beginnend bei 0.
 - E-Mail-Adressen und persönliche Links der Einladungen gibt das CLI nicht aus. Wer eine E-Mail bekommen hat,

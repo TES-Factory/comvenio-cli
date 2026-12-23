@@ -46,6 +46,21 @@ function hints(value?: JsonValue): string {
   return named.length ? ` Hinweise: ${named.join(", ")}.` : "";
 }
 
+/** Of age are ADULT, O<n> and U20 to U23; under 20 or without an age class the service never shows a name. */
+const OF_AGE = /^(?:ADULT|O\d+|U2\d)$/u;
+/**
+ * What becomes public of a released roster (contract turnier-vereine v1 § 8), "" where nothing can. The answer about a
+ * team does not say whether its tournament shows rosters, so that stays a condition unless `shows` was read;
+ * `age_key` undefined: not known here.
+ */
+function publicNames(age_key: JsonValue | undefined, status: JsonValue | undefined, shows = false): string {
+  if (age_key !== undefined && !OF_AGE.test(String(age_key))) return "";
+  const who = "Namen und Nummern der nicht verborgenen Personen";
+  const when = status === "confirmed" ? "sofort" : status === "waitlist" ? "mit dem Nachrücken" : "ab der Bestätigung";
+  return (shows ? ` Das Turnier zeigt Kader: ${who} sind ${when} öffentlich` : ` Zeigt das Turnier Kader, sind ${who} ${when} öffentlich`)
+    + `${age_key === undefined ? ", nur nicht unter U20 oder ohne Altersklasse" : ""}.`;
+}
+
 /**
  * Cancelling, deleting or moving a tournament: the clubs that may hear of it, "" where the area is off or no club takes
  * part. Who really gets a message is the service's rule (an unanswered invitation hears nothing of a move, nobody hears
@@ -96,9 +111,7 @@ export async function clubsPreview(action: string, input: Row, context: RequestC
     const text = shown(input.message, "", 500);
     return text ? ` ${label}: „${text}“` : ` ${label} mit ${[...input.message].length} Zeichen geht mit.`;
   };
-  const releaseText = (value?: JsonValue) => value === true
-    ? " Namen und Nummern dürfen öffentlich stehen, außer bei verborgenen Personen und Mannschaften unter U20."
-    : value === false ? " Der Kader bleibt nicht öffentlich." : "";
+  const notReleased = input.roster_public_ok === false ? " Der Kader bleibt nicht öffentlich." : "";
   const noticeText = () => Array.isArray(input.roster) && input.roster.length ? ` ${NOTICE_TEXT}` : "";
 
   // ── The settings: what the whole world can read afterwards ──
@@ -115,16 +128,19 @@ export async function clubsPreview(action: string, input: Row, context: RequestC
       parts.push({ off: "Vereine sind nicht mehr zugelassen", invited: "Nur eingeladene Vereine dürfen melden",
         open: "Öffentliche Ausschreibung", both: "Einladungen und öffentliche Ausschreibung" }[String(input.access)] ?? "Zugang ändern");
     }
-    if (input.confirm !== undefined) parts.push(input.confirm ? "Meldungen warten auf die Prüfung der Leitung" : "Meldungen gelten sofort ohne Prüfung, solange Plätze frei sind");
+    if (input.confirm !== undefined) parts.push(input.confirm ? "Meldungen warten auf die Prüfung der Leitung" : `Meldungen gelten sofort ohne Prüfung, solange Plätze frei sind${next.roster_public === true ? "; freigegebene Kader sind damit sofort öffentlich" : ""}`);
     if (input.teams_per_club !== undefined) parts.push(input.teams_per_club === null ? "keine Grenze je Verein" : `höchstens ${amount(Number(input.teams_per_club), "Mannschaft", "Mannschaften")} je Verein`);
     if (input.roster_min !== undefined || input.roster_max !== undefined) parts.push(`Kadergröße ${next.roster_min ?? "offen"} bis ${next.roster_max ?? "offen"}`);
     if (input.reply_by !== undefined) parts.push(input.reply_by === null ? "keine Antwortfrist" : `Antwort bis ${time(input.reply_by)}`);
     if (input.roster_public !== undefined) {
-      parts.push(input.roster_public ? "Namen und Nummern bestätigter Mannschaften werden öffentlich, wo ihr Verein es erlaubt hat (nie unter U20)" : "Kader sind nicht öffentlich");
+      parts.push(input.roster_public ? "Namen und Nummern bestätigter Mannschaften mit freigegebenem Kader werden öffentlich, nie unter U20 oder ohne Altersklasse" : "Kader sind nicht öffentlich");
     }
     let text = `${parts.join("; ")}.`;
-    if (calls(next.access)) {
-      if (view.hint) refuse({ detail: view.hint, ...(words(view.missing).length ? { missing: view.missing! } : {}) });
+    // Only a newly opened call needs everything; what else changes while a call rests, the service takes.
+    if (view.hint && calls(input.access) && input.access !== settings.access) refuse({ detail: view.hint, ...(words(view.missing).length ? { missing: view.missing! } : {}) });
+    if (calls(next.access) && view.hint) {
+      text += " Die öffentliche Ausschreibung ruht weiter; was fehlt, zeigt call_preview.";
+    } else if (calls(next.access)) {
       const from = row(call.host);
       const places = row(call.places);
       const fee = typeof tournament.entry_fee === "number" ? `${tournament.entry_fee} €` : "ohne Angabe";
@@ -190,8 +206,9 @@ export async function clubsPreview(action: string, input: Row, context: RequestC
     if (op === "revoke") {
       const teams = rows(club.teams).filter((team) => ["submitted", "waitlist", "confirmed"].includes(String(team.status)));
       const confirmed = teams.filter((team) => team.status === "confirmed").length;
-      return result(subject, "Ausladen. Der Verein bekommt Bescheid"
-        + (byMail ? ", sein Link endet" : "")
+      // Without an account only an address reaches the club; one that never had a mail has none.
+      return result(subject, (byMail && !club.mail_status ? "Ausladen, ohne Nachricht, weil keine E-Mail-Adresse hinterlegt ist"
+        : `Ausladen. Der Verein bekommt Bescheid${byMail ? ", sein Link endet" : ""}`)
         + "."
         + (teams.length > confirmed ? ` ${amount(teams.length - confirmed, "Meldung ohne Bestätigung wird", "Meldungen ohne Bestätigung werden")} zurückgezogen, die Kader dazu gelöscht.` : "")
         + (confirmed ? ` ${amount(confirmed, "bestätigte Mannschaft bleibt", "bestätigte Mannschaften bleiben")}.` : ""));
@@ -214,13 +231,16 @@ export async function clubsPreview(action: string, input: Row, context: RequestC
     const invitation = row(page.invitation);
     if (invitation.id !== input.invitation_id) fail(context, "not_found");
     current(invitation);
+    if (invitation.status === input.answer) {
+      return result(subject, `Die ${input.answer === "accepted" ? "Zusage" : "Absage"} an ${from} steht schon. Es ändert sich nichts${input.message === undefined ? "" : ", auch die Nachricht geht nicht hinaus"}.`, true);
+    }
     const open = rows(page.teams).filter((team) => ["submitted", "waitlist"].includes(String(team.status))).length;
     return result(subject, (input.answer === "accepted" ? `Zusage an ${from}. Mannschaften meldet danach report.`
       : `Absage an ${from}.${open ? ` ${amount(open, "Meldung wird", "Meldungen werden")} zurückgezogen, die Kader dazu gelöscht.` : ""}`) + answerText("Nachricht"), true);
   }
 
   /** What the service would do with this new team, tried out by itself without a trace. */
-  async function entered(path: string, body: Row, start: string): Promise<string> {
+  async function entered(path: string, body: Row, start: string, age_key?: JsonValue, shows = false): Promise<string> {
     const outcome = await client.request<Row>({
       method: "POST", service: "tournament", path, context, ...(host ? { query } : {}), body: { ...body, dry_run: true },
       writes_nothing: true, redirect: "manual",
@@ -230,8 +250,9 @@ export async function clubsPreview(action: string, input: Row, context: RequestC
     const status = { submitted: "wartet auf die Prüfung der Leitung", confirmed: "ist damit bestätigt", waitlist: "kommt auf die Warteliste" }[String(outcome.status)];
     if (!status) fail(context, "clubs_preview_unknown");
     const count = Array.isArray(input.roster) ? input.roster.length : 0;
-    return `${start}. Die Mannschaft ${status}. Öffentlicher Name nach der Bestätigung: „${shown(outcome.public_name, "wird vergeben")}“, keine Personennamen.`
-      + ` ${count ? `Kader mit ${amount(count, "Person", "Personen")}.` : "Ohne Kader."}${releaseText(input.roster_public_ok)}${hints(outcome.hints)}${noticeText()}`;
+    const names = count && input.roster_public_ok === true ? publicNames(age_key, outcome.status, shows) : "";
+    return `${start}. Die Mannschaft ${status}. Öffentlicher Name nach der Bestätigung: „${shown(outcome.public_name, "wird vergeben")}“${names ? "" : ", keine Personennamen"}.`
+      + ` ${count ? `Kader mit ${people(count)}.` : "Ohne Kader."}${names}${notReleased}${hints(outcome.hints)}${noticeText()}`;
   }
   if (op === "add_team") {
     const club = row(input.club);
@@ -242,7 +263,10 @@ export async function clubsPreview(action: string, input: Row, context: RequestC
       name = `für ${(await clubNames([id])).get(id) ?? fail(context, "club_unknown")}`;
     } else if (club.invitation_id !== undefined) name = `für ${shown((await invitationOf(club.invitation_id)).name, "Verein ohne Namen")}`;
     else if (club.name !== undefined) name = `für ${shown(club.name, "Verein ohne Namen")}${club.other_club ? " (ein anderer Verein gleichen Namens)" : ""}`;
-    return result(subject, await entered(`${base}/clubs/teams`, addTeamBody(input), `Mannschaft ${name} eintragen`));
+    // Definite only when read: the settings need a further right, and hidden results keep the rosters back too.
+    const shows = input.roster_public_ok === true && await Promise.all([get(`${base}/clubs/settings`), get(base)])
+      .then(([settings, head]) => settings.roster_public === true && head.results_hidden === false, () => false);
+    return result(subject, await entered(`${base}/clubs/teams`, addTeamBody(input), `Mannschaft ${name} eintragen`, input.team_season_id ? undefined : input.age_key ?? null, shows));
   }
 
   // ── One reported team ──
@@ -256,13 +280,19 @@ export async function clubsPreview(action: string, input: Row, context: RequestC
   }
   const subject = `Mannschaft „${shown(team.name, "ohne Namen")}“ (${club})`;
   const count = typeof team.roster_count === "number" ? team.roster_count : 0;
+  const namesFrom = (status: string) => count && team.roster_public_ok !== false ? publicNames(team.age_key ?? null, status) : "";
   if (op === "confirm") {
-    return result(subject, `Bestätigen, Nachricht ${to}. Öffentlich steht sie als „${shown(team.public_name, "wird vergeben")}“ im Turnier, ohne Personennamen.${hints(team.hints)}`);
+    const names = namesFrom("confirmed");
+    return result(subject, `Bestätigen, Nachricht ${to}. Öffentlich steht sie als „${shown(team.public_name, "wird vergeben")}“ im Turnier${names ? "" : ", ohne Personennamen"}.${names}${hints(team.hints)}`);
   }
-  if (op === "waitlist") return result(subject, `Auf die Warteliste setzen, Nachricht ${to}. Wird ein Platz frei, rückt sie nach.`);
-  if (op === "reject") return result(subject, `Ablehnen, Nachricht ${to}. Der Kader (${people(count)}) wird sofort gelöscht.${answerText("Begründung")}`);
+  if (op === "waitlist") return result(subject, `Auf die Warteliste setzen, Nachricht ${to}. Wird ein Platz frei, rückt sie nach.${namesFrom("waitlist")}`);
+  // The service tells a club only of a team it reported itself. A waiting report always is one; later the club may have
+  // taken over a team of the management, which the answer does not tell.
+  const told = host && team.entered_by_host === true ? "ohne Nachricht, weil die Leitung sie eingetragen hat"
+    : `Nachricht ${to}${host && team.status !== "submitted" ? ", wenn der Verein sie selbst gemeldet hat" : ""}`;
+  if (op === "reject") return result(subject, `Ablehnen, ${told}. Der Kader (${people(count)}) wird sofort gelöscht.${answerText("Begründung")}`);
   if (op === "withdraw") {
-    return result(subject, `Zurückziehen, Nachricht ${to}. Der Kader (${people(count)}) wird sofort gelöscht; die nächste Mannschaft der Warteliste rückt nach.`);
+    return result(subject, `Zurückziehen, ${told}. Der Kader (${people(count)}) wird sofort gelöscht; die nächste Mannschaft der Warteliste rückt nach${host ? ", ein freigegebener Kader kann damit öffentlich werden" : ""}.`);
   }
   if (op === "hide") {
     const place = Number(input.person);
@@ -274,8 +304,17 @@ export async function clubsPreview(action: string, input: Row, context: RequestC
   }
   // roster: replaces all of it
   const size = Array.isArray(input.roster) ? input.roster.length : null;
+  let release = notReleased;
+  if ((size ?? count) && (input.roster_public_ok ?? team.roster_public_ok) !== false) {
+    // Without a word about it the stored release stays. The age class of a club's team follows its season with the change.
+    if (input.roster_public_ok === undefined) {
+      release = host && team.entered_by_host !== true ? " Die Freigabe des Vereins gilt weiter; neu eingetragene Personen bleiben verborgen, bis er sie freigibt."
+        : " Die Freigabe des Kaders gilt weiter, auch für neue Personen.";
+    }
+    release += publicNames(host ? team.age_key ?? null : undefined, team.status) || " Personennamen stehen nicht öffentlich, solange die Mannschaft unter U20 oder ohne Altersklasse ist.";
+  }
   return result(subject, (size === null ? "" : size ? `Kader durch ${people(size)} ersetzen, bisher ${people(count)}.` : `Kader leeren, bisher ${people(count)}.`)
-    + `${releaseText(input.roster_public_ok)}${noticeText()}`);
+    + `${release}${noticeText()}`);
 }
 
 /** As many names as fit, then how many are left. */

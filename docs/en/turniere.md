@@ -289,7 +289,8 @@ carries it out. If something changed in the meantime, the preview is no longer v
 2. Read the settings (`settings_get`) and change them (`settings_set` with `expected_version`). `access` decides who
    may take part: `off`, `invited` (invited clubs only), `open` (public call) or `both`.
 3. Before publishing a call, use `call_preview` to see what everybody on the internet will read. The tournament needs a
-   start, a registration deadline and an age class; the refusal names what is missing. If the postal
+   start, a registration deadline and an age class; the refusal names what is missing. You can still change
+   other settings while a call is on hold. If the postal
    address or email address of your own club is missing, enter it with `cai.club.02.update`.
 4. Find clubs (`search`) and invite them (`invite`). A club without Comvenio gets an email: give `name`, `email` and
    `address_source`, which says where the address comes from. A club gets at most two invitations or
@@ -297,7 +298,7 @@ carries it out. If something changed in the meantime, the preview is no longer v
 5. Read the state (`overview`): clubs, teams, free places and, under `todo`, what is open. Correct an invitation
    (`correct`), send a reminder (`remind`) or withdraw the invitation (`revoke`).
 6. View a team (`team`), confirm it (`confirm`), put it on the waiting list (`waitlist`), reject it (`reject` with
-   `message`) or withdraw it (`withdraw`).
+   `message`) or withdraw it (`withdraw`). The club only gets a message about teams it reported itself.
 7. Enter a team yourself (`add_team`): one of your own with `team_season_id`, or another club's with `club` and
    `team_name`.
 8. Cancel the tournament (`cai.turnier.05.control` with `cancel`), delete it or change its start and venue
@@ -354,7 +355,11 @@ Distances: [GeoNames](https://www.geonames.org), CC BY 4.0. This applies to `cal
 - Whoever passes on names sends `notice: 1`. The preview shows the notice (in German): the organisers get the names,
   and they are deleted 30 days after the tournament. Inform the people concerned yourself.
 - A squad is public only if both sides allow it: the host with `roster_public`, the guest club with
-  `roster_public_ok`. Squads of teams below U20 are never public.
+  `roster_public_ok` (the organisers for teams they entered themselves). Squads of teams below U20 or without an age
+  class are never public.
+- If a squad is released, names and numbers become public when the team is confirmed; the preview says so. If you
+  replace the squad without `roster_public_ok`, the release stays and also applies to new people.
+  A person the host adds to the squad of a guest club stays hidden.
 - Hide a single person with `hide` in the squad when you enter it, or later with the `hide` operation. `person` is
   the position in the squad from `team` or `show`, starting at 0.
 - The CLI never shows email addresses or personal links of invitations. Whoever received an email answers through its
