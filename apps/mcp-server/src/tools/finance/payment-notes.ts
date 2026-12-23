@@ -739,7 +739,7 @@ function refusalError(check: ClosedCheck, accounts: JsonObject[], context: Reque
     // carries four of 400 characters at most.
     if (code === "payment_day_in_closed_period") {
       return [
-        `Der Anfangsbestand des Kontos im Jahr nach diesem Zahlungstag steht fest, weil er nicht aus dem Vorjahr übernommen wurde. Das abgeschlossene Jahr davor darf ihm nicht widersprechen. Nichts wurde geschrieben. Hält ihn ein genehmigter Kassenbericht fest, ${subject === "reversal" ? "den Betrag mit einer Buchung im laufenden Jahr berichtigen" : "bleibt der Zahlungstag im laufenden Jahr"}.`,
+        `Der Anfangsbestand des Kontos im Jahr nach diesem Zahlungstag steht fest, weil er nicht aus dem Vorjahr übernommen wurde. Das abgeschlossene Jahr davor darf ihm nicht widersprechen. Nichts wurde geschrieben. Hält ein genehmigter Kassenbericht ihn oder eines der Jahre danach fest, ${subject === "reversal" ? "den Betrag mit einer Buchung im laufenden Jahr berichtigen" : "bleibt der Zahlungstag im laufenden Jahr"}.`,
         `Sonst ist der Weg: das abgeschlossene Jahr und alle abgeschlossenen Jahre danach wiedereröffnen und im ersten den Anfangsbestand des Kontos prüfen. Fehlt er, eintragen; lässt er sich nicht eintragen, weil er aus dem Vorjahr kommt, die Differenz buchen. Dann ${subject === "reversal" ? "das Storno ausführen" : "den Zahlungstag erfassen"} und die Jahre der Reihe nach wieder abschließen. Wiedereröffnen kann nur Comvenio, bitte dort darum.`,
       ];
     }
