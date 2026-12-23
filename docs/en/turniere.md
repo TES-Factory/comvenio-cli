@@ -283,21 +283,26 @@ carries it out. If something changed in the meantime, the preview is no longer v
 
 **As the host**
 
-1. Read the settings (`settings_get`) and change them (`settings_set` with `expected_version`). `access` decides who
+1. Prepare the tournament with `cai.turnier.03.tournament`: create it (`create`), then use `update` to enter the
+   age class `age_key` and, in a second order with `expected_version`, venue, start, visibility and registration
+   deadline. Set the number of places with `cai.turnier.11.registration`, `configure` and `max_entries`.
+2. Read the settings (`settings_get`) and change them (`settings_set` with `expected_version`). `access` decides who
    may take part: `off`, `invited` (invited clubs only), `open` (public call) or `both`.
-2. Before publishing a call, use `call_preview` to see what everybody on the internet will read. The tournament needs a
-   start, a registration deadline and an age class; the refusal names what is missing. The CLI cannot set the age
-   class of a tournament yet.
-3. Find clubs (`search`) and invite them (`invite`). A club without Comvenio gets an email: give `name`, `email` and
+3. Before publishing a call, use `call_preview` to see what everybody on the internet will read. The tournament needs a
+   start, a registration deadline and an age class; the refusal names what is missing. If the postal
+   address or email address of your own club is missing, enter it with `cai.club.02.update`.
+4. Find clubs (`search`) and invite them (`invite`). A club without Comvenio gets an email: give `name`, `email` and
    `address_source`, which says where the address comes from.
-4. Read the state (`overview`): clubs, teams, free places and, under `todo`, what is open. Correct an invitation
+5. Read the state (`overview`): clubs, teams, free places and, under `todo`, what is open. Correct an invitation
    (`correct`), send a reminder (`remind`) or withdraw the invitation (`revoke`).
-5. View a team (`team`), confirm it (`confirm`), put it on the waiting list (`waitlist`), reject it (`reject` with
+6. View a team (`team`), confirm it (`confirm`), put it on the waiting list (`waitlist`), reject it (`reject` with
    `message`) or withdraw it (`withdraw`).
-6. Enter a team yourself (`add_team`): one of your own with `team_season_id`, or another club's with `club` and
+7. Enter a team yourself (`add_team`): one of your own with `team_season_id`, or another club's with `club` and
    `team_name`.
 
 ```bash
+comvenio action call cai.turnier.03.tournament \
+  --input '{"operation":"update","tournament_id":"<tournament>","changes":{"age_key":"U11"}}' --json
 comvenio action call cai.turnier.17.clubs --input '{"operation":"settings_get","tournament_id":"<tournament>"}' --json
 comvenio action call cai.turnier.17.clubs \
   --input '{"operation":"settings_set","tournament_id":"<tournament>","expected_version":1,"access":"invited","teams_per_club":2,"roster_min":7,"roster_max":18}' --json
@@ -308,6 +313,18 @@ comvenio action call cai.turnier.17.clubs --input '{"operation":"search","tourna
 comvenio action call cai.turnier.17.clubs \
   --input '{"operation":"invite","tournament_id":"<tournament>","request_id":"<new UUID>","clubs":[{"club_id":"<club>"},{"name":"Sampletown FC","email":"info@example.org","address_source":"club_website"}],"message":"We look forward to seeing you."}' --json
 ```
+
+**Age class of the tournament**
+
+- `age_key` is `ADULT` for adults, `U5` to `U23` for youth or `O30` to `O80` for seniors. It cannot be given when
+  creating the tournament, only with `update` and without `expected_version`.
+- If the tournament has no age class yet, one for adults also needs `confirm_adults: true`. With it you confirm that
+  only adults take part.
+- For youth, neither names of people nor squads are public. After the start, a youth tournament can no longer become
+  one for adults.
+- If a reported team does not fit the new age class, the change is refused. Otherwise it applies at once, also in a
+  running call.
+- `"age_key":null` removes the age class. Whether the tournament is for youth or adults stays as it is.
 
 **As the guest club**
 

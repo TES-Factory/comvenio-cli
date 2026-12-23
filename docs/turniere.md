@@ -285,21 +285,26 @@ Jede Änderung zeigt zuerst eine Vorschau: an welchen Verein etwas geht und was 
 
 **Als Gastgeber**
 
-1. Einstellungen lesen (`settings_get`) und ändern (`settings_set` mit `expected_version`). `access` bestimmt
+1. Das Turnier vorbereiten mit `cai.turnier.03.tournament`: anlegen (`create`), dann mit `update` die
+   Altersklasse `age_key` eintragen und in einem zweiten Auftrag mit `expected_version` Ort, Beginn, Sichtbarkeit und
+   Meldeschluss. Die Zahl der Plätze setzt `cai.turnier.11.registration` mit `configure` und `max_entries`.
+2. Einstellungen lesen (`settings_get`) und ändern (`settings_set` mit `expected_version`). `access` bestimmt
    den Zugang: `off`, `invited` (nur eingeladene Vereine), `open` (öffentliche Ausschreibung) oder `both`.
-2. Vor einer Ausschreibung mit `call_preview` ansehen, was alle im Internet lesen. Beginn, Meldeschluss und
-   Altersklasse müssen am Turnier stehen; fehlt etwas, nennt es die Ablehnung. Die Altersklasse eines Turniers
-   lässt sich mit dem CLI noch nicht setzen.
-3. Vereine suchen (`search`) und einladen (`invite`). Einem Verein ohne Comvenio schickst du eine E-Mail: mit
+3. Vor einer Ausschreibung mit `call_preview` ansehen, was alle im Internet lesen. Beginn, Meldeschluss und
+   Altersklasse müssen am Turnier stehen; fehlt etwas, nennt es die Ablehnung. Fehlen Anschrift oder E-Mail-Adresse
+   des eigenen Vereins, trägst du sie mit `cai.club.02.update` ein.
+4. Vereine suchen (`search`) und einladen (`invite`). Einem Verein ohne Comvenio schickst du eine E-Mail: mit
    `name`, `email` und `address_source`, also woher die Adresse stammt.
-4. Stand lesen (`overview`): Vereine, Mannschaften, freie Plätze und unter `todo`, was offen ist. Eine Einladung
+5. Stand lesen (`overview`): Vereine, Mannschaften, freie Plätze und unter `todo`, was offen ist. Eine Einladung
    berichtigen (`correct`), daran erinnern (`remind`) oder den Verein ausladen (`revoke`).
-5. Eine Mannschaft ansehen (`team`), bestätigen (`confirm`), auf die Warteliste setzen (`waitlist`), ablehnen
+6. Eine Mannschaft ansehen (`team`), bestätigen (`confirm`), auf die Warteliste setzen (`waitlist`), ablehnen
    (`reject` mit `message`) oder zurückziehen (`withdraw`).
-6. Eine Mannschaft selbst eintragen (`add_team`): eine eigene mit `team_season_id` oder die eines anderen
+7. Eine Mannschaft selbst eintragen (`add_team`): eine eigene mit `team_season_id` oder die eines anderen
    Vereins mit `club` und `team_name`.
 
 ```bash
+comvenio action call cai.turnier.03.tournament \
+  --input '{"operation":"update","tournament_id":"<Turnier>","changes":{"age_key":"U11"}}' --json
 comvenio action call cai.turnier.17.clubs --input '{"operation":"settings_get","tournament_id":"<Turnier>"}' --json
 comvenio action call cai.turnier.17.clubs \
   --input '{"operation":"settings_set","tournament_id":"<Turnier>","expected_version":1,"access":"invited","teams_per_club":2,"roster_min":7,"roster_max":18}' --json
@@ -310,6 +315,18 @@ comvenio action call cai.turnier.17.clubs --input '{"operation":"search","tourna
 comvenio action call cai.turnier.17.clubs \
   --input '{"operation":"invite","tournament_id":"<Turnier>","request_id":"<neue UUID>","clubs":[{"club_id":"<Verein>"},{"name":"SV Musterort","email":"info@example.org","address_source":"club_website"}],"message":"Wir freuen uns auf euch."}' --json
 ```
+
+**Altersklasse des Turniers**
+
+- `age_key` ist `ADULT` für Erwachsene, `U5` bis `U23` für die Jugend oder `O30` bis `O80` für Ältere. Beim Anlegen
+  geht das noch nicht, nur mit `update` und ohne `expected_version`.
+- Hat das Turnier noch keine Altersklasse, verlangt eine für Erwachsene zusätzlich `confirm_adults: true`. Damit
+  bestätigst du, dass nur Erwachsene teilnehmen.
+- Bei der Jugend stehen weder Namen von Personen noch Kader öffentlich. Aus einem Jugendturnier wird nach dem Start
+  keines für Erwachsene mehr.
+- Passt eine gemeldete Mannschaft nicht zur neuen Altersklasse, wird die Änderung abgelehnt. Sonst gilt sie sofort,
+  auch in einer laufenden Ausschreibung.
+- `"age_key":null` entfernt die Altersklasse. Ob das Turnier für Jugend oder Erwachsene ist, bleibt dabei stehen.
 
 **Als Gastverein**
 
