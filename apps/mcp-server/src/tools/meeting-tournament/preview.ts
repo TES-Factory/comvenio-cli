@@ -52,11 +52,11 @@ async function withClubs(definition: K9ActionDefinition, op: string, input: Json
   // lookup that fails may stop a cancellation.
   if (!moves && !ends || input.confirmation) return {};
   // Its clubs have heard of the cancellation, or it took place: the service tells nobody of the deletion.
-  if (["cancelled", "finished"].includes(String(record(state).status))) return { shown: sentence };
-  const notice = await clubsNotice(String(input.tournament_id), moves, 1_000 - sentence.length, context, client);
-  if (!notice) return {};
-  effects.push({ type: "clubs_notice" });
-  return { shown: `${sentence} ${notice}` };
+  const over = ["cancelled", "finished"].includes(String(record(state).status));
+  const notice = over ? "" : await clubsNotice(String(input.tournament_id), moves, 1_000 - sentence.length, context, client);
+  if (!over && !notice) return {};
+  effects.push({ type: "clubs_notice" }); // domain-runtime.ts then shows this sentence instead of the general one
+  return { shown: [sentence, notice].filter(Boolean).join(" ") };
 }
 
 export async function buildK9Preview(definition: K9ActionDefinition, operation: K9OperationDefinition, inputValue: JsonValue, context: RequestContext, client: ComvenioApiClient): Promise<{ subject: string; summary: string; shown?: string; effects: JsonValue[]; configurationDelta?: JsonObject }> {
