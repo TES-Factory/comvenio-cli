@@ -248,7 +248,7 @@ export async function clubsPreview(action: string, input: Row, context: RequestC
     const person = row(rows(team.roster)[place]);
     const number = typeof person.number === "number" ? ` (Nr. ${person.number})` : "";
     return result(subject, `Person an Stelle ${place + 1} von ${count}${number} verbergen. Ihr Name steht dann nicht mehr öffentlich`
-      + `${person.hide === true ? "; sie ist schon verborgen" : ""}. Sonst ändert sich nichts.`, true);
+      + `${person.hide === true ? "; sie ist schon verborgen" : ""}. Der Kader bleibt sonst, wie er ist.`, true);
   }
   // roster: replaces all of it
   const size = Array.isArray(input.roster) ? input.roster.length : null;
