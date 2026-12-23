@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { createConnectorError, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
-import { PUBLIC_REASON_SENTENCES } from "../../../packages/connector-contracts/src/public-errors.ts";
+import { PUBLIC_REASON_SENTENCES, renderPublicError } from "../../../packages/connector-contracts/src/public-errors.ts";
 import { createComvenioApiClient, type ComvenioApiClient, type ComvenioApiRequest } from "@comvenio/comvenio-client";
 import type { CapabilitySnapshot } from "../../../packages/auth/src/index.ts";
 
@@ -18,6 +18,7 @@ import { createK14ToolSet, FinanceConfirmationPolicy, HUB_ACTION_DEFINITIONS } f
 const ACTION = "cai.finance.48.audit_assignment";
 const SETTINGS = "cai.finance.23.settings";
 const CRYPTO = "cai.finance.40.crypto";
+const FOUR_EYES_CALL = `comvenio action call cai.finance.23.settings --input '{"operation":"four_eyes_off"}'`;
 const clubId = "0ec34e70-999a-47c4-a1b1-bdb293110fa5";
 const actorId = "44444444-4444-4444-8444-444444444444";
 const planId = "55555555-5555-4555-8555-555555555555";
@@ -401,12 +402,27 @@ describe("finance-audit-assignment v2 § 12: Einstellungen", () => {
     expect((await run(toolSet(known.client), { operation: "update", data: { required_auditors: null } }, manager, SETTINGS)).status).toBe("completed");
   });
 
+  // The CLI before this change confirms "finance run settings four_eyes_off" by itself; "action call"
+  // never confirms, in no version (measured with the CLI of main, 2026-12-23).
+  test("jeder Hinweis nennt den Aufruf, den auch eine ältere CLI nicht selbst bestätigt", async () => {
+    for (const lang of ["de", "en"] as const) {
+      const shown = renderPublicError({ code: "VALIDATION_FAILED", lang, reason: "audit_link_four_eyes_off_confirm" });
+      expect(shown.message, lang).toContain(FOUR_EYES_CALL);
+      expect(shown.message, lang).not.toContain("finance run settings four_eyes_off");
+    }
+    for (const path of ["docs/fehlerbilder.md", "docs/finanzen.md", "docs/en/fehlerbilder.md", "docs/en/finanzen.md"]) {
+      const text = (await Bun.file(new URL(`../../../${path}`, import.meta.url)).text()).replace(/\s+/gu, " ");
+      expect(text.includes(FOUR_EYES_CALL), path).toBe(true);
+      expect(text.includes("finance run settings four_eyes_off"), path).toBe(false);
+    }
+  });
+
   test("update schaltet das Vier-Augen-Prinzip nicht ab, auch nicht mit einem Wert, den der Dienst als falsch liest", async () => {
     const { calls, client } = recording(() => ({ club_id: clubId, ...audit }));
     for (const value of [false, "false", 0, "off", null] as JsonValue[]) {
       const error = await run(toolSet(client), { operation: "update", data: { required_auditors: 2, audit_link_four_eyes: value } }, manager, SETTINGS).catch((cause: unknown) => cause) as { code: string; detail?: string };
       expect({ code: error.code, detail: error.detail }, String(value)).toEqual({ code: "VALIDATION_FAILED", detail: "audit_link_four_eyes_off_confirm" });
-      expect(JSON.stringify(publicToolError(context, "https://example.test", error, "read", SETTINGS).structuredContent)).toContain("settings four_eyes_off");
+      expect(String((publicToolError(context, "https://example.test", error, "read", SETTINGS).structuredContent as Row).message)).toContain(FOUR_EYES_CALL);
     }
     expect(calls).toHaveLength(0);
     expect((await run(toolSet(client), { operation: "update", data: { audit_link_four_eyes: true } }, manager, SETTINGS)).status).toBe("completed");
@@ -433,6 +449,16 @@ describe("finance-audit-assignment v2 § 12: Einstellungen", () => {
 });
 
 describe("was die Antwort neben dem Code sagt", () => {
+  // The service refuses a control or unseen sign in the name with the same code (finance-service 9c8333c).
+  test("audit_auditor_invalid nennt auch das unsichtbare Zeichen im Namen", async () => {
+    expect(renderPublicError({ code: "VALIDATION_FAILED", lang: "de", reason: "audit_auditor_invalid" }).message).toContain("ohne unsichtbare Zeichen");
+    expect(renderPublicError({ code: "VALIDATION_FAILED", lang: "en", reason: "audit_auditor_invalid" }).message).toContain("without invisible characters");
+    for (const [path, words] of [["docs/fehlerbilder.md", ["unsichtbares Zeichen", "neu tippen"]], ["docs/en/fehlerbilder.md", ["invisible character", "type the name"]]] as const) {
+      const line = (await Bun.file(new URL(`../../../${path}`, import.meta.url)).text()).split("\n").find((entry) => entry.startsWith("|") && entry.includes("`audit_auditor_invalid`"));
+      for (const word of words) expect(line, path).toContain(word);
+    }
+  });
+
   const issued = async (extra: Row, input: Row = createInput): Promise<Row> => {
     const { client } = recording((request) => previewReads(request) ?? withCode(extra));
     return (await confirmed(toolSet(client), input)).result as Row;
@@ -455,7 +481,7 @@ describe("was die Antwort neben dem Code sagt", () => {
   test("der Hinweis FOUR_EYES_NOT_POSSIBLE wird erklärt, mit beiden Auswegen; ohne ihn steht nichts da", async () => {
     const note = String((await issued({})).four_eyes_note);
     expect(note).toContain("zweite Person");
-    expect(note).toContain("settings four_eyes_off");
+    expect(note).toContain(FOUR_EYES_CALL);
     expect(await issued({ four_eyes_possible: true, hints: [] })).not.toHaveProperty("four_eyes_note");
   });
 
@@ -633,8 +659,8 @@ describe("finance-audit-assignment v2 § 12: die Codes", () => {
   // The service asks for rights and membership before it stores anything on these three routes, and
   // never after the commit; on every other route and for a read the 503 stays an outage.
   test("503 member_service_unavailable: nichts geschrieben bei create, reissue und extend, sonst ein Ausfall", async () => {
-    const answering = (method: "GET" | "POST" | "PUT", path: string, service: ComvenioApiRequest["service"] = "finance") => createComvenioApiClient(
-      { gatewayBaseUrl: "https://api.comvenio.app" }, { fetch: async () => new Response(JSON.stringify({ detail: "member_service_unavailable: The rights could not be established" }), { status: 503 }), sleep: async () => {} },
+    const answering = (method: "GET" | "POST" | "PUT", path: string, service: ComvenioApiRequest["service"] = "finance", code = "member_service_unavailable") => createComvenioApiClient(
+      { gatewayBaseUrl: "https://api.comvenio.app" }, { fetch: async () => new Response(JSON.stringify({ detail: `${code}: The rights could not be established` }), { status: 503 }), sleep: async () => {} },
     ).request({ method, service, path, context, ...(method === "GET" ? {} : { body: {} }) }).then(() => { throw new Error("expected a refusal"); }, (cause: unknown) => cause as { code: string; detail?: string; nothing_written?: boolean });
     for (const path of [baseUrl, `${baseUrl}/${assignmentId}/link/reissue`, `${baseUrl}/${assignmentId}/extend`]) {
       const error = await answering("POST", path);
@@ -648,6 +674,14 @@ describe("finance-audit-assignment v2 § 12: die Codes", () => {
       expect(outage.code, path).toBe("UPSTREAM_UNAVAILABLE");
       expect(publicToolError(context, "https://example.test", outage, "write", ACTION).structuredContent, path).toMatchObject({ code: "OUTCOME_UNKNOWN" });
     }
+    // finance_right_unavailable (v2.2 § 5 no. 7): only create asks for it, before its lock as well.
+    const right = await answering("POST", baseUrl, "finance", "finance_right_unavailable");
+    expect(right).toMatchObject({ code: "CONFLICT", detail: "audit_member_check_unavailable", nothing_written: true });
+    expect(JSON.stringify(publicToolError(context, "https://example.test", right, "write", ACTION).structuredContent)).toContain("Es wurde nichts geschrieben.");
+    for (const [method, path, service] of [
+      ["POST", `${baseUrl}/${assignmentId}/link/reissue`, "finance"], ["POST", `${baseUrl}/${assignmentId}/extend`, "finance"], ["POST", `${baseUrl}/${assignmentId}/end`, "finance"],
+      ["POST", baseUrl, "event"], ["GET", baseUrl, "finance"],
+    ] as const) expect((await answering(method, path, service, "finance_right_unavailable")).code, `${method} ${path} ${service}`).toBe("UPSTREAM_UNAVAILABLE");
     const read = await answering("GET", baseUrl);
     expect(publicToolError(context, "https://example.test", read, "read", ACTION).structuredContent).toMatchObject({ code: "UPSTREAM_UNAVAILABLE", detail: "member_service_unavailable" });
     // The same word as the text of a 409 claims nothing.

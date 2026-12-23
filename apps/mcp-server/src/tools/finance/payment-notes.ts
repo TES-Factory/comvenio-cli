@@ -734,10 +734,11 @@ function refusalError(check: ClosedCheck, accounts: JsonObject[], context: Reque
   const sentences = check.refusals.flatMap((code) => {
     // finanz-fluss v1.7 § 2 no. 8: the answer names neither the account nor the years, so the way holds in
     // every case: no opening in the closed year, one derived from the year before, the next year closed too.
+    // Only the platform role reopens a year; the club asks for it.
     if (code === "payment_day_in_closed_period") {
       return [
         "Das Konto hat im abgeschlossenen Jahr dieses Zahlungstags noch keinen eigenen Stand, und sein Anfangsbestand im Jahr danach wurde von Hand eingetragen. Nichts wurde geschrieben.",
-        `Der Weg: das abgeschlossene Jahr wiedereröffnen, dort den Anfangsbestand des Kontos eintragen oder, wenn er aus dem Vorjahr kommt, die Differenz buchen, dann ${subject === "reversal" ? "das Storno ausführen" : "den Zahlungstag erfassen"} und das Jahr wieder abschließen. Ist das Folgejahr auch abgeschlossen, muss es eventuell ebenfalls wiedereröffnet werden.`,
+        `Der Weg: das abgeschlossene Jahr wiedereröffnen, dort den Anfangsbestand des Kontos eintragen oder, wenn er aus dem Vorjahr kommt, die Differenz buchen, dann ${subject === "reversal" ? "das Storno ausführen" : "den Zahlungstag erfassen"} und das Jahr wieder abschließen. Ist das Folgejahr auch abgeschlossen, muss es eventuell ebenfalls wiedereröffnet werden. Wiedereröffnen kann nur Comvenio, bitte dort darum.`,
       ];
     }
     if (code === "payment_date_receipt_required") {

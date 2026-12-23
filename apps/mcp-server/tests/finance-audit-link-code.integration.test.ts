@@ -328,11 +328,17 @@ describe("finance-audit-assignment v2: the code of the audit link leaves exactly
           expect(text).toContain("comvenio finance run audit-assignment reissue");
           expect(text.indexOf("list --kinds LINK")).toBeLessThan(text.indexOf("audit-assignment reissue"));
         }
+        // The next step is the look, not the general "action call" below "do not create again".
+        expect(shown.next_command).toBe("comvenio finance run audit-assignment list --kinds LINK");
+        expect(shown.text).toContain("→ comvenio finance run audit-assignment list --kinds LINK");
+        expect(shown.text).not.toContain("comvenio action call");
+        expect(String(shown.cause)).toContain("mit neuem Idempotenzschlüssel");
         expect(JSON.stringify(shown)).not.toContain(EMAIL);
       }
       expect(String(created.cause)).toContain("--confirm-similar-name");
       const extended = await unknown({ operation: "extend", assignment_id: assignmentId, valid_until: "2027-06-30" }, "48484848-4848-4848-8848-484848484844");
       expect(extended).not.toHaveProperty("detail");
+      expect(extended.next_command).toBe("comvenio action call <action-id> --input '<json>'");
       // The same key again: still the way, and nothing is sent a second time.
       const sent = posts(BASE);
       expect((await unknown(createInput, "48484848-4848-4848-8848-484848484841")).detail).toBe("audit_link_create_unknown");
@@ -349,6 +355,13 @@ describe("finance-audit-assignment v2: the code of the audit link leaves exactly
       expect(rendered.cause).toContain("list --kinds LINK");
       expect(rendered.cause).toContain("reissue");
       expect(rendered.cause).toContain("--confirm-similar-name");
+      for (const reason of ["audit_link_create_unknown", "audit_link_reissue_unknown"]) {
+        const step = renderPublicError({ code: "OUTCOME_UNKNOWN", lang, reason });
+        expect(step.cause, reason).toContain(lang === "de" ? "mit neuem Idempotenzschlüssel" : "with a new idempotency key");
+        expect(step.next_command, reason).toBe("comvenio finance run audit-assignment list --kinds LINK");
+        // Bound to its code: with another one the general step of that code stays.
+        expect(renderPublicError({ code: "CONFLICT", lang, reason }).next_command, reason).toBe(renderPublicError({ code: "CONFLICT", lang }).next_command);
+      }
     }
   });
 

@@ -357,8 +357,8 @@ ein Vermerk innerhalb des Jahres braucht keinen. Ein Vermerk darf das Kassenbuch
 abgeschlossenen Jahres an keinem Tag neu oder tiefer unter null bringen. Und er darf einem von Hand
 eingetragenen Anfangsbestand des Folgejahres nicht widersprechen (finanz-fluss v1.7): Hat das Konto im
 abgeschlossenen Jahr des Zahlungstags noch keinen eigenen Stand, führt der Weg über dieses Jahr
-(wiedereröffnen, Anfangsbestand eintragen oder die Differenz buchen, Zahlungstag erfassen, wieder
-abschließen). Alle drei Gründe meldet schon die
+(wiedereröffnen lassen, Anfangsbestand eintragen oder die Differenz buchen, Zahlungstag erfassen, wieder
+abschließen). Wiedereröffnen kann nur Comvenio; bitte den Support darum. Alle drei Gründe meldet schon die
 Vorschau: Sie bietet dann keine Bestätigung an, sendet nichts und nennt den Code
 (`payment_day_in_closed_period`, `payment_date_receipt_required` oder `cash_negative`) mit einem Satz, etwa „Ein Vermerk, der Geld
 in das geprüfte Jahr 2022 oder aus ihm verschiebt, braucht einen Beleg (receipt_file_id), etwa den
@@ -546,7 +546,9 @@ Drei Einstellungen des Vereins gehören dazu (`comvenio finance run settings sho
 (`AFTER_END` oder `ALWAYS`: ab wann einzelne Zugriffe sichtbar sind) und
 `audit_person_retention_years` (1 bis 10 Jahre bis zum Löschen der Angaben zur Person). Das
 Vier-Augen-Prinzip schaltet `update` nur ein. Abschalten ist ein eigener Schritt mit Bestätigung:
-`comvenio finance run settings four_eyes_off` zeigt die Folgen und endet mit der Vorschau. Kennt
+`comvenio action call cai.finance.23.settings --input '{"operation":"four_eyes_off"}'` zeigt die
+Folgen und endet mit der Vorschau. Nimm dafür nicht `finance run`: Eine ältere Fassung des CLI
+bestätigt den Schritt dort sofort selbst. Kennt
 Comvenio ein gesendetes Feld noch nicht, meldet der Befehl „Feld nicht übernommen“
 (`FIELD_NOT_SAVED`). Den Prüflink selbst öffnet die Person im Browser; im CLI gibt es dafür keinen
 Zugang.

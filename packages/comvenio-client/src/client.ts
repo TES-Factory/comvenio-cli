@@ -407,6 +407,8 @@ const FINANCE_NOTHING_WRITTEN_503: ReadonlySet<string> = new Set(["recording_clo
  * this code (finance-service crud/audit_link_admin.py, crud/audit_assignments.py). Only a POST.
  */
 const AUDIT_MEMBER_CHECK_FIRST = /^\/clubs\/[0-9a-f-]{36}\/finance\/audit-assignments(?:\/[0-9a-f-]{36}\/(?:link\/reissue|extend))?$/iu;
+/** Create alone also asks for the finance rights of the person, before the lock too (v2.2 § 5 no. 7). */
+const AUDIT_CREATE = /^\/clubs\/[0-9a-f-]{36}\/finance\/audit-assignments$/iu;
 
 function upstreamError(
   status: number,
@@ -433,10 +435,11 @@ function upstreamError(
     // (Gegenlesen 5c043fdd).
     return { code: "CONFLICT", retryable: false, detail: body.code, nothing_written: true };
   }
-  // The same promise for one more code, bound to its routes; the reason is the connector's own word,
-  // because the code itself stays an outage everywhere else.
-  if (status === 503 && service === "finance" && body.code === "member_service_unavailable"
-    && request.method === "POST" && AUDIT_MEMBER_CHECK_FIRST.test(request.path)) {
+  // The same promise for two more codes, bound to their routes; the reason is the connector's own
+  // word, because the codes themselves stay an outage everywhere else.
+  if (status === 503 && service === "finance" && request.method === "POST"
+    && ((body.code === "member_service_unavailable" && AUDIT_MEMBER_CHECK_FIRST.test(request.path))
+      || (body.code === "finance_right_unavailable" && AUDIT_CREATE.test(request.path)))) {
     return { code: "CONFLICT", retryable: false, detail: "audit_member_check_unavailable", nothing_written: true };
   }
   // event-service page skeleton 503 (event-seite-geruest v1 § 3.1, § 9.5): the write lock is

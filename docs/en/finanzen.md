@@ -304,8 +304,9 @@ out of an **audited** year needs a receipt (`receipt_file_id`, such as the bank 
 within the year needs none. A note must not take the cash book of a closed year to a new or deeper
 minus on any day. And it must not contradict an opening balance of the following year that was entered
 by hand (finanz-fluss v1.7): if the account has no state of its own yet in the closed year of the
-payment day, the way leads over that year (reopen it, enter the opening balance or book the
-difference, record the payment day, close it again). The preview already reports all three: it offers
+payment day, the way leads over that year (have it reopened, enter the opening balance or book the
+difference, record the payment day, close it again). Only Comvenio can reopen a year; ask the support
+for it. The preview already reports all three: it offers
 no confirmation, sends nothing and names the code (`payment_day_in_closed_period`,
 `payment_date_receipt_required` or `cash_negative`) with a sentence. If an allowed
 note touches a cash box, the preview says that the daily balances in the cash book of the year
@@ -487,8 +488,9 @@ Three settings of the club belong to it (`comvenio finance run settings show`, c
 `audit_link_four_eyes` (four-eyes approval of the device), `audit_access_detail_visibility`
 (`AFTER_END` or `ALWAYS`: from when single accesses are visible) and `audit_person_retention_years`
 (1 to 10 years until the details of the person are deleted). `update` only switches the four-eyes rule
-on. Switching it off is a step of its own with a confirmation: `comvenio finance run settings
-four_eyes_off` shows the consequences and stops after the preview. If Comvenio does not know a sent
+on. Switching it off is a step of its own with a confirmation: `comvenio action call cai.finance.23.settings --input '{"operation":"four_eyes_off"}'`
+shows the consequences and stops after the preview. Do not use `finance run` for it: an older version
+of the CLI confirms the step there by itself. If Comvenio does not know a sent
 field yet, the command says "Field not taken over" (`FIELD_NOT_SAVED`). The person opens the audit link
 in the browser; the CLI has no access over it.
 
