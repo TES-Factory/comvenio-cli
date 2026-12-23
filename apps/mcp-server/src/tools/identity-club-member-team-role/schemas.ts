@@ -13,6 +13,7 @@ import {
   publicWeeklyPreviewRun,
   publicWeeklyPreviewSnapshot,
 } from "../../run-reports.ts";
+import { ageKey } from "../meeting-tournament/clubs.ts";
 import {
   FLEX_TEMPLATE_CONFIG_FIELDS,
   MAX_CUSTOM_CSS_BYTES,
@@ -665,13 +666,17 @@ const periodOutput = z.object({
   note: z.string().nullable().optional(),
 }).strip();
 
-const sportType = z.enum(["FOOTBALL", "HANDBALL", "BASKETBALL", "VOLLEYBALL", "TENNIS", "TABLE_TENNIS", "OTHER"]);
+const sportType = z.enum(["FOOTBALL", "HANDBALL", "BASKETBALL", "VOLLEYBALL", "TENNIS", "TABLE_TENNIS", "STOCKSPORT", "DARTS", "OTHER"]);
+// sport-register v1 § 4: ADULT, U5 to U23 or O30 to O80. Left out, the member-service derives it from age_group.
+const ageKeyInput = ageKey.nullable().optional();
+const ageKeyOutput = z.string().max(20).nullable().optional();
 const teamGender = z.enum(["MALE", "FEMALE", "MIXED"]);
 const teamFields = {
   department_id: uuid,
   name: shortText,
   sport_type: sportType,
   age_group: z.string().trim().max(80).nullable().optional(),
+  age_key: ageKeyInput,
   gender: teamGender.optional(),
   description: optionalText,
   season: z.string().trim().max(80).nullable().optional(),
@@ -692,6 +697,9 @@ const teamOutput = z.object({
   id: uuid,
   club_id: uuid,
   ...teamFields,
+  // A sport of a newer service must not take the whole list away.
+  sport_type: z.string().max(40),
+  age_key: ageKeyOutput,
   gender: teamGender,
   required_resource_count: z.number().int(),
   buffer_before_minutes: z.number().int(),
@@ -759,6 +767,7 @@ const seasonalTeamFields = {
   sport_type: sportType,
   category_id: uuid.nullable().optional(),
   age_group: z.string().trim().max(80).nullable().optional(),
+  age_key: ageKeyInput,
   gender: teamGender.optional(),
   description: optionalText,
   home_location: z.string().trim().max(500).nullable().optional(),
@@ -777,6 +786,7 @@ const seasonalTeamOutput = z.object({
   category_id: uuid.nullable().optional(),
   category_name_snapshot: z.string().nullable().optional(),
   age_group: z.string().nullable().optional(),
+  age_key: ageKeyOutput,
   gender: z.string().optional(),
   description: z.string().nullable().optional(),
   home_location: z.string().nullable().optional(),

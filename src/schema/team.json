@@ -12,18 +12,18 @@
     "resource": ["list", "add", "update", "remove"]
   },
   "enums": {
-    "sport_type": ["FOOTBALL", "TENNIS", "HANDBALL", "BASKETBALL", "VOLLEYBALL", "TABLE_TENNIS", "OTHER"],
+    "sport_type": ["FOOTBALL", "TENNIS", "HANDBALL", "BASKETBALL", "VOLLEYBALL", "TABLE_TENNIS", "STOCKSPORT", "DARTS", "OTHER"],
     "team_gender": ["MALE", "FEMALE", "MIXED"],
     "team_member_role": ["PLAYER", "CAPTAIN", "COACH", "ASSISTANT_COACH", "MANAGER"]
   },
   "team_create_required_fields": ["club_id", "department_id", "name", "sport_type"],
   "team_create_optional_fields": [
-    "age_group", "gender", "description", "season", "external_provider_id",
+    "age_group", "age_key", "gender", "description", "season", "external_provider_id",
     "external_team_key", "home_location", "logo_url", "required_resource_count",
     "buffer_before_minutes", "buffer_after_minutes"
   ],
   "team_update_fields": [
-    "name", "department_id", "sport_type", "age_group", "gender", "description",
+    "name", "department_id", "sport_type", "age_group", "age_key", "gender", "description",
     "season", "external_provider_id", "external_team_key", "home_location", "logo_url",
     "required_resource_count", "buffer_before_minutes", "buffer_after_minutes"
   ],
