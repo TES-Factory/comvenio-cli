@@ -597,6 +597,23 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
   // event-wochenvorschau v1 § 10 (cai.club.11/12): the fixed texts of the event-service and the
   // ai-service, read back to their code by the handler; cai.club.12 in mode `alt` needs plan_id.
   weekly_preview_rights: { code: "PERMISSION_DENIED", de: "Dafür brauchst du Veranstaltungsrechte in dieser Abteilung.", en: "You need event rights in this department for that." },
+  // turnier-vereine v1 § 10 no. 7: while the area is switched off, the tournament-service answers 404 everywhere.
+  clubs_disabled: {
+    code: "NOT_FOUND", place: "replace",
+    de: "Der Bereich „Vereine und Teams“ ist für Turniere noch nicht eingeschaltet.",
+    en: "The area “clubs and teams” is not switched on for tournaments yet.",
+  },
+  clubs_not_found: {
+    code: "NOT_FOUND", place: "replace",
+    de: "Das Turnier, die Einladung oder die Mannschaft wurde nicht gefunden oder gehört nicht zum eigenen Verein.",
+    en: "The tournament, invitation or team was not found or does not belong to your club.",
+  },
+  // Off or unknown: the service did not answer the question which of the two it is.
+  clubs_not_found_or_disabled: {
+    code: "NOT_FOUND", place: "replace",
+    de: "Das Turnier, die Einladung oder die Mannschaft wurde nicht gefunden, oder der Bereich „Vereine und Teams“ ist noch nicht eingeschaltet.",
+    en: "The tournament, invitation or team was not found, or the area “clubs and teams” is not switched on yet.",
+  },
   weekly_preview_not_found: { code: "NOT_FOUND", de: "Wochenvorschau nicht gefunden", en: "Weekly preview not found" },
   weekly_preview_switch_in_progress: { code: "CONFLICT", de: "Die Wochenvorschau wird gerade umgestellt. Bitte versuche es in ein paar Minuten erneut.", en: "The weekly preview is being switched over right now. Please try again in a few minutes." },
   weekly_preview_moved: { code: "CONFLICT", de: "Die Wochenvorschau ist umgezogen. Bitte lade die Seite neu oder aktualisiere die Kommandozeile.", en: "The weekly preview has moved. Please reload the page or update the command line." },
