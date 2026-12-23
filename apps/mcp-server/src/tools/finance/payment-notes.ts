@@ -734,12 +734,15 @@ function refusalError(check: ClosedCheck, accounts: JsonObject[], context: Reque
   const sentences = check.refusals.flatMap((code) => {
     // finanz-fluss v1.7 § 2 no. 8 and 10: the answer names neither the account nor the years, so the way holds
     // in every case: no opening in the closed year, one derived from the year before, the closed year entered
-    // later than the closed ones behind it.
+    // later than the closed ones behind it, an approved cash report on the opening (B-2026-12-22-28-165).
     // Only the platform role reopens a year; the club asks for it.
     if (code === "payment_day_in_closed_period") {
       return [
         "Der Anfangsbestand des Kontos im Jahr nach diesem Zahlungstag steht fest, weil er nicht aus dem Vorjahr übernommen wurde. Das abgeschlossene Jahr davor darf ihm nicht widersprechen. Nichts wurde geschrieben.",
         `Der Weg: das abgeschlossene Jahr und alle abgeschlossenen Jahre danach wiedereröffnen und im ersten den Anfangsbestand des Kontos prüfen. Fehlt er, eintragen; lässt er sich nicht eintragen, weil er aus dem Vorjahr kommt, die Differenz buchen. Dann ${subject === "reversal" ? "das Storno ausführen" : "den Zahlungstag erfassen"} und die Jahre der Reihe nach wieder abschließen. Wiedereröffnen kann nur Comvenio, bitte dort darum.`,
+        subject === "reversal"
+          ? "Hält ein genehmigter Kassenbericht den Anfangsbestand fest, geht das nicht; dann den Betrag mit einer Buchung im laufenden Jahr berichtigen."
+          : "Hält ein genehmigter Kassenbericht den Anfangsbestand fest, geht das nicht; dann bleibt der Zahlungstag im laufenden Jahr.",
       ];
     }
     if (code === "payment_date_receipt_required") {

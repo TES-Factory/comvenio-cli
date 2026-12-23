@@ -561,6 +561,7 @@ describe("finanz-fluss v1.6 § 3, § 4 no. 2 and payment-notes-cli v1.1 through 
       const sentences = [
         "Der Anfangsbestand des Kontos im Jahr nach diesem Zahlungstag steht fest, weil er nicht aus dem Vorjahr übernommen wurde. Das abgeschlossene Jahr davor darf ihm nicht widersprechen. Nichts wurde geschrieben.",
         "Der Weg: das abgeschlossene Jahr und alle abgeschlossenen Jahre danach wiedereröffnen und im ersten den Anfangsbestand des Kontos prüfen. Fehlt er, eintragen; lässt er sich nicht eintragen, weil er aus dem Vorjahr kommt, die Differenz buchen. Dann das Storno ausführen und die Jahre der Reihe nach wieder abschließen. Wiedereröffnen kann nur Comvenio, bitte dort darum.",
+        "Hält ein genehmigter Kassenbericht den Anfangsbestand fest, geht das nicht; dann den Betrag mit einer Buchung im laufenden Jahr berichtigen.",
       ];
       reverseCheck = answer([], { refusals: ["payment_day_in_closed_period"] });
       const refused = await rpc(way.tool, { input: way.input as Record<string, JsonValue>, idempotency_key: nextKey() });
