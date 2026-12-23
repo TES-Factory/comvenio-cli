@@ -559,8 +559,8 @@ describe("finanz-fluss v1.6 § 3, § 4 no. 2 and payment-notes-cli v1.1 through 
 
     test(`v1.7 § 2 no. 8 ${way.name}: an opening entered by hand — refused with the way, also without closed periods, before receipt and cash`, async () => {
       const sentences = [
-        "Das Konto hat im abgeschlossenen Jahr dieses Zahlungstags noch keinen eigenen Stand, und sein Anfangsbestand im Jahr danach wurde von Hand eingetragen. Nichts wurde geschrieben.",
-        "Der Weg: das abgeschlossene Jahr wiedereröffnen, dort den Anfangsbestand des Kontos eintragen oder, wenn er aus dem Vorjahr kommt, die Differenz buchen, dann das Storno ausführen und das Jahr wieder abschließen. Ist das Folgejahr auch abgeschlossen, muss es eventuell ebenfalls wiedereröffnet werden. Wiedereröffnen kann nur Comvenio, bitte dort darum.",
+        "Der Anfangsbestand des Kontos im Jahr nach diesem Zahlungstag steht fest, weil er nicht aus dem Vorjahr übernommen wurde. Das abgeschlossene Jahr davor darf ihm nicht widersprechen. Nichts wurde geschrieben.",
+        "Der Weg: das abgeschlossene Jahr und alle abgeschlossenen Jahre danach wiedereröffnen und im ersten den Anfangsbestand des Kontos prüfen. Fehlt er, eintragen; lässt er sich nicht eintragen, weil er aus dem Vorjahr kommt, die Differenz buchen. Dann das Storno ausführen und die Jahre der Reihe nach wieder abschließen. Wiedereröffnen kann nur Comvenio, bitte dort darum.",
       ];
       reverseCheck = answer([], { refusals: ["payment_day_in_closed_period"] });
       const refused = await rpc(way.tool, { input: way.input as Record<string, JsonValue>, idempotency_key: nextKey() });

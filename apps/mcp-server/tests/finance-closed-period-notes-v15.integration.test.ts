@@ -47,8 +47,8 @@ const RECEIPT_REFUSAL = "Ein Vermerk, der Geld in das geprüfte Jahr 2022 oder a
 const CASH_REFUSAL = "Der Vermerk ließe die Kasse (Kasse Kennung cacacaca) am 30.12.2022 im abgeschlossenen Jahr 2022 auf -5,00 € fallen. Das Kassenbuch eines abgeschlossenen Jahres darf nicht unter null fallen. Nichts wurde geschrieben.";
 // finanz-fluss v1.7 § 2 no. 8, § 5 no. 1: an opening entered by hand. The check route names only the
 // code, so the way holds in all three cases (no opening, opening from the year before, next year closed).
-const OPENING_REFUSAL = "Das Konto hat im abgeschlossenen Jahr dieses Zahlungstags noch keinen eigenen Stand, und sein Anfangsbestand im Jahr danach wurde von Hand eingetragen. Nichts wurde geschrieben.";
-const OPENING_WAY = "Der Weg: das abgeschlossene Jahr wiedereröffnen, dort den Anfangsbestand des Kontos eintragen oder, wenn er aus dem Vorjahr kommt, die Differenz buchen, dann den Zahlungstag erfassen und das Jahr wieder abschließen. Ist das Folgejahr auch abgeschlossen, muss es eventuell ebenfalls wiedereröffnet werden. Wiedereröffnen kann nur Comvenio, bitte dort darum.";
+const OPENING_REFUSAL = "Der Anfangsbestand des Kontos im Jahr nach diesem Zahlungstag steht fest, weil er nicht aus dem Vorjahr übernommen wurde. Das abgeschlossene Jahr davor darf ihm nicht widersprechen. Nichts wurde geschrieben.";
+const OPENING_WAY = "Der Weg: das abgeschlossene Jahr und alle abgeschlossenen Jahre danach wiedereröffnen und im ersten den Anfangsbestand des Kontos prüfen. Fehlt er, eintragen; lässt er sich nicht eintragen, weil er aus dem Vorjahr kommt, die Differenz buchen. Dann den Zahlungstag erfassen und die Jahre der Reihe nach wieder abschließen. Wiedereröffnen kann nur Comvenio, bitte dort darum.";
 const STATE_CHANGED = "Es wurde nichts geschrieben. Der Stand hat sich seit der Vorschau geändert; bitte die Vorschau neu anfordern.";
 const OLD_SERVICE = "Der Finanzdienst kennt die Prüfung auf Beleg und Kassenbestand im abgeschlossenen Jahr noch nicht";
 

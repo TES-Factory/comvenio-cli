@@ -303,9 +303,10 @@ preview.
 out of an **audited** year needs a receipt (`receipt_file_id`, such as the bank statement); a note
 within the year needs none. A note must not take the cash book of a closed year to a new or deeper
 minus on any day. And it must not contradict an opening balance of the following year that was entered
-by hand (finanz-fluss v1.7): if the account has no state of its own yet in the closed year of the
-payment day, the way leads over that year (have it reopened, enter the opening balance or book the
-difference, record the payment day, close it again). Only Comvenio can reopen a year; ask the support
+by hand (finanz-fluss v1.7), for example because the account has no state of its own yet in the closed
+year of the payment day, or because that year was entered after the following one. The way leads over that
+year and the closed years after it (have them reopened, check the opening balance, record the payment day,
+close them again in order). Only Comvenio can reopen a year; ask the support
 for it. The preview already reports all three: it offers
 no confirmation, sends nothing and names the code (`payment_day_in_closed_period`,
 `payment_date_receipt_required` or `cash_negative`) with a sentence. If an allowed

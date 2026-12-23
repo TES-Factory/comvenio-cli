@@ -355,9 +355,10 @@ dann eine neue Vorschau anfordern.
 **geprüftes** Jahr oder aus ihm, braucht er einen Beleg (`receipt_file_id`, etwa den Kontoauszug);
 ein Vermerk innerhalb des Jahres braucht keinen. Ein Vermerk darf das Kassenbuch eines
 abgeschlossenen Jahres an keinem Tag neu oder tiefer unter null bringen. Und er darf einem von Hand
-eingetragenen Anfangsbestand des Folgejahres nicht widersprechen (finanz-fluss v1.7): Hat das Konto im
-abgeschlossenen Jahr des Zahlungstags noch keinen eigenen Stand, führt der Weg über dieses Jahr
-(wiedereröffnen lassen, Anfangsbestand eintragen oder die Differenz buchen, Zahlungstag erfassen, wieder
+eingetragenen Anfangsbestand des Folgejahres nicht widersprechen (finanz-fluss v1.7), etwa weil das Konto
+im abgeschlossenen Jahr des Zahlungstags noch keinen eigenen Stand hat oder dieses Jahr erst nach dem
+Folgejahr erfasst wurde. Der Weg führt über dieses Jahr und die abgeschlossenen Jahre danach
+(wiedereröffnen lassen, Anfangsbestand prüfen, Zahlungstag erfassen, der Reihe nach wieder
 abschließen). Wiedereröffnen kann nur Comvenio; bitte den Support darum. Alle drei Gründe meldet schon die
 Vorschau: Sie bietet dann keine Bestätigung an, sendet nichts und nennt den Code
 (`payment_day_in_closed_period`, `payment_date_receipt_required` oder `cash_negative`) mit einem Satz, etwa „Ein Vermerk, der Geld
