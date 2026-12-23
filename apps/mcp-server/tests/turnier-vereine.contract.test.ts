@@ -573,7 +573,7 @@ describe("cancelling, deleting and moving a tournament with clubs", () => {
     for (const status of ["cancelled", "finished"]) {
       const f = connector(HOST, [presets, { ...answers.told_head!, body: { ...(answers.told_head!.body as Row), status } }]);
       const { summary } = await f.preview(edition, { operation: "delete", tournament_id: TOLD });
-      expect(summary).not.toContain("Verein");
+      expect(summary).toBe("Turnier „Sommercup“ löschen.");
       expect(f.sent.some((entry) => entry.path.endsWith("/clubs"))).toBe(false);
     }
   });

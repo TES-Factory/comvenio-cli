@@ -52,7 +52,7 @@ async function withClubs(definition: K9ActionDefinition, op: string, input: Json
   // lookup that fails may stop a cancellation.
   if (!moves && !ends || input.confirmation) return {};
   // Its clubs have heard of the cancellation, or it took place: the service tells nobody of the deletion.
-  if (["cancelled", "finished"].includes(String(record(state).status))) return {};
+  if (["cancelled", "finished"].includes(String(record(state).status))) return { shown: sentence };
   const notice = await clubsNotice(String(input.tournament_id), moves, 1_000 - sentence.length, context, client);
   if (!notice) return {};
   effects.push({ type: "clubs_notice" });
