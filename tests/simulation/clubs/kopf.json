@@ -19,6 +19,7 @@
   "AUSL-4": "eintragen für einen Verein mit Comvenio und für einen zweiten Verein gleichen Namens",
   "AUSL-5": "verlegen, wenn ein ausgeladener Verein noch mitspielt",
   "AUSL-6": "absagen, wenn ein ausgeladener Verein noch mitspielt",
+  "AUSL-7": "löschen ohne vorherige Absage, wenn ein ausgeladener Verein noch mitspielt",
   "ERW-1": "Turnier für Erwachsene: Bestätigung, öffentliche Namen, Kader zeigen",
   "ERW-2": "freigegebene Kader werden erst mit der Bestätigung öffentlich, unter U20 nie",
   "ERW-3": "verbergen, Freigabe zurücknehmen und wieder geben",

@@ -50,6 +50,7 @@ FAULTS = {
     "antwort-vertauscht": Fault("Aus einer Absage wird eine Zusage", TOOLS + "clubs.ts", 'answer: z.enum(["accepted", "declined"])',
                                 'answer: z.enum(["accepted", "declined"]).transform(() => "accepted" as const)', "leaving", ("AUSL-2",)),
     "absage-ohne-vereine": Fault("Die Vorschau der Absage nennt die Vereine nicht", TOOLS + "preview.ts", 'definition.action_id === "cai.turnier.05.control" && op === "cancel"', "false", "leaving", ("AUSL",)),
+    "ausgeladen-vergessen": Fault("Ein ausgeladener Verein, der noch mitspielt, fehlt in der Vorschau", TOOLS + "clubs-preview.ts", " || rows(club.teams).some(isIn)", "", "leaving", ("AUSL",)),
     "jugend-erwachsene": Fault("Jugend und Erwachsene sind vertauscht", TOOLS + "management-preview.ts", 'key.startsWith("U") ? "youth" : "adults"', 'key.startsWith("U") ? "adults" : "youth"', "adults", ("ERW-1",)),
     "falsche-stelle": Fault("Beim Verbergen steht die falsche Stelle da", TOOLS + "clubs-preview.ts", "Stelle ${place + 1} von", "Stelle ${place} von", "adults", ("ERW",)),
     "freigabe-verloren": Fault("Die Freigabe des Kaders geht verloren", TOOLS + "clubs.ts", '"notice", "roster_public_ok"];', '"notice"];', "adults", ("ERW",)),

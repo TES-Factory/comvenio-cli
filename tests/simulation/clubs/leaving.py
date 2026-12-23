@@ -72,3 +72,24 @@ def leaving(sim) -> None:
 
     with run.step("Hanna (Turnierleitung)", "AUSL-6", "05 cancel: absagen mit denselben Vereinen") as (c, out):
         cli.order(c, "Hanna", "05", {"operation": "cancel", "tournament_id": t}, {"gegenstand": TITLE, "ende": "absagen", "je_nach_stand": everybody}, tells=told("cancelled"))
+
+    second = "Lindenauer Kehrauscup"
+    with run.step("Hanna (Turnierleitung), Gero, Berta", "AUSL-7", "03 delete ohne vorherige Absage: ein ausgeladener Verein spielt noch mit, ein anderer hat abgesagt") as (c, out):
+        t = cli.do("Hanna", "03", {"operation": "create", "title": second, "preset": "fussball_turnier", "starts_at": day(75), "venue": "Waldstadion"})["id"]
+        cli.do("Hanna", "03", {"operation": "update", "tournament_id": t, "changes": {"age_key": "U11"}})
+        cli.do("Hanna", "17", {"operation": "settings_set", "tournament_id": t, "expected_version": 1, "access": "invited", "confirm": False})
+        cli.do("Hanna", "17", {"operation": "invite", "tournament_id": t, "request_id": rid(), "clubs": [{"club_id": A.id}, {"club_id": B.id}]})
+        for guest in (A, B):
+            book.notice(INV, "invited", guest, second, exp.team_managers(guest))
+        order = report("loewen")
+        ids["loewen"] = cli.do("Gero", "18", order)["ids"][0]
+        book.answer("submitted", second, A.name, f"{A.name} U11")
+        book.notice(TEAM, "confirmed", A, second, ["Gero"], team=f"{A.name} U11")
+        cli.do("Berta", "18", mine(B, "respond", answer="declined"))
+        book.answer("declined", second, B.name)
+        cli.do("Hanna", "17", mine(A, "revoke"))
+        book.notice(INV, "revoked", A, second, exp.team_managers(A))
+        book.settle(c)
+        cli.order(c, "Hanna", "03", {"operation": "delete", "tournament_id": t}, {"gegenstand": second, "ende": "löschen", "je_nach_stand": [A.name]},
+                  tells=lambda book: book.notice(exp.CHG, "cancelled", A, second, [*exp.team_managers(A), "Gero"]),
+                  effect={f"select count(*) as n from t2_club_team where tournament_id = '{t}' and jsonb_array_length(roster::jsonb) > 0": [{"n": 0}]})
