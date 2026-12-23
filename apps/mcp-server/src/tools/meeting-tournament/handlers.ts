@@ -584,6 +584,11 @@ simple(t16, "tip", "tournament", "PUT", v2("/tournaments/", "tournament_id", "/t
 // Clubs and teams in a tournament (turnier-vereine v1), the host. Every write names its version or, for something new,
 // its request_id; club_id and view travel in the query, nothing else may.
 const clubBase = (suffix = "") => v2("/tournaments/", "tournament_id", `/clubs${suffix}`);
+const list = (value?: JsonValue) => Array.isArray(value) ? value : [];
+/** Distances come from GeoNames; its licence wants to be named beside them. */
+const withDistanceSource = (value: JsonObject, shown: JsonValue[]): JsonObject =>
+  shown.some((entry) => typeof (entry as JsonObject | null)?.distance_km === "number")
+    ? { ...value, distance_source: "Entfernungen: GeoNames, CC BY 4.0 (https://www.geonames.org)" } : value;
 const clubTeam = (suffix = "") => v2("/club-teams/", "team_id", suffix);
 const teamBody = ["expected_version", "roster", "notice", "roster_public_ok"];
 simple(clubs, "settings_get", "tournament", "GET", clubBase("/settings"), { query: clubQuery });
@@ -591,7 +596,7 @@ simple(clubs, "settings_set", "tournament", "PUT", clubBase("/settings"), {
   query: clubQuery, body: pick(["expected_version", "access", "confirm", "teams_per_club", "roster_min", "roster_max", "reply_by", "roster_public"]),
 });
 simple(clubs, "call_preview", "tournament", "GET", clubBase("/call"), { query: clubQuery });
-simple(clubs, "search", "tournament", "GET", clubBase("/search"), { query: (i) => query(i, ["club_id", "q"]) });
+simple(clubs, "search", "tournament", "GET", clubBase("/search"), { query: (i) => query(i, ["club_id", "q"]), response: (value) => withDistanceSource(record(value), list(record(value).clubs)) });
 simple(clubs, "invite", "tournament", "POST", clubBase("/invitations"), { query: clubQuery, body: pick(["request_id", "clubs", "message"]) });
 simple(clubs, "overview", "tournament", "GET", clubBase(), { query: clubQuery });
 simple(clubs, "team", "tournament", "GET", clubTeam(), { query: clubQuery });
@@ -620,10 +625,7 @@ add(guest, "calls", async (input, context, client) => {
   })));
   // Switched off the public list is empty, not 404: an empty first page is no answer to "are there calls?".
   if (!one && !input.cursor && Array.isArray(value.calls) && !value.calls.length && await clubAreaOn(client, context) === false) throw await clubsNotFound(client, context);
-  const shown = one ? [value] : Array.isArray(value.calls) ? value.calls.map(record) : [];
-  // The distances come from GeoNames; its licence wants to be named beside them.
-  return shown.some((call) => typeof call.distance_km === "number")
-    ? { ...value, distance_source: "GeoNames, CC BY 4.0, https://www.geonames.org" } : value;
+  return withDistanceSource(value, one ? [value] : list(value.calls));
 });
 add(guest, "show", async (input, context, client) => redactMeetingTournamentValue(await client.request<JsonValue>({
   method: "GET", service: "tournament", context, query: clubQuery(input),

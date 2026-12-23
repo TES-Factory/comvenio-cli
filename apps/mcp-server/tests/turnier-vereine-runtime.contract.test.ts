@@ -4,6 +4,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { RequestContext } from "@comvenio/connector-contracts";
 
 import recorded from "./fixtures/tournament-clubs.json" with { type: "json" };
+import recordedWay from "./fixtures/tournament-way.json" with { type: "json" };
 import { availableIn, domainToolName } from "../src/domain-runtime.ts";
 import { InMemoryDomainStateStore } from "../src/domain-state-store.ts";
 import { DEVELOPMENT_ONLY_ACTION_IDS } from "../src/development-only.ts";
@@ -17,7 +18,7 @@ import { clubs, guest } from "../src/tools/meeting-tournament/clubs.ts";
 const HOST = "00000000-0000-4000-8000-00000000c001", GUEST = "00000000-0000-4000-8000-00000000c002";
 const CUP = "00000000-0000-4000-8000-000000000003", LIONS = "00000000-0000-4000-8000-000000000017";
 const subject = "a5a5a5a5-1111-4111-8111-111111111111", member = "a5a5a5a5-3333-4333-8333-333333333333";
-const answers = recorded as unknown as Record<string, { method: string; path: string; status: number; body: Record<string, unknown> }>;
+const answers = { ...recorded, presets: recordedWay.exchanges[0] } as unknown as Record<string, { method: string; path: string; status: number; body: Record<string, unknown> }>;
 const realFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = realFetch; });
 
@@ -85,6 +86,34 @@ describe("clubs and teams through the runtime", () => {
       const first = await call(guest, { input: { operation: "respond", tournament_id: CUP, invitation_id: "00000000-0000-4000-8000-000000000008", expected_version: 2, answer: "declined" }, idempotency_key: "a5a5a5a5-7777-4777-8777-777777777777" });
       expect(first.structuredContent.data.preview.safe_summary).toBe("Turnier „Sommercup“ von SV Lindenau: Absage an SV Lindenau.");
     });
+  });
+
+  test("cancelling, deleting and moving: the person reads which clubs may hear of it, else the general sentence", async () => {
+    const tournament_id = answers.told_head!.path.split("/")[3]!;
+    const named = "Eingeladene und gemeldete Vereine bekommen je nach Stand eine Nachricht: SC Fichtenau, TSV Wiesenegg, TV Auental.";
+    const orders = [
+      ["cai.turnier.05.control", { operation: "cancel" }, "Turnier „Sommercup“ absagen. "],
+      ["cai.turnier.03.tournament", { operation: "delete" }, "Turnier „Sommercup“ löschen. "],
+      ["cai.turnier.03.tournament", { operation: "update", expected_version: 1, changes: { venue: "Halle am Bach" } }, "Ausgabe 00000000…0000004b (Stand 1) – Ort ändern. "],
+    ] as const;
+    for (const [action, data, start] of orders) {
+      const read = async (reads: string[]) => {
+        const sent = serve([...reads, "told_head", "presets"]);
+        let sentence = "";
+        await runtime(HOST, async (call) => {
+          const first = await call(action, { input: { ...data, tournament_id }, idempotency_key: crypto.randomUUID() });
+          expect(first.isError).not.toBe(true);
+          sentence = first.structuredContent.data.preview.safe_summary;
+        });
+        expect(sent.filter((entry) => !entry.startsWith("GET"))).toEqual([]);
+        return sentence;
+      };
+      const [told, off] = [await read(["told_clubs"]), await read(["told_off"])];
+      expect(told).toStartWith(start);
+      expect(told).toEndWith(` ${named}`);
+      expect(off).not.toContain("Vereine");
+      if (data.operation !== "update") expect(off).toMatch(/^Comvenio: .* wird erst nach deiner Bestätigung ausgeführt\.$/u);
+    }
   });
 
   test("while the area is off the message says so", async () => {

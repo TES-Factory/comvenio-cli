@@ -302,6 +302,9 @@ Jede Änderung zeigt zuerst eine Vorschau: an welchen Verein etwas geht und was 
    (`reject` mit `message`) oder zurückziehen (`withdraw`).
 7. Eine Mannschaft selbst eintragen (`add_team`): eine eigene mit `team_season_id` oder die eines anderen
    Vereins mit `club` und `team_name`.
+8. Das Turnier absagen (`cai.turnier.05.control` mit `cancel`), löschen oder Beginn und Ort ändern
+   (`cai.turnier.03.tournament` mit `delete` oder `update`). Je nach Stand bekommen eingeladene und gemeldete Vereine
+   eine Nachricht. Die Vorschau nennt alle, die weder abgesagt haben noch ausgeladen sind.
 
 ```bash
 comvenio action call cai.turnier.03.tournament \
@@ -332,7 +335,8 @@ comvenio action call cai.turnier.17.clubs \
 **Als Gastverein**
 
 1. Eigene Einladungen (`invitations`) oder öffentliche Ausschreibungen (`calls`) lesen, auf Wunsch nach Sportart
-   und mit `postal_code` und `radius_km` im Umkreis. Entfernungen beruhen auf Daten von GeoNames (CC BY 4.0).
+   und mit `postal_code` und `radius_km` im Umkreis. Steht eine Entfernung dabei, nennt
+   `distance_source` die Quelle.
 2. Ein Turnier (`show` mit `tournament_id`) oder die eigene Meldung (`show` mit `team_id`) ansehen.
 3. Zusagen oder absagen (`respond`).
 4. Mit `teams` und `sport` lesen, welche Mannschaften du melden darfst, mit `teams` und `team_season_id` deren Kader.
@@ -345,6 +349,8 @@ comvenio action call cai.turnier.18.guest --input '{"operation":"teams","sport":
 comvenio action call cai.turnier.18.guest \
   --input '{"operation":"report","tournament_id":"<Turnier>","team_season_id":"<Saison der Mannschaft>","request_id":"<neue UUID>","notice":1,"roster":[{"roster_id":"<Kadereintrag>","captain":true}]}' --json
 ```
+
+Entfernungen: [GeoNames](https://www.geonames.org), CC BY 4.0. Das gilt für `calls` und für `search` beim Gastgeber.
 
 **Kader und Datenschutz**
 

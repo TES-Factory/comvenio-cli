@@ -300,6 +300,9 @@ carries it out. If something changed in the meantime, the preview is no longer v
    `message`) or withdraw it (`withdraw`).
 7. Enter a team yourself (`add_team`): one of your own with `team_season_id`, or another club's with `club` and
    `team_name`.
+8. Cancel the tournament (`cai.turnier.05.control` with `cancel`), delete it or change its start and venue
+   (`cai.turnier.03.tournament` with `delete` or `update`). Depending on their state, invited and reported clubs get a
+   message. The preview names all clubs that have neither declined nor been withdrawn.
 
 ```bash
 comvenio action call cai.turnier.03.tournament \
@@ -330,7 +333,7 @@ comvenio action call cai.turnier.17.clubs \
 **As the guest club**
 
 1. Read your own invitations (`invitations`) or public calls (`calls`), optionally by sport and, with `postal_code` and
-   `radius_km`, within a radius. Distances are based on GeoNames data (CC BY 4.0).
+   `radius_km`, within a radius. If a distance is shown, `distance_source` names its source.
 2. View a tournament (`show` with `tournament_id`) or your own report (`show` with `team_id`).
 3. Accept or decline (`respond`).
 4. Use `teams` with `sport` to see which teams you may report, and `teams` with `team_season_id` for their squad.
@@ -343,6 +346,8 @@ comvenio action call cai.turnier.18.guest --input '{"operation":"teams","sport":
 comvenio action call cai.turnier.18.guest \
   --input '{"operation":"report","tournament_id":"<tournament>","team_season_id":"<season of the team>","request_id":"<new UUID>","notice":1,"roster":[{"roster_id":"<squad entry>","captain":true}]}' --json
 ```
+
+Distances: [GeoNames](https://www.geonames.org), CC BY 4.0. This applies to `calls` and to the host's `search`.
 
 **Squads and privacy**
 

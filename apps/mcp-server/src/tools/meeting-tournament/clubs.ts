@@ -206,6 +206,7 @@ export const clubsOutput = {
     responded_at: at, mail_status: word.nullable(), can_remind_at: at, teams: z.array(row(oTeam)).max(200),
     place: word.nullable(), distance_km: z.number().nullable(), invited: z.boolean(),
   })).max(1000),
+  distance_source: word,
   results: z.array(row({ club_id: uuid.nullable(), name: word.nullable(), result: word, invitation_id: uuid.nullable(), can_remind_at: at })).max(50),
   team: row(oTeam),
 };

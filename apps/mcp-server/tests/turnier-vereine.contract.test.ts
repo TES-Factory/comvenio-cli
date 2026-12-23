@@ -15,8 +15,8 @@ import { createK9ToolSets } from "../src/tools/meeting-tournament/tool-sets.ts";
 // member-service itself (fixtures/tournament-clubs.json); the real client of the connector reads them.
 
 type Row = Record<string, JsonValue>;
-const edition = "cai.turnier.03.tournament", registration = "cai.turnier.11.registration";
-type Action = typeof clubs | typeof guest | typeof edition | typeof registration;
+const edition = "cai.turnier.03.tournament", registration = "cai.turnier.11.registration", control = "cai.turnier.05.control";
+type Action = typeof clubs | typeof guest | typeof edition | typeof registration | typeof control;
 interface Answer { method: string; path: string; query: Record<string, string | number>; request: Row | null; status: number; body: JsonValue }
 const answers = { ...recorded, ...recordedWay.age } as unknown as Record<string, Answer>;
 const presets = recordedWay.exchanges[0] as unknown as Answer;
@@ -188,11 +188,17 @@ describe("reading clubs and teams", () => {
     });
   }
 
-  test("a distance names its source, a list without one does not", async () => {
-    const near = await connector(GUEST, ["calls"]).call(guest, READS.find(([name]) => name === "calls")![3]);
-    expect((near.result as Row).distance_source).toBe("GeoNames, CC BY 4.0, https://www.geonames.org");
-    const unknown = await connector(GUEST, ["calls_unknown_postal_code"]).call(guest, { operation: "calls", postal_code: "00000" });
-    expect(unknown.result).not.toHaveProperty("distance_source");
+  test("every distance names its source, an answer without one does not", async () => {
+    const read = (name: string) => READS.find(([entry]) => entry === name)!;
+    const near: typeof READS = [read("calls"), read("call_show"), ["search_near", HOST, clubs, { operation: "search", tournament_id: about("search_near"), q: "tsv" }]];
+    for (const [name, own, action, data] of near) {
+      const { result } = await connector(own, [name]).call(action, data);
+      expect(JSON.stringify(result)).toMatch(/"distance_km":\d/u);
+      expect((result as Row).distance_source).toBe("Entfernungen: GeoNames, CC BY 4.0 (https://www.geonames.org)");
+    }
+    for (const [name, own, action, data] of [read("calls_unknown_postal_code"), read("call_show_closed"), read("search")]) {
+      expect((await connector(own, [name]).call(action, data)).result).not.toHaveProperty("distance_source");
+    }
   });
 
   test("the own club never travels into the public search, a host only when it is named", async () => {
@@ -338,6 +344,79 @@ describe("writing: preview, confirmation, one order", () => {
   });
 });
 
+describe("cancelling, deleting and moving a tournament with clubs", () => {
+  const TOLD = about("told_clubs"), NOBODY = about("told_nobody");
+  const HEAR = "Eingeladene und gemeldete Vereine bekommen je nach Stand eine Nachricht";
+  // SV Birkenau has declined, TV Moosbach was withdrawn.
+  const NAMED = `${HEAR}: SC Fichtenau, TSV Wiesenegg, TV Auental.`;
+  const deleted: Answer = { ...answers.told_cancel!, method: "DELETE", path: `/v2/tournaments/${TOLD}`, body: { deleted: true, id: TOLD } };
+  const moving = { operation: "update", expected_version: 1, changes: { venue: "Halle am Bach", starts_at: "2099-06-13T10:00:00Z" } };
+  const orders: [string, Action, Row, (string | Answer)[], string][] = [
+    ["cancel", control, { operation: "cancel" }, ["told_cancel"], "Turnier „Sommercup“ absagen."],
+    ["delete", edition, { operation: "delete" }, [deleted], "Turnier „Sommercup“ löschen."],
+    ["move", edition, moving, ["told_moved"], ""],
+  ];
+  const at = (tournament_id: string, status: number, body: JsonValue): Answer => ({ ...answers.told_clubs!, path: `/v2/tournaments/${tournament_id}/clubs`, status, body });
+
+  for (const [name, action, data, write, start] of orders) {
+    const asked = { tournament_id: TOLD, ...data };
+    const general = async (clubsAnswer: string | Answer) => (await connector(HOST, [presets, "told_head", clubsAnswer]).preview(action, asked)).summary;
+
+    test(`${name}: the person reads which clubs may hear of it`, async () => {
+      const f = connector(HOST, [presets, "told_head", "told_clubs", ...write]);
+      const { summary } = await f.confirmed(action, asked);
+      expect(summary).toStartWith(start);
+      expect(summary).toEndWith(` ${NAMED}`);
+      // Asked once: the confirming step does not need the names.
+      expect(f.sent.filter((entry) => entry.path.endsWith("/clubs"))).toHaveLength(1);
+    });
+
+    test(`${name}: without the area or without clubs the preview is the one of before`, async () => {
+      const off = await general("told_off");
+      expect(off).not.toContain("Verein");
+      const nobody = await general({ ...answers.told_nobody!, path: `/v2/tournaments/${TOLD}/clubs` });
+      const left = structuredClone(answers.told_clubs!);
+      (left.body as Row).clubs = ((left.body as Row).clubs as Row[]).filter((entry) => entry.status === "declined" || entry.status === "revoked");
+      expect([nobody, await general(left)]).toEqual([off, off]);
+    });
+
+    test(`${name}: a failed lookup is said and stops nothing`, async () => {
+      for (const failed of [at(TOLD, 503, { detail: "service_unavailable" }), at(TOLD, 500, { detail: "x" }), at(TOLD, 403, { detail: "forbidden" })]) {
+        const f = connector(HOST, [presets, "told_head", failed, ...write]);
+        const { summary } = await f.confirmed(action, asked);
+        expect(summary).toEndWith(` ${HEAR}. Welche das sind, lässt sich gerade nicht nachsehen.`);
+      }
+    });
+  }
+
+  test("only another start or venue is a move", async () => {
+    const f = connector(HOST, [presets, "told_head"]);
+    const { summary } = await f.preview(edition, { operation: "update", tournament_id: TOLD, expected_version: 1, changes: { title: "Herbstcup" } });
+    expect(summary).not.toContain("Verein");
+    expect(f.sent.some((entry) => entry.path.endsWith("/clubs"))).toBe(false);
+    for (const changes of [{ venue: null }, { starts_at: "2099-06-13T10:00:00Z" }] as Row[]) {
+      const moved = await connector(HOST, [presets, "told_head", "told_clubs"]).preview(edition, { operation: "update", tournament_id: TOLD, expected_version: 1, changes });
+      expect(moved.summary).toEndWith(NAMED);
+    }
+  });
+
+  test("an odd or a long list of names stays one short sentence", async () => {
+    const many: Answer = structuredClone(answers.told_clubs!);
+    const first = ((many.body as Row).clubs as Row[])[0]!;
+    (many.body as Row).clubs = [{ ...first, name: "SV\n„Bach“ \u202e" }, { ...first, name: "kontakt@verein.example" }, ...Array.from({ length: 80 }, (_, at) => ({ ...first, name: `Sportverein Nummer ${at}` }))];
+    const { summary } = await connector(HOST, ["told_head", many]).preview(control, { operation: "cancel", tournament_id: TOLD });
+    expect(summary).toStartWith(`Turnier „Sommercup“ absagen. ${HEAR}: SV Bach, ein Verein ohne lesbaren Namen, Sportverein Nummer 0,`);
+    expect(summary).toMatch(/ und \d+ weitere \(alle in overview\)\.$/u);
+  });
+
+  test("other steps of a tournament do not ask for clubs", async () => {
+    const f = connector(HOST, [presets, "told_nobody_head"]);
+    await f.preview(control, { operation: "finish", tournament_id: NOBODY, reveal_run: id("58") });
+    await f.preview(control, { operation: "reset", tournament_id: NOBODY, reveal_run: id("58") });
+    expect(f.sent.some((entry) => entry.path.endsWith("/clubs"))).toBe(false);
+  });
+});
+
 describe("refusals", () => {
   const ERASED = { tournament_id: about("overview_erased"), invitation_id: answers.remind_erased!.path.split("/")[3]! };
   // recording, club, action, input, start of the sentence, code
@@ -391,7 +470,7 @@ describe("refusals", () => {
       [429, { detail: "mail_limit", limit: 200 }, "CONFLICT", "Für heute ist die Grenze von 200 E-Mails"],
       [429, { detail: "remind_too_early", can_remind_at: "2099-01-01T11:00:00+00:00" }, "CONFLICT", "Dieser Verein hat erst vor Kurzem eine Nachricht bekommen. Wieder möglich ab 01.01.2099, 12:00 Uhr."],
       [429, { detail: "too_many_requests" }, "RATE_LIMITED", "Zu viele Anfragen in kurzer Zeit."],
-      [413, { detail: "body_too_large" }, "VALIDATION_FAILED", "Die Angaben sind zu umfangreich."],
+      [answers.told_large!.status, answers.told_large!.body as Row, "VALIDATION_FAILED", "Die Angaben sind zu umfangreich. Es wurde nichts geändert. Teile sie auf mehrere Aufträge auf."],
       [answers.request_timeout!.status, answers.request_timeout!.body as Row, "CONFLICT", "Die Angaben sind nicht rechtzeitig beim Turnierdienst angekommen. Es wurde nichts geändert. Bitte den Auftrag noch einmal senden."],
       [503, { detail: "service_unavailable" }, "CONFLICT", "Ein beteiligter Dienst antwortet gerade nicht. Es wurde nichts geändert."],
       [422, { detail: "registration_invalid", t2_reason: "clubs[0].name" }, "VALIDATION_FAILED", "Eine Angabe passt nicht. Prüfe Verein Nr. 1 in clubs, Feld name."],
@@ -406,6 +485,12 @@ describe("refusals", () => {
     const f = connector(HOST, ["tournament", "invitation_unsent", { ...answers.invite_mail!, status: 503, body: { detail: "Service Unavailable" } }]);
     const { confirmation } = await f.preview(clubs, data);
     expect((await f.refusal(clubs, { ...data, confirmation })).code).toBe("OUTCOME_UNKNOWN");
+  });
+
+  test("a body that is too large is refused the same way outside the area", async () => {
+    const f = connector(HOST, [presets, { ...answers.told_large!, path: "/v2/tournaments" }]);
+    const refused = await f.refusal(edition, { operation: "create", title: "Sommercup", preset: "fussball_ko" });
+    expect(refused).toMatchObject({ code: "VALIDATION_FAILED", detail: "Die Angaben sind zu umfangreich. Es wurde nichts geändert. Teile sie auf mehrere Aufträge auf." });
   });
 
   test("switched off is not the same as not found", async () => {

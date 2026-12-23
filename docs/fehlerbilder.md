@@ -97,6 +97,8 @@ Ursachen und Lösung.
 | „Dieser Verein hat erst vor Kurzem eine Nachricht bekommen. Wieder möglich ab …“ | Zwischen zwei Nachrichten an einen Verein liegt eine Wartezeit. | Den genannten Zeitpunkt abwarten. |
 | „Für diesen Verein ist keine E-Mail-Adresse hinterlegt. …“ | Die Adresse fehlt, oder sie wurde 30 Tage nach dem Turnier gelöscht. | Mit `correct` eintragen. Nach dem Löschen den Verein ausladen (`revoke`) und neu einladen (`invite`). |
 | „Die Angaben sind nicht rechtzeitig beim Turnierdienst angekommen.“ | Die Verbindung war zu langsam oder unterbrochen. Es wurde nichts geändert. | Den Auftrag noch einmal senden. |
+| „Die Angaben sind zu umfangreich.“ | Der Auftrag ist größer, als der Turnierdienst annimmt. Es wurde nichts geändert. | Auf mehrere Aufträge verteilen. |
+| „Welche das sind, lässt sich gerade nicht nachsehen.“ in der Vorschau | Das CLI konnte die Vereine des Turniers nicht lesen. Der Auftrag geht trotzdem. | Vor dem Bestätigen mit `cai.turnier.17.clubs` und `overview` nachsehen. |
 | „… aber bei der Mannschaft fehlt die Altersklasse.“ | Das Trainerteam darf nur Mannschaften mit Altersklasse melden. | `age_key` mit `cai.team.04.update` eintragen. |
 | „Die Vorschau kann nicht alle Vereine nennen.“ | Eine Einladung nennt zu viele Vereine auf einmal. | Auf mehrere Aufträge verteilen, je mit eigener `request_id`. |
 | „Im Stand „…“ geht das nicht, nur bei: …“, „Der Stand hat sich inzwischen geändert“ | Mannschaft oder Einladung hat einen anderen Stand als gedacht. | Mit `overview`, `team` oder `show` neu lesen und neu entscheiden. |
