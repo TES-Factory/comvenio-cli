@@ -242,9 +242,10 @@ export async function hubPreview(action: string, input: Row, context: RequestCon
     const place = pick(existing, input.place_id);
     const area = `Spielfläche „${nameOf(place)}“`;
     if (op === "block") {
-      // The service keeps the old reason of an area that is blocked already.
-      if (place.is_blocked === true) return [subject, `${area} ist schon gesperrt. ${NOTHING}${input.reason === undefined ? "" : " Auch der bisherige Grund bleibt."}`];
-      return [subject, `${area} sperren${input.reason === undefined ? "" : `, Grund: „${shown(input.reason, "nicht darstellbar", 200)}“, den nur die Leitung sieht`}.`
+      const reason = `Grund: „${shown(input.reason, "nicht darstellbar", 200)}“, den nur die Leitung sieht`;
+      // Blocked already, only a new reason changes something (tournament-service, B-2026-12-22-18-170).
+      if (place.is_blocked === true) return [subject, `${area} ist schon gesperrt. ${input.reason === undefined || input.reason === place.block_reason ? NOTHING : `Neuer ${reason}.`}`];
+      return [subject, `${area} sperren${input.reason === undefined ? "" : `, ${reason}`}.`
         + " Spiele dort bleiben liegen; verlege sie mit move. Neue Spiele kommen nicht mehr dorthin."];
     }
     if (op === "unblock") return [subject, place.is_blocked === true ? `${area} wieder freigeben.${waiting}` : `${area} ist nicht gesperrt. ${NOTHING}`];

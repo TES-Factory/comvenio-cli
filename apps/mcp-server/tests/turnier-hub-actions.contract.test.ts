@@ -314,6 +314,15 @@ describe("tournament hub: lines, earlier years, playing areas", () => {
     expect(await moving(hidden(1), hidden(2))).toEqual(["CONFIRMATION_MISMATCH", 0]);
   });
 
+  test("an area that is blocked already: only a new reason changes something", async () => {
+    const said = async (more: Row) => (await connector([forClub(hall()), hallPlaces("places_blocked")])
+      .preview(places, { operation: "block", tournament_id: HALL, place_id: place("Tisch 3"), ...more })).summary;
+    const kept = String((body("places_blocked").places as Row[]).find((entry) => entry.id === place("Tisch 3"))!.block_reason);
+    expect(kept).toBe("Tischbein gebrochen");
+    for (const more of [{}, { reason: kept }]) expect(await said(more)).toEndWith("ist schon gesperrt. Es ändert sich nichts.");
+    expect(await said({ reason: "Tisch ist weg" })).toEndWith("ist schon gesperrt. Neuer Grund: „Tisch ist weg“, den nur die Leitung sieht.");
+  });
+
   test("an area is freed: whether games without one get it is said as certain only when it was read", async () => {
     const blocked = readOf(answers.ball_places!, `/v2/tournaments/${BALL}/places`, { places: (body("ball_places").places as Row[]).map((entry) => ({ ...entry, is_blocked: true })) });
     const freed = async (more: Row) => (await connector([forClub({ ...ball, body: { ...(ball.body as Row), ...more } }), blocked]).preview(places, { operation: "unblock", tournament_id: BALL, place_id: place("Hauptplatz", "ball_places") })).summary;
