@@ -24,7 +24,7 @@ export interface HubPreview { subject: string; summary: string; recoverable: boo
 
 export async function hubPreview(action: string, input: Row, context: RequestContext, client: ComvenioApiClient): Promise<HubPreview> {
   const op = String(input.operation);
-  const get = (path: string) => client.request<Row>({ method: "GET", service: "tournament", path, query: { club_id: context.club_id!, view: "management" }, context });
+  const get = (path: string, view: { view?: string } = { view: "management" }) => client.request<Row>({ method: "GET", service: "tournament", path, query: { club_id: context.club_id!, ...view }, context });
   const refuse = (body: Row): never => fail(context, tournamentRefusalLine(body));
   const current = (state: Row): Row => {
     if (state.version !== input.version) refuse({ detail: "version_conflict", version: state.version ?? null });
@@ -152,7 +152,9 @@ export async function hubPreview(action: string, input: Row, context: RequestCon
   // ── The playing areas of a tournament ──
   async function placePreview(): Promise<[string, string, boolean?]> {
     const base = `/v2/tournaments/${input.tournament_id}`;
-    const tournament = await get(base);
+    // The management view of the tournament is for its managers alone; blocking, freeing and moving also belong to whoever
+    // manages results. The lists below the service gives both.
+    const tournament = await get(base, ["block", "unblock", "move"].includes(op) ? {} : undefined);
     const subject = `Turnier „${shown(tournament.title, "ohne lesbaren Titel")}“`;
     const existing = rows((await get(`${base}/places`)).places);
     const nameOf = (place: Row) => shown(place.name, "ohne lesbaren Namen", 40);
@@ -160,7 +162,8 @@ export async function hubPreview(action: string, input: Row, context: RequestCon
     const names = (some: Row[]) => list(some.map(nameOf), 600, "list");
     /** Tennis and football give a match without an area one by themselves while the tournament runs. */
     const fills = tournament.status === "running" && tournament.sport !== "watten" && tournament.auto_assign_places !== false;
-    const waiting = fills ? " Spiele ohne Platz werden sofort verteilt." : "";
+    const waiting = !fills ? "" : tournament.auto_assign_places === undefined ? " Ist die automatische Platzvergabe an, werden Spiele ohne Platz sofort verteilt."
+      : " Spiele ohne Platz werden sofort verteilt.";
     const seen = { public: "öffentlich", members: "für Mitglieder" }[String(tournament.visibility)];
     const enter = (next: Row[]) => {
       const taken = new Set(existing.map((place) => String(place.name).toLowerCase()));
@@ -205,18 +208,24 @@ export async function hubPreview(action: string, input: Row, context: RequestCon
       const watten = tournament.sport === "watten";
       const plan = await get(`${base}/${watten ? "games" : "matches"}`);
       const games = rows(watten ? plan.games : plan.matches);
-      const side = (value?: JsonValue) => typeof row(value).start_no === "number" ? `Start ${row(value).start_no}` : "noch offen";
+      /** A side is one start or, where partners are drawn for every round, its players with a start each. */
+      const side = (value?: JsonValue) => {
+        const numbers = (Array.isArray(row(value).players) ? rows(row(value).players) : [row(value)]).flatMap(({ start_no }) => typeof start_no === "number" ? [start_no] : []);
+        return numbers.length ? `Start ${numbers.join(" und ")}` : "noch offen";
+      };
       const to = `nach „${nameOf(target)}“`;
       if (input.from_place_id !== undefined) {
         const from = pick(existing, input.from_place_id);
+        // With hidden results a helper reads only the own games (the answer then holds their points), but moves them all.
+        if (plan.my_points !== undefined) return [subject, `Alle offenen Spiele von „${nameOf(from)}“ ${to} verlegen. Welche das sind, zeigt Comvenio bei verdeckten Ergebnissen nur der Turnierleitung.${waiting}`];
         const open = games.filter((game) => same(game.place_id, from.id) && game.status !== "confirmed" && (!watten || game.round === plan.current_round));
         if (!open.length) return [subject, `Auf „${nameOf(from)}“ liegt kein offenes Spiel. ${NOTHING}`];
-        return [subject, `${amount(open.length, "offenes Spiel", "offene Spiele")} von „${nameOf(from)}“ ${to} verlegen.`];
+        return [subject, `${amount(open.length, "offenes Spiel", "offene Spiele")} von „${nameOf(from)}“ ${to} verlegen.${waiting}`];
       }
       const game = pick(games, input.game_id ?? input.match_id);
       if (game.status === "confirmed") refuse({ detail: "game_status_invalid", t2_status: "confirmed" });
       const from = existing.find((place) => same(place.id, game.place_id));
-      return [subject, `Spiel ${side(game.home)} gegen ${side(game.away)} ${from ? `von „${nameOf(from)}“ ` : ""}${to} verlegen.`];
+      return [subject, `Spiel ${side(game.home)} gegen ${side(game.away)} ${from ? `von „${nameOf(from)}“ ` : ""}${to} verlegen.${waiting}`];
     }
     const place = pick(existing, input.place_id);
     const area = `Spielfläche „${nameOf(place)}“`;

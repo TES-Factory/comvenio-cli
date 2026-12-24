@@ -130,7 +130,8 @@ mit `list` zeigt sie auch den Spielenden.
   `delete` für eine Fläche ohne Spiele.
 - **Am Turniertag** sperrt `block` eine Fläche nur für dieses Turnier, wahlweise mit `reason`; `unblock` gibt sie frei. `move`
   verlegt auf `to_place_id` entweder ein Spiel (`game_id` beim Watten, `match_id` bei Tennis und Fußball) oder mit
-  `from_place_id` alle offenen Spiele einer Fläche. Dafür genügt das Recht, Ergebnisse zu verwalten.
+  `from_place_id` alle offenen Spiele einer Fläche. Dafür genügen die Rechte, Turniere anzusehen und Ergebnisse zu verwalten.
+  Bei verdeckten Ergebnissen siehst du damit nur eigene Spiele; verlege dann mit `from_place_id`.
 
 Dass eine Fläche gesperrt ist, sehen alle Spielenden; den Grund liest nur die Leitung.
 

@@ -28,7 +28,10 @@ const tracksOf = (...names: string[]) => listOf(`${SERIES_PATH}/tracks`, "tracks
 const historyOf = (...names: string[]) => listOf(`${SERIES_PATH}/history`, "history", names.map((name) => body(name)));
 const hall = (more: Row = {}) => readOf(answers.hall!, HALL_PATH, { ...body("hall"), ...more });
 const hallPlaces = (name: string) => readOf(answers[name]!, `${HALL_PATH}/places`);
-const running = hall({ status: "running", current_round: 1 });
+/** The view of the club, which the service also gives a helper for the results; the one of the management it does not. */
+const forClub = (answer: Answer): Answer => ({ ...answer, query: { club_id: HOST } });
+const running = forClub(hall({ status: "running", current_round: 1 }));
+const ball = readOf(answers.hall!, `/v2/tournaments/${BALL}`, { ...body("hall"), id: BALL, title: "Kleinfeldcup", sport: "football", status: "running", auto_assign_places: true });
 const LAYOUT = String(answers.places_from_layout!.request!.layout_id);
 /** The part of a hall plan the preview reads (object-service, GET /object-layouts/{id}); written by hand after its schema. */
 const layout = (version = 4): Answer => ({ service: "object", method: "GET", path: `/object-layouts/${LAYOUT}`, query: {}, request: null, status: 200, body: {
@@ -74,9 +77,9 @@ const WRITES: [string, Action, Row, (string | Answer)[], string[], string[]?][] 
     ["Spielfläche „Tisch 3“", "umbenennen in „Tisch an der Tür“"]],
   ["places_reorder", places, input("places_reorder", "reorder", { tournament_id: HALL }), [hall(), hallPlaces("places")],
     ["neue Reihenfolge: Tisch 2, Tisch 1, Tisch 3, Stammtisch, Fenstertisch"]],
-  ["place_block", places, input("place_block", "block", { tournament_id: HALL, place_id: place("Tisch 3") }), [hall(), hallPlaces("places")],
+  ["place_block", places, input("place_block", "block", { tournament_id: HALL, place_id: place("Tisch 3") }), [forClub(hall()), hallPlaces("places")],
     ["Spielfläche „Tisch 3“ sperren", "Grund: „Tischbein gebrochen“", "Spiele dort bleiben liegen"]],
-  ["place_unblock", places, { operation: "unblock", tournament_id: HALL, place_id: place("Tisch 3") }, [hall(), hallPlaces("places_blocked")],
+  ["place_unblock", places, { operation: "unblock", tournament_id: HALL, place_id: place("Tisch 3") }, [forClub(hall()), hallPlaces("places_blocked")],
     ["Spielfläche „Tisch an der Tür“ wieder freigeben"]],
   ["place_delete", places, { operation: "delete", tournament_id: HALL, place_id: place("Fenstertisch") }, [hall(), hallPlaces("places_blocked")],
     ["Spielfläche „Fenstertisch“ endgültig löschen", "nicht rückgängig"]],
@@ -88,13 +91,11 @@ const WRITES: [string, Action, Row, (string | Answer)[], string[], string[]?][] 
     readOf(answers.hall_games!, `${HALL_PATH}/games`, { ...body("hall_games"), games: (body("hall_games").games as Row[]).map((game, at) => at ? game : { ...game, place_id: place("Tisch 3") }) })],
     ["1 offenes Spiel von „Tisch an der Tür“ nach „Tisch 2“"]],
   ["ball_places_create", places, input("ball_places_create", "create", { tournament_id: BALL }),
-    [readOf(answers.hall!, `/v2/tournaments/${BALL}`, { ...body("hall"), id: BALL, title: "Kleinfeldcup", sport: "football", status: "running", auto_assign_places: true }),
-      readOf(answers.ball_places!, `/v2/tournaments/${BALL}/places`, { places: [] })],
+    [ball, readOf(answers.ball_places!, `/v2/tournaments/${BALL}/places`, { places: [] })],
     ["1 Spielfläche anlegen: Hauptplatz", "Spiele ohne Platz werden sofort verteilt"]],
   ["ball_move_match", places, input("ball_move_match", "move", { tournament_id: BALL }),
-    [readOf(answers.hall!, `/v2/tournaments/${BALL}`, { ...body("hall"), id: BALL, title: "Kleinfeldcup", sport: "football", status: "running", auto_assign_places: true }),
-      "ball_places", "ball_matches"],
-    [pairing("ball_move_match", "ball_matches", "matches"), "von „Hauptplatz“ nach „Kleinfeld A“"], ["Side"]],
+    [forClub(ball), "ball_places", "ball_matches"],
+    [pairing("ball_move_match", "ball_matches", "matches"), "von „Hauptplatz“ nach „Kleinfeld A“", "Spiele ohne Platz werden sofort verteilt"], ["Side"]],
 ];
 
 const READS: [string, Action, Row][] = [
@@ -192,7 +193,7 @@ describe("tournament hub: lines, earlier years, playing areas", () => {
   });
 
   test("a line in use, an area with games and a missing name never reach the write", async () => {
-    const { refusal, writes } = connector([theSeries, "tracks", running, hallPlaces("places_running"), "hall_games"]);
+    const { refusal, writes } = connector([theSeries, "tracks", hall({ status: "running", current_round: 1 }), hallPlaces("places_running"), "hall_games"]);
     expect(await refusal(tracks, { operation: "delete", series_id: SERIES, track_id: WINTER })).toMatchObject({
       code: "CONFLICT", detail: "Zu dieser Linie gehören noch 1 Ausgabe und 1 Nachtrag. Löschen lässt sich nur eine Linie ohne beides." });
     expect((await refusal(places, { operation: "reorder", tournament_id: HALL, place_ids: [place("Tisch 1")] })).detail).toContain("alle Spielflächen");
@@ -217,6 +218,59 @@ describe("tournament hub: lines, earlier years, playing areas", () => {
     expect(shown.code).toBe(code);
     expect(shown.detail).toContain(sentence);
     expect(shown.detail).not.toContain("_");
+  });
+
+  // The service lets who manages results, not tournaments, block, free and move at the day of the tournament. The view of
+  // the management is not for them: 404 while the protected management is on, 200 while it is off.
+  const HELPER = { view_tournaments: true, manage_tournament_results: true };
+  const gone = (answer: Answer): Answer => ({ ...answer, status: 404, body: { detail: "not_found" } });
+  const withoutOwn = (name: string) => readOf(answers[name]!, answers[name]!.path, { places: (body(name).places as Row[]).map(({ object_id: _o, layout_item_id: _l, block_reason: _r, ...rest }) => rest) });
+
+  test.each(["place_block", "place_unblock", "move_game", "move_place", "ball_move_match"])("%s: a helper for the results may do it, whatever the management view answers", async (name) => {
+    const [, action, order, reads, seen] = WRITES.find((entry) => entry[0] === name)!;
+    for (const managed of [gone(hall()), hall({ status: "running", current_round: 1 })]) {
+      const { confirmed } = recordedConnector(answers, HOST, [name, gone(ball), managed, ...reads.map((read) => typeof read === "string" && read.startsWith("ball_places") ? withoutOwn(read) : read)], HELPER);
+      const { summary, write } = await confirmed(action, order);
+      for (const part of seen) expect(summary).toContain(part);
+      expect(write).toMatchObject({ path: answers[name]!.path, query: { club_id: HOST, view: "management" } });
+    }
+    expect((await recordedConnector(answers, HOST, reads, { view_tournaments: true }).refusal(action, order)).code).toBe("PERMISSION_DENIED");
+  });
+
+  test("a helper for the results changes nothing else about the areas", async () => {
+    for (const name of ["places_create", "place_update", "places_reorder", "place_delete", "layout_unlink"]) {
+      const [, action, order, reads] = WRITES.find((entry) => entry[0] === name)!;
+      expect([name, (await recordedConnector(answers, HOST, reads, HELPER).refusal(action, order)).code]).toEqual([name, "PERMISSION_DENIED"]);
+    }
+  });
+
+  test("with hidden results the service shows a helper only the own games: the preview does not say that there are none", async () => {
+    const head = forClub(readOf(answers.hall!, HALL_PATH, { id: HALL, title: "Hallenwatten", sport: "watten", status: "running", visibility: "members", current_round: 1, results_hidden: true }));
+    const own = readOf(answers.hall_games!, `${HALL_PATH}/games`, { tournament_id: HALL, current_round: 1, pairings_missing: false, games: [], results_hidden: true, my_points: [] });
+    const f = recordedConnector(answers, HOST, ["move_place", head, hallPlaces("places_running"), own], HELPER);
+    const { summary } = await f.confirmed(places, input("move_place", "move", { tournament_id: HALL }));
+    expect(summary).toBe("Turnier „Hallenwatten“: Alle offenen Spiele von „Tisch an der Tür“ nach „Tisch 2“ verlegen. Welche das sind, zeigt Comvenio bei verdeckten Ergebnissen nur der Turnierleitung.");
+  });
+
+  test("an area is freed: whether games without one get it is said as certain only when it was read", async () => {
+    const blocked = readOf(answers.ball_places!, `/v2/tournaments/${BALL}/places`, { places: (body("ball_places").places as Row[]).map((entry) => ({ ...entry, is_blocked: true })) });
+    const freed = async (more: Row) => (await connector([forClub({ ...ball, body: { ...(ball.body as Row), ...more } }), blocked]).preview(places, { operation: "unblock", tournament_id: BALL, place_id: place("Hauptplatz", "ball_places") })).summary;
+    expect(await freed({})).toEndWith("wieder freigeben. Spiele ohne Platz werden sofort verteilt.");
+    expect(await freed({ auto_assign_places: false })).toEndWith("wieder freigeben.");
+    const { auto_assign_places: _auto, ...unknown } = ball.body as Row;
+    const f = connector([forClub({ ...ball, body: unknown }), blocked]);
+    expect((await f.preview(places, { operation: "unblock", tournament_id: BALL, place_id: place("Hauptplatz", "ball_places") })).summary)
+      .toEndWith("wieder freigeben. Ist die automatische Platzvergabe an, werden Spiele ohne Platz sofort verteilt.");
+  });
+
+  test("a match of two against two names all four, whatever is still open", async () => {
+    const match = (body("ball_matches").matches as Row[]).find((item) => item.id === answers.ball_move_match!.request!.match_id)!;
+    const players = (...numbers: number[]) => ({ entry_id: null, players: numbers.map((start_no) => ({ entry_id: UNKNOWN, start_no, name: "Huber" })) });
+    const said = async (home: JsonValue, away: JsonValue) => (await connector([forClub(ball), "ball_places", readOf(answers.ball_matches!, answers.ball_matches!.path, { ...body("ball_matches"), matches: [{ ...match, home, away }] })])
+      .preview(places, input("ball_move_match", "move", { tournament_id: BALL }))).summary;
+    expect(await said(players(1, 4), players(2, 3))).toContain("Spiel Start 1 und 4 gegen Start 2 und 3 von „Hauptplatz“");
+    expect(await said(players(1, 4), { entry_id: null, players: [] })).toContain("Spiel Start 1 und 4 gegen noch offen von");
+    expect(await said(null, players(2, 3))).toContain("Spiel noch offen gegen Start 2 und 3 von");
   });
 
   test("an unknown thing and one of another club read the same", async () => {

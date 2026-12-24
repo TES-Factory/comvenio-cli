@@ -129,7 +129,8 @@ Playing areas are the tables, courts or pitches of a tournament. It can have up 
   `delete` for an area without games.
 - **On the day** `block` closes an area for this tournament only, optionally with a `reason`; `unblock` opens it again. `move`
   takes to `to_place_id` either one game (`game_id` in Watten, `match_id` in tennis and football) or, with `from_place_id`,
-  every open game of an area. The right to manage results is enough for this.
+  every open game of an area. The rights to view tournaments and to manage results are enough for this. While results are
+  hidden, they show you your own games only; then move with `from_place_id`.
 
 Players see that an area is blocked; only the organisers read the reason.
 
