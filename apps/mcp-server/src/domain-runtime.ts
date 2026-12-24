@@ -355,8 +355,17 @@ function triesTeam(request: Parameters<ComvenioApiClient["request"]>[0]): boolea
   return side === "guest" ? query === undefined && String(body.club_id).toLowerCase() === context.club_id.toLowerCase()
     : query !== undefined && canonical(query as JsonValue) === canonical({ club_id: context.club_id, view: "management" });
 }
+// turnier-rahmen v4 § 3.4: which competitions somebody may still enter. A POST only because a personal link
+// must not stand in an address; the service reads and answers.
+const OPTIONS_PATH = /^\/v2\/tournaments\/[0-9A-Fa-f-]{36}\/register\/options$/u;
+function readsOptions(request: Parameters<ComvenioApiClient["request"]>[0]): boolean {
+  const { body, query, context } = request;
+  if (!OPTIONS_PATH.test(request.path) || body === null || typeof body !== "object" || Array.isArray(body) || !context.club_id || query === undefined) return false;
+  return Object.keys(body).every((key) => key === "token" || key === "invitation_token")
+    && canonical(query as JsonValue) === canonical({ club_id: context.club_id, view: "player" });
+}
 export function writesNothing(request: Parameters<ComvenioApiClient["request"]>[0]): boolean {
-  if (request.writes_nothing === true && request.method === "POST" && request.redirect === "manual" && request.service === "tournament") return triesTeam(request);
+  if (request.writes_nothing === true && request.method === "POST" && request.redirect === "manual" && request.service === "tournament") return triesTeam(request) || readsOptions(request);
   if (request.writes_nothing === true && request.method === "POST" && request.redirect === "manual" && request.service === "finance"
     && request.query === undefined && FREE_CHECK_PATH.test(request.path)) return true;
   const club = FREE_PREVIEW_PATH.exec(request.path)?.[1];
