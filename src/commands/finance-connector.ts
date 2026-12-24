@@ -194,6 +194,9 @@ export function findConfirmation(value: unknown): { preview_id: string; confirma
   return null;
 }
 
+const confirmCommand = (challenge: { preview_id: string; confirmation_token: string }, key: string) =>
+  `comvenio action confirm --preview-id ${challenge.preview_id} --confirmation-token=${challenge.confirmation_token} --idempotency-key ${key}`;
+
 export async function callFinance(
   client: CliConnectorClient,
   actionId: string,
@@ -212,6 +215,10 @@ export async function callFinance(
   }
   if (!challenge || !key) return first;
   if (options.confirm === false) return { confirmation_required: true, idempotency_key: key, ...first };
+  // receipt_attach with the receipt of a member's claim pays it, no payout follows: a person confirms.
+  if (Array.isArray(first.preview_effects) && first.preview_effects.some((effect) => isObject(effect) && effect.type === "claim_payment")) {
+    return { confirmation_required: true, idempotency_key: key, ...first, next_step: confirmCommand(challenge, key) };
+  }
   return await client.confirm({ ...challenge, idempotency_key: key }) as JsonObject;
 }
 
@@ -688,7 +695,7 @@ export async function runHub(client: CliConnectorClient, area: string | undefine
     if (!challenge || typeof result.idempotency_key !== "string") return result;
     return {
       ...result,
-      next_step: `comvenio action confirm --preview-id ${challenge.preview_id} --confirmation-token=${challenge.confirmation_token} --idempotency-key ${result.idempotency_key}`,
+      next_step: confirmCommand(challenge, result.idempotency_key),
     };
   }
   assertIdempotencyKey(opts);

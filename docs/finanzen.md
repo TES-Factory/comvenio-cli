@@ -211,7 +211,10 @@ bezahlt haben könnte, bucht der Dienst nicht. Die Meldung nennt jede Buchung mi
 und `entry_id`. Ob das Geld schon geflossen ist, beantwortet ein Mensch, nie ein Assistent:
 
 - **Ja, bezahlt:** den Beleg an diese Buchung hängen: `comvenio finance run entry receipt_attach
-  --input '{"scan_id": "…", "data": {"entry_id": "…"}}'`. Damit ist die Auslage erledigt.
+  --input '{"scan_id": "…", "data": {"entry_id": "…"}}'`. Die Buchung bezahlt damit die Auslage, ganz
+  oder zum Teil: Die Vorschau nennt ihren Betrag und was danach offen bleibt. Für diesen Betrag folgt
+  keine Erstattung mehr, deshalb endet der Befehl mit der Vorschau; erst `comvenio action confirm …`
+  hängt den Beleg an. Ein Beleg des Vereins, der keine Auslage ist, wird wie bisher gleich angehängt.
 - **Nein, etwas anderes:** Schritt 4 mit `"not_paid_by": ["<entry-id>"]` wiederholen (höchstens 50).
   Die Vorschau stellt die Frage noch einmal und nennt die Buchung; erst die Bestätigung bucht. Bei
   vielen Buchungen nennt der Satz Anzahl und Summe, jede einzelne steht unter `not_paid_by`.

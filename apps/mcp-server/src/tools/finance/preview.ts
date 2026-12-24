@@ -967,12 +967,15 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
     effects.push(shown.effect);
     reversal = { binding: shown.binding, ...(shown.safe_summary === undefined ? {} : { safe_summary: shown.safe_summary }) };
   }
-  // belegerfassung-03 § 4.4, -05 § 4.3: approving a claim and recording its payout, bound to the state read.
+  // belegerfassung-03 § 4.4, -05 § 4.3: approving a claim, recording its payout, paying it with an entry
+  // that is booked already (receipt_attach), bound to the state read. A receipt of the club gives null.
   let expenseClaim: Pick<K14PreviewContent, "safe_summary" | "binding" | "binding_stale" | "affected_count"> = {};
   if (CLAIM_CRITICAL.includes(`${definition.action_id}:${operation.operation}`)) {
     const shown = await claimPreview(`${definition.action_id}:${operation.operation}`, data, context, client);
-    effects.push(shown.effect);
-    expenseClaim = shown.content;
+    if (shown !== null) {
+      effects.push(shown.effect);
+      expenseClaim = shown.content;
+    }
   }
   // Eine Korrektur nennt die geänderten Felder und ihren Grund.
   if (definition.action_id === "cai.finance.18.entry_update") {

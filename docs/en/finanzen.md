@@ -160,7 +160,10 @@ claim, the service does not book. The message names every entry with its number,
 `entry_id`. Whether the money has been paid is answered by a person, never by an assistant:
 
 - **Yes, paid:** attach the receipt to that entry: `comvenio finance run entry receipt_attach --input
-  '{"scan_id": "…", "data": {"entry_id": "…"}}'`. That settles the claim.
+  '{"scan_id": "…", "data": {"entry_id": "…"}}'`. The entry then pays the claim, as a whole or in
+  part: the preview names its amount and what stays open. No payout follows for this amount, so the
+  command ends with the preview; only `comvenio action confirm …` attaches the receipt. A receipt of
+  the club that is no expense claim is attached right away as before.
 - **No, something else:** repeat step 4 with `"not_paid_by": ["<entry-id>"]` (50 at most). The preview
   asks the question once more and names the entry; only the confirmation books. With many entries the
   sentence gives their number and total, each single one stands under `not_paid_by`.

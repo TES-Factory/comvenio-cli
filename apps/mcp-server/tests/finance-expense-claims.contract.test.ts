@@ -327,6 +327,104 @@ describe("receipt_approve_claim: correcting an approved claim", () => {
   });
 });
 
+describe("receipt_attach: an entry that is booked already pays the claim", () => {
+  const attach: Row = { operation: "receipt_attach", scan_id: scanId, data: { entry_id: suspectId } };
+  const approvedScan = (claimOver: Row = {}): Row => scan({ status: "APPROVED", claim: approvedClaim(claimOver) });
+  const effect = (shown: Preview) => shown.effects.find((row) => row.type === "claim_payment");
+  const entryWords = `Buchung Nr. 17 vom 02.01.${thisYear} über`;
+  const afterwards = "Im Journal entsteht keine neue Buchung. Wird diese Buchung storniert, ist ihr Betrag wieder offen. Das Mitglied erhält einen Hinweis.";
+
+  test("the whole claim: the amount, nothing open afterwards, no payout follows", async () => {
+    const { client, posts } = service({ scan: approvedScan() });
+    const set = toolSet(client);
+    const shown = await previewOf(set, attach);
+    expect(shown.safe_summary).toBe(
+      `Beleg der Auslage „Getränke Maifest“ an ${entryWords} 1.234,50 € „Auslage: Getränke Maifest“ hängen. `
+      + "Die Buchung bezahlt damit die Auslage: Offen sind jetzt 1.234,50 €, danach nichts mehr. "
+      + "Die Auslage ist dann erledigt, eine Erstattung mit expense_claim_settle folgt nicht mehr. "
+      + `Nur bestätigen, wenn das Mitglied dieses Geld schon erhalten hat. ${afterwards}`,
+    );
+    expect(effect(shown)).toEqual({
+      type: "claim_payment", scan_id: scanId, claim_id: claimId, title: "Getränke Maifest", entry_id: suspectId, journal_number: 17, booking_date: `${thisYear}-01-02`, amount_cents: 123450,
+      open_cents: 123450, open_after_cents: 0, payouts: [], approves_claim: false, books_entry: false, reversal_reopens_claim: true,
+    });
+    expect(posts()).toHaveLength(0);
+    await call(set, confirmed(attach, shown));
+    expect(posts().map((c) => [c.path, c.body])).toEqual([[`/receipt-scans/${scanId}/attach`, { entry_id: suspectId }]]);
+  });
+
+  test("a part of the claim: what stays open, and that only the rest is paid out later", async () => {
+    const { client } = service({ scan: approvedScan({ open_amount_cents: 73450, payouts: [payout({ entry_id: suspect2Id, journal_number: 18 })] }), entries: [entry({ expense_cents: 9000 })] });
+    const shown = await previewOf(toolSet(client), attach);
+    expect(shown.safe_summary).toContain(`Anerkannt sind 1.234,50 €, gebucht sind davon schon Nr. 18 vom 02.01.${thisYear} über 500,00 €. `);
+    expect(shown.safe_summary).toContain("Die Buchung bezahlt damit einen Teil der Auslage: Offen sind jetzt 734,50 €, danach noch 644,50 €. ");
+    expect(shown.safe_summary).toContain("Für die 90,00 € dieser Buchung folgt keine Erstattung mehr; mit expense_claim_settle lässt sich nur noch der Rest erstatten. ");
+    expect(effect(shown)).toMatchObject({ amount_cents: 9000, open_cents: 73450, open_after_cents: 64450 });
+  });
+
+  test("a claim that is not approved yet is approved and paid in one step", async () => {
+    // Before the approval the service names no open amount (null).
+    const { client } = service({ scan: scan({ claim: claim({ open_amount_cents: null, payouts: [] }) }) });
+    const shown = await previewOf(toolSet(client), attach);
+    expect(shown.safe_summary).toContain("Die Auslage ist noch nicht anerkannt: Die Buchung erkennt sie mit 1.234,50 € an und bezahlt sie ganz, danach ist nichts mehr offen. ");
+    expect(shown.safe_summary).toContain("eine Erstattung mit expense_claim_settle folgt nicht mehr");
+    expect(effect(shown)).toMatchObject({ approves_claim: true, open_cents: 123450, open_after_cents: 0 });
+  });
+
+  test("an entry that counts already changes nothing in the open amount", async () => {
+    const { client } = service({ scan: approvedScan({ open_amount_cents: 73450, payouts: [payout()] }), entries: [entry({ expense_cents: 50000 })] });
+    const shown = await previewOf(toolSet(client), attach);
+    expect(shown.safe_summary).toContain("Die Buchung zählt schon zu dieser Auslage: Offen bleiben 734,50 €. ");
+    expect(effect(shown)).toMatchObject({ open_cents: 73450, open_after_cents: 73450 });
+  });
+
+  test("what the service would refuse, and an open amount that cannot be read, get no confirmation", async () => {
+    const { open_amount_cents: _open, payouts: _payouts, ...older } = approvedClaim();
+    const cases: [Partial<State>, string | undefined, string][] = [
+      [{ scan: scan({ status: "APPROVED", claim: older }) }, undefined, "Der offene Betrag der Auslage ist nicht zu lesen, deshalb gibt es keine Bestätigung."],
+      [{ scan: approvedScan({ open_amount_cents: 100000 }) }, "amount_mismatch", "Die Buchung geht über 1.234,50 €, offen sind aber nur 1.000,00 €."],
+      [{ scan: approvedScan(), entries: [entry({ expense_cents: null, revenue_cents: 123450 })] }, "amount_mismatch", "Eine Auslage bezahlt nur eine Ausgabe."],
+      [{ scan: scan(), entries: [entry({ expense_cents: 100 })] }, "amount_mismatch", "dafür braucht es eine Buchung über genau 1.234,50 €"],
+      [{ scan: approvedScan(), entries: [entry({ reversed_by_entry_id: entryId })] }, "entry_already_reversed", "Sie bezahlt keine Auslage."],
+      [{ scan: scan({ status: "BOOKED", claim: approvedClaim({ status: "PAID", open_amount_cents: 0 }) }) }, "receipt_scan_processed", "schon bezahlt oder abgelehnt"],
+      [{ scan: scan({ claim: null }) }, "claim_missing", "gehören nicht mehr zusammen"],
+    ];
+    for (const [state, code, words] of cases) {
+      const { client, posts } = service(state);
+      const error = await failure(call(toolSet(client), attach));
+      expect([error.code, error.detail], words).toEqual(["CONFLICT", code]);
+      expect(visible(error).cause).toStartWith("Der Beleg wurde nicht angehängt. ");
+      expect(visible(error).cause).toContain(words);
+      expect(posts()).toHaveLength(0);
+    }
+  });
+
+  test("a payment meanwhile refuses the confirmed call before the POST", async () => {
+    for (const change of [
+      (state: State) => { state.scan = approvedScan({ open_amount_cents: 123400, payouts: [payout({ entry_id: suspect2Id, amount_cents: 50 })] }); },
+      (state: State) => { state.entries = [entry({ expense_cents: 5000 })]; },
+    ]) {
+      const { state, client, posts } = service({ scan: approvedScan(), entries: [entry({ expense_cents: 9000 })] });
+      const set = toolSet(client);
+      const shown = await previewOf(set, attach);
+      change(state);
+      expect(visible(await failure(call(set, confirmed(attach, shown)))).cause).toContain("seit der Vorschau geändert");
+      expect(posts()).toHaveLength(0);
+    }
+  });
+
+  test("a receipt of the club stays as it was: it pays no claim", async () => {
+    const { client, posts } = service({ scan: scan({ kind: "RECEIPT", claim: null, expense_record_id: null }) });
+    const set = toolSet(client);
+    const shown = await previewOf(set, attach);
+    expect(effect(shown)).toBeUndefined();
+    expect(JSON.stringify(shown)).not.toContain("Auslage der");
+    expect(shown.effects.find((row) => row.type === "receipt_attach")).toMatchObject({ entry_id: suspectId, permanent: true });
+    await call(set, confirmed(attach, shown));
+    expect(posts()).toHaveLength(1);
+  });
+});
+
 describe("expense_claim_settle", () => {
   test("the preview names amount, claim, account, day and the journal; what it resolved is sent explicitly", async () => {
     const { client, posts } = service();

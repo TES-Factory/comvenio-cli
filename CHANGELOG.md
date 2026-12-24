@@ -33,7 +33,8 @@ Die Einträge folgen
   Auszahlung ist sie wieder offen. Ohne `money_account_id` nennt die Vorschau genau das Konto, das der Dienst nimmt,
   oder verlangt eines. Erstattet wird der offene Betrag; schon verknüpfte Buchungen nennt die Vorschau. Ist die
   Auslage vielleicht schon bezahlt (`claim_maybe_paid`), nennt die Meldung die Buchungen; erst nach der Antwort eines
-  Menschen geht `not_paid_by` mit.
+  Menschen geht `not_paid_by` mit. Hängt `receipt_attach` den Beleg einer Auslage an eine Buchung, sagt die Vorschau,
+  dass die Buchung die Auslage ganz oder zum Teil bezahlt und was offen bleibt; das CLI verlangt dafür `action confirm`.
 - Geschützte Storni und Kurzform des Hinweises (Verträge finanz-fluss v1.5 und v1.6, finance-payment-notes-cli
   v1.1): Ein Vermerk in ein oder aus einem geprüften Jahr braucht einen Beleg, ein abgeschlossenes Kassenbuch fällt nicht
   unter null, der Steuerhinweis steht in Kurzform im Satz und voll in `tax_note`. Die Stornowege

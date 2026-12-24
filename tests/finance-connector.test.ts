@@ -276,6 +276,33 @@ describe("finance run tax-profile: Bestätigung und Abteilung", () => {
     expect(String(result.next_step)).toMatch(/^comvenio action confirm --preview-id p-1 --confirmation-token=t{43} --idempotency-key [0-9a-f-]{36}$/u);
   });
 
+  test("a receipt that pays a member's claim ends with the preview, on both ways; a receipt of the club does not", async () => {
+    const attach = '{"scan_id": "s", "data": {"entry_id": "e"}}';
+    for (const pays of [true, false]) {
+      for (const run of [
+        (client: CliConnectorClient) => runHub(client, "entry", "receipt_attach", { input: attach }),
+        (client: CliConnectorClient) => runClassic(client, "beleg-anhaengen", "s", { entry: "e" }),
+      ]) {
+        const calls: string[] = [];
+        const client = {
+          async callAction() {
+            calls.push("call");
+            return {
+              widget: "confirmation", data: { preview: { preview_id: "p-1", safe_summary: "Beleg der Auslage …" } }, confirmation: { preview_id: "p-1", confirmation_token: "t".repeat(43), idempotency_key: "k" },
+              preview_effects: [{ type: "receipt_attach" }, ...(pays ? [{ type: "claim_payment", open_after_cents: 0 }] : [])],
+            };
+          },
+          async confirm() { calls.push("confirm"); return { status: "completed" }; },
+        } as unknown as CliConnectorClient;
+        const result = await run(client);
+        expect(calls).toEqual(pays ? ["call"] : ["call", "confirm"]);
+        if (!pays) continue;
+        expect(result.confirmation_required).toBe(true);
+        expect(String(result.next_step)).toMatch(/^comvenio action confirm --preview-id p-1 --confirmation-token=t{43} --idempotency-key [0-9a-f-]{36}$/u);
+      }
+    }
+  });
+
   test("finanz-fluss v1.2: moving a project link or an entry ends with the preview", async () => {
     for (const operation of ["flow_link_set", "flow_link_remove", "entry_reassign"]) {
       const { calls, client } = recorder();
