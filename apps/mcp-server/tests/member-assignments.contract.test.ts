@@ -367,6 +367,14 @@ describe("confirmation", () => {
     }
   });
 
+  test("the same roles in another order are no change", async () => {
+    const roles = `GET role /position-roles/by-position/${positionId}`;
+    const [one, other] = [[role("Finanzen"), role("Kasse")], [role("Kasse"), role("Finanzen")]];
+    for (const id of [ASSIGN, END, DELETE] as const) {
+      expect(writes((await confirm(id, CALLS[id], service({ [roles]: one }), service({ [roles]: other }))).calls)).toHaveLength(1);
+    }
+  });
+
   test("the longest names never cut the last sentence", async () => {
     const long = "Außerordentliche Beisitzende für Öffentlichkeitsarbeit und Ehrenamt im Gesamtverein";
     const answers = service({

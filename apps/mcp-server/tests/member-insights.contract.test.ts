@@ -186,6 +186,17 @@ describe("merge a duplicate", () => {
     }
   });
 
+  test("the same departments and positions in another order are no change", async () => {
+    const terms = `GET member /member-position-assignments/by-member/${duplicateId}`;
+    const rows = [{ id: uid(50), position_id: positionId }, { id: uid(51), position_id: uid(17) }];
+    const departments = [{ department_id: departmentId }, { department_id: uid(18) }];
+    const at = (turn: boolean) => service({
+      [terms]: turn ? [...rows].reverse() : rows,
+      [`GET member /members/${duplicateId}`]: { ...duplicate, assignments: turn ? [...departments].reverse() : departments },
+    });
+    expect((await confirm(MERGE, pair, at(false), at(true))).result.status).toBe("started");
+  });
+
   test("refusals of the service before the order say that nothing was changed", async () => {
     const roles = await failure(confirm(MERGE, pair, service({ "POST member /members/merge": denied("UPSTREAM_UNAVAILABLE", "MITGLIEDSROLLEN_NICHT_LESBAR: x") })));
     expect(roles).toMatchObject({ code: "CONFLICT", detail: "duplicate_roles_unreadable", nothingWritten: true });

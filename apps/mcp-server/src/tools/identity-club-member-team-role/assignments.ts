@@ -91,7 +91,8 @@ async function roleNames(client: ComvenioApiClient, context: RequestContext, pos
     const role = link.role !== null && typeof link.role === "object" && !Array.isArray(link.role) ? link.role : {};
     return `${quoted(role.name)}${text(link.department_id) === null ? "" : " (nur in einer Abteilung)"}`;
   });
-  return [...new Set(names)];
+  // Sorted: another order of the same roles is no change of the state.
+  return [...new Set(names)].sort();
 }
 
 const period = (start: string | null, end: string | null): string =>

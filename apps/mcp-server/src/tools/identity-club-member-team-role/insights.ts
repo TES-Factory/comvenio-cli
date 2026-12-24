@@ -80,9 +80,9 @@ const mergeFacts: FactsReader = async (input, context, client) => {
   };
   const departmentIds = (member: JsonObject): string[] => rowsIn(member, "assignments", context).flatMap((row) => text(row.department_id) ?? []);
   const kept = departmentIds(keep);
-  const newDepartments = [...new Set(departmentIds(duplicate))].filter((id) => !kept.includes(id));
+  const newDepartments = [...new Set(departmentIds(duplicate))].filter((id) => !kept.includes(id)).sort();
   const termRows = terms === null ? [] : items(terms, context);
-  const positionIds = [...new Set(termRows.flatMap((term) => text(term.position_id) ?? []))];
+  const positionIds = [...new Set(termRows.flatMap((term) => text(term.position_id) ?? []))].sort();
   const periods = rowsIn(duplicate, "membership_periods", context).length;
   const honorCount = honors === null ? 0 : items(honors, context).length;
   const taken = TAKEN_OVER.filter(([key]) => value(keep, key) === "" && value(duplicate, key) !== "").map(([, label]) => label);
