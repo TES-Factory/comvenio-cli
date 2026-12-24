@@ -139,7 +139,8 @@ apply to the whole club (no `--department`).
    characters); the member reads it. `description` replaces the title of the claim. The journal gets
    no entry yet. The same call corrects an approved claim as long as it is not paid out: the preview
    names the previous and the new amount. If the amount changes, the member gets a notice with both
-   amounts; without a new `note` the previous reason is dropped.
+   amounts; without a new `note` the previous reason is dropped. Less than what is booked already
+   cannot be approved; exactly that amount settles the claim.
 4. Pay out the claim: `comvenio finance run entry expense_claim_settle --input '{"claim_id": "…",
    "settlement_method": "CASH"}'`. `settlement_method` is `CASH` (cash box), `TRANSFER` (bank
    account, only with stored bank details) or `OTHER` (with `money_account_id`). Without
@@ -148,8 +149,8 @@ apply to the whole club (no `--department`).
    connector asks for `money_account_id`; it never takes the account of another department by itself.
    Without `settled_on` today counts, without `budget_position_id` the position of step 3.
    The open amount is paid out: the approved one less the entries that belong to this claim already.
-   The preview names them. If the open amount cannot be read or nothing is open, there is no
-   confirmation.
+   The preview names them. If the open amount cannot be read or nothing is open
+   (`claim_nothing_open`), there is no confirmation.
 5. Steps 3 and 4 are critical: `finance run` ends with the preview. It names the claim, the amount
    and the position, for the payout also the money account and the day, and what happens in the
    journal. Only `comvenio action confirm …` carries the step out. Before that the connector reads
@@ -162,20 +163,28 @@ claim, the service does not book. The message names every entry with its number,
 - **Yes, paid:** attach the receipt to that entry: `comvenio finance run entry receipt_attach --input
   '{"scan_id": "…", "data": {"entry_id": "…"}}'`. The entry then pays the claim, as a whole or in
   part: the preview names its amount and what stays open. No payout follows for this amount, so the
-  command ends with the preview; only `comvenio action confirm …` attaches the receipt. A receipt of
-  the club that is no expense claim is attached right away as before.
-- **No, something else:** repeat step 4 with `"not_paid_by": ["<entry-id>"]` (50 at most). The preview
-  asks the question once more and names the entry; only the confirmation books. With many entries the
-  sentence gives their number and total, each single one stands under `not_paid_by`.
-- **The entry carries the receipt already:** `not_paid_by` does not help. Attach the receipt with
-  `receipt_attach`, or reverse the entry with `reverse`.
+  command ends with the preview; only `comvenio action confirm …` attaches the receipt. If the entry
+  has a receipt of its own or lies in another budget plan, only the claim is linked to it; the entry
+  and the receipt file stay as they are. A receipt of the club that is no expense claim is attached
+  right away as before. "Nicht anhängbar" (not attachable) in the message means: the entry is higher
+  than the open amount or is not booked on a cash box or a bank account.
+- **No, something else:** repeat step 4 with `"not_paid_by": ["<entry-id>"]` (1000 at most). The
+  preview asks the question once more and names the entry; only the confirmation books. With many
+  entries the sentence gives their number and total, each single one stands under `not_paid_by`. If
+  not every entry fits into the message, the next attempt names the rest; for that, give all entries
+  named so far in `not_paid_by`.
 
 **Comvenio pays nothing out.** The payout is only recorded: the club hands over or transfers the
 money itself. The journal gets an expense with its own number that waits for its approval
 (`comvenio finance entry-approve <entry-id>`). The receipt then belongs to this entry, and the claim
 is settled. If the entry is reversed, the claim is open again: it can be paid out anew; if the amount
-was wrong, correct it with `receipt_approve_claim` first. A second person decides on one's own claim. If the service
-refuses, the message names the reason and what to do (in German).
+was wrong, correct it with `receipt_approve_claim` first.
+
+**Correcting a claim that is paid out.** Its approved amount stays fixed while the payout is booked,
+and the entry cannot be raised above the open amount (`amount_mismatch`). The way: reverse the entry
+with `reverse`, correct the amount with `receipt_approve_claim`, pay it out again with
+`expense_claim_settle`. If the entry is made smaller, the rest is open again. A second person decides
+on one's own claim. If the service refuses, the message names the reason and what to do (in German).
 
 ### Managing the tax profile
 

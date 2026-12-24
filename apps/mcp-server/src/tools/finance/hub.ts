@@ -44,7 +44,7 @@ import {
   auditLinkIssued, auditLinkRow, auditSettingsCheck, DETAIL_HELD_BACK_NOTE, FOUR_EYES_NOTE, FOUR_EYES_OFF, LINK_CODE_GONE_NOTE, LINK_CODE_NOTE,
   LINK_MAIL_FAILED_NOTE, LINK_MAIL_NOT_CONFIGURED_NOTE,
 } from "./audit-link.ts";
-import { claimAnswer, claimApproveBody, claimApproveCheck, claimMaybePaid, claimScanAnswer, claimSettleBody, SETTLEMENT_METHODS } from "./expense-claims.ts";
+import { attachAnswer, claimAnswer, claimApproveBody, claimApproveCheck, claimMaybePaid, claimScanAnswer, claimSettleBody, SETTLEMENT_METHODS } from "./expense-claims.ts";
 import { accountTransferShow, periodDefaults, readTaxProfileMarked, recalculationTokens, transferAccounts, transferCheck, transferDateDefault, unplannedCheck } from "./preview.ts";
 import {
   OPENING_CORRECTION_EVIDENCE, OPENING_CORRECTION_POSITION, OPENING_CORRECTION_PREVIEW, OPENING_CORRECTIONS,
@@ -1125,7 +1125,7 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     { op: "receipt_scan_create", method: "POST", template: "/clubs/{club_id}/receipt-scans", path: (i) => `${club(i)}/receipt-scans`, risk: "write", shape: { data }, body: payload },
     { op: "receipt_candidates", method: "GET", template: "/receipt-scans/{scan_id}/candidates", path: (i) => `/receipt-scans/${str(i, "scan_id")}/candidates`, risk: "read", shape: { scan_id: uuid }, preflight: scanOwn, multiDepartment: true },
     // Critical: a receipt once attached is never replaced — the preview names the entry.
-    { op: "receipt_attach", method: "POST", template: "/receipt-scans/{scan_id}/attach", path: (i) => `/receipt-scans/${str(i, "scan_id")}/attach`, risk: "critical", shape: { scan_id: uuid, data }, body: payload, preflight: scanAnd(entryOwn, "entry_id") },
+    { op: "receipt_attach", method: "POST", template: "/receipt-scans/{scan_id}/attach", path: (i) => `/receipt-scans/${str(i, "scan_id")}/attach`, risk: "critical", shape: { scan_id: uuid, data }, body: payload, preflight: scanAnd(entryOwn, "entry_id"), map: attachAnswer },
     { op: "receipt_book", method: "POST", template: "/receipt-scans/{scan_id}/book", path: (i) => `/receipt-scans/${str(i, "scan_id")}/book`, risk: "write", shape: { scan_id: uuid, data }, body: payload, preflight: scanAnd(positionOwn, "position_id") },
     { op: "receipt_reject", method: "POST", template: "/receipt-scans/{scan_id}/reject", path: (i) => `/receipt-scans/${str(i, "scan_id")}/reject`, risk: "write", shape: { scan_id: uuid, data: data.optional() }, body: (i) => (i.data ?? {}) as JsonValue, preflight: scanOwn },
     // belegerfassung-10 D-26: set, change or remove the event of an open receipt.
@@ -1141,7 +1141,7 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
       check: claimApproveCheck, preflight: scanOwn, reads: ["/positions/{position_id}", PLANS_READ], body: claimApproveBody, keepsKeyAfterSend: true, noRedirect: true, map: claimScanAnswer },
     { op: "expense_claim_settle", method: "POST", template: "/expense-claims/{claim_id}/settle", path: (i) => `/expense-claims/${str(i, "claim_id")}/settle`, risk: "critical", clubWide: true,
       shape: { claim_id: uuid, settlement_method: z.enum(SETTLEMENT_METHODS), money_account_id: uuid.optional(), settled_on: calendarDate.optional(), budget_position_id: uuid.optional(), note: z.string().trim().min(1).max(500).optional(),
-        not_paid_by: z.array(uuid).min(1).max(50).optional().describe("Nur nach claim_maybe_paid: die Buchungen, von denen ein Mensch gesagt hat, dass sie diese Auslage nicht bezahlt haben. Nie selbst annehmen, immer erst fragen.") },
+        not_paid_by: z.array(uuid).min(1).max(1_000).optional().describe("Nur nach claim_maybe_paid: die Buchungen, von denen ein Mensch gesagt hat, dass sie diese Auslage nicht bezahlt haben. Nie selbst annehmen, immer erst fragen.") },
       preflight: claimOwn, reads: ["/positions/{position_id}", PLANS_READ, ACCOUNTS_READ, `${BY_ID}/booking-accounts`, "/entries/{entry_id}"], body: claimSettleBody, keepsKeyAfterSend: true, noRedirect: true,
       onRefusal: claimMaybePaid, map: claimAnswer },
     { op: "receipt_file", method: "GET", template: "/entries/{entry_id}/receipt/file", path: (i) => `/entries/${str(i, "entry_id")}/receipt/file`, risk: "read", shape: { entry_id: uuid }, binary: true, preflight: entryOwn },

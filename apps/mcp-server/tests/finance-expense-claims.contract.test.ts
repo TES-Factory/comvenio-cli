@@ -169,7 +169,8 @@ describe("claims and receipts: strict input", () => {
     expect(parse({ ...analyze, data: {} })).toBe(false);
     expect(parse(approve({ description: "Getränke", note: "Pfand abgezogen" }))).toBe(true);
     expect(parse(settle({ money_account_id: cashId, settled_on: "2026-12-24", budget_position_id: positionId, note: "Quittung liegt bei", not_paid_by: [suspectId] }))).toBe(true);
-    for (const wrong of [{ account_id: cashId }, { not_paid_by: [] }, { not_paid_by: suspectId }, { not_paid_by: ["17"] }, { not_paid_by: Array.from({ length: 51 }, () => suspectId) }, { data: {} }, { settlement_method: "PAYPAL" }, { settled_on: "2026-02-31" }, { settled_on: "24.12.2026" }, { note: "x".repeat(501) }, { department_id: cashId }] as Row[]) expect(parse(settle(wrong)), JSON.stringify(wrong)).toBe(false);
+    expect(parse(settle({ not_paid_by: Array.from({ length: 1_000 }, () => suspectId) }))).toBe(true);
+    for (const wrong of [{ account_id: cashId }, { not_paid_by: [] }, { not_paid_by: suspectId }, { not_paid_by: ["17"] }, { not_paid_by: Array.from({ length: 1_001 }, () => suspectId) }, { data: {} }, { settlement_method: "PAYPAL" }, { settled_on: "2026-02-31" }, { settled_on: "24.12.2026" }, { note: "x".repeat(501) }, { department_id: cashId }] as Row[]) expect(parse(settle(wrong)), JSON.stringify(wrong)).toBe(false);
     for (const wrong of [{ amount_cents: 0 }, { amount_cents: 1.5 }, { amount_cents: 100_000_001 }, { amount_cents: "100" }, { description: "x".repeat(301) }, { money_account_id: cashId }] as Row[]) expect(parse(approve(wrong)), JSON.stringify(wrong)).toBe(false);
     const { settlement_method: _method, ...without } = settle();
     expect(parse(without)).toBe(false);
@@ -299,7 +300,7 @@ describe("receipt_approve_claim: correcting an approved claim", () => {
     const cases: [Row, Row, string, string][] = [
       [approvedScan({ pending_action: action(4) }), correct(), "receipt_action_pending", "Nach etwa fünf Minuten"],
       [approvedScan({ assigned_plan_id: eventId }), correct(), "receipt_plan_fixed", "Haushaltsplan"],
-      [approvedScan({ status: "BOOKED" }, { status: "PAID" }), correct(), "receipt_scan_processed", "erst nach dem Storno ihrer Buchung"],
+      [approvedScan({ status: "BOOKED" }, { status: "PAID" }), correct(), "receipt_scan_processed", "erst nach dem Storno ihrer Buchung berichtigen: reverse, dann receipt_approve_claim, dann expense_claim_settle."],
       [approvedScan({}, { status: "PAID" }), correct(), "claim_not_submitted", "schon entschieden"],
       [approvedScan(), approve(), "receipt_scan_processed", "schon genau so anerkannt"],
       [approvedScan({}, { approved_amount_cents: 100000, notes: "Pfand abgezogen" }), correct(), "receipt_scan_processed", "schon genau so anerkannt"],
@@ -317,13 +318,49 @@ describe("receipt_approve_claim: correcting an approved claim", () => {
     expect((await previewOf(toolSet(service({ scan: approvedScan({ pending_action: action(-1) }) }).client), correct())).safe_summary).toContain("berichtigen");
   });
 
-  test("an amount corrected meanwhile refuses the confirmed call before the POST", async () => {
-    const { state, client, posts } = service({ scan: approvedScan() });
-    const set = toolSet(client);
-    const shown = await previewOf(set, correct());
-    state.scan = approvedScan({}, { approved_amount_cents: 110000 });
-    expect(visible(await failure(call(set, confirmed(correct(), shown)))).cause).toContain("seit der Vorschau geändert");
+  test("a claim that is paid in part: what stays open, never below what is booked, and settled when nothing stays open", async () => {
+    const partly = { scan: approvedScan({}, { open_amount_cents: 73450, payouts: [payout()] }) };
+    const shown = await previewOf(toolSet(service(partly).client), correct());
+    expect(shown.safe_summary).toContain(`Gebucht sind davon schon Nr. 17 vom 02.01.${thisYear} über 500,00 €; offen sind danach noch 500,00 €. `);
+    expect(shown.safe_summary).toContain("Gebucht wird erst beim Erstatten (expense_claim_settle).");
+    expect(effect(shown)).toMatchObject({ approved_cents: 100000, open_after_cents: 50000, payouts: [payout()], settles_claim: false });
+
+    const settled = await previewOf(toolSet(service(partly).client), correct({ amount_cents: 50000 }));
+    expect(settled.safe_summary).toContain(`Gebucht sind davon schon Nr. 17 vom 02.01.${thisYear} über 500,00 €; damit ist nichts mehr offen, und die Auslage ist erledigt: Eine Erstattung mit expense_claim_settle folgt nicht mehr. `);
+    expect(settled.safe_summary).not.toContain("Gebucht wird erst beim Erstatten");
+    expect(effect(settled)).toMatchObject({ approved_cents: 50000, open_after_cents: 0, settles_claim: true });
+
+    const { client, posts } = service(partly);
+    const error = await failure(call(toolSet(client), correct({ amount_cents: 49999 })));
+    expect([error.code, error.detail]).toEqual(["VALIDATION_FAILED", "amount_invalid"]);
+    expect(visible(error).cause).toBe(`Die Auslage wurde nicht anerkannt. Für diese Auslage sind schon 500,00 € gebucht (Nr. 17 vom 02.01.${thisYear} über 500,00 €), weniger lässt sich nicht anerkennen. Ist eine Buchung falsch, zuerst sie mit reverse stornieren.`);
     expect(posts()).toHaveLength(0);
+  });
+
+  test("correcting without the open amount of the service: said, not computed, and nothing is sent", async () => {
+    const { open_amount_cents: _open, payouts: _payouts, ...older } = approvedClaim();
+    const { client, posts } = service({ scan: scan({ status: "APPROVED", claim: older }) });
+    expect(visible(await failure(call(toolSet(client), correct()))).cause).toBe("Die Auslage wurde nicht anerkannt. Der offene Betrag der Auslage ist nicht zu lesen, deshalb gibt es keine Bestätigung. Bitte später erneut versuchen.");
+    expect(posts()).toHaveLength(0);
+  });
+
+  test("the answer names what is open now, never the bank account in the claim", async () => {
+    const { client } = service({ scan: approvedScan(), post: () => approvedScan({}, { approved_amount_cents: 100000, iban: IBAN, account_holder: "Test Person" }) });
+    const set = toolSet(client);
+    const done = await call(set, confirmed(correct(), await previewOf(set, correct())));
+    expect(done.result).toMatchObject({ scan_id: scanId, claim_id: claimId, status: "APPROVED", open_amount_cents: 100000 });
+    for (const secret of [IBAN, "Test Person"]) expect(JSON.stringify(done)).not.toContain(secret);
+  });
+
+  test("an amount corrected or a payment booked meanwhile refuses the confirmed call before the POST", async () => {
+    for (const change of [{ approved_amount_cents: 110000 }, { open_amount_cents: 113450, payouts: [payout({ amount_cents: 10000 })] }] as Row[]) {
+      const { state, client, posts } = service({ scan: approvedScan() });
+      const set = toolSet(client);
+      const shown = await previewOf(set, correct());
+      state.scan = approvedScan({}, change);
+      expect(visible(await failure(call(set, confirmed(correct(), shown)))).cause).toContain("seit der Vorschau geändert");
+      expect(posts()).toHaveLength(0);
+    }
   });
 });
 
@@ -346,7 +383,7 @@ describe("receipt_attach: an entry that is booked already pays the claim", () =>
     );
     expect(effect(shown)).toEqual({
       type: "claim_payment", scan_id: scanId, claim_id: claimId, title: "Getränke Maifest", entry_id: suspectId, journal_number: 17, booking_date: `${thisYear}-01-02`, amount_cents: 123450,
-      open_cents: 123450, open_after_cents: 0, payouts: [], approves_claim: false, books_entry: false, reversal_reopens_claim: true,
+      open_cents: 123450, open_after_cents: 0, payouts: [], approves_claim: false, links_only: false, books_entry: false, reversal_reopens_claim: true,
     });
     expect(posts()).toHaveLength(0);
     await call(set, confirmed(attach, shown));
@@ -371,6 +408,33 @@ describe("receipt_attach: an entry that is booked already pays the claim", () =>
     expect(effect(shown)).toMatchObject({ approves_claim: true, open_cents: 123450, open_after_cents: 0 });
   });
 
+  test("an entry with a receipt of its own or in another plan: only the claim is linked, entry and file stay", async () => {
+    for (const [scanOver, entryOver, stays] of [
+      [{}, { receipt_file_id: eventId }, true],
+      [{ assigned_plan_id: eventId }, {}, true],
+      [{ assigned_plan_id: planId }, {}, false],
+      // The receipt of the claim itself: nothing is attached, nothing is replaced.
+      [{ assigned_plan_id: eventId }, { receipt_file_id: entryId }, false],
+    ] as [Row, Row, boolean][]) {
+      const { client } = service({ scan: { ...approvedScan(), ...scanOver }, entries: [entry(entryOver)] });
+      const shown = await previewOf(toolSet(client), attach);
+      const words = JSON.stringify([scanOver, entryOver]);
+      expect(shown.safe_summary.startsWith(`Auslage „Getränke Maifest“ der ${entryWords} 1.234,50 € „Auslage: Getränke Maifest“ zuordnen. Buchung und Belegdatei bleiben, wie sie sind. `), words).toBe(stays);
+      expect(shown.safe_summary.startsWith("Beleg der Auslage"), words).toBe(!stays);
+      expect(shown.safe_summary, words).toContain("danach nichts mehr. ");
+      expect(effect(shown), words).toMatchObject({ links_only: stays });
+    }
+  });
+
+  test("the answer names the open amount of the claim, never its bank account", async () => {
+    const attached = { ...approvedScan({ open_amount_cents: 73450, payouts: [payout()], iban: IBAN, account_holder: "Test Person" }) };
+    const { client } = service({ scan: approvedScan(), entries: [entry({ expense_cents: 50000 })], post: () => attached });
+    const set = toolSet(client);
+    const done = await call(set, confirmed(attach, await previewOf(set, attach)));
+    expect((done.result as Row).claim).toMatchObject({ claim_id: claimId, status: "APPROVED", open_amount_cents: 73450, payouts: [payout()] });
+    for (const secret of [IBAN, "Test Person"]) expect(JSON.stringify(done)).not.toContain(secret);
+  });
+
   test("an entry that counts already changes nothing in the open amount", async () => {
     const { client } = service({ scan: approvedScan({ open_amount_cents: 73450, payouts: [payout()] }), entries: [entry({ expense_cents: 50000 })] });
     const shown = await previewOf(toolSet(client), attach);
@@ -386,6 +450,7 @@ describe("receipt_attach: an entry that is booked already pays the claim", () =>
       [{ scan: approvedScan(), entries: [entry({ expense_cents: null, revenue_cents: 123450 })] }, "amount_mismatch", "Eine Auslage bezahlt nur eine Ausgabe."],
       [{ scan: scan(), entries: [entry({ expense_cents: 100 })] }, "amount_mismatch", "dafür braucht es eine Buchung über genau 1.234,50 €"],
       [{ scan: approvedScan(), entries: [entry({ reversed_by_entry_id: entryId })] }, "entry_already_reversed", "Sie bezahlt keine Auslage."],
+      [{ scan: approvedScan(), entries: [entry({ reversal_of_entry_id: entryId })] }, "entry_reversal_fixed", "Eine Stornobuchung bezahlt keine Auslage."],
       [{ scan: scan({ status: "BOOKED", claim: approvedClaim({ status: "PAID", open_amount_cents: 0 }) }) }, "receipt_scan_processed", "schon bezahlt oder abgelehnt"],
       [{ scan: scan({ claim: null }) }, "claim_missing", "gehören nicht mehr zusammen"],
     ];
@@ -445,6 +510,7 @@ describe("expense_claim_settle", () => {
     expect(posts()[0]).toMatchObject({ path: `/expense-claims/${claimId}/settle`, redirect: "manual", body: { settlement_method: "CASH", money_account_id: cashId, settled_on: today, budget_position_id: positionId } });
     expect(done.result).toEqual({
       claim_id: claimId, club_id: clubId, status: "PAID", title: "Getränke Maifest", amount_cents: 123450, approved_amount_cents: 123450, open_amount_cents: 0, settlement_method: "CASH",
+      payouts: [payout({ entry_id: entryId, amount_cents: 123450 })],
       money_account_id: cashId, budget_position_id: positionId, booking_entry_id: entryId, settled_at: "2026-12-24T10:00:00Z", receipt_scan_id: scanId, notes: null,
     });
   });
@@ -481,13 +547,27 @@ describe("expense_claim_settle", () => {
     expect(visible(await failure(call(toolSet(client), settle()))).cause).toContain("Der offene Betrag der Auslage ist nicht zu lesen");
   });
 
-  test("nothing open: no confirmation, the entries that cover the claim are named", async () => {
-    const { client, posts } = service({ claim: approvedClaim({ open_amount_cents: 0, payouts: [payout({ amount_cents: 123450 })] }) });
+  test("nothing open, also of a paid claim: claim_nothing_open, the entries that cover the claim are named", async () => {
+    for (const status of ["APPROVED", "PAID"]) {
+      const { client, posts } = service({ claim: approvedClaim({ status, open_amount_cents: 0, payouts: [payout({ amount_cents: 123450 })] }) });
+      const error = await failure(call(toolSet(client), settle()));
+      expect([error.code, error.detail]).toEqual(["CONFLICT", "claim_nothing_open"]);
+      expect(visible(error).cause).toBe(
+        `Es wurde nichts gebucht. Von der Auslage ist nichts mehr offen, gebucht sind schon Nr. 17 vom 02.01.${thisYear} über 1.234,50 €. Ist eine Buchung falsch, zuerst sie mit reverse stornieren, dann bei Bedarf den Betrag mit receipt_approve_claim berichtigen und neu erstatten.`,
+      );
+      expect(posts()).toHaveLength(0);
+    }
+    // Many of them: their number and sum, never a pointer to an effect a refusal does not show.
+    const four = [17, 18, 19, 20].map((journal_number) => payout({ journal_number, amount_cents: 30000 }));
+    const error = await failure(call(toolSet(service({ claim: approvedClaim({ status: "PAID", approved_amount_cents: 120000, open_amount_cents: 0, payouts: four }) }).client), settle()));
+    expect(visible(error).cause).toContain("gebucht sind schon 4 Buchungen, zusammen 1.200,00 €. ");
+  });
+
+  test("paid before this rule and reversed since: something is open, the way is an entry by hand", async () => {
+    const { client, posts } = service({ claim: approvedClaim({ status: "PAID" }) });
     const error = await failure(call(toolSet(client), settle()));
-    expect(error.code).toBe("CONFLICT");
-    expect(visible(error).cause).toBe(
-      `Es wurde nichts gebucht. Von der Auslage ist nichts mehr offen, gebucht sind schon Nr. 17 vom 02.01.${thisYear} über 1.234,50 €. Ist eine Buchung falsch, zuerst sie mit reverse stornieren.`,
-    );
+    expect(error.detail).toBe("claim_not_approved");
+    expect(visible(error).cause).toBe("Es wurde nichts gebucht. Die Auslage gilt als erstattet, obwohl noch 1.234,50 € offen sind: Ihre Auszahlung wurde storniert, bevor der Dienst eine Auslage danach wieder öffnete. Den Betrag mit ihrer Quittung von Hand buchen (entry_create mit receipt_file_id).");
     expect(posts()).toHaveLength(0);
   });
 
@@ -572,8 +652,8 @@ describe("expense_claim_settle", () => {
 
   test("what the service would refuse gets no confirmation, with the service's code", async () => {
     const cases: [Partial<State>, Row, string][] = [
-      [{ claim: claim() }, settle(), "claim_not_approved"],
-      [{ claim: approvedClaim({ status: "PAID" }) }, settle(), "claim_not_approved"],
+      [{ claim: claim({ open_amount_cents: null, payouts: [] }) }, settle(), "claim_not_approved"],
+      [{ claim: claim({ status: "REJECTED", open_amount_cents: null, payouts: [] }) }, settle(), "claim_not_approved"],
       [{}, settle({ settlement_method: "TRANSFER" }), "bank_details_required"],
       [{ claim: approvedClaim({ budget_position_id: null }) }, settle(), "position_required"],
       [{}, settle({ settled_on: `${thisYear + 1}-01-01` }), "booking_date_in_future"],
@@ -637,18 +717,19 @@ describe("expense_claim_settle", () => {
     expect(JSON.stringify(shown)).not.toContain(IBAN);
   });
 
-  test("not_paid_by: up to fifty entries stand in the preview, in the summary by number or as a count when it gets too long", async () => {
+  test("not_paid_by: up to a thousand entries stand in the preview, in the summary by number or as a count when it gets too long", async () => {
     const long = "Getränke, Grillfleisch und Semmeln für das große Vereinsfest am Sportheim";
-    const many = Array.from({ length: 50 }, (_, index) => entry({ id: `ab000001-0000-4000-8000-${String(index).padStart(12, "0")}`, journal_number: 1000 + index, expense_cents: 1000 }));
-    for (const count of [8, 50]) {
+    const many = Array.from({ length: 1_000 }, (_, index) => entry({ id: `ab000001-0000-4000-8000-${String(index).padStart(12, "0")}`, journal_number: 1000 + index, expense_cents: 1000 }));
+    const euros = (value: number) => new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(value).replace(/\s/gu, " ");
+    for (const count of [8, 50, 1_000]) {
       const entries = many.slice(0, count);
       const { client } = service({ claim: approvedClaim({ title: long, payout_wish: "TRANSFER" }), position: position({ name: long }), booking: () => [allowed({ name: long })], entries });
       const shown = await previewOf(toolSet(client), settle({ not_paid_by: entries.map((row) => row.id!) }));
       expect(shown.safe_summary.length).toBeLessThanOrEqual(1_000);
-      const together = `zusammen ${count * 10},00 €, einzeln unter not_paid_by`;
+      const together = `zusammen ${euros(count * 10)}, einzeln unter not_paid_by`;
       expect(shown.safe_summary).toStartWith(count === 8
         ? `Frage an den Menschen, der bestätigt: Hat eine dieser 8 Buchungen (${together}) diese Auslage schon bezahlt: Nr. ${entries.map((row) => row.journal_number).join(", ")}? `
-        : `Frage an den Menschen, der bestätigt: Hat eine dieser 50 Buchungen zwischen Nr. 1000 und Nr. 1049 (${together}) diese Auslage schon bezahlt? `);
+        : `Frage an den Menschen, der bestätigt: Hat eine dieser ${count} Buchungen zwischen Nr. 1000 und Nr. ${999 + count} (${together}) diese Auslage schon bezahlt? `);
       expect(shown.safe_summary).toContain("Nur bestätigen, wenn keine davon; sonst wird sie doppelt bezahlt.");
       // Day, amount and text of each stand in the effect.
       expect((shown.effects.find((effect) => effect.type === "expense_claim_settle")!.not_paid_by as Row[]).map((row) => row.entry_id)).toEqual(entries.map((row) => row.id!));
@@ -708,7 +789,7 @@ describe("expense_claim_settle", () => {
 describe("claims and receipts: every code of the service with its German sentence", () => {
   const SETTLE: [number, string][] = [
     [404, "expense_claim_not_found"], [404, "receipt_scan_not_found"], [403, "receipt_move_refused"], [413, "receipt_too_large"],
-    [409, "claim_maybe_paid"], [409, "claim_amount_changed"], [422, "default_department_missing"], [422, "default_department_plan"],
+    [409, "claim_nothing_open"], [409, "claim_maybe_paid"], [409, "claim_amount_changed"], [422, "default_department_missing"], [422, "default_department_plan"],
     [409, "claim_not_approved"], [409, "claim_missing"], [409, "own_submission"], [409, "bank_details_required"], [409, "plan_closed"],
     [409, "receipt_scan_processed"], [409, "receipt_action_pending"], [409, "receipt_plan_fixed"], [409, "receipt_move_refused"], [409, "receipt_checksum_mismatch"],
     [409, "flow_node_changed"], [409, "journal_number_conflict"], [409, "transit_position_fixed"],
@@ -761,7 +842,9 @@ describe("claims and receipts: every code of the service with its German sentenc
   }
 
   // finance-service #212: what the correction of a payout answers, on the payout, the entry by hand and the attachment.
-  const NEW_CODES = ["claim_maybe_paid", "claim_receipt_overbooked", "claim_amount_changed", "amount_mismatch", "settlement_account_invalid"];
+  const NEW_CODES = [
+    "claim_maybe_paid", "claim_nothing_open", "claim_receipt_overbooked", "claim_amount_changed", "claim_busy", "entry_pays_other_claim", "amount_mismatch", "settlement_account_invalid",
+  ];
   test("the new refusals: a German and an English sentence with the way on, the same on every route", async () => {
     const byHand: Row = { operation: "entry_create", position_id: positionId, data: { description: "Getränke", expense_cents: 3500, booking_date: today, receipt_file_id: entryId } };
     for (const code of NEW_CODES) {
@@ -780,9 +863,35 @@ describe("claims and receipts: every code of the service with its German sentenc
     expect(renderPublicError({ code: "CONFLICT", lang: "en", reason: "claim_maybe_paid" }).message).toContain("for a person to decide, never for an assistant");
   });
 
-  const suspect = (over: Row = {}): Row => ({ id: suspectId, journal_number: 17, booking_date: "2026-06-01", amount_cents: 4500, description: "Auslage: Getränke Maifest", attachable: true, dismissible: true, ...over });
-  // As the service writes it: JSON behind the code (claim_payouts.refuse_other_payments).
-  const maybePaid = (entries: JsonValue) => `claim_maybe_paid: ${JSON.stringify({ entries })}`;
+  test("an entry of a claim: reversing and changing it name the claim's reason and the way on", async () => {
+    const http = (code: string) => createComvenioApiClient({ gatewayBaseUrl: "https://api.comvenio.app" }, {
+      fetch: async (_url, init) => (init?.method ?? "GET") === "GET" ? Response.json(entry()) : new Response(JSON.stringify({ detail: `${code}: text of the service ${memberId}` }), { status: 409, headers: { "Content-Type": "application/json" } }),
+    });
+    const update = async (code: string) => {
+      const set = toolSet(http(code));
+      const send = (over: Row = {}) => set.execute({
+        action_id: "cai.finance.18.entry_update", input: { club_id: clubId, entry_id: suspectId, changes: { expense_cents: 130000, reason: "Betrag berichtigt" }, ...over }, context: context(), capability_snapshot: treasurer,
+      });
+      const shown = (await send()).result as unknown as { preview: Preview };
+      return visible(await failure(send({ confirmation: { preview_id: shown.preview.preview_id, confirmation_token: shown.preview.confirmation_token } })));
+    };
+    const more = await update("amount_mismatch");
+    expect([more.code, more.detail]).toEqual(["CONFLICT", "amount_mismatch"]);
+    // A paid claim refuses the correction of its amount, so the message must not send there first.
+    expect(more.message).toContain("Ist die Auslage schon erstattet, zuerst ihre Buchung mit reverse stornieren, dann mit receipt_approve_claim berichtigen und mit expense_claim_settle neu erstatten.");
+    expect(more.message).toContain("höchstens den Betrag, der noch offen ist");
+    const busy = await update("claim_busy");
+    expect([busy.code, busy.detail]).toEqual(["CONFLICT", "claim_busy"]);
+    expect(busy.message).toContain("Es wurde nichts geändert. In einem Moment mit denselben Angaben erneut versuchen.");
+    // The reversal asks the service for its preview first: the same reason there.
+    const reversal = visible(await failure(call(toolSet(http("claim_busy")), { operation: "reverse", entry_id: suspectId, data: { reason: "Falscher Betrag gebucht" } })));
+    expect([reversal.code, reversal.detail, reversal.message]).toEqual(["CONFLICT", "claim_busy", busy.message]);
+    expect(JSON.stringify([more, busy, reversal])).not.toContain(memberId);
+  });
+
+  const suspect = (over: Row = {}): Row => ({ id: suspectId, journal_number: 17, booking_date: "2026-06-01", amount_cents: 4500, description: "Auslage: Getränke Maifest", attachable: true, ...over });
+  // As the service writes it: JSON behind the code (claim_payouts.refuse_unassigned, receipt-capture v1.1 § 4).
+  const maybePaid = (entries: JsonValue, open: JsonValue = 4500) => `claim_maybe_paid: ${JSON.stringify({ open_amount_cents: open, entries })}`;
 
   test("claim_maybe_paid names the entries to the person, on the payout and on an entry by hand", async () => {
     const byHand: Row = { operation: "entry_create", position_id: positionId, data: { description: "Getränke", expense_cents: 3500, booking_date: today, receipt_file_id: entryId } };
@@ -794,35 +903,36 @@ describe("claims and receipts: every code of the service with its German sentenc
       const answer = await refusal(input, 409, text, action);
       expect(answer.detail).toBe("claim_maybe_paid");
       expect(answer.notes).toEqual([
-        "Es wurde nichts gebucht.",
+        "Es wurde nichts gebucht. Offen sind von der Auslage noch 45,00 €.",
         `Vielleicht hat eine dieser Buchungen die Auslage schon bezahlt: Nr. 17 vom 01.06.2026 über 45,00 € „Auslage: Getränke Maifest“ (entry_id ${suspectId}); Nr. 21 vom 01.06.2026 über 99,00 € „Getränke für das Maifest, Rechnung vom …“ (entry_id ${suspect2Id}, nicht anhängbar).`,
-        "Nicht anhängbar heißt: mehr als der anerkannte Betrag, anderer Beleg oder anderer Haushaltsplan. Dann zuerst den Betrag mit receipt_approve_claim berichtigen oder die Buchung stornieren.",
+        "Nicht anhängbar heißt: mehr als offen ist, oder nicht auf einer Kasse oder einem Bankkonto gebucht. War sie doch die Auszahlung, zuerst den anerkannten Betrag mit receipt_approve_claim berichtigen oder die Buchung stornieren.",
       ]);
       expect(answer.message).toContain("entscheidet ein Mensch, nie ein Assistent");
     }
   });
 
-  test("claim_maybe_paid: an entry with the receipt goes only by reversal; what must not leave stays out; more are counted", async () => {
-    const carries = await refusal(settle(), 409, maybePaid([suspect({ dismissible: false, description: `An ${IBAN}` })]));
-    expect(carries.notes).toEqual([
-      "Es wurde nichts gebucht.",
-      `Vielleicht hat diese Buchung die Auslage schon bezahlt: Nr. 17 vom 01.06.2026 über 45,00 € (entry_id ${suspectId}, trägt den Beleg der Auslage).`,
-      "Trägt eine Buchung den Beleg schon, hilft not_paid_by nicht: mit receipt_attach zuordnen oder mit reverse stornieren.",
-    ]);
+  test("claim_maybe_paid: what must not leave stays out; an open amount that cannot be read is left out, not computed", async () => {
+    for (const open of [null, -1, "4500", 45.5]) {
+      const answer = await refusal(settle(), 409, maybePaid([suspect({ description: `An ${IBAN}` })], open));
+      expect(answer.notes, String(open)).toEqual([
+        "Es wurde nichts gebucht.",
+        `Vielleicht hat diese Buchung die Auslage schon bezahlt: Nr. 17 vom 01.06.2026 über 45,00 € (entry_id ${suspectId}).`,
+      ]);
+    }
   });
 
-  test("claim_maybe_paid names every entry not_paid_by can take, and the CLI shows them all", async () => {
+  test("claim_maybe_paid names at least fifty entries, says how to get the rest, and the CLI shows it all", async () => {
     const id = (index: number) => `ab000001-0000-4000-8000-${String(index).padStart(12, "0")}`;
-    for (const count of [12, 50, 60]) {
-      const answer = await refusal(settle(), 409, maybePaid(Array.from({ length: count }, (_, index) => suspect({ attachable: false, dismissible: index > 0, id: id(index), journal_number: 1000 + index }))));
+    for (const count of [12, 50, 60, 1_000]) {
+      const answer = await refusal(settle(), 409, maybePaid(Array.from({ length: count }, (_, index) => suspect({ attachable: false, id: id(index), journal_number: 1000 + index }))));
       for (const note of answer.notes!) expect(note.length).toBeLessThanOrEqual(400);
       const words = answer.notes!.join(" ");
       for (let index = 0; index < Math.min(count, 50); index += 1) expect(words, `${count}/${index}`).toContain(`Nr. ${1000 + index} vom 01.06.2026 über 45,00 €`);
       const named = words.match(/entry_id/gu)!.length;
       expect(named).toBeGreaterThanOrEqual(Math.min(count, 50));
       if (named === count) expect(words).not.toContain("weitere Buchungen");
-      else expect(words).toContain(`${count - named} weitere Buchungen passen nicht in diese Meldung.`);
-      expect(words).toContain("hilft not_paid_by nicht");
+      else expect(words).toContain(`${count - named} weitere Buchungen passen nicht in diese Meldung: Der nächste Versuch nennt sie, wenn alle bisher genannten in not_paid_by stehen.`);
+      expect(words).toContain("Nicht anhängbar heißt");
       const cli = toPublicError(new ConnectorClientError("x", answer as unknown as Record<string, unknown>), { lang: "de" });
       expect(cli.notes, String(count)).toEqual(answer.notes!);
     }

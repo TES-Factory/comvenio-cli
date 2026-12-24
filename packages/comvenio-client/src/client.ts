@@ -286,15 +286,17 @@ const DETAIL_EXTRA_FIELDS = [
 const CODED_LISTS: Readonly<Record<string, string>> = { audit_auditor_name_similar: "similar_to" };
 /**
  * Lists in the JSON behind a text detail "<code>: {…}", the same way: the entries finance-service 409
- * claim_maybe_paid found (claim_payouts.refuse_other_payments).
+ * claim_maybe_paid found (claim_payouts.refuse_unassigned), with the amount in cents named beside them.
  */
-const CODED_JSON_LISTS: Readonly<Record<string, string>> = { claim_maybe_paid: "entries" };
+const CODED_JSON_LISTS: Readonly<Record<string, { list: string; amount: string }>> = { claim_maybe_paid: { list: "entries", amount: "open_amount_cents" } };
 function listBehindCode(detail: string, code: string): JsonValue | undefined {
   if (!Object.hasOwn(CODED_JSON_LISTS, code)) return undefined;
-  const list = CODED_JSON_LISTS[code]!;
+  const { list, amount } = CODED_JSON_LISTS[code]!;
   try {
-    const value = (JSON.parse(detail.slice(code.length + 1)) as Record<string, unknown> | null)?.[list];
-    return Array.isArray(value) && isJsonValue(value) ? { code, [list]: value } : undefined;
+    const body = JSON.parse(detail.slice(code.length + 1)) as Record<string, unknown> | null;
+    const value = body?.[list];
+    const total = body?.[amount];
+    return Array.isArray(value) && isJsonValue(value) ? { code, ...(typeof total === "number" && Number.isSafeInteger(total) ? { [amount]: total } : {}), [list]: value } : undefined;
   } catch {
     return undefined;
   }

@@ -190,7 +190,8 @@ und gelten für den ganzen Verein (kein `--department`).
    liest die Begründung. `description` ersetzt den Titel der Auslage. Im Journal entsteht noch nichts.
    Derselbe Aufruf berichtigt eine anerkannte Auslage, solange sie nicht erstattet ist: Die Vorschau
    nennt den bisherigen und den neuen Betrag. Ändert sich der Betrag, erhält das Mitglied einen Hinweis
-   mit beiden Beträgen; ohne neue `note` entfällt die bisherige Begründung.
+   mit beiden Beträgen; ohne neue `note` entfällt die bisherige Begründung. Weniger als schon gebucht
+   ist, lässt sich nicht anerkennen; genau dieser Betrag erledigt die Auslage.
 4. Auslage erstatten: `comvenio finance run entry expense_claim_settle --input '{"claim_id": "…",
    "settlement_method": "CASH"}'`. `settlement_method` ist `CASH` (Kasse), `TRANSFER` (Bankkonto, nur
    mit hinterlegter Bankverbindung) oder `OTHER` (mit `money_account_id`). Ohne `money_account_id`
@@ -200,7 +201,7 @@ und gelten für den ganzen Verein (kein `--department`).
    `settled_on` gilt der heutige Tag, ohne `budget_position_id` die Position aus Schritt 3.
    Erstattet wird der offene Betrag: der anerkannte abzüglich der Buchungen, die schon zu dieser
    Auslage gehören. Die Vorschau nennt sie. Ist der offene Betrag nicht zu lesen oder nichts mehr
-   offen, gibt es keine Bestätigung.
+   offen (`claim_nothing_open`), gibt es keine Bestätigung.
 5. Schritt 3 und 4 sind kritisch: `finance run` endet mit der Vorschau. Sie nennt Auslage, Betrag,
    Position, beim Erstatten auch Geldkonto und Tag, und was im Journal geschieht. Erst `comvenio
    action confirm …` führt den Schritt aus. Vorher liest der Connector den Stand erneut; hat er sich
@@ -214,18 +215,27 @@ und `entry_id`. Ob das Geld schon geflossen ist, beantwortet ein Mensch, nie ein
   --input '{"scan_id": "…", "data": {"entry_id": "…"}}'`. Die Buchung bezahlt damit die Auslage, ganz
   oder zum Teil: Die Vorschau nennt ihren Betrag und was danach offen bleibt. Für diesen Betrag folgt
   keine Erstattung mehr, deshalb endet der Befehl mit der Vorschau; erst `comvenio action confirm …`
-  hängt den Beleg an. Ein Beleg des Vereins, der keine Auslage ist, wird wie bisher gleich angehängt.
-- **Nein, etwas anderes:** Schritt 4 mit `"not_paid_by": ["<entry-id>"]` wiederholen (höchstens 50).
+  hängt den Beleg an. Trägt die Buchung schon einen eigenen Beleg oder liegt sie in einem anderen
+  Haushaltsplan, wird ihr nur die Auslage zugeordnet; Buchung und Belegdatei bleiben, wie sie sind.
+  Ein Beleg des Vereins, der keine Auslage ist, wird wie bisher gleich angehängt. „Nicht anhängbar“ in
+  der Meldung heißt: Die Buchung ist höher als der offene Betrag oder steht nicht auf einer Kasse oder
+  einem Bankkonto.
+- **Nein, etwas anderes:** Schritt 4 mit `"not_paid_by": ["<entry-id>"]` wiederholen (höchstens 1000).
   Die Vorschau stellt die Frage noch einmal und nennt die Buchung; erst die Bestätigung bucht. Bei
-  vielen Buchungen nennt der Satz Anzahl und Summe, jede einzelne steht unter `not_paid_by`.
-- **Die Buchung trägt den Beleg schon:** `not_paid_by` hilft nicht. Den Beleg mit `receipt_attach`
-  zuordnen oder die Buchung mit `reverse` stornieren.
+  vielen Buchungen nennt der Satz Anzahl und Summe, jede einzelne steht unter `not_paid_by`. Passen
+  nicht alle Buchungen in die Meldung, nennt der nächste Versuch die übrigen; dafür alle bisher
+  genannten in `not_paid_by` angeben.
 
 **Comvenio zahlt nichts aus.** Das Erstatten verbucht die Auszahlung nur: Das Geld übergibt oder
 überweist der Verein selbst. Im Journal entsteht eine Ausgabe mit eigener Nummer, die auf ihre
 Freigabe wartet (`comvenio finance entry-approve <entry-id>`). Der Beleg gehört danach zu dieser
 Buchung, und die Auslage ist erledigt. Wird die Buchung storniert, ist die Auslage wieder offen: Sie
-lässt sich neu erstatten, bei falschem Betrag vorher mit `receipt_approve_claim` berichtigen. Über die
+lässt sich neu erstatten, bei falschem Betrag vorher mit `receipt_approve_claim` berichtigen.
+
+**Eine erstattete Auslage berichtigen.** Ihr anerkannter Betrag bleibt fest, solange die Auszahlung
+gebucht ist, und die Buchung lässt sich nicht über den offenen Betrag erhöhen (`amount_mismatch`). Der
+Weg: die Buchung mit `reverse` stornieren, den Betrag mit `receipt_approve_claim` berichtigen, mit
+`expense_claim_settle` neu erstatten. Wird die Buchung verkleinert, ist der Rest wieder offen. Über die
 eigene Auslage entscheidet eine zweite Person. Lehnt der Dienst ab, nennt die Meldung den Grund und was zu tun ist.
 
 ### Steuerprofil führen

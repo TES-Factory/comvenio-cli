@@ -17,7 +17,7 @@ const planId = "e5555555-5555-4555-8555-555555555555";
 const positionId = "a1111111-1111-4111-8111-111111111111";
 const cashId = "91111111-9999-4999-8999-999999999999";
 const entryId = "cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcdcd";
-const CLAIM = { books: "c1000001-0000-4000-8000-000000000001", lostAnswer: "c1000001-0000-4000-8000-000000000002", maybePaid: "c1000001-0000-4000-8000-000000000003" } as const;
+const CLAIM = { books: "c1000001-0000-4000-8000-000000000001", lostAnswer: "c1000001-0000-4000-8000-000000000002", maybePaid: "c1000001-0000-4000-8000-000000000003", many: "c1000001-0000-4000-8000-000000000004" } as const;
 const suspectId = "ab000001-0000-4000-8000-000000000001";
 const year = Number(new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(new Date()).slice(0, 4));
 const tool = domainToolName("cai.finance.25.entry_correction");
@@ -38,6 +38,7 @@ type ToolAnswer = { result: { isError?: boolean; structuredContent: Record<strin
 describe("expense_claim_settle through the runtime", () => {
   const posts: { path: string; body: JsonValue }[] = [];
   const paid = new Set<string>();
+  const reads = { now: 0, most: 0 };
   let api: ReturnType<typeof Bun.serve>;
   let store: InMemoryDomainStateStore;
   let server: McpHttpServer;
@@ -57,8 +58,8 @@ describe("expense_claim_settle through the runtime", () => {
           const body = await request.json() as { not_paid_by?: string[] };
           posts.push({ path, body: body as JsonValue });
           if (match[1] === CLAIM.maybePaid && !body.not_paid_by?.includes(suspectId)) {
-            const entries = [{ id: suspectId, journal_number: 17, booking_date: `${year}-01-02`, amount_cents: 4550, description: "Auslage: Getränke Maifest", attachable: true, dismissible: true }];
-            return Response.json({ detail: `claim_maybe_paid: ${JSON.stringify({ entries })}` }, { status: 409 });
+            const entries = [{ id: suspectId, journal_number: 17, booking_date: `${year}-01-02`, amount_cents: 4550, description: "Auslage: Getränke Maifest", attachable: true }];
+            return Response.json({ detail: `claim_maybe_paid: ${JSON.stringify({ open_amount_cents: 4550, entries })}` }, { status: 409 });
           }
           paid.add(match[1]!);
           // Booked in the service, the answer lost on the way back.
@@ -69,6 +70,13 @@ describe("expense_claim_settle through the runtime", () => {
         if (path === `/clubs/${clubId}/finance-plans`) return Response.json([{ id: planId, club_id: clubId, year, status: "ACTIVE", period_start: `${year}-01-01`, period_end: `${year}-12-31` }]);
         if (path === `/clubs/${clubId}/finance-plans/by-id/${planId}/booking-accounts`) {
           return Response.json({ node_kind: "CLUB", node_id: null, node_name: "Verein", accounts: [{ id: cashId, name: "Hauptkasse", kind: "CASH", department_id: null, reason_code: "CLUB_ACCOUNT", reason: "Vereinskonto", default: false, grant_id: null }] });
+        }
+        const many = /^\/entries\/ab0000ff-0000-4000-8000-(\d{12})$/u.exec(path);
+        if (many) {
+          reads.now += 1; reads.most = Math.max(reads.most, reads.now);
+          await Bun.sleep(1);
+          reads.now -= 1;
+          return Response.json({ id: `ab0000ff-0000-4000-8000-${many[1]}`, club_id: clubId, finance_plan_id: planId, budget_position_id: positionId, journal_number: 2000 + Number(many[1]), description: "Getränke", expense_cents: 100, booking_date: `${year}-01-02` });
         }
         if (path === `/entries/${suspectId}`) return Response.json({ id: suspectId, club_id: clubId, finance_plan_id: planId, budget_position_id: positionId, journal_number: 17, description: "Auslage: Getränke Maifest", expense_cents: 4550, booking_date: `${year}-01-02` });
         return Response.json({ detail: "not_found: unexpected" }, { status: 404 });
@@ -135,13 +143,24 @@ describe("expense_claim_settle through the runtime", () => {
     expect(sent().map((post) => (post.body as { not_paid_by?: string[] }).not_paid_by ?? null)).toEqual([null, [suspectId]]);
   });
 
+  test("a thousand entries in not_paid_by: previewed, confirmed and sent whole, read a few at a time", async () => {
+    const ids = Array.from({ length: 1_000 }, (_, index) => `ab0000ff-0000-4000-8000-${String(index).padStart(12, "0")}`);
+    const shown = await settle(CLAIM.many, "e3000001-0000-4000-8000-000000000006", { not_paid_by: ids });
+    expect(shown.result.isError).not.toBe(true);
+    expect(JSON.stringify(shown.result.structuredContent)).toContain("Hat eine dieser 1000 Buchungen zwischen Nr. 2000 und Nr. 2999 (zusammen 1.000,00 €, einzeln unter not_paid_by)");
+    expect((await confirm(shown)).result.isError).not.toBe(true);
+    expect((posts.find((post) => post.path.includes(CLAIM.many))!.body as { not_paid_by: string[] }).not_paid_by).toEqual(ids);
+    expect(reads.most).toBeGreaterThan(1);
+    expect(reads.most).toBeLessThanOrEqual(10);
+  }, 60_000);
+
   test("a lost answer: unknown outcome with the way on; the paid claim gets no second confirmation", async () => {
     const lost = await confirm(await settle(CLAIM.lostAnswer, "e3000001-0000-4000-8000-000000000002"));
     expect(lost.result.isError).toBe(true);
     expect(lost.result.structuredContent).toMatchObject({ code: "OUTCOME_UNKNOWN", next_command: "comvenio finance beleg-liste --status all" });
     expect(String(lost.result.structuredContent.cause)).toContain("Das Geld nicht noch einmal auszahlen");
     const again = await settle(CLAIM.lostAnswer, "e3000001-0000-4000-8000-000000000003");
-    expect(again.result.structuredContent).toMatchObject({ code: "CONFLICT", detail: "claim_not_approved" });
+    expect(again.result.structuredContent).toMatchObject({ code: "CONFLICT", detail: "claim_nothing_open" });
     expect(posts.filter((post) => post.path.includes(CLAIM.lostAnswer))).toHaveLength(1);
   });
 });
