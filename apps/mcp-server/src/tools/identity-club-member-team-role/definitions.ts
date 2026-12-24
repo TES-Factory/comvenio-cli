@@ -90,6 +90,18 @@ const ADMIN_WRITE = ["admin.write"] as const;
 const CLUB_WRITE = ["club.write"] as const;
 const MEMBER_BASIC = ["member.read.basic"] as const;
 const MEMBER_DETAILS = ["member.read.details"] as const;
+// Honors name persons: a write reads whom it concerns before it asks for the confirmation.
+const HONOR_WRITE = [...MEMBER_DETAILS, ...ADMIN_WRITE] as const;
+// Chains and rules are readable with either right; the service decides per department.
+const HONOR_RULES_READ: PermissionPolicy = { ...policy(), any_of: ["manage_honors", "view_members"] };
+
+const honorChainPreflight = route(null, "GET", "member", "/honors/chains/{chain_id}", "preflight");
+const honorListPreflight = route(null, "GET", "member", "/honors/by-club/{club_id}", "preflight");
+const honorPlanningPreflight = route(null, "GET", "member", "/honors/plannings/{planning_id}", "preflight");
+const honorMemberPreflight = route(null, "GET", "member", "/members/{member_id}", "preflight");
+const honorDepartmentPreflight = route(null, "GET", "club", "/departments/by_dep_id/{department_id}", "preflight");
+const honorPositionPreflight = route(null, "GET", "club", "/positions/{position_id}", "preflight");
+const honorFilePreflight = route(null, "GET", "content", "/files/{file_id}", "preflight");
 
 export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefinition>> = Object.freeze({
   "cai.whoami.01.whoami": definition({
@@ -483,6 +495,223 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
   "cai.member.21.period_delete": definition({
     action_id: "cai.member.21.period_delete", domain: "member", source_action: "period-delete", scopes: ADMIN_WRITE,
     permission: policy(["manage_members"]), risk: "critical_write", routes: [route("route.304", "DELETE", "member", "/membership-periods/{period_id}")],
+  }),
+
+  // Honors (member-service /honors). manage_honors holds per club or department; the service checks it
+  // for every honor, chain and planning. Preflights refuse an id of another club before anything is sent.
+  "cai.member.22.honor_chain_list": definition({
+    action_id: "cai.member.22.honor_chain_list", domain: "member", source_action: "honor-chain-list", scopes: MEMBER_BASIC,
+    permission: HONOR_RULES_READ,
+    routes: [route(null, "GET", "member", "/honors/chains/by-club/{club_id}")],
+  }),
+  "cai.member.23.honor_chain_show": definition({
+    action_id: "cai.member.23.honor_chain_show", domain: "member", source_action: "honor-chain-show", scopes: MEMBER_BASIC,
+    permission: HONOR_RULES_READ,
+    routes: [route(null, "GET", "member", "/honors/chains/{chain_id}")],
+  }),
+  "cai.member.24.honor_chain_create": definition({
+    action_id: "cai.member.24.honor_chain_create", domain: "member", source_action: "honor-chain-create", scopes: ADMIN_WRITE,
+    permission: policy(["manage_honors"]), risk: "reversible_write",
+    routes: [
+      honorDepartmentPreflight,
+      honorPositionPreflight,
+      honorFilePreflight,
+      route(null, "POST", "member", "/honors/chains"),
+    ],
+  }),
+  "cai.member.25.honor_chain_update": definition({
+    action_id: "cai.member.25.honor_chain_update", domain: "member", source_action: "honor-chain-update", scopes: ADMIN_WRITE,
+    permission: policy(["manage_honors"]), risk: "reversible_write",
+    routes: [
+      honorChainPreflight,
+      honorDepartmentPreflight,
+      honorPositionPreflight,
+      honorFilePreflight,
+      route(null, "PATCH", "member", "/honors/chains/{chain_id}"),
+    ],
+  }),
+  "cai.member.26.honor_chain_delete": definition({
+    action_id: "cai.member.26.honor_chain_delete", domain: "member", source_action: "honor-chain-delete", scopes: ADMIN_WRITE,
+    permission: policy(["manage_honors"]), risk: "critical_write",
+    routes: [
+      honorChainPreflight,
+      route(null, "DELETE", "member", "/honors/chains/{chain_id}"),
+    ],
+  }),
+  "cai.member.27.honor_rule_list": definition({
+    action_id: "cai.member.27.honor_rule_list", domain: "member", source_action: "honor-rule-list", scopes: MEMBER_BASIC,
+    permission: HONOR_RULES_READ,
+    routes: [
+      route(null, "GET", "member", "/honors/rules/by-club/{club_id}"),
+      honorChainPreflight,
+      route(null, "GET", "member", "/honors/rules/by-chain/{chain_id}"),
+    ],
+  }),
+  "cai.member.28.honor_rule_create": definition({
+    action_id: "cai.member.28.honor_rule_create", domain: "member", source_action: "honor-rule-create", scopes: ADMIN_WRITE,
+    permission: policy(["manage_honors"]), risk: "reversible_write",
+    routes: [
+      honorFilePreflight,
+      route(null, "POST", "member", "/honors/rules"),
+    ],
+  }),
+  "cai.member.29.honor_rule_update": definition({
+    action_id: "cai.member.29.honor_rule_update", domain: "member", source_action: "honor-rule-update", scopes: ADMIN_WRITE,
+    permission: policy(["manage_honors"]), risk: "reversible_write",
+    routes: [
+      route(null, "GET", "member", "/honors/rules/by-club/{club_id}", "preflight"),
+      honorFilePreflight,
+      route(null, "PATCH", "member", "/honors/rules/{rule_id}"),
+    ],
+  }),
+  "cai.member.30.honor_rule_delete": definition({
+    action_id: "cai.member.30.honor_rule_delete", domain: "member", source_action: "honor-rule-delete", scopes: ADMIN_WRITE,
+    permission: policy(["manage_honors"]), risk: "critical_write",
+    routes: [
+      route(null, "GET", "member", "/honors/rules/by-club/{club_id}", "preflight"),
+      route(null, "DELETE", "member", "/honors/rules/{rule_id}"),
+    ],
+  }),
+  "cai.member.31.honor_list": definition({
+    action_id: "cai.member.31.honor_list", domain: "member", source_action: "honor-list", scopes: MEMBER_DETAILS,
+    permission: policy(["manage_honors"]),
+    routes: [
+      route(null, "GET", "member", "/honors/by-club/{club_id}"),
+      route(null, "GET", "member", "/honors/by-member/{member_id}"),
+    ],
+  }),
+  "cai.member.32.honor_awarded": definition({
+    action_id: "cai.member.32.honor_awarded", domain: "member", source_action: "honor-awarded", scopes: MEMBER_DETAILS,
+    permission: policy(["view_honors"]),
+    routes: [route(null, "GET", "member", "/honors/by-member/{member_id}/confirmed")],
+  }),
+  // An open honor needs manage_honors, an awarded one view_honors.
+  "cai.member.33.honor_show": definition({
+    action_id: "cai.member.33.honor_show", domain: "member", source_action: "honor-show", scopes: MEMBER_DETAILS,
+    permission: { ...policy(), any_of: ["manage_honors", "view_honors"] },
+    routes: [route(null, "GET", "member", "/honors/{honor_id}")],
+  }),
+  // The member is told at once, by inbox, email or push: a write with confirmation, not a plain create.
+  "cai.member.34.honor_create": definition({
+    action_id: "cai.member.34.honor_create", domain: "member", source_action: "honor-create", scopes: HONOR_WRITE,
+    permission: policy(["manage_honors"]), risk: "critical_write",
+    routes: [
+      honorMemberPreflight,
+      honorDepartmentPreflight,
+      route(null, "POST", "member", "/honors/"),
+    ],
+  }),
+  "cai.member.35.honor_update": definition({
+    action_id: "cai.member.35.honor_update", domain: "member", source_action: "honor-update", scopes: HONOR_WRITE,
+    permission: policy(["manage_honors"]), risk: "reversible_write",
+    routes: [
+      honorListPreflight,
+      route(null, "PATCH", "member", "/honors/{honor_id}"),
+    ],
+  }),
+  "cai.member.36.honor_delete": definition({
+    action_id: "cai.member.36.honor_delete", domain: "member", source_action: "honor-delete", scopes: HONOR_WRITE,
+    permission: policy(["manage_honors"]), risk: "critical_write",
+    routes: [
+      honorListPreflight,
+      honorMemberPreflight,
+      route(null, "POST", "member", "/honors/bulk-delete"),
+    ],
+  }),
+  "cai.member.37.honor_mark": definition({
+    action_id: "cai.member.37.honor_mark", domain: "member", source_action: "honor-mark", scopes: HONOR_WRITE,
+    permission: policy(["manage_honors"]), risk: "critical_write",
+    routes: [
+      honorPlanningPreflight,
+      honorListPreflight,
+      honorMemberPreflight,
+      route(null, "POST", "member", "/honors/bulk-mark-honored"),
+      route(null, "PATCH", "member", "/honors/plannings/{planning_id}"),
+    ],
+  }),
+  "cai.member.38.honor_due": definition({
+    action_id: "cai.member.38.honor_due", domain: "member", source_action: "honor-due", scopes: MEMBER_DETAILS,
+    permission: policy(["manage_honors"]),
+    routes: [route(null, "POST", "member", "/honors/compute-due", "read")],
+  }),
+  "cai.member.39.honor_create_from_due": definition({
+    action_id: "cai.member.39.honor_create_from_due", domain: "member", source_action: "honor-create-from-due", scopes: HONOR_WRITE,
+    permission: policy(["manage_honors"]), risk: "critical_write",
+    routes: [
+      route(null, "POST", "member", "/honors/compute-due", "preflight"),
+      route(null, "POST", "member", "/honors/create-from-due"),
+    ],
+  }),
+  "cai.member.40.honor_planning_list": definition({
+    action_id: "cai.member.40.honor_planning_list", domain: "member", source_action: "honor-planning-list", scopes: MEMBER_DETAILS,
+    permission: policy(["manage_honors"]),
+    routes: [route(null, "GET", "member", "/honors/plannings/by-club/{club_id}")],
+  }),
+  "cai.member.41.honor_planning_show": definition({
+    action_id: "cai.member.41.honor_planning_show", domain: "member", source_action: "honor-planning-show", scopes: MEMBER_DETAILS,
+    permission: policy(["manage_honors"]),
+    routes: [route(null, "GET", "member", "/honors/plannings/{planning_id}")],
+  }),
+  "cai.member.42.honor_planning_create": definition({
+    action_id: "cai.member.42.honor_planning_create", domain: "member", source_action: "honor-planning-create", scopes: HONOR_WRITE,
+    permission: policy(["manage_honors"]), risk: "reversible_write",
+    routes: [
+      route(null, "GET", "event", "/events/{event_id}", "preflight"),
+      honorDepartmentPreflight,
+      honorPositionPreflight,
+      honorListPreflight,
+      route(null, "POST", "member", "/honors/plannings"),
+    ],
+  }),
+  "cai.member.43.honor_planning_update": definition({
+    action_id: "cai.member.43.honor_planning_update", domain: "member", source_action: "honor-planning-update", scopes: HONOR_WRITE,
+    permission: policy(["manage_honors"]), risk: "reversible_write",
+    routes: [
+      honorPlanningPreflight,
+      honorDepartmentPreflight,
+      honorPositionPreflight,
+      route(null, "PATCH", "member", "/honors/plannings/{planning_id}"),
+    ],
+  }),
+  "cai.member.44.honor_planning_delete": definition({
+    action_id: "cai.member.44.honor_planning_delete", domain: "member", source_action: "honor-planning-delete", scopes: HONOR_WRITE,
+    permission: policy(["manage_honors"]), risk: "critical_write",
+    routes: [
+      honorPlanningPreflight,
+      route(null, "DELETE", "member", "/honors/plannings/{planning_id}"),
+    ],
+  }),
+  "cai.member.45.honor_certificate_start": definition({
+    action_id: "cai.member.45.honor_certificate_start", domain: "member", source_action: "honor-certificate-start", scopes: HONOR_WRITE,
+    permission: policy(["manage_honors"]), risk: "critical_write",
+    routes: [
+      honorPlanningPreflight,
+      honorListPreflight,
+      honorMemberPreflight,
+      route(null, "POST", "member", "/honors/start-certificate-job"),
+    ],
+  }),
+  // The letters carry the postal address of the members.
+  "cai.member.46.honor_invitation_start": definition({
+    action_id: "cai.member.46.honor_invitation_start", domain: "member", source_action: "honor-invitation-start", scopes: HONOR_WRITE,
+    permission: policy(["manage_honors", "view_members_details"]), risk: "critical_write",
+    routes: [
+      honorPlanningPreflight,
+      honorListPreflight,
+      honorMemberPreflight,
+      route(null, "POST", "member", "/honors/start-invitation-job"),
+    ],
+  }),
+  "cai.member.47.honor_document_delete": definition({
+    action_id: "cai.member.47.honor_document_delete", domain: "member", source_action: "honor-document-delete", scopes: HONOR_WRITE,
+    permission: policy(["manage_honors"]), risk: "critical_write",
+    routes: [
+      honorPlanningPreflight,
+      honorListPreflight,
+      honorMemberPreflight,
+      route(null, "POST", "member", "/honors/bulk-delete-certificates"),
+      route(null, "POST", "member", "/honors/bulk-delete-invitations"),
+    ],
   }),
 
   "cai.team.01.list": definition({

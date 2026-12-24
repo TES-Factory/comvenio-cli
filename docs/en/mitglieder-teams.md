@@ -2,7 +2,7 @@
 id: mitglieder-teams
 kategorie: thema
 domaenen: [member, team]
-stichwoerter: [members, teams, squads, roster, families, membership-status, season, resource-priorities]
+stichwoerter: [members, teams, squads, roster, families, membership-status, honors, certificates, anniversaries, season, resource-priorities]
 ---
 
 # Members and teams
@@ -10,7 +10,7 @@ stichwoerter: [members, teams, squads, roster, families, membership-status, seas
 ## Purpose
 
 Through the actions of the `member`, `team` and `teams` domains, a club manages its members, families,
-membership statuses and membership periods, as well as the permanent team master data including
+membership statuses, membership periods and honors, as well as the permanent team master data including
 squads and resource priorities, plus seasonal team management — seasons, season rosters, competitions,
 iCal synchronization and team appointments.
 
@@ -23,6 +23,10 @@ Sign in with `comvenio login`; which actions your club enables and which scopes 
   the club.
 - Creating, updating or deleting members, families, membership statuses, membership periods and team
   master data requires the `manage_members` permission in the club.
+- Reading, creating, updating or deleting honors and plannings requires the `manage_honors` permission,
+  in the whole club or in the department of the honor. `view_honors` is enough for the awarded honors of
+  a member, and the member visibility permission also shows chains and rules. Invitations carry postal
+  addresses and additionally need `view_members_details`.
 - `--json` returns the unchanged response for scripts and agents.
 - Instead of `--input '<json>'`, larger inputs can also be passed with `--file <path>` (UTF-8 JSON).
 
@@ -119,6 +123,115 @@ comvenio action call cai.member.21.period_delete --input '{"period_id":"<period-
 comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
   --idempotency-key <key> --json
 ```
+
+### Honors
+
+An honor chain (such as "Membership") has rules (such as "Silver" after 25 years). From them Comvenio
+computes who should be honored by a given date. An honor is open at first and recorded once it has been
+awarded. A planning bundles open honors for an event.
+
+**Maintaining chains and rules**
+
+1. View chains and rules, or show one chain with its rules.
+2. Create a chain, then its rules. A rule by years needs `min_years`; an honor the club awards freely
+   gets `"award_mode":"MANUAL"`.
+3. Update or delete. Deleting is critical; honors that already exist stay.
+
+```bash
+comvenio action call cai.member.22.honor_chain_list --json
+comvenio action call cai.member.23.honor_chain_show --input '{"chain_id":"<chain-id>"}' --json
+comvenio action call cai.member.24.honor_chain_create \
+  --input '{"chain":{"name":"Membership","honor_type":"MEMBERSHIP_ANNIVERSARY"}}' --json
+comvenio action call cai.member.25.honor_chain_update \
+  --input '{"chain_id":"<chain-id>","changes":{"description":"Loyalty to the club"}}' --json
+comvenio action call cai.member.27.honor_rule_list --input '{"chain_id":"<chain-id>"}' --json
+comvenio action call cai.member.28.honor_rule_create \
+  --input '{"rule":{"honor_chain_id":"<chain-id>","name":"Silver","min_years":25}}' --json
+comvenio action call cai.member.29.honor_rule_update \
+  --input '{"rule_id":"<rule-id>","changes":{"name":"Silver badge of honor"}}' --json
+comvenio action call cai.member.30.honor_rule_delete --input '{"rule_id":"<rule-id>"}' --json
+comvenio action call cai.member.26.honor_chain_delete --input '{"chain_id":"<chain-id>"}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
+  --idempotency-key <key> --json
+```
+
+**Finding and creating due honors**
+
+1. Compute with a cutoff date who should receive an honor. This changes nothing.
+2. Create open honors from it: the preview names the number and the persons. All missing levels of a
+   member are created; the members get no message.
+
+```bash
+comvenio action call cai.member.38.honor_due --input '{"cutoff_date":"2026-12-31"}' --json
+comvenio action call cai.member.39.honor_create_from_due \
+  --input '{"cutoff_date":"2026-12-31","honor_chain_id":"<chain-id>"}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
+  --idempotency-key <key> --json
+```
+
+**Reading, creating, updating and deleting honors**
+
+1. Read the honors of the club or of one member, if wanted only open (`open`) or awarded (`awarded`)
+   ones. `cai.member.32.honor_awarded` shows the awarded honors of a member to everyone who may see
+   honors in the club.
+2. Create a single honor, for example an earlier one with `honored_at`. Note: a member with a Comvenio
+   account immediately gets the message "Du hast eine Ehrung erhalten", even for an open honor. That is
+   why a preview comes first.
+3. Change title, date or note; for an honor already awarded also correct the date of the award or take
+   it back with `null`.
+4. Delete one or several honors (up to 200).
+
+```bash
+comvenio action call cai.member.31.honor_list --input '{"status":"open","limit":50}' --json
+comvenio action call cai.member.31.honor_list --input '{"member_id":"<member-id>"}' --json
+comvenio action call cai.member.32.honor_awarded --input '{"member_id":"<member-id>"}' --json
+comvenio action call cai.member.33.honor_show --input '{"honor_id":"<honor-id>"}' --json
+comvenio action call cai.member.34.honor_create \
+  --input '{"honor":{"member_id":"<member-id>","title":"Badge of merit","honor_type":"CUSTOM","due_date":"2026-05-01"}}' --json
+comvenio action call cai.member.35.honor_update \
+  --input '{"honor_id":"<honor-id>","changes":{"title":"Golden badge of merit"}}' --json
+comvenio action call cai.member.36.honor_delete --input '{"honor_ids":["<honor-id>"]}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
+  --idempotency-key <key> --json
+```
+
+**Planning an awards evening and awarding**
+
+1. Create a planning with an event and open honors; title and time come from the event. Adapt the
+   invitation letter with `invitation_template` (`body_template` with placeholders such as
+   `{{MEMBER_NAME}}` and `{{HONOR_TITLE}}`).
+2. Have the invitations generated. Nothing is sent: the letters are stored as PDFs in the club's files
+   under `Mitglieder/Ehrungen`; the club prints and sends them itself.
+3. Have the certificates generated, for a planning or for single honors. Without a template the AI
+   designs the certificate. Existing certificates and invitations are replaced.
+4. Both keep running in the background. A document is finished only when `cai.member.31.honor_list`
+   shows a new `certificate_file_id` or `invitation_file_id` for the honor.
+5. Record the honors after the event. With `planning_id` the time of the event counts and the planning
+   is closed. Something appears in the club feed only with `"publish_feed":true`.
+6. Delete faulty documents, or delete a planning; the honors stay.
+
+```bash
+comvenio action call cai.member.42.honor_planning_create \
+  --input '{"planning":{"event_id":"<event-id>","honor_ids":["<honor-id>"],"title":"Awards evening"}}' --json
+comvenio action call cai.member.40.honor_planning_list --json
+comvenio action call cai.member.41.honor_planning_show --input '{"planning_id":"<planning-id>"}' --json
+comvenio action call cai.member.43.honor_planning_update \
+  --input '{"planning_id":"<planning-id>","changes":{"invitation_template":{"sender_name":"The board"}}}' --json
+comvenio action call cai.member.46.honor_invitation_start --input '{"planning_id":"<planning-id>"}' --json
+comvenio action call cai.member.45.honor_certificate_start \
+  --input '{"planning_id":"<planning-id>","date_format":"en_long"}' --json
+comvenio action call cai.member.37.honor_mark --input '{"planning_id":"<planning-id>"}' --json
+comvenio action call cai.member.37.honor_mark \
+  --input '{"honor_ids":["<honor-id>"],"honored_at":"2026-05-01","publish_feed":true}' --json
+comvenio action call cai.member.47.honor_document_delete \
+  --input '{"kind":"certificate","honor_ids":["<honor-id>"]}' --json
+comvenio action call cai.member.44.honor_planning_delete --input '{"planning_id":"<planning-id>"}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
+  --idempotency-key <key> --json
+```
+
+For several honors, `complete` says whether all of them are done; `missing_ids` names the others. If an
+id does not belong to the club, nothing is changed for any honor.
 
 ### Managing teams (master data)
 
@@ -333,6 +446,32 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
 - `cai.member.19.period_add` — period-add (change) · Scopes: `admin.write`
 - `cai.member.20.period_update` — period-update (change) · Scopes: `admin.write`
 - `cai.member.21.period_delete` — period-delete (change with confirmation) · Scopes: `admin.write`
+- `cai.member.22.honor_chain_list` — honor-chain-list (read) · Scopes: `member.read.basic`
+- `cai.member.23.honor_chain_show` — honor-chain-show (read) · Scopes: `member.read.basic`
+- `cai.member.24.honor_chain_create` — honor-chain-create (change) · Scopes: `admin.write`
+- `cai.member.25.honor_chain_update` — honor-chain-update (change) · Scopes: `admin.write`
+- `cai.member.26.honor_chain_delete` — honor-chain-delete (change with confirmation) · Scopes: `admin.write`
+- `cai.member.27.honor_rule_list` — honor-rule-list (read) · Scopes: `member.read.basic`
+- `cai.member.28.honor_rule_create` — honor-rule-create (change) · Scopes: `admin.write`
+- `cai.member.29.honor_rule_update` — honor-rule-update (change) · Scopes: `admin.write`
+- `cai.member.30.honor_rule_delete` — honor-rule-delete (change with confirmation) · Scopes: `admin.write`
+- `cai.member.31.honor_list` — honor-list (read) · Scopes: `member.read.details`
+- `cai.member.32.honor_awarded` — honor-awarded (read) · Scopes: `member.read.details`
+- `cai.member.33.honor_show` — honor-show (read) · Scopes: `member.read.details`
+- `cai.member.34.honor_create` — honor-create (change with confirmation) · Scopes: `member.read.details`, `admin.write`
+- `cai.member.35.honor_update` — honor-update (change) · Scopes: `member.read.details`, `admin.write`
+- `cai.member.36.honor_delete` — honor-delete (change with confirmation) · Scopes: `member.read.details`, `admin.write`
+- `cai.member.37.honor_mark` — honor-mark (change with confirmation) · Scopes: `member.read.details`, `admin.write`
+- `cai.member.38.honor_due` — honor-due (read) · Scopes: `member.read.details`
+- `cai.member.39.honor_create_from_due` — honor-create-from-due (change with confirmation) · Scopes: `member.read.details`, `admin.write`
+- `cai.member.40.honor_planning_list` — honor-planning-list (read) · Scopes: `member.read.details`
+- `cai.member.41.honor_planning_show` — honor-planning-show (read) · Scopes: `member.read.details`
+- `cai.member.42.honor_planning_create` — honor-planning-create (change) · Scopes: `member.read.details`, `admin.write`
+- `cai.member.43.honor_planning_update` — honor-planning-update (change) · Scopes: `member.read.details`, `admin.write`
+- `cai.member.44.honor_planning_delete` — honor-planning-delete (change with confirmation) · Scopes: `member.read.details`, `admin.write`
+- `cai.member.45.honor_certificate_start` — honor-certificate-start (change with confirmation) · Scopes: `member.read.details`, `admin.write`
+- `cai.member.46.honor_invitation_start` — honor-invitation-start (change with confirmation) · Scopes: `member.read.details`, `admin.write`
+- `cai.member.47.honor_document_delete` — honor-document-delete (change with confirmation) · Scopes: `member.read.details`, `admin.write`
 - Fields and values: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"member"}'` (the sign-in sets `club_id` — never in `--input`)
 
 **team**

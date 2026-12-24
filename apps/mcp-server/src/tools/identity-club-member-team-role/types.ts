@@ -85,6 +85,33 @@ export const K7_ACTION_IDS = [
   "cai.member.19.period_add",
   "cai.member.20.period_update",
   "cai.member.21.period_delete",
+  // Honors: chains, rules, due and awarded honors, plannings, certificates and invitations.
+  "cai.member.22.honor_chain_list",
+  "cai.member.23.honor_chain_show",
+  "cai.member.24.honor_chain_create",
+  "cai.member.25.honor_chain_update",
+  "cai.member.26.honor_chain_delete",
+  "cai.member.27.honor_rule_list",
+  "cai.member.28.honor_rule_create",
+  "cai.member.29.honor_rule_update",
+  "cai.member.30.honor_rule_delete",
+  "cai.member.31.honor_list",
+  "cai.member.32.honor_awarded",
+  "cai.member.33.honor_show",
+  "cai.member.34.honor_create",
+  "cai.member.35.honor_update",
+  "cai.member.36.honor_delete",
+  "cai.member.37.honor_mark",
+  "cai.member.38.honor_due",
+  "cai.member.39.honor_create_from_due",
+  "cai.member.40.honor_planning_list",
+  "cai.member.41.honor_planning_show",
+  "cai.member.42.honor_planning_create",
+  "cai.member.43.honor_planning_update",
+  "cai.member.44.honor_planning_delete",
+  "cai.member.45.honor_certificate_start",
+  "cai.member.46.honor_invitation_start",
+  "cai.member.47.honor_document_delete",
   "cai.team.01.list",
   "cai.team.02.show",
   "cai.team.03.create",
@@ -181,6 +208,7 @@ export const K7_ACTION_IDS = [
 ] as const;
 
 export type K7ActionId = (typeof K7_ACTION_IDS)[number];
+export type HonorActionId = Extract<K7ActionId, `cai.member.${string}.honor_${string}`>;
 export type K7Domain = "whoami" | "club" | "member" | "team" | "teams" | "role" | "feedback" | "chronicle" | "profile" | "persona" | "follow" | "notification";
 export type K7ExecutionGate = "inline" | "write_safety" | "job" | "blocked";
 export type K7PublicationState = "implemented" | "blocked";
@@ -232,6 +260,8 @@ export interface K7ExecutionRequest {
 export interface K7PreparedConfirmation {
   safe_summary: string;
   bound: { [key: string]: JsonValue };
+  /** What the action does to how many records, for the numbers beside the sentence; without it they say 1. */
+  affected?: { kind: "creates" | "updates" | "deletes"; count: number };
 }
 
 export type K7ConfirmationPreparer = (

@@ -2,7 +2,7 @@
 id: mitglieder-teams
 kategorie: thema
 domaenen: [member, team]
-stichwoerter: [mitglieder, teams, mannschaften, kader, familien, mitgliedsstatus, saison, ressourcen-prioritäten]
+stichwoerter: [mitglieder, teams, mannschaften, kader, familien, mitgliedsstatus, ehrungen, urkunden, jubiläen, saison, ressourcen-prioritäten]
 ---
 
 # Mitglieder und Teams
@@ -10,8 +10,8 @@ stichwoerter: [mitglieder, teams, mannschaften, kader, familien, mitgliedsstatus
 ## Wozu
 
 Über die Actions der Domänen `member`, `team` und `teams` verwaltet ein Verein seine Mitglieder, Familien,
-Mitgliedsstatus und Mitgliedschaftszeiträume sowie die dauerhaften Team-Stammdaten samt Kader und
-Ressourcen-Prioritäten, dazu die saisonale Mannschaftsverwaltung — Saisons, Saison-Kader, Wettbewerbe,
+Mitgliedsstatus, Mitgliedschaftszeiträume und Ehrungen sowie die dauerhaften Team-Stammdaten samt Kader
+und Ressourcen-Prioritäten, dazu die saisonale Mannschaftsverwaltung — Saisons, Saison-Kader, Wettbewerbe,
 iCal-Synchronisation und Mannschaftstermine.
 
 ## Voraussetzungen und Rechte
@@ -23,6 +23,10 @@ zeigt `comvenio action list --json`.
   im Verein.
 - Mitglieder, Familien, Mitgliedsstatus, Mitgliedschaftszeiträume und Team-Stammdaten anlegen, ändern
   oder löschen erfordert das Recht `manage_members` im Verein.
+- Ehrungen und Planungen lesen, anlegen, ändern oder löschen erfordert das Recht `manage_honors`, im
+  ganzen Verein oder in der Abteilung der Ehrung. Verliehene Ehrungen eines Mitglieds zeigt schon
+  `view_honors`, Ketten und Regeln auch die Mitglieder-Sichtberechtigung. Einladungen tragen Anschriften
+  und brauchen zusätzlich `view_members_details`.
 - `--json` liefert die unveränderte Antwort für Skripte und Agenten.
 - Umfangreiche Eingaben lassen sich statt `--input '<json>'` auch mit `--file <pfad>` (UTF-8-JSON)
   übergeben.
@@ -120,6 +124,115 @@ comvenio action call cai.member.21.period_delete --input '{"period_id":"<period-
 comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
   --idempotency-key <schlüssel> --json
 ```
+
+### Ehrungen
+
+Eine Ehrungskette (etwa „Mitgliedschaft“) hat Regeln (etwa „Silber“ nach 25 Jahren). Daraus berechnet
+Comvenio, wer bis zu einem Stichtag geehrt werden soll. Eine Ehrung ist erst offen und nach der
+Verleihung vermerkt. Eine Planung bündelt offene Ehrungen für eine Veranstaltung.
+
+**Ketten und Regeln pflegen**
+
+1. Ketten und Regeln ansehen, eine Kette mit ihren Regeln zeigen.
+2. Kette anlegen, dann ihre Regeln. Eine Regel nach Jahren braucht `min_years`; eine Ehrung, die der
+   Verein frei vergibt, bekommt `"award_mode":"MANUAL"`.
+3. Ändern oder löschen. Löschen ist kritisch; Ehrungen, die es schon gibt, bleiben.
+
+```bash
+comvenio action call cai.member.22.honor_chain_list --json
+comvenio action call cai.member.23.honor_chain_show --input '{"chain_id":"<ketten-id>"}' --json
+comvenio action call cai.member.24.honor_chain_create \
+  --input '{"chain":{"name":"Mitgliedschaft","honor_type":"MEMBERSHIP_ANNIVERSARY"}}' --json
+comvenio action call cai.member.25.honor_chain_update \
+  --input '{"chain_id":"<ketten-id>","changes":{"description":"Treue zum Verein"}}' --json
+comvenio action call cai.member.27.honor_rule_list --input '{"chain_id":"<ketten-id>"}' --json
+comvenio action call cai.member.28.honor_rule_create \
+  --input '{"rule":{"honor_chain_id":"<ketten-id>","name":"Silber","min_years":25}}' --json
+comvenio action call cai.member.29.honor_rule_update \
+  --input '{"rule_id":"<regel-id>","changes":{"name":"Silberne Ehrennadel"}}' --json
+comvenio action call cai.member.30.honor_rule_delete --input '{"rule_id":"<regel-id>"}' --json
+comvenio action call cai.member.26.honor_chain_delete --input '{"chain_id":"<ketten-id>"}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
+  --idempotency-key <schlüssel> --json
+```
+
+**Fällige Ehrungen finden und anlegen**
+
+1. Mit einem Stichtag berechnen, wer eine Ehrung bekommen soll. Das ändert nichts.
+2. Daraus offene Ehrungen anlegen: Die Vorschau nennt Zahl und Namen. Es entstehen alle noch fehlenden
+   Stufen je Mitglied; die Mitglieder bekommen dabei keine Nachricht.
+
+```bash
+comvenio action call cai.member.38.honor_due --input '{"cutoff_date":"2026-12-31"}' --json
+comvenio action call cai.member.39.honor_create_from_due \
+  --input '{"cutoff_date":"2026-12-31","honor_chain_id":"<ketten-id>"}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
+  --idempotency-key <schlüssel> --json
+```
+
+**Ehrungen lesen, anlegen, ändern und löschen**
+
+1. Ehrungen des Vereins oder eines Mitglieds lesen, auf Wunsch nur offene (`open`) oder verliehene
+   (`awarded`). `cai.member.32.honor_awarded` zeigt die verliehenen Ehrungen eines Mitglieds allen, die
+   im Verein Ehrungen sehen dürfen.
+2. Eine einzelne Ehrung anlegen, etwa eine frühere mit `honored_at`. Achtung: Ein Mitglied mit
+   Comvenio-Konto bekommt sofort die Nachricht „Du hast eine Ehrung erhalten“, auch bei einer offenen
+   Ehrung. Darum steht davor eine Vorschau.
+3. Titel, Datum oder Notiz ändern; bei einer schon verliehenen Ehrung auch das Datum der Verleihung
+   berichtigen oder mit `null` zurücknehmen.
+4. Eine oder mehrere Ehrungen (bis 200) löschen.
+
+```bash
+comvenio action call cai.member.31.honor_list --input '{"status":"open","limit":50}' --json
+comvenio action call cai.member.31.honor_list --input '{"member_id":"<member-id>"}' --json
+comvenio action call cai.member.32.honor_awarded --input '{"member_id":"<member-id>"}' --json
+comvenio action call cai.member.33.honor_show --input '{"honor_id":"<ehrungs-id>"}' --json
+comvenio action call cai.member.34.honor_create \
+  --input '{"honor":{"member_id":"<member-id>","title":"Verdienstnadel","honor_type":"CUSTOM","due_date":"2026-05-01"}}' --json
+comvenio action call cai.member.35.honor_update \
+  --input '{"honor_id":"<ehrungs-id>","changes":{"title":"Goldene Verdienstnadel"}}' --json
+comvenio action call cai.member.36.honor_delete --input '{"honor_ids":["<ehrungs-id>"]}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
+  --idempotency-key <schlüssel> --json
+```
+
+**Einen Ehrungsabend planen und verleihen**
+
+1. Planung mit Veranstaltung und offenen Ehrungen anlegen; Titel und Zeit kommen aus der Veranstaltung.
+   Mit `invitation_template` den Einladungsbrief anpassen (`body_template` mit Platzhaltern wie
+   `{{MEMBER_NAME}}` und `{{HONOR_TITLE}}`).
+2. Einladungen erzeugen lassen. Verschickt wird nichts: Die Briefe liegen danach als PDF in den Dateien
+   des Vereins unter `Mitglieder/Ehrungen`; drucken und verschicken muss sie der Verein selbst.
+3. Urkunden erzeugen lassen, für eine Planung oder für einzelne Ehrungen. Ohne Vorlage gestaltet die KI
+   die Urkunde. Vorhandene Urkunden und Einladungen werden ersetzt.
+4. Beides läuft im Hintergrund weiter. Fertig ist ein Dokument erst, wenn `cai.member.31.honor_list` bei
+   der Ehrung eine neue `certificate_file_id` oder `invitation_file_id` zeigt.
+5. Nach der Veranstaltung die Ehrungen vermerken. Mit `planning_id` gilt die Zeit der Veranstaltung, und
+   die Planung wird abgeschlossen. In den Vereins-Feed kommt nur mit `"publish_feed":true` etwas.
+6. Fehlerhafte Dokumente löschen oder eine Planung löschen; die Ehrungen bleiben.
+
+```bash
+comvenio action call cai.member.42.honor_planning_create \
+  --input '{"planning":{"event_id":"<event-id>","honor_ids":["<ehrungs-id>"],"title":"Ehrungsabend"}}' --json
+comvenio action call cai.member.40.honor_planning_list --json
+comvenio action call cai.member.41.honor_planning_show --input '{"planning_id":"<planungs-id>"}' --json
+comvenio action call cai.member.43.honor_planning_update \
+  --input '{"planning_id":"<planungs-id>","changes":{"invitation_template":{"sender_name":"Der Vorstand"}}}' --json
+comvenio action call cai.member.46.honor_invitation_start --input '{"planning_id":"<planungs-id>"}' --json
+comvenio action call cai.member.45.honor_certificate_start \
+  --input '{"planning_id":"<planungs-id>","date_format":"de_long"}' --json
+comvenio action call cai.member.37.honor_mark --input '{"planning_id":"<planungs-id>"}' --json
+comvenio action call cai.member.37.honor_mark \
+  --input '{"honor_ids":["<ehrungs-id>"],"honored_at":"2026-05-01","publish_feed":true}' --json
+comvenio action call cai.member.47.honor_document_delete \
+  --input '{"kind":"certificate","honor_ids":["<ehrungs-id>"]}' --json
+comvenio action call cai.member.44.honor_planning_delete --input '{"planning_id":"<planungs-id>"}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
+  --idempotency-key <schlüssel> --json
+```
+
+Bei mehreren Ehrungen sagt `complete`, ob alle erledigt sind; `missing_ids` nennt die übrigen. Gehört
+eine Kennung nicht zum Verein, wird für keine Ehrung etwas geändert.
 
 ### Teams verwalten (Stammdaten)
 
@@ -338,6 +451,32 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
 - `cai.member.19.period_add` — period-add (ändern) · Scopes: `admin.write`
 - `cai.member.20.period_update` — period-update (ändern) · Scopes: `admin.write`
 - `cai.member.21.period_delete` — period-delete (ändern mit Bestätigung) · Scopes: `admin.write`
+- `cai.member.22.honor_chain_list` — honor-chain-list (lesen) · Scopes: `member.read.basic`
+- `cai.member.23.honor_chain_show` — honor-chain-show (lesen) · Scopes: `member.read.basic`
+- `cai.member.24.honor_chain_create` — honor-chain-create (ändern) · Scopes: `admin.write`
+- `cai.member.25.honor_chain_update` — honor-chain-update (ändern) · Scopes: `admin.write`
+- `cai.member.26.honor_chain_delete` — honor-chain-delete (ändern mit Bestätigung) · Scopes: `admin.write`
+- `cai.member.27.honor_rule_list` — honor-rule-list (lesen) · Scopes: `member.read.basic`
+- `cai.member.28.honor_rule_create` — honor-rule-create (ändern) · Scopes: `admin.write`
+- `cai.member.29.honor_rule_update` — honor-rule-update (ändern) · Scopes: `admin.write`
+- `cai.member.30.honor_rule_delete` — honor-rule-delete (ändern mit Bestätigung) · Scopes: `admin.write`
+- `cai.member.31.honor_list` — honor-list (lesen) · Scopes: `member.read.details`
+- `cai.member.32.honor_awarded` — honor-awarded (lesen) · Scopes: `member.read.details`
+- `cai.member.33.honor_show` — honor-show (lesen) · Scopes: `member.read.details`
+- `cai.member.34.honor_create` — honor-create (ändern mit Bestätigung) · Scopes: `member.read.details`, `admin.write`
+- `cai.member.35.honor_update` — honor-update (ändern) · Scopes: `member.read.details`, `admin.write`
+- `cai.member.36.honor_delete` — honor-delete (ändern mit Bestätigung) · Scopes: `member.read.details`, `admin.write`
+- `cai.member.37.honor_mark` — honor-mark (ändern mit Bestätigung) · Scopes: `member.read.details`, `admin.write`
+- `cai.member.38.honor_due` — honor-due (lesen) · Scopes: `member.read.details`
+- `cai.member.39.honor_create_from_due` — honor-create-from-due (ändern mit Bestätigung) · Scopes: `member.read.details`, `admin.write`
+- `cai.member.40.honor_planning_list` — honor-planning-list (lesen) · Scopes: `member.read.details`
+- `cai.member.41.honor_planning_show` — honor-planning-show (lesen) · Scopes: `member.read.details`
+- `cai.member.42.honor_planning_create` — honor-planning-create (ändern) · Scopes: `member.read.details`, `admin.write`
+- `cai.member.43.honor_planning_update` — honor-planning-update (ändern) · Scopes: `member.read.details`, `admin.write`
+- `cai.member.44.honor_planning_delete` — honor-planning-delete (ändern mit Bestätigung) · Scopes: `member.read.details`, `admin.write`
+- `cai.member.45.honor_certificate_start` — honor-certificate-start (ändern mit Bestätigung) · Scopes: `member.read.details`, `admin.write`
+- `cai.member.46.honor_invitation_start` — honor-invitation-start (ändern mit Bestätigung) · Scopes: `member.read.details`, `admin.write`
+- `cai.member.47.honor_document_delete` — honor-document-delete (ändern mit Bestätigung) · Scopes: `member.read.details`, `admin.write`
 - Felder und Werte: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"member"}'` (`club_id` setzt die Anmeldung — nie in `--input`)
 
 **team**

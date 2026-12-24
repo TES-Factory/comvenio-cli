@@ -81,6 +81,16 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "share_source_unknown",
   "source_unknown",
   "share_changed",
+  // The connector's own stops of the honor actions (cai.member.34 to 47) before any write. They name
+  // no person and no id; an id of another club reads like one that does not exist.
+  "honor_ids_unknown",
+  "honor_already_awarded",
+  "honor_none_selected",
+  "honor_not_in_planning",
+  "honor_mark_needed",
+  "honor_nothing_due",
+  "honor_document_missing",
+  "honor_preview_outdated",
   // 404 of the revocation; shown only for cai.club.44 (REVIEWED_NOT_FOUND).
   "share_not_found",
   // club-service club_studio_sign_in_permission (comvenio-sign-in v3 § 4.9, § 6), after manage_club_settings

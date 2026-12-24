@@ -1191,6 +1191,9 @@
           "kader",
           "familien",
           "mitgliedsstatus",
+          "ehrungen",
+          "urkunden",
+          "jubiläen",
           "saison",
           "ressourcen-prioritäten"
         ],
@@ -1201,6 +1204,9 @@
           "roster",
           "families",
           "membership-status",
+          "honors",
+          "certificates",
+          "anniversaries",
           "season",
           "resource-priorities"
         ]

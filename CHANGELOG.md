@@ -25,6 +25,13 @@ Die Einträge folgen
 
 ### Added
 
+- Ehrungen eines Vereins (`cai.member.22` bis `cai.member.47`): Ehrungsketten und Regeln pflegen, fällige Ehrungen zu
+  einem Stichtag berechnen und daraus anlegen, Ehrungen lesen, anlegen, ändern, löschen und als verliehen vermerken,
+  Planungen für eine Veranstaltung führen, Urkunden und Einladungen erzeugen lassen und erzeugte löschen. Alles, was
+  löscht, mehrere Ehrungen betrifft, ein Mitglied benachrichtigt oder Dokumente erzeugt, zeigt vorher eine Vorschau mit
+  Zahl und Namen; hat sich der Stand seitdem geändert, wird nichts ausgeführt (`honor_preview_outdated`). Einladungen
+  werden nur als PDF in den Dateien des Vereins abgelegt, nie verschickt. Ist bei mehreren Ehrungen etwas nicht erledigt,
+  steht `complete` auf `false`, und die Antwort nennt die übrigen. Anleitung: `comvenio help mitglieder-teams`.
 - Zahlungstagsvermerk in ein abgeschlossenes Jahr (Vertrag finanz-fluss v1.4 § 3): Die Vorschau von
   `cai.finance.46.payment_date` und `cai.finance.47.document_group` (Operation `note`) fragt die neue Prüfroute des
   Finanzdienstes (`POST …/payment-date-correction/check`, schreibt nichts) mit dem Körper, den der Vermerk senden wird.
