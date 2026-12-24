@@ -1,5 +1,5 @@
 // Stores the sign-in of one invented person as `comvenio login` does after the browser: the same two functions, in the
-// home folder of the simulation. The actions for honors need a person; a machine grant never carries their scopes.
+// home folder of the simulation. The actions played here need a person; a machine grant never carries their scopes.
 import { writeConnectorLogin } from "../../../src/auth.ts";
 import { oauthRuntime } from "../../../src/oauth/client.ts";
 import { saveOAuthCredentials } from "../../../src/oauth/credential-store.ts";

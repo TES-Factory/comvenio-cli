@@ -2,11 +2,9 @@
 expected values stand in erwartung.json ("werte"), worked out before the run from the rules of the member-service."""
 from __future__ import annotations
 
-import time
-from concurrent.futures import ThreadPoolExecutor
-
+import closing
 import world
-from cli import ID, Cli, changed, one, outside, prints, rows, state
+from cli import ID, Cli, changed, job_done, one, outside, prints, rows, same, sent_now, sent_since, state
 from ground import EXPECT
 from protocol import Check, Run
 from world import A, B, DEPARTMENT, EVENT, FILE, MEMBER, POSITION, USER
@@ -31,37 +29,6 @@ def honor(member: str, name: str) -> dict:
 
 def honors(*picked: tuple[str, str]) -> list[str]:
     return [str(honor(*p)["id"]) for p in picked]
-
-
-def sent_since(at: int) -> list[dict]:
-    return state()["sent"][at:]
-
-
-def sent_now() -> int:
-    return len(state()["sent"])
-
-
-def job_done(at: int, seconds: int = 120) -> dict:
-    """The job started last, once it has ended."""
-    end = time.monotonic() + seconds
-    while True:
-        jobs = state()["jobs"][at:]
-        if jobs and jobs[-1]["status"] in ("completed", "failed") or time.monotonic() > end:
-            return jobs[-1] if jobs else {}
-        time.sleep(0.5)
-
-
-def same(c: Check, what: str, shown: dict, row: dict, *leave: str) -> None:
-    """Every field the command shows, against the row."""
-    for key, value in shown.items():
-        if key in leave or key not in row:
-            continue
-        there = row[key]
-        there = there.isoformat() if hasattr(there, "isoformat") else getattr(there, "value", there)
-        there = str(there) if there is not None and not isinstance(there, (bool, int, float, str, list, dict)) else there
-        if isinstance(value, str) and value.endswith("Z") and isinstance(there, str):
-            value = value[:-1] + "+00:00"
-        c.eq(f"{what}: {key}", value, there)
 
 
 class Scenes:
@@ -413,27 +380,6 @@ class Scenes:
                 43: {"planning_id": planung, "changes": {"title": "Anders"}}, 44: {"planning_id": planung}, 45: {"honor_ids": [ehrung]}, 46: {"planning_id": planung},
                 47: {"kind": "certificate", "honor_ids": [ehrung]}}
 
-    def all_refused(self, c: Check, person: str, orders: list[tuple[str, int, dict]], codes: list[str], hidden: tuple = ()) -> dict:
-        """Many orders at once, none of which may do anything; compared before the first and after the last. Where the
-        service decides on the write itself, a preview stands before the refusal: then the confirmation is what counts."""
-        before, sent = prints(), outside()
-
-        def refused(order: tuple) -> list:
-            first = self.cli.call(person, order[1], order[2])
-            return [first, self.cli.confirm(person, first)] if first.preview else [first]
-
-        with ThreadPoolExecutor(4) as pool:
-            tries = list(pool.map(refused, orders))
-        said = {}
-        for (what, action, _), tried in zip(orders, tries):
-            out = tried[-1]
-            c.eq(f"{action} {what}: Ablehnung", (out.code != 0, out.refusal[0] in codes), (True, True)) or c.bad[-1].update(ausgabe=repr(out))
-            c.eq(f"{action} {what}: verrät", [x for x in hidden if any(x in o.out + o.err for o in tried)], [])
-            said[f"{action} {what}"] = " ".join(str(x) for x in out.refusal if x)
-        c.eq("Datenbank geändert", changed(before), [])
-        c.eq("verschickt, erzeugt oder gestartet", outside(), sent)
-        return said
-
     def rights(self) -> None:
         cli, silver, gold = self.cli, title(25, "Silberne Ehrennadel"), title(40, "Goldene Ehrennadel")
         open_one, done_one = honors(("bernd", gold), ("anna", silver))
@@ -441,13 +387,13 @@ class Scenes:
         with self.run.step("omar", "RECHT-1", "Alle 26 Aktionen ohne ein Recht") as (c, out):
             orders = [("ohne Recht", action, order) for action, order in self.everything(own).items()]
             c.eq("Aktionen", len(orders), 26)
-            out.update(self.all_refused(c, "omar", orders, W["RECHT-1"]["ablehnung"], ("Vereinstreue", "Bernd", "Huber")))
+            out.update(self.cli.all_refused(c, "omar", orders, W["RECHT-1"]["ablehnung"], ("Vereinstreue", "Bernd", "Huber")))
         with self.run.step("lisa", "RECHT-2", "Nur mit dem Recht, verliehene Ehrungen zu sehen (32, 33)") as (c, out):
             c.eq("verliehene von Anna", [x["title"] for x in cli.read(c, "lisa", 32, {"member_id": MEMBER["anna"]})["items"]], [silver])
             c.eq("offene von Bernd nicht dabei", [x["title"] for x in cli.read(c, "lisa", 32, {"member_id": MEMBER["bernd"]})["items"]], [silver])
             c.eq("eine verliehene", cli.read(c, "lisa", 33, {"honor_id": done_one}).get("title"), silver)
             rest = [("nur Lesen", action, order) for action, order in self.everything(own).items() if action != 32]
-            out.update(self.all_refused(c, "lisa", rest, W["RECHT-1"]["ablehnung"], ("Vereinstreue", "Bernd", "Huber", gold)))
+            out.update(self.cli.all_refused(c, "lisa", rest, W["RECHT-1"]["ablehnung"], ("Vereinstreue", "Bernd", "Huber", gold)))
         with self.run.step("felix", "RECHT-3", "Mit dem Recht nur in der Abteilung Fußball") as (c, out):
             hers, tennis = DEPARTMENT["fussball"], DEPARTMENT["tennis"]
             cli.write(c, "felix", 24, {"chain": {"name": "Fußballtreue", "honor_type": "MEMBERSHIP_ANNIVERSARY", "department_id": hers}})
@@ -474,7 +420,7 @@ class Scenes:
                        ("Tennis", 34, {"honor": {"member_id": MEMBER["ida"], "title": "Neu", "honor_type": "CUSTOM", "due_date": DUE, "department_id": tennis}}),
                        ("eigene und fremde", 36, {"honor_ids": [mine[0], open_one]}), ("eigene und fremde", 42, {"planning": {"event_id": EVENT["versammlung"], "honor_ids": [mine[0], open_one]}})]
             quiet = [o for o in orders if o[1] == 38]  # a list without what this person may not see is an answer too
-            out.update(self.all_refused(c, "felix", [o for o in orders if o not in quiet], W["FREMD-1"]["ablehnung"], ("Vereinstreue", gold)))
+            out.update(self.cli.all_refused(c, "felix", [o for o in orders if o not in quiet], W["FREMD-1"]["ablehnung"], ("Vereinstreue", gold)))
             for _, action, order in quiet:
                 c.eq(f"{action}: nichts aus dem Verein", cli.read(c, "felix", action, order).get("items"), [])
 
@@ -513,7 +459,7 @@ class Scenes:
                 orders.append((f"{field}", 34, {"honor": {"member_id": MEMBER["ida"], "title": "Neu", "honor_type": "CUSTOM", "due_date": DUE, field: value}}))
             tried = {(what, a) for what, a, _ in orders}
             previews = [o for o in orders if o[0] in ("honor_chain_id", "honor_rule_id")]
-            out.update(self.all_refused(c, "vera", [o for o in orders if o not in previews], W["FREMD-1"]["ablehnung"], secrets))
+            out.update(self.cli.all_refused(c, "vera", [o for o in orders if o not in previews], W["FREMD-1"]["ablehnung"], secrets))
             for what, action, order in previews:  # the service decides these; the preview may still stand
                 shown = cli.call("vera", action, order)
                 done = cli.confirm("vera", shown) if shown.preview else shown
@@ -630,35 +576,7 @@ class Scenes:
     # ------------------------------------------------------------------- over everything
 
     def summary(self, refused: str, hosts: str) -> None:
-        import re
-
-        with self.run.step("alle", "ALLE-1", "Jede Aktion mindestens einmal erfolgreich") as (c, out):
-            want, done = W["ALLE-1"], {}
-            for _, order, o in self.cli.seen:
-                if o.code == 0 and isinstance(o.body, dict):
-                    key = "vorschau" if o.preview else "ausgeführt"
-                    action = int((o.body.get("action_id") or order.split(" ")[2]).split(".")[2])
-                    done.setdefault(action, set()).add(key)
-            c.eq("erfolgreich", sorted(a for a, how in done.items() if "ausgeführt" in how), sorted(want["mit_bestaetigung"] + want["ohne_bestaetigung"] + want["lesend"]))
-            c.eq("mit Bestätigung", sorted(a for a, how in done.items() if "vorschau" in how), want["mit_bestaetigung"])
-        with self.run.step("alle", "TEXT-1", "Alle Vorschauen, Ablehnungen und Hinweise als Text gelesen") as (c, out):
-            words = re.compile(r"\b[a-z]+_[a-z_]+\b|\b(?:the|not found|missing|permission|honor|member|must|failed|invalid|error|undefined|null|none)\b", re.I)
-            texts = {}
-            for _, _, o in self.cli.seen:
-                for kind, text in (("vorschau", o.preview), ("ablehnung", o.said), ("hinweis", (o.result or {}).get("next_step") if isinstance(o.result, dict) else None)):
-                    if text:
-                        texts.setdefault((kind, text), o)
-            for kind, text in texts:
-                plain = re.sub(r"cai\.member\.\d+\.\w+|\b(?:certificate|invitation)_file_id\b" if kind == "hinweis" else r"cai\.member\.\d+\.\w+", "", text)
-                c.eq(f"{kind}: Kennung oder fremde Wörter in „{text[:160]}“", (bool(ID.search(plain)), words.findall(plain)), (False, []))
-                c.ok(f"{kind}: ganzer Satz „{text[-60:]}“", text.rstrip()[-1:] in ".!?)“", text)
-            out["texte"] = sorted(f"{k}: {t}" for k, t in texts)
-        self.run.keep("rohdaten", "texte.txt", "\n".join(sorted(f"{k}: {t}" for k, t in texts)) + "\n")
-        with self.run.step("alle", "NETZ-1", "Wohin CLI, Connector und Dienst gefragt haben") as (c, out):
-            c.eq("Adressen außerhalb", sorted(set(refused.splitlines())), [])
-            c.eq("Rechner außerhalb", [x for x in hosts.splitlines() if "REFUSED" in x], [])
-            c.eq("Fragen, die es hier nicht gibt", sorted(set(state()["unknown"])), [])
-            out["orte"] = sorted({x.split(" ")[1].split(":")[0] for x in hosts.splitlines()})
+        closing.everything(self.run, self.cli, W, refused, hosts, words="honor", keys=("certificate_file_id", "invitation_file_id"))
 
 
 ORDER = ("chains", "rules", "due", "single", "delete", "awards", "plannings", "documents", "rights", "foreign", "partial", "planned_awards", "remove")

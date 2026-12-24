@@ -1,7 +1,7 @@
 """After a run in a folder laid out by simulation.py: fills the head of bericht.md from kopf.json, erwartung.json and the
 protocol. The derived part is written by `simulation.py bericht` afterwards.
 
-    python report.py <run folder>
+    python common/report.py <folder of the scenario> <run folder>
 
 Reads the commits from rohdaten/dienste.json, so the head always names what really ran."""
 from __future__ import annotations
@@ -12,7 +12,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE, RUN = Path(sys.argv[1]).resolve(), Path(sys.argv[2])
 
 
 def git(*args: str) -> str:
@@ -20,7 +20,7 @@ def git(*args: str) -> str:
 
 
 def main() -> int:
-    run = Path(sys.argv[1])
+    run = RUN
     texts, ran = json.loads((HERE / "kopf.json").read_text("utf-8")), json.loads((run / "rohdaten" / "dienste.json").read_text("utf-8"))
     if not ran.get("cli"):
         raise SystemExit("the run had changes that are not committed, the head cannot name it")

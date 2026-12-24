@@ -17,7 +17,10 @@ import psycopg2
 
 import identity
 import world
-from world import CFG, CLI, HERE, LOGS, PORT, WORK
+from place import SHARED
+from world import LOGS, PORT, WORK
+
+CFG, CLI, HERE = world.PLACE.CFG, world.PLACE.CLI, world.HERE
 
 PIDS, REFUSED = WORK / "pids.json", LOGS / "refused.txt"
 QUIET = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
@@ -68,11 +71,13 @@ def wait(url: str, seconds: int = 90) -> None:
 
 
 def database() -> None:
+    """An empty one under the name of the scenario; nothing else on the server is touched."""
     admin = psycopg2.connect(CFG["database"].rstrip("/") + "/postgres")
     admin.autocommit = True
     with admin.cursor() as cursor:
-        cursor.execute("drop database if exists honors_sim with (force)")
-        cursor.execute("create database honors_sim")
+        cursor.execute(f"drop database if exists {world.PLACE.BASE} with (force)")
+        cursor.execute(f"create database {world.PLACE.BASE}")
+        cursor.execute(f"alter database {world.PLACE.BASE} set timezone to 'UTC'")  # as the services run; not the zone of this machine
     admin.close()
 
 
@@ -95,7 +100,7 @@ def bun(who: str, script: str, *args: str, **extra: str) -> tuple[list[str], dic
     env = clean_env(HOME=str(home), USERPROFILE=str(home), APPDATA=str(home), LOCALAPPDATA=str(home), SIM_ROLE=who, SIM_GATEWAY=f"{world.PLAYED}/api-sim",
                     SIM_CONNECTOR=f"http://127.0.0.1:{PORT['connector']}", SIM_REFUSED=str(REFUSED), HTTP_PROXY=nowhere, HTTPS_PROXY=nowhere, NO_PROXY="127.0.0.1,localhost",
                     NO_COLOR="1", **extra)
-    return [CFG["bun"], "--preload", str(HERE / "redirect.ts"), str(CLI / script), *args], env
+    return [CFG["bun"], "--preload", str(SHARED / "redirect.ts"), str(CLI / script), *args], env
 
 
 def start() -> None:
@@ -104,12 +109,12 @@ def start() -> None:
     for file in LOGS.iterdir():
         file.unlink()
     database()
-    python, sim = CFG["python"], os.environ["SIM_HONORS"]
-    run("played", [python, str(HERE / "played.py")], clean_env(SIM_HONORS=sim))
+    python, variable = CFG["python"], world.PLACE.VARIABLE
+    run("played", [python, str(HERE / "played.py")], clean_env(**{variable: os.environ[variable]}))
     wait(f"{world.PLAYED}/__sim/state")
     urls = {f"{name.upper()}_SERVICE_URL": f"{world.PLAYED}/svc/{name}"
             for name in ("auth", "user", "log", "club", "member", "event", "object", "task", "role", "content", "automation", "message", "notify", "ai")}
-    run("member", [python, str(HERE / "serve.py"), str(member_code()), str(PORT["member"]), str(LOGS / "hosts.txt")],
+    run("member", [python, str(SHARED / "serve.py"), str(member_code()), str(PORT["member"]), str(LOGS / "hosts.txt")],
         clean_env(**urls, DATABASE_URL=world.DATABASE.replace("postgresql://", "postgresql+psycopg2://"), JWT_SECRET=identity.made_up("jwt"), JWT_REFRESH_SECRET=identity.made_up("refresh"),
                   INTERNAL_API_KEY=identity.made_up("internal"), ENVIRONMENT="development", PLAYWRIGHT_BROWSERS_PATH=CFG["browsers"], USERPROFILE=str(WORK / "home"), LOCALAPPDATA=str(WORK / "home")))
     wait(f"http://127.0.0.1:{PORT['member']}/health", 180)
@@ -118,21 +123,15 @@ def start() -> None:
     run("connector", command, env)
     wait(f"http://127.0.0.1:{PORT['connector']}/health", 180)
     for person in world.PERSONS:
-        command, env = bun("cli", "tests/simulation/honors/sign-in.ts", COMVENIO_CLI_PROFILE=person, SIM_TOKEN=identity.access_token(person), SIM_REFRESH=identity.made_up("refresh", person),
-                           SIM_SCOPES=" ".join(identity.SCOPES), SIM_CLUB=world.club_of(person))
+        command, env = bun("cli", "tests/simulation/common/sign-in.ts", COMVENIO_CLI_PROFILE=person, SIM_TOKEN=identity.access_token(person), SIM_REFRESH=identity.made_up("refresh", person),
+                           SIM_SCOPES=" ".join(world.SCOPES), SIM_CLUB=world.club_of(person))
         subprocess.run(command, env=env, cwd=str(WORK), check=True, **QUIET)
 
 
 def seed() -> None:
-    """The members, as the club already has them; everything about honors is made by the commands."""
+    """What the clubs already have before the first command: the rows of world.seed()."""
     with psycopg2.connect(world.DATABASE) as db, db.cursor() as cursor:
-        for key, (club, first, last, birth, joined, left, account) in world.MEMBERS.items():
-            club_id = world.CLUBS[club]["id"]
-            cursor.execute("insert into members (id, club_id, created_by, created_at, is_active, first_name, last_name, birthdate, joined_at, left_at, user_id, address, postal_code, city) "
-                           "values (%s, %s, %s, now(), true, %s, %s, %s, %s, %s, %s, 'Dorfstraße 1', '84000', 'Musterbach')",
-                           (world.MEMBER[key], club_id, club_id, first, last, birth, joined, left, world.USER.get(account)))
-        for key, periods in world.PERIODS.items():
-            for at, (joined, left) in enumerate(periods):
-                club_id = world.CLUBS[world.MEMBERS[key][0]]["id"]
-                cursor.execute("insert into membership_periods (id, club_id, created_by, created_at, is_active, member_id, joined_at, left_at) values (%s, %s, %s, now(), true, %s, %s, %s)",
-                               (world.uid(f"period-{key}-{at}"), club_id, club_id, world.MEMBER[key], joined, left))
+        for table, rows in world.seed().items():
+            for row in rows:
+                row = {"created_by": row["club_id"], "is_active": True, **row}
+                cursor.execute(f"insert into {table} ({', '.join(row)}, created_at) values ({', '.join(['%s'] * len(row))}, now())", list(row.values()))

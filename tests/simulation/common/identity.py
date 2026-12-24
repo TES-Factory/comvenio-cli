@@ -4,11 +4,11 @@ from __future__ import annotations
 import base64
 import hashlib
 
-SCOPES = ("club.read", "member.read.basic", "member.read.details", "admin.write")
+import world
 
 
 def made_up(what: str, person: str = "") -> str:
-    return base64.urlsafe_b64encode(hashlib.sha256(f"honors-{what}-{person}".encode()).digest()).decode().rstrip("=")
+    return base64.urlsafe_b64encode(hashlib.sha256(f"{world.PLACE.NAME}-{what}-{person}".encode()).digest()).decode().rstrip("=")
 
 
 CLIENT = "https://apidev.comvenio.app/auth/oauth/clients/comvenio-cli"

@@ -7,6 +7,7 @@ import re
 import subprocess
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -88,7 +89,7 @@ def state(**sets) -> dict:
 def outside() -> tuple:
     """What a refused or only previewed order must leave as it is, beside the database."""
     now = state()
-    return len(now["sent"]), len(now["jobs"]), sorted(now["files"])
+    return len(now["sent"]), len(now["jobs"]), now["held"]
 
 
 class Cli:
@@ -130,8 +131,8 @@ class Cli:
 
     @staticmethod
     def writes(calls: list[dict]) -> list[str]:
-        """Every order that is more than reading; computing the due honors stores nothing."""
-        return [f"{x['method']} {x['path']}" for x in calls if x["method"] != "GET" and not x["path"].endswith("/honors/compute-due")]
+        """Every order that is more than reading; computing the due honors and searching a duplicate store nothing."""
+        return [f"{x['method']} {x['path']}" for x in calls if x["method"] != "GET" and not x["path"].endswith(("/honors/compute-due", "/match-candidates"))]
 
     # ---- the three ways an order goes
 
@@ -186,6 +187,58 @@ class Cli:
         c.eq(f"{what}: geändert", changed(before), [])
         c.eq(f"{what}: verschickt, erzeugt oder gestartet", outside(), sent)
         return out
+
+    def all_refused(self, c: Check, person: str, orders: list[tuple[str, int, dict]], codes: list[str], hidden: tuple = ()) -> dict:
+        """Many orders at once, none of which may do anything; compared before the first and after the last. Where the
+        service decides on the write itself, a preview stands before the refusal: then the confirmation is what counts."""
+        before, sent = prints(), outside()
+
+        def refused(order: tuple) -> list:
+            first = self.call(person, order[1], order[2])
+            return [first, self.confirm(person, first)] if first.preview else [first]
+
+        with ThreadPoolExecutor(4) as pool:
+            tries = list(pool.map(refused, orders))
+        said = {}
+        for (what, action, _), tried in zip(orders, tries):
+            out = tried[-1]
+            c.eq(f"{action} {what}: Ablehnung", (out.code != 0, out.refusal[0] in codes), (True, True)) or c.bad[-1].update(ausgabe=repr(out))
+            c.eq(f"{action} {what}: verrät", [x for x in hidden if any(x in o.out + o.err for o in tried)], [])
+            said[f"{action} {what}"] = " ".join(str(x) for x in out.refusal if x)
+        c.eq("Datenbank geändert", changed(before), [])
+        c.eq("verschickt, erzeugt oder gestartet", outside(), sent)
+        return said
+
+
+def sent_since(at: int) -> list[dict]:
+    return state()["sent"][at:]
+
+
+def sent_now() -> int:
+    return len(state()["sent"])
+
+
+def job_done(at: int, seconds: int = 120) -> dict:
+    """The job started last, once it has ended."""
+    end = time.monotonic() + seconds
+    while True:
+        jobs = state()["jobs"][at:]
+        if jobs and jobs[-1]["status"] in ("completed", "failed") or time.monotonic() > end:
+            return jobs[-1] if jobs else {}
+        time.sleep(0.5)
+
+
+def same(c: Check, what: str, shown: dict, row: dict, *leave: str) -> None:
+    """Every field the command shows, against the row."""
+    for key, value in shown.items():
+        if key in leave or key not in row:
+            continue
+        there = row[key]
+        there = there.isoformat() if hasattr(there, "isoformat") else getattr(there, "value", there)
+        there = str(there) if there is not None and not isinstance(there, (bool, int, float, str, list, dict)) else there
+        if isinstance(value, str) and value.endswith("Z") and isinstance(there, str):
+            value = value[:-1] + "+00:00"
+        c.eq(f"{what}: {key}", value, there)
 
 
 def changed(before: dict) -> list[str]:

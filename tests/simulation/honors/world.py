@@ -2,26 +2,11 @@
 (README.md). Nothing here exists outside this machine."""
 from __future__ import annotations
 
-import hashlib
-import json
-import os
-import uuid
-from pathlib import Path
+from place import Place
 
-HERE = Path(__file__).resolve().parent
-CLI = HERE.parents[2]
-CFG = json.loads(Path(os.environ["SIM_HONORS"]).read_text("utf-8"))
-WORK = Path(CFG["work"])
-LOGS = WORK / "logs"
-FIRST = CFG.get("port", 47600)
-PORT = {name: FIRST + at for at, name in enumerate(("played", "connector", "member", "nothing"))}
-PLAYED = f"http://127.0.0.1:{PORT['played']}"
-DATABASE = CFG["database"].rstrip("/") + "/honors_sim"
-
-
-def uid(name: str) -> str:
-    """The same id in every run; version 4, as the content-service asks for."""
-    return str(uuid.UUID(bytes=hashlib.sha256(f"honors-{name}".encode()).digest()[:16], version=4))
+PLACE = Place(__file__, "honors", 47600)
+HERE, WORK, LOGS, PORT, PLAYED, DATABASE, uid = PLACE.HERE, PLACE.WORK, PLACE.LOGS, PLACE.PORT, PLACE.PLAYED, PLACE.DATABASE, PLACE.uid
+SCOPES = ("club.read", "member.read.basic", "member.read.details", "admin.write")
 
 
 CLUBS = {
@@ -93,3 +78,14 @@ PERIODS = {"franz": [("1995-01-01", "2005-01-01"), ("2008-01-01", None)]}
 
 def name(member: str) -> str:
     return " ".join(MEMBERS[member][1:3])
+
+
+def seed() -> dict[str, list[dict]]:
+    """The members, as the club already has them; everything about honors is made by the commands."""
+    home = {"address": "Dorfstraße 1", "postal_code": "84000", "city": "Musterbach"}
+    return {
+        "members": [{"id": MEMBER[key], "club_id": CLUBS[club]["id"], "first_name": first, "last_name": last, "birthdate": birth, "joined_at": joined, "left_at": left,
+                     "user_id": USER.get(account), **home} for key, (club, first, last, birth, joined, left, account) in MEMBERS.items()],
+        "membership_periods": [{"id": uid(f"period-{key}-{at}"), "club_id": CLUBS[MEMBERS[key][0]]["id"], "member_id": MEMBER[key], "joined_at": joined, "left_at": left}
+                               for key, periods in PERIODS.items() for at, (joined, left) in enumerate(periods)],
+    }
