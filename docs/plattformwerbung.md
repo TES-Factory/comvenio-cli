@@ -25,11 +25,11 @@ Nur DEV, bis Comvenio die Plattformwerbung veröffentlicht.
 
 ### Von der Idee zum Angebot
 
-1. Werbekonto ansehen: `cai.advertising.01.account_list`. `verification_state` sagt, wie weit die Prüfung ist: `new` (noch nicht geprüft), `verified`, `rejected` (mit Grund in `verification_note`) oder `changed` (nach einer Änderung neu zu prüfen).
+1. Werbekonto ansehen: `cai.advertising.01.account_list`. `verification_state` sagt, wie weit die Prüfung ist: `new` (noch nicht geprüft), `verified`, `rejected` (mit Grund in `verification_note`) oder `changed` (nach einer Änderung neu zu prüfen). Bei `rejected` änderst du deine Angaben in der Web-App im Werbeportal, dann prüft Comvenio neu.
 2. Paket wählen: `cai.advertising.02.package_list` zeigt Preis (`price_cents`, netto, zzgl. USt), Laufzeit in Tagen, „bis zu“ so viele Einblendungen (`included_impressions`) und wie viele Kategorien die Zielgruppe haben darf (`max_target_categories`).
 3. Kampagne anlegen: `cai.advertising.06.campaign_create` mit Name, Wunschpaket (`requested_package_id`), Wunschtag (`requested_start_on`, ein Tag ab heute) und Zielgruppe.
 4. Werbemittel anlegen: `cai.advertising.08.creative_create` mit Titel (höchstens 80 Zeichen), Text (höchstens 200), Link und auf Wunsch Beschriftung des Knopfs (höchstens 30, sonst „Mehr erfahren“) und Bild.
-5. Einreichen: `cai.advertising.10.campaign_submit`. Du siehst erst eine Vorschau mit Paket, Preis, Laufzeit und den Regeln, erst `comvenio action confirm` reicht ein.
+5. Einreichen: `cai.advertising.10.campaign_submit`. Du siehst erst eine Vorschau mit Paket, Preis, Laufzeit, Inhalt, Zielgruppe und den Regeln, erst `comvenio action confirm` reicht ein.
 
 Comvenio prüft die Anzeige und schickt dir ein Angebot. Es gilt 14 Tage. Bis zu deiner Zahlung brichst du es kostenlos ab, erst mit der Zahlung wird es verbindlich.
 
@@ -47,7 +47,7 @@ Comvenio prüft die Anzeige und schickt dir ein Angebot. Es gilt 14 Tage. Bis zu
 - `categories`: `FUSSBALL`, `TENNIS`, `SCHWIMMEN`, `LEICHTATHLETIK`, `HANDBALL`, `BASKETBALL`, `VOLLEYBALL`, `GOLF`, `REITEN`, `TANZEN`, `KAMPFSPORT`, `TISCHTENNIS`, `BADMINTON`, `HOCKEY`, `RUGBY`, `KLETTERN`, `RADSPORT`, `MOTORSPORT`, `SKIFAHREN`, `SCHIESSEN`, `BOGENSCHIESSEN`, `SEGELN`, `RUDERN`, `TURNEN`, `BOXEN`, `RINGEN`, `MUSIK`, `THEATER`, `SCHACH`, `KUNST`, `LESEN`, `FOTOGRAFIE`. Höchstens so viele, wie das Paket erlaubt.
 - `postal_prefixes`: die ersten zwei oder drei Ziffern der Postleitzahl, höchstens 20 Einträge.
 
-Name, Zielgruppe und Wunschtag änderst du mit `cai.advertising.07.campaign_update` ohne neue Prüfung. Das Wunschpaket steht mit dem Angebot fest.
+Name, Zielgruppe und Wunschtag änderst du mit `cai.advertising.07.campaign_update` ohne neue Prüfung. Was du nicht nennst, bleibt: Nennst du nur `categories`, gelten die Postleitzahlen weiter, und umgekehrt. Eine leere Liste (`[]`) leert das Feld. Die Antwort zeigt die Zielgruppe, die danach gilt. Das Wunschpaket steht mit dem Angebot fest.
 
 ### Eine Anzeige ändern
 
@@ -61,7 +61,7 @@ Name, Zielgruppe und Wunschtag änderst du mit `cai.advertising.07.campaign_upda
 | `approved`, `scheduled`, `active`, `paused` | Comvenio prüft neu. Bis zur Freigabe ist die Anzeige nicht zu sehen; die bezahlte Laufzeit läuft weiter. |
 | `completed` | Die Anzeige wird wieder ein Entwurf. |
 
-Steht alles schon so in der Anzeige, ändert sich nichts, und Comvenio prüft nicht neu.
+Steht alles schon so in der Anzeige, ändert sich nichts, und Comvenio prüft nicht neu. Eine pausierte Anzeige bleibt auch nach der Freigabe pausiert, bis du sie fortsetzt.
 
 ### Nach einer Ablehnung erneut einreichen
 
@@ -77,7 +77,7 @@ Lehnt Comvenio eine geänderte Anzeige ab, bleibt ihre Buchung bestehen. `cai.ad
 
 ### Angebot abbrechen oder neu anfragen
 
-`cai.advertising.13.offer_cancel` bricht das offene Angebot einer Kampagne ab. Das kostet nichts, und die Anzeige bleibt gespeichert. Nach einer Zahlung geht das nicht mehr. Ist die Anzeige freigegeben und das Angebot abgebrochen oder abgelaufen, fragst du mit `cai.advertising.14.offer_request` ein neues an; geprüft wird dafür nicht noch einmal.
+`cai.advertising.13.offer_cancel` bricht das offene Angebot einer Kampagne ab. Das kostet nichts, und die Anzeige bleibt gespeichert. Nach einer Zahlung geht das nicht mehr. Ist die Anzeige freigegeben und das Angebot abgebrochen oder abgelaufen, fragst du mit `cai.advertising.14.offer_request` ein neues an; geprüft wird dafür nicht noch einmal. Wird die Anzeige gerade geprüft, geht das nach der Freigabe. Ist sie abgelehnt, fragst du mit dem erneuten Einreichen ein neues Angebot an.
 
 ### Den Stand lesen
 

@@ -25,11 +25,11 @@ DEV only until Comvenio releases platform advertising.
 
 ### From the idea to the offer
 
-1. View the advertising account: `cai.advertising.01.account_list`. `verification_state` says how far the review is: `new` (not reviewed yet), `verified`, `rejected` (with the reason in `verification_note`) or `changed` (to be reviewed again after a change).
+1. View the advertising account: `cai.advertising.01.account_list`. `verification_state` says how far the review is: `new` (not reviewed yet), `verified`, `rejected` (with the reason in `verification_note`) or `changed` (to be reviewed again after a change). With `rejected` you change your details in the advertising portal of the web app, then Comvenio reviews it again.
 2. Choose a package: `cai.advertising.02.package_list` shows the price (`price_cents`, net, plus VAT), the term in days, "up to" how many impressions (`included_impressions`) and how many categories the target group may have (`max_target_categories`).
 3. Create the campaign: `cai.advertising.06.campaign_create` with name, wished package (`requested_package_id`), wished day (`requested_start_on`, a day from today on) and target group.
 4. Create the creative: `cai.advertising.08.creative_create` with title (at most 80 characters), text (at most 200), link and, if you like, the label of the button (at most 30, otherwise "Mehr erfahren") and an image.
-5. Submit: `cai.advertising.10.campaign_submit`. You first see a preview with package, price, term and the rules; only `comvenio action confirm` submits.
+5. Submit: `cai.advertising.10.campaign_submit`. You first see a preview with package, price, term, content, target group and the rules; only `comvenio action confirm` submits.
 
 Comvenio reviews the ad and sends you an offer. It is valid for 14 days. Until you pay, you cancel it free of charge; only the payment makes it binding.
 
@@ -47,7 +47,7 @@ Comvenio reviews the ad and sends you an offer. It is valid for 14 days. Until y
 - `categories`: `FUSSBALL`, `TENNIS`, `SCHWIMMEN`, `LEICHTATHLETIK`, `HANDBALL`, `BASKETBALL`, `VOLLEYBALL`, `GOLF`, `REITEN`, `TANZEN`, `KAMPFSPORT`, `TISCHTENNIS`, `BADMINTON`, `HOCKEY`, `RUGBY`, `KLETTERN`, `RADSPORT`, `MOTORSPORT`, `SKIFAHREN`, `SCHIESSEN`, `BOGENSCHIESSEN`, `SEGELN`, `RUDERN`, `TURNEN`, `BOXEN`, `RINGEN`, `MUSIK`, `THEATER`, `SCHACH`, `KUNST`, `LESEN`, `FOTOGRAFIE`. At most as many as the package allows.
 - `postal_prefixes`: the first two or three digits of the postal code, at most 20 entries.
 
-You change name, target group and wished day with `cai.advertising.07.campaign_update` without a new review. The wished package is fixed with the offer.
+You change name, target group and wished day with `cai.advertising.07.campaign_update` without a new review. What you do not name stays: if you name only `categories`, the postal codes still count, and the other way round. An empty list (`[]`) empties the field. The answer shows the target group that counts from then on. The wished package is fixed with the offer.
 
 ### Changing an ad
 
@@ -61,7 +61,7 @@ You change name, target group and wished day with `cai.advertising.07.campaign_u
 | `approved`, `scheduled`, `active`, `paused` | Comvenio reviews again. Until the approval the ad is not visible; the paid term keeps running. |
 | `completed` | The ad becomes a draft again. |
 
-If everything already stands in the ad like that, nothing changes and Comvenio does not review again.
+If everything already stands in the ad like that, nothing changes and Comvenio does not review again. A paused ad stays paused after the approval until you resume it.
 
 ### Submitting again after a rejection
 
@@ -77,7 +77,7 @@ If Comvenio rejects a changed ad, its booking stays. `cai.advertising.10.campaig
 
 ### Cancelling an offer or asking for a new one
 
-`cai.advertising.13.offer_cancel` cancels the open offer of a campaign. It costs nothing and the ad stays saved. After a payment this is no longer possible. If the ad is approved and the offer was cancelled or has expired, you ask for a new one with `cai.advertising.14.offer_request`; the ad is not reviewed again for it.
+`cai.advertising.13.offer_cancel` cancels the open offer of a campaign. It costs nothing and the ad stays saved. After a payment this is no longer possible. If the ad is approved and the offer was cancelled or has expired, you ask for a new one with `cai.advertising.14.offer_request`; the ad is not reviewed again for it. While the ad is being reviewed, this is possible after the approval. If it is rejected, submitting it again asks for a new offer.
 
 ### Reading the state
 

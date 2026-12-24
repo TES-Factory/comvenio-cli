@@ -67,7 +67,7 @@ const creativeFields = {
   title: z.string().trim().min(1).max(TEXT_LIMITS.title),
   body: z.string().trim().min(1).max(TEXT_LIMITS.body),
   cta_text: z.string().trim().min(1).max(TEXT_LIMITS.cta_text),
-  // https, domain and the rest are the service's rule (422 invalid_link), so there is one place that decides.
+  // Domain, credentials and the rest are the service's rule (422 invalid_link); a preview refuses only what is not https.
   cta_url: z.string().trim().min(1).max(500),
   hero_image_file_id: uuid.nullable(),
 };
@@ -141,7 +141,12 @@ export const ADVERTISING_SCHEMAS = {
     club_id: uuid, advertiser_id: uuid, name: campaignFields.name, requested_package_id: campaignFields.requested_package_id.optional(),
     requested_start_on: campaignFields.requested_start_on.optional(), targeting_config: campaignFields.targeting_config.optional(),
   }).strict(), campaignOut),
-  "cai.advertising.07.campaign_update": contract(campaignInput.extend({ changes: z.object(campaignFields).partial().strict().refine(named) }).strict(), campaignOut),
+  "cai.advertising.07.campaign_update": contract(campaignInput.extend({
+    changes: z.object({
+      ...campaignFields,
+      targeting_config: targetingInput.refine(named).describe("Zielgruppe. Was du nicht nennst, bleibt; eine leere Liste leert das Feld."),
+    }).partial().strict().refine(named),
+  }).strict(), campaignOut),
   // Partial on purpose: a draft may miss text or link, the submission names what is missing (§ 4.4).
   "cai.advertising.08.creative_create": contract(campaignInput.extend({
     creative: z.object(creativeFields).partial({ body: true, cta_text: true, cta_url: true, hero_image_file_id: true }).strict(),
@@ -324,6 +329,9 @@ function requireState(campaign: Campaign, context: RequestContext, ...allowed: A
   if (!allowed.includes(campaign.status)) throw refusal(context, "CONFLICT", stateReason(campaign.status), "Der Zustand der Anzeige lässt den Schritt nicht zu.");
 }
 
+const HTTPS = /^https:\/\//iu;
+const invalidLink = (context: RequestContext) => refusal(context, "VALIDATION_FAILED", "advertising_invalid_link", "Der Link beginnt nicht mit https://.");
+
 // ── words of the confirmations (mockup v1, contract § 6.6 and E5) ─────────
 
 /** One line of the firm's own text, cut; a value the confirmation may not show in clear is left out. */
@@ -332,27 +340,44 @@ function shown(value: string | null | undefined, max: number): string {
   const cut = line.length > max ? `${line.slice(0, max - 1).join("")}…` : line.join("");
   return containsSensitiveRawValue(cut) ? "(nicht angezeigt)" : cut;
 }
-function shownLink(value: string | null | undefined): string {
-  const line = shown(value, 80);
+function shownLink(value: string | null | undefined, max = 80): string {
+  const line = shown(value, max);
   if (line !== "(nicht angezeigt)") return line;
   try {
-    return shown(new URL(value ?? "").origin, 80);
+    return shown(new URL(value ?? "").origin, max);
   } catch {
     return line;
   }
 }
 const german = (iso: string) => iso.split("-").reverse().join(".");
+/** The calendar day of a moment, as the service counts days (§ 1.5). */
+const berlinDay = (at: Date) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(at);
 const whole = new Intl.NumberFormat("de-DE");
 const cents = new Intl.NumberFormat("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 /** Net, always with the note (E3). */
 const price = (value: number) => `${cents.format(value / 100)} € zzgl. USt`;
 const days = (value: number) => (value === 1 ? "1 Tag" : `${whole.format(value)} Tage`);
-const packageWords = (entry: Package) =>
-  `Paket „${shown(entry.name, 50)}“: ${days(entry.duration_days)}, bis zu ${whole.format(entry.included_impressions)} Einblendungen, ${price(entry.price_cents)}.`;
-const bookingWords = (booking: Booking) =>
-  `Paket „${shown(booking.package_name, 50)}“, ${booking.duration_days === null ? "" : `${days(booking.duration_days)}, `}${price(booking.price_cents)}`;
-const adName = (campaign: Campaign) => `„${shown(campaign.name, 50)}“`;
-const firmName = (account: Account) => shown(account.company_name, 50);
+const packageWords = (entry: Package, max = 50) =>
+  `Paket „${shown(entry.name, Math.min(50, max))}“: ${days(entry.duration_days)}, bis zu ${whole.format(entry.included_impressions)} Einblendungen, ${price(entry.price_cents)}.`;
+const bookingWords = (booking: Booking, max = 50) =>
+  `Paket „${shown(booking.package_name, Math.min(50, max))}“, ${booking.duration_days === null ? "" : `${days(booking.duration_days)}, `}${price(booking.price_cents)}`;
+/** "Fußball": the keys of appendix A write ß as SS. */
+const categoryWord = (key: string) => key.charAt(0) + key.slice(1).toLowerCase().replace("ss", "ß");
+function targetWords({ categories = [], postal_prefixes = [] }: Campaign["targeting_config"], max: number): string {
+  const parts = [
+    ...(categories.length === 0 ? [] : [shown(categories.map(categoryWord).join(", "), max)]),
+    ...(postal_prefixes.length === 0 ? [] : [`Postleitzahl ${shown(postal_prefixes.join(", "), 30)}`]),
+  ];
+  return parts.length === 0 ? "alle Vereine" : parts.join("; ");
+}
+/** A confirmation shows at most 1,000 characters; the longest texts of the firm are cut until it fits. */
+function fitting(sentence: (max: number) => string): string {
+  let max = 200;
+  while (max > 20 && sentence(max).length > 1_000) max -= 5;
+  return sentence(max);
+}
+const adName = (campaign: Campaign, max = 50) => `„${shown(campaign.name, Math.min(50, max))}“`;
+const firmName = (account: Account, max = 50) => shown(account.company_name, Math.min(50, max));
 
 const BINDING = "Die Anfrage ist kostenlos und bindet dich nicht. Das Angebot gilt 14 Tage. Bis zu deiner Zahlung brichst du es kostenlos ab, "
   + "erst mit der Zahlung wird es verbindlich. Danach verlängert eine Pause oder eine eigene Änderung die Laufzeit nicht.";
@@ -361,28 +386,45 @@ const NOT_ACCEPTED = "Nicht angenommen: Alkohol, Tabak und Vapes, Glücksspiel u
 
 // ── confirmed actions: preview, and the same preview again on confirm ─────
 
-/** What a creative still needs or has to shorten (§ 4.4); whether the link is allowed is the service's rule. */
+/** What a creative still needs or has to correct (§ 4.4); beyond https the link is the service's rule. */
 function missingContent(creative: Creative | null): string[] {
   if (creative === null) return ["creative"];
   const size = (value: string | null | undefined) => [...(value ?? "").trim()].length;
   return [
     ...(["title", "body"] as const).filter((key) => size(creative[key]) < 1 || size(creative[key]) > TEXT_LIMITS[key]),
     ...(size(creative.cta_text) > TEXT_LIMITS.cta_text ? ["cta_text"] : []),
-    ...(size(creative.cta_url) < 1 ? ["cta_url"] : []),
+    ...(HTTPS.test(creative.cta_url?.trim() ?? "") ? [] : ["cta_url"]),
   ].map((key) => `creative.${key}`);
 }
 
+/** The booked term of a planned or running ad and who paused it: what a new review leaves as it is (§ 4.2, § 6.6). */
+function bookedTerm(campaign: Campaign): { starts_on: string | null; ends_on: string | null; paused_by: Campaign["paused_by"] } {
+  const booking = currentBooking(campaign);
+  // A pause left over from an ended booking has no effect; the next activation clears it (§ 6.3).
+  return booking?.status === "active"
+    ? { starts_on: booking.starts_on, ends_on: booking.ends_on, paused_by: campaign.paused_by }
+    : { starts_on: null, ends_on: null, paused_by: null };
+}
+function termWords({ starts_on, ends_on, paused_by }: ReturnType<typeof bookedTerm>): string {
+  if (ends_on === null) return "";
+  const term = starts_on !== null && starts_on > berlinDay(new Date())
+    ? `beginnt am ${german(starts_on)}, endet am ${german(ends_on)}` : `läuft weiter bis ${german(ends_on)}`;
+  const pause = paused_by === null ? "" : paused_by === "platform"
+    ? " Auch nach der Freigabe bleibt die Anzeige angehalten, bis Comvenio sie fortsetzt." : " Auch nach der Freigabe bleibt die Anzeige pausiert, bis du sie fortsetzt.";
+  return ` Die bezahlte Laufzeit ${term} und verlängert sich nicht.${pause}`;
+}
+
 /** What becomes of an offer or booking when a changed or rejected ad is submitted again (§ 5, § 6.3, § 6.6). */
-function bookingStays(booking: Booking): string {
+function bookingStays(booking: Booking, campaign: Campaign, max: number): string {
+  const booked = bookingWords(booking, max);
   if (booking.status === "active") {
-    const term = booking.ends_on === null ? "" : ` bis ${german(booking.ends_on)}`;
-    return `Deine bezahlte Buchung bleibt: ${bookingWords(booking)}. Die Laufzeit läuft weiter${term} und verlängert sich nicht; bis zur Freigabe ist die Anzeige nicht zu sehen.`;
+    return `Deine bezahlte Buchung bleibt: ${booked}. Bis zur Freigabe ist die Anzeige nicht zu sehen.${termWords(bookedTerm(campaign))}`;
   }
-  if (isPaid(booking)) return `Deine bezahlte Buchung bleibt: ${bookingWords(booking)}. Nach der Freigabe startet Comvenio die Anzeige.`;
+  if (isPaid(booking)) return `Deine bezahlte Buchung bleibt: ${booked}. Nach der Freigabe startet Comvenio die Anzeige.`;
   const until = booking.offer_valid_until === null ? "" : ` bis ${german(booking.offer_valid_until)}`;
   return booking.offer_expired
-    ? `Dein Angebot galt${until}: ${bookingWords(booking)}. Nach der Freigabe fragst du mit cai.advertising.14.offer_request ein neues an.`
-    : `Dein Angebot gilt weiter${until}: ${bookingWords(booking)}. Bis zu deiner Zahlung brichst du es kostenlos ab, erst mit der Zahlung wird es verbindlich.`;
+    ? `Dein Angebot galt${until}: ${booked}. Nach der Freigabe fragst du ein neues an.`
+    : `Dein Angebot gilt weiter${until}: ${booked}. Bis zu deiner Zahlung brichst du es kostenlos ab, erst mit der Zahlung wird es verbindlich.`;
 }
 
 const prepareSubmit: K7ConfirmationPreparer = async (input, context, client) => {
@@ -397,26 +439,36 @@ const prepareSubmit: K7ConfirmationPreparer = async (input, context, client) => 
   const wished = paid ? null : await offeredPackage(client, context, campaign.requested_package_id);
   const missing = [...missingContent(creative), ...(paid || wished !== null ? [] : ["requested_package_id"])];
   if (creative === null || missing.length > 0) {
+    // A link that is there and not allowed is not "missing"; with more to correct one answer names all of it.
+    if (missing.length === 1 && creative?.cta_url?.trim() && missing[0] === "creative.cta_url") throw invalidLink(context);
     throw refusal(context, "VALIDATION_FAILED", incompleteReason(missing), "Der Anzeige fehlen Angaben zum Einreichen.");
   }
-  const head = `Reicht die Anzeige ${adName(campaign)} von ${firmName(account)} zur Prüfung ein`;
-  const ad = `Titel: „${shown(creative.title, 80)}“, Link: ${shownLink(creative.cta_url)}.`;
-  const content = { status: campaign.status, content_version: campaign.content_version, creative_id: creative.id };
+  const head = (max: number) => `Reicht die Anzeige ${adName(campaign, max)} von ${firmName(account, max)} zur Prüfung ein`;
+  const ad = (max: number) => `Titel: „${shown(creative.title, Math.min(80, max))}“, Text: „${shown(creative.body, max)}“, `
+    + `Knopf: „${shown(creative.cta_text?.trim() || "Mehr erfahren", 30)}“, Link: ${shownLink(creative.cta_url, Math.min(80, Math.max(50, max)))}. `
+    + `Zielgruppe: ${targetWords(campaign.targeting_config, max)}.`;
+  const { categories = [], postal_prefixes = [] } = campaign.targeting_config;
+  const content = {
+    status: campaign.status, content_version: campaign.content_version, creative_id: creative.id, target: JSON.stringify({ categories, postal_prefixes }),
+  };
   if (booking !== null) {
     // Its limit of categories is the booked one (§ 6.2); no answer names it, so the service judges the target group.
     return {
-      safe_summary: `${head}. ${bookingStays(booking)} ${ad} ${NOT_ACCEPTED}`,
-      bound: { ...content, booking_id: booking.id, paid, offer_expired: booking.offer_expired, price_cents: booking.price_cents, ends_on: booking.ends_on },
+      safe_summary: fitting((max) => `${head(max)}. ${bookingStays(booking, campaign, max)} ${ad(max)} ${NOT_ACCEPTED}`),
+      bound: { ...content, ...bookedTerm(campaign), booking_id: booking.id, paid, offer_expired: booking.offer_expired, price_cents: booking.price_cents },
     };
   }
   const offered = wished!; // without a booking a missing package has been refused above
   const most = offered.max_target_categories ?? null;
-  if (most !== null && (campaign.targeting_config.categories ?? []).length > most) {
+  if (most !== null && categories.length > most) {
     throw refusal(context, "VALIDATION_FAILED", categoriesReason(most), "Die Zielgruppe hat mehr Kategorien, als das Paket erlaubt.");
   }
-  const start = campaign.requested_start_on === null ? "so bald wie möglich" : `gewünscht ab ${german(campaign.requested_start_on)}`;
+  const day = campaign.requested_start_on;
+  // The service starts on the later one of the wished day and the day of the activation (§ 6.3).
+  const start = day === null ? "so bald wie möglich"
+    : day < berlinDay(new Date()) ? `so bald wie möglich, dein Wunschtag ${german(day)} ist vorbei` : `gewünscht ab ${german(day)}`;
   return {
-    safe_summary: `${head} und fragt ein Angebot an. ${packageWords(offered)} Beginn: ${start}. ${ad} ${BINDING} ${NOT_ACCEPTED}`,
+    safe_summary: fitting((max) => `${head(max)} und fragt ein Angebot an. ${packageWords(offered, max)} Beginn: ${start}. ${ad(max)} ${BINDING} ${NOT_ACCEPTED}`),
     bound: {
       ...content, package_id: offered.id, price_cents: offered.price_cents,
       duration_days: offered.duration_days, included_impressions: offered.included_impressions, requested_start_on: campaign.requested_start_on,
@@ -425,8 +477,8 @@ const prepareSubmit: K7ConfirmationPreparer = async (input, context, client) => 
 };
 
 /** § 5 "Änderung nach dem Einreichen": what the state makes of a changed text, link or image. */
-function changeEffect(campaign: Campaign, endsOn: string | null): string {
-  const term = endsOn === null ? "" : ` Die bezahlte Laufzeit läuft weiter bis ${german(endsOn)} und verlängert sich nicht.`;
+function changeEffect(campaign: Campaign): string {
+  const term = termWords(bookedTerm(campaign));
   switch (campaign.status) {
     case "draft": return "Die Anzeige ist noch nicht eingereicht.";
     case "rejected": return `Die Anzeige ist abgelehnt; reiche sie nach der Änderung erneut ein.${term}`;
@@ -437,17 +489,13 @@ function changeEffect(campaign: Campaign, endsOn: string | null): string {
   }
 }
 
-function runningEnd(campaign: Campaign): string | null {
-  const booking = currentBooking(campaign);
-  return booking?.status === "active" ? booking.ends_on : null;
-}
-
 const prepareCreativeUpdate: K7ConfirmationPreparer = async (input, context, client) => {
   const { account, campaign } = await ownCampaign(client, context, input);
   const creative = await oneCreative(client, context, campaign.id);
   if (creative === null) throw refusal(context, "CONFLICT", "advertising_creative_missing", "Die Anzeige hat noch kein Werbemittel.");
   const changes = asObject(asObject(input).changes);
   const said = (key: string) => (typeof changes[key] === "string" ? changes[key] : null);
+  if (said("cta_url") !== null && !HTTPS.test(said("cta_url")!)) throw invalidLink(context);
   const parts = [
     ...(said("title") === null ? [] : [`Titel „${shown(said("title"), 80)}“`]),
     ...(said("body") === null ? [] : [`Text „${shown(said("body"), 200)}“`]),
@@ -455,13 +503,12 @@ const prepareCreativeUpdate: K7ConfirmationPreparer = async (input, context, cli
     ...(said("cta_url") === null ? [] : [`Link ${shownLink(said("cta_url"))}`]),
     ...(changes.hero_image_file_id === undefined ? [] : [changes.hero_image_file_id === null ? "ohne Bild" : "neues Bild"]),
   ];
-  const endsOn = runningEnd(campaign);
   // The service stores only what differs; without a difference there is no new version and no review.
   const differs = Object.entries(changes).some(([key, value]) => (value ?? null) !== (creative[key as keyof Creative] ?? null));
-  const effect = differs ? changeEffect(campaign, endsOn) : "Das steht schon so in der Anzeige; es ändert sich nichts, und Comvenio prüft nicht neu.";
+  const effect = differs ? changeEffect(campaign) : "Das steht schon so in der Anzeige; es ändert sich nichts, und Comvenio prüft nicht neu.";
   return {
     safe_summary: `Ändert die Anzeige ${adName(campaign)} von ${firmName(account)}. Neu: ${parts.join(", ")}. ${effect}`,
-    bound: { status: campaign.status, content_version: campaign.content_version, creative_id: creative.id, ends_on: endsOn },
+    bound: { status: campaign.status, content_version: campaign.content_version, creative_id: creative.id, ...bookedTerm(campaign) },
   };
 };
 
@@ -474,7 +521,7 @@ const preparePause: K7ConfirmationPreparer = async (input, context, client) => {
     : "Sie ist dann nicht mehr zu sehen.";
   return {
     safe_summary: `Pausiert die Anzeige ${adName(campaign)} von ${firmName(account)}. ${start} Die bezahlte Laufzeit endet am ${german(booking.ends_on)}, `
-      + "auch wenn du pausierst. Eine Erstattung gibt es dafür nicht. Bis dahin setzt du sie mit cai.advertising.12.campaign_resume fort.",
+      + "auch wenn du pausierst. Eine Erstattung gibt es dafür nicht. Bis dahin kannst du sie jederzeit fortsetzen.",
     bound: { status: campaign.status, booking_id: booking.id, ends_on: booking.ends_on },
   };
 };
@@ -484,6 +531,13 @@ function refusePaid(booking: Booking | null, context: RequestContext): void {
   if (booking !== null && isPaid(booking)) {
     throw refusal(context, "CONFLICT", "advertising_booking_paid", "Die Buchung ist bezahlt.");
   }
+}
+
+/** How the firm gets another offer after it has cancelled this one (§ 4.2, § 4.4). */
+function nextOffer(campaign: Campaign): string {
+  if (campaign.status === "approved") return "Ein neues Angebot kannst du danach jederzeit anfragen.";
+  if (campaign.status === "pending_review") return "Ein neues Angebot kannst du anfragen, sobald Comvenio die Anzeige freigegeben hat.";
+  return `Ein neues Angebot fragst du an, indem du die Anzeige ${campaign.status === "rejected" ? "erneut " : ""}einreichst.`;
 }
 
 const prepareOfferCancel: K7ConfirmationPreparer = async (input, context, client) => {
@@ -496,8 +550,8 @@ const prepareOfferCancel: K7ConfirmationPreparer = async (input, context, client
   const until = booking.offer_valid_until === null ? "" : `, gültig bis ${german(booking.offer_valid_until)}`;
   return {
     safe_summary: `Bricht das Angebot für die Anzeige ${adName(campaign)} ab: ${bookingWords(booking)}${until}. `
-      + "Es verfällt und kostet dich nichts. Deine Anzeige bleibt gespeichert; ein neues Angebot fragst du mit cai.advertising.14.offer_request an.",
-    bound: { booking_id: booking.id, price_cents: booking.price_cents },
+      + `Es verfällt und kostet dich nichts. Deine Anzeige bleibt gespeichert. ${nextOffer(campaign)}`,
+    bound: { status: campaign.status, booking_id: booking.id, price_cents: booking.price_cents },
   };
 };
 
@@ -513,12 +567,15 @@ const prepareOfferRequest: K7ConfirmationPreparer = async (input, context, clien
   const wished = await offeredPackage(client, context, campaign.requested_package_id);
   const wish = wished !== null
     ? packageWords(wished)
-    : `${campaign.requested_package_id === null ? "Ein Wunschpaket ist nicht gewählt" : "Dein Wunschpaket wird nicht mehr angeboten"}; du wählst es mit cai.advertising.07.campaign_update.`;
+    : `${campaign.requested_package_id === null ? "Ein Wunschpaket ist nicht gewählt" : "Dein Wunschpaket wird nicht mehr angeboten"}; wähle ${open === null ? "am besten zuerst" : "danach"} ein Paket für die Kampagne.`;
+  // The submission or an earlier request asked already, and no offer has answered it yet (§ 4.2).
+  const asked = open === null && campaign.offer_requested_at ? new Date(campaign.offer_requested_at) : null;
+  const waiting = asked === null || Number.isNaN(asked.getTime()) ? "" : `Deine Anfrage vom ${german(berlinDay(asked))} liegt schon bei Comvenio; noch einmal anfragen musst du nicht. `;
   return {
-    safe_summary: `Fragt für die Anzeige ${adName(campaign)} von ${firmName(account)} ein neues Angebot an; sie wird dafür nicht neu geprüft. `
+    safe_summary: `${waiting}Fragt für die Anzeige ${adName(campaign)} von ${firmName(account)} ein neues Angebot an; sie wird dafür nicht neu geprüft. `
       + `${open === null ? "" : `Das abgelaufene Angebot über ${price(open.price_cents)} endet damit. `}${wish} ${BINDING}`,
     bound: {
-      content_version: campaign.content_version, ending_booking_id: open?.id ?? null, package_id: wished?.id ?? null, price_cents: wished?.price_cents ?? null,
+      content_version: campaign.content_version, offer_requested_at: campaign.offer_requested_at ?? null, ending_booking_id: open?.id ?? null, package_id: wished?.id ?? null, price_cents: wished?.price_cents ?? null,
       duration_days: wished?.duration_days ?? null, included_impressions: wished?.included_impressions ?? null,
     },
   };
@@ -581,7 +638,11 @@ export const ADVERTISING_HANDLERS = {
   },
   "cai.advertising.07.campaign_update": async (input, context, client) => {
     const { campaign } = await ownCampaign(client, context, input);
-    return ads(client, context, "PATCH", campaignPath(campaign.id), { body: asObject(asObject(input).changes) });
+    const changes = asObject(asObject(input).changes);
+    // The service replaces the target group as a whole (§ 4.3): what the change does not name is sent as it stands.
+    const body: JsonObject = changes.targeting_config === undefined ? changes
+      : { ...changes, targeting_config: { categories: [], postal_prefixes: [], ...campaign.targeting_config, ...asObject(changes.targeting_config) } };
+    return ads(client, context, "PATCH", campaignPath(campaign.id), { body });
   },
   "cai.advertising.08.creative_create": async (input, context, client) => {
     const { campaign } = await ownCampaign(client, context, input);
