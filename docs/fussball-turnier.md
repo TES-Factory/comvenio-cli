@@ -66,7 +66,8 @@ Version 3 bereits 1 zu 0, beginnt die Pause mit folgendem Aufruf von `live` (Sco
 
 Ein Tor zuerst in der passenden Halbzeit speichern. Dann die neue Version für den Pausenwechsel
 ohne Torminute verwenden. Bei Verlängerung und Elfmeterschießen gehören `extra_time` und
-`penalties` zum vollständigen Stand. Siehe [Platzvergabe, Tagesplan und Zurücksetzen](turnier-ansicht.md).
+`penalties` zum vollständigen Stand. Dürfen auch die Spielenden melden (`live_scores` ist `reporters`), senden sie das Gleiche mit `cai.turnier.12.play`.
+Siehe [Platzvergabe, Tagesplan und Zurücksetzen](turnier-ansicht.md).
 
 Plätze legst du mit `cai.turnier.12.places` an; dort sperrst du sie auch oder verlegst Spiele. Siehe
 [Spielflächen einrichten](turniere.md).
@@ -163,7 +164,7 @@ Web-App-Führung folgt, sobald UI-Spezifikationen mit Code-Ankern vorliegen.
 - `cai.turnier.11.registration` — status, options, list, receipt, guest_cases, guest_change, configure, add_solo, complete_pair, split_pair, pair, remove_solo, register, mine, invite, accept, withdraw, hide_name, invitations_create, invitations_list, invitation_revoke (lesen, ändern mit Bestätigung, ändern) · Scopes: `event.read`, `event.write`
 - `cai.turnier.11.tracks` — list, list_club, create, update, delete (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.12.places` — list, create, from_layout, unlink_layout, update, reorder, block, unblock, delete, move (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`, `object.read`
-- `cai.turnier.12.play` — tournament, games, standings, claim, release, set, confirm, dispute, table_dispute, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
+- `cai.turnier.12.play` — tournament, games, standings, claim, release, set, confirm, dispute, table_dispute, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute, live_read, live (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.13.competitions` — list, create, update, delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.14.tennis_draw` — seeds_list, seeds_set, byes_set, groups_set, bracket (lesen, ändern) · Scopes: `event.read`, `event.write`
 - `cai.turnier.15.matches` — list, groups, set, confirm, patch, live, live_read (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`

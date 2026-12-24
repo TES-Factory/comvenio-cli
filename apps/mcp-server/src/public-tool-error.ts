@@ -1528,7 +1528,7 @@ export function publicToolError(
   // Clubs and teams have sentences of their own for the same codes (clubs-refusals.ts).
   const visibility = actionId?.startsWith("cai.turnier.") && !isClubAction(actionId) && connectorError?.visibility_refusal
     ? publicVisibilityRefusal(code, connectorError.visibility_refusal) : undefined;
-  const live = actionId === "cai.turnier.15.matches" && connectorError?.live_refusal
+  const live = (actionId === "cai.turnier.15.matches" || actionId === "cai.turnier.12.play") && connectorError?.live_refusal
     ? publicLiveRefusal(code, connectorError.live_refusal) : undefined;
   // The reason as the reviewed code: a finance-service conflict arrives as "<code>: <text>",
   // and its fixed sentence belongs to the code (Gegenlesen 98d46ef7, 1).

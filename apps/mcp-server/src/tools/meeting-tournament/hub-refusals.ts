@@ -80,6 +80,7 @@ const SENTENCES: Readonly<Record<string, Sentence>> = {
   view_match_not_found: () => "Dieses Spiel gibt es im Turnier nicht. Die Spiele eines Durchgangs mit ihrer ref zeigt games.",
   comparison_not_found: () => "Diese beiden Starts lassen sich nicht vergleichen: Mindestens einer zählt in keiner Rangliste dieser Serie, oder beide sind derselbe.",
   live_match_not_found: () => "Dieses Spiel gibt es beim eigenen Verein nicht. Die Spiele zeigt list.",
+  own_match_not_found: () => "Dieses Spiel gibt es im Turnier nicht. Die Spiele mit ihrer Kennung zeigt matches.",
   table_not_found: () => "Diesen Tisch gibt es im genannten Durchgang nicht, oder du spielst dort nicht. Die eigenen Spiele zeigt games.",
   // ── The view: rankings, games, taking part ──
   rankings_invalid: field({
