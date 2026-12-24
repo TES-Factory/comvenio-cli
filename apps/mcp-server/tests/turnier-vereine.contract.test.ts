@@ -189,6 +189,31 @@ describe("reading clubs and teams", () => {
     });
   }
 
+  test("the terms of an invitation and the day of the last message pass, also for a team typed by hand (contract v1.2)", async () => {
+    const with12 = (name: string, change: (body: Row) => void): Answer => {
+      const answer = structuredClone(answers[name]!);
+      change(answer.body as Row);
+      return answer;
+    };
+    const terms = { entry_fee: 25, roster_min: 7, roster_max: 14 };
+    const typed = { ...(answers.team_guest!.body as Row), team_season_id: null };
+    const page = (body: Row) => {
+      Object.assign(body.tournament as Row, terms);
+      body.teams = [typed, { ...typed, team_season_id: id("5a") }];
+    };
+    const reads: [Answer, string, Action, Row][] = [
+      [with12("guest_show", page), GUEST, guest, { operation: "show", tournament_id: CUP }],
+      [with12("guest_invitations", (body) => (body.invitations as Row[]).forEach(page)), GUEST, guest, { operation: "invitations" }],
+      [with12("overview", (body) => (body.clubs as Row[]).forEach((x, i) => { x.last_message_at = i ? "2026-12-24T01:30:00+00:00" : null; })),
+        HOST, clubs, { operation: "overview", tournament_id: CUP }],
+    ];
+    for (const [answer, own, action, data] of reads) {
+      const { result, status } = await connector(own, [answer]).call(action, data);
+      expect(status).toBe("completed");
+      expect(lost(answer.body, result as JsonValue)).toEqual([]);
+    }
+  });
+
   test("every distance names its source, an answer without one does not", async () => {
     const read = (name: string) => READS.find(([entry]) => entry === name)!;
     const near: typeof READS = [read("calls"), read("call_show"), ["search_near", HOST, clubs, { operation: "search", tournament_id: about("search_near"), q: "tsv" }]];

@@ -298,7 +298,8 @@ Jede Änderung zeigt zuerst eine Vorschau: an welchen Verein etwas geht und was 
    `name`, `email` und `address_source`, also woher die Adresse stammt. In 72 Stunden gehen höchstens zwei Einladungen
    oder Erinnerungen an denselben Verein. Steht im Ergebnis `too_early`, nennt `can_remind_at`, ab wann es wieder geht.
 5. Stand lesen (`overview`): Vereine, Mannschaften, freie Plätze und unter `todo`, was offen ist. Eine Einladung
-   berichtigen (`correct`), daran erinnern (`remind`) oder den Verein ausladen (`revoke`).
+   berichtigen (`correct`), daran erinnern (`remind`) oder den Verein ausladen (`revoke`). `last_message_at` nennt,
+   wann ein Verein zuletzt eingeladen oder erinnert wurde.
 6. Eine Mannschaft ansehen (`team`), bestätigen (`confirm`), auf die Warteliste setzen (`waitlist`), ablehnen
    (`reject` mit `message`) oder zurückziehen (`withdraw`). Eine Nachricht bekommt der Verein nur zu Mannschaften, die
    er selbst gemeldet hat.

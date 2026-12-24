@@ -197,13 +197,13 @@ export const clubsOutput = {
   // the call as it is or would be shown
   state: word.nullable(), hint: word.nullable(), call: row(oCall).nullable(),
   // one invitation (correct, remind, revoke)
-  club_id: uuid.nullable(), logo_url: link, source: word, reply_message: text, responded_at: at, mail_status: word.nullable(), can_remind_at: at,
+  club_id: uuid.nullable(), logo_url: link, source: word, reply_message: text, responded_at: at, mail_status: word.nullable(), last_message_at: at, can_remind_at: at,
   // overview and search
   places: oPlaces, more: z.boolean(),
   todo: z.array(row({ kind: word, count: int, club: word, missing: z.union([int, words]), hint: word })).max(500),
   clubs: z.array(row({
     invitation_id: uuid, club_id: uuid.nullable(), name: word, logo_url: link, status: word, source: word, version: int, reply_message: text,
-    responded_at: at, mail_status: word.nullable(), can_remind_at: at, teams: z.array(row(oTeam)).max(200),
+    responded_at: at, mail_status: word.nullable(), last_message_at: at, can_remind_at: at, teams: z.array(row(oTeam)).max(200),
     place: word.nullable(), distance_km: z.number().nullable(), invited: z.boolean(),
   })).max(1000),
   distance_source: word,
@@ -213,8 +213,8 @@ export const clubsOutput = {
 
 const oGuestTeam = row({
   ...oTeam,
-  // the team area (member-service): what this person may report
-  team_id: uuid, team_season_id: uuid, season_name: word.nullable(), sport: word, logo_url: link, can_manage: z.boolean(),
+  // the team area (member-service): what this person may report; a reported team typed by hand has no season
+  team_id: uuid, team_season_id: uuid.nullable(), season_name: word.nullable(), sport: word, logo_url: link, can_manage: z.boolean(),
   roster: z.array(oPerson.extend({ jersey_number: int.nullable().optional(), position: word.nullable().optional() })).max(200),
 });
 const oPage = { tournament: oTournament, invitation: oInvitation.nullable(), teams: z.array(oGuestTeam).max(500), host: oClub, places: oPlaces };

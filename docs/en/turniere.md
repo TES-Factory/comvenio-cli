@@ -296,7 +296,8 @@ carries it out. If something changed in the meantime, the preview is no longer v
    `address_source`, which says where the address comes from. A club gets at most two invitations or
    reminders in 72 hours. If the result says `too_early`, `can_remind_at` gives the time from which it works again.
 5. Read the state (`overview`): clubs, teams, free places and, under `todo`, what is open. Correct an invitation
-   (`correct`), send a reminder (`remind`) or withdraw the invitation (`revoke`).
+   (`correct`), send a reminder (`remind`) or withdraw the invitation (`revoke`). `last_message_at` says when a club
+   was last invited or reminded.
 6. View a team (`team`), confirm it (`confirm`), put it on the waiting list (`waitlist`), reject it (`reject` with
    `message`) or withdraw it (`withdraw`). The club only gets a message about teams it reported itself.
 7. Enter a team yourself (`add_team`): one of your own with `team_season_id`, or another club's with `club` and
