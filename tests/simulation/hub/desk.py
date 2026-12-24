@@ -28,9 +28,9 @@ OWN_WORK = {"alembic_version"}
 Rows = Optional[dict[Any, list[dict]]]
 # An input the schema refuses never reaches the service; the MCP server puts an English frame around the reason. The reason
 # is judged, the frame is a small thing of its own: `Desk.framed` counts it for the report.
-# Two codes of the live score are promised to the caller as they are (docs/turnier-ansicht.md, docs/fehler): a program
-# decides by them. The sentence before them is judged without the code; `Desk.coded` keeps them for the report.
-DOCUMENTED = ("live_version_conflict", "live_invalid")
+# Codes a program decides by stand as they are behind the sentence: two of the live score (docs/turnier-ansicht.md,
+# docs/fehler) and the one of the clubs. The sentence is judged without the code; `Desk.coded` keeps them for the report.
+DOCUMENTED = ("live_version_conflict", "live_invalid", "clubs_not_found")
 FRAME = re.compile(r" Invalid arguments for tool \S+: (.*)$", re.S)
 
 
@@ -193,6 +193,7 @@ class Desk(Plain):
         if (told := (out.body or {}).get("detail")) in DOCUMENTED:
             self.coded.append(f"{told}: {said}")
             said = said.replace(told, "").rstrip()
+        said = re.sub(r" Ähnliche Actions: [a-z0-9_., ]+$", "", said)  # a list of what there is instead, behind the sentence
         c.ok(f"{what}: ein ganzer deutscher Satz", len(said) > 20 and said.rstrip()[-1:] in ".!?)" and not hear.ids(said) and not [x for x in inner if x in said], said)
         c.eq(f"{what}: geschrieben", changed(before, prints()), [])
         c.eq(f"{what}: verschickt", cli.sent(), mails)

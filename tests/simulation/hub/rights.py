@@ -3,6 +3,7 @@ results, another club, a sign-in that may only read, a sign-in without the scope
 a person understands, nothing is stored, and a foreign thing sounds like one that never was."""
 from __future__ import annotations
 
+import environment as env
 import ought
 import stage
 import venue
@@ -97,11 +98,11 @@ def rights(sim) -> None:
     helper = {"areas block", "areas unblock", "areas move", "08 set"}  # what somebody who enters results may do
     out_of = {"n": 0}
 
-    def no(c, person: str, what: str, order: tuple[str, dict], code, *words: str):
+    def no(c, person: str, what: str, order: tuple[str, dict], code, *words: str, writes: bool = False):
         out_of["n"] += 1
         since = cli.place()
         got = cli.never(c, f"{person}: {what}", person, *order, code, *words)
-        if code != "NOT_FOUND":  # whose right or scope is missing, that person's order never goes out
+        if code != "NOT_FOUND" and person != "Olaf" and not writes:  # whose right or scope is missing, that person's order never goes out; about departments and other clubs the service decides
             c.eq(f"{person}: {what} geht nicht hinaus", cli.writes(cli.asked(since)), [])
         return got
 
@@ -124,14 +125,21 @@ def rights(sim) -> None:
 
     with run.step("Udo (leitet einen anderen Verein)", "RECHT-3", "alles eines anderen Vereins ist nicht da: schreiben, lesen und ansehen, mit demselben Satz wie bei einer Kennung, die es nie gab") as (c, out):
         nowhere = {k: rid() for k in here}
+        ours = lambda: env.rows("object", f"select id::text as id, name, version from object_layouts where club_id = '{HOST.id}' and deleted_at is null order by id")  # noqa: E731
+        plans = ours()
         for made in (orders, reads, views):
             theirs, never = made(here), made(nowhere)
             for what in theirs:
-                if what == "plan create":  # with a department of the other club
-                    no(c, "Udo", what, theirs[what], ("NOT_FOUND", "VALIDATION_FAILED", "PERMISSION_DENIED"))
+                if what == "plan create":  # with a department of the other club: it becomes a plan of the own club
+                    cli.do("Udo", *theirs[what])
+                    c.eq("Udo legt keinen Plan im anderen Verein an", ours(), plans)
+                    continue
+                if what in ("plan show", "plan update", "plan delete", "block create"):  # objekt-anlage v1, 8.3: a stranger gets 403
+                    no(c, "Udo", what, theirs[what], "PERMISSION_DENIED", writes=what != "plan show")
                     continue
                 got = no(c, "Udo", what, theirs[what], "NOT_FOUND")
-                c.eq(f"Udo: {what} klingt wie nie da gewesen", got.said, cli.call("Udo", *never[what]).said)
+                unknown = cli.call("Udo", *never[what])
+                c.eq(f"Udo: {what} klingt wie nie da gewesen", got.said, (cli.confirm("Udo", unknown) if unknown.preview else unknown).said)
         for what, order in (("rankings", {"operation": "rankings", "scope": "series", "series_id": sid}), ("chronicle", {"operation": "chronicle", "series_id": sid}),
                             ("head_to_head", {"operation": "head_to_head", "series_id": sid, "a": f"{evening.t}:1", "b": f"{evening.t}:2"}), ("cheer", {"operation": "cheer", "tournament_id": evening.t, "ref": ref, "side": "home"})):
             got = cli.call("Udo", "16", order)

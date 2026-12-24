@@ -10,7 +10,8 @@ from stage import VERA
 from world import HOST
 
 TITLE = "Vorschauwatten"
-GONE = ("CONFLICT", "CONFIRMATION_INVALID", "CONFIRMATION_REQUIRED", "PREVIEW_INVALID", "VALIDATION_FAILED", "PERMISSION_DENIED", "INVALID_INPUT", "NOT_FOUND")
+GONE = ("CONFIRMATION_MISMATCH", "PERMISSION_DENIED", "NOT_FOUND")  # for somebody else
+CHANGED = ("CONFLICT", "CONFIRMATION_MISMATCH")  # the state the preview was made of is no longer there
 
 
 def promises(sim) -> None:
@@ -51,30 +52,30 @@ def promises(sim) -> None:
         now = lambda: rows(f"select version from t2_track where id = '{tid}'")[0]["version"]  # noqa: E731
         do = lambda *more: (lambda: cli.do(*more))  # noqa: E731
         rename = lambda name, to: order("update", place_id=area(name)["id"], version=area(name)["version"], changes={"name": to})  # noqa: E731
-        cli.never(c, "Fläche dazwischen umbenannt", "Hanna", "areas", rename("Tisch 3", "Eckbank"), "CONFLICT", between=do("Oskar", "areas", rename("Tisch 3", "Fensterplatz")))
+        cli.never(c, "Fläche dazwischen umbenannt", "Hanna", "areas", rename("Tisch 3", "Eckbank"), CHANGED, between=do("Oskar", "areas", rename("Tisch 3", "Fensterplatz")))
         c.eq("der Name des anderen bleibt", "Fensterplatz" in named(), True)
         last = area("Tisch 4")["id"]
-        cli.never(c, "Fläche dazwischen freigegeben", "Hanna", "areas", order("unblock", place_id=last), "CONFLICT", between=do("Rosa", "areas", order("unblock", place_id=last)))
-        cli.never(c, "Fläche dazwischen gelöscht", "Hanna", "areas", order("delete", place_id=last), ("CONFLICT", "NOT_FOUND"), between=do("Oskar", "areas", order("delete", place_id=last)))
+        cli.never(c, "Fläche dazwischen freigegeben", "Hanna", "areas", order("unblock", place_id=last), CHANGED, between=do("Rosa", "areas", order("unblock", place_id=last)))
+        cli.never(c, "Fläche dazwischen gelöscht", "Hanna", "areas", order("delete", place_id=last), (*CHANGED, "NOT_FOUND"), between=do("Oskar", "areas", order("delete", place_id=last)))
         line = lambda **changes: {"operation": "update", "series_id": sid, "track_id": tid, "version": now(), "changes": changes}  # noqa: E731
-        cli.never(c, "Linie dazwischen geändert", "Hanna", "lines", line(every_years=2), "CONFLICT", between=do("Oskar", "lines", line(title="Andere Linie")))
+        cli.never(c, "Linie dazwischen geändert", "Hanna", "lines", line(every_years=2), CHANGED, between=do("Oskar", "lines", line(title="Andere Linie")))
         cli.do("Hanna", "02", {"operation": "history_add", "series_id": sid, "year": 2020, "title": "Erstes Jahr"})
         entry = rows(f"select id from t2_series_history where series_id = '{sid}'")[0]["id"]
         note = {"series_id": sid, "history_id": entry}
-        cli.never(c, "Nachtrag dazwischen geändert", "Hanna", "02", {"operation": "history_delete", **note}, "CONFLICT",
+        cli.never(c, "Nachtrag dazwischen geändert", "Hanna", "02", {"operation": "history_delete", **note}, CHANGED,
                   between=do("Oskar", "02", {"operation": "history_update", **note, "version": 1, "changes": {"title": "Umbenanntes Jahr"}}))
-        cli.never(c, "Turnier dazwischen verborgen", "Hanna", "03", order("update", changes={"round_schedule": [{"round": 1, "starts_at": ought.berlin(2027, 4, 17), "status": "planned"}]}), "CONFLICT",
+        cli.never(c, "Turnier dazwischen verborgen", "Hanna", "03", order("update", changes={"round_schedule": [{"round": 1, "starts_at": ought.berlin(2027, 4, 17), "status": "planned"}]}), CHANGED,
                   between=lambda: evening.head(visibility="members"))
         plan = {"department_id": HOST.departments["Allgemein"], "name": "Vorschauplan", "sport": "watten"}
         lid = cli.do("Hanna", "plan", {"operation": "create", **plan, "items": [venue.place("v1", "Vorschautisch", 300, 200)]})["id"]
         update = {"operation": "update", "layout_id": lid, "version": 1, **plan}
-        cli.never(c, "Plan dazwischen geändert", "Hanna", "plan", {**update, "items": [venue.place("v1", "Mein Tisch", 300, 200)]}, "CONFLICT",
+        cli.never(c, "Plan dazwischen geändert", "Hanna", "plan", {**update, "items": [venue.place("v1", "Mein Tisch", 300, 200)]}, CHANGED,
                   between=do("Hanna", "plan", {**update, "items": [venue.place("v1", "Dein Tisch", 300, 200)]}))
         evening.control("start", seed=31)
         game = evening.game(VERA)
         free = [p["id"] for p in evening.now["places"] if p["id"] != game["place_id"]]
         move = lambda to: order("move", game_id=game["id"], to_place_id=to)  # noqa: E731
-        cli.never(c, "Spiel dazwischen verlegt", "Hanna", "areas", move(free[0]), "CONFLICT", between=do("Rosa", "areas", move(free[1])))
+        cli.never(c, "Spiel dazwischen verlegt", "Hanna", "areas", move(free[0]), CHANGED, between=do("Rosa", "areas", move(free[1])))
         c.eq("es liegt, wo Rosa es hinlegte", evening.game(VERA)["place_id"], free[1])
 
     delete = lambda **more: order("delete", **more)  # noqa: E731
