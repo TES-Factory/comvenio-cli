@@ -72,6 +72,14 @@ const publicTerm = (term: JsonObject, context: RequestContext): JsonObject => ({
 const overlaps = (term: JsonObject, start: string, end: string | null): boolean =>
   (text(term.start_date) ?? "") <= (end ?? "9999-12-31") && start <= (text(term.end_date) ?? "9999-12-31");
 
+/**
+ * Whether every place is taken on some day of the period. Terms one after the other share a place: it is enough to look
+ * at the first day and at each day a term starts.
+ */
+const isFull = (holders: JsonObject[], places: number, start: string, end: string | null): boolean =>
+  [start, ...holders.map((term) => text(term.start_date) ?? "").filter((day) => day > start && (end === null || day <= end))]
+    .some((day) => holders.filter((term) => overlaps(term, day, day)).length >= places);
+
 const termsAt = async (client: ComvenioApiClient, context: RequestContext, path: string, inactive: boolean): Promise<JsonObject[]> =>
   items(await request(client, context, "GET", "member", `${POSITIONS}/${path}`, { query: { include_inactive: String(inactive) } }), context);
 
@@ -131,7 +139,7 @@ const assignFacts: FactsReader<AssignFacts> = async (input, context, client) => 
   const past = end !== null && end < day;
   if (typeof position.max_count === "number" && !past && !stored) {
     const holders = await ifReadable(termsAt(client, context, `by-position/${positionId}`, true));
-    if (holders !== null && holders.filter((term) => termStatus(term, day) !== "ended" && overlaps(term, start, end)).length >= position.max_count) {
+    if (holders !== null && isFull(holders.filter((term) => termStatus(term, day) !== "ended"), position.max_count, start, end)) {
       throw refusal(context, "CONFLICT", "position_full", "Alle Plätze dieser Position sind in dem Zeitraum besetzt.");
     }
   }
@@ -369,7 +377,10 @@ export const ASSIGNMENT_ACTION_HANDLERS = Object.freeze({
     const clubId = string(input, "club_id");
     const departmentId = string(input, "department_id");
     await ownDepartment(client, context, clubId, departmentId);
-    const members = items(await request(client, context, "GET", "member", `/members/by_department/${departmentId}`), context);
-    return page(members.filter((member) => member.club_id === clubId).map((member) => redactMemberListItem(member)), input);
+    const [members, club] = await Promise.all([`by_department/${departmentId}`, `by_club/${clubId}`].map(async (path) =>
+      items(await request(client, context, "GET", "member", `/members/${path}`), context))) as [JsonObject[], JsonObject[]];
+    // The department's list still names an entry that was merged into another one; the club's list does not.
+    const present = new Set(club.map((member) => member.id));
+    return page(members.filter((member) => member.club_id === clubId && present.has(member.id)).map((member) => redactMemberListItem(member)), input);
   },
 } satisfies Record<AssignmentActionId, K7ActionHandler>);

@@ -963,6 +963,7 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
     permission: policy(["view_members"]),
     routes: [
       departmentPreflight,
+      route(null, "GET", "member", "/members/by_club/{club_id}", "preflight"),
       route(null, "GET", "member", "/members/by_department/{department_id}"),
     ],
   }),

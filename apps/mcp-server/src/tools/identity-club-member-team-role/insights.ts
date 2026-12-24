@@ -93,7 +93,7 @@ const mergeFacts: FactsReader = async (input, context, client) => {
     newDepartments.length > 0 && labels(departments, newDepartments, "Abteilung", "Abteilungen"),
     terms === null ? "Positionen" : positionIds.length > 0 && labels(positions, positionIds, "Position", "Positionen"),
     honorCount === null ? "Ehrungen" : honorCount > 0 && amount(honorCount, "Ehrung", "Ehrungen"),
-    "Gruppen, Mannschaftsplätze, Rollen und Einträge in Veranstaltungen, Aufgaben, Sitzungen und Turnieren",
+    "Gruppen, Mannschaftsplätze, Tags, Rollen, Zuständigkeiten im Verein und Einträge in Veranstaltungen, Aufgaben, Sitzungen, Buchungen und Turnieren",
   ].filter((part): part is string => part !== false);
   return {
     state: stateOf([

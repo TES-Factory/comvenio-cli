@@ -259,7 +259,8 @@ people on it are neither asked nor notified.
 2. Create a group, change its name or description. Admins may change the group, invite and remove as
    well; only the owner may appoint admins and delete the group.
 3. Invite members. The invitation is then shown in Comvenio; no message is sent. Whoever asked to join is
-   admitted by the invitation (`status` is `member` then).
+   admitted by the invitation (`status` is `member` then). Only someone with a Comvenio account can accept;
+   for everybody else a distribution list is the right choice.
 4. Remove members, withdraw an open invitation, decline a request or delete the group. All of this is
    critical and shows beforehand whom it concerns.
 
@@ -376,8 +377,8 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
 ### Birthdays and member statistics
 
 1. Read the birthdays of a month (`month`) or of the next days (`days_ahead`): name, day and month, never
-   the year. At most 50 are returned; `"complete":false` means that there may be more. Then choose a
-   shorter period.
+   the year. At most 50 are returned, the earliest first; `"complete":false` means that later ones may be
+   missing. Then choose fewer days. `days_ahead` shows the last days of a full month shortly before.
 2. Read the statistics of the club or of one department: number of members, age, departments, growth and
    how many have a Comvenio account. `scope` is `active` (default), `history` or `all`.
 
@@ -398,7 +399,7 @@ entry without an account goes into the one with an account.
 1. Search for entries without an account by name, e-mail address or birthdate. `confidence` says how
    certain the match is (`high`, `medium`, `low`), `matched_by` how it was recognized.
 2. Merge. The preview names both entries with their joining dates and says what is taken over, what is
-   lost and what does not come along. Groups, honors and places in teams move with it; contributions in the
+   lost and what does not come along. Groups, honors, tags, roles and places in teams move with it; contributions in the
    finance hub and the responsibility for sponsors stay with the deleted entry. If you want to keep them,
    enter them for the remaining entry beforehand.
 3. The order keeps running in the background and cannot be undone. It is finished only when

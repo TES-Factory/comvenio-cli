@@ -261,6 +261,7 @@ die Personen darauf werden nicht gefragt und nicht benachrichtigt.
    Verwaltenden; sie bestimmen und die Gruppe löschen darf nur, wem die Gruppe gehört.
 3. Mitglieder einladen. Die Einladung steht danach in Comvenio; eine Nachricht geht dabei nicht hinaus.
    Wer selbst um Aufnahme gebeten hat, ist mit der Einladung aufgenommen (`status` ist dann `member`).
+   Annehmen kann nur, wer ein Comvenio-Konto hat; für alle anderen eignet sich ein Verteiler.
 4. Mitglieder entfernen, eine offene Einladung zurückziehen, eine Anfrage ablehnen oder die Gruppe löschen.
    Das ist kritisch und zeigt vorher, wen es betrifft.
 
@@ -378,8 +379,9 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
 ### Geburtstage und Mitgliederstatistik
 
 1. Geburtstage eines Monats (`month`) oder der nächsten Tage (`days_ahead`) lesen: Name, Tag und Monat,
-   nie das Jahr. Es kommen höchstens 50; `"complete":false` heißt, dass es mehr geben kann. Dann den
-   Zeitraum kürzer wählen.
+   nie das Jahr. Es kommen höchstens 50, die frühesten zuerst; `"complete":false` heißt, dass spätere
+   fehlen können. Dann weniger Tage wählen. Die letzten Tage eines vollen Monats zeigt `days_ahead` kurz
+   vorher.
 2. Statistik des Vereins oder einer Abteilung lesen: Zahl der Mitglieder, Alter, Abteilungen, Zuwachs und
    wie viele ein Comvenio-Konto haben. `scope` ist `active` (Vorgabe), `history` oder `all`.
 
@@ -400,9 +402,9 @@ Eintrag ohne Konto geht in dem mit Konto auf.
 1. Mit Name, E-Mail-Adresse oder Geburtsdatum nach Einträgen ohne Konto suchen. `confidence` sagt, wie
    sicher der Treffer ist (`high`, `medium`, `low`), `matched_by`, woran er erkannt wurde.
 2. Zusammenführen. Die Vorschau nennt beide Einträge mit Eintrittsdatum und sagt, was übernommen wird,
-   was verloren geht und was nicht mitkommt. Gruppen, Ehrungen und Mannschaftsplätze ziehen mit um;
-   Beiträge im Finanzhub und die Zuständigkeit für Sponsoren bleiben beim gelöschten Eintrag. Wer sie
-   behalten will, trägt sie vorher beim verbleibenden Eintrag nach.
+   was verloren geht und was nicht mitkommt. Gruppen, Ehrungen, Tags, Rollen und Mannschaftsplätze ziehen
+   mit um; Beiträge im Finanzhub und die Zuständigkeit für Sponsoren bleiben beim gelöschten Eintrag. Wer
+   sie behalten will, trägt sie vorher beim verbleibenden Eintrag nach.
 3. Der Auftrag läuft im Hintergrund weiter; rückgängig machen lässt er sich nicht. Fertig ist er erst, wenn
    `cai.member.02.show` den doppelten Eintrag nicht mehr findet. Danach den verbliebenen Eintrag prüfen.
 

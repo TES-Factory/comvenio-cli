@@ -58,6 +58,7 @@ const service = (over: Answers = {}): Answers => ({
   [`GET member /members/by_department/${departmentId}`]: [
     person({ email: "anna@example.org", phone_number: "0123456789", birthdate: "1970-01-01" }), person({ id: member2, first_name: "Bert", last_name: "Muster" }),
   ],
+  [`GET member /members/by_club/${clubId}`]: [person(), person({ id: member2, first_name: "Bert", last_name: "Muster" })],
   ...over,
 });
 
@@ -150,6 +151,12 @@ describe("reads", () => {
     const { result } = await run("cai.member.72.department_members", { department_id: departmentId, limit: 1 }, service());
     expect(result).toMatchObject({ total: 2, limit: 1, items: [{ member_id: memberId, display_name: "Anna Beispiel" }] });
     for (const hidden of ["anna@example.org", "0123456789", "1970"]) expect(JSON.stringify(result)).not.toContain(hidden);
+  });
+
+  test("someone removed from the club or merged into another entry is no member of a department any more", async () => {
+    // The service still lists the entry as long as its assignment is only marked as deleted.
+    const { result } = await run("cai.member.72.department_members", { department_id: departmentId }, service({ [`GET member /members/by_club/${clubId}`]: [person()] }));
+    expect(result).toMatchObject({ total: 1, items: [{ member_id: memberId }] });
   });
 });
 
@@ -253,6 +260,15 @@ describe("assign a position", () => {
     const full = service({ [holders]: [term({ member_id: member2 })] });
     expect((await failure(prepare(ASSIGN, assign, full))).detail).toBe("position_full");
     await prepare(ASSIGN, { ...assign, start_date: day(6) }, service({ [holders]: [term({ member_id: member2, end_date: day(5) })] }));
+  });
+
+  test("two holders one after the other take one place, not two", async () => {
+    const two = { [`GET club /positions/${positionId}`]: position({ max_count: 2 }) };
+    const [first, next] = [term({ member_id: member2, end_date: day(30) }), term({ id: plannedId, member_id: uid(30), start_date: day(31) })];
+    await prepare(ASSIGN, assign, service({ ...two, [holders]: [first, next] }));
+    // On the day both hold it, no place is left.
+    const both = service({ ...two, [holders]: [first, { ...next, start_date: day(30) }] });
+    expect((await failure(prepare(ASSIGN, assign, both))).detail).toBe("position_full");
   });
 
   test("what this sign-in may not read is said in general, not left out", async () => {

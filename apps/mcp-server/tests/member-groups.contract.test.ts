@@ -270,6 +270,8 @@ describe("groups", () => {
     expect((await failure(run("cai.member.55.group_invite_accept", { group_id: groupId }, service()))).detail).toBe("group_invitation_missing");
     const { prepared, calls } = await confirm("cai.member.56.group_invite_decline", { group_id: invitedGroup }, service());
     expect(prepared.safe_summary).toContain("Lehnt deine Einladung in die Gruppe „Festausschuss“ ab.");
+    // An invitation is not the only way back: the leadership also admits someone who asks.
+    expect(prepared.safe_summary).toContain("Du trittst nicht bei; dazukommen kannst du später nur über die Leitung der Gruppe.");
     expect(writes(calls)).toEqual([`POST member /member-groups/${invitedGroup}/decline-invite`]);
     // Declining would take a joined member out of the group: that is leaving, with its own preview.
     expect((await failure(prepare("cai.member.56.group_invite_decline", { group_id: groupId }, service()))).detail).toBe("group_invitation_missing");
@@ -277,7 +279,7 @@ describe("groups", () => {
 
   test("leave: says that the admin role ends too; the owner stays", async () => {
     const admin = service({ [`GET member /member-groups/by-club/${clubId}`]: [mine({ my_is_admin: true })] });
-    expect((await prepare("cai.member.57.group_leave", { group_id: groupId }, admin)).prepared.safe_summary).toContain("gibst du auch die Verwaltung der Gruppe ab");
+    expect((await prepare("cai.member.57.group_leave", { group_id: groupId }, admin)).prepared.safe_summary).toContain("gibst du auch die Verwaltung der Gruppe ab. Wieder dazukommen kannst du nur über die Leitung der Gruppe.");
     const owner = service({ [`GET member /member-groups/by-club/${clubId}`]: [mine({ my_is_owner: true, my_is_admin: true })] });
     expect((await failure(prepare("cai.member.57.group_leave", { group_id: groupId }, owner))).detail).toBe("group_owner_stays");
     expect((await failure(prepare("cai.member.57.group_leave", { group_id: invitedGroup }, service()))).detail).toBe("group_not_joined");
@@ -286,7 +288,7 @@ describe("groups", () => {
   test("remove: names person and group and tells a joined member from an open invitation or request", async () => {
     const { prepared, result } = await confirm("cai.member.58.group_member_remove", { group_id: groupId, member_id: bert }, service());
     expect(prepared.safe_summary).toContain("Entfernt Bert Muster aus der Gruppe „Theatergruppe“.");
-    expect(prepared.safe_summary).toContain("nicht benachrichtigt");
+    expect(prepared.safe_summary).toContain("nicht benachrichtigt. Wieder dazukommen kann sie nur über die Leitung der Gruppe.");
     expect(result).toEqual({ removed: true, group_id: groupId, member_id: bert });
     expect((await prepare("cai.member.58.group_member_remove", { group_id: groupId, member_id: clara }, service())).prepared.safe_summary)
       .toContain("Zieht die offene Einladung von Clara Neu zur Gruppe „Theatergruppe“ zurück.");

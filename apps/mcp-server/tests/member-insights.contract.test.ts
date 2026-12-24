@@ -131,7 +131,7 @@ describe("merge a duplicate", () => {
     // The same birth date on both sides is no loss, the other phone number is.
     expect(text).toContain("verloren gehen vom anderen: Telefonnummer.");
     // The member-service moves honors, groups and squad places since 0628bc25; no step of the merge asks the finance-service or the marketing-service.
-    expect(text).toContain("; 2 Ehrungen; Gruppen, Mannschaftsplätze, Rollen und Einträge in Veranstaltungen, Aufgaben, Sitzungen und Turnieren.");
+    expect(text).toContain("; 2 Ehrungen; Gruppen, Mannschaftsplätze, Tags, Rollen, Zuständigkeiten im Verein und Einträge in Veranstaltungen, Aufgaben, Sitzungen, Buchungen und Turnieren.");
     expect(text).toContain("Nicht übernommen werden Beiträge im Finanzhub und die Zuständigkeit für Sponsoren.");
     expect(text).toContain("Der Eintrag ohne Konto wird danach gelöscht. Das lässt sich nicht rückgängig machen.");
     // Values stay out of the preview, only their names are in it.

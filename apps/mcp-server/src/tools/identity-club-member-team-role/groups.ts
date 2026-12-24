@@ -119,7 +119,7 @@ const declineFacts: FactsReader = async (input, context, client) => {
     // The club's list shows an own request like an invitation: the sentence has to hold for both.
     summary: sentences(
       `Lehnt deine Einladung in die Gruppe ${quoted(group.name)} ab. Hast du selbst um Aufnahme gebeten, ziehst du damit deine Anfrage zurück.`,
-      "Du trittst nicht bei; dazukommen kannst du später nur mit einer neuen Einladung.",
+      "Du trittst nicht bei; dazukommen kannst du später nur über die Leitung der Gruppe.",
     ),
   };
 };
@@ -135,7 +135,7 @@ const leaveFacts: FactsReader = async (input, context, client) => {
     summary: sentences(
       `Du verlässt die Gruppe ${quoted(group.name)}.`,
       group.my_is_admin === true && "Damit gibst du auch die Verwaltung der Gruppe ab.",
-      "Wieder dazukommen kannst du nur mit einer neuen Einladung.",
+      "Wieder dazukommen kannst du nur über die Leitung der Gruppe.",
     ),
   };
 };
@@ -153,7 +153,7 @@ const removeFacts: FactsReader = async (input, context, client) => {
     summary: isAccepted(row)
       ? sentences(
         `Entfernt ${personName(member)} aus der Gruppe ${quoted(group.name)}${row.is_admin === true ? "; damit endet auch die Verwaltung der Gruppe durch diese Person" : ""}.`,
-        "Die Person bleibt Mitglied des Vereins und wird nicht benachrichtigt. Wieder dazukommen kann sie nur mit einer neuen Einladung.",
+        "Die Person bleibt Mitglied des Vereins und wird nicht benachrichtigt. Wieder dazukommen kann sie nur über die Leitung der Gruppe.",
       )
       : `${text(row.invited_by) === null ? "Lehnt die Anfrage" : "Zieht die offene Einladung"} ${ofPerson(member)} zur Gruppe ${quoted(group.name)} ${text(row.invited_by) === null ? "ab" : "zurück"}. Die Person wird nicht benachrichtigt.`,
   };
