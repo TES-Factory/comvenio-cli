@@ -9,7 +9,7 @@ API-Aufruf umgangen und nicht als klassischer Befehl (der läuft unter OAuth nic
 
 | Datei | Was |
 |---|---|
-| `types.ts` | Action-ID in die Liste (`cai.<domäne>.<nr>.<name>`, fortlaufend nummeriert) |
+| `types.ts` | Action-ID in die Liste (`cai.<domäne>.<nr>.<name>`, fortlaufend nummeriert, außer ein Vertrag nennt den Namen; er ist als Ganzes eindeutig, die Nummer allein nicht) |
 | `definitions.ts` | `definition({ action_id, domain, source_action, scopes, permission, risk, routes })` — Route **exakt** wie im Dienst (`/team-seasons/{team_season_id}/termine`) |
 | `handlers.ts` | `request(client, context, METHOD, "<dienst>", path, { body })` |
 | `schemas.ts` | `contract(input, output)` — Eingabe streng (`.strict()`), Ausgabe großzügig (`.strip()`, freie Namen als begrenzte Strings) |
@@ -54,4 +54,5 @@ noch als „nicht freigegeben“ erscheinen.
 | `Expected length: 399 / Received: 397` in Provider-Tests | Schritt 3 vergessen |
 | `Statisches OpenAI-Profil weicht vom generierten Profil ab` | Schritt 3 vergessen |
 | `covers all 303 legacy actions …` | neue ID nicht in `additiveActionIds` oder Zählung nicht erhöht |
+| `A test must not leave this machine: …` | Der Ersatz für `fetch` steht erst nach dem Bau des Clients oder Servers; er muss vorher gesetzt sein. Kein Test ruft DEV oder PROD auf (`tests/support/no-network.ts`, geladen über `bunfig.toml`) |
 | `Property 'routes' does not exist on type 'K7ActionDefinition'` im eigenen Test | Felder heißen `backend_routes`, `risk_class`, `confirmation` |

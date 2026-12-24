@@ -1,0 +1,3 @@
+[test]
+# No test leaves this machine.
+preload = ["./tests/support/no-network.ts"]
