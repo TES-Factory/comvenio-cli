@@ -4,6 +4,7 @@ import { createConnectorError, type JsonValue, type RequestContext } from "@comv
 import * as mg from "./management.ts";
 import { K9_ACTION_DEFINITIONS } from "./definitions.ts";
 import { addTeamBody, clubAreaOn, clubs, clubsNotFound, guest, reportBody } from "./clubs.ts";
+import { places, tracks } from "./hub.ts";
 import { fieldNotSavedError } from "../../field-not-saved.ts";
 import { ceremonyControl, ceremonyResult, ceremonyRoutes, validPublicStage } from "./ceremony.ts";
 import {
@@ -649,3 +650,32 @@ for (const action of [clubs, guest] as const) {
   simple(action, "roster", "tournament", "PUT", clubTeam("/roster"), { query: clubQuery, body: pick(teamBody) });
   simple(action, "hide", "tournament", "POST", clubTeam("/hide"), { query: clubQuery, body: pick(["expected_version", "person"]) });
 }
+
+// The tournament hub (turnier-hub-oberflaeche v2 § 3.2, § 3.5, § 3.14). The series or tournament in the input is for
+// the preview; the routes of a single line, year or area name only that.
+const versionedChange = (i: JsonObject) => ({ ...object(i, "changes"), version: i.version! });
+simple(tracks, "list", "tournament", "GET", v2("/series/", "series_id", "/tracks"), { query: clubQuery });
+simple(tracks, "list_club", "tournament", "GET", fixed("/v2/tracks"), { query: (i) => query(i, ["club_id", "suggest_until"]) });
+simple(tracks, "create", "tournament", "POST", v2("/series/", "series_id", "/tracks"), { query: clubQuery, body: pick(["title", "every_years", "month", "position"]) });
+simple(tracks, "update", "tournament", "PATCH", v2("/tracks/", "track_id"), { query: clubQuery, body: versionedChange });
+simple(tracks, "delete", "tournament", "DELETE", v2("/tracks/", "track_id"), { query: clubQuery });
+simple(mg.series, "history_list", "tournament", "GET", v2("/series/", "series_id", "/history"), { query: clubQuery });
+simple(mg.series, "history_add", "tournament", "POST", v2("/series/", "series_id", "/history"), {
+  query: clubQuery, body: pick(["title", "year", "track_id", "champion_label", "story", "informed"]),
+});
+simple(mg.series, "history_update", "tournament", "PATCH", v2("/history/", "history_id"), { query: clubQuery, body: versionedChange });
+simple(mg.series, "history_delete", "tournament", "DELETE", v2("/history/", "history_id"), { query: clubQuery });
+simple(places, "list", "tournament", "GET", v2("/tournaments/", "tournament_id", "/places"), { query: clubQuery });
+simple(places, "create", "tournament", "POST", v2("/tournaments/", "tournament_id", "/places"), { query: clubQuery, body: pick(["places"]) });
+simple(places, "from_layout", "tournament", "POST", v2("/tournaments/", "tournament_id", "/places/from-layout"), {
+  query: clubQuery, body: pick(["layout_id", "layout_version", "item_ids"]),
+});
+simple(places, "unlink_layout", "tournament", "DELETE", v2("/tournaments/", "tournament_id", "/layout"), { query: clubQuery });
+simple(places, "reorder", "tournament", "PUT", v2("/tournaments/", "tournament_id", "/places/order"), { query: clubQuery, body: pick(["place_ids"]) });
+simple(places, "move", "tournament", "POST", v2("/tournaments/", "tournament_id", "/moves"), {
+  query: clubQuery, body: pick(["to_place_id", "game_id", "match_id", "from_place_id"]),
+});
+simple(places, "update", "tournament", "PATCH", v2("/places/", "place_id"), { query: clubQuery, body: versionedChange });
+simple(places, "block", "tournament", "POST", v2("/places/", "place_id", "/block"), { query: clubQuery, body: pick(["reason"]) });
+simple(places, "unblock", "tournament", "POST", v2("/places/", "place_id", "/unblock"), { query: clubQuery });
+simple(places, "delete", "tournament", "DELETE", v2("/places/", "place_id"), { query: clubQuery });

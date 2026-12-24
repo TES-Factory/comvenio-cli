@@ -1,0 +1,210 @@
+import { tournamentRefusalLine, type ComvenioApiClient } from "@comvenio/comvenio-client";
+import type { JsonValue, RequestContext } from "@comvenio/connector-contracts";
+
+import { amount, list, shown } from "./clubs-preview.ts";
+import { PLACE_LIMIT, places, thisYear, tracks } from "./hub.ts";
+import { fail, type Row } from "./management.ts";
+
+// What a person confirms before a write of cai.turnier.19 and 20 and of the earlier years in cai.turnier.02 (contract
+// turnier-hub-oberflaeche v6 § 4.2): the thing by its name, what changes, who sees it, what cannot be undone. Names of
+// champions and memories never stand here, only that there are some.
+
+const row = (value?: JsonValue): Row => value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
+const rows = (value?: JsonValue): Row[] => Array.isArray(value) ? value.map((item) => row(item)) : [];
+const same = (a: JsonValue | undefined, b: JsonValue | undefined) => String(a).toLowerCase() === String(b).toLowerCase();
+const MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+const rhythm = (line: Row) => typeof line.every_years !== "number" ? "ohne festen Rhythmus"
+  : `${line.every_years === 1 ? "jedes Jahr" : `alle ${line.every_years} Jahre`}${typeof line.month === "number" ? ` im ${MONTHS[line.month - 1]}` : ""}`;
+const FINAL = "Das lässt sich nicht rückgängig machen.";
+const NOTHING = "Es ändert sich nichts.";
+const MAX = 1000;
+
+export interface HubPreview { subject: string; summary: string; recoverable: boolean }
+
+export async function hubPreview(action: string, input: Row, context: RequestContext, client: ComvenioApiClient): Promise<HubPreview> {
+  const op = String(input.operation);
+  const get = (path: string) => client.request<Row>({ method: "GET", service: "tournament", path, query: { club_id: context.club_id!, view: "management" }, context });
+  const refuse = (body: Row): never => fail(context, tournamentRefusalLine(body));
+  const current = (state: Row): Row => {
+    if (state.version !== input.version) refuse({ detail: "version_conflict", version: state.version ?? null });
+    return state;
+  };
+  const pick = (all: Row[], id: JsonValue | undefined): Row => all.find((item) => same(item.id, id)) ?? fail(context, "not_found");
+  const preview = async (): Promise<[subject: string, summary: string, recoverable?: boolean]> =>
+    action === places ? await placePreview() : action === tracks ? await trackPreview() : await historyPreview();
+
+  // ── Lines and earlier years of a series ──
+  const seriesPath = `/v2/series/${input.series_id}`;
+  const changes = row(input.changes);
+  /** Only what really becomes different. */
+  const differs = (state: Row, key: string) => changes[key] !== undefined && changes[key] !== (state[key] ?? null);
+
+  async function trackPreview(): Promise<[string, string, boolean?]> {
+    const series = await get(seriesPath);
+    const subject = `Serie „${shown(series.title, "ohne lesbaren Titel")}“`;
+    const seen = series.visibility === "admins" ? "Zu sehen nur für die Turnierleitung."
+      : "Zu sehen für alle mit Leserecht im Turnierbereich, nicht öffentlich.";
+    if (op === "create") {
+      if (series.archived_at) refuse({ detail: "series_archived" });
+      return [subject, `Linie „${shown(input.title, "ohne lesbaren Titel", 195)}“ anlegen, ${rhythm(input)}. ${seen}`];
+    }
+    const line = pick(rows((await get(`${seriesPath}/tracks`)).tracks), input.track_id);
+    const name = `Linie „${shown(line.title, "ohne lesbaren Titel", 195)}“`;
+    if (op === "delete") {
+      const { editions, history } = row(line.counts);
+      if (editions || history) refuse({ detail: "track_in_use", editions: editions ?? 0, history: history ?? 0 });
+      return [subject, `${name} endgültig löschen. Sie hat weder Ausgaben noch Nachträge. ${FINAL}`, false];
+    }
+    current(line);
+    // Without its years a line has no month either.
+    const next = { ...line, ...changes, ...(changes.every_years === null ? { month: null } : {}) };
+    const parts = [
+      differs(line, "title") ? `umbenennen in „${shown(changes.title, "ohne lesbaren Titel", 195)}“, die Ausgaben behalten ihren Titel` : "",
+      rhythm(next) !== rhythm(line) ? `${rhythm(next)} statt ${rhythm(line)}${next.every_years === null ? ", es gibt keinen Terminvorschlag mehr" : ""}` : "",
+      differs(line, "position") ? `Sortierung ${changes.position} statt ${line.position}` : "",
+    ].filter(Boolean);
+    return [subject, parts.length ? `${name} ändern: ${parts.join("; ")}. ${seen}` : `${name}: ${NOTHING}`];
+  }
+
+  async function historyPreview(): Promise<[string, string, boolean?]> {
+    const series = await get(seriesPath);
+    const subject = `Serie „${shown(series.title, "ohne lesbaren Titel")}“`;
+    const seen = "Nur die Turnierleitung sieht Nachträge, sie zählen in keiner Rangliste.";
+    const lineOf = async (id: JsonValue) => {
+      const line = rows((await get(`${seriesPath}/tracks`)).tracks).find((item) => same(item.id, id));
+      return line ? `Linie „${shown(line.title, "ohne lesbaren Titel", 195)}“` : refuse({ detail: "history_invalid", t2_reason: "track_id" });
+    };
+    // The service returns the texts of a year past the name period as empty and clears them.
+    const kept = (next: Row) => {
+      const what = [next.champion_label ? "Siegerangabe" : "", next.story ? "Erinnerung" : ""].filter(Boolean);
+      if (!what.length) return "";
+      const winners = row(series.names_retention).winners;
+      const period = typeof winners === "number" ? winners : 10;
+      const end = Number(next.year) + period;
+      const [subject, stays, goes] = what.length > 1 ? ["Siegerangabe und Erinnerung", "bleiben", "werden"] : [`Die ${what[0]}`, "bleibt", "wird"];
+      return end < thisYear() ? ` ${subject} ${goes} für ${next.year} nicht mehr aufbewahrt: Die Namensfrist der Serie (${amount(period, "Jahr", "Jahre")}) ist vorbei.`
+        : ` ${subject} ${stays} bis Ende ${end}.`;
+    };
+    const text = (label: string, value: JsonValue | undefined) => `${label} (${[...String(value)].length} Zeichen)`;
+    if (op === "history_add") {
+      if (series.archived_at) refuse({ detail: "series_archived" });
+      const parts = [
+        input.track_id ? await lineOf(input.track_id) : "",
+        input.champion_label ? `mit ${text("Siegerangabe", input.champion_label)}` : "", input.story ? `mit ${text("Erinnerung", input.story)}` : "",
+      ].filter(Boolean);
+      return [subject, `Nachtrag „${shown(input.title, "ohne lesbaren Titel", 195)}“ für ${input.year} anlegen${parts.length ? `, ${parts.join(", ")}` : ""}.${kept(input)} ${seen}`];
+    }
+    const entry = pick(rows((await get(`${seriesPath}/history`)).history), input.history_id);
+    const name = `Nachtrag „${shown(entry.title, "ohne lesbaren Titel", 195)}“ (${entry.year})`;
+    if (op === "history_delete") {
+      const what = [entry.champion_label ? "Siegerangabe" : "", entry.story ? "Erinnerung" : ""].filter(Boolean).join(" und ");
+      return [subject, `${name} endgültig löschen${what ? `, mit ${what}` : ""}. ${FINAL}`, false];
+    }
+    current(entry);
+    const texts = ([["champion_label", "Siegerangabe"], ["story", "Erinnerung"]] as const).flatMap(([key, label]) =>
+      !differs(entry, key) ? [] : changes[key] ? [`neue ${text(label, changes[key])}`] : [`${label} entfernen`]);
+    const parts = [
+      differs(entry, "title") ? `Titel „${shown(changes.title, "ohne lesbaren Titel", 195)}“` : "",
+      differs(entry, "year") ? `Jahr ${changes.year}` : "",
+      differs(entry, "track_id") ? changes.track_id ? await lineOf(changes.track_id) : "ohne Linie" : "",
+      ...texts,
+    ].filter(Boolean);
+    return [subject, parts.length ? `${name} ändern: ${parts.join("; ")}.${kept({ ...entry, ...changes })} ${seen}` : `${name}: ${NOTHING}`];
+  }
+
+  // ── The playing areas of a tournament ──
+  async function placePreview(): Promise<[string, string, boolean?]> {
+    const base = `/v2/tournaments/${input.tournament_id}`;
+    const tournament = await get(base);
+    const subject = `Turnier „${shown(tournament.title, "ohne lesbaren Titel")}“`;
+    const existing = rows((await get(`${base}/places`)).places);
+    const nameOf = (place: Row) => shown(place.name, "ohne lesbaren Namen", 40);
+    const areas = (n: number) => amount(n, "Spielfläche", "Spielflächen");
+    const names = (some: Row[]) => list(some.map(nameOf), 600, "list");
+    /** Tennis and football give a match without an area one by themselves while the tournament runs. */
+    const fills = tournament.status === "running" && tournament.sport !== "watten" && tournament.auto_assign_places !== false;
+    const waiting = fills ? " Spiele ohne Platz werden sofort verteilt." : "";
+    const seen = { public: "öffentlich", members: "für Mitglieder" }[String(tournament.visibility)];
+    const enter = (next: Row[]) => {
+      const taken = new Set(existing.map((place) => String(place.name).toLowerCase()));
+      if (next.some((place) => taken.has(String(place.name).toLowerCase()))) refuse({ detail: "place_name_taken" });
+      if (existing.length + next.length > PLACE_LIMIT) refuse({ detail: "place_limit", limit: PLACE_LIMIT });
+      return `${areas(next.length)}: ${names(next)}`;
+    };
+    if (op === "create") {
+      const parents = [...new Set(rows(input.places).flatMap((place) => place.parent_id ? [nameOf(existing.find((item) => same(item.id, place.parent_id))
+        ?? refuse({ detail: "place_invalid", t2_reason: "parent_id" }))] : []))];
+      const added = enter(rows(input.places)).replace(":", " anlegen:");
+      return [subject, `${added}${parents.length ? `, als Teil von ${parents.map((name) => `„${name}“`).join(", ")}` : ""}.`
+        + `${seen ? ` Der Name steht ${seen} bei den Spielen.` : ""}${waiting}`];
+    }
+    if (op === "from_layout") {
+      if (!["draft", "open"].includes(String(tournament.status))) refuse({ detail: "tournament_status_invalid", t2_status: tournament.status ?? null });
+      const layout = await client.request<Row>({ method: "GET", service: "object", path: `/object-layouts/${input.layout_id}`, context });
+      if (!same(layout.club_id, context.club_id!)) fail(context, "not_found");
+      if (layout.version !== input.layout_version) refuse({ detail: "layout_version_conflict", current_version: layout.version ?? null });
+      const items = rows(layout.items).filter((item) => item.kind === "place");
+      const wanted = Array.isArray(input.item_ids) ? input.item_ids : items.map((item) => item.id!);
+      if (wanted.some((id) => !items.some((item) => item.id === id))) refuse({ detail: "place_invalid", t2_reason: "item_ids" });
+      const imported = new Set(existing.map((place) => place.layout_item_id));
+      const added = items.filter((item) => wanted.includes(item.id!) && !imported.has(item.id!));
+      const there = wanted.length - added.length;
+      return [subject, `Aus dem Hallenplan „${shown(layout.name, "ohne lesbaren Namen", 40)}“ (Fassung ${layout.version}) `
+        + `${added.length ? enter(added).replace(":", " übernehmen:") : "keine neue Spielfläche übernehmen"}${there ? `; ${there} ${there === 1 ? "ist" : "sind"} schon da` : ""}.`
+        + " Das Turnier ist danach mit diesem Plan verbunden."];
+    }
+    if (op === "unlink_layout") {
+      if (tournament.venue_mode !== "layout" && !existing.some((place) => place.layout_item_id || place.object_id)) return [subject, `Kein Hallenplan verbunden. ${NOTHING}`];
+      return [subject, `Verbindung zum Hallenplan lösen. ${existing.length === 1 ? "Die Spielfläche bleibt" : `Alle ${areas(existing.length)} bleiben`}, ohne Verbindung zu den Objekten des Vereins.`];
+    }
+    if (op === "reorder") {
+      const order = Array.isArray(input.place_ids) ? input.place_ids : [];
+      if (order.length !== existing.length || existing.some((place) => !order.some((id) => same(id, place.id)))) refuse({ detail: "place_invalid", t2_reason: "sort_order" });
+      return [subject, `${areas(existing.length)} in neue Reihenfolge: ${names(order.map((id) => pick(existing, id)))}.`];
+    }
+    if (op === "move") {
+      const target = pick(existing, input.to_place_id);
+      if (target.is_blocked === true) refuse({ detail: "place_blocked" });
+      const watten = tournament.sport === "watten";
+      const plan = await get(`${base}/${watten ? "games" : "matches"}`);
+      const games = rows(watten ? plan.games : plan.matches);
+      const side = (value?: JsonValue) => typeof row(value).start_no === "number" ? `Start ${row(value).start_no}` : "noch offen";
+      const to = `nach „${nameOf(target)}“`;
+      if (input.from_place_id !== undefined) {
+        const from = pick(existing, input.from_place_id);
+        const open = games.filter((game) => same(game.place_id, from.id) && game.status !== "confirmed" && (!watten || game.round === plan.current_round));
+        if (!open.length) return [subject, `Auf „${nameOf(from)}“ liegt kein offenes Spiel. ${NOTHING}`];
+        return [subject, `${amount(open.length, "offenes Spiel", "offene Spiele")} von „${nameOf(from)}“ ${to} verlegen.`];
+      }
+      const game = pick(games, input.game_id ?? input.match_id);
+      if (game.status === "confirmed") refuse({ detail: "game_status_invalid", t2_status: "confirmed" });
+      const from = existing.find((place) => same(place.id, game.place_id));
+      return [subject, `Spiel ${side(game.home)} gegen ${side(game.away)} ${from ? `von „${nameOf(from)}“ ` : ""}${to} verlegen.`];
+    }
+    const place = pick(existing, input.place_id);
+    const area = `Spielfläche „${nameOf(place)}“`;
+    if (op === "block") {
+      // The service keeps the old reason of an area that is blocked already.
+      if (place.is_blocked === true) return [subject, `${area} ist schon gesperrt. ${NOTHING}${input.reason === undefined ? "" : " Auch der bisherige Grund bleibt."}`];
+      return [subject, `${area} sperren${input.reason === undefined ? "" : `, Grund: „${shown(input.reason, "nicht darstellbar", 200)}“, den nur die Leitung sieht`}.`
+        + " Spiele dort bleiben liegen; verlege sie mit move. Neue Spiele kommen nicht mehr dorthin."];
+    }
+    if (op === "unblock") return [subject, place.is_blocked === true ? `${area} wieder freigeben.${waiting}` : `${area} ist nicht gesperrt. ${NOTHING}`];
+    if (op === "delete") {
+      if (existing.some((item) => same(item.parent_id, place.id))) refuse({ detail: "place_invalid", t2_reason: "parent_id" });
+      return [subject, `${area} endgültig löschen. ${FINAL}`, false];
+    }
+    current(place);
+    const parent = changes.parent_id ? existing.find((item) => same(item.id, changes.parent_id)) ?? refuse({ detail: "place_invalid", t2_reason: "parent_id" }) : null;
+    const parts = [
+      differs(place, "name") ? `umbenennen in „${shown(changes.name, "ohne lesbaren Namen", 40)}“${seen ? `, der Name steht ${seen} bei den Spielen` : ""}` : "",
+      differs(place, "parent_id") ? parent ? `als Teil von „${nameOf(parent)}“ führen` : "nicht mehr als Teil eines anderen Felds führen" : "",
+    ].filter(Boolean);
+    return [subject, parts.length ? `${area} ${parts.join("; ")}.` : `${area}: ${NOTHING}`];
+  }
+
+  const [subject, text, recoverable = true] = await preview();
+  const summary = `${subject}: ${text}`;
+  if (summary.length > MAX) fail(context, "hub_preview_too_long");
+  return { subject, summary, recoverable };
+}

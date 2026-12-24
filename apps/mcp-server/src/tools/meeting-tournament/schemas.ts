@@ -1,6 +1,7 @@
 import * as mg from "./management.ts";
 import { z } from "zod";
 import { ageKey, clubsInput, clubsOutput, guestInput, guestOutput } from "./clubs.ts";
+import { historyInput, historyOutput, placesInput, placesOutput, tracksInput, tracksOutput } from "./hub.ts";
 import { capability, ceremonyControl, ceremonyMode, ceremonyOrder, ceremonyPlan, place, publicCeremony, viewerPermissions } from "./ceremony.ts";
 import { activeLiveScore, liveGoals, livePair, liveScoreFields, liveSet } from "@comvenio/connector-contracts";
 
@@ -570,7 +571,7 @@ const oView = {
 const turnierOutputs = {
   "cai.turnier.01.presets": { capabilities: z.object({ tournament_management: capability.optional(), results_visibility: capability.optional(), ceremony: capability.optional() }),
     presets: z.array(z.object({ key: oStr, label: oStr, sport: oStr, format: oStr, description: oText.nullable(), settings: oSettings, frame_settings: oFrameSettings }).partial().strip()).max(20), sports: z.array(oStr).max(10), formats: z.array(oStr).max(10) },
-  "cai.turnier.02.series": { ...oSeries, deleted: z.boolean(), changed: z.boolean(), series: z.array(z.object(oSeries).partial().strip()).max(500) },
+  "cai.turnier.02.series": { ...historyOutput, ...oSeries, deleted: z.boolean(), changed: z.boolean(), series: z.array(z.object(oSeries).partial().strip()).max(500) },
   "cai.turnier.03.tournament": { ...oTournament, changed: z.boolean(), changed_fields: z.array(oStr), my_points, ceremony: ceremonyPlan.partial(), viewer_permissions: viewerPermissions,
     tournaments: z.array(oTournamentObject).max(500), entries: z.array(oEntry).max(500), rounds: z.array(oRound).max(20), deleted: z.boolean() },
   "cai.turnier.04.entries": { ...oEntry.shape, ...mg.receipt, version: mg.version, changed: z.boolean(), entry: oEntry, entries: z.array(oEntry).max(500) },
@@ -628,12 +629,15 @@ const turnierOutputs = {
   "cai.turnier.16.view": oView,
   "cai.turnier.17.clubs": clubsOutput,
   "cai.turnier.18.guest": guestOutput,
+  "cai.turnier.19.tracks": tracksOutput,
+  "cai.turnier.20.places": placesOutput,
 } as const;
 
 const variants = (items: z.ZodObject<any>[]) => union(items as Parameters<typeof union>[0]);
 const turnierSchemas = {
   "cai.turnier.01.presets": tcontract(turnierOutputs["cai.turnier.01.presets"], single({})),
-  "cai.turnier.02.series": tcontract(turnierOutputs["cai.turnier.02.series"], union([
+  "cai.turnier.02.series": tcontract(turnierOutputs["cai.turnier.02.series"], variants([
+    ...historyInput(grouped),
     grouped("list", { state: z.enum(["active", "archived", "all"]).optional() }), grouped("show", { series_id: uuid }),
     grouped("delete", { series_id: uuid, expected_version: mg.version }),
     grouped("archive", { series_id: uuid, expected_version: mg.version }),
@@ -795,6 +799,8 @@ const turnierSchemas = {
   ])),
   "cai.turnier.17.clubs": tcontract(turnierOutputs["cai.turnier.17.clubs"], variants(clubsInput(grouped))),
   "cai.turnier.18.guest": tcontract(turnierOutputs["cai.turnier.18.guest"], variants(guestInput(grouped))),
+  "cai.turnier.19.tracks": tcontract(turnierOutputs["cai.turnier.19.tracks"], variants(tracksInput(grouped))),
+  "cai.turnier.20.places": tcontract(turnierOutputs["cai.turnier.20.places"], variants(placesInput(grouped))),
   "cai.turnier.15.matches": tcontract(turnierOutputs["cai.turnier.15.matches"], union([
     grouped("list", {
       ...turnierTournament, competition_id: uuid.optional(), bracket: z.enum(["main", "third_place", "play_off", "consolation"]).optional(),

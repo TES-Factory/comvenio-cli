@@ -4,6 +4,8 @@ import type { JsonValue, RequestContext } from "@comvenio/connector-contracts";
 import { turnierView } from "./handlers.ts";
 import { isClubAction } from "./clubs.ts";
 import { clubsNotice, clubsPreview, shown } from "./clubs-preview.ts";
+import { isHubWrite } from "./hub.ts";
+import { hubPreview } from "./hub-preview.ts";
 import { managementPreview } from "./management-preview.ts";
 import { ceremonyRoutes } from "./ceremony.ts";
 import { ceremonyPreview } from "./ceremony-preview.ts";
@@ -71,8 +73,8 @@ export async function buildK9Preview(definition: K9ActionDefinition, operation: 
     effects.push({ type: "domain_effect", operation: operation.operation, recoverable: !publishes });
     return { subject: "Siegerehrung", summary, effects };
   }
-  if (isClubAction(definition.action_id)) {
-    const { subject, summary, recoverable } = await clubsPreview(definition.action_id, input, context, client);
+  if (isClubAction(definition.action_id) || isHubWrite(definition.action_id, operation.operation)) {
+    const { subject, summary, recoverable } = await (isClubAction(definition.action_id) ? clubsPreview : hubPreview)(definition.action_id, input, context, client);
     effects.push({ type: "domain_effect", operation: operation.operation, recoverable });
     return { subject, summary, effects };
   }

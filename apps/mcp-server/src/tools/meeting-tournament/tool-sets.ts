@@ -3,6 +3,7 @@ import { createConnectorError, visibilityField, isConnectorError, normalizeReque
 import { z } from "zod";
 
 import { clubsNotFound, isClubAction } from "./clubs.ts";
+import { hubNotFound } from "./hub.ts";
 import { K9_ACTION_DEFINITIONS, validateK9Definitions } from "./definitions.ts";
 import { executeK9Operation, hasK9OperationHandler } from "./handlers.ts";
 import { AgendaActionPolicy, TournamentJobPolicy } from "./policies.ts";
@@ -221,7 +222,11 @@ export abstract class K9ToolSet {
       if (isConnectorError(error) && error.code === "NOT_FOUND" && isClubAction(definition.action_id)) {
         throw await clubsNotFound(this.#dependencies.client, context, error.detail);
       }
-      if (isConnectorError(error) && error.code === "NOT_FOUND") throw connectorError(context, "NOT_FOUND", "Die angeforderte Meeting-/Turnier-Ressource wurde nicht gefunden.");
+      if (isConnectorError(error) && error.code === "NOT_FOUND") {
+        const reason = hubNotFound(definition.action_id, operation.operation);
+        throw createConnectorError({ code: "NOT_FOUND", request_id: context.request_id, retryable: false,
+          message: "Die angeforderte Meeting-/Turnier-Ressource wurde nicht gefunden.", ...(reason ? { detail: reason } : {}) });
+      }
       throw error;
     }
   }

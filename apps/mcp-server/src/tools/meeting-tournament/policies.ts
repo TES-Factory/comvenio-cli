@@ -8,6 +8,7 @@ import {
   type DomainStateStore,
 } from "../../domain-state-store.ts";
 import { isClubAction } from "./clubs.ts";
+import { isHubWrite } from "./hub.ts";
 import type {
   AgendaConfirmationPort,
   AgendaConfirmationRequest,
@@ -41,7 +42,8 @@ function digest(request: K9MutationRequest, summary: string): string {
   // Bind the effect read under current rights as well as the normalized input.
   if (request.definition.action_id.startsWith("cai.turnier.") && input && typeof input === "object"
       && ("expected_version" in input || request.definition.action_id === "cai.turnier.11.registration"
-        || request.definition.action_id === "cai.turnier.03.tournament" || isClubAction(request.definition.action_id))) {
+        || request.definition.action_id === "cai.turnier.03.tournament" || isClubAction(request.definition.action_id)
+        || isHubWrite(request.definition.action_id, request.operation.operation))) {
     hash.update(`\n${summary}`);
   }
   return hash.digest("hex");

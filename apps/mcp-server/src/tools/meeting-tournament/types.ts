@@ -74,6 +74,9 @@ export const K9_TOURNAMENT_ACTION_IDS = [
   // Clubs and teams in a tournament (contract turnier-vereine v1): the host, and the club that is invited.
   "cai.turnier.17.clubs",
   "cai.turnier.18.guest",
+  // The tournament hub (contract turnier-hub-oberflaeche v2 § 3.11): the lines of a series, the playing areas.
+  "cai.turnier.19.tracks",
+  "cai.turnier.20.places",
 ] as const;
 
 export const K9_ACTION_IDS = [...K9_MEETING_ACTION_IDS, ...K9_TOURNAMENT_ACTION_IDS] as const;
@@ -84,8 +87,8 @@ export type K9ExecutionGate = "inline" | "write_safety" | "agenda_confirmation" 
 
 export interface K9BackendRoute {
   method: ComvenioHttpMethod;
-  /** Beside the own service: the name of an invited club and the teams a club may report. */
-  service: K9Domain | "club" | "member";
+  /** Beside the own service: the name of an invited club, the teams a club may report, a hall plan. */
+  service: K9Domain | "club" | "member" | "object";
   normalized_path_template: string;
   purpose: "read" | "mutation" | "preflight";
 }

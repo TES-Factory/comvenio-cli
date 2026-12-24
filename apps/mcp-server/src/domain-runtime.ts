@@ -1039,7 +1039,7 @@ function confirmationPreview(
   // (turnier-vereine v1) also name clubs, teams and the tournament, and the reason of a refusal its sender wrote:
   // clubs-preview.ts puts each of them on one short line and leaves out what looks like an address or a key.
   const managed = ({
-    "cai.turnier.02.series": ["archive", "restore", "delete"],
+    "cai.turnier.02.series": ["archive", "restore", "delete", "history_add", "history_update", "history_delete"],
     "cai.turnier.03.tournament": ["update"],
     "cai.turnier.04.entries": ["add", "update", "withdraw", "reinstate"],
     "cai.turnier.11.registration": ["configure", "add_solo", "complete_pair", "split_pair", "pair", "remove_solo",
@@ -1048,6 +1048,9 @@ function confirmationPreview(
     "cai.turnier.17.clubs": ["settings_set", "invite", "correct", "remind", "revoke", "confirm", "waitlist", "reject", "withdraw",
       "roster", "hide", "add_team"],
     "cai.turnier.18.guest": ["respond", "report", "roster", "hide", "withdraw"],
+    // The tournament hub (turnier-hub-oberflaeche v6 § 4.2): titles of the own club, never the champions of a year.
+    "cai.turnier.19.tracks": ["create", "update", "delete"],
+    "cai.turnier.20.places": ["create", "from_layout", "unlink_layout", "update", "reorder", "block", "unblock", "delete", "move"],
   } as Record<string, string[]>)[String(result.action_id)]?.includes(String(result.operation));
   // Cancelling and deleting keep the general sentence, except when clubs hear of it (turnier-vereine v1.1 § 12).
   const clubsHear = (result.action_id === "cai.turnier.05.control" || result.action_id === "cai.turnier.03.tournament")

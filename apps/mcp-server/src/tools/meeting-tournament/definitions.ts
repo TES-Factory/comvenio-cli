@@ -153,6 +153,17 @@ function clubWrite(name: string, method: ComvenioHttpMethod, path: string, permi
 }
 const before = (path: string, method: ComvenioHttpMethod = "GET", service: K9BackendRoute["service"] = "tournament") => route(method, service, path, "preflight");
 
+// The tournament hub (turnier-hub-oberflaeche v2 § 3.11, v6 § 4.2): every write is previewed and confirmed. No route
+// reads a single line, year or area, so the preview reads the list it stands in.
+const seriesTracks = "/v2/series/{series_id}/tracks", seriesHistory = "/v2/series/{series_id}/history";
+const editionPath = "/v2/tournaments/{tournament_id}", editionPlaces = editionPath + "/places";
+function hubWrite(name: string, method: ComvenioHttpMethod, path: string, reads: K9BackendRoute[], more: { permission?: PermissionProfile; public?: boolean; scopes?: OAuthScope[] } = {}) {
+  return op({ name, domain: "tournament", permission: more.permission ?? "tournament_manage", risk: "critical_write", ...(more.scopes ? { scopes: more.scopes } : {}),
+    effect: more.public ? "comvenio_public" : "comvenio_private", routes: [route(method, "tournament", path), ...reads] });
+}
+const seriesReads = [before("/v2/series/{series_id}"), before(seriesTracks)];
+const placeReads = [before(editionPath), before(editionPlaces)];
+
 function action(action_id: K9ActionId, domain: K9Domain, source_action: string, operations: K9OperationDefinition[]): K9ActionDefinition {
   return {
     action_id,
@@ -261,13 +272,18 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
 
   // Turnier-Kern v2: every route below lives under /v2 of the tournament-service.
   "cai.turnier.01.presets": action("cai.turnier.01.presets", "tournament", "turnier presets", [tournamentRead("list", "/v2/presets")]),
-  "cai.turnier.02.series": action("cai.turnier.02.series", "tournament", "turnier series list|show|create|update|delete|archive|restore", [
+  "cai.turnier.02.series": action("cai.turnier.02.series", "tournament", "turnier series list|show|create|update|delete|archive|restore|history_list|history_add|history_update|history_delete", [
     gatedRead("list", "/v2/series?club_id={club_id}", "tournament_view"), tournamentRead("show", "/v2/series/{series_id}"), tournamentWrite("create", "POST", "/v2/series"),
     // View settings of a series (turnier-ansicht v1, 1.1): visibility, name periods, look, short name.
     tournamentWrite("update", "PATCH", "/v2/series/{series_id}"),
     managementWrite("delete", "DELETE", managedSeries, true),
     managementWrite("archive", "POST", managedSeries + "/archive", true),
     managementWrite("restore", "POST", managedSeries + "/restore", true),
+    // The years before Comvenio (turnier-hub-oberflaeche v2 § 3.5): only the management reads them, never the public view.
+    tournamentRead("history_list", seriesHistory, "tournament_manage"),
+    hubWrite("history_add", "POST", seriesHistory, seriesReads),
+    hubWrite("history_update", "PATCH", "/v2/history/{history_id}", [...seriesReads, before(seriesHistory)]),
+    hubWrite("history_delete", "DELETE", "/v2/history/{history_id}", [before("/v2/series/{series_id}"), before(seriesHistory)]),
   ]),
   "cai.turnier.03.tournament": action("cai.turnier.03.tournament", "tournament", "turnier tournament list|show|ceremony_control|create|update|delete|anonymize", [
     tournamentRead("list", "/v2/tournaments?club_id={club_id}"), tournamentRead("show", "/v2/tournaments/{tournament_id}"),
@@ -432,6 +448,29 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
     clubWrite("roster", "PUT", clubTeam + "/roster", "guest_club", [before(clubTeam)], true),
     clubWrite("hide", "POST", clubTeam + "/hide", "guest_club", [before(clubTeam)], true),
     clubWrite("withdraw", "POST", clubTeam + "/withdraw", "guest_club", [before(clubTeam)], true),
+  ]),
+  // The lines of a series, each with its own rhythm (turnier-hub-oberflaeche v2 § 3.2).
+  "cai.turnier.19.tracks": action("cai.turnier.19.tracks", "tournament", "turnier tracks list|list_club|create|update|delete", [
+    tournamentRead("list", seriesTracks), tournamentRead("list_club", "/v2/tracks"),
+    hubWrite("create", "POST", seriesTracks, [before("/v2/series/{series_id}")]),
+    hubWrite("update", "PATCH", "/v2/tracks/{track_id}", seriesReads),
+    hubWrite("delete", "DELETE", "/v2/tracks/{track_id}", seriesReads),
+  ]),
+  // The tables, courts and fields of a tournament (turnier-hub-oberflaeche v2 § 3.14). A name shows at the games.
+  "cai.turnier.20.places": action("cai.turnier.20.places", "tournament", "turnier places list|create|from_layout|unlink_layout|update|reorder|block|unblock|delete|move", [
+    // The service lets readers of the club, helpers and confirmed players read.
+    playerRead("list", editionPlaces),
+    hubWrite("create", "POST", editionPlaces, placeReads, { public: true }),
+    hubWrite("from_layout", "POST", editionPlaces + "/from-layout", [...placeReads, before("/object-layouts/{layout_id}", "GET", "object")],
+      { public: true, scopes: ["event.write", "object.read"] }),
+    hubWrite("unlink_layout", "DELETE", editionPath + "/layout", placeReads),
+    hubWrite("update", "PATCH", "/v2/places/{place_id}", placeReads, { public: true }),
+    hubWrite("reorder", "PUT", editionPlaces + "/order", placeReads),
+    hubWrite("block", "POST", "/v2/places/{place_id}/block", placeReads, { permission: "tournament_results" }),
+    hubWrite("unblock", "POST", "/v2/places/{place_id}/unblock", placeReads, { permission: "tournament_results", public: true }),
+    hubWrite("delete", "DELETE", "/v2/places/{place_id}", placeReads),
+    hubWrite("move", "POST", editionPath + "/moves", [...placeReads, before(editionPath + "/games"), before(editionPath + "/matches")],
+      { permission: "tournament_results", public: true }),
   ]),
 });
 
