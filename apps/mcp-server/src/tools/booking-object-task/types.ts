@@ -87,6 +87,8 @@ export interface BookingConfirmationRequest {
   subject: string;
   summary: string;
   effects: JsonValue[];
+  /** What was read for the sentence: the confirmation holds only as long as it reads the same. */
+  bound?: string;
   availability_requests: AvailabilityRequest[];
   confirmation: { preview_id: string; confirmation_token: string } | null;
 }
