@@ -155,7 +155,7 @@
  ],
  "ansichten": [],
  "dienste": {
-  "member-service": "33f2864102c7a37ec99ec962d810400265d3e517",
+  "member-service": "2109b8ab58d5ab70d4b00fd3059964b78618adef",
   "automation-service": "33fc03bbae79e455f2f99bd748e28742a49acda0",
   "content-service": "6f14f7fefbf1eaf76d5311471bc33025b8272176",
   "role-service": "3cc2908bd4a1bdbde965d872471d11102882cd9b",
@@ -354,7 +354,7 @@
    "grund": "honor_preview_outdated"
   },
   "FAELL-3": {
-   "regel": "create-from-due legt je fehlende Stufe eine offene Ehrung an, Titel „<Jahre> Jahre – <Name der Stufe>“, niemand bekommt eine Nachricht. Die Vorschau nennt Zahl, Personen und genau diese Titel; bei mehr als acht die ersten acht und die Zahl der weiteren.",
+   "regel": "create-from-due legt je fehlende Stufe eine offene Ehrung an, Titel „<Jahre> Jahre – <Name der Stufe>“ (beginnt der Name schon mit den Jahren, nur er), niemand bekommt eine Nachricht. Die Vorschau nennt Zahl, Personen und genau diese Titel; bei mehr als acht die ersten acht und die Zahl der weiteren.",
    "anzahl": 10,
    "mitglieder": 7,
    "genannt": 8
@@ -364,9 +364,9 @@
    "grund": "honor_nothing_due"
   },
   "EHRE-1": {
-   "regel": "POST /honors/ schickt dem Mitglied mit Konto sofort eine Nachricht, auch wenn die Ehrung noch offen ist; ohne Konto niemandem. Kein Beitrag, kein Eintrag in der Chronik.",
+   "regel": "POST /honors/ schickt dem Mitglied mit Konto nur dann eine Nachricht, wenn die Ehrung verliehen ist und der Aufruf notify_members nennt. Kein Beitrag, kein Eintrag in der Chronik. Dieselbe Stufe einer Kette entsteht je Mitglied kein zweites Mal: Die Antwort ist die vorhandene offene Ehrung.",
    "nachricht": {
-    "anna": 1,
+    "anna": 0,
     "dieter": 0,
     "clara": 1
    }
@@ -383,7 +383,8 @@
    "grund": "honor_preview_outdated"
   },
   "VERL-1": {
-   "regel": "bulk-mark-honored ohne publish_feed: kein Beitrag; ein Eintrag in der Chronik je Mitglied mit Konto.",
+   "regel": "bulk-mark-honored ohne publish_feed: kein Beitrag; ein Eintrag in der Chronik je Mitglied mit Konto; ohne notify_members keine Nachricht.",
+   "nachricht": [],
    "chronik": [
     "anna"
    ],
@@ -391,7 +392,10 @@
    "eigen": []
   },
   "VERL-2": {
-   "regel": "Mit publish_feed: je Ehrung ein Beitrag im Vereins-Feed nur für Mitglieder, dazu im eigenen Feed der Mitglieder mit Konto.",
+   "regel": "Mit publish_feed: je Ehrung ein Beitrag im Vereins-Feed nur für Mitglieder, dazu im eigenen Feed der Mitglieder mit Konto. Mit notify_members bekommen Geehrte mit Konto eine Nachricht.",
+   "nachricht": [
+    "clara"
+   ],
    "chronik": [
     "clara"
    ],
@@ -438,7 +442,7 @@
    "grund": "honor_preview_outdated"
   },
   "DOKU-5": {
-   "regel": "Der content-service löscht eine Datei nur mit set_rights_files in ihrer Abteilung endgültig. Ohne dieses Recht bleibt sie liegen; das sagt die Vorschau vorher und die Antwort danach."
+   "regel": "Der content-service löscht eine Datei nur mit set_rights_files in ihrer Abteilung endgültig. Ohne dieses Recht bleibt beim Ersetzen die alte Datei liegen; beim Löschen wird nichts gelöscht, die Ehrung nennt die Datei weiter, und die Ablehnung sagt warum."
   },
   "RECHT-1": {
    "regel": "Ohne ein Recht im Verein wird jede der 26 Aktionen abgewiesen.",
@@ -451,7 +455,7 @@
    "regel": "Mit view_honors allein sind nur verliehene Ehrungen lesbar."
   },
   "RECHT-3": {
-   "regel": "Mit manage_honors nur in der Abteilung Fußball geht alles in dieser Abteilung und nichts am Verein oder an einer anderen Abteilung. Beim Anlegen einer einzelnen Ehrung entscheidet der Dienst erst beim Schreiben, also nach der Vorschau; die Vorschau nennt dann keinen Namen."
+   "regel": "Mit manage_honors nur in der Abteilung Fußball geht alles in dieser Abteilung und nichts am Verein oder an einer anderen Abteilung. Eine Kette der Abteilung gilt nur für deren Mitglieder: Bernd und Karl, nicht Franz. Beim Anlegen einer einzelnen Ehrung entscheidet der Dienst erst beim Schreiben, also nach der Vorschau; die Vorschau nennt dann keinen Namen."
   },
   "FREMD-1": {
    "regel": "Jede Kennung aus einem fremden Verein wird abgewiesen, die Datenbank bleibt gleich, und nichts aus dem fremden Verein ist zu lesen.",

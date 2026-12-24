@@ -203,7 +203,7 @@
  ],
  "ansichten": [],
  "dienste": {
-  "member-service": "0628bc2592504a9441d1c86a914e7e7b138a8637",
+  "member-service": "2109b8ab58d5ab70d4b00fd3059964b78618adef",
   "automation-service": "33fc03bbae79e455f2f99bd748e28742a49acda0",
   "content-service": "6f14f7fefbf1eaf76d5311471bc33025b8272176",
   "role-service": "3cc2908bd4a1bdbde965d872471d11102882cd9b",
@@ -254,14 +254,11 @@
    "lesend": [48, 49, 50, 61, 64, 69, 72, 73, 74, 75]
   },
   "GEB-1": {
-   "regel": "GET /members/by_club/{id}/birthdays zeigt höchstens 50 Personen und sagt nicht, dass es mehr sind; die CLI meldet dann complete false. Im Mai haben 52 Personen Geburtstag (Tag = 1 + n mod 31), nach Tagen sortiert fehlen der 30. und der 31.; das Geburtsjahr ist nie dabei.",
-   "gezeigt": 50,
-   "vollstaendig": false,
-   "tage": [1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14, 15, 15, 16, 16, 17, 17, 18, 18, 19, 19, 20, 20, 21, 21, 22, 22, 23, 24, 25, 26, 27, 28, 29],
-   "fehlen": [
-    "Mai29 Berger",
-    "Mai30 Berger"
-   ]
+   "regel": "GET /members/by_club/{id}/birthdays zeigt alle; nur ein älterer Dienststand hört bei 50 auf, darum meldet die CLI bei genau 50 complete false. Im Mai haben 52 Personen Geburtstag (Tag = 1 + n mod 31), nach Tagen sortiert; das Geburtsjahr ist nie dabei.",
+   "gezeigt": 52,
+   "vollstaendig": true,
+   "tage": [1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14, 15, 15, 16, 16, 17, 17, 18, 18, 19, 19, 20, 20, 21, 21, 22, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31],
+   "fehlen": []
   },
   "GEB-2": {
    "regel": "Ein Zeitraum zählt ab heute und schließt den letzten Tag ein, auch über den Jahreswechsel; wer ausgetreten ist, fehlt. Ohne Angabe sind es 30 Tage. Jedes aktive Mitglied sieht nur den eigenen Verein.",
@@ -430,9 +427,10 @@
    "regel": "Heißt die Abteilung inzwischen anders oder ist die Person schon darin, geschieht nichts."
   },
   "AUS-1": {
-   "regel": "Fällt der role-service zwischen Vorschau und Bestätigung aus, ist nichts gespeichert, und die CLI meldet keinen Erfolg. Beim Herausnehmen antwortet der Dienst auch dann mit 204; die CLI liest nach und sagt complete false.",
+   "regel": "Fällt der role-service zwischen Vorschau und Bestätigung aus, ist nichts gespeichert, und die CLI meldet keinen Erfolg.",
    "67": "OUTCOME_UNKNOWN",
-   "70": "OUTCOME_UNKNOWN"
+   "70": "OUTCOME_UNKNOWN",
+   "71": "OUTCOME_UNKNOWN"
   },
   "AUS-2": {
    "regel": "Antwortet der role-service niemandem, lassen sich die Rechte nicht lesen: eine Störung zum Wiederholen (docs/fehler/auth-temporarily-unavailable.md). Fragt nur der member-service vergeblich, antwortet er mit 403 (user_has_access_in_club macht aus jedem Fehler ein Nein, Befund am Dienst); in beiden Fällen geschieht nichts.",
@@ -529,7 +527,7 @@
    "regel": "Aufgelöst wird nur ein Eintrag ohne Konto, und nur in einen mit Konto. Trägt er Rechte über den ganzen Verein, braucht es sie selbst; sind seine Rollen nicht lesbar, geschieht nichts."
   },
   "DOPP-3": {
-   "regel": "Es ziehen um: fehlende Angaben, Zeiträume, Abteilungen, Positionen, Rollen, Gruppen, Verteiler, Ehrungen, Mannschaftsplätze, Kurzwege, Tags, die Zuständigkeit für eine Familie; was beide haben, bleibt einmal. finance-service und marketing-service werden nicht gefragt. Der alte Eintrag ist danach gelöscht, der Nachweis steht in member_merges.",
+   "regel": "Es ziehen um: fehlende Angaben, Zeiträume, Abteilungen, Positionen, Rollen, Gruppen, Verteiler, Ehrungen, Mannschaftsplätze, Kurzwege, Tags, die Zuständigkeit für eine Familie; was beide haben, bleibt einmal, und Zeiträume, die sich überschneiden, werden einer. finance-service und marketing-service werden nicht gefragt. Der alte Eintrag ist danach gelöscht, der Nachweis steht in member_merges.",
    "vorschau": [
     "Führt zwei Einträge zusammen: Max Muster (ohne Konto, Eintritt 01.01.2010) geht in Max Muster (mit Konto, Eintritt 01.11.2026) auf.",
     "die dort fehlenden Angaben Geburtsdatum, Anschrift, Postleitzahl, Ort, Telefonnummer",

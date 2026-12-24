@@ -346,7 +346,11 @@ function dueQuery(input: JsonValue, more: JsonObject = {}): JsonObject {
   return { ...scalarFields(record(input), ["club_id", "cutoff_date", "honor_chain_id", "department_id"]), ...more };
 }
 /** The title the service gives an honor it creates from this due entry; the preview names it like that. */
-const dueTitle = (entry: JsonObject): string => `${entry.milestone_years} Jahre – ${entry.honor_rule_name}`;
+/** The title the service gives: a level whose name begins with the years stands alone („50 Jahre Mitgliedschaft“). */
+function dueTitle(entry: JsonObject): string {
+  const name = String(entry.honor_rule_name ?? "").trim();
+  return new RegExp(`^${entry.milestone_years} Jahre\\b`, "u").test(name) ? name : `${entry.milestone_years} Jahre – ${entry.honor_rule_name}`;
+}
 /** One key for a due entry and for the honor created from it. */
 const dueKey = (entry: JsonObject): string =>
   JSON.stringify([entry.member_id ?? null, entry.honor_chain_id ?? null, entry.milestone_years ?? null, entry.due_date ?? null, text(entry.title) ?? dueTitle(entry)]);
@@ -356,7 +360,7 @@ const dueState = (entries: JsonObject[]): string => stateOf(entries.map(dueKey).
 async function dueNow(client: ComvenioApiClient, context: RequestContext, input: JsonValue): Promise<JsonObject[]> {
   const answer = item(await client.request<JsonValue>({
     method: "POST", service: "member", path: `${HONORS}/compute-due`, context,
-    body: dueQuery(input, { include_already_honored: false, highest_only: false }), writes_nothing: true, redirect: "manual",
+    body: dueQuery(input, { include_already_honored: false, highest_only: record(input).highest_only === true }), writes_nothing: true, redirect: "manual",
   }), context);
   return items(answer.results, context).filter((entry) => entry.already_honored !== true);
 }
@@ -395,6 +399,8 @@ const prepareRuleDelete: K7ConfirmationPreparer = async (input, context, client)
   };
 };
 
+const TOLD_AT_ONCE = "sofort die Nachricht „Du hast eine Ehrung erhalten“ (Postfach, E-Mail oder Push, je nach Einstellung)";
+
 const prepareHonorCreate: K7ConfirmationPreparer = async (input, context, client) => {
   const clubId = string(input, "club_id");
   const honor = nested(input, "honor");
@@ -411,8 +417,9 @@ const prepareHonorCreate: K7ConfirmationPreparer = async (input, context, client
     safe_summary: sentences(
       `Legt für ${who} die ${awarded ? "schon verliehene" : "offene"} Ehrung ${quoted(honor.title)} an`
         + ` (fällig am ${germanDay(honor.due_date, context)}${awarded ? `, verliehen am ${germanDay(honor.honored_at, context)}` : ""}).`,
-      "Hat das Mitglied ein Comvenio-Konto, bekommt es sofort die Nachricht „Du hast eine Ehrung erhalten“ (Postfach, E-Mail oder Push, je nach Einstellung)"
-        + `${awarded ? "." : ", obwohl die Ehrung noch offen ist."}`,
+      awarded && record(input).notify_members === true
+        ? `Hat das Mitglied ein Comvenio-Konto, bekommt es ${TOLD_AT_ONCE}.`
+        : `Das Mitglied bekommt keine Nachricht${awarded ? "; auf Wunsch lässt sich eine mitschicken" : ", solange die Ehrung offen ist"}.`,
       awarded && "Alle, die im Verein Ehrungen sehen dürfen, sehen sie danach.",
     ),
     bound: { member_id: string(honor, "member_id") },
@@ -452,6 +459,9 @@ const prepareHonorMark: K7ConfirmationPreparer = async (input, context, client) 
         + `${listing(await honorEntries(client, context, string(input, "club_id"), open))}.`,
       awarded.length > 0 && `${honorsText(awarded.length)} ${awarded.length === 1 ? "ist" : "sind"} schon vermerkt und ${awarded.length === 1 ? "bleibt" : "bleiben"} unverändert.`,
       "Alle, die im Verein Ehrungen sehen dürfen, sehen sie danach; Mitglieder mit Comvenio-Konto bekommen einen Eintrag in ihrer Chronik.",
+      fields.notify_members === true
+        ? `Geehrte mit Comvenio-Konto bekommen ${TOLD_AT_ONCE}.`
+        : "Eine Nachricht bekommen die Geehrten nicht; auf Wunsch lässt sich eine mitschicken.",
       fields.publish_feed === true
         ? "Dazu erscheint je Ehrung ein Beitrag im Vereins-Feed (nur für Mitglieder) und im eigenen Feed des Mitglieds."
         : "Im Vereins-Feed erscheint nichts.",
@@ -471,7 +481,9 @@ const prepareCreateFromDue: K7ConfirmationPreparer = async (input, context, clie
     safe_summary: sentences(
       `Legt ${amount(due.length, "offene Ehrung", "offene Ehrungen")} für ${amount(members, "Mitglied", "Mitglieder")} an, fällig bis ${germanDay(record(input).cutoff_date, context)}: `
         + `${listing(due.map((entry) => `${quoted(dueTitle(entry))} für ${personName({ first_name: entry.member_first_name ?? null, last_name: entry.member_last_name ?? null })}`))}.`,
-      due.length > members && "Je Mitglied entstehen alle noch fehlenden Stufen, nicht nur die höchste.",
+      record(input).highest_only === true
+        ? "Je Mitglied und Kette entsteht nur die höchste erreichte Stufe."
+        : due.length > members && "Je Mitglied entstehen alle noch fehlenden Stufen, nicht nur die höchste.",
       "Die Mitglieder bekommen dabei keine Nachricht.",
     ),
     bound: { expected_count: due.length, state: dueState(due) },
@@ -503,7 +515,7 @@ function replacedText(honors: JsonObject[], kind: DocumentKind): string | false 
   return existing > 0 && `${amount(existing, `vorhandene ${words.one} wird`, `vorhandene ${words.many} werden`)} ersetzt. ${filesStay(existing)}`;
 }
 
-/** The content-service decides about the file itself; without its right only the link at the honor goes. */
+/** A document that is replaced: the content-service decides about the old file. */
 const filesStay = (count: number): string =>
   `${count === 1 ? "Die Datei verschwindet" : "Die Dateien verschwinden"} dabei nur, wenn du Dateien des Vereins endgültig löschen darfst; sonst ${count === 1 ? "bleibt sie" : "bleiben sie"} dort liegen.`;
 
@@ -551,7 +563,7 @@ const prepareDocumentDelete: K7ConfirmationPreparer = async (input, context, cli
   return {
     safe_summary: sentences(
       `Löscht ${amount(present.length, words.one, words.many)}: ${listing(await honorEntries(client, context, string(input, "club_id"), present))}.`,
-      filesStay(present.length),
+      "Darfst du Dateien des Vereins nicht endgültig löschen, wird nichts gelöscht.",
       "Die Ehrungen selbst bleiben.",
       without.length > 0 && `${honorsText(without.length)} ${without.length === 1 ? "hat" : "haben"} keine ${words.one} und ${without.length === 1 ? "bleibt" : "bleiben"} unberührt.`,
     ),
@@ -703,7 +715,7 @@ export const HONOR_ACTION_HANDLERS = Object.freeze({
     const honor = nested(input, "honor");
     if (bound?.member_id !== honor.member_id) throw previewMissing(context);
     return publicHonor(item(await request(client, context, "POST", "member", `${HONORS}/`, {
-      body: { ...withAwardInstant(honor), club_id: clubId },
+      body: { ...withAwardInstant(honor), club_id: clubId, notify_members: record(input).notify_members === true },
     }), context));
   },
   async "cai.member.35.honor_update"(input, context, client) {
@@ -731,6 +743,7 @@ export const HONOR_ACTION_HANDLERS = Object.freeze({
       body: {
         honor_ids: ids,
         publish_feed: fields.publish_feed === true,
+        notify_members: fields.notify_members === true,
         ...(honoredAt === null ? {} : { honored_at: honoredAt }),
         ...(typeof fields.notes === "string" ? { notes: fields.notes } : {}),
       },
@@ -775,7 +788,9 @@ export const HONOR_ACTION_HANDLERS = Object.freeze({
     if (typeof expected !== "number" || typeof bound?.state !== "string") throw previewMissing(context);
     if (dueState(await dueNow(client, context, input)) !== bound.state) throw previewOutdated(context);
     // The service computes the due honors once more while it writes: the answer is compared with the preview too.
-    const created = items(await request(client, context, "POST", "member", `${HONORS}/create-from-due`, { body: dueQuery(input) }), context);
+    const created = items(await request(client, context, "POST", "member", `${HONORS}/create-from-due`, {
+      body: dueQuery(input, { highest_only: record(input).highest_only === true }),
+    }), context);
     return {
       complete: dueState(created) === bound.state,
       expected_count: expected,
@@ -861,11 +876,16 @@ export const HONOR_ACTION_HANDLERS = Object.freeze({
     const kind = string(input, "kind") as DocumentKind;
     const honors = await confirmedHonors(client, context, input, bound);
     const ids = idsOf(honors);
-    const answer = await request(client, context, "POST", "member", `${HONORS}/bulk-delete-${kind}s`, { body: { honor_ids: ids } });
+    const answer = await request(client, context, "POST", "member", `${HONORS}/bulk-delete-${kind}s`, { body: { honor_ids: ids } })
+      .catch((error: unknown) => {
+        // The only conflict of these routes: the storage kept every file, so nothing was changed.
+        if (!isConnectorError(error) || error.code !== "CONFLICT") throw error;
+        throw refusal(context, "CONFLICT", "honor_documents_kept", "Der Dateispeicher hat das Löschen abgelehnt.");
+      });
     const { done, missing } = covered(ids, answeredIds(answer, context));
-    // The service answers for the link at the honor; whether the file is gone is asked where it was stored.
+    // The service keeps the link where the storage kept the file; whether the others are gone is asked where they were stored.
     const files = new Map(honors.map((honor) => [honor.id as string, honor[DOCUMENTS[kind].field] as string]));
-    const remaining = await remainingFiles(client, context, done.map((id) => files.get(id)!));
+    const remaining = await remainingFiles(client, context, ids.map((id) => files.get(id)!));
     const deleted = done.filter((id) => !remaining.includes(files.get(id)!));
     return {
       kind,
@@ -877,8 +897,11 @@ export const HONOR_ACTION_HANDLERS = Object.freeze({
       without_document_ids: strings(bound?.without_document_ids),
       remaining_file_ids: remaining,
       ...(remaining.length > 0 ? {
-        next_step: `Bei ${honorsText(done.length - deleted.length)} ist der Verweis entfernt, die Datei aber nicht gelöscht oder ihre Löschung nicht bestätigt. `
-          + "Löschen kann sie in den Dateien des Vereins, wer dort endgültig löschen darf.",
+        next_step: sentences(
+          missing.length > 0 && `Bei ${honorsText(missing.length)} hat der Dateispeicher das Löschen abgelehnt; Datei und Verweis bleiben. Bitte später noch einmal versuchen.`,
+          done.length > deleted.length && `Bei ${honorsText(done.length - deleted.length)} ist der Verweis entfernt, die Datei aber nicht gelöscht oder ihre Löschung nicht bestätigt. `
+            + "Löschen kann sie in den Dateien des Vereins, wer dort endgültig löschen darf.",
+        ),
       } : {}),
     };
   },

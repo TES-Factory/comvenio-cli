@@ -167,8 +167,8 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
 
 1. Compute with a cutoff date who should receive an honor. This changes nothing.
 2. Create open honors from it: the preview names the number, the persons and the titles. All missing
-   levels of a member are created; the members get no message. If something else is due on confirmation
-   than in the preview, nothing is created.
+   levels of a member are created, with `highest_only` only the highest one reached per chain; the members
+   get no message. If something else is due on confirmation than in the preview, nothing is created.
 
 ```bash
 comvenio action call cai.member.38.honor_due --input '{"cutoff_date":"2026-12-31"}' --json
@@ -183,9 +183,12 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
 1. Read the honors of the club or of one member, if wanted only open (`open`) or awarded (`awarded`)
    ones. `cai.member.32.honor_awarded` shows the awarded honors of a member to everyone who may see
    honors in the club.
-2. Create a single honor, for example an earlier one with `honored_at`. Note: a member with a Comvenio
-   account immediately gets the message "Du hast eine Ehrung erhalten", even for an open honor. That is
-   why a preview comes first.
+2. Create a single honor, for example an earlier one with `honored_at`. The member only hears of it when
+   the honor is already awarded and the call says `"notify_members":true`; with a Comvenio account the
+   member then immediately gets the message "Du hast eine Ehrung erhalten". The preview says what applies.
+   The same level of a chain exists once per member: if it is already created and open, the call answers
+   with it. If it is awarded already, the call is refused, and so is a call with `honored_at` for an open
+   one: record that as awarded with `cai.member.37.honor_mark`.
 3. Change title, date or note; for an honor already awarded also correct the date of the award or take
    it back with `null`.
 4. Delete one or several honors (up to 200).
@@ -217,10 +220,11 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
 4. Both keep running in the background. A document is finished only when `cai.member.31.honor_list`
    shows a new `certificate_file_id` or `invitation_file_id` for the honor.
 5. Record the honors after the event. With `planning_id` the time of the event counts and the planning
-   is closed. Something appears in the club feed only with `"publish_feed":true`.
+   is closed. Something appears in the club feed only with `"publish_feed":true`, and the honored members
+   get a message only with `"notify_members":true`.
 6. Delete faulty documents, or delete a planning; the honors stay. If you may not permanently delete files
-   of the club, the document disappears only from the honor; `remaining_file_ids` names the files that are
-   still there or whose deletion is not confirmed.
+   of the club, no document is deleted and the call says so. If only single ones stay, `missing_ids` names
+   their honors and `remaining_file_ids` the files.
 
 ```bash
 comvenio action call cai.member.42.honor_planning_create \
@@ -377,8 +381,9 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
 ### Birthdays and member statistics
 
 1. Read the birthdays of a month (`month`) or of the next days (`days_ahead`): name, day and month, never
-   the year. At most 50 are returned, the earliest first; `"complete":false` means that later ones may be
-   missing. Then choose fewer days. `days_ahead` shows the last days of a full month shortly before.
+   the year, the earliest first. `"complete":false` means that later ones may be missing: exactly 50 is the
+   limit of an older version of the service. Then choose fewer days. `days_ahead` shows the last days of a
+   full month shortly before.
 2. Read the statistics of the club or of one department: number of members, age, departments, growth and
    how many have a Comvenio account. `scope` is `active` (default), `history` or `all`.
 
@@ -404,6 +409,8 @@ entry without an account goes into the one with an account.
    enter them for the remaining entry beforehand.
 3. The order keeps running in the background and cannot be undone. It is finished only when
    `cai.member.02.show` no longer finds the duplicate. Then check the remaining entry.
+   If the duplicate is still there after ten minutes, the merge has failed. Then merge the same two
+   entries once more; that moves what was missing.
 
 ```bash
 comvenio action call cai.member.75.duplicate_candidates \

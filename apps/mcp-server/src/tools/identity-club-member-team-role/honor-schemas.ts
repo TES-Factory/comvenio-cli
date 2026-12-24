@@ -282,7 +282,7 @@ export const HONOR_ACTION_SCHEMAS: Readonly<Record<HonorActionId, K7ActionSchema
   ),
   "cai.member.32.honor_awarded": contract(z.object({ club_id: uuid, member_id: uuid, ...page }).strict(), paged(honorOutput)),
   "cai.member.33.honor_show": contract(one("honor_id"), honorOutput),
-  "cai.member.34.honor_create": contract(z.object({ club_id: uuid, honor: honorCreate }).strict(), honorOutput),
+  "cai.member.34.honor_create": contract(z.object({ club_id: uuid, honor: honorCreate, notify_members: z.boolean().default(false) }).strict(), honorOutput),
   "cai.member.35.honor_update": contract(z.object({ club_id: uuid, honor_id: uuid, changes: honorPatch }).strict(), honorOutput),
   "cai.member.36.honor_delete": contract(
     z.object({ club_id: uuid, honor_ids: honorIds }).strict(),
@@ -294,6 +294,7 @@ export const HONOR_ACTION_SCHEMAS: Readonly<Record<HonorActionId, K7ActionSchema
       honored_at: z.union([day, instant]).optional(),
       notes: z.string().trim().min(1).max(2_000).optional(),
       publish_feed: z.boolean().default(false),
+      notify_members: z.boolean().default(false),
     }).strict().refine(oneChoice, ONE_CHOICE),
     z.object({
       complete: z.boolean(), requested_count: count, marked_count: count, marked_ids: idList, missing_ids: idList,
@@ -305,7 +306,7 @@ export const HONOR_ACTION_SCHEMAS: Readonly<Record<HonorActionId, K7ActionSchema
     paged(dueOutput).extend({ cutoff_date: z.string(), total_due: count }).strip(),
   ),
   "cai.member.39.honor_create_from_due": contract(
-    z.object({ club_id: uuid, ...dueFilter }).strict(),
+    z.object({ club_id: uuid, ...dueFilter, highest_only: z.boolean().default(false) }).strict(),
     z.object({ complete: z.boolean(), expected_count: count, created_count: count, created: z.array(honorOutput) }).strip(),
   ),
   "cai.member.40.honor_planning_list": contract(club, z.array(planningItem)),

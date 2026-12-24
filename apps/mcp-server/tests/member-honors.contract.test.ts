@@ -273,7 +273,8 @@ describe("input and output", () => {
       expect(parse(id, { planning_id: planningId, honor_ids: [openId] })).toBe(false);
     }
     expect(parse("cai.member.38.honor_due", { cutoff_date: "2026-02-30" })).toBe(false);
-    expect(parse("cai.member.39.honor_create_from_due", { cutoff_date: "2026-12-31", highest_only: true })).toBe(false);
+    expect(parse("cai.member.39.honor_create_from_due", { cutoff_date: "2026-12-31", highest_only: true })).toBe(true);
+    expect(parse("cai.member.39.honor_create_from_due", { cutoff_date: "2026-12-31", include_recorded: true })).toBe(false);
     expect(parse("cai.member.28.honor_rule_create", { rule: { honor_chain_id: chainId, name: "Ohne Jahre" } })).toBe(false);
     expect(parse("cai.member.28.honor_rule_create", { rule: { honor_chain_id: chainId, name: "Verdienst", award_mode: "MANUAL" } })).toBe(true);
     expect(parse("cai.member.43.honor_planning_update", { planning_id: planningId, changes: { invitation_template: { accent_color: "red" } } })).toBe(false);
@@ -414,15 +415,18 @@ describe("chains, rules and single honors", () => {
     expect(prepared.affected).toEqual({ kind: "deletes", count: 2 });
   });
 
-  test("the preview of a new honor says that the member is told, also while it is open", async () => {
+  test("a new honor tells the member only when it is awarded and the call says so", async () => {
     const { prepared, calls } = await confirm("cai.member.34.honor_create", CALLS["cai.member.34.honor_create"]);
     expect(prepared.safe_summary).toContain("für Anna Beispiel die offene Ehrung „25 Jahre“ an (fällig am 01.05.2026)");
-    expect(prepared.safe_summary).toContain("bekommt es sofort die Nachricht");
-    expect(prepared.safe_summary).toContain("obwohl die Ehrung noch offen ist");
-    expect(calls.at(-1)!.body).toMatchObject({ club_id: clubId, member_id: memberId });
+    expect(prepared.safe_summary).toContain("Das Mitglied bekommt keine Nachricht, solange die Ehrung offen ist.");
+    expect(calls.at(-1)!.body).toMatchObject({ club_id: clubId, member_id: memberId, notify_members: false });
     const awarded = await confirm("cai.member.34.honor_create", { honor: { ...(CALLS["cai.member.34.honor_create"].honor as Json), honored_at: "2020-05-01" } });
     expect(awarded.prepared.safe_summary).toContain("schon verliehene Ehrung");
-    expect((awarded.calls.at(-1)!.body as Json).honored_at).toBe("2020-05-01T12:00:00Z");
+    expect(awarded.prepared.safe_summary).toContain("bekommt keine Nachricht; auf Wunsch lässt sich eine mitschicken.");
+    expect(awarded.calls.at(-1)!.body).toMatchObject({ honored_at: "2020-05-01T12:00:00Z", notify_members: false });
+    const told = await confirm("cai.member.34.honor_create", { honor: { ...(CALLS["cai.member.34.honor_create"].honor as Json), honored_at: "2020-05-01" }, notify_members: true });
+    expect(told.prepared.safe_summary).toContain("bekommt es sofort die Nachricht");
+    expect((told.calls.at(-1)!.body as Json).notify_members).toBe(true);
     // Without the right to read members the preview has no name, and the service decides.
     const nameless = await prepare("cai.member.34.honor_create", CALLS["cai.member.34.honor_create"], service({ [`GET member /members/${memberId}`]: denied("PERMISSION_DENIED") }));
     expect(nameless.prepared.safe_summary).toContain("für ein Mitglied");
@@ -467,7 +471,11 @@ describe("several honors", () => {
     expect(prepared.safe_summary).toContain("Vermerkt 2 Ehrungen als verliehen (am 13.03.2026)");
     expect(prepared.safe_summary).toContain("1 Ehrung ist schon vermerkt und bleibt unverändert.");
     expect(prepared.safe_summary).toContain("Im Vereins-Feed erscheint nichts.");
-    expect(calls.at(-1)!.body).toEqual({ honor_ids: [openId, open2], publish_feed: false, honored_at: "2026-03-13T12:00:00Z" });
+    expect(calls.at(-1)!.body).toEqual({ honor_ids: [openId, open2], publish_feed: false, notify_members: false, honored_at: "2026-03-13T12:00:00Z" });
+    expect(prepared.safe_summary).toContain("Eine Nachricht bekommen die Geehrten nicht");
+    const told = await confirm("cai.member.37.honor_mark", { honor_ids: [openId, open2], notify_members: true });
+    expect(told.prepared.safe_summary).toContain("Geehrte mit Comvenio-Konto bekommen sofort die Nachricht");
+    expect(told.calls.at(-1)!.body).toMatchObject({ publish_feed: false, notify_members: true });
     expect(result).toMatchObject({ complete: true, marked_count: 2, already_awarded_ids: [awardedId], planning_completed: null });
     expect((await prepare("cai.member.37.honor_mark", { honor_ids: [openId], publish_feed: true })).prepared.safe_summary).toContain("ein Beitrag im Vereins-Feed");
     expect((await failure(prepare("cai.member.37.honor_mark", { honor_ids: [awardedId] }))).detail).toBe("honor_already_awarded");
@@ -552,8 +560,20 @@ describe("create from due", () => {
     expect(prepared.safe_summary).toContain("keine Nachricht");
     const body = { club_id: clubId, cutoff_date: "2026-12-31", honor_chain_id: chainId };
     expect(lines(calls)).toEqual(["POST member /honors/compute-due", "POST member /honors/create-from-due"]);
-    expect(calls.map((call) => call.body)).toEqual([{ ...body, include_already_honored: false, highest_only: false }, body]);
+    expect(calls.map((call) => call.body)).toEqual([{ ...body, include_already_honored: false, highest_only: false }, { ...body, highest_only: false }]);
     expect(result).toMatchObject({ complete: true, expected_count: 2, created_count: 2 });
+  });
+
+  test("a level named after its years stands alone, and only the highest is created when asked", async () => {
+    const answers = service({
+      "POST member /honors/compute-due": { cutoff_date: "2026-12-31", total_due: 1, results: [due({ milestone_years: 50, honor_rule_name: "50 Jahre Mitgliedschaft" })] },
+      "POST member /honors/create-from-due": [honor({ milestone_years: 50, title: "50 Jahre Mitgliedschaft" })],
+    });
+    const { prepared, calls, result } = await confirm("cai.member.39.honor_create_from_due", { cutoff_date: "2026-12-31", highest_only: true }, answers);
+    expect(prepared.safe_summary).toContain("„50 Jahre Mitgliedschaft“ für Anna Beispiel");
+    expect(prepared.safe_summary).toContain("nur die höchste erreichte Stufe");
+    expect(calls.map((call) => (call.body as Json).highest_only)).toEqual([true, true]);
+    expect(result).toMatchObject({ complete: true, created_count: 1 });
   });
 
   test("whatever the preview named has changed: nothing is created", async () => {
@@ -636,7 +656,7 @@ describe("plannings, certificates and invitations", () => {
 
   test("documents: only honors that have one; nothing to delete is said", async () => {
     const { prepared, calls, result } = await confirm("cai.member.47.honor_document_delete", { kind: "certificate", planning_id: planningId }, fileGone);
-    expect(prepared.safe_summary).toContain("Löscht 1 Urkunde: „40 Jahre“ für Bert Muster. Die Datei verschwindet dabei nur, wenn du Dateien des Vereins endgültig löschen darfst");
+    expect(prepared.safe_summary).toContain("Löscht 1 Urkunde: „40 Jahre“ für Bert Muster. Darfst du Dateien des Vereins nicht endgültig löschen, wird nichts gelöscht.");
     expect(calls.at(-2)).toMatchObject({ path: "/honors/bulk-delete-certificates", body: { honor_ids: [open2] } });
     expect(result).toMatchObject({ complete: true, deleted_count: 1, deleted_ids: [open2], remaining_file_ids: [] });
     expect(result.next_step).toBeUndefined();
@@ -651,6 +671,24 @@ describe("plannings, certificates and invitations", () => {
       expect(result).toMatchObject({ complete: false, requested_count: 1, deleted_count: 0, deleted_ids: [], missing_ids: [], remaining_file_ids: [fileId] });
       expect(result.next_step).toContain("Bei 1 Ehrung ist der Verweis entfernt, die Datei aber nicht gelöscht oder ihre Löschung nicht bestätigt.");
     }
+  });
+
+  test("documents: what the storage kept is named with its file, the rest counts as deleted", async () => {
+    const both = service({
+      [`GET member /honors/by-club/${clubId}`]: [honor({ certificate_file_id: uid(77) }), honor({ id: open2, member_id: member2, title: "40 Jahre", certificate_file_id: fileId })],
+      "POST member /honors/bulk-delete-certificates": { deleted_count: 1, honor_ids: [openId], failed_count: 1, failed_sample: [{ id: open2, title: "40 Jahre" }] },
+      [`GET content /files/${uid(77)}`]: () => { throw createConnectorError({ code: "NOT_FOUND", message: "x", request_id: uid(99), retryable: false }); },
+    });
+    const { result } = await confirm("cai.member.47.honor_document_delete", { kind: "certificate", honor_ids: [openId, open2] }, both);
+    expect(result).toMatchObject({ complete: false, deleted_count: 1, deleted_ids: [openId], missing_ids: [open2], remaining_file_ids: [fileId] });
+    expect(result.next_step).toContain("Bei 1 Ehrung hat der Dateispeicher das Löschen abgelehnt; Datei und Verweis bleiben.");
+    expect(result.next_step).not.toContain("Verweis entfernt");
+  });
+
+  test("documents: when the storage keeps every file, the refusal says so instead of pointing at the current state", async () => {
+    const kept = service({ "POST member /honors/bulk-delete-certificates": () => { throw createConnectorError({ code: "CONFLICT", message: "x", request_id: uid(99), retryable: false }); } });
+    const error = await failure(confirm("cai.member.47.honor_document_delete", { kind: "certificate", honor_ids: [open2] }, kept));
+    expect([error.code, error.detail]).toEqual(["CONFLICT", "honor_documents_kept"]);
   });
 
   test("deleting a planning keeps honors and event", async () => {

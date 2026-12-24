@@ -91,14 +91,16 @@ describe("definitions and input", () => {
 });
 
 describe("evaluations", () => {
-  test("birthdays: day and month, never the year; a full answer says that there may be more", async () => {
+  test("birthdays: day and month, never the year; an answer that may be cut off says so", async () => {
     const { calls, raw } = await run(BIRTHDAYS, { month: 1 }, service());
     expect(calls[0]!.query).toEqual({ month: "1" });
     expect(raw).toEqual({ items: [{ first_name: "Anna", last_name: "Beispiel", birth_day: 5, birth_month: 1 }], complete: true });
-    const full = Array.from({ length: 50 }, () => ({ first_name: "A", last_name: "B", birth_day: 1, birth_month: 1 }));
-    const next = await run(BIRTHDAYS, { days_ahead: 30 }, service({ [`GET member /members/by_club/${clubId}/birthdays`]: full }));
-    expect(next.calls[0]!.query).toEqual({ days_ahead: "30" });
-    expect(next.result.complete).toBe(false);
+    for (const [count, complete] of [[49, true], [50, false], [51, true]] as const) {
+      const listed = Array.from({ length: count }, () => ({ first_name: "A", last_name: "B", birth_day: 1, birth_month: 1 }));
+      const next = await run(BIRTHDAYS, { days_ahead: 30 }, service({ [`GET member /members/by_club/${clubId}/birthdays`]: listed }));
+      expect(next.calls[0]!.query).toEqual({ days_ahead: "30" });
+      expect(next.result).toMatchObject({ items: listed, complete });
+    }
   });
 
   test("statistics: whole club or one department of it, only known figures", async () => {

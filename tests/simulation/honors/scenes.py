@@ -19,8 +19,8 @@ def who(member_id: str) -> str:
 
 
 def title(years: int, step: str) -> str:
-    """As create-from-due names an honor."""
-    return f"{years} Jahre – {step}"
+    """As create-from-due names an honor: a level that begins with the years stands alone."""
+    return step if step.startswith(f"{years} Jahre") else f"{years} Jahre – {step}"
 
 
 def honor(member: str, name: str) -> dict:
@@ -140,12 +140,12 @@ class Scenes:
     def single(self) -> None:
         cli = self.cli
         with self.run.step("vera", "EHRE-1", "Einzelne Ehrungen anlegen: wer bekommt eine Nachricht (34)") as (c, out):
-            cases = {"anna": ({"title": "Ehrenmitglied", "honor_type": "CUSTOM", "due_date": "2027-01-29"}, ("Anna Berger", "offene Ehrung „Ehrenmitglied“", "29.01.2027", "obwohl die Ehrung noch offen ist")),
-                     "dieter": ({"title": "Helfer des Jahres", "honor_type": "CUSTOM", "due_date": "2027-01-29", "notes": "Sommerfest"}, ("Dieter Lang", "offene Ehrung „Helfer des Jahres“")),
-                     "clara": ({"title": "Dank für die Jugendarbeit", "honor_type": "CUSTOM", "due_date": "2026-12-06", "honored_at": "2026-12-06"}, ("Clara Moser", "schon verliehene Ehrung", "verliehen am 06.12.2026"))}
+            cases = {"anna": ({"title": "Ehrenmitglied", "honor_type": "CUSTOM", "due_date": "2027-01-29"}, ("Anna Berger", "offene Ehrung „Ehrenmitglied“", "29.01.2027", "keine Nachricht, solange die Ehrung offen ist")),
+                     "dieter": ({"title": "Helfer des Jahres", "honor_type": "CUSTOM", "due_date": "2027-01-29", "notes": "Sommerfest"}, ("Dieter Lang", "offene Ehrung „Helfer des Jahres“", "keine Nachricht")),
+                     "clara": ({"title": "Dank für die Jugendarbeit", "honor_type": "CUSTOM", "due_date": "2026-12-06", "honored_at": "2026-12-06"}, ("Clara Moser", "schon verliehene Ehrung", "verliehen am 06.12.2026", "bekommt es sofort die Nachricht"))}
             for member, (fields, says) in cases.items():
                 at = sent_now()
-                got = cli.order(c, "vera", 34, {"honor": {"member_id": MEMBER[member], **fields}}, says, ("creates", 1))
+                got = cli.order(c, "vera", 34, {"honor": {"member_id": MEMBER[member], **fields}, **({"notify_members": True} if member == "clara" else {})}, says, ("creates", 1))
                 row = honor(member, fields["title"])
                 same(c, f"{member}, gespeichert", {**{k: v for k, v in fields.items() if k != "honored_at"}, "club_id": A, "created_by": USER["vera"]}, row)
                 same(c, f"{member}, Antwort", got, row)
@@ -154,6 +154,11 @@ class Scenes:
                 c.eq(f"{member}, Nachrichten", [(x["kind"], x.get("target_user_ids"), x.get("title")) for x in told],
                      [("honor_awarded", [USER.get(member)], f"Ehrung: {fields['title']}")] * W["EHRE-1"]["nachricht"][member])
                 out[member] = cli.last[0].preview
+            known, count, at = honor("anna", title(25, "Silberne Ehrennadel")), len(rows("select 1 from member_honors")), sent_now()
+            again = {"member_id": MEMBER["anna"], "honor_chain_id": self.chain(), "milestone_years": 25, "title": "Noch einmal", "honor_type": "MEMBERSHIP_ANNIVERSARY", "due_date": "2026-05-01"}
+            got = cli.order(c, "vera", 34, {"honor": again}, ("Anna Berger",), ("creates", 1))
+            c.eq("dieselbe Stufe noch einmal: die vorhandene Ehrung", (got.get("id"), got.get("title"), len(rows("select 1 from member_honors"))), (str(known["id"]), known["title"], count))
+            c.eq("dieselbe Stufe noch einmal: niemand benachrichtigt", sent_since(at), [])
         with self.run.step("vera", "EHRE-2", "Eine Ehrung ändern (35)") as (c, out):
             mine, at = str(honor("dieter", "Helfer des Jahres")["id"]), sent_now()
             before = one("select * from member_honors where id = %s", mine)
@@ -202,21 +207,22 @@ class Scenes:
         club = [x for x in told if x.get("item_type") == "HONOR_AWARDED"]
         c.eq("Beiträge im Verein", (len(club), {x["visibility"] for x in club}, {x["context_id"] for x in club}), (want["verein"], {"members_only"} if club else set(), {A} if club else set()))
         c.eq("eigene Beiträge", [(x["context_id"], x["visibility"]) for x in told if x.get("item_type") == "HONOR_RECEIVED" and "context_type" in x], [(USER[m], "private") for m in want["eigen"]])
-        c.eq("Nachrichten", [x for x in told if "target_user_ids" in x], [])
+        c.eq("Nachrichten", sorted(x["target_user_ids"][0] for x in told if "target_user_ids" in x), sorted(USER[m] for m in want["nachricht"]))
 
     def awards(self) -> None:
         cli, silver = self.cli, title(25, "Silberne Ehrennadel")
         with self.run.step("vera", "VERL-1", "Ehrungen als verliehen vermerken, ohne Beitrag (37)") as (c, out):
             two, at = honors(("anna", silver), ("bernd", silver)), sent_now()
             got = cli.order(c, "vera", 37, {"honor_ids": two, "honored_at": "2026-12-05", "notes": "Adventsfeier"},
-                            ("Vermerkt 2 Ehrungen als verliehen (am 05.12.2026)", f"„{silver}“ für Anna Berger", f"„{silver}“ für Bernd Huber", "Im Vereins-Feed erscheint nichts"), ("updates", 2))
+                            ("Vermerkt 2 Ehrungen als verliehen (am 05.12.2026)", f"„{silver}“ für Anna Berger", f"„{silver}“ für Bernd Huber", "Im Vereins-Feed erscheint nichts", "Eine Nachricht bekommen die Geehrten nicht"), ("updates", 2))
             c.eq("Antwort", (got.get("complete"), sorted(got.get("marked_ids", [])), got.get("missing_ids"), got.get("planning_completed")), (True, sorted(two), [], None))
             c.eq("in der Datenbank", [(r["honored_at"].isoformat(), str(r["honored_by"]), r["notes"]) for r in rows("select * from member_honors where id = any(%s::uuid[])", two)],
                  [("2026-12-05T12:00:00+00:00", USER["vera"], "Adventsfeier")] * 2)
             self.feeds(c, at, "VERL-1")
         with self.run.step("vera", "VERL-2", "Ehrungen vermerken und im Feed zeigen (37 mit publish_feed)") as (c, out):
             two, at = honors(("clara", silver), ("karl", silver)), sent_now()
-            got = cli.order(c, "vera", 37, {"honor_ids": two, "honored_at": "2026-12-05", "publish_feed": True}, ("Beitrag im Vereins-Feed (nur für Mitglieder)", "im eigenen Feed des Mitglieds"), ("updates", 2))
+            got = cli.order(c, "vera", 37, {"honor_ids": two, "honored_at": "2026-12-05", "publish_feed": True, "notify_members": True},
+                            ("Beitrag im Vereins-Feed (nur für Mitglieder)", "im eigenen Feed des Mitglieds", "Geehrte mit Comvenio-Konto bekommen sofort die Nachricht"), ("updates", 2))
             c.eq("Antwort", (got.get("complete"), got.get("marked_count")), (True, 2))
             self.feeds(c, at, "VERL-2")
         with self.run.step("vera", "VERL-3", "Schon verliehene Ehrungen noch einmal vermerken (37)") as (c, out):
@@ -362,10 +368,10 @@ class Scenes:
             self.ended(c, jobs, "certificate", three[1:2])
             new = self.files(c, three[1:2], "certificate", "nachher")[0]
             c.eq("die alte Datei liegt noch da", old in state()["files"], True)
-            got = cli.order(c, "erik", 47, {"kind": "certificate", "honor_ids": three[1:2]}, ("Dateien des Vereins endgültig löschen",), ("deletes", 1))
-            out["löschen"], out["antwort"] = cli.last[0].preview, got
-            c.eq("die Datei liegt noch da, der Verweis ist weg", (new in state()["files"], one("select certificate_file_id as f from member_honors where id = %s", three[1])["f"]), (True, None))
-            c.eq("die Antwort sagt es", (got.get("complete"), got.get("deleted_ids"), got.get("remaining_file_ids")), (False, [], [new]))
+            kept = cli.refused(c, "erik", 47, {"kind": "certificate", "honor_ids": three[1:2]}, "CONFLICT", "honor_documents_kept", between=lambda: None)
+            out["löschen"], out["antwort"] = kept.said, kept.refusal
+            c.eq("die Ablehnung sagt, warum", "Der Dateispeicher hat das Löschen abgelehnt." in kept.said, True)
+            c.eq("die Datei liegt noch da, und die Ehrung nennt sie", (new in state()["files"], str(one("select certificate_file_id as f from member_honors where id = %s", three[1])["f"])), (True, new))
 
     # ------------------------------------------------------------------- rights
 
@@ -503,13 +509,13 @@ class Scenes:
             got = cli.order(c, "vera", 36, {"honor_ids": pair}, between=lambda: state(fault={"match": "POST member/honors/bulk-delete$", "sql": gone("eva")}))
             c.eq("36", (got.get("complete"), got.get("deleted_ids"), got.get("missing_ids")), (False, pair[:1], pair[1:]))
         with self.run.step("vera", "TEIL-1", "Beim Anlegen der fälligen Ehrungen kommt eine dazu, während der Auftrag läuft (39)") as (c, out):
-            rows("update members set birthdate = '1976-01-05' where id = %s", MEMBER["eva"])
+            rows("update members set birthdate = '1976-01-05' where id = %s", MEMBER["franz"])
             rows("update members set birthdate = '1975-02-02' where id = %s", MEMBER["bernd"])
             order = {"cutoff_date": DUE, "honor_chain_id": self.chain("Runde Geburtstage")}
             change = f"update members set birthdate = '1974-03-03' where id = '{MEMBER['karl']}'"
             got = cli.order(c, "vera", 39, order, ("2 offene Ehrungen",), ("creates", 2), between=lambda: state(fault={"match": "POST member/honors/create-from-due", "sql": change}))
             c.eq("Antwort", (got.get("complete"), got.get("expected_count"), got.get("created_count")), (False, 2, 3))
-            c.eq("alle angelegten genannt", sorted(who(x["member_id"]) for x in got.get("created", [])), ["bernd", "eva", "karl"])
+            c.eq("alle angelegten genannt", sorted(who(x["member_id"]) for x in got.get("created", [])), ["bernd", "franz", "karl"])
         with self.run.step("vera", "TEIL-2", "Verliehen, aber die Planung lässt sich nicht abschließen (37)") as (c, out):
             plan = cli.write(c, "vera", 42, {"planning": {"event_id": EVENT["sommerfest"], "honor_ids": [made["franz"]]}})["id"]
             got = cli.order(c, "vera", 37, {"planning_id": plan}, between=lambda: state(fault={"match": "PATCH member/honors/plannings", "how": "status:500"}))

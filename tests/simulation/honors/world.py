@@ -73,6 +73,8 @@ MEMBERS = {
 }
 MEMBER = {key: uid(f"member-{key}") for key in MEMBERS}
 # Franz was away for three years: the periods count, not the first day alone.
+# A chain of a department is for its members: Franz has the years too, but not the department.
+IN_DEPARTMENT = {"bernd": "fussball", "karl": "fussball"}
 PERIODS = {"franz": [("1995-01-01", "2005-01-01"), ("2008-01-01", None)]}
 
 
@@ -88,4 +90,6 @@ def seed() -> dict[str, list[dict]]:
                      "user_id": USER.get(account), **home} for key, (club, first, last, birth, joined, left, account) in MEMBERS.items()],
         "membership_periods": [{"id": uid(f"period-{key}-{at}"), "club_id": CLUBS[MEMBERS[key][0]]["id"], "member_id": MEMBER[key], "joined_at": joined, "left_at": left}
                                for key, periods in PERIODS.items() for at, (joined, left) in enumerate(periods)],
+        "member_department_assignments": [{"id": uid(f"in-{key}-{where}"), "club_id": CLUBS[MEMBERS[key][0]]["id"], "member_id": MEMBER[key], "department_id": DEPARTMENT[where],
+                                           "is_default": False} for key, where in IN_DEPARTMENT.items()],
     }

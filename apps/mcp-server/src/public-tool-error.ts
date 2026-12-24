@@ -91,6 +91,7 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "honor_rule_years_missing",
   "honor_nothing_due",
   "honor_document_missing",
+  "honor_documents_kept",
   "honor_preview_outdated",
   // The same for groups, positions, departments and duplicates (cai.member.48 to 76). A refusal of the
   // service with a fixed code reaches the caller under one of these reasons, never with its own text.

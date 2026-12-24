@@ -168,8 +168,9 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
 
 1. Mit einem Stichtag berechnen, wer eine Ehrung bekommen soll. Das ändert nichts.
 2. Daraus offene Ehrungen anlegen: Die Vorschau nennt Zahl, Namen und Titel. Es entstehen alle noch
-   fehlenden Stufen je Mitglied; die Mitglieder bekommen dabei keine Nachricht. Ist bei der Bestätigung
-   etwas anderes fällig als in der Vorschau, wird nichts angelegt.
+   fehlenden Stufen je Mitglied, mit `highest_only` nur die höchste erreichte je Kette; die Mitglieder
+   bekommen dabei keine Nachricht. Ist bei der Bestätigung etwas anderes fällig als in der Vorschau, wird
+   nichts angelegt.
 
 ```bash
 comvenio action call cai.member.38.honor_due --input '{"cutoff_date":"2026-12-31"}' --json
@@ -184,9 +185,12 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
 1. Ehrungen des Vereins oder eines Mitglieds lesen, auf Wunsch nur offene (`open`) oder verliehene
    (`awarded`). `cai.member.32.honor_awarded` zeigt die verliehenen Ehrungen eines Mitglieds allen, die
    im Verein Ehrungen sehen dürfen.
-2. Eine einzelne Ehrung anlegen, etwa eine frühere mit `honored_at`. Achtung: Ein Mitglied mit
-   Comvenio-Konto bekommt sofort die Nachricht „Du hast eine Ehrung erhalten“, auch bei einer offenen
-   Ehrung. Darum steht davor eine Vorschau.
+2. Eine einzelne Ehrung anlegen, etwa eine frühere mit `honored_at`. Das Mitglied erfährt davon nur, wenn
+   die Ehrung schon verliehen ist und der Aufruf `"notify_members":true` nennt; dann bekommt es mit einem
+   Comvenio-Konto sofort die Nachricht „Du hast eine Ehrung erhalten“. Die Vorschau sagt, was gilt.
+   Dieselbe Stufe einer Kette gibt es je Mitglied einmal: Ist sie schon offen angelegt, antwortet der
+   Aufruf mit ihr. Ist sie schon verliehen, wird er abgelehnt, ebenso ein Aufruf mit `honored_at` für eine
+   offene: Die wird mit `cai.member.37.honor_mark` als verliehen vermerkt.
 3. Titel, Datum oder Notiz ändern; bei einer schon verliehenen Ehrung auch das Datum der Verleihung
    berichtigen oder mit `null` zurücknehmen.
 4. Eine oder mehrere Ehrungen (bis 200) löschen.
@@ -218,10 +222,11 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
 4. Beides läuft im Hintergrund weiter. Fertig ist ein Dokument erst, wenn `cai.member.31.honor_list` bei
    der Ehrung eine neue `certificate_file_id` oder `invitation_file_id` zeigt.
 5. Nach der Veranstaltung die Ehrungen vermerken. Mit `planning_id` gilt die Zeit der Veranstaltung, und
-   die Planung wird abgeschlossen. In den Vereins-Feed kommt nur mit `"publish_feed":true` etwas.
+   die Planung wird abgeschlossen. In den Vereins-Feed kommt nur mit `"publish_feed":true` etwas, eine
+   Nachricht bekommen die Geehrten nur mit `"notify_members":true`.
 6. Fehlerhafte Dokumente löschen oder eine Planung löschen; die Ehrungen bleiben. Darfst du Dateien des
-   Vereins nicht endgültig löschen, verschwindet das Dokument nur bei der Ehrung; `remaining_file_ids`
-   nennt die Dateien, die noch liegen oder deren Löschung nicht bestätigt ist.
+   Vereins nicht endgültig löschen, wird kein Dokument gelöscht, und der Aufruf sagt das. Bleiben nur
+   einzelne liegen, stehen ihre Ehrungen in `missing_ids` und die Dateien in `remaining_file_ids`.
 
 ```bash
 comvenio action call cai.member.42.honor_planning_create \
@@ -379,9 +384,9 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
 ### Geburtstage und Mitgliederstatistik
 
 1. Geburtstage eines Monats (`month`) oder der nächsten Tage (`days_ahead`) lesen: Name, Tag und Monat,
-   nie das Jahr. Es kommen höchstens 50, die frühesten zuerst; `"complete":false` heißt, dass spätere
-   fehlen können. Dann weniger Tage wählen. Die letzten Tage eines vollen Monats zeigt `days_ahead` kurz
-   vorher.
+   nie das Jahr, die frühesten zuerst. `"complete":false` heißt, dass spätere fehlen können: Genau 50 ist
+   die Grenze eines älteren Dienststands. Dann weniger Tage wählen. Die letzten Tage eines vollen Monats
+   zeigt `days_ahead` kurz vorher.
 2. Statistik des Vereins oder einer Abteilung lesen: Zahl der Mitglieder, Alter, Abteilungen, Zuwachs und
    wie viele ein Comvenio-Konto haben. `scope` ist `active` (Vorgabe), `history` oder `all`.
 
@@ -407,6 +412,8 @@ Eintrag ohne Konto geht in dem mit Konto auf.
    sie behalten will, trägt sie vorher beim verbleibenden Eintrag nach.
 3. Der Auftrag läuft im Hintergrund weiter; rückgängig machen lässt er sich nicht. Fertig ist er erst, wenn
    `cai.member.02.show` den doppelten Eintrag nicht mehr findet. Danach den verbliebenen Eintrag prüfen.
+   Steht der doppelte nach zehn Minuten noch da, ist das Zusammenführen gescheitert. Dann dieselben
+   beiden Einträge noch einmal zusammenführen; das holt nach, was fehlte.
 
 ```bash
 comvenio action call cai.member.75.duplicate_candidates \

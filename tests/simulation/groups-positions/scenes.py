@@ -520,13 +520,7 @@ class Scenes:
             out["65"] = meets(c, [{"match": "service GET role/position-roles", "how": "status:503"}], 65, chair, "CONFLICT", "position_roles_unreadable")
             out["67"] = meets(c, [{"match": "service POST role/member-role-assignments/by-source", "how": "status:503"}], 67, {"assignment_id": term("hans", "platzwart", "2026-01-01")}, want["67"])
             out["70"] = meets(c, [{"match": "service POST role/", "how": "status:503"}], 70, {"member_id": MEMBER["hans"], "department_id": DEPARTMENT["tennis"]}, want["70"])
-            shown, before, held = cli.preview(c, "vera", 71, {"assignment_id": home}), prints(), state()["held"]
-            state(off=[{"match": "service DELETE role/", "how": "status:503"}])
-            done = cli.confirm("vera", shown)
-            state(off=[])
-            c.eq("71: nicht als erledigt gemeldet", (done.result or {}).get("complete"), False) or c.bad[-1].update(ausgabe=repr(done))
-            c.eq("71: sagt, dass die Person noch darin ist", (done.result or {}).get("still_assigned"), True)
-            c.eq("71: geändert", (changed(before), state()["held"] == held), ([], True))
+            out["71"] = meets(c, [{"match": "service DELETE role/", "how": "status:503"}], 71, {"assignment_id": home}, want["71"])
             again = cli.order(c, "vera", 71, {"assignment_id": home}, ("Ida Kern",), ("deletes", 1))
             c.eq("71: danach klappt es", (again.get("complete"), departments("ida")), (True, {"haupt", "tennis"}))
         with self.run.step("vera", "AUS-2", "Der role-service antwortet niemandem, dann nur dem member-service nicht (65, 70, 72, 74, 75, 76)") as (c, out):
@@ -600,7 +594,7 @@ class Scenes:
             same(c, "verbliebener Eintrag", want["angaben"], kept)
             c.eq("Konto bleibt", str(kept["user_id"]), USER["max"])
             c.eq("doppelter Eintrag", one("select deleted_at is not null as gone, user_id from members where id = %s", MEMBER["max_ohne"]), {"gone": True, "user_id": None})
-            c.eq("Zeiträume", {str(r["joined_at"]) for r in rows("select joined_at from membership_periods where member_id = %s and deleted_at is null", MEMBER["max"])}, {"2010-01-01", "2026-11-01"})
+            c.eq("Zeiträume", {(str(r["joined_at"]), r["left_at"]) for r in rows("select joined_at, left_at from membership_periods where member_id = %s and deleted_at is null", MEMBER["max"])}, {("2010-01-01", None)})
             c.eq("Abteilungen", (departments("max"), departments("max_ohne")), ({"haupt", "tennis"}, set()))
             c.eq("Positionen", (terms("max"), terms("max_ohne")), ({("platzwart", "2020-01-01", None, True)}, set()))
             c.eq("Rollen dazu", roles("max") - before, {("Mitglied", "tennis", None), ("Platzpflege", "tennis", BY_POSITION)})

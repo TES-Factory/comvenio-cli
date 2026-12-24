@@ -28,8 +28,8 @@ import type { InsightActionId, K7ActionHandler, K7ConfirmationPreparer } from ".
 // goes into the entry of the same person with an account (member-service). The merge runs in the
 // background and cannot be undone, so its preview says what moves, what is lost and what stays behind.
 
-/** The service lists at most this many birthdays and does not say when there are more. */
-const BIRTHDAYS_LISTED = 50;
+/** An older service stops at exactly this many birthdays and does not say when there are more. */
+const BIRTHDAYS_CUT_AT = 50;
 
 // ── Merge of a duplicate ─────────────────────────────────────────────────────
 
@@ -123,7 +123,7 @@ export const INSIGHT_ACTION_HANDLERS = Object.freeze({
     const rows = items(await request(client, context, "GET", "member", `/members/by_club/${string(input, "club_id")}/birthdays`, { query }), context);
     return {
       items: rows.map((row) => ({ first_name: null, last_name: null, ...scalarFields(row, ["first_name", "last_name", "birth_day", "birth_month"]) })),
-      complete: rows.length < BIRTHDAYS_LISTED,
+      complete: rows.length !== BIRTHDAYS_CUT_AT,
     };
   },
   async "cai.member.74.member_statistics"(input, context, client) {
@@ -156,7 +156,7 @@ export const INSIGHT_ACTION_HANDLERS = Object.freeze({
       status: typeof answer.job_id === "string" && answer.job_id !== "" ? "started" : "unconfirmed",
       duplicate_member_id: duplicateId,
       keep_member_id: keepId,
-      next_step: "Der Auftrag läuft im Hintergrund weiter. Fertig ist er erst, wenn cai.member.02.show den doppelten Eintrag nicht mehr findet; danach den verbliebenen Eintrag prüfen.",
+      next_step: "Der Auftrag läuft im Hintergrund weiter. Fertig ist er erst, wenn cai.member.02.show den doppelten Eintrag nicht mehr findet; danach den verbliebenen Eintrag prüfen. Steht er nach zehn Minuten noch da, ist das Zusammenführen gescheitert: Dieselben beiden Einträge noch einmal zusammenführen, das holt den Rest nach.",
     };
   },
 } satisfies Record<InsightActionId, K7ActionHandler>);
