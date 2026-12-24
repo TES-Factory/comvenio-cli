@@ -254,13 +254,15 @@ die Personen darauf werden nicht gefragt und nicht benachrichtigt.
 
 **Gruppen führen**
 
-1. Gruppen des Vereins ansehen. `my_status` zeigt, ob du dabei bist (`member`) oder eine Antwort aussteht
-   (`pending`).
+1. Gruppen des Vereins ansehen. `my_status` zeigt, ob du dabei bist (`member`) oder etwas offen ist
+   (`pending`): eine Einladung an dich oder deine eigene Anfrage. Bei den Mitgliedern einer Gruppe heißt
+   `status` für eine Einladung `invited` und für eine Anfrage `requested`.
 2. Gruppe anlegen, Name oder Beschreibung ändern. Ändern, einladen und entfernen dürfen auch die
    Verwaltenden; sie bestimmen und die Gruppe löschen darf nur, wem die Gruppe gehört.
 3. Mitglieder einladen. Die Einladung steht danach in Comvenio; eine Nachricht geht dabei nicht hinaus.
-4. Mitglieder entfernen, eine offene Einladung zurückziehen oder die Gruppe löschen. Das ist kritisch und
-   zeigt vorher, wen es betrifft.
+   Wer selbst um Aufnahme gebeten hat, ist mit der Einladung aufgenommen (`status` ist dann `member`).
+4. Mitglieder entfernen, eine offene Einladung zurückziehen, eine Anfrage ablehnen oder die Gruppe löschen.
+   Das ist kritisch und zeigt vorher, wen es betrifft.
 
 ```bash
 comvenio action call cai.member.48.group_list --json
@@ -293,8 +295,9 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
   --idempotency-key <schlüssel> --json
 ```
 
-Ablehnen und Verlassen zeigen vorher eine Vorschau. Wem die Gruppe gehört, der kann sie nicht verlassen,
-nur löschen.
+Annehmen kannst du nur eine Einladung; über deine eigene Anfrage entscheidet die Leitung der Gruppe.
+Ablehnen und Verlassen zeigen vorher eine Vorschau; Ablehnen zieht auch eine eigene Anfrage zurück. Wem die
+Gruppe gehört, der kann sie nicht verlassen, nur löschen.
 
 **Verteiler führen**
 
@@ -326,7 +329,9 @@ Die Positionen und Organe selbst legst du in der Web-App an.
    `"include_inactive":true` dazu.
 2. Position zuweisen. Die Vorschau nennt Person, Position, Zeitraum und die Rollen, die daran hängen.
    Ist die Person noch nicht im Organ, wird sie dort zusätzlich als Mitglied eingetragen, und zwar ohne
-   Enddatum. Mit Comvenio-Konto steht die Position in ihrem eigenen Feed und in ihrer Chronik.
+   Enddatum. Mit Comvenio-Konto steht die Position in ihrem eigenen Feed und in ihrer Chronik. Brach eine
+   Zuweisung ab, dieselbe noch einmal senden: Steht die Amtszeit schon, kommt keine zweite dazu; es werden
+   nur fehlende Rollen nachgetragen.
 3. Ein Ende ab heute oder eine Notiz eintragen, ohne die Amtszeit zu beenden.
 4. Amtszeit beenden: Die Rollen aus dieser Position enden sofort, die Amtszeit bleibt im Verlauf. Ohne
    `end_date` gilt heute. Wieder öffnen geht nicht, nur neu zuweisen. Die Zugehörigkeit zum Organ ist
@@ -395,8 +400,9 @@ Eintrag ohne Konto geht in dem mit Konto auf.
 1. Mit Name, E-Mail-Adresse oder Geburtsdatum nach Einträgen ohne Konto suchen. `confidence` sagt, wie
    sicher der Treffer ist (`high`, `medium`, `low`), `matched_by`, woran er erkannt wurde.
 2. Zusammenführen. Die Vorschau nennt beide Einträge mit Eintrittsdatum und sagt, was übernommen wird,
-   was verloren geht und was nicht mitkommt: Ehrungen und Plätze in Mannschaftskadern bleiben zurück.
-   Wer sie behalten will, trägt sie vorher beim verbleibenden Eintrag nach.
+   was verloren geht und was nicht mitkommt. Gruppen, Ehrungen und Mannschaftsplätze ziehen mit um;
+   Beiträge im Finanzhub und die Zuständigkeit für Sponsoren bleiben beim gelöschten Eintrag. Wer sie
+   behalten will, trägt sie vorher beim verbleibenden Eintrag nach.
 3. Der Auftrag läuft im Hintergrund weiter; rückgängig machen lässt er sich nicht. Fertig ist er erst, wenn
    `cai.member.02.show` den doppelten Eintrag nicht mehr findet. Danach den verbliebenen Eintrag prüfen.
 

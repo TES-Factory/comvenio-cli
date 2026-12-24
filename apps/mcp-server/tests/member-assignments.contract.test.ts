@@ -199,6 +199,33 @@ describe("assign a position", () => {
     expect(result).toMatchObject({ id: termId, status: "active" });
   });
 
+  test("the club's administration brings the administration of the default department along, and takes it with it", async () => {
+    const roles = `GET role /position-roles/by-position/${positionId}`;
+    const admin = service({ [roles]: [role("Vereinsadmin")], [`GET club /positions/${positionId}`]: position({ group_id: null }) });
+    expect((await prepare(ASSIGN, assign, admin)).prepared.safe_summary).toContain("die Rolle „Vereinsadmin“ (dazu „Abteilungsadmin“ in der Standardabteilung).");
+    for (const id of [END, DELETE] as const) {
+      expect((await prepare(id, { assignment_id: termId }, admin)).prepared.safe_summary).toContain("die Rolle „Vereinsadmin“ (dazu „Abteilungsadmin“ in der Standardabteilung), soweit");
+    }
+    // The role in a single department has no such companion.
+    const inside = service({ [roles]: [role("Vereinsadmin", { department_id: departmentId })] });
+    expect((await prepare(ASSIGN, assign, inside)).prepared.safe_summary).not.toContain("Abteilungsadmin");
+  });
+
+  test("the very same running term again adds no second one and catches up on missing roles", async () => {
+    // A failing role-service leaves the stored term without its roles; the service adds them when the same term comes again.
+    const stored = service({ [termsOf(memberId)]: [term({ start_date: day(0) }), term({ id: uid(30), position_id: organMember, start_date: day(0) })], [holders]: [term({ start_date: day(0) })] });
+    const { prepared, calls } = await confirm(ASSIGN, assign, stored);
+    expect(prepared.safe_summary).toContain("Anna Beispiel hat die Position „Kassier“ (Organ „Vorstand“) in genau diesem Zeitraum schon, ab");
+    expect(prepared.safe_summary).toContain("Es kommt keine zweite Amtszeit dazu; nachgetragen werden nur fehlende Rollen: „Finanzen“.");
+    expect(prepared.safe_summary).not.toContain("Weist");
+    expect(prepared.affected).toEqual({ kind: "updates", count: 1 });
+    expect(writes(calls)).toEqual(["POST member /member-position-assignments/"]);
+    // Another period of the same position, or the same one that has not begun, stays an overlap.
+    for (const [order, there] of [[{ ...assign, end_date: day(9) }, term({ start_date: day(0) })], [{ ...assign, start_date: day(3) }, term({ start_date: day(3) })]] as const) {
+      expect((await failure(prepare(ASSIGN, order, service({ [termsOf(memberId)]: [there] })))).detail).toBe("position_term_overlap");
+    }
+  });
+
   test("someone in the organ already gets one entry; no organ, no word about it", async () => {
     const inOrgan = service({ [termsOf(memberId)]: [term({ id: uid(30), position_id: organMember })] });
     const { prepared } = await prepare(ASSIGN, assign, inOrgan);
@@ -243,7 +270,7 @@ describe("assign a position", () => {
     for (const [code, sent, detail, shown] of [
       ["CONFLICT", "POSITION_ASSIGNMENT_PERIOD_OVERLAP: The requested period overlaps.", "position_term_overlap", "diese Position in dem Zeitraum schon"],
       ["UPSTREAM_UNAVAILABLE", "POSITIONSROLLEN_NICHT_LESBAR: x", "position_roles_unreadable", "in einigen Minuten neu versuchen"],
-      ["PERMISSION_DENIED", "VEREINSHOHEIT_NUR_VEREINSROLLE: x", "position_needs_club_role", "eine Rolle für den ganzen Verein"],
+      ["PERMISSION_DENIED", "VEREINSHOHEIT_NUR_VEREINSROLLE: x", "position_needs_club_role", "wer in einer Rolle für den ganzen Verein selbst Rollen verwalten darf"],
     ] as const) {
       const refused = await failure(confirm(ASSIGN, assign, service({ "POST member /member-position-assignments/": denied(code, sent) })));
       expect(refused).toMatchObject({ detail, nothingWritten: true });

@@ -190,6 +190,22 @@ describe("another club", () => {
     expect((await failure(prepare("cai.member.62.distribution_add", CALLS["cai.member.62.distribution_add"], foreignPerson(clara)))).code).toBe("TENANT_MISMATCH");
   });
 
+  test("a distribution list of somebody else does not exist, not even its name", async () => {
+    const foreign = service({ [`GET member /member-groups/distribution-lists/${clubId}`]: [] });
+    const calls: Partial<Record<GroupActionId, Json>> = {
+      "cai.member.49.group_show": {}, "cai.member.50.group_members": {}, "cai.member.52.group_update": { changes: { name: "A" } }, "cai.member.54.group_invite": { member_id: dora },
+      "cai.member.59.group_admin_grant": { member_id: anna }, "cai.member.60.group_admin_revoke": { member_id: anna },
+    };
+    for (const [id, more] of Object.entries(calls) as [GroupActionId, Json][]) {
+      expect({ id, code: (await failure(run(id, { group_id: listId, ...more }, foreign))).code }).toEqual({ id, code: "NOT_FOUND" });
+    }
+    const critical = { "cai.member.53.group_delete": {}, "cai.member.58.group_member_remove": { member_id: anna }, "cai.member.62.distribution_add": { member_ids: [dora] }, "cai.member.63.distribution_remove": { member_id: anna } };
+    for (const [id, more] of Object.entries(critical) as [keyof typeof critical, Json][]) {
+      expect({ id, code: (await failure(prepare(id, { group_id: listId, ...more }, foreign))).code }).toEqual({ id, code: "NOT_FOUND" });
+    }
+    expect((await run("cai.member.49.group_show", { group_id: listId }, service())).result.name).toBe("Helfer Sommerfest");
+  });
+
   test("own answers to a group the club's list does not show end as not found", async () => {
     for (const id of ["cai.member.56.group_invite_decline", "cai.member.57.group_leave"] as const) {
       expect({ id, code: (await failure(prepare(id, { group_id: uid(404) }, service()))).code }).toEqual({ id, code: "NOT_FOUND" });
@@ -227,6 +243,26 @@ describe("groups", () => {
       expect(await failure(run("cai.member.54.group_invite", { group_id: groupId, member_id: member }, service()))).toMatchObject({ code: "CONFLICT", detail: "group_already_listed", nothingWritten: true });
     }
     expect((await failure(run("cai.member.54.group_invite", { group_id: listId, member_id: dora }, service()))).detail).toBe("group_is_distribution_list");
+  });
+
+  test("invite someone who asked to join: that is the admission", async () => {
+    const asked = service({
+      [`GET member /member-groups/${groupId}/members`]: [...rows, row(dora, { status: "pending", invited_by: null })],
+      [`POST member /member-groups/${groupId}/invite/${dora}`]: row(dora, { invited_by: null }),
+    });
+    const { calls, result } = await run("cai.member.54.group_invite", { group_id: groupId, member_id: dora }, asked);
+    expect(writes(calls)).toEqual([`POST member /member-groups/${groupId}/invite/${dora}`]);
+    expect(result).toMatchObject({ member_id: dora, status: "member" });
+  });
+
+  test("nobody admits themselves: the leadership decides on one's own request", async () => {
+    // The club's list shows an own request like an invitation; the service tells them apart.
+    const own = service({ [`POST member /member-groups/${invitedGroup}/accept-invite`]: denied("PERMISSION_DENIED", "Über deine Anfrage entscheidet die Gruppenleitung") });
+    const refused = await failure(run("cai.member.55.group_invite_accept", { group_id: invitedGroup }, own));
+    expect(refused).toMatchObject({ code: "CONFLICT", detail: "group_request_open", nothingWritten: true });
+    expect(refused.shown).toContain("Du hast selbst um Aufnahme gebeten");
+    expect((await prepare("cai.member.56.group_invite_decline", { group_id: invitedGroup }, service())).prepared.safe_summary)
+      .toContain("Hast du selbst um Aufnahme gebeten, ziehst du damit deine Anfrage zurück.");
   });
 
   test("accept and decline only an open invitation of one's own", async () => {

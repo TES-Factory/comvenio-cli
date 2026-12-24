@@ -111,6 +111,8 @@ const DUPLICATE_WRITE = [...MEMBER_DETAILS, ...ADMIN_WRITE] as const;
 
 const memberPreflight = route(null, "GET", "member", "/members/{member_id}", "preflight");
 const groupPreflight = route(null, "GET", "member", "/member-groups/{group_id}", "preflight");
+/** A distribution list counts only for whom made it: its id alone shows nothing (groups.ts, ownGroup). */
+const ownListsPreflight = route(null, "GET", "member", "/member-groups/distribution-lists/{club_id}", "preflight");
 const groupMembersPreflight = route(null, "GET", "member", "/member-groups/{group_id}/members", "preflight");
 const ownGroupsPreflight = route(null, "GET", "member", "/member-groups/by-club/{club_id}", "preflight");
 const termPreflight = route(null, "GET", "member", "/member-position-assignments/{assignment_id}", "preflight");
@@ -748,12 +750,13 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
   }),
   "cai.member.49.group_show": definition({
     action_id: "cai.member.49.group_show", domain: "member", source_action: "group-show", scopes: CLUB_READ,
-    routes: [route(null, "GET", "member", "/member-groups/{group_id}")],
+    routes: [ownListsPreflight, route(null, "GET", "member", "/member-groups/{group_id}")],
   }),
   "cai.member.50.group_members": definition({
     action_id: "cai.member.50.group_members", domain: "member", source_action: "group-members", scopes: MEMBER_BASIC,
     routes: [
       groupPreflight,
+      ownListsPreflight,
       route(null, "GET", "member", "/member-groups/{group_id}/members"),
     ],
   }),
@@ -767,6 +770,7 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
     risk: "reversible_write",
     routes: [
       groupPreflight,
+      ownListsPreflight,
       route(null, "PATCH", "member", "/member-groups/{group_id}"),
     ],
   }),
@@ -775,6 +779,7 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
     risk: "critical_write",
     routes: [
       groupPreflight,
+      ownListsPreflight,
       groupMembersPreflight,
       route(null, "DELETE", "member", "/member-groups/{group_id}"),
     ],
@@ -784,6 +789,7 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
     risk: "reversible_write",
     routes: [
       groupPreflight,
+      ownListsPreflight,
       groupMembersPreflight,
       memberPreflight,
       route(null, "POST", "member", "/member-groups/{group_id}/invite/{member_id}"),
@@ -818,6 +824,7 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
     risk: "critical_write",
     routes: [
       groupPreflight,
+      ownListsPreflight,
       groupMembersPreflight,
       memberPreflight,
       route(null, "DELETE", "member", "/member-groups/{group_id}/member/{member_id}"),
@@ -828,6 +835,7 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
     risk: "reversible_write",
     routes: [
       groupPreflight,
+      ownListsPreflight,
       groupMembersPreflight,
       route(null, "POST", "member", "/member-groups/{group_id}/promote/{member_id}"),
     ],
@@ -837,6 +845,7 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
     risk: "reversible_write",
     routes: [
       groupPreflight,
+      ownListsPreflight,
       groupMembersPreflight,
       route(null, "DELETE", "member", "/member-groups/{group_id}/demote/{member_id}"),
     ],
@@ -850,6 +859,7 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
     risk: "critical_write",
     routes: [
       groupPreflight,
+      ownListsPreflight,
       groupMembersPreflight,
       memberPreflight,
       route(null, "POST", "member", "/member-groups/{group_id}/distribution-members"),
@@ -860,6 +870,7 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
     risk: "critical_write",
     routes: [
       groupPreflight,
+      ownListsPreflight,
       groupMembersPreflight,
       memberPreflight,
       route(null, "DELETE", "member", "/member-groups/{group_id}/distribution-member/{member_id}"),

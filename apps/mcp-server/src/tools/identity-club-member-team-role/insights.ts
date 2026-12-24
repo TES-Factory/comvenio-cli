@@ -84,7 +84,7 @@ const mergeFacts: FactsReader = async (input, context, client) => {
   const termRows = terms === null ? [] : items(terms, context);
   const positionIds = [...new Set(termRows.flatMap((term) => text(term.position_id) ?? []))].sort();
   const periods = rowsIn(duplicate, "membership_periods", context).length;
-  const honorCount = honors === null ? 0 : items(honors, context).length;
+  const honorCount = honors === null ? null : items(honors, context).length;
   const taken = TAKEN_OVER.filter(([key]) => value(keep, key) === "" && value(duplicate, key) !== "").map(([, label]) => label);
   const lost = TAKEN_OVER.filter(([key]) => value(keep, key) !== "" && value(duplicate, key) !== "" && value(keep, key) !== value(duplicate, key)).map(([, label]) => label);
   const moved = [
@@ -92,17 +92,19 @@ const mergeFacts: FactsReader = async (input, context, client) => {
     periods > 0 && amount(periods, "Mitgliedszeitraum", "Mitgliedszeiträume"),
     newDepartments.length > 0 && labels(departments, newDepartments, "Abteilung", "Abteilungen"),
     terms === null ? "Positionen" : positionIds.length > 0 && labels(positions, positionIds, "Position", "Positionen"),
-    "Gruppen, Rollen und Einträge in Veranstaltungen, Aufgaben, Sitzungen und Turnieren",
+    honorCount === null ? "Ehrungen" : honorCount > 0 && amount(honorCount, "Ehrung", "Ehrungen"),
+    "Gruppen, Mannschaftsplätze, Rollen und Einträge in Veranstaltungen, Aufgaben, Sitzungen und Turnieren",
   ].filter((part): part is string => part !== false);
   return {
     state: stateOf([
-      personName(duplicate), personName(keep), text(keep.user_id), taken, lost, newDepartments, positionIds, termRows.length, periods, honors === null ? null : honorCount,
+      personName(duplicate), personName(keep), text(keep.user_id), taken, lost, newDepartments, positionIds, termRows.length, periods, honorCount,
     ]),
     summary: sentences(
       `Führt zwei Einträge zusammen: ${entryName(duplicate, "ohne Konto")} geht in ${entryName(keep, "mit Konto")} auf.`,
       `Übernommen werden ${moved.join("; ")}.`,
       lost.length > 0 && `Wo beide etwas haben, gilt der Eintrag mit Konto; verloren gehen vom anderen: ${lost.join(", ")}.`,
-      `Nicht übernommen werden Ehrungen${honorCount > 0 ? ` (hier sichtbar: ${honorCount})` : ""} und Plätze in Mannschaftskadern.`,
+      // No step of the merge asks the finance-service or the marketing-service; their rows keep the old entry.
+      "Nicht übernommen werden Beiträge im Finanzhub und die Zuständigkeit für Sponsoren.",
       "Der Eintrag ohne Konto wird danach gelöscht. Das lässt sich nicht rückgängig machen.",
     ),
   };

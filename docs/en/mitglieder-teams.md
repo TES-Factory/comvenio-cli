@@ -253,13 +253,15 @@ people on it are neither asked nor notified.
 
 **Running groups**
 
-1. View the groups of the club. `my_status` shows whether you belong to one (`member`) or an answer is
-   still open (`pending`).
+1. View the groups of the club. `my_status` shows whether you belong to one (`member`) or something is
+   still open (`pending`): an invitation to you or your own request. In the members of a group, `status`
+   is `invited` for an invitation and `requested` for a request.
 2. Create a group, change its name or description. Admins may change the group, invite and remove as
    well; only the owner may appoint admins and delete the group.
-3. Invite members. The invitation is then shown in Comvenio; no message is sent.
-4. Remove members, withdraw an open invitation or delete the group. Both are critical and show beforehand
-   whom they concern.
+3. Invite members. The invitation is then shown in Comvenio; no message is sent. Whoever asked to join is
+   admitted by the invitation (`status` is `member` then).
+4. Remove members, withdraw an open invitation, decline a request or delete the group. All of this is
+   critical and shows beforehand whom it concerns.
 
 ```bash
 comvenio action call cai.member.48.group_list --json
@@ -292,7 +294,9 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
   --idempotency-key <key> --json
 ```
 
-Declining and leaving show a preview first. The owner of a group cannot leave it, only delete it.
+You can only accept an invitation; the leadership of the group decides on your own request. Declining and
+leaving show a preview first; declining also withdraws a request of your own. The owner of a group cannot
+leave it, only delete it.
 
 **Running distribution lists**
 
@@ -323,7 +327,9 @@ roles with it. You create the positions and bodies themselves in the web app.
    `active`, `planned` or `ended`; ended and planned terms are included with `"include_inactive":true`.
 2. Assign a position. The preview names the person, the position, the period and the roles that come with
    it. If the person is not in the body yet, they are also entered there as a member, without an end date.
-   With a Comvenio account the position appears in their own feed and in their chronicle.
+   With a Comvenio account the position appears in their own feed and in their chronicle. If assigning
+   broke off, send the same assignment again: if the term is already stored, there is no second one; only
+   missing roles are added.
 3. Set an end from today on or a note without ending the term.
 4. End a term: the roles from this position end at once, the term stays in the history. Without
    `end_date` it is today. It cannot be reopened, only assigned again. Belonging to the body is an
@@ -392,7 +398,8 @@ entry without an account goes into the one with an account.
 1. Search for entries without an account by name, e-mail address or birthdate. `confidence` says how
    certain the match is (`high`, `medium`, `low`), `matched_by` how it was recognized.
 2. Merge. The preview names both entries with their joining dates and says what is taken over, what is
-   lost and what does not come along: honors and places in squads stay behind. If you want to keep them,
+   lost and what does not come along. Groups, honors and places in teams move with it; contributions in the
+   finance hub and the responsibility for sponsors stay with the deleted entry. If you want to keep them,
    enter them for the remaining entry beforehand.
 3. The order keeps running in the background and cannot be undone. It is finished only when
    `cai.member.02.show` no longer finds the duplicate. Then check the remaining entry.

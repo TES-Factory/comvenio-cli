@@ -126,16 +126,17 @@ export const clubMember = (client: ComvenioApiClient, context: RequestContext, c
 // ── Preview and confirmation ─────────────────────────────────────────────────
 // Both read the same facts: the preview says them, the confirmation carries out only an unchanged state.
 
+type AffectedKind = "creates" | "updates" | "deletes";
 export interface Facts { state: string; summary: string }
 export type FactsReader<T extends Facts = Facts> = (input: JsonValue, context: RequestContext, client: ComvenioApiClient) => Promise<T>;
 
 export const prepared = <T extends Facts>(
   facts: FactsReader<T>,
-  kind: "creates" | "updates" | "deletes",
+  kind: AffectedKind | ((found: T) => AffectedKind),
   count: (found: T) => number = () => 1,
 ): K7ConfirmationPreparer => async (input, context, client) => {
   const found = await facts(input, context, client);
-  return { safe_summary: found.summary, bound: { state: found.state }, affected: { kind, count: count(found) } };
+  return { safe_summary: found.summary, bound: { state: found.state }, affected: { kind: typeof kind === "string" ? kind : kind(found), count: count(found) } };
 };
 
 /** The facts of the preview, read again; a changed or missing preview ends the call before the write. */

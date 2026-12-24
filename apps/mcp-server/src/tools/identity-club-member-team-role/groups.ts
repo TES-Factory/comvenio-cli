@@ -1,4 +1,4 @@
-import type { JsonValue, RequestContext } from "@comvenio/connector-contracts";
+import { isConnectorError, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
 import type { ComvenioApiClient } from "@comvenio/comvenio-client";
 
 import { nested, ownClubObject, record, request, string, type JsonObject } from "./adapter.ts";
@@ -50,8 +50,20 @@ const publicMembership = (row: JsonObject): JsonObject => ({
 // ── Reads before a write ─────────────────────────────────────────────────────
 
 const groupPath = (input: JsonValue): string => `${GROUPS}/${string(input, "group_id")}`;
-const ownGroup = (client: ComvenioApiClient, context: RequestContext, input: JsonValue): Promise<JsonObject> =>
-  ownClubObject(client, context, "member", groupPath(input), string(input, "club_id"));
+/** The distribution lists of the sign-in; the service names nobody else's here. */
+const ownLists = async (client: ComvenioApiClient, context: RequestContext, clubId: string): Promise<JsonObject[]> =>
+  items(await request(client, context, "GET", "member", `${GROUPS}/distribution-lists/${clubId}`), context).filter((list) => list.club_id === clubId);
+
+/**
+ * A group of the club. By its id the service also shows a distribution list of somebody else, with its name: for the
+ * caller that list does not exist.
+ */
+async function ownGroup(client: ComvenioApiClient, context: RequestContext, input: JsonValue): Promise<JsonObject> {
+  const clubId = string(input, "club_id");
+  const group = await ownClubObject(client, context, "member", groupPath(input), clubId);
+  if (isList(group) && !(await ownLists(client, context, clubId)).some((list) => list.id === group.id)) throw notFound(context);
+  return group;
+}
 
 const membersOf = async (client: ComvenioApiClient, context: RequestContext, input: JsonValue): Promise<JsonObject[]> =>
   items(await request(client, context, "GET", "member", `${groupPath(input)}/members`), context);
@@ -104,7 +116,11 @@ const declineFacts: FactsReader = async (input, context, client) => {
   if (group.my_status !== "pending") throw noInvitation(context);
   return {
     state: stateOf([group.name ?? null, "pending"]),
-    summary: `Lehnt deine Einladung in die Gruppe ${quoted(group.name)} ab. Du trittst nicht bei; dazukommen kannst du später nur mit einer neuen Einladung.`,
+    // The club's list shows an own request like an invitation: the sentence has to hold for both.
+    summary: sentences(
+      `Lehnt deine Einladung in die Gruppe ${quoted(group.name)} ab. Hast du selbst um Aufnahme gebeten, ziehst du damit deine Anfrage zurück.`,
+      "Du trittst nicht bei; dazukommen kannst du später nur mit einer neuen Einladung.",
+    ),
   };
 };
 const noInvitation = (context: RequestContext) =>
@@ -242,8 +258,10 @@ export const GROUP_ACTION_HANDLERS = Object.freeze({
     assertGroup(context, group);
     const memberId = string(input, "member_id");
     const [rows] = await Promise.all([membersOf(client, context, input), clubMember(client, context, string(input, "club_id"), memberId)]);
-    // The service answers an existing entry unchanged, which would read like a new invitation.
-    if (rowOf(rows, memberId)) {
+    // Someone who asked to join is admitted by the invitation. Every other entry the service answers unchanged, which
+    // would read like a new invitation.
+    const row = rowOf(rows, memberId);
+    if (row && publicMembership(row).status !== "requested") {
       throw refusal(context, "CONFLICT", "group_already_listed", "Das Mitglied gehört schon zur Gruppe oder ist schon eingeladen.");
     }
     return publicMembership(item(await request(client, context, "POST", "member", `${groupPath(input)}/invite/${memberId}`), context));
@@ -251,7 +269,13 @@ export const GROUP_ACTION_HANDLERS = Object.freeze({
   async "cai.member.55.group_invite_accept"(input, context, client) {
     const group = await groupWithOwnRole(client, context, input);
     if (group.my_status !== "pending") throw noInvitation(context);
-    return publicMembership(item(await request(client, context, "POST", "member", `${groupPath(input)}/accept-invite`), context));
+    try {
+      return publicMembership(item(await request(client, context, "POST", "member", `${groupPath(input)}/accept-invite`), context));
+    } catch (error) {
+      // The entry is open and the club could be read: the service refuses only an own request, which the leadership decides.
+      if (!isConnectorError(error) || error.code !== "PERMISSION_DENIED") throw error;
+      throw refusal(context, "CONFLICT", "group_request_open", "Über die eigene Anfrage entscheidet die Leitung der Gruppe.");
+    }
   },
   async "cai.member.56.group_invite_decline"(input, context, client, bound) {
     await confirmed(declineFacts, input, context, client, bound);
@@ -277,9 +301,7 @@ export const GROUP_ACTION_HANDLERS = Object.freeze({
   },
 
   async "cai.member.61.distribution_list"(input, context, client) {
-    const clubId = string(input, "club_id");
-    return items(await request(client, context, "GET", "member", `${GROUPS}/distribution-lists/${clubId}`), context)
-      .filter((list) => list.club_id === clubId).map(publicGroup);
+    return (await ownLists(client, context, string(input, "club_id"))).map(publicGroup);
   },
   async "cai.member.62.distribution_add"(input, context, client, bound) {
     const { newIds, listedIds } = await confirmed(addFacts, input, context, client, bound);

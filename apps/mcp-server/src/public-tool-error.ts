@@ -98,6 +98,7 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "group_is_distribution_list",
   "group_not_distribution_list",
   "group_invitation_missing",
+  "group_request_open",
   "group_not_joined",
   "group_owner_stays",
   "group_member_unknown",

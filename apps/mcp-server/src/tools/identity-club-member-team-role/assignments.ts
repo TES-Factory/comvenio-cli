@@ -89,7 +89,9 @@ async function roleNames(client: ComvenioApiClient, context: RequestContext, pos
   if (linked.some((entry) => entry === null)) return null;
   const names = linked.flatMap((entry) => items(entry!, context)).filter((link) => link.is_active !== false).map((link) => {
     const role = link.role !== null && typeof link.role === "object" && !Array.isArray(link.role) ? link.role : {};
-    return `${quoted(role.name)}${text(link.department_id) === null ? "" : " (nur in einer Abteilung)"}`;
+    if (text(link.department_id) !== null) return `${quoted(role.name)} (nur in einer Abteilung)`;
+    // The role-service gives and takes the second role by itself (contract role-standard-department-admin v1).
+    return `${quoted(role.name)}${role.name === "Vereinsadmin" ? " (dazu „Abteilungsadmin“ in der Standardabteilung)" : ""}`;
   });
   // Sorted: another order of the same roles is no change of the state.
   return [...new Set(names)].sort();
@@ -107,7 +109,7 @@ async function organPosition(client: ComvenioApiClient, context: RequestContext,
   return all.find((entry) => entry.group_id === position.group_id && entry.is_default === true && typeof entry.id === "string") ?? null;
 }
 
-interface AssignFacts extends Facts { joinsOrgan: boolean }
+interface AssignFacts extends Facts { joinsOrgan: boolean; stored: boolean }
 const assignFacts: FactsReader<AssignFacts> = async (input, context, client) => {
   const clubId = string(input, "club_id");
   const memberId = string(input, "member_id");
@@ -121,27 +123,36 @@ const assignFacts: FactsReader<AssignFacts> = async (input, context, client) => 
     ifReadable(termsAt(client, context, `by-member/${memberId}`, true)),
   ]);
   const live = terms?.filter((term) => termStatus(term, day) !== "ended") ?? null;
-  if (live?.some((term) => term.position_id === positionId && overlaps(term, start, end))) throw refusal(context, ...TERM_OVERLAP);
+  const same = live?.filter((term) => term.position_id === positionId && overlaps(term, start, end)) ?? [];
+  // The very same running term is stored once and stays one: the service then only adds roles that are missing, as after
+  // an outage of the role-service. Any other overlap is refused.
+  const stored = same.length === 1 && same[0]!.start_date === start && text(same[0]!.end_date) === end && termStatus(same[0]!, day) === "active";
+  if (same.length > 0 && !stored) throw refusal(context, ...TERM_OVERLAP);
   const past = end !== null && end < day;
-  if (typeof position.max_count === "number" && !past) {
+  if (typeof position.max_count === "number" && !past && !stored) {
     const holders = await ifReadable(termsAt(client, context, `by-position/${positionId}`, true));
     if (holders !== null && holders.filter((term) => termStatus(term, day) !== "ended" && overlaps(term, start, end)).length >= position.max_count) {
       throw refusal(context, "CONFLICT", "position_full", "Alle Plätze dieser Position sind in dem Zeitraum besetzt.");
     }
   }
-  const organ = await organPosition(client, context, clubId, position);
+  const organ = stored ? null : await organPosition(client, context, clubId, position);
   // The service adds the person to the organ without an end, also when the term itself has one.
   const inOrgan = organ === null ? true : live === null ? null : live.some((term) => term.position_id === organ.id && overlaps(term, start, null));
   const organId = organ === null || inOrgan === true ? [] : [organ.id as string];
   const roles = await roleNames(client, context, [...(past ? [] : [positionId]), ...organId]);
   const organName = organ === null ? "" : quoted(organ.name);
   return {
+    stored,
     joinsOrgan: inOrgan === false,
     state: stateOf([
-      position.name ?? null, position.group_id ?? null, organ?.id ?? null, inOrgan, roles,
+      position.name ?? null, position.group_id ?? null, organ?.id ?? null, inOrgan, roles, stored,
       live?.map((term) => [term.id ?? null, term.start_date ?? null, term.end_date ?? null].map(String).join("|")).sort() ?? null,
     ]),
-    summary: sentences(
+    summary: stored ? sentences(
+      `${personName(member, "Das Mitglied")} hat die Position ${await positionLabel(client, context, clubId, position)} in genau diesem Zeitraum schon, ${period(start, end)}.`,
+      "Es kommt keine zweite Amtszeit dazu; nachgetragen werden nur",
+      roles === null ? "die Rollen der Position, falls sie fehlen." : roles.length > 0 ? `fehlende Rollen: ${listing(roles, 200)}.` : "fehlende Rollen; an der Position hängen keine.",
+    ) : sentences(
       `Weist ${personName(member)} die Position ${await positionLabel(client, context, clubId, position)} zu, ${period(start, end)}.`,
       past && "Diese Amtszeit ist schon vorbei; sie steht nur im Verlauf und gibt selbst keine Rechte.",
       start > day && "Die Rechte gelten erst ab dem Beginn.",
@@ -278,7 +289,7 @@ const unassignFacts: FactsReader<UnassignFacts> = async (input, context, client)
 };
 
 export const ASSIGNMENT_CONFIRMATION_PREPARERS = Object.freeze({
-  "cai.member.65.position_assign": prepared(assignFacts, "creates", (found) => (found.joinsOrgan ? 2 : 1)),
+  "cai.member.65.position_assign": prepared(assignFacts, (found) => (found.stored ? "updates" : "creates"), (found) => (found.joinsOrgan ? 2 : 1)),
   "cai.member.67.position_assignment_end": prepared(endFacts, "updates"),
   "cai.member.68.position_assignment_delete": prepared(deleteFacts, "deletes"),
   "cai.member.70.department_assign": prepared(joinFacts, "creates"),

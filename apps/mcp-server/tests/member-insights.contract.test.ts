@@ -130,7 +130,9 @@ describe("merge a duplicate", () => {
     expect(text).not.toContain("Hauptverein");
     // The same birth date on both sides is no loss, the other phone number is.
     expect(text).toContain("verloren gehen vom anderen: Telefonnummer.");
-    expect(text).toContain("Nicht übernommen werden Ehrungen (hier sichtbar: 2) und Plätze in Mannschaftskadern.");
+    // The member-service moves honors, groups and squad places since 0628bc25; no step of the merge asks the finance-service or the marketing-service.
+    expect(text).toContain("; 2 Ehrungen; Gruppen, Mannschaftsplätze, Rollen und Einträge in Veranstaltungen, Aufgaben, Sitzungen und Turnieren.");
+    expect(text).toContain("Nicht übernommen werden Beiträge im Finanzhub und die Zuständigkeit für Sponsoren.");
     expect(text).toContain("Der Eintrag ohne Konto wird danach gelöscht. Das lässt sich nicht rückgängig machen.");
     // Values stay out of the preview, only their names are in it.
     for (const hidden of ["Dorfstraße", "0123", "0999", "1970"]) expect(text).not.toContain(hidden);
@@ -168,9 +170,7 @@ describe("merge a duplicate", () => {
       [`GET club /positions/by_club/${clubId}`]: denied("PERMISSION_DENIED"), [`GET member /honors/by-member/${duplicateId}`]: denied("PERMISSION_DENIED"),
     });
     const text = (await prepare(MERGE, pair, blind)).prepared.safe_summary;
-    expect(text).toContain("; 1 Abteilung; Positionen;");
-    expect(text).toContain("Ehrungen und Plätze in Mannschaftskadern");
-    expect(text).not.toContain("sichtbar");
+    expect(text).toContain("; 1 Abteilung; Positionen; Ehrungen; Gruppen");
   });
 
   test("a change since the preview or a missing preview sends nothing", async () => {
@@ -203,7 +203,7 @@ describe("merge a duplicate", () => {
     const tools = memberTools(service({ "POST member /members/merge": denied("PERMISSION_DENIED", "VEREINSHOHEIT_NUR_VEREINSROLLE: x") }), { manage_members: true });
     const refused = await failure(tools.execute(MERGE, pair, (await tools.preview(MERGE, pair))!.bound as Json));
     expect(refused).toMatchObject({ code: "PERMISSION_DENIED", detail: "duplicate_needs_club_role" });
-    expect(refused.shown).toContain("eine Rolle für den ganzen Verein");
+    expect(refused.shown).toContain("wer in einer Rolle für den ganzen Verein selbst Rollen verwalten darf");
     expect(lines(tools.calls).at(-1)).toBe("POST member /members/merge");
   });
 
