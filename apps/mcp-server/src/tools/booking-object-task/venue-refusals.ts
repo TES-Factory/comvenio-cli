@@ -36,7 +36,7 @@ const LAYOUT: Readonly<Record<string, (extras: Extras) => string>> = {
     return `Der Anlagenplan hat inzwischen eine andere Fassung${current ? `, aktuell ist Fassung ${current}` : ""}. Lies ihn neu (show) und trage die Änderung dort ein.`;
   },
   LAYOUT_NOT_FOUND: () => "Diesen Anlagenplan gibt es beim eigenen Verein nicht. Die Anlagenpläne zeigt cai.object.10 (list).",
-  FORBIDDEN: () => "Anlagenpläne ändert nur, wer in der Abteilung des Plans Objekte verwalten darf (manage_objects).",
+  FORBIDDEN: () => "Einen Anlagenplan sehen nur Mitglieder seines Vereins. Ändern darf ihn, wer in der Abteilung des Plans Objekte verwalten darf (manage_objects).",
 };
 const BLOCK: Readonly<Record<string, (extras: Extras) => string>> = {
   BLOCK_INVALID: () => "Das Ende der Sperre liegt nach ihrem Beginn; ohne Beginn (start_time) gilt sie ab sofort.",

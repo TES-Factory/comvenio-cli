@@ -55,7 +55,8 @@ Diese Angaben ändert die Leitung mit `cai.turnier.03.tournament` und `update` u
   bestätigst du, dass nur Erwachsene teilnehmen. Nach dem Start wird aus einem Jugendturnier keines für Erwachsene mehr.
 - `engagement` schaltet Reaktionen (`reactions`), Tipps (`tips`) und Daumendrücken (`cheers`) einzeln an oder aus.
 - `live_scores` legt bei Tennis und Fußball fest, wer Live-Stände einträgt: niemand (`off`), die Leitung (`management`) oder auch
-  die Spielenden des Spiels (`reporters`). Umstellen lässt sich das nur bei einem Turnier für Erwachsene. Die Leitung trägt mit
+  die Spielenden des Spiels (`reporters`). Die Spielenden können es nur, wenn sie auch Ergebnisse melden dürfen, also nicht bei
+  `frame_settings.result_entry: organizer`. Umstellen lässt sich das nur bei einem Turnier für Erwachsene. Die Leitung trägt mit
   `cai.turnier.15.matches` ein, die Spielenden mit `cai.turnier.12.play` (jeweils `live`).
 
 ```bash

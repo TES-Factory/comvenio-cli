@@ -119,6 +119,19 @@ describe("a tournament and its series", () => {
     expect(person.structuredContent.data.preview.safe_summary).toBe(summary);
   });
 
+  test("live scores of the players reach as far as the players may report results", async () => {
+    const adults = { age_class: "adults" }, reporters = change({ live_scores: "reporters" });
+    const said = async (state: Row, input = reporters) => (await connector([catalog, theEdition({ ...adults, ...state })]).preview(edition, input)).summary;
+    for (const result_entry of ["report_confirm", "report_final"]) expect(await said({ frame_settings: { result_entry } })).toContain("auch die Spielenden");
+    for (const result_entry of ["organizer", null]) {
+      const text = await said({ frame_settings: { result_entry } });
+      expect(text).toContain("Live-Stände trägt trotzdem nur die Turnierleitung ein");
+      expect(text).not.toContain("auch die Spielenden");
+    }
+    const both = change({ live_scores: "reporters", frame_settings: { result_entry: "report_confirm" } });
+    expect(await said({ frame_settings: { result_entry: "organizer" } }, both)).toContain("auch die Spielenden");
+  });
+
   test("another line is named by its title, one that is not in the series is refused before the write", async () => {
     const { preview, refusal, writes } = connector([catalog, theEdition({ track_id: null, series_id: SERIES }), theLines]);
     expect((await preview(edition, change({ track_id: LINE }))).summary).toContain("Linie „Winterwatten“");
@@ -273,12 +286,12 @@ describe("what is lost for good is confirmed as it was read", () => {
 
   const FINAL = "Das lässt sich nicht rückgängig machen.";
   const READS: [K9ActionId, Row, string, string][] = [
-    [edition, { operation: "delete" }, "draft", `löschen. Es ist ein Entwurf. Anmeldungen, Spielflächen, Tipps und Reaktionen gehen mit verloren. ${FINAL}`],
-    [edition, { operation: "delete" }, "open", `löschen. Es hat noch nicht begonnen. Anmeldungen, Spielflächen, Tipps und Reaktionen gehen mit verloren. ${FINAL}`],
-    [edition, { operation: "delete", confirm: true }, "running", `löschen. Es läuft gerade. Anmeldungen, Spielflächen, Spiele, Ergebnisse, Tipps und Reaktionen gehen mit verloren. ${FINAL}`],
-    [edition, { operation: "delete" }, "finished", `löschen. Es ist abgeschlossen. Anmeldungen, Spielflächen, Spiele, Ergebnisse, Tipps und Reaktionen gehen mit verloren. ${FINAL}`],
-    [edition, { operation: "delete" }, "cancelled", `löschen. Es ist abgesagt. Anmeldungen, Spielflächen, Spiele, Ergebnisse, Tipps und Reaktionen gehen mit verloren. ${FINAL}`],
-    [control, { operation: "cancel" }, "draft", "absagen. Es ist ein Entwurf. Die Absage ist endgültig, es lässt sich danach nur noch löschen. Tipps und Reaktionen werden gelöscht. Anmeldungen bleiben."],
+    [edition, { operation: "delete" }, "draft", `löschen. Es ist ein Entwurf. Anmeldungen, Spielflächen, Ticker, Tipps und Reaktionen gehen mit verloren. ${FINAL}`],
+    [edition, { operation: "delete" }, "open", `löschen. Es hat noch nicht begonnen. Anmeldungen, Spielflächen, Ticker, Tipps und Reaktionen gehen mit verloren. ${FINAL}`],
+    [edition, { operation: "delete", confirm: true }, "running", `löschen. Es läuft gerade. Anmeldungen, Spielflächen, Spiele, Ergebnisse, Ticker, Tipps und Reaktionen gehen mit verloren. ${FINAL}`],
+    [edition, { operation: "delete" }, "finished", `löschen. Es ist abgeschlossen. Anmeldungen, Spielflächen, Spiele, Ergebnisse, Ticker, Tipps und Reaktionen gehen mit verloren. ${FINAL}`],
+    [edition, { operation: "delete" }, "cancelled", `löschen. Es ist abgesagt. Anmeldungen, Spielflächen, Spiele, Ergebnisse, Ticker, Tipps und Reaktionen gehen mit verloren. ${FINAL}`],
+    [control, { operation: "cancel" }, "draft", "absagen. Es ist ein Entwurf. Die Absage ist endgültig, es lässt sich danach nur noch löschen. Ticker, Tipps und Reaktionen werden gelöscht. Anmeldungen bleiben."],
     [control, { operation: "cancel" }, "running", "absagen. Es läuft gerade. Die Absage ist endgültig, es lässt sich danach nur noch löschen. Ticker, Live-Stände, Daumen, Tipps und Reaktionen werden gelöscht. Anmeldungen, Spiele und Ergebnisse bleiben."],
     [control, { operation: "reset", reveal_run: run }, "running", `zurücksetzen. Es läuft gerade. Danach steht es wieder vor dem Start: Durchgänge, Spiele, Ergebnisse, Endplätze, Siegerehrung, Ticker, Live-Stände, Daumen, Tipps und Reaktionen werden gelöscht. Anmeldungen und Spielflächen bleiben. Wer auf der Warteliste steht, kann nachrücken. ${FINAL}`],
     [control, { operation: "reset", reveal_run: run }, "finished", `zurücksetzen. Es ist abgeschlossen. Danach steht es wieder vor dem Start: Durchgänge, Spiele, Ergebnisse, Endplätze, Siegerehrung, Ticker, Live-Stände, Daumen, Tipps und Reaktionen werden gelöscht. Anmeldungen und Spielflächen bleiben. Wer auf der Warteliste steht, kann nachrücken. ${FINAL}`],
@@ -293,7 +306,8 @@ describe("what is lost for good is confirmed as it was read", () => {
   test("what the state does not allow is refused before anybody confirms it", async () => {
     for (const [operation, status, word] of [["cancel", "finished", "abgeschlossen"], ["cancel", "cancelled", "abgesagt"], ["reset", "draft", "Entwurf"], ["reset", "open", "offen"], ["reset", "cancelled", "abgesagt"]] as const) {
       const f = connector([inStatus(status), nobody]);
-      expect([operation, status, (await f.refusal(control, { operation, ...at, ...(operation === "reset" ? { reveal_run: run } : {}) })).detail]).toEqual([operation, status, expect.stringContaining(word)]);
+      const { code, detail } = await f.refusal(control, { operation, ...at, ...(operation === "reset" ? { reveal_run: run } : {}) });
+      expect([operation, status, code, detail]).toEqual([operation, status, "CONFLICT", expect.stringContaining(word)]); // a conflict, as the service answers it
       expect(f.writes()).toHaveLength(0);
     }
   });
@@ -356,7 +370,7 @@ describe("results with their guards", () => {
   test.each([["live_read", {}], ["live", FIRST]] as [string, Row][])("%s of a match that is not there says where the matches are", async (operation, score) => {
     const { refusal } = connector([{ ...answered(operation === "live" ? "PUT" : "GET", `/v2/matches/${MATCH}/live`, PLAYER, true), status: 404, body: { detail: "not_found" } } as Answer]);
     expect(await refusal(play, { operation, match_id: MATCH, ...score })).toMatchObject({
-      code: "NOT_FOUND", detail: "Dieses Spiel gibt es im Turnier nicht. Die Spiele mit ihrer Kennung zeigt matches.",
+      code: "NOT_FOUND", detail: "Dieses Spiel gibt es im Turnier nicht, oder du spielst dort nicht mit. Die Spiele mit ihrer Kennung zeigt matches.",
     });
   });
 

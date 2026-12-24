@@ -86,6 +86,13 @@ for (const [name, input] of [["register", register], ["accept", accept]] as cons
   });
 }
 
+test("an unknown invitation says so, and not that something is missing", async () => {
+  const { said, writes } = await signUp({ status: 404, body: { detail: "invitation_not_found" } }, { ...register, invitation_token: "i".repeat(43) });
+  expect(said[0]!.code).toBe("NOT_FOUND");
+  expect(said[0]!.text).toContain("diese Einladung gibt es nicht");
+  expect(writes.length).toBeGreaterThan(0);
+});
+
 test("only the question for open competitions in the player's view of the bound club writes nothing", () => {
   const context = { club_id: CLUB } as RequestContext;
   const asked = { method: "POST" as const, service: "tournament", context, path: `/v2/tournaments/${CUP}/register/options`, query: { club_id: CLUB, view: "player" }, body: {},

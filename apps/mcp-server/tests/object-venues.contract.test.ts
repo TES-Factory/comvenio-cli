@@ -183,7 +183,7 @@ describe("plans of a site, blocks and free times", () => {
     const { preview, call, writes } = connector(["layout_show", { ...answers.layout_update!, body: body("layout_show") }]);
     const order = { operation: "update", layout_id: PLAN, ...plan } as Row;
     const { summary, confirmation } = await preview(layouts, order);
-    expect(summary).toContain("Es ändert sich nichts.");
+    expect(summary).toContain("Es ändert sich nichts, nur die Nummer der Fassung.");
     await call(layouts, { ...order, confirmation });
     expect(JSON.stringify(writes()[0]!.body)).not.toContain("object_state");
   });
