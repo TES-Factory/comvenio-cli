@@ -365,7 +365,7 @@ describe("finanz-fluss v1.4 § 3 through the runtime", () => {
       expect(refused.result.isError).toBe(true);
       // The strict input schema refuses it before the runtime runs (the tool set's own parse
       // answers VALIDATION_FAILED, see the contract test of this file's name).
-      expect(JSON.stringify(refused.result)).toContain("unrecognized_keys");
+      expect(JSON.stringify(refused.result)).toContain("Unrecognized key");
       expect(JSON.stringify(refused.result)).toContain("confirmed_closed_plan_ids");
     }
     expect(upstream.length).toBe(calls);

@@ -296,7 +296,11 @@ export const PLACE_TEXT_NOTICE = "Dieser Text ist öffentlich sichtbar. Keine Pr
 // Field names of the event-service (EventContactCreate/Update); club_id comes from OAuth.
 const contactData = z.object({ name: shortText, role: z.string().max(180).nullable().optional(), email: email.nullable().optional(), phone: z.string().max(100).nullable().optional(), notes: text.nullable().optional(), member_id: uuid.nullable().optional(), priority: z.enum(["normal", "important", "emergency"]).optional(), sort_order: z.number().int().optional(), visibility: z.enum(["public", "members", "admin"]).optional() }).strict();
 const resourceTarget = z.object({ target_type: z.string().min(1).max(80), target_id: uuid, quantity: z.number().min(0).max(1_000_000).optional(), notes: text.nullable().optional() }).strict();
-const attachmentData = z.object({ file_id: uuid, attachment_type: z.string().min(1).max(80), title: z.string().max(300).nullable().optional(), description: text.nullable().optional(), is_public: z.boolean().default(false) }).strict();
+// EventAttachmentType and the length of the title as in the event-service. Whether guests see a file is
+// decided by the file itself (visibility at the upload), so there is no is_public here.
+const attachmentType = z.enum(["content", "counter", "protocol", "tournament", "title_picture", "flyer", "news", "menu", "shoppinglist", "canva_embed"]);
+const attachmentText = z.object({ title: z.string().max(255).nullable().optional(), description: text.nullable().optional() }).strict();
+const attachmentData = attachmentText.extend({ file_id: uuid, attachment_type: attachmentType }).strict();
 const tagData = z.object({ name: shortText, color: color.nullable().optional(), description: text.nullable().optional(), category_id: uuid.nullable().optional() }).strict();
 // is_sponsored: a paid placement; the page marks it as advertising (homepage-datenanker v1.3 § 1.5).
 const sponsorLinkData = z.object({ advertiser_id: uuid, area_id: uuid.nullable().optional(), tier: z.string().max(160).nullable().optional(), sort_order: z.number().int().default(0), is_sponsored: z.boolean().optional() }).strict();
@@ -2527,7 +2531,7 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     branch("link_show", { link_id: uuid }), branch("link_update", { link_id: uuid, changes: resourceTarget.partial().strict() }), branch("link_delete", { link_id: uuid }, true),
     branch("usage", { target_type: z.string().max(80), target_id: uuid, range: localRange, status: z.string().max(80).optional() }), branch("usage_batch", { targets: z.array(resourceTarget.pick({ target_type: true, target_id: true })).min(1).max(200), range: localRange }),
   ])),
-  "cai.event.16.attachment_list_show_add_update_delete": contract(union([branch("list", { event_id: uuid, attachment_type: z.string().max(80).optional() }), branch("show", { attachment_id: uuid }), branch("add", { event_id: uuid, attachment: attachmentData }), branch("update", { attachment_id: uuid, changes: changesOf(attachmentData.omit({ file_id: true })) }), branch("delete", { attachment_id: uuid }, true)])),
+  "cai.event.16.attachment_list_show_add_update_delete": contract(union([branch("list", { event_id: uuid, attachment_type: z.string().max(80).optional() }), branch("show", { attachment_id: uuid }), branch("add", { event_id: uuid, attachment: attachmentData }), branch("update", { attachment_id: uuid, changes: changesOf(attachmentText) }), branch("delete", { attachment_id: uuid }, true)])),
   "cai.event.17.tag_category_and_assignment_workflows": contract(union([
     branch("category_list", {}), branch("category_show", { category_id: uuid }), branch("category_add", { category: tagData.omit({ category_id: true }) }), branch("category_update", { category_id: uuid, changes: tagData.omit({ category_id: true }).partial().strict() }), branch("category_delete", { category_id: uuid }, true),
     branch("tag_list", { category_id: uuid.optional() }), branch("tag_show", { tag_id: uuid }), branch("tag_add", { tag: tagData }), branch("tag_update", { tag_id: uuid, changes: tagData.partial().strict() }), branch("tag_delete", { tag_id: uuid }, true),

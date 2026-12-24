@@ -71,12 +71,12 @@ export function connectorToolActionId(tool: ConnectorTool): string | null {
     : null;
 }
 
-/** DNS failure or refused connection: the request was never sent. */
+/** DNS failure, refused connection or rejected certificate: the request was never sent. */
 export function connectionNeverOpened(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   const code = (error as { code?: unknown }).code;
   const text = `${typeof code === "string" ? code : ""} ${error.message}`;
-  return /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ConnectionRefused|getaddrinfo/u.test(text);
+  return /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ConnectionRefused|getaddrinfo|CERT|UNABLE_TO_VERIFY/u.test(text);
 }
 
 export class ConnectorClientError extends Error {
@@ -87,6 +87,15 @@ export class ConnectorClientError extends Error {
     super(message);
     this.name = "ConnectorClientError";
   }
+}
+
+/** The request of a write left and no usable answer came back: it may have been carried out. */
+function outcomeUnknown(): ConnectorClientError {
+  return new ConnectorClientError("Die Antwort des Connectors kam nicht oder nicht lesbar an.", {
+    error: "outcome_unknown",
+    code: "OUTCOME_UNKNOWN",
+    retryable: false,
+  });
 }
 
 function object(value: unknown): JsonObject | null {
@@ -160,10 +169,10 @@ export class CliConnectorClient {
   // AUTH_TEMPORARILY_UNAVAILABLE is raised while the server builds the access
   // context — before any tool runs — and is marked retryable. Retrying exactly
   // this code cannot execute an action twice; every other error is final.
-  async #request(method: string, params?: JsonObject): Promise<JsonObject> {
+  async #request(method: string, params?: JsonObject, writes = false): Promise<JsonObject> {
     for (let attempt = 1; ; attempt += 1) {
       try {
-        return await this.#requestOnce(method, params);
+        return await this.#requestOnce(method, params, writes);
       } catch (error) {
         const data = error instanceof ConnectorClientError ? object(error.details) : null;
         if (data?.code !== "AUTH_TEMPORARILY_UNAVAILABLE" || data.retryable !== true
@@ -173,7 +182,7 @@ export class CliConnectorClient {
     }
   }
 
-  async #requestOnce(method: string, params?: JsonObject): Promise<JsonObject> {
+  async #requestOnce(method: string, params: JsonObject | undefined, writes: boolean): Promise<JsonObject> {
     const id = randomUUID();
     let response: Response;
     try {
@@ -194,10 +203,10 @@ export class CliConnectorClient {
         }),
       });
     } catch (error) {
-      // The request never reached the connector (name not resolvable,
-      // connection refused): nothing can have run, so this is a plain
-      // UPSTREAM_UNAVAILABLE, not an unknown error. Anything else — a timeout
-      // after sending included — stays as it is.
+      // The request never reached the connector (name not resolvable, connection
+      // refused, certificate rejected): nothing can have run, so this is a plain
+      // UPSTREAM_UNAVAILABLE, not an unknown error. After anything else — a
+      // timeout, a closed connection — a write may have been carried out.
       if (connectionNeverOpened(error)) {
         throw new ConnectorClientError("Der Comvenio-Connector ist nicht erreichbar.", {
           error: "upstream_unavailable",
@@ -205,13 +214,27 @@ export class CliConnectorClient {
           retryable: true,
         });
       }
-      throw error;
+      throw writes ? outcomeUnknown() : error;
     }
-    const raw = await response.text();
-    let payload: JsonRpcResponse;
+    // A 4xx turned the request away before any tool ran.
+    const mayHaveRun = writes && (response.status < 400 || response.status >= 500);
+    let raw: string;
     try {
-      payload = JSON.parse(raw) as JsonRpcResponse;
-    } catch {
+      raw = await response.text();
+    } catch (error) {
+      throw mayHaveRun ? outcomeUnknown() : error;
+    }
+    let payload: JsonRpcResponse | null = null;
+    try {
+      payload = object(JSON.parse(raw)) as JsonRpcResponse | null;
+    } catch { /* no JSON */ }
+    // Only the connector's own answer to this request says how a write ended; its refusals carry the id null. Anything
+    // else leaves that open, also readable JSON: the gateway reports a lost connection as {"error":"Gateway error"}.
+    const answered = payload !== null && (object(payload.error)
+      ? payload.id === id || payload.id === null || payload.id === undefined
+      : payload.id === id && object(payload.result) !== null);
+    if (mayHaveRun && !answered) throw outcomeUnknown();
+    if (!payload) {
       throw new ConnectorClientError(
         `Der Connector hat keine gültige JSON-Antwort geliefert (HTTP ${response.status}).`,
       );
@@ -264,7 +287,9 @@ export class CliConnectorClient {
     const result = await this.#request("tools/call", {
       name,
       arguments: arguments_,
-    });
+      // A write always carries an idempotency key. So does a read the CLI has no hint about yet; it then ends as
+      // OUTCOME_UNKNOWN as well, which asks for nothing harmful.
+    }, typeof arguments_.idempotency_key === "string");
     if (result.isError === true) {
       const structured = object(result.structuredContent);
       const content = Array.isArray(result.content) ? result.content : [];

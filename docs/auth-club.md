@@ -417,18 +417,19 @@ comvenio action call cai.club.44.studio_share_revoke --json
 
 ### Anmeldung mit Comvenio für Comvenio Studio erlauben
 
-Mitglieder ab 16 Jahren können sich in Comvenio Studio mit ihrem Comvenio-Konto
+Mitglieder ab 18 Jahren können sich in Comvenio Studio mit ihrem Comvenio-Konto
 anmelden und dabei selbst entscheiden, ob Comvenio ihre Mitgliedschaft (Name und
 Kennung des Vereins) an Comvenio Studio gibt. Dafür muss die Vereinsleitung es
 einmal erlauben; ohne Erlaubnis bleibt der Verein dort unsichtbar (Vertrag
-`comvenio-sign-in` v3 § 4.9). Alle drei Actions brauchen das vereinsweite Recht
-`manage_club_settings` als echte Vereinsrolle, auch das Lesen.
+`comvenio-sign-in` v3 § 4.9, Altersgrenze v4 § 1). Alle drei Actions brauchen
+das vereinsweite Recht `manage_club_settings` als echte Vereinsrolle, auch das
+Lesen.
 Die drei Actions sind nur auf DEV freigeschaltet, bis die Anmeldung mit Comvenio
 (v3) auf PROD geht; auf PROD kennt der Connector sie noch nicht.
 
 - `cai.club.45.studio_sign_in_permission_get` zeigt die aktive Erlaubnis, die
   letzten 20 zurückgenommenen und den aktuellen Text für die Vereinsleitung
-  (`notice`, Fassung `verein-1`, mit Prüfsumme).
+  (`notice`, Fassung `verein-2`, mit Prüfsumme).
 - `cai.club.46.studio_sign_in_permission_set` erlaubt die Anmeldung. Eine Eingabe
   außer `club_id` gibt es nicht: die Bestätigung bindet sich an die Prüfsumme des
   Textes, den die Vorschau genannt hat. Ist die Erlaubnis schon aktiv, ändert sich
@@ -437,7 +438,7 @@ Die drei Actions sind nur auf DEV freigeschaltet, bis die Anmeldung mit Comvenio
   keiner neuen Anmeldung gibt Comvenio den Verein dann noch weiter.
 
 Erlauben und Zurücknehmen liefern zuerst eine Vorschau. Die Vorschau der
-Erlaubnis zeigt den Text `verein-1` Absatz für Absatz wörtlich, so weit er in die
+Erlaubnis zeigt den Text `verein-2` Absatz für Absatz wörtlich, so weit er in die
 Vorschau passt; den vollständigen Text liest man vorher mit
 `cai.club.45.studio_sign_in_permission_get` (`notice.paragraphs`). Hat sich der
 Text oder der Stand seit der Vorschau geändert, sendet die Bestätigung nichts

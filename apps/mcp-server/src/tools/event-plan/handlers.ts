@@ -745,8 +745,16 @@ simple(resource, "usage_batch", "POST", fixed("/events/resource-usage/batch"), {
 const attachment = "cai.event.16.attachment_list_show_add_update_delete" as const;
 simple(attachment, "list", "GET", by("/events/", "event_id", "/attachments"), { query: (i) => typeof i.attachment_type === "string" ? { attachment_type: i.attachment_type } : undefined });
 simple(attachment, "show", "GET", by("/events/attachments/", "attachment_id"));
-simple(attachment, "add", "POST", by("/events/", "event_id", "/attachments"), { body: nested("attachment") });
-simple(attachment, "update", "PATCH", by("/events/attachments/", "attachment_id"), { body: nested("changes") });
+/** Names of the event-service: the linked record is attachment_id, the description is note. */
+const attachmentBody = ({ file_id, description, ...rest }: JsonObject): JsonObject => ({
+  ...rest,
+  ...(file_id === undefined ? {} : { attachment_id: file_id }),
+  ...(description === undefined ? {} : { note: description }),
+});
+simple(attachment, "add", "POST", by("/events/", "event_id", "/attachments"), {
+  body: (i) => ({ event_id: i.event_id!, club_id: i.club_id!, ...attachmentBody(object(i, "attachment")) }),
+});
+simple(attachment, "update", "PATCH", by("/events/attachments/", "attachment_id"), { body: (i) => attachmentBody(object(i, "changes")) });
 simple(attachment, "delete", "DELETE", by("/events/attachments/", "attachment_id"), { deleted_id: "attachment_id" });
 
 const tag = "cai.event.17.tag_category_and_assignment_workflows" as const;
