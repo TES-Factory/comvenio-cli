@@ -1,0 +1,489 @@
+{
+ "pruefungen": [
+  {
+   "gegenstand": "ALLE-1",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "KETTE-1",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "KETTE-2",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "REGEL-1",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "REGEL-2",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "REGEL-3",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "FAELL-1",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "FAELL-2",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "FAELL-3",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "FAELL-4",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "EHRE-1",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "EHRE-2",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "EHRE-3",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "EHRE-4",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "VERL-1",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "VERL-2",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "VERL-3",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "VERL-4",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "VERL-5",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "PLAN-1",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "PLAN-2",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "DOKU-1",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "DOKU-2",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "DOKU-3",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "DOKU-4",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "DOKU-5",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "RECHT-1",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "RECHT-2",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "RECHT-3",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "FREMD-1",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "FREMD-2",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "TEIL-1",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "TEIL-2",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "TEIL-3",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "UNKL-1",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "UNKL-2",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "TEXT-1",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "NETZ-1",
+   "stichtag": "2026-12-24"
+  }
+ ],
+ "ansichten": [],
+ "dienste": {
+  "member-service": "33f2864102c7a37ec99ec962d810400265d3e517",
+  "automation-service": "33fc03bbae79e455f2f99bd748e28742a49acda0",
+  "content-service": "6f14f7fefbf1eaf76d5311471bc33025b8272176",
+  "role-service": "3cc2908bd4a1bdbde965d872471d11102882cd9b",
+  "event-service": "8886eed7b9ca60d6668339fb50a209f11ca40acd",
+  "club-service": "cf60e237166c98b55d8f11bbdfae62c246d9d804",
+  "notify-service": "512646d3453575892fdc748648b670d753d8859d",
+  "message-service": "780b7aba2b49d86ab656861c7793ac85124d3e18",
+  "user-service": "99eda2bd277b41e114be03d71dc840851dfe0f57",
+  "ai-service": "54a25c083107f5b2b97ba7c9373b9a18f10b7eaa",
+  "auth-service": "93da8f105a3d1a95c5362735d81bbc247049b158"
+ },
+ "aktionen": [
+  "cai.member.22.honor_chain_list",
+  "cai.member.23.honor_chain_show",
+  "cai.member.24.honor_chain_create",
+  "cai.member.25.honor_chain_update",
+  "cai.member.26.honor_chain_delete",
+  "cai.member.27.honor_rule_list",
+  "cai.member.28.honor_rule_create",
+  "cai.member.29.honor_rule_update",
+  "cai.member.30.honor_rule_delete",
+  "cai.member.31.honor_list",
+  "cai.member.32.honor_awarded",
+  "cai.member.33.honor_show",
+  "cai.member.34.honor_create",
+  "cai.member.35.honor_update",
+  "cai.member.36.honor_delete",
+  "cai.member.37.honor_mark",
+  "cai.member.38.honor_due",
+  "cai.member.39.honor_create_from_due",
+  "cai.member.40.honor_planning_list",
+  "cai.member.41.honor_planning_show",
+  "cai.member.42.honor_planning_create",
+  "cai.member.43.honor_planning_update",
+  "cai.member.44.honor_planning_delete",
+  "cai.member.45.honor_certificate_start",
+  "cai.member.46.honor_invitation_start",
+  "cai.member.47.honor_document_delete"
+ ],
+ "werte": {
+  "ALLE-1": {
+   "regel": "Jede der 26 Aktionen gelingt mindestens einmal. Zehn verlangen eine Bestätigung; bis dahin ist nichts gespeichert, verschickt, erzeugt oder gestartet. Sieben ändern etwas, das sich zurücknehmen lässt, und laufen wie überall in der CLI ohne Bestätigung.",
+   "mit_bestaetigung": [
+    26,
+    30,
+    34,
+    36,
+    37,
+    39,
+    44,
+    45,
+    46,
+    47
+   ],
+   "ohne_bestaetigung": [
+    24,
+    25,
+    28,
+    29,
+    35,
+    42,
+    43
+   ],
+   "lesend": [
+    22,
+    23,
+    27,
+    31,
+    32,
+    33,
+    38,
+    40,
+    41
+   ]
+  },
+  "KETTE-1": {
+   "regel": "POST/PATCH/GET /honors/chains: gespeichert wird, was die Eingabe nennt; eine Änderung lässt alles andere stehen; Ersteller ist die angemeldete Person."
+  },
+  "KETTE-2": {
+   "regel": "DELETE /honors/chains/{id} nimmt die Kette und ihre Regeln weg, angelegte und verliehene Ehrungen bleiben. Kommt zwischen Vorschau und Bestätigung eine Regel dazu, gilt die Vorschau nicht mehr.",
+   "regeln_geloescht": 3
+  },
+  "REGEL-1": {
+   "regel": "POST/PATCH/GET /honors/rules: 25 und 40 Jahre nach Jahren, eine Regel ohne Jahre nur von Hand.",
+   "jahre": {
+    "Silberne Ehrennadel": 25,
+    "Goldene Ehrennadel": 40,
+    "Verdienstzeichen": 0
+   }
+  },
+  "REGEL-2": {
+   "regel": "Eine Regel, die nach Jahren fällig wird, braucht mindestens 1 Jahr, beim Anlegen und beim Ändern. Sonst wäre nach compute-due jedes Mitglied mit einem vollen Jahr für „0 Jahre“ fällig.",
+   "ablehnung": "VALIDATION_FAILED"
+  },
+  "REGEL-3": {
+   "regel": "DELETE /honors/rules/{id} nimmt nur diese Regel weg; danach steht sie auch in ihrer Kette nicht mehr."
+  },
+  "FAELL-1": {
+   "regel": "compute-due: Mitgliedsjahre zählen als Summe der Zeiten (Franz war drei Jahre weg), ein Jubiläum am Stichtag zählt mit (Clara), eines am Tag danach nicht (Dieter), wer nach 20 Jahren ausgetreten ist, bekommt keine 25 (Eva); runde Geburtstage ab 50 alle 10 Jahre.",
+   "stichtag": "2026-12-31",
+   "faellig": [
+    [
+     "karl",
+     25,
+     "Silberne Ehrennadel",
+     "2005-07-01"
+    ],
+    [
+     "bernd",
+     25,
+     "Silberne Ehrennadel",
+     "2011-03-15"
+    ],
+    [
+     "jakob",
+     50,
+     "50 Jahre",
+     "2016-11-11"
+    ],
+    [
+     "karl",
+     40,
+     "Goldene Ehrennadel",
+     "2020-07-01"
+    ],
+    [
+     "franz",
+     25,
+     "Silberne Ehrennadel",
+     "2022-12-31"
+    ],
+    [
+     "bernd",
+     40,
+     "Goldene Ehrennadel",
+     "2026-03-15"
+    ],
+    [
+     "anna",
+     25,
+     "Silberne Ehrennadel",
+     "2026-05-01"
+    ],
+    [
+     "ida",
+     50,
+     "50 Jahre",
+     "2026-06-10"
+    ],
+    [
+     "jakob",
+     60,
+     "60 Jahre",
+     "2026-11-11"
+    ],
+    [
+     "clara",
+     25,
+     "Silberne Ehrennadel",
+     "2026-12-31"
+    ]
+   ],
+   "nur_hoechste": [
+    [
+     "karl",
+     40
+    ],
+    [
+     "franz",
+     25
+    ],
+    [
+     "bernd",
+     40
+    ],
+    [
+     "anna",
+     25
+    ],
+    [
+     "ida",
+     50
+    ],
+    [
+     "jakob",
+     60
+    ],
+    [
+     "clara",
+     25
+    ]
+   ]
+  },
+  "FAELL-2": {
+   "regel": "Bestätigt wird genau das, was die Vorschau nannte. Ändert sich vorher etwas daran (eine Person fällt weg, eine kommt dazu, eine Stufe heißt anders), wird nichts angelegt und der Grund genannt.",
+   "grund": "honor_preview_outdated"
+  },
+  "FAELL-3": {
+   "regel": "create-from-due legt je fehlende Stufe eine offene Ehrung an, Titel „<Jahre> Jahre – <Name der Stufe>“, niemand bekommt eine Nachricht. Die Vorschau nennt Zahl, Personen und genau diese Titel; bei mehr als acht die ersten acht und die Zahl der weiteren.",
+   "anzahl": 10,
+   "mitglieder": 7,
+   "genannt": 8
+  },
+  "FAELL-4": {
+   "regel": "Was angelegt ist, wird nicht noch einmal angelegt.",
+   "grund": "honor_nothing_due"
+  },
+  "EHRE-1": {
+   "regel": "POST /honors/ schickt dem Mitglied mit Konto sofort eine Nachricht, auch wenn die Ehrung noch offen ist; ohne Konto niemandem. Kein Beitrag, kein Eintrag in der Chronik.",
+   "nachricht": {
+    "anna": 1,
+    "dieter": 0,
+    "clara": 1
+   }
+  },
+  "EHRE-2": {
+   "regel": "PATCH /honors/{id} ändert nur die genannten Felder. Verliehen wird nur mit honor_mark; eine Verleihung lässt sich mit honored_at null zurücknehmen.",
+   "grund": "honor_mark_needed"
+  },
+  "EHRE-3": {
+   "regel": "Listen zeigen genau die Ehrungen aus der Datenbank, gefiltert nach Stand und Mitglied; honor_awarded nur verliehene."
+  },
+  "EHRE-4": {
+   "regel": "POST /honors/bulk-delete nimmt genau die genannten Ehrungen weg. Ändert sich eine vorher, wird nichts gelöscht.",
+   "grund": "honor_preview_outdated"
+  },
+  "VERL-1": {
+   "regel": "bulk-mark-honored ohne publish_feed: kein Beitrag; ein Eintrag in der Chronik je Mitglied mit Konto.",
+   "chronik": [
+    "anna"
+   ],
+   "verein": 0,
+   "eigen": []
+  },
+  "VERL-2": {
+   "regel": "Mit publish_feed: je Ehrung ein Beitrag im Vereins-Feed nur für Mitglieder, dazu im eigenen Feed der Mitglieder mit Konto.",
+   "chronik": [
+    "clara"
+   ],
+   "verein": 2,
+   "eigen": [
+    "clara"
+   ]
+  },
+  "VERL-3": {
+   "regel": "Schon verliehene Ehrungen behalten ihr Datum; sind alle verliehen, geschieht nichts.",
+   "grund": "honor_already_awarded"
+  },
+  "VERL-4": {
+   "regel": "Verleiht jemand anderes dieselbe Ehrung zwischen Vorschau und Bestätigung, wird nichts überschrieben.",
+   "grund": "honor_preview_outdated"
+  },
+  "VERL-5": {
+   "regel": "Eine Planung wird zum Ende ihrer Veranstaltung verliehen und danach abgeschlossen.",
+   "verliehen_am": "2027-01-29T22:00:00+00:00",
+   "tag": "29.01.2027"
+  },
+  "PLAN-1": {
+   "regel": "plannings: Titel und Zeiten kommen von der Veranstaltung, nur offene Ehrungen; eine Änderung am Brieftext lässt die nicht genannten Felder stehen, null entfernt eines."
+  },
+  "PLAN-2": {
+   "regel": "DELETE /honors/plannings/{id} lässt die Ehrungen stehen. Kommt vorher eine Ehrung dazu, gilt die Vorschau nicht mehr.",
+   "grund": "honor_preview_outdated"
+  },
+  "DOKU-1": {
+   "regel": "start-certificate-job: der Auftrag endet, je Ehrung liegt eine PDF-Datei im Verein und steht bei der Ehrung; mit Vorlage aus der Vorlage, ohne Vorlage von der KI. Verschickt wird nichts.",
+   "aus_vorlage": 2,
+   "von_ki": 1
+  },
+  "DOKU-2": {
+   "regel": "start-invitation-job: je offene Ehrung der Planung ein Brief als PDF, für verliehene keiner, außer sie sind genannt. Verschickt wird nichts."
+  },
+  "DOKU-3": {
+   "regel": "Eine neue Urkunde ersetzt die alte; mit dem Recht, Dateien der Abteilung zu verwalten, ist die alte Datei danach weg."
+  },
+  "DOKU-4": {
+   "regel": "bulk-delete-certificates und bulk-delete-invitations: Datei und Verweis sind weg, die Ehrung bleibt; ohne Dokument bleibt sie unberührt."
+  },
+  "DOKU-5": {
+   "regel": "Der content-service löscht eine Datei nur mit set_rights_files in ihrer Abteilung endgültig. Ohne dieses Recht bleibt sie liegen; das sagt die Vorschau vorher und die Antwort danach."
+  },
+  "RECHT-1": {
+   "regel": "Ohne ein Recht im Verein wird jede der 26 Aktionen abgewiesen.",
+   "ablehnung": [
+    "ACTION_NOT_LISTED",
+    "PERMISSION_DENIED"
+   ]
+  },
+  "RECHT-2": {
+   "regel": "Mit view_honors allein sind nur verliehene Ehrungen lesbar."
+  },
+  "RECHT-3": {
+   "regel": "Mit manage_honors nur in der Abteilung Fußball geht alles in dieser Abteilung und nichts am Verein oder an einer anderen Abteilung. Beim Anlegen einer einzelnen Ehrung entscheidet der Dienst erst beim Schreiben, also nach der Vorschau; die Vorschau nennt dann keinen Namen."
+  },
+  "FREMD-1": {
+   "regel": "Jede Kennung aus einem fremden Verein wird abgewiesen, die Datenbank bleibt gleich, und nichts aus dem fremden Verein ist zu lesen.",
+   "ablehnung": [
+    "NOT_FOUND",
+    "PERMISSION_DENIED",
+    "VALIDATION_FAILED",
+    "TENANT_MISMATCH",
+    "CONFLICT"
+   ]
+  },
+  "FREMD-2": {
+   "regel": "Paul ist in beiden Vereinen Mitglied: zu sehen ist nur, was zum Verein der Anmeldung gehört."
+  },
+  "TEIL-1": {
+   "regel": "Verschwindet eine Ehrung erst, während der Auftrag schon läuft, nennt die Antwort sie und meldet nicht vollständig."
+  },
+  "TEIL-2": {
+   "regel": "Lässt sich die Planung nach dem Verleihen nicht abschließen, sagt die Antwort beides; die Planung behält ihren Stand, nach dem Anlegen PLANNED."
+  },
+  "TEIL-3": {
+   "regel": "Nimmt der Speicher keine Datei an, bleibt die Ehrung ohne Urkunde; die Antwort des Starts verspricht keine."
+  },
+  "UNKL-1": {
+   "regel": "Geht die Antwort des Dienstes verloren, sagt die CLI, dass der Ausgang offen ist; derselbe Schlüssel schreibt nicht ein zweites Mal.",
+   "ablehnung": "OUTCOME_UNKNOWN"
+  },
+  "UNKL-2": {
+   "regel": "Nimmt der automation-service keinen Auftrag an, wird kein Start gemeldet und nichts gespeichert."
+  },
+  "TEXT-1": {
+   "regel": "Vorschauen, Ablehnungen und Hinweise sind deutsche Sätze ohne Kennungen, Feldnamen oder englische Meldungen des Dienstes. Den Namen der Aktion, mit der es weitergeht, dürfen sie nennen, wie man ihn in der CLI eingibt; das Feld mit der neuen Datei nur der Hinweis zum nächsten Schritt."
+  },
+  "NETZ-1": {
+   "regel": "Kein Aufruf verlässt den Rechner, und kein Dienst wird nach etwas gefragt, das es hier nicht gibt."
+  }
+ }
+}
