@@ -85,6 +85,65 @@ export const K7_ACTION_IDS = [
   "cai.member.19.period_add",
   "cai.member.20.period_update",
   "cai.member.21.period_delete",
+  // Honors: chains, rules, due and awarded honors, plannings, certificates and invitations.
+  "cai.member.22.honor_chain_list",
+  "cai.member.23.honor_chain_show",
+  "cai.member.24.honor_chain_create",
+  "cai.member.25.honor_chain_update",
+  "cai.member.26.honor_chain_delete",
+  "cai.member.27.honor_rule_list",
+  "cai.member.28.honor_rule_create",
+  "cai.member.29.honor_rule_update",
+  "cai.member.30.honor_rule_delete",
+  "cai.member.31.honor_list",
+  "cai.member.32.honor_awarded",
+  "cai.member.33.honor_show",
+  "cai.member.34.honor_create",
+  "cai.member.35.honor_update",
+  "cai.member.36.honor_delete",
+  "cai.member.37.honor_mark",
+  "cai.member.38.honor_due",
+  "cai.member.39.honor_create_from_due",
+  "cai.member.40.honor_planning_list",
+  "cai.member.41.honor_planning_show",
+  "cai.member.42.honor_planning_create",
+  "cai.member.43.honor_planning_update",
+  "cai.member.44.honor_planning_delete",
+  "cai.member.45.honor_certificate_start",
+  "cai.member.46.honor_invitation_start",
+  "cai.member.47.honor_document_delete",
+  // Member groups and distribution lists.
+  "cai.member.48.group_list",
+  "cai.member.49.group_show",
+  "cai.member.50.group_members",
+  "cai.member.51.group_create",
+  "cai.member.52.group_update",
+  "cai.member.53.group_delete",
+  "cai.member.54.group_invite",
+  "cai.member.55.group_invite_accept",
+  "cai.member.56.group_invite_decline",
+  "cai.member.57.group_leave",
+  "cai.member.58.group_member_remove",
+  "cai.member.59.group_admin_grant",
+  "cai.member.60.group_admin_revoke",
+  "cai.member.61.distribution_list",
+  "cai.member.62.distribution_add",
+  "cai.member.63.distribution_remove",
+  // Who holds which position and belongs to which department.
+  "cai.member.64.position_assignment_list",
+  "cai.member.65.position_assign",
+  "cai.member.66.position_assignment_update",
+  "cai.member.67.position_assignment_end",
+  "cai.member.68.position_assignment_delete",
+  "cai.member.69.department_assignment_list",
+  "cai.member.70.department_assign",
+  "cai.member.71.department_unassign",
+  "cai.member.72.department_members",
+  // Evaluations and the merge of a duplicate.
+  "cai.member.73.birthday_list",
+  "cai.member.74.member_statistics",
+  "cai.member.75.duplicate_candidates",
+  "cai.member.76.duplicate_merge",
   "cai.team.01.list",
   "cai.team.02.show",
   "cai.team.03.create",
@@ -181,6 +240,10 @@ export const K7_ACTION_IDS = [
 ] as const;
 
 export type K7ActionId = (typeof K7_ACTION_IDS)[number];
+export type HonorActionId = Extract<K7ActionId, `cai.member.${string}.honor_${string}`>;
+export type GroupActionId = Extract<K7ActionId, `cai.member.${string}.group_${string}` | `cai.member.${string}.distribution_${string}`>;
+export type AssignmentActionId = Extract<K7ActionId, `cai.member.${string}.position_${string}` | `cai.member.${string}.department_${string}`>;
+export type InsightActionId = Extract<K7ActionId, `cai.member.${string}.birthday_list` | `cai.member.${string}.member_statistics` | `cai.member.${string}.duplicate_${string}`>;
 export type K7Domain = "whoami" | "club" | "member" | "team" | "teams" | "role" | "feedback" | "chronicle" | "profile" | "persona" | "follow" | "notification";
 export type K7ExecutionGate = "inline" | "write_safety" | "job" | "blocked";
 export type K7PublicationState = "implemented" | "blocked";
@@ -232,6 +295,8 @@ export interface K7ExecutionRequest {
 export interface K7PreparedConfirmation {
   safe_summary: string;
   bound: { [key: string]: JsonValue };
+  /** What the action does to how many records, for the numbers beside the sentence; without it they say 1. */
+  affected?: { kind: "creates" | "updates" | "deletes"; count: number };
 }
 
 export type K7ConfirmationPreparer = (

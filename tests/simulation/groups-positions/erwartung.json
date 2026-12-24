@@ -1,0 +1,641 @@
+{
+ "pruefungen": [
+  {
+   "gegenstand": "ALLE-1",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "GEB-1",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "GEB-2",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "STAT-1",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "GRUPP-1",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "GRUPP-2",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "GRUPP-3",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "GRUPP-4",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "GRUPP-5",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "GRUPP-6",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "GRUPP-7",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "VERT-1",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "VERT-2",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "VERT-3",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "VERT-4",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "VERT-5",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "AMT-1",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "AMT-2",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "AMT-3",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "AMT-4",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "AMT-5",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "AMT-6",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "AMT-7",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "AMT-8",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "AMT-9",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "AMT-10",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "AMT-11",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "AMT-12",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "ABT-1",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "ABT-2",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "ABT-3",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "ABT-4",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "AUS-1",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "AUS-2",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "AUS-3",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "AUS-4",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "DOPP-1",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "DOPP-2",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "DOPP-3",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "DOPP-4",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "DOPP-5",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "DOPP-6",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "ADMIN-1",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "RECHT-1",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "RECHT-2",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "RECHT-3",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "FREMD-1",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "FREMD-2",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "TEXT-1",
+   "stichtag": "2026-12-24"
+  },
+  {
+   "gegenstand": "NETZ-1",
+   "stichtag": "2026-12-24"
+  }
+ ],
+ "ansichten": [],
+ "dienste": {
+  "member-service": "2109b8ab58d5ab70d4b00fd3059964b78618adef",
+  "automation-service": "33fc03bbae79e455f2f99bd748e28742a49acda0",
+  "content-service": "6f14f7fefbf1eaf76d5311471bc33025b8272176",
+  "role-service": "3cc2908bd4a1bdbde965d872471d11102882cd9b",
+  "event-service": "8886eed7b9ca60d6668339fb50a209f11ca40acd",
+  "club-service": "cf60e237166c98b55d8f11bbdfae62c246d9d804",
+  "notify-service": "512646d3453575892fdc748648b670d753d8859d",
+  "message-service": "780b7aba2b49d86ab656861c7793ac85124d3e18",
+  "user-service": "99eda2bd277b41e114be03d71dc840851dfe0f57",
+  "ai-service": "54a25c083107f5b2b97ba7c9373b9a18f10b7eaa",
+  "auth-service": "93da8f105a3d1a95c5362735d81bbc247049b158"
+ },
+ "aktionen": [
+  "cai.member.48.group_list",
+  "cai.member.49.group_show",
+  "cai.member.50.group_members",
+  "cai.member.51.group_create",
+  "cai.member.52.group_update",
+  "cai.member.53.group_delete",
+  "cai.member.54.group_invite",
+  "cai.member.55.group_invite_accept",
+  "cai.member.56.group_invite_decline",
+  "cai.member.57.group_leave",
+  "cai.member.58.group_member_remove",
+  "cai.member.59.group_admin_grant",
+  "cai.member.60.group_admin_revoke",
+  "cai.member.61.distribution_list",
+  "cai.member.62.distribution_add",
+  "cai.member.63.distribution_remove",
+  "cai.member.64.position_assignment_list",
+  "cai.member.65.position_assign",
+  "cai.member.66.position_assignment_update",
+  "cai.member.67.position_assignment_end",
+  "cai.member.68.position_assignment_delete",
+  "cai.member.69.department_assignment_list",
+  "cai.member.70.department_assign",
+  "cai.member.71.department_unassign",
+  "cai.member.72.department_members",
+  "cai.member.73.birthday_list",
+  "cai.member.74.member_statistics",
+  "cai.member.75.duplicate_candidates",
+  "cai.member.76.duplicate_merge"
+ ],
+ "werte": {
+  "ALLE-1": {
+   "regel": "Jede der 29 Aktionen gelingt mindestens einmal. Zwölf verlangen eine Bestätigung; bis dahin ist nichts gespeichert oder verschickt. Sieben ändern etwas, das sich zurücknehmen lässt, und laufen wie überall in der CLI ohne Bestätigung.",
+   "mit_bestaetigung": [53, 56, 57, 58, 62, 63, 65, 67, 68, 70, 71, 76],
+   "ohne_bestaetigung": [51, 52, 54, 55, 59, 60, 66],
+   "lesend": [48, 49, 50, 61, 64, 69, 72, 73, 74, 75]
+  },
+  "GEB-1": {
+   "regel": "GET /members/by_club/{id}/birthdays zeigt alle; nur ein älterer Dienststand hört bei 50 auf, darum meldet die CLI bei genau 50 complete false. Im Mai haben 52 Personen Geburtstag (Tag = 1 + n mod 31), nach Tagen sortiert; das Geburtsjahr ist nie dabei.",
+   "gezeigt": 52,
+   "vollstaendig": true,
+   "tage": [1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14, 15, 15, 16, 16, 17, 17, 18, 18, 19, 19, 20, 20, 21, 21, 22, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31],
+   "fehlen": []
+  },
+  "GEB-2": {
+   "regel": "Ein Zeitraum zählt ab heute und schließt den letzten Tag ein, auch über den Jahreswechsel; wer ausgetreten ist, fehlt. Ohne Angabe sind es 30 Tage. Jedes aktive Mitglied sieht nur den eigenen Verein.",
+   "14 Tage": [
+    "Bert Heute",
+    "Olga Zweiwochen"
+   ],
+   "30 Tage": [
+    "Bert Heute",
+    "Olga Zweiwochen",
+    "Rita Danach"
+   ],
+   "März": [
+    "Mia Moser",
+    "Tim Thaler",
+    "Hans Huber"
+   ],
+   "anderer Verein im September": [
+    "Berta Fremdling"
+   ]
+  },
+  "STAT-1": {
+   "regel": "Von Hand aus world.py gezählt: 75 Mitglieder, eines ausgetreten, 13 mit Konto, 60 der aktiven mit Geburtsdatum, Alter am Stichtag. Mit dem Recht nur in einer Abteilung gibt es nur deren Zahlen.",
+   "aktive": {
+    "total_members": 74,
+    "average_age": 58.0,
+    "linked_count": 13,
+    "unlinked_count": 61,
+    "linked_percent": 18,
+    "members_without_birthdate": 14,
+    "age_distribution": {
+     "31–50": 19,
+     "51–64": 17,
+     "65+": 24
+    },
+    "department_distribution": {
+     "Hauptverein": 74,
+     "Fußball": 5,
+     "Tennis": 2
+    },
+    "birthday_counts_by_month": {
+     "Jan": 2,
+     "Mär": 3,
+     "Mai": 52,
+     "Aug": 2,
+     "Dez": 1
+    },
+    "anniversary_counts_by_month": {
+     "Jan": 69,
+     "Apr": 1,
+     "Jul": 1,
+     "Nov": 3
+    }
+   },
+   "alle": {
+    "total_members": 75,
+    "linked_count": 13,
+    "unlinked_count": 62
+   },
+   "fussball": {
+    "total_members": 5,
+    "average_age": 46.0,
+    "linked_count": 4,
+    "unlinked_count": 1,
+    "linked_percent": 80,
+    "members_without_birthdate": 2,
+    "department_distribution": {
+     "Hauptverein": 5,
+     "Fußball": 5
+    }
+   }
+  },
+  "GRUPP-1": {
+   "regel": "Wer eine Gruppe anlegt, dem gehört sie. Namen der Gruppen sieht jedes Mitglied des Vereins, mit dem eigenen Stand darin; die Personen nur, wer dabei ist. Eine Änderung lässt den Rest stehen."
+  },
+  "GRUPP-2": {
+   "regel": "Eingeladen ist noch nicht dabei: Annehmen und Ablehnen kann nur die eingeladene Person selbst. Einladen benachrichtigt niemanden, Annehmen steht im eigenen Feed."
+  },
+  "GRUPP-3": {
+   "regel": "Über eine Bitte um Aufnahme entscheidet die Leitung: Die Person selbst kann sie nur zurückziehen; lädt die Leitung sie ein, ist sie aufgenommen."
+  },
+  "GRUPP-4": {
+   "regel": "Verwaltung gibt und nimmt nur, wem die Gruppe gehört, und nur an Personen, die dabei sind. Wer verwaltet, darf ändern und einladen, nicht löschen."
+  },
+  "GRUPP-5": {
+   "regel": "Austreten kann jeder außer der Person, der die Gruppe gehört. Herausnehmen meint je nach Stand Mitglied, offene Einladung oder Anfrage; die Vorschau sagt, was davon. Die Person bleibt im Verein."
+  },
+  "GRUPP-6": {
+   "regel": "Gelöscht wird die Gruppe für alle, auch offene Einladungen; die Vorschau zählt nur, wer dabei ist."
+  },
+  "GRUPP-7": {
+   "regel": "Bestätigt wird nur der Stand der Vorschau. Heißt die Gruppe inzwischen anders, nimmt jemand an, bekommt jemand die Verwaltung oder kommt eine Einladung dazu, geschieht nichts."
+  },
+  "VERT-1": {
+   "regel": "Ein Verteiler gehört der Person, die ihn anlegt; er steht nicht bei den Gruppen. Aufgenommen wird, wer noch nicht darin steht; niemand erfährt davon."
+  },
+  "VERT-2": {
+   "regel": "Bis 100 Personen je Aufruf; die Vorschau nennt die Zahl, die ersten acht Namen und wie viele es noch sind."
+  },
+  "VERT-3": {
+   "regel": "Ein fremder Verteiler ist für alle anderen nicht da, auch nicht für die Administration: dieselbe Antwort wie bei einer Kennung, die es nicht gibt, ohne Namen."
+  },
+  "VERT-4": {
+   "regel": "Verwechselt jemand Gruppe und Verteiler, sagt die Ablehnung, was es ist und welche Aktion passt."
+  },
+  "VERT-5": {
+   "regel": "Steht eine genannte Person inzwischen im Verteiler oder heißt er anders, gilt die Vorschau nicht mehr."
+  },
+  "AMT-1": {
+   "regel": "Der Dienst trägt die Person ohne Ende als „Mitglied“ in das Organ ein und gibt die Rollen beider Positionen; genau das nennt die Vorschau."
+  },
+  "AMT-2": {
+   "regel": "Der Eintrag im Organ hat auch bei befristeter Amtszeit kein Ende. Mit Konto gibt es einen Eintrag im eigenen Feed und einen in der Chronik."
+  },
+  "AMT-3": {
+   "regel": "Wer Rollen nicht lesen darf, bekommt in der Vorschau keine Namen von Rollen, aber den Hinweis darauf. Eine Position ohne Organ bringt keinen zweiten Eintrag."
+  },
+  "AMT-4": {
+   "regel": "Eine Position, deren Rolle den Verein oder Rollen verwalten darf, vergibt nur, wer selbst vereinsweit Rollen verwalten darf; ein Abteilungsadmin mit vereinsweitem manage_members genügt nicht (VEREINSHOHEIT_NUR_VEREINSROLLE)."
+  },
+  "AMT-5": {
+   "regel": "Voll ist eine Position nur, wenn an einem Tag des Zeitraums alle Plätze besetzt sind. Eine künftige Amtszeit gibt vor ihrem Beginn keine Rolle, eine vergangene nie; der Eintrag ins Organ gilt trotzdem ab dem Beginn und ohne Ende."
+  },
+  "AMT-6": {
+   "regel": "Der Dienst speichert die Amtszeit vor den Rollen. Fällt der role-service dazwischen aus, ist der Ausgang offen und wird so gemeldet; dieselbe Zuweisung noch einmal trägt nur die Rolle nach.",
+   "ablehnung": "OUTCOME_UNKNOWN"
+  },
+  "AMT-7": {
+   "regel": "Ohne include_inactive nur laufende Amtszeiten. Fremde sieht nur, wer Mitglieder sehen darf, die eigenen jede Person."
+  },
+  "AMT-8": {
+   "regel": "Geändert werden nur Ende und Notiz. Ein Ende vor heute, vor dem Beginn, das Verlängern einer beendeten und das Überschneiden mit der nächsten Amtszeit werden abgewiesen."
+  },
+  "AMT-9": {
+   "regel": "Positionen gehören zum Verein: Das Recht, Mitglieder zu verwalten, muss vereinsweit gelten."
+  },
+  "AMT-10": {
+   "regel": "Beenden nimmt sofort die Rollen aus genau dieser Amtszeit, samt der abgeleiteten Rolle „Abteilungsadmin“ in der Standardabteilung. Das Organ bleibt, der Verlauf bleibt, wieder öffnen geht nicht."
+  },
+  "AMT-11": {
+   "regel": "Löschen nimmt die Zuweisung auch aus dem Verlauf; der Eintrag im Organ ist eine eigene Zuweisung mit eigener Rolle."
+  },
+  "AMT-12": {
+   "regel": "Kommt ein Eintrag im Organ, eine Rolle oder ein anderes Ende dazwischen, gilt die Vorschau nicht mehr; war jemand anderes schneller, nennt die Ablehnung diesen Grund."
+  },
+  "ABT-1": {
+   "regel": "Aufnehmen gibt in der Abteilung die Rolle „Mitglied“ und mit Konto einen Eintrag in der Chronik. Es braucht das Recht vereinsweit, auch für die eigene Abteilung."
+  },
+  "ABT-2": {
+   "regel": "Namen sieht, wer Mitglieder sehen darf; E-Mail-Adressen und Nummern sind nie ganz zu lesen.",
+   "fussball": [
+    "Dora Dorn",
+    "Hans Huber",
+    "Ida Kern",
+    "Lena Lang",
+    "Mia Moser",
+    "Nora Nagel",
+    "Tim Thaler"
+   ],
+   "haupt": 75
+  },
+  "ABT-3": {
+   "regel": "Herausnehmen nimmt nur die Rolle „Mitglied“ dieser Abteilung; eine andere Rolle dort, etwa „Abteilungsadmin“, bleibt. Die Standardabteilung bleibt immer."
+  },
+  "ABT-4": {
+   "regel": "Heißt die Abteilung inzwischen anders oder ist die Person schon darin, geschieht nichts."
+  },
+  "AUS-1": {
+   "regel": "Fällt der role-service zwischen Vorschau und Bestätigung aus, ist nichts gespeichert, und die CLI meldet keinen Erfolg.",
+   "67": "OUTCOME_UNKNOWN",
+   "70": "OUTCOME_UNKNOWN",
+   "71": "OUTCOME_UNKNOWN"
+  },
+  "AUS-2": {
+   "regel": "Antwortet der role-service niemandem, lassen sich die Rechte nicht lesen: eine Störung zum Wiederholen (docs/fehler/auth-temporarily-unavailable.md). Fragt nur der member-service vergeblich, antwortet er mit 403 (user_has_access_in_club macht aus jedem Fehler ein Nein, Befund am Dienst); in beiden Fällen geschieht nichts.",
+   "ablehnung": {"gateway|service": "AUTH_TEMPORARILY_UNAVAILABLE", "service": "PERMISSION_DENIED"}
+  },
+  "AUS-3": {
+   "regel": "Nimmt der automation-service den Auftrag nicht an, meldet die CLI keinen Start; geändert ist nichts.",
+   "ablehnung": "OUTCOME_UNKNOWN"
+  },
+  "AUS-4": {
+   "regel": "Geht die Antwort verloren, ist der Ausgang offen; ein zweiter Versuch trägt niemanden doppelt ein."
+  },
+  "DOPP-1": {
+   "regel": "POST /members/by_club/{id}/match-candidates findet nur Einträge ohne Konto: Name mit E-Mail-Adresse, Name mit Geburtsdatum und E-Mail-Adresse allein gelten als sicher, gleicher Name als mittel, ähnlicher Vorname als gering.",
+   "treffer": [
+    [
+     {
+      "first_name": "Max",
+      "last_name": "Muster",
+      "email": "max@example.org"
+     },
+     [
+      [
+       "max_ohne",
+       "high",
+       "full_match"
+      ]
+     ]
+    ],
+    [
+     {
+      "first_name": "Max",
+      "last_name": "Muster",
+      "birthdate": "1988-08-08"
+     },
+     [
+      [
+       "max_ohne",
+       "high",
+       "name_birthdate"
+      ]
+     ]
+    ],
+    [
+     {
+      "first_name": "Moritz",
+      "last_name": "Anders",
+      "email": "max@example.org"
+     },
+     [
+      [
+       "max_ohne",
+       "high",
+       "email"
+      ]
+     ]
+    ],
+    [
+     {
+      "first_name": "Max",
+      "last_name": "Muster"
+     },
+     [
+      [
+       "max_ohne",
+       "medium",
+       "exact_name"
+      ]
+     ]
+    ],
+    [
+     {
+      "first_name": "Maximilian",
+      "last_name": "Muster"
+     },
+     [
+      [
+       "max_ohne",
+       "low",
+       "similar_name"
+      ]
+     ]
+    ],
+    [
+     {
+      "first_name": "Lena",
+      "last_name": "Lang"
+     },
+     []
+    ]
+   ]
+  },
+  "DOPP-2": {
+   "regel": "Aufgelöst wird nur ein Eintrag ohne Konto, und nur in einen mit Konto. Trägt er Rechte über den ganzen Verein, braucht es sie selbst; sind seine Rollen nicht lesbar, geschieht nichts."
+  },
+  "DOPP-3": {
+   "regel": "Es ziehen um: fehlende Angaben, Zeiträume, Abteilungen, Positionen, Rollen, Gruppen, Verteiler, Ehrungen, Mannschaftsplätze, Kurzwege, Tags, die Zuständigkeit für eine Familie; was beide haben, bleibt einmal, und Zeiträume, die sich überschneiden, werden einer. finance-service und marketing-service werden nicht gefragt. Der alte Eintrag ist danach gelöscht, der Nachweis steht in member_merges.",
+   "vorschau": [
+    "Führt zwei Einträge zusammen: Max Muster (ohne Konto, Eintritt 01.01.2010) geht in Max Muster (mit Konto, Eintritt 01.11.2026) auf.",
+    "die dort fehlenden Angaben Geburtsdatum, Anschrift, Postleitzahl, Ort, Telefonnummer",
+    "1 Mitgliedszeitraum",
+    "die Abteilung „Tennis“",
+    "die Position „Platzwart“",
+    "2 Ehrungen",
+    "Gruppen, Mannschaftsplätze, Tags, Rollen, Zuständigkeiten im Verein und Einträge in Veranstaltungen, Aufgaben, Sitzungen, Buchungen und Turnieren.",
+    "verloren gehen vom anderen: E-Mail-Adresse.",
+    "Nicht übernommen werden Beiträge im Finanzhub und die Zuständigkeit für Sponsoren.",
+    "Der Eintrag ohne Konto wird danach gelöscht. Das lässt sich nicht rückgängig machen."
+   ],
+   "angaben": {
+    "first_name": "Max",
+    "last_name": "Muster",
+    "email": "max.muster@example.org",
+    "phone_number": "0871 1234",
+    "address": "Lindenweg 4",
+    "postal_code": "84001",
+    "city": "Altbach",
+    "birthdate": "1988-08-08",
+    "joined_at": "2010-01-01",
+    "left_at": null
+   },
+   "dienste": [
+    "event",
+    "task",
+    "meeting",
+    "content",
+    "object",
+    "role",
+    "club",
+    "tournament"
+   ]
+  },
+  "DOPP-4": {
+   "regel": "Der aufgelöste Eintrag steht in keiner Liste, keiner Zahl und keiner Suche mehr. Was am alten Eintrag offen war, kann die Person jetzt selbst annehmen."
+  },
+  "DOPP-5": {
+   "regel": "Trägt der doppelte Eintrag die Administration, geht sie mit der abgeleiteten Rolle auf das Konto über."
+  },
+  "DOPP-6": {
+   "regel": "Bricht der Auftrag nach dem member-service ab, bleibt der doppelte Eintrag stehen und ist zu finden; die Antwort hat nur den Start gemeldet. Ein zweiter Lauf bringt es zu Ende."
+  },
+  "ADMIN-1": {
+   "regel": "LAST_CLUB_ADMIN: Der Verein behält eine Administration mit Konto. Eine ohne Konto zählt nicht."
+  },
+  "RECHT-1": {
+   "regel": "Ohne Rolle sieht ein aktives Mitglied nur Namen der Gruppen und Geburtstage ohne Jahr und darf eine eigene Gruppe anlegen; alles andere wird abgewiesen.",
+   "erlaubt": [48, 49, 51, 61, 73],
+   "ablehnung": [
+    "PERMISSION_DENIED",
+    "ACTION_NOT_LISTED",
+    "NOT_FOUND",
+    "CONFLICT"
+   ],
+   "gruppen": [
+    [
+     "Wanderfreunde Musterbach",
+     null
+    ],
+    [
+     "Theatergruppe",
+     null
+    ]
+   ]
+  },
+  "RECHT-2": {
+   "regel": "Mit der Rolle „Mitglied“ kommt nur Lesen dazu: Amtszeiten, Abteilungen und Namen der Mitglieder.",
+   "erlaubt": [48, 49, 51, 61, 64, 69, 72, 73],
+   "ablehnung": [
+    "PERMISSION_DENIED",
+    "ACTION_NOT_LISTED",
+    "NOT_FOUND",
+    "CONFLICT"
+   ],
+   "gruppen": [
+    [
+     "Wanderfreunde Musterbach",
+     null
+    ],
+    [
+     "Theatergruppe",
+     "pending"
+    ]
+   ]
+  },
+  "RECHT-3": {
+   "regel": "In einer Gruppe entscheidet nur, wem sie gehört und wer sie verwaltet; Rechte im Verein ändern daran nichts."
+  },
+  "FREMD-1": {
+   "regel": "Jede Kennung aus einem fremden Verein wird abgewiesen, Datenbank und Rollen bleiben gleich, und nichts aus dem fremden Verein ist zu lesen.",
+   "ablehnung": [
+    "NOT_FOUND",
+    "PERMISSION_DENIED",
+    "VALIDATION_FAILED",
+    "TENANT_MISMATCH",
+    "CONFLICT"
+   ]
+  },
+  "FREMD-2": {
+   "regel": "Paul ist in beiden Vereinen Mitglied und verwaltet den anderen: Die Dienste ließen es zu, die CLI arbeitet nur im Verein der Anmeldung."
+  },
+  "TEXT-1": {
+   "regel": "Jeder Satz, den eine Person liest, ist deutsch, ganz und ohne Kennungen oder fremde Feldnamen."
+  },
+  "NETZ-1": {
+   "regel": "Keine Adresse außerhalb dieses Rechners, kein Weg, den es im Dienst nicht gibt."
+  }
+ }
+}

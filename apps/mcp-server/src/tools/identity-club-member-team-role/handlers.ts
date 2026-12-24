@@ -10,6 +10,21 @@ import type {
 } from "@comvenio/comvenio-client";
 
 import {
+  cleanTitle,
+  nested,
+  ownClubObject,
+  record,
+  request,
+  scalarFields,
+  string,
+  without,
+  type JsonObject,
+} from "./adapter.ts";
+import { ASSIGNMENT_ACTION_HANDLERS, ASSIGNMENT_CONFIRMATION_PREPARERS } from "./assignments.ts";
+import { GROUP_ACTION_HANDLERS, GROUP_CONFIRMATION_PREPARERS } from "./groups.ts";
+import { HONOR_ACTION_HANDLERS, HONOR_CONFIRMATION_PREPARERS } from "./honors.ts";
+import { INSIGHT_ACTION_HANDLERS, INSIGHT_CONFIRMATION_PREPARERS } from "./insights.ts";
+import {
   redactAssignment,
   redactClubSettings,
   redactMemberDetail,
@@ -20,33 +35,6 @@ import {
   redactWhoami,
 } from "./privacy.ts";
 import type { K7ActionHandler, K7ActionId, K7ConfirmationPreparer } from "./types.ts";
-
-type JsonObject = { [key: string]: JsonValue };
-
-function record(value: JsonValue): JsonObject {
-  if (value === null || Array.isArray(value) || typeof value !== "object") {
-    throw new Error("Die validierte Adaptereingabe ist kein Objekt.");
-  }
-  return value;
-}
-
-function nested(value: JsonValue, key: string): JsonObject {
-  const candidate = record(value)[key];
-  if (candidate === null || Array.isArray(candidate) || typeof candidate !== "object") {
-    throw new Error(`Die validierte Adaptereingabe enthält kein Objekt ${key}.`);
-  }
-  return candidate;
-}
-
-function string(value: JsonValue, key: string): string {
-  const candidate = record(value)[key];
-  if (typeof candidate !== "string") throw new Error(`Die validierte Adaptereingabe enthält kein ${key}.`);
-  return candidate;
-}
-
-function without(source: JsonObject, keys: readonly string[]): JsonObject {
-  return Object.fromEntries(Object.entries(source).filter(([key]) => !keys.includes(key)));
-}
 
 function automationPath(input: JsonValue): string {
   return `/automations/${string(input, "club_id")}/${string(input, "automation_id")}`;
@@ -92,56 +80,6 @@ function personaCreatedAnswer(answer: JsonValue, context: RequestContext): JsonO
     picked.founded_club = scalarFields(founded, ["id", "name", "slug"]);
   }
   return picked;
-}
-
-/**
- * Only the named fields, and only with a scalar value (string, number, boolean, null): a field
- * that unexpectedly holds an object or array is dropped whole, so nothing nested reaches the
- * caller or the stored record of the write, which is kept before the output schema is checked.
- */
-function scalarFields(source: JsonObject, keys: readonly string[]): JsonObject {
-  const picked: JsonObject = {};
-  for (const key of keys) {
-    const value = source[key];
-    if (value === null || typeof value === "string" || typeof value === "number" || typeof value === "boolean") picked[key] = value;
-  }
-  return picked;
-}
-
-async function request(
-  client: ComvenioApiClient,
-  context: RequestContext,
-  method: ComvenioHttpMethod,
-  service: string,
-  path: string,
-  options: { query?: Record<string, string>; body?: JsonValue; timeout_ms?: number } = {},
-): Promise<JsonValue> {
-  return client.request({ method, service, path, context, ...options });
-}
-
-/**
- * Reads an object of the club-service or message-service by id and refuses it unless it belongs
- * to the club of the sign-in (contract cli-organigramm-messenger v1 § 3): the services check only
- * membership in the object's own club, which a person in two clubs also has.
- */
-async function ownClubObject(
-  client: ComvenioApiClient,
-  context: RequestContext,
-  service: string,
-  path: string,
-  clubId: string,
-): Promise<JsonObject> {
-  const value = await request(client, context, "GET", service, path);
-  const item = value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
-  if (item.club_id !== clubId) {
-    throw createConnectorError({
-      code: "TENANT_MISMATCH",
-      message: "Das Objekt gehört nicht zum Verein der Anmeldung.",
-      request_id: context.request_id,
-      retryable: false,
-    });
-  }
-  return item;
 }
 
 /** Group and department named for a position must be the club's own (§ 1). */
@@ -292,7 +230,6 @@ function valuesRecord(value: JsonValue): Record<string, boolean> {
   }));
 }
 
-
 // ── Remove a club font family (homepage-geruest-modus v2.3 § 4.1) ─────────────
 
 const FONT_ROLE_NAMES: Record<string, string> = { heading: "Überschrift", body: "Fließtext" };
@@ -304,11 +241,6 @@ const FONT_PHASE_NAMES: Record<string, string> = {
 // (FONT_REFUSAL_FORMS) reach the customer (homepage-geruest-modus v2.3 § 4.1).
 function fontError(context: RequestContext, code: Parameters<typeof createConnectorError>[0]["code"], message: string, retryable = false): Error {
   return createConnectorError({ code, message, detail: message, request_id: context.request_id, retryable });
-}
-
-/** A title as one line without quotation marks, so the sentence keeps its reviewed form. */
-function cleanTitle(value: string): string {
-  return value.replace(/[„“”"\s]+/gu, " ").trim().slice(0, 120).trim();
 }
 
 /** A club-service call of the font removal with its coded refusal (`{"detail": {"code": …}}`) kept. */
@@ -788,6 +720,10 @@ export const K7_CONFIRMATION_PREPARERS: Readonly<Partial<Record<K7ActionId, K7Co
   "cai.club.44.studio_share_revoke": prepareStudioShareRevoke,
   "cai.club.46.studio_sign_in_permission_set": prepareSignInSet,
   "cai.club.47.studio_sign_in_permission_revoke": prepareSignInRevoke,
+  ...HONOR_CONFIRMATION_PREPARERS,
+  ...GROUP_CONFIRMATION_PREPARERS,
+  ...ASSIGNMENT_CONFIRMATION_PREPARERS,
+  ...INSIGHT_CONFIRMATION_PREPARERS,
 });
 
 const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
@@ -1314,6 +1250,10 @@ const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
     await request(client, context, "DELETE", "member", `/membership-periods/${id}`);
     return { deleted: true, id };
   },
+  ...HONOR_ACTION_HANDLERS,
+  ...GROUP_ACTION_HANDLERS,
+  ...ASSIGNMENT_ACTION_HANDLERS,
+  ...INSIGHT_ACTION_HANDLERS,
 
   async "cai.team.01.list"(input, context, client) {
     return request(client, context, "GET", "member", `/teams/by-club/${string(input, "club_id")}`);

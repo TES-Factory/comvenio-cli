@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import {
   CONNECTOR_ERROR_CODES,
   PUBLIC_ERROR_CATALOG,
+  PUBLIC_REASON_SENTENCES,
   formatPublicError,
   publicErrorCode,
   renderPublicError,
@@ -117,5 +118,12 @@ describe("public error catalog (01-fehlermodell)", () => {
     expect(renderPublicError({ code: "FIELD_NOT_SAVED", lang: "de", fields: ["Max Mustermann"] }).message).toBe("Feld nicht übernommen.");
     // Fields belong to this code only.
     expect(renderPublicError({ code: "CONFLICT", lang: "de", fields: ["is_public"] }).message).not.toContain("is_public");
+  });
+
+  test("reasons for groups, positions, departments and duplicates name actions, but no field of an input", () => {
+    const own = Object.entries(PUBLIC_REASON_SENTENCES).filter(([key]) => /^(?:group|distribution|position|department|duplicate|member_preview)_/u.test(key));
+    expect(own.length).toBeGreaterThan(20);
+    const withField = (sentence: string) => /[a-z]_[a-z]/u.test(sentence.replace(/cai\.\w+\.\d+\.\w+/gu, ""));
+    expect(own.filter(([, { de, en }]) => withField(de) || withField(en)).map(([key]) => key)).toEqual([]);
   });
 });

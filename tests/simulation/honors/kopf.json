@@ -1,0 +1,15 @@
+{
+ "felder": {
+  "Feature": "2026-12-24-2, SIM1 (prüft S1): die Aktionen cai.member.22 bis cai.member.47 für Ehrungen",
+  "Kennungen": "SIM-05, SIM-07, SIM-13",
+  "Nachrechnung": "erwartung.json nennt je Gegenstand die Regel und die Werte, von Hand aus den Regeln des member-service und den erfundenen Eintrittsdaten gerechnet, ohne Code der CLI; verglichen wird jede Antwort mit der Datenbank des Dienstes und mit dem, was bei Benachrichtigung, Feed, Chronik, Dateiablage und Aufträgen ankam; vor jeder Bestätigung und nach jeder Ablehnung steht eine Prüfsumme über alle Tabellen"
+ },
+ "hinweise": [
+  "Echt: comvenio-cli und Connector {cli}, member-service {member-service} mit PostgreSQL 18 und Chromium für die PDF-Dateien. {befehle} Aufrufe der CLI, jeder ein eigener Prozess.",
+  "Nachgebildet nach dem Code der Dienste: Anmeldung und Gateway, role-service {role-service}, club-service {club-service}, event-service {event-service}, content-service {content-service} mit seinen Rechten an Dateien, automation-service {automation-service} mit den Schritten der beiden Aufträge, notify-, message-, user- und ai-service. Kein Aufruf verließ den Rechner. Alle Vereine, Personen und Zugänge sind erfunden.",
+  "Angemeldet ist je Person wie nach comvenio login; ein Maschinenzugang trägt die nötigen Scopes nie, die 26 Aktionen gehen deshalb nur mit der Anmeldung eines Menschen.",
+  "Zwischen Vorschau und Bestätigung und während eines Auftrags ändert der Treiber Zeilen direkt in der eigenen Testdatenbank, so als wäre jemand anderes schneller gewesen.",
+  "Keine Ansicht erwartet: Die CLI hat keine Oberfläche.",
+  "Nicht geprüft: Anmeldung über den Browser, echter Gateway, echte Rechteprüfung des role-service und des content-service, der Text der KI-Urkunde, Druckbild der PDF-Dateien, andere Clients des Connectors als die CLI, die Ausgabe ohne --json."
+ ]
+}

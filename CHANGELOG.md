@@ -25,6 +25,20 @@ Die Einträge folgen
 
 ### Added
 
+- Gruppen, Verteiler, Positionen, Abteilungen und doppelte Mitglieder (`cai.member.48` bis `cai.member.76`): Gruppen
+  und Verteiler anlegen, ändern und löschen, einladen, eine Einladung beantworten, Verwaltende bestimmen; Positionen
+  zuweisen, ändern, beenden und löschen; Mitglieder Abteilungen zuordnen und herausnehmen; Geburtstage und
+  Mitgliederstatistik lesen; einen Eintrag ohne Konto in den Eintrag derselben Person mit Konto zusammenführen. Alles,
+  was löscht, zusammenführt, mehrere Personen betrifft oder jemandem etwas mitteilt, zeigt vorher eine Vorschau mit
+  Namen: was mitkommt, was verloren geht und was sich nicht rückgängig machen lässt. Hat sich der Stand seitdem
+  geändert, wird nichts ausgeführt (`member_preview_outdated`). Anleitung: `comvenio help mitglieder-teams`.
+- Ehrungen eines Vereins (`cai.member.22` bis `cai.member.47`): Ehrungsketten und Regeln pflegen, fällige Ehrungen zu
+  einem Stichtag berechnen und daraus anlegen, Ehrungen lesen, anlegen, ändern, löschen und als verliehen vermerken,
+  Planungen für eine Veranstaltung führen, Urkunden und Einladungen erzeugen lassen und erzeugte löschen. Alles, was
+  löscht, mehrere Ehrungen betrifft, ein Mitglied benachrichtigt oder Dokumente erzeugt, zeigt vorher eine Vorschau mit
+  Zahl und Namen; hat sich der Stand seitdem geändert, wird nichts ausgeführt (`honor_preview_outdated`). Einladungen
+  werden nur als PDF in den Dateien des Vereins abgelegt, nie verschickt. Ist bei mehreren Ehrungen etwas nicht erledigt,
+  steht `complete` auf `false`, und die Antwort nennt die übrigen. Anleitung: `comvenio help mitglieder-teams`.
 - Zahlungstagsvermerk in ein abgeschlossenes Jahr (Vertrag finanz-fluss v1.4 § 3): Die Vorschau von
   `cai.finance.46.payment_date` und `cai.finance.47.document_group` (Operation `note`) fragt die neue Prüfroute des
   Finanzdienstes (`POST …/payment-date-correction/check`, schreibt nichts) mit dem Körper, den der Vermerk senden wird.

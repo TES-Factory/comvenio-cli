@@ -2,7 +2,7 @@
 id: mitglieder-teams
 kategorie: thema
 domaenen: [member, team]
-stichwoerter: [mitglieder, teams, mannschaften, kader, familien, mitgliedsstatus, saison, ressourcen-prioritäten]
+stichwoerter: [mitglieder, teams, mannschaften, kader, familien, mitgliedsstatus, ehrungen, urkunden, jubiläen, gruppen, verteiler, positionen, ämter, abteilungen, geburtstage, statistik, dubletten, saison, ressourcen-prioritäten]
 ---
 
 # Mitglieder und Teams
@@ -10,9 +10,9 @@ stichwoerter: [mitglieder, teams, mannschaften, kader, familien, mitgliedsstatus
 ## Wozu
 
 Über die Actions der Domänen `member`, `team` und `teams` verwaltet ein Verein seine Mitglieder, Familien,
-Mitgliedsstatus und Mitgliedschaftszeiträume sowie die dauerhaften Team-Stammdaten samt Kader und
-Ressourcen-Prioritäten, dazu die saisonale Mannschaftsverwaltung — Saisons, Saison-Kader, Wettbewerbe,
-iCal-Synchronisation und Mannschaftstermine.
+Mitgliedsstatus, Mitgliedschaftszeiträume und Ehrungen, Gruppen und Verteiler, Positionen und Abteilungen
+sowie die dauerhaften Team-Stammdaten samt Kader und Ressourcen-Prioritäten, dazu die saisonale
+Mannschaftsverwaltung — Saisons, Saison-Kader, Wettbewerbe, iCal-Synchronisation und Mannschaftstermine.
 
 ## Voraussetzungen und Rechte
 
@@ -23,6 +23,18 @@ zeigt `comvenio action list --json`.
   im Verein.
 - Mitglieder, Familien, Mitgliedsstatus, Mitgliedschaftszeiträume und Team-Stammdaten anlegen, ändern
   oder löschen erfordert das Recht `manage_members` im Verein.
+- Ehrungen und Planungen lesen, anlegen, ändern oder löschen erfordert das Recht `manage_honors`, im
+  ganzen Verein oder in der Abteilung der Ehrung. Verliehene Ehrungen eines Mitglieds zeigt schon
+  `view_honors`, Ketten und Regeln auch die Mitglieder-Sichtberechtigung. Einladungen tragen Anschriften
+  und brauchen zusätzlich `view_members_details`.
+- Gruppen und Verteiler brauchen kein Recht im Verein: In einer Gruppe entscheidet, wem sie gehört und
+  wer sie verwaltet, einen Verteiler sieht und ändert nur, wer ihn angelegt hat.
+- Positionen und Abteilungen zuweisen, ändern oder entfernen erfordert `manage_members`. Bringt eine
+  Position Rechte über den ganzen Verein mit, muss die eigene Rolle ebenfalls für den ganzen Verein
+  gelten. Die eigenen Positionen und Abteilungen sieht jedes Mitglied, die der anderen nur mit der
+  Mitglieder-Sichtberechtigung.
+- Geburtstage sehen aktive Mitglieder; die Statistik erfordert `view_member_statistics`. Doppelte
+  Mitglieder suchen und zusammenführen erfordert `manage_members`.
 - `--json` liefert die unveränderte Antwort für Skripte und Agenten.
 - Umfangreiche Eingaben lassen sich statt `--input '<json>'` auch mit `--file <pfad>` (UTF-8-JSON)
   übergeben.
@@ -119,6 +131,298 @@ comvenio action call cai.member.20.period_update \
 comvenio action call cai.member.21.period_delete --input '{"period_id":"<period-id>"}' --json
 comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
   --idempotency-key <schlüssel> --json
+```
+
+### Ehrungen
+
+Eine Ehrungskette (etwa „Mitgliedschaft“) hat Regeln (etwa „Silber“ nach 25 Jahren). Daraus berechnet
+Comvenio, wer bis zu einem Stichtag geehrt werden soll. Eine Ehrung ist erst offen und nach der
+Verleihung vermerkt. Eine Planung bündelt offene Ehrungen für eine Veranstaltung.
+
+**Ketten und Regeln pflegen**
+
+1. Ketten und Regeln ansehen, eine Kette mit ihren Regeln zeigen.
+2. Kette anlegen, dann ihre Regeln. Eine Regel nach Jahren braucht `min_years`; eine Ehrung, die der
+   Verein frei vergibt, bekommt `"award_mode":"MANUAL"`.
+3. Ändern oder löschen. Löschen ist kritisch; Ehrungen, die es schon gibt, bleiben.
+
+```bash
+comvenio action call cai.member.22.honor_chain_list --json
+comvenio action call cai.member.23.honor_chain_show --input '{"chain_id":"<ketten-id>"}' --json
+comvenio action call cai.member.24.honor_chain_create \
+  --input '{"chain":{"name":"Mitgliedschaft","honor_type":"MEMBERSHIP_ANNIVERSARY"}}' --json
+comvenio action call cai.member.25.honor_chain_update \
+  --input '{"chain_id":"<ketten-id>","changes":{"description":"Treue zum Verein"}}' --json
+comvenio action call cai.member.27.honor_rule_list --input '{"chain_id":"<ketten-id>"}' --json
+comvenio action call cai.member.28.honor_rule_create \
+  --input '{"rule":{"honor_chain_id":"<ketten-id>","name":"Silber","min_years":25}}' --json
+comvenio action call cai.member.29.honor_rule_update \
+  --input '{"rule_id":"<regel-id>","changes":{"name":"Silberne Ehrennadel"}}' --json
+comvenio action call cai.member.30.honor_rule_delete --input '{"rule_id":"<regel-id>"}' --json
+comvenio action call cai.member.26.honor_chain_delete --input '{"chain_id":"<ketten-id>"}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
+  --idempotency-key <schlüssel> --json
+```
+
+**Fällige Ehrungen finden und anlegen**
+
+1. Mit einem Stichtag berechnen, wer eine Ehrung bekommen soll. Das ändert nichts.
+2. Daraus offene Ehrungen anlegen: Die Vorschau nennt Zahl, Namen und Titel. Es entstehen alle noch
+   fehlenden Stufen je Mitglied, mit `highest_only` nur die höchste erreichte je Kette; die Mitglieder
+   bekommen dabei keine Nachricht. Ist bei der Bestätigung etwas anderes fällig als in der Vorschau, wird
+   nichts angelegt.
+
+```bash
+comvenio action call cai.member.38.honor_due --input '{"cutoff_date":"2026-12-31"}' --json
+comvenio action call cai.member.39.honor_create_from_due \
+  --input '{"cutoff_date":"2026-12-31","honor_chain_id":"<ketten-id>"}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
+  --idempotency-key <schlüssel> --json
+```
+
+**Ehrungen lesen, anlegen, ändern und löschen**
+
+1. Ehrungen des Vereins oder eines Mitglieds lesen, auf Wunsch nur offene (`open`) oder verliehene
+   (`awarded`). `cai.member.32.honor_awarded` zeigt die verliehenen Ehrungen eines Mitglieds allen, die
+   im Verein Ehrungen sehen dürfen.
+2. Eine einzelne Ehrung anlegen, etwa eine frühere mit `honored_at`. Das Mitglied erfährt davon nur, wenn
+   die Ehrung schon verliehen ist und der Aufruf `"notify_members":true` nennt; dann bekommt es mit einem
+   Comvenio-Konto sofort die Nachricht „Du hast eine Ehrung erhalten“. Die Vorschau sagt, was gilt.
+   Dieselbe Stufe einer Kette gibt es je Mitglied einmal: Ist sie schon offen angelegt, antwortet der
+   Aufruf mit ihr. Ist sie schon verliehen, wird er abgelehnt, ebenso ein Aufruf mit `honored_at` für eine
+   offene: Die wird mit `cai.member.37.honor_mark` als verliehen vermerkt.
+3. Titel, Datum oder Notiz ändern; bei einer schon verliehenen Ehrung auch das Datum der Verleihung
+   berichtigen oder mit `null` zurücknehmen.
+4. Eine oder mehrere Ehrungen (bis 200) löschen.
+
+```bash
+comvenio action call cai.member.31.honor_list --input '{"status":"open","limit":50}' --json
+comvenio action call cai.member.31.honor_list --input '{"member_id":"<member-id>"}' --json
+comvenio action call cai.member.32.honor_awarded --input '{"member_id":"<member-id>"}' --json
+comvenio action call cai.member.33.honor_show --input '{"honor_id":"<ehrungs-id>"}' --json
+comvenio action call cai.member.34.honor_create \
+  --input '{"honor":{"member_id":"<member-id>","title":"Verdienstnadel","honor_type":"CUSTOM","due_date":"2026-05-01"}}' --json
+comvenio action call cai.member.35.honor_update \
+  --input '{"honor_id":"<ehrungs-id>","changes":{"title":"Goldene Verdienstnadel"}}' --json
+comvenio action call cai.member.36.honor_delete --input '{"honor_ids":["<ehrungs-id>"]}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
+  --idempotency-key <schlüssel> --json
+```
+
+**Einen Ehrungsabend planen und verleihen**
+
+1. Planung mit Veranstaltung und offenen Ehrungen anlegen; Titel und Zeit kommen aus der Veranstaltung.
+   Mit `invitation_template` den Einladungsbrief anpassen (`body_template` mit Platzhaltern wie
+   `{{MEMBER_NAME}}` und `{{HONOR_TITLE}}`).
+2. Einladungen erzeugen lassen. Verschickt wird nichts: Die Briefe liegen danach als PDF in den Dateien
+   des Vereins unter `Mitglieder/Ehrungen`; drucken und verschicken muss sie der Verein selbst.
+3. Urkunden erzeugen lassen, für eine Planung oder für einzelne Ehrungen. Ohne Vorlage gestaltet die KI
+   die Urkunde. Vorhandene Urkunden und Einladungen werden ersetzt; die alte Datei verschwindet nur, wenn
+   du Dateien des Vereins endgültig löschen darfst.
+4. Beides läuft im Hintergrund weiter. Fertig ist ein Dokument erst, wenn `cai.member.31.honor_list` bei
+   der Ehrung eine neue `certificate_file_id` oder `invitation_file_id` zeigt.
+5. Nach der Veranstaltung die Ehrungen vermerken. Mit `planning_id` gilt die Zeit der Veranstaltung, und
+   die Planung wird abgeschlossen. In den Vereins-Feed kommt nur mit `"publish_feed":true` etwas, eine
+   Nachricht bekommen die Geehrten nur mit `"notify_members":true`.
+6. Fehlerhafte Dokumente löschen oder eine Planung löschen; die Ehrungen bleiben. Darfst du Dateien des
+   Vereins nicht endgültig löschen, wird kein Dokument gelöscht, und der Aufruf sagt das. Bleiben nur
+   einzelne liegen, stehen ihre Ehrungen in `missing_ids` und die Dateien in `remaining_file_ids`.
+
+```bash
+comvenio action call cai.member.42.honor_planning_create \
+  --input '{"planning":{"event_id":"<event-id>","honor_ids":["<ehrungs-id>"],"title":"Ehrungsabend"}}' --json
+comvenio action call cai.member.40.honor_planning_list --json
+comvenio action call cai.member.41.honor_planning_show --input '{"planning_id":"<planungs-id>"}' --json
+comvenio action call cai.member.43.honor_planning_update \
+  --input '{"planning_id":"<planungs-id>","changes":{"invitation_template":{"sender_name":"Der Vorstand"}}}' --json
+comvenio action call cai.member.46.honor_invitation_start --input '{"planning_id":"<planungs-id>"}' --json
+comvenio action call cai.member.45.honor_certificate_start \
+  --input '{"planning_id":"<planungs-id>","date_format":"de_long"}' --json
+comvenio action call cai.member.37.honor_mark --input '{"planning_id":"<planungs-id>"}' --json
+comvenio action call cai.member.37.honor_mark \
+  --input '{"honor_ids":["<ehrungs-id>"],"honored_at":"2026-05-01","publish_feed":true}' --json
+comvenio action call cai.member.47.honor_document_delete \
+  --input '{"kind":"certificate","honor_ids":["<ehrungs-id>"]}' --json
+comvenio action call cai.member.44.honor_planning_delete --input '{"planning_id":"<planungs-id>"}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
+  --idempotency-key <schlüssel> --json
+```
+
+Bei mehreren Ehrungen sagt `complete`, ob alle erledigt sind; `missing_ids` nennt die übrigen. Gehört
+eine Kennung nicht zum Verein, wird für keine Ehrung etwas geändert.
+
+### Gruppen und Verteiler
+
+Eine Gruppe (etwa „Theatergruppe“) hat jemanden, dem sie gehört, Verwaltende und Mitglieder; dazu kommt,
+wer eine Einladung annimmt. Ein Verteiler ist eine Empfängerliste, die nur sieht, wer sie angelegt hat;
+die Personen darauf werden nicht gefragt und nicht benachrichtigt.
+
+**Gruppen führen**
+
+1. Gruppen des Vereins ansehen. `my_status` zeigt, ob du dabei bist (`member`) oder etwas offen ist
+   (`pending`): eine Einladung an dich oder deine eigene Anfrage. Bei den Mitgliedern einer Gruppe heißt
+   `status` für eine Einladung `invited` und für eine Anfrage `requested`.
+2. Gruppe anlegen, Name oder Beschreibung ändern. Ändern, einladen und entfernen dürfen auch die
+   Verwaltenden; sie bestimmen und die Gruppe löschen darf nur, wem die Gruppe gehört.
+3. Mitglieder einladen. Die Einladung steht danach in Comvenio; eine Nachricht geht dabei nicht hinaus.
+   Wer selbst um Aufnahme gebeten hat, ist mit der Einladung aufgenommen (`status` ist dann `member`).
+   Annehmen kann nur, wer ein Comvenio-Konto hat; für alle anderen eignet sich ein Verteiler.
+4. Mitglieder entfernen, eine offene Einladung zurückziehen, eine Anfrage ablehnen oder die Gruppe löschen.
+   Das ist kritisch und zeigt vorher, wen es betrifft.
+
+```bash
+comvenio action call cai.member.48.group_list --json
+comvenio action call cai.member.49.group_show --input '{"group_id":"<gruppen-id>"}' --json
+comvenio action call cai.member.50.group_members --input '{"group_id":"<gruppen-id>","limit":50}' --json
+comvenio action call cai.member.51.group_create \
+  --input '{"group":{"name":"Theatergruppe","description":"Proben am Montag"}}' --json
+comvenio action call cai.member.52.group_update \
+  --input '{"group_id":"<gruppen-id>","changes":{"description":"Proben am Dienstag"}}' --json
+comvenio action call cai.member.54.group_invite \
+  --input '{"group_id":"<gruppen-id>","member_id":"<member-id>"}' --json
+comvenio action call cai.member.59.group_admin_grant \
+  --input '{"group_id":"<gruppen-id>","member_id":"<member-id>"}' --json
+comvenio action call cai.member.60.group_admin_revoke \
+  --input '{"group_id":"<gruppen-id>","member_id":"<member-id>"}' --json
+comvenio action call cai.member.58.group_member_remove \
+  --input '{"group_id":"<gruppen-id>","member_id":"<member-id>"}' --json
+comvenio action call cai.member.53.group_delete --input '{"group_id":"<gruppen-id>"}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
+  --idempotency-key <schlüssel> --json
+```
+
+**Eine eigene Einladung beantworten, eine Gruppe verlassen**
+
+```bash
+comvenio action call cai.member.55.group_invite_accept --input '{"group_id":"<gruppen-id>"}' --json
+comvenio action call cai.member.56.group_invite_decline --input '{"group_id":"<gruppen-id>"}' --json
+comvenio action call cai.member.57.group_leave --input '{"group_id":"<gruppen-id>"}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
+  --idempotency-key <schlüssel> --json
+```
+
+Annehmen kannst du nur eine Einladung; über deine eigene Anfrage entscheidet die Leitung der Gruppe.
+Ablehnen und Verlassen zeigen vorher eine Vorschau; Ablehnen zieht auch eine eigene Anfrage zurück. Wem die
+Gruppe gehört, der kann sie nicht verlassen, nur löschen.
+
+**Verteiler führen**
+
+1. Verteiler anlegen: wie eine Gruppe, mit `"group_type":"distribution_list"`.
+2. Bis zu 100 Mitglieder auf einmal aufnehmen. Wer schon darin steht, wird übersprungen und unter
+   `already_listed_ids` genannt; `complete` sagt, ob alle übrigen aufgenommen sind.
+3. Name, Personen und Löschen: `cai.member.52.group_update`, `cai.member.50.group_members` und
+   `cai.member.53.group_delete` gelten auch für einen Verteiler.
+
+```bash
+comvenio action call cai.member.51.group_create \
+  --input '{"group":{"name":"Helfer Sommerfest","group_type":"distribution_list"}}' --json
+comvenio action call cai.member.61.distribution_list --json
+comvenio action call cai.member.62.distribution_add \
+  --input '{"group_id":"<verteiler-id>","member_ids":["<member-id>","<member-id-2>"]}' --json
+comvenio action call cai.member.63.distribution_remove \
+  --input '{"group_id":"<verteiler-id>","member_id":"<member-id>"}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
+  --idempotency-key <schlüssel> --json
+```
+
+### Positionen zuweisen
+
+Eine Position (etwa „Kassier“) gehört meist zu einem Organ (etwa „Vorstand“) und kann Rollen mitbringen.
+Die Positionen und Organe selbst legst du in der Web-App an.
+
+1. Ansehen, wer welche Position hat: im ganzen Verein, für ein Mitglied oder für eine Position.
+   `status` ist `active`, `planned` oder `ended`; beendete und geplante Amtszeiten kommen mit
+   `"include_inactive":true` dazu.
+2. Position zuweisen. Die Vorschau nennt Person, Position, Zeitraum und die Rollen, die daran hängen.
+   Ist die Person noch nicht im Organ, wird sie dort zusätzlich als Mitglied eingetragen, und zwar ohne
+   Enddatum. Mit Comvenio-Konto steht die Position in ihrem eigenen Feed und in ihrer Chronik. Brach eine
+   Zuweisung ab, dieselbe noch einmal senden: Steht die Amtszeit schon, kommt keine zweite dazu; es werden
+   nur fehlende Rollen nachgetragen.
+3. Ein Ende ab heute oder eine Notiz eintragen, ohne die Amtszeit zu beenden.
+4. Amtszeit beenden: Die Rollen aus dieser Position enden sofort, die Amtszeit bleibt im Verlauf. Ohne
+   `end_date` gilt heute. Wieder öffnen geht nicht, nur neu zuweisen. Die Zugehörigkeit zum Organ ist
+   eine eigene Zuweisung und bleibt.
+5. Löschen nur, wenn die Zuweisung ein Versehen war: Sie verschwindet auch aus dem Verlauf.
+
+```bash
+comvenio action call cai.member.64.position_assignment_list --json
+comvenio action call cai.member.64.position_assignment_list \
+  --input '{"member_id":"<member-id>","include_inactive":true}' --json
+comvenio action call cai.member.65.position_assign \
+  --input '{"member_id":"<member-id>","position_id":"<positions-id>","start_date":"2026-03-01","notes":"Neuwahl"}' --json
+comvenio action call cai.member.66.position_assignment_update \
+  --input '{"assignment_id":"<zuweisungs-id>","changes":{"end_date":"2029-02-28"}}' --json
+comvenio action call cai.member.67.position_assignment_end \
+  --input '{"assignment_id":"<zuweisungs-id>"}' --json
+comvenio action call cai.member.68.position_assignment_delete \
+  --input '{"assignment_id":"<zuweisungs-id>"}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
+  --idempotency-key <schlüssel> --json
+```
+
+### Abteilungen zuordnen
+
+1. Ansehen, zu welchen Abteilungen ein Mitglied gehört oder wer in einer Abteilung ist. E-Mail-Adresse
+   und Telefonnummer erscheinen in der Liste nur gekürzt.
+2. Mitglied einer Abteilung zuordnen; dort bekommt es die Rechte eines Abteilungsmitglieds. Mit
+   Comvenio-Konto steht der Eintritt in seiner Chronik.
+3. Zuordnung entfernen. Erledigt ist das erst mit `"complete":true`; bei `false` steht die Zuordnung noch
+   in der Liste oder ließ sich nicht nachlesen. Die Standardabteilung des Vereins bleibt immer.
+
+```bash
+comvenio action call cai.member.69.department_assignment_list --input '{"member_id":"<member-id>"}' --json
+comvenio action call cai.member.72.department_members \
+  --input '{"department_id":"<department-id>","limit":50}' --json
+comvenio action call cai.member.70.department_assign \
+  --input '{"member_id":"<member-id>","department_id":"<department-id>"}' --json
+comvenio action call cai.member.71.department_unassign \
+  --input '{"assignment_id":"<zuordnungs-id>"}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
+  --idempotency-key <schlüssel> --json
+```
+
+### Geburtstage und Mitgliederstatistik
+
+1. Geburtstage eines Monats (`month`) oder der nächsten Tage (`days_ahead`) lesen: Name, Tag und Monat,
+   nie das Jahr, die frühesten zuerst. `"complete":false` heißt, dass spätere fehlen können: Genau 50 ist
+   die Grenze eines älteren Dienststands. Dann weniger Tage wählen. Die letzten Tage eines vollen Monats
+   zeigt `days_ahead` kurz vorher.
+2. Statistik des Vereins oder einer Abteilung lesen: Zahl der Mitglieder, Alter, Abteilungen, Zuwachs und
+   wie viele ein Comvenio-Konto haben. `scope` ist `active` (Vorgabe), `history` oder `all`.
+
+```bash
+comvenio action call cai.member.73.birthday_list --input '{"days_ahead":14}' --json
+comvenio action call cai.member.73.birthday_list --input '{"month":5}' --json
+comvenio action call cai.member.74.member_statistics --json
+comvenio action call cai.member.74.member_statistics \
+  --input '{"department_id":"<department-id>","scope":"all"}' --json
+```
+
+### Doppelte Mitglieder zusammenführen
+
+Meldet sich jemand mit einem eigenen Konto an, den der Verein schon als Mitglied führt, gibt es die Person
+zweimal: einmal ohne und einmal mit Comvenio-Konto. Zusammenführen lässt sich nur in diese Richtung: Der
+Eintrag ohne Konto geht in dem mit Konto auf.
+
+1. Mit Name, E-Mail-Adresse oder Geburtsdatum nach Einträgen ohne Konto suchen. `confidence` sagt, wie
+   sicher der Treffer ist (`high`, `medium`, `low`), `matched_by`, woran er erkannt wurde.
+2. Zusammenführen. Die Vorschau nennt beide Einträge mit Eintrittsdatum und sagt, was übernommen wird,
+   was verloren geht und was nicht mitkommt. Gruppen, Ehrungen, Tags, Rollen und Mannschaftsplätze ziehen
+   mit um; Beiträge im Finanzhub und die Zuständigkeit für Sponsoren bleiben beim gelöschten Eintrag. Wer
+   sie behalten will, trägt sie vorher beim verbleibenden Eintrag nach.
+3. Der Auftrag läuft im Hintergrund weiter; rückgängig machen lässt er sich nicht. Fertig ist er erst, wenn
+   `cai.member.02.show` den doppelten Eintrag nicht mehr findet. Danach den verbliebenen Eintrag prüfen.
+   Steht der doppelte nach zehn Minuten noch da, ist das Zusammenführen gescheitert. Dann dieselben
+   beiden Einträge noch einmal zusammenführen; das holt nach, was fehlte.
+
+```bash
+comvenio action call cai.member.75.duplicate_candidates \
+  --input '{"first_name":"Max","last_name":"Muster","email":"max@example.org"}' --json
+comvenio action call cai.member.76.duplicate_merge \
+  --input '{"duplicate_member_id":"<member-id-ohne-konto>","keep_member_id":"<member-id-mit-konto>"}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
+  --idempotency-key <schlüssel> --json
+comvenio action call cai.member.02.show --input '{"member_id":"<member-id-ohne-konto>"}' --json
 ```
 
 ### Teams verwalten (Stammdaten)
@@ -338,6 +642,61 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
 - `cai.member.19.period_add` — period-add (ändern) · Scopes: `admin.write`
 - `cai.member.20.period_update` — period-update (ändern) · Scopes: `admin.write`
 - `cai.member.21.period_delete` — period-delete (ändern mit Bestätigung) · Scopes: `admin.write`
+- `cai.member.22.honor_chain_list` — honor-chain-list (lesen) · Scopes: `member.read.basic`
+- `cai.member.23.honor_chain_show` — honor-chain-show (lesen) · Scopes: `member.read.basic`
+- `cai.member.24.honor_chain_create` — honor-chain-create (ändern) · Scopes: `admin.write`
+- `cai.member.25.honor_chain_update` — honor-chain-update (ändern) · Scopes: `admin.write`
+- `cai.member.26.honor_chain_delete` — honor-chain-delete (ändern mit Bestätigung) · Scopes: `admin.write`
+- `cai.member.27.honor_rule_list` — honor-rule-list (lesen) · Scopes: `member.read.basic`
+- `cai.member.28.honor_rule_create` — honor-rule-create (ändern) · Scopes: `admin.write`
+- `cai.member.29.honor_rule_update` — honor-rule-update (ändern) · Scopes: `admin.write`
+- `cai.member.30.honor_rule_delete` — honor-rule-delete (ändern mit Bestätigung) · Scopes: `admin.write`
+- `cai.member.31.honor_list` — honor-list (lesen) · Scopes: `member.read.details`
+- `cai.member.32.honor_awarded` — honor-awarded (lesen) · Scopes: `member.read.details`
+- `cai.member.33.honor_show` — honor-show (lesen) · Scopes: `member.read.details`
+- `cai.member.34.honor_create` — honor-create (ändern mit Bestätigung) · Scopes: `member.read.details`, `admin.write`
+- `cai.member.35.honor_update` — honor-update (ändern) · Scopes: `member.read.details`, `admin.write`
+- `cai.member.36.honor_delete` — honor-delete (ändern mit Bestätigung) · Scopes: `member.read.details`, `admin.write`
+- `cai.member.37.honor_mark` — honor-mark (ändern mit Bestätigung) · Scopes: `member.read.details`, `admin.write`
+- `cai.member.38.honor_due` — honor-due (lesen) · Scopes: `member.read.details`
+- `cai.member.39.honor_create_from_due` — honor-create-from-due (ändern mit Bestätigung) · Scopes: `member.read.details`, `admin.write`
+- `cai.member.40.honor_planning_list` — honor-planning-list (lesen) · Scopes: `member.read.details`
+- `cai.member.41.honor_planning_show` — honor-planning-show (lesen) · Scopes: `member.read.details`
+- `cai.member.42.honor_planning_create` — honor-planning-create (ändern) · Scopes: `member.read.details`, `admin.write`
+- `cai.member.43.honor_planning_update` — honor-planning-update (ändern) · Scopes: `member.read.details`, `admin.write`
+- `cai.member.44.honor_planning_delete` — honor-planning-delete (ändern mit Bestätigung) · Scopes: `member.read.details`, `admin.write`
+- `cai.member.45.honor_certificate_start` — honor-certificate-start (ändern mit Bestätigung) · Scopes: `member.read.details`, `admin.write`
+- `cai.member.46.honor_invitation_start` — honor-invitation-start (ändern mit Bestätigung) · Scopes: `member.read.details`, `admin.write`
+- `cai.member.47.honor_document_delete` — honor-document-delete (ändern mit Bestätigung) · Scopes: `member.read.details`, `admin.write`
+- `cai.member.48.group_list` — group-list (lesen) · Scopes: `club.read`
+- `cai.member.49.group_show` — group-show (lesen) · Scopes: `club.read`
+- `cai.member.50.group_members` — group-members (lesen) · Scopes: `member.read.basic`
+- `cai.member.51.group_create` — group-create (ändern) · Scopes: `club.write`
+- `cai.member.52.group_update` — group-update (ändern) · Scopes: `club.write`
+- `cai.member.53.group_delete` — group-delete (ändern mit Bestätigung) · Scopes: `club.write`
+- `cai.member.54.group_invite` — group-invite (ändern) · Scopes: `member.read.basic`, `club.write`
+- `cai.member.55.group_invite_accept` — group-invite-accept (ändern) · Scopes: `club.write`
+- `cai.member.56.group_invite_decline` — group-invite-decline (ändern mit Bestätigung) · Scopes: `club.write`
+- `cai.member.57.group_leave` — group-leave (ändern mit Bestätigung) · Scopes: `club.write`
+- `cai.member.58.group_member_remove` — group-member-remove (ändern mit Bestätigung) · Scopes: `member.read.basic`, `club.write`
+- `cai.member.59.group_admin_grant` — group-admin-grant (ändern) · Scopes: `member.read.basic`, `club.write`
+- `cai.member.60.group_admin_revoke` — group-admin-revoke (ändern) · Scopes: `member.read.basic`, `club.write`
+- `cai.member.61.distribution_list` — distribution-list (lesen) · Scopes: `club.read`
+- `cai.member.62.distribution_add` — distribution-add (ändern mit Bestätigung) · Scopes: `member.read.basic`, `club.write`
+- `cai.member.63.distribution_remove` — distribution-remove (ändern mit Bestätigung) · Scopes: `member.read.basic`, `club.write`
+- `cai.member.64.position_assignment_list` — position-assignment-list (lesen) · Scopes: `member.read.basic`
+- `cai.member.65.position_assign` — position-assign (ändern mit Bestätigung) · Scopes: `member.read.basic`, `admin.write`
+- `cai.member.66.position_assignment_update` — position-assignment-update (ändern) · Scopes: `member.read.basic`, `admin.write`
+- `cai.member.67.position_assignment_end` — position-assignment-end (ändern mit Bestätigung) · Scopes: `member.read.basic`, `admin.write`
+- `cai.member.68.position_assignment_delete` — position-assignment-delete (ändern mit Bestätigung) · Scopes: `member.read.basic`, `admin.write`
+- `cai.member.69.department_assignment_list` — department-assignment-list (lesen) · Scopes: `member.read.basic`
+- `cai.member.70.department_assign` — department-assign (ändern mit Bestätigung) · Scopes: `member.read.basic`, `admin.write`
+- `cai.member.71.department_unassign` — department-unassign (ändern mit Bestätigung) · Scopes: `member.read.basic`, `admin.write`
+- `cai.member.72.department_members` — department-members (lesen) · Scopes: `member.read.basic`
+- `cai.member.73.birthday_list` — birthday-list (lesen) · Scopes: `member.read.basic`
+- `cai.member.74.member_statistics` — member-statistics (lesen) · Scopes: `member.read.basic`
+- `cai.member.75.duplicate_candidates` — duplicate-candidates (lesen) · Scopes: `member.read.details`
+- `cai.member.76.duplicate_merge` — duplicate-merge (ändern mit Bestätigung) · Scopes: `member.read.details`, `admin.write`
 - Felder und Werte: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"member"}'` (`club_id` setzt die Anmeldung — nie in `--input`)
 
 **team**

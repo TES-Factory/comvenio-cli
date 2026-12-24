@@ -158,7 +158,13 @@ interface DomainToolSet {
     input: unknown;
     context: RequestContext;
     capability_snapshot: CapabilitySnapshot | null;
-  }): Promise<{ safe_summary: string; bound: Record<string, JsonValue> } | undefined>;
+  }): Promise<PreparedK7Confirmation | undefined>;
+}
+
+interface PreparedK7Confirmation {
+  safe_summary: string;
+  bound: Record<string, JsonValue>;
+  affected?: { kind: "creates" | "updates" | "deletes"; count: number };
 }
 
 interface DomainMutationRequest {
@@ -334,7 +340,7 @@ function digest(value: JsonValue): string {
   return createHash("sha256").update(canonical(withoutConfirmation(value))).digest("hex");
 }
 
-// The only request the connector trusts to write nothing although it is no GET: the service's own
+// The only requests the connector trusts to write nothing although they are no GET. First the service's own
 // preview of the recalculation (steuerprofil v2 § 3.6), with exactly its body and following no
 // redirect, so a 307/308 never carries it to a target where that promise does not hold
 // (review d3ed9f2a, 2). Any other request flagged so still counts as a write.
@@ -347,6 +353,9 @@ const FREE_CHECK_PATH = /^\/(?:entries|document-groups)\/[0-9A-Fa-f-]{36}\/payme
 export function writesNothing(request: Parameters<ComvenioApiClient["request"]>[0]): boolean {
   if (request.writes_nothing === true && request.method === "POST" && request.redirect === "manual" && request.service === "finance"
     && request.query === undefined && FREE_CHECK_PATH.test(request.path)) return true;
+  // Which honors are due is only computed by this route of the member-service; nothing is stored.
+  if (request.writes_nothing === true && request.method === "POST" && request.redirect === "manual" && request.service === "member"
+    && request.query === undefined && request.path === "/honors/compute-due") return true;
   const club = FREE_PREVIEW_PATH.exec(request.path)?.[1];
   return request.writes_nothing === true && request.method === "POST" && request.redirect === "manual"
     && request.service === "finance" && request.query === undefined
@@ -779,7 +788,7 @@ export class K7ConfirmationCoordinator {
      * binds is stored sealed with the confirmation record and handed to `execute` on confirm, so
      * the caller never carries it (homepage-geruest-modus v2.3 § 4.1: the ETag of a font).
      */
-    prepare?: () => Promise<{ safe_summary: string; bound: Record<string, JsonValue> } | undefined>;
+    prepare?: () => Promise<PreparedK7Confirmation | undefined>;
   }): Promise<T | Record<string, JsonValue>> {
     const subjectId = input.context.subject_id;
     const clubId = input.context.club_id;
@@ -835,6 +844,7 @@ export class K7ConfirmationCoordinator {
             operation: input.operation,
             summary: "Kritische Comvenio-Aktion prüfen und ausdrücklich bestätigen.",
             ...(safeSummary ? { safe_summary: safeSummary } : {}),
+            ...(prepared?.affected ? { affected_count: prepared.affected.count, affected_kind: prepared.affected.kind } : {}),
             expires_at: new Date(expiresAt).toISOString(),
           },
         },
@@ -1104,6 +1114,15 @@ export function previewImpact(
   // The service counted beforehand (steuerprofil v2 § 3.6): the exact number of changes.
   const count = affectedCount(preview);
   if (count !== null) {
+    // A K7 preview also says whether its records are created, changed or deleted.
+    const kind = preview.affected_kind;
+    if (kind === "creates" || kind === "updates" || kind === "deletes") {
+      const verb = { creates: "angelegt", updates: "geändert", deletes: "gelöscht" }[kind];
+      return {
+        creates: 0, updates: 0, deletes: 0, publishes: 0, imports: 0, exports: 0, [kind]: count, affected_total: count,
+        summary: `Eine kritische Comvenio-Wirkung wird ausgeführt: ${count === 1 ? "1 Datensatz wird" : `${count} Datensätze werden`} ${verb}.`,
+      };
+    }
     return { creates: 0, updates: count, deletes: 0, publishes: 0, imports: 0, exports: 0, affected_total: count, summary: `Eine kritische Comvenio-Wirkung wird ausgeführt: ${count} Datensätze werden geändert.` };
   }
   return impactFor(definition, operation);
