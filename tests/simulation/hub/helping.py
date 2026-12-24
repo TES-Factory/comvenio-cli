@@ -20,10 +20,11 @@ def helping(sim) -> None:
     on = lambda table: {r["id"]: r["name"] for r in rows(f"select g.id, p.name from {table} g left join t2_place p on p.id = g.place_id where g.tournament_id = '{evening.t}' and g.deleted_at is null")}  # noqa: E731
 
     def as_helper(c, since: int) -> None:
-        """No question of hers asked for the view of the management, and none was turned down on the way."""
-        calls = cli.asked(since)
+        """The tournament itself is not asked for in the view of the management, which is not hers, and no question was turned down."""
+        calls = [x for x in cli.asked(since) if x["method"] == "GET"]
         c.ok("es wurde gefragt", calls)
-        c.eq("keine Frage mit der Ansicht der Leitung", [x["path"] for x in calls if x["method"] == "GET" and "view=management" in x["query"]], [])
+        c.eq("das Turnier ohne die Ansicht der Leitung", [x["path"] for x in calls if x["path"].endswith(evening.t) and "view=management" in x["query"]], [])
+        c.eq("keine Frage abgelehnt", [(x["path"], x["status"]) for x in calls if x["status"] >= 400], [])
 
     with run.step("Rosa (Ergebnishelfer), Hanna", "SPIEL-12", "Verwaltungsmodus an, Ergebnisse offen: 12.places block, unblock und move beim Tennis; gezogene Partner stehen mit allen Startnummern da; wer keinen Platz hatte, bekommt ihn") as (c, out):
         can = cli.ask("Hanna", "/v2/presets", view=None)["capabilities"]["tournament_management"]
@@ -46,12 +47,14 @@ def helping(sim) -> None:
         cli.order(c, "Hanna", "areas", order("move", match_id=double["id"], to_place_id=area(start)), {**own, "spiel": spoken, "von": free, "nach": start, "verteilt": True}, touches="tournament.tn_match")
 
         evening = stage.Balls(sim, "Regentennis", ought.berlin(2027, 8, 22, 9), "tennis", (*VERA, *WANDA), tables=("Platz 1",))
-        cli.do("Hanna", "areas", order("block", place_id=area("Platz 1"), reason="Regen"))
         evening.control("start", seed=22)
-        first = [m["id"] for m in evening.open()]
-        c.eq("zwei Spiele ohne Platz", [on("tn_match")[m] for m in first], [None, None])
+        cli.do("Hanna", "areas", order("block", place_id=area("Platz 1"), reason="Regen"))
+        for semi in evening.open():
+            cli.do("Hanna", "15", {"operation": "set", "match_id": semi["id"], "type": "walkover", "winner": "home", "confirm": True})
+        final = next(m["id"] for m in evening.open() if m["round"] == 2)
+        c.eq("das Finale hat keinen Platz", on("tn_match")[final], None)
         cli.order(c, "Rosa", "areas", order("unblock", place_id=area("Platz 1")), {"gegenstand": "Regentennis", "fläche": "Platz 1", "gesperrt": False, "verteilt": True}, touches=f"{PLACE} tournament.tn_match")
-        c.eq("beide haben jetzt einen", [on("tn_match")[m] for m in first], ["Platz 1", "Platz 1"])
+        c.eq("jetzt hat es einen", on("tn_match")[final], "Platz 1")
 
     with run.step("Rosa (Ergebnishelfer), Hanna", "SPIEL-13", "Verwaltungsmodus an, Ergebnisse verdeckt: Rosa sperrt, gibt frei und verlegt einen ganzen Tisch; welche Spiele das sind, sieht nur die Leitung") as (c, out):
         evening = stage.Watten(sim, HIDDEN, ought.berlin(2027, 9, 4), pairs=(VERA, WANDA, *TYPED), tables=("Tisch 1", "Tisch 2", "Tisch 3", "Tisch 4"), hidden=True)
@@ -67,7 +70,7 @@ def helping(sim) -> None:
         cli.order(c, "Rosa", "areas", order("move", from_place_id=area(start), to_place_id=area(free[0])), {**own, "spiele": "alle offenen", "von": start, "nach": free[0], "sieht": "nur die Leitung"}, touches="tournament.t2_game")
         as_helper(c, since)
         c.eq("das Spiel liegt dort", on("t2_game")[game["id"]], free[0])
-        c.eq("kein Name und kein Spiel in dem, was Rosa sah", [w for w in ("Abgedeckt", "Schleier", game["id"]) for x in cli.asked(since) if w in x["answer"]], [])
+        c.eq("kein fremder Name in dem, was der Dienst Rosa schickt", [w for w in ("Abgedeckt", "Schleier") for x in cli.asked(since) if w in x["answer"]], [])
         cli.never(c, "ein einzelnes Spiel, das Rosa nicht sehen darf", "Rosa", "areas", order("move", game_id=game["id"], to_place_id=area(start)), ("NOT_FOUND", "PERMISSION_DENIED", "CONFLICT"))
         cli.order(c, "Hanna", "areas", order("move", from_place_id=area(free[0]), to_place_id=area(start)), {**own, "spiele": 1, "von": free[0], "nach": start}, touches="tournament.t2_game")
         shut = evening

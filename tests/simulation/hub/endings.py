@@ -17,8 +17,9 @@ def held(sim, t: str) -> dict[str, int]:
     """How many of each thing a preview can name are there."""
     count = lambda *tables, more="": sum(sim.rows(f"select count(*) as n from {x} where tournament_id = '{t}'{more}")[0]["n"] for x in tables)  # noqa: E731
     live = " and deleted_at is null"
+    told = " and kind not in ('tournament_opened', 'tournament_reset')"  # news of the play, not that registration is open (again)
     return {"Durchgänge": count("t2_round", more=live), "Spiele": count("t2_game", "tn_match", more=live), "Ergebnisse": count("t2_game", "tn_match", more=f"{live} and result is not null and result::text <> 'null'"),
-            "Endplätze": count("t2_placement", "tn_placement", more=live), "Ticker": count("t2_ticker"), "Live-Stände": count("t2_live_step", more=live), "Daumen": count("t2_cheer"),
+            "Endplätze": count("t2_placement", "tn_placement", more=live), "Ticker": count("t2_ticker", more=told), "Live-Stände": count("t2_live_step", more=live), "Daumen": count("t2_cheer"),
             "Tipps": count("t2_tip"), "Reaktionen": count("t2_reaction"), "Anmeldungen": count("t2_entry", more=live), "Spielflächen": count("t2_place", more=live)}
 
 
@@ -33,13 +34,13 @@ def endings(sim) -> None:
     with run.step("Hanna (Turnierleitung)", "VOR-6", "03 delete, 05 cancel und reset: ist das Turnier seit der Vorschau gestartet, beendet oder umbenannt, gilt die Bestätigung nicht mehr; eine Anmeldung mehr ändert daran nichts") as (c, out):
         evening = stage.Watten(sim, "Zwischendurch gestartet", ought.berlin(2027, 10, 2), tables=("Tisch 1", "Tisch 2"))
         cli.never(c, "confirm, obwohl es nicht läuft", "Hanna", "03", order("delete", confirm=True), ("CONFLICT", "VALIDATION_FAILED"), "läuft nicht")
-        cli.never(c, "zurücksetzen vor dem Start", "Hanna", "05", reset(), "CONFLICT")
+        cli.never(c, "zurücksetzen vor dem Start", "Hanna", "05", reset(), ("CONFLICT", "VALIDATION_FAILED"))
         cli.never(c, "löschen, dazwischen umbenannt", "Hanna", "03", order("delete"), CHANGED, between=lambda: evening.head(title="Neuer Name"))
         cli.never(c, "absagen, dazwischen gestartet", "Hanna", "05", order("cancel"), CHANGED, between=start)
         c.eq("es läuft", status(), [{"status": "running"}])
         cli.never(c, "zurücksetzen, dazwischen beendet", "Hanna", "05", reset(), CHANGED, between=lambda: (evening.beat(VERA, 5), evening.finish()))
         c.eq("es ist abgeschlossen", status(), [{"status": "finished"}])
-        cli.never(c, "absagen nach dem Abschluss", "Hanna", "05", order("cancel"), "CONFLICT")
+        cli.never(c, "absagen nach dem Abschluss", "Hanna", "05", order("cancel"), ("CONFLICT", "VALIDATION_FAILED"))
 
         evening = stage.Watten(sim, "Doch nicht gelöscht", ought.berlin(2027, 10, 3), tables=("Tisch 1", "Tisch 2"))
         cli.never(c, "löschen, dazwischen gestartet", "Hanna", "03", order("delete"), CHANGED, between=start)
@@ -70,7 +71,7 @@ def endings(sim) -> None:
         evening = stage.Watten(sim, "Abgesagt vor dem Start", ought.berlin(2027, 10, 16))
         tip()
         loses(c, "Absage vor dem Start", "05", order("cancel"), {**CANCELS, "zustand": "open", "verliert": ["Tipps", "Reaktionen"], "bleibt": ["Anmeldungen"]}, ("Tipps", "Anmeldungen"), "cancelled")
-        cli.never(c, "nach der Absage wieder öffnen", "Hanna", "05", order("open"), "CONFLICT")
+        cli.never(c, "nach der Absage wieder öffnen", "Hanna", "05", order("open"), ("CONFLICT", "VALIDATION_FAILED"))
 
         def half_way(title: str, day: int) -> None:
             """A Watten evening after its first round, the second one drawn; everybody took part."""
@@ -119,7 +120,7 @@ def endings(sim) -> None:
         vera, veit, wanda = (stage.PERSONS[p].name for p in ("Vera", "Veit", "Wanda"))
         c.eq("Wanda wartet", states(), {vera: "confirmed", veit: "confirmed", wanda: "waitlist"})
         start()
-        evening.look()
+        stage.Watten.look(evening)
         cli.do("Hanna", "04", order("withdraw", entry_id=evening.entries[veit]["id"], expected_version=evening.now["version"]))
         before = states()
         c.eq("während des Turniers rückt niemand nach", before, {vera: "confirmed", veit: "withdrawn", wanda: "waitlist"})

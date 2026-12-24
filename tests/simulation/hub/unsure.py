@@ -23,8 +23,11 @@ def unsure(sim) -> None:
         """`stored` gives what stands in the database, `one` is what it must be once the entry counted."""
         person, action, order = who
         key, before, tables = rid(), stored(), desk.prints()
-        gateway(connector={"match": route, "how": how, "times": 1})
+        # The runtime of the connector sends a PUT again by itself when the connection it reused is cut, so the way stays
+        # broken until the command has given up; the service then sees a lost order more than once.
+        gateway(connector={"match": route, "how": how, "times": 9})
         got = give(person, action, order, key)
+        gateway(connector=None)
         c.eq(f"{what}: unklar gemeldet", (got.code != 0, got.refusal), (True, UNKNOWN)) or c.bad[-1].update(ausgabe=repr(got))
         c.ok(f"{what}: kein Erfolg behauptet", not any(x in got.said + got.out for x in ("completed", "nichts geändert")), got.said)
         c.eq(f"{what}: danach gespeichert", stored(), one if how == "lost" else before)
@@ -52,20 +55,20 @@ def unsure(sim) -> None:
                 held = lambda at=game["id"]: (rows(f"select status, result, version from t2_game where id = '{at}'")[0], receipts(at))  # noqa: E731
                 version = held()[0]["version"]
                 send = {"operation": "table_set", "tournament_id": evening.t, "table_no": game["table_no"], "game_id": game["id"], **result, "confirm": True, "client_op_id": rid(), "expect_version": version}
-                broken(c, f"08 table_set, {how}", ("Rosa", "08", send), r"^PUT tournament/.*result$", how, held, ({"status": "confirmed", "result": result, "version": version + 1}, 1))
+                broken(c, f"08 table_set, {how}", ("Rosa", "08", send), r"^PUT .*/result$", how, held, ({"status": "confirmed", "result": result, "version": version + 1}, 1))
                 evening.write(game, result)
             sheet = cli.do("Hanna", "10", {"operation": "create", "home_label": "Hier", "away_label": "Dort"})["id"]
             book = lambda: rows(f"select seq, side, points from t2_score_entry where scoresheet_id = '{sheet}' order by seq")  # noqa: E731
             for how in ("lost", "down"):
                 now = book()
                 send = {"operation": "entry", "scoresheet_id": sheet, "side": "home", "points": 3, "kind": "game", "client_entry_id": rid(), "after_seq": len(now)}
-                broken(c, f"10 entry, {how}", ("Hanna", "10", send), r"^POST tournament/.*entries$", how, book, [*now, {"seq": len(now) + 1, "side": "home", "points": 3}])
+                broken(c, f"10 entry, {how}", ("Hanna", "10", send), r"^POST .*/entries$", how, book, [*now, {"seq": len(now) + 1, "side": "home", "points": 3}])
             cup = stage.Balls(sim, "Funklochtennis", ought.berlin(2027, 9, 19, 9), "tennis", (*VERA, *WANDA), tables=("Platz 1", "Platz 2"))
             cup.control("start", seed=27)
             for how, match in zip(("lost", "down"), cup.open()):
                 held = lambda at=match["id"]: (rows(f"select status, result_source from tn_match where id = '{at}'")[0], receipts(at))  # noqa: E731
                 send = {"operation": "set", "match_id": match["id"], "type": "played", "winner": "home", "sets": [{"home": 6, "away": 1}, {"home": 6, "away": 2}], "confirm": True, "client_op_id": rid()}
-                broken(c, f"15 set, {how}", ("Hanna", "15", send), r"^PUT tournament/.*result$", how, held, ({"status": "confirmed", "result_source": "manual"}, 1))
+                broken(c, f"15 set, {how}", ("Hanna", "15", send), r"^PUT .*/result$", how, held, ({"status": "confirmed", "result_source": "manual"}, 1))
             game, result = None, None
             out["fälle"] = 6
     finally:

@@ -35,5 +35,5 @@ def copying(sim) -> None:
             cli.do("Hanna", "03", change(age_class="adults", confirm_adults=True))
             if live != "management":
                 cli.do("Hanna", "03", change(live_scores=live))
-            cli.order(c, "Hanna", "03", change(age_class="youth"), {"für_wen": "Jugend", **says}, touches="tournament.t2_tournament",
+            cli.order(c, "Hanna", "03", change(age_class="youth"), {"für_wen": "Jugend", "kader_öffentlich": None, "namen_neu": True, **says}, touches="tournament.t2_tournament",
                       effect={f"select age_class, live_scores from t2_tournament where id = '{made}'": [{"age_class": "youth", "live_scores": "management"}]})
