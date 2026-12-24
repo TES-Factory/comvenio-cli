@@ -121,7 +121,7 @@ def endings(sim) -> None:
         c.eq("Wanda wartet", states(), {vera: "confirmed", veit: "confirmed", wanda: "waitlist"})
         start()
         stage.Watten.look(evening)
-        cli.do("Hanna", "04", order("withdraw", entry_id=evening.entries[veit]["id"], expected_version=evening.now["version"], expected_status="confirmed"))
+        cli.do("Hanna", "04", order("withdraw", entry_id=evening.entries[veit]["id"]))
         before = states()
         c.eq("während des Turniers rückt niemand nach", before, {vera: "confirmed", veit: "withdrawn", wanda: "waitlist"})
         shown = cli.preview(c, "Hanna", "05", reset())

@@ -68,6 +68,7 @@ def rosters(sim) -> None:
         for person in ("Hanna", "Heiko"):
             got = previous(person)
             c.eq(f"{person}: Ausgabe und Vereine", (got["tournament"]["id"], got["tournament"]["title"], listed(got)), (first, LAST, want))
+        cli.do("Hanna", "17", settings(access="invited", roster_public=True, teams_per_club=None))
         cli.do("Hanna", "17", {"operation": "invite", "tournament_id": t, "request_id": rid(), "clubs": [{"club_id": A.id}]})
         c.eq("schon wieder eingeladen", {x["name"]: x["invited"] for x in previous()["clubs"]}, {A.name: True, B.name: False, MAIL_CLUB["name"]: False})
         said = cli.call("Hanna", "17", {"operation": "previous", "tournament_id": t}).out

@@ -55,7 +55,7 @@ def viewing(sim) -> None:
     votes = lambda: {k: v for k, v in cli.sees("Helga", evening.t, f"/matches/{ref}")["cheers"].items() if k != "mine"}  # noqa: E731
     cheered = "tournament.t2_cheer tournament.t2_cheer_window tournament.t2_tournament"
     with run.step("Helga, Olaf, Vera", "SICHT-2", "16 cheer: drücken, umentscheiden, zurücknehmen; nur die Anzahl ist zu sehen; nach der Bestätigung geschlossen; ausgeschaltet") as (c, out):
-        label = {side: FIRST, other: rival}
+        label = {side: FIRST, other: spoken[evening.entries[rival]["id"]]}
         sides = {"spiel": [label["home"], label["away"]]}
         cli.order(c, "Helga", "16", cheer("home"), {**sides, "daumen": label["home"], "bisher": None, "sieht": "nur Anzahl"}, touches=cheered)
         cli.order(c, "Olaf", "16", cheer("home"), {**sides, "daumen": label["home"], "bisher": None, "sieht": "nur Anzahl"}, touches=cheered)
