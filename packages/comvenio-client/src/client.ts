@@ -339,6 +339,18 @@ function detailExtras(body: Record<string, unknown>, tournament = false): string
   return parts.length ? ` (${parts.join(", ")})` : "";
 }
 
+/** " (overlap: p1, no_place, more: 3)" or " (current_version: 2)": fixed words, ids and numbers, never a text; more than six rules are counted. */
+function layoutExtras(detail: Record<string, unknown>): string {
+  const rules = (Array.isArray(detail.errors) ? detail.errors : []).flatMap((entry: unknown) => {
+    const { rule, item_id } = (entry ?? {}) as { rule?: unknown; item_id?: unknown };
+    if (typeof rule !== "string" || !/^[a-z0-9_]{1,24}$/u.test(rule)) return [];
+    return [typeof item_id === "string" && /^[A-Za-z0-9_-]{1,16}$/u.test(item_id) ? `${rule}: ${item_id}` : rule];
+  });
+  const parts = [...rules.slice(0, 6), ...(rules.length > 6 ? [`more: ${rules.length - 6}`] : [])];
+  if (Number.isInteger(detail.current_version)) parts.push(`current_version: ${detail.current_version}`);
+  return parts.length ? ` (${parts.join(", ")})` : "";
+}
+
 async function upstreamBody(response: Response, liveMatch = false, tournament = false): Promise<UpstreamBody> {
   try {
     // Parse the whole body, bounded: cutting it before JSON.parse broke a valid
@@ -404,6 +416,8 @@ async function upstreamBody(response: Response, liveMatch = false, tournament = 
           : [];
         line = `${code}${text}${tabs.length ? ` (Tabs: ${tabs.join(", ")})` : ""}`;
         // member-service (turnier-vereine v1 § 6): why this person may not report a team; one fixed word.
+        // object-service (objekt-anlage v1 § 2.3, § 2.5): the rules a plan breaks, each with the caller's own element.
+        if (entry.code === "LAYOUT_INVALID" || entry.code === "LAYOUT_VERSION_CONFLICT") line = `${entry.code}${layoutExtras(detail as Record<string, unknown>)}`;
         if (entry.code === "NO_TEAM_REPORT_RIGHT") line = (entry as { reason?: unknown }).reason === "age_key_missing" ? `${entry.code} (reason: age_key_missing)` : entry.code;
       } else if (entry.code === undefined && typeof (entry as { error?: unknown }).error === "string"
         && SNAKE_ERROR_CODE.test((entry as { error: string }).error)) {

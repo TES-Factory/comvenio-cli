@@ -257,9 +257,12 @@ describe("Comvenio connector inventory contract", () => {
     // +6 publications from Comvenio Studio, DEV only (contracts publication v1 § 7.6, v2, cai.event.52 to .57).
     // +2 clubs and teams in a tournament, DEV only (contract turnier-vereine v1 § 12, cai.turnier.17.clubs, cai.turnier.18.guest).
     // +2 lines of a series, playing areas of a tournament (contract turnier-hub-oberflaeche v2 § 3.11, cai.turnier.19.tracks, cai.turnier.20.places).
-    expect(directActionIds).toHaveLength(519);
-    expect(new Set(directActionIds).size).toBe(519);
+    // +3 plans of a site, blocks and free times (contract objekt-anlage v1 § 7, cai.booking.13, cai.object.10, cai.object.11).
+    expect(directActionIds).toHaveLength(522);
+    expect(new Set(directActionIds).size).toBe(522);
     expect(additiveActionIds).toEqual([
+      // Free times of several objects (objekt-anlage v1 § 3, § 7): no legacy command.
+      "cai.booking.13.availability_check_search",
       // Chronicle backfill (user-service, task ee9703ef): no legacy command; MasterAdmin only.
       "cai.chronicle.01.backfill",
       // Wochenvorschau (ai-service): the classic command ran on the device token only.
@@ -462,6 +465,9 @@ describe("Comvenio connector inventory contract", () => {
       // Own notification inbox (notify-service /notifications/inbox): the signed-in person only,
       // entries without a club included; no legacy command.
       "cai.notification.01.inbox",
+      // Plans of a site and blocks of an object (objekt-anlage v1 § 7): no legacy command.
+      "cai.object.10.layout_list_show_create_update_delete",
+      "cai.object.11.block_list_create_lift",
       // Test personas (auth-service /dev/personas, Tom 2026-12-05): DEV only, no legacy command.
       "cai.persona.01.create",
       "cai.persona.02.list",
@@ -569,8 +575,8 @@ describe("Comvenio connector inventory contract", () => {
     expect(Object.keys(definitions).sort()).toEqual([...directActionIds].sort());
     expect(Object.keys(schemas).sort()).toEqual([...directActionIds].sort());
     expect(summary).toMatchObject({
-      discovered_actions: 519,
-      published_domain_actions: 517,
+      discovered_actions: 522,
+      published_domain_actions: 520,
       blocked_action_ids: [
         "cai.club.01.info",
         "cai.role.15.effective",
@@ -1262,19 +1268,19 @@ function k10Dependencies(client: ComvenioApiClient): K10ExecutionDependencies {
 }
 
 describe("K10 booking, object and task adapter contract", () => {
-  test("TC-01/TC-02: exposes all required entities and exactly 12/9/15 action contracts", () => {
-    expect(K10_BOOKING_ACTION_IDS).toHaveLength(12);
-    expect(K10_OBJECT_ACTION_IDS).toHaveLength(9);
+  test("TC-01/TC-02: exposes all required entities and exactly 13/11/15 action contracts", () => {
+    expect(K10_BOOKING_ACTION_IDS).toHaveLength(13); // +1 cai.booking.13 (objekt-anlage v1)
+    expect(K10_OBJECT_ACTION_IDS).toHaveLength(11); // +2 cai.object.10, cai.object.11 (objekt-anlage v1)
     expect(K10_TASK_ACTION_IDS).toHaveLength(15); // +1 cai.task.15.help_offer (shift-confirmation v1.1 § 7, DEV only)
-    expect(K10_ACTION_IDS).toHaveLength(36);
-    expect(Object.keys(K10_ACTION_DEFINITIONS)).toHaveLength(36);
-    expect(Object.keys(K10_ACTION_SCHEMAS)).toHaveLength(36);
+    expect(K10_ACTION_IDS).toHaveLength(39);
+    expect(Object.keys(K10_ACTION_DEFINITIONS)).toHaveLength(39);
+    expect(Object.keys(K10_ACTION_SCHEMAS)).toHaveLength(39);
     const client = k7Client(async () => []);
     const availability = new AvailabilityContract(client);
     expect(new BookingConflictPolicy(availability)).toBeInstanceOf(BookingConflictPolicy);
     const sets = createK10ToolSets(k10Dependencies(client));
-    expect(sets.booking.listDefinitions()).toHaveLength(12);
-    expect(sets.object.listDefinitions()).toHaveLength(9);
+    expect(sets.booking.listDefinitions()).toHaveLength(13);
+    expect(sets.object.listDefinitions()).toHaveLength(11);
     expect(sets.task.listDefinitions()).toHaveLength(15);
   });
 

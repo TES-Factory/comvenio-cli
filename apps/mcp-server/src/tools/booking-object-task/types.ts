@@ -9,12 +9,14 @@ export const K10_BOOKING_ACTION_IDS = [
   "cai.booking.05.approve", "cai.booking.06.reject", "cai.booking.07.cancel", "cai.booking.08.delete",
   "cai.booking.09.bulk", "cai.booking.10.participant_list_show_add_add_groups_update_remove",
   "cai.booking.11.link_list_club_add_remove", "cai.booking.12.stats_object_guests",
+  "cai.booking.13.availability_check_search",
 ] as const;
 
 export const K10_OBJECT_ACTION_IDS = [
   "cai.object.01.list", "cai.object.02.show", "cai.object.03.create", "cai.object.04.update", "cai.object.05.delete",
   "cai.object.06.building_list_show_create_update_delete", "cai.object.07.room_list_show_create_update_delete",
   "cai.object.08.booking_rule_list_show_create_bulk_update_delete", "cai.object.09.task_rule_list_show_create_update_delete",
+  "cai.object.10.layout_list_show_create_update_delete", "cai.object.11.block_list_create_lift",
 ] as const;
 
 export const K10_TASK_ACTION_IDS = [

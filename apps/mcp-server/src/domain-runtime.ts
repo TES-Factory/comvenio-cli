@@ -1054,6 +1054,9 @@ function confirmationPreview(
     // The tournament hub (turnier-hub-oberflaeche v6 § 4.2): titles of the own club, never the champions of a year.
     "cai.turnier.19.tracks": ["create", "update", "delete"],
     "cai.turnier.20.places": ["create", "from_layout", "unlink_layout", "update", "reorder", "block", "unblock", "delete", "move"],
+    // Plans and blocks (objekt-anlage v1 § 7): names of the own club's plan and objects, never a booking.
+    "cai.object.10.layout_list_show_create_update_delete": ["create", "update", "delete"],
+    "cai.object.11.block_list_create_lift": ["create", "lift"],
   } as Record<string, string[]>)[String(result.action_id)]?.includes(String(result.operation));
   // Cancelling and deleting keep the general sentence, except when clubs hear of it (turnier-vereine v1.1 § 12) or a
   // running tournament goes.

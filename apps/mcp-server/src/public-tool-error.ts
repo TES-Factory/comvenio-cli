@@ -20,6 +20,7 @@ import { SLOT_PART_WORDS } from "./tools/event-plan/scaffold-count.ts";
 import { isClubAction } from "./tools/meeting-tournament/clubs.ts";
 import { clubRefusal } from "./tools/meeting-tournament/clubs-refusals.ts";
 import { hubRefusal } from "./tools/meeting-tournament/hub-refusals.ts";
+import { venueRefusal } from "./tools/booking-object-task/venue-refusals.ts";
 
 /**
  * Service codes whose reason may reach the customer, each reviewed for what it
@@ -1603,7 +1604,8 @@ export function publicToolError(
   const clubDetail = actionId !== undefined && isClubAction(actionId) && connectorError?.detail ? clubRefusal(connectorError.detail) : null;
   // The tournament hub: sentences of its own for the codes of cai.turnier, a 404 only with the reason of its operation (hub.ts).
   const hubDetail = clubDetail === null && actionId?.startsWith("cai.turnier.") === true && connectorError?.detail ? hubRefusal(connectorError.detail) : null;
-  const passedDetail = clubDetail ?? hubDetail ?? fontDetail ?? (connectorError?.detail
+  // Plans, blocks and free times of the object-service (objekt-anlage v1): the same, each only for its own action.
+  const passedDetail = clubDetail ?? hubDetail ?? venueRefusal(actionId, connectorError?.detail) ?? fontDetail ?? (connectorError?.detail
     // finance-audit-assignment v1.4 § 2.5: the limit of the resend names itself (a wait of a minute does not lift it).
     && (connectorError.code === "CONFLICT" || connectorError.code === "VALIDATION_FAILED" || reviewedRefusal || reviewedNotFound
       || (connectorError.code === "RATE_LIMITED" && actionId === "cai.finance.48.audit_assignment" && connectorError.detail === "audit_notice_limit"))

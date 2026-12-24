@@ -186,13 +186,13 @@ export async function hubPreview(action: string, input: Row, context: RequestCon
       const imported = new Set(existing.map((place) => place.layout_item_id));
       const added = items.filter((item) => wanted.includes(item.id!) && !imported.has(item.id!));
       const there = wanted.length - added.length;
-      return [subject, `Aus dem Hallenplan „${shown(layout.name, "ohne lesbaren Namen", 40)}“ (Fassung ${layout.version}) `
+      return [subject, `Aus dem Anlagenplan „${shown(layout.name, "ohne lesbaren Namen", 40)}“ (Fassung ${layout.version}) `
         + `${added.length ? enter(added).replace(":", " übernehmen:") : "keine neue Spielfläche übernehmen"}${there ? `; ${there} ${there === 1 ? "ist" : "sind"} schon da` : ""}.`
         + " Das Turnier ist danach mit diesem Plan verbunden."];
     }
     if (op === "unlink_layout") {
-      if (tournament.venue_mode !== "layout" && !existing.some((place) => place.layout_item_id || place.object_id)) return [subject, `Kein Hallenplan verbunden. ${NOTHING}`];
-      return [subject, `Verbindung zum Hallenplan lösen. ${existing.length === 1 ? "Die Spielfläche bleibt" : `Alle ${areas(existing.length)} bleiben`}, ohne Verbindung zu den Objekten des Vereins.`];
+      if (tournament.venue_mode !== "layout" && !existing.some((place) => place.layout_item_id || place.object_id)) return [subject, `Kein Anlagenplan verbunden. ${NOTHING}`];
+      return [subject, `Verbindung zum Anlagenplan lösen. ${existing.length === 1 ? "Die Spielfläche bleibt" : `Alle ${areas(existing.length)} bleiben`}, ohne Verbindung zu den Objekten des Vereins.`];
     }
     if (op === "reorder") {
       const order = Array.isArray(input.place_ids) ? input.place_ids : [];

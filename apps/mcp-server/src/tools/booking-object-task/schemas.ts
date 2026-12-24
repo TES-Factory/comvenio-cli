@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { isIanaTimeZone } from "../event-plan/calendar.ts";
 import type { K10ActionId, K10ActionSchemaContract, K10ResultCheck } from "./types.ts";
+import * as venues from "./venues.ts";
 
 const uuid = z.string().uuid();
 const short = z.string().trim().min(1).max(300);
@@ -254,6 +255,10 @@ const schemas: Record<K10ActionId, K10ActionSchemaContract> = {
     grouped("object", { object_id: uuid, year: z.number().int().min(2000).max(2200), month: z.number().int().min(1).max(12).optional() }),
     grouped("guests", { from_date: dateTime.optional(), to_date: dateTime.optional(), limit: z.number().int().min(1).max(100).default(50) }),
   ])),
+  "cai.booking.13.availability_check_search": contract(union([
+    grouped("check", venues.availabilityInputs.check).refine(venues.withinADay, "Das Ende liegt nach dem Beginn, höchstens 24 Stunden später."),
+    grouped("search", venues.availabilityInputs.search).refine(venues.sameDay, "Das Ende liegt nach dem Beginn, am selben Tag."),
+  ]), undefined, venues.availabilityOutput),
 
   "cai.object.01.list": contract(single({ type: objectType.optional(), ...pagination })),
   "cai.object.02.show": contract(single({ object_id: uuid })),
@@ -277,6 +282,15 @@ const schemas: Record<K10ActionId, K10ActionSchemaContract> = {
     grouped("list", { ...pagination }), grouped("list_object", { object_id: uuid }), grouped("show", { rule_id: uuid }),
     grouped("create", { rule: z.object(taskRuleFields).strict() }), grouped("update", { rule_id: uuid, changes: taskRuleChanges }), grouped("delete", { rule_id: uuid }),
   ])),
+  "cai.object.10.layout_list_show_create_update_delete": contract(union([
+    grouped("list", venues.layoutInputs.list), grouped("show", venues.layoutInputs.show),
+    grouped("create", venues.layoutInputs.create).refine(venues.oneLocation, "Nenne höchstens eines: Gebäude oder Raum."),
+    grouped("update", venues.layoutInputs.update).refine(venues.oneLocation, "Nenne höchstens eines: Gebäude oder Raum."), grouped("delete", venues.layoutInputs.delete),
+  ]), undefined, venues.layoutOutput),
+  "cai.object.11.block_list_create_lift": contract(union([
+    grouped("list", venues.blockInputs.list).refine(venues.blockTimes, "Das Ende liegt nach dem Beginn."),
+    grouped("create", venues.blockInputs.create).refine(venues.blockTimes, "Das Ende liegt nach dem Beginn."), grouped("lift", venues.blockInputs.lift),
+  ]), undefined, venues.blockOutput),
 
   "cai.task.01.list": contract(union([grouped("list", { ...pagination }), grouped("mine", { ...pagination })])),
   "cai.task.02.show": contract(single({ task_id: uuid })),

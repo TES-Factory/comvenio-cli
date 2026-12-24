@@ -26,7 +26,7 @@ export function shown(value: JsonValue | undefined, fallback: string, max = 120)
 const berlin = new Intl.DateTimeFormat("de-DE", {
   timeZone: "Europe/Berlin", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit",
 });
-const time = (value: JsonValue | undefined) => typeof value === "string" && Number.isFinite(Date.parse(value)) ? `${berlin.format(new Date(value))} Uhr` : "offen";
+export const time = (value: JsonValue | undefined) => typeof value === "string" && Number.isFinite(Date.parse(value)) ? `${berlin.format(new Date(value))} Uhr` : "offen";
 export const amount = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const people = (n: number) => amount(n, "Person", "Personen");
 
