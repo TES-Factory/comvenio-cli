@@ -322,6 +322,8 @@ export const ASSIGNMENT_ACTION_HANDLERS = Object.freeze({
   async "cai.member.64.position_assignment_list"(input, context, client) {
     const clubId = string(input, "club_id");
     const { member_id: memberId, position_id: positionId, include_inactive: inactive } = record(input);
+    // The service answers for whoever this sign-in may read, also in another club of the same person.
+    if (typeof memberId === "string") await ownClubObject(client, context, "member", `/members/${memberId}`, clubId);
     const path = typeof memberId === "string" ? `by-member/${memberId}` : typeof positionId === "string" ? `by-position/${positionId}` : `by-club/${clubId}`;
     const terms = await termsAt(client, context, path, inactive === true);
     if (terms.some((term) => term.club_id !== clubId)) throw tenantMismatch(context);

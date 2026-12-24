@@ -137,11 +137,11 @@ describe("reads", () => {
     const all = [term(), term({ id: plannedId, start_date: day(30) }), term({ id: endedId, end_date: day(-1) }), term({ id: uid(22), is_active: false }), term({ id: uid(23), start_date: null, end_date: day(0) })];
     const answers = service({ [termsOf(memberId)]: all });
     const { calls, result } = await run("cai.member.64.position_assignment_list", { member_id: memberId, include_inactive: true }, answers);
-    expect(calls[0]!.query).toEqual({ include_inactive: "true" });
+    expect(calls.at(-1)!.query).toEqual({ include_inactive: "true" });
     expect((result.items as Json[]).map((entry) => entry.status)).toEqual(["active", "planned", "ended", "ended", "active"]);
     expect(JSON.stringify(result)).not.toContain(subject);
     const paged = await run("cai.member.64.position_assignment_list", { member_id: memberId, limit: 1, offset: 1 }, answers);
-    expect(paged.calls[0]!.query).toEqual({ include_inactive: "false" });
+    expect(paged.calls.at(-1)!.query).toEqual({ include_inactive: "false" });
     expect(paged.result).toMatchObject({ total: 5, items: [{ id: plannedId }] });
   });
 
@@ -178,6 +178,8 @@ describe("another club", () => {
     for (const [id, answers] of previews) expect({ id, code: (await failure(prepare(id, CALLS[id], answers))).code }).toEqual({ id, code: "TENANT_MISMATCH" });
     const calls: [AssignmentActionId, Json, Answers][] = [
       ["cai.member.64.position_assignment_list", { member_id: memberId }, service({ [termsOf(memberId)]: [term({ club_id: otherClub })] })],
+      // Without any term, an empty list would read like "holds no position".
+      ["cai.member.64.position_assignment_list", { member_id: memberId }, { ...foreign(`GET member /members/${memberId}`, person()), [termsOf(memberId)]: [] }],
       ["cai.member.66.position_assignment_update", CALLS["cai.member.66.position_assignment_update"], foreign(`GET member /member-position-assignments/${termId}`, term())],
       ["cai.member.69.department_assignment_list", { member_id: memberId }, service({ [`GET member /member-department-assignment/by-member/${memberId}`]: [membership({ club_id: otherClub })] })],
       ["cai.member.72.department_members", { department_id: departmentId }, foreign(`GET club /departments/by_dep_id/${departmentId}`, department())],

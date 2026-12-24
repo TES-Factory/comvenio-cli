@@ -882,6 +882,7 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
   "cai.member.64.position_assignment_list": definition({
     action_id: "cai.member.64.position_assignment_list", domain: "member", source_action: "position-assignment-list", scopes: MEMBER_BASIC,
     routes: [
+      memberPreflight,
       route(null, "GET", "member", "/member-position-assignments/by-club/{club_id}"),
       route(null, "GET", "member", "/member-position-assignments/by-member/{member_id}"),
       route(null, "GET", "member", "/member-position-assignments/by-position/{position_id}"),
