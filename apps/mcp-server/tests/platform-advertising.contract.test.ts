@@ -57,20 +57,21 @@ const REQUEST = "cai.advertising.14.offer_request" as const;
 const ALL = [ACCOUNTS, PACKAGES, CAMPAIGNS, SHOW, BOOKINGS, CREATE, UPDATE, CREATIVE_CREATE, CREATIVE_UPDATE, SUBMIT, PAUSE, RESUME, CANCEL, REQUEST] as const;
 type Id = (typeof ALL)[number];
 
-// ── the contract's forms ─────────────────────────────────────────────────
+// ── the contract's forms, with every field of the service's answer models (app/schemas of the marketing-service) ──
 
 type Row = Record<string, any>;
 const account = (over: Row = {}): Row => ({
   id: firm, club_id: null, club_department_id: null, company_name: "Radhaus Quendler", website_url: "https://radhaus.example",
   contact_email: "laden@radhaus.example", contact_person: "Kim Quendler", contact_phone: null, address: "Marktstraße 4, 94315 Musterstadt",
-  organization_type: "company", logo_file_id: null, is_verified: true, verification_state: "verified", verification_note: null,
+  organization_type: "company", logo_file_id: null, logo_url: null, public_description: null, business_confirmed_at: "2026-12-19T09:00:00Z",
+  verification_decided_at: "2026-12-20T09:00:00Z", is_verified: true, verification_state: "verified", verification_note: null,
   last_mail: { event: "account_verified", sent: true, at: "2026-12-20T09:00:00Z" },
   created_at: "2026-12-19T09:00:00Z", updated_at: "2026-12-20T09:00:00Z", ...over,
 });
 const pack = (over: Row = {}): Row => ({
   id: packageId, name: "Startseite 30", description: "30 Tage in den Neuigkeiten", price_cents: 79_000, duration_days: 30, min_duration_days: 30,
   included_impressions: 5_000, max_target_categories: 3, is_active: true, is_featured: true, sort_order: 1, allowed_placements: ["USER_TIMELINE"],
-  cpm_cents: 0, cpc_cents: 0, ...over,
+  campaign_source: "platform_network", cost_per_mille_cents: 0, cost_per_click_cents: 0, ...over,
 });
 const booking = (over: Row = {}): Row => ({
   id: bookingId, campaign_id: campaignId, campaign_name: "Frühjahrscheck", advertiser_id: firm, company_name: "Radhaus Quendler",
@@ -86,14 +87,14 @@ const campaign = (over: Row = {}): Row => ({
   id: campaignId, advertiser_id: firm, company_name: "Radhaus Quendler", name: "Frühjahrscheck", status: "draft", delivery_blocked: null,
   paused_by: null, pause_note: null, paused_at: null, requested_package_id: packageId, requested_package_name: "Startseite 30",
   requested_start_on: "2027-02-01", targeting_config: { categories: ["FUSSBALL", "RADSPORT"], postal_prefixes: ["94"] }, content_version: 3,
-  offer_requested_at: null, review_note: null, reviewed_at: null, submitted_at: null, content_changed_at: "2027-01-02T09:00:00Z",
+  offer_requested_at: null, review_note: null, reviewed_at: null, reviewed_by: null, last_mail: null, submitted_at: null, content_changed_at: "2027-01-02T09:00:00Z",
   created_at: "2027-01-01T09:00:00Z", booking: null,
   // Old fields of v1 stay in the answer and have no effect (§ 4.3).
-  campaign_source: "platform_network", total_budget_cents: 0, spent_budget_cents: 0, cost_per_mille_cents: 0, cost_per_click_cents: 0,
+  campaign_source: "platform_network", placements: [], total_budget_cents: 0, spent_budget_cents: 0, cost_per_mille_cents: 0, cost_per_click_cents: 0,
   impression_limit: null, starts_at: null, ends_at: null, impression_count: 0, click_count: 0, ...over,
 });
 const creative = (over: Row = {}): Row => ({
-  id: creativeId, campaign_id: campaignId, placement_type: "USER_TIMELINE", title: "Rad fertig für den Frühling", body: "Check für 49 Euro, ohne Termin.",
+  id: creativeId, campaign_id: campaignId, content_version: 3, brand_color: null, aspect_ratio: null, variant_label: null, updated_at: null, placement_type: "USER_TIMELINE", title: "Rad fertig für den Frühling", body: "Check für 49 Euro, ohne Termin.",
   cta_text: "Mehr erfahren", cta_url: "https://radhaus.example/check", hero_image_file_id: null, hero_image_url: null, layout_variant: "IMAGE_TOP",
   created_at: "2027-01-02T09:00:00Z", ...over,
 });
@@ -104,6 +105,9 @@ type World = {
   /** Answers by "METHOD path" (without the service prefix); they win over the world. */
   answers?: Record<string, (body: any) => Response>;
 };
+
+/** A booking from before v2 (§ 4.1 "Altbestand"): no days, no offer, and the campaign may be unknown. */
+const legacy = (over: Row = {}): Row => booking({ status: "active", duration_days: null, offer_valid_until: null, legacy: true, ...over });
 
 /** The marketing-service of the contract, as far as a firm uses it. */
 function marketing(world: World) {
@@ -294,6 +298,9 @@ describe("reads", () => {
     const bookings = await run(BOOKINGS, { advertiser_id: firm }, { bookings: [booking({ offer_expired: true })] });
     expect(bookings.service.sent.at(-1)).toMatchObject({ path: "/bookings/", query: { advertiser_id: firm } });
     expect(bookings.result[0]).toMatchObject({ id: bookingId, price_cents: 79_000, offer_expired: true });
+    // One old row never hides the others.
+    const old = await run(BOOKINGS, { advertiser_id: firm }, { bookings: [booking(), legacy({ campaign_id: null, campaign_name: null })] });
+    expect(old.result.map((entry: Row) => [entry.campaign_id, entry.legacy])).toEqual([[campaignId, false], [null, true]]);
   });
 
   test("a campaign with its one creative; of several old ones the oldest counts (§ 5)", async () => {
@@ -371,6 +378,32 @@ describe("creating and changing", () => {
   test("the package is fixed after the booking: booking_exists has its sentence", async () => {
     const error = await refused(run(UPDATE, { campaign_id: campaignId, changes: { requested_package_id: packageId } }, { answers: { [`PATCH /campaigns/${campaignId}`]: json({ detail: { code: "booking_exists" } }, 409) } }));
     expect(shown(error, UPDATE)).toMatchObject({ code: "CONFLICT", detail: "advertising_booking_exists" });
+  });
+
+  test("a package that is not offered, too many categories, a day that has passed: each has its sentence", async () => {
+    const cases: Array<[Row, string, string]> = [
+      [{ code: "package_not_available" }, "advertising_package_not_available", "nicht angeboten"],
+      [{ code: "too_many_categories", max: 3 }, "advertising_too_many_categories (max: 3)", "Kategorien"],
+      [{ code: "too_many_categories", max: "viele <b>" }, "advertising_too_many_categories", "Kategorien"],
+      [{ code: "start_in_past" }, "advertising_start_in_past", "Vergangenheit"],
+    ];
+    for (const [detail, reason, words] of cases) {
+      const changed = await refused(run(UPDATE, { campaign_id: campaignId, changes: { name: "X" } }, { answers: { [`PATCH /campaigns/${campaignId}`]: json({ detail }, 422) } }));
+      const created = await refused(run(CREATE, { advertiser_id: firm, name: "X" }, { answers: { "POST /campaigns/": json({ detail }, 422) } }));
+      for (const [error, id] of [[changed, UPDATE], [created, CREATE]] as const) {
+        expect(shown(error, id)).toMatchObject({ code: "VALIDATION_FAILED", detail: reason });
+        expect(shown(error, id).message).toContain(words);
+      }
+    }
+  });
+
+  test("a code nobody has reviewed yet never reaches the person, a German sentence does", async () => {
+    for (const [code, status] of [["note_required", 422], ["brand_new_code", 409]] as const) {
+      const error = await refused(run(UPDATE, { campaign_id: campaignId, changes: { name: "X" } }, { answers: { [`PATCH /campaigns/${campaignId}`]: json({ detail: { code } }, status) } }));
+      const answer = shown(error, UPDATE);
+      expect(JSON.stringify(answer)).not.toContain(code);
+      expect(answer.message).toMatch(/[a-zäöü]+ [a-zäöü]+/u);
+    }
   });
 
   test("the creative is created without a placement; a second one and a bad link are named", async () => {
@@ -494,6 +527,11 @@ describe("submit: preview with price, term and what binds", () => {
     expect(shown(said, SUBMIT).message).toContain("fehlt");
   });
 
+  test("more categories than the package allows are named before anything is sent", async () => {
+    const error = await refused(preview(SUBMIT, { campaign_id: campaignId }, { packages: [pack({ max_target_categories: 1 })] }));
+    expect(shown(error, SUBMIT)).toMatchObject({ code: "VALIDATION_FAILED", detail: "advertising_too_many_categories (max: 1)" });
+  });
+
   test("an outage while reading the package is an error, never a missing package", async () => {
     const error = await refused(preview(SUBMIT, { campaign_id: campaignId }, { answers: { [`GET /packages/${packageId}`]: json({ detail: "x" }, 502) } }));
     expect(error.code).toBe("UPSTREAM_UNAVAILABLE");
@@ -524,10 +562,13 @@ describe("changing the creative: the warning before saving (A2, § 5)", () => {
       [{ status: "active", booking: running() }, ["nicht zu sehen", "Laufzeit läuft weiter bis 08.02.2027"]],
       [{ status: "paused", paused_by: "advertiser", booking: running() }, ["nicht zu sehen", "08.02.2027"]],
       [{ status: "completed", booking: running({ status: "completed" }) }, ["Entwurf"]],
+      // A booking from before v2 gives no term (§ 4.1).
+      [{ status: "pending_review", booking: legacy({ ends_on: "2026-09-30" }) }, ["neue Fassung"]],
     ];
     for (const [over, words] of cases) {
       const { safe_summary, service } = await preview(CREATIVE_UPDATE, input, { campaign: campaign(over) });
       for (const word of [...words, "Frische Kanten", "https://radhaus.example/neu"]) expect(safe_summary).toContain(word);
+      expect(safe_summary).not.toContain("30.09.2026");
       expect(service.writes()).toEqual([]);
     }
   });
@@ -604,12 +645,17 @@ describe("cancel the offer (§ 6.4)", () => {
     for (const paid of [booking({ is_paid: true, paid_on: "2027-01-08" }), running()]) {
       expect((await refused(preview(CANCEL, { campaign_id: campaignId }, { campaign: campaign({ status: "approved", booking: paid }) }))).detail).toBe("advertising_booking_paid");
     }
-    for (const none of [null, booking({ status: "cancelled_by_user" }), booking({ status: "cancelled_by_admin" }), booking({ status: "completed", is_paid: true })]) {
+    for (const none of [null, booking({ status: "cancelled_by_user" }), booking({ status: "cancelled_by_admin" }), booking({ status: "completed", is_paid: true }), legacy(), legacy({ status: "pending_payment" })]) {
       expect((await refused(preview(CANCEL, { campaign_id: campaignId }, { campaign: campaign({ status: "approved", booking: none }) }))).detail).toBe("advertising_no_open_offer");
     }
     // Paid between preview and confirmation: the service refuses, the reason arrives.
     const late = await refused(run(CANCEL, { campaign_id: campaignId }, { ...open, answers: { [`POST /bookings/${bookingId}/cancel`]: json({ detail: { code: "booking_paid" } }, 409) } }, { booking_id: bookingId, price_cents: 79_000 }));
     expect(shown(late, CANCEL)).toMatchObject({ code: "CONFLICT", detail: "advertising_booking_paid" });
+    // Withdrawn by Comvenio in the same moment, or a row from before v2.
+    for (const detail of [{ code: "booking_state", status: "cancelled_by_admin" }, { code: "booking_legacy" }]) {
+      const gone = await refused(run(CANCEL, { campaign_id: campaignId }, { ...open, answers: { [`POST /bookings/${bookingId}/cancel`]: json({ detail }, 409) } }, { booking_id: bookingId, price_cents: 79_000 }));
+      expect(shown(gone, CANCEL)).toMatchObject({ code: "CONFLICT", detail: "advertising_no_open_offer" });
+    }
   });
 });
 
@@ -633,9 +679,19 @@ describe("ask for a new offer (§ 4.2)", () => {
 
   test("an open offer is not replaced; paid money is never given up by a request", async () => {
     expect((await refused(preview(REQUEST, { campaign_id: campaignId }, { campaign: campaign({ status: "approved", booking: booking() }) }))).detail).toBe("advertising_offer_open");
-    // The contract does not name this case: paid, not activated, the date of the offer has passed.
-    const paid = campaign({ status: "approved", booking: booking({ is_paid: true, paid_on: "2027-01-22", offer_expired: true }) });
-    expect((await refused(preview(REQUEST, { campaign_id: campaignId }, { campaign: paid }))).detail).toBe("advertising_booking_paid");
+    // Paid, not activated, the date of the offer has passed: whatever `offer_expired` says, the money counts.
+    for (const offer_expired of [false, true]) {
+      const paid = campaign({ status: "approved", booking: booking({ is_paid: true, paid_on: "2027-01-22", offer_valid_until: "2027-01-20", offer_expired }) });
+      expect((await refused(preview(REQUEST, { campaign_id: campaignId }, { campaign: paid }))).detail).toBe("advertising_booking_paid");
+    }
+  });
+
+  test("a booking from before v2 neither blocks a request nor ends with it", async () => {
+    for (const status of ["active", "pending_payment"]) {
+      const { bound, safe_summary } = await preview(REQUEST, { campaign_id: campaignId }, { campaign: campaign({ status: "approved", booking: legacy({ status }) }) });
+      expect(bound.ending_booking_id).toBeNull();
+      expect(safe_summary).not.toContain("abgelaufene Angebot");
+    }
   });
 
   test("a package that is no longer offered is said, an outage is not taken for it", async () => {
@@ -719,7 +775,8 @@ describe("reasons and documentation", () => {
     ["CONFLICT", "advertising_campaign_state"], ["VALIDATION_FAILED", "advertising_campaign_incomplete"], ["CONFLICT", "advertising_creative_exists"],
     ["CONFLICT", "advertising_creative_missing"], ["VALIDATION_FAILED", "advertising_invalid_link"], ["CONFLICT", "advertising_booking_exists"],
     ["CONFLICT", "advertising_booking_paid"], ["CONFLICT", "advertising_paused_by_platform"], ["CONFLICT", "advertising_no_open_offer"],
-    ["CONFLICT", "advertising_offer_open"], ["CONFLICT", "advertising_changed"],
+    ["CONFLICT", "advertising_offer_open"], ["CONFLICT", "advertising_changed"], ["VALIDATION_FAILED", "advertising_package_not_available"],
+    ["VALIDATION_FAILED", "advertising_too_many_categories"], ["VALIDATION_FAILED", "advertising_start_in_past"],
   ];
 
   test("each reason has its sentence in German and English and a row in the error list", () => {

@@ -295,6 +295,9 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "advertising_no_open_offer",
   "advertising_offer_open",
   "advertising_changed",
+  "advertising_package_not_available",
+  "advertising_too_many_categories",
+  "advertising_start_in_past",
   // publication v2 § 11.1, § 17: rahmen in the header, or without the switch.
   "slot_kind_not_allowed",
   "contact_dienstnummer_member",
@@ -1327,8 +1330,9 @@ const FESTIVAL_LIST_FORMS = [
   // of the request already reported (a unit from the fixed list). Numbers and fixed words only.
   /^festival_announcement_empfaenger_geaendert \(adressiert: [0-9]{1,6}\)$/u,
   /^festival_supply_schon_gemeldet \(menge: [0-9]{1,2}, einheit: (?:stueck|flasche|kiste|fass|sack|pack)\)$/u,
-  // advertising-portal v2 § 4.1, § 4.4: the state of the own ad and the missing parts, words from fixed lists only.
+  // advertising-portal v2 § 4.1, § 4.4: the state of the own ad, the missing parts and the limit of the package; words from fixed lists and a number.
   /^advertising_campaign_state \(status: (?:draft|pending_review|rejected|approved|completed|paused|scheduled|active)\)$/u,
+  /^advertising_too_many_categories \(max: (?:[0-9]|10)\)$/u,
   /^advertising_campaign_incomplete \(missing: (?:creative(?:\.(?:title|body|cta_url))?|requested_package_id)(?:, (?:creative(?:\.(?:title|body|cta_url))?|requested_package_id)){0,4}\)$/u,
   /^meal_service_lost \(Mahlzeiten: [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:, [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}){0,19}\)$/u,
 ];

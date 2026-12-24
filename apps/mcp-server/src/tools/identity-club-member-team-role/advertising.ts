@@ -94,7 +94,8 @@ const packageOut = z.object({
   allowed_placements: z.array(z.string().max(60)).max(20).optional(),
 }).strip();
 const bookingOut = z.object({
-  id, campaign_id: uuid, campaign_name: text.nullable().optional(), advertiser_id: uuid, company_name: text.nullable().optional(),
+  // Only a booking from before v2 (`legacy`) has no campaign.
+  id, campaign_id: uuid.nullable(), campaign_name: text.nullable().optional(), advertiser_id: uuid, company_name: text.nullable().optional(),
   package_id: uuid.nullable().optional(), package_name: text.nullable().optional(), status: z.enum(BOOKING_STATES),
   price_cents: count, is_paid: z.boolean(), paid_on: day.nullable().optional(), payment_reference: text.nullable().optional(),
   offer_valid_until: day.nullable(), offer_expired: z.boolean(), duration_days: count.nullable(), included_impressions: count.nullable(),
@@ -159,7 +160,7 @@ const FORBIDDEN_TEXTS: Readonly<Record<string, string>> = {
   "Advertiser access required": ADVERTISING_ACCESS_REQUIRED,
   "Advertiser verification required": ADVERTISING_VERIFICATION_REQUIRED,
 };
-/** The service's codes a firm can meet (§ 1, § 4, § 5, § 6.4), each with its reviewed reason. */
+/** The service's codes a firm can meet (§ 1, § 4 to § 6.4), each with its reviewed reason. */
 const SERVICE_REASONS: Readonly<Record<string, string>> = {
   club_sponsor_no_platform_ads: "advertising_club_sponsor",
   creative_exists: "advertising_creative_exists",
@@ -167,7 +168,14 @@ const SERVICE_REASONS: Readonly<Record<string, string>> = {
   booking_exists: "advertising_booking_exists",
   booking_paid: "advertising_booking_paid",
   paused_by_platform: "advertising_paused_by_platform",
+  package_not_available: "advertising_package_not_available",
+  start_in_past: "advertising_start_in_past",
+  // The offer ended in the same moment, or the row is from before v2: there is nothing to cancel.
+  booking_state: "advertising_no_open_offer",
+  booking_legacy: "advertising_no_open_offer",
 };
+/** Refusals of the service; a reason nobody has reviewed for these actions is taken out of them. */
+const REFUSAL_CODES: ReadonlySet<string> = new Set(["PERMISSION_DENIED", "NOT_FOUND", "CONFLICT", "VALIDATION_FAILED"]);
 
 const asObject = (value: unknown): JsonObject => (value !== null && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : {});
 const stateReason = (status: unknown) =>
@@ -177,12 +185,16 @@ function incompleteReason(missing: unknown): string {
   return parts.length > 0 ? `advertising_campaign_incomplete (missing: ${[...new Set(parts)].join(", ")})` : "advertising_campaign_incomplete";
 }
 
+const categoriesReason = (max: unknown) => (typeof max === "number" && Number.isInteger(max) && max >= 0 && max <= 10
+  ? `advertising_too_many_categories (max: ${max})` : "advertising_too_many_categories");
+
 function reasonOf(code: string, detail: string | undefined, coded: JsonObject): string | null {
   if (detail === undefined) return null;
   if (code === "PERMISSION_DENIED") return Object.hasOwn(FORBIDDEN_TEXTS, detail) ? FORBIDDEN_TEXTS[detail]! : null;
   const word = detail.split(/[\s(:]/u)[0]!;
   if (word === "campaign_state") return stateReason(coded.status);
   if (word === "campaign_incomplete") return incompleteReason(coded.missing);
+  if (word === "too_many_categories") return categoriesReason(coded.max);
   return Object.hasOwn(SERVICE_REASONS, word) ? SERVICE_REASONS[word]! : null;
 }
 
@@ -205,9 +217,13 @@ async function ads(
     });
   } catch (error) {
     if (!isConnectorError(error)) throw error;
+    if (error.detail === undefined || !REFUSAL_CODES.has(error.code)) throw error;
+    // Without its reason the person reads the general sentence. The raw word could be a reviewed code of another
+    // service (note_required of the finances) and would then speak of something else.
     const detail = reasonOf(error.code, error.detail, answered.coded);
-    if (detail === null) throw error;
-    throw createConnectorError({ code: error.code, message: error.message, detail, request_id: context.request_id, retryable: error.retryable });
+    throw createConnectorError({
+      code: error.code, message: error.message, request_id: context.request_id, retryable: error.retryable, ...(detail === null ? {} : { detail }),
+    });
   }
 }
 
@@ -250,6 +266,9 @@ async function ownCampaign(client: ComvenioApiClient, context: RequestContext, i
   if (!account) throw accessRequired(context);
   return { account, campaign };
 }
+
+/** The latest booking of this contract; one from before v2 has no effect (§ 4.1 "Altbestand"). */
+const currentBooking = (campaign: Campaign): Booking | null => (campaign.booking?.legacy === true ? null : campaign.booking);
 
 /** § 5: exactly one creative per campaign; of several old ones the oldest counts. */
 async function oneCreative(client: ComvenioApiClient, context: RequestContext, campaignId: string): Promise<Creative | null> {
@@ -325,6 +344,10 @@ const prepareSubmit: K7ConfirmationPreparer = async (input, context, client) => 
   if (creative === null || wished === null || missing.length > 0) {
     throw refusal(context, "VALIDATION_FAILED", incompleteReason(missing), "Der Anzeige fehlen Angaben zum Einreichen.");
   }
+  const most = wished.max_target_categories ?? null;
+  if (most !== null && (campaign.targeting_config.categories ?? []).length > most) {
+    throw refusal(context, "VALIDATION_FAILED", categoriesReason(most), "Die Zielgruppe hat mehr Kategorien, als das Paket erlaubt.");
+  }
   const start = campaign.requested_start_on === null ? "so bald wie möglich" : `gewünscht ab ${german(campaign.requested_start_on)}`;
   return {
     safe_summary: `Reicht die Anzeige ${adName(campaign)} von ${firmName(account)} zur Prüfung ein und fragt ein Angebot an. ${packageWords(wished)} `
@@ -349,7 +372,10 @@ function changeEffect(campaign: Campaign, endsOn: string | null): string {
   }
 }
 
-const runningEnd = (campaign: Campaign): string | null => (campaign.booking?.status === "active" ? campaign.booking.ends_on : null);
+function runningEnd(campaign: Campaign): string | null {
+  const booking = currentBooking(campaign);
+  return booking?.status === "active" ? booking.ends_on : null;
+}
 
 const prepareCreativeUpdate: K7ConfirmationPreparer = async (input, context, client) => {
   const { account, campaign } = await ownCampaign(client, context, input);
@@ -374,7 +400,7 @@ const prepareCreativeUpdate: K7ConfirmationPreparer = async (input, context, cli
 const preparePause: K7ConfirmationPreparer = async (input, context, client) => {
   const { account, campaign } = await ownCampaign(client, context, input);
   requireState(campaign, context, "active", "scheduled");
-  const booking = released(bookingOut.extend({ starts_on: day, ends_on: day }), campaign.booking, context);
+  const booking = released(bookingOut.extend({ starts_on: day, ends_on: day }), currentBooking(campaign), context);
   const start = campaign.status === "scheduled"
     ? `Der Beginn am ${german(booking.starts_on)} bleibt; solange sie pausiert ist, erscheint sie auch danach nicht.`
     : "Sie ist dann nicht mehr zu sehen.";
@@ -394,7 +420,7 @@ function refusePaid(booking: Booking | null, context: RequestContext): void {
 
 const prepareOfferCancel: K7ConfirmationPreparer = async (input, context, client) => {
   const { campaign } = await ownCampaign(client, context, input);
-  const booking = campaign.booking;
+  const booking = currentBooking(campaign);
   refusePaid(booking, context);
   if (booking === null || booking.status !== "pending_payment") {
     throw refusal(context, "CONFLICT", "advertising_no_open_offer", "Für die Anzeige liegt kein offenes Angebot vor.");
@@ -412,8 +438,8 @@ const prepareOfferRequest: K7ConfirmationPreparer = async (input, context, clien
   const { account, campaign } = await ownCampaign(client, context, input);
   requireState(campaign, context, "approved");
   requireVerified(account, context);
-  const booking = campaign.booking;
-  // The contract names an expired offer (§ 4.2) but not one that was paid late; the money is never given up here.
+  const booking = currentBooking(campaign);
+  // Paid after its last day an offer is not over (§ 6.3); the money is never given up here.
   refusePaid(booking, context);
   const open = booking?.status === "pending_payment" ? booking : null;
   if (open !== null && !open.offer_expired) throw refusal(context, "CONFLICT", "advertising_offer_open", "Für die Anzeige liegt schon ein Angebot vor.");

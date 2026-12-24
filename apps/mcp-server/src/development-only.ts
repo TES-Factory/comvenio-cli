@@ -73,7 +73,7 @@ export const DEVELOPMENT_RELEASED_ACTION_IDS: ReadonlySet<string> = new Set([
   "cai.club.47.studio_sign_in_permission_revoke",
   "cai.task.15.help_offer",
   // advertising-portal v2 § 12 (feature 2026-12-24-1/S8): the marketing-service answers this contract on DEV first. An
-  // entry leaves this list with the PROD release of v2, which Tom decides.
+  // entry leaves this list with the PROD release of v2.
   "cai.advertising.01.account_list",
   "cai.advertising.02.package_list",
   "cai.advertising.03.campaign_list",

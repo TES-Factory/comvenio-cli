@@ -69,7 +69,7 @@ Name, Zielgruppe und Wunschtag änderst du mit `cai.advertising.07.campaign_upda
 
 ### Den Stand lesen
 
-`cai.advertising.04.campaign_show` zeigt Kampagne, Werbemittel und die letzte Buchung (`booking`). `delivery_blocked` sagt, warum eine laufende Anzeige gerade nicht zu sehen ist: `account_not_verified` (dein Konto ist nicht verifiziert) oder `ads_disabled` (Comvenio liefert gerade keine Anzeigen aus). In der Buchung stehen Preis, Laufzeit (`starts_on` bis `ends_on`), `delivered_impressions` und `clicks`. „Bis zu“ heißt: Die Anzeige endet am letzten Tag, auch wenn es weniger Einblendungen geworden sind.
+`cai.advertising.04.campaign_show` zeigt Kampagne, Werbemittel und die letzte Buchung (`booking`). `delivery_blocked` sagt, warum eine laufende Anzeige gerade nicht zu sehen ist: `account_not_verified` (dein Konto ist nicht verifiziert) oder `ads_disabled` (Comvenio liefert gerade keine Anzeigen aus). In der Buchung stehen Preis, Laufzeit (`starts_on` bis `ends_on`), `delivered_impressions` und `clicks`. „Bis zu“ heißt: Die Anzeige endet am letzten Tag, auch wenn es weniger Einblendungen geworden sind. Eine Buchung mit `legacy: true` stammt aus der Zeit vor der heutigen Plattformwerbung und hat keine Wirkung mehr.
 
 ### Was nur Comvenio macht
 
@@ -147,6 +147,6 @@ comvenio action call cai.advertising.14.offer_request --input '{"campaign_id":"<
 ## Fehler
 
 - `PERMISSION_DENIED` mit `advertising_access_required` oder `advertising_verification_required`: Zu deiner Anmeldung gehört kein solches Werbekonto, oder es ist nicht verifiziert. Mehr: `comvenio help fehler PERMISSION_DENIED`
-- `VALIDATION_FAILED` mit `advertising_campaign_incomplete` oder `advertising_invalid_link`: Zum Einreichen fehlt etwas (der Grund nennt es), oder der Link passt nicht. Mehr: `comvenio help fehler VALIDATION_FAILED`
+- `VALIDATION_FAILED` mit einem Grund, der mit `advertising_` beginnt: Zum Einreichen fehlt etwas (der Grund nennt es), oder Link, Paket, Zielgruppe oder Wunschtag passen nicht. Mehr: `comvenio help fehler VALIDATION_FAILED`
 - `CONFLICT` mit einem Grund, der mit `advertising_` beginnt: Der Stand der Anzeige oder ihres Angebots lässt den Schritt nicht zu, oder etwas hat sich seit der Vorschau geändert. Mehr: `comvenio help fehler CONFLICT`
 - `OUTCOME_UNKNOWN`: Die Antwort blieb aus. Lies zuerst den Stand mit `cai.advertising.04.campaign_show` und wiederhole nur, was noch fehlt. Mehr: `comvenio help fehler OUTCOME_UNKNOWN`

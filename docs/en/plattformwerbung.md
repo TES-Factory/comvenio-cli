@@ -69,7 +69,7 @@ You change name, target group and wished day with `cai.advertising.07.campaign_u
 
 ### Reading the state
 
-`cai.advertising.04.campaign_show` shows campaign, creative and the latest booking (`booking`). `delivery_blocked` says why a running ad is not visible right now: `account_not_verified` (your account is not verified) or `ads_disabled` (Comvenio is not delivering ads at the moment). The booking holds price, term (`starts_on` to `ends_on`), `delivered_impressions` and `clicks`. "Up to" means: the ad ends on the last day, even if there were fewer impressions.
+`cai.advertising.04.campaign_show` shows campaign, creative and the latest booking (`booking`). `delivery_blocked` says why a running ad is not visible right now: `account_not_verified` (your account is not verified) or `ads_disabled` (Comvenio is not delivering ads at the moment). The booking holds price, term (`starts_on` to `ends_on`), `delivered_impressions` and `clicks`. "Up to" means: the ad ends on the last day, even if there were fewer impressions. A booking with `legacy: true` is from before today's platform advertising and has no effect any more.
 
 ### What only Comvenio does
 
@@ -147,6 +147,6 @@ comvenio action call cai.advertising.14.offer_request --input '{"campaign_id":"<
 ## Errors
 
 - `PERMISSION_DENIED` with `advertising_access_required` or `advertising_verification_required`: your sign-in has no such advertising account, or the account is not verified. More: `comvenio help fehler PERMISSION_DENIED`
-- `VALIDATION_FAILED` with `advertising_campaign_incomplete` or `advertising_invalid_link`: something is missing for the submission (the reason names it), or the link does not fit. More: `comvenio help fehler VALIDATION_FAILED`
+- `VALIDATION_FAILED` with a reason that starts with `advertising_`: something is missing for the submission (the reason names it), or link, package, target group or wished day do not fit. More: `comvenio help fehler VALIDATION_FAILED`
 - `CONFLICT` with a reason that starts with `advertising_`: the state of the ad or its offer does not allow the step, or something changed since the preview. More: `comvenio help fehler CONFLICT`
 - `OUTCOME_UNKNOWN`: the answer did not arrive. Read the state with `cai.advertising.04.campaign_show` first and repeat only what is still missing. More: `comvenio help fehler OUTCOME_UNKNOWN`
