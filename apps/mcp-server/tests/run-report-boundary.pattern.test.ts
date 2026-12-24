@@ -116,6 +116,8 @@ const CONTENT: Record<string, { fields: readonly string[]; why: string }> = {
   // Festival requests (event-anfrage v1 § 3.3): the preview names fest and purpose only.
   "cai.event.39.festival_requests": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
   "cai.club.41.event_copy_defaults": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (event-plan/preview.ts); the texts of the club stage are typed values of the club itself (event-copy v1 § 3)" },
+  // The club's Instagram connections (fest-social-publishing v1 § 2): the summary never names the account.
+  "cai.club.48.social_connections": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
   "cai.plan.14.model": { fields: [".model.note", ".preview.summary"], why: "the club's own note on its 3D site plan, and the connector's fixed sentence of the confirmation preview (event-plan/preview.ts)" },
   // Saalplanung (event-festival-catering v4 § 4, event-lageplan-3d v2 § 4.4): the connector's fixed
   // sentence of the confirmation preview (unlock; confirm allergens).

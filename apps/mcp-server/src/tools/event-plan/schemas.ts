@@ -4,6 +4,7 @@ import { z } from "zod";
 import { isIanaTimeZone } from "./calendar.ts";
 import { FESTIVAL_SETUP_STEPS, festivalSetupAnswer, showsFollowUpState } from "./festival-setup.ts";
 import { FESTIVAL_LEAD_MAX, festivalLeadAnswer, showsSentLead } from "./festival-lead.ts";
+import { planPointSaved } from "./plan-point.ts";
 import { publicAddressAnswer, publicAddressCheckAnswer, showsSavedAddress, SUBPAGE_KEYS } from "./public-address.ts";
 import { SCAFFOLD_LIMITS, slotPrecheck } from "./scaffold-count.ts";
 import {
@@ -53,6 +54,7 @@ const publicAddressFields = {
 } as const;
 const union = (items: [z.ZodObject<any>, z.ZodObject<any>, ...z.ZodObject<any>[]]) => z.discriminatedUnion("operation", items);
 const output = z.json();
+const connectionId = z.string().uuid().describe("Kennung der Verbindung aus list.");
 /** event-copy v1 § 1.2 herkunft. */
 const EVENT_COPY_ORIGINS = ["standard", "unerreichbar", "systemvorgabe", "planer"] as const;
 /** cai.event.23 set and cai.club.41 set (event-copy v1 § 5.2): unchanged form, strings only, 1-100 keys. */
@@ -531,6 +533,15 @@ const guestCapabilitiesOut = z.object({
   view_codes_enabled: z.boolean(),
 }).strict();
 const viewCodesSummaryOut = z.object({ active: z.number().int().min(0), revoked: z.number().int().min(0) }).strict();
+/** guest-clubs v2 § 11.3: the state of the host's own data for the privacy notice; missing names the fields. */
+const organizerCheckOut = z.object({
+  state: z.enum(["complete", "incomplete", "unavailable"]), missing: z.array(z.enum(["name", "address", "postal_code", "city", "email"])).max(5),
+}).strict();
+/** v6 § 2.3: the view codes of the guest club's own page, never a code or a hash. */
+const ownViewCodesOut = z.object({
+  own_view_codes: z.array(z.object({ id: uuid, created_at: time, created_via: optText(20), read_until: time, revoked: z.boolean() }).strict()).max(500),
+}).strict();
+const ownViewCodeRevokedOut = z.object({ revoked: z.literal(true), code_id: uuid }).strict();
 const linkRequestOut = z.object({
   id: uuid, guest_club_id: uuid, club_id: uuid, club_name: optText(255), state: z.string().max(20),
   created_at: time, expires_at: time, approved_at: time,
@@ -753,6 +764,13 @@ const previewEffectOut = z.object({
   // Greetings that stay off the public page for missing rights (public-sections v2 § 6.2).
   greetings_without_text_rights: z.number().int().min(0).max(100).optional(),
   photos_without_rights: z.number().int().min(0).max(100).optional(),
+  // lageplan-3d v6.1 § 3: the point before and after the change (metres, percent of the image, group id).
+  position_before: z.array(z.number()).max(3).nullable().optional(),
+  position_after: z.array(z.number()).max(3).nullable().optional(),
+  image_before: z.array(z.number()).max(2).nullable().optional(),
+  image_after: z.array(z.number()).max(2).nullable().optional(),
+  group_before: z.string().max(32).nullable().optional(),
+  group_after: z.string().max(32).nullable().optional(),
   // The privacy statement at the meal note, shown before a meal report (catering v2 § 1.2).
   notice: z.string().max(4_000).optional(),
   notice_version: z.string().max(200).nullable().optional(),
@@ -840,6 +858,7 @@ const guestClubOutput = z.union([
   // guest-clubs v6 § 6.7, § 2.3, § 7, § 8.3; public-sections v4 § 2.4; lageplan-3d v5 § 1 (never a code).
   guestCapabilitiesOut, viewCodesSummaryOut, z.object({ link_requests: z.array(linkRequestOut).max(500) }), linkRequestOut,
   guestSettingsOut, guestProgramOut, guestSurroundingsOut, z.null(),
+  organizerCheckOut, ownViewCodesOut, ownViewCodeRevokedOut,
 ]);
 const paradeGroupOut = z.object({
   id: uuid,
@@ -1029,6 +1048,8 @@ const festivalOutput = z.union([
     durchsicht: z.array(z.object({ feld: z.string().max(120), text: z.string().max(6_000) })).max(2_000).optional(),
   }),
   templateApplyOut,
+  // event-festival-checklist § 8.2: true when the dates of the checklist arrived, false while they are still pending.
+  z.object({ checklist_synced: z.boolean().nullable() }).strict(),
   z.null(),
 ]);
 
@@ -1873,7 +1894,12 @@ const plan3dModelOut = z.object({
   persons_task: z.string().max(300).optional(),
   // lageplan-3d v2 § 2.3, § 6: the special names found in an inner model (eingang, fahnenwand_<n>, …).
   special_names: z.array(z.string().max(64)).max(200),
+  // v6.1 § 2: the version of the stored model, for expected_etag of point_set.
+  etag: z.string().max(200).nullable().optional(),
 });
+/** v6.1 § 3.3: metres from the origin, at most 1,000 to each side and -50 to 200 in height (narrower than set). */
+const groundMetres = z.number().finite().min(-1_000).max(1_000);
+const pointPosition = z.tuple([groundMetres, groundMetres, z.number().finite().min(-50).max(200)]);
 // The public plan (catering v4 § 5, lageplan-3d v2 § 1.3): tables only in the public form; the
 // tent's public area (tent_area_id) decides which card the tent shows.
 const publicPlanTableOut = z.object({
@@ -2107,6 +2133,10 @@ const anchorOutput = z.discriminatedUnion("quelle", [
   z.object({ quelle: z.literal("moments"), items: z.array(anchorMomentOut).max(24), unexpected_fields: z.array(z.string().max(100)).max(100) }).strict(),
   tagged("menus", anchorMenuOut, 200),
   single("live", anchorLiveOut),
+  // event-seite-geruest v5 § 1: one window of a public area on the festival day; area_event_id: the festival or the day.
+  tagged("festival_day_areas", z.object({
+    area_id: uuid, area_event_id: uuid, name: z.string().max(500), kurztext: optText(2_000), farbe: optText(20), von: when, bis: when,
+  }), 500),
 ]);
 
 // The club's festival requests (event-anfrage v1 § 3.3 "Zeile"). Without inhalt the row names the
@@ -2284,6 +2314,12 @@ const einsatzKontakteOutput = z.object({
   }).strip()).max(20),
 }).strip();
 
+/** festival-overview v1 § 4: at most two festivals; planer: the person plans it, laeuft: it is running now. */
+const festivalHintsOutput = z.object({
+  festival_hints: z.array(z.object({
+    event_id: uuid, title: z.string().max(500), start_time: z.string().max(64).nullable(), end_time: z.string().max(64), laeuft: z.boolean(), planer: z.boolean(),
+  }).strict()).max(2),
+}).strict();
 /** Shared fields of cai.event.41 (festival-overview v1.1 § 2.1, § 4.1): the festival's root and the optional day. */
 const overviewEvent = uuid.describe("Kennung der Festwurzel (des Fests, nicht eines Festtags).");
 const overviewTag = uuid.optional().describe("Festtag (Kennung des Festtags dieses Fests): nur dieser Tag; ohne Angabe das ganze Fest (festival_overview) bzw. der Tag von heute (einsatz_kontakte).");
@@ -2565,6 +2601,23 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     branch("set", { values: copyValues }),
     branch("reset", copyResetNames, true).superRefine(exactlyOneResetName),
   ]), copyDefaultsOut()),
+  // fest-social-publishing v1 § 2: connecting needs the login at Instagram in the browser, so there is no operation for it.
+  "cai.club.48.social_connections": contract(union([
+    branch("list", {}),
+    branch("check", { connection_id: connectionId }),
+    branch("disconnect", { connection_id: connectionId }, true),
+  ]), z.union([
+    confirmationPreviewOut,
+    z.object({
+      available: z.boolean(),
+      connections: z.array(z.object({
+        id: uuid, instagram_username: z.string().max(255).nullable(), status: z.string().max(20), lock_reason: z.string().max(64).nullable(),
+        environment: z.string().max(20).nullable(), created_at: z.string().max(64).nullable(), access_expires_at: z.string().max(64).nullable(),
+      }).strict()).max(200),
+    }).strict(),
+    z.object({ id: uuid, connection_ok: z.boolean(), lock_reason: z.string().max(64).nullable() }).strict(),
+    z.object({ id: uuid, status: z.string().max(20), locked_publications: z.number().int().min(0) }).strict(),
+  ])),
   "cai.event.24.dj_settings_and_request_workflows": contract(union([branch("settings", { event_id: uuid }), branch("requests", { event_id: uuid }), branch("settings_set", { event_id: uuid, enabled: z.boolean().optional(), requests_open: z.boolean().optional(), max_requests_per_user: z.number().int().min(0).max(100).optional() }), branch("request_status", { request_id: uuid, status: z.enum(["played", "rejected", "pending"]) }), branch("reset", { event_id: uuid }, true)])),
   "cai.event.25.external_sync_workflows": contract(union([branch("list", {}), branch("add", { sync: syncData }), branch("show", { sync_id: uuid }), branch("update", { sync_id: uuid, changes: changesOf(syncData) }), branch("delete", { sync_id: uuid }, true), branch("matches", { sync_id: uuid }), branch("run", {}, true), branch("stats", {}), branch("provider_run", { provider_id: z.string().min(1).max(160) }, true)])),
   "cai.event.26.instance_previous_next_compare_clone_next": contract(union([branch("previous", { event_id: uuid }), branch("next", { event_id: uuid }), branch("compare", { event_id: uuid }), branch("clone_next", { event_id: uuid, start_time: dateTime.optional() })])),
@@ -2584,6 +2637,10 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     branch("guest_surroundings_get", { event_id: uuid, plan_id: uuid }),
     branch("guest_surroundings_set", { event_id: uuid, plan_id: uuid, version: rowVersion.optional().describe("Fassung aus guest_surroundings_get; ohne Fassung wird erstmals angelegt."), ...guestSurroundingsIn }, true),
     branch("guest_surroundings_delete", { event_id: uuid, plan_id: uuid, version: rowVersion }, true),
+    // guest-clubs v2 § 11.3 (planner) and v6 § 2.3 (the guest club's own view codes).
+    branch("organizer_check", { event_id: uuid }),
+    branch("own_view_codes", { event_id: uuid, guest_club_id: uuid }),
+    branch("revoke_own_view_code", { event_id: uuid, guest_club_id: uuid, code_id: uuid.describe("Kennung des Ansehen-Codes aus own_view_codes (nicht der Code selbst).") }, true),
   ]).superRefine((value, ctx) => {
     // Withdrawal only switches off (catering v1 § 12.1, guest-clubs v3 § 1); at least one switch.
     if (value.operation === "withdraw" && value.public_consent === undefined && value.table_public === undefined) {
@@ -2605,7 +2662,7 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     branch("templates_set", { version: rowVersion, templates: z.array(roleTemplateIn).max(40) }, true),
   ]), festivalRoleTypesOutput, { set: rolesFlagSaved("types"), templates_set: rolesFlagSaved("templates") }),
   "cai.event.30.parade_get_set_export": contract(union([branch("get", { event_id: uuid }), branch("set", { event_id: uuid, version: rowVersion, groups: z.array(paradeGroup).max(300), confirm_drop_assembly_group_ids: z.array(uuid).max(300).optional().describe("Gruppen mit Treffzeit oder Aufstellort, die wegfallen dürfen (public-sections v4 § 1.3).") }, true), branch("export", { event_id: uuid })]), paradeOutput),
-  "cai.event.31.festival_kinds_profile_template_apply": contract(union([branch("kinds", {}), branch("profile", { event_id: uuid, durchsicht: z.boolean().optional().describe("Zusätzlich alle öffentlichen Freitexte von Profil und Aufstellung zur Durchsicht auflisten (Namen und Privatadressen prüfen).") }), branch("profile_set", { event_id: uuid, version: rowVersion.optional(), profile: festivalProfileIn }, true), branch("template_apply", { event_id: uuid, kind: festivalKind, create_days: z.boolean().default(true), create_areas: z.boolean().default(true), create_program: z.boolean().default(true), create_checklist: z.boolean().default(true) }, true)]), festivalOutput),
+  "cai.event.31.festival_kinds_profile_template_apply": contract(union([branch("kinds", {}), branch("profile", { event_id: uuid, durchsicht: z.boolean().optional().describe("Zusätzlich alle öffentlichen Freitexte von Profil und Aufstellung zur Durchsicht auflisten (Namen und Privatadressen prüfen).") }), branch("profile_set", { event_id: uuid, version: rowVersion.optional(), profile: festivalProfileIn }, true), branch("template_apply", { event_id: uuid, kind: festivalKind, create_days: z.boolean().default(true), create_areas: z.boolean().default(true), create_program: z.boolean().default(true), create_checklist: z.boolean().default(true) }, true), branch("checklist_sync", { event_id: uuid })]), festivalOutput),
   "cai.event.32.meal_get_set_orders_summary_export_order": contract(union([
     branch("get", { event_id: uuid }),
     // catering v4.2 § 2.2: stored meals with service fields that may go.
@@ -2822,6 +2879,7 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     branch("menus", { event_id: uuid }),
     // event-live-status v1 § 5 "Kein Zeitparameter": the public route takes no moment, so no zeitpunkt.
     branch("live", { event_id: uuid }),
+    branch("festival_day_areas", { event_id: uuid.describe("Kennung des veröffentlichten Festtags (nicht des Fests).") }),
   ]), anchorOutput),
   // event-anfrage v1 § 3.3, § 3.6, § 4.4. inhalt: the content of the row only when asked for.
   "cai.event.39.festival_requests": contract(union([
@@ -2845,7 +2903,9 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
   "cai.event.41.festival_overview": contract(union([
     branch("festival_overview", { event_id: overviewEvent, tag: overviewTag }),
     branch("einsatz_kontakte", { event_id: overviewEvent, tag: overviewTag }),
-  ]), z.union([festivalOverviewOutput, einsatzKontakteOutput])),
+    // festival-overview v1 § 4: the next two festivals of the selected club; no event is named.
+    branch("festival_hints", {}),
+  ]), z.union([festivalOverviewOutput, einsatzKontakteOutput, festivalHintsOutput])),
   // festival-setup v1 § 2, § 6: the festival root's event id; the answer of § 2 unchanged (null stays null, FS-A6).
   "cai.event.48.festival_setup": contract(branch("festival_setup", {
     event_id: uuid.describe("Kennung der Festwurzel (des Fests, nicht eines Festtags)."),
@@ -2926,7 +2986,9 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     // festival-areas v1 § 4.2, § 4.3, § 8: the card rule of an area on one festival day (event_id = the festival day).
     branch("day_rule", { event_id: uuid.describe("Kennung des Festtags."), event_area_id: uuid.describe("Bereich der Festwurzel."), mode: z.enum(DAY_RULE_MODES).describe("wie_fest: die Karten des Fests; eigene: die Karten dieses Tags; keine: an diesem Tag keine Karte.") }, true),
     branch("day_rule_reset", { event_id: uuid.describe("Kennung des Festtags."), event_area_id: uuid.describe("Bereich der Festwurzel.") }, true),
-    branch("day_rule_show", { event_id: uuid.describe("Kennung des Fests."), event_area_id: uuid, day_event_id: uuid.optional().describe("Festtag; ohne Angabe die Karten des Fests.") })]), output, { sold_out: soldOutSwitched, day_rule: dayRuleSaved, day_rule_reset: dayRuleReset }),
+    branch("day_rule_show", { event_id: uuid.describe("Kennung des Fests."), event_area_id: uuid, day_event_id: uuid.optional().describe("Festtag; ohne Angabe die Karten des Fests.") }),
+    // menu-sold-out-staff v1.1 § 2: the cards of one area as its bar staff sees them.
+    branch("staff_menus", { event_area_id: uuid.describe("Bereich des Fests oder des Festtags."), day_event_id: uuid.optional().describe("Festtag; bei einem Fest mit zusammengeführten Bereichen nötig.") })]), output, { sold_out: soldOutSwitched, day_rule: dayRuleSaved, day_rule_reset: dayRuleReset }),
 
   "cai.plan.01.list": contract(plain({ event_id: uuid })),
   "cai.plan.02.show": contract(plain({ plan_id: uuid })),
@@ -2944,9 +3006,21 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
   "cai.plan.14.model": contract(union([
     branch("show", { plan_id: uuid }),
     branch("set", { plan_id: uuid, model: plan3dModel, origin_unchanged: z.literal(true).optional().describe("Bestätigung (lageplan-3d v3 § 6.5): Das neue Modell hat denselben Ursprung und dieselbe Nordrichtung wie das bisherige. Verlangt, solange eine Umgebung gesetzt ist; sonst die Umgebung neu setzen.") }, true),
+    // v6.1 § 3: one point under the version read; a missing field stays, null clears image or group.
+    branch("point_set", {
+      plan_id: uuid, area_id: uuid.describe("Bereich, zu dem der Punkt gehört."),
+      expected_etag: expectedEtag.describe("Fassung des Modells aus show (Feld etag)."),
+      position: pointPosition.optional().describe("Neue Lage [Ost, Nord, Höhe] in Metern vom Ursprung des Modells: Ost und Nord je -1000 bis 1000, Höhe -50 bis 200."),
+      image: z.tuple([imagePercent, imagePercent]).nullable().optional().describe("Lage im Ersatzbild in Prozent von links oben; null entfernt sie. Nötig mit position, wenn der Punkt schon eine hat."),
+      group: groupId.nullable().optional().describe("Kennung einer Gruppe des Modells; null nimmt den Punkt aus jeder Gruppe."),
+    }, true).superRefine((value, ctx) => {
+      if (value.position === undefined && value.image === undefined && value.group === undefined) {
+        ctx.addIssue({ code: "custom", path: ["position"], message: "Mindestens eines von position, image oder group angeben." });
+      }
+    }),
     branch("remove", { plan_id: uuid }, true),
     branch("public_map", { plan_id: uuid }),
-  ]), plan3dOutput),
+  ]), plan3dOutput, { point_set: planPointSaved }),
   // Surroundings of a main plan (lageplan-3d v3 § 2): set replaces the whole resource; the first set sends
   // create: true (If-None-Match: *), every other write the etag of show (If-Match).
   "cai.plan.16.surroundings": contract(union([

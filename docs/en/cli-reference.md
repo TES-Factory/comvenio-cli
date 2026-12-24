@@ -211,7 +211,7 @@ comvenio action call cai.verify.01.url \
 - `cai.plan.11.export` — export (change with confirmation) · Scopes: `files.export`, `event.read`
 - `cai.plan.12.illustrate` — illustrate (change with confirmation) · Scopes: `files.export`, `event.read`
 - `cai.plan.13.compose` — compose (change with confirmation) · Scopes: `files.write`, `event.write`
-- `cai.plan.14.model` — show, set, remove, public_map (read, change with confirmation) · Scopes: `event.read`, `event.write`
+- `cai.plan.14.model` — show, set, point_set, remove, public_map (read, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.plan.15.layout` — show, lock, unlock, pin, keep_clear (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.plan.16.surroundings` — show, set, remove (read, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.plan.17.surfaces` — show, set (read, change with confirmation) · Scopes: `event.read`, `event.write`

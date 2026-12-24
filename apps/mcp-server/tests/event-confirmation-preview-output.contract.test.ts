@@ -44,6 +44,21 @@ const client = {
     // The announcement's own preview (festival-announcement v1.1 § 2.6).
     : r.path === `/events/${event}/announcements/vorschau`
     ? { vorschau_id: post, adressiert: 31, gueltig_bis: "2027-06-12T18:05:00+02:00", push: { title: "Durchsage: FEST-SIM Gründungsfest", body: "TEST" } }
+    // A view code of the guest club's own page (guest-clubs v6 § 2.3): the own invitation and its codes, never the event.
+    : r.path === `/events/${event}/guest-clubs/mine`
+    ? [{ id: post, invited_club_id: club, festival_title: "FEST-SIM Gründungsfest" }]
+    : r.path === `/events/${event}/guest-clubs/${post}/account-view-codes`
+    ? [{ id: report, created_at: "2027-01-01T10:00:00Z", created_via: "account", read_until: null, revoked: false }]
+    // One point of the 3D model (event-lageplan-3d v6.1 § 3): the plan's event, the model, the model of the page.
+    : r.path === `/events/map-plans/${post}/map`
+    ? { plan: { id: post, event_id: event } }
+    : r.path === `/events/map-plans/${post}/model`
+    ? { etag: '"v1"', stale: false, groups: [{ id: "essen", name: "Essen" }], points: [{ area_id: report, group: null, position: [1, 2, 3], image: [10, 20] }] }
+    : r.path === `/public/map-plans/${post}/model`
+    ? { groups: [], points: [{ area_id: report }] }
+    // The club's Instagram connections (fest-social-publishing v1 § 2).
+    : r.path === `/clubs/${club}/social-connections`
+    ? { available: true, connections: [{ id: post, instagram_username: "beispielverein", status: "active", lock_reason: null }] }
     : r.path === `/events/${event}/guest-capabilities`
     ? { guest_clubs: "v6", public_sections: "v4", catering: "v4.2", lageplan: "v5", view_codes_enabled: false }
     : ({ id: event, club_id: club, title: "FEST-SIM Gründungsfest", status: "planned", visibility_scope: "public", start_time: "2027-06-12T18:00:00+02:00", end_time: null }),
@@ -78,7 +93,7 @@ describe("the preview of every confirmed event operation fits its published outp
 
   for (const [definition, operation] of confirmed) {
     test(`${definition.action_id} ${operation.operation}`, async () => {
-      const input = { club_id: club, operation: operation.operation, event_id: event, anfrage_id: request, post_id: post, report_id: report, entscheidung: "bleibt", begruendung: "Passt.", merge_run_id: mergeRun, plan_hash: planHash, text: "TEST", ziel: "alle", path: "Gründungsfest", preview_title: "TEST", preview_description: "TEST", name: "sommerfest", key: "map", publication_id: post, reason_text: "TEST" };
+      const input = { club_id: club, operation: operation.operation, event_id: event, anfrage_id: request, post_id: post, report_id: report, entscheidung: "bleibt", begruendung: "Passt.", merge_run_id: mergeRun, plan_hash: planHash, text: "TEST", ziel: "alle", path: "Gründungsfest", preview_title: "TEST", preview_description: "TEST", name: "sommerfest", key: "map", guest_club_id: post, code_id: report, plan_id: post, area_id: report, expected_etag: "v1", position: [4, 5, 6], image: [30, 40], group: "essen", connection_id: post, publication_id: post, reason_text: "TEST" };
       const preview = await buildEventPreview(definition, operation, input, context, client);
       let wrote = false;
       const result = await new EventConfirmationPolicy().confirmOrPreview(

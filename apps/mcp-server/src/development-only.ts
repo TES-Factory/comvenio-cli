@@ -71,6 +71,8 @@ export const DEVELOPMENT_RELEASED_ACTION_IDS: ReadonlySet<string> = new Set([
   "cai.club.45.studio_sign_in_permission_get",
   "cai.club.46.studio_sign_in_permission_set",
   "cai.club.47.studio_sign_in_permission_revoke",
+  // fest-social-publishing v1 § 2: the club's Instagram connections; the event-service has the routes on dev only.
+  "cai.club.48.social_connections",
   "cai.task.15.help_offer",
 ]);
 /**

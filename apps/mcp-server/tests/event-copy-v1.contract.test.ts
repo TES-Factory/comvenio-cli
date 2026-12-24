@@ -286,7 +286,7 @@ describe("§ 5.4: cai.club.41.event_copy_defaults (club stage)", () => {
     expect(ops.set!.backend_routes.map((r) => `${r.method} ${r.service} ${r.normalized_path_template}`)).toEqual(["PATCH club /clubs/{club_id}/event-copy-defaults"]);
     expect(ops.reset!.backend_routes.map((r) => `${r.method} ${r.service} ${r.normalized_path_template}`)).toEqual(["POST club /clubs/{club_id}/event-copy-defaults/zuruecksetzen"]);
     // Every K8 domain has its own tool set; the K8 domains are event, plan and club.
-    expect(Object.values(K8_ACTION_DEFINITIONS).filter((item) => item.domain === "club").map((item) => item.action_id)).toEqual([CLUB]);
+    expect(Object.values(K8_ACTION_DEFINITIONS).filter((item) => item.domain === "club").map((item) => item.action_id)).toEqual([CLUB, "cai.club.48.social_connections"]);
   });
   test("list: the entries with anzeigbar as a word", async () => {
     const answer = { fassung: "event-copy/v1", eintraege: [

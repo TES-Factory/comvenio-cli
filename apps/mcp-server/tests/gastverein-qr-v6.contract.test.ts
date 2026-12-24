@@ -142,13 +142,15 @@ describe("guest-clubs v6 § 11: the new operations of cai.event.29", () => {
       expect(ops[name]!.backend_routes.some((r) => r.method === "GET" && r.purpose === "preflight" && r.normalized_path_template === "/events/{event_id}/guest-capabilities")).toBe(true);
     }
   });
+  // The own view codes (list, revoke) never carry a code: GuestClubViewCodeRead names id, times and origin only. Creating
+  // one answers with the code itself and stays out (event-calls-complete.contract.test.ts checks the outputs).
   test("no letter-code, no route with a code, no view code created by the CLI (GQ-A4)", () => {
     for (const definition of Object.values(K8_ACTION_DEFINITIONS)) {
       expect(Object.keys(definition.operations).some((name) => /letter/u.test(name))).toBe(false);
       for (const operation of Object.values(definition.operations)) {
         for (const r of operation.backend_routes) {
-          expect(r.normalized_path_template).not.toMatch(/letter-code|\/public\/guest-club|account-view-codes|link-request\/\{[a-z_]+\}\/complete/u);
-          expect(r.method === "POST" && /\/view-codes$/u.test(r.normalized_path_template)).toBe(false);
+          expect(r.normalized_path_template).not.toMatch(/letter-code|\/public\/guest-club|link-request\/\{[a-z_]+\}\/complete/u);
+          expect(r.method === "POST" && /view-codes$/u.test(r.normalized_path_template)).toBe(false);
         }
       }
     }

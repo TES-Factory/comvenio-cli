@@ -180,6 +180,23 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "surroundings_version_conflict",
   "surroundings_unknown_service",
   "surroundings_origin_unconfirmed",
+  // An operation whose service route is not on this environment yet (older-service.ts, cai.event.28/29/31, cai.plan.14):
+  // named by the connector from FastAPI's own 404/405, it says nothing about an object.
+  "event_function_unknown_service",
+  // cai.plan.14 point_set (event-lageplan-3d v6.1 § 3.4): the version changed (412), and the 404s of the route, which
+  // pass only for this action (REVIEWED_NOT_FOUND) after the CLI's club check of the plan.
+  "plan_model_version_conflict",
+  "plan_model_missing",
+  "plan_point_not_found",
+  // cai.club.48.social_connections: not in the list of the selected club (the same answer for a foreign one), and 502 of
+  // the check, which changed nothing (social-connections.ts).
+  "social_connection_not_found",
+  "social_instagram_unavailable",
+  // cai.event.29 revoke_own_view_code, cai.event.31 checklist_sync, cai.event.38 festival_day_areas: a 404 of the
+  // service, named by the handlers after the club check; each passes only for its action (REVIEWED_NOT_FOUND).
+  "view_code_not_found",
+  "festival_profile_missing",
+  "festival_day_not_public",
   // cai.plan.17.surfaces (event-lageplan-3d v3.2 § 1, § 6): a changed version, an older service.
   "surfaces_version_conflict",
   "surfaces_unknown_service",
@@ -551,6 +568,11 @@ const COLON_DETAIL_FORMS: ReadonlyMap<string, { texts: ReadonlySet<string>; tabs
   ["plan_3d_invalid", {
     // v3 § 7.2, § 7.3: names of festival roles in the model (persons_unavailable for now, persons: a role of another festival).
     texts: new Set(["model", "image", "file", "points", "text", "plan", "persons_unavailable", "persons"]),
+    tabs: false,
+  }],
+  // The checks of one point (event-lageplan-3d v6.1 § 3.4): "plan_point_invalid: <part>" names the caller's own body.
+  ["plan_point_invalid", {
+    texts: new Set(["form", "position", "image", "group", "area", "model", "plan"]),
     tabs: false,
   }],
   // The checks of the surroundings of a 3D plan (event-lageplan-3d v3 § 2.6): "plan_surroundings_invalid: <part>".
@@ -1055,6 +1077,17 @@ const REVIEWED_NOT_FOUND: ReadonlyMap<string, string> = new Map([
   ["area_merge_lauf_unbekannt", "cai.event.44.area_merge"],
   // event-loeschen v1 § 2.1, § 2.6: the event is unknown; the service answers an event of another club the same way.
   ["event_delete_event_nicht_gefunden", "cai.event.45.event_delete"],
+  // event-lageplan-3d v6.1 § 3.4: the plan has no model, or no point for this area (after the club check of the plan).
+  ["plan_model_missing", "cai.plan.14.model"],
+  ["plan_point_not_found", "cai.plan.14.model"],
+  // fest-social-publishing v1 § 2: not among the connections of the selected club; the same answer for a foreign one.
+  ["social_connection_not_found", "cai.club.48.social_connections"],
+  // guest-clubs v6 § 2.3: no such view code at the club's own invitation (checked first).
+  ["view_code_not_found", "cai.event.29.guest_club_list_invite_resend_update_cancel_respond"],
+  // event-festival-checklist § 8.2: the selected club's festival has no profile yet, so there is nothing to send.
+  ["festival_profile_missing", "cai.event.31.festival_kinds_profile_template_apply"],
+  // event-seite-geruest v5 § 1: one answer for the festival itself, a hidden and an unknown day (after the club check).
+  ["festival_day_not_public", "cai.event.38.public_anchor_sources"],
   // club-data-read v1 § 4.4: the club of the sign-in has no active release for Comvenio Studio.
   ["share_not_found", "cai.club.44.studio_share_revoke"],
   // comvenio-sign-in v3 § 6: the club of the sign-in has no active permission for the sign-in with Comvenio.
