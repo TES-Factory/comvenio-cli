@@ -1,0 +1,285 @@
+import { describe, expect, test } from "bun:test";
+
+import type { JsonValue } from "@comvenio/connector-contracts";
+import recorded from "./fixtures/tournament-hub.json" with { type: "json" };
+import { K9_ACTION_DEFINITIONS as definitions } from "../src/tools/meeting-tournament/definitions.ts";
+import { HUB_REFUSAL_CODES, hubRefusal } from "../src/tools/meeting-tournament/hub-refusals.ts";
+import { K9_ACTION_SCHEMAS as schemas } from "../src/tools/meeting-tournament/schemas.ts";
+import type { K9ActionId } from "../src/tools/meeting-tournament/types.ts";
+import { answering, lost, readOf, recordedConnector, type Answer, type Recordings, type Row } from "./support/recorded.ts";
+import { throughRuntime } from "./support/runtime.ts";
+
+// What the tournament hub adds to the actions that were there before it (contract turnier-hub-oberflaeche v2 § 3.3 to
+// § 3.12 and v6 § 4): a tournament from its line or an earlier one, round times, guarded results, the undone booking.
+// The answers were given by the tournament-service itself; names and clubs are invented.
+
+const answers = recorded as unknown as Recordings;
+const HOST = "00000000-0000-4000-8000-00000000c001";
+const OTHER = "00000000-0000-4000-8000-0000000000ff";
+const presets = "cai.turnier.01.presets", series = "cai.turnier.02.series", edition = "cai.turnier.03.tournament", result = "cai.turnier.08.result";
+const sheet = "cai.turnier.10.scoresheet", registration = "cai.turnier.11.registration", play = "cai.turnier.12.play", matches = "cai.turnier.15.matches";
+const MANAGED = { club_id: HOST, view: "management" }, PLAYER = { view: "player" };
+const connector = (service: (string | Answer)[], permissions?: Record<string, boolean>) => recordedConnector(answers, HOST, service, permissions);
+const body = (name: string) => answers[name]!.body as Row;
+const request = (name: string) => answers[name]!.request as Row;
+const at = (name: string, part: number) => answers[name]!.path.split("/")[part]!;
+const parses = (action: K9ActionId, value: Row) => schemas[action].input.safeParse({ club_id: HOST, ...value }).success;
+
+const EDITION = String(body("edition").id), HALL = String(body("hall").id), SERIES = String(body("series_create").id), LINE = String(body("track_create").id);
+const GAME = at("result_guarded", 3), SHEET = at("sheet_entry", 3), MATCH = at("ball_match_guarded", 3);
+const without = (value: Row, ...keys: string[]) => Object.fromEntries(Object.entries(value).filter(([key]) => !keys.includes(key))) as Row;
+const theEdition = (more: Row = {}) => readOf(answers.edition!, `/v2/tournaments/${EDITION}`, { ...body("edition"), ...more });
+const theLines = readOf(answers.tracks!, `/v2/series/${SERIES}/tracks`, { tracks: [body("track_create"), body("track_create_summer")] });
+const catalog = { ...answers.presets!, body: { ...body("presets"), capabilities: { tournament_management: { supported: true, enabled: false } } } } as Answer;
+const change = (changes: Row) => ({ operation: "update", tournament_id: EDITION, changes });
+const update = (name: string) => change(request(name));
+
+describe("a tournament and its series", () => {
+  test("a preset says which sport it is for and which settings it knows", async () => {
+    const { call } = connector(["presets"], { view_tournaments: true });
+    const shown = (await call(presets, {})).result as Row;
+    expect(lost(body("presets"), shown)).toEqual([]);
+  });
+
+  test("a new series takes its sport, look, visibility and short name", async () => {
+    const { call, sent } = connector(["series_create"]);
+    const shown = (await call(series, { operation: "create", ...without(request("series_create"), "club_id") })).result as Row;
+    expect(sent.at(-1)!.body).toEqual(request("series_create"));
+    expect(lost(body("series_create"), shown)).toEqual([]);
+    expect(parses(series, { operation: "create", title: "Sommercup", sport: "football" })).toBe(true);
+    expect(parses(series, { operation: "create", title: "Sommercup", sport: "chess" })).toBe(false);
+  });
+
+  test("a series ranks by titles, wins or points", async () => {
+    const { version, ...changes } = request("series_ranking_order");
+    const order = { operation: "update", series_id: SERIES, version: version!, changes };
+    const { call, sent } = connector(["series_ranking_order"]);
+    const shown = (await call(series, order)).result as Row;
+    expect(sent.at(-1)!.body).toEqual(request("series_ranking_order"));
+    expect(shown.ranking_order).toBe("wins");
+    expect(parses(series, { ...order, changes: { ranking_order: "goals" } })).toBe(false);
+  });
+
+  // Tournament from a preset with line, areas and registration; and from an earlier one with a line of its own.
+  test.each(["edition_create", "edition_copy"])("%s sends what was asked and keeps the answer", async (name) => {
+    const { call, sent } = connector([{ ...answers.presets!, query: MANAGED }, name]);
+    const shown = (await call(edition, { operation: "create", ...without(request(name), "club_id") })).result as Row;
+    expect(sent.at(-1)!.body).toEqual({ settings: {}, is_public: false, ...request(name) });
+    expect(lost(body(name), shown)).toEqual([]);
+  });
+
+  test("a line belongs to a series, and a tournament has one line", () => {
+    const wanted = { operation: "create", title: "Winterwatten", preset: "preiswatten" };
+    expect(parses(edition, { ...wanted, series_id: SERIES, track_id: LINE })).toBe(true);
+    expect(parses(edition, { ...wanted, track_id: LINE })).toBe(false);
+    expect(parses(edition, { ...wanted, track: { title: "Winterwatten" } })).toBe(false);
+    expect(parses(edition, { ...wanted, series_id: SERIES, track_id: LINE, track: { title: "Winterwatten" } })).toBe(false);
+    expect(parses(edition, { ...wanted, series_id: SERIES, track: { title: "Winterwatten", every_years: 1 } })).toBe(false); // a rhythm has a month
+    expect(parses(edition, { ...wanted, places: [{ name: "Tisch 1" }, { name: "TISCH 1" }] })).toBe(false);
+    expect(parses(edition, { ...wanted, places: [{ name: "Kleinfeld A", parent_name: "Hauptplatz" }, { name: "Hauptplatz" }] })).toBe(true);
+    expect(parses(edition, { ...wanted, registration: { open: true, max_entries: 1 } })).toBe(false);
+  });
+
+  const CHANGES: [string, Row, (string | Answer)[], string[]][] = [
+    ["edition_schedule", {}, [], ["Durchgang 1 am 16.01.2099, 19:00 Uhr, verbindlich", "ersetzt alle bisherigen Zeiten"]],
+    ["edition_engagement", {}, [], ["Reaktionen an, Tipps aus, Daumen an"]],
+    ["edition_adults", {}, [], ["für Erwachsene", "Bestätigt wird, dass nur Erwachsene teilnehmen"]],
+    ["edition_reporters", { age_class: "adults" }, [], ["Live-Stände", "Spielende"]],
+    ["edition_track_cleared", { track_id: LINE, series_id: SERIES }, [theLines], ["gehört danach zu keiner Linie", "„Winterwatten“"]],
+  ];
+  test.each(CHANGES)("%s is written as recorded, and the person reads what changes", async (name, state, reads, seen) => {
+    const { confirmed } = connector([name, catalog, theEdition(state), ...reads]);
+    const { summary, write, result } = await confirmed(edition, update(name));
+    for (const part of seen) expect(summary).toContain(part);
+    expect(write).toEqual({ service: "tournament", method: "PATCH", path: `/v2/tournaments/${EDITION}`, query: MANAGED, body: request(name) });
+    expect(lost(body(name), result)).toEqual([]);
+    const person = await throughRuntime(HOST, edition, update(name), answering(answers, [catalog, theEdition(state), ...reads]));
+    expect(person.structuredContent.data.preview.safe_summary).toBe(summary);
+  });
+
+  test("another line is named by its title, one that is not in the series is refused before the write", async () => {
+    const { preview, refusal, writes } = connector([catalog, theEdition({ track_id: null, series_id: SERIES }), theLines]);
+    expect((await preview(edition, change({ track_id: LINE }))).summary).toContain("Linie „Winterwatten“");
+    expect(await refusal(edition, change({ track_id: OTHER }))).toMatchObject({ code: "NOT_FOUND", detail: "Das Turnier oder die Linie gibt es beim eigenen Verein nicht. Die Turniere zeigt list, die Linien einer Serie cai.turnier.19.tracks (list)." });
+    const alone = connector([catalog, theEdition({ track_id: null, series_id: null })]);
+    expect((await alone.refusal(edition, change({ track_id: LINE }))).detail).toBe("Eine Linie gehört zu einer Serie. Dieses Turnier gehört zu keiner.");
+    expect(writes()).toHaveLength(0);
+  });
+
+  test("clearing the round times says so, and wrong ones are refused before the network", async () => {
+    const { preview } = connector([catalog, theEdition()]);
+    expect((await preview(edition, change({ round_schedule: [] }))).summary).toContain("Alle Rundenzeiten entfernen");
+    const time = { round: 1, starts_at: "2099-01-16T19:00:00+01:00", status: "binding" };
+    expect(parses(edition, change({ round_schedule: [time, time] }))).toBe(false);
+    expect(parses(edition, change({ round_schedule: [{ ...time, starts_at: "2099-01-16T19:00:00" }] }))).toBe(false); // a time has its zone
+    expect(parses(edition, change({ round_schedule: [{ ...time, status: "maybe" }] }))).toBe(false);
+  });
+
+  test("the service would keep live scores of the management without a word: the preview says why", async () => {
+    // Recorded: PATCH live_scores "off" without the age class answers 200 and stays "management".
+    expect(body("edition_live_scores").live_scores).toBe("management");
+    const { refusal, writes } = connector([catalog, theEdition()]);
+    expect((await refusal(edition, update("edition_live_scores"))).detail).toBe("Live-Stände lassen sich nur bei einem Turnier für Erwachsene umstellen. Sonst trägt sie immer die Turnierleitung ein.");
+    expect(writes()).toHaveLength(0);
+    const both = connector([catalog, theEdition()]);
+    expect((await both.preview(edition, change({ age_class: "adults", confirm_adults: true, live_scores: "off" }))).summary).toContain("Live-Stände ausschalten");
+  });
+
+  test("one of age class and age key, and adults only when confirmed", async () => {
+    expect(parses(edition, change({ age_class: "youth", age_key: "U15" }))).toBe(false);
+    expect(parses(edition, change({ confirm_adults: true }))).toBe(false);
+    const { refusal, preview } = connector([catalog, theEdition()]);
+    expect((await refusal(edition, update("edition_age_unconfirmed"))).code).toBe("CONFLICT");
+    expect((await preview(edition, change({ age_class: "youth" }))).summary).toContain("keine Namen von Personen");
+  });
+});
+
+describe("deleting a running tournament", () => {
+  const running = readOf(answers.hall!, `/v2/tournaments/${HALL}`, { ...body("hall"), status: "running" });
+  const nobody = readOf(answers.hall!, `/v2/tournaments/${HALL}/clubs`, { clubs: [] });
+  const order = { operation: "delete", tournament_id: HALL };
+
+  test("needs a word of its own, and the person reads that it is running", async () => {
+    const { refusal, writes } = connector([running, nobody]);
+    expect((await refusal(edition, order)).detail).toBe("Die ausdrückliche Bestätigung fehlt. Ein laufendes Turnier löschst du nur mit confirm: true.");
+    expect(writes()).toHaveLength(0);
+    const { confirmed } = connector([running, nobody, "delete_confirmed"]);
+    const { summary, write, result: shown } = await confirmed(edition, { ...order, confirm: true });
+    expect(summary).toContain("läuft gerade");
+    expect(summary).toContain("Ergebnisse");
+    expect(write).toEqual({ service: "tournament", method: "DELETE", path: `/v2/tournaments/${HALL}`, query: MANAGED, body: { confirm: true } });
+    expect(shown.deleted).toBe(true);
+    const person = await throughRuntime(HOST, edition, { ...order, confirm: true }, answering(answers, [running, nobody]));
+    expect(person.structuredContent.data.preview.safe_summary).toBe(summary);
+  });
+
+  test("one that started after the preview is refused by the service with the same sentence", async () => {
+    const draft = readOf(answers.hall!, `/v2/tournaments/${HALL}`), f = connector([draft, nobody, "delete_running"]);
+    const { confirmation } = await f.preview(edition, order);
+    expect((await f.refusal(edition, { ...order, confirmation })).detail).toBe("Die ausdrückliche Bestätigung fehlt. Ein laufendes Turnier löschst du nur mit confirm: true.");
+    expect(f.writes()[0]!.body).toBe(null);
+  });
+});
+
+describe("results with their guards", () => {
+  const guard = { client_op_id: OTHER, expect_version: 1, writer_gen: 0 }, ballGuard = { client_op_id: OTHER, expect_version: 1 };
+  const score = { home: { wins: 1, points: 15 }, away: { wins: 0, points: 9 } }, goals = { goals: { home: 2, away: 1 }, winner: "home" };
+  const table = { tournament_id: HALL, table_no: 1 }, tablePath = `/v2/tournaments/${HALL}/tables/1`;
+  const answered = (method: string, path: string, query: Row, ball = false): Answer => ({ ...answers[ball ? "ball_match_guarded" : "result_guarded"]!, method, path, query: query as Record<string, string> });
+  // action, operation, input, method, path, body beside the guards
+  const GUARDED: [K9ActionId, string, Row, string, string, Row][] = [
+    [result, "set", { game_id: GAME, ...score }, "PUT", `/v2/games/${GAME}/result`, { ...score, confirm: false }],
+    [result, "confirm", { game_id: GAME }, "POST", `/v2/games/${GAME}/confirm`, {}],
+    [result, "claim", { game_id: GAME, name: "Tisch 1" }, "POST", `/v2/games/${GAME}/claim`, { name: "Tisch 1", takeover: false }],
+    [result, "release", { game_id: GAME }, "POST", `/v2/games/${GAME}/release`, {}],
+    [result, "table_set", { ...table, game_id: GAME, ...score }, "PUT", `${tablePath}/result`, { game_id: GAME, ...score, confirm: false }],
+    [result, "table_confirm", { ...table, game_id: GAME }, "POST", `${tablePath}/confirm`, { game_id: GAME }],
+    [result, "table_claim", { ...table, game_id: GAME }, "POST", `${tablePath}/claim`, { game_id: GAME, takeover: false }],
+    [result, "table_release", { ...table, game_id: GAME }, "POST", `${tablePath}/release`, { game_id: GAME }],
+    [play, "set", { game_id: GAME, ...score }, "PUT", `/v2/games/${GAME}/result`, score],
+    [play, "confirm", { game_id: GAME }, "POST", `/v2/games/${GAME}/confirm`, {}],
+    [play, "dispute", { game_id: GAME, ...score }, "POST", `/v2/games/${GAME}/dispute`, score],
+    [play, "claim", { game_id: GAME }, "POST", `/v2/games/${GAME}/claim`, {}],
+    [play, "release", { game_id: GAME }, "POST", `/v2/games/${GAME}/release`, {}],
+    [matches, "set", { match_id: MATCH, ...goals }, "PUT", `/v2/matches/${MATCH}/result`, { ...goals, confirm: false }],
+    [matches, "confirm", { match_id: MATCH }, "POST", `/v2/matches/${MATCH}/confirm`, {}],
+    [play, "match_set", { match_id: MATCH, ...goals }, "PUT", `/v2/matches/${MATCH}/result`, goals],
+    [play, "match_confirm", { match_id: MATCH }, "POST", `/v2/matches/${MATCH}/confirm`, {}],
+    [play, "match_dispute", { match_id: MATCH, ...goals }, "POST", `/v2/matches/${MATCH}/dispute`, goals],
+  ];
+  test.each(GUARDED)("%s %s takes them and sends them, and works without them as before", async (action, operation, order, method, path, plain) => {
+    const ball = order.match_id !== undefined, guards: Row = ball ? ballGuard : guard;
+    const service = answered(method, path, action === play ? PLAYER : MANAGED, ball);
+    const { call, sent } = connector([service]);
+    const shown = (await call(action, { operation, ...order, ...guards })).result as Row;
+    expect(sent.at(-1)!.body).toEqual({ ...plain, ...guards });
+    expect(shown.changed).toBe(true);
+    expect(shown.result_version).toBe(2);
+    await call(action, { operation, ...without(order, order.tournament_id ? "game_id" : "") });
+    expect(sent.at(-1)!.body ?? {}).toEqual(without(plain, "game_id"));
+    if (ball) expect(parses(action, { operation, ...order, writer_gen: 0 })).toBe(false); // a match has no writer
+  });
+
+  test("at a table every guard needs the game it means", () => {
+    for (const [action, operation] of [[result, "table_confirm"], [result, "table_release"], [play, "table_dispute"]] as [K9ActionId, string][]) {
+      expect(parses(action, { operation, ...table })).toBe(true);
+      expect(parses(action, { operation, ...table, game_id: GAME, ...guard })).toBe(true);
+      for (const [key, value] of Object.entries(guard)) expect(parses(action, { operation, ...table, [key]: value })).toBe(false);
+    }
+    expect(parses(play, { operation: "dispute", game_id: GAME, home: score.home })).toBe(false); // both sides or none
+  });
+
+  test("the same order twice is one result, and the answer says so", async () => {
+    const { call } = connector(["result_replayed"]);
+    const shown = (await call(result, { operation: "set", game_id: GAME, ...request("result_replayed") })).result as Row;
+    expect(shown).toMatchObject({ changed: false, replayed: true, result_source: "manual", place_name: "Tisch 2" });
+  });
+
+  const REFUSED: [string, K9ActionId, Row, string][] = [
+    ["client_op_reused", result, { operation: "set", game_id: GAME, ...request("client_op_reused") }, "Diese Auftragskennung (client_op_id) gehört schon zu einer anderen Eingabe. Nimm für eine neue Eingabe eine neue."],
+    ["game_changed", result, { operation: "confirm", game_id: GAME, ...request("game_changed") }, "Das Spiel hat sich geändert: Es ist jetzt eingetragen (Fassung 2). Lies es neu, bevor du schreibst."],
+    ["sheet_moved", sheet, { operation: "entry", scoresheet_id: SHEET, ...request("sheet_moved") }, "Auf dem Punktezettel steht inzwischen mehr oder weniger als erwartet: Der letzte Eintrag hat die Nummer 1. Lies ihn neu."],
+    ["writer_changed", sheet, { operation: "entry", scoresheet_id: SHEET, ...request("writer_changed") }, "An diesem Tisch schreibt inzwischen ein anderes Gerät. Lies das Spiel neu und melde dich am Tisch wieder an (claim)."],
+    ["undo_not_last", sheet, { operation: "entry", scoresheet_id: SHEET, ...request("undo_not_last") }, "Zurücknehmen lässt sich nur der letzte gültige Eintrag, und auf diesem Zettel ist keiner mehr offen."],
+  ];
+  test.each(REFUSED)("%s says what to do", async (name, action, order, sentence) => {
+    const { refusal } = connector([name]);
+    expect(await refusal(action, order)).toMatchObject({ code: "CONFLICT", detail: sentence });
+  });
+});
+
+describe("the scoresheet", () => {
+  const player = (name: string): Answer => ({ ...answers[name]!, query: PLAYER });
+  test.each(["sheet_entry", "sheet_replayed", "sheet_undo"])("%s: booked and undone as recorded, by the management and at the own table", async (name) => {
+    for (const [action, operation, service] of [[sheet, "entry", name], [play, "sheet_entry", player(name)]] as [K9ActionId, string, string | Answer][]) {
+      const { call, sent } = connector([service]);
+      const shown = (await call(action, { operation, scoresheet_id: SHEET, ...request(name) })).result as Row;
+      expect(sent.at(-1)!.body).toEqual(request(name));
+      expect(lost(body(name), shown)).toEqual([]);
+    }
+  });
+
+  test("only a correction undoes, and an undone booking needs no points", () => {
+    const entry = { operation: "entry", scoresheet_id: SHEET, side: "home" };
+    expect(parses(sheet, { ...entry, kind: "correction", undoes_seq: 1 })).toBe(true);
+    expect(parses(sheet, { ...entry, kind: "game", undoes_seq: 1, points: 3 })).toBe(false);
+    expect(parses(sheet, { ...entry, kind: "correction", undoes_seq: 0 })).toBe(false);
+  });
+});
+
+describe("rights and sentences", () => {
+  test("invitations belong to the management of the tournament, as in the service", () => {
+    for (const operation of ["invitations_create", "invitations_list", "invitation_revoke"]) {
+      expect(definitions[registration].operations[operation]!.permission_policy.any_of).toEqual(["tournament_manage", "manage_tournaments"]);
+    }
+  });
+
+  test("every code of the hub has a sentence without a code in it, with and without its extras", () => {
+    const extras = " (editions: 1, history: 2, year: 2019, limit: 60, games: 3, need: 4, free: 1, current_version: 5, result_version: 2, writer_gen: 1, seq: 4, t2_status: entered)";
+    for (const code of HUB_REFUSAL_CODES) for (const detail of [code, code + extras]) {
+      const sentence = hubRefusal(detail);
+      if (sentence === null) continue; // the sentence of the first core stays
+      expect(sentence).toMatch(/^[A-ZÄÖÜ].*[.!]$/u);
+      expect(sentence).not.toContain("undefined");
+      if (detail !== code) expect(sentence).not.toContain("?");
+      expect(sentence).not.toContain(code);
+    }
+  });
+
+  const SENTENCES: [string, string][] = [
+    ["capacity_exceeded", "Das Turnier ist voll: Mehr Starts lässt die Platzgrenze (max_entries) nicht zu."],
+    ["youth_names_locked", "Namen lassen sich nur bei einem Turnier für Erwachsene öffentlich zeigen."],
+    ["entry_invalid (t2_reason: undoes_seq)", "Zurücknehmen geht nur mit einer Korrektur (kind: correction) und der Nummer des Eintrags (undoes_seq)."],
+    ["entry_invalid (t2_reason: game_id)", "Zu client_op_id, expect_version und writer_gen gehört an einem Tisch auch das Spiel (game_id)."],
+    ["undo_not_last (seq: 7)", "Zurücknehmen lässt sich nur der letzte gültige Eintrag; das ist die Nummer 7."],
+    ["tournament_invalid (t2_reason: round_schedule)", "Rundenzeiten gibt es nur beim Watten: für jeden Durchgang des Turniers höchstens eine, mit Zeitzone und planned oder binding."],
+    ["series_invalid (t2_reason: ranking_order)", "Eine Serie sortiert nach Titeln (titles), Siegen (wins) oder Punkten (points)."],
+    ["client_entry_reused", "Diese Kennung (client_entry_id) gehört schon zu einem anderen Eintrag. Nimm für eine neue Eingabe eine neue."],
+  ];
+  test.each(SENTENCES)("%s", (detail, sentence) => expect(hubRefusal(detail)).toBe(sentence));
+
+  test("a reason the hub does not know keeps the older sentence", () => {
+    expect(hubRefusal("entry_invalid (t2_reason: gender)")).toBe(null);
+    expect(hubRefusal("series_invalid (t2_reason: slug)")).toBe(null);
+  });
+});

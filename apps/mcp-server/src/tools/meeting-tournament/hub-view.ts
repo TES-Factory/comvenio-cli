@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { namesGame, namesGameIssue, tableGuard } from "./hub-results.ts";
+
 // What everybody, a player and the management read beyond the first view of a tournament (contract turnier-ansicht
 // v2 § 3 to § 8, v3 § 1 to § 3): rankings and chronicle of a series, the games of a round, one game with its course,
 // a thumb for a side. The service decides by the sign-in what a person sees; no input names a person.
@@ -47,7 +49,8 @@ export function viewInput(grouped: Grouped) {
 
 const side = z.object({ wins: z.number().int().min(0).max(9), points: z.number().int().min(0).max(300) }).strict();
 const counter = { home: side.optional(), away: side.optional() };
-const bothSides = (v: { home?: unknown; away?: unknown }) => (v.home === undefined) === (v.away === undefined);
+export const bothSides = (v: { home?: unknown; away?: unknown }) => (v.home === undefined) === (v.away === undefined);
+export const bothSidesIssue = { path: ["away"], message: "Ein Gegenergebnis nennt beide Seiten (home und away)." };
 /** A result a person disputes, with or without the own one: both sides or none. */
-export const tableDispute = (grouped: Grouped) => grouped("table_dispute", { ...tournament, table_no: z.number().int().min(1).max(500), round: z.number().int().min(1).max(20).optional(), ...counter })
-  .refine(bothSides, { path: ["away"], message: "Ein Gegenergebnis nennt beide Seiten (home und away)." });
+export const tableDispute = (grouped: Grouped) => grouped("table_dispute", { ...tournament, table_no: z.number().int().min(1).max(500), round: z.number().int().min(1).max(20).optional(), ...tableGuard, ...counter })
+  .refine(bothSides, bothSidesIssue).refine(namesGame, namesGameIssue);

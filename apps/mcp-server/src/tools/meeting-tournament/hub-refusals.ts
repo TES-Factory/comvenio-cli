@@ -99,15 +99,44 @@ const SENTENCES: Readonly<Record<string, Sentence>> = {
   live_scores_off: () => "Live-Stände sind für dieses Turnier ausgeschaltet.",
   match_not_live: () => "Einen Live-Stand gibt es nur bei einem offenen Spiel mit zwei Gegnern, während das Turnier läuft.",
   live_too_fast: () => "Zu viele Live-Stände in kurzer Zeit: höchstens 12 je Spiel und Minute.",
+  live_version_conflict: () => "Der Live-Stand ist inzwischen ein anderer. Lies ihn neu (live_read) und sende dessen run und version.",
+  live_scores_adults_only: () => "Live-Stände lassen sich nur bei einem Turnier für Erwachsene umstellen. Sonst trägt sie immer die Turnierleitung ein.",
+  // ── Two devices at one game ──
+  game_changed: (x) => x.result_version === undefined ? "An diesem Tisch liegt inzwischen ein anderes Spiel. Lies die Spiele neu, bevor du schreibst."
+    : `Das Spiel hat sich geändert: Es ist jetzt ${GAME[x.t2_status ?? ""] ?? "anders"} (Fassung ${x.result_version}). Lies es neu, bevor du schreibst.`,
+  writer_changed: () => "An diesem Tisch schreibt inzwischen ein anderes Gerät. Lies das Spiel neu und melde dich am Tisch wieder an (claim).",
+  client_op_reused: () => "Diese Auftragskennung (client_op_id) gehört schon zu einer anderen Eingabe. Nimm für eine neue Eingabe eine neue.",
+  client_entry_reused: () => "Diese Kennung (client_entry_id) gehört schon zu einem anderen Eintrag. Nimm für eine neue Eingabe eine neue.",
+  sheet_moved: (x) => `Auf dem Punktezettel steht inzwischen mehr oder weniger als erwartet${x.seq ? `: Der letzte Eintrag hat die Nummer ${x.seq}` : ""}. Lies ihn neu.`,
+  undo_not_last: (x) => `Zurücknehmen lässt sich nur der letzte gültige Eintrag${x.seq === "0" ? ", und auf diesem Zettel ist keiner mehr offen" : x.seq ? `; das ist die Nummer ${x.seq}` : ""}.`,
+  entry_invalid: field({
+    undoes_seq: "Zurücknehmen geht nur mit einer Korrektur (kind: correction) und der Nummer des Eintrags (undoes_seq).",
+    game_id: "Zu client_op_id, expect_version und writer_gen gehört an einem Tisch auch das Spiel (game_id).",
+  }, null),
+  // ── The tournament itself ──
+  capacity_exceeded: () => "Das Turnier ist voll: Mehr Starts lässt die Platzgrenze (max_entries) nicht zu.",
+  youth_names_locked: () => "Namen lassen sich nur bei einem Turnier für Erwachsene öffentlich zeigen.",
+  confirm_required: () => "Die ausdrückliche Bestätigung fehlt. Ein laufendes Turnier löschst du nur mit confirm: true.",
+  track_without_series: () => "Eine Linie gehört zu einer Serie. Dieses Turnier gehört zu keiner.",
+  tournament_invalid: field({
+    round_schedule: "Rundenzeiten gibt es nur beim Watten: für jeden Durchgang des Turniers höchstens eine, mit Zeitzone und planned oder binding.",
+    age_class: "Ein Turnier ist für Jugend (youth) oder für Erwachsene (adults).",
+    engagement: "Mitmachen kennt Reaktionen (reactions), Tipps (tips) und Daumen (cheers), jeweils true oder false.",
+    live_scores: "Live-Stände trägt niemand (off), die Turnierleitung (management) oder auch die Spielenden (reporters) ein.",
+  }, null),
+  series_invalid: field({ ranking_order: "Eine Serie sortiert nach Titeln (titles), Siegen (wins) oder Punkten (points)." }, null),
+  edition_source_not_found: () => "Die Serie, die Linie oder die Kopiervorlage gibt es beim eigenen Verein nicht. Die Serien zeigt cai.turnier.02.series, die Linien cai.turnier.19.tracks (jeweils list).",
+  edition_or_track_not_found: () => "Das Turnier oder die Linie gibt es beim eigenen Verein nicht. Die Turniere zeigt list, die Linien einer Serie cai.turnier.19.tracks (list).",
   // ── Presets of the three sports ──
   preset_unknown: () => PRESETS,
 };
-/** The codes with a sentence, for the test that compares them with the service. */
+/** The codes with a sentence, for the test that reads every one of them. */
 export const HUB_REFUSAL_CODES: readonly string[] = Object.keys(SENTENCES);
 
 const NUMBER = /^[0-9]{1,9}$/u, WORD = /^[a-z_]{1,40}$/u;
 const EXTRA: Readonly<Record<string, RegExp>> = {
   editions: NUMBER, history: NUMBER, year: NUMBER, limit: NUMBER, games: NUMBER, need: NUMBER, free: NUMBER, current_version: NUMBER,
+  result_version: NUMBER, seq: NUMBER,
   t2_reason: WORD, t2_status: WORD, reason: WORD,
 };
 

@@ -97,6 +97,10 @@ const withPresets = (operation: K9OperationDefinition): K9OperationDefinition =>
 const namesClubs = (operation: K9OperationDefinition): K9OperationDefinition => ({
   ...operation, backend_routes: [...operation.backend_routes, route("GET", "tournament", "/v2/tournaments/{tournament_id}/clubs", "preflight")],
 });
+// And the line of the series a tournament moves to (turnier-hub-oberflaeche v2 § 3.2).
+const namesLine = (operation: K9OperationDefinition): K9OperationDefinition => ({
+  ...operation, backend_routes: [...operation.backend_routes, route("GET", "tournament", "/v2/series/{series_id}/tracks", "preflight")],
+});
 const tournamentRead = (name: string, path: string, permission: PermissionProfile = "tournament_view") => op({ name, domain: "tournament", method: "GET", path, permission });
 const playerRead = (name: string, path: string) => op({ name, domain: "tournament", method: "GET", path, permission: "player" });
 const playerWrite = (name: string, method: ComvenioHttpMethod, path: string, critical = false) => op({ name, domain: "tournament", method, path, permission: "player", ...(critical ? { risk: "critical_write" as const } : {}) });
@@ -289,7 +293,7 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
   "cai.turnier.03.tournament": action("cai.turnier.03.tournament", "tournament", "turnier tournament list|show|ceremony_control|create|update|delete|anonymize", [
     tournamentRead("list", "/v2/tournaments?club_id={club_id}"), tournamentRead("show", "/v2/tournaments/{tournament_id}"),
     playerRead("ceremony_control", "/v2/tournaments/{tournament_id}/ceremony/control"),
-    withPresets(tournamentWrite("create", "POST", "/v2/tournaments")), namesClubs(managementWrite("update", "PATCH", managed, true, true)),
+    withPresets(tournamentWrite("create", "POST", "/v2/tournaments")), namesLine(namesClubs(managementWrite("update", "PATCH", managed, true, true))),
     namesClubs(tournamentWrite("delete", "DELETE", "/v2/tournaments/{tournament_id}", "tournament_manage", true)),
     // Irreversible (turnier-ansicht v1, 7.3): names and person links of a finished tournament removed.
     tournamentWrite("anonymize", "POST", "/v2/tournaments/{tournament_id}/anonymize", "tournament_manage", true),
@@ -356,9 +360,9 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
     // The own objection to showing the name (turnier-ansicht v1, 1.3), on every own entry.
     personalWrite("hide_name", "/v2/tournaments/{tournament_id}/register/hide-name"),
     // Invitations of the management (turnier-rahmen v1): the tokens are shown once on creation.
-    tournamentWrite("invitations_create", "POST", "/v2/tournaments/{tournament_id}/invitations", "tournament_participants"),
-    tournamentRead("invitations_list", "/v2/tournaments/{tournament_id}/invitations"),
-    tournamentWrite("invitation_revoke", "POST", "/v2/invitations/{invitation_id}/revoke", "tournament_participants", true),
+    tournamentWrite("invitations_create", "POST", "/v2/tournaments/{tournament_id}/invitations"),
+    tournamentRead("invitations_list", "/v2/tournaments/{tournament_id}/invitations", "tournament_manage"),
+    tournamentWrite("invitation_revoke", "POST", "/v2/invitations/{invitation_id}/revoke", "tournament_manage", true),
   ]),
   // A registered player at their own table: check in, report, keep the sheets; with result_entry the other side
   // confirms or disputes (watten-result-entry v1, section 6); the service decides who is a side.

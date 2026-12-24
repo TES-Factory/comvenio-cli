@@ -6,6 +6,7 @@ import { isClubAction } from "./clubs.ts";
 import { clubsNotice, clubsPreview, shown } from "./clubs-preview.ts";
 import { isHubWrite } from "./hub.ts";
 import { hubPreview } from "./hub-preview.ts";
+import { fail } from "./management.ts";
 import { managementPreview } from "./management-preview.ts";
 import { ceremonyRoutes } from "./ceremony.ts";
 import { ceremonyPreview } from "./ceremony-preview.ts";
@@ -97,6 +98,12 @@ export async function buildK9Preview(definition: K9ActionDefinition, operation: 
     effects.push({ type: "destructive_change", recoverable: false });
     return { subject: `Spiel ${input.match_id}`, summary: `Live-Stand in Lauf ${input.run}, Version ${input.version} zurücksetzen?`, effects };
   }
+  // Deleting while it runs takes the word `confirm` (the service asks for it), and the person reads that it is running.
+  const running = definition.action_id === "cai.turnier.03.tournament" && operation.operation === "delete" && record(current.state).status === "running";
+  if (running && input.confirm !== true) fail(context, "confirm_required");
+  if (running) effects.push({ type: "running_tournament" });
+  const sentence = `Turnier${current.state ? ` „${shown(current.label, "ohne lesbaren Titel")}“` : ""} ${control ? "absagen" : "löschen"}.${running
+    ? " Es läuft gerade: Spiele, Ergebnisse, Tipps und Reaktionen gehen verloren. Das lässt sich nicht rückgängig machen." : ""}`;
   if (/delete|remove|clear|reset|retract|cancel|decline/u.test(operation.operation)) effects.push({ type: "destructive_change", recoverable: false });
   if (/publish|approve|promote|confirm|start|complete|advance|close|cast|tally|result/u.test(operation.operation)) effects.push({ type: "domain_effect", operation: operation.operation });
   if (/bulk|reorder|options_add|proxy_bulk/u.test(operation.operation)) effects.push({ type: "mass_effect", operation: operation.operation });
@@ -104,7 +111,7 @@ export async function buildK9Preview(definition: K9ActionDefinition, operation: 
     subject: current.label,
     summary: `${definition.source_action}: ${operation.operation} benötigt eine zweite, unveränderte Bestätigung.`,
     effects,
-    ...await withClubs(definition, operation.operation, input, context, client, effects,
-      `Turnier${current.state ? ` „${shown(current.label, "ohne lesbaren Titel")}“` : ""} ${control ? "absagen" : "löschen"}.`, current.state),
+    ...(running && !input.confirmation ? { shown: sentence } : {}),
+    ...await withClubs(definition, operation.operation, input, context, client, effects, sentence, current.state),
   };
 }

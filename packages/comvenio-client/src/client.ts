@@ -326,7 +326,7 @@ function detailExtras(body: Record<string, unknown>, tournament = false): string
     parts.push(...CLUB_REFUSAL_EXTRAS[body.detail]!(body));
   }
   if (tournament) {
-    for (const key of ["version", "editions", "tracks", "history", "active_editions", "count", "year", "games", "free", "current_version"]) {
+    for (const key of ["version", "editions", "tracks", "history", "active_editions", "count", "year", "games", "free", "current_version", "result_version", "seq"]) {
       const n = body[key];
       if (typeof n === "number" && Number.isSafeInteger(n) && n >= 0) parts.push(`${key}: ${n}`);
     }

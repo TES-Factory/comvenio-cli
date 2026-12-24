@@ -1,5 +1,6 @@
 import type { ComvenioApiClient } from "@comvenio/comvenio-client";
 import type { JsonValue, RequestContext } from "@comvenio/connector-contracts";
+import { CHANGES, editionText } from "./hub-edition.ts";
 import { competitions, configuration, edition, enabled, entries, fail, lifecycle, personal, registration, series, type Row } from "./management.ts";
 
 function row(value?: JsonValue): Row {
@@ -48,23 +49,28 @@ const AGE = { youth: "Jugend", adults: "Erwachsene" };
 const ageClass = (key: string) => key.startsWith("U") ? "youth" : "adults";
 const ageName = (key?: JsonValue) => typeof key !== "string" ? "offen" : key === "ADULT" ? AGE.adults : key.replace(/^O/u, "Ü");
 
+const knownAge = (current: Row) => current.age_class === "youth" || current.age_class === "adults" ? current.age_class : null;
+/** Whom the tournament is for after the change: an age key brings it along, without one it stays. */
+const nextAge = (change: Row, current: Row) => typeof change.age_key === "string" ? ageClass(change.age_key)
+  : change.age_class === undefined ? knownAge(current) : change.age_class as "youth" | "adults" | null;
+
 /** The age class (sport-register v1 § 4): from what to what, what it changes for everybody, and what the service would refuse. */
 function ageText(change: Row, current: Row, context: RequestContext) {
   // A service without the field calls it invalid, which would read here as a wrong age class.
-  if (!("age_key" in current)) fail(context, "age_key_unsupported");
-  const others = Object.keys(change).some(key => key !== "age_key" && key !== "confirm_adults") ? " Dazu weitere Einstellungen ändern." : "";
-  const [old, key] = [current.age_class, change.age_key];
-  const known = old === "youth" || old === "adults" ? old : null;
-  if (typeof key !== "string") {
-    return "Altersklasse entfernen, bisher " + ageName(current.age_key) + "." + (known ? " Das Turnier bleibt eines für " + AGE[known] + "." : "") + others;
+  if ("age_key" in change && !("age_key" in current)) fail(context, "age_key_unsupported");
+  const [known, next, key] = [knownAge(current), nextAge(change, current), change.age_key];
+  if (key === null) {
+    return "Altersklasse entfernen, bisher " + ageName(current.age_key) + "." + (known ? " Das Turnier bleibt eines für " + AGE[known] + "." : "");
   }
-  const next = ageClass(key);
-  if (known === "youth" && next === "adults" && current.status !== "draft" && current.status !== "open") fail(context, "age_class_locked");
+  if (known === "youth" && next !== "youth" && current.status !== "draft" && current.status !== "open") fail(context, "age_class_locked");
   if (!known && next === "adults" && change.confirm_adults !== true) fail(context, "age_class_unconfirmed");
-  return "Altersklasse von " + ageName(current.age_key) + " auf " + ageName(key) + ". Das Turnier ist damit für " + AGE[next] + "."
+  // Youth or adults alone, without an exact class: a class that contradicts it goes.
+  const lost = key === undefined && typeof current.age_key === "string" && ageClass(current.age_key) !== next ? " Die Altersklasse " + ageName(current.age_key) + " entfällt." : "";
+  return (key === undefined ? "" : "Altersklasse von " + ageName(current.age_key) + " auf " + ageName(key) + ". ")
+    + (next ? "Das Turnier ist damit für " + AGE[next] + "." : "Das Turnier ist danach weder für Jugend noch für Erwachsene festgelegt.") + lost
     + (next === "youth" ? " Öffentlich stehen keine Namen von Personen und keine Kader."
-      : known ? "" : " Bestätigt wird, dass nur Erwachsene teilnehmen.")
-    + " Öffentliche Namen von Mannschaften, die nicht mehr passen, bildet der Dienst neu; eine Ausschreibung zeigt die Änderung sofort." + others;
+      : !next ? " Öffentlich stehen dann statt der Namen Startnummern." : known ? "" : " Bestätigt wird, dass nur Erwachsene teilnehmen.")
+    + " Öffentliche Namen von Mannschaften, die nicht mehr passen, bildet der Dienst neu; eine Ausschreibung zeigt die Änderung sofort.";
 }
 
 function configurationText(i: Row) {
@@ -108,7 +114,7 @@ export async function managementPreview(action: string, input: Row, context: Req
   const get = (path: string) => client.request<Row>({ method: "GET", service: "tournament", path, query, context });
   const result = (message: string, recoverable = false) => {
     const summary = subject + (versioned ? " (Stand " + input.expected_version + ")" : "") + " – " + message;
-    if (summary.length > 1000) fail(context, "entry_invalid");
+    if (summary.length > 1000) fail(context, "hub_preview_too_long");
     return { subject, summary, recoverable };
   };
 
@@ -137,10 +143,13 @@ export async function managementPreview(action: string, input: Row, context: Req
     }
     if (action !== entries) {
       if (action === registration) return result(op === "configure" ? configurationText(input) : op === "pair" ? "Einzelanmeldungen paaren." : "Einzelanmeldung entfernen.");
-      if (action === edition && "age_key" in change) {
+      const ages = "age_key" in change || "age_class" in change, hub = CHANGES.some(key => key in change);
+      if (action === edition && (ages || hub)) {
         const state = await get(path);
         if (state.id !== input.tournament_id) fail(context, "not_found");
-        return result(ageText(change, state, context));
+        const others = Object.keys(change).some(key => ![...CHANGES, "age_key", "age_class", "confirm_adults"].includes(key));
+        return result([hub && await editionText(change, state, nextAge(change, state) === "adults", context, client),
+          ages && ageText(change, state, context), others && "Dazu weitere Einstellungen ändern."].filter(Boolean).join(" "));
       }
       return result("Einstellungen ändern. Sichtbarkeit gemäß Freigabe prüfen.");
     }

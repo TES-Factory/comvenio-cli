@@ -1055,9 +1055,10 @@ function confirmationPreview(
     "cai.turnier.19.tracks": ["create", "update", "delete"],
     "cai.turnier.20.places": ["create", "from_layout", "unlink_layout", "update", "reorder", "block", "unblock", "delete", "move"],
   } as Record<string, string[]>)[String(result.action_id)]?.includes(String(result.operation));
-  // Cancelling and deleting keep the general sentence, except when clubs hear of it (turnier-vereine v1.1 § 12).
+  // Cancelling and deleting keep the general sentence, except when clubs hear of it (turnier-vereine v1.1 § 12) or a
+  // running tournament goes.
   const clubsHear = (result.action_id === "cai.turnier.05.control" || result.action_id === "cai.turnier.03.tournament")
-    && Array.isArray(parsed.data.effects) && parsed.data.effects.some((effect) => effect?.type === "clubs_notice");
+    && Array.isArray(parsed.data.effects) && parsed.data.effects.some((effect) => effect?.type === "clubs_notice" || effect?.type === "running_tournament");
   if (managed || clubsHear || result.action_id === "cai.turnier.05.control" && ["finish", "reveal", "reveal_step", "ceremony_start", "ceremony_display", "ceremony_show_all"].includes(String(result.operation))) {
     if (typeof parsed.data.summary !== "string" || !parsed.data.summary.trim() || parsed.data.summary.length > 1_000) {
       throw new Error("Die Wirkungsvorschau fehlt.");

@@ -5,6 +5,8 @@ import * as mg from "./management.ts";
 import { K9_ACTION_DEFINITIONS } from "./definitions.ts";
 import { addTeamBody, clubAreaOn, clubs, clubsNotFound, guest, reportBody } from "./clubs.ts";
 import { places, tracks } from "./hub.ts";
+import { CREATION } from "./hub-edition.ts";
+import { BOOKING_GUARD, RESULT_GUARD, TABLE_GUARD, WRITER_GUARD } from "./hub-results.ts";
 import { isNestedView } from "./hub-view.ts";
 import { fieldNotSavedError } from "../../field-not-saved.ts";
 import { ceremonyControl, ceremonyResult, ceremonyRoutes, validPublicStage } from "./ceremony.ts";
@@ -64,10 +66,11 @@ function simple(actionId: K9ActionId, operation: string, service: K9Domain, meth
   add(actionId, operation, async (input, context, client) => {
     const params = options.query?.(input);
     const view = turnierView(actionId, operation);
+    const body = options.body?.(input);
     const value = await client.request<JsonValue>({
       method, service, path: path(input), context,
       ...(view || params ? { query: { ...params, ...(view ? { view } : {}) } } : {}),
-      ...(options.body ? { body: options.body(input) } : {}),
+      ...(body === undefined ? {} : { body }),
     });
     if (actionId === "cai.turnier.16.view") {
       const result = record(redactMeetingTournamentValue(value));
@@ -94,6 +97,9 @@ function simple(actionId: K9ActionId, operation: string, service: K9Domain, meth
 const fixed = (path: string) => () => path;
 const by = (prefix: string, field: string, suffix = "") => (input: JsonObject) => `${prefix}${encodeURIComponent(string(input, field))}${suffix}`;
 const pick = (keys: readonly string[]) => (i: JsonObject) => Object.fromEntries(keys.flatMap((k) => (i[k] === undefined ? [] : [[k, i[k]!]])));
+/** Fields a request may carry: without any of them it has no body, as before they existed. */
+const given = (keys: readonly string[]) => (i: JsonObject) => keys.some((k) => i[k] !== undefined) ? pick(keys)(i) : undefined;
+const booking = pick(["side", "points", "kind", "note", "rule", "value_before", ...BOOKING_GUARD]);
 const nested = (field: string, merge: JsonObject = {}) => (input: JsonObject) => ({ ...object(input, field), ...merge });
 
 const series = "cai.meeting.01.series_list_show_create_update_delete" as const;
@@ -333,7 +339,7 @@ const v2 = (prefix: string, field: string, suffix = "") => by(`/v2${prefix}`, fi
 simple(turnier(1, "presets"), "list", "tournament", "GET", fixed("/v2/presets"), { query: clubQuery });
 simple(turnier(2, "series"), "list", "tournament", "GET", fixed("/v2/series"), { query: i => query(i, ["club_id", "state"]) });
 simple(turnier(2, "series"), "show", "tournament", "GET", v2("/series/", "series_id"), { query: clubQuery });
-simple(turnier(2, "series"), "create", "tournament", "POST", fixed("/v2/series"), { body: pick(["club_id", "title", "sport", "description"]) });
+simple(turnier(2, "series"), "create", "tournament", "POST", fixed("/v2/series"), { body: pick(["club_id", "title", "sport", "description", "slug", "appearance", "visibility"]) });
 simple(turnier(2, "series"), "update", "tournament", "PATCH", v2("/series/", "series_id"), {
   query: clubQuery, body: (i) => ({ ...record(i.changes ?? {}), version: i.version! }),
 });
@@ -347,7 +353,7 @@ simple(turnier(3, "tournament"), "ceremony_control", "tournament", "GET", v2("/t
 });
 const createEdition = pick(["club_id", "title", "preset", "copy_from", "request_key", "sport", "format", "settings",
   "frame_settings", "series_id", "starts_at", "venue", "notes", "is_public", "auto_assign_places", "match_duration_minutes",
-  "break_minutes", "public_table_stats", "public_day_plan", "names_retention", "results_hidden", "reveal_mode"]);
+  "break_minutes", "public_table_stats", "public_day_plan", "names_retention", "results_hidden", "reveal_mode", ...CREATION]);
 for (const operation of ["create", "update"] as const) {
   add(turnier(3, "tournament"), operation, async (input, context, client) => {
     const creating = operation === "create";
@@ -375,7 +381,7 @@ for (const operation of ["create", "update"] as const) {
     return redactMeetingTournamentValue(answer);
   });
 }
-simple(turnier(3, "tournament"), "delete", "tournament", "DELETE", v2("/tournaments/", "tournament_id"), { query: clubQuery });
+simple(turnier(3, "tournament"), "delete", "tournament", "DELETE", v2("/tournaments/", "tournament_id"), { query: clubQuery, body: given(["confirm"]) });
 simple(turnier(3, "tournament"), "anonymize", "tournament", "POST", v2("/tournaments/", "tournament_id", "/anonymize"), { query: clubQuery, body: pick(["confirm_title"]) });
 // Non-pair entries and deployments before the management cutover retain the original shape.
 simple(turnier(4, "entries"), "add", "tournament", "POST", v2("/tournaments/", "tournament_id", "/entries"), { query: clubQuery, body: pick(["entries", "informed", "notice"]) });
@@ -399,24 +405,24 @@ simple(turnier(6, "pairings"), "set", "tournament", "POST", (i) => `/v2/tourname
   query: clubQuery, body: pick(["pairings"]),
 });
 simple(turnier(7, "games"), "list", "tournament", "GET", v2("/tournaments/", "tournament_id", "/games"), { query: (i) => query(i, ["club_id", "round"]) });
-simple(turnier(8, "result"), "set", "tournament", "PUT", v2("/games/", "game_id", "/result"), { query: clubQuery, body: pick(["home", "away", "confirm"]) });
-simple(turnier(8, "result"), "confirm", "tournament", "POST", v2("/games/", "game_id", "/confirm"), { query: clubQuery });
+simple(turnier(8, "result"), "set", "tournament", "PUT", v2("/games/", "game_id", "/result"), { query: clubQuery, body: pick(["home", "away", "confirm", ...WRITER_GUARD]) });
+simple(turnier(8, "result"), "confirm", "tournament", "POST", v2("/games/", "game_id", "/confirm"), { query: clubQuery, body: given(WRITER_GUARD) });
 // The result slip of the hall: tournament and table number (default: the current round).
 const table = (suffix: string) => (i: JsonObject) => `/v2/tournaments/${encodeURIComponent(string(i, "tournament_id"))}/tables/${Number(i.table_no)}/${suffix}`;
-simple(turnier(8, "result"), "table_set", "tournament", "PUT", table("result"), { query: (i) => query(i, ["club_id", "round"]), body: pick(["home", "away", "confirm"]) });
-simple(turnier(8, "result"), "table_confirm", "tournament", "POST", table("confirm"), { query: (i) => query(i, ["club_id", "round"]) });
+simple(turnier(8, "result"), "table_set", "tournament", "PUT", table("result"), { query: (i) => query(i, ["club_id", "round"]), body: pick(["home", "away", "confirm", ...TABLE_GUARD]) });
+simple(turnier(8, "result"), "table_confirm", "tournament", "POST", table("confirm"), { query: (i) => query(i, ["club_id", "round"]), body: given(TABLE_GUARD) });
 // One writer per table (Tom 2026-12-05): check in, release; the management may take over.
-simple(turnier(8, "result"), "claim", "tournament", "POST", v2("/games/", "game_id", "/claim"), { query: clubQuery, body: pick(["name", "takeover"]) });
-simple(turnier(8, "result"), "release", "tournament", "POST", v2("/games/", "game_id", "/release"), { query: clubQuery });
-simple(turnier(8, "result"), "table_claim", "tournament", "POST", table("claim"), { query: (i) => query(i, ["club_id", "round"]), body: pick(["name", "takeover"]) });
-simple(turnier(8, "result"), "table_release", "tournament", "POST", table("release"), { query: (i) => query(i, ["club_id", "round"]) });
+simple(turnier(8, "result"), "claim", "tournament", "POST", v2("/games/", "game_id", "/claim"), { query: clubQuery, body: pick(["name", "takeover", ...WRITER_GUARD]) });
+simple(turnier(8, "result"), "release", "tournament", "POST", v2("/games/", "game_id", "/release"), { query: clubQuery, body: given(WRITER_GUARD) });
+simple(turnier(8, "result"), "table_claim", "tournament", "POST", table("claim"), { query: (i) => query(i, ["club_id", "round"]), body: pick(["name", "takeover", ...TABLE_GUARD]) });
+simple(turnier(8, "result"), "table_release", "tournament", "POST", table("release"), { query: (i) => query(i, ["club_id", "round"]), body: given(TABLE_GUARD) });
 simple(turnier(9, "evaluate"), "standings", "tournament", "GET", v2("/tournaments/", "tournament_id", "/standings"), { query: clubQuery });
 simple(turnier(9, "evaluate"), "summary", "tournament", "GET", v2("/tournaments/", "tournament_id", "/summary"), { query: clubQuery });
 simple(turnier(10, "scoresheet"), "create", "tournament", "POST", fixed("/v2/scoresheets"), {
   query: clubQuery, body: pick(["club_id", "game_id", "partie_no", "home_label", "away_label", "target_points", "tense_at"]),
 });
 simple(turnier(10, "scoresheet"), "show", "tournament", "GET", v2("/scoresheets/", "scoresheet_id"), { query: clubQuery });
-simple(turnier(10, "scoresheet"), "entry", "tournament", "POST", v2("/scoresheets/", "scoresheet_id", "/entries"), { query: clubQuery, body: pick(["side", "points", "kind", "note", "rule", "value_before"]) });
+simple(turnier(10, "scoresheet"), "entry", "tournament", "POST", v2("/scoresheets/", "scoresheet_id", "/entries"), { query: clubQuery, body: booking });
 simple(turnier(10, "scoresheet"), "list", "tournament", "GET", v2("/games/", "game_id", "/scoresheets"), { query: clubQuery });
 // Personal operations always use the selected club, including invitation acceptance.
 const t11 = turnier(11, "registration");
@@ -481,14 +487,14 @@ simple(t11, "invitation_revoke", "tournament", "POST", v2("/invitations/", "invi
 const t12 = turnier(12, "play");
 simple(t12, "games", "tournament", "GET", v2("/tournaments/", "tournament_id", "/games"), { query: (i) => query(i, ["round"]) });
 simple(t12, "standings", "tournament", "GET", v2("/tournaments/", "tournament_id", "/standings"));
-simple(t12, "claim", "tournament", "POST", v2("/games/", "game_id", "/claim"), { body: pick(["name"]) });
-simple(t12, "release", "tournament", "POST", v2("/games/", "game_id", "/release"));
-simple(t12, "set", "tournament", "PUT", v2("/games/", "game_id", "/result"), { body: pick(["home", "away"]) });
-simple(t12, "confirm", "tournament", "POST", v2("/games/", "game_id", "/confirm"));
+simple(t12, "claim", "tournament", "POST", v2("/games/", "game_id", "/claim"), { body: pick(["name", ...WRITER_GUARD]) });
+simple(t12, "release", "tournament", "POST", v2("/games/", "game_id", "/release"), { body: given(WRITER_GUARD) });
+simple(t12, "set", "tournament", "PUT", v2("/games/", "game_id", "/result"), { body: pick(["home", "away", ...WRITER_GUARD]) });
+simple(t12, "confirm", "tournament", "POST", v2("/games/", "game_id", "/confirm"), { body: given(WRITER_GUARD) });
 // The counter result is optional: both sides or none (watten-result-entry v1, section 4).
-simple(t12, "dispute", "tournament", "POST", v2("/games/", "game_id", "/dispute"), { body: pick(["home", "away"]) });
+simple(t12, "dispute", "tournament", "POST", v2("/games/", "game_id", "/dispute"), { body: pick(["home", "away", ...WRITER_GUARD]) });
 simple(t12, "sheet_create", "tournament", "POST", fixed("/v2/scoresheets"), { body: pick(["game_id", "partie_no"]) });
-simple(t12, "sheet_entry", "tournament", "POST", v2("/scoresheets/", "scoresheet_id", "/entries"), { body: pick(["side", "points", "kind", "note", "rule", "value_before"]) });
+simple(t12, "sheet_entry", "tournament", "POST", v2("/scoresheets/", "scoresheet_id", "/entries"), { body: booking });
 simple(t12, "sheet_list", "tournament", "GET", v2("/games/", "game_id", "/scoresheets"));
 // Competitions of a tournament (turnier-rahmen v1).
 const t13 = turnier(13, "competitions");
@@ -499,7 +505,8 @@ simple(t13, "create", "tournament", "POST", v2("/tournaments/", "tournament_id",
 simple(t13, "update", "tournament", "PATCH", v2("/competitions/", "competition_id"), { query: clubQuery, body: nested("changes") });
 simple(t13, "delete", "tournament", "DELETE", v2("/competitions/", "competition_id"), { query: clubQuery, deleted_id: "competition_id" });
 // Tennis core (tennis-core v1).
-const matchBody = pick(["type", "winner", "sets", "retired_at", "goals", "extra_time", "penalties"]);
+const matchFields = ["type", "winner", "sets", "retired_at", "goals", "extra_time", "penalties", ...RESULT_GUARD];
+const matchBody = pick(matchFields);
 const compQuery = (i: JsonObject) => query(i, ["club_id", "competition_id"]);
 const t14 = turnier(14, "tennis_draw");
 simple(t14, "seeds_list", "tournament", "GET", v2("/tournaments/", "tournament_id", "/seeds"), { query: compQuery });
@@ -519,16 +526,16 @@ add(t15, "live", async (input, context, client) => {
 simple(t15, "list", "tournament", "GET", v2("/tournaments/", "tournament_id", "/matches"), { query: (i) => query(i, ["club_id", "competition_id", "bracket", "phase", "group", "round"]) });
 simple(t15, "live_read", "tournament", "GET", v2("/matches/", "match_id", "/live"), { query: clubQuery });
 simple(t15, "groups", "tournament", "GET", v2("/tournaments/", "tournament_id", "/groups"), { query: compQuery });
-simple(t15, "set", "tournament", "PUT", v2("/matches/", "match_id", "/result"), { query: clubQuery, body: pick(["type", "winner", "sets", "retired_at", "goals", "extra_time", "penalties", "confirm"]) });
-simple(t15, "confirm", "tournament", "POST", v2("/matches/", "match_id", "/confirm"), { query: clubQuery });
+simple(t15, "set", "tournament", "PUT", v2("/matches/", "match_id", "/result"), { query: clubQuery, body: pick([...matchFields, "confirm"]) });
+simple(t15, "confirm", "tournament", "POST", v2("/matches/", "match_id", "/confirm"), { query: clubQuery, body: given(RESULT_GUARD) });
 simple(t15, "patch", "tournament", "PATCH", v2("/matches/", "match_id"), { query: clubQuery, body: nested("changes") });
 // Players: no club query, the service checks the side of this match.
-simple(t12, "table_dispute", "tournament", "POST", table("dispute"), { query: (i) => query(i, ["round"]), body: pick(["home", "away"]) });
+simple(t12, "table_dispute", "tournament", "POST", table("dispute"), { query: (i) => query(i, ["round"]), body: pick(["home", "away", ...TABLE_GUARD]) });
 simple(t12, "matches", "tournament", "GET", v2("/tournaments/", "tournament_id", "/matches"), { query: (i) => query(i, ["competition_id", "round", "phase", "group"]) });
 simple(t12, "groups", "tournament", "GET", v2("/tournaments/", "tournament_id", "/groups"), { query: (i) => query(i, ["competition_id"]) });
 simple(t12, "bracket", "tournament", "GET", v2("/tournaments/", "tournament_id", "/bracket"), { query: (i) => query(i, ["competition_id"]) });
 simple(t12, "match_set", "tournament", "PUT", v2("/matches/", "match_id", "/result"), { body: matchBody });
-simple(t12, "match_confirm", "tournament", "POST", v2("/matches/", "match_id", "/confirm"));
+simple(t12, "match_confirm", "tournament", "POST", v2("/matches/", "match_id", "/confirm"), { body: given(RESULT_GUARD) });
 simple(t12, "match_dispute", "tournament", "POST", v2("/matches/", "match_id", "/dispute"), { body: matchBody });
 
 // Only a confirmed mutation reaches the versioned path. A failed write never tries the old path.

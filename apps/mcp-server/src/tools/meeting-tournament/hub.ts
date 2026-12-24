@@ -28,6 +28,7 @@ const NOT_FOUND: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   [play]: { table_dispute: "table_not_found" },
   "cai.turnier.15.matches": { live_read: "live_match_not_found" },
   "cai.turnier.18.guest": { public_roster: "roster_not_public" },
+  [mg.edition]: { create: "edition_source_not_found", update: "edition_or_track_not_found" },
   [mg.series]: { history_list: SERIES, history_add: SERIES, history_update: "history_not_found", history_delete: "history_not_found" },
 };
 /**
@@ -123,7 +124,8 @@ const oTrack = {
   suggestion: row({ date: word, time: word, creatable_from: word, creatable: z.boolean(), copy_from: uuid }).nullable(),
   counts: row({ editions: int, history: int }), series: row({ id: uuid, title: word, sport: word }),
 };
-export const tracksOutput = { ...oTrack, deleted: z.boolean(), tracks: z.array(row(oTrack)).max(1000) };
+export const oTrackRow = row(oTrack);
+export const tracksOutput = { ...oTrack, deleted: z.boolean(), tracks: z.array(oTrackRow).max(1000) };
 
 /** A year before Comvenio, for the management alone. */
 const oHistory = {
