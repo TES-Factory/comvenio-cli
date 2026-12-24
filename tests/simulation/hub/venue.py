@@ -56,8 +56,8 @@ def venue(sim) -> None:
         for what, items, word in (("Überschneidung", clash[:2], "überschneidet sich"), ("doppelter Name", clash[::2], "kommt mehrfach vor"),
                                   ("neben der Fläche", [place("p1", "Weit draußen", 950, 180)], "nicht ganz auf der Fläche"), ("kein Platz", [entrance], "fehlt eine Spielfläche"),
                                   ("ein Objekt zweimal", [place("p1", "A", 200, 180, object_id=ids[one]), place("p2", "B", 600, 180, object_id=ids[one])], "schon mit einer anderen Spielfläche verbunden")):
-            cli.never(c, what, "Hanna", "plan", update(items=items), "VALIDATION_FAILED", word, at_confirm=True)
-        cli.never(c, "vergebener Name", "Hanna", "plan", {"operation": "create", **plan, "name": PLAN.upper(), "items": [place("p1", "Platz 1", 200, 150)]}, "CONFLICT", "mit diesem Namen", at_confirm=True)
+            cli.never(c, what, "Hanna", "plan", update(items=items), "VALIDATION_FAILED", word)
+        cli.never(c, "vergebener Name", "Hanna", "plan", {"operation": "create", **plan, "name": PLAN.upper(), "items": [place("p1", "Platz 1", 200, 150)]}, "CONFLICT", "mit diesem Namen")
 
     seen = lambda *names, a=10, b=12, person="Helga": {x["object_id"]: x for x in cli.shows(  # noqa: E731
         c, "check", person, "free", {"operation": "check", "object_ids": [ids[n] for n in names], "start_time": hour(a), "end_time": hour(b)},
@@ -97,7 +97,7 @@ def venue(sim) -> None:
         c.eq("gesperrt geht vor belegt", state(seen(one, two, three)), {one: "blocked", two: "blocked", three: "free"})
         c.eq("Buchungen bleiben", len(cli.objects("Hanna", "GET", f"/object-reservations/object/{ids[one]}").body), 3)
         cli.never(c, "neue Buchung in der Sperre", "Vera", "book", {"object_id": ids[two], "start_time": hour(10), "end_time": hour(11), "timezone": "Europe/Berlin", "title": "Trotzdem"},
-                  ("CONFLICT", "VALIDATION_FAILED"), at_confirm=True)
+                  ("CONFLICT", "VALIDATION_FAILED"))
         cli.never(c, "Ende vor dem Beginn", "Hanna", "block", {**rain, "end_time": hour(7)}, ("INVALID_INPUT", "VALIDATION_FAILED"))
 
     with run.step("Hanna (Turnierleitung)", "PLAN-5", "11 lift: eine von zwei Sperren, dann die letzte; zweimal aufheben; danach wieder buchbar; Plan löschen") as (c, out):
