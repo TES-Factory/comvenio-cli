@@ -338,6 +338,8 @@ describe("what is lost for good is confirmed as it was read", () => {
     read.body = holding("Herrenrunde").body;
     expect((await g.refusal(competitions, { ...order, ...at, confirmation })).code).toBe("CONFIRMATION_MISMATCH");
     expect(g.writes()).toHaveLength(0);
+    // The main competition is never deleted; the service says so too, but only after the confirmation.
+    expect(await connector([holding("Damenrunde")]).refusal(competitions, { ...order, ...at, competition_id: UNUSED })).toMatchObject({ code: "CONFLICT", detail: expect.stringContaining("Hauptwettbewerb") });
     // One of another tournament is not found; without its tournament the sentence says how to see the name.
     expect((await connector([inStatus("open", { competitions: [] })]).refusal(competitions, { ...order, ...at })).code).toBe("NOT_FOUND");
     expect((await connector([gone]).preview(competitions, order)).summary).toBe(`Wettbewerb 00000000…00000059 löschen. Das geht nur vor dem Start und solange niemand für ihn gemeldet ist. Seinen Namen zeigt die Vorschau, wenn du tournament_id mitgibst. ${FINAL}`);

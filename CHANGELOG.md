@@ -53,7 +53,7 @@ Die Einträge folgen
 - Rundenzeiten, Linie, Altersgruppe, Mitmachen und Live-Stände in `cai.turnier.03.tournament`; Schutz vor doppelten und
   überholten Eingaben (`client_op_id`, `expect_version`, `writer_gen`) beim Eintragen von Ergebnissen.
 - Anlagenpläne (`cai.object.10`), Sperren von Buchungsobjekten (`cai.object.11`) und die Suche nach freien Zeiten
-  (`cai.booking.13`). Neue Buchungen, Verlängerungen und Umzüge auf ein gesperrtes Objekt werden vor der Bestätigung abgelehnt.
+  (`cai.booking.13`). Neue Buchungen und Verlängerungen in eine Sperre hinein werden vor der Bestätigung abgelehnt.
 - Vor dem Löschen eines Wettbewerbs (`cai.turnier.13.competitions`, `delete`) nennt die Vorschau seinen Namen, wenn du
   `tournament_id` mitgibst; vor dem Anonymisieren eines Turniers nennt sie das Turnier und was gelöscht wird.
 - Zahlungstagsvermerk in ein abgeschlossenes Jahr (Vertrag finanz-fluss v1.4 § 3): Die Vorschau von

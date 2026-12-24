@@ -81,6 +81,7 @@ async function competitionDeletion(input: JsonObject, context: RequestContext, c
     query: { club_id: context.club_id!, view: "management" } }));
   const found = (Array.isArray(head.competitions) ? head.competitions : []).map((item) => record(item)).find((item) => String(item.id).toLowerCase() === id.toLowerCase());
   if (!found) fail(context, "competition_not_found");
+  if (found.key === "main") fail(context, "competition_in_use");
   const subject = `Wettbewerb „${shown(found.title, "ohne lesbaren Titel")}“`;
   return { subject, bound: { title: found.title ?? null, tournament: head.title ?? null, status: head.status ?? null },
     summary: `${subject} im Turnier „${shown(head.title, "ohne lesbaren Titel")}“ löschen. ${only} ${FINAL}` };
