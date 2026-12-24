@@ -64,10 +64,15 @@ export class AvailabilityContract {
     const to = Date.parse(request.to);
     if (!Number.isFinite(from) || !Number.isFinite(to) || from >= to) throw createConnectorError({ code: "VALIDATION_FAILED", message: "Der Buchungszeitraum ist ungültig.", request_id: context.request_id, retryable: false });
 
-    const [objectValue, reservationsValue, rulesValue] = await Promise.all([
+    const [objectValue, reservationsValue, rulesValue, blocksValue] = await Promise.all([
       this.#client.request<JsonValue>({ method: "GET", service: "object", path: `/objects/${request.object_id}`, query: { withAll: "true" }, context }),
       this.#client.request<JsonValue>({ method: "GET", service: "object", path: `/object-reservations/object/${request.object_id}`, context }),
       this.#client.request<JsonValue>({ method: "GET", service: "object", path: `/object-booking-rules/object/${request.object_id}`, context }),
+      // The service refuses a new booking inside a block; a booking that was there before stays changeable.
+      request.exclude_reservation_id ? [] : this.#client.request<JsonValue>({
+        method: "GET", service: "object", path: `/object-blocks/club/${request.club_id}`, context,
+        query: { object_id: request.object_id, from: new Date(from).toISOString(), to: new Date(to).toISOString() },
+      }),
     ]);
     const object = record(objectValue);
     if (requiredString(object.club_id, "club_id") !== request.club_id || requiredString(object.id, "object_id") !== request.object_id) {
@@ -86,17 +91,25 @@ export class AvailabilityContract {
     const invalidDuration = durationReason(object, from, to);
     if (invalidDuration) return { ...base, status: "NOT_BOOKABLE", slots: [{ from: request.from, to: request.to, status: "NOT_BOOKABLE", reason: invalidDuration }] };
 
+    const taken = (first: JsonValue | undefined, last: JsonValue | undefined, reason: string): AvailabilitySlot[] => {
+      if (typeof first !== "string" || typeof last !== "string") return [];
+      const start = Math.max(from, Date.parse(first));
+      const end = Math.min(to, Date.parse(last));
+      if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end) return [];
+      return [{ from: new Date(start).toISOString(), to: new Date(end).toISOString(), status: "BUSY", reason }];
+    };
     const busy = items(reservationsValue).flatMap((entry): AvailabilitySlot[] => {
       const reservation = record(entry);
       if (reservation.id === request.exclude_reservation_id || ["cancelled", "rejected"].includes(String(reservation.status))) return [];
       if (reservation.club_id !== request.club_id || reservation.object_id !== request.object_id) return [];
-      if (typeof reservation.start_time !== "string" || typeof reservation.end_time !== "string") return [];
-      const start = Math.max(from, Date.parse(reservation.start_time));
-      const end = Math.min(to, Date.parse(reservation.end_time));
-      if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end) return [];
-      return [{ from: new Date(start).toISOString(), to: new Date(end).toISOString(), status: "BUSY", reason: "RESERVATION_CONFLICT" }];
+      return taken(reservation.start_time, reservation.end_time, "RESERVATION_CONFLICT");
     });
-    const slots = mergeBusySlots(busy);
+    const blocked = items(blocksValue).flatMap((entry): AvailabilitySlot[] => {
+      const block = record(entry);
+      // Without an end the block holds until somebody lifts it.
+      return block.object_id === request.object_id ? taken(block.start_time, block.end_time ?? request.to, "OBJECT_BLOCKED") : [];
+    });
+    const slots = mergeBusySlots([...busy, ...blocked]);
     return slots.length > 0
       ? { ...base, status: "BUSY", slots }
       : { ...base, status: "AVAILABLE", slots: [{ from: request.from, to: request.to, status: "AVAILABLE", reason: null }] };
