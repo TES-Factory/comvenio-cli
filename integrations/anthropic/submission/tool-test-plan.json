@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "tool_sync_version": "16e0ce36ff9f16a1b760e13faf3a23e485e1e7dcaecd17c7496c2e2163e02ab2",
+  "tool_sync_version": "1a3f384ee974f4bd4909962b970a7e5307a16f0c93239ff87179090940ba6279",
   "coverage": "every_published_tool",
   "cases": [
     {
@@ -7099,6 +7099,36 @@
       ]
     },
     {
+      "tool_name": "cv_turnier_11_tracks",
+      "happy_path_prompt": "Führe „Comvenio: Turniere – turnier tracks list list club create update delete“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
+      "permission_denied_prompt": "Prüfe „Comvenio: Turniere – turnier tracks list list club create update delete“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
+      "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
+      "required_clients": [
+        "mcp_inspector",
+        "claude_custom_connector"
+      ],
+      "required_surfaces": [
+        "web",
+        "desktop",
+        "mobile"
+      ]
+    },
+    {
+      "tool_name": "cv_turnier_12_places",
+      "happy_path_prompt": "Führe „Comvenio: Turniere – turnier places list create from layout unlink layout update reorder block unblock delete move“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
+      "permission_denied_prompt": "Prüfe „Comvenio: Turniere – turnier places list create from layout unlink layout update reorder block unblock delete move“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
+      "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
+      "required_clients": [
+        "mcp_inspector",
+        "claude_custom_connector"
+      ],
+      "required_surfaces": [
+        "web",
+        "desktop",
+        "mobile"
+      ]
+    },
+    {
       "tool_name": "cv_turnier_12_play",
       "happy_path_prompt": "Führe „Comvenio: Turniere – turnier play tournament games standings claim release set confirm dispute table dispute sheet creat“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
       "permission_denied_prompt": "Prüfe „Comvenio: Turniere – turnier play tournament games standings claim release set confirm dispute table dispute sheet creat“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
@@ -7162,36 +7192,6 @@
       "tool_name": "cv_turnier_16_view",
       "happy_path_prompt": "Führe „Comvenio: Turniere – turnier view tournament games match ticker series rankings chronicle head to head club tournaments “ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
       "permission_denied_prompt": "Prüfe „Comvenio: Turniere – turnier view tournament games match ticker series rankings chronicle head to head club tournaments “ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
-      "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
-      "required_clients": [
-        "mcp_inspector",
-        "claude_custom_connector"
-      ],
-      "required_surfaces": [
-        "web",
-        "desktop",
-        "mobile"
-      ]
-    },
-    {
-      "tool_name": "cv_turnier_19_tracks",
-      "happy_path_prompt": "Führe „Comvenio: Turniere – turnier tracks list list club create update delete“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
-      "permission_denied_prompt": "Prüfe „Comvenio: Turniere – turnier tracks list list club create update delete“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
-      "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
-      "required_clients": [
-        "mcp_inspector",
-        "claude_custom_connector"
-      ],
-      "required_surfaces": [
-        "web",
-        "desktop",
-        "mobile"
-      ]
-    },
-    {
-      "tool_name": "cv_turnier_20_places",
-      "happy_path_prompt": "Führe „Comvenio: Turniere – turnier places list create from layout unlink layout update reorder block unblock delete move“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
-      "permission_denied_prompt": "Prüfe „Comvenio: Turniere – turnier places list create from layout unlink layout update reorder block unblock delete move“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
       "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
       "required_clients": [
         "mcp_inspector",

@@ -104,10 +104,10 @@ Ursachen und Lösung.
 | „Die Vorschau kann nicht alle Vereine nennen.“ | Eine Einladung nennt zu viele Vereine auf einmal. | Auf mehrere Aufträge verteilen, je mit eigener `request_id`. |
 | „Im Stand „…“ geht das nicht, nur bei: …“, „Der Stand hat sich inzwischen geändert“ | Mannschaft oder Einladung hat einen anderen Stand als gedacht. | Mit `overview`, `team` oder `show` neu lesen und neu entscheiden. |
 | „Zu dieser Linie gehören noch …“ | Zur Linie gibt es Ausgaben oder Nachträge. | Ausgaben mit `cai.turnier.03.tournament` und `changes.track_id` umhängen, Nachträge mit `history_update`. Dann löschen. |
-| „Zu dieser Linie gibt es schon eine geplante Ausgabe. …“ | Je Linie steht höchstens eine Ausgabe im Entwurf oder zur Anmeldung. | Mit `cai.turnier.19.tracks` und `list` unter `planned` nachsehen und diese Ausgabe weiter bearbeiten. |
+| „Zu dieser Linie gibt es schon eine geplante Ausgabe. …“ | Je Linie steht höchstens eine Ausgabe im Entwurf oder zur Anmeldung. | Mit `cai.turnier.11.tracks` und `list` unter `planned` nachsehen und diese Ausgabe weiter bearbeiten. |
 | „Für … gibt es schon einen Nachtrag mit diesem Titel oder eine Ausgabe dieser Linie.“ | Das Jahr ist schon erfasst. | Mit `history_list` lesen und den vorhandenen Nachtrag ändern. |
 | „Zu Sieger und Erinnerung gehört die Bestätigung, dass genannte Personen Bescheid wissen …“ | `informed` fehlt. | Die Genannten informieren, dann `informed: true` mitsenden. Oder beide Texte weglassen. |
-| „Es fehlen freie Spielflächen: …“ | Es gibt weniger freie Spielflächen als Tische oder Spiele. | Mit `cai.turnier.20.places` Flächen anlegen (`create`) oder freigeben (`unblock`). |
+| „Es fehlen freie Spielflächen: …“ | Es gibt weniger freie Spielflächen als Tische oder Spiele. | Mit `cai.turnier.12.places` Flächen anlegen (`create`) oder freigeben (`unblock`). |
 | „Zu dieser Spielfläche gehören noch … Spiele. …“ | Eine Fläche mit Spielen lässt sich nicht löschen. | Offene Spiele mit `move` verlegen. Wurde dort schon gespielt, die Fläche mit `block` sperren. |
 | „Auf dieser Spielfläche läuft schon ein Spiel.“, „… liegt in diesem Durchgang schon ein Spiel.“, „… liegt zur selben Zeit schon ein Spiel.“ | Die Zielfläche ist belegt. | Mit `list` eine freie Fläche suchen oder das andere Spiel zuerst verlegen. |
 | „Der Anlagenplan hat … eine andere Fassung …“ | Jemand hat den Plan seit dem Lesen geändert. | Mit `cai.object.10.layout_list_show_create_update_delete` und `show` neu lesen und mit dieser `version` senden. |

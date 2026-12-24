@@ -31,8 +31,8 @@ Die Einträge folgen
 
 ### Added
 
-- Turnierbereich vollständig über CLI und MCP: Linien einer Serie mit Rhythmus und Terminvorschlag (`cai.turnier.19.tracks`),
-  Spielflächen mit Sperren und Verlegen (`cai.turnier.20.places`), Nachträge früherer Jahre (`cai.turnier.02.series`),
+- Turnierbereich vollständig über CLI und MCP: Linien einer Serie mit Rhythmus und Terminvorschlag (`cai.turnier.11.tracks`),
+  Spielflächen mit Sperren und Verlegen (`cai.turnier.12.places`), Nachträge früherer Jahre (`cai.turnier.02.series`),
   Spiele, Spielverlauf, Ranglisten, Chronik, direkter Vergleich, Daumendrücken und Widerspruch zu Ranglisten
   (`cai.turnier.16.view`), Live-Stand lesen (`cai.turnier.15.matches`), Sicht der Spielenden und Widerspruch am Tisch
   (`cai.turnier.12.play`), Vereine der letzten Ausgabe (`cai.turnier.17.clubs`) und öffentlicher Kader

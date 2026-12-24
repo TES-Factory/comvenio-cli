@@ -104,10 +104,10 @@ article under `fehler/` with meaning, typical causes and solution.
 | Reason “Die Vorschau kann nicht alle Vereine nennen.” | One invitation names too many clubs. | Split it into several requests, each with its own `request_id`. |
 | Reason “Im Stand „…“ geht das nicht, nur bei: …” or “Der Stand hat sich inzwischen geändert” | The team or invitation is in another state than expected. | Read it again with `overview`, `team` or `show` and decide again. |
 | Reason “Zu dieser Linie gehören noch …” | The track still has editions or historical entries. | Move editions with `cai.turnier.03.tournament` and `changes.track_id`, entries with `history_update`. Then delete. |
-| Reason “Zu dieser Linie gibt es schon eine geplante Ausgabe. …” | Each track has at most one edition that has not started. | Look it up under `planned` with `cai.turnier.19.tracks` and `list`, and continue with that edition. |
+| Reason “Zu dieser Linie gibt es schon eine geplante Ausgabe. …” | Each track has at most one edition that has not started. | Look it up under `planned` with `cai.turnier.11.tracks` and `list`, and continue with that edition. |
 | Reason “Für … gibt es schon einen Nachtrag mit diesem Titel oder eine Ausgabe dieser Linie.” | The year is already recorded. | Read `history_list` and change the existing entry. |
 | Reason “Zu Sieger und Erinnerung gehört die Bestätigung, dass genannte Personen Bescheid wissen …” | `informed` is missing. | Inform the people named, then send `informed: true`. Or leave both texts out. |
-| Reason “Es fehlen freie Spielflächen: …” | There are fewer free playing areas than tables or matches. | Add areas with `cai.turnier.20.places` (`create`) or open blocked ones (`unblock`). |
+| Reason “Es fehlen freie Spielflächen: …” | There are fewer free playing areas than tables or matches. | Add areas with `cai.turnier.12.places` (`create`) or open blocked ones (`unblock`). |
 | Reason “Zu dieser Spielfläche gehören noch … Spiele. …” | An area with games cannot be deleted. | Move open games with `move`. If a game was already played there, use `block` instead. |
 | Reason “Auf dieser Spielfläche läuft schon ein Spiel.”, “… liegt in diesem Durchgang schon ein Spiel.”, “… liegt zur selben Zeit schon ein Spiel.” | The target area is taken. | Look for a free area with `list` or move the other game first. |
 | Reason “Der Anlagenplan hat … eine andere Fassung …” | Somebody changed the plan after you read it. | Read it again with `cai.object.10.layout_list_show_create_update_delete` and `show`, then send that `version`. |

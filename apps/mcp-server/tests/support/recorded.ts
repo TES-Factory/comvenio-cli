@@ -36,11 +36,11 @@ export function answering(answers: Recordings, service: (string | Answer)[], sen
 }
 
 type Dependencies = Parameters<typeof createK9ToolSets>[0];
-type Request<Id> = { action_id: Id; input: unknown; context: RequestContext; capability_snapshot: any };
+type ToolRequest<Id> = { action_id: Id; input: unknown; context: RequestContext; capability_snapshot: any };
 export interface Kit<Id extends string> {
   definitions: Readonly<Record<Id, { operations: Readonly<Record<string, { operation: string; risk_class: string }>> }>>;
   scopes: OAuthScope[];
-  tool(dependencies: Pick<Dependencies, "client"> & { write_safety: { execute(request: unknown, mutation: () => Promise<JsonValue>): Promise<JsonValue> } }): { execute(request: Request<Id>): Promise<{ status: string; result: JsonValue }> };
+  tool(dependencies: Pick<Dependencies, "client"> & { write_safety: { execute(request: unknown, mutation: () => Promise<JsonValue>): Promise<JsonValue> } }): { execute(request: ToolRequest<Id>): Promise<{ status: string; result: JsonValue }> };
 }
 const tournaments: Kit<K9ActionId> = { definitions, scopes: ["event.read", "event.write", "object.read"], tool: (dependencies) => createK9ToolSets(dependencies).tournament };
 

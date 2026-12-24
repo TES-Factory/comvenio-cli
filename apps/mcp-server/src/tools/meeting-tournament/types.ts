@@ -65,6 +65,10 @@ export const K9_TOURNAMENT_ACTION_IDS = [
   // Self-registration by QR code and play at one's own table (kern-v2/anmeldung.md).
   "cai.turnier.11.registration",
   "cai.turnier.12.play",
+  // The tournament hub (contract turnier-hub-oberflaeche v2 § 3.11): the lines of a series, the playing areas. The whole
+  // suffix is the name (v6 § 4.1): 11.registration and 11.tracks are two actions.
+  "cai.turnier.11.tracks",
+  "cai.turnier.12.places",
   // Competitions of a tournament (contract turnier-rahmen v1).
   "cai.turnier.13.competitions",
   // Tennis core (contract tennis-core v1): draw and matches.
@@ -74,9 +78,6 @@ export const K9_TOURNAMENT_ACTION_IDS = [
   // Clubs and teams in a tournament (contract turnier-vereine v1): the host, and the club that is invited.
   "cai.turnier.17.clubs",
   "cai.turnier.18.guest",
-  // The tournament hub (contract turnier-hub-oberflaeche v2 § 3.11): the lines of a series, the playing areas.
-  "cai.turnier.19.tracks",
-  "cai.turnier.20.places",
 ] as const;
 
 export const K9_ACTION_IDS = [...K9_MEETING_ACTION_IDS, ...K9_TOURNAMENT_ACTION_IDS] as const;

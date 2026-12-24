@@ -13,7 +13,7 @@ import { throughRuntime } from "./support/runtime.ts";
 const answers = recorded as unknown as Recordings;
 const HOST = "00000000-0000-4000-8000-00000000c001";
 const UNKNOWN = "00000000-0000-4000-8000-0000000000ff";
-const series = "cai.turnier.02.series", tracks = "cai.turnier.19.tracks", places = "cai.turnier.20.places";
+const series = "cai.turnier.02.series", tracks = "cai.turnier.11.tracks", places = "cai.turnier.12.places";
 type Action = typeof series | typeof tracks | typeof places;
 const connector = (service: (string | Answer)[], permissions?: Record<string, boolean>) => recordedConnector(answers, HOST, service, permissions);
 const body = (name: string) => answers[name]!.body as Row;

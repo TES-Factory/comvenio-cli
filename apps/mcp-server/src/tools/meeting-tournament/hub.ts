@@ -7,8 +7,8 @@ import * as mg from "./management.ts";
 // the years before Comvenio, and the playing areas of a tournament. No route reads a single one of them, so a change
 // names its series or tournament as well: the preview finds the thing there and shows its name instead of an id.
 
-export const tracks = "cai.turnier.19.tracks";
-export const places = "cai.turnier.20.places";
+export const tracks = "cai.turnier.11.tracks";
+export const places = "cai.turnier.12.places";
 const HISTORY_WRITES = ["history_add", "history_update", "history_delete"];
 /** The operations with a preview of hub-preview.ts; the confirmation is bound to its sentence (policies.ts). */
 export const isHubWrite = (action: string, operation: string) =>

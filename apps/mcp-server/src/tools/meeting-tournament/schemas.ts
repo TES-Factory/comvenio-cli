@@ -690,7 +690,7 @@ const turnierOutputs = {
   },
   "cai.turnier.12.play": {
     ...oPlayerTournament, prize_places: oInt.nonnegative(),
-    ...personalResults, changed: z.boolean(),
+    ...personalResults,
     ...oGame.shape, ...oMatchFields, home: z.union([oMatchRef, oTeamRef]).nullable(), away: z.union([oMatchRef, oTeamRef]).nullable(),
     result: z.union([oResult, oMatchResult]).nullable(), round: oInt.nullable(),
     dispute: z.object({ by_side: oStr, result: z.union([oResult, oMatchResult]).nullable(), at: oStr }).partial().nullable(),
@@ -700,6 +700,8 @@ const turnierOutputs = {
     ranking: z.array(oStr).max(10), rows: z.array(oRow), ...oSheet, scoresheets: z.array(oSheetObject).max(20), ...oGroups,
     entries: z.array(z.union([oPlayerEntry, oSheet.entries.element])).max(500),
   },
+  "cai.turnier.11.tracks": tracksOutput,
+  "cai.turnier.12.places": placesOutput,
   "cai.turnier.13.competitions": { ...oCompetitionFields, version: mg.version, changed: z.boolean(), competitions: z.array(oCompetition).max(50), deleted: z.boolean() },
   "cai.turnier.14.tennis_draw": {
     competition_id: uuid, seeds: z.array(z.object({ entry_id: uuid, seed: oInt }).strip()).max(128), byes: z.array(uuid).max(64),
@@ -715,8 +717,6 @@ const turnierOutputs = {
   "cai.turnier.16.view": oView,
   "cai.turnier.17.clubs": clubsOutput,
   "cai.turnier.18.guest": guestOutput,
-  "cai.turnier.19.tracks": tracksOutput,
-  "cai.turnier.20.places": placesOutput,
 } as const;
 
 const variants = (items: z.ZodObject<any>[]) => union(items as Parameters<typeof union>[0]);
@@ -892,8 +892,8 @@ const turnierSchemas = {
   ])),
   "cai.turnier.17.clubs": tcontract(turnierOutputs["cai.turnier.17.clubs"], variants(clubsInput(grouped))),
   "cai.turnier.18.guest": tcontract(turnierOutputs["cai.turnier.18.guest"], variants(guestInput(grouped))),
-  "cai.turnier.19.tracks": tcontract(turnierOutputs["cai.turnier.19.tracks"], variants(tracksInput(grouped))),
-  "cai.turnier.20.places": tcontract(turnierOutputs["cai.turnier.20.places"], variants(placesInput(grouped))),
+  "cai.turnier.11.tracks": tcontract(turnierOutputs["cai.turnier.11.tracks"], variants(tracksInput(grouped))),
+  "cai.turnier.12.places": tcontract(turnierOutputs["cai.turnier.12.places"], variants(placesInput(grouped))),
   "cai.turnier.15.matches": tcontract(turnierOutputs["cai.turnier.15.matches"], union([
     grouped("list", {
       ...turnierTournament, competition_id: uuid.optional(), bracket: z.enum(["main", "third_place", "play_off", "consolation"]).optional(),

@@ -73,7 +73,7 @@ einzelne Turnier eines Jahres. Anlegen und ändern darf, wer Turniere verwalten 
 
 1. Serie anlegen mit `cai.turnier.02.series` und `create`: `title` und `sport` (`watten`, `tennis` oder `football`),
    wahlweise Kurzname (`slug`), Gestaltung (`appearance`) und Sichtbarkeit (`visibility`).
-2. Linie anlegen mit `cai.turnier.19.tracks` und `create`. Der Rhythmus besteht aus `every_years` (1 bis 10) und
+2. Linie anlegen mit `cai.turnier.11.tracks` und `create`. Der Rhythmus besteht aus `every_years` (1 bis 10) und
    `month` (1 bis 12) und steht immer zusammen. Ohne beides macht Comvenio keine Terminvorschläge.
 3. Mit `list` (eine Serie) oder `list_club` (alle Serien des Vereins) lesen, was ansteht. `suggestion` nennt Datum und
    Uhrzeit des nächsten Turniers und mit `copy_from` die letzte Ausgabe als Vorlage. `suggest_until` zeigt nur Linien mit
@@ -88,11 +88,11 @@ und kein Nachtrag mehr dazugehört.
 
 ```bash
 comvenio action call cai.turnier.02.series --input '{"operation":"create","title":"Watten in Musterort","sport":"watten"}' --json
-comvenio action call cai.turnier.19.tracks \
+comvenio action call cai.turnier.11.tracks \
   --input '{"operation":"create","series_id":"<Serie>","title":"Winterwatten","every_years":1,"month":1}' --json
 comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
   --idempotency-key <schlüssel> --json
-comvenio action call cai.turnier.19.tracks --input '{"operation":"list_club","suggest_until":"2028-01-31"}' --json
+comvenio action call cai.turnier.11.tracks --input '{"operation":"list_club","suggest_until":"2028-01-31"}' --json
 comvenio action call cai.turnier.03.tournament \
   --input '{"operation":"create","title":"Winterwatten 2028","series_id":"<Serie>","track_id":"<Linie>","copy_from":"<letzte Ausgabe>","request_key":"<neue UUID>"}' --json
 ```
@@ -118,7 +118,7 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
 
 ### Spielflächen einrichten und Spiele verlegen
 
-Spielflächen sind die Tische, Plätze oder Felder eines Turniers. Es darf höchstens 60 haben. `cai.turnier.20.places`
+Spielflächen sind die Tische, Plätze oder Felder eines Turniers. Es darf höchstens 60 haben. `cai.turnier.12.places`
 mit `list` zeigt sie auch den Spielenden.
 
 - **Anlegen:** `create` mit Namen unter `places`. Nenne darin keine Personen. Beim Fußball lässt sich ein Feld in
@@ -135,11 +135,11 @@ mit `list` zeigt sie auch den Spielenden.
 Dass eine Fläche gesperrt ist, sehen alle Spielenden; den Grund liest nur die Leitung.
 
 ```bash
-comvenio action call cai.turnier.20.places \
+comvenio action call cai.turnier.12.places \
   --input '{"operation":"create","tournament_id":"<Turnier>","places":[{"name":"Tisch 1"},{"name":"Tisch 2"}]}' --json
 comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
   --idempotency-key <schlüssel> --json
-comvenio action call cai.turnier.20.places \
+comvenio action call cai.turnier.12.places \
   --input '{"operation":"move","tournament_id":"<Turnier>","from_place_id":"<Tisch 2>","to_place_id":"<Tisch 1>"}' --json
 ```
 
@@ -647,6 +647,8 @@ Web-App-Führung folgt, sobald UI-Spezifikationen mit Code-Ankern vorliegen.
 - `cai.turnier.09.evaluate` — standings, summary (lesen) · Scopes: `event.read`
 - `cai.turnier.10.scoresheet` — create, show, entry, list (ändern, lesen) · Scopes: `event.write`, `event.read`
 - `cai.turnier.11.registration` — status, options, list, receipt, guest_cases, guest_change, configure, add_solo, complete_pair, split_pair, pair, remove_solo, register, mine, invite, accept, withdraw, hide_name, invitations_create, invitations_list, invitation_revoke (lesen, ändern mit Bestätigung, ändern) · Scopes: `event.read`, `event.write`
+- `cai.turnier.11.tracks` — list, list_club, create, update, delete (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
+- `cai.turnier.12.places` — list, create, from_layout, unlink_layout, update, reorder, block, unblock, delete, move (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`, `object.read`
 - `cai.turnier.12.play` — tournament, games, standings, claim, release, set, confirm, dispute, table_dispute, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.13.competitions` — list, create, update, delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.14.tennis_draw` — seeds_list, seeds_set, byes_set, groups_set, bracket (lesen, ändern) · Scopes: `event.read`, `event.write`
@@ -654,8 +656,6 @@ Web-App-Führung folgt, sobald UI-Spezifikationen mit Code-Ankern vorliegen.
 - `cai.turnier.16.view` — tournament, ticker, series, resolve, player_card, react, tip, games, match, rankings, chronicle, head_to_head, club_tournaments, cheer, rankings_objection (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.17.clubs` — settings_get, settings_set, call_preview, search, previous, invite, overview, team, correct, remind, revoke, confirm, waitlist, reject, withdraw, roster, hide, add_team (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.18.guest` — invitations, calls, show, teams, public_roster, respond, report, roster, hide, withdraw (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `club.read`, `event.write`
-- `cai.turnier.19.tracks` — list, list_club, create, update, delete (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
-- `cai.turnier.20.places` — list, create, from_layout, unlink_layout, update, reorder, block, unblock, delete, move (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`, `object.read`
 <!-- /gen:docs -->
 
 ## Fehler

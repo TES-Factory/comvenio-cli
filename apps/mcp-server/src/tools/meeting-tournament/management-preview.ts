@@ -46,13 +46,13 @@ function editText(input: Row, current: Row, context: RequestContext) {
 }
 
 const AGE = { youth: "Jugend", adults: "Erwachsene" };
-const ageClass = (key: string) => key.startsWith("U") ? "youth" : "adults";
+const ageClass = (key: string): keyof typeof AGE => key.startsWith("U") ? "youth" : "adults";
 const ageName = (key?: JsonValue) => typeof key !== "string" ? "offen" : key === "ADULT" ? AGE.adults : key.replace(/^O/u, "Ü");
 
-const knownAge = (current: Row) => current.age_class === "youth" || current.age_class === "adults" ? current.age_class : null;
+const knownAge = (current: Row): keyof typeof AGE | null => current.age_class === "youth" || current.age_class === "adults" ? current.age_class : null;
 /** Whom the tournament is for after the change: an age key brings it along, without one it stays. */
-const nextAge = (change: Row, current: Row) => typeof change.age_key === "string" ? ageClass(change.age_key)
-  : change.age_class === undefined ? knownAge(current) : change.age_class as "youth" | "adults" | null;
+const nextAge = (change: Row, current: Row): keyof typeof AGE | null => typeof change.age_key === "string" ? ageClass(change.age_key)
+  : change.age_class === undefined ? knownAge(current) : change.age_class as keyof typeof AGE | null;
 
 /** The age class (sport-register v1 § 4): from what to what, what it changes for everybody, and what the service would refuse. */
 function ageText(change: Row, current: Row, context: RequestContext) {

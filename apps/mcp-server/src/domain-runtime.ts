@@ -1052,8 +1052,8 @@ function confirmationPreview(
     "cai.turnier.12.play": ["table_dispute"],
     "cai.turnier.16.view": ["cheer", "rankings_objection"],
     // The tournament hub (turnier-hub-oberflaeche v6 § 4.2): titles of the own club, never the champions of a year.
-    "cai.turnier.19.tracks": ["create", "update", "delete"],
-    "cai.turnier.20.places": ["create", "from_layout", "unlink_layout", "update", "reorder", "block", "unblock", "delete", "move"],
+    "cai.turnier.11.tracks": ["create", "update", "delete"],
+    "cai.turnier.12.places": ["create", "from_layout", "unlink_layout", "update", "reorder", "block", "unblock", "delete", "move"],
     // Plans and blocks (objekt-anlage v1 § 7): names of the own club's plan and objects, never a booking.
     "cai.object.10.layout_list_show_create_update_delete": ["create", "update", "delete"],
     "cai.object.11.block_list_create_lift": ["create", "lift"],

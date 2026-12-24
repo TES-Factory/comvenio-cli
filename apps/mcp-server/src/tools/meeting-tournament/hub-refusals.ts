@@ -34,7 +34,7 @@ const SENTENCES: Readonly<Record<string, Sentence>> = {
   // ── Earlier years ──
   history_invalid: field({
     year: "Das Jahr (year) liegt zwischen 1900 und dem Vorjahr.", title: "Der Titel eines Nachtrags braucht 1 bis 195 Zeichen.",
-    track_id: "Diese Linie gibt es in der Serie nicht. Die Linien zeigt cai.turnier.19.tracks (list).",
+    track_id: "Diese Linie gibt es in der Serie nicht. Die Linien zeigt cai.turnier.11.tracks (list).",
     champion_label: "Die Siegerangabe (champion_label) hat höchstens 200 Zeichen.", story: "Die Erinnerung (story) hat höchstens 500 Zeichen.",
     informed: "Zu Sieger und Erinnerung gehört die Bestätigung, dass genannte Personen Bescheid wissen: informed: true.",
     version: "Die aktuelle Fassung (version) des Nachtrags fehlt; sie steht in history_list.",
@@ -47,7 +47,7 @@ const SENTENCES: Readonly<Record<string, Sentence>> = {
     parent_id: "Teilflächen gibt es nur bei Fußball und nur eine Ebene tief. Ein Feld mit Teilflächen lässt sich weder löschen noch selbst einem Feld zuordnen.",
     sort_order: "Die Reihenfolge muss alle Spielflächen des Turniers genau einmal nennen (place_ids).",
     block_reason: "Der Grund einer Sperre hat höchstens 200 Zeichen.", item_ids: "Mindestens eine der genannten Flächen gibt es im Anlagenplan nicht.",
-    court: "Diesen Platz gibt es im Turnier nicht. Die Spielflächen zeigt cai.turnier.20.places (list).",
+    court: "Diesen Platz gibt es im Turnier nicht. Die Spielflächen zeigt cai.turnier.12.places (list).",
     game_id: "Beim Watten verlegst du ein Spiel mit game_id oder alle offenen Spiele eines Tisches mit from_place_id.",
     match_id: "Bei Tennis und Fußball verlegst du ein Spiel mit match_id oder alle offenen Spiele eines Platzes mit from_place_id.",
     version: "Die aktuelle Fassung (version) der Spielfläche fehlt; sie steht in list.",
@@ -60,7 +60,7 @@ const SENTENCES: Readonly<Record<string, Sentence>> = {
     started: "Auf dieser Spielfläche läuft schon ein Spiel.", round: "Auf dieser Spielfläche liegt in diesem Durchgang schon ein Spiel.",
     same_time: "Auf dieser Spielfläche liegt zur selben Zeit schon ein Spiel.",
   } as Record<string, string>)[x.reason ?? ""] ?? "Diese Spielfläche ist belegt.",
-  not_enough_places: (x) => `Es fehlen freie Spielflächen: ${x.need ?? "?"} gebraucht${x.free ? `, ${x.free} frei` : ""}. Lege welche an oder gib gesperrte frei (cai.turnier.20.places).`,
+  not_enough_places: (x) => `Es fehlen freie Spielflächen: ${x.need ?? "?"} gebraucht${x.free ? `, ${x.free} frei` : ""}. Lege welche an oder gib gesperrte frei (cai.turnier.12.places).`,
   game_status_invalid: (x) => x.t2_status === "confirmed" ? "Das Spiel ist schon bestätigt und bleibt, wo es ist."
     : `Im Stand „${GAME[x.t2_status ?? ""] ?? "unbekannt"}“ geht das bei diesem Spiel nicht.`,
   layout_version_conflict: (x) => `Der Anlagenplan hat eine andere Fassung${x.current_version ? `, aktuell ist Fassung ${x.current_version}` : ""}. Lies ihn neu und übernimm diesen Stand.`,
@@ -125,8 +125,8 @@ const SENTENCES: Readonly<Record<string, Sentence>> = {
     live_scores: "Live-Stände trägt niemand (off), die Turnierleitung (management) oder auch die Spielenden (reporters) ein.",
   }, null),
   series_invalid: field({ ranking_order: "Eine Serie sortiert nach Titeln (titles), Siegen (wins) oder Punkten (points)." }, null),
-  edition_source_not_found: () => "Die Serie, die Linie oder die Kopiervorlage gibt es beim eigenen Verein nicht. Die Serien zeigt cai.turnier.02.series, die Linien cai.turnier.19.tracks (jeweils list).",
-  edition_or_track_not_found: () => "Das Turnier oder die Linie gibt es beim eigenen Verein nicht. Die Turniere zeigt list, die Linien einer Serie cai.turnier.19.tracks (list).",
+  edition_source_not_found: () => "Die Serie, die Linie oder die Kopiervorlage gibt es beim eigenen Verein nicht. Die Serien zeigt cai.turnier.02.series, die Linien cai.turnier.11.tracks (jeweils list).",
+  edition_or_track_not_found: () => "Das Turnier oder die Linie gibt es beim eigenen Verein nicht. Die Turniere zeigt list, die Linien einer Serie cai.turnier.11.tracks (list).",
   // ── Presets of the three sports ──
   preset_unknown: () => PRESETS,
 };

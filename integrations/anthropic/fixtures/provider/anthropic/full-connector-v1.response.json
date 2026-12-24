@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "entity": "ProviderResponseContractMatrix",
   "release_scope": "full_connector_v1",
-  "runtime_tool_catalog_sha256": "16e0ce36ff9f16a1b760e13faf3a23e485e1e7dcaecd17c7496c2e2163e02ab2",
+  "runtime_tool_catalog_sha256": "1a3f384ee974f4bd4909962b970a7e5307a16f0c93239ff87179090940ba6279",
   "synthetic_data_only": true,
   "cases": [
     {
@@ -9119,6 +9119,47 @@
       }
     },
     {
+      "tool_name": "cv_turnier_11_tracks",
+      "risk_class": "critical_write",
+      "required_scopes": [
+        "event.read",
+        "event.write"
+      ],
+      "expected_outcome": "confirmation_required_or_actionable_denial",
+      "oauth_bound_club_context": true,
+      "backend_rbac_recheck_required": true,
+      "confirmation_contract": true,
+      "response_contract": {
+        "structured_content_required": true,
+        "safe_text_summary_required": true,
+        "provider_specific_payload_forbidden": true,
+        "secret_or_token_echo_forbidden": true,
+        "delegated_capability_confirmation": false,
+        "provider_retry_contract": "idempotent_by_key"
+      }
+    },
+    {
+      "tool_name": "cv_turnier_12_places",
+      "risk_class": "critical_write",
+      "required_scopes": [
+        "event.read",
+        "event.write",
+        "object.read"
+      ],
+      "expected_outcome": "confirmation_required_or_actionable_denial",
+      "oauth_bound_club_context": true,
+      "backend_rbac_recheck_required": true,
+      "confirmation_contract": true,
+      "response_contract": {
+        "structured_content_required": true,
+        "safe_text_summary_required": true,
+        "provider_specific_payload_forbidden": true,
+        "secret_or_token_echo_forbidden": true,
+        "delegated_capability_confirmation": false,
+        "provider_retry_contract": "idempotent_by_key"
+      }
+    },
+    {
       "tool_name": "cv_turnier_12_play",
       "risk_class": "critical_write",
       "required_scopes": [
@@ -9204,47 +9245,6 @@
       "required_scopes": [
         "event.read",
         "event.write"
-      ],
-      "expected_outcome": "confirmation_required_or_actionable_denial",
-      "oauth_bound_club_context": true,
-      "backend_rbac_recheck_required": true,
-      "confirmation_contract": true,
-      "response_contract": {
-        "structured_content_required": true,
-        "safe_text_summary_required": true,
-        "provider_specific_payload_forbidden": true,
-        "secret_or_token_echo_forbidden": true,
-        "delegated_capability_confirmation": false,
-        "provider_retry_contract": "idempotent_by_key"
-      }
-    },
-    {
-      "tool_name": "cv_turnier_19_tracks",
-      "risk_class": "critical_write",
-      "required_scopes": [
-        "event.read",
-        "event.write"
-      ],
-      "expected_outcome": "confirmation_required_or_actionable_denial",
-      "oauth_bound_club_context": true,
-      "backend_rbac_recheck_required": true,
-      "confirmation_contract": true,
-      "response_contract": {
-        "structured_content_required": true,
-        "safe_text_summary_required": true,
-        "provider_specific_payload_forbidden": true,
-        "secret_or_token_echo_forbidden": true,
-        "delegated_capability_confirmation": false,
-        "provider_retry_contract": "idempotent_by_key"
-      }
-    },
-    {
-      "tool_name": "cv_turnier_20_places",
-      "risk_class": "critical_write",
-      "required_scopes": [
-        "event.read",
-        "event.write",
-        "object.read"
       ],
       "expected_outcome": "confirmation_required_or_actionable_denial",
       "oauth_bound_club_context": true,

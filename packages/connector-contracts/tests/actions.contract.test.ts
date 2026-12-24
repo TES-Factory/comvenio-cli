@@ -256,7 +256,7 @@ describe("Comvenio connector inventory contract", () => {
     // +3 birthdate, joining and leaving the test family of a test persona, DEV only (contract dev-personas-kennwort v2 § E, cai.persona.07..09).
     // +6 publications from Comvenio Studio, DEV only (contracts publication v1 § 7.6, v2, cai.event.52 to .57).
     // +2 clubs and teams in a tournament, DEV only (contract turnier-vereine v1 § 12, cai.turnier.17.clubs, cai.turnier.18.guest).
-    // +2 lines of a series, playing areas of a tournament (contract turnier-hub-oberflaeche v2 § 3.11, cai.turnier.19.tracks, cai.turnier.20.places).
+    // +2 lines of a series, playing areas of a tournament (contract turnier-hub-oberflaeche v2 § 3.11, cai.turnier.11.tracks, cai.turnier.12.places).
     // +3 plans of a site, blocks and free times (contract objekt-anlage v1 § 7, cai.booking.13, cai.object.10, cai.object.11).
     expect(directActionIds).toHaveLength(522);
     expect(new Set(directActionIds).size).toBe(522);
@@ -553,6 +553,8 @@ describe("Comvenio connector inventory contract", () => {
       "cai.turnier.09.evaluate",
       "cai.turnier.10.scoresheet",
       "cai.turnier.11.registration",
+      "cai.turnier.11.tracks",
+      "cai.turnier.12.places",
       "cai.turnier.12.play",
       "cai.turnier.13.competitions",
       "cai.turnier.14.tennis_draw",
@@ -562,8 +564,6 @@ describe("Comvenio connector inventory contract", () => {
       // Clubs and teams in a tournament (turnier-vereine v1): no legacy command.
       "cai.turnier.17.clubs",
       "cai.turnier.18.guest",
-      "cai.turnier.19.tracks",
-      "cai.turnier.20.places",
     ]);
     expect(candidateActionIds
       .filter((actionId) => !RETIRED_LEGACY_ACTION_IDS.has(actionId))
@@ -1158,7 +1158,7 @@ function k9Dependencies(client: ComvenioApiClient): K9ExecutionDependencies {
 describe("K9 meeting and tournament adapter contract", () => {
   test("TC-01/TC-02: exposes all required entities and exactly 11/52 action contracts", () => {
     expect(K9_MEETING_ACTION_IDS).toHaveLength(11);
-    expect(K9_TOURNAMENT_ACTION_IDS).toHaveLength(52);  // +2 cai.turnier.19.tracks, cai.turnier.20.places (turnier-hub-oberflaeche v2)
+    expect(K9_TOURNAMENT_ACTION_IDS).toHaveLength(52);  // +2 cai.turnier.11.tracks, cai.turnier.12.places (turnier-hub-oberflaeche v2)
     expect(K9_ACTION_IDS).toHaveLength(63);
     expect(Object.keys(K9_ACTION_DEFINITIONS)).toHaveLength(63);
     expect(Object.keys(K9_ACTION_SCHEMAS)).toHaveLength(63);

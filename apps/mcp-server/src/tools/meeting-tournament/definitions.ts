@@ -383,6 +383,29 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
     playerWrite("match_set", "PUT", "/v2/matches/{match_id}/result"), playerWrite("match_confirm", "POST", "/v2/matches/{match_id}/confirm"),
     playerWrite("match_dispute", "POST", "/v2/matches/{match_id}/dispute"),
   ]),
+  // The lines of a series, each with its own rhythm (turnier-hub-oberflaeche v2 § 3.2).
+  "cai.turnier.11.tracks": action("cai.turnier.11.tracks", "tournament", "turnier tracks list|list_club|create|update|delete", [
+    tournamentRead("list", seriesTracks), tournamentRead("list_club", "/v2/tracks"),
+    hubWrite("create", "POST", seriesTracks, [before("/v2/series/{series_id}")]),
+    hubWrite("update", "PATCH", "/v2/tracks/{track_id}", seriesReads),
+    hubWrite("delete", "DELETE", "/v2/tracks/{track_id}", seriesReads),
+  ]),
+  // The tables, courts and fields of a tournament (turnier-hub-oberflaeche v2 § 3.14). A name shows at the games.
+  "cai.turnier.12.places": action("cai.turnier.12.places", "tournament", "turnier places list|create|from_layout|unlink_layout|update|reorder|block|unblock|delete|move", [
+    // The service lets readers of the club, helpers and confirmed players read.
+    playerRead("list", editionPlaces),
+    hubWrite("create", "POST", editionPlaces, placeReads, { public: true }),
+    hubWrite("from_layout", "POST", editionPlaces + "/from-layout", [...placeReads, before("/object-layouts/{layout_id}", "GET", "object")],
+      { public: true, scopes: ["event.write", "object.read"] }),
+    hubWrite("unlink_layout", "DELETE", editionPath + "/layout", placeReads),
+    hubWrite("update", "PATCH", "/v2/places/{place_id}", placeReads, { public: true }),
+    hubWrite("reorder", "PUT", editionPlaces + "/order", placeReads),
+    hubWrite("block", "POST", "/v2/places/{place_id}/block", placeReads, { permission: "tournament_results" }),
+    hubWrite("unblock", "POST", "/v2/places/{place_id}/unblock", placeReads, { permission: "tournament_results", public: true }),
+    hubWrite("delete", "DELETE", "/v2/places/{place_id}", placeReads),
+    hubWrite("move", "POST", editionPath + "/moves", [...placeReads, before(editionPath + "/games"), before(editionPath + "/matches")],
+      { permission: "tournament_results", public: true }),
+  ]),
   // Competitions of a tournament (turnier-rahmen v1): every tournament has `main`.
   "cai.turnier.13.competitions": action("cai.turnier.13.competitions", "tournament", "turnier competitions list|create|update|delete", [
     tournamentRead("list", "/v2/tournaments/{tournament_id}/competitions"),
@@ -468,29 +491,6 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
     clubWrite("roster", "PUT", clubTeam + "/roster", "guest_club", [before(clubTeam)], true),
     clubWrite("hide", "POST", clubTeam + "/hide", "guest_club", [before(clubTeam)], true),
     clubWrite("withdraw", "POST", clubTeam + "/withdraw", "guest_club", [before(clubTeam)], true),
-  ]),
-  // The lines of a series, each with its own rhythm (turnier-hub-oberflaeche v2 § 3.2).
-  "cai.turnier.19.tracks": action("cai.turnier.19.tracks", "tournament", "turnier tracks list|list_club|create|update|delete", [
-    tournamentRead("list", seriesTracks), tournamentRead("list_club", "/v2/tracks"),
-    hubWrite("create", "POST", seriesTracks, [before("/v2/series/{series_id}")]),
-    hubWrite("update", "PATCH", "/v2/tracks/{track_id}", seriesReads),
-    hubWrite("delete", "DELETE", "/v2/tracks/{track_id}", seriesReads),
-  ]),
-  // The tables, courts and fields of a tournament (turnier-hub-oberflaeche v2 § 3.14). A name shows at the games.
-  "cai.turnier.20.places": action("cai.turnier.20.places", "tournament", "turnier places list|create|from_layout|unlink_layout|update|reorder|block|unblock|delete|move", [
-    // The service lets readers of the club, helpers and confirmed players read.
-    playerRead("list", editionPlaces),
-    hubWrite("create", "POST", editionPlaces, placeReads, { public: true }),
-    hubWrite("from_layout", "POST", editionPlaces + "/from-layout", [...placeReads, before("/object-layouts/{layout_id}", "GET", "object")],
-      { public: true, scopes: ["event.write", "object.read"] }),
-    hubWrite("unlink_layout", "DELETE", editionPath + "/layout", placeReads),
-    hubWrite("update", "PATCH", "/v2/places/{place_id}", placeReads, { public: true }),
-    hubWrite("reorder", "PUT", editionPlaces + "/order", placeReads),
-    hubWrite("block", "POST", "/v2/places/{place_id}/block", placeReads, { permission: "tournament_results" }),
-    hubWrite("unblock", "POST", "/v2/places/{place_id}/unblock", placeReads, { permission: "tournament_results", public: true }),
-    hubWrite("delete", "DELETE", "/v2/places/{place_id}", placeReads),
-    hubWrite("move", "POST", editionPath + "/moves", [...placeReads, before(editionPath + "/games"), before(editionPath + "/matches")],
-      { permission: "tournament_results", public: true }),
   ]),
 });
 

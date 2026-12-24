@@ -100,7 +100,7 @@ describe("a tournament and its series", () => {
   test("another line is named by its title, one that is not in the series is refused before the write", async () => {
     const { preview, refusal, writes } = connector([catalog, theEdition({ track_id: null, series_id: SERIES }), theLines]);
     expect((await preview(edition, change({ track_id: LINE }))).summary).toContain("Linie „Winterwatten“");
-    expect(await refusal(edition, change({ track_id: OTHER }))).toMatchObject({ code: "NOT_FOUND", detail: "Das Turnier oder die Linie gibt es beim eigenen Verein nicht. Die Turniere zeigt list, die Linien einer Serie cai.turnier.19.tracks (list)." });
+    expect(await refusal(edition, change({ track_id: OTHER }))).toMatchObject({ code: "NOT_FOUND", detail: "Das Turnier oder die Linie gibt es beim eigenen Verein nicht. Die Turniere zeigt list, die Linien einer Serie cai.turnier.11.tracks (list)." });
     const alone = connector([catalog, theEdition({ track_id: null, series_id: null })]);
     expect((await alone.refusal(edition, change({ track_id: LINE }))).detail).toBe("Eine Linie gehört zu einer Serie. Dieses Turnier gehört zu keiner.");
     expect(writes()).toHaveLength(0);

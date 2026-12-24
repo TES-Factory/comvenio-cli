@@ -6,7 +6,7 @@ import { PLACE_LIMIT, places, thisYear, tracks } from "./hub.ts";
 import { play, view } from "./hub-view.ts";
 import { fail, type Row } from "./management.ts";
 
-// What a person confirms before a write of cai.turnier.19 and 20 and of the earlier years in cai.turnier.02 (contract
+// What a person confirms before a write of the lines and the playing areas and of the earlier years in cai.turnier.02 (contract
 // turnier-hub-oberflaeche v6 § 4.2): the thing by its name, what changes, who sees it, what cannot be undone. Names of
 // champions and memories never stand here, only that there are some.
 
@@ -59,7 +59,7 @@ export async function hubPreview(action: string, input: Row, context: RequestCon
     }
     current(line);
     // Without its years a line has no month either.
-    const next = { ...line, ...changes, ...(changes.every_years === null ? { month: null } : {}) };
+    const next: Row = { ...line, ...changes, ...(changes.every_years === null ? { month: null } : {}) };
     const parts = [
       differs(line, "title") ? `umbenennen in „${shown(changes.title, "ohne lesbaren Titel", 195)}“, die Ausgaben behalten ihren Titel` : "",
       rhythm(next) !== rhythm(line) ? `${rhythm(next)} statt ${rhythm(line)}${next.every_years === null ? ", es gibt keinen Terminvorschlag mehr" : ""}` : "",
