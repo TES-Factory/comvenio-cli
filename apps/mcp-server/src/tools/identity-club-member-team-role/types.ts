@@ -112,6 +112,38 @@ export const K7_ACTION_IDS = [
   "cai.member.45.honor_certificate_start",
   "cai.member.46.honor_invitation_start",
   "cai.member.47.honor_document_delete",
+  // Member groups and distribution lists.
+  "cai.member.48.group_list",
+  "cai.member.49.group_show",
+  "cai.member.50.group_members",
+  "cai.member.51.group_create",
+  "cai.member.52.group_update",
+  "cai.member.53.group_delete",
+  "cai.member.54.group_invite",
+  "cai.member.55.group_invite_accept",
+  "cai.member.56.group_invite_decline",
+  "cai.member.57.group_leave",
+  "cai.member.58.group_member_remove",
+  "cai.member.59.group_admin_grant",
+  "cai.member.60.group_admin_revoke",
+  "cai.member.61.distribution_list",
+  "cai.member.62.distribution_add",
+  "cai.member.63.distribution_remove",
+  // Who holds which position and belongs to which department.
+  "cai.member.64.position_assignment_list",
+  "cai.member.65.position_assign",
+  "cai.member.66.position_assignment_update",
+  "cai.member.67.position_assignment_end",
+  "cai.member.68.position_assignment_delete",
+  "cai.member.69.department_assignment_list",
+  "cai.member.70.department_assign",
+  "cai.member.71.department_unassign",
+  "cai.member.72.department_members",
+  // Evaluations and the merge of a duplicate.
+  "cai.member.73.birthday_list",
+  "cai.member.74.member_statistics",
+  "cai.member.75.duplicate_candidates",
+  "cai.member.76.duplicate_merge",
   "cai.team.01.list",
   "cai.team.02.show",
   "cai.team.03.create",
@@ -209,6 +241,9 @@ export const K7_ACTION_IDS = [
 
 export type K7ActionId = (typeof K7_ACTION_IDS)[number];
 export type HonorActionId = Extract<K7ActionId, `cai.member.${string}.honor_${string}`>;
+export type GroupActionId = Extract<K7ActionId, `cai.member.${string}.group_${string}` | `cai.member.${string}.distribution_${string}`>;
+export type AssignmentActionId = Extract<K7ActionId, `cai.member.${string}.position_${string}` | `cai.member.${string}.department_${string}`>;
+export type InsightActionId = Extract<K7ActionId, `cai.member.${string}.birthday_list` | `cai.member.${string}.member_statistics` | `cai.member.${string}.duplicate_${string}`>;
 export type K7Domain = "whoami" | "club" | "member" | "team" | "teams" | "role" | "feedback" | "chronicle" | "profile" | "persona" | "follow" | "notification";
 export type K7ExecutionGate = "inline" | "write_safety" | "job" | "blocked";
 export type K7PublicationState = "implemented" | "blocked";

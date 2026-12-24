@@ -20,7 +20,10 @@ import {
   without,
   type JsonObject,
 } from "./adapter.ts";
+import { ASSIGNMENT_ACTION_HANDLERS, ASSIGNMENT_CONFIRMATION_PREPARERS } from "./assignments.ts";
+import { GROUP_ACTION_HANDLERS, GROUP_CONFIRMATION_PREPARERS } from "./groups.ts";
 import { HONOR_ACTION_HANDLERS, HONOR_CONFIRMATION_PREPARERS } from "./honors.ts";
+import { INSIGHT_ACTION_HANDLERS, INSIGHT_CONFIRMATION_PREPARERS } from "./insights.ts";
 import {
   redactAssignment,
   redactClubSettings,
@@ -718,6 +721,9 @@ export const K7_CONFIRMATION_PREPARERS: Readonly<Partial<Record<K7ActionId, K7Co
   "cai.club.46.studio_sign_in_permission_set": prepareSignInSet,
   "cai.club.47.studio_sign_in_permission_revoke": prepareSignInRevoke,
   ...HONOR_CONFIRMATION_PREPARERS,
+  ...GROUP_CONFIRMATION_PREPARERS,
+  ...ASSIGNMENT_CONFIRMATION_PREPARERS,
+  ...INSIGHT_CONFIRMATION_PREPARERS,
 });
 
 const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
@@ -1245,6 +1251,9 @@ const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
     return { deleted: true, id };
   },
   ...HONOR_ACTION_HANDLERS,
+  ...GROUP_ACTION_HANDLERS,
+  ...ASSIGNMENT_ACTION_HANDLERS,
+  ...INSIGHT_ACTION_HANDLERS,
 
   async "cai.team.01.list"(input, context, client) {
     return request(client, context, "GET", "member", `/teams/by-club/${string(input, "club_id")}`);

@@ -148,6 +148,10 @@ const CONTENT: Record<string, { fields: readonly string[]; why: string }> = {
   "cai.member.41.honor_planning_show": { fields: ["$.notes"], why: "note of a planning entered by the club (set only from create and update; no job writes it)" },
   "cai.member.42.honor_planning_create": { fields: ["$.notes"], why: "note of a planning entered by the club (set only from create and update; no job writes it)" },
   "cai.member.43.honor_planning_update": { fields: ["$.notes"], why: "note of a planning entered by the club (set only from create and update; no job writes it)" },
+  "cai.member.64.position_assignment_list": { fields: [".items[].notes"], why: "note of an assignment entered by the club (set only from assign and update; no job writes it)" },
+  "cai.member.65.position_assign": { fields: ["$.notes"], why: "note of an assignment entered by the club (set only from assign and update; no job writes it)" },
+  "cai.member.66.position_assignment_update": { fields: ["$.notes"], why: "note of an assignment entered by the club (set only from assign and update; no job writes it)" },
+  "cai.member.67.position_assignment_end": { fields: ["$.notes"], why: "note of an assignment entered by the club (set only from assign and update; no job writes it)" },
   // event-service utils/calendar_sync.py _open_clarification: detail is one of two fixed sentences
   // of the service with a start time or a run count ("Ähnlicher Termin einer anderen UID um …",
   // "Fehlt seit … vollständigen Läufen …") about the club's own season — no exception text.

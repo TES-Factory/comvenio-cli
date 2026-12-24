@@ -22,7 +22,10 @@ import {
   publicHeader,
   styleEntry,
 } from "./design-flex.ts";
+import { ASSIGNMENT_ACTION_SCHEMAS } from "./assignment-schemas.ts";
+import { GROUP_ACTION_SCHEMAS } from "./group-schemas.ts";
 import { HONOR_ACTION_SCHEMAS } from "./honor-schemas.ts";
+import { INSIGHT_ACTION_SCHEMAS } from "./insight-schemas.ts";
 import type { K7ActionId, K7ActionSchemaContract } from "./types.ts";
 
 const uuid = z.string().uuid();
@@ -1397,6 +1400,9 @@ export const K7_ACTION_SCHEMAS: Readonly<Record<K7ActionId, K7ActionSchemaContra
   "cai.member.20.period_update": contract(z.object({ club_id: uuid, period_id: uuid, changes: periodPatch }).strict(), periodOutput),
   "cai.member.21.period_delete": contract(entityContext("period_id"), deleted),
   ...HONOR_ACTION_SCHEMAS,
+  ...GROUP_ACTION_SCHEMAS,
+  ...ASSIGNMENT_ACTION_SCHEMAS,
+  ...INSIGHT_ACTION_SCHEMAS,
 
   "cai.team.01.list": contract(clubContext, z.array(teamOutput)),
   "cai.team.02.show": contract(entityContext("team_id"), teamOutput),

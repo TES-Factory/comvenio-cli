@@ -15,6 +15,7 @@ import { z } from "zod";
 import { personaServiceDetail } from "../../development-only.ts";
 import { K7_ACTION_DEFINITIONS, validateK7Definitions } from "./definitions.ts";
 import { K7_ACTION_HANDLERS, K7_CONFIRMATION_PREPARERS } from "./handlers.ts";
+import { CLUB_ROLE_REASONS } from "./member-common.ts";
 import { K7_ACTION_SCHEMAS } from "./schemas.ts";
 import type {
   K7ActionDefinition,
@@ -65,6 +66,11 @@ function personaRefusal(definition: K7ActionDefinition, error: Error & { code: s
     code: error.code as Parameters<typeof createConnectorError>[0]["code"], message: "Der Dienst hat die Aktion abgelehnt.",
     detail, request_id: context.request_id, retryable: false,
   });
+}
+
+/** A refusal the member actions named themselves (a club role is needed); the reason tells nothing about another club. */
+function memberRefusal(definition: K7ActionDefinition, error: Error & { detail?: string }): Error | null {
+  return definition.domain === "member" && error.detail !== undefined && CLUB_ROLE_REASONS.has(error.detail) ? error : null;
 }
 
 function assertJsonValue(value: unknown, context: RequestContext): asserts value is JsonValue {
@@ -213,7 +219,7 @@ export abstract class K7ToolSet {
     } catch (error) {
       if (isConnectorError(error) && error.code === "PERMISSION_DENIED") {
         await this.#dependencies.on_backend_forbidden?.({ action_id: definition.action_id, context });
-        throw personaRefusal(definition, error, context)
+        throw personaRefusal(definition, error, context) ?? memberRefusal(definition, error)
           ?? connectorError(context, "PERMISSION_DENIED", "Der Fachservice hat die Aktion im aktuellen Kontext abgelehnt.");
       }
       if (isConnectorError(error) && error.code === "NOT_FOUND") {

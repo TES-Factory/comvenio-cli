@@ -91,6 +91,34 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "honor_nothing_due",
   "honor_document_missing",
   "honor_preview_outdated",
+  // The same for groups, positions, departments and duplicates (cai.member.48 to 76). A refusal of the
+  // service with a fixed code reaches the caller under one of these reasons, never with its own text.
+  "member_preview_outdated",
+  "group_is_distribution_list",
+  "group_not_distribution_list",
+  "group_invitation_missing",
+  "group_not_joined",
+  "group_owner_stays",
+  "group_member_unknown",
+  "group_already_listed",
+  "distribution_already_listed",
+  "position_full",
+  "position_term_overlap",
+  "position_term_ended",
+  "position_term_not_started",
+  "position_end_before_start",
+  "position_end_in_past",
+  "position_end_in_future",
+  "position_last_club_admin",
+  "position_admins_busy",
+  "position_roles_unreadable",
+  "position_needs_club_role",
+  "department_already_assigned",
+  "department_default_stays",
+  "duplicate_has_account",
+  "duplicate_target_without_account",
+  "duplicate_roles_unreadable",
+  "duplicate_needs_club_role",
   // 404 of the revocation; shown only for cai.club.44 (REVIEWED_NOT_FOUND).
   "share_not_found",
   // club-service club_studio_sign_in_permission (comvenio-sign-in v3 § 4.9, § 6), after manage_club_settings
@@ -1027,7 +1055,9 @@ Object.assign(V2_SENTENCES as Record<string, (x: V2Extras) => string | null>, {
 // weekly_preview_rights (event-wochenvorschau v1 § 10): the caller lacks event rights in the department.
 // event_delete_recht_wurzel_noetig (event-loeschen v1 § 2.6): deleting this festival day also touches structures of
 // the festival root, where the caller lacks manage_events; it names the caller's missing right, nothing else.
-const REVIEWED_REFUSALS: ReadonlySet<string> = new Set(["invitation_required", "result_entry_not_allowed", "einteilung_nur_planer", "weekly_preview_rights", "event_delete_recht_wurzel_noetig", "festival_supply_nicht_deine_uebernahme"]);
+const REVIEWED_REFUSALS: ReadonlySet<string> = new Set(["invitation_required", "result_entry_not_allowed", "einteilung_nur_planer", "weekly_preview_rights", "event_delete_recht_wurzel_noetig", "festival_supply_nicht_deine_uebernahme",
+  // A position or a duplicate with rights over the whole club needs a role for the whole club: the caller's own right, nothing else.
+  "position_needs_club_role", "duplicate_needs_club_role"]);
 // finance-key-grant-cli v1 § 5: the two refusals of a device grant, only for cai.finance.40.crypto
 // (the tool set passes them only for grant_add). Both answer after the finance check in the club
 // of the sign-in: the caller may not give access, or the person of the caller's own club has
