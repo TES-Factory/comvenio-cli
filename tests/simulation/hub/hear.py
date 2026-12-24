@@ -18,7 +18,8 @@ WHEN = r"\d\d\.\d\d\.\d{4}, \d\d:\d\d"
 AREAS = r"Spielfläche(?:n)?"
 SIDE = r"Start \d+(?: und \d+)*|noch offen"  # one start, or its players with one each
 SIDES = rf"({SIDE}) gegen ({SIDE})"
-THING = "Durchgänge|Spiele|Ergebnisse|Endplätze|Siegerehrung|Ticker|Live-Stände|Daumen|Tipps|Reaktionen|Anmeldungen|Spielflächen"
+THING = "Durchgänge|Spiele|Ergebnisse|Endplätze|Siegerehrung|Ticker|Live-Stände|Daumen|Tipps|Reaktionen|Anmeldungen|Spielflächen|Startnummern|Spielort|" \
+        "Namen|Vereine der Teams|Spielende mit ihren Konten|Einladungslinks|Kontakte eingeladener Vereine|die Namen eingeladener Vereine|ihrer gemeldeten Mannschaften|interne Notizen"
 THINGS = rf"((?:{THING})(?:(?:, | und )(?:{THING}))*)"
 IDS = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{8,}\b", re.I)
 
@@ -55,7 +56,7 @@ SCORE = r"\d+:\d+ \(\d+:\d+\)"
 def _sentences() -> list[tuple[re.Pattern, object]]:
     return [(re.compile(pattern), claims) for pattern, claims in [
         # whose
-        (rf"Turnier „({N})“ (?=zurücksetzen\.)", lambda m: {"gegenstand": m[1]}),
+        (rf"Turnier „({N})“ (?=zurücksetzen\.|anonymisieren\.)", lambda m: {"gegenstand": m[1]}),
         (rf"Serie „({N})“: ", lambda m: {"gegenstand": m[1]}),
         # lines of a series
         (rf"Linie „({N})“ anlegen, ({RHYTHM})\.", lambda m: {"legt_an": m[1], "rhythmus": rhythm(m[2])}),
@@ -156,7 +157,11 @@ def _sentences() -> list[tuple[re.Pattern, object]]:
         (rf"Durchgang (\d+), Tisch (\d+): ({N}?) gegen ({N}?)\. Das gemeldete Ergebnis ({SCORE}) bestreiten(?: und ({SCORE}) dagegenhalten)?\. Die Turnierleitung entscheidet\.",
          lambda m: {"runde": int(m[1]), "tisch": int(m[2]), "spiel": [m[3], m[4]], "gemeldet": _score(m[5]), "dagegen": _score(m[6]) if m[6] else None, "entscheidet": "Leitung"}),
         # the end of an edition
-        (r"zurücksetzen\.", {"ende": "zurücksetzen"}),
+        (r"(zurücksetzen|anonymisieren)\.", lambda m: {"ende": m[1]}),
+        (rf"Wettbewerb „({N})“ im Turnier „({N})“ (?=löschen\.)", lambda m: {"wettbewerb": m[1], "gegenstand": m[2]}),
+        (r"Wettbewerb [0-9a-f]{8}…[0-9a-f]{8} (?=löschen\.)", {"wettbewerb": None}),
+        (r"Das geht nur vor dem Start und solange niemand für ihn gemeldet ist\.", {"nur": "vor dem Start, ohne Meldung"}),
+        (r"Seinen Namen zeigt die Vorschau, wenn du tournament_id mitgibst\.", {"name_mit": "tournament_id"}),
         (r"Es ist ein Entwurf\.", {"zustand": "draft"}),
         (r"Es hat noch nicht begonnen\.", {"zustand": "open"}),
         (r"Es läuft gerade\.", {"zustand": "running"}),

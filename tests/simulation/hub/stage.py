@@ -2,9 +2,11 @@
 whom, and how it ended."""
 from __future__ import annotations
 
+import time
 from typing import Any, Iterable, Optional
 
 import base
+import cli as commands
 import ought
 import world
 from cli import rid
@@ -111,6 +113,17 @@ class Watten:
         label = self.sim.rows(f"select edition from t2_tournament where id = '{self.t}'")[0]["edition"]
         accounts = frozenset(pair(p) for p in self.pairs if not isinstance(p, str))
         return ought.Edition(label, self.t, self.title, {n: e["start_no"] for n, e in self.entries.items()}, self.games, accounts)
+
+
+def quiet(sim) -> None:
+    """The clubs hear of an invitation or a decision in the background; a refusal or a preview is measured only when nothing is under way."""
+    still, end = None, time.monotonic() + 90
+    while time.monotonic() < end:
+        now = (sim.rows("select count(*) as n from t2_club_message where state = 'open'")[0]["n"], commands.sent())
+        if now[0] == 0 and now == still:
+            return
+        still = now
+        time.sleep(2)
 
 
 def played(sim, title: str, starts: str, points: int, winner=VERA, **more) -> Watten:

@@ -29,6 +29,8 @@ faults.FAULTS = {
                            "venue", ("PLAN-5",)),
     "sperre-ungebunden": Fault("Eine Sperre wird aufgehoben, obwohl die Vorschau nicht mehr stimmt", "apps/mcp-server/src/tools/booking-object-task/preview.ts", "return { subject, summary, bound: summary, effects: [",
                                "return { subject, summary, effects: [", "venue", ("PLAN-6",)),
+    "dienst-ohne-neubuchung": Fault("Ist die alte Buchung gelöscht, lässt sich ein Spiel nicht neu buchen (B-2026-12-22-18-203)", SERVICE + "routes/matches.py",
+                                    "deleted = _is_gone(exc)", "deleted = False", "venue", ("PLAN-7",)),
     # playing areas
     "falsche-flaeche": Fault("Die Vorschau nennt eine andere Spielfläche", PREVIEW, "const place = pick(existing, input.place_id);", "const place = existing[0]!;", "areas", ("ORT",)),
     "schon-da": Fault("Was aus dem Plan schon da ist, fehlt in der Vorschau", PREVIEW, "const there = wanted.length - added.length;", "const there = 0;", "areas", ("ORT-4",)),
@@ -70,6 +72,12 @@ faults.FAULTS = {
                         "refusal.t2_reason_detail ?? `live_${refusal.t2_reason}`", "refusal.t2_reason_detail ?? refusal.detail", "playing", ("SPIEL-9", "SPIEL-11")),
     "sperre-frei": Fault("Die Prüfung vor einer Buchung kennt Sperren nicht (B-2026-12-22-18-176)", "apps/mcp-server/src/tools/booking-object-task/availability.ts",
                          "mergeBusySlots([...busy, ...blocked])", "mergeBusySlots([...busy])", "venue", ("PLAN-4",)),
+    "sperre-ausgenommen": Fault("Eine Buchung lässt sich in eine Sperre hinein verlängern", "apps/mcp-server/src/tools/booking-object-task/availability.ts",
+                                '{ held: request.operation.operation === "approve" ? null : before }', "{ held: null }", "venue", ("PLAN-4",)),
+    "verlegen-ungebunden": Fault("Beim Verlegen einer ganzen Fläche zählt nur, wie viele Spiele dort liegen, nicht welche", PREVIEW, "games: open.map((game) => String(game.id)).sort() }", "games: open.length }",
+                                 "playing", ("SPIEL-8",)),
+    "uebernahme-versprochen": Fault("Der Hinweis am gesperrten Tisch verspricht Spielenden die Übernahme auch bei verdeckten Ergebnissen", "apps/mcp-server/src/public-tool-error.ts",
+                                    "Bei offenen Ergebnissen kann, wer hier mitspielt, vor", "Wer hier mitspielt, kann vor", "helping", ("SPIEL-15",)),
     "kennung-verloren": Fault("Die eigene Kennung einer Eingabe geht am Tisch verloren", TOOLS + "hub-results.ts", "export const TABLE_GUARD = Object.keys(tableGuard);",
                               'export const TABLE_GUARD = Object.keys(tableGuard).filter((key) => key !== "client_op_id");', "unsure", ("SPIEL-14",)),
     # the view
@@ -86,6 +94,8 @@ faults.FAULTS = {
     # clubs and rosters
     "verborgene": Fault("Wie viele Personen verborgen sind, fehlt", TOOLS + "clubs.ts", "  hidden: int,\n", "", "rosters", ("GAST-2",)),
     "kader-jugend": Fault("Der Dienst gibt einen Kader unter U20 heraus", SERVICE + "vereine/public.py", "and bool(team.roster) and sport_register.of_age(team.age_key))", "and bool(team.roster))", "rosters", ("GAST-4",)),
+    "geloeschte-mannschaft": Fault("Ist der eingegebene Name einer Mannschaft gelöscht, sind die Listen der Vereine nicht mehr lesbar", TOOLS + "clubs.ts",
+                                   "id: uuid, name: word.nullable(), age_key: word.nullable(), roster_count", "id: uuid, name: word, age_key: word.nullable(), roster_count", "endings", ("VOR-10",)),
     # rights
     "ohne-recht": Fault("Ein Mitglied darf Einladungslinks anlegen, soweit es an der CLI liegt", TOOLS + "definitions.ts",
                         'tournamentWrite("invitations_create", "POST", "/v2/tournaments/{tournament_id}/invitations")', 'playerWrite("invitations_create", "POST", "/v2/tournaments/{tournament_id}/invitations")', "rights", ("RECHT-1",)),
@@ -99,6 +109,13 @@ faults.FAULTS = {
     "ticker-verschwiegen": Fault("Dass bei einer Absage vor dem Start der Ticker verloren geht, fehlt in der Vorschau (B-2026-12-22-18-195)", TOOLS + "preview.ts",
                                  '"Ticker, Tipps und Reaktionen werden gelöscht. Anmeldungen bleiben."', '"Tipps und Reaktionen werden gelöscht. Anmeldungen bleiben."', "endings", ("VOR-7",)),
     "nachruecken-verschwiegen": Fault("Dass beim Zurücksetzen Wartende nachrücken, fehlt in der Vorschau", TOOLS + "preview.ts", " Wer auf der Warteliste steht, kann nachrücken.", "", "endings", ("VOR-8",)),
+    "falscher-wettbewerb": Fault("Die Vorschau nennt einen anderen Wettbewerb als den, der gelöscht wird", TOOLS + "preview.ts",
+                                 ".map((item) => record(item)).find((item) => String(item.id).toLowerCase() === id.toLowerCase());", ".map((item) => record(item))[0];", "endings", ("VOR-9",)),
+    "mannschaft-verschwiegen": Fault("Dass beim Anonymisieren die Namen gemeldeter Mannschaften bleiben, fehlt in der Vorschau", TOOLS + "preview.ts", " und ihrer gemeldeten Mannschaften", "",
+                                     "endings", ("VOR-10",)),
+    "ort-verschwiegen": Fault("Dass beim Anonymisieren der Spielort verloren geht, fehlt in der Vorschau", TOOLS + "preview.ts", "Kontakte eingeladener Vereine, Spielort, Ticker", "Kontakte eingeladener Vereine, Ticker",
+                              "endings", ("VOR-10",)),
+    "dienst-behaelt-namen": Fault("Der Dienst behält beim Anonymisieren die Namen und Konten der Paare", SERVICE + "ansicht/settings.py", "e.members = []", "e.members = e.members", "endings", ("VOR-10",)),
     # secrets
     "link-im-protokoll": Fault("Der Connector schreibt Einladungslinks ins Protokoll", TOOLS + "handlers.ts", "  const rows = Array.isArray(value) ? value : [];\n  return { invitations: rows.map((row) => {",
                                "  const rows = Array.isArray(value) ? value : [];\n  console.error(JSON.stringify(rows));\n  return { invitations: rows.map((row) => {", "rosters,rights,closing", ("GEH-3",)),

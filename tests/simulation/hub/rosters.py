@@ -2,9 +2,6 @@
 What a person reads over the CLI is what a visitor without a sign-in finds on the public page, never more."""
 from __future__ import annotations
 
-import time
-
-import cli as commands
 import ought
 import stage
 from adults import visit
@@ -16,7 +13,7 @@ CLOSED = "Dieser Kader ist nicht öffentlich"
 
 
 def rosters(sim) -> None:
-    run, cli, rows = sim.run, sim.cli, sim.rows
+    run, cli, rows, quiet = sim.run, sim.cli, sim.rows, lambda: stage.quiet(sim)
     t = ""
     ids: dict[str, str] = {}
     sim.released = {n.split(" ", 1)[1] for key, hidden, captain in (("herren-a", (2,), "Karl"), ("ue40-b", (), 0))  # what closing.py may find with everybody
@@ -25,16 +22,6 @@ def rosters(sim) -> None:
     mine = lambda key, operation, **more: {"operation": operation, "team_id": ids[key], "expected_version": sim.team(ids[key])["version"], **more}  # noqa: E731
     roster = lambda key: {"operation": "public_roster", "tournament_id": t, "team_id": ids.get(key, key)}  # noqa: E731
     names = lambda key, hidden=(), captain=0: [p["name"] for at, p in enumerate(sim.squad_names(key, None, captain)) if at not in hidden]  # noqa: E731
-
-    def quiet() -> None:
-        """The clubs hear of an invitation in the background; a refusal is measured only when nothing is under way."""
-        still, end = None, time.monotonic() + 90
-        while time.monotonic() < end:
-            now = (rows("select count(*) as n from t2_club_message where state = 'open'")[0]["n"], commands.sent())
-            if now[0] == 0 and now == still:
-                return
-            still = now
-            time.sleep(2)
 
     def edition(title: str, starts: str, more: dict) -> str:
         made = cli.do("Hanna", "03", {"operation": "create", "title": title, "preset": "fussball_liga", "starts_at": starts, "venue": "Waldstadion", **more})["id"]

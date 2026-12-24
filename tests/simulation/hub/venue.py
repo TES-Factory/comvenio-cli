@@ -1,6 +1,8 @@
 """PLAN: the plan of a site, free times and blocks, with the real object-service (contract objekt-anlage v1)."""
 from __future__ import annotations
 
+import desk
+import environment as env
 import ought
 import stage
 import world
@@ -8,6 +10,7 @@ from world import HOST
 
 TENNIS = HOST.departments["Tennis"]
 PLAN = "Tennisanlage Lindenau"
+UPDATE = "cai.booking.04.update"
 DAY = (2027, 5, 3)  # a Monday far ahead: nothing of another scene lies there
 
 
@@ -86,7 +89,7 @@ def venue(sim) -> None:
     blocks = lambda: ask("Hanna", "GET", f"/object-blocks/club/{HOST.id}")  # noqa: E731
     active = f"select b.reason, b.end_time is null as open from object_blocks b where b.object_id = '{ids[two]}' and lifted_at is null order by start_time"
     says = {"objekt": two, "gesperrt": True, "buchungen_bleiben": True, "sieht": "members"}
-    with run.step("Hanna, Olaf, Helga", "PLAN-4", "11 create, list, lift: Sperre lehnt neue Buchungen ab, alte bleiben, zwei Sperren zugleich") as (c, out):
+    with run.step("Hanna, Olaf, Helga", "PLAN-4", "11 create, list, lift: Sperre lehnt neue und verlängerte Buchungen ab, alte bleiben und lassen sich umbenennen, zwei Sperren zugleich") as (c, out):
         rain = {"operation": "create", "object_id": ids[two], "reason": "rain", "start_time": hour(8)}
         cli.order(c, "Olaf", "block", rain, {**says, "ab": ought.clock(hour(8)), "bis": None, "grund": "Regen"}, touches="object.object_blocks", effect=db(active, {"reason": "rain", "open": True}))
         work = {**rain, "reason": "maintenance", "start_time": hour(9), "end_time": hour(18)}
@@ -101,6 +104,17 @@ def venue(sim) -> None:
         cli.never(c, "neue Buchung in der Sperre", "Vera", "book", {"object_id": ids[two], "start_time": hour(10), "end_time": hour(11), "timezone": "Europe/Berlin", "title": "Trotzdem"},
                   ("CONFLICT", "VALIDATION_FAILED"))
         c.eq("die Buchung geht gar nicht erst hinaus (-176)", cli.writes(cli.asked(since)), [])
+        booked = f"select title, start_time, end_time from object_reservations where object_id = '{ids[one]}' and id = '%s'"
+        late = next(r["id"] for r in ask("Hanna", "GET", f"/object-reservations/object/{ids[one]}") if r["title"] == "Training Helga")
+        change = lambda **changes: {"reservation_id": late, "object_id": ids[one], "timezone": "Europe/Berlin", "changes": changes}  # noqa: E731
+        was, since = env.rows("object", booked % late), cli.place()
+        for what, new in (("verlängern", {"end_time": hour(17)}), ("verlegen", {"start_time": hour(17), "end_time": hour(18)})):
+            cli.never(c, f"eine Buchung in die Sperre {what}", "Helga", UPDATE, change(**new), ("CONFLICT", "VALIDATION_FAILED"))
+        c.eq("auch das geht gar nicht erst hinaus", cli.writes(cli.asked(since)), [])
+        before = desk.prints()
+        cli.do("Helga", UPDATE, change(title="Training mit Udo"))
+        c.eq("umbenennen: geänderte Tabellen", desk.changed(before, desk.prints()), ["object.object_reservations"])
+        c.eq("umbenennen geht, die Zeit bleibt", env.rows("object", booked % late), [{**was[0], "title": "Training mit Udo"}])
         cli.never(c, "Ende vor dem Beginn", "Hanna", "block", {**rain, "end_time": hour(7)}, ("INVALID_INPUT", "VALIDATION_FAILED"))
 
     with run.step("Hanna (Turnierleitung)", "PLAN-5", "11 lift: eine von zwei Sperren, dann die letzte; zweimal aufheben; danach wieder buchbar; Plan löschen") as (c, out):
@@ -131,3 +145,32 @@ def venue(sim) -> None:
         cli.never(c, "Objekt dazwischen umbenannt", "Hanna", "block", close, changed, between=lambda: cli.do("Hanna", "cai.object.04.update", {"object_id": ids[two], "changes": {"name": "Sandplatz Süd"}}))
         cli.order(c, "Hanna", "block", lift(rain), {"objekt": one, "gesperrt": False, "grund": "Regen", "ab": ought.clock(hour(8)), "bis": ought.clock(hour(20)), "wieder_buchbar": True}, touches="object.object_blocks")
         c.eq("keine Sperre mehr", len(blocks()), 0)
+
+    with run.step("Hanna (Turnierleitung)", "PLAN-7", "alter Turnierbereich, POST /matches/{id}/resource-booking (ohne Befehl in der CLI, direkt am Dienst): ein Spiel neu buchen; die alte Buchung wird abgesagt, und ist sie im Kalender schon gelöscht, gelingt es auch (B-2026-12-22-18-203)") as (c, out):
+        old = lambda action, **more: cli.do("Hanna", f"cai.tournament.{action}", more)  # noqa: E731
+        t = old("06.execution_create", series_id=old("03.series_create", series={"title": "Alte Vereinsrunde", "sport_key": "tennis"})["id"], execution={"title": "Alte Vereinsrunde im Mai"})["id"]
+        for name in ("Alte Löwen", "Alte Tiger"):
+            old("14.mannschaft", tournament_id=t, name=name)
+        old("12.status", tournament_id=t, status="registration")
+        old("19.start", tournament_id=t)
+        match = sim.rows(f"select id from tournament_matches where tournament_id = '{t}'")[0]["id"]
+        booking = lambda b: env.rows("object", f"select object_id, start_time, end_time, status, deleted_at is not null as gone from object_reservations where id = '{b}'")[0]  # noqa: E731
+        shown = lambda: next(m for m in cli.ask("Hanna", f"/tournaments/{t}/matches", view=None) if m["id"] == match)  # noqa: E731
+
+        def book(start: int) -> str:
+            """The match gets a new booking of its own; it points there, and the calendar has it."""
+            got = cli.ask("Hanna", f"/matches/{match}/resource-booking", method="POST", view=None, body={"object_id": ids[two], "starts_at": hour(start, day=3), "ends_at": hour(start + 1, day=3), "create_reservation": True})
+            mine = booking(got["reservation_id"])
+            c.eq(f"{start} Uhr: die Buchung steht im Kalender", (mine["object_id"], ought.at(mine["start_time"]), ought.at(mine["end_time"]), mine["gone"]), (ids[two], ought.at(hour(start, day=3)), ought.at(hour(start + 1, day=3)), False))
+            c.ok(f"{start} Uhr: sie gilt", mine["status"] in ("requested", "approved"), mine)
+            c.eq(f"{start} Uhr: das Spiel zeigt auf sie", (shown()["reservation_id"], ought.at(shown()["scheduled_time"])), (got["reservation_id"], ought.at(hour(start, day=3))))
+            return got["reservation_id"]
+
+        first = book(10)
+        second = book(12)
+        c.eq("die erste ist abgesagt", (booking(first)["status"], booking(first)["gone"]), ("cancelled", False))
+        cli.do("Hanna", "cai.booking.08.delete", {"reservation_id": second})
+        gone = booking(second)
+        c.eq("die zweite ist im Kalender gelöscht", gone["gone"], True)
+        third = book(14)
+        c.eq("eine neue, und die gelöschte bleibt gelöscht", (len({first, second, third}), booking(second)), (3, gone))

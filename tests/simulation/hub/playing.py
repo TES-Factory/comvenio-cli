@@ -175,7 +175,7 @@ def playing(sim) -> None:
     where = lambda: {r["id"]: r["name"] for r in rows(f"select g.id, p.name from t2_game g left join t2_place p on p.id = g.place_id where g.tournament_id = '{evening.t}' and g.deleted_at is null")}  # noqa: E731
     area = lambda name: next(p["id"] for p in evening.now["places"] if p["name"] == name)  # noqa: E731
     own = {"gegenstand": MOVES}
-    with run.step("Rosa (Ergebnishelfer), Hanna", "SPIEL-8", "12.places move: ein Spiel, ein ganzer Tisch; belegt, gesperrt, bestätigt; löschen und ordnen, während gespielt wird") as (c, out):
+    with run.step("Rosa (Ergebnishelfer), Hanna", "SPIEL-8", "12.places move: ein Spiel, ein ganzer Tisch; belegt, gesperrt, bestätigt; löschen und ordnen, während gespielt wird; liegt nach der Vorschau ein anderes Spiel dort, gilt sie nicht mehr") as (c, out):
         busy = next(g for g in evening.round() if g["id"] != old["id"])  # the draw may put the first pair against any other
         start, target = where()[busy["id"]], "Tisch 4"
         cli.order(c, "Rosa", "areas", order("move", game_id=busy["id"], to_place_id=area(target)), {**own, "spiel": names(busy), "von": start, "nach": target}, touches="tournament.t2_game")
@@ -193,6 +193,13 @@ def playing(sim) -> None:
         c.ok("die gesperrte Fläche bekommt kein Spiel", target not in [where()[g["id"]] for g in both], where())
         cli.never(c, "auf einen Tisch, an dem in dieser Runde gespielt wird", "Rosa", "areas", order("move", game_id=both[0]["id"], to_place_id=both[1]["place_id"]), "CONFLICT", "Durchgang")
         cli.never(c, "Ergebnis für die vergangene Runde am selben Tisch", "Rosa", "08", {**order("table_set", table_no=game["table_no"]), "game_id": old["id"], **first, "client_op_id": rid()}, "CONFLICT", "anderes Spiel")
+        cli.do("Hanna", "areas", order("unblock", place_id=area(target)))
+        here = where()[both[0]["id"]]
+        free = [name for name in ("Tisch 1", "Tisch 2", "Tisch 3", "Tisch 4") if name not in [where()[g["id"]] for g in both]]
+        put = lambda moved, to: cli.do("Hanna", "areas", order("move", game_id=moved["id"], to_place_id=area(to)))  # noqa: E731
+        cli.never(c, "dazwischen liegt ein anderes Spiel am Tisch, gleich viele wie vorher", "Rosa", "areas", order("move", from_place_id=area(here), to_place_id=area(free[0])), "CONFIRMATION_MISMATCH",
+                  between=lambda: (put(both[0], free[1]), put(both[1], here)))
+        c.eq("beide liegen, wo Hanna sie hinlegte", [where()[g["id"]] for g in both], [free[1], here])
 
     live = lambda match, person="Hanna", **more: (person, "15", {"operation": "live", "match_id": match["id"], **more})  # noqa: E731
     read = lambda match: cli.shows(c, "live_read", "Hanna", "15", {"operation": "live_read", "match_id": match["id"]}, cli.ask("Hanna", f"/v2/matches/{match['id']}/live"))  # noqa: E731

@@ -106,8 +106,11 @@ def helping(sim) -> None:
         evening = shut
         game = evening.game(VERA)
         cli.do("Vera", "play", mine("claim"))
+        # the advice promises a taking over only where it is possible
+        cli.never(c, "Veit ohne takeover, verdeckt", "Veit", "play", mine("claim"), "CONFLICT", "Der Tisch ist gesperrt", "Turnierleitung", "Bei offenen Ergebnissen kann, wer hier mitspielt")
         cli.never(c, "bei verdeckten Ergebnissen", "Veit", "play", mine("claim", takeover=True), "PERMISSION_DENIED")
         c.eq("Vera schreibt weiter", (state()["writer_gen"], state()["writer"]), (1, writer("Vera")))
         cli.now(c, "Hanna", "08", mine("claim", takeover=True), touches="tournament.t2_game")
         c.eq("die Leitung kann es", (state()["writer_gen"], state()["writer"]), (2, writer("Hanna")))
+        cli.never(c, "Vera schreibt mit altem Stand weiter, verdeckt", "Vera", "play", mine("set", **evening.score(VERA, 1, WON, 0, 8)[1], writer_gen=1), "CONFLICT", "anderes Gerät", "die Turnierleitung, bei offenen Ergebnissen auch")
         out["verdeckt"] = pair(VERA)

@@ -42,11 +42,14 @@ def areas(sim) -> None:
         cli.order(c, "Hanna", "areas", order("reorder", place_ids=[area(n)["id"] for n in wanted]), {**own, "anzahl": 4, "reihenfolge": wanted}, touches=changed, effect={stored(): state(*wanted)})
         cli.never(c, "einer fehlt in der Reihenfolge", "Hanna", "areas", order("reorder", place_ids=[area(n)["id"] for n in wanted[1:]]), "VALIDATION_FAILED", "genau einmal")
 
-    with run.step("Rosa (Ergebnishelfer), Hanna, Helga", "ORT-3", "12.places block und unblock: Grund nur für die Leitung, zweimal sperren ändert nichts, auch der Grund bleibt") as (c, out):
+    with run.step("Rosa (Ergebnishelfer), Hanna, Helga", "ORT-3", "12.places block und unblock: Grund nur für die Leitung; zweimal sperren ändert nichts, auch der Grund bleibt (turnier-hub-oberflaeche v2, 3.14)") as (c, out):
         table = area("Tisch 2")["id"]
         cli.order(c, "Hanna", "areas", order("block", place_id=table, reason="Stuhlbein lose"), {**own, "fläche": "Tisch 2", "gesperrt": True, "grund": "Stuhlbein lose"}, touches=changed,
                   effect={stored("name, is_blocked as blocked, block_reason"): [{"name": n, "blocked": n == "Tisch 2", "block_reason": "Stuhlbein lose" if n == "Tisch 2" else None} for n in wanted]})
-        cli.order(c, "Hanna", "areas", order("block", place_id=table, reason="Anderer Grund"), {**own, "fläche": "Tisch 2", "nichts": True, "grund_bleibt": True})
+        reason = lambda: next(p["block_reason"] for p in listed() if p["id"] == table)  # noqa: E731
+        cli.order(c, "Hanna", "areas", order("block", place_id=table, reason="Tischplatte lose"), {**own, "fläche": "Tisch 2", "nichts": True, "grund_bleibt": True}, touches="")
+        cli.order(c, "Hanna", "areas", order("block", place_id=table), {**own, "fläche": "Tisch 2", "nichts": True, "grund_bleibt": False}, touches="")
+        c.eq("der erste Grund steht noch da", (reason(), [p.get("block_reason") for p in cli.call("Hanna", "areas", order("list")).result["places"]]), ("Stuhlbein lose", [None, None, "Stuhlbein lose", None]))
         for person, view in (("Rosa", "management"), ("Helga", None), ("Vera", None)):
             got = cli.call(person, "areas", order("list"))
             c.ok(f"{person}: sieht die Sperre", got.result and [p["is_blocked"] for p in got.result["places"]] == [False, False, True, False], got)
