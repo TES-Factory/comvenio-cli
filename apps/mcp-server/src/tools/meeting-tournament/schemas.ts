@@ -645,6 +645,11 @@ const oValue = z.union([oStr, z.number(), z.boolean()]);
 const oSettingField = z.object({
   key: oStr, type: oStr, default: z.union([oValue, z.array(oValue).max(40)]).nullable(), advanced: z.boolean(), options: z.array(oValue).max(60), min: z.number(), max: z.number(),
 }).partial().strip();
+// The tournament as the service shows it to a player: without what only the management reads or does.
+const { club_id: _club, allowed_next: _next, notes: _notes, registration: _registration, editable_fields: _editable, pair_competition_ids: _pairs, ...oPlayerTournament } = oTournament;
+// Entries and rounds share their key with the bookings of a sheet and the rounds of a bracket; the required field tells them apart.
+const oPlayerEntry = oEntry.extend({ start_no: oInt.nullable(), tense_turns: oInt.nonnegative().nullable().optional() });
+const oPlayerRound = oRound.extend({ number: oInt });
 const turnierOutputs = {
   "cai.turnier.01.presets": { capabilities: z.object({ tournament_management: capability.optional(), results_visibility: capability.optional(), ceremony: capability.optional() }),
     // What a sport calls its places and sides, and the settings of a preset as the form of the web app shows them.
@@ -684,14 +689,16 @@ const turnierOutputs = {
     visibility: oStr, public_names: oStr, mine: z.boolean(),
   },
   "cai.turnier.12.play": {
+    ...oPlayerTournament, prize_places: oInt.nonnegative(),
     ...personalResults, changed: z.boolean(),
     ...oGame.shape, ...oMatchFields, home: z.union([oMatchRef, oTeamRef]).nullable(), away: z.union([oMatchRef, oTeamRef]).nullable(),
     result: z.union([oResult, oMatchResult]).nullable(), round: oInt.nullable(),
     dispute: z.object({ by_side: oStr, result: z.union([oResult, oMatchResult]).nullable(), at: oStr }).partial().nullable(),
     consolation: z.array(oBracketRound).max(10),
-    matches: z.array(oMatch).max(3000), rounds: z.array(oBracketRound).max(10), third_place: oMatch.nullable(), play_off: z.array(oMatch).max(4),
+    matches: z.array(oMatch).max(3000), rounds: z.array(z.union([oPlayerRound, oBracketRound])).max(20), third_place: oMatch.nullable(), play_off: z.array(oMatch).max(4),
     tournament_id: uuid, current_round: oInt, pairings_missing: z.boolean(), games: z.array(oGame).max(3000),
     ranking: z.array(oStr).max(10), rows: z.array(oRow), ...oSheet, scoresheets: z.array(oSheetObject).max(20), ...oGroups,
+    entries: z.array(z.union([oPlayerEntry, oSheet.entries.element])).max(500),
   },
   "cai.turnier.13.competitions": { ...oCompetitionFields, version: mg.version, changed: z.boolean(), competitions: z.array(oCompetition).max(50), deleted: z.boolean() },
   "cai.turnier.14.tennis_draw": {
@@ -901,6 +908,7 @@ const turnierSchemas = {
   ])),
   "cai.turnier.12.play": tcontract(turnierOutputs["cai.turnier.12.play"], variants([
     tableDispute(grouped),
+    grouped("tournament", turnierTournament),
     grouped("games", { ...turnierTournament, round: z.number().int().min(1).max(20).optional() }),
     grouped("standings", turnierTournament),
     grouped("claim", { ...guardedGame, name: z.string().trim().min(1).max(120).optional() }),

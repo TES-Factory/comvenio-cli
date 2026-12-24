@@ -247,6 +247,38 @@ describe("the scoresheet", () => {
   });
 });
 
+describe("the tournament as a player sees it", () => {
+  const own = `/v2/tournaments/${body("player_tournament").id}`;
+
+  test("reads the player view: the prize places, the own entry in full and the others by their label", async () => {
+    const { call, sent } = connector(["player_tournament"], { view_tournaments: true });
+    const shown = (await call(play, { operation: "tournament", tournament_id: body("player_tournament").id! })).result as Row;
+    expect(sent.map(({ method, path, query }) => ({ method, path, query }))).toEqual([{ method: "GET", path: own, query: PLAYER }]);
+    // The account of a player and what only the management may do next stay out of the answer.
+    expect([...new Set(lost(body("player_tournament"), shown))].sort()).toEqual([".allowed_next", ".club_id", ".entries..members..user_id"]);
+    expect(shown.prize_places).toBe(3);
+    const [other, mine] = shown.entries as Row[];
+    expect(Object.keys(other!).sort()).toEqual(["entry_id", "label", "start_no"]);
+    expect(mine).toMatchObject({ name: "Gast / Paar", tense_turns: null });
+  });
+
+  test("is a read for whoever may play, and takes nothing but the tournament", () => {
+    const operation = definitions[play].operations.tournament!;
+    expect(operation.risk_class).toBe("read");
+    expect(operation.permission_policy).toEqual(definitions[play].operations.games!.permission_policy);
+    expect(parses(play, { operation: "tournament", tournament_id: EDITION })).toBe(true);
+    expect(parses(play, { operation: "tournament", tournament_id: EDITION, view: "management" })).toBe(false);
+    expect(parses(play, { operation: "tournament" })).toBe(false);
+  });
+
+  test.each(["football", "tennis"])("%s: every field of the matches arrives", async (sport) => {
+    const name = `${sport}_player_matches`;
+    const { call } = connector([name], { view_tournaments: true });
+    const shown = (await call(play, { operation: "matches", tournament_id: at(name, 3) })).result as Row;
+    expect(lost(body(name), shown)).toEqual([]);
+  });
+});
+
 describe("rights and sentences", () => {
   test("invitations belong to the management of the tournament, as in the service", () => {
     for (const operation of ["invitations_create", "invitations_list", "invitation_revoke"]) {

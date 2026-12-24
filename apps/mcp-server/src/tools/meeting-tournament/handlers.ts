@@ -485,6 +485,7 @@ simple(t11, "invitations_list", "tournament", "GET", v2("/tournaments/", "tourna
 simple(t11, "invitation_revoke", "tournament", "POST", v2("/invitations/", "invitation_id", "/revoke"), { query: clubQuery });
 // Play at one's own table: no club query, the service checks the player of this game.
 const t12 = turnier(12, "play");
+simple(t12, "tournament", "tournament", "GET", v2("/tournaments/", "tournament_id"));
 simple(t12, "games", "tournament", "GET", v2("/tournaments/", "tournament_id", "/games"), { query: (i) => query(i, ["round"]) });
 simple(t12, "standings", "tournament", "GET", v2("/tournaments/", "tournament_id", "/standings"));
 simple(t12, "claim", "tournament", "POST", v2("/games/", "game_id", "/claim"), { body: pick(["name", ...WRITER_GUARD]) });

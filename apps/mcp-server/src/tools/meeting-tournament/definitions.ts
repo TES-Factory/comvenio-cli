@@ -366,7 +366,9 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
   ]),
   // A registered player at their own table: check in, report, keep the sheets; with result_entry the other side
   // confirms or disputes (watten-result-entry v1, section 6); the service decides who is a side.
-  "cai.turnier.12.play": action("cai.turnier.12.play", "tournament", "turnier play games|standings|claim|release|set|confirm|dispute|table_dispute|sheet_create|sheet_entry|sheet_list|matches|bracket|groups|match_set|match_confirm|match_dispute", [
+  "cai.turnier.12.play": action("cai.turnier.12.play", "tournament", "turnier play tournament|games|standings|claim|release|set|confirm|dispute|table_dispute|sheet_create|sheet_entry|sheet_list|matches|bracket|groups|match_set|match_confirm|match_dispute", [
+    // The tournament itself: the own entry in full, the others by their public label.
+    playerRead("tournament", "/v2/tournaments/{tournament_id}"),
     playerRead("games", "/v2/tournaments/{tournament_id}/games"), playerRead("standings", "/v2/tournaments/{tournament_id}/standings"),
     playerWrite("claim", "POST", "/v2/games/{game_id}/claim"), playerWrite("release", "POST", "/v2/games/{game_id}/release"),
     playerWrite("set", "PUT", "/v2/games/{game_id}/result"),
