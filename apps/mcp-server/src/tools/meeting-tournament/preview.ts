@@ -65,7 +65,7 @@ function losing(operation: string, title: string, status: string, context: Reque
   return (operation === "cancel" ? [...start("absagen"), "Die Absage ist endgültig, es lässt sich danach nur noch löschen.",
     begun ? "Ticker, Live-Stände, Daumen, Tipps und Reaktionen werden gelöscht. Anmeldungen, Spiele und Ergebnisse bleiben." : "Ticker, Tipps und Reaktionen werden gelöscht. Anmeldungen bleiben."]
     : operation === "reset" ? [...start("zurücksetzen"), "Danach steht es wieder vor dem Start: Durchgänge, Spiele, Ergebnisse, Endplätze, Siegerehrung, Ticker, Live-Stände, Daumen, Tipps und Reaktionen werden gelöscht. Anmeldungen und Spielflächen bleiben. Wer auf der Warteliste steht, kann nachrücken.", FINAL]
-    : operation === "anonymize" ? [...start("anonymisieren"), "Namen und Vereine der Teams, Spielende mit ihren Konten, Einladungslinks, Kontakte eingeladener Vereine, Spielort, Ticker, Live-Stände, Daumen, Tipps und Reaktionen werden gelöscht. Startnummern, Spiele, Ergebnisse, die Namen eingeladener Vereine und interne Notizen bleiben.", FINAL]
+    : operation === "anonymize" ? [...start("anonymisieren"), "Namen und Vereine der Teams, Spielende mit ihren Konten, Einladungslinks, Kontakte eingeladener Vereine, Spielort, Ticker, Live-Stände, Daumen, Tipps und Reaktionen werden gelöscht. Startnummern, Spiele, Ergebnisse, die Namen eingeladener Vereine und ihrer gemeldeten Mannschaften und interne Notizen bleiben.", FINAL]
     : [...start("löschen"), `Anmeldungen, Spielflächen, ${begun ? "Spiele, Ergebnisse, " : ""}Ticker, Tipps und Reaktionen gehen mit verloren.`, FINAL]).filter(Boolean).join(" ");
 }
 
