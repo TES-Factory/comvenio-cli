@@ -12,7 +12,18 @@ Die Einträge folgen
 - `cai.turnier.16.view` mit `ticker` endete bei Tennis und Fußball mit `UPSTREAM_UNAVAILABLE`, sobald ein Spiel bestätigt
   war. Der Ticker aller drei Sportarten kommt jetzt vollständig an.
 - `cai.turnier.03.tournament` mit `delete` konnte ein laufendes Turnier nie löschen, weil die Angabe `confirm` nicht
-  mitging. Sie ist jetzt wahlfrei und wird übergeben.
+  mitging. Sie ist jetzt wahlfrei und wird übergeben, aber nur bei einem laufenden Turnier angenommen.
+- Löschen, Absagen, Zurücksetzen und Anonymisieren eines Turniers sowie das Löschen einer Sitzung oder eines
+  Tagesordnungspunkts: Die Bestätigung gilt nur noch für den gelesenen Titel und Stand. Beginnt das Turnier nach der
+  Vorschau oder lässt es sich nicht lesen, wird nichts geschrieben. Beim Löschen, Absagen und Zurücksetzen nennt die
+  Vorschau das Turnier und was dabei verloren geht.
+- Ergebnishelfer ohne das Recht, Turniere zu verwalten, können mit `cai.turnier.12.places` Spielflächen sperren, freigeben und
+  Spiele verlegen (`block`, `unblock`, `move`). Die Vorschau las dafür die Ansicht der Turnierleitung und meldete die Fläche
+  als nicht vorhanden.
+- Ein Turnier aus einer Vorlage (`create` mit `copy_from`) übernimmt auch deren Sichtbarkeit. Die Antwort sagt jetzt in
+  `visibility_note`, wer das neue Turnier sieht.
+- Nach `OUTCOME_UNKNOWN` sagen Anleitung und CLI jetzt, wie eine Eingabe mit `client_op_id` oder `client_entry_id` noch einmal
+  ankommt: unverändert, mit einem neuen Idempotenzschlüssel.
 - Einladungen in `cai.turnier.11.registration` (`invitations_create`, `invitations_list`, `invitation_revoke`) ließ das CLI auch mit
   geringeren Rechten zu; der Dienst lehnte sie dann ab. Beide verlangen jetzt das Recht, Turniere zu verwalten.
 - Bricht die Verbindung ab, bevor die Antwort einer schreibenden Action ankommt, auch erst hinter dem Gateway, oder
@@ -37,6 +48,8 @@ Die Einträge folgen
   (`cai.turnier.16.view`), Live-Stand lesen (`cai.turnier.15.matches`), Sicht der Spielenden und Widerspruch am Tisch
   (`cai.turnier.12.play`), Vereine der letzten Ausgabe (`cai.turnier.17.clubs`) und öffentlicher Kader
   (`cai.turnier.18.guest`).
+- Spielende übernehmen das Schreiben an ihrem Watten-Tisch mit `cai.turnier.12.play`, `claim` und `takeover: true`, solange
+  noch kein Ergebnis gemeldet ist.
 - Rundenzeiten, Linie, Altersgruppe, Mitmachen und Live-Stände in `cai.turnier.03.tournament`; Schutz vor doppelten und
   überholten Eingaben (`client_op_id`, `expect_version`, `writer_gen`) beim Eintragen von Ergebnissen.
 - Anlagenpläne (`cai.object.10`), Sperren von Buchungsobjekten (`cai.object.11`) und die Suche nach freien Zeiten

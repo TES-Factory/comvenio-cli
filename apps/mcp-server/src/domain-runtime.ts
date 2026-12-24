@@ -13,6 +13,7 @@ import {
   createConnectorError,
   createProviderNeutralResult,
   isConnectorError,
+  OWN_ID_ACTIONS,
   type ImageContent,
   type JsonValue,
   type OAuthScope,
@@ -1040,7 +1041,8 @@ function confirmationPreview(
   // clubs-preview.ts puts each of them on one short line and leaves out what looks like an address or a key.
   const managed = ({
     "cai.turnier.02.series": ["archive", "restore", "delete", "history_add", "history_update", "history_delete"],
-    "cai.turnier.03.tournament": ["update"],
+    "cai.turnier.03.tournament": ["update", "delete"],
+    "cai.turnier.05.control": ["cancel", "reset", "finish", "reveal", "reveal_step", "ceremony_start", "ceremony_display", "ceremony_show_all"],
     "cai.turnier.04.entries": ["add", "update", "withdraw", "reinstate"],
     "cai.turnier.11.registration": ["configure", "add_solo", "complete_pair", "split_pair", "pair", "remove_solo",
       "guest_change", "register", "invite", "accept", "hide_name", "withdraw"],
@@ -1058,11 +1060,7 @@ function confirmationPreview(
     "cai.object.10.layout_list_show_create_update_delete": ["create", "update", "delete"],
     "cai.object.11.block_list_create_lift": ["create", "lift"],
   } as Record<string, string[]>)[String(result.action_id)]?.includes(String(result.operation));
-  // Cancelling and deleting keep the general sentence, except when clubs hear of it (turnier-vereine v1.1 § 12) or a
-  // running tournament goes.
-  const clubsHear = (result.action_id === "cai.turnier.05.control" || result.action_id === "cai.turnier.03.tournament")
-    && Array.isArray(parsed.data.effects) && parsed.data.effects.some((effect) => effect?.type === "clubs_notice" || effect?.type === "running_tournament");
-  if (managed || clubsHear || result.action_id === "cai.turnier.05.control" && ["finish", "reveal", "reveal_step", "ceremony_start", "ceremony_display", "ceremony_show_all"].includes(String(result.operation))) {
+  if (managed) {
     if (typeof parsed.data.summary !== "string" || !parsed.data.summary.trim() || parsed.data.summary.length > 1_000) {
       throw new Error("Die Wirkungsvorschau fehlt.");
     }
@@ -1299,15 +1297,17 @@ function selectedOperation(
   return name ? operations.find((operation) => operation.operation === name) ?? null : null;
 }
 
+export const idempotencyKeyText = (actionId: string): string =>
+  "Stabiler UUID-Schlüssel für Schreib- und Jobaufrufe; bei einem Retry unverändert wiederverwenden."
+  + (OWN_ID_ACTIONS.has(actionId) ? " Ausnahme nach OUTCOME_UNKNOWN: Eine Eingabe mit client_op_id oder client_entry_id unverändert mit einem neuen Idempotenzschlüssel senden; sie zählt nur einmal." : "");
+
 function callSchema(
   definition: DomainDefinition,
   inputSchema: z.ZodType,
 ): z.ZodType {
   return z.object({
     input: inputSchema,
-    idempotency_key: uuid.optional().describe(
-      "Stabiler UUID-Schlüssel für Schreib- und Jobaufrufe; bei einem Retry unverändert wiederverwenden.",
-    ),
+    idempotency_key: uuid.optional().describe(idempotencyKeyText(definition.action_id)),
   }).strict().superRefine((value, context) => {
     const parsedInput = z.json().safeParse(value.input);
     if (!parsedInput.success) return;

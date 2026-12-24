@@ -60,7 +60,7 @@ export async function editionText(change: Row, state: Row, adults: boolean, cont
     const lines = state.series_id ? rows((await client.request<Row>({
       method: "GET", service: "tournament", path: `/v2/series/${state.series_id}/tracks`, query: { club_id: context.club_id!, view: "management" }, context,
     })).tracks) : [];
-    const named = (id?: JsonValue) => { const line = lines.find((item) => item.id === id); return line ? `„${shown(line.title, "ohne lesbaren Titel", 195)}“` : null; };
+    const named = (id?: JsonValue) => { const line = lines.find((item) => lower(String(item.id)) === lower(String(id))); return line ? `„${shown(line.title, "ohne lesbaren Titel", 195)}“` : null; };
     const before = state.track_id ? named(state.track_id) : null;
     if (change.track_id === null) text.push(`Das Turnier gehört danach zu keiner Linie${before ? `, bisher zu ${before}` : ""}.`);
     else text.push(`Das Turnier der Linie ${named(change.track_id) ?? fail(context, "not_found")} zuordnen${before ? `, bisher ${before}` : ""}.`);

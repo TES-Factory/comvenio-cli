@@ -30,3 +30,6 @@ Die Aktion wurde nicht bestätigt — sie kann trotzdem ausgeführt worden sein.
    `comvenio action call <lese-action> --input '<json>'`, etwa die Liste des Bereichs.
 3. Ist der Eintrag da, ist nichts weiter zu tun. Fehlt er sicher, die Aktion neu anstoßen — mit einer
    neuen Vorschau und einem neuen Schlüssel.
+4. Ausnahme: Turnierergebnisse mit `client_op_id` und Einträge auf dem Punktezettel mit
+   `client_entry_id` sendest du unverändert noch einmal, mit einem neuen Idempotenzschlüssel und derselben
+   Kennung. Sie zählen nur einmal. Siehe [Mit mehreren Geräten eintragen](../turniere.md#mit-mehreren-geräten-eintragen).

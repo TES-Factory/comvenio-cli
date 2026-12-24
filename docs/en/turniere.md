@@ -79,7 +79,8 @@ one year. Whoever may manage tournaments may create and change all of this.
    suggestion up to that day.
 4. Create the edition with `cai.turnier.03.tournament` and `create`: `series_id` together with `track_id`, or a new track in
    `track`. `copy_from` takes over the rules of an earlier tournament, but no registrations, results, bookings or
-   consent to names. Otherwise choose a `preset`. Send `places` and `registration` along if you need them.
+   consent to names. The visibility is taken over too: a public tournament makes a copy that is public at once; the
+   answer says in `visibility_note` who sees it. Otherwise choose a `preset`. Send `places` and `registration` along if you need them.
 5. Assign an existing tournament to a track of its series with `update` and `changes.track_id`; `null` detaches it.
 
 Each track has at most one edition that has not started yet. A track can only be deleted once no edition and no historical
@@ -129,7 +130,8 @@ Playing areas are the tables, courts or pitches of a tournament. It can have up 
   `delete` for an area without games.
 - **On the day** `block` closes an area for this tournament only, optionally with a `reason`; `unblock` opens it again. `move`
   takes to `to_place_id` either one game (`game_id` in Watten, `match_id` in tennis and football) or, with `from_place_id`,
-  every open game of an area. The right to manage results is enough for this.
+  every open game of an area. The rights to view tournaments and to manage results are enough for this. While results are
+  hidden, they show you your own games only; then move with `from_place_id`.
 
 Players see that an area is blocked; only the organisers read the reason.
 
@@ -149,7 +151,7 @@ optional.
 
 | Field | Purpose |
 |---|---|
-| `client_op_id` | A new UUID per entry. If no answer arrives, send the same entry again with the same id: it counts once, and the answer says `replayed: true`. |
+| `client_op_id` | A new UUID per entry. If no answer arrives (`OUTCOME_UNKNOWN`), send the same entry again with the same `client_op_id` and a new idempotency key: it counts once, and the answer says `replayed: true`. |
 | `expect_version` | The `result_version` you read. If somebody else has entered something since, nothing is overwritten. |
 | `writer_gen` | The state of the right to write at a Watten table. If another device has taken over, the entry is refused. |
 
@@ -157,8 +159,11 @@ They apply to entering, confirming and disputing in `cai.turnier.08.result`, `ca
 `cai.turnier.15.matches`; `writer_gen` only at the tables of Watten. If you name a table by its number (`table_…`), send
 `game_id` as well, so the entry cannot end up in the wrong round.
 
+With the old idempotency key a repeat does not arrive for up to 24 hours. Without `--idempotency-key`, `action call` takes a
+new one every time.
+
 On the scoresheet (`cai.turnier.10.scoresheet` with `entry`, for players `cai.turnier.12.play` with `sheet_entry`) the id is
-called `client_entry_id`; `writer_gen` applies there too, and `after_seq` is the number of the last entry you know. Take the last entry back with
+called `client_entry_id`. Here too, after `OUTCOME_UNKNOWN`: a new idempotency key, the same `client_entry_id`. `writer_gen` applies there too, and `after_seq` is the number of the last entry you know. Take the last entry back with
 `kind: correction` and its number as `undoes_seq`, without `points`.
 
 ### Creating a tournament series

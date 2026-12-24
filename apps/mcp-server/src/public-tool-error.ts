@@ -865,7 +865,7 @@ const V2_SENTENCES: Readonly<Record<string, (x: V2Extras) => string | null>> = {
     as: "Anmelden geht als team oder als solo.",
     settings: "Die Einstellungen der Anmeldung sind ungültig (max_entries 2–500, partner_mode draw oder organizer).",
   } as Record<string, string>)[x.t2_reason ?? ""] ?? "Die Anmeldung ist ungültig.",
-  table_claimed: (x) => `Tisch ${x.table_no ?? "?"} ist gesperrt: Dort schreibt schon jemand anderes. Freigeben kann nur er selbst (release) oder die Turnierleitung.`,
+  table_claimed: (x) => `Tisch ${x.table_no ?? "?"} ist gesperrt: Dort schreibt schon jemand anderes. Freigeben kann nur er selbst (release) oder die Turnierleitung. Wer hier mitspielt, kann vor der Ergebnismeldung mit claim und takeover: true übernehmen.`,
   partie_exists: (x) => `Für Partie ${x.partie_no ?? "?"} gibt es schon einen Punktezettel.`,
   preset_unknown: () => "Unbekannte Voreinstellung; erlaubt: preiswatten, preiswatten_11, watten_abend_6.",
   preset_required: () => "Ein Turnier entsteht immer aus einer Vorlage (preset); die Vorlagen zeigt cai.turnier.01.presets.",

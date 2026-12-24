@@ -80,7 +80,8 @@ einzelne Turnier eines Jahres. Anlegen und ändern darf, wer Turniere verwalten 
    einem Vorschlag bis zu diesem Tag.
 4. Ausgabe anlegen mit `cai.turnier.03.tournament` und `create`: `series_id` und dazu `track_id`, oder unter `track` eine
    neue Linie. `copy_from` übernimmt die Regeln eines früheren Turniers, aber keine Anmeldungen, Ergebnisse, Buchungen oder
-   Namensfreigaben. Sonst wählst du ein `preset`. `places` und `registration` gibst du bei Bedarf gleich mit.
+   Namensfreigaben. Auch die Sichtbarkeit wird übernommen: Aus einem öffentlichen Turnier entsteht sofort ein öffentliches;
+   die Antwort sagt in `visibility_note`, wer es sieht. Sonst wählst du ein `preset`. `places` und `registration` gibst du bei Bedarf gleich mit.
 5. Ein bestehendes Turnier ordnest du mit `update` und `changes.track_id` einer Linie seiner Serie zu; `null` löst es wieder.
 
 Je Linie gibt es höchstens eine Ausgabe, die noch nicht begonnen hat. Eine Linie lässt sich nur löschen, wenn keine Ausgabe
@@ -130,7 +131,8 @@ mit `list` zeigt sie auch den Spielenden.
   `delete` für eine Fläche ohne Spiele.
 - **Am Turniertag** sperrt `block` eine Fläche nur für dieses Turnier, wahlweise mit `reason`; `unblock` gibt sie frei. `move`
   verlegt auf `to_place_id` entweder ein Spiel (`game_id` beim Watten, `match_id` bei Tennis und Fußball) oder mit
-  `from_place_id` alle offenen Spiele einer Fläche. Dafür genügt das Recht, Ergebnisse zu verwalten.
+  `from_place_id` alle offenen Spiele einer Fläche. Dafür genügen die Rechte, Turniere anzusehen und Ergebnisse zu verwalten.
+  Bei verdeckten Ergebnissen siehst du damit nur eigene Spiele; verlege dann mit `from_place_id`.
 
 Dass eine Fläche gesperrt ist, sehen alle Spielenden; den Grund liest nur die Leitung.
 
@@ -150,7 +152,7 @@ Alle sind wahlfrei.
 
 | Angabe | Wozu |
 |---|---|
-| `client_op_id` | Eine neue UUID je Eingabe. Kommt keine Antwort, sende dieselbe Eingabe mit derselben Kennung noch einmal: Sie zählt nur einmal, und die Antwort sagt `replayed: true`. |
+| `client_op_id` | Eine neue UUID je Eingabe. Kommt keine Antwort (`OUTCOME_UNKNOWN`), sende dieselbe Eingabe mit derselben `client_op_id` und einem neuen Idempotenzschlüssel noch einmal: Sie zählt nur einmal, und die Antwort sagt `replayed: true`. |
 | `expect_version` | Die `result_version`, die du gelesen hast. Hat inzwischen jemand anderes eingetragen, wird nichts überschrieben. |
 | `writer_gen` | Der Stand des Schreibrechts am Tisch beim Watten. Hat ein anderes Gerät übernommen, wird die Eingabe abgelehnt. |
 
@@ -158,8 +160,11 @@ Sie gelten beim Eintragen, Bestätigen und Widersprechen in `cai.turnier.08.resu
 `cai.turnier.15.matches`; `writer_gen` nur bei den Tischen im Watten. Wer einen Tisch über seine Nummer nennt (`table_…`), sendet
 dazu auch `game_id`, damit die Eingabe nicht im falschen Durchgang landet.
 
+Mit dem alten Idempotenzschlüssel kommt eine Wiederholung bis zu 24 Stunden lang nicht an. Ohne `--idempotency-key` nimmt
+`action call` von selbst jedes Mal einen neuen.
+
 Auf dem Punktezettel (`cai.turnier.10.scoresheet` mit `entry`, für Spielende `cai.turnier.12.play` mit `sheet_entry`) heißt
-die Kennung `client_entry_id`; `writer_gen` gilt auch dort, und `after_seq` nennt die Nummer des letzten Eintrags, den du kennst. Den letzten Eintrag nimmst
+die Kennung `client_entry_id`. Auch hier gilt nach `OUTCOME_UNKNOWN`: neuer Idempotenzschlüssel, gleiche `client_entry_id`. `writer_gen` gilt auch dort, und `after_seq` nennt die Nummer des letzten Eintrags, den du kennst. Den letzten Eintrag nimmst
 du mit `kind: correction` und seiner Nummer als `undoes_seq` zurück, ohne `points`.
 
 ### Turnierserie anlegen

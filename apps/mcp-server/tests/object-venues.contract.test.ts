@@ -57,6 +57,17 @@ const WRITES: [string, Action, Row, (string | Answer)[], string[], string[]?][] 
     ["Sperre von „Platz 1“ aufheben", "Regen", "ab 05.05.2035, 14:00 Uhr", "wieder buchen"]],
 ];
 
+/** The blocks of the club, and more of the same object. */
+const blocksWith = (...more: Row[]) => readOf(answers.blocks!, answers.blocks!.path, [...(answers.blocks!.body as unknown as Row[]), ...more] as unknown as Row);
+/** What was promised before the second step and does not hold any more: another block, another name. */
+const OVERTAKEN: [string, Action, Row, (string | Answer)[], Answer[], string][] = [
+  ["block_lift", blocks, { operation: "lift", block_id: OPEN }, ["blocks", court(COURT1, "Platz 1")],
+    [blocksWith({ ...body("block_open"), id: UNKNOWN }), court(COURT1, "Platz 1")], "Für dieses Objekt bleibt noch 1 andere Sperre."],
+  ["block_open", blocks, input("block_open", "create"), [court(COURT1, "Platz 1")], [court(COURT1, "Festwiese")], "„Festwiese“ sperren"],
+  ["layout_delete", layouts, { operation: "delete", layout_id: HALL, version: 1 }, [readOf(answers.layout_create_hall!, `/object-layouts/${HALL}`)],
+    [readOf(answers.layout_create_hall!, `/object-layouts/${HALL}`, { ...body("layout_create_hall"), name: "Festsaal" })], "Anlagenplan „Festsaal“"],
+];
+
 const READS: [string, Action, Row][] = [
   ["layouts_empty", layouts, { operation: "list" }],
   ["layouts", layouts, { operation: "list" }],
@@ -70,6 +81,19 @@ const READS: [string, Action, Row][] = [
   ["free_day", free, input("free_day", "search")],
   ["no_free_day", free, input("no_free_day", "search")],
 ];
+
+test.each(OVERTAKEN)("%s: a confirmation holds only for the sentence that was read", async (name, action, order, before, after, sentence) => {
+  const reads = before.map((entry) => ({ ...(typeof entry === "string" ? answers[entry]! : entry) }));
+  const { preview, refusal, call, writes } = connector([name, ...reads]);
+  const { confirmation } = await preview(action, order);
+  after.forEach((entry, at) => Object.assign(reads[at]!, entry));
+  expect((await refusal(action, { ...order, confirmation })).code).toBe("CONFIRMATION_MISMATCH");
+  expect(writes()).toHaveLength(0);
+  const again = await preview(action, order);
+  expect(again.summary).toContain(sentence);
+  await call(action, { ...order, confirmation: again.confirmation });
+  expect(writes()).toHaveLength(1);
+});
 
 describe("plans of a site, blocks and free times", () => {
   test("rights, scope, risk and effect of every operation", () => {

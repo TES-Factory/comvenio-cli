@@ -54,6 +54,11 @@ const knownAge = (current: Row): keyof typeof AGE | null => current.age_class ==
 const nextAge = (change: Row, current: Row): keyof typeof AGE | null => typeof change.age_key === "string" ? ageClass(change.age_key)
   : change.age_class === undefined ? knownAge(current) : change.age_class as keyof typeof AGE | null;
 
+/** The service keeps live scores of its own choice for adults alone: with another age class they fall back to the management. */
+const liveText = (change: Row, current: Row, next: unknown) => next === "adults" || knownAge(current) !== "adults" || change.live_scores !== undefined ? ""
+  : current.live_scores === "reporters" ? " Live-Stände trägt danach nur noch die Turnierleitung ein."
+    : current.live_scores === "off" ? " Live-Stände sind danach wieder möglich, eintragen kann sie nur die Turnierleitung." : "";
+
 /** The age class (sport-register v1 § 4): from what to what, what it changes for everybody, and what the service would refuse. */
 function ageText(change: Row, current: Row, context: RequestContext) {
   // A service without the field calls it invalid, which would read here as a wrong age class.
@@ -70,6 +75,7 @@ function ageText(change: Row, current: Row, context: RequestContext) {
     + (next ? "Das Turnier ist damit für " + AGE[next] + "." : "Das Turnier ist danach weder für Jugend noch für Erwachsene festgelegt.") + lost
     + (next === "youth" ? " Öffentlich stehen keine Namen von Personen und keine Kader."
       : !next ? " Öffentlich stehen dann statt der Namen Startnummern." : known ? "" : " Bestätigt wird, dass nur Erwachsene teilnehmen.")
+    + liveText(change, current, next)
     + " Öffentliche Namen von Mannschaften, die nicht mehr passen, bildet der Dienst neu; eine Ausschreibung zeigt die Änderung sofort.";
 }
 

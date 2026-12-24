@@ -1,13 +1,16 @@
 import { describe, expect, test } from "bun:test";
+import { toJSONSchema } from "zod";
 
-import type { JsonValue } from "@comvenio/connector-contracts";
+import { OWN_ID_ACTIONS, type JsonValue } from "@comvenio/connector-contracts";
 import recorded from "./fixtures/tournament-hub.json" with { type: "json" };
 import { K9_ACTION_DEFINITIONS as definitions } from "../src/tools/meeting-tournament/definitions.ts";
 import { HUB_REFUSAL_CODES, hubRefusal } from "../src/tools/meeting-tournament/hub-refusals.ts";
 import { K9_ACTION_SCHEMAS as schemas } from "../src/tools/meeting-tournament/schemas.ts";
+import { idempotencyKeyText } from "../src/domain-runtime.ts";
+import { createK9ToolSets } from "../src/tools/meeting-tournament/tool-sets.ts";
 import type { K9ActionId } from "../src/tools/meeting-tournament/types.ts";
 import { answering, lost, readOf, recordedConnector, type Answer, type Recordings, type Row } from "./support/recorded.ts";
-import { throughRuntime } from "./support/runtime.ts";
+import { samePerson, throughRuntime } from "./support/runtime.ts";
 
 // What the tournament hub adds to the actions that were there before it (contract turnier-hub-oberflaeche v2 § 3.3 to
 // § 3.12 and v6 § 4): a tournament from its line or an earlier one, round times, guarded results, the undone booking.
@@ -17,7 +20,7 @@ const answers = recorded as unknown as Recordings;
 const HOST = "00000000-0000-4000-8000-00000000c001";
 const OTHER = "00000000-0000-4000-8000-0000000000ff";
 const presets = "cai.turnier.01.presets", series = "cai.turnier.02.series", edition = "cai.turnier.03.tournament", result = "cai.turnier.08.result";
-const sheet = "cai.turnier.10.scoresheet", registration = "cai.turnier.11.registration", play = "cai.turnier.12.play", matches = "cai.turnier.15.matches";
+const sheet = "cai.turnier.10.scoresheet", registration = "cai.turnier.11.registration", control = "cai.turnier.05.control", play = "cai.turnier.12.play", matches = "cai.turnier.15.matches";
 const MANAGED = { club_id: HOST, view: "management" }, PLAYER = { view: "player" };
 const connector = (service: (string | Answer)[], permissions?: Record<string, boolean>) => recordedConnector(answers, HOST, service, permissions);
 const body = (name: string) => answers[name]!.body as Row;
@@ -68,6 +71,25 @@ describe("a tournament and its series", () => {
     expect(lost(body(name), shown)).toEqual([]);
   });
 
+  // The service takes the visibility from the source, and nobody was asked before: the answer says who sees the copy.
+  test.each([
+    ["public", "Das neue Turnier ist schon öffentlich zu sehen: Die Sichtbarkeit kommt aus der Vorlage. Ändern lässt sie sich mit update und changes.visibility."],
+    ["members", "Das neue Turnier ist schon für Mitglieder zu sehen: Die Sichtbarkeit kommt aus der Vorlage. Ändern lässt sie sich mit update und changes.visibility."],
+    ["admins", "Das neue Turnier sieht nur die Turnierleitung: Die Sichtbarkeit kommt aus der Vorlage. Ändern lässt sie sich mit update und changes.visibility."],
+    [undefined, undefined],
+  ])("a copy says that it is seen as its source: %s", async (visibility, note) => {
+    const { visibility: _, ...rest } = body("edition_copy") as Row;
+    const { call } = connector([{ ...answers.presets!, query: MANAGED }, { ...answers.edition_copy!, body: { ...rest, ...(visibility ? { visibility } : {}) } as Row }]);
+    const shown = (await call(edition, { operation: "create", ...without(request("edition_copy"), "club_id") })).result as Row;
+    expect(shown.visibility).toBe(visibility as string);
+    expect(shown.visibility_note).toBe(note as string);
+  });
+
+  test("a tournament from a preset says nothing about a source", async () => {
+    const { call } = connector([{ ...answers.presets!, query: MANAGED }, "edition_create"]);
+    expect((await call(edition, { operation: "create", ...without(request("edition_create"), "club_id") })).result).not.toHaveProperty("visibility_note");
+  });
+
   test("a line belongs to a series, and a tournament has one line", () => {
     const wanted = { operation: "create", title: "Winterwatten", preset: "preiswatten" };
     expect(parses(edition, { ...wanted, series_id: SERIES, track_id: LINE })).toBe(true);
@@ -100,6 +122,9 @@ describe("a tournament and its series", () => {
   test("another line is named by its title, one that is not in the series is refused before the write", async () => {
     const { preview, refusal, writes } = connector([catalog, theEdition({ track_id: null, series_id: SERIES }), theLines]);
     expect((await preview(edition, change({ track_id: LINE }))).summary).toContain("Linie „Winterwatten“");
+    const letters = "abcdef00-0000-4000-8000-0000000000aa";
+    const sameLine = connector([catalog, theEdition({ track_id: null, series_id: SERIES }), readOf(theLines, theLines.path, { tracks: [{ ...(body("track_create") as Row), id: letters }] })]);
+    expect((await sameLine.preview(edition, change({ track_id: letters.toUpperCase() }))).summary).toContain("Linie „Winterwatten“");
     expect(await refusal(edition, change({ track_id: OTHER }))).toMatchObject({ code: "NOT_FOUND", detail: "Das Turnier oder die Linie gibt es beim eigenen Verein nicht. Die Turniere zeigt list, die Linien einer Serie cai.turnier.11.tracks (list)." });
     const alone = connector([catalog, theEdition({ track_id: null, series_id: null })]);
     expect((await alone.refusal(edition, change({ track_id: LINE }))).detail).toBe("Eine Linie gehört zu einer Serie. Dieses Turnier gehört zu keiner.");
@@ -123,6 +148,20 @@ describe("a tournament and its series", () => {
     expect(writes()).toHaveLength(0);
     const both = connector([catalog, theEdition()]);
     expect((await both.preview(edition, change({ age_class: "adults", confirm_adults: true, live_scores: "off" }))).summary).toContain("Live-Stände ausschalten");
+  });
+
+  // The service stores "management" for every tournament that is not one for adults (settings.py), whatever stood there.
+  test.each([
+    ["reporters", { age_class: "youth" }, "Live-Stände trägt danach nur noch die Turnierleitung ein."],
+    ["off", { age_class: "youth" }, "Live-Stände sind danach wieder möglich, eintragen kann sie nur die Turnierleitung."],
+    ["reporters", { age_class: null }, "Live-Stände trägt danach nur noch die Turnierleitung ein."],
+    ["reporters", { age_key: "U15" }, "Live-Stände trägt danach nur noch die Turnierleitung ein."],
+    ["management", { age_class: "youth" }, null], ["reporters", { age_key: "O40" }, null], ["reporters", { age_class: "youth", live_scores: "management" }, "Live-Stände trägt nur die Turnierleitung ein."],
+  ] as [string, Row, string | null][])("live scores %s when the age changes to %p", async (live_scores, next, sentence) => {
+    const { preview } = connector([catalog, theEdition({ age_class: "adults", age_key: null, live_scores })]);
+    const { summary } = await preview(edition, change(next));
+    if (sentence) expect(summary).toContain(sentence);
+    expect(summary.match(/Live-Stände/gu)?.length ?? 0).toBe(sentence ? 1 : 0);
   });
 
   test("one of age class and age key, and adults only when confirmed", async () => {
@@ -153,11 +192,137 @@ describe("deleting a running tournament", () => {
     expect(person.structuredContent.data.preview.safe_summary).toBe(summary);
   });
 
-  test("one that started after the preview is refused by the service with the same sentence", async () => {
+  test("one that started after the last read is refused by the service with the same sentence", async () => {
     const draft = readOf(answers.hall!, `/v2/tournaments/${HALL}`), f = connector([draft, nobody, "delete_running"]);
     const { confirmation } = await f.preview(edition, order);
     expect((await f.refusal(edition, { ...order, confirmation })).detail).toBe("Die ausdrückliche Bestätigung fehlt. Ein laufendes Turnier löschst du nur mit confirm: true.");
     expect(f.writes()[0]!.body).toBe(null);
+  });
+
+  test("the word for a running tournament is refused for any other: nobody confirms it in advance", async () => {
+    for (const status of ["draft", "open", "finished", "cancelled"]) {
+      const f = connector([inStatus(status), nobody, "delete_confirmed"]);
+      const refused = await f.refusal(edition, { ...order, confirm: true });
+      expect(refused).toMatchObject({ code: "CONFLICT", detail: "Das Turnier läuft nicht. Sende confirm: true nur bei einem laufenden Turnier; hier ist es nicht nötig." });
+      expect(f.writes()).toHaveLength(0);
+    }
+  });
+});
+
+/** The hall tournament in another state; its body may change between the two steps. */
+const inStatus = (status: string, more: Row = {}) => readOf(answers.hall!, `/v2/tournaments/${HALL}`, { ...body("hall"), status, ...more });
+
+describe("what is lost for good is confirmed as it was read", () => {
+  const nobody = readOf(answers.hall!, `/v2/tournaments/${HALL}/clubs`, { clubs: [] });
+  const run = "00000000-0000-4000-8000-000000000058", at = { tournament_id: HALL }, title = String(body("hall").title);
+  const done = (method: string, path: string, answer: Row): Answer => ({ method, path: `/v2/tournaments/${HALL}${path}`, query: MANAGED, request: null, status: 200, body: answer });
+  const erased = done("DELETE", "", { deleted: true, id: HALL });
+  type Case = [name: string, action: K9ActionId, order: Row, write: Answer, states: string[]];
+  const LOSES: Case[] = [
+    ["delete", edition, { operation: "delete", ...at }, erased, ["draft", "open", "finished", "cancelled"]],
+    ["delete while it runs", edition, { operation: "delete", ...at, confirm: true }, erased, ["running"]],
+    ["anonymize", edition, { operation: "anonymize", ...at, confirm_title: title }, done("POST", "/anonymize", { ...body("hall") }), ["finished"]],
+    ["cancel", control, { operation: "cancel", ...at }, done("POST", "/cancel", { ...body("hall") }), ["draft", "open", "running"]],
+    ["reset", control, { operation: "reset", ...at, reveal_run: run }, done("POST", "/reset", { ...body("hall") }), ["running", "finished"]],
+  ];
+  const ALL = ["draft", "open", "running", "finished", "cancelled"];
+
+  test.each(LOSES)("%s: another state after the preview needs a new one", async (_name, action, order, write, states) => {
+    for (const before of states) for (const after of ALL.filter((state) => state !== before)) {
+      const read = inStatus(before), f = connector([read, nobody, write]);
+      const { confirmation } = await f.preview(action, order);
+      read.body = { ...(read.body as Row), status: after };
+      expect([before, after, (await f.refusal(action, { ...order, confirmation })).code]).toEqual([before, after, expect.stringMatching(/^(?:CONFIRMATION_MISMATCH|CONFLICT|VALIDATION_FAILED)$/u)]);
+      expect(f.writes()).toHaveLength(0);
+    }
+  });
+
+  test.each(LOSES)("%s: another title after the preview needs a new one, the same state does not", async (_name, action, order, write, states) => {
+    const read = inStatus(states[0]!), f = connector([read, nobody, write]);
+    const { confirmation } = await f.preview(action, order);
+    read.body = { ...(read.body as Row), title: "Ein anderes Turnier" };
+    expect((await f.refusal(action, { ...order, confirmation })).code).toBe("CONFIRMATION_MISMATCH");
+    expect(f.writes()).toHaveLength(0);
+    // An entry more, a new version: what is lost is still the same.
+    const same = inStatus(states[0]!), g = connector([same, nobody, write]);
+    const shown = await g.preview(action, order);
+    same.body = { ...(same.body as Row), version: 99, entry_count: 7 };
+    await g.call(action, { ...order, confirmation: shown.confirmation });
+    expect(g.writes()).toHaveLength(1);
+  });
+
+  test.each(LOSES)("%s: what cannot be read is not confirmed", async (_name, action, order, write, states) => {
+    for (const [status, code] of [[503, "UPSTREAM_UNAVAILABLE"], [403, "PERMISSION_DENIED"], [404, "NOT_FOUND"]] as const) {
+      const f = connector([{ ...inStatus(states[0]!), status, body: { detail: status === 404 ? "tournament_not_found" : "forbidden" } }, nobody, write]);
+      await expect(f.call(action, order)).rejects.toMatchObject({ code });
+      expect(f.writes()).toHaveLength(0);
+    }
+    // Also not on the way to the write.
+    const read = inStatus(states[0]!), f = connector([read, nobody, write]);
+    const { confirmation } = await f.preview(action, order);
+    Object.assign(read, { status: 503, body: { detail: "service_unavailable" } });
+    await expect(f.call(action, { ...order, confirmation })).rejects.toMatchObject({ code: "UPSTREAM_UNAVAILABLE" });
+    expect(f.writes()).toHaveLength(0);
+  });
+
+  test("a preview that cannot read is a failed read for the person, not a write of unknown outcome", async () => {
+    const failed: Answer = { ...inStatus("open"), status: 503, body: { detail: "service_unavailable" } };
+    const person = await throughRuntime(HOST, edition, { operation: "delete", ...at }, answering(answers, [failed, nobody]));
+    expect(person.structuredContent.code).toBe("UPSTREAM_UNAVAILABLE");
+  });
+
+  const FINAL = "Das lässt sich nicht rückgängig machen.";
+  const READS: [K9ActionId, Row, string, string][] = [
+    [edition, { operation: "delete" }, "draft", `löschen. Es ist ein Entwurf. Anmeldungen, Spielflächen, Tipps und Reaktionen gehen mit verloren. ${FINAL}`],
+    [edition, { operation: "delete" }, "open", `löschen. Es hat noch nicht begonnen. Anmeldungen, Spielflächen, Tipps und Reaktionen gehen mit verloren. ${FINAL}`],
+    [edition, { operation: "delete", confirm: true }, "running", `löschen. Es läuft gerade. Anmeldungen, Spielflächen, Spiele, Ergebnisse, Tipps und Reaktionen gehen mit verloren. ${FINAL}`],
+    [edition, { operation: "delete" }, "finished", `löschen. Es ist abgeschlossen. Anmeldungen, Spielflächen, Spiele, Ergebnisse, Tipps und Reaktionen gehen mit verloren. ${FINAL}`],
+    [edition, { operation: "delete" }, "cancelled", `löschen. Es ist abgesagt. Anmeldungen, Spielflächen, Spiele, Ergebnisse, Tipps und Reaktionen gehen mit verloren. ${FINAL}`],
+    [control, { operation: "cancel" }, "draft", "absagen. Es ist ein Entwurf. Die Absage ist endgültig, es lässt sich danach nur noch löschen. Tipps und Reaktionen werden gelöscht. Anmeldungen bleiben."],
+    [control, { operation: "cancel" }, "running", "absagen. Es läuft gerade. Die Absage ist endgültig, es lässt sich danach nur noch löschen. Ticker, Live-Stände, Daumen, Tipps und Reaktionen werden gelöscht. Anmeldungen, Spiele und Ergebnisse bleiben."],
+    [control, { operation: "reset", reveal_run: run }, "running", `zurücksetzen. Es läuft gerade. Danach steht es wieder vor dem Start: Durchgänge, Spiele, Ergebnisse, Endplätze, Siegerehrung, Ticker, Live-Stände, Daumen, Tipps und Reaktionen werden gelöscht. Anmeldungen und Spielflächen bleiben. ${FINAL}`],
+    [control, { operation: "reset", reveal_run: run }, "finished", `zurücksetzen. Es ist abgeschlossen. Danach steht es wieder vor dem Start: Durchgänge, Spiele, Ergebnisse, Endplätze, Siegerehrung, Ticker, Live-Stände, Daumen, Tipps und Reaktionen werden gelöscht. Anmeldungen und Spielflächen bleiben. ${FINAL}`],
+  ];
+  test.each(READS)("%s %j, %s: the person reads which tournament and what is lost", async (action, data, status, text) => {
+    const order = { ...data, ...at }, seen = `Turnier „${title}“ ${text}`;
+    expect((await connector([inStatus(status), nobody]).preview(action, order)).summary).toBe(seen);
+    const person = await throughRuntime(HOST, action, order, answering(answers, [inStatus(status), nobody]));
+    expect(person.structuredContent.data.preview.safe_summary).toBe(seen);
+  });
+
+  test("what the state does not allow is refused before anybody confirms it", async () => {
+    for (const [operation, status, word] of [["cancel", "finished", "abgeschlossen"], ["cancel", "cancelled", "abgesagt"], ["reset", "draft", "Entwurf"], ["reset", "open", "offen"], ["reset", "cancelled", "abgesagt"]] as const) {
+      const f = connector([inStatus(status), nobody]);
+      expect([operation, status, (await f.refusal(control, { operation, ...at, ...(operation === "reset" ? { reveal_run: run } : {}) })).detail]).toEqual([operation, status, expect.stringContaining(word)]);
+      expect(f.writes()).toHaveLength(0);
+    }
+  });
+
+  test("finishing reads its tournament too", async () => {
+    const order = { operation: "finish", ...at, reveal_run: run };
+    const failed: Answer = { ...inStatus("running"), status: 503, body: { detail: "service_unavailable" } };
+    await expect(connector([failed]).call(control, order)).rejects.toMatchObject({ code: "UPSTREAM_UNAVAILABLE" });
+  });
+
+  // The older actions share the preview: a tournament of the first core, a meeting and an item of its agenda.
+  const OLDER: [K9ActionId, Row, string, string, Row][] = [
+    ["cai.tournament.11.delete", { tournament_id: OTHER }, "tournament", `/tournaments/${OTHER}`, { id: OTHER, title: "Altes Turnier", status: "draft" }],
+    ["cai.tournament.22.reset", { tournament_id: OTHER }, "tournament", `/tournaments/${OTHER}`, { id: OTHER, title: "Altes Turnier", status: "running" }],
+    ["cai.tournament.21.matches_clear", { tournament_id: OTHER }, "tournament", `/tournaments/${OTHER}`, { id: OTHER, title: "Altes Turnier", status: "running" }],
+    ["cai.meeting.02.protocol_list_show_create_update_delete_advance_revert_updates_validat", { operation: "delete", protocol_id: OTHER }, "meeting", `/protocols/${OTHER}/view`, { id: OTHER, title: "Vorstandssitzung", status: "draft" }],
+    ["cai.meeting.03.agenda_list_show_create_update_delete_reorder_start_complete_skip_appr", { operation: "delete", agenda_item_id: OTHER }, "meeting", `/agenda-items/${OTHER}`, { id: OTHER, title: "Kassenbericht", status: "open" }],
+  ];
+  test.each(OLDER)("%s: bound to the state that was read, and never confirmed unread", async (action, order, service, path, state) => {
+    const kind = action.startsWith("cai.meeting.") ? "meeting" : "tournament";
+    const kit = { definitions, scopes: ["event.read", "event.write", "meeting.read", "meeting.write"] as never, tool: (dependencies: never) => createK9ToolSets(dependencies)[kind] };
+    const read: Answer = { service, method: "GET", path, query: {}, request: null, status: 200, body: state };
+    const f = recordedConnector<K9ActionId>(answers, HOST, [read], { manage_tournaments: true, manage_meetings: true, can_manage: true }, kit as never);
+    const { confirmation } = await f.preview(action, order);
+    read.body = { ...state, status: "published" };
+    expect((await f.refusal(action, { ...order, confirmation })).code).toBe("CONFIRMATION_MISMATCH");
+    Object.assign(read, { status: 503, body: { detail: "service_unavailable" } });
+    await expect(f.call(action, order)).rejects.toMatchObject({ code: "UPSTREAM_UNAVAILABLE" });
+    expect(f.writes()).toHaveLength(0);
   });
 });
 
@@ -200,6 +365,18 @@ describe("results with their guards", () => {
     if (ball) expect(parses(action, { operation, ...order, writer_gen: 0 })).toBe(false); // a match has no writer
   });
 
+  // Contract turnier-hub-oberflaeche v2 § 3.9: a player of either side may take the table over before the report.
+  test("a player takes over the own table and says so, and without the word nothing new is sent", async () => {
+    const service = answered("POST", `/v2/games/${GAME}/claim`, PLAYER);
+    const { call, sent } = connector([service], { view_tournaments: true });
+    await call(play, { operation: "claim", game_id: GAME, takeover: true, name: "Tisch 1" });
+    expect(sent.at(-1)!.body).toEqual({ takeover: true, name: "Tisch 1" });
+    await call(play, { operation: "claim", game_id: GAME });
+    expect(sent.at(-1)!.body ?? {}).toEqual({});
+    expect(parses(play, { operation: "claim", game_id: GAME, takeover: "ja" })).toBe(false);
+    expect(parses(play, { operation: "release", game_id: GAME, takeover: true })).toBe(false);
+  });
+
   test("at a table every guard needs the game it means", () => {
     for (const [action, operation] of [[result, "table_confirm"], [result, "table_release"], [play, "table_dispute"]] as [K9ActionId, string][]) {
       expect(parses(action, { operation, ...table })).toBe(true);
@@ -215,11 +392,41 @@ describe("results with their guards", () => {
     expect(shown).toMatchObject({ changed: false, replayed: true, result_source: "manual", place_name: "Tisch 2" });
   });
 
+  // No answer came back: the idempotency key of the call stays blocked for a day, the id of the entry does not.
+  test.each([["result_replayed", result, { operation: "set", game_id: GAME }], ["sheet_replayed", sheet, { operation: "entry", scoresheet_id: SHEET }]] as [string, K9ActionId, Row][])(
+    "%s: after a lost answer the same entry arrives with a new idempotency key, and only with that", async (name, action, order) => {
+      const person = samePerson(), first = crypto.randomUUID(), input = { ...order, ...request(name) };
+      let asked = 0;
+      const lostAnswer = (async () => { asked += 1; throw new TypeError("connection reset"); }) as unknown as typeof fetch;
+      const service = ((...call: Parameters<typeof fetch>) => { asked += 1; return answering(answers, [name])(...call); }) as typeof fetch;
+      const send = async (reaches: typeof fetch, idempotency_key: string) => (await throughRuntime(HOST, action, input, reaches, { person, idempotency_key })).structuredContent;
+      try {
+        expect((await send(lostAnswer, first)).code).toBe("OUTCOME_UNKNOWN");
+        expect(asked).toBe(1);
+        expect((await send(service, first)).code).toBe("CONFLICT");
+        expect(asked).toBe(1);
+        expect((await send(service, crypto.randomUUID())).result).toMatchObject({ replayed: true });
+        expect(asked).toBe(2);
+      } finally {
+        await person.store.close();
+      }
+    });
+
+  test("the description of the key says so where an entry has an id of its own, and nowhere else", () => {
+    const own = Object.values(schemas).map((entry, at) => [Object.keys(schemas)[at]!, /client_op_id|client_entry_id/u.test(JSON.stringify(toJSONSchema(entry.input, { io: "input" })))] as const);
+    expect(own.filter(([, has]) => has).map(([action]) => action).sort()).toEqual([...OWN_ID_ACTIONS].sort());
+    for (const [action, has] of own) {
+      const text = idempotencyKeyText(action);
+      expect(text).toStartWith("Stabiler UUID-Schlüssel für Schreib- und Jobaufrufe; bei einem Retry unverändert wiederverwenden.");
+      expect([action, text.includes("neuen Idempotenzschlüssel")]).toEqual([action, has]);
+    }
+  });
+
   const REFUSED: [string, K9ActionId, Row, string][] = [
     ["client_op_reused", result, { operation: "set", game_id: GAME, ...request("client_op_reused") }, "Diese Auftragskennung (client_op_id) gehört schon zu einer anderen Eingabe. Nimm für eine neue Eingabe eine neue."],
     ["game_changed", result, { operation: "confirm", game_id: GAME, ...request("game_changed") }, "Das Spiel hat sich geändert: Es ist jetzt eingetragen (Fassung 2). Lies es neu, bevor du schreibst."],
     ["sheet_moved", sheet, { operation: "entry", scoresheet_id: SHEET, ...request("sheet_moved") }, "Auf dem Punktezettel steht inzwischen mehr oder weniger als erwartet: Der letzte Eintrag hat die Nummer 1. Lies ihn neu."],
-    ["writer_changed", sheet, { operation: "entry", scoresheet_id: SHEET, ...request("writer_changed") }, "An diesem Tisch schreibt inzwischen ein anderes Gerät. Lies das Spiel neu und melde dich am Tisch wieder an (claim)."],
+    ["writer_changed", sheet, { operation: "entry", scoresheet_id: SHEET, ...request("writer_changed") }, "An diesem Tisch schreibt inzwischen ein anderes Gerät. Lies das Spiel neu und übernimm den Tisch bei Bedarf wieder (claim mit takeover: true)."],
     ["undo_not_last", sheet, { operation: "entry", scoresheet_id: SHEET, ...request("undo_not_last") }, "Zurücknehmen lässt sich nur der letzte gültige Eintrag, und auf diesem Zettel ist keiner mehr offen."],
   ];
   test.each(REFUSED)("%s says what to do", async (name, action, order, sentence) => {

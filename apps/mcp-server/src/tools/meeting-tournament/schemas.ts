@@ -656,7 +656,8 @@ const turnierOutputs = {
     sports_meta: z.array(z.object({ key: oStr, place_word: oStr, unit: oStr, self_registration: z.array(oStr).max(5), result_form: oStr }).partial().strip()).max(10),
     presets: z.array(z.object({ title: oStr, schema: z.array(oSettingField).max(100), key: oStr, label: oStr, sport: oStr, format: oStr, description: oText.nullable(), settings: oSettings, frame_settings: oFrameSettings }).partial().strip()).max(20), sports: z.array(oStr).max(10), formats: z.array(oStr).max(10) },
   "cai.turnier.02.series": { ...historyOutput, ...oSeries, deleted: z.boolean(), changed: z.boolean(), series: z.array(z.object(oSeries).partial().strip()).max(500) },
-  "cai.turnier.03.tournament": { ...oTournament, changed: z.boolean(), changed_fields: z.array(oStr), my_points, ceremony: ceremonyPlan.partial(), viewer_permissions: viewerPermissions,
+  // visibility_note: who sees a copy at once, in a sentence (handlers.ts).
+  "cai.turnier.03.tournament": { ...oTournament, visibility_note: oStr, changed: z.boolean(), changed_fields: z.array(oStr), my_points, ceremony: ceremonyPlan.partial(), viewer_permissions: viewerPermissions,
     tournaments: z.array(oTournamentObject).max(500), entries: z.array(oEntry).max(500), rounds: z.array(oRound).max(20), deleted: z.boolean() },
   "cai.turnier.04.entries": { ...oEntry.shape, ...mg.receipt, version: mg.version, changed: z.boolean(), entry: oEntry, entries: z.array(oEntry).max(500) },
   "cai.turnier.05.control": { ...oTournament, ...ceremonyControl.shape, changed: z.boolean(),
@@ -911,7 +912,8 @@ const turnierSchemas = {
     grouped("tournament", turnierTournament),
     grouped("games", { ...turnierTournament, round: z.number().int().min(1).max(20).optional() }),
     grouped("standings", turnierTournament),
-    grouped("claim", { ...guardedGame, name: z.string().trim().min(1).max(120).optional() }),
+    // A player of either side may take the table over before the report (turnier-hub-oberflaeche v2 § 3.9).
+    grouped("claim", { ...guardedGame, name: z.string().trim().min(1).max(120).optional(), takeover: z.boolean().optional() }),
     grouped("release", guardedGame),
     grouped("set", { ...guardedGame, home: turnierSide, away: turnierSide }),
     grouped("confirm", guardedGame),

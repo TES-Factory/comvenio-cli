@@ -354,6 +354,7 @@ simple(turnier(3, "tournament"), "ceremony_control", "tournament", "GET", v2("/t
 const createEdition = pick(["club_id", "title", "preset", "copy_from", "request_key", "sport", "format", "settings",
   "frame_settings", "series_id", "starts_at", "venue", "notes", "is_public", "auto_assign_places", "match_duration_minutes",
   "break_minutes", "public_table_stats", "public_day_plan", "names_retention", "results_hidden", "reveal_mode", ...CREATION]);
+const COPY_SEEN: Record<string, string> = { public: "ist schon öffentlich zu sehen", members: "ist schon für Mitglieder zu sehen", admins: "sieht nur die Turnierleitung" };
 for (const operation of ["create", "update"] as const) {
   add(turnier(3, "tournament"), operation, async (input, context, client) => {
     const creating = operation === "create";
@@ -378,7 +379,9 @@ for (const operation of ["create", "update"] as const) {
     });
     const missing = options.filter(field => answer[field] !== body[field]);
     if (missing.length) throw fieldNotSavedError(context, missing);
-    return redactMeetingTournamentValue(answer);
+    // A copy is seen by whoever saw its source, at once and without a preview: the answer says so.
+    const seen = creating && body.copy_from !== undefined ? COPY_SEEN[String(answer.visibility)] : undefined;
+    return redactMeetingTournamentValue(seen ? { ...answer, visibility_note: `Das neue Turnier ${seen}: Die Sichtbarkeit kommt aus der Vorlage. Ändern lässt sie sich mit update und changes.visibility.` } : answer);
   });
 }
 simple(turnier(3, "tournament"), "delete", "tournament", "DELETE", v2("/tournaments/", "tournament_id"), { query: clubQuery, body: given(["confirm"]) });
@@ -488,7 +491,7 @@ const t12 = turnier(12, "play");
 simple(t12, "tournament", "tournament", "GET", v2("/tournaments/", "tournament_id"));
 simple(t12, "games", "tournament", "GET", v2("/tournaments/", "tournament_id", "/games"), { query: (i) => query(i, ["round"]) });
 simple(t12, "standings", "tournament", "GET", v2("/tournaments/", "tournament_id", "/standings"));
-simple(t12, "claim", "tournament", "POST", v2("/games/", "game_id", "/claim"), { body: pick(["name", ...WRITER_GUARD]) });
+simple(t12, "claim", "tournament", "POST", v2("/games/", "game_id", "/claim"), { body: pick(["name", "takeover", ...WRITER_GUARD]) });
 simple(t12, "release", "tournament", "POST", v2("/games/", "game_id", "/release"), { body: given(WRITER_GUARD) });
 simple(t12, "set", "tournament", "PUT", v2("/games/", "game_id", "/result"), { body: pick(["home", "away", ...WRITER_GUARD]) });
 simple(t12, "confirm", "tournament", "POST", v2("/games/", "game_id", "/confirm"), { body: given(WRITER_GUARD) });

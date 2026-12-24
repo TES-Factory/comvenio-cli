@@ -36,11 +36,11 @@ async function currentSubject(input: JsonObject, definition: K10ActionDefinition
   return { label: definition.domain === "booking" ? "Buchung" : definition.domain === "object" ? "Buchungsobjekt" : "Aufgabe", state: null };
 }
 
-export async function buildK10Preview(definition: K10ActionDefinition, operation: K10OperationDefinition, inputValue: JsonValue, context: RequestContext, client: ComvenioApiClient): Promise<{ subject: string; summary: string; effects: JsonValue[] }> {
+export async function buildK10Preview(definition: K10ActionDefinition, operation: K10OperationDefinition, inputValue: JsonValue, context: RequestContext, client: ComvenioApiClient): Promise<{ subject: string; summary: string; effects: JsonValue[]; bound?: string }> {
   const input = record(inputValue);
   if (isVenueWrite(definition.action_id)) {
     const { subject, summary, recoverable } = await venuePreview(definition.action_id, operation.operation, input, context, client);
-    return { subject, summary, effects: [
+    return { subject, summary, bound: summary, effects: [
       { type: "risk", risk_class: operation.risk_class }, { type: "backend_rbac_recheck", enabled: true }, ...(recoverable ? [] : [{ type: "destructive_change", recoverable }]),
     ] };
   }

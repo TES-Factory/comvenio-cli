@@ -25,7 +25,7 @@ function canonical(value: JsonValue): string {
   return JSON.stringify(value);
 }
 
-function digest(request: K9MutationRequest, summary: string): string {
+function digest(request: K9MutationRequest, summary: string, bound?: JsonValue): string {
   const input = request.input !== null
       && typeof request.input === "object"
       && !Array.isArray(request.input)
@@ -46,6 +46,7 @@ function digest(request: K9MutationRequest, summary: string): string {
         || isHubWrite(request.definition.action_id, request.operation.operation))) {
     hash.update(`\n${summary}`);
   }
+  if (bound !== undefined) hash.update(`\n${canonical(bound)}`);
   return hash.digest("hex");
 }
 
@@ -75,7 +76,7 @@ export class AgendaActionPolicy implements AgendaConfirmationPort {
         "Für die Bestätigung fehlt der Actor- oder Vereinskontext.",
       );
     }
-    const inputDigest = digest(request.mutation, request.summary);
+    const inputDigest = digest(request.mutation, request.summary, request.bound);
     if (!request.confirmation) {
       const preview: K9ConfirmationPreview = {
         preview_id: randomUUID(),

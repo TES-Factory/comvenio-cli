@@ -600,7 +600,8 @@ describe("cancelling, deleting and moving a tournament with clubs", () => {
     for (const status of ["cancelled", "finished"]) {
       const f = connector(HOST, [presets, { ...answers.told_head!, body: { ...(answers.told_head!.body as Row), status } }]);
       const { summary } = await f.preview(edition, { operation: "delete", tournament_id: TOLD });
-      expect(summary).toBe("Turnier „Sommercup“ löschen.");
+      expect(summary).toStartWith("Turnier „Sommercup“ löschen. ");
+      expect(summary).not.toContain("Verein");
       expect(f.sent.some((entry) => entry.path.endsWith("/clubs"))).toBe(false);
     }
   });
@@ -621,12 +622,14 @@ describe("cancelling, deleting and moving a tournament with clubs", () => {
     const first = ((many.body as Row).clubs as Row[])[0]!;
     (many.body as Row).clubs = [{ ...first, name: "SV\n„Bach“ \u202e" }, { ...first, name: "kontakt@verein.example" }, ...Array.from({ length: 80 }, (_, at) => ({ ...first, name: `Sportverein Nummer ${at}` }))];
     const { summary } = await connector(HOST, ["told_head", many]).preview(control, { operation: "cancel", tournament_id: TOLD });
-    expect(summary).toStartWith(`Turnier „Sommercup“ absagen. ${HEAR}: SV Bach, ein Verein ohne lesbaren Namen, Sportverein Nummer 0,`);
+    expect(summary).toStartWith("Turnier „Sommercup“ absagen. ");
+    expect(summary).toContain(` ${HEAR}: SV Bach, ein Verein ohne lesbaren Namen, Sportverein Nummer 0,`);
     expect(summary).toMatch(/ und \d+ weitere \(alle in overview\)\.$/u);
   });
 
   test("other steps of a tournament do not ask for clubs", async () => {
-    const f = connector(HOST, [presets, "told_nobody_head"]);
+    const running = { ...answers.told_nobody_head!, body: { ...(answers.told_nobody_head!.body as Row), status: "running" } };
+    const f = connector(HOST, [presets, running]);
     await f.preview(control, { operation: "finish", tournament_id: NOBODY, reveal_run: id("58") });
     await f.preview(control, { operation: "reset", tournament_id: NOBODY, reveal_run: id("58") });
     expect(f.sent.some((entry) => entry.path.endsWith("/clubs"))).toBe(false);

@@ -161,6 +161,8 @@ export interface AgendaConfirmationRequest {
   summary: string;
   /** What the person reads instead of `summary`. The confirmation stays bound to `summary`. */
   shown?: string;
+  /** What was read and belongs to the confirmation beside the input: once it is different, the confirmation is void. */
+  bound?: JsonValue;
   effects: JsonValue[];
   confirmation: { preview_id: string; confirmation_token: string } | null;
 }
