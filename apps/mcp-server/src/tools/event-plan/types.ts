@@ -105,6 +105,8 @@ export const K8_PLAN_ACTION_IDS = [
 // event-copy v1 § 5.4: the club stage of the texts of all event pages of the club (club-service), DEV only.
 export const K8_CLUB_ACTION_IDS = [
   "cai.club.41.event_copy_defaults",
+  // fest-social-publishing v1 § 2: the club's Instagram connections (event-service): list, check, disconnect. DEV only.
+  "cai.club.48.social_connections",
 ] as const;
 
 export const K8_ACTION_IDS = [...K8_EVENT_ACTION_IDS, ...K8_PLAN_ACTION_IDS, ...K8_CLUB_ACTION_IDS] as const;

@@ -228,6 +228,8 @@ describe("cai.event.38: public anchor sources", () => {
       ["menus", "supply", "/menu/events/{event_id}/public-menus"],
       // event-live-status v1 § 5: the live status the page reads (cli-luecken-fest B-20).
       ["live", "event", "/public/events/{event_id}/live"],
+      // event-seite-geruest v5 § 1: the areas open on one festival day.
+      ["festival_day_areas", "event", "/public/events/{event_id}/festtag-bereiche"],
     ];
     expect(Object.keys(ops).sort()).toEqual(expected.map(([name]) => name).sort());
     for (const [name, service, path] of expected) {

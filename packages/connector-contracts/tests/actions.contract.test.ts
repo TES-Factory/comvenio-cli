@@ -255,8 +255,9 @@ describe("Comvenio connector inventory contract", () => {
     // +3 club switch for the sign-in with Comvenio Studio (contract comvenio-sign-in v3 § 4.9, § 6, cai.club.45..47).
     // +3 birthdate, joining and leaving the test family of a test persona, DEV only (contract dev-personas-kennwort v2 § E, cai.persona.07..09).
     // +6 publications from Comvenio Studio, DEV only (contracts publication v1 § 7.6, v2, cai.event.52 to .57).
-    expect(directActionIds).toHaveLength(515);
-    expect(new Set(directActionIds).size).toBe(515);
+    // +1 the club's Instagram connections, DEV only (contract fest-social-publishing v1 § 2, cai.club.48.social_connections).
+    expect(directActionIds).toHaveLength(516);
+    expect(new Set(directActionIds).size).toBe(516);
     expect(additiveActionIds).toEqual([
       // Chronicle backfill (user-service, task ee9703ef): no legacy command; MasterAdmin only.
       "cai.chronicle.01.backfill",
@@ -306,6 +307,8 @@ describe("Comvenio connector inventory contract", () => {
       "cai.club.45.studio_sign_in_permission_get",
       "cai.club.46.studio_sign_in_permission_set",
       "cai.club.47.studio_sign_in_permission_revoke",
+      // The club's Instagram connections (contract fest-social-publishing v1 § 2, DEV only): no legacy command.
+      "cai.club.48.social_connections",
       // Kein Legacy-Gegenstueck: Die Seite einer Community (community-hub 14)
       // entstand nach dem Legacy-Inventar; der Verein der Anmeldung muss
       // Mitgliedsverein der Community sein.
@@ -562,8 +565,8 @@ describe("Comvenio connector inventory contract", () => {
     expect(Object.keys(definitions).sort()).toEqual([...directActionIds].sort());
     expect(Object.keys(schemas).sort()).toEqual([...directActionIds].sort());
     expect(summary).toMatchObject({
-      discovered_actions: 515,
-      published_domain_actions: 513,
+      discovered_actions: 516,
+      published_domain_actions: 514,
       blocked_action_ids: [
         "cai.club.01.info",
         "cai.role.15.effective",
@@ -998,15 +1001,16 @@ describe("K8 event and plan adapter contract", () => {
     expect(K8_EVENT_ACTION_IDS).toHaveLength(56); // +6 cai.event.52 to .57 studio publications (publication v1, v2, DEV only), +1 cai.event.51.public_address (event-kurzadresse v1, DEV only), +1 cai.event.50.festival_lead (festival-setup v2, DEV only), +2 cai.event.48.festival_setup, cai.event.49.festival_setup_set (festival-setup v1, DEV only), +2 cai.event.46.announce, cai.event.47.supply_requests (festival-announcement v1.1, DEV only), +1 cai.event.45.event_delete (event-loeschen v1, stage 1, DEV only), +1 cai.event.44.area_merge (festival-areas v1, DEV only), +1 cai.event.43.live_pause (guest-feed v2.1, DEV only), +1 cai.event.42.festival_role_types (festival-roles v1), +1 cai.event.40.festival_roles (public-sections v3), +1 cai.event.41.festival_overview (festival-overview v1), +1 cai.event.39.festival_requests (event-anfrage v1), DEV only
     expect(K8_PLAN_ACTION_IDS).toHaveLength(17); // +1 cai.plan.16.surroundings (lageplan-3d v3), +1 cai.plan.17.surfaces (lageplan-3d v3.2), DEV only
     // +1 cai.club.41.event_copy_defaults (event-copy v1 § 5.4, DEV only), the K8 club tool set.
-    expect(K8_ACTION_IDS).toHaveLength(74);
-    expect(Object.keys(K8_ACTION_DEFINITIONS)).toHaveLength(74);
-    expect(Object.keys(K8_ACTION_SCHEMAS)).toHaveLength(74);
+    // +1 cai.club.48.social_connections (fest-social-publishing v1 § 2, DEV only), the K8 club tool set.
+    expect(K8_ACTION_IDS).toHaveLength(75);
+    expect(Object.keys(K8_ACTION_DEFINITIONS)).toHaveLength(75);
+    expect(Object.keys(K8_ACTION_SCHEMAS)).toHaveLength(75);
     expect(new EventConfirmationPolicy()).toBeInstanceOf(EventConfirmationPolicy);
 
     const sets = createK8ToolSets(k8Dependencies(k7Client(async () => null)));
     expect(sets.event.listDefinitions()).toHaveLength(56);
     expect(sets.plan.listDefinitions()).toHaveLength(17);
-    expect(sets.club.listDefinitions().map((definition) => definition.action_id)).toEqual(["cai.club.41.event_copy_defaults"]);
+    expect(sets.club.listDefinitions().map((definition) => definition.action_id)).toEqual(["cai.club.41.event_copy_defaults", "cai.club.48.social_connections"]);
     for (const definition of Object.values(K8_ACTION_DEFINITIONS)) {
       expect(Object.keys(definition.operations).length).toBeGreaterThan(0);
     }

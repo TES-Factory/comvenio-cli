@@ -26,6 +26,12 @@ import { ANNOUNCE, announceList, announceMine, announceSend, SUPPLY_REQUESTS, su
 import { AREA_MERGE, areaMergeCompareView, areaMergePath, areaMergeReportView, areaMergeRequest, areaMergeRollbackView, areaMergeStatusView } from "./area-merge.ts";
 import { boundStand, feedCount, feedDecisionView, feedModerationView, findFeedPost, requireFeedPost, requireFeedReports, requireImageReleasable, textOrNull } from "./feed-moderation.ts";
 import { LABEL_RULE_SENTENCE, namesRoleType, readRoleTypes, roleTypeReview, roleTypesMissing, roleTypesPath, roleTypesUnavailable } from "./festival-role-types.ts";
+import { GUARDED_NOT_FOUND, olderServiceRefusal } from "./older-service.ts";
+import { planPointBody, planPointReason } from "./plan-point.ts";
+import {
+  SOCIAL_CONNECTIONS, socialCheckRefusal, socialCheckView, socialConnectionOfClub, socialConnectionPath, socialConnectionsPath,
+  socialConnectionsView, socialDisconnectView,
+} from "./social-connections.ts";
 import type { K8ActionId } from "./types.ts";
 
 type JsonObject = { [key: string]: JsonValue };
@@ -358,7 +364,7 @@ function declaresEventPreflight(actionId: K8ActionId, operation: string): boolea
  * service that names no invited_club_id is refused: rows of another club the person also manages
  * would pass otherwise (codex 2026-12-07, finding 1).
  */
-async function ownGuestClubRow(input: JsonObject, client: ComvenioApiClient, context: RequestContext): Promise<JsonObject> {
+export async function ownGuestClubRow(input: JsonObject, client: ComvenioApiClient, context: RequestContext): Promise<JsonObject> {
   const rows = await client.request<JsonValue>({
     method: "GET", service: "event", context,
     path: `/events/${encodeURIComponent(string(input, "event_id"))}/guest-clubs/mine`,
@@ -1033,6 +1039,13 @@ simple(copy, "reset", "POST", by("/events/", "event_id", "/public-hub-copy/zurue
 // event-copy v1 § 3, § 5.4: the club stage, a default for all event pages of the club; the club is the
 // one of the sign-in (the tool set binds club_id to it). Same check before sending as cai.event.23 set.
 const clubCopy = (i: JsonObject) => `/clubs/${encodeURIComponent(string(i, "club_id"))}/event-copy-defaults`;
+// fest-social-publishing v1 § 2: the club's Instagram connections (social-connections.ts). check and disconnect name only
+// the connection: the list of the selected club is read first and must name it.
+const socialGone = (detail: string, code: string) => (code === "NOT_FOUND" && detail === GUARDED_NOT_FOUND ? "social_connection_not_found" : undefined);
+const socialOfClub = async (input: JsonObject, client: ComvenioApiClient, context: RequestContext) => { await socialConnectionOfClub(input, client, context); return input; };
+add(SOCIAL_CONNECTIONS, "list", { method: "GET", service: "event", path: socialConnectionsPath, response: socialConnectionsView });
+add(SOCIAL_CONNECTIONS, "check", { method: "POST", service: "event", path: (i) => socialConnectionPath(i, "/test"), prepare: socialOfClub, refusal: socialCheckRefusal, refusal_reason: socialGone, response: socialCheckView });
+add(SOCIAL_CONNECTIONS, "disconnect", { method: "DELETE", service: "event", path: (i) => socialConnectionPath(i), prepare: socialOfClub, refusal_reason: socialGone, response: socialDisconnectView });
 add(copyDefaults, "list", { method: "GET", service: "club", path: (i) => `${clubCopy(i)}/eintraege`, response: copyDefaultsList });
 add(copyDefaults, "set", {
   method: "PATCH", service: "club", path: clubCopy,
@@ -1160,6 +1173,31 @@ simple(menu, "day_rule_show", "GET", (i) => `/menu/events/${encodeURIComponent(s
   service: "supply", prepare: dayEventOfClub, query: (i) => (typeof i.day_event_id === "string" ? { day_event_id: i.day_event_id } : undefined), response: (value) => value,
 });
 
+// menu-sold-out-staff v1.1 § 2: the cards of one area for its bar staff, with the sold-out list of the day. The service
+// binds the area to the club of the query; the answer passes field by field.
+const staffPriceView = (value: JsonValue): JsonObject => { const row = asObject(value); return { label: row.label ?? null, price: row.price ?? null, deposit: row.deposit ?? null }; };
+simple(menu, "staff_menus", "GET", (i) => `/menu/events/areas/${encodeURIComponent(string(i, "event_area_id"))}/staff-menus`, {
+  service: "supply",
+  query: (i) => ({ club_id: string(i, "club_id"), ...(typeof i.day_event_id === "string" ? { day_event_id: i.day_event_id } : {}) }),
+  refusal: olderServiceRefusal,
+  response: (value) => {
+    const answer = asObject(value);
+    const list = (entry: JsonValue | undefined): JsonValue[] => (Array.isArray(entry) ? entry : []);
+    return {
+      schank_modus: answer.schank_modus ?? null,
+      ...(typeof answer.day_event_id === "string" ? { day_event_id: answer.day_event_id } : {}),
+      karten: list(answer.karten).map(asObject).map((karte) => ({
+        event_menu_id: karte.event_menu_id ?? null, name: karte.name ?? null,
+        artikel: list(karte.artikel).map(asObject).map((artikel) => ({
+          menu_item_id: artikel.menu_item_id ?? null, name: artikel.name ?? null, selling_price: artikel.selling_price ?? null,
+          price_options: list(artikel.price_options).map(staffPriceView), deposit: artikel.deposit ?? null,
+          age_group: artikel.age_group ?? null, sold_out: artikel.sold_out === true,
+        })),
+      })),
+    };
+  },
+});
+
 /** Gives the day routes' operations the reviewed reasons of the services (festival-areas v1 § 8, menu-sold-out-staff v1.1 § 5). */
 function applyAreaDayReasons(actionId: K8ActionId, operations: readonly string[], supplyRoute = false): void {
   for (const operation of operations) {
@@ -1172,7 +1210,7 @@ function applyAreaDayReasons(actionId: K8ActionId, operations: readonly string[]
 applyAreaDayReasons(area, ["add", "bulk", "copy", "update", "hours_set", "days_show", "day_set", "hours_day_set"]);
 applyAreaDayReasons(assignment, ["add", "remove", "clear"]);
 applyAreaDayReasons("cai.event.11.lead_list_add_update_delete", ["add"]);
-applyAreaDayReasons(menu, ["assign", "sold_out", "day_rule", "day_rule_reset", "day_rule_show"], true);
+applyAreaDayReasons(menu, ["assign", "sold_out", "day_rule", "day_rule_reset", "day_rule_show", "staff_menus"], true);
 
 // Festival pages (contracts event-festival-guest-clubs v1, event-festival-public-sections v1,
 // event-festival-checklist v1). The guest-club rows carry contact data: the default redaction masks
@@ -1560,6 +1598,29 @@ simple(guestClub, "guest_surroundings_delete", "DELETE", guestSurroundingsPath, 
   prepare: checked(festivalOfClub, v6Capability("lageplan", "v5"), guestPlanOfFestival),
   if_match: (i) => quotedVersion(string(i, "version")),
   deleted_id: "plan_id",
+});
+
+// guest-clubs v2 § 11.3: whether the host's own data for the privacy notice is complete; without it no invitation goes out.
+simple(guestClub, "organizer_check", "GET", by("/events/", "event_id", "/guest-clubs/organizer-check"), {
+  prepare: festivalOfClub, refusal: olderServiceRefusal,
+  response: (value) => {
+    const row = asObject(value);
+    return { state: row.state ?? null, missing: Array.isArray(row.missing) ? row.missing : [] };
+  },
+});
+// guest-clubs v6 § 2.3, § 6: the view codes of the guest club's own page, bound to its own invitation. Never a code or a
+// hash (GQ-A4); creating one is not in the CLI, because its answer carries the code.
+const ownInvitation = async (input: JsonObject, client: ComvenioApiClient, context: RequestContext) => { await ownGuestClubRow(input, client, context); return input; };
+const VIEW_CODE_KEYS = ["id", "created_at", "created_via", "read_until", "revoked"] as const;
+simple(guestClub, "own_view_codes", "GET", guestClubPath("/account-view-codes"), {
+  prepare: ownInvitation, refusal: olderServiceRefusal,
+  response: (value) => ({ own_view_codes: (Array.isArray(value) ? value : []).map((row) => pickKeys(asObject(row), VIEW_CODE_KEYS)) }),
+});
+simple(guestClub, "revoke_own_view_code", "DELETE", (i) => `${guestClubPath("/account-view-codes/")(i)}${encodeURIComponent(string(i, "code_id"))}`, {
+  prepare: ownInvitation, refusal: olderServiceRefusal,
+  // The own invitation was read just before, so the 404 of the write means the code.
+  refusal_reason: (detail, code) => (code === "NOT_FOUND" && detail === GUARDED_NOT_FOUND ? "view_code_not_found" : undefined),
+  response: (_value, input) => ({ revoked: true, code_id: string(input, "code_id") }),
 });
 
 // Festival catering, stage A (contracts event-festival-catering v1 § 2, § 10–12 and v2).
@@ -2219,6 +2280,29 @@ simple(festival, "template_apply", "POST", by("/events/", "event_id", "/festival
   },
 });
 
+// event-festival-checklist § 8.2: "Fristen abgleichen". The service sends the pending shift of the checklist dates once
+// more and answers the profile; only whether it arrived matters here (null: the answer does not say). The profile is
+// read first: a festival without one gets its reason there, and nothing is sent.
+simple(festival, "checklist_sync", "POST", by("/events/", "event_id", "/festival-checklist/sync"), {
+  prepare: async (input, client, context) => {
+    await eventOfClub(input, client, context);
+    try {
+      await client.request<JsonValue>({ method: "GET", service: "event", path: `/events/${encodeURIComponent(string(input, "event_id"))}/festival-profile`, context });
+    } catch (error) {
+      if (isConnectorError(error) && error.code === "NOT_FOUND" && error.detail === "Noch kein Festprofil") {
+        throw refusal(context, "NOT_FOUND", "festival_profile_missing", "Dieses Fest hat noch kein Festprofil.");
+      }
+      throw error;
+    }
+    return input;
+  },
+  refusal: olderServiceRefusal,
+  response: (value) => {
+    const pending = asObject(value).checklist_sync_pending;
+    return { checklist_synced: typeof pending === "boolean" ? !pending : null };
+  },
+});
+
 // Free event page (contract event-seite-geruest v1 § 8, v1.1).
 const scaffold = "cai.event.35.page_scaffold" as const;
 const SCAFFOLD_WARNING_KEYS = ["klasse", "regel", "schwere", "zeile", "slot", "text"] as const;
@@ -2600,7 +2684,7 @@ const model3d = "cai.plan.14.model" as const;
  * the service checks only the person's right, which may cover another club too (codex round
  * finding 1). The plan's event comes from its aggregate, then the event's club is compared.
  */
-async function planOfClub(input: JsonObject, client: ComvenioApiClient, context: RequestContext): Promise<JsonObject> {
+export async function planOfClub(input: JsonObject, client: ComvenioApiClient, context: RequestContext): Promise<JsonObject> {
   const aggregate = await readForClubCheck(`/events/map-plans/${encodeURIComponent(string(input, "plan_id"))}/map`, client, context, false);
   const plan = aggregate && aggregate.plan && typeof aggregate.plan === "object" && !Array.isArray(aggregate.plan) ? asObject(aggregate.plan) : null;
   if (!plan || typeof plan.event_id !== "string") {
@@ -2673,6 +2757,8 @@ function modelView(value: JsonValue): JsonObject {
     special_names: Array.isArray(row.special_names) ? row.special_names.filter((name): name is string => typeof name === "string") : [],
     // v3 § 7.5: a declared role lost its consent; the task says what to do.
     ...(row.persons_withheld === true ? { persons_withheld: true, persons_task: PERSONS_TASK } : {}),
+    // v6.1 § 2: the version of the stored model, which point_set needs; an older service sends none.
+    ...(typeof row.etag === "string" ? { etag: plainVersion(row.etag) } : {}),
   };
 }
 simple(model3d, "show", "GET", by("/events/map-plans/", "plan_id", "/model"), { prepare: planOfClub, response: (value) => modelView(value) });
@@ -2697,6 +2783,15 @@ async function modelSetPrepare(input: JsonObject, client: ComvenioApiClient, con
   return input;
 }
 simple(model3d, "set", "PUT", by("/events/map-plans/", "plan_id", "/model"), { prepare: modelSetPrepare, body: (i) => object(i, "model"), response: (value) => modelView(value) });
+// v6.1 § 3: place and group of one point, under the version the caller read; everything else of the model stays.
+simple(model3d, "point_set", "PATCH", (i) => `/events/map-plans/${encodeURIComponent(string(i, "plan_id"))}/model/points/${encodeURIComponent(string(i, "area_id"))}`, {
+  prepare: planOfClub,
+  body: planPointBody,
+  if_match: (i) => quotedVersion(string(i, "expected_etag")),
+  refusal: olderServiceRefusal,
+  refusal_reason: planPointReason,
+  response: (value) => modelView(value),
+});
 // Removing keeps the files in the club's storage (§ 2 "Beanstandete Datei": delete them or make
 // them private with cai.data.10.visibility).
 simple(model3d, "remove", "DELETE", by("/events/map-plans/", "plan_id", "/model"), { prepare: planOfClub, deleted_id: "plan_id" });
@@ -3407,6 +3502,11 @@ anchorRead("news_article", "content", (i) => `${publicEvent("/news/")(i)}${encod
 anchorRead("menus", "supply", (i) => `/menu/events/${encodeURIComponent(string(i, "event_id"))}/public-menus`, (i) => ({ club_id: string(i, "club_id") }), menusAnswer);
 anchorRead("moments", "message", (i) => `/public/event-feed/${encodeURIComponent(string(i, "event_id"))}/anker`, (i) => queryOf(i, { limit: "limit", nur_bilder: "nur_bilder", day_event_id: "day_event_id" }), momentsAnswer);
 
+// event-seite-geruest v5 § 1: the areas open on one festival day, one row per window. The festival itself, a hidden and
+// an unknown day get the service's one 404; the reason says which event it takes.
+anchorRead("festival_day_areas", "event", publicEvent("/festtag-bereiche"));
+specs.get(key(anchor, "festival_day_areas"))!.refusal_reason = (detail, code) => (code === "NOT_FOUND" && detail === "Event not found" ? "festival_day_not_public" : undefined);
+
 export function hasK8OperationHandler(actionId: K8ActionId, operation: string): boolean {
   return specs.has(key(actionId, operation));
 }
@@ -3438,6 +3538,13 @@ add("cai.event.41.festival_overview", "einsatz_kontakte", {
   query: (input) => (typeof input.tag === "string" ? { tag: input.tag } : undefined),
   refusal_reason: overviewReason,
   response: (value) => value,
+});
+// festival-overview v1 § 4: the next two festivals the person may see, for the club's calendar. The club is the one of
+// the sign-in (path); planer says whether the person plans the festival.
+const HINT_KEYS = ["event_id", "title", "start_time", "end_time", "laeuft", "planer"] as const;
+add("cai.event.41.festival_overview", "festival_hints", {
+  method: "GET", service: "event", path: by("/events/club/", "club_id", "/festival-hints"),
+  response: (value) => ({ festival_hints: (Array.isArray(value) ? value : []).map((row) => pickKeys(asObject(row), HINT_KEYS)) }),
 });
 // The setup state of a festival (festival-setup v1 § 2, § 6): one read of the event-service, the answer of § 2
 // unchanged (no calculation; null stays null, FS-A6; the output schema refuses an incomplete answer). The festival is

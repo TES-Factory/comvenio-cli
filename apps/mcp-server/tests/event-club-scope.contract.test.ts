@@ -20,6 +20,8 @@ const OWN_BINDING = new Set([
   "cai.event.22.design_theme_and_asset_workflows/asset_upload",
   "cai.event.29.guest_club_list_invite_resend_update_cancel_respond/respond",
   "cai.event.29.guest_club_list_invite_resend_update_cancel_respond/withdraw",
+  // guest-clubs v6 § 2.3: a view code of the guest club's own page; event-calls-complete.contract.test.ts proves the binding.
+  "cai.event.29.guest_club_list_invite_resend_update_cancel_respond/revoke_own_view_code",
   "cai.event.32.meal_get_set_orders_summary_export_order/order",
 ]);
 

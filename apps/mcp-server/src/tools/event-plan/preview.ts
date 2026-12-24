@@ -8,7 +8,11 @@ import { GUEST_SURROUNDINGS_RIGHTS_SENTENCE } from "./schemas.ts";
 import { LABEL_RULE_SENTENCE, NEW_PERSON_SENTENCE, NO_RIGHTS_SENTENCE, namesRoleType, newPersons, readRoleTypes } from "./festival-role-types.ts";
 import type { K8ActionDefinition, K8OperationDefinition } from "./types.ts";
 import { ANNOUNCE, announcePreview } from "./festival-durchsage.ts";
+import { ownGuestClubRow, planOfClub } from "./handlers.ts";
+import { olderServiceRefusal } from "./older-service.ts";
+import { planPointPreview } from "./plan-point.ts";
 import { PUBLIC_ADDRESS, publicAddressPreview } from "./public-address.ts";
+import { SOCIAL_CONNECTIONS, socialDisconnectPreview } from "./social-connections.ts";
 import { STUDIO_PUBLICATION_CONFIRMED, studioPublicationPreview } from "./studio-publication.ts";
 
 type JsonObject = { [key: string]: JsonValue };
@@ -600,6 +604,38 @@ async function festivalRequestPreview(
   };
 }
 
+/** The three fixed effects of every confirmed write. */
+const baseEffects = (operation: K8OperationDefinition): JsonValue[] => [
+  { type: "risk", risk_class: operation.risk_class },
+  { type: "external_effect", external_effect: operation.external_effect },
+  { type: "backend_recheck", enabled: true },
+];
+
+/**
+ * A view code of the guest club's own page (guest-clubs v6 § 2.3): the host's event may not be readable for the guest
+ * club, so only its own invitation and its own list of codes are read. An unknown code is refused before the confirmation.
+ */
+async function ownViewCodePreview(operation: K8OperationDefinition, input: JsonObject, context: RequestContext, client: ComvenioApiClient) {
+  const row = await ownGuestClubRow(input, client, context);
+  const codes = await client.request<JsonValue>({
+    method: "GET", service: "event", context,
+    path: `/events/${encodeURIComponent(String(input.event_id))}/guest-clubs/${encodeURIComponent(String(input.guest_club_id))}/account-view-codes`,
+  }).catch((error: unknown) => { throw olderServiceRefusal(error, input, context) ?? error; });
+  const code = (Array.isArray(codes) ? codes.map(record) : []).find((item) => String(item.id).toLowerCase() === String(input.code_id).toLowerCase());
+  if (!code) {
+    throw createConnectorError({ code: "NOT_FOUND", message: "Diesen Ansehen-Code gibt es nicht.", request_id: context.request_id, retryable: false, detail: "view_code_not_found" });
+  }
+  const fest = typeof row.festival_title === "string" && row.festival_title !== "" ? ` zu „${row.festival_title}“` : "";
+  return {
+    subject: `Ansehen-Code eurer Vereinsseite${fest}`.slice(0, 500),
+    summary: `guest-club: ${operation.operation} erfordert eine zweite, unveränderte Bestätigung.`,
+    effects: [...baseEffects(operation), { type: "guest_club_own_view_code_revoked" }, { type: "destructive_change", recoverable: false }],
+    safe_summary: code.revoked === true
+      ? "Dieser Ansehen-Code ist schon gesperrt; es ändert sich nichts."
+      : "Dieser Ansehen-Code wird gesperrt: Wer den Link damit geöffnet hat, sieht eure Vereinsseite nicht mehr. Die anderen Ansehen-Codes und der Code eures Vereins bleiben gültig. Zurücknehmen geht nicht, nur ein neuer Code.",
+  };
+}
+
 export async function buildEventPreview(
   definition: K8ActionDefinition,
   operation: K8OperationDefinition,
@@ -616,14 +652,18 @@ export async function buildEventPreview(
   // publication v1 § 7.6, v2 § 8.1: the dialog before confirming; confirm binds the read version, withdraw the read state.
   if (STUDIO_PUBLICATION_CONFIRMED.has(definition.action_id)) return studioPublicationPreview(definition.action_id, operation, input, context, client);
   if (definition.action_id === FESTIVAL_REQUESTS) return festivalRequestPreview(operation, input, context, client);
+  if (definition.action_id === GUEST_CLUBS && operation.operation === "revoke_own_view_code") return ownViewCodePreview(operation, input, context, client);
+  if (definition.action_id === SOCIAL_CONNECTIONS) {
+    const own = await socialDisconnectPreview(input, client, context);
+    return {
+      subject: own.subject, summary: `social-connections: ${operation.operation} erfordert eine zweite, unveränderte Bestätigung.`,
+      effects: [...baseEffects(operation), ...own.effects], safe_summary: own.safe_summary,
+    };
+  }
   const mealReport = definition.action_id === "cai.event.32.meal_get_set_orders_summary_export_order" && operation.operation === "order";
   const report = mealReport ? await mealReportPreview(input, context, client) : null;
   const current = report ? { subject: report.subject, current_state: null } : await eventSubject(input, context, client, FESTIVAL_PLANNER.has(definition.action_id) || definition.action_id === AREA_MERGE ? "festival" : OWN_CLUB_EVENT.has(definition.action_id) || definition.action_id === LIVE_PAUSE || definition.action_id === FESTIVAL_SETUP_SET ? "event" : false);
-  const effects: JsonValue[] = [
-    { type: "risk", risk_class: operation.risk_class },
-    { type: "external_effect", external_effect: operation.external_effect },
-    { type: "backend_recheck", enabled: true },
-  ];
+  const effects: JsonValue[] = baseEffects(operation);
   if (current.current_state) effects.push({ type: "current_state", value: current.current_state });
   if (definition.action_id === GUEST_CLUBS && operation.operation === "invite") await invitableClub(input, context, client);
   // guest-clubs v6 § 6.7: a write stops at an older service before it is confirmed (the handler checks again).
@@ -835,7 +875,13 @@ export async function buildEventPreview(
     }
   }
   if (definition.action_id === "cai.plan.14.model") {
-    if (operation.operation === "set") {
+    if (operation.operation === "point_set") {
+      // The plan must be the selected club's before the preview shows anything of its model.
+      await planOfClub(input, client, context);
+      const point = await planPointPreview(input, client, context);
+      effects.push(...point.effects);
+      safeSummary = point.safe_summary;
+    } else if (operation.operation === "set") {
       const model = record(input.model ?? null);
       const points = Array.isArray(model.points) ? model.points.length : 0;
       effects.push({ type: "plan_model", points, public_files: true });

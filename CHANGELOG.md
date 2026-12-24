@@ -25,6 +25,17 @@ Die Einträge folgen
 
 ### Added
 
+- Aufrufe des Veranstaltungs- und des Speisekartendienstes, die noch keine Action hatten (Regel 11, Abgleich mit
+  `cli-coverage`). Neue Action `cai.club.48.social_connections` (nur DEV): Instagram-Verbindungen des Vereins ansehen
+  (`list`), prüfen (`check`) und mit Bestätigung trennen (`disconnect`); verbinden geht nur im Browser. Neue
+  Teiloperationen: `cai.plan.14.model` `point_set` (einen Punkt verschieben oder einer Gruppe zuordnen, unter der
+  gelesenen Fassung `expected_etag`; `show` nennt dazu `etag`; die Vorschau sagt, wenn eine Gruppe damit öffentlich wird),
+  `cai.event.28` `staff_menus` (Karten eines Bereichs, wie die Thekenkraft sie sieht), `cai.event.29` `organizer_check`,
+  `own_view_codes` und `revoke_own_view_code`, `cai.event.31` `checklist_sync` (Fristen abgleichen), `cai.event.38`
+  `festival_day_areas` (offene Bereiche eines Festtags) und `cai.event.41` `festival_hints` (die nächsten zwei Feste des
+  Vereins). Kennt der Dienst eine Funktion auf einer Umgebung noch nicht, kommt `event_function_unknown_service` statt
+  „nicht gefunden“. Neue Einträge in `docs/fehlerbilder.md`; was bewusst ohne Action bleibt, steht in
+  `docs/veranstaltungen.md` („Bewusst nicht abgebildet“).
 - Zahlungstagsvermerk in ein abgeschlossenes Jahr (Vertrag finanz-fluss v1.4 § 3): Die Vorschau von
   `cai.finance.46.payment_date` und `cai.finance.47.document_group` (Operation `note`) fragt die neue Prüfroute des
   Finanzdienstes (`POST …/payment-date-correction/check`, schreibt nichts) mit dem Körper, den der Vermerk senden wird.

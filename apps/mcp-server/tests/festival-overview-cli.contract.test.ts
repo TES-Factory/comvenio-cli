@@ -98,7 +98,7 @@ describe("§ 8: the read operation festival_overview", () => {
   test("route, read only, the festival of the selected club first, DEV only", () => {
     const definition = K8_ACTION_DEFINITIONS[OVERVIEW];
     expect(definition.domain).toBe("event");
-    expect(Object.keys(definition.operations)).toEqual(["festival_overview", "einsatz_kontakte"]);
+    expect(Object.keys(definition.operations)).toEqual(["festival_overview", "einsatz_kontakte", "festival_hints"]);
     const op = definition.operations.festival_overview!;
     expect(op.risk_class).toBe("read");
     expect(op.required_scopes).toEqual(["event.read"]);

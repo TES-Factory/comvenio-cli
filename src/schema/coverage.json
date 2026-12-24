@@ -117,7 +117,8 @@
         "channel-list",
         "channel-create",
         "message-list",
-        "message-post"
+        "message-post",
+        "social-connections list|check|disconnect (nur DEV, fest-social-publishing v1)"
       ],
       "gaps": [],
       "intentional_exclusions": [

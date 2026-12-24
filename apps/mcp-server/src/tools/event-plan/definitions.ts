@@ -119,6 +119,9 @@ const PUBLIC_ADDRESS_ROUTE = "/events/{event_id}/public-address";
 const STUDIO_PUBLICATIONS = "/events/{event_id}/studio-publications";
 const STUDIO_PUBLICATION = `${STUDIO_PUBLICATIONS}/{publication_id}`;
 
+/** The Instagram connections of a club (fest-social-publishing v1 § 2; event-service). */
+const SOCIAL_CONNECTIONS_ROUTE = "/clubs/{club_id}/social-connections";
+
 /** The merge of the day areas of a festival (festival-areas v1 § 7.4; event-service). */
 const AREA_MERGE = "/events/{event_id}/areas/merge";
 
@@ -150,6 +153,18 @@ const GUEST_CLUB_V6_OPERATIONS: readonly K8OperationDefinition[] = [
   v6Read("guest_surroundings_get", [...GUEST_PLAN_PREFLIGHT, route("GET", "event", "/events/map-plans/{plan_id}/guest-surroundings")]),
   v6Write("guest_surroundings_set", "critical_write", [...GUEST_PLAN_PREFLIGHT, route("PUT", "event", "/events/map-plans/{plan_id}/guest-surroundings")]),
   v6Write("guest_surroundings_delete", "critical_write", [...GUEST_PLAN_PREFLIGHT, route("DELETE", "event", "/events/map-plans/{plan_id}/guest-surroundings")]),
+];
+/**
+ * guest-clubs v2 § 11.3: the state of the host's own data for the privacy notice (planner). v6 § 2.3, § 6: the view codes
+ * of the guest club's own page, bound to the own invitation (mine) of the selected club; the host's event may not be
+ * readable for it. Creating a view code stays out: its answer carries the code in clear text (v6 § 11, GQ-A4).
+ */
+const OWN_INVITATION = route("GET", "event", "/events/{event_id}/guest-clubs/mine", "preflight");
+const OWN_VIEW_CODES = "/events/{event_id}/guest-clubs/{guest_club_id}/account-view-codes";
+const GUEST_CLUB_OWN_OPERATIONS: readonly K8OperationDefinition[] = [
+  v6Read("organizer_check", [route("GET", "event", "/events/{event_id}/guest-clubs/organizer-check")]),
+  op({ name: "own_view_codes", permissions: policy(["manage_events"]), routes: [OWN_INVITATION, route("GET", "event", OWN_VIEW_CODES)] }),
+  op({ name: "revoke_own_view_code", risk: "critical_write", routes: [OWN_INVITATION, route("GET", "event", OWN_VIEW_CODES, "preflight"), route("DELETE", "event", `${OWN_VIEW_CODES}/{code_id}`)] }),
 ];
 const planPreflight = [route("GET", "event", "/events/map-plans/{plan_id}/map", "preflight"), route("GET", "event", "/events/{event_id}", "preflight")];
 
@@ -448,6 +463,8 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
     anchorSource("menus", "/menu/events/{event_id}/public-menus", "supply"),
     // event-live-status v1 § 5: the status the page reads, at the service clock (no moment from outside).
     anchorSource("live", "/public/events/{event_id}/live"),
+    // event-seite-geruest v5 § 1: the areas open on one festival day (event_id = the published festival day).
+    anchorSource("festival_day_areas", "/public/events/{event_id}/festtag-bereiche"),
   ] }),
   // The club's festival requests (contract event-anfrage v1 § 3.3, § 3.6, § 4.4; v1.2 § 1.1, § 4):
   // the routes of the page "Festanfragen", bound to the selected club by the path. The service
@@ -475,6 +492,8 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
     // v1.1 § 4, § 8: the contacts in the operation for the member of the club (no planner right: the service
     // answers every active member, a number only with the person's release and an own confirmed shift).
     op({ name: "einsatz_kontakte", permissions: policy(["view_events"]), routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", "/events/{event_id}/einsatz-kontakte")] }),
+    // v1 § 4: the next two festivals of the selected club for its calendar; the path names the club, no event is read.
+    op({ name: "festival_hints", permissions: policy(["view_events"]), routes: [route("GET", "event", "/events/club/{club_id}/festival-hints")] }),
   ] }),
   // Festival roles with consent per purpose (event-festival-public-sections v3 § 1.4). set replaces the
   // whole list (roles left out are removed), names persons on the public page and in the 3D plan, so it
@@ -506,7 +525,11 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
     // festival page, so confirmed; the planner route reads the effective cards of a day (or of the festival).
     op({ name: "day_rule", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("PUT", "supply", "/menu/events/{event_id}/areas/{event_area_id}/menu-rule")] }),
     op({ name: "day_rule_reset", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("DELETE", "supply", "/menu/events/{event_id}/areas/{event_area_id}/menu-rule")] }),
-    op({ name: "day_rule_show", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "supply", "/menu/events/{event_id}/areas/{event_area_id}/effective-menus")] })] }),
+    op({ name: "day_rule_show", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "supply", "/menu/events/{event_id}/areas/{event_area_id}/effective-menus")] }),
+    // menu-sold-out-staff v1.1 § 2: the cards of one area as its bar staff sees them. The right is the service's own (the
+    // planner, the area's lead during the event, a confirmed shift there now), so no club role is asked here; the service
+    // binds the area to the club of the query.
+    op({ name: "staff_menus", permissions: policy([]), routes: [route("GET", "supply", "/menu/events/areas/{event_area_id}/staff-menus")] })] }),
   // Contracts event-festival-guest-clubs v1 § 7/§ 10.13, event-festival-public-sections v1 and
   // event-festival-checklist v1 § 5 (accepted by Tom 2026-12-06). Invitations send a mail to
   // external clubs, so invite and resend need a confirmation; cancel is final.
@@ -514,10 +537,13 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
     // event-festival-guest-clubs v6 § 11 (accepted for DEV only, Tom 2026-12-11): planner operations without any
     // code. No letter-code and no route with X-Guest-Club-Token: a code never passes the CLI (GQ-A4). Every write
     // reads the capabilities first (§ 6.7) and stops with "Dienst zu alt" on an older service.
-    ...GUEST_CLUB_V6_OPERATIONS] }),
+    ...GUEST_CLUB_V6_OPERATIONS, ...GUEST_CLUB_OWN_OPERATIONS] }),
   // public-sections v4 § 4: a set that names assembly fields reads the capabilities of the festival first.
   "cai.event.30.parade_get_set_export": action({ action_id: "cai.event.30.parade_get_set_export", domain: "event", source_action: "parade get|set|export", operations: [read("get", "/events/{event_id}/parade"), op({ name: "set", risk: "critical_write", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), GUEST_CAPABILITIES_PREFLIGHT, route("PUT", "event", "/events/{event_id}/parade")] }), read("export", "/events/{event_id}/parade/export")] }),
-  "cai.event.31.festival_kinds_profile_template_apply": action({ action_id: "cai.event.31.festival_kinds_profile_template_apply", domain: "event", source_action: "festival kinds|profile|profile-set|template-apply", operations: [read("kinds", "/festival-kinds"), read("profile", "/events/{event_id}/festival-profile"), op({ name: "profile_set", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("PUT", "event", "/events/{event_id}/festival-profile")] }), write("template_apply", "POST", "/events/{event_id}/festival-template/apply", "critical_write")] }),
+  "cai.event.31.festival_kinds_profile_template_apply": action({ action_id: "cai.event.31.festival_kinds_profile_template_apply", domain: "event", source_action: "festival kinds|profile|profile-set|template-apply", operations: [read("kinds", "/festival-kinds"), read("profile", "/events/{event_id}/festival-profile"), op({ name: "profile_set", risk: "critical_write", effect: "comvenio_public", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("PUT", "event", "/events/{event_id}/festival-profile")] }), write("template_apply", "POST", "/events/{event_id}/festival-template/apply", "critical_write"),
+    // event-festival-checklist § 8.2: "Fristen abgleichen", the pending shift of the checklist dates is sent once more.
+    // The profile is read first: the write's own 404 does not say what is missing.
+    op({ name: "checklist_sync", risk: "reversible_write", routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", "/events/{event_id}/festival-profile", "preflight"), route("POST", "event", "/events/{event_id}/festival-checklist/sync")] })] }),
 
   // Festival catering, stage A (contracts event-festival-catering v1 § 7, § 10.15, § 10.22 and v2,
   // accepted by Tom 2026-12-07). Every planner route first reads the festival (day) and checks
@@ -607,12 +633,15 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
   // 3D model of a main plan (contract event-lageplan-3d v1 § 2, § 6). The service answers the
   // model only with manage_events, also on show. set and remove change the public event page.
   // Released on DEV only: DEVELOPMENT_RELEASED_ACTION_IDS in domain-runtime.ts.
-  "cai.plan.14.model": action({ action_id: "cai.plan.14.model", domain: "plan", source_action: "model show|set|remove", operations: [
+  "cai.plan.14.model": action({ action_id: "cai.plan.14.model", domain: "plan", source_action: "model show|set|point|remove", operations: [
     // Every operation binds the plan to the selected club first: its event from the aggregate,
     // then the event's club (handlers.ts planOfClub).
     op({ name: "show", permissions: policy(["manage_events"]), routes: [...planPreflight, route("GET", "event", "/events/map-plans/{plan_id}/model")] }),
     // lageplan-3d v3 § 6.5, § 11: with a surroundings set the writer confirms that origin and north stay, so set reads it first.
     op({ name: "set", risk: "critical_write", effect: "comvenio_public", routes: [...planPreflight, route("GET", "event", "/events/map-plans/{plan_id}/surroundings", "preflight"), route("PUT", "event", "/events/map-plans/{plan_id}/model")] }),
+    // lageplan-3d v6.1 § 3: place and group of one point under the version read (If-Match). The preview reads the model
+    // and, when a group is named, the public one: a group that becomes public is part of what is confirmed (LP61-A4, E11).
+    op({ name: "point_set", risk: "critical_write", effect: "comvenio_public", routes: [...planPreflight, route("GET", "event", "/events/map-plans/{plan_id}/model", "preflight"), route("GET", "event", "/public/map-plans/{plan_id}/model", "preflight"), route("PATCH", "event", "/events/map-plans/{plan_id}/model/points/{area_id}")] }),
     op({ name: "remove", risk: "critical_write", effect: "comvenio_public", routes: [...planPreflight, route("DELETE", "event", "/events/map-plans/{plan_id}/model")] }),
     // lageplan-3d v2 § 1.3, catering v4 § 5: the plan as the public reads it (tent_area_id, tables
     // in the public form), to check on DEV what a guest sees in the tent.
@@ -647,6 +676,15 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
     op({ name: "list", scopes: ["club.read"], permissions: policy(["manage_club_settings"]), routes: [route("GET", "club", "/clubs/{club_id}/event-copy-defaults/eintraege")] }),
     op({ name: "set", scopes: ["admin.write"], permissions: policy(["manage_club_settings"]), risk: "reversible_write", effect: "comvenio_public", routes: [route("PATCH", "club", "/clubs/{club_id}/event-copy-defaults")] }),
     op({ name: "reset", scopes: ["admin.write"], permissions: policy(["manage_club_settings"]), risk: "critical_write", effect: "comvenio_public", routes: [route("POST", "club", "/clubs/{club_id}/event-copy-defaults/zuruecksetzen")] }),
+  ] }),
+  // The club's Instagram connections (contract fest-social-publishing v1 § 2; event-service). Connecting needs the login
+  // at Instagram in the browser and has no operation here. check and disconnect name only the connection, so the club's
+  // own list is read first (social-connections.ts). check may end a connection Instagram no longer knows, so it is a
+  // write; disconnect also locks the planned posts and is confirmed. Released on DEV only (development-only.ts).
+  "cai.club.48.social_connections": action({ action_id: "cai.club.48.social_connections", domain: "club", source_action: "social-connections list|check|disconnect", operations: [
+    op({ name: "list", scopes: ["club.read"], permissions: policy(["manage_club_settings"]), routes: [route("GET", "event", SOCIAL_CONNECTIONS_ROUTE)] }),
+    op({ name: "check", scopes: ["admin.write"], permissions: policy(["manage_club_settings"]), risk: "reversible_write", routes: [route("GET", "event", SOCIAL_CONNECTIONS_ROUTE, "preflight"), route("POST", "event", "/connections/{connection_id}/test")] }),
+    op({ name: "disconnect", scopes: ["admin.write"], permissions: policy(["manage_club_settings"]), risk: "critical_write", routes: [route("GET", "event", SOCIAL_CONNECTIONS_ROUTE, "preflight"), route("DELETE", "event", "/connections/{connection_id}")] }),
   ] }),
   // Sponsor surfaces of a main plan (contract event-lageplan-3d v3.2 § 1, § 6, accepted for DEV only):
   // show reads the surfaces with the links of the festival (root and days) for tier and marking; set

@@ -452,6 +452,32 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token>  
 comvenio action call cai.club.47.studio_sign_in_permission_revoke --json
 ```
 
+### Instagram-Verbindungen ansehen, prüfen und trennen (nur DEV)
+
+`cai.club.48.social_connections` zeigt die Instagram-Konten, über die der Verein
+Beiträge zu seinen Veranstaltungen veröffentlichen kann. Nötig ist das Recht
+`manage_club_settings`. Verbinden geht nicht im CLI: Dafür meldet sich ein Mensch
+im Browser bei Instagram an.
+
+- `list` nennt alle Verbindungen des Vereins, auch beendete: `id`,
+  `instagram_username`, `status` (`active` oder `inactive`), `lock_reason` (warum
+  sie beendet ist), `created_at` und `access_expires_at` (bis wann der Zugang
+  gilt). `available: false` heißt, das Verbinden ist auf dieser Umgebung nicht
+  eingeschaltet.
+- `check` fragt Instagram, ob das Konto noch für Comvenio freigegeben ist.
+  `connection_ok: false` nennt den Grund in `lock_reason`; ist der Zugang
+  ungültig, beendet Comvenio die Verbindung dabei. Ist Instagram nicht
+  erreichbar, ändert sich nichts (`social_instagram_unavailable`).
+- `disconnect` (mit Bestätigung) trennt die Verbindung. Geplante Beiträge werden
+  gesperrt (`locked_publications` nennt die Zahl); schon veröffentlichte bleiben
+  bei Instagram stehen.
+
+```bash
+comvenio action call cai.club.48.social_connections --input '{"operation":"list"}' --json
+comvenio action call cai.club.48.social_connections --input '{"operation":"check","connection_id":"<verbindungs-id>"}' --json
+comvenio action call cai.club.48.social_connections --input '{"operation":"disconnect","connection_id":"<verbindungs-id>"}' --json
+```
+
 ### Vereinsschrift entfernen
 
 `cai.club.40.font_remove` nimmt eine Familie aus `design_settings.fonts`. Der
@@ -845,6 +871,7 @@ comvenio action call cai.profile.01.show --json
 - `cai.club.45.studio_sign_in_permission_get` — studio-sign-in-permission-get (lesen) · Scopes: `club.read`
 - `cai.club.46.studio_sign_in_permission_set` — studio-sign-in-permission-set (ändern mit Bestätigung) · Scopes: `club.read`, `admin.write`
 - `cai.club.47.studio_sign_in_permission_revoke` — studio-sign-in-permission-revoke (ändern mit Bestätigung) · Scopes: `club.read`, `admin.write`
+- `cai.club.48.social_connections` — list, check, disconnect (lesen, ändern, ändern mit Bestätigung) · Scopes: `club.read`, `admin.write`
 
 **feedback**
 

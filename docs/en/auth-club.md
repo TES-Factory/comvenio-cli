@@ -439,6 +439,32 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token>  
 comvenio action call cai.club.47.studio_sign_in_permission_revoke --json
 ```
 
+### Reading, checking and disconnecting Instagram connections (DEV only)
+
+`cai.club.48.social_connections` shows the Instagram accounts through which the
+club can publish posts about its events. It needs the right
+`manage_club_settings`. Connecting is not possible in the CLI: a person signs in
+to Instagram in the browser for this.
+
+- `list` names all connections of the club, also ended ones: `id`,
+  `instagram_username`, `status` (`active` or `inactive`), `lock_reason` (why it
+  ended), `created_at` and `access_expires_at` (until when the access is valid).
+  `available: false` means that connecting is not switched on in this
+  environment.
+- `check` asks Instagram whether the account is still released for Comvenio.
+  `connection_ok: false` names the reason in `lock_reason`; if the access is
+  invalid, Comvenio ends the connection. If Instagram cannot be reached, nothing
+  changes (`social_instagram_unavailable`).
+- `disconnect` (with confirmation) ends the connection. Planned posts are locked
+  (`locked_publications` gives the number); posts already published stay on
+  Instagram.
+
+```bash
+comvenio action call cai.club.48.social_connections --input '{"operation":"list"}' --json
+comvenio action call cai.club.48.social_connections --input '{"operation":"check","connection_id":"<connection-id>"}' --json
+comvenio action call cai.club.48.social_connections --input '{"operation":"disconnect","connection_id":"<connection-id>"}' --json
+```
+
 ### Removing a club font
 
 `cai.club.40.font_remove` takes one family out of `design_settings.fonts`. The
@@ -813,6 +839,7 @@ comvenio action call cai.profile.01.show --json
 - `cai.club.45.studio_sign_in_permission_get` — studio-sign-in-permission-get (read) · Scopes: `club.read`
 - `cai.club.46.studio_sign_in_permission_set` — studio-sign-in-permission-set (change with confirmation) · Scopes: `club.read`, `admin.write`
 - `cai.club.47.studio_sign_in_permission_revoke` — studio-sign-in-permission-revoke (change with confirmation) · Scopes: `club.read`, `admin.write`
+- `cai.club.48.social_connections` — list, check, disconnect (read, change, change with confirmation) · Scopes: `club.read`, `admin.write`
 
 **feedback**
 
