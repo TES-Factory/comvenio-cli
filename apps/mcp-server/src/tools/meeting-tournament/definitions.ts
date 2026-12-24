@@ -402,7 +402,7 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
     hubWrite("reorder", "PUT", editionPlaces + "/order", placeReads),
     hubWrite("block", "POST", "/v2/places/{place_id}/block", placeReads, { permission: "tournament_results" }),
     hubWrite("unblock", "POST", "/v2/places/{place_id}/unblock", placeReads, { permission: "tournament_results", public: true }),
-    hubWrite("delete", "DELETE", "/v2/places/{place_id}", placeReads),
+    hubWrite("delete", "DELETE", "/v2/places/{place_id}", [...placeReads, before(editionPath + "/games"), before(editionPath + "/matches")]),
     hubWrite("move", "POST", editionPath + "/moves", [...placeReads, before(editionPath + "/games"), before(editionPath + "/matches")],
       { permission: "tournament_results", public: true }),
   ]),

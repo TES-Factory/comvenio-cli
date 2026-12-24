@@ -38,8 +38,8 @@ export async function hubPreview(action: string, input: Row, context: RequestCon
   // ── Lines and earlier years of a series ──
   const seriesPath = `/v2/series/${input.series_id}`;
   const changes = row(input.changes);
-  /** Only what really becomes different. */
-  const differs = (state: Row, key: string) => changes[key] !== undefined && changes[key] !== (state[key] ?? null);
+  /** Only what really becomes different; the service keeps an empty text as none. */
+  const differs = (state: Row, key: string) => changes[key] !== undefined && (changes[key] === "" ? null : changes[key]) !== (state[key] ?? null);
 
   async function trackPreview(): Promise<[string, string, boolean?]> {
     const series = await get(seriesPath);
@@ -159,29 +159,37 @@ export async function hubPreview(action: string, input: Row, context: RequestCon
     const existing = rows((await get(`${base}/places`)).places);
     const nameOf = (place: Row) => shown(place.name, "ohne lesbaren Namen", 40);
     const areas = (n: number) => amount(n, "Spielfläche", "Spielflächen");
-    const names = (some: Row[]) => list(some.map(nameOf), 600, "list");
+    const names = (some: Row[], where = "list") => list(some.map(nameOf), 600, where);
     /** Tennis and football give a match without an area one by themselves while the tournament runs. */
     const fills = tournament.status === "running" && tournament.sport !== "watten" && tournament.auto_assign_places !== false;
     const waiting = !fills ? "" : tournament.auto_assign_places === undefined ? " Ist die automatische Platzvergabe an, werden Spiele ohne Platz sofort verteilt."
       : " Spiele ohne Platz werden sofort verteilt.";
     const seen = { public: "öffentlich", members: "für Mitglieder" }[String(tournament.visibility)];
-    const enter = (next: Row[]) => {
+    const seenBy = (n: number) => seen && n ? ` ${n === 1 ? "Der Name steht" : "Die Namen stehen"} ${seen} bei den Spielen.` : "";
+    const watten = tournament.sport === "watten";
+    /** Every game of the tournament; there are none before its start. */
+    const gamesOf = async () => {
+      const plan = await get(`${base}/${watten ? "games" : "matches"}`);
+      return { plan, games: rows(watten ? plan.games : plan.matches) };
+    };
+    const enter = (next: Row[], where: string) => {
       const taken = new Set(existing.map((place) => String(place.name).toLowerCase()));
       if (next.some((place) => taken.has(String(place.name).toLowerCase()))) refuse({ detail: "place_name_taken" });
       if (existing.length + next.length > PLACE_LIMIT) refuse({ detail: "place_limit", limit: PLACE_LIMIT });
-      return `${areas(next.length)}: ${names(next)}`;
+      return `${areas(next.length)}: ${names(next, where)}`;
     };
     if (op === "create") {
       const parents = [...new Set(rows(input.places).flatMap((place) => place.parent_id ? [nameOf(existing.find((item) => same(item.id, place.parent_id))
         ?? refuse({ detail: "place_invalid", t2_reason: "parent_id" }))] : []))];
-      const added = enter(rows(input.places)).replace(":", " anlegen:");
+      const added = enter(rows(input.places), "deiner Eingabe").replace(":", " anlegen:");
       return [subject, `${added}${parents.length ? `, als Teil von ${parents.map((name) => `„${name}“`).join(", ")}` : ""}.`
-        + `${seen ? ` Der Name steht ${seen} bei den Spielen.` : ""}${waiting}`];
+        + `${seenBy(rows(input.places).length)}${waiting}`];
     }
     if (op === "from_layout") {
       if (!["draft", "open"].includes(String(tournament.status))) refuse({ detail: "tournament_status_invalid", t2_status: tournament.status ?? null });
       const layout = await client.request<Row>({ method: "GET", service: "object", path: `/object-layouts/${input.layout_id}`, context });
       if (!same(layout.club_id, context.club_id!)) fail(context, "not_found");
+      if (tournament.layout_id && !same(tournament.layout_id, layout.id)) refuse({ detail: "layout_conflict" });
       if (layout.version !== input.layout_version) refuse({ detail: "layout_version_conflict", current_version: layout.version ?? null });
       const items = rows(layout.items).filter((item) => item.kind === "place");
       const wanted = Array.isArray(input.item_ids) ? input.item_ids : items.map((item) => item.id!);
@@ -190,8 +198,8 @@ export async function hubPreview(action: string, input: Row, context: RequestCon
       const added = items.filter((item) => wanted.includes(item.id!) && !imported.has(item.id!));
       const there = wanted.length - added.length;
       return [subject, `Aus dem Anlagenplan „${shown(layout.name, "ohne lesbaren Namen", 40)}“ (Fassung ${layout.version}) `
-        + `${added.length ? enter(added).replace(":", " übernehmen:") : "keine neue Spielfläche übernehmen"}${there ? `; ${there} ${there === 1 ? "ist" : "sind"} schon da` : ""}.`
-        + " Das Turnier ist danach mit diesem Plan verbunden."];
+        + `${added.length ? enter(added, "diesem Anlagenplan").replace(":", " übernehmen:") : "keine neue Spielfläche übernehmen"}${there ? `; ${there} ${there === 1 ? "ist" : "sind"} schon da` : ""}.`
+        + `${seenBy(added.length)} Das Turnier ist danach mit diesem Plan verbunden.`];
     }
     if (op === "unlink_layout") {
       if (tournament.venue_mode !== "layout" && !existing.some((place) => place.layout_item_id || place.object_id)) return [subject, `Kein Anlagenplan verbunden. ${NOTHING}`];
@@ -200,14 +208,14 @@ export async function hubPreview(action: string, input: Row, context: RequestCon
     if (op === "reorder") {
       const order = Array.isArray(input.place_ids) ? input.place_ids : [];
       if (order.length !== existing.length || existing.some((place) => !order.some((id) => same(id, place.id)))) refuse({ detail: "place_invalid", t2_reason: "sort_order" });
+      // Watten fills its tables in this order, so it stands while a round runs.
+      if (watten && rows(tournament.rounds).some((round) => round.number === tournament.current_round && round.status === "running")) refuse({ detail: "tournament_status_invalid", t2_status: tournament.status ?? null });
       return [subject, `${areas(existing.length)} in neue Reihenfolge: ${names(order.map((id) => pick(existing, id)))}.`];
     }
     if (op === "move") {
       const target = pick(existing, input.to_place_id);
       if (target.is_blocked === true) refuse({ detail: "place_blocked" });
-      const watten = tournament.sport === "watten";
-      const plan = await get(`${base}/${watten ? "games" : "matches"}`);
-      const games = rows(watten ? plan.games : plan.matches);
+      const { plan, games } = await gamesOf();
       /** A side is one start or, where partners are drawn for every round, its players with a start each. */
       const side = (value?: JsonValue) => {
         const numbers = (Array.isArray(row(value).players) ? rows(row(value).players) : [row(value)]).flatMap(({ start_no }) => typeof start_no === "number" ? [start_no] : []);
@@ -238,6 +246,8 @@ export async function hubPreview(action: string, input: Row, context: RequestCon
     if (op === "unblock") return [subject, place.is_blocked === true ? `${area} wieder freigeben.${waiting}` : `${area} ist nicht gesperrt. ${NOTHING}`];
     if (op === "delete") {
       if (existing.some((item) => same(item.parent_id, place.id))) refuse({ detail: "place_invalid", t2_reason: "parent_id" });
+      const played = ["draft", "open"].includes(String(tournament.status)) ? 0 : (await gamesOf()).games.filter((game) => same(game.place_id, place.id)).length;
+      if (played) refuse({ detail: "place_in_use", games: played });
       return [subject, `${area} endgültig löschen. ${FINAL}`, false];
     }
     current(place);

@@ -122,6 +122,9 @@ describe("a tournament and its series", () => {
   test("another line is named by its title, one that is not in the series is refused before the write", async () => {
     const { preview, refusal, writes } = connector([catalog, theEdition({ track_id: null, series_id: SERIES }), theLines]);
     expect((await preview(edition, change({ track_id: LINE }))).summary).toContain("Linie „Winterwatten“");
+    const letters = "abcdef00-0000-4000-8000-0000000000aa";
+    const sameLine = connector([catalog, theEdition({ track_id: null, series_id: SERIES }), readOf(theLines, theLines.path, { tracks: [{ ...(body("track_create") as Row), id: letters }] })]);
+    expect((await sameLine.preview(edition, change({ track_id: letters.toUpperCase() }))).summary).toContain("Linie „Winterwatten“");
     expect(await refusal(edition, change({ track_id: OTHER }))).toMatchObject({ code: "NOT_FOUND", detail: "Das Turnier oder die Linie gibt es beim eigenen Verein nicht. Die Turniere zeigt list, die Linien einer Serie cai.turnier.11.tracks (list)." });
     const alone = connector([catalog, theEdition({ track_id: null, series_id: null })]);
     expect((await alone.refusal(edition, change({ track_id: LINE }))).detail).toBe("Eine Linie gehört zu einer Serie. Dieses Turnier gehört zu keiner.");
@@ -145,6 +148,20 @@ describe("a tournament and its series", () => {
     expect(writes()).toHaveLength(0);
     const both = connector([catalog, theEdition()]);
     expect((await both.preview(edition, change({ age_class: "adults", confirm_adults: true, live_scores: "off" }))).summary).toContain("Live-Stände ausschalten");
+  });
+
+  // The service stores "management" for every tournament that is not one for adults (settings.py), whatever stood there.
+  test.each([
+    ["reporters", { age_class: "youth" }, "Live-Stände trägt danach nur noch die Turnierleitung ein."],
+    ["off", { age_class: "youth" }, "Live-Stände sind danach wieder möglich, eintragen kann sie nur die Turnierleitung."],
+    ["reporters", { age_class: null }, "Live-Stände trägt danach nur noch die Turnierleitung ein."],
+    ["reporters", { age_key: "U15" }, "Live-Stände trägt danach nur noch die Turnierleitung ein."],
+    ["management", { age_class: "youth" }, null], ["reporters", { age_key: "O40" }, null], ["reporters", { age_class: "youth", live_scores: "management" }, "Live-Stände trägt nur die Turnierleitung ein."],
+  ] as [string, Row, string | null][])("live scores %s when the age changes to %p", async (live_scores, next, sentence) => {
+    const { preview } = connector([catalog, theEdition({ age_class: "adults", age_key: null, live_scores })]);
+    const { summary } = await preview(edition, change(next));
+    if (sentence) expect(summary).toContain(sentence);
+    expect(summary.match(/Live-Stände/gu)?.length ?? 0).toBe(sentence ? 1 : 0);
   });
 
   test("one of age class and age key, and adults only when confirmed", async () => {

@@ -192,6 +192,48 @@ describe("tournament hub: lines, earlier years, playing areas", () => {
     expect(writes()).toHaveLength(0);
   });
 
+  test("an area with games, a new order in a running round and another plan are refused before the person is asked", async () => {
+    const order = (body("places_running").places as Row[]).map((item) => item.id!).reverse();
+    const reorder = { operation: "reorder", tournament_id: HALL, place_ids: order };
+    const round = (status: string, tournament = "running") => connector([hall({ status: tournament, current_round: 1, rounds: [{ number: 1, status }] }), hallPlaces("places_running"), "hall_games"]);
+    const now = round("running");
+    const used = String((body("hall_games").games as Row[]).find((game) => game.place_id)!.place_id);
+    expect(await now.refusal(places, { operation: "delete", tournament_id: HALL, place_id: used })).toMatchObject({ code: "CONFLICT", detail: expect.stringContaining("1 Spiel") });
+    expect((await now.refusal(places, reorder)).detail).toContain("„läuft“");
+    const free = (body("places_running").places as Row[]).find((item) => !(body("hall_games").games as Row[]).some((game) => game.place_id === item.id))!;
+    expect((await now.preview(places, { operation: "delete", tournament_id: HALL, place_id: free.id! })).summary).toContain("endgültig löschen");
+    expect(now.writes()).toHaveLength(0);
+    expect((await round("closed").preview(places, reorder)).summary).toContain("neue Reihenfolge");
+    // Before the start there are no games: nothing more is read.
+    const draft = connector([hall(), hallPlaces("places_running")]);
+    expect((await draft.preview(places, { operation: "delete", tournament_id: HALL, place_id: used })).summary).toContain("endgültig löschen");
+
+    const linked = connector([hall({ layout_id: UNKNOWN, layout_version: 1 }), hallPlaces("places_empty"), layout()]);
+    expect((await linked.refusal(places, input("places_from_layout", "from_layout", { tournament_id: HALL }))).detail).toBe("Das Turnier ist schon mit einem anderen Anlagenplan verbunden. Löse diesen zuerst (unlink_layout).");
+    const again = connector([hall({ layout_id: LAYOUT.toUpperCase(), layout_version: 3 }), hallPlaces("places_empty"), layout()]);
+    expect((await again.preview(places, input("places_from_layout", "from_layout", { tournament_id: HALL }))).summary).toContain("2 Spielflächen übernehmen");
+  });
+
+  test("areas from a plan are seen like the ones a person names, and what does not fit is found where it stands", async () => {
+    const from = input("places_from_layout", "from_layout", { tournament_id: HALL });
+    const asked = async (visibility: string, order: Row, plan = layout()) => (await connector([hall({ visibility }), hallPlaces("places_empty"), plan]).preview(places, order)).summary;
+    expect(await asked("public", from)).toContain("Die Namen stehen öffentlich bei den Spielen.");
+    expect(await asked("members", { ...from, item_ids: ["a"] })).toContain("Der Name steht für Mitglieder bei den Spielen.");
+    expect(await asked("admins", from)).not.toContain("bei den Spielen");
+    const many = Array.from({ length: 60 }, (_, at) => `Stammtisch am Fenster ${at + 1}`);
+    expect(await asked("admins", { operation: "create", tournament_id: HALL, places: many.map((name) => ({ name })) })).toMatch(/ und \d+ weitere \(alle in deiner Eingabe\)/u);
+    const large = { ...layout(), body: { ...(layout().body as Row), items: many.map((name, at) => ({ id: `p${at}`, kind: "place", name })) } };
+    const { item_ids: _, ...whole } = from;
+    expect(await asked("admins", whole, large)).toMatch(/ und \d+ weitere \(alle in diesem Anlagenplan\)/u);
+  });
+
+  test("an empty text where none was changes nothing", async () => {
+    const year = (more: Row) => connector([theSeries, listOf(`${SERIES_PATH}/history`, "history", [{ ...(body("history_add") as Row), ...more }])]);
+    const order = (changes: Row) => ({ operation: "history_update", series_id: SERIES, history_id: YEAR, version: body("history_add").version!, changes });
+    expect((await year({ champion_label: null, story: null }).preview(series, order({ champion_label: "", story: "" }))).summary).toContain("Es ändert sich nichts.");
+    expect((await year({ story: null }).preview(series, order({ champion_label: "", story: "" }))).summary).toContain("Siegerangabe entfernen.");
+  });
+
   test("a line in use, an area with games and a missing name never reach the write", async () => {
     const { refusal, writes } = connector([theSeries, "tracks", hall({ status: "running", current_round: 1 }), hallPlaces("places_running"), "hall_games"]);
     expect(await refusal(tracks, { operation: "delete", series_id: SERIES, track_id: WINTER })).toMatchObject({
