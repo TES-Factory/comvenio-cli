@@ -35,6 +35,7 @@ Beside the fields of `../clubs` the environment file needs `object`: `{"reposito
 | `entering.py` | STA: registration, invitation links, check before the start, draw, round times, three sports |
 | `copying.py` | STA: an edition made after another one, and the age class with its live scores |
 | `playing.py` | SPIEL: results, dispute, writers, scoresheets, moves, live scores; every order twice or too late |
+| `reporting.py` | SPIEL: players report the live score of their own match |
 | `helping.py` | SPIEL: a helper at the areas with open and with hidden results, players taking over a table |
 | `unsure.py` | SPIEL: the answer to a result is lost, or the order never arrived |
 | `viewing.py`, `annals.py` | SICHT, RANG: what the view shows to whom, ticker, rankings, chronicle; hidden results, youth |

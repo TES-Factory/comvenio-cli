@@ -83,7 +83,7 @@ def promises(sim) -> None:
         cli.never(c, "ohne confirm", "Hanna", "03", delete(), ("CONFLICT", "VALIDATION_FAILED"), "confirm")
         c.eq("läuft weiter", evening.now["status"], "running")
         head = {"gegenstand": TITLE}
-        cli.order(c, "Hanna", "03", delete(confirm=True), {**head, "ende": "löschen", "zustand": "running", "verliert": ["Anmeldungen", "Spielflächen", "Spiele", "Ergebnisse", "Tipps", "Reaktionen"], "endgültig": True})
+        cli.order(c, "Hanna", "03", delete(confirm=True), {**head, "ende": "löschen", "zustand": "running", "verliert": ["Anmeldungen", "Spielflächen", "Spiele", "Ergebnisse", "Ticker", "Tipps", "Reaktionen"], "endgültig": True})
         c.eq("gelöscht", rows(f"select deleted_at is not null as gone from t2_tournament where id = '{evening.t}'"), [{"gone": True}])
         for person, action, what in (("Helga", "16", order("tournament")), ("Hanna", "03", order("show")), ("Hanna", "areas", order("list"))):
             cli.never(c, f"{person}: {what['operation']} danach", person, action, what, "NOT_FOUND")

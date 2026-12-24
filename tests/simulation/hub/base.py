@@ -44,6 +44,7 @@ for more in (
     Person("Veit", "Veit Trumpfner", HOST, world.MEMBER),
     Person("Wanda", "Wanda Kartenlechner", HOST, world.MEMBER),
     Person("Wenzel", "Wenzel Obermayrl", HOST, world.MEMBER),
+    Person("Noemi", "Noemi Randstein", HOST, []),  # connected with the club, without the right to read there
 ):
     PERSONS[more.key], BY_ID[more.id] = more, more
 LAST = {key: PERSONS[key].name.split(" ", 1)[1] for key in PLAYERS}

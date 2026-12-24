@@ -135,7 +135,9 @@ def rights(sim) -> None:
                     c.eq("Udo legt keinen Plan im anderen Verein an", ours(), plans)
                     continue
                 if what in ("plan show", "plan update", "plan delete", "block create"):  # objekt-anlage v1, 8.3: a stranger gets 403
-                    no(c, "Udo", what, theirs[what], "PERMISSION_DENIED", writes=what != "plan show")
+                    got = no(c, "Udo", what, theirs[what], "PERMISSION_DENIED", writes=what != "plan show")
+                    if what == "plan show":
+                        c.ok("Udo erfährt, dass Pläne nur Mitglieder sehen", "sehen nur Mitglieder seines Vereins" in got.said, got.said)
                     continue
                 got = no(c, "Udo", what, theirs[what], "NOT_FOUND")
                 unknown = cli.call("Udo", *never[what])

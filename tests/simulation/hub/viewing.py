@@ -2,6 +2,8 @@
 ticker of three sports, the tournaments of a club; and that nobody under age is named."""
 from __future__ import annotations
 
+import json
+
 import ought
 import stage
 from cli import rid
@@ -116,7 +118,7 @@ def viewing(sim) -> None:
         c.eq("Verlauf mit Toren", [(g["side"], g["minute"], g["home"], g["away"]) for g in (shown.get("course") or {}).get("goals", [])], [("home", 9, 1, 0), ("away", 77, 1, 1)])
 
     listed = lambda person, **more: cli.shows(c, f"club_tournaments als {person}", person, "16", {"operation": "club_tournaments", **more}, cli.ask(person, f"/v2/view/clubs/{(PERSONS[person].club or HOST).id}/tournaments", view=None, club=PERSONS[person].club or HOST, **more))["items"]  # noqa: E731
-    with run.step("Hanna, Helga, Vera, Udo (anderer Verein)", "SICHT-5", "16 club_tournaments: ein Entwurf nur für die Leitung, eine Ausgabe für Mitglieder nicht für andere Vereine") as (c, out):
+    with run.step("Hanna, Helga, Vera, Noemi (ohne Leserecht), Udo (anderer Verein), Gast", "SICHT-5", "16 club_tournaments: ein Entwurf nur für die Leitung, eine Ausgabe für Mitglieder nicht für andere Vereine") as (c, out):
         secret = cli.do("Hanna", "03", {"operation": "create", "title": "Nur für die Leitung", "preset": "preiswatten"})["id"]
         inside = stage.Watten(sim, "Nur für Mitglieder", ought.berlin(2027, 10, 2), pairs=(), visibility="members").t
         found = {person: {x["id"] for x in listed(person, limit=100)} for person in ("Hanna", "Helga", "Vera")}
@@ -124,26 +126,51 @@ def viewing(sim) -> None:
         for person in ("Helga", "Udo"):
             for order_, what in (({"operation": "tournament", "tournament_id": secret if person == "Helga" else inside}, "tournament"), ({"operation": "games", "tournament_id": secret if person == "Helga" else inside, "round": 1}, "games")):
                 cli.never(c, f"{person}: {what} einer Ausgabe, die nicht für diese Person ist", person, "16", order_, "NOT_FOUND", "den du im verbundenen Verein sehen darfst")
+        # turnier-ansicht v1 §2a: "members" needs the right to read in the club or an entry of one's own. Udo already ends at the border
+        # between the clubs; Noemi is connected with this club and has neither, so here the rule itself decides.
+        listing = {x["id"] for x in listed("Noemi", limit=100)}
+        c.eq("Noemi sieht Öffentliches, aber weder den Entwurf noch die Mitglieder-Ausgabe", (evening.t in listing, secret in listing, inside in listing), (True, False, False))
+        for order_, what in (({"operation": "tournament", "tournament_id": inside}, "tournament"), ({"operation": "games", "tournament_id": inside, "round": 1}, "games"), ({"operation": "ticker", "tournament_id": inside}, "ticker")):
+            cli.never(c, f"Noemi: {what} der Mitglieder-Ausgabe", "Noemi", "16", order_, "NOT_FOUND", "den du im verbundenen Verein sehen darfst")
+        c.eq("Mitglieder-Ausgabe beim Dienst selbst: Mitglied, ohne Leserecht, Gast", [sim.call(p, "GET", f"/v2/view/tournaments/{inside}", None, club_id=HOST.id, view=None).status for p in ("Helga", "Noemi", None)], [200, 404, 404])
         own = cli.call("Udo", "16", {"operation": "club_tournaments", "limit": 100})
         c.eq("Udo bekommt nur Turniere des eigenen Vereins", [x["title"] for x in (own.result or {}).get("club_tournaments", own.result or {}).get("items", [])], [])
 
-    with run.step("Helga (Mitglied), Udo, Hanna", "SICHT-6", "Jugend: Startnummern statt Namen in Spielen, Spiel, Ticker und Chronik; Namen freigeben und Live durch Spielende gehen nicht; die Leitung sieht die Namen") as (c, out):
-        kids = ("Lisl Jungblut / Maxl Jungblut", "Nannerl Grünschnabel / Toni Grünschnabel")
+    with run.step("Helga (Mitglied), Vera (spielt mit), Udo, Gast, Hanna", "SICHT-6", "Jugend, auch mit Konto: Startnummern statt Namen in Spielen, Spiel, Ticker und Chronik; Grenze der Altersklassen; Namen freigeben und Live durch Spielende gehen nicht; die Leitung sieht die Namen") as (c, out):
+        # Guests without an account are numbers among adults too, so only players with an account show what the age does.
+        # turnier-ansicht v2 §11: U23 is the last class of youth, unclear counts as youth, ADULT and O30 are adults.
+        for key, named in (("U23", False), (None, False), ("ADULT", True), ("O30", True)):
+            evening = stage.Watten(sim, f"Altersgrenze {key or 'ungeklärt'}", ought.berlin(2027, 4, 17), adults=True)
+            c.eq(f"{key}: vor der Änderung mit Namen", evening.now["public_names"], "names")
+            if key != "ADULT":
+                evening.change(**({"age_key": key, **({"confirm_adults": True} if key == "O30" else {})} if key else {"age_class": None}))
+            evening.control("start", seed=3)
+            numbers = {e["id"]: f"Paar {e['start_no']}" for e in evening.entries.values()}
+            game = evening.game(VERA)
+            want = [n if named else numbers[e["id"]] for s in ("home", "away") for n, e in evening.entries.items() if e["id"] == game[s]["entry_id"]]
+            for person in ("Helga", "Vera", None):
+                seen = games(person) if person else cli.sees(None, evening.t, "/games", round=1)["items"]
+                c.eq(f"{key or 'ungeklärt'}: {person or 'Gast'} liest {'Namen' if named else 'Nummern'}", [seen[0][s]["label"] for s in ("home", "away")], want)
+
+        kids = (VERA, "Lisl Jungblut / Maxl Jungblut")
         jid = stage.series(sim, "Lindenauer Jugendwatten")
         evening = stage.Watten(sim, "Jugendwatten", ought.berlin(2027, 4, 24, 14), pairs=kids, adults=False, order={"series_id": jid})
         evening.control("start", seed=16)
-        ref = f"w-1-{evening.game(kids[0])['table_no']}"
+        ref = f"w-1-{evening.game(VERA)['table_no']}"
         cli.never(c, "Namen öffentlich zeigen", "Hanna", "03", changes(public_names="names", names_informed=True), ("CONFLICT", "VALIDATION_FAILED"))
         cli.never(c, "Live-Stände durch Spielende", "Hanna", "03", changes(live_scores="reporters"), ("CONFLICT", "VALIDATION_FAILED"), "Erwachsene")
         c.eq("nur Nummern", [sorted((x["home"]["label"], x["away"]["label"])) for x in games()], [["Paar 1", "Paar 2"]])
         cli.order(c, "Helga", "16", order("cheer", ref=ref, side="home"), {"spiel": [f"Paar {x['start_no']}" for x in (cli.sees("Helga", evening.t, f"/matches/{ref}")[s] for s in ("home", "away"))],
                   "daumen": f"Paar {cli.sees('Helga', evening.t, f'/matches/{ref}')['home']['start_no']}", "bisher": None, "sieht": "nur Anzahl"}, touches=cheered)
-        evening.beat(kids[0], 7)
+        evening.beat(VERA, 7)
         evening.finish()
+        personal = ("Jungblut", "Lisl", "Maxl", *(PERSONS[p].name.split(" ", 1)[1] for p in VERA), *(PERSONS[p].id for p in VERA), *(PERSONS[p].member_id for p in VERA))
         for person in ("Helga", "Olaf", "Vera", "Udo"):
             told = "".join(cli.call(person, "16", o).out for o in (order("tournament"), order("games", round=1), order("match", ref=ref), order("ticker", limit=100), {"operation": "chronicle", "series_id": jid},
                                                                   {"operation": "rankings", "scope": "series", "series_id": jid}, {"operation": "series", "series_id": jid}))
-            c.eq(f"{person}: kein Name", [w for w in ("Jungblut", "Grünschnabel", "Lisl", "Nannerl") if w in told], [])
+            c.eq(f"{person}: weder Name noch Kennung einer Person", [w for w in personal if w in told], [])
+        public = "".join(json.dumps(cli.sees(None, evening.t, tail, **more), ensure_ascii=False) for tail, more in (("", {}), ("/games", {"round": 1}), (f"/matches/{ref}", {}), ("/ticker", {})))
+        c.eq("Gast: weder Name noch Kennung einer Person", [w for w in personal if w in public], [])
         c.eq("keine Sieger in der Chronik, keine Rangliste", (cli.ask("Helga", f"/v2/view/series/{jid}/chronicle", view=None)["honor_roll"][0]["winners"],
              cli.call("Helga", "16", {"operation": "rankings", "scope": "series", "series_id": jid}).result.get("rankings", {}).get("items")), ([], []))
         c.eq("die Leitung sieht die Namen bei den Einträgen, nicht bei den Spielen",

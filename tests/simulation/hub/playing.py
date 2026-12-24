@@ -11,7 +11,19 @@ DUEL, MOVES = "Wattenduell", "Umzugswatten"
 TYPED = ("Sepp Umzug / Traudl Umzug", "Hias Kegel / Resi Kegel")
 PLAYED = "tournament.t2_game tournament.t2_ticker tournament.t2_ticker_counter"  # a confirmed game is news
 CLOSED = f"tournament.t2_cheer_window {PLAYED}"
-STATE = ("CONFLICT", "VALIDATION_FAILED")  # the service says 409; the CLI turns a code that ends in _invalid into the other one, named as a small thing
+STATE = "CONFLICT"
+# turnier-ansicht v2 §4.1 and §4.2: which reason belongs to which live score; the words are what its sentence has to say
+SETS, STEP, MINUTE, PERIOD = "nicht mehr, als dieses Turnier spielt", "um höchstens ein Tor", "steht nur bei einem neuen Tor", "passen nicht zusammen"
+
+
+def wrong_sets() -> tuple:
+    """Sets the contract refuses in a match for two sets with a match tiebreak instead of the third, and the reason of each."""
+    one = lambda home, away, tiebreak=None, last=False: {"home": home, "away": away, "tiebreak": tiebreak, "match_tiebreak": last}  # noqa: E731
+    won, lost = one(6, 3), one(3, 6)
+    return (("9:1 gibt es nicht", [one(9, 1)], "Satz 1 passt nicht"), ("7:3 gibt es nicht", [won, one(7, 3)], "Satz 2 passt nicht"),
+            ("erster Satz offen, zweiter begonnen", [one(3, 2), one(1, 0)], "Satz 1 passt nicht"), ("Tiebreak bei 5:4", [one(5, 4, [3, 2])], "Satz 1 passt nicht"),
+            ("ein gewöhnlicher dritter Satz", [won, lost, one(1, 0)], "gehört match_tiebreak: true dazu"), ("Match-Tiebreak im ersten Satz", [one(5, 3, None, True)], "Satz 1 passt nicht"),
+            ("ein Satz nach der Entscheidung", [won, won, one(1, 0)], "Satz 3 passt nicht"), ("ein Satz zu viel", [won, lost, won, one(1, 0)], SETS))
 
 
 def playing(sim) -> None:
@@ -199,7 +211,10 @@ def playing(sim) -> None:
         now = read(match)
         c.eq("Stand und Fassung", (now["version"], [(s["home"], s["away"]) for s in now["sets"]]), (2, [(6, 3), (2, 2)]))
         cli.never(c, "überholter Stand", *live(match, run=1, version=1, sets=[one]), "CONFLICT", "hat sich geändert")
-        cli.never(c, "Satz, den es nicht gibt", *live(match, run=1, version=2, sets=[{**one, "home": 9, "away": 1}]), "VALIDATION_FAILED")
+        for what, wrong, reason in wrong_sets():
+            cli.never(c, what, *live(match, run=1, version=2, sets=wrong), "VALIDATION_FAILED", reason)
+        cli.never(c, "Tore statt Sätzen", *live(match, run=1, version=2, regular={"home": 1, "away": 0}, period="first_half"), "VALIDATION_FAILED", SETS)
+        c.eq("nach allen Ablehnungen steht der Stand wie vorher", read(match)["version"], 2)
         cli.never(c, "Vera ist nicht die Leitung", *live(match, "Vera", run=1, version=2, sets=[one]), ("PERMISSION_DENIED", "ACTION_NOT_LISTED"))
         cli.now(c, *live(match, run=1, version=2, confirm=True))
         now = read(match)
@@ -234,9 +249,19 @@ def playing(sim) -> None:
         match, waiting = evening.open()[:2]
         cli.now(c, *live(match, run=1, version=0, **goals(0, 0, "first_half")), touches=counted)
         cli.now(c, *live(match, run=1, version=1, **goals(1, 0, "first_half", minute=12)), touches=counted)
-        cli.never(c, "zwei Tore auf einmal", *live(match, run=1, version=2, **goals(1, 2, "first_half", minute=20)), "VALIDATION_FAILED")
+        none = {"home": 0, "away": 0}
+        for what, wrong, reason in (("zwei Tore auf einmal", goals(1, 2, "first_half", minute=20), STEP), ("ein Tor hin, eins zurück", goals(0, 1, "first_half"), STEP),
+                                    ("Minute ohne neues Tor", goals(1, 0, "first_half", minute=20), MINUTE), ("Minute beim Zurücknehmen", goals(0, 0, "first_half", minute=20), MINUTE),
+                                    ("Tor nach dem Ende", goals(2, 0, "full_time"), PERIOD), ("Elfmeterschießen ohne Gleichstand", goals(1, 0, "penalties", penalties=none), PERIOD),
+                                    ("Verlängerung, die es hier nicht gibt", goals(1, 0, "extra_time", extra_time=none), PERIOD), ("Tor in der Pause", goals(2, 0, "half_time"), "In der Pause")):
+            cli.never(c, what, *live(match, run=1, version=2, **wrong), "VALIDATION_FAILED", reason)
         cli.now(c, *live(match, run=1, version=2, **goals(1, 1, "second_half", minute=50)), touches=counted)
         c.eq("Stand", {k: read(match)[k] for k in ("regular", "period", "minute", "version")}, {"regular": {"home": 1, "away": 1}, "period": "second_half", "minute": 50, "version": 3})
+        for what, wrong, reason in (("Verlängerung bei Gleichstand, die dieses Turnier nicht kennt", goals(1, 1, "extra_time", extra_time=none), PERIOD),
+                                    ("Elfmeterschießen ohne eigenen Stand", goals(1, 1, "penalties"), PERIOD)):
+            cli.never(c, what, *live(match, run=1, version=3, **wrong), "VALIDATION_FAILED", reason)
+        cli.now(c, *live(match, run=1, version=3, **goals(1, 1, "penalties", penalties=none)), touches=counted)
+        cli.never(c, "Minute im Elfmeterschießen", *live(match, run=1, version=4, **goals(1, 1, "penalties", minute=95, penalties={"home": 1, "away": 0})), "VALIDATION_FAILED", MINUTE)
         cli.never(c, "zweites Spiel auf demselben Feld", *live(waiting, run=1, version=0, **goals(0, 0, "first_half")), "CONFLICT", "läuft schon")
         draw = {"type": "played", "goals": {"home": 1, "away": 1}}
         cli.never(c, "unentschieden im K.-o.", "Hanna", "15", {"operation": "set", "match_id": match["id"], **draw, "confirm": True}, "VALIDATION_FAILED")

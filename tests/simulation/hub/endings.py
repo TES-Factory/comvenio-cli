@@ -6,18 +6,19 @@ import ought
 import stage
 from stage import VERA, WANDA
 
-CHANGED = ("CONFIRMATION_MISMATCH", "CONFLICT", "VALIDATION_FAILED")
+CHANGED = ("CONFIRMATION_MISMATCH", "CONFLICT")
 TYPED = ("Ida Nachgemeldet / Jobst Nachgemeldet", "Karin Zugabe / Lorenz Zugabe")
 CANCELS = {"ende": "absagen", "endgültig": True, "danach": "nur löschen"}
 RUN = ["Ticker", "Live-Stände", "Daumen", "Tipps", "Reaktionen"]
 RESETS = {"ende": "zurücksetzen", "danach": "vor dem Start", "verliert": ["Durchgänge", "Spiele", "Ergebnisse", "Endplätze", "Siegerehrung", *RUN], "bleibt": ["Anmeldungen", "Spielflächen"], "rückt_nach": True, "endgültig": True}
 
 
-def held(sim, t: str) -> dict[str, int]:
-    """How many of each thing a preview can name are there."""
+def held(sim, t: str, again: bool = False) -> dict[str, int]:
+    """How many of each thing a preview can name are there; `again`: without the news that registration is open (again),
+    which a reset writes anew."""
     count = lambda *tables, more="": sum(sim.rows(f"select count(*) as n from {x} where tournament_id = '{t}'{more}")[0]["n"] for x in tables)  # noqa: E731
     live = " and deleted_at is null"
-    told = " and kind not in ('tournament_opened', 'tournament_reset')"  # news of the play, not that registration is open (again)
+    told = " and kind not in ('tournament_opened', 'tournament_reset')" if again else ""
     return {"Durchgänge": count("t2_round", more=live), "Spiele": count("t2_game", "tn_match", more=live), "Ergebnisse": count("t2_game", "tn_match", more=f"{live} and result is not null and result::text <> 'null'"),
             "Endplätze": count("t2_placement", "tn_placement", more=live), "Ticker": count("t2_ticker", more=told), "Live-Stände": count("t2_live_step", more=live), "Daumen": count("t2_cheer"),
             "Tipps": count("t2_tip"), "Reaktionen": count("t2_reaction"), "Anmeldungen": count("t2_entry", more=live), "Spielflächen": count("t2_place", more=live)}
@@ -33,14 +34,14 @@ def endings(sim) -> None:
 
     with run.step("Hanna (Turnierleitung)", "VOR-6", "03 delete, 05 cancel und reset: ist das Turnier seit der Vorschau gestartet, beendet oder umbenannt, gilt die Bestätigung nicht mehr; eine Anmeldung mehr ändert daran nichts") as (c, out):
         evening = stage.Watten(sim, "Zwischendurch gestartet", ought.berlin(2027, 10, 2), tables=("Tisch 1", "Tisch 2"))
-        cli.never(c, "confirm, obwohl es nicht läuft", "Hanna", "03", order("delete", confirm=True), ("CONFLICT", "VALIDATION_FAILED"), "läuft nicht")
-        cli.never(c, "zurücksetzen vor dem Start", "Hanna", "05", reset(), ("CONFLICT", "VALIDATION_FAILED"))
+        cli.never(c, "confirm, obwohl es nicht läuft", "Hanna", "03", order("delete", confirm=True), "CONFLICT", "läuft nicht")
+        cli.never(c, "zurücksetzen vor dem Start", "Hanna", "05", reset(), "CONFLICT")
         cli.never(c, "löschen, dazwischen umbenannt", "Hanna", "03", order("delete"), CHANGED, between=lambda: evening.head(title="Neuer Name"))
         cli.never(c, "absagen, dazwischen gestartet", "Hanna", "05", order("cancel"), CHANGED, between=start)
         c.eq("es läuft", status(), [{"status": "running"}])
         cli.never(c, "zurücksetzen, dazwischen beendet", "Hanna", "05", reset(), CHANGED, between=lambda: (evening.beat(VERA, 5), evening.finish()))
         c.eq("es ist abgeschlossen", status(), [{"status": "finished"}])
-        cli.never(c, "absagen nach dem Abschluss", "Hanna", "05", order("cancel"), ("CONFLICT", "VALIDATION_FAILED"))
+        cli.never(c, "absagen nach dem Abschluss", "Hanna", "05", order("cancel"), "CONFLICT")
 
         evening = stage.Watten(sim, "Doch nicht gelöscht", ought.berlin(2027, 10, 3), tables=("Tisch 1", "Tisch 2"))
         cli.never(c, "löschen, dazwischen gestartet", "Hanna", "03", order("delete"), CHANGED, between=start)
@@ -55,10 +56,11 @@ def endings(sim) -> None:
 
     def loses(c, what: str, action: str, order_: dict, says: dict, there: tuple, after: str) -> None:
         """What the preview names as lost is there before and gone afterwards; everything else is as it was."""
-        before = held(sim, evening.t)
+        again = says["ende"] == "zurücksetzen"
+        before = held(sim, evening.t, again)
         c.eq(f"{what}: vorher vorhanden", [k for k in there if not before[k]], [])
         cli.order(c, "Hanna", action, order_, {"gegenstand": evening.title, **says})
-        c.eq(f"{what}: danach", held(sim, evening.t), {k: 0 if k in says["verliert"] else n for k, n in before.items()})
+        c.eq(f"{what}: danach", held(sim, evening.t, again), {k: 0 if k in says["verliert"] else n for k, n in before.items()})
         c.eq(f"{what}: Zustand", status(), [{"status": after}] if after else [])
 
     def takes_part(seq_of: str) -> None:
@@ -70,8 +72,8 @@ def endings(sim) -> None:
     with run.step("Hanna (Turnierleitung), Helga, Olaf", "VOR-7", "05 cancel und reset, 03 delete: was die Vorschau als verloren nennt, war da und ist weg, was bleibt, bleibt; Tipps, Reaktionen, Daumen, Ticker, Live-Stände, Ergebnisse gezählt") as (c, out):
         evening = stage.Watten(sim, "Abgesagt vor dem Start", ought.berlin(2027, 10, 16))
         tip()
-        loses(c, "Absage vor dem Start", "05", order("cancel"), {**CANCELS, "zustand": "open", "verliert": ["Tipps", "Reaktionen"], "bleibt": ["Anmeldungen"]}, ("Tipps", "Anmeldungen"), "cancelled")
-        cli.never(c, "nach der Absage wieder öffnen", "Hanna", "05", order("open"), ("CONFLICT", "VALIDATION_FAILED"))
+        loses(c, "Absage vor dem Start", "05", order("cancel"), {**CANCELS, "zustand": "open", "verliert": ["Ticker", "Tipps", "Reaktionen"], "bleibt": ["Anmeldungen"]}, ("Ticker", "Tipps", "Anmeldungen"), "cancelled")
+        cli.never(c, "nach der Absage wieder öffnen", "Hanna", "05", order("open"), "CONFLICT")
 
         def half_way(title: str, day: int) -> None:
             """A Watten evening after its first round, the second one drawn; everybody took part."""
@@ -107,11 +109,11 @@ def endings(sim) -> None:
         loses(c, "Tennis zurücksetzen", "05", reset(), {**RESETS, "zustand": "running"}, ("Spiele", "Ergebnisse", "Ticker", "Live-Stände", "Daumen", "Reaktionen", "Anmeldungen", "Spielflächen"), "open")
 
         half_way("Gelöscht mittendrin", 30)
-        cli.order(c, "Hanna", "03", order("delete", confirm=True), {"gegenstand": evening.title, "ende": "löschen", "zustand": "running", "verliert": ["Anmeldungen", "Spielflächen", "Spiele", "Ergebnisse", "Tipps", "Reaktionen"], "endgültig": True})
+        cli.order(c, "Hanna", "03", order("delete", confirm=True), {"gegenstand": evening.title, "ende": "löschen", "zustand": "running", "verliert": ["Anmeldungen", "Spielflächen", "Spiele", "Ergebnisse", "Ticker", "Tipps", "Reaktionen"], "endgültig": True})
         c.eq("auch Tipps, Reaktionen und Daumen sind gelöscht", {k: held(sim, evening.t)[k] for k in ("Tipps", "Reaktionen", "Daumen", "Ticker")}, {"Tipps": 0, "Reaktionen": 0, "Daumen": 0, "Ticker": 0})
         evening = stage.Watten(sim, "Nur ein Entwurf", ought.berlin(2027, 10, 31), pairs=())
         evening.control("draft")
-        cli.order(c, "Hanna", "03", order("delete"), {"gegenstand": evening.title, "ende": "löschen", "zustand": "draft", "verliert": ["Anmeldungen", "Spielflächen", "Tipps", "Reaktionen"], "endgültig": True})
+        cli.order(c, "Hanna", "03", order("delete"), {"gegenstand": evening.title, "ende": "löschen", "zustand": "draft", "verliert": ["Anmeldungen", "Spielflächen", "Ticker", "Tipps", "Reaktionen"], "endgültig": True})
 
     with run.step("Hanna (Turnierleitung)", "VOR-8", "05 reset mit Warteliste: wer nach dem Zurücksetzen nachrückt, steht in der Vorschau (turnier-rahmen v4, 2.5)") as (c, out):
         evening = stage.Balls(sim, "Tennis mit Warteliste", ought.berlin(2027, 11, 6, 9), "tennis", ("Vera", "Veit"), tables=("Platz 1",), order={"registration": {"open": True, "max_entries": 2}})

@@ -51,7 +51,7 @@ def venue(sim) -> None:
                   touches="object.object_layouts", effect=db(stored(), {"name": PLAN, "sport": "tennis", "version": 2, "items": 4, "gone": False}))
         cli.never(c, "alte Fassung", "Hanna", "plan", update(1), "CONFLICT", "aktuell ist Fassung 2")
         # the same plan once more: a PUT replaces the whole plan and counts its version up, also when nothing in it is different (objekt-anlage v1, 2.5)
-        cli.order(c, "Hanna", "plan", update(), {"plan": PLAN, "nichts": True}, touches="object.object_layouts", effect=db(stored(), {"name": PLAN, "sport": "tennis", "version": 3, "items": 4, "gone": False}))
+        cli.order(c, "Hanna", "plan", update(), {"plan": PLAN, "nichts": "nur die Fassung"}, touches="object.object_layouts", effect=db(stored(), {"name": PLAN, "sport": "tennis", "version": 3, "items": 4, "gone": False}))
         clash = [place("p1", "Centercourt", 200, 180), place("p2", "Platz 2", 300, 180), place("p4", "Centercourt", 800, 400)]
         c.ok("die Plätze überschneiden sich wirklich", ought.overlap(clash[0], clash[1]) and not ought.overlap(clash[0], clash[2]))
         for what, items, word in (("Überschneidung", clash[:2], "überschneidet sich"), ("doppelter Name", clash[::2], "je nur einmal"),
@@ -97,8 +97,10 @@ def venue(sim) -> None:
         c.eq("drei Sperren, ohne die Person dahinter", (len(blocks()), [x for x in ("created_by", "lifted_by") if x in str(cli.call("Helga", "block", {"operation": "list"}).result)]), (3, []))
         c.eq("gesperrt geht vor belegt", state(seen(one, two, three)), {one: "blocked", two: "blocked", three: "free"})
         c.eq("Buchungen bleiben", len(cli.objects("Hanna", "GET", f"/object-reservations/object/{ids[one]}").body), 3)
+        since = cli.place()
         cli.never(c, "neue Buchung in der Sperre", "Vera", "book", {"object_id": ids[two], "start_time": hour(10), "end_time": hour(11), "timezone": "Europe/Berlin", "title": "Trotzdem"},
                   ("CONFLICT", "VALIDATION_FAILED"))
+        c.eq("die Buchung geht gar nicht erst hinaus (-176)", cli.writes(cli.asked(since)), [])
         cli.never(c, "Ende vor dem Beginn", "Hanna", "block", {**rain, "end_time": hour(7)}, ("INVALID_INPUT", "VALIDATION_FAILED"))
 
     with run.step("Hanna (Turnierleitung)", "PLAN-5", "11 lift: eine von zwei Sperren, dann die letzte; zweimal aufheben; danach wieder buchbar; Plan löschen") as (c, out):

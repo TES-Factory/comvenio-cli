@@ -47,12 +47,14 @@
   "SPIEL-13": "dasselbe bei verdeckten Ergebnissen",
   "SPIEL-14": "Antwort verloren: mit neuem Schlüssel und gleicher Kennung genau einmal gespeichert",
   "SPIEL-15": "Übernahme des Tisches durch Spielende",
+  "SPIEL-16": "Spielende melden den Live-Stand des eigenen Spiels (B-2026-12-22-18-177)",
+  "SPIEL-17": "Live-Stand der Spielenden, wenn nur die Leitung Ergebnisse einträgt (B-2026-12-22-18-194)",
   "SICHT-1": "Spiele und Verlauf beim Watten",
   "SICHT-2": "Daumendrücken",
   "SICHT-3": "Ticker beim Watten",
   "SICHT-4": "Ticker und Verlauf bei Tennis und Fußball nach bestätigten Ergebnissen (B-2026-12-22-18-173)",
-  "SICHT-5": "Turniere eines Vereins, je nach Person",
-  "SICHT-6": "Jugend ohne Namen",
+  "SICHT-5": "Turniere eines Vereins, je nach Person, auch ohne Leserecht",
+  "SICHT-6": "Jugend ohne Namen, auch mit Konto; U23 und ungeklärt als Nummern, Erwachsene und Ü30 mit Namen",
   "RANG-1": "Ranglisten über drei Ausgaben",
   "RANG-2": "Chronik",
   "RANG-3": "direkter Vergleich",
@@ -85,51 +87,22 @@
  "hinweise": [
   "Echt: comvenio-cli und Connector {cli}, tournament-service {tournament}, object-service {object}, member-service {member} und notify-service {notify}, PostgreSQL 18 und Redis. {befehle} Aufrufe der CLI, jeder ein eigener Prozess.",
   "Nachgebildet mit dem Aufbau von SIM1 ({sim1}) und SIM4 (tests/simulation/clubs): Anmeldung, Gateway, Rollen, Vereine, Benutzer, dazu Resend und die Push-Anbieter hinter einem sperrenden Proxy. Kein Aufruf verließ den Rechner. Alle Vereine, Personen und Zugänge sind erfunden.",
-  "Der geprüfte Commit ist der Kopf des Zweigs mit diesem Treiber. Außerhalb von tests/simulation/hub ist er gleich feature/tournament-hub-actions @ afbc3c1d2227d97af76ea402f5355d331e0780b9 (Pull Request 495).",
+  "Der geprüfte Commit ist der Kopf des Zweigs mit diesem Treiber. Außerhalb von tests/simulation/hub ist er gleich feature/tournament-hub-actions @ 0f7dc3ac18faf50197fb11813c879e676c0fb634 (Pull Request 495).",
   "Die CLI ist wie auf einem Server mit einem Maschinenzugang angemeldet, nicht über den Browser; je Person gelten eigene Rechte und eigene Scopes.",
-  "Die Dienste stehen fest auf einem Stand. Beim tournament-service ist es 4c18da0 (Zweig fix/takeover-by-players, Pull Request 132) auf origin/dev c79492e; die Korrektur ist beim Lauf noch nicht auf dev. Auf origin/dev sind seit dem hier genutzten Stand beim object-service (12528ef) nur Pakete angehoben, beim notify-service (512646d) öffnen Mitteilungen zu Turnieren ihre Seite und Texte zu Aufgaben sind neu, beim member-service (33f2864) sind Urkunden und Ehrenbriefe geändert. Der Lauf verschickt Mitteilungen an Vereine und zählt sie; ihren Link prüft er nicht.",
-  "Ablehnungen durch das Eingabeschema tragen einen englischen Rahmen („Invalid arguments for tool …“) um den deutschen Grund, drei Kennungen stehen als Code hinter dem Satz (live_version_conflict, live_invalid, clubs_not_found). Der Satz selbst ist geprüft, Rahmen und Code sind Kleinigkeiten.",
+  "Die Dienste stehen fest auf einem Stand. Beim tournament-service ist es 4c18da0 (Pull Request 132), inzwischen auf origin/dev zusammengeführt als 14fc9fd mit demselben Inhalt. Auf origin/dev sind seit dem hier genutzten Stand beim object-service (12528ef) nur Pakete angehoben, beim notify-service (512646d) öffnen Mitteilungen zu Turnieren ihre Seite und Texte zu Aufgaben sind neu, beim member-service (33f2864) sind Urkunden und Ehrenbriefe geändert. Der Lauf verschickt Mitteilungen an Vereine und zählt sie; ihren Link prüft er nicht.",
+  "Ablehnungen durch das Eingabeschema tragen einen englischen Rahmen („Invalid arguments for tool …“) um den deutschen Grund; bei live_version_conflict, live_invalid und clubs_not_found steht der Code hinter dem Satz. Der Satz selbst ist geprüft, Rahmen und Code sind Kleinigkeiten.",
   "Mitteilungen über eine Auslosung verschickt der Dienst nach seiner Antwort; die Prüfsumme über die Mitteilungen lässt sie aus, weil sie auf einem ausgelasteten Rechner erst beim nächsten Befehl ankommen.",
-  "Bekannt und im Soll berücksichtigt: B-2026-12-22-18-170 bis -172 und -176 bis -178. Behoben und geprüft: -173 (SICHT-4), -174 (VOR-4), -175 (STA-3), -187 (eine abgelehnte Anmeldung hieß halb geschrieben, STA-2), -189 (das Zurücksetzen verschwieg das Nachrücken, VOR-8) und die Übernahme des Tisches durch Spielende im tournament-service (SPIEL-15).",
+  "Bekannt und im Soll berücksichtigt: B-2026-12-22-18-170 bis -172 und -178. Behoben und geprüft: -173 (SICHT-4), -174 (VOR-4), -175 (STA-3), -176 (eine Sperre lehnt eine neue Buchung schon vor der Bestätigung ab, PLAN-4), -177 (Spielende melden den Live-Stand des eigenen Spiels, SPIEL-16), -187 (eine abgelehnte Anmeldung hieß halb geschrieben, STA-2), -189 (das Zurücksetzen verschwieg das Nachrücken, VOR-8), -193 (wer nicht mitspielt, las, das Spiel gebe es nicht, SPIEL-16), -194 (die Vorschau versprach Live-Stände der Spielenden, die der Dienst nur der Leitung erlaubt, SPIEL-17), -195 (falsche Einladung STA-3, Fassung eines unveränderten Plans PLAN-2, Ablehnungen wegen des Zustands SPIEL-8 und VOR-6, Gründe bei abgelehnten Live-Ständen SPIEL-9, SPIEL-11 und SPIEL-16, fremde Pläne lesen RECHT-3, Ticker bei Absage und Löschen VOR-7) und die Übernahme des Tisches durch Spielende im tournament-service (SPIEL-15).",
+  "Die Vorschau von 03 update nennt die Ausgabe mit einer gekürzten Kennung statt mit ihrem Titel; so verlangt es turnier-hub-oberflaeche v6 § 4.2 (keine Freitexte bei Namens- und Sachtiteln).",
   "Keine Ansicht erwartet: Die CLI hat keine Oberfläche.",
-  "Nicht geprüft: die gestufte Siegerehrung (der Dienst läuft ohne ihren Schalter, wie ohne die Umstellung), Anmeldung über den Browser, der echte Gateway und role-service, andere Clients des Connectors als die CLI, die Ausgabe ohne --json, ein Connector mit der Umgebung production, Aufgaben des Turnierdienstes nach Zeitplan, zwei Aufträge im selben Augenblick."
+  "Nicht geprüft: die gestufte Siegerehrung (der Dienst läuft ohne ihren Schalter, wie ohne die Umstellung), Anmeldung über den Browser, der echte Gateway und role-service, andere Clients des Connectors als die CLI, die Ausgabe ohne --json, ein Connector mit der Umgebung production, Aufgaben des Turnierdienstes nach Zeitplan, zwei Aufträge im selben Augenblick, Live-Stände von Spielenden beim Fußball (die Mannschaften dieses Laufs haben keine Konten; die Gründe der Ablehnungen sind dort als Leitung geprüft)."
  ],
  "kleinigkeiten": [
-  {
-   "gegenstand": "STA-3",
-   "art": "unclear",
-   "beobachtung": "Eine Anmeldung mit falschem Einladungslink wird richtig abgelehnt, der Satz spricht aber allgemein von einer Kennung, die zu keinem Eintrag gehört. Der eigene Satz der CLI für invitation_not_found („Diese Einladung gibt es für dieses Turnier nicht …“) erscheint nie, weil 404 den Grund verliert. Älter als die Änderung.",
-   "erwartung": "Der eigene Satz über die Einladung."
-  },
   {
    "gegenstand": "PLAN-2",
    "art": "unclear",
    "beobachtung": "Eine Ablehnung durch das Eingabeschema trägt einen englischen Rahmen („Invalid arguments for tool … at input.…“) um den deutschen Grund. Allgemeines Verhalten der CLI, älter als die Änderung.",
    "erwartung": "Nur der deutsche Satz."
-  },
-  {
-   "gegenstand": "PLAN-2",
-   "art": "implausible",
-   "beobachtung": "Ein Plan, der unverändert gespeichert wird, bekommt eine neue Fassung (so der Vertrag), die Vorschau sagt aber „Es ändert sich nichts.“ Eine Übernahme mit der alten Fassung wird danach abgelehnt.",
-   "erwartung": "Die Vorschau nennt die neue Fassung."
-  },
-  {
-   "gegenstand": "STA-9",
-   "art": "unclear",
-   "beobachtung": "Die Vorschau von 03 update nennt die Ausgabe mit einer gekürzten Kennung statt mit ihrem Titel. Älter als die Änderung.",
-   "erwartung": "Der Titel der Ausgabe, wie bei Löschen und Absagen."
-  },
-  {
-   "gegenstand": "SPIEL-8",
-   "art": "unclear",
-   "beobachtung": "Spricht der Stand des Spiels oder Turniers dagegen (schon bestätigt, läuft schon), meldet die CLI VALIDATION_FAILED mit „Ein Feld fehlt, ist zu viel oder hat das falsche Format.“; der richtige Grund steht erst dahinter. Der Dienst antwortet 409.",
-   "erwartung": "CONFLICT, wie beim Dienst."
-  },
-  {
-   "gegenstand": "SPIEL-11",
-   "art": "unclear",
-   "beobachtung": "Lehnt der Dienst einen Live-Stand ab (live_invalid), sagt der Satz nicht, was daran falsch ist, etwa zwei Tore auf einmal. Der Grund steht nur als Code in t2_reason. Älter als die Änderung.",
-   "erwartung": "Ein Satz mit dem Grund."
   },
   {
    "gegenstand": "RECHT-1",
@@ -139,21 +112,9 @@
   },
   {
    "gegenstand": "RECHT-3",
-   "art": "unclear",
-   "beobachtung": "Wer den Plan eines anderen Vereins nur lesen will, bekommt „Anlagenpläne ändert nur, wer in der Abteilung des Plans Objekte verwalten darf“.",
-   "erwartung": "Ein Satz über das Lesen."
-  },
-  {
-   "gegenstand": "RECHT-3",
    "art": "implausible",
    "beobachtung": "Der object-service nimmt beim Anlegen eines Plans die Kennung einer Abteilung eines anderen Vereins an; der Plan gehört dem eigenen Verein, im anderen entsteht nichts. Bestand des Dienstes.",
    "erwartung": "Eine Abteilung des eigenen Vereins."
-  },
-  {
-   "gegenstand": "VOR-7",
-   "art": "implausible",
-   "beobachtung": "Bei einer Absage vor dem Start löscht der Dienst auch die eine Tickermeldung, dass die Anmeldung offen ist; die Vorschau nennt nur Tipps und Reaktionen.",
-   "erwartung": "Auch der Ticker ist genannt."
   }
  ]
 }

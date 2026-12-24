@@ -16,6 +16,7 @@ from faults import TOOLS, Fault
 COMMIT = base.EXPECT["dienste"]["tournament"]
 COPY = f"fault-tournament-{COMMIT[:10]}"  # beside the copy of the CLI
 SERVICE = f"../{COPY}/app/"
+ACCESS, HIDDEN = SERVICE + "v2/access.py", 'or (t.results_hidden and body.get("takeover"))'
 PREVIEW, VENUES = TOOLS + "hub-preview.ts", "apps/mcp-server/src/tools/booking-object-task/venue-preview.ts"
 
 faults.FAULTS = {
@@ -53,6 +54,22 @@ faults.FAULTS = {
     "partner-fehlen": Fault("Von zwei gezogenen Partnern steht nur einer da", PREVIEW, 'numbers.join(" und ")', "numbers[0]", "helping", ("SPIEL-12",)),
     "verdeckt-verschwiegen": Fault("Bei verdeckten Ergebnissen behauptet die Vorschau, auf der Fläche liege kein Spiel", PREVIEW, "if (plan.my_points !== undefined) return", "if (false) return", "helping", ("SPIEL-13",)),
     "ohne-uebernahme": Fault("Spielende können den Tisch nicht übernehmen", TOOLS + "handlers.ts", '"/claim"), { body: pick(["name", "takeover", ...WRITER_GUARD])', '"/claim"), { body: pick(["name", ...WRITER_GUARD])', "helping", ("SPIEL-15",)),
+    "dienst-ohne-uebernahme": Fault("Der Dienst lehnt die Übernahme durch Spielende auch bei offenen Ergebnissen ab", ACCESS, HIDDEN, 'or body.get("takeover")', "helping", ("SPIEL-15",)),
+    "dienst-uebernahme-verdeckt": Fault("Der Dienst erlaubt die Übernahme durch Spielende auch bei verdeckten Ergebnissen", ACCESS, HIDDEN, "or False", "helping", ("SPIEL-15",)),
+    "dienst-ohne-nummer": Fault("Der Dienst verschweigt Spielenden die Nummer des letzten Eintrags auch bei offenen Ergebnissen", ACCESS,
+                                "request.state.restricted_result = t.results_hidden", "request.state.restricted_result = True", "playing", ("SPIEL-5",)),
+    "fremde-seite": Fault("Der Dienst lässt jede angemeldete Person den Live-Stand eines Spiels melden und lesen", SERVICE + "ansicht/live.py",
+                          "if not frame.may_report(t.frame_settings, sides, uid):", "if False:", "reporting", ("SPIEL-16",)),
+    "stand-verschwiegen": Fault("Bei überholter Fassung fehlt Spielenden der aktuelle Live-Stand", "apps/mcp-server/src/public-tool-error.ts",
+                                '(actionId === "cai.turnier.15.matches" || actionId === "cai.turnier.12.play")', '(actionId === "cai.turnier.15.matches")', "reporting", ("SPIEL-16",)),
+    "trotzdem-verschwiegen": Fault("Die Vorschau verspricht Spielenden Live-Stände, die der Dienst nur der Leitung erlaubt (B-2026-12-22-18-194)", TOOLS + "hub-edition.ts",
+                                   'change.live_scores === "reporters" && !mayReport(change, state)', "false", "reporting", ("SPIEL-17",)),
+    "falscher-satz": Fault("Bei abgelehnten Live-Ständen fehlt, dass ein Match-Tiebreak statt des letzten Satzes gemeint ist", "packages/connector-contracts/src/public-errors.ts",
+                           " Spielt das Turnier statt des letzten Satzes einen Match-Tiebreak, gehört match_tiebreak: true dazu.", "", "reporting", ("SPIEL-16",)),
+    "ohne-grund": Fault("Ein abgelehnter Live-Stand nennt keinen Grund (B-2026-12-22-18-195)", "packages/connector-contracts/src/tournament-live.ts",
+                        "refusal.t2_reason_detail ?? `live_${refusal.t2_reason}`", "refusal.t2_reason_detail ?? refusal.detail", "playing", ("SPIEL-9", "SPIEL-11")),
+    "sperre-frei": Fault("Die Prüfung vor einer Buchung kennt Sperren nicht (B-2026-12-22-18-176)", "apps/mcp-server/src/tools/booking-object-task/availability.ts",
+                         "mergeBusySlots([...busy, ...blocked])", "mergeBusySlots([...busy])", "venue", ("PLAN-4",)),
     "kennung-verloren": Fault("Die eigene Kennung einer Eingabe geht am Tisch verloren", TOOLS + "hub-results.ts", "export const TABLE_GUARD = Object.keys(tableGuard);",
                               'export const TABLE_GUARD = Object.keys(tableGuard).filter((key) => key !== "client_op_id");', "unsure", ("SPIEL-14",)),
     # the view
@@ -60,7 +77,9 @@ faults.FAULTS = {
                            "result: z.union([oResult, z.object(ballResult).partial().strip()]).nullable(),", "result: oResult.nullable(),", "viewing", ("SICHT-4",)),
     "jugendname": Fault("Der Dienst zeigt Namen auch bei Jugend", SERVICE + "ansicht/names.py",
                         'if t.age_class != "adults" or t.public_names != "names" or not t.names_informed_at or t.anonymized_at is not None:', "if t.anonymized_at is not None:", "viewing", ("SICHT-6",)),
-    "fremder-verein": Fault("Der Dienst zeigt eine Ausgabe für Mitglieder auch anderen Vereinen", SERVICE + "ansicht/view.py",
+    "grenze-u23": Fault("U23 gilt schon als erwachsen", SERVICE + "shared/sport_register.py", 'return "youth" if key.startswith("U") else "adults"', 'return "youth" if key.startswith("U") and key != "U23" else "adults"',
+                        "viewing", ("SICHT-6",)),
+    "ohne-leserecht": Fault("Der Dienst zeigt eine Ausgabe für Mitglieder auch ohne Leserecht im Verein", SERVICE + "ansicht/view.py",
                             'return level >= LEVELS.get(visibility or "admins", 2)', 'return visibility == "members" or level >= LEVELS.get(visibility or "admins", 2)', "viewing", ("SICHT-5",)),
     "reihenfolge": Fault("Die Ordnung der Rangliste geht verloren", TOOLS + "handlers.ts", '"track_id", "competition", "order", "after", "limit"]', '"track_id", "competition", "after", "limit"]', "annals", ("RANG-1",)),
     "verdeckt": Fault("Eine verdeckte Ausgabe zählt schon in der Rangliste", SERVICE + "ansicht/results.py", "base = [t for t in base if not t.results_hidden]", "base = list(base)", "annals", ("RANG-5",)),
@@ -77,6 +96,8 @@ faults.FAULTS = {
     "ende-ungebunden": Fault("Das Löschen gilt auch, wenn das Turnier seit der Vorschau gestartet ist", TOOLS + "preview.ts", "const bound = loses ? {", "const bound = false ? {", "endings", ("VOR-6",)),
     "verlust-verschwiegen": Fault("Dass die Daumen verloren gehen, fehlt in der Vorschau der Absage", TOOLS + "preview.ts", '"Ticker, Live-Stände, Daumen, Tipps und Reaktionen werden gelöscht. Anmeldungen, Spiele',
                                   '"Ticker, Live-Stände, Tipps und Reaktionen werden gelöscht. Anmeldungen, Spiele', "endings", ("VOR-7",)),
+    "ticker-verschwiegen": Fault("Dass bei einer Absage vor dem Start der Ticker verloren geht, fehlt in der Vorschau (B-2026-12-22-18-195)", TOOLS + "preview.ts",
+                                 '"Ticker, Tipps und Reaktionen werden gelöscht. Anmeldungen bleiben."', '"Tipps und Reaktionen werden gelöscht. Anmeldungen bleiben."', "endings", ("VOR-7",)),
     "nachruecken-verschwiegen": Fault("Dass beim Zurücksetzen Wartende nachrücken, fehlt in der Vorschau", TOOLS + "preview.ts", " Wer auf der Warteliste steht, kann nachrücken.", "", "endings", ("VOR-8",)),
     # secrets
     "link-im-protokoll": Fault("Der Connector schreibt Einladungslinks ins Protokoll", TOOLS + "handlers.ts", "  const rows = Array.isArray(value) ? value : [];\n  return { invitations: rows.map((row) => {",

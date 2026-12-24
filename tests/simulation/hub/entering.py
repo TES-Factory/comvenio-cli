@@ -54,7 +54,7 @@ def entering(sim) -> None:
                   touches=f"{head} tournament.t2_entry tournament.t2_solo")
         c.eq("genau diese Paare", rows(f"select name, start_no, status from t2_entry where tournament_id = '{evening.t}' order by start_no"),
              [{"name": pair(two), "start_no": n, "status": "confirmed"} for n, two in enumerate((VERA, WANDA), 1)])
-        cli.never(c, "noch einmal paaren", "Hanna", "11", {**versioned("pair", pairs=[ids(VERA)])}, ("CONFLICT", "NOT_FOUND", "VALIDATION_FAILED"))
+        cli.never(c, "noch einmal paaren", "Hanna", "11", {**versioned("pair", pairs=[ids(VERA)])}, "CONFLICT")
 
     with run.step("Hanna (Turnierleitung), Helga, Olaf, Heiko (prüft Meldungen), Rosa (Ergebnishelfer)", "STA-3", "11 invitations_*: Link nur einmal gezeigt, eine Nutzung, widerrufen; Einladungslinks nur mit dem Recht, Turniere zu verwalten (-175)") as (c, out):
         version = evening.now["version"]
@@ -68,7 +68,8 @@ def entering(sim) -> None:
         c.eq("gespeichert ist nur ein Abdruck", [t for t in tokens if t in str(rows(f"select * from t2_invitation where tournament_id = '{evening.t}'"))], [])
         solo = lambda **more: order("register", **{"as": "solo", "display_name": "Helga Mitläufer", "notice": 2, **more})  # noqa: E731
         cli.never(c, "ohne Link", "Helga", "11", solo(), ("PERMISSION_DENIED", "CONFLICT", "VALIDATION_FAILED"), "Einladung")
-        cli.never(c, "falscher Link", "Helga", "11", solo(invitation_token="x" * 32), "NOT_FOUND", "nicht gefunden")
+        for what, wrong in (("falscher Link", solo(invitation_token="x" * 32)), ("falscher Link, nur nachgesehen", order("options", invitation_token="x" * 32))):
+            cli.never(c, what, "Helga", "11", wrong, "NOT_FOUND", "diese Einladung gibt es nicht")
         cli.do("Helga", "11", solo(invitation_token=tokens[0]))
         used = "select uses, revoked_at is not null as revoked from t2_invitation where tournament_id = '%s' order by created_at, id" % evening.t
         c.eq("ein Link ist verbraucht", sorted(x["uses"] for x in rows(used)), [0, 1])
