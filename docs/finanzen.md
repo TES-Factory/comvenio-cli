@@ -216,7 +216,11 @@ und `entry_id`. Ob das Geld schon geflossen ist, beantwortet ein Mensch, nie ein
   oder zum Teil: Die Vorschau nennt ihren Betrag und was danach offen bleibt. Für diesen Betrag folgt
   keine Erstattung mehr, deshalb endet der Befehl mit der Vorschau; erst `comvenio action confirm …`
   hängt den Beleg an. Trägt die Buchung schon einen eigenen Beleg oder liegt sie in einem anderen
-  Haushaltsplan, wird ihr nur die Auslage zugeordnet; Buchung und Belegdatei bleiben, wie sie sind.
+  Haushaltsplan, wird ihr nur die Auslage zugeordnet; die Buchung bleibt, wie sie ist. Liegt der Beleg
+  der Auslage noch im Belegeingang, zieht er fest in den Haushaltsplan der Buchung um. Ist die Buchung
+  der Auslage schon zugeordnet, sagt es die Meldung (`entry_pays_claim_already`), zu tun ist dann nichts.
+  Eine Umbuchung zwischen Konten oder Abteilungen und eine Bestandskorrektur bezahlen keine Auslage
+  (`entry_no_payout`).
   Ein Beleg des Vereins, der keine Auslage ist, wird wie bisher gleich angehängt. „Nicht anhängbar“ in
   der Meldung heißt: Die Buchung ist höher als der offene Betrag oder steht nicht auf einer Kasse oder
   einem Bankkonto.
@@ -231,6 +235,17 @@ und `entry_id`. Ob das Geld schon geflossen ist, beantwortet ein Mensch, nie ein
 Freigabe wartet (`comvenio finance entry-approve <entry-id>`). Der Beleg gehört danach zu dieser
 Buchung, und die Auslage ist erledigt. Wird die Buchung storniert, ist die Auslage wieder offen: Sie
 lässt sich neu erstatten, bei falschem Betrag vorher mit `receipt_approve_claim` berichtigen.
+
+**Der Beleg einer Auslage an einer weiteren Buchung.** Jede Ausgabe mit dem Beleg einer Auslage zählt
+als ihre Auszahlung und darf nicht höher sein als das, was noch offen ist. Das gilt beim Buchen von Hand
+(`entry-create`, `entry_create`), beim ungeplanten Buchen (`entry_create_unplanned`), wenn eine
+bestehende Buchung den Beleg bekommt (`entry-update`, `receipt`), und bei einer Kreditrate
+(`instalment_book`, Zins und Tilgung zusammen). Sonst lehnt der Dienst mit `claim_receipt_overbooked` ab
+und bucht nichts. Eine andere Ausgabe braucht ihren eigenen Beleg. Solange die Auslage offen ist, wartet
+ihr Beleg im Belegeingang; diese Wege enden dann mit `receipt_scan_open`, und zugeordnet wird er mit
+`expense_claim_settle` oder `receipt_attach`. Nur nach dem Storno einer Buchung mit diesem Beleg lässt
+sich die Auslage auch von Hand (`entry-create`, `entry_create`) neu buchen, höchstens über das, was offen
+ist (`amount_mismatch`).
 
 **Eine erstattete Auslage berichtigen.** Ihr anerkannter Betrag bleibt fest, solange die Auszahlung
 gebucht ist, und die Buchung lässt sich nicht über den offenen Betrag erhöhen (`amount_mismatch`). Der

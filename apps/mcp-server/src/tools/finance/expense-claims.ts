@@ -10,7 +10,8 @@
 //   service moves no money. A reversal of the entry opens the claim again.
 // - receipt_attach with the receipt of a claim pays the claim with an entry that is booked already,
 //   as a whole or in part; for that amount no payout follows, so its preview says it. An entry with a
-//   receipt of its own or in another plan stays as it is, only the claim is linked.
+//   receipt of its own or in another plan stays as it is, only the claim is linked. An entry that pays
+//   the claim already is no failure: the preview says that the step is done.
 // - claim_maybe_paid: an entry may have paid the claim already. Only a person says it did not: the
 //   refusal names the entries, and the preview with not_paid_by asks about each of them.
 // - The two critical steps read the state for the preview and again for the confirmed call
@@ -235,6 +236,10 @@ export function claimMaybePaid(cause: unknown, coded: JsonValue | null): void {
 function refused(key: string, code: string, context: RequestContext, kind: "CONFLICT" | "VALIDATION_FAILED" = "CONFLICT", reason?: string): Error {
   const notes = reason === undefined ? sentences(key, code) : [NOTHING_DONE[key]!, reason];
   return withRefusalNotes(createConnectorError({ code: kind, message: notes.join(" "), detail: code, request_id: context.request_id, retryable: false }), notes);
+}
+/** receipt_attach once more: the entry pays the claim already. Said as done, never behind "nothing attached". */
+function attachedAlready(reason: string, context: RequestContext): Error {
+  return withRefusalNotes(createConnectorError({ code: "CONFLICT", message: reason, detail: "entry_pays_claim_already", request_id: context.request_id, retryable: false }), [reason]);
 }
 function noConfirmation(key: string, reason: string, context: RequestContext): Error {
   const notes = [NOTHING_DONE[key]!, reason];
@@ -477,13 +482,17 @@ function suspectQuestion(entries: readonly Suspect[], form: Form["entries"]): st
     : `Frage an den Menschen, der bestätigt: Hat eine dieser Buchungen diese Auslage schon bezahlt: ${listed.join("; ")}? Nur bestätigen, wenn keine davon; sonst wird sie doppelt bezahlt.`;
 }
 
+/** The entries the service counts for the claim (payouts), null for one that cannot be read; null without the list. */
+function payoutsOf(claim: JsonObject): (Suspect | null)[] | null {
+  return Array.isArray(claim.payouts) ? claim.payouts.map((value) => { const row = record(value); return suspectOf({ ...row, id: row.entry_id ?? null }); }) : null;
+}
 /**
  * What the claim still gets, as the service says it: open_amount_cents (approved less its standing
  * entries) and those entries. An older service names neither; the amount is never computed here.
  */
 function openAmount(key: string, claim: JsonObject, context: RequestContext): { open: number; payouts: Suspect[] } {
   const open = cents(claim.open_amount_cents);
-  const rows = Array.isArray(claim.payouts) ? claim.payouts.map((value) => { const row = record(value); return suspectOf({ ...row, id: row.entry_id ?? null }); }) : null;
+  const rows = payoutsOf(claim);
   if (open === null || open < 0 || rows === null || rows.includes(null)) throw noConfirmation(key, OPEN_UNREADABLE, context);
   return { open, payouts: rows.filter((row): row is Suspect => row !== null) };
 }
@@ -552,6 +561,11 @@ async function settlePreview(input: JsonObject, context: RequestContext, client:
   ]);
 }
 
+/** Money that stays in the club pays no claim (claim_payouts.NO_EXPENSE). */
+const NO_PAYOUT: Readonly<Record<string, string>> = {
+  ACCOUNT_TRANSFER: "eine Umbuchung zwischen Geldkonten", DEPARTMENT_TRANSFER: "eine Umbuchung zwischen Abteilungen", OPENING_CORRECTION: "eine Bestandskorrektur",
+};
+
 /** receipt_attach: null for a receipt of the club; else what the entry pays and what stays open. */
 async function attachPreview(input: JsonObject, context: RequestContext, client: ComvenioApiClient): Promise<Shown | null> {
   const scan = assertHerkunft(await request(client, context, "GET", `/receipt-scans/${String(input.scan_id)}`), context, "Eingangsbeleg");
@@ -559,25 +573,33 @@ async function attachPreview(input: JsonObject, context: RequestContext, client:
   const no = (code: string, reason: string) => refused(RECEIPT_ATTACH, code, context, "CONFLICT", reason);
   const claim = record(scan.claim);
   if (text(claim.id) === null) throw no("claim_missing", REFUSAL_SENTENCES.claim_missing!);
+  const entryId = text(record(input.data).entry_id);
+  if (entryId === null) throw noConfirmation(RECEIPT_ATTACH, UNREADABLE, context);
+  // Among the entries the service counts already. An approved claim with nothing open is the exception: there the service
+  // takes the entry once more and settles the claim with it.
+  const counted = (payoutsOf(claim) ?? []).find((payout) => payout?.id.toLowerCase() === entryId.toLowerCase()) ?? null;
+  const left = cents(claim.open_amount_cents);
+  if (counted !== null && left !== null && (left > 0 || claim.status === "PAID")) {
+    throw attachedAlready(`Buchung ${suspectWords(counted, false)} zählt schon zur ${named("Auslage", claim.title, claim.id)}. ${left > 0 ? `Offen sind noch ${euro(left)}; den Rest mit expense_claim_settle erstatten.` : "Von ihr ist nichts mehr offen."}`, context);
+  }
   // Not approved yet: the entry approves the claim with its full amount (receipt_assignment._refuse_claim_payout).
   const approves = OPEN_SCAN.includes(String(scan.status)) && claim.status === "SUBMITTED";
   if (!approves && (scan.status !== "APPROVED" || claim.status !== "APPROVED")) throw no("receipt_scan_processed", `Die Auslage ist schon bezahlt oder abgelehnt, oder ihr Beleg wird gerade ausgewertet. Den Stand zeigt ${SHOW_SCAN}.`);
   const approved = (approves ? null : cents(claim.approved_amount_cents)) || cents(claim.amount_cents);
   if (!approved) throw noConfirmation(RECEIPT_ATTACH, UNREADABLE, context);
   const { open, payouts } = approves ? { open: approved, payouts: [] } : openAmount(RECEIPT_ATTACH, claim, context);
-  const entryId = text(record(input.data).entry_id);
-  if (entryId === null) throw noConfirmation(RECEIPT_ATTACH, UNREADABLE, context);
   const row = assertHerkunft(await request(client, context, "GET", `/entries/${entryId}`), context, "Buchung");
   if (text(row.reversal_of_entry_id) !== null) throw refused(RECEIPT_ATTACH, "entry_reversal_fixed", context);
+  const stays = Object.hasOwn(NO_PAYOUT, String(row.source_type)) ? NO_PAYOUT[String(row.source_type)]! : null;
+  if (stays !== null) throw no("entry_no_payout", `Die Buchung ist ${stays}: Das Geld bleibt im Verein. Eine andere Buchung wählen oder die Auslage mit expense_claim_settle erstatten.`);
   if (text(row.reversed_by_entry_id) !== null) throw refused(RECEIPT_ATTACH, "entry_already_reversed", context);
   if (!cents(row.expense_cents)) throw no("amount_mismatch", "Eine Auslage bezahlt nur eine Ausgabe. Diese Buchung ist keine; bitte eine andere wählen.");
   const entry = suspectOf(row);
   if (entry === null) throw noConfirmation(RECEIPT_ATTACH, UNREADABLE, context);
-  // An entry the service counts already takes nothing off the open amount again.
-  const counted = payouts.some((payout) => payout.id.toLowerCase() === entry.id.toLowerCase());
   if (approves && entry.cents !== open) throw no("amount_mismatch", `Die Auslage ist noch nicht anerkannt; dafür braucht es eine Buchung über genau ${euro(open)}. Sonst zuerst mit receipt_approve_claim anerkennen.`);
-  if (!counted && entry.cents > open) throw no("amount_mismatch", `Die Buchung geht über ${euro(entry.cents)}, offen sind aber nur ${euro(open)}. Eine passende Buchung wählen oder zuerst den anerkannten Betrag mit receipt_approve_claim berichtigen.`);
-  const rest = counted ? open : open - entry.cents;
+  // Counted already (nothing is open, see above): it takes nothing off the open amount again.
+  if (counted === null && entry.cents > open) throw no("amount_mismatch", `Die Buchung geht über ${euro(entry.cents)}, offen sind aber nur ${euro(open)}. Eine passende Buchung wählen oder zuerst den anerkannten Betrag mit receipt_approve_claim berichtigen.`);
+  const rest = counted === null ? open - entry.cents : open;
   // receipt_assignment.attach: with a receipt of its own or in another plan than the file only the claim is linked.
   const ownReceipt = text(row.receipt_file_id);
   const fixed = text(scan.assigned_plan_id);
@@ -587,11 +609,13 @@ async function attachPreview(input: JsonObject, context: RequestContext, client:
     type: "claim_payment", scan_id: input.scan_id ?? null, claim_id: claim.id ?? null, title: plain(claim.title), entry_id: entry.id, journal_number: entry.number, booking_date: entry.day, amount_cents: entry.cents,
     open_cents: open, open_after_cents: rest, payouts: payoutRows(payouts), approves_claim: approves, links_only: linksOnly, books_entry: false, reversal_reopens_claim: true,
   }, ({ name: max, entries }) => [
-    linksOnly ? `${named("Auslage", claim.title, claim.id, max)} der Buchung ${suspectWords(entry, entries === "full")} zuordnen. Buchung und Belegdatei bleiben, wie sie sind.`
+    // From the inbox the file moves into the plan of the entry in any case and stays there (receipt_assignment._move).
+    linksOnly ? `${named("Auslage", claim.title, claim.id, max)} der Buchung ${suspectWords(entry, entries === "full")} zuordnen. ${fixed === null
+      ? "Die Buchung bleibt, wie sie ist; die Belegdatei der Auslage zieht aus dem Belegeingang fest in den Haushaltsplan der Buchung um." : "Buchung und Belegdatei bleiben, wie sie sind."}`
       : `Beleg der ${named("Auslage", claim.title, claim.id, max)} an Buchung ${suspectWords(entry, entries === "full")} hängen.`,
     payouts.length === 0 ? null : approvedWords(approved, payouts, entries),
     approves ? `Die Auslage ist noch nicht anerkannt: Die Buchung erkennt sie mit ${euro(open)} an und bezahlt sie ganz, danach ist nichts mehr offen.`
-      : counted ? `Die Buchung zählt schon zu dieser Auslage: Offen bleiben ${euro(open)}.`
+      : counted !== null ? "Die Buchung zählt schon zu dieser Auslage, offen ist nichts mehr."
         : rest === 0 ? `Die Buchung bezahlt damit die Auslage: Offen sind jetzt ${euro(open)}, danach nichts mehr.`
           : `Die Buchung bezahlt damit einen Teil der Auslage: Offen sind jetzt ${euro(open)}, danach noch ${euro(rest)}.`,
     rest === 0 ? `Die Auslage ist dann erledigt, ${done}`
@@ -600,7 +624,7 @@ async function attachPreview(input: JsonObject, context: RequestContext, client:
     "Im Journal entsteht keine neue Buchung. Wird diese Buchung storniert, ist ihr Betrag wieder offen.",
     text(claim.submitted_by) === null ? null : "Das Mitglied erhält einen Hinweis.",
   ], [
-    claim.id ?? null, scan.status ?? null, claim.status ?? null, claim.title ?? null, approved, open, payoutRows(payouts), { ...entry }, ownReceipt, linksOnly,
+    claim.id ?? null, scan.status ?? null, claim.status ?? null, claim.title ?? null, approved, open, payoutRows(payouts), { ...entry }, ownReceipt, linksOnly, fixed,
   ]);
 }
 

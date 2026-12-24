@@ -165,8 +165,11 @@ claim, the service does not book. The message names every entry with its number,
   part: the preview names its amount and what stays open. No payout follows for this amount, so the
   command ends with the preview; only `comvenio action confirm …` attaches the receipt. If the entry
   has a receipt of its own or lies in another budget plan, only the claim is linked to it; the entry
-  and the receipt file stay as they are. A receipt of the club that is no expense claim is attached
-  right away as before. "Nicht anhängbar" (not attachable) in the message means: the entry is higher
+  stays as it is. If the receipt of the claim is still in the receipt inbox, it moves into the budget
+  plan of the entry and stays there. If the entry is assigned to the claim already, the message says so
+  (`entry_pays_claim_already`) and there is nothing to do. A transfer between accounts or departments
+  and a corrected opening balance pay no claim (`entry_no_payout`). A receipt of the club that is no
+  expense claim is attached right away as before. "Nicht anhängbar" (not attachable) in the message means: the entry is higher
   than the open amount or is not booked on a cash box or a bank account.
 - **No, something else:** repeat step 4 with `"not_paid_by": ["<entry-id>"]` (1000 at most). The
   preview asks the question once more and names the entry; only the confirmation books. With many
@@ -179,6 +182,16 @@ money itself. The journal gets an expense with its own number that waits for its
 (`comvenio finance entry-approve <entry-id>`). The receipt then belongs to this entry, and the claim
 is settled. If the entry is reversed, the claim is open again: it can be paid out anew; if the amount
 was wrong, correct it with `receipt_approve_claim` first.
+
+**The receipt of a claim on another entry.** Every expense with the receipt of a claim counts as its
+payout and cannot be higher than what is still open. This holds for booking by hand (`entry-create`,
+`entry_create`), for unplanned booking (`entry_create_unplanned`), when an existing entry gets the
+receipt (`entry-update`, `receipt`), and for a loan instalment (`instalment_book`, interest and principal
+together). Otherwise the service refuses with `claim_receipt_overbooked` and books nothing. A different
+expense needs its own receipt. As long as the claim is open its receipt waits in the receipt inbox; these
+ways then end with `receipt_scan_open`, and `expense_claim_settle` or `receipt_attach` assigns it. Only
+after the reversal of an entry with this receipt the claim can also be booked anew by hand
+(`entry-create`, `entry_create`), at most with what is open (`amount_mismatch`).
 
 **Correcting a claim that is paid out.** Its approved amount stays fixed while the payout is booked,
 and the entry cannot be raised above the open amount (`amount_mismatch`). The way: reverse the entry

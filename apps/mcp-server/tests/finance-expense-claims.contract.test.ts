@@ -9,7 +9,7 @@ import type { CapabilitySnapshot } from "../../../packages/auth/src/index.ts";
 import { FINANCE_DETAIL_CODES } from "../src/finance-detail-codes.ts";
 import { publicToolError } from "../src/public-tool-error.ts";
 import { CLAIM_REFUSAL_CODES } from "../src/tools/finance/expense-claims.ts";
-import { createK14ToolSet, FinanceConfirmationPolicy, HUB_ACTION_DEFINITIONS, HUB_ACTION_SCHEMAS } from "../src/tools/finance/index.ts";
+import { createK14ToolSet, FinanceConfirmationPolicy, HUB_ACTION_DEFINITIONS, HUB_ACTION_SCHEMAS, K14_ACTION_DEFINITIONS } from "../src/tools/finance/index.ts";
 import type { K14ActionId, K14MutationRequest } from "../src/tools/finance/types.ts";
 
 // The three routes of finance-service for claims and receipts at cai.finance.25.entry_correction:
@@ -410,7 +410,7 @@ describe("receipt_attach: an entry that is booked already pays the claim", () =>
 
   test("an entry with a receipt of its own or in another plan: only the claim is linked, entry and file stay", async () => {
     for (const [scanOver, entryOver, stays] of [
-      [{}, { receipt_file_id: eventId }, true],
+      [{ assigned_plan_id: planId }, { receipt_file_id: eventId }, true],
       [{ assigned_plan_id: eventId }, {}, true],
       [{ assigned_plan_id: planId }, {}, false],
       // The receipt of the claim itself: nothing is attached, nothing is replaced.
@@ -426,6 +426,15 @@ describe("receipt_attach: an entry that is booked already pays the claim", () =>
     }
   });
 
+  test("a receipt still in the inbox moves into the plan of an entry with a receipt of its own", async () => {
+    // receipt_assignment.attach: _move also when only the claim is linked; from then on the plan of the receipt is fixed.
+    const { client } = service({ scan: approvedScan(), entries: [entry({ receipt_file_id: eventId })] });
+    const shown = await previewOf(toolSet(client), attach);
+    expect(shown.safe_summary).toContain(" zuordnen. Die Buchung bleibt, wie sie ist; die Belegdatei der Auslage zieht aus dem Belegeingang fest in den Haushaltsplan der Buchung um. ");
+    expect(shown.safe_summary).not.toContain("Belegdatei bleiben");
+    expect(effect(shown)).toMatchObject({ links_only: true });
+  });
+
   test("the answer names the open amount of the claim, never its bank account", async () => {
     const attached = { ...approvedScan({ open_amount_cents: 73450, payouts: [payout()], iban: IBAN, account_holder: "Test Person" }) };
     const { client } = service({ scan: approvedScan(), entries: [entry({ expense_cents: 50000 })], post: () => attached });
@@ -435,11 +444,45 @@ describe("receipt_attach: an entry that is booked already pays the claim", () =>
     for (const secret of [IBAN, "Test Person"]) expect(JSON.stringify(done)).not.toContain(secret);
   });
 
-  test("an entry that counts already changes nothing in the open amount", async () => {
-    const { client } = service({ scan: approvedScan({ open_amount_cents: 73450, payouts: [payout()] }), entries: [entry({ expense_cents: 50000 })] });
-    const shown = await previewOf(toolSet(client), attach);
-    expect(shown.safe_summary).toContain("Die Buchung zählt schon zu dieser Auslage: Offen bleiben 734,50 €. ");
-    expect(effect(shown)).toMatchObject({ open_cents: 73450, open_after_cents: 73450 });
+  test("an entry that pays the claim already: said before the POST, as done and not as a failure", async () => {
+    const partly = approvedScan({ open_amount_cents: 73450, payouts: [payout()] });
+    const paid = scan({ status: "ATTACHED", claim: approvedClaim({ status: "PAID", open_amount_cents: 0, payouts: [payout({ amount_cents: 123450 })] }) });
+    for (const [state, amount, words] of [
+      [partly, 50000, "500,00 € zählt schon zur Auslage „Getränke Maifest“. Offen sind noch 734,50 €; den Rest mit expense_claim_settle erstatten."],
+      [paid, 123450, "1.234,50 € zählt schon zur Auslage „Getränke Maifest“. Von ihr ist nichts mehr offen."],
+    ] as [Row, number, string][]) {
+      const { client, posts } = service({ scan: state, entries: [entry({ expense_cents: amount })] });
+      const error = await failure(call(toolSet(client), attach));
+      expect([error.code, error.detail]).toEqual(["CONFLICT", "entry_pays_claim_already"]);
+      const answer = visible(error);
+      expect(answer.message).toStartWith("Diese Buchung ist der Auslage schon zugeordnet, dieser Schritt ist erledigt. Es wurde nichts geändert.");
+      expect(answer.cause).toBe(`${entryWords} ${words}`);
+      expect(JSON.stringify(answer)).not.toContain("nicht angehängt");
+      expect(posts()).toHaveLength(0);
+    }
+    // Counted, but the claim still APPROVED with nothing open (booked by hand before the service settled by itself): the service takes it.
+    const covered = service({ scan: approvedScan({ open_amount_cents: 0, payouts: [payout({ amount_cents: 123450 })] }), entries: [entry({ receipt_file_id: entryId })] });
+    const shown = await previewOf(toolSet(covered.client), attach);
+    expect(shown.safe_summary).toContain("Die Buchung zählt schon zu dieser Auslage, offen ist nichts mehr. Die Auslage ist dann erledigt, ");
+    expect(effect(shown)).toMatchObject({ open_cents: 0, open_after_cents: 0 });
+    // Another entry on a paid claim is no repetition.
+    const { client } = service({ scan: paid, entries: [entry({ id: suspect2Id })] });
+    expect((await failure(call(toolSet(client), { ...attach, data: { entry_id: suspect2Id } }))).detail).toBe("receipt_scan_processed");
+  });
+
+  test("a transfer between accounts or departments and a corrected opening balance pay no claim", async () => {
+    for (const [source_type, words] of [["ACCOUNT_TRANSFER", "eine Umbuchung zwischen Geldkonten"], ["DEPARTMENT_TRANSFER", "eine Umbuchung zwischen Abteilungen"], ["OPENING_CORRECTION", "eine Bestandskorrektur"]] as const) {
+      // Submitted or approved, whatever the amount: the service looks at the kind of the entry first.
+      for (const state of [approvedScan(), scan({ claim: claim({ open_amount_cents: null, payouts: [] }) })]) {
+        const { client, posts } = service({ scan: state, entries: [entry({ source_type, expense_cents: 999 })] });
+        const error = await failure(call(toolSet(client), attach));
+        expect([error.code, error.detail], source_type).toEqual(["CONFLICT", "entry_no_payout"]);
+        expect(visible(error).cause, source_type).toBe(`Der Beleg wurde nicht angehängt. Die Buchung ist ${words}: Das Geld bleibt im Verein. Eine andere Buchung wählen oder die Auslage mit expense_claim_settle erstatten.`);
+        expect(posts()).toHaveLength(0);
+      }
+    }
+    const { client } = service({ scan: approvedScan(), entries: [entry({ source_type: "SUPPLY_PURCHASE" })] });
+    expect(effect(await previewOf(toolSet(client), attach))).toMatchObject({ entry_id: suspectId, open_after_cents: 0 });
   });
 
   test("what the service would refuse, and an open amount that cannot be read, get no confirmation", async () => {
@@ -856,6 +899,7 @@ describe("claims and receipts: every code of the service with its German sentenc
   // finance-service #212: what the correction of a payout answers, on the payout, the entry by hand and the attachment.
   const NEW_CODES = [
     "claim_maybe_paid", "claim_nothing_open", "claim_receipt_overbooked", "claim_amount_changed", "claim_busy", "entry_pays_other_claim", "amount_mismatch", "settlement_account_invalid",
+    "entry_pays_claim_already", "entry_no_payout",
   ];
   test("the new refusals: a German and an English sentence with the way on, the same on every route", async () => {
     const byHand: Row = { operation: "entry_create", position_id: positionId, data: { description: "Getränke", expense_cents: 3500, booking_date: today, receipt_file_id: entryId } };
@@ -892,6 +936,9 @@ describe("claims and receipts: every code of the service with its German sentenc
     // A paid claim refuses the correction of its amount, so the message must not send there first.
     expect(more.message).toContain("Ist die Auslage schon erstattet, zuerst ihre Buchung mit reverse stornieren, dann mit receipt_approve_claim berichtigen und mit expense_claim_settle neu erstatten.");
     expect(more.message).toContain("höchstens den Betrag, der noch offen ist");
+    // receipt-capture v1.1 § 4: an approved claim is corrected first, without a reversal.
+    expect(more.message).toContain("Wurde mehr ausgezahlt, zuerst den anerkannten Betrag mit receipt_approve_claim berichtigen. Ist die Auslage schon erstattet,");
+    expect(renderPublicError({ code: "CONFLICT", lang: "en", reason: "amount_mismatch" }).message).toContain("If more was paid out, correct the approved amount with receipt_approve_claim first. If the claim is paid already, reverse its entry with reverse first,");
     const busy = await update("claim_busy");
     expect([busy.code, busy.detail]).toEqual(["CONFLICT", "claim_busy"]);
     expect(busy.message).toContain("Es wurde nichts geändert. In einem Moment mit denselben Angaben erneut versuchen.");
@@ -899,6 +946,92 @@ describe("claims and receipts: every code of the service with its German sentenc
     const reversal = visible(await failure(call(toolSet(http("claim_busy")), { operation: "reverse", entry_id: suspectId, data: { reason: "Falscher Betrag gebucht" } })));
     expect([reversal.code, reversal.detail, reversal.message]).toEqual(["CONFLICT", "claim_busy", busy.message]);
     expect(JSON.stringify([more, busy, reversal])).not.toContain(memberId);
+  });
+
+  test("receipt_attach, refused only at the POST: the repetition is no failure, a transfer says to choose another entry", async () => {
+    const attach: Row = { operation: "receipt_attach", scan_id: scanId, data: { entry_id: suspectId } };
+    const again = await refusal(attach, 409, "entry_pays_claim_already: The entry is assigned to this claim already");
+    expect(again).toMatchObject({ code: "CONFLICT", detail: "entry_pays_claim_already", cause: "" });
+    expect(again.message).toBe("Diese Buchung ist der Auslage schon zugeordnet, dieser Schritt ist erledigt. Es wurde nichts geändert. Den Stand mit den Buchungen der Auslage zeigt „comvenio finance beleg-show <beleg-id>“.");
+    const transfer = await refusal(attach, 409, "entry_no_payout: This money stays in the club — the entry pays no claim");
+    expect(transfer).toMatchObject({ code: "CONFLICT", detail: "entry_no_payout", cause: "" });
+    expect(transfer.message).toBe("Diese Buchung bezahlt keine Auslage: Sie ist eine Umbuchung zwischen Konten oder Abteilungen oder eine Bestandskorrektur, das Geld bleibt im Verein. Es wurde nichts geändert. Eine andere Buchung wählen oder die Auslage mit expense_claim_settle erstatten.");
+  });
+
+  // receipt-capture v1.1 § 3: every way that puts the receipt of a claim on another entry. The routes that ask claim_payouts.refuse_receipt.
+  describe("the receipt of a claim on another entry, on every way", () => {
+    const investmentId = "b1111111-1111-4111-8111-111111111111";
+    const detailId = "b2222222-1111-4111-8111-111111111111";
+    const ROUTES = [
+      "POST /positions/{position_id}/entries", "POST /clubs/{club_id}/finance-plans/by-id/{plan_id}/entries/unplanned", "PATCH /entries/{entry_id}", "PUT /entries/{entry_id}/receipt",
+      "POST /loan-details/{detail_id}/instalments/{no}/book",
+    ];
+    const booked: Row = { description: "Getränke", expense_cents: 5000, booking_date: today, receipt_file_id: entryId };
+    const WAYS: Record<string, Row> = {
+      "cai.finance.16.entry_create:create": { position_id: positionId, ...booked },
+      "cai.finance.18.entry_update:update": { entry_id: suspectId, changes: { receipt_file_id: entryId, reason: "Beleg nachgetragen" } },
+      "cai.finance.25.entry_correction:entry_create": { operation: "entry_create", position_id: positionId, data: booked },
+      "cai.finance.25.entry_correction:entry_create_unplanned": { operation: "entry_create_unplanned", plan_id: planId, data: { ...booked, node_kind: "CLUB", category: "OTHER" } },
+      "cai.finance.25.entry_correction:receipt": { operation: "receipt", entry_id: suspectId, data: { receipt_file_id: entryId } },
+      "cai.finance.34.investment_funding:instalment_book": {
+        operation: "instalment_book", investment_plan_id: investmentId, detail_id: detailId, no: 1, data: { interest_cents: 1000, principal_cents: 4000, booking_date: today, payment_date: today, receipt_file_id: entryId },
+      },
+    };
+
+    test("the list is complete: every operation on one of these routes, but the upload, which brings a new file", () => {
+      const found = Object.entries(K14_ACTION_DEFINITIONS).flatMap(([id, action]) => Object.values(action.operations)
+        .filter((operation) => operation.backend_routes.some((route) => ROUTES.includes(`${route.method} ${route.normalized_path_template}`))).map((operation) => `${id}:${operation.operation}`));
+      expect(found.filter((key) => key !== "cai.finance.41.receipt_upload:upload").sort()).toEqual(Object.keys(WAYS).sort());
+    });
+
+    /** The write of the way, refused by the service over HTTP. */
+    async function refusedBy(key: string, input: Row, detail: string) {
+      const action = key.split(":")[0] as K14ActionId;
+      const { client: reads } = service();
+      const own: Record<string, JsonValue> = {
+        [`/investment-plans/${investmentId}`]: { plan: { id: investmentId, club_id: clubId } }, [`/investment-plans/${investmentId}/loan-details`]: [{ id: detailId, funding_source_id: eventId }],
+        [`/clubs/${clubId}/finance-plans/by-id/${planId}/positions`]: [], [`/loan-details/${detailId}/schedule`]: { loan_detail_id: detailId, rows: [] },
+      };
+      let sent = 0;
+      const http = createComvenioApiClient({ gatewayBaseUrl: "https://api.comvenio.app" }, {
+        fetch: async (url, init) => {
+          const path = new URL(String(url)).pathname.replace(/^\/finance/u, "");
+          if ((init?.method ?? "GET") === "GET") return Response.json(own[path] ?? await reads.request({ method: "GET", service: "finance", path, context: context() }));
+          sent += 1;
+          return new Response(JSON.stringify({ detail }), { status: 409, headers: { "Content-Type": "application/json" } });
+        },
+      });
+      const set = toolSet(http);
+      const send = (over: Row = {}) => set.execute({ action_id: action, input: { club_id: clubId, ...input, ...over }, context: context(), capability_snapshot: treasurer });
+      const critical = K14_ACTION_DEFINITIONS[action].operations[key.split(":")[1]!]!.execution_gate === "confirmation";
+      const shown = critical ? ((await send()).result as unknown as { preview: Preview }).preview : null;
+      const error = await failure(send(shown === null ? {} : { confirmation: { preview_id: shown.preview_id, confirmation_token: shown.confirmation_token } }));
+      expect(sent).toBe(1);
+      return publicToolError(context(), "https://mcp.comvenio.app", error, "write", action).structuredContent as Record<string, unknown>;
+    }
+
+    for (const [key, input] of Object.entries(WAYS)) {
+      test(`${key}: claim_receipt_overbooked`, async () => {
+        const answer = await refusedBy(key, input, `claim_receipt_overbooked: The receipt belongs to an expense claim approved with 4711 cents, 815 of them are booked — reverse that entry first ${memberId}`);
+        expect(answer).toMatchObject({ code: "CONFLICT", detail: "claim_receipt_overbooked", cause: "" });
+        // Whatever is open of the claim, and "nothing changed" too: some ways change an entry.
+        const german = "Es wurde nichts gebucht und nichts geändert. Der Beleg gehört zu einer Auslage: Jede Ausgabe mit diesem Beleg zählt als ihre Auszahlung, und dieser Betrag ist höher als das, was von der Auslage noch offen ist. "
+          + "Gehört die Ausgabe nicht zur Auslage, braucht sie ihren eigenen Beleg. Ist eine vorhandene Auszahlung falsch, zuerst sie mit reverse stornieren und die Auslage dann mit expense_claim_settle neu erstatten.";
+        expect(answer.message).toBe(german);
+        for (const inner of ["4711", "815", memberId, "reverse that entry"]) expect(JSON.stringify(answer)).not.toContain(inner);
+        // The CLI in both languages.
+        expect(toPublicError(new ConnectorClientError("x", answer), { lang: "de" }).message).toBe(german);
+        expect(toPublicError(new ConnectorClientError("x", answer), { lang: "en" }).message).toStartWith("Nothing was booked and nothing was changed. The receipt belongs to an expense claim: every expense with this receipt counts as its payout, and this amount is higher than what is still open of the claim.");
+      });
+
+      // § 3: the receipt waits in the inbox, of a claim before its payout or open again.
+      test(`${key}: receipt_scan_open`, async () => {
+        const answer = await refusedBy(key, input, "receipt_scan_open: This file waits in the receipt inbox — assign it there");
+        expect(answer).toMatchObject({ code: "CONFLICT", detail: "receipt_scan_open", cause: "" });
+        expect(answer.message).toBe("Es wurde nichts gebucht und nichts geändert. Dieser Beleg wartet noch im Belegeingang und wird nur von dort zugeordnet: eine Auslage mit receipt_approve_claim anerkennen und mit expense_claim_settle erstatten, einen Beleg des Vereins mit receipt_book buchen. Steht die Buchung schon im Journal, den Beleg mit receipt_attach an sie hängen.");
+        expect(toPublicError(new ConnectorClientError("x", answer), { lang: "en" }).message).toStartWith("Nothing was booked and nothing was changed. This receipt still waits in the receipt inbox and is assigned only from there:");
+      });
+    }
   });
 
   const suspect = (over: Row = {}): Row => ({ id: suspectId, journal_number: 17, booking_date: "2026-06-01", amount_cents: 4500, description: "Auslage: Getränke Maifest", attachable: true, ...over });

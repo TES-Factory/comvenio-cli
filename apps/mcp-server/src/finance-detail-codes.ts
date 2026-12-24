@@ -231,6 +231,7 @@ export const FINANCE_DETAIL_CODES: ReadonlySet<string> = new Set([
   // finance-service #212 (receipt-capture v1.1 § 4): never paid twice, never more than is open. The JSON behind claim_maybe_paid
   // reaches the caller only as the checked sentence of expense-claims.ts.
   "claim_maybe_paid", "claim_nothing_open", "claim_receipt_overbooked", "claim_amount_changed", "claim_busy", "entry_pays_other_claim",
+  "entry_pays_claim_already", "entry_no_payout",
   // finance-opening-correction v1 § 2, § 4 no. 2, § 5 no. 1 (finance-service #198): the correction of a
   // fixed opening balance. They answer after the club-wide finance write right, so they speak of the
   // caller's own plan and accounts; the sentence after a code can name an account, only the code
