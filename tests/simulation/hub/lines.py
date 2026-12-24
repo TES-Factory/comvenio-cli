@@ -37,12 +37,12 @@ def lines(sim) -> None:
         first = stage.played(sim, f"{WINTER} 2027", winter, 9, order={"series_id": sid, "track_id": line(WINTER)["id"]})
         second = stage.played(sim, f"{SUMMER} 2027", summer, 11, order={"series_id": sid, "track_id": line(SUMMER)["id"]})
         want = {WINTER: ("2028-01-15", ought.suggestion(winter, 1, 1), first), SUMMER: ("2031-08-09", ought.suggestion(summer, 4, 8), second)}
-        for title, (date, proposed, edition) in want.items():
+        for (title, (date, proposed, edition)), label in zip(want.items(), ("2027", "2027-2")):  # the second of a year in the series (turnier-ansicht v1)
             c.eq(f"{title}: eigene Rechnung trifft das Beispiel des Vertrags", proposed["date"], date)
             got = line(title)
             c.eq(f"{title}: Vorschlag", got["suggestion"], {**proposed, "copy_from": edition.t})
             c.eq(f"{title}: Zustand", got["state"], "due" if proposed["creatable"] else "waiting")
-            c.eq(f"{title}: letzte Ausgabe", (got["last"]["tournament_id"], got["last"]["edition"], got["counts"]["editions"]), (edition.t, "2027", 1))
+            c.eq(f"{title}: letzte Ausgabe", (got["last"]["tournament_id"], got["last"]["edition"], got["counts"]["editions"]), (edition.t, label, 1))
         cli.shows(c, "list", "Hanna", "lines", {"operation": "list", "series_id": sid}, listed())
         for until, titles in (("2028-12-31", [WINTER]), ("2031-12-31", [WINTER, SUMMER]), ("2028-01-14", [])):
             got = cli.shows(c, f"list_club bis {until}", "Hanna", "lines", {"operation": "list_club", "suggest_until": until}, cli.ask("Hanna", "/v2/tracks", suggest_until=until))
@@ -51,7 +51,7 @@ def lines(sim) -> None:
         c.eq("Mitglied liest Linien, aber keine Zahl der Nachträge", ([x["title"] for x in got.get("tracks", [])], [x for x in got.get("tracks", []) if "history" in x["counts"]]),
              ([WINTER, SUMMER, EASTER], []))
 
-    change = lambda title, **changes: {"operation": "update", "series_id": sid, "track_id": line(title)["id"], "version": line(title)["version"], "changes": changes}  # noqa: E731
+    change = lambda of, **changes: {"operation": "update", "series_id": sid, "track_id": line(of)["id"], "version": line(of)["version"], "changes": changes}  # noqa: E731
     with run.step("Hanna (Turnierleitung)", "LIN-3", "11.tracks update: umbenennen, Rhythmus ändern und nehmen, ordnen, nichts ändern") as (c, out):
         named = {**head, "sieht": "members"}
         cli.order(c, "Hanna", "lines", change(EASTER, title="Kirtawatten", every_years=2, month=10, position=5),
@@ -109,10 +109,11 @@ def lines(sim) -> None:
                   {**snow, "neuer_name": "Schneewatten", "linie": SUMMER, "erinnerung": None, "aufbewahrt": "Siegerangabe", "bis": YEAR + 2}, touches="tournament.t2_series tournament.t2_series_history",
                   effect={texts % (sid, YEAR - 3): [{"title": "Schneewatten", "year": YEAR - 3, "champion_label": CHAMPION, "story": None, "line": True}]})
         cli.order(c, "Hanna", "02", edit(YEAR - 3, title="Schneewatten"), {**head, "nachtrag": "Schneewatten", "jahr": YEAR - 3, "nichts": True})
+        cli.order(c, "Hanna", "02", edit(YEAR - 3, story=" "), {**head, "nachtrag": "Schneewatten", "jahr": YEAR - 3, "nichts": True})
         cli.never(c, "alte Fassung", "Hanna", "02", {**edit(YEAR - 3, title="Anders"), "version": 1}, "CONFLICT", "inzwischen geändert")
-        for action, order, path in (("16", {"operation": "series", "series_id": sid}, f"/v2/view/series/{sid}"), ("16", {"operation": "chronicle", "series_id": sid}, f"/v2/view/series/{sid}/chronicle")):
+        for action, order, view in (("16", {"operation": "series", "series_id": sid}, f"/v2/view/series/{sid}"), ("16", {"operation": "chronicle", "series_id": sid}, f"/v2/view/series/{sid}/chronicle")):
             shown = cli.call("Hanna", action, order)
-            c.eq(f"{order['operation']}: kein Wort aus einem Nachtrag", [w for w in ("Altmeister", "Schneewatten", "Watten 2019") if w in shown.out + sim.call(None, "GET", path).text], [])
+            c.eq(f"{order['operation']}: kein Wort aus einem Nachtrag", [w for w in ("Altmeister", "Schneewatten", "Watten 2019") if w in shown.out + sim.call(None, "GET", view).text], [])
         cli.order(c, "Hanna", "02", {"operation": "history_delete", "series_id": sid, "history_id": entry(YEAR - 3)["id"]},
                   {**head, "löscht": "Schneewatten", "jahr": YEAR - 3, "verliert": "Siegerangabe", "endgültig": True}, touches="tournament.t2_series tournament.t2_series_history", effect={texts % (sid, YEAR - 3): []})
-        c.eq("auch der Text ist weg", [r for r in rows(f"select * from t2_series_history where series_id = '{sid}'") if CHAMPION in str(r)], [])
+        c.eq("auch der Text ist weg", [r for r in rows(f"select * from t2_series_history where series_id = '{sid}' and year = {YEAR - 3}") if CHAMPION in str(r)], [])

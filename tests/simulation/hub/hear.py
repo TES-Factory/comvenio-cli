@@ -16,7 +16,10 @@ FINAL = r"Das lässt sich nicht rückgängig machen\."
 NOTHING = r"Es ändert sich nichts\."
 WHEN = r"\d\d\.\d\d\.\d{4}, \d\d:\d\d"
 AREAS = r"Spielfläche(?:n)?"
-SIDES = r"(Start \d+|noch offen) gegen (Start \d+|noch offen)"
+SIDE = r"Start \d+(?: und \d+)*|noch offen"  # one start, or its players with one each
+SIDES = rf"({SIDE}) gegen ({SIDE})"
+THING = "Durchgänge|Spiele|Ergebnisse|Endplätze|Siegerehrung|Ticker|Live-Stände|Daumen|Tipps|Reaktionen|Anmeldungen|Spielflächen"
+THINGS = rf"((?:{THING})(?:(?:, | und )(?:{THING}))*)"
 IDS = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{8,}\b", re.I)
 
 
@@ -37,6 +40,11 @@ def ids(text: str) -> list[str]:
     return IDS.findall(text)
 
 
+def lost(text: str) -> list[str]:
+    """Things in a row, the last one after an "und"."""
+    return re.split(r", | und ", text)
+
+
 def _score(text: str) -> list[int]:
     return [int(x) for x in re.findall(r"\d+", text)]
 
@@ -47,6 +55,7 @@ SCORE = r"\d+:\d+ \(\d+:\d+\)"
 def _sentences() -> list[tuple[re.Pattern, object]]:
     return [(re.compile(pattern), claims) for pattern, claims in [
         # whose
+        (rf"Turnier „({N})“ (?=zurücksetzen\.)", lambda m: {"gegenstand": m[1]}),
         (rf"Serie „({N})“: ", lambda m: {"gegenstand": m[1]}),
         # lines of a series
         (rf"Linie „({N})“ anlegen, ({RHYTHM})\.", lambda m: {"legt_an": m[1], "rhythmus": rhythm(m[2])}),
@@ -79,8 +88,9 @@ def _sentences() -> list[tuple[re.Pattern, object]]:
         # playing areas
         (rf"(\d+) {AREAS} anlegen: ({LIST})(?=, als Teil von|\.)", lambda m: {"anzahl": int(m[1]), "legt_an": names(m[2])}),
         (rf", als Teil von „({N})“", lambda m: {"teil_von": m[1]}),
-        (r"Der Name steht (öffentlich|für Mitglieder) bei den Spielen\.", lambda m: {"name_steht": m[1]}),
+        (r"(?:Der Name steht|Die Namen stehen) (öffentlich|für Mitglieder) bei den Spielen\.", lambda m: {"name_steht": m[1]}),
         (r"Spiele ohne Platz werden sofort verteilt\.", {"verteilt": True}),
+        (r"Ist die automatische Platzvergabe an, werden Spiele ohne Platz sofort verteilt\.", {"verteilt": "falls eingeschaltet"}),
         (rf"Aus dem Anlagenplan „({N})“ \(Fassung (\d+)\) ", lambda m: {"plan": m[1], "fassung": int(m[2])}),
         (rf"(\d+) {AREAS} übernehmen: ({LIST})(?=[;.])", lambda m: {"anzahl": int(m[1]), "übernimmt": names(m[2])}),
         (r"keine neue Spielfläche übernehmen", {"anzahl": 0, "übernimmt": []}),
@@ -92,6 +102,8 @@ def _sentences() -> list[tuple[re.Pattern, object]]:
         (rf"(\d+) {AREAS} in neue Reihenfolge: ({LIST})\.", lambda m: {"anzahl": int(m[1]), "reihenfolge": names(m[2])}),
         (rf"Spiel {SIDES} (?:von „({N})“ )?nach „({N})“ verlegen\.", lambda m: {"spiel": [m[1], m[2]], "von": m[3], "nach": m[4]}),
         (rf"(\d+) offenes? Spiele? von „({N})“ nach „({N})“ verlegen\.", lambda m: {"spiele": int(m[1]), "von": m[2], "nach": m[3]}),
+        (rf"Alle offenen Spiele von „({N})“ nach „({N})“ verlegen\. Welche das sind, zeigt Comvenio bei verdeckten Ergebnissen nur der Turnierleitung\.",
+         lambda m: {"spiele": "alle offenen", "von": m[1], "nach": m[2], "sieht": "nur die Leitung"}),
         (rf"Auf „({N})“ liegt kein offenes Spiel\. {NOTHING}", lambda m: {"spiele": 0, "von": m[1], "nichts": True}),
         (rf"Spielfläche „({N})“ sperren(?:, Grund: „({N})“, den nur die Leitung sieht)?\. Spiele dort bleiben liegen; verlege sie mit move\. Neue Spiele kommen nicht mehr dorthin\.",
          lambda m: {"fläche": m[1], "gesperrt": True, "grund": m[2]}),
@@ -116,6 +128,8 @@ def _sentences() -> list[tuple[re.Pattern, object]]:
         (r"Live-Stände ausschalten, es gibt dann keine mehr\.", {"live": "off"}),
         (r"Live-Stände trägt nur die Turnierleitung ein\.", {"live": "management"}),
         (r"Live-Stände dürfen auch die Spielenden des jeweiligen Spiels eintragen\.", {"live": "reporters"}),
+        (r"Live-Stände trägt danach nur noch die Turnierleitung ein\.", {"live": "nur noch management"}),
+        (r"Live-Stände sind danach wieder möglich, eintragen kann sie nur die Turnierleitung\.", {"live": "wieder management"}),
         (r"Das Turnier ist damit für (Jugend|Erwachsene)\.", lambda m: {"für_wen": m[1]}),
         (r"Dazu weitere Einstellungen ändern\.", {"ändert": ["Einstellungen"]}),
         (r", nur mit Einladung", {"anmeldung": "nur mit Einladung"}),
@@ -141,7 +155,18 @@ def _sentences() -> list[tuple[re.Pattern, object]]:
         (rf"Durchgang (\d+), Tisch (\d+): ({N}?) gegen ({N}?)\. Das gemeldete Ergebnis ({SCORE}) bestreiten(?: und ({SCORE}) dagegenhalten)?\. Die Turnierleitung entscheidet\.",
          lambda m: {"runde": int(m[1]), "tisch": int(m[2]), "spiel": [m[3], m[4]], "gemeldet": _score(m[5]), "dagegen": _score(m[6]) if m[6] else None, "entscheidet": "Leitung"}),
         # the end of an edition
-        (rf"Es läuft gerade: Spiele, Ergebnisse, Tipps und Reaktionen gehen verloren\. {FINAL}", {"läuft": True, "verliert": ["Spiele", "Ergebnisse", "Tipps", "Reaktionen"], "endgültig": True}),
+        (r"zurücksetzen\.", {"ende": "zurücksetzen"}),
+        (r"Es ist ein Entwurf\.", {"zustand": "draft"}),
+        (r"Es hat noch nicht begonnen\.", {"zustand": "open"}),
+        (r"Es läuft gerade\.", {"zustand": "running"}),
+        (r"Es ist abgeschlossen\.", {"zustand": "finished"}),
+        (r"Es ist abgesagt\.", {"zustand": "cancelled"}),
+        (r"Die Absage ist endgültig, es lässt sich danach nur noch löschen\.", {"endgültig": True, "danach": "nur löschen"}),
+        (r"Danach steht es wieder vor dem Start: ", {"danach": "vor dem Start"}),
+        (rf"{THINGS} werden gelöscht\.", lambda m: {"verliert": lost(m[1])}),
+        (rf"{THINGS} gehen mit verloren\.", lambda m: {"verliert": lost(m[1])}),
+        (rf"{THINGS} bleiben\.", lambda m: {"bleibt": lost(m[1])}),
+        (FINAL, {"endgültig": True}),
         (r"Turnier abschließen\? Bei automatischer Freigabe werden alle Ergebnisse sichtbar\.", {"ende": "abschließen", "freigabe": "wenn automatisch"}),
         # plans of a site
         (rf"Anlagenplan „({N})“ \((Tennis|Fußball|Watten|andere Sportart)\) anlegen(?:, einem (Raum|Gebäude) zugeordnet,)? mit (\d+) {AREAS}: ({LIST})(?=[;.])",

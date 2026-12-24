@@ -133,7 +133,7 @@ def line(sim, of: str, title: str, years: Optional[int] = None, month: Optional[
 def court(sim, name: str, department: str = "Tennis", person: str = "Hanna", **more) -> str:
     """An object of the club that can be booked."""
     return sim.cli.do(person, "object", {"department_id": world.HOST.departments[department], "object": {
-        "name": name, "type": "static", "booking_granularity": "hourly", "min_duration_minutes": 60, "max_duration_minutes": 240, **more}})["id"]
+        "name": name, "description": None, "type": "static", "booking_granularity": "hourly", "min_duration_minutes": 60, "max_duration_minutes": 240, **more}})["id"]
 
 
 # ------------------------------------------------------------------------------------------------ tennis and football
@@ -158,7 +158,7 @@ class Balls:
             for person in sides:
                 self.cli.do(person, "11", {"operation": "register", "tournament_id": self.t, "as": "single", "display_name": PERSONS[person].name, "hide_name": False, "notice": 2})
         else:
-            self.cli.do("Hanna", "04", {"operation": "add", "tournament_id": self.t, "entries": [{"name": s, "kind": "team"} for s in sides]})
+            self.cli.do("Hanna", "04", {"operation": "add", "tournament_id": self.t, "informed": True, "entries": [{"name": s, "kind": "team"} for s in sides]})
         Watten.look(self)
 
     now, change, control, finish = Watten.now, Watten.change, Watten.control, Watten.finish

@@ -169,7 +169,7 @@ def playing(sim) -> None:
         cli.do("Hanna", "areas", order("block", place_id=area(target), reason="Fass läuft aus"))
         cli.never(c, "auf einen gesperrten Tisch", "Rosa", "areas", order("move", game_id=busy["id"], to_place_id=area(target)), "CONFLICT", "gesperrt")
         cli.never(c, "Tisch mit Spiel löschen", "Hanna", "areas", order("delete", place_id=area("Tisch 3")), "CONFLICT", "1 Spiel")
-        cli.never(c, "ordnen, während gespielt wird", "Hanna", "areas", order("reorder", place_ids=[p["id"] for p in reversed(evening.now["places"])]), "CONFLICT")
+        cli.never(c, "ordnen, während gespielt wird", "Hanna", "areas", order("reorder", place_ids=[p["id"] for p in reversed(evening.now["places"])]), "CONFLICT", "läuft")
         evening.beat(TYPED[0], 6)
         evening.control("next_round", seed=9)
         both = evening.round()
@@ -208,7 +208,7 @@ def playing(sim) -> None:
         second = evening.open()[1]
         cli.never(c, "auf den Platz, auf dem gespielt wird", "Hanna", "areas", order("move", match_id=second["id"], to_place_id=match["place_id"]), "CONFLICT", "läuft schon ein Spiel")
         cli.order(c, "Rosa", "areas", order("move", match_id=second["id"], to_place_id=area("Platz 3")),
-                  {"gegenstand": "Tennisabend", "spiel": [f"Start {evening.start_no(second[s])}" for s in ("home", "away")], "von": second["place_name"] if "place_name" in second else second["court"], "nach": "Platz 3"}, touches="tournament.tn_match")
+                  {"gegenstand": "Tennisabend", "spiel": [f"Start {evening.start_no(second[s])}" for s in ("home", "away")], "von": second["place_name"] if "place_name" in second else second["court"], "nach": "Platz 3", "verteilt": "falls eingeschaltet"}, touches="tournament.tn_match")
         won = {"type": "played", "sets": [{"home": 6, "away": 3}, {"home": 6, "away": 4}]}
         cli.never(c, "ein Satz fehlt", "Hanna", "15", {"operation": "set", "match_id": match["id"], "type": "played", "sets": won["sets"][:1], "confirm": True}, "VALIDATION_FAILED")
         send = {"operation": "set", "match_id": match["id"], **won, "confirm": True, "client_op_id": rid()}

@@ -26,6 +26,9 @@ DATABASES = ("tournament", "member", "notify", "object")
 # What a service writes about its own work and nobody sees; everything else counts as an effect.
 OWN_WORK = {"alembic_version"}
 Rows = Optional[dict[Any, list[dict]]]
+# An input the schema refuses never reaches the service; the MCP server puts an English frame around the reason. The reason
+# is judged, the frame is a small thing of its own: `Desk.framed` counts it for the report.
+FRAME = re.compile(r" Invalid arguments for tool \S+: (.*)$", re.S)
 
 
 def prints() -> dict[str, str]:
@@ -51,6 +54,7 @@ class Desk(cli.Cli):
     def __init__(self, sim, code):
         super().__init__(sim, code)
         self.objects = Caller(world.PORT["gateway"], "/api-sim/object")
+        self.framed: list[str] = []
 
     # ---- the same things asked without the CLI, as the same person
 
@@ -157,6 +161,9 @@ class Desk(cli.Cli):
         for word in words:
             c.ok(f"{what}: Meldung nennt „{word}“", word in said, said)
         inner = {code for x in self.asked(since) if x["status"] >= 400 for code in re.findall(r'"detail": ?"([a-z]+(?:_[a-z0-9]+)+)"', x["answer"] or "")}
+        if FRAME.search(said):
+            self.framed.append(said)
+            said = FRAME.sub("", said)
         c.ok(f"{what}: ein ganzer deutscher Satz", len(said) > 20 and said.rstrip()[-1:] in ".!?)" and not hear.ids(said) and not [x for x in inner if x in said], said)
         c.eq(f"{what}: geschrieben", changed(before, prints()), [])
         c.eq(f"{what}: verschickt", cli.sent(), mails)

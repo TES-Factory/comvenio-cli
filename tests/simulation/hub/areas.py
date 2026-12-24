@@ -63,10 +63,12 @@ def areas(sim) -> None:
         link = f"select venue_mode, layout_version from t2_tournament where id = '{evening.t}'"
         cli.never(c, "Fassung, die es noch nicht gibt", "Hanna", "areas", take(2), "CONFLICT", "aktuell ist Fassung 1")
         cli.never(c, "Stelle, die der Plan nicht hat", "Hanna", "areas", take(item_ids=["s9"]), "VALIDATION_FAILED", "nicht")
-        cli.order(c, "Hanna", "areas", take(item_ids=["s1"]), {**own, "plan": HALL, "fassung": 1, "anzahl": 1, "übernimmt": ["Stammtisch"], "verbunden": True}, touches=changed,
+        cli.order(c, "Hanna", "areas", take(item_ids=["s1"]), {**own, "plan": HALL, "fassung": 1, "anzahl": 1, "übernimmt": ["Stammtisch"], "name_steht": "öffentlich", "verbunden": True}, touches=changed,
                   effect={link: [{"venue_mode": "layout", "layout_version": 1}], stored("name, layout_item_id as item, object_id is not null as object"):
                           [*({"name": n, "item": None, "object": False} for n in wanted), {"name": "Stammtisch", "item": "s1", "object": True}]})
-        cli.order(c, "Hanna", "areas", take(), {**own, "plan": HALL, "fassung": 1, "anzahl": 2, "übernimmt": ["Nebenzimmer 1", "Nebenzimmer 2"], "schon_da": 1, "verbunden": True}, touches=changed)
+        other = cli.do("Hanna", "plan", {"operation": "create", "department_id": HOST.departments["Allgemein"], "name": "Anderer Plan", "sport": "watten", "items": [venue.place("a1", "Anderer Tisch", 200, 150)]})["id"]
+        cli.never(c, "ein anderer Plan, solange dieser verbunden ist", "Hanna", "areas", {**take(), "layout_id": other}, "CONFLICT", "anderen Anlagenplan", "unlink_layout")
+        cli.order(c, "Hanna", "areas", take(), {**own, "plan": HALL, "fassung": 1, "anzahl": 2, "übernimmt": ["Nebenzimmer 1", "Nebenzimmer 2"], "schon_da": 1, "name_steht": "öffentlich", "verbunden": True}, touches=changed)
         cli.order(c, "Hanna", "areas", take(), {**own, "plan": HALL, "fassung": 1, "anzahl": 0, "übernimmt": [], "schon_da": 3, "verbunden": True}, touches="")
         c.eq("mit dem richtigen Objekt verbunden", rows(f"select object_id::text from t2_place where tournament_id = '{evening.t}' and layout_item_id = 's1'"), [{"object_id": object_}])
 
