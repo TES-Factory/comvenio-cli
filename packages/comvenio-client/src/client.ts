@@ -76,7 +76,7 @@ export interface ComvenioApiRequest {
   /**
    * Receives the coded object of a refused answer of `request` (`{"detail": {"code": "…", …}}`)
    * with its status, before the error is thrown; never a success or a plain text (of a text detail
-   * only the lists named in CODED_LISTS, with their code). The caller
+   * only the lists named in CODED_LISTS and CODED_JSON_LISTS, with their code). The caller
    * reviews what it uses (409 scope_changed carries the stored scope and the preview,
    * event-festival-catering-supply v1 § 12.14).
    */
@@ -284,6 +284,21 @@ const DETAIL_EXTRA_FIELDS = [
  * the names finance-service 409 audit_auditor_name_similar found (finance-audit-assignment v2 § 8.2).
  */
 const CODED_LISTS: Readonly<Record<string, string>> = { audit_auditor_name_similar: "similar_to" };
+/**
+ * Lists in the JSON behind a text detail "<code>: {…}", the same way: the entries finance-service 409
+ * claim_maybe_paid found (claim_payouts.refuse_other_payments).
+ */
+const CODED_JSON_LISTS: Readonly<Record<string, string>> = { claim_maybe_paid: "entries" };
+function listBehindCode(detail: string, code: string): JsonValue | undefined {
+  if (!Object.hasOwn(CODED_JSON_LISTS, code)) return undefined;
+  const list = CODED_JSON_LISTS[code]!;
+  try {
+    const value = (JSON.parse(detail.slice(code.length + 1)) as Record<string, unknown> | null)?.[list];
+    return Array.isArray(value) && isJsonValue(value) ? { code, [list]: value } : undefined;
+  } catch {
+    return undefined;
+  }
+}
 const DETAIL_EXTRA_WORD = /^[A-Za-z0-9_.:-]{1,80}$/u;
 // A list of start numbers ("3,4,7", at most 20) is the only extra with commas.
 const DETAIL_EXTRA_LIST: Partial<Record<(typeof DETAIL_EXTRA_FIELDS)[number], RegExp>> = { missing_start_nos: /^[0-9]{1,4}(?:,[0-9]{1,4}){0,19}$/u };
@@ -337,6 +352,7 @@ async function upstreamBody(response: Response, liveMatch = false, tournament = 
       const list = ownCode !== null && Object.hasOwn(CODED_LISTS, ownCode) ? CODED_LISTS[ownCode]! : null;
       const beside = list === null ? undefined : (body as Record<string, unknown>)[list];
       if (list !== null && isJsonValue(beside)) coded = { code: ownCode, [list]: beside };
+      else if (ownCode !== null) coded = listBehindCode(detail, ownCode);
     }
     else if (Array.isArray(detail) && detail.length > 0) {
       const first = detail[0] as { msg?: unknown; loc?: unknown; type?: unknown };

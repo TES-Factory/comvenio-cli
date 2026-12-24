@@ -137,21 +137,38 @@ apply to the whole club (no `--department`).
    `"create_event_position": true` takes the main position of the receipt's event; if it is missing,
    the service creates it. Approving less than claimed needs a reason in `note` (10 to 500
    characters); the member reads it. `description` replaces the title of the claim. The journal gets
-   no entry yet.
+   no entry yet. The same call corrects an approved claim as long as it is not paid out: the preview
+   names the previous and the new amount. If the amount changes, the member gets a notice with both
+   amounts; without a new `note` the previous reason is dropped.
 4. Pay out the claim: `comvenio finance run entry expense_claim_settle --input '{"claim_id": "…",
    "settlement_method": "CASH"}'`. `settlement_method` is `CASH` (cash box), `TRANSFER` (bank
    account, only with stored bank details) or `OTHER` (with `money_account_id`). Without
-   `money_account_id` the only fitting money account or the only default account counts, without
-   `settled_on` today, without `budget_position_id` the position of step 3.
+   `money_account_id` only an own money account of the department the position belongs to counts:
+   for `TRANSFER` its default account, for `CASH` its only cash box. If that is not unambiguous, the
+   connector asks for `money_account_id`; it never takes the account of another department by itself.
+   Without `settled_on` today counts, without `budget_position_id` the position of step 3.
 5. Steps 3 and 4 are critical: `finance run` ends with the preview. It names the claim, the amount
    and the position, for the payout also the money account and the day, and what happens in the
    journal. Only `comvenio action confirm …` carries the step out. Before that the connector reads
    the state again; if it changed, the confirmation ends with `CONFLICT` and a new preview is needed.
 
+**Maybe paid already (`claim_maybe_paid`).** If the journal holds an expense that may have paid this
+claim, the service does not book. The message names every entry with its number, day, amount and
+`entry_id`. Whether the money has been paid is answered by a person, never by an assistant:
+
+- **Yes, paid:** attach the receipt to that entry: `comvenio finance run entry receipt_attach --input
+  '{"scan_id": "…", "data": {"entry_id": "…"}}'`. That settles the claim.
+- **No, something else:** repeat step 4 with `"not_paid_by": ["<entry-id>"]` (50 at most). The preview
+  asks the question once more and names the entry; only the confirmation books. With many entries the
+  sentence gives their number and total, each single one stands under `not_paid_by`.
+- **The entry carries the receipt already:** `not_paid_by` does not help. Attach the receipt with
+  `receipt_attach`, or reverse the entry with `reverse`.
+
 **Comvenio pays nothing out.** The payout is only recorded: the club hands over or transfers the
 money itself. The journal gets an expense with its own number that waits for its approval
-(`comvenio finance entry-approve <entry-id>`). Approval and payout cannot be taken back; reversing
-the entry does not reopen the claim. A second person decides on one's own claim. If the service
+(`comvenio finance entry-approve <entry-id>`). The receipt then belongs to this entry, and the claim
+is settled. If the entry is reversed, the claim is open again: it can be paid out anew; if the amount
+was wrong, correct it with `receipt_approve_claim` first. A second person decides on one's own claim. If the service
 refuses, the message names the reason and what to do (in German).
 
 ### Managing the tax profile

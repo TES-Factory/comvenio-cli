@@ -44,7 +44,7 @@ import {
   auditLinkIssued, auditLinkRow, auditSettingsCheck, DETAIL_HELD_BACK_NOTE, FOUR_EYES_NOTE, FOUR_EYES_OFF, LINK_CODE_GONE_NOTE, LINK_CODE_NOTE,
   LINK_MAIL_FAILED_NOTE, LINK_MAIL_NOT_CONFIGURED_NOTE,
 } from "./audit-link.ts";
-import { claimAnswer, claimApproveBody, claimApproveCheck, claimScanAnswer, claimSettleBody, SETTLEMENT_METHODS } from "./expense-claims.ts";
+import { claimAnswer, claimApproveBody, claimApproveCheck, claimMaybePaid, claimScanAnswer, claimSettleBody, SETTLEMENT_METHODS } from "./expense-claims.ts";
 import { accountTransferShow, periodDefaults, readTaxProfileMarked, recalculationTokens, transferAccounts, transferCheck, transferDateDefault, unplannedCheck } from "./preview.ts";
 import {
   OPENING_CORRECTION_EVIDENCE, OPENING_CORRECTION_POSITION, OPENING_CORRECTION_PREVIEW, OPENING_CORRECTIONS,
@@ -1104,7 +1104,8 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     // mit Geldkonten nimmt der Dienst dort keine Buchung an.
     { op: "entry_create", method: "POST", template: "/positions/{position_id}/entries", path: (i) => `/positions/${str(i, "position_id")}/entries`, risk: "write", shape: { position_id: uuid, data }, body: payload, preflight: positionOwn,
       // A second POST is a second booking: once sent, the key keeps the write (review 455a784d, 1).
-      keepsKeyAfterSend: true, noRedirect: true },
+      // With the receipt of a reopened claim the entry pays it: claim_maybe_paid names the entries in question.
+      keepsKeyAfterSend: true, noRedirect: true, onRefusal: claimMaybePaid },
     // bereich-als-sicht-04 §4.3: ungeplant buchen — der Dienst legt beim ersten
     // Mal den Posten „Ungeplant · <Rubrik>“ an (D46); die Vorschau sagt, ob.
     { op: "entry_create_unplanned", method: "POST", template: `${BY_ID}/entries/unplanned`, path: (i) => `${byId(i)}/entries/unplanned`, risk: "critical", shape: { plan_id: uuid, data }, body: payload, check: unplannedCheck, multiDepartment: true },
@@ -1133,14 +1134,16 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     // belegerfassung-02 § 4.3: analyze again. Starts the run and answers at once; one of three per receipt.
     { op: "receipt_analyze", method: "POST", template: "/receipt-scans/{scan_id}/analyze", path: (i) => `/receipt-scans/${str(i, "scan_id")}/analyze`, risk: "write", clubWide: true, shape: { scan_id: uuid }, preflight: scanOwn,
       keepsKeyAfterSend: true, noRedirect: true, map: claimScanAnswer },
-    // belegerfassung-03 § 4.4, -05 § 4.3: approve a claim, then record its payout (expense-claims.ts).
-    // Named fields instead of an open data: the settle route drops an unknown field without a word.
+    // belegerfassung-03 § 4.4, -05 § 4.3: approve a claim or correct the approval, then record its payout
+    // (expense-claims.ts). Named fields instead of an open data: a typo is refused before the preview.
     { op: "receipt_approve_claim", method: "POST", template: "/receipt-scans/{scan_id}/approve-claim", path: (i) => `/receipt-scans/${str(i, "scan_id")}/approve-claim`, risk: "critical", clubWide: true,
       shape: { scan_id: uuid, amount_cents: z.number().int().min(1).max(100_000_000), position_id: uuid.optional(), create_event_position: z.boolean().optional(), description: z.string().trim().min(1).max(300).optional(), note: z.string().trim().min(1).max(500).optional() },
       check: claimApproveCheck, preflight: scanOwn, reads: ["/positions/{position_id}", PLANS_READ], body: claimApproveBody, keepsKeyAfterSend: true, noRedirect: true, map: claimScanAnswer },
     { op: "expense_claim_settle", method: "POST", template: "/expense-claims/{claim_id}/settle", path: (i) => `/expense-claims/${str(i, "claim_id")}/settle`, risk: "critical", clubWide: true,
-      shape: { claim_id: uuid, settlement_method: z.enum(SETTLEMENT_METHODS), money_account_id: uuid.optional(), settled_on: calendarDate.optional(), budget_position_id: uuid.optional(), note: z.string().trim().min(1).max(500).optional() },
-      preflight: claimOwn, reads: ["/positions/{position_id}", PLANS_READ, ACCOUNTS_READ], body: claimSettleBody, keepsKeyAfterSend: true, noRedirect: true, map: claimAnswer },
+      shape: { claim_id: uuid, settlement_method: z.enum(SETTLEMENT_METHODS), money_account_id: uuid.optional(), settled_on: calendarDate.optional(), budget_position_id: uuid.optional(), note: z.string().trim().min(1).max(500).optional(),
+        not_paid_by: z.array(uuid).min(1).max(50).optional().describe("Nur nach claim_maybe_paid: die Buchungen, von denen ein Mensch gesagt hat, dass sie diese Auslage nicht bezahlt haben. Nie selbst annehmen, immer erst fragen.") },
+      preflight: claimOwn, reads: ["/positions/{position_id}", PLANS_READ, ACCOUNTS_READ, `${BY_ID}/booking-accounts`, "/entries/{entry_id}"], body: claimSettleBody, keepsKeyAfterSend: true, noRedirect: true,
+      onRefusal: claimMaybePaid, map: claimAnswer },
     { op: "receipt_file", method: "GET", template: "/entries/{entry_id}/receipt/file", path: (i) => `/entries/${str(i, "entry_id")}/receipt/file`, risk: "read", shape: { entry_id: uuid }, binary: true, preflight: entryOwn },
     // buchhaltung-10-01/-04: link a position to an event (main or presale), an
     // object, a room or a building — also in a closed plan, with confirm_closed_plan.

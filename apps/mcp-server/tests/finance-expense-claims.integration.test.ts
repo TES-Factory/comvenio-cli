@@ -17,7 +17,8 @@ const planId = "e5555555-5555-4555-8555-555555555555";
 const positionId = "a1111111-1111-4111-8111-111111111111";
 const cashId = "91111111-9999-4999-8999-999999999999";
 const entryId = "cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcdcd";
-const CLAIM = { books: "c1000001-0000-4000-8000-000000000001", lostAnswer: "c1000001-0000-4000-8000-000000000002" } as const;
+const CLAIM = { books: "c1000001-0000-4000-8000-000000000001", lostAnswer: "c1000001-0000-4000-8000-000000000002", maybePaid: "c1000001-0000-4000-8000-000000000003" } as const;
+const suspectId = "ab000001-0000-4000-8000-000000000001";
 const year = Number(new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(new Date()).slice(0, 4));
 const tool = domainToolName("cai.finance.25.entry_correction");
 
@@ -53,7 +54,12 @@ describe("expense_claim_settle through the runtime", () => {
         const path = new URL(request.url).pathname.replace(/^\/finance/u, "");
         const match = /^\/expense-claims\/([0-9a-f-]{36})(\/settle)?$/u.exec(path);
         if (match?.[2] && request.method === "POST") {
-          posts.push({ path, body: await request.json() as JsonValue });
+          const body = await request.json() as { not_paid_by?: string[] };
+          posts.push({ path, body: body as JsonValue });
+          if (match[1] === CLAIM.maybePaid && !body.not_paid_by?.includes(suspectId)) {
+            const entries = [{ id: suspectId, journal_number: 17, booking_date: `${year}-01-02`, amount_cents: 4550, description: "Auslage: Getränke Maifest", attachable: true, dismissible: true }];
+            return Response.json({ detail: `claim_maybe_paid: ${JSON.stringify({ entries })}` }, { status: 409 });
+          }
           paid.add(match[1]!);
           // Booked in the service, the answer lost on the way back.
           return match[1] === CLAIM.lostAnswer ? Response.json({ detail: "down" }, { status: 502 }) : Response.json(claim(match[1]!));
@@ -61,7 +67,10 @@ describe("expense_claim_settle through the runtime", () => {
         if (match) return Response.json(claim(match[1]!));
         if (path === `/positions/${positionId}`) return Response.json({ id: positionId, club_id: clubId, finance_plan_id: planId, department_id: null, name: "Maifest" });
         if (path === `/clubs/${clubId}/finance-plans`) return Response.json([{ id: planId, club_id: clubId, year, status: "ACTIVE", period_start: `${year}-01-01`, period_end: `${year}-12-31` }]);
-        if (path === `/clubs/${clubId}/money-accounts`) return Response.json([{ id: cashId, club_id: clubId, name: "Hauptkasse", kind: "CASH", is_default: true, archived_at: null }]);
+        if (path === `/clubs/${clubId}/finance-plans/by-id/${planId}/booking-accounts`) {
+          return Response.json({ node_kind: "CLUB", node_id: null, node_name: "Verein", accounts: [{ id: cashId, name: "Hauptkasse", kind: "CASH", department_id: null, reason_code: "CLUB_ACCOUNT", reason: "Vereinskonto", default: false, grant_id: null }] });
+        }
+        if (path === `/entries/${suspectId}`) return Response.json({ id: suspectId, club_id: clubId, finance_plan_id: planId, budget_position_id: positionId, journal_number: 17, description: "Auslage: Getränke Maifest", expense_cents: 4550, booking_date: `${year}-01-02` });
         return Response.json({ detail: "not_found: unexpected" }, { status: 404 });
       },
     });
@@ -97,7 +106,7 @@ describe("expense_claim_settle through the runtime", () => {
     expect(response.status).toBe(200);
     return await response.json() as ToolAnswer;
   }
-  const settle = (claim_id: string, key: string) => callTool(tool, { input: { operation: "expense_claim_settle", claim_id, settlement_method: "CASH" }, idempotency_key: key });
+  const settle = (claim_id: string, key: string, over: Record<string, JsonValue> = {}) => callTool(tool, { input: { operation: "expense_claim_settle", claim_id, settlement_method: "CASH", ...over }, idempotency_key: key });
   const confirm = (shown: ToolAnswer) => callTool("action_confirm", shown.result._meta?.["comvenio/confirmation"] as Record<string, JsonValue>);
 
   test("preview, confirmation, one POST with the resolved account and day", async () => {
@@ -110,6 +119,20 @@ describe("expense_claim_settle through the runtime", () => {
     expect(posts.map((post) => post.path)).toEqual([`/expense-claims/${CLAIM.books}/settle`]);
     expect(posts[0]!.body).toMatchObject({ settlement_method: "CASH", money_account_id: cashId, budget_position_id: positionId });
     expect(JSON.stringify(done.result.structuredContent)).toContain(entryId);
+  });
+
+  test("a claim that may be paid already: the refusal names the entry, the next preview asks the person, only then not_paid_by is sent", async () => {
+    const refused = await confirm(await settle(CLAIM.maybePaid, "e3000001-0000-4000-8000-000000000004"));
+    expect(refused.result.structuredContent).toMatchObject({ code: "CONFLICT", detail: "claim_maybe_paid" });
+    expect(String(refused.result.structuredContent.message)).toContain("entscheidet ein Mensch, nie ein Assistent");
+    expect(String(refused.result.structuredContent.cause)).toContain(`Nr. 17 vom 02.01.${year} über 45,50 € „Auslage: Getränke Maifest“ (entry_id ${suspectId})`);
+    const shown = await settle(CLAIM.maybePaid, "e3000001-0000-4000-8000-000000000005", { not_paid_by: [suspectId] });
+    // The confirmation the person sees, not only the preview behind it.
+    expect(JSON.stringify(shown.result.structuredContent)).toContain("Frage an den Menschen, der bestätigt: Hat Buchung Nr. 17");
+    const sent = () => posts.filter((post) => post.path.includes(CLAIM.maybePaid));
+    expect(sent()).toHaveLength(1);
+    expect((await confirm(shown)).result.isError).not.toBe(true);
+    expect(sent().map((post) => (post.body as { not_paid_by?: string[] }).not_paid_by ?? null)).toEqual([null, [suspectId]]);
   });
 
   test("a lost answer: unknown outcome with the way on; the paid claim gets no second confirmation", async () => {

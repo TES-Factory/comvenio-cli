@@ -1,7 +1,9 @@
 /**
  * Sentences the connector itself builds for a refusal and hands beside its code (finanz-fluss v1.5
  * § 6 no. 3, no. 5): built only from checked fields (years, days, amounts, the start of an id),
- * never a sentence or a free text of a service. publicToolError shows them as `notes` and in its
+ * never a sentence of a service. The one free text is the description of an entry
+ * (claim_maybe_paid, expense-claims.ts), shortened and left out when it holds an account number,
+ * an address or a link. publicToolError shows them as `notes` and in its
  * text; the CLI renders them in place of the catalog's cause.
  */
 import { publicRefusalNotes } from "@comvenio/connector-contracts";
@@ -10,7 +12,9 @@ const NOTES = new WeakMap<Error, readonly string[]>();
 
 /** Attaches the sentences to the error (replacing earlier ones) and returns it. */
 export function withRefusalNotes<E extends Error>(error: E, notes: readonly string[]): E {
-  const checked = publicRefusalNotes(notes);
+  const { detail } = error as { detail?: unknown };
+  // Before the answer is written the detail is still the text of the service: its code counts.
+  const checked = publicRefusalNotes(notes, typeof detail === "string" ? detail.split(":", 1)[0] : undefined);
   if (checked.length > 0) NOTES.set(error, Object.freeze(checked));
   return error;
 }

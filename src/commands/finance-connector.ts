@@ -100,7 +100,7 @@ const EXPLICIT_CONFIRMATION = new Set<string>([
   // finanz-fluss v1.2: moving a project link or an entry stops after the preview (Gegenlesen 1b519f34, 1).
   "cai.finance.25.entry_correction:flow_link_set", "cai.finance.25.entry_correction:flow_link_remove",
   "cai.finance.25.entry_correction:entry_reassign",
-  // belegerfassung-03 § 4.4, -05 § 4.3: approving a claim and recording its payout have no way back.
+  // belegerfassung-03 § 4.4, -05 § 4.3: approving a claim and recording its payout; with not_paid_by the preview asks a person whether an entry paid it already.
   "cai.finance.25.entry_correction:receipt_approve_claim", "cai.finance.25.entry_correction:expense_claim_settle",
   // finanz-fluss v1.3: a funding case, a decision (it opens the repayment in the club plan) and an
   // instalment booking stop after the preview; a person confirms them.

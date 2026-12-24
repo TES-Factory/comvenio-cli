@@ -223,6 +223,13 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
   receipt_analyze_unknown: { code: "OUTCOME_UNKNOWN", place: "cause", next_command: "comvenio finance beleg-liste --status all", de: "Ob die Auswertung läuft, ist offen. Erst nachsehen: „comvenio finance beleg-show <beleg-id>“. Steht der Beleg auf PROCESSING, läuft sie; ein weiterer Aufruf verbraucht eine der drei Auswertungen je Beleg.", en: "Whether the analysis is running is open. Check first: \"comvenio finance beleg-show <beleg-id>\". If the receipt is PROCESSING, it is running; another call uses up one of the three analyses per receipt." },
   receipt_approve_claim_unknown: { code: "OUTCOME_UNKNOWN", place: "cause", next_command: "comvenio finance beleg-liste --status all", de: "Ob die Auslage anerkannt ist, ist offen. Erst nachsehen: „comvenio finance beleg-show <beleg-id>“. Steht der Beleg auf APPROVED, ist sie anerkannt; ist er noch offen, eine neue Vorschau erstellen.", en: "Whether the claim is approved is open. Check first: \"comvenio finance beleg-show <beleg-id>\". If the receipt is APPROVED, it is approved; if it is still open, create a new preview." },
   expense_claim_settle_unknown: { code: "OUTCOME_UNKNOWN", place: "cause", next_command: "comvenio finance beleg-liste --status all", de: "Ob die Erstattung gebucht ist, ist offen. Das Geld nicht noch einmal auszahlen, sondern erst nachsehen: „comvenio finance beleg-show <beleg-id>“. Steht der Beleg auf BOOKED, ist sie gebucht; steht er noch auf APPROVED, nach etwa fünf Minuten mit denselben Angaben eine neue Vorschau erstellen.", en: "Whether the payout is booked is open. Do not pay the money again, check first: \"comvenio finance beleg-show <beleg-id>\". If the receipt is BOOKED, it is booked; if it is still APPROVED, create a new preview with the same input after about five minutes." },
+  // finance-service #212: a claim is paid once and with its approved amount; the same code answers the
+  // payout, an entry by hand and the attachment of a receipt.
+  claim_maybe_paid: { code: "CONFLICT", place: "replace", de: "Diese Auslage ist vielleicht schon bezahlt: Im Journal steht eine passende Ausgabe. Ob sie die Auszahlung war, entscheidet ein Mensch, nie ein Assistent. Wenn ja, den Beleg mit receipt_attach an diese Buchung hängen. Wenn nein, expense_claim_settle mit ihrer Kennung in not_paid_by erneut aufrufen.", en: "This claim may be paid already: the journal holds a matching expense. Whether it was the payout is for a person to decide, never for an assistant. If yes, attach the receipt to that entry with receipt_attach. If no, call expense_claim_settle again with its id in not_paid_by." },
+  claim_receipt_overbooked: { code: "CONFLICT", place: "replace", de: "Es wurde nichts gebucht. Der Beleg gehört zu einer Auslage, und zusammen mit den vorhandenen Buchungen wäre mehr gebucht als ihr Betrag. Meist ist die Auszahlung schon gebucht. Ist die vorhandene Buchung falsch, erst sie stornieren, dann neu buchen. Eine andere Ausgabe braucht ihren eigenen Beleg.", en: "Nothing was booked. The receipt belongs to an expense claim, and together with the existing entries more would be booked than its amount. Usually the payout is booked already. If the existing entry is wrong, reverse it first, then book again. A different expense needs its own receipt." },
+  claim_amount_changed: { code: "CONFLICT", place: "replace", de: "Der anerkannte Betrag der Auslage wurde gerade berichtigt. Eine neue Vorschau erstellen: Sie zeigt den neuen Betrag.", en: "The approved amount of the claim was corrected just now. Create a new preview: it shows the new amount." },
+  amount_mismatch: { code: "CONFLICT", place: "replace", de: "Der Betrag der Buchung passt nicht zur Auslage dieses Belegs. Eine eingereichte Auslage braucht eine Ausgabe über genau ihren Betrag, eine anerkannte höchstens den anerkannten Betrag. Wurde mehr ausgezahlt, zuerst den anerkannten Betrag mit receipt_approve_claim berichtigen.", en: "The amount of the entry does not fit the expense claim of this receipt. A submitted claim needs an expense of exactly its amount, an approved one at most the approved amount. If more was paid out, correct the approved amount with receipt_approve_claim first." },
+  settlement_account_invalid: { code: "CONFLICT", place: "replace", de: "Eine Auslage bezahlt nur eine Buchung auf einer Kasse oder einem Bankkonto. Ein solches Geldkonto angeben oder eine andere Buchung wählen.", en: "Only an entry on a cash box or a bank account pays an expense claim. Give such a money account or choose another entry." },
   analysis_limit_reached: { code: "RATE_LIMITED", place: "replace", de: "Dieser Beleg wurde schon dreimal ausgewertet, mehr geht je Beleg nicht; Warten hebt die Grenze nicht auf. Den Beleg von Hand zuordnen: buchen, anhängen oder als Auslage anerkennen.", en: "This receipt was analyzed three times already, more is not possible per receipt; waiting does not lift the limit. Assign the receipt by hand: book it, attach it or approve it as an expense claim." },
   // finance-audit-assignment v2.2 § 5 no. 3: approving a removed, foreign or unknown device.
   device_unknown: { code: "VALIDATION_FAILED", place: "replace", de: "Dieses Gerät ist im Verein nicht angemeldet: Es wurde entfernt, gehört zu einem anderen Verein oder die Kennung stimmt nicht. „comvenio finance grant“ listet die Geräte, die auf Zugang warten.", en: "This device is not registered in the club: it was removed, belongs to another club or the id is wrong. \"comvenio finance grant\" lists the devices that wait for access." },
@@ -716,15 +723,18 @@ export function publicCopyKeys(keys: unknown): string[] {
  * The sentences a connector refusal carries beside its code (finanz-fluss v1.5 § 6 no. 3, no. 5):
  * one printable line each, at most 400 characters, at most four. A longer one is never cut; it is
  * left out. The connector builds them only from checked fields, never from a service's text.
+ * A refusal that lists what a person has to decide on may be longer (REFUSAL_NOTES_MAX).
  */
-export function publicRefusalNotes(notes: unknown): string[] {
+export function publicRefusalNotes(notes: unknown, reason?: unknown): string[] {
   if (!Array.isArray(notes)) return [];
   return notes
     .filter((note): note is string => typeof note === "string")
     .map((note) => note.trim())
     .filter((note) => note.length > 0 && note.length <= 400 && !/[\u0000-\u001f\u007f]/u.test(note))
-    .slice(0, 4);
+    .slice(0, typeof reason === "string" && Object.hasOwn(REFUSAL_NOTES_MAX, reason) ? REFUSAL_NOTES_MAX[reason] : 4);
 }
+/** claim_maybe_paid names every entry not_paid_by can take (50, each with its id). */
+const REFUSAL_NOTES_MAX: Readonly<Record<string, number>> = { claim_maybe_paid: 20 };
 
 /** The field names of a FIELD_NOT_SAVED answer that may be shown: names only, at most 32. */
 export function publicFieldNames(fields: unknown): string[] {

@@ -29,6 +29,10 @@ Die Einträge folgen
   `comvenio finance run entry …`. `receipt_analyze` wertet einen Beleg erneut aus (höchstens drei Auswertungen je Beleg),
   `receipt_approve_claim` erkennt die Auslage eines Mitglieds an, `expense_claim_settle` verbucht ihre Erstattung. Die beiden
   letzten enden mit einer Vorschau und brauchen `action confirm`; jede Ablehnung des Dienstes nennt ihren Grund auf Deutsch.
+  Eine anerkannte Auslage lässt sich berichtigen, die Vorschau zeigt alten und neuen Betrag; nach dem Storno der
+  Auszahlung ist sie wieder offen. Ohne `money_account_id` nennt die Vorschau genau das Konto, das der Dienst nimmt, oder
+  verlangt eines. Ist die Auslage vielleicht schon bezahlt (`claim_maybe_paid`), nennt die Meldung die Buchungen; erst
+  nach der Antwort eines Menschen geht `not_paid_by` mit.
 - Geschützte Storni und Kurzform des Hinweises (Verträge finanz-fluss v1.5 und v1.6, finance-payment-notes-cli
   v1.1): Ein Vermerk in ein oder aus einem geprüften Jahr braucht einen Beleg, ein abgeschlossenes Kassenbuch fällt nicht
   unter null, der Steuerhinweis steht in Kurzform im Satz und voll in `tax_note`. Die Stornowege

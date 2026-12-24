@@ -1,5 +1,6 @@
 import type { ComvenioApiClient, ComvenioHttpMethod } from "@comvenio/comvenio-client";
 import { createConnectorError, isConnectorError, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
+import { claimMaybePaid } from "./expense-claims.ts";
 import { boundedFinanceList, minimizeCopyResult, minimizeEntry, minimizeImportResult, minimizePlan, minimizePosition, minimizeSummary } from "./privacy.ts";
 import type { K14ActionId } from "./types.ts";
 
@@ -124,17 +125,23 @@ function mitVorpruefung(
   method: ComvenioHttpMethod,
   path: (input: JsonObject) => string,
   // keepsKeyAfterSend: the sent write keeps its key (sendKeepingKey) and follows no redirect.
-  options: { body?: (input: JsonObject) => JsonValue; map?: (value: JsonValue, input: JsonObject) => JsonValue; keepsKeyAfterSend?: true; guard?: (input: JsonObject, context: RequestContext) => void } = {},
+  // onRefusal: sees a refusal with its coded object before it is thrown, as in hub.ts.
+  options: { body?: (input: JsonObject) => JsonValue; map?: (value: JsonValue, input: JsonObject) => JsonValue; keepsKeyAfterSend?: true; onRefusal?: (cause: unknown, coded: JsonValue | null) => void; guard?: (input: JsonObject, context: RequestContext) => void } = {},
 ): void {
   add(id, operation, async (input, context, client) => {
     options.guard?.(input, context);
     const quelle = assertHerkunft(await request(client, context, "GET", vorpruefung(input)), context, "Vorpruefung");
     await assertDepartmentOfEntry(quelle, context, client);
     await assertParentPosition(input, context, client);
-    const send = () => request(client, context, method, path(input), {
+    let coded: JsonValue | null = null;
+    const sendOnce = () => request(client, context, method, path(input), {
       ...(options.body ? { body: options.body(input) } : {}),
       ...(options.keepsKeyAfterSend ? { redirect: "manual" as const } : {}),
+      ...(options.onRefusal ? { on_error_detail: (_status: number, detail: JsonValue) => { coded = detail; } } : {}),
     });
+    const send = options.onRefusal
+      ? async () => { try { return await sendOnce(); } catch (cause) { options.onRefusal!(cause, coded); throw cause; } }
+      : sendOnce;
     const shape = (value: JsonValue): JsonValue => {
       const safe = assertTenant(value, context);
       return options.map ? options.map(safe, input) : safe;
@@ -264,6 +271,7 @@ add("cai.finance.15.entry_list", "list", async (input, context, client) => {
 // A second POST is a second booking: once sent, the key keeps the write (review 1edc32a6, finding 1).
 mitVorpruefung("cai.finance.16.entry_create", "create", position, "POST", (input) => `${position(input)}/entries`, {
   keepsKeyAfterSend: true,
+  onRefusal: claimMaybePaid,
   body: (input) => compact({ description: input.description!, revenue_cents: input.revenue_cents, expense_cents: input.expense_cents, booking_date: input.booking_date!, receipt_file_id: input.receipt_file_id, notes: input.notes }),
   map: minimizeEntry,
 });

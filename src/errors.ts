@@ -154,7 +154,7 @@ export function toPublicError(
       if (code === "COPY_KEY_NOT_SHOWN" || code === "VALIDATION_FAILED") keys = publicCopyKeys(data.keys);
       if (code === "VALIDATION_FAILED" && typeof data.event_id === "string" && SAVED_ID_ANY.test(data.event_id)) eventId = data.event_id;
       // finanz-fluss v1.5 § 6 no. 3, no. 5: the sentences of a payment-date note refused before or at the confirmation.
-      if (code === "VALIDATION_FAILED" || code === "CONFLICT") notes = publicRefusalNotes(data.notes);
+      if (code === "VALIDATION_FAILED" || code === "CONFLICT") notes = publicRefusalNotes(data.notes, data.detail);
     } else {
       // Older tool answers carry only `error`; JSON-RPC errors only the internal `code`.
       const internal = typeof data?.error === "string"
