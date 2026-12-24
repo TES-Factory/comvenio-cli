@@ -265,17 +265,21 @@ const dayOptions = {
   names_retention: retention.strict().nullish(),
 };
 const goalsInput = liveGoals.strict();
-const liveInput = grouped("live", {
+const liveScore = {
   match_id: uuid, ...livePair,
   sets: z.array(liveSet.strict()).min(1).max(5).optional(),
   regular: goalsInput.optional(), period: liveScoreFields.period.optional(), minute: liveScoreFields.minute,
-  extra_time: goalsInput.nullish(), penalties: goalsInput.nullish(), confirm: z.literal(true).optional(),
-}).refine((value) => {
-  const football = value.regular !== undefined || value.period !== undefined || value.minute !== undefined
-    || value.extra_time !== undefined || value.penalties !== undefined;
-  if (value.confirm) return !football && !value.sets;
-  return value.sets ? !football : !!value.regular && !!value.period;
-}, "Sätze oder regulären Spielstand und Spielphase angeben. Zum Zurücksetzen nur confirm: true mit Lauf und Version senden.");
+  extra_time: goalsInput.nullish(), penalties: goalsInput.nullish(),
+};
+const isFootball = (value: Record<string, unknown>) =>
+  ["regular", "period", "minute", "extra_time", "penalties"].some((key) => value[key] !== undefined);
+/** Exactly one complete score: the sets, or the regular goals with their period. */
+const oneScore = (value: Record<string, unknown>) => value.sets ? !isFootball(value) : !!value.regular && !!value.period;
+const playerLiveInput = grouped("live", liveScore).refine(oneScore, "Sätze oder regulären Spielstand und Spielphase angeben.");
+const liveInput = grouped("live", { ...liveScore, confirm: z.literal(true).optional() }).refine(
+  (value) => value.confirm ? !isFootball(value) && !value.sets : oneScore(value),
+  "Sätze oder regulären Spielstand und Spielphase angeben. Zum Zurücksetzen nur confirm: true mit Lauf und Version senden.",
+);
 // One scoresheet entry. kind "violation" reports a rule break: side is the side that broke the
 // rule, the service books the tournament's consequence for the opponent (watten-penalty-rules v1).
 const sheetEntryInput = {
@@ -700,6 +704,8 @@ const turnierOutputs = {
     tournament_id: uuid, current_round: oInt, pairings_missing: z.boolean(), games: z.array(oGame).max(3000),
     ranking: z.array(oStr).max(10), rows: z.array(oRow), ...oSheet, scoresheets: z.array(oSheetObject).max(20), ...oGroups,
     entries: z.array(z.union([oPlayerEntry, oSheet.entries.element])).max(500),
+    // The live score of the own match, with the pair of values the next one is compared with.
+    ...livePair, ...liveScoreFields,
   },
   "cai.turnier.11.tracks": tracksOutput,
   "cai.turnier.12.places": placesOutput,
@@ -927,6 +933,8 @@ const turnierSchemas = {
     grouped("match_set", { match_id: uuid, ...resultGuard, ...tennisResultInput }),
     grouped("match_confirm", { match_id: uuid, ...resultGuard }),
     grouped("match_dispute", { match_id: uuid, ...resultGuard, ...tennisResultInput }),
+    grouped("live_read", { match_id: uuid }),
+    playerLiveInput,
   ])),
   "cai.turnier.10.scoresheet": tcontract(turnierOutputs["cai.turnier.10.scoresheet"], union([
     grouped("create", {

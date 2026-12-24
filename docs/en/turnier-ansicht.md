@@ -52,8 +52,8 @@ The management changes these with `cai.turnier.03.tournament` and `update` in `c
   adults take part. After the start a youth tournament cannot become one for adults.
 - `engagement` switches reactions (`reactions`), tips (`tips`) and cheers (`cheers`) on or off one by one.
 - `live_scores` decides in tennis and football who enters live scores: nobody (`off`), the management (`management`) or the
-  players of the match as well (`reporters`). It can only be changed for a tournament for adults. In the CLI the management
-  always enters the live score.
+  players of the match as well (`reporters`). It can only be changed for a tournament for adults. The management
+  enters them with `cai.turnier.15.matches`, the players with `cai.turnier.12.play` (`live` in both).
 
 ```bash
 comvenio action call cai.turnier.03.tournament --input '{"operation":"update","tournament_id":"<tournament-id>","changes":{"age_class":"adults","confirm_adults":true}}' --json
@@ -156,6 +156,14 @@ Set `"starts_at":null` to remove that override.
 Read again after reconnecting. Use `run` and `version` from `live`. Only when `live: null`
 comes with `live_run` can you use that run and version 0. Without a reliable pair, stay in
 read mode. `result_version` belongs to the result. Organisers need `event.write` for `live` and `patch`.
+
+With `reporters`, a side of the match reports as well, with the same fields: `cai.turnier.12.play` reads with `live_read` and
+writes with `live`. The `match_id` is in `matches`. Only the management can reset.
+
+```bash
+comvenio action call cai.turnier.12.play --input '{"operation":"live_read","match_id":"<match-id>"}' --json
+comvenio action call cai.turnier.12.play --input '{"operation":"live","match_id":"<match-id>","run":1,"version":0,"sets":[{"home":1,"away":0}]}' --json
+```
 
 To reset, send only `operation: live`, `match_id`, `run`, `version` and `confirm: true`,
 then confirm the preview with `comvenio action confirm`. The new run starts at version 0.
@@ -336,7 +344,7 @@ The web app guide follows as soon as interface specifications with code anchors 
 - `cai.turnier.11.registration` — status, options, list, receipt, guest_cases, guest_change, configure, add_solo, complete_pair, split_pair, pair, remove_solo, register, mine, invite, accept, withdraw, hide_name, invitations_create, invitations_list, invitation_revoke (read, change with confirmation, change) · Scopes: `event.read`, `event.write`
 - `cai.turnier.11.tracks` — list, list_club, create, update, delete (read, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.12.places` — list, create, from_layout, unlink_layout, update, reorder, block, unblock, delete, move (read, change with confirmation) · Scopes: `event.read`, `event.write`, `object.read`
-- `cai.turnier.12.play` — tournament, games, standings, claim, release, set, confirm, dispute, table_dispute, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
+- `cai.turnier.12.play` — tournament, games, standings, claim, release, set, confirm, dispute, table_dispute, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute, live_read, live (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.13.competitions` — list, create, update, delete (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.14.tennis_draw` — seeds_list, seeds_set, byes_set, groups_set, bracket (read, change) · Scopes: `event.read`, `event.write`
 - `cai.turnier.15.matches` — list, groups, set, confirm, patch, live, live_read (read, change, change with confirmation) · Scopes: `event.read`, `event.write`

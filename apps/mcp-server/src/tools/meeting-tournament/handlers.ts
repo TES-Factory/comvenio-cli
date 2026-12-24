@@ -518,10 +518,11 @@ simple(t14, "seeds_set", "tournament", "PUT", v2("/tournaments/", "tournament_id
 simple(t14, "byes_set", "tournament", "PUT", v2("/tournaments/", "tournament_id", "/draw"), { query: clubQuery, body: pick(["competition_id", "byes"]) });
 simple(t14, "groups_set", "tournament", "PUT", v2("/tournaments/", "tournament_id", "/groups"), { query: clubQuery, body: pick(["competition_id", "groups"]) });
 simple(t14, "bracket", "tournament", "GET", v2("/tournaments/", "tournament_id", "/bracket"), { query: (i) => query(i, ["club_id", "competition_id", "bracket"]) });
+const LIVE_SCORE = ["run", "version", "sets", "regular", "period", "minute", "extra_time", "penalties"];
 const t15 = turnier(15, "matches");
 add(t15, "live", async (input, context, client) => {
   const reset = input.confirm === true;
-  const body = pick(reset ? ["run", "version", "confirm"] : ["run", "version", "sets", "regular", "period", "minute", "extra_time", "penalties"])(input);
+  const body = pick(reset ? ["run", "version", "confirm"] : LIVE_SCORE)(input);
   return redactMeetingTournamentValue(await client.request<JsonValue>({
     method: reset ? "DELETE" : "PUT", service: "tournament", path: v2("/matches/", "match_id", "/live")(input),
     context, query: { ...clubQuery(input), view: "management" }, body,
@@ -541,6 +542,8 @@ simple(t12, "bracket", "tournament", "GET", v2("/tournaments/", "tournament_id",
 simple(t12, "match_set", "tournament", "PUT", v2("/matches/", "match_id", "/result"), { body: matchBody });
 simple(t12, "match_confirm", "tournament", "POST", v2("/matches/", "match_id", "/confirm"), { body: given(RESULT_GUARD) });
 simple(t12, "match_dispute", "tournament", "POST", v2("/matches/", "match_id", "/dispute"), { body: matchBody });
+simple(t12, "live_read", "tournament", "GET", v2("/matches/", "match_id", "/live"));
+simple(t12, "live", "tournament", "PUT", v2("/matches/", "match_id", "/live"), { body: pick(LIVE_SCORE) });
 
 // Only a confirmed mutation reaches the versioned path. A failed write never tries the old path.
 for (const action of [mg.series, mg.edition, mg.entries, mg.registration, mg.competitions] as const) {

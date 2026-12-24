@@ -4,6 +4,7 @@ import type { JsonValue, RequestContext } from "@comvenio/connector-contracts";
 import { toPublicError, formatCliError } from "../../../src/errors.ts";
 import { ConnectorClientError } from "../../../src/mcp/client.ts";
 import { publicToolError } from "../src/public-tool-error.ts";
+import { K9_ACTION_DEFINITIONS } from "../src/tools/meeting-tournament/definitions.ts";
 import { executeK9Operation } from "../src/tools/meeting-tournament/handlers.ts";
 import { K9_ACTION_SCHEMAS } from "../src/tools/meeting-tournament/schemas.ts";
 
@@ -14,6 +15,7 @@ const context = { request_id: tournament_id, surface: "cli", provider: null, sub
   club_id, department_id: null, scopes: ["event.read", "event.write"], capability_version: null, locale: "de-DE", timezone: "Europe/Berlin" } as RequestContext;
 const tournament = "cai.turnier.03.tournament";
 const matches = "cai.turnier.15.matches";
+const play = "cai.turnier.12.play";
 const list = { operation: "list", tournament_id };
 const live = { operation: "live", match_id, run: 1, version: 0 };
 const goal = { regular: { home: 1, away: 0 }, period: "first_half", minute: 12 };
@@ -22,7 +24,7 @@ const tennis = { sets: [{ home: 3, away: 2, tiebreak: null, match_tiebreak: fals
 function fixture(...answers: unknown[]) {
   const sent: { method: string; path: string; query?: unknown; body?: unknown }[] = [];
   const client = { request: async (req: typeof sent[number]) => { sent.push(req); return answers.shift() ?? {}; } };
-  return { sent, async call(input: { operation: string } & Record<string, unknown>, id: typeof tournament | typeof matches = matches) {
+  return { sent, async call(input: { operation: string } & Record<string, unknown>, id: typeof tournament | typeof matches | typeof play = matches) {
     const schema = K9_ACTION_SCHEMAS[id];
     const parsed = schema.input.parse({ ...input, club_id }) as JsonValue;
     return schema.output.parse(await executeK9Operation(id, input.operation, parsed, context, client as never));
@@ -84,17 +86,40 @@ test("live requires both comparison values and exactly one complete score or exp
   }
 });
 
-async function refused(input: Record<string, JsonValue>, status: number, body: unknown) {
+for (const state of [tennis, goal]) test(`a player reads and reports the live score of the own match, ${Object.keys(state)[0]}`, async () => {
+  const current = { run: 1, version: 1, ...state };
+  const { sent, call } = fixture({ run: 1, version: 0 }, current, current);
+  expect(await call({ operation: "live_read", match_id }, play)).toEqual({ run: 1, version: 0 });
+  expect(await call({ ...live, ...state }, play)).toEqual(current);
+  expect(await call({ operation: "live_read", match_id }, play)).toEqual(current);
+  // The view of the player, never the one of the management, and no club that would ask for its rights.
+  const query = { view: "player" }, path = `/v2/matches/${match_id}/live`;
+  expect(sent.map(({ method, path, query, body }) => ({ method, path, query, body }))).toEqual([
+    { method: "GET", path, query, body: undefined }, { method: "PUT", path, query, body: { ...state, run: 1, version: 0 } },
+    { method: "GET", path, query, body: undefined },
+  ]);
+});
+
+test("a player cannot reset the live score, and sends exactly one complete score", () => {
+  const parses = (input: Record<string, unknown>) => K9_ACTION_SCHEMAS[play].input.safeParse({ club_id, ...live, ...input }).success;
+  expect(parses(goal)).toBe(true);
+  expect(parses(tennis)).toBe(true);
+  for (const variant of [{}, { confirm: true }, { ...goal, confirm: true }, { ...goal, ...tennis }, { ...goal, run: undefined },
+    { ...goal, version: undefined }, { regular: goal.regular }, { sets: [] }]) expect(parses(variant)).toBe(false);
+  expect(Object.keys(K9_ACTION_DEFINITIONS[play].operations.live!.backend_routes)).toHaveLength(1);
+});
+
+async function refused(input: Record<string, JsonValue>, status: number, body: unknown, action: typeof matches | typeof play = matches) {
   let calls = 0;
   const client = createComvenioApiClient({ gatewayBaseUrl: "https://api.comvenio.app" }, { fetch: async () => {
     calls++;
     return Response.json(body, { status });
   } });
   try {
-    await executeK9Operation(matches, "live", { club_id, ...live, ...input }, context, client);
+    await executeK9Operation(action, "live", { club_id, ...live, ...input }, context, client);
   } catch (error) {
     expect(calls).toBe(1);
-    const result = publicToolError(context, "https://mcp.comvenio.app", error, "write", matches);
+    const result = publicToolError(context, "https://mcp.comvenio.app", error, "write", action);
     return toPublicError(new ConnectorClientError("live", result.structuredContent), { lang: "de" });
   }
   throw new Error("expected refusal");
@@ -107,6 +132,17 @@ test("stale live PUT and DELETE show only the safe current score, even after res
     expect(JSON.stringify(error)).not.toContain("private");
     expect(formatCliError(error)).toContain("Lauf");
   }
+});
+
+test("a player learns the current score of the other device and the field to correct", async () => {
+  const current = { run: 1, version: 3, ...goal };
+  const stale = await refused(goal, 409, { detail: "live_version_conflict", current: { ...current, name: "private" } }, play);
+  expect(stale).toMatchObject({ code: "CONFLICT", detail: "live_version_conflict", current });
+  expect(JSON.stringify(stale)).not.toContain("private");
+  const wrong = await refused(goal, 422, { detail: "live_invalid", t2_reason: "minute" }, play);
+  expect(wrong).toMatchObject({ code: "VALIDATION_FAILED", t2_reason: "minute" });
+  expect(await refused(goal, 403, { detail: "forbidden" }, play)).toMatchObject({ code: "PERMISSION_DENIED" });
+  expect(formatCliError(await refused(goal, 409, { detail: "live_scores_off" }, play))).toContain("Live-Stände sind für dieses Turnier ausgeschaltet");
 });
 
 test("half-time goal keeps both reasons and a useful sentence", async () => {

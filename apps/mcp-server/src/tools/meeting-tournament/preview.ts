@@ -27,13 +27,13 @@ function label(value: JsonValue, fallback: string): string {
 /** What is gone for good afterwards. */
 const LOSES = /delete|remove|clear|reset|retract|cancel|decline|anonymize/u;
 
-async function subject(input: JsonObject, definition: K9ActionDefinition, context: RequestContext, client: ComvenioApiClient, loses: boolean): Promise<{ label: string; state: JsonValue | null }> {
+async function subject(input: JsonObject, definition: K9ActionDefinition, context: RequestContext, client: ComvenioApiClient, loses: boolean): Promise<{ label: string; state: JsonValue | null; starts_at?: JsonValue }> {
   try {
     if (typeof input.tournament_id === "string") {
       const v2 = definition.action_id.startsWith("cai.turnier.");
       const view = turnierView(definition.action_id, String(input.operation));
       const current = await client.request<JsonValue>({ method: "GET", service: "tournament", path: v2 ? `/v2/tournaments/${input.tournament_id}` : `/tournaments/${input.tournament_id}`, context, ...(v2 && typeof input.club_id === "string" ? { query: { club_id: input.club_id, ...(view ? { view } : {}) } } : {}) });
-      return { label: label(current, `Turnier ${input.tournament_id}`), state: { status: record(current).status ?? null } };
+      return { label: label(current, `Turnier ${input.tournament_id}`), state: { status: record(current).status ?? null }, starts_at: record(current).starts_at ?? null };
     }
     if (typeof input.protocol_id === "string") {
       const current = await client.request<JsonValue>({ method: "GET", service: "meeting", path: `/protocols/${input.protocol_id}/view`, context });
@@ -68,8 +68,9 @@ function losing(operation: string, title: string, status: string, context: Reque
     : [...start("löschen"), `Anmeldungen, Spielflächen, ${begun ? "Spiele, Ergebnisse, " : ""}Tipps und Reaktionen gehen mit verloren.`, FINAL]).filter(Boolean).join(" ");
 }
 
+const DAY = 24 * 60 * 60 * 1000;
 /** Cancelled, deleted, another start or venue: what the person reads instead of the summary when clubs hear of it. */
-async function withClubs(definition: K9ActionDefinition, op: string, input: JsonObject, context: RequestContext, client: ComvenioApiClient, sentence: string, status = ""): Promise<{ shown?: string }> {
+async function withClubs(definition: K9ActionDefinition, op: string, input: JsonObject, context: RequestContext, client: ComvenioApiClient, sentence: string, status = "", starts_at: JsonValue = null): Promise<{ shown?: string }> {
   const edition = definition.action_id === "cai.turnier.03.tournament";
   const moves = edition && op === "update" && ["starts_at", "venue"].some((key) => key in record(input.changes ?? null));
   const ends = edition && op === "delete" || definition.action_id === "cai.turnier.05.control" && op === "cancel";
@@ -77,8 +78,11 @@ async function withClubs(definition: K9ActionDefinition, op: string, input: Json
   // lookup that fails may stop a cancellation.
   // Cancelled or finished: its clubs have heard of it, or it took place. The service tells nobody of the deletion.
   if (!moves && !ends || input.confirmation || ["cancelled", "finished"].includes(status)) return {};
-  const notice = await clubsNotice(String(input.tournament_id), moves, 1_000 - sentence.length, context, client);
-  return notice ? { shown: `${sentence} ${notice}` } : {};
+  // A day after its last match nobody hears of a deletion any more; when that was, only the service knows.
+  const past = op === "delete" && typeof starts_at === "string" && Date.parse(starts_at) + DAY <= Date.now()
+    ? " Liegt das letzte Spiel schon mehr als einen Tag zurück, geht keine Nachricht mehr hinaus." : "";
+  const notice = await clubsNotice(String(input.tournament_id), moves, 1_000 - sentence.length - past.length, context, client);
+  return notice ? { shown: `${sentence} ${notice}${past}` } : {};
 }
 
 export async function buildK9Preview(definition: K9ActionDefinition, operation: K9OperationDefinition, inputValue: JsonValue, context: RequestContext, client: ComvenioApiClient): Promise<{ subject: string; summary: string; shown?: string; bound?: JsonValue; effects: JsonValue[]; configurationDelta?: JsonObject }> {
@@ -125,7 +129,7 @@ export async function buildK9Preview(definition: K9ActionDefinition, operation: 
     // Deleting while it runs takes the word `confirm` (the service asks for it); for any other it would be a word in advance.
     if (op === "delete" && (status === "running") !== (input.confirm === true)) fail(context, status === "running" ? "confirm_required" : "confirm_only_running");
     const summary = losing(op, current.label, status, context);
-    return { subject: current.label, summary, effects, ...bound, ...await withClubs(definition, op, input, context, client, summary, status) };
+    return { subject: current.label, summary, effects, ...bound, ...await withClubs(definition, op, input, context, client, summary, status, current.starts_at) };
   }
   if (/publish|approve|promote|confirm|start|complete|advance|close|cast|tally|result/u.test(op)) effects.push({ type: "domain_effect", operation: op });
   if (/bulk|reorder|options_add|proxy_bulk/u.test(op)) effects.push({ type: "mass_effect", operation: op });

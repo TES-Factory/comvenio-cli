@@ -25,7 +25,7 @@ const NOT_FOUND: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     rankings: "view_series_not_found", chronicle: "view_series_not_found", head_to_head: "comparison_not_found",
     games: "view_tournament_not_found", match: "view_match_not_found", cheer: "view_match_not_found",
   },
-  [play]: { table_dispute: "table_not_found" },
+  [play]: { table_dispute: "table_not_found", live_read: "own_match_not_found", live: "own_match_not_found" },
   "cai.turnier.15.matches": { live_read: "live_match_not_found" },
   "cai.turnier.18.guest": { public_roster: "roster_not_public" },
   [mg.edition]: { create: "edition_source_not_found", update: "edition_or_track_not_found" },

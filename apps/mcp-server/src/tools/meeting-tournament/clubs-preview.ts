@@ -227,6 +227,11 @@ export async function clubsPreview(action: string, input: Row, context: RequestC
     const subject = `Verein „${name}“`;
     if (op === "remind") {
       if (byMail && noAddress(club)) refuse({ detail: "address_missing" });
+      // null: the service would send nothing now, whatever the time.
+      if (club.can_remind_at === null) {
+        const allowed = byMail ? ["invited", "accepted", "declined"] : ["invited"];
+        refuse(allowed.includes(String(club.status)) ? { detail: "invitations_closed" } : { detail: "club_status_invalid", t2_status: club.status!, allowed });
+      }
       if (typeof club.can_remind_at === "string" && Date.parse(club.can_remind_at) > Date.now()) refuse({ detail: "remind_too_early", can_remind_at: club.can_remind_at });
       return result(subject, !byMail ? "Erinnerung an die Einladung über Comvenio."
         : club.status === "invited" ? "Erinnerung per E-Mail an die hinterlegte Adresse, mit neuem Link."

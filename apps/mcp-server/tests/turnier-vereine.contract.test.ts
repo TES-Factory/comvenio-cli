@@ -368,6 +368,28 @@ describe("writing: preview, confirmation, one order", () => {
     expect(refused.detail).toBe("Dieser Verein hat erst vor Kurzem eine Nachricht bekommen. Wieder möglich ab 01.01.2099, 12:00 Uhr.");
   });
 
+  // can_remind_at null: the service sends nothing now, whatever the time (states.remindable_from).
+  test.each([
+    ["invited", GUEST, "Das geht für dieses Turnier gerade nicht:"], ["invited", null, "Das geht für dieses Turnier gerade nicht:"],
+    ["accepted", GUEST, "Im Stand „"], ["revoked", null, "Im Stand „"],
+  ])("a reminder the service would refuse is refused before the confirmation: %s", async (status, club_id, reason) => {
+    const closed: Answer = structuredClone(answers.invitation_unsent!);
+    Object.assign(((closed.body as Row).clubs as Row[])[0]!, { can_remind_at: null, status, club_id, mail_status: club_id ? null : "sent" });
+    const f = connector(HOST, [closed]);
+    const refused = await f.refusal(clubs, { operation: "remind", tournament_id: CUP, invitation_id: INVITED, expected_version: 1 });
+    expect(refused.detail).toStartWith(reason);
+    expect(f.writes()).toHaveLength(0);
+  });
+
+  // 31 days after the tournament the address is gone, and the link with it: no confirmation for what the service refuses.
+  test("a club whose data was erased is not reminded", async () => {
+    const f = connector(HOST, ["overview_erased"]);
+    const refused = await f.refusal(clubs, input("remind_erased", "remind", { tournament_id: about("overview_erased"), invitation_id: answers.remind_erased!.path.split("/")[3]! }));
+    expect((answers.remind_erased!.body as Row).detail).toBe("address_missing");
+    expect(refused.detail).toEndWith("oder der Link des Vereins ist nach dem Turnier abgelaufen.");
+    expect(f.writes()).toHaveLength(0);
+  });
+
   test("a club that has answered gets a new link and no second question", async () => {
     const answered = { tournament_id: about("overview_answered"), invitation_id: answers.remind_erased!.path.split("/")[3]!, expected_version: 1 };
     const { summary } = await connector(HOST, ["overview_answered"]).preview(clubs, { operation: "remind", ...answered });
@@ -596,6 +618,17 @@ describe("cancelling, deleting and moving a tournament with clubs", () => {
     }
   });
 
+  test("deleting a tournament that began days ago says when no message goes out any more", async () => {
+    const PAST = " Liegt das letzte Spiel schon mehr als einen Tag zurück, geht keine Nachricht mehr hinaus.";
+    const begun = (hours: number | null): Answer => ({ ...answers.told_head!, body: { ...(answers.told_head!.body as Row),
+      starts_at: hours === null ? null : new Date(Date.now() - hours * 3_600_000).toISOString() } });
+    for (const [action, operation, hours, said] of [[edition, "delete", 25, true], [edition, "delete", 23, false], [edition, "delete", null, false],
+      [control, "cancel", 25, false]] as const) {
+      const { summary } = await connector(HOST, [presets, begun(hours), "told_clubs"]).preview(action, { operation, tournament_id: TOLD });
+      expect([operation, hours, summary.endsWith(`${NAMED}${said ? PAST : ""}`)]).toEqual([operation, hours, true]);
+    }
+  });
+
   test("deleting a tournament that is cancelled or over tells nobody", async () => {
     for (const status of ["cancelled", "finished"]) {
       const f = connector(HOST, [presets, { ...answers.told_head!, body: { ...(answers.told_head!.body as Row), status } }]);
@@ -655,7 +688,6 @@ describe("refusals", () => {
     ["report_no_right_age", GUEST, guest, input("report_no_right_age", "report", { tournament_id: CUP }), ["guest_show", "report_dry_run"], "Diese Person darf Mannschaften betreuen, aber bei der Mannschaft fehlt die Altersklasse."],
     ["club_not_verified", HOST, clubs, { operation: "settings_set", tournament_id: about("club_not_verified"), expected_version: 1, access: "open" }, [{ ...answers.settings_before_call!, path: `/v2/tournaments/${about("club_not_verified")}/clubs/settings` }, { ...answers.call_preview_off!, path: `/v2/tournaments/${about("club_not_verified")}/clubs/call` }], "Der eigene Verein ist bei Comvenio noch nicht geprüft."],
     // 31 days after the tournament the names are gone, and the link with them.
-    ["remind_erased", HOST, clubs, input("remind_erased", "remind", ERASED), ["overview_erased"], "Für diesen Verein ist keine E-Mail-Adresse hinterlegt. Trage sie zuerst mit correct ein. Wurde sie nach dem Turnier gelöscht, lade den Verein aus (revoke) und neu ein (invite)."],
     ["correct_erased", HOST, clubs, { operation: "correct", ...ERASED, expected_version: 2, changes: { email: "neu@auental.example", address_source: "known_contact" } }, ["overview_erased"],
       "Das geht für dieses Turnier gerade nicht: Der Zugang ist nicht auf Einladungen gestellt (access: invited oder both), der Meldeschluss ist vorbei oder der Link des Vereins ist nach dem Turnier abgelaufen."],
   ];

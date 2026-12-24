@@ -352,6 +352,14 @@ describe("results with their guards", () => {
     [play, "match_confirm", { match_id: MATCH }, "POST", `/v2/matches/${MATCH}/confirm`, {}],
     [play, "match_dispute", { match_id: MATCH, ...goals }, "POST", `/v2/matches/${MATCH}/dispute`, goals],
   ];
+  const FIRST: Row = { run: 1, version: 0, sets: [{ home: 1, away: 0 }] };
+  test.each([["live_read", {}], ["live", FIRST]] as [string, Row][])("%s of a match that is not there says where the matches are", async (operation, score) => {
+    const { refusal } = connector([{ ...answered(operation === "live" ? "PUT" : "GET", `/v2/matches/${MATCH}/live`, PLAYER, true), status: 404, body: { detail: "not_found" } } as Answer]);
+    expect(await refusal(play, { operation, match_id: MATCH, ...score })).toMatchObject({
+      code: "NOT_FOUND", detail: "Dieses Spiel gibt es im Turnier nicht. Die Spiele mit ihrer Kennung zeigt matches.",
+    });
+  });
+
   test.each(GUARDED)("%s %s takes them and sends them, and works without them as before", async (action, operation, order, method, path, plain) => {
     const ball = order.match_id !== undefined, guards: Row = ball ? ballGuard : guard;
     const service = answered(method, path, action === play ? PLAYER : MANAGED, ball);

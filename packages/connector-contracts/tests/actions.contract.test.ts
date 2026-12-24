@@ -1365,6 +1365,34 @@ describe("K10 booking, object and task adapter contract", () => {
     expect(serialized).not.toMatch(/local_path|file_path|credential|secret/iu);
   });
 
+  // The service refuses a new booking inside a block (object-service, objekt-anlage v1 § 2.5).
+  test("a blocked object is busy for a new booking, an existing one stays changeable", async () => {
+    const block = { id: "15151515-1515-4515-8515-151515151515", object_id: k10ObjectId, reason: "Platz gesperrt", start_time: "2026-07-21T11:30:00+02:00" };
+    const asked: unknown[] = [];
+    const availability = (blocks: JsonValue[]) => new AvailabilityContract(k7Client(async (request): Promise<JsonValue> => {
+      if (request.path === `/objects/${k10ObjectId}`) return { id: k10ObjectId, club_id: k7ClubId, name: "Vereinsheim", is_active: true };
+      if (request.path === `/object-blocks/club/${k7ClubId}`) { asked.push(request.query); return blocks; }
+      return [];
+    }));
+    const wanted = { club_id: k7ClubId, object_id: k10ObjectId, from: "2026-07-21T10:00:00+02:00", to: "2026-07-21T12:00:00+02:00", timezone: "Europe/Berlin" };
+    const context = k8Context(["booking.write", "object.read"]);
+    const busy = { status: "BUSY", slots: [{ from: "2026-07-21T09:30:00.000Z", to: "2026-07-21T10:00:00.000Z", status: "BUSY", reason: "OBJECT_BLOCKED" }] };
+    // With an end after the booking, and without an end: until somebody lifts it.
+    for (const end_time of ["2026-07-21T15:00:00+02:00", null]) {
+      const result = await availability([{ ...block, end_time }]).check(wanted, context);
+      expect(result).toMatchObject(busy);
+      expect(JSON.stringify(result)).not.toContain("gesperrt");
+    }
+    expect(asked[0]).toEqual({ object_id: k10ObjectId, from: "2026-07-21T08:00:00.000Z", to: "2026-07-21T10:00:00.000Z" });
+    // Another object, a block that begins as the booking ends, and no block at all.
+    for (const free of [[{ ...block, object_id: k7MemberId, end_time: null }], [{ ...block, start_time: wanted.to, end_time: null }], []]) {
+      expect((await availability(free).check(wanted, context)).status).toBe("AVAILABLE");
+    }
+    asked.length = 0;
+    expect((await availability([{ ...block, end_time: null }]).check({ ...wanted, exclude_reservation_id: k10ReservationId }, context)).status).toBe("AVAILABLE");
+    expect(asked).toEqual([]);
+  });
+
   test("participants never name a club; the sign-in decides it", () => {
     const participants = K10_ACTION_SCHEMAS["cai.booking.10.participant_list_show_add_add_groups_update_remove"].input;
     expect(participants.parse({

@@ -55,8 +55,8 @@ Diese Angaben ändert die Leitung mit `cai.turnier.03.tournament` und `update` u
   bestätigst du, dass nur Erwachsene teilnehmen. Nach dem Start wird aus einem Jugendturnier keines für Erwachsene mehr.
 - `engagement` schaltet Reaktionen (`reactions`), Tipps (`tips`) und Daumendrücken (`cheers`) einzeln an oder aus.
 - `live_scores` legt bei Tennis und Fußball fest, wer Live-Stände einträgt: niemand (`off`), die Leitung (`management`) oder auch
-  die Spielenden des Spiels (`reporters`). Umstellen lässt sich das nur bei einem Turnier für Erwachsene. Über das CLI trägt
-  den Live-Stand immer die Leitung ein.
+  die Spielenden des Spiels (`reporters`). Umstellen lässt sich das nur bei einem Turnier für Erwachsene. Die Leitung trägt mit
+  `cai.turnier.15.matches` ein, die Spielenden mit `cai.turnier.12.play` (jeweils `live`).
 
 ```bash
 comvenio action call cai.turnier.03.tournament --input '{"operation":"update","tournament_id":"<tournament-id>","changes":{"age_class":"adults","confirm_adults":true}}' --json
@@ -164,6 +164,14 @@ Zum Fortschreiben nach jeder Verbindung neu lesen. Bei vorhandenem `live` dessen
 Ein einzelnes Spiel liest `live_read` mit `match_id`.
 Ohne verlässliches Wertepaar nur lesen. `result_version` gehört zum Ergebnis.
 Für `live` und `patch` braucht die Leitung `event.write`.
+
+Bei `reporters` meldet auch eine Seite des Spiels, mit den gleichen Feldern: `cai.turnier.12.play` liest mit `live_read` und
+schreibt mit `live`. Die `match_id` steht in `matches`. Zurücksetzen kann nur die Leitung.
+
+```bash
+comvenio action call cai.turnier.12.play --input '{"operation":"live_read","match_id":"<match-id>"}' --json
+comvenio action call cai.turnier.12.play --input '{"operation":"live","match_id":"<match-id>","run":1,"version":0,"sets":[{"home":1,"away":0}]}' --json
+```
 
 Zum Zurücksetzen nur `operation: live`, `match_id`, `run`, `version` und `confirm: true`
 senden und die Vorschau mit `comvenio action confirm` bestätigen. Der neue Lauf beginnt bei
@@ -351,7 +359,7 @@ Web-App-Führung folgt, sobald UI-Spezifikationen mit Code-Ankern vorliegen.
 - `cai.turnier.11.registration` — status, options, list, receipt, guest_cases, guest_change, configure, add_solo, complete_pair, split_pair, pair, remove_solo, register, mine, invite, accept, withdraw, hide_name, invitations_create, invitations_list, invitation_revoke (lesen, ändern mit Bestätigung, ändern) · Scopes: `event.read`, `event.write`
 - `cai.turnier.11.tracks` — list, list_club, create, update, delete (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.12.places` — list, create, from_layout, unlink_layout, update, reorder, block, unblock, delete, move (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`, `object.read`
-- `cai.turnier.12.play` — tournament, games, standings, claim, release, set, confirm, dispute, table_dispute, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
+- `cai.turnier.12.play` — tournament, games, standings, claim, release, set, confirm, dispute, table_dispute, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute, live_read, live (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.13.competitions` — list, create, update, delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.14.tennis_draw` — seeds_list, seeds_set, byes_set, groups_set, bracket (lesen, ändern) · Scopes: `event.read`, `event.write`
 - `cai.turnier.15.matches` — list, groups, set, confirm, patch, live, live_read (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
