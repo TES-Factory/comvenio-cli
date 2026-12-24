@@ -41,7 +41,7 @@
   "Behoben und hier geprüft: B-2026-12-22-18-207 (PLAN-10), dazu an den Buchungen -176 (PLAN-4), -203 (PLAN-7), -205 (PLAN-8), -210 (PLAN-9) und -214 (PLAN-11).",
   "PLAN-7 bis PLAN-11 rufen den alten Turnierbereich dort direkt am Dienst auf, wo die CLI keinen Befehl hat (Buchen und allgemeines Ändern eines Spiels, Terminvorschläge); Reihe, Turnier und Start kommen über cai.tournament.*. Dass die alte Buchung erst zwischen Lesen und Absagen verschwindet, ist nicht nachgestellt; dass jemand das Spiel verschiebt, während die Buchung läuft, prüft PLAN-11 mit einer am Gateway angehaltenen Buchung.",
   "Keine Ansicht erwartet: Die CLI hat keine Oberfläche.",
-  "Nicht geprüft: Reihen von Buchungen, Freigabe und Ablehnung über die Oberfläche, der echte Gateway und role-service, zwei Aufträge im selben Augenblick."
+  "Nicht geprüft: Reihen von Buchungen, Freigabe und Ablehnung über die Oberfläche, der echte Gateway und role-service, zwei Aufträge im selben Augenblick (außer Buchen und Verschieben, PLAN-11)."
  ],
  "kleinigkeiten": [
   {
