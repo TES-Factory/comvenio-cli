@@ -86,8 +86,73 @@
   "Echt: comvenio-cli und Connector {cli}, tournament-service {tournament}, object-service {object}, member-service {member} und notify-service {notify}, PostgreSQL 18 und Redis. {befehle} Aufrufe der CLI, jeder ein eigener Prozess.",
   "Nachgebildet mit dem Aufbau von SIM1 ({sim1}) und SIM4 (tests/simulation/clubs): Anmeldung, Gateway, Rollen, Vereine, Benutzer, dazu Resend und die Push-Anbieter hinter einem sperrenden Proxy. Kein Aufruf verließ den Rechner. Alle Vereine, Personen und Zugänge sind erfunden.",
   "Die CLI ist wie auf einem Server mit einem Maschinenzugang angemeldet, nicht über den Browser; je Person gelten eigene Rechte und eigene Scopes.",
+  "Die Dienste stehen fest auf dem Stand, gegen den der Treiber geschrieben ist. Auf origin/dev sind seither beim tournament-service und object-service nur Pakete angehoben, beim notify-service öffnen Mitteilungen zu Turnieren ihre Seite, beim member-service kamen Dateien seiner eigenen Simulation dazu.",
+  "Ablehnungen durch das Eingabeschema tragen einen englischen Rahmen („Invalid arguments for tool …“) um den deutschen Grund, drei Kennungen stehen als Code hinter dem Satz (live_version_conflict, live_invalid, clubs_not_found). Der Satz selbst ist geprüft, Rahmen und Code sind Kleinigkeiten.",
+  "Mitteilungen über eine Auslosung verschickt der Dienst nach seiner Antwort; die Prüfsumme über die Mitteilungen lässt sie aus, weil sie auf einem ausgelasteten Rechner erst beim nächsten Befehl ankommen.",
   "Bekannt und im Soll berücksichtigt: B-2026-12-22-18-170 bis -172 und -176 bis -178. Die Befunde -173 bis -175 sind behoben, SICHT-4, VOR-4 und STA-3 prüfen es.",
   "Keine Ansicht erwartet: Die CLI hat keine Oberfläche.",
-  "Nicht geprüft: Anmeldung über den Browser, der echte Gateway und role-service, andere Clients des Connectors als die CLI, die Ausgabe ohne --json, ein Connector mit der Umgebung production, Aufgaben des Turnierdienstes nach Zeitplan, zwei Aufträge im selben Augenblick."
+  "Nicht geprüft: die gestufte Siegerehrung (der Dienst läuft ohne ihren Schalter, wie ohne die Umstellung), Anmeldung über den Browser, der echte Gateway und role-service, andere Clients des Connectors als die CLI, die Ausgabe ohne --json, ein Connector mit der Umgebung production, Aufgaben des Turnierdienstes nach Zeitplan, zwei Aufträge im selben Augenblick."
+ ],
+ "kleinigkeiten": [
+  {
+   "gegenstand": "PLAN-2",
+   "art": "unclear",
+   "beobachtung": "Eine Ablehnung durch das Eingabeschema trägt einen englischen Rahmen („Invalid arguments for tool … at input.…“) um den deutschen Grund. Allgemeines Verhalten der CLI, älter als die Änderung.",
+   "erwartung": "Nur der deutsche Satz."
+  },
+  {
+   "gegenstand": "PLAN-2",
+   "art": "implausible",
+   "beobachtung": "Ein Plan, der unverändert gespeichert wird, bekommt eine neue Fassung (so der Vertrag), die Vorschau sagt aber „Es ändert sich nichts.“ Eine Übernahme mit der alten Fassung wird danach abgelehnt.",
+   "erwartung": "Die Vorschau nennt die neue Fassung."
+  },
+  {
+   "gegenstand": "STA-9",
+   "art": "unclear",
+   "beobachtung": "Die Vorschau von 03 update nennt die Ausgabe mit einer gekürzten Kennung statt mit ihrem Titel. Älter als die Änderung.",
+   "erwartung": "Der Titel der Ausgabe, wie bei Löschen und Absagen."
+  },
+  {
+   "gegenstand": "SPIEL-5",
+   "art": "unclear",
+   "beobachtung": "Steht auf dem Zettel mehr als erwartet, erfahren Spielende die Nummer des letzten Eintrags nicht: Der Dienst lässt seq in der Ansicht der Spielenden weg (app/rahmen/errors.py), auch bei offenen Ergebnissen. Die Leitung bekommt sie.",
+   "erwartung": "sheet_moved und undo_not_last mit seq (turnier-hub-oberflaeche v2, 3.8)."
+  },
+  {
+   "gegenstand": "SPIEL-8",
+   "art": "unclear",
+   "beobachtung": "Spricht der Stand des Spiels oder Turniers dagegen (schon bestätigt, läuft schon), meldet die CLI VALIDATION_FAILED mit „Ein Feld fehlt, ist zu viel oder hat das falsche Format.“; der richtige Grund steht erst dahinter. Der Dienst antwortet 409.",
+   "erwartung": "CONFLICT, wie beim Dienst."
+  },
+  {
+   "gegenstand": "SPIEL-11",
+   "art": "unclear",
+   "beobachtung": "Lehnt der Dienst einen Live-Stand ab (live_invalid), sagt der Satz nicht, was daran falsch ist, etwa zwei Tore auf einmal. Der Grund steht nur als Code in t2_reason. Älter als die Änderung.",
+   "erwartung": "Ein Satz mit dem Grund."
+  },
+  {
+   "gegenstand": "RECHT-1",
+   "art": "unclear",
+   "beobachtung": "Wem das Recht fehlt, liest bei Aktionen der Leitung, die Action stehe „gerade nicht zur Verfügung“ und das könne „bis zu einer Minute so bleiben“. Allgemeines Verhalten der CLI, älter als die Änderung.",
+   "erwartung": "Ein Hinweis auf das fehlende Recht."
+  },
+  {
+   "gegenstand": "RECHT-3",
+   "art": "unclear",
+   "beobachtung": "Wer den Plan eines anderen Vereins nur lesen will, bekommt „Anlagenpläne ändert nur, wer in der Abteilung des Plans Objekte verwalten darf“.",
+   "erwartung": "Ein Satz über das Lesen."
+  },
+  {
+   "gegenstand": "RECHT-3",
+   "art": "implausible",
+   "beobachtung": "Der object-service nimmt beim Anlegen eines Plans die Kennung einer Abteilung eines anderen Vereins an; der Plan gehört dem eigenen Verein, im anderen entsteht nichts. Bestand des Dienstes.",
+   "erwartung": "Eine Abteilung des eigenen Vereins."
+  },
+  {
+   "gegenstand": "VOR-7",
+   "art": "implausible",
+   "beobachtung": "Bei einer Absage vor dem Start löscht der Dienst auch die eine Tickermeldung, dass die Anmeldung offen ist; die Vorschau nennt nur Tipps und Reaktionen.",
+   "erwartung": "Auch der Ticker ist genannt."
+  }
  ]
 }
