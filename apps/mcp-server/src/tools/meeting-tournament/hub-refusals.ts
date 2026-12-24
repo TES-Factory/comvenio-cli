@@ -75,6 +75,30 @@ const SENTENCES: Readonly<Record<string, Sentence>> = {
   place_not_found: () => "Diese Spielfläche gibt es im Turnier nicht. Die Spielflächen zeigt list.",
   layout_not_found: () => "Das Turnier oder den Hallenplan gibt es beim eigenen Verein nicht. Die Hallenpläne zeigt cai.object.10 (list).",
   move_not_found: () => "Das Turnier, das Spiel oder eine der Spielflächen gibt es nicht. Die Spielflächen zeigt list.",
+  view_series_not_found: () => "Diese Serie oder Linie gibt es nicht, oder sie ist für diese Anmeldung nicht sichtbar.",
+  view_tournament_not_found: () => "Dieses Turnier gibt es nicht, oder es ist für diese Anmeldung nicht sichtbar.",
+  view_match_not_found: () => "Dieses Spiel gibt es im Turnier nicht. Die Spiele eines Durchgangs mit ihrer ref zeigt games.",
+  comparison_not_found: () => "Diese beiden Starts lassen sich nicht vergleichen: Mindestens einer zählt in keiner Rangliste dieser Serie, oder beide sind derselbe.",
+  live_match_not_found: () => "Dieses Spiel gibt es beim eigenen Verein nicht. Die Spiele zeigt list.",
+  table_not_found: () => "Diesen Tisch gibt es im genannten Durchgang nicht, oder du spielst dort nicht. Die eigenen Spiele zeigt games.",
+  // ── The view: rankings, games, taking part ──
+  rankings_invalid: field({
+    scope: "Die Rangliste gilt für eine Serie (scope: series) oder eine ihrer Linien (scope: track).",
+    track_id: "Die Rangliste einer Linie (scope: track) braucht ihre track_id, die einer Serie keine.",
+    order: "Sortiert wird nach Titeln (titles), Siegen (wins) oder Punkten (points).",
+    competition: "Bei Tennis zählt jeder Wettbewerb für sich: Sende seinen Schlüssel als competition mit.",
+  }, "Die Angaben zur Rangliste passen nicht."),
+  round_invalid: () => "Diesen Durchgang gibt es im Turnier nicht.",
+  kinds_invalid: () => "Mindestens eine Art (kinds) kennt der Ticker nicht.",
+  engagement_off: () => "Diese Mitmachfunktion ist für das Turnier ausgeschaltet.",
+  cheer_invalid: () => "Ein Daumen gilt der Heimseite (home) oder der Gastseite (away); null nimmt ihn zurück.",
+  cheers_closed: () => "Für dieses Spiel lässt sich kein Daumen mehr drücken.",
+  too_many_cheers: () => "Zu viele Daumen in kurzer Zeit. Versuche es in einer Minute wieder.",
+  too_many_reactions: () => "Zu viele Reaktionen in kurzer Zeit. Versuche es in einer Minute wieder.",
+  // ── Live scores of tennis and football ──
+  live_scores_off: () => "Live-Stände sind für dieses Turnier ausgeschaltet.",
+  match_not_live: () => "Einen Live-Stand gibt es nur bei einem offenen Spiel mit zwei Gegnern, während das Turnier läuft.",
+  live_too_fast: () => "Zu viele Live-Stände in kurzer Zeit: höchstens 12 je Spiel und Minute.",
   // ── Presets of the three sports ──
   preset_unknown: () => PRESETS,
 };

@@ -1048,6 +1048,9 @@ function confirmationPreview(
     "cai.turnier.17.clubs": ["settings_set", "invite", "correct", "remind", "revoke", "confirm", "waitlist", "reject", "withdraw",
       "roster", "hide", "add_team"],
     "cai.turnier.18.guest": ["respond", "report", "roster", "hide", "withdraw"],
+    // The own thumb and objection, and the result a player disputes at the own table (turnier-ansicht v2 § 8, § 10a.3).
+    "cai.turnier.12.play": ["table_dispute"],
+    "cai.turnier.16.view": ["cheer", "rankings_objection"],
     // The tournament hub (turnier-hub-oberflaeche v6 § 4.2): titles of the own club, never the champions of a year.
     "cai.turnier.19.tracks": ["create", "update", "delete"],
     "cai.turnier.20.places": ["create", "from_layout", "unlink_layout", "update", "reorder", "block", "unblock", "delete", "move"],

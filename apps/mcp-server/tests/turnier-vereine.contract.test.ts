@@ -254,6 +254,8 @@ describe("writing: preview, confirmation, one order", () => {
   }
 
   test("every write of both actions is previewed and confirmed, and has a test above", () => {
+    // Tested in turnier-hub-view.contract.test.ts with recordings of their own.
+    const elsewhere = ["previous", "public_roster"];
     for (const action of [clubs, guest] as const) {
       const writing = Object.values(definitions[action].operations).filter((operation) => operation.risk_class !== "read");
       for (const operation of writing) {
@@ -261,7 +263,7 @@ describe("writing: preview, confirmation, one order", () => {
       }
       expect(new Set(WRITES.filter(([, , id]) => id === action).map(([, , , data]) => String(data.operation)))).toEqual(new Set(writing.map((operation) => operation.operation)));
       expect(new Set(READS.filter(([, , id]) => id === action).map(([, , , data]) => String(data.operation))))
-        .toEqual(new Set(Object.values(definitions[action].operations).filter((operation) => operation.risk_class === "read").map((operation) => operation.operation)));
+        .toEqual(new Set(Object.values(definitions[action].operations).filter((operation) => operation.risk_class === "read").map((operation) => operation.operation).filter((operation) => !elsewhere.includes(operation))));
     }
   });
 
@@ -752,7 +754,7 @@ describe("rights, clubs and secrets", () => {
     await expect(connector(GUEST, ["guest_invitations"]).call(guest, { operation: "invitations" }, HOST)).rejects.toMatchObject({ code: "TENANT_MISMATCH" });
     expect(f.sent).toHaveLength(0);
     const routes = [clubs, guest].flatMap((action) => Object.values(definitions[action as typeof clubs].operations)).flatMap((operation) => operation.backend_routes.map((entry) => entry.normalized_path_template));
-    expect(routes.filter((path) => /public\/club-invitation|token|previous/u.test(path))).toEqual([]);
+    expect(routes.filter((path) => /public\/club-invitation|token/u.test(path))).toEqual([]);
   });
 
   test("a member who may only register is no reviewer; a trainer needs no club right", async () => {

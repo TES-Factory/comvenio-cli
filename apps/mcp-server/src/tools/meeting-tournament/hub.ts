@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { isPersonalWrite, play, view } from "./hub-view.ts";
 import * as mg from "./management.ts";
 
 // The tournament hub (contract turnier-hub-oberflaeche v2 § 3.2, § 3.5, § 3.14 and v6 § 4): the lines of a series,
@@ -11,7 +12,7 @@ export const places = "cai.turnier.20.places";
 const HISTORY_WRITES = ["history_add", "history_update", "history_delete"];
 /** The operations with a preview of hub-preview.ts; the confirmation is bound to its sentence (policies.ts). */
 export const isHubWrite = (action: string, operation: string) =>
-  action === tracks || action === places || action === mg.series && HISTORY_WRITES.includes(operation);
+  isPersonalWrite(action, operation) || action === tracks || action === places || action === mg.series && HISTORY_WRITES.includes(operation);
 
 const EDITION = "tournament_not_found", SERIES = "series_not_found", PLACE = "place_not_found";
 const NOT_FOUND: Readonly<Record<string, Readonly<Record<string, string>>>> = {
@@ -20,6 +21,13 @@ const NOT_FOUND: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     list: EDITION, create: EDITION, unlink_layout: EDITION, reorder: EDITION, from_layout: "layout_not_found",
     update: PLACE, block: PLACE, unblock: PLACE, delete: PLACE, move: "move_not_found",
   },
+  [view]: {
+    rankings: "view_series_not_found", chronicle: "view_series_not_found", head_to_head: "comparison_not_found",
+    games: "view_tournament_not_found", match: "view_match_not_found", cheer: "view_match_not_found",
+  },
+  [play]: { table_dispute: "table_not_found" },
+  "cai.turnier.15.matches": { live_read: "live_match_not_found" },
+  "cai.turnier.18.guest": { public_roster: "roster_not_public" },
   [mg.series]: { history_list: SERIES, history_add: SERIES, history_update: "history_not_found", history_delete: "history_not_found" },
 };
 /**

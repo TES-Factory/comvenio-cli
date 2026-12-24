@@ -44,6 +44,7 @@ const noRight = (x: Extras) => x.reason === "age_key_missing"
   : "Diese Person darf für diesen Verein keine passende Mannschaft melden. Das dürfen das Trainerteam der laufenden Saison und wer Mannschaften verwalten darf.";
 
 const SENTENCES: Readonly<Record<string, (x: Extras) => string>> = {
+  roster_not_public: () => "Dieser Kader ist nicht öffentlich. Öffentlich wird er nur, wenn Turnierleitung und Verein ihn freigeben, und nie bei Mannschaften unter U20.",
   // settings and call
   clubs_not_supported: () => "In dieser Sportart melden Vereine keine Mannschaften. Eine öffentliche Ausschreibung (access: open) geht, dort melden sich Personen selbst an.",
   call_incomplete: (x) => `Für die Ausschreibung fehlt am Turnier noch: ${list(x.missing_fields, MISSING) || "eine Angabe"}. Ergänze es zuerst mit cai.turnier.03.tournament (update).`,

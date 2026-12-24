@@ -3,6 +3,7 @@ import type { JsonValue, RequestContext } from "@comvenio/connector-contracts";
 
 import { amount, list, shown } from "./clubs-preview.ts";
 import { PLACE_LIMIT, places, thisYear, tracks } from "./hub.ts";
+import { play, view } from "./hub-view.ts";
 import { fail, type Row } from "./management.ts";
 
 // What a person confirms before a write of cai.turnier.19 and 20 and of the earlier years in cai.turnier.02 (contract
@@ -31,7 +32,8 @@ export async function hubPreview(action: string, input: Row, context: RequestCon
   };
   const pick = (all: Row[], id: JsonValue | undefined): Row => all.find((item) => same(item.id, id)) ?? fail(context, "not_found");
   const preview = async (): Promise<[subject: string, summary: string, recoverable?: boolean]> =>
-    action === places ? await placePreview() : action === tracks ? await trackPreview() : await historyPreview();
+    action === places ? await placePreview() : action === tracks ? await trackPreview() : action === view ? await ownPreview()
+      : action === play ? await disputePreview() : await historyPreview();
 
   // ── Lines and earlier years of a series ──
   const seriesPath = `/v2/series/${input.series_id}`;
@@ -110,6 +112,41 @@ export async function hubPreview(action: string, input: Row, context: RequestCon
       ...texts,
     ].filter(Boolean);
     return [subject, parts.length ? `${name} ändern: ${parts.join("; ")}.${kept({ ...entry, ...changes })} ${seen}` : `${name}: ${NOTHING}`];
+  }
+
+  // ── What a person changes for themselves ──
+  const sideName = (value?: JsonValue): string => Array.isArray(value) ? value.map((one) => sideName(one)).join(" und ")
+    : shown(row(value).name ?? row(value).label, typeof row(value).start_no === "number" ? `Start ${row(value).start_no}` : "noch offen", 80);
+
+  async function ownPreview(): Promise<[string, string, boolean?]> {
+    if (op === "rankings_objection") {
+      const what = "alle Teilnahmen beim eigenen Verein, auch frühere,";
+      return ["Eigene Teilnahmen", input.object === true
+        ? `Widerspruch einlegen. Dann zählen ${what} nicht mehr für Ranglisten, Chronik und Vergleiche; bei Paaren und Mannschaften fehlt dort der ganze Start. In den Turnieren selbst ändert sich nichts. Der Widerspruch lässt sich zurücknehmen.`
+        : `Widerspruch zurücknehmen. Dann können ${what} wieder für öffentliche Ranglisten, Chronik und Vergleiche zählen.`];
+    }
+    const game = await client.request<Row>({ method: "GET", service: "tournament", path: `/v2/view/tournaments/${input.tournament_id}/matches/${encodeURIComponent(String(input.ref))}`,
+      query: { club_id: context.club_id! }, context });
+    const subject = `Spiel ${sideName(game.home)} gegen ${sideName(game.away)}`;
+    if (game.cheers === null || game.cheers === undefined) refuse({ detail: "engagement_off" });
+    const cheers = row(game.cheers);
+    if (cheers.open !== true) refuse({ detail: "cheers_closed" });
+    const mine = cheers.mine === "home" || cheers.mine === "away" ? cheers.mine : null;
+    if (mine === input.side) return [subject, `${mine ? `Der Daumen gilt schon ${sideName(game[mine])}` : "Es gibt keinen eigenen Daumen"}. ${NOTHING}`];
+    if (input.side === null) return [subject, `Daumen für ${sideName(game[mine!])} zurücknehmen.`];
+    return [subject, `Daumen für ${sideName(game[String(input.side)])} drücken${mine ? ` statt für ${sideName(game[mine])}` : ""}. Zu sehen ist nur die Anzahl, nie wer gedrückt hat.`];
+  }
+
+  async function disputePreview(): Promise<[string, string, boolean?]> {
+    const plan = await client.request<Row>({ method: "GET", service: "tournament", path: `/v2/tournaments/${input.tournament_id}/games`, query: { view: "player" }, context });
+    const round = input.round ?? plan.current_round;
+    const game = rows(plan.games).find((item) => item.table_no === input.table_no && item.round === round) ?? fail(context, "table_not_found");
+    const score = (result: Row) => {
+      const [home, away] = [row(result.home), row(result.away)];
+      return `${home.wins ?? 0}:${away.wins ?? 0} (${home.points ?? 0}:${away.points ?? 0})`;
+    };
+    if (!game.result || !game.reported_side) refuse({ detail: "dispute_not_allowed", reason: "no_report" });
+    return [`Durchgang ${round}, Tisch ${input.table_no}`, `${sideName(game.home)} gegen ${sideName(game.away)}. Das gemeldete Ergebnis ${score(row(game.result))} bestreiten${input.home ? ` und ${score(input)} dagegenhalten` : ""}. Die Turnierleitung entscheidet.`];
   }
 
   // ── The playing areas of a tournament ──

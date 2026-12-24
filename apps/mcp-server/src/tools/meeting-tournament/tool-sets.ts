@@ -219,7 +219,7 @@ export abstract class K9ToolSet {
           ...(error.detail !== undefined ? { detail: error.detail } : {}),
         });
       }
-      if (isConnectorError(error) && error.code === "NOT_FOUND" && isClubAction(definition.action_id)) {
+      if (isConnectorError(error) && error.code === "NOT_FOUND" && isClubAction(definition.action_id) && !hubNotFound(definition.action_id, operation.operation)) {
         throw await clubsNotFound(this.#dependencies.client, context, error.detail);
       }
       if (isConnectorError(error) && error.code === "NOT_FOUND") {

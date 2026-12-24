@@ -84,6 +84,8 @@ const noticeIssue = { path: ["notice"], message: "Mit Namen gehört notice dazu.
 
 const tournament = { tournament_id: uuid };
 const versioned = { expected_version: mg.version };
+/** The team as the public view names it: `club_team_id` beside a club with `roster: true`. */
+const team_of_everybody = { ...tournament, team_id: uuid };
 const team = { team_id: uuid, ...versioned };
 const invitation = { ...tournament, invitation_id: uuid, ...versioned };
 
@@ -100,6 +102,7 @@ export function clubsInput(grouped: Grouped) {
       .refine((v: object) => Object.keys(settings).some((key) => key in v), { message: "Mindestens eine Einstellung angeben." }),
     grouped("call_preview", tournament),
     grouped("search", { ...tournament, q: z.string().trim().min(2).max(100) }),
+    grouped("previous", tournament),
     grouped("invite", { ...tournament, request_id: uuid, message: lines(1000).optional(), clubs: z.array(z.union([
       z.object({ club_id: uuid }).strict(),
       z.object({ name: clubName, email, contact_name: contactName.optional(), address_source: source }).strict(),
@@ -146,6 +149,7 @@ export function guestInput(grouped: Grouped) {
         || ["sport", "radius_km", "host_club_id", "sort", "cursor"].every((key) => v[key] === undefined), { path: ["tournament_id"] }),
     grouped("show", { tournament_id: uuid.optional(), team_id: uuid.optional() })
       .refine((v: Record<string, unknown>) => (v.tournament_id === undefined) !== (v.team_id === undefined), { path: ["tournament_id"] }),
+    grouped("public_roster", team_of_everybody),
     grouped("teams", { sport: sport.optional(), team_season_id: uuid.optional() })
       .refine((v: Record<string, unknown>) => (v.sport === undefined) !== (v.team_season_id === undefined), { path: ["sport"] }),
     grouped("respond", { ...invitation, answer: z.enum(["accepted", "declined"]), message: lines(500).optional() }),
@@ -203,10 +207,12 @@ export const clubsOutput = {
   todo: z.array(row({ kind: word, count: int, club: word, missing: z.union([int, words]), hint: word })).max(500),
   clubs: z.array(row({
     invitation_id: uuid, club_id: uuid.nullable(), name: word, logo_url: link, status: word, source: word, version: int, reply_message: text,
-    responded_at: at, mail_status: word.nullable(), last_message_at: at, can_remind_at: at, teams: z.array(row(oTeam)).max(200),
+    responded_at: at, mail_status: word.nullable(), last_message_at: at, can_remind_at: at,
+    // of the last edition on the same line (previous) only their number
+    teams: z.union([int, z.array(row(oTeam)).max(200)]),
     place: word.nullable(), distance_km: z.number().nullable(), invited: z.boolean(),
   })).max(1000),
-  distance_source: word,
+  tournament: oTournament.nullable(), distance_source: word,
   results: z.array(row({ club_id: uuid.nullable(), name: word.nullable(), result: word, invitation_id: uuid.nullable(), can_remind_at: at })).max(50),
   team: row(oTeam),
 };
@@ -221,5 +227,7 @@ const oPage = { tournament: oTournament, invitation: oInvitation.nullable(), tea
 export const guestOutput = {
   ...oTeam, ...oReceipt, ...oCall, ...oPage, team: oGuestTeam,
   invitations: z.array(row(oPage)).max(500),
+  /** public_roster: who is not hidden, and how many are. */
+  hidden: int,
   state: word, calls: z.array(row(oCall)).max(100), cursor: word.nullable(), without_distance: int, distance_source: word,
 };

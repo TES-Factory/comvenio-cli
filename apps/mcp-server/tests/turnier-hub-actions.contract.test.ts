@@ -44,6 +44,12 @@ const change = (name: string, more: Row = {}) => {
   return { operation: "update", version, changes, ...more } as Row;
 };
 
+/** "Start 3 gegen Start 4" of the game a recorded move names: who sits where is drawn anew with every recording. */
+const pairing = (move: string, from: string, list: string) => {
+  const wanted = answers[move]!.request!, game = (body(from)[list] as Row[]).find((item) => item.id === (wanted.game_id ?? wanted.match_id))!;
+  return `Spiel ${["home", "away"].map((side) => `Start ${(game[side] as Row).start_no}`).join(" gegen ")}`;
+};
+
 /** recording of the accepted write, action, input, what the preview reads, what the person must see, what may not stand there. */
 const WRITES: [string, Action, Row, (string | Answer)[], string[], string[]?][] = [
   ["track_create", tracks, input("track_create", "create", { series_id: SERIES }), [theSeries],
@@ -77,7 +83,7 @@ const WRITES: [string, Action, Row, (string | Answer)[], string[], string[]?][] 
   ["layout_unlink", places, { operation: "unlink_layout", tournament_id: HALL }, [hall({ venue_mode: "layout" }), hallPlaces("places")],
     ["Verbindung zum Hallenplan lösen", "Alle 5 Spielflächen bleiben"]],
   ["move_game", places, input("move_game", "move", { tournament_id: HALL }), [running, hallPlaces("places_running"), "hall_games"],
-    ["Spiel Start 3 gegen Start 4", "von „Tisch 2“ nach „Tisch an der Tür“"], ["Huber", "Maier"]],
+    [pairing("move_game", "hall_games", "games"), "von „Tisch 2“ nach „Tisch an der Tür“"], ["Huber", "Maier"]],
   ["move_place", places, input("move_place", "move", { tournament_id: HALL }), [running, hallPlaces("places_running"),
     readOf(answers.hall_games!, `${HALL_PATH}/games`, { ...body("hall_games"), games: (body("hall_games").games as Row[]).map((game, at) => at ? game : { ...game, place_id: place("Tisch 3") }) })],
     ["1 offenes Spiel von „Tisch an der Tür“ nach „Tisch 2“"]],
@@ -88,7 +94,7 @@ const WRITES: [string, Action, Row, (string | Answer)[], string[], string[]?][] 
   ["ball_move_match", places, input("ball_move_match", "move", { tournament_id: BALL }),
     [readOf(answers.hall!, `/v2/tournaments/${BALL}`, { ...body("hall"), id: BALL, title: "Kleinfeldcup", sport: "football", status: "running", auto_assign_places: true }),
       "ball_places", "ball_matches"],
-    ["Spiel Start 3 gegen Start 2", "von „Hauptplatz“ nach „Kleinfeld A“"], ["Side"]],
+    [pairing("ball_move_match", "ball_matches", "matches"), "von „Hauptplatz“ nach „Kleinfeld A“"], ["Side"]],
 ];
 
 const READS: [string, Action, Row][] = [
