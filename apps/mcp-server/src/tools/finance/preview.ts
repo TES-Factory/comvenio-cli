@@ -2,6 +2,7 @@ import type { ComvenioApiClient } from "@comvenio/comvenio-client";
 import type { JsonValue, RequestContext } from "@comvenio/connector-contracts";
 import { createConnectorError, isConnectorError } from "@comvenio/connector-contracts";
 import { auditLinkCreatePreview, auditLinkStepPreview, fourEyesOffPreview, type AuditPeriod } from "./audit-link.ts";
+import { CLAIM_CRITICAL, claimPreview } from "./expense-claims.ts";
 import { request } from "./handlers.ts";
 import { OPENING_CORRECTION_ACTION, OPENING_CORRECTION_OPERATION, openingCorrectionPreview } from "./opening-correction.ts";
 import { DATA_REVERSALS, DOCUMENT_GROUP_ACTION, PAYMENT_DATE_ACTION, paymentNotesPreview, reversalPreview } from "./payment-notes.ts";
@@ -10,7 +11,7 @@ import type { K14ActionDefinition, K14OperationDefinition, K14PreviewContent } f
 type JsonObject = { [key: string]: JsonValue };
 function record(value: JsonValue): JsonObject { return value !== null && typeof value === "object" && !Array.isArray(value) ? value : {}; }
 function identifier(input: JsonObject): string {
-  for (const key of ["group_id", "assignment_id", "clarification_id", "declaration_id", "key_id", "entry_id", "transfer_id", "position_id", "year", "club_id"]) if (input[key] !== undefined && input[key] !== null) return String(input[key]);
+  for (const key of ["group_id", "assignment_id", "clarification_id", "declaration_id", "key_id", "entry_id", "transfer_id", "claim_id", "position_id", "year", "club_id"]) if (input[key] !== undefined && input[key] !== null) return String(input[key]);
   return "Finanzen";
 }
 
@@ -966,6 +967,13 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
     effects.push(shown.effect);
     reversal = { binding: shown.binding, ...(shown.safe_summary === undefined ? {} : { safe_summary: shown.safe_summary }) };
   }
+  // belegerfassung-03 § 4.4, -05 § 4.3: approving a claim and recording its payout, bound to the state read.
+  let expenseClaim: Pick<K14PreviewContent, "safe_summary" | "binding" | "binding_stale" | "affected_count"> = {};
+  if (CLAIM_CRITICAL.includes(`${definition.action_id}:${operation.operation}`)) {
+    const shown = await claimPreview(`${definition.action_id}:${operation.operation}`, data, context, client);
+    effects.push(shown.effect);
+    expenseClaim = shown.content;
+  }
   // Eine Korrektur nennt die geänderten Felder und ihren Grund.
   if (definition.action_id === "cai.finance.18.entry_update") {
     const changes = record(data.changes ?? null);
@@ -1064,5 +1072,5 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
   }
   if (definition.action_id === "cai.finance.19.entry_delete") effects.push({ type: "booking_removal", entry_id: data.entry_id ?? null, changes_actual_totals: true });
   if (definition.action_id === "cai.finance.20.entry_approve") effects.push({ type: "booking_approval", entry_id: data.entry_id ?? null, marks_entry_as_verified: true });
-  return { subject: identifier(data), summary: `${definition.source_action}: ${operation.operation}`, effects, ...taxRecalculation, ...deviceRevocation, ...deviceGrant, ...shortfallResolution, ...paymentNotes, ...reversal, ...auditAssignment, ...taxV2, ...funding, ...openingCorrection };
+  return { subject: identifier(data), summary: `${definition.source_action}: ${operation.operation}`, effects, ...taxRecalculation, ...deviceRevocation, ...deviceGrant, ...shortfallResolution, ...paymentNotes, ...reversal, ...auditAssignment, ...taxV2, ...funding, ...openingCorrection, ...expenseClaim };
 }

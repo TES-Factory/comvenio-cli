@@ -100,6 +100,8 @@ const EXPLICIT_CONFIRMATION = new Set<string>([
   // finanz-fluss v1.2: moving a project link or an entry stops after the preview (Gegenlesen 1b519f34, 1).
   "cai.finance.25.entry_correction:flow_link_set", "cai.finance.25.entry_correction:flow_link_remove",
   "cai.finance.25.entry_correction:entry_reassign",
+  // belegerfassung-03 § 4.4, -05 § 4.3: approving a claim and recording its payout have no way back.
+  "cai.finance.25.entry_correction:receipt_approve_claim", "cai.finance.25.entry_correction:expense_claim_settle",
   // finanz-fluss v1.3: a funding case, a decision (it opens the repayment in the club plan) and an
   // instalment booking stop after the preview; a person confirms them.
   "cai.finance.34.investment_funding:funding_case_create", "cai.finance.34.investment_funding:funding_case_update",
@@ -133,6 +135,8 @@ export const CLUB_WIDE_OPERATIONS = new Set<string>([
   "investment-item:final_cost",
   "investment-funding:funding_case_create", "investment-funding:funding_case_show", "investment-funding:funding_case_update",
   "investment-funding:decisions", "investment-funding:decision_create", "investment-funding:loan_schedule", "investment-funding:instalment_book",
+  // The receipt inbox and its claims take the club-wide right only.
+  "entry:receipt_analyze", "entry:receipt_approve_claim", "entry:expense_claim_settle",
 ]);
 
 /**

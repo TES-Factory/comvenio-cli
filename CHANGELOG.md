@@ -25,6 +25,10 @@ Die Einträge folgen
 
 ### Added
 
+- Auslagen und Belege im Finanzhub: `cai.finance.25.entry_correction` hat drei weitere Operationen, auch als
+  `comvenio finance run entry …`. `receipt_analyze` wertet einen Beleg erneut aus (höchstens drei Auswertungen je Beleg),
+  `receipt_approve_claim` erkennt die Auslage eines Mitglieds an, `expense_claim_settle` verbucht ihre Erstattung. Die beiden
+  letzten enden mit einer Vorschau und brauchen `action confirm`; jede Ablehnung des Dienstes nennt ihren Grund auf Deutsch.
 - Geschützte Storni und Kurzform des Hinweises (Verträge finanz-fluss v1.5 und v1.6, finance-payment-notes-cli
   v1.1): Ein Vermerk in ein oder aus einem geprüften Jahr braucht einen Beleg, ein abgeschlossenes Kassenbuch fällt nicht
   unter null, der Steuerhinweis steht in Kurzform im Satz und voll in `tax_note`. Die Stornowege

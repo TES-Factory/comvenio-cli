@@ -1526,6 +1526,10 @@ function executionError(
 const UNKNOWN_OUTCOME_REASON: Readonly<Record<string, (input: JsonValue) => string | null>> = {
   "cai.finance.48.audit_assignment:create": (input) => auditUnknownOutcome("create", input),
   "cai.finance.48.audit_assignment:reissue": (input) => auditUnknownOutcome("reissue", input),
+  // A payout recorded or not: never pay or approve again before the receipt was looked at.
+  "cai.finance.25.entry_correction:receipt_analyze": () => "receipt_analyze_unknown",
+  "cai.finance.25.entry_correction:receipt_approve_claim": () => "receipt_approve_claim_unknown",
+  "cai.finance.25.entry_correction:expense_claim_settle": () => "expense_claim_settle_unknown",
 };
 function unknownOutcomeReason(actionId: string, operation: string | undefined, input: JsonValue): string | null {
   return UNKNOWN_OUTCOME_REASON[`${actionId}:${operation}`]?.(input) ?? null;

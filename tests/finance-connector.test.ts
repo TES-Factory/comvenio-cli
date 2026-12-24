@@ -285,6 +285,15 @@ describe("finance run tax-profile: Bestätigung und Abteilung", () => {
     }
   });
 
+  test("expense claims: approval and payout end with the preview", async () => {
+    for (const operation of ["receipt_approve_claim", "expense_claim_settle"]) {
+      const { calls, client } = recorder();
+      const result = await runHub(client, "entry", operation, { input: '{"scan_id": "x"}' });
+      expect(calls, operation).toEqual([`call ${operation}`]);
+      expect(result.confirmation_required, operation).toBe(true);
+    }
+  });
+
   test("finanz-fluss v1.3: funding case, decision and instalment booking end with the preview", async () => {
     for (const operation of ["funding_case_create", "funding_case_update", "decision_create", "instalment_book"]) {
       const { calls, client } = recorder();
@@ -400,7 +409,7 @@ describe("finance run: vereinsweite Operationen lehnen --department ab", () => {
       const clubWide = operations.filter((op) => op.permission_policy.department_scope === "forbidden");
       if (clubWide.length > 0 && clubWide.length < operations.length) for (const op of clubWide) fromHub.add(`${area}:${op.operation}`);
     }
-    expect([...CLUB_WIDE_OPERATIONS].sort()).toEqual([...fromHub].filter((entry) => entry.startsWith("investment-")).sort());
+    expect([...CLUB_WIDE_OPERATIONS].sort()).toEqual([...fromHub].filter((entry) => /^(?:investment-|entry:)/u.test(entry)).sort());
   });
 
   test("andere Operationen derselben Bereiche nehmen --department weiter an", () => {

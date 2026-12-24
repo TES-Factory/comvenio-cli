@@ -485,6 +485,11 @@ function upstreamError(
   if (status === 503 && service === "task" && (body.code === "mitglied_nicht_pruefbar" || body.code === "mitglieder_nicht_verfuegbar")) {
     return { code: "CONFLICT", retryable: false, detail: body.code, nothing_written: true };
   }
+  // finance-service 413 receipt_too_large (finanz-pruefsicherheit v1c § 1): refused before the entry is
+  // written; the same file will not pass unchanged.
+  if (status === 413 && service === "finance" && body.code === "receipt_too_large") {
+    return { code: "VALIDATION_FAILED", retryable: false, detail: "receipt_too_large" };
+  }
   if (status === 413 && service === "event" && body.code === "plan_3d_too_large") {
     return { code: "VALIDATION_FAILED", retryable: false, detail: "plan_3d_too_large" };
   }

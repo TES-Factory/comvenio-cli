@@ -226,6 +226,8 @@ export const FINANCE_DETAIL_CODES: ReadonlySet<string> = new Set([
   "input_tax_key_area_invalid", "input_tax_key_final", "input_tax_key_in_use", "input_tax_key_method_invalid", "input_tax_key_method_unspecified",
   "input_tax_key_name_taken", "input_tax_key_object_invalid", "input_tax_key_reason_required", "input_tax_key_share_invalid",
   "input_tax_key_whole_percent", "input_tax_key_year_invalid",
+  // Expense claims (belegerfassung-03 § 4.4, -05 § 4.3): approve and settle, after the club-wide finance right.
+  "position_other_club", "presale_plan_mismatch", "transit_position_fixed",
   // finance-opening-correction v1 § 2, § 4 no. 2, § 5 no. 1 (finance-service #198): the correction of a
   // fixed opening balance. They answer after the club-wide finance write right, so they speak of the
   // caller's own plan and accounts; the sentence after a code can name an account, only the code

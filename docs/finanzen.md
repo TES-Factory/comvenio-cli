@@ -170,6 +170,40 @@ Für seltenere Felder (`position_number`, `context_type`, `context_id`, `parent_
 **Beträge sind Cent, immer ganze Zahlen.** 45,50 € sind `4550`. Wer `45.50` schreibt, meint Euro —
 die CLI lehnt das ab, statt klaglos eine Buchung über 45 Cent anzulegen.
 
+### Auslagen von Mitgliedern anerkennen und erstatten
+
+Reicht ein Mitglied eine Auslage ein, liegt sie als Beleg im Belegeingang. Alle drei Schritte
+gehören zu `cai.finance.25.entry_correction`, brauchen das vereinsweite Recht „Finanzen verwalten“
+und gelten für den ganzen Verein (kein `--department`).
+
+1. Beleg und Auslage finden: `comvenio finance beleg-liste`, dann `comvenio finance beleg-show
+   <beleg-id>`. Die Antwort nennt unter `claim` die Auslage mit ihrer Kennung.
+2. Beleg erneut auswerten, wenn die erste Auswertung nichts Brauchbares ergab: `comvenio finance
+   run entry receipt_analyze --input '{"scan_id": "…"}'`. Die KI liest die Datei im Hintergrund neu;
+   gebucht wird nichts. Der Beleg steht zuerst auf `PROCESSING`, danach auf `PENDING_REVIEW` oder
+   `ANALYSIS_FAILED`; den Stand zeigt `beleg-show`. Je Beleg gehen höchstens drei Auswertungen, die
+   erste beim Hochladen zählt mit.
+3. Auslage anerkennen: `comvenio finance run entry receipt_approve_claim --input '{"scan_id": "…",
+   "amount_cents": 4550, "position_id": "…"}'`. Statt `position_id` nimmt `"create_event_position":
+   true` die Hauptposition der Veranstaltung des Belegs; fehlt sie, legt der Dienst sie an. Wer
+   weniger anerkennt als eingereicht, begründet es in `note` (10 bis 500 Zeichen); das Mitglied
+   liest die Begründung. `description` ersetzt den Titel der Auslage. Im Journal entsteht noch nichts.
+4. Auslage erstatten: `comvenio finance run entry expense_claim_settle --input '{"claim_id": "…",
+   "settlement_method": "CASH"}'`. `settlement_method` ist `CASH` (Kasse), `TRANSFER` (Bankkonto, nur
+   mit hinterlegter Bankverbindung) oder `OTHER` (mit `money_account_id`). Ohne `money_account_id`
+   gilt das einzige passende Geldkonto oder das einzige Standardkonto, ohne `settled_on` der heutige
+   Tag, ohne `budget_position_id` die Position aus Schritt 3.
+5. Schritt 3 und 4 sind kritisch: `finance run` endet mit der Vorschau. Sie nennt Auslage, Betrag,
+   Position, beim Erstatten auch Geldkonto und Tag, und was im Journal geschieht. Erst `comvenio
+   action confirm …` führt den Schritt aus. Vorher liest der Connector den Stand erneut; hat er sich
+   geändert, endet die Bestätigung mit `CONFLICT` und es ist eine neue Vorschau nötig.
+
+**Comvenio zahlt nichts aus.** Das Erstatten verbucht die Auszahlung nur: Das Geld übergibt oder
+überweist der Verein selbst. Im Journal entsteht eine Ausgabe mit eigener Nummer, die auf ihre
+Freigabe wartet (`comvenio finance entry-approve <entry-id>`). Anerkennen und Erstatten lassen sich
+nicht zurücknehmen; ein Storno der Buchung öffnet die Auslage nicht wieder. Über die eigene Auslage
+entscheidet eine zweite Person. Lehnt der Dienst ab, nennt die Meldung den Grund und was zu tun ist.
+
 ### Steuerprofil führen
 
 Das Steuerprofil sagt, wie der Verein steuerlich aufgestellt ist, je Kalenderjahr. Ein Jahr ohne
@@ -1023,7 +1057,7 @@ Zweck: Der Arbeitsplatz des Kassiers für alles, was als Beleg hereinkommt: zuor
 - `cai.finance.22.plan_lifecycle` — close, next_period (ändern mit Bestätigung) · Scopes: `finance.write`
 - `cai.finance.23.settings` — show, update, four_eyes_off (lesen, ändern, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.24.money_account` — list, create, update, opening, opening_versions, cash_book, reconciliation, grants, grant_set, grant_revoke, transfers, transfer_show, transfer_create, transfer_reverse, shortfalls, shortfall_show, shortfall_versions, shortfall_assign, shortfall_resolve, shortfall_reopen, opening_correction_position, opening_correction, booking_accounts (lesen, ändern, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
-- `cai.finance.25.entry_correction` — entry_create, entry_create_unplanned, reverse, receipt, versions, receipt_scan_create, receipt_candidates, receipt_attach, receipt_book, receipt_reject, receipt_event_set, receipt_withdraw, receipt_file, position_link_set, position_link_remove, flow_link_set, flow_link_remove, classification, flow_versions, entry_reassign, tax_sphere, entry_vat, vat_default, objection_create, objections, objection_withdraw (ändern, ändern mit Bestätigung, lesen) · Scopes: `finance.write`, `finance.read`
+- `cai.finance.25.entry_correction` — entry_create, entry_create_unplanned, reverse, receipt, versions, receipt_scan_create, receipt_candidates, receipt_attach, receipt_book, receipt_reject, receipt_event_set, receipt_withdraw, receipt_analyze, receipt_approve_claim, expense_claim_settle, receipt_file, position_link_set, position_link_remove, flow_link_set, flow_link_remove, classification, flow_versions, entry_reassign, tax_sphere, entry_vat, vat_default, objection_create, objections, objection_withdraw (ändern, ändern mit Bestätigung, lesen) · Scopes: `finance.write`, `finance.read`
 - `cai.finance.26.cash_report` — list, create, show, submit, reject, entries, deviations, approve_entries, approve, tax_report (lesen, ändern, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.27.department_transfer` — list, account_choices, show, create, confirm, reject, withdraw, reverse (lesen, ändern, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.28.plan_result` — result, reconciliation, open_items, open_item_create, open_item_update, open_item_delete, resolutions, resolution_create, resolution_update, resolution_delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`

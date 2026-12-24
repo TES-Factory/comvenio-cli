@@ -1494,6 +1494,11 @@ function fontRefusalDetail(actionId: string | undefined, detail: string | undefi
 const FINANCE_CODED: ReadonlySet<string> = new Set(["VALIDATION_FAILED", "RATE_LIMITED", "UPSTREAM_UNAVAILABLE"]);
 /** finance-audit-assignment v1.4 § 2.5 and v2 § 2.2 no. 6: how often notice and reissue go out per assignment. */
 const AUDIT_LIMITS: ReadonlySet<string> = new Set(["audit_notice_limit", "audit_link_reissue_limit"]);
+/** Limits (429) that no waiting lifts, each only for its action: analysis_limit_reached is the third analysis of a receipt. */
+const LIMITS_OF_ACTION: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["cai.finance.48.audit_assignment", AUDIT_LIMITS],
+  ["cai.finance.25.entry_correction", new Set(["analysis_limit_reached"])],
+]);
 /** Reasons whose fixed sentence says nothing was written: only with the client's mark. */
 const MARKED_REASONS: ReadonlySet<string> = new Set(["recording_clock_behind", "switch_evidence_unavailable", "scaffold_writes_disabled", "scaffold_phases_disabled", "design_check_unavailable", "file_check_unavailable", "area_image_check_unavailable", "pruefung_nicht_moeglich", "mitglied_nicht_pruefbar", "mitglieder_nicht_verfuegbar", "empfaenger_nicht_ermittelbar", "festival_lead_nicht_pruefbar", "audit_link_not_configured", "user_service_unavailable", "audit_member_check_unavailable"]);
 
@@ -1609,7 +1614,7 @@ export function publicToolError(
   const passedDetail = fontDetail ?? (connectorError?.detail
     // finance-audit-assignment v1.4 § 2.5, v2 § 2.2: the limits of the resend name themselves (a wait of a minute does not lift them).
     && (connectorError.code === "CONFLICT" || connectorError.code === "VALIDATION_FAILED" || reviewedRefusal || reviewedNotFound
-      || (connectorError.code === "RATE_LIMITED" && actionId === "cai.finance.48.audit_assignment" && AUDIT_LIMITS.has(publicDetail(connectorError.detail) ?? "")))
+      || (connectorError.code === "RATE_LIMITED" && actionId !== undefined && LIMITS_OF_ACTION.get(actionId)?.has(publicDetail(connectorError.detail) ?? "") === true))
     ? publicDetail(connectorError.detail)
     : null);
   // A reason that says "nothing was written" travels as detail only with the client's mark too:

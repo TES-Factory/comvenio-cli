@@ -119,6 +119,41 @@ override individual fields from the file.
 **Amounts are cents, always whole numbers.** €45.50 is `4550`. Writing `45.50` means euros — the
 CLI rejects that instead of silently creating a 45-cent entry.
 
+### Approving and paying out members' expense claims
+
+When a member submits an expense claim, it arrives as a receipt in the receipt inbox. All three
+steps belong to `cai.finance.25.entry_correction`, need the club-wide right "manage finances" and
+apply to the whole club (no `--department`).
+
+1. Find the receipt and the claim: `comvenio finance beleg-liste`, then `comvenio finance beleg-show
+   <receipt-id>`. The answer names the claim with its id under `claim`.
+2. Analyze a receipt again when the first analysis gave nothing useful: `comvenio finance run entry
+   receipt_analyze --input '{"scan_id": "…"}'`. The AI reads the file again in the background;
+   nothing is booked. The receipt is `PROCESSING` first, then `PENDING_REVIEW` or `ANALYSIS_FAILED`;
+   `beleg-show` shows the state. A receipt can be analyzed three times at most, the first analysis
+   at the upload included.
+3. Approve the claim: `comvenio finance run entry receipt_approve_claim --input '{"scan_id": "…",
+   "amount_cents": 4550, "position_id": "…"}'`. Instead of `position_id`,
+   `"create_event_position": true` takes the main position of the receipt's event; if it is missing,
+   the service creates it. Approving less than claimed needs a reason in `note` (10 to 500
+   characters); the member reads it. `description` replaces the title of the claim. The journal gets
+   no entry yet.
+4. Pay out the claim: `comvenio finance run entry expense_claim_settle --input '{"claim_id": "…",
+   "settlement_method": "CASH"}'`. `settlement_method` is `CASH` (cash box), `TRANSFER` (bank
+   account, only with stored bank details) or `OTHER` (with `money_account_id`). Without
+   `money_account_id` the only fitting money account or the only default account counts, without
+   `settled_on` today, without `budget_position_id` the position of step 3.
+5. Steps 3 and 4 are critical: `finance run` ends with the preview. It names the claim, the amount
+   and the position, for the payout also the money account and the day, and what happens in the
+   journal. Only `comvenio action confirm …` carries the step out. Before that the connector reads
+   the state again; if it changed, the confirmation ends with `CONFLICT` and a new preview is needed.
+
+**Comvenio pays nothing out.** The payout is only recorded: the club hands over or transfers the
+money itself. The journal gets an expense with its own number that waits for its approval
+(`comvenio finance entry-approve <entry-id>`). Approval and payout cannot be taken back; reversing
+the entry does not reopen the claim. A second person decides on one's own claim. If the service
+refuses, the message names the reason and what to do (in German).
+
 ### Managing the tax profile
 
 The tax profile states how the club is set up for tax, per calendar year. A year without its own
@@ -976,7 +1011,7 @@ Purpose: Der Arbeitsplatz des Kassiers für alles, was als Beleg hereinkommt: zu
 - `cai.finance.22.plan_lifecycle` — close, next_period (change with confirmation) · Scopes: `finance.write`
 - `cai.finance.23.settings` — show, update, four_eyes_off (read, change, change with confirmation) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.24.money_account` — list, create, update, opening, opening_versions, cash_book, reconciliation, grants, grant_set, grant_revoke, transfers, transfer_show, transfer_create, transfer_reverse, shortfalls, shortfall_show, shortfall_versions, shortfall_assign, shortfall_resolve, shortfall_reopen, opening_correction_position, opening_correction, booking_accounts (read, change, change with confirmation) · Scopes: `finance.read`, `finance.write`
-- `cai.finance.25.entry_correction` — entry_create, entry_create_unplanned, reverse, receipt, versions, receipt_scan_create, receipt_candidates, receipt_attach, receipt_book, receipt_reject, receipt_event_set, receipt_withdraw, receipt_file, position_link_set, position_link_remove, flow_link_set, flow_link_remove, classification, flow_versions, entry_reassign, tax_sphere, entry_vat, vat_default, objection_create, objections, objection_withdraw (change, change with confirmation, read) · Scopes: `finance.write`, `finance.read`
+- `cai.finance.25.entry_correction` — entry_create, entry_create_unplanned, reverse, receipt, versions, receipt_scan_create, receipt_candidates, receipt_attach, receipt_book, receipt_reject, receipt_event_set, receipt_withdraw, receipt_analyze, receipt_approve_claim, expense_claim_settle, receipt_file, position_link_set, position_link_remove, flow_link_set, flow_link_remove, classification, flow_versions, entry_reassign, tax_sphere, entry_vat, vat_default, objection_create, objections, objection_withdraw (change, change with confirmation, read) · Scopes: `finance.write`, `finance.read`
 - `cai.finance.26.cash_report` — list, create, show, submit, reject, entries, deviations, approve_entries, approve, tax_report (read, change, change with confirmation) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.27.department_transfer` — list, account_choices, show, create, confirm, reject, withdraw, reverse (read, change, change with confirmation) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.28.plan_result` — result, reconciliation, open_items, open_item_create, open_item_update, open_item_delete, resolutions, resolution_create, resolution_update, resolution_delete (read, change, change with confirmation) · Scopes: `finance.read`, `finance.write`

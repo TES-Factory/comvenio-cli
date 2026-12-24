@@ -44,6 +44,7 @@ import {
   auditLinkIssued, auditLinkRow, auditSettingsCheck, DETAIL_HELD_BACK_NOTE, FOUR_EYES_NOTE, FOUR_EYES_OFF, LINK_CODE_GONE_NOTE, LINK_CODE_NOTE,
   LINK_MAIL_FAILED_NOTE, LINK_MAIL_NOT_CONFIGURED_NOTE,
 } from "./audit-link.ts";
+import { claimAnswer, claimApproveBody, claimApproveCheck, claimScanAnswer, claimSettleBody, SETTLEMENT_METHODS } from "./expense-claims.ts";
 import { accountTransferShow, periodDefaults, readTaxProfileMarked, recalculationTokens, transferAccounts, transferCheck, transferDateDefault, unplannedCheck } from "./preview.ts";
 import {
   OPENING_CORRECTION_EVIDENCE, OPENING_CORRECTION_POSITION, OPENING_CORRECTION_PREVIEW, OPENING_CORRECTIONS,
@@ -390,6 +391,7 @@ const listed = (template: string, list: (input: JsonObject) => string, idKey: st
 });
 
 const entryOwn = own("/entries/{entry_id}", (i) => `/entries/${str(i, "entry_id")}`, "Buchung");
+const claimOwn = own("/expense-claims/{claim_id}", (i) => `/expense-claims/${str(i, "claim_id")}`, "Auslage");
 const positionOwn = own("/positions/{position_id}", (i) => `/positions/${str(i, "position_id")}`, "Position");
 const reportOwn = own("/reports/cash/{report_id}", (i) => `/reports/cash/${str(i, "report_id")}`, "Kassenbericht");
 // belegerfassung-01/-03: a receipt of the club's inbox.
@@ -759,6 +761,7 @@ const transferOwn = {
 };
 // The club's accounts: the hint of a protected reversal names each account by kind and IBAN end (v1.6 § 4 no. 2).
 const ACCOUNTS_READ = "/clubs/{club_id}/money-accounts";
+const PLANS_READ = "/clubs/{club_id}/finance-plans";
 const grantPath = (input: JsonObject) => `/money-accounts/${str(input, "account_id")}/grants/${str(input, "node_kind")}/${str(input, "node_id")}`;
 const grantKind = z.enum(["DEPARTMENT", "TEAM"]);
 // buchhaltung-13-04 DC-3: Knotenart und Knoten gehören zusammen — der Fehler
@@ -1127,6 +1130,17 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     // belegerfassung-10 D-26: set, change or remove the event of an open receipt.
     { op: "receipt_event_set", method: "PUT", template: "/receipt-scans/{scan_id}/event", path: (i) => `/receipt-scans/${str(i, "scan_id")}/event`, risk: "write", shape: { scan_id: uuid, data }, body: payload, preflight: scanOwn },
     { op: "receipt_withdraw", method: "POST", template: "/receipt-scans/{scan_id}/withdraw", path: (i) => `/receipt-scans/${str(i, "scan_id")}/withdraw`, risk: "write", shape: { scan_id: uuid }, body: () => ({}), preflight: scanOwn },
+    // belegerfassung-02 § 4.3: analyze again. Starts the run and answers at once; one of three per receipt.
+    { op: "receipt_analyze", method: "POST", template: "/receipt-scans/{scan_id}/analyze", path: (i) => `/receipt-scans/${str(i, "scan_id")}/analyze`, risk: "write", clubWide: true, shape: { scan_id: uuid }, preflight: scanOwn,
+      keepsKeyAfterSend: true, noRedirect: true, map: claimScanAnswer },
+    // belegerfassung-03 § 4.4, -05 § 4.3: approve a claim, then record its payout (expense-claims.ts).
+    // Named fields instead of an open data: the settle route drops an unknown field without a word.
+    { op: "receipt_approve_claim", method: "POST", template: "/receipt-scans/{scan_id}/approve-claim", path: (i) => `/receipt-scans/${str(i, "scan_id")}/approve-claim`, risk: "critical", clubWide: true,
+      shape: { scan_id: uuid, amount_cents: z.number().int().min(1).max(100_000_000), position_id: uuid.optional(), create_event_position: z.boolean().optional(), description: z.string().trim().min(1).max(300).optional(), note: z.string().trim().min(1).max(500).optional() },
+      check: claimApproveCheck, preflight: scanOwn, reads: ["/positions/{position_id}", PLANS_READ], body: claimApproveBody, keepsKeyAfterSend: true, noRedirect: true, map: claimScanAnswer },
+    { op: "expense_claim_settle", method: "POST", template: "/expense-claims/{claim_id}/settle", path: (i) => `/expense-claims/${str(i, "claim_id")}/settle`, risk: "critical", clubWide: true,
+      shape: { claim_id: uuid, settlement_method: z.enum(SETTLEMENT_METHODS), money_account_id: uuid.optional(), settled_on: calendarDate.optional(), budget_position_id: uuid.optional(), note: z.string().trim().min(1).max(500).optional() },
+      preflight: claimOwn, reads: ["/positions/{position_id}", PLANS_READ, ACCOUNTS_READ], body: claimSettleBody, keepsKeyAfterSend: true, noRedirect: true, map: claimAnswer },
     { op: "receipt_file", method: "GET", template: "/entries/{entry_id}/receipt/file", path: (i) => `/entries/${str(i, "entry_id")}/receipt/file`, risk: "read", shape: { entry_id: uuid }, binary: true, preflight: entryOwn },
     // buchhaltung-10-01/-04: link a position to an event (main or presale), an
     // object, a room or a building — also in a closed plan, with confirm_closed_plan.
