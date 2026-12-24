@@ -69,6 +69,7 @@ freigegeben ist (`--json` zeigt zusätzlich Eingaben und Scopes), und
 | Geländepläne, Zonen, Tische, Marker, Gäste | [`veranstaltungen.md`](veranstaltungen.md) |
 | Serien, Ausführungen, Teilnehmer, Spielplan, Ergebnisse | [`turniere.md`](turniere.md) |
 | lokale Sponsoren, Produkte, Verträge, Zuordnungen | [`sponsoring.md`](sponsoring.md) |
+| Plattformwerbung einer Firma: Kampagnen, Angebote, Buchungen (nur DEV) | [`plattformwerbung.md`](plattformwerbung.md) |
 | Vereinsgebiet: Einteilungen, Zonen, Übersicht | [`zonen.md`](zonen.md) |
 | Club-Agent: Chat, Funktionen, Freigaben | [`club-agent.md`](club-agent.md) |
 | Wochenvorschau: Flyer und Vorlagen | [`wochenvorschau.md`](wochenvorschau.md) |

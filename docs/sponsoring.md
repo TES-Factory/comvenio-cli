@@ -51,7 +51,7 @@ Logos sind standardmäßig öffentlich, damit Event- und Vereinsseiten sie zeige
 
 ### Abgrenzung
 
-Ein globaler Anzeigenmarktplatz oder eine Plattform-Abrechnung gehören bewusst nicht zum lokalen Sponsoring. Die Verwaltung von Sponsoren, Produkten, Vertragsversionen, Zuordnungen und Verantwortlichen ist vollständig über die hier beschriebenen Actions erreichbar.
+Ein globaler Anzeigenmarktplatz oder eine Plattform-Abrechnung gehören bewusst nicht zum lokalen Sponsoring. Eine Firma, die mit einem eigenen Werbekonto auf Comvenio wirbt, findet ihre Actions in [plattformwerbung.md](plattformwerbung.md). Die Verwaltung von Sponsoren, Produkten, Vertragsversionen, Zuordnungen und Verantwortlichen ist vollständig über die hier beschriebenen Actions erreichbar.
 
 `public_description` ist die Kurzbeschreibung, die die öffentliche Festseite beim Sponsor zeigt: höchstens 120 Zeichen, eine Zeile reiner Text ohne spitze Klammern; `null` oder leer entfernt sie.
 

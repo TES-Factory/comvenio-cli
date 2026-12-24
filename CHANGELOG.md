@@ -25,6 +25,11 @@ Die Einträge folgen
 
 ### Added
 
+- Plattformwerbung einer Firma (Vertrag advertising-portal v2, nur DEV): vierzehn Actions `cai.advertising.01` bis `.14`
+  zum Lesen von Werbekonten, Paketen, Kampagnen und Buchungen, zum Anlegen und Ändern von Kampagne und Werbemittel, zum
+  Einreichen, Pausieren und Fortsetzen und zum Abbrechen oder neu Anfragen eines Angebots. Sie handeln nur für eigene
+  Werbekonten der angemeldeten Person; Einreichen, Pausieren, Angebote und eine geänderte Anzeige brauchen Vorschau und
+  Bestätigung. Artikel: `docs/plattformwerbung.md`.
 - Zahlungstagsvermerk in ein abgeschlossenes Jahr (Vertrag finanz-fluss v1.4 § 3): Die Vorschau von
   `cai.finance.46.payment_date` und `cai.finance.47.document_group` (Operation `note`) fragt die neue Prüfroute des
   Finanzdienstes (`POST …/payment-date-correction/check`, schreibt nichts) mit dem Körper, den der Vermerk senden wird.

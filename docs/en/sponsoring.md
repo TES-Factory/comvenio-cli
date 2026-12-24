@@ -51,7 +51,7 @@ Logos are public by default so event and club pages can show them. Product contr
 
 ### Scope boundary
 
-A global ad marketplace or platform-wide billing are deliberately not part of local sponsoring. Managing sponsors, products, contract versions, assignments and responsible members is fully reachable through the actions described here.
+A global ad marketplace or platform-wide billing are deliberately not part of local sponsoring. A firm that advertises on Comvenio with its own advertising account finds its actions in [plattformwerbung.md](plattformwerbung.md). Managing sponsors, products, contract versions, assignments and responsible members is fully reachable through the actions described here.
 
 `public_description` is the short description the public festival page shows with the sponsor: at most 120 characters, one line of plain text without angle brackets; `null` or blank removes it.
 

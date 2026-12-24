@@ -1215,6 +1215,41 @@
       }
     },
     {
+      "id": "plattformwerbung",
+      "kategorie": "thema",
+      "title": {
+        "de": "Plattformwerbung",
+        "en": "Platform advertising"
+      },
+      "stichwoerter": {
+        "de": [
+          "plattformwerbung",
+          "werbung",
+          "anzeige",
+          "werbekonto",
+          "kampagne",
+          "werbemittel",
+          "angebot"
+        ],
+        "en": [
+          "platform advertising",
+          "advertising",
+          "ad",
+          "advertising account",
+          "campaign",
+          "creative",
+          "offer"
+        ]
+      },
+      "domaenen": [
+        "advertising"
+      ],
+      "pfad": {
+        "de": "docs/plattformwerbung.md",
+        "en": "docs/en/plattformwerbung.md"
+      }
+    },
+    {
       "id": "rollen-rechte",
       "kategorie": "thema",
       "title": {

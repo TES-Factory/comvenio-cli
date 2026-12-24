@@ -77,7 +77,8 @@ Themengebiete" mit Verdikt und Begründung geführt:
 | **ClubAgent/Bot** (ai-service) | `gap` | Bot-Konfiguration, Skills/Guardrails, Routinen, **Freigaben**. Kein CLI-Zugang |
 | **Channels/Forum/Feeds** (message-service) | `gap` | Channel- + Forum-Verwaltung, **Gäste-Post-Moderation der Turnier-Feeds** (DSGVO-relevant). Kein CLI-Zugang; die der Event-Feeds (Momente) und die Notbremse gehen über `cai.event.36` und `cai.event.43` (nur DEV) |
 | **Finanzen** (finance-service) | `partial` | `comvenio finance` deckt seit 2026-09-20 Jahresplan, Budgetposten, Buchungen und Zusammenfassung ab (auch im Connector, K14). **Serverseitig weiterhin `501`:** Kassenbericht, Rechnungen, Spenden, Beiträge. **Vorhanden, aber ohne CLI:** Stripe-Connect, Auszahlungen, Abos, Event-Finanzen, Sponsoring-Brücke, Supply-Brücke, Berichte, Fördermittel (9 Router, 44 Routen) |
-| Werbe-Plattform, Benachrichtigungen, Automation | `no-gap` | Bewusst kein CLI-Ziel (Plattform-Ebene, Self-Service, Infrastruktur) |
+| **Werbe-Plattform** | `partial` | Eine Firma steuert die Anzeigen ihres eigenen Werbekontos über `cai.advertising.*` (nur DEV, Referenz: `docs/plattformwerbung.md`). Bewusst ohne Action: alles, was Comvenio selbst macht (prüfen, Angebot, Zahlung, Start, Storno, Zahlen, Einstellungen); Werbekonto und Bild legt die Firma in der Web-App an |
+| Benachrichtigungen, Automation | `no-gap` | Bewusst kein CLI-Ziel (Plattform-Ebene, Self-Service, Infrastruktur) |
 
 **Wichtig:** Ein `gap` ist **kein** Freibrief für einen direkten API-Call. Wenn du einen dieser
 Workflows brauchst, wird das CLI erweitert. Und: der bestehende Command `plan` ist der
@@ -190,7 +191,7 @@ comvenio action confirm --preview-id … --confirmation-token=… --idempotency-
 > `docs/coverage.md` (verifizierte Abdeckung/Lücken), `docs/auth-club.md`,
 > `docs/aufgaben.md`, `docs/mitglieder-teams.md`, `docs/buchungen-objekte.md`,
 > `docs/dateien.md`, `docs/vereinsnews.md`, `docs/turniere.md`,
-> `docs/sponsoring.md`, `docs/meetings.md` und `docs/rollen-rechte.md`.
+> `docs/sponsoring.md`, `docs/plattformwerbung.md`, `docs/meetings.md` und `docs/rollen-rechte.md`.
 >
 > **Kundendoku pflegen (BLOCKIEREND):** Jeder Artikel in `docs/` hat eine englische Fassung unter
 > `docs/en/`, jeder öffentliche Fehlercode einen Artikel unter `docs/fehler/` (Vorlage:
