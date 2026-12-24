@@ -80,7 +80,8 @@ einzelne Turnier eines Jahres. Anlegen und ändern darf, wer Turniere verwalten 
    einem Vorschlag bis zu diesem Tag.
 4. Ausgabe anlegen mit `cai.turnier.03.tournament` und `create`: `series_id` und dazu `track_id`, oder unter `track` eine
    neue Linie. `copy_from` übernimmt die Regeln eines früheren Turniers, aber keine Anmeldungen, Ergebnisse, Buchungen oder
-   Namensfreigaben. Sonst wählst du ein `preset`. `places` und `registration` gibst du bei Bedarf gleich mit.
+   Namensfreigaben. Auch die Sichtbarkeit wird übernommen: Aus einem öffentlichen Turnier entsteht sofort ein öffentliches;
+   die Antwort sagt in `visibility_note`, wer es sieht. Sonst wählst du ein `preset`. `places` und `registration` gibst du bei Bedarf gleich mit.
 5. Ein bestehendes Turnier ordnest du mit `update` und `changes.track_id` einer Linie seiner Serie zu; `null` löst es wieder.
 
 Je Linie gibt es höchstens eine Ausgabe, die noch nicht begonnen hat. Eine Linie lässt sich nur löschen, wenn keine Ausgabe

@@ -71,6 +71,25 @@ describe("a tournament and its series", () => {
     expect(lost(body(name), shown)).toEqual([]);
   });
 
+  // The service takes the visibility from the source, and nobody was asked before: the answer says who sees the copy.
+  test.each([
+    ["public", "Das neue Turnier ist schon öffentlich zu sehen: Die Sichtbarkeit kommt aus der Vorlage. Ändern lässt sie sich mit update und changes.visibility."],
+    ["members", "Das neue Turnier ist schon für Mitglieder zu sehen: Die Sichtbarkeit kommt aus der Vorlage. Ändern lässt sie sich mit update und changes.visibility."],
+    ["admins", "Das neue Turnier sieht nur die Turnierleitung: Die Sichtbarkeit kommt aus der Vorlage. Ändern lässt sie sich mit update und changes.visibility."],
+    [undefined, undefined],
+  ])("a copy says that it is seen as its source: %s", async (visibility, note) => {
+    const { visibility: _, ...rest } = body("edition_copy") as Row;
+    const { call } = connector([{ ...answers.presets!, query: MANAGED }, { ...answers.edition_copy!, body: { ...rest, ...(visibility ? { visibility } : {}) } as Row }]);
+    const shown = (await call(edition, { operation: "create", ...without(request("edition_copy"), "club_id") })).result as Row;
+    expect(shown.visibility).toBe(visibility as string);
+    expect(shown.visibility_note).toBe(note as string);
+  });
+
+  test("a tournament from a preset says nothing about a source", async () => {
+    const { call } = connector([{ ...answers.presets!, query: MANAGED }, "edition_create"]);
+    expect((await call(edition, { operation: "create", ...without(request("edition_create"), "club_id") })).result).not.toHaveProperty("visibility_note");
+  });
+
   test("a line belongs to a series, and a tournament has one line", () => {
     const wanted = { operation: "create", title: "Winterwatten", preset: "preiswatten" };
     expect(parses(edition, { ...wanted, series_id: SERIES, track_id: LINE })).toBe(true);

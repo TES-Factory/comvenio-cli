@@ -20,6 +20,8 @@ Die Einträge folgen
 - Ergebnishelfer ohne das Recht, Turniere zu verwalten, können mit `cai.turnier.12.places` Spielflächen sperren, freigeben und
   Spiele verlegen (`block`, `unblock`, `move`). Die Vorschau las dafür die Ansicht der Turnierleitung und meldete die Fläche
   als nicht vorhanden.
+- Ein Turnier aus einer Vorlage (`create` mit `copy_from`) übernimmt auch deren Sichtbarkeit. Die Antwort sagt jetzt in
+  `visibility_note`, wer das neue Turnier sieht.
 - Nach `OUTCOME_UNKNOWN` sagen Anleitung und CLI jetzt, wie eine Eingabe mit `client_op_id` oder `client_entry_id` noch einmal
   ankommt: unverändert, mit einem neuen Idempotenzschlüssel.
 - Einladungen in `cai.turnier.11.registration` (`invitations_create`, `invitations_list`, `invitation_revoke`) ließ das CLI auch mit

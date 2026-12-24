@@ -79,7 +79,8 @@ one year. Whoever may manage tournaments may create and change all of this.
    suggestion up to that day.
 4. Create the edition with `cai.turnier.03.tournament` and `create`: `series_id` together with `track_id`, or a new track in
    `track`. `copy_from` takes over the rules of an earlier tournament, but no registrations, results, bookings or
-   consent to names. Otherwise choose a `preset`. Send `places` and `registration` along if you need them.
+   consent to names. The visibility is taken over too: a public tournament makes a copy that is public at once; the
+   answer says in `visibility_note` who sees it. Otherwise choose a `preset`. Send `places` and `registration` along if you need them.
 5. Assign an existing tournament to a track of its series with `update` and `changes.track_id`; `null` detaches it.
 
 Each track has at most one edition that has not started yet. A track can only be deleted once no edition and no historical
