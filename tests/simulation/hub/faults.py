@@ -26,6 +26,8 @@ faults.FAULTS = {
     "anderes-objekt": Fault("Dass ein Platz an einem anderen Objekt hängt, fehlt in der Vorschau", VENUES, "relinked.length ? `", "false ? `", "venue", ("PLAN-2",)),
     "andere-sperre": Fault("Die Vorschau verschweigt die zweite Sperre und verspricht freie Buchung", VENUES, "same(item.object_id, block.object_id)).length;", "same(item.object_id, block.object_id)).length * 0;",
                            "venue", ("PLAN-5",)),
+    "sperre-ungebunden": Fault("Eine Sperre wird aufgehoben, obwohl die Vorschau nicht mehr stimmt", "apps/mcp-server/src/tools/booking-object-task/preview.ts", "return { subject, summary, bound: summary, effects: [",
+                               "return { subject, summary, effects: [", "venue", ("PLAN-6",)),
     # playing areas
     "falsche-flaeche": Fault("Die Vorschau nennt eine andere Spielfläche", PREVIEW, "const place = pick(existing, input.place_id);", "const place = existing[0]!;", "areas", ("ORT",)),
     "schon-da": Fault("Was aus dem Plan schon da ist, fehlt in der Vorschau", PREVIEW, "const there = wanted.length - added.length;", "const there = 0;", "areas", ("ORT-4",)),
@@ -34,6 +36,8 @@ faults.FAULTS = {
     "altes-los": Fault("Der Start prüft das gezeigte Los nicht", TOOLS + "handlers.ts", '"reveal_run", "expect_fingerprint"]', '"reveal_run"]', "entering", ("STA-5",)),
     "links-angeboten": Fault("Einladungslinks werden ohne das Recht dazu angeboten (B-2026-12-22-18-175)", TOOLS + "definitions.ts",
                              '"/v2/tournaments/{tournament_id}/invitations", "tournament_manage")', '"/v2/tournaments/{tournament_id}/invitations", "tournament_review")', "entering", ("STA-3",)),
+    "kopie-verschwiegen": Fault("Eine Kopie ist öffentlich, und die CLI sagt etwas anderes", TOOLS + "handlers.ts", 'public: "ist schon öffentlich zu sehen"', 'public: "sieht nur die Turnierleitung"', "copying", ("STA-8",)),
+    "jugend-live": Fault("Dass Spielende ihre Live-Stände verlieren, fehlt in der Vorschau", TOOLS + "management-preview.ts", " Live-Stände trägt danach nur noch die Turnierleitung ein.", "", "copying", ("STA-9",)),
     # play
     "doppelt": Fault("Am Tisch geht der Schutz gegen doppelte und überholte Eingaben verloren", TOOLS + "handlers.ts",
                      'body: pick(["home", "away", "confirm", ...TABLE_GUARD])', 'body: pick(["home", "away", "confirm", "game_id"])', "playing", ("SPIEL-7",)),
@@ -43,6 +47,12 @@ faults.FAULTS = {
                           'body: pick(["home", "away"]) });\nsimple(t12, "confirm"', "playing", ("SPIEL-4",)),
     "falsche-herkunft": Fault("Beim Verlegen steht die falsche Fläche da", PREVIEW, "const from = existing.find((place) => same(place.id, game.place_id));", "const from = existing[0];",
                               "playing", ("SPIEL-8", "SPIEL-10")),
+    "helfer-ansicht": Fault("Die Vorschau eines Ergebnishelfers fragt mit der Ansicht der Leitung", PREVIEW, '["block", "unblock", "move"].includes(op) ? {} : undefined', "undefined", "helping", ("SPIEL-12", "SPIEL-13")),
+    "partner-fehlen": Fault("Von zwei gezogenen Partnern steht nur einer da", PREVIEW, 'numbers.join(" und ")', "numbers[0]", "helping", ("SPIEL-12",)),
+    "verdeckt-verschwiegen": Fault("Bei verdeckten Ergebnissen behauptet die Vorschau, auf der Fläche liege kein Spiel", PREVIEW, "if (plan.my_points !== undefined) return", "if (false) return", "helping", ("SPIEL-13",)),
+    "ohne-uebernahme": Fault("Spielende können den Tisch nicht übernehmen", TOOLS + "handlers.ts", '"/claim"), { body: pick(["name", "takeover", ...WRITER_GUARD])', '"/claim"), { body: pick(["name", ...WRITER_GUARD])', "helping", ("SPIEL-15",)),
+    "kennung-verloren": Fault("Die eigene Kennung einer Eingabe geht am Tisch verloren", TOOLS + "hub-results.ts", "export const TABLE_GUARD = Object.keys(tableGuard);",
+                              'export const TABLE_GUARD = Object.keys(tableGuard).filter((key) => key !== "client_op_id");', "unsure", ("SPIEL-14",)),
     # the view
     "ticker-baelle": Fault("Der Ticker endet mit Fehler, sobald ein Tennis- oder Fußballspiel bestätigt ist (B-2026-12-22-18-173)", TOOLS + "schemas.ts",
                            "result: z.union([oResult, z.object(ballResult).partial().strip()]).nullable(),", "result: oResult.nullable(),", "viewing", ("SICHT-4",)),
@@ -61,7 +71,10 @@ faults.FAULTS = {
     "ohne-zugriff": Fault("Das Übernehmen aus dem Plan verlangt keinen Zugriff auf Objekte", TOOLS + "definitions.ts", '{ public: true, scopes: ["event.write", "object.read"] }', "{ public: true }", "rights", ("RECHT-5",)),
     # previews
     "ungebunden": Fault("Eine Bestätigung gilt auch, wenn die Vorschau nicht mehr stimmt", TOOLS + "policies.ts", "|| isHubWrite(request.definition.action_id, request.operation.operation))) {", ")) {", "promises", ("VOR-3",)),
-    "laeuft-verschwiegen": Fault("Die Vorschau verschweigt, dass das Turnier läuft (B-2026-12-22-18-174)", TOOLS + "preview.ts", 'record(current.state).status === "running"', "false", "promises", ("VOR-4",)),
+    "laeuft-verschwiegen": Fault("Die Vorschau verschweigt, dass das Turnier läuft (B-2026-12-22-18-174)", TOOLS + "preview.ts", 'running: "Es läuft gerade."', 'running: ""', "promises", ("VOR-4",)),
+    "ende-ungebunden": Fault("Das Löschen gilt auch, wenn das Turnier seit der Vorschau gestartet ist", TOOLS + "preview.ts", "const bound = loses ? {", "const bound = false ? {", "endings", ("VOR-6",)),
+    "verlust-verschwiegen": Fault("Dass die Daumen verloren gehen, fehlt in der Vorschau der Absage", TOOLS + "preview.ts", '"Ticker, Live-Stände, Daumen, Tipps und Reaktionen werden gelöscht. Anmeldungen, Spiele',
+                                  '"Ticker, Live-Stände, Tipps und Reaktionen werden gelöscht. Anmeldungen, Spiele', "endings", ("VOR-7",)),
     # secrets
     "link-im-protokoll": Fault("Der Connector schreibt Einladungslinks ins Protokoll", TOOLS + "handlers.ts", "  const rows = Array.isArray(value) ? value : [];\n  return { invitations: rows.map((row) => {",
                                "  const rows = Array.isArray(value) ? value : [];\n  console.error(JSON.stringify(rows));\n  return { invitations: rows.map((row) => {", "rosters,rights,closing", ("GEH-3",)),

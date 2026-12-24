@@ -50,12 +50,13 @@ def venue(sim) -> None:
         cli.order(c, "Hanna", "plan", update(), {"plan": PLAN, "neu": ["Platz 4"], "entfernt": ["Ballwand"], "umbenannt": ["Platz 1 in Centercourt"], "verschoben": 1, "anderes_objekt": 1, "turniere_behalten": True},
                   touches="object.object_layouts", effect=db(stored(), {"name": PLAN, "sport": "tennis", "version": 2, "items": 4, "gone": False}))
         cli.never(c, "alte Fassung", "Hanna", "plan", update(1), "CONFLICT", "aktuell ist Fassung 2")
-        cli.order(c, "Hanna", "plan", update(), {"plan": PLAN, "nichts": True}, touches="object.object_layouts" if now()["version"] > 2 else "")
-        clash = [place("p1", "Centercourt", 200, 180), place("p2", "Platz 2", 300, 180), place("p4", "centercourt", 800, 400)]
+        # the same plan once more: a PUT replaces the whole plan and counts its version up, also when nothing in it is different (objekt-anlage v1, 2.5)
+        cli.order(c, "Hanna", "plan", update(), {"plan": PLAN, "nichts": True}, touches="object.object_layouts", effect=db(stored(), {"name": PLAN, "sport": "tennis", "version": 3, "items": 4, "gone": False}))
+        clash = [place("p1", "Centercourt", 200, 180), place("p2", "Platz 2", 300, 180), place("p4", "Centercourt", 800, 400)]
         c.ok("die Plätze überschneiden sich wirklich", ought.overlap(clash[0], clash[1]) and not ought.overlap(clash[0], clash[2]))
-        for what, items, word in (("Überschneidung", clash[:2], "überschneidet sich"), ("doppelter Name", clash[::2], "kommt mehrfach vor"),
-                                  ("neben der Fläche", [place("p1", "Weit draußen", 950, 180)], "nicht ganz auf der Fläche"), ("kein Platz", [entrance], "fehlt eine Spielfläche"),
-                                  ("ein Objekt zweimal", [place("p1", "A", 200, 180, object_id=ids[one]), place("p2", "B", 600, 180, object_id=ids[one])], "schon mit einer anderen Spielfläche verbunden")):
+        for what, items, word in (("Überschneidung", clash[:2], "überschneidet sich"), ("doppelter Name", clash[::2], "je nur einmal"),
+                                  ("neben der Fläche", [place("p1", "Weit draußen", 950, 180)], "nicht ganz auf der Fläche"), ("kein Platz", [entrance], "1 bis 60 Spielflächen"),
+                                  ("ein Objekt zweimal", [place("p1", "A", 200, 180, object_id=ids[one]), place("p2", "B", 600, 180, object_id=ids[one])], "Buchungsobjekte je nur einmal")):
             cli.never(c, what, "Hanna", "plan", update(items=items), "VALIDATION_FAILED", word)
         cli.never(c, "vergebener Name", "Hanna", "plan", {"operation": "create", **plan, "name": PLAN.upper(), "items": [place("p1", "Platz 1", 200, 150)]}, "CONFLICT", "mit diesem Namen")
 
@@ -116,3 +117,15 @@ def venue(sim) -> None:
                   touches="object.object_layouts")
         c.eq("Objekte, Buchungen und Sperren bleiben", [len(cli.objects("Hanna", "GET", p).body) for p in (f"/object-reservations/object/{ids[one]}", f"/object-reservations/object/{ids[two]}")] + [len(blocks())], [3, 1, 1])
         cli.never(c, "gelöschter Plan", "Hanna", "plan", {"operation": "show", "layout_id": lid}, "NOT_FOUND", "gibt es beim eigenen Verein nicht")
+
+    changed = ("CONFIRMATION_MISMATCH", "CONFLICT")
+    with run.step("Hanna, Olaf (Platzwart Tennis)", "PLAN-6", "11 create und lift: die Bestätigung gilt nur für das, was die Vorschau nannte; eine zweite Sperre fällt dazwischen weg, das Objekt heißt dazwischen anders") as (c, out):
+        rain = next(b["id"] for b in blocks() if b["object_id"] == ids[one])
+        work = cli.do("Hanna", "block", {"operation": "create", "object_id": ids[one], "reason": "maintenance", "start_time": hour(9), "end_time": hour(18)})["id"]
+        lift = lambda block: {"operation": "lift", "block_id": block}  # noqa: E731
+        cli.never(c, "die zweite Sperre dazwischen aufgehoben", "Hanna", "block", lift(rain), changed, between=lambda: cli.do("Olaf", "block", lift(work)))
+        c.eq("die erste sperrt weiter", state(seen(one)), {one: "blocked"})
+        close = {"operation": "create", "object_id": ids[two], "reason": "damage", "start_time": hour(8)}
+        cli.never(c, "Objekt dazwischen umbenannt", "Hanna", "block", close, changed, between=lambda: cli.do("Hanna", "cai.object.04.update", {"object_id": ids[two], "changes": {"name": "Sandplatz Süd"}}))
+        cli.order(c, "Hanna", "block", lift(rain), {"objekt": one, "gesperrt": False, "grund": "Regen", "ab": ought.clock(hour(8)), "bis": ought.clock(hour(20)), "wieder_buchbar": True}, touches="object.object_blocks")
+        c.eq("keine Sperre mehr", len(blocks()), 0)

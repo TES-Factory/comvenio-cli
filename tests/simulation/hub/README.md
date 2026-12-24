@@ -33,11 +33,14 @@ Beside the fields of `../clubs` the environment file needs `object`: `{"reposito
 | `venue.py` | PLAN: plan of a site, free times, blocks |
 | `areas.py` | ORT: playing areas of an edition, by hand and out of the plan |
 | `entering.py` | STA: registration, invitation links, check before the start, draw, round times, three sports |
+| `copying.py` | STA: an edition made after another one, and the age class with its live scores |
 | `playing.py` | SPIEL: results, dispute, writers, scoresheets, moves, live scores; every order twice or too late |
+| `helping.py` | SPIEL: a helper at the areas with open and with hidden results, players taking over a table |
+| `unsure.py` | SPIEL: the answer to a result is lost, or the order never arrived |
 | `viewing.py`, `annals.py` | SICHT, RANG: what the view shows to whom, ticker, rankings, chronicle; hidden results, youth |
 | `rosters.py` | GAST: clubs of the last edition, a roster everybody may read |
 | `rights.py` | RECHT: every new order by somebody who must not give it |
-| `promises.py` | VOR: what a confirmation is worth |
+| `promises.py`, `endings.py` | VOR: what a confirmation is worth; what cancelling, resetting and deleting take, counted |
 | `closing.py` | GEH, NET: every output and log searched, and where everybody asked |
 | `faults.py` | faults built into a copy of the CLI or of the tournament-service; the driver has to report each |
 | `erwartung.json`, `kopf.json`, `report.py` | the list of checks and the head of the report |

@@ -2,13 +2,20 @@
 module may use `driver` and `faults` of ../clubs as they are."""
 from __future__ import annotations
 
+import subprocess
+from types import SimpleNamespace
+
 import base
+import calls
+import cli
 import desk  # noqa: F401  (puts the desk of the hub in place of the one of ../clubs)
 import driver
+import environment as env
 import ground
 
-SCENES = ("lines", "venue", "areas", "entering", "playing", "viewing", "annals", "rosters", "rights", "promises", "closing")
-_fresh, _git = driver.fresh, driver.git
+SCENES = ("lines", "venue", "areas", "entering", "copying", "playing", "helping", "unsure", "viewing", "annals", "rosters", "rights", "promises", "endings", "closing")
+PATIENCE = 900  # seconds; other runs may share this machine, so nothing the driver waits for ends sooner
+_fresh, _git, _wait = driver.fresh, driver.git, env.wait
 
 
 def fresh(*args):
@@ -23,4 +30,7 @@ def git(folder, *args: str) -> str:
 
 
 driver.SCENES, driver.fresh, driver.git = SCENES, fresh, git
+env.wait = lambda url, seconds=PATIENCE: _wait(url, seconds)
+calls.Caller.__init__.__defaults__ = ("", PATIENCE)
+cli.subprocess = SimpleNamespace(**{**vars(subprocess), "run": lambda *args, **more: subprocess.run(*args, **{**more, "timeout": PATIENCE})})
 driver.ON.update(TOURNAMENT_RESULTS_VISIBILITY_ENABLED="true")
