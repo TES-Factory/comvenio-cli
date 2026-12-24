@@ -41,6 +41,8 @@ const alreadyAwarded = (context: RequestContext) =>
   refusal(context, "CONFLICT", "honor_already_awarded", "Mindestens eine Ehrung ist schon als verliehen vermerkt.");
 const noneSelected = (context: RequestContext) =>
   refusal(context, "CONFLICT", "honor_none_selected", "Die Planung hat keine passende Ehrung.");
+const ruleYearsMissing = (context: RequestContext) =>
+  refusal(context, "VALIDATION_FAILED", "honor_rule_years_missing", "Eine Regel nach Jahren braucht min_years ab 1.");
 const previewOutdated = (context: RequestContext) =>
   refusal(context, "CONFLICT", "honor_preview_outdated", "Der Stand hat sich seit der Vorschau geändert.");
 
@@ -195,6 +197,10 @@ const ownChain = (client: ComvenioApiClient, context: RequestContext, clubId: st
 const ownPlanning = (client: ComvenioApiClient, context: RequestContext, clubId: string, planningId: string) =>
   ownClubObject(client, context, "member", `${HONORS}/plannings/${planningId}`, clubId);
 
+/** The rules of a chain as they count now; the detail of the chain still carries deleted ones. */
+const chainRules = async (client: ComvenioApiClient, context: RequestContext, chainId: string): Promise<JsonObject[]> =>
+  items(await request(client, context, "GET", "member", `${HONORS}/rules/by-chain/${chainId}`), context);
+
 /** A rule has no read of its own: it is found in the list of the club. */
 async function ownRule(client: ComvenioApiClient, context: RequestContext, clubId: string, ruleId: string): Promise<JsonObject> {
   const rules = items(await request(client, context, "GET", "member", `${HONORS}/rules/by-club/${clubId}`), context);
@@ -339,8 +345,21 @@ const withAwardInstant = (fields: JsonObject): JsonObject =>
 function dueQuery(input: JsonValue, more: JsonObject = {}): JsonObject {
   return { ...scalarFields(record(input), ["club_id", "cutoff_date", "honor_chain_id", "department_id"]), ...more };
 }
-const dueKey = (entry: JsonObject): string => [entry.member_id, entry.honor_chain_id, entry.milestone_years].map(String).join("|");
+/** The title the service gives an honor it creates from this due entry; the preview names it like that. */
+const dueTitle = (entry: JsonObject): string => `${entry.milestone_years} Jahre – ${entry.honor_rule_name}`;
+/** One key for a due entry and for the honor created from it. */
+const dueKey = (entry: JsonObject): string =>
+  JSON.stringify([entry.member_id ?? null, entry.honor_chain_id ?? null, entry.milestone_years ?? null, entry.due_date ?? null, text(entry.title) ?? dueTitle(entry)]);
 const dueState = (entries: JsonObject[]): string => stateOf(entries.map(dueKey).sort());
+
+/** What create-from-due would create now. The service only computes here, so a refusal after it has written nothing. */
+async function dueNow(client: ComvenioApiClient, context: RequestContext, input: JsonValue): Promise<JsonObject[]> {
+  const answer = item(await client.request<JsonValue>({
+    method: "POST", service: "member", path: `${HONORS}/compute-due`, context,
+    body: dueQuery(input, { include_already_honored: false, highest_only: false }), writes_nothing: true, redirect: "manual",
+  }), context);
+  return items(answer.results, context).filter((entry) => entry.already_honored !== true);
+}
 
 /** A change of the letter keeps what it does not name; null removes a field. */
 function mergedTemplate(stored: JsonObject | null, changes: JsonObject): JsonObject | null {
@@ -353,8 +372,9 @@ function mergedTemplate(stored: JsonObject | null, changes: JsonObject): JsonObj
 const chainState = (chain: JsonObject, rules: JsonObject[]): string => stateOf([chain.name ?? null, rules.map((rule) => rule.id ?? null)]);
 
 const prepareChainDelete: K7ConfirmationPreparer = async (input, context, client) => {
-  const chain = await ownChain(client, context, string(input, "club_id"), string(input, "chain_id"));
-  const rules = items(chain.rules, context);
+  const id = string(input, "chain_id");
+  const chain = await ownChain(client, context, string(input, "club_id"), id);
+  const rules = await chainRules(client, context, id);
   return {
     safe_summary: sentences(
       `Löscht die Ehrungskette ${quoted(chain.name)}`
@@ -444,16 +464,13 @@ const prepareHonorMark: K7ConfirmationPreparer = async (input, context, client) 
 };
 
 const prepareCreateFromDue: K7ConfirmationPreparer = async (input, context, client) => {
-  const answer = item(await request(client, context, "POST", "member", `${HONORS}/compute-due`, {
-    body: dueQuery(input, { include_already_honored: false, highest_only: false }),
-  }), context);
-  const due = items(answer.results, context).filter((entry) => entry.already_honored !== true);
+  const due = await dueNow(client, context, input);
   if (due.length === 0) throw refusal(context, "CONFLICT", "honor_nothing_due", "Bis zu diesem Stichtag ist keine neue Ehrung fällig.");
   const members = new Set(due.map((entry) => entry.member_id)).size;
   return {
     safe_summary: sentences(
       `Legt ${amount(due.length, "offene Ehrung", "offene Ehrungen")} für ${amount(members, "Mitglied", "Mitglieder")} an, fällig bis ${germanDay(record(input).cutoff_date, context)}: `
-        + `${listing(due.map((entry) => `${quoted(entry.honor_rule_name)} für ${personName({ first_name: entry.member_first_name ?? null, last_name: entry.member_last_name ?? null })}`))}.`,
+        + `${listing(due.map((entry) => `${quoted(dueTitle(entry))} für ${personName({ first_name: entry.member_first_name ?? null, last_name: entry.member_last_name ?? null })}`))}.`,
       due.length > members && "Je Mitglied entstehen alle noch fehlenden Stufen, nicht nur die höchste.",
       "Die Mitglieder bekommen dabei keine Nachricht.",
     ),
@@ -483,8 +500,12 @@ const DOCUMENTS = {
 function replacedText(honors: JsonObject[], kind: DocumentKind): string | false {
   const words = DOCUMENTS[kind];
   const existing = honors.filter((honor) => text(honor[words.field])).length;
-  return existing > 0 && `${amount(existing, `vorhandene ${words.one} wird`, `vorhandene ${words.many} werden`)} ersetzt und endgültig gelöscht.`;
+  return existing > 0 && `${amount(existing, `vorhandene ${words.one} wird`, `vorhandene ${words.many} werden`)} ersetzt. ${filesStay(existing)}`;
 }
+
+/** The content-service decides about the file itself; without its right only the link at the honor goes. */
+const filesStay = (count: number): string =>
+  `${count === 1 ? "Die Datei verschwindet" : "Die Dateien verschwinden"} dabei nur, wenn du Dateien des Vereins endgültig löschen darfst; sonst ${count === 1 ? "bleibt sie" : "bleiben sie"} dort liegen.`;
 
 const prepareCertificateStart: K7ConfirmationPreparer = async (input, context, client) => {
   const { honors, planning } = await chosenHonors(client, context, input);
@@ -529,7 +550,8 @@ const prepareDocumentDelete: K7ConfirmationPreparer = async (input, context, cli
   if (present.length === 0) throw refusal(context, "CONFLICT", "honor_document_missing", "Zu den Ehrungen gibt es kein solches Dokument.");
   return {
     safe_summary: sentences(
-      `Löscht ${amount(present.length, words.one, words.many)} endgültig aus den Dateien des Vereins: ${listing(await honorEntries(client, context, string(input, "club_id"), present))}.`,
+      `Löscht ${amount(present.length, words.one, words.many)}: ${listing(await honorEntries(client, context, string(input, "club_id"), present))}.`,
+      filesStay(present.length),
       "Die Ehrungen selbst bleiben.",
       without.length > 0 && `${honorsText(without.length)} ${without.length === 1 ? "hat" : "haben"} keine ${words.one} und ${without.length === 1 ? "bleibt" : "bleiben"} unberührt.`,
     ),
@@ -594,8 +616,9 @@ export const HONOR_ACTION_HANDLERS = Object.freeze({
     return items(await request(client, context, "GET", "member", `${HONORS}/chains/by-club/${string(input, "club_id")}`), context).map(publicChain);
   },
   async "cai.member.23.honor_chain_show"(input, context, client) {
-    const chain = await ownChain(client, context, string(input, "club_id"), string(input, "chain_id"));
-    return { ...publicChain(chain), rules: items(chain.rules, context).map(publicRule) };
+    const id = string(input, "chain_id");
+    const chain = await ownChain(client, context, string(input, "club_id"), id);
+    return { ...publicChain(chain), rules: (await chainRules(client, context, id)).map(publicRule) };
   },
   async "cai.member.24.honor_chain_create"(input, context, client) {
     const clubId = string(input, "club_id");
@@ -621,7 +644,7 @@ export const HONOR_ACTION_HANDLERS = Object.freeze({
     if (typeof bound?.state !== "string") throw previewMissing(context);
     const id = string(input, "chain_id");
     const chain = await ownChain(client, context, string(input, "club_id"), id);
-    if (chainState(chain, items(chain.rules, context)) !== bound.state) throw previewOutdated(context);
+    if (chainState(chain, await chainRules(client, context, id)) !== bound.state) throw previewOutdated(context);
     await request(client, context, "DELETE", "member", `${HONORS}/chains/${id}`);
     return { deleted: true, id };
   },
@@ -644,7 +667,10 @@ export const HONOR_ACTION_HANDLERS = Object.freeze({
     const clubId = string(input, "club_id");
     const id = string(input, "rule_id");
     const changes = nested(input, "changes");
-    await ownRule(client, context, clubId, id);
+    const rule = { ...await ownRule(client, context, clubId, id), ...changes };
+    // As on create: without years every member would be due at once. A change of other fields asks nothing.
+    const years = changes.min_years !== undefined || changes.award_mode !== undefined;
+    if (years && rule.award_mode !== "MANUAL" && !(typeof rule.min_years === "number" && rule.min_years > 0)) throw ruleYearsMissing(context);
     await ownReferences(client, context, clubId, { files: [changes.certificate_template_file_id] });
     return publicRule(item(await request(client, context, "PATCH", "member", `${HONORS}/rules/${id}`, { body: changes }), context));
   },
@@ -747,7 +773,8 @@ export const HONOR_ACTION_HANDLERS = Object.freeze({
   async "cai.member.39.honor_create_from_due"(input, context, client, bound) {
     const expected = bound?.expected_count;
     if (typeof expected !== "number" || typeof bound?.state !== "string") throw previewMissing(context);
-    // The service computes the due honors again; whether they are those of the preview is known only afterwards.
+    if (dueState(await dueNow(client, context, input)) !== bound.state) throw previewOutdated(context);
+    // The service computes the due honors once more while it writes: the answer is compared with the preview too.
     const created = items(await request(client, context, "POST", "member", `${HONORS}/create-from-due`, { body: dueQuery(input) }), context);
     return {
       complete: dueState(created) === bound.state,
@@ -832,20 +859,49 @@ export const HONOR_ACTION_HANDLERS = Object.freeze({
   },
   async "cai.member.47.honor_document_delete"(input, context, client, bound) {
     const kind = string(input, "kind") as DocumentKind;
-    const ids = idsOf(await confirmedHonors(client, context, input, bound));
+    const honors = await confirmedHonors(client, context, input, bound);
+    const ids = idsOf(honors);
     const answer = await request(client, context, "POST", "member", `${HONORS}/bulk-delete-${kind}s`, { body: { honor_ids: ids } });
     const { done, missing } = covered(ids, answeredIds(answer, context));
+    // The service answers for the link at the honor; whether the file is gone is asked where it was stored.
+    const files = new Map(honors.map((honor) => [honor.id as string, honor[DOCUMENTS[kind].field] as string]));
+    const remaining = await remainingFiles(client, context, done.map((id) => files.get(id)!));
+    const deleted = done.filter((id) => !remaining.includes(files.get(id)!));
     return {
       kind,
-      complete: missing.length === 0,
+      complete: missing.length === 0 && remaining.length === 0,
       requested_count: ids.length,
-      deleted_count: done.length,
-      deleted_ids: done,
+      deleted_count: deleted.length,
+      deleted_ids: deleted,
       missing_ids: missing,
       without_document_ids: strings(bound?.without_document_ids),
+      remaining_file_ids: remaining,
+      ...(remaining.length > 0 ? {
+        next_step: `Bei ${honorsText(done.length - deleted.length)} ist der Verweis entfernt, die Datei aber nicht gelöscht oder ihre Löschung nicht bestätigt. `
+          + "Löschen kann sie in den Dateien des Vereins, wer dort endgültig löschen darf.",
+      } : {}),
     };
   },
 } satisfies Record<HonorActionId, K7ActionHandler>);
+
+/** The files that are not known to be gone: only the 404 of the content-service says that. */
+async function remainingFiles(client: ComvenioApiClient, context: RequestContext, files: string[]): Promise<string[]> {
+  const there: string[] = [];
+  for (let start = 0; start < files.length; start += FILES_AT_ONCE) {
+    const asked = await Promise.all(files.slice(start, start + FILES_AT_ONCE).map(async (id) => {
+      try {
+        await request(client, context, "GET", "content", `/files/${id}`);
+      } catch (error) {
+        if (!isConnectorError(error)) throw error;
+        if (error.code === "NOT_FOUND") return [];
+      }
+      return [id];
+    }));
+    there.push(...asked.flat());
+  }
+  return there;
+}
+const FILES_AT_ONCE = 10;
 
 /** `created` shows at most this many; `created_count` always names all of them. */
 const MAX_CREATED_SHOWN = 200;

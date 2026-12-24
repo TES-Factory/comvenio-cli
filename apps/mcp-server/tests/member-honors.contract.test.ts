@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { createConnectorError, isConnectorError, type JsonValue } from "@comvenio/connector-contracts";
 
-import { K7ConfirmationCoordinator, previewImpact } from "../src/domain-runtime.ts";
+import { K7ConfirmationCoordinator, previewImpact, writesNothing } from "../src/domain-runtime.ts";
 import { InMemoryDomainStateStore } from "../src/domain-state-store.ts";
 import { publicToolError } from "../src/public-tool-error.ts";
 import { K7_ACTION_HANDLERS, K7_CONFIRMATION_PREPARERS } from "../src/tools/identity-club-member-team-role/handlers.ts";
@@ -95,6 +95,9 @@ const service = (over: Answers = {}): Answers => ({
   ...over,
 });
 
+/** The content-service after the deletion of the file. */
+const fileGone = service({ [`GET content /files/${fileId}`]: () => { throw createConnectorError({ code: "NOT_FOUND", message: "x", request_id: uid(99), retryable: false }); } });
+
 function gateway(answers: Answers) {
   const calls: Call[] = [];
   return {
@@ -155,7 +158,7 @@ type Row = [HonorActionId, "read" | "reversible_write" | "critical_write", strin
 // id, risk, scopes, all_of, any_of, the routes that act (without preflights)
 const TABLE: Row[] = [
   ["cai.member.22.honor_chain_list", "read", ["member.read.basic"], [], READ_ANY, ["GET /honors/chains/by-club/{club_id}"]],
-  ["cai.member.23.honor_chain_show", "read", ["member.read.basic"], [], READ_ANY, ["GET /honors/chains/{chain_id}"]],
+  ["cai.member.23.honor_chain_show", "read", ["member.read.basic"], [], READ_ANY, ["GET /honors/chains/{chain_id}", "GET /honors/rules/by-chain/{chain_id}"]],
   ["cai.member.24.honor_chain_create", "reversible_write", ["admin.write"], MANAGE, [], ["POST /honors/chains"]],
   ["cai.member.25.honor_chain_update", "reversible_write", ["admin.write"], MANAGE, [], ["PATCH /honors/chains/{chain_id}"]],
   ["cai.member.26.honor_chain_delete", "critical_write", ["admin.write"], MANAGE, [], ["DELETE /honors/chains/{chain_id}"]],
@@ -179,7 +182,7 @@ const TABLE: Row[] = [
   ["cai.member.44.honor_planning_delete", "critical_write", WRITE, MANAGE, [], ["DELETE /honors/plannings/{planning_id}"]],
   ["cai.member.45.honor_certificate_start", "critical_write", WRITE, MANAGE, [], ["POST /honors/start-certificate-job"]],
   ["cai.member.46.honor_invitation_start", "critical_write", WRITE, ["manage_honors", "view_members_details"], [], ["POST /honors/start-invitation-job"]],
-  ["cai.member.47.honor_document_delete", "critical_write", WRITE, MANAGE, [], ["POST /honors/bulk-delete-certificates", "POST /honors/bulk-delete-invitations"]],
+  ["cai.member.47.honor_document_delete", "critical_write", WRITE, MANAGE, [], ["POST /honors/bulk-delete-certificates", "POST /honors/bulk-delete-invitations", "GET /files/{file_id}"]],
 ];
 
 /** A complete, valid call of every action. */
@@ -378,6 +381,19 @@ describe("chains, rules and single honors", () => {
     expect(calls.at(-1)!.body).toEqual({ description: null });
   });
 
+  test("a rule that counts years keeps at least one, as on create", async () => {
+    const id = "cai.member.29.honor_rule_update" as const;
+    const byHand = service({ [`GET member /honors/rules/by-club/${clubId}`]: [{ ...rule, min_years: 0, award_mode: "MANUAL" }] });
+    for (const [changes, answers] of [[{ min_years: 0 }, service()], [{ award_mode: "AUTOMATIC" }, byHand], [{ min_years: 0, award_mode: "AUTOMATIC" }, byHand]] as [Json, Answers][]) {
+      const stopped = await failure(run(id, { rule_id: ruleId, changes }, answers));
+      expect(stopped).toMatchObject({ code: "VALIDATION_FAILED", detail: "honor_rule_years_missing" });
+      expect(stopped.shown).toContain("mindestens 1 Jahr");
+    }
+    for (const [changes, answers] of [[{ name: "Gold" }, byHand], [{ min_years: 0, award_mode: "MANUAL" }, service()], [{ award_mode: "AUTOMATIC", min_years: 10 }, byHand], [{ min_years: 30 }, service()]] as [Json, Answers][]) {
+      expect((await run(id, { rule_id: ruleId, changes }, answers)).calls.at(-1)).toMatchObject({ method: "PATCH", body: changes });
+    }
+  });
+
   test("deleting a chain names its rules; a chain changed since the preview stays", async () => {
     const { prepared, result, calls } = await confirm("cai.member.26.honor_chain_delete", { chain_id: chainId });
     expect(prepared.safe_summary).toContain("„Mitgliedschaft“ mit 1 Regel: „Silber“");
@@ -385,8 +401,17 @@ describe("chains, rules and single honors", () => {
     expect(prepared.affected).toEqual({ kind: "deletes", count: 2 });
     expect(result).toEqual({ deleted: true, id: chainId });
     expect(writes(calls)).toEqual([`DELETE member /honors/chains/${chainId}`]);
-    const changed = service({ [`GET member /honors/chains/${chainId}`]: { ...chain, rules: [] } });
+    const changed = service({ [`GET member /honors/rules/by-chain/${chainId}`]: [] });
     expect((await failure(confirm("cai.member.26.honor_chain_delete", { chain_id: chainId }, service(), changed))).detail).toBe("honor_preview_outdated");
+  });
+
+  test("a rule that was deleted is neither shown nor counted, although the chain still carries it", async () => {
+    const answers = service({ [`GET member /honors/chains/${chainId}`]: { ...chain, rules: [rule, { ...rule, id: uid(19), name: "Bronze" }] } });
+    const { result } = await run("cai.member.23.honor_chain_show", { chain_id: chainId }, answers);
+    expect((result.rules as Json[]).map((entry) => entry.name)).toEqual(["Silber"]);
+    const { prepared } = await prepare("cai.member.26.honor_chain_delete", { chain_id: chainId }, answers);
+    expect(prepared.safe_summary).toContain("mit 1 Regel: „Silber“.");
+    expect(prepared.affected).toEqual({ kind: "deletes", count: 2 });
   });
 
   test("the preview of a new honor says that the member is told, also while it is open", async () => {
@@ -494,7 +519,8 @@ test("long titles and names never cut a sentence of a preview", async () => {
     [`GET member /honors/by-club/${clubId}`]: honors,
     [`GET member /honors/plannings/${planningId}`]: { ...planning, title: long(1), event_title: long(2), items: ids.map((id) => ({ member_honor_id: id })) },
     [`GET member /members/${memberId}`]: { id: memberId, club_id: clubId, first_name: "Maximiliane-Friederike", last_name: "von und zu Musterhausen-Beispielberg" },
-    [`GET member /honors/chains/${chainId}`]: { ...chain, name: long(3), rules: honors.map((entry) => ({ ...rule, id: entry.id!, name: entry.title! })) },
+    [`GET member /honors/chains/${chainId}`]: { ...chain, name: long(3) },
+    [`GET member /honors/rules/by-chain/${chainId}`]: honors.map((entry) => ({ ...rule, id: entry.id!, name: entry.title! })),
     "POST member /honors/compute-due": { cutoff_date: "2026-12-31", total_due: 12, results: honors.map((entry, index) => due({ honor_rule_name: entry.title!, milestone_years: index + 1 })) },
   });
   const calls: [HonorActionId, Json][] = [
@@ -518,14 +544,51 @@ describe("create from due", () => {
   test("the preview counts honors and members and says that nobody is told", async () => {
     const answers = service({
       "POST member /honors/compute-due": { cutoff_date: "2026-12-31", total_due: 2, results: [due(), due({ milestone_years: 40, honor_rule_name: "Gold" })] },
-      "POST member /honors/create-from-due": [openHonor, honor({ id: open2, milestone_years: 40 })],
+      "POST member /honors/create-from-due": [honor({ title: "25 Jahre – Silber" }), honor({ id: open2, milestone_years: 40, title: "40 Jahre – Gold" })],
     });
     const { prepared, calls, result } = await confirm("cai.member.39.honor_create_from_due", { cutoff_date: "2026-12-31", honor_chain_id: chainId }, answers);
-    expect(prepared.safe_summary).toContain("Legt 2 offene Ehrungen für 1 Mitglied an, fällig bis 31.12.2026: „Silber“ für Anna Beispiel, „Gold“ für Anna Beispiel.");
+    expect(prepared.safe_summary).toContain("Legt 2 offene Ehrungen für 1 Mitglied an, fällig bis 31.12.2026: „25 Jahre – Silber“ für Anna Beispiel, „40 Jahre – Gold“ für Anna Beispiel.");
     expect(prepared.safe_summary).toContain("nicht nur die höchste");
     expect(prepared.safe_summary).toContain("keine Nachricht");
-    expect(calls.map((call) => call.body)).toEqual([{ club_id: clubId, cutoff_date: "2026-12-31", honor_chain_id: chainId }]);
+    const body = { club_id: clubId, cutoff_date: "2026-12-31", honor_chain_id: chainId };
+    expect(lines(calls)).toEqual(["POST member /honors/compute-due", "POST member /honors/create-from-due"]);
+    expect(calls.map((call) => call.body)).toEqual([{ ...body, include_already_honored: false, highest_only: false }, body]);
     expect(result).toMatchObject({ complete: true, expected_count: 2, created_count: 2 });
+  });
+
+  test("whatever the preview named has changed: nothing is created", async () => {
+    const id = "cai.member.39.honor_create_from_due" as const;
+    const raw = { cutoff_date: "2026-12-31" };
+    const { prepared } = await prepare(id, raw);
+    const changes: JsonValue[][] = [[], [due(), due({ member_id: member2 })], [due({ member_id: member2 })], [due({ honor_rule_name: "Silbernadel" })], [due({ due_date: "2026-06-01" })]];
+    for (const results of changes) {
+      const { calls, client } = gateway(service({ "POST member /honors/compute-due": { cutoff_date: "2026-12-31", total_due: results.length, results } }));
+      const input = K7_ACTION_SCHEMAS[id].input.parse({ club_id: clubId, ...raw }) as JsonValue;
+      expect((await failure(K7_ACTION_HANDLERS[id]!(input, context as never, client as never, prepared.bound))).detail).toBe("honor_preview_outdated");
+      expect(writes(calls)).toEqual([]);
+    }
+  });
+
+  test("a change while the service writes is named, never a success", async () => {
+    for (const created of [[], [honor({ title: "25 Jahre – Silbernadel" })], [honor({ title: "25 Jahre – Silber" }), honor({ id: open2, member_id: member2, title: "25 Jahre – Silber" })]]) {
+      const { result } = await confirm("cai.member.39.honor_create_from_due", { cutoff_date: "2026-12-31" }, service({ "POST member /honors/create-from-due": created }));
+      expect(result).toMatchObject({ complete: false, expected_count: 1, created_count: created.length });
+    }
+  });
+
+  test("computing the due honors is no write of the running call, creating them is", async () => {
+    const sent: Json[] = [];
+    const { client } = gateway(service());
+    const recording = { request: async (call: Call) => { sent.push(call as never); return client.request(call); } };
+    const id = "cai.member.39.honor_create_from_due" as const;
+    const input = K7_ACTION_SCHEMAS[id].input.parse({ club_id: clubId, cutoff_date: "2026-12-31" }) as JsonValue;
+    const { bound } = (await K7_CONFIRMATION_PREPARERS[id]!(input, context as never, recording as never))!;
+    await K7_ACTION_HANDLERS[id]!(input, context as never, recording as never, bound);
+    expect(sent.map((call) => [call.path!, writesNothing(call as never)])).toEqual([["/honors/compute-due", true], ["/honors/compute-due", true], ["/honors/create-from-due", false]]);
+    const free = sent[0]!;
+    for (const other of [{ path: "/honors/create-from-due" }, { service: "event" }, { method: "PATCH" }, { redirect: undefined }, { writes_nothing: undefined }, { query: { a: "1" } }]) {
+      expect(writesNothing({ ...free, ...other } as never)).toBe(false);
+    }
   });
 
   test("nothing due is said in the preview", async () => {
@@ -553,7 +616,7 @@ describe("plannings, certificates and invitations", () => {
     const { prepared, calls, result } = await confirm("cai.member.45.honor_certificate_start", { planning_id: planningId, date_format: "de_long" });
     expect(prepared.safe_summary).toContain("Lässt 3 Urkunden erzeugen");
     expect(prepared.safe_summary).toContain("Datum der Verleihung: 13.03.2026.");
-    expect(prepared.safe_summary).toContain("1 vorhandene Urkunde wird ersetzt und endgültig gelöscht.");
+    expect(prepared.safe_summary).toContain("1 vorhandene Urkunde wird ersetzt. Die Datei verschwindet dabei nur, wenn du Dateien des Vereins endgültig löschen darfst; sonst bleibt sie dort liegen.");
     expect(prepared.safe_summary).toContain("an die Mitglieder wird nichts verschickt");
     expect(calls.at(-1)!.body).toEqual({ club_id: clubId, honor_ids: [openId, open2, awardedId], certificate_date: "2026-03-13", date_format: "de_long" });
     expect(result).toMatchObject({ kind: "certificate", status: "started", requested_count: 3, accepted_count: 2, complete: false });
@@ -572,10 +635,22 @@ describe("plannings, certificates and invitations", () => {
   });
 
   test("documents: only honors that have one; nothing to delete is said", async () => {
-    const { prepared, calls } = await confirm("cai.member.47.honor_document_delete", { kind: "certificate", planning_id: planningId });
-    expect(prepared.safe_summary).toContain("Löscht 1 Urkunde endgültig aus den Dateien des Vereins: „40 Jahre“ für Bert Muster.");
-    expect(calls.at(-1)).toMatchObject({ path: "/honors/bulk-delete-certificates", body: { honor_ids: [open2] } });
+    const { prepared, calls, result } = await confirm("cai.member.47.honor_document_delete", { kind: "certificate", planning_id: planningId }, fileGone);
+    expect(prepared.safe_summary).toContain("Löscht 1 Urkunde: „40 Jahre“ für Bert Muster. Die Datei verschwindet dabei nur, wenn du Dateien des Vereins endgültig löschen darfst");
+    expect(calls.at(-2)).toMatchObject({ path: "/honors/bulk-delete-certificates", body: { honor_ids: [open2] } });
+    expect(result).toMatchObject({ complete: true, deleted_count: 1, deleted_ids: [open2], remaining_file_ids: [] });
+    expect(result.next_step).toBeUndefined();
     expect((await failure(prepare("cai.member.47.honor_document_delete", { kind: "invitation", honor_ids: [openId] }))).detail).toBe("honor_document_missing");
+  });
+
+  test("documents: a file that stays in the files of the club is named, never a success", async () => {
+    const refused = (code: "PERMISSION_DENIED" | "UPSTREAM_TIMEOUT") => service({ [`GET content /files/${fileId}`]: () => { throw createConnectorError({ code, message: "x", request_id: uid(99), retryable: false }); } });
+    // Still readable, there but not for this person, or nobody knows: only the 404 says that it is gone.
+    for (const answers of [service(), refused("PERMISSION_DENIED"), refused("UPSTREAM_TIMEOUT")]) {
+      const { result } = await confirm("cai.member.47.honor_document_delete", { kind: "certificate", honor_ids: [open2] }, answers);
+      expect(result).toMatchObject({ complete: false, requested_count: 1, deleted_count: 0, deleted_ids: [], missing_ids: [], remaining_file_ids: [fileId] });
+      expect(result.next_step).toContain("Bei 1 Ehrung ist der Verweis entfernt, die Datei aber nicht gelöscht oder ihre Löschung nicht bestätigt.");
+    }
   });
 
   test("deleting a planning keeps honors and event", async () => {

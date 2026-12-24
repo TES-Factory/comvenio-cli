@@ -167,8 +167,9 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
 **Fällige Ehrungen finden und anlegen**
 
 1. Mit einem Stichtag berechnen, wer eine Ehrung bekommen soll. Das ändert nichts.
-2. Daraus offene Ehrungen anlegen: Die Vorschau nennt Zahl und Namen. Es entstehen alle noch fehlenden
-   Stufen je Mitglied; die Mitglieder bekommen dabei keine Nachricht.
+2. Daraus offene Ehrungen anlegen: Die Vorschau nennt Zahl, Namen und Titel. Es entstehen alle noch
+   fehlenden Stufen je Mitglied; die Mitglieder bekommen dabei keine Nachricht. Ist bei der Bestätigung
+   etwas anderes fällig als in der Vorschau, wird nichts angelegt.
 
 ```bash
 comvenio action call cai.member.38.honor_due --input '{"cutoff_date":"2026-12-31"}' --json
@@ -212,12 +213,15 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
 2. Einladungen erzeugen lassen. Verschickt wird nichts: Die Briefe liegen danach als PDF in den Dateien
    des Vereins unter `Mitglieder/Ehrungen`; drucken und verschicken muss sie der Verein selbst.
 3. Urkunden erzeugen lassen, für eine Planung oder für einzelne Ehrungen. Ohne Vorlage gestaltet die KI
-   die Urkunde. Vorhandene Urkunden und Einladungen werden ersetzt.
+   die Urkunde. Vorhandene Urkunden und Einladungen werden ersetzt; die alte Datei verschwindet nur, wenn
+   du Dateien des Vereins endgültig löschen darfst.
 4. Beides läuft im Hintergrund weiter. Fertig ist ein Dokument erst, wenn `cai.member.31.honor_list` bei
    der Ehrung eine neue `certificate_file_id` oder `invitation_file_id` zeigt.
 5. Nach der Veranstaltung die Ehrungen vermerken. Mit `planning_id` gilt die Zeit der Veranstaltung, und
    die Planung wird abgeschlossen. In den Vereins-Feed kommt nur mit `"publish_feed":true` etwas.
-6. Fehlerhafte Dokumente löschen oder eine Planung löschen; die Ehrungen bleiben.
+6. Fehlerhafte Dokumente löschen oder eine Planung löschen; die Ehrungen bleiben. Darfst du Dateien des
+   Vereins nicht endgültig löschen, verschwindet das Dokument nur bei der Ehrung; `remaining_file_ids`
+   nennt die Dateien, die noch liegen oder deren Löschung nicht bestätigt ist.
 
 ```bash
 comvenio action call cai.member.42.honor_planning_create \
