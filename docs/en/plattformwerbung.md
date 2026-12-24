@@ -16,6 +16,7 @@ A firm advertises with its own ad on the Comvenio start page. Here it runs this 
 DEV only until Comvenio releases platform advertising.
 
 - **Your own advertising account.** You create it in the advertising portal of the web app. Comvenio reviews it before you can create or submit an ad.
+- **You are not acting as a private person.** You confirm this when you create the advertising account. An older account may lack the confirmation (`business_confirmed_at: null` in `cai.advertising.01.account_list`). It stays verified and running ads go on; before the next request you give it once in the advertising portal: open the ad there and submit it or request the new offer.
 - **The actions act for you, not for a club.** You need no right in a club. Every action works only with advertising accounts you belong to.
 - **Sign-in with `comvenio login`.** Reading needs the scope `club.read`, writing also needs `club.write`. When you sign in you choose a club you are a member of; it has no meaning for the advertising. If you are in no club, use the advertising portal in the web app.
 - **Sponsors of a club** have no platform advertising, see [sponsoring.md](sponsoring.md).
@@ -54,10 +55,21 @@ You change name, target group and wished day with `cai.advertising.07.campaign_u
 
 | State (`status`) | What the change does |
 |---|---|
-| `draft`, `rejected` | Nothing else; submit the ad afterwards. |
+| `draft` | Nothing else; submit the ad afterwards. |
+| `rejected` | Submit the ad again afterwards. If it is already booked, the paid term keeps running. |
 | `pending_review` | Comvenio reviews the new version. |
 | `approved`, `scheduled`, `active`, `paused` | Comvenio reviews again. Until the approval the ad is not visible; the paid term keeps running. |
 | `completed` | The ad becomes a draft again. |
+
+If everything already stands in the ad like that, nothing changes and Comvenio does not review again.
+
+### Submitting again after a rejection
+
+If Comvenio rejects a changed ad, its booking stays. `cai.advertising.10.campaign_submit` submits it again, and the preview says what applies:
+
+- **Already paid:** Comvenio reviews only the content. Price and term stay, even if the package no longer exists; a running term is not extended.
+- **Open offer:** it stays valid until its last day, at its price. The chosen package must still be offered.
+- **Expired offer:** after the approval you ask for a new one with `cai.advertising.14.offer_request`.
 
 ### Pausing and resuming
 
@@ -147,6 +159,6 @@ comvenio action call cai.advertising.14.offer_request --input '{"campaign_id":"<
 ## Errors
 
 - `PERMISSION_DENIED` with `advertising_access_required` or `advertising_verification_required`: your sign-in has no such advertising account, or the account is not verified. More: `comvenio help fehler PERMISSION_DENIED`
-- `VALIDATION_FAILED` with a reason that starts with `advertising_`: something is missing for the submission (the reason names it), or link, package, target group or wished day do not fit. More: `comvenio help fehler VALIDATION_FAILED`
+- `VALIDATION_FAILED` with a reason that starts with `advertising_`: something is missing for the submission (the reason names it), your advertising account lacks the confirmation that you are not a private person, or link, package, target group or wished day do not fit. More: `comvenio help fehler VALIDATION_FAILED`
 - `CONFLICT` with a reason that starts with `advertising_`: the state of the ad or its offer does not allow the step, or something changed since the preview. More: `comvenio help fehler CONFLICT`
 - `OUTCOME_UNKNOWN`: the answer did not arrive. Read the state with `cai.advertising.04.campaign_show` first and repeat only what is still missing. More: `comvenio help fehler OUTCOME_UNKNOWN`

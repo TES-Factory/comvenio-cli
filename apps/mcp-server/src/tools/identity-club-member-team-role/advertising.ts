@@ -44,7 +44,7 @@ const CAMPAIGN_STATES = ["draft", "pending_review", "rejected", "approved", "com
 /** Contract § 6.5. */
 const BOOKING_STATES = ["pending_payment", "active", "completed", "cancelled_by_user", "cancelled_by_admin"] as const;
 /** Contract § 4.4: the parts a submission can miss; anything else the service might name stays out. */
-const SUBMIT_PARTS: ReadonlySet<string> = new Set(["creative", "creative.title", "creative.body", "creative.cta_url", "requested_package_id"]);
+const SUBMIT_PARTS: ReadonlySet<string> = new Set(["creative", "creative.title", "creative.body", "creative.cta_text", "creative.cta_url", "requested_package_id"]);
 
 // ── inputs ───────────────────────────────────────────────────────────────
 
@@ -61,10 +61,12 @@ const campaignFields = {
   requested_start_on: z.iso.date().nullable(),
   targeting_config: targetingInput,
 };
+/** § 5: what fits into a creative; one from before v2 may be longer. */
+const TEXT_LIMITS = { title: 80, body: 200, cta_text: 30 } as const;
 const creativeFields = {
-  title: z.string().trim().min(1).max(80),
-  body: z.string().trim().min(1).max(200),
-  cta_text: z.string().trim().min(1).max(30),
+  title: z.string().trim().min(1).max(TEXT_LIMITS.title),
+  body: z.string().trim().min(1).max(TEXT_LIMITS.body),
+  cta_text: z.string().trim().min(1).max(TEXT_LIMITS.cta_text),
   // https, domain and the rest are the service's rule (422 invalid_link), so there is one place that decides.
   cta_url: z.string().trim().min(1).max(500),
   hero_image_file_id: uuid.nullable(),
@@ -86,7 +88,9 @@ const accountOut = z.object({
   id, company_name: text, website_url: text.nullable().optional(), address: text.nullable().optional(),
   contact_person: text.nullable().optional(), contact_email: text.nullable().optional(), organization_type: text.nullable().optional(),
   logo_file_id: uuid.nullable().optional(), is_verified: z.boolean(), verification_state: z.enum(["new", "verified", "rejected", "changed"]),
-  verification_note: text.nullable().optional(), created_at: time, updated_at: time,
+  verification_note: text.nullable().optional(),
+  // Null for an account from before v2 that has not said yet that it is no private person (E3).
+  business_confirmed_at: z.string().max(64).nullable(), created_at: time, updated_at: time,
 }).strip();
 const packageOut = z.object({
   id, name: text, description: text.nullable().optional(), price_cents: count, duration_days: z.number().int().min(1),
@@ -160,7 +164,11 @@ const FORBIDDEN_TEXTS: Readonly<Record<string, string>> = {
   "Advertiser access required": ADVERTISING_ACCESS_REQUIRED,
   "Advertiser verification required": ADVERTISING_VERIFICATION_REQUIRED,
 };
-/** The service's codes a firm can meet (§ 1, § 4 to § 6.4), each with its reviewed reason. */
+const BUSINESS_CONFIRMATION_REQUIRED = "advertising_business_confirmation_required";
+/**
+ * The service's codes a firm can meet (§ 1, § 4 to § 6.4), each with its reviewed reason. The contract test compares
+ * them with the list scripts/advertising-service-codes.ts reads from the service.
+ */
 const SERVICE_REASONS: Readonly<Record<string, string>> = {
   club_sponsor_no_platform_ads: "advertising_club_sponsor",
   creative_exists: "advertising_creative_exists",
@@ -170,6 +178,9 @@ const SERVICE_REASONS: Readonly<Record<string, string>> = {
   paused_by_platform: "advertising_paused_by_platform",
   package_not_available: "advertising_package_not_available",
   start_in_past: "advertising_start_in_past",
+  business_confirmation_required: BUSINESS_CONFIRMATION_REQUIRED,
+  // Only Comvenio enters a payment (§ 6.3), so no action meets this one; its sentence is there all the same.
+  paid_before_offer: "advertising_paid_before_offer",
   // The offer ended in the same moment, or the row is from before v2: there is nothing to cancel.
   booking_state: "advertising_no_open_offer",
   booking_legacy: "advertising_no_open_offer",
@@ -217,6 +228,10 @@ async function ads(
     });
   } catch (error) {
     if (!isConnectorError(error)) throw error;
+    // A wished package that no longer exists is one that is not offered; "not found" would seem to mean the ad.
+    if (method !== "GET" && error.code === "NOT_FOUND" && error.detail === "Package not found") {
+      throw refusal(context, "VALIDATION_FAILED", "advertising_package_not_available", "Das Paket wird nicht angeboten.");
+    }
     if (error.detail === undefined || !REFUSAL_CODES.has(error.code)) throw error;
     // Without its reason the person reads the general sentence. The raw word could be a reviewed code of another
     // service (note_required of the finances) and would then speak of something else.
@@ -270,6 +285,13 @@ async function ownCampaign(client: ComvenioApiClient, context: RequestContext, i
 /** The latest booking of this contract; one from before v2 has no effect (§ 4.1 "Altbestand"). */
 const currentBooking = (campaign: Campaign): Booking | null => (campaign.booking?.legacy === true ? null : campaign.booking);
 
+/** An offer, or a booking that is planned or running: submitting again leaves it as it is (§ 4.1 "Abschließen"). */
+function openBooking(campaign: Campaign): Booking | null {
+  const booking = currentBooking(campaign);
+  return booking?.status === "pending_payment" || booking?.status === "active" ? booking : null;
+}
+const isPaid = (booking: Booking) => booking.status === "active" || booking.is_paid;
+
 /** § 5: exactly one creative per campaign; of several old ones the oldest counts. */
 async function oneCreative(client: ComvenioApiClient, context: RequestContext, campaignId: string): Promise<Creative | null> {
   const rows = released(z.array(creativeOut), await ads(client, context, "GET", creativesPath(campaignId)), context);
@@ -291,6 +313,12 @@ async function offeredPackage(client: ComvenioApiClient, context: RequestContext
 
 function requireVerified(account: Account, context: RequestContext): void {
   if (!account.is_verified) throw refusal(context, "PERMISSION_DENIED", ADVERTISING_VERIFICATION_REQUIRED, "Das Werbekonto ist nicht verifiziert.");
+}
+/** Whoever asks for an offer has said that it is no private person (E3); the firm says it in the advertising portal. */
+function requireBusinessConfirmation(account: Account, context: RequestContext): void {
+  if (account.business_confirmed_at === null) {
+    throw refusal(context, "VALIDATION_FAILED", BUSINESS_CONFIRMATION_REQUIRED, "Dem Werbekonto fehlt die Bestätigung, keine Privatperson zu sein.");
+  }
 }
 function requireState(campaign: Campaign, context: RequestContext, ...allowed: Array<Campaign["status"]>): void {
   if (!allowed.includes(campaign.status)) throw refusal(context, "CONFLICT", stateReason(campaign.status), "Der Zustand der Anzeige lässt den Schritt nicht zu.");
@@ -321,6 +349,8 @@ const price = (value: number) => `${cents.format(value / 100)} € zzgl. USt`;
 const days = (value: number) => (value === 1 ? "1 Tag" : `${whole.format(value)} Tage`);
 const packageWords = (entry: Package) =>
   `Paket „${shown(entry.name, 50)}“: ${days(entry.duration_days)}, bis zu ${whole.format(entry.included_impressions)} Einblendungen, ${price(entry.price_cents)}.`;
+const bookingWords = (booking: Booking) =>
+  `Paket „${shown(booking.package_name, 50)}“, ${booking.duration_days === null ? "" : `${days(booking.duration_days)}, `}${price(booking.price_cents)}`;
 const adName = (campaign: Campaign) => `„${shown(campaign.name, 50)}“`;
 const firmName = (account: Account) => shown(account.company_name, 50);
 
@@ -331,30 +361,65 @@ const NOT_ACCEPTED = "Nicht angenommen: Alkohol, Tabak und Vapes, Glücksspiel u
 
 // ── confirmed actions: preview, and the same preview again on confirm ─────
 
+/** What a creative still needs or has to shorten (§ 4.4); whether the link is allowed is the service's rule. */
+function missingContent(creative: Creative | null): string[] {
+  if (creative === null) return ["creative"];
+  const size = (value: string | null | undefined) => [...(value ?? "").trim()].length;
+  return [
+    ...(["title", "body"] as const).filter((key) => size(creative[key]) < 1 || size(creative[key]) > TEXT_LIMITS[key]),
+    ...(size(creative.cta_text) > TEXT_LIMITS.cta_text ? ["cta_text"] : []),
+    ...(size(creative.cta_url) < 1 ? ["cta_url"] : []),
+  ].map((key) => `creative.${key}`);
+}
+
+/** What becomes of an offer or booking when a changed or rejected ad is submitted again (§ 5, § 6.3, § 6.6). */
+function bookingStays(booking: Booking): string {
+  if (booking.status === "active") {
+    const term = booking.ends_on === null ? "" : ` bis ${german(booking.ends_on)}`;
+    return `Deine bezahlte Buchung bleibt: ${bookingWords(booking)}. Die Laufzeit läuft weiter${term} und verlängert sich nicht; bis zur Freigabe ist die Anzeige nicht zu sehen.`;
+  }
+  if (isPaid(booking)) return `Deine bezahlte Buchung bleibt: ${bookingWords(booking)}. Nach der Freigabe startet Comvenio die Anzeige.`;
+  const until = booking.offer_valid_until === null ? "" : ` bis ${german(booking.offer_valid_until)}`;
+  return booking.offer_expired
+    ? `Dein Angebot galt${until}: ${bookingWords(booking)}. Nach der Freigabe fragst du mit cai.advertising.14.offer_request ein neues an.`
+    : `Dein Angebot gilt weiter${until}: ${bookingWords(booking)}. Bis zu deiner Zahlung brichst du es kostenlos ab, erst mit der Zahlung wird es verbindlich.`;
+}
+
 const prepareSubmit: K7ConfirmationPreparer = async (input, context, client) => {
   const { account, campaign } = await ownCampaign(client, context, input);
   requireState(campaign, context, "draft", "rejected", "completed");
   requireVerified(account, context);
+  const booking = openBooking(campaign);
+  // Paid: the booking holds what was agreed, only the content is reviewed again. Otherwise it is a request for the package.
+  const paid = booking !== null && isPaid(booking);
+  if (!paid) requireBusinessConfirmation(account, context);
   const creative = await oneCreative(client, context, campaign.id);
-  const wished = await offeredPackage(client, context, campaign.requested_package_id);
-  const missing = [
-    ...(creative === null ? ["creative"] : (["title", "body", "cta_url"] as const).filter((key) => !creative[key]?.trim()).map((key) => `creative.${key}`)),
-    ...(wished === null ? ["requested_package_id"] : []),
-  ];
-  if (creative === null || wished === null || missing.length > 0) {
+  const wished = paid ? null : await offeredPackage(client, context, campaign.requested_package_id);
+  const missing = [...missingContent(creative), ...(paid || wished !== null ? [] : ["requested_package_id"])];
+  if (creative === null || missing.length > 0) {
     throw refusal(context, "VALIDATION_FAILED", incompleteReason(missing), "Der Anzeige fehlen Angaben zum Einreichen.");
   }
-  const most = wished.max_target_categories ?? null;
+  const head = `Reicht die Anzeige ${adName(campaign)} von ${firmName(account)} zur Prüfung ein`;
+  const ad = `Titel: „${shown(creative.title, 80)}“, Link: ${shownLink(creative.cta_url)}.`;
+  const content = { status: campaign.status, content_version: campaign.content_version, creative_id: creative.id };
+  if (booking !== null) {
+    // Its limit of categories is the booked one (§ 6.2); no answer names it, so the service judges the target group.
+    return {
+      safe_summary: `${head}. ${bookingStays(booking)} ${ad} ${NOT_ACCEPTED}`,
+      bound: { ...content, booking_id: booking.id, paid, offer_expired: booking.offer_expired, price_cents: booking.price_cents, ends_on: booking.ends_on },
+    };
+  }
+  const offered = wished!; // without a booking a missing package has been refused above
+  const most = offered.max_target_categories ?? null;
   if (most !== null && (campaign.targeting_config.categories ?? []).length > most) {
     throw refusal(context, "VALIDATION_FAILED", categoriesReason(most), "Die Zielgruppe hat mehr Kategorien, als das Paket erlaubt.");
   }
   const start = campaign.requested_start_on === null ? "so bald wie möglich" : `gewünscht ab ${german(campaign.requested_start_on)}`;
   return {
-    safe_summary: `Reicht die Anzeige ${adName(campaign)} von ${firmName(account)} zur Prüfung ein und fragt ein Angebot an. ${packageWords(wished)} `
-      + `Beginn: ${start}. Titel: „${shown(creative.title, 80)}“, Link: ${shownLink(creative.cta_url)}. ${BINDING} ${NOT_ACCEPTED}`,
+    safe_summary: `${head} und fragt ein Angebot an. ${packageWords(offered)} Beginn: ${start}. ${ad} ${BINDING} ${NOT_ACCEPTED}`,
     bound: {
-      status: campaign.status, content_version: campaign.content_version, creative_id: creative.id, package_id: wished.id, price_cents: wished.price_cents,
-      duration_days: wished.duration_days, included_impressions: wished.included_impressions, requested_start_on: campaign.requested_start_on,
+      ...content, package_id: offered.id, price_cents: offered.price_cents,
+      duration_days: offered.duration_days, included_impressions: offered.included_impressions, requested_start_on: campaign.requested_start_on,
     },
   };
 };
@@ -364,7 +429,7 @@ function changeEffect(campaign: Campaign, endsOn: string | null): string {
   const term = endsOn === null ? "" : ` Die bezahlte Laufzeit läuft weiter bis ${german(endsOn)} und verlängert sich nicht.`;
   switch (campaign.status) {
     case "draft": return "Die Anzeige ist noch nicht eingereicht.";
-    case "rejected": return "Die Anzeige ist abgelehnt; reiche sie nach der Änderung erneut ein.";
+    case "rejected": return `Die Anzeige ist abgelehnt; reiche sie nach der Änderung erneut ein.${term}`;
     case "pending_review": return `Die Anzeige wird gerade geprüft; Comvenio prüft dann die neue Fassung.${term}`;
     case "approved": return "Nach dem Speichern prüft Comvenio die Anzeige neu. Bis zur Freigabe kann sie nicht starten.";
     case "completed": return "Die Anzeige ist beendet und wird mit der Änderung wieder ein Entwurf.";
@@ -391,8 +456,11 @@ const prepareCreativeUpdate: K7ConfirmationPreparer = async (input, context, cli
     ...(changes.hero_image_file_id === undefined ? [] : [changes.hero_image_file_id === null ? "ohne Bild" : "neues Bild"]),
   ];
   const endsOn = runningEnd(campaign);
+  // The service stores only what differs; without a difference there is no new version and no review.
+  const differs = Object.entries(changes).some(([key, value]) => (value ?? null) !== (creative[key as keyof Creative] ?? null));
+  const effect = differs ? changeEffect(campaign, endsOn) : "Das steht schon so in der Anzeige; es ändert sich nichts, und Comvenio prüft nicht neu.";
   return {
-    safe_summary: `Ändert die Anzeige ${adName(campaign)} von ${firmName(account)}. Neu: ${parts.join(", ")}. ${changeEffect(campaign, endsOn)}`,
+    safe_summary: `Ändert die Anzeige ${adName(campaign)} von ${firmName(account)}. Neu: ${parts.join(", ")}. ${effect}`,
     bound: { status: campaign.status, content_version: campaign.content_version, creative_id: creative.id, ends_on: endsOn },
   };
 };
@@ -413,22 +481,21 @@ const preparePause: K7ConfirmationPreparer = async (input, context, client) => {
 
 /** Paid money binds (§ 6.4, § 6.6): such a booking is neither cancelled nor given up by a new request. */
 function refusePaid(booking: Booking | null, context: RequestContext): void {
-  if (booking !== null && (booking.status === "active" || (booking.status === "pending_payment" && booking.is_paid))) {
+  if (booking !== null && isPaid(booking)) {
     throw refusal(context, "CONFLICT", "advertising_booking_paid", "Die Buchung ist bezahlt.");
   }
 }
 
 const prepareOfferCancel: K7ConfirmationPreparer = async (input, context, client) => {
   const { campaign } = await ownCampaign(client, context, input);
-  const booking = currentBooking(campaign);
+  const booking = openBooking(campaign);
   refusePaid(booking, context);
-  if (booking === null || booking.status !== "pending_payment") {
+  if (booking === null) {
     throw refusal(context, "CONFLICT", "advertising_no_open_offer", "Für die Anzeige liegt kein offenes Angebot vor.");
   }
-  const term = booking.duration_days === null ? "" : `${days(booking.duration_days)}, `;
   const until = booking.offer_valid_until === null ? "" : `, gültig bis ${german(booking.offer_valid_until)}`;
   return {
-    safe_summary: `Bricht das Angebot für die Anzeige ${adName(campaign)} ab: Paket „${shown(booking.package_name, 50)}“, ${term}${price(booking.price_cents)}${until}. `
+    safe_summary: `Bricht das Angebot für die Anzeige ${adName(campaign)} ab: ${bookingWords(booking)}${until}. `
       + "Es verfällt und kostet dich nichts. Deine Anzeige bleibt gespeichert; ein neues Angebot fragst du mit cai.advertising.14.offer_request an.",
     bound: { booking_id: booking.id, price_cents: booking.price_cents },
   };
@@ -438,10 +505,10 @@ const prepareOfferRequest: K7ConfirmationPreparer = async (input, context, clien
   const { account, campaign } = await ownCampaign(client, context, input);
   requireState(campaign, context, "approved");
   requireVerified(account, context);
-  const booking = currentBooking(campaign);
+  requireBusinessConfirmation(account, context);
+  const open = openBooking(campaign);
   // Paid after its last day an offer is not over (§ 6.3); the money is never given up here.
-  refusePaid(booking, context);
-  const open = booking?.status === "pending_payment" ? booking : null;
+  refusePaid(open, context);
   if (open !== null && !open.offer_expired) throw refusal(context, "CONFLICT", "advertising_offer_open", "Für die Anzeige liegt schon ein Angebot vor.");
   const wished = await offeredPackage(client, context, campaign.requested_package_id);
   const wish = wished !== null

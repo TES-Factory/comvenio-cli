@@ -298,6 +298,8 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "advertising_package_not_available",
   "advertising_too_many_categories",
   "advertising_start_in_past",
+  "advertising_business_confirmation_required",
+  "advertising_paid_before_offer",
   // publication v2 § 11.1, § 17: rahmen in the header, or without the switch.
   "slot_kind_not_allowed",
   "contact_dienstnummer_member",
@@ -1333,7 +1335,7 @@ const FESTIVAL_LIST_FORMS = [
   // advertising-portal v2 § 4.1, § 4.4: the state of the own ad, the missing parts and the limit of the package; words from fixed lists and a number.
   /^advertising_campaign_state \(status: (?:draft|pending_review|rejected|approved|completed|paused|scheduled|active)\)$/u,
   /^advertising_too_many_categories \(max: (?:[0-9]|10)\)$/u,
-  /^advertising_campaign_incomplete \(missing: (?:creative(?:\.(?:title|body|cta_url))?|requested_package_id)(?:, (?:creative(?:\.(?:title|body|cta_url))?|requested_package_id)){0,4}\)$/u,
+  /^advertising_campaign_incomplete \(missing: (?:creative(?:\.(?:title|body|cta_text|cta_url))?|requested_package_id)(?:, (?:creative(?:\.(?:title|body|cta_text|cta_url))?|requested_package_id)){0,5}\)$/u,
   /^meal_service_lost \(Mahlzeiten: [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:, [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}){0,19}\)$/u,
 ];
 function festivalListDetail(detail: string): string | null {

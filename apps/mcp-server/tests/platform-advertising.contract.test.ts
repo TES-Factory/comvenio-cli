@@ -24,6 +24,8 @@ import { createRuntimeServer, publishedRuntimeToolNames } from "../src/runtime-t
 import { ADVERTISING_CATEGORIES } from "../src/tools/identity-club-member-team-role/advertising.ts";
 import { K7_ACTION_DEFINITIONS, K7_ACTION_IDS, K7_ACTION_SCHEMAS, createK7ToolSets } from "../src/tools/identity-club-member-team-role/index.ts";
 import { containsSensitiveRawValue } from "../src/widgets/confirmation/projector.ts";
+// What the service can answer on the routes of these actions, read from its source at the commit named there.
+import service_codes from "./fixtures/advertising-service-codes.json" with { type: "json" };
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 
@@ -274,7 +276,9 @@ describe("reads", () => {
     const { result, service } = await run(ACCOUNTS, {}, { accounts: [account(), account({ id: clubSponsor, club_id: club, company_name: "Vereinssponsor" })] });
     expect(service.sent).toEqual([{ method: "GET", path: "/advertisers/mine", query: {}, body: null }]);
     expect(result).toHaveLength(1);
-    expect(result[0]).toMatchObject({ id: firm, company_name: "Radhaus Quendler", is_verified: true, verification_state: "verified" });
+    expect(result[0]).toMatchObject({
+      id: firm, company_name: "Radhaus Quendler", is_verified: true, verification_state: "verified", business_confirmed_at: "2026-12-19T09:00:00Z",
+    });
     expect(result[0]).not.toHaveProperty("club_id");
     expect(result[0]).not.toHaveProperty("last_mail");
   });
@@ -512,6 +516,8 @@ describe("submit: preview with price, term and what binds", () => {
     const missing: Array<[World, string]> = [
       [{ creatives: [] }, "creative"],
       [{ creatives: [creative({ body: null, cta_url: "" })] }, "creative.body, creative.cta_url"],
+      // Texts from before v2 may be longer than a creative takes today.
+      [{ creatives: [creative({ title: "x".repeat(81), body: "x".repeat(201), cta_text: "x".repeat(31) })] }, "creative.title, creative.body, creative.cta_text"],
       [{ campaign: campaign({ requested_package_id: null }) }, "requested_package_id"],
       // The wished package is no longer offered.
       [{ packages: [] }, "requested_package_id"],
@@ -525,6 +531,11 @@ describe("submit: preview with price, term and what binds", () => {
     } }, bound));
     expect(shown(said, SUBMIT)).toMatchObject({ code: "VALIDATION_FAILED", detail: "advertising_campaign_incomplete (missing: creative.cta_url)" });
     expect(shown(said, SUBMIT).message).toContain("fehlt");
+    // Each part the service can name reaches the person.
+    const all = await refused(run(SUBMIT, { campaign_id: campaignId }, { answers: {
+      [`POST /campaigns/${campaignId}/submit`]: json({ detail: { code: "campaign_incomplete", missing: service_codes.campaign_incomplete_missing } }, 422),
+    } }, bound));
+    expect(shown(all, SUBMIT).detail).toBe(`advertising_campaign_incomplete (missing: ${service_codes.campaign_incomplete_missing.join(", ")})`);
   });
 
   test("more categories than the package allows are named before anything is sent", async () => {
@@ -548,6 +559,175 @@ describe("submit: preview with price, term and what binds", () => {
   });
 });
 
+describe("submit again after a change of text or link: the booking stays as it is (§ 4.1, § 5, § 6.3)", () => {
+  const rejected = (over: Row): World => ({ campaign: campaign({ status: "rejected", review_note: "Bitte den Preis nennen", booking: booking(over) }) });
+  // Paid long ago, so neither the package nor its price of today count any more.
+  const gone = { packages: [], accounts: [account({ business_confirmed_at: null })] };
+
+  test("a running booking: only the content is reviewed, the paid term goes on, no new request", async () => {
+    const world: World = { ...gone, campaign: campaign({ status: "rejected", booking: running() }) };
+    const { safe_summary, bound, service } = await preview(SUBMIT, { campaign_id: campaignId }, world);
+    for (const words of ["Startseite 30", "790,00 € zzgl. USt", "bezahlte Buchung bleibt", "bis 08.02.2027", "verlängert sich nicht", "https://radhaus.example/check", "Glücksspiel"]) expect(safe_summary).toContain(words);
+    for (const words of ["Angebot", "bindet dich nicht"]) expect(safe_summary).not.toContain(words);
+    expect(service.sent.map((entry) => entry.path)).not.toContain(`/packages/${packageId}`);
+    const path = `/campaigns/${campaignId}/submit`;
+    const { result, service: sent } = await run(SUBMIT, { campaign_id: campaignId }, { ...world, answers: { [`POST ${path}`]: json(campaign({ status: "pending_review", booking: running() })) } }, bound);
+    expect(sent.writes()).toEqual([{ method: "POST", path, query: {}, body: null }]);
+    expect(result.status).toBe("pending_review");
+  });
+
+  test("paid and not started: Comvenio starts it after the approval", async () => {
+    const { safe_summary } = await preview(SUBMIT, { campaign_id: campaignId }, { ...rejected({ is_paid: true, paid_on: "2027-01-08" }), ...gone });
+    for (const words of ["bezahlte Buchung bleibt", "Nach der Freigabe startet Comvenio die Anzeige"]) expect(safe_summary).toContain(words);
+    expect(safe_summary).not.toContain("bindet dich nicht");
+  });
+
+  test("an unpaid offer stays with its own price; an expired one needs a new request after the approval", async () => {
+    // The package costs more today; what counts is the price of the offer (§ 6.2).
+    const packages = [pack({ price_cents: 99_000 })];
+    const open = await preview(SUBMIT, { campaign_id: campaignId }, { ...rejected({}), packages });
+    for (const words of ["790,00 € zzgl. USt", "bis 20.01.2027", "erst mit der Zahlung"]) expect(open.safe_summary).toContain(words);
+    const expired = await preview(SUBMIT, { campaign_id: campaignId }, { ...rejected({ offer_expired: true }), packages });
+    for (const words of ["galt bis 20.01.2027", REQUEST]) expect(expired.safe_summary).toContain(words);
+    for (const { safe_summary } of [open, expired]) {
+      expect(safe_summary).not.toContain("990,00");
+      expect(safe_summary).not.toContain("fragt ein Angebot an");
+    }
+    // Unpaid, the service still asks for a package on sale and for the confirmation (§ 4.4, E3).
+    expect((await refused(preview(SUBMIT, { campaign_id: campaignId }, { ...rejected({}), packages: [] }))).detail).toBe("advertising_campaign_incomplete (missing: requested_package_id)");
+    expect((await refused(preview(SUBMIT, { campaign_id: campaignId }, { ...rejected({}), ...gone, packages }))).detail).toBe("advertising_business_confirmation_required");
+  });
+
+  test("the booked limit of categories counts, not the one of the package today: the service judges it", async () => {
+    const { safe_summary } = await preview(SUBMIT, { campaign_id: campaignId }, { ...rejected({}), packages: [pack({ max_target_categories: 1 })] });
+    expect(safe_summary).toContain("Startseite 30");
+  });
+
+  test("paid since the preview: nothing is sent, the person reads the new preview first", async () => {
+    const { bound } = await preview(SUBMIT, { campaign_id: campaignId }, rejected({}));
+    const later = marketing(rejected({ is_paid: true, paid_on: "2027-01-08" }));
+    expect((await refused(toolSet(later).execute({ ...call(SUBMIT, { campaign_id: campaignId }), bound }))).detail).toBe("advertising_changed");
+    expect(later.writes()).toEqual([]);
+  });
+
+  test("a booking from before v2 is none: the submission asks for an offer", async () => {
+    const { safe_summary } = await preview(SUBMIT, { campaign_id: campaignId }, { campaign: campaign({ booking: legacy({ is_paid: true }) }) });
+    expect(safe_summary).toContain("fragt ein Angebot an");
+  });
+
+  test("the longest names still fit the confirmation", async () => {
+    const long = (n: number) => "W".repeat(n);
+    for (const over of [running({ package_name: long(200) }), booking({ package_name: long(200) }), booking({ package_name: long(200), offer_expired: true })]) {
+      const { safe_summary } = await preview(SUBMIT, { campaign_id: campaignId }, {
+        campaign: campaign({ status: "rejected", name: long(100), company_name: long(255), booking: over }), creatives: [creative({ title: long(80), cta_url: `https://radhaus.example/${long(470)}` })],
+      });
+      expect(safe_summary.length).toBeLessThanOrEqual(1_000);
+      expect(safe_summary).toContain("Kinder");
+    }
+  });
+});
+
+describe("the confirmation to be no private person (§ 3, E3)", () => {
+  const old = { accounts: [account({ business_confirmed_at: null })] };
+
+  test("without it no submission and no new request; the sentence says where the firm gives it", async () => {
+    for (const [id, world] of [[SUBMIT, old], [REQUEST, { ...old, campaign: campaign({ status: "approved" }) }]] as const) {
+      const service = marketing(world);
+      const error = await refused(toolSet(service).prepareConfirmation(call(id, { campaign_id: campaignId })));
+      expect(shown(error, id)).toMatchObject({ code: "VALIDATION_FAILED", detail: "advertising_business_confirmation_required" });
+      for (const words of ["Privatperson", "Werbeportal"]) expect(shown(error, id).message).toContain(words);
+      expect(service.writes()).toEqual([]);
+    }
+  });
+
+  test("it stops nothing else: an old account goes on reading, changing and pausing", async () => {
+    expect((await run(ACCOUNTS, {}, old)).result[0].business_confirmed_at).toBeNull();
+    expect((await preview(PAUSE, { campaign_id: campaignId }, { ...old, campaign: campaign({ status: "active", booking: running() }) })).safe_summary).toContain("Pausiert");
+    expect((await preview(CREATIVE_UPDATE, { campaign_id: campaignId, changes: { title: "Neu" } }, old)).safe_summary).toContain("Neu");
+  });
+});
+
+describe("every refusal of the service has its reason (list read from its source)", () => {
+  /** A firm never meets these, though the route can answer them. */
+  const NOT_FOR_A_FIRM: Record<string, string> = {
+    note_required: "only a platform administrator outside the account; the actions act for own accounts alone",
+    paused_by_advertiser: "only a platform administrator outside the account",
+    refund_recorded: "only with the note of Comvenio in the body, which no action sends",
+    refund_required: "only with the note of Comvenio in the body",
+    refund_too_high: "only with the note of Comvenio in the body",
+    refund_without_payment: "only with the note of Comvenio in the body",
+  };
+  const EXTRAS: Record<string, Row> = {
+    campaign_state: { status: "draft" }, booking_state: { status: "cancelled_by_admin" }, too_many_categories: { max: 3 }, campaign_incomplete: { missing: ["creative.body"] },
+  };
+  /** A state in which each action comes as far as its own route. */
+  const READY: Record<Id, [Row, World]> = {
+    [ACCOUNTS]: [{}, {}], [PACKAGES]: [{}, {}], [CAMPAIGNS]: [{ advertiser_id: firm }, {}], [BOOKINGS]: [{ advertiser_id: firm }, {}], [SHOW]: [{ campaign_id: campaignId }, {}],
+    [CREATE]: [{ advertiser_id: firm, name: "X" }, {}], [UPDATE]: [{ campaign_id: campaignId, changes: { name: "X" } }, {}],
+    [CREATIVE_CREATE]: [{ campaign_id: campaignId, creative: { title: "X" } }, {}], [CREATIVE_UPDATE]: [{ campaign_id: campaignId, changes: { title: "X" } }, {}],
+    [SUBMIT]: [{ campaign_id: campaignId }, {}], [PAUSE]: [{ campaign_id: campaignId }, { campaign: campaign({ status: "active", booking: running() }) }],
+    [RESUME]: [{ campaign_id: campaignId }, { campaign: campaign({ status: "paused", paused_by: "advertiser", booking: running() }) }],
+    [CANCEL]: [{ campaign_id: campaignId }, { campaign: campaign({ status: "approved", booking: booking() }) }], [REQUEST]: [{ campaign_id: campaignId }, { campaign: campaign({ status: "approved" }) }],
+  };
+  const routesOf = (id: Id) => K7_ACTION_DEFINITIONS[id].backend_routes.map((route) => `${route.method} ${route.normalized_path_template}`);
+  const codesOf = service_codes.codes as Record<string, string[]>;
+  async function answered(id: Id, route: string, status: number, detail: unknown) {
+    const [input, world] = READY[id];
+    const bound = K7_ACTION_DEFINITIONS[id].risk_class === "critical_write" ? (await preview(id, input, world)).bound : undefined;
+    const path = route.replace("{campaign_id}", campaignId).replace("{creative_id}", creativeId).replace("{booking_id}", bookingId).replace("{package_id}", packageId);
+    return shown(await refused(run(id, input, { ...world, answers: { [path]: json({ detail }, status) } }, bound)), id);
+  }
+
+  test("the list names its commit and covers exactly the routes of the actions", () => {
+    expect(service_codes.commit).toMatch(/^[0-9a-f]{40}$/u);
+    expect(Object.keys(codesOf).sort()).toEqual([...new Set(ALL.flatMap(routesOf))].sort());
+  });
+
+  test.each([...ALL])("%s: a sentence in German and English for each code its routes can answer", async (id) => {
+    for (const route of routesOf(id)) {
+      for (const [status, code] of codesOf[route]!.map((entry) => entry.split(" ") as [string, string])) {
+        const answer = await answered(id, route, Number(status), { code, ...EXTRAS[code] });
+        if (code in NOT_FOR_A_FIRM) {
+          expect([route, code, JSON.stringify(answer).includes(code)]).toEqual([route, code, false]);
+          continue;
+        }
+        expect([route, code, answer.detail]).toEqual([route, code, expect.stringMatching(/^advertising_[a-z_]+/u)]);
+        const reason = answer.detail!.split(" ")[0]!;
+        for (const language of ["de", "en"] as const) {
+          expect([code, publicReasonSentence(Number(status) === 409 ? "CONFLICT" : "VALIDATION_FAILED", reason, language)]).not.toEqual([code, null]);
+        }
+      }
+    }
+  });
+
+  test("an exception that no route answers any more leaves the list of exceptions", () => {
+    const met = new Set(Object.values(codesOf).flat().map((entry) => entry.split(" ")[1]!));
+    expect(Object.keys(NOT_FOR_A_FIRM).filter((code) => !met.has(code))).toEqual([]);
+  });
+
+  test("a refusal in words never reaches the person raw", async () => {
+    for (const [status, words] of service_codes.texts.map((entry) => [Number(entry.slice(0, 3)), entry.slice(4)] as const)) {
+      const answer = await answered(UPDATE, "PATCH /campaigns/{campaign_id}", status, words);
+      expect(JSON.stringify(answer)).not.toContain(words);
+      expect(answer.message).toMatch(/[a-zäöü]+ [a-zäöü]+/u);
+    }
+  });
+
+  test("a wished package that no longer exists reads like one that is not offered", async () => {
+    for (const [id, route] of [[CREATE, "POST /campaigns/"], [UPDATE, "PATCH /campaigns/{campaign_id}"]] as const) {
+      const answer = await answered(id, route, 404, "Package not found");
+      expect(answer).toMatchObject({ code: "VALIDATION_FAILED", detail: "advertising_package_not_available" });
+    }
+    // Any other missing row stays "not found".
+    expect((await answered(UPDATE, "PATCH /campaigns/{campaign_id}", 404, "Campaign not found")).code).toBe("NOT_FOUND");
+  });
+
+  test("the day of a payment is entered by Comvenio alone, and its refusal has a sentence all the same (§ 6.3)", () => {
+    expect(service_codes.codes_no_action_meets).toContain("422 paid_before_offer");
+    expect(publicReasonSentence("VALIDATION_FAILED", "advertising_paid_before_offer", "de")).toContain("Angebot");
+  });
+});
+
 describe("changing the creative: the warning before saving (A2, § 5)", () => {
   const input = { campaign_id: campaignId, changes: { title: "Frische Kanten", cta_url: "https://radhaus.example/neu" } };
 
@@ -555,6 +735,7 @@ describe("changing the creative: the warning before saving (A2, § 5)", () => {
     const cases: Array<[Row, string[]]> = [
       [{ status: "draft" }, ["noch nicht eingereicht"]],
       [{ status: "rejected" }, ["erneut ein"]],
+      [{ status: "rejected", booking: running() }, ["erneut ein", "Laufzeit läuft weiter bis 08.02.2027"]],
       [{ status: "pending_review" }, ["neue Fassung"]],
       [{ status: "pending_review", booking: running() }, ["neue Fassung", "08.02.2027"]],
       [{ status: "approved" }, ["neu", "nicht starten"]],
@@ -571,6 +752,13 @@ describe("changing the creative: the warning before saving (A2, § 5)", () => {
       expect(safe_summary).not.toContain("30.09.2026");
       expect(service.writes()).toEqual([]);
     }
+  });
+
+  test("what already stands in the ad changes nothing and starts no review", async () => {
+    const live = { campaign: campaign({ status: "active", booking: running() }) };
+    const { safe_summary } = await preview(CREATIVE_UPDATE, { campaign_id: campaignId, changes: { title: creative().title, hero_image_file_id: null } }, live);
+    expect(safe_summary).toContain("steht schon so in der Anzeige");
+    expect(safe_summary).not.toContain("nicht zu sehen");
   });
 
   test("the longest change fits the confirmation", async () => {
@@ -777,6 +965,7 @@ describe("reasons and documentation", () => {
     ["CONFLICT", "advertising_booking_paid"], ["CONFLICT", "advertising_paused_by_platform"], ["CONFLICT", "advertising_no_open_offer"],
     ["CONFLICT", "advertising_offer_open"], ["CONFLICT", "advertising_changed"], ["VALIDATION_FAILED", "advertising_package_not_available"],
     ["VALIDATION_FAILED", "advertising_too_many_categories"], ["VALIDATION_FAILED", "advertising_start_in_past"],
+    ["VALIDATION_FAILED", "advertising_business_confirmation_required"], ["VALIDATION_FAILED", "advertising_paid_before_offer"],
   ];
 
   test("each reason has its sentence in German and English and a row in the error list", () => {
@@ -803,7 +992,8 @@ describe("reasons and documentation", () => {
       expect(de).toContain(id);
       expect(en).toContain(id);
     }
-    for (const words of ["zzgl. USt", "Einblendungen", "14 Tage", "Nur DEV"]) expect(de).toContain(words);
+    for (const words of ["zzgl. USt", "Einblendungen", "14 Tage", "Nur DEV", "Privatperson", "business_confirmed_at"]) expect(de).toContain(words);
+    for (const words of ["DEV only", "private person", "business_confirmed_at"]) expect(en).toContain(words);
     for (const key of ADVERTISING_CATEGORIES) expect(de).toContain(key);
   });
 });

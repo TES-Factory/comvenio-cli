@@ -16,6 +16,7 @@ Eine Firma wirbt mit einer eigenen Anzeige in der Startseite von Comvenio. Hier 
 Nur DEV, bis Comvenio die Plattformwerbung veröffentlicht.
 
 - **Ein eigenes Werbekonto.** Du legst es in der Web-App im Werbeportal an. Comvenio prüft es, bevor du eine Anzeige anlegen oder einreichen kannst.
+- **Du handelst nicht als Privatperson.** Das bestätigst du beim Anlegen des Werbekontos. Einem älteren Konto kann die Bestätigung fehlen (`business_confirmed_at: null` in `cai.advertising.01.account_list`). Es bleibt verifiziert, und laufende Anzeigen laufen weiter; vor der nächsten Anfrage gibst du sie einmal im Werbeportal: Öffne dort die Anzeige und reiche sie ein oder frage das neue Angebot an.
 - **Die Actions handeln für dich, nicht für einen Verein.** Ein Recht im Verein brauchst du dafür nicht. Jede Action arbeitet nur mit Werbekonten, zu denen du gehörst.
 - **Anmeldung mit `comvenio login`.** Zum Lesen genügt der Scope `club.read`, zum Schreiben kommt `club.write` dazu. Bei der Anmeldung wählst du einen Verein, in dem du Mitglied bist; für die Werbung hat er keine Bedeutung. Wer in keinem Verein ist, nutzt das Werbeportal in der Web-App.
 - **Sponsoren eines Vereins** haben keine Plattformwerbung, siehe [sponsoring.md](sponsoring.md).
@@ -54,10 +55,21 @@ Name, Zielgruppe und Wunschtag änderst du mit `cai.advertising.07.campaign_upda
 
 | Stand (`status`) | Was die Änderung bewirkt |
 |---|---|
-| `draft`, `rejected` | Nichts weiter; reiche die Anzeige danach ein. |
+| `draft` | Nichts weiter; reiche die Anzeige danach ein. |
+| `rejected` | Reiche die Anzeige danach erneut ein. Ist sie schon gebucht, läuft die bezahlte Laufzeit weiter. |
 | `pending_review` | Comvenio prüft die neue Fassung. |
 | `approved`, `scheduled`, `active`, `paused` | Comvenio prüft neu. Bis zur Freigabe ist die Anzeige nicht zu sehen; die bezahlte Laufzeit läuft weiter. |
 | `completed` | Die Anzeige wird wieder ein Entwurf. |
+
+Steht alles schon so in der Anzeige, ändert sich nichts, und Comvenio prüft nicht neu.
+
+### Nach einer Ablehnung erneut einreichen
+
+Lehnt Comvenio eine geänderte Anzeige ab, bleibt ihre Buchung bestehen. `cai.advertising.10.campaign_submit` reicht sie erneut ein, und die Vorschau sagt, was gilt:
+
+- **Schon bezahlt:** Comvenio prüft nur den Inhalt. Preis und Laufzeit bleiben, auch wenn es das Paket nicht mehr gibt; eine laufende Laufzeit verlängert sich nicht.
+- **Offenes Angebot:** Es gilt weiter bis zu seinem letzten Tag, zu seinem Preis. Das gewählte Paket muss noch angeboten werden.
+- **Abgelaufenes Angebot:** Nach der Freigabe fragst du mit `cai.advertising.14.offer_request` ein neues an.
 
 ### Pausieren und fortsetzen
 
@@ -147,6 +159,6 @@ comvenio action call cai.advertising.14.offer_request --input '{"campaign_id":"<
 ## Fehler
 
 - `PERMISSION_DENIED` mit `advertising_access_required` oder `advertising_verification_required`: Zu deiner Anmeldung gehört kein solches Werbekonto, oder es ist nicht verifiziert. Mehr: `comvenio help fehler PERMISSION_DENIED`
-- `VALIDATION_FAILED` mit einem Grund, der mit `advertising_` beginnt: Zum Einreichen fehlt etwas (der Grund nennt es), oder Link, Paket, Zielgruppe oder Wunschtag passen nicht. Mehr: `comvenio help fehler VALIDATION_FAILED`
+- `VALIDATION_FAILED` mit einem Grund, der mit `advertising_` beginnt: Zum Einreichen fehlt etwas (der Grund nennt es), deinem Werbekonto fehlt die Bestätigung, keine Privatperson zu sein, oder Link, Paket, Zielgruppe oder Wunschtag passen nicht. Mehr: `comvenio help fehler VALIDATION_FAILED`
 - `CONFLICT` mit einem Grund, der mit `advertising_` beginnt: Der Stand der Anzeige oder ihres Angebots lässt den Schritt nicht zu, oder etwas hat sich seit der Vorschau geändert. Mehr: `comvenio help fehler CONFLICT`
 - `OUTCOME_UNKNOWN`: Die Antwort blieb aus. Lies zuerst den Stand mit `cai.advertising.04.campaign_show` und wiederhole nur, was noch fehlt. Mehr: `comvenio help fehler OUTCOME_UNKNOWN`
