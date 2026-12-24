@@ -77,6 +77,7 @@ faults.FAULTS = {
     "ende-ungebunden": Fault("Das Löschen gilt auch, wenn das Turnier seit der Vorschau gestartet ist", TOOLS + "preview.ts", "const bound = loses ? {", "const bound = false ? {", "endings", ("VOR-6",)),
     "verlust-verschwiegen": Fault("Dass die Daumen verloren gehen, fehlt in der Vorschau der Absage", TOOLS + "preview.ts", '"Ticker, Live-Stände, Daumen, Tipps und Reaktionen werden gelöscht. Anmeldungen, Spiele',
                                   '"Ticker, Live-Stände, Tipps und Reaktionen werden gelöscht. Anmeldungen, Spiele', "endings", ("VOR-7",)),
+    "nachruecken-verschwiegen": Fault("Dass beim Zurücksetzen Wartende nachrücken, fehlt in der Vorschau", TOOLS + "preview.ts", " Wer auf der Warteliste steht, kann nachrücken.", "", "endings", ("VOR-8",)),
     # secrets
     "link-im-protokoll": Fault("Der Connector schreibt Einladungslinks ins Protokoll", TOOLS + "handlers.ts", "  const rows = Array.isArray(value) ? value : [];\n  return { invitations: rows.map((row) => {",
                                "  const rows = Array.isArray(value) ? value : [];\n  console.error(JSON.stringify(rows));\n  return { invitations: rows.map((row) => {", "rosters,rights,closing", ("GEH-3",)),
