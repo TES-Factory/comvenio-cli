@@ -16,7 +16,6 @@ def entering(sim) -> None:
     evening = None
     order = lambda operation, **more: {"operation": operation, "tournament_id": evening.t, **more}  # noqa: E731
     versioned = lambda operation, **more: order(operation, expected_version=evening.now["version"], **more)  # noqa: E731
-    checks = lambda person="Hanna": {x["key"]: x for x in cli.ask(person, f"/v2/tournaments/{evening.t}/readiness")["checks"]}  # noqa: E731
     head = "tournament.t2_tournament"
 
     with run.step("Hanna (Turnierleitung)", "STA-1", "03 create in Reihe und Linie, 11 configure, 03 update: Plätze, Meldeschluss, Handwahl; Rundenzeiten; Meldeschluss nach dem Beginn") as (c, out):
@@ -77,7 +76,9 @@ def entering(sim) -> None:
         cli.never(c, "widerrufener Link", "Olaf", "11", solo(invitation_token=tokens[1], display_name="Olaf Rasenwart"), ("CONFLICT", "NOT_FOUND", "PERMISSION_DENIED"), "Einladung")
         for person in ("Heiko", "Rosa"):  # Heiko reviews registrations and may not manage tournaments
             for refused in (order("invitations_list"), order("invitations_create", count=1), {"operation": "invitation_revoke", "invitation_id": made[0]["invitation_id"]}):
+                since = cli.place()
                 cli.never(c, f"{person}: {refused['operation']}", person, "11", refused, ("PERMISSION_DENIED", "ACTION_NOT_LISTED"))
+                c.eq(f"{person}: {refused['operation']} fragt den Dienst nicht erst", [x["path"] for x in cli.asked(since) if "invitation" in x["path"]], [])
 
     ready = lambda: cli.shows(c, "readiness", "Hanna", "05", order("readiness"), cli.ask("Hanna", f"/v2/tournaments/{evening.t}/readiness"))  # noqa: E731
     with run.step("Hanna (Turnierleitung)", "STA-4", "05 readiness und start: ein Einzelner ohne Partner und zu wenig freie Tische sperren den Start, die Meldung nennt den Grund") as (c, out):

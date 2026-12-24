@@ -1,0 +1,75 @@
+"""Counter-check: does the driver notice a broken CLI, and a service that shows too much? One fault at a time goes into a
+copy, the scenes that ought to notice it run. The way of the check is the one of ../clubs/faults.py.
+
+    python faults.py <commit of the CLI> <empty folder> --base <folder of a clean run of the same commit> [--only <name>,...]
+
+Whose name stands in a view and who sees an edition is decided by the tournament-service alone, so those faults go into a
+copy of the service."""
+import sys
+
+import setting  # noqa: F401  (first: it finds ../clubs)
+import base
+import environment as env
+import faults
+from faults import TOOLS, Fault
+
+COMMIT = base.EXPECT["dienste"]["tournament"]
+COPY = f"fault-tournament-{COMMIT[:10]}"  # beside the copy of the CLI
+SERVICE = f"../{COPY}/app/"
+PREVIEW, VENUES = TOOLS + "hub-preview.ts", "apps/mcp-server/src/tools/booking-object-task/venue-preview.ts"
+
+faults.FAULTS = {
+    # lines and earlier years
+    "rhythmus": Fault("Jeder Rhythmus steht als jährlich da", PREVIEW, 'line.every_years === 1 ? "jedes Jahr"', 'line.every_years ? "jedes Jahr"', "lines", ("LIN",)),
+    "frist-verschwiegen": Fault("Die Vorschau verschweigt, dass die Namensfrist vorbei ist", PREVIEW, "end < thisYear()", "false", "lines", ("LIN",)),
+    # plan and blocks
+    "anderes-objekt": Fault("Dass ein Platz an einem anderen Objekt hängt, fehlt in der Vorschau", VENUES, "relinked.length ? `", "false ? `", "venue", ("PLAN-2",)),
+    "andere-sperre": Fault("Die Vorschau verschweigt die zweite Sperre und verspricht freie Buchung", VENUES, "same(item.object_id, block.object_id)).length;", "same(item.object_id, block.object_id)).length * 0;",
+                           "venue", ("PLAN-5",)),
+    # playing areas
+    "falsche-flaeche": Fault("Die Vorschau nennt eine andere Spielfläche", PREVIEW, "const place = pick(existing, input.place_id);", "const place = existing[0]!;", "areas", ("ORT",)),
+    "schon-da": Fault("Was aus dem Plan schon da ist, fehlt in der Vorschau", PREVIEW, "const there = wanted.length - added.length;", "const there = 0;", "areas", ("ORT-4",)),
+    # registration, draw, times
+    "falsche-zeit": Fault("Die Rundenzeiten stehen in einer anderen Zeitzone da", TOOLS + "hub-edition.ts", 'timeZone: "Europe/Berlin"', 'timeZone: "UTC"', "entering", ("STA-1",)),
+    "altes-los": Fault("Der Start prüft das gezeigte Los nicht", TOOLS + "handlers.ts", '"reveal_run", "expect_fingerprint"]', '"reveal_run"]', "entering", ("STA-5",)),
+    "links-angeboten": Fault("Einladungslinks werden ohne das Recht dazu angeboten (B-2026-12-22-18-175)", TOOLS + "definitions.ts",
+                             '"/v2/tournaments/{tournament_id}/invitations", "tournament_manage")', '"/v2/tournaments/{tournament_id}/invitations", "tournament_review")', "entering", ("STA-3",)),
+    # play
+    "doppelt": Fault("Am Tisch geht der Schutz gegen doppelte und überholte Eingaben verloren", TOOLS + "handlers.ts",
+                     'body: pick(["home", "away", "confirm", ...TABLE_GUARD])', 'body: pick(["home", "away", "confirm", "game_id"])', "playing", ("SPIEL-7",)),
+    "ueberholter-zettel": Fault("Ein überholter Stand des Punktezettels gilt", TOOLS + "hub-results.ts", "export const BOOKING_GUARD = Object.keys(bookingGuard);",
+                                'export const BOOKING_GUARD = Object.keys(bookingGuard).filter((key) => key !== "after_seq");', "playing", ("SPIEL-5",)),
+    "altes-geraet": Fault("Ein abgelöstes Gerät schreibt weiter", TOOLS + "handlers.ts", 'body: pick(["home", "away", ...WRITER_GUARD]) });\nsimple(t12, "confirm"',
+                          'body: pick(["home", "away"]) });\nsimple(t12, "confirm"', "playing", ("SPIEL-4",)),
+    "falsche-herkunft": Fault("Beim Verlegen steht die falsche Fläche da", PREVIEW, "const from = existing.find((place) => same(place.id, game.place_id));", "const from = existing[0];",
+                              "playing", ("SPIEL-8", "SPIEL-10")),
+    # the view
+    "ticker-baelle": Fault("Der Ticker endet mit Fehler, sobald ein Tennis- oder Fußballspiel bestätigt ist (B-2026-12-22-18-173)", TOOLS + "schemas.ts",
+                           "result: z.union([oResult, z.object(ballResult).partial().strip()]).nullable(),", "result: oResult.nullable(),", "viewing", ("SICHT-4",)),
+    "jugendname": Fault("Der Dienst zeigt Namen auch bei Jugend", SERVICE + "ansicht/names.py",
+                        'if t.age_class != "adults" or t.public_names != "names" or not t.names_informed_at or t.anonymized_at is not None:', "if t.anonymized_at is not None:", "viewing", ("SICHT-6",)),
+    "fremder-verein": Fault("Der Dienst zeigt eine Ausgabe für Mitglieder auch anderen Vereinen", SERVICE + "ansicht/view.py",
+                            'return level >= LEVELS.get(visibility or "admins", 2)', 'return visibility == "members" or level >= LEVELS.get(visibility or "admins", 2)', "viewing", ("SICHT-5",)),
+    "reihenfolge": Fault("Die Ordnung der Rangliste geht verloren", TOOLS + "handlers.ts", '"track_id", "competition", "order", "after", "limit"]', '"track_id", "competition", "after", "limit"]', "annals", ("RANG-1",)),
+    "verdeckt": Fault("Eine verdeckte Ausgabe zählt schon in der Rangliste", SERVICE + "ansicht/results.py", "base = [t for t in base if not t.results_hidden]", "base = list(base)", "annals", ("RANG-5",)),
+    # clubs and rosters
+    "verborgene": Fault("Wie viele Personen verborgen sind, fehlt", TOOLS + "clubs.ts", "  hidden: int,\n", "", "rosters", ("GAST-2",)),
+    "kader-jugend": Fault("Der Dienst gibt einen Kader unter U20 heraus", SERVICE + "vereine/public.py", "and bool(team.roster) and sport_register.of_age(team.age_key))", "and bool(team.roster))", "rosters", ("GAST-4",)),
+    # rights
+    "ohne-recht": Fault("Ein Mitglied darf Einladungslinks anlegen, soweit es an der CLI liegt", TOOLS + "definitions.ts",
+                        'tournamentWrite("invitations_create", "POST", "/v2/tournaments/{tournament_id}/invitations")', 'playerWrite("invitations_create", "POST", "/v2/tournaments/{tournament_id}/invitations")', "rights", ("RECHT-1",)),
+    "ohne-zugriff": Fault("Das Übernehmen aus dem Plan verlangt keinen Zugriff auf Objekte", TOOLS + "definitions.ts", '{ public: true, scopes: ["event.write", "object.read"] }', "{ public: true }", "rights", ("RECHT-5",)),
+    # previews
+    "ungebunden": Fault("Eine Bestätigung gilt auch, wenn die Vorschau nicht mehr stimmt", TOOLS + "policies.ts", "|| isHubWrite(request.definition.action_id, request.operation.operation))) {", ")) {", "promises", ("VOR-3",)),
+    "laeuft-verschwiegen": Fault("Die Vorschau verschweigt, dass das Turnier läuft (B-2026-12-22-18-174)", TOOLS + "preview.ts", 'record(current.state).status === "running"', "false", "promises", ("VOR-4",)),
+    # secrets
+    "link-im-protokoll": Fault("Der Connector schreibt Einladungslinks ins Protokoll", TOOLS + "handlers.ts", "  const rows = Array.isArray(value) ? value : [];\n  return { invitations: rows.map((row) => {",
+                               "  const rows = Array.isArray(value) ? value : [];\n  console.error(JSON.stringify(rows));\n  return { invitations: rows.map((row) => {", "rosters,rights,closing", ("GEH-3",)),
+}
+
+_export = env.export
+env.export = lambda service, commit, name=None: _export(service, commit, name or (COPY if service == "tournament" else None))
+
+if __name__ == "__main__":
+    env.export("tournament", COMMIT)  # before the first fault looks for its file
+    sys.exit(faults.main())

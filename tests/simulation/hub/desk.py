@@ -144,12 +144,22 @@ class Desk(cli.Cli):
         """The order ends with this refusal, at the preview or at its confirmation, and nothing is written or sent. Its
         sentence is one a person understands: whole, German, and without the code or the id the service named.
         `between` changes something after the preview, which then has to be there."""
-        since = self.place()
-        first = self.call(person, action, order, **more) if between is None else None
-        out = self.refused(c, what, person, action, order, code, *words, at_confirm=bool(between or first.preview), **({"between": between} if between else {}), **more)
+        since, before, mails = self.place(), prints(), cli.sent()
+        out = self.call(person, action, order, **more)
+        if between is not None and c.ok(f"{what}: Vorschau", out.preview, out):
+            between()
+            before, mails = prints(), cli.sent()
+        if out.preview:
+            out = self.confirm(person, out)
+        codes = (code,) if isinstance(code, str) else code
+        c.eq(f"{what}: Ablehnung", (out.code != 0, out.refusal in codes, out.refusal), (True, True, out.refusal)) or c.bad[-1].update(erlaubt=codes, ausgabe=repr(out))
         said = out.said
-        codes = {code for x in self.asked(since) if x["status"] >= 400 for code in re.findall(r'"detail": ?"([a-z]+(?:_[a-z0-9]+)+)"', x["answer"] or "")}
-        c.ok(f"{what}: ein ganzer deutscher Satz", len(said) > 20 and said.rstrip()[-1:] in ".!?)" and not hear.ids(said) and not [x for x in codes if x in said], said)
+        for word in words:
+            c.ok(f"{what}: Meldung nennt „{word}“", word in said, said)
+        inner = {code for x in self.asked(since) if x["status"] >= 400 for code in re.findall(r'"detail": ?"([a-z]+(?:_[a-z0-9]+)+)"', x["answer"] or "")}
+        c.ok(f"{what}: ein ganzer deutscher Satz", len(said) > 20 and said.rstrip()[-1:] in ".!?)" and not hear.ids(said) and not [x for x in inner if x in said], said)
+        c.eq(f"{what}: geschrieben", changed(before, prints()), [])
+        c.eq(f"{what}: verschickt", cli.sent(), mails)
         return out
 
 
