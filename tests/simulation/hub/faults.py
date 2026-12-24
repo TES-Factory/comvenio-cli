@@ -34,6 +34,8 @@ faults.FAULTS = {
     # registration, draw, times
     "falsche-zeit": Fault("Die Rundenzeiten stehen in einer anderen Zeitzone da", TOOLS + "hub-edition.ts", 'timeZone: "Europe/Berlin"', 'timeZone: "UTC"', "entering", ("STA-1",)),
     "altes-los": Fault("Der Start prüft das gezeigte Los nicht", TOOLS + "handlers.ts", '"reveal_run", "expect_fingerprint"]', '"reveal_run"]', "entering", ("STA-5",)),
+    "halb-geschrieben": Fault("Eine abgelehnte Anmeldung heißt halb geschrieben und sperrt ihren Schlüssel", "apps/mcp-server/src/domain-runtime.ts", "return triesTeam(request) || readsOptions(request);",
+                              "return triesTeam(request);", "entering", ("STA-2",)),
     "links-angeboten": Fault("Einladungslinks werden ohne das Recht dazu angeboten (B-2026-12-22-18-175)", TOOLS + "definitions.ts",
                              '"/v2/tournaments/{tournament_id}/invitations", "tournament_manage")', '"/v2/tournaments/{tournament_id}/invitations", "tournament_review")', "entering", ("STA-3",)),
     "kopie-verschwiegen": Fault("Eine Kopie ist öffentlich, und die CLI sagt etwas anderes", TOOLS + "handlers.ts", 'public: "ist schon öffentlich zu sehen"', 'public: "sieht nur die Turnierleitung"', "copying", ("STA-8",)),

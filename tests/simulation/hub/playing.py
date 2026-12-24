@@ -108,7 +108,9 @@ def playing(sim) -> None:
         c.eq("zwei Einträge", book(), [line(1, "home", 3), line(2, "away", 2)])
         cli.never(c, "zurücknehmen, was nicht zuletzt kam", *entry(side="home", kind="correction", undoes_seq=1, client_entry_id=rid(), after_seq=2), "CONFLICT", "nur der letzte gültige Eintrag", "Nummer 2")
         cli.never(c, "zurücknehmen, was nicht zuletzt kam, Leitung", *entry("Hanna", side="home", kind="correction", undoes_seq=1, client_entry_id=rid(), after_seq=2), "CONFLICT", "Nummer 2")
-        cli.now(c, *entry(side="away", kind="correction", undoes_seq=2, client_entry_id=rid(), after_seq=2), touches=booked)
+        before = state()["version"]
+        cli.now(c, *entry(side="away", kind="correction", undoes_seq=2, client_entry_id=rid(), after_seq=2), touches=f"{booked} tournament.t2_game")
+        c.eq("eine Rücknahme ist eine neue Fassung des Spiels", state()["version"], before + 1)
         c.eq("zurückgenommen, nicht gelöscht", book(), [line(1, "home", 3), line(2, "away", 2), line(3, "away", -2, "correction", 2)])
         shown = cli.shows(c, "10 show", "Hanna", "10", {"operation": "show", "scoresheet_id": sheet["id"]}, cli.ask("Hanna", f"/v2/scoresheets/{sheet['id']}"))
         c.eq("Stand des Zettels", shown["state"]["score"] if "state" in shown else shown.get("score"), {"home": 3, "away": 0})
@@ -162,7 +164,7 @@ def playing(sim) -> None:
     area = lambda name: next(p["id"] for p in evening.now["places"] if p["name"] == name)  # noqa: E731
     own = {"gegenstand": MOVES}
     with run.step("Rosa (Ergebnishelfer), Hanna", "SPIEL-8", "12.places move: ein Spiel, ein ganzer Tisch; belegt, gesperrt, bestätigt; löschen und ordnen, während gespielt wird") as (c, out):
-        busy = evening.game(TYPED[0])
+        busy = next(g for g in evening.round() if g["id"] != old["id"])  # the draw may put the first pair against any other
         start, target = where()[busy["id"]], "Tisch 4"
         cli.order(c, "Rosa", "areas", order("move", game_id=busy["id"], to_place_id=area(target)), {**own, "spiel": names(busy), "von": start, "nach": target}, touches="tournament.t2_game")
         c.eq("liegt dort", where()[busy["id"]], target)
@@ -173,7 +175,7 @@ def playing(sim) -> None:
         cli.never(c, "auf einen gesperrten Tisch", "Rosa", "areas", order("move", game_id=busy["id"], to_place_id=area(target)), "CONFLICT", "gesperrt")
         cli.never(c, "Tisch mit Spiel löschen", "Hanna", "areas", order("delete", place_id=area("Tisch 3")), "CONFLICT", "1 Spiel")
         cli.never(c, "ordnen, während gespielt wird", "Hanna", "areas", order("reorder", place_ids=[p["id"] for p in reversed(evening.now["places"])]), STATE, "läuft")
-        evening.beat(TYPED[0], 6)
+        evening.beat(next(name for name, e in evening.entries.items() if e["id"] == busy["home"]["entry_id"]), 6)
         evening.control("next_round", seed=9)
         both = evening.round()
         c.ok("die gesperrte Fläche bekommt kein Spiel", target not in [where()[g["id"]] for g in both], where())
@@ -220,8 +222,9 @@ def playing(sim) -> None:
         again = cli.now(c, "Hanna", "15", send, touches="")
         c.eq("doppelt gesendet zählt einmal", again.result.get("replayed"), True)
         cli.do("Hanna", "15", {"operation": "set", "match_id": second["id"], "type": "played", "winner": "away", "sets": [{"home": 4, "away": 6}, {"home": 7, "away": 5}, {"home": 7, "away": 10, "match_tiebreak": True}], "confirm": True})
-        final = evening.open()
-        c.eq("Finale: Heimsieger gegen Gastsieger", [sorted(evening.start_no(m[s]) for s in ("home", "away")) for m in final if m["round"] == 2], [sorted((evening.start_no(match["home"]), evening.start_no(second["away"])))])
+        no = lambda *sides: sorted(evening.start_no(s) for s in sides)  # noqa: E731
+        c.eq("Finale: Heimsieger gegen Gastsieger, die Verlierer um Platz 3", {m["bracket"]: no(m["home"], m["away"]) for m in evening.open()},
+             {"main": no(match["home"], second["away"]), "third_place": no(match["away"], second["home"])})
         sim.court = evening
 
     goals = lambda home, away, period, **more: {"regular": {"home": home, "away": away}, "period": period, **more}  # noqa: E731
@@ -241,6 +244,6 @@ def playing(sim) -> None:
         cli.never(c, "Verlängerung, die dieses Turnier nicht kennt", "Hanna", "15", {"operation": "set", "match_id": match["id"], **shots, "extra_time": {"home": 0, "away": 0}}, "VALIDATION_FAILED", "Verlängerung")
         cli.now(c, "Hanna", "15", {"operation": "set", "match_id": match["id"], **shots})
         cli.do("Hanna", "15", {"operation": "set", "match_id": waiting["id"], "type": "played", "winner": "away", "goals": {"home": 0, "away": 2}, "confirm": True})
-        final = [m for m in evening.open() if m["round"] == 2]
+        final = [m for m in evening.open() if m["bracket"] == "main"]
         c.ok("der Sieger im Elfmeterschießen steht im Finale", any(match["home"]["entry_id"] in (m["home"]["entry_id"], m["away"]["entry_id"]) for m in final), final)
         sim.cup = evening

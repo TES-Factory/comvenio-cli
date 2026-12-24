@@ -190,9 +190,9 @@ class Desk(Plain):
         if FRAME.search(said):
             self.framed.append(said)
             said = FRAME.sub("", said)
-        if (told := (out.body or {}).get("detail")) in DOCUMENTED:
+        if told := next((x for x in DOCUMENTED if said.endswith(x)), None):
             self.coded.append(f"{told}: {said}")
-            said = said.replace(told, "").rstrip()
+            said = said.removesuffix(told).rstrip()
         said = re.sub(r" Ähnliche Actions: [a-z0-9_., ]+$", "", said)  # a list of what there is instead, behind the sentence
         c.ok(f"{what}: ein ganzer deutscher Satz", len(said) > 20 and said.rstrip()[-1:] in ".!?)" and not hear.ids(said) and not [x for x in inner if x in said], said)
         c.eq(f"{what}: geschrieben", changed(before, prints()), [])

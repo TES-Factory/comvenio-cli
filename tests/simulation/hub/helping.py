@@ -51,7 +51,7 @@ def helping(sim) -> None:
         cli.do("Hanna", "areas", order("block", place_id=area("Platz 1"), reason="Regen"))
         for semi in evening.open():
             cli.do("Hanna", "15", {"operation": "set", "match_id": semi["id"], "type": "walkover", "winner": "home", "confirm": True})
-        final = next(m["id"] for m in evening.open() if m["round"] == 2)
+        final = next(m["id"] for m in evening.open() if m["round"] == 2 and m["bracket"] == "main")
         c.eq("das Finale hat keinen Platz", on("tn_match")[final], None)
         cli.order(c, "Rosa", "areas", order("unblock", place_id=area("Platz 1")), {"gegenstand": "Regentennis", "fläche": "Platz 1", "gesperrt": False, "verteilt": True}, touches=f"{PLACE} tournament.tn_match")
         c.eq("jetzt hat es einen", on("tn_match")[final], "Platz 1")
