@@ -117,6 +117,7 @@ const SENTENCES: Readonly<Record<string, Sentence>> = {
   capacity_exceeded: () => "Das Turnier ist voll: Mehr Starts lässt die Platzgrenze (max_entries) nicht zu.",
   youth_names_locked: () => "Namen lassen sich nur bei einem Turnier für Erwachsene öffentlich zeigen.",
   confirm_required: () => "Die ausdrückliche Bestätigung fehlt. Ein laufendes Turnier löschst du nur mit confirm: true.",
+  confirm_only_running: () => "Das Turnier läuft nicht. Sende confirm: true nur bei einem laufenden Turnier; hier ist es nicht nötig.",
   track_without_series: () => "Eine Linie gehört zu einer Serie. Dieses Turnier gehört zu keiner.",
   tournament_invalid: field({
     round_schedule: "Rundenzeiten gibt es nur beim Watten: für jeden Durchgang des Turniers höchstens eine, mit Zeitzone und planned oder binding.",

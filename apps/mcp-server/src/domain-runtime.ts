@@ -1040,7 +1040,8 @@ function confirmationPreview(
   // clubs-preview.ts puts each of them on one short line and leaves out what looks like an address or a key.
   const managed = ({
     "cai.turnier.02.series": ["archive", "restore", "delete", "history_add", "history_update", "history_delete"],
-    "cai.turnier.03.tournament": ["update"],
+    "cai.turnier.03.tournament": ["update", "delete"],
+    "cai.turnier.05.control": ["cancel", "reset", "finish", "reveal", "reveal_step", "ceremony_start", "ceremony_display", "ceremony_show_all"],
     "cai.turnier.04.entries": ["add", "update", "withdraw", "reinstate"],
     "cai.turnier.11.registration": ["configure", "add_solo", "complete_pair", "split_pair", "pair", "remove_solo",
       "guest_change", "register", "invite", "accept", "hide_name", "withdraw"],
@@ -1058,11 +1059,7 @@ function confirmationPreview(
     "cai.object.10.layout_list_show_create_update_delete": ["create", "update", "delete"],
     "cai.object.11.block_list_create_lift": ["create", "lift"],
   } as Record<string, string[]>)[String(result.action_id)]?.includes(String(result.operation));
-  // Cancelling and deleting keep the general sentence, except when clubs hear of it (turnier-vereine v1.1 § 12) or a
-  // running tournament goes.
-  const clubsHear = (result.action_id === "cai.turnier.05.control" || result.action_id === "cai.turnier.03.tournament")
-    && Array.isArray(parsed.data.effects) && parsed.data.effects.some((effect) => effect?.type === "clubs_notice" || effect?.type === "running_tournament");
-  if (managed || clubsHear || result.action_id === "cai.turnier.05.control" && ["finish", "reveal", "reveal_step", "ceremony_start", "ceremony_display", "ceremony_show_all"].includes(String(result.operation))) {
+  if (managed) {
     if (typeof parsed.data.summary !== "string" || !parsed.data.summary.trim() || parsed.data.summary.length > 1_000) {
       throw new Error("Die Wirkungsvorschau fehlt.");
     }

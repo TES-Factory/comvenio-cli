@@ -12,7 +12,11 @@ Die Einträge folgen
 - `cai.turnier.16.view` mit `ticker` endete bei Tennis und Fußball mit `UPSTREAM_UNAVAILABLE`, sobald ein Spiel bestätigt
   war. Der Ticker aller drei Sportarten kommt jetzt vollständig an.
 - `cai.turnier.03.tournament` mit `delete` konnte ein laufendes Turnier nie löschen, weil die Angabe `confirm` nicht
-  mitging. Sie ist jetzt wahlfrei und wird übergeben.
+  mitging. Sie ist jetzt wahlfrei und wird übergeben, aber nur bei einem laufenden Turnier angenommen.
+- Löschen, Absagen, Zurücksetzen und Anonymisieren eines Turniers sowie das Löschen einer Sitzung oder eines
+  Tagesordnungspunkts: Die Bestätigung gilt nur noch für den gelesenen Titel und Stand. Beginnt das Turnier nach der
+  Vorschau oder lässt es sich nicht lesen, wird nichts geschrieben. Beim Löschen, Absagen und Zurücksetzen nennt die
+  Vorschau das Turnier und was dabei verloren geht.
 - Einladungen in `cai.turnier.11.registration` (`invitations_create`, `invitations_list`, `invitation_revoke`) ließ das CLI auch mit
   geringeren Rechten zu; der Dienst lehnte sie dann ab. Beide verlangen jetzt das Recht, Turniere zu verwalten.
 - Bricht die Verbindung ab, bevor die Antwort einer schreibenden Action ankommt, auch erst hinter dem Gateway, oder

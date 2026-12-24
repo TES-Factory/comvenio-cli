@@ -169,7 +169,7 @@ describe("clubs and teams through the runtime", () => {
     });
   });
 
-  test("cancelling, deleting and moving: the person reads which clubs may hear of it, else the general sentence", async () => {
+  test("cancelling, deleting and moving: the person reads which clubs may hear of it, else only what is lost", async () => {
     const tournament_id = answers.told_head!.path.split("/")[3]!;
     const named = "Eingeladene und gemeldete Vereine bekommen je nach Stand eine Nachricht: SC Fichtenau, TSV Wiesenegg, TV Auental.";
     const orders = [
@@ -193,7 +193,7 @@ describe("clubs and teams through the runtime", () => {
       expect(told).toStartWith(start);
       expect(told).toEndWith(` ${data.operation === "update" ? named.replace("SC Fichtenau, ", "") : named}`);
       expect(off).not.toContain("Vereine");
-      if (data.operation !== "update") expect(off).toMatch(/^Comvenio: .* wird erst nach deiner Bestätigung ausgeführt\.$/u);
+      expect(told).toStartWith(off);
     }
   });
 
@@ -205,7 +205,7 @@ describe("clubs and teams through the runtime", () => {
         const sent = serve(["told_head", "presets"]);
         await runtime(HOST, async (call) => {
           const first = await call("cai.turnier.03.tournament", { input: { operation: "delete", tournament_id }, idempotency_key: crypto.randomUUID() });
-          expect(first.structuredContent.data.preview.safe_summary).toBe("Turnier „Sommercup“ löschen.");
+          expect(first.structuredContent.data.preview.safe_summary).toStartWith("Turnier „Sommercup“ löschen. ");
         });
         expect(sent.some((entry) => entry.includes("/clubs"))).toBe(false);
       } finally {

@@ -24,7 +24,10 @@ function label(value: JsonValue, fallback: string): string {
   return fallback;
 }
 
-async function subject(input: JsonObject, definition: K9ActionDefinition, context: RequestContext, client: ComvenioApiClient): Promise<{ label: string; state: JsonValue | null }> {
+/** What is gone for good afterwards. */
+const LOSES = /delete|remove|clear|reset|retract|cancel|decline|anonymize/u;
+
+async function subject(input: JsonObject, definition: K9ActionDefinition, context: RequestContext, client: ComvenioApiClient, loses: boolean): Promise<{ label: string; state: JsonValue | null }> {
   try {
     if (typeof input.tournament_id === "string") {
       const v2 = definition.action_id.startsWith("cai.turnier.");
@@ -40,29 +43,45 @@ async function subject(input: JsonObject, definition: K9ActionDefinition, contex
       const current = await client.request<JsonValue>({ method: "GET", service: "meeting", path: `/agenda-items/${input.agenda_item_id}`, context });
       return { label: label(current, `Tagesordnungspunkt ${input.agenda_item_id}`), state: { status: record(current).status ?? null } };
     }
-  } catch {
-    // The mutation remains protected; preview falls back to an opaque resource label.
+  } catch (error) {
+    // Nobody confirms a loss, or a step of a tournament (contract turnier-hub-oberflaeche v6 § 4.2), without what it is
+    // about. An older action that loses nothing falls back to an opaque label; its write remains protected.
+    if (loses || definition.action_id.startsWith("cai.turnier.")) throw error;
   }
   return { label: definition.domain === "meeting" ? "Sitzungsobjekt" : "Turnierobjekt", state: null };
 }
 
+const STATE: Readonly<Record<string, string>> = {
+  draft: "Es ist ein Entwurf.", open: "Es hat noch nicht begonnen.", running: "Es läuft gerade.", finished: "Es ist abgeschlossen.", cancelled: "Es ist abgesagt.",
+};
+const FINAL = "Das lässt sich nicht rückgängig machen.";
+
+/** Cancelling, resetting and deleting: which tournament, how it stands, and what the service then deletes. */
+function losing(operation: string, title: string, status: string, context: RequestContext): string {
+  const allowed = ({ cancel: ["draft", "open", "running"], reset: ["running", "finished"] } as Record<string, string[]>)[operation];
+  if (allowed && !allowed.includes(status)) fail(context, `tournament_status_invalid (t2_status: ${status})`);
+  const start = (verb: string) => [`Turnier „${shown(title, "ohne lesbaren Titel")}“ ${verb}.`, STATE[status]];
+  const begun = status !== "draft" && status !== "open";
+  return (operation === "cancel" ? [...start("absagen"), "Die Absage ist endgültig, es lässt sich danach nur noch löschen.",
+    begun ? "Ticker, Live-Stände, Daumen, Tipps und Reaktionen werden gelöscht. Anmeldungen, Spiele und Ergebnisse bleiben." : "Tipps und Reaktionen werden gelöscht. Anmeldungen bleiben."]
+    : operation === "reset" ? [...start("zurücksetzen"), "Danach steht es wieder vor dem Start: Durchgänge, Spiele, Ergebnisse, Endplätze, Siegerehrung, Ticker, Live-Stände, Daumen, Tipps und Reaktionen werden gelöscht. Anmeldungen und Spielflächen bleiben.", FINAL]
+    : [...start("löschen"), `Anmeldungen, Spielflächen, ${begun ? "Spiele, Ergebnisse, " : ""}Tipps und Reaktionen gehen mit verloren.`, FINAL]).filter(Boolean).join(" ");
+}
+
 /** Cancelled, deleted, another start or venue: what the person reads instead of the summary when clubs hear of it. */
-async function withClubs(definition: K9ActionDefinition, op: string, input: JsonObject, context: RequestContext, client: ComvenioApiClient, effects: JsonValue[], sentence: string, state: JsonValue | null = null): Promise<{ shown?: string }> {
+async function withClubs(definition: K9ActionDefinition, op: string, input: JsonObject, context: RequestContext, client: ComvenioApiClient, sentence: string, status = ""): Promise<{ shown?: string }> {
   const edition = definition.action_id === "cai.turnier.03.tournament";
   const moves = edition && op === "update" && ["starts_at", "venue"].some((key) => key in record(input.changes ?? null));
   const ends = edition && op === "delete" || definition.action_id === "cai.turnier.05.control" && op === "cancel";
   // The confirming step does not ask again and is not bound to the names: neither a club that joined in between nor a
   // lookup that fails may stop a cancellation.
-  if (!moves && !ends || input.confirmation) return {};
-  // Its clubs have heard of the cancellation, or it took place: the service tells nobody of the deletion.
-  const over = ["cancelled", "finished"].includes(String(record(state).status));
-  const notice = over ? "" : await clubsNotice(String(input.tournament_id), moves, 1_000 - sentence.length, context, client);
-  if (!over && !notice) return {};
-  effects.push({ type: "clubs_notice" }); // domain-runtime.ts then shows this sentence instead of the general one
-  return { shown: [sentence, notice].filter(Boolean).join(" ") };
+  // Cancelled or finished: its clubs have heard of it, or it took place. The service tells nobody of the deletion.
+  if (!moves && !ends || input.confirmation || ["cancelled", "finished"].includes(status)) return {};
+  const notice = await clubsNotice(String(input.tournament_id), moves, 1_000 - sentence.length, context, client);
+  return notice ? { shown: `${sentence} ${notice}` } : {};
 }
 
-export async function buildK9Preview(definition: K9ActionDefinition, operation: K9OperationDefinition, inputValue: JsonValue, context: RequestContext, client: ComvenioApiClient): Promise<{ subject: string; summary: string; shown?: string; effects: JsonValue[]; configurationDelta?: JsonObject }> {
+export async function buildK9Preview(definition: K9ActionDefinition, operation: K9OperationDefinition, inputValue: JsonValue, context: RequestContext, client: ComvenioApiClient): Promise<{ subject: string; summary: string; shown?: string; bound?: JsonValue; effects: JsonValue[]; configurationDelta?: JsonObject }> {
   const input = record(inputValue);
   const control = definition.action_id === "cai.turnier.05.control";
   const effects: JsonValue[] = [
@@ -83,35 +102,32 @@ export async function buildK9Preview(definition: K9ActionDefinition, operation: 
   if (management) {
     effects.push({ type: "domain_effect", operation: operation.operation, recoverable: management.recoverable });
     return { subject: management.subject, summary: management.summary, effects,
-      ...await withClubs(definition, operation.operation, input, context, client, effects, management.summary),
+      ...await withClubs(definition, operation.operation, input, context, client, management.summary),
       ...("configurationDelta" in management ? { configurationDelta: management.configurationDelta } : {}) };
   }
-  const current = await subject(input, definition, context, client);
+  const op = operation.operation, loses = LOSES.test(op);
+  const current = await subject(input, definition, context, client, loses);
   if (current.state) effects.push({ type: "current_state", value: current.state });
-  if (control) {
-    if (operation.operation === "finish") {
-      effects.push({ type: "domain_effect", operation: "finish" });
-      return { subject: current.label, summary: "Turnier abschließen? Bei automatischer Freigabe werden alle Ergebnisse sichtbar.", effects };
-    }
+  if (control && op === "finish") {
+    effects.push({ type: "domain_effect", operation: op });
+    return { subject: current.label, summary: "Turnier abschließen? Bei automatischer Freigabe werden alle Ergebnisse sichtbar.", effects };
   }
-  if (definition.action_id === "cai.turnier.15.matches" && operation.operation === "live") {
+  if (definition.action_id === "cai.turnier.15.matches" && op === "live") {
     effects.push({ type: "destructive_change", recoverable: false });
     return { subject: `Spiel ${input.match_id}`, summary: `Live-Stand in Lauf ${input.run}, Version ${input.version} zurücksetzen?`, effects };
   }
-  // Deleting while it runs takes the word `confirm` (the service asks for it), and the person reads that it is running.
-  const running = definition.action_id === "cai.turnier.03.tournament" && operation.operation === "delete" && record(current.state).status === "running";
-  if (running && input.confirm !== true) fail(context, "confirm_required");
-  if (running) effects.push({ type: "running_tournament" });
-  const sentence = `Turnier${current.state ? ` „${shown(current.label, "ohne lesbaren Titel")}“` : ""} ${control ? "absagen" : "löschen"}.${running
-    ? " Es läuft gerade: Spiele, Ergebnisse, Tipps und Reaktionen gehen verloren. Das lässt sich nicht rückgängig machen." : ""}`;
-  if (/delete|remove|clear|reset|retract|cancel|decline/u.test(operation.operation)) effects.push({ type: "destructive_change", recoverable: false });
-  if (/publish|approve|promote|confirm|start|complete|advance|close|cast|tally|result/u.test(operation.operation)) effects.push({ type: "domain_effect", operation: operation.operation });
-  if (/bulk|reorder|options_add|proxy_bulk/u.test(operation.operation)) effects.push({ type: "mass_effect", operation: operation.operation });
-  return {
-    subject: current.label,
-    summary: `${definition.source_action}: ${operation.operation} benötigt eine zweite, unveränderte Bestätigung.`,
-    effects,
-    ...(running && !input.confirmation ? { shown: sentence } : {}),
-    ...await withClubs(definition, operation.operation, input, context, client, effects, sentence, current.state),
-  };
+  if (loses) effects.push({ type: "destructive_change", recoverable: false });
+  // The confirmation holds only for what was read: started, finished or renamed since then, it needs a new one. The version
+  // is not in it, because an entry or a club more changes nothing about what is lost.
+  const bound = loses ? { bound: { label: current.label, state: current.state } } : {};
+  if (control || definition.action_id === "cai.turnier.03.tournament" && op === "delete") {
+    const status = String(record(current.state).status);
+    // Deleting while it runs takes the word `confirm` (the service asks for it); for any other it would be a word in advance.
+    if (op === "delete" && (status === "running") !== (input.confirm === true)) fail(context, status === "running" ? "confirm_required" : "confirm_only_running");
+    const summary = losing(op, current.label, status, context);
+    return { subject: current.label, summary, effects, ...bound, ...await withClubs(definition, op, input, context, client, summary, status) };
+  }
+  if (/publish|approve|promote|confirm|start|complete|advance|close|cast|tally|result/u.test(op)) effects.push({ type: "domain_effect", operation: op });
+  if (/bulk|reorder|options_add|proxy_bulk/u.test(op)) effects.push({ type: "mass_effect", operation: op });
+  return { subject: current.label, summary: `${definition.source_action}: ${op} benötigt eine zweite, unveränderte Bestätigung.`, effects, ...bound };
 }
