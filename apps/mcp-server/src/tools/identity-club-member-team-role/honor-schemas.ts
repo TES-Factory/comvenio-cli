@@ -329,7 +329,7 @@ export const HONOR_ACTION_SCHEMAS: Readonly<Record<HonorActionId, K7ActionSchema
     z.object({ club_id: uuid, kind: z.enum(["certificate", "invitation"]), ...honorChoice }).strict().refine(oneChoice, ONE_CHOICE),
     z.object({
       kind: z.enum(["certificate", "invitation"]), complete: z.boolean(), requested_count: count, deleted_count: count,
-      deleted_ids: idList, missing_ids: idList, without_document_ids: idList,
+      deleted_ids: idList, missing_ids: idList, without_document_ids: idList, remaining_file_ids: idList, next_step: z.string().optional(),
     }).strip(),
   ),
 });

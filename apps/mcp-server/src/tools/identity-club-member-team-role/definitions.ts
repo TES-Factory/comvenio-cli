@@ -507,7 +507,10 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
   "cai.member.23.honor_chain_show": definition({
     action_id: "cai.member.23.honor_chain_show", domain: "member", source_action: "honor-chain-show", scopes: MEMBER_BASIC,
     permission: HONOR_RULES_READ,
-    routes: [route(null, "GET", "member", "/honors/chains/{chain_id}")],
+    routes: [
+      route(null, "GET", "member", "/honors/chains/{chain_id}"),
+      route(null, "GET", "member", "/honors/rules/by-chain/{chain_id}"),
+    ],
   }),
   "cai.member.24.honor_chain_create": definition({
     action_id: "cai.member.24.honor_chain_create", domain: "member", source_action: "honor-chain-create", scopes: ADMIN_WRITE,
@@ -535,6 +538,7 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
     permission: policy(["manage_honors"]), risk: "critical_write",
     routes: [
       honorChainPreflight,
+      route(null, "GET", "member", "/honors/rules/by-chain/{chain_id}", "preflight"),
       route(null, "DELETE", "member", "/honors/chains/{chain_id}"),
     ],
   }),
@@ -711,6 +715,7 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
       honorMemberPreflight,
       route(null, "POST", "member", "/honors/bulk-delete-certificates"),
       route(null, "POST", "member", "/honors/bulk-delete-invitations"),
+      route(null, "GET", "content", "/files/{file_id}"),
     ],
   }),
 

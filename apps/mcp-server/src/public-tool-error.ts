@@ -88,6 +88,7 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "honor_none_selected",
   "honor_not_in_planning",
   "honor_mark_needed",
+  "honor_rule_years_missing",
   "honor_nothing_due",
   "honor_document_missing",
   "honor_preview_outdated",

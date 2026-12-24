@@ -158,8 +158,9 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
 **Finding and creating due honors**
 
 1. Compute with a cutoff date who should receive an honor. This changes nothing.
-2. Create open honors from it: the preview names the number and the persons. All missing levels of a
-   member are created; the members get no message.
+2. Create open honors from it: the preview names the number, the persons and the titles. All missing
+   levels of a member are created; the members get no message. If something else is due on confirmation
+   than in the preview, nothing is created.
 
 ```bash
 comvenio action call cai.member.38.honor_due --input '{"cutoff_date":"2026-12-31"}' --json
@@ -203,12 +204,15 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
 2. Have the invitations generated. Nothing is sent: the letters are stored as PDFs in the club's files
    under `Mitglieder/Ehrungen`; the club prints and sends them itself.
 3. Have the certificates generated, for a planning or for single honors. Without a template the AI
-   designs the certificate. Existing certificates and invitations are replaced.
+   designs the certificate. Existing certificates and invitations are replaced; the old file disappears
+   only if you may permanently delete files of the club.
 4. Both keep running in the background. A document is finished only when `cai.member.31.honor_list`
    shows a new `certificate_file_id` or `invitation_file_id` for the honor.
 5. Record the honors after the event. With `planning_id` the time of the event counts and the planning
    is closed. Something appears in the club feed only with `"publish_feed":true`.
-6. Delete faulty documents, or delete a planning; the honors stay.
+6. Delete faulty documents, or delete a planning; the honors stay. If you may not permanently delete files
+   of the club, the document disappears only from the honor; `remaining_file_ids` names the files that are
+   still there or whose deletion is not confirmed.
 
 ```bash
 comvenio action call cai.member.42.honor_planning_create \

@@ -340,7 +340,7 @@ function digest(value: JsonValue): string {
   return createHash("sha256").update(canonical(withoutConfirmation(value))).digest("hex");
 }
 
-// The only request the connector trusts to write nothing although it is no GET: the service's own
+// The only requests the connector trusts to write nothing although they are no GET. First the service's own
 // preview of the recalculation (steuerprofil v2 § 3.6), with exactly its body and following no
 // redirect, so a 307/308 never carries it to a target where that promise does not hold
 // (review d3ed9f2a, 2). Any other request flagged so still counts as a write.
@@ -353,6 +353,9 @@ const FREE_CHECK_PATH = /^\/(?:entries|document-groups)\/[0-9A-Fa-f-]{36}\/payme
 export function writesNothing(request: Parameters<ComvenioApiClient["request"]>[0]): boolean {
   if (request.writes_nothing === true && request.method === "POST" && request.redirect === "manual" && request.service === "finance"
     && request.query === undefined && FREE_CHECK_PATH.test(request.path)) return true;
+  // Which honors are due is only computed by this route of the member-service; nothing is stored.
+  if (request.writes_nothing === true && request.method === "POST" && request.redirect === "manual" && request.service === "member"
+    && request.query === undefined && request.path === "/honors/compute-due") return true;
   const club = FREE_PREVIEW_PATH.exec(request.path)?.[1];
   return request.writes_nothing === true && request.method === "POST" && request.redirect === "manual"
     && request.service === "finance" && request.query === undefined
