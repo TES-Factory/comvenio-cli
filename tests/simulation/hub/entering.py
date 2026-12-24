@@ -68,7 +68,7 @@ def entering(sim) -> None:
         c.eq("gespeichert ist nur ein Abdruck", [t for t in tokens if t in str(rows(f"select * from t2_invitation where tournament_id = '{evening.t}'"))], [])
         solo = lambda **more: order("register", **{"as": "solo", "display_name": "Helga Mitläufer", "notice": 2, **more})  # noqa: E731
         cli.never(c, "ohne Link", "Helga", "11", solo(), ("PERMISSION_DENIED", "CONFLICT", "VALIDATION_FAILED"), "Einladung")
-        cli.never(c, "falscher Link", "Helga", "11", solo(invitation_token="x" * 32), ("NOT_FOUND", "PERMISSION_DENIED"), "Einladung")
+        cli.never(c, "falscher Link", "Helga", "11", solo(invitation_token="x" * 32), "NOT_FOUND", "nicht gefunden")
         cli.do("Helga", "11", solo(invitation_token=tokens[0]))
         used = "select uses, revoked_at is not null as revoked from t2_invitation where tournament_id = '%s' order by created_at, id" % evening.t
         c.eq("ein Link ist verbraucht", sorted(x["uses"] for x in rows(used)), [0, 1])
