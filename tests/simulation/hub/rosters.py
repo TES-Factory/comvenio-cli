@@ -37,7 +37,7 @@ def rosters(sim) -> None:
             time.sleep(2)
 
     def edition(title: str, starts: str, more: dict) -> str:
-        made = cli.do("Hanna", "03", {"operation": "create", "title": title, "preset": "fussball_turnier", "starts_at": starts, "venue": "Waldstadion", **more})["id"]
+        made = cli.do("Hanna", "03", {"operation": "create", "title": title, "preset": "fussball_liga", "starts_at": starts, "venue": "Waldstadion", **more})["id"]
         change = lambda **changes: cli.do("Hanna", "03", {"operation": "update", "tournament_id": made, "changes": changes})  # noqa: E731
         change(age_key="ADULT", confirm_adults=True)
         change(public_names="names", names_informed=True)
@@ -57,6 +57,9 @@ def rosters(sim) -> None:
                                          ("Gustav", "a-jugend", sim.squad("a-jugend"), {"roster_public_ok": True}), ("Berta", "ue40-b", sim.squad("ue40-b"), {})):
             ids[key] = cli.do(person, "18", {"operation": "report", "tournament_id": t, "team_season_id": sim.stock[key]["season"], "request_id": rid(), "roster": squad, "notice": 1, **more})["ids"][0]
             cli.do("Hanna", "17", mine(key, "confirm"))
+        planned = {"operation": "create", "title": NEXT, "preset": "fussball_liga", "starts_at": ought.berlin(2028, 10, 7, 10), **line}
+        cli.never(c, "eine zweite geplante Ausgabe derselben Linie", "Hanna", "03", planned, "CONFLICT", "schon eine geplante Ausgabe")
+        cli.do("Hanna", "05", {"operation": "start", "tournament_id": t, "seed": 18})
         first, t = t, edition(NEXT, ought.berlin(2028, 10, 7, 10), line)
         club = lambda name, cid, status, teams, invited=False: {"club_id": cid, "name": name, "status": status, "teams": teams, "invited": invited}  # noqa: E731
         listed = lambda got: sorted(({k: v for k, v in x.items() if k != "logo_url"} for x in got["clubs"]), key=lambda x: x["name"])  # noqa: E731

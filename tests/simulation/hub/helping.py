@@ -39,8 +39,8 @@ def helping(sim) -> None:
         since = cli.place()
         cli.order(c, "Rosa", "areas", order("block", place_id=area(free), reason="Netz gerissen"), {**own, "fläche": free, "gesperrt": True, "grund": "Netz gerissen"}, touches=PLACE)
         cli.never(c, "auf einen gesperrten Platz", "Rosa", "areas", order("move", match_id=double["id"], to_place_id=area(free)), "CONFLICT", "gesperrt")
-        cli.order(c, "Rosa", "areas", order("unblock", place_id=area(free)), {**own, "fläche": free, "gesperrt": False, "verteilt": "falls eingeschaltet"}, touches=PLACE)
-        cli.order(c, "Rosa", "areas", order("move", match_id=double["id"], to_place_id=area(free)), {**own, "spiel": spoken, "von": start, "nach": free, "verteilt": "falls eingeschaltet"}, touches="tournament.tn_match")
+        cli.order(c, "Rosa", "areas", order("unblock", place_id=area(free)), {**own, "fläche": free, "gesperrt": False, "verteilt": True}, touches=PLACE)
+        cli.order(c, "Rosa", "areas", order("move", match_id=double["id"], to_place_id=area(free)), {**own, "spiel": spoken, "von": start, "nach": free, "verteilt": True}, touches="tournament.tn_match")
         as_helper(c, since)
         c.eq("liegt dort", on("tn_match")[double["id"]], free)
         cli.order(c, "Hanna", "areas", order("move", match_id=double["id"], to_place_id=area(start)), {**own, "spiel": spoken, "von": free, "nach": start, "verteilt": True}, touches="tournament.tn_match")
@@ -50,7 +50,7 @@ def helping(sim) -> None:
         evening.control("start", seed=22)
         first = [m["id"] for m in evening.open()]
         c.eq("zwei Spiele ohne Platz", [on("tn_match")[m] for m in first], [None, None])
-        cli.order(c, "Rosa", "areas", order("unblock", place_id=area("Platz 1")), {"gegenstand": "Regentennis", "fläche": "Platz 1", "gesperrt": False, "verteilt": "falls eingeschaltet"}, touches=f"{PLACE} tournament.tn_match")
+        cli.order(c, "Rosa", "areas", order("unblock", place_id=area("Platz 1")), {"gegenstand": "Regentennis", "fläche": "Platz 1", "gesperrt": False, "verteilt": True}, touches=f"{PLACE} tournament.tn_match")
         c.eq("beide haben jetzt einen", [on("tn_match")[m] for m in first], ["Platz 1", "Platz 1"])
 
     with run.step("Rosa (Ergebnishelfer), Hanna", "SPIEL-13", "Verwaltungsmodus an, Ergebnisse verdeckt: Rosa sperrt, gibt frei und verlegt einen ganzen Tisch; welche Spiele das sind, sieht nur die Leitung") as (c, out):

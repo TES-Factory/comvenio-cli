@@ -38,9 +38,9 @@ def annals(sim) -> None:
     run, cli = sim.run, sim.cli
     evening = None
     order = lambda operation, **more: {"operation": operation, "tournament_id": evening.t, **more}  # noqa: E731
-    games = lambda person="Helga", number=1: cli.shows(c, f"games als {person}", person, "16", order("games", round=number), cli.seen(person, evening.t, "/games", round=number)).get("items", [])  # noqa: E731
-    match = lambda ref, person="Helga": cli.shows(c, f"match als {person}", person, "16", order("match", ref=ref), cli.seen(person, evening.t, f"/matches/{ref}"))  # noqa: E731
-    ticker = lambda person="Helga", **more: cli.shows(c, f"ticker {more or ''}", person, "16", order("ticker", **more), cli.seen(person, evening.t, "/ticker", **{**more, **({"kinds": ",".join(more["kinds"])} if "kinds" in more else {})})).get("items", [])  # noqa: E731
+    games = lambda person="Helga", number=1: cli.shows(c, f"games als {person}", person, "16", order("games", round=number), cli.sees(person, evening.t, "/games", round=number)).get("items", [])  # noqa: E731
+    match = lambda ref, person="Helga": cli.shows(c, f"match als {person}", person, "16", order("match", ref=ref), cli.sees(person, evening.t, f"/matches/{ref}"))  # noqa: E731
+    ticker = lambda person="Helga", **more: cli.shows(c, f"ticker {more or ''}", person, "16", order("ticker", **more), cli.sees(person, evening.t, "/ticker", **{**more, **({"kinds": ",".join(more["kinds"])} if "kinds" in more else {})})).get("items", [])  # noqa: E731
 
     editions = pokal(sim)
     sid, winter, summer, evenings = sim.pokal
@@ -59,7 +59,7 @@ def annals(sim) -> None:
         c.eq("Helga hat keine", ranked()["mine"], None)
         c.eq("eine Zeile je Seite", [x["label"] for x in ranked(limit=1)["items"] + ranked(after=1, limit=1)["items"]], [x["label"] for x in ought.rankings(editions)["items"]])
         cli.never(c, "Linie ohne track_id", "Helga", "16", {"operation": "rankings", "scope": "track", "series_id": sid}, ("INVALID_INPUT", "VALIDATION_FAILED"), "track_id")
-        c.eq("ein anderer Verein sieht die öffentliche Reihe genauso", ranked("Udo")["items"], ought.rankings(editions)["items"])
+        cli.never(c, "Udo ist mit einem anderen Verein verbunden", "Udo", "16", {"operation": "rankings", "scope": "series", "series_id": sid}, "NOT_FOUND", "den du im verbundenen Verein sehen darfst")
         done = cli.shows(c, "club_tournaments", "Helga", "16", {"operation": "club_tournaments", "status": "finished", "limit": 100}, cli.ask("Helga", f"/v2/view/clubs/{HOST.id}/tournaments", view=None, status="finished", limit=100))["items"]
         c.eq("beendete Turniere des Vereins, neueste zuerst", [x["title"] for x in done if x["series_id"] == sid], [e.title for e in reversed(editions)])
 
@@ -105,12 +105,12 @@ def annals(sim) -> None:
         game = evening.game(VERA)
         evening.beat(VERA, 6)
         ref = f"w-1-{game['table_no']}"
-        for person in ("Helga", "Udo"):
+        for person in ("Helga", "Olaf"):
             shown = match(ref, person)
             c.eq(f"{person}: Spiel ohne Ergebnis", {k: shown.get(k) for k in ("result", "course", "cheers", "head_to_head")}, {"result": None, "course": None, "cheers": None, "head_to_head": None})
             c.eq(f"{person}: Runde ohne Ergebnis", [(x["result"], x["live"]) for x in games(person)], [(None, None)])
             c.eq(f"{person}: Ticker leer", ticker(person), [])
-        whole = cli.shows(c, "tournament", "Helga", "16", order("tournament"), cli.seen("Helga", evening.t), hidden=())
+        whole = cli.shows(c, "tournament", "Helga", "16", order("tournament"), cli.sees("Helga", evening.t), hidden=())
         c.eq("keine Tabelle, kein Podium", (whole["core"]["standings"], whole["core"]["podium"]), ([], []))
         cli.never(c, "Daumen drücken", "Helga", "16", order("cheer", ref=ref, side="home"), "CONFLICT")
         c.eq("die Leitung sieht das Ergebnis", cli.call("Hanna", "07", {"tournament_id": evening.t}).result["games"][0]["result"] is not None, True)
@@ -130,7 +130,7 @@ def annals(sim) -> None:
             evening.control("start", seed=17)
             final = evening.open()[0]
             home = next(n for n, e in evening.entries.items() if e["id"] == final["home"]["entry_id"])
-            cli.do("Hanna", "15", {"operation": "set", "match_id": final["id"], "type": "played", "sets": [{"home": 6, "away": 2}, {"home": 6, "away": 3}], "confirm": True})
+            cli.do("Hanna", "15", {"operation": "set", "match_id": final["id"], "type": "played", "winner": "home", "sets": [{"home": 6, "away": 2}, {"home": 6, "away": 3}], "confirm": True})
             evening.finish()
             winners.append(home)
             finals.append(evening.t)

@@ -64,7 +64,7 @@ def unsure(sim) -> None:
             cup.control("start", seed=27)
             for how, match in zip(("lost", "down"), cup.open()):
                 held = lambda at=match["id"]: (rows(f"select status, result_source from tn_match where id = '{at}'")[0], receipts(at))  # noqa: E731
-                send = {"operation": "set", "match_id": match["id"], "type": "played", "sets": [{"home": 6, "away": 1}, {"home": 6, "away": 2}], "confirm": True, "client_op_id": rid()}
+                send = {"operation": "set", "match_id": match["id"], "type": "played", "winner": "home", "sets": [{"home": 6, "away": 1}, {"home": 6, "away": 2}], "confirm": True, "client_op_id": rid()}
                 broken(c, f"15 set, {how}", ("Hanna", "15", send), r"^PUT tournament/.*result$", how, held, ({"status": "confirmed", "result_source": "manual"}, 1))
             game, result = None, None
             out["fälle"] = 6

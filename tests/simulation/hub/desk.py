@@ -28,7 +28,15 @@ OWN_WORK = {"alembic_version"}
 Rows = Optional[dict[Any, list[dict]]]
 # An input the schema refuses never reaches the service; the MCP server puts an English frame around the reason. The reason
 # is judged, the frame is a small thing of its own: `Desk.framed` counts it for the report.
+# Two codes of the live score are promised to the caller as they are (docs/turnier-ansicht.md, docs/fehler): a program
+# decides by them. The sentence before them is judged without the code; `Desk.coded` keeps them for the report.
+DOCUMENTED = ("live_version_conflict", "live_invalid")
 FRAME = re.compile(r" Invalid arguments for tool \S+: (.*)$", re.S)
+
+
+# The service sends the notices of a draw after it has answered, and on a busy machine they arrive while the next command
+# is checked already. No command causes one without games of its own, so the checksum of the notices leaves them out.
+LATE = {"notify.notifications": " where x.kind <> 'tournament_round_drawn'"}
 
 
 def prints() -> dict[str, str]:
@@ -36,7 +44,7 @@ def prints() -> dict[str, str]:
     out = {}
     for db in DATABASES:
         names = [r["name"] for r in env.rows(db, "select relname as name from pg_class c join pg_namespace n on n.oid = c.relnamespace where relkind = 'r' and nspname = 'public'")]
-        asked = ", ".join(f"(select md5(coalesce(string_agg(x::text, '|' order by x::text), '')) from \"{n}\" x) as \"{n}\"" for n in names)
+        asked = ", ".join(f"(select md5(coalesce(string_agg(x::text, '|' order by x::text), '')) from \"{n}\" x{LATE.get(f'{db}.{n}', '')}) as \"{n}\"" for n in names)
         out.update({f"{db}.{k}": v for k, v in env.rows(db, f"select {asked}")[0].items()} if names else {})
     return out
 
@@ -45,16 +53,34 @@ def changed(before: dict[str, str], after: dict[str, str]) -> list[str]:
     return sorted(k for k in after if after[k] != before.get(k) and k.split(".", 1)[1] not in OWN_WORK)
 
 
+def whole(x: Any) -> Any:
+    """18.0 and 18 are the same number in JSON; the service writes the one, the CLI the other."""
+    if isinstance(x, dict):
+        return {k: whole(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [whole(v) for v in x]
+    return int(x) if isinstance(x, float) and x.is_integer() else x
+
+
 def nested(op: str) -> Callable:
     """Some answers of the view stand under the name of their operation."""
     return lambda x: x.get(op, x) if isinstance(x, dict) else x
 
 
-class Desk(cli.Cli):
+Plain = cli.Cli  # the one of ../clubs; the name in that module leads to Desk from the end of this file on
+
+
+class Desk(Plain):
     def __init__(self, sim, code):
         super().__init__(sim, code)
         self.objects = Caller(world.PORT["gateway"], "/api-sim/object")
         self.framed: list[str] = []
+        self.coded: list[str] = []
+
+    @staticmethod
+    def writes(calls: list[dict]) -> list[str]:
+        """`register/options` only reads; it is a POST because an invitation token must not stand in a path."""
+        return Plain.writes([x for x in calls if not x["path"].endswith("/register/options")])
 
     # ---- the same things asked without the CLI, as the same person
 
@@ -65,7 +91,7 @@ class Desk(cli.Cli):
             raise AssertionError(f"{person} {method} {path}: {got!r}")
         return got.body
 
-    def seen(self, person: Optional[str], tournament: str, tail: str = "", **query) -> Any:
+    def sees(self, person: Optional[str], tournament: str, tail: str = "", **query) -> Any:
         return self.ask(person, f"/v2/view/tournaments/{tournament}{tail}", view=None, **query)
 
     def edition(self, tournament: str) -> dict:
@@ -76,7 +102,7 @@ class Desk(cli.Cli):
     def shows(self, c: Check, what: str, person: str, action: str, order: dict, service: Any, hidden: tuple = (), at: Optional[Callable] = None) -> Any:
         """`read` of ../clubs for the answers that stand under the name of their operation; gives that part back."""
         inner = at or (nested(order["operation"]) if action == "16" else lambda x: x)
-        return inner(self.read(c, what, person, action, order, service, hidden, inner) or {})
+        return inner(self.read(c, what, person, action, order, whole(service), hidden, inner) or {})
 
     # ---- writing
 
@@ -113,8 +139,8 @@ class Desk(cli.Cli):
         answers = [x["answer"] for x in calls if self.writes([x]) and x["status"] < 300]
         if not c.ok(f"{what}: Antwort des Dienstes", len(answers) == 1, answers) or not answers[0]:
             return
-        there, shown = json.loads(answers[0]), done.result
-        if isinstance(shown, dict) and len(shown) == 1 and not set(shown) & set(there):  # under the name of its operation
+        there, shown = whole(json.loads(answers[0])), done.result
+        if isinstance(shown, dict) and len(shown) == 1 and not (isinstance(there, dict) and set(shown) & set(there)):  # under the name of its operation
             shown = next(iter(shown.values()))
         c.count += cli._leaves(shown)
         c.eq(f"{what}: anders als der Dienst", cli._other(shown, there), [])
@@ -164,6 +190,9 @@ class Desk(cli.Cli):
         if FRAME.search(said):
             self.framed.append(said)
             said = FRAME.sub("", said)
+        if (told := (out.body or {}).get("detail")) in DOCUMENTED:
+            self.coded.append(f"{told}: {said}")
+            said = said.replace(told, "").rstrip()
         c.ok(f"{what}: ein ganzer deutscher Satz", len(said) > 20 and said.rstrip()[-1:] in ".!?)" and not hear.ids(said) and not [x for x in inner if x in said], said)
         c.eq(f"{what}: geschrieben", changed(before, prints()), [])
         c.eq(f"{what}: verschickt", cli.sent(), mails)

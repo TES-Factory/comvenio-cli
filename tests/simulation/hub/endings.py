@@ -62,7 +62,7 @@ def endings(sim) -> None:
 
     def takes_part(seq_of: str) -> None:
         """A tip before the start, a reaction and a thumb while it runs: only over the site, the CLI has no order for the first two."""
-        item = next(x for x in cli.seen("Helga", evening.t, "/ticker", limit=100)["items"] if x["kind"] == seq_of)
+        item = next(x for x in cli.sees("Helga", evening.t, "/ticker", limit=100)["items"] if x["kind"] == seq_of)
         cli.ask("Helga", f"/v2/view/tournaments/{evening.t}/ticker/{item['seq']}/reaction", method="PUT", view=None, body={"reaction": "applaus"})
 
     tip = lambda: cli.ask("Helga", f"/v2/tournaments/{evening.t}/tip", method="PUT", view=None, body={"start_no": 1})  # noqa: E731
@@ -100,7 +100,7 @@ def endings(sim) -> None:
         start()
         one, two = evening.open()
         cli.do("Hanna", "15", {"operation": "live", "match_id": one["id"], "run": 1, "version": 0, "sets": [{"home": 2, "away": 1, "tiebreak": None, "match_tiebreak": False}]})
-        cli.do("Hanna", "15", {"operation": "set", "match_id": two["id"], "type": "played", "sets": [{"home": 6, "away": 1}, {"home": 6, "away": 2}], "confirm": True})
+        cli.do("Hanna", "15", {"operation": "set", "match_id": two["id"], "type": "played", "winner": "home", "sets": [{"home": 6, "away": 1}, {"home": 6, "away": 2}], "confirm": True})
         takes_part("match_confirmed")
         cli.do("Olaf", "16", order("cheer", ref=f"b-main-{one['match_no']}", side="home"))
         loses(c, "Tennis zurücksetzen", "05", reset(), {**RESETS, "zustand": "running"}, ("Spiele", "Ergebnisse", "Ticker", "Live-Stände", "Daumen", "Reaktionen", "Anmeldungen", "Spielflächen"), "open")

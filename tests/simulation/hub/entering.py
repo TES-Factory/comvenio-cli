@@ -32,14 +32,15 @@ def entering(sim) -> None:
         cli.order(c, "Hanna", "03", schedule(times), {"zeiten": [[1, ought.clock(times[0]["starts_at"]), "verbindlich"], [2, ought.clock(times[1]["starts_at"]), "geplant"]], "ersetzt_alle": True, "zeiten_sieht": "public"},
                   touches=head, effect={f"select round_schedule from t2_tournament where id = '{evening.t}'": [{"round_schedule": times}]})
         cli.never(c, "eine Runde, die es nicht gibt", "Hanna", "03", schedule([{**times[0], "round": 3}]), "VALIDATION_FAILED", "Rundenzeiten")
-        cli.order(c, "Hanna", "03", schedule([]), {"zeiten": []}, touches=head, effect={f"select round_schedule from t2_tournament where id = '{evening.t}'": [{"round_schedule": []}]})
+        cli.order(c, "Hanna", "03", schedule([]), {"zeiten": []}, touches=head)
+        c.eq("keine Zeiten mehr", evening.now["round_schedule"] or [], [])
 
     solos = "select display_name as name, hide_name as hidden, status from t2_solo where tournament_id = '%s' order by created_at"
     with run.step("Vera, Veit, Wanda, Wenzel, Hanna", "STA-2", "11 register (Solo), list, mine, pair nach Wahl der Leitung: genau diese Paare, zweimal anmelden geht nicht") as (c, out):
         four = [*VERA, *WANDA]
         for person in four:
             cli.order(c, person, "11", order("register", **{"as": "solo", "display_name": PERSONS[person].name, "hide_name": False, "notice": 2}), {"meldet": "Solo", "wettbewerb": 1, "name_frei": True},
-                      touches=f"{head} tournament.t2_solo")
+                      touches=f"{head} tournament.t2_solo tournament.t2_club_link_use")  # the last one counts how often an account registers in 24 hours
         c.eq("vier Einzelanmeldungen", rows(solos % evening.t), [{"name": PERSONS[p].name, "hidden": False, "status": "open"} for p in four])
         cli.never(c, "zweimal anmelden", "Vera", "11", order("register", **{"as": "solo", "display_name": "Vera S.", "notice": 2}), "CONFLICT", "angemeldet")
         cli.shows(c, "mine", "Vera", "11", order("mine"), sim.call("Vera", "GET", f"/v2/tournaments/{evening.t}/register", club_id=HOST.id).body)

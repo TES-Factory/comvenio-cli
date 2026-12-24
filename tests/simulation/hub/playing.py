@@ -11,6 +11,7 @@ DUEL, MOVES = "Wattenduell", "Umzugswatten"
 TYPED = ("Sepp Umzug / Traudl Umzug", "Hias Kegel / Resi Kegel")
 PLAYED = "tournament.t2_game tournament.t2_ticker tournament.t2_ticker_counter"  # a confirmed game is news
 CLOSED = f"tournament.t2_cheer_window {PLAYED}"
+STATE = ("CONFLICT", "VALIDATION_FAILED")  # the service says 409; the CLI turns a code that ends in _invalid into the other one, named as a small thing
 
 
 def playing(sim) -> None:
@@ -95,17 +96,19 @@ def playing(sim) -> None:
     with run.step("Vera, Hanna (Turnierleitung)", "SPIEL-5", "10 und 12.play Punktezettel: doppelt gesendet zählt einmal (client_entry_id), überholt gar nicht (after_seq), Rücknahme nur des letzten Eintrags (undoes_seq)") as (c, out):
         sheet = cli.now(c, "Vera", "play", mine("sheet_create", partie_no=1), touches="tournament.t2_scoresheet").result
         gen, first = state()["writer_gen"], rid()
-        booked = "tournament.t2_score_entry tournament.t2_scoresheet tournament.t2_ticker tournament.t2_ticker_counter"
+        booked = "tournament.t2_score_entry tournament.t2_ticker tournament.t2_ticker_counter"
         cli.now(c, *entry(side="home", points=3, kind="game", client_entry_id=first, after_seq=0, writer_gen=gen), touches=booked)
         again = cli.now(c, *entry(side="home", points=3, kind="game", client_entry_id=first, after_seq=0, writer_gen=gen), touches="")
         c.eq("als schon gebucht gemeldet", again.result.get("replayed"), True)
         cli.never(c, "dieselbe Kennung, andere Punkte", *entry(side="home", points=2, kind="game", client_entry_id=first, after_seq=0, writer_gen=gen), "CONFLICT", "client_entry_id")
-        cli.never(c, "überholter Stand des Zettels", *entry(side="away", points=2, kind="game", client_entry_id=rid(), after_seq=0, writer_gen=gen), "CONFLICT", "Nummer 1")
+        cli.never(c, "überholter Stand des Zettels", *entry(side="away", points=2, kind="game", client_entry_id=rid(), after_seq=0, writer_gen=gen), "CONFLICT", "inzwischen mehr oder weniger als erwartet", "Lies ihn neu")
+        cli.never(c, "überholter Stand des Zettels, Leitung", *entry("Hanna", side="away", points=2, kind="game", client_entry_id=rid(), after_seq=0), "CONFLICT", "Nummer 1")
         cli.never(c, "überholtes Gerät", *entry(side="away", points=2, kind="game", client_entry_id=rid(), after_seq=1, writer_gen=gen - 1), "CONFLICT", "anderes Gerät")
         cli.now(c, *entry(side="away", points=2, kind="game", client_entry_id=rid(), after_seq=1, writer_gen=gen), touches=booked)
         c.eq("zwei Einträge", book(), [line(1, "home", 3), line(2, "away", 2)])
-        cli.never(c, "zurücknehmen, was nicht zuletzt kam", *entry(kind="correction", undoes_seq=1, client_entry_id=rid(), after_seq=2), "CONFLICT", "Nummer 2")
-        cli.now(c, *entry(kind="correction", undoes_seq=2, client_entry_id=rid(), after_seq=2), touches=booked)
+        cli.never(c, "zurücknehmen, was nicht zuletzt kam", *entry(side="home", kind="correction", undoes_seq=1, client_entry_id=rid(), after_seq=2), "CONFLICT", "nur der letzte gültige Eintrag")
+        cli.never(c, "zurücknehmen, was nicht zuletzt kam, Leitung", *entry("Hanna", side="home", kind="correction", undoes_seq=1, client_entry_id=rid(), after_seq=2), "CONFLICT", "Nummer 2")
+        cli.now(c, *entry(side="away", kind="correction", undoes_seq=2, client_entry_id=rid(), after_seq=2), touches=booked)
         c.eq("zurückgenommen, nicht gelöscht", book(), [line(1, "home", 3), line(2, "away", 2), line(3, "away", -2, "correction", 2)])
         shown = cli.shows(c, "10 show", "Hanna", "10", {"operation": "show", "scoresheet_id": sheet["id"]}, cli.ask("Hanna", f"/v2/scoresheets/{sheet['id']}"))
         c.eq("Stand des Zettels", shown["state"]["score"] if "state" in shown else shown.get("score"), {"home": 3, "away": 0})
@@ -163,13 +166,13 @@ def playing(sim) -> None:
         start, target = where()[busy["id"]], "Tisch 4"
         cli.order(c, "Rosa", "areas", order("move", game_id=busy["id"], to_place_id=area(target)), {**own, "spiel": names(busy), "von": start, "nach": target}, touches="tournament.t2_game")
         c.eq("liegt dort", where()[busy["id"]], target)
-        cli.never(c, "bestätigtes Spiel verlegen", "Rosa", "areas", order("move", game_id=old["id"], to_place_id=area("Tisch 3")), "CONFLICT", "bestätigt")
+        cli.never(c, "bestätigtes Spiel verlegen", "Rosa", "areas", order("move", game_id=old["id"], to_place_id=area("Tisch 3")), STATE, "bestätigt")
         cli.order(c, "Rosa", "areas", order("move", from_place_id=area(target), to_place_id=area("Tisch 3")), {**own, "spiele": 1, "von": target, "nach": "Tisch 3"}, touches="tournament.t2_game")
         cli.order(c, "Rosa", "areas", order("move", from_place_id=area(target), to_place_id=area("Tisch 3")), {**own, "spiele": 0, "von": target, "nichts": True})
         cli.do("Hanna", "areas", order("block", place_id=area(target), reason="Fass läuft aus"))
         cli.never(c, "auf einen gesperrten Tisch", "Rosa", "areas", order("move", game_id=busy["id"], to_place_id=area(target)), "CONFLICT", "gesperrt")
         cli.never(c, "Tisch mit Spiel löschen", "Hanna", "areas", order("delete", place_id=area("Tisch 3")), "CONFLICT", "1 Spiel")
-        cli.never(c, "ordnen, während gespielt wird", "Hanna", "areas", order("reorder", place_ids=[p["id"] for p in reversed(evening.now["places"])]), "CONFLICT", "läuft")
+        cli.never(c, "ordnen, während gespielt wird", "Hanna", "areas", order("reorder", place_ids=[p["id"] for p in reversed(evening.now["places"])]), STATE, "läuft")
         evening.beat(TYPED[0], 6)
         evening.control("next_round", seed=9)
         both = evening.round()
@@ -193,7 +196,7 @@ def playing(sim) -> None:
         cli.now(c, *live(match, run=1, version=1, sets=sets), touches=counted)
         now = read(match)
         c.eq("Stand und Fassung", (now["version"], [(s["home"], s["away"]) for s in now["sets"]]), (2, [(6, 3), (2, 2)]))
-        cli.never(c, "überholter Stand", *live(match, run=1, version=1, sets=[one]), "CONFLICT", "inzwischen ein anderer")
+        cli.never(c, "überholter Stand", *live(match, run=1, version=1, sets=[one]), "CONFLICT", "hat sich geändert")
         cli.never(c, "Satz, den es nicht gibt", *live(match, run=1, version=2, sets=[{**one, "home": 9, "away": 1}]), "VALIDATION_FAILED")
         cli.never(c, "Vera ist nicht die Leitung", *live(match, "Vera", run=1, version=2, sets=[one]), ("PERMISSION_DENIED", "ACTION_NOT_LISTED"))
         cli.now(c, *live(match, run=1, version=2, confirm=True))
@@ -208,14 +211,15 @@ def playing(sim) -> None:
         second = evening.open()[1]
         cli.never(c, "auf den Platz, auf dem gespielt wird", "Hanna", "areas", order("move", match_id=second["id"], to_place_id=match["place_id"]), "CONFLICT", "läuft schon ein Spiel")
         cli.order(c, "Rosa", "areas", order("move", match_id=second["id"], to_place_id=area("Platz 3")),
-                  {"gegenstand": "Tennisabend", "spiel": [f"Start {evening.start_no(second[s])}" for s in ("home", "away")], "von": second["place_name"] if "place_name" in second else second["court"], "nach": "Platz 3", "verteilt": "falls eingeschaltet"}, touches="tournament.tn_match")
-        won = {"type": "played", "sets": [{"home": 6, "away": 3}, {"home": 6, "away": 4}]}
-        cli.never(c, "ein Satz fehlt", "Hanna", "15", {"operation": "set", "match_id": match["id"], "type": "played", "sets": won["sets"][:1], "confirm": True}, "VALIDATION_FAILED")
+                  {"gegenstand": "Tennisabend", "spiel": [f"Start {evening.start_no(second[s])}" for s in ("home", "away")], "von": second["place_name"] if "place_name" in second else second["court"], "nach": "Platz 3", "verteilt": True}, touches="tournament.tn_match")
+        won = {"type": "played", "winner": "home", "sets": [{"home": 6, "away": 3}, {"home": 6, "away": 4}]}
+        cli.never(c, "ohne Sieger", "Hanna", "15", {"operation": "set", "match_id": match["id"], "type": "played", "sets": won["sets"], "confirm": True}, "VALIDATION_FAILED", "fehlt der Sieger")
+        cli.never(c, "ein Satz fehlt", "Hanna", "15", {"operation": "set", "match_id": match["id"], **won, "sets": won["sets"][:1], "confirm": True}, "VALIDATION_FAILED")
         send = {"operation": "set", "match_id": match["id"], **won, "confirm": True, "client_op_id": rid()}
         cli.now(c, "Hanna", "15", send)
         again = cli.now(c, "Hanna", "15", send, touches="")
         c.eq("doppelt gesendet zählt einmal", again.result.get("replayed"), True)
-        cli.do("Hanna", "15", {"operation": "set", "match_id": second["id"], "type": "played", "sets": [{"home": 4, "away": 6}, {"home": 7, "away": 5}, {"home": 7, "away": 10, "match_tiebreak": True}], "confirm": True})
+        cli.do("Hanna", "15", {"operation": "set", "match_id": second["id"], "type": "played", "winner": "away", "sets": [{"home": 4, "away": 6}, {"home": 7, "away": 5}, {"home": 7, "away": 10, "match_tiebreak": True}], "confirm": True})
         final = evening.open()
         c.eq("Finale: Heimsieger gegen Gastsieger", [sorted(evening.start_no(m[s]) for s in ("home", "away")) for m in final if m["round"] == 2], [sorted((evening.start_no(match["home"]), evening.start_no(second["away"])))])
         sim.court = evening
@@ -233,8 +237,10 @@ def playing(sim) -> None:
         cli.never(c, "zweites Spiel auf demselben Feld", *live(waiting, run=1, version=0, **goals(0, 0, "first_half")), "CONFLICT", "läuft schon")
         draw = {"type": "played", "goals": {"home": 1, "away": 1}}
         cli.never(c, "unentschieden im K.-o.", "Hanna", "15", {"operation": "set", "match_id": match["id"], **draw, "confirm": True}, "VALIDATION_FAILED")
-        cli.now(c, "Hanna", "15", {"operation": "set", "match_id": match["id"], **draw, "extra_time": {"home": 0, "away": 0}, "penalties": {"home": 4, "away": 3}, "confirm": True})
-        cli.do("Hanna", "15", {"operation": "set", "match_id": waiting["id"], "type": "played", "goals": {"home": 0, "away": 2}, "confirm": True})
+        shots = {**draw, "winner": "home", "penalties": {"home": 4, "away": 3}, "confirm": True}
+        cli.never(c, "Verlängerung, die dieses Turnier nicht kennt", "Hanna", "15", {"operation": "set", "match_id": match["id"], **shots, "extra_time": {"home": 0, "away": 0}}, "VALIDATION_FAILED", "Verlängerung")
+        cli.now(c, "Hanna", "15", {"operation": "set", "match_id": match["id"], **shots})
+        cli.do("Hanna", "15", {"operation": "set", "match_id": waiting["id"], "type": "played", "winner": "away", "goals": {"home": 0, "away": 2}, "confirm": True})
         final = [m for m in evening.open() if m["round"] == 2]
         c.ok("der Sieger im Elfmeterschießen steht im Finale", any(match["home"]["entry_id"] in (m["home"]["entry_id"], m["away"]["entry_id"]) for m in final), final)
         sim.cup = evening

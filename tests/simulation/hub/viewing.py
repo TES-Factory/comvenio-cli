@@ -20,17 +20,18 @@ def viewing(sim) -> None:
     evening = None
     order = lambda operation, **more: {"operation": operation, "tournament_id": evening.t, **more}  # noqa: E731
     changes = lambda **more: order("update", changes=more)  # noqa: E731
-    games = lambda person="Helga", number=1: cli.shows(c, f"games als {person}", person, "16", order("games", round=number), cli.seen(person, evening.t, "/games", round=number)).get("items", [])  # noqa: E731
-    match = lambda ref, person="Helga": cli.shows(c, f"match als {person}", person, "16", order("match", ref=ref), cli.seen(person, evening.t, f"/matches/{ref}"))  # noqa: E731
-    ticker = lambda person="Helga", **more: cli.shows(c, f"ticker {more or ''}", person, "16", order("ticker", **more), cli.seen(person, evening.t, "/ticker", **{**more, **({"kinds": ",".join(more["kinds"])} if "kinds" in more else {})})).get("items", [])  # noqa: E731
+    games = lambda person="Helga", number=1: cli.shows(c, f"games als {person}", person, "16", order("games", round=number), cli.sees(person, evening.t, "/games", round=number)).get("items", [])  # noqa: E731
+    match = lambda ref, person="Helga": cli.shows(c, f"match als {person}", person, "16", order("match", ref=ref), cli.sees(person, evening.t, f"/matches/{ref}"))  # noqa: E731
+    ticker = lambda person="Helga", **more: cli.shows(c, f"ticker {more or ''}", person, "16", order("ticker", **more), cli.sees(person, evening.t, "/ticker", **{**more, **({"kinds": ",".join(more["kinds"])} if "kinds" in more else {})})).get("items", [])  # noqa: E731
     kinds = lambda items: [x["kind"] for x in items]  # noqa: E731
 
-    with run.step("Helga (Mitglied), Vera (spielt mit), Udo (anderer Verein)", "SICHT-1", "16 games und match, Watten: Spielbezug, Namen, Tisch, Verlauf der Partien, wer was sieht") as (c, out):
+    with run.step("Helga und Olaf (Mitglieder), Vera (spielt mit), Udo (anderer Verein)", "SICHT-1", "16 games und match, Watten: Spielbezug, Namen, Tisch, Verlauf der Partien, wer was sieht") as (c, out):
         evening = stage.Watten(sim, "Schauwatten", ought.berlin(2027, 4, 3), pairs=(VERA, WANDA, *TYPED), tables=("Tisch 1", "Tisch 2"), settings={"round_count": 1, "games_per_match": 1})
         evening.control("start", seed=12)
         game = evening.game(VERA)
         ref, rival = f"w-1-{game['table_no']}", next(n for n, e in evening.entries.items() if e["id"] in (game["home"]["entry_id"], game["away"]["entry_id"]) and n != FIRST)
-        for person in ("Helga", "Vera", "Udo"):
+        cli.never(c, "Udo ist mit einem anderen Verein verbunden", "Udo", "16", order("games", round=1), "NOT_FOUND", "den du im verbundenen Verein sehen darfst")
+        for person in ("Helga", "Vera", "Olaf"):
             c.eq(f"{person}: zwei Spiele mit Namen", sorted((x["ref"], x["home"]["label"], x["away"]["label"]) for x in games(person)),
                  sorted((f"w-1-{g['table_no']}", *(next(n for n, e in evening.entries.items() if e["id"] == g[s]["entry_id"]) for s in ("home", "away"))) for g in evening.round()))
         side = "home" if game["home"]["entry_id"] == evening.entries[FIRST]["id"] else "away"
@@ -49,7 +50,7 @@ def viewing(sim) -> None:
         cli.never(c, "eine Runde, die es nicht gibt", "Helga", "16", order("games", round=7), "VALIDATION_FAILED", "Durchgang")
 
     cheer = lambda side: order("cheer", ref=ref, side=side)  # noqa: E731
-    votes = lambda: {k: v for k, v in cli.seen("Helga", evening.t, f"/matches/{ref}")["cheers"].items() if k != "mine"}  # noqa: E731
+    votes = lambda: {k: v for k, v in cli.sees("Helga", evening.t, f"/matches/{ref}")["cheers"].items() if k != "mine"}  # noqa: E731
     cheered = "tournament.t2_cheer tournament.t2_cheer_window tournament.t2_tournament"
     with run.step("Helga, Olaf, Vera", "SICHT-2", "16 cheer: drücken, umentscheiden, zurücknehmen; nur die Anzahl ist zu sehen; nach der Bestätigung geschlossen; ausgeschaltet") as (c, out):
         label = {side: FIRST, other: rival}
@@ -88,7 +89,7 @@ def viewing(sim) -> None:
         one, two = evening.open()
         sets = [{"home": 6, "away": 4, "tiebreak": None, "match_tiebreak": False}, {"home": 7, "away": 6, "tiebreak": [7, 5], "match_tiebreak": False}]
         cli.do("Hanna", "15", {"operation": "live", "match_id": one["id"], "run": 1, "version": 0, "sets": sets[:1]})
-        cli.do("Hanna", "15", {"operation": "set", "match_id": one["id"], "type": "played", "sets": [{"home": 6, "away": 4}, {"home": 7, "away": 6, "tiebreak": [7, 5]}], "confirm": True})
+        cli.do("Hanna", "15", {"operation": "set", "match_id": one["id"], "type": "played", "winner": "home", "sets": [{"home": 6, "away": 4}, {"home": 7, "away": 6, "tiebreak": [7, 5]}], "confirm": True})
         cli.do("Hanna", "15", {"operation": "set", "match_id": two["id"], "type": "walkover", "winner": "away", "confirm": True})
         got = ticker(limit=100)
         ends = [x["data"] for x in got if x["kind"] == "match_confirmed"]
@@ -98,12 +99,13 @@ def viewing(sim) -> None:
         c.eq("erster Satz als Moment", [(x["data"]["set_no"], x["data"]["home_games"], x["data"]["away_games"]) for x in got if x["kind"] == "set_won"], [(1, 6, 4)])
         c.eq("Spiel mit Ergebnis", next(x for x in games() if x["ref"] == f"b-main-{one['match_no']}")["result"]["winner"], "home")
         match(f"b-main-{one['match_no']}")
-        evening = stage.Balls(sim, "Schaufußball", ought.berlin(2027, 6, 26, 10), "football", ("Rot Lindenau", "Blau Lindenau"), tables=("Hauptfeld",))
+        evening = stage.Balls(sim, "Schaufußball", ought.berlin(2027, 6, 26, 10), "football", ("Rot Lindenau", "Blau Lindenau"), tables=("Hauptfeld",),
+                              order={"settings": {"knockout_tiebreak": "extra_time_penalties"}})
         evening.control("start", seed=14)
         one = evening.open()[0]
         for at, (home, away, period, minute) in enumerate(((0, 0, "first_half", None), (1, 0, "first_half", 9), (1, 1, "second_half", 77))):
             cli.do("Hanna", "15", {"operation": "live", "match_id": one["id"], "run": 1, "version": at, "regular": {"home": home, "away": away}, "period": period, **({"minute": minute} if minute else {})})
-        cli.do("Hanna", "15", {"operation": "set", "match_id": one["id"], "type": "played", "goals": {"home": 1, "away": 1}, "extra_time": {"home": 1, "away": 1}, "penalties": {"home": 3, "away": 5}, "confirm": True})
+        cli.do("Hanna", "15", {"operation": "set", "match_id": one["id"], "type": "played", "winner": "away", "goals": {"home": 1, "away": 1}, "extra_time": {"home": 1, "away": 1}, "penalties": {"home": 3, "away": 5}, "confirm": True})
         got = ticker(limit=100)
         end = next((x["data"]["result"] for x in got if x["kind"] == "match_confirmed"), None)
         c.eq("Fußball: Ergebnis im Ticker", end, {"outcome": "played", "winner": "away", "goals": {"home": 1, "away": 1}, "extra_time": {"home": 1, "away": 1}, "penalties": {"home": 3, "away": 5}})
@@ -119,7 +121,7 @@ def viewing(sim) -> None:
         c.eq("wer den Entwurf und die Mitglieder-Ausgabe sieht", {p: (secret in f, inside in f) for p, f in found.items()}, {"Hanna": (True, True), "Helga": (False, True), "Vera": (False, True)})
         for person in ("Helga", "Udo"):
             for order_, what in (({"operation": "tournament", "tournament_id": secret if person == "Helga" else inside}, "tournament"), ({"operation": "games", "tournament_id": secret if person == "Helga" else inside, "round": 1}, "games")):
-                cli.never(c, f"{person}: {what} einer Ausgabe, die nicht für diese Person ist", person, "16", order_, "NOT_FOUND", "nicht sichtbar")
+                cli.never(c, f"{person}: {what} einer Ausgabe, die nicht für diese Person ist", person, "16", order_, "NOT_FOUND", "den du im verbundenen Verein sehen darfst")
         own = cli.call("Udo", "16", {"operation": "club_tournaments", "limit": 100})
         c.eq("Udo bekommt nur Turniere des eigenen Vereins", [x["title"] for x in (own.result or {}).get("club_tournaments", own.result or {}).get("items", [])], [])
 
@@ -132,11 +134,11 @@ def viewing(sim) -> None:
         cli.never(c, "Namen öffentlich zeigen", "Hanna", "03", changes(public_names="names", names_informed=True), ("CONFLICT", "VALIDATION_FAILED"))
         cli.never(c, "Live-Stände durch Spielende", "Hanna", "03", changes(live_scores="reporters"), ("CONFLICT", "VALIDATION_FAILED"), "Erwachsene")
         c.eq("nur Nummern", [sorted((x["home"]["label"], x["away"]["label"])) for x in games()], [["Paar 1", "Paar 2"]])
-        cli.order(c, "Helga", "16", order("cheer", ref=ref, side="home"), {"spiel": [f"Paar {x['start_no']}" for x in (cli.seen("Helga", evening.t, f"/matches/{ref}")[s] for s in ("home", "away"))],
-                  "daumen": f"Paar {cli.seen('Helga', evening.t, f'/matches/{ref}')['home']['start_no']}", "bisher": None, "sieht": "nur Anzahl"}, touches=cheered)
+        cli.order(c, "Helga", "16", order("cheer", ref=ref, side="home"), {"spiel": [f"Paar {x['start_no']}" for x in (cli.sees("Helga", evening.t, f"/matches/{ref}")[s] for s in ("home", "away"))],
+                  "daumen": f"Paar {cli.sees('Helga', evening.t, f'/matches/{ref}')['home']['start_no']}", "bisher": None, "sieht": "nur Anzahl"}, touches=cheered)
         evening.beat(kids[0], 7)
         evening.finish()
-        for person in ("Helga", "Udo", "Vera"):
+        for person in ("Helga", "Olaf", "Vera", "Udo"):
             told = "".join(cli.call(person, "16", o).out for o in (order("tournament"), order("games", round=1), order("match", ref=ref), order("ticker", limit=100), {"operation": "chronicle", "series_id": jid},
                                                                   {"operation": "rankings", "scope": "series", "series_id": jid}, {"operation": "series", "series_id": jid}))
             c.eq(f"{person}: kein Name", [w for w in ("Jungblut", "Grünschnabel", "Lisl", "Nannerl") if w in told], [])
