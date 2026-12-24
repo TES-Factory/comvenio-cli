@@ -130,6 +130,7 @@ export async function managementPreview(action: string, input: Row, context: Req
     const current = choice ? await client.request<Row>({
       method: "POST", service: "tournament", path: path + "/register/options", context, query,
       body: input.token ? { token: input.token } : input.invitation_token ? { invitation_token: input.invitation_token } : {},
+      writes_nothing: true, redirect: "manual",
     }) : await get(path + "/register");
     return result(personalText(input, current, context));
   }
