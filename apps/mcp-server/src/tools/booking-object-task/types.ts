@@ -103,7 +103,8 @@ export interface K10ExecutionDependencies {
 }
 export interface K10ActionResult extends Record<string, JsonValue> { action_id: K10ActionId; operation: string; status: "completed" | "confirmation_required"; result: JsonValue; }
 
-export interface AvailabilityRequest { club_id: string; object_id: string; from: string; to: string; timezone: string; exclude_reservation_id?: string; }
+/** `held`: the time the booking already occupies; `null` when nothing about its time changes. Without it, everything is new. */
+export interface AvailabilityRequest { club_id: string; object_id: string; from: string; to: string; timezone: string; exclude_reservation_id?: string; held?: { from: string; to: string } | null; }
 export interface AvailabilitySlot extends Record<string, JsonValue> { from: string; to: string; status: "AVAILABLE" | "BUSY" | "NOT_BOOKABLE"; reason: string | null; }
 export interface AvailabilityResult extends Record<string, JsonValue> {
   club_id: string;

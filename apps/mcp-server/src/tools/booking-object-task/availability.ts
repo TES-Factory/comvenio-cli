@@ -68,8 +68,8 @@ export class AvailabilityContract {
       this.#client.request<JsonValue>({ method: "GET", service: "object", path: `/objects/${request.object_id}`, query: { withAll: "true" }, context }),
       this.#client.request<JsonValue>({ method: "GET", service: "object", path: `/object-reservations/object/${request.object_id}`, context }),
       this.#client.request<JsonValue>({ method: "GET", service: "object", path: `/object-booking-rules/object/${request.object_id}`, context }),
-      // The service refuses a new booking inside a block; a booking that was there before stays changeable.
-      request.exclude_reservation_id ? [] : this.#client.request<JsonValue>({
+      // The service refuses new time inside a block; what a booking occupied before the block was set stays changeable.
+      request.held === null ? [] : this.#client.request<JsonValue>({
         method: "GET", service: "object", path: `/object-blocks/club/${request.club_id}`, context,
         query: { object_id: request.object_id, from: new Date(from).toISOString(), to: new Date(to).toISOString() },
       }),
@@ -108,6 +108,11 @@ export class AvailabilityContract {
       const block = record(entry);
       // Without an end the block holds until somebody lifts it.
       return block.object_id === request.object_id ? taken(block.start_time, block.end_time ?? request.to, "OBJECT_BLOCKED") : [];
+    }).flatMap((slot): AvailabilitySlot[] => {
+      if (!request.held) return [slot];
+      const start = Date.parse(request.held.from), end = Date.parse(request.held.to), first = Date.parse(slot.from), last = Date.parse(slot.to);
+      return [[first, Math.min(last, start)], [Math.max(first, end), last]].flatMap(([a, b]) =>
+        a! < b! ? [{ ...slot, from: new Date(a!).toISOString(), to: new Date(b!).toISOString() }] : []);
     });
     const slots = mergeBusySlots([...busy, ...blocked]);
     return slots.length > 0
@@ -139,12 +144,15 @@ export async function availabilityRequestsForMutation(request: K10MutationReques
   if (current.club_id !== clubId) throw createConnectorError({ code: "TENANT_MISMATCH", message: "Die Buchung gehört nicht zum ausgewählten Verein.", request_id: request.context.request_id, retryable: false });
   const changes = record(input.changes ?? {});
   const objectId = typeof input.object_id === "string" ? input.object_id : requiredString(current.object_id, "object_id");
+  const before = { from: requiredString(current.start_time, "start_time"), to: requiredString(current.end_time, "end_time") };
+  const occupies = objectId === current.object_id && !["cancelled", "rejected"].includes(String(current.status));
   return [{
     club_id: clubId,
     object_id: objectId,
-    from: typeof changes.start_time === "string" ? changes.start_time : requiredString(current.start_time, "start_time"),
-    to: typeof changes.end_time === "string" ? changes.end_time : requiredString(current.end_time, "end_time"),
+    from: typeof changes.start_time === "string" ? changes.start_time : before.from,
+    to: typeof changes.end_time === "string" ? changes.end_time : before.to,
     timezone,
     exclude_reservation_id: input.reservation_id,
+    ...(occupies ? { held: request.operation.operation === "approve" ? null : before } : {}),
   }];
 }

@@ -53,9 +53,11 @@ import {
   K10_BOOKING_ACTION_IDS,
   K10_OBJECT_ACTION_IDS,
   K10_TASK_ACTION_IDS,
+  availabilityRequestsForMutation,
   createK10ToolSets,
   minimizeGuestStatistics,
   type K10ExecutionDependencies,
+  type K10MutationRequest,
 } from "../../../apps/mcp-server/src/tools/booking-object-task/index.ts";
 import { PublicResponseRedactor } from "../../../apps/mcp-server/src/public/index.ts";
 import {
@@ -1366,7 +1368,7 @@ describe("K10 booking, object and task adapter contract", () => {
   });
 
   // The service refuses a new booking inside a block (object-service, objekt-anlage v1 § 2.5).
-  test("a blocked object is busy for a new booking, an existing one stays changeable", async () => {
+  test("a blocked object is busy for every new time, what a booking already occupies stays changeable", async () => {
     const block = { id: "15151515-1515-4515-8515-151515151515", object_id: k10ObjectId, reason: "Platz gesperrt", start_time: "2026-07-21T11:30:00+02:00" };
     const asked: unknown[] = [];
     const availability = (blocks: JsonValue[]) => new AvailabilityContract(k7Client(async (request): Promise<JsonValue> => {
@@ -1388,9 +1390,35 @@ describe("K10 booking, object and task adapter contract", () => {
     for (const free of [[{ ...block, object_id: k7MemberId, end_time: null }], [{ ...block, start_time: wanted.to, end_time: null }], []]) {
       expect((await availability(free).check(wanted, context)).status).toBe("AVAILABLE");
     }
+    // A booking that is changed: only the time it did not occupy before is new (object-service, _newly_taken).
+    const changed = (held: { from: string; to: string } | null | undefined, to = wanted.to) =>
+      availability([{ ...block, end_time: null }]).check({ ...wanted, to, exclude_reservation_id: k10ReservationId, ...(held === undefined ? {} : { held }) }, context);
+    expect(await changed({ from: wanted.from, to: "2026-07-21T11:00:00+02:00" })).toMatchObject(busy);
+    expect(await changed({ from: wanted.from, to: "2026-07-21T11:45:00+02:00" })).toMatchObject({ status: "BUSY", slots: [{ from: "2026-07-21T09:45:00.000Z", to: "2026-07-21T10:00:00.000Z" }] });
+    expect((await changed({ from: "2026-07-21T11:00:00+02:00", to: "2026-07-21T13:00:00+02:00" })).status).toBe("AVAILABLE");
+    // From another object everything is new; an approval changes no time and asks for no block.
+    expect(await changed(undefined)).toMatchObject(busy);
     asked.length = 0;
-    expect((await availability([{ ...block, end_time: null }]).check({ ...wanted, exclude_reservation_id: k10ReservationId }, context)).status).toBe("AVAILABLE");
+    expect((await changed(null)).status).toBe("AVAILABLE");
     expect(asked).toEqual([]);
+  });
+
+  test("which time of a changed booking is new", async () => {
+    const stored = { id: k10ReservationId, club_id: k7ClubId, object_id: k10ObjectId, start_time: "2026-07-21T10:00:00+02:00", end_time: "2026-07-21T11:00:00+02:00", status: "approved" };
+    const held = { from: stored.start_time, to: stored.end_time };
+    const asks = async (operation: "update" | "approve", more: Record<string, JsonValue> = {}, current: Record<string, JsonValue> = {}) => {
+      const action = operation === "update" ? "cai.booking.04.update" : "cai.booking.05.approve", definition = K10_ACTION_DEFINITIONS[action];
+      const [request] = await availabilityRequestsForMutation({
+        definition, operation: definition.operations[operation]!, context: k8Context(["booking.write", "object.read"]), capability_snapshot: k8Capability({}),
+        input: { club_id: k7ClubId, reservation_id: k10ReservationId, object_id: k10ObjectId, timezone: "Europe/Berlin", ...more },
+      } satisfies K10MutationRequest, k7Client(async (): Promise<JsonValue> => ({ ...stored, ...current })));
+      return request!;
+    };
+    expect(await asks("update", { changes: { end_time: "2026-07-21T12:00:00+02:00" } })).toMatchObject({ from: stored.start_time, to: "2026-07-21T12:00:00+02:00", exclude_reservation_id: k10ReservationId, held });
+    expect((await asks("approve")).held).toBeNull();
+    // Cancelled, it occupies nothing; on another object neither.
+    for (const status of ["cancelled", "rejected"]) expect("held" in await asks("update", { changes: { title: "Neu" } }, { status })).toBe(false);
+    expect("held" in await asks("update", { changes: { title: "Neu" } }, { object_id: k7MemberId })).toBe(false);
   });
 
   test("participants never name a club; the sign-in decides it", () => {

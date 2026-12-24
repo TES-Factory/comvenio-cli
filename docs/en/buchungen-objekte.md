@@ -30,6 +30,8 @@ Sign in with `comvenio login`; which actions your club enables and which scopes 
   `confirm_object_bookings`.
 - Site plans are changed by whoever holds `manage_objects` in the department of the plan. Blocks are set and lifted by whoever
   holds `confirm_object_bookings`, or `manage_objects` for the object. Every member may read both.
+- While an object is blocked, no new time can be booked there: no new booking, no extension and no move to it.
+  A booking that existed before the block can still be renamed, shortened and canceled.
 - Guest-fee statistics require `confirm_object_bookings` or `manage_objects`.
 - `--json` returns the response unchanged; instead of `--input '<json>'`, larger inputs can also be
   passed with `--file <path>` (UTF-8 JSON).

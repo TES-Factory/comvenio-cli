@@ -30,6 +30,8 @@ zeigt `comvenio action list --json`.
   `confirm_object_bookings`.
 - Anlagenpläne ändert, wer in der Abteilung des Plans `manage_objects` hat. Sperren setzt und hebt auf, wer
   `confirm_object_bookings` oder für das Objekt `manage_objects` hat. Lesen dürfen beides alle Mitglieder.
+- Ist ein Objekt gesperrt, geht dort keine neue Zeit: weder eine neue Buchung noch eine Verlängerung oder ein Umzug dorthin.
+  Eine Buchung, die schon vor der Sperre bestand, lässt sich weiter umbenennen, kürzen und stornieren.
 - Statistiken zu Gastgebühren erfordern `confirm_object_bookings` oder `manage_objects`.
 - `--json` gibt die Antwort unverändert aus; umfangreiche Eingaben lassen sich statt `--input '<json>'`
   auch mit `--input @<pfad>` (UTF-8-JSON) oder `--input @-` (Standardeingabe) übergeben.
