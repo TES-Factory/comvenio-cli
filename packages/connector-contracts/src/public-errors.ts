@@ -82,8 +82,8 @@ export function publicErrorCode(input: {
 type ReasonSentence = { code: PublicErrorCode; place: "replace"; de: string; en: string };
 const liveSetSentences = Object.fromEntries([1, 2, 3, 4, 5].map((no): [string, ReasonSentence] => [`live_set_${no}`, {
   code: "VALIDATION_FAILED", place: "replace",
-  de: `Satz ${no} passt nicht: Frühere Sätze brauchen einen gültigen Endstand, nur der letzte darf noch laufen, und nach der Entscheidung folgt kein Satz mehr.`,
-  en: `Set ${no} does not fit: earlier sets need a valid final score, only the last one may still be running, and no set follows after the match is decided.`,
+  de: `Satz ${no} passt nicht: Frühere Sätze brauchen einen gültigen Endstand, nur der letzte darf noch laufen und braucht einen möglichen Stand. Nach der Entscheidung folgt kein Satz mehr. Spielt das Turnier statt des letzten Satzes einen Match-Tiebreak, gehört match_tiebreak: true dazu.`,
+  en: `Set ${no} does not fit: earlier sets need a valid final score, only the last one may still be running and needs a possible score. No set follows after the match is decided. If the tournament plays a match tiebreak instead of the last set, add match_tiebreak: true.`,
 }]));
 const livePairSentences = Object.fromEntries(["run", "version", "confirm"].map((field): [string, ReasonSentence] => [`live_${field}`, {
   code: "VALIDATION_FAILED", place: "replace",

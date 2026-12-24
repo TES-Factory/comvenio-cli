@@ -147,7 +147,7 @@ test("a player learns the current score of the other device and the field to cor
 
 test("a refused live score says what is wrong with it, not that a field is missing", async () => {
   const said: [string, string][] = [["goals_step", "höchstens ein Tor"], ["minute", "steht nur bei einem neuen Tor"], ["period", "Spielphase (period) und Tore"],
-    ["sets", "Sende alle Sätze"], ["set_2", "Satz 2 passt nicht"], ["run", "live_read"], ["version", "live_read"], ["confirm", "live_read"]];
+    ["sets", "Sende alle Sätze"], ["set_2", "Satz 2 passt nicht"], ["set_3", "match_tiebreak: true"], ["run", "live_read"], ["version", "live_read"], ["confirm", "live_read"]];
   for (const action of [play, matches] as const) for (const [t2_reason, part] of said) {
     const text = formatCliError(await refused(goal, 422, { detail: "live_invalid", t2_reason }, action));
     expect(text).toContain(part);
