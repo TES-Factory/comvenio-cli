@@ -2,6 +2,8 @@ import type { ComvenioApiClient } from "@comvenio/comvenio-client";
 import type { JsonValue, RequestContext } from "@comvenio/connector-contracts";
 
 import { turnierView } from "./handlers.ts";
+import { isClubAction } from "./clubs.ts";
+import { clubsNotice, clubsPreview, shown } from "./clubs-preview.ts";
 import { managementPreview } from "./management-preview.ts";
 import { ceremonyRoutes } from "./ceremony.ts";
 import { ceremonyPreview } from "./ceremony-preview.ts";
@@ -41,7 +43,23 @@ async function subject(input: JsonObject, definition: K9ActionDefinition, contex
   return { label: definition.domain === "meeting" ? "Sitzungsobjekt" : "Turnierobjekt", state: null };
 }
 
-export async function buildK9Preview(definition: K9ActionDefinition, operation: K9OperationDefinition, inputValue: JsonValue, context: RequestContext, client: ComvenioApiClient): Promise<{ subject: string; summary: string; effects: JsonValue[]; configurationDelta?: JsonObject }> {
+/** Cancelled, deleted, another start or venue: what the person reads instead of the summary when clubs hear of it. */
+async function withClubs(definition: K9ActionDefinition, op: string, input: JsonObject, context: RequestContext, client: ComvenioApiClient, effects: JsonValue[], sentence: string, state: JsonValue | null = null): Promise<{ shown?: string }> {
+  const edition = definition.action_id === "cai.turnier.03.tournament";
+  const moves = edition && op === "update" && ["starts_at", "venue"].some((key) => key in record(input.changes ?? null));
+  const ends = edition && op === "delete" || definition.action_id === "cai.turnier.05.control" && op === "cancel";
+  // The confirming step does not ask again and is not bound to the names: neither a club that joined in between nor a
+  // lookup that fails may stop a cancellation.
+  if (!moves && !ends || input.confirmation) return {};
+  // Its clubs have heard of the cancellation, or it took place: the service tells nobody of the deletion.
+  const over = ["cancelled", "finished"].includes(String(record(state).status));
+  const notice = over ? "" : await clubsNotice(String(input.tournament_id), moves, 1_000 - sentence.length, context, client);
+  if (!over && !notice) return {};
+  effects.push({ type: "clubs_notice" }); // domain-runtime.ts then shows this sentence instead of the general one
+  return { shown: [sentence, notice].filter(Boolean).join(" ") };
+}
+
+export async function buildK9Preview(definition: K9ActionDefinition, operation: K9OperationDefinition, inputValue: JsonValue, context: RequestContext, client: ComvenioApiClient): Promise<{ subject: string; summary: string; shown?: string; effects: JsonValue[]; configurationDelta?: JsonObject }> {
   const input = record(inputValue);
   const control = definition.action_id === "cai.turnier.05.control";
   const effects: JsonValue[] = [
@@ -53,10 +71,16 @@ export async function buildK9Preview(definition: K9ActionDefinition, operation: 
     effects.push({ type: "domain_effect", operation: operation.operation, recoverable: !publishes });
     return { subject: "Siegerehrung", summary, effects };
   }
+  if (isClubAction(definition.action_id)) {
+    const { subject, summary, recoverable } = await clubsPreview(definition.action_id, input, context, client);
+    effects.push({ type: "domain_effect", operation: operation.operation, recoverable });
+    return { subject, summary, effects };
+  }
   const management = await managementPreview(definition.action_id, input, context, client);
   if (management) {
     effects.push({ type: "domain_effect", operation: operation.operation, recoverable: management.recoverable });
     return { subject: management.subject, summary: management.summary, effects,
+      ...await withClubs(definition, operation.operation, input, context, client, effects, management.summary),
       ...("configurationDelta" in management ? { configurationDelta: management.configurationDelta } : {}) };
   }
   const current = await subject(input, definition, context, client);
@@ -78,5 +102,7 @@ export async function buildK9Preview(definition: K9ActionDefinition, operation: 
     subject: current.label,
     summary: `${definition.source_action}: ${operation.operation} benötigt eine zweite, unveränderte Bestätigung.`,
     effects,
+    ...await withClubs(definition, operation.operation, input, context, client, effects,
+      `Turnier${current.state ? ` „${shown(current.label, "ohne lesbaren Titel")}“` : ""} ${control ? "absagen" : "löschen"}.`, current.state),
   };
 }

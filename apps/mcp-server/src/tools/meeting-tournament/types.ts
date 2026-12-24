@@ -71,6 +71,9 @@ export const K9_TOURNAMENT_ACTION_IDS = [
   "cai.turnier.14.tennis_draw",
   "cai.turnier.15.matches",
   "cai.turnier.16.view",
+  // Clubs and teams in a tournament (contract turnier-vereine v1): the host, and the club that is invited.
+  "cai.turnier.17.clubs",
+  "cai.turnier.18.guest",
 ] as const;
 
 export const K9_ACTION_IDS = [...K9_MEETING_ACTION_IDS, ...K9_TOURNAMENT_ACTION_IDS] as const;
@@ -81,7 +84,8 @@ export type K9ExecutionGate = "inline" | "write_safety" | "agenda_confirmation" 
 
 export interface K9BackendRoute {
   method: ComvenioHttpMethod;
-  service: K9Domain;
+  /** Beside the own service: the name of an invited club and the teams a club may report. */
+  service: K9Domain | "club" | "member";
   normalized_path_template: string;
   purpose: "read" | "mutation" | "preflight";
 }
@@ -151,6 +155,8 @@ export interface AgendaConfirmationRequest {
   mutation: K9MutationRequest;
   subject: string;
   summary: string;
+  /** What the person reads instead of `summary`. The confirmation stays bound to `summary`. */
+  shown?: string;
   effects: JsonValue[];
   confirmation: { preview_id: string; confirmation_token: string } | null;
 }

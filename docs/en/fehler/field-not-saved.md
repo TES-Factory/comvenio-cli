@@ -17,7 +17,7 @@ public_stand_date."
   value. The field counts as **not saved**. A deleted value (`null`) also counts as saved only when
   reading back shows the field empty.
 - Comvenio does not know the field in this environment yet, for example a new field of the
-  festival page.
+  festival page or the age class of a team (`age_key`). Everything else is saved.
 - Reading back itself failed; then the field is not confirmed either.
 - The call is not blocked. In `--json` the fields are listed under `fields`.
 

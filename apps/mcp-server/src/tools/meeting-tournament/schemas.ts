@@ -1,5 +1,6 @@
 import * as mg from "./management.ts";
 import { z } from "zod";
+import { ageKey, clubsInput, clubsOutput, guestInput, guestOutput } from "./clubs.ts";
 import { capability, ceremonyControl, ceremonyMode, ceremonyOrder, ceremonyPlan, place, publicCeremony, viewerPermissions } from "./ceremony.ts";
 import { activeLiveScore, liveGoals, livePair, liveScoreFields, liveSet } from "@comvenio/connector-contracts";
 
@@ -316,6 +317,8 @@ const oEntry = z.object({
   competition_id: uuid.nullable(),
   // turnier-ansicht v1, 1.3: whether the name is hidden (never who objected); the hide_name answer names the entry by entry_id.
   hide_name: z.boolean(), hidden_by_manager: z.boolean(), entry_id: uuid,
+  // Only for the management: another entry of the same competition has this name too.
+  same_name: z.boolean(),
 }).partial().strip();
 const oCompetitionFields = {
   id: uuid.nullable(), key: oStr, title: oStr, format: oStr, entry_kind: oStr, settings: oSettings, position: oInt, entries_count: oInt,
@@ -354,7 +357,7 @@ const oGame = z.object({
   rules: oOwnRules,
 }).partial().strip();
 const oTournament = {
-  age_class: oStr.nullable(), live_scores: oStr, venue_mode: oStr, track_id: uuid.nullable(),
+  age_class: oStr.nullable(), age_key: oStr.nullable(), live_scores: oStr, venue_mode: oStr, track_id: uuid.nullable(),
   places: z.array(z.object({ id: uuid, name: oStr, kind: oStr, parent_id: uuid.nullable(), is_blocked: z.boolean() }).partial()).max(60),
   ...resultsVisibility, reveal_mode: revealMode, reveal_run: uuid, reveal_steps: oInt.nonnegative(), engagement, round_schedule,
   ...dayOptions, names_retention: retention.nullable(),
@@ -623,8 +626,11 @@ const turnierOutputs = {
     ...livePair, ...liveScoreFields,
   },
   "cai.turnier.16.view": oView,
+  "cai.turnier.17.clubs": clubsOutput,
+  "cai.turnier.18.guest": guestOutput,
 } as const;
 
+const variants = (items: z.ZodObject<any>[]) => union(items as Parameters<typeof union>[0]);
 const turnierSchemas = {
   "cai.turnier.01.presets": tcontract(turnierOutputs["cai.turnier.01.presets"], single({})),
   "cai.turnier.02.series": tcontract(turnierOutputs["cai.turnier.02.series"], union([
@@ -660,7 +666,13 @@ const turnierSchemas = {
       visibility: viewVisibility.optional(), public_names: z.enum(["start_no", "names"]).optional(), names_informed: z.boolean().optional(),
       slug: viewSlug.nullable().optional(),
       video: z.object({ provider: z.enum(["youtube", "vimeo"]), id: z.string().regex(/^[A-Za-z0-9_-]{6,20}$/) }).strict().nullable().optional(),
-    }).strict() }).refine(v => v.expected_version ? mg.header.safeParse(v.changes).success
+      // The age class (sport-register v1 § 4). The service derives from it whether the tournament is for adults or youth.
+      age_key: ageKey.nullable().optional(), confirm_adults: z.literal(true).optional(),
+    }).strict().refine(v => v.confirm_adults === undefined || !!v.age_key, { path: ["confirm_adults"], message: "confirm_adults gehört zu einer Altersklasse (age_key)." }) })
+      // The versioned way knows only the head of the tournament.
+      .refine(v => !v.expected_version || !("age_key" in v.changes), { path: ["changes", "age_key"],
+        message: "Die Altersklasse in einem eigenen Auftrag ohne expected_version senden." })
+      .refine(v => v.expected_version ? mg.header.safeParse(v.changes).success
       : !v.changes.registration && v.changes.starts_at !== null && v.changes.venue !== null),
     grouped("delete", turnierTournament),
     grouped("anonymize", { ...turnierTournament, confirm_title: z.string().trim().min(1).max(200) }),
@@ -781,6 +793,8 @@ const turnierSchemas = {
     grouped("react", { ...turnierTournament, seq: z.number().int().min(1).max(10_000_000), reaction: z.enum(["applaus", "staunen", "lachen"]).nullable() }),
     grouped("tip", { ...turnierTournament, start_no: z.number().int().min(1).max(9999) }),
   ])),
+  "cai.turnier.17.clubs": tcontract(turnierOutputs["cai.turnier.17.clubs"], variants(clubsInput(grouped))),
+  "cai.turnier.18.guest": tcontract(turnierOutputs["cai.turnier.18.guest"], variants(guestInput(grouped))),
   "cai.turnier.15.matches": tcontract(turnierOutputs["cai.turnier.15.matches"], union([
     grouped("list", {
       ...turnierTournament, competition_id: uuid.optional(), bracket: z.enum(["main", "third_place", "play_off", "consolation"]).optional(),
