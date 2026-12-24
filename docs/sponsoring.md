@@ -27,7 +27,7 @@ Pflichtangaben sind Abteilung (`department_id`), Name und E-Mail-Adresse. Ein Lo
 
 ### Sponsoring-Produkt anlegen (`cai.sponsor.08.product_add`)
 
-Ein Produkt beschreibt ein Angebot des Clubs, etwa „Trikotsponsor", „Bandenwerbung" oder ein „Gold-Paket", und gehört ebenfalls zu einer Abteilung (`department_id`). Preise werden in Cent angegeben; ohne ausdrückliche Angabe gelten beim Anlegen die Währung `EUR`, das Abrechnungsintervall `year` und eine Laufzeit von zwölf Monaten. Ein Produkt kann später über `cai.sponsor.09.product_update` (`operation: update`, Feld `is_active`) als inaktiv markiert werden, ohne bestehende Zuordnungen zu verlieren; eine andere Abteilung läuft wieder über `operation: move_department` (`critical_write`).
+Ein Produkt beschreibt ein Angebot des Clubs, etwa „Trikotsponsor", „Bandenwerbung" oder ein „Gold-Paket", und gehört ebenfalls zu einer Abteilung (`department_id`). Preise werden in Cent angegeben; ohne ausdrückliche Angabe gelten beim Anlegen die Währung `EUR`, das Abrechnungsintervall `year` und eine Laufzeit von zwölf Monaten. Ein Produkt kann später über `cai.sponsor.09.product_update` (`operation: update`, Feld `is_active`) als inaktiv markiert werden, ohne bestehende Zuordnungen zu verlieren. Ein geänderter Preis oder Rhythmus gilt ab heute, die bisherigen Konditionen bleiben als frühere Vertragsversion erhalten; eine andere Abteilung läuft wieder über `operation: move_department` (`critical_write`).
 
 ### Vertragsversion eines Produkts
 
@@ -35,7 +35,7 @@ Eine neue Vertragsversion (`cai.sponsor.12.contract_add`) bildet geänderte Kond
 
 ### Sponsor einem Produkt zuordnen (`cai.sponsor.16.assign`)
 
-Eine Zuordnung verbindet einen Sponsor mit einem Produkt für einen Zeitraum und optional eine Menge; Preis oder Gesamtpreis können dabei die Produktvorgabe überschreiben. Das Anlegen ist `critical_write`: der Aufruf liefert zunächst nur eine Vorschau mit `preview_id` und `confirmation_token`, erst `comvenio action confirm --preview-id <id> --confirmation-token=<token> --idempotency-key <key>` führt die Zuordnung aus. Eine Zuordnung lässt sich später über `cai.sponsor.17.assignment_update` anpassen oder mit `cai.sponsor.18.cancel` mit einer Notiz und einem Enddatum beenden — beides ebenfalls `critical_write`. `cai.sponsor.15.assignment_list` zeigt gelöschte Zuordnungen auf Wunsch mit an.
+Eine Zuordnung verbindet einen Sponsor mit einem Produkt für einen Zeitraum und optional eine Menge; Preis oder Gesamtpreis können dabei die Produktvorgabe überschreiben. Das Anlegen ist `critical_write`: der Aufruf liefert zunächst nur eine Vorschau mit `preview_id` und `confirmation_token`, erst `comvenio action confirm --preview-id <id> --confirmation-token=<token> --idempotency-key <key>` führt die Zuordnung aus. Eine Zuordnung lässt sich später über `cai.sponsor.17.assignment_update` anpassen oder mit `cai.sponsor.18.cancel` mit einer Notiz und einem Enddatum beenden — beides ebenfalls `critical_write`. `cai.sponsor.15.assignment_list` zeigt gelöschte Zuordnungen auf Wunsch mit an. `effective_billing_interval` nennt, wie oft der Betrag fällig wird (`month`, `quarter`, `year`, `one_time`); `billing_interval` steht nur bei einem eigenen Preis und bleibt so, wie er vereinbart wurde. Fehlen beide, kennt der Dienst den Rhythmus nicht.
 
 ### Vertragsdokument einer Zuordnung hochladen (`cai.sponsor.20.doc_upload`)
 
