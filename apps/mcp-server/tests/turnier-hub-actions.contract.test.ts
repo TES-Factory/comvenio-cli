@@ -319,7 +319,7 @@ describe("tournament hub: lines, earlier years, playing areas", () => {
       .preview(places, { operation: "block", tournament_id: HALL, place_id: place("Tisch 3"), ...more })).summary;
     const kept = String((body("places_blocked").places as Row[]).find((entry) => entry.id === place("Tisch 3"))!.block_reason);
     expect(kept).toBe("Tischbein gebrochen");
-    for (const more of [{}, { reason: kept }]) expect(await said(more)).toEndWith("ist schon gesperrt. Es ändert sich nichts.");
+    for (const more of [{}, { reason: kept }] as Row[]) expect(await said(more)).toEndWith("ist schon gesperrt. Es ändert sich nichts.");
     expect(await said({ reason: "Tisch ist weg" })).toEndWith("ist schon gesperrt. Neuer Grund: „Tisch ist weg“, den nur die Leitung sieht.");
   });
 
