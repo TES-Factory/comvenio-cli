@@ -294,6 +294,26 @@ describe("tournament hub: lines, earlier years, playing areas", () => {
     expect(summary).toBe("Turnier „Hallenwatten“: Alle offenen Spiele von „Tisch an der Tür“ nach „Tisch 2“ verlegen. Welche das sind, zeigt Comvenio bei verdeckten Ergebnissen nur der Turnierleitung.");
   });
 
+  test("moving an area holds only for the games that were shown: a new round or another game needs a new confirmation", async () => {
+    const games = (more: Row, place_id = place("Tisch 3")) => ({ ...body("hall_games"), ...more, games: (body("hall_games").games as Row[]).map((game, at) => at ? game : { ...game, place_id }) });
+    const order = input("move_place", "move", { tournament_id: HALL });
+    const moving = async (before: Row, after: Row) => {
+      const read = readOf(answers.hall_games!, `${HALL_PATH}/games`, before), f = connector(["move_place", running, hallPlaces("places_running"), read]);
+      const { confirmation } = await f.preview(places, order);
+      read.body = after;
+      return f.refusal(places, { ...order, confirmation }).then(({ code }) => [code, f.writes().length], () => ["done", f.writes().length]);
+    };
+    const [first, second] = games({}).games;
+    expect(await moving(games({}), games({}))).toEqual(["done", 1]);
+    // The same count, another game: the sentence alone would still fit.
+    const other = { ...games({}), games: [{ ...first!, place_id: second!.place_id! }, { ...second!, place_id: place("Tisch 3") }, ...games({}).games.slice(2)] };
+    expect(await moving(games({}), other)).toEqual(["CONFIRMATION_MISMATCH", 0]);
+    // With hidden results a helper reads no games; the round still tells that others lie there now.
+    const hidden = (current_round: number) => ({ tournament_id: HALL, current_round, pairings_missing: false, games: [], results_hidden: true, my_points: [] });
+    expect(await moving(hidden(1), hidden(1))).toEqual(["done", 1]);
+    expect(await moving(hidden(1), hidden(2))).toEqual(["CONFIRMATION_MISMATCH", 0]);
+  });
+
   test("an area is freed: whether games without one get it is said as certain only when it was read", async () => {
     const blocked = readOf(answers.ball_places!, `/v2/tournaments/${BALL}/places`, { places: (body("ball_places").places as Row[]).map((entry) => ({ ...entry, is_blocked: true })) });
     const freed = async (more: Row) => (await connector([forClub({ ...ball, body: { ...(ball.body as Row), ...more } }), blocked]).preview(places, { operation: "unblock", tournament_id: BALL, place_id: place("Hauptplatz", "ball_places") })).summary;

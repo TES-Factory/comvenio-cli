@@ -20,7 +20,8 @@ const FINAL = "Das lässt sich nicht rückgängig machen.";
 const NOTHING = "Es ändert sich nichts.";
 const MAX = 1000;
 
-export interface HubPreview { subject: string; summary: string; recoverable: boolean }
+/** `bound`: what the confirmation holds for beside the sentence, where the sentence only counts. */
+export interface HubPreview { subject: string; summary: string; recoverable: boolean; bound?: JsonValue }
 
 export async function hubPreview(action: string, input: Row, context: RequestContext, client: ComvenioApiClient): Promise<HubPreview> {
   const op = String(input.operation);
@@ -31,6 +32,7 @@ export async function hubPreview(action: string, input: Row, context: RequestCon
     return state;
   };
   const pick = (all: Row[], id: JsonValue | undefined): Row => all.find((item) => same(item.id, id)) ?? fail(context, "not_found");
+  let bound: JsonValue | undefined;
   const preview = async (): Promise<[subject: string, summary: string, recoverable?: boolean]> =>
     action === places ? await placePreview() : action === tracks ? await trackPreview() : action === view ? await ownPreview()
       : action === play ? await disputePreview() : await historyPreview();
@@ -224,9 +226,11 @@ export async function hubPreview(action: string, input: Row, context: RequestCon
       const to = `nach „${nameOf(target)}“`;
       if (input.from_place_id !== undefined) {
         const from = pick(existing, input.from_place_id);
+        const open = games.filter((game) => same(game.place_id, from.id) && game.status !== "confirmed" && (!watten || game.round === plan.current_round));
+        // The service moves what lies there when the order arrives: a new round or another game needs a new confirmation.
+        bound = { round: plan.current_round ?? null, games: open.map((game) => String(game.id)).sort() };
         // With hidden results a helper reads only the own games (the answer then holds their points), but moves them all.
         if (plan.my_points !== undefined) return [subject, `Alle offenen Spiele von „${nameOf(from)}“ ${to} verlegen. Welche das sind, zeigt Comvenio bei verdeckten Ergebnissen nur der Turnierleitung.${waiting}`];
-        const open = games.filter((game) => same(game.place_id, from.id) && game.status !== "confirmed" && (!watten || game.round === plan.current_round));
         if (!open.length) return [subject, `Auf „${nameOf(from)}“ liegt kein offenes Spiel. ${NOTHING}`];
         return [subject, `${amount(open.length, "offenes Spiel", "offene Spiele")} von „${nameOf(from)}“ ${to} verlegen.${waiting}`];
       }
@@ -262,5 +266,5 @@ export async function hubPreview(action: string, input: Row, context: RequestCon
   const [subject, text, recoverable = true] = await preview();
   const summary = `${subject}: ${text}`;
   if (summary.length > MAX) fail(context, "hub_preview_too_long");
-  return { subject, summary, recoverable };
+  return { subject, summary, recoverable, ...(bound === undefined ? {} : { bound }) };
 }

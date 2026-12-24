@@ -107,8 +107,9 @@ describe("(b) confirm with the same idempotency key", () => {
   test("every article that names the ids says it the same way", () => {
     for (const [path, words] of [["docs/turniere.md", /neue[nrs]? Idempotenzschlüssel/u], ["docs/fehlerbilder.md", /neue[nrs]? Idempotenzschlüssel/u], ["docs/fehler/outcome-unknown.md", /neue[nrs]? Idempotenzschlüssel/u],
       ["docs/en/turniere.md", /new idempotency key/u], ["docs/en/fehlerbilder.md", /new idempotency key/u], ["docs/en/fehler/outcome-unknown.md", /new idempotency key/u]] as [string, RegExp][]) {
-      const lines = readFileSync(join(import.meta.dir, "..", path), "utf8").split(/\n(?=\||\d\.|- |\n)/u).filter((part) => /OUTCOME_UNKNOWN|client_entry_id/u.test(part) && /client_(?:op|entry)_id/u.test(part));
-      expect([path, lines.length > 0, lines.some((part) => words.test(part))]).toEqual([path, true, true]);
+      const lines = readFileSync(join(import.meta.dir, "..", path), "utf8").split(/\n(?=\||\d\.|- |\n)/u).filter((part) => /OUTCOME_UNKNOWN|client_entry_id/u.test(part) && /client_(?:op|entry)_id/u.test(part))
+        .filter((part) => !/anderen Eingabe|changed entry/u.test(part)); // an id used twice: that takes a new id, whatever the key
+      expect([path, lines.length > 0, lines.filter((part) => !words.test(part))]).toEqual([path, true, []]);
     }
   });
 

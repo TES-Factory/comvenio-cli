@@ -56,16 +56,34 @@ const STATE: Readonly<Record<string, string>> = {
 };
 const FINAL = "Das lässt sich nicht rückgängig machen.";
 
-/** Cancelling, resetting and deleting: which tournament, how it stands, and what the service then deletes. */
+/** Cancelling, resetting, anonymizing and deleting: which tournament, how it stands, and what the service then deletes. */
 function losing(operation: string, title: string, status: string, context: RequestContext): string {
-  const allowed = ({ cancel: ["draft", "open", "running"], reset: ["running", "finished"] } as Record<string, string[]>)[operation];
+  const allowed = ({ cancel: ["draft", "open", "running"], reset: ["running", "finished"], anonymize: ["finished", "cancelled"] } as Record<string, string[]>)[operation];
   if (allowed && !allowed.includes(status)) fail(context, `tournament_status_invalid (t2_status: ${status})`);
   const start = (verb: string) => [`Turnier „${shown(title, "ohne lesbaren Titel")}“ ${verb}.`, STATE[status]];
   const begun = status !== "draft" && status !== "open";
   return (operation === "cancel" ? [...start("absagen"), "Die Absage ist endgültig, es lässt sich danach nur noch löschen.",
     begun ? "Ticker, Live-Stände, Daumen, Tipps und Reaktionen werden gelöscht. Anmeldungen, Spiele und Ergebnisse bleiben." : "Ticker, Tipps und Reaktionen werden gelöscht. Anmeldungen bleiben."]
     : operation === "reset" ? [...start("zurücksetzen"), "Danach steht es wieder vor dem Start: Durchgänge, Spiele, Ergebnisse, Endplätze, Siegerehrung, Ticker, Live-Stände, Daumen, Tipps und Reaktionen werden gelöscht. Anmeldungen und Spielflächen bleiben. Wer auf der Warteliste steht, kann nachrücken.", FINAL]
+    : operation === "anonymize" ? [...start("anonymisieren"), "Namen, Vereine, Kontobindungen, Einladungen, Tipps und Reaktionen werden gelöscht. Startnummern, Spiele und Ergebnisse bleiben.", FINAL]
     : [...start("löschen"), `Anmeldungen, Spielflächen, ${begun ? "Spiele, Ergebnisse, " : ""}Ticker, Tipps und Reaktionen gehen mit verloren.`, FINAL]).filter(Boolean).join(" ");
+}
+
+/** A competition by its name where its tournament is given: the service reads a competition only as part of one. */
+async function competitionDeletion(input: JsonObject, context: RequestContext, client: ComvenioApiClient): Promise<{ subject: string; summary: string; bound: JsonValue }> {
+  const id = String(input.competition_id);
+  const only = "Das geht nur vor dem Start und solange niemand für ihn gemeldet ist.";
+  if (typeof input.tournament_id !== "string") {
+    const subject = `Wettbewerb ${id.slice(0, 8)}…${id.slice(-8)}`;
+    return { subject, bound: { competition_id: id }, summary: `${subject} löschen. ${only} Seinen Namen zeigt die Vorschau, wenn du tournament_id mitgibst. ${FINAL}` };
+  }
+  const head = record(await client.request<JsonValue>({ method: "GET", service: "tournament", path: `/v2/tournaments/${input.tournament_id}`, context,
+    query: { club_id: context.club_id!, view: "management" } }));
+  const found = (Array.isArray(head.competitions) ? head.competitions : []).map((item) => record(item)).find((item) => String(item.id).toLowerCase() === id.toLowerCase());
+  if (!found) fail(context, "competition_not_found");
+  const subject = `Wettbewerb „${shown(found.title, "ohne lesbaren Titel")}“`;
+  return { subject, bound: { title: found.title ?? null, tournament: head.title ?? null, status: head.status ?? null },
+    summary: `${subject} im Turnier „${shown(head.title, "ohne lesbaren Titel")}“ löschen. ${only} ${FINAL}` };
 }
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -98,9 +116,9 @@ export async function buildK9Preview(definition: K9ActionDefinition, operation: 
     return { subject: "Siegerehrung", summary, effects };
   }
   if (isClubAction(definition.action_id) || isHubWrite(definition.action_id, operation.operation)) {
-    const { subject, summary, recoverable } = await (isClubAction(definition.action_id) ? clubsPreview : hubPreview)(definition.action_id, input, context, client);
+    const { recoverable, ...rest } = await (isClubAction(definition.action_id) ? clubsPreview : hubPreview)(definition.action_id, input, context, client);
     effects.push({ type: "domain_effect", operation: operation.operation, recoverable });
-    return { subject, summary, effects };
+    return { ...rest, effects };
   }
   const management = await managementPreview(definition.action_id, input, context, client);
   if (management) {
@@ -110,6 +128,10 @@ export async function buildK9Preview(definition: K9ActionDefinition, operation: 
       ...("configurationDelta" in management ? { configurationDelta: management.configurationDelta } : {}) };
   }
   const op = operation.operation, loses = LOSES.test(op);
+  if (definition.action_id === "cai.turnier.13.competitions" && op === "delete") {
+    effects.push({ type: "destructive_change", recoverable: false });
+    return { ...await competitionDeletion(input, context, client), effects };
+  }
   const current = await subject(input, definition, context, client, loses);
   if (current.state) effects.push({ type: "current_state", value: current.state });
   if (control && op === "finish") {
@@ -124,7 +146,7 @@ export async function buildK9Preview(definition: K9ActionDefinition, operation: 
   // The confirmation holds only for what was read: started, finished or renamed since then, it needs a new one. The version
   // is not in it, because an entry or a club more changes nothing about what is lost.
   const bound = loses ? { bound: { label: current.label, state: current.state } } : {};
-  if (control || definition.action_id === "cai.turnier.03.tournament" && op === "delete") {
+  if (control || definition.action_id === "cai.turnier.03.tournament" && ["delete", "anonymize"].includes(op)) {
     const status = String(record(current.state).status);
     // Deleting while it runs takes the word `confirm` (the service asks for it); for any other it would be a word in advance.
     if (op === "delete" && (status === "running") !== (input.confirm === true)) fail(context, status === "running" ? "confirm_required" : "confirm_only_running");

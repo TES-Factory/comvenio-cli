@@ -878,7 +878,8 @@ const turnierSchemas = {
     grouped("update", { competition_id: uuid, tournament_id: uuid.optional(), expected_version: mg.version.optional(), changes: z.object({
       title: z.string().trim().min(1).max(120).optional(), settings: turnierAnySettings.optional(), position: z.number().int().min(0).max(100).optional(),
     }).strict() }).refine(v => v.expected_version ? !!v.tournament_id && v.changes.settings?.entry_fee !== undefined : !v.tournament_id || v.changes.settings?.entry_fee !== undefined),
-    grouped("delete", { competition_id: uuid }),
+    // With its tournament the preview names the competition; the service finds it by its own id either way.
+    grouped("delete", { competition_id: uuid, tournament_id: uuid.optional() }),
   ])),
   "cai.turnier.14.tennis_draw": tcontract(turnierOutputs["cai.turnier.14.tennis_draw"], union([
     grouped("seeds_list", { ...turnierTournament, competition_id: uuid.optional() }),

@@ -18,7 +18,7 @@ import { samePerson, throughRuntime } from "./support/runtime.ts";
 
 const answers = recorded as unknown as Recordings;
 const HOST = "00000000-0000-4000-8000-00000000c001";
-const OTHER = "00000000-0000-4000-8000-0000000000ff";
+const OTHER = "00000000-0000-4000-8000-0000000000ff", UNUSED = "00000000-0000-4000-8000-0000000000fe";
 const presets = "cai.turnier.01.presets", series = "cai.turnier.02.series", edition = "cai.turnier.03.tournament", result = "cai.turnier.08.result";
 const sheet = "cai.turnier.10.scoresheet", registration = "cai.turnier.11.registration", control = "cai.turnier.05.control", play = "cai.turnier.12.play", matches = "cai.turnier.15.matches";
 const MANAGED = { club_id: HOST, view: "management" }, PLAYER = { view: "player" };
@@ -291,6 +291,8 @@ describe("what is lost for good is confirmed as it was read", () => {
     [edition, { operation: "delete", confirm: true }, "running", `löschen. Es läuft gerade. Anmeldungen, Spielflächen, Spiele, Ergebnisse, Ticker, Tipps und Reaktionen gehen mit verloren. ${FINAL}`],
     [edition, { operation: "delete" }, "finished", `löschen. Es ist abgeschlossen. Anmeldungen, Spielflächen, Spiele, Ergebnisse, Ticker, Tipps und Reaktionen gehen mit verloren. ${FINAL}`],
     [edition, { operation: "delete" }, "cancelled", `löschen. Es ist abgesagt. Anmeldungen, Spielflächen, Spiele, Ergebnisse, Ticker, Tipps und Reaktionen gehen mit verloren. ${FINAL}`],
+    [edition, { operation: "anonymize", confirm_title: title }, "finished", `anonymisieren. Es ist abgeschlossen. Namen, Vereine, Kontobindungen, Einladungen, Tipps und Reaktionen werden gelöscht. Startnummern, Spiele und Ergebnisse bleiben. ${FINAL}`],
+    [edition, { operation: "anonymize", confirm_title: title }, "cancelled", `anonymisieren. Es ist abgesagt. Namen, Vereine, Kontobindungen, Einladungen, Tipps und Reaktionen werden gelöscht. Startnummern, Spiele und Ergebnisse bleiben. ${FINAL}`],
     [control, { operation: "cancel" }, "draft", "absagen. Es ist ein Entwurf. Die Absage ist endgültig, es lässt sich danach nur noch löschen. Ticker, Tipps und Reaktionen werden gelöscht. Anmeldungen bleiben."],
     [control, { operation: "cancel" }, "running", "absagen. Es läuft gerade. Die Absage ist endgültig, es lässt sich danach nur noch löschen. Ticker, Live-Stände, Daumen, Tipps und Reaktionen werden gelöscht. Anmeldungen, Spiele und Ergebnisse bleiben."],
     [control, { operation: "reset", reveal_run: run }, "running", `zurücksetzen. Es läuft gerade. Danach steht es wieder vor dem Start: Durchgänge, Spiele, Ergebnisse, Endplätze, Siegerehrung, Ticker, Live-Stände, Daumen, Tipps und Reaktionen werden gelöscht. Anmeldungen und Spielflächen bleiben. Wer auf der Warteliste steht, kann nachrücken. ${FINAL}`],
@@ -310,6 +312,35 @@ describe("what is lost for good is confirmed as it was read", () => {
       expect([operation, status, code, detail]).toEqual([operation, status, "CONFLICT", expect.stringContaining(word)]); // a conflict, as the service answers it
       expect(f.writes()).toHaveLength(0);
     }
+  });
+
+  test("only what has ended is anonymized", async () => {
+    for (const status of ["draft", "open", "running"]) {
+      const f = connector([inStatus(status), nobody]);
+      expect([status, (await f.refusal(edition, { operation: "anonymize", ...at, confirm_title: title })).code]).toEqual([status, "CONFLICT"]);
+      expect(f.writes()).toHaveLength(0);
+    }
+  });
+
+  test("a competition is deleted by its name, and only the one that was shown", async () => {
+    const competitions = "cai.turnier.13.competitions", id = "00000000-0000-4000-8000-000000000059", order = { operation: "delete", competition_id: id };
+    const gone: Answer = { method: "DELETE", path: `/v2/competitions/${id}`, query: MANAGED, request: null, status: 200, body: { deleted: true } };
+    const holding = (name: string) => inStatus("open", { competitions: [{ id: UNUSED, key: "main", title: "Hauptturnier" }, { id, key: "damen", title: name }] });
+    const seen = `Wettbewerb „Damenrunde“ im Turnier „${title}“ löschen. Das geht nur vor dem Start und solange niemand für ihn gemeldet ist. ${FINAL}`;
+    const f = connector([holding("Damenrunde"), gone]);
+    expect((await f.confirmed(competitions, { ...order, ...at })).summary).toBe(seen);
+    expect(f.writes()).toHaveLength(1);
+    const person = await throughRuntime(HOST, competitions, { ...order, ...at }, answering(answers, [holding("Damenrunde")]));
+    expect(person.structuredContent.data.preview.safe_summary).toBe(seen);
+    // Renamed since then: the confirmation no longer fits.
+    const read = holding("Damenrunde"), g = connector([read, gone]);
+    const { confirmation } = await g.preview(competitions, { ...order, ...at });
+    read.body = holding("Herrenrunde").body;
+    expect((await g.refusal(competitions, { ...order, ...at, confirmation })).code).toBe("CONFIRMATION_MISMATCH");
+    expect(g.writes()).toHaveLength(0);
+    // One of another tournament is not found; without its tournament the sentence says how to see the name.
+    expect((await connector([inStatus("open", { competitions: [] })]).refusal(competitions, { ...order, ...at })).code).toBe("NOT_FOUND");
+    expect((await connector([gone]).preview(competitions, order)).summary).toBe(`Wettbewerb 00000000…00000059 löschen. Das geht nur vor dem Start und solange niemand für ihn gemeldet ist. Seinen Namen zeigt die Vorschau, wenn du tournament_id mitgibst. ${FINAL}`);
   });
 
   test("finishing reads its tournament too", async () => {
@@ -448,7 +479,7 @@ describe("results with their guards", () => {
     ["client_op_reused", result, { operation: "set", game_id: GAME, ...request("client_op_reused") }, "Diese Auftragskennung (client_op_id) gehört schon zu einer anderen Eingabe. Nimm für eine neue Eingabe eine neue."],
     ["game_changed", result, { operation: "confirm", game_id: GAME, ...request("game_changed") }, "Das Spiel hat sich geändert: Es ist jetzt eingetragen (Fassung 2). Lies es neu, bevor du schreibst."],
     ["sheet_moved", sheet, { operation: "entry", scoresheet_id: SHEET, ...request("sheet_moved") }, "Auf dem Punktezettel steht inzwischen mehr oder weniger als erwartet: Der letzte Eintrag hat die Nummer 1. Lies ihn neu."],
-    ["writer_changed", sheet, { operation: "entry", scoresheet_id: SHEET, ...request("writer_changed") }, "An diesem Tisch schreibt inzwischen ein anderes Gerät. Lies das Spiel neu und übernimm den Tisch bei Bedarf wieder (claim mit takeover: true)."],
+    ["writer_changed", sheet, { operation: "entry", scoresheet_id: SHEET, ...request("writer_changed") }, "An diesem Tisch schreibt inzwischen ein anderes Gerät. Lies das Spiel neu. Übernehmen kann den Tisch die Turnierleitung, bei offenen Ergebnissen auch, wer dort mitspielt (claim mit takeover: true)."],
     ["undo_not_last", sheet, { operation: "entry", scoresheet_id: SHEET, ...request("undo_not_last") }, "Zurücknehmen lässt sich nur der letzte gültige Eintrag, und auf diesem Zettel ist keiner mehr offen."],
   ];
   test.each(REFUSED)("%s says what to do", async (name, action, order, sentence) => {

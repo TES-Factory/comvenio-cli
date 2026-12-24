@@ -189,7 +189,7 @@ Am Turniertag wählt sich ein Spieler der Begegnung mit `cai.turnier.12.play` un
 `operation: claim` am eigenen Tisch ein. Danach schreibt nur er. Er trägt das Ergebnis ein
 (`set`) oder führt die Zettel (`sheet_create`, `sheet_entry`). Soll ein anderes Gerät weiterschreiben,
 übernimmt es ein Spieler der Begegnung mit `claim` und `takeover: true`, solange noch kein Ergebnis
-gemeldet ist; die bisherigen Einträge bleiben. Zuschauen (`games`, `standings`)
+gemeldet ist; die bisherigen Einträge bleiben. Bei verdeckten Ergebnissen übernimmt nur die Turnierleitung. Zuschauen (`games`, `standings`)
 ist frei.
 
 Die Meldung merkt sich die Seite (`reported_side`). Bei `report_confirm` bestätigt die andere Seite

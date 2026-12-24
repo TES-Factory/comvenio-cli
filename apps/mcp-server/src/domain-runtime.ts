@@ -1045,17 +1045,18 @@ function confirmationPreview(
   const preview = resultRecord.preview;
   const parsed = domainConfirmationPreviewSchema.safeParse(preview);
   if (!parsed.success) return null;
-  // Only these operations generate fixed sentences without free text or personal data. The two club actions
+  // Only these operations generate fixed sentences without personal data. A title of the club names what is lost for
+  // good, a series or a line (one short line, shown() of clubs-preview.ts). The two club actions
   // (turnier-vereine v1) also name clubs, teams and the tournament, and the reason of a refusal its sender wrote:
   // clubs-preview.ts puts each of them on one short line and leaves out what looks like an address or a key.
   const managed = ({
     "cai.turnier.02.series": ["archive", "restore", "delete", "history_add", "history_update", "history_delete"],
-    "cai.turnier.03.tournament": ["update", "delete"],
+    "cai.turnier.03.tournament": ["update", "delete", "anonymize"],
     "cai.turnier.05.control": ["cancel", "reset", "finish", "reveal", "reveal_step", "ceremony_start", "ceremony_display", "ceremony_show_all"],
     "cai.turnier.04.entries": ["add", "update", "withdraw", "reinstate"],
     "cai.turnier.11.registration": ["configure", "add_solo", "complete_pair", "split_pair", "pair", "remove_solo",
       "guest_change", "register", "invite", "accept", "hide_name", "withdraw"],
-    "cai.turnier.13.competitions": ["update"],
+    "cai.turnier.13.competitions": ["update", "delete"],
     "cai.turnier.17.clubs": ["settings_set", "invite", "correct", "remind", "revoke", "confirm", "waitlist", "reject", "withdraw",
       "roster", "hide", "add_team"],
     "cai.turnier.18.guest": ["respond", "report", "roster", "hide", "withdraw"],

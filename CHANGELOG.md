@@ -49,11 +49,13 @@ Die Einträge folgen
   (`cai.turnier.12.play`), Vereine der letzten Ausgabe (`cai.turnier.17.clubs`) und öffentlicher Kader
   (`cai.turnier.18.guest`).
 - Spielende übernehmen das Schreiben an ihrem Watten-Tisch mit `cai.turnier.12.play`, `claim` und `takeover: true`, solange
-  noch kein Ergebnis gemeldet ist.
+  noch kein Ergebnis gemeldet ist, außer bei verdeckten Ergebnissen. Der Turnierdienst erlaubt es ab v0.2.0-beta.2.
 - Rundenzeiten, Linie, Altersgruppe, Mitmachen und Live-Stände in `cai.turnier.03.tournament`; Schutz vor doppelten und
   überholten Eingaben (`client_op_id`, `expect_version`, `writer_gen`) beim Eintragen von Ergebnissen.
 - Anlagenpläne (`cai.object.10`), Sperren von Buchungsobjekten (`cai.object.11`) und die Suche nach freien Zeiten
-  (`cai.booking.13`).
+  (`cai.booking.13`). Neue Buchungen, Verlängerungen und Umzüge auf ein gesperrtes Objekt werden vor der Bestätigung abgelehnt.
+- Vor dem Löschen eines Wettbewerbs (`cai.turnier.13.competitions`, `delete`) nennt die Vorschau seinen Namen, wenn du
+  `tournament_id` mitgibst; vor dem Anonymisieren eines Turniers nennt sie das Turnier und was gelöscht wird.
 - Zahlungstagsvermerk in ein abgeschlossenes Jahr (Vertrag finanz-fluss v1.4 § 3): Die Vorschau von
   `cai.finance.46.payment_date` und `cai.finance.47.document_group` (Operation `note`) fragt die neue Prüfroute des
   Finanzdienstes (`POST …/payment-date-correction/check`, schreibt nichts) mit dem Körper, den der Vermerk senden wird.
