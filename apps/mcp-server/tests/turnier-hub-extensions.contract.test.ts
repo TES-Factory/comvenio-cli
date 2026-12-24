@@ -365,6 +365,18 @@ describe("results with their guards", () => {
     if (ball) expect(parses(action, { operation, ...order, writer_gen: 0 })).toBe(false); // a match has no writer
   });
 
+  // Contract turnier-hub-oberflaeche v2 § 3.9: a player of either side may take the table over before the report.
+  test("a player takes over the own table and says so, and without the word nothing new is sent", async () => {
+    const service = answered("POST", `/v2/games/${GAME}/claim`, PLAYER);
+    const { call, sent } = connector([service], { view_tournaments: true });
+    await call(play, { operation: "claim", game_id: GAME, takeover: true, name: "Tisch 1" });
+    expect(sent.at(-1)!.body).toEqual({ takeover: true, name: "Tisch 1" });
+    await call(play, { operation: "claim", game_id: GAME });
+    expect(sent.at(-1)!.body ?? {}).toEqual({});
+    expect(parses(play, { operation: "claim", game_id: GAME, takeover: "ja" })).toBe(false);
+    expect(parses(play, { operation: "release", game_id: GAME, takeover: true })).toBe(false);
+  });
+
   test("at a table every guard needs the game it means", () => {
     for (const [action, operation] of [[result, "table_confirm"], [result, "table_release"], [play, "table_dispute"]] as [K9ActionId, string][]) {
       expect(parses(action, { operation, ...table })).toBe(true);
@@ -414,7 +426,7 @@ describe("results with their guards", () => {
     ["client_op_reused", result, { operation: "set", game_id: GAME, ...request("client_op_reused") }, "Diese Auftragskennung (client_op_id) gehört schon zu einer anderen Eingabe. Nimm für eine neue Eingabe eine neue."],
     ["game_changed", result, { operation: "confirm", game_id: GAME, ...request("game_changed") }, "Das Spiel hat sich geändert: Es ist jetzt eingetragen (Fassung 2). Lies es neu, bevor du schreibst."],
     ["sheet_moved", sheet, { operation: "entry", scoresheet_id: SHEET, ...request("sheet_moved") }, "Auf dem Punktezettel steht inzwischen mehr oder weniger als erwartet: Der letzte Eintrag hat die Nummer 1. Lies ihn neu."],
-    ["writer_changed", sheet, { operation: "entry", scoresheet_id: SHEET, ...request("writer_changed") }, "An diesem Tisch schreibt inzwischen ein anderes Gerät. Lies das Spiel neu und melde dich am Tisch wieder an (claim)."],
+    ["writer_changed", sheet, { operation: "entry", scoresheet_id: SHEET, ...request("writer_changed") }, "An diesem Tisch schreibt inzwischen ein anderes Gerät. Lies das Spiel neu und übernimm den Tisch bei Bedarf wieder (claim mit takeover: true)."],
     ["undo_not_last", sheet, { operation: "entry", scoresheet_id: SHEET, ...request("undo_not_last") }, "Zurücknehmen lässt sich nur der letzte gültige Eintrag, und auf diesem Zettel ist keiner mehr offen."],
   ];
   test.each(REFUSED)("%s says what to do", async (name, action, order, sentence) => {

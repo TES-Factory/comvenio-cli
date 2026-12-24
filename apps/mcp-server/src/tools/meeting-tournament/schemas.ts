@@ -912,7 +912,8 @@ const turnierSchemas = {
     grouped("tournament", turnierTournament),
     grouped("games", { ...turnierTournament, round: z.number().int().min(1).max(20).optional() }),
     grouped("standings", turnierTournament),
-    grouped("claim", { ...guardedGame, name: z.string().trim().min(1).max(120).optional() }),
+    // A player of either side may take the table over before the report (turnier-hub-oberflaeche v2 § 3.9).
+    grouped("claim", { ...guardedGame, name: z.string().trim().min(1).max(120).optional(), takeover: z.boolean().optional() }),
     grouped("release", guardedGame),
     grouped("set", { ...guardedGame, home: turnierSide, away: turnierSide }),
     grouped("confirm", guardedGame),

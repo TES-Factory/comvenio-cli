@@ -491,7 +491,7 @@ const t12 = turnier(12, "play");
 simple(t12, "tournament", "tournament", "GET", v2("/tournaments/", "tournament_id"));
 simple(t12, "games", "tournament", "GET", v2("/tournaments/", "tournament_id", "/games"), { query: (i) => query(i, ["round"]) });
 simple(t12, "standings", "tournament", "GET", v2("/tournaments/", "tournament_id", "/standings"));
-simple(t12, "claim", "tournament", "POST", v2("/games/", "game_id", "/claim"), { body: pick(["name", ...WRITER_GUARD]) });
+simple(t12, "claim", "tournament", "POST", v2("/games/", "game_id", "/claim"), { body: pick(["name", "takeover", ...WRITER_GUARD]) });
 simple(t12, "release", "tournament", "POST", v2("/games/", "game_id", "/release"), { body: given(WRITER_GUARD) });
 simple(t12, "set", "tournament", "PUT", v2("/games/", "game_id", "/result"), { body: pick(["home", "away", ...WRITER_GUARD]) });
 simple(t12, "confirm", "tournament", "POST", v2("/games/", "game_id", "/confirm"), { body: given(WRITER_GUARD) });

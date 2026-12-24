@@ -48,6 +48,8 @@ Die Einträge folgen
   (`cai.turnier.16.view`), Live-Stand lesen (`cai.turnier.15.matches`), Sicht der Spielenden und Widerspruch am Tisch
   (`cai.turnier.12.play`), Vereine der letzten Ausgabe (`cai.turnier.17.clubs`) und öffentlicher Kader
   (`cai.turnier.18.guest`).
+- Spielende übernehmen das Schreiben an ihrem Watten-Tisch mit `cai.turnier.12.play`, `claim` und `takeover: true`, solange
+  noch kein Ergebnis gemeldet ist.
 - Rundenzeiten, Linie, Altersgruppe, Mitmachen und Live-Stände in `cai.turnier.03.tournament`; Schutz vor doppelten und
   überholten Eingaben (`client_op_id`, `expect_version`, `writer_gen`) beim Eintragen von Ergebnissen.
 - Anlagenpläne (`cai.object.10`), Sperren von Buchungsobjekten (`cai.object.11`) und die Suche nach freien Zeiten

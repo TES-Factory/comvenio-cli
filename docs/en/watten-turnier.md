@@ -174,7 +174,8 @@ presets suggest `report_confirm`. After the start the setting is fixed.
 
 On the day, a player of the match checks in at their own table with `cai.turnier.12.play` and
 `operation: claim`; from then on only they write: the result (`set`) or the sheets (`sheet_create`,
-`sheet_entry`). Watching (`games`, `standings`) is free.
+`sheet_entry`). If another device is to go on writing, a player of the match takes over with `claim` and
+`takeover: true` until a result is reported; the entries so far stay. Watching (`games`, `standings`) is free.
 
 The report keeps its side (`reported_side`). With `report_confirm` the other side confirms with
 `operation: confirm` and `game_id`. If the result is wrong it disputes with `operation: dispute`,

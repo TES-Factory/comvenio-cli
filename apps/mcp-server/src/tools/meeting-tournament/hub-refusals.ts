@@ -104,7 +104,7 @@ const SENTENCES: Readonly<Record<string, Sentence>> = {
   // ── Two devices at one game ──
   game_changed: (x) => x.result_version === undefined ? "An diesem Tisch liegt inzwischen ein anderes Spiel. Lies die Spiele neu, bevor du schreibst."
     : `Das Spiel hat sich geändert: Es ist jetzt ${GAME[x.t2_status ?? ""] ?? "anders"} (Fassung ${x.result_version}). Lies es neu, bevor du schreibst.`,
-  writer_changed: () => "An diesem Tisch schreibt inzwischen ein anderes Gerät. Lies das Spiel neu und melde dich am Tisch wieder an (claim).",
+  writer_changed: () => "An diesem Tisch schreibt inzwischen ein anderes Gerät. Lies das Spiel neu und übernimm den Tisch bei Bedarf wieder (claim mit takeover: true).",
   client_op_reused: () => "Diese Auftragskennung (client_op_id) gehört schon zu einer anderen Eingabe. Nimm für eine neue Eingabe eine neue.",
   client_entry_reused: () => "Diese Kennung (client_entry_id) gehört schon zu einem anderen Eintrag. Nimm für eine neue Eingabe eine neue.",
   sheet_moved: (x) => `Auf dem Punktezettel steht inzwischen mehr oder weniger als erwartet${x.seq ? `: Der letzte Eintrag hat die Nummer ${x.seq}` : ""}. Lies ihn neu.`,
