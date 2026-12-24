@@ -45,7 +45,7 @@ describe("expense_claim_settle through the runtime", () => {
 
   beforeAll(async () => {
     const claim = (id: string) => ({
-      id, club_id: clubId, status: paid.has(id) ? "PAID" : "APPROVED", title: "Getränke Maifest", amount_cents: 4550, approved_amount_cents: 4550, payout_wish: "CASH",
+      id, club_id: clubId, status: paid.has(id) ? "PAID" : "APPROVED", title: "Getränke Maifest", amount_cents: 4550, approved_amount_cents: 4550, open_amount_cents: paid.has(id) ? 0 : 4550, payouts: [], payout_wish: "CASH",
       iban: null, account_holder: null, member_id: null, submitted_by: subjectId, budget_position_id: positionId, booking_entry_id: paid.has(id) ? entryId : null, receipt_scan_id: null,
     });
     api = Bun.serve({

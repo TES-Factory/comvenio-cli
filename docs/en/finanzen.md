@@ -147,6 +147,9 @@ apply to the whole club (no `--department`).
    for `TRANSFER` its default account, for `CASH` its only cash box. If that is not unambiguous, the
    connector asks for `money_account_id`; it never takes the account of another department by itself.
    Without `settled_on` today counts, without `budget_position_id` the position of step 3.
+   The open amount is paid out: the approved one less the entries that belong to this claim already.
+   The preview names them. If the open amount cannot be read or nothing is open, there is no
+   confirmation.
 5. Steps 3 and 4 are critical: `finance run` ends with the preview. It names the claim, the amount
    and the position, for the payout also the money account and the day, and what happens in the
    journal. Only `comvenio action confirm …` carries the step out. Before that the connector reads

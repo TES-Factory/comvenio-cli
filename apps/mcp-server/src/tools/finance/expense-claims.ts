@@ -233,6 +233,7 @@ function noConfirmation(key: string, reason: string, context: RequestContext): E
   return withRefusalNotes(createConnectorError({ code: "CONFLICT", message: notes.join(" "), request_id: context.request_id, retryable: false }), notes);
 }
 const UNREADABLE = "Der Stand ließ sich für die Vorschau nicht vollständig lesen. Bitte erneut aufrufen.";
+const OPEN_UNREADABLE = "Der offene Betrag der Auslage ist nicht zu lesen, deshalb gibt es keine Bestätigung. Bitte später erneut versuchen.";
 const CHANGED = "Beleg, Auslage, Position oder Geldkonto haben sich seit der Vorschau geändert. Bitte eine neue Vorschau erstellen und prüfen.";
 
 /** receipt_approve_claim: exactly one way to a position, before anything is read. */
@@ -276,7 +277,7 @@ export function claimScanAnswer(value: JsonValue): JsonValue {
 export function claimAnswer(value: JsonValue): JsonValue {
   return {
     claim_id: record(value).id ?? null,
-    ...pick(value, ["club_id", "status", "title", "amount_cents", "approved_amount_cents", "settlement_method", "money_account_id", "budget_position_id", "booking_entry_id", "settled_at", "receipt_scan_id", "notes"]),
+    ...pick(value, ["club_id", "status", "title", "amount_cents", "approved_amount_cents", "open_amount_cents", "settlement_method", "money_account_id", "budget_position_id", "booking_entry_id", "settled_at", "receipt_scan_id", "notes"]),
   };
 }
 
@@ -446,6 +447,21 @@ function suspectQuestion(entries: readonly Suspect[], form: Form["entries"]): st
     : `Frage an den Menschen, der bestätigt: Hat eine dieser Buchungen diese Auslage schon bezahlt: ${listed.join("; ")}? Nur bestätigen, wenn keine davon; sonst wird sie doppelt bezahlt.`;
 }
 
+/**
+ * What the claim still gets, as the service says it: open_amount_cents (approved less its standing
+ * entries) and those entries. An older service names neither; the amount is never computed here.
+ */
+function openAmount(claim: JsonObject, context: RequestContext): { open: number; payouts: Suspect[] } {
+  const open = cents(claim.open_amount_cents);
+  const rows = Array.isArray(claim.payouts) ? claim.payouts.map((value) => { const row = record(value); return suspectOf({ ...row, id: row.entry_id ?? null }); }) : null;
+  if (open === null || open < 0 || rows === null || rows.includes(null)) throw noConfirmation(CLAIM_SETTLE, OPEN_UNREADABLE, context);
+  return { open, payouts: rows.filter((row): row is Suspect => row !== null) };
+}
+function bookedWords(payouts: readonly Suspect[], form: Form["entries"]): string {
+  if (form === "count" && payouts.length > 1) return `${payouts.length} Buchungen (einzeln unter payouts)`;
+  return form === "numbers" && payouts.length > 1 ? `Nr. ${payouts.map((entry) => entry.number ?? entry.id.slice(0, 8)).join(", ")}` : payouts.map((entry) => suspectWords(entry, false)).join("; ");
+}
+
 async function settlePreview(input: JsonObject, context: RequestContext, client: ComvenioApiClient): Promise<Shown> {
   const claim = assertHerkunft(await request(client, context, "GET", `/expense-claims/${String(input.claim_id)}`), context, "Auslage");
   if (claim.status !== "APPROVED") throw refused(CLAIM_SETTLE, "claim_not_approved", context);
@@ -453,8 +469,13 @@ async function settlePreview(input: JsonObject, context: RequestContext, client:
   if (method === "TRANSFER" && text(claim.iban) === null) throw refused(CLAIM_SETTLE, "bank_details_required", context);
   const positionId = text(input.budget_position_id) ?? text(claim.budget_position_id);
   if (positionId === null) throw refused(CLAIM_SETTLE, "position_required", context, "VALIDATION_FAILED");
-  const amount = cents(claim.approved_amount_cents) || cents(claim.amount_cents);
-  if (!amount) throw noConfirmation(CLAIM_SETTLE, UNREADABLE, context);
+  const approved = cents(claim.approved_amount_cents) || cents(claim.amount_cents);
+  if (!approved) throw noConfirmation(CLAIM_SETTLE, UNREADABLE, context);
+  const { open: amount, payouts } = openAmount(claim, context);
+  if (amount === 0) {
+    const booked = payouts.length === 0 ? "" : `, gebucht sind schon ${bookedWords(payouts, payouts.length > 3 ? "numbers" : "plain")}`;
+    throw noConfirmation(CLAIM_SETTLE, `Von der Auslage ist nichts mehr offen${booked}. Ist eine Buchung falsch, zuerst sie mit reverse stornieren.`, context);
+  }
   const settledOn = text(input.settled_on) ?? today();
   if (settledOn > today()) throw refused(CLAIM_SETTLE, "booking_date_in_future", context, "VALIDATION_FAILED");
   const position = await readPosition(CLAIM_SETTLE, positionId, context, client);
@@ -466,20 +487,23 @@ async function settlePreview(input: JsonObject, context: RequestContext, client:
   const suspects = await readSuspects(input, context, client);
   const wish = claim.payout_wish === "CASH" || claim.payout_wish === "TRANSFER" ? claim.payout_wish : null;
   return finish(CLAIM_SETTLE, context, {
-    type: "expense_claim_settle", claim_id: input.claim_id ?? null, title: plain(claim.title), amount_cents: amount, settlement_method: method, settled_on: settledOn,
+    type: "expense_claim_settle", claim_id: input.claim_id ?? null, title: plain(claim.title), amount_cents: amount, approved_cents: approved,
+    payouts: payouts.map((entry) => ({ entry_id: entry.id, journal_number: entry.number, booking_date: entry.day, amount_cents: entry.cents })), settlement_method: method, settled_on: settledOn,
     money_account_id: accountId, money_account_name: plain(account.name), position_id: positionId, position_name: plain(position.name), plan_year: position.year,
     not_paid_by: suspects.map((entry) => ({ entry_id: entry.id, journal_number: entry.number, booking_date: entry.day, amount_cents: entry.cents, description: entry.description })),
     books_entry: true, needs_approval: true, moves_money: false, reversal_reopens_claim: true,
   }, ({ name: max, entries }) => [
     suspectQuestion(suspects, entries),
     `${named("Auslage", claim.title, claim.id, max)} erstatten: ${euro(amount)} ${METHOD_WORDS[method]} am ${day(settledOn)}, ${named(account.kind === "CASH" ? "Kasse" : "Bankkonto", account.name, account.id, max)}.`,
+    payouts.length === 0 && amount === approved ? null
+      : `Anerkannt sind ${euro(approved)}${payouts.length === 0 ? "" : `, gebucht sind davon schon ${bookedWords(payouts, entries)}`}. Offen sind noch ${euro(amount)}.`,
     wish !== null && wish !== method ? `Gewünscht hat das Mitglied die Auszahlung ${METHOD_WORDS[wish]}.` : null,
     "Comvenio zahlt nichts aus, es verbucht die Auszahlung nur: Das Geld muss selbst übergeben oder überwiesen werden.",
     `Im Journal entsteht eine Ausgabe über ${euro(amount)} auf ${position.words(max)} mit eigener Journalnummer; sie wartet dort auf die Freigabe.`,
     "Der Beleg gehört danach zu dieser Buchung, und die Auslage ist erledigt. Wird die Buchung storniert, ist die Auslage wieder offen: Sie lässt sich neu erstatten, bei falschem Betrag vorher mit receipt_approve_claim berichtigen.",
     text(claim.submitted_by) === null ? null : "Das Mitglied erhält einen Hinweis.",
   ], [
-    claim.id ?? null, claim.status ?? null, claim.title ?? null, amount, claim.payout_wish ?? null, text(claim.iban)?.slice(-4) ?? null,
+    claim.id ?? null, claim.status ?? null, claim.title ?? null, amount, approved, payouts.map((entry) => ({ ...entry })), claim.payout_wish ?? null, text(claim.iban)?.slice(-4) ?? null,
     settledOn, position.state, accountId, account.name ?? null, account.kind ?? null, suspects.map((entry) => ({ ...entry })),
   ]);
 }

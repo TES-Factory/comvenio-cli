@@ -62,7 +62,11 @@ const claim = (over: Row = {}): Row => ({
   budget_position_id: null, settlement_method: null, money_account_id: null, settled_at: null, booking_entry_id: null, reject_reason: null,
   notes: null, receipt_scan_id: scanId, created_at: "2026-05-02T00:00:00Z", approved_at: null, ...over,
 });
-const approvedClaim = (over: Row = {}): Row => claim({ status: "APPROVED", approved_amount_cents: 123450, budget_position_id: positionId, approved_at: "2026-05-03T00:00:00Z", ...over });
+// open_amount_cents and payouts: ExpenseClaimRead of finance-service #212, the approved amount less the standing entries of the claim.
+const approvedClaim = (over: Row = {}): Row => claim({
+  status: "APPROVED", approved_amount_cents: 123450, open_amount_cents: over.approved_amount_cents ?? 123450, payouts: [], budget_position_id: positionId, approved_at: "2026-05-03T00:00:00Z", ...over,
+});
+const payout = (over: Row = {}): Row => ({ entry_id: suspectId, journal_number: 17, booking_date: `${thisYear}-01-02`, amount_cents: 50000, ...over });
 const scan = (over: Row = {}): Row => ({
   id: scanId, club_id: clubId, file_id: entryId, kind: "EXPENSE_CLAIM", status: "PENDING_REVIEW", submitted_by: memberId, file_sha256: "ab", ocr_result: { total_cents: 1 },
   suggestion: { position_id: positionId }, analysis_attempts: 1, expense_record_id: claimId, event_id: null, event_title: null, claim: claim(), ...over,
@@ -86,7 +90,7 @@ function service(over: Partial<State> = {}) {
   const state: State = {
     scan: scan(), claim: approvedClaim(), position: position(), plans: [plan()], accounts: [cash(), bank()], booking: () => [allowed(), allowedBank()], entries: [entry()],
     post: (request) => request.path.endsWith("/settle")
-      ? approvedClaim({ status: "PAID", iban: "…5678", account_holder: "Test Person", settlement_method: "CASH", money_account_id: cashId, booking_entry_id: entryId, settled_at: "2026-12-24T10:00:00Z" })
+      ? approvedClaim({ status: "PAID", iban: "…5678", account_holder: "Test Person", settlement_method: "CASH", money_account_id: cashId, booking_entry_id: entryId, settled_at: "2026-12-24T10:00:00Z", open_amount_cents: 0, payouts: [payout({ entry_id: entryId, amount_cents: 123450 })] })
       : scan({ status: request.path.endsWith("/analyze") ? "PROCESSING" : "APPROVED", analysis_attempts: 2, claim: null }),
     ...over,
   };
@@ -342,7 +346,7 @@ describe("expense_claim_settle", () => {
     expect(posts()).toHaveLength(1);
     expect(posts()[0]).toMatchObject({ path: `/expense-claims/${claimId}/settle`, redirect: "manual", body: { settlement_method: "CASH", money_account_id: cashId, settled_on: today, budget_position_id: positionId } });
     expect(done.result).toEqual({
-      claim_id: claimId, club_id: clubId, status: "PAID", title: "Getränke Maifest", amount_cents: 123450, approved_amount_cents: 123450, settlement_method: "CASH",
+      claim_id: claimId, club_id: clubId, status: "PAID", title: "Getränke Maifest", amount_cents: 123450, approved_amount_cents: 123450, open_amount_cents: 0, settlement_method: "CASH",
       money_account_id: cashId, budget_position_id: positionId, booking_entry_id: entryId, settled_at: "2026-12-24T10:00:00Z", receipt_scan_id: scanId, notes: null,
     });
   });
@@ -353,6 +357,40 @@ describe("expense_claim_settle", () => {
     expect(shown.safe_summary).toStartWith(`Auslage ${claimId.slice(0, 8)} erstatten: 1.000,00 € bar`);
     expect(shown.safe_summary).toContain("Gewünscht hat das Mitglied die Auszahlung per Überweisung.");
     for (const secret of [IBAN, "Test Person", memberId]) expect(JSON.stringify(shown)).not.toContain(secret);
+  });
+
+  test("the open amount counts: what is booked already is named, only the rest is paid out", async () => {
+    const booked = [payout(), payout({ entry_id: suspect2Id, journal_number: 18, amount_cents: 10000 })];
+    const { client } = service({ claim: approvedClaim({ open_amount_cents: 63450, payouts: booked }) });
+    const shown = await previewOf(toolSet(client), settle());
+    expect(shown.safe_summary).toStartWith(
+      `Auslage „Getränke Maifest“ erstatten: 634,50 € bar am ${german(today)}, Kasse „Hauptkasse“. `
+      + `Anerkannt sind 1.234,50 €, gebucht sind davon schon Nr. 17 vom 02.01.${thisYear} über 500,00 €; Nr. 18 vom 02.01.${thisYear} über 100,00 €. Offen sind noch 634,50 €. `,
+    );
+    expect(shown.safe_summary).toContain("Im Journal entsteht eine Ausgabe über 634,50 €");
+    expect(shown.effects.find((effect) => effect.type === "expense_claim_settle")).toMatchObject({ amount_cents: 63450, approved_cents: 123450, payouts: booked });
+  });
+
+  test("an older service without the open amount: said, not computed, and nothing is sent", async () => {
+    for (const over of [{ open_amount_cents: null }, { open_amount_cents: "63450" }, { open_amount_cents: -1 }, { payouts: null }, { payouts: [payout({ amount_cents: null })] }] as Row[]) {
+      const { client, posts } = service({ claim: approvedClaim(over) });
+      const error = await failure(call(toolSet(client), settle()));
+      expect([error.code, visible(error).cause], JSON.stringify(over)).toEqual(["CONFLICT", "Es wurde nichts gebucht. Der offene Betrag der Auslage ist nicht zu lesen, deshalb gibt es keine Bestätigung. Bitte später erneut versuchen."]);
+      expect(posts()).toHaveLength(0);
+    }
+    const { open_amount_cents: _open, payouts: _payouts, ...older } = approvedClaim();
+    const { client } = service({ claim: older });
+    expect(visible(await failure(call(toolSet(client), settle()))).cause).toContain("Der offene Betrag der Auslage ist nicht zu lesen");
+  });
+
+  test("nothing open: no confirmation, the entries that cover the claim are named", async () => {
+    const { client, posts } = service({ claim: approvedClaim({ open_amount_cents: 0, payouts: [payout({ amount_cents: 123450 })] }) });
+    const error = await failure(call(toolSet(client), settle()));
+    expect(error.code).toBe("CONFLICT");
+    expect(visible(error).cause).toBe(
+      `Es wurde nichts gebucht. Von der Auslage ist nichts mehr offen, gebucht sind schon Nr. 17 vom 02.01.${thisYear} über 1.234,50 €. Ist eine Buchung falsch, zuerst sie mit reverse stornieren.`,
+    );
+    expect(posts()).toHaveLength(0);
   });
 
   const accountOf = (shown: Preview) => shown.effects.find((effect) => effect.type === "expense_claim_settle")!.money_account_id;
@@ -456,6 +494,8 @@ describe("expense_claim_settle", () => {
   test("the state is read again for the confirmed call: a change refuses before the POST", async () => {
     const changes: ((state: State) => void)[] = [
       (state) => { state.claim.approved_amount_cents = 100; },
+      (state) => { state.claim.open_amount_cents = 100; },
+      (state) => { state.claim.payouts = [payout()]; },
       (state) => { state.position.name = "Sommerfest"; },
       (state) => { state.booking = () => [allowed({ id: entryId, name: "Jugendkasse" })]; },
     ];

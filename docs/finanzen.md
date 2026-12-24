@@ -198,6 +198,9 @@ und gelten für den ganzen Verein (kein `--department`).
    Standardkonto, bei `CASH` ihre einzige Kasse. Gibt es das nicht eindeutig, verlangt der Connector
    `money_account_id`; das Konto einer anderen Abteilung setzt er nie von selbst ein. Ohne
    `settled_on` gilt der heutige Tag, ohne `budget_position_id` die Position aus Schritt 3.
+   Erstattet wird der offene Betrag: der anerkannte abzüglich der Buchungen, die schon zu dieser
+   Auslage gehören. Die Vorschau nennt sie. Ist der offene Betrag nicht zu lesen oder nichts mehr
+   offen, gibt es keine Bestätigung.
 5. Schritt 3 und 4 sind kritisch: `finance run` endet mit der Vorschau. Sie nennt Auslage, Betrag,
    Position, beim Erstatten auch Geldkonto und Tag, und was im Journal geschieht. Erst `comvenio
    action confirm …` führt den Schritt aus. Vorher liest der Connector den Stand erneut; hat er sich
