@@ -29,6 +29,7 @@ const sourcePath: Record<K7Domain, string> = {
   persona: "src/commands/action.ts",
   follow: "src/commands/action.ts",
   notification: "src/commands/action.ts",
+  advertising: "src/commands/action.ts",
 };
 
 const route = (
@@ -955,6 +956,101 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
   "cai.notification.01.inbox": definition({
     action_id: "cai.notification.01.inbox", domain: "notification", source_action: "notification inbox", scopes: CLUB_READ,
     permission: policy([], "optional", true), routes: [route(null, "GET", "notify", "/notifications/inbox")],
+  }),
+  // Platform advertising of a firm (contract advertising-portal v2, feature 2026-12-24-1/S8): the service acts for the
+  // signed-in person's own advertising account, so no club right is involved. A step that binds, costs or takes a paid
+  // ad out of sight shows a preview; every write reads the own accounts first (advertising.ts).
+  "cai.advertising.01.account_list": definition({
+    action_id: "cai.advertising.01.account_list", domain: "advertising", source_action: "advertising account-list", scopes: CLUB_READ,
+    permission: policy([], "optional", true),
+    routes: [route(null, "GET", "marketing", "/advertisers/mine")],
+  }),
+  "cai.advertising.02.package_list": definition({
+    action_id: "cai.advertising.02.package_list", domain: "advertising", source_action: "advertising package-list", scopes: CLUB_READ,
+    permission: policy([], "optional", true),
+    routes: [route(null, "GET", "marketing", "/packages/")],
+  }),
+  "cai.advertising.03.campaign_list": definition({
+    action_id: "cai.advertising.03.campaign_list", domain: "advertising", source_action: "advertising campaign-list", scopes: CLUB_READ,
+    permission: policy([], "optional", true),
+    routes: [route(null, "GET", "marketing", "/advertisers/mine", "preflight"), route(null, "GET", "marketing", "/campaigns/")],
+  }),
+  "cai.advertising.04.campaign_show": definition({
+    action_id: "cai.advertising.04.campaign_show", domain: "advertising", source_action: "advertising campaign-show", scopes: CLUB_READ,
+    permission: policy([], "optional", true),
+    routes: [route(null, "GET", "marketing", "/advertisers/mine", "preflight"),
+      route(null, "GET", "marketing", "/campaigns/{campaign_id}"),
+      route(null, "GET", "marketing", "/campaigns/{campaign_id}/creatives/")],
+  }),
+  "cai.advertising.05.booking_list": definition({
+    action_id: "cai.advertising.05.booking_list", domain: "advertising", source_action: "advertising booking-list", scopes: CLUB_READ,
+    permission: policy([], "optional", true),
+    routes: [route(null, "GET", "marketing", "/advertisers/mine", "preflight"), route(null, "GET", "marketing", "/bookings/")],
+  }),
+  "cai.advertising.06.campaign_create": definition({
+    action_id: "cai.advertising.06.campaign_create", domain: "advertising", source_action: "advertising campaign-create", scopes: CLUB_WRITE,
+    permission: policy([], "optional", true), risk: "reversible_write",
+    routes: [route(null, "GET", "marketing", "/advertisers/mine", "preflight"), route(null, "POST", "marketing", "/campaigns/")],
+  }),
+  "cai.advertising.07.campaign_update": definition({
+    action_id: "cai.advertising.07.campaign_update", domain: "advertising", source_action: "advertising campaign-update", scopes: CLUB_WRITE,
+    permission: policy([], "optional", true), risk: "reversible_write",
+    routes: [route(null, "GET", "marketing", "/advertisers/mine", "preflight"),
+      route(null, "GET", "marketing", "/campaigns/{campaign_id}", "preflight"),
+      route(null, "PATCH", "marketing", "/campaigns/{campaign_id}")],
+  }),
+  "cai.advertising.08.creative_create": definition({
+    action_id: "cai.advertising.08.creative_create", domain: "advertising", source_action: "advertising creative-create", scopes: CLUB_WRITE,
+    permission: policy([], "optional", true), risk: "reversible_write",
+    routes: [route(null, "GET", "marketing", "/advertisers/mine", "preflight"),
+      route(null, "GET", "marketing", "/campaigns/{campaign_id}", "preflight"),
+      route(null, "POST", "marketing", "/campaigns/{campaign_id}/creatives/")],
+  }),
+  "cai.advertising.09.creative_update": definition({
+    action_id: "cai.advertising.09.creative_update", domain: "advertising", source_action: "advertising creative-update", scopes: CLUB_WRITE,
+    permission: policy([], "optional", true), risk: "critical_write",
+    routes: [route(null, "GET", "marketing", "/advertisers/mine", "preflight"),
+      route(null, "GET", "marketing", "/campaigns/{campaign_id}", "preflight"),
+      route(null, "GET", "marketing", "/campaigns/{campaign_id}/creatives/", "preflight"),
+      route(null, "PATCH", "marketing", "/campaigns/{campaign_id}/creatives/{creative_id}")],
+  }),
+  "cai.advertising.10.campaign_submit": definition({
+    action_id: "cai.advertising.10.campaign_submit", domain: "advertising", source_action: "advertising campaign-submit", scopes: CLUB_WRITE,
+    permission: policy([], "optional", true), risk: "critical_write",
+    routes: [route(null, "GET", "marketing", "/advertisers/mine", "preflight"),
+      route(null, "GET", "marketing", "/campaigns/{campaign_id}", "preflight"),
+      route(null, "GET", "marketing", "/campaigns/{campaign_id}/creatives/", "preflight"),
+      route(null, "GET", "marketing", "/packages/{package_id}", "preflight"),
+      route(null, "POST", "marketing", "/campaigns/{campaign_id}/submit")],
+  }),
+  "cai.advertising.11.campaign_pause": definition({
+    action_id: "cai.advertising.11.campaign_pause", domain: "advertising", source_action: "advertising campaign-pause", scopes: CLUB_WRITE,
+    permission: policy([], "optional", true), risk: "critical_write",
+    routes: [route(null, "GET", "marketing", "/advertisers/mine", "preflight"),
+      route(null, "GET", "marketing", "/campaigns/{campaign_id}", "preflight"),
+      route(null, "POST", "marketing", "/campaigns/{campaign_id}/pause")],
+  }),
+  "cai.advertising.12.campaign_resume": definition({
+    action_id: "cai.advertising.12.campaign_resume", domain: "advertising", source_action: "advertising campaign-resume", scopes: CLUB_WRITE,
+    permission: policy([], "optional", true), risk: "reversible_write",
+    routes: [route(null, "GET", "marketing", "/advertisers/mine", "preflight"),
+      route(null, "GET", "marketing", "/campaigns/{campaign_id}", "preflight"),
+      route(null, "POST", "marketing", "/campaigns/{campaign_id}/resume")],
+  }),
+  "cai.advertising.13.offer_cancel": definition({
+    action_id: "cai.advertising.13.offer_cancel", domain: "advertising", source_action: "advertising offer-cancel", scopes: CLUB_WRITE,
+    permission: policy([], "optional", true), risk: "critical_write",
+    routes: [route(null, "GET", "marketing", "/advertisers/mine", "preflight"),
+      route(null, "GET", "marketing", "/campaigns/{campaign_id}", "preflight"),
+      route(null, "POST", "marketing", "/bookings/{booking_id}/cancel")],
+  }),
+  "cai.advertising.14.offer_request": definition({
+    action_id: "cai.advertising.14.offer_request", domain: "advertising", source_action: "advertising offer-request", scopes: CLUB_WRITE,
+    permission: policy([], "optional", true), risk: "critical_write",
+    routes: [route(null, "GET", "marketing", "/advertisers/mine", "preflight"),
+      route(null, "GET", "marketing", "/campaigns/{campaign_id}", "preflight"),
+      route(null, "GET", "marketing", "/packages/{package_id}", "preflight"),
+      route(null, "POST", "marketing", "/campaigns/{campaign_id}/request-offer")],
   }),
 });
 

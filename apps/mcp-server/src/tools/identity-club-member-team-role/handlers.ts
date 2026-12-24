@@ -9,6 +9,7 @@ import type {
   ComvenioHttpMethod,
 } from "@comvenio/comvenio-client";
 
+import { ADVERTISING_HANDLERS, ADVERTISING_PREPARERS } from "./advertising.ts";
 import {
   redactAssignment,
   redactClubSettings,
@@ -788,6 +789,7 @@ export const K7_CONFIRMATION_PREPARERS: Readonly<Partial<Record<K7ActionId, K7Co
   "cai.club.44.studio_share_revoke": prepareStudioShareRevoke,
   "cai.club.46.studio_sign_in_permission_set": prepareSignInSet,
   "cai.club.47.studio_sign_in_permission_revoke": prepareSignInRevoke,
+  ...ADVERTISING_PREPARERS,
 });
 
 const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
@@ -1869,6 +1871,7 @@ const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
     if (typeof data.limit === "number") query.limit = String(data.limit);
     return rows(await request(client, context, "GET", "notify", "/notifications/inbox", { query }));
   },
+  ...ADVERTISING_HANDLERS,
 };
 
 /** limit/offset of a follow list, only when given (the user-service defaults to 50 and 0). */

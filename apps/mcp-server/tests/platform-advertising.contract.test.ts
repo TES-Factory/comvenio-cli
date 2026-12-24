@@ -1,0 +1,752 @@
+// Contract advertising-portal v2 (accepted 2026-12-24), party comvenio-cli; feature 2026-12-24-1/S8, criterion K13:
+// a firm reads its advertising accounts, the packages, its campaigns and bookings, creates and changes campaign and
+// creative, submits, pauses, resumes, cancels an offer and asks for a new one. Nothing Comvenio does itself (verify,
+// review, offer, payment, activation, refund, figures) has an action.
+// The marketing-service is built in parallel: every answer here is a sample of the contract's forms (§ 3 to § 6),
+// served through the real API client, so the refusals pass the real error reading. Synthetic values only.
+import { afterEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import type { CapabilitySnapshot } from "@comvenio/auth";
+import { createComvenioApiClient } from "@comvenio/comvenio-client";
+import { isConnectorError, publicReasonSentence, type RequestContext } from "@comvenio/connector-contracts";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+
+import { DEVELOPMENT_RELEASED_ACTION_IDS } from "../src/development-only.ts";
+import { availableIn, domainToolName, fullDomainReviewToolSummaries } from "../src/domain-runtime.ts";
+import { InMemoryDomainStateStore } from "../src/domain-state-store.ts";
+import type { StatelessTransportContext } from "../src/http/types.ts";
+import { publicToolError } from "../src/public-tool-error.ts";
+import { createRuntimeServer, publishedRuntimeToolNames } from "../src/runtime-tools.ts";
+import { ADVERTISING_CATEGORIES } from "../src/tools/identity-club-member-team-role/advertising.ts";
+import { K7_ACTION_DEFINITIONS, K7_ACTION_IDS, K7_ACTION_SCHEMAS, createK7ToolSets } from "../src/tools/identity-club-member-team-role/index.ts";
+import { containsSensitiveRawValue } from "../src/widgets/confirmation/projector.ts";
+
+const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+
+const club = "a1a1a1a1-1111-4111-8111-111111111111";
+const subject = "a2a2a2a2-2222-4222-8222-222222222222";
+const firm = "b1b1b1b1-1111-4111-8111-111111111111";
+const otherFirm = "b2b2b2b2-2222-4222-8222-222222222222";
+const clubSponsor = "b3b3b3b3-3333-4333-8333-333333333333";
+const campaignId = "c1c1c1c1-1111-4111-8111-111111111111";
+const packageId = "d1d1d1d1-1111-4111-8111-111111111111";
+const creativeId = "e1e1e1e1-1111-4111-8111-111111111111";
+const olderCreative = "e2e2e2e2-2222-4222-8222-222222222222";
+const bookingId = "f1f1f1f1-1111-4111-8111-111111111111";
+const newBookingId = "f2f2f2f2-2222-4222-8222-222222222222";
+const imageId = "f3f3f3f3-3333-4333-8333-333333333333";
+
+const ACCOUNTS = "cai.advertising.01.account_list" as const;
+const PACKAGES = "cai.advertising.02.package_list" as const;
+const CAMPAIGNS = "cai.advertising.03.campaign_list" as const;
+const SHOW = "cai.advertising.04.campaign_show" as const;
+const BOOKINGS = "cai.advertising.05.booking_list" as const;
+const CREATE = "cai.advertising.06.campaign_create" as const;
+const UPDATE = "cai.advertising.07.campaign_update" as const;
+const CREATIVE_CREATE = "cai.advertising.08.creative_create" as const;
+const CREATIVE_UPDATE = "cai.advertising.09.creative_update" as const;
+const SUBMIT = "cai.advertising.10.campaign_submit" as const;
+const PAUSE = "cai.advertising.11.campaign_pause" as const;
+const RESUME = "cai.advertising.12.campaign_resume" as const;
+const CANCEL = "cai.advertising.13.offer_cancel" as const;
+const REQUEST = "cai.advertising.14.offer_request" as const;
+const ALL = [ACCOUNTS, PACKAGES, CAMPAIGNS, SHOW, BOOKINGS, CREATE, UPDATE, CREATIVE_CREATE, CREATIVE_UPDATE, SUBMIT, PAUSE, RESUME, CANCEL, REQUEST] as const;
+type Id = (typeof ALL)[number];
+
+// ── the contract's forms ─────────────────────────────────────────────────
+
+type Row = Record<string, any>;
+const account = (over: Row = {}): Row => ({
+  id: firm, club_id: null, club_department_id: null, company_name: "Radhaus Quendler", website_url: "https://radhaus.example",
+  contact_email: "laden@radhaus.example", contact_person: "Kim Quendler", contact_phone: null, address: "Marktstraße 4, 94315 Musterstadt",
+  organization_type: "company", logo_file_id: null, is_verified: true, verification_state: "verified", verification_note: null,
+  last_mail: { event: "account_verified", sent: true, at: "2026-12-20T09:00:00Z" },
+  created_at: "2026-12-19T09:00:00Z", updated_at: "2026-12-20T09:00:00Z", ...over,
+});
+const pack = (over: Row = {}): Row => ({
+  id: packageId, name: "Startseite 30", description: "30 Tage in den Neuigkeiten", price_cents: 79_000, duration_days: 30, min_duration_days: 30,
+  included_impressions: 5_000, max_target_categories: 3, is_active: true, is_featured: true, sort_order: 1, allowed_placements: ["USER_TIMELINE"],
+  cpm_cents: 0, cpc_cents: 0, ...over,
+});
+const booking = (over: Row = {}): Row => ({
+  id: bookingId, campaign_id: campaignId, campaign_name: "Frühjahrscheck", advertiser_id: firm, company_name: "Radhaus Quendler",
+  package_id: packageId, package_name: "Startseite 30", status: "pending_payment", price_cents: 79_000, price_paid_cents: 79_000,
+  is_paid: false, paid_on: null, payment_reference: null, offer_valid_until: "2027-01-20", offer_expired: false, duration_days: 30,
+  included_impressions: 5_000, delivered_impressions: 0, clicks: 0, starts_on: null, ends_on: null, booked_at: "2027-01-06T09:00:00Z",
+  cancelled_at: null, cancellation_note: null, refund_cents: null, refunded_at: null, legacy: false, ...over,
+});
+const running = (over: Row = {}): Row => booking({
+  status: "active", is_paid: true, paid_on: "2027-01-08", starts_on: "2027-01-10", ends_on: "2027-02-08", delivered_impressions: 1_200, clicks: 14, ...over,
+});
+const campaign = (over: Row = {}): Row => ({
+  id: campaignId, advertiser_id: firm, company_name: "Radhaus Quendler", name: "Frühjahrscheck", status: "draft", delivery_blocked: null,
+  paused_by: null, pause_note: null, paused_at: null, requested_package_id: packageId, requested_package_name: "Startseite 30",
+  requested_start_on: "2027-02-01", targeting_config: { categories: ["FUSSBALL", "RADSPORT"], postal_prefixes: ["94"] }, content_version: 3,
+  offer_requested_at: null, review_note: null, reviewed_at: null, submitted_at: null, content_changed_at: "2027-01-02T09:00:00Z",
+  created_at: "2027-01-01T09:00:00Z", booking: null,
+  // Old fields of v1 stay in the answer and have no effect (§ 4.3).
+  campaign_source: "platform_network", total_budget_cents: 0, spent_budget_cents: 0, cost_per_mille_cents: 0, cost_per_click_cents: 0,
+  impression_limit: null, starts_at: null, ends_at: null, impression_count: 0, click_count: 0, ...over,
+});
+const creative = (over: Row = {}): Row => ({
+  id: creativeId, campaign_id: campaignId, placement_type: "USER_TIMELINE", title: "Rad fertig für den Frühling", body: "Check für 49 Euro, ohne Termin.",
+  cta_text: "Mehr erfahren", cta_url: "https://radhaus.example/check", hero_image_file_id: null, hero_image_url: null, layout_variant: "IMAGE_TOP",
+  created_at: "2027-01-02T09:00:00Z", ...over,
+});
+
+type Sent = { method: string; path: string; query: Record<string, string>; body: unknown };
+type World = {
+  accounts?: Row[]; packages?: Row[]; campaign?: Row | null; creatives?: Row[]; campaigns?: Row[]; bookings?: Row[];
+  /** Answers by "METHOD path" (without the service prefix); they win over the world. */
+  answers?: Record<string, (body: any) => Response>;
+};
+
+/** The marketing-service of the contract, as far as a firm uses it. */
+function marketing(world: World) {
+  const sent: Sent[] = [];
+  const respond = (method: string, target: URL, body: unknown): Response => {
+    const path = target.pathname.replace(/^\/marketing/u, "");
+    sent.push({ method, path, query: Object.fromEntries(target.searchParams), body });
+    const own = world.answers?.[`${method} ${path}`];
+    if (own) return own(body);
+    const one = world.campaign === undefined ? campaign() : world.campaign;
+    if (method === "GET") {
+      if (path === "/advertisers/mine") return Response.json(world.accounts ?? [account()]);
+      if (path === "/packages/") return Response.json(world.packages ?? [pack()]);
+      if (path === "/campaigns/") return Response.json(world.campaigns ?? (one ? [one] : []));
+      if (path === "/bookings/") return Response.json(world.bookings ?? []);
+      if (path === `/campaigns/${campaignId}` && one) return Response.json(one);
+      if (path === `/campaigns/${campaignId}/creatives/`) return Response.json(world.creatives ?? [creative()]);
+      const found = (world.packages ?? [pack()]).find((entry) => path === `/packages/${entry.id}`);
+      if (found) return Response.json(found);
+      return Response.json({ detail: "Not found" }, { status: 404 });
+    }
+    return Response.json({ detail: "unexpected" }, { status: 500 });
+  };
+  const fetchImpl = (async (url: string | URL | Request, init?: RequestInit) => {
+    const target = new URL(url instanceof Request ? url.url : String(url));
+    return respond(String(init?.method ?? "GET"), target, init?.body ? JSON.parse(String(init.body)) : null);
+  }) as unknown as typeof fetch;
+  return { sent, fetch: fetchImpl, writes: () => sent.filter((entry) => entry.method !== "GET") };
+}
+
+const context: RequestContext = {
+  request_id: "a9a9a9a9-1111-4111-8111-111111111111", surface: "mcp", provider: "openai", subject_id: subject,
+  oauth_grant_id: "a8a8a8a8-2222-4222-8222-222222222222", club_id: club, department_id: null,
+  scopes: ["club.read", "club.write"], capability_version: "C".repeat(43), locale: "de-DE", timezone: "Europe/Berlin",
+};
+function snapshot(): CapabilitySnapshot {
+  const now = new Date();
+  // No right in the club: the actions belong to the person with an advertising account.
+  return {
+    subject_id: subject, member_id: "a7a7a7a7-3333-4333-8333-333333333333", club_id: club, department_ids: [], permissions: {}, sources: [],
+    capability_version: "C".repeat(43), generated_at: now.toISOString(), observed_at: now.toISOString(), expires_at: new Date(now.getTime() + 60_000).toISOString(),
+  };
+}
+function toolSet(service: ReturnType<typeof marketing>) {
+  const client = createComvenioApiClient({ gatewayBaseUrl: "https://api.example.test" }, { fetch: service.fetch, sleep: async () => {} });
+  return createK7ToolSets({ client, write_safety: { async execute(_request, mutation) { return mutation(); } } }).advertising;
+}
+const call = (action_id: Id, input: Row) => ({ action_id, input: { club_id: club, ...input }, context, capability_snapshot: snapshot() });
+
+async function run(id: Id, input: Row, world: World = {}, bound?: Record<string, any>) {
+  const service = marketing(world);
+  const { result } = await toolSet(service).execute({ ...call(id, input), ...(bound ? { bound } : {}) });
+  return { result: result as any, service };
+}
+async function preview(id: Id, input: Row, world: World = {}) {
+  const service = marketing(world);
+  const prepared = await toolSet(service).prepareConfirmation(call(id, input));
+  return { ...prepared!, service };
+}
+async function refused(work: Promise<unknown>) {
+  try {
+    await work;
+  } catch (error) {
+    if (!isConnectorError(error)) throw error;
+    return error;
+  }
+  throw new Error("not refused");
+}
+const shown = (error: unknown, id: Id) =>
+  publicToolError(context, "https://mcpdev.comvenio.app", error, K7_ACTION_DEFINITIONS[id].risk_class === "read" ? "read" : "write", id)
+    .structuredContent as Record<string, string>;
+const json = (body: unknown, status = 200) => () => Response.json(body, { status });
+
+// ── definitions ──────────────────────────────────────────────────────────
+
+describe("the firm's actions and nothing of Comvenio (contract head, party comvenio-cli)", () => {
+  test("fourteen actions for the signed-in person: no club right, club.read to read, club.write to write", () => {
+    expect(K7_ACTION_IDS.filter((id) => id.startsWith("cai.advertising."))).toEqual([...ALL]);
+    const risks: Record<Id, string> = {
+      [ACCOUNTS]: "read", [PACKAGES]: "read", [CAMPAIGNS]: "read", [SHOW]: "read", [BOOKINGS]: "read",
+      [CREATE]: "reversible_write", [UPDATE]: "reversible_write", [CREATIVE_CREATE]: "reversible_write", [RESUME]: "reversible_write",
+      [CREATIVE_UPDATE]: "critical_write", [SUBMIT]: "critical_write", [PAUSE]: "critical_write", [CANCEL]: "critical_write", [REQUEST]: "critical_write",
+    };
+    for (const id of ALL) {
+      const definition = K7_ACTION_DEFINITIONS[id];
+      expect([id, definition.risk_class as string]).toEqual([id, risks[id]]);
+      expect(definition.domain).toBe("advertising");
+      expect(definition.confirmation).toBe(risks[id] === "critical_write" ? "required" : "none");
+      expect(definition.required_scopes).toEqual([risks[id] === "read" ? "club.read" : "club.write"]);
+      expect(definition.permission_policy.all_of).toEqual([]);
+      expect(definition.permission_policy.owner_or_self_allowed).toBe(true);
+      expect(definition.backend_routes.every((route) => route.service === "marketing")).toBe(true);
+    }
+  });
+
+  test("no route of an act of Comvenio: review, verify, booking, payment, activation, packages, figures, settings", () => {
+    const writes = ALL.flatMap((id) => K7_ACTION_DEFINITIONS[id].backend_routes)
+      .filter((route) => route.purpose === "mutation").map((route) => `${route.method} ${route.normalized_path_template}`);
+    expect([...new Set(writes)].sort()).toEqual([
+      "PATCH /campaigns/{campaign_id}",
+      "PATCH /campaigns/{campaign_id}/creatives/{creative_id}",
+      "POST /bookings/{booking_id}/cancel",
+      "POST /campaigns/",
+      "POST /campaigns/{campaign_id}/creatives/",
+      "POST /campaigns/{campaign_id}/pause",
+      "POST /campaigns/{campaign_id}/request-offer",
+      "POST /campaigns/{campaign_id}/resume",
+      "POST /campaigns/{campaign_id}/submit",
+    ]);
+    const paths = ALL.flatMap((id) => K7_ACTION_DEFINITIONS[id].backend_routes).map((route) => route.normalized_path_template).join(" ");
+    for (const word of ["review", "verify", "payment", "activate", "analytics", "config", "stop", "/book ", "/bookings "]) expect(`${paths} `).not.toContain(word);
+  });
+
+  test("DEV only until the release of contract v2 on PROD", () => {
+    for (const id of ALL) {
+      expect(DEVELOPMENT_RELEASED_ACTION_IDS.has(id)).toBe(true);
+      expect(availableIn(id, "production")).toBe(false);
+      expect(availableIn(id, "development")).toBe(true);
+    }
+  });
+
+  test("inputs are strict and follow the contract's fields", () => {
+    const ok = (id: Id, input: Row) => K7_ACTION_SCHEMAS[id].input.safeParse({ club_id: club, ...input }).success;
+    expect(ok(ACCOUNTS, {})).toBe(true);
+    expect(ok(ACCOUNTS, { advertiser_id: firm })).toBe(false);
+    expect(ok(CAMPAIGNS, {})).toBe(false);
+    expect(ok(CAMPAIGNS, { advertiser_id: firm, status: "scheduled" })).toBe(true);
+    expect(ok(CAMPAIGNS, { advertiser_id: firm, status: "running" })).toBe(false);
+    expect(ok(BOOKINGS, { advertiser_id: firm, status: "pending_payment" })).toBe(true);
+    const create = { advertiser_id: firm, name: "Anzeige vom 02.01." };
+    expect(ok(CREATE, create)).toBe(true);
+    expect(ok(CREATE, { ...create, name: "x".repeat(101) })).toBe(false);
+    expect(ok(CREATE, { ...create, requested_start_on: "2027-02-01", requested_package_id: packageId })).toBe(true);
+    expect(ok(CREATE, { ...create, requested_start_on: "01.02.2027" })).toBe(false);
+    expect(ok(CREATE, { ...create, targeting_config: { categories: ["FUSSBALL"], postal_prefixes: ["94", "943"] } })).toBe(true);
+    expect(ok(CREATE, { ...create, targeting_config: { categories: ["KIRCHE"], postal_prefixes: [] } })).toBe(false);
+    // Four digits could point at a single club (§ 4.3).
+    expect(ok(CREATE, { ...create, targeting_config: { categories: [], postal_prefixes: ["9431"] } })).toBe(false);
+    expect(ok(CREATE, { ...create, targeting_config: { categories: [], postal_prefixes: Array.from({ length: 21 }, (_, i) => String(10 + i)) } })).toBe(false);
+    expect(ok(CREATE, { ...create, targeting_config: { categories: [], postal_prefixes: [], age: 18 } })).toBe(false);
+    expect(ok(CREATE, { ...create, total_budget_cents: 1 })).toBe(false);
+    expect(ok(UPDATE, { campaign_id: campaignId, changes: {} })).toBe(false);
+    expect(ok(UPDATE, { campaign_id: campaignId, changes: { status: "active" } })).toBe(false);
+    expect(ok(CREATIVE_CREATE, { campaign_id: campaignId, creative: { title: "x".repeat(81) } })).toBe(false);
+    expect(ok(CREATIVE_CREATE, { campaign_id: campaignId, creative: { title: "Titel", body: "x".repeat(201) } })).toBe(false);
+    // Addresses of images are never taken (§ 5).
+    expect(ok(CREATIVE_CREATE, { campaign_id: campaignId, creative: { title: "Titel", hero_image_url: "https://radhaus.example/a.png" } })).toBe(false);
+    expect(ok(CREATIVE_UPDATE, { campaign_id: campaignId, changes: {} })).toBe(false);
+    expect(ok(CREATIVE_UPDATE, { campaign_id: campaignId, changes: { hero_image_file_id: null } })).toBe(true);
+    expect(ok(PAUSE, { campaign_id: campaignId, note: "x" })).toBe(false);
+  });
+
+  test("the categories are those of appendix A", () => {
+    expect(ADVERTISING_CATEGORIES).toHaveLength(32);
+    expect(new Set(ADVERTISING_CATEGORIES).size).toBe(32);
+    for (const key of ["FUSSBALL", "BOGENSCHIESSEN", "MUSIK", "FOTOGRAFIE"]) expect(ADVERTISING_CATEGORIES as readonly string[]).toContain(key);
+  });
+});
+
+// ── reads ────────────────────────────────────────────────────────────────
+
+describe("reads", () => {
+  test("accounts: the own ones with their state; a club sponsor never appears (A1)", async () => {
+    const { result, service } = await run(ACCOUNTS, {}, { accounts: [account(), account({ id: clubSponsor, club_id: club, company_name: "Vereinssponsor" })] });
+    expect(service.sent).toEqual([{ method: "GET", path: "/advertisers/mine", query: {}, body: null }]);
+    expect(result).toHaveLength(1);
+    expect(result[0]).toMatchObject({ id: firm, company_name: "Radhaus Quendler", is_verified: true, verification_state: "verified" });
+    expect(result[0]).not.toHaveProperty("club_id");
+    expect(result[0]).not.toHaveProperty("last_mail");
+  });
+
+  test("packages: price, term and the upper limit of impressions; the old CPM fields stay out", async () => {
+    const { result, service } = await run(PACKAGES, {});
+    expect(service.sent.map((entry) => [entry.method, entry.path])).toEqual([["GET", "/packages/"]]);
+    expect(result).toEqual([{
+      id: packageId, name: "Startseite 30", description: "30 Tage in den Neuigkeiten", price_cents: 79_000, duration_days: 30,
+      included_impressions: 5_000, max_target_categories: 3, is_featured: true, allowed_placements: ["USER_TIMELINE"],
+    }]);
+  });
+
+  test("campaigns and bookings of one own account, with the derived state as filter", async () => {
+    const list = await run(CAMPAIGNS, { advertiser_id: firm, status: "active" }, { campaigns: [campaign({ status: "active", booking: running() })] });
+    expect(list.service.sent.at(-1)).toMatchObject({ path: "/campaigns/", query: { advertiser_id: firm, status: "active" } });
+    expect(list.result[0]).toMatchObject({ id: campaignId, status: "active", booking: { status: "active", ends_on: "2027-02-08", delivered_impressions: 1_200 } });
+    // The old money fields have no effect any more and would name a second price (A4).
+    for (const old of ["campaign_source", "total_budget_cents", "spent_budget_cents", "cost_per_mille_cents", "impression_limit"]) expect(list.result[0]).not.toHaveProperty(old);
+    expect(list.result[0].booking).not.toHaveProperty("price_paid_cents");
+    const bookings = await run(BOOKINGS, { advertiser_id: firm }, { bookings: [booking({ offer_expired: true })] });
+    expect(bookings.service.sent.at(-1)).toMatchObject({ path: "/bookings/", query: { advertiser_id: firm } });
+    expect(bookings.result[0]).toMatchObject({ id: bookingId, price_cents: 79_000, offer_expired: true });
+  });
+
+  test("a campaign with its one creative; of several old ones the oldest counts (§ 5)", async () => {
+    const { result } = await run(SHOW, { campaign_id: campaignId }, { creatives: [creative(), creative({ id: olderCreative, created_at: "2026-05-01T09:00:00Z" })] });
+    expect(result.campaign).toMatchObject({ id: campaignId, status: "draft", content_version: 3, booking: null });
+    expect(result.creative).toMatchObject({ id: olderCreative, cta_url: "https://radhaus.example/check" });
+    expect((await run(SHOW, { campaign_id: campaignId }, { creatives: [] })).result.creative).toBeNull();
+  });
+
+  test("an answer without the fields of v2 is no released answer, never an invented state", async () => {
+    const { booking: _booking, ...v1 } = campaign();
+    const error = await refused(run(CAMPAIGNS, { advertiser_id: firm }, { campaigns: [v1] }));
+    expect(error.code).toBe("UPSTREAM_UNAVAILABLE");
+    expect((await refused(run(CAMPAIGNS, { advertiser_id: firm }, { campaigns: [campaign({ status: "stopped" })] }))).code).toBe("UPSTREAM_UNAVAILABLE");
+  });
+
+  test("a failing service is an error, never an empty list", async () => {
+    const down = { answers: { "GET /advertisers/mine": json({ detail: "x" }, 503) } };
+    expect((await refused(run(ACCOUNTS, {}, down))).code).toBe("UPSTREAM_UNAVAILABLE");
+    expect((await refused(run(CAMPAIGNS, { advertiser_id: firm }, down))).code).toBe("UPSTREAM_UNAVAILABLE");
+  });
+});
+
+// ── only the own account (A6) ────────────────────────────────────────────
+
+describe("only the own advertising account (A6), also for a platform administrator", () => {
+  const foreign = { campaign: campaign({ advertiser_id: otherFirm }) };
+  const inputs: Array<[Id, Row, boolean]> = [
+    [CAMPAIGNS, { advertiser_id: otherFirm }, false], [BOOKINGS, { advertiser_id: otherFirm }, false],
+    [CREATE, { advertiser_id: otherFirm, name: "X" }, false], [SHOW, { campaign_id: campaignId }, false],
+    [UPDATE, { campaign_id: campaignId, changes: { name: "X" } }, false],
+    [CREATIVE_CREATE, { campaign_id: campaignId, creative: { title: "X" } }, false], [RESUME, { campaign_id: campaignId }, false],
+    [CREATIVE_UPDATE, { campaign_id: campaignId, changes: { title: "X" } }, true], [SUBMIT, { campaign_id: campaignId }, true],
+    [PAUSE, { campaign_id: campaignId }, true], [CANCEL, { campaign_id: campaignId }, true], [REQUEST, { campaign_id: campaignId }, true],
+  ];
+  test.each(inputs)("%s refuses a foreign id with the same words as the service, nothing is written", async (id, input, critical) => {
+    // The service would answer (as it does for the platform): the connector still acts only for an own account.
+    const service = marketing(foreign);
+    const set = toolSet(service);
+    const error = await refused(critical ? set.prepareConfirmation(call(id, input)) : set.execute(call(id, input)));
+    expect([error.code, error.detail]).toEqual(["PERMISSION_DENIED", "advertising_access_required"]);
+    expect(service.writes()).toEqual([]);
+    // The refusal of the service itself reads the same, so nothing tells whether the id exists.
+    const said = await refused((critical ? preview : run)(id, input, { answers: {
+      [`GET /campaigns/${campaignId}`]: json({ detail: "Advertiser access required" }, 403),
+    } }));
+    expect(shown(said, id)).toEqual(shown(error, id));
+    expect(shown(error, id).message).toContain("Werbekonto");
+  });
+
+  test("a club sponsor is no advertising account (A1)", async () => {
+    const world = { accounts: [account({ id: clubSponsor, club_id: club })] };
+    expect((await refused(run(CAMPAIGNS, { advertiser_id: clubSponsor }, world))).detail).toBe("advertising_access_required");
+    const said = await refused(run(CREATE, { advertiser_id: firm, name: "X" }, { answers: { "POST /campaigns/": json({ detail: { code: "club_sponsor_no_platform_ads", message: "intern" } }, 409) } }));
+    expect(shown(said, CREATE)).toMatchObject({ code: "CONFLICT", detail: "advertising_club_sponsor" });
+    expect(JSON.stringify(shown(said, CREATE))).not.toContain("intern");
+  });
+});
+
+// ── writes without preview ───────────────────────────────────────────────
+
+describe("creating and changing", () => {
+  test("a campaign is created with the contract's fields only", async () => {
+    const input = { advertiser_id: firm, name: "Frühjahrscheck", requested_package_id: packageId, requested_start_on: "2027-02-01", targeting_config: { categories: ["RADSPORT"], postal_prefixes: ["94"] } };
+    const { result, service } = await run(CREATE, input, { answers: { "POST /campaigns/": json(campaign(), 201) } });
+    expect(service.writes()).toEqual([{ method: "POST", path: "/campaigns/", query: {}, body: input }]);
+    expect(result).toMatchObject({ id: campaignId, status: "draft" });
+  });
+
+  test("a change sends only what was named; no start day is null", async () => {
+    const { service } = await run(UPDATE, { campaign_id: campaignId, changes: { requested_start_on: null } }, { answers: { [`PATCH /campaigns/${campaignId}`]: json(campaign({ requested_start_on: null })) } });
+    expect(service.writes()).toEqual([{ method: "PATCH", path: `/campaigns/${campaignId}`, query: {}, body: { requested_start_on: null } }]);
+  });
+
+  test("the package is fixed after the booking: booking_exists has its sentence", async () => {
+    const error = await refused(run(UPDATE, { campaign_id: campaignId, changes: { requested_package_id: packageId } }, { answers: { [`PATCH /campaigns/${campaignId}`]: json({ detail: { code: "booking_exists" } }, 409) } }));
+    expect(shown(error, UPDATE)).toMatchObject({ code: "CONFLICT", detail: "advertising_booking_exists" });
+  });
+
+  test("the creative is created without a placement; a second one and a bad link are named", async () => {
+    const path = `/campaigns/${campaignId}/creatives/`;
+    const input = { campaign_id: campaignId, creative: { title: "Rad fertig", body: "Check", cta_url: "https://radhaus.example", hero_image_file_id: imageId } };
+    const made = await run(CREATIVE_CREATE, input, { answers: { [`POST ${path}`]: json(creative({ hero_image_file_id: imageId }), 201) } });
+    expect(made.service.writes()).toEqual([{ method: "POST", path, query: {}, body: input.creative }]);
+    expect(made.result).toMatchObject({ id: creativeId, hero_image_file_id: imageId });
+    expect(made.result).not.toHaveProperty("hero_image_url");
+    const second = await refused(run(CREATIVE_CREATE, input, { answers: { [`POST ${path}`]: json({ detail: { code: "creative_exists" } }, 409) } }));
+    expect(shown(second, CREATIVE_CREATE).detail).toBe("advertising_creative_exists");
+    for (const detail of ["invalid_link", { code: "invalid_link" }]) {
+      const link = await refused(run(CREATIVE_CREATE, input, { answers: { [`POST ${path}`]: json({ detail }, 422) } }));
+      expect(shown(link, CREATIVE_CREATE)).toMatchObject({ code: "VALIDATION_FAILED", detail: "advertising_invalid_link" });
+      expect(shown(link, CREATIVE_CREATE).message).toContain("https://");
+    }
+  });
+
+  test("an account that is not verified is named, not a missing right in the club", async () => {
+    const error = await refused(run(CREATE, { advertiser_id: firm, name: "X" }, { answers: { "POST /campaigns/": json({ detail: "Advertiser verification required" }, 403) } }));
+    expect(shown(error, CREATE)).toMatchObject({ code: "PERMISSION_DENIED", detail: "advertising_verification_required" });
+    expect(shown(error, CREATE).message).toContain("verifiziert");
+    // Any other 403 keeps the general sentence.
+    const other = await refused(run(CREATE, { advertiser_id: firm, name: "X" }, { answers: { "POST /campaigns/": json({ detail: "Forbidden for user 4711" }, 403) } }));
+    expect(shown(other, CREATE).detail).toBeUndefined();
+  });
+
+  test("resume: only what the firm paused itself; what Comvenio stopped stays stopped", async () => {
+    const own = { campaign: campaign({ status: "paused", paused_by: "advertiser", booking: running() }), answers: { [`POST /campaigns/${campaignId}/resume`]: json(campaign({ status: "active", booking: running() })) } };
+    const { result, service } = await run(RESUME, { campaign_id: campaignId }, own);
+    expect(service.writes()).toEqual([{ method: "POST", path: `/campaigns/${campaignId}/resume`, query: {}, body: null }]);
+    expect(result.status).toBe("active");
+    // Refused before it is sent: for an administrator the same route would lift the stop of the platform (§ 4.2).
+    const held = marketing({ campaign: campaign({ status: "paused", paused_by: "platform", pause_note: "Zielseite nicht erreichbar", booking: running() }) });
+    const error = await refused(toolSet(held).execute(call(RESUME, { campaign_id: campaignId })));
+    expect(shown(error, RESUME)).toMatchObject({ code: "CONFLICT", detail: "advertising_paused_by_platform" });
+    expect(held.writes()).toEqual([]);
+  });
+
+  test("a state that does not allow the step is named with the contract's word", async () => {
+    const error = await refused(run(RESUME, { campaign_id: campaignId }, { answers: { [`POST /campaigns/${campaignId}/resume`]: json({ detail: { code: "campaign_state", status: "completed" } }, 409) } }));
+    expect(shown(error, RESUME)).toMatchObject({ code: "CONFLICT", detail: "advertising_campaign_state (status: completed)" });
+    expect(shown(error, RESUME).message).toContain("Zustand");
+    const free = await refused(run(RESUME, { campaign_id: campaignId }, { answers: { [`POST /campaigns/${campaignId}/resume`]: json({ detail: { code: "campaign_state", status: "Kampagne von Firma X" } }, 409) } }));
+    expect(shown(free, RESUME).detail).toBe("advertising_campaign_state");
+  });
+});
+
+// ── writes with preview and confirmation ─────────────────────────────────
+
+describe("submit: preview with price, term and what binds", () => {
+  const bound = { status: "draft", content_version: 3, creative_id: creativeId, package_id: packageId, price_cents: 79_000, duration_days: 30, included_impressions: 5_000, requested_start_on: "2027-02-01" };
+
+  test("the preview names package, net price, term and the contract's binding sentences (§ 6.6)", async () => {
+    const { safe_summary, bound: stored, service } = await preview(SUBMIT, { campaign_id: campaignId });
+    expect(service.writes()).toEqual([]);
+    for (const words of ["„Frühjahrscheck“", "Radhaus Quendler", "Startseite 30", "30 Tage", "bis zu 5.000 Einblendungen", "790,00 € zzgl. USt", "01.02.2027",
+      "bindet dich nicht", "14 Tage", "erst mit der Zahlung", "Rad fertig für den Frühling", "https://radhaus.example/check", "Glücksspiel"]) expect(safe_summary).toContain(words);
+    expect(stored).toEqual(bound);
+  });
+
+  test("the longest names still fit the confirmation and keep the binding sentences", async () => {
+    const long = (n: number) => "W".repeat(n);
+    const { safe_summary } = await preview(SUBMIT, { campaign_id: campaignId }, {
+      campaign: campaign({ name: long(100), company_name: long(255) }), packages: [pack({ name: long(200), price_cents: 123_456_789, included_impressions: 9_999_999 })],
+      creatives: [creative({ title: long(80), cta_url: `https://radhaus.example/${long(470)}` })],
+    });
+    expect(safe_summary.length).toBeLessThanOrEqual(1_000);
+    expect(safe_summary).toContain("erst mit der Zahlung");
+    expect(safe_summary).toContain("Kinder");
+  });
+
+  test("names that look like contact data never block the confirmation", async () => {
+    const { safe_summary } = await preview(SUBMIT, { campaign_id: campaignId }, { campaign: campaign({ name: "laden@radhaus.example" }), creatives: [creative({ cta_url: "https://radhaus.example/a?token=abc" })] });
+    expect(containsSensitiveRawValue(safe_summary)).toBe(false);
+    expect(safe_summary).toContain("https://radhaus.example");
+  });
+
+  test("the confirmation reads again and submits exactly what the preview showed", async () => {
+    const path = `/campaigns/${campaignId}/submit`;
+    const { result, service } = await run(SUBMIT, { campaign_id: campaignId }, { answers: { [`POST ${path}`]: json(campaign({ status: "pending_review", submitted_at: "2027-01-05T09:00:00Z" })) } }, bound);
+    expect(service.writes()).toEqual([{ method: "POST", path, query: {}, body: null }]);
+    expect(result.status).toBe("pending_review");
+  });
+
+  test("changed content, price or start day since the preview: nothing is sent", async () => {
+    const worlds: World[] = [
+      { campaign: campaign({ content_version: 4 }) }, { packages: [pack({ price_cents: 99_000 })] }, { packages: [pack({ duration_days: 14 })] },
+      { campaign: campaign({ requested_start_on: null }) },
+    ];
+    for (const world of worlds) {
+      const service = marketing(world);
+      const error = await refused(toolSet(service).execute({ ...call(SUBMIT, { campaign_id: campaignId }), bound }));
+      expect([error.code, error.detail, error.nothing_written]).toEqual(["CONFLICT", "advertising_changed", true]);
+      expect(service.writes()).toEqual([]);
+    }
+  });
+
+  test("without the record of the preview nothing is sent", async () => {
+    const service = marketing({});
+    expect((await refused(toolSet(service).execute(call(SUBMIT, { campaign_id: campaignId })))).code).toBe("CONFIRMATION_MISMATCH");
+    expect(service.sent).toEqual([]);
+  });
+
+  test("what is missing is named before anything is sent, and the same way when the service says it", async () => {
+    const missing: Array<[World, string]> = [
+      [{ creatives: [] }, "creative"],
+      [{ creatives: [creative({ body: null, cta_url: "" })] }, "creative.body, creative.cta_url"],
+      [{ campaign: campaign({ requested_package_id: null }) }, "requested_package_id"],
+      // The wished package is no longer offered.
+      [{ packages: [] }, "requested_package_id"],
+    ];
+    for (const [world, names] of missing) {
+      const error = await refused(preview(SUBMIT, { campaign_id: campaignId }, world));
+      expect([error.code, error.detail]).toEqual(["VALIDATION_FAILED", `advertising_campaign_incomplete (missing: ${names})`]);
+    }
+    const said = await refused(run(SUBMIT, { campaign_id: campaignId }, { answers: {
+      [`POST /campaigns/${campaignId}/submit`]: json({ detail: { code: "campaign_incomplete", missing: ["creative.cta_url", "Freitext <b>"] } }, 422),
+    } }, bound));
+    expect(shown(said, SUBMIT)).toMatchObject({ code: "VALIDATION_FAILED", detail: "advertising_campaign_incomplete (missing: creative.cta_url)" });
+    expect(shown(said, SUBMIT).message).toContain("fehlt");
+  });
+
+  test("an outage while reading the package is an error, never a missing package", async () => {
+    const error = await refused(preview(SUBMIT, { campaign_id: campaignId }, { answers: { [`GET /packages/${packageId}`]: json({ detail: "x" }, 502) } }));
+    expect(error.code).toBe("UPSTREAM_UNAVAILABLE");
+  });
+
+  test("not from every state, and only with a verified account", async () => {
+    for (const status of ["pending_review", "approved", "scheduled", "active", "paused"]) {
+      const error = await refused(preview(SUBMIT, { campaign_id: campaignId }, { campaign: campaign({ status }) }));
+      expect(error.detail).toBe(`advertising_campaign_state (status: ${status})`);
+    }
+    for (const status of ["rejected", "completed"]) expect((await preview(SUBMIT, { campaign_id: campaignId }, { campaign: campaign({ status }) })).bound.status).toBe(status);
+    const error = await refused(preview(SUBMIT, { campaign_id: campaignId }, { accounts: [account({ is_verified: false, verification_state: "changed" })] }));
+    expect(shown(error, SUBMIT).detail).toBe("advertising_verification_required");
+  });
+});
+
+describe("changing the creative: the warning before saving (A2, § 5)", () => {
+  const input = { campaign_id: campaignId, changes: { title: "Frische Kanten", cta_url: "https://radhaus.example/neu" } };
+
+  test("the preview says what the state makes of the change", async () => {
+    const cases: Array<[Row, string[]]> = [
+      [{ status: "draft" }, ["noch nicht eingereicht"]],
+      [{ status: "rejected" }, ["erneut ein"]],
+      [{ status: "pending_review" }, ["neue Fassung"]],
+      [{ status: "pending_review", booking: running() }, ["neue Fassung", "08.02.2027"]],
+      [{ status: "approved" }, ["neu", "nicht starten"]],
+      [{ status: "scheduled", booking: running() }, ["nicht zu sehen", "08.02.2027"]],
+      [{ status: "active", booking: running() }, ["nicht zu sehen", "Laufzeit läuft weiter bis 08.02.2027"]],
+      [{ status: "paused", paused_by: "advertiser", booking: running() }, ["nicht zu sehen", "08.02.2027"]],
+      [{ status: "completed", booking: running({ status: "completed" }) }, ["Entwurf"]],
+    ];
+    for (const [over, words] of cases) {
+      const { safe_summary, service } = await preview(CREATIVE_UPDATE, input, { campaign: campaign(over) });
+      for (const word of [...words, "Frische Kanten", "https://radhaus.example/neu"]) expect(safe_summary).toContain(word);
+      expect(service.writes()).toEqual([]);
+    }
+  });
+
+  test("the longest change fits the confirmation", async () => {
+    const { safe_summary } = await preview(CREATIVE_UPDATE, { campaign_id: campaignId, changes: {
+      title: "W".repeat(80), body: "W".repeat(200), cta_text: "W".repeat(30), cta_url: `https://radhaus.example/${"w".repeat(470)}`, hero_image_file_id: imageId,
+    } }, { campaign: campaign({ name: "W".repeat(100), company_name: "W".repeat(255), status: "active", booking: running() }) });
+    expect(safe_summary.length).toBeLessThanOrEqual(1_000);
+    expect(safe_summary).toContain("nicht zu sehen");
+  });
+
+  test("the confirmation changes the one creative; a campaign that went live meanwhile stops it", async () => {
+    const path = `/campaigns/${campaignId}/creatives/${creativeId}`;
+    const bound = { status: "draft", content_version: 3, creative_id: creativeId, ends_on: null };
+    expect((await preview(CREATIVE_UPDATE, input)).bound).toEqual(bound);
+    const { service, result } = await run(CREATIVE_UPDATE, input, { answers: { [`PATCH ${path}`]: json(creative(input.changes)) } }, bound);
+    expect(service.writes()).toEqual([{ method: "PATCH", path, query: {}, body: input.changes }]);
+    expect(result).toMatchObject({ id: creativeId, title: "Frische Kanten" });
+    const live = marketing({ campaign: campaign({ status: "active", booking: running() }) });
+    expect((await refused(toolSet(live).execute({ ...call(CREATIVE_UPDATE, input), bound }))).detail).toBe("advertising_changed");
+    expect(live.writes()).toEqual([]);
+  });
+
+  test("a campaign without a creative says how to create one", async () => {
+    const error = await refused(preview(CREATIVE_UPDATE, input, { creatives: [] }));
+    expect(shown(error, CREATIVE_UPDATE)).toMatchObject({ code: "CONFLICT", detail: "advertising_creative_missing" });
+    expect(shown(error, CREATIVE_UPDATE).message).toContain(CREATIVE_CREATE);
+  });
+});
+
+describe("pause", () => {
+  test("the preview says that the paid term keeps running and nothing is refunded", async () => {
+    const { safe_summary, bound } = await preview(PAUSE, { campaign_id: campaignId }, { campaign: campaign({ status: "active", booking: running() }) });
+    for (const words of ["Frühjahrscheck", "08.02.2027", "auch wenn du pausierst", "Erstattung"]) expect(safe_summary).toContain(words);
+    expect(bound).toEqual({ status: "active", booking_id: bookingId, ends_on: "2027-02-08" });
+    const planned = await preview(PAUSE, { campaign_id: campaignId }, { campaign: campaign({ status: "scheduled", booking: running({ starts_on: "2027-01-10" }) }) });
+    expect(planned.safe_summary).toContain("Beginn am 10.01.2027 bleibt");
+  });
+
+  test("the confirmation pauses; any other state is refused", async () => {
+    const path = `/campaigns/${campaignId}/pause`;
+    const world = { campaign: campaign({ status: "active", booking: running() }), answers: { [`POST ${path}`]: json(campaign({ status: "paused", paused_by: "advertiser", booking: running() })) } };
+    const { result, service } = await run(PAUSE, { campaign_id: campaignId }, world, { status: "active", booking_id: bookingId, ends_on: "2027-02-08" });
+    expect(service.writes()).toEqual([{ method: "POST", path, query: {}, body: null }]);
+    expect(result).toMatchObject({ status: "paused", paused_by: "advertiser" });
+    for (const status of ["draft", "approved", "paused", "completed"]) {
+      expect((await refused(preview(PAUSE, { campaign_id: campaignId }, { campaign: campaign({ status }) }))).detail).toBe(`advertising_campaign_state (status: ${status})`);
+    }
+  });
+});
+
+describe("cancel the offer (§ 6.4)", () => {
+  const open = { campaign: campaign({ status: "approved", booking: booking() }) };
+
+  test("the preview names the offer; the confirmation cancels exactly this booking", async () => {
+    const { safe_summary, bound } = await preview(CANCEL, { campaign_id: campaignId }, open);
+    for (const words of ["Startseite 30", "790,00 € zzgl. USt", "20.01.2027", "kostet dich nichts", "bleibt gespeichert"]) expect(safe_summary).toContain(words);
+    expect(bound).toEqual({ booking_id: bookingId, price_cents: 79_000 });
+    const path = `/bookings/${bookingId}/cancel`;
+    const { result, service } = await run(CANCEL, { campaign_id: campaignId }, { ...open, answers: { [`POST ${path}`]: json(booking({ status: "cancelled_by_user", cancelled_at: "2027-01-07T09:00:00Z" })) } }, bound);
+    expect(service.writes()).toEqual([{ method: "POST", path, query: {}, body: null }]);
+    expect(result).toMatchObject({ id: bookingId, status: "cancelled_by_user" });
+  });
+
+  test("a new offer since the preview is never cancelled unseen", async () => {
+    const service = marketing({ campaign: campaign({ status: "approved", booking: booking({ id: newBookingId }) }) });
+    const error = await refused(toolSet(service).execute({ ...call(CANCEL, { campaign_id: campaignId }), bound: { booking_id: bookingId, price_cents: 79_000 } }));
+    expect(error.detail).toBe("advertising_changed");
+    expect(service.writes()).toEqual([]);
+  });
+
+  test("paid is binding, and without an open offer there is nothing to cancel", async () => {
+    for (const paid of [booking({ is_paid: true, paid_on: "2027-01-08" }), running()]) {
+      expect((await refused(preview(CANCEL, { campaign_id: campaignId }, { campaign: campaign({ status: "approved", booking: paid }) }))).detail).toBe("advertising_booking_paid");
+    }
+    for (const none of [null, booking({ status: "cancelled_by_user" }), booking({ status: "cancelled_by_admin" }), booking({ status: "completed", is_paid: true })]) {
+      expect((await refused(preview(CANCEL, { campaign_id: campaignId }, { campaign: campaign({ status: "approved", booking: none }) }))).detail).toBe("advertising_no_open_offer");
+    }
+    // Paid between preview and confirmation: the service refuses, the reason arrives.
+    const late = await refused(run(CANCEL, { campaign_id: campaignId }, { ...open, answers: { [`POST /bookings/${bookingId}/cancel`]: json({ detail: { code: "booking_paid" } }, 409) } }, { booking_id: bookingId, price_cents: 79_000 }));
+    expect(shown(late, CANCEL)).toMatchObject({ code: "CONFLICT", detail: "advertising_booking_paid" });
+  });
+});
+
+describe("ask for a new offer (§ 4.2)", () => {
+  const path = `/campaigns/${campaignId}/request-offer`;
+
+  test("after a cancelled offer: the preview names the package and that no new review is needed", async () => {
+    const world = { campaign: campaign({ status: "approved", booking: booking({ status: "cancelled_by_user" }) }) };
+    const { safe_summary, bound } = await preview(REQUEST, { campaign_id: campaignId }, world);
+    for (const words of ["Startseite 30", "790,00 € zzgl. USt", "nicht neu geprüft", "bindet dich nicht"]) expect(safe_summary).toContain(words);
+    const { result, service } = await run(REQUEST, { campaign_id: campaignId }, { ...world, answers: { [`POST ${path}`]: json(campaign({ status: "approved", offer_requested_at: "2027-01-09T09:00:00Z" })) } }, bound);
+    expect(service.writes()).toEqual([{ method: "POST", path, query: {}, body: null }]);
+    expect(result.offer_requested_at).toBe("2027-01-09T09:00:00Z");
+  });
+
+  test("an expired offer ends with it, and the preview says so", async () => {
+    const { safe_summary, bound } = await preview(REQUEST, { campaign_id: campaignId }, { campaign: campaign({ status: "approved", booking: booking({ offer_expired: true }) }) });
+    expect(safe_summary).toContain("Das abgelaufene Angebot über 790,00 € zzgl. USt endet damit");
+    expect(bound.ending_booking_id).toBe(bookingId);
+  });
+
+  test("an open offer is not replaced; paid money is never given up by a request", async () => {
+    expect((await refused(preview(REQUEST, { campaign_id: campaignId }, { campaign: campaign({ status: "approved", booking: booking() }) }))).detail).toBe("advertising_offer_open");
+    // The contract does not name this case: paid, not activated, the date of the offer has passed.
+    const paid = campaign({ status: "approved", booking: booking({ is_paid: true, paid_on: "2027-01-22", offer_expired: true }) });
+    expect((await refused(preview(REQUEST, { campaign_id: campaignId }, { campaign: paid }))).detail).toBe("advertising_booking_paid");
+  });
+
+  test("a package that is no longer offered is said, an outage is not taken for it", async () => {
+    const world = { campaign: campaign({ status: "approved" }), packages: [] };
+    expect((await preview(REQUEST, { campaign_id: campaignId }, world)).safe_summary).toContain("nicht mehr angeboten");
+    expect((await refused(preview(REQUEST, { campaign_id: campaignId }, { ...world, answers: { [`GET /packages/${packageId}`]: json({}, 503) } }))).code).toBe("UPSTREAM_UNAVAILABLE");
+  });
+
+  test("only an approved ad of a verified account", async () => {
+    expect((await refused(preview(REQUEST, { campaign_id: campaignId }))).detail).toBe("advertising_campaign_state (status: draft)");
+    expect((await refused(preview(REQUEST, { campaign_id: campaignId }, { campaign: campaign({ status: "approved" }), accounts: [account({ is_verified: false })] }))).detail).toBe("advertising_verification_required");
+  });
+});
+
+// ── through the connector ────────────────────────────────────────────────
+
+describe("through the connector: preview, action_confirm, one write", () => {
+  const realFetch = globalThis.fetch;
+  afterEach(() => { globalThis.fetch = realFetch; });
+
+  type Answer = { isError?: boolean; structuredContent: Record<string, any>; content: { type: string; text: string }[]; _meta?: Record<string, any> };
+  async function connected<T>(store: InMemoryDomainStateStore, work: (client: Client) => Promise<T>): Promise<T> {
+    const transportContext: StatelessTransportContext = {
+      provider_request: { request_id: context.request_id, provider: "openai", client_kind: "chatgpt", authenticated: true, protocol_version: null, received_at: new Date().toISOString() },
+      request: context, capability_snapshot: snapshot(), backend_actor_token: "backend-actor-token-0123456789", risk: "write",
+    };
+    const server = createRuntimeServer({
+      environment: "development", api_base_url: "https://apidev.comvenio.app", auth_base_url: "https://apidev.comvenio.app/auth", public_origin: "https://mcpdev.comvenio.app",
+      context: transportContext, domain_state_store: store, release_scope: "full_connector_v1",
+    });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport);
+    const client = new Client({ name: "test-client", version: "1.0.0" });
+    await client.connect(clientTransport);
+    try {
+      return await work(client);
+    } finally {
+      await client.close();
+    }
+  }
+
+  test("submit shows the confirmation first and writes once on confirm", async () => {
+    const service = marketing({ answers: { [`POST /campaigns/${campaignId}/submit`]: json(campaign({ status: "pending_review" })) } });
+    globalThis.fetch = service.fetch;
+    const store = new InMemoryDomainStateStore();
+    try {
+      const first = await connected(store, (client) => client.callTool({
+        name: domainToolName(SUBMIT), arguments: { input: { campaign_id: campaignId }, idempotency_key: "b7b7b7b7-0001-4001-8001-000000000001" },
+      })) as unknown as Answer;
+      expect(first.isError).not.toBe(true);
+      expect(first.structuredContent.widget).toBe("confirmation");
+      expect(JSON.stringify(first.structuredContent)).toContain("790,00 € zzgl. USt");
+      expect(service.writes()).toEqual([]);
+      const second = await connected(store, (client) => client.callTool({
+        name: "action_confirm", arguments: first._meta?.["comvenio/confirmation"] as Record<string, string>,
+      })) as unknown as Answer;
+      expect(second.isError).not.toBe(true);
+      expect(second.structuredContent.result.status).toBe("pending_review");
+      expect(service.writes()).toHaveLength(1);
+    } finally {
+      await store.close();
+    }
+  });
+
+  test("offered on development with its label, absent on production", () => {
+    const dev = publishedRuntimeToolNames("development", "full_connector_v1");
+    const prod = publishedRuntimeToolNames("production", "full_connector_v1");
+    for (const id of ALL) {
+      expect(dev).toContain(domainToolName(id));
+      expect(prod).not.toContain(domainToolName(id));
+    }
+    expect(fullDomainReviewToolSummaries("development").find((tool) => tool.name === domainToolName(SUBMIT))?.title).toContain("Plattformwerbung");
+  });
+});
+
+// ── words and documentation ──────────────────────────────────────────────
+
+describe("reasons and documentation", () => {
+  const REASONS: Array<[Parameters<typeof publicReasonSentence>[0], string]> = [
+    ["PERMISSION_DENIED", "advertising_access_required"], ["PERMISSION_DENIED", "advertising_verification_required"], ["CONFLICT", "advertising_club_sponsor"],
+    ["CONFLICT", "advertising_campaign_state"], ["VALIDATION_FAILED", "advertising_campaign_incomplete"], ["CONFLICT", "advertising_creative_exists"],
+    ["CONFLICT", "advertising_creative_missing"], ["VALIDATION_FAILED", "advertising_invalid_link"], ["CONFLICT", "advertising_booking_exists"],
+    ["CONFLICT", "advertising_booking_paid"], ["CONFLICT", "advertising_paused_by_platform"], ["CONFLICT", "advertising_no_open_offer"],
+    ["CONFLICT", "advertising_offer_open"], ["CONFLICT", "advertising_changed"],
+  ];
+
+  test("each reason has its sentence in German and English and a row in the error list", () => {
+    const de = readFileSync(resolve(repo, "docs/fehlerbilder.md"), "utf8");
+    const en = readFileSync(resolve(repo, "docs/en/fehlerbilder.md"), "utf8");
+    for (const [code, reason] of REASONS) {
+      expect([reason, publicReasonSentence(code, reason, "de")]).not.toEqual([reason, null]);
+      expect([reason, publicReasonSentence(code, reason, "en")]).not.toEqual([reason, null]);
+      expect(de).toContain(reason);
+      expect(en).toContain(reason);
+    }
+  });
+
+  test("a refusal of these actions never opens the reason of another action", () => {
+    const error = { code: "PERMISSION_DENIED", message: "x", detail: "advertising_access_required", request_id: context.request_id, retryable: false };
+    const answer = publicToolError(context, "https://mcpdev.comvenio.app", Object.assign(new Error("x"), error), "read", "cai.member.01.list");
+    expect((answer.structuredContent as Record<string, unknown>).detail).toBeUndefined();
+  });
+
+  test("the article names every action, the own account, the price rule and what Comvenio does itself", () => {
+    const de = readFileSync(resolve(repo, "docs/plattformwerbung.md"), "utf8");
+    const en = readFileSync(resolve(repo, "docs/en/plattformwerbung.md"), "utf8");
+    for (const id of ALL) {
+      expect(de).toContain(id);
+      expect(en).toContain(id);
+    }
+    for (const words of ["zzgl. USt", "Einblendungen", "14 Tage", "Nur DEV"]) expect(de).toContain(words);
+    for (const key of ADVERTISING_CATEGORIES) expect(de).toContain(key);
+  });
+});

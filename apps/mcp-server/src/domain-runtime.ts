@@ -266,6 +266,7 @@ const DOMAIN_LABELS: Record<string, string> = {
   data: "Dateien und Daten",
   news: "News",
   sponsor: "Sponsoring",
+  advertising: "Plattformwerbung",
   finance: "Finanzen",
 };
 

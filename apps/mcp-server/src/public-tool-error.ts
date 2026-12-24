@@ -16,6 +16,7 @@ import { copyRefusalExtras } from "./copy-refusal.ts";
 import { insufficientScopeToolResult } from "./oauth-tool-challenge.ts";
 import { FINANCE_DETAIL_CODES } from "./finance-detail-codes.ts";
 import { PERSONA_SERVICE_DETAIL_CODES } from "./development-only.ts";
+import { ADVERTISING_REFUSALS } from "./tools/identity-club-member-team-role/advertising.ts";
 import { SLOT_PART_WORDS } from "./tools/event-plan/scaffold-count.ts";
 
 /**
@@ -278,6 +279,22 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "studio_publication_kill_switch",
   "studio_publication_rules_changed",
   "studio_publication_state_changed",
+  // advertising-portal v2 § 1, § 2, § 4 to § 6 (cai.advertising.*, advertising.ts): the marketing-service's codes, prefixed;
+  // fixed words about the caller's own ad. creative_missing, no_open_offer, offer_open and changed are the connector's own.
+  "advertising_access_required",
+  "advertising_verification_required",
+  "advertising_club_sponsor",
+  "advertising_campaign_state",
+  "advertising_campaign_incomplete",
+  "advertising_creative_exists",
+  "advertising_creative_missing",
+  "advertising_invalid_link",
+  "advertising_booking_exists",
+  "advertising_booking_paid",
+  "advertising_paused_by_platform",
+  "advertising_no_open_offer",
+  "advertising_offer_open",
+  "advertising_changed",
   // publication v2 § 11.1, § 17: rahmen in the header, or without the switch.
   "slot_kind_not_allowed",
   "contact_dienstnummer_member",
@@ -1310,6 +1327,9 @@ const FESTIVAL_LIST_FORMS = [
   // of the request already reported (a unit from the fixed list). Numbers and fixed words only.
   /^festival_announcement_empfaenger_geaendert \(adressiert: [0-9]{1,6}\)$/u,
   /^festival_supply_schon_gemeldet \(menge: [0-9]{1,2}, einheit: (?:stueck|flasche|kiste|fass|sack|pack)\)$/u,
+  // advertising-portal v2 § 4.1, § 4.4: the state of the own ad and the missing parts, words from fixed lists only.
+  /^advertising_campaign_state \(status: (?:draft|pending_review|rejected|approved|completed|paused|scheduled|active)\)$/u,
+  /^advertising_campaign_incomplete \(missing: (?:creative(?:\.(?:title|body|cta_url))?|requested_package_id)(?:, (?:creative(?:\.(?:title|body|cta_url))?|requested_package_id)){0,4}\)$/u,
   /^meal_service_lost \(Mahlzeiten: [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:, [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}){0,19}\)$/u,
 ];
 function festivalListDetail(detail: string): string | null {
@@ -1502,6 +1522,11 @@ function personaRefusalDetail(actionId: string | undefined, detail: string): boo
   return actionId?.startsWith("cai.persona.") === true && PERSONA_SERVICE_DETAIL_CODES.has(detail);
 }
 
+/** advertising-portal v2 § 2: the two refusals of the person's own advertising account, only for its actions. */
+function advertisingRefusalDetail(actionId: string | undefined, detail: string): boolean {
+  return actionId?.startsWith("cai.advertising.") === true && ADVERTISING_REFUSALS.has(detail);
+}
+
 export function publicToolError(
   context: RequestContext,
   publicOrigin: string,
@@ -1578,6 +1603,7 @@ export function publicToolError(
     && (REVIEWED_REFUSALS.has(connectorError.detail.split(" (")[0]!) || MEETING_SENTENCES.has(connectorError.detail)
       || (actionId?.startsWith("cai.event.29.") === true && FESTIVAL_REFUSALS.has(connectorError.detail))
       || (actionId !== undefined && REVIEWED_REFUSALS_OF_ACTION.get(connectorError.detail) === actionId)
+      || advertisingRefusalDetail(actionId, connectorError.detail)
       || personaRefusalDetail(actionId, connectorError.detail));
   const reviewedNotFound = connectorError?.code === "NOT_FOUND" && connectorError.detail !== undefined
     && actionId !== undefined && (REVIEWED_NOT_FOUND.get(connectorError.detail) === actionId

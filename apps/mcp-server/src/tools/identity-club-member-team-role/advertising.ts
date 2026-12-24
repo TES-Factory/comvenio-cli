@@ -1,0 +1,510 @@
+/**
+ * Platform advertising of a firm (contract advertising-portal v2, party comvenio-cli; feature 2026-12-24-1/S8, K13):
+ * fourteen actions over the marketing-service for the signed-in person's own advertising accounts.
+ *
+ *   cai.advertising.01.account_list     GET   /advertisers/mine                      (read)
+ *   cai.advertising.02.package_list     GET   /packages/                             (read)
+ *   cai.advertising.03.campaign_list    GET   /campaigns/                            (read)
+ *   cai.advertising.04.campaign_show    GET   /campaigns/{id} and …/creatives/       (read)
+ *   cai.advertising.05.booking_list     GET   /bookings/                             (read)
+ *   cai.advertising.06.campaign_create  POST  /campaigns/                            (reversible)
+ *   cai.advertising.07.campaign_update  PATCH /campaigns/{id}                        (reversible)
+ *   cai.advertising.08.creative_create  POST  /campaigns/{id}/creatives/             (reversible)
+ *   cai.advertising.09.creative_update  PATCH /campaigns/{id}/creatives/{id}         (confirmed)
+ *   cai.advertising.10.campaign_submit  POST  /campaigns/{id}/submit                 (confirmed)
+ *   cai.advertising.11.campaign_pause   POST  /campaigns/{id}/pause                  (confirmed)
+ *   cai.advertising.12.campaign_resume  POST  /campaigns/{id}/resume                 (reversible)
+ *   cai.advertising.13.offer_cancel     POST  /bookings/{id}/cancel                  (confirmed)
+ *   cai.advertising.14.offer_request    POST  /campaigns/{id}/request-offer          (confirmed)
+ *
+ * They act for a person with an advertising account, never for a club: no club right, the club is only the context of
+ * the sign-in (as cai.follow.*). What Comvenio does itself (verify, review, offer, payment, activation, stop, refund,
+ * packages, figures, settings) has no action. Because the service lets a platform administrator pass everywhere, every
+ * action first reads /advertisers/mine and acts only on an account listed there that belongs to no club (A1, A6).
+ * A confirmed action runs its preview again on confirm and stops when anything it showed has changed.
+ */
+import type { ComvenioApiClient, ComvenioHttpMethod } from "@comvenio/comvenio-client";
+import { createConnectorError, isConnectorError, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
+import { z } from "zod";
+
+import { containsSensitiveRawValue } from "../../widgets/confirmation/projector.ts";
+import type { K7ActionHandler, K7ActionSchemaContract, K7ConfirmationPreparer } from "./types.ts";
+
+type JsonObject = { [key: string]: JsonValue };
+
+/** Contract appendix A: the only target groups a firm can choose. */
+export const ADVERTISING_CATEGORIES = [
+  "FUSSBALL", "TENNIS", "SCHWIMMEN", "LEICHTATHLETIK", "HANDBALL", "BASKETBALL", "VOLLEYBALL", "GOLF", "REITEN", "TANZEN", "KAMPFSPORT",
+  "TISCHTENNIS", "BADMINTON", "HOCKEY", "RUGBY", "KLETTERN", "RADSPORT", "MOTORSPORT", "SKIFAHREN", "SCHIESSEN", "BOGENSCHIESSEN", "SEGELN",
+  "RUDERN", "TURNEN", "BOXEN", "RINGEN", "MUSIK", "THEATER", "SCHACH", "KUNST", "LESEN", "FOTOGRAFIE",
+] as const;
+
+/** Contract § 4.1: the derived state in every answer. */
+const CAMPAIGN_STATES = ["draft", "pending_review", "rejected", "approved", "completed", "paused", "scheduled", "active"] as const;
+/** Contract § 6.5. */
+const BOOKING_STATES = ["pending_payment", "active", "completed", "cancelled_by_user", "cancelled_by_admin"] as const;
+/** Contract § 4.4: the parts a submission can miss; anything else the service might name stays out. */
+const SUBMIT_PARTS: ReadonlySet<string> = new Set(["creative", "creative.title", "creative.body", "creative.cta_url", "requested_package_id"]);
+
+// ── inputs ───────────────────────────────────────────────────────────────
+
+const uuid = z.string().uuid();
+const unique = (values: readonly string[]) => new Set(values).size === values.length;
+const targetingInput = z.object({
+  // The package limits the number (max_target_categories, 0 to 10); the service checks it.
+  categories: z.array(z.enum(ADVERTISING_CATEGORIES)).max(10).refine(unique).optional(),
+  postal_prefixes: z.array(z.string().regex(/^[0-9]{2,3}$/u)).max(20).refine(unique).optional(),
+}).strict();
+const campaignFields = {
+  name: z.string().trim().min(1).max(100),
+  requested_package_id: uuid,
+  requested_start_on: z.iso.date().nullable(),
+  targeting_config: targetingInput,
+};
+const creativeFields = {
+  title: z.string().trim().min(1).max(80),
+  body: z.string().trim().min(1).max(200),
+  cta_text: z.string().trim().min(1).max(30),
+  // https, domain and the rest are the service's rule (422 invalid_link), so there is one place that decides.
+  cta_url: z.string().trim().min(1).max(500),
+  hero_image_file_id: uuid.nullable(),
+};
+const named = (changes: Record<string, unknown>) => Object.keys(changes).length > 0;
+const accountInput = <T extends readonly [string, ...string[]]>(states: T) =>
+  z.object({ club_id: uuid, advertiser_id: uuid, status: z.enum(states).optional() }).strict();
+const campaignInput = z.object({ club_id: uuid, campaign_id: uuid }).strict();
+
+// ── answers (unknown fields dropped, the old money fields of v1 with them) ─
+
+const id = uuid;
+const text = z.string().max(4_000);
+const time = z.string().max(64).nullable().optional();
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u);
+const count = z.number().int().min(0);
+
+const accountOut = z.object({
+  id, company_name: text, website_url: text.nullable().optional(), address: text.nullable().optional(),
+  contact_person: text.nullable().optional(), contact_email: text.nullable().optional(), organization_type: text.nullable().optional(),
+  logo_file_id: uuid.nullable().optional(), is_verified: z.boolean(), verification_state: z.enum(["new", "verified", "rejected", "changed"]),
+  verification_note: text.nullable().optional(), created_at: time, updated_at: time,
+}).strip();
+const packageOut = z.object({
+  id, name: text, description: text.nullable().optional(), price_cents: count, duration_days: z.number().int().min(1),
+  included_impressions: count, max_target_categories: count.nullable().optional(), is_featured: z.boolean().optional(),
+  allowed_placements: z.array(z.string().max(60)).max(20).optional(),
+}).strip();
+const bookingOut = z.object({
+  id, campaign_id: uuid, campaign_name: text.nullable().optional(), advertiser_id: uuid, company_name: text.nullable().optional(),
+  package_id: uuid.nullable().optional(), package_name: text.nullable().optional(), status: z.enum(BOOKING_STATES),
+  price_cents: count, is_paid: z.boolean(), paid_on: day.nullable().optional(), payment_reference: text.nullable().optional(),
+  offer_valid_until: day.nullable(), offer_expired: z.boolean(), duration_days: count.nullable(), included_impressions: count.nullable(),
+  delivered_impressions: count.nullable(), clicks: count.nullable(), starts_on: day.nullable(), ends_on: day.nullable(), booked_at: time,
+  cancelled_at: time, cancellation_note: text.nullable().optional(), refund_cents: count.nullable().optional(), refunded_at: time,
+  legacy: z.boolean().optional(),
+}).strip();
+const campaignOut = z.object({
+  id, advertiser_id: uuid, company_name: text.nullable().optional(), name: text, status: z.enum(CAMPAIGN_STATES),
+  delivery_blocked: z.enum(["account_not_verified", "ads_disabled"]).nullable(), paused_by: z.enum(["advertiser", "platform"]).nullable(),
+  pause_note: text.nullable().optional(), paused_at: time, requested_package_id: uuid.nullable(), requested_package_name: text.nullable().optional(),
+  requested_start_on: day.nullable(),
+  targeting_config: z.object({ categories: z.array(z.string().max(60)).max(100).optional(), postal_prefixes: z.array(z.string().max(5)).max(100).optional() }).strip(),
+  content_version: count, offer_requested_at: time, review_note: text.nullable().optional(), reviewed_at: time, submitted_at: time,
+  content_changed_at: time, created_at: time,
+  // Always there in v2 (§ 4.3); a service without it answers another contract, and "no booking" would be a guess.
+  booking: bookingOut.nullable(),
+}).strip();
+const creativeOut = z.object({
+  id, campaign_id: uuid, title: text.nullable(), body: text.nullable().optional(), cta_text: text.nullable().optional(),
+  cta_url: text.nullable().optional(), hero_image_file_id: uuid.nullable().optional(), created_at: time,
+}).strip();
+
+type Account = z.infer<typeof accountOut>;
+type Package = z.infer<typeof packageOut>;
+type Booking = z.infer<typeof bookingOut>;
+type Campaign = z.infer<typeof campaignOut>;
+type Creative = z.infer<typeof creativeOut>;
+
+const contract = (input: z.ZodType, output: z.ZodType): K7ActionSchemaContract => ({ input, output });
+
+export const ADVERTISING_SCHEMAS = {
+  "cai.advertising.01.account_list": contract(z.object({ club_id: uuid }).strict(), z.array(accountOut)),
+  "cai.advertising.02.package_list": contract(z.object({ club_id: uuid }).strict(), z.array(packageOut)),
+  "cai.advertising.03.campaign_list": contract(accountInput(CAMPAIGN_STATES), z.array(campaignOut)),
+  "cai.advertising.04.campaign_show": contract(campaignInput, z.object({ campaign: campaignOut, creative: creativeOut.nullable() }).strict()),
+  "cai.advertising.05.booking_list": contract(accountInput(BOOKING_STATES), z.array(bookingOut)),
+  "cai.advertising.06.campaign_create": contract(z.object({
+    club_id: uuid, advertiser_id: uuid, name: campaignFields.name, requested_package_id: campaignFields.requested_package_id.optional(),
+    requested_start_on: campaignFields.requested_start_on.optional(), targeting_config: campaignFields.targeting_config.optional(),
+  }).strict(), campaignOut),
+  "cai.advertising.07.campaign_update": contract(campaignInput.extend({ changes: z.object(campaignFields).partial().strict().refine(named) }).strict(), campaignOut),
+  // Partial on purpose: a draft may miss text or link, the submission names what is missing (§ 4.4).
+  "cai.advertising.08.creative_create": contract(campaignInput.extend({
+    creative: z.object(creativeFields).partial({ body: true, cta_text: true, cta_url: true, hero_image_file_id: true }).strict(),
+  }).strict(), creativeOut),
+  "cai.advertising.09.creative_update": contract(campaignInput.extend({ changes: z.object(creativeFields).partial().strict().refine(named) }).strict(), creativeOut),
+  "cai.advertising.10.campaign_submit": contract(campaignInput, campaignOut),
+  "cai.advertising.11.campaign_pause": contract(campaignInput, campaignOut),
+  "cai.advertising.12.campaign_resume": contract(campaignInput, campaignOut),
+  "cai.advertising.13.offer_cancel": contract(campaignInput, bookingOut),
+  "cai.advertising.14.offer_request": contract(campaignInput, campaignOut),
+} as const;
+
+// ── refusals ─────────────────────────────────────────────────────────────
+
+/** The two refusals of the service that say what is missing (§ 2); reviewed for these actions only. */
+export const ADVERTISING_ACCESS_REQUIRED = "advertising_access_required";
+export const ADVERTISING_VERIFICATION_REQUIRED = "advertising_verification_required";
+export const ADVERTISING_REFUSALS: ReadonlySet<string> = new Set([ADVERTISING_ACCESS_REQUIRED, ADVERTISING_VERIFICATION_REQUIRED]);
+const FORBIDDEN_TEXTS: Readonly<Record<string, string>> = {
+  "Advertiser access required": ADVERTISING_ACCESS_REQUIRED,
+  "Advertiser verification required": ADVERTISING_VERIFICATION_REQUIRED,
+};
+/** The service's codes a firm can meet (§ 1, § 4, § 5, § 6.4), each with its reviewed reason. */
+const SERVICE_REASONS: Readonly<Record<string, string>> = {
+  club_sponsor_no_platform_ads: "advertising_club_sponsor",
+  creative_exists: "advertising_creative_exists",
+  invalid_link: "advertising_invalid_link",
+  booking_exists: "advertising_booking_exists",
+  booking_paid: "advertising_booking_paid",
+  paused_by_platform: "advertising_paused_by_platform",
+};
+
+const asObject = (value: unknown): JsonObject => (value !== null && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : {});
+const stateReason = (status: unknown) =>
+  (CAMPAIGN_STATES as readonly unknown[]).includes(status) ? `advertising_campaign_state (status: ${String(status)})` : "advertising_campaign_state";
+function incompleteReason(missing: unknown): string {
+  const parts = Array.isArray(missing) ? missing.filter((part): part is string => typeof part === "string" && SUBMIT_PARTS.has(part)) : [];
+  return parts.length > 0 ? `advertising_campaign_incomplete (missing: ${[...new Set(parts)].join(", ")})` : "advertising_campaign_incomplete";
+}
+
+function reasonOf(code: string, detail: string | undefined, coded: JsonObject): string | null {
+  if (detail === undefined) return null;
+  if (code === "PERMISSION_DENIED") return Object.hasOwn(FORBIDDEN_TEXTS, detail) ? FORBIDDEN_TEXTS[detail]! : null;
+  const word = detail.split(/[\s(:]/u)[0]!;
+  if (word === "campaign_state") return stateReason(coded.status);
+  if (word === "campaign_incomplete") return incompleteReason(coded.missing);
+  return Object.hasOwn(SERVICE_REASONS, word) ? SERVICE_REASONS[word]! : null;
+}
+
+function refusal(context: RequestContext, code: "CONFLICT" | "VALIDATION_FAILED" | "PERMISSION_DENIED", detail: string, message: string): Error {
+  return createConnectorError({ code, detail, message, request_id: context.request_id, retryable: false, nothing_written: true });
+}
+const accessRequired = (context: RequestContext) =>
+  refusal(context, "PERMISSION_DENIED", ADVERTISING_ACCESS_REQUIRED, "Die Anmeldung gehört zu keinem solchen Werbekonto.");
+
+// ── requests ─────────────────────────────────────────────────────────────
+
+async function ads(
+  client: ComvenioApiClient, context: RequestContext, method: ComvenioHttpMethod, path: string,
+  options: { query?: Record<string, string>; body?: JsonValue } = {},
+): Promise<JsonValue> {
+  const answered: { coded: JsonObject } = { coded: {} };
+  try {
+    return await client.request<JsonValue>({
+      method, service: "marketing", path, context, ...options, on_error_detail: (_status, detail) => { answered.coded = asObject(detail); },
+    });
+  } catch (error) {
+    if (!isConnectorError(error)) throw error;
+    const detail = reasonOf(error.code, error.detail, answered.coded);
+    if (detail === null) throw error;
+    throw createConnectorError({ code: error.code, message: error.message, detail, request_id: context.request_id, retryable: error.retryable });
+  }
+}
+
+/** An answer in the contract's form, or an outage: never a state read out of another form. */
+function released<T>(schema: z.ZodType<T>, value: unknown, context: RequestContext): T {
+  const parsed = schema.safeParse(value);
+  if (parsed.success) return parsed.data;
+  throw createConnectorError({
+    code: "UPSTREAM_UNAVAILABLE", message: "Der Comvenio-Dienst hat keine freigegebene Antwortform geliefert.", request_id: context.request_id, retryable: false,
+  });
+}
+
+const campaignPath = (campaignId: string) => `/campaigns/${encodeURIComponent(campaignId)}`;
+const creativesPath = (campaignId: string) => `${campaignPath(campaignId)}/creatives/`;
+const field = (input: JsonValue, key: string): string => {
+  const value = asObject(input)[key];
+  if (typeof value !== "string") throw new Error(`Die validierte Eingabe enthält kein ${key}.`);
+  return value;
+};
+
+/** The person's own advertising accounts; an account of a club is a club sponsor and none of them (§ 1.1, A1). */
+async function ownAccounts(client: ComvenioApiClient, context: RequestContext): Promise<Account[]> {
+  const rows = await ads(client, context, "GET", "/advertisers/mine");
+  const own = Array.isArray(rows) ? rows.filter((row) => (asObject(row).club_id ?? null) === null) : rows;
+  return released(z.array(accountOut), own, context);
+}
+
+async function ownAccount(client: ComvenioApiClient, context: RequestContext, advertiserId: string): Promise<Account> {
+  const found = (await ownAccounts(client, context)).find((account) => account.id.toLowerCase() === advertiserId.toLowerCase());
+  if (!found) throw accessRequired(context);
+  return found;
+}
+
+/** The campaign and its account; a campaign of another firm is refused in the words of the service (A6). */
+async function ownCampaign(client: ComvenioApiClient, context: RequestContext, input: JsonValue): Promise<{ account: Account; campaign: Campaign }> {
+  const accounts = await ownAccounts(client, context);
+  if (accounts.length === 0) throw accessRequired(context);
+  const campaign = released(campaignOut, await ads(client, context, "GET", campaignPath(field(input, "campaign_id"))), context);
+  const account = accounts.find((entry) => entry.id.toLowerCase() === campaign.advertiser_id.toLowerCase());
+  if (!account) throw accessRequired(context);
+  return { account, campaign };
+}
+
+/** § 5: exactly one creative per campaign; of several old ones the oldest counts. */
+async function oneCreative(client: ComvenioApiClient, context: RequestContext, campaignId: string): Promise<Creative | null> {
+  const rows = released(z.array(creativeOut), await ads(client, context, "GET", creativesPath(campaignId)), context);
+  const age = (row: Creative) => { const at = Date.parse(row.created_at ?? ""); return Number.isNaN(at) ? Number.POSITIVE_INFINITY : at; };
+  return rows.reduce<Creative | null>((oldest, row) => (oldest === null || age(row) < age(oldest) ? row : oldest), null);
+}
+
+/** The wished package while it is offered; null when it is not (404 or switched off), an outage stays an error. */
+async function offeredPackage(client: ComvenioApiClient, context: RequestContext, packageId: string | null): Promise<Package | null> {
+  if (packageId === null) return null;
+  try {
+    const answer = await ads(client, context, "GET", `/packages/${encodeURIComponent(packageId)}`);
+    return asObject(answer).is_active === false ? null : released(packageOut, answer, context);
+  } catch (error) {
+    if (isConnectorError(error) && error.code === "NOT_FOUND") return null;
+    throw error;
+  }
+}
+
+function requireVerified(account: Account, context: RequestContext): void {
+  if (!account.is_verified) throw refusal(context, "PERMISSION_DENIED", ADVERTISING_VERIFICATION_REQUIRED, "Das Werbekonto ist nicht verifiziert.");
+}
+function requireState(campaign: Campaign, context: RequestContext, ...allowed: Array<Campaign["status"]>): void {
+  if (!allowed.includes(campaign.status)) throw refusal(context, "CONFLICT", stateReason(campaign.status), "Der Zustand der Anzeige lässt den Schritt nicht zu.");
+}
+
+// ── words of the confirmations (mockup v1, contract § 6.6 and E5) ─────────
+
+/** One line of the firm's own text, cut; a value the confirmation may not show in clear is left out. */
+function shown(value: string | null | undefined, max: number): string {
+  const line = [...(value ?? "").replace(/[\u0000-\u001f\u007f-\u009f„“”"]/gu, " ").replace(/\s+/gu, " ").trim()];
+  const cut = line.length > max ? `${line.slice(0, max - 1).join("")}…` : line.join("");
+  return containsSensitiveRawValue(cut) ? "(nicht angezeigt)" : cut;
+}
+function shownLink(value: string | null | undefined): string {
+  const line = shown(value, 80);
+  if (line !== "(nicht angezeigt)") return line;
+  try {
+    return shown(new URL(value ?? "").origin, 80);
+  } catch {
+    return line;
+  }
+}
+const german = (iso: string) => iso.split("-").reverse().join(".");
+const whole = new Intl.NumberFormat("de-DE");
+const cents = new Intl.NumberFormat("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** Net, always with the note (E3). */
+const price = (value: number) => `${cents.format(value / 100)} € zzgl. USt`;
+const days = (value: number) => (value === 1 ? "1 Tag" : `${whole.format(value)} Tage`);
+const packageWords = (entry: Package) =>
+  `Paket „${shown(entry.name, 50)}“: ${days(entry.duration_days)}, bis zu ${whole.format(entry.included_impressions)} Einblendungen, ${price(entry.price_cents)}.`;
+const adName = (campaign: Campaign) => `„${shown(campaign.name, 50)}“`;
+const firmName = (account: Account) => shown(account.company_name, 50);
+
+const BINDING = "Die Anfrage ist kostenlos und bindet dich nicht. Das Angebot gilt 14 Tage. Bis zu deiner Zahlung brichst du es kostenlos ab, "
+  + "erst mit der Zahlung wird es verbindlich. Danach verlängert eine Pause oder eine eigene Änderung die Laufzeit nicht.";
+const NOT_ACCEPTED = "Nicht angenommen: Alkohol, Tabak und Vapes, Glücksspiel und Sportwetten, Erotik, Waffen, Parteien und politische Anliegen, "
+  + "Heilmittel mit Heilversprechen, Kredite, direkte Kaufaufforderungen an Kinder.";
+
+// ── confirmed actions: preview, and the same preview again on confirm ─────
+
+const prepareSubmit: K7ConfirmationPreparer = async (input, context, client) => {
+  const { account, campaign } = await ownCampaign(client, context, input);
+  requireState(campaign, context, "draft", "rejected", "completed");
+  requireVerified(account, context);
+  const creative = await oneCreative(client, context, campaign.id);
+  const wished = await offeredPackage(client, context, campaign.requested_package_id);
+  const missing = [
+    ...(creative === null ? ["creative"] : (["title", "body", "cta_url"] as const).filter((key) => !creative[key]?.trim()).map((key) => `creative.${key}`)),
+    ...(wished === null ? ["requested_package_id"] : []),
+  ];
+  if (creative === null || wished === null || missing.length > 0) {
+    throw refusal(context, "VALIDATION_FAILED", incompleteReason(missing), "Der Anzeige fehlen Angaben zum Einreichen.");
+  }
+  const start = campaign.requested_start_on === null ? "so bald wie möglich" : `gewünscht ab ${german(campaign.requested_start_on)}`;
+  return {
+    safe_summary: `Reicht die Anzeige ${adName(campaign)} von ${firmName(account)} zur Prüfung ein und fragt ein Angebot an. ${packageWords(wished)} `
+      + `Beginn: ${start}. Titel: „${shown(creative.title, 80)}“, Link: ${shownLink(creative.cta_url)}. ${BINDING} ${NOT_ACCEPTED}`,
+    bound: {
+      status: campaign.status, content_version: campaign.content_version, creative_id: creative.id, package_id: wished.id, price_cents: wished.price_cents,
+      duration_days: wished.duration_days, included_impressions: wished.included_impressions, requested_start_on: campaign.requested_start_on,
+    },
+  };
+};
+
+/** § 5 "Änderung nach dem Einreichen": what the state makes of a changed text, link or image. */
+function changeEffect(campaign: Campaign, endsOn: string | null): string {
+  const term = endsOn === null ? "" : ` Die bezahlte Laufzeit läuft weiter bis ${german(endsOn)} und verlängert sich nicht.`;
+  switch (campaign.status) {
+    case "draft": return "Die Anzeige ist noch nicht eingereicht.";
+    case "rejected": return "Die Anzeige ist abgelehnt; reiche sie nach der Änderung erneut ein.";
+    case "pending_review": return `Die Anzeige wird gerade geprüft; Comvenio prüft dann die neue Fassung.${term}`;
+    case "approved": return "Nach dem Speichern prüft Comvenio die Anzeige neu. Bis zur Freigabe kann sie nicht starten.";
+    case "completed": return "Die Anzeige ist beendet und wird mit der Änderung wieder ein Entwurf.";
+    default: return `Nach dem Speichern prüft Comvenio die Anzeige neu. Bis zur Freigabe ist sie nicht zu sehen.${term}`;
+  }
+}
+
+const runningEnd = (campaign: Campaign): string | null => (campaign.booking?.status === "active" ? campaign.booking.ends_on : null);
+
+const prepareCreativeUpdate: K7ConfirmationPreparer = async (input, context, client) => {
+  const { account, campaign } = await ownCampaign(client, context, input);
+  const creative = await oneCreative(client, context, campaign.id);
+  if (creative === null) throw refusal(context, "CONFLICT", "advertising_creative_missing", "Die Anzeige hat noch kein Werbemittel.");
+  const changes = asObject(asObject(input).changes);
+  const said = (key: string) => (typeof changes[key] === "string" ? changes[key] : null);
+  const parts = [
+    ...(said("title") === null ? [] : [`Titel „${shown(said("title"), 80)}“`]),
+    ...(said("body") === null ? [] : [`Text „${shown(said("body"), 200)}“`]),
+    ...(said("cta_text") === null ? [] : [`Knopf „${shown(said("cta_text"), 30)}“`]),
+    ...(said("cta_url") === null ? [] : [`Link ${shownLink(said("cta_url"))}`]),
+    ...(changes.hero_image_file_id === undefined ? [] : [changes.hero_image_file_id === null ? "ohne Bild" : "neues Bild"]),
+  ];
+  const endsOn = runningEnd(campaign);
+  return {
+    safe_summary: `Ändert die Anzeige ${adName(campaign)} von ${firmName(account)}. Neu: ${parts.join(", ")}. ${changeEffect(campaign, endsOn)}`,
+    bound: { status: campaign.status, content_version: campaign.content_version, creative_id: creative.id, ends_on: endsOn },
+  };
+};
+
+const preparePause: K7ConfirmationPreparer = async (input, context, client) => {
+  const { account, campaign } = await ownCampaign(client, context, input);
+  requireState(campaign, context, "active", "scheduled");
+  const booking = released(bookingOut.extend({ starts_on: day, ends_on: day }), campaign.booking, context);
+  const start = campaign.status === "scheduled"
+    ? `Der Beginn am ${german(booking.starts_on)} bleibt; solange sie pausiert ist, erscheint sie auch danach nicht.`
+    : "Sie ist dann nicht mehr zu sehen.";
+  return {
+    safe_summary: `Pausiert die Anzeige ${adName(campaign)} von ${firmName(account)}. ${start} Die bezahlte Laufzeit endet am ${german(booking.ends_on)}, `
+      + "auch wenn du pausierst. Eine Erstattung gibt es dafür nicht. Bis dahin setzt du sie mit cai.advertising.12.campaign_resume fort.",
+    bound: { status: campaign.status, booking_id: booking.id, ends_on: booking.ends_on },
+  };
+};
+
+/** Paid money binds (§ 6.4, § 6.6): such a booking is neither cancelled nor given up by a new request. */
+function refusePaid(booking: Booking | null, context: RequestContext): void {
+  if (booking !== null && (booking.status === "active" || (booking.status === "pending_payment" && booking.is_paid))) {
+    throw refusal(context, "CONFLICT", "advertising_booking_paid", "Die Buchung ist bezahlt.");
+  }
+}
+
+const prepareOfferCancel: K7ConfirmationPreparer = async (input, context, client) => {
+  const { campaign } = await ownCampaign(client, context, input);
+  const booking = campaign.booking;
+  refusePaid(booking, context);
+  if (booking === null || booking.status !== "pending_payment") {
+    throw refusal(context, "CONFLICT", "advertising_no_open_offer", "Für die Anzeige liegt kein offenes Angebot vor.");
+  }
+  const term = booking.duration_days === null ? "" : `${days(booking.duration_days)}, `;
+  const until = booking.offer_valid_until === null ? "" : `, gültig bis ${german(booking.offer_valid_until)}`;
+  return {
+    safe_summary: `Bricht das Angebot für die Anzeige ${adName(campaign)} ab: Paket „${shown(booking.package_name, 50)}“, ${term}${price(booking.price_cents)}${until}. `
+      + "Es verfällt und kostet dich nichts. Deine Anzeige bleibt gespeichert; ein neues Angebot fragst du mit cai.advertising.14.offer_request an.",
+    bound: { booking_id: booking.id, price_cents: booking.price_cents },
+  };
+};
+
+const prepareOfferRequest: K7ConfirmationPreparer = async (input, context, client) => {
+  const { account, campaign } = await ownCampaign(client, context, input);
+  requireState(campaign, context, "approved");
+  requireVerified(account, context);
+  const booking = campaign.booking;
+  // The contract names an expired offer (§ 4.2) but not one that was paid late; the money is never given up here.
+  refusePaid(booking, context);
+  const open = booking?.status === "pending_payment" ? booking : null;
+  if (open !== null && !open.offer_expired) throw refusal(context, "CONFLICT", "advertising_offer_open", "Für die Anzeige liegt schon ein Angebot vor.");
+  const wished = await offeredPackage(client, context, campaign.requested_package_id);
+  const wish = wished !== null
+    ? packageWords(wished)
+    : `${campaign.requested_package_id === null ? "Ein Wunschpaket ist nicht gewählt" : "Dein Wunschpaket wird nicht mehr angeboten"}; du wählst es mit cai.advertising.07.campaign_update.`;
+  return {
+    safe_summary: `Fragt für die Anzeige ${adName(campaign)} von ${firmName(account)} ein neues Angebot an; sie wird dafür nicht neu geprüft. `
+      + `${open === null ? "" : `Das abgelaufene Angebot über ${price(open.price_cents)} endet damit. `}${wish} ${BINDING}`,
+    bound: {
+      content_version: campaign.content_version, ending_booking_id: open?.id ?? null, package_id: wished?.id ?? null, price_cents: wished?.price_cents ?? null,
+      duration_days: wished?.duration_days ?? null, included_impressions: wished?.included_impressions ?? null,
+    },
+  };
+};
+
+const same = (left: JsonObject, right: JsonObject) => {
+  const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
+  return [...keys].every((key) => left[key] === right[key]);
+};
+
+/** Runs the preview again and sends only when it still shows what the person confirmed. */
+function confirmed(
+  prepare: K7ConfirmationPreparer,
+  send: (input: JsonValue, bound: JsonObject, request: (method: ComvenioHttpMethod, path: string, body?: JsonValue) => Promise<JsonValue>) => Promise<JsonValue>,
+): K7ActionHandler {
+  return async (input, context, client, bound) => {
+    if (!bound) {
+      throw createConnectorError({
+        code: "CONFIRMATION_MISMATCH", message: "Die Vorschau fehlt; erst die Vorschau erzeugen, dann bestätigen.", request_id: context.request_id, retryable: false,
+      });
+    }
+    const now = await prepare(input, context, client);
+    if (!same(now.bound, bound)) throw refusal(context, "CONFLICT", "advertising_changed", "Die Anzeige, ihr Angebot oder das Paket wurde seit der Vorschau geändert.");
+    return send(input, now.bound, (method, path, body) => ads(client, context, method, path, body === undefined ? {} : { body }));
+  };
+}
+
+export const ADVERTISING_PREPARERS = Object.freeze({
+  "cai.advertising.09.creative_update": prepareCreativeUpdate,
+  "cai.advertising.10.campaign_submit": prepareSubmit,
+  "cai.advertising.11.campaign_pause": preparePause,
+  "cai.advertising.13.offer_cancel": prepareOfferCancel,
+  "cai.advertising.14.offer_request": prepareOfferRequest,
+}) satisfies Readonly<Record<string, K7ConfirmationPreparer>>;
+
+// ── handlers ─────────────────────────────────────────────────────────────
+
+/** A list of one own account, filtered by the derived state when given. */
+const accountList = (path: string): K7ActionHandler => async (input, context, client) => {
+  const account = await ownAccount(client, context, field(input, "advertiser_id"));
+  const status = asObject(input).status;
+  return ads(client, context, "GET", path, { query: { advertiser_id: account.id, ...(typeof status === "string" ? { status } : {}) } });
+};
+const step = (name: string) => async (input: JsonValue, _bound: JsonObject, request: (method: ComvenioHttpMethod, path: string) => Promise<JsonValue>) =>
+  request("POST", `${campaignPath(field(input, "campaign_id"))}/${name}`);
+
+export const ADVERTISING_HANDLERS = {
+  "cai.advertising.01.account_list": async (_input, context, client) => z.json().parse(await ownAccounts(client, context)),
+  "cai.advertising.02.package_list": async (_input, context, client) => ads(client, context, "GET", "/packages/"),
+  "cai.advertising.03.campaign_list": accountList("/campaigns/"),
+  "cai.advertising.04.campaign_show": async (input, context, client) => {
+    const { campaign } = await ownCampaign(client, context, input);
+    return z.json().parse({ campaign, creative: await oneCreative(client, context, campaign.id) });
+  },
+  "cai.advertising.05.booking_list": accountList("/bookings/"),
+  "cai.advertising.06.campaign_create": async (input, context, client) => {
+    const { club_id: _club, ...body } = asObject(input);
+    await ownAccount(client, context, field(input, "advertiser_id"));
+    return ads(client, context, "POST", "/campaigns/", { body });
+  },
+  "cai.advertising.07.campaign_update": async (input, context, client) => {
+    const { campaign } = await ownCampaign(client, context, input);
+    return ads(client, context, "PATCH", campaignPath(campaign.id), { body: asObject(asObject(input).changes) });
+  },
+  "cai.advertising.08.creative_create": async (input, context, client) => {
+    const { campaign } = await ownCampaign(client, context, input);
+    return ads(client, context, "POST", creativesPath(campaign.id), { body: asObject(asObject(input).creative) });
+  },
+  "cai.advertising.09.creative_update": confirmed(prepareCreativeUpdate, async (input, bound, request) =>
+    request("PATCH", `${creativesPath(field(input, "campaign_id"))}${field(bound, "creative_id")}`, asObject(asObject(input).changes))),
+  "cai.advertising.10.campaign_submit": confirmed(prepareSubmit, step("submit")),
+  "cai.advertising.11.campaign_pause": confirmed(preparePause, step("pause")),
+  "cai.advertising.12.campaign_resume": async (input, context, client) => {
+    const { campaign } = await ownCampaign(client, context, input);
+    // For a platform administrator the same route lifts the stop of the platform (§ 4.2); that is no act of the firm.
+    if (campaign.paused_by === "platform") throw refusal(context, "CONFLICT", "advertising_paused_by_platform", "Comvenio hat die Anzeige angehalten.");
+    return ads(client, context, "POST", `${campaignPath(campaign.id)}/resume`);
+  },
+  "cai.advertising.13.offer_cancel": confirmed(prepareOfferCancel, async (_input, bound, request) =>
+    request("POST", `/bookings/${encodeURIComponent(field(bound, "booking_id"))}/cancel`)),
+  "cai.advertising.14.offer_request": confirmed(prepareOfferRequest, step("request-offer")),
+} satisfies Record<string, K7ActionHandler>;

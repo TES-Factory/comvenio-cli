@@ -178,17 +178,33 @@ export const K7_ACTION_IDS = [
   "cai.follow.10.following",
   // Own notification inbox, also entries without a club (contract notify-ohne-verein v1).
   "cai.notification.01.inbox",
+  // Platform advertising of a firm (contract advertising-portal v2, party comvenio-cli): the person's own advertising
+  // accounts, never a club; what Comvenio does itself has no action (advertising.ts).
+  "cai.advertising.01.account_list",
+  "cai.advertising.02.package_list",
+  "cai.advertising.03.campaign_list",
+  "cai.advertising.04.campaign_show",
+  "cai.advertising.05.booking_list",
+  "cai.advertising.06.campaign_create",
+  "cai.advertising.07.campaign_update",
+  "cai.advertising.08.creative_create",
+  "cai.advertising.09.creative_update",
+  "cai.advertising.10.campaign_submit",
+  "cai.advertising.11.campaign_pause",
+  "cai.advertising.12.campaign_resume",
+  "cai.advertising.13.offer_cancel",
+  "cai.advertising.14.offer_request",
 ] as const;
 
 export type K7ActionId = (typeof K7_ACTION_IDS)[number];
-export type K7Domain = "whoami" | "club" | "member" | "team" | "teams" | "role" | "feedback" | "chronicle" | "profile" | "persona" | "follow" | "notification";
+export type K7Domain = "whoami" | "club" | "member" | "team" | "teams" | "role" | "feedback" | "chronicle" | "profile" | "persona" | "follow" | "notification" | "advertising";
 export type K7ExecutionGate = "inline" | "write_safety" | "job" | "blocked";
 export type K7PublicationState = "implemented" | "blocked";
 
 export interface K7BackendRoute {
   route_id: `route.${number}` | null;
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
-  service: "user" | "club" | "member" | "role" | "event" | "ai" | "message" | "content" | "auth" | "notify";
+  service: "user" | "club" | "member" | "role" | "event" | "ai" | "message" | "content" | "auth" | "notify" | "marketing";
   normalized_path_template: string;
   purpose: "read" | "mutation" | "preflight";
 }
