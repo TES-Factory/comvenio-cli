@@ -120,6 +120,13 @@ describe("finance-audit-assignment v2 § 8.2: list mit Zeilen ohne Konto", () =>
     expect(((await run(toolSet(client), { operation: "list" })).result as Row[])[0]).toMatchObject({ user_id: null, auditor_name: "Erika Muster" });
   });
 
+  test("nach der Löschung des Protokolls bleibt die Liste lesbar: keine Zahl, dafür der Tag der Löschung", async () => {
+    const purged = summary({ redeem_count: null, first_redeemed_at: null, last_redeemed_at: null, last_access_at: null, purged_at: "2029-01-02T03:00:00Z" });
+    const { client } = recording(() => [linkRow({ active: false, auditor_email: null, summary: purged })]);
+    const [row] = (await run(toolSet(client), { operation: "list", kinds: ["LINK"] })).result as Row[];
+    expect(row!.summary).toMatchObject({ redeem_count: null, purged_at: "2029-01-02T03:00:00Z" });
+  });
+
   test("kinds geht als Komma-Liste an den Dienst; ohne kinds bleibt die Abfrage wie bisher", async () => {
     const { calls, client } = recording(() => []);
     await run(toolSet(client), { operation: "list", kinds: ["ACCOUNT", "LINK"], include_ended: true });

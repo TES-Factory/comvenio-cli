@@ -1913,7 +1913,8 @@ const DOCUMENT_GROUP_OUTPUT = paymentNotesOutput("cai.finance.47.document_group"
 // privacy filter like created_by.
 const auditDeviceState = z.enum(["NONE", "PENDING", "APPROVED"]).nullable().optional();
 const AUDIT_ACCESS_SUMMARY = z.object({
-  redeem_count: count, first_redeemed_at: timestamp.nullable().optional(), last_redeemed_at: timestamp.nullable().optional(), last_access_at: timestamp.nullable().optional(),
+  // v2.2 § 5 no. 11: once the protocol is deleted after its period, purged_at names the day and the count is empty, never 0.
+  purged_at: timestamp.nullable().optional(), redeem_count: count.nullable(), first_redeemed_at: timestamp.nullable().optional(), last_redeemed_at: timestamp.nullable().optional(), last_access_at: timestamp.nullable().optional(),
   device_state: auditDeviceState, device_waiting_since: timestamp.nullable().optional(), device_approved_at: timestamp.nullable().optional(),
   device_approved_by_name: z.string().max(400).nullable().optional(), labeled: z.boolean(), labeled_at: timestamp.nullable().optional(), remark_count: count,
 }).strip();

@@ -534,7 +534,8 @@ und damit den Code. Führe `create` und `reissue` dann selbst in einem eigenen T
    access-events <zuweisungs-id> --kinds READ,BUNDLE` einzelne Zugriffe (mit `--input
    '{"limit": 100, "before": "…"}'` weiter zurück). Solange die Prüfung läuft, hält Comvenio die
    einzelnen Zugriffe zurück (`detail_visible: false`), wenn der Verein das nicht anders einstellt.
-   Beides gibt es auch für Mitglieder mit Konto.
+   Beides gibt es auch für Mitglieder mit Konto. Nach der Aufbewahrungsfrist löscht Comvenio die
+   einzelnen Zugriffe: Dann nennt `purged_at` den Tag, und `redeem_count` ist leer (`null`), nicht 0.
 
 Steht für denselben Plan schon eine Person mit ähnlichem Namen, lehnt Comvenio mit
 `audit_auditor_name_similar` ab und nennt den ähnlichen Namen. Sieh erst mit `… list --kinds
