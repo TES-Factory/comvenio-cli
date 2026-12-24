@@ -96,6 +96,23 @@ describe("(b) confirm with the same idempotency key", () => {
     expect(formatCallText({ status: "completed" }, "k-2")).toContain("Idempotenzschlüssel: k-2");
   });
 
+  test("an entry with an id of its own is repeated with a new key once its outcome is unknown", () => {
+    const line = (action_id: string) => formatCallText({ action_id, status: "completed" }, "k-3").split("\n").at(-1);
+    expect(line("cai.turnier.03.tournament")).toBe("Idempotenzschlüssel: k-3 (bei einer Wiederholung unverändert mit --idempotency-key angeben)");
+    for (const action of ["cai.turnier.08.result", "cai.turnier.10.scoresheet", "cai.turnier.12.play", "cai.turnier.15.matches"]) {
+      expect(line(action)).toBe("Idempotenzschlüssel: k-3 (bei einer Wiederholung unverändert mit --idempotency-key angeben; nach OUTCOME_UNKNOWN neuer Idempotenzschlüssel, gleiche client_op_id oder client_entry_id)");
+    }
+  });
+
+  test("every article that names the ids says it the same way", () => {
+    for (const [path, words] of [["docs/turniere.md", /neue[nrs]? Idempotenzschlüssel/u], ["docs/fehlerbilder.md", /neue[nrs]? Idempotenzschlüssel/u], ["docs/fehler/outcome-unknown.md", /neue[nrs]? Idempotenzschlüssel/u],
+      ["docs/en/turniere.md", /new idempotency key/u], ["docs/en/fehlerbilder.md", /new idempotency key/u], ["docs/en/fehler/outcome-unknown.md", /new idempotency key/u]] as [string, RegExp][]) {
+      const lines = readFileSync(join(import.meta.dir, "..", path), "utf8").split(/\n(?=\||\d\.|- |\n)/u).filter((part) => /OUTCOME_UNKNOWN|client_entry_id/u.test(part) && /client_(?:op|entry)_id/u.test(part))
+        .filter((part) => !/anderen Eingabe|changed entry/u.test(part)); // an id used twice: that takes a new id, whatever the key
+      expect([path, lines.length > 0, lines.filter((part) => !words.test(part))]).toEqual([path, true, []]);
+    }
+  });
+
   test("a read prints only the answer", () => {
     expect(formatCallText({ status: "completed" }, undefined)).toBe(JSON.stringify({ status: "completed" }, null, 2));
   });

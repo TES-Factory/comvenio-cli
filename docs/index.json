@@ -115,7 +115,11 @@
           "räume",
           "reservierungen",
           "buchungsregeln",
-          "statistiken"
+          "statistiken",
+          "anlagenplan",
+          "sperre",
+          "freie zeit",
+          "belegung"
         ],
         "en": [
           "bookings",
@@ -124,7 +128,11 @@
           "rooms",
           "reservations",
           "booking-rules",
-          "statistics"
+          "statistics",
+          "site plan",
+          "block",
+          "free time",
+          "availability"
         ]
       },
       "domaenen": [
@@ -1386,7 +1394,12 @@
           "sichtbarkeit",
           "kurzadresse",
           "ticker",
+          "spielverlauf",
+          "rangliste",
           "chronik",
+          "direkter vergleich",
+          "live-stand",
+          "altersklasse",
           "serie",
           "namen",
           "datenschutz",
@@ -1403,7 +1416,12 @@
           "visibility",
           "short address",
           "ticker",
+          "course of a match",
+          "ranking",
           "history",
+          "head to head",
+          "live score",
+          "age class",
           "series",
           "names",
           "privacy",
@@ -1435,7 +1453,13 @@
           "spielplan",
           "ergebnisse",
           "tabelle",
-          "wettkampf"
+          "wettkampf",
+          "serie",
+          "linie",
+          "rhythmus",
+          "nachtrag",
+          "spielflächen",
+          "tische"
         ],
         "en": [
           "tournaments",
@@ -1443,7 +1467,13 @@
           "schedule",
           "results",
           "standings",
-          "competition"
+          "competition",
+          "series",
+          "track",
+          "rhythm",
+          "historical entry",
+          "playing areas",
+          "tables"
         ]
       },
       "domaenen": [
@@ -1555,7 +1585,11 @@
           "kartenturnier",
           "durchgang",
           "punktezettel",
-          "rangliste"
+          "rangliste",
+          "rundenzeiten",
+          "uhrzeit",
+          "mein turnier",
+          "preisplätze"
         ],
         "en": [
           "watten",
@@ -1563,7 +1597,10 @@
           "prize tournament",
           "round",
           "scoresheet",
-          "ranking"
+          "ranking",
+          "round times",
+          "my tournament",
+          "prize places"
         ]
       },
       "domaenen": [

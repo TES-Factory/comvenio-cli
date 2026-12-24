@@ -9,12 +9,14 @@ export const K10_BOOKING_ACTION_IDS = [
   "cai.booking.05.approve", "cai.booking.06.reject", "cai.booking.07.cancel", "cai.booking.08.delete",
   "cai.booking.09.bulk", "cai.booking.10.participant_list_show_add_add_groups_update_remove",
   "cai.booking.11.link_list_club_add_remove", "cai.booking.12.stats_object_guests",
+  "cai.booking.13.availability_check_search",
 ] as const;
 
 export const K10_OBJECT_ACTION_IDS = [
   "cai.object.01.list", "cai.object.02.show", "cai.object.03.create", "cai.object.04.update", "cai.object.05.delete",
   "cai.object.06.building_list_show_create_update_delete", "cai.object.07.room_list_show_create_update_delete",
   "cai.object.08.booking_rule_list_show_create_bulk_update_delete", "cai.object.09.task_rule_list_show_create_update_delete",
+  "cai.object.10.layout_list_show_create_update_delete", "cai.object.11.block_list_create_lift",
 ] as const;
 
 export const K10_TASK_ACTION_IDS = [
@@ -85,6 +87,8 @@ export interface BookingConfirmationRequest {
   subject: string;
   summary: string;
   effects: JsonValue[];
+  /** What was read for the sentence: the confirmation holds only as long as it reads the same. */
+  bound?: string;
   availability_requests: AvailabilityRequest[];
   confirmation: { preview_id: string; confirmation_token: string } | null;
 }
@@ -99,7 +103,8 @@ export interface K10ExecutionDependencies {
 }
 export interface K10ActionResult extends Record<string, JsonValue> { action_id: K10ActionId; operation: string; status: "completed" | "confirmation_required"; result: JsonValue; }
 
-export interface AvailabilityRequest { club_id: string; object_id: string; from: string; to: string; timezone: string; exclude_reservation_id?: string; }
+/** `held`: the time the booking already occupies; `null` when nothing about its time changes. Without it, everything is new. */
+export interface AvailabilityRequest { club_id: string; object_id: string; from: string; to: string; timezone: string; exclude_reservation_id?: string; held?: { from: string; to: string } | null; }
 export interface AvailabilitySlot extends Record<string, JsonValue> { from: string; to: string; status: "AVAILABLE" | "BUSY" | "NOT_BOOKABLE"; reason: string | null; }
 export interface AvailabilityResult extends Record<string, JsonValue> {
   club_id: string;

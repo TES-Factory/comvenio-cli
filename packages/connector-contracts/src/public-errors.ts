@@ -27,6 +27,15 @@ export const PUBLIC_ERROR_CATALOG = katalog as Record<string, PublicErrorEntry>;
 export type PublicErrorCode = keyof typeof katalog;
 
 /** Wire shape of a rendered error; also the `--json` output of the CLI. */
+/**
+ * Actions whose entries carry an id of their own (`client_op_id`, `client_entry_id`): the service counts the same entry
+ * once. After OUTCOME_UNKNOWN the idempotency key of the call stays blocked, so the entry goes out again unchanged with a
+ * new key. Everything else is not repeated before its state was read.
+ */
+export const OWN_ID_ACTIONS: ReadonlySet<string> = new Set([
+  "cai.turnier.08.result", "cai.turnier.10.scoresheet", "cai.turnier.12.play", "cai.turnier.15.matches",
+]);
+
 export interface PublicError {
   code: PublicErrorCode;
   message: string;
@@ -70,6 +79,18 @@ export function publicErrorCode(input: {
  * they come with. The reason travels as `detail`; the sentence is rendered here, so the
  * connector's answer, the CLI's terminal text and its --json say the same in both languages.
  */
+type ReasonSentence = { code: PublicErrorCode; place: "replace"; de: string; en: string };
+const liveSetSentences = Object.fromEntries([1, 2, 3, 4, 5].map((no): [string, ReasonSentence] => [`live_set_${no}`, {
+  code: "VALIDATION_FAILED", place: "replace",
+  de: `Satz ${no} passt nicht: Frühere Sätze brauchen einen gültigen Endstand, nur der letzte darf noch laufen und braucht einen möglichen Stand. Nach der Entscheidung folgt kein Satz mehr. Spielt das Turnier statt des letzten Satzes einen Match-Tiebreak, gehört match_tiebreak: true dazu.`,
+  en: `Set ${no} does not fit: earlier sets need a valid final score, only the last one may still be running and needs a possible score. No set follows after the match is decided. If the tournament plays a match tiebreak instead of the last set, add match_tiebreak: true.`,
+}]));
+const livePairSentences = Object.fromEntries(["run", "version", "confirm"].map((field): [string, ReasonSentence] => [`live_${field}`, {
+  code: "VALIDATION_FAILED", place: "replace",
+  de: "Lauf (run) oder Version (version) passen nicht. Lies beide mit live_read und sende sie unverändert mit.",
+  en: "Run or version do not fit. Read both with live_read and send them unchanged.",
+}]));
+
 export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
   code: PublicErrorCode;
   de: string;
@@ -161,6 +182,29 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
     de: "In der Pause lassen sich Tore nicht ändern. Speichere das Tor in der passenden Halbzeit und wechsle dann in die Pause.",
     en: "Goals cannot be changed at half-time. Save the goal in the correct half, then switch to half-time.",
   },
+  // live_invalid with its field (turnier-ansicht v2 § 4), see liveReason.
+  live_goals_step: {
+    code: "VALIDATION_FAILED", place: "replace",
+    de: "Je Meldung ändert sich der Stand um höchstens ein Tor. Melde mehrere Tore einzeln.",
+    en: "Each report changes the score by one goal at most. Report several goals one by one.",
+  },
+  live_minute: {
+    code: "VALIDATION_FAILED", place: "replace",
+    de: "Die Minute (minute) ist 0 bis 150 und steht nur bei einem neuen Tor, nicht im Elfmeterschießen und nicht beim Zurücknehmen.",
+    en: "The minute is 0 to 150 and belongs to a new goal only, not to a penalty shoot-out and not to taking a goal back.",
+  },
+  live_period: {
+    code: "VALIDATION_FAILED", place: "replace",
+    de: "Spielphase (period) und Tore passen nicht zusammen. Ein Tor zählt in der Phase, in der es fällt. Verlängerung und Elfmeterschießen gibt es nur im K.-o. bei Gleichstand, soweit das Turnier sie vorsieht.",
+    en: "Period and goals do not fit together. A goal counts in the period it is scored in. Extra time and penalties exist only in a knockout match that is level, if the tournament allows them.",
+  },
+  live_sets: {
+    code: "VALIDATION_FAILED", place: "replace",
+    de: "Sende alle Sätze bis zum laufenden und nicht mehr, als dieses Turnier spielt.",
+    en: "Send all sets up to the current one and no more than this tournament plays.",
+  },
+  ...liveSetSentences,
+  ...livePairSentences,
   // The write coordinator could not keep the result of a write that ran (review 1edc32a6,
   // finding 2): the reservation of the key stays until it expires, 24 hours after it was taken.
   // cai.event.26 clone_next creates the next edition of a yearly series; an event without one
@@ -597,6 +641,23 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
   // event-wochenvorschau v1 § 10 (cai.club.11/12): the fixed texts of the event-service and the
   // ai-service, read back to their code by the handler; cai.club.12 in mode `alt` needs plan_id.
   weekly_preview_rights: { code: "PERMISSION_DENIED", de: "Dafür brauchst du Veranstaltungsrechte in dieser Abteilung.", en: "You need event rights in this department for that." },
+  // turnier-vereine v1 § 10 no. 7: while the area is switched off, the tournament-service answers 404 everywhere.
+  clubs_disabled: {
+    code: "NOT_FOUND", place: "replace",
+    de: "Der Bereich „Vereine und Teams“ ist für Turniere noch nicht eingeschaltet.",
+    en: "The area “clubs and teams” is not switched on for tournaments yet.",
+  },
+  clubs_not_found: {
+    code: "NOT_FOUND", place: "replace",
+    de: "Das Turnier, die Einladung oder die Mannschaft wurde nicht gefunden oder gehört nicht zum eigenen Verein.",
+    en: "The tournament, invitation or team was not found or does not belong to your club.",
+  },
+  // Off or unknown: the service did not answer the question which of the two it is.
+  clubs_not_found_or_disabled: {
+    code: "NOT_FOUND", place: "replace",
+    de: "Das Turnier, die Einladung oder die Mannschaft wurde nicht gefunden, oder der Bereich „Vereine und Teams“ ist noch nicht eingeschaltet.",
+    en: "The tournament, invitation or team was not found, or the area “clubs and teams” is not switched on yet.",
+  },
   weekly_preview_not_found: { code: "NOT_FOUND", de: "Wochenvorschau nicht gefunden", en: "Weekly preview not found" },
   weekly_preview_switch_in_progress: { code: "CONFLICT", de: "Die Wochenvorschau wird gerade umgestellt. Bitte versuche es in ein paar Minuten erneut.", en: "The weekly preview is being switched over right now. Please try again in a few minutes." },
   weekly_preview_moved: { code: "CONFLICT", de: "Die Wochenvorschau ist umgezogen. Bitte lade die Seite neu oder aktualisiere die Kommandozeile.", en: "The weekly preview has moved. Please reload the page or update the command line." },

@@ -15,6 +15,7 @@ import {
   removeDirectContactData,
 } from "./privacy.ts";
 import type { K10ActionId, K10Service } from "./types.ts";
+import { availability, blocks, layoutBody, layouts } from "./venues.ts";
 
 type JsonObject = { [key: string]: JsonValue };
 type Handler = (input: JsonObject, context: RequestContext, client: ComvenioApiClient) => Promise<JsonValue>;
@@ -161,6 +162,17 @@ simple(link, "remove", "object", "DELETE", by("/reservation-links/", "link_id"),
 const stats = "cai.booking.12.stats_object_guests" as const;
 simple(stats, "object", "object", "GET", (i) => `/object-reservations/object/${string(i, "object_id")}/stats`, { query: (i) => query(i, ["year", "month"]) });
 simple(stats, "guests", "object", "GET", by("/object-reservations/statistics/guests/", "club_id"), { query: (i) => query(i, ["from_date", "to_date"]), response: (value, input, context) => minimizeGuestStatistics(assertClub(value, input, context), Number(input.limit)) });
+
+simple(availability, "check", "object", "POST", fixed("/object-availability"), { body: (i) => without(i, ["operation"]) });
+simple(availability, "search", "object", "POST", fixed("/object-availability/search"), { body: (i) => without(i, ["operation"]) });
+simple(layouts, "list", "object", "GET", by("/object-layouts/club/", "club_id"), { query: (i) => query(i, ["sport"]) });
+simple(layouts, "show", "object", "GET", by("/object-layouts/", "layout_id"));
+simple(layouts, "create", "object", "POST", fixed("/object-layouts/"), { body: layoutBody });
+simple(layouts, "update", "object", "PUT", by("/object-layouts/", "layout_id"), { body: layoutBody });
+simple(layouts, "delete", "object", "DELETE", by("/object-layouts/", "layout_id"), { query: (i) => query(i, ["version"]), deleted_id: "layout_id" });
+simple(blocks, "list", "object", "GET", by("/object-blocks/club/", "club_id"), { query: (i) => query(i, ["from", "to", "object_id"]) });
+simple(blocks, "create", "object", "POST", fixed("/object-blocks/"), { body: (i) => without(i, ["operation", "confirmation"]) });
+simple(blocks, "lift", "object", "POST", by("/object-blocks/", "block_id", "/lift"));
 
 simple("cai.object.01.list", "list", "object", "GET", (i) => `/objects/club/${string(i, "club_id")}${typeof i.type === "string" ? `/${i.type}` : ""}`, { query: () => ({ withAll: "true" }), response: (value, input, context) => removeDirectContactData(assertClub(value, input, context)) });
 simple("cai.object.02.show", "show", "object", "GET", by("/objects/", "object_id"), { query: () => ({ withAll: "true" }), response: (value, input, context) => removeDirectContactData(assertClub(value, input, context)) });

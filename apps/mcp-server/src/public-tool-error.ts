@@ -4,6 +4,7 @@ import {
   isConnectorError,
   publicErrorCode,
   publicFieldNames,
+  liveReason,
   publicLiveRefusal,
   publicVisibilityRefusal,
   publicReasonSentence,
@@ -17,6 +18,10 @@ import { insufficientScopeToolResult } from "./oauth-tool-challenge.ts";
 import { FINANCE_DETAIL_CODES } from "./finance-detail-codes.ts";
 import { PERSONA_SERVICE_DETAIL_CODES } from "./development-only.ts";
 import { SLOT_PART_WORDS } from "./tools/event-plan/scaffold-count.ts";
+import { isClubAction } from "./tools/meeting-tournament/clubs.ts";
+import { clubRefusal } from "./tools/meeting-tournament/clubs-refusals.ts";
+import { hubRefusal } from "./tools/meeting-tournament/hub-refusals.ts";
+import { venueRefusal } from "./tools/booking-object-task/venue-refusals.ts";
 
 /**
  * Service codes whose reason may reach the customer, each reviewed for what it
@@ -715,7 +720,7 @@ const V2_WORDS: Readonly<Record<string, ReadonlySet<string>>> = {
     // turnier-rahmen v3
     "gender", "members",
     // turnier-ansicht v1
-    "visibility", "appearance", "names_retention", "slug", "title", "description", "version", "video", "public_names",
+    "visibility", "appearance", "names_retention", "slug", "title", "description", "version", "video", "public_names", "age_key",
     // turnier-mitmachen v1: tip_invalid
     "start_no",
   ]),
@@ -861,11 +866,19 @@ const V2_SENTENCES: Readonly<Record<string, (x: V2Extras) => string | null>> = {
     as: "Anmelden geht als team oder als solo.",
     settings: "Die Einstellungen der Anmeldung sind ungültig (max_entries 2–500, partner_mode draw oder organizer).",
   } as Record<string, string>)[x.t2_reason ?? ""] ?? "Die Anmeldung ist ungültig.",
-  table_claimed: (x) => `Tisch ${x.table_no ?? "?"} ist gesperrt: Dort schreibt schon jemand anderes. Freigeben kann nur er selbst (release) oder die Turnierleitung.`,
+  // With hidden results the service names no table and lets nobody but the leaders take over.
+  table_claimed: (x) => `${x.table_no === undefined ? "Der Tisch" : `Tisch ${x.table_no}`} ist gesperrt: Dort schreibt schon jemand anderes. Freigeben kann nur diese Person (release) oder die Turnierleitung. Bei offenen Ergebnissen kann, wer hier mitspielt, vor der Ergebnismeldung mit claim und takeover: true übernehmen.`,
   partie_exists: (x) => `Für Partie ${x.partie_no ?? "?"} gibt es schon einen Punktezettel.`,
   preset_unknown: () => "Unbekannte Voreinstellung; erlaubt: preiswatten, preiswatten_11, watten_abend_6.",
   preset_required: () => "Ein Turnier entsteht immer aus einer Vorlage (preset); die Vorlagen zeigt cai.turnier.01.presets.",
   sport_not_supported: () => "Diese Sportart gibt es im neuen Turnierkern noch nicht (zurzeit: watten).",
+  request_timeout: () => "Die Angaben sind nicht rechtzeitig beim Turnierdienst angekommen. Es wurde nichts geändert. Bitte den Auftrag noch einmal senden.",
+  body_too_large: () => "Die Angaben sind zu umfangreich. Es wurde nichts geändert. Teile sie auf mehrere Aufträge auf.",
+  // The age class of a tournament (turnier-ansicht v2 § 11, sport-register v1 § 4)
+  age_class_unconfirmed: () => "Ein Turnier für Erwachsene braucht die Bestätigung, dass nur Erwachsene teilnehmen: confirm_adults: true mitsenden.",
+  age_class_locked: () => "Aus einem Jugendturnier wird nur vor dem Start ein Turnier für Erwachsene.",
+  age_key_in_use: () => "Zu dieser Altersklasse passt mindestens eine gemeldete Mannschaft nicht. Ziehe sie erst zurück oder wähle eine andere Altersklasse.",
+  age_key_unsupported: () => "Der Turnierdienst kennt die Altersklasse in dieser Umgebung noch nicht. Es wurde nichts geändert.",
   // turnier-ansicht v1
   slug_taken: () => "Dieser Kurzname ist schon vergeben (auch ein früherer Name bleibt zwei Jahre reserviert); bitte einen anderen wählen.",
   names_not_informed: () => "Namen erscheinen erst, wenn alle Eingetragenen informiert sind: beim Umschalten names_informed: true, beim Eintragen oder Umbenennen informed: true mitsenden.",
@@ -895,6 +908,7 @@ const V2_SENTENCES: Readonly<Record<string, (x: V2Extras) => string | null>> = {
     public_names: "Namen (public_names): start_no oder names.",
     slug: "Kurzname (slug): 3 bis 40 Zeichen aus a–z, 0–9 und Bindestrich, nicht am Rand; admin, api, neu, new, t, id und public sind gesperrt.",
     video: "Video: provider youtube oder vimeo und die Kennung des Videos (6 bis 20 Zeichen), keine Adresse.",
+    age_key: "Altersklasse (age_key): ADULT, U5 bis U23 oder O30 bis O80.",
   } as Record<string, string>)[x.t2_reason ?? ""] ?? "Die Einstellungen des Turniers sind ungültig.",
   format_not_supported: () => "Dieses Format gibt es im neuen Turnierkern noch nicht (zurzeit: rounds).",
   club_id_missing: () => "Ein freier Punktezettel braucht den Verein.",
@@ -1513,9 +1527,10 @@ export function publicToolError(
   // event-copy v1 § 5.2: a copy refusal of the connector names its keys and the festival root.
   const copy = copyRefusalExtras(error);
   const code = copy?.public_code ?? (connectorError ? publicErrorCode({ ...connectorError, effect }) : "UNKNOWN_ERROR");
-  const visibility = actionId?.startsWith("cai.turnier.") && connectorError?.visibility_refusal
+  // Clubs and teams have sentences of their own for the same codes (clubs-refusals.ts).
+  const visibility = actionId?.startsWith("cai.turnier.") && !isClubAction(actionId) && connectorError?.visibility_refusal
     ? publicVisibilityRefusal(code, connectorError.visibility_refusal) : undefined;
-  const live = actionId === "cai.turnier.15.matches" && connectorError?.live_refusal
+  const live = (actionId === "cai.turnier.15.matches" || actionId === "cai.turnier.12.play") && connectorError?.live_refusal
     ? publicLiveRefusal(code, connectorError.live_refusal) : undefined;
   // The reason as the reviewed code: a finance-service conflict arrives as "<code>: <text>",
   // and its fixed sentence belongs to the code (Gegenlesen 98d46ef7, 1).
@@ -1548,7 +1563,7 @@ export function publicToolError(
     // adds "Es wurde nichts geschrieben." to the message, so the text, the CLI's terminal text
     // and its --json say it too (steuerprofil v1 § 7, review 1edc32a6, finding 3).
     // A reviewed list form (positions, meals) takes the sentence of its code.
-    reason: live?.detail === "live_invalid" ? live.t2_reason_detail ?? live.detail : live?.detail ?? visibility?.detail ?? festivalListCode(reviewedReason) ?? reviewedReason,
+    reason: (live && liveReason(live)) ?? visibility?.detail ?? festivalListCode(reviewedReason) ?? reviewedReason,
     // The real waiting time of a RATE_LIMITED answer (test festival 2026-12-10).
     retry_after_seconds: retryAfter,
     ...(copy ? { keys: copy.keys, event_id: copy.event_id } : {}),
@@ -1586,7 +1601,13 @@ export function publicToolError(
   const fontDetail = connectorError?.code === "CONFLICT" || connectorError?.code === "VALIDATION_FAILED"
     ? fontRefusalDetail(actionId, connectorError.detail)
     : null;
-  const passedDetail = fontDetail ?? (connectorError?.detail
+  // Clubs and teams in a tournament (turnier-vereine v1): every refusal has its own sentence, also a 403, a 429 and
+  // an unknown team; none of them tells more than the caller's own club may know.
+  const clubDetail = actionId !== undefined && isClubAction(actionId) && connectorError?.detail ? clubRefusal(connectorError.detail) : null;
+  // The tournament hub: sentences of its own for the codes of cai.turnier, a 404 only with the reason of its operation (hub.ts).
+  const hubDetail = clubDetail === null && actionId?.startsWith("cai.turnier.") === true && connectorError?.detail ? hubRefusal(connectorError.detail) : null;
+  // Plans, blocks and free times of the object-service (objekt-anlage v1): the same, each only for its own action.
+  const passedDetail = clubDetail ?? hubDetail ?? venueRefusal(actionId, connectorError?.detail) ?? fontDetail ?? (connectorError?.detail
     // finance-audit-assignment v1.4 § 2.5: the limit of the resend names itself (a wait of a minute does not lift it).
     && (connectorError.code === "CONFLICT" || connectorError.code === "VALIDATION_FAILED" || reviewedRefusal || reviewedNotFound
       || (connectorError.code === "RATE_LIMITED" && actionId === "cai.finance.48.audit_assignment" && connectorError.detail === "audit_notice_limit"))

@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "catalog_source_hash_sha256": "b9f7b6e8418ade0fd81f92adf02e5c4a3064caeb57cd75646dcfc635a62fdf03",
+  "catalog_source_hash_sha256": "1a3f384ee974f4bd4909962b970a7e5307a16f0c93239ff87179090940ba6279",
   "coverage": "every_published_tool",
   "cases": [
     {
@@ -201,6 +201,21 @@
     {
       "tool_name": "cv_booking_12_stats_object_guests",
       "prompt": "Prüfe „Comvenio: Buchungen – stats object guests“ mit synthetischen Daten im ausgewählten Testverein.",
+      "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
+      "required_surfaces": [
+        "web",
+        "mobile"
+      ],
+      "verifies": [
+        "schema",
+        "security_schemes",
+        "annotations",
+        "rbac_recheck"
+      ]
+    },
+    {
+      "tool_name": "cv_booking_13_availability_check_search",
+      "prompt": "Prüfe „Comvenio: Buchungen – availability check search“ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",
@@ -4234,6 +4249,36 @@
       ]
     },
     {
+      "tool_name": "cv_object_10_layout_list_show_create_update_delete",
+      "prompt": "Prüfe „Comvenio: Objekte – layout list show create update delete“ mit synthetischen Daten im ausgewählten Testverein.",
+      "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
+      "required_surfaces": [
+        "web",
+        "mobile"
+      ],
+      "verifies": [
+        "schema",
+        "security_schemes",
+        "annotations",
+        "rbac_recheck"
+      ]
+    },
+    {
+      "tool_name": "cv_object_11_block_list_create_lift",
+      "prompt": "Prüfe „Comvenio: Objekte – block list create lift“ mit synthetischen Daten im ausgewählten Testverein.",
+      "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
+      "required_surfaces": [
+        "web",
+        "mobile"
+      ],
+      "verifies": [
+        "schema",
+        "security_schemes",
+        "annotations",
+        "rbac_recheck"
+      ]
+    },
+    {
       "tool_name": "cv_permissions_explain_read",
       "prompt": "Prüfe „Comvenio: Eigene Rechte erklären“ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
@@ -6905,7 +6950,7 @@
     },
     {
       "tool_name": "cv_turnier_02_series",
-      "prompt": "Prüfe „Comvenio: Turniere – turnier series list show create update delete archive restore“ mit synthetischen Daten im ausgewählten Testverein.",
+      "prompt": "Prüfe „Comvenio: Turniere – turnier series list show create update delete archive restore history list history add history upda“ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",
@@ -7054,8 +7099,38 @@
       ]
     },
     {
+      "tool_name": "cv_turnier_11_tracks",
+      "prompt": "Prüfe „Comvenio: Turniere – turnier tracks list list club create update delete“ mit synthetischen Daten im ausgewählten Testverein.",
+      "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
+      "required_surfaces": [
+        "web",
+        "mobile"
+      ],
+      "verifies": [
+        "schema",
+        "security_schemes",
+        "annotations",
+        "rbac_recheck"
+      ]
+    },
+    {
+      "tool_name": "cv_turnier_12_places",
+      "prompt": "Prüfe „Comvenio: Turniere – turnier places list create from layout unlink layout update reorder block unblock delete move“ mit synthetischen Daten im ausgewählten Testverein.",
+      "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
+      "required_surfaces": [
+        "web",
+        "mobile"
+      ],
+      "verifies": [
+        "schema",
+        "security_schemes",
+        "annotations",
+        "rbac_recheck"
+      ]
+    },
+    {
       "tool_name": "cv_turnier_12_play",
-      "prompt": "Prüfe „Comvenio: Turniere – turnier play games standings claim release set confirm dispute sheet create sheet entry sheet list “ mit synthetischen Daten im ausgewählten Testverein.",
+      "prompt": "Prüfe „Comvenio: Turniere – turnier play tournament games standings claim release set confirm dispute table dispute sheet creat“ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",
@@ -7100,7 +7175,7 @@
     },
     {
       "tool_name": "cv_turnier_15_matches",
-      "prompt": "Prüfe „Comvenio: Turniere – turnier matches list groups set confirm patch live“ mit synthetischen Daten im ausgewählten Testverein.",
+      "prompt": "Prüfe „Comvenio: Turniere – turnier matches list groups set confirm patch live live read“ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",
@@ -7115,7 +7190,7 @@
     },
     {
       "tool_name": "cv_turnier_16_view",
-      "prompt": "Prüfe „Comvenio: Turniere – turnier view tournament ticker series resolve player card react tip“ mit synthetischen Daten im ausgewählten Testverein.",
+      "prompt": "Prüfe „Comvenio: Turniere – turnier view tournament games match ticker series rankings chronicle head to head club tournaments “ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",

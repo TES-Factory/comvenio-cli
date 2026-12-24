@@ -282,10 +282,51 @@ const DETAIL_EXTRA_WORD = /^[A-Za-z0-9_.:-]{1,80}$/u;
 // A list of start numbers ("3,4,7", at most 20) is the only extra with commas.
 const DETAIL_EXTRA_LIST: Partial<Record<(typeof DETAIL_EXTRA_FIELDS)[number], RegExp>> = { missing_start_nos: /^[0-9]{1,4}(?:,[0-9]{1,4}){0,19}$/u };
 
+/**
+ * Clubs and teams in a tournament (tournament-service, turnier-vereine v1): lists and a time beside one code, each
+ * written as a word of fixed form. Everything else, first of all a name, stays out.
+ */
+const SHORT_WORD = /^[a-z][a-z_.]{0,39}$/u;
+const wordList = (key: string, value: unknown): string[] => {
+  const words = Array.isArray(value) ? value.filter((word): word is string => typeof word === "string" && SHORT_WORD.test(word)).slice(0, 8) : [];
+  return words.length ? [`${key}: ${words.join(",")}`] : [];
+};
+const CLUB_REFUSAL_EXTRAS: Readonly<Record<string, (body: Record<string, unknown>) => string[]>> = {
+  call_incomplete: (body) => wordList("missing_fields", body.missing),
+  host_contact_incomplete: (body) => wordList("missing_fields", body.missing),
+  club_status_invalid: (body) => wordList("allowed", body.allowed),
+  remind_too_early: (body) => {
+    const at = typeof body.can_remind_at === "string" ? Date.parse(body.can_remind_at) : Number.NaN;
+    return Number.isFinite(at) ? [`can_remind_at: ${new Date(at).toISOString()}`] : [];
+  },
+  // The invitations a typed name may mean; the caller names one of them or says that it is another club.
+  club_name_in_use: (body) => {
+    const ids = (Array.isArray(body.invitations) ? body.invitations : []).flatMap((entry: unknown) => {
+      const id = entry !== null && typeof entry === "object" ? (entry as { invitation_id?: unknown }).invitation_id : null;
+      return typeof id === "string" && UUID_PATTERN.test(id) ? [id] : [];
+    });
+    return ids.length ? [`invitations: ${ids.slice(0, 5).join(",")}`] : [];
+  },
+  // "clubs[3].name": the place in the caller's own list.
+  registration_invalid: (body) => {
+    const place = typeof body.t2_reason === "string" ? /^(clubs|roster)\[([0-9]{1,3})\](?:\.([a-z_]{1,40}))?$/u.exec(body.t2_reason) : null;
+    return place ? [`place: ${place[1]}.${place[2]}${place[3] ? `.${place[3]}` : ""}`] : [];
+  },
+};
+
+/** The line of a refusal the tournament-service sends inside a 200 (`errors` of a dry run), like that of a refused request. */
+export function tournamentRefusalLine(body: Record<string, unknown>): string {
+  const code = typeof body.detail === "string" && SNAKE_ERROR_CODE.test(body.detail) ? body.detail : "registration_invalid";
+  return `${code}${detailExtras(body, true)}`;
+}
+
 function detailExtras(body: Record<string, unknown>, tournament = false): string {
   const parts: string[] = [];
+  if (tournament && typeof body.detail === "string" && Object.hasOwn(CLUB_REFUSAL_EXTRAS, body.detail)) {
+    parts.push(...CLUB_REFUSAL_EXTRAS[body.detail]!(body));
+  }
   if (tournament) {
-    for (const key of ["version", "editions", "tracks", "history", "active_editions", "count", "year"]) {
+    for (const key of ["version", "editions", "tracks", "history", "active_editions", "count", "year", "games", "free", "current_version", "result_version", "seq"]) {
       const n = body[key];
       if (typeof n === "number" && Number.isSafeInteger(n) && n >= 0) parts.push(`${key}: ${n}`);
     }
@@ -295,6 +336,18 @@ function detailExtras(body: Record<string, unknown>, tournament = false): string
     if (typeof value === "number" && Number.isSafeInteger(value)) parts.push(`${key}: ${value}`);
     else if (typeof value === "string" && (DETAIL_EXTRA_LIST[key] ?? DETAIL_EXTRA_WORD).test(value)) parts.push(`${key}: ${value}`);
   }
+  return parts.length ? ` (${parts.join(", ")})` : "";
+}
+
+/** " (overlap: p1, no_place, more: 3)" or " (current_version: 2)": fixed words, ids and numbers, never a text; more than six rules are counted. */
+function layoutExtras(detail: Record<string, unknown>): string {
+  const rules = (Array.isArray(detail.errors) ? detail.errors : []).flatMap((entry: unknown) => {
+    const { rule, item_id } = (entry ?? {}) as { rule?: unknown; item_id?: unknown };
+    if (typeof rule !== "string" || !/^[a-z0-9_]{1,24}$/u.test(rule)) return [];
+    return [typeof item_id === "string" && /^[A-Za-z0-9_-]{1,16}$/u.test(item_id) ? `${rule}: ${item_id}` : rule];
+  });
+  const parts = [...rules.slice(0, 6), ...(rules.length > 6 ? [`more: ${rules.length - 6}`] : [])];
+  if (Number.isInteger(detail.current_version)) parts.push(`current_version: ${detail.current_version}`);
   return parts.length ? ` (${parts.join(", ")})` : "";
 }
 
@@ -362,6 +415,10 @@ async function upstreamBody(response: Response, liveMatch = false, tournament = 
           }).slice(0, 10)
           : [];
         line = `${code}${text}${tabs.length ? ` (Tabs: ${tabs.join(", ")})` : ""}`;
+        // member-service (turnier-vereine v1 § 6): why this person may not report a team; one fixed word.
+        // object-service (objekt-anlage v1 § 2.3, § 2.5): the rules a plan breaks, each with the caller's own element.
+        if (entry.code === "LAYOUT_INVALID" || entry.code === "LAYOUT_VERSION_CONFLICT") line = `${entry.code}${layoutExtras(detail as Record<string, unknown>)}`;
+        if (entry.code === "NO_TEAM_REPORT_RIGHT") line = (entry as { reason?: unknown }).reason === "age_key_missing" ? `${entry.code} (reason: age_key_missing)` : entry.code;
       } else if (entry.code === undefined && typeof (entry as { error?: unknown }).error === "string"
         && SNAKE_ERROR_CODE.test((entry as { error: string }).error)) {
         // {"error": "space_taken"} (club-service studio-data-share, club-data-read v1 § 4.4): the
@@ -388,10 +445,14 @@ async function upstreamBody(response: Response, liveMatch = false, tournament = 
 /** finance-service 503 codes that refuse before any write (steuerprofil v2.9 § 7, finanz-fluss v1.1a § 7). */
 const FINANCE_NOTHING_WRITTEN_503: ReadonlySet<string> = new Set(["recording_clock_behind", "switch_evidence_unavailable"]);
 
+/** The routes of turnier-vereine v1 in the tournament-service. */
+const CLUB_ROUTE = /^\/v2\/(?:club-(?:teams|invitations)|clubs|tournaments\/[^/]+\/(?:clubs|guest))(?:\/|$)/u;
+
 function upstreamError(
   status: number,
   body: UpstreamBody,
   service: ComvenioApiRequest["service"],
+  path = "",
 ): { code: ConnectorErrorCode; retryable: boolean; required_scope?: OAuthScope; detail?: string; nothing_written?: true } {
   if (status === 403 && body.required_scope) {
     return { code: "SCOPE_REQUIRED", retryable: false, required_scope: body.required_scope };
@@ -454,6 +515,16 @@ function upstreamError(
   }
   if (status === 503 && service === "task" && (body.code === "mitglied_nicht_pruefbar" || body.code === "mitglieder_nicht_verfuegbar")) {
     return { code: "CONFLICT", retryable: false, detail: body.code, nothing_written: true };
+  }
+  // tournament-service: the body did not arrive in time or is too large. It is read before any route begins, so nothing ran.
+  if (service === "tournament" && status === 408 && body.code === "request_timeout") return { code: "CONFLICT", retryable: false, nothing_written: true };
+  if (service === "tournament" && status === 413 && body.code === "body_too_large") return { code: "VALIDATION_FAILED", retryable: false };
+  // tournament-service, clubs and teams (turnier-vereine v1 § 3, § 10): a limit that no wait of a minute lifts, and a
+  // service beside it that does not answer. It asks the others before it opens its own change, so both are refusals
+  // with nothing written.
+  if (service === "tournament" && CLUB_ROUTE.test(path)) {
+    if (status === 429 && (body.code === "remind_too_early" || body.code === "mail_limit")) return { code: "CONFLICT", retryable: false };
+    if (status === 503 && body.code === "service_unavailable") return { code: "CONFLICT", retryable: false, nothing_written: true };
   }
   if (status === 413 && service === "event" && body.code === "plan_3d_too_large") {
     return { code: "VALIDATION_FAILED", retryable: false, detail: "plan_3d_too_large" };
@@ -713,7 +784,7 @@ export function createComvenioApiClient(
             }
 
             if (body?.coded !== undefined) request.on_error_detail?.(response.status, body.coded);
-            const mapped = upstreamError(response.status, body ?? { detail: null, required_scope: null }, request.service);
+            const mapped = upstreamError(response.status, body ?? { detail: null, required_scope: null }, request.service, request.path);
             const retryAfter = retryAfterSeconds(response);
             emit({
               request_id: context.request_id,

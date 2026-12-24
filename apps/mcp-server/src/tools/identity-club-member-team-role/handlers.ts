@@ -9,6 +9,7 @@ import type {
   ComvenioHttpMethod,
 } from "@comvenio/comvenio-client";
 
+import { fieldNotSavedError } from "../../field-not-saved.ts";
 import {
   redactAssignment,
   redactClubSettings,
@@ -117,6 +118,16 @@ async function request(
   options: { query?: Record<string, string>; body?: JsonValue; timeout_ms?: number } = {},
 ): Promise<JsonValue> {
   return client.request({ method, service, path, context, ...options });
+}
+
+/**
+ * Creates or changes a team. A member-service that does not know the age class yet drops it without a word
+ * (sport-register v1): the answer then lacks it, and the caller hears that everything else was saved.
+ */
+async function writeTeam(client: ComvenioApiClient, context: RequestContext, method: "POST" | "PATCH", path: string, body: JsonObject): Promise<JsonValue> {
+  const saved = await request(client, context, method, "member", path, { body });
+  if (body.age_key !== undefined && (saved as JsonObject | null)?.age_key !== body.age_key) throw fieldNotSavedError(context, ["age_key"]);
+  return saved;
 }
 
 /**
@@ -1322,14 +1333,10 @@ const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
     return request(client, context, "GET", "member", `/teams/${string(input, "team_id")}`);
   },
   async "cai.team.03.create"(input, context, client) {
-    return request(client, context, "POST", "member", "/teams/", {
-      body: { club_id: string(input, "club_id"), ...nested(input, "team") },
-    });
+    return writeTeam(client, context, "POST", "/teams/", { club_id: string(input, "club_id"), ...nested(input, "team") });
   },
   async "cai.team.04.update"(input, context, client) {
-    return request(client, context, "PATCH", "member", `/teams/${string(input, "team_id")}`, {
-      body: nested(input, "changes"),
-    });
+    return writeTeam(client, context, "PATCH", `/teams/${string(input, "team_id")}`, nested(input, "changes"));
   },
   async "cai.team.05.delete"(input, context, client) {
     const id = string(input, "team_id");
@@ -1394,14 +1401,10 @@ const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
     return request(client, context, "GET", "member", `/teams/${string(input, "team_id")}`);
   },
   async "cai.teams.03.create"(input, context, client) {
-    return request(client, context, "POST", "member", "/teams/", {
-      body: { club_id: string(input, "club_id"), ...nested(input, "team") },
-    });
+    return writeTeam(client, context, "POST", "/teams/", { club_id: string(input, "club_id"), ...nested(input, "team") });
   },
   async "cai.teams.04.update"(input, context, client) {
-    return request(client, context, "PATCH", "member", `/teams/${string(input, "team_id")}`, {
-      body: nested(input, "changes"),
-    });
+    return writeTeam(client, context, "PATCH", `/teams/${string(input, "team_id")}`, nested(input, "changes"));
   },
   async "cai.teams.05.archive"(input, context, client) {
     // Archive is the sanctioned end state — hard delete stays CLI-/tool-free

@@ -2,7 +2,7 @@
 id: watten-turnier
 kategorie: thema
 domaenen: [tournament]
-stichwoerter: [watten, preiswatten, partnerwatten, kartenturnier, durchgang, punktezettel, rangliste]
+stichwoerter: [watten, preiswatten, partnerwatten, kartenturnier, durchgang, punktezettel, rangliste, rundenzeiten, uhrzeit, mein turnier, preisplätze]
 ---
 
 # Watten-Turnier (Preiswatten)
@@ -79,6 +79,19 @@ Für eine automatische Auslosung `draw_preview` lesen und bei `start` den `seed`
    `operation: next_round`.
 5. Lies `reveal_run` mit `cai.turnier.03.tournament` und `show`. Übergib den Wert an `finish` und bestätige.
    Starte die [Siegerehrung](turnier-ansicht.md) mit `ceremony_start`. Nur `reveal` gibt alle Ergebnisse frei.
+
+### Rundenzeiten festlegen
+
+Wann welcher Durchgang beginnt, legt die Leitung für das Turnier fest, auch schon vor der Auslosung. Sende mit
+`cai.turnier.03.tournament` und `update` immer den ganzen Plan unter `round_schedule`:
+
+```bash
+comvenio action call cai.turnier.03.tournament --input '{"operation":"update","tournament_id":"<tournament-id>","changes":{"round_schedule":[{"round":1,"starts_at":"2027-07-10T10:30:00+02:00","status":"binding"},{"round":2,"starts_at":"2027-07-10T13:00:00+02:00","status":"planned"}]}}' --json
+```
+
+`binding` heißt verbindlich, `planned` geplant. Jeder Durchgang kommt höchstens einmal vor, `starts_at` braucht eine Zeitzone.
+Willst du nur Durchgang 2 verschieben, sende Durchgang 1 unverändert mit. `[]` leert den Plan. Fehlt ein Durchgang, ist seine
+Uhrzeit offen. Alle, die das Turnier sehen, lesen den Plan in der [Turnieransicht](turnier-ansicht.md) unter `core.round_schedule`.
 
 ### Auslosung wählen
 
@@ -174,7 +187,9 @@ Watten-Vorlagen schlagen `report_confirm` vor. Nach dem Start ist die Einstellun
 
 Am Turniertag wählt sich ein Spieler der Begegnung mit `cai.turnier.12.play` und
 `operation: claim` am eigenen Tisch ein. Danach schreibt nur er. Er trägt das Ergebnis ein
-(`set`) oder führt die Zettel (`sheet_create`, `sheet_entry`). Zuschauen (`games`, `standings`)
+(`set`) oder führt die Zettel (`sheet_create`, `sheet_entry`). Soll ein anderes Gerät weiterschreiben,
+übernimmt es ein Spieler der Begegnung mit `claim` und `takeover: true`, solange noch kein Ergebnis
+gemeldet ist; die bisherigen Einträge bleiben. Bei verdeckten Ergebnissen übernimmt nur die Turnierleitung. Zuschauen (`games`, `standings`)
 ist frei.
 
 Die Meldung merkt sich die Seite (`reported_side`). Bei `report_confirm` bestätigt die andere Seite
@@ -184,6 +199,25 @@ mit `operation: confirm` und `game_id`. Stimmt das Ergebnis nicht, widerspricht 
 nächste Durchgang wartet. Die Leitung entscheidet mit `cai.turnier.08.result`: `confirm` lässt die
 Meldung gelten, `set` trägt ein anderes Ergebnis ein. Ein Ergebnis der Leitung ändert keine Meldung
 mehr; nach der Bestätigung korrigiert nur noch die Leitung.
+
+Wer den Tisch vor sich hat, aber keine `game_id`, widerspricht mit `operation: table_dispute`, `tournament_id` und `table_no`. Die
+Vorschau nennt das gemeldete Ergebnis, um das es geht.
+
+### Mein Turnier
+
+Mit `cai.turnier.12.play` siehst du das Turnier als Spielerin oder Spieler, auch wenn du im Verein weitere Rechte hast:
+
+```bash
+comvenio action call cai.turnier.12.play --input '{"operation":"tournament","tournament_id":"<tournament-id>"}' --json
+comvenio action call cai.turnier.12.play --input '{"operation":"games","tournament_id":"<tournament-id>"}' --json
+```
+
+- `tournament` zeigt den eigenen Start vollständig und die anderen mit ihrer öffentlichen Bezeichnung. `prize_places` ist die
+  Zahl der Preisplätze, die Beträge stehen nicht dabei.
+- `tense_turns` am eigenen Start zählt gewonnene Partien, in denen vorher nur die Gegenseite gespannt war. Gezählt werden
+  bestätigte Begegnungen mit Punktezettel. `null` heißt: noch nicht bekannt.
+- `games` nennt bei eigenen Begegnungen unter `confirmed_by_role`, wer bestätigt hat: `both_sides` (die Gegenseite) oder
+  `management` (die Leitung).
 
 ## Beispiele
 
@@ -304,7 +338,7 @@ Web-App-Führung folgt, sobald UI-Spezifikationen mit Code-Ankern vorliegen.
 - `cai.tournament.31.match_result` — set (ändern) · Scopes: `event.write`
 - `cai.tournament.32.deadline` — show, set_deadline, set_policy (lesen, ändern) · Scopes: `event.read`, `event.write`
 - `cai.turnier.01.presets` — list (lesen) · Scopes: `event.read`
-- `cai.turnier.02.series` — list, show, create, update, delete, archive, restore (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
+- `cai.turnier.02.series` — list, show, create, update, delete, archive, restore, history_list, history_add, history_update, history_delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.03.tournament` — list, show, ceremony_control, create, update, delete, anonymize (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.04.entries` — add, update, withdraw, reinstate (ändern mit Bestätigung) · Scopes: `event.write`
 - `cai.turnier.05.control` — readiness, draw_preview, open, draft, start, next_round, finish, cancel, reset, ceremony_start, ceremony_display, ceremony_show_all, reveal_step, reveal (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
@@ -314,11 +348,15 @@ Web-App-Führung folgt, sobald UI-Spezifikationen mit Code-Ankern vorliegen.
 - `cai.turnier.09.evaluate` — standings, summary (lesen) · Scopes: `event.read`
 - `cai.turnier.10.scoresheet` — create, show, entry, list (ändern, lesen) · Scopes: `event.write`, `event.read`
 - `cai.turnier.11.registration` — status, options, list, receipt, guest_cases, guest_change, configure, add_solo, complete_pair, split_pair, pair, remove_solo, register, mine, invite, accept, withdraw, hide_name, invitations_create, invitations_list, invitation_revoke (lesen, ändern mit Bestätigung, ändern) · Scopes: `event.read`, `event.write`
-- `cai.turnier.12.play` — games, standings, claim, release, set, confirm, dispute, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute (lesen, ändern) · Scopes: `event.read`, `event.write`
+- `cai.turnier.11.tracks` — list, list_club, create, update, delete (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
+- `cai.turnier.12.places` — list, create, from_layout, unlink_layout, update, reorder, block, unblock, delete, move (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`, `object.read`
+- `cai.turnier.12.play` — tournament, games, standings, claim, release, set, confirm, dispute, table_dispute, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute, live_read, live (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.13.competitions` — list, create, update, delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.turnier.14.tennis_draw` — seeds_list, seeds_set, byes_set, groups_set, bracket (lesen, ändern) · Scopes: `event.read`, `event.write`
-- `cai.turnier.15.matches` — list, groups, set, confirm, patch, live (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
-- `cai.turnier.16.view` — tournament, ticker, series, resolve, player_card, react, tip (lesen, ändern) · Scopes: `event.read`, `event.write`
+- `cai.turnier.15.matches` — list, groups, set, confirm, patch, live, live_read (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
+- `cai.turnier.16.view` — tournament, ticker, series, resolve, player_card, react, tip, games, match, rankings, chronicle, head_to_head, club_tournaments, cheer, rankings_objection (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
+- `cai.turnier.17.clubs` — settings_get, settings_set, call_preview, search, previous, invite, overview, team, correct, remind, revoke, confirm, waitlist, reject, withdraw, roster, hide, add_team (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
+- `cai.turnier.18.guest` — invitations, calls, show, teams, public_roster, respond, report, roster, hide, withdraw (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `club.read`, `event.write`
 <!-- /gen:docs -->
 
 ## Fehler

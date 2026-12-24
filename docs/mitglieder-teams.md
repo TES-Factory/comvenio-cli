@@ -131,7 +131,7 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
 comvenio action call cai.team.01.list --input '{}' --json
 comvenio action call cai.team.02.show --input '{"team_id":"<team-id>"}' --json
 comvenio action call cai.team.03.create \
-  --input '{"team":{"department_id":"<department-id>","name":"Dart 1","sport_type":"OTHER","gender":"MIXED","season":"2026/27","required_resource_count":2,"buffer_before_minutes":30,"buffer_after_minutes":15}}' --json
+  --input '{"team":{"department_id":"<department-id>","name":"Dart 1","sport_type":"DARTS","gender":"MIXED","age_key":"ADULT","season":"2026/27","required_resource_count":2,"buffer_before_minutes":30,"buffer_after_minutes":15}}' --json
 comvenio action call cai.team.04.update \
   --input '{"team_id":"<team-id>","changes":{"name":"Dart Erste","home_location":"Vereinsheim","required_resource_count":3}}' --json
 comvenio action call cai.team.05.delete --input '{"team_id":"<team-id>"}' --json
@@ -140,7 +140,13 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
 ```
 
 Gültige Sportarten: `FOOTBALL`, `HANDBALL`, `BASKETBALL`, `VOLLEYBALL`, `TENNIS`, `TABLE_TENNIS`,
-`OTHER`. Geschlecht: `MALE`, `FEMALE`, `MIXED`.
+`STOCKSPORT`, `DARTS`, `OTHER`. Geschlecht: `MALE`, `FEMALE`, `MIXED`.
+
+Die Altersklasse steht in `age_key`: `ADULT` für Erwachsene, `U5` bis `U23` für die Jugend, `O30` bis `O80` für
+Ältere. Fehlt sie beim Anlegen, leitet Comvenio sie aus `age_group` ab, wenn der Text eindeutig ist. `null` leert sie.
+Ohne Altersklasse darf das Trainerteam die Mannschaft nicht zu [Turnieren anderer Vereine](turniere.md) melden.
+Dasselbe gilt für `cai.teams.03.create` und `cai.teams.04.update`. Kennt Comvenio die Altersklasse auf deiner Umgebung
+noch nicht, meldet der Befehl `FIELD_NOT_SAVED` mit `age_key`; die übrigen Angaben sind dann gespeichert.
 
 ### Kader eines Teams
 
@@ -298,7 +304,7 @@ Team anlegen, Kader und Ressourcen-Priorität pflegen:
 
 ```bash
 comvenio action call cai.team.03.create \
-  --input '{"team":{"department_id":"<department-id>","name":"Dart 1","sport_type":"OTHER","gender":"MIXED","season":"2026/27","required_resource_count":2,"buffer_before_minutes":30,"buffer_after_minutes":15}}' --json
+  --input '{"team":{"department_id":"<department-id>","name":"Dart 1","sport_type":"DARTS","gender":"MIXED","age_key":"ADULT","season":"2026/27","required_resource_count":2,"buffer_before_minutes":30,"buffer_after_minutes":15}}' --json
 
 comvenio action call cai.team.06.member_list_add_update_remove \
   --input '{"operation":"add","team_id":"<team-id>","member_id":"<member-id>","role":"PLAYER"}' --json

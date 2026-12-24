@@ -44,7 +44,7 @@ describe("tennis-core v1: draw (cai.turnier.14) and matches (cai.turnier.15)", (
     expect(d.seeds_set!.backend_routes[0]).toMatchObject({ method: "PUT", normalized_path_template: "/v2/tournaments/{tournament_id}/seeds" });
     expect(d.byes_set!.backend_routes[0]).toMatchObject({ method: "PUT", normalized_path_template: "/v2/tournaments/{tournament_id}/draw" });
     const m = K9_ACTION_DEFINITIONS["cai.turnier.15.matches"].operations;
-    expect(Object.keys(m).sort()).toEqual(["confirm", "groups", "list", "live", "patch", "set"]);
+    expect(Object.keys(m).sort()).toEqual(["confirm", "groups", "list", "live", "live_read", "patch", "set"]);
     expect(m.live!.required_scopes).toEqual(["event.write"]);
     expect(m.live!.backend_routes.map(r => [r.method, r.normalized_path_template])).toEqual([
       ["PUT", "/v2/matches/{match_id}/live"], ["DELETE", "/v2/matches/{match_id}/live"],

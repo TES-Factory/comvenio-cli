@@ -65,12 +65,19 @@ export const K9_TOURNAMENT_ACTION_IDS = [
   // Self-registration by QR code and play at one's own table (kern-v2/anmeldung.md).
   "cai.turnier.11.registration",
   "cai.turnier.12.play",
+  // The tournament hub (contract turnier-hub-oberflaeche v2 § 3.11): the lines of a series, the playing areas. The whole
+  // suffix is the name (v6 § 4.1): 11.registration and 11.tracks are two actions.
+  "cai.turnier.11.tracks",
+  "cai.turnier.12.places",
   // Competitions of a tournament (contract turnier-rahmen v1).
   "cai.turnier.13.competitions",
   // Tennis core (contract tennis-core v1): draw and matches.
   "cai.turnier.14.tennis_draw",
   "cai.turnier.15.matches",
   "cai.turnier.16.view",
+  // Clubs and teams in a tournament (contract turnier-vereine v1): the host, and the club that is invited.
+  "cai.turnier.17.clubs",
+  "cai.turnier.18.guest",
 ] as const;
 
 export const K9_ACTION_IDS = [...K9_MEETING_ACTION_IDS, ...K9_TOURNAMENT_ACTION_IDS] as const;
@@ -81,7 +88,8 @@ export type K9ExecutionGate = "inline" | "write_safety" | "agenda_confirmation" 
 
 export interface K9BackendRoute {
   method: ComvenioHttpMethod;
-  service: K9Domain;
+  /** Beside the own service: the name of an invited club, the teams a club may report, a hall plan. */
+  service: K9Domain | "club" | "member" | "object";
   normalized_path_template: string;
   purpose: "read" | "mutation" | "preflight";
 }
@@ -151,6 +159,10 @@ export interface AgendaConfirmationRequest {
   mutation: K9MutationRequest;
   subject: string;
   summary: string;
+  /** What the person reads instead of `summary`. The confirmation stays bound to `summary`. */
+  shown?: string;
+  /** What was read and belongs to the confirmation beside the input: once it is different, the confirmation is void. */
+  bound?: JsonValue;
   effects: JsonValue[];
   confirmation: { preview_id: string; confirmation_token: string } | null;
 }

@@ -17,6 +17,7 @@ import type {
   K10ExecutionRequest,
   K10OperationDefinition,
 } from "./types.ts";
+import { venueRefusal } from "./venue-refusals.ts";
 
 export interface K10VisibilityRequest {
   context: RequestContext;
@@ -181,7 +182,7 @@ export abstract class K10ToolSet {
         // shifts in a bulk creation need manage_tasks); publicToolError passes only reviewed codes.
         throw createConnectorError({
           code: "PERMISSION_DENIED", message: "Der Fachservice hat die Aktion im aktuellen Kontext abgelehnt.", request_id: context.request_id, retryable: false,
-          ...(error.detail === "einteilung_nur_planer" ? { detail: error.detail } : {}),
+          ...(error.detail === "einteilung_nur_planer" || venueRefusal(definition.action_id, error.detail) !== null ? { detail: error.detail } : {}),
         });
       }
       if (isConnectorError(error) && error.code === "NOT_FOUND") {
@@ -190,7 +191,9 @@ export abstract class K10ToolSet {
         const reviewed = (definition.action_id === "cai.task.08.assign" && error.detail === "mitglied_unbekannt")
           || (definition.action_id === "cai.task.12.assignment_list_show_update_delete" && error.detail === "nicht_gefunden")
           // shift-confirmation v1.1 § 2.1, § 2.5: the festival or the own offer is unknown or not visible (one answer).
-          || (definition.action_id === "cai.task.15.help_offer" && error.detail === "help_offer_nicht_gefunden");
+          || (definition.action_id === "cai.task.15.help_offer" && error.detail === "help_offer_nicht_gefunden")
+          // objekt-anlage v1: the plan, the block or the object is unknown; the same answer for one of another club.
+          || venueRefusal(definition.action_id, error.detail) !== null;
         const kept = reviewed ? { detail: error.detail } : {};
         throw createConnectorError({ code: "NOT_FOUND", message: "Die angeforderte Buchungs-, Objekt- oder Aufgabenressource wurde nicht gefunden.", request_id: context.request_id, retryable: false, ...kept });
       }

@@ -14,7 +14,7 @@ import {
   type K9OperationDefinition,
 } from "./types.ts";
 
-type PermissionProfile = "player" | "meeting_view" | "meeting_manage" | "agenda_add" | "agenda_manage" | "notes_add" | "vote" | "validate" | "tournament_view" | "tournament_schedule" | "tournament_manage" | "tournament_participants" | "tournament_results";
+type PermissionProfile = "player" | "meeting_view" | "meeting_manage" | "agenda_add" | "agenda_manage" | "notes_add" | "vote" | "validate" | "tournament_view" | "tournament_schedule" | "tournament_manage" | "tournament_participants" | "tournament_results" | "tournament_review" | "guest_club";
 
 const permissions: Record<PermissionProfile, string[]> = {
   // A player acts with their own account and needs no club permission; the tournament-service
@@ -36,19 +36,25 @@ const permissions: Record<PermissionProfile, string[]> = {
   tournament_manage: ["tournament_manage", "manage_tournaments"],
   tournament_participants: ["tournament_manage", "manage_tournament_participants", "register_tournament_participant", "manage_tournaments"],
   tournament_results: ["tournament_manage", "manage_tournament_results", "manage_tournaments"],
+  // turnier-vereine v1 § 10 no. 1: inviting, reviewing and reading rosters. Not register_tournament_participant,
+  // which every member has.
+  tournament_review: ["tournament_manage", "manage_tournaments", "manage_tournament_participants"],
+  // turnier-vereine v1 § 4: a trainer may report a team without any club right, so no club right is named here;
+  // the member- and the tournament-service decide per team and season.
+  guest_club: [],
 };
 
 function policy(profile: PermissionProfile): PermissionPolicy {
   return {
     all_of: [],
     any_of: [...permissions[profile]],
-    owner_or_self_allowed: profile === "player" || profile === "meeting_view",
+    owner_or_self_allowed: profile === "player" || profile === "guest_club" || profile === "meeting_view",
     department_scope: "optional",
     backend_audit_refs: [`k9:${profile}`],
   };
 }
 
-function route(method: ComvenioHttpMethod, service: K9Domain, path: string, purpose?: K9BackendRoute["purpose"]): K9BackendRoute {
+function route(method: ComvenioHttpMethod, service: K9BackendRoute["service"], path: string, purpose?: K9BackendRoute["purpose"]): K9BackendRoute {
   return { method, service, normalized_path_template: path, purpose: purpose ?? (method === "GET" ? "read" : "mutation") };
 }
 
@@ -87,6 +93,14 @@ const decisionChecked = (operation: K9OperationDefinition): K9OperationDefinitio
 const withPresets = (operation: K9OperationDefinition): K9OperationDefinition => ({
   ...operation, backend_routes: [route("GET", "tournament", "/v2/presets", "preflight"), ...operation.backend_routes],
 });
+// The preview names the clubs that may hear of a cancellation, a deletion or a move (turnier-vereine v1.1 § 12).
+const namesClubs = (operation: K9OperationDefinition): K9OperationDefinition => ({
+  ...operation, backend_routes: [...operation.backend_routes, route("GET", "tournament", "/v2/tournaments/{tournament_id}/clubs", "preflight")],
+});
+// And the line of the series a tournament moves to (turnier-hub-oberflaeche v2 § 3.2).
+const namesLine = (operation: K9OperationDefinition): K9OperationDefinition => ({
+  ...operation, backend_routes: [...operation.backend_routes, route("GET", "tournament", "/v2/series/{series_id}/tracks", "preflight")],
+});
 const tournamentRead = (name: string, path: string, permission: PermissionProfile = "tournament_view") => op({ name, domain: "tournament", method: "GET", path, permission });
 const playerRead = (name: string, path: string) => op({ name, domain: "tournament", method: "GET", path, permission: "player" });
 const playerWrite = (name: string, method: ComvenioHttpMethod, path: string, critical = false) => op({ name, domain: "tournament", method, path, permission: "player", ...(critical ? { risk: "critical_write" as const } : {}) });
@@ -123,6 +137,37 @@ function managementWrite(name: string, method: ComvenioHttpMethod, path: string,
     ],
   });
 }
+
+// Clubs and teams in a tournament (turnier-vereine v1): every write is previewed and confirmed. The preview reads what
+// the summary names: the club it goes to and what becomes public.
+const clubSettings = "/v2/tournaments/{tournament_id}/clubs/settings";
+const clubCall = "/v2/tournaments/{tournament_id}/clubs/call";
+const clubList = "/v2/tournaments/{tournament_id}/clubs";
+const clubTeam = "/v2/club-teams/{team_id}";
+const guestPage = "/v2/tournaments/{tournament_id}/guest";
+const areaCheck = route("GET", "tournament", "/v2/clubs/{club_id}/tournament-invitations", "preflight");
+function clubRead(name: string, path: string, permission: PermissionProfile, more: { routes?: K9BackendRoute[]; scopes?: OAuthScope[] } = {}) {
+  return op({ name, domain: "tournament", permission, risk: "read", ...(more.scopes ? { scopes: more.scopes } : {}),
+    routes: [...(path ? [route("GET", "tournament", path)] : []), ...(more.routes ?? []), areaCheck] });
+}
+function clubWrite(name: string, method: ComvenioHttpMethod, path: string, permission: PermissionProfile, reads: K9BackendRoute[], publicChange = false) {
+  return op({ name, domain: "tournament", permission, risk: "critical_write",
+    effect: publicChange ? "comvenio_public" : "comvenio_private",
+    routes: [route(method, "tournament", path), ...reads, areaCheck] });
+}
+const before = (path: string, method: ComvenioHttpMethod = "GET", service: K9BackendRoute["service"] = "tournament") => route(method, service, path, "preflight");
+
+// The tournament hub (turnier-hub-oberflaeche v2 § 3.11, v6 § 4.2): every write is previewed and confirmed. No route
+// reads a single line, year or area, so the preview reads the list it stands in.
+const seriesTracks = "/v2/series/{series_id}/tracks", seriesHistory = "/v2/series/{series_id}/history";
+const editionPath = "/v2/tournaments/{tournament_id}", editionPlaces = editionPath + "/places";
+function hubWrite(name: string, method: ComvenioHttpMethod, path: string, reads: K9BackendRoute[], more: { permission?: PermissionProfile; public?: boolean; scopes?: OAuthScope[] } = {}) {
+  return op({ name, domain: "tournament", permission: more.permission ?? "tournament_manage", risk: "critical_write", ...(more.scopes ? { scopes: more.scopes } : {}),
+    effect: more.public ? "comvenio_public" : "comvenio_private", routes: [route(method, "tournament", path), ...reads] });
+}
+const viewed = "/v2/view/tournaments/{tournament_id}";
+const seriesReads = [before("/v2/series/{series_id}"), before(seriesTracks)];
+const placeReads = [before(editionPath), before(editionPlaces)];
 
 function action(action_id: K9ActionId, domain: K9Domain, source_action: string, operations: K9OperationDefinition[]): K9ActionDefinition {
   return {
@@ -232,19 +277,24 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
 
   // Turnier-Kern v2: every route below lives under /v2 of the tournament-service.
   "cai.turnier.01.presets": action("cai.turnier.01.presets", "tournament", "turnier presets", [tournamentRead("list", "/v2/presets")]),
-  "cai.turnier.02.series": action("cai.turnier.02.series", "tournament", "turnier series list|show|create|update|delete|archive|restore", [
+  "cai.turnier.02.series": action("cai.turnier.02.series", "tournament", "turnier series list|show|create|update|delete|archive|restore|history_list|history_add|history_update|history_delete", [
     gatedRead("list", "/v2/series?club_id={club_id}", "tournament_view"), tournamentRead("show", "/v2/series/{series_id}"), tournamentWrite("create", "POST", "/v2/series"),
     // View settings of a series (turnier-ansicht v1, 1.1): visibility, name periods, look, short name.
     tournamentWrite("update", "PATCH", "/v2/series/{series_id}"),
     managementWrite("delete", "DELETE", managedSeries, true),
     managementWrite("archive", "POST", managedSeries + "/archive", true),
     managementWrite("restore", "POST", managedSeries + "/restore", true),
+    // The years before Comvenio (turnier-hub-oberflaeche v2 § 3.5): only the management reads them, never the public view.
+    tournamentRead("history_list", seriesHistory, "tournament_manage"),
+    hubWrite("history_add", "POST", seriesHistory, seriesReads),
+    hubWrite("history_update", "PATCH", "/v2/history/{history_id}", [...seriesReads, before(seriesHistory)]),
+    hubWrite("history_delete", "DELETE", "/v2/history/{history_id}", [before("/v2/series/{series_id}"), before(seriesHistory)]),
   ]),
   "cai.turnier.03.tournament": action("cai.turnier.03.tournament", "tournament", "turnier tournament list|show|ceremony_control|create|update|delete|anonymize", [
     tournamentRead("list", "/v2/tournaments?club_id={club_id}"), tournamentRead("show", "/v2/tournaments/{tournament_id}"),
     playerRead("ceremony_control", "/v2/tournaments/{tournament_id}/ceremony/control"),
-    withPresets(tournamentWrite("create", "POST", "/v2/tournaments")), managementWrite("update", "PATCH", managed, true, true),
-    tournamentWrite("delete", "DELETE", "/v2/tournaments/{tournament_id}", "tournament_manage", true),
+    withPresets(tournamentWrite("create", "POST", "/v2/tournaments")), namesLine(namesClubs(managementWrite("update", "PATCH", managed, true, true))),
+    namesClubs(tournamentWrite("delete", "DELETE", "/v2/tournaments/{tournament_id}", "tournament_manage", true)),
     // Irreversible (turnier-ansicht v1, 7.3): names and person links of a finished tournament removed.
     tournamentWrite("anonymize", "POST", "/v2/tournaments/{tournament_id}/anonymize", "tournament_manage", true),
   ]),
@@ -258,7 +308,7 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
     tournamentWrite("open", "POST", "/v2/tournaments/{tournament_id}/open"), tournamentWrite("draft", "POST", "/v2/tournaments/{tournament_id}/draft"),
     tournamentWrite("start", "POST", "/v2/tournaments/{tournament_id}/start"), tournamentWrite("next_round", "POST", "/v2/tournaments/{tournament_id}/next-round"),
     tournamentWrite("finish", "POST", "/v2/tournaments/{tournament_id}/finish", "tournament_manage", true),
-    tournamentWrite("cancel", "POST", "/v2/tournaments/{tournament_id}/cancel", "tournament_manage", true),
+    namesClubs(tournamentWrite("cancel", "POST", "/v2/tournaments/{tournament_id}/cancel", "tournament_manage", true)),
     tournamentWrite("reset", "POST", "/v2/tournaments/{tournament_id}/reset", "tournament_manage", true),
     ...Object.entries(ceremonyRoutes).map(([name, path]) => op({
       name, domain: "tournament", permission: "tournament_manage", risk: "critical_write", effect: "comvenio_public",
@@ -310,17 +360,21 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
     // The own objection to showing the name (turnier-ansicht v1, 1.3), on every own entry.
     personalWrite("hide_name", "/v2/tournaments/{tournament_id}/register/hide-name"),
     // Invitations of the management (turnier-rahmen v1): the tokens are shown once on creation.
-    tournamentWrite("invitations_create", "POST", "/v2/tournaments/{tournament_id}/invitations", "tournament_participants"),
-    tournamentRead("invitations_list", "/v2/tournaments/{tournament_id}/invitations"),
-    tournamentWrite("invitation_revoke", "POST", "/v2/invitations/{invitation_id}/revoke", "tournament_participants", true),
+    tournamentWrite("invitations_create", "POST", "/v2/tournaments/{tournament_id}/invitations"),
+    tournamentRead("invitations_list", "/v2/tournaments/{tournament_id}/invitations", "tournament_manage"),
+    tournamentWrite("invitation_revoke", "POST", "/v2/invitations/{invitation_id}/revoke", "tournament_manage", true),
   ]),
   // A registered player at their own table: check in, report, keep the sheets; with result_entry the other side
   // confirms or disputes (watten-result-entry v1, section 6); the service decides who is a side.
-  "cai.turnier.12.play": action("cai.turnier.12.play", "tournament", "turnier play games|standings|claim|release|set|confirm|dispute|sheet_create|sheet_entry|sheet_list|matches|bracket|groups|match_set|match_confirm|match_dispute", [
+  "cai.turnier.12.play": action("cai.turnier.12.play", "tournament", "turnier play tournament|games|standings|claim|release|set|confirm|dispute|table_dispute|sheet_create|sheet_entry|sheet_list|matches|bracket|groups|match_set|match_confirm|match_dispute|live|live_read", [
+    // The tournament itself: the own entry in full, the others by their public label.
+    playerRead("tournament", "/v2/tournaments/{tournament_id}"),
     playerRead("games", "/v2/tournaments/{tournament_id}/games"), playerRead("standings", "/v2/tournaments/{tournament_id}/standings"),
     playerWrite("claim", "POST", "/v2/games/{game_id}/claim"), playerWrite("release", "POST", "/v2/games/{game_id}/release"),
     playerWrite("set", "PUT", "/v2/games/{game_id}/result"),
     playerWrite("confirm", "POST", "/v2/games/{game_id}/confirm"), playerWrite("dispute", "POST", "/v2/games/{game_id}/dispute"),
+    // By the number of the table, as it stands in front of the players; previewed with the result that is disputed.
+    hubWrite("table_dispute", "POST", editionPath + "/tables/{table_no}/dispute", [before(editionPath + "/games")], { permission: "player" }),
     playerWrite("sheet_create", "POST", "/v2/scoresheets"), playerWrite("sheet_entry", "POST", "/v2/scoresheets/{scoresheet_id}/entries"),
     playerRead("sheet_list", "/v2/games/{game_id}/scoresheets"),
     // Tennis (tennis-core v1): a side reports, the other side confirms or disputes; the service decides who is a side.
@@ -328,6 +382,31 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
     playerRead("groups", "/v2/tournaments/{tournament_id}/groups"),
     playerWrite("match_set", "PUT", "/v2/matches/{match_id}/result"), playerWrite("match_confirm", "POST", "/v2/matches/{match_id}/confirm"),
     playerWrite("match_dispute", "POST", "/v2/matches/{match_id}/dispute"),
+    // Where the tournament lets the players report (live_scores: reporters); only the management resets (cai.turnier.15).
+    playerRead("live_read", "/v2/matches/{match_id}/live"), playerWrite("live", "PUT", "/v2/matches/{match_id}/live"),
+  ]),
+  // The lines of a series, each with its own rhythm (turnier-hub-oberflaeche v2 § 3.2).
+  "cai.turnier.11.tracks": action("cai.turnier.11.tracks", "tournament", "turnier tracks list|list_club|create|update|delete", [
+    tournamentRead("list", seriesTracks), tournamentRead("list_club", "/v2/tracks"),
+    hubWrite("create", "POST", seriesTracks, [before("/v2/series/{series_id}")]),
+    hubWrite("update", "PATCH", "/v2/tracks/{track_id}", seriesReads),
+    hubWrite("delete", "DELETE", "/v2/tracks/{track_id}", seriesReads),
+  ]),
+  // The tables, courts and fields of a tournament (turnier-hub-oberflaeche v2 § 3.14). A name shows at the games.
+  "cai.turnier.12.places": action("cai.turnier.12.places", "tournament", "turnier places list|create|from_layout|unlink_layout|update|reorder|block|unblock|delete|move", [
+    // The service lets readers of the club, helpers and confirmed players read.
+    playerRead("list", editionPlaces),
+    hubWrite("create", "POST", editionPlaces, placeReads, { public: true }),
+    hubWrite("from_layout", "POST", editionPlaces + "/from-layout", [...placeReads, before("/object-layouts/{layout_id}", "GET", "object")],
+      { public: true, scopes: ["event.write", "object.read"] }),
+    hubWrite("unlink_layout", "DELETE", editionPath + "/layout", placeReads),
+    hubWrite("update", "PATCH", "/v2/places/{place_id}", placeReads, { public: true }),
+    hubWrite("reorder", "PUT", editionPlaces + "/order", placeReads),
+    hubWrite("block", "POST", "/v2/places/{place_id}/block", placeReads, { permission: "tournament_results" }),
+    hubWrite("unblock", "POST", "/v2/places/{place_id}/unblock", placeReads, { permission: "tournament_results", public: true }),
+    hubWrite("delete", "DELETE", "/v2/places/{place_id}", [...placeReads, before(editionPath + "/games"), before(editionPath + "/matches")]),
+    hubWrite("move", "POST", editionPath + "/moves", [...placeReads, before(editionPath + "/games"), before(editionPath + "/matches")],
+      { permission: "tournament_results", public: true }),
   ]),
   // Competitions of a tournament (turnier-rahmen v1): every tournament has `main`.
   "cai.turnier.13.competitions": action("cai.turnier.13.competitions", "tournament", "turnier competitions list|create|update|delete", [
@@ -345,7 +424,7 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
     tournamentRead("bracket", "/v2/tournaments/{tournament_id}/bracket"),
   ]),
   // Tennis matches for the management: results, confirming, court and time; the group tables.
-  "cai.turnier.15.matches": action("cai.turnier.15.matches", "tournament", "turnier matches list|groups|set|confirm|patch|live", [
+  "cai.turnier.15.matches": action("cai.turnier.15.matches", "tournament", "turnier matches list|groups|set|confirm|patch|live|live_read", [
     tournamentRead("list", "/v2/tournaments/{tournament_id}/matches", "tournament_schedule"),
     tournamentRead("groups", "/v2/tournaments/{tournament_id}/groups"),
     tournamentWrite("set", "PUT", "/v2/matches/{match_id}/result", "tournament_results"),
@@ -355,11 +434,12 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
       route("PUT", "tournament", "/v2/matches/{match_id}/live"),
       route("DELETE", "tournament", "/v2/matches/{match_id}/live"),
     ] }),
+    tournamentRead("live_read", "/v2/matches/{match_id}/live", "tournament_manage"),
   ]),
   // The view (turnier-ansicht v1): what a guest, a club member or the management sees; the
   // service decides by the token which level applies.
   // Taking part (turnier-mitmachen v1): the own player card, a reaction in the ticker, a tip on the winner.
-  "cai.turnier.16.view": action("cai.turnier.16.view", "tournament", "turnier view tournament|ticker|series|resolve|player_card|react|tip", [
+  "cai.turnier.16.view": action("cai.turnier.16.view", "tournament", "turnier view tournament|games|match|ticker|series|rankings|chronicle|head_to_head|club_tournaments|resolve|player_card|react|tip|cheer|rankings_objection", [
     playerRead("tournament", "/v2/view/tournaments/{tournament_id}"),
     playerRead("ticker", "/v2/view/tournaments/{tournament_id}/ticker"),
     playerRead("series", "/v2/view/series/{series_id}"),
@@ -369,6 +449,50 @@ export const K9_ACTION_DEFINITIONS: Readonly<Record<K9ActionId, K9ActionDefiniti
     playerRead("player_card", "/v2/view/players/me"),
     playerWrite("react", "PUT", "/v2/view/tournaments/{tournament_id}/ticker/{seq}/reaction"),
     playerWrite("tip", "PUT", "/v2/tournaments/{tournament_id}/tip"),
+    // turnier-ansicht v2 § 3 to § 8, v3: the games of a round, one game, rankings and chronicle over the editions.
+    playerRead("games", viewed + "/games"), playerRead("match", viewed + "/matches/{ref}"),
+    playerRead("rankings", "/v2/view/rankings"), playerRead("chronicle", "/v2/view/series/{series_id}/chronicle"),
+    playerRead("head_to_head", "/v2/view/series/{series_id}/head-to-head"), playerRead("club_tournaments", "/v2/view/clubs/{club_id}/tournaments"),
+    // Only the own thumb and the own objection; the person comes from the sign-in.
+    hubWrite("cheer", "PUT", viewed + "/matches/{ref}/cheer", [before(viewed + "/matches/{ref}")], { permission: "player", public: true }),
+    hubWrite("rankings_objection", "PUT", "/v2/view/players/me/rankings-objection", [], { permission: "player", public: true }),
+  ]),
+  // The host of a tournament (turnier-vereine v1 § 2, § 3, § 5, § 7).
+  "cai.turnier.17.clubs": action("cai.turnier.17.clubs", "tournament", "turnier clubs settings_get|settings_set|call_preview|search|previous|invite|overview|team|correct|remind|revoke|confirm|waitlist|reject|withdraw|roster|hide|add_team", [
+    clubRead("settings_get", clubSettings, "tournament_manage"),
+    clubWrite("settings_set", "PUT", clubSettings, "tournament_manage", [before(clubSettings), before(clubCall)], true),
+    clubRead("call_preview", clubCall, "tournament_manage"),
+    clubRead("search", clubList + "/search", "tournament_review"),
+    clubRead("previous", clubList + "/previous", "tournament_review"),
+    clubWrite("invite", "POST", clubList + "/invitations", "tournament_review", [before("/v2/tournaments/{tournament_id}"), before(clubList), before("/clubs/batch", "GET", "club")]),
+    clubRead("overview", clubList, "tournament_review"),
+    clubRead("team", clubTeam, "tournament_review"),
+    clubWrite("correct", "PATCH", "/v2/club-invitations/{invitation_id}", "tournament_review", [before(clubList)], true),
+    ...(["remind", "revoke"] as const).map((name) =>
+      clubWrite(name, "POST", `/v2/club-invitations/{invitation_id}/${name}`, "tournament_review", [before(clubList)])),
+    ...(["confirm", "waitlist", "reject", "withdraw"] as const).map((name) =>
+      clubWrite(name, "POST", `${clubTeam}/${name}`, "tournament_review", [before(clubTeam)], name === "confirm" || name === "withdraw")),
+    clubWrite("roster", "PUT", clubTeam + "/roster", "tournament_review", [before(clubTeam)], true),
+    clubWrite("hide", "POST", clubTeam + "/hide", "tournament_review", [before(clubTeam)], true),
+    clubWrite("add_team", "POST", clubList + "/teams", "tournament_review", [
+      before(clubList + "/teams", "POST"), before("/v2/tournaments/{tournament_id}"), before(clubList), before("/clubs/batch", "GET", "club"),
+    ], true),
+  ]),
+  // The club that is invited or answers a call (turnier-vereine v1 § 4, § 7). `club_id` is always the club of the sign-in.
+  "cai.turnier.18.guest": action("cai.turnier.18.guest", "tournament", "turnier guest invitations|calls|show|teams|public_roster|respond|report|roster|hide|withdraw", [
+    clubRead("invitations", "/v2/clubs/{club_id}/tournament-invitations", "guest_club"),
+    clubRead("calls", "/v2/public/tournament-calls", "guest_club", { routes: [route("GET", "tournament", "/v2/public/tournaments/{tournament_id}/call")] }),
+    clubRead("show", guestPage, "guest_club", { routes: [route("GET", "tournament", clubTeam)] }),
+    clubRead("teams", "", "guest_club", { scopes: ["event.read", "club.read"], routes: [
+      route("GET", "member", "/clubs/{club_id}/tournament-teams"), route("GET", "member", "/team-seasons/{team_season_id}/tournament-roster"),
+    ] }),
+    // Names and numbers both clubs released, for everybody who sees the tournament (turnier-vereine v1 § 8 no. 7).
+    playerRead("public_roster", "/v2/public/tournaments/{tournament_id}/club-teams/{team_id}/roster"),
+    clubWrite("respond", "POST", "/v2/club-invitations/{invitation_id}/respond", "guest_club", [before(guestPage)]),
+    clubWrite("report", "POST", guestPage + "/teams", "guest_club", [before(guestPage), before(guestPage + "/teams", "POST")], true),
+    clubWrite("roster", "PUT", clubTeam + "/roster", "guest_club", [before(clubTeam)], true),
+    clubWrite("hide", "POST", clubTeam + "/hide", "guest_club", [before(clubTeam)], true),
+    clubWrite("withdraw", "POST", clubTeam + "/withdraw", "guest_club", [before(clubTeam)], true),
   ]),
 });
 

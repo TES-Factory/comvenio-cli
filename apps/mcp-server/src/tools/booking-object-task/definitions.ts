@@ -4,13 +4,15 @@ import type { ActionRisk, PermissionPolicy } from "@comvenio/tool-catalog";
 
 import { K10_ACTION_IDS, type K10ActionDefinition, type K10ActionId, type K10BackendRoute, type K10Domain, type K10ExecutionGate, type K10OperationDefinition, type K10Service } from "./types.ts";
 
-type PermissionProfile = "member" | "booking_self" | "booking_admin" | "booking_guest_stats" | "object_manage" | "task_member" | "task_create" | "task_edit" | "task_manage";
+type PermissionProfile = "member" | "booking_self" | "booking_admin" | "booking_guest_stats" | "object_manage" | "block_manage" | "task_member" | "task_create" | "task_edit" | "task_manage";
 const profiles: Record<PermissionProfile, { any_of: string[]; self: boolean }> = {
   member: { any_of: [], self: false },
   booking_self: { any_of: [], self: true },
   booking_admin: { any_of: ["booking_manage", "confirm_object_bookings"], self: false },
   booking_guest_stats: { any_of: ["booking_manage", "confirm_object_bookings", "object_manage", "manage_objects"], self: false },
   object_manage: { any_of: ["object_manage", "manage_objects"], self: false },
+  // Who confirms bookings in the club, or manages the objects of the department (objekt-anlage v1 § 5, A5).
+  block_manage: { any_of: ["confirm_object_bookings", "manage_objects"], self: false },
   task_member: { any_of: [], self: false },
   task_create: { any_of: ["task_manage", "create_tasks", "manage_tasks"], self: false },
   task_edit: { any_of: [], self: true },
@@ -57,13 +59,13 @@ function action(action_id: K10ActionId, domain: K10Domain, source_action: string
 export const K10_ACTION_DEFINITIONS: Readonly<Record<K10ActionId, K10ActionDefinition>> = Object.freeze({
   "cai.booking.01.list": action("cai.booking.01.list", "booking", "list", [bookingRead("list", "/object-reservations/club/{club_id}"), bookingRead("list_object", "/object-reservations/object/{object_id}")]),
   "cai.booking.02.show": action("cai.booking.02.show", "booking", "show", [bookingRead("show", "/object-reservations/{reservation_id}")]),
-  "cai.booking.03.create": action("cai.booking.03.create", "booking", "create", [op({ name: "create", domain: "booking", service: "object", permission: "booking_self", risk: "critical_write", gate: "booking_confirmation", scopes: ["booking.write", "object.read"], routes: [route("GET", "object", "/objects/{object_id}", "preflight"), route("GET", "object", "/object-reservations/object/{object_id}", "preflight"), route("GET", "object", "/object-booking-rules/object/{object_id}", "preflight"), route("POST", "object", "/object-reservations/")] })]),
-  "cai.booking.04.update": action("cai.booking.04.update", "booking", "update", [op({ name: "update", domain: "booking", service: "object", permission: "booking_self", risk: "critical_write", scopes: ["booking.write", "object.read"], routes: [route("GET", "object", "/object-reservations/{reservation_id}", "preflight"), route("GET", "object", "/object-reservations/object/{object_id}", "preflight"), route("PATCH", "object", "/object-reservations/{reservation_id}")] })]),
+  "cai.booking.03.create": action("cai.booking.03.create", "booking", "create", [op({ name: "create", domain: "booking", service: "object", permission: "booking_self", risk: "critical_write", gate: "booking_confirmation", scopes: ["booking.write", "object.read"], routes: [route("GET", "object", "/objects/{object_id}", "preflight"), route("GET", "object", "/object-reservations/object/{object_id}", "preflight"), route("GET", "object", "/object-booking-rules/object/{object_id}", "preflight"), route("GET", "object", "/object-blocks/club/{club_id}", "preflight"), route("POST", "object", "/object-reservations/")] })]),
+  "cai.booking.04.update": action("cai.booking.04.update", "booking", "update", [op({ name: "update", domain: "booking", service: "object", permission: "booking_self", risk: "critical_write", scopes: ["booking.write", "object.read"], routes: [route("GET", "object", "/object-reservations/{reservation_id}", "preflight"), route("GET", "object", "/object-reservations/object/{object_id}", "preflight"), route("GET", "object", "/object-blocks/club/{club_id}", "preflight"), route("PATCH", "object", "/object-reservations/{reservation_id}")] })]),
   "cai.booking.05.approve": action("cai.booking.05.approve", "booking", "approve", [bookingWrite("approve", "PATCH", "/object-reservations/{reservation_id}", "booking_admin", true)]),
   "cai.booking.06.reject": action("cai.booking.06.reject", "booking", "reject", [bookingWrite("reject", "PATCH", "/object-reservations/{reservation_id}", "booking_admin", true)]),
   "cai.booking.07.cancel": action("cai.booking.07.cancel", "booking", "cancel", [bookingWrite("cancel", "PATCH", "/object-reservations/{reservation_id}", "booking_self", true)]),
   "cai.booking.08.delete": action("cai.booking.08.delete", "booking", "delete", [bookingWrite("delete", "DELETE", "/object-reservations/{reservation_id}", "booking_self", true)]),
-  "cai.booking.09.bulk": action("cai.booking.09.bulk", "booking", "bulk", [op({ name: "create", domain: "booking", service: "object", permission: "booking_self", risk: "critical_write", scopes: ["booking.write", "object.read"], routes: [route("GET", "object", "/objects/{object_id}", "preflight"), route("GET", "object", "/object-reservations/object/{object_id}", "preflight"), route("POST", "object", "/object-reservations/bulk")] })]),
+  "cai.booking.09.bulk": action("cai.booking.09.bulk", "booking", "bulk", [op({ name: "create", domain: "booking", service: "object", permission: "booking_self", risk: "critical_write", scopes: ["booking.write", "object.read"], routes: [route("GET", "object", "/objects/{object_id}", "preflight"), route("GET", "object", "/object-reservations/object/{object_id}", "preflight"), route("GET", "object", "/object-blocks/club/{club_id}", "preflight"), route("POST", "object", "/object-reservations/bulk")] })]),
   "cai.booking.10.participant_list_show_add_add_groups_update_remove": action("cai.booking.10.participant_list_show_add_add_groups_update_remove", "booking", "participant list|show|add|add-groups|update|remove", [
     bookingRead("list", "/object-reservations/participants/reservation/{reservation_id}"), bookingRead("show", "/object-reservations/participants/{participant_id}"),
     bookingWrite("add", "POST", "/object-reservations/participants/"), bookingWrite("add_groups", "POST", "/object-reservations/participants/by-groups", "booking_self", true),
@@ -75,6 +77,12 @@ export const K10_ACTION_DEFINITIONS: Readonly<Record<K10ActionId, K10ActionDefin
   ]),
   "cai.booking.12.stats_object_guests": action("cai.booking.12.stats_object_guests", "booking", "stats object|guests", [bookingRead("object", "/object-reservations/object/{object_id}/stats"), read("booking", "object", "guests", "/object-reservations/statistics/guests/{club_id}", "booking_guest_stats")]),
 
+  // The question travels in the body; neither operation books anything (objekt-anlage v1 § 3).
+  "cai.booking.13.availability_check_search": action("cai.booking.13.availability_check_search", "booking", "availability check|search", [
+    op({ name: "check", domain: "booking", service: "object", permission: "member", risk: "read", routes: [route("POST", "object", "/object-availability", "read")] }),
+    op({ name: "search", domain: "booking", service: "object", permission: "member", risk: "read", routes: [route("POST", "object", "/object-availability/search", "read")] }),
+  ]),
+
   "cai.object.01.list": action("cai.object.01.list", "object", "list", [objectRead("list", "/objects/club/{club_id}{type_suffix}")]),
   "cai.object.02.show": action("cai.object.02.show", "object", "show", [objectRead("show", "/objects/{object_id}")]),
   "cai.object.03.create": action("cai.object.03.create", "object", "create", [objectWrite("create", "POST", "/objects/")]),
@@ -84,6 +92,15 @@ export const K10_ACTION_DEFINITIONS: Readonly<Record<K10ActionId, K10ActionDefin
   "cai.object.07.room_list_show_create_update_delete": action("cai.object.07.room_list_show_create_update_delete", "object", "room list|show|create|update|delete", [objectRead("list", "/rooms/club/{club_id}"), objectRead("show", "/rooms/{room_id}"), objectWrite("create", "POST", "/rooms/"), objectWrite("update", "PATCH", "/rooms/"), objectWrite("delete", "DELETE", "/rooms/{room_id}", true)]),
   "cai.object.08.booking_rule_list_show_create_bulk_update_delete": action("cai.object.08.booking_rule_list_show_create_bulk_update_delete", "object", "booking-rule list|show|create|bulk|update|delete", [objectRead("list", "/object-booking-rules/club/{club_id}"), objectRead("list_object", "/object-booking-rules/object/{object_id}"), objectRead("show", "/object-booking-rules/{rule_id}"), objectWrite("create", "POST", "/object-booking-rules/"), objectWrite("bulk", "POST", "/object-booking-rules/bulk", true), objectWrite("update", "PATCH", "/object-booking-rules/{rule_id}"), objectWrite("delete", "DELETE", "/object-booking-rules/{rule_id}", true)]),
   "cai.object.09.task_rule_list_show_create_update_delete": action("cai.object.09.task_rule_list_show_create_update_delete", "object", "task-rule list|show|create|update|delete", [objectRead("list", "/object-task-rules/club/{club_id}"), objectRead("list_object", "/object-task-rules/object/{object_id}"), objectRead("show", "/object-task-rules/{rule_id}"), objectWrite("create", "POST", "/object-task-rules/"), objectWrite("update", "PATCH", "/object-task-rules/{rule_id}"), objectWrite("delete", "DELETE", "/object-task-rules/{rule_id}", true)]),
+  // The plan of a site and the blocks of its objects (objekt-anlage v1 § 2.5, § 4.2).
+  "cai.object.10.layout_list_show_create_update_delete": action("cai.object.10.layout_list_show_create_update_delete", "object", "layout list|show|create|update|delete", [
+    objectRead("list", "/object-layouts/club/{club_id}"), objectRead("show", "/object-layouts/{layout_id}"),
+    objectWrite("create", "POST", "/object-layouts/", true), objectWrite("update", "PUT", "/object-layouts/{layout_id}", true), objectWrite("delete", "DELETE", "/object-layouts/{layout_id}", true),
+  ]),
+  "cai.object.11.block_list_create_lift": action("cai.object.11.block_list_create_lift", "object", "block list|create|lift", [
+    op({ name: "list", domain: "object", service: "object", method: "GET", path: "/object-blocks/club/{club_id}", permission: "member", scopes: ["object.write"] }),
+    write("object", "object", "create", "POST", "/object-blocks/", "block_manage", true), write("object", "object", "lift", "POST", "/object-blocks/{block_id}/lift", "block_manage", true),
+  ]),
 
   "cai.task.01.list": action("cai.task.01.list", "task", "list", [taskRead("list", "/tasks/by-club/{club_id}"), canonicalTaskRead("mine", "/tasks/my-tasks/assigned/{club_id}")]),
   "cai.task.02.show": action("cai.task.02.show", "task", "show", [taskRead("show", "/tasks/{task_id}")]),

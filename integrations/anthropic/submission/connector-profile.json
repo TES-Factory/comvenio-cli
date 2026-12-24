@@ -43,7 +43,7 @@
     "ui://comvenio/news",
     "ui://comvenio/action-confirmation"
   ],
-  "tool_sync_version": "b9f7b6e8418ade0fd81f92adf02e5c4a3064caeb57cd75646dcfc635a62fdf03",
+  "tool_sync_version": "1a3f384ee974f4bd4909962b970a7e5307a16f0c93239ff87179090940ba6279",
   "assets": {
     "icon": "./assets/icon.svg",
     "logo": "./assets/logo.png"

@@ -30,7 +30,7 @@ function canonical(value: JsonValue): string {
   return JSON.stringify(value);
 }
 
-function inputDigest(request: K10MutationRequest): string {
+function inputDigest(request: K10MutationRequest, bound?: string): string {
   const input = request.input !== null
       && typeof request.input === "object"
       && !Array.isArray(request.input)
@@ -40,7 +40,7 @@ function inputDigest(request: K10MutationRequest): string {
     : request.input;
   return createHash("sha256")
     .update(
-      `${request.definition.action_id}\n${request.operation.operation}\n${canonical(input)}`,
+      `${request.definition.action_id}\n${request.operation.operation}\n${canonical(input)}${bound === undefined ? "" : `\n${bound}`}`,
     )
     .digest("hex");
 }
@@ -85,7 +85,7 @@ export class BookingConflictPolicy implements BookingConflictPort {
         "Für die Bestätigung fehlt der Actor- oder Vereinskontext.",
       );
     }
-    const digest = inputDigest(request.mutation);
+    const digest = inputDigest(request.mutation, request.bound);
     const actionId = request.mutation.definition.action_id;
     const operation = request.mutation.operation.operation;
     if (!request.confirmation) {

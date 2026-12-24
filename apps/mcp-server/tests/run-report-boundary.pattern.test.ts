@@ -177,6 +177,18 @@ const CONTENT: Record<string, { fields: readonly string[]; why: string }> = {
   "cai.turnier.14.tennis_draw": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (meeting-tournament/preview.ts)" },
   "cai.turnier.15.matches": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (meeting-tournament/preview.ts)" },
   "cai.turnier.16.view": { fields: [".core.standings[].note", ".preview.summary"], why: "the fixed word zurückgezogen of app/watten/service.py standings_view, and the connector's fixed sentence of the confirmation preview (meeting-tournament/preview.ts)" },
+  // turnier-vereine v1 § 3 to § 5: what one club writes to the other, as the web page shows it to both.
+  "cai.turnier.17.clubs": { fields: ["$.message", ".team.message", ".clubs[].teams[].message", ".preview.summary"], why: "the reason of the tournament leaders for a team they turned down, and the connector's sentence of the confirmation preview (meeting-tournament/clubs-preview.ts)" },
+  "cai.turnier.18.guest": {
+    fields: ["$.message", ".team.message", ".teams[].message", ".invitation.message", ".invitations[].invitation.message", ".invitations[].teams[].message", ".preview.summary"],
+    why: "the message of an invitation and the reason for a team turned down, both written by the tournament leaders to this club, and the connector's sentence of the confirmation preview (meeting-tournament/clubs-preview.ts)",
+  },
+  "cai.turnier.11.tracks": { fields: [".preview.summary"], why: "the connector's sentence of the confirmation preview (meeting-tournament/hub-preview.ts)" },
+  // Plans, blocks and free times (objekt-anlage v1): the reason of a block is one of four words, never a text.
+  "cai.booking.13.availability_check_search": { fields: [".objects[].block.reason", ".objects[].rule.detail"], why: "one of four fixed reasons and the fixed time grid of the object" },
+  "cai.object.10.layout_list_show_create_update_delete": { fields: [".preview.summary"], why: "the connector's sentence of the confirmation preview (booking-object-task/venue-preview.ts)" },
+  "cai.object.11.block_list_create_lift": { fields: ["$.reason", "[].reason", ".preview.summary"], why: "one of four fixed reasons and the connector's sentence of the confirmation preview (booking-object-task/venue-preview.ts)" },
+  "cai.turnier.12.places": { fields: [".preview.summary"], why: "the connector's sentence of the confirmation preview (meeting-tournament/hub-preview.ts)" },
   "cai.turnier.12.play": { fields: [".entries[].note", ".scoresheets[].entries[].note", ".rows[].note", ".preview.summary"], why: "notes entered at the table, the fixed word zurückgezogen of app/v2/service.py, and the connector's fixed sentence of the confirmation preview (meeting-tournament/preview.ts)" },
   "cai.turnier.10.scoresheet": { fields: [".entries[].note", ".scoresheets[].entries[].note", ".preview.summary"], why: "notes entered by the tournament leaders, the fixed word zurückgezogen of app/v2/service.py, and the connector's fixed sentence of the confirmation preview (meeting-tournament/preview.ts)" },
 };

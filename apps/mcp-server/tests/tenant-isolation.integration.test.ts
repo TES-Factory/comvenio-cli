@@ -1004,6 +1004,7 @@ describe("Remote MCP runtime", () => {
     let actorTokenSeen = false;
     let deletedMembers = 0;
     let createdBookings = 0;
+    let objectBlocks: unknown[] = [];
     let memberManagementAllowed = true;
     const memberListTool = domainToolName("cai.member.01.list");
     let api: ReturnType<typeof Bun.serve>;
@@ -1144,6 +1145,12 @@ describe("Remote MCP runtime", () => {
             && url.pathname === "/object/object-booking-rules/object/abababab-abab-4bab-8bab-abababababab"
           ) {
             return Response.json([]);
+          }
+          if (
+            request.method === "GET"
+            && url.pathname === `/object/object-blocks/club/${clubId}`
+          ) {
+            return Response.json(objectBlocks);
           }
           if (
             request.method === "POST"
@@ -1509,6 +1516,28 @@ describe("Remote MCP runtime", () => {
         'scope="booking.write"',
       );
       expect(createdBookings).toBe(0);
+
+      // A blocked object is refused before anybody confirms.
+      objectBlocks = [{
+        id: "cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcdcd",
+        object_id: "abababab-abab-4bab-8bab-abababababab",
+        reason: "Boden wird erneuert",
+        start_time: "2020-01-01T00:00:00Z",
+        end_time: null,
+      }];
+      const bookingBlocked = (await (await postMcp(baseUrl, {
+        jsonrpc: "2.0",
+        id: 10605,
+        method: "tools/call",
+        params: {
+          name: bookingAction.tool_name,
+          arguments: { ...bookingAction.input, idempotency_key: "booking-blocked-1" },
+        },
+      }, "token-full-openai")).json() as any).result;
+      expect(bookingBlocked.isError).toBe(true);
+      expect(JSON.stringify(bookingBlocked)).not.toContain("Boden");
+      expect(createdBookings).toBe(0);
+      objectBlocks = [];
 
       const bookingPreviewResponse = await postMcp(baseUrl, {
         jsonrpc: "2.0",

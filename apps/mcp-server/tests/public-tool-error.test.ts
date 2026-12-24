@@ -314,7 +314,9 @@ Grund: ${detail}
     expect(reason("VALIDATION_FAILED", "invitation_invalid (t2_reason: expires_at)")).toBe("Das Ablaufdatum der Einladung (expires_at) muss in der Zukunft liegen.");
     expect(reason("VALIDATION_FAILED", "frame_settings_invalid (t2_reason: result_entry)")).toBe("result_entry erlaubt organizer, report_confirm oder report_final.");
     expect(reason("CONFLICT", "settings_locked (t2_status: running, t2_setting: result_entry)")).toBe("Die Einstellung result_entry lässt sich im Status „läuft“ nicht mehr ändern.");
-    expect(reason("CONFLICT", "table_claimed (table_no: 7)")).toBe("Tisch 7 ist gesperrt: Dort schreibt schon jemand anderes. Freigeben kann nur er selbst (release) oder die Turnierleitung.");
+    expect(reason("CONFLICT", "table_claimed (table_no: 7)")).toBe("Tisch 7 ist gesperrt: Dort schreibt schon jemand anderes. Freigeben kann nur diese Person (release) oder die Turnierleitung. Bei offenen Ergebnissen kann, wer hier mitspielt, vor der Ergebnismeldung mit claim und takeover: true übernehmen.");
+    // With hidden results the service names no table (app/v2/service.py): no question mark in its place.
+    expect(reason("CONFLICT", "table_claimed")).toStartWith("Der Tisch ist gesperrt: Dort schreibt schon jemand anderes.");
     // Saalbetrieb: the start numbers the leaders hold in their hands.
     expect(reason("VALIDATION_FAILED", "pairings_invalid (start_no: 2, t2_reason: entry_twice)")).toBe("Startnummer 2 steht doppelt in den Paarungen.");
     expect(reason("VALIDATION_FAILED", "pairings_invalid (missing: 3, unknown: 0, t2_reason: entries_mismatch, missing_start_nos: 3,4,5)"))

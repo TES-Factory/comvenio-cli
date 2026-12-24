@@ -422,6 +422,7 @@ test("12 forces player for every write, including sheets, even with management r
     sheet_create: { game_id }, sheet_entry: { scoresheet_id: game_id, side: "home", points: 2 }, sheet_list: { game_id },
     match_set: { match_id: game_id, type: "played", goals: { home: 2, away: 1 } }, match_confirm: { match_id: game_id },
     match_dispute: { match_id: game_id, type: "played", goals: { home: 2, away: 1 } },
+    live_read: { match_id: game_id }, live: { match_id: game_id, run: 1, version: 0, sets: [{ home: 3, away: 2 }] },
   })) {
     const f = fixture({});
     await f.call(12, op, fields);

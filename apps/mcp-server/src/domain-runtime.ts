@@ -13,6 +13,7 @@ import {
   createConnectorError,
   createProviderNeutralResult,
   isConnectorError,
+  OWN_ID_ACTIONS,
   type ImageContent,
   type JsonValue,
   type OAuthScope,
@@ -334,7 +335,7 @@ function digest(value: JsonValue): string {
   return createHash("sha256").update(canonical(withoutConfirmation(value))).digest("hex");
 }
 
-// The only request the connector trusts to write nothing although it is no GET: the service's own
+// The only requests the connector trusts to write nothing although they are no GET: first the service's own
 // preview of the recalculation (steuerprofil v2 § 3.6), with exactly its body and following no
 // redirect, so a 307/308 never carries it to a target where that promise does not hold
 // (review d3ed9f2a, 2). Any other request flagged so still counts as a write.
@@ -344,7 +345,27 @@ const FREE_PREVIEW_PATH = /^\/clubs\/([0-9A-Fa-f-]{36})\/tax-profiles\/\d{4}\/re
 // to its check point and always rolls back — no link, version, log or deviation row. Its body is
 // the body of the note; the club check of entry or group ran before (preflight of the preview).
 const FREE_CHECK_PATH = /^\/(?:entries|document-groups)\/[0-9A-Fa-f-]{36}\/payment-date-correction\/check$/u;
+// turnier-vereine v1 § 5: with `dry_run` the service tries out a report or a team entered by the host and rolls all of
+// it back. A guest club names itself in the body, the host in the query.
+const TRY_TEAM_PATH = /^\/v2\/tournaments\/[0-9A-Fa-f-]{36}\/(guest|clubs)\/teams$/u;
+function triesTeam(request: Parameters<ComvenioApiClient["request"]>[0]): boolean {
+  const side = TRY_TEAM_PATH.exec(request.path)?.[1];
+  const { body, query, context } = request;
+  if (!side || body === null || typeof body !== "object" || Array.isArray(body) || body.dry_run !== true || !context.club_id) return false;
+  return side === "guest" ? query === undefined && String(body.club_id).toLowerCase() === context.club_id.toLowerCase()
+    : query !== undefined && canonical(query as JsonValue) === canonical({ club_id: context.club_id, view: "management" });
+}
+// turnier-rahmen v4 § 3.4: which competitions somebody may still enter. A POST only because a personal link
+// must not stand in an address; the service reads and answers.
+const OPTIONS_PATH = /^\/v2\/tournaments\/[0-9A-Fa-f-]{36}\/register\/options$/u;
+function readsOptions(request: Parameters<ComvenioApiClient["request"]>[0]): boolean {
+  const { body, query, context } = request;
+  if (!OPTIONS_PATH.test(request.path) || body === null || typeof body !== "object" || Array.isArray(body) || !context.club_id || query === undefined) return false;
+  return Object.keys(body).every((key) => key === "token" || key === "invitation_token")
+    && canonical(query as JsonValue) === canonical({ club_id: context.club_id, view: "player" });
+}
 export function writesNothing(request: Parameters<ComvenioApiClient["request"]>[0]): boolean {
+  if (request.writes_nothing === true && request.method === "POST" && request.redirect === "manual" && request.service === "tournament") return triesTeam(request) || readsOptions(request);
   if (request.writes_nothing === true && request.method === "POST" && request.redirect === "manual" && request.service === "finance"
     && request.query === undefined && FREE_CHECK_PATH.test(request.path)) return true;
   const club = FREE_PREVIEW_PATH.exec(request.path)?.[1];
@@ -1024,16 +1045,32 @@ function confirmationPreview(
   const preview = resultRecord.preview;
   const parsed = domainConfirmationPreviewSchema.safeParse(preview);
   if (!parsed.success) return null;
-  // Only these operations generate fixed sentences without free text or personal data.
+  // Only these operations generate fixed sentences without personal data. A title of the club names what is lost for
+  // good, a series or a line (one short line, shown() of clubs-preview.ts). The two club actions
+  // (turnier-vereine v1) also name clubs, teams and the tournament, and the reason of a refusal its sender wrote:
+  // clubs-preview.ts puts each of them on one short line and leaves out what looks like an address or a key.
   const managed = ({
-    "cai.turnier.02.series": ["archive", "restore", "delete"],
-    "cai.turnier.03.tournament": ["update"],
+    "cai.turnier.02.series": ["archive", "restore", "delete", "history_add", "history_update", "history_delete"],
+    "cai.turnier.03.tournament": ["update", "delete", "anonymize"],
+    "cai.turnier.05.control": ["cancel", "reset", "finish", "reveal", "reveal_step", "ceremony_start", "ceremony_display", "ceremony_show_all"],
     "cai.turnier.04.entries": ["add", "update", "withdraw", "reinstate"],
     "cai.turnier.11.registration": ["configure", "add_solo", "complete_pair", "split_pair", "pair", "remove_solo",
       "guest_change", "register", "invite", "accept", "hide_name", "withdraw"],
-    "cai.turnier.13.competitions": ["update"],
+    "cai.turnier.13.competitions": ["update", "delete"],
+    "cai.turnier.17.clubs": ["settings_set", "invite", "correct", "remind", "revoke", "confirm", "waitlist", "reject", "withdraw",
+      "roster", "hide", "add_team"],
+    "cai.turnier.18.guest": ["respond", "report", "roster", "hide", "withdraw"],
+    // The own thumb and objection, and the result a player disputes at the own table (turnier-ansicht v2 § 8, § 10a.3).
+    "cai.turnier.12.play": ["table_dispute"],
+    "cai.turnier.16.view": ["cheer", "rankings_objection"],
+    // The tournament hub (turnier-hub-oberflaeche v6 § 4.2): titles of the own club, never the champions of a year.
+    "cai.turnier.11.tracks": ["create", "update", "delete"],
+    "cai.turnier.12.places": ["create", "from_layout", "unlink_layout", "update", "reorder", "block", "unblock", "delete", "move"],
+    // Plans and blocks (objekt-anlage v1 § 7): names of the own club's plan and objects, never a booking.
+    "cai.object.10.layout_list_show_create_update_delete": ["create", "update", "delete"],
+    "cai.object.11.block_list_create_lift": ["create", "lift"],
   } as Record<string, string[]>)[String(result.action_id)]?.includes(String(result.operation));
-  if (managed || result.action_id === "cai.turnier.05.control" && ["finish", "reveal", "reveal_step", "ceremony_start", "ceremony_display", "ceremony_show_all"].includes(String(result.operation))) {
+  if (managed) {
     if (typeof parsed.data.summary !== "string" || !parsed.data.summary.trim() || parsed.data.summary.length > 1_000) {
       throw new Error("Die Wirkungsvorschau fehlt.");
     }
@@ -1270,15 +1307,17 @@ function selectedOperation(
   return name ? operations.find((operation) => operation.operation === name) ?? null : null;
 }
 
+export const idempotencyKeyText = (actionId: string): string =>
+  "Stabiler UUID-Schlüssel für Schreib- und Jobaufrufe; bei einem Retry unverändert wiederverwenden."
+  + (OWN_ID_ACTIONS.has(actionId) ? " Ausnahme nach OUTCOME_UNKNOWN: Eine Eingabe mit client_op_id oder client_entry_id unverändert mit einem neuen Idempotenzschlüssel senden; sie zählt nur einmal." : "");
+
 function callSchema(
   definition: DomainDefinition,
   inputSchema: z.ZodType,
 ): z.ZodType {
   return z.object({
     input: inputSchema,
-    idempotency_key: uuid.optional().describe(
-      "Stabiler UUID-Schlüssel für Schreib- und Jobaufrufe; bei einem Retry unverändert wiederverwenden.",
-    ),
+    idempotency_key: uuid.optional().describe(idempotencyKeyText(definition.action_id)),
   }).strict().superRefine((value, context) => {
     const parsedInput = z.json().safeParse(value.input);
     if (!parsedInput.success) return;

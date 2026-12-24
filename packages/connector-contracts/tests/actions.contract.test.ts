@@ -53,9 +53,11 @@ import {
   K10_BOOKING_ACTION_IDS,
   K10_OBJECT_ACTION_IDS,
   K10_TASK_ACTION_IDS,
+  availabilityRequestsForMutation,
   createK10ToolSets,
   minimizeGuestStatistics,
   type K10ExecutionDependencies,
+  type K10MutationRequest,
 } from "../../../apps/mcp-server/src/tools/booking-object-task/index.ts";
 import { PublicResponseRedactor } from "../../../apps/mcp-server/src/public/index.ts";
 import {
@@ -255,9 +257,14 @@ describe("Comvenio connector inventory contract", () => {
     // +3 club switch for the sign-in with Comvenio Studio (contract comvenio-sign-in v3 § 4.9, § 6, cai.club.45..47).
     // +3 birthdate, joining and leaving the test family of a test persona, DEV only (contract dev-personas-kennwort v2 § E, cai.persona.07..09).
     // +6 publications from Comvenio Studio, DEV only (contracts publication v1 § 7.6, v2, cai.event.52 to .57).
-    expect(directActionIds).toHaveLength(515);
-    expect(new Set(directActionIds).size).toBe(515);
+    // +2 clubs and teams in a tournament, DEV only (contract turnier-vereine v1 § 12, cai.turnier.17.clubs, cai.turnier.18.guest).
+    // +2 lines of a series, playing areas of a tournament (contract turnier-hub-oberflaeche v2 § 3.11, cai.turnier.11.tracks, cai.turnier.12.places).
+    // +3 plans of a site, blocks and free times (contract objekt-anlage v1 § 7, cai.booking.13, cai.object.10, cai.object.11).
+    expect(directActionIds).toHaveLength(522);
+    expect(new Set(directActionIds).size).toBe(522);
     expect(additiveActionIds).toEqual([
+      // Free times of several objects (objekt-anlage v1 § 3, § 7): no legacy command.
+      "cai.booking.13.availability_check_search",
       // Chronicle backfill (user-service, task ee9703ef): no legacy command; MasterAdmin only.
       "cai.chronicle.01.backfill",
       // Wochenvorschau (ai-service): the classic command ran on the device token only.
@@ -460,6 +467,9 @@ describe("Comvenio connector inventory contract", () => {
       // Own notification inbox (notify-service /notifications/inbox): the signed-in person only,
       // entries without a club included; no legacy command.
       "cai.notification.01.inbox",
+      // Plans of a site and blocks of an object (objekt-anlage v1 § 7): no legacy command.
+      "cai.object.10.layout_list_show_create_update_delete",
+      "cai.object.11.block_list_create_lift",
       // Test personas (auth-service /dev/personas, Tom 2026-12-05): DEV only, no legacy command.
       "cai.persona.01.create",
       "cai.persona.02.list",
@@ -545,12 +555,17 @@ describe("Comvenio connector inventory contract", () => {
       "cai.turnier.09.evaluate",
       "cai.turnier.10.scoresheet",
       "cai.turnier.11.registration",
+      "cai.turnier.11.tracks",
+      "cai.turnier.12.places",
       "cai.turnier.12.play",
       "cai.turnier.13.competitions",
       "cai.turnier.14.tennis_draw",
       "cai.turnier.15.matches",
       // The view of tournaments (turnier-ansicht v1): no legacy command.
       "cai.turnier.16.view",
+      // Clubs and teams in a tournament (turnier-vereine v1): no legacy command.
+      "cai.turnier.17.clubs",
+      "cai.turnier.18.guest",
     ]);
     expect(candidateActionIds
       .filter((actionId) => !RETIRED_LEGACY_ACTION_IDS.has(actionId))
@@ -562,8 +577,8 @@ describe("Comvenio connector inventory contract", () => {
     expect(Object.keys(definitions).sort()).toEqual([...directActionIds].sort());
     expect(Object.keys(schemas).sort()).toEqual([...directActionIds].sort());
     expect(summary).toMatchObject({
-      discovered_actions: 515,
-      published_domain_actions: 513,
+      discovered_actions: 522,
+      published_domain_actions: 520,
       blocked_action_ids: [
         "cai.club.01.info",
         "cai.role.15.effective",
@@ -1143,17 +1158,17 @@ function k9Dependencies(client: ComvenioApiClient): K9ExecutionDependencies {
 }
 
 describe("K9 meeting and tournament adapter contract", () => {
-  test("TC-01/TC-02: exposes all required entities and exactly 11/48 action contracts", () => {
+  test("TC-01/TC-02: exposes all required entities and exactly 11/52 action contracts", () => {
     expect(K9_MEETING_ACTION_IDS).toHaveLength(11);
-    expect(K9_TOURNAMENT_ACTION_IDS).toHaveLength(48);  // +1 cai.turnier.16.view (turnier-ansicht v1)
-    expect(K9_ACTION_IDS).toHaveLength(59);
-    expect(Object.keys(K9_ACTION_DEFINITIONS)).toHaveLength(59);
-    expect(Object.keys(K9_ACTION_SCHEMAS)).toHaveLength(59);
+    expect(K9_TOURNAMENT_ACTION_IDS).toHaveLength(52);  // +2 cai.turnier.11.tracks, cai.turnier.12.places (turnier-hub-oberflaeche v2)
+    expect(K9_ACTION_IDS).toHaveLength(63);
+    expect(Object.keys(K9_ACTION_DEFINITIONS)).toHaveLength(63);
+    expect(Object.keys(K9_ACTION_SCHEMAS)).toHaveLength(63);
     expect(new AgendaActionPolicy()).toBeInstanceOf(AgendaActionPolicy);
     expect(new TournamentJobPolicy()).toBeInstanceOf(TournamentJobPolicy);
     const sets = createK9ToolSets(k9Dependencies(k7Client(async () => null)));
     expect(sets.meeting.listDefinitions()).toHaveLength(11);
-    expect(sets.tournament.listDefinitions()).toHaveLength(48);
+    expect(sets.tournament.listDefinitions()).toHaveLength(52);
   });
 
   test("corrects aggregate risk drift and keeps Meeting/Tournament permissions separate", () => {
@@ -1255,19 +1270,19 @@ function k10Dependencies(client: ComvenioApiClient): K10ExecutionDependencies {
 }
 
 describe("K10 booking, object and task adapter contract", () => {
-  test("TC-01/TC-02: exposes all required entities and exactly 12/9/15 action contracts", () => {
-    expect(K10_BOOKING_ACTION_IDS).toHaveLength(12);
-    expect(K10_OBJECT_ACTION_IDS).toHaveLength(9);
+  test("TC-01/TC-02: exposes all required entities and exactly 13/11/15 action contracts", () => {
+    expect(K10_BOOKING_ACTION_IDS).toHaveLength(13); // +1 cai.booking.13 (objekt-anlage v1)
+    expect(K10_OBJECT_ACTION_IDS).toHaveLength(11); // +2 cai.object.10, cai.object.11 (objekt-anlage v1)
     expect(K10_TASK_ACTION_IDS).toHaveLength(15); // +1 cai.task.15.help_offer (shift-confirmation v1.1 § 7, DEV only)
-    expect(K10_ACTION_IDS).toHaveLength(36);
-    expect(Object.keys(K10_ACTION_DEFINITIONS)).toHaveLength(36);
-    expect(Object.keys(K10_ACTION_SCHEMAS)).toHaveLength(36);
+    expect(K10_ACTION_IDS).toHaveLength(39);
+    expect(Object.keys(K10_ACTION_DEFINITIONS)).toHaveLength(39);
+    expect(Object.keys(K10_ACTION_SCHEMAS)).toHaveLength(39);
     const client = k7Client(async () => []);
     const availability = new AvailabilityContract(client);
     expect(new BookingConflictPolicy(availability)).toBeInstanceOf(BookingConflictPolicy);
     const sets = createK10ToolSets(k10Dependencies(client));
-    expect(sets.booking.listDefinitions()).toHaveLength(12);
-    expect(sets.object.listDefinitions()).toHaveLength(9);
+    expect(sets.booking.listDefinitions()).toHaveLength(13);
+    expect(sets.object.listDefinitions()).toHaveLength(11);
     expect(sets.task.listDefinitions()).toHaveLength(15);
   });
 
@@ -1350,6 +1365,60 @@ describe("K10 booking, object and task adapter contract", () => {
     const serialized = JSON.stringify(K10_ACTION_DEFINITIONS);
     expect(serialized).not.toMatch(/log-service|log_service|implicitreservation|crossclubtaskmove/iu);
     expect(serialized).not.toMatch(/local_path|file_path|credential|secret/iu);
+  });
+
+  // The service refuses a new booking inside a block (object-service, objekt-anlage v1 § 2.5).
+  test("a blocked object is busy for every new time, what a booking already occupies stays changeable", async () => {
+    const block = { id: "15151515-1515-4515-8515-151515151515", object_id: k10ObjectId, reason: "Platz gesperrt", start_time: "2026-07-21T11:30:00+02:00" };
+    const asked: unknown[] = [];
+    const availability = (blocks: JsonValue[]) => new AvailabilityContract(k7Client(async (request): Promise<JsonValue> => {
+      if (request.path === `/objects/${k10ObjectId}`) return { id: k10ObjectId, club_id: k7ClubId, name: "Vereinsheim", is_active: true };
+      if (request.path === `/object-blocks/club/${k7ClubId}`) { asked.push(request.query); return blocks; }
+      return [];
+    }));
+    const wanted = { club_id: k7ClubId, object_id: k10ObjectId, from: "2026-07-21T10:00:00+02:00", to: "2026-07-21T12:00:00+02:00", timezone: "Europe/Berlin" };
+    const context = k8Context(["booking.write", "object.read"]);
+    const busy = { status: "BUSY", slots: [{ from: "2026-07-21T09:30:00.000Z", to: "2026-07-21T10:00:00.000Z", status: "BUSY", reason: "OBJECT_BLOCKED" }] };
+    // With an end after the booking, and without an end: until somebody lifts it.
+    for (const end_time of ["2026-07-21T15:00:00+02:00", null]) {
+      const result = await availability([{ ...block, end_time }]).check(wanted, context);
+      expect(result).toMatchObject(busy);
+      expect(JSON.stringify(result)).not.toContain("gesperrt");
+    }
+    expect(asked[0]).toEqual({ object_id: k10ObjectId, from: "2026-07-21T08:00:00.000Z", to: "2026-07-21T10:00:00.000Z" });
+    // Another object, a block that begins as the booking ends, and no block at all.
+    for (const free of [[{ ...block, object_id: k7MemberId, end_time: null }], [{ ...block, start_time: wanted.to, end_time: null }], []]) {
+      expect((await availability(free).check(wanted, context)).status).toBe("AVAILABLE");
+    }
+    // A booking that is changed: only the time it did not occupy before is new (object-service, _newly_taken).
+    const changed = (held: { from: string; to: string } | null | undefined, to = wanted.to) =>
+      availability([{ ...block, end_time: null }]).check({ ...wanted, to, exclude_reservation_id: k10ReservationId, ...(held === undefined ? {} : { held }) }, context);
+    expect(await changed({ from: wanted.from, to: "2026-07-21T11:00:00+02:00" })).toMatchObject(busy);
+    expect(await changed({ from: wanted.from, to: "2026-07-21T11:45:00+02:00" })).toMatchObject({ status: "BUSY", slots: [{ from: "2026-07-21T09:45:00.000Z", to: "2026-07-21T10:00:00.000Z" }] });
+    expect((await changed({ from: "2026-07-21T11:00:00+02:00", to: "2026-07-21T13:00:00+02:00" })).status).toBe("AVAILABLE");
+    // From another object everything is new; an approval changes no time and asks for no block.
+    expect(await changed(undefined)).toMatchObject(busy);
+    asked.length = 0;
+    expect((await changed(null)).status).toBe("AVAILABLE");
+    expect(asked).toEqual([]);
+  });
+
+  test("which time of a changed booking is new", async () => {
+    const stored = { id: k10ReservationId, club_id: k7ClubId, object_id: k10ObjectId, start_time: "2026-07-21T10:00:00+02:00", end_time: "2026-07-21T11:00:00+02:00", status: "approved" };
+    const held = { from: stored.start_time, to: stored.end_time };
+    const asks = async (operation: "update" | "approve", more: Record<string, JsonValue> = {}, current: Record<string, JsonValue> = {}) => {
+      const action = operation === "update" ? "cai.booking.04.update" : "cai.booking.05.approve", definition = K10_ACTION_DEFINITIONS[action];
+      const [request] = await availabilityRequestsForMutation({
+        definition, operation: definition.operations[operation]!, context: k8Context(["booking.write", "object.read"]), capability_snapshot: k8Capability({}),
+        input: { club_id: k7ClubId, reservation_id: k10ReservationId, object_id: k10ObjectId, timezone: "Europe/Berlin", ...more },
+      } satisfies K10MutationRequest, k7Client(async (): Promise<JsonValue> => ({ ...stored, ...current })));
+      return request!;
+    };
+    expect(await asks("update", { changes: { end_time: "2026-07-21T12:00:00+02:00" } })).toMatchObject({ from: stored.start_time, to: "2026-07-21T12:00:00+02:00", exclude_reservation_id: k10ReservationId, held });
+    expect((await asks("approve")).held).toBeNull();
+    // Cancelled, it occupies nothing; on another object neither.
+    for (const status of ["cancelled", "rejected"]) expect("held" in await asks("update", { changes: { title: "Neu" } }, { status })).toBe(false);
+    expect("held" in await asks("update", { changes: { title: "Neu" } }, { object_id: k7MemberId })).toBe(false);
   });
 
   test("participants never name a club; the sign-in decides it", () => {

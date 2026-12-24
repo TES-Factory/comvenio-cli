@@ -20,7 +20,17 @@ const sharedStateEncryptionKey = "A".repeat(43);
 afterEach(async () => {
   if (activeServer) await activeServer.drain(2_000);
   activeServer = null;
+  globalThis.fetch = outward;
 });
+
+/** The two services the readiness asks, healthy; the server under test itself is on this machine. */
+const outward = globalThis.fetch;
+const healthyServices = (async (input: string | URL | Request, init?: RequestInit) => {
+  const url = input instanceof Request ? input.url : String(input);
+  return ["https://api.comvenio.app/auth/.well-known/oauth-authorization-server", "https://api.comvenio.app/role/health"].includes(url)
+    ? Response.json({})
+    : outward(input, init);
+}) as unknown as typeof fetch;
 
 describe("production MCP process bootstrap", () => {
   test("classifies startup failures without logging secrets or connection targets", () => {
@@ -208,6 +218,7 @@ describe("production MCP process bootstrap", () => {
   });
 
   test("starts on TCP, serves health and OAuth metadata, and stays fail-closed", async () => {
+    globalThis.fetch = healthyServices;
     activeServer = createMcpDeploymentCandidate({
       environment: "production",
       host: "0.0.0.0",

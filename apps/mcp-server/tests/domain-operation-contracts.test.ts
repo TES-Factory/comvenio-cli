@@ -1,7 +1,28 @@
 import { describe, expect, test } from "bun:test";
 import { domainToolName, fullDomainCatalogSummary, fullDomainOperationContracts } from "../src/domain-runtime.ts";
+import { createRuntimeToolCatalog } from "../src/runtime-tools.ts";
+import { connectorActionToolName } from "../../../src/mcp/client.ts";
 
 describe("runtime operation inventory", () => {
+  // Two actions may share a number: the whole suffix is the name (turnier-hub-oberflaeche v6 § 4.1).
+  test("every tool name stands for exactly one action, and the CLI asks for the same one", () => {
+    const ids = [...new Set(fullDomainOperationContracts().map((row) => row.action_id))];
+    expect(new Map(ids.map((id) => [domainToolName(id), id])).size).toBe(ids.length);
+    expect(ids.filter((id) => connectorActionToolName(id) !== domainToolName(id))).toEqual([]);
+    for (const environment of ["development", "production"] as const) {
+      const offered = createRuntimeToolCatalog(environment, "full_connector_v1").protected_tools.map((tool) => tool.tool_name);
+      expect(offered.filter((name, index) => offered.indexOf(name) !== index)).toEqual([]);
+      for (const [id, name] of [
+        ["cai.turnier.11.registration", "cv_turnier_11_registration"], ["cai.turnier.11.tracks", "cv_turnier_11_tracks"],
+        ["cai.turnier.12.play", "cv_turnier_12_play"], ["cai.turnier.12.places", "cv_turnier_12_places"],
+      ] as const) {
+        expect(ids).toContain(id);
+        expect(domainToolName(id)).toBe(name);
+        expect(offered).toContain(name);
+      }
+    }
+  });
+
   test("available team writes share the canonical club.write scope and retain confirmation", () => {
     const rows = fullDomainOperationContracts();
     const ids = ["cai.team.03.create", "cai.team.04.update", ...[

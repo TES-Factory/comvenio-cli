@@ -4,7 +4,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
-import { eventCopyVisibilityNotice, type PublicErrorLang } from "@comvenio/connector-contracts";
+import { eventCopyVisibilityNotice, OWN_ID_ACTIONS, type PublicErrorLang } from "@comvenio/connector-contracts";
 
 import type { ConnectorImage, ConnectorTool } from "../mcp/client.ts";
 
@@ -127,7 +127,8 @@ export function formatCallText(result: Json, idempotencyKey: string | undefined,
         + `--confirmation-token=${confirmation.confirmation_token} --idempotency-key ${key}`,
     );
   } else if (key) {
-    lines.push("", `Idempotenzschlüssel: ${key} (bei einer Wiederholung unverändert mit --idempotency-key angeben)`);
+    const own = OWN_ID_ACTIONS.has(String(result.action_id)) ? "; nach OUTCOME_UNKNOWN neuer Idempotenzschlüssel, gleiche client_op_id oder client_entry_id" : "";
+    lines.push("", `Idempotenzschlüssel: ${key} (bei einer Wiederholung unverändert mit --idempotency-key angeben${own})`);
   }
   return lines.join("\n");
 }

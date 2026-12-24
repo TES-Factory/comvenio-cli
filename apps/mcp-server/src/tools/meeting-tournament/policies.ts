@@ -7,6 +7,8 @@ import {
   InMemoryDomainStateStore,
   type DomainStateStore,
 } from "../../domain-state-store.ts";
+import { isClubAction } from "./clubs.ts";
+import { isHubWrite } from "./hub.ts";
 import type {
   AgendaConfirmationPort,
   AgendaConfirmationRequest,
@@ -23,7 +25,7 @@ function canonical(value: JsonValue): string {
   return JSON.stringify(value);
 }
 
-function digest(request: K9MutationRequest, summary: string): string {
+function digest(request: K9MutationRequest, summary: string, bound?: JsonValue): string {
   const input = request.input !== null
       && typeof request.input === "object"
       && !Array.isArray(request.input)
@@ -39,9 +41,12 @@ function digest(request: K9MutationRequest, summary: string): string {
   }
   // Bind the effect read under current rights as well as the normalized input.
   if (request.definition.action_id.startsWith("cai.turnier.") && input && typeof input === "object"
-      && ("expected_version" in input || request.definition.action_id === "cai.turnier.11.registration")) {
+      && ("expected_version" in input || request.definition.action_id === "cai.turnier.11.registration"
+        || request.definition.action_id === "cai.turnier.03.tournament" || isClubAction(request.definition.action_id)
+        || isHubWrite(request.definition.action_id, request.operation.operation))) {
     hash.update(`\n${summary}`);
   }
+  if (bound !== undefined) hash.update(`\n${canonical(bound)}`);
   return hash.digest("hex");
 }
 
@@ -71,7 +76,7 @@ export class AgendaActionPolicy implements AgendaConfirmationPort {
         "Für die Bestätigung fehlt der Actor- oder Vereinskontext.",
       );
     }
-    const inputDigest = digest(request.mutation, request.summary);
+    const inputDigest = digest(request.mutation, request.summary, request.bound);
     if (!request.confirmation) {
       const preview: K9ConfirmationPreview = {
         preview_id: randomUUID(),
@@ -79,7 +84,7 @@ export class AgendaActionPolicy implements AgendaConfirmationPort {
         action_id: request.mutation.definition.action_id,
         operation: request.mutation.operation.operation,
         subject: request.subject,
-        summary: request.summary,
+        summary: request.shown ?? request.summary,
         effects: request.effects,
         expires_at: new Date(
           this.#now().getTime() + this.#ttlMs,
