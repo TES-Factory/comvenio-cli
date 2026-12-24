@@ -1194,6 +1194,14 @@
           "ehrungen",
           "urkunden",
           "jubiläen",
+          "gruppen",
+          "verteiler",
+          "positionen",
+          "ämter",
+          "abteilungen",
+          "geburtstage",
+          "statistik",
+          "dubletten",
           "saison",
           "ressourcen-prioritäten"
         ],
@@ -1207,6 +1215,13 @@
           "honors",
           "certificates",
           "anniversaries",
+          "groups",
+          "distribution-lists",
+          "positions",
+          "departments",
+          "birthdays",
+          "statistics",
+          "duplicates",
           "season",
           "resource-priorities"
         ]

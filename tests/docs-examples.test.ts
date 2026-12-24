@@ -1,6 +1,7 @@
 // Every action example in the customer docs must pass the real input schema,
 // so a customer without the repository can run it as written (placeholders aside).
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { K7_ACTION_SCHEMAS } from "../apps/mcp-server/src/tools/identity-club-member-team-role/schemas.ts";
@@ -21,9 +22,13 @@ const SCHEMAS: Record<string, InputSchema> = {
 const PLACEHOLDER_ID = "3f1c2b4a-5d6e-4f70-8a91-b2c3d4e5f601";
 const EXAMPLE = /action call (cai\.[\w.-]+)\s*(?:\\\s*)?--input '([^']*)'/g;
 
+/** One id per placeholder: `<member-id>` and `<member-id-2>` are two members, the same name is the same one. */
+const placeholderId = (name: string): string =>
+  `${createHash("sha256").update(name).digest("hex").slice(0, 8)}${PLACEHOLDER_ID.slice(8)}`;
+
 /** `<event-id>` and the like stand for identifiers. */
 function fill(value: unknown): unknown {
-  if (typeof value === "string" && /^<[^>]+>$/u.test(value)) return PLACEHOLDER_ID;
+  if (typeof value === "string" && /^<[^>]+>$/u.test(value)) return placeholderId(value);
   if (Array.isArray(value)) return value.map(fill);
   if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, fill(item)]));
   return value;
@@ -64,6 +69,13 @@ describe("action examples in the customer docs", () => {
       }
     }
     expect(findings).toEqual([]);
+  });
+
+  test("two placeholders are two ids, the same placeholder is one", () => {
+    const [first, second, again] = fill(["<member-id>", "<member-id-2>", "<member-id>"]) as string[];
+    expect(first).not.toBe(second!);
+    expect(again).toBe(first!);
+    expect(first).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u);
   });
 
   test("the sign-in article lists every OAuth scope in both languages", () => {

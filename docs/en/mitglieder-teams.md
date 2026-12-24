@@ -2,7 +2,7 @@
 id: mitglieder-teams
 kategorie: thema
 domaenen: [member, team]
-stichwoerter: [members, teams, squads, roster, families, membership-status, honors, certificates, anniversaries, season, resource-priorities]
+stichwoerter: [members, teams, squads, roster, families, membership-status, honors, certificates, anniversaries, groups, distribution-lists, positions, departments, birthdays, statistics, duplicates, season, resource-priorities]
 ---
 
 # Members and teams
@@ -10,9 +10,10 @@ stichwoerter: [members, teams, squads, roster, families, membership-status, hono
 ## Purpose
 
 Through the actions of the `member`, `team` and `teams` domains, a club manages its members, families,
-membership statuses, membership periods and honors, as well as the permanent team master data including
-squads and resource priorities, plus seasonal team management — seasons, season rosters, competitions,
-iCal synchronization and team appointments.
+membership statuses, membership periods and honors, groups and distribution lists, positions and
+departments, as well as the permanent team master data including squads and resource priorities, plus
+seasonal team management — seasons, season rosters, competitions, iCal synchronization and team
+appointments.
 
 ## Requirements and permissions
 
@@ -27,6 +28,13 @@ Sign in with `comvenio login`; which actions your club enables and which scopes 
   in the whole club or in the department of the honor. `view_honors` is enough for the awarded honors of
   a member, and the member visibility permission also shows chains and rules. Invitations carry postal
   addresses and additionally need `view_members_details`.
+- Groups and distribution lists need no permission in the club: in a group its owner and admins decide,
+  a distribution list is seen and changed only by the person who created it.
+- Assigning, changing or removing positions and departments requires `manage_members`. If a position
+  brings rights over the whole club, your own role must also apply to the whole club. Every member sees
+  their own positions and departments, those of others only with the member visibility permission.
+- Active members see birthdays; the statistics require `view_member_statistics`. Finding and merging
+  duplicate members requires `manage_members`.
 - `--json` returns the unchanged response for scripts and agents.
 - Instead of `--input '<json>'`, larger inputs can also be passed with `--file <path>` (UTF-8 JSON).
 
@@ -232,6 +240,168 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
 
 For several honors, `complete` says whether all of them are done; `missing_ids` names the others. If an
 id does not belong to the club, nothing is changed for any honor.
+
+### Groups and distribution lists
+
+A group (such as "Theatre group") has an owner, admins and members; people join by accepting an
+invitation. A distribution list is a list of recipients that only the person who created it can see; the
+people on it are neither asked nor notified.
+
+**Running groups**
+
+1. View the groups of the club. `my_status` shows whether you belong to one (`member`) or an answer is
+   still open (`pending`).
+2. Create a group, change its name or description. Admins may change the group, invite and remove as
+   well; only the owner may appoint admins and delete the group.
+3. Invite members. The invitation is then shown in Comvenio; no message is sent.
+4. Remove members, withdraw an open invitation or delete the group. Both are critical and show beforehand
+   whom they concern.
+
+```bash
+comvenio action call cai.member.48.group_list --json
+comvenio action call cai.member.49.group_show --input '{"group_id":"<group-id>"}' --json
+comvenio action call cai.member.50.group_members --input '{"group_id":"<group-id>","limit":50}' --json
+comvenio action call cai.member.51.group_create \
+  --input '{"group":{"name":"Theatre group","description":"Rehearsals on Monday"}}' --json
+comvenio action call cai.member.52.group_update \
+  --input '{"group_id":"<group-id>","changes":{"description":"Rehearsals on Tuesday"}}' --json
+comvenio action call cai.member.54.group_invite \
+  --input '{"group_id":"<group-id>","member_id":"<member-id>"}' --json
+comvenio action call cai.member.59.group_admin_grant \
+  --input '{"group_id":"<group-id>","member_id":"<member-id>"}' --json
+comvenio action call cai.member.60.group_admin_revoke \
+  --input '{"group_id":"<group-id>","member_id":"<member-id>"}' --json
+comvenio action call cai.member.58.group_member_remove \
+  --input '{"group_id":"<group-id>","member_id":"<member-id>"}' --json
+comvenio action call cai.member.53.group_delete --input '{"group_id":"<group-id>"}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
+  --idempotency-key <key> --json
+```
+
+**Answering your own invitation, leaving a group**
+
+```bash
+comvenio action call cai.member.55.group_invite_accept --input '{"group_id":"<group-id>"}' --json
+comvenio action call cai.member.56.group_invite_decline --input '{"group_id":"<group-id>"}' --json
+comvenio action call cai.member.57.group_leave --input '{"group_id":"<group-id>"}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
+  --idempotency-key <key> --json
+```
+
+Declining and leaving show a preview first. The owner of a group cannot leave it, only delete it.
+
+**Running distribution lists**
+
+1. Create a distribution list: like a group, with `"group_type":"distribution_list"`.
+2. Add up to 100 members at once. Whoever is on the list already is skipped and named under
+   `already_listed_ids`; `complete` says whether all others were added.
+3. Name, people and deleting: `cai.member.52.group_update`, `cai.member.50.group_members` and
+   `cai.member.53.group_delete` also work for a distribution list.
+
+```bash
+comvenio action call cai.member.51.group_create \
+  --input '{"group":{"name":"Summer party helpers","group_type":"distribution_list"}}' --json
+comvenio action call cai.member.61.distribution_list --json
+comvenio action call cai.member.62.distribution_add \
+  --input '{"group_id":"<list-id>","member_ids":["<member-id>","<member-id-2>"]}' --json
+comvenio action call cai.member.63.distribution_remove \
+  --input '{"group_id":"<list-id>","member_id":"<member-id>"}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
+  --idempotency-key <key> --json
+```
+
+### Assigning positions
+
+A position (such as "Treasurer") usually belongs to a body of the club (such as "Board") and can bring
+roles with it. You create the positions and bodies themselves in the web app.
+
+1. See who holds which position: in the whole club, for one member or for one position. `status` is
+   `active`, `planned` or `ended`; ended and planned terms are included with `"include_inactive":true`.
+2. Assign a position. The preview names the person, the position, the period and the roles that come with
+   it. If the person is not in the body yet, they are also entered there as a member, without an end date.
+   With a Comvenio account the position appears in their own feed and in their chronicle.
+3. Set an end from today on or a note without ending the term.
+4. End a term: the roles from this position end at once, the term stays in the history. Without
+   `end_date` it is today. It cannot be reopened, only assigned again. Belonging to the body is an
+   assignment of its own and stays.
+5. Delete only if the assignment was a mistake: it also disappears from the history.
+
+```bash
+comvenio action call cai.member.64.position_assignment_list --json
+comvenio action call cai.member.64.position_assignment_list \
+  --input '{"member_id":"<member-id>","include_inactive":true}' --json
+comvenio action call cai.member.65.position_assign \
+  --input '{"member_id":"<member-id>","position_id":"<position-id>","start_date":"2026-03-01","notes":"New election"}' --json
+comvenio action call cai.member.66.position_assignment_update \
+  --input '{"assignment_id":"<assignment-id>","changes":{"end_date":"2029-02-28"}}' --json
+comvenio action call cai.member.67.position_assignment_end \
+  --input '{"assignment_id":"<assignment-id>"}' --json
+comvenio action call cai.member.68.position_assignment_delete \
+  --input '{"assignment_id":"<assignment-id>"}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
+  --idempotency-key <key> --json
+```
+
+### Assigning departments
+
+1. See which departments a member belongs to or who is in a department. The list shows e-mail address and
+   phone number in shortened form only.
+2. Assign a member to a department; there they get the rights of a department member. With a Comvenio
+   account the joining appears in their chronicle.
+3. Remove the assignment. It is done only with `"complete":true`; with `false` the assignment is still in
+   the list or could not be read again. The default department of the club always stays.
+
+```bash
+comvenio action call cai.member.69.department_assignment_list --input '{"member_id":"<member-id>"}' --json
+comvenio action call cai.member.72.department_members \
+  --input '{"department_id":"<department-id>","limit":50}' --json
+comvenio action call cai.member.70.department_assign \
+  --input '{"member_id":"<member-id>","department_id":"<department-id>"}' --json
+comvenio action call cai.member.71.department_unassign \
+  --input '{"assignment_id":"<assignment-id>"}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
+  --idempotency-key <key> --json
+```
+
+### Birthdays and member statistics
+
+1. Read the birthdays of a month (`month`) or of the next days (`days_ahead`): name, day and month, never
+   the year. At most 50 are returned; `"complete":false` means that there may be more. Then choose a
+   shorter period.
+2. Read the statistics of the club or of one department: number of members, age, departments, growth and
+   how many have a Comvenio account. `scope` is `active` (default), `history` or `all`.
+
+```bash
+comvenio action call cai.member.73.birthday_list --input '{"days_ahead":14}' --json
+comvenio action call cai.member.73.birthday_list --input '{"month":5}' --json
+comvenio action call cai.member.74.member_statistics --json
+comvenio action call cai.member.74.member_statistics \
+  --input '{"department_id":"<department-id>","scope":"all"}' --json
+```
+
+### Merging duplicate members
+
+If someone signs up with an account of their own and the club already keeps them as a member, the person
+exists twice: once without and once with a Comvenio account. Merging works in this direction only: the
+entry without an account goes into the one with an account.
+
+1. Search for entries without an account by name, e-mail address or birthdate. `confidence` says how
+   certain the match is (`high`, `medium`, `low`), `matched_by` how it was recognized.
+2. Merge. The preview names both entries with their joining dates and says what is taken over, what is
+   lost and what does not come along: honors and places in squads stay behind. If you want to keep them,
+   enter them for the remaining entry beforehand.
+3. The order keeps running in the background and cannot be undone. It is finished only when
+   `cai.member.02.show` no longer finds the duplicate. Then check the remaining entry.
+
+```bash
+comvenio action call cai.member.75.duplicate_candidates \
+  --input '{"first_name":"Max","last_name":"Muster","email":"max@example.org"}' --json
+comvenio action call cai.member.76.duplicate_merge \
+  --input '{"duplicate_member_id":"<member-id-without-account>","keep_member_id":"<member-id-with-account>"}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
+  --idempotency-key <key> --json
+comvenio action call cai.member.02.show --input '{"member_id":"<member-id-without-account>"}' --json
+```
 
 ### Managing teams (master data)
 
@@ -472,6 +642,35 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
 - `cai.member.45.honor_certificate_start` — honor-certificate-start (change with confirmation) · Scopes: `member.read.details`, `admin.write`
 - `cai.member.46.honor_invitation_start` — honor-invitation-start (change with confirmation) · Scopes: `member.read.details`, `admin.write`
 - `cai.member.47.honor_document_delete` — honor-document-delete (change with confirmation) · Scopes: `member.read.details`, `admin.write`
+- `cai.member.48.group_list` — group-list (read) · Scopes: `club.read`
+- `cai.member.49.group_show` — group-show (read) · Scopes: `club.read`
+- `cai.member.50.group_members` — group-members (read) · Scopes: `member.read.basic`
+- `cai.member.51.group_create` — group-create (change) · Scopes: `club.write`
+- `cai.member.52.group_update` — group-update (change) · Scopes: `club.write`
+- `cai.member.53.group_delete` — group-delete (change with confirmation) · Scopes: `club.write`
+- `cai.member.54.group_invite` — group-invite (change) · Scopes: `member.read.basic`, `club.write`
+- `cai.member.55.group_invite_accept` — group-invite-accept (change) · Scopes: `club.write`
+- `cai.member.56.group_invite_decline` — group-invite-decline (change with confirmation) · Scopes: `club.write`
+- `cai.member.57.group_leave` — group-leave (change with confirmation) · Scopes: `club.write`
+- `cai.member.58.group_member_remove` — group-member-remove (change with confirmation) · Scopes: `member.read.basic`, `club.write`
+- `cai.member.59.group_admin_grant` — group-admin-grant (change) · Scopes: `member.read.basic`, `club.write`
+- `cai.member.60.group_admin_revoke` — group-admin-revoke (change) · Scopes: `member.read.basic`, `club.write`
+- `cai.member.61.distribution_list` — distribution-list (read) · Scopes: `club.read`
+- `cai.member.62.distribution_add` — distribution-add (change with confirmation) · Scopes: `member.read.basic`, `club.write`
+- `cai.member.63.distribution_remove` — distribution-remove (change with confirmation) · Scopes: `member.read.basic`, `club.write`
+- `cai.member.64.position_assignment_list` — position-assignment-list (read) · Scopes: `member.read.basic`
+- `cai.member.65.position_assign` — position-assign (change with confirmation) · Scopes: `member.read.basic`, `admin.write`
+- `cai.member.66.position_assignment_update` — position-assignment-update (change) · Scopes: `member.read.basic`, `admin.write`
+- `cai.member.67.position_assignment_end` — position-assignment-end (change with confirmation) · Scopes: `member.read.basic`, `admin.write`
+- `cai.member.68.position_assignment_delete` — position-assignment-delete (change with confirmation) · Scopes: `member.read.basic`, `admin.write`
+- `cai.member.69.department_assignment_list` — department-assignment-list (read) · Scopes: `member.read.basic`
+- `cai.member.70.department_assign` — department-assign (change with confirmation) · Scopes: `member.read.basic`, `admin.write`
+- `cai.member.71.department_unassign` — department-unassign (change with confirmation) · Scopes: `member.read.basic`, `admin.write`
+- `cai.member.72.department_members` — department-members (read) · Scopes: `member.read.basic`
+- `cai.member.73.birthday_list` — birthday-list (read) · Scopes: `member.read.basic`
+- `cai.member.74.member_statistics` — member-statistics (read) · Scopes: `member.read.basic`
+- `cai.member.75.duplicate_candidates` — duplicate-candidates (read) · Scopes: `member.read.details`
+- `cai.member.76.duplicate_merge` — duplicate-merge (change with confirmation) · Scopes: `member.read.details`, `admin.write`
 - Fields and values: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"member"}'` (the sign-in sets `club_id` — never in `--input`)
 
 **team**

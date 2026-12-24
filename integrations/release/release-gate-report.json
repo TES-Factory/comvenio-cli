@@ -6,8 +6,8 @@
   "generated_at": "2026-07-23T00:00:00.000Z",
   "evidence": {
     "release_scope": "full_connector_v1",
-    "published_tool_count": 521,
-    "runtime_tool_catalog_sha256": "dc6a9147812aea56d63dc037f58155e6416bd3a143defce855946ef942a84555",
+    "published_tool_count": 550,
+    "runtime_tool_catalog_sha256": "a0e89fbcbe17aa1b173dc444362a233717a1003af197c7493eae075f2aa9f6dd",
     "planned_action_count": 303,
     "planned_route_callsite_count": 572,
     "published_runtime_catalog_verified": false,
@@ -34,7 +34,7 @@
     "schema_version": "1.1.0",
     "suite": "ConnectorEvalSuite",
     "status": "blocked",
-    "evaluated_candidate_tool_count": 521,
+    "evaluated_candidate_tool_count": 550,
     "tested_tool_count": 0,
     "results": [],
     "blockers": [
@@ -45,7 +45,7 @@
     "schema_version": "1.0.0",
     "suite": "ResponseQualitySuite",
     "release_scope": "full_connector_v1",
-    "runtime_tool_catalog_sha256": "dc6a9147812aea56d63dc037f58155e6416bd3a143defce855946ef942a84555",
+    "runtime_tool_catalog_sha256": "a0e89fbcbe17aa1b173dc444362a233717a1003af197c7493eae075f2aa9f6dd",
     "providers": [
       "openai",
       "anthropic"
