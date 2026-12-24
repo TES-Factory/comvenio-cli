@@ -563,6 +563,18 @@ describe("expense_claim_settle", () => {
     expect(visible(error).cause).toContain("gebucht sind schon 4 Buchungen, zusammen 1.200,00 €. ");
   });
 
+  test("a source booked more than was approved (receipt-capture v1.1 § 5 no. 5): paid, nothing open, the higher entry is named as it is", async () => {
+    const { client, posts } = service({ claim: approvedClaim({ status: "PAID", open_amount_cents: 0, payouts: [payout({ amount_cents: 130000 })] }) });
+    const error = await failure(call(toolSet(client), settle()));
+    expect(error.detail).toBe("claim_nothing_open");
+    expect(visible(error).cause).toContain(`gebucht sind schon Nr. 17 vom 02.01.${thisYear} über 1.300,00 €. `);
+    expect(posts()).toHaveLength(0);
+    // The answer of a payout keeps both numbers too: no sum of payouts is held against the approved amount.
+    const over = approvedClaim({ status: "PAID", open_amount_cents: 0, payouts: [payout({ amount_cents: 130000 })] });
+    const set = toolSet(service({ post: () => over }).client);
+    expect((await call(set, confirmed(settle(), await previewOf(set, settle())))).result).toMatchObject({ approved_amount_cents: 123450, open_amount_cents: 0, payouts: [payout({ amount_cents: 130000 })] });
+  });
+
   test("paid before this rule and reversed since: something is open, the way is an entry by hand", async () => {
     const { client, posts } = service({ claim: approvedClaim({ status: "PAID" }) });
     const error = await failure(call(toolSet(client), settle()));
