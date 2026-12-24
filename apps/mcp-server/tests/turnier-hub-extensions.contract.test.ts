@@ -1,14 +1,16 @@
 import { describe, expect, test } from "bun:test";
+import { toJSONSchema } from "zod";
 
-import type { JsonValue } from "@comvenio/connector-contracts";
+import { OWN_ID_ACTIONS, type JsonValue } from "@comvenio/connector-contracts";
 import recorded from "./fixtures/tournament-hub.json" with { type: "json" };
 import { K9_ACTION_DEFINITIONS as definitions } from "../src/tools/meeting-tournament/definitions.ts";
 import { HUB_REFUSAL_CODES, hubRefusal } from "../src/tools/meeting-tournament/hub-refusals.ts";
 import { K9_ACTION_SCHEMAS as schemas } from "../src/tools/meeting-tournament/schemas.ts";
+import { idempotencyKeyText } from "../src/domain-runtime.ts";
 import { createK9ToolSets } from "../src/tools/meeting-tournament/tool-sets.ts";
 import type { K9ActionId } from "../src/tools/meeting-tournament/types.ts";
 import { answering, lost, readOf, recordedConnector, type Answer, type Recordings, type Row } from "./support/recorded.ts";
-import { throughRuntime } from "./support/runtime.ts";
+import { samePerson, throughRuntime } from "./support/runtime.ts";
 
 // What the tournament hub adds to the actions that were there before it (contract turnier-hub-oberflaeche v2 § 3.3 to
 // § 3.12 and v6 § 4): a tournament from its line or an earlier one, round times, guarded results, the undone booking.
@@ -340,6 +342,36 @@ describe("results with their guards", () => {
     const { call } = connector(["result_replayed"]);
     const shown = (await call(result, { operation: "set", game_id: GAME, ...request("result_replayed") })).result as Row;
     expect(shown).toMatchObject({ changed: false, replayed: true, result_source: "manual", place_name: "Tisch 2" });
+  });
+
+  // No answer came back: the idempotency key of the call stays blocked for a day, the id of the entry does not.
+  test.each([["result_replayed", result, { operation: "set", game_id: GAME }], ["sheet_replayed", sheet, { operation: "entry", scoresheet_id: SHEET }]] as [string, K9ActionId, Row][])(
+    "%s: after a lost answer the same entry arrives with a new idempotency key, and only with that", async (name, action, order) => {
+      const person = samePerson(), first = crypto.randomUUID(), input = { ...order, ...request(name) };
+      let asked = 0;
+      const lostAnswer = (async () => { asked += 1; throw new TypeError("connection reset"); }) as unknown as typeof fetch;
+      const service = ((...call: Parameters<typeof fetch>) => { asked += 1; return answering(answers, [name])(...call); }) as typeof fetch;
+      const send = async (reaches: typeof fetch, idempotency_key: string) => (await throughRuntime(HOST, action, input, reaches, { person, idempotency_key })).structuredContent;
+      try {
+        expect((await send(lostAnswer, first)).code).toBe("OUTCOME_UNKNOWN");
+        expect(asked).toBe(1);
+        expect((await send(service, first)).code).toBe("CONFLICT");
+        expect(asked).toBe(1);
+        expect((await send(service, crypto.randomUUID())).result).toMatchObject({ replayed: true });
+        expect(asked).toBe(2);
+      } finally {
+        await person.store.close();
+      }
+    });
+
+  test("the description of the key says so where an entry has an id of its own, and nowhere else", () => {
+    const own = Object.values(schemas).map((entry, at) => [Object.keys(schemas)[at]!, /client_op_id|client_entry_id/u.test(JSON.stringify(toJSONSchema(entry.input, { io: "input" })))] as const);
+    expect(own.filter(([, has]) => has).map(([action]) => action).sort()).toEqual([...OWN_ID_ACTIONS].sort());
+    for (const [action, has] of own) {
+      const text = idempotencyKeyText(action);
+      expect(text).toStartWith("Stabiler UUID-Schlüssel für Schreib- und Jobaufrufe; bei einem Retry unverändert wiederverwenden.");
+      expect([action, text.includes("neuen Idempotenzschlüssel")]).toEqual([action, has]);
+    }
   });
 
   const REFUSED: [string, K9ActionId, Row, string][] = [

@@ -28,3 +28,6 @@ The action was not confirmed — it may still have been carried out.
    `comvenio action call <read-action> --input '<json>'`, for example the list of the area.
 3. If the entry is there, nothing else is needed. If it is definitely missing, start the action again
    — with a new preview and a new key.
+4. Exception: send tournament results with a `client_op_id` and scoresheet entries with a
+   `client_entry_id` again unchanged, with a new idempotency key and the same id. They count once. See
+   [Enter results from several devices](../turniere.md#enter-results-from-several-devices).

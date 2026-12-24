@@ -13,6 +13,7 @@ import {
   createConnectorError,
   createProviderNeutralResult,
   isConnectorError,
+  OWN_ID_ACTIONS,
   type ImageContent,
   type JsonValue,
   type OAuthScope,
@@ -1296,15 +1297,17 @@ function selectedOperation(
   return name ? operations.find((operation) => operation.operation === name) ?? null : null;
 }
 
+export const idempotencyKeyText = (actionId: string): string =>
+  "Stabiler UUID-Schlüssel für Schreib- und Jobaufrufe; bei einem Retry unverändert wiederverwenden."
+  + (OWN_ID_ACTIONS.has(actionId) ? " Ausnahme nach OUTCOME_UNKNOWN: Eine Eingabe mit client_op_id oder client_entry_id unverändert mit einem neuen Idempotenzschlüssel senden; sie zählt nur einmal." : "");
+
 function callSchema(
   definition: DomainDefinition,
   inputSchema: z.ZodType,
 ): z.ZodType {
   return z.object({
     input: inputSchema,
-    idempotency_key: uuid.optional().describe(
-      "Stabiler UUID-Schlüssel für Schreib- und Jobaufrufe; bei einem Retry unverändert wiederverwenden.",
-    ),
+    idempotency_key: uuid.optional().describe(idempotencyKeyText(definition.action_id)),
   }).strict().superRefine((value, context) => {
     const parsedInput = z.json().safeParse(value.input);
     if (!parsedInput.success) return;

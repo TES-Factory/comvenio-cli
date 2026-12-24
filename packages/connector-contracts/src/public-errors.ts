@@ -27,6 +27,15 @@ export const PUBLIC_ERROR_CATALOG = katalog as Record<string, PublicErrorEntry>;
 export type PublicErrorCode = keyof typeof katalog;
 
 /** Wire shape of a rendered error; also the `--json` output of the CLI. */
+/**
+ * Actions whose entries carry an id of their own (`client_op_id`, `client_entry_id`): the service counts the same entry
+ * once. After OUTCOME_UNKNOWN the idempotency key of the call stays blocked, so the entry goes out again unchanged with a
+ * new key. Everything else is not repeated before its state was read.
+ */
+export const OWN_ID_ACTIONS: ReadonlySet<string> = new Set([
+  "cai.turnier.08.result", "cai.turnier.10.scoresheet", "cai.turnier.12.play", "cai.turnier.15.matches",
+]);
+
 export interface PublicError {
   code: PublicErrorCode;
   message: string;

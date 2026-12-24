@@ -150,7 +150,7 @@ optional.
 
 | Field | Purpose |
 |---|---|
-| `client_op_id` | A new UUID per entry. If no answer arrives, send the same entry again with the same id: it counts once, and the answer says `replayed: true`. |
+| `client_op_id` | A new UUID per entry. If no answer arrives (`OUTCOME_UNKNOWN`), send the same entry again with the same `client_op_id` and a new idempotency key: it counts once, and the answer says `replayed: true`. |
 | `expect_version` | The `result_version` you read. If somebody else has entered something since, nothing is overwritten. |
 | `writer_gen` | The state of the right to write at a Watten table. If another device has taken over, the entry is refused. |
 
@@ -158,8 +158,11 @@ They apply to entering, confirming and disputing in `cai.turnier.08.result`, `ca
 `cai.turnier.15.matches`; `writer_gen` only at the tables of Watten. If you name a table by its number (`table_…`), send
 `game_id` as well, so the entry cannot end up in the wrong round.
 
+With the old idempotency key a repeat does not arrive for up to 24 hours. Without `--idempotency-key`, `action call` takes a
+new one every time.
+
 On the scoresheet (`cai.turnier.10.scoresheet` with `entry`, for players `cai.turnier.12.play` with `sheet_entry`) the id is
-called `client_entry_id`; `writer_gen` applies there too, and `after_seq` is the number of the last entry you know. Take the last entry back with
+called `client_entry_id`. Here too, after `OUTCOME_UNKNOWN`: a new idempotency key, the same `client_entry_id`. `writer_gen` applies there too, and `after_seq` is the number of the last entry you know. Take the last entry back with
 `kind: correction` and its number as `undoes_seq`, without `points`.
 
 ### Creating a tournament series
