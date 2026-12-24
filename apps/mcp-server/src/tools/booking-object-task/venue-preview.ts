@@ -83,7 +83,7 @@ export async function venuePreview(action: string, operation: string, input: Row
       reordered ? "andere Reihenfolge" : "",
     ].filter(Boolean);
     return { subject, recoverable: true, summary: parts.length
-      ? `${subject} ändern: ${parts.join("; ")}. Turniere behalten die Spielflächen, die sie schon übernommen haben.` : `${subject}: Es ändert sich nichts.` };
+      ? `${subject} ändern: ${parts.join("; ")}. Turniere behalten die Spielflächen, die sie schon übernommen haben.` : `${subject}: Es ändert sich nichts, nur die Nummer der Fassung.` };
   }
 
   async function blockPreview(): Promise<VenuePreview> {

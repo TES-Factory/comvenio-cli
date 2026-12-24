@@ -52,7 +52,8 @@ The management changes these with `cai.turnier.03.tournament` and `update` in `c
   adults take part. After the start a youth tournament cannot become one for adults.
 - `engagement` switches reactions (`reactions`), tips (`tips`) and cheers (`cheers`) on or off one by one.
 - `live_scores` decides in tennis and football who enters live scores: nobody (`off`), the management (`management`) or the
-  players of the match as well (`reporters`). It can only be changed for a tournament for adults. The management
+  players of the match as well (`reporters`). The players can do so only if they may report results too, so not with
+  `frame_settings.result_entry: organizer`. It can only be changed for a tournament for adults. The management
   enters them with `cai.turnier.15.matches`, the players with `cai.turnier.12.play` (`live` in both).
 
 ```bash

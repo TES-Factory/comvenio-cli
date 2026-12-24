@@ -145,6 +145,16 @@ test("a player learns the current score of the other device and the field to cor
   expect(formatCliError(await refused(goal, 409, { detail: "live_scores_off" }, play))).toContain("Live-Stände sind für dieses Turnier ausgeschaltet");
 });
 
+test("a refused live score says what is wrong with it, not that a field is missing", async () => {
+  const said: [string, string][] = [["goals_step", "höchstens ein Tor"], ["minute", "steht nur bei einem neuen Tor"], ["period", "Spielphase (period) und Tore"],
+    ["sets", "Sende alle Sätze"], ["set_2", "Satz 2 passt nicht"], ["set_3", "match_tiebreak: true"], ["run", "live_read"], ["version", "live_read"], ["confirm", "live_read"]];
+  for (const action of [play, matches] as const) for (const [t2_reason, part] of said) {
+    const text = formatCliError(await refused(goal, 422, { detail: "live_invalid", t2_reason }, action));
+    expect(text).toContain(part);
+    expect(text).not.toContain("Ein Feld fehlt");
+  }
+});
+
 test("half-time goal keeps both reasons and a useful sentence", async () => {
   const reason = { t2_reason: "period", t2_reason_detail: "goals_in_half_time" };
   const error = await refused({ ...goal, period: "half_time" }, 422, { detail: "live_invalid", ...reason });

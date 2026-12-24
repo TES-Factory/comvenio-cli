@@ -29,6 +29,10 @@ export const liveRefusal = z.union([
 ]);
 export type LiveRefusal = z.infer<typeof liveRefusal>;
 
+/** The key of the sentence in PUBLIC_REASON_SENTENCES: what is wrong with the live score, not only that it is. */
+export const liveReason = (refusal: LiveRefusal): string =>
+  refusal.detail === "live_invalid" ? refusal.t2_reason_detail ?? `live_${refusal.t2_reason}` : refusal.detail;
+
 export function publicLiveRefusal(code: string | number, value: unknown): LiveRefusal | undefined {
   const parsed = liveRefusal.safeParse(value);
   if (!parsed.success) return;

@@ -52,8 +52,10 @@ export const options = z.array(z.object({
 }));
 
 export function fail(context: RequestContext, detail: string): never {
+  // A status that does not allow it is a conflict, as the service answers it; every other `_invalid` is a wrong field.
   throw createConnectorError({
-    code: /(?:^|_)not_found$/.test(detail) ? "NOT_FOUND" : /_invalid\b|entry_kind_not_allowed/.test(detail) ? "VALIDATION_FAILED" : "CONFLICT", detail, request_id: context.request_id, retryable: false,
+    code: /(?:^|_)not_found$/.test(detail) ? "NOT_FOUND"
+      : /(?<!_status)_invalid\b|entry_kind_not_allowed/.test(detail) ? "VALIDATION_FAILED" : "CONFLICT", detail, request_id: context.request_id, retryable: false,
     message: "Die Änderung ist mit diesem Stand nicht möglich. Bitte neu laden und die Auswahl prüfen.",
   });
 }

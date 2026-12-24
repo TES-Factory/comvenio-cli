@@ -43,6 +43,11 @@ const LIVE: Record<string, string> = {
   off: "Live-Stände ausschalten, es gibt dann keine mehr.", management: "Live-Stände trägt nur die Turnierleitung ein.",
   reporters: "Live-Stände dürfen auch die Spielenden des jeweiligen Spiels eintragen.",
 };
+/** `reporters` reaches only as far as the players may report results (turnier-ansicht v2 § 4). */
+const mayReport = (change: Row, state: Row) => {
+  const frame = { ...row(state.frame_settings), ...row(change.frame_settings) };
+  return frame.result_entry === "report_confirm" || frame.result_entry === "report_final";
+};
 
 /** The sentences for the fields above; `adults`: whether the tournament is one for adults after this change. */
 export async function editionText(change: Row, state: Row, adults: boolean, context: RequestContext, client: ComvenioApiClient): Promise<string> {
@@ -70,7 +75,8 @@ export async function editionText(change: Row, state: Row, adults: boolean, cont
   if (typeof change.live_scores === "string") {
     // The service would answer 200 and keep "management" (settings.py, privacy_fields).
     if (change.live_scores !== "management" && !adults) fail(context, "live_scores_adults_only");
-    text.push(LIVE[change.live_scores]!);
+    text.push(change.live_scores === "reporters" && !mayReport(change, state)
+      ? "Live-Stände trägt trotzdem nur die Turnierleitung ein, weil auch die Ergebnisse nur sie einträgt." : LIVE[change.live_scores]!);
   }
   return text.join(" ");
 }

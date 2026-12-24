@@ -10,6 +10,7 @@ import {
   publicCopyKeys,
   publicErrorCode,
   publicFieldNames,
+  liveReason,
   publicLiveRefusal,
   publicVisibilityRefusal, type VisibilityRefusal,
   type LiveRefusal,
@@ -183,7 +184,7 @@ export function toPublicError(
     // A connector reason with a fixed sentence (write_result_not_stored, write_step_partial,
     // "Es wurde nichts geschrieben.") is rendered in the CLI's language, in the terminal text
     // and in --json.
-    reason: live?.detail === "live_invalid" ? live.t2_reason_detail ?? detail : detail ?? null,
+    reason: (live && liveReason(live)) ?? detail ?? null,
     retry_after_seconds: retryAfter,
     fields,
     keys,

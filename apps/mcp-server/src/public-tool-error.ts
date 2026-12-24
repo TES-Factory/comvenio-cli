@@ -4,6 +4,7 @@ import {
   isConnectorError,
   publicErrorCode,
   publicFieldNames,
+  liveReason,
   publicLiveRefusal,
   publicVisibilityRefusal,
   publicReasonSentence,
@@ -1561,7 +1562,7 @@ export function publicToolError(
     // adds "Es wurde nichts geschrieben." to the message, so the text, the CLI's terminal text
     // and its --json say it too (steuerprofil v1 § 7, review 1edc32a6, finding 3).
     // A reviewed list form (positions, meals) takes the sentence of its code.
-    reason: live?.detail === "live_invalid" ? live.t2_reason_detail ?? live.detail : live?.detail ?? visibility?.detail ?? festivalListCode(reviewedReason) ?? reviewedReason,
+    reason: (live && liveReason(live)) ?? visibility?.detail ?? festivalListCode(reviewedReason) ?? reviewedReason,
     // The real waiting time of a RATE_LIMITED answer (test festival 2026-12-10).
     retry_after_seconds: retryAfter,
     ...(copy ? { keys: copy.keys, event_id: copy.event_id } : {}),

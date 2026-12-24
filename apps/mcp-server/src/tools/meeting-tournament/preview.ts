@@ -63,9 +63,9 @@ function losing(operation: string, title: string, status: string, context: Reque
   const start = (verb: string) => [`Turnier „${shown(title, "ohne lesbaren Titel")}“ ${verb}.`, STATE[status]];
   const begun = status !== "draft" && status !== "open";
   return (operation === "cancel" ? [...start("absagen"), "Die Absage ist endgültig, es lässt sich danach nur noch löschen.",
-    begun ? "Ticker, Live-Stände, Daumen, Tipps und Reaktionen werden gelöscht. Anmeldungen, Spiele und Ergebnisse bleiben." : "Tipps und Reaktionen werden gelöscht. Anmeldungen bleiben."]
+    begun ? "Ticker, Live-Stände, Daumen, Tipps und Reaktionen werden gelöscht. Anmeldungen, Spiele und Ergebnisse bleiben." : "Ticker, Tipps und Reaktionen werden gelöscht. Anmeldungen bleiben."]
     : operation === "reset" ? [...start("zurücksetzen"), "Danach steht es wieder vor dem Start: Durchgänge, Spiele, Ergebnisse, Endplätze, Siegerehrung, Ticker, Live-Stände, Daumen, Tipps und Reaktionen werden gelöscht. Anmeldungen und Spielflächen bleiben. Wer auf der Warteliste steht, kann nachrücken.", FINAL]
-    : [...start("löschen"), `Anmeldungen, Spielflächen, ${begun ? "Spiele, Ergebnisse, " : ""}Tipps und Reaktionen gehen mit verloren.`, FINAL]).filter(Boolean).join(" ");
+    : [...start("löschen"), `Anmeldungen, Spielflächen, ${begun ? "Spiele, Ergebnisse, " : ""}Ticker, Tipps und Reaktionen gehen mit verloren.`, FINAL]).filter(Boolean).join(" ");
 }
 
 const DAY = 24 * 60 * 60 * 1000;
