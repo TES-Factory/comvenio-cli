@@ -2,7 +2,7 @@
 id: turniere
 kategorie: thema
 domaenen: [tournament]
-stichwoerter: [tournaments, draw, schedule, results, standings, competition]
+stichwoerter: [tournaments, draw, schedule, results, standings, competition, series, track, rhythm, historical entry, playing areas, tables]
 ---
 
 # Tournaments
@@ -63,6 +63,103 @@ Supply `series_id` and the **series version** as `expected_version`.
 - `restore` allows new editions again. Existing access stays unchanged.
 
 Review each preview. The older series actions below use different identifiers.
+
+### Recurring tournament with series and track
+
+A **series** groups tournaments. A **track** is one tournament in it with a rhythm of its own, such as the winter
+Watten every year in January and the summer Watten every four years in August. An **edition** is the single tournament of
+one year. Whoever may manage tournaments may create and change all of this.
+
+1. Create the series with `cai.turnier.02.series` and `create`: `title` and `sport` (`watten`, `tennis` or `football`),
+   optionally the short name (`slug`), the look (`appearance`) and the visibility (`visibility`).
+2. Create the track with `cai.turnier.19.tracks` and `create`. The rhythm consists of `every_years` (1 to 10) and
+   `month` (1 to 12), always both together. Without them Comvenio does not suggest dates.
+3. Read what is coming up with `list` (one series) or `list_club` (every series of the club). `suggestion` gives date and
+   time of the next tournament and, as `copy_from`, the last edition to copy. `suggest_until` shows only tracks with a
+   suggestion up to that day.
+4. Create the edition with `cai.turnier.03.tournament` and `create`: `series_id` together with `track_id`, or a new track in
+   `track`. `copy_from` takes over the rules of an earlier tournament, but no registrations, results, bookings or
+   consent to names. Otherwise choose a `preset`. Send `places` and `registration` along if you need them.
+5. Assign an existing tournament to a track of its series with `update` and `changes.track_id`; `null` detaches it.
+
+Each track has at most one edition that has not started yet. A track can only be deleted once no edition and no historical
+entry belongs to it.
+
+```bash
+comvenio action call cai.turnier.02.series --input '{"operation":"create","title":"Watten in Musterort","sport":"watten"}' --json
+comvenio action call cai.turnier.19.tracks \
+  --input '{"operation":"create","series_id":"<series>","title":"Winter Watten","every_years":1,"month":1}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
+  --idempotency-key <key> --json
+comvenio action call cai.turnier.19.tracks --input '{"operation":"list_club","suggest_until":"2028-01-31"}' --json
+comvenio action call cai.turnier.03.tournament \
+  --input '{"operation":"create","title":"Winter Watten 2028","series_id":"<series>","track_id":"<track>","copy_from":"<last edition>","request_key":"<new UUID>"}' --json
+```
+
+### Add historical entries
+
+The organisers record years from before Comvenio as a **historical entry** of the series. Only the organisers see it. It does
+not count in the chronicle or the rankings.
+
+- `cai.turnier.02.series` with `history_list` shows the historical entries of a series, `history_add` adds one: `year` from
+  1900 to last year, `title`, optionally `track_id`, the winners (`champion_label`) and a short memory (`story`).
+- Winners or a memory need `informed: true`. With it you confirm that the people named know about it.
+- Comvenio deletes winners and memory once the name period of the series for winners has passed. Without a period this happens
+  after ten years. For a year further back only title and year remain.
+- `history_update` changes with `history_id`, `version` and `changes`; `null` clears a text. `history_delete` deletes for good.
+
+```bash
+comvenio action call cai.turnier.02.series \
+  --input '{"operation":"history_add","series_id":"<series>","track_id":"<track>","year":2025,"title":"Winter Watten 2025","champion_label":"Team Birkenhof","informed":true}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
+  --idempotency-key <key> --json
+```
+
+### Set up playing areas and move games
+
+Playing areas are the tables, courts or pitches of a tournament. It can have up to 60. `cai.turnier.20.places` with
+`list` shows them to players as well.
+
+- **Create:** `create` with names in `places`. Do not name any people in them. In football a pitch can be divided into
+  smaller ones: `parent_id` names the large pitch, or `parent_name` while creating a tournament.
+- **From a site plan:** `from_layout` with `layout_id` and `layout_version`, with `item_ids` only some of the areas. This makes no
+  booking, and later changes to the plan do not arrive by themselves. `unlink_layout` removes the link; the playing
+  areas stay. Plans are managed under [Buildings, objects and bookings](buchungen-objekte.md).
+- **Change:** `update` with `place_id`, `version` and `changes`, `reorder` with every one of the `place_ids` in the new order,
+  `delete` for an area without games.
+- **On the day** `block` closes an area for this tournament only, optionally with a `reason`; `unblock` opens it again. `move`
+  takes to `to_place_id` either one game (`game_id` in Watten, `match_id` in tennis and football) or, with `from_place_id`,
+  every open game of an area. The right to manage results is enough for this.
+
+Players see that an area is blocked; only the organisers read the reason.
+
+```bash
+comvenio action call cai.turnier.20.places \
+  --input '{"operation":"create","tournament_id":"<tournament>","places":[{"name":"Table 1"},{"name":"Table 2"}]}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
+  --idempotency-key <key> --json
+comvenio action call cai.turnier.20.places \
+  --input '{"operation":"move","tournament_id":"<tournament>","from_place_id":"<table 2>","to_place_id":"<table 1>"}' --json
+```
+
+### Enter results from several devices
+
+On the day several devices often enter results, and an answer can get lost. Three fields guard against that. All of them are
+optional.
+
+| Field | Purpose |
+|---|---|
+| `client_op_id` | A new UUID per entry. If no answer arrives, send the same entry again with the same id: it counts once, and the answer says `replayed: true`. |
+| `expect_version` | The `result_version` you read. If somebody else has entered something since, nothing is overwritten. |
+| `writer_gen` | The state of the right to write at a Watten table. If another device has taken over, the entry is refused. |
+
+They apply to entering, confirming and disputing in `cai.turnier.08.result`, `cai.turnier.12.play` and
+`cai.turnier.15.matches`; `writer_gen` only at the tables of Watten. If you name a table by its number (`table_…`), send
+`game_id` as well, so the entry cannot end up in the wrong round.
+
+On the scoresheet (`cai.turnier.10.scoresheet` with `entry`, for players `cai.turnier.12.play` with `sheet_entry`) the id is
+called `client_entry_id`; `writer_gen` applies there too, and `after_seq` is the number of the last entry you know. Take the last entry back with
+`kind: correction` and its number as `undoes_seq`, without `points`.
 
 ### Creating a tournament series
 
@@ -292,7 +389,8 @@ carries it out. If something changed in the meantime, the preview is no longer v
    start, a registration deadline and an age class; the refusal names what is missing. You can still change
    other settings while a call is on hold. If the postal
    address or email address of your own club is missing, enter it with `cai.club.02.update`.
-4. Find clubs (`search`) and invite them (`invite`). A club without Comvenio gets an email: give `name`, `email` and
+4. Find clubs (`search`) and invite them (`invite`). If the tournament belongs to a track, `previous` shows which clubs were
+   invited last time and which of them already are again. A club without Comvenio gets an email: give `name`, `email` and
    `address_source`, which says where the address comes from. A club gets at most two invitations or
    reminders in 72 hours. If the result says `too_early`, `can_remind_at` gives the time from which it works again.
 5. Read the state (`overview`): clubs, teams, free places and, under `todo`, what is open. Correct an invitation
@@ -357,7 +455,8 @@ Distances: [GeoNames](https://www.geonames.org), CC BY 4.0. This applies to `cal
   and they are deleted 30 days after the tournament. Inform the people concerned yourself.
 - A squad is public only if both sides allow it: the host with `roster_public`, the guest club with
   `roster_public_ok` (the organisers for teams they entered themselves). Squads of teams below U20 or without an age
-  class are never public.
+  class are never public. Any signed-in person reads a public squad with `cai.turnier.18.guest` and `public_roster`; the
+  `team_id` is the `club_team_id` in the [tournament view](turnier-ansicht.md).
 - If a squad is released, names and numbers become public when the team is confirmed; the preview says so. If you
   replace the squad without `roster_public_ok`, the release stays and also applies to new people.
   A person the host adds to the squad of a guest club stays hidden.
@@ -372,6 +471,9 @@ the state with `overview` or `show`. Repeated with the same ID, it is not carrie
 ### Not yet available as an action / scope
 
 Public registration and spectator viewing belong to the web interface, not to this actions area.
+
+A club without Comvenio answers an invitation in the browser, using the link in its email. There is no action for this. A
+club with Comvenio uses `cai.turnier.18.guest`.
 
 ## Examples
 
@@ -467,6 +569,7 @@ standings only exist in the execution.
 **Can I create a tournament without a series?**
 No. A tournament always arises as an execution of a series; there is deliberately no second path
 without a series. For a one-off tournament, create a series and an execution from it.
+This applies to the `cai.tournament` actions. With `cai.turnier.03.tournament` the series is optional.
 
 **What happens to the matches when I draw again?**
 `redraw` resets, deletes all previous matches and confirms a new draw in one step. A regular
@@ -528,7 +631,7 @@ The web app guide follows as soon as interface specifications with code anchors 
 - `cai.tournament.31.match_result` — set (change) · Scopes: `event.write`
 - `cai.tournament.32.deadline` — show, set_deadline, set_policy (read, change) · Scopes: `event.read`, `event.write`
 - `cai.turnier.01.presets` — list (read) · Scopes: `event.read`
-- `cai.turnier.02.series` — list, show, create, update, delete, archive, restore (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
+- `cai.turnier.02.series` — list, show, create, update, delete, archive, restore, history_list, history_add, history_update, history_delete (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.03.tournament` — list, show, ceremony_control, create, update, delete, anonymize (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.04.entries` — add, update, withdraw, reinstate (change with confirmation) · Scopes: `event.write`
 - `cai.turnier.05.control` — readiness, draw_preview, open, draft, start, next_round, finish, cancel, reset, ceremony_start, ceremony_display, ceremony_show_all, reveal_step, reveal (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
@@ -538,13 +641,15 @@ The web app guide follows as soon as interface specifications with code anchors 
 - `cai.turnier.09.evaluate` — standings, summary (read) · Scopes: `event.read`
 - `cai.turnier.10.scoresheet` — create, show, entry, list (change, read) · Scopes: `event.write`, `event.read`
 - `cai.turnier.11.registration` — status, options, list, receipt, guest_cases, guest_change, configure, add_solo, complete_pair, split_pair, pair, remove_solo, register, mine, invite, accept, withdraw, hide_name, invitations_create, invitations_list, invitation_revoke (read, change with confirmation, change) · Scopes: `event.read`, `event.write`
-- `cai.turnier.12.play` — games, standings, claim, release, set, confirm, dispute, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute (read, change) · Scopes: `event.read`, `event.write`
+- `cai.turnier.12.play` — tournament, games, standings, claim, release, set, confirm, dispute, table_dispute, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.13.competitions` — list, create, update, delete (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.14.tennis_draw` — seeds_list, seeds_set, byes_set, groups_set, bracket (read, change) · Scopes: `event.read`, `event.write`
-- `cai.turnier.15.matches` — list, groups, set, confirm, patch, live (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
-- `cai.turnier.16.view` — tournament, ticker, series, resolve, player_card, react, tip (read, change) · Scopes: `event.read`, `event.write`
-- `cai.turnier.17.clubs` — settings_get, settings_set, call_preview, search, invite, overview, team, correct, remind, revoke, confirm, waitlist, reject, withdraw, roster, hide, add_team (read, change with confirmation) · Scopes: `event.read`, `event.write`
-- `cai.turnier.18.guest` — invitations, calls, show, teams, respond, report, roster, hide, withdraw (read, change with confirmation) · Scopes: `event.read`, `club.read`, `event.write`
+- `cai.turnier.15.matches` — list, groups, set, confirm, patch, live, live_read (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
+- `cai.turnier.16.view` — tournament, ticker, series, resolve, player_card, react, tip, games, match, rankings, chronicle, head_to_head, club_tournaments, cheer, rankings_objection (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
+- `cai.turnier.17.clubs` — settings_get, settings_set, call_preview, search, previous, invite, overview, team, correct, remind, revoke, confirm, waitlist, reject, withdraw, roster, hide, add_team (read, change with confirmation) · Scopes: `event.read`, `event.write`
+- `cai.turnier.18.guest` — invitations, calls, show, teams, public_roster, respond, report, roster, hide, withdraw (read, change with confirmation) · Scopes: `event.read`, `club.read`, `event.write`
+- `cai.turnier.19.tracks` — list, list_club, create, update, delete (read, change with confirmation) · Scopes: `event.read`, `event.write`
+- `cai.turnier.20.places` — list, create, from_layout, unlink_layout, update, reorder, block, unblock, delete, move (read, change with confirmation) · Scopes: `event.read`, `event.write`, `object.read`
 <!-- /gen:docs -->
 
 ## Errors

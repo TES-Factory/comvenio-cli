@@ -2,7 +2,7 @@
 id: turnier-ansicht
 kategorie: thema
 domaenen: [tournament]
-stichwoerter: [tournament, view, public, visibility, short address, ticker, history, series, names, privacy, anonymise, video, hidden results, awards]
+stichwoerter: [tournament, view, public, visibility, short address, ticker, course of a match, ranking, history, head to head, live score, age class, series, names, privacy, anonymise, video, hidden results, awards]
 ---
 
 # Tournament view (visibility, names, short address, ticker)
@@ -42,6 +42,23 @@ switched on. Every person can object to their name at any time, also for the pas
 3. Entries added or renamed afterwards need `informed: true` and `notice: 2` (`cai.turnier.04.entries`).
 4. Video: `changes.video` with `provider` (`youtube` or `vimeo`) and the id of the video. The page
    loads it only after a click.
+
+### Youth or adults, taking part and live scores
+
+The management changes these with `cai.turnier.03.tournament` and `update` in `changes`, without `expected_version`:
+
+- `age_class` is `youth` or `adults`; `age_key` is more precise (see [Tournaments](turniere.md)). Names and rankings
+  exist for adults only. If nothing was set before, `adults` also needs `confirm_adults: true`. With it you confirm that only
+  adults take part. After the start a youth tournament cannot become one for adults.
+- `engagement` switches reactions (`reactions`), tips (`tips`) and cheers (`cheers`) on or off one by one.
+- `live_scores` decides in tennis and football who enters live scores: nobody (`off`), the management (`management`) or the
+  players of the match as well (`reporters`). It can only be changed for a tournament for adults. In the CLI the management
+  always enters the live score.
+
+```bash
+comvenio action call cai.turnier.03.tournament --input '{"operation":"update","tournament_id":"<tournament-id>","changes":{"age_class":"adults","confirm_adults":true}}' --json
+comvenio action call cai.turnier.03.tournament --input '{"operation":"update","tournament_id":"<tournament-id>","changes":{"engagement":{"tips":false}}}' --json
+```
 
 ### Hide results and reveal places
 
@@ -150,14 +167,15 @@ On `live_version_conflict`, compare your draft with `current` before deciding wh
   all own entries of the tournament; the partner cannot lift it.
 - Organisers use `cai.turnier.11.registration` with `guest_cases`. Distinguish people with identical names by their individual cases. After verification send `guest_change` with `tournament_id`, `expected_version`, `guest_ref` and exactly one change. Use `display_name` to correct a name, `blocked` for a precautionary block or `objected` for an objection. Verify the guest's request before removing an objection. `withdraw:true` withdraws a guest before the start and may affect the whole pair. `erase:true` permanently removes personal data. Resolve open registrations first. Review the preview and use `comvenio action confirm`.
 - The shared block `changes.hidden_by_manager` in `cai.turnier.04.entries` with `update` and the edition version applies independently. Any active block protects the whole pair.
-- Anonymising a finished or cancelled Watten tournament: `cai.turnier.03.tournament`,
+- Anonymising a finished or cancelled tournament: `cai.turnier.03.tournament`,
   `operation: anonymize`, `confirm_title` with the exact title. This cannot be undone. Tournaments
   due for it are listed by `cai.turnier.02.series`, `show`, in `anonymize_due`.
 
 ### Read the view
 
-`cai.turnier.16.view` with `tournament`, `ticker` (`after`, `limit`), `series` or `resolve`
-(`slug`, optional `edition`).
+`cai.turnier.16.view` reads what the tournament page shows. `resolve` finds an edition or a series by its short name (`slug`,
+optional `edition`), `club_tournaments` lists the visible tournaments of the club, optionally by `status`. `series` and
+`tournament` read one series and one tournament.
 
 With results open in tennis and football, `tournament` shows each competition under `core.competitions`.
 Read `matches` by `ref` with the match `stage`, group tables in `groups[].table`, `standings`
@@ -165,7 +183,53 @@ and the full `podium`. `rank` and `rank_to` describe ties, `reached` shows the s
 and `prev_rank` the comparable previous rank. `ranking` lists the criteria in order.
 `points: null` means no points ranking. Use only the returned fields for public displays.
 
-### Taking part: player card, reaction, tip
+### Read matches and their course
+
+`games` with `tournament_id` and `round` shows every match of a round, `match` a single one. Name the match by its `ref` from
+`games`, such as `w-3-4` for round 3, table 4.
+
+- **Watten:** `live` is the provisional score at the table. `total_points` counts the points of all games of the match, `partien`
+  the games won, and `last_play` names the last hand. `match` adds every game step by step under `course`.
+- **Tennis and football:** here you find sets, period and goals, as far as somebody enters live scores.
+- `course.complete` set to `false` means the course is incomplete. With `truncated` it was shortened. Never derive missing hands
+  from the score.
+- Thirty days after the end only the scores remain of the course.
+
+### Read the ticker
+
+1. `ticker` with `after: 0` starts at the beginning; `limit` is 1 to 100. If `has_more` is `true`, continue with `last_seq` as the
+   next `after`.
+2. Filter by kind (`kinds`), round (`round`), start number (`start_no`) or highlights only (`highlights: true`). The single hands
+   at a Watten table are `play_booked` and `play_withdrawn`.
+3. A withdrawal points to the old item with `ref_seq`; that item then says `withdrawn: true`.
+4. If `reset_seq` rises, the tournament was reset. Discard everything you read and start again at 0.
+
+Rule breaks, penalties and their withdrawals name start numbers only. Do not add names there.
+
+### Rankings, chronicle and head to head
+
+- `rankings` with `scope: series` and `series_id` is the ranking across all editions of a series, with `scope: track` and
+  `track_id` that of one track. `order` sorts by titles (`titles`), wins (`wins`) or points (`points`). The management stores the
+  default on the series as `ranking_order`. Tennis needs the competition too (`competition`, such as `main`).
+- `chronicle` shows the winners, the records and the top of the all-time ranking.
+- `head_to_head` compares two entries of the same series. `a` and `b` are the `ref` from ranking or chronicle.
+
+**Who counts:** only finished tournaments for adults with public names, as long as the period for names runs. In them an entry
+counts if every person is entered with an account or as a member and was informed with `notice: 2`, and nobody objected.
+`excluded_starts` says how many are missing. Football has no ranking across editions. Historical entries never count.
+
+**Objecting yourself:** `rankings_objection` with `object: true` takes you out of rankings and comparisons in every series of the
+club, also for the past. `false` takes the objection back. This works only for yourself. Your names in the single tournaments
+stay as they are; use `hide_name` for those.
+
+```bash
+comvenio action call cai.turnier.16.view --input '{"operation":"rankings","scope":"series","series_id":"<series-id>","order":"wins"}' --json
+comvenio action call cai.turnier.16.view --input '{"operation":"rankings_objection","object":true}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
+  --idempotency-key <key> --json
+```
+
+### Taking part: player card, reaction, tip, cheer
 
 - `cai.turnier.16.view` with `operation: player_card` shows your own card in the club: entries,
   places, titles (final rank 1 only), badges and head to head. Only tournaments you may see count;
@@ -175,6 +239,8 @@ and `prev_rank` the comparable previous rank. `ranking` lists the criteria in or
   30 changes per minute.
 - `operation: tip` with `tournament_id` and `start_no`: your tip on the winner, until the last round
   is drawn. A tip costs nothing and wins nothing; only counts are public.
+- `operation: cheer` with `tournament_id`, `ref` and `side` (`home` or `away`) cheers for one side while `cheers.open` of the
+  match is `true`; `null` takes it back. Only the count is public.
 - After every draw Comvenio reminds the players of their table (topic "Turnier: dein Tisch im neuen
   Durchgang"). The leaders switch this off per tournament with `frame_settings.reminders: false`,
   also while it runs.
@@ -200,15 +266,15 @@ comvenio action call cai.turnier.16.view --input '{"operation":"resolve","slug":
 ## Frequently asked questions
 
 **Why does the view show "Paar 7" instead of names?**
-Names are off until the management switches them on, or a member of the pair objected, or the
-period for names is over.
+Names are off until the management switches them on. They also stay hidden if the tournament is not marked as one for adults, if
+a person of the pair has not been informed, if somebody objected or if the period for names is over.
 
 **Can I give an old short name again?**
 A changed short name stays reserved for two years as a pointer to the old target, so QR codes
 already handed out keep working.
 
 **What remains after anonymising?**
-Results, ranks and ticker without names. Names, members and links to persons are removed; the
+Results and ranks without names. The ticker is empty at once. Names, members and links to persons are removed; the
 tournament can no longer be reset.
 
 ## How it works in the web app
@@ -258,7 +324,7 @@ The web app guide follows as soon as interface specifications with code anchors 
 - `cai.tournament.31.match_result` — set (change) · Scopes: `event.write`
 - `cai.tournament.32.deadline` — show, set_deadline, set_policy (read, change) · Scopes: `event.read`, `event.write`
 - `cai.turnier.01.presets` — list (read) · Scopes: `event.read`
-- `cai.turnier.02.series` — list, show, create, update, delete, archive, restore (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
+- `cai.turnier.02.series` — list, show, create, update, delete, archive, restore, history_list, history_add, history_update, history_delete (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.03.tournament` — list, show, ceremony_control, create, update, delete, anonymize (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.04.entries` — add, update, withdraw, reinstate (change with confirmation) · Scopes: `event.write`
 - `cai.turnier.05.control` — readiness, draw_preview, open, draft, start, next_round, finish, cancel, reset, ceremony_start, ceremony_display, ceremony_show_all, reveal_step, reveal (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
@@ -268,13 +334,15 @@ The web app guide follows as soon as interface specifications with code anchors 
 - `cai.turnier.09.evaluate` — standings, summary (read) · Scopes: `event.read`
 - `cai.turnier.10.scoresheet` — create, show, entry, list (change, read) · Scopes: `event.write`, `event.read`
 - `cai.turnier.11.registration` — status, options, list, receipt, guest_cases, guest_change, configure, add_solo, complete_pair, split_pair, pair, remove_solo, register, mine, invite, accept, withdraw, hide_name, invitations_create, invitations_list, invitation_revoke (read, change with confirmation, change) · Scopes: `event.read`, `event.write`
-- `cai.turnier.12.play` — games, standings, claim, release, set, confirm, dispute, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute (read, change) · Scopes: `event.read`, `event.write`
+- `cai.turnier.12.play` — tournament, games, standings, claim, release, set, confirm, dispute, table_dispute, sheet_create, sheet_entry, sheet_list, matches, bracket, groups, match_set, match_confirm, match_dispute (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.13.competitions` — list, create, update, delete (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.turnier.14.tennis_draw` — seeds_list, seeds_set, byes_set, groups_set, bracket (read, change) · Scopes: `event.read`, `event.write`
-- `cai.turnier.15.matches` — list, groups, set, confirm, patch, live (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
-- `cai.turnier.16.view` — tournament, ticker, series, resolve, player_card, react, tip (read, change) · Scopes: `event.read`, `event.write`
-- `cai.turnier.17.clubs` — settings_get, settings_set, call_preview, search, invite, overview, team, correct, remind, revoke, confirm, waitlist, reject, withdraw, roster, hide, add_team (read, change with confirmation) · Scopes: `event.read`, `event.write`
-- `cai.turnier.18.guest` — invitations, calls, show, teams, respond, report, roster, hide, withdraw (read, change with confirmation) · Scopes: `event.read`, `club.read`, `event.write`
+- `cai.turnier.15.matches` — list, groups, set, confirm, patch, live, live_read (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
+- `cai.turnier.16.view` — tournament, ticker, series, resolve, player_card, react, tip, games, match, rankings, chronicle, head_to_head, club_tournaments, cheer, rankings_objection (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
+- `cai.turnier.17.clubs` — settings_get, settings_set, call_preview, search, previous, invite, overview, team, correct, remind, revoke, confirm, waitlist, reject, withdraw, roster, hide, add_team (read, change with confirmation) · Scopes: `event.read`, `event.write`
+- `cai.turnier.18.guest` — invitations, calls, show, teams, public_roster, respond, report, roster, hide, withdraw (read, change with confirmation) · Scopes: `event.read`, `club.read`, `event.write`
+- `cai.turnier.19.tracks` — list, list_club, create, update, delete (read, change with confirmation) · Scopes: `event.read`, `event.write`
+- `cai.turnier.20.places` — list, create, from_layout, unlink_layout, update, reorder, block, unblock, delete, move (read, change with confirmation) · Scopes: `event.read`, `event.write`, `object.read`
 <!-- /gen:docs -->
 
 ## Errors

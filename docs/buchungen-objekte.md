@@ -2,7 +2,7 @@
 id: buchungen-objekte
 kategorie: thema
 domaenen: [booking, object]
-stichwoerter: [buchungen, objekte, gebäude, räume, reservierungen, buchungsregeln, statistiken]
+stichwoerter: [buchungen, objekte, gebäude, räume, reservierungen, buchungsregeln, statistiken, anlagenplan, sperre, freie zeit, belegung]
 ---
 
 # Gebäude, Objekte und Buchungen
@@ -28,6 +28,8 @@ zeigt `comvenio action list --json`.
   `confirm_object_bookings`.
 - Rückwirkende Buchungen und Buchungen im Namen eines anderen Mitglieds erfordern ebenfalls
   `confirm_object_bookings`.
+- Anlagenpläne ändert, wer in der Abteilung des Plans `manage_objects` hat. Sperren setzt und hebt auf, wer
+  `confirm_object_bookings` oder für das Objekt `manage_objects` hat. Lesen dürfen beides alle Mitglieder.
 - Statistiken zu Gastgebühren erfordern `confirm_object_bookings` oder `manage_objects`.
 - `--json` gibt die Antwort unverändert aus; umfangreiche Eingaben lassen sich statt `--input '<json>'`
   auch mit `--input @<pfad>` (UTF-8-JSON) oder `--input @-` (Standardeingabe) übergeben.
@@ -209,6 +211,68 @@ comvenio action call cai.booking.11.link_list_club_add_remove \
 Wird die Hauptbuchung storniert, kann Comvenio verknüpfte portable Buchungen automatisch mit
 stornieren.
 
+### Anlagenplan zeichnen
+
+Ein Anlagenplan zeigt, wo Plätze, Felder oder Tische liegen. Ein [Turnier](turniere.md) kann seine Spielflächen daraus
+übernehmen. `cai.object.10.layout_list_show_create_update_delete` verwaltet bis zu 50 Pläne je Verein.
+
+1. `list` zeigt die Pläne, wahlweise nach `sport` (`tennis`, `football`, `watten`, `other`); `show` mit `layout_id` einen Plan mit
+   allen Elementen.
+2. `create` braucht `department_id`, `name`, `sport` und `items` — kritisch. Die Zeichenfläche ist 1000 breit und 600 hoch. Jedes
+   Element hat eine kurze Kennung (`id`), einen Namen, seinen Mittelpunkt (`x`, `y`), Breite und Höhe (`w`, `h`) und eine
+   Drehung `r` von 0, 90, 180 oder 270 Grad.
+   - `kind: place` ist eine Spielfläche, 1 bis 60 je Plan. `object_id` verbindet sie mit einem Buchungsobjekt, `parent_id`
+     macht sie zum Kleinfeld einer größeren.
+   - `kind: landmark` ist ein Orientierungspunkt mit `mark`, etwa `entrance`, `clubhouse` oder `parking`, höchstens 60 je Plan.
+3. `update` ersetzt den ganzen Plan — kritisch. Sende also alle Elemente, dazu `layout_id` und die gelesene `version`. Ein
+   Turnier, das den Plan schon übernommen hat, ändert sich dadurch nicht.
+4. `delete` mit `layout_id` und `version` löscht den Plan — kritisch. Buchungsobjekte und Buchungen bleiben.
+
+```bash
+comvenio action call cai.object.10.layout_list_show_create_update_delete \
+  --input '{"operation":"create","department_id":"<department-id>","name":"Tennisanlage","sport":"tennis","items":[{"kind":"place","id":"p1","name":"Platz 1","x":250,"y":300,"w":200,"h":400,"r":0,"object_id":"<object-id>"},{"kind":"landmark","id":"e1","name":"Eingang","mark":"entrance","x":500,"y":560,"w":60,"h":40,"r":0}]}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
+  --idempotency-key <schlüssel> --json
+```
+
+### Objekt sperren
+
+`cai.object.11.block_list_create_lift` sperrt ein Objekt, etwa bei Regen. Solange die Sperre gilt, lässt es sich nicht buchen.
+**Bestehende Buchungen bleiben;** informiere die Buchenden selbst.
+
+1. `list` zeigt laufende und kommende Sperren, wahlweise nach `object_id` und Zeitraum (`from`, `to`). Auch dafür braucht die
+   Anmeldung `object.write`.
+2. `create` braucht `object_id` und `reason` (`rain`, `damage`, `maintenance`, `other`) — kritisch. Ohne `start_time` gilt die
+   Sperre sofort, ohne `end_time` bis zum Aufheben.
+3. `lift` mit `block_id` hebt sie auf — kritisch.
+
+```bash
+comvenio action call cai.object.11.block_list_create_lift \
+  --input '{"operation":"create","object_id":"<object-id>","reason":"rain","end_time":"2027-06-12T12:00:00+02:00"}' --json
+comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
+  --idempotency-key <schlüssel> --json
+```
+
+### Belegung prüfen und freie Zeit suchen
+
+`cai.booking.13.availability_check_search` prüft bis zu 60 Objekte auf einmal. Es nennt Zeiten, aber nie, wer gebucht hat.
+
+- `check` mit `start_time` und `end_time` (mit Zeitzone, höchstens 24 Stunden) sagt je Objekt unter `state`: `free` (frei),
+  `busy` (belegt), `blocked` (gesperrt), `outside_rules` (außerhalb der Buchungsregeln) oder `unavailable` (nicht verfügbar).
+  `approval_required` zeigt, ob eine Buchung genehmigt werden muss.
+- `search` sucht ab `from_date` über `days` (1 bis 28) Tage den ersten Tag, an dem alle Objekte von `start_local` bis `end_local`
+  frei sind. Die Uhrzeiten gelten in Berlin. `date` auf `null` heißt: kein solcher Tag.
+- Bei einem Kleinfeld statt der Kennung `object_id` und `parent_object_id` angeben, damit auch das große Feld zählt.
+
+Eine Abfrage reserviert nichts. Buche danach mit `cai.booking.03.create`.
+
+```bash
+comvenio action call cai.booking.13.availability_check_search \
+  --input '{"operation":"check","object_ids":["<object-id>"],"start_time":"2027-06-12T14:00:00+02:00","end_time":"2027-06-12T18:00:00+02:00"}' --json
+comvenio action call cai.booking.13.availability_check_search \
+  --input '{"operation":"search","object_ids":["<object-id>"],"start_local":"14:00","end_local":"18:00","from_date":"2027-06-01","days":28}' --json
+```
+
 ### Statistiken auswerten
 
 1. Objektstatistik für ein Jahr oder einen Monat abrufen — unkritisch.
@@ -304,6 +368,7 @@ comvenio action call cai.booking.12.stats_object_guests \
 - `cai.booking.10.participant_list_show_add_add_groups_update_remove` — list, show, add, add_groups, update, remove (lesen, ändern, ändern mit Bestätigung) · Scopes: `booking.read`, `booking.write`
 - `cai.booking.11.link_list_club_add_remove` — list, club, add, remove (lesen, ändern, ändern mit Bestätigung) · Scopes: `booking.read`, `booking.write`
 - `cai.booking.12.stats_object_guests` — object, guests (lesen) · Scopes: `booking.read`
+- `cai.booking.13.availability_check_search` — check, search (lesen) · Scopes: `booking.read`
 - Felder und Werte: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"booking"}'` (`club_id` setzt die Anmeldung — nie in `--input`)
 
 **object**
@@ -317,6 +382,8 @@ comvenio action call cai.booking.12.stats_object_guests \
 - `cai.object.07.room_list_show_create_update_delete` — list, show, create, update, delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `object.read`, `object.write`
 - `cai.object.08.booking_rule_list_show_create_bulk_update_delete` — list, list_object, show, create, bulk, update, delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `object.read`, `object.write`
 - `cai.object.09.task_rule_list_show_create_update_delete` — list, list_object, show, create, update, delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `object.read`, `object.write`
+- `cai.object.10.layout_list_show_create_update_delete` — list, show, create, update, delete (lesen, ändern mit Bestätigung) · Scopes: `object.read`, `object.write`
+- `cai.object.11.block_list_create_lift` — list, create, lift (lesen, ändern mit Bestätigung) · Scopes: `object.write`
 - Felder und Werte: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"object"}'` (`club_id` setzt die Anmeldung — nie in `--input`)
 <!-- /gen:docs -->
 
