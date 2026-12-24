@@ -35,11 +35,19 @@ Die Einträge folgen
   Auslage vielleicht schon bezahlt (`claim_maybe_paid`), nennt die Meldung die Buchungen; erst nach der Antwort eines
   Menschen geht `not_paid_by` mit. Hängt `receipt_attach` den Beleg einer Auslage an eine Buchung, sagt die Vorschau,
   dass die Buchung die Auslage ganz oder zum Teil bezahlt und was offen bleibt; das CLI verlangt dafür `action confirm`.
+  Bestätigt wird `not_paid_by` nur, wenn jede Buchung mit Nummer, Tag und Betrag zu sehen ist: im Satz oder im CLI in
+  `preview_effects`; sonst führt die Meldung in die App. Die Vorschauen zeigen `note` im Wortlaut und sagen, wenn es die
+  eigene Auslage ist.
   Nie wird mehr gebucht, als offen ist (Vertrag receipt-capture v1.1): `claim_nothing_open`, `entry_pays_other_claim`,
   `claim_busy` und `amount_mismatch` nennen den Weg weiter, `not_paid_by` nimmt bis zu 1000 Buchungen. Setzt eine Buchung,
   ihre Änderung oder eine Kreditrate den Beleg einer Auslage und ist sie höher als der offene Betrag, sagt es
   `claim_receipt_overbooked`. Ist die Buchung der Auslage schon zugeordnet, meldet `receipt_attach` das als erledigt
   (`entry_pays_claim_already`); eine Umbuchung oder Bestandskorrektur bezahlt keine Auslage (`entry_no_payout`).
+- Die Antworten der Belege führen keine Bankverbindung und keine Bearbeiter mehr: `receipt_scan_create`,
+  `receipt_attach`, `receipt_book`, `receipt_reject`, `receipt_event_set` und `receipt_withdraw`
+  (`cai.finance.25.entry_correction`) sowie `receipt_inbox` und `receipt_scan` (`cai.finance.31.finance_views`,
+  `comvenio finance beleg-liste` und `beleg-show`) geben `iban`, `account_holder`, `submitted_by`, `processed_by` und
+  `member_copies` nicht mehr aus. Beim Lesen bleiben `claim.member_id` und neu `claim.has_bank_details`.
 - Geschützte Storni und Kurzform des Hinweises (Verträge finanz-fluss v1.5 und v1.6, finance-payment-notes-cli
   v1.1): Ein Vermerk in ein oder aus einem geprüften Jahr braucht einen Beleg, ein abgeschlossenes Kassenbuch fällt nicht
   unter null, der Steuerhinweis steht in Kurzform im Satz und voll in `tax_note`. Die Stornowege

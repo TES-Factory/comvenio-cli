@@ -1152,6 +1152,10 @@ const PREVIEW_EFFECTS_OF_OPERATION_IN_META: ReadonlySet<string> = new Set([
   // finanz-fluss v1.6 § 4 no. 2: the closed plans a reversal touches, and the members of a group (payment-notes-cli v1.1 § 2).
   "cai.finance.25.entry_correction:reverse", "cai.finance.24.money_account:transfer_reverse",
   "cai.finance.27.department_transfer:reverse", "cai.finance.47.document_group:reverse",
+  // belegerfassung-03 § 4.4, -05 § 4.3: the CLI stops on the effect claim_payment of receipt_attach; the entries of not_paid_by
+  // and payouts and a long note stand here one by one when the sentence cannot hold them (expense-claims.ts).
+  "cai.finance.25.entry_correction:receipt_attach", "cai.finance.25.entry_correction:receipt_approve_claim",
+  "cai.finance.25.entry_correction:expense_claim_settle",
 ]);
 
 function confirmationWidgetResult(input: {

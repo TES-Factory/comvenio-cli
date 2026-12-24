@@ -177,7 +177,9 @@ gehören zu `cai.finance.25.entry_correction`, brauchen das vereinsweite Recht �
 und gelten für den ganzen Verein (kein `--department`).
 
 1. Beleg und Auslage finden: `comvenio finance beleg-liste`, dann `comvenio finance beleg-show
-   <beleg-id>`. Die Antwort nennt unter `claim` die Auslage mit ihrer Kennung.
+   <beleg-id>`. Die Antwort nennt unter `claim` die Auslage mit ihrer Kennung und das Mitglied
+   (`member_id`). `has_bank_details` sagt, ob eine Bankverbindung hinterlegt ist; die IBAN selbst zeigt
+   nur die Comvenio-App.
 2. Beleg erneut auswerten, wenn die erste Auswertung nichts Brauchbares ergab: `comvenio finance
    run entry receipt_analyze --input '{"scan_id": "…"}'`. Die KI liest die Datei im Hintergrund neu;
    gebucht wird nichts. Der Beleg steht zuerst auf `PROCESSING`, danach auf `PENDING_REVIEW` oder
@@ -187,7 +189,10 @@ und gelten für den ganzen Verein (kein `--department`).
    "amount_cents": 4550, "position_id": "…"}'`. Statt `position_id` nimmt `"create_event_position":
    true` die Hauptposition der Veranstaltung des Belegs; fehlt sie, legt der Dienst sie an. Wer
    weniger anerkennt als eingereicht, begründet es in `note` (10 bis 500 Zeichen); das Mitglied
-   liest die Begründung. `description` ersetzt den Titel der Auslage. Im Journal entsteht noch nichts.
+   liest die Begründung, und die Vorschau zeigt sie im Wortlaut. `description` ersetzt den Titel der
+   Auslage. Im Journal entsteht noch nichts. Liegt die Belegdatei schon fest in einem Haushaltsplan, lässt
+   sich eine eingereichte Auslage nicht mehr anerkennen; dann mit `receipt_attach` eine Ausgabe über genau
+   ihren Betrag zuordnen.
    Derselbe Aufruf berichtigt eine anerkannte Auslage, solange sie nicht erstattet ist: Die Vorschau
    nennt den bisherigen und den neuen Betrag. Ändert sich der Betrag, erhält das Mitglied einen Hinweis
    mit beiden Beträgen; ohne neue `note` entfällt die bisherige Begründung. Weniger als schon gebucht
@@ -198,18 +203,26 @@ und gelten für den ganzen Verein (kein `--department`).
    zählt nur ein eigenes Geldkonto der Abteilung, zu der die Position gehört: bei `TRANSFER` ihr
    Standardkonto, bei `CASH` ihre einzige Kasse. Gibt es das nicht eindeutig, verlangt der Connector
    `money_account_id`; das Konto einer anderen Abteilung setzt er nie von selbst ein. Ohne
-   `settled_on` gilt der heutige Tag, ohne `budget_position_id` die Position aus Schritt 3.
+   `settled_on` gilt der heutige Tag, ohne `budget_position_id` die Position aus Schritt 3. `note` wird
+   die Notiz der Buchung; die Vorschau zeigt sie im Wortlaut.
    Erstattet wird der offene Betrag: der anerkannte abzüglich der Buchungen, die schon zu dieser
    Auslage gehören. Die Vorschau nennt sie. Ist der offene Betrag nicht zu lesen oder nichts mehr
    offen (`claim_nothing_open`), gibt es keine Bestätigung.
 5. Schritt 3 und 4 sind kritisch: `finance run` endet mit der Vorschau. Sie nennt Auslage, Betrag,
    Position, beim Erstatten auch Geldkonto und Tag, und was im Journal geschieht. Erst `comvenio
    action confirm …` führt den Schritt aus. Vorher liest der Connector den Stand erneut; hat er sich
-   geändert, endet die Bestätigung mit `CONFLICT` und es ist eine neue Vorschau nötig.
+   geändert, endet die Bestätigung mit `CONFLICT` und es ist eine neue Vorschau nötig. Ist es die eigene
+   Auslage der angemeldeten Person, sagt es die Vorschau; entscheiden darf sie trotzdem.
 
-**Vielleicht schon bezahlt (`claim_maybe_paid`).** Steht im Journal eine Ausgabe, die diese Auslage
-bezahlt haben könnte, bucht der Dienst nicht. Die Meldung nennt jede Buchung mit Nummer, Tag, Betrag
-und `entry_id`. Ob das Geld schon geflossen ist, beantwortet ein Mensch, nie ein Assistent:
+**Eine Erstattung ist stehen geblieben (`receipt_action_pending`).** `beleg-show` zeigt sie unter
+`pending_action` mit ihren Angaben. Nach etwa fünf Minuten Schritt 4 mit genau diesen Angaben wiederholen,
+auch an einem späteren Tag: denselben Tag (`settled_on`) und dasselbe Geldkonto (`money_account_id`)
+ausdrücklich angeben, die übrigen unverändert lassen.
+
+**Vielleicht schon bezahlt (`claim_maybe_paid`).** Wurde eine Auszahlung der Auslage storniert und steht
+seither im Journal der Abteilung eine Ausgabe, die zu keiner Auslage gehört, bucht der Dienst nicht. Die
+Meldung nennt jede dieser Buchungen mit Nummer, Tag, Betrag und `entry_id`, auch wenn Betrag oder Text
+nicht passen. Ob das Geld schon geflossen ist, beantwortet ein Mensch, nie ein Assistent:
 
 - **Ja, bezahlt:** den Beleg an diese Buchung hängen: `comvenio finance run entry receipt_attach
   --input '{"scan_id": "…", "data": {"entry_id": "…"}}'`. Die Buchung bezahlt damit die Auslage, ganz
@@ -225,10 +238,12 @@ und `entry_id`. Ob das Geld schon geflossen ist, beantwortet ein Mensch, nie ein
   der Meldung heißt: Die Buchung ist höher als der offene Betrag oder steht nicht auf einer Kasse oder
   einem Bankkonto.
 - **Nein, etwas anderes:** Schritt 4 mit `"not_paid_by": ["<entry-id>"]` wiederholen (höchstens 1000).
-  Die Vorschau stellt die Frage noch einmal und nennt die Buchung; erst die Bestätigung bucht. Bei
-  vielen Buchungen nennt der Satz Anzahl und Summe, jede einzelne steht unter `not_paid_by`. Passen
-  nicht alle Buchungen in die Meldung, nennt der nächste Versuch die übrigen; dafür alle bisher
-  genannten in `not_paid_by` angeben.
+  Die Vorschau stellt die Frage noch einmal und nennt jede Buchung mit Nummer, Tag und Betrag; erst die
+  Bestätigung bucht. Passen nicht alle in den Satz, nennt er im CLI Anzahl und Summe, und jede einzelne
+  steht in der Ausgabe in `preview_effects` unter `not_paid_by`. Ein KI-Assistent zeigt nur den Satz: Dort
+  gibt es dann keine Bestätigung, und die Frage wird in der Comvenio-App beantwortet (Finanzen, „Belege“,
+  Bereich „Offene Erstattungen“). Passen nicht alle Buchungen in die Meldung, nennt der nächste Versuch
+  die übrigen; dafür alle bisher genannten in `not_paid_by` angeben.
 
 **Comvenio zahlt nichts aus.** Das Erstatten verbucht die Auszahlung nur: Das Geld übergibt oder
 überweist der Verein selbst. Im Journal entsteht eine Ausgabe mit eigener Nummer, die auf ihre
@@ -241,17 +256,18 @@ als ihre Auszahlung und darf nicht höher sein als das, was noch offen ist. Das 
 (`entry-create`, `entry_create`), beim ungeplanten Buchen (`entry_create_unplanned`), wenn eine
 bestehende Buchung den Beleg bekommt (`entry-update`, `receipt`), und bei einer Kreditrate
 (`instalment_book`, Zins und Tilgung zusammen). Sonst lehnt der Dienst mit `claim_receipt_overbooked` ab
-und bucht nichts. Eine andere Ausgabe braucht ihren eigenen Beleg. Solange die Auslage offen ist, wartet
+und bucht nichts. Eine andere Ausgabe braucht ihren eigenen Beleg. Solange die Auslage offen ist, liegt
 ihr Beleg im Belegeingang; diese Wege enden dann mit `receipt_scan_open`, und zugeordnet wird er mit
-`expense_claim_settle` oder `receipt_attach`. Nur nach dem Storno einer Buchung mit diesem Beleg lässt
+`expense_claim_settle` oder `receipt_attach`. Dasselbe meldet ein abgelehnter Beleg: Er lässt sich nicht
+mehr zuordnen, die Datei neu hochladen. Nur nach dem Storno einer Buchung mit diesem Beleg lässt
 sich die Auslage auch von Hand (`entry-create`, `entry_create`) neu buchen, höchstens über das, was offen
 ist (`amount_mismatch`).
 
 **Eine erstattete Auslage berichtigen.** Ihr anerkannter Betrag bleibt fest, solange die Auszahlung
 gebucht ist, und die Buchung lässt sich nicht über den offenen Betrag erhöhen (`amount_mismatch`). Der
 Weg: die Buchung mit `reverse` stornieren, den Betrag mit `receipt_approve_claim` berichtigen, mit
-`expense_claim_settle` neu erstatten. Wird die Buchung verkleinert, ist der Rest wieder offen. Über die
-eigene Auslage entscheidet eine zweite Person. Lehnt der Dienst ab, nennt die Meldung den Grund und was zu tun ist.
+`expense_claim_settle` neu erstatten. Wird die Buchung verkleinert, ist der Rest wieder offen. Lehnt
+der Dienst ab, nennt die Meldung den Grund und was zu tun ist.
 
 ### Steuerprofil führen
 

@@ -44,7 +44,7 @@ import {
   auditLinkIssued, auditLinkRow, auditSettingsCheck, DETAIL_HELD_BACK_NOTE, FOUR_EYES_NOTE, FOUR_EYES_OFF, LINK_CODE_GONE_NOTE, LINK_CODE_NOTE,
   LINK_MAIL_FAILED_NOTE, LINK_MAIL_NOT_CONFIGURED_NOTE,
 } from "./audit-link.ts";
-import { attachAnswer, claimAnswer, claimApproveBody, claimApproveCheck, claimMaybePaid, claimScanAnswer, claimSettleBody, SETTLEMENT_METHODS } from "./expense-claims.ts";
+import { claimAnswer, claimApproveBody, claimApproveCheck, claimMaybePaid, claimScanAnswer, claimSettleBody, SETTLEMENT_METHODS, receiptAnswer, receiptRead } from "./expense-claims.ts";
 import { accountTransferShow, periodDefaults, readTaxProfileMarked, recalculationTokens, transferAccounts, transferCheck, transferDateDefault, unplannedCheck } from "./preview.ts";
 import {
   OPENING_CORRECTION_EVIDENCE, OPENING_CORRECTION_POSITION, OPENING_CORRECTION_PREVIEW, OPENING_CORRECTIONS,
@@ -1122,15 +1122,15 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     // belegerfassung-01/-03: the receipt inbox of the club — create a receipt
     // from an uploaded file (context finance_receipt_inbox), attach it to an
     // entry, book it onto a position, reject or withdraw it.
-    { op: "receipt_scan_create", method: "POST", template: "/clubs/{club_id}/receipt-scans", path: (i) => `${club(i)}/receipt-scans`, risk: "write", shape: { data }, body: payload },
+    { op: "receipt_scan_create", method: "POST", template: "/clubs/{club_id}/receipt-scans", path: (i) => `${club(i)}/receipt-scans`, risk: "write", shape: { data }, body: payload, map: receiptAnswer },
     { op: "receipt_candidates", method: "GET", template: "/receipt-scans/{scan_id}/candidates", path: (i) => `/receipt-scans/${str(i, "scan_id")}/candidates`, risk: "read", shape: { scan_id: uuid }, preflight: scanOwn, multiDepartment: true },
     // Critical: a receipt once attached is never replaced — the preview names the entry.
-    { op: "receipt_attach", method: "POST", template: "/receipt-scans/{scan_id}/attach", path: (i) => `/receipt-scans/${str(i, "scan_id")}/attach`, risk: "critical", shape: { scan_id: uuid, data }, body: payload, preflight: scanAnd(entryOwn, "entry_id"), map: attachAnswer },
-    { op: "receipt_book", method: "POST", template: "/receipt-scans/{scan_id}/book", path: (i) => `/receipt-scans/${str(i, "scan_id")}/book`, risk: "write", shape: { scan_id: uuid, data }, body: payload, preflight: scanAnd(positionOwn, "position_id") },
-    { op: "receipt_reject", method: "POST", template: "/receipt-scans/{scan_id}/reject", path: (i) => `/receipt-scans/${str(i, "scan_id")}/reject`, risk: "write", shape: { scan_id: uuid, data: data.optional() }, body: (i) => (i.data ?? {}) as JsonValue, preflight: scanOwn },
+    { op: "receipt_attach", method: "POST", template: "/receipt-scans/{scan_id}/attach", path: (i) => `/receipt-scans/${str(i, "scan_id")}/attach`, risk: "critical", shape: { scan_id: uuid, data }, body: payload, preflight: scanAnd(entryOwn, "entry_id"), map: receiptAnswer },
+    { op: "receipt_book", method: "POST", template: "/receipt-scans/{scan_id}/book", path: (i) => `/receipt-scans/${str(i, "scan_id")}/book`, risk: "write", shape: { scan_id: uuid, data }, body: payload, preflight: scanAnd(positionOwn, "position_id"), map: receiptAnswer },
+    { op: "receipt_reject", method: "POST", template: "/receipt-scans/{scan_id}/reject", path: (i) => `/receipt-scans/${str(i, "scan_id")}/reject`, risk: "write", shape: { scan_id: uuid, data: data.optional() }, body: (i) => (i.data ?? {}) as JsonValue, preflight: scanOwn, map: receiptAnswer },
     // belegerfassung-10 D-26: set, change or remove the event of an open receipt.
-    { op: "receipt_event_set", method: "PUT", template: "/receipt-scans/{scan_id}/event", path: (i) => `/receipt-scans/${str(i, "scan_id")}/event`, risk: "write", shape: { scan_id: uuid, data }, body: payload, preflight: scanOwn },
-    { op: "receipt_withdraw", method: "POST", template: "/receipt-scans/{scan_id}/withdraw", path: (i) => `/receipt-scans/${str(i, "scan_id")}/withdraw`, risk: "write", shape: { scan_id: uuid }, body: () => ({}), preflight: scanOwn },
+    { op: "receipt_event_set", method: "PUT", template: "/receipt-scans/{scan_id}/event", path: (i) => `/receipt-scans/${str(i, "scan_id")}/event`, risk: "write", shape: { scan_id: uuid, data }, body: payload, preflight: scanOwn, map: receiptAnswer },
+    { op: "receipt_withdraw", method: "POST", template: "/receipt-scans/{scan_id}/withdraw", path: (i) => `/receipt-scans/${str(i, "scan_id")}/withdraw`, risk: "write", shape: { scan_id: uuid }, body: () => ({}), preflight: scanOwn, map: receiptAnswer },
     // belegerfassung-02 § 4.3: analyze again. Starts the run and answers at once; one of three per receipt.
     { op: "receipt_analyze", method: "POST", template: "/receipt-scans/{scan_id}/analyze", path: (i) => `/receipt-scans/${str(i, "scan_id")}/analyze`, risk: "write", clubWide: true, shape: { scan_id: uuid }, preflight: scanOwn,
       keepsKeyAfterSend: true, noRedirect: true, map: claimScanAnswer },
@@ -1262,8 +1262,8 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
   "cai.finance.31.finance_views": { source: "event-finance|views", ops: [
     // belegerfassung-01/-03: the club's receipt inbox and one receipt (its
     // candidates need the club check first — cai.finance.25).
-    { op: "receipt_inbox", method: "GET", template: "/clubs/{club_id}/receipt-scans", path: (i) => `${club(i)}/receipt-scans`, risk: "read", shape: { status: z.string().max(200).optional() }, query: (i) => optional(i, ["status"]), multiDepartment: true },
-    { op: "receipt_scan", method: "GET", template: "/receipt-scans/{scan_id}", path: (i) => `/receipt-scans/${str(i, "scan_id")}`, risk: "read", shape: { scan_id: uuid }, multiDepartment: true },
+    { op: "receipt_inbox", method: "GET", template: "/clubs/{club_id}/receipt-scans", path: (i) => `${club(i)}/receipt-scans`, risk: "read", shape: { status: z.string().max(200).optional() }, query: (i) => optional(i, ["status"]), multiDepartment: true, map: receiptRead },
+    { op: "receipt_scan", method: "GET", template: "/receipt-scans/{scan_id}", path: (i) => `/receipt-scans/${str(i, "scan_id")}`, risk: "read", shape: { scan_id: uuid }, multiDepartment: true, map: receiptRead },
 
     { op: "event", method: "GET", template: "/clubs/{club_id}/finance/event/{event_id}", path: (i) => `${club(i)}/finance/event/${str(i, "event_id")}`, risk: "read", shape: { event_id: uuid }, multiDepartment: true },
     { op: "event_reconciliation", method: "GET", template: "/events/{event_id}/finance/reconciliation", path: (i) => `/events/${str(i, "event_id")}/finance/reconciliation`, risk: "read", shape: { event_id: uuid }, multiDepartment: true },

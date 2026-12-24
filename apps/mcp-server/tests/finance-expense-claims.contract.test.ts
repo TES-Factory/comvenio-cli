@@ -8,7 +8,7 @@ import type { CapabilitySnapshot } from "../../../packages/auth/src/index.ts";
 
 import { FINANCE_DETAIL_CODES } from "../src/finance-detail-codes.ts";
 import { publicToolError } from "../src/public-tool-error.ts";
-import { CLAIM_REFUSAL_CODES } from "../src/tools/finance/expense-claims.ts";
+import { CLAIM_REFUSAL_CODES, noteClaimRefusal } from "../src/tools/finance/expense-claims.ts";
 import { createK14ToolSet, FinanceConfirmationPolicy, HUB_ACTION_DEFINITIONS, HUB_ACTION_SCHEMAS, K14_ACTION_DEFINITIONS } from "../src/tools/finance/index.ts";
 import type { K14ActionId, K14MutationRequest } from "../src/tools/finance/types.ts";
 
@@ -44,6 +44,8 @@ const context = (department_id: string | null = null): RequestContext => ({
   oauth_grant_id: "88888888-8888-4888-8888-888888888888", club_id: clubId, department_id,
   scopes: ["finance.read", "finance.write"], capability_version: "test-1", locale: "de-DE", timezone: "Europe/Berlin",
 });
+/** The CLI: the only surface that shows a person preview_effects. */
+const cliContext = (): RequestContext => ({ ...context(), surface: "cli", provider: null });
 const snapshot = (permissions: Record<string, boolean>): CapabilitySnapshot => ({
   member_id: actorId, subject_id: actorId, club_id: clubId, department_ids: [], permissions, sources: [], capability_version: "test-1",
   generated_at: "2026-12-21T00:00:00Z", observed_at: "2026-12-21T00:00:00Z", expires_at: "2099-01-01T00:00:00Z",
@@ -122,8 +124,8 @@ const toolSet = (client: ComvenioApiClient) => createK14ToolSet({ client, write_
 type Set = ReturnType<typeof toolSet>;
 const call = (set: Set, input: Row, capability_snapshot = treasurer, ctx = context()) => set.execute({ action_id: ENTRY, input: { club_id: clubId, ...input }, context: ctx, capability_snapshot });
 type Preview = { preview_id: string; confirmation_token: string; effects: Row[]; safe_summary: string; subject: string };
-async function previewOf(set: Set, input: Row): Promise<Preview> {
-  const shown = await call(set, input);
+async function previewOf(set: Set, input: Row, ctx = context()): Promise<Preview> {
+  const shown = await call(set, input, treasurer, ctx);
   expect(shown.status).toBe("confirmation_required");
   return (shown.result as unknown as { preview: Preview }).preview;
 }
@@ -210,10 +212,11 @@ describe("receipt_approve_claim", () => {
     const shown = await previewOf(set, approve({ note: "Beleg geprüft" }));
     expect(shown.safe_summary).toBe(
       `Auslage „Getränke Maifest“ über 1.234,50 € mit 1.234,50 € anerkennen, auf Position „Maifest“ (Haushaltsplan ${thisYear}). `
+      + "Das Mitglied liest die Begründung: „Beleg geprüft“. "
       + "Im Journal entsteht noch nichts und es fließt kein Geld: Gebucht wird erst beim Erstatten (expense_claim_settle). "
       + "Danach lässt sich die Auslage nicht mehr ablehnen oder zurückziehen. Das Mitglied erhält einen Hinweis.",
     );
-    expect(shown.effects.find((effect) => effect.type === "expense_claim_approve")).toMatchObject({ claim_id: claimId, claimed_cents: 123450, approved_cents: 123450, position_id: positionId, books_entry: false });
+    expect(shown.effects.find((effect) => effect.type === "expense_claim_approve")).toMatchObject({ claim_id: claimId, claimed_cents: 123450, approved_cents: 123450, position_id: positionId, note: "Beleg geprüft", own_claim: false, books_entry: false });
     expect(posts()).toHaveLength(0);
     const done = await call(set, confirmed(approve({ note: "Beleg geprüft" }), shown));
     expect(posts().map((c) => c.path)).toEqual([`/receipt-scans/${scanId}/approve-claim`]);
@@ -225,7 +228,7 @@ describe("receipt_approve_claim", () => {
   test("a smaller amount, a new title and the event's own position are named", async () => {
     const less = await previewOf(toolSet(service().client), approve({ amount_cents: 100000, note: "Pfand abgezogen", description: "Getränke ohne Pfand" }));
     expect(less.safe_summary).toContain("über 1.234,50 € mit 1.000,00 € anerkennen");
-    expect(less.safe_summary).toContain("Es wird weniger anerkannt als eingereicht; das Mitglied liest die Begründung.");
+    expect(less.safe_summary).toContain("Es wird weniger anerkannt als eingereicht. Das Mitglied liest die Begründung: „Pfand abgezogen“.");
     expect(less.safe_summary).toContain("Der Titel der Auslage wird ersetzt durch „Getränke ohne Pfand“.");
     const event = service({ scan: scan({ event_id: eventId, event_title: "Maifest 2026" }) });
     const input: Row = { operation: "receipt_approve_claim", scan_id: scanId, amount_cents: 123450, create_event_position: true };
@@ -255,6 +258,69 @@ describe("receipt_approve_claim", () => {
   });
 });
 
+describe("receipt_approve_claim: the file of a claim that is not approved yet lies in a plan", () => {
+  // receipt_assignment.refuse_any_action: refused with every position, also one of that plan.
+  test("no position helps, so the sentence names the way that does", async () => {
+    for (const input of [approve(), { operation: "receipt_approve_claim", scan_id: scanId, amount_cents: 123450, create_event_position: true }] as Row[]) {
+      const { client, posts } = service({ scan: scan({ assigned_plan_id: planId, event_id: eventId }) });
+      const error = await failure(call(toolSet(client), input));
+      expect([error.code, error.detail]).toEqual(["CONFLICT", "receipt_plan_fixed"]);
+      expect(visible(error).cause).toBe("Die Auslage wurde nicht anerkannt. Die Belegdatei liegt schon fest in einem Haushaltsplan, deshalb lässt sich die Auslage nicht mehr anerkennen, gleich auf welcher Position. Mit receipt_attach geht es weiter: mit einer Ausgabe über genau 1.234,50 €, die sie bezahlt hat.");
+      expect(posts()).toHaveLength(0);
+    }
+  });
+});
+
+describe("receipts: the answers carry no bank account and no person", () => {
+  // ReceiptScanRead of finance-service: _embed_claims puts the claim with the full IBAN into the answer of create, list, single
+  // read, event, approve and attach; submitted_by, processed_by and the actor of a pending action stand in every one.
+  const holder = "Test Person";
+  const deviceId = "9d000000-1111-4111-8111-111111111111";
+  const full = scan({
+    status: "APPROVED", submitted_by: memberId, processed_by: actorId, locked: false, member_copies: [{ device_id: deviceId, blob: "c2VhbGVk" }],
+    pending_action: { art: "settle", ziel: claimId, plan_id: planId, eingaben: { settled_on: "2026-12-24", money_account_id: cashId }, actor: actorId, lease_id: eventId, lease_until: "2026-12-24T10:00:00Z" },
+    claim: approvedClaim({ iban: IBAN, account_holder: holder, payout_wish: "TRANSFER" }),
+  });
+  const club: Row = { scan_id: scanId };
+  const cases: [K14ActionId, Row, boolean][] = [
+    [ENTRY, { operation: "receipt_scan_create", data: { file_id: entryId, kind: "RECEIPT" } }, false],
+    [ENTRY, { operation: "receipt_attach", ...club, data: { entry_id: suspectId } }, false],
+    [ENTRY, { operation: "receipt_book", ...club, data: { position_id: positionId, amount_cents: 100, booking_date: "2026-07-01", description: "x" } }, false],
+    [ENTRY, { operation: "receipt_reject", ...club, data: { reason: "doppelt eingereicht" } }, false],
+    [ENTRY, { operation: "receipt_event_set", ...club, data: { event_id: eventId } }, false],
+    [ENTRY, { operation: "receipt_withdraw", ...club }, false],
+    ["cai.finance.31.finance_views", { operation: "receipt_inbox", status: "all" }, true],
+    ["cai.finance.31.finance_views", { operation: "receipt_scan", ...club }, true],
+  ];
+  for (const [action_id, input, reading] of cases) {
+    test(String(input.operation), async () => {
+      const { client: reads } = service({ scan: scan({ status: "APPROVED", claim: approvedClaim() }) });
+      const client = {
+        ...reads,
+        async request(request: ComvenioApiRequest) {
+          if (request.method !== "GET") return structuredClone(full);
+          if (reading) return structuredClone(request.path === `/clubs/${clubId}/receipt-scans` ? [full] : full);
+          return reads.request(request);
+        },
+      } as ComvenioApiClient;
+      const set = toolSet(client);
+      const run = (over: Row = {}) => set.execute({ action_id, input: { club_id: clubId, ...input, ...over }, context: context(), capability_snapshot: treasurer });
+      let done = await run();
+      if (done.status === "confirmation_required") {
+        const { preview } = done.result as unknown as { preview: Preview };
+        done = await run({ confirmation: { preview_id: preview.preview_id, confirmation_token: preview.confirmation_token } });
+      }
+      const text = JSON.stringify(done.result);
+      for (const secret of [IBAN, holder, actorId, deviceId, "submitted_by", "processed_by", "account_holder", "member_copies", ...(reading ? [] : [memberId])]) expect(text, secret).not.toContain(secret);
+      const row = (Array.isArray(done.result) ? done.result[0] : done.result) as Row;
+      expect(row).toMatchObject({ id: scanId, status: "APPROVED", kind: "EXPENSE_CLAIM", suggestion: { position_id: positionId }, pending_action: { art: "settle", eingaben: { settled_on: "2026-12-24", money_account_id: cashId } } });
+      expect(row.claim).toMatchObject({ id: claimId, title: "Getränke Maifest", open_amount_cents: 123450, payout_wish: "TRANSFER" });
+      // Who reads a claim learns whose it is and whether a transfer is possible, not the account.
+      if (reading) expect(row.claim).toMatchObject({ member_id: memberId, has_bank_details: true });
+    });
+  }
+});
+
 describe("receipt_approve_claim: correcting an approved claim", () => {
   const approvedScan = (over: Row = {}, claimOver: Row = {}): Row => scan({ status: "APPROVED", claim: approvedClaim(claimOver), ...over });
   const correct = (over: Row = {}): Row => approve({ amount_cents: 100000, note: "Pfand abgezogen", ...over });
@@ -266,7 +332,7 @@ describe("receipt_approve_claim: correcting an approved claim", () => {
     const shown = await previewOf(set, correct());
     expect(shown.safe_summary).toBe(
       `Anerkannte Auslage „Getränke Maifest“ über 1.234,50 € berichtigen: bisher 1.234,50 € anerkannt, künftig 1.000,00 €, auf Position „Maifest“ (Haushaltsplan ${thisYear}). `
-      + "Es wird weniger anerkannt als eingereicht; das Mitglied liest die Begründung. "
+      + "Es wird weniger anerkannt als eingereicht. Das Mitglied liest die Begründung: „Pfand abgezogen“. "
       + "Im Journal entsteht noch nichts und es fließt kein Geld: Gebucht wird erst beim Erstatten (expense_claim_settle). "
       + "Das Mitglied erhält einen Hinweis mit beiden Beträgen.",
     );
@@ -298,7 +364,7 @@ describe("receipt_approve_claim: correcting an approved claim", () => {
   test("what the service would refuse gets no confirmation: a running payout, another plan, a paid claim, nothing new", async () => {
     const action = (minutes: number): Row => ({ art: "settle", plan_id: planId, lease_until: new Date(Date.now() + minutes * 60_000).toISOString() });
     const cases: [Row, Row, string, string][] = [
-      [approvedScan({ pending_action: action(4) }), correct(), "receipt_action_pending", "Nach etwa fünf Minuten"],
+      [approvedScan({ pending_action: action(4) }), correct(), "receipt_action_pending", "Bleibt es dabei, zuerst den begonnenen Schritt zu Ende führen; vorher lässt sich die Auslage nicht anerkennen."],
       [approvedScan({ assigned_plan_id: eventId }), correct(), "receipt_plan_fixed", "Haushaltsplan"],
       [approvedScan({ status: "BOOKED" }, { status: "PAID" }), correct(), "receipt_scan_processed", "erst nach dem Storno ihrer Buchung berichtigen: reverse, dann receipt_approve_claim, dann expense_claim_settle."],
       [approvedScan({}, { status: "PAID" }), correct(), "claim_not_submitted", "schon entschieden"],
@@ -314,7 +380,11 @@ describe("receipt_approve_claim: correcting an approved claim", () => {
       expect(visible(error).cause, code).toContain(words);
       expect(posts(), code).toHaveLength(0);
     }
-    // An action whose lease ran out: the service decides whether it can go.
+    // An action whose lease ran out: the service decides whether it can go, and with it the plan it held.
+    for (const over of [{ assigned_plan_id: eventId }, { assigned_plan_id: eventId, status: "PENDING_REVIEW", claim: claim() }] as Row[]) {
+      const input = over.status === undefined ? correct() : approve();
+      expect((await previewOf(toolSet(service({ scan: approvedScan({ pending_action: action(-1), ...over }) }).client), input)).safe_summary).toContain("anerk");
+    }
     expect((await previewOf(toolSet(service({ scan: approvedScan({ pending_action: action(-1) }) }).client), correct())).safe_summary).toContain("berichtigen");
   });
 
@@ -383,7 +453,7 @@ describe("receipt_attach: an entry that is booked already pays the claim", () =>
     );
     expect(effect(shown)).toEqual({
       type: "claim_payment", scan_id: scanId, claim_id: claimId, title: "Getränke Maifest", entry_id: suspectId, journal_number: 17, booking_date: `${thisYear}-01-02`, amount_cents: 123450,
-      open_cents: 123450, open_after_cents: 0, payouts: [], approves_claim: false, links_only: false, books_entry: false, reversal_reopens_claim: true,
+      open_cents: 123450, open_after_cents: 0, payouts: [], approves_claim: false, links_only: false, own_claim: false, books_entry: false, reversal_reopens_claim: true,
     });
     expect(posts()).toHaveLength(0);
     await call(set, confirmed(attach, shown));
@@ -440,7 +510,7 @@ describe("receipt_attach: an entry that is booked already pays the claim", () =>
     const { client } = service({ scan: approvedScan(), entries: [entry({ expense_cents: 50000 })], post: () => attached });
     const set = toolSet(client);
     const done = await call(set, confirmed(attach, await previewOf(set, attach)));
-    expect((done.result as Row).claim).toMatchObject({ claim_id: claimId, status: "APPROVED", open_amount_cents: 73450, payouts: [payout()] });
+    expect((done.result as Row).claim).toMatchObject({ id: claimId, status: "APPROVED", open_amount_cents: 73450, payouts: [payout()] });
     for (const secret of [IBAN, "Test Person"]) expect(JSON.stringify(done)).not.toContain(secret);
   });
 
@@ -622,7 +692,8 @@ describe("expense_claim_settle", () => {
     const { client, posts } = service({ claim: approvedClaim({ status: "PAID" }) });
     const error = await failure(call(toolSet(client), settle()));
     expect(error.detail).toBe("claim_not_approved");
-    expect(visible(error).cause).toBe("Es wurde nichts gebucht. Die Auslage gilt als erstattet, obwohl noch 1.234,50 € offen sind: Ihre Auszahlung wurde storniert, bevor der Dienst eine Auslage danach wieder öffnete. Den Betrag mit ihrer Quittung von Hand buchen (entry_create mit receipt_file_id).");
+    expect(visible(error).cause).toBe("Es wurde nichts gebucht. Die Auslage gilt als erstattet, obwohl noch 1.234,50 € offen sind: Ihre Auszahlung wurde storniert, bevor der Dienst eine Auslage danach wieder öffnete. "
+      + "Zuerst im Journal nachsehen, ob die Auszahlung seither schon neu gebucht wurde: „comvenio finance run plan-period journal“ mit plan_id. Steht sie dort, nichts mehr buchen. Nur wenn nicht, den Betrag mit ihrer Quittung von Hand buchen (entry_create mit receipt_file_id).");
     expect(posts()).toHaveLength(0);
   });
 
@@ -772,27 +843,119 @@ describe("expense_claim_settle", () => {
     expect(JSON.stringify(shown)).not.toContain(IBAN);
   });
 
-  test("not_paid_by: up to a thousand entries stand in the preview, in the summary by number or as a count when it gets too long", async () => {
-    const long = "Getränke, Grillfleisch und Semmeln für das große Vereinsfest am Sportheim";
-    const many = Array.from({ length: 1_000 }, (_, index) => entry({ id: `ab000001-0000-4000-8000-${String(index).padStart(12, "0")}`, journal_number: 1000 + index, expense_cents: 1000 }));
-    const euros = (value: number) => new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(value).replace(/\s/gu, " ");
-    for (const count of [8, 50, 1_000]) {
-      const entries = many.slice(0, count);
-      const { client } = service({ claim: approvedClaim({ title: long, payout_wish: "TRANSFER" }), position: position({ name: long }), booking: () => [allowed({ name: long })], entries });
-      const shown = await previewOf(toolSet(client), settle({ not_paid_by: entries.map((row) => row.id!) }));
+  const long = "Getränke, Grillfleisch und Semmeln für das große Vereinsfest am Sportheim";
+  const euros = (value: number) => new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(value).replace(/\s/gu, " ");
+  /** `count` entries in question; with long names and another wish the preview is as crowded as it gets. */
+  const crowded = (count: number, full = true) => {
+    const entries = Array.from({ length: count }, (_, index) => entry({ id: `ab000001-0000-4000-8000-${String(index).padStart(12, "0")}`, journal_number: 1000 + index, expense_cents: 1000 }));
+    const { client, posts } = service(full ? { claim: approvedClaim({ title: long, payout_wish: "TRANSFER" }), position: position({ name: long }), booking: () => [allowed({ name: long })], entries } : { entries });
+    return { entries, posts, set: toolSet(client), input: settle({ not_paid_by: entries.map((row) => row.id!) }) };
+  };
+
+  test("not_paid_by over MCP: every entry stands in the question with number, day and amount, or there is no confirmation", async () => {
+    for (const [full, atLeast] of [[true, 2], [false, 5]] as const) {
+      let asked = 0;
+      for (const count of [2, 3, 4, 5, 6, 7, 8, 9, 10, 50, 1_000]) {
+        const { entries, set, input, posts } = crowded(count, full);
+        const shown = await previewOf(set, input).catch((error: unknown) => error);
+        if (isConnectorError(shown)) {
+          expect([shown.code, visible(shown).cause], String(count)).toEqual(["CONFLICT", "Es wurde nichts gebucht. So viele Buchungen passen nicht einzeln in die Bestätigung, und ohne Nummer, Tag und Betrag jeder Buchung kann niemand die Frage beantworten. "
+            + "Bitte in der Comvenio-App beantworten und dort erstatten: Finanzen, „Belege“, Bereich „Offene Erstattungen“. Dort steht jede Buchung einzeln."]);
+        } else {
+          asked = count;
+          const { safe_summary: question } = shown as Preview;
+          expect(question.length).toBeLessThanOrEqual(1_000);
+          for (const row of entries) expect(question, String(count)).toContain(`Nr. ${row.journal_number} vom 02.01.${thisYear} über 10,00 €`);
+          expect(question).not.toContain("preview_effects");
+        }
+        expect(posts()).toHaveLength(0);
+      }
+      expect(asked).toBeGreaterThanOrEqual(atLeast);
+      expect(asked).toBeLessThan(50);
+    }
+  });
+
+  test("not_paid_by in the CLI: what the question cannot hold stands in preview_effects, each with number, day and amount", async () => {
+    for (const count of [50, 1_000]) {
+      const { entries, set, input, posts } = crowded(count);
+      const shown = await previewOf(set, input, cliContext());
       expect(shown.safe_summary.length).toBeLessThanOrEqual(1_000);
-      const together = `zusammen ${euros(count * 10)}, einzeln unter not_paid_by`;
-      expect(shown.safe_summary).toStartWith(count === 8
-        ? `Frage an den Menschen, der bestätigt: Hat eine dieser 8 Buchungen (${together}) diese Auslage schon bezahlt: Nr. ${entries.map((row) => row.journal_number).join(", ")}? `
-        : `Frage an den Menschen, der bestätigt: Hat eine dieser ${count} Buchungen zwischen Nr. 1000 und Nr. ${999 + count} (${together}) diese Auslage schon bezahlt? `);
-      expect(shown.safe_summary).toContain("Nur bestätigen, wenn keine davon; sonst wird sie doppelt bezahlt.");
-      // Day, amount and text of each stand in the effect.
-      expect((shown.effects.find((effect) => effect.type === "expense_claim_settle")!.not_paid_by as Row[]).map((row) => row.entry_id)).toEqual(entries.map((row) => row.id!));
+      expect(shown.safe_summary).toStartWith(`Frage an den Menschen, der bestätigt: Hat eine dieser ${count} Buchungen (zusammen ${euros(count * 10)}; jede einzeln mit Nummer, Tag und Betrag in preview_effects unter not_paid_by) diese Auslage schon bezahlt? Nur bestätigen, wenn keine davon; sonst wird sie doppelt bezahlt.`);
+      expect(shown.effects.find((effect) => effect.type === "expense_claim_settle")!.not_paid_by).toEqual(entries.map((row) => ({ entry_id: row.id!, journal_number: row.journal_number!, booking_date: row.booking_date!, amount_cents: 1000, description: "Auslage: Getränke Maifest" })));
+      expect(posts()).toHaveLength(0);
+    }
+  });
+
+  test("many payouts: the sentence names each with its day or count and total, and points to preview_effects only where they arrive", async () => {
+    const payouts = Array.from({ length: 40 }, (_, index) => payout({ entry_id: `ab000002-0000-4000-8000-${String(index).padStart(12, "0")}`, journal_number: 1000 + index, amount_cents: 1000 }));
+    const paid = { status: "APPROVED", open_amount_cents: 83450, payouts, budget_position_id: positionId } as Row;
+    const attach: Row = { operation: "receipt_attach", scan_id: scanId, data: { entry_id: suspectId } };
+    for (const [input, state] of [
+      [settle(), { claim: approvedClaim(paid) }],
+      [approve({ amount_cents: 110000, note: "Pfand abgezogen" }), { scan: scan({ status: "APPROVED", claim: approvedClaim(paid) }) }],
+      [attach, { scan: scan({ status: "APPROVED", claim: approvedClaim(paid) }), entries: [entry({ expense_cents: 1000 })] }],
+    ] as [Row, Partial<State>][]) {
+      const words = String(input.operation);
+      const assistant = await previewOf(toolSet(service(state).client), input);
+      expect(assistant.safe_summary, words).toContain("ebucht sind davon schon 40 Buchungen, zusammen 400,00 €");
+      expect(assistant.safe_summary, words).not.toMatch(/unter payouts|preview_effects|Nr\. 1000/u);
+      const cli = await previewOf(toolSet(service(state).client), input, cliContext());
+      expect(cli.safe_summary, words).toContain("40 Buchungen, zusammen 400,00 € (jede einzeln in preview_effects unter payouts)");
+      expect(cli.effects.find((effect) => Array.isArray(effect.payouts))!.payouts, words).toEqual(payouts);
+    }
+  });
+
+  test("the note stands in the preview in its own words, for the approval and for the payout", async () => {
+    const settled = await previewOf(toolSet(service().client), settle({ note: "Bar übergeben  an der Kasse" }));
+    expect(settled.safe_summary).toContain("sie wartet dort auf die Freigabe. Notiz an der Buchung: „Bar übergeben an der Kasse“. ");
+    expect(settled.effects.find((effect) => effect.type === "expense_claim_settle")!.note).toBe("Bar übergeben  an der Kasse");
+    expect((await previewOf(toolSet(service().client), settle())).safe_summary).not.toContain("Notiz");
+    // Longer than the sentence holds: shortened nowhere. The CLI shows it in the data, elsewhere it has to be shorter.
+    const note = "Pfand abgezogen und Rechnung geteilt, ".repeat(12).trim();
+    for (const input of [settle({ note }), approve({ note })]) {
+      const { client, posts } = service({ claim: approvedClaim({ title: long, payout_wish: "TRANSFER" }), scan: scan({ claim: claim({ title: long }) }), position: position({ name: long }), booking: () => [allowed({ name: long })] });
+      const shown = await previewOf(toolSet(client), input, cliContext());
+      expect(shown.effects.some((effect) => effect.note === note)).toBe(true);
+      if (shown.safe_summary.includes(note)) { expect((await previewOf(toolSet(client), input)).safe_summary).toContain(note); continue; }
+      expect(shown.safe_summary).toContain("im Wortlaut in preview_effects unter note.");
+      expect(visible(await failure(call(toolSet(client), input))).cause).toContain("Die Begründung (note) passt nicht im Wortlaut in die Bestätigung. Bitte kürzer fassen.");
+      expect(posts()).toHaveLength(0);
+    }
+    for (const [input, nothing] of [[settle({ note: `Konto ${IBAN}` }), "Es wurde nichts gebucht."], [approve({ note: `Konto ${IBAN}` }), "Die Auslage wurde nicht anerkannt."]] as const) {
+      const answer = visible(await failure(call(toolSet(service().client), input)));
+      expect(answer.cause).toBe(`${nothing} Die Begründung (note) enthält eine Angabe, die keine Bestätigung zeigt, etwa eine IBAN, eine E-Mail-Adresse oder ein Kennwort. Bitte ohne sie schreiben.`);
+    }
+  });
+
+  test("the own claim of the person who confirms is allowed and said, in all three previews", async () => {
+    const attach: Row = { operation: "receipt_attach", scan_id: scanId, data: { entry_id: suspectId } };
+    for (const [submitted_by, own] of [[actorId, true], [actorId.toUpperCase(), true], [memberId, false], [null, false]] as const) {
+      for (const [input, state] of [
+        [settle(), { claim: approvedClaim({ submitted_by }) }], [approve(), { scan: scan({ claim: claim({ submitted_by }) }) }], [attach, { scan: scan({ status: "APPROVED", claim: approvedClaim({ submitted_by }) }) }],
+      ] as [Row, Partial<State>][]) {
+        const shown = await previewOf(toolSet(service(state).client), input);
+        expect(shown.safe_summary.includes("Es ist deine eigene Auslage."), `${input.operation} ${submitted_by}`).toBe(own);
+        expect(shown.effects.find((effect) => effect.own_claim !== undefined)!.own_claim).toBe(own);
+        expect(JSON.stringify(shown)).not.toContain(actorId);
+      }
+    }
+  });
+
+  test("an anonymized claim: nobody is told, so no preview promises it", async () => {
+    const attach: Row = { operation: "receipt_attach", scan_id: scanId, data: { entry_id: suspectId } };
+    // While the claim is open the service keeps the submitter as a pseudonym; the link to the member is gone.
+    for (const gone of [{ member_id: null }, { submitted_by: "00000000-0000-0000-0000-000000000000" }, { submitted_by: null }] as Row[]) {
+      for (const [input, state] of [
+        [settle({ note: "Bar übergeben" }), { claim: approvedClaim(gone) }], [approve({ amount_cents: 100000, note: "Pfand abgezogen" }), { scan: scan({ status: "APPROVED", claim: approvedClaim(gone) }) }],
+        [attach, { scan: scan({ status: "APPROVED", claim: approvedClaim(gone) }) }],
+      ] as [Row, Partial<State>][]) {
+        const shown = await previewOf(toolSet(service(state).client), input);
+        expect(shown.safe_summary, `${input.operation} ${JSON.stringify(gone)}`).not.toMatch(/Das Mitglied (erhält|liest)/u);
+      }
     }
   });
 
   test("not_paid_by: long names are shortened before the question gets no confirmation", async () => {
-    const long = "Getränke, Grillfleisch und Semmeln für das große Vereinsfest am Sportheim";
     const { client } = service({ claim: approvedClaim({ title: long, payout_wish: "TRANSFER" }), position: position({ name: long }), booking: () => [allowed({ name: long })], entries: [entry({ description: `Auslage: ${long}` })] });
     const set = toolSet(client);
     const short = `„${long.slice(0, 29)}…“`;
@@ -845,7 +1008,7 @@ describe("claims and receipts: every code of the service with its German sentenc
   const SETTLE: [number, string][] = [
     [404, "expense_claim_not_found"], [404, "receipt_scan_not_found"], [403, "receipt_move_refused"], [413, "receipt_too_large"],
     [409, "claim_nothing_open"], [409, "claim_maybe_paid"], [409, "claim_amount_changed"], [422, "default_department_missing"], [422, "default_department_plan"],
-    [409, "claim_not_approved"], [409, "claim_missing"], [409, "own_submission"], [409, "bank_details_required"], [409, "plan_closed"],
+    [409, "claim_not_approved"], [409, "claim_missing"], [409, "bank_details_required"], [409, "plan_closed"],
     [409, "receipt_scan_processed"], [409, "receipt_action_pending"], [409, "receipt_plan_fixed"], [409, "receipt_move_refused"], [409, "receipt_checksum_mismatch"],
     [409, "flow_node_changed"], [409, "journal_number_conflict"], [409, "transit_position_fixed"],
     [422, "correction_position_fixed"], [422, "position_required"], [422, "position_other_club"], [422, "position_not_in_period"], [422, "booking_date_in_future"],
@@ -854,7 +1017,7 @@ describe("claims and receipts: every code of the service with its German sentenc
     [422, "period_reported"], [422, "payment_day_in_closed_period"], [422, "cash_negative"], [422, "receipt_file_invalid"],
   ];
   const APPROVE: [number, string][] = [
-    [404, "receipt_scan_not_found"], [409, "receipt_scan_kind"], [409, "receipt_scan_processed"], [409, "own_submission"], [409, "receipt_action_pending"], [409, "receipt_plan_fixed"],
+    [404, "receipt_scan_not_found"], [409, "receipt_scan_kind"], [409, "receipt_scan_processed"], [409, "receipt_action_pending"], [409, "receipt_plan_fixed"],
     [409, "claim_missing"], [409, "claim_not_submitted"], [409, "plan_closed"], [409, "event_in_other_plan"], [409, "presale_plan_mismatch"],
     [422, "position_conflict"], [422, "position_required"], [422, "position_other_club"], [422, "event_required"], [422, "event_not_found"], [422, "plan_not_found"],
     [422, "amount_invalid"], [422, "note_required"],
@@ -878,6 +1041,8 @@ describe("claims and receipts: every code of the service with its German sentenc
     return visible(await failure(call(set, critical ? confirmed(input, await previewOf(set, input)) : input)));
   }
 
+  /** The way on in two sentences, for each step its own. */
+  const STEPS = ["receipt_action_pending", "receipt_plan_fixed"];
   for (const [input, codes, prefix] of [
     [settle(), SETTLE, "Es wurde nichts gebucht. "], [approve(), APPROVE, "Die Auslage wurde nicht anerkannt. "], [analyze, ANALYZE, "Es wurde keine Auswertung gestartet. "],
   ] as const) {
@@ -887,7 +1052,9 @@ describe("claims and receipts: every code of the service with its German sentenc
         expect(answer.code, code).toBe(PUBLIC[status]!);
         expect(answer.cause, code).toStartWith(prefix);
         expect(answer.cause.length, code).toBeGreaterThan(prefix.length + 20);
-        expect(answer.notes, code).toHaveLength(2);
+        // Every sentence arrives: none is too long for a note.
+        expect(answer.notes!.join(" "), code).toBe(answer.cause);
+        expect(answer.notes!.length, code).toBe(STEPS.includes(code) && input !== analyze ? 3 : 2);
         // A 403 and a 404 name no code, as everywhere in the connector.
         if (status !== 403 && status !== 404) expect(answer.detail, code).toBe(code);
         expect(JSON.stringify(answer), code).not.toContain("text of the service");
@@ -1028,8 +1195,8 @@ describe("claims and receipts: every code of the service with its German sentenc
       test(`${key}: receipt_scan_open`, async () => {
         const answer = await refusedBy(key, input, "receipt_scan_open: This file waits in the receipt inbox — assign it there");
         expect(answer).toMatchObject({ code: "CONFLICT", detail: "receipt_scan_open", cause: "" });
-        expect(answer.message).toBe("Es wurde nichts gebucht und nichts geändert. Dieser Beleg wartet noch im Belegeingang und wird nur von dort zugeordnet: eine Auslage mit receipt_approve_claim anerkennen und mit expense_claim_settle erstatten, einen Beleg des Vereins mit receipt_book buchen. Steht die Buchung schon im Journal, den Beleg mit receipt_attach an sie hängen.");
-        expect(toPublicError(new ConnectorClientError("x", answer), { lang: "en" }).message).toStartWith("Nothing was booked and nothing was changed. This receipt still waits in the receipt inbox and is assigned only from there:");
+        expect(answer.message).toBe("Es wurde nichts gebucht und nichts geändert. Dieser Beleg liegt im Belegeingang, ist keiner Buchung zugeordnet und wird nur von dort zugeordnet: eine Auslage mit receipt_approve_claim anerkennen und mit expense_claim_settle erstatten, einen Beleg des Vereins mit receipt_book buchen. Steht die Buchung schon im Journal, den Beleg mit receipt_attach an sie hängen. Ein abgelehnter Beleg lässt sich nicht mehr zuordnen: Die Datei neu hochladen und die neue Datei verwenden.");
+        expect(toPublicError(new ConnectorClientError("x", answer), { lang: "en" }).message).toStartWith("Nothing was booked and nothing was changed. This receipt lies in the receipt inbox, is assigned to no entry and is assigned only from there:");
       });
     }
   });
@@ -1096,6 +1263,43 @@ describe("claims and receipts: every code of the service with its German sentenc
     const answer = await refusal(attach, 409, "entry_already_reversed: The entry is reversed — it pays no claim");
     expect(answer).toMatchObject({ code: "CONFLICT", detail: "entry_already_reversed" });
     expect(answer.cause).toBe("Der Beleg wurde nicht angehängt. Die Buchung ist storniert, das Geld kam also zurück: Sie bezahlt keine Auslage. Eine andere Buchung wählen oder die Auslage mit expense_claim_settle erstatten.");
+  });
+
+  test("a stuck assignment: each step names the way that helps there", async () => {
+    const attach: Row = { operation: "receipt_attach", scan_id: scanId, data: { entry_id: suspectId } };
+    const cause = async (input: Row) => (await refusal(input, 409, `receipt_action_pending: {"actor": "${memberId}"}`)).cause;
+    // The payout is resumed only with the day and the account of the first attempt, whatever day it is.
+    const payoutCause = await cause(settle());
+    expect(payoutCause).toContain("auch an einem späteren Tag: seinen Tag (settled_on) und sein Geldkonto (money_account_id) ausdrücklich angeben, die übrigen unverändert lassen.");
+    expect(payoutCause).toContain("beleg-show <beleg-id>“ unter pending_action.");
+    const approval = await cause(approve());
+    expect(approval).toContain("zuerst den begonnenen Schritt zu Ende führen");
+    const attachment = visible(refusedLater(attach)).cause;
+    expect(attachment).toContain("mit derselben Buchung (entry_id) erneut versuchen");
+    for (const words of [approval, attachment, await cause(analyze)]) expect(words).not.toMatch(/denselben Angaben|settled_on/u);
+    const unknown = renderPublicError({ code: "OUTCOME_UNKNOWN", lang: "de", reason: "expense_claim_settle_unknown" }).cause!;
+    for (const words of ["settled_on", "money_account_id", "pending_action"]) expect(unknown).toContain(words);
+    const english = renderPublicError({ code: "OUTCOME_UNKNOWN", lang: "en", reason: "expense_claim_settle_unknown" }).cause!;
+    for (const words of ["settled_on", "money_account_id", "pending_action"]) expect(english).toContain(words);
+  });
+  const refusedLater = (input: Row): Error => {
+    const error = createConnectorError({ code: "CONFLICT", message: "x", detail: "receipt_action_pending", request_id: context().request_id, retryable: false });
+    noteClaimRefusal(`${ENTRY}:${String(input.operation)}`, error);
+    return error;
+  };
+
+  test("the sentences say what the service does: every unassigned expense, a rejected receipt, no second person", () => {
+    const words = (reason: string, lang: "de" | "en") => renderPublicError({ code: "CONFLICT", lang, reason }).message;
+    // claim_payouts.refuse_unassigned names every one, whatever its amount or text.
+    expect(words("claim_maybe_paid", "de")).toContain("Genannt wird jede davon, auch wenn Betrag oder Text nicht passen.");
+    expect(words("claim_maybe_paid", "de")).not.toContain("passende Ausgabe");
+    expect(words("claim_maybe_paid", "en")).toContain("Every one of them is named, even if its amount or text does not fit.");
+    expect(words("claim_maybe_paid", "en")).not.toContain("matching expense");
+    // receipts.refuse_open_scan: every state but ATTACHED and BOOKED, so a rejected receipt too.
+    expect(words("receipt_scan_open", "de")).toContain("Ein abgelehnter Beleg lässt sich nicht mehr zuordnen: Die Datei neu hochladen");
+    expect(words("receipt_scan_open", "en")).toContain("A rejected receipt cannot be assigned any more: upload the file again");
+    // receipt-capture v1 § 3: SELF_APPROVAL_ALLOWED, own_submission is never sent.
+    expect(CLAIM_REFUSAL_CODES).not.toContain("own_submission");
   });
 
   test("no sentence without a route, every code reviewed", () => {

@@ -215,8 +215,11 @@ export async function callFinance(
   }
   if (!challenge || !key) return first;
   if (options.confirm === false) return { confirmation_required: true, idempotency_key: key, ...first };
-  // receipt_attach with the receipt of a member's claim pays it, no payout follows: a person confirms.
-  if (Array.isArray(first.preview_effects) && first.preview_effects.some((effect) => isObject(effect) && effect.type === "claim_payment")) {
+  // receipt_attach with the receipt of a member's claim pays it, no payout follows: a person confirms. The effects say
+  // which receipt it is; a server that does not send them leaves it open, and then a person confirms too.
+  const attaches = actionId === "cai.finance.25.entry_correction" && input.operation === "receipt_attach";
+  const paysClaim = Array.isArray(first.preview_effects) ? first.preview_effects.some((effect) => isObject(effect) && effect.type === "claim_payment") : attaches;
+  if (paysClaim) {
     return { confirmation_required: true, idempotency_key: key, ...first, next_step: confirmCommand(challenge, key) };
   }
   return await client.confirm({ ...challenge, idempotency_key: key }) as JsonObject;
