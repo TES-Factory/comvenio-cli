@@ -52,6 +52,11 @@ def leaving(sim) -> None:
         teams = lambda club: f"select x.team_name, x.status from t2_club_team x join t2_club_invitation i on i.id = x.invitation_id where i.tournament_id = '{t}' and i.name = '{club}' order by 1"  # noqa: E731
         cli.order(c, "Hanna", "17", entry({"club_id": OTHER.id}, "Talflitzer"), says(f"{OTHER.name} ({OTHER.city})", name_öffentlich=f"{OTHER.name} U11"),
                   effect={teams(OTHER.name): [{"team_name": "Talflitzer", "status": "confirmed"}], invitation(OTHER): [{"status": "accepted"}]})
+        # A team typed by hand has no season of the team area; the guest club reads it all the same.
+        page = sim.call("Udo", "GET", f"/v2/tournaments/{t}/guest", club_id=OTHER.id).body
+        c.eq("von Hand eingetragen: ohne Saison", [(x["name"], x["team_season_id"]) for x in page["teams"]], [("Talflitzer", None)])
+        cli.read(c, "show nach dem Eintrag", "Udo", "18", {"operation": "show", "tournament_id": t}, page)
+        cli.read(c, "invitations nach dem Eintrag", "Udo", "18", {"operation": "invitations"}, sim.call("Udo", "GET", f"/v2/clubs/{OTHER.id}/tournament-invitations").body)
         cli.order(c, "Hanna", "17", entry({"name": "ESV Doppelbach"}, "Erste"), says("ESV Doppelbach", name_öffentlich="ESV Doppelbach U11"))
         cli.order(c, "Hanna", "17", entry({"name": "ESV Doppelbach", "other_club": True}, "Andere"), says("ESV Doppelbach", anderer=True, name_öffentlich="ESV Doppelbach U11 II"),
                   effect={teams("ESV Doppelbach"): [{"team_name": "Andere", "status": "confirmed"}, {"team_name": "Erste", "status": "confirmed"}]})

@@ -1,6 +1,6 @@
 {
  "felder": {
-  "Feature": "2026-12-20-5, SIM4 (prüft S4), Vertrag turnier-vereine v1 mit der Ergänzung v1.1",
+  "Feature": "2026-12-20-5, SIM4 (prüft S4), Vertrag turnier-vereine v1 mit der Ergänzung v1.1 und dem Entwurf v1.2",
   "Kennungen": "SIM-05, SIM-07, SIM-13",
   "Nachrechnung": "told.py liest jeden Satz einer Vorschau in einzelne Aussagen zurück, ein unverstandener Rest ist eine Abweichung; die erwarteten Aussagen, Empfänger, Namen und Bestände rechnen die Abschnitte aus dem Vertrag und den erfundenen Vereinen, ohne Code der CLI oder des Dienstes; gezählt wird gegen die drei Datenbanken, die Mitschrift der nachgebildeten Anbieter für Mail und Push und die Antworten des Dienstes; vor jeder Bestätigung steht eine Prüfsumme über alle Tabellen der drei Dienste"
  },
