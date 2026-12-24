@@ -421,18 +421,21 @@
    "grund": "honor_preview_outdated"
   },
   "DOKU-1": {
-   "regel": "start-certificate-job: der Auftrag endet, je Ehrung liegt eine PDF-Datei im Verein und steht bei der Ehrung; mit Vorlage aus der Vorlage, ohne Vorlage von der KI. Verschickt wird nichts.",
+   "regel": "start-certificate-job: der Auftrag endet, je Ehrung liegt eine PDF-Datei im Verein und steht bei der Ehrung; mit Vorlage aus der Vorlage, ohne Vorlage von der KI. Verschickt wird nichts. Ändert sich eine Ehrung vorher, startet nichts.",
+   "grund": "honor_preview_outdated",
    "aus_vorlage": 2,
    "von_ki": 1
   },
   "DOKU-2": {
-   "regel": "start-invitation-job: je offene Ehrung der Planung ein Brief als PDF, für verliehene keiner, außer sie sind genannt. Verschickt wird nichts."
+   "regel": "start-invitation-job: je offene Ehrung der Planung ein Brief als PDF, für verliehene keiner, außer sie sind genannt. Verschickt wird nichts. Wird eine Ehrung vorher verliehen, startet nichts.",
+   "grund": "honor_preview_outdated"
   },
   "DOKU-3": {
    "regel": "Eine neue Urkunde ersetzt die alte; mit dem Recht, Dateien der Abteilung zu verwalten, ist die alte Datei danach weg."
   },
   "DOKU-4": {
-   "regel": "bulk-delete-certificates und bulk-delete-invitations: Datei und Verweis sind weg, die Ehrung bleibt; ohne Dokument bleibt sie unberührt."
+   "regel": "bulk-delete-certificates und bulk-delete-invitations: Datei und Verweis sind weg, die Ehrung bleibt; ohne Dokument bleibt sie unberührt. Liegt inzwischen eine andere Datei an der Ehrung, wird nichts gelöscht.",
+   "grund": "honor_preview_outdated"
   },
   "DOKU-5": {
    "regel": "Der content-service löscht eine Datei nur mit set_rights_files in ihrer Abteilung endgültig. Ohne dieses Recht bleibt sie liegen; das sagt die Vorschau vorher und die Antwort danach."

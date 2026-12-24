@@ -244,7 +244,8 @@ async def job_run(job: dict, user: str, token: str) -> None:
         for path, body, key in parts:
             got = await real.post(f"{member}/{path}", json=body, headers={"Authorization": f"Bearer {key}"})
             got.raise_for_status()
-            results.append({k: v for k, v in got.json().items() if k != "generated"})
+            body = got.json()  # the certificates themselves are read from the files
+            results.append({**{k: v for k, v in body.items() if k != "generated"}, "sources": sorted(x["template_source"] for x in body.get("generated") or [])})
         job.update(status="completed", result=results)
     except Exception as error:  # noqa: BLE001 - a job that breaks is failed
         job.update(status="failed", error_message=f"{type(error).__name__}: {error}"[:500])

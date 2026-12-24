@@ -338,11 +338,15 @@ class Scenes:
         cli, silver = self.cli, title(25, "Silberne Ehrennadel")
         three = honors(("anna", silver), ("bernd", silver), ("ida", title(50, "50 Jahre")))
         with self.run.step("vera", "DOKU-1", "Urkunden erzeugen (45): Dateien entstehen, der Auftrag endet") as (c, out):
-            jobs, at = len(state()["jobs"]), sent_now()
+            jobs, at, why = len(state()["jobs"]), sent_now(), W["DOKU-1"]["grund"]
+            rename = lambda name: rows("update member_honors set title = %s where id = %s", name, three[1])  # noqa: E731
+            out["geändert"] = cli.refused(c, "vera", 45, {"honor_ids": three}, "CONFLICT", why, between=lambda: rename("Ehrennadel")).said
+            rename(silver)
             got = cli.order(c, "vera", 45, {"honor_ids": three, "certificate_date": "2027-01-29", "date_format": "de_long"}, ("Lässt 3 Urkunden erzeugen", "29.01.2027", "ohne Vorlage gestaltet die KI", "nichts verschickt"), ("creates", 3))
             c.eq("Antwort", (got.get("status"), got.get("complete"), got.get("requested_count"), got.get("accepted_count")), ("started", True, 3, 3))
             job = self.ended(c, jobs, "certificate", three)
             c.eq("Fehler im Auftrag", [r.get("errors") for r in job["result"]], [[]])
+            c.eq("Grundlage der Urkunden", [r.get("sources") for r in job["result"]], [["ai_generated"] * W["DOKU-1"]["von_ki"] + ["chain_default_template"] * W["DOKU-1"]["aus_vorlage"]])
             self.files(c, three, "certificate", "Urkunde")
             listed = {x["id"]: x["certificate_file_id"] for x in cli.read(c, "vera", 31, {})["items"]}
             c.eq("die Liste zeigt die neuen Dateien", [listed.get(x) for x in three], [str(one("select certificate_file_id as f from member_honors where id = %s", x)["f"]) for x in three])
@@ -350,7 +354,8 @@ class Scenes:
         with self.run.step("vera", "DOKU-2", "Einladungen erzeugen (46): Briefe für offene Ehrungen der Planung") as (c, out):
             plan, jobs, at = self.planning("Ehrungsabend"), len(state()["jobs"]), sent_now()
             ida, others = three[2], [x for x in self.items(plan["id"]) if x != three[2]]
-            rows("update member_honors set honored_at = '2026-12-01T12:00:00Z' where id = %s", ida)
+            award = lambda: rows("update member_honors set honored_at = '2026-12-01T12:00:00Z' where id = %s", ida)  # noqa: E731
+            out["geändert"] = cli.refused(c, "vera", 46, {"planning_id": str(plan["id"])}, "CONFLICT", W["DOKU-2"]["grund"], between=award).said
             got = cli.order(c, "vera", 46, {"planning_id": str(plan["id"])}, ("Lässt 2 Einladungen als PDF erzeugen", "29.01.2027", "Verschickt wird nichts"), ("creates", 2))
             c.eq("Antwort", (got.get("status"), got.get("complete"), sorted(x["honor_id"] for x in got.get("honors", []))), ("started", True, sorted(others)))
             self.ended(c, jobs, "invitation", others)
@@ -372,6 +377,9 @@ class Scenes:
         with self.run.step("vera", "DOKU-4", "Urkunden und Einladungen löschen (47)") as (c, out):
             without = honors(("franz", silver))[0]
             file = self.files(c, three[:1], "certificate", "vorher")[0]
+            other = lambda which: rows("update member_honors set certificate_file_id = %s where id = %s", which, three[0])  # noqa: E731
+            out["geändert"] = cli.refused(c, "vera", 47, {"kind": "certificate", "honor_ids": three[:1]}, "CONFLICT", W["DOKU-4"]["grund"], between=lambda: other(FILE["vorlage"])).said
+            other(file)
             got = cli.order(c, "vera", 47, {"kind": "certificate", "honor_ids": [three[0], without]}, ("Löscht 1 Urkunde", "für Anna Berger", "1 Ehrung hat keine Urkunde"), ("deletes", 1))
             c.eq("Antwort", (got.get("complete"), got.get("deleted_ids"), got.get("without_document_ids")), (True, [three[0]], [without]))
             c.eq("Verweis und Datei", (one("select certificate_file_id as f, deleted_at as d from member_honors where id = %s", three[0]), file in state()["files"]), ({"f": None, "d": None}, False))
