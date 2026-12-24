@@ -87,7 +87,9 @@ const preview = z.object({
   confirmation_required: z.literal(true),
   preview: z.object({
     preview_id: uuid, confirmation_token: z.string().max(512), action_id: z.string().max(100), operation: z.string().max(40),
-    subject: z.string().max(200), summary: z.string().max(1000), expires_at: dateTime, availability: z.array(z.never()),
+    subject: z.string().max(200), summary: z.string().max(1000), expires_at: dateTime,
+    // Always empty: no free time is asked for a plan or a block. A closed item type, or the output counts as open.
+    availability: z.array(uuid).max(0),
     effects: z.array(z.object({ type: z.string().max(60), risk_class: z.string().max(40).optional(), enabled: z.boolean().optional(), recoverable: z.boolean().optional() })).max(10),
   }),
 });
