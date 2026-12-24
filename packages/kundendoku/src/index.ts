@@ -116,27 +116,29 @@ const PREPARED: readonly Prepared[] = INDEX.map((entry) => {
 /** True when the edit distance of a and b is at most 2 — O(length), not O(length²). */
 export function withinTwoEdits(a: string, b: string): boolean {
   if (Math.abs(a.length - b.length) > MAX_DISTANCE) return false;
-  const width = MAX_DISTANCE;
-  let previous = new Map<number, number>();
-  for (let j = 0; j <= Math.min(b.length, width); j += 1) previous.set(j, j);
+  // Two rows of the band around the diagonal: the place k stands for column i - MAX_DISTANCE + k. Plain numbers, because
+  // this runs for every word of the index.
+  const width = 2 * MAX_DISTANCE + 1;
+  let previous: number[] = Array.from({ length: width }, (_, k) => k < MAX_DISTANCE ? Infinity : k - MAX_DISTANCE);
+  let current: number[] = new Array<number>(width).fill(Infinity);
   for (let i = 1; i <= a.length; i += 1) {
-    const current = new Map<number, number>();
     let best = Infinity;
-    for (let j = Math.max(0, i - width); j <= Math.min(b.length, i + width); j += 1) {
-      const value = j === 0
-        ? i
-        : Math.min(
-          (previous.get(j) ?? Infinity) + 1,
-          (current.get(j - 1) ?? Infinity) + 1,
-          (previous.get(j - 1) ?? Infinity) + (a[i - 1] === b[j - 1] ? 0 : 1),
-        );
-      current.set(j, value);
-      best = Math.min(best, value);
+    for (let k = 0; k < width; k += 1) {
+      const j = i - MAX_DISTANCE + k;
+      let value = Infinity;
+      if (j === 0) value = i;
+      else if (j > 0 && j <= b.length) {
+        value = previous[k]! + (a.charCodeAt(i - 1) === b.charCodeAt(j - 1) ? 0 : 1);
+        if (k + 1 < width) value = Math.min(value, previous[k + 1]! + 1);
+        if (k > 0) value = Math.min(value, current[k - 1]! + 1);
+      }
+      current[k] = value;
+      if (value < best) best = value;
     }
     if (best > MAX_DISTANCE) return false;
-    previous = current;
+    [previous, current] = [current, previous];
   }
-  return (previous.get(b.length) ?? Infinity) <= MAX_DISTANCE;
+  return previous[b.length - a.length + MAX_DISTANCE]! <= MAX_DISTANCE;
 }
 
 /** Index hits for a text: id, titles, keywords and domains of both languages, best first. */
