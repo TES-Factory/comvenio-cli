@@ -59,7 +59,8 @@ def rosters(sim) -> None:
             cli.do("Hanna", "17", mine(key, "confirm"))
         planned = {"operation": "create", "title": NEXT, "preset": "fussball_liga", "starts_at": ought.berlin(2028, 10, 7, 10), **line}
         cli.never(c, "eine zweite geplante Ausgabe derselben Linie", "Hanna", "03", planned, "CONFLICT", "schon eine geplante Ausgabe")
-        cli.do("Hanna", "05", {"operation": "start", "tournament_id": t, "seed": 18})
+        for step in ({"operation": "open"}, {"operation": "start", "seed": 18}):
+            cli.do("Hanna", "05", {**step, "tournament_id": t})
         first, t = t, edition(NEXT, ought.berlin(2028, 10, 7, 10), line)
         club = lambda name, cid, status, teams, invited=False: {"club_id": cid, "name": name, "status": status, "teams": teams, "invited": invited}  # noqa: E731
         listed = lambda got: sorted(({k: v for k, v in x.items() if k != "logo_url"} for x in got["clubs"]), key=lambda x: x["name"])  # noqa: E731

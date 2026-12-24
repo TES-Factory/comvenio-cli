@@ -31,9 +31,11 @@ def viewing(sim) -> None:
         game = evening.game(VERA)
         ref, rival = f"w-1-{game['table_no']}", next(n for n, e in evening.entries.items() if e["id"] in (game["home"]["entry_id"], game["away"]["entry_id"]) and n != FIRST)
         cli.never(c, "Udo ist mit einem anderen Verein verbunden", "Udo", "16", order("games", round=1), "NOT_FOUND", "den du im verbundenen Verein sehen darfst")
+        # turnier-rahmen v4 §2.4: whoever the management typed in, without an account, stays a number until the club lifts that
+        spoken = {e["id"]: f"Paar {e['start_no']}" if n in TYPED else n for n, e in evening.entries.items()}
         for person in ("Helga", "Vera", "Olaf"):
-            c.eq(f"{person}: zwei Spiele mit Namen", sorted((x["ref"], x["home"]["label"], x["away"]["label"]) for x in games(person)),
-                 sorted((f"w-1-{g['table_no']}", *(next(n for n, e in evening.entries.items() if e["id"] == g[s]["entry_id"]) for s in ("home", "away"))) for g in evening.round()))
+            c.eq(f"{person}: zwei Spiele, Namen nur mit Konto", sorted((x["ref"], x["home"]["label"], x["away"]["label"]) for x in games(person)),
+                 sorted((f"w-1-{g['table_no']}", *(spoken[g[s]["entry_id"]] for s in ("home", "away"))) for g in evening.round()))
         side = "home" if game["home"]["entry_id"] == evening.entries[FIRST]["id"] else "away"
         other = "away" if side == "home" else "home"
         sheet = cli.do("Vera", "play", {"operation": "sheet_create", "game_id": game["id"], "partie_no": 1})
@@ -144,4 +146,5 @@ def viewing(sim) -> None:
             c.eq(f"{person}: kein Name", [w for w in ("Jungblut", "Grünschnabel", "Lisl", "Nannerl") if w in told], [])
         c.eq("keine Sieger in der Chronik, keine Rangliste", (cli.ask("Helga", f"/v2/view/series/{jid}/chronicle", view=None)["honor_roll"][0]["winners"],
              cli.call("Helga", "16", {"operation": "rankings", "scope": "series", "series_id": jid}).result.get("rankings", {}).get("items")), ([], []))
-        c.ok("die Leitung sieht die Namen", "Jungblut" in cli.call("Hanna", "07", {"tournament_id": evening.t}).out)
+        c.eq("die Leitung sieht die Namen bei den Einträgen, nicht bei den Spielen",
+             ["Jungblut" in cli.call("Hanna", action, {**({"operation": "show"} if action == "03" else {}), "tournament_id": evening.t}).out for action in ("03", "07")], [True, False])
