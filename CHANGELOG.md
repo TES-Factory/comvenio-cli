@@ -9,6 +9,12 @@ Die Einträge folgen
 
 ### Fixed
 
+- `cai.turnier.16.view` mit `ticker` endete bei Tennis und Fußball mit `UPSTREAM_UNAVAILABLE`, sobald ein Spiel bestätigt
+  war. Der Ticker aller drei Sportarten kommt jetzt vollständig an.
+- `cai.turnier.03.tournament` mit `delete` konnte ein laufendes Turnier nie löschen, weil die Angabe `confirm` nicht
+  mitging. Sie ist jetzt wahlfrei und wird übergeben.
+- Einladungen in `cai.turnier.11.registration` (`invitations_create`, `invitations_list`, `invitation_revoke`) ließ das CLI auch mit
+  geringeren Rechten zu; der Dienst lehnte sie dann ab. Beide verlangen jetzt das Recht, Turniere zu verwalten.
 - Bricht die Verbindung ab, bevor die Antwort einer schreibenden Action ankommt, auch erst hinter dem Gateway, oder
   gehört die Antwort nicht zu dieser Anfrage oder ist nicht lesbar, melden `action confirm` und `action call` jetzt `OUTCOME_UNKNOWN` („Stand prüfen, nicht wiederholen“) statt
   `UNKNOWN_ERROR` oder `USAGE_ERROR`. Befund B-2026-12-22-18-143.
@@ -25,6 +31,16 @@ Die Einträge folgen
 
 ### Added
 
+- Turnierbereich vollständig über CLI und MCP: Linien einer Serie mit Rhythmus und Terminvorschlag (`cai.turnier.19.tracks`),
+  Spielflächen mit Sperren und Verlegen (`cai.turnier.20.places`), Nachträge früherer Jahre (`cai.turnier.02.series`),
+  Spiele, Spielverlauf, Ranglisten, Chronik, direkter Vergleich, Daumendrücken und Widerspruch zu Ranglisten
+  (`cai.turnier.16.view`), Live-Stand lesen (`cai.turnier.15.matches`), Sicht der Spielenden und Widerspruch am Tisch
+  (`cai.turnier.12.play`), Vereine der letzten Ausgabe (`cai.turnier.17.clubs`) und öffentlicher Kader
+  (`cai.turnier.18.guest`).
+- Rundenzeiten, Linie, Altersgruppe, Mitmachen und Live-Stände in `cai.turnier.03.tournament`; Schutz vor doppelten und
+  überholten Eingaben (`client_op_id`, `expect_version`, `writer_gen`) beim Eintragen von Ergebnissen.
+- Anlagenpläne (`cai.object.10`), Sperren von Buchungsobjekten (`cai.object.11`) und die Suche nach freien Zeiten
+  (`cai.booking.13`).
 - Zahlungstagsvermerk in ein abgeschlossenes Jahr (Vertrag finanz-fluss v1.4 § 3): Die Vorschau von
   `cai.finance.46.payment_date` und `cai.finance.47.document_group` (Operation `note`) fragt die neue Prüfroute des
   Finanzdienstes (`POST …/payment-date-correction/check`, schreibt nichts) mit dem Körper, den der Vermerk senden wird.
