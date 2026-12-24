@@ -37,6 +37,8 @@ faults.FAULTS = {
                              "booked", ("PLAN-9",)),
     "abgeschaltet-fest": Fault("Eine Buchung auf einem abgeschalteten Objekt lässt sich nicht stornieren (B-2026-12-22-18-207)", OBJECTS + "crud/Object/ObjectReservation.py",
                                "if not db_object.is_active and not ends:", "if not db_object.is_active:", "booked", ("PLAN-10",)),
+    "buchung-ueberholt": Fault("Die Buchung schreibt das Spiel, ohne es unter einer Sperre neu zu lesen (B-2026-12-22-18-214)", SERVICE + "crud/match.py",
+                               "so that match and reservation agree.\n    db_match = await _get_match_by_id_for_update(db, match_id)", "so that match and reservation agree.\n    db_match = await get_match_by_id(db, match_id)", "booked", ("PLAN-11",)),
     # merged members
     "kapitaen-vergessen": Fault("Beim Zusammenführen behält der Kapitän das alte Mitglied (B-2026-12-22-27-105)", SERVICE + "routes/internal.py",
                                 '    "participant_captains": TournamentParticipant.captain_member_id,\n', "", "merged", ("MIT-1",)),
@@ -45,7 +47,11 @@ faults.FAULTS = {
     "loeschfrist-neu": Fault("Das Zusammenführen gilt als Änderung am Start, die Löschfrist beginnt neu", SERVICE + "routes/internal.py",
                              'flag_modified(row, "updated_at")', "pass", "merged", ("MIT-2",)),
     "mitglieder-an-gaeste": Fault("Die Mitglieder einer Mannschaft gehen auch an Gäste (B-2026-12-22-18-212)", SERVICE + "routes/teams.py",
-                                  '.model_copy(update={"members": []})', "", "merged", ("TEAM-1",)),
+                                  "    if await has_tournament_rights(authorization, tournament):\n        return TeamReadWithDetails.model_validate(team)", "    if True:\n        return TeamReadWithDetails.model_validate(team)", "merged", ("TEAM-1",)),
+    "spiel-ganz-an-gaeste": Fault("Ein einzelnes Spiel geht mit Schiedsrichter, Notizen und Konten auch an Gäste (B-2026-12-22-18-213)", SERVICE + "routes/matches.py",
+                                  "    if await has_tournament_rights(authorization, tournament):\n        return MatchReadWithDetails.model_validate(match)", "    if True:\n        return MatchReadWithDetails.model_validate(match)", "merged", ("TEAM-1",)),
+    "vorschlag-ganz-an-gaeste": Fault("Gäste sehen von einem Terminvorschlag mehr als Zeit, Ort und Seite", SERVICE + "utils/public_redaction.py",
+                                      "            if key in self_scheduling\n        }", "        } | self_scheduling", "merged", ("TEAM-1",)),
     "geloeschte-mitspieler": Fault("Die Mannschaft nennt auch gelöschte Mitglieder (B-2026-12-22-18-212)", SERVICE + "crud/team.py",
                                    "selectinload(TournamentTeam.members.and_(TournamentTeamMember.deleted_at.is_(None)))", "selectinload(TournamentTeam.members)", "merged", ("TEAM-1",)),
     # playing areas

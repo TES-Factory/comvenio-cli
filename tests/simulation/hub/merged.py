@@ -41,6 +41,15 @@ def squad(team: dict) -> list:
     return sorted((m["jersey_number"], m["member_id"]) for m in team["members"])
 
 
+def inside(x) -> list[str]:
+    """The fields for the management, wherever they stand in an answer."""
+    if isinstance(x, list):
+        return sorted({k for e in x for k in inside(e)})
+    if not isinstance(x, dict):
+        return []
+    return sorted({k for k in x if k in ("members", "notes", "referee", "created_by", "updated_by")} | {k for v in x.values() for k in inside(v)})
+
+
 def old_member(sim, name: str, team: str, member: str, number: int, gone: bool = False) -> None:
     """No way of the service writes the members of a team, they are there from earlier."""
     deleted = "'2026-09-02T08:00:00Z'" if gone else "null"
@@ -154,29 +163,55 @@ def merged(sim) -> None:
         c.eq("zweiter Aufruf", (got.status, got.body), (200, {"updated_rows": 0, "details": dict.fromkeys(amount, 0)}))
         c.eq("zweiter Aufruf: geschrieben", desk.changed(before, desk.prints()), [])
 
-    with run.step("Hanna (Turnierleitung), Vera (Mitglied), Noemi (ohne Rechte), Nora (ohne Verein), Udo (anderer Verein), ein Gast ohne Anmeldung", "TEAM-1", "alter Turnierbereich, GET /teams/{id}: die Mannschaft mit Bilanz und Spielen für alle, die ein öffentliches Turnier lesen; ihre Mitglieder nur für Personen, die Turniere sehen oder verwalten dürfen; Gelöschtes für niemanden (B-2026-12-22-18-212)") as (c, out):
+    with run.step("Hanna (Turnierleitung), Vera (Mitglied), Noemi (ohne Rechte), Nora (ohne Verein), Udo (anderer Verein), ein Gast ohne Anmeldung", "TEAM-1", "alter Turnierbereich, GET /teams/{id} und GET /matches/{id} eines öffentlichen Turniers: Bilanz, Spiele, Mannschaften und Sieger für alle; Mitglieder, Notizen, Schiedsrichter, Konten und Näheres zu Terminvorschlägen nur für Personen, die Turniere sehen oder verwalten dürfen; Gelöschtes für niemanden (B-2026-12-22-18-212, -213)") as (c, out):
+        rules = {"default_scheduling": "self_scheduled_with_deadlines"}
         pokal = stage.Older(sim, "Offener Vereinspokal", is_public=True)
         red, blue = (pokal.make("Hanna", "/teams/", {"name": n, "club_id": HOST.id, "tournament_id": pokal.t, "notes": "Trikots liegen im Keller"})["id"] for n in ("Rot", "Blau"))
-        wanda = PERSONS["Wanda"].member_id
-        for name, member, number, gone in (("red-7", STAYS, 7, False), ("red-10", VERAS, 10, False), ("red-11", wanda, 11, True)):
+        for name, member, number, gone in (("red-7", STAYS, 7, False), ("red-10", VERAS, 10, False), ("red-11", PERSONS["Wanda"].member_id, 11, True)):
             old_member(sim, name, red, member, number, gone)
         record = {"wins": 2, "draws": 1, "losses": 1, "goals_for": 7, "goals_against": 4}
         c.eq("Bilanz eintragen", pokal.send("Hanna", "PATCH", f"/teams/{red}", record).status, 200)
         home, away, dropped = (pokal.make("Hanna", "/matches/", {"tournament_id": pokal.t, "club_id": HOST.id, "team_home_id": one, "team_away_id": two})["id"] for one, two in ((red, blue), (blue, red), (red, blue)))
         c.eq("ein Spiel löschen", pokal.send("Hanna", "DELETE", f"/matches/{dropped}").status, 204)
-        ids = {PERSONS[p].member_id for p in PERSONS if PERSONS[p].member_id} | {OLD}
+        played = {"status": "completed", "score_home": 3, "score_away": 1, "winner_id": red, "referee": "Schorsch Pfeifer", "notes": "Flutlicht defekt"}
+        c.eq("ein Spiel eintragen", pokal.send("Hanna", "PATCH", f"/matches/{home}", played).status, 200)
+        runde = stage.Older(sim, "Offene Platzrunde", is_public=True, rules_config=rules)
+        runde.enter("Vera", "Wanda")
+        runde.start()
+        open_match = runde.match("Vera", "Wanda")
+        offer = {"starts_at": ought.berlin(2027, 12, 7, 18), "ends_at": ought.berlin(2027, 12, 7, 19), "location": "Platz am Bach"}
+        c.eq("Vera schlägt eine Zeit vor", runde.send("Vera", "POST", f"/matches/{open_match}/schedule/proposal", offer).status, 200)
+        proposer = next(s["participant_id"] for m in runde.matches() for s in m["sides"] if s["participant_name"] == PERSONS["Vera"].name)
+
+        ids = {OLD, *(i for p in PERSONS.values() for i in (p.id, p.member_id) if i)}
+        known = lambda got: sorted(i for i in ids if i in got.text)  # noqa: E731
         for person, entitled in (("Hanna", True), ("Vera", True), ("Noemi", False), ("Nora", False), ("Udo", False), (None, False)):
-            who = person or "Gast"
-            got = pokal.send(person, "GET", f"/teams/{red}")
-            if not c.eq(f"{who}: Antwort", got.status, 200):
-                c.bad[-1].update(antwort=repr(got))
+            who, answers = person or "Gast", {}
+            for what, path in (("Mannschaft", f"/teams/{red}"), ("Spiel", f"/matches/{home}"), ("offenes Spiel", f"/matches/{away}"), ("Spiel mit Vorschlag", f"/matches/{open_match}")):
+                got = pokal.send(person, "GET", path)
+                if c.eq(f"{who}, {what}: Antwort", got.status, 200):
+                    answers[what] = got.body
+                    if not entitled:
+                        c.eq(f"{who}, {what}: Felder nur für die Leitung, auch in verschachtelten Spielen und Mannschaften", inside(got.body), [])
+                        c.eq(f"{who}, {what}: Konten und Mitglieder", known(got), [])
+                else:
+                    c.bad[-1].update(antwort=repr(got))
+            if len(answers) < 4:
                 continue
-            team = got.body
-            c.eq(f"{who}: Mitglieder", squad(team), [(7, STAYS), (10, VERAS)] if entitled else [])
-            c.eq(f"{who}: Kennungen von Mitgliedern in der ganzen Antwort", sorted(i for i in ids if i in got.text), sorted([STAYS, VERAS]) if entitled else [])
+            team, done, still, offered = answers.values()
             c.eq(f"{who}: Tordifferenz und Spielzahl", (team["goal_difference"], team["matches_played"]), (7 - 4, 2 + 1 + 1))
             c.eq(f"{who}: Spiele zu Hause und auswärts, ohne das gelöschte", ([m["id"] for m in team["home_matches"]], [m["id"] for m in team["away_matches"]]), ([home], [away]))
-            c.eq(f"{who}: Notiz der Leitung", team["notes"], "Trikots liegen im Keller" if entitled else None)
+            c.eq(f"{who}: das Spiel mit Ergebnis", (done["is_completed"], done["has_score"], done["score_home"], done["score_away"], done["team_home"]["name"], done["team_away"]["name"], done["winner"]["name"]), (True, True, 3, 1, "Rot", "Blau", "Rot"))
+            c.eq(f"{who}: das Spiel ohne Ergebnis", (still["is_completed"], still["has_score"], still["score_home"], still["score_away"], still["team_home"]["name"], still["team_away"]["name"], still["winner"]), (False, False, None, None, "Blau", "Rot", None))
+            told = offered["schedule_metadata"]["self_scheduling"]
+            c.eq(f"{who}: der Vorschlag", (told["state"], told["proposed_by_participant_id"], ought.at(told["starts_at"]), ought.at(told["ends_at"]), told["location"]), ("proposed", proposer, ought.at(offer["starts_at"]), ought.at(offer["ends_at"]), offer["location"]))
+            c.eq(f"{who}: Näheres dazu", sorted(set(told) - {"state", "proposed_by_participant_id", "starts_at", "ends_at", "location"}), ["proposed_at"] if entitled else [])
+            if entitled:
+                c.eq(f"{who}: Mitglieder ohne das gelöschte", squad(team), [(7, STAYS), (10, VERAS)])
+                c.eq(f"{who}: Notizen, Schiedsrichter und wer es anlegte", (team["notes"], done["notes"], done["referee"], team["created_by"], done["created_by"], done["team_home"]["notes"]),
+                     ("Trikots liegen im Keller", "Flutlicht defekt", "Schorsch Pfeifer", PERSONS["Hanna"].id, PERSONS["Hanna"].id, "Trikots liegen im Keller"))
+        hidden_match = cup.matches()[0]["id"]
         for person, status in (("Noemi", 403), ("Udo", 403), (None, 401)):
-            c.eq(f"{person or 'Gast'}: Mannschaft eines nicht öffentlichen Turniers", cup.send(person, "GET", f"/teams/{teams[0]}").status, status)
+            for what, path in (("Mannschaft", f"/teams/{teams[0]}"), ("Spiel", f"/matches/{hidden_match}")):
+                c.eq(f"{person or 'Gast'}: {what} eines nicht öffentlichen Turniers", cup.send(person, "GET", path).status, status)
         out.update(personen=6)

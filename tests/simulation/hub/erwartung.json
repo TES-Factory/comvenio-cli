@@ -1,7 +1,7 @@
 {
  "dienste": {
-  "tournament": "b4b7c339d1fbe2f455a8cf679e2217f70252ade2",
-  "object": "06e534d154ebb887bdacb7f4f99eaf3eb83c98aa",
+  "tournament": "ae0a9b397633c463fefbf1d1bf0ac369dbccbf73",
+  "object": "d66756cd4cb0bdcc4b113e3ebf7730795b983806",
   "member": "f03f3c3b7bb4b40fe811212ac16d0c6f2a866353",
   "notify": "d96e0f6382037b18fcd2d01ab7a20c6e51287abc",
   "sim1": "86ea05436f6f934c50569f0387f1118973aea036"
@@ -23,6 +23,7 @@
   {"gegenstand": "PLAN-8", "stichtag": "2026-12-24"},
   {"gegenstand": "PLAN-9", "stichtag": "2026-12-24"},
   {"gegenstand": "PLAN-10", "stichtag": "2026-12-24"},
+  {"gegenstand": "PLAN-11", "stichtag": "2026-12-24"},
   {"gegenstand": "ORT-1", "stichtag": "2026-12-24"},
   {"gegenstand": "ORT-2", "stichtag": "2026-12-24"},
   {"gegenstand": "ORT-3", "stichtag": "2026-12-24"},

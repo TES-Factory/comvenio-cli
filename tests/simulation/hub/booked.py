@@ -2,10 +2,15 @@
 whoever changes the match alone, accepts an older proposal or switches the object off must not pull them apart."""
 from __future__ import annotations
 
+import json
+import time
+from concurrent.futures import ThreadPoolExecutor
+
 import desk
 import environment as env
 import ought
 import stage
+from calls import Caller, gateway
 from venue import UPDATE, hour
 from world import HOST
 
@@ -46,7 +51,7 @@ def booked(sim) -> None:
             c.ok(f"{what}: Antwort nennt „{word}“", word in str(got.code), got.code)
         c.eq(f"{what}: geschrieben", desk.changed(before, desk.prints()), [])
 
-    with run.step("Hanna (Turnierleitung), Rosa (nur Ergebnisse), Vera", "PLAN-8", "alter Turnierbereich, PATCH /matches/{id} an einem gebuchten Spiel: andere Zeit, anderer Ort, fremde Buchung und eigener Buchungsmerker werden abgelehnt, ein Ergebnis geht weiter (B-2026-12-22-18-205)") as (c, out):
+    with run.step("Hanna (Turnierleitung), Rosa (nur Ergebnisse), Vera", "PLAN-8", "alter Turnierbereich, PATCH /matches/{id} an einem gebuchten Spiel: andere Zeit, anderer Ort, auch nur in Worten, anderer Stand, fremde Buchung und eigener Buchungsmerker werden abgelehnt, ein Ergebnis geht weiter (B-2026-12-22-18-205)") as (c, out):
         for name in (east, west, middle):
             ids[name] = stage.court(sim, name, approval_required=name == middle)
         cup = stage.Older(sim, "Alte Platzrunde", rules_config={"default_scheduling": "self_scheduled_with_deadlines"})
@@ -64,6 +69,7 @@ def booked(sim) -> None:
             for what, status, changes in (
                     ("andere Zeit", 409, {"scheduled_time": at(12), "scheduled_end_time": at(13)}), ("nur ein späteres Ende", 409, {"scheduled_end_time": at(12)}),
                     ("anderer Ort", 409, {"resource_target_type": "object", "resource_target_id": ids[west]}), ("fremde Buchung", 409, {"reservation_id": foreign}),
+                    ("anderer Ortstext", 409, {"location": "Nebenplatz"}), ("anderer Stand der Planung", 409, {"schedule_status": "unscheduled"}),
                     ("Buchung herausnehmen", 409, {"reservation_id": None}), ("Merker auf die fremde Buchung", 400, {"schedule_metadata": {MARKER: {**marker, "reservation_id": foreign}}})):
                 refused(c, f"{what} als {person}", change(person, **changes), status)
         c.eq("dieselbe Zeit und Buchung noch einmal, dazu eine Notiz", change("Rosa", scheduled_time=at(10), scheduled_end_time=at(11), reservation_id=first, schedule_metadata={"Hinweis": "Bälle mitbringen"})().status, 200)
@@ -117,3 +123,40 @@ def booked(sim) -> None:
         c.eq("Helgas Buchung ist, wie sie war", reservation(training), was)
         c.eq("absagen kann Helga sie", moved(status="cancelled")().status, 200)
         c.eq("abgesagt", reservation(training), {**was, "status": "cancelled"})
+
+    with run.step("Hanna (Turnierleitung), zweimal zugleich", "PLAN-11", "alter Turnierbereich: während die Buchung beim object-service läuft, verschiebt jemand das Spiel; danach stehen Spiel und Buchung auf derselben Zeit (B-2026-12-22-18-214)") as (c, out):
+        duel = stage.Older(sim, "Alte Platzrunde zu zweit")
+        duel.enter("Vera", "Veit")
+        duel.start()
+        match = duel.match("Vera", "Veit")
+        plan = lambda h: duel.send("Hanna", "PATCH", f"/matches/{match}", {"scheduled_time": at(h), "scheduled_end_time": at(h + 1)})  # noqa: E731
+        c.eq("schon auf 14 Uhr gelegt, ohne Buchung", (plan(14).status, duel.row(match)["reservation_id"]), (200, None))
+        log = env.LOGS / "gateway.jsonl"
+        since = log.stat().st_size
+
+        def under_way() -> bool:
+            with log.open("rb") as file:
+                file.seek(since)
+                lines = file.read().decode("utf-8").split("\n")[:-1]
+            return any(x["kind"] == "fault" and x["method"] == "POST" and x["path"].startswith("object/object-reservations") for x in map(json.loads, lines))
+
+        second = Caller(sim.call.port, sim.call.prefix, sim.call.timeout)  # a connection of its own
+        gateway(faults={"object": "slow:8"})  # held on its way, the order itself is not changed
+        try:
+            with ThreadPoolExecutor(1) as other:
+                waiting = other.submit(second, "Hanna", "POST", f"/matches/{match}/resource-booking", {"object_id": ids[west], "starts_at": at(14), "ends_at": at(15), "create_reservation": True}, club_id=HOST.id)
+                for _ in range(600):
+                    if under_way() or waiting.done():
+                        break
+                    time.sleep(0.1)
+                c.ok("die Buchung ist unterwegs", under_way() and not waiting.done())
+                c.eq("inzwischen auf 16 Uhr verschoben", (plan(16).status, waiting.done(), ought.at(duel.row(match)["scheduled_time"])), (200, False, window(16)[0]))
+                got = waiting.result()
+        finally:
+            gateway(faults={})
+        c.eq("die Buchung kommt an", got.status, 200) or c.bad[-1].update(antwort=repr(got))
+        row = duel.row(match)
+        there = reservation(row["reservation_id"])
+        c.eq("es gilt die Zeit der Buchung: im Spiel", (row["resource_target_id"], ought.at(row["scheduled_time"]), ought.at(row["scheduled_end_time"])), (ids[west], *window(14)))
+        c.eq("und in der Buchung", (there["object_id"], there["start_time"], there["end_time"], there["status"], there["gone"]), (ids[west], *window(14), "approved", False))
+        c.eq("danach ist das Spiel fest", plan(16).status, 409)
