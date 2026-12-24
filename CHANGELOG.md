@@ -9,6 +9,9 @@ Die Einträge folgen
 
 ### Fixed
 
+- Bricht die Verbindung ab, bevor die Antwort einer schreibenden Action ankommt, auch erst hinter dem Gateway, oder
+  gehört die Antwort nicht zu dieser Anfrage oder ist nicht lesbar, melden `action confirm` und `action call` jetzt `OUTCOME_UNKNOWN` („Stand prüfen, nicht wiederholen“) statt
+  `UNKNOWN_ERROR` oder `USAGE_ERROR`. Befund B-2026-12-22-18-143.
 - Vorschau eines Zahlungstagsvermerks innerhalb eines abgeschlossenen Jahres (`WITHIN`): Der Schlusssatz sagte, es
   änderten sich „nur“ Kassenbuch und Tagesbestände; neue Exporte des Jahres führen den Vermerk aber in
   `zahlungsvermerke.csv`. Er lautet jetzt „Im Jahr 2022 ändern sich Kassenbuch und Tagesbestände, und neue Exporte von
