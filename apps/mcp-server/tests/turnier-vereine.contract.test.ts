@@ -214,6 +214,31 @@ describe("reading clubs and teams", () => {
     }
   });
 
+  test("a team whose details are erased is still read (30 days after the end, or anonymized: contract v1, section 11)", async () => {
+    const erased = { name: null, message: null, reported_by: null, roster: [], roster_public_ok: false };
+    const wipe = (list: Row[]) => list.forEach((entry) => Object.keys(erased).forEach((key) => { if (key in entry) entry[key] = erased[key as keyof typeof erased]; }));
+    const reported = (page: Row) => (page.teams = [structuredClone(answers.team_guest!.body as Row)]) as Row[];
+    const all = [["overview", HOST, clubs, { operation: "overview", tournament_id: CUP }, (body: Row) => (body.clubs as Row[]).flatMap((entry) => entry.teams as Row[])],
+      ["team", HOST, clubs, { operation: "team", team_id: LIONS }, (body: Row) => [body]],
+      ["team_guest", GUEST, guest, { operation: "show", team_id: LIONS }, (body: Row) => [body]],
+      ["guest_show", GUEST, guest, { operation: "show", tournament_id: CUP }, reported],
+      ["guest_invitations", GUEST, guest, { operation: "invitations" }, (body: Row) => (body.invitations as Row[]).flatMap(reported)],
+    ] as [string, string, Action, Row, (body: Row) => Row[]][];
+    for (const [name, own, action, data, teams] of all) {
+      const answer = structuredClone(answers[name]!);
+      const found = teams(answer.body as Row);
+      expect(found.length).toBeGreaterThan(0);
+      wipe(found);
+      const { result, status } = await connector(own, [answer]).call(action, data);
+      expect(status).toBe("completed");
+      expect(lost(answer.body, result as JsonValue)).toEqual([]);
+    }
+    const left = structuredClone(team("confirm"));
+    wipe([left.body as Row]);
+    expect((await connector(HOST, [left]).preview(clubs, input("withdraw", "withdraw", { team_id: LIONS, expected_version: Number((left.body as Row).version) }))).summary)
+      .toContain("Mannschaft „TSV Wiesenegg U11“ (TSV Wiesenegg)");
+  });
+
   test("every distance names its source, an answer without one does not", async () => {
     const read = (name: string) => READS.find(([entry]) => entry === name)!;
     const near: typeof READS = [read("calls"), read("call_show"), ["search_near", HOST, clubs, { operation: "search", tournament_id: about("search_near"), q: "tsv" }]];

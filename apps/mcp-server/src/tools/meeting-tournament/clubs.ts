@@ -172,7 +172,8 @@ const oClub = row({ club_id: uuid.nullable(), name: word.nullable(), logo_url: l
 const oPerson = row({ roster_id: uuid.nullable(), name: word, number: int.nullable(), captain: z.boolean(), hide: z.boolean() });
 /** One reported team, for the host with its review, for the club with its own state. */
 const oTeam = {
-  id: uuid, name: word, age_key: word.nullable(), roster_count: int, status: word, hints: words, reported_by: word.nullable(), reported_at: at,
+  // The entered name is gone once the details of a team are erased (30 days after the end); the public one stays.
+  id: uuid, name: word.nullable(), age_key: word.nullable(), roster_count: int, status: word, hints: words, reported_by: word.nullable(), reported_at: at,
   public_name: word.nullable(), version: int, roster_changed_at: at, invitation_id: uuid, message: text, club: oClub,
   entered_by_host: z.boolean(), roster_public_ok: z.boolean(), roster: z.array(oPerson).max(99),
 };

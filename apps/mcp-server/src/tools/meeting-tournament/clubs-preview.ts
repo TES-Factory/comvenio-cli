@@ -309,7 +309,7 @@ export async function clubsPreview(action: string, input: Row, context: RequestC
       .find((item) => row(item.invitation).id === team.invitation_id);
     to = page ? `an ${shown(row(page.host).name, "den Gastgeber")}` : "an den Gastgeber";
   }
-  const subject = `Mannschaft „${shown(team.name, "ohne Namen")}“ (${club})`;
+  const subject = `Mannschaft „${shown(team.name ?? team.public_name, "ohne Namen")}“ (${club})`;
   const count = typeof team.roster_count === "number" ? team.roster_count : 0;
   const namesFrom = (status: string) => count && team.roster_public_ok !== false ? publicNames(team.age_key ?? null, status) : "";
   if (op === "confirm") {
