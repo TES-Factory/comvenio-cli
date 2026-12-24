@@ -188,4 +188,56 @@ class Balls:
         return next(e["start_no"] for e in self.entries.values() if e["id"] == side["entry_id"])
 
 
+# ------------------------------------------------------------------------------------------------ the older area
+
+
+class Older:
+    """A tournament of the older area, whose tables do not begin with t2_. Commands of the CLI do what they can; what has none
+    goes to the service over the gateway, the way the web app sends it."""
+
+    def __init__(self, sim, title: str, **series: Any):
+        self.sim, self.title = sim, title
+        self.series = self.give("03.series_create", series={"title": title, "sport_key": "tennis", **series})["id"]
+        self.t = self.give("06.execution_create", series_id=self.series, execution={"title": f"{title}, dieses Jahr"})["id"]
+
+    def give(self, action: str, **order: Any) -> Any:
+        return self.sim.cli.do("Hanna", f"cai.tournament.{action}", order)
+
+    def send(self, person: str, method: str, path: str, body: Any = None) -> Any:
+        """The answer as it comes, a refusal too."""
+        return self.sim.call(person, method, path, body, club_id=world.HOST.id)
+
+    def make(self, person: str, path: str, body: dict) -> dict:
+        got = self.send(person, "POST", path, body)
+        if got.status not in (200, 201):
+            raise AssertionError(f"{person} POST {path}: {got!r}")
+        return got.body
+
+    def enter(self, *persons: str) -> None:
+        """Members enter themselves with their accounts, the management confirms them."""
+        self.give("12.status", tournament_id=self.t, status="registration")
+        for key in persons:
+            who = PERSONS[key]
+            made = self.make(key, f"/tournaments/{self.t}/participants", {
+                "name": who.name, "participant_kind": "individual", "origin": "host_club", "captain_user_id": who.id, "captain_member_id": who.member_id,
+                "members": [{"user_id": who.id, "member_id": who.member_id, "display_name": who.name, "role": "captain", "position": 0}]})
+            self.give("17.participant_reinstate", tournament_id=self.t, participant_id=made["id"])
+
+    def start(self) -> None:
+        if self.sim.rows(f"select status from tournaments where id = '{self.t}'")[0]["status"] != "registration":
+            self.give("12.status", tournament_id=self.t, status="registration")
+        self.give("19.start", tournament_id=self.t)
+
+    def matches(self) -> list[dict]:
+        return self.sim.cli.ask("Hanna", f"/tournaments/{self.t}/matches", view=None)
+
+    def match(self, *persons: str) -> str:
+        """The match of these two."""
+        names = {PERSONS[p].name for p in persons}
+        return next(m["id"] for m in self.matches() if {s["participant_name"] for s in m["sides"]} == names)
+
+    def row(self, match: str) -> dict:
+        return self.sim.rows(f"select * from tournament_matches where id = '{match}'")[0]
+
+
 assert set(base.PLAYERS) == {*VERA, *WANDA}

@@ -13,7 +13,7 @@ import driver
 import environment as env
 import ground
 
-SCENES = ("lines", "venue", "areas", "entering", "copying", "playing", "reporting", "helping", "unsure", "viewing", "annals", "rosters", "rights", "promises", "endings", "closing")
+SCENES = ("lines", "venue", "booked", "areas", "entering", "copying", "playing", "reporting", "helping", "unsure", "viewing", "annals", "merged", "rosters", "rights", "promises", "endings", "closing")
 PATIENCE = 900  # seconds; other runs may share this machine, so nothing the driver waits for ends sooner
 _fresh, _git, _wait = driver.fresh, driver.git, env.wait
 

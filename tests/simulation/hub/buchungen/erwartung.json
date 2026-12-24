@@ -1,0 +1,22 @@
+{
+ "pruefungen": [
+  {"gegenstand": "PLAN-1", "stichtag": "2026-12-24"},
+  {"gegenstand": "PLAN-2", "stichtag": "2026-12-24"},
+  {"gegenstand": "PLAN-3", "stichtag": "2026-12-24"},
+  {"gegenstand": "PLAN-4", "stichtag": "2026-12-24"},
+  {"gegenstand": "PLAN-5", "stichtag": "2026-12-24"},
+  {"gegenstand": "PLAN-6", "stichtag": "2026-12-24"},
+  {"gegenstand": "PLAN-7", "stichtag": "2026-12-24"},
+  {"gegenstand": "PLAN-8", "stichtag": "2026-12-24"},
+  {"gegenstand": "PLAN-9", "stichtag": "2026-12-24"},
+  {"gegenstand": "PLAN-10", "stichtag": "2026-12-24"},
+  {"gegenstand": "ORT-1", "stichtag": "2026-12-24"},
+  {"gegenstand": "ORT-2", "stichtag": "2026-12-24"},
+  {"gegenstand": "ORT-3", "stichtag": "2026-12-24"},
+  {"gegenstand": "ORT-4", "stichtag": "2026-12-24"},
+  {"gegenstand": "ORT-5", "stichtag": "2026-12-24"},
+  {"gegenstand": "ORT-6", "stichtag": "2026-12-24"},
+  {"gegenstand": "GEH-2", "stichtag": "2026-12-24"},
+  {"gegenstand": "NET-1", "stichtag": "2026-12-24"}
+ ]
+}

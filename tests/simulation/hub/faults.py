@@ -13,9 +13,8 @@ import environment as env
 import faults
 from faults import TOOLS, Fault
 
-COMMIT = base.EXPECT["dienste"]["tournament"]
-COPY = f"fault-tournament-{COMMIT[:10]}"  # beside the copy of the CLI
-SERVICE = f"../{COPY}/app/"
+COPY = {name: f"fault-{name}-{base.EXPECT['dienste'][name][:10]}" for name in ("tournament", "object")}  # beside the copy of the CLI
+SERVICE, OBJECTS = (f"../{COPY[name]}/app/" for name in ("tournament", "object"))
 ACCESS, HIDDEN = SERVICE + "v2/access.py", 'or (t.results_hidden and body.get("takeover"))'
 PREVIEW, VENUES = TOOLS + "hub-preview.ts", "apps/mcp-server/src/tools/booking-object-task/venue-preview.ts"
 
@@ -31,6 +30,24 @@ faults.FAULTS = {
                                "return { subject, summary, effects: [", "venue", ("PLAN-6",)),
     "dienst-ohne-neubuchung": Fault("Ist die alte Buchung gelöscht, lässt sich ein Spiel nicht neu buchen (B-2026-12-22-18-203)", SERVICE + "routes/matches.py",
                                     "deleted = _is_gone(exc)", "deleted = False", "venue", ("PLAN-7",)),
+    "gebucht-verschiebbar": Fault("Die allgemeine Änderung eines Spiels nimmt Zeit, Ort, Buchung und Merker an (B-2026-12-22-18-205)", SERVICE + "routes/matches.py",
+                                  "    _keep_the_booking(match, match_update)\n", "", "booked", ("PLAN-8",)),
+    "alter-vorschlag": Fault("Ein Vorschlag von vor der Buchung lässt sich noch annehmen (B-2026-12-22-18-210)", SERVICE + "crud/match.py",
+                             'raise ValueError("Only open matches can decide a schedule proposal")\n    if db_match.reservation_id is not None:', 'raise ValueError("Only open matches can decide a schedule proposal")\n    if False:',
+                             "booked", ("PLAN-9",)),
+    "abgeschaltet-fest": Fault("Eine Buchung auf einem abgeschalteten Objekt lässt sich nicht stornieren (B-2026-12-22-18-207)", OBJECTS + "crud/Object/ObjectReservation.py",
+                               "if not db_object.is_active and not ends:", "if not db_object.is_active:", "booked", ("PLAN-10",)),
+    # merged members
+    "kapitaen-vergessen": Fault("Beim Zusammenführen behält der Kapitän das alte Mitglied (B-2026-12-22-27-105)", SERVICE + "routes/internal.py",
+                                '    "participant_captains": TournamentParticipant.captain_member_id,\n', "", "merged", ("MIT-1",)),
+    "start-vergessen": Fault("Beim Zusammenführen behalten die Starts des neuen Bereichs das alte Mitglied (B-2026-12-22-27-105)", SERVICE + "routes/internal.py",
+                             "entry.members = [_renamed(member, str(old), str(new)) for member in entry.members]", "entry.members = list(entry.members)", "merged", ("MIT-2",)),
+    "loeschfrist-neu": Fault("Das Zusammenführen gilt als Änderung am Start, die Löschfrist beginnt neu", SERVICE + "routes/internal.py",
+                             'flag_modified(row, "updated_at")', "pass", "merged", ("MIT-2",)),
+    "mitglieder-an-gaeste": Fault("Die Mitglieder einer Mannschaft gehen auch an Gäste (B-2026-12-22-18-212)", SERVICE + "routes/teams.py",
+                                  '.model_copy(update={"members": []})', "", "merged", ("TEAM-1",)),
+    "geloeschte-mitspieler": Fault("Die Mannschaft nennt auch gelöschte Mitglieder (B-2026-12-22-18-212)", SERVICE + "crud/team.py",
+                                   "selectinload(TournamentTeam.members.and_(TournamentTeamMember.deleted_at.is_(None)))", "selectinload(TournamentTeam.members)", "merged", ("TEAM-1",)),
     # playing areas
     "falsche-flaeche": Fault("Die Vorschau nennt eine andere Spielfläche", PREVIEW, "const place = pick(existing, input.place_id);", "const place = existing[0]!;", "areas", ("ORT",)),
     "schon-da": Fault("Was aus dem Plan schon da ist, fehlt in der Vorschau", PREVIEW, "const there = wanted.length - added.length;", "const there = 0;", "areas", ("ORT-4",)),
@@ -122,8 +139,9 @@ faults.FAULTS = {
 }
 
 _export = env.export
-env.export = lambda service, commit, name=None: _export(service, commit, name or (COPY if service == "tournament" else None))
+env.export = lambda service, commit, name=None: _export(service, commit, name or COPY.get(service))
 
 if __name__ == "__main__":
-    env.export("tournament", COMMIT)  # before the first fault looks for its file
+    for service in COPY:  # before the first fault looks for its file
+        env.export(service, base.EXPECT["dienste"][service])
     sys.exit(faults.main())

@@ -1,0 +1,53 @@
+{
+ "felder": {
+  "Feature": "2026-12-15-turnier-hub-neu, SIM8 (prüft S8), Verträge turnier-hub-oberflaeche v1 bis v6, turnier-ansicht bis v7, objekt-anlage v1, turnier-vereine bis v1.2 und Entwurf v1.3",
+  "Kennungen": "SIM-05, SIM-07, SIM-13",
+  "Nachrechnung": "hear.py liest jeden Satz einer Vorschau in einzelne Aussagen zurück, ein unverstandener Rest ist eine Abweichung; ought.py rechnet Zeiten und Belegung aus den Regeln der Verträge, ohne Code der CLI oder der Dienste; verglichen wird mit den vier Datenbanken und den Antworten der Dienste; vor und nach jedem Auftrag steht eine Prüfsumme über alle Tabellen, jede geänderte Tabelle muss erwartet sein"
+ },
+ "geprueft": {
+  "object": {
+   "feature": "Befund B-2026-12-22-18-207, object-service #53",
+   "hinweis": "Der geprüfte Commit ist der Kopf von object-service #53 (Zweig fix/inactive-object-and-foreign-department). Bedient wird der Dienst über comvenio-cli {cli}; dort liegen auch Treiber und Erwartungsliste. Außerhalb von tests/simulation/hub ist dieser Stand gleich feature/tournament-hub-actions @ f4b086b15253d140a49e83bfd6de58de489bf8a4 (Pull Request 495). Was #53 ändert, prüft PLAN-10: Eine Buchung auf einem abgeschalteten Objekt lässt sich absagen, und ein dort gebuchtes Spiel lässt sich umbuchen; sonst bleibt sie, wie sie ist."
+  }
+ },
+ "ergebnisse": {
+  "PLAN-1": "Plan der Anlage anlegen und lesen",
+  "PLAN-2": "Plan ändern; Überschneidung, doppelter Name, alte Fassung",
+  "PLAN-3": "freie Zeiten prüfen und suchen",
+  "PLAN-4": "Sperren und ihre Folgen für neue, verlängerte, verlegte und umbenannte Buchungen",
+  "PLAN-5": "Sperren aufheben, Plan löschen",
+  "PLAN-6": "Bestätigung einer Sperre gilt nur für das, was die Vorschau nannte",
+  "PLAN-7": "alter Turnierbereich: Spiel neu buchen, auch nach gelöschter Buchung (B-2026-12-22-18-203)",
+  "PLAN-8": "alter Turnierbereich: ein gebuchtes Spiel ändert Zeit, Ort und Buchung nur auf dem Weg der Buchung, ein Ergebnis geht weiter (B-2026-12-22-18-205)",
+  "PLAN-9": "alter Turnierbereich: ein Terminvorschlag bewegt kein gebuchtes Spiel (B-2026-12-22-18-210)",
+  "PLAN-10": "Umbuchen von einem abgeschalteten Objekt weg; dort sonst keine Änderung (B-2026-12-22-18-207)",
+  "ORT-1": "Spielflächen anlegen und lesen",
+  "ORT-2": "Spielflächen umbenennen und ordnen",
+  "ORT-3": "sperren und freigeben, Grund nur für die Leitung; der erste Grund bleibt",
+  "ORT-4": "Spielflächen aus dem Plan übernehmen",
+  "ORT-5": "Plan lösen, Spielflächen löschen",
+  "ORT-6": "Teile eines Fußballfelds",
+  "GEH-2": "Protokoll des Connectors und Ablage der CLI nach Schlüsseln, Links, Anmeldungen und Kadernamen durchsucht",
+  "NET-1": "wohin Dienste, Connector und CLI gefragt haben"
+ },
+ "hinweise": [
+  "Ein Teil des Laufs der CLI, mit demselben Treiber: nur Buchungen, Plan der Anlage, Sperren und Umbuchen (Abschnitte venue, booked, areas), dazu die Mitschrift aller Verbindungen (NET-1). Rechte einzelner Personen an Objekten (RECHT-2, RECHT-3, RECHT-5) und die Suche durch alle Ausgaben (GEH-1, GEH-3) gehören zu den vollen Läufen.",
+  "Echt: comvenio-cli und Connector {cli}, tournament-service {tournament}, object-service {object}, member-service {member} und notify-service {notify}, PostgreSQL 18 und Redis. {befehle} Aufrufe der CLI, jeder ein eigener Prozess.",
+  "Nachgebildet mit dem Aufbau von SIM1 ({sim1}) und SIM4 (tests/simulation/clubs): Anmeldung, Gateway, Rollen, Vereine, Benutzer, dazu Resend und die Push-Anbieter hinter einem sperrenden Proxy. Kein Aufruf verließ den Rechner. Alle Vereine, Personen und Zugänge sind erfunden.",
+  "Geprüfter Commit",
+  "Die CLI ist wie auf einem Server mit einem Maschinenzugang angemeldet, nicht über den Browser; je Person gelten eigene Rechte und eigene Scopes.",
+  "Die Dienste stehen fest auf einem Stand. Beim tournament-service ist es b4b7c33 (Pull Request 134 auf origin/dev aef0ea8, enthält 133), beim object-service 06e534d (Pull Request 53 auf 2149e08), beide noch nicht zusammengeführt; der object-service lief mit den bisher installierten Paketen python-dotenv 1.0.1 und python-multipart 0.0.6 statt 1.2.2 und 0.0.31. Auf origin/dev ist seit dem hier genutzten Stand beim object-service (e2e120b) das Zusammenführen von Mitgliedern geändert; das ist nicht Teil dieses Laufs.",
+  "Behoben und hier geprüft: B-2026-12-22-18-207 (PLAN-10), dazu an den Buchungen -176 (PLAN-4), -203 (PLAN-7), -205 (PLAN-8) und -210 (PLAN-9).",
+  "PLAN-7 bis PLAN-10 rufen den alten Turnierbereich dort direkt am Dienst auf, wo die CLI keinen Befehl hat (Buchen und allgemeines Ändern eines Spiels, Terminvorschläge); Reihe, Turnier und Start kommen über cai.tournament.*. Dass die alte Buchung erst zwischen Lesen und Absagen verschwindet, ist nicht nachgestellt.",
+  "Keine Ansicht erwartet: Die CLI hat keine Oberfläche.",
+  "Nicht geprüft: Reihen von Buchungen, Freigabe und Ablehnung über die Oberfläche, der echte Gateway und role-service, zwei Aufträge im selben Augenblick."
+ ],
+ "kleinigkeiten": [
+  {
+   "gegenstand": "PLAN-2",
+   "art": "unclear",
+   "beobachtung": "Eine Ablehnung durch das Eingabeschema trägt einen englischen Rahmen („Invalid arguments for tool … at input.…“) um den deutschen Grund. Allgemeines Verhalten der CLI, älter als die Änderung.",
+   "erwartung": "Nur der deutsche Satz."
+  }
+ ]
+}

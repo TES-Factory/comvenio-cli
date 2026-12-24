@@ -159,7 +159,9 @@ def venue(sim) -> None:
 
         def book(start: int) -> str:
             """The match gets a new booking of its own; it points there, and the calendar has it."""
-            got = cli.ask("Hanna", f"/matches/{match}/resource-booking", method="POST", view=None, body={"object_id": ids[two], "starts_at": hour(start, day=3), "ends_at": hour(start + 1, day=3), "create_reservation": True})
+            answer = sim.call("Hanna", "POST", f"/matches/{match}/resource-booking", {"object_id": ids[two], "starts_at": hour(start, day=3), "ends_at": hour(start + 1, day=3), "create_reservation": True}, club_id=HOST.id)
+            c.eq(f"{start} Uhr: der Dienst bucht", answer.status, 200) or c.bad[-1].update(antwort=repr(answer))  # a refusal is a finding, not a broken step
+            got = answer.body
             mine = booking(got["reservation_id"])
             c.eq(f"{start} Uhr: die Buchung steht im Kalender", (mine["object_id"], ought.at(mine["start_time"]), ought.at(mine["end_time"]), mine["gone"]), (ids[two], ought.at(hour(start, day=3)), ought.at(hour(start + 1, day=3)), False))
             c.ok(f"{start} Uhr: sie gilt", mine["status"] in ("requested", "approved"), mine)
