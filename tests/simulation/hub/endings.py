@@ -10,7 +10,7 @@ CHANGED = ("CONFIRMATION_MISMATCH", "CONFLICT", "VALIDATION_FAILED")
 TYPED = ("Ida Nachgemeldet / Jobst Nachgemeldet", "Karin Zugabe / Lorenz Zugabe")
 CANCELS = {"ende": "absagen", "endgültig": True, "danach": "nur löschen"}
 RUN = ["Ticker", "Live-Stände", "Daumen", "Tipps", "Reaktionen"]
-RESETS = {"ende": "zurücksetzen", "danach": "vor dem Start", "verliert": ["Durchgänge", "Spiele", "Ergebnisse", "Endplätze", "Siegerehrung", *RUN], "bleibt": ["Anmeldungen", "Spielflächen"], "endgültig": True}
+RESETS = {"ende": "zurücksetzen", "danach": "vor dem Start", "verliert": ["Durchgänge", "Spiele", "Ergebnisse", "Endplätze", "Siegerehrung", *RUN], "bleibt": ["Anmeldungen", "Spielflächen"], "rückt_nach": True, "endgültig": True}
 
 
 def held(sim, t: str) -> dict[str, int]:
@@ -124,8 +124,5 @@ def endings(sim) -> None:
         cli.do("Hanna", "04", order("withdraw", entry_id=evening.entries[veit]["id"]))
         before = states()
         c.eq("während des Turniers rückt niemand nach", before, {vera: "confirmed", veit: "withdrawn", wanda: "waitlist"})
-        shown = cli.preview(c, "Hanna", "05", reset())
-        c.eq("zurückgesetzt", cli.confirm("Hanna", shown).code, 0)
-        moved = sorted(n for n, s in states().items() if s != before[n])
-        out["nachgerückt"], out["vorschau"] = moved, shown.preview
-        c.eq("die Warteliste ist genannt, wenn jemand nachrückt", bool(moved) == any(w in (shown.preview or "") for w in ("Warteliste", "rück")), True) or c.bad[-1].update(vorschau=shown.preview, nachgerückt=moved)
+        cli.order(c, "Hanna", "05", reset(), {"gegenstand": evening.title, **RESETS, "zustand": "running"})
+        c.eq("Wanda rückt nach, sonst niemand", states(), {**before, wanda: "confirmed"})

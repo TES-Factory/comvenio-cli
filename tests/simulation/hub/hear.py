@@ -166,6 +166,7 @@ def _sentences() -> list[tuple[re.Pattern, object]]:
         (rf"{THINGS} werden gelöscht\.", lambda m: {"verliert": lost(m[1])}),
         (rf"{THINGS} gehen mit verloren\.", lambda m: {"verliert": lost(m[1])}),
         (rf"{THINGS} bleiben\.", lambda m: {"bleibt": lost(m[1])}),
+        (r"Wer auf der Warteliste steht, kann nachrücken\.", {"rückt_nach": True}),
         (FINAL, {"endgültig": True}),
         (r"Turnier abschließen\? Bei automatischer Freigabe werden alle Ergebnisse sichtbar\.", {"ende": "abschließen", "freigabe": "wenn automatisch"}),
         # plans of a site

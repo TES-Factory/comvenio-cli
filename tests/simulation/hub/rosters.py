@@ -58,6 +58,7 @@ def rosters(sim) -> None:
             ids[key] = cli.do(person, "18", {"operation": "report", "tournament_id": t, "team_season_id": sim.stock[key]["season"], "request_id": rid(), "roster": squad, "notice": 1, **more})["ids"][0]
             cli.do("Hanna", "17", mine(key, "confirm"))
         planned = {"operation": "create", "title": NEXT, "preset": "fussball_liga", "starts_at": ought.berlin(2028, 10, 7, 10), **line}
+        quiet()  # the messages about the confirmed teams are still on their way
         cli.never(c, "eine zweite geplante Ausgabe derselben Linie", "Hanna", "03", planned, "CONFLICT", "schon eine geplante Ausgabe")
         for step in ({"operation": "open"}, {"operation": "start", "seed": 18}):
             cli.do("Hanna", "05", {**step, "tournament_id": t})
