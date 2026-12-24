@@ -23,7 +23,7 @@ def playing(sim) -> None:
     number = lambda who: evening.entries[pair(who)]["start_no"]  # noqa: E731
     names = lambda g: [f"Start {g[s]['start_no']}" for s in ("home", "away")]  # noqa: E731
 
-    with run.step("Hanna (Turnierleitung), Vera, Helga (Mitglied)", "SPIEL-1", "Watten zu zweit, drei Runden: 07 list, 12.play games und tournament, 08 set durch die Leitung; Ergebnis, das die Regeln nicht zulassen") as (c, out):
+    with run.step("Hanna (Turnierleitung), Vera, Helga (Mitglied)", "SPIEL-1", "Watten mit zwei Paaren, vier Runden: 07 list, 12.play games, 08 set durch die Leitung, 09 standings; Ergebnis, das die Regeln nicht zulassen") as (c, out):
         evening = stage.Watten(sim, DUEL, ought.berlin(2027, 3, 6), tables=("Tisch 1", "Tisch 2"), settings={"round_count": 4, "games_per_match": 3})
         evening.control("start", seed=1)
         game, result = evening.score(VERA, 2, 2 * WON + 9, 1, WON + 2 * 7)

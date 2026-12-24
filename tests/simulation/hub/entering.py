@@ -114,7 +114,7 @@ def entering(sim) -> None:
         met = sorted(n for x in shown["pairings"] for n in (x["home"]["start_no"], x["away"]["start_no"]))
         c.eq("jedes Paar genau einmal, jeder Tisch einmal", (met, len({x["place_id"] for x in shown["pairings"]})), ([e["start_no"] for e in sorted(evening.entries.values(), key=lambda e: e["start_no"])], 3))
 
-    with run.step("Hanna (Turnierleitung), Vera, Wanda, Wenzel, Veit", "STA-6", "Tennis: Einzel anmelden, Bereitschaft, Start, Baum; 03 update Linie, Mitmachen, Live-Stände") as (c, out):
+    with run.step("Hanna (Turnierleitung), Vera, Wanda, Wenzel, Veit", "STA-6", "Tennis: Einzel anmelden, Bereitschaft, Start, Baum; 03 update Mitmachen, Live-Stände") as (c, out):
         four = (*VERA, *WANDA)
         evening = stage.Balls(sim, "Vereinsmeisterschaft Tennis", ought.berlin(2027, 7, 10, 9), "tennis", four, tables=("Platz 1", "Platz 2"))
         c.eq("vier Starts mit Konto", [e["status"] for e in evening.entries.values()], ["confirmed"] * 4)
@@ -131,7 +131,7 @@ def entering(sim) -> None:
         cli.shows(c, "bracket", "Hanna", "14", order("bracket"), cli.ask("Hanna", f"/v2/tournaments/{evening.t}/bracket"))
         sim.tennis = evening
 
-    with run.step("Hanna (Turnierleitung)", "STA-7", "Fußball: Mannschaften eintragen, Kapitän ohne Konto, Start mit einem Feld, Spiele verteilt") as (c, out):
+    with run.step("Hanna (Turnierleitung)", "STA-7", "Fußball: Mannschaften eintragen, Start mit einem Feld, Spiele verteilt") as (c, out):
         clubs = ("Rot-Weiß Lindenau", "Blau-Gelb Lindenau", "Grün Lindenau", "Weiß Lindenau")
         evening = stage.Balls(sim, "Lindenauer Feldturnier", ought.berlin(2027, 6, 19, 10), "football", clubs, tables=("Hauptfeld",))
         c.eq("Mannschaften in der Reihenfolge der Eingabe", rows(f"select name, start_no, kind from t2_entry where tournament_id = '{evening.t}' order by start_no"), [{"name": n, "start_no": i, "kind": "team"} for i, n in enumerate(clubs, 1)])
