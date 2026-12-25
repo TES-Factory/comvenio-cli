@@ -140,6 +140,8 @@ async function preparePage(page: BrowserPage, picture: PagePicture): Promise<() 
     void step.catch(() => undefined);
   });
   await page.send("Network.enable");
+  // The app's service worker would send requests past the rules above.
+  await page.send("Network.setBypassServiceWorker", { bypass: true });
   await page.send("Fetch.enable", { patterns: [{ urlPattern: "*" }] });
   return () => (open.size > 0 ? 0 : Date.now() - lastTraffic);
 }
