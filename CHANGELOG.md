@@ -36,7 +36,8 @@ Die Einträge folgen
   `cai.finance.27.department_transfer` (`reverse`) und `cai.finance.47.document_group` (`reverse`) fragen in der Vorschau
   die Prüfroute `…/reverse/check`, nennen berührte abgeschlossene Jahre und Folgejahre (`OPENING`), senden erst beim
   Bestätigen `confirmed_closed_plan_ids` und nehmen `receipt_file_id` als neues Eingabefeld; ohne Prüfroute (älterer
-  Dienst) wie bisher. Über 1.000 Zeichen zeigt die Vorschau die Kurzform (Gruppe als Anzahl mit Summe, Mitglieder in
+  Dienst) wie bisher. Speichert der Dienst einen mitgegebenen Beleg nicht am Storno (ohne Prüfroute oder ohne berührtes
+  abgeschlossenes Jahr), sagt es die Vorschau. Über 1.000 Zeichen zeigt die Vorschau die Kurzform (Gruppe als Anzahl mit Summe, Mitglieder in
   `preview_effects`); passt auch sie nicht, `CONFLICT` mit `closed_period_hint_too_long`. `cai.finance.28`
   (`reconciliation`) gibt `explained_deviations[]` ohne `reason` aus.
 - Zahlungstagsvermerk in ein abgeschlossenes Jahr (Vertrag finanz-fluss v1.4 § 3): Die Vorschau von

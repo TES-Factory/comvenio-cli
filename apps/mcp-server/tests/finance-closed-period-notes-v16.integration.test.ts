@@ -57,6 +57,7 @@ const STATE = "abgeschlossen am 21.12.2026, 2 von 2 Prüfbestätigungen";
 const TOO_LONG = "passt auch gekürzt nicht in die Bestätigung";
 // F-28: the sentence of the preview when a receipt goes to a service before v1.6.
 const RECEIPT_NOT_STORED = "Der Beleg (receipt_file_id) wird bei dieser Fassung des Finanzdienstes nicht am Storno gespeichert; das Storno läuft ohne Beleg.";
+const RECEIPT_NOT_KEPT = "Der Beleg (receipt_file_id) wird nicht am Storno gespeichert, weil es kein abgeschlossenes Jahr ändert; das Storno läuft ohne Beleg.";
 // The worst case of § 3 no. 4: seven-digit amounts, five-digit journal numbers.
 const BIG = 123_456_789;
 
@@ -672,13 +673,19 @@ describe("finanz-fluss v1.6 § 3, § 4 no. 2 and payment-notes-cli v1.1 through 
         expect(JSON.parse(posts(way.write)[0]!.body)).not.toHaveProperty("receipt_file_id");
         expect(JSON.parse(posts(way.write)[0]!.body)).not.toHaveProperty("confirmed_closed_plan_ids");
       }
-      // Without a receipt no such sentence; with the route (v1.6) the receipt is sent and stored.
+      // Without a receipt no such sentence; with the route (v1.6) the receipt is sent.
       reverseCheck = "missing";
       const plain = await rpc(way.tool, { input: way.input as Record<string, JsonValue>, idempotency_key: nextKey() });
       expect(summaryOf(plain)).not.toContain(RECEIPT_NOT_STORED);
       reverseCheck = answer([]);
+      const without = await rpc(way.tool, { input: way.input as Record<string, JsonValue>, idempotency_key: nextKey() });
+      expect(summaryOf(without)).not.toContain("receipt_file_id");
+      expect(effectsOf(without).some((row) => row.receipt_stored === false)).toBe(false);
       const current = await rpc(way.tool, { input: { ...way.input, receipt_file_id: receiptId } as Record<string, JsonValue>, idempotency_key: nextKey() });
       expect(summaryOf(current)).not.toContain(RECEIPT_NOT_STORED);
+      // § 2.10 no. 3: without a touched closed year no reversal keeps the receipt; the person reads it before the confirmation.
+      expect(summaryOf(current)).toContain(RECEIPT_NOT_KEPT);
+      expect(effectsOf(current).some((row) => row.receipt_stored === false)).toBe(true);
       await confirm(current);
       expect(JSON.parse(posts(way.write).at(-1)!.body)).toMatchObject({ receipt_file_id: receiptId });
       upstream.length = 0;
@@ -708,6 +715,12 @@ describe("finanz-fluss v1.6 § 3, § 4 no. 2 and payment-notes-cli v1.1 through 
       const lost = await run({ receipt_file_id: receiptId });
       expect(posts(way.write)).toHaveLength(0);
       expect(JSON.stringify(lost)).toContain(RECEIPT_NOT_STORED);
+      // § 2.10 no. 3: a receipt at a reversal of an open year is lost as well.
+      reverseCheck = answer([]);
+      const unkept = await run({ receipt_file_id: receiptId });
+      expect(posts(way.write)).toHaveLength(0);
+      expect(unkept.confirmation_required).toBe(true);
+      expect(JSON.stringify(unkept)).toContain(RECEIPT_NOT_KEPT);
       // No closed year: one command, as before. A group always stops (payment-notes-cli v1 § 4.3).
       reverseCheck = answer([]);
       const open = await run();
