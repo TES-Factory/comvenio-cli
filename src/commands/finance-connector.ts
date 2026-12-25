@@ -184,6 +184,16 @@ export function findConfirmation(value: unknown): { preview_id: string; confirma
   return null;
 }
 
+/**
+ * finanz-fluss v1.6 § 2.10 no. 1, v1.7 § 5: a step that changes a closed year needs the same confirmation as a note.
+ * The effects name its plans (closed_plan_ids), or say that the receipt of the call is not stored (F-28): then the
+ * typed command stops after the preview, and a person confirms what it says.
+ */
+function needsPerson(effects: unknown): boolean {
+  return Array.isArray(effects) && effects.some((effect) => isObject(effect)
+    && (effect.receipt_stored === false || (Array.isArray(effect.closed_plan_ids) && effect.closed_plan_ids.length > 0)));
+}
+
 export async function callFinance(
   client: CliConnectorClient,
   actionId: string,
@@ -202,6 +212,12 @@ export async function callFinance(
   }
   if (!challenge || !key) return first;
   if (options.confirm === false) return { confirmation_required: true, idempotency_key: key, ...first };
+  if (needsPerson(first.preview_effects)) {
+    return {
+      confirmation_required: true, idempotency_key: key, ...first,
+      next_step: `comvenio action confirm --preview-id ${challenge.preview_id} --confirmation-token=${challenge.confirmation_token} --idempotency-key ${key}`,
+    };
+  }
   return await client.confirm({ ...challenge, idempotency_key: key }) as JsonObject;
 }
 

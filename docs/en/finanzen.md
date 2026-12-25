@@ -337,6 +337,8 @@ Eröffnung …“); only `comvenio action confirm` sends the confirmed years. Th
 following year is touched that was closed after a note; the hint then names only the opening. An audited year needs a receipt: the new input field `receipt_file_id` of the four
 operations. If the finance service does not know the check route yet, the reversal runs as before; a
 given receipt is then not stored at the reversal, and the preview says so before the confirmation.
+`comvenio finance run` stops after the preview in both cases and names the command of the confirmation
+under `next_step`; a reversal without a closed year it books in one step.
 
 The reconciliation of the money accounts (`cai.finance.24.money_account`, `reconciliation`) and
 the plan result (`cai.finance.28.plan_result`) carry `post_close_notes_cents`,
