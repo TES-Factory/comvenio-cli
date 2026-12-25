@@ -9,6 +9,9 @@ Die Einträge folgen
 
 ### Fixed
 
+- Lehnt der Dienst Mannschaften, Mitglieder, Familien oder Tag-Regeln ab, weil es Abteilung, Anbieter, Platz, Tag,
+  Familie, Status oder Mitglied im Verein nicht gibt, steht der Grund jetzt in der Meldung. Bisher hieß es nur
+  `VALIDATION_FAILED`. Befund B-2026-12-22-27-191.
 - Bricht die Verbindung ab, bevor die Antwort einer schreibenden Action ankommt, auch erst hinter dem Gateway, oder
   gehört die Antwort nicht zu dieser Anfrage oder ist nicht lesbar, melden `action confirm` und `action call` jetzt `OUTCOME_UNKNOWN` („Stand prüfen, nicht wiederholen“) statt
   `UNKNOWN_ERROR` oder `USAGE_ERROR`. Befund B-2026-12-22-18-143.
