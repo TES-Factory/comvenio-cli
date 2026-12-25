@@ -1,4 +1,4 @@
-// --out and --image of `action call cai.plan.11|13`: the picture is drawn and written on this computer.
+// --out and --image of `action call cai.plan.11|12|13`: the picture is drawn and written on this computer.
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -101,6 +101,24 @@ describe("files", () => {
   });
   // /compose
 
+  // illustrate
+  test("illustrate writes template, plan data, order and the input of the next step", async () => {
+    const { seen, draw } = drawing();
+    const result = await savePlanPicture(prepared("cai.plan.12.illustrate"), {
+      result: {
+        plan: { name: "Festplatz" }, frame: { crs: "geo", min_x: 0, min_y: 0, max_x: 1, max_y: 1 }, labels: [], prompt: "Male …", page_path: "/club/a/event/b/gelaendeplan/export?plan=1&hideLabels=1",
+        aerial_image: false, notice: "n", next_step: { action_id: "cai.plan.13.compose", input: { event_id: "e", plan_id: "p" } },
+      },
+    }, context, draw);
+    const target = join(folder, "aus", "ki-vorlage-2026-12-25T12-00-00-000Z");
+    expect(readdirSync(target).sort()).toEqual(["auftrag.md", "beschriften.json", "plan.json", "vorlage.png"]);
+    expect(readFileSync(join(target, "auftrag.md"), "utf8")).toBe("Male …\n");
+    expect(JSON.parse(readFileSync(join(target, "beschriften.json"), "utf8"))).toEqual({ event_id: "e", plan_id: "p" });
+    expect(Object.keys(JSON.parse(readFileSync(join(target, "plan.json"), "utf8")))).toEqual(["plan", "frame", "labels"]);
+    expect(seen.pages[0]).toMatchObject({ crop: true });
+    expect(result.next_command).toContain("cai.plan.13.compose --input \"@");
+  });
+  // /illustrate
 });
 
 describe("page", () => {

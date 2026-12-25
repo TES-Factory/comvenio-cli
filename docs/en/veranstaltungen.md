@@ -925,15 +925,17 @@ comvenio action call cai.plan.10.detail --input '{"zone_id":"<zone-id>","detail_
 **Internal markers** (contract `event-lageplan-marker-sichtbarkeit` v1, DEV only; rule of 2026-12-11: internal zones and markers do not appear at all for other clubs and guests, neither name nor coordinates): `"is_public":false` in `marker` (`create`) or `changes` (`update`) makes a marker internal, for example a cash desk: `--input '{"operation":"update","marker_id":"<marker-id>","changes":{"is_public":false}}'`. Accounts of other clubs (also the assigned guest club) and guests do not see it at all; in the own club planners and current members see it. Only `true` or `false`; left out keeps the value, new markers are public. Before writing, the CLI checks that the service knows the field (`create`: plan aggregate with `marker_visibility`, `update`: the marker itself); otherwise `marker_visibility_unsupported` and nothing is written. The image export of the plan in the web app always shows the public form, without internal markers; `cai.plan.11.export` draws the same form (see below).
 
 
-### Site plan as a picture
+### Site plan as a picture, also as an AI picture
 
 The CLI draws the site plan on your computer: the same view as "Als Bild teilen" in the web app, without the buttons of the map. It needs Chrome, Edge or Chromium for that; it opens no window and does not use your own browser profile. If the browser is in an unusual place, the environment variable `COMVENIO_BROWSER` names its path. Only what guests see is shown: internal areas and markers are missing for every role, and a plan guests cannot open yet is not available as a picture (`plan_not_public`). The sign-in needs `files.export` and `event.read`.
 
 1. **Site plan as PNG or PDF:** `comvenio action call cai.plan.11.export --input '{"event_id":"<event-id>","format":"both"}' --out ./lageplan`. `format` is `png` (default), `pdf` or `both`; without `plan_id` you get every site plan of the event that guests see, the others are listed under `skipped`. You can leave out areas (`hide_zone_ids`), markers (`hide_marker_ids`), tables (`hide_tables`) and names (`hide_labels`). The background stays empty; `"aerial_image":true` loads the aerial image from Esri, which then learns the IP address of your computer and the map section.
-2. **Put the names on your own picture:** `comvenio action call cai.plan.13.compose --input '{"event_id":"<event-id>","plan_id":"<plan-id>"}' --image ./festplatz.png --out ./fertig`. The picture (PNG, JPEG or WebP up to 25 MB) must show exactly the section of the site plan, from edge to edge; it stays on your computer. `"draw_lines":false` leaves out the lines to the place, `format` as in step 1.
-3. **Look at it, then use it:** check the result and upload it if needed, as title picture with `cai.event.22.design_theme_and_asset_workflows` (`asset_upload`) or into the club storage with `cai.data.06.upload`.
+2. **Template for an AI picture:** `comvenio action call cai.plan.12.illustrate --input '{"event_id":"<event-id>","plan_id":"<plan-id>","style":"Wasserfarben, herbstlich"}' --out ./ki-bild`. **The CLI paints no picture, and the club has no AI costs.** The folder holds `vorlage.png` (the plan without names), `plan.json` (areas, markers and the place of each label), `auftrag.md` (the finished prompt with your style, in German) and `beschriften.json` (the input for step 4).
+3. **Create the picture:** give `vorlage.png` and the text of `auftrag.md` to your own image model, for example to your assistant, and save the picture. What the model costs and where the template goes is up to your provider. The picture should have the same section and the same aspect ratio as the template, otherwise the labels are off.
+4. **Put the labels on it:** `comvenio action call cai.plan.13.compose --input @beschriften.json --image ./festplatz.png --out ./fertig`, with the path of `beschriften.json` from step 2 (the answer there names the whole command). The names come from the site plan, not from the image model. The picture (PNG, JPEG or WebP up to 25 MB) stays on your computer. `"draw_lines":false` leaves out the lines to the place, `format` as in step 1.
+5. **Look at it, then use it:** check the result and upload it if needed, as title picture with `cai.event.22.design_theme_and_asset_workflows` (`asset_upload`) or into the club storage with `cai.data.06.upload`.
 
-Every run writes into a new subfolder and never overwrites a file; the answer names them under `files`. Without `--out` you only get the data, no file.
+Every run writes into a new subfolder and never overwrites a file; the answer names them under `files`. Without `--out` you only get the data, no file. If the plan changes between step 2 and step 4, start again with step 2.
 
 ### 3D site plan
 
@@ -1853,7 +1855,7 @@ Purpose: Wer arbeitet wann und wo — und wo ist noch Platz für mich?
 - `cai.plan.09.guest_list_add_update_delete` — list, add, update, delete (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.plan.10.detail` — create (change) · Scopes: `event.write`
 - `cai.plan.11.export` — export (read) · Scopes: `files.export`, `event.read`
-- `cai.plan.12.illustrate` — illustrate (change with confirmation) · Scopes: `files.export`, `event.read` · **not offered yet**
+- `cai.plan.12.illustrate` — illustrate (read) · Scopes: `files.export`, `event.read`
 - `cai.plan.13.compose` — compose (read) · Scopes: `files.export`, `event.read`
 - `cai.plan.14.model` — show, set, remove, public_map (read, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.plan.15.layout` — show, lock, unlock, pin, keep_clear (read, change, change with confirmation) · Scopes: `event.read`, `event.write`

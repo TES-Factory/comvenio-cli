@@ -98,9 +98,10 @@ comvenio action confirm --preview-id … --confirmation-token=… --idempotency-
   Unterordner (`<preview_id>-<zeit>/`, nie überschrieben). Jeder Eintrag in `result.screenshots`
   nennt dann seine Datei im Feld `file`, `screenshot_files` listet alle. Ohne die Option wird
   nichts geschrieben; `screenshots_not_saved` sagt das.
-- **Lageplan als Bild** (`cai.plan.11.export`): Das Bild zeichnet das CLI mit `--out <ordner>` auf dem eigenen Rechner
-  (Chrome, Edge oder Chromium nötig). `cai.plan.13.compose` setzt mit `--image` die Namen auf ein eigenes Bild. Mehr:
-  `docs/veranstaltungen.md`, „Lageplan als Bild“.
+- **Lageplan als Bild** (`cai.plan.11` bis `cai.plan.13`): Das Bild zeichnet das CLI mit `--out <ordner>` auf dem eigenen
+  Rechner (Chrome, Edge oder Chromium nötig). `cai.plan.12.illustrate` malt nichts, es liefert Vorlage und Auftragstext:
+  Das Bild erzeugst du mit deinem Bildmodell, `cai.plan.13.compose` setzt mit `--image` die Namen darauf. Rezept:
+  `docs/veranstaltungen.md`, „Lageplan als Bild, auch als KI-Bild“.
 
 - **Die Standard-Anmeldung fordert alle Scopes an**; was geht, entscheiden die Rollen im Verein.
   Eine ältere, eingeschränkte Anmeldung scheitert beim Schreiben mit „…in deinem aktuellen

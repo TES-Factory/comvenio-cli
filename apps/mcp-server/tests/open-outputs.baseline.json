@@ -1,5 +1,5 @@
 {
-  "anzahl": 633,
+  "anzahl": 631,
   "werkzeuge": {
     "cai.booking.01.list": [
       "$",
@@ -819,10 +819,6 @@
       "[]"
     ],
     "cai.plan.10.detail": [
-      "$",
-      "[]"
-    ],
-    "cai.plan.12.illustrate": [
       "$",
       "[]"
     ],

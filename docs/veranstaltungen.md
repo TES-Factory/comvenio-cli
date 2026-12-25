@@ -953,15 +953,17 @@ comvenio action call cai.plan.10.detail --input '{"zone_id":"<zone-id>","detail_
 **Interne Marker** (Vertrag `event-lageplan-marker-sichtbarkeit` v1, nur DEV; Regel vom 2026-12-11: interne Zonen und Marker erscheinen für Fremde und Gäste gar nicht, also weder Name noch Koordinaten): `"is_public":false` in `marker` (`create`) oder `changes` (`update`) macht einen Marker intern, etwa eine Kasse: `--input '{"operation":"update","marker_id":"<marker-id>","changes":{"is_public":false}}'`. Konten fremder Vereine (auch der zugeordnete Gastverein) und Gäste sehen ihn gar nicht; im eigenen Verein sehen ihn Planer und jetzige Mitglieder. Nur `true` oder `false`; weggelassen bleibt der Wert unverändert, neue Marker sind öffentlich. Vor dem Schreiben prüft das CLI, ob der Dienst das Feld kennt (`create`: Planaggregat mit `marker_visibility`, `update`: der Marker selbst); sonst `marker_visibility_unsupported` und es wird nichts geschrieben. Der Bildexport des Plans in der Web-App zeigt immer die öffentliche Form, interne Marker fehlen dort; `cai.plan.11.export` zeichnet dieselbe Form (siehe unten).
 
 
-### Lageplan als Bild
+### Lageplan als Bild, auch als KI-Bild
 
 Das CLI zeichnet den Lageplan auf deinem Rechner: dieselbe Ansicht wie „Als Bild teilen“ in der Web-App, ohne die Knöpfe der Karte. Dafür braucht es Chrome, Edge oder Chromium; es öffnet kein Fenster und benutzt nicht dein eigenes Browserprofil. Liegt der Browser an einem ungewöhnlichen Ort, nennt die Umgebungsvariable `COMVENIO_BROWSER` den Pfad. Gezeigt wird nur, was Gäste sehen: Interne Bereiche und Marker fehlen für jede Rolle, und einen Plan, den Gäste noch nicht öffnen können, gibt es nicht als Bild (`plan_not_public`). Die Anmeldung braucht `files.export` und `event.read`.
 
 1. **Lageplan als PNG oder PDF:** `comvenio action call cai.plan.11.export --input '{"event_id":"<event-id>","format":"both"}' --out ./lageplan`. `format` ist `png` (Vorgabe), `pdf` oder `both`; ohne `plan_id` kommt jeder Lageplan des Events, den Gäste sehen, die übrigen stehen unter `skipped`. Weglassen lassen sich Bereiche (`hide_zone_ids`), Marker (`hide_marker_ids`), Tische (`hide_tables`) und Namen (`hide_labels`). Der Hintergrund bleibt leer; `"aerial_image":true` lädt das Luftbild von Esri, dabei erfährt Esri die IP-Adresse deines Rechners und den Kartenausschnitt.
-2. **Namen auf ein eigenes Bild setzen:** `comvenio action call cai.plan.13.compose --input '{"event_id":"<event-id>","plan_id":"<plan-id>"}' --image ./festplatz.png --out ./fertig`. Das Bild (PNG, JPEG oder WebP bis 25 MB) muss genau den Ausschnitt des Lageplans zeigen, von Rand zu Rand; es bleibt auf deinem Rechner. `"draw_lines":false` lässt die Linien zum Ort weg, `format` wie in Schritt 1.
-3. **Ansehen, dann verwenden:** Das Ergebnis prüfen und bei Bedarf hochladen, als Titelbild mit `cai.event.22.design_theme_and_asset_workflows` (`asset_upload`) oder in die Vereinsablage mit `cai.data.06.upload`.
+2. **Vorlage für ein KI-Bild:** `comvenio action call cai.plan.12.illustrate --input '{"event_id":"<event-id>","plan_id":"<plan-id>","style":"Wasserfarben, herbstlich"}' --out ./ki-bild`. **Das CLI malt kein Bild, und dem Verein entstehen keine KI-Kosten.** Im Ordner liegen `vorlage.png` (der Plan ohne Namen), `plan.json` (Bereiche, Marker und der Platz jeder Beschriftung), `auftrag.md` (der fertige Auftragstext mit deinem Stil) und `beschriften.json` (die Eingabe für Schritt 4).
+3. **Bild erzeugen:** `vorlage.png` und den Text aus `auftrag.md` an dein eigenes Bildmodell geben, etwa an deinen Assistenten, und das Bild speichern. Was das Modell kostet und wohin die Vorlage geht, bestimmt dein Anbieter. Das Bild soll denselben Ausschnitt und dasselbe Seitenverhältnis haben wie die Vorlage, sonst sitzen die Beschriftungen daneben.
+4. **Beschriftungen daraufsetzen:** `comvenio action call cai.plan.13.compose --input @beschriften.json --image ./festplatz.png --out ./fertig`, mit dem Pfad der `beschriften.json` aus Schritt 2 (die Antwort dort nennt den ganzen Befehl). Die Namen kommen aus dem Lageplan, nicht aus dem Bildmodell. Das Bild (PNG, JPEG oder WebP bis 25 MB) bleibt auf deinem Rechner. `"draw_lines":false` lässt die Linien zum Ort weg, `format` wie in Schritt 1.
+5. **Ansehen, dann verwenden:** Das Ergebnis prüfen und bei Bedarf hochladen, als Titelbild mit `cai.event.22.design_theme_and_asset_workflows` (`asset_upload`) oder in die Vereinsablage mit `cai.data.06.upload`.
 
-Jeder Lauf schreibt in einen neuen Unterordner und überschreibt nie eine Datei; die Antwort nennt sie unter `files`. Ohne `--out` kommen nur die Angaben, keine Datei.
+Jeder Lauf schreibt in einen neuen Unterordner und überschreibt nie eine Datei; die Antwort nennt sie unter `files`. Ohne `--out` kommen nur die Angaben, keine Datei. Ändert sich der Plan zwischen Schritt 2 und 4, mit Schritt 2 neu beginnen.
 
 ### 3D-Lageplan
 
@@ -1880,7 +1882,7 @@ Zweck: Wer arbeitet wann und wo — und wo ist noch Platz für mich?
 - `cai.plan.09.guest_list_add_update_delete` — list, add, update, delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.plan.10.detail` — create (ändern) · Scopes: `event.write`
 - `cai.plan.11.export` — export (lesen) · Scopes: `files.export`, `event.read`
-- `cai.plan.12.illustrate` — illustrate (ändern mit Bestätigung) · Scopes: `files.export`, `event.read` · **noch nicht angeboten**
+- `cai.plan.12.illustrate` — illustrate (lesen) · Scopes: `files.export`, `event.read`
 - `cai.plan.13.compose` — compose (lesen) · Scopes: `files.export`, `event.read`
 - `cai.plan.14.model` — show, set, remove, public_map (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.plan.15.layout` — show, lock, unlock, pin, keep_clear (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`

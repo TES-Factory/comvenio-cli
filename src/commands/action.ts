@@ -170,8 +170,8 @@ export function registerActionCommands(cli: CAC): void {
     .option("--preview-id <uuid>", "Vorschau-ID für action confirm")
     .option("--confirmation-token <token>", "Einmaliges Bestätigungstoken")
     .option("--screenshots <ordner>", "Bilder der Antwort (Screenshot-Actions) als Dateien in diesen Ordner speichern")
-    .option("--out <ordner>", "Bild des Lageplans auf diesem Rechner zeichnen und in diesen Ordner schreiben (cai.plan.11, cai.plan.13)")
-    .option("--image <bild>", "Eigenes Bild, auf das die Beschriftungen kommen (nur cai.plan.13; bleibt auf diesem Rechner)")
+    .option("--out <ordner>", "Bild des Lageplans auf diesem Rechner zeichnen und in diesen Ordner schreiben (cai.plan.11, cai.plan.12, cai.plan.13)")
+    .option("--image <bild>", "Eigenes KI-Bild, auf das die Beschriftungen kommen (nur cai.plan.13; bleibt auf diesem Rechner)")
     .option("--json", "JSON-Ausgabe (maschinenlesbar)")
     .action(async (
       verb: string,

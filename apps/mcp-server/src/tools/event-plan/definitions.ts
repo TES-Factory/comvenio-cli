@@ -611,7 +611,9 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
   "cai.plan.11.export": action({ action_id: "cai.plan.11.export", domain: "plan", source_action: "export", operations: [
     op({ name: "export", scopes: ["files.export", "event.read"], routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", "/events/{event_id}/map-plans"), route("GET", "event", "/public/map-plans/{plan_id}/map"), route("GET", "club", "/public/clubs/{club_id}/profile")] }),
   ] }),
-  "cai.plan.12.illustrate": action({ action_id: "cai.plan.12.illustrate", domain: "plan", source_action: "illustrate", operations: [op({ name: "illustrate", scopes: ["files.export", "event.read"], permissions: policy(["view_events"]), risk: "critical_write", job: true, effect: "third_party", routes: [route("GET", "event", "/events/{event_id}/map-plans", "preflight")] })] }),
+  "cai.plan.12.illustrate": action({ action_id: "cai.plan.12.illustrate", domain: "plan", source_action: "illustrate", operations: [
+    op({ name: "illustrate", scopes: ["files.export", "event.read"], routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", "/public/map-plans/{plan_id}/map")] }),
+  ] }),
   // 3D model of a main plan (contract event-lageplan-3d v1 § 2, § 6). The service answers the
   // model only with manage_events, also on show. set and remove change the public event page.
   // Released on DEV only: DEVELOPMENT_RELEASED_ACTION_IDS in domain-runtime.ts.

@@ -1,4 +1,4 @@
-// `comvenio action call cai.plan.11|13 --out <ordner>`: the answer of the connector becomes files on this computer.
+// `comvenio action call cai.plan.11|12|13 --out <ordner>`: the answer of the connector becomes files on this computer.
 // The connector checks club, event and visibility and names the page; the picture is drawn here (render.ts).
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
@@ -9,8 +9,9 @@ import { labelledPicture, pagePicture, pictureAsPdf, webBase, type Frame, type L
 type Json = Record<string, unknown>;
 
 export const PLAN_EXPORT_ID = "cai.plan.11.export";
+export const PLAN_ILLUSTRATE_ID = "cai.plan.12.illustrate";
 export const PLAN_COMPOSE_ID = "cai.plan.13.compose";
-const PLAN_PICTURE_IDS: readonly string[] = [PLAN_EXPORT_ID, PLAN_COMPOSE_ID];
+const PLAN_PICTURE_IDS: readonly string[] = [PLAN_EXPORT_ID, PLAN_ILLUSTRATE_ID, PLAN_COMPOSE_ID];
 
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 
@@ -74,7 +75,7 @@ export async function savePlanPicture(
   const cwd = context.cwd ?? process.cwd();
   const answer = result.result as Json;
   const time = (context.now ?? new Date()).toISOString().replace(/[:.]/gu, "-");
-  const kind = prepared.action_id === PLAN_EXPORT_ID ? "lageplan" : "beschriftet";
+  const kind = prepared.action_id === PLAN_EXPORT_ID ? "lageplan" : prepared.action_id === PLAN_ILLUSTRATE_ID ? "ki-vorlage" : "beschriftet";
   const folder = join(prepared.folder, `${kind}-${time}`);
   const files: string[] = [];
   // A folder of its own per run, and never over an existing file.
@@ -103,6 +104,24 @@ export async function savePlanPicture(
         const name = fileName(plan.name, "lageplan");
         await writePicture(plans.length > 1 ? `${index + 1}-${name}` : name, picture.png);
       }
+    } else if (prepared.action_id === PLAN_ILLUSTRATE_ID) {
+      const picture = await draw.page(browser, {
+        base, page_path: String(answer.page_path), head: { event_title: null, club: { name: null, logo_url: null } },
+        aerial_image: answer.aerial_image === true, frame: answer.frame as Frame, crop: true,
+      });
+      missing = picture.missing_images;
+      const { prompt, notice, next_step: next, page_path: _page, aerial_image: _aerial, ...plan } = answer;
+      write("vorlage.png", picture.png);
+      write("plan.json", `${JSON.stringify(plan, null, 2)}\n`);
+      write("auftrag.md", `${String(prompt)}\n`);
+      // The settings of the next step as a file: a JSON text on the command line differs from shell to shell.
+      write("beschriften.json", `${JSON.stringify((next as Json).input, null, 2)}\n`);
+      const input = files.at(-1)!;
+      return {
+        ...result, files,
+        ...(missing > 0 ? { files_warning: missingText(missing) } : {}),
+        next_command: `comvenio action call ${PLAN_COMPOSE_ID} --input "@${input}" --image <bild> --out <ordner>`,
+      };
     } else {
       await writePicture(fileName((answer.plan as Json).name, "lageplan"), await draw.labels(browser, prepared.image!, answer.labels as Label[], answer.draw_lines === true));
     }

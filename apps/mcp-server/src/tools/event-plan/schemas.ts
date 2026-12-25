@@ -2504,6 +2504,20 @@ const planExportOut = z.object({
   // Plans guests cannot open: no picture.
   skipped: z.array(z.object({ id: uuid, name: z.string().nullable() }).strict()),
 }).strict();
+const planIllustrateOut = z.object({
+  event_id: uuid,
+  plan: z.object({ ...planPictureHead, real_width_m: z.number().nullable(), real_height_m: z.number().nullable() }).strict(),
+  zones: z.array(z.object({ id: uuid, name: z.string().nullable(), shape_type: z.enum(["polygon", "polyline"]), length_m: z.number().nullable(), width_m: z.number().nullable() }).strict()),
+  markers: z.array(z.object({ id: uuid, label: z.string().nullable(), marker_type: z.string().nullable() }).strict()),
+  table_count: z.number().int().nonnegative(),
+  frame: planFrame,
+  labels: planLabelsOut, prompt: z.string(), page_path: planPagePath, aerial_image: z.boolean(),
+  next_step: z.object({
+    action_id: z.literal("cai.plan.13.compose"),
+    input: z.object({ event_id: uuid, plan_id: uuid, hide_zone_ids: z.array(uuid).optional(), hide_marker_ids: z.array(uuid).optional(), hide_tables: z.literal(true).optional() }).strict(),
+  }).strict(),
+  notice: z.string(),
+}).strict();
 const planComposeOut = z.object({
   event_id: uuid, plan: z.object(planPictureHead).strict(), labels: planLabelsOut, draw_lines: z.boolean(), format: z.enum(["png", "pdf", "both"]),
 }).strict();
@@ -2978,7 +2992,10 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     hide_labels: z.boolean().default(false).describe("Die Namen der Bereiche und Tische weglassen."),
     aerial_image: planAerialImage, format: planPictureFormat,
   }), planExportOut),
-  "cai.plan.12.illustrate": contract(plain({ event_id: uuid, plan_id: uuid.optional(), style: z.string().max(2_000).optional(), output_format: z.enum(["png", "pdf"]).default("png") })),
+  "cai.plan.12.illustrate": contract(plain({
+    event_id: uuid, plan_id: uuid, style: z.string().trim().min(1).max(500).optional().describe("Der gewünschte Stil in eigenen Worten, etwa „Wasserfarben, herbstlich“."), ...planPictureParts,
+    aerial_image: planAerialImage,
+  }), planIllustrateOut),
   "cai.plan.13.compose": contract(plain({
     event_id: uuid, plan_id: uuid, ...planPictureParts,
     draw_lines: z.boolean().default(true).describe("Unter jeder Beschriftung eine Linie zum Ort auf dem Plan."), format: planPictureFormat,
