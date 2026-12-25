@@ -1127,6 +1127,20 @@ const REVIEWED_NOT_FOUND_MANY: ReadonlyMap<string, ReadonlySet<string>> = new Ma
   ["help_offer_nicht_gefunden", new Set(["cai.task.15.help_offer"])],
 ]);
 
+// Fixed sentences of the member service: an entry names something the club does not have. They carry no
+// data of the caller and name no other club.
+const MEMBER_SENTENCES: ReadonlySet<string> = new Set([
+  "Diese Abteilung gehört nicht zum Verein oder lässt sich gerade nicht lesen.",
+  "Diesen Anbieter gibt es im Verein nicht.",
+  "Diesen Platz gibt es im Verein nicht.",
+  "Diesen Tag gibt es im Verein nicht.",
+  "Diese Familie gibt es im Verein nicht.",
+  "Diesen Mitgliedsstatus gibt es im Verein nicht.",
+  "Das verantwortliche Mitglied gehört nicht zum Verein.",
+  "Eine Familie braucht ein verantwortliches Mitglied.",
+  "Eine Mannschaft braucht eine Abteilung.",
+]);
+
 // Fixed sentences of the meeting service, passed only when the reason is exactly one of them:
 // they name the state of a meeting (a vote running, the phase already moved on) and carry no
 // data of the caller or of another club. Any other meeting text stays cut (BUG 8916dcef).
@@ -1441,7 +1455,8 @@ function reviewedTabs(rest: string, cut: boolean): string | null {
  * first word; it ends at a space or '(', for the version conflicts also at ':'.
  */
 function publicDetail(detail: string): string | null {
-  if (MEETING_SENTENCES.has(detail) || FESTIVAL_SENTENCES.has(detail) || FESTIVAL_TABLE_TAKEN.test(detail)) return detail;
+  if (detail === "MEMBER_NOT_IN_CLUB") return "Das Mitglied gehört nicht zum Verein.";
+  if (MEMBER_SENTENCES.has(detail) || MEETING_SENTENCES.has(detail) || FESTIVAL_SENTENCES.has(detail) || FESTIVAL_TABLE_TAKEN.test(detail)) return detail;
   const listed = festivalListDetail(detail);
   if (listed !== null) return listed;
   const named = festivalNamed(detail);
