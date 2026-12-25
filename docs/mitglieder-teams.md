@@ -101,8 +101,8 @@ Recht `manage_members`.
    bis die Zeile sagt, wer gemeint ist.
    - `possible_members` nennt, wer es sein könnte. Ist es dieselbe Person, ihre Kennung als `merge_member_id` in die
      Zeile schreiben; die Angaben der Zeile überschreiben dann ihre. Ist es eine andere, `"force_new": true` setzen.
-   - Ist `possible_members` leer, nennt `notice` eine andere Zeile der Liste. Ist es dieselbe Person, beiden Zeilen
-     denselben Wert in `person` geben, sonst zwei verschiedene.
+   - Ist `possible_members` leer, nennt `notice`, wen die Liste schon nennt. Ist es dieselbe Person, beiden
+     Zeilen denselben Wert in `person` geben, sonst zwei verschiedene.
 
    Danach die Liste noch einmal prüfen.
 3. Importieren — kritisch. Die Vorschau sagt, wer dazukommt, was sich bei vorhandenen Mitgliedern ändert, wer ohne

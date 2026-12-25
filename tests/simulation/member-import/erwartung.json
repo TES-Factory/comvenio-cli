@@ -15,7 +15,7 @@
   {"gegenstand": "TEXT-1", "stichtag": "2026-12-25"},
   {"gegenstand": "NETZ-1", "stichtag": "2026-12-25"}
  ],
- "dienste": {"member-service": "2d2c55f"},
+ "dienste": {"member-service": "d1b1133"},
  "aktionen": ["cai.member.06.import", "cai.member.77.import_check"],
  "werte": {
   "PRUEF-1": {
@@ -81,7 +81,7 @@
    "zahlen": {"total_rows": 5, "new_members": 3, "new": 4, "assigned": 0, "duplicates": 1, "refused": 0},
    "zeilen": [
     [21, 21, "new", null, 0], [22, 21, "new", null, 0], [23, 23, "new", null, 0], [24, 24, "new", null, 0],
-    [25, 25, "duplicate", "Zeile 24 der Liste nennt denselben Namen oder dieselbe E-Mail-Adresse. Ist es dieselbe Person? Bis das geklärt ist, bleibt die Zeile weg.", 0]
+    [25, 25, "duplicate", "Die Liste nennt schon „Ida Wolf“ mit demselben Namen oder derselben E-Mail-Adresse. Ist es dieselbe Person? Bis das geklärt ist, bleibt die Zeile weg.", 0]
    ],
    "vorschau": "Importiert 4 Zeilen zu 3 Personen in die Mitgliederliste. Neu dazu: Hans Kern (Zeile 21), Hans Kern (Zeile 23), Ida Wolf. Weg bleibt, bis geklärt ist, wer gemeint ist: Zeile 25 (Ida Wolf). Im Ganzen zurücknehmen lässt sich ein Import nicht.",
    "danach": [

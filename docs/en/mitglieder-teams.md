@@ -99,7 +99,7 @@ rows as JSON, for example in a file with `--input @list.json`. Both actions requ
    reported this way until the row says who is meant.
    - `possible_members` names who it could be. If it is the same person, put their identifier into the row as
      `merge_member_id`; the details of the row then overwrite theirs. If it is someone else, set `"force_new": true`.
-   - If `possible_members` is empty, `notice` names another row of the list. If it is the same person, give both rows
+   - If `possible_members` is empty, `notice` names who is already in the list. If it is the same person, give both rows
      the same value in `person`, otherwise two different ones.
 
    Then check the list again.

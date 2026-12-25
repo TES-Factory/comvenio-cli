@@ -212,7 +212,7 @@ export const MEMBER_IMPORT_CONFIRMATION_PREPARERS = Object.freeze({
 const NEXT_STEP = [
   "Gespeichert ist noch nichts.",
   "Zeilen mit „duplicate“ mit der Person klären, die importiert: Ist es ein vorhandenes Mitglied, dessen Kennung als merge_member_id setzen (die Angaben der Zeile überschreiben dann seine); ist es jemand anderes, force_new setzen.",
-  "Ist possible_members leer, nennt notice die andere Zeile der Liste: Ist es dieselbe Person, beiden Zeilen denselben Wert in person geben, sonst zwei verschiedene.",
+  "Ist possible_members leer, nennt notice, wen die Liste schon nennt: Ist es dieselbe Person, beiden Zeilen denselben Wert in person geben, sonst zwei verschiedene.",
   "Zeilen mit „refused“ berichtigen. Dann noch einmal prüfen und dieselben Zeilen an cai.member.06.import geben.",
   "Kommt dessen Antwort nicht an, die Liste erst ohne force_new noch einmal prüfen: Wer schon eingetragen ist, käme mit force_new doppelt in die Liste.",
 ].join(" ");
