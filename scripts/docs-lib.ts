@@ -176,10 +176,14 @@ export function actionTopic(action: InventoryAction): string {
 const SCHEMA_DOMAINS: ReadonlySet<string> = new Set<string>(K12_SCHEMA_DOMAINS);
 
 /**
- * Listed in the catalog, but never offered: a job action without an executor. The old tournament area is frozen, so
+ * Listed in the catalog, but never offered: job actions without an executor. The old tournament area is frozen, so
  * none is built; the line in the list of actions says so.
  */
-const NOT_OFFERED: ReadonlySet<string> = new Set(["cai.tournament.23.redraw"]);
+const NOT_OFFERED: ReadonlySet<string> = new Set([
+  "cai.tournament.23.redraw",
+  "cai.tournament.25.preview",
+  "cai.tournament.28.schedule_generate",
+]);
 const NOT_OFFERED_NOTE: Record<Lang, string> = { de: " · wird nicht angeboten", en: " · not offered" };
 
 /** The generated block of "Befehle und Actions": the connector actions of the article's domains. */

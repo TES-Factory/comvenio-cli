@@ -10,7 +10,7 @@ stichwoerter: [tournaments, draw, schedule, results, standings, competition, ser
 ## Purpose
 
 The actions of the `tournament` domain manage tournaments through tournament series and their
-concrete executions: register participants, run the draw, generate a schedule, record results and
+concrete executions: register participants, run the draw, schedule matches, record results and
 view the standings. A match pairs participants — a team, an individual, or a doubles pair — not
 necessarily a fixed Comvenio team.
 
@@ -282,12 +282,11 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
 
 Withdrawn participants are not drawn again.
 
-### Generating a schedule and scheduling individual matches
+### Scheduling and deleting matches
 
 1. List a tournament's matches.
-2. Generate a schedule automatically — with match and break duration, number of fields/lanes and the
-   first kickoff time; first with `dry_run: true`, then committed — critical. Automatic object
-   bookings can be turned off with `auto_book: false`.
+2. Scheduling all matches at once — with match duration, breaks, fields/lanes and first kickoff — works
+   only in the web app; with actions you schedule match by match.
 3. Schedule an individual match specifically — with start and end time, location, status and match
    number — not critical.
 4. As needed, delete individual matches (critical), clear all matches for a phase (critical), or reset
@@ -303,14 +302,6 @@ Deleting a schedule or tournament with many bookings can take up to two minutes.
 ```bash
 comvenio action call cai.tournament.20.matches \
   --input '{"tournament_id":"<tournament-id>","timezone":"Europe/Berlin","limit":100}' --json
-
-comvenio action call cai.tournament.28.schedule_generate \
-  --input '{"tournament_id":"<tournament-id>","match_minutes":15,"break_minutes":3,"field_count":2,"first_kickoff":"2026-09-05T10:00:00+02:00","dry_run":true}' --json
-
-comvenio action call cai.tournament.28.schedule_generate \
-  --input '{"tournament_id":"<tournament-id>","match_minutes":15,"break_minutes":3,"field_count":2,"first_kickoff":"2026-09-05T10:00:00+02:00","dry_run":false}' --json
-comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
-  --idempotency-key <key> --json
 
 comvenio action call cai.tournament.29.match_schedule \
   --input '{"match_id":"<match-id>","starts_at":"2026-09-05T10:00:00+02:00","ends_at":"2026-09-05T10:15:00+02:00","location":"Board 1","match_number":1,"schedule_status":"proposed"}' --json
@@ -362,19 +353,12 @@ comvenio action call cai.tournament.32.deadline \
   --input '{"operation":"set_policy","tournament_id":"<tournament-id>","policy":"auto_no_contest"}' --json
 ```
 
-### Standings and preview
+### Standings
 
-1. Retrieve the current standings — not critical.
-2. Generate a local preview as HTML — critical; it does not change the tournament but counts as an
-   export.
+Retrieve the current standings — not critical.
 
 ```bash
 comvenio action call cai.tournament.24.standings --input '{"tournament_id":"<tournament-id>"}' --json
-
-comvenio action call cai.tournament.25.preview \
-  --input '{"tournament_id":"<tournament-id>","output_format":"html"}' --json
-comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
-  --idempotency-key <key> --json
 ```
 
 ### Inviting clubs and reporting teams
@@ -517,15 +501,11 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
   --idempotency-key <key> --json
 ```
 
-Generate a schedule (dry run, then committed):
+Schedule the matches one by one:
 
 ```bash
-comvenio action call cai.tournament.28.schedule_generate \
-  --input '{"tournament_id":"<tournament-id>","match_minutes":15,"break_minutes":3,"field_count":2,"first_kickoff":"2026-09-05T10:00:00+02:00","dry_run":true}' --json
-comvenio action call cai.tournament.28.schedule_generate \
-  --input '{"tournament_id":"<tournament-id>","match_minutes":15,"break_minutes":3,"field_count":2,"first_kickoff":"2026-09-05T10:00:00+02:00","dry_run":false}' --json
-comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
-  --idempotency-key <key> --json
+comvenio action call cai.tournament.29.match_schedule \
+  --input '{"match_id":"<match-id>","starts_at":"2026-09-05T10:00:00+02:00","ends_at":"2026-09-05T10:15:00+02:00","location":"Board 1","match_number":1,"schedule_status":"proposed"}' --json
 ```
 
 Record results:
@@ -557,7 +537,7 @@ comvenio action call cai.tournament.24.standings --input '{"tournament_id":"<tou
 - **Draw** — assigns participants to groups or pairings. It first arises as a draw session; only
   the confirmation creates the matches.
 - **Schedule** — the matches of an execution with time, place and field/lane; generated
-  automatically or set match by match.
+  automatically in the web app or scheduled match by match.
 - **Table** — the current standings, calculated from the recorded results.
 - **Result deadline** — the point in time by which the results of a phase should be recorded, and
   the policy afterwards: manual or automatic no-contest.
@@ -630,10 +610,10 @@ The web app guide follows as soon as interface specifications with code anchors 
 - `cai.tournament.22.reset` — reset (change with confirmation) · Scopes: `event.write`
 - `cai.tournament.23.redraw` — redraw (change with confirmation) · Scopes: `event.write` · not offered
 - `cai.tournament.24.standings` — show (read) · Scopes: `event.read`
-- `cai.tournament.25.preview` — export (change with confirmation) · Scopes: `event.read`, `files.export`
+- `cai.tournament.25.preview` — export (change with confirmation) · Scopes: `event.read`, `files.export` · not offered
 - `cai.tournament.26.draw` — create (change) · Scopes: `event.write`
 - `cai.tournament.27.draw_confirm` — confirm (change with confirmation) · Scopes: `event.write`
-- `cai.tournament.28.schedule_generate` — generate (change with confirmation) · Scopes: `event.write`
+- `cai.tournament.28.schedule_generate` — generate (change with confirmation) · Scopes: `event.write` · not offered
 - `cai.tournament.29.match_schedule` — set (change) · Scopes: `event.write`
 - `cai.tournament.30.match_delete` — delete (change with confirmation) · Scopes: `event.write`
 - `cai.tournament.31.match_result` — set (change) · Scopes: `event.write`
@@ -674,8 +654,8 @@ The web app guide follows as soon as interface specifications with code anchors 
   `comvenio help fehler CONFLICT`.
 - `SCOPE_REQUIRED` — the sign-in was granted without the scope required for a tournament write action.
   See `comvenio help fehler SCOPE_REQUIRED`.
-- `OUTCOME_UNKNOWN` — a critical action (set status, start, reset, delete, confirm draw, commit
-  schedule) was not clearly confirmed after `action confirm`; check the current state with a read
+- `OUTCOME_UNKNOWN` — a critical action (set status, start, reset, delete, confirm draw)
+  was not clearly confirmed after `action confirm`; check the current state with a read
   before retrying. See `comvenio help fehler OUTCOME_UNKNOWN`.
 - `USAGE_ERROR` — a command the CLI no longer has; find the matching action with
   `comvenio action list`. See `comvenio help fehler USAGE_ERROR`.
