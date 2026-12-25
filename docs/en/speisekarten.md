@@ -76,7 +76,7 @@ A missing permission is reported as `403`.
 1. Create a list: `comvenio action call cai.shopping.07.create --input '{"shopping_list":{"name":"Einkauf Sommerfest","description":"Grillbude und Getränkestand","context_type":"event","context_id":"<event-id>","status":"draft"}}'` with `context_type` (`club`, `event`, `object`, `meeting`) and status `draft`, `active`, `completed` or `cancelled`.
 2. Add an item: `comvenio action call cai.shopping.10.item_add --input '{"shopping_list_id":"<list-id>","item":{"ingredient_id":"<ingredient-id>","quantity":20,"unit":"kg","estimated_cost":48,"notes":"Festkochend"}}'`. An item needs `quantity`, `unit` and either `ingredient_id` or a non-empty `name`.
 3. Mark it purchased: `comvenio action call cai.shopping.13.purchased --input '{"item_id":"<item-id>","purchased":true}'`.
-4. Generating a list from a recipe or a menu (`cai.shopping.14.generate_from_recipe`, `cai.shopping.15.generate_from_menu`) is not offered yet: read the recipe or menu, work out the quantities yourself and add the items one by one.
+4. Generating a list from a recipe or a menu (`cai.shopping.14.generate_from_recipe`, `cai.shopping.15.generate_from_menu`) is not offered yet. In the web app you do it at the recipe or the menu. With actions you read the recipe or menu, work out the quantities yourself and add the items one by one.
 
 ### Styling a menu
 
