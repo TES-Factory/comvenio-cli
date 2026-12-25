@@ -202,6 +202,16 @@ describe("expense_claim_settle through the runtime", () => {
     }
   });
 
+  test("a CLI from before the rule gets no confirmation for an entry that pays a claim; a receipt of the club stays open to it", async () => {
+    const before = posts.length;
+    const old = (scan: string, n: number) => callTool(tool, { input: { operation: "receipt_attach", scan_id: scan, data: { entry_id: suspectId } }, idempotency_key: `e3000002-0000-4000-8000-00000000000${n}` }, "cli");
+    const refused = await old(SCAN.claim, 1);
+    expect(refused.result.structuredContent).toMatchObject({ code: "CONFLICT", detail: "cli_update_required" });
+    expect(refused.result._meta?.["comvenio/confirmation"]).toBeUndefined();
+    expect((await old(SCAN.club, 2)).result._meta?.["comvenio/confirmation"]).toBeDefined();
+    expect(posts).toHaveLength(before);
+  });
+
   test("a receipt of the club is attached by the CLI in one go, as before", async () => {
     const done = await runHub(cli(), "entry", "receipt_attach", { input: JSON.stringify({ scan_id: SCAN.club, data: { entry_id: suspectId } }) });
     expect(done.confirmation_required).toBeUndefined();

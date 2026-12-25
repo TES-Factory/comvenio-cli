@@ -383,6 +383,9 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
   // finanz-fluss v1.6 § 3 no. 5, the connector's own: the hint to a closed year does not fit the
   // confirmation even in its short form; no confirmation is offered, nothing was written.
   closed_period_hint_too_long: { code: "CONFLICT", de: "Der Hinweis zum abgeschlossenen Jahr passt auch gekürzt nicht in die Bestätigung (über 1.000 Zeichen). Es wurde nichts geschrieben. Den Vorgang bitte in kleinere Schritte teilen oder melden.", en: "The hint to the closed year does not fit the confirmation even when shortened (over 1,000 characters). Nothing was written. Split the step into smaller ones or report it." },
+  // finanz-fluss v1.6 § 2.10 no. 1, the connector's own: a CLI that would confirm a reversal into a closed year by itself
+  // (person-confirmation.ts) gets no confirmation.
+  cli_update_required: { code: "CONFLICT", de: "Es wurde nichts geschrieben. Diesen Schritt muss ein Mensch nach der Vorschau bestätigen, und diese Fassung des Comvenio-CLI hält dafür nicht an. Das CLI bitte aktualisieren und den Befehl erneut aufrufen.", en: "Nothing was written. A person has to confirm this step after the preview, and this version of the Comvenio CLI does not stop for it. Update the CLI and run the command again." },
   closed_period_check_missing: { code: "CONFLICT", de: "Es wurde nichts geschrieben. Der Finanzdienst kennt die Prüfung auf abgeschlossene Jahre noch nicht.", en: "Nothing was written. The finance service does not know the check for closed years yet." },
   recording_clock_behind: { code: "CONFLICT", de: "Es wurde nichts geschrieben. Bitte den Vorgang in einigen Minuten erneut starten.", en: "Nothing was written. Start the step again in a few minutes." },
   // finance-service 503 switch_evidence_unavailable, read as CONFLICT by the client (finanz-fluss

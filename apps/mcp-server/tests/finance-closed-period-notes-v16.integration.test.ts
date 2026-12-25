@@ -15,7 +15,7 @@
 //   line „Eröffnung“ with closing, cash and tax sentence, the receipt asked for and sent.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
-import type { JsonValue } from "@comvenio/connector-contracts";
+import { CLI_CALL_META, type JsonValue } from "@comvenio/connector-contracts";
 import { FINANCE_DETAIL_CODES } from "../src/finance-detail-codes.ts";
 import { publicReasonSentence } from "../../../packages/connector-contracts/src/public-errors.ts";
 import type { CapabilitySnapshot } from "../../../packages/auth/src/index.ts";
@@ -57,7 +57,7 @@ const STATE = "abgeschlossen am 21.12.2026, 2 von 2 Prüfbestätigungen";
 const TOO_LONG = "passt auch gekürzt nicht in die Bestätigung";
 // F-28: the sentence of the preview when a receipt goes to a service before v1.6.
 const RECEIPT_NOT_STORED = "Der Beleg (receipt_file_id) wird bei dieser Fassung des Finanzdienstes nicht am Storno gespeichert; das Storno läuft ohne Beleg.";
-const RECEIPT_NOT_KEPT = "Der Beleg (receipt_file_id) wird nicht am Storno gespeichert, weil es kein abgeschlossenes Jahr ändert; das Storno läuft ohne Beleg.";
+const RECEIPT_NOT_KEPT = "Der Beleg (receipt_file_id) wird nicht am Storno gespeichert, weil es den Endbestand keines abgeschlossenen Jahres gegenüber dessen Abschluss ändert; das Storno läuft ohne Beleg.";
 // The worst case of § 3 no. 4: seven-digit amounts, five-digit journal numbers.
 const BIG = 123_456_789;
 
@@ -121,7 +121,7 @@ describe("finanz-fluss v1.6 § 3, § 4 no. 2 and payment-notes-cli v1.1 through 
   const upstream: { method: string; path: string; body: string }[] = [];
   const entries = new Map<string, Row>();
   const groups = new Map<string, Row>();
-  let check: Row = answer([]);
+  let check: Row | "file_invalid" = answer([]);
   // The check route of a reversal; "missing" answers 404 like a service before v1.6.
   let reverseCheck: Row | "missing" | "not_allowed" | "file_invalid" = answer([]);
   let api: ReturnType<typeof Bun.serve>;
@@ -181,7 +181,9 @@ describe("finanz-fluss v1.6 § 3, § 4 no. 2 and payment-notes-cli v1.1 through 
         if (request.method === "GET" && read && entries.has(read[1]!)) return Response.json(entries.get(read[1]!));
         const transfer = { id: transferId, club_id: clubId, from_account_id: cashId, to_account_id: bankId, amount_cents: 1000, transfer_date: "2023-01-31", status: "BOOKED", from_journal_number: 41, to_journal_number: 42 };
         if (request.method === "GET" && path === `/clubs/${clubId}/account-transfers/${transferId}`) return Response.json(transfer);
-        if (request.method === "POST" && path.endsWith("/payment-date-correction/check")) return Response.json(check);
+        if (request.method === "POST" && path.endsWith("/payment-date-correction/check")) {
+          return check === "file_invalid" ? Response.json({ detail: "receipt_file_invalid: file belongs to another plan" }, { status: 422 }) : Response.json(check);
+        }
         if (request.method === "POST" && path.endsWith("/reverse/check")) {
           if (reverseCheck === "missing") return Response.json({ detail: "Not Found" }, { status: 404 });
           if (reverseCheck === "not_allowed") return Response.json({ detail: "Method Not Allowed" }, { status: 405 });
@@ -267,11 +269,12 @@ describe("finanz-fluss v1.6 § 3, § 4 no. 2 and payment-notes-cli v1.1 through 
 
   type ToolAnswer = { result: { isError?: boolean; content?: { type: string; text: string }[]; structuredContent: Record<string, JsonValue>; _meta?: Record<string, JsonValue> } };
   let rpcId = 0;
-  async function rpc(name: string, args: Record<string, JsonValue>): Promise<ToolAnswer> {
+  // As the CLI calls it (its `_meta` says that it stops for a person); null is a CLI from before that rule.
+  async function rpc(name: string, args: Record<string, JsonValue>, meta: object | null = CLI_CALL_META): Promise<ToolAnswer> {
     const response = await fetch(`${baseUrl}/cli`, {
       method: "POST",
       headers: { Accept: "application/json, text/event-stream", "Content-Type": "application/json", "MCP-Protocol-Version": "2025-06-18", Authorization: "Bearer cli-token" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcId, method: "tools/call", params: { name, arguments: args } }),
+      body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcId, method: "tools/call", params: { name, arguments: args, ...(meta ? { _meta: meta } : {}) } }),
     });
     expect(response.status).toBe(200);
     return JSON.parse(await response.text()) as ToolAnswer;
@@ -757,12 +760,43 @@ describe("finanz-fluss v1.6 § 3, § 4 no. 2 and payment-notes-cli v1.1 through 
       expect(posts(way.write)).toHaveLength(0);
       expect(unkept.confirmation_required).toBe(true);
       expect(JSON.stringify(unkept)).toContain(RECEIPT_NOT_KEPT);
+      // The receipt in the free `data` of the call is lost the same way (the group takes no `data`).
+      if (way.area !== "document-group") {
+        for (const [state, sentence] of [[answer([]), RECEIPT_NOT_KEPT], ["missing", RECEIPT_NOT_STORED]] as const) {
+          reverseCheck = state;
+          const inData = await run({ data: { ...(way.input.data as Row), receipt_file_id: receiptId } });
+          expect(posts(way.write)).toHaveLength(0);
+          expect(inData.confirmation_required).toBe(true);
+          expect(JSON.stringify(inData)).toContain(sentence);
+        }
+      }
       // No closed year: one command, as before. A group always stops (payment-notes-cli v1 § 4.3).
       reverseCheck = answer([]);
       const open = await run();
       expect(posts(way.write)).toHaveLength(way.area === "document-group" ? 0 : 1);
       expect(open.confirmation_required ?? false).toBe(way.area === "document-group");
       upstream.length = 0;
+    });
+
+    test(`v1.6 § 2.10 no. 1 ${way.name}: a CLI from before the rule gets no confirmation for a closed year or a receipt that is not stored`, async () => {
+      // It confirms these three by itself; the group it leaves to a person already.
+      const older = way.area !== "document-group";
+      const input = way.input as Record<string, JsonValue>;
+      for (const [state, more] of [[answer([cash(2022, { amount_cents: 1000, entry_ids: way.entryIds })]), {}], [answer([]), { receipt_file_id: receiptId }]] as const) {
+        reverseCheck = state;
+        const shown = await rpc(way.tool, { input: { ...input, ...more }, idempotency_key: nextKey() }, null);
+        expect(shown.result.isError ?? false).toBe(older);
+        expect(shown.result._meta?.["comvenio/confirmation"] === undefined).toBe(older);
+        if (older) {
+          expect(shown.result.structuredContent).toMatchObject({ code: "CONFLICT", detail: "cli_update_required" });
+          expect(textOf(shown)).toContain("Es wurde nichts geschrieben. Diesen Schritt muss ein Mensch nach der Vorschau bestätigen");
+        }
+      }
+      // An open year without a receipt: as before, also for that CLI.
+      reverseCheck = answer([]);
+      const open = await rpc(way.tool, { input, idempotency_key: nextKey() }, null);
+      expect(open.result._meta?.["comvenio/confirmation"]).toBeDefined();
+      expect(posts(way.write)).toHaveLength(0);
     });
 
     test(`§ 4 no. 2 ${way.name}: a change between preview and confirmation writes nothing`, async () => {
@@ -776,6 +810,18 @@ describe("finanz-fluss v1.6 § 3, § 4 no. 2 and payment-notes-cli v1.1 through 
       expect(posts(way.write)).toHaveLength(0);
     });
   }
+
+  test("receipt_file_invalid at a note: with a second receipt the refusal names both fields", async () => {
+    pair();
+    check = "file_invalid";
+    const note = { ...entryNote, receipt_file_id: receiptId };
+    const one = await rpc(DAY_TOOL, { input: note, idempotency_key: nextKey() });
+    expect(textOf(one)).toContain("Die Belegdatei (receipt_file_id) gehört nicht zum Haushaltsplan dieses Vorgangs");
+    const two = await rpc(DAY_TOOL, { input: { ...note, partner_receipt_file_id: "cfcfcfcf-cfcf-4fcf-8fcf-cfcfcfcfcfc2" }, idempotency_key: nextKey() });
+    expect(two.result.structuredContent).toMatchObject({ code: "VALIDATION_FAILED", detail: "receipt_file_invalid" });
+    expect(textOf(two)).toContain("Eine der beiden Belegdateien (receipt_file_id, partner_receipt_file_id) gehört nicht zum Haushaltsplan ihrer Buchung oder ist nicht abrufbar.");
+    expect(posts("/payment-date-correction")).toHaveLength(0);
+  });
 
   test("§ 4 no. 2: confirmed_closed_plan_ids is no input of a reversal", async () => {
     const refused = await rpc(ENTRY_TOOL, { input: { operation: "reverse", entry_id: e(1), data: { reason: "Doppelt gebucht", confirmed_closed_plan_ids: [plan(2022)] } }, idempotency_key: nextKey() });

@@ -499,9 +499,10 @@ betroffen ist, das nach einem Vermerk abgeschlossen wurde; der Hinweis nennt dan
 Bei einem geprüften Jahr braucht das Storno einen Beleg: das neue Eingabefeld `receipt_file_id` der
 vier Operationen. Kennt der Finanzdienst die Prüfroute noch nicht, läuft das Storno wie bisher; einen
 mitgegebenen Beleg speichert er dann nicht am Storno, und die Vorschau sagt das vor der Bestätigung.
-Dasselbe gilt für einen Beleg an einem Storno, das kein abgeschlossenes Jahr ändert: Der Finanzdienst
-speichert ihn nicht. `comvenio finance run` hält in allen diesen Fällen nach der Vorschau an und nennt unter `next_step` den Befehl
-zur Bestätigung; ein Storno ohne abgeschlossenes Jahr bucht es in einem Schritt.
+Dasselbe gilt für einen Beleg an einem Storno, das den Endbestand keines abgeschlossenen Jahres gegenüber
+dessen Abschluss ändert: Der Finanzdienst speichert ihn nicht. `comvenio finance run` hält in allen diesen Fällen nach der Vorschau an und nennt unter `next_step` den Befehl
+zur Bestätigung; ein Storno ohne abgeschlossenes Jahr bucht es in einem Schritt. Ein älteres CLI, das hier
+nicht anhält, bekommt keine Bestätigung (`CONFLICT`, `cli_update_required`): das CLI aktualisieren.
 
 Im Abgleich der Geldkonten (`cai.finance.24.money_account`, `reconciliation`) und im Ergebnis des
 Plans (`cai.finance.28.plan_result`) erscheinen dazu `post_close_notes_cents`,

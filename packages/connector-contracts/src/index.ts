@@ -346,6 +346,7 @@ export * from "./jobs/index.ts";
 export * from "./uploads/index.ts";
 export * from "./widgets/index.ts";
 export * from "./public-errors.ts";
+export * from "./person-confirmation.ts";
 export * from "./planning-warnings.ts";
 export * from "./area-color-palette.ts";
 export * from "./event-copy.ts";
