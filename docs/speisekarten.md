@@ -76,7 +76,7 @@ Ein fehlendes Recht meldet `403`.
 1. Liste anlegen: `comvenio action call cai.shopping.07.create --input '{"shopping_list":{"name":"Einkauf Sommerfest","description":"Grillbude und Getränkestand","context_type":"event","context_id":"<event-id>","status":"draft"}}'` mit `context_type` (`club`, `event`, `object`, `meeting`) und Status `draft`, `active`, `completed` oder `cancelled`.
 2. Position hinzufügen: `comvenio action call cai.shopping.10.item_add --input '{"shopping_list_id":"<list-id>","item":{"ingredient_id":"<ingredient-id>","quantity":20,"unit":"kg","estimated_cost":48,"notes":"Festkochend"}}'`. Eine Position braucht `quantity`, `unit` und entweder `ingredient_id` oder einen nicht leeren `name`.
 3. Als erledigt markieren: `comvenio action call cai.shopping.13.purchased --input '{"item_id":"<item-id>","purchased":true}'`.
-4. Eine Liste aus einem Rezept oder einer Karte erzeugen (`cai.shopping.14.generate_from_recipe`, `cai.shopping.15.generate_from_menu`) wird noch nicht angeboten: Lies Rezept oder Karte, rechne die Mengen selbst und lege die Positionen einzeln an.
+4. Eine Liste aus einem Rezept oder einer Karte erzeugen (`cai.shopping.14.generate_from_recipe`, `cai.shopping.15.generate_from_menu`) wird noch nicht angeboten. In der Web-App geht es am Rezept und an der Karte. Über Actions liest du Rezept oder Karte, rechnest die Mengen selbst und legst die Positionen einzeln an.
 
 ### Karte stylen
 
