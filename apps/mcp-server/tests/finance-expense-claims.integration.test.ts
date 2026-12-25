@@ -207,7 +207,7 @@ describe("expense_claim_settle through the runtime", () => {
     const before = posts.length;
     const old = (scan: string, n: number) => callTool(tool, { input: { operation: "receipt_attach", scan_id: scan, data: { entry_id: suspectId } }, idempotency_key: `e3000002-0000-4000-8000-00000000000${n}` }, "old-cli");
     const refused = await old(SCAN.claim, 1);
-    expect(refused.result.structuredContent).toMatchObject({ code: "CONFLICT", detail: "cli_update_required" });
+    expect(refused.result.structuredContent).toMatchObject({ code: "CONFLICT", detail: expect.stringMatching(/^cli_update_required: Es wurde nichts geschrieben\. .+ Das CLI bitte aktualisieren/u) });
     expect(refused.result._meta?.["comvenio/confirmation"]).toBeUndefined();
     expect((await old(SCAN.club, 2)).result._meta?.["comvenio/confirmation"]).toBeDefined();
     expect(posts).toHaveLength(before);
@@ -221,7 +221,7 @@ describe("expense_claim_settle through the runtime", () => {
     ].entries()) {
       const call = (caller: "cli" | "old-cli", key: string) => callTool(tool, { input, idempotency_key: `e300000${key}-0000-4000-8000-00000000000${n}` }, caller);
       const refused = await call("old-cli", "3");
-      expect(refused.result.structuredContent, input.operation).toMatchObject({ code: "CONFLICT", detail: "cli_update_required" });
+      expect(refused.result.structuredContent, input.operation).toMatchObject({ code: "CONFLICT", detail: expect.stringMatching(/^cli_update_required: Es wurde nichts geschrieben\. .+ Das CLI bitte aktualisieren/u) });
       expect(refused.result._meta?.["comvenio/confirmation"], input.operation).toBeUndefined();
       expect((await call("cli", "4")).result._meta?.["comvenio/confirmation"], input.operation).toBeDefined();
     }

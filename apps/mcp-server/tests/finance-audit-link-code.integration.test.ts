@@ -393,7 +393,7 @@ describe("finance-audit-assignment v2: the code of the audit link leaves exactly
       const call = (key: number) => quiet(domainToolName(action), { input, idempotency_key: `5151515${key}-5151-4151-8151-51515151515${n}` });
       olderCli = true;
       const refused = await call(1).finally(() => { olderCli = false; });
-      expect(refused.structuredContent, action).toMatchObject({ code: "CONFLICT", detail: "cli_update_required" });
+      expect(refused.structuredContent, action).toMatchObject({ code: "CONFLICT", detail: expect.stringMatching(/^cli_update_required: Es wurde nichts geschrieben\. .+ Das CLI bitte aktualisieren/u) });
       expect(refused._meta?.["comvenio/confirmation"], action).toBeUndefined();
       expect((await call(2))._meta?.["comvenio/confirmation"], action).toBeDefined();
     }

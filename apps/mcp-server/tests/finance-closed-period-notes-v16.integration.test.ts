@@ -788,7 +788,8 @@ describe("finanz-fluss v1.6 § 3, § 4 no. 2 and payment-notes-cli v1.1 through 
         expect(shown.result.isError ?? false).toBe(older);
         expect(shown.result._meta?.["comvenio/confirmation"] === undefined).toBe(older);
         if (older) {
-          expect(shown.result.structuredContent).toMatchObject({ code: "CONFLICT", detail: "cli_update_required" });
+          // The sentence travels in `detail`: that CLI prints it as it comes and does not know the code.
+          expect(shown.result.structuredContent).toMatchObject({ code: "CONFLICT", detail: expect.stringMatching(/^cli_update_required: Es wurde nichts geschrieben\. .+ Das CLI bitte aktualisieren/u) });
           expect(textOf(shown)).toContain("Es wurde nichts geschrieben. Diesen Schritt muss ein Mensch nach der Vorschau bestätigen");
         }
       }

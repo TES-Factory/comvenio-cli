@@ -1,4 +1,5 @@
 import {
+  CLI_UPDATE_REQUIRED,
   formatPublicError,
   HOURS_INVALID_REASONS,
   isConnectorError,
@@ -1620,6 +1621,9 @@ export function publicToolError(
   // A reason that says "nothing was written" travels as detail only with the client's mark too:
   // the CLI turns the detail into that sentence (codex round event-lageplan-3d, finding 10).
   const detail = wayOn !== null || (passedDetail !== null && MARKED_REASONS.has(passedDetail) && !marked) ? null : passedDetail;
+  // Only a CLI from before this reason gets it. It renders the message from its own catalog, without our sentence, and
+  // prints `detail` as it comes: there the sentence reaches the person who has to update it.
+  const sentDetail = detail === CLI_UPDATE_REQUIRED ? `${detail}: ${publicReasonSentence("CONFLICT", detail, "de")}` : detail ?? reasonDetail;
   // Assistants read the article through the public help tool (05-ki-zugang).
   const assistantHint = `Hilfe: comvenio_hilfe mit operation "fehler" und code "${rendered.code}".`;
   // The marked reason is shown as the reason as well, also in the text (Gegenlesen c61ed429).
@@ -1641,7 +1645,7 @@ export function publicToolError(
       error: connectorError?.code.toLowerCase() ?? "upstream_unavailable",
       ...(connectorError?.required_scope ? { required_scope: connectorError.required_scope } : {}),
       ...publicFields,
-      ...(detail ?? reasonDetail ? { detail: detail ?? reasonDetail } : {}),
+      ...(sentDetail ? { detail: sentDetail } : {}),
       ...(notes.length > 0 ? { notes: [...notes] } : {}),
       ...live,
       ...visibility,
