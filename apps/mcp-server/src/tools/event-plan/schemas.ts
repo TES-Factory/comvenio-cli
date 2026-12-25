@@ -2291,6 +2291,14 @@ const overviewTag = uuid.optional().describe("Festtag (Kennung des Festtags dies
 /** Image types and size the content-service takes for a guest-feed image (event_feed.py, image_safety.py). */
 export const FEED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"] as const;
 export const FEED_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
+/**
+ * Title picture and flyer of an event (cai.event.22 asset_upload), as the design studio of the web app takes them:
+ * images, a flyer also as PDF. The service would take 200 MB; a picture every visitor loads stays under 10 MB.
+ */
+export const EVENT_ASSET_TYPES = ["FLYER", "TITLE_PICTURE"] as const;
+const EVENT_ASSET_FILE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif", "application/pdf"] as const;
+export type EventAssetFileType = (typeof EVENT_ASSET_FILE_TYPES)[number];
+export const EVENT_ASSET_MAX_BYTES = 10 * 1024 * 1024;
 const feedPostIn = z.object({
   body: z.string().trim().max(FEED_BODY_MAX).optional(),
   image_file_id: uuid.optional().describe("Nur ein Bild aus dem Gäste-Feed-Upload genau dieses Events, höchstens 60 Minuten vor dem Beitrag hochgeladen; eine andere Datei des Vereins lehnt der Dienst ab."),
@@ -2546,7 +2554,11 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     branch("club_list", { event_id: uuid }), branch("club_attending", { event_id: uuid }), branch("club_incoming", {}), branch("club_accepted", { range: localRange.optional() }), branch("club_show", { invitation_id: uuid }), branch("club_add", { event_id: uuid, invited_club_id: uuid, invitation_type: z.enum(["public", "private"]), message: text.nullable().optional() }), branch("club_external", { event_id: uuid, external_email: email, external_club_name: shortText, external_contact_name: z.string().max(300).nullable().optional(), message: text.nullable().optional() }, true), branch("club_self_join", { event_id: uuid }, true), branch("club_update", { invitation_id: uuid, invitation_type: z.enum(["public", "private"]).optional(), message: text.nullable().optional() }), branch("club_respond", { invitation_id: uuid, status: z.enum(["accepted", "declined"]), message: text.nullable().optional() }, true), branch("club_delete", { invitation_id: uuid }, true),
   ])),
   "cai.event.20.registration_list_add_stats_show_update_adjust_delete_aggregate": contract(union([branch("list", { event_id: uuid }), branch("add", { event_id: uuid, registration: registrationData }), branch("stats", { event_id: uuid }), branch("show", { registration_id: uuid }), branch("update", { registration_id: uuid, changes: registrationChanges }), branch("adjust", { registration_id: uuid, participant_count: z.number().int().min(0).max(10_000), reason: text }, true), branch("delete", { registration_id: uuid }, true), branch("aggregate", { invitation_id: uuid })])),
-  "cai.event.22.design_theme_and_asset_workflows": contract(union([branch("theme_show", { event_id: uuid }), branch("theme_set", { event_id: uuid, theme: themeData }), branch("theme_delete", { event_id: uuid }, true), branch("asset_list", { event_id: uuid }), branch("asset_upload", { event_id: uuid, file_id: uuid, asset_type: z.enum(["FLYER", "TITLE_PICTURE"]) }, true), branch("asset_delete", { event_id: uuid, asset_id: uuid }, true)])),
+  "cai.event.22.design_theme_and_asset_workflows": contract(union([branch("theme_show", { event_id: uuid }), branch("theme_set", { event_id: uuid, theme: themeData }), branch("theme_delete", { event_id: uuid }, true), branch("asset_list", { event_id: uuid }), branch("asset_upload", {
+    event_id: uuid, asset_type: z.enum(EVENT_ASSET_TYPES).describe("TITLE_PICTURE: das Titelbild der Eventseite; FLYER: der Flyer. Die neue Datei ersetzt die bisherige dieser Art."),
+    // The CLI fills these four from --file.
+    source_file_id: uuid, filename: z.string().trim().min(1).max(255), content_type: z.enum(EVENT_ASSET_FILE_TYPES), expected_size: z.number().int().min(1).max(EVENT_ASSET_MAX_BYTES),
+  }).refine((value) => value.content_type !== "application/pdf" || value.asset_type === "FLYER", { message: "Ein PDF geht nur als FLYER; das Titelbild ist ein Bild (JPEG, PNG, WebP oder GIF).", path: ["content_type"] }), branch("asset_delete", { event_id: uuid, asset_id: uuid }, true)])),
   // event-copy v1 § 5: keys (the directory, filters ort and herkunft), list (the stored values), set
   // (values: strings, 1-100 keys; checked against the copy before sending), reset (keys: 1-100 names of
   // up to 10 000 characters, also empty or with "/", or key as before; exactly one of both).

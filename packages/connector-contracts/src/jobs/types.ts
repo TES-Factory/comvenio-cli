@@ -61,7 +61,20 @@ export interface FeedImageJobResult {
   size_bytes: number;
 }
 
-export type AsyncJobResult = DataShareFileJobResult | ClubFontJobResult | ProfileHeaderJobResult | FinanceReceiptJobResult | FinanceReceiptFileJobResult | FeedImageJobResult;
+/** Title picture or flyer the job stored for an event (cai.event.22 asset_upload). */
+export interface EventAssetJobResult {
+  kind: "event_asset";
+  event_id: UUID;
+  asset_type: "FLYER" | "TITLE_PICTURE";
+  file_id: UUID;
+  size_bytes: number;
+  /** The event links the new file; null when the links could not be read. */
+  attached: boolean | null;
+  /** Older files of the same type the event still links; null when unread. */
+  other_files: number | null;
+}
+
+export type AsyncJobResult = DataShareFileJobResult | ClubFontJobResult | ProfileHeaderJobResult | FinanceReceiptJobResult | FinanceReceiptFileJobResult | FeedImageJobResult | EventAssetJobResult;
 
 export interface AsyncJobHandle {
   job_id: UUID;

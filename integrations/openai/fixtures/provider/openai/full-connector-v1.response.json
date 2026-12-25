@@ -2324,6 +2324,7 @@
       "required_scopes": [
         "event.read",
         "event.write",
+        "files.import",
         "files.write"
       ],
       "expected_outcome": "confirmation_required_or_actionable_denial",

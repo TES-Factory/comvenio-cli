@@ -18,7 +18,8 @@ import {
 } from "../mcp/client.ts";
 import { actionNotFound, similarActionsDetail, similarActionsLine } from "./action-not-found.ts";
 import {
-  FILE_UPLOAD_ACTIONS,
+  FILE_UPLOAD_NAMES,
+  assertFileUploadOperation,
   assertNoFileDerivedFields,
   formatFileUploadResult,
   isFileUploadAction,
@@ -99,6 +100,7 @@ async function uploadFile(actionId: string, options: Options): Promise<void> {
   const input = parseInput(options);
   // Contradicting input fails before the sign-in is even read.
   assertNoFileDerivedFields(input);
+  assertFileUploadOperation(actionId, input);
   const client = await connector();
   const state = await loadState();
   // A receipt belongs to the finance data: like every finance command, unlock first where the
@@ -159,7 +161,7 @@ export function registerActionCommands(cli: CAC): void {
       "Kanonische Comvenio-Capabilities sicher über den CLI-MCP-Kanal ausführen "
         + "(list | show <id>: Eingabefelder | call <id> | confirm)",
     )
-    .option("--file <path>", `Lokale Datei hochladen (nur für ${Object.keys(FILE_UPLOAD_ACTIONS).join(", ")})`)
+    .option("--file <path>", `Lokale Datei hochladen (nur für ${FILE_UPLOAD_NAMES.join(", ")})`)
     .option("--input <json>", `Strikt typisierte Action-Eingabe: ${INPUT_OPTION_HELP}`)
     .option("--idempotency-key <uuid>", "Stabiler Schlüssel für Schreibaktionen")
     .option("--preview-id <uuid>", "Vorschau-ID für action confirm")
@@ -182,7 +184,7 @@ export function registerActionCommands(cli: CAC): void {
       // --file is the upload source of the file actions (DataShare upload, club font), nothing else.
       if (options.file !== undefined && (verb !== "call" || !isFileUploadAction(actionId))) {
         throw new Error(
-          `--file ist nur für "action call ${Object.keys(FILE_UPLOAD_ACTIONS).join("\" bzw. \"action call ")}" vorgesehen; `
+          `--file ist nur für "action call ${FILE_UPLOAD_NAMES.join("\" bzw. \"action call ")}" vorgesehen; `
           + "die Action-Eingabe gehört in --input.",
         );
       }
