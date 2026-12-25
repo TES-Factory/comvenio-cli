@@ -1,6 +1,7 @@
 import type { ComvenioApiClient } from "@comvenio/comvenio-client";
 import type { JsonValue, RequestContext } from "@comvenio/connector-contracts";
 
+import { BOOKING_ACTIONS, bookingEffect } from "./booking.ts";
 import { turnierView } from "./handlers.ts";
 import { isClubAction } from "./clubs.ts";
 import { clubsNotice, clubsPreview, shown } from "./clubs-preview.ts";
@@ -153,6 +154,13 @@ export async function buildK9Preview(definition: K9ActionDefinition, operation: 
     if (op === "delete" && (status === "running") !== (input.confirm === true)) fail(context, status === "running" ? "confirm_required" : "confirm_only_running");
     const summary = losing(op, current.label, status, context);
     return { subject: current.label, summary, effects, ...bound, ...await withClubs(definition, op, input, context, client, summary, status, current.starts_at) };
+  }
+  if (BOOKING_ACTIONS.has(definition.action_id)) {
+    const title = () => shown(current.label, "ohne lesbaren Titel");
+    const phase = ({ group: "Gruppenphase", finals: "Finalrunde", all: "alle Spiele" } as Record<string, string>)[String(input.phase)];
+    const what = op === "clear" ? `Spielplan von Turnier „${title()}“ leeren (${phase}).`
+      : typeof input.match_id === "string" ? "Spiel löschen." : `Turnier „${title()}“ löschen.`;
+    return { subject: current.label, summary: `${what} ${bookingEffect(input.booking)} ${FINAL}`, effects, ...bound };
   }
   if (/publish|approve|promote|confirm|start|complete|advance|close|cast|tally|result/u.test(op)) effects.push({ type: "domain_effect", operation: op });
   if (/bulk|reorder|options_add|proxy_bulk/u.test(op)) effects.push({ type: "mass_effect", operation: op });

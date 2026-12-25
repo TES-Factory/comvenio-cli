@@ -19,6 +19,7 @@ import { FINANCE_DETAIL_CODES } from "./finance-detail-codes.ts";
 import { PERSONA_SERVICE_DETAIL_CODES } from "./development-only.ts";
 import { SLOT_PART_WORDS } from "./tools/event-plan/scaffold-count.ts";
 import { isClubAction } from "./tools/meeting-tournament/clubs.ts";
+import { bookingRefusal } from "./tools/meeting-tournament/booking.ts";
 import { clubRefusal } from "./tools/meeting-tournament/clubs-refusals.ts";
 import { hubRefusal } from "./tools/meeting-tournament/hub-refusals.ts";
 import { venueRefusal } from "./tools/booking-object-task/venue-refusals.ts";
@@ -1607,7 +1608,9 @@ export function publicToolError(
   // The tournament hub: sentences of its own for the codes of cai.turnier, a 404 only with the reason of its operation (hub.ts).
   const hubDetail = clubDetail === null && actionId?.startsWith("cai.turnier.") === true && connectorError?.detail ? hubRefusal(connectorError.detail) : null;
   // Plans, blocks and free times of the object-service (objekt-anlage v1): the same, each only for its own action.
-  const passedDetail = clubDetail ?? hubDetail ?? venueRefusal(actionId, connectorError?.detail) ?? fontDetail ?? (connectorError?.detail
+  // The deletions of the old tournament area: why nothing was deleted, a 403 included (turnier-platzbuchung v1 § 4).
+  const bookingDetail = connectorError?.detail ? bookingRefusal(actionId, connectorError.detail) : null;
+  const passedDetail = clubDetail ?? hubDetail ?? bookingDetail ?? venueRefusal(actionId, connectorError?.detail) ?? fontDetail ?? (connectorError?.detail
     // finance-audit-assignment v1.4 § 2.5: the limit of the resend names itself (a wait of a minute does not lift it).
     && (connectorError.code === "CONFLICT" || connectorError.code === "VALIDATION_FAILED" || reviewedRefusal || reviewedNotFound
       || (connectorError.code === "RATE_LIMITED" && actionId === "cai.finance.48.audit_assignment" && connectorError.detail === "audit_notice_limit"))

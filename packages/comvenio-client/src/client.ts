@@ -314,6 +314,19 @@ const CLUB_REFUSAL_EXTRAS: Readonly<Record<string, (body: Record<string, unknown
   },
 };
 
+/**
+ * Why the tournament-service deleted nothing (turnier-platzbuchung v1 § 4, v1.1): the code, the number of the match and
+ * how many bookings are cancelled already. Its `message` and the `reason` of the object-service are texts and stay out.
+ */
+const BOOKING_REFUSALS: ReadonlySet<string> = new Set(["booking_not_allowed", "booking_not_cancelled", "booking_changed", "tournament_finished"]);
+function bookingExtras(detail: Record<string, unknown>): string {
+  const parts = ["match_number", "bookings_cancelled"].flatMap((key) => {
+    const n = detail[key];
+    return typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? [`${key}: ${n}`] : [];
+  });
+  return parts.length ? ` (${parts.join(", ")})` : "";
+}
+
 /** The line of a refusal the tournament-service sends inside a 200 (`errors` of a dry run), like that of a refused request. */
 export function tournamentRefusalLine(body: Record<string, unknown>): string {
   const code = typeof body.detail === "string" && SNAKE_ERROR_CODE.test(body.detail) ? body.detail : "registration_invalid";
@@ -351,7 +364,7 @@ function layoutExtras(detail: Record<string, unknown>): string {
   return parts.length ? ` (${parts.join(", ")})` : "";
 }
 
-async function upstreamBody(response: Response, liveMatch = false, tournament = false): Promise<UpstreamBody> {
+async function upstreamBody(response: Response, liveMatch = false, tournament = false, tournamentService = false): Promise<UpstreamBody> {
   try {
     // Parse the whole body, bounded: cutting it before JSON.parse broke a valid
     // answer whose rows carry page content (409 tab_changed with live widgets,
@@ -403,7 +416,9 @@ async function upstreamBody(response: Response, liveMatch = false, tournament = 
       // never a message beside it (review bde7ebdf: free text is not reviewed).
       const entry = detail as { code?: unknown; message?: unknown; tabs?: unknown };
       if (typeof entry.code === "string" && SNAKE_ERROR_CODE.test(entry.code)) {
-        line = `${entry.code}${detailExtras(entry as Record<string, unknown>)}`;
+        line = tournamentService && BOOKING_REFUSALS.has(entry.code)
+          ? `${entry.code}${bookingExtras(entry as Record<string, unknown>)}`
+          : `${entry.code}${detailExtras(entry as Record<string, unknown>)}`;
         if (isJsonValue(detail)) coded = detail;
       } else if (typeof entry.code === "string" && SERVICE_ERROR_CODE.test(entry.code)) {
         const text = typeof entry.message === "string" ? entry.message : entry.code;
@@ -519,6 +534,9 @@ function upstreamError(
   // tournament-service: the body did not arrive in time or is too large. It is read before any route begins, so nothing ran.
   if (service === "tournament" && status === 408 && body.code === "request_timeout") return { code: "CONFLICT", retryable: false, nothing_written: true };
   if (service === "tournament" && status === 413 && body.code === "body_too_large") return { code: "VALIDATION_FAILED", retryable: false };
+  // turnier-platzbuchung v1 § 4: the object- or role-service did not answer, so the tournament-service deleted nothing.
+  // A definite answer, not an outage: a second call goes on with the bookings that are left.
+  if (service === "tournament" && status === 502 && body.code === "booking_not_cancelled") return { code: "CONFLICT", retryable: false };
   // tournament-service, clubs and teams (turnier-vereine v1 § 3, § 10): a limit that no wait of a minute lifts, and a
   // service beside it that does not answer. It asks the others before it opens its own change, so both are refusals
   // with nothing written.
@@ -764,7 +782,7 @@ export function createComvenioApiClient(
           if (!response.ok) {
             const willRetry = canRetry && RETRYABLE_STATUS.has(response.status) && attempt < MAX_ATTEMPTS;
             const liveMatch = request.service === "tournament" && /^\/v2\/matches\/[^/]+\/live$/u.test(request.path);
-            const body = willRetry ? null : await upstreamBody(response, liveMatch, request.service === "tournament" && request.path.startsWith("/v2/"));
+            const body = willRetry ? null : await upstreamBody(response, liveMatch, request.service === "tournament" && request.path.startsWith("/v2/"), request.service === "tournament");
             const detail = body?.detail ?? null;
             if (willRetry) await discardResponseBody(response);
             if (willRetry) {

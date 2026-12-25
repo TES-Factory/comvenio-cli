@@ -58,6 +58,7 @@ const add = (actionId: K9ActionId, operation: string, handler: Handler) => handl
 interface SimpleOptions {
   body?: (input: JsonObject) => JsonValue | undefined;
   query?: (input: JsonObject) => Record<string, string> | undefined;
+  timeout_ms?: number;
   deleted_id?: string;
   response?: (value: JsonValue, input: JsonObject, context: RequestContext) => JsonValue;
 }
@@ -71,6 +72,7 @@ function simple(actionId: K9ActionId, operation: string, service: K9Domain, meth
       method, service, path: path(input), context,
       ...(view || params ? { query: { ...params, ...(view ? { view } : {}) } } : {}),
       ...(body === undefined ? {} : { body }),
+      ...(options.timeout_ms === undefined ? {} : { timeout_ms: options.timeout_ms }),
     });
     if (actionId === "cai.turnier.16.view") {
       const result = record(redactMeetingTournamentValue(value));
@@ -242,6 +244,10 @@ const attachment = "cai.meeting.11.attachment_list_add_remove" as const;
 simple(attachment, "list", "meeting", "GET", by("/protocol-entries/", "entry_id", "/attachments"));
 simple(attachment, "remove", "meeting", "DELETE", by("/protocol-entries/attachments/", "attachment_id"), { deleted_id: "attachment_id" });
 
+// Cancelling many bookings takes the service a while (contract turnier-platzbuchung v1.1, § 6).
+const BOOKING_WAIT_MS = 120_000;
+/** `booking` travels as a query parameter and only when the caller said it. */
+const bookingChoice = (i: JsonObject): Record<string, string> | undefined => typeof i.booking === "string" ? { booking: i.booking } : undefined;
 const tournament = (number: number, suffix: string) => `cai.tournament.${String(number).padStart(2, "0")}.${suffix}` as K9ActionId;
 simple(tournament(1, "series_list"), "list", "tournament", "GET", fixed("/tournament-series/"), { query: (i) => query(i, ["club_id", "limit", "offset"]) });
 simple(tournament(2, "series_show"), "show", "tournament", "GET", by("/tournament-series/", "series_id"));
@@ -253,7 +259,7 @@ simple(tournament(7, "execution_link"), "link", "tournament", "PATCH", by("/tour
 simple(tournament(8, "list"), "list", "tournament", "GET", fixed("/tournaments/"), { query: (i) => query(i, ["club_id", "department_id", "status", "limit", "offset"]) });
 simple(tournament(9, "show"), "show", "tournament", "GET", by("/tournaments/", "tournament_id"), { response: (value, input) => withLocalDaySegments(value, string(input, "timezone")) });
 simple(tournament(10, "update"), "update", "tournament", "PATCH", by("/tournaments/", "tournament_id"), { body: nested("changes") });
-simple(tournament(11, "delete"), "delete", "tournament", "DELETE", by("/tournaments/", "tournament_id"), { deleted_id: "tournament_id" });
+simple(tournament(11, "delete"), "delete", "tournament", "DELETE", by("/tournaments/", "tournament_id"), { query: bookingChoice, timeout_ms: BOOKING_WAIT_MS, deleted_id: "tournament_id" });
 simple(tournament(12, "status"), "set", "tournament", "PATCH", by("/tournaments/", "tournament_id"), { body: (i) => ({ status: i.status! }) });
 simple(tournament(13, "participants"), "list", "tournament", "GET", by("/tournaments/", "tournament_id", "/participants"), { response: (value, input) => minimizeTournamentParticipants(value, Number(input.limit)) });
 
@@ -280,7 +286,7 @@ add(tournament(20, "matches"), "list", async (input, context, client) => {
   ]);
   return { ...record(stableTournamentMatches(matches, string(input, "timezone"), Number(input.limit))), participants: record(minimizeTournamentParticipants(participants, Number(input.limit))).items ?? [] };
 });
-simple(tournament(21, "matches_clear"), "clear", "tournament", "POST", by("/tournaments/", "tournament_id", "/matches/clear"), { query: (i) => ({ phase: string(i, "phase") }) });
+simple(tournament(21, "matches_clear"), "clear", "tournament", "POST", by("/tournaments/", "tournament_id", "/matches/clear"), { query: (i) => ({ phase: string(i, "phase"), ...bookingChoice(i) }), timeout_ms: BOOKING_WAIT_MS });
 simple(tournament(22, "reset"), "reset", "tournament", "POST", by("/tournaments/", "tournament_id", "/reset"));
 simple(tournament(24, "standings"), "show", "tournament", "GET", by("/tournaments/", "tournament_id", "/standings"));
 simple(tournament(26, "draw"), "create", "tournament", "POST", by("/tournaments/", "tournament_id", "/draw-sessions"), { body: nested("draw_plan") });
@@ -299,7 +305,7 @@ add(tournament(29, "match_schedule"), "set", async (input, context, client) => {
   if (typeof input.match_number === "number") await client.request({ method: "PATCH", service: "tournament", path: `/matches/${string(input, "match_id")}`, context, body: { match_number: input.match_number } });
   return redactMeetingTournamentValue(await client.request({ method: "PATCH", service: "tournament", path: `/matches/${string(input, "match_id")}/schedule`, context, body: without(input, ["club_id", "match_id", "confirmation"]) }));
 });
-simple(tournament(30, "match_delete"), "delete", "tournament", "DELETE", by("/matches/", "match_id"), { deleted_id: "match_id" });
+simple(tournament(30, "match_delete"), "delete", "tournament", "DELETE", by("/matches/", "match_id"), { query: bookingChoice, deleted_id: "match_id" });
 simple(tournament(31, "match_result"), "set", "tournament", "POST", by("/matches/", "match_id", "/result"), { body: (i) => without(i, ["club_id", "match_id", "confirmation"]) });
 add(tournament(32, "deadline"), "show", async (input, context, client) => {
   const [tournamentValue, matchesValue] = await Promise.all([

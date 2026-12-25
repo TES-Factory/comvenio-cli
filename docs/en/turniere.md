@@ -267,7 +267,7 @@ Without an explicit withdrawal mode, the current tournament state decides the ap
 1. Create a draw with a strategy, fixed assignments and knockout configuration — not critical; this
    first creates a draw session.
 2. Confirm the draw — critical, materializes the matches. A confirmation is additive.
-3. For a completely new draw: `redraw` — critical, resets, deletes all existing matches, creates a new
+3. For a completely new draw: `redraw` — critical, deletes all existing matches first, then resets, creates a new
    draw session and confirms it in one step.
 
 ```bash
@@ -296,6 +296,13 @@ Withdrawn participants are not drawn again in any of the three variants.
    number — not critical.
 4. As needed, delete individual matches (critical), clear all matches for a phase (critical), or reset
    the whole tournament (critical).
+
+**Place bookings on deletion** (`cai.tournament.11.delete`, `.21.matches_clear`, `.30.match_delete`):
+bookings the tournament created that have not started yet are cancelled together with their additional
+bookings, all others stay in the calendar. With `"booking":"keep"` all of them stay; without it `cancel`
+applies. If a booking cannot be cancelled (for example because you lack the right), nothing is deleted, and
+the message says how many are cancelled already. A finished or archived tournament keeps its schedule.
+Deleting a schedule or tournament with many bookings can take up to two minutes.
 
 ```bash
 comvenio action call cai.tournament.20.matches \
@@ -577,7 +584,7 @@ without a series. For a one-off tournament, create a series and an execution fro
 This applies to the `cai.tournament` actions. With `cai.turnier.03.tournament` the series is optional.
 
 **What happens to the matches when I draw again?**
-`redraw` resets, deletes all previous matches and confirms a new draw in one step. A regular
+`redraw` deletes all previous matches first, then resets and confirms a new draw in one step. A regular
 confirmation (`draw_confirm`) only adds. Withdrawn participants are never drawn again.
 
 **What is the difference between `cancel` and `walkover` when withdrawing?**

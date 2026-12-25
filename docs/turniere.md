@@ -269,8 +269,8 @@ Ohne ausdrückliche Angabe der Rückzugsart entscheidet der aktuelle Turnierzust
 1. Auslosung mit Strategie, feste Zuordnungen sowie K.-o.-Konfiguration anlegen — unkritisch; das
    erzeugt zunächst eine Auslosungs-Sitzung.
 2. Auslosung bestätigen — kritisch, materialisiert die Spiele. Eine Bestätigung ist additiv.
-3. Für eine vollständig neue Auslosung: `redraw` — kritisch, setzt zurück, löscht alle bisherigen
-   Spiele, legt eine neue Auslosungs-Sitzung an und bestätigt sie in einem Schritt.
+3. Für eine vollständig neue Auslosung: `redraw` — kritisch, löscht zuerst alle bisherigen Spiele,
+   setzt dann zurück, legt eine neue Auslosungs-Sitzung an und bestätigt sie in einem Schritt.
 
 ```bash
 comvenio action call cai.tournament.26.draw \
@@ -298,6 +298,13 @@ Zurückgezogene Teilnehmer werden bei keiner der drei Varianten erneut gezogen.
    unkritisch.
 4. Bei Bedarf einzelne Spiele löschen (kritisch), alle Spiele einer Phase bereinigen (kritisch), oder
    das gesamte Turnier zurücksetzen (kritisch).
+
+**Platzbuchungen beim Löschen** (`cai.tournament.11.delete`, `.21.matches_clear`, `.30.match_delete`):
+Vom Turnier angelegte Buchungen, die noch nicht begonnen haben, werden samt Zusatzbuchungen storniert,
+übrige bleiben im Kalender. Mit `"booking":"keep"` bleiben alle; ohne Angabe gilt `cancel`. Lässt sich eine
+Buchung nicht stornieren (etwa weil dir das Recht fehlt), wird nichts gelöscht, und die Meldung nennt, wie
+viele schon storniert sind. Ein beendetes oder archiviertes Turnier behält seinen Spielplan. Spiel- und
+Turnierlöschung mit vielen Buchungen können bis zu zwei Minuten dauern.
 
 ```bash
 comvenio action call cai.tournament.20.matches \
@@ -583,8 +590,8 @@ bewusst nicht. Für ein einmaliges Turnier legst du eine Serie an und daraus ein
 Das gilt für die Actions `cai.tournament`. Mit `cai.turnier.03.tournament` ist die Serie wahlfrei.
 
 **Was passiert mit den Spielen, wenn ich neu auslose?**
-`redraw` setzt zurück, löscht alle bisherigen Spiele und bestätigt eine neue Auslosung in einem
-Schritt. Eine gewöhnliche Bestätigung (`draw_confirm`) ergänzt dagegen nur. Zurückgezogene
+`redraw` löscht zuerst alle bisherigen Spiele, setzt dann zurück und bestätigt eine neue Auslosung in
+einem Schritt. Eine gewöhnliche Bestätigung (`draw_confirm`) ergänzt dagegen nur. Zurückgezogene
 Teilnehmer werden in keinem Fall erneut gezogen.
 
 **Was ist der Unterschied zwischen `cancel` und `walkover` beim Rückzug?**

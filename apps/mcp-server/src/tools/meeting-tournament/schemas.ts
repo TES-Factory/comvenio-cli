@@ -1,6 +1,7 @@
 import * as mg from "./management.ts";
 import { z } from "zod";
 import { ageKey, clubsInput, clubsOutput, guestInput, guestOutput } from "./clubs.ts";
+import { BOOKING_CHOICES } from "./booking.ts";
 import * as adds from "./hub-edition.ts";
 import { bookingGuard, namesGame, namesGameIssue, resultGuard, tableGuard, undoesByCorrection, undoesIssue, writerGuard } from "./hub-results.ts";
 import { bothSides, bothSidesIssue, tableDispute, viewInput } from "./hub-view.ts";
@@ -17,6 +18,8 @@ const text = z.string().max(30_000);
 const dateTime = z.string().datetime({ offset: true });
 const timezone = z.string().min(3).max(100).refine(isIanaTimeZone, "IANA-Zeitzone erforderlich.");
 const confirmation = z.object({ preview_id: uuid, confirmation_token: z.string().min(32).max(256) }).strict();
+/** Whether the place bookings of the deleted matches are cancelled (the default of the service) or stay. */
+const booking = z.enum(BOOKING_CHOICES).optional();
 const pagination = { limit: z.number().int().min(1).max(100).default(50), offset: z.number().int().min(0).default(0) } as const;
 
 const forbiddenKey = /(?:token|secret|password|credential|authorization|local[_-]?path|file[_-]?path|frontend[_-]?base)/iu;
@@ -971,7 +974,7 @@ export const K9_ACTION_SCHEMAS: Readonly<Record<K9ActionId, K9ActionSchemaContra
   "cai.tournament.08.list": contract(single({ department_id: uuid.optional(), status: short.optional(), ...pagination })),
   "cai.tournament.09.show": contract(single({ tournament_id: uuid, timezone: timezone.default("Europe/Berlin") })),
   "cai.tournament.10.update": contract(single({ tournament_id: uuid, changes: safeObject })),
-  "cai.tournament.11.delete": contract(single({ tournament_id: uuid })),
+  "cai.tournament.11.delete": contract(single({ tournament_id: uuid, booking })),
   "cai.tournament.12.status": contract(single({ tournament_id: uuid, status: z.enum(["draft", "registration", "draw", "scheduled", "active", "completed", "cancelled", "archived"]) })),
   "cai.tournament.13.participants": contract(single({ tournament_id: uuid, limit: z.number().int().min(1).max(500).default(100) })),
   "cai.tournament.14.mannschaft": contract(tournamentParticipant),
@@ -981,7 +984,7 @@ export const K9_ACTION_SCHEMAS: Readonly<Record<K9ActionId, K9ActionSchemaContra
   "cai.tournament.18.participant_remove": contract(single({ tournament_id: uuid, participant_id: uuid })),
   "cai.tournament.19.start": contract(single({ tournament_id: uuid })),
   "cai.tournament.20.matches": contract(tournamentMatches),
-  "cai.tournament.21.matches_clear": contract(single({ tournament_id: uuid, phase: z.enum(["group", "finals", "all"]).default("all") })),
+  "cai.tournament.21.matches_clear": contract(single({ tournament_id: uuid, phase: z.enum(["group", "finals", "all"]).default("all"), booking })),
   "cai.tournament.22.reset": contract(single({ tournament_id: uuid })),
   "cai.tournament.23.redraw": contract(single({ tournament_id: uuid, draw_plan: drawPlan })),
   "cai.tournament.24.standings": contract(single({ tournament_id: uuid })),
@@ -996,7 +999,7 @@ export const K9_ACTION_SCHEMAS: Readonly<Record<K9ActionId, K9ActionSchemaContra
     match_id: uuid, starts_at: dateTime.optional(), ends_at: dateTime.optional(), location: short.optional(), match_number: z.number().int().min(1).optional(),
     schedule_status: z.enum(["proposed", "confirmed", "postponed"]).default("proposed"),
   }).refine((value) => value.starts_at || value.ends_at || value.location || value.match_number, "Mindestens eine Spielplanänderung ist erforderlich.")),
-  "cai.tournament.30.match_delete": contract(single({ match_id: uuid })),
+  "cai.tournament.30.match_delete": contract(single({ match_id: uuid, booking })),
   "cai.tournament.31.match_result": contract(single({
     match_id: uuid, result_status: z.enum(["draft", "confirmed"]).default("confirmed"), result_type: z.enum(["played", "walkover", "retired", "no_show", "no_contest"]).default("played"),
     winner_side_id: z.enum(["home", "away"]).optional(), score_home: z.number().int().min(0).max(999).optional(), score_away: z.number().int().min(0).max(999).optional(), score: safeObject.optional(),
