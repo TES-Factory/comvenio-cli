@@ -175,6 +175,13 @@ export function actionTopic(action: InventoryAction): string {
 // Domains whose field schema the connector serves through cai.schema.02.
 const SCHEMA_DOMAINS: ReadonlySet<string> = new Set<string>(K12_SCHEMA_DOMAINS);
 
+/**
+ * Listed in the catalog, but never offered: a job action without an executor. The old tournament area is frozen, so
+ * none is built; the line in the list of actions says so.
+ */
+const NOT_OFFERED: ReadonlySet<string> = new Set(["cai.tournament.23.redraw"]);
+const NOT_OFFERED_NOTE: Record<Lang, string> = { de: " · wird nicht angeboten", en: " · not offered" };
+
 /** The generated block of "Befehle und Actions": the connector actions of the article's domains. */
 export function commandsBlock(root: string, domains: readonly string[], lang: Lang, inventory: readonly InventoryAction[]): string {
   const lines: string[] = [GEN_START];
@@ -191,7 +198,7 @@ export function commandsBlock(root: string, domains: readonly string[], lang: La
       const label = risks.map((risk) => RISK_LABEL[risk]?.[lang] ?? risk).join(", ");
       const operations = action.operations.map((operation) => operation.operation).join(", ");
       const scopes = [...new Set(action.operations.flatMap((operation) => operation.scopes))].map((scope) => `\`${scope}\``).join(", ");
-      lines.push(`- \`${action.action_id}\` — ${operations} (${label})${scopes ? ` · Scopes: ${scopes}` : ""}`);
+      lines.push(`- \`${action.action_id}\` — ${operations} (${label})${scopes ? ` · Scopes: ${scopes}` : ""}${NOT_OFFERED.has(action.action_id) ? NOT_OFFERED_NOTE[lang] : ""}`);
     }
     if (SCHEMA_DOMAINS.has(id)) {
       const call = `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"${id}"}'`;

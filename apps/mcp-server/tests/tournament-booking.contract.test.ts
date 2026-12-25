@@ -6,7 +6,8 @@ import { K9_ACTION_DEFINITIONS as definitions } from "../src/tools/meeting-tourn
 import { executeK9Operation } from "../src/tools/meeting-tournament/handlers.ts";
 import { K9_ACTION_SCHEMAS as schemas } from "../src/tools/meeting-tournament/schemas.ts";
 import type { K9ActionId } from "../src/tools/meeting-tournament/types.ts";
-import { recordedConnector, type Answer, type Row } from "./support/recorded.ts";
+import { answering, recordedConnector, type Answer, type Row } from "./support/recorded.ts";
+import { samePerson, throughRuntime } from "./support/runtime.ts";
 
 // What the three deletions of the old tournament area say and send about the place bookings
 // (contract turnier-platzbuchung v1 and v1.1, § 3, § 4, § 6). Names and ids are invented.
@@ -58,6 +59,20 @@ describe("booking on the deletions of the old area", () => {
     const { confirmation } = await f.preview(order.action, { ...order.input, booking: "keep" });
     expect((await f.refusal(order.action, { ...order.input, confirmation })).code).toBe("CONFIRMATION_MISMATCH");
     expect(f.writes()).toHaveLength(0);
+  });
+});
+
+describe("what a cleared schedule answers", () => {
+  test("the person reads how many bookings are cancelled and how many stay", async () => {
+    const order = CASES[1]!, body = { cleared: 4, phase: "all", bookings_cancelled: 2, bookings_kept: 1 };
+    const service = answering({}, [head, written(order, order.query, 200, body)]);
+    const person = samePerson();
+    const shown = await throughRuntime(HOST, order.action, { ...order.input }, service, { person });
+    const confirmation = shown._meta?.["comvenio/confirmation"] as Record<string, unknown>;
+    const done = await throughRuntime(HOST, order.action, confirmation, service, { person, confirm: true });
+    await person.store.close();
+    expect(done.isError).toBeFalsy();
+    expect(done.structuredContent.result).toEqual(body);
   });
 });
 

@@ -269,8 +269,9 @@ Ohne ausdrückliche Angabe der Rückzugsart entscheidet der aktuelle Turnierzust
 1. Auslosung mit Strategie, feste Zuordnungen sowie K.-o.-Konfiguration anlegen — unkritisch; das
    erzeugt zunächst eine Auslosungs-Sitzung.
 2. Auslosung bestätigen — kritisch, materialisiert die Spiele. Eine Bestätigung ist additiv.
-3. Für eine vollständig neue Auslosung: `redraw` — kritisch, löscht zuerst alle bisherigen Spiele,
-   setzt dann zurück, legt eine neue Auslosungs-Sitzung an und bestätigt sie in einem Schritt.
+3. Neu auslosen geht in der Web-App; über Actions der Reihe nach Spielplan leeren
+   (`cai.tournament.21.matches_clear`), zurücksetzen (`cai.tournament.22.reset`), auslosen
+   (`cai.tournament.26.draw`) und bestätigen (`cai.tournament.27.draw_confirm`).
 
 ```bash
 comvenio action call cai.tournament.26.draw \
@@ -279,14 +280,9 @@ comvenio action call cai.tournament.26.draw \
 comvenio action call cai.tournament.27.draw_confirm --input '{"tournament_id":"<tournament-id>"}' --json
 comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
   --idempotency-key <schlüssel> --json
-
-comvenio action call cai.tournament.23.redraw \
-  --input '{"tournament_id":"<tournament-id>","draw_plan":{"strategy":"manual"}}' --json
-comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
-  --idempotency-key <schlüssel> --json
 ```
 
-Zurückgezogene Teilnehmer werden bei keiner der drei Varianten erneut gezogen.
+Zurückgezogene Teilnehmer werden nicht erneut gezogen.
 
 ### Spielplan erzeugen und einzelne Spiele setzen
 
@@ -590,9 +586,8 @@ bewusst nicht. Für ein einmaliges Turnier legst du eine Serie an und daraus ein
 Das gilt für die Actions `cai.tournament`. Mit `cai.turnier.03.tournament` ist die Serie wahlfrei.
 
 **Was passiert mit den Spielen, wenn ich neu auslose?**
-`redraw` löscht zuerst alle bisherigen Spiele, setzt dann zurück und bestätigt eine neue Auslosung in
-einem Schritt. Eine gewöhnliche Bestätigung (`draw_confirm`) ergänzt dagegen nur. Zurückgezogene
-Teilnehmer werden in keinem Fall erneut gezogen.
+Neu auslosen geht in der Web-App oder über die Actions zum Leeren, Zurücksetzen, Auslosen und Bestätigen
+(siehe „Auslosen“); eine Bestätigung (`draw_confirm`) allein ergänzt nur.
 
 **Was ist der Unterschied zwischen `cancel` und `walkover` beim Rückzug?**
 `cancel` nimmt den Teilnehmer annullierend heraus, gedacht vor einer Neuauslosung. `walkover`
@@ -638,7 +633,7 @@ Web-App-Führung folgt, sobald UI-Spezifikationen mit Code-Ankern vorliegen.
 - `cai.tournament.20.matches` — list (lesen) · Scopes: `event.read`
 - `cai.tournament.21.matches_clear` — clear (ändern mit Bestätigung) · Scopes: `event.write`
 - `cai.tournament.22.reset` — reset (ändern mit Bestätigung) · Scopes: `event.write`
-- `cai.tournament.23.redraw` — redraw (ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.tournament.23.redraw` — redraw (ändern mit Bestätigung) · Scopes: `event.write` · wird nicht angeboten
 - `cai.tournament.24.standings` — show (lesen) · Scopes: `event.read`
 - `cai.tournament.25.preview` — export (ändern mit Bestätigung) · Scopes: `event.read`, `files.export`
 - `cai.tournament.26.draw` — create (ändern) · Scopes: `event.write`

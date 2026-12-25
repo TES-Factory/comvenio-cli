@@ -230,7 +230,7 @@ The web app guide follows as soon as interface specifications with code anchors 
 - `cai.tournament.20.matches` — list (read) · Scopes: `event.read`
 - `cai.tournament.21.matches_clear` — clear (change with confirmation) · Scopes: `event.write`
 - `cai.tournament.22.reset` — reset (change with confirmation) · Scopes: `event.write`
-- `cai.tournament.23.redraw` — redraw (change with confirmation) · Scopes: `event.write`
+- `cai.tournament.23.redraw` — redraw (change with confirmation) · Scopes: `event.write` · not offered
 - `cai.tournament.24.standings` — show (read) · Scopes: `event.read`
 - `cai.tournament.25.preview` — export (change with confirmation) · Scopes: `event.read`, `files.export`
 - `cai.tournament.26.draw` — create (change) · Scopes: `event.write`

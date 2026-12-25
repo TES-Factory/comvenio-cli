@@ -337,7 +337,7 @@ Web-App-Führung folgt, sobald UI-Spezifikationen mit Code-Ankern vorliegen.
 - `cai.tournament.20.matches` — list (lesen) · Scopes: `event.read`
 - `cai.tournament.21.matches_clear` — clear (ändern mit Bestätigung) · Scopes: `event.write`
 - `cai.tournament.22.reset` — reset (ändern mit Bestätigung) · Scopes: `event.write`
-- `cai.tournament.23.redraw` — redraw (ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.tournament.23.redraw` — redraw (ändern mit Bestätigung) · Scopes: `event.write` · wird nicht angeboten
 - `cai.tournament.24.standings` — show (lesen) · Scopes: `event.read`
 - `cai.tournament.25.preview` — export (ändern mit Bestätigung) · Scopes: `event.read`, `files.export`
 - `cai.tournament.26.draw` — create (ändern) · Scopes: `event.write`

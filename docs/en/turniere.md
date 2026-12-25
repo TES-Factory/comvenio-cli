@@ -267,8 +267,9 @@ Without an explicit withdrawal mode, the current tournament state decides the ap
 1. Create a draw with a strategy, fixed assignments and knockout configuration — not critical; this
    first creates a draw session.
 2. Confirm the draw — critical, materializes the matches. A confirmation is additive.
-3. For a completely new draw: `redraw` — critical, deletes all existing matches first, then resets, creates a new
-   draw session and confirms it in one step.
+3. Drawing again works in the web app; with actions, in this order: clear the schedule
+   (`cai.tournament.21.matches_clear`), reset (`cai.tournament.22.reset`), draw
+   (`cai.tournament.26.draw`) and confirm (`cai.tournament.27.draw_confirm`).
 
 ```bash
 comvenio action call cai.tournament.26.draw \
@@ -277,14 +278,9 @@ comvenio action call cai.tournament.26.draw \
 comvenio action call cai.tournament.27.draw_confirm --input '{"tournament_id":"<tournament-id>"}' --json
 comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
   --idempotency-key <key> --json
-
-comvenio action call cai.tournament.23.redraw \
-  --input '{"tournament_id":"<tournament-id>","draw_plan":{"strategy":"manual"}}' --json
-comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
-  --idempotency-key <key> --json
 ```
 
-Withdrawn participants are not drawn again in any of the three variants.
+Withdrawn participants are not drawn again.
 
 ### Generating a schedule and scheduling individual matches
 
@@ -584,8 +580,8 @@ without a series. For a one-off tournament, create a series and an execution fro
 This applies to the `cai.tournament` actions. With `cai.turnier.03.tournament` the series is optional.
 
 **What happens to the matches when I draw again?**
-`redraw` deletes all previous matches first, then resets and confirms a new draw in one step. A regular
-confirmation (`draw_confirm`) only adds. Withdrawn participants are never drawn again.
+Drawing again works in the web app or with the actions that clear, reset, draw and confirm (see “Running
+the draw”); a confirmation (`draw_confirm`) alone only adds.
 
 **What is the difference between `cancel` and `walkover` when withdrawing?**
 `cancel` takes the participant out by annulment, meant for before a new draw. `walkover`
@@ -632,7 +628,7 @@ The web app guide follows as soon as interface specifications with code anchors 
 - `cai.tournament.20.matches` — list (read) · Scopes: `event.read`
 - `cai.tournament.21.matches_clear` — clear (change with confirmation) · Scopes: `event.write`
 - `cai.tournament.22.reset` — reset (change with confirmation) · Scopes: `event.write`
-- `cai.tournament.23.redraw` — redraw (change with confirmation) · Scopes: `event.write`
+- `cai.tournament.23.redraw` — redraw (change with confirmation) · Scopes: `event.write` · not offered
 - `cai.tournament.24.standings` — show (read) · Scopes: `event.read`
 - `cai.tournament.25.preview` — export (change with confirmation) · Scopes: `event.read`, `files.export`
 - `cai.tournament.26.draw` — create (change) · Scopes: `event.write`

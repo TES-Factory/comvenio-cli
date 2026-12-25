@@ -15,7 +15,7 @@ export type ToolAnswer = { isError?: boolean; content: { text: string }[]; struc
  * One tool call through the whole runtime of the connector, with `fetch` in place of the network: what the person
  * reads, not what the tool set returns. A DEV-only action runs only against the fixed DEV addresses, so they stand here.
  */
-export async function throughRuntime(club_id: string, action: string, input: Record<string, unknown>, fetch: typeof globalThis.fetch, more: { permissions?: Record<string, boolean>; scopes?: OAuthScope[]; person?: ReturnType<typeof samePerson>; idempotency_key?: string } = {}): Promise<ToolAnswer> {
+export async function throughRuntime(club_id: string, action: string, input: Record<string, unknown>, fetch: typeof globalThis.fetch, more: { permissions?: Record<string, boolean>; scopes?: OAuthScope[]; person?: ReturnType<typeof samePerson>; idempotency_key?: string; confirm?: boolean } = {}): Promise<ToolAnswer> {
   const { subject_id, oauth_grant_id, store } = more.person ?? samePerson(), now = new Date();
   const request: RequestContext = {
     request_id: crypto.randomUUID(), subject_id, club_id, department_id: null, oauth_grant_id,
@@ -41,7 +41,10 @@ export async function throughRuntime(club_id: string, action: string, input: Rec
     const client = new Client({ name: "test-client", version: "1.0.0" });
     await client.connect(clientTransport);
     try {
-      return await client.callTool({ name: domainToolName(action), arguments: { input, idempotency_key: more.idempotency_key ?? crypto.randomUUID() } }) as unknown as ToolAnswer;
+      // `confirm`: `input` is the confirmation a preview handed out, and action_confirm carries it out.
+      const call = more.confirm ? { name: "action_confirm", arguments: input }
+        : { name: domainToolName(action), arguments: { input, idempotency_key: more.idempotency_key ?? crypto.randomUUID() } };
+      return await client.callTool(call) as unknown as ToolAnswer;
     } finally {
       await client.close();
     }
