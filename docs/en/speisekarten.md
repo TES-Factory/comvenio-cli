@@ -76,7 +76,7 @@ A missing permission is reported as `403`.
 1. Create a list: `comvenio action call cai.shopping.07.create --input '{"shopping_list":{"name":"Einkauf Sommerfest","description":"Grillbude und Getränkestand","context_type":"event","context_id":"<event-id>","status":"draft"}}'` with `context_type` (`club`, `event`, `object`, `meeting`) and status `draft`, `active`, `completed` or `cancelled`.
 2. Add an item: `comvenio action call cai.shopping.10.item_add --input '{"shopping_list_id":"<list-id>","item":{"ingredient_id":"<ingredient-id>","quantity":20,"unit":"kg","estimated_cost":48,"notes":"Festkochend"}}'`. An item needs `quantity`, `unit` and either `ingredient_id` or a non-empty `name`.
 3. Mark it purchased: `comvenio action call cai.shopping.13.purchased --input '{"item_id":"<item-id>","purchased":true}'`.
-4. Generate deterministically from existing data: `comvenio action call cai.shopping.14.generate_from_recipe --input '{"recipe_id":"<recipe-id>","portions":80,"name":"Einkauf Grillteller","output_format":"pdf"}'` or `comvenio action call cai.shopping.15.generate_from_menu --input '{"menu_id":"<menu-id>","name":"Einkauf Festkarte","output_format":"pdf"}'`.
+4. Generating a list from a recipe or a menu (`cai.shopping.14.generate_from_recipe`, `cai.shopping.15.generate_from_menu`) is not offered yet: read the recipe or menu, work out the quantities yourself and add the items one by one.
 
 ### Styling a menu
 
@@ -220,9 +220,9 @@ The units are `gr`, `pc` and `portion` — not `g`, `piece` or `serving`.
 - Manage ingredients: `cai.ingredient.01.list`, `cai.ingredient.02.show`, `cai.ingredient.04.update`, `cai.ingredient.05.delete` (critical).
 - Read and assign categories: `cai.ingredient-category.01.list`, `.02.roots`, `.03.tree`, `.04.by_ingredient`, `.10.unassign` (critical).
 - Read shopping lists: `cai.shopping.01.list`, `.02.active`, `.03.completed`, `.04.by_context`, `.05.by_context_type`, `.06.show` (`operation=show`).
-- Change, delete or export a shopping list as PDF/CSV: `cai.shopping.08.update`, `cai.shopping.09.delete` (critical), `cai.shopping.06.show` (`operation=export`).
+- Change or delete a shopping list: `cai.shopping.08.update`, `cai.shopping.09.delete` (critical). The export as PDF or CSV (`cai.shopping.06.show` with `operation=export`) is not offered yet.
 - Change or delete a shopping item: `cai.shopping.11.item_update`, `cai.shopping.12.item_delete` (critical).
-- Manage a menu: `cai.menu.02.list`, `cai.menu.03.show`, `cai.menu.07.delete` (critical), `cai.menu.06.delete_item` (critical), `cai.menu.10.export`.
+- Manage a menu: `cai.menu.02.list`, `cai.menu.03.show`, `cai.menu.07.delete` (critical), `cai.menu.06.delete_item` (critical). The export (`cai.menu.10.export`) is not offered yet.
 
 ## Commands and actions
 
@@ -268,7 +268,7 @@ The units are `gr`, `pc` and `portion` — not `g`, `piece` or `serving`.
 - `cai.shopping.03.completed` — list (read) · Scopes: `supply.read`
 - `cai.shopping.04.by_context` — list (read) · Scopes: `supply.read`
 - `cai.shopping.05.by_context_type` — list (read) · Scopes: `supply.read`
-- `cai.shopping.06.show` — show, export (read, change) · Scopes: `supply.read`, `files.export`
+- `cai.shopping.06.show` — show, export (read, change) · Scopes: `supply.read`, `files.export` · `export` **not offered yet**
 - `cai.shopping.07.create` — create (change) · Scopes: `supply.write`
 - `cai.shopping.08.update` — update (change) · Scopes: `supply.write`
 - `cai.shopping.09.delete` — delete (change with confirmation) · Scopes: `supply.write`
@@ -276,8 +276,8 @@ The units are `gr`, `pc` and `portion` — not `g`, `piece` or `serving`.
 - `cai.shopping.11.item_update` — update (change) · Scopes: `supply.write`
 - `cai.shopping.12.item_delete` — delete (change with confirmation) · Scopes: `supply.write`
 - `cai.shopping.13.purchased` — set (change) · Scopes: `supply.write`
-- `cai.shopping.14.generate_from_recipe` — generate (change) · Scopes: `supply.write`, `files.export`
-- `cai.shopping.15.generate_from_menu` — generate (change) · Scopes: `supply.write`, `files.export`
+- `cai.shopping.14.generate_from_recipe` — generate (change) · Scopes: `supply.write`, `files.export` · **not offered yet**
+- `cai.shopping.15.generate_from_menu` — generate (change) · Scopes: `supply.write`, `files.export` · **not offered yet**
 - `cai.shopping.procurement.activate` — activate (change with confirmation) · Scopes: `club.write`
 - `cai.shopping.procurement.add` — add (change with confirmation) · Scopes: `club.write`
 - `cai.shopping.procurement.list` — list (read) · Scopes: `club.read`
@@ -304,7 +304,7 @@ The units are `gr`, `pc` and `portion` — not `g`, `piece` or `serving`.
 - `cai.menu.07.delete` — delete (change with confirmation) · Scopes: `supply.write`
 - `cai.menu.08.style` — style (change) · Scopes: `supply.write`
 - `cai.menu.09.apply` — apply (change with confirmation) · Scopes: `supply.write`
-- `cai.menu.10.export` — export (change) · Scopes: `supply.read`, `files.export`
+- `cai.menu.10.export` — export (change) · Scopes: `supply.read`, `files.export` · **not offered yet**
 - `cai.menu.11.item_recipes` — list, add, remove (read, change, change with confirmation) · Scopes: `supply.read`, `supply.write`
 - `cai.menu.12.allergen_review` — review, confirm (read, change with confirmation) · Scopes: `supply.read`, `supply.write`
 - Fields and values: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"menu"}'` (the sign-in sets `club_id` — never in `--input`)

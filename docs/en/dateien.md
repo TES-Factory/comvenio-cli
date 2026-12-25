@@ -87,7 +87,7 @@ Folders can be created (`cai.data.20.folder_create`), renamed (`cai.data.21.fold
 
 ### Setting folder rights
 
-Rights are assigned to a folder as an object with `subject_type`, `subject_id`, `can_read` and `can_write`; currently only `subject_type=user` is in production use, `group` is reserved for later. As soon as a folder or one of its ancestors carries explicit rights, the protected area is only readable or writable for matching subjects. `cai.data.26.folder_rights` reads a folder's rights, `cai.data.27.folder_right_add` adds one (`reversible_write`). Creating rights in bulk as a list (`cai.data.28.folder_right_bulk`) and removing a single right (`cai.data.29.folder_right_delete`) are each `critical_write` and run through the preview/confirm sequence.
+Rights are assigned to a folder as an object with `subject_type`, `subject_id`, `can_read` and `can_write`; currently only `subject_type=user` is in production use, `group` is reserved for later. As soon as a folder or one of its ancestors carries explicit rights, the protected area is only readable or writable for matching subjects. `cai.data.26.folder_rights` reads a folder's rights, `cai.data.27.folder_right_add` adds one (`reversible_write`). Removing a single right (`cai.data.29.folder_right_delete`) is `critical_write` and runs through the preview/confirm sequence. Several rights in one call (`cai.data.28.folder_right_bulk`) are not offered yet; create them one by one.
 
 ### Sharing files between event areas
 
@@ -99,7 +99,7 @@ A paper links an existing file to a publishable document record. Document types 
 
 ### Exporting member and booking data
 
-`cai.data.35.export_members_bookings` returns via `operation` either `members` or `bookings`, each in the format `csv` or `xlsx`; both variants are `critical_write` and run through the preview/confirm sequence.
+Members and bookings as CSV or Excel (`cai.data.35.export_members_bookings`) are not offered yet. Until then read them with `cai.member.01.list` and `cai.booking.01.list` (`--json`) and write the table yourself.
 
 ### Scope
 
@@ -115,7 +115,6 @@ comvenio action call cai.data.01.list \
   --input '{"context_type":"event","context_id":"<event-id>","include_deleted":false,"limit":50,"offset":0}'
 comvenio action call cai.data.02.show --input '{"file_id":"<file-id>"}'
 comvenio action call cai.data.04.url --input '{"file_id":"<file-id>"}'
-comvenio action call cai.data.05.download --input '{"file_id":"<file-id>","preferred_name":"bild.jpg"}'
 ```
 
 ```bash
@@ -188,11 +187,6 @@ comvenio action call cai.data.27.folder_right_add --input '{
 
 comvenio action call cai.data.26.folder_rights --input '{"folder_id":"<folder-id>"}'
 comvenio action call cai.data.29.folder_right_delete --input '{"right_id":"<right-id>"}'
-comvenio action call cai.data.28.folder_right_bulk --input '{
-  "rights": [
-    { "folder_id": "<folder-id>", "subject_type": "user", "subject_id": "<user-id>", "can_read": true, "can_write": false }
-  ]
-}'
 ```
 
 ```bash
@@ -223,11 +217,6 @@ comvenio action call cai.data.31.paper_show --input '{"paper_id":"<paper-id>"}'
 comvenio action call cai.data.34.paper_delete --input '{"paper_id":"<paper-id>"}'
 ```
 
-```bash
-comvenio action call cai.data.35.export_members_bookings --input '{"operation":"members","format":"csv"}'
-comvenio action call cai.data.35.export_members_bookings --input '{"operation":"bookings","format":"xlsx"}'
-```
-
 ## Commands and actions
 
 <!-- gen:docs befehle -->
@@ -238,7 +227,7 @@ comvenio action call cai.data.35.export_members_bookings --input '{"operation":"
 - `cai.data.02.show` — show (read) · Scopes: `files.read`
 - `cai.data.03.update` — update (change) · Scopes: `files.write`
 - `cai.data.04.url` — reference (read) · Scopes: `files.read`
-- `cai.data.05.download` — download (read) · Scopes: `files.read`, `files.export`
+- `cai.data.05.download` — download (read) · Scopes: `files.read`, `files.export` · **not offered yet**
 - `cai.data.06.upload` — upload (change) · Scopes: `files.import`, `files.write`
 - `cai.data.07.delete` — soft_delete, hard_delete (change with confirmation) · Scopes: `files.write`
 - `cai.data.08.restore` — restore (change) · Scopes: `files.write`
@@ -261,14 +250,14 @@ comvenio action call cai.data.35.export_members_bookings --input '{"operation":"
 - `cai.data.25.folder_restore` — restore (change) · Scopes: `files.write`
 - `cai.data.26.folder_rights` — list (read) · Scopes: `files.read`
 - `cai.data.27.folder_right_add` — add (change) · Scopes: `files.write`
-- `cai.data.28.folder_right_bulk` — bulk (change with confirmation) · Scopes: `files.write`
+- `cai.data.28.folder_right_bulk` — bulk (change with confirmation) · Scopes: `files.write` · **not offered yet**
 - `cai.data.29.folder_right_delete` — delete (change with confirmation) · Scopes: `files.write`
 - `cai.data.30.papers` — list (read) · Scopes: `content.read`
 - `cai.data.31.paper_show` — show (read) · Scopes: `content.read`
 - `cai.data.32.paper_add` — create (change) · Scopes: `content.write`
 - `cai.data.33.paper_update` — update (change) · Scopes: `content.write`
 - `cai.data.34.paper_delete` — delete (change with confirmation) · Scopes: `content.write`
-- `cai.data.35.export_members_bookings` — members, bookings (change with confirmation) · Scopes: `member.read.details`, `files.export`, `booking.read`
+- `cai.data.35.export_members_bookings` — members, bookings (change with confirmation) · Scopes: `member.read.details`, `files.export`, `booking.read` · **not offered yet**
 - Fields and values: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"data"}'` (the sign-in sets `club_id` — never in `--input`)
 <!-- /gen:docs -->
 

@@ -254,21 +254,17 @@ Protocol entries are the official record of a protocol in the "protocol generati
    (`show`) — not critical.
 2. Create an entry with an agenda item and content (`create`, not critical), optionally flagged as
    AI-generated; update (`update`, not critical) or delete it (`delete`, critical).
-3. List an entry's attachments (`list`, not critical), link an already uploaded file via its file
-   identifier (`add`, critical), or remove an attachment (`remove`, critical).
+3. List an entry's attachments (`list`, not critical) or remove one (`remove`, critical).
 
 ```bash
 comvenio action call cai.meeting.10.entry_list_show_show_agenda_create_update_delete \
   --input '{"operation":"create","agenda_item_id":"<top-id>","entry":{"protocol_id":"<protocol-id>","content":"Treasury report acknowledged unanimously.","is_ai_generated":false}}' --json
 
 comvenio action call cai.meeting.11.attachment_list_add_remove \
-  --input '{"operation":"add","entry_id":"<entry-id>","file_id":"<file-id>","title":"Treasury report Q2"}' --json
-comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
-  --idempotency-key <key> --json
+  --input '{"operation":"list","entry_id":"<entry-id>"}' --json
 ```
 
-The upload of the attachment file itself does not run through this action — it must already be
-uploaded (see article "DataShare — files, folders and papers").
+Adding an attachment (`add`) is not offered yet; do it at the record entry in the web app.
 
 ### Not yet available as an action
 
@@ -395,7 +391,7 @@ The web app guide follows as soon as interface specifications with code anchors 
 - `cai.meeting.08.vote_cast_cast_bulk_proxy_proxy_bulk_option_retract_retract` — cast, cast_bulk, proxy, proxy_bulk, option_retract, retract (change with confirmation) · Scopes: `meeting.write`
 - `cai.meeting.09.resolution_list_list_protocol_show_history_create_update_approve_decli` — list, list_protocol, show, history, create, update, approve, decline, delete (read, change with confirmation) · Scopes: `meeting.read`, `meeting.write`
 - `cai.meeting.10.entry_list_show_show_agenda_create_update_delete` — list, show, show_agenda, create, update, delete (read, change, change with confirmation) · Scopes: `meeting.read`, `meeting.write`
-- `cai.meeting.11.attachment_list_add_remove` — list, add, remove (read, change with confirmation) · Scopes: `meeting.read`, `meeting.write`, `files.write`
+- `cai.meeting.11.attachment_list_add_remove` — list, add, remove (read, change with confirmation) · Scopes: `meeting.read`, `meeting.write`, `files.write` · `add` **not offered yet**
 - Fields and values: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"meeting"}'` (the sign-in sets `club_id` — never in `--input`)
 <!-- /gen:docs -->
 
