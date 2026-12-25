@@ -19,7 +19,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { leftToPerson } from "@comvenio/connector-contracts";
+import { PERSON_ALWAYS, leftToPerson } from "@comvenio/connector-contracts";
 
 import type { CliConnectorClient } from "../mcp/client.ts";
 import { readJsonFile } from "../util/file.ts";
@@ -93,18 +93,16 @@ const EXPLICIT_CONFIRMATION = new Set<string>([
   // finance-audit-assignment v1 § 3: a new assignment opens a whole year to a person; it stops after
   // the preview, a person confirms it. Ending is the command itself, like a revoked grant.
   "cai.finance.48.audit_assignment:create",
-  // v2 § 2.2 no. 10: the same for more time.
-  "cai.finance.48.audit_assignment:extend",
-  // v2 § 12: one person could then hand out the code and approve the device; a person confirms it.
-  "cai.finance.23.settings:four_eyes_off",
+  // More time for an assignment (v2 § 2.2 no. 10), the end of the four-eyes rule (v2 § 12: one person could then hand
+  // out the code and approve the device), approving a claim and recording its payout (belegerfassung-03 § 4.4, -05 § 4.3;
+  // with not_paid_by the preview asks a person whether an entry paid it already). The connector reads the same list.
+  ...PERSON_ALWAYS,
   // steuerprofil v2.4 § C.6, v2.2 § A.1: closing a case by hand and finalizing an input tax key
   // (the key is unchangeable afterwards) stop after the preview; a person confirms them.
   "cai.finance.49.tax_clarification:resolve", "cai.finance.51.input_tax_key:finalize",
   // finanz-fluss v1.2: moving a project link or an entry stops after the preview (Gegenlesen 1b519f34, 1).
   "cai.finance.25.entry_correction:flow_link_set", "cai.finance.25.entry_correction:flow_link_remove",
   "cai.finance.25.entry_correction:entry_reassign",
-  // belegerfassung-03 § 4.4, -05 § 4.3: approving a claim and recording its payout; with not_paid_by the preview asks a person whether an entry paid it already.
-  "cai.finance.25.entry_correction:receipt_approve_claim", "cai.finance.25.entry_correction:expense_claim_settle",
   // finanz-fluss v1.3: a funding case, a decision (it opens the repayment in the club plan) and an
   // instalment booking stop after the preview; a person confirms them.
   "cai.finance.34.investment_funding:funding_case_create", "cai.finance.34.investment_funding:funding_case_update",

@@ -6,7 +6,7 @@
 // The one answer goes only to the CLI (/cli): over an AI assistant (/mcp) both steps are refused.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
-import type { JsonValue } from "@comvenio/connector-contracts";
+import { CLI_CALL_META, type JsonValue } from "@comvenio/connector-contracts";
 import { renderPublicError } from "../../../packages/connector-contracts/src/public-errors.ts";
 import type { CapabilitySnapshot } from "../../../packages/auth/src/index.ts";
 import { runHub } from "../../../src/commands/finance-connector.ts";
@@ -146,11 +146,12 @@ describe("finance-audit-assignment v2: the code of the audit link leaves exactly
 
   type ToolAnswer = { isError?: boolean; structuredContent: Row; content: Array<{ text?: string }>; _meta?: Row };
   let route: "/cli" | "/mcp" = "/cli";
+  let olderCli = false; // a CLI from before the rule does not say that it stops for a person
   async function rpc(name: string, args: Row): Promise<{ raw: string; result: ToolAnswer }> {
     const response = await fetch(`${baseUrl}${route}`, {
       method: "POST",
       headers: { Accept: "application/json, text/event-stream", "Content-Type": "application/json", "MCP-Protocol-Version": "2025-06-18", Authorization: "Bearer cli-token" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args, ...(route === "/cli" && !olderCli ? { _meta: CLI_CALL_META } : {}) } }),
     });
     const raw = await response.text();
     return { raw, result: (JSON.parse(raw) as { result: ToolAnswer }).result };
@@ -384,6 +385,19 @@ describe("finance-audit-assignment v2: the code of the audit link leaves exactly
     });
     expect(puts()).toHaveLength(2);
     expect(puts()[1]).toEndWith('{"audit_link_four_eyes":false}');
+  });
+
+  test("a CLI from before the rule gets no confirmation for more time or the end of the four-eyes rule", async () => {
+    const before = sinks.upstream.filter((line) => /^(?:POST|PUT) /u.test(line)).length;
+    for (const [n, action, input] of [[1, ACTION, { operation: "extend", assignment_id: assignmentId, valid_until: "2027-06-30" }], [2, "cai.finance.23.settings", { operation: "four_eyes_off" }]] as Array<[number, string, Row]>) {
+      const call = (key: number) => quiet(domainToolName(action), { input, idempotency_key: `5151515${key}-5151-4151-8151-51515151515${n}` });
+      olderCli = true;
+      const refused = await call(1).finally(() => { olderCli = false; });
+      expect(refused.structuredContent, action).toMatchObject({ code: "CONFLICT", detail: "cli_update_required" });
+      expect(refused._meta?.["comvenio/confirmation"], action).toBeUndefined();
+      expect((await call(2))._meta?.["comvenio/confirmation"], action).toBeDefined();
+    }
+    expect(sinks.upstream.filter((line) => /^(?:POST|PUT) /u.test(line))).toHaveLength(before);
   });
 
   test("a second attempt with a similar name shows whose assignment is there", async () => {

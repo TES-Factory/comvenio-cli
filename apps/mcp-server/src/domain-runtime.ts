@@ -11,12 +11,10 @@ import {
   ACTION_CONFIRM_INPUT_SCHEMA,
   CLI_UPDATE_REQUIRED,
   CONFIRMATION_WIDGET_SCHEMA,
-  PERSON_BY_EFFECTS,
-  cliStopsForPerson,
   createConnectorError,
   createProviderNeutralResult,
   isConnectorError,
-  leftToPerson,
+  needsNewerCli,
   type ImageContent,
   type JsonValue,
   type OAuthScope,
@@ -2154,11 +2152,10 @@ export function registerFullDomainRuntime(input: {
                   retryable: false,
                 });
               }
-              // An older CLI confirms these steps by itself (person-confirmation.ts): without a person no
-              // closed year changes and no entry pays a claim, so it gets no confirmation.
-              const step = `${canonicalDefinition.action_id}:${operation.operation}`;
-              if (input.context.surface === "cli" && PERSON_BY_EFFECTS.has(step)
-                && leftToPerson(step, preview.effects) && !cliStopsForPerson(extra._meta)) {
+              // An older CLI confirms these steps by itself (person-confirmation.ts): without a person no closed
+              // year changes, no claim is approved or paid and no audit right widens, so it gets no confirmation.
+              if (input.context.surface === "cli"
+                && needsNewerCli(`${canonicalDefinition.action_id}:${operation.operation}`, preview.effects, extra._meta)) {
                 throw createConnectorError({
                   code: "CONFLICT",
                   message: "Diese Fassung des CLI hält vor der Bestätigung nicht für einen Menschen an.",

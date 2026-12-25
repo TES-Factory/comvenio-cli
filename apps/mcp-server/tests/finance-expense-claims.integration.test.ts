@@ -4,7 +4,7 @@
 // client runs against the same server: what it confirms by itself and what of the preview reaches it.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
-import type { JsonValue } from "@comvenio/connector-contracts";
+import { CLI_CALL_META, type JsonValue } from "@comvenio/connector-contracts";
 import type { CapabilitySnapshot } from "../../../packages/auth/src/index.ts";
 import { ExactProviderHintResolver, McpHttpServer, NullTelemetrySink, type AuthenticatedConnectorPrincipal } from "../src/http/index.ts";
 import { createRuntimeAccessPolicy, createRuntimeServer } from "../src/runtime-tools.ts";
@@ -120,11 +120,12 @@ describe("expense_claim_settle through the runtime", () => {
   });
 
   let rpc = 0;
-  async function callTool(name: string, arguments_: Record<string, JsonValue>, route: "cli" | "mcp" = "cli"): Promise<ToolAnswer> {
-    const response = await fetch(`${baseUrl}/${route}`, {
+  // "cli" says that it stops for a person, "old-cli" is a CLI from before that rule.
+  async function callTool(name: string, arguments_: Record<string, JsonValue>, caller: "cli" | "old-cli" | "mcp" = "cli"): Promise<ToolAnswer> {
+    const response = await fetch(`${baseUrl}/${caller === "mcp" ? "mcp" : "cli"}`, {
       method: "POST",
       headers: { Accept: "application/json, text/event-stream", "Content-Type": "application/json", "MCP-Protocol-Version": "2025-06-18", Authorization: "Bearer cli-token" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: ++rpc, method: "tools/call", params: { name, arguments: arguments_ } }),
+      body: JSON.stringify({ jsonrpc: "2.0", id: ++rpc, method: "tools/call", params: { name, arguments: arguments_, ...(caller === "cli" ? { _meta: CLI_CALL_META } : {}) } }),
     });
     expect(response.status).toBe(200);
     return await response.json() as ToolAnswer;
@@ -204,11 +205,26 @@ describe("expense_claim_settle through the runtime", () => {
 
   test("a CLI from before the rule gets no confirmation for an entry that pays a claim; a receipt of the club stays open to it", async () => {
     const before = posts.length;
-    const old = (scan: string, n: number) => callTool(tool, { input: { operation: "receipt_attach", scan_id: scan, data: { entry_id: suspectId } }, idempotency_key: `e3000002-0000-4000-8000-00000000000${n}` }, "cli");
+    const old = (scan: string, n: number) => callTool(tool, { input: { operation: "receipt_attach", scan_id: scan, data: { entry_id: suspectId } }, idempotency_key: `e3000002-0000-4000-8000-00000000000${n}` }, "old-cli");
     const refused = await old(SCAN.claim, 1);
     expect(refused.result.structuredContent).toMatchObject({ code: "CONFLICT", detail: "cli_update_required" });
     expect(refused.result._meta?.["comvenio/confirmation"]).toBeUndefined();
     expect((await old(SCAN.club, 2)).result._meta?.["comvenio/confirmation"]).toBeDefined();
+    expect(posts).toHaveLength(before);
+  });
+
+  test("a CLI from before the rule gets no confirmation to approve or pay a claim", async () => {
+    const before = posts.length;
+    for (const [n, input] of [
+      { operation: "receipt_approve_claim", scan_id: SCAN.claim, amount_cents: 4500, position_id: positionId, note: "Pfand abgezogen" },
+      { operation: "expense_claim_settle", claim_id: CLAIM.open, settlement_method: "CASH" },
+    ].entries()) {
+      const call = (caller: "cli" | "old-cli", key: string) => callTool(tool, { input, idempotency_key: `e300000${key}-0000-4000-8000-00000000000${n}` }, caller);
+      const refused = await call("old-cli", "3");
+      expect(refused.result.structuredContent, input.operation).toMatchObject({ code: "CONFLICT", detail: "cli_update_required" });
+      expect(refused.result._meta?.["comvenio/confirmation"], input.operation).toBeUndefined();
+      expect((await call("cli", "4")).result._meta?.["comvenio/confirmation"], input.operation).toBeDefined();
+    }
     expect(posts).toHaveLength(before);
   });
 

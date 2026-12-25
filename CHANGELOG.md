@@ -62,7 +62,8 @@ Die Einträge folgen
   Dienst) wie bisher. Speichert der Dienst einen mitgegebenen Beleg nicht am Storno (ohne Prüfroute oder ohne berührtes
   abgeschlossenes Jahr), sagt es die Vorschau. Über 1.000 Zeichen zeigt die Vorschau die Kurzform (Gruppe als Anzahl mit Summe, Mitglieder in
   `preview_effects`); passt auch sie nicht, `CONFLICT` mit `closed_period_hint_too_long`. Ein älteres CLI, das ein Storno in
-  ein abgeschlossenes Jahr selbst bestätigen würde, bekommt keine Bestätigung (`cli_update_required`). `cai.finance.28`
+  ein abgeschlossenes Jahr, das Anerkennen oder Erstatten einer Auslage, mehr Zeit für eine Prüfung oder das Ende des
+  Vier-Augen-Prinzips selbst bestätigen würde, bekommt keine Bestätigung (`cli_update_required`). `cai.finance.28`
   (`reconciliation`) gibt `explained_deviations[]` ohne `reason` aus.
 - Zahlungstagsvermerk in ein abgeschlossenes Jahr (Vertrag finanz-fluss v1.4 § 3): Die Vorschau von
   `cai.finance.46.payment_date` und `cai.finance.47.document_group` (Operation `note`) fragt die neue Prüfroute des

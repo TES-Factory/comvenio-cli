@@ -11,6 +11,11 @@ export const PERSON_BY_EFFECTS: ReadonlySet<string> = new Set([
   // The receipt of a member's claim pays it with an entry that is booked already; no payout follows.
   "cai.finance.25.entry_correction:receipt_attach",
 ]);
+/** Critical steps that stop for a person whatever their effects say. The last CLI without the rule does not know them and confirms them by itself. */
+export const PERSON_ALWAYS: ReadonlySet<string> = new Set([
+  "cai.finance.25.entry_correction:receipt_approve_claim", "cai.finance.25.entry_correction:expense_claim_settle",
+  "cai.finance.48.audit_assignment:extend", "cai.finance.23.settings:four_eyes_off",
+]);
 /** Reason of the connector's refusal, with a fixed sentence in PUBLIC_REASON_SENTENCES. */
 export const CLI_UPDATE_REQUIRED = "cli_update_required";
 
@@ -35,4 +40,9 @@ export function leftToPerson(step: string, effects: unknown): boolean {
   if (!Array.isArray(effects)) return PERSON_BY_EFFECTS.has(step);
   return effects.map(record).some((effect) => effect !== null
     && (effect.type === "claim_payment" || effect.receipt_stored === false || (Array.isArray(effect.closed_plan_ids) && effect.closed_plan_ids.length > 0)));
+}
+
+/** Whether the CLI behind this `_meta` would confirm a step by itself that is left to a person: it gets no confirmation. */
+export function needsNewerCli(step: string, effects: unknown, meta: unknown): boolean {
+  return !cliStopsForPerson(meta) && (PERSON_ALWAYS.has(step) || (PERSON_BY_EFFECTS.has(step) && leftToPerson(step, effects)));
 }
