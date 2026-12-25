@@ -56,6 +56,7 @@ export const MEMBER_IMPORT_ACTION_SCHEMAS: Readonly<Record<MemberImportActionId,
     input,
     output: z.object({
       total_rows: count,
+      members_added: count,
       imported: count,
       assigned: count,
       duplicates: count,

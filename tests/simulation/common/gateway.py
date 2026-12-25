@@ -6,7 +6,8 @@ has the form of the real service (commits in erwartung.json, "dienste").
     /svc/<service>/<path>       what the member-service asks its neighbours
     /__sim/state                the driver: what was sent, which jobs there are, faults
 
-A fault meets one call of the connector: {"match": "<regex on 'METHOD service/path'>", "sql": ..., "how": ...}. `sql` runs
+A fault meets one call of the connector: {"match": "<regex on 'METHOD service/path'>", "body": "<regex on the body, optional>",
+"sql": ..., "how": ...}. `sql` runs
 before the order reaches the service (somebody else was faster), `how` is "lost" (the answer does not arrive), "down" (the
 order does not arrive) or "status:<n>". `off` lists faults that stay, on 'gateway METHOD service/path' or 'service METHOD
 service/path'."""
@@ -193,7 +194,7 @@ async def front(request: Request) -> Response:
         status, answer = sign_in(path[11:], form, internal(request))
         return JSONResponse(answer, status_code=status)
     fault, how = STATE["fault"], broken("gateway", request, path)
-    if fault and re.search(fault["match"], f"{request.method} {path}"):
+    if fault and re.search(fault["match"], f"{request.method} {path}") and re.search(fault.get("body", ""), raw.decode("utf-8", "replace")):
         STATE["fault"], how = None, fault.get("how")
         if fault.get("sql"):
             run_sql(fault["sql"])

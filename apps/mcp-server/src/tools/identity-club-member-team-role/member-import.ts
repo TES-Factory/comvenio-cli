@@ -112,7 +112,8 @@ const importFacts: FactsReader<ImportFacts> = async (input, context, client) => 
     if (labels.length === 0) return [];
     return [`${nameOf(row)}: ${labels.slice(0, 4).join(", ")}${labels.length > 4 ? ` und ${labels.length - 4} weitere` : ""}`];
   });
-  const leaving = [...fresh, ...assigned].filter((row) => text(row.sent.left_at) !== null);
+  // A member whose membership does not change has left already, or stays.
+  const leaving = [...fresh, ...assigned.filter((row) => row.changes.includes("membership_period"))].filter((row) => text(row.sent.left_at) !== null);
   const hints = [...fresh, ...assigned].filter((row) => text(row.answer.notice) !== null);
   const people = (list: Row[]): string => listing([...new Set(list.map(nameOf))], 70);
   return {
@@ -129,7 +130,7 @@ const importFacts: FactsReader<ImportFacts> = async (input, context, client) => 
       overwritten.length > 0 && `Überschrieben wird bei ${listing(overwritten, 120)}.`,
       leaving.length > 0 && `Einen Austritt nennt die Liste bei ${people(leaving)}.`,
       duplicates.length > 0 && `Weg bleibt, wer schon Mitglied sein könnte: ${listing(duplicates.map(placeOf), 55)}.`,
-      refused.length > 0 && `Abgelehnt wird ${listing(refused.map(placeOf), 55)}.`,
+      refused.length > 0 && `Abgelehnt ${refused.length === 1 ? "wird" : "werden"} ${listing(refused.map(placeOf), 55)}.`,
       hints.length > 0 && `Hinweise zu ${amount(hints.length, "Zeile", "Zeilen")} zeigt cai.member.77.import_check.`,
       "Im Ganzen zurücknehmen lässt sich ein Import nicht.",
     ),
@@ -148,8 +149,14 @@ export const MEMBER_IMPORT_ACTION_HANDLERS = Object.freeze({
     const rows = rowsOf(await client.request<JsonValue>({
       method: "POST", service: "member", path: "/members/import/bulk", context, body: bodyOf(input, false), timeout_ms: IMPORT_TIMEOUT_MS,
     }), input, context);
+    // A second row about somebody this list has just added is part of a new member, as the check said; nothing of anybody is overwritten.
+    const added = new Set(only(rows, "new").map((row) => text(row.answer.member_id)));
+    for (const row of only(rows, "assigned")) {
+      if (added.has(text(row.answer.member_id))) Object.assign(row, { result: "new", changes: [], answer: { ...row.answer, departments_added: 0 } });
+    }
     return {
       total_rows: rows.length,
+      members_added: added.size,
       imported: only(rows, "new").length,
       assigned: only(rows, "assigned").length,
       duplicates: only(rows, "duplicate").length,

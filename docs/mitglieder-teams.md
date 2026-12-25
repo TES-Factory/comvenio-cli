@@ -98,6 +98,7 @@ aus und übergibt die Zeilen als JSON, etwa mit `--file liste.json`. Beide Actio
 3. Importieren — kritisch. Die Vorschau sagt, wer dazukommt, bei wem sich was ändert, wessen Mitgliedschaft endet und
    welche Zeilen wegbleiben. Im Ganzen zurücknehmen lässt sich ein Import nicht.
 4. Die Antwort nennt je Zeile, was daraus geworden ist, und zählt `imported`, `assigned`, `duplicates` und `refused`.
+   `members_added` sagt, wie viele Mitglieder neu sind; mehrere Zeilen einer Person sind eines.
 
 ```bash
 comvenio action call cai.member.77.import_check --file liste.json --json

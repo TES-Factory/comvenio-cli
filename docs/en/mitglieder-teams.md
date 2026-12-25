@@ -96,6 +96,7 @@ rows as JSON, for example with `--file list.json`. Both actions require the `man
 3. Import — critical. The preview says who is added, what changes for whom, whose membership ends and which rows are
    left out. An import cannot be undone as a whole.
 4. The answer says for each row what became of it and counts `imported`, `assigned`, `duplicates` and `refused`.
+   `members_added` is the number of new members; several rows of one person are one.
 
 ```bash
 comvenio action call cai.member.77.import_check --file list.json --json
