@@ -7,7 +7,7 @@ import ground
 import world
 from cli import ACTION, Cli, changed, one, prints, rows, state
 from protocol import Run
-from world import A, B, LIST, MEMBER, UNKNOWN
+from world import A, B, CHILDREN, FAMILY, LIST, MEMBER, NAMESAKES, UNKNOWN
 
 W = ground.EXPECT["werte"]
 CHECK, IMPORT = 77, 6
@@ -23,6 +23,11 @@ people = """select first_name || ' ' || last_name as name, phone_number, birthda
 def stored(club: str = A) -> dict:
     """The members of a club as the tables hold them."""
     return {r.pop("name"): [r[k] for k in ("phone_number", "born", "email", "status", "times", "tennis")] for r in rows(people, world.DEPARTMENT["tennis"], club)}
+
+
+def named(*last_names: str) -> list:
+    """Everybody of these last names, also two of one name."""
+    return [[r["name"], r["born"], r["email"], r["phone_number"], r["times"]] for r in rows(people, world.DEPARTMENT["tennis"], A) if r["name"].split(" ")[-1] in last_names]
 
 
 def told(result: dict, key: str) -> list:
@@ -73,6 +78,19 @@ class Scenes:
                 got = self.cli.refused(c, "vera", IMPORT, order, code, reason, what=what)
                 c.eq(f"{what}: verrät den anderen Verein", [x for x in HIDDEN if x in got.out + got.err], [])
                 said[what] = got.said
+            out.update(said)
+        with self.run.step("mona", "RECHT-2", "Mitglieder verwalten, ohne Kontaktdaten sehen zu dürfen: Raten bestätigt nichts") as (c, out):
+            eva = {"row_index": 1, "first_name": "Eva", "last_name": "Huber", "joined_at": "2010-01-01"}
+            said = {}
+            for what, guess in (("der richtige Geburtstag", {"birthdate": "1970-01-05"}), ("ein falscher", {"birthdate": "1971-02-03"}), ("keiner", {})):
+                got = self.cli.read(c, "mona", CHECK, {"rows": [{**eva, **guess}]})
+                said[what] = got
+                c.eq(what, got, said["der richtige Geburtstag"])
+            c.eq("wer es sein könnte", said["keiner"]["rows"][0]["possible_members"], [{"member_id": MEMBER["eva"], "first_name": "Eva", "last_name": "Huber", "birthdate": None, "email": None, "matched_by": "name_only"}])
+            stranger = {"row_index": 1, "first_name": "Rita", "last_name": "Rater", "joined_at": "2026-01-01"}
+            for what, address in (("die Adresse von Petra", FAMILY), ("eine, die niemand hat", "niemand@example.org")):
+                got = said[what] = self.cli.read(c, "mona", CHECK, {"rows": [{**stranger, "email": address}]})
+                c.eq(what, told(got, "possible_members"), [[1, "new", [], 0, None, 0]])
             out.update(said)
         with self.run.step("tina", "RECHT-1", "ohne das Recht, Mitglieder zu verwalten") as (c, out):
             for action in (CHECK, IMPORT):
@@ -128,7 +146,34 @@ class Scenes:
             found = self.cli.read(c, "vera", CHECK, order)
             c.eq("die Prüfung zeigt, dass sie schon da ist", [found["rows"][0]["result"], len(found["rows"][0]["possible_members"])], ["duplicate", 1])
             self.cli.refused(c, "vera", IMPORT, order, "CONFLICT", "import_nothing_to_store", what="dieselbe Liste noch einmal")
+            forced = {"rows": [{**order["rows"][0], "force_new": True}]}
+            c.eq("mit force_new sagt die Vorschau, dass niemand verglichen wird", self.cli.preview(c, "vera", IMPORT, forced).preview, W["LEER-1"]["vorschau"])
             out["gelesen"] = got.said
+
+    def family(self) -> None:
+        want = W["FAM-1"]
+        with self.run.step("vera", "FAM-1", "zwei Kinder mit der E-Mail-Adresse ihrer Mutter") as (c, out):
+            c.eq("vorher", named("Berg"), want["vorher"])
+            got = self.cli.read(c, "vera", CHECK, {"rows": CHILDREN})
+            c.eq("die Prüfung fragt nach", [[r["row_index"], r["result"], [m["first_name"] for m in r["possible_members"]], r["possible_members"][0]["matched_by"]] for r in got["rows"]], want["zeilen"])
+            order = {"rows": [{**child, "force_new": True, "merge_member_id": None} for child in CHILDREN]}
+            done = self.cli.order(c, "vera", IMPORT, order, count=("imports", 2))
+            c.eq("Vorschau", self.cli.last[0].preview, want["vorschau"])
+            c.eq("neue Mitglieder", done["members_added"], 2)
+            c.eq("danach: die Mutter ist unverändert, die Kinder stehen für sich", named("Berg"), want["danach"])
+            out.update(pruefung=got, antwort=done)
+
+    def namesakes(self) -> None:
+        want = W["NAME-1"]
+        with self.run.step("vera", "NAME-1", "zwei Personen mit einem Namen, eine mit zwei Zeiträumen, eine unklare") as (c, out):
+            got = self.cli.read(c, "vera", CHECK, {"rows": NAMESAKES})
+            c.eq("Zahlen", counts(got), want["zahlen"])
+            c.eq("je Zeile", [[r["row_index"], r["person_row"], r["result"], r["notice"], len(r["possible_members"])] for r in got["rows"]], want["zeilen"])
+            done = self.cli.order(c, "vera", IMPORT, {"rows": NAMESAKES}, count=("imports", 4))
+            c.eq("Vorschau", self.cli.last[0].preview, want["vorschau"])
+            c.eq("neue Mitglieder", done["members_added"], 3)
+            c.eq("danach", sorted(named("Kern", "Wolf"), key=str), want["danach"])
+            out.update(pruefung=got, antwort=done)
 
     def full(self) -> None:
         with self.run.step("vera", "MENGE-1", "100 Zeilen auf einmal, je zwei Zeiträume für 50 Personen") as (c, out):
@@ -146,7 +191,7 @@ class Scenes:
             out.update(vorschau=shown.preview, sekunden=[round(shown.took, 1), round(done.took, 1)])
 
     def summary(self, refused: str, hosts: str) -> None:
-        closing.everything(self.run, self.cli, W, refused, hosts, words="row|rows|import_check|list", keys=("merge_member_id", "force_new"))
+        closing.everything(self.run, self.cli, W, refused, hosts, words="row|rows|import_check|list", keys=("merge_member_id", "force_new", "possible_members"))
 
 
-ORDER = ("check", "limits", "outdated", "imports", "lost", "full")
+ORDER = ("check", "limits", "outdated", "imports", "lost", "family", "namesakes", "full")

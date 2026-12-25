@@ -87,7 +87,7 @@ export async function ownClubObject(
   return item;
 }
 
-/** A title as one line without quotation marks, so the sentence keeps its reviewed form. */
+/** A title as one line without quotation marks and without marks that turn the reading direction, so the sentence keeps its reviewed form. */
 export function cleanTitle(value: string): string {
-  return value.replace(/[„“”"\s]+/gu, " ").trim().slice(0, 120).trim();
+  return value.replace(/\p{Bidi_Control}/gu, "").replace(/[„“”"\s\p{Cc}]+/gu, " ").trim().slice(0, 120).trim();
 }

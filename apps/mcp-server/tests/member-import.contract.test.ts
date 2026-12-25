@@ -68,6 +68,11 @@ describe("definitions and input", () => {
     expect(ok(line(1, { birthdate: "2026-02-30" }))).toBe(false);
     expect(ok(line(1, { joined_at: "01.02.2026" }))).toBe(false);
     expect(ok(line(1, { email: "k. A.", phone_number: null, department_names: ["Tennis"], person: "7" }))).toBe(true);
+    // An empty cell says nothing, in whatever way the caller writes it; a postal code is text.
+    expect(ok(line(1, { birthdate: "", joined_at: null, left_at: "", email: "", merge_member_id: null, person: null }))).toBe(true);
+    expect(ok(line(1, { birthdate: "0000-01-01" }))).toBe(false);
+    expect(ok(line(1, { postal_code: 84000 }))).toBe(false);
+    expect(ok(line(1, { force_new: true, merge_member_id: null }))).toBe(true);
     expect(ok(line(1, { force_new: true, merge_member_id: anna }))).toBe(false);
     expect(ok(line(1, { iban: "x" }))).toBe(false);
     expect(accepts(CHECK, { rows: [] })).toBe(false);
@@ -83,10 +88,9 @@ describe("definitions and input", () => {
 describe("check", () => {
   test("each row: new, assigned, possibly there already or refused, with what it changes", async () => {
     const { calls, raw } = await run(CHECK, { rows: ROWS }, service(checked));
-    expect(posts(calls).map((call) => (call.body as Json).preview)).toEqual([true]);
-    expect((calls[0]!.body as Json).club_id).toBe(clubId);
+    expect(posts(calls).map((call) => call.body)).toEqual([{ club_id: clubId, rows: ROWS, preview: true, decided: true }]);
     const { rows, next_step: next, ...counts } = raw as Json & { rows: Json[] };
-    expect(counts).toEqual({ total_rows: 5, new: 1, assigned: 2, duplicates: 1, refused: 1 });
+    expect(counts).toEqual({ total_rows: 5, new_members: 1, new: 1, assigned: 2, duplicates: 1, refused: 1 });
     expect(rows.map((row) => [row.row_index, row.result])).toEqual([[2, "new"], [3, "assigned"], [4, "duplicate"], [5, "refused"], [6, "assigned"]]);
     expect(rows[1]).toMatchObject({ member_id: max, changes: ["phone_number", "membership_period"], departments_added: 1, notice: "Die Mitgliedschaft endet damit am 31.12.2026." });
     expect(rows[2]!.possible_members).toEqual([
@@ -95,6 +99,14 @@ describe("check", () => {
     ]);
     expect(rows[3]!.reason).toBe("Vor- und Nachname sind Pflichtfelder");
     expect(next).toContain("Gespeichert ist noch nichts.");
+    expect(next).toContain("käme mit force_new doppelt in die Liste");
+  });
+
+  test("rows of one person are told apart from two people with one name", async () => {
+    const rows = [line(1), line(2, { joined_at: "2026-06-01" }), line(3, { force_new: true })];
+    const results = [answered(1, "imported", { person_row: 1 }), answered(2, "imported", { person_row: 1 }), answered(3, "imported", { person_row: 3 })];
+    const { raw } = await run(CHECK, { rows }, service(whole(...results)));
+    expect(raw).toMatchObject({ new: 3, new_members: 2, rows: [{ person_row: 1 }, { person_row: 1 }, { person_row: 3 }] });
   });
 
   test("an answer that speaks of other rows, or in another form, is no result", async () => {
@@ -108,8 +120,9 @@ describe("import", () => {
   test("the preview names who comes in, what is overwritten, who leaves and what stays out", async () => {
     const { calls, prepared } = await prepare(IMPORT, { rows: ROWS }, service(checked));
     expect(prepared.safe_summary).toBe([
-      "Importiert 3 Zeilen in die Mitgliederliste.", "Neu dazu: Nora Neu.", "Zu vorhandenen Mitgliedern: Max Muster, Anna Maier.", "Der Name ändert sich bei Anna Beispiel (neu: Anna Maier).",
-      "Überschrieben wird bei Max Muster: Telefonnummer, Mitgliedschaft.", "Einen Austritt nennt die Liste bei Max Muster.", "Weg bleibt, wer schon Mitglied sein könnte: Zeile 4 (Eva Huber).",
+      "Importiert 3 Zeilen in die Mitgliederliste.", "Neu dazu: Nora Neu.", "Der Name ändert sich bei Anna Beispiel (neu: Anna Maier).",
+      "Bei vorhandenen Mitgliedern ändert sich: Max Muster: Mitgliedschaft laut Liste 01.01.2026 bis 31.12.2026, weitere Abteilungen, Telefonnummer.",
+      "Weg bleibt, bis geklärt ist, wer gemeint ist: Zeile 4 (Eva Huber).",
       "Abgelehnt wird Zeile 5.", "Hinweise zu 1 Zeile zeigt cai.member.77.import_check.", "Im Ganzen zurücknehmen lässt sich ein Import nicht.",
     ].join(" "));
     expect(prepared.affected).toEqual({ kind: "imports", count: 3 });
@@ -131,27 +144,49 @@ describe("import", () => {
 
   test("several rows of one new person are one new member, row by row as the check said", async () => {
     const rows = [line(1, { left_at: "2026-03-31" }), line(2, { joined_at: "2026-06-01", phone_number: "0456" })];
-    const answers = [whole(answered(1, "imported"), answered(2, "imported")), whole(answered(1, "imported", { member_id: nora }), answered(2, "merged", { member_id: nora, fields_updated: ["phone_number"], departments_added: 1 }))];
+    const own = { person_row: 1 };
+    const answers = [whole(answered(1, "imported", own), answered(2, "imported", own)), whole(answered(1, "imported", { ...own, member_id: nora }), answered(2, "merged", { ...own, member_id: nora, fields_updated: ["phone_number"], departments_added: 1 }))];
     const { prepared, result } = await confirm(IMPORT, { rows }, service(answers[0]!), service(answers));
-    expect(prepared.safe_summary).toStartWith("Importiert 2 Zeilen in die Mitgliederliste. Neu dazu: Nora Neu. Einen Austritt");
+    expect(prepared.safe_summary).toBe("Importiert 2 Zeilen zu 1 Person in die Mitgliederliste. Neu dazu: Nora Neu. Im Ganzen zurücknehmen lässt sich ein Import nicht.");
     expect(result).toMatchObject({ members_added: 1, imported: 2, assigned: 0, rows: [{ result: "imported", member_id: nora }, { result: "imported", member_id: nora, changes: [], departments_added: 0 }] });
   });
 
   test("a member the row does not name is named as today; one that may not be read stays unnamed", async () => {
     const rows = [{ row_index: 1, merge_member_id: anna, city: "Passau" }];
     const answer = whole(answered(1, "merged", { member_id: anna, fields_updated: ["city"] }));
-    expect((await prepare(IMPORT, { rows }, service(answer))).prepared.safe_summary).toContain("Zu vorhandenen Mitgliedern: Anna Beispiel. Überschrieben wird bei Anna Beispiel: Ort.");
+    expect((await prepare(IMPORT, { rows }, service(answer))).prepared.safe_summary).toContain("Bei vorhandenen Mitgliedern ändert sich: Anna Beispiel: Ort.");
     const blind = service(answer, { [`GET member /members/${anna}`]: denied("PERMISSION_DENIED") });
-    expect((await prepare(IMPORT, { rows }, blind)).prepared.safe_summary).toContain("Zu vorhandenen Mitgliedern: Zeile 1. Überschrieben wird bei Zeile 1: Ort.");
+    expect((await prepare(IMPORT, { rows }, blind)).prepared.safe_summary).toContain("Bei vorhandenen Mitgliedern ändert sich: Zeile 1: Ort.");
     const foreign = service(answer, { [`GET member /members/${anna}`]: { id: anna, club_id: otherClub } });
     expect((await failure(prepare(IMPORT, { rows }, foreign))).code).toBe("TENANT_MISMATCH");
   });
 
-  test("who has left already is not named as leaving", async () => {
-    const rows = [line(1, { first_name: "Max", last_name: "Muster", left_at: "2015-06-30", merge_member_id: max })];
-    const answer = (...fields: string[]) => service(whole(answered(1, "merged", { member_id: max, fields_updated: fields })));
-    expect((await prepare(IMPORT, { rows }, answer())).prepared.safe_summary).not.toContain("Austritt");
-    expect((await prepare(IMPORT, { rows }, answer("membership_period"))).prepared.safe_summary).toContain("Einen Austritt nennt die Liste bei Max Muster.");
+  test("a membership is named only where the import changes it, with the days of the list", async () => {
+    const said = async (over: Json, ...fields: string[]) => (await prepare(IMPORT, { rows: [line(1, { first_name: "Max", last_name: "Muster", merge_member_id: max, ...over })] },
+      service(whole(answered(1, "merged", { member_id: max, fields_updated: fields }))))).prepared.safe_summary;
+    expect(await said({ left_at: "2015-06-30" })).toContain("Nichts ändert sich bei Max Muster.");
+    expect(await said({ joined_at: null, left_at: "2015-06-30" }, "membership_period")).toContain("Max Muster: Mitgliedschaft laut Liste bis 30.06.2015.");
+    expect(await said({ joined_at: "2010-01-01", left_at: "" }, "membership_period")).toContain("Max Muster: Mitgliedschaft laut Liste ab 01.01.2010.");
+  });
+
+  test("somebody new who has left, and somebody new without a look at the members, are named as such", async () => {
+    const rows = [line(1, { left_at: "2026-12-31" }), line(2, { first_name: "Max", last_name: "Muster", force_new: true }), line(3, { first_name: "Jan", last_name: "Neu" })];
+    const { prepared } = await prepare(IMPORT, { rows }, service(whole(...rows.map((row) => answered(row.row_index as number, "imported", { person_row: row.row_index! })))));
+    expect(prepared.safe_summary).toContain("Neu dazu: Nora Neu (bis 31.12.2026), Max Muster, Jan Neu. Davon ohne Abgleich mit vorhandenen Mitgliedern: Max Muster. ");
+  });
+
+  test("two people with one name are two, also when only their beginning is shown", async () => {
+    const long = "Kunigunde Hintermayr-Vordermayr";
+    const rows = [line(4), line(9, { person: "b" }), line(10, { first_name: long, last_name: "Eins" }), line(11, { first_name: long, last_name: "Zwei" })];
+    const { prepared } = await prepare(IMPORT, { rows }, service(whole(...rows.map((row) => answered(row.row_index as number, "imported", { person_row: row.row_index! })))));
+    expect(prepared.safe_summary).toContain("Neu dazu: Nora Neu (Zeile 4), Nora Neu (Zeile 9), Kunigunde Hintermayr-Vorder… (Zeile 10), Kunigunde Hintermayr-Vorder… (Zeile 11).");
+  });
+
+  test("a new last name keeps the first name of the member, and no name turns the sentence around", async () => {
+    const answer = service(whole(answered(1, "merged", { member_id: anna, fields_updated: ["last_name"] })));
+    expect((await prepare(IMPORT, { rows: [{ row_index: 1, last_name: "Maier", merge_member_id: anna }] }, answer)).prepared.safe_summary).toContain("Der Name ändert sich bei Anna Beispiel (neu: Anna Maier).");
+    const turned = [line(1, { first_name: "No\u202Era\u0000", last_name: "Neu\u2066" })];
+    expect((await prepare(IMPORT, { rows: turned }, service(whole(answered(1, "imported"))))).prepared.safe_summary).toContain("Neu dazu: Nora Neu.");
   });
 
   test("a list of which nothing can be stored ends before the confirmation", async () => {
@@ -168,6 +203,7 @@ describe("import", () => {
       [prepared.bound, service(other(0, { status: "duplicate_found", duplicates: [found(nora)] })), "CONFLICT"],
       [prepared.bound, service(other(1, { fields_updated: ["membership_period"] })), "CONFLICT"],
       [prepared.bound, service(other(1, { notice: null })), "CONFLICT"],
+      [prepared.bound, service(other(1, { person_row: 2 })), "CONFLICT"],
       [prepared.bound, service(checked, { [`GET member /members/${anna}`]: { id: anna, club_id: clubId, first_name: "Anne", last_name: "Beispiel" } }), "CONFLICT"],
       [undefined, service(checked), "CONFIRMATION_MISMATCH"],
     ] as const) {

@@ -66,8 +66,8 @@ Zeitraum-Abläufe unten.
 ### Mitgliederliste importieren
 
 Die Liste geht als Zeilen an die Action, nicht als Datei. Wer eine Excel- oder CSV-Datei hat, liest sie vorher
-aus und übergibt die Zeilen als JSON, etwa mit `--file liste.json`. Beide Actions brauchen das Recht
-`manage_members`.
+aus und übergibt die Zeilen als JSON, etwa in einer Datei mit `--input @liste.json`. Beide Actions brauchen das
+Recht `manage_members`.
 
 ```json
 {
@@ -80,29 +80,42 @@ aus und übergibt die Zeilen als JSON, etwa mit `--file liste.json`. Beide Actio
 ```
 
 - Jede Zeile braucht eine eigene `row_index`, am besten die Zeilennummer der Datei: Die Antwort nennt sie wieder.
-- Tage stehen als `JJJJ-MM-TT`.
+- Tage stehen als `JJJJ-MM-TT`, Postleitzahlen und Telefonnummern als Text (`"84000"`). Ein leeres Feld (`""` oder
+  `null`) sagt nichts und überschreibt nichts.
 - Ein Aufruf nimmt höchstens 100 Zeilen; eine längere Liste in Teilen senden. Alle Zeilen einer Person gehören in
   denselben Aufruf.
-- `left_at` beendet die laufende Mitgliedschaft. Mehrere Zeiträume einer Person stehen in mehreren Zeilen mit
-  gleichem Namen und Geburtsdatum.
+- Mehrere Zeiträume einer Person stehen in mehreren Zeilen. `left_at` beendet nur die Mitgliedschaft, zu der die
+  Zeile gehört; eine, die erst danach begonnen hat, läuft weiter.
+- Zeilen mit gleichem Namen und Geburtsdatum gelten als eine Person. Eindeutig wird es mit `person`: Zeilen mit
+  demselben Wert sind eine Person, Zeilen mit verschiedenen Werten verschiedene. In Familien, die eine
+  E-Mail-Adresse teilen, gibt man deshalb jeder Person einen eigenen Wert.
 - `department_names` und `membership_status_name` heißen wie im Verein. Was es dort nicht gibt, bleibt weg, und
   `notice` nennt es. Abteilungen kommen dazu, keine wird entfernt. Der Mitgliedsstatus gilt nur für neue Mitglieder.
 - Wer nicht in der Liste steht, bleibt unverändert Mitglied.
 
 1. Liste prüfen; gespeichert wird dabei nichts. `result` sagt je Zeile, was der Import damit täte: `new` (neues
-   Mitglied), `assigned` (einem vorhandenen zugeordnet), `duplicate` (die Person könnte es schon geben) oder
-   `refused` (abgelehnt, der Grund steht in `reason`). `changes` nennt die Angaben, die der Import überschreibt.
-2. Zeilen mit `duplicate` klären, sonst bleiben sie beim Import weg. `possible_members` nennt, wer es sein könnte.
-   Ist es dieselbe Person, ihre Kennung als `merge_member_id` in die Zeile schreiben; die Angaben der Zeile
-   überschreiben dann ihre. Ist es eine andere, `"force_new": true` setzen. Danach die Liste noch einmal prüfen.
-3. Importieren — kritisch. Die Vorschau sagt, wer dazukommt, bei wem sich was ändert, wessen Mitgliedschaft endet und
-   welche Zeilen wegbleiben. Im Ganzen zurücknehmen lässt sich ein Import nicht.
+   Mitglied), `assigned` (einem vorhandenen zugeordnet), `duplicate` (noch unklar, wer gemeint ist) oder `refused`
+   (abgelehnt, der Grund steht in `reason`). `changes` nennt die Angaben, die der Import überschreibt, `person_row` die
+   erste Zeile derselben Person, `notice` alles, was man sich ansehen sollte.
+2. Zeilen mit `duplicate` klären, sonst bleiben sie beim Import weg. Wer schon Mitglied ist, wird immer so gemeldet,
+   bis die Zeile sagt, wer gemeint ist.
+   - `possible_members` nennt, wer es sein könnte. Ist es dieselbe Person, ihre Kennung als `merge_member_id` in die
+     Zeile schreiben; die Angaben der Zeile überschreiben dann ihre. Ist es eine andere, `"force_new": true` setzen.
+   - Ist `possible_members` leer, nennt `notice` eine andere Zeile der Liste. Ist es dieselbe Person, beiden Zeilen
+     denselben Wert in `person` geben, sonst zwei verschiedene.
+
+   Danach die Liste noch einmal prüfen.
+3. Importieren — kritisch. Die Vorschau sagt, wer dazukommt, was sich bei vorhandenen Mitgliedern ändert, wer ohne
+   Abgleich neu angelegt wird und welche Zeilen wegbleiben. Bei langen Listen nennt sie nicht jeden Namen; die Prüfung
+   nennt alle. Im Ganzen zurücknehmen lässt sich ein Import nicht.
 4. Die Antwort nennt je Zeile, was daraus geworden ist, und zählt `imported`, `assigned`, `duplicates` und `refused`.
    `members_added` sagt, wie viele Mitglieder neu sind; mehrere Zeilen einer Person sind eines.
+5. Endet der Import mit `OUTCOME_UNKNOWN`, die Liste zuerst ohne `force_new` noch einmal prüfen: Wer schon eingetragen
+   ist, erscheint als `duplicate`. Mit `force_new` käme er ein zweites Mal in die Liste.
 
 ```bash
-comvenio action call cai.member.77.import_check --file liste.json --json
-comvenio action call cai.member.06.import --file liste.json --json
+comvenio action call cai.member.77.import_check --input @liste.json --json
+comvenio action call cai.member.06.import --input @liste.json --json
 comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
   --idempotency-key <schlüssel> --json
 ```

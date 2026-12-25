@@ -5,7 +5,9 @@ import type { K7ActionSchemaContract, MemberImportActionId } from "./types.ts";
 // The member list as rows (contract member-import v1.1). The caller reads the file; no file reaches the connector.
 
 const uuid = z.string().uuid();
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u, "Ein Datum im Format JJJJ-MM-TT angeben.").refine((value) => {
+/** A day of the calendar from the year 1 on; an empty cell of the list says nothing. */
+const day = z.string().regex(/^(?:(?!0000)\d{4}-\d{2}-\d{2})?$/u, "Ein Datum im Format JJJJ-MM-TT angeben.").refine((value) => {
+  if (value === "") return true;
   const parsed = new Date(`${value}T00:00:00Z`);
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().startsWith(value);
 }, "Das Datum gibt es nicht.");
@@ -31,9 +33,10 @@ const row = z.object({
   phone_number: cell(80),
   membership_status_name: cell(160).describe("Name eines Mitgliedsstatus des Vereins; gilt nur für neue Mitglieder."),
   department_names: z.array(z.string().trim().min(1).max(160)).max(30).optional().describe("Namen der Abteilungen, wie sie im Verein heißen."),
-  merge_member_id: uuid.optional().describe("Die Zeile gehört zu diesem vorhandenen Mitglied; ihre Angaben überschreiben seine."),
+  merge_member_id: uuid.nullable().optional().describe("Die Zeile gehört zu diesem vorhandenen Mitglied; ihre Angaben überschreiben seine."),
   force_new: z.boolean().optional().describe("Trotz gleichen Namens eine neue Person; nur nach Rückfrage setzen."),
-  person: z.string().trim().min(1).max(80).optional().describe("Zeilen mit demselben Wert sprechen von derselben Person."),
+  person: z.string().trim().min(1).max(80).nullable().optional()
+    .describe("Zeilen mit demselben Wert sprechen von derselben Person, mit verschiedenen von verschiedenen; ohne ihn entscheiden Name und Geburtsdatum."),
 }).strict().refine((value) => !(value.force_new && value.merge_member_id), "Entweder merge_member_id oder force_new angeben.");
 
 const input = z.object({
@@ -44,6 +47,7 @@ const input = z.object({
 
 const reported = {
   row_index: z.number().int(),
+  person_row: z.number().int(),
   member_id: z.string().nullable(),
   changes: z.array(z.string()),
   departments_added: count,
@@ -68,6 +72,7 @@ export const MEMBER_IMPORT_ACTION_SCHEMAS: Readonly<Record<MemberImportActionId,
     input,
     output: z.object({
       total_rows: count,
+      new_members: count,
       new: count,
       assigned: count,
       duplicates: count,
