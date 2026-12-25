@@ -9,6 +9,10 @@ Die Einträge folgen
 
 ### Fixed
 
+- `comvenio finance run entry reverse`, `money-account transfer_reverse` und `transfer reverse` haben ein Storno, das ein
+  abgeschlossenes Jahr ändert, gleich nach der Vorschau selbst bestätigt; der Hinweis zum Jahr war nicht zu sehen. Jetzt
+  halten sie nach der Vorschau an und nennen den Befehl zur Bestätigung, ebenso, wenn der Finanzdienst einen mitgegebenen
+  Beleg nicht speichert. Ein Storno ohne abgeschlossenes Jahr läuft weiter in einem Befehl. Befund B-2026-12-22-28-337.
 - Bricht die Verbindung ab, bevor die Antwort einer schreibenden Action ankommt, auch erst hinter dem Gateway, oder
   gehört die Antwort nicht zu dieser Anfrage oder ist nicht lesbar, melden `action confirm` und `action call` jetzt `OUTCOME_UNKNOWN` („Stand prüfen, nicht wiederholen“) statt
   `UNKNOWN_ERROR` oder `USAGE_ERROR`. Befund B-2026-12-22-18-143.

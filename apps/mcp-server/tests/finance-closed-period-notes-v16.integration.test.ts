@@ -21,7 +21,7 @@ import { publicReasonSentence } from "../../../packages/connector-contracts/src/
 import type { CapabilitySnapshot } from "../../../packages/auth/src/index.ts";
 import { CliConnectorClient } from "../../../src/mcp/client.ts";
 import { formatCallText } from "../../../src/commands/action-output.ts";
-import { runHub } from "../../../src/commands/finance-connector.ts";
+import { findConfirmation, runHub } from "../../../src/commands/finance-connector.ts";
 import {
   ExactProviderHintResolver,
   McpHttpServer,
@@ -495,15 +495,15 @@ describe("finanz-fluss v1.6 § 3, § 4 no. 2 and payment-notes-cli v1.1 through 
   });
 
   // ── § 4 no. 2: the four ways of a reversal ──────────────────────────────
-  type Way = { name: string; tool: string; input: Row; write: string; check: string; entryIds: string[] };
+  type Way = { name: string; area: string; tool: string; input: Row; write: string; check: string; entryIds: string[] };
   const WAYS: Way[] = [
-    { name: "cai.finance.25 reverse", tool: ENTRY_TOOL, input: { operation: "reverse", entry_id: e(1), data: { reason: "Doppelt gebucht" } },
+    { name: "cai.finance.25 reverse", area: "entry", tool: ENTRY_TOOL, input: { operation: "reverse", entry_id: e(1), data: { reason: "Doppelt gebucht" } },
       write: `/entries/${e(1)}/reverse`, check: `/entries/${e(1)}/reverse/check`, entryIds: [e(1)] },
-    { name: "cai.finance.24 transfer_reverse", tool: ACCOUNT_TOOL, input: { operation: "transfer_reverse", transfer_id: transferId, data: { reason: "Falscher Betrag" } },
+    { name: "cai.finance.24 transfer_reverse", area: "money-account", tool: ACCOUNT_TOOL, input: { operation: "transfer_reverse", transfer_id: transferId, data: { reason: "Falscher Betrag" } },
       write: `/clubs/${clubId}/account-transfers/${transferId}/reverse`, check: `/clubs/${clubId}/account-transfers/${transferId}/reverse/check`, entryIds: [e(41), e(42)] },
-    { name: "cai.finance.27 reverse", tool: DEPARTMENT_TOOL, input: { operation: "reverse", transfer_id: departmentTransferId, data: { reason: "Falsche Abteilung" } },
+    { name: "cai.finance.27 reverse", area: "transfer", tool: DEPARTMENT_TOOL, input: { operation: "reverse", transfer_id: departmentTransferId, data: { reason: "Falsche Abteilung" } },
       write: `/clubs/${clubId}/department-transfers/${departmentTransferId}/reverse`, check: `/clubs/${clubId}/department-transfers/${departmentTransferId}/reverse/check`, entryIds: [e(51), e(52)] },
-    { name: "cai.finance.47 reverse", tool: GROUP_TOOL, input: { operation: "reverse", group_id: groupId, reason: "Doppelt gebucht" },
+    { name: "cai.finance.47 reverse", area: "document-group", tool: GROUP_TOOL, input: { operation: "reverse", group_id: groupId, reason: "Doppelt gebucht" },
       write: `/document-groups/${groupId}/reverse`, check: `/document-groups/${groupId}/reverse/check`, entryIds: [e(2), e(3)] },
   ];
   const HINT = `Achtung: Das Storno ändert den Endbestand des geprüften Jahres 2022 um 10,00 € (Kasse Kennung cacacaca) (${STATE}).`;
@@ -700,6 +700,38 @@ describe("finanz-fluss v1.6 § 3, § 4 no. 2 and payment-notes-cli v1.1 through 
       expect(summaryOf(current)).not.toContain(RECEIPT_NOT_STORED);
       await confirm(current);
       expect(JSON.parse(posts(way.write).at(-1)!.body)).toMatchObject({ receipt_file_id: receiptId });
+      upstream.length = 0;
+    });
+
+    test(`v1.6 § 2.10 no. 1 ${way.name}: \`comvenio finance run\` stops before a closed year or a receipt that is not stored; a person confirms`, async () => {
+      // The CLI's own client against this connector, without --no-confirm.
+      const cli = new CliConnectorClient({
+        endpoint: "https://mcpdev.comvenio.app/cli",
+        access_token: "cli-token",
+        fetch: ((_url: string | URL | Request, init?: RequestInit) => fetch(`${baseUrl}/cli`, init)) as typeof fetch,
+      });
+      const { operation, ...rest } = way.input;
+      const run = (more: Row = {}) => runHub(cli, way.area, String(operation), { input: JSON.stringify({ ...rest, ...more }), idempotencyKey: nextKey() } as never);
+      upstream.length = 0;
+      reverseCheck = answer([cash(2023, { direction: "OPENING", amount_cents: 1000, entry_ids: way.entryIds })]);
+      const closed = await run({ receipt_file_id: receiptId });
+      expect(posts(way.write)).toHaveLength(0);
+      expect(closed.confirmation_required).toBe(true);
+      expect(String(closed.next_step)).toStartWith("comvenio action confirm --preview-id ");
+      expect(JSON.stringify(closed)).toContain("Achtung: Damit ändert sich die Eröffnung des geprüften Jahres 2023");
+      await cli.confirm({ ...findConfirmation(closed)!, idempotency_key: String(closed.idempotency_key) });
+      expect(JSON.parse(posts(way.write)[0]!.body)).toMatchObject({ confirmed_closed_plan_ids: [plan(2023)] });
+      // F-28: the receipt would be lost without a word.
+      upstream.length = 0;
+      reverseCheck = "missing";
+      const lost = await run({ receipt_file_id: receiptId });
+      expect(posts(way.write)).toHaveLength(0);
+      expect(JSON.stringify(lost)).toContain(RECEIPT_NOT_STORED);
+      // No closed year: one command, as before. A group always stops (payment-notes-cli v1 § 4.3).
+      reverseCheck = answer([]);
+      const open = await run();
+      expect(posts(way.write)).toHaveLength(way.area === "document-group" ? 0 : 1);
+      expect(open.confirmation_required ?? false).toBe(way.area === "document-group");
       upstream.length = 0;
     });
 
