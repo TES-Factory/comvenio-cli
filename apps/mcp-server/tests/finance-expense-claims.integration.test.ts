@@ -215,10 +215,11 @@ describe("expense_claim_settle through the runtime", () => {
 
   test("a CLI from before the rule gets no confirmation to approve or pay a claim", async () => {
     const before = posts.length;
-    for (const [n, input] of [
+    const steps: ({ operation: string } & Record<string, JsonValue>)[] = [
       { operation: "receipt_approve_claim", scan_id: SCAN.claim, amount_cents: 4500, position_id: positionId, note: "Pfand abgezogen" },
       { operation: "expense_claim_settle", claim_id: CLAIM.open, settlement_method: "CASH" },
-    ].entries()) {
+    ];
+    for (const [n, input] of steps.entries()) {
       const call = (caller: "cli" | "old-cli", key: string) => callTool(tool, { input, idempotency_key: `e300000${key}-0000-4000-8000-00000000000${n}` }, caller);
       const refused = await call("old-cli", "3");
       expect(refused.result.structuredContent, input.operation).toMatchObject({ code: "CONFLICT", detail: expect.stringMatching(/^cli_update_required: Es wurde nichts geschrieben\. .+ Das CLI bitte aktualisieren/u) });
