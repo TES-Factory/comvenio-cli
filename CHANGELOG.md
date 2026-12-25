@@ -9,6 +9,11 @@ Die Einträge folgen
 
 ### Fixed
 
+- Im alten Turnierbereich blieben beim Löschen eines Spiels, eines Spielplans oder eines Turniers Platzbuchungen
+  unbemerkt im Kalender. `cai.tournament.11.delete`, `.21.matches_clear` und `.30.match_delete` nehmen jetzt wahlfrei
+  `booking` (`cancel` oder `keep`), die Vorschau nennt die Folge für die Buchungen, und eine Ablehnung sagt, warum
+  nichts gelöscht wurde. Löschen und Leeren warten bis zu 120 Sekunden. `.23.redraw` führt das Leeren des Spielplans
+  jetzt vor dem Zurücksetzen. Vertrag turnier-platzbuchung v1, Befund B-2026-12-22-18-206.
 - `cai.turnier.16.view` mit `ticker` endete bei Tennis und Fußball mit `UPSTREAM_UNAVAILABLE`, sobald ein Spiel bestätigt
   war. Der Ticker aller drei Sportarten kommt jetzt vollständig an.
 - `cai.turnier.03.tournament` mit `delete` konnte ein laufendes Turnier nie löschen, weil die Angabe `confirm` nicht
