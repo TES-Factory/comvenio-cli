@@ -213,6 +213,16 @@ describe("refusals of stage 2 reach the customer", () => {
     expect(publicReasonSentence("CONFLICT", "scaffold_neuere_formen", "en")).toContain("newer");
     expect(shownText("CONFLICT", "scaffold_neuere_formen")).toContain("neueren");
   });
+  test("409 scaffold_neuere_formen: the sentence names formen_stand before an update of the CLI", () => {
+    // The usual cause is a call without formen_stand, not an old CLI (finding B-2026-12-22-17-22).
+    for (const language of ["de", "en"] as const) {
+      const sentence = publicReasonSentence("CONFLICT", "scaffold_neuere_formen", language) ?? "";
+      const update = sentence.search(/aktualisiere|update/i);
+      expect(sentence).toContain("formen_stand");
+      expect(sentence).toContain("formen_stand_noetig");
+      expect(update).toBeGreaterThan(sentence.indexOf("formen_stand"));
+    }
+  });
   const PARTS = ["slots_haupt", "slots_ansicht", "slots_dialog", "slots_vorlage", "slots_summe", "slots_kopf"];
   for (const part of PARTS) {
     test(`413 scaffold_too_large: ${part} names the part`, async () => {

@@ -9,6 +9,9 @@ Die Einträge folgen
 
 ### Fixed
 
+- Lehnt Comvenio ein Seitengerüst mit `scaffold_neuere_formen` ab, nennt die Meldung jetzt zuerst das Feld
+  `formen_stand` und wo die nötige Stufe steht. Bisher hieß es, die CLI sei zu alt, auch wenn nur das Feld fehlte.
+  Die Fehlerbilder nennen die Stufen 7 bis 10. Befund B-2026-12-22-17-22.
 - Bricht die Verbindung ab, bevor die Antwort einer schreibenden Action ankommt, auch erst hinter dem Gateway, oder
   gehört die Antwort nicht zu dieser Anfrage oder ist nicht lesbar, melden `action confirm` und `action call` jetzt `OUTCOME_UNKNOWN` („Stand prüfen, nicht wiederholen“) statt
   `UNKNOWN_ERROR` oder `USAGE_ERROR`. Befund B-2026-12-22-18-143.
