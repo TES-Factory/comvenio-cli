@@ -699,6 +699,10 @@ async function closedCheck(client: ComvenioApiClient, context: RequestContext, p
   return check;
 }
 const MISSING = Symbol("check route missing");
+/** 422 receipt_file_invalid of a check route: the catalog's cause (a missing or wrong field) would point the wrong way. */
+export const RECEIPT_FILE_UNUSABLE = "Die Belegdatei (receipt_file_id) gehört nicht zum Haushaltsplan dieses Vorgangs oder ist nicht abrufbar. Den Beleg mit cai.finance.41.receipt_upload für eine Position dieses Plans hochladen und erneut aufrufen. Nichts wurde geschrieben.";
+/** The two entries of a department transfer lie in two plans, a file belongs to one: the service refuses every file (B-2026-12-22-28-340). */
+export const TRANSFER_TAKES_NO_RECEIPT = "Das Storno eines Übertrags zwischen zwei Haushaltsplänen nimmt keinen Beleg an, denn eine Belegdatei gehört nur zu einem Plan. Bitte ohne receipt_file_id erneut aufrufen. Nichts wurde geschrieben.";
 /** The check route with the body of the write; MISSING for a service without it (404 without a code, 405). */
 async function askCheck(client: ComvenioApiClient, context: RequestContext, path: string, body: JsonValue): Promise<JsonValue | typeof MISSING> {
   try {
@@ -708,6 +712,9 @@ async function askCheck(client: ComvenioApiClient, context: RequestContext, path
       const detail = typeof cause.detail === "string" ? cause.detail : "";
       if (cause.code === "NOT_FOUND" && !/^[a-z][a-z0-9_]{2,63}(?::|$)/u.test(detail)) return MISSING;
       if (cause.code === "VALIDATION_FAILED" && /^method not allowed$/iu.test(detail.trim())) return MISSING;
+      if (cause.code === "VALIDATION_FAILED" && detail.split(":")[0]!.trim() === "receipt_file_invalid") {
+        withRefusalNotes(cause as unknown as Error, [path.includes("/department-transfers/") ? TRANSFER_TAKES_NO_RECEIPT : RECEIPT_FILE_UNUSABLE]);
+      }
     }
     throw cause;
   }

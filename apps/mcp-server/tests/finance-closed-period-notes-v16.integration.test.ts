@@ -123,7 +123,7 @@ describe("finanz-fluss v1.6 § 3, § 4 no. 2 and payment-notes-cli v1.1 through 
   const groups = new Map<string, Row>();
   let check: Row = answer([]);
   // The check route of a reversal; "missing" answers 404 like a service before v1.6.
-  let reverseCheck: Row | "missing" | "not_allowed" = answer([]);
+  let reverseCheck: Row | "missing" | "not_allowed" | "file_invalid" = answer([]);
   let api: ReturnType<typeof Bun.serve>;
   let store: InMemoryDomainStateStore;
   let server: McpHttpServer;
@@ -185,6 +185,7 @@ describe("finanz-fluss v1.6 § 3, § 4 no. 2 and payment-notes-cli v1.1 through 
         if (request.method === "POST" && path.endsWith("/reverse/check")) {
           if (reverseCheck === "missing") return Response.json({ detail: "Not Found" }, { status: 404 });
           if (reverseCheck === "not_allowed") return Response.json({ detail: "Method Not Allowed" }, { status: 405 });
+          if (reverseCheck === "file_invalid") return Response.json({ detail: "receipt_file_invalid: file belongs to another plan" }, { status: 422 });
           return Response.json(reverseCheck);
         }
         if (request.method === "POST" && path.endsWith("/payment-date-correction")) {
@@ -689,6 +690,22 @@ describe("finanz-fluss v1.6 § 3, § 4 no. 2 and payment-notes-cli v1.1 through 
       await confirm(current);
       expect(JSON.parse(posts(way.write).at(-1)!.body)).toMatchObject({ receipt_file_id: receiptId });
       upstream.length = 0;
+    });
+
+    test(`receipt_file_invalid ${way.name}: the refusal names the receipt file, no confirmation, nothing sent`, async () => {
+      upstream.length = 0;
+      reverseCheck = "file_invalid";
+      const refused = await rpc(way.tool, { input: { ...way.input, receipt_file_id: receiptId } as Record<string, JsonValue>, idempotency_key: nextKey() });
+      expect(refused.result.isError).toBe(true);
+      expect(refused.result.structuredContent).toMatchObject({ code: "VALIDATION_FAILED", detail: "receipt_file_invalid" });
+      // The two entries of a department transfer lie in two plans: no file fits both.
+      expect(textOf(refused)).toContain(way.area === "transfer"
+        ? "Das Storno eines Übertrags zwischen zwei Haushaltsplänen nimmt keinen Beleg an, denn eine Belegdatei gehört nur zu einem Plan. Bitte ohne receipt_file_id erneut aufrufen. Nichts wurde geschrieben."
+        : "Die Belegdatei (receipt_file_id) gehört nicht zum Haushaltsplan dieses Vorgangs oder ist nicht abrufbar.");
+      expect(textOf(refused)).not.toContain("Ein Feld fehlt");
+      expect(refused.result._meta?.["comvenio/confirmation"]).toBeUndefined();
+      expect(posts(way.write)).toHaveLength(0);
+      reverseCheck = answer([]);
     });
 
     test(`v1.6 § 2.10 no. 1 ${way.name}: \`comvenio finance run\` stops before a closed year or a receipt that is not stored; a person confirms`, async () => {
