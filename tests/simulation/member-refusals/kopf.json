@@ -1,0 +1,14 @@
+{
+ "felder": {
+  "Feature": "2026-12-24-2, Nachtrag: Die CLI nennt den Grund, wenn es einen Eintrag im Verein nicht gibt (B-2026-12-22-27-191)",
+  "Kennungen": "SIM-05, SIM-07, SIM-13",
+  "Nachrechnung": "erwartung.json nennt je Auftrag den Grund, aus den Regeln des member-service, ohne Code der CLI; nach jeder Ablehnung steht eine Prüfsumme über alle Tabellen, und dieselben Aufträge mit Einträgen des eigenen Vereins werden an den Zeilen der Datenbank gemessen"
+ },
+ "hinweise": [
+  "Echt: comvenio-cli und Connector {cli}, member-service {member-service} mit PostgreSQL 18. {befehle} Aufrufe der CLI, jeder ein eigener Prozess.",
+  "Nachgestellt: Anmeldung und Gateway, role-, club-, object- und user-service. Kein Aufruf verließ den Rechner. Alle Vereine und Personen sind erfunden.",
+  "Keine Ansicht erwartet: Die CLI hat keine Oberfläche.",
+  "Auf DEV vor der Änderung gesehen: Dieselbe Ablehnung hieß nur VALIDATION_FAILED, ohne Grund.",
+  "Nicht geprüft: Tag-Regeln (dafür gibt es keine Aktion), Anmeldung über den Browser, andere Clients des Connectors als die CLI."
+ ]
+}

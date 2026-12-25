@@ -1127,8 +1127,8 @@ const REVIEWED_NOT_FOUND_MANY: ReadonlyMap<string, ReadonlySet<string>> = new Ma
   ["help_offer_nicht_gefunden", new Set(["cai.task.15.help_offer"])],
 ]);
 
-// Fixed sentences of the member service: an entry names something the club does not have. An id of
-// another club reads exactly like one that does not exist, so they tell nothing about other clubs.
+// Fixed sentences of the member service: an entry names something the club does not have. They carry no
+// data of the caller and name no other club.
 const MEMBER_SENTENCES: ReadonlySet<string> = new Set([
   "Diese Abteilung gehört nicht zum Verein oder lässt sich gerade nicht lesen.",
   "Diesen Anbieter gibt es im Verein nicht.",

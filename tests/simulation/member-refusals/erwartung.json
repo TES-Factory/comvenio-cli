@@ -1,0 +1,107 @@
+{
+ "pruefungen": [
+  {
+   "gegenstand": "GRUND-1",
+   "stichtag": "2026-12-25"
+  },
+  {
+   "gegenstand": "GRUND-2",
+   "stichtag": "2026-12-25"
+  },
+  {
+   "gegenstand": "EIGEN-1",
+   "stichtag": "2026-12-25"
+  },
+  {
+   "gegenstand": "TEXT-1",
+   "stichtag": "2026-12-25"
+  },
+  {
+   "gegenstand": "NETZ-1",
+   "stichtag": "2026-12-25"
+  }
+ ],
+ "dienste": {
+  "member-service": "d02f35e23d"
+ },
+ "aktionen": [],
+ "namen": [
+  "cai.team.03.create",
+  "cai.team.04.update",
+  "cai.team.06.member_list_add_update_remove",
+  "cai.team.07.resource_list_add_update_remove",
+  "cai.member.03.add",
+  "cai.member.09.family_add"
+ ],
+ "werte": {
+  "GRUND-1": {
+   "regel": "Nennt jemand für eine Mannschaft eine Abteilung, einen Anbieter, einen Platz oder eine Person, die der Verein nicht hat, steht der Grund in der Meldung; eine Abteilung, die es nirgends gibt, ist „nicht gefunden“; gespeichert wird nichts",
+   "gruende": {
+    "Mannschaft in fremder Abteilung": [
+     "VALIDATION_FAILED",
+     "Diese Abteilung gehört nicht zum Verein oder lässt sich gerade nicht lesen."
+    ],
+    "Mannschaft in unbekannter Abteilung": [
+     "NOT_FOUND",
+     null
+    ],
+    "Mannschaft in fremde Abteilung schieben": [
+     "VALIDATION_FAILED",
+     "Diese Abteilung gehört nicht zum Verein oder lässt sich gerade nicht lesen."
+    ],
+    "Mannschaft mit fremdem Anbieter": [
+     "VALIDATION_FAILED",
+     "Diesen Anbieter gibt es im Verein nicht."
+    ],
+    "fremder Platz": [
+     "VALIDATION_FAILED",
+     "Diesen Platz gibt es im Verein nicht."
+    ],
+    "unbekannter Platz": [
+     "VALIDATION_FAILED",
+     "Diesen Platz gibt es im Verein nicht."
+    ],
+    "fremde Person in der Mannschaft": [
+     "VALIDATION_FAILED",
+     "Das Mitglied gehört nicht zum Verein."
+    ]
+   }
+  },
+  "GRUND-2": {
+   "regel": "Dasselbe für Familie, Status und verantwortliche Person eines Mitglieds",
+   "gruende": {
+    "Mitglied in fremder Familie": [
+     "VALIDATION_FAILED",
+     "Diese Familie gibt es im Verein nicht."
+    ],
+    "Mitglied in unbekannter Familie": [
+     "VALIDATION_FAILED",
+     "Diese Familie gibt es im Verein nicht."
+    ],
+    "Mitglied mit fremdem Status": [
+     "VALIDATION_FAILED",
+     "Diesen Mitgliedsstatus gibt es im Verein nicht."
+    ],
+    "Familie mit fremder verantwortlicher Person": [
+     "VALIDATION_FAILED",
+     "Das verantwortliche Mitglied gehört nicht zum Verein."
+    ]
+   }
+  },
+  "EIGEN-1": {
+   "regel": "Mit Einträgen des eigenen Vereins geht jeder dieser Aufträge",
+   "gespeichert": {
+    "Mannschaften": 2,
+    "Plätze der Mannschaft": 1,
+    "Spielerinnen": 1,
+    "Nora in Familie Moser": 1
+   }
+  },
+  "TEXT-1": {
+   "regel": "Jede Ablehnung ist Deutsch und nennt keine Kennung"
+  },
+  "NETZ-1": {
+   "regel": "Kein Aufruf verlässt den Rechner"
+  }
+ }
+}
