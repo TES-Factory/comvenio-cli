@@ -9,10 +9,14 @@ import type {
 import { isUnreadableSuccess, type ComvenioApiClient } from "@comvenio/comvenio-client";
 import {
   ACTION_CONFIRM_INPUT_SCHEMA,
+  CLI_UPDATE_REQUIRED,
   CONFIRMATION_WIDGET_SCHEMA,
+  PERSON_BY_EFFECTS,
+  cliStopsForPerson,
   createConnectorError,
   createProviderNeutralResult,
   isConnectorError,
+  leftToPerson,
   type ImageContent,
   type JsonValue,
   type OAuthScope,
@@ -2081,7 +2085,7 @@ export function registerFullDomainRuntime(input: {
             "comvenio/actionId": definition.action_id,
             securitySchemes: structuredClone(securitySchemes),
           },
-        }, async (arguments_) => {
+        }, async (arguments_, extra) => {
           const parsed = inputSchema.parse(arguments_) as {
             input: unknown;
             idempotency_key?: string;
@@ -2124,6 +2128,19 @@ export function registerFullDomainRuntime(input: {
                   message: "Die Wirkungsvorschau gehört zu keiner kritischen Teilaktion.",
                   request_id: input.context.request_id,
                   retryable: false,
+                });
+              }
+              // An older CLI confirms these reversals by itself (person-confirmation.ts): without a person
+              // no closed year changes, so it gets no confirmation.
+              const step = `${canonicalDefinition.action_id}:${operation.operation}`;
+              if (input.context.surface === "cli" && PERSON_BY_EFFECTS.has(step)
+                && leftToPerson(step, preview.effects) && !cliStopsForPerson(extra._meta)) {
+                throw createConnectorError({
+                  code: "CONFLICT",
+                  message: "Diese Fassung des CLI hält vor der Bestätigung nicht für einen Menschen an.",
+                  request_id: input.context.request_id,
+                  retryable: false,
+                  detail: CLI_UPDATE_REQUIRED,
                 });
               }
               await domainConfirmationRouter.register({

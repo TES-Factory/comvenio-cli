@@ -103,13 +103,16 @@ const CONFIRMED_CLOSED_PLANS = new WeakMap<JsonObject, string[]>();
  */
 const RECEIPT_NOT_SENT = new WeakSet<JsonObject>();
 export const RECEIPT_NOT_STORED = "Der Beleg (receipt_file_id) wird bei dieser Fassung des Finanzdienstes nicht am Storno gespeichert; das Storno läuft ohne Beleg.";
-/** v1.6 § 2.10 no. 3: only a reversal that changes a closed year keeps the receipt of the call; the preview says so when none does. */
-export const RECEIPT_NOT_KEPT = "Der Beleg (receipt_file_id) wird nicht am Storno gespeichert, weil es kein abgeschlossenes Jahr ändert; das Storno läuft ohne Beleg.";
+/** v1.6 § 2.10 no. 3: only a reversal that changes the end balance of a closed year against its closing keeps the receipt of the call; the preview says so when none does. */
+export const RECEIPT_NOT_KEPT = "Der Beleg (receipt_file_id) wird nicht am Storno gespeichert, weil es den Endbestand keines abgeschlossenen Jahres gegenüber dessen Abschluss ändert; das Storno läuft ohne Beleg.";
+/** The receipt a reversal sends: the field of the call, or the one in its free `data` (the three DATA_REVERSALS). */
+const hasReceipt = (input: JsonObject): boolean =>
+  typeof input.receipt_file_id === "string" || (isRecord(input.data) && typeof input.data.receipt_file_id === "string");
 const receiptNotKept = (input: JsonObject, check: ClosedCheck | null): boolean =>
-  check !== null && check.periods.length === 0 && typeof input.receipt_file_id === "string";
+  check !== null && check.periods.length === 0 && hasReceipt(input);
 /** F-28: marks the call when it carries a receipt the service cannot store; true when it does. */
 function receiptNotStored(input: JsonObject, checked: boolean): boolean {
-  if (checked || typeof input.receipt_file_id !== "string") {
+  if (checked || !hasReceipt(input)) {
     RECEIPT_NOT_SENT.delete(input);
     return false;
   }
@@ -701,6 +704,8 @@ async function closedCheck(client: ComvenioApiClient, context: RequestContext, p
 const MISSING = Symbol("check route missing");
 /** 422 receipt_file_invalid of a check route: the catalog's cause (a missing or wrong field) would point the wrong way. */
 export const RECEIPT_FILE_UNUSABLE = "Die Belegdatei (receipt_file_id) gehört nicht zum Haushaltsplan dieses Vorgangs oder ist nicht abrufbar. Den Beleg mit cai.finance.41.receipt_upload für eine Position dieses Plans hochladen und erneut aufrufen. Nichts wurde geschrieben.";
+/** The same at a note with two receipts (an entry and its reversal in two plans): the service does not say which one it refuses. */
+export const RECEIPT_FILES_UNUSABLE = "Eine der beiden Belegdateien (receipt_file_id, partner_receipt_file_id) gehört nicht zum Haushaltsplan ihrer Buchung oder ist nicht abrufbar. Je Buchung den Beleg mit cai.finance.41.receipt_upload für eine Position ihres Plans hochladen und erneut aufrufen. Nichts wurde geschrieben.";
 /** The two entries of a department transfer lie in two plans, a file belongs to one: the service refuses every file (B-2026-12-22-28-340). */
 export const TRANSFER_TAKES_NO_RECEIPT = "Das Storno eines Übertrags zwischen zwei Haushaltsplänen nimmt keinen Beleg an, denn eine Belegdatei gehört nur zu einem Plan. Bitte ohne receipt_file_id erneut aufrufen. Nichts wurde geschrieben.";
 /** The check route with the body of the write; MISSING for a service without it (404 without a code, 405). */
@@ -713,7 +718,8 @@ async function askCheck(client: ComvenioApiClient, context: RequestContext, path
       if (cause.code === "NOT_FOUND" && !/^[a-z][a-z0-9_]{2,63}(?::|$)/u.test(detail)) return MISSING;
       if (cause.code === "VALIDATION_FAILED" && /^method not allowed$/iu.test(detail.trim())) return MISSING;
       if (cause.code === "VALIDATION_FAILED" && detail.split(":")[0]!.trim() === "receipt_file_invalid") {
-        withRefusalNotes(cause as unknown as Error, [path.includes("/department-transfers/") ? TRANSFER_TAKES_NO_RECEIPT : RECEIPT_FILE_UNUSABLE]);
+        withRefusalNotes(cause as unknown as Error, [path.includes("/department-transfers/") ? TRANSFER_TAKES_NO_RECEIPT
+          : isRecord(body) && body.partner_receipt_file_id !== undefined ? RECEIPT_FILES_UNUSABLE : RECEIPT_FILE_UNUSABLE]);
       }
     }
     throw cause;
