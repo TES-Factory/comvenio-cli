@@ -2485,6 +2485,24 @@ const deleteReport = z.object({
 }).strict();
 const eventDeleteOutput = z.object({ bericht: deleteReport, zusammenfassung: z.string().max(10_000) }).strict();
 
+// The site plan as a picture (plan-picture.ts): the hide settings are those of the export in the web app.
+const planPictureParts = {
+  hide_zone_ids: z.array(uuid).max(500).default([]).describe("Bereiche des Plans, die im Bild fehlen sollen."),
+  hide_marker_ids: z.array(uuid).max(500).default([]).describe("Marker, die im Bild fehlen sollen."),
+  hide_tables: z.boolean().default(false).describe("Die Tische weglassen."),
+};
+const planPictureFormat = z.enum(["png", "pdf", "both"]).default("png");
+const planAerialImage = z.boolean().default(false).describe("true lädt das Luftbild von Esri als Hintergrund: Esri erfährt dabei die IP-Adresse dieses Rechners und den Kartenausschnitt. Ohne Angabe bleibt der Hintergrund leer.");
+const planPictureHead = { id: uuid, name: z.string().nullable(), crs_mode: z.enum(["geo", "image"]) };
+const planFrame = z.object({ crs: z.enum(["geo", "image"]), min_x: z.number(), min_y: z.number(), max_x: z.number(), max_y: z.number() }).strict();
+const planPagePath = z.string().regex(/^\/club\/[^/?#]+\/event\/[^/?#]+\/gelaendeplan\/export\?/u);
+const planExportOut = z.object({
+  event_id: uuid, format: z.enum(["png", "pdf", "both"]), aerial_image: z.boolean(),
+  head: z.object({ event_title: z.string().nullable(), club: z.object({ name: z.string().nullable(), logo_url: z.string().nullable() }).strict() }).strict(),
+  plans: z.array(z.object({ ...planPictureHead, frame: planFrame.nullable(), page_path: planPagePath }).strict()),
+  // Plans guests cannot open: no picture.
+  skipped: z.array(z.object({ id: uuid, name: z.string().nullable() }).strict()),
+}).strict();
 export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContract>> = Object.freeze({
   "cai.event.01.list": contract(plain({ range: localRange, view: z.string().max(80).optional(), complexity: z.enum(["simple", "multi_day"]).optional(), limit: z.number().int().min(1).max(200).default(50), cursor: z.string().max(500).optional() })),
   "cai.event.02.show": contract(plain({ event_id: uuid })),
@@ -2950,7 +2968,11 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
   "cai.plan.08.marker_create_update_delete": contract(union([branch("create", { marker: markerData }), branch("update", { marker_id: uuid, changes: markerChanges }), branch("delete", { marker_id: uuid }, true)])),
   "cai.plan.09.guest_list_add_update_delete": contract(union([branch("list", { event_id: uuid }), branch("add", { event_id: uuid, guest: guestData }), branch("update", { guest_id: uuid, changes: guestData.partial().strict() }), branch("delete", { guest_id: uuid }, true)])),
   "cai.plan.10.detail": contract(plain({ zone_id: uuid, detail_plan: planData.omit({ plan_type: true, sort_order: true, bounds_radius_m: true, inherit_to_days: true }).partial({ name: true }).strict() })),
-  "cai.plan.11.export": contract(plain({ event_id: uuid, plan_id: uuid.optional(), format: z.enum(["png", "pdf", "both"]).default("png"), hide_zone_ids: z.array(uuid).max(500).default([]), hide_marker_ids: z.array(uuid).max(500).default([]), hide_tables: z.boolean().default(false), hide_labels: z.boolean().default(false) })),
+  "cai.plan.11.export": contract(plain({
+    event_id: uuid, plan_id: uuid.optional().describe("Nur dieser Lageplan; ohne Angabe jeder Lageplan des Events, den Gäste sehen."), ...planPictureParts,
+    hide_labels: z.boolean().default(false).describe("Die Namen der Bereiche und Tische weglassen."),
+    aerial_image: planAerialImage, format: planPictureFormat,
+  }), planExportOut),
   "cai.plan.12.illustrate": contract(plain({ event_id: uuid, plan_id: uuid.optional(), style: z.string().max(2_000).optional(), output_format: z.enum(["png", "pdf"]).default("png") })),
   "cai.plan.13.compose": contract(plain({ event_id: uuid, plan_id: uuid, illustration_file_id: uuid, draw_lines: z.boolean().default(true), output_format: z.enum(["png", "pdf"]).default("png") })),
   "cai.plan.14.model": contract(union([

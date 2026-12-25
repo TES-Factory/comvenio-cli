@@ -922,8 +922,17 @@ comvenio action call cai.plan.09.guest_list_add_update_delete \
 comvenio action call cai.plan.10.detail --input '{"zone_id":"<zone-id>","detail_plan":{"name":"Zeltplan Detail"}}'
 ```
 
-**Internal markers** (contract `event-lageplan-marker-sichtbarkeit` v1, DEV only; rule of 2026-12-11: internal zones and markers do not appear at all for other clubs and guests, neither name nor coordinates): `"is_public":false` in `marker` (`create`) or `changes` (`update`) makes a marker internal, for example a cash desk: `--input '{"operation":"update","marker_id":"<marker-id>","changes":{"is_public":false}}'`. Accounts of other clubs (also the assigned guest club) and guests do not see it at all; in the own club planners and current members see it. Only `true` or `false`; left out keeps the value, new markers are public. Before writing, the CLI checks that the service knows the field (`create`: plan aggregate with `marker_visibility`, `update`: the marker itself); otherwise `marker_visibility_unsupported` and nothing is written. The image export of the plan in the web app always shows the public form, without internal markers; as an action (`cai.plan.11.export`) it is not offered yet.
+**Internal markers** (contract `event-lageplan-marker-sichtbarkeit` v1, DEV only; rule of 2026-12-11: internal zones and markers do not appear at all for other clubs and guests, neither name nor coordinates): `"is_public":false` in `marker` (`create`) or `changes` (`update`) makes a marker internal, for example a cash desk: `--input '{"operation":"update","marker_id":"<marker-id>","changes":{"is_public":false}}'`. Accounts of other clubs (also the assigned guest club) and guests do not see it at all; in the own club planners and current members see it. Only `true` or `false`; left out keeps the value, new markers are public. Before writing, the CLI checks that the service knows the field (`create`: plan aggregate with `marker_visibility`, `update`: the marker itself); otherwise `marker_visibility_unsupported` and nothing is written. The image export of the plan in the web app always shows the public form, without internal markers; `cai.plan.11.export` draws the same form (see below).
 
+
+### Site plan as a picture
+
+The CLI draws the site plan on your computer: the same view as "Als Bild teilen" in the web app, without the buttons of the map. It needs Chrome, Edge or Chromium for that; it opens no window and does not use your own browser profile. If the browser is in an unusual place, the environment variable `COMVENIO_BROWSER` names its path. Only what guests see is shown: internal areas and markers are missing for every role, and a plan guests cannot open yet is not available as a picture (`plan_not_public`). The sign-in needs `files.export` and `event.read`.
+
+1. **Site plan as PNG or PDF:** `comvenio action call cai.plan.11.export --input '{"event_id":"<event-id>","format":"both"}' --out ./lageplan`. `format` is `png` (default), `pdf` or `both`; without `plan_id` you get every site plan of the event that guests see, the others are listed under `skipped`. You can leave out areas (`hide_zone_ids`), markers (`hide_marker_ids`), tables (`hide_tables`) and names (`hide_labels`). The background stays empty; `"aerial_image":true` loads the aerial image from Esri, which then learns the IP address of your computer and the map section.
+2. **Look at it, then use it:** check the result and upload it if needed, as title picture with `cai.event.22.design_theme_and_asset_workflows` (`asset_upload`) or into the club storage with `cai.data.06.upload`.
+
+Every run writes into a new subfolder and never overwrites a file; the answer names them under `files`. Without `--out` you only get the data, no file.
 
 ### 3D site plan
 
@@ -1842,7 +1851,7 @@ Purpose: Wer arbeitet wann und wo — und wo ist noch Platz für mich?
 - `cai.plan.08.marker_create_update_delete` — create, update, delete (change, change with confirmation) · Scopes: `event.write`
 - `cai.plan.09.guest_list_add_update_delete` — list, add, update, delete (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.plan.10.detail` — create (change) · Scopes: `event.write`
-- `cai.plan.11.export` — export (change with confirmation) · Scopes: `files.export`, `event.read` · **not offered yet**
+- `cai.plan.11.export` — export (read) · Scopes: `files.export`, `event.read`
 - `cai.plan.12.illustrate` — illustrate (change with confirmation) · Scopes: `files.export`, `event.read` · **not offered yet**
 - `cai.plan.13.compose` — compose (change with confirmation) · Scopes: `files.write`, `event.write` · **not offered yet**
 - `cai.plan.14.model` — show, set, remove, public_map (read, change with confirmation) · Scopes: `event.read`, `event.write`

@@ -605,7 +605,12 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
   ] }),
   "cai.plan.09.guest_list_add_update_delete": action({ action_id: "cai.plan.09.guest_list_add_update_delete", domain: "plan", source_action: "guest list|add|update|delete", operations: [read("list", "/events/{event_id}/guests"), write("add", "POST", "/events/{event_id}/guests"), write("update", "PATCH", "/events/guests/{guest_id}"), write("delete", "DELETE", "/events/guests/{guest_id}", "critical_write")] }),
   "cai.plan.10.detail": action({ action_id: "cai.plan.10.detail", domain: "plan", source_action: "detail", operations: [write("create", "POST", "/events/map-zones/{zone_id}/detail-plan")] }),
-  "cai.plan.11.export": action({ action_id: "cai.plan.11.export", domain: "plan", source_action: "export", operations: [op({ name: "export", scopes: ["files.export", "event.read"], permissions: policy(["view_events"]), risk: "critical_write", job: true, routes: [route("GET", "event", "/events/{event_id}/map-plans", "preflight")] })] }),
+  // The plan as a picture. The connector makes no picture: it checks club and event and names the export page of the web
+  // app, which the CLI renders on the user's computer. Everything about the plan is read from the public plan answer, so
+  // internal zones and markers stay out for every role (plan-picture.ts). Nothing is written, no AI runs in Comvenio.
+  "cai.plan.11.export": action({ action_id: "cai.plan.11.export", domain: "plan", source_action: "export", operations: [
+    op({ name: "export", scopes: ["files.export", "event.read"], routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", "/events/{event_id}/map-plans"), route("GET", "event", "/public/map-plans/{plan_id}/map"), route("GET", "club", "/public/clubs/{club_id}/profile")] }),
+  ] }),
   "cai.plan.12.illustrate": action({ action_id: "cai.plan.12.illustrate", domain: "plan", source_action: "illustrate", operations: [op({ name: "illustrate", scopes: ["files.export", "event.read"], permissions: policy(["view_events"]), risk: "critical_write", job: true, effect: "third_party", routes: [route("GET", "event", "/events/{event_id}/map-plans", "preflight")] })] }),
   // 3D model of a main plan (contract event-lageplan-3d v1 § 2, § 6). The service answers the
   // model only with manage_events, also on show. set and remove change the public event page.

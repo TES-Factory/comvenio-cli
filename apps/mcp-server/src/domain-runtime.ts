@@ -987,6 +987,11 @@ export function domainToolName(actionId: string): string {
   return actionToolName(actionId);
 }
 
+/** What the generated description cannot say: who makes the picture, and what it costs. */
+const ACTION_NOTES: Readonly<Record<string, string>> = {
+  "cai.plan.11.export": "Die Antwort nennt die Lagepläne und ihre Seite; das Bild als PNG oder PDF zeichnet das CLI mit --out auf dem Rechner. Gezeigt wird, was Gäste sehen.",
+};
+
 function actionCopy(definition: DomainDefinition, operationNames: string[]): {
   title: string;
   description: string;
@@ -1004,6 +1009,7 @@ function actionCopy(definition: DomainDefinition, operationNames: string[]): {
       `${title}. Übergib die strikt typisierten Fachparameter unter „input“.`
       + " Der Verein wird aus OAuth abgeleitet; frage niemals nach club_id, Vereinsdomain oder einer manuellen Vereinsauswahl."
       + operations
+      + (ACTION_NOTES[definition.action_id] ? ` ${ACTION_NOTES[definition.action_id]}` : "")
       + ` ${HELP_TOOL_HINT}`
     ).slice(0, 1_000),
   };

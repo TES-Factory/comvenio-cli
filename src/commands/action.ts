@@ -28,6 +28,7 @@ import {
 import { formatActionDescription, formatCallText, formatConfirmText, inputVariants, saveScreenshots } from "./action-output.ts";
 import { withFeedbackClient } from "./feedback-client.ts";
 import { forgetTools, peekTool, rememberTools, toolCacheIdentity } from "./tool-cache.ts";
+import { planPictureHint, preparePlanPicture, savePlanPicture } from "../plan-picture/files.ts";
 import { INPUT_OPTION_HELP, readInputObject } from "../util/input.ts";
 
 type Options = {
@@ -37,6 +38,7 @@ type Options = {
   previewId?: string;
   confirmationToken?: string;
   screenshots?: string;
+  out?: string;
   json?: boolean;
 };
 
@@ -167,6 +169,7 @@ export function registerActionCommands(cli: CAC): void {
     .option("--preview-id <uuid>", "Vorschau-ID für action confirm")
     .option("--confirmation-token <token>", "Einmaliges Bestätigungstoken")
     .option("--screenshots <ordner>", "Bilder der Antwort (Screenshot-Actions) als Dateien in diesen Ordner speichern")
+    .option("--out <ordner>", "Bild des Lageplans auf diesem Rechner zeichnen und in diesen Ordner schreiben (cai.plan.11)")
     .option("--json", "JSON-Ausgabe (maschinenlesbar)")
     .action(async (
       verb: string,
@@ -192,6 +195,7 @@ export function registerActionCommands(cli: CAC): void {
         await uploadFile(actionId, options);
         return;
       }
+      const planPicture = preparePlanPicture(verb === "call" ? actionId : undefined, options);
       // A wrong input (not an object, a club_id) fails before the sign-in is even read (AK-3).
       const callInput = verb === "call" && actionId ? withFeedbackClient(actionId, parseInput(options)) : undefined;
       const client = await connector();
@@ -255,10 +259,16 @@ export function registerActionCommands(cli: CAC): void {
           }
           throw error;
         }
-        const result = saveScreenshots(answer.result, answer.images, {
+        const shown = saveScreenshots(answer.result, answer.images, {
           cwd: process.cwd(),
           ...(options.screenshots ? { dir: options.screenshots } : {}),
         });
+        const result = planPicture
+          ? await savePlanPicture(planPicture, shown, {
+            environment: (await loadState()).environment,
+            progress: (text) => { if (!options.json) console.error(text); },
+          })
+          : planPictureHint(actionId, shown);
         output(
           idempotencyKey ? { ...result, idempotency_key: idempotencyKey } : result,
           options.json,

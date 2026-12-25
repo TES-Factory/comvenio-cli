@@ -192,7 +192,7 @@ comvenio action call cai.task.02.show --input '{"task_id":"<task-id>"}' --json
 - `cai.plan.08.marker_create_update_delete` — create, update, delete (change, change with confirmation) · Scopes: `event.write`
 - `cai.plan.09.guest_list_add_update_delete` — list, add, update, delete (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.plan.10.detail` — create (change) · Scopes: `event.write`
-- `cai.plan.11.export` — export (change with confirmation) · Scopes: `files.export`, `event.read` · **not offered yet**
+- `cai.plan.11.export` — export (read) · Scopes: `files.export`, `event.read`
 - `cai.plan.12.illustrate` — illustrate (change with confirmation) · Scopes: `files.export`, `event.read` · **not offered yet**
 - `cai.plan.13.compose` — compose (change with confirmation) · Scopes: `files.write`, `event.write` · **not offered yet**
 - `cai.plan.14.model` — show, set, remove, public_map (read, change with confirmation) · Scopes: `event.read`, `event.write`

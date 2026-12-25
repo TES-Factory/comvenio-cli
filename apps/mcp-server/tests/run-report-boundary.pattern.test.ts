@@ -207,7 +207,6 @@ const OPEN_CONTENT: Record<string, { fields: readonly string[]; why: string }> =
   "cai.club.17.automation_options": { fields: [".functions[]"], why: "the released function catalogue of the club" },
   "cai.data.35.export_members_bookings": { fields: ["$", "[]"], why: "job handle of an export; status through cv_job_status_read (enum-typed)" },
   "cai.menu.10.export": { fields: ["$", "[]"], why: "job handle of an export; status through cv_job_status_read (enum-typed)" },
-  "cai.plan.11.export": { fields: ["$", "[]"], why: "job handle of an export; status through cv_job_status_read (enum-typed)" },
   "cai.finance.30.audit_export": { fields: ["$", "[]"], why: "the club's own audit records as export content" },
   "cai.finance.13.position_import_shopping": { fields: ["$", "[]"], why: "the budget position after the import, the club's own data" },
   "cai.tournament.12.status": { fields: ["$", "[]"], why: "the tournament after its status change, the club's own data" },

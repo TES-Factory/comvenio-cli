@@ -26,6 +26,7 @@ import { ANNOUNCE, announceList, announceMine, announceSend, SUPPLY_REQUESTS, su
 import { AREA_MERGE, areaMergeCompareView, areaMergePath, areaMergeReportView, areaMergeRequest, areaMergeRollbackView, areaMergeStatusView } from "./area-merge.ts";
 import { boundStand, feedCount, feedDecisionView, feedModerationView, findFeedPost, requireFeedPost, requireFeedReports, requireImageReleasable, textOrNull } from "./feed-moderation.ts";
 import { LABEL_RULE_SENTENCE, namesRoleType, readRoleTypes, roleTypeReview, roleTypesMissing, roleTypesPath, roleTypesUnavailable } from "./festival-role-types.ts";
+import { planExport } from "./plan-picture.ts";
 import type { K8ActionId } from "./types.ts";
 
 type JsonObject = { [key: string]: JsonValue };
@@ -2592,6 +2593,11 @@ simple(guest, "add", "POST", by("/events/", "event_id", "/guests"), { body: nest
 simple(guest, "update", "PATCH", by("/events/guests/", "guest_id"), { body: nested("changes") });
 simple(guest, "delete", "DELETE", by("/events/guests/", "guest_id"), { deleted_id: "guest_id" });
 simple("cai.plan.10.detail", "create", "POST", by("/events/map-zones/", "zone_id", "/detail-plan"), { body: nested("detail_plan") });
+
+// The site plan as a picture: the public plan, the export page and the labels (plan-picture.ts). Reads only; the
+// module checks the event of the call itself, it needs its title and its festival.
+const ownEventCheck = { prepare: async (input: JsonObject) => input };
+add("cai.plan.11.export", "export", { method: "GET", service: "event", path: by("/events/", "event_id", "/map-plans"), ...ownEventCheck, run: (i, c, ctx) => planExport(i, c, ctx) });
 
 // 3D model of a main plan (contract event-lageplan-3d v1 § 2, § 6).
 const model3d = "cai.plan.14.model" as const;
