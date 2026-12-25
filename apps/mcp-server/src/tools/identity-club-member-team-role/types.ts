@@ -144,6 +144,7 @@ export const K7_ACTION_IDS = [
   "cai.member.74.member_statistics",
   "cai.member.75.duplicate_candidates",
   "cai.member.76.duplicate_merge",
+  "cai.member.77.import_check",
   "cai.team.01.list",
   "cai.team.02.show",
   "cai.team.03.create",
@@ -244,6 +245,7 @@ export type HonorActionId = Extract<K7ActionId, `cai.member.${string}.honor_${st
 export type GroupActionId = Extract<K7ActionId, `cai.member.${string}.group_${string}` | `cai.member.${string}.distribution_${string}`>;
 export type AssignmentActionId = Extract<K7ActionId, `cai.member.${string}.position_${string}` | `cai.member.${string}.department_${string}`>;
 export type InsightActionId = Extract<K7ActionId, `cai.member.${string}.birthday_list` | `cai.member.${string}.member_statistics` | `cai.member.${string}.duplicate_${string}`>;
+export type MemberImportActionId = Extract<K7ActionId, "cai.member.06.import" | "cai.member.77.import_check">;
 export type K7Domain = "whoami" | "club" | "member" | "team" | "teams" | "role" | "feedback" | "chronicle" | "profile" | "persona" | "follow" | "notification";
 export type K7ExecutionGate = "inline" | "write_safety" | "job" | "blocked";
 export type K7PublicationState = "implemented" | "blocked";
@@ -296,7 +298,7 @@ export interface K7PreparedConfirmation {
   safe_summary: string;
   bound: { [key: string]: JsonValue };
   /** What the action does to how many records, for the numbers beside the sentence; without it they say 1. */
-  affected?: { kind: "creates" | "updates" | "deletes"; count: number };
+  affected?: { kind: "creates" | "updates" | "deletes" | "imports"; count: number };
 }
 
 export type K7ConfirmationPreparer = (

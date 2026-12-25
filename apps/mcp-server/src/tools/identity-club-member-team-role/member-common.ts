@@ -126,7 +126,7 @@ export const clubMember = (client: ComvenioApiClient, context: RequestContext, c
 // ── Preview and confirmation ─────────────────────────────────────────────────
 // Both read the same facts: the preview says them, the confirmation carries out only an unchanged state.
 
-type AffectedKind = "creates" | "updates" | "deletes";
+type AffectedKind = "creates" | "updates" | "deletes" | "imports";
 export interface Facts { state: string; summary: string }
 export type FactsReader<T extends Facts = Facts> = (input: JsonValue, context: RequestContext, client: ComvenioApiClient) => Promise<T>;
 

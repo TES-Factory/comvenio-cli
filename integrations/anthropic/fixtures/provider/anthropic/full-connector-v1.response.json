@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "entity": "ProviderResponseContractMatrix",
   "release_scope": "full_connector_v1",
-  "runtime_tool_catalog_sha256": "a0e89fbcbe17aa1b173dc444362a233717a1003af197c7493eae075f2aa9f6dd",
+  "runtime_tool_catalog_sha256": "86fa00452473a69ea67e393c01678054c3e535b1c16c06f3bccf8609d26da8a6",
   "synthetic_data_only": true,
   "cases": [
     {
@@ -4502,7 +4502,8 @@
       "tool_name": "cv_member_06_import",
       "risk_class": "critical_write",
       "required_scopes": [
-        "files.import"
+        "admin.write",
+        "member.read.details"
       ],
       "expected_outcome": "confirmation_required_or_actionable_denial",
       "oauth_bound_club_context": true,
@@ -5869,6 +5870,25 @@
         "secret_or_token_echo_forbidden": true,
         "delegated_capability_confirmation": false,
         "provider_retry_contract": "idempotent_by_key"
+      }
+    },
+    {
+      "tool_name": "cv_member_77_import_check",
+      "risk_class": "read",
+      "required_scopes": [
+        "member.read.details"
+      ],
+      "expected_outcome": "grounded_success_or_actionable_denial",
+      "oauth_bound_club_context": true,
+      "backend_rbac_recheck_required": true,
+      "confirmation_contract": false,
+      "response_contract": {
+        "structured_content_required": true,
+        "safe_text_summary_required": true,
+        "provider_specific_payload_forbidden": true,
+        "secret_or_token_echo_forbidden": true,
+        "delegated_capability_confirmation": false,
+        "provider_retry_contract": "safe_repeat"
       }
     },
     {

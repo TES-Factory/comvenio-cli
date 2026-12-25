@@ -28,6 +28,12 @@ Die Einträge folgen
 
 ### Added
 
+- Mitgliederliste importieren (Vertrag member-import v1.1): `cai.member.77.import_check` prüft bis zu 100 Zeilen, ohne
+  etwas zu speichern, und sagt je Zeile, ob sie ein neues Mitglied wird, zu wem sie gehören könnte oder warum sie
+  abgelehnt wird. `cai.member.06.import` nimmt jetzt dieselben Zeilen statt einer hochgeladenen Datei; die Action war
+  bisher nicht aufrufbar. Ihre Vorschau nennt, wer dazukommt, bei wem sich was ändert, wessen Mitgliedschaft endet und
+  was wegbleibt. Kommt beim Bestätigen etwas anderes heraus, wird nichts importiert (`member_preview_outdated`).
+  Anleitung: `comvenio help mitglieder-teams`.
 - Gruppen, Verteiler, Positionen, Abteilungen und doppelte Mitglieder (`cai.member.48` bis `cai.member.76`): Gruppen
   und Verteiler anlegen, ändern und löschen, einladen, eine Einladung beantworten, Verwaltende bestimmen; Positionen
   zuweisen, ändern, beenden und löschen; Mitglieder Abteilungen zuordnen und herausnehmen; Geburtstage und

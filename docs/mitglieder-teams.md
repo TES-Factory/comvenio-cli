@@ -63,14 +63,45 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
 lassen sich über ein späteres Update nicht mehr ändern — dafür bestehen die eigenen Status- und
 Zeitraum-Abläufe unten.
 
-### Mitglieder im Bulk importieren
+### Mitgliederliste importieren
 
-1. Importdatei zuvor hochladen (siehe Artikel „DataShare — Dateien, Ordner und Papers") und die
-   Datei-Kennung notieren.
-2. Import mit dieser Datei-Kennung auslösen — kritisch: Vorschau prüfen, dann bestätigen.
+Die Liste geht als Zeilen an die Action, nicht als Datei. Wer eine Excel- oder CSV-Datei hat, liest sie vorher
+aus und übergibt die Zeilen als JSON, etwa mit `--file liste.json`. Beide Actions brauchen das Recht
+`manage_members`.
+
+```json
+{
+  "rows": [
+    { "row_index": 2, "first_name": "Nora", "last_name": "Neu", "birthdate": "1990-05-17",
+      "joined_at": "2026-01-01", "department_names": ["Tennis"] },
+    { "row_index": 3, "first_name": "Max", "last_name": "Muster", "left_at": "2026-12-31" }
+  ]
+}
+```
+
+- Jede Zeile braucht eine eigene `row_index`, am besten die Zeilennummer der Datei: Die Antwort nennt sie wieder.
+- Tage stehen als `JJJJ-MM-TT`.
+- Ein Aufruf nimmt höchstens 100 Zeilen; eine längere Liste in Teilen senden. Alle Zeilen einer Person gehören in
+  denselben Aufruf.
+- `left_at` beendet die laufende Mitgliedschaft. Mehrere Zeiträume einer Person stehen in mehreren Zeilen mit
+  gleichem Namen und Geburtsdatum.
+- `department_names` und `membership_status_name` heißen wie im Verein. Was es dort nicht gibt, bleibt weg, und
+  `notice` nennt es. Abteilungen kommen dazu, keine wird entfernt. Der Mitgliedsstatus gilt nur für neue Mitglieder.
+- Wer nicht in der Liste steht, bleibt unverändert Mitglied.
+
+1. Liste prüfen; gespeichert wird dabei nichts. `result` sagt je Zeile, was der Import damit täte: `new` (neues
+   Mitglied), `assigned` (einem vorhandenen zugeordnet), `duplicate` (die Person könnte es schon geben) oder
+   `refused` (abgelehnt, der Grund steht in `reason`). `changes` nennt die Angaben, die der Import überschreibt.
+2. Zeilen mit `duplicate` klären, sonst bleiben sie beim Import weg. `possible_members` nennt, wer es sein könnte.
+   Ist es dieselbe Person, ihre Kennung als `merge_member_id` in die Zeile schreiben; die Angaben der Zeile
+   überschreiben dann ihre. Ist es eine andere, `"force_new": true` setzen. Danach die Liste noch einmal prüfen.
+3. Importieren — kritisch. Die Vorschau sagt, wer dazukommt, bei wem sich was ändert, wessen Mitgliedschaft endet und
+   welche Zeilen wegbleiben. Im Ganzen zurücknehmen lässt sich ein Import nicht.
+4. Die Antwort nennt je Zeile, was daraus geworden ist, und zählt `imported`, `assigned`, `duplicates` und `refused`.
 
 ```bash
-comvenio action call cai.member.06.import --input '{"file_id":"<file-id>"}' --json
+comvenio action call cai.member.77.import_check --file liste.json --json
+comvenio action call cai.member.06.import --file liste.json --json
 comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
   --idempotency-key <schlüssel> --json
 ```
@@ -626,7 +657,7 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
 - `cai.member.03.add` — add (ändern) · Scopes: `admin.write`
 - `cai.member.04.update` — update (ändern) · Scopes: `admin.write`
 - `cai.member.05.remove` — remove (ändern mit Bestätigung) · Scopes: `admin.write`
-- `cai.member.06.import` — import (ändern mit Bestätigung) · Scopes: `files.import`
+- `cai.member.06.import` — import (ändern mit Bestätigung) · Scopes: `member.read.details`, `admin.write`
 - `cai.member.07.family_list` — family-list (lesen) · Scopes: `member.read.details`
 - `cai.member.08.family_show` — family-show (lesen) · Scopes: `member.read.details`
 - `cai.member.09.family_add` — family-add (ändern) · Scopes: `admin.write`
@@ -697,6 +728,7 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
 - `cai.member.74.member_statistics` — member-statistics (lesen) · Scopes: `member.read.basic`
 - `cai.member.75.duplicate_candidates` — duplicate-candidates (lesen) · Scopes: `member.read.details`
 - `cai.member.76.duplicate_merge` — duplicate-merge (ändern mit Bestätigung) · Scopes: `member.read.details`, `admin.write`
+- `cai.member.77.import_check` — import-check (lesen) · Scopes: `member.read.details`
 - Felder und Werte: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"member"}'` (`club_id` setzt die Anmeldung — nie in `--input`)
 
 **team**

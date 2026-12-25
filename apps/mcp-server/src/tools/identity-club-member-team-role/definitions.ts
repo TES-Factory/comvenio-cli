@@ -455,9 +455,9 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
     routes: [route("route.289", "DELETE", "member", "/members/{member_id}")],
   }),
   "cai.member.06.import": definition({
-    action_id: "cai.member.06.import", domain: "member", source_action: "import", scopes: ["files.import"],
-    permission: policy(["manage_members"]), risk: "critical_write", gate: "job",
-    routes: [route("route.305", "POST", "member", "/members/import/bulk")],
+    action_id: "cai.member.06.import", domain: "member", source_action: "import", scopes: DUPLICATE_WRITE,
+    permission: policy(["manage_members"]), risk: "critical_write",
+    routes: [memberPreflight, route("route.305", "POST", "member", "/members/import/bulk")],
   }),
   "cai.member.07.family_list": definition({
     action_id: "cai.member.07.family_list", domain: "member", source_action: "family-list", scopes: MEMBER_DETAILS,
@@ -998,6 +998,11 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
       route(null, "GET", "member", "/honors/by-member/{member_id}", "preflight"),
       route(null, "POST", "member", "/members/merge"),
     ],
+  }),
+  "cai.member.77.import_check": definition({
+    action_id: "cai.member.77.import_check", domain: "member", source_action: "import-check", scopes: MEMBER_DETAILS,
+    permission: policy(["manage_members"]),
+    routes: [route(null, "POST", "member", "/members/import/bulk", "read")],
   }),
 
   "cai.team.01.list": definition({

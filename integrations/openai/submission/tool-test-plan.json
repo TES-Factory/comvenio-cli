@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "catalog_source_hash_sha256": "a0e89fbcbe17aa1b173dc444362a233717a1003af197c7493eae075f2aa9f6dd",
+  "catalog_source_hash_sha256": "86fa00452473a69ea67e393c01678054c3e535b1c16c06f3bccf8609d26da8a6",
   "coverage": "every_published_tool",
   "cases": [
     {
@@ -4536,6 +4536,21 @@
     {
       "tool_name": "cv_member_76_duplicate_merge",
       "prompt": "Prüfe „Comvenio: Mitglieder – duplicate merge“ mit synthetischen Daten im ausgewählten Testverein.",
+      "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
+      "required_surfaces": [
+        "web",
+        "mobile"
+      ],
+      "verifies": [
+        "schema",
+        "security_schemes",
+        "annotations",
+        "rbac_recheck"
+      ]
+    },
+    {
+      "tool_name": "cv_member_77_import_check",
+      "prompt": "Prüfe „Comvenio: Mitglieder – import check“ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",

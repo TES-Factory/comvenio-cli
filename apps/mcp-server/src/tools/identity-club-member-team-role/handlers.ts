@@ -24,6 +24,7 @@ import { ASSIGNMENT_ACTION_HANDLERS, ASSIGNMENT_CONFIRMATION_PREPARERS } from ".
 import { GROUP_ACTION_HANDLERS, GROUP_CONFIRMATION_PREPARERS } from "./groups.ts";
 import { HONOR_ACTION_HANDLERS, HONOR_CONFIRMATION_PREPARERS } from "./honors.ts";
 import { INSIGHT_ACTION_HANDLERS, INSIGHT_CONFIRMATION_PREPARERS } from "./insights.ts";
+import { MEMBER_IMPORT_ACTION_HANDLERS, MEMBER_IMPORT_CONFIRMATION_PREPARERS } from "./member-import.ts";
 import {
   redactAssignment,
   redactClubSettings,
@@ -724,6 +725,7 @@ export const K7_CONFIRMATION_PREPARERS: Readonly<Partial<Record<K7ActionId, K7Co
   ...GROUP_CONFIRMATION_PREPARERS,
   ...ASSIGNMENT_CONFIRMATION_PREPARERS,
   ...INSIGHT_CONFIRMATION_PREPARERS,
+  ...MEMBER_IMPORT_CONFIRMATION_PREPARERS,
 });
 
 const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
@@ -1254,6 +1256,7 @@ const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
   ...GROUP_ACTION_HANDLERS,
   ...ASSIGNMENT_ACTION_HANDLERS,
   ...INSIGHT_ACTION_HANDLERS,
+  ...MEMBER_IMPORT_ACTION_HANDLERS,
 
   async "cai.team.01.list"(input, context, client) {
     return request(client, context, "GET", "member", `/teams/by-club/${string(input, "club_id")}`);
