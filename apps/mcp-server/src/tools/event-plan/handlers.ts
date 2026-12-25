@@ -26,6 +26,7 @@ import { ANNOUNCE, announceList, announceMine, announceSend, SUPPLY_REQUESTS, su
 import { AREA_MERGE, areaMergeCompareView, areaMergePath, areaMergeReportView, areaMergeRequest, areaMergeRollbackView, areaMergeStatusView } from "./area-merge.ts";
 import { boundStand, feedCount, feedDecisionView, feedModerationView, findFeedPost, requireFeedPost, requireFeedReports, requireImageReleasable, textOrNull } from "./feed-moderation.ts";
 import { LABEL_RULE_SENTENCE, namesRoleType, readRoleTypes, roleTypeReview, roleTypesMissing, roleTypesPath, roleTypesUnavailable } from "./festival-role-types.ts";
+import { planCompose } from "./plan-labels.ts";
 import { planExport } from "./plan-picture.ts";
 import type { K8ActionId } from "./types.ts";
 
@@ -2598,6 +2599,7 @@ simple("cai.plan.10.detail", "create", "POST", by("/events/map-zones/", "zone_id
 // module checks the event of the call itself, it needs its title and its festival.
 const ownEventCheck = { prepare: async (input: JsonObject) => input };
 add("cai.plan.11.export", "export", { method: "GET", service: "event", path: by("/events/", "event_id", "/map-plans"), ...ownEventCheck, run: (i, c, ctx) => planExport(i, c, ctx) });
+add("cai.plan.13.compose", "compose", { method: "GET", service: "event", path: by("/public/map-plans/", "plan_id", "/map"), ...ownEventCheck, run: (i, c, ctx) => planCompose(i, c, ctx) });
 
 // 3D model of a main plan (contract event-lageplan-3d v1 § 2, § 6).
 const model3d = "cai.plan.14.model" as const;

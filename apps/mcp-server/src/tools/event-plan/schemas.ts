@@ -2496,6 +2496,7 @@ const planAerialImage = z.boolean().default(false).describe("true lädt das Luft
 const planPictureHead = { id: uuid, name: z.string().nullable(), crs_mode: z.enum(["geo", "image"]) };
 const planFrame = z.object({ crs: z.enum(["geo", "image"]), min_x: z.number(), min_y: z.number(), max_x: z.number(), max_y: z.number() }).strict();
 const planPagePath = z.string().regex(/^\/club\/[^/?#]+\/event\/[^/?#]+\/gelaendeplan\/export\?/u);
+const planLabelsOut = z.array(z.object({ text: z.string(), kind: z.enum(["zone", "marker"]), x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).strict());
 const planExportOut = z.object({
   event_id: uuid, format: z.enum(["png", "pdf", "both"]), aerial_image: z.boolean(),
   head: z.object({ event_title: z.string().nullable(), club: z.object({ name: z.string().nullable(), logo_url: z.string().nullable() }).strict() }).strict(),
@@ -2503,6 +2504,10 @@ const planExportOut = z.object({
   // Plans guests cannot open: no picture.
   skipped: z.array(z.object({ id: uuid, name: z.string().nullable() }).strict()),
 }).strict();
+const planComposeOut = z.object({
+  event_id: uuid, plan: z.object(planPictureHead).strict(), labels: planLabelsOut, draw_lines: z.boolean(), format: z.enum(["png", "pdf", "both"]),
+}).strict();
+
 export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContract>> = Object.freeze({
   "cai.event.01.list": contract(plain({ range: localRange, view: z.string().max(80).optional(), complexity: z.enum(["simple", "multi_day"]).optional(), limit: z.number().int().min(1).max(200).default(50), cursor: z.string().max(500).optional() })),
   "cai.event.02.show": contract(plain({ event_id: uuid })),
@@ -2974,7 +2979,10 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     aerial_image: planAerialImage, format: planPictureFormat,
   }), planExportOut),
   "cai.plan.12.illustrate": contract(plain({ event_id: uuid, plan_id: uuid.optional(), style: z.string().max(2_000).optional(), output_format: z.enum(["png", "pdf"]).default("png") })),
-  "cai.plan.13.compose": contract(plain({ event_id: uuid, plan_id: uuid, illustration_file_id: uuid, draw_lines: z.boolean().default(true), output_format: z.enum(["png", "pdf"]).default("png") })),
+  "cai.plan.13.compose": contract(plain({
+    event_id: uuid, plan_id: uuid, ...planPictureParts,
+    draw_lines: z.boolean().default(true).describe("Unter jeder Beschriftung eine Linie zum Ort auf dem Plan."), format: planPictureFormat,
+  }), planComposeOut),
   "cai.plan.14.model": contract(union([
     branch("show", { plan_id: uuid }),
     branch("set", { plan_id: uuid, model: plan3dModel, origin_unchanged: z.literal(true).optional().describe("Bestätigung (lageplan-3d v3 § 6.5): Das neue Modell hat denselben Ursprung und dieselbe Nordrichtung wie das bisherige. Verlangt, solange eine Umgebung gesetzt ist; sonst die Umgebung neu setzen.") }, true),

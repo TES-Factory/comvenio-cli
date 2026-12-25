@@ -577,6 +577,7 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
   plan_not_public: { code: "CONFLICT", de: "Der Lageplan ist für Gäste noch nicht sichtbar; ein Bild gibt es erst dann. Im Planer den Plan und die Veranstaltung veröffentlichen, dann denselben Befehl wiederholen.", en: "Guests cannot see the site plan yet; there is a picture only then. Publish the plan and the event in the planner, then repeat the same command." },
   plan_not_of_event: { code: "VALIDATION_FAILED", de: "Der Lageplan gehört nicht zu diesem Event. Die Lagepläne eines Events nennt cai.plan.01.list.", en: "The site plan does not belong to this event. cai.plan.01.list names the site plans of an event." },
   event_without_plan: { code: "VALIDATION_FAILED", de: "Dieses Event hat keinen Lageplan.", en: "This event has no site plan." },
+  plan_without_labels: { code: "CONFLICT", de: "Auf dem Lageplan ist für Gäste nichts beschriftet. Bereichen oder Markern im Planer zuerst einen Namen geben.", en: "Nothing on the site plan is labelled for guests. First give areas or markers a name in the planner." },
   // Festival catering (event-festival-catering v1/v2; codex CLI catering 2026-12-07, findings 4 and 8).
   festival_weak_version: { code: "VALIDATION_FAILED", de: "Es wurde nichts geschrieben. Bitte die Fassung ohne W/ mitsenden, so wie sie gelesen wurde.", en: "Nothing was written. Send the version without W/, as it was read." },
   // event-copy v1 § 5.2: the texts of the event page. Control keys (§ 1.3) are the planner's page

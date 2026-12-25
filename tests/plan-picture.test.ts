@@ -1,40 +1,60 @@
-// --out of `action call cai.plan.11`: the picture is drawn and written on this computer.
+// --out and --image of `action call cai.plan.11|13`: the picture is drawn and written on this computer.
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { PDFDocument } from "pdf-lib";
 
 import { findBrowser, type LocalBrowser } from "../src/plan-picture/browser.ts";
-import { planPictureHint, preparePlanPicture, savePlanPicture, type Draw } from "../src/plan-picture/files.ts";
-import { frameInMap, largerWindow, requestAllowed, webBase, windowSize } from "../src/plan-picture/render.ts";
+import { imageMime, planPictureHint, preparePlanPicture, savePlanPicture, type Draw } from "../src/plan-picture/files.ts";
+import { frameInMap, labelledHtml, largerWindow, requestAllowed, webBase, windowSize } from "../src/plan-picture/render.ts";
 
 const folder = mkdtempSync(join(tmpdir(), "comvenio-plan-test-"));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
 const PNG = new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"));
+const image = join(folder, "bild.png");
+writeFileSync(image, PNG);
 const now = new Date("2026-12-25T12:00:00Z");
 const context = { environment: "dev", cwd: folder, now };
 
 function drawing() {
-  const seen: { pages: any[]; closed: number } = { pages: [], closed: 0 };
+  const seen: { pages: any[]; labels: any[]; closed: number } = { pages: [], labels: [], closed: 0 };
   const draw: Draw = {
     open: async () => ({ close: async () => { seen.closed += 1; } }) as unknown as LocalBrowser,
     page: async (_browser, picture) => { seen.pages.push(picture); return { png: PNG, missing_images: 0 }; },
+    labels: async (_browser, _image, labels, lines) => { seen.labels.push({ labels, lines }); return PNG; },
   };
   return { seen, draw };
 }
 const prepared = (action_id: string, extra = {}) => ({ action_id, folder: join(folder, "aus"), browser_path: "browser", ...extra });
 
 describe("options", () => {
-  test("--out belongs to the plan pictures only", () => {
+  test("--out and --image belong to the plan pictures only", () => {
     expect(preparePlanPicture("cai.event.01.list", {})).toBeNull();
     expect(() => preparePlanPicture("cai.event.01.list", { out: "x" })).toThrow("--out ist nur für");
-    expect(() => preparePlanPicture("cai.plan.11.export", { out: "" })).toThrow("--out benötigt");
+    expect(() => preparePlanPicture("cai.plan.11.export", { out: "x", image })).toThrow("--image ist nur für");
+    expect(() => preparePlanPicture("cai.plan.13.compose", { image })).toThrow("--out benötigt");
+    expect(() => preparePlanPicture("cai.plan.13.compose", { out: "x" })).toThrow("--image <bild>");
+  });
+
+  test("reads only an image, by its first bytes, up to 25 MB", () => {
+    const text = join(folder, "text.png");
+    writeFileSync(text, "kein Bild");
+    const compose = (path: string) => () => preparePlanPicture("cai.plan.13.compose", { out: "x", image: path }, folder);
+    expect(compose("text.png")).toThrow("PNG, JPEG oder WebP");
+    expect(compose("fehlt.png")).toThrow("keine vorhandene Datei");
+    expect(compose(".")).toThrow("keine vorhandene Datei");
+    const large = join(folder, "gross.png");
+    writeFileSync(large, new Uint8Array(25 * 1024 * 1024 + 1));
+    expect(compose("gross.png")).toThrow("25 MB");
+    expect([imageMime(PNG), imageMime(new Uint8Array([0xff, 0xd8, 0xff, 0]))]).toEqual(["image/png", "image/jpeg"]);
+    expect(imageMime(new TextEncoder().encode("<svg xmlns="))).toBeNull();
   });
 
   test("without --out the answer says how to get the files", () => {
     expect(planPictureHint("cai.plan.11.export", {}).files_not_saved).toContain("--out <ordner>");
+    expect(planPictureHint("cai.plan.13.compose", {}).files_not_saved).toContain("--image <bild>");
     expect(planPictureHint("cai.event.01.list", { a: 1 })).toEqual({ a: 1 });
   });
 });
@@ -67,6 +87,19 @@ describe("files", () => {
     expect(seen.closed).toBe(1);
     expect(existsSync(join(folder, "leer"))).toBe(false);
   });
+
+  // compose
+  test("compose puts the labels on the picture named", async () => {
+    const { seen, draw } = drawing();
+    const labels = [{ text: "Festzelt", kind: "zone", x: 0.5, y: 0.5 }];
+    const result = await savePlanPicture(
+      prepared("cai.plan.13.compose", { image: { bytes: PNG, mime: "image/png" } }),
+      { result: { plan: { name: "Festplatz" }, labels, draw_lines: false, format: "png" } }, context, draw,
+    );
+    expect(seen.labels).toEqual([{ labels, lines: false }]);
+    expect(result.files).toEqual([join("aus", "beschriftet-2026-12-25T12-00-00-000Z", "Festplatz.png")]);
+  });
+  // /compose
 
 });
 
@@ -109,6 +142,16 @@ describe("page", () => {
     const huge = { ...frame, max_x: 20_000 };
     expect(() => largerWindow(huge, { width: 7_900, height: 1024 }, windowSize(huge))).toThrow("zu groß");
   });
+
+  // compose
+  test("a name is text on the picture, never markup, and the page loads nothing else", () => {
+    const html = labelledHtml("data:image/png;base64,AA", [{ text: "<img src=x onerror=1>\"&", kind: "zone", x: 0.1, y: 0.2 }], true);
+    expect(html).toContain("&lt;img src=x onerror=1&gt;&quot;&amp;");
+    expect(html).toContain("default-src 'none'; img-src data:");
+    expect(html).toContain("left:10.00%;top:20.00%");
+    expect(labelledHtml("data:,", [], false)).not.toContain('class="dot"');
+  });
+  // /compose
 });
 
 describe("browser", () => {

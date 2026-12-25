@@ -99,7 +99,7 @@ comvenio action confirm --preview-id … --confirmation-token=… --idempotency-
   nennt dann seine Datei im Feld `file`, `screenshot_files` listet alle. Ohne die Option wird
   nichts geschrieben; `screenshots_not_saved` sagt das.
 - **Lageplan als Bild** (`cai.plan.11.export`): Das Bild zeichnet das CLI mit `--out <ordner>` auf dem eigenen Rechner
-  (Chrome, Edge oder Chromium nötig). Mehr:
+  (Chrome, Edge oder Chromium nötig). `cai.plan.13.compose` setzt mit `--image` die Namen auf ein eigenes Bild. Mehr:
   `docs/veranstaltungen.md`, „Lageplan als Bild“.
 
 - **Die Standard-Anmeldung fordert alle Scopes an**; was geht, entscheiden die Rollen im Verein.

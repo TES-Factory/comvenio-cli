@@ -1,38 +1,64 @@
-// `comvenio action call cai.plan.11 --out <ordner>`: the answer of the connector becomes files on this computer.
+// `comvenio action call cai.plan.11|13 --out <ordner>`: the answer of the connector becomes files on this computer.
 // The connector checks club, event and visibility and names the page; the picture is drawn here (render.ts).
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
 import { findBrowser, openBrowser, type LocalBrowser } from "./browser.ts";
-import { pagePicture, pictureAsPdf, webBase, type Frame, type PageHead } from "./render.ts";
+import { labelledPicture, pagePicture, pictureAsPdf, webBase, type Frame, type Label, type PageHead } from "./render.ts";
 
 type Json = Record<string, unknown>;
 
 export const PLAN_EXPORT_ID = "cai.plan.11.export";
-const PLAN_PICTURE_IDS: readonly string[] = [PLAN_EXPORT_ID];
+export const PLAN_COMPOSE_ID = "cai.plan.13.compose";
+const PLAN_PICTURE_IDS: readonly string[] = [PLAN_EXPORT_ID, PLAN_COMPOSE_ID];
 
+const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 
-export type PlanPictureOptions = { out?: string };
-export type PreparedPlanPicture = { action_id: string; folder: string; browser_path: string };
+export type PlanPictureOptions = { out?: string; image?: string };
+export type PreparedPlanPicture = { action_id: string; folder: string; browser_path: string; image?: { bytes: Uint8Array; mime: string } };
 
-/** Options and browser are checked before the sign-in is read: nothing is asked for a run that cannot end. */
+/** The type by the first bytes, never by the name: only what the browser and the page may show. */
+export function imageMime(bytes: Uint8Array): string | null {
+  const ascii = (from: number, to: number) => String.fromCharCode(...bytes.slice(from, to));
+  if (bytes[0] === 0x89 && ascii(1, 4) === "PNG") return "image/png";
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  if (ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP") return "image/webp";
+  return null;
+}
+
+/** Reads exactly the file named. It stays on this computer. */
+function readImage(path: string): { bytes: Uint8Array; mime: string } {
+  const info = statSync(path, { throwIfNoEntry: false });
+  if (!info?.isFile()) throw new Error("--image nennt keine vorhandene Datei.");
+  if (info.size > MAX_IMAGE_BYTES) throw new Error("Das Bild aus --image ist größer als 25 MB.");
+  const bytes = new Uint8Array(readFileSync(path));
+  const mime = imageMime(bytes);
+  if (!mime) throw new Error("--image braucht ein Bild als PNG, JPEG oder WebP.");
+  return { bytes, mime };
+}
+
+/** Options, picture and browser are checked before the sign-in is read: nothing is asked for a run that cannot end. */
 export function preparePlanPicture(actionId: string | undefined, options: PlanPictureOptions, cwd: string = process.cwd()): PreparedPlanPicture | null {
-  if (options.out === undefined) return null;
-  if (actionId === undefined || !PLAN_PICTURE_IDS.includes(actionId)) {
+  if (options.out === undefined && options.image === undefined) return null;
+  if (options.out !== undefined && (actionId === undefined || !PLAN_PICTURE_IDS.includes(actionId))) {
     throw new Error(`--out ist nur für "action call ${PLAN_PICTURE_IDS.join("\" bzw. \"action call ")}" vorgesehen.`);
   }
+  if (options.image !== undefined && actionId !== PLAN_COMPOSE_ID) throw new Error(`--image ist nur für "action call ${PLAN_COMPOSE_ID}" vorgesehen.`);
   if (typeof options.out !== "string" || options.out.trim() === "") throw new Error("--out benötigt einen Ordner, in den das CLI die Dateien schreibt.");
-  return { action_id: actionId, folder: resolve(cwd, options.out), browser_path: findBrowser() };
+  if (actionId !== PLAN_COMPOSE_ID) return { action_id: actionId!, folder: resolve(cwd, options.out), browser_path: findBrowser() };
+  if (typeof options.image !== "string" || options.image.trim() === "") throw new Error("Zum Beschriften gehört das Bild: --image <bild>.");
+  return { action_id: actionId, folder: resolve(cwd, options.out), image: readImage(resolve(cwd, options.image)), browser_path: findBrowser() };
 }
 
 /** What to add to the answer when no files were asked for. */
 export function planPictureHint(actionId: string, result: Json): Json {
   if (!PLAN_PICTURE_IDS.includes(actionId)) return result;
-  return { ...result, files_not_saved: `Dieselbe Action mit --out <ordner> schreibt die Dateien auf diesen Rechner.` };
+  const options = actionId === PLAN_COMPOSE_ID ? "--image <bild> --out <ordner>" : "--out <ordner>";
+  return { ...result, files_not_saved: `Dieselbe Action mit ${options} schreibt die Dateien auf diesen Rechner.` };
 }
 
-export type Draw = { open: (path: string) => Promise<LocalBrowser>; page: typeof pagePicture };
-const DRAW: Draw = { open: openBrowser, page: pagePicture };
+export type Draw = { open: (path: string) => Promise<LocalBrowser>; page: typeof pagePicture; labels: typeof labelledPicture };
+const DRAW: Draw = { open: openBrowser, page: pagePicture, labels: labelledPicture };
 
 const fileName = (value: unknown, fallback: string): string => {
   const name = typeof value === "string" ? value.normalize("NFC").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/gu, "").slice(0, 60) : "";
@@ -48,7 +74,8 @@ export async function savePlanPicture(
   const cwd = context.cwd ?? process.cwd();
   const answer = result.result as Json;
   const time = (context.now ?? new Date()).toISOString().replace(/[:.]/gu, "-");
-  const folder = join(prepared.folder, `lageplan-${time}`);
+  const kind = prepared.action_id === PLAN_EXPORT_ID ? "lageplan" : "beschriftet";
+  const folder = join(prepared.folder, `${kind}-${time}`);
   const files: string[] = [];
   // A folder of its own per run, and never over an existing file.
   const write = (name: string, content: Uint8Array | string) => {
@@ -62,18 +89,22 @@ export async function savePlanPicture(
     if (answer.format === "pdf" || answer.format === "both") write(`${name}.pdf`, await pictureAsPdf(png));
   };
   let missing = 0;
-  const base = webBase(context.environment);
+  const base = prepared.action_id === PLAN_COMPOSE_ID ? "" : webBase(context.environment);
   context.progress?.("Zeichne das Bild auf diesem Rechner …");
   const browser = await draw.open(prepared.browser_path);
   try {
-    const plans = answer.plans as Array<{ name: string | null; page_path: string; frame: Frame | null }>;
-    for (const [index, plan] of plans.entries()) {
-      const picture = await draw.page(browser, {
-        base, page_path: plan.page_path, head: answer.head as PageHead, aerial_image: answer.aerial_image === true, frame: plan.frame, crop: false,
-      });
-      missing += picture.missing_images;
-      const name = fileName(plan.name, "lageplan");
-      await writePicture(plans.length > 1 ? `${index + 1}-${name}` : name, picture.png);
+    if (prepared.action_id === PLAN_EXPORT_ID) {
+      const plans = answer.plans as Array<{ name: string | null; page_path: string; frame: Frame | null }>;
+      for (const [index, plan] of plans.entries()) {
+        const picture = await draw.page(browser, {
+          base, page_path: plan.page_path, head: answer.head as PageHead, aerial_image: answer.aerial_image === true, frame: plan.frame, crop: false,
+        });
+        missing += picture.missing_images;
+        const name = fileName(plan.name, "lageplan");
+        await writePicture(plans.length > 1 ? `${index + 1}-${name}` : name, picture.png);
+      }
+    } else {
+      await writePicture(fileName((answer.plan as Json).name, "lageplan"), await draw.labels(browser, prepared.image!, answer.labels as Label[], answer.draw_lines === true));
     }
   } finally {
     await browser.close();

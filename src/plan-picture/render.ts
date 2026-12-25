@@ -1,5 +1,5 @@
-// The pictures of the site plan (cai.plan.11): the export page of the web app as PNG and PDF.
-// Everything is drawn by the browser on this computer; nothing is uploaded.
+// The pictures of the site plan (cai.plan.11, .12, .13): the export page of the web app as PNG, the labels on a picture,
+// and both as PDF. Everything is drawn by the browser on this computer; nothing is uploaded.
 import { PDFDocument } from "pdf-lib";
 
 import { PublicCliError } from "../errors.ts";
@@ -24,6 +24,7 @@ export function webBase(environment: string, env: NodeJS.ProcessEnv = process.en
 
 export type PageHead = { event_title: string | null; club: { name: string | null; logo_url: string | null } };
 export type Frame = { crs: "geo" | "image"; min_x: number; min_y: number; max_x: number; max_y: number };
+export type Label = { text: string; kind: "zone" | "marker"; x: number; y: number };
 
 export type PagePicture = {
   base: string;
@@ -235,6 +236,60 @@ async function showPage(page: BrowserPage, picture: PagePicture, size: Window, q
       throw new PublicCliError("UPSTREAM_UNAVAILABLE", detail, { detail });
     }
   }
+}
+
+const escapeHtml = (value: string): string =>
+  value.replace(/[&<>"']/gu, (sign) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[sign]!);
+
+const WIDTH = 1_600;
+
+/** The picture with the labels over it. Names are text, never markup; the page may load nothing but the picture given. */
+export function labelledHtml(imageUrl: string, labels: readonly Label[], drawLines: boolean): string {
+  const pins = labels.map((label) =>
+    `<div class="pin" style="left:${(label.x * 100).toFixed(2)}%;top:${(label.y * 100).toFixed(2)}%"><div class="flag">${escapeHtml(label.text)}</div>`
+    + `${drawLines ? '<div class="line"></div><div class="dot"></div>' : ""}</div>`).join("\n");
+  return `<!doctype html><html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
+<style>
+html,body{margin:0;padding:0;background:#fff}
+.wrap{position:relative;width:${WIDTH}px;overflow:hidden;font-family:"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+.wrap img{display:block;width:100%}
+.pin{position:absolute;width:0;height:0}
+.flag{position:absolute;bottom:${drawLines ? "30px" : "-14px"};left:0;transform:translateX(-50%);white-space:nowrap;background:#ffd60a;color:#111;font-weight:800;font-size:21px;line-height:1.15;padding:5px 12px;border-radius:9px;box-shadow:0 2px 6px rgba(0,0,0,.35)}
+.line{position:absolute;left:-1.5px;bottom:6px;width:3px;height:24px;background:#111}
+.dot{position:absolute;left:-5.5px;top:-5.5px;width:11px;height:11px;border-radius:50%;box-sizing:border-box;background:#ffd60a;border:2px solid #111}
+</style></head><body><div class="wrap"><img alt="" src="${imageUrl}">
+${pins}
+</div></body></html>`;
+}
+
+/** A flag that would leave the picture moves back inside; its line and dot stay on the place. */
+const KEEP_INSIDE = `(() => {
+  const wrap = document.querySelector(".wrap").getBoundingClientRect();
+  for (const flag of document.querySelectorAll(".flag")) {
+    const box = flag.getBoundingClientRect();
+    const dx = box.left < 6 ? 6 - box.left : box.right > wrap.width - 6 ? wrap.width - 6 - box.right : 0;
+    const dy = box.top < 6 ? 6 - box.top : 0;
+    if (dx || dy) flag.style.transform = "translate(calc(-50% + " + dx + "px), " + dy + "px)";
+  }
+})()`;
+
+export async function labelledPicture(browser: LocalBrowser, image: { bytes: Uint8Array; mime: string }, labels: readonly Label[], drawLines: boolean): Promise<Uint8Array> {
+  const page = await browser.page();
+  await page.send("Page.enable");
+  await page.send("Emulation.setDeviceMetricsOverride", { width: WIDTH, height: 1_000, deviceScaleFactor: 1, mobile: false });
+  const { frameTree } = await page.send("Page.getFrameTree") as { frameTree: { frame: { id: string } } };
+  const html = labelledHtml(`data:${image.mime};base64,${Buffer.from(image.bytes).toString("base64")}`, labels, drawLines);
+  await page.send("Page.setDocumentContent", { frameId: frameTree.frame.id, html });
+  const drawn = await evaluate<boolean>(page, `(async () => {
+    const image = document.querySelector("img");
+    try { await image.decode(); } catch { return false; }
+    await document.fonts.ready;
+    return image.naturalWidth > 0;
+  })()`);
+  if (!drawn) throw new Error("Das Bild aus --image lässt sich nicht lesen.");
+  await evaluate(page, KEEP_INSIDE);
+  return screenshot(page, await evaluate<Rect>(page, rectOf(".wrap")));
 }
 
 /** One picture on one page, A4 in the picture's direction. */

@@ -5713,22 +5713,22 @@
     },
     {
       "tool_name": "cv_plan_13_compose",
-      "risk_class": "critical_write",
+      "risk_class": "read",
       "required_scopes": [
-        "event.write",
-        "files.write"
+        "event.read",
+        "files.export"
       ],
-      "expected_outcome": "confirmation_required_or_actionable_denial",
+      "expected_outcome": "grounded_success_or_actionable_denial",
       "oauth_bound_club_context": true,
       "backend_rbac_recheck_required": true,
-      "confirmation_contract": true,
+      "confirmation_contract": false,
       "response_contract": {
         "structured_content_required": true,
         "safe_text_summary_required": true,
         "provider_specific_payload_forbidden": true,
         "secret_or_token_echo_forbidden": true,
         "delegated_capability_confirmation": false,
-        "provider_retry_contract": "idempotent_by_key"
+        "provider_retry_contract": "safe_repeat"
       }
     },
     {

@@ -930,7 +930,8 @@ comvenio action call cai.plan.10.detail --input '{"zone_id":"<zone-id>","detail_
 The CLI draws the site plan on your computer: the same view as "Als Bild teilen" in the web app, without the buttons of the map. It needs Chrome, Edge or Chromium for that; it opens no window and does not use your own browser profile. If the browser is in an unusual place, the environment variable `COMVENIO_BROWSER` names its path. Only what guests see is shown: internal areas and markers are missing for every role, and a plan guests cannot open yet is not available as a picture (`plan_not_public`). The sign-in needs `files.export` and `event.read`.
 
 1. **Site plan as PNG or PDF:** `comvenio action call cai.plan.11.export --input '{"event_id":"<event-id>","format":"both"}' --out ./lageplan`. `format` is `png` (default), `pdf` or `both`; without `plan_id` you get every site plan of the event that guests see, the others are listed under `skipped`. You can leave out areas (`hide_zone_ids`), markers (`hide_marker_ids`), tables (`hide_tables`) and names (`hide_labels`). The background stays empty; `"aerial_image":true` loads the aerial image from Esri, which then learns the IP address of your computer and the map section.
-2. **Look at it, then use it:** check the result and upload it if needed, as title picture with `cai.event.22.design_theme_and_asset_workflows` (`asset_upload`) or into the club storage with `cai.data.06.upload`.
+2. **Put the names on your own picture:** `comvenio action call cai.plan.13.compose --input '{"event_id":"<event-id>","plan_id":"<plan-id>"}' --image ./festplatz.png --out ./fertig`. The picture (PNG, JPEG or WebP up to 25 MB) must show exactly the section of the site plan, from edge to edge; it stays on your computer. `"draw_lines":false` leaves out the lines to the place, `format` as in step 1.
+3. **Look at it, then use it:** check the result and upload it if needed, as title picture with `cai.event.22.design_theme_and_asset_workflows` (`asset_upload`) or into the club storage with `cai.data.06.upload`.
 
 Every run writes into a new subfolder and never overwrites a file; the answer names them under `files`. Without `--out` you only get the data, no file.
 
@@ -1853,7 +1854,7 @@ Purpose: Wer arbeitet wann und wo — und wo ist noch Platz für mich?
 - `cai.plan.10.detail` — create (change) · Scopes: `event.write`
 - `cai.plan.11.export` — export (read) · Scopes: `files.export`, `event.read`
 - `cai.plan.12.illustrate` — illustrate (change with confirmation) · Scopes: `files.export`, `event.read` · **not offered yet**
-- `cai.plan.13.compose` — compose (change with confirmation) · Scopes: `files.write`, `event.write` · **not offered yet**
+- `cai.plan.13.compose` — compose (read) · Scopes: `files.export`, `event.read`
 - `cai.plan.14.model` — show, set, remove, public_map (read, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.plan.15.layout` — show, lock, unlock, pin, keep_clear (read, change, change with confirmation) · Scopes: `event.read`, `event.write`
 - `cai.plan.16.surroundings` — show, set, remove (read, change with confirmation) · Scopes: `event.read`, `event.write`

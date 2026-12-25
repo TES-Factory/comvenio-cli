@@ -35,6 +35,8 @@ Die Einträge folgen
 - `cai.plan.11.export` gibt den Lageplan als PNG oder PDF aus: Mit `--out <ordner>` zeichnet das CLI auf dem eigenen
   Rechner dieselbe Ansicht wie „Als Bild teilen“ in der Web-App, nur mit dem, was Gäste sehen. Das Luftbild von Esri
   lädt nur mit `aerial_image: true`.
+- `cai.plan.13.compose` setzt die Namen des Lageplans mit `--image <bild>` auf ein fertiges Bild; das Bild bleibt auf dem
+  Rechner.
 - `cai.event.22.design_theme_and_asset_workflows` lädt mit `asset_upload` und `--file` ein Titelbild oder einen Flyer
   für die Eventseite hoch (JPEG, PNG, WebP, GIF bis 10 MB, Flyer auch PDF), über denselben Weg wie das Design-Studio der
   Web-App. Die Antwort sagt, ob das Event die Datei verknüpft und wie viele ältere Dateien dieser Art noch daran hängen.
