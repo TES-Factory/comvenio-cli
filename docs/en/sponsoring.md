@@ -27,7 +27,7 @@ Required fields are department (`department_id`), name and email address. A logo
 
 ### Creating a sponsorship product (`cai.sponsor.08.product_add`)
 
-A product describes an offer from the club, for example "jersey sponsor", "billboard advertising" or a "gold package", and also belongs to a department (`department_id`). Prices are given in cents; without explicit values, creating a product defaults to the currency `EUR`, the billing interval `year` and a term of twelve months. A product can later be marked inactive with `cai.sponsor.09.product_update` (`operation: update`, field `is_active`) without losing its existing assignments; a department change again goes through `operation: move_department` (`critical_write`).
+A product describes an offer from the club, for example "jersey sponsor", "billboard advertising" or a "gold package", and also belongs to a department (`department_id`). Prices are given in cents; without explicit values, creating a product defaults to the currency `EUR`, the billing interval `year` and a term of twelve months. A product can later be marked inactive with `cai.sponsor.09.product_update` (`operation: update`, field `is_active`) without losing its existing assignments. A changed price or interval applies from today and only to new assignments: a running one keeps the price, currency and interval it was made with. The previous terms stay as an earlier contract version; a department change again goes through `operation: move_department` (`critical_write`).
 
 ### Contract version of a product
 
@@ -35,7 +35,7 @@ A new contract version (`cai.sponsor.12.contract_add`) reflects changed terms wi
 
 ### Assigning a sponsor to a product (`cai.sponsor.16.assign`)
 
-An assignment connects a sponsor to a product for a period and optionally a quantity; a price or total price can override the product's default. Creating it is `critical_write`: the call first returns only a preview with `preview_id` and `confirmation_token`, and only `comvenio action confirm --preview-id <id> --confirmation-token=<token> --idempotency-key <key>` carries out the assignment. An assignment can be adjusted later through `cai.sponsor.17.assignment_update`, or ended with a note and an end date through `cai.sponsor.18.cancel` — both also `critical_write`. `cai.sponsor.15.assignment_list` can optionally include deleted assignments.
+An assignment connects a sponsor to a product for a period and optionally a quantity; a price or total price can override the product's default. Creating it is `critical_write`: the call first returns only a preview with `preview_id` and `confirmation_token`, and only `comvenio action confirm --preview-id <id> --confirmation-token=<token> --idempotency-key <key>` carries out the assignment. An assignment can be adjusted later through `cai.sponsor.17.assignment_update`, or ended with a note and an end date through `cai.sponsor.18.cancel` — both also `critical_write`. `cai.sponsor.15.assignment_list` can optionally include deleted assignments. `billing_interval` and `effective_billing_interval` say how often the amount is due (`month`, `year`, `one_time`). Change the amount of a running assignment with `cai.sponsor.17.assignment_update`; for another interval end it and create a new one. If both fields are missing, the service does not know the interval.
 
 ### Contract documents of an assignment
 
