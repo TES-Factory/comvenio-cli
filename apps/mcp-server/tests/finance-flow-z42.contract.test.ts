@@ -382,6 +382,18 @@ describe("Gegenlesen 704caf8d..51b24773, 9: Vorschau vor der Bestätigung", () =
   });
 });
 
+describe("Prüfung vor dem Abschluss", () => {
+  test("audit_check nennt Regeln und Zahlen, aber nicht die Kennung der Person, die geprüft hat", async () => {
+    const planId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+    const rec = recording((request): JsonValue => request.path.endsWith("/audit-check")
+      ? { plan_id: planId, year: 2027, status: "ACTIVE", checked_at: "2027-03-07T09:00:00Z", checked_by: actorId, entry_count: 3, rules: [], summary: { errors: 0, notes: 1, check_failed: 0 } }
+      : { id: planId, club_id: clubId, year: 2027, status: "ACTIVE" });
+    const result = await run(rec.client, "cai.finance.21.plan_period", { operation: "audit_check", plan_id: planId });
+    expect(result.result).toMatchObject({ plan_id: planId, checked_at: "2027-03-07T09:00:00Z", summary: { notes: 1 } });
+    expect(JSON.stringify(result.result)).not.toContain(actorId);
+  });
+});
+
 describe("finanz-fluss v1.3 B4/B5: Fördervorgang und Bescheide", () => {
   test("funding_case_create prüft die Quelle im Vorhaben des Vereins und schickt den Rumpf", async () => {
     const body = { basis: "DECISION", purpose: "Anbau", conditions_check: { state: "MET" } };
