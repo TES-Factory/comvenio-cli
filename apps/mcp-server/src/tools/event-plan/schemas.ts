@@ -295,7 +295,9 @@ const programData = z.object({
 export const PLACE_TEXT_NOTICE = "Dieser Text ist öffentlich sichtbar. Keine Privatadresse und keine Namen von Personen ohne deren Einwilligung.";
 // Field names of the event-service (EventContactCreate/Update); club_id comes from OAuth.
 const contactData = z.object({ name: shortText, role: z.string().max(180).nullable().optional(), email: email.nullable().optional(), phone: z.string().max(100).nullable().optional(), notes: text.nullable().optional(), member_id: uuid.nullable().optional(), priority: z.enum(["normal", "important", "emergency"]).optional(), sort_order: z.number().int().optional(), visibility: z.enum(["public", "members", "admin"]).optional() }).strict();
-const resourceTarget = z.object({ target_type: z.string().min(1).max(80), target_id: uuid, quantity: z.number().min(0).max(1_000_000).optional(), notes: text.nullable().optional() }).strict();
+/** What a place booking stores (EventResourceTargetIn of the event-service): no quantity and no notes. */
+const placeKind = z.enum(["object", "room", "building"]);
+const resourceTarget = z.object({ target_type: placeKind, target_id: uuid, event_area_id: uuid.optional() }).strict();
 // EventAttachmentType and the length of the title as in the event-service. Whether guests see a file is
 // decided by the file itself (visibility at the upload), so there is no is_public here.
 const attachmentType = z.enum(["content", "counter", "protocol", "tournament", "title_picture", "flyer", "news", "menu", "shoppinglist", "canva_embed"]);
@@ -2572,9 +2574,9 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     }
   })]), output, { dienstnummer: dienstnummerSaved }),
   "cai.event.15.resource_list_add_set_remove_link_show_link_update_link_delete_usage_u": contract(union([
-    branch("list", { event_id: uuid }), branch("add", { event_id: uuid, resource: resourceTarget }), branch("set", { event_id: uuid, resources: z.array(resourceTarget).max(500) }), branch("remove", { event_id: uuid, target_type: z.string().max(80), target_id: uuid }, true),
-    branch("link_show", { link_id: uuid }), branch("link_update", { link_id: uuid, changes: resourceTarget.partial().strict() }), branch("link_delete", { link_id: uuid }, true),
-    branch("usage", { target_type: z.string().max(80), target_id: uuid, range: localRange, status: z.string().max(80).optional() }), branch("usage_batch", { targets: z.array(resourceTarget.pick({ target_type: true, target_id: true })).min(1).max(200), range: localRange }),
+    branch("list", { event_id: uuid }), branch("add", { event_id: uuid, resource: resourceTarget }), branch("set", { event_id: uuid, resources: z.array(resourceTarget).max(500) }), branch("remove", { event_id: uuid, target_type: placeKind, target_id: uuid }, true),
+    branch("link_show", { link_id: uuid }), branch("link_update", { link_id: uuid, changes: resourceTarget.omit({ event_area_id: true }).partial().strict().refine((value) => Object.keys(value).length > 0, "Mindestens eine Änderung angeben.") }), branch("link_delete", { link_id: uuid }, true),
+    branch("usage", { target_type: placeKind, target_id: uuid, range: localRange, status: z.string().max(80).optional() }), branch("usage_batch", { targets: z.array(resourceTarget.pick({ target_type: true, target_id: true })).min(1).max(200), range: localRange }),
   ])),
   "cai.event.16.attachment_list_show_add_update_delete": contract(union([branch("list", { event_id: uuid, attachment_type: z.string().max(80).optional() }), branch("show", { attachment_id: uuid }), branch("add", { event_id: uuid, attachment: attachmentData }), branch("update", { attachment_id: uuid, changes: changesOf(attachmentText) }), branch("delete", { attachment_id: uuid }, true)])),
   "cai.event.17.tag_category_and_assignment_workflows": contract(union([

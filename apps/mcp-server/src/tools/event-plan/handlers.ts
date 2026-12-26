@@ -736,8 +736,8 @@ specs.get(key("cai.event.14.contact_list_add_update_delete", "add"))!.body = nes
 
 const resource = "cai.event.15.resource_list_add_set_remove_link_show_link_update_link_delete_usage_u" as const;
 simple(resource, "list", "GET", by("/events/", "event_id", "/resources"));
-simple(resource, "add", "POST", by("/events/", "event_id", "/resources"), { body: nested("resource") });
-simple(resource, "set", "PUT", by("/events/", "event_id", "/resources"), { body: (i) => i.resources! });
+simple(resource, "add", "POST", by("/events/", "event_id", "/resources"), { body: (i) => ({ targets: [object(i, "resource")] }) });
+simple(resource, "set", "PUT", by("/events/", "event_id", "/resources"), { body: (i) => ({ targets: i.resources! }) });
 simple(resource, "remove", "DELETE", by("/events/", "event_id", "/resources"), { query: (i) => ({ target_type: string(i, "target_type"), target_id: string(i, "target_id") }), deleted_id: "target_id" });
 simple(resource, "link_show", "GET", by("/event-resource-links/", "link_id"));
 simple(resource, "link_update", "PATCH", by("/event-resource-links/", "link_id"), { body: nested("changes") });
