@@ -137,8 +137,10 @@ export function noteBody(keys: readonly string[]) {
   };
 }
 
+/** The sentence goes along as a note: without it the public answer keeps only the general one of the code. A record of another club stays general. */
 function fail(code: ConnectorErrorCode, message: string, context: RequestContext, retryable = false): never {
-  throw createConnectorError({ code, message, request_id: context.request_id, retryable });
+  const refusal = createConnectorError({ code, message, request_id: context.request_id, retryable });
+  throw code === "TENANT_MISMATCH" ? refusal : withRefusalNotes(refusal, [message]);
 }
 function isRecord(value: JsonValue | undefined): value is JsonObject {
   return value !== null && value !== undefined && typeof value === "object" && !Array.isArray(value);

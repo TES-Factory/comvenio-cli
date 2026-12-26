@@ -74,6 +74,8 @@ const entry = (n: number, extra: Row = {}): Row => ({
   created_at: "2023-01-31T09:00:00Z", payment_date: "2023-01-31", payment_date_origin: "ENTERED", payment_date_unconfirmed: false,
   payment_date_correction: null, document_group_id: n >= 2 ? groupId : null, ...extra,
 });
+/** What the tests change at the group the service answers with. */
+let groupExtra: Row = {};
 const group = (extra: Row = {}): Row => ({
   id: groupId, club_id: clubId, plan_id: plan2023, money_account_id: accountId, payment_date: "2023-01-31", effective_payment_date: "2023-01-31",
   state: "APPROVED", fixed: false, payment_cents: -2000, group_total_cents: null, reversal_group_of: null, group_correction_id: null, reason: null, former_entries: null,
@@ -156,7 +158,7 @@ describe("finanz-fluss v1.4 § 3 through the runtime", () => {
         if (request.method === "GET" && path === `/clubs/${clubId}/money-accounts`) {
           return Response.json([{ id: accountId, club_id: clubId, name: ACCOUNT_NAME, kind: "BANK", iban_last4: "2051" }]);
         }
-        if (request.method === "GET" && path === `/document-groups/${groupId}`) return Response.json(group());
+        if (request.method === "GET" && path === `/document-groups/${groupId}`) return Response.json(group(groupExtra));
         const read = /^\/entries\/([^/]+)$/u.exec(path);
         if (request.method === "GET" && read) return Response.json(entry(Number(read[1]!.slice(-12))));
         if (request.method === "POST" && path.endsWith("/payment-date-correction/check")) {
@@ -424,6 +426,25 @@ describe("finanz-fluss v1.4 § 3 through the runtime", () => {
     expect(done.result.isError).not.toBe(true);
     expect(writes(GROUP_NOTE)).toHaveLength(1);
     expect(JSON.parse(writes(GROUP_NOTE)[0]!.body)).toMatchObject({ confirmed_closed_plan_ids: [plan2022] });
+  });
+
+  test("payment-notes-cli v1 § 4.3: a group whose members do not fit says so and names the way on", async () => {
+    const members = Array.from({ length: 70 }, (_, n) => e(n + 2));
+    groupExtra = { payment_cents: -70_000, entries: members, parts: members.map((id) => ({ entry_id: id, position_id: positionId, amount_cents: -1000 })) };
+    check = required([]);
+    try {
+      const before = writes(GROUP_NOTE).length;
+      const refused = await rpc(GROUP_TOOL, { input: groupNote, idempotency_key: nextKey() });
+      expect(refused.result.isError).toBe(true);
+      expect(refused.result.structuredContent.code).toBe("CONFLICT");
+      const text = JSON.stringify(refused.result.structuredContent);
+      expect(text).toContain("Die Vorschau passt nicht vollständig in die Bestätigung (über 1.000 Zeichen, meist zu viele Mitglieder); es wurde nichts geschrieben.");
+      expect(text).toContain("Die Gruppe bitte in der Web-App bearbeiten.");
+      expect(writes(GROUP_NOTE)).toHaveLength(before);
+    } finally {
+      groupExtra = {};
+      check = required([period()]);
+    }
   });
 
   test("§ 3 no. 1: an entry id the call does not move is no check answer; nothing is shown or written", async () => {

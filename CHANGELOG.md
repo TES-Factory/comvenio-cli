@@ -9,6 +9,8 @@ Die Einträge folgen
 
 ### Fixed
 
+- Zahlungstagsvermerk und Beleggruppe: Lehnt das CLI einen Schritt selbst ab, etwa weil eine Gruppe zu viele Mitglieder für die
+  Bestätigung hat, nennt die Meldung jetzt den Grund und den Weg weiter. Befund B-2026-12-22-28-381.
 - Hat sich der Stand zwischen Vorschau und `action confirm` einer Finanzaktion geändert, stand in der Meldung nur, die
   Aktion widerspreche dem aktuellen Stand. Jetzt sagt sie, dass nichts geschrieben wurde und eine neue Vorschau nötig ist
   (`preview_outdated`). Befund B-2026-12-22-28-379.
