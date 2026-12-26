@@ -6,8 +6,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { ComvenioApiClient, ComvenioApiRequest } from "@comvenio/comvenio-client";
-import { ASYNC_JOB_RESULT_SCHEMA, type JsonValue } from "@comvenio/connector-contracts";
+import { createComvenioApiClient, type ComvenioApiClient, type ComvenioApiRequest } from "@comvenio/comvenio-client";
+import { ASYNC_JOB_HANDLE_SCHEMA, ASYNC_JOB_RESULT_SCHEMA, createConnectorError, type ConnectorErrorCode, type JsonValue } from "@comvenio/connector-contracts";
 
 import {
   FILE_UPLOAD_ACTIONS,
@@ -17,6 +17,7 @@ import {
   runFileUpload,
 } from "../../../src/commands/action-file-upload.ts";
 import { EVENT_ASSET_UPLOAD_EXECUTOR } from "../src/jobs/event-asset-upload-executor.ts";
+import { executorErrorCode, jobFailureCode, jobFailureMessage } from "../src/jobs/failure-code.ts";
 import type { JobExecutionContext } from "../src/jobs/executors.ts";
 import { REGISTERED_EXECUTORS } from "../src/jobs/registered.ts";
 import { K8_ACTION_DEFINITIONS } from "../src/tools/event-plan/definitions.ts";
@@ -36,7 +37,7 @@ const input = {
   source_file_id: sourceFile, filename: "titel.png", content_type: "image/png", expected_size: png.byteLength,
 };
 
-function harness(options: { eventClub?: string; purpose?: string; fileClub?: string; size?: number; links?: unknown; answer?: Record<string, unknown> } = {}) {
+function harness(options: { eventClub?: string; purpose?: string; fileClub?: string; size?: number; links?: unknown; answer?: Record<string, unknown>; upload?: () => Error; progress?: number } = {}) {
   const calls: ComvenioApiRequest[] = [];
   let consumed = 0;
   let actors = 0;
@@ -46,6 +47,7 @@ function harness(options: { eventClub?: string; purpose?: string; fileClub?: str
       calls.push(request);
       if (request.path === `/events/${event}`) return { id: event, club_id: options.eventClub ?? club } as unknown as T;
       if (request.path === `/events/${event}/design/assets/upload`) {
+        if (options.upload) throw options.upload();
         return { id: uploadId, event_id: event, asset_type: "TITLE_PICTURE", file_id: storedFile, ...options.answer } as unknown as T;
       }
       if (request.path === `/events/${event}/attachments`) {
@@ -63,7 +65,7 @@ function harness(options: { eventClub?: string; purpose?: string; fileClub?: str
     file_metadata: { async getFile() { return { upload_id: uploadId, club_id: options.fileClub ?? club, purpose: options.purpose ?? "event_asset", mime_type: "image/png", size_bytes: options.size ?? png.byteLength }; } },
     objects: { async createPresignedDownload() { return { url: "https://quarantine.test/get/x", expires_at: "2027-06-18T20:05:00Z" }; } },
     fetch: async () => new Response(png, { status: 200 }),
-    async reportProgress() {},
+    async reportProgress(percent: number) { if (options.progress === percent) throw new Error("queue away"); },
   } as unknown as JobExecutionContext;
   return { job, calls, consumed: () => consumed, actors: () => actors };
 }
@@ -135,10 +137,76 @@ describe("cai.event.22 asset_upload: job", () => {
     }
   });
 
-  test("an answer for another event or type is no success", async () => {
-    for (const answer of [{ event_id: olderFile }, { asset_type: "FLYER" }, { file_id: null }]) {
-      await expect(EVENT_ASSET_UPLOAD_EXECUTOR.execute(harness({ answer }).job)).rejects.toMatchObject({ code: "UPSTREAM_UNAVAILABLE" });
+  const jobCode = async (job: JobExecutionContext) => {
+    const error = await EVENT_ASSET_UPLOAD_EXECUTOR.execute(job).then(() => null, (cause: unknown) => cause);
+    // The way the job status takes: the stored failure text, read back by the queue.
+    return jobFailureCode(jobFailureMessage(executorErrorCode(error))) as string | null;
+  };
+  const answered = (code: ConnectorErrorCode) => () => createConnectorError({ code, message: "x", request_id: "req-1", retryable: false });
+
+  test("the request with the file waits longer than the service's own storage step", async () => {
+    const h = harness();
+    await EVENT_ASSET_UPLOAD_EXECUTOR.execute(h.job);
+    // The event-service stores the file within the same request and allows 60 s for that alone.
+    expect(h.calls[1]!.timeout_ms ?? 0).toBeGreaterThan(60_000);
+  });
+
+  test("a lost or broken answer after the file was sent is an unknown outcome, sent once", async () => {
+    for (const upload of [answered("UPSTREAM_TIMEOUT"), answered("UPSTREAM_UNAVAILABLE"), () => new TypeError("socket closed")]) {
+      const h = harness({ upload });
+      expect(await jobCode(h.job)).toBe("OUTCOME_UNKNOWN");
+      expect(h.calls.filter((c) => c.method === "POST")).toHaveLength(1);
     }
+    for (const answer of [{ event_id: olderFile }, { asset_type: "FLYER" }, { file_id: null }]) {
+      expect(await jobCode(harness({ answer }).job)).toBe("OUTCOME_UNKNOWN");
+    }
+  });
+
+  test("the real client: an aborted POST, a 502 and a redirect are unknown, a 403 is a refusal", async () => {
+    for (const [answer, expected] of [
+      [() => { throw new DOMException("aborted", "AbortError"); }, "OUTCOME_UNKNOWN"],
+      [() => new Response("bad gateway", { status: 502 }), "OUTCOME_UNKNOWN"],
+      [() => new Response(null, { status: 307, headers: { location: "https://elsewhere.test/" } }), "OUTCOME_UNKNOWN"],
+      [() => new Response(JSON.stringify({ detail: "no" }), { status: 403 }), "PERMISSION_DENIED"],
+    ] as const) {
+      const h = harness();
+      Object.assign(h.job.envelope.context, {
+        request_id: uploadId, surface: "mcp", provider: "anthropic", oauth_grant_id: olderFile, department_id: null,
+        scopes: ["event.write"], capability_version: null, locale: "de-DE", timezone: "Europe/Berlin",
+      });
+      const fake = await h.job.freshActor();
+      let posts = 0;
+      const real = createComvenioApiClient({ gatewayBaseUrl: "https://api.test", accessToken: "t" }, {
+        fetch: async () => { posts += 1; return answer(); },
+      });
+      const client = { ...fake, request: <T extends JsonValue>(r: ComvenioApiRequest) => (r.method === "POST" ? real : fake).request<T>(r) };
+      expect(await jobCode({ ...h.job, freshActor: async () => client } as JobExecutionContext)).toBe(expected);
+      expect(posts).toBe(1);
+    }
+  });
+
+  test("a refusal keeps its own code, and before the file is sent nothing is unknown", async () => {
+    for (const code of ["VALIDATION_FAILED", "PERMISSION_DENIED", "NOT_FOUND", "CONFLICT", "RATE_LIMITED"] as const) {
+      expect(await jobCode(harness({ upload: answered(code) }).job)).toBe(code);
+    }
+    const h = harness();
+    expect(await jobCode({ ...h.job, fetch: async () => new Response(null, { status: 503 }) } as unknown as JobExecutionContext)).toBe("UPSTREAM_UNAVAILABLE");
+    expect(h.calls.some((c) => c.method === "POST")).toBe(false);
+  });
+
+  test("a progress report that fails after the upload does not turn it into a failure", async () => {
+    for (const progress of [80, 100]) {
+      expect(await EVENT_ASSET_UPLOAD_EXECUTOR.execute(harness({ progress }).job)).toMatchObject({ file_id: storedFile });
+    }
+  });
+
+  test("the job status carries the unknown outcome", () => {
+    const handle = {
+      job_id: uploadId, subject_id: otherClub, club_id: club, tool_name: "cv_event_22", state: "failed", progress_percent: 50,
+      created_at: "2027-01-01T10:00:00Z", started_at: null, finished_at: null, expires_at: "2027-01-02T10:00:00Z",
+      result_file_id: null, result: null, error_code: "OUTCOME_UNKNOWN",
+    };
+    expect(ASYNC_JOB_HANDLE_SCHEMA.safeParse(handle).success).toBe(true);
   });
 });
 

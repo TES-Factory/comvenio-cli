@@ -10,10 +10,16 @@ import { z } from "zod";
 
 import { EVENT_ASSET_MAX_BYTES, EVENT_ASSET_TYPES, K8_ACTION_SCHEMAS, type EventAssetFileType } from "../tools/event-plan/schemas.ts";
 import type { JobExecutionContext, JobExecutor } from "./executors.ts";
+import { JobOutcomeUnknownError, sendJobWrite } from "./failure-code.ts";
 
 const ACTION_ID = "cai.event.22.design_theme_and_asset_workflows" as const;
 const DOWNLOAD_URL_TTL_SECONDS = 5 * 60;
 const TRANSFER_TIMEOUT_MS = 120_000;
+/**
+ * The service passes the file on to the storage within the same request and allows 60 s for that
+ * step alone (event-service content_service.py), so the client's 15 s would give up too early.
+ */
+const STORE_TIMEOUT_MS = 120_000;
 
 /** The attachment type the event page reads per asset type (event-service event_design.py _att_type_str). */
 const ATTACHMENT_TYPE = { TITLE_PICTURE: "title_picture", FLYER: "flyer" } as const;
@@ -70,6 +76,10 @@ async function timed<T>(signal: AbortSignal | undefined, run: (signal: AbortSign
  * Order: the event must belong to the selected club (the service checks only the person), then the
  * file facts, then the connector file is consumed, once; a failure after that point ends the job
  * without a retry. Each side effect starts with a fresh job actor.
+ *
+ * From the moment the file is sent, only a refusal of the service is a failure. No answer, a server
+ * error or an answer that does not confirm this event and type ends as OUTCOME_UNKNOWN: a second
+ * upload would link a second title picture to the event.
  *
  * The service only logs a link that failed and keeps older files of the type linked. So the links are
  * read back: `attached` says whether the new file is linked, `other_files` how many others still are.
@@ -138,28 +148,31 @@ export const EVENT_ASSET_UPLOAD_EXECUTOR: JobExecutor = Object.freeze({
     const form = new FormData();
     form.append("asset_type", input.asset_type);
     form.append("file", new Blob([bytes], { type: input.content_type }), input.filename);
-    const stored = assetSchema.safeParse(await (await job.freshActor()).request<JsonValue>({
+    const client = await job.freshActor();
+    const stored = assetSchema.safeParse(await sendJobWrite(() => client.request<JsonValue>({
       method: "POST",
       service: "event",
       path: `${eventPath}/design/assets/upload`,
       context,
       form,
+      timeout_ms: STORE_TIMEOUT_MS,
       // The file goes to this route only; a 307/308 would send it on.
       redirect: "manual",
-    }));
+    })));
     if (
       !stored.success
       || stored.data.event_id.toLowerCase() !== input.event_id.toLowerCase()
       || stored.data.asset_type !== input.asset_type
     ) {
-      throw failure(context, "UPSTREAM_UNAVAILABLE", "Der Dienst hat die Datei für das Event nicht bestätigt.");
+      throw new JobOutcomeUnknownError("The service did not confirm the file for this event.");
     }
-    await job.reportProgress(80);
+    // The file is stored: a progress report that fails no longer changes the result.
+    await job.reportProgress(80).catch(() => undefined);
 
     const linked = await readLinks(job, eventPath, input.asset_type);
     const fileId = stored.data.file_id;
     const isNew = (id: string) => id.toLowerCase() === fileId.toLowerCase();
-    await job.reportProgress(100);
+    await job.reportProgress(100).catch(() => undefined);
     return resultSchema.parse({
       event_id: input.event_id,
       asset_type: input.asset_type,

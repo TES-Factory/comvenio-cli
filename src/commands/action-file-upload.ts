@@ -129,6 +129,13 @@ export const FILE_UPLOAD_ACTIONS: Readonly<Record<string, {
     check: "Mit cai.event.22 asset_list prüfen, ob die neue Datei am Event steht, statt neu hochzuladen.",
     max_bytes: EVENT_ASSET_MAX_BYTES,
     purpose: "event_asset",
+    // A second upload links a second file to the event, so an open outcome is looked up first. A job
+    // that broke off reports UPSTREAM_UNAVAILABLE, which does not say how far it got.
+    failure_hints: {
+      OUTCOME_UNKNOWN: "Die Datei war schon übergeben. Nicht wiederholen: Nach etwa einer Minute mit cai.event.22 asset_list und "
+        + "cai.event.16 list prüfen, ob sie am Event steht; nur wenn sie fehlt, denselben Befehl neu starten.",
+      UPSTREAM_UNAVAILABLE: "Vor einem neuen Versuch mit cai.event.22 asset_list prüfen, ob die Datei schon am Event steht.",
+    },
   },
 };
 

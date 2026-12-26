@@ -3,7 +3,7 @@ import { z } from "zod";
 const uuid = z.string().uuid();
 const instant = z.string().datetime({ offset: true });
 const toolName = z.string().trim().min(1).max(200).regex(/^[a-z0-9_.:-]+$/u);
-const connectorErrorCode = z.enum([
+const jobErrorCode = z.enum([
   "CONFIG_INVALID",
   "AUTH_REQUIRED",
   "AUTH_TEMPORARILY_UNAVAILABLE",
@@ -21,6 +21,8 @@ const connectorErrorCode = z.enum([
   "UPSTREAM_TIMEOUT",
   "UPSTREAM_UNAVAILABLE",
   "NOT_FOUND",
+  // A write that was sent and never answered (types.ts JobErrorCode).
+  "OUTCOME_UNKNOWN",
 ]);
 
 export const JOB_STATE_SCHEMA = z.enum([
@@ -129,7 +131,7 @@ export const ASYNC_JOB_HANDLE_SCHEMA = z.object({
   result_file_id: uuid.nullable(),
   // Records stored before this field existed parse with result = null.
   result: ASYNC_JOB_RESULT_SCHEMA.nullable().default(null),
-  error_code: connectorErrorCode.nullable(),
+  error_code: jobErrorCode.nullable(),
 }).strict();
 
 export const JOB_STATUS_INPUT_SCHEMA = z.object({ club_id: uuid, job_id: uuid }).strict();

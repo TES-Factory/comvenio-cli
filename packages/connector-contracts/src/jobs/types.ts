@@ -1,5 +1,11 @@
 import type { ConnectorError, UUID } from "../index.ts";
 
+/**
+ * Why a job failed. OUTCOME_UNKNOWN is the public code of a write whose answer is missing: the job
+ * sent its request, the service may have carried it out, so the caller looks before repeating.
+ */
+export type JobErrorCode = ConnectorError["code"] | "OUTCOME_UNKNOWN";
+
 export type JobState =
   | "queued"
   | "running"
@@ -89,7 +95,7 @@ export interface AsyncJobHandle {
   expires_at: string;
   result_file_id: UUID | null;
   result: AsyncJobResult | null;
-  error_code: ConnectorError["code"] | null;
+  error_code: JobErrorCode | null;
 }
 
 export interface JobStatusTool {
