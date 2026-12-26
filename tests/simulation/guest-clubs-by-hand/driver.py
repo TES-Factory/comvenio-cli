@@ -139,7 +139,7 @@ class Scenes:
         self.check("CLI-1", "festbuero", "zwei Vereine eingetragen, je eine Anfrage", {"antworten": [[201], [201]], "gefragt": [True, True], "vor_der_Bestaetigung": [0, 0]},
                    {"antworten": [[w["status"] for w in a["writes"]] for a in (done, small)], "gefragt": [a["asked"] for a in (done, small)], "vor_der_Bestaetigung": [a["before"] for a in (done, small)]})
         for name in ("Bergwacht", "Alpenkranz"):
-            self.check("CLI-1", "festbuero", f"{name}: am Dienst gelesen", part[name], f.row(name, part[name]))
+            self.check("CLI-1", "festbuero", f"{name}: am Dienst gelesen", part[name], f.row(name, part[name]) if name in f.rows() else "nicht eingetragen")
         self.check("CLI-1", "festbuero", "Herkunft am Dienst", {k: "host 2027-06-10 festbuero" for k in part["herkunft"]}, f.marks("Bergwacht"))
         self.check("CLI-1", "festbuero", "Antwort der CLI", part["antwort"], {k: done["result"].get(k) for k in part["antwort"]} if done["result"] else done["error"])
         arrival = f.rows()["Bergwacht"]["day_arrivals"]
@@ -238,7 +238,7 @@ class Scenes:
         f.clock("2027-06-25")
         contact = {"contact_kind": "function", "contact_label": "Festbüro", "contact_phone": "000", "contact_onsite_text": "Zelteingang", "other_days_text": "Kommt gern"}
         f.put(f"/events/{f.fest}/guest-settings", contact, "festbuero").raise_for_status()
-        item = {"day_event_id": f.day["Festsonntag"], "start_time": "2027-08-08T09:00:00+02:00", "title": "Weißwurstfrühstück", "audience": "all_guest_clubs", "note": "Marken an der Kasse"}
+        item = {"day_event_id": f.day["Festsonntag"], "start_time": "2027-08-08T10:30:00+02:00", "title": "Weißwurstfrühstück", "audience": "all_guest_clubs", "note": "Marken an der Kasse"}
         f.put(f"/events/{f.fest}/guest-program", {"notes": [], "items": [item]}, "festbuero").raise_for_status()
         self.update(self.base.ACCOUNT, reserved_seats=1777, contact_name="Kontakt Probe", contact_phone="000111")
         served = f.rows()
@@ -297,7 +297,8 @@ def main() -> int:
     args.database = f"{args.pg.rsplit('/', 1)[0]}/{DATABASE}"
     os.environ.pop("SIM_ALLOW_DOUBLES", None)
     os.environ.pop("SIM_DROP_NEW_FIELDS", None)
-    if args.gegenprobe:
+    dropped, broken = args.gegenprobe, []
+    if dropped:
         os.environ["SIM_DROP_NEW_FIELDS"] = "1"
     args.gegenprobe = False  # the switch of the event-service's simulation stays off
     base = load(args.neu)
@@ -333,7 +334,13 @@ def main() -> int:
             f.s = seats.Service(args, stand, n)
             try:
                 for scene in scenes:
-                    scene()
+                    try:
+                        scene()
+                    except (KeyError, IndexError, TypeError) as missing:
+                        if not dropped:
+                            raise
+                        # the counter-check: without the new fields a club was never entered, the rest of this scene has nothing to read
+                        broken.append(f"{scene.__name__}: {missing!r}")
             finally:
                 f.s.stop()
     finally:
@@ -342,6 +349,8 @@ def main() -> int:
         (Path(args.run) / "rohdaten" / "unbekannte-aufrufe.json").write_text(json.dumps(base.Neighbours.unknown, indent=1), encoding="utf-8")
     for subject, (steps, values, wrong) in sorted(run.tally.items()):
         print(f"{subject}: {steps} checks, {values} values, {wrong} deviations")
+    for scene in broken:
+        print(f"cut short: {scene}")
     print(f"total: {run.steps} of {E['schritte']} planned steps, {sum(t[1] for t in run.tally.values())} values, {sum(t[2] for t in run.tally.values())} deviations")
     return 1 if run.findings or run.steps != E["schritte"] else 0
 

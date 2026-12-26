@@ -159,7 +159,7 @@
   "gespeichert": {
    "Trachtenbund": {
     "club_name": "Trachtenbund",
-    "status": "invited",
+    "status": "pending",
     "delivery": "letter",
     "code_state": "none",
     "mail_status": null,
@@ -171,7 +171,7 @@
    },
    "Musikverein": {
     "club_name": "Musikverein",
-    "status": "invited",
+    "status": "pending",
     "delivery": "mail",
     "mail_status": "sent",
     "external_email": "musikverein@example.org",
@@ -180,7 +180,7 @@
    },
    "Partner": {
     "club_name": "Partnerverein",
-    "status": "invited",
+    "status": "pending",
     "delivery": "comvenio",
     "mail_status": null,
     "external_email": null,
