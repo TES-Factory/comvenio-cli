@@ -64,6 +64,8 @@ export const K7_ACTION_IDS = [
   "cai.club.45.studio_sign_in_permission_get",
   "cai.club.46.studio_sign_in_permission_set",
   "cai.club.47.studio_sign_in_permission_revoke",
+  // An organ with its positions (contract club-position-delete v1.1).
+  "cai.club.48.group_delete",
   "cai.member.01.list",
   "cai.member.02.show",
   "cai.member.03.add",
@@ -244,6 +246,7 @@ export type K7ActionId = (typeof K7_ACTION_IDS)[number];
 export type HonorActionId = Extract<K7ActionId, `cai.member.${string}.honor_${string}`>;
 export type GroupActionId = Extract<K7ActionId, `cai.member.${string}.group_${string}` | `cai.member.${string}.distribution_${string}`>;
 export type AssignmentActionId = Extract<K7ActionId, `cai.member.${string}.position_${string}` | `cai.member.${string}.department_${string}`>;
+export type StructureDeleteActionId = Extract<K7ActionId, "cai.club.35.position_delete" | "cai.club.48.group_delete">;
 export type InsightActionId = Extract<K7ActionId, `cai.member.${string}.birthday_list` | `cai.member.${string}.member_statistics` | `cai.member.${string}.duplicate_${string}`>;
 export type MemberImportActionId = Extract<K7ActionId, "cai.member.06.import" | "cai.member.77.import_check">;
 export type K7Domain = "whoami" | "club" | "member" | "team" | "teams" | "role" | "feedback" | "chronicle" | "profile" | "persona" | "follow" | "notification";

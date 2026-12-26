@@ -198,7 +198,7 @@ describe("assign a position", () => {
     const text = prepared.safe_summary;
     expect(text).toContain(`Weist Anna Beispiel die Position „Kassier“ (Organ „Vorstand“) zu, ab ${german(day(0))} ohne Enddatum.`);
     // The organ's own entry is a second one, with its own role and without an end.
-    expect(text).toContain("Dazu wird die Person ohne Enddatum als „Mitglied“ in das Organ eingetragen.");
+    expect(text).toContain("Dazu wird die Person als „Mitglied“ in das Organ eingetragen, solange sie darin ein Amt hat.");
     expect(text).toContain("die Rollen „Finanzen“, „Vorstandsmitglied“");
     expect(text).not.toContain("Alt");
     expect(text).toContain("Chat-Kanäle des Organs");
@@ -280,7 +280,7 @@ describe("assign a position", () => {
     });
     const { prepared } = await prepare(ASSIGN, assign, blind);
     expect(prepared.safe_summary).toContain("Weist ein Mitglied die Position");
-    expect(prepared.safe_summary).toContain("Ist die Person noch nicht im Organ, wird sie dort ohne Enddatum als „Mitglied“ eingetragen.");
+    expect(prepared.safe_summary).toContain("Ist die Person noch nicht im Organ, wird sie dort als „Mitglied“ eingetragen, solange sie darin ein Amt hat.");
     expect(prepared.safe_summary).toContain("Die Rollen, die daran hängen, bekommt die Person mit.");
   });
 
@@ -319,7 +319,7 @@ describe("change, end and delete a term", () => {
     const { prepared, calls, result } = await confirm(END, { assignment_id: termId }, service());
     expect(prepared.safe_summary).toContain(`Beendet die Amtszeit von Anna Beispiel als „Kassier“ (Organ „Vorstand“) zum ${german(day(0))}.`);
     expect(prepared.safe_summary).toContain("sofort die Rolle „Finanzen“");
-    expect(prepared.safe_summary).toContain("Die Zugehörigkeit zum Organ ist eine eigene Zuweisung und bleibt.");
+    expect(prepared.safe_summary).toContain("Die Zugehörigkeit zum Organ endet mit, wenn sie mit diesem Amt kam");
     expect(prepared.safe_summary).toContain("Wieder öffnen lässt sie sich nicht");
     expect(prepared.affected).toEqual({ kind: "updates", count: 1 });
     expect(bodyOf(calls)).toEqual({ end_date: day(0), is_active: false });

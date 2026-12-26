@@ -372,19 +372,20 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
 ### Assigning positions
 
 A position (such as "Treasurer") usually belongs to a body of the club (such as "Board") and can bring
-roles with it. You create the positions and bodies themselves in the web app.
+roles with it. You create positions with `cai.club.33.position_create` and bodies in
+the web app; [Sign-in and club](auth-club.md) says how to delete both.
 
 1. See who holds which position: in the whole club, for one member or for one position. `status` is
    `active`, `planned` or `ended`; ended and planned terms are included with `"include_inactive":true`.
 2. Assign a position. The preview names the person, the position, the period and the roles that come with
-   it. If the person is not in the body yet, they are also entered there as a member, without an end date.
+   it. If the person is not in the body yet, they are also entered there as a member, for as long as they hold an office in it.
    With a Comvenio account the position appears in their own feed and in their chronicle. If assigning
    broke off, send the same assignment again: if the term is already stored, there is no second one; only
    missing roles are added.
 3. Set an end from today on or a note without ending the term.
 4. End a term: the roles from this position end at once, the term stays in the history. Without
-   `end_date` it is today. It cannot be reopened, only assigned again. Belonging to the body is an
-   assignment of its own and stays.
+   `end_date` it is today. It cannot be reopened, only assigned again. Belonging to the body
+   ends with the last office in it; entered by hand it stays.
 5. Delete only if the assignment was a mistake: it also disappears from the history.
 
 ```bash

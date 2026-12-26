@@ -59,7 +59,7 @@ const SERVICE_REASONS: Readonly<Record<string, ServiceReason>> = Object.freeze({
 
 const TERM_FIELDS = ["id", "member_id", "position_id", "start_date", "end_date", "notes"] as const;
 
-function termStatus(term: JsonObject, day: string): "active" | "planned" | "ended" {
+export function termStatus(term: JsonObject, day: string): "active" | "planned" | "ended" {
   const [start, end] = [text(term.start_date), text(term.end_date)];
   if (term.is_active === false || (end !== null && end < day)) return "ended";
   return start !== null && start > day ? "planned" : "active";
@@ -108,6 +108,10 @@ async function roleNames(client: ComvenioApiClient, context: RequestContext, pos
 const period = (start: string | null, end: string | null): string =>
   `${start === null ? "ohne Anfangsdatum" : `ab ${germanDay(start)}`}${end === null ? " ohne Enddatum" : ` bis ${germanDay(end)}`}`;
 
+/** The service ends the seat in the organ with the last office that brought it. */
+const SEAT_ENDS =
+  "Die Zugehörigkeit zum Organ endet mit, wenn sie mit diesem Amt kam und kein anderes darin läuft; von Hand eingetragen bleibt sie.";
+
 // ── Positions: what each critical action concerns ────────────────────────────
 
 /** The organ's own „Mitglied“ position, which the service adds to a holder of any other position of the organ. */
@@ -144,7 +148,7 @@ const assignFacts: FactsReader<AssignFacts> = async (input, context, client) => 
     }
   }
   const organ = stored ? null : await organPosition(client, context, clubId, position);
-  // The service adds the person to the organ without an end, also when the term itself has one.
+  // The seat lasts as long as an office in the organ; the service lengthens it with every further one.
   const inOrgan = organ === null ? true : live === null ? null : live.some((term) => term.position_id === organ.id && overlaps(term, start, null));
   const organId = organ === null || inOrgan === true ? [] : [organ.id as string];
   const roles = await roleNames(client, context, [...(past ? [] : [positionId]), ...organId]);
@@ -164,8 +168,8 @@ const assignFacts: FactsReader<AssignFacts> = async (input, context, client) => 
       `Weist ${personName(member)} die Position ${await positionLabel(client, context, clubId, position)} zu, ${period(start, end)}.`,
       past && "Diese Amtszeit ist schon vorbei; sie steht nur im Verlauf und gibt selbst keine Rechte.",
       start > day && "Die Rechte gelten erst ab dem Beginn.",
-      inOrgan === false && `Dazu wird die Person ohne Enddatum als ${organName} in das Organ eingetragen.`,
-      inOrgan === null && `Ist die Person noch nicht im Organ, wird sie dort ohne Enddatum als ${organName} eingetragen.`,
+      inOrgan === false && `Dazu wird die Person als ${organName} in das Organ eingetragen, solange sie darin ein Amt hat.`,
+      inOrgan === null && `Ist die Person noch nicht im Organ, wird sie dort als ${organName} eingetragen, solange sie darin ein Amt hat.`,
       roles === null
         ? "Die Rollen, die daran hängen, bekommt die Person mit."
         : roles.length > 0 ? `Damit bekommt die Person ${roles.length === 1 ? "die Rolle" : "die Rollen"} ${listing(roles, 200)}.` : !past && "Rollen hängen nicht daran.",
@@ -216,7 +220,7 @@ const endFacts: FactsReader<EndFacts> = async (input, context, client) => {
     summary: sentences(
       `Beendet die Amtszeit ${found.who} ${found.label === null ? "in einer gelöschten Position" : `als ${found.label}`} zum ${germanDay(end)}.`,
       found.lost,
-      found.organ && "Die Zugehörigkeit zum Organ ist eine eigene Zuweisung und bleibt.",
+      found.organ && SEAT_ENDS,
       "Die Amtszeit bleibt im Verlauf. Wieder öffnen lässt sie sich nicht; dafür braucht es eine neue Zuweisung.",
     ),
   };
@@ -230,7 +234,7 @@ const deleteFacts: FactsReader<TermFacts> = async (input, context, client) => {
     summary: sentences(
       `Löscht die Zuweisung ${who} ${label === null ? "zu einer gelöschten Position" : `zur Position ${label}`}, ${period(text(term.start_date), text(term.end_date))}, auch aus dem Verlauf.`,
       lost,
-      organ && "Die Zugehörigkeit zum Organ ist eine eigene Zuweisung und bleibt.",
+      organ && SEAT_ENDS,
       status === "active" && "Hört die Person nur auf, ist cai.member.67.position_assignment_end der richtige Weg: Dann bleibt die Amtszeit im Verlauf.",
       "Das lässt sich hier nicht rückgängig machen.",
     ),

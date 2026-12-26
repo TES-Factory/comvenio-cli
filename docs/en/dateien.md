@@ -68,7 +68,7 @@ Not yet available as an action — do this in the web app.
 
 ### Changing the context afterwards (`cai.data.03.update`)
 
-`changes` only carries the fields that actually change (`context_type`, `context_id`, `sub_context_id`, `context_label`); at least one is required. The value `null` explicitly sets a field to empty and removes an existing assignment.
+`changes` only carries the fields that actually change (`context_type`, `context_id`, `sub_context_id`, `context_label`); at least one is required. The value `null` explicitly sets a field to empty and removes an existing assignment. Moving somebody else's file into a context with its own deletion rule (such as a meeting or its minutes) needs the right to delete files for good; without it the service refuses.
 
 ### File lifecycle
 

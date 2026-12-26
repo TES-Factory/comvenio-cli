@@ -293,11 +293,20 @@ comvenio action call cai.club.34.position_update   --input '{"position_id":"<pos
 Eine Position kann einem Organ (`group_id`) und einer Abteilung
 (`department_id`) zugeordnet sein; beide müssen zum eigenen Verein gehören.
 `max_count` begrenzt, wie viele Personen die Position innehaben. Die
-Standard-Position des Vereins lässt sich weder ändern noch löschen. Löschen ist
-kritisch und läuft über Vorschau und Bestätigung:
+Standard-Position des Vereins lässt sich weder ändern noch löschen.
+
+Wird eine Position gelöscht, enden die Ämter daran mit ihren Rechten; mit einem
+Organ gehen auch seine Untergruppen und alle Positionen darin. Die Vorschau nennt,
+wen das trifft, auch bei Ämtern, die erst noch beginnen. Dafür braucht die
+Anmeldung zusätzlich `member.read.basic` und das Recht, Mitglieder zu sehen; sonst
+sagt sie es nur allgemein. Der letzte Vereinsadmin mit Konto bleibt geschützt, und
+was im Impressum als inhaltlich verantwortlich steht, muss dort zuerst ersetzt
+werden. Die Kennung eines Organs steht als `group_id` in der Positionsliste. Löschen
+ist kritisch und läuft über Vorschau und Bestätigung:
 
 ```bash
 comvenio action call cai.club.35.position_delete   --input '{"position_id":"<position-id>"}' --json
+comvenio action call cai.club.48.group_delete   --input '{"group_id":"<organ-id>"}' --json
 comvenio action confirm --preview-id <preview-id> --confirmation-token=<token>   --idempotency-key <schlüssel> --json
 ```
 
@@ -845,6 +854,7 @@ comvenio action call cai.profile.01.show --json
 - `cai.club.45.studio_sign_in_permission_get` — studio-sign-in-permission-get (lesen) · Scopes: `club.read`
 - `cai.club.46.studio_sign_in_permission_set` — studio-sign-in-permission-set (ändern mit Bestätigung) · Scopes: `club.read`, `admin.write`
 - `cai.club.47.studio_sign_in_permission_revoke` — studio-sign-in-permission-revoke (ändern mit Bestätigung) · Scopes: `club.read`, `admin.write`
+- `cai.club.48.group_delete` — group-delete (ändern mit Bestätigung) · Scopes: `admin.write`
 
 **feedback**
 
