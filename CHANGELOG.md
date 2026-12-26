@@ -9,6 +9,17 @@ Die Einträge folgen
 
 ### Fixed
 
+- `comvenio finance run entry reverse`, `money-account transfer_reverse` und `transfer reverse` haben ein Storno, das ein
+  abgeschlossenes Jahr ändert, gleich nach der Vorschau selbst bestätigt; der Hinweis zum Jahr war nicht zu sehen. Jetzt
+  halten sie nach der Vorschau an und nennen den Befehl zur Bestätigung, ebenso, wenn der Finanzdienst einen mitgegebenen
+  Beleg nicht speichert. Ein Storno ohne abgeschlossenes Jahr läuft weiter in einem Befehl. Befund B-2026-12-22-28-337.
+- README und AGENTS.md erklärten Befehle, die es nicht mehr gibt (`comvenio tournament`, `plan`, `event`, `news` und
+  andere). Beide beschreiben jetzt den Weg über die Actions und verweisen auf die Artikel; ein Test hält sie daran fest.
+  Befund B-2026-12-22-18-243.
+- 21 Actions standen in den Artikeln als benutzbar, obwohl der Connector sie noch nicht anbietet (etwa
+  `cai.verify.*`, `cai.member.06.import`, `cai.data.35`); ein Aufruf endete mit `ACTION_NOT_LISTED`. Die Listen
+  kennzeichnen sie jetzt mit „noch nicht angeboten“, die Texte nennen den Weg, den es gibt, und `check:docs` lehnt eine
+  Anleitung mit einer solchen Action ab. Befunde B-2026-12-22-27-193, B-2026-12-17-11-09.
 - Bricht die Verbindung ab, bevor die Antwort einer schreibenden Action ankommt, auch erst hinter dem Gateway, oder
   gehört die Antwort nicht zu dieser Anfrage oder ist nicht lesbar, melden `action confirm` und `action call` jetzt `OUTCOME_UNKNOWN` („Stand prüfen, nicht wiederholen“) statt
   `UNKNOWN_ERROR` oder `USAGE_ERROR`. Befund B-2026-12-22-18-143.
@@ -32,8 +43,10 @@ Die Einträge folgen
   `cai.finance.27.department_transfer` (`reverse`) und `cai.finance.47.document_group` (`reverse`) fragen in der Vorschau
   die Prüfroute `…/reverse/check`, nennen berührte abgeschlossene Jahre und Folgejahre (`OPENING`), senden erst beim
   Bestätigen `confirmed_closed_plan_ids` und nehmen `receipt_file_id` als neues Eingabefeld; ohne Prüfroute (älterer
-  Dienst) wie bisher. Über 1.000 Zeichen zeigt die Vorschau die Kurzform (Gruppe als Anzahl mit Summe, Mitglieder in
-  `preview_effects`); passt auch sie nicht, `CONFLICT` mit `closed_period_hint_too_long`. `cai.finance.28`
+  Dienst) wie bisher. Speichert der Dienst einen mitgegebenen Beleg nicht am Storno (ohne Prüfroute oder ohne berührtes
+  abgeschlossenes Jahr), sagt es die Vorschau. Über 1.000 Zeichen zeigt die Vorschau die Kurzform (Gruppe als Anzahl mit Summe, Mitglieder in
+  `preview_effects`); passt auch sie nicht, `CONFLICT` mit `closed_period_hint_too_long`. Ein älteres CLI, das ein Storno in
+  ein abgeschlossenes Jahr selbst bestätigen würde, bekommt keine Bestätigung (`cli_update_required`). `cai.finance.28`
   (`reconciliation`) gibt `explained_deviations[]` ohne `reason` aus.
 - Zahlungstagsvermerk in ein abgeschlossenes Jahr (Vertrag finanz-fluss v1.4 § 3): Die Vorschau von
   `cai.finance.46.payment_date` und `cai.finance.47.document_group` (Operation `note`) fragt die neue Prüfroute des

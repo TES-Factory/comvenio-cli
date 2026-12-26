@@ -337,10 +337,6 @@ comvenio action call cai.homepage.01.preview \
 comvenio action call cai.homepage.04.screenshot \
   --input '{"preview_id":"<preview-id>","viewports":["mobile","desktop"]}' \
   --json
-
-comvenio action call cai.verify.04.homepage \
-  --input '{"operation":"preview","tabs":[{"label":"Start","slug":"start","position":0,"visibility_scope":"public","sections":[]}],"viewports":["mobile","desktop"],"audit":true,"wait_ms":500}' \
-  --json
 ```
 
 `cai.homepage.01.preview` verändert die veröffentlichte Seite nicht. Ein neues Design
@@ -355,26 +351,17 @@ comvenio action call cai.homepage.01.preview \
 ```
 
 Das Design der Vorschau zeigt `cai.homepage.04.screenshot` mit der zurückgegebenen
-`preview_id`. `cai.verify.04.homepage` prüft im Vorschau-Modus nur die übergebenen
-`tabs` mit dem veröffentlichten Design, nicht den Design-Snapshot.
+`preview_id`, ein Aufruf je Reiter (`tab_slug`). Prüfe an den Bildern in beiden Breiten:
 
-Mit `"operation":"live"` statt `"operation":"preview"` prüft
-`cai.verify.04.homepage` stattdessen die veröffentlichte Adresse des Vereins
-— ohne `tabs`. Diese ergibt sich ausschließlich aus der hinterlegten
-Subdomain des Vereins; andere technische Kennungen sind keine
-Homepage-Adresse und werden nicht ersatzweise verwendet.
+- Nichts läuft seitlich über, kein Hauptbereich ist leer.
+- Text ist lesbar, auch über Bildern, Videos und Verläufen.
+- Kopfzeile und Navigation sind da, die Rechtsfußzeile steht vollständig am Ende.
+- Die Impressum-Seite nennt den Verein als Verantwortlichen und mindestens eine öffentliche
+  Kontaktangabe.
 
-Geprüft werden jeder öffentliche Tab, die getrennte Impressum-Seite und die
-angegebenen `viewports` — `mobile` und `desktop`, ohne Angabe beide —, dazu horizontales
-Überlaufen und leere Hauptbereiche, unsichtbarer Text und Kontrast,
-Konsolen- und Netzwerkfehler, der unveränderbare Rechtsfußzeile mit allen
-festen Zielen, die Bedienbarkeit aller Pflichtlinks sowie die
-Vereinsverantwortlichkeit und mindestens eine öffentliche Kontaktangabe auf
-der Impressum-Seite. Text auf Bild-, Video- oder Verlaufsflächen ist dabei
-grundsätzlich nicht messbar und wird deshalb nicht als Befund gezählt.
-
-Die Antwort meldet Befunde statt nur einer bestandenen/nicht bestandenen
-Aussage. Screenshots und Bericht gehören immer vor die menschliche Freigabe.
+Links klickst du in der Vorschau (`preview_url`) selbst durch. Die automatische Prüfung
+(`cai.verify.04.homepage`) wird noch nicht angeboten. Die Bilder gehören immer vor die menschliche
+Freigabe.
 
 ### Veröffentlichen
 
@@ -405,9 +392,6 @@ comvenio action confirm \
   --idempotency-key <key>
 
 comvenio action call cai.homepage.03.show --input '{"operation":"public"}' --json
-comvenio action call cai.verify.04.homepage \
-  --input '{"operation":"live","viewports":["mobile","desktop"],"audit":true,"wait_ms":500}' \
-  --json
 ```
 
 `cai.club.05.design` führt zusammen, statt zu ersetzen: Ein live gesetzter

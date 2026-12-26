@@ -160,6 +160,19 @@ describe("finance über OAuth: Bestätigung", () => {
     await expect(callFinance(client, "cai.finance.22.plan_lifecycle", { operation: "close" }, { write: true })).rejects.toThrow(/Bestätigungs-Token/);
   });
 
+  test("a reversal whose preview names no effects is left to a person (finanz-fluss v1.6 § 2.10 no. 1)", async () => {
+    for (const [effects, stops] of [[undefined, true], [[{ type: "reversal_closed_periods", closed_plan_ids: [] }], false], [[{ closed_plan_ids: ["p"] }], true]] as const) {
+      let confirmed = false;
+      const client = {
+        async callAction() { return { widget: "confirmation", confirmation: { preview_id: "p-1", confirmation_token: "t".repeat(43) }, ...(effects ? { preview_effects: effects } : {}) }; },
+        async confirm() { confirmed = true; return { status: "completed" }; },
+      } as unknown as CliConnectorClient;
+      const result = await callFinance(client, "cai.finance.25.entry_correction", { operation: "reverse", entry_id: "e" }, { write: true });
+      expect(confirmed).toBe(!stops);
+      expect(result.confirmation_required ?? false).toBe(stops);
+    }
+  });
+
   test("--no-confirm hält vor der Bestätigung an", async () => {
     const client = {
       async callAction() { return { widget: { preview_id: "p-1", confirmation_token: "t".repeat(43) } }; },

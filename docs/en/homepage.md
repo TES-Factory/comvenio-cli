@@ -307,10 +307,6 @@ comvenio action call cai.homepage.01.preview \
 comvenio action call cai.homepage.04.screenshot \
   --input '{"preview_id":"<preview-id>","viewports":["mobile","desktop"]}' \
   --json
-
-comvenio action call cai.verify.04.homepage \
-  --input '{"operation":"preview","tabs":[{"label":"Home","slug":"start","position":0,"visibility_scope":"public","sections":[]}],"viewports":["mobile","desktop"],"audit":true,"wait_ms":500}' \
-  --json
 ```
 
 `cai.homepage.01.preview` never changes the published page. A new design can be
@@ -324,26 +320,16 @@ comvenio action call cai.homepage.01.preview \
   --json
 ```
 
-`cai.homepage.04.screenshot` with the returned `preview_id` shows the preview's design.
-In preview mode `cai.verify.04.homepage` checks only the given `tabs` with the published
-design, not the design snapshot.
+`cai.homepage.04.screenshot` with the returned `preview_id` shows the preview's design, one call per
+tab (`tab_slug`). Check the images at both widths:
 
-With `"operation":"live"` instead of `"operation":"preview"`,
-`cai.verify.04.homepage` instead checks the club's published address —
-without `tabs`. That address is derived exclusively from the club's stored
-subdomain; other technical identifiers are not a homepage address and are
-never used as a fallback.
+- Nothing overflows sideways and no main region is empty.
+- Text is readable, also over images, videos and gradients.
+- Header and navigation are there, and the legal footer is complete at the end.
+- The legal notice page names the club as responsible and at least one public contact detail.
 
-The check covers every public tab, the separate legal notice page and the
-given `viewports` — `mobile` and `desktop`, both when omitted —, plus horizontal overflow and
-empty main regions, invisible text and contrast, console and network errors,
-the fixed legal footer with all its targets, operability of every mandatory
-link, and the club's stated responsibility plus at least one public contact
-detail on the legal notice page. Text over image, video or gradient surfaces
-is not measurable by nature and is therefore never counted as a finding.
-
-The response reports findings instead of a plain pass/fail. Screenshots and
-the report always come before human approval.
+Click through the links in the preview (`preview_url`) yourself. The automatic check
+(`cai.verify.04.homepage`) is not offered yet. The images always come before human approval.
 
 ### Publishing
 
@@ -372,9 +358,6 @@ comvenio action confirm \
   --idempotency-key <key>
 
 comvenio action call cai.homepage.03.show --input '{"operation":"public"}' --json
-comvenio action call cai.verify.04.homepage \
-  --input '{"operation":"live","viewports":["mobile","desktop"],"audit":true,"wait_ms":500}' \
-  --json
 ```
 
 `cai.club.05.design` merges instead of replacing: a key that is set live and

@@ -60,11 +60,11 @@ bereitgestellte Domain und der offizielle Healthcheck-Host
 
 Der Remote-MCP unter `apps/mcp-server` enthält den
 Streamable-HTTP-Kern und einen ausführbaren Produktions-Bootstrap. Der
-Produktionskandidat `full_connector_v1` veröffentlicht 330 aus dem
-ausführbaren Runtime-Katalog abgeleitete Tools: zwölf minimierte Public-Reads,
-fünf geschützte Self-Service-Tools, den Club-Agent-Dialog, 307 freigegebene
-K7–K13-Fachaktionen, den zentralen Bestätigungsaufruf und zwei explizite
-Widget-Projektionen. Neben Verbindung, Rechten und sichtbaren Aktionen liefert
+Produktionskandidat `full_connector_v1` veröffentlicht seine Tools aus dem
+ausführbaren Runtime-Katalog: minimierte Public-Reads, geschützte
+Self-Service-Tools, den Club-Agent-Dialog, die freigegebenen Fachaktionen, den
+zentralen Bestätigungsaufruf und zwei explizite Widget-Projektionen. Die
+aktuelle Zahl steht im Bericht am Ende dieses Absatzes (`published_tool_count`). Neben Verbindung, Rechten und sichtbaren Aktionen liefert
 `cv_my_tasks_read` die persönlichen
 Aufgaben im gewünschten Zeitraum. `cv_my_task_reminder_write` zeigt, setzt oder löscht
 eine frei gewählte Aufgaben-Erinnerung ausschließlich für den verbundenen
@@ -232,10 +232,8 @@ Repository [TES-Factory/comvenio-skills](https://github.com/TES-Factory/comvenio
 Die Skills verwenden ausschließlich dieses CLI. Zugangsdaten gehören niemals
 in den Chat; `comvenio login` öffnet den sicheren Comvenio-OAuth-Flow.
 
-Community-/Channel-Moderation, ClubAgent-Administration und wesentliche
-Finanzabläufe sind derzeit keine CLI-Workflows. Rollen und Berechtigungen sind
-über `comvenio role` verfügbar. Eine eigene Domain wird in der Comvenio-Web-App
-angebunden.
+Auch Rollen, Berechtigungen und Finanzen gehen über Actions. Was es als Action nicht gibt, erledigt
+die Comvenio-Web-App, zum Beispiel die Anbindung einer eigenen Domain.
 
 ## Verwendung
 
@@ -297,13 +295,9 @@ Der Kunde gibt nur den Hostnamen ein — ohne `https://` und ohne Seitenpfad. DN
 
 ### Prüfung durch den Support-Agenten
 
-Ist die Domain in Comvenio **Aktiv**, kann der Agent die öffentliche Seite prüfen:
-
-```bash
-comvenio verify url https://www.mein-verein.de --json
-```
-
-Für eine kundeneigene Domain ist `verify url` mit der vollständigen Domain richtig. `verify homepage` prüft dagegen die verwaltete Comvenio-Standardadresse beziehungsweise einen Homepage-Entwurf.
+Ist die Domain in Comvenio **Aktiv**, öffnet der Agent die Seite unter der vollständigen Domain im
+Browser und sieht nach, ob sie über HTTPS lädt und den Verein zeigt. Vorher sagt ein Fehler noch
+nichts aus.
 
 Wenn Hilfe benötigt wird, fragt der Agent nur nach:
 
@@ -313,160 +307,48 @@ Wenn Hilfe benötigt wird, fragt der Agent nur nach:
 
 Der Agent fragt niemals nach dem Passwort des Domain-Anbieters und fordert den Kunden nicht auf, selbst etwas in Cloudflare oder einer Comvenio-Infrastrukturverwaltung einzurichten.
 
----
-## Veranstaltungen (`event`)
+## Bereiche und ihre Artikel
 
-Veranstaltungen können direkt angelegt oder als wiederverwendbare Vorlage mit
-einer Terminserie geplant werden. Jeder Befehl unterstützt `--json`.
+Alles Fachliche läuft über Actions, immer in denselben Schritten:
 
 ```bash
-# Eine Vorlage direkt erstellen
-comvenio event template create --title "Darttraining" --event-type training \
-  --visibility-scope member --organizer-type member --department-id <dept-id> --json
-
-# Wöchentliche Terminserie aus der Vorlage anlegen
-comvenio event series create <template-id> \
-  --start-time 2026-07-15T19:00:00+02:00 --frequency weekly --weekdays WE \
-  --duration-minutes 120 --json
-
-# Konkrete Termine für ein Zeitfenster erzeugen (idempotent)
-comvenio event series materialize <series-id> \
-  --start 2026-07-15T00:00:00+02:00 --end 2027-01-15T00:00:00+01:00 --json
-
-# Vorhandene Events weiterverwenden
-comvenio event template clone <event-id> --json
-comvenio event series promote-recurring <event-id> --frequency weekly --weekdays WE --json
-comvenio event series promote-yearly <event-id> --json
-
-# Einzeltermin aus einer Vorlage oder nächsten Jahrestermin erzeugen
-comvenio event template instantiate <template-id> --start-time <iso> --end-time <iso> --json
-comvenio event series next <series-id> --start-time <iso> --json
+comvenio action list                              # was diese Anmeldung darf
+comvenio action show cai.event.03.create          # Eingabefelder einer Action
+comvenio action call cai.event.01.list --json \
+  --input '{"range":{"from":"2026-08-01","to":"2026-09-01","timezone":"Europe/Berlin","from_inclusive":true,"to_exclusive":true}}'
 ```
 
-`event template list` zeigt Event-Vorlagen, `event series list|show` die vorhandenen
-Terminserien. Für komplexe Regeln kann `--rrule` statt `--frequency`, `--weekdays`,
-`--interval`, `--count` und `--until` verwendet werden.
+Eine Action, die etwas veröffentlicht, löscht oder schwer umkehrbar ändert, liefert zuerst eine
+Vorschau mit Ziel, Unterschied und Risiko. Ausgeführt wird sie erst mit
+`comvenio action confirm --preview-id <id> --confirmation-token=<token> --idempotency-key <key>`.
 
-Die CLI deckt außerdem Child-Events, Bereiche und Zuständigkeiten, Programm,
-Kontakte, Ressourcen, Anhänge, Tags, Einladungen, Anmeldungen, Sponsoring,
-Event-Design, DJ-Wünsche und externe Spielplan-Synchronisation ab. Die
-vollständige, eigenständige Referenz mit Payloads und Zuständigkeitsgrenzen steht
-in [`docs/veranstaltungen.md`](docs/veranstaltungen.md).
+Beispiele, Eingaben und Regeln je Bereich stehen in eigenen Artikeln, auch offline mit
+`comvenio help <thema>`:
 
-## Geländeplan (`plan`)
-
-Geländeplan eines Events lesen + agent-tauglich planen (alle Bodies ohne `club_id` —
-das Backend leitet es aus Event/Plan ab). Jeder Befehl kennt `--json`.
-
-```bash
-# Pläne / Aggregat
-comvenio plan list <event-id>                 # Pläne (scoped: Parent + Festtag)
-comvenio plan show <plan-id>                  # Aggregat: zones, tables, markers (Preview)
-comvenio plan create <event-id> --name "Hauptgelände" [--type gelaende|fluchtplan|festumzug|sonstiges]
-comvenio plan create <event-id> --name "Allgemein" --inherit   # V7: gilt für ALLE Festtage (nur Parent-Plan)
-
-# Zonen (Bereiche / Wege)
-comvenio plan zone list <plan-id>
-comvenio plan zone create <plan-id> --name "Bierzelt" --length 20 --width 10 [--rotation 90] [--color "#2e7d32"]
-comvenio plan zone create <plan-id> --name "Festumzug" --shape polyline \
-  --points "48.13,11.57;48.14,11.58;48.15,11.59" --arrow --line-weight 5   # V6.1
-comvenio plan zone link   <zone-id> --area <area-id>     # V6.1: Zone ↔ Event-Area (Public-Klick → Area des Tages)
-comvenio plan zone unlink <zone-id> --area <area-id>
-
-# Garnituren / Tische (Innenplanung)
-comvenio plan table create <plan-id> --length 2.2 --width 0.5 --furniture beer_set [--label "Verein X"] [--capacity 8]
-comvenio plan table duplicate <table-id>
-
-# Marker (POI)
-comvenio plan marker create <plan-id> --marker-type parking --label "Parken 1" [--lat .. --lng ..]
-comvenio plan marker create <plan-id> --marker-type stage --label "Festaufstellung" --club <club-id> --size 2  # V6.1+V7
-#   --size = Skalierungsfaktor (1=Standard, 1.5/2/3), --club = assigned_club_id, --logo = content-service File-ID
-
-# Detailplan eines Bereichs (Gebäude-Canvas, z. B. Bierzelt-Innenraum)
-comvenio plan detail <zone-id> --name "Zelt-Innen" --length 20 --width 10
-```
-
-> Marker-/Tisch-Logos via content-service hochladen (File-ID an `--logo`). Diese Logos
-> erscheinen NICHT in der öffentlichen Galerie und werden beim Löschen des Markers hart entfernt.
-
-## Tournament (`tournament`)
-
-V3-Turniere lesen + steuern (Gateway-Key `tournament`). Participant-Engine: ein Match
-paart Teilnehmer (Einzelspieler / Doppel / **Mannschaft**) über `TournamentMatchSide`,
-nie ein Team. Jeder Befehl kennt `--json`.
-
-```bash
-comvenio tournament series-list [--club <id>]     # Turnierserien des Clubs
-comvenio tournament series-create --file series.json   # Serie anlegen (POST /tournament-series)
-comvenio tournament series-update <series-id> --file series-update.json
-comvenio tournament series-delete <series-id>
-comvenio tournament execution-create <series-id> --file execution.json  # Ausführung aus Serie anlegen
-comvenio tournament list [--club <id>]            # Turniere des Clubs
-comvenio tournament show <id>                     # Turnier-Meta
-comvenio tournament update <id> --file tournament-update.json
-comvenio tournament delete <id>
-comvenio tournament status <id> --status registration  # Status setzen
-comvenio tournament participants <id>             # Teilnehmer (Art/Status)
-comvenio tournament mannschaft <id> --name "SV Motzing AH" [--kind team|individual|pair] [--seed 1]
-comvenio tournament start <id>                    # Spielplan generieren (Status → active)
-comvenio tournament matches <id>                  # Spielplan (Namen aus den Match-Sides)
-comvenio tournament standings <id>                # Tabelle (participant-basiert)
-comvenio tournament preview <id> [--open]         # self-contained HTML in Temp-Datei; --open öffnet den Browser
-
-# Auslosung + Spielplan
-comvenio tournament draw <id> --file plan.json    # Draw-Session anlegen (strategy=manual + fixed_assignments
-                                                  #   + knockout_config inkl. placement_mode direct|cross)
-comvenio tournament draw-confirm <id>             # aktuelle Session bestätigen → materialisiert Gruppen-Matches + K.O.-Bracket
-comvenio tournament schedule-generate <id> --match-minutes 15 --break-minutes 3 --field-count 2 \
-  --first-kickoff 2026-07-04T14:00:00Z [--dry-run] [--no-auto-book]   # automatischer Generator
-comvenio tournament match-schedule <match-id> --start 2026-07-04T14:00:00Z --end 2026-07-04T14:15:00Z \
-  --location "Feld 1" [--status proposed|booked] [--match-number 1]  # EXAKTE Zeit/Feld/Spielnummer
-comvenio tournament match-delete <match-id>       # Match löschen (Soft-Delete; z. B. vor Re-Draw)
-comvenio tournament redraw <id> --file plan.json  # Reset + alte Matches löschen + neu auslosen + bestätigen
-comvenio tournament match-result <match-id> --home 3 --away 1
-comvenio tournament match-result <match-id> --result-no-show --winner away
-comvenio tournament match-result <match-id> --result-no-contest
-comvenio tournament deadline <id> --phase group --at 2026-07-04T18:00:00Z
-```
-
-> `mannschaft` = Alias für `participant` mit Default `--kind team`; `individual` = Einzel, `pair` = Doppel.
-> `preview` rendert lokal. `draw-confirm` materialisiert additiv; für eine vollständige
-> Neuauslosung deshalb `redraw` verwenden. Serien-Create, Satzresultate,
-> Sonderwertungen und Ergebnis-Deadlines sind enthalten. Vollständige Payloads und
-> Workflows: [`docs/turniere.md`](docs/turniere.md).
-
-## Vereinsnews (`news`) + Dateien/Galerie (`data`)
-
-Vereinsnews als Rich-HTML verfassen, lokal ansehen und veröffentlichen — mit
-Bildern aus der Event-Galerie. Der bedienende Agent komponiert das Rich-HTML
-selbst (kein ai-service). Jeder Befehl kennt `--json`.
-
-```bash
-# Galerie eines Events + presigned Bild-URL (Header/Titelbild)
-comvenio data list --context event --context-id <event-id> --json   # context_label: gallery|gelaendeplan|…
-comvenio data url  <file_id> --json                                 # presigned URL (kein Download)
-comvenio data download <file_id> --out bild.jpg --json              # Datei lokal speichern
-
-# News schreiben: news.json komponieren, dann ansehen → veröffentlichen
-comvenio news preview --file news.json --open       # Backend-Vorschau-URL (echtes Layout, 30 Min); --local = Offline-Fallback
-comvenio news apply   --file news.json --draft      # Entwurf (nur Admins sichtbar)
-comvenio news publish <news-id>                     # Entwurf → öffentlich
-comvenio news apply   --file news.json --publish    # in einem Schritt live
-comvenio news list --json                           # Status je News: Entwurf/Live
-comvenio news video slideshow --params params.json --upload  # Video generieren (Remotion, lokal) + einbetten
-```
-
-> **Entwurf vs. veröffentlicht:** News sind per Default **Entwürfe** (`is_draft=true`,
-> nur Admins). `--publish` bzw. `news publish <id>` schaltet sie öffentlich. `news.json`:
-> `title`, `teaser`, `visibility_scope`, `content` (rich HTML), optional `cover_image_file_id`
-> (Titelbild) und `cover_url` (presigned, nur für die Vorschau). Vollständige
-> Referenzen: [`docs/vereinsnews.md`](docs/vereinsnews.md) und
-> [`docs/dateien.md`](docs/dateien.md).
+| Bereich | Artikel |
+|---|---|
+| Anmeldung, Vereinsprofil, Einstellungen, Design | [`docs/auth-club.md`](docs/auth-club.md) |
+| Vereins-Homepage | [`docs/homepage.md`](docs/homepage.md) |
+| Mitglieder, Familien, Mannschaften | [`docs/mitglieder-teams.md`](docs/mitglieder-teams.md) |
+| Rollen und Rechte | [`docs/rollen-rechte.md`](docs/rollen-rechte.md) |
+| Veranstaltungen, Vorlagen, Terminserien, Geländepläne | [`docs/veranstaltungen.md`](docs/veranstaltungen.md) |
+| Turniere | [`docs/turniere.md`](docs/turniere.md) |
+| Buchungen, Objekte, Gebäude, Räume | [`docs/buchungen-objekte.md`](docs/buchungen-objekte.md) |
+| Aufgaben | [`docs/aufgaben.md`](docs/aufgaben.md) |
+| Speisekarten, Zutaten, Einkaufslisten | [`docs/speisekarten.md`](docs/speisekarten.md) |
+| Sitzungen, Protokolle, Beschlüsse | [`docs/meetings.md`](docs/meetings.md) |
+| Vereinsnews | [`docs/vereinsnews.md`](docs/vereinsnews.md) |
+| Dateien und Galerien | [`docs/dateien.md`](docs/dateien.md) |
+| Sponsoring | [`docs/sponsoring.md`](docs/sponsoring.md) |
+| Finanzen | [`docs/finanzen.md`](docs/finanzen.md) |
+| Vereinsgebiet und Zonen | [`docs/zonen.md`](docs/zonen.md) |
+| Wochenvorschau | [`docs/wochenvorschau.md`](docs/wochenvorschau.md) |
+| Club-Agent | [`docs/club-agent.md`](docs/club-agent.md) |
 
 ## Konzept
 
-- **Token opak:** Das `cvn_`-Token wird vom CLI nie dekodiert. Gültigkeit prüft
-  ausschließlich der Server.
+- **Anmeldung:** Tokens liegen im Zugangsdatenspeicher des Betriebssystems, nie in der State-Datei.
+  Gültigkeit und Rechte prüft ausschließlich der Server.
 - **State-File:** `~/.comvenio-cli-state.json` (Merge-Semantik — wird nie ganz
   überschrieben). Ein Profil hält genau eine Anmeldung; eine zweite daneben
   (etwa PROD und DEV) über `COMVENIO_CLI_PROFILE=<profil>`, mit eigener Datei
@@ -474,7 +356,7 @@ comvenio news video slideshow --params params.json --upload  # Video generieren 
   ([`docs/auth-club.md`](docs/auth-club.md), „Zweite Anmeldung in einem eigenen Profil“).
 - **Agent-freundlich:** Jeder Command kennt `--json` (maschinenlesbar auf
   stdout). Fehler gehen auf stderr mit Exit-Code != 0
-  (`AuthError`→2, `HttpError`→3, sonst 1).
+  (2 bei der Anmeldung, sonst 1).
 - **Retry:** Nur GETs werden bei transienten Gateway-Fehlern (502/503/504/429)
   und Timeout (15s) bis zu 3× wiederholt. Mutationen nie.
 
