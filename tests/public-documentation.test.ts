@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { CLASSIC_COMMANDS, REMOVED_COMMANDS } from "../src/commands/removed.ts";
 
 const repositoryRoot = resolve(import.meta.dir, "..");
 const publicTextGlobs = [
@@ -32,6 +33,38 @@ describe("public documentation professionalism", () => {
       }
     }
 
+    expect(findings).toEqual([]);
+  });
+});
+
+// The first two files a person and an agent read (B-2026-12-22-18-243): they explained commands that no longer exist.
+describe("README.md and AGENTS.md follow the command surface", () => {
+  const entryFiles = ["README.md", "AGENTS.md"] as const;
+  const read = (file: string) => readFileSync(resolve(repositoryRoot, file), "utf8");
+
+  test("use no command the CLI no longer carries", () => {
+    const gone = [...CLASSIC_COMMANDS, ...Object.keys(REMOVED_COMMANDS)].join("|");
+    // As a call („comvenio news list“) and as a short form in backticks („`news preview`“).
+    const call = new RegExp(`comvenio (?:${gone})(?![\\w-])|\`(?:${gone}) [a-z][^\`]*\``, "gu");
+    const allowed = /gibt es im CLI nicht\n?\s*mehr/u;
+    const findings = entryFiles.flatMap((file) => read(file).split(/\n(?=\n|#)/u)
+      .filter((paragraph) => !allowed.test(paragraph))
+      .flatMap((paragraph) => [...paragraph.matchAll(call)].map((match) => `${file}: ${match[0]}`)));
+    expect(findings).toEqual([]);
+  });
+
+  test("name only actions that are offered and articles that exist", () => {
+    // The lists „Befehle und Actions“ are generated from the registry, checked by check:docs, and mark what nobody can call.
+    const catalog = [...new Bun.Glob("docs/*.md").scanSync({ cwd: repositoryRoot })].map(read).join("\n")
+      .split("\n").filter((line) => !line.endsWith(" · **noch nicht angeboten**")).join("\n");
+    const findings = entryFiles.flatMap((file) => {
+      const text = read(file);
+      const actions = [...text.matchAll(/cai\.[a-z-]+\.\d+[a-z0-9_.]*[a-z0-9]/gu)].map((match) => match[0])
+        .filter((id) => !catalog.includes(/\d$/u.test(id) ? `\`${id}.` : `\`${id}\``));
+      const articles = [...text.matchAll(/docs\/[\w./-]+\.md/gu)].map((match) => match[0])
+        .filter((path) => !existsSync(resolve(repositoryRoot, path)));
+      return [...actions, ...articles].map((missing) => `${file}: ${missing}`);
+    });
     expect(findings).toEqual([]);
   });
 });

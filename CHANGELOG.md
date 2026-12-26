@@ -9,6 +9,13 @@ Die Einträge folgen
 
 ### Fixed
 
+- README und AGENTS.md erklärten Befehle, die es nicht mehr gibt (`comvenio tournament`, `plan`, `event`, `news` und
+  andere). Beide beschreiben jetzt den Weg über die Actions und verweisen auf die Artikel; ein Test hält sie daran fest.
+  Befund B-2026-12-22-18-243.
+- 21 Actions standen in den Artikeln als benutzbar, obwohl der Connector sie noch nicht anbietet (etwa
+  `cai.verify.*`, `cai.member.06.import`, `cai.data.35`); ein Aufruf endete mit `ACTION_NOT_LISTED`. Die Listen
+  kennzeichnen sie jetzt mit „noch nicht angeboten“, die Texte nennen den Weg, den es gibt, und `check:docs` lehnt eine
+  Anleitung mit einer solchen Action ab. Befunde B-2026-12-22-27-193, B-2026-12-17-11-09.
 - Bricht die Verbindung ab, bevor die Antwort einer schreibenden Action ankommt, auch erst hinter dem Gateway, oder
   gehört die Antwort nicht zu dieser Anfrage oder ist nicht lesbar, melden `action confirm` und `action call` jetzt `OUTCOME_UNKNOWN` („Stand prüfen, nicht wiederholen“) statt
   `UNKNOWN_ERROR` oder `USAGE_ERROR`. Befund B-2026-12-22-18-143.

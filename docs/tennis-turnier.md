@@ -233,12 +233,12 @@ Web-App-Führung folgt, sobald UI-Spezifikationen mit Code-Ankern vorliegen.
 - `cai.tournament.20.matches` — list (lesen) · Scopes: `event.read`
 - `cai.tournament.21.matches_clear` — clear (ändern mit Bestätigung) · Scopes: `event.write`
 - `cai.tournament.22.reset` — reset (ändern mit Bestätigung) · Scopes: `event.write`
-- `cai.tournament.23.redraw` — redraw (ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.tournament.23.redraw` — redraw (ändern mit Bestätigung) · Scopes: `event.write` · **noch nicht angeboten**
 - `cai.tournament.24.standings` — show (lesen) · Scopes: `event.read`
-- `cai.tournament.25.preview` — export (ändern mit Bestätigung) · Scopes: `event.read`, `files.export`
+- `cai.tournament.25.preview` — export (ändern mit Bestätigung) · Scopes: `event.read`, `files.export` · **noch nicht angeboten**
 - `cai.tournament.26.draw` — create (ändern) · Scopes: `event.write`
 - `cai.tournament.27.draw_confirm` — confirm (ändern mit Bestätigung) · Scopes: `event.write`
-- `cai.tournament.28.schedule_generate` — generate (ändern mit Bestätigung) · Scopes: `event.write`
+- `cai.tournament.28.schedule_generate` — generate (ändern mit Bestätigung) · Scopes: `event.write` · **noch nicht angeboten**
 - `cai.tournament.29.match_schedule` — set (ändern) · Scopes: `event.write`
 - `cai.tournament.30.match_delete` — delete (ändern mit Bestätigung) · Scopes: `event.write`
 - `cai.tournament.31.match_result` — set (ändern) · Scopes: `event.write`
