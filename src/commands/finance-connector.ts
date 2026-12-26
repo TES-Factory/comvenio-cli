@@ -13,10 +13,13 @@
 // eines Jahres (`run tax-profile recalculate`), die Klärung eines Fehlbetrags von Hand
 // (`run money-account shortfall_resolve`) und jeder kritische Schritt an Zahlungstag und
 // Beleggruppe (`run payment-date …`, `run document-group …`) enden immer mit der Vorschau und dem
-// Befehl `comvenio action confirm …` — die Bestätigung gibt der Mensch ausdrücklich.
+// Befehl `comvenio action confirm …` — die Bestätigung gibt der Mensch ausdrücklich. Ein Storno endet
+// so, wenn es ein abgeschlossenes Jahr ändert oder sein Beleg nicht gespeichert wird (leftToPerson).
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+
+import { leftToPerson } from "@comvenio/connector-contracts";
 
 import type { CliConnectorClient } from "../mcp/client.ts";
 import { readJsonFile } from "../util/file.ts";
@@ -202,6 +205,12 @@ export async function callFinance(
   }
   if (!challenge || !key) return first;
   if (options.confirm === false) return { confirmation_required: true, idempotency_key: key, ...first };
+  if (leftToPerson(`${actionId}:${String(input.operation)}`, first.preview_effects)) {
+    return {
+      confirmation_required: true, idempotency_key: key, ...first,
+      next_step: `comvenio action confirm --preview-id ${challenge.preview_id} --confirmation-token=${challenge.confirmation_token} --idempotency-key ${key}`,
+    };
+  }
   return await client.confirm({ ...challenge, idempotency_key: key }) as JsonObject;
 }
 

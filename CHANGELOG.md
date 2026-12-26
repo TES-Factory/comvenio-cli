@@ -9,6 +9,10 @@ Die Einträge folgen
 
 ### Fixed
 
+- `comvenio finance run entry reverse`, `money-account transfer_reverse` und `transfer reverse` haben ein Storno, das ein
+  abgeschlossenes Jahr ändert, gleich nach der Vorschau selbst bestätigt; der Hinweis zum Jahr war nicht zu sehen. Jetzt
+  halten sie nach der Vorschau an und nennen den Befehl zur Bestätigung, ebenso, wenn der Finanzdienst einen mitgegebenen
+  Beleg nicht speichert. Ein Storno ohne abgeschlossenes Jahr läuft weiter in einem Befehl. Befund B-2026-12-22-28-337.
 - README und AGENTS.md erklärten Befehle, die es nicht mehr gibt (`comvenio tournament`, `plan`, `event`, `news` und
   andere). Beide beschreiben jetzt den Weg über die Actions und verweisen auf die Artikel; ein Test hält sie daran fest.
   Befund B-2026-12-22-18-243.
@@ -32,6 +36,18 @@ Die Einträge folgen
 
 ### Added
 
+- Geschützte Storni und Kurzform des Hinweises (Verträge finanz-fluss v1.5 und v1.6, finance-payment-notes-cli
+  v1.1): Ein Vermerk in ein oder aus einem geprüften Jahr braucht einen Beleg, ein abgeschlossenes Kassenbuch fällt nicht
+  unter null, der Steuerhinweis steht in Kurzform im Satz und voll in `tax_note`. Die Stornowege
+  `cai.finance.25.entry_correction` (`reverse`), `cai.finance.24.money_account` (`transfer_reverse`),
+  `cai.finance.27.department_transfer` (`reverse`) und `cai.finance.47.document_group` (`reverse`) fragen in der Vorschau
+  die Prüfroute `…/reverse/check`, nennen berührte abgeschlossene Jahre und Folgejahre (`OPENING`), senden erst beim
+  Bestätigen `confirmed_closed_plan_ids` und nehmen `receipt_file_id` als neues Eingabefeld; ohne Prüfroute (älterer
+  Dienst) wie bisher. Speichert der Dienst einen mitgegebenen Beleg nicht am Storno (ohne Prüfroute oder ohne berührtes
+  abgeschlossenes Jahr), sagt es die Vorschau. Über 1.000 Zeichen zeigt die Vorschau die Kurzform (Gruppe als Anzahl mit Summe, Mitglieder in
+  `preview_effects`); passt auch sie nicht, `CONFLICT` mit `closed_period_hint_too_long`. Ein älteres CLI, das ein Storno in
+  ein abgeschlossenes Jahr selbst bestätigen würde, bekommt keine Bestätigung (`cli_update_required`). `cai.finance.28`
+  (`reconciliation`) gibt `explained_deviations[]` ohne `reason` aus.
 - Zahlungstagsvermerk in ein abgeschlossenes Jahr (Vertrag finanz-fluss v1.4 § 3): Die Vorschau von
   `cai.finance.46.payment_date` und `cai.finance.47.document_group` (Operation `note`) fragt die neue Prüfroute des
   Finanzdienstes (`POST …/payment-date-correction/check`, schreibt nichts) mit dem Körper, den der Vermerk senden wird.

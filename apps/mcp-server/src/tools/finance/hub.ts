@@ -35,7 +35,7 @@ import { z } from "zod";
 
 import { ANSWER_WITHHELD, addK14Handler, assertHerkunft, assertTenant, request, sendKeepingKey } from "./handlers.ts";
 import {
-  bodyOf, DOCUMENT_GROUP_NOTE_FIELDS, DOCUMENT_GROUP_SHAPES, entryAnswer, groupAnswer, MAX_CLOSED_PERIODS, noteBody, paymentNotesCheck, PAYMENT_DATE_NOTE_FIELDS,
+  bodyOf, DOCUMENT_GROUP_NOTE_FIELDS, DOCUMENT_GROUP_REVERSE_FIELDS, DOCUMENT_GROUP_SHAPES, reversalBody, reversalInputCheck, entryAnswer, groupAnswer, MAX_CLOSED_PERIODS, noteBody, noteRefusedAfterPreview, paymentNotesCheck, PAYMENT_DATE_NOTE_FIELDS,
   PAYMENT_DATE_SHAPES, PREFLIGHT, verifyGroupShow,
 } from "./payment-notes.ts";
 import { accountTransferShow, periodDefaults, readTaxProfileMarked, recalculationTokens, transferAccounts, transferCheck, transferDateDefault, unplannedCheck } from "./preview.ts";
@@ -167,8 +167,22 @@ interface Op {
   answerRequired?: true;
   /** A read whose route an older service lacks: its 404 after the preflight is this answer (v1.3 § 3). */
   onNotFound?: (input: JsonObject) => JsonValue;
+  /** Sees a refusal of the sent write before it is thrown (finanz-fluss v1.5 § 6 no. 3: attaches the sentence). */
+  onRefusal?: (cause: unknown) => void;
 }
 
+/** finanz-fluss v1.5 § 6 no. 4: explained_deviations[] without reason; every other field unchanged. */
+function withoutDeviationReasons(value: JsonValue): JsonValue {
+  if (value === null || typeof value !== "object" || Array.isArray(value) || !Array.isArray(value.explained_deviations)) return value;
+  return {
+    ...value,
+    explained_deviations: value.explained_deviations.map((row) => {
+      if (row === null || typeof row !== "object" || Array.isArray(row)) return row;
+      const { reason: _reason, ...rest } = row;
+      return rest;
+    }),
+  };
+}
 function str(input: JsonObject, key: string): string { const value = input[key]; if (typeof value !== "string") throw new Error(`${key} fehlt.`); return value; }
 function int(input: JsonObject, key: string): number { const value = input[key]; if (typeof value !== "number" || !Number.isInteger(value)) throw new Error(`${key} fehlt.`); return value; }
 function payload(input: JsonObject): JsonValue { return (input.data ?? {}) as JsonValue; }
@@ -714,6 +728,8 @@ const transferOwn = {
     await accountTransferShow(client, context, str(input, "transfer_id"));
   },
 };
+// The club's accounts: the hint of a protected reversal names each account by kind and IBAN end (v1.6 § 4 no. 2).
+const ACCOUNTS_READ = "/clubs/{club_id}/money-accounts";
 const grantPath = (input: JsonObject) => `/money-accounts/${str(input, "account_id")}/grants/${str(input, "node_kind")}/${str(input, "node_id")}`;
 const grantKind = z.enum(["DEPARTMENT", "TEAM"]);
 // buchhaltung-13-04 DC-3: Knotenart und Knoten gehören zusammen — der Fehler
@@ -1013,7 +1029,9 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     { op: "transfers", method: "GET", template: "/clubs/{club_id}/account-transfers", path: (i) => `${club(i)}/account-transfers`, risk: "read", shape: { money_account_id: uuid.optional(), plan_id: uuid.optional() }, query: (i) => optional(i, ["money_account_id", "plan_id"]), multiDepartment: true },
     { op: "transfer_show", method: "GET", template: "/clubs/{club_id}/account-transfers/{transfer_id}", path: (i) => `${club(i)}/account-transfers/${str(i, "transfer_id")}`, risk: "read", shape: { transfer_id: uuid }, multiDepartment: true },
     { op: "transfer_create", method: "POST", template: "/clubs/{club_id}/account-transfers", path: (i) => `${club(i)}/account-transfers`, risk: "critical", shape: { data }, body: payload, check: transferCheck, prepare: async (i) => transferDateDefault(i), preflight: transferAccountsOwn, multiDepartment: true },
-    { op: "transfer_reverse", method: "POST", template: "/clubs/{club_id}/account-transfers/{transfer_id}/reverse", path: (i) => `${club(i)}/account-transfers/${str(i, "transfer_id")}/reverse`, risk: "critical", shape: { transfer_id: uuid, data }, body: payload, preflight: transferOwn, multiDepartment: true },
+    // finanz-fluss v1.6 § 4 no. 2: a protected reversal — the preview reads the check route, the
+    // confirmed call sends confirmed_closed_plan_ids of that preview and the receipt of the call.
+    { op: "transfer_reverse", method: "POST", template: "/clubs/{club_id}/account-transfers/{transfer_id}/reverse", path: (i) => `${club(i)}/account-transfers/${str(i, "transfer_id")}/reverse`, risk: "critical", shape: { transfer_id: uuid, data, receipt_file_id: uuid.optional() }, body: reversalBody, check: reversalInputCheck, previews: "/clubs/{club_id}/account-transfers/{transfer_id}/reverse/check", reads: ACCOUNTS_READ, onRefusal: noteRefusedAfterPreview, preflight: transferOwn, multiDepartment: true },
     // finanz-fluss v1.1a § 6.5: the cash shortfall cases of the club. The service opens and closes
     // a case; a person assigns, resolves by hand (count, reason, evidence) or reopens it. Every
     // route needs „Finanzen verwalten“, the reading ones too: a case names the responsible person
@@ -1054,7 +1072,9 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     // Mal den Posten „Ungeplant · <Rubrik>“ an (D46); die Vorschau sagt, ob.
     { op: "entry_create_unplanned", method: "POST", template: `${BY_ID}/entries/unplanned`, path: (i) => `${byId(i)}/entries/unplanned`, risk: "critical", shape: { plan_id: uuid, data }, body: payload, check: unplannedCheck, multiDepartment: true },
     // Ein Storno ist eine neue, festgeschriebene Gegenbuchung — nicht umkehrbar.
-    { op: "reverse", method: "POST", template: "/entries/{entry_id}/reverse", path: (i) => `/entries/${str(i, "entry_id")}/reverse`, risk: "critical", shape: { entry_id: uuid, data }, body: payload, preflight: entryOwn },
+    // finanz-fluss v1.6 § 4 no. 2: a protected reversal (check route, confirmation, receipt). A booking
+    // of a source is not refused here: the service takes it with an open objection of the system (§ 2.10 no. 7.5).
+    { op: "reverse", method: "POST", template: "/entries/{entry_id}/reverse", path: (i) => `/entries/${str(i, "entry_id")}/reverse`, risk: "critical", shape: { entry_id: uuid, data, receipt_file_id: uuid.optional() }, body: reversalBody, check: reversalInputCheck, previews: "/entries/{entry_id}/reverse/check", reads: ACCOUNTS_READ, onRefusal: noteRefusedAfterPreview, preflight: entryOwn },
     { op: "receipt", method: "PUT", template: "/entries/{entry_id}/receipt", path: (i) => `/entries/${str(i, "entry_id")}/receipt`, risk: "write", shape: { entry_id: uuid, data }, body: payload, preflight: entryOwn,
       // A 307/308 would send the PUT a second time (Gegenlesen 649702f4, 3); once sent, the key
       // keeps the write, so a repeated call never sends it again (Gegenlesen e440dfc4, 3).
@@ -1153,14 +1173,18 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
       op: step, method: "POST", template: `/clubs/{club_id}/department-transfers/{transfer_id}/${step}`, path: (i) => `${club(i)}/department-transfers/${str(i, "transfer_id")}/${step}`,
       risk: "critical", shape: { transfer_id: uuid, data: data.optional() }, body: (i) => (i.data ?? {}) as JsonValue, multiDepartment: true,
     })),
-    { op: "reverse", method: "POST", template: "/clubs/{club_id}/department-transfers/{transfer_id}/reverse", path: (i) => `${club(i)}/department-transfers/${str(i, "transfer_id")}/reverse`, risk: "critical", shape: { transfer_id: uuid, data }, body: payload, multiDepartment: true },
+    // finanz-fluss v1.6 § 4 no. 2: a protected reversal (check route, confirmation, receipt).
+    { op: "reverse", method: "POST", template: "/clubs/{club_id}/department-transfers/{transfer_id}/reverse", path: (i) => `${club(i)}/department-transfers/${str(i, "transfer_id")}/reverse`, risk: "critical", shape: { transfer_id: uuid, data, receipt_file_id: uuid.optional() }, body: reversalBody, check: reversalInputCheck, previews: "/clubs/{club_id}/department-transfers/{transfer_id}/reverse/check", reads: ACCOUNTS_READ, onRefusal: noteRefusedAfterPreview, multiDepartment: true },
   ] },
   "cai.finance.28.plan_result": { source: "plan-result", ops: [
     { op: "result", method: "GET", template: `${BY_ID}/result`, path: (i) => `${byId(i)}/result`, risk: "read", shape: { plan_id: uuid }, multiDepartment: true },
     // finanz-fluss v1 § 8 with v1.1a: from the result of the year to the change of its money, at
     // as_of (default: end of the plan) and as recorded at as_recorded. Reads only.
     { op: "reconciliation", method: "GET", template: `${BY_ID}/reconciliation`, path: (i) => `${byId(i)}/reconciliation`, risk: "read",
-      shape: { plan_id: uuid, as_of: calendarDate.optional(), as_recorded: recordedAt.optional() }, query: (i) => optional(i, ["as_of", "as_recorded"]), multiDepartment: true },
+      shape: { plan_id: uuid, as_of: calendarDate.optional(), as_recorded: recordedAt.optional() }, query: (i) => optional(i, ["as_of", "as_recorded"]), multiDepartment: true,
+      // finanz-fluss v1.5 § 6 no. 4: no reason of an explained deviation leaves the connector, at
+      // every kind; correction_id points to it. Not over the privacy list: reason is a code elsewhere.
+      map: withoutDeviationReasons },
     { op: "open_items", method: "GET", template: `${BY_ID}/open-items`, path: (i) => `${byId(i)}/open-items`, risk: "read", shape: { plan_id: uuid } },
     { op: "open_item_create", method: "POST", template: `${BY_ID}/open-items`, path: (i) => `${byId(i)}/open-items`, risk: "write", shape: { plan_id: uuid, data }, body: payload },
     { op: "open_item_update", method: "PATCH", template: `${BY_ID}/open-items/{item_id}`, path: (i) => `${byId(i)}/open-items/${str(i, "item_id")}`, risk: "write", shape: { plan_id: uuid, item_id: uuid, data }, body: payload },
@@ -1462,7 +1486,8 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
       // finanz-fluss v1.4 § 3: the preview reads the check route (writes nothing); the confirmed
       // note carries confirmed_closed_plan_ids of that preview, never an input.
       body: noteBody(PAYMENT_DATE_NOTE_FIELDS), previews: `${ENTRY}/payment-date-correction/check`, reads: ACCOUNTS,
-      preflight: { template: ENTRY, check: PREFLIGHT.entryNote }, keepsKeyAfterSend: true, noRedirect: true, map: entryAnswer("note") },
+      // finanz-fluss v1.5 § 6 no. 3: a receipt or cash refusal after the preview means the state changed.
+      preflight: { template: ENTRY, check: PREFLIGHT.entryNote }, keepsKeyAfterSend: true, noRedirect: true, onRefusal: noteRefusedAfterPreview, map: entryAnswer("note") },
   ] },
   // Contract finance-payment-notes-cli v1 § 2.2: the payment groups. Club context only (§ 1): a
   // note of a reversed group writes at its group of reversals too. Every group operation proves
@@ -1489,11 +1514,13 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
       shape: DOCUMENT_GROUP_SHAPES.approve, body: bodyOf(["note"]), preflight: { template: GROUP, check: PREFLIGHT.group }, reads: GROUP_READS, ...groupWrite, map: groupAnswer("approve") },
     // The answer is the new group of reversals of exactly this group (§ 4.2).
     { op: "reverse", method: "POST", template: `${GROUP}/reverse`, path: (i) => `${groupPath(i)}/reverse`, risk: "critical", clubWide: true,
-      shape: DOCUMENT_GROUP_SHAPES.reverse, body: bodyOf(["reason", "booking_date"]), preflight: { template: GROUP, check: PREFLIGHT.group }, reads: GROUP_READS, ...groupWrite, map: groupAnswer("reverse") },
+      // finanz-fluss v1.6 § 2.9 no. 2, § 4 no. 2: one confirmation and one receipt for the whole group.
+      shape: DOCUMENT_GROUP_SHAPES.reverse, body: noteBody(DOCUMENT_GROUP_REVERSE_FIELDS), previews: `${GROUP}/reverse/check`,
+      preflight: { template: GROUP, check: PREFLIGHT.group }, reads: GROUP_READS, ...groupWrite, onRefusal: noteRefusedAfterPreview, map: groupAnswer("reverse") },
     { op: "note", method: "POST", template: `${GROUP}/payment-date-correction`, path: (i) => `${groupPath(i)}/payment-date-correction`, risk: "critical", clubWide: true,
       shape: DOCUMENT_GROUP_SHAPES.note, check: (i, c) => paymentNotesCheck("cai.finance.47.document_group", "note", i, c),
       body: noteBody(DOCUMENT_GROUP_NOTE_FIELDS), previews: `${GROUP}/payment-date-correction/check`,
-      preflight: { template: GROUP, check: PREFLIGHT.groupNote }, reads: GROUP_READS, ...groupWrite, map: groupAnswer("note") },
+      preflight: { template: GROUP, check: PREFLIGHT.groupNote }, reads: GROUP_READS, ...groupWrite, onRefusal: noteRefusedAfterPreview, map: groupAnswer("note") },
   ] },
   // Contract finance-audit-assignment v1 § 3, § 8: a member is assigned one budget year to audit.
   // Club context only; the service lets only the club-wide write right (manage_finances,
@@ -1781,9 +1808,16 @@ const noteKindOut = z.enum(["DAY", "CLARIFICATION", "WITHDRAWAL"]);
 const CLOSED_PERIOD = z.object({
   plan_id: uuid, year: z.number().int().min(1900).max(2999), department_id: uuid.nullable(), period_start: calendarDay, period_end: calendarDay,
   closed_at: isoTime, audit_state: z.enum(["NOT_AUDITED", "IN_PROGRESS", "AUDITED"]), audit_confirmations: count, audit_required: count,
-  money_account_id: uuid, direction: z.enum(["INTO", "OUT_OF", "WITHIN"]), amount_cents: z.number().int(), entry_ids: z.array(uuid).min(1).max(1000),
+  // finanz-fluss v1.6 § 2.10 no. 2, § 2.11: OPENING names a closed following year whose opening changes.
+  money_account_id: uuid, direction: z.enum(["INTO", "OUT_OF", "WITHIN", "OPENING"]), amount_cents: z.number().int(), entry_ids: z.array(uuid).min(1).max(1000),
+  // finanz-fluss v1.5 § 4 no. 2: only from a service after v1.5.
+  money_account_kind: z.enum(["BANK", "CASH", "PAYMENT_PROVIDER"]).optional(), receipt_required: z.boolean().optional(),
 }).strict();
-const closedFields = { closed_periods: z.array(CLOSED_PERIOD).max(MAX_CLOSED_PERIODS).optional(), closed_plan_ids: z.array(uuid).max(1000).optional() };
+const closedFields = {
+  closed_periods: z.array(CLOSED_PERIOD).max(MAX_CLOSED_PERIODS).optional(), closed_plan_ids: z.array(uuid).max(1000).optional(),
+  // v1.5 § 6 no. 2: the full tax note of the service, a fixed sentence (§ 4 no. 3).
+  tax_note: z.string().max(2000).nullable().optional(),
+};
 function paymentNotesOutput(actionId: string, source: string, operations: readonly [string, ...string[]], read: z.ZodType): z.ZodType {
   const base = z.object({ type: z.literal("backend_mutation"), action_id: z.literal(actionId), operation: z.enum(operations), target: z.string().max(64), external_effect: z.enum(["none", "comvenio_private", "comvenio_public"]) }).strict();
   const change = actionId === "cai.finance.46.payment_date"
@@ -1795,6 +1829,8 @@ function paymentNotesOutput(actionId: string, source: string, operations: readon
       type: z.literal("document_group_change"), group: GROUP_FACTS.nullable(), other_group: GROUP_FACTS.nullable(), account_label: z.string().max(80).nullable(),
       joining: z.array(ENTRY_FACTS).max(25), leaving: z.array(uuid).max(1000), new_payment_date: calendarDay.nullable(), kind: noteKindOut.nullable(),
       final: z.boolean(), fixes_open_members: z.boolean(), origin_becomes_entered: z.boolean(), never_deleted: z.boolean(), ...closedFields,
+      // finanz-fluss v1.6 F-28: a receipt of a group reversal the service before v1.6 cannot store.
+      receipt_stored: z.literal(false).optional(),
     }).strict();
   return z.union([
     z.object({
@@ -1960,7 +1996,9 @@ const MAX_EXPORT_BYTES = 20 * 1024 * 1024;
 // An input the connector refuses gets no preview: the refusal comes before the reads of the
 // preview and before any confirmation (finanz-fluss v1.3, Gegenlesen 704caf8d..51b24773, 9).
 // Only checks that read nothing and change nothing.
-const CHECK_BEFORE_PREVIEW = new Set(["cai.finance.34.investment_funding:decision_create", "cai.finance.34.investment_funding:instalment_book"]);
+// finanz-fluss v1.6 § 4 no. 2: the club check of the entry or transfer before the preview reads its check route.
+const CHECK_BEFORE_PREVIEW = new Set(["cai.finance.34.investment_funding:decision_create", "cai.finance.34.investment_funding:instalment_book",
+  "cai.finance.25.entry_correction:reverse", "cai.finance.24.money_account:transfer_reverse", "cai.finance.27.department_transfer:reverse"]);
 /**
  * Before the preview of a decision or an instalment: the input check, and — where the preview
  * reads (client given) — the ownership check of the execution: the case, or the loan of the
@@ -2028,13 +2066,16 @@ for (const [id, spec] of Object.entries(ACTIONS)) {
       const body = op.body ? { body: op.body(input, context) } : {};
       const ifMatch = op.ifMatch?.(input, context);
       const idempotencyKey = op.idempotencyKey?.(input, context);
-      const send = () => request(client, context, op.method, op.path(input), {
+      const sendOnce = () => request(client, context, op.method, op.path(input), {
         ...body,
         ...(query && Object.keys(query).length ? { query } : {}),
         ...(op.noRedirect ? { redirect: "manual" as const } : {}),
         ...(ifMatch !== undefined ? { if_match: ifMatch } : {}),
         ...(idempotencyKey !== undefined ? { idempotency_key: idempotencyKey } : {}),
       });
+      const send = op.onRefusal
+        ? async () => { try { return await sendOnce(); } catch (cause) { op.onRefusal!(cause); throw cause; } }
+        : sendOnce;
       const shape = (value: JsonValue): JsonValue => {
         if (op.method === "DELETE" && value === null && !op.answerRequired) return { deleted: true };
         const safe = redactFinanceValue(assertTenant(value, context, !op.multiDepartment));

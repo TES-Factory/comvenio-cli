@@ -1032,7 +1032,9 @@ describe("buchhaltung-14-02: Kontoübertrag", () => {
   });
 
   test("TC-04: transfer_reverse zeigt Journalnummern; ein Fehler des Dienstes kommt mit Code an", async () => {
-    const answer = (call: ComvenioApiRequest): JsonValue => call.path.endsWith("/money-accounts") ? accounts : transfer;
+    // finanz-fluss v1.6 § 2.10 no. 5: the check route of the reversal touches no closed year here.
+    const unprotected = { confirmation_required: false, closed_plan_ids: [], closed_periods: [], refusals: [], cash_shortfalls: [], tax_note: null };
+    const answer = (call: ComvenioApiRequest): JsonValue => call.path.endsWith("/money-accounts") ? accounts : call.path.endsWith("/reverse/check") ? unprotected : transfer;
     const { calls, client } = recording(answer);
     const result = await createK14ToolSet({ client, write_safety: allowWrites }).execute({
       action_id: "cai.finance.24.money_account",
@@ -1043,7 +1045,8 @@ describe("buchhaltung-14-02: Kontoübertrag", () => {
     expect(effects.find((effect) => effect.type === "account_transfer_reversal")).toMatchObject({
       transfer_read: true, status: "BOOKED", amount_cents: 4700000, from_journal_number: 41, to_journal_number: 42, reason: "Falscher Betrag",
     });
-    expect(calls.some((call) => call.method === "POST")).toBe(false);
+    // Only the check route (writes nothing) before the confirmation.
+    expect(calls.filter((call) => call.method === "POST").map((call) => call.path)).toEqual([`/clubs/${clubId}/account-transfers/${transferId}/reverse/check`]);
 
     const refusing: ComvenioApiClient = {
       timeout_ms: 15_000,

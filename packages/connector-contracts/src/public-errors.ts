@@ -305,6 +305,12 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
   closed_period_confirmation_required: { code: "VALIDATION_FAILED", de: "Es wurde nichts geschrieben. Der Stand hat sich seit der Vorschau geändert; bitte die Vorschau neu anfordern.", en: "Nothing was written. The state changed since the preview; request a new preview." },
   // finanz-fluss v1.4 § 3 no. 4, the connector's own: the finance-service has no check route for
   // closed years yet (404/405); the note is not sent, because the service could write it without a confirmation.
+  // finanz-fluss v1.6 § 3 no. 5, the connector's own: the hint to a closed year does not fit the
+  // confirmation even in its short form; no confirmation is offered, nothing was written.
+  closed_period_hint_too_long: { code: "CONFLICT", de: "Der Hinweis zum abgeschlossenen Jahr passt auch gekürzt nicht in die Bestätigung (über 1.000 Zeichen). Es wurde nichts geschrieben. Den Vorgang bitte in kleinere Schritte teilen oder melden.", en: "The hint to the closed year does not fit the confirmation even when shortened (over 1,000 characters). Nothing was written. Split the step into smaller ones or report it." },
+  // finanz-fluss v1.6 § 2.10 no. 1, the connector's own: a CLI that would confirm a reversal into a closed year by itself
+  // (person-confirmation.ts) gets no confirmation.
+  cli_update_required: { code: "CONFLICT", de: "Es wurde nichts geschrieben. Diesen Schritt muss ein Mensch nach der Vorschau bestätigen, und diese Fassung des Comvenio-CLI hält dafür nicht an. Das CLI bitte aktualisieren und den Befehl erneut aufrufen.", en: "Nothing was written. A person has to confirm this step after the preview, and this version of the Comvenio CLI does not stop for it. Update the CLI and run the command again." },
   closed_period_check_missing: { code: "CONFLICT", de: "Es wurde nichts geschrieben. Der Finanzdienst kennt die Prüfung auf abgeschlossene Jahre noch nicht.", en: "Nothing was written. The finance service does not know the check for closed years yet." },
   recording_clock_behind: { code: "CONFLICT", de: "Es wurde nichts geschrieben. Bitte den Vorgang in einigen Minuten erneut starten.", en: "Nothing was written. Start the step again in a few minutes." },
   // finance-service 503 switch_evidence_unavailable, read as CONFLICT by the client (finanz-fluss
@@ -641,6 +647,20 @@ function reasonPlace(code: PublicErrorCode, reason: string | null | undefined): 
 export function publicCopyKeys(keys: unknown): string[] {
   if (!Array.isArray(keys)) return [];
   return keys.filter((key): key is string => typeof key === "string" && (key === "?" || /^[A-Za-z0-9_.-]{1,100}$/u.test(key))).slice(0, 10);
+}
+
+/**
+ * The sentences a connector refusal carries beside its code (finanz-fluss v1.5 § 6 no. 3, no. 5):
+ * one printable line each, at most 400 characters, at most four. A longer one is never cut; it is
+ * left out. The connector builds them only from checked fields, never from a service's text.
+ */
+export function publicRefusalNotes(notes: unknown): string[] {
+  if (!Array.isArray(notes)) return [];
+  return notes
+    .filter((note): note is string => typeof note === "string")
+    .map((note) => note.trim())
+    .filter((note) => note.length > 0 && note.length <= 400 && !/[\u0000-\u001f\u007f]/u.test(note))
+    .slice(0, 4);
 }
 
 /** The field names of a FIELD_NOT_SAVED answer that may be shown: names only, at most 32. */

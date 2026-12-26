@@ -9,10 +9,14 @@ import type {
 import { isUnreadableSuccess, type ComvenioApiClient } from "@comvenio/comvenio-client";
 import {
   ACTION_CONFIRM_INPUT_SCHEMA,
+  CLI_UPDATE_REQUIRED,
   CONFIRMATION_WIDGET_SCHEMA,
+  PERSON_BY_EFFECTS,
+  cliStopsForPerson,
   createConnectorError,
   createProviderNeutralResult,
   isConnectorError,
+  leftToPerson,
   type ImageContent,
   type JsonValue,
   type OAuthScope,
@@ -343,10 +347,17 @@ const FREE_PREVIEW_PATH = /^\/clubs\/([0-9A-Fa-f-]{36})\/tax-profiles\/\d{4}\/re
 // finanz-fluss v1.4 § 2 no. 3: the check route of a payment-date note runs the way of the note up
 // to its check point and always rolls back — no link, version, log or deviation row. Its body is
 // the body of the note; the club check of entry or group ran before (preflight of the preview).
-const FREE_CHECK_PATH = /^\/(?:entries|document-groups)\/[0-9A-Fa-f-]{36}\/payment-date-correction\/check$/u;
+// finanz-fluss v1.6 § 2.10 no. 5: the same for the check route of a reversal of an entry or a group.
+const FREE_CHECK_PATH = /^\/(?:entries|document-groups)\/[0-9A-Fa-f-]{36}\/(?:payment-date-correction|reverse)\/check$/u;
+// finanz-fluss v1.6 § 2.10 no. 5: the check route of a reversal of a transfer, bound to the club of the call.
+const FREE_TRANSFER_CHECK_PATH = /^\/clubs\/([0-9A-Fa-f-]{36})\/(?:account|department)-transfers\/[0-9A-Fa-f-]{36}\/reverse\/check$/u;
 export function writesNothing(request: Parameters<ComvenioApiClient["request"]>[0]): boolean {
   if (request.writes_nothing === true && request.method === "POST" && request.redirect === "manual" && request.service === "finance"
     && request.query === undefined && FREE_CHECK_PATH.test(request.path)) return true;
+  const transferClub = FREE_TRANSFER_CHECK_PATH.exec(request.path)?.[1];
+  if (request.writes_nothing === true && request.method === "POST" && request.redirect === "manual" && request.service === "finance"
+    && request.query === undefined && transferClub !== undefined && typeof request.context.club_id === "string"
+    && transferClub.toLowerCase() === request.context.club_id.toLowerCase()) return true;
   const club = FREE_PREVIEW_PATH.exec(request.path)?.[1];
   return request.writes_nothing === true && request.method === "POST" && request.redirect === "manual"
     && request.service === "finance" && request.query === undefined
@@ -1136,6 +1147,9 @@ const PREVIEW_EFFECTS_OF_OPERATION_IN_META: ReadonlySet<string> = new Set([
   // finanz-fluss v1.4 § 3 no. 1: the closed plans a payment-date note touches (closed_periods,
   // closed_plan_ids) travel beside the hint of the sentence.
   "cai.finance.46.payment_date:note", "cai.finance.47.document_group:note",
+  // finanz-fluss v1.6 § 4 no. 2: the closed plans a reversal touches, and the members of a group (payment-notes-cli v1.1 § 2).
+  "cai.finance.25.entry_correction:reverse", "cai.finance.24.money_account:transfer_reverse",
+  "cai.finance.27.department_transfer:reverse", "cai.finance.47.document_group:reverse",
 ]);
 
 function confirmationWidgetResult(input: {
@@ -2071,7 +2085,7 @@ export function registerFullDomainRuntime(input: {
             "comvenio/actionId": definition.action_id,
             securitySchemes: structuredClone(securitySchemes),
           },
-        }, async (arguments_) => {
+        }, async (arguments_, extra) => {
           const parsed = inputSchema.parse(arguments_) as {
             input: unknown;
             idempotency_key?: string;
@@ -2114,6 +2128,19 @@ export function registerFullDomainRuntime(input: {
                   message: "Die Wirkungsvorschau gehört zu keiner kritischen Teilaktion.",
                   request_id: input.context.request_id,
                   retryable: false,
+                });
+              }
+              // An older CLI confirms these reversals by itself (person-confirmation.ts): without a person
+              // no closed year changes, so it gets no confirmation.
+              const step = `${canonicalDefinition.action_id}:${operation.operation}`;
+              if (input.context.surface === "cli" && PERSON_BY_EFFECTS.has(step)
+                && leftToPerson(step, preview.effects) && !cliStopsForPerson(extra._meta)) {
+                throw createConnectorError({
+                  code: "CONFLICT",
+                  message: "Diese Fassung des CLI hält vor der Bestätigung nicht für einen Menschen an.",
+                  request_id: input.context.request_id,
+                  retryable: false,
+                  detail: CLI_UPDATE_REQUIRED,
                 });
               }
               await domainConfirmationRouter.register({

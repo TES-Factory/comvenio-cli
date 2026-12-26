@@ -130,6 +130,11 @@ export const FINANCE_DETAIL_CODES: ReadonlySet<string> = new Set([
   // The connector's own (v1.4 § 3 no. 4): the check route is missing (older service, 404/405);
   // the note is not sent.
   "closed_period_check_missing",
+  // The connector's own (finanz-fluss v1.6 § 3 no. 5): even the short form of the hint exceeds
+  // 1,000 characters; no confirmation, nothing sent.
+  "closed_period_hint_too_long",
+  // The connector's own (finanz-fluss v1.6 § 2.10 no. 1): an older CLI would confirm the reversal by itself.
+  "cli_update_required",
   "cash_shortfall_open", "cash_shortfall_evidence_required", "cash_shortfall_reason_required",
   "cash_shortfall_transition_invalid", "cash_shortfall_filter_invalid",
   // finanz-fluss v1.2 (Z4.1): project links, take-over, completion, classification, reassign.
