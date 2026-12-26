@@ -1,21 +1,21 @@
 {
  "pruefungen": [
-  {"gegenstand": "PRUEF-1", "stichtag": "2026-12-25"},
-  {"gegenstand": "GRENZ-1", "stichtag": "2026-12-25"},
-  {"gegenstand": "RECHT-1", "stichtag": "2026-12-25"},
-  {"gegenstand": "RECHT-2", "stichtag": "2026-12-25"},
-  {"gegenstand": "STAND-1", "stichtag": "2026-12-25"},
-  {"gegenstand": "LISTE-1", "stichtag": "2026-12-25"},
-  {"gegenstand": "LISTE-2", "stichtag": "2026-12-25"},
-  {"gegenstand": "LEER-1", "stichtag": "2026-12-25"},
-  {"gegenstand": "FAM-1", "stichtag": "2026-12-25"},
-  {"gegenstand": "NAME-1", "stichtag": "2026-12-25"},
-  {"gegenstand": "MENGE-1", "stichtag": "2026-12-25"},
-  {"gegenstand": "ALLE-1", "stichtag": "2026-12-25"},
-  {"gegenstand": "TEXT-1", "stichtag": "2026-12-25"},
-  {"gegenstand": "NETZ-1", "stichtag": "2026-12-25"}
+  {"gegenstand": "PRUEF-1", "stichtag": "2026-12-26"},
+  {"gegenstand": "GRENZ-1", "stichtag": "2026-12-26"},
+  {"gegenstand": "RECHT-1", "stichtag": "2026-12-26"},
+  {"gegenstand": "RECHT-2", "stichtag": "2026-12-26"},
+  {"gegenstand": "STAND-1", "stichtag": "2026-12-26"},
+  {"gegenstand": "LISTE-1", "stichtag": "2026-12-26"},
+  {"gegenstand": "LISTE-2", "stichtag": "2026-12-26"},
+  {"gegenstand": "LEER-1", "stichtag": "2026-12-26"},
+  {"gegenstand": "FAM-1", "stichtag": "2026-12-26"},
+  {"gegenstand": "NAME-1", "stichtag": "2026-12-26"},
+  {"gegenstand": "MENGE-1", "stichtag": "2026-12-26"},
+  {"gegenstand": "ALLE-1", "stichtag": "2026-12-26"},
+  {"gegenstand": "TEXT-1", "stichtag": "2026-12-26"},
+  {"gegenstand": "NETZ-1", "stichtag": "2026-12-26"}
  ],
- "dienste": {"member-service": "d1b1133"},
+ "dienste": {"member-service": "1f505408"},
  "aktionen": ["cai.member.06.import", "cai.member.77.import_check"],
  "werte": {
   "PRUEF-1": {
