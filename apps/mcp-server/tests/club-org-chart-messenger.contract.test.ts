@@ -133,11 +133,8 @@ describe("Org chart and messenger over OAuth (cli-organigramm-messenger v1)", ()
   });
 
   test("a position, group or department of another club is refused before any write", async () => {
-    const foreign = { ...position, club_id: otherClub };
     let calls: Call[] = [];
     const record = (answer: unknown) => (r: Call) => { calls.push(r); return answer; };
-    expect(calls.map((c) => c.method)).toEqual(["GET"]);
-    calls = [];
     expect(await refused(run("cai.club.33.position_create", { club_id: clubId, position: { name: "Obmann", group_id: groupId } }, record({ id: groupId, club_id: otherClub })))).toBe("TENANT_MISMATCH");
     expect(calls.map((c) => c.method)).toEqual(["GET"]);
     calls = [];
