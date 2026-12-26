@@ -208,7 +208,9 @@ async function fourEyesPossible(client: ComvenioApiClient | undefined, context: 
 }
 
 /** The period of the plan as the preview of create reads it (preview.ts). */
-export interface AuditPeriod { known: boolean; end: string | null }
+export interface AuditPeriod { known: boolean; end: string | null; year: number | null }
+/** The plan as the person knows it: its year, where the plan was read; the id stays (B-2026-12-22-28-382). */
+export const planInWords = (period: AuditPeriod, planId: unknown): string => period.year === null ? `den Plan ${String(planId)}` : `den Plan für ${period.year} (${String(planId)})`;
 
 /** The preview of create for a person without an account: name and appointment, never the e-mail. */
 export async function auditLinkCreatePreview(data: JsonObject, period: AuditPeriod, context: RequestContext, client?: ComvenioApiClient): Promise<{ effect: JsonObject; safe_summary: string }> {
@@ -242,7 +244,7 @@ export async function auditLinkCreatePreview(data: JsonObject, period: AuditPeri
       read_only: true, ends_access_for_good: false, may_confirm: never ? false : null, independent: null, not_independent_reason: null,
       period_end: period.end, confirm_hints: hints, four_eyes_possible: fourEyes,
     },
-    safe_summary: `${shownName ?? "Die genannte Person"} (ohne Konto) darf den Plan ${String(data.finance_plan_id)} bis einschließlich ${validUntil} über einen Prüflink mit Code lesen, sonst nichts ändern.`
+    safe_summary: `${shownName ?? "Die genannte Person"} (ohne Konto) darf ${planInWords(period, data.finance_plan_id)} bis einschließlich ${validUntil} über einen Prüflink mit Code lesen, sonst nichts ändern.`
       + " Der Link geht per E-Mail an die angegebene Adresse; den Code zeigt die Antwort genau einmal, gib ihn persönlich oder am Telefon weiter."
       + " Ob die Person unabhängig ist, prüft der Dienst beim Anlegen."
       + (confirmsSimilar ? " Eine Zuweisung mit ähnlichem Namen gilt als geprüft: Es ist eine andere Person." : "")

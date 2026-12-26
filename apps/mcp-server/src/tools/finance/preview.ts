@@ -1,7 +1,7 @@
 import type { ComvenioApiClient } from "@comvenio/comvenio-client";
 import type { JsonValue, RequestContext } from "@comvenio/connector-contracts";
 import { createConnectorError, isConnectorError } from "@comvenio/connector-contracts";
-import { auditLinkCreatePreview, auditLinkStepPreview, fourEyesOffPreview, type AuditPeriod } from "./audit-link.ts";
+import { auditLinkCreatePreview, auditLinkStepPreview, fourEyesOffPreview, planInWords, type AuditPeriod } from "./audit-link.ts";
 import { CLAIM_CRITICAL, claimPreview } from "./expense-claims.ts";
 import { request } from "./handlers.ts";
 import { OPENING_CORRECTION_ACTION, OPENING_CORRECTION_OPERATION, openingCorrectionPreview } from "./opening-correction.ts";
@@ -664,21 +664,22 @@ type AuditReason = "FINANCE_RIGHT" | "BOOKED" | "CLOSED";
 const AUDIT_REASON_WORDS: Readonly<Record<AuditReason, string>> = { FINANCE_RIGHT: "verwaltet Finanzen", BOOKED: "hat im Jahr gebucht", CLOSED: "hat abgeschlossen" };
 function dayOf(value: JsonValue | undefined): string | null { return typeof value === "string" && /^\d{4}-\d{2}-\d{2}/u.test(value) ? value.slice(0, 10) : null; }
 async function auditPeriod(client: ComvenioApiClient | undefined, context: RequestContext, planId: string | null): Promise<AuditPeriod> {
-  if (!client || !context.club_id || !planId) return { known: false, end: null };
+  const unknown: AuditPeriod = { known: false, end: null, year: null };
+  if (!client || !context.club_id || !planId) return unknown;
   try {
     const plan = record(await request(client, context, "GET", `/clubs/${context.club_id}/finance-plans/by-id/${planId}`));
     // A plan of another club shows nothing: the preview runs before the service's own checks.
-    return plan.id === planId && plan.club_id === context.club_id ? { known: true, end: dayOf(plan.period_end) } : { known: false, end: null };
+    return plan.id === planId && plan.club_id === context.club_id ? { known: true, end: dayOf(plan.period_end), year: Number.isInteger(plan.year) ? plan.year as number : null } : unknown;
   } catch {
-    return { known: false, end: null };
+    return unknown;
   }
 }
-async function auditConfirmCheck(client: ComvenioApiClient | undefined, context: RequestContext, data: JsonObject): Promise<{ effect: { may_confirm: boolean | null; independent: boolean | null; not_independent_reason: JsonValue; period_end: string | null; confirm_hints: string[] }; sentences: string[] }> {
+async function auditConfirmCheck(client: ComvenioApiClient | undefined, context: RequestContext, data: JsonObject): Promise<{ effect: { may_confirm: boolean | null; independent: boolean | null; not_independent_reason: JsonValue; period_end: string | null; confirm_hints: string[] }; sentences: string[]; plan: string }> {
   const planId = typeof data.finance_plan_id === "string" ? data.finance_plan_id : null;
   const userId = typeof data.user_id === "string" ? data.user_id : null;
   let independent: boolean | null = null;
   let reason: AuditReason | null = null;
-  let period: AuditPeriod = { known: false, end: null };
+  let period: AuditPeriod = { known: false, end: null, year: null };
   if (client && context.club_id && planId && userId) {
     try {
       const rows = await request(client, context, "GET", `/clubs/${context.club_id}/finance-plans/by-id/${planId}/audit-candidates`);
@@ -713,7 +714,7 @@ async function auditConfirmCheck(client: ComvenioApiClient | undefined, context:
     sentences.push(`Mit diesem Enddatum kann die Person lesen, aber nicht bestätigen: Der Zeitraum endet am ${periodEnd}.`);
   }
   const mayConfirm = independent === null || !periodKnown ? null : hints.length === 0;
-  return { effect: { may_confirm: mayConfirm, independent, not_independent_reason: reason, period_end: periodEnd, confirm_hints: hints }, sentences };
+  return { effect: { may_confirm: mayConfirm, independent, not_independent_reason: reason, period_end: periodEnd, confirm_hints: hints }, sentences, plan: planInWords(period, data.finance_plan_id) };
 }
 
 export async function buildK14Preview(definition: K14ActionDefinition, operation: K14OperationDefinition, input: JsonValue, context: RequestContext, client?: ComvenioApiClient): Promise<K14PreviewContent> {
@@ -1000,7 +1001,7 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
       read_only: true, ends_access_for_good: false, ...check.effect,
     });
     auditAssignment = {
-      safe_summary: `Die Person ${String(data.user_id)} darf den Plan ${String(data.finance_plan_id)} bis einschließlich ${String(data.valid_until)} lesen`
+      safe_summary: `Die Person ${String(data.user_id)} darf ${check.plan} bis einschließlich ${String(data.valid_until)} lesen`
         + (check.effect.may_confirm === true ? " und nach dem Ende des Zeitraums bestätigen, sonst nichts ändern. " : ", sonst nichts ändern. ")
         + "Sie muss Mitglied des Vereins sein; der Plan darf kein Entwurf sein. Hat die Person daneben ein Finanzrecht, begrenzt die Zuweisung sie nicht."
         + check.sentences.map((sentence) => ` ${sentence}`).join("")

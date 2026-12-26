@@ -307,6 +307,10 @@ describe("finance-audit-assignment v1.3 § 5: may_confirm in der Vorschau von cr
     expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([`GET ${candidatesPath}`, `GET ${planPath}`]);
     expect(effect).toMatchObject({ may_confirm: true, independent: true, period_end: "2026-12-31", confirm_hints: [] });
     expect(effect).not.toHaveProperty("may_mark_as_audited");
+    // The person sees which year it is about, not only the id of the plan (B-2026-12-22-28-382).
+    expect(preview.safe_summary).toContain(`darf den Plan für 2026 (${planId}) bis einschließlich 2027-03-31`);
+    expect((await previewOf([candidate()], "fail")).preview.safe_summary).toContain(`darf den Plan ${planId} bis`);
+    expect((await previewOf([candidate()], planRow({ club_id: otherClubId }))).preview.safe_summary).not.toContain("2026");
     expect(preview.safe_summary).toContain("2027-03-31");
     expect(preview.safe_summary).toContain("bestätigen");
   });

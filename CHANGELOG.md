@@ -14,6 +14,8 @@ Die Einträge folgen
   oder hat das falsche Format.“ Jetzt nennt sie den wirklichen Grund. Befund B-2026-12-22-28-384.
 - Ließ sich eine gespeicherte Steuererklärung oder ein Aufteilungsschlüssel vor dem Ändern nicht lesen, stand in der Meldung
   nur, die Aktion widerspreche dem aktuellen Stand. Jetzt sagt sie, dass nichts geschrieben wurde. Befund B-2026-12-22-28-385.
+- Die Bestätigung einer Prüferzuweisung nannte den Plan nur mit seiner Kennung. Jetzt steht das Jahr dabei.
+  Befund B-2026-12-22-28-382.
 - Zahlungstagsvermerk und Beleggruppe: Lehnt das CLI einen Schritt selbst ab, etwa weil eine Gruppe zu viele Mitglieder für die
   Bestätigung hat, nennt die Meldung jetzt den Grund und den Weg weiter. Befund B-2026-12-22-28-381.
 - Hat sich der Stand zwischen Vorschau und `action confirm` einer Finanzaktion geändert, stand in der Meldung nur, die

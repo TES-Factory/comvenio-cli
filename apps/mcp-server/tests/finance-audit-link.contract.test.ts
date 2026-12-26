@@ -184,6 +184,7 @@ describe("finance-audit-assignment v2 § 8.2: create ohne Konto", () => {
     expect(calls.map((call) => `${call.method} ${call.path}`).sort()).toEqual([`GET ${planPath}`, `GET ${settingsPath}`].sort());
     expect(JSON.stringify(preview)).not.toContain(EMAIL);
     expect(preview.safe_summary).toContain("Erika Muster");
+    expect(preview.safe_summary).toContain(`darf den Plan für 2026 (${planId}) bis`);
     expect(preview.safe_summary).toContain("genau einmal");
     expect(preview.safe_summary.length).toBeLessThanOrEqual(1000);
     expect(preview.effects[1]).toMatchObject({ type: "audit_assignment_create", auditor_kind: "LINK", auditor_name: "Erika Muster", appointment_basis: BASIS, valid_until: "2027-03-31" });
