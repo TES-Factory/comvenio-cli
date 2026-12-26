@@ -37,9 +37,9 @@ A new contract version (`cai.sponsor.12.contract_add`) reflects changed terms wi
 
 An assignment connects a sponsor to a product for a period and optionally a quantity; a price or total price can override the product's default. Creating it is `critical_write`: the call first returns only a preview with `preview_id` and `confirmation_token`, and only `comvenio action confirm --preview-id <id> --confirmation-token=<token> --idempotency-key <key>` carries out the assignment. An assignment can be adjusted later through `cai.sponsor.17.assignment_update`, or ended with a note and an end date through `cai.sponsor.18.cancel` — both also `critical_write`. `cai.sponsor.15.assignment_list` can optionally include deleted assignments.
 
-### Uploading an assignment's contract document (`cai.sponsor.20.doc_upload`)
+### Contract documents of an assignment
 
-Signed contract documents are passed directly to a single assignment as a file transfer (`asset`: `source_file_id`, `filename`, `content_type`, `expected_size`), are stored privately, and carry a label. `cai.sponsor.19.doc_list` lists an assignment's documents.
+`cai.sponsor.19.doc_list` lists an assignment's documents; they are stored privately and carry a label. Uploading (`cai.sponsor.20.doc_upload`) is not offered yet: upload a signed document at the assignment in the web app.
 
 ### Responsible club members
 
@@ -144,17 +144,6 @@ comvenio action call cai.sponsor.18.cancel --input '{"assignment_id":"<assignmen
 `assignment_update` and `cancel` are also `critical_write` and run through the same preview/confirm sequence.
 
 ```bash
-comvenio action call cai.sponsor.20.doc_upload --input '{
-  "assignment_id": "<assignment-id>",
-  "asset": {
-    "source_file_id": "<file-id>",
-    "filename": "unterschrieben.pdf",
-    "content_type": "application/pdf",
-    "expected_size": 512000
-  },
-  "label": "Unterschriebener Vertrag"
-}'
-
 comvenio action call cai.sponsor.19.doc_list --input '{"assignment_id":"<assignment-id>","limit":50}'
 ```
 
@@ -197,7 +186,7 @@ comvenio action call cai.sponsor.24.responsible_remove --input '{"responsible_id
 - `cai.sponsor.17.assignment_update` — update (change with confirmation) · Scopes: `sponsor.write`
 - `cai.sponsor.18.cancel` — cancel (change with confirmation) · Scopes: `sponsor.write`
 - `cai.sponsor.19.doc_list` — list (read) · Scopes: `sponsor.read`, `files.read`
-- `cai.sponsor.20.doc_upload` — upload (change) · Scopes: `sponsor.write`, `files.import`, `files.write`
+- `cai.sponsor.20.doc_upload` — upload (change) · Scopes: `sponsor.write`, `files.import`, `files.write` · **not offered yet**
 - `cai.sponsor.21.responsible_list` — list (read) · Scopes: `sponsor.read`, `member.read.basic`
 - `cai.sponsor.22.responsible_add` — add (change) · Scopes: `sponsor.write`
 - `cai.sponsor.23.responsible_update` — update (change) · Scopes: `sponsor.write`

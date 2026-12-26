@@ -45,7 +45,7 @@ Die Pakete und Integrationen sind die gemeinsamen Bausteine von comvenio-CLI und
 
 **UC-8 Den Release freigeben.** Akteur: Release-Manager. Auslöser: Veröffentlichung eines Release-Umfangs. Ablauf: Das Release-Gate vergleicht den geplanten Umfang mit dem veröffentlichten Laufzeitkatalog, verlangt Signaturen und bewertet offene Sicherheits- und Datenschutzbefunde. Ergebnis: freigegeben oder blockiert mit Gründen. <!-- q: code:integrations/release/src/release-gate.ts#buildReleaseGateReport; code:integrations/release/src/release-gate.ts#assertProviderReleaseReady; comvenio-ai-connector-23 -->
 
-**UC-9 Ein Video rendern.** Akteur: Verwalter über `comvenio news video`. Auslöser: News-Video oder Turnier-Highlight. Ablauf: Die CLI prüft die Parameter und startet `node remotion/render.mjs`; das Skript legt die Bilder in einen Job-Ordner, bündelt das Projekt und rendert eine der Vorlagen `slideshow`, `result`, `teaser` oder `highlight`. Ergebnis: eine MP4-Datei. <!-- q: code:remotion/render.mjs#stage; code:remotion/src/Root.tsx#RemotionRoot; cli-rich-news-07; tournament-27 -->
+**UC-9 Ein Video rendern.** Akteur: Entwickler am Quellcode; einen Befehl des CLI oder eine angebotene Action gibt es dafür nicht mehr (`cai.news.09` hat keinen Ausführer). Auslöser: News-Video oder Turnier-Highlight. Ablauf: `node remotion/render.mjs` legt die Bilder in einen Job-Ordner, bündelt das Projekt und rendert eine der Vorlagen `slideshow`, `result`, `teaser` oder `highlight`. Ergebnis: eine MP4-Datei. <!-- q: code:remotion/render.mjs#stage; code:remotion/src/Root.tsx#RemotionRoot; cli-rich-news-07; tournament-27 -->
 
 ## Funktionsweise
 

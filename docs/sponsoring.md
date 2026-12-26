@@ -37,9 +37,9 @@ Eine neue Vertragsversion (`cai.sponsor.12.contract_add`) bildet geänderte Kond
 
 Eine Zuordnung verbindet einen Sponsor mit einem Produkt für einen Zeitraum und optional eine Menge; Preis oder Gesamtpreis können dabei die Produktvorgabe überschreiben. Das Anlegen ist `critical_write`: der Aufruf liefert zunächst nur eine Vorschau mit `preview_id` und `confirmation_token`, erst `comvenio action confirm --preview-id <id> --confirmation-token=<token> --idempotency-key <key>` führt die Zuordnung aus. Eine Zuordnung lässt sich später über `cai.sponsor.17.assignment_update` anpassen oder mit `cai.sponsor.18.cancel` mit einer Notiz und einem Enddatum beenden — beides ebenfalls `critical_write`. `cai.sponsor.15.assignment_list` zeigt gelöschte Zuordnungen auf Wunsch mit an.
 
-### Vertragsdokument einer Zuordnung hochladen (`cai.sponsor.20.doc_upload`)
+### Vertragsdokumente einer Zuordnung
 
-Unterschriebene Vertragsdokumente werden mit einer einzelnen Zuordnung als Datei-Übertragung (`asset`: `source_file_id`, `filename`, `content_type`, `expected_size`) direkt übergeben, sind privat gespeichert und tragen ein Label. `cai.sponsor.19.doc_list` listet die Dokumente einer Zuordnung.
+`cai.sponsor.19.doc_list` listet die Dokumente einer Zuordnung; sie sind privat gespeichert und tragen ein Label. Das Hochladen (`cai.sponsor.20.doc_upload`) wird noch nicht angeboten: Ein unterschriebenes Dokument lädst du in der Web-App an der Zuordnung hoch.
 
 ### Verantwortliche Vereinsmitglieder
 
@@ -144,17 +144,6 @@ comvenio action call cai.sponsor.18.cancel --input '{"assignment_id":"<assignmen
 `assignment_update` und `cancel` sind ebenfalls `critical_write` und laufen über dieselbe Vorschau-/Bestätigungsfolge.
 
 ```bash
-comvenio action call cai.sponsor.20.doc_upload --input '{
-  "assignment_id": "<assignment-id>",
-  "asset": {
-    "source_file_id": "<file-id>",
-    "filename": "unterschrieben.pdf",
-    "content_type": "application/pdf",
-    "expected_size": 512000
-  },
-  "label": "Unterschriebener Vertrag"
-}'
-
 comvenio action call cai.sponsor.19.doc_list --input '{"assignment_id":"<assignment-id>","limit":50}'
 ```
 
@@ -197,7 +186,7 @@ comvenio action call cai.sponsor.24.responsible_remove --input '{"responsible_id
 - `cai.sponsor.17.assignment_update` — update (ändern mit Bestätigung) · Scopes: `sponsor.write`
 - `cai.sponsor.18.cancel` — cancel (ändern mit Bestätigung) · Scopes: `sponsor.write`
 - `cai.sponsor.19.doc_list` — list (lesen) · Scopes: `sponsor.read`, `files.read`
-- `cai.sponsor.20.doc_upload` — upload (ändern) · Scopes: `sponsor.write`, `files.import`, `files.write`
+- `cai.sponsor.20.doc_upload` — upload (ändern) · Scopes: `sponsor.write`, `files.import`, `files.write` · **noch nicht angeboten**
 - `cai.sponsor.21.responsible_list` — list (lesen) · Scopes: `sponsor.read`, `member.read.basic`
 - `cai.sponsor.22.responsible_add` — add (ändern) · Scopes: `sponsor.write`
 - `cai.sponsor.23.responsible_update` — update (ändern) · Scopes: `sponsor.write`

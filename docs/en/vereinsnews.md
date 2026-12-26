@@ -52,18 +52,9 @@ A file that was already uploaded before the news post was created can be assigne
 - For YouTube, use only the privacy-friendly embed address `https://www.youtube-nocookie.com/embed/...`.
 - Do not embed scripts, event handlers or unknown embedded addresses.
 
-### Generating local videos (`cai.news.09.video_slideshow_result_teaser`)
+### Videos
 
-Short videos for club news are rendered from four templates; images are passed as file IDs already uploaded to DataShare. Each template requires a brand color (`brandColor`, hex value) plus further required fields:
-
-| Template | Required fields | Optional fields |
-|---|---|---|
-| `slideshow` | title, at least two image file IDs, brand color | subtitle, overlays, duration per image (`duration_per_image`), logo file ID |
-| `result` | home and away team, home and away score, brand color | competition, scorers, date, logo file ID |
-| `teaser` | title, date, brand color | location, call-to-action text, background image file ID, logo file ID |
-| `highlight` | title, brand color | subtitle, hero file ID, sponsor file IDs, note text, logo file ID |
-
-Calling with `operation: render` returns a `render_request_id`. With this id, `operation: render_and_upload` uploads the rendered video directly into a context (default `news`) — the video upload limit is 200 MB. `render` is `read`, `render_and_upload` is `reversible_write`.
+Upload your own video with `cai.data.06.upload` and embed it in the HTML. Ready-made templates for short videos (`cai.news.09.video_slideshow_result_teaser`) are not offered yet.
 
 ## Examples
 
@@ -118,40 +109,6 @@ comvenio action call cai.data.04.url --input '{"file_id":"<file-id>"}'
 comvenio action call cai.data.03.update --input '{"file_id":"<file-id>","changes":{"context_type":"news","context_id":"<news-id>","context_label":"gallery"}}'
 ```
 
-```bash
-comvenio action call cai.news.09.video_slideshow_result_teaser --input '{
-  "operation": "render",
-  "template": "slideshow",
-  "params": {
-    "title": "Sommerfest",
-    "brandColor": "#174a7e",
-    "image_file_ids": ["<file-id-1>", "<file-id-2>"],
-    "duration_per_image": 4
-  }
-}'
-```
-
-```bash
-comvenio action call cai.news.09.video_slideshow_result_teaser --input '{
-  "operation": "render",
-  "template": "highlight",
-  "params": {
-    "title": "Sommerfest",
-    "brandColor": "#174a7e",
-    "note_text": "Bis Samstag!"
-  }
-}'
-
-comvenio action call cai.news.09.video_slideshow_result_teaser --input '{
-  "operation": "render_and_upload",
-  "template": "slideshow",
-  "render_request_id": "<render-request-id>",
-  "context_type": "news",
-  "context_id": "<news-id>",
-  "visibility": "private"
-}'
-```
-
 ## Commands and actions
 
 <!-- gen:docs befehle -->
@@ -166,12 +123,12 @@ comvenio action call cai.news.09.video_slideshow_result_teaser --input '{
 - `cai.news.06.apply` — draft, publish (change, change with confirmation) · Scopes: `content.write`
 - `cai.news.07.preview` — preview (read) · Scopes: `content.write`
 - `cai.news.08.publish` — publish (change with confirmation) · Scopes: `content.write`
-- `cai.news.09.video_slideshow_result_teaser` — render, render_and_upload (read, change) · Scopes: `content.read`, `files.export`, `content.write`, `files.import`
+- `cai.news.09.video_slideshow_result_teaser` — render, render_and_upload (read, change) · Scopes: `content.read`, `files.export`, `content.write`, `files.import` · **not offered yet**
 <!-- /gen:docs -->
 
 ## Errors
 
-- `VALIDATION_FAILED` — title, content or a video template field is missing or has the wrong format. More: `comvenio help fehler VALIDATION_FAILED`
+- `VALIDATION_FAILED` — title or content is missing or has the wrong format. More: `comvenio help fehler VALIDATION_FAILED`
 - `NOT_FOUND` — the news ID belongs to no visible post or it was deleted. More: `comvenio help fehler NOT_FOUND`
 - `PERMISSION_DENIED` — the scopes are correct, but the club role does not allow creating, editing or publishing news. More: `comvenio help fehler PERMISSION_DENIED`
 - `SCOPE_REQUIRED` — the sign-in is missing the write scope for news. More: `comvenio help fehler SCOPE_REQUIRED`
