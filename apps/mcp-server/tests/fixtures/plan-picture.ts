@@ -15,6 +15,7 @@ export const tent = "44444444-4444-4444-8444-444444444441";
 export const stage = "44444444-4444-4444-8444-444444444442";
 export const way = "44444444-4444-4444-8444-444444444443";
 export const toilet = "55555555-5555-4555-8555-555555555551";
+export const olderArea = "77777777-7777-4777-8777-777777777771";
 const internalZone = "44444444-4444-4444-8444-44444444444f";
 
 const box = (x: number, y: number, w: number, h: number) =>
@@ -45,6 +46,13 @@ export const answers = (): Record<string, unknown> => ({
   [`GET /public/map-plans/${draft}/map`]: notFound(),
   [`GET /public/clubs/${club}/profile`]: { name: "Musterverein", logo_url: "https://files.example/logo.png" },
 });
+
+/** The answers with an older public area on the plan, the kind drawn before plans had zones. */
+export const withOlderArea = (geometry = box(12, 49, 0.5, 0.5)): Record<string, unknown> => {
+  const replies = answers();
+  (replies[`GET /public/map-plans/${plan}/map`] as any).legacy_areas = [{ id: olderArea, name: "Weinlaube", color: null, geometry }];
+  return replies;
+};
 
 export async function run(id: "cai.plan.11.export" | "cai.plan.12.illustrate" | "cai.plan.13.compose", raw: Record<string, unknown>, replies = answers()) {
   const input = K8_ACTION_SCHEMAS[id].input.parse({ club_id: club, event_id: event, ...raw }) as Args[2];

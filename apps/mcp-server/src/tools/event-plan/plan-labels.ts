@@ -41,10 +41,14 @@ export function planLabels(visible: VisiblePlan): PlanLabel[] {
   ].slice(0, 1_000);
 }
 
+/** Where nothing has a place yet: only to tell a plan without names from a plan without extent. */
+const ANY_FRAME: PlanFrame = { crs: "geo", min_x: 0, min_y: 0, max_x: 1, max_y: 1 };
+
 export function labelled(answer: JsonObject, input: JsonObject, context: RequestContext): { visible: VisiblePlan; labels: PlanLabel[]; frame: PlanFrame } {
   const visible = visiblePlan(answer, input);
-  const labels = planLabels(visible);
-  if (labels.length === 0 || !visible.frame) throw refusal(context, "CONFLICT", "plan_without_labels", "Auf dem Lageplan ist nichts beschriftet.");
+  const labels = planLabels({ ...visible, frame: visible.frame ?? ANY_FRAME });
+  if (labels.length === 0) throw refusal(context, "CONFLICT", "plan_without_labels", "Auf dem Lageplan ist nichts beschriftet.");
+  if (!visible.frame) throw refusal(context, "CONFLICT", "plan_without_extent", "Der Lageplan hat keine Ausdehnung.");
   return { visible, labels, frame: visible.frame };
 }
 

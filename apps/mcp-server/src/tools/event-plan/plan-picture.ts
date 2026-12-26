@@ -68,9 +68,26 @@ export function position(row: JsonObject, geo: boolean): [number, number] | null
   return [x, y];
 }
 
+/**
+ * The older public areas of the plan (legacy_areas: drawn before plans had zones) in the shape of a zone. The page draws
+ * them on every plan of the event; on a floor plan one from the map is less than a pixel, so it is not named.
+ */
+function olderAreas(map: JsonObject, geo: boolean, hidden: Set<string>): JsonObject[] {
+  return rows(map.legacy_areas).filter((area) => {
+    const outline = points(area.geometry, geo, true);
+    if (hidden.has(id(area.id) ?? "") || outline.length === 0) return false;
+    const span = (axis: 0 | 1) => Math.max(...outline.map((point) => point[axis])) - Math.min(...outline.map((point) => point[axis]));
+    return geo || (span(0) >= 1 && span(1) >= 1);
+  }).map((area) => ({ id: area.id ?? null, name: area.name ?? null, shape_type: "polygon", geometry: area.geometry ?? null }));
+}
+
+/** The areas a zone stands for: its name is on the plan already. */
+const areasOfZone = (zone: JsonObject): (string | null)[] => [id(zone.area_id), ...rows(zone.linked_areas).map((area) => id(area.id))];
+
 export type VisiblePlan = {
   plan: JsonObject;
   geo: boolean;
+  /** The zones of the plan, then the older areas no zone stands for. */
   zones: JsonObject[];
   markers: JsonObject[];
   tables: JsonObject[];
@@ -84,7 +101,10 @@ export function visiblePlan(answer: JsonValue, input: JsonObject): VisiblePlan {
   const geo = plan.crs_mode !== "image";
   const hiddenZones = ids(input.hide_zone_ids);
   const hiddenMarkers = ids(input.hide_marker_ids);
-  const zones = rows(map.zones).filter((zone) => !hiddenZones.has(id(zone.id) ?? ""));
+  const ownZones = rows(map.zones).filter((zone) => !hiddenZones.has(id(zone.id) ?? ""));
+  const older = olderAreas(map, geo, hiddenZones);
+  const named = new Set(ownZones.flatMap(areasOfZone));
+  const zones = [...ownZones, ...older.filter((area) => !named.has(id(area.id)))];
   const markers = rows(map.markers).filter((marker) => !hiddenMarkers.has(id(marker.id) ?? ""));
   // Tables of the festival and of this day only, as the page filters them.
   const owners = new Set([id(plan.event_id), id(input.event_id)]);
@@ -94,8 +114,7 @@ export function visiblePlan(answer: JsonValue, input: JsonObject): VisiblePlan {
     return { plan, geo, zones, markers, tables, frame };
   }
   const all = [
-    ...zones.flatMap((zone) => points(zone.geometry, true, zone.shape_type !== "polyline")),
-    ...rows(map.legacy_areas).flatMap((area) => points(area.geometry, true, true)),
+    ...[...ownZones, ...older].flatMap((zone) => points(zone.geometry, true, zone.shape_type !== "polyline")),
     ...[...tables, ...markers].map((row) => position(row, true)).filter((point): point is [number, number] => point !== null),
   ];
   if (all.length === 0) return { plan, geo, zones, markers, tables, frame: null };
@@ -170,6 +189,9 @@ export function planHead(plan: JsonObject): JsonObject {
   return { id: plan.id ?? null, name: text(plan.name), crs_mode: plan.crs_mode === "image" ? "image" : "geo" };
 }
 
+/** One call draws at most this many plans; each one is a page the browser on the user's computer has to load. */
+const PLANS_PER_CALL = 20;
+
 /** cai.plan.11 export: the plan named, or every plan of the event guests can open. */
 export async function planExport(input: JsonObject, client: ComvenioApiClient, context: RequestContext): Promise<JsonValue> {
   const picture = (answer: JsonObject): JsonObject => {
@@ -188,10 +210,11 @@ export async function planExport(input: JsonObject, client: ComvenioApiClient, c
     const listed = rows(await client.request<JsonValue>({ method: "GET", service: "event", path: `/events/${encodeURIComponent(required(input, "event_id"))}/map-plans`, context }));
     if (listed.length === 0) throw refusal(context, "VALIDATION_FAILED", "event_without_plan", "Das Event hat keinen Lageplan.");
     plans = [];
-    for (const plan of listed.slice(0, 20)) {
-      const answer = await readPublicPlan(String(plan.id), client, context);
+    for (const plan of listed) {
+      const full = plans.length >= PLANS_PER_CALL;
+      const answer = full ? null : await readPublicPlan(String(plan.id), client, context);
       if (answer) plans.push(picture(answer));
-      else skipped.push({ id: plan.id ?? null, name: text(plan.name) });
+      else skipped.push({ id: plan.id ?? null, name: text(plan.name), cause: full ? "over_limit" : "not_public" });
     }
     if (plans.length === 0) throw notPublic(context);
   }

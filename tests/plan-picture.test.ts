@@ -8,7 +8,7 @@ import { PDFDocument } from "pdf-lib";
 
 import { findBrowser, type LocalBrowser } from "../src/plan-picture/browser.ts";
 import { imageMime, planPictureHint, preparePlanPicture, savePlanPicture, type Draw } from "../src/plan-picture/files.ts";
-import { frameInMap, labelledHtml, largerWindow, requestAllowed, webBase, windowSize } from "../src/plan-picture/render.ts";
+import { frameInMap, labelledHtml, largerWindow, requestAllowed, webBase, windowSize, withoutHiddenAreas } from "../src/plan-picture/render.ts";
 
 const folder = mkdtempSync(join(tmpdir(), "comvenio-plan-test-"));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
@@ -135,9 +135,28 @@ describe("page", () => {
     expect(requestAllowed(tile, "Image", base, false)).toBe(false);
     expect(requestAllowed(tile, "Image", base, true)).toBe(true);
     expect(requestAllowed("https://api.comvenio.app/event/public/map-plans/1/map", "XHR", base, false)).toBe(true);
-    expect(requestAllowed("https://storage.example/plan.png", "Image", base, false)).toBe(true);
     expect(requestAllowed("https://www.googletagmanager.com/gtag/js", "Script", base, true)).toBe(false);
     expect(requestAllowed("https://notcomvenio.app/x", "XHR", base, false)).toBe(false);
+    // Images come from Comvenio and its storage only.
+    expect(requestAllowed("https://t3.storageapi.dev/bucket/plan.png?sig=1", "Image", base, false)).toBe(true);
+    for (const address of [
+      "https://images.example/plan.png", "https://t3.storageapi.dev.example/plan.png", "https://x.t3.storageapi.dev/plan.png",
+      "http://t3.storageapi.dev/plan.png", "https://t3.storageapi.dev:8443/plan.png", "https://user@t3.storageapi.dev/plan.png",
+      "http://api.comvenio.app/plan.png", "https://api.comvenio.app:8443/plan.png",
+      "https://localhost/plan.png", "https://127.0.0.1/plan.png", "https://[::1]/plan.png",
+      "https://10.0.0.1/plan.png", "https://192.168.1.1/plan.png", "https://169.254.169.254/latest",
+    ]) expect(requestAllowed(address, "Image", base, true), address).toBe(false);
+    expect(requestAllowed("https://t3.storageapi.dev/bucket/x.js", "Script", base, false)).toBe(false);
+    // A web app on this computer (COMVENIO_WEB_BASE) is the page itself.
+    expect(requestAllowed("http://localhost:5173/logo.png", "Image", "http://localhost:5173", false)).toBe(true);
+  });
+
+  test("an older area that is hidden leaves the plan the page reads", () => {
+    const answer = { plan: { id: "p" }, zones: [{ id: "z" }], legacy_areas: [{ id: "a" }, { id: "B" }] };
+    const path = "/club/c/event/e/gelaendeplan/export?plan=p&hideZones=b,z";
+    expect(JSON.parse(withoutHiddenAreas(JSON.stringify(answer), path))).toEqual({ ...answer, legacy_areas: [{ id: "a" }] });
+    expect(withoutHiddenAreas("<html>", path)).toBe("<html>");
+    expect(withoutHiddenAreas(JSON.stringify(answer), "/club/c/event/e/gelaendeplan/export?plan=p")).toBe(JSON.stringify(answer));
   });
 
   test("finds the frame where the page's map puts it", () => {

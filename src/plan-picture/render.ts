@@ -44,17 +44,56 @@ const QUIET_MS = 1_000;
 const MAP_SHARE = 0.66;
 const FIT_PADDING = 12;
 
+/** Where Comvenio keeps its files (floor plan, logo); a file address of Comvenio leads there. */
+const STORAGE = "https://t3.storageapi.dev";
+
 /**
  * Which requests of the export page go out. The page needs the web app and Comvenio, and images (a floor plan, a logo)
- * from their storage; the aerial image only when it was asked for. Anything else stays blocked.
+ * from its storage; the aerial image only when it was asked for. Anything else stays blocked, so an image address of a
+ * plan cannot reach another server, this computer or its network. Every redirect is checked again.
  */
 export function requestAllowed(url: string, type: string, base: string, aerial: boolean): boolean {
   if (/^(?:data|blob):/iu.test(url)) return true;
   if (!URL.canParse(url)) return false;
-  const { hostname, origin } = new URL(url);
+  const { hostname, origin, username, password } = new URL(url);
+  if (username || password) return false;
+  if (origin === base) return true;
+  // https on its own port; the origin of any other port or scheme differs.
+  if (origin !== `https://${hostname}`) return false;
   if (ESRI.test(hostname)) return aerial;
-  if (origin === base || hostname === "comvenio.app" || hostname.endsWith(".comvenio.app")) return true;
-  return type === "Image" && url.startsWith("https://");
+  if (hostname === "comvenio.app" || hostname.endsWith(".comvenio.app")) return true;
+  return type === "Image" && origin === STORAGE;
+}
+
+/** The areas and zones the picture leaves out, as the page path names them. */
+const hiddenZones = (pagePath: string): Set<string> =>
+  new Set((new URLSearchParams(pagePath.split("?")[1] ?? "").get("hideZones") ?? "").toLowerCase().split(",").filter(Boolean));
+
+/** The page hides zones only; an older area (legacy_areas) that is hidden leaves the plan before the page reads it. */
+export function withoutHiddenAreas(body: string, pagePath: string): string {
+  const hidden = hiddenZones(pagePath);
+  if (hidden.size === 0) return body;
+  try {
+    const map = JSON.parse(body) as { legacy_areas?: { id?: unknown }[] };
+    if (!Array.isArray(map.legacy_areas)) return body;
+    return JSON.stringify({ ...map, legacy_areas: map.legacy_areas.filter((area) => !hidden.has(String(area.id).toLowerCase())) });
+  } catch {
+    return body;
+  }
+}
+
+type Header = { name: string; value: string };
+
+/** Hands the plan answer on to the page without the hidden older areas. */
+async function passPlan(page: BrowserPage, event: Record<string, unknown>, pagePath: string): Promise<void> {
+  const requestId = event.requestId;
+  const status = event.responseStatusCode as number | undefined;
+  if (status !== 200) return void await page.send("Fetch.continueRequest", { requestId });
+  const { body, base64Encoded } = await page.send("Fetch.getResponseBody", { requestId }) as { body: string; base64Encoded: boolean };
+  const plan = withoutHiddenAreas(base64Encoded ? Buffer.from(body, "base64").toString("utf8") : body, pagePath);
+  // The body is no longer packed and has another length.
+  const headers = (event.responseHeaders as Header[] | undefined ?? []).filter(({ name }) => !/^content-(?:encoding|length)$/iu.test(name));
+  await page.send("Fetch.fulfillRequest", { requestId, responseCode: status, responseHeaders: headers, body: Buffer.from(plan, "utf8").toString("base64") });
 }
 
 /** The answers the page cannot read without a sign-in: the event's title, the club's name and logo. */
@@ -118,6 +157,10 @@ async function preparePage(page: BrowserPage, picture: PagePicture): Promise<() 
     page.on(end, (event) => { open.delete(String(event.requestId)); lastTraffic = Date.now(); });
   }
   page.on("Fetch.requestPaused", (event) => {
+    if (event.responseStatusCode !== undefined || event.responseErrorReason !== undefined) {
+      void passPlan(page, event, picture.page_path).catch(() => undefined);
+      return;
+    }
     const requestId = event.requestId;
     const request = event.request as { url: string; method: string; headers: Record<string, string> };
     const answer = headAnswer(request.url, picture);
@@ -142,7 +185,12 @@ async function preparePage(page: BrowserPage, picture: PagePicture): Promise<() 
   await page.send("Network.enable");
   // The app's service worker would send requests past the rules above.
   await page.send("Network.setBypassServiceWorker", { bypass: true });
-  await page.send("Fetch.enable", { patterns: [{ urlPattern: "*" }] });
+  await page.send("Fetch.enable", {
+    patterns: [
+      { urlPattern: "*" },
+      ...(hiddenZones(picture.page_path).size > 0 ? [{ urlPattern: "*/public/map-plans/*/map*", requestStage: "Response" }] : []),
+    ],
+  });
   return () => (open.size > 0 ? 0 : Date.now() - lastTraffic);
 }
 

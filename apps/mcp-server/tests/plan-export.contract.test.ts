@@ -25,11 +25,29 @@ describe("cai.plan.11 export", () => {
         id: plan, name: "Festplatz", crs_mode: "geo", frame: { crs: "geo", min_x: 11, min_y: 48, max_x: 12, max_y: 49 },
         page_path: `/club/${club}/event/${event}/gelaendeplan/export?plan=${plan}`,
       }],
-      skipped: [{ id: draft, name: "Entwurf" }],
+      skipped: [{ id: draft, name: "Entwurf", cause: "not_public" }],
     });
     // The planner's own reading, with internal areas and markers, is never asked.
     expect(requests).not.toContain(`GET /events/map-plans/${plan}/map`);
     expect(JSON.stringify(result)).not.toContain("intern");
+  });
+
+  test("draws at most 20 plans and names the others", async () => {
+    const replies = answers();
+    const planId = (index: number) => `33333333-3333-4333-8333-${String(index).padStart(12, "0")}`;
+    replies[`GET /events/${event}/map-plans`] = [{ id: draft, name: "Entwurf" }, ...Array.from({ length: 22 }, (_, index) => ({ id: planId(index), name: `Plan ${index}` }))];
+    for (let index = 0; index < 20; index += 1) {
+      const answer = structuredClone(replies[`GET /public/map-plans/${plan}/map`]) as any;
+      answer.plan.id = planId(index);
+      replies[`GET /public/map-plans/${planId(index)}/map`] = answer;
+    }
+    const { result } = await run(EXPORT, {}, replies);
+    expect(result.plans).toHaveLength(20);
+    expect(result.skipped).toEqual([
+      { id: draft, name: "Entwurf", cause: "not_public" },
+      { id: planId(20), name: "Plan 20", cause: "over_limit" },
+      { id: planId(21), name: "Plan 21", cause: "over_limit" },
+    ]);
   });
 
   test("the hide settings go to the page as in the web app, and out of the frame", async () => {

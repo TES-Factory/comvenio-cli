@@ -2501,8 +2501,8 @@ const planExportOut = z.object({
   event_id: uuid, format: z.enum(["png", "pdf", "both"]), aerial_image: z.boolean(),
   head: z.object({ event_title: z.string().nullable(), club: z.object({ name: z.string().nullable(), logo_url: z.string().nullable() }).strict() }).strict(),
   plans: z.array(z.object({ ...planPictureHead, frame: planFrame.nullable(), page_path: planPagePath }).strict()),
-  // Plans guests cannot open: no picture.
-  skipped: z.array(z.object({ id: uuid, name: z.string().nullable() }).strict()),
+  // Plans without a picture: guests cannot open them, or the call had its number of plans already.
+  skipped: z.array(z.object({ id: uuid, name: z.string().nullable(), cause: z.enum(["not_public", "over_limit"]) }).strict()),
 }).strict();
 const planIllustrateOut = z.object({
   event_id: uuid,
