@@ -12,7 +12,7 @@ import type { CliConnectorClient } from "../src/mcp/client.ts";
 const PLAN_2025 = "55555555-5555-4555-8555-555555555555";
 const ERGEBNIS = {
   plan_id: PLAN_2025, year: 2025, status: "CLOSED", period_start: "2025-01-01", period_end: "2025-12-31",
-  checked_at: "2026-09-25T15:00:00Z", checked_by: "11111111-1111-4111-8111-111111111111", entry_count: 3,
+  checked_at: "2026-09-25T15:00:00Z", entry_count: 3,
   rules: [
     { code: "JOURNAL_GAP", requirement: "B-04", severity: "ERROR", fulfilled: false, count: 1, detail: null,
       findings: [{ journal_number: 2, date: null, detail: "Journalnummer fehlt" }] },
@@ -113,7 +113,7 @@ describe("finance pruefung", () => {
 // buchhaltung-16-04: „Haushaltsjahr geprüft“ im Kopf und --kennzeichnen.
 describe("finance pruefung — Haushaltsjahr geprüft", () => {
   const SAUBER = { ...ERGEBNIS, rules: [], summary: { errors: 0, notes: 2, check_failed: 0 } };
-  const LABEL = { id: "l-1", labeled_at: "2026-09-27T08:00:00Z", labeled_by: "11111111-1111-4111-8111-111111111111", note: "Kassenprüfung" };
+  const LABEL = { id: "l-1", labeled_at: "2026-09-27T08:00:00Z", labeled_by_name: "Petra Prüfer", note: "Kassenprüfung" };
 
   function mit(ergebnis: JsonLike, calls: { input: JsonLike; idempotency_key?: string }[], current: JsonLike | null = null) {
     return {
@@ -130,7 +130,11 @@ describe("finance pruefung — Haushaltsjahr geprüft", () => {
 
   test("der Kopf nennt ein gültiges Label, sonst „nein“", () => {
     expect(renderPruefbericht({ ...SAUBER, audit_label: LABEL }, 2025))
-      .toContain("- Haushaltsjahr geprüft: ja, am 2026-09-27T08:00:00Z von 11111111-1111-4111-8111-111111111111 (Kassenprüfung)");
+      .toContain("- Haushaltsjahr geprüft: ja, am 2026-09-27T08:00:00Z von Petra Prüfer (Kassenprüfung)");
+    // The connector names no person by id: without a name the line ends with the day.
+    const unnamed = renderPruefbericht({ ...SAUBER, audit_label: { ...LABEL, labeled_by_name: null } }, 2025);
+    expect(unnamed).toContain("- Haushaltsjahr geprüft: ja, am 2026-09-27T08:00:00Z (Kassenprüfung)");
+    expect(unnamed).toMatch(/^- Geprüft am \S+$/mu);
     expect(renderPruefbericht(SAUBER, 2025)).toContain("- Haushaltsjahr geprüft: nein");
   });
 

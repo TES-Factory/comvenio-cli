@@ -27,7 +27,7 @@ export const AUDIT_ASSIGNMENT_ACTION = "cai.finance.48.audit_assignment";
 export const AUDIT_SETTINGS = ["audit_link_four_eyes", "audit_access_detail_visibility", "audit_person_retention_years"] as const;
 /** § 7.4: whoever released the device belongs to the summary the management reads. */
 export const AUDIT_SUMMARY_KEEPS = ["device_approved_by_name"] as const;
-export const AUDIT_EVENTS_KEEPS = [...AUDIT_SUMMARY_KEEPS, "audit_assignment_id"] as const;
+export const AUDIT_EVENTS_KEEPS = [...AUDIT_SUMMARY_KEEPS, "audit_assignment_id", "by"] as const;
 
 /** Beside the one answer that carries the code. */
 export const LINK_CODE_NOTE = "Der Code steht nur in dieser einen Antwort und wird nirgends gespeichert. Gib ihn der Person persönlich oder am Telefon, nicht per E-Mail; der Link geht getrennt per E-Mail an sie.";

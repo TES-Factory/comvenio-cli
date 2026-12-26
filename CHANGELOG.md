@@ -14,8 +14,10 @@ Die Einträge folgen
 - Hat sich der Stand zwischen Vorschau und `action confirm` einer Finanzaktion geändert, stand in der Meldung nur, die
   Aktion widerspreche dem aktuellen Stand. Jetzt sagt sie, dass nichts geschrieben wurde und eine neue Vorschau nötig ist
   (`preview_outdated`). Befund B-2026-12-22-28-379.
-- `comvenio finance run plan-period audit_check` nannte die Kennung der Person, die geprüft hat. Personenkennungen verlassen
-  den Connector bei keiner Finanzaktion mehr. Befund B-2026-12-22-28-380.
+- `comvenio finance run plan-period audit_check` nannte die Kennung der Person, die geprüft hat. Wer geprüft, bestätigt,
+  eingereicht, geändert oder widerrufen hat, steht in den Finanzantworten nicht mehr als Kennung; Prüferzuweisungen,
+  Geräte und Zuständigkeiten nennen sie weiter. `finance pruefung` nennt den Namen, wenn der Dienst ihn liefert.
+  Befund B-2026-12-22-28-380.
 - `comvenio finance run entry reverse`, `money-account transfer_reverse` und `transfer reverse` haben ein Storno, das ein
   abgeschlossenes Jahr ändert, gleich nach der Vorschau selbst bestätigt; der Hinweis zum Jahr war nicht zu sehen. Jetzt
   halten sie nach der Vorschau an und nennen den Befehl zur Bestätigung, ebenso, wenn der Finanzdienst einen mitgegebenen

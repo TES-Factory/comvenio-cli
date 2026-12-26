@@ -10,6 +10,7 @@ import { publicToolError } from "../src/public-tool-error.ts";
 import { createK14ToolSet, HUB_ACTION_DEFINITIONS, HUB_ACTION_SCHEMAS } from "../src/tools/finance/index.ts";
 import { REPAYMENT_APPLICATION_NOTE } from "../src/tools/finance/hub.ts";
 import { buildK14Preview, PRIVATE_NAMES_HINT } from "../src/tools/finance/preview.ts";
+import { redactFinanceValue } from "../src/tools/finance/privacy.ts";
 import type { K14ActionId } from "../src/tools/finance/types.ts";
 
 // finanz-fluss v1.3 (stage Z4.2): funding case and decisions, coverage, loan schedule,
@@ -379,6 +380,14 @@ describe("Gegenlesen 704caf8d..51b24773, 9: Vorschau vor der Bestätigung", () =
       expect(preview.safe_summary).toContain(PRIVATE_NAMES_HINT);
       expect(JSON.stringify(preview)).not.toContain("Muster");
     }
+  });
+});
+
+describe("Kennungen von Personen", () => {
+  test("wer etwas eingereicht oder geändert hat, geht nicht hinaus; andere Werte unter by bleiben", () => {
+    const answer = { timeline: [{ kind: "VERSION", by: actorId, version_no: 2 }], submitted_by: actorId, reversed_by_entry_id: caseId, group: { by: "MONTH" } };
+    expect(redactFinanceValue(answer)).toEqual({ timeline: [{ kind: "VERSION", version_no: 2 }], reversed_by_entry_id: caseId, group: { by: "MONTH" } });
+    expect(redactFinanceValue(answer, ["by"])).toMatchObject({ timeline: [{ by: actorId }] });
   });
 });
 

@@ -441,7 +441,8 @@ function fundstelle(f: JsonObject): string {
 function labelText(label: unknown): string {
   if (typeof label === "string") return zelle(label);
   if (!isObject(label)) return "nein";
-  return `ja, am ${zelle(label.labeled_at)} von ${zelle(label.labeled_by)}${label.note ? ` (${zelle(label.note)})` : ""}`;
+  // The connector names no person by id (privacy.ts), only by the name the service gives.
+  return `ja, am ${zelle(label.labeled_at)}${label.labeled_by_name ? ` von ${zelle(label.labeled_by_name)}` : ""}${label.note ? ` (${zelle(label.note)})` : ""}`;
 }
 
 /** Der Bericht in Markdown — Kopf, eine Zeile je Regel, je Befund die Fundstellen. */
@@ -453,7 +454,7 @@ export function renderPruefbericht(ergebnis: JsonObject, jahr: number): string {
     "",
     `- Plan: ${zelle(ergebnis.plan_id)} (${zelle(ergebnis.status)}), Zeitraum ${zelle(ergebnis.period_start)} bis ${zelle(ergebnis.period_end)}`,
     `- Buchungen im Journal: ${zelle(ergebnis.entry_count)}`,
-    `- Geprüft am ${zelle(ergebnis.checked_at)} von ${zelle(ergebnis.checked_by)}`,
+    `- Geprüft am ${zelle(ergebnis.checked_at)}`,
     `- Ergebnis: ${zelle(summe.errors)} Fehler, ${zelle(summe.notes)} Hinweise, ${zelle(summe.check_failed)} nicht prüfbar`,
     `- Haushaltsjahr geprüft: ${labelText(ergebnis.audit_label)}`,
     "",
