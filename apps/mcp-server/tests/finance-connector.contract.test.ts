@@ -626,11 +626,11 @@ describe("K14: der Routenvertrag nennt die Vorpruefungen", () => {
 });
 
 
-// buchhaltung-16-01: view_finances reads and never writes.
+// buchhaltung-16-01: view_finances reads and never writes — except its own device (decision 2026-12-26).
 describe("K16-01: das Leserecht Finanzen einsehen", () => {
   const leser: CapabilitySnapshot = { ...capabilitySnapshot, permissions: { view_finances: true } };
 
-  test("jede lesende Operation öffnet sich mit view_finances, keine schreibende", async () => {
+  test("jede lesende Operation öffnet sich mit view_finances, keine schreibende außer dem eigenen Gerät", async () => {
     const { K14_ACTION_DEFINITIONS, HUB_ACTION_DEFINITIONS } = await import("../src/tools/finance/index.ts");
     // steuerprofil v1 § 2: the tax values are law and need only the sign-in — no finance right at all.
     const offen = new Set(["cai.finance.43.tax_values"]);
@@ -661,9 +661,11 @@ describe("K16-01: das Leserecht Finanzen einsehen", () => {
     const operationen = definitionen.filter((definition) => !offen.has(definition.action_id) && !nurVerwalten.has(definition.action_id))
       .flatMap((definition) => Object.values(definition.operations).filter((operation) => !nurVerwaltenLesen.has(`${definition.action_id} ${operation.operation}`)));
     expect(operationen.length).toBeGreaterThan(20);
+    // B-2026-12-22-28-386: without its own paired device a reader opens nothing in an encrypted club.
+    const eigenesGeraet = new Set(["device_register", "device_revoke"].map((name) => HUB_ACTION_DEFINITIONS["cai.finance.40.crypto"]!.operations[name]!));
     for (const operation of operationen) {
-      const liest = operation.risk_class === "read";
-      expect(operation.permission_policy.any_of.includes("view_finances")).toBe(liest);
+      const offenFuerLeser = operation.risk_class === "read" || eigenesGeraet.has(operation);
+      expect(operation.permission_policy.any_of.includes("view_finances"), operation.operation).toBe(offenFuerLeser);
     }
     // finance-payment-notes-cli v1 § 3: show of the payment day and of a payment group reads with
     // view_finances; every other operation of both actions writes and needs „Finanzen verwalten“.

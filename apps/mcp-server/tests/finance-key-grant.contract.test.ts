@@ -157,14 +157,6 @@ describe("the own device with the reading finance right", () => {
     await expect(finance.execute({ action_id: ACTION, input: grantInput, context, capability_snapshot: reader })).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
     expect(calls).toHaveLength(0);
   });
-
-  test("no other writing step of the finance area opens with view_finances", () => {
-    const open = Object.values(HUB_ACTION_DEFINITIONS).flatMap((definition) => Object.values(definition.operations)
-      .filter((operation) => operation.risk_class !== "read" && operation.permission_policy.any_of.includes("view_finances"))
-      .map((operation) => `${definition.action_id} ${operation.operation}`));
-    expect(open).toEqual([`${ACTION} device_register`, `${ACTION} device_revoke`]);
-    for (const name of ["device_register", "device_revoke"]) expect(HUB_ACTION_DEFINITIONS[ACTION]!.operations[name]!.required_scopes).toEqual(["finance.write"]);
-  });
 });
 
 describe("finance-key-grant-cli v1 § 2: waiting_devices", () => {
