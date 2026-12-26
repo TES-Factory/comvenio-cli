@@ -216,7 +216,7 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
     write("dienstnummer", "PATCH", "/events/contacts/{contact_id}", "critical_write")] }),
   "cai.event.15.resource_list_add_set_remove_link_show_link_update_link_delete_usage_u": action({
     action_id: "cai.event.15.resource_list_add_set_remove_link_show_link_update_link_delete_usage_u", domain: "event", source_action: "resource list|add|set|remove|link-show|link-update|link-delete|usage|usage-batch", operations: [
-      read("list", "/events/{event_id}/resources"), write("add", "POST", "/events/{event_id}/resources"), write("set", "PUT", "/events/{event_id}/resources"),
+      read("list", "/events/{event_id}/resources"), write("add", "POST", "/events/{event_id}/resources"), write("set", "PUT", "/events/{event_id}/resources", "critical_write"),
       write("remove", "DELETE", "/events/{event_id}/resources", "critical_write"), read("link_show", "/event-resource-links/{link_id}"),
       write("link_update", "PATCH", "/event-resource-links/{link_id}"), write("link_delete", "DELETE", "/event-resource-links/{link_id}", "critical_write"),
       read("usage", "/events/resource-usage/"), op({ name: "usage_batch", risk: "read", routes: [route("POST", "event", "/events/resource-usage/batch", "read")] }),

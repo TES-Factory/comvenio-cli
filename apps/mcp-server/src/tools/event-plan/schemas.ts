@@ -2661,7 +2661,7 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     }
   })]), output, { dienstnummer: dienstnummerSaved }),
   "cai.event.15.resource_list_add_set_remove_link_show_link_update_link_delete_usage_u": contract(union([
-    branch("list", { event_id: uuid }), branch("add", { event_id: uuid, resource: resourceTarget }), branch("set", { event_id: uuid, resources: z.array(resourceTarget).max(500) }), branch("remove", { event_id: uuid, target_type: placeKind, target_id: uuid }, true),
+    branch("list", { event_id: uuid }), branch("add", { event_id: uuid, resource: resourceTarget }), branch("set", { event_id: uuid, resources: z.array(resourceTarget).max(500) }, true), branch("remove", { event_id: uuid, target_type: placeKind, target_id: uuid }, true),
     branch("link_show", { link_id: uuid }), branch("link_update", { link_id: uuid, changes: resourceTarget.omit({ event_area_id: true }).partial().strict().refine((value) => Object.keys(value).length > 0, "Mindestens eine Änderung angeben.") }), branch("link_delete", { link_id: uuid }, true),
     branch("usage", { target_type: placeKind, target_id: uuid, range: localRange, status: z.string().max(80).optional() }), branch("usage_batch", { targets: z.array(resourceTarget.pick({ target_type: true, target_id: true })).min(1).max(200), range: localRange }),
   ])),
