@@ -120,6 +120,11 @@ function validateK8RuntimeCoverage(): void {
 const CONFIRMS_WHEN: Readonly<Record<string, (input: { [key: string]: JsonValue }) => boolean>> = {
   "cai.event.36.feed_list_post_moderation_approve_reject:leinwand": (input) => input.leinwand === true,
   "cai.event.43.live_pause:set": (input) => input.pausiert === false,
+  // guest-clubs v6.1 § 4.4: only switching a public naming on is confirmed; every other change, also switching off, goes as before.
+  "cai.event.29.guest_club_list_invite_resend_update_cancel_respond:update": (input) => {
+    const changes = input.changes;
+    return changes !== null && typeof changes === "object" && !Array.isArray(changes) && (changes.table_public === true || changes.public_consent === true);
+  },
   // festival-overview v1.1 § 4.8: setting the flag is confirmed, taking it back is the safe direction.
   "cai.event.14.contact_list_add_update_delete:dienstnummer": (input) => input.dienstnummer === true,
   // festival-setup v1 § 6: resetting "eingerichtet" brings the setup list back for every planner, so it is confirmed;
@@ -127,7 +132,7 @@ const CONFIRMS_WHEN: Readonly<Record<string, (input: { [key: string]: JsonValue 
   "cai.event.49.festival_setup_set:eingerichtet": (input) => input.eingerichtet === false,
 };
 
-function confirmsBeforeWriting(actionId: string, operation: string, input: JsonValue): boolean {
+export function confirmsBeforeWriting(actionId: string, operation: string, input: JsonValue): boolean {
   const rule = CONFIRMS_WHEN[`${actionId}:${operation}`];
   if (rule === undefined) return true;
   return input !== null && typeof input === "object" && !Array.isArray(input) ? rule(input) : true;

@@ -196,6 +196,17 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   // service ("Dienst zu alt"), a plan of another festival, the 409 that names positions or meals (list form
   // below), and the service's refusals of the guest surroundings. Fixed words of the caller's own festival.
   "guest_service_too_old",
+  // guest-clubs v6.1 § 1.4, § 4, v4 § 2.4: rules of the planner's own guest list, after manage_events on the
+  // festival. The service's texts name a club, a group or a number; only the code passes, beside it (list forms
+  // below) the id of the caller's own row or the position in the sent list.
+  "guest_club_exists",
+  "reserved_below_reported",
+  "comvenio_club_name",
+  "guest_decides",
+  "club_agreement_missing",
+  "no_mail_address",
+  "flag_slot_not_allowed",
+  "flag_slot_taken",
   "guest_plan_not_in_festival",
   "parade_assembly_other_group",
   "parade_assembly_dropped",
@@ -1305,6 +1316,9 @@ const FESTIVAL_LIST_FORMS = [
   /^area_day_bereich_gehoert_zum_fest \(fest: [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\)$/u,
   // festival-areas v1 § 7.4: the aborted run with step, service, reason and what was played back (words only).
   new RegExp(String.raw`^area_merge_lauf_abgebrochen \(schritt: ${ABORT_WORD}, dienst: ${ABORT_WORD}, grund: ${ABORT_WORD}, zurueckgespielt: (?:keine|${ABORT_WORD}=${ABORT_WORD}(?:; ${ABORT_WORD}=${ABORT_WORD}){0,5})\)$`, "u"),
+  // guest-clubs v6.1 § 4.5: the row of the caller's own festival that already has the name; § 1.4: the group in the sent list.
+  /^guest_club_exists \(Gastverein: [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\)$/u,
+  /^reserved_below_reported \(Position: [1-9][0-9]{0,2}\)$/u,
   /^parade_assembly_(?:other_group|dropped) \(Positionen: [1-9][0-9]{0,2}(?:, [1-9][0-9]{0,2}){0,39}\)$/u,
   // festival-announcement v1.1 § 2.1.1, § 6.1.2 (festival-durchsage.ts): the new count of recipients; count and unit
   // of the request already reported (a unit from the fixed list). Numbers and fixed words only.

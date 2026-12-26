@@ -91,6 +91,24 @@ export function namesAssembly(input: Record<string, JsonValue>): boolean {
     || objects(input.groups).some((group) => ASSEMBLY_KEYS.some((key) => group[key] !== undefined));
 }
 
+/** guest-clubs v6.1 § 7: the new keys of an invitation and of a change; a call without them goes as before. */
+const INVITE_V61_KEYS = ["delivery", "reserved_seats", "allow_same_name"] as const;
+const UPDATE_V61_KEYS = ["reserved_seats", "club_name", "cloth_color", "table_public", "public_consent", "club_agreed", "allow_same_name"] as const;
+export const GUEST_CLUBS_BY_HAND = "v6.1";
+
+/** Whether this write of cai.event.29 needs guest_clubs >= v6.1: always for enter, else only with a new key. */
+export function namesByHandFields(operation: string, input: Record<string, JsonValue>): boolean {
+  if (operation === "enter") return true;
+  const names = operation === "invite" ? INVITE_V61_KEYS : operation === "update" ? UPDATE_V61_KEYS : [];
+  const body = objects([(operation === "invite" ? input.guest_club : input.changes) ?? null])[0] ?? {};
+  return names.some((key) => body[key] !== undefined);
+}
+
+/** An own-groups set that names the seats kept free (guest-clubs v6.1 § 2). */
+export function namesReservedSeats(input: Record<string, JsonValue>): boolean {
+  return objects(input.groups).some((group) => group.reserved_seats !== undefined);
+}
+
 /** A meals set that names a service field or confirms dropped meals. */
 export function namesMealService(input: Record<string, JsonValue>): boolean {
   return input.confirm_drop_meal_ids !== undefined

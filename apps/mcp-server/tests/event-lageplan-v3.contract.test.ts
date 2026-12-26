@@ -487,8 +487,8 @@ describe("cai.event.29 respond: cloth_color (guest-clubs v5 § 1, § 3)", () => 
     expect(ok("rot")).toBe(false);
     expect(ok("#abc")).toBe(false);
   });
-  test("the planner's update does not know the colour (the host never sets it)", () => {
-    expect(parse(GUEST, { operation: "update", event_id: event, guest_club_id: guestClub, changes: { cloth_color: "#a1b2c3" } }).success).toBe(false);
+  test("the planner's update knows the colour since guest-clubs v6.1 § 4.3 (only clubs entered by hand; the service decides)", () => {
+    expect(parse(GUEST, { operation: "update", event_id: event, guest_club_id: guestClub, changes: { cloth_color: "#a1b2c3" } }).success).toBe(true);
   });
   test("with club_color in the own invitation the colour is sent", async () => {
     const { requests, result } = await run(GUEST, { operation: "respond", event_id: event, guest_club_id: guestClub, response: { accept: true, cloth_color: "#a1b2c3" } }, { [`GET ${MINE}`]: mine({ club_color: "#112233", cloth_color: null }), [`POST ${RESPOND}`]: { id: guestClub, event_id: event, status: "accepted", club_name: "Gast", cloth_color: "#a1b2c3", club_color: "#112233" } });
