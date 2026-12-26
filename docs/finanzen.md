@@ -31,7 +31,9 @@ Ausgabeform.
 
 Die Finanzdaten eines Vereins mit eingerichteter Verschlüsselung öffnen sich nur mit dem
 Geräteschlüssel eines gekoppelten Geräts. Das CLI entsperrt vor jedem `comvenio finance`-Befehl
-selbst; einmal koppeln genügt.
+selbst; einmal koppeln genügt. Das eigene Gerät an- und abmelden darf jede Person mit einem
+Finanzrecht, auch wer nur lesen darf (`view_finances`). Beides braucht den Scope `finance.write`;
+eine Anmeldung nur mit Lese-Scopes reicht dafür nicht.
 
 1. Gerät anmelden: `comvenio finance pair` (wahlweise `--label "<Name>"`, Action:
    `cai.finance.40.crypto`, Operation `device_register`). Der private Schlüssel entsteht auf

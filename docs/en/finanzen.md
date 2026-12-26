@@ -724,6 +724,10 @@ gets the first result for 24 hours instead of a second effect. `finance run` and
 (such as `entry-create`, `beleg-buchen`) take the key. `pair`, `unpair`, `key-status`, `grant`,
 `belege` and `pruefung` refuse it before anything is sent.
 
+Whoever has a finance right may register and deregister their own device, also with the reading
+right only (`view_finances`). Both need the scope `finance.write`; a sign-in with reading scopes
+only is not enough.
+
 `comvenio finance unpair` (operation `device_revoke` of `cai.finance.40.crypto`) is a step with
 confirmation: the preview names the device, the command confirms it itself. With `--no-confirm` it
 stops at the preview; the device then stays registered and its key stays in the key store. Through

@@ -64,8 +64,9 @@ const FINANCE_PERMISSIONS = ["manage_finances", "manage_club_settings"] as const
 const READ_PERMISSIONS = [...FINANCE_PERMISSIONS, "view_finances"] as const;
 function policy(op: Pick<Op, "risk" | "access" | "clubWide">): PermissionPolicy {
   // Law, not data of the club: the sign-in suffices (steuerprofil v1 § 2). A read that needs
-  // „Finanzen verwalten“ (steuerprofil v2.5 § H.1) takes the rights of a write.
-  const any_of = op.access === "signed_in" ? [] : op.access === "manage" || op.risk !== "read" ? [...FINANCE_PERMISSIONS] : [...READ_PERMISSIONS];
+  // „Finanzen verwalten“ (steuerprofil v2.5 § H.1) takes the rights of a write. The own device
+  // is the one write of a reader: without it no finance command of an encrypted club opens.
+  const any_of = op.access === "signed_in" ? [] : op.access === "manage" || (op.risk !== "read" && op.access !== "own_device") ? [...FINANCE_PERMISSIONS] : [...READ_PERMISSIONS];
   return { all_of: [], any_of, owner_or_self_allowed: false, department_scope: op.clubWide ? "forbidden" : "optional", backend_audit_refs: ["k14:finance-hub"] };
 }
 function route(method: ComvenioHttpMethod, path: string, purpose?: K14BackendRoute["purpose"]): K14BackendRoute {
@@ -135,10 +136,11 @@ interface Op {
   query?: (input: JsonObject, context?: RequestContext) => Record<string, string>;
   /**
    * Who may call it: a finance right (default: view_finances reads too), anyone signed in (no
-   * club right, no finance scope) or only „Finanzen verwalten“ (manage_finances,
-   * manage_club_settings), also for a read.
+   * club right, no finance scope), only „Finanzen verwalten“ (manage_finances,
+   * manage_club_settings), also for a read, or for a write on the own device also view_finances
+   * (decision 2026-12-26, B-2026-12-22-28-386).
    */
-  access?: "signed_in" | "manage";
+  access?: "signed_in" | "manage" | "own_device";
   /** Belongs to the club, never to a department: no department_id in the input, hidden in a department context. */
   clubWide?: true;
   /** Routes read before the call outside the handler (the preview), named in the route contract. */
@@ -1468,10 +1470,10 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
   "cai.finance.40.crypto": { source: "crypto", ops: [
     { op: "status", method: "GET", template: "/finance-crypto/clubs/{club_id}/status", path: (i) => `/finance-crypto${club(i)}/status`, risk: "read", shape: {} },
     { op: "devices", method: "GET", template: "/finance-crypto/me/devices", path: () => "/finance-crypto/me/devices", risk: "read", shape: {} },
-    { op: "device_register", method: "POST", template: "/finance-crypto/me/devices", path: () => "/finance-crypto/me/devices", risk: "write", shape: { label: deviceLabel, public_key: publicKey }, body: (i) => ({ kind: "cli", label: str(i, "label"), public_key: str(i, "public_key"), club_id: str(i, "club_id") }) },
+    { op: "device_register", method: "POST", template: "/finance-crypto/me/devices", path: () => "/finance-crypto/me/devices", risk: "write", access: "own_device", shape: { label: deviceLabel, public_key: publicKey }, body: (i) => ({ kind: "cli", label: str(i, "label"), public_key: str(i, "public_key"), club_id: str(i, "club_id") }) },
     // Decision 2026-12-07: revoking ends the finance access of a device — a critical write
     // with preview and confirmation; the preview reads the own devices to name it.
-    { op: "device_revoke", method: "DELETE", template: "/finance-crypto/me/devices/{device_id}", path: (i) => `/finance-crypto/me/devices/${str(i, "device_id")}`, risk: "critical", shape: { device_id: uuid }, reads: "/finance-crypto/me/devices" },
+    { op: "device_revoke", method: "DELETE", template: "/finance-crypto/me/devices/{device_id}", path: (i) => `/finance-crypto/me/devices/${str(i, "device_id")}`, risk: "critical", access: "own_device", shape: { device_id: uuid }, reads: "/finance-crypto/me/devices" },
     { op: "grant_mine", method: "GET", template: "/finance-crypto/clubs/{club_id}/grants/mine", path: (i) => `/finance-crypto${club(i)}/grants/mine`, risk: "read", shape: { device_id: uuid }, query: (i) => ({ kind: "device", device_id: str(i, "device_id") }) },
     { op: "unlock", method: "POST", template: "/finance-crypto/clubs/{club_id}/unlock", path: (i) => `/finance-crypto${club(i)}/unlock`, risk: "read", shape: { secret: clubSecret }, body: (i) => ({ secret: str(i, "secret") }), map: unlockAnswer },
     // Contract finance-key-grant-cli v1 § 2: a treasurer gives a waiting device access to the club
