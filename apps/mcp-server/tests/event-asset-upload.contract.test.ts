@@ -245,7 +245,8 @@ describe("cai.event.22 asset_upload: --file in the CLI", () => {
     });
     expect(text({})).toContain(`Titelbild hochgeladen: Datei-ID ${storedFile}`);
     expect(text({})).not.toContain("Achtung");
-    expect(text({ other_files: 2 })).toContain("noch 2 ältere Dateien");
+    expect(text({ other_files: 2 })).toContain("hängen noch 2 ältere Dateien dieser Art");
+    expect(text({ other_files: 1 })).toContain("hängt noch 1 ältere Datei dieser Art");
     expect(text({ attached: false })).toContain("nicht mit dem Event verknüpft");
     expect(text({ attached: null, other_files: null })).toContain("nicht lesbar");
   });
