@@ -320,7 +320,7 @@ class Scenes:
                 measured = measure(image.convert("RGB"))
             (self.folder / "sicht").mkdir(exist_ok=True)
             shutil.copyfile(path, self.folder / "sicht" / f"{view}.png")
-            fields = {"zugang": "oberflaeche", "ansicht": view, "breite": width, "sicht": f"{view}.png", "ende_code": None}
+            fields = {"zugang": "oberflaeche", "ansicht": E["sichten"][view], "breite": width, "sicht": f"{view}.png", "ende_code": None}
         self.check(subject, what, expected, measured, **fields)
 
     def frames(self, answer) -> dict:

@@ -66,48 +66,57 @@
  ],
  "ansichten": [
   {
-   "ansicht": "export-gelaende",
+   "ansicht": "SIC-1",
    "breiten": [
     1440
    ]
   },
   {
-   "ansicht": "export-halle",
+   "ansicht": "SIC-2",
    "breiten": [
     1524
    ]
   },
   {
-   "ansicht": "export-ausgeblendet",
+   "ansicht": "SIC-3",
    "breiten": [
     1440
    ]
   },
   {
-   "ansicht": "vorlage-gelaende",
+   "ansicht": "SIC-4",
    "breiten": [
     1440
    ]
   },
   {
-   "ansicht": "vorlage-halle",
+   "ansicht": "SIC-5",
    "breiten": [
     1524
    ]
   },
   {
-   "ansicht": "beschriftet-gelaende",
+   "ansicht": "SIC-6",
    "breiten": [
     1600
    ]
   },
   {
-   "ansicht": "beschriftet-halle",
+   "ansicht": "SIC-7",
    "breiten": [
     1600
    ]
   }
  ],
+ "sichten": {
+  "export-gelaende": "SIC-1",
+  "export-halle": "SIC-2",
+  "export-ausgeblendet": "SIC-3",
+  "vorlage-gelaende": "SIC-4",
+  "vorlage-halle": "SIC-5",
+  "beschriftet-gelaende": "SIC-6",
+  "beschriftet-halle": "SIC-7"
+ },
  "intern": [
   "Kassenlager",
   "Kasse innen",
