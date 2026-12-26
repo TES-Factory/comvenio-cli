@@ -55,7 +55,7 @@ const cases: Array<[typeof GC | typeof PA | typeof FE, string, Record<string, un
   [GC, "list", { event_id: event }, "GET", `/events/${event}/guest-clubs`, "read"],
   [GC, "invite", { event_id: event, guest_club: { invited_club_id: club, response_deadline: "2027-05-01T12:00:00+02:00" } }, "POST", `/events/${event}/guest-clubs`, "critical_write"],
   [GC, "resend", { event_id: event, guest_club_id: guestClub }, "POST", `/events/${event}/guest-clubs/${guestClub}/resend`, "critical_write"],
-  [GC, "update", { event_id: event, guest_club_id: guestClub, changes: { attendee_count: 40 } }, "PATCH", `/events/${event}/guest-clubs/${guestClub}`, "reversible_write"],
+  [GC, "update", { event_id: event, guest_club_id: guestClub, changes: { attendee_count: 40 } }, "PATCH", `/events/${event}/guest-clubs/${guestClub}`, "critical_write"], // guest-clubs v6.1 § 4.4: confirmed only when a public naming is switched on
   [GC, "cancel", { event_id: event, guest_club_id: guestClub }, "DELETE", `/events/${event}/guest-clubs/${guestClub}`, "critical_write"],
   [GC, "respond", { event_id: event, guest_club_id: guestClub, response: { accept: true, attendee_count: 25 } }, "POST", `/events/${event}/guest-clubs/${guestClub}/respond`, "reversible_write"],
   [GC, "mine", { event_id: event }, "GET", `/events/${event}/guest-clubs/mine`, "read"],
@@ -100,7 +100,8 @@ describe("festival actions follow the contracts", () => {
     const parse = (changes: unknown) => K8_ACTION_SCHEMAS[GC].input.safeParse({ club_id: club, operation: "update", event_id: event, guest_club_id: guestClub, changes }).success;
     expect(parse({ status: "accepted" })).toBe(true);
     expect(parse({ status: "cancelled" })).toBe(false);
-    expect(parse({ public_consent: true })).toBe(false);
+    // guest-clubs v6.1 § 4.4: the service judges the missing club_agreed with its own reason.
+    expect(parse({ public_consent: true, club_agreed: true })).toBe(true);
     expect(parse({})).toBe(false);
   });
 

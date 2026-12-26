@@ -295,7 +295,9 @@ const programData = z.object({
 export const PLACE_TEXT_NOTICE = "Dieser Text ist öffentlich sichtbar. Keine Privatadresse und keine Namen von Personen ohne deren Einwilligung.";
 // Field names of the event-service (EventContactCreate/Update); club_id comes from OAuth.
 const contactData = z.object({ name: shortText, role: z.string().max(180).nullable().optional(), email: email.nullable().optional(), phone: z.string().max(100).nullable().optional(), notes: text.nullable().optional(), member_id: uuid.nullable().optional(), priority: z.enum(["normal", "important", "emergency"]).optional(), sort_order: z.number().int().optional(), visibility: z.enum(["public", "members", "admin"]).optional() }).strict();
-const resourceTarget = z.object({ target_type: z.string().min(1).max(80), target_id: uuid, quantity: z.number().min(0).max(1_000_000).optional(), notes: text.nullable().optional() }).strict();
+/** What a place booking stores (EventResourceTargetIn of the event-service): no quantity and no notes. */
+const placeKind = z.enum(["object", "room", "building"]);
+const resourceTarget = z.object({ target_type: placeKind, target_id: uuid, event_area_id: uuid.optional() }).strict();
 // EventAttachmentType and the length of the title as in the event-service. Whether guests see a file is
 // decided by the file itself (visibility at the upload), so there is no is_public here.
 const attachmentType = z.enum(["content", "counter", "protocol", "tournament", "title_picture", "flyer", "news", "menu", "shoppinglist", "canva_embed"]);
@@ -394,6 +396,10 @@ const guestFields = {
   // null keeps the list as well (catering v3 § 1.2; codex CLI catering v3, finding 2).
   day_arrivals: dayArrivals.nullish(),
 } as const;
+// guest-clubs v6.1 § 1: what the host keeps free; whole seats, never 0 ("nothing kept free" is null).
+const RESERVED_SEATS_TEXT = "Plätze, die der Gastgeber freihält (1 bis 2000), unabhängig von der gemeldeten Personenzahl; nie weniger als die Personen. Nur für die Festleitung sichtbar.";
+const reservedSeats = z.number().int().min(1).max(2_000);
+const SAME_NAME_TEXT = "Nur setzen, wenn bewusst ein zweiter Verein mit gleichem Namen gemeint ist (sonst guest_club_exists).";
 const addressSource = z.enum(["comvenio_directory", "club_website", "personal_contact", "previous_event", "other"]);
 const guestClubInvite = z.object({
   invitation_id: uuid.optional(),
@@ -409,14 +415,33 @@ const guestClubInvite = z.object({
   address_source_note: z.string().trim().min(1).max(120).optional(),
   // guest-clubs v4 § 1.3: pre-filled from the club's city by the caller, a copy like club_name.
   locality: locality.optional(),
+  // guest-clubs v6.1 § 7: a letter needs no mail address and no code comes out of the CLI.
+  delivery: z.literal("letter").optional().describe("Einladung per Brief statt E-Mail: external_club_name, response_deadline und address_source angeben. Es geht keine E-Mail hinaus; den Brief mit Code erstellt der Planer."),
+  reserved_seats: reservedSeats.optional().describe(RESERVED_SEATS_TEXT),
+  allow_same_name: z.literal(true).optional().describe(SAME_NAME_TEXT),
 }).strict()
-  .refine((value) => [value.invitation_id, value.invited_club_id, value.external_email].filter(Boolean).length === 1, "Genau eins von invitation_id, invited_club_id oder external_email angeben.")
+  .refine((value) => [value.invitation_id, value.invited_club_id, value.external_email, value.delivery].filter(Boolean).length === 1, "Genau eins von invitation_id, invited_club_id, external_email oder delivery \"letter\" angeben.")
+  .refine((value) => !value.delivery || Boolean(value.external_club_name), { message: "Beim Brief ist der Vereinsname Pflicht.", path: ["external_club_name"] })
+  .refine((value) => !value.delivery || value.response_deadline !== undefined, { message: "Beim Brief bitte response_deadline angeben (Rückmeldefrist).", path: ["response_deadline"] })
+  .refine((value) => !value.delivery || value.address_source !== undefined, { message: "Beim Brief bitte address_source angeben (woher die Anschrift stammt, Art. 14 DSGVO).", path: ["address_source"] })
   .refine((value) => !value.external_email || Boolean(value.external_club_name), "Für externe Vereine ist der Vereinsname Pflicht.")
   .refine((value) => !value.external_email || value.address_source !== undefined, { message: "Mit external_email bitte address_source angeben (woher die Adresse stammt, Art. 14 DSGVO).", path: ["address_source"] })
   .refine((value) => value.address_source !== "other" || Boolean(value.address_source_note), { message: "Bei address_source \"other\" bitte address_source_note angeben (höchstens 120 Zeichen).", path: ["address_source_note"] })
   .refine((value) => value.address_source_note === undefined || value.address_source === "other", { message: "address_source_note nur zusammen mit address_source \"other\".", path: ["address_source_note"] })
   // guest-clubs v3 § 6.1: a Comvenio club comes from the directory; the source matters for e-mail invitations.
   .refine((value) => !value.invited_club_id || value.address_source === undefined || value.address_source === "comvenio_directory", { message: "Ein Comvenio-Verein stammt aus dem Verzeichnis: address_source weglassen oder \"comvenio_directory\".", path: ["address_source"] });
+// guest-clubs v6.1 § 4.1: a club entered by hand is accepted at once and nothing is sent, so there is no
+// address, deadline or message; the public naming comes later with update.
+const guestClubEnter = z.object({
+  external_club_name: z.string().trim().min(1).max(255),
+  role: guestRole.default("guest"),
+  reserved_seats: reservedSeats.optional().describe(RESERVED_SEATS_TEXT),
+  flag_slot: z.number().int().min(0).max(40).optional().describe("Platz 1 bis 40 an der Fahnenwand, nur mit flag_delegation: true."),
+  cloth_color: z.union([z.literal(""), color]).optional().describe("Tischdeckenfarbe als #rrggbb."),
+  locality: locality.optional(),
+  ...guestFields,
+  allow_same_name: z.literal(true).optional().describe(SAME_NAME_TEXT),
+}).strict();
 // Cancelling is final and has its own confirmed operation (cancel), so status knows no "cancelled" here.
 const filled = (value: string | null | undefined) => typeof value === "string" && value.trim() !== "";
 const guestClubChanges = z.object({
@@ -429,9 +454,19 @@ const guestClubChanges = z.object({
   // guest-clubs v4 § 1, § 2: locality (internal only); flag_slot 1-40 at the flag wall, 0 clears.
   locality: locality.optional(),
   flag_slot: z.number().int().min(0).max(40).optional(),
+  // guest-clubs v6.1 § 1, § 4.3, § 4.4.
+  reserved_seats: reservedSeats.nullable().optional().describe(`${RESERVED_SEATS_TEXT} null leert den Wert.`),
+  club_name: z.string().trim().min(1).max(255).optional().describe("Neuer Name, nur bei Vereinen ohne Comvenio-Konto."),
+  cloth_color: z.union([z.literal(""), color]).optional().describe("Tischdeckenfarbe als #rrggbb, \"\" leert; nur bei von Hand eingetragenen Vereinen."),
+  table_public: z.boolean().optional().describe("Name auf dem öffentlichen Sitzplan. true nur bei von Hand eingetragenen Vereinen und nur mit club_agreed: true."),
+  public_consent: z.boolean().optional().describe("Name auf der öffentlichen Festseite. true nur bei von Hand eingetragenen Vereinen und nur mit club_agreed: true."),
+  club_agreed: z.literal(true).optional().describe("Bestätigung: Der Verein ist mit der öffentlichen Nennung einverstanden. Nie selbst ergänzen, immer den Menschen fragen."),
+  allow_same_name: z.literal(true).optional().describe(SAME_NAME_TEXT),
   ...guestFields,
 }).strict()
   .refine((value) => Object.keys(value).length > 0, "Mindestens eine Änderung angeben.")
+  .refine((value) => value.club_agreed === undefined || value.table_public === true || value.public_consent === true, { message: "club_agreed nur zusammen mit table_public: true oder public_consent: true.", path: ["club_agreed"] })
+  .refine((value) => value.allow_same_name === undefined || value.club_name !== undefined || value.locality !== undefined, { message: "allow_same_name nur zusammen mit club_name oder locality.", path: ["allow_same_name"] })
   // guest-clubs v3 § 6.8: the source can be added later; the note goes only with "other".
   .refine((value) => value.address_source !== "other" || filled(value.address_source_note), { message: "Bei address_source \"other\" bitte address_source_note angeben (höchstens 120 Zeichen).", path: ["address_source_note"] })
   .refine((value) => !filled(value.address_source_note) || value.address_source === "other", { message: "address_source_note nur zusammen mit address_source \"other\".", path: ["address_source_note"] });
@@ -514,6 +549,9 @@ const guestMealOut = z.object({
   id: uuid, day_event_id: uuid, day_title: optText(500), name: z.string().max(200), served_at: time,
   order_deadline_effective: time, order_deadline_passed: z.boolean(),
   options: z.array(guestMealOptionOut).max(12),
+  // catering v4.2 § 1.4: where and when the meal is served, and the host's note.
+  service: z.object({ area_id: uuid.nullable().optional(), area_name: optText(300), from: time, until: time }).nullable().optional(),
+  guest_note: optText(200),
 });
 const guestMealOrderOut = z.object({
   option_id: uuid, quantity: z.number().int(), meal_id: uuid, meal_name: z.string().max(200), option_name: z.string().max(200),
@@ -619,6 +657,13 @@ const guestSurroundingsOut = z.object({
   ways: z.array(z.object({ id: z.string().max(32), name: z.string().max(60), kind: z.string().max(20), points: z.array(z.array(z.number()).max(2)).max(500) }).strict()).max(4),
   warnings: z.array(z.object({ code: z.string().max(80), way_id: optText(32), place_id: optText(32) }).strict()).max(50),
 }).strict();
+/** guest-clubs v6.1 § 3: who entered a value; the person's id stays in the service (GP-A4). */
+const ENTRY_MARK_FIELDS = [
+  "status", "club_name", "attendee_count", "reserved_seats", "flag_delegation", "band_name", "arrival_at", "day_arrivals", "arrival_mode",
+  "bus_count", "contact_name", "contact_phone", "notes", "locality", "cloth_color", "table_public", "public_consent",
+] as const;
+const entryMark = z.object({ side: z.string().max(20), at: time }).optional();
+const entryMarksOut = z.object(Object.fromEntries(ENTRY_MARK_FIELDS.map((name) => [name, entryMark])) as Record<(typeof ENTRY_MARK_FIELDS)[number], typeof entryMark>);
 const guestClubOut = z.object({
   id: uuid,
   event_id: uuid,
@@ -719,9 +764,49 @@ const guestClubOut = z.object({
   opened: z.boolean().optional(),
   code_warnings: z.array(z.string().max(40)).max(10).nullable().optional(),
   pre_link_response_message: optText(2_000),
+  // guest-clubs v6.1 § 1 to § 3 (planner only): kept free, what tables are planned for, who entered a value.
+  reserved_seats: z.number().int().nullable().optional(),
+  seats_needed: z.number().int().min(0).optional(),
+  entry_marks: entryMarksOut.nullable().optional(),
+  // Set by update: the sent fields whose value is another one now.
+  changed: z.array(z.string().max(64)).max(40).optional(),
+  change_hint: z.string().max(300).optional(),
 });
 /** The keys of a guest club row the CLI gives out (guest-clubs v6 GQ-A4: an unknown key never passes). */
 export const GUEST_CLUB_READ_KEYS: readonly string[] = Object.freeze(Object.keys(guestClubOut.shape));
+/**
+ * What the guest club itself sees (mine, respond; guest-clubs v6 § 6.2): the keys of the service's own list. access
+ * tells it from a planner's row. The host's seats and marks are no part of it (v6.1 § 5, GP-A4).
+ */
+const neighbourOut = z.object({ position: z.number().int(), name: optText(300) }).nullable().optional();
+const guestOwnRowOut = guestClubOut.omit({ reserved_seats: true, seats_needed: true, entry_marks: true });
+const guestSelfOut = guestOwnRowOut.extend({
+  access: z.string().max(20),
+  server_now: time,
+  code_info: z.object({ generation: z.number().int().nullable().optional(), delivery_state: optText(40) }).nullable().optional(),
+  parades: z.array(z.object({
+    day_event_id: uuid, position: z.number().int(), flag: z.boolean().optional(), assembly_at: time, assembly_text: optText(300),
+    assembly_place: z.object({ plan_id: uuid, place_id: z.string().max(40), name: optText(300) }).nullable().optional(),
+    announcer_text: optText(1_000), before: neighbourOut, after: neighbourOut,
+  })).max(100).optional(),
+  program: z.array(z.object({
+    program_item_id: uuid.nullable().optional(), guest_item_id: uuid.nullable().optional(), day_event_id: uuid, start_time: time, time_label: optText(200),
+    title: optText(500), place_text: optText(500), area_name: optText(300), for_us: z.boolean().optional(), guest_note: optText(500),
+  })).max(2_000).optional(),
+  next: z.object({ source: z.string().max(40), ref: uuid.nullable().optional(), start_time: time }).nullable().optional(),
+  other_days_text: optText(300),
+  // The host's contact is addressed to the guest club, so it is not masked (like privacy_notice).
+  host_contact: z.object({ label: optText(300), phone: optText(50), email: optText(320), onsite_text: optText(500) }).nullable().optional(),
+  arrival: z.object({
+    places: z.array(z.object({ plan_id: uuid, place_id: z.string().max(40), kind: optText(40), name: optText(300), text: optText(500), position: z.array(z.number()).max(3).nullable().optional() })).max(500).optional(),
+    ways: z.array(z.object({ plan_id: uuid, way_id: z.string().max(40), name: optText(300), kind: optText(40), points: z.array(z.array(z.number()).max(3)).max(1_000).optional() })).max(200).optional(),
+  }).nullable().optional(),
+  warnings: z.array(z.object({ code: z.string().max(80), text: optText(1_000) })).max(300).optional(),
+  changes: z.array(z.object({ id: uuid, at: time, group: z.string().max(40), kind: z.string().max(40), text: optText(1_000) })).max(200).optional(),
+  changes_more: z.number().int().min(0).optional(),
+  links: z.object({ festival_page: optText(2_048), club_page: optText(2_048) }).nullable().optional(),
+  link_request: z.object({ id: uuid, state: z.string().max(20), club_name: optText(300) }).nullable().optional(),
+});
 // The preview block of EventConfirmationPolicy (preview.ts, preview-confirmation.ts). K8ToolSet
 // checks every result against the output schema, the preview too; without this variant every
 // confirmed festival operation failed at the preview with UPSTREAM_UNAVAILABLE (simulation
@@ -836,7 +921,7 @@ const confirmationPreviewOut = z.object({
 });
 const withdrawOut = z.object({ withdrawn: z.literal(true), public_consent: z.literal(false).nullable(), table_public: z.literal(false).nullable() });
 const guestClubOutput = z.union([
-  confirmationPreviewOut, z.array(guestClubOut).max(500), guestClubOut, z.object({ deleted: z.literal(true), id: uuid }), withdrawOut,
+  confirmationPreviewOut, z.array(guestSelfOut).max(500), z.array(guestClubOut).max(500), guestSelfOut, guestClubOut, z.object({ deleted: z.literal(true), id: uuid }), withdrawOut,
   // guest-clubs v6 § 6.7, § 2.3, § 7, § 8.3; public-sections v4 § 2.4; lageplan-3d v5 § 1 (never a code).
   guestCapabilitiesOut, viewCodesSummaryOut, z.object({ link_requests: z.array(linkRequestOut).max(500) }), linkRequestOut,
   guestSettingsOut, guestProgramOut, guestSurroundingsOut, z.null(),
@@ -1261,6 +1346,8 @@ const ownGroupIn = z.object({
   no_meal: z.array(uuid).max(20).default([]),
   // catering v4 § 2.3: honour places in front (rule honor_front); left out keeps.
   seat_front: z.boolean().optional(),
+  // guest-clubs v6.1 § 2: left out keeps the value, null clears it.
+  reserved_seats: reservedSeats.nullable().optional().describe("Plätze, die für die Gruppe freigehalten werden (1 bis 2000), nie weniger als persons. Weggelassen bleibt der Wert, null leert ihn."),
 }).strict()
   .refine((value) => unique(value.orders, (item) => item.option_id), "Jede Auswahl darf nur einmal vorkommen.")
   .refine((value) => unique(value.no_meal, (item) => item), "Jede Mahlzeit darf nur einmal vorkommen.");
@@ -1406,6 +1493,8 @@ const ownGroupOut = z.object({
   reported_meal_ids: z.array(uuid).max(20).optional(), table_count: z.number().int().optional(),
   allergen_changed: z.boolean().optional(),
   seat_front: z.boolean().optional(),
+  reserved_seats: z.number().int().nullable().optional(),
+  seats_needed: z.number().int().min(0).optional(),
 });
 const ownGroupsOut = z.object({ version: z.string().max(200), groups: z.array(ownGroupOut).max(100) });
 const partyOrdersOut = z.object({
@@ -1449,11 +1538,11 @@ const suggestionOut = z.object({
   version: z.string().max(200), day_event_id: uuid, plan_id: uuid,
   seats_free: z.number().int(), seats_needed: z.number().int(), shortfall: z.number().int(),
   assignments: z.array(z.object({
-    party: partyRefOut, name: z.string().max(255), persons: z.number().int(), already_seated: z.number().int().optional(), table_ids: z.array(uuid).max(5_000), seats: z.number().int(),
+    party: partyRefOut, name: z.string().max(255), persons: z.number().int(), seats_needed: z.number().int().min(0).optional(), already_seated: z.number().int().optional(), table_ids: z.array(uuid).max(5_000), seats: z.number().int(),
     // catering v4 § 2.7, rule mode only: the party's tier (0-4) and whether its tables form no block.
     tier: z.number().int().min(0).max(4).optional(), split: z.boolean().optional(),
   })).max(2_100),
-  unassigned: z.array(z.object({ party: partyRefOut, name: z.string().max(255), persons: z.number().int(), missing_seats: z.number().int(), tables_needed: z.number().int().min(0).optional() })).max(2_100),
+  unassigned: z.array(z.object({ party: partyRefOut, name: z.string().max(255), persons: z.number().int(), seats_needed: z.number().int().min(0).optional(), missing_seats: z.number().int(), tables_needed: z.number().int().min(0).optional() })).max(2_100),
   inconsistent_tables: z.array(z.object({ id: uuid, number: z.number().int().nullable().optional(), code: tableIssue })).max(10_000),
   // catering v3 § 2.1, § 2.4: tables held by parties that need none (go into release as they are),
   // and how many such tables lie in other plans or on other days.
@@ -1489,7 +1578,7 @@ const htmlOut = z.object({ filename: z.string().max(100), content_type: z.litera
 // A meal report answers the guest club's own row (account) or the planner's row (host_order).
 // The dish search ({items}) comes last: an existing empty shopping list ({shopping_list_id, …,
 // items: []}) would otherwise lose its head to it (codex CLI stage B, finding 5).
-const mealOutput = z.union([confirmationPreviewOut, mealsOut, mealOrdersOut, mealSummaryOut, csvOut, htmlOut, guestClubOut, shoppingScopeChangedOut, shoppingResultOut, shoppingListOut, shoppingItemOut, menuItemsOut, z.null()]);
+const mealOutput = z.union([confirmationPreviewOut, mealsOut, mealOrdersOut, mealSummaryOut, csvOut, htmlOut, guestOwnRowOut, shoppingScopeChangedOut, shoppingResultOut, shoppingListOut, shoppingItemOut, menuItemsOut, z.null()]);
 // Free event page (contract event-seite-geruest v1 § 2.2, § 5, § 8; club-service internal_design.py).
 // One slot schema for service, CLI and browser: the building blocks of § 5.1 and the sections of
 // § 5.2. Unknown kinds and keys are refused here, before the call; the service checks again.
@@ -2291,6 +2380,14 @@ const overviewTag = uuid.optional().describe("Festtag (Kennung des Festtags dies
 /** Image types and size the content-service takes for a guest-feed image (event_feed.py, image_safety.py). */
 export const FEED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"] as const;
 export const FEED_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
+/**
+ * Title picture and flyer of an event (cai.event.22 asset_upload), as the design studio of the web app takes them:
+ * images, a flyer also as PDF. The service would take 200 MB; a picture every visitor loads stays under 10 MB.
+ */
+export const EVENT_ASSET_TYPES = ["FLYER", "TITLE_PICTURE"] as const;
+const EVENT_ASSET_FILE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif", "application/pdf"] as const;
+export type EventAssetFileType = (typeof EVENT_ASSET_FILE_TYPES)[number];
+export const EVENT_ASSET_MAX_BYTES = 10 * 1024 * 1024;
 const feedPostIn = z.object({
   body: z.string().trim().max(FEED_BODY_MAX).optional(),
   image_file_id: uuid.optional().describe("Nur ein Bild aus dem Gäste-Feed-Upload genau dieses Events, höchstens 60 Minuten vor dem Beitrag hochgeladen; eine andere Datei des Vereins lehnt der Dienst ab."),
@@ -2477,6 +2574,43 @@ const deleteReport = z.object({
 }).strict();
 const eventDeleteOutput = z.object({ bericht: deleteReport, zusammenfassung: z.string().max(10_000) }).strict();
 
+// The site plan as a picture (plan-picture.ts): the hide settings are those of the export in the web app.
+const planPictureParts = {
+  hide_zone_ids: z.array(uuid).max(500).default([]).describe("Bereiche des Plans, die im Bild fehlen sollen."),
+  hide_marker_ids: z.array(uuid).max(500).default([]).describe("Marker, die im Bild fehlen sollen."),
+  hide_tables: z.boolean().default(false).describe("Die Tische weglassen."),
+};
+const planPictureFormat = z.enum(["png", "pdf", "both"]).default("png");
+const planAerialImage = z.boolean().default(false).describe("true lädt das Luftbild von Esri als Hintergrund: Esri erfährt dabei die IP-Adresse dieses Rechners und den Kartenausschnitt. Ohne Angabe bleibt der Hintergrund leer.");
+const planPictureHead = { id: uuid, name: z.string().nullable(), crs_mode: z.enum(["geo", "image"]) };
+const planFrame = z.object({ crs: z.enum(["geo", "image"]), min_x: z.number(), min_y: z.number(), max_x: z.number(), max_y: z.number() }).strict();
+const planPagePath = z.string().regex(/^\/club\/[^/?#]+\/event\/[^/?#]+\/gelaendeplan\/export\?/u);
+const planLabelsOut = z.array(z.object({ text: z.string(), kind: z.enum(["zone", "marker"]), x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).strict());
+const planExportOut = z.object({
+  event_id: uuid, format: z.enum(["png", "pdf", "both"]), aerial_image: z.boolean(),
+  head: z.object({ event_title: z.string().nullable(), club: z.object({ name: z.string().nullable(), logo_url: z.string().nullable() }).strict() }).strict(),
+  plans: z.array(z.object({ ...planPictureHead, frame: planFrame.nullable(), page_path: planPagePath }).strict()),
+  // Plans without a picture: guests cannot open them, or the call had its number of plans already.
+  skipped: z.array(z.object({ id: uuid, name: z.string().nullable(), cause: z.enum(["not_public", "over_limit"]) }).strict()),
+}).strict();
+const planIllustrateOut = z.object({
+  event_id: uuid,
+  plan: z.object({ ...planPictureHead, real_width_m: z.number().nullable(), real_height_m: z.number().nullable() }).strict(),
+  zones: z.array(z.object({ id: uuid, name: z.string().nullable(), shape_type: z.enum(["polygon", "polyline"]), length_m: z.number().nullable(), width_m: z.number().nullable() }).strict()),
+  markers: z.array(z.object({ id: uuid, label: z.string().nullable(), marker_type: z.string().nullable() }).strict()),
+  table_count: z.number().int().nonnegative(),
+  frame: planFrame,
+  labels: planLabelsOut, prompt: z.string(), page_path: planPagePath, aerial_image: z.boolean(),
+  next_step: z.object({
+    action_id: z.literal("cai.plan.13.compose"),
+    input: z.object({ event_id: uuid, plan_id: uuid, hide_zone_ids: z.array(uuid).optional(), hide_marker_ids: z.array(uuid).optional(), hide_tables: z.literal(true).optional() }).strict(),
+  }).strict(),
+  notice: z.string(),
+}).strict();
+const planComposeOut = z.object({
+  event_id: uuid, plan: z.object(planPictureHead).strict(), labels: planLabelsOut, draw_lines: z.boolean(), format: z.enum(["png", "pdf", "both"]),
+}).strict();
+
 export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContract>> = Object.freeze({
   "cai.event.01.list": contract(plain({ range: localRange, view: z.string().max(80).optional(), complexity: z.enum(["simple", "multi_day"]).optional(), limit: z.number().int().min(1).max(200).default(50), cursor: z.string().max(500).optional() })),
   "cai.event.02.show": contract(plain({ event_id: uuid })),
@@ -2527,9 +2661,9 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     }
   })]), output, { dienstnummer: dienstnummerSaved }),
   "cai.event.15.resource_list_add_set_remove_link_show_link_update_link_delete_usage_u": contract(union([
-    branch("list", { event_id: uuid }), branch("add", { event_id: uuid, resource: resourceTarget }), branch("set", { event_id: uuid, resources: z.array(resourceTarget).max(500) }), branch("remove", { event_id: uuid, target_type: z.string().max(80), target_id: uuid }, true),
-    branch("link_show", { link_id: uuid }), branch("link_update", { link_id: uuid, changes: resourceTarget.partial().strict() }), branch("link_delete", { link_id: uuid }, true),
-    branch("usage", { target_type: z.string().max(80), target_id: uuid, range: localRange, status: z.string().max(80).optional() }), branch("usage_batch", { targets: z.array(resourceTarget.pick({ target_type: true, target_id: true })).min(1).max(200), range: localRange }),
+    branch("list", { event_id: uuid }), branch("add", { event_id: uuid, resource: resourceTarget }), branch("set", { event_id: uuid, resources: z.array(resourceTarget).max(500) }, true), branch("remove", { event_id: uuid, target_type: placeKind, target_id: uuid }, true),
+    branch("link_show", { link_id: uuid }), branch("link_update", { link_id: uuid, changes: resourceTarget.omit({ event_area_id: true }).partial().strict().refine((value) => Object.keys(value).length > 0, "Mindestens eine Änderung angeben.") }), branch("link_delete", { link_id: uuid }, true),
+    branch("usage", { target_type: placeKind, target_id: uuid, range: localRange, status: z.string().max(80).optional() }), branch("usage_batch", { targets: z.array(resourceTarget.pick({ target_type: true, target_id: true })).min(1).max(200), range: localRange }),
   ])),
   "cai.event.16.attachment_list_show_add_update_delete": contract(union([branch("list", { event_id: uuid, attachment_type: z.string().max(80).optional() }), branch("show", { attachment_id: uuid }), branch("add", { event_id: uuid, attachment: attachmentData }), branch("update", { attachment_id: uuid, changes: changesOf(attachmentText) }), branch("delete", { attachment_id: uuid }, true)])),
   "cai.event.17.tag_category_and_assignment_workflows": contract(union([
@@ -2546,7 +2680,11 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     branch("club_list", { event_id: uuid }), branch("club_attending", { event_id: uuid }), branch("club_incoming", {}), branch("club_accepted", { range: localRange.optional() }), branch("club_show", { invitation_id: uuid }), branch("club_add", { event_id: uuid, invited_club_id: uuid, invitation_type: z.enum(["public", "private"]), message: text.nullable().optional() }), branch("club_external", { event_id: uuid, external_email: email, external_club_name: shortText, external_contact_name: z.string().max(300).nullable().optional(), message: text.nullable().optional() }, true), branch("club_self_join", { event_id: uuid }, true), branch("club_update", { invitation_id: uuid, invitation_type: z.enum(["public", "private"]).optional(), message: text.nullable().optional() }), branch("club_respond", { invitation_id: uuid, status: z.enum(["accepted", "declined"]), message: text.nullable().optional() }, true), branch("club_delete", { invitation_id: uuid }, true),
   ])),
   "cai.event.20.registration_list_add_stats_show_update_adjust_delete_aggregate": contract(union([branch("list", { event_id: uuid }), branch("add", { event_id: uuid, registration: registrationData }), branch("stats", { event_id: uuid }), branch("show", { registration_id: uuid }), branch("update", { registration_id: uuid, changes: registrationChanges }), branch("adjust", { registration_id: uuid, participant_count: z.number().int().min(0).max(10_000), reason: text }, true), branch("delete", { registration_id: uuid }, true), branch("aggregate", { invitation_id: uuid })])),
-  "cai.event.22.design_theme_and_asset_workflows": contract(union([branch("theme_show", { event_id: uuid }), branch("theme_set", { event_id: uuid, theme: themeData }), branch("theme_delete", { event_id: uuid }, true), branch("asset_list", { event_id: uuid }), branch("asset_upload", { event_id: uuid, file_id: uuid, asset_type: z.enum(["FLYER", "TITLE_PICTURE"]) }, true), branch("asset_delete", { event_id: uuid, asset_id: uuid }, true)])),
+  "cai.event.22.design_theme_and_asset_workflows": contract(union([branch("theme_show", { event_id: uuid }), branch("theme_set", { event_id: uuid, theme: themeData }), branch("theme_delete", { event_id: uuid }, true), branch("asset_list", { event_id: uuid }), branch("asset_upload", {
+    event_id: uuid, asset_type: z.enum(EVENT_ASSET_TYPES).describe("TITLE_PICTURE: das Titelbild der Eventseite; FLYER: der Flyer. Die neue Datei ersetzt die bisherige dieser Art."),
+    // The CLI fills these four from --file.
+    source_file_id: uuid, filename: z.string().trim().min(1).max(255), content_type: z.enum(EVENT_ASSET_FILE_TYPES), expected_size: z.number().int().min(1).max(EVENT_ASSET_MAX_BYTES),
+  }).refine((value) => value.content_type !== "application/pdf" || value.asset_type === "FLYER", { message: "Ein PDF geht nur als FLYER; das Titelbild ist ein Bild (JPEG, PNG, WebP oder GIF).", path: ["content_type"] }), branch("asset_delete", { event_id: uuid, asset_id: uuid }, true)])),
   // event-copy v1 § 5: keys (the directory, filters ort and herkunft), list (the stored values), set
   // (values: strings, 1-100 keys; checked against the copy before sending), reset (keys: 1-100 names of
   // up to 10 000 characters, also empty or with "/", or key as before; exactly one of both).
@@ -2569,7 +2707,7 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
   "cai.event.25.external_sync_workflows": contract(union([branch("list", {}), branch("add", { sync: syncData }), branch("show", { sync_id: uuid }), branch("update", { sync_id: uuid, changes: changesOf(syncData) }), branch("delete", { sync_id: uuid }, true), branch("matches", { sync_id: uuid }), branch("run", {}, true), branch("stats", {}), branch("provider_run", { provider_id: z.string().min(1).max(160) }, true)])),
   "cai.event.26.instance_previous_next_compare_clone_next": contract(union([branch("previous", { event_id: uuid }), branch("next", { event_id: uuid }), branch("compare", { event_id: uuid }), branch("clone_next", { event_id: uuid, start_time: dateTime.optional() })])),
   "cai.event.27.child_list_create_invitation_summary": contract(union([branch("list", { event_id: uuid }), branch("create", { event_id: uuid, child: childEventCreate }), branch("invitation_summary", { event_id: uuid })])),
-  "cai.event.29.guest_club_list_invite_resend_update_cancel_respond": contract(union([branch("list", { event_id: uuid }), branch("invite", { event_id: uuid, guest_club: guestClubInvite }, true), branch("resend", { event_id: uuid, guest_club_id: uuid }, true), branch("update", { event_id: uuid, guest_club_id: uuid, version: rowVersion.optional(), changes: guestClubChanges }), branch("cancel", { event_id: uuid, guest_club_id: uuid }, true), branch("respond", { event_id: uuid, guest_club_id: uuid, version: rowVersion.optional(), privacy_notice_version: rowVersion.optional(), consent_text_version: rowVersion.optional(), response: guestClubResponse }), branch("mine", { event_id: uuid }), branch("withdraw", { event_id: uuid, guest_club_id: uuid, public_consent: z.literal(false).optional(), table_public: z.literal(false).optional() }),
+  "cai.event.29.guest_club_list_invite_resend_update_cancel_respond": contract(union([branch("list", { event_id: uuid }), branch("invite", { event_id: uuid, guest_club: guestClubInvite }, true), branch("enter", { event_id: uuid, guest_club: guestClubEnter }, true), branch("resend", { event_id: uuid, guest_club_id: uuid }, true), branch("update", { event_id: uuid, guest_club_id: uuid, version: rowVersion.optional(), changes: guestClubChanges }, true), branch("cancel", { event_id: uuid, guest_club_id: uuid }, true), branch("respond", { event_id: uuid, guest_club_id: uuid, version: rowVersion.optional(), privacy_notice_version: rowVersion.optional(), consent_text_version: rowVersion.optional(), response: guestClubResponse }), branch("mine", { event_id: uuid }), branch("withdraw", { event_id: uuid, guest_club_id: uuid, public_consent: z.literal(false).optional(), table_public: z.literal(false).optional() }),
     // guest-clubs v6 § 11: planner operations without any code (GQ-A4).
     branch("capabilities", { event_id: uuid }),
     branch("lock_code", { event_id: uuid, guest_club_id: uuid, version: rowVersion.optional(), include_view_codes: z.boolean().default(true).describe("Auch alle Ansehen-Codes sperren (Vorgabe).") }, true),
@@ -2938,9 +3076,19 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
   "cai.plan.08.marker_create_update_delete": contract(union([branch("create", { marker: markerData }), branch("update", { marker_id: uuid, changes: markerChanges }), branch("delete", { marker_id: uuid }, true)])),
   "cai.plan.09.guest_list_add_update_delete": contract(union([branch("list", { event_id: uuid }), branch("add", { event_id: uuid, guest: guestData }), branch("update", { guest_id: uuid, changes: guestData.partial().strict() }), branch("delete", { guest_id: uuid }, true)])),
   "cai.plan.10.detail": contract(plain({ zone_id: uuid, detail_plan: planData.omit({ plan_type: true, sort_order: true, bounds_radius_m: true, inherit_to_days: true }).partial({ name: true }).strict() })),
-  "cai.plan.11.export": contract(plain({ event_id: uuid, plan_id: uuid.optional(), format: z.enum(["png", "pdf", "both"]).default("png"), hide_zone_ids: z.array(uuid).max(500).default([]), hide_marker_ids: z.array(uuid).max(500).default([]), hide_tables: z.boolean().default(false), hide_labels: z.boolean().default(false) })),
-  "cai.plan.12.illustrate": contract(plain({ event_id: uuid, plan_id: uuid.optional(), style: z.string().max(2_000).optional(), output_format: z.enum(["png", "pdf"]).default("png") })),
-  "cai.plan.13.compose": contract(plain({ event_id: uuid, plan_id: uuid, illustration_file_id: uuid, draw_lines: z.boolean().default(true), output_format: z.enum(["png", "pdf"]).default("png") })),
+  "cai.plan.11.export": contract(plain({
+    event_id: uuid, plan_id: uuid.optional().describe("Nur dieser Lageplan; ohne Angabe jeder Lageplan des Events, den Gäste sehen."), ...planPictureParts,
+    hide_labels: z.boolean().default(false).describe("Die Namen der Bereiche und Tische weglassen."),
+    aerial_image: planAerialImage, format: planPictureFormat,
+  }), planExportOut),
+  "cai.plan.12.illustrate": contract(plain({
+    event_id: uuid, plan_id: uuid, style: z.string().trim().min(1).max(500).optional().describe("Der gewünschte Stil in eigenen Worten, etwa „Wasserfarben, herbstlich“."), ...planPictureParts,
+    aerial_image: planAerialImage,
+  }), planIllustrateOut),
+  "cai.plan.13.compose": contract(plain({
+    event_id: uuid, plan_id: uuid, ...planPictureParts,
+    draw_lines: z.boolean().default(true).describe("Unter jeder Beschriftung eine Linie zum Ort auf dem Plan."), format: planPictureFormat,
+  }), planComposeOut),
   "cai.plan.14.model": contract(union([
     branch("show", { plan_id: uuid }),
     branch("set", { plan_id: uuid, model: plan3dModel, origin_unchanged: z.literal(true).optional().describe("Bestätigung (lageplan-3d v3 § 6.5): Das neue Modell hat denselben Ursprung und dieselbe Nordrichtung wie das bisherige. Verlangt, solange eine Umgebung gesetzt ist; sonst die Umgebung neu setzen.") }, true),

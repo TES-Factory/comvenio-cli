@@ -1,0 +1,636 @@
+{
+ "zu": "2026-12-24-6/SIM6, Vertrag event-festival-guest-clubs v6.1 § 1 bis § 5 und § 7; von Hand gerechnet vor dem ersten Lauf",
+ "rechenweg": "Ausgangslage ist das Fest aus der Simulation des Festdienstes (guest_club_seats): Nachbarverein 20, Blaskapelle 30, Schützen 12 Personen zugesagt, Trachtler offen, Feuerwehr abgesagt; Gruppen Festdamen 10, Helfer 26, Küche 20 ohne Tische; 28 Tische zu 8 Plätzen. Gebraucht = die größere Zahl aus Personen und freigehalten, 0 ohne Zusage oder ohne Tischbedarf. Tischvorschlag am 20.06.: Nachbarverein 20/25 = 4 Tische, Blaskapelle Oberdorf 30 = 4, Schützen 12 = 2, Bergwacht Unterdorf 24/30 = 4, Alpenkranz 15/16 = 2, Festdamen 10/17 = 3, Helfer 26 = 4; gebraucht 25+30+12+30+16+17+26 = 156 Plätze an 23 von 28 Tischen, es fehlt keiner. Der zweite Verein Schützen hat keine Personenzahl und braucht nichts; eingeladene Vereine ohne Antwort brauchen nichts. Sonntag 09:30 Ortszeit = 07:30 UTC.",
+ "schritte": 64,
+ "pruefungen": [
+  {
+   "gegenstand": "CLI-1",
+   "stichtag": "2027-06-10"
+  },
+  {
+   "gegenstand": "CLI-2",
+   "stichtag": "2027-06-12"
+  },
+  {
+   "gegenstand": "CLI-3",
+   "stichtag": "2027-06-15"
+  },
+  {
+   "gegenstand": "CLI-4",
+   "stichtag": "2027-06-18"
+  },
+  {
+   "gegenstand": "CLI-5",
+   "stichtag": "2027-06-20"
+  },
+  {
+   "gegenstand": "CLI-6",
+   "stichtag": "2027-06-25"
+  },
+  {
+   "gegenstand": "CLI-7",
+   "stichtag": "2027-06-25"
+  },
+  {
+   "gegenstand": "CLI-8",
+   "stichtag": "2027-06-02"
+  },
+  {
+   "gegenstand": "CLI-9",
+   "stichtag": "2027-06-25"
+  }
+ ],
+ "aelterer_dienst": {
+  "grund": "guest_service_too_old",
+  "bekannt": {
+   "geaendert": [
+    "notes"
+   ],
+   "gefragt": false,
+   "gespeichert": "Fahne kommt mit"
+  }
+ },
+ "eintragen": {
+  "senden": {
+   "external_club_name": "Bergwacht",
+   "attendee_count": 24,
+   "reserved_seats": 30,
+   "flag_delegation": true,
+   "flag_slot": 7,
+   "band_name": "Bergklang",
+   "arrival_at": "2027-08-08T09:00:00+02:00",
+   "arrival_mode": "bus",
+   "bus_count": 1,
+   "contact_name": "Kontakt Probe",
+   "contact_phone": "111",
+   "notes": "kommt mit dem Bus",
+   "locality": "Unterdorf",
+   "cloth_color": "#225588"
+  },
+  "vorschau": [
+   "von Hand eingetragen",
+   "als zugesagt",
+   "keine E-Mail, keine Mitteilung, kein Code",
+   "30 Plätze freigehalten; das sieht nur die Festleitung",
+   "24 Personen",
+   "Fahnenplatz 7",
+   "Öffentlich genannt wird der Verein dadurch nicht"
+  ],
+  "Bergwacht": {
+   "club_name": "Bergwacht",
+   "status": "accepted",
+   "delivery": "manual",
+   "code_state": "none",
+   "code_pending": false,
+   "mail_status": null,
+   "response_deadline": null,
+   "responded_at": null,
+   "table_public": false,
+   "public_consent": false,
+   "attendee_count": 24,
+   "reserved_seats": 30,
+   "seats_needed": 30,
+   "flag_delegation": true,
+   "flag_slot": 7,
+   "band_name": "Bergklang",
+   "arrival_mode": "bus",
+   "bus_count": 1,
+   "contact_name": "Kontakt Probe",
+   "contact_phone": "111",
+   "notes": "kommt mit dem Bus",
+   "locality": "Unterdorf",
+   "effective_cloth_color": "#225588"
+  },
+  "Alpenkranz": {
+   "club_name": "Alpenkranz",
+   "status": "accepted",
+   "delivery": "manual",
+   "code_state": "none",
+   "code_pending": false,
+   "mail_status": null,
+   "response_deadline": null,
+   "responded_at": null,
+   "address_source": null,
+   "external_email": null,
+   "role": "guest",
+   "table_public": false,
+   "table_public_seen_at": null,
+   "table_public_until": null,
+   "public_consent": false,
+   "attendee_count": null,
+   "reserved_seats": null,
+   "seats_needed": 0
+  },
+  "herkunft": [
+   "club_name",
+   "status",
+   "attendee_count",
+   "reserved_seats",
+   "flag_delegation",
+   "band_name",
+   "arrival_at",
+   "arrival_mode",
+   "bus_count",
+   "contact_name",
+   "contact_phone",
+   "notes",
+   "locality",
+   "cloth_color",
+   "day_arrivals"
+  ],
+  "antwort": {
+   "club_name": "Bergwacht",
+   "status": "accepted",
+   "delivery": "manual",
+   "attendee_count": 24,
+   "reserved_seats": 30,
+   "seats_needed": 30
+  },
+  "ankunft_sonntag": "2027-08-08T07:30:00+00:00",
+  "tischgaeste": [
+   "Alpenkranz",
+   "Bergwacht",
+   "Blaskapelle",
+   "Nachbarverein",
+   "Schützen"
+  ]
+ },
+ "einladen": {
+  "gespeichert": {
+   "Trachtenbund": {
+    "club_name": "Trachtenbund",
+    "status": "pending",
+    "delivery": "letter",
+    "code_state": "none",
+    "mail_status": null,
+    "external_email": null,
+    "address_source": "personal_contact",
+    "attendee_count": null,
+    "reserved_seats": 25,
+    "seats_needed": 0
+   },
+   "Musikverein": {
+    "club_name": "Musikverein",
+    "status": "pending",
+    "delivery": "mail",
+    "mail_status": "sent",
+    "external_email": "musikverein@example.org",
+    "reserved_seats": 12,
+    "seats_needed": 0
+   },
+   "Partner": {
+    "club_name": "Partnerverein",
+    "status": "pending",
+    "delivery": "comvenio",
+    "mail_status": null,
+    "external_email": null,
+    "reserved_seats": 8,
+    "seats_needed": 0
+   }
+  },
+  "vorschau": {
+   "Trachtenbund": [
+    "Einladung per Brief",
+    "keine E-Mail",
+    "kein Code",
+    "25 Plätze freigehalten"
+   ],
+   "Musikverein": [
+    "bekommt eine E-Mail",
+    "12 Plätze freigehalten"
+   ],
+   "Partner": [
+    "sieht die Einladung in Comvenio",
+    "8 Plätze freigehalten"
+   ]
+  }
+ },
+ "aendern": {
+  "schritte": [
+   {
+    "was": "20 Plätze freihalten bei 12 Personen",
+    "verein": "Schützen",
+    "senden": {
+     "reserved_seats": 20
+    },
+    "geaendert": [
+     "reserved_seats"
+    ],
+    "danach": {
+     "attendee_count": 12,
+     "reserved_seats": 20,
+     "seats_needed": 20
+    }
+   },
+   {
+    "was": "dieselbe Zahl noch einmal: nichts geändert",
+    "verein": "Schützen",
+    "senden": {
+     "reserved_seats": 20
+    },
+    "geaendert": [],
+    "danach": {
+     "attendee_count": 12,
+     "reserved_seats": 20,
+     "seats_needed": 20
+    }
+   },
+   {
+    "was": "keine Plätze mehr freihalten",
+    "verein": "Schützen",
+    "senden": {
+     "reserved_seats": null
+    },
+    "geaendert": [
+     "reserved_seats"
+    ],
+    "danach": {
+     "attendee_count": 12,
+     "reserved_seats": null,
+     "seats_needed": 12
+    }
+   },
+   {
+    "was": "25 Plätze für den Comvenio-Verein",
+    "verein": "Nachbarverein",
+    "senden": {
+     "reserved_seats": 25
+    },
+    "geaendert": [
+     "reserved_seats"
+    ],
+    "danach": {
+     "attendee_count": 20,
+     "reserved_seats": 25,
+     "seats_needed": 25
+    }
+   },
+   {
+    "was": "Personen und Plätze zusammen",
+    "verein": "Alpenkranz",
+    "senden": {
+     "attendee_count": 15,
+     "reserved_seats": 16
+    },
+    "geaendert": [
+     "attendee_count",
+     "reserved_seats"
+    ],
+    "danach": {
+     "attendee_count": 15,
+     "reserved_seats": 16,
+     "seats_needed": 16
+    }
+   },
+   {
+    "was": "von Hand eingetragenen Verein umbenennen",
+    "verein": "Bergwacht",
+    "senden": {
+     "club_name": "Bergwacht Unterdorf"
+    },
+    "geaendert": [
+     "club_name"
+    ],
+    "danach": {
+     "club_name": "Bergwacht Unterdorf",
+     "flag_slot": 7
+    }
+   },
+   {
+    "was": "per Mail eingeladenen Verein umbenennen",
+    "verein": "Blaskapelle",
+    "senden": {
+     "club_name": "Blaskapelle Oberdorf"
+    },
+    "geaendert": [
+     "club_name"
+    ],
+    "danach": {
+     "club_name": "Blaskapelle Oberdorf",
+     "table_public": true
+    }
+   },
+   {
+    "was": "Tischdeckenfarbe",
+    "verein": "Bergwacht",
+    "senden": {
+     "cloth_color": "#112233"
+    },
+    "geaendert": [
+     "cloth_color"
+    ],
+    "danach": {
+     "effective_cloth_color": "#112233"
+    }
+   },
+   {
+    "was": "Name am Tisch mit Einverständnis",
+    "verein": "Bergwacht",
+    "senden": {
+     "table_public": true,
+     "club_agreed": true
+    },
+    "geaendert": [
+     "table_public"
+    ],
+    "gefragt": true,
+    "danach": {
+     "table_public": true,
+     "public_consent": false
+    },
+    "vorschau": [
+     "auf dem öffentlichen Sitzplan",
+     "90 Tage",
+     "Der Verein ist damit einverstanden"
+    ]
+   },
+   {
+    "was": "Name auf der Festseite mit Einverständnis",
+    "verein": "Bergwacht",
+    "senden": {
+     "public_consent": true,
+     "club_agreed": true
+    },
+    "geaendert": [
+     "public_consent"
+    ],
+    "gefragt": true,
+    "danach": {
+     "table_public": true,
+     "public_consent": true
+    },
+    "vorschau": [
+     "auf der öffentlichen Festseite",
+     "90 Tage",
+     "Der Verein ist damit einverstanden"
+    ]
+   },
+   {
+    "was": "Name am Tisch wieder aus",
+    "verein": "Bergwacht",
+    "senden": {
+     "table_public": false
+    },
+    "geaendert": [
+     "table_public"
+    ],
+    "danach": {
+     "table_public": false,
+     "public_consent": true
+    }
+   }
+  ],
+  "festseite": [
+   "Bergwacht Unterdorf"
+  ]
+ },
+ "ablehnen": {
+  "gruende": {
+   "Name doppelt, von Hand": "guest_club_exists (Gastverein: Bergwacht)",
+   "Name doppelt, Brief": "guest_club_exists (Gastverein: Bergwacht)",
+   "auf einen vorhandenen Namen umbenennen": "guest_club_exists (Gastverein: Schützen)",
+   "weniger Plätze als Personen": "reserved_below_reported",
+   "Eintrag mit weniger Plätzen als Personen": "reserved_below_reported",
+   "Comvenio-Verein umbenennen": "comvenio_club_name",
+   "Tischdecke eines eingeladenen Vereins": "guest_decides",
+   "eingeladenen Verein öffentlich nennen": "guest_decides",
+   "öffentlich nennen ohne Einverständnis": "club_agreement_missing",
+   "Fahnenplatz ohne Fahne": "flag_slot_not_allowed",
+   "Fahnenplatz vergeben": "flag_slot_taken",
+   "erneut senden ohne Mailadresse": "no_mail_address"
+  },
+  "bewusst": {
+   "antwort": [
+    201
+   ],
+   "schuetzen": 2
+  }
+ },
+ "gruppen": {
+  "schritte": [
+   {
+    "was": "17 Plätze für die Festdamen",
+    "senden": {
+     "Festdamen": {
+      "reserved_seats": 17
+     }
+    },
+    "danach": {
+     "Festdamen": [
+      10,
+      17,
+      17
+     ],
+     "Helfer": [
+      26,
+      null,
+      26
+     ],
+     "Küche": [
+      20,
+      null,
+      0
+     ]
+    },
+    "vorschau": [
+     "Für eine Gruppe werden 17 Plätze freigehalten"
+    ]
+   },
+   {
+    "was": "50 Plätze für eine Gruppe ohne Tische; die nicht genannte Zahl bleibt",
+    "senden": {
+     "Küche": {
+      "reserved_seats": 50
+     }
+    },
+    "danach": {
+     "Festdamen": [
+      10,
+      17,
+      17
+     ],
+     "Helfer": [
+      26,
+      null,
+      26
+     ],
+     "Küche": [
+      20,
+      50,
+      0
+     ]
+    },
+    "vorschau": [
+     "Für eine Gruppe werden 50 Plätze freigehalten"
+    ]
+   },
+   {
+    "was": "Zahl der Küche leeren",
+    "senden": {
+     "Küche": {
+      "reserved_seats": null
+     }
+    },
+    "danach": {
+     "Festdamen": [
+      10,
+      17,
+      17
+     ],
+     "Helfer": [
+      26,
+      null,
+      26
+     ],
+     "Küche": [
+      20,
+      null,
+      0
+     ]
+    },
+    "vorschau": [
+     "entfallen die freigehaltenen Plätze"
+    ]
+   }
+  ],
+  "grund": "reserved_below_reported (Position: 2)",
+  "tische": 4,
+  "vorschlag": {
+   "parteien": {
+    "Nachbarverein": [
+     20,
+     25,
+     4
+    ],
+    "Blaskapelle Oberdorf": [
+     30,
+     30,
+     4
+    ],
+    "Schützen": [
+     12,
+     12,
+     2
+    ],
+    "Bergwacht Unterdorf": [
+     24,
+     30,
+     4
+    ],
+    "Alpenkranz": [
+     15,
+     16,
+     2
+    ],
+    "Festdamen": [
+     10,
+     17,
+     3
+    ],
+    "Helfer": [
+     26,
+     26,
+     4
+    ]
+   },
+   "gebraucht": 156,
+   "fehlt": []
+  }
+ },
+ "lesen": {
+  "maskiert": [
+   "contact_name",
+   "contact_phone"
+  ],
+  "maskierte_form": [
+   "contact_name_masked",
+   "contact_phone_masked"
+  ],
+  "neu": [
+   "access",
+   "server_now",
+   "read_until",
+   "parades",
+   "program",
+   "next",
+   "other_days_text",
+   "host_contact",
+   "arrival",
+   "warnings",
+   "changes",
+   "changes_more",
+   "links",
+   "link_request",
+   "code_info"
+  ],
+  "gefuellt": {
+   "kontakt": {
+    "label": "Festbüro",
+    "phone": "000",
+    "email": null,
+    "onsite_text": "Zelteingang"
+   },
+   "programm": [
+    [
+     "Weißwurstfrühstück",
+     true,
+     "Marken an der Kasse"
+    ]
+   ],
+   "festzug": [
+    1
+   ],
+   "aenderungen": [
+    "contact",
+    "meals",
+    "parade",
+    "program",
+    "table"
+   ],
+   "zugang": "account",
+   "tische": 4
+  }
+ },
+ "koerper": {
+  "29 enter": {
+   "schema": [
+    "GuestClubCreate"
+   ],
+   "unbekannt": [],
+   "abgelehnt": [],
+   "angenommen": true
+  },
+  "29 invite": {
+   "schema": [
+    "GuestClubCreate"
+   ],
+   "unbekannt": [],
+   "abgelehnt": [],
+   "angenommen": true
+  },
+  "29 update": {
+   "schema": [
+    "GuestClubUpdate"
+   ],
+   "unbekannt": [],
+   "abgelehnt": [],
+   "angenommen": true
+  },
+  "33 set": {
+   "schema": [
+    "OwnGroupsSet"
+   ],
+   "unbekannt": [],
+   "abgelehnt": [],
+   "angenommen": true
+  },
+  "34 confirm": {
+   "schema": [
+    "TableConfirm"
+   ],
+   "unbekannt": [],
+   "abgelehnt": [],
+   "angenommen": true
+  }
+ }
+}

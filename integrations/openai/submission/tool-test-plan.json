@@ -1910,7 +1910,7 @@
     },
     {
       "tool_name": "cv_event_29_guest_club_list_invite_resend_update_cancel_respond",
-      "prompt": "Prüfe „Comvenio: Veranstaltungen – guest club list mine invite resend update cancel respond“ mit synthetischen Daten im ausgewählten Testverein.",
+      "prompt": "Prüfe „Comvenio: Veranstaltungen – guest club list mine invite enter resend update cancel respond“ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",

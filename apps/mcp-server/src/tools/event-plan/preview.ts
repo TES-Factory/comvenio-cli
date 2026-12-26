@@ -3,7 +3,7 @@ import { createConnectorError, isConnectorError, type JsonValue, type RequestCon
 
 import { AREA_MERGE, areaMergePreview } from "./area-merge.ts";
 import { feedReviewPreview } from "./feed-moderation.ts";
-import { festivalRootId, namesAssembly, namesMealService, requireGuestCapability, type GuestCapabilityKey } from "./guest-capabilities.ts";
+import { festivalRootId, GUEST_CLUBS_BY_HAND, namesAssembly, namesByHandFields, namesMealService, namesReservedSeats, requireGuestCapability, type GuestCapabilityKey } from "./guest-capabilities.ts";
 import { GUEST_SURROUNDINGS_RIGHTS_SENTENCE } from "./schemas.ts";
 import { LABEL_RULE_SENTENCE, NEW_PERSON_SENTENCE, NO_RIGHTS_SENTENCE, namesRoleType, newPersons, readRoleTypes } from "./festival-role-types.ts";
 import type { K8ActionDefinition, K8OperationDefinition } from "./types.ts";
@@ -547,6 +547,52 @@ function guestV6Preview(operation: string, input: JsonObject): { effect: JsonVal
   }
 }
 
+const seatsText = (count: number) => count === 1 ? "1 Platz" : `${count} Plätze`;
+/** The numbers of a guest club in words: what the host keeps free and what it enters as persons (guest-clubs v6.1 § 1). */
+function guestNumbers(values: JsonObject): string {
+  const seats = values.reserved_seats;
+  const persons = values.attendee_count;
+  return [
+    typeof seats === "number" ? ` Für den Verein ${seats === 1 ? "wird" : "werden"} ${seatsText(seats)} freigehalten; das sieht nur die Festleitung.` : "",
+    seats === null ? " Für den Verein werden keine eigenen Plätze mehr freigehalten; es zählt die Personenzahl." : "",
+    typeof persons === "number" ? ` Als Personenzahl ${persons === 1 ? "wird 1 Person" : `werden ${persons} Personen`} eingetragen.` : "",
+  ].join("");
+}
+const SAME_NAME_SENTENCE = " Gibt es schon einen Verein mit dem gleichen Namen auf der Liste, gilt er als ein anderer Verein.";
+/**
+ * The confirmation of enter, of an invitation with a new field and of a public naming (guest-clubs v6.1 § 4, § 7).
+ * No name and no contact is repeated; an invitation without a new field keeps its sentence.
+ */
+function guestByHandPreview(operation: string, input: JsonObject): { effect: JsonValue; safe_summary: string } | null {
+  if (!namesByHandFields(operation, input)) return null;
+  const values = record((operation === "update" ? input.changes : input.guest_club) ?? null);
+  const sameName = values.allow_same_name === true ? SAME_NAME_SENTENCE : "";
+  const reserved: JsonObject = values.reserved_seats === undefined ? {} : { reserved_seats: values.reserved_seats };
+  if (operation === "enter") {
+    const slot = typeof values.flag_slot === "number" && values.flag_slot > 0 ? ` Er bekommt den Fahnenplatz ${values.flag_slot}.` : "";
+    return {
+      effect: { type: "guest_club_entered", mail: false, ...reserved, ...(typeof values.attendee_count === "number" ? { attendee_count: values.attendee_count } : {}) },
+      safe_summary: `Der Verein wird von Hand eingetragen und steht danach als zugesagt auf der Gästeliste. Es wird nichts verschickt: keine E-Mail, keine Mitteilung, kein Code.${guestNumbers(values)}${slot} Öffentlich genannt wird der Verein dadurch nicht.${sameName}`,
+    };
+  }
+  if (operation === "invite") {
+    const way = values.delivery === "letter" ? "letter" : values.external_email !== undefined ? "mail" : values.invited_club_id !== undefined ? "comvenio" : "invitation";
+    const sentence = {
+      letter: "Der Verein wird für eine Einladung per Brief angelegt. Es geht keine E-Mail hinaus, und hier wird kein Code ausgegeben: Den Brief mit Code erstellst du danach im Planer.",
+      mail: "Der Verein wird eingeladen und bekommt eine E-Mail mit Rückmeldelink.",
+      comvenio: "Der Comvenio-Verein wird eingeladen und sieht die Einladung in Comvenio.",
+      invitation: "Eine bestehende Einladung dieses Fests wird als Gastverein übernommen.",
+    }[way];
+    return { effect: { type: "guest_club_invited", way, ...reserved }, safe_summary: `${sentence}${guestNumbers(values)}${sameName}` };
+  }
+  const places = [values.table_public === true ? "auf dem öffentlichen Sitzplan" : "", values.public_consent === true ? "auf der öffentlichen Festseite" : ""].filter(Boolean).join(" und ");
+  if (places === "") return null;
+  return {
+    effect: { type: "guest_club_named", table_public: values.table_public === true, public_consent: values.public_consent === true, ...reserved },
+    safe_summary: `Der Name des Vereins erscheint danach ${places}, längstens bis 90 Tage nach dem Fest. Mit dem Senden bestätigst du: Der Verein ist damit einverstanden. Du kannst die Nennung jederzeit wieder ausschalten.${guestNumbers(values)}${sameName}`,
+  };
+}
+
 /** The club's festival requests (event-anfrage v1 § 3.3): confirmed are take_over and delete. */
 const FESTIVAL_REQUESTS = "cai.event.39.festival_requests";
 
@@ -627,13 +673,24 @@ export async function buildEventPreview(
   if (current.current_state) effects.push({ type: "current_state", value: current.current_state });
   if (definition.action_id === GUEST_CLUBS && operation.operation === "invite") await invitableClub(input, context, client);
   // guest-clubs v6 § 6.7: a write stops at an older service before it is confirmed (the handler checks again).
-  const needed = definition.action_id === GUEST_CLUBS ? GUEST_V6_CAPABILITY[operation.operation] : undefined;
+  const needed = definition.action_id !== GUEST_CLUBS ? undefined
+    : namesByHandFields(operation.operation, input) ? ["guest_clubs", GUEST_CLUBS_BY_HAND] as const : GUEST_V6_CAPABILITY[operation.operation];
   if (needed) await requireGuestCapability(String(input.event_id), needed[0], needed[1], client, context);
   if (definition.action_id === "cai.event.30.parade_get_set_export" && operation.operation === "set" && namesAssembly(input)) {
     await requireGuestCapability(await festivalRootId(String(input.event_id), client, context), "public_sections", "v4", client, context);
   }
   if (definition.action_id === "cai.event.32.meal_get_set_orders_summary_export_order" && operation.operation === "set" && namesMealService(input)) {
     await requireGuestCapability(String(input.event_id), "catering", "v4.2", client, context);
+  }
+  // guest-clubs v6.1 § 4.4: without the club's agreement the service refuses; said before anything is confirmed, with its reason.
+  if (definition.action_id === GUEST_CLUBS && operation.operation === "update") {
+    const changes = record(input.changes ?? null);
+    if ((changes.table_public === true || changes.public_consent === true) && changes.club_agreed !== true) {
+      throw createConnectorError({ code: "VALIDATION_FAILED", message: "Bitte bestätigen, dass der Verein einverstanden ist.", request_id: context.request_id, retryable: false, detail: "club_agreement_missing" });
+    }
+  }
+  if (definition.action_id === "cai.event.33.own_group_get_set" && operation.operation === "set" && namesReservedSeats(input)) {
+    await requireGuestCapability(String(input.event_id), "guest_clubs", GUEST_CLUBS_BY_HAND, client, context);
   }
   if (operation.operation === "publish") {
     effects.push({ type: "state_transition", from: record(current.current_state ?? {}).status ?? null, to: "confirmed" });
@@ -768,6 +825,15 @@ export async function buildEventPreview(
     const publicGroups = input.groups.map(record).filter((item) => item.public_on_map === true).length;
     effects.push({ type: "own_groups_public", public_groups: publicGroups });
     safeSummary = `Die eigenen Gruppen werden vollständig ersetzt. ${publicGroups} Gruppen zeigen ihren Namen auf dem öffentlichen Sitzplan; Gruppennamen bitte ohne Personennamen.`;
+    // guest-clubs v6.1 § 1, § 2: the seats kept free, in words.
+    const kept = input.groups.map(record).map((item) => item.reserved_seats).filter((seats): seats is number => typeof seats === "number");
+    const cleared = input.groups.map(record).filter((item) => item.reserved_seats === null).length;
+    if (kept.length > 0 || cleared > 0) {
+      const sum = kept.reduce((total, seats) => total + seats, 0);
+      effects.push({ type: "own_groups_reserved", groups: kept.length, reserved_seats: sum, cleared });
+      if (kept.length > 0) safeSummary += ` Für ${kept.length === 1 ? "eine Gruppe" : `${kept.length} Gruppen`} werden ${seatsText(sum)} freigehalten; der Tischvorschlag rechnet damit.`;
+      if (cleared > 0) safeSummary += ` Bei ${cleared === 1 ? "einer Gruppe" : `${cleared} Gruppen`} entfallen die freigehaltenen Plätze; es zählt wieder die Personenzahl.`;
+    }
   }
   if (definition.action_id === "cai.plan.16.surroundings") {
     if (operation.operation === "set") {
@@ -828,7 +894,7 @@ export async function buildEventPreview(
     safeSummary = `${sentence}${safeSummary ? ` ${safeSummary}` : ""}`.slice(0, SUMMARY_MAX);
   }
   if (definition.action_id === GUEST_CLUBS) {
-    const own = guestV6Preview(operation.operation, input);
+    const own = guestByHandPreview(operation.operation, input) ?? guestV6Preview(operation.operation, input);
     if (own) {
       effects.push(own.effect);
       safeSummary = own.safe_summary;

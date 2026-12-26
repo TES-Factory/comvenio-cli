@@ -15,9 +15,8 @@ const otherClub = "99999999-9999-4999-8999-999999999999";
 const event = "22222222-2222-4222-8222-222222222222";
 
 // Writes that bind themselves differently: the guest side reads its own row (mine) instead of the
-// host's event, and an upload runs as a job with its own binding.
+// host's event.
 const OWN_BINDING = new Set([
-  "cai.event.22.design_theme_and_asset_workflows/asset_upload",
   "cai.event.29.guest_club_list_invite_resend_update_cancel_respond/respond",
   "cai.event.29.guest_club_list_invite_resend_update_cancel_respond/withdraw",
   "cai.event.32.meal_get_set_orders_summary_export_order/order",

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { loadActionInventory, notOffered } from "../scripts/action-inventory.ts";
 import { CLASSIC_COMMANDS, REMOVED_COMMANDS } from "../src/commands/removed.ts";
 
 const repositoryRoot = resolve(import.meta.dir, "..");
@@ -53,14 +54,15 @@ describe("README.md and AGENTS.md follow the command surface", () => {
     expect(findings).toEqual([]);
   });
 
-  test("name only actions that are offered and articles that exist", () => {
-    // The lists „Befehle und Actions“ are generated from the registry, checked by check:docs, and mark what nobody can call.
-    const catalog = [...new Bun.Glob("docs/*.md").scanSync({ cwd: repositoryRoot })].map(read).join("\n")
-      .split("\n").filter((line) => !line.endsWith(" · **noch nicht angeboten**")).join("\n");
+  test("name only actions that are offered and articles that exist", async () => {
+    // From the registry itself: an article also names an action to say that nobody can call it yet (B-2026-12-25-15-09).
+    const offered = (await loadActionInventory(repositoryRoot))
+      .filter((action) => notOffered(action).length < action.operations.length).map((action) => action.action_id);
+    expect(offered).toContain("cai.event.01.list");
     const findings = entryFiles.flatMap((file) => {
       const text = read(file);
       const actions = [...text.matchAll(/cai\.[a-z-]+\.\d+[a-z0-9_.]*[a-z0-9]/gu)].map((match) => match[0])
-        .filter((id) => !catalog.includes(/\d$/u.test(id) ? `\`${id}.` : `\`${id}\``));
+        .filter((id) => !offered.some((action) => action === id || (/\d$/u.test(id) && action.startsWith(`${id}.`))));
       const articles = [...text.matchAll(/docs\/[\w./-]+\.md/gu)].map((match) => match[0])
         .filter((path) => !existsSync(resolve(repositoryRoot, path)));
       return [...actions, ...articles].map((missing) => `${file}: ${missing}`);

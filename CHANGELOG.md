@@ -9,6 +9,8 @@ Die Einträge folgen
 
 ### Fixed
 
+- `cai.event.29… mine` ließ Programm, Festzug, Kontakt des Gastgebers, Hinweise, Änderungen, Links und die Uhrzeit des
+  Diensts weg. Die eigene Einladung zeigt sie jetzt. Befund B-2026-12-24-7-65.
 - README und AGENTS.md erklärten Befehle, die es nicht mehr gibt (`comvenio tournament`, `plan`, `event`, `news` und
   andere). Beide beschreiben jetzt den Weg über die Actions und verweisen auf die Artikel; ein Test hält sie daran fest.
   Befund B-2026-12-22-18-243.
@@ -32,6 +34,22 @@ Die Einträge folgen
 
 ### Added
 
+- Gastvereine eines Fests (Vertrag event-festival-guest-clubs v6.1): `cai.event.29…` bekommt die Teilaktion `enter` für
+  einen Verein, der ohne Einladung zugesagt hat, und lädt mit `"delivery":"letter"` per Brief ein. Dazu kommen
+  freigehaltene Plätze (`reserved_seats`, auch bei eigenen Gruppen in `cai.event.33…`), `allow_same_name`, Umbenennen,
+  Tischdeckenfarbe und öffentliche Nennung bei von Hand eingetragenen Vereinen. `update` nennt in `changed`, was sich
+  geändert hat, und verlangt für eine öffentliche Nennung eine Bestätigung. Ein älterer Festdienst wird vor dem
+  Schreiben erkannt. Befunde B-2026-12-24-15-04, B-2026-12-24-7-64.
+- `cai.plan.11.export` gibt den Lageplan als PNG oder PDF aus: Mit `--out <ordner>` zeichnet das CLI auf dem eigenen
+  Rechner dieselbe Ansicht wie „Als Bild teilen“ in der Web-App, nur mit dem, was Gäste sehen. Das Luftbild von Esri
+  lädt nur mit `aerial_image: true`.
+- `cai.plan.13.compose` setzt die Namen des Lageplans mit `--image <bild>` auf ein fertiges Bild; das Bild bleibt auf dem
+  Rechner.
+- `cai.plan.12.illustrate` liefert Vorlage, Plandaten und Auftragstext für ein KI-Bild des Lageplans mit dem eigenen
+  Bildmodell. Das CLI malt selbst kein Bild, dem Verein entstehen keine KI-Kosten.
+- `cai.event.22.design_theme_and_asset_workflows` lädt mit `asset_upload` und `--file` ein Titelbild oder einen Flyer
+  für die Eventseite hoch (JPEG, PNG, WebP, GIF bis 10 MB, Flyer auch PDF), über denselben Weg wie das Design-Studio der
+  Web-App. Die Antwort sagt, ob das Event die Datei verknüpft und wie viele ältere Dateien dieser Art noch daran hängen.
 - Zahlungstagsvermerk in ein abgeschlossenes Jahr (Vertrag finanz-fluss v1.4 § 3): Die Vorschau von
   `cai.finance.46.payment_date` und `cai.finance.47.document_group` (Operation `note`) fragt die neue Prüfroute des
   Finanzdienstes (`POST …/payment-date-correction/check`, schreibt nichts) mit dem Körper, den der Vermerk senden wird.

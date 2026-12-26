@@ -45,7 +45,7 @@ const client = {
     : r.path === `/events/${event}/announcements/vorschau`
     ? { vorschau_id: post, adressiert: 31, gueltig_bis: "2027-06-12T18:05:00+02:00", push: { title: "Durchsage: FEST-SIM Gründungsfest", body: "TEST" } }
     : r.path === `/events/${event}/guest-capabilities`
-    ? { guest_clubs: "v6", public_sections: "v4", catering: "v4.2", lageplan: "v5", view_codes_enabled: false }
+    ? { guest_clubs: "v6.1", public_sections: "v4", catering: "v4.2", lageplan: "v5", view_codes_enabled: false }
     : ({ id: event, club_id: club, title: "FEST-SIM Gründungsfest", status: "planned", visibility_scope: "public", start_time: "2027-06-12T18:00:00+02:00", end_time: null }),
 } as any;
 
@@ -59,6 +59,8 @@ describe("the preview of every confirmed event operation fits its published outp
     const names = confirmed.map(([definition, operation]) => `${definition.action_id}:${operation.operation}`);
     for (const name of [
       "cai.event.29.guest_club_list_invite_resend_update_cancel_respond:invite",
+      "cai.event.29.guest_club_list_invite_resend_update_cancel_respond:enter",
+      "cai.event.29.guest_club_list_invite_resend_update_cancel_respond:update",
       "cai.event.29.guest_club_list_invite_resend_update_cancel_respond:resend",
       "cai.event.29.guest_club_list_invite_resend_update_cancel_respond:cancel",
       "cai.event.30.parade_get_set_export:set",

@@ -193,9 +193,9 @@ comvenio action call cai.task.02.show --input '{"task_id":"<task-id>"}' --json
 - `cai.plan.08.marker_create_update_delete` — create, update, delete (ändern, ändern mit Bestätigung) · Scopes: `event.write`
 - `cai.plan.09.guest_list_add_update_delete` — list, add, update, delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.plan.10.detail` — create (ändern) · Scopes: `event.write`
-- `cai.plan.11.export` — export (ändern mit Bestätigung) · Scopes: `files.export`, `event.read` · **noch nicht angeboten**
-- `cai.plan.12.illustrate` — illustrate (ändern mit Bestätigung) · Scopes: `files.export`, `event.read` · **noch nicht angeboten**
-- `cai.plan.13.compose` — compose (ändern mit Bestätigung) · Scopes: `files.write`, `event.write` · **noch nicht angeboten**
+- `cai.plan.11.export` — export (lesen) · Scopes: `files.export`, `event.read`
+- `cai.plan.12.illustrate` — illustrate (lesen) · Scopes: `files.export`, `event.read`
+- `cai.plan.13.compose` — compose (lesen) · Scopes: `files.export`, `event.read`
 - `cai.plan.14.model` — show, set, remove, public_map (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.plan.15.layout` — show, lock, unlock, pin, keep_clear (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.plan.16.surroundings` — show, set, remove (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`

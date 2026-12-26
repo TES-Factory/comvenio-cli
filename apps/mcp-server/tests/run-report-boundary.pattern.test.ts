@@ -83,7 +83,7 @@ const CONTENT: Record<string, { fields: readonly string[]; why: string }> = {
   // (at most 200 characters, no personal data); shown only to manage_club_settings of that club.
   "cai.club.42.studio_share_get": { fields: [".active.note", ".history[].note"], why: "the club's own purpose of its release for Comvenio Studio" },
   "cai.club.43.studio_share_set": { fields: ["$.note"], why: "the club's own purpose of its release for Comvenio Studio" },
-  "cai.event.29.guest_club_list_invite_resend_update_cancel_respond": { fields: ["$.notes", "[].notes", ".preview.summary", ".notes[].note", ".notes[].warnings", ".items[].note", ".items[].warnings", "$.warnings"], why: "notes of the guest club, entered by the festival club or the guest club itself, and the connector's fixed sentence of the confirmation preview (event-plan/preview.ts); the planner's own notes of the guest program with the service's fixed warning sentences (public-sections v4 § 2.4) and the coded warnings of the guest surroundings (lageplan-3d v5 § 2.2: code, way and place ids)" },
+  "cai.event.29.guest_club_list_invite_resend_update_cancel_respond": { fields: ["$.notes", "[].notes", ".preview.summary", ".notes[].note", ".notes[].warnings", ".items[].note", ".items[].warnings", "$.warnings", "[].warnings", ".entry_marks.notes", "[].entry_marks.notes"], why: "notes of the guest club, entered by the festival club or the guest club itself, and the connector's fixed sentence of the confirmation preview (event-plan/preview.ts); the planner's own notes of the guest program with the service's fixed warning sentences (public-sections v4 § 2.4) and the coded warnings of the guest surroundings (lageplan-3d v5 § 2.2: code, way and place ids); the service's fixed warning sentences to the guest club, which name only times and places it sees anyway (guest-clubs v6 § 6.2); who entered the notes and when (v6.1 § 3), never the notes themselves" },
   "cai.menu.11.item_recipes": { fields: [".preview.summary"], why: "the connector's fixed sentence of the confirmation preview (supply-menu-shopping/preview.ts)" },
   // publication v1 § 6.4, § 7, v2 § 13 (cai.event.52 to .57, studio-publication.ts): reason is a code word of the service
   // (pattern [a-z][a-z0-9_.]*), warnings are {code, where} of the check without contents, summary the connector's fixed
@@ -207,7 +207,6 @@ const OPEN_CONTENT: Record<string, { fields: readonly string[]; why: string }> =
   "cai.club.17.automation_options": { fields: [".functions[]"], why: "the released function catalogue of the club" },
   "cai.data.35.export_members_bookings": { fields: ["$", "[]"], why: "job handle of an export; status through cv_job_status_read (enum-typed)" },
   "cai.menu.10.export": { fields: ["$", "[]"], why: "job handle of an export; status through cv_job_status_read (enum-typed)" },
-  "cai.plan.11.export": { fields: ["$", "[]"], why: "job handle of an export; status through cv_job_status_read (enum-typed)" },
   "cai.finance.30.audit_export": { fields: ["$", "[]"], why: "the club's own audit records as export content" },
   "cai.finance.13.position_import_shopping": { fields: ["$", "[]"], why: "the budget position after the import, the club's own data" },
   "cai.tournament.12.status": { fields: ["$", "[]"], why: "the tournament after its status change, the club's own data" },

@@ -1095,18 +1095,17 @@ describe("K8 event and plan adapter contract", () => {
       ]);
   });
 
-  test("file-producing plan actions accept remote file IDs and never local paths", () => {
+  test("file-producing plan actions never accept local paths", () => {
     expect(K8_ACTION_SCHEMAS["cai.plan.13.compose"].input.parse({
       club_id: k7ClubId,
       event_id: k8EventId,
       plan_id: k8PlanId,
-      illustration_file_id: "99999999-9999-4999-8999-999999999999",
-    })).toMatchObject({ draw_lines: true, output_format: "png" });
+    })).toMatchObject({ draw_lines: true, format: "png" });
     expect(() => K8_ACTION_SCHEMAS["cai.plan.13.compose"].input.parse({
       club_id: k7ClubId,
       event_id: k8EventId,
       plan_id: k8PlanId,
-      illustration_file_id: "C:\\private\\plan.png",
+      image: "C:\\private\\plan.png",
     })).toThrow();
     expect(JSON.stringify({ definitions: K8_ACTION_DEFINITIONS, schemas: Object.keys(K8_ACTION_SCHEMAS) }))
       .not.toMatch(/readFileSync|frontend-base|playwright-cli|--out|local_path/iu);
