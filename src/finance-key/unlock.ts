@@ -50,6 +50,15 @@ function cryptoToolNotOffered(error: unknown): boolean {
 
 /** Turns a key-state refusal of any finance call into the next step; anything else stays. */
 export function explainKeyRefusal(error: unknown): unknown {
+  // A sign-in without the finance area (no finance right, or finance.read missing): the
+  // connector does not offer the tool at all. An assigned auditor reads the year in the web
+  // app; reading as auditor is not part of the CLI (finance-audit-assignment v1 § 8).
+  if (cryptoToolNotOffered(error)) {
+    return new PublicCliError("PERMISSION_DENIED", "Dein Zugang sieht den Finanzbereich dieses Vereins nicht.", {
+      explains: true,
+      detail: "Die finance-Befehle brauchen ein Finanzrecht im Verein und den Scope finance.read. Wer als Kassenprüferin oder Kassenprüfer ein Jahr prüft, liest und bestätigt es in der Web-App unter Finanzen → Prüfung.",
+    });
+  }
   switch (refusalCode(error)) {
     case "finance_locked":
       return conflict("Die Finanzdaten des Vereins sind für dich gesperrt.", "Das CLI entsperrt vor jedem finance-Befehl selbst; ist die Entsperrung inzwischen abgelaufen, den Befehl einfach wiederholen. Hilft das nicht: „comvenio finance key-status“.");
@@ -133,15 +142,6 @@ export async function unlockIfSetUp(client: Client, store: DeviceKeyStore): Prom
     status = inner(await client.callAction({ action_id: CRYPTO_ACTION, input: { operation: "status" } }) as JsonObject);
   } catch (error) {
     if (publicCode(error) === "NOT_FOUND") return { unlocked_until: null, skipped: "not_available" };
-    // A sign-in without the finance area (no finance right, or finance.read missing): the
-    // connector does not offer the tool at all. An assigned auditor reads the year in the web
-    // app; reading as auditor is not part of the CLI (finance-audit-assignment v1 § 8).
-    if (cryptoToolNotOffered(error)) {
-      throw new PublicCliError("PERMISSION_DENIED", "Dein Zugang sieht den Finanzbereich dieses Vereins nicht.", {
-        explains: true,
-        detail: "Die finance-Befehle brauchen ein Finanzrecht im Verein und den Scope finance.read. Wer als Kassenprüferin oder Kassenprüfer ein Jahr prüft, liest und bestätigt es in der Web-App unter Finanzen → Prüfung.",
-      });
-    }
     throw explainKeyRefusal(error);
   }
   if (status.set_up !== true) return { unlocked_until: null, skipped: "not_set_up" };
@@ -202,7 +202,8 @@ export async function unpairDevice(write: WriteCall, store: DeviceKeyStore): Pro
 export async function keyStatus(client: Client, store: DeviceKeyStore): Promise<JsonObject> {
   const record = await store.load();
   if (!record?.device_id) return { paired: false, next: "comvenio finance pair" };
-  const status = inner(await client.callAction({ action_id: CRYPTO_ACTION, input: { operation: "status" } }) as JsonObject);
+  const answer = await client.callAction({ action_id: CRYPTO_ACTION, input: { operation: "status" } }).catch((error: unknown) => { throw explainKeyRefusal(error); });
+  const status = inner(answer as JsonObject);
   const grant = status.set_up === true ? await deviceGrant(client, record as DeviceKeyRecord & { device_id: string }) : null;
   return {
     paired: true,

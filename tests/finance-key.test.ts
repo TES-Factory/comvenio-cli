@@ -190,6 +190,20 @@ describe("Entsperren nur, wo der Verein eingerichtet ist", () => {
     expect((error as PublicCliError).detail).toContain("Prüfung");
   });
 
+  test("pair, unpair und key-status sagen dasselbe statt UNKNOWN_ERROR (B-2026-12-22-28-389)", async () => {
+    const { store } = await pairedStore();
+    const notOffered = async () => { throw new ConnectorClientError("MCP error -32602: Tool cv_finance_40_crypto not found"); };
+    const fresh = new DeviceKeyStore("dev", () => memoryBackend());
+    for (const step of [() => pairDevice(notOffered, fresh), () => unpairDevice(notOffered, store), () => keyStatus({ callAction: notOffered } as never, store)]) {
+      const error = await step().catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(PublicCliError);
+      expect((error as PublicCliError).code).toBe("PERMISSION_DENIED");
+      expect((error as PublicCliError).message).toBe("Dein Zugang sieht den Finanzbereich dieses Vereins nicht.");
+    }
+    // The device stays registered at the service, so its key stays too.
+    expect((await store.load())?.device_id).toBeTruthy();
+  });
+
   test("andere Fehler beim Status werden nicht verschluckt", async () => {
     const store = new DeviceKeyStore("dev", () => memoryBackend());
     const client = { async callAction() { throw refusal("UPSTREAM_UNAVAILABLE"); } };

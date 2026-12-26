@@ -22,6 +22,8 @@ Die Einträge folgen
 - Nach dem Koppeln schickte das CLI jede Person in den Admin-Bereich der Web-App, den nur der Vereinsadmin sieht. Jetzt nennt es,
   wer den Zugang gibt und mit welchem Befehl. Befund B-2026-12-22-28-387.
 - Die Bestätigung beim Abmelden eines Geräts sagt jetzt, dass der Zugang in allen Vereinen endet. Befund B-2026-12-22-28-388.
+- `comvenio finance pair`, `unpair` und `key-status` ohne Finanzrecht meldeten „Ein unerwarteter Fehler“. Jetzt sagen sie, dass
+  das Finanzrecht fehlt. Befund B-2026-12-22-28-389.
 - Zahlungstagsvermerk und Beleggruppe: Lehnt das CLI einen Schritt selbst ab, etwa weil eine Gruppe zu viele Mitglieder für die
   Bestätigung hat, nennt die Meldung jetzt den Grund und den Weg weiter. Befund B-2026-12-22-28-381.
 - Hat sich der Stand zwischen Vorschau und `action confirm` einer Finanzaktion geändert, stand in der Meldung nur, die
