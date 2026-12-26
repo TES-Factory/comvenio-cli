@@ -1,0 +1,810 @@
+{
+ "zu": "cai.event.22 asset_upload, cai.plan.11 export, cai.plan.12 illustrate, cai.plan.13 compose, cai.event.15; B-2026-12-22-29-97, B-2026-12-22-29-105. Von Hand gerechnet vor dem ersten Lauf.",
+ "rechenweg": "Dateien: der Event-Dienst ersetzt die Datei je Art (eine Zeile je Event und Art), verknüpft aber jede neue Datei zusätzlich mit dem Event; nach dem zweiten Titelbild hängt also eine ältere daran, nach dem dritten hängen drei insgesamt. Ein voller Speicher (413) ist eine Ablehnung des Dienstes vor dem Speichern, also kein unbekannter Ausgang. Gelände: alle öffentlichen Punkte liegen zwischen 11,500 und 11,510 Länge und 48,100 und 48,105 Breite; das interne Kassenlager (11,512; 48,106), der Tresor und das alte Lager lägen außerhalb und würden den Ausschnitt vergrößern. Ort im Bild = (Länge − 11,5) / 0,010 und 1 − (Breite − 48,1) / 0,005: Festzelt Mitte 11,504/48,103 = 0,4/0,4; Bühne eigener Schriftort 11,507/48,1042 = 0,7/0,16; Parkplatz 11,501/48,1005 = 0,1/0,9; Biergarten 11,503/48,1005 = 0,3/0,9; Toiletten 11,509/48,103 = 0,9/0,4; der Bereich an der Kasse 11,509/48,1005 = 0,9/0,9 ohne Namen, weil er auch auf einen internen Bereich zeigt; Parkzeichen ohne Namen 11,501/48,103 = 0,1/0,4. Ein Weg (Festzug) trägt keine Beschriftung. Halle 1200 × 900 Punkte, y nach oben: Theke Mitte 300/180 = 0,25/0,8; Tanzfläche 840/630 = 0,7/0,3; Eingang 600/45 = 0,5/0,95. Tische: zwei gehören zum Fest, der dritte zum Samstag; er zählt nur beim Aufruf für den Samstag. Bildmaße des Exports: Fenster 1440 × 1100, doppelte Dichte; Breite 1440 − 80 Rand = 1360, mal 2 = 2720; Höhe Karte 66 % von 1100 = 726 und Kopf, Rahmen und Fuß der Seite 172,6 = 898,6, gerundet 899, mal 2 = 1798. Halle: Fenster 1200 + 24 + 300 = 1524 breit und (900 + 24 + 10) / 0,66 = 1416 hoch; Breite 1444 mal 2 = 2888; Höhe 934,56 + 172,6 = 1107,2, gerundet 1107, mal 2 = 2214. Vorlage Gelände: Karte 1310 × 726, davon 1286 × 702 nutzbar. Auf Zoom 0 ist der Ausschnitt 0,010 / 360 × 256 = 0,0071111 breit und (Mercator bei 48,1025°) 40,7437 × 0,0000872665 / 0,667800 = 0,0053243 hoch; Maßstab = kleinerer Wert aus 1286 / 0,0071111 = 180844 und 702 / 0,0053243 = 131849, auf Viertelstufen abgerundet 2^17 = 131072: 932,1 × 697,9, mal 2 = 1864 × 1396. Vorlage Halle: Karte 1394 × 934, Maßstab min(1370/1200; 910/900) = 1,01, abgerundet 1: 1200 × 900, mal 2 = 2400 × 1800. Beschriften: das Bild wird 1600 breit, 1200 × 900 also 1600 × 1200 und 600 × 900 also 1600 × 2400. PDF A4 in Richtung des Bildes, 842 × 595 oder 595 × 842 Punkt. Ausgeblendet (Bühne, Biergarten, Toiletten, Tische): höchster Punkt ist die Oberkante des Festzelts 48,104; Festzelt 1 − 0,003 / 0,004 = 0,25; Parkplatz 1 − 0,0005 / 0,004 = 0,875. Orte: ohne Angabe zählen geplante und bestätigte Events als Belegung; das Fest ist bestätigt, die Chorprobe geplant, der Vereinsabend ein Entwurf.",
+ "schritte": 62,
+ "pruefungen": [
+  {
+   "gegenstand": "UPL-1",
+   "stichtag": "2027-05-03"
+  },
+  {
+   "gegenstand": "UPL-2",
+   "stichtag": "2027-05-03"
+  },
+  {
+   "gegenstand": "UPL-3",
+   "stichtag": "2027-05-03"
+  },
+  {
+   "gegenstand": "UPL-4",
+   "stichtag": "2027-05-03"
+  },
+  {
+   "gegenstand": "UPL-5",
+   "stichtag": "2027-05-03"
+  },
+  {
+   "gegenstand": "PIC-1",
+   "stichtag": "2027-05-10"
+  },
+  {
+   "gegenstand": "PIC-2",
+   "stichtag": "2027-05-10"
+  },
+  {
+   "gegenstand": "PIC-3",
+   "stichtag": "2027-05-10"
+  },
+  {
+   "gegenstand": "PIC-4",
+   "stichtag": "2027-05-10"
+  },
+  {
+   "gegenstand": "PIC-5",
+   "stichtag": "2027-05-10"
+  },
+  {
+   "gegenstand": "ORT-1",
+   "stichtag": "2027-05-17"
+  },
+  {
+   "gegenstand": "ORT-2",
+   "stichtag": "2027-05-17"
+  },
+  {
+   "gegenstand": "ORT-3",
+   "stichtag": "2027-05-17"
+  },
+  {
+   "gegenstand": "ORT-4",
+   "stichtag": "2027-05-17"
+  },
+  {
+   "gegenstand": "ORT-5",
+   "stichtag": "2027-05-17"
+  }
+ ],
+ "ansichten": [
+  {
+   "ansicht": "export-gelaende",
+   "breiten": [
+    1440
+   ]
+  },
+  {
+   "ansicht": "export-halle",
+   "breiten": [
+    1524
+   ]
+  },
+  {
+   "ansicht": "export-ausgeblendet",
+   "breiten": [
+    1440
+   ]
+  },
+  {
+   "ansicht": "vorlage-gelaende",
+   "breiten": [
+    1440
+   ]
+  },
+  {
+   "ansicht": "vorlage-halle",
+   "breiten": [
+    1524
+   ]
+  },
+  {
+   "ansicht": "beschriftet-gelaende",
+   "breiten": [
+    1600
+   ]
+  },
+  {
+   "ansicht": "beschriftet-halle",
+   "breiten": [
+    1600
+   ]
+  }
+ ],
+ "intern": [
+  "Kassenlager",
+  "Kasse innen",
+  "Lager alt",
+  "Tresor"
+ ],
+ "hochladen": {
+  "titel-1.png": {
+   "typ": "image/png",
+   "antwort": {
+    "kind": "event_asset",
+    "asset_type": "TITLE_PICTURE",
+    "attached": true,
+    "other_files": 0
+   },
+   "danach": {
+    "am_event": {
+     "TITLE_PICTURE": "titel-1.png"
+    },
+    "verknuepft": {
+     "title_picture": [
+      "titel-1.png"
+     ],
+     "flyer": []
+    }
+   },
+   "sagt": [
+    "Hochgeladen: titel-1.png (image/png",
+    "Titelbild hochgeladen: Datei-ID"
+   ],
+   "sagt_nicht": [
+    "Achtung",
+    "nicht lesbar"
+   ]
+  },
+  "flyer.pdf": {
+   "typ": "application/pdf",
+   "antwort": {
+    "kind": "event_asset",
+    "asset_type": "FLYER",
+    "attached": true,
+    "other_files": 0
+   },
+   "danach": {
+    "am_event": {
+     "TITLE_PICTURE": "titel-1.png",
+     "FLYER": "flyer.pdf"
+    },
+    "verknuepft": {
+     "title_picture": [
+      "titel-1.png"
+     ],
+     "flyer": [
+      "flyer.pdf"
+     ]
+    }
+   },
+   "sagt": [
+    "Hochgeladen: flyer.pdf (application/pdf",
+    "Flyer hochgeladen: Datei-ID"
+   ],
+   "sagt_nicht": [
+    "Achtung",
+    "nicht lesbar"
+   ]
+  },
+  "titel-2.jpg": {
+   "typ": "image/jpeg",
+   "antwort": {
+    "kind": "event_asset",
+    "asset_type": "TITLE_PICTURE",
+    "attached": true,
+    "other_files": 1
+   },
+   "danach": {
+    "am_event": {
+     "TITLE_PICTURE": "titel-2.jpg",
+     "FLYER": "flyer.pdf"
+    },
+    "verknuepft": {
+     "title_picture": [
+      "titel-1.png",
+      "titel-2.jpg"
+     ],
+     "flyer": [
+      "flyer.pdf"
+     ]
+    }
+   },
+   "sagt": [
+    "Titelbild hochgeladen: Datei-ID",
+    "Achtung: Am Event hängt noch 1 ältere Datei dieser Art",
+    "entfernen mit cai.event.16 delete"
+   ],
+   "sagt_nicht": [
+    "nicht lesbar"
+   ]
+  }
+ },
+ "verlorene_antwort": {
+  "code": "OUTCOME_UNKNOWN",
+  "sagt": [
+   "Nicht wiederholen",
+   "asset_list"
+  ],
+  "danach": {
+   "am_event": {
+    "TITLE_PICTURE": "titel-3.webp",
+    "FLYER": "flyer.pdf"
+   },
+   "verknuepft": {
+    "title_picture": [
+     "titel-1.png",
+     "titel-2.jpg",
+     "titel-3.webp"
+    ],
+    "flyer": [
+     "flyer.pdf"
+    ]
+   }
+  },
+  "asset_list": {
+   "TITLE_PICTURE": "titel-3.webp",
+   "FLYER": "flyer.pdf"
+  }
+ },
+ "abgelehnte_dateien": {
+  "Speicher voll": {
+   "code": "VALIDATION_FAILED",
+   "anfragen": [
+    413
+   ],
+   "nicht_wiederholen": false
+  },
+  "PDF als Titelbild": {
+   "code": "VALIDATION_FAILED",
+   "anfragen": [],
+   "nicht_wiederholen": false
+  },
+  "ohne Recht": {
+   "code": "PERMISSION_DENIED",
+   "anfragen": [
+    403
+   ],
+   "nicht_wiederholen": false
+  },
+  "Event eines anderen Vereins": {
+   "code": "VALIDATION_FAILED",
+   "anfragen": [],
+   "nicht_wiederholen": false
+  }
+ },
+ "export": {
+  "kopf": {
+   "event_title": "Frühlingsfest",
+   "club": {
+    "name": "Probeverein",
+    "logo_url": null
+   }
+  },
+  "ausschnitte": {
+   "Festplatz Süd": {
+    "crs": "geo",
+    "min_x": 11.5,
+    "min_y": 48.1,
+    "max_x": 11.51,
+    "max_y": 48.105
+   },
+   "Halle": {
+    "crs": "image",
+    "min_x": 0,
+    "min_y": 0,
+    "max_x": 1200,
+    "max_y": 900
+   }
+  },
+  "dateien": [
+   "lageplan/1-Festplatz-Süd.png",
+   "lageplan/1-Festplatz-Süd.pdf",
+   "lageplan/2-Halle.png",
+   "lageplan/2-Halle.pdf"
+  ],
+  "pdf": {
+   "1-Festplatz-Süd.pdf": {
+    "pages": 1,
+    "size": [
+     842,
+     595
+    ],
+    "pictures": [
+     "2720,1798"
+    ]
+   },
+   "2-Halle.pdf": {
+    "pages": 1,
+    "size": [
+     842,
+     595
+    ],
+    "pictures": [
+     "2888,2214"
+    ]
+   }
+  },
+  "texte": {
+   "Festplatz Süd": {
+    "worte": [
+     "Bühne",
+     "Erstellt mit Comvenio",
+     "Festplatz Süd",
+     "Festzelt",
+     "Frühlingsfest",
+     "Leaflet",
+     "Parkplatz",
+     "Probeverein"
+    ],
+    "zeichen": [
+     "🅿️",
+     "🚻"
+    ]
+   },
+   "Halle": {
+    "worte": [
+     "Erstellt mit Comvenio",
+     "Frühlingsfest",
+     "Halle",
+     "Leaflet",
+     "Probeverein",
+     "Tanzfläche",
+     "Theke"
+    ],
+    "zeichen": [
+     "🚪"
+    ]
+   }
+  },
+  "gelesen": [
+   "GET event/public/map-plans/Festplatz Süd/map",
+   "GET event/public/map-plans/Halle/map"
+  ],
+  "bilder": {
+   "export-gelaende": {
+    "masse": [
+     2720,
+     1798
+    ],
+    "rote_flaeche": true,
+    "interne_farbe": 0
+   },
+   "export-halle": {
+    "masse": [
+     2888,
+     2214
+    ],
+    "rote_flaeche": true,
+    "interne_farbe": 0
+   }
+  }
+ },
+ "nicht_oeffentlich": {
+  "alle": {
+   "plaene": [
+    "Festplatz Süd",
+    "Halle"
+   ],
+   "uebersprungen": [
+    [
+     "Aufbauplan",
+     "not_public"
+    ]
+   ],
+   "dateien": [
+    "lageplan/1-Festplatz-Süd.png",
+    "lageplan/2-Halle.png"
+   ],
+   "gelesen": [
+    "GET event/public/map-plans/Festplatz Süd/map",
+    "GET event/public/map-plans/Halle/map"
+   ]
+  },
+  "gruende": {
+   "interner Tag, export": "plan_not_public",
+   "interner Tag, illustrate": "plan_not_public",
+   "interner Tag, compose": "plan_not_public",
+   "Entwurf, export": "plan_not_public",
+   "Entwurf, illustrate": "plan_not_public",
+   "Entwurf, compose": "plan_not_public",
+   "Entwurf, alle Pläne": "plan_not_public",
+   "Event ohne Plan": "event_without_plan",
+   "Plan eines anderen Events": "plan_not_of_event"
+  }
+ },
+ "ki_vorlage": {
+  "dateien": [
+   "ki-vorlage/vorlage.png",
+   "ki-vorlage/plan.json",
+   "ki-vorlage/auftrag.md",
+   "ki-vorlage/beschriften.json"
+  ],
+  "vorgaben": [
+   "Norden bleibt oben",
+   "Kein Text, keine Schrift",
+   "Stil: Wasserfarben"
+  ],
+  "hinweis": [
+   "Comvenio malt hier kein Bild",
+   "keine KI-Kosten"
+  ],
+  "Festplatz Süd": {
+   "teile": [
+    "- Bereich: Festzelt (40 × 20 m), Mitte bei 40 % von links und 40 % von oben",
+    "- Bereich: Bühne, Mitte bei 70 % von links und 16 % von oben",
+    "- Bereich: Parkplatz, Mitte bei 10 % von links und 90 % von oben",
+    "- Weg: Festzug",
+    "- Bereich: ohne Namen, Mitte bei 90 % von links und 90 % von oben",
+    "- Bereich: Biergarten, Mitte bei 30 % von links und 90 % von oben",
+    "- Punkt: Toiletten, Mitte bei 90 % von links und 40 % von oben",
+    "- Punkt: parking, Mitte bei 10 % von links und 40 % von oben",
+    "- Tische: 2"
+   ],
+   "tische": 2,
+   "orte": {
+    "Festzelt": [
+     "zone",
+     0.4,
+     0.4
+    ],
+    "Bühne": [
+     "zone",
+     0.7,
+     0.16
+    ],
+    "Parkplatz": [
+     "zone",
+     0.1,
+     0.9
+    ],
+    "Biergarten": [
+     "zone",
+     0.3,
+     0.9
+    ],
+    "Toiletten": [
+     "marker",
+     0.9,
+     0.4
+    ]
+   },
+   "zeichen": [
+    "🅿️",
+    "🚻"
+   ],
+   "masse": [
+    1864,
+    1396
+   ]
+  },
+  "Halle": {
+   "teile": [
+    "- Bereich: Theke, Mitte bei 25 % von links und 80 % von oben",
+    "- Bereich: Tanzfläche, Mitte bei 70 % von links und 30 % von oben",
+    "- Punkt: Eingang, Mitte bei 50 % von links und 95 % von oben"
+   ],
+   "tische": 0,
+   "orte": {
+    "Theke": [
+     "zone",
+     0.25,
+     0.8
+    ],
+    "Tanzfläche": [
+     "zone",
+     0.7,
+     0.3
+    ],
+    "Eingang": [
+     "marker",
+     0.5,
+     0.95
+    ]
+   },
+   "zeichen": [
+    "🚪"
+   ],
+   "masse": [
+    2400,
+    1800
+   ]
+  }
+ },
+ "beschriften": {
+  "Festplatz Süd": {
+   "orte": {
+    "Festzelt": [
+     "zone",
+     0.4,
+     0.4
+    ],
+    "Bühne": [
+     "zone",
+     0.7,
+     0.16
+    ],
+    "Parkplatz": [
+     "zone",
+     0.1,
+     0.9
+    ],
+    "Biergarten": [
+     "zone",
+     0.3,
+     0.9
+    ],
+    "Toiletten": [
+     "marker",
+     0.9,
+     0.4
+    ]
+   },
+   "dateien": [
+    "beschriftet/Festplatz-Süd.png",
+    "beschriftet/Festplatz-Süd.pdf"
+   ],
+   "pdf": {
+    "Festplatz-Süd.pdf": {
+     "pages": 1,
+     "size": [
+      842,
+      595
+     ],
+     "pictures": [
+      "1600,1200"
+     ]
+    }
+   },
+   "masse": [
+    1600,
+    1200
+   ]
+  },
+  "Halle": {
+   "orte": {
+    "Theke": [
+     "zone",
+     0.25,
+     0.8
+    ],
+    "Tanzfläche": [
+     "zone",
+     0.7,
+     0.3
+    ],
+    "Eingang": [
+     "marker",
+     0.5,
+     0.95
+    ]
+   },
+   "dateien": [
+    "beschriftet/Halle.png",
+    "beschriftet/Halle.pdf"
+   ],
+   "pdf": {
+    "Halle.pdf": {
+     "pages": 1,
+     "size": [
+      595,
+      842
+     ],
+     "pictures": [
+      "1600,2400"
+     ]
+    }
+   },
+   "masse": [
+    1600,
+    2400
+   ]
+  }
+ },
+ "ausgeblendet": {
+  "texte": {
+   "worte": [
+    "Erstellt mit Comvenio",
+    "Festplatz Süd",
+    "Festzelt",
+    "Frühlingsfest",
+    "Leaflet",
+    "Parkplatz",
+    "Probeverein"
+   ],
+   "zeichen": [
+    "🅿️"
+   ]
+  },
+  "ausschnitt": {
+   "crs": "geo",
+   "min_x": 11.5,
+   "min_y": 48.1,
+   "max_x": 11.51,
+   "max_y": 48.104
+  },
+  "dateien": [
+   "lageplan/Festplatz-Süd.png"
+  ],
+  "bild": {
+   "masse": [
+    2720,
+    1798
+   ],
+   "rote_flaeche": false,
+   "interne_farbe": 0
+  },
+  "orte": {
+   "Festzelt": [
+    "zone",
+    0.4,
+    0.25
+   ],
+   "Parkplatz": [
+    "zone",
+    0.1,
+    0.875
+   ]
+  },
+  "leer": "plan_without_labels"
+ },
+ "orte": {
+  "add": {
+   "gesendet": [
+    [
+     "POST",
+     "/events/Frühlingsfest/resources",
+     {},
+     {
+      "targets": [
+       {
+        "target_type": "room",
+        "target_id": "Saal",
+        "event_area_id": "Festzelt"
+       }
+      ]
+     },
+     201
+    ]
+   ],
+   "gebucht": [
+    [
+     "room",
+     "Saal",
+     "Festzelt"
+    ]
+   ]
+  },
+  "usage": [
+   {
+    "was": "ohne Status, Festwochenende",
+    "zeitraum": {
+     "from": "2027-06-18",
+     "to": "2027-06-21"
+    },
+    "events": [
+     "Chorprobe",
+     "Frühlingsfest"
+    ]
+   },
+   {
+    "was": "nur Entwürfe",
+    "status": "draft",
+    "zeitraum": {
+     "from": "2027-06-18",
+     "to": "2027-06-21"
+    },
+    "events": [
+     "Vereinsabend"
+    ]
+   },
+   {
+    "was": "nur geplante",
+    "status": "planned",
+    "zeitraum": {
+     "from": "2027-06-18",
+     "to": "2027-06-21"
+    },
+    "events": [
+     "Chorprobe"
+    ]
+   },
+   {
+    "was": "zwei Wochen später frei",
+    "zeitraum": {
+     "from": "2027-07-01",
+     "to": "2027-07-03"
+    },
+    "events": []
+   }
+  ],
+  "set": {
+   "vorher": [
+    [
+     "room",
+     "Saal",
+     "Festzelt"
+    ]
+   ],
+   "gesendet": [
+    [
+     "PUT",
+     "/events/Frühlingsfest/resources",
+     {},
+     {
+      "targets": [
+       {
+        "target_type": "building",
+        "target_id": "Vereinsheim"
+       },
+       {
+        "target_type": "object",
+        "target_id": "Bierwagen"
+       }
+      ]
+     },
+     200
+    ]
+   ],
+   "danach": [
+    [
+     "building",
+     "Vereinsheim",
+     null
+    ],
+    [
+     "object",
+     "Bierwagen",
+     null
+    ]
+   ],
+   "leer": [
+    [
+     "PUT",
+     "/events/Chorprobe/resources",
+     {},
+     {
+      "targets": []
+     },
+     200
+    ]
+   ]
+  },
+  "remove": {
+   "gesendet": [
+    [
+     "DELETE",
+     "/events/Frühlingsfest/resources",
+     {
+      "target_type": "object",
+      "target_id": "Bierwagen"
+     },
+     null,
+     200
+    ]
+   ],
+   "danach": [
+    [
+     "building",
+     "Vereinsheim",
+     null
+    ]
+   ]
+  },
+  "abgelehnt": {
+   "Ort eines anderen Vereins": {
+    "code": "CONFLICT",
+    "anfragen": [
+     409
+    ]
+   },
+   "Ort eines anderen Vereins beim Ersetzen": {
+    "code": "CONFLICT",
+    "anfragen": [
+     409
+    ]
+   },
+   "Menge": {
+    "code": "VALIDATION_FAILED",
+    "anfragen": []
+   },
+   "unbekannte Art": {
+    "code": "VALIDATION_FAILED",
+    "anfragen": []
+   },
+   "ohne Recht": {
+    "code": "PERMISSION_DENIED",
+    "anfragen": [
+     403
+    ]
+   }
+  }
+ }
+}
