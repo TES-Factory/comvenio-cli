@@ -131,8 +131,9 @@ class Cli:
 
     @staticmethod
     def writes(calls: list[dict]) -> list[str]:
-        """Every order that is more than reading; computing the due honors and searching a duplicate store nothing."""
-        return [f"{x['method']} {x['path']}" for x in calls if x["method"] != "GET" and not x["path"].endswith(("/honors/compute-due", "/match-candidates"))]
+        """Every order that is more than reading; computing the due honors, searching a duplicate and the preview of an import store nothing."""
+        return [f"{x['method']} {x['path']}" for x in calls if x["method"] != "GET" and not x["path"].endswith(("/honors/compute-due", "/match-candidates"))
+                and not (x["path"].endswith("/members/import/bulk") and x["body"].get("preview") is True)]
 
     # ---- the three ways an order goes
 

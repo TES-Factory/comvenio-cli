@@ -122,6 +122,7 @@ const PUBLIC_DETAIL_CODES: ReadonlySet<string> = new Set([
   "duplicate_target_without_account",
   "duplicate_roles_unreadable",
   "duplicate_needs_club_role",
+  "import_nothing_to_store",
   // 404 of the revocation; shown only for cai.club.44 (REVIEWED_NOT_FOUND).
   "share_not_found",
   // club-service club_studio_sign_in_permission (comvenio-sign-in v3 § 4.9, § 6), after manage_club_settings

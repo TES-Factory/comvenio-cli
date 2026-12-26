@@ -62,14 +62,60 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
 cannot be changed through a later update — the dedicated status and period workflows below exist for
 that.
 
-### Bulk-importing members
+### Importing a member list
 
-1. Upload the import file beforehand (see article "DataShare — files, folders and papers") and note
-   its file identifier.
-2. Trigger the import with that file identifier — critical: check the preview, then confirm.
+The list goes to the action as rows, not as a file. If you have an Excel or CSV file, read it first and pass the
+rows as JSON, for example in a file with `--input @list.json`. Both actions require the `manage_members` permission.
+
+```json
+{
+  "rows": [
+    { "row_index": 2, "first_name": "Nora", "last_name": "Neu", "birthdate": "1990-05-17",
+      "joined_at": "2026-01-01", "department_names": ["Tennis"] },
+    { "row_index": 3, "first_name": "Max", "last_name": "Muster", "left_at": "2026-12-31" }
+  ]
+}
+```
+
+- Every row needs its own `row_index`, ideally the line number in the file: the answer names it again.
+- Dates are written as `YYYY-MM-DD`, postal codes and phone numbers as text (`"84000"`). An empty field (`""` or
+  `null`) says nothing and overwrites nothing. Leave out `department_names`, `force_new`, `merge_member_id` and `person`
+  when they have nothing to say.
+- One call takes at most 100 rows; send a longer list in parts. All rows of one person belong in the same call.
+- Several periods of one person are several rows. `left_at` ends only the membership the row belongs to; one that
+  began later goes on.
+- Rows with the same name and date of birth count as one person. `person` makes it certain: rows with the same value
+  are one person, rows with different values are different people. In families that share an email address, give each
+  person a value of their own.
+- `department_names` and `membership_status_name` are the names used in the club. A name the club does not have is
+  left out, and `notice` says so. Departments are added, none is removed. The membership status applies to new
+  members only.
+- Whoever is not on the list stays a member, unchanged.
+
+1. Check the list; nothing is stored. For each row, `result` says what the import would do with it: `new` (a new
+   member), `assigned` (assigned to an existing one), `duplicate` (not yet clear who is meant) or `refused` (rejected,
+   `reason` says why). `changes` names the details the import overwrites, `person_row` the first row of the same
+   person, `notice` everything worth a look.
+2. Settle the rows with `duplicate`, otherwise the import leaves them out. Whoever is a member already is always
+   reported this way until the row says who is meant.
+   - `possible_members` names who it could be. If it is the same person, put their identifier into the row as
+     `merge_member_id`; the details of the row then overwrite theirs. If it is someone else, set `"force_new": true`.
+   - If `possible_members` is empty, `notice` names who is already in the list. If it is the same person, give both rows
+     the same value in `person`, otherwise two different ones.
+
+   Then check the list again. Without the `view_members_details` permission the check compares names only: whoever is in
+   the club under another name is not noticed, and `changes` names every contact detail of the row.
+3. Import — critical. The preview says who is added, what changes for existing members, who is added without a
+   comparison and which rows are left out. For long lists it does not name everybody; the check does. An import cannot
+   be undone as a whole.
+4. The answer says for each row what became of it and counts `imported`, `assigned`, `duplicates` and `refused`.
+   `members_added` is the number of new members; several rows of one person are one.
+5. If the import ends with `OUTCOME_UNKNOWN`, first check the list again without `force_new`: whoever has been added
+   already appears as `duplicate`. With `force_new` they would be added a second time.
 
 ```bash
-comvenio action call cai.member.06.import --input '{"file_id":"<file-id>"}' --json
+comvenio action call cai.member.77.import_check --input @list.json --json
+comvenio action call cai.member.06.import --input @list.json --json
 comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
   --idempotency-key <key> --json
 ```
@@ -619,7 +665,7 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
 - `cai.member.03.add` — add (change) · Scopes: `admin.write`
 - `cai.member.04.update` — update (change) · Scopes: `admin.write`
 - `cai.member.05.remove` — remove (change with confirmation) · Scopes: `admin.write`
-- `cai.member.06.import` — import (change with confirmation) · Scopes: `files.import`
+- `cai.member.06.import` — import (change with confirmation) · Scopes: `member.read.details`, `admin.write`
 - `cai.member.07.family_list` — family-list (read) · Scopes: `member.read.details`
 - `cai.member.08.family_show` — family-show (read) · Scopes: `member.read.details`
 - `cai.member.09.family_add` — family-add (change) · Scopes: `admin.write`
@@ -690,6 +736,7 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
 - `cai.member.74.member_statistics` — member-statistics (read) · Scopes: `member.read.basic`
 - `cai.member.75.duplicate_candidates` — duplicate-candidates (read) · Scopes: `member.read.details`
 - `cai.member.76.duplicate_merge` — duplicate-merge (change with confirmation) · Scopes: `member.read.details`, `admin.write`
+- `cai.member.77.import_check` — import-check (read) · Scopes: `member.read.details`
 - Fields and values: `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"member"}'` (the sign-in sets `club_id` — never in `--input`)
 
 **team**

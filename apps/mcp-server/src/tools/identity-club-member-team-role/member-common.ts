@@ -126,7 +126,7 @@ export const clubMember = (client: ComvenioApiClient, context: RequestContext, c
 // ── Preview and confirmation ─────────────────────────────────────────────────
 // Both read the same facts: the preview says them, the confirmation carries out only an unchanged state.
 
-type AffectedKind = "creates" | "updates" | "deletes";
+type AffectedKind = "creates" | "updates" | "deletes" | "imports";
 export interface Facts { state: string; summary: string }
 export type FactsReader<T extends Facts = Facts> = (input: JsonValue, context: RequestContext, client: ComvenioApiClient) => Promise<T>;
 
@@ -169,16 +169,16 @@ export const personName = (person: JsonObject | null, unnamed = "ein Mitglied"):
 export const ofPerson = (person: JsonObject | null): string => `von ${personName(person, "einem Mitglied")}`;
 
 /** The first entries that fit and how many more there are; the number is never left out. */
-export function listing(entries: readonly string[], chars = 300): string {
+export function listing(entries: readonly string[], chars = 300, { most = LISTED, by = ", " }: { most?: number; by?: string | undefined } = {}): string {
   const taken: string[] = [];
   let length = 0;
-  for (const entry of entries.slice(0, LISTED)) {
+  for (const entry of entries.slice(0, most)) {
     if (taken.length > 0 && length + entry.length > chars) break;
     taken.push(entry);
-    length += entry.length + 2;
+    length += entry.length + by.length;
   }
   const more = entries.length - taken.length;
-  return more > 0 ? `${taken.join(", ")} und ${more} weitere` : taken.join(", ");
+  return more > 0 ? `${taken.join(by)} und ${more} weitere` : taken.join(by);
 }
 
 export const sentences = (...parts: (string | false | null)[]): string =>

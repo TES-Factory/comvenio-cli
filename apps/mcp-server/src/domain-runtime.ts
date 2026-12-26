@@ -164,7 +164,7 @@ interface DomainToolSet {
 interface PreparedK7Confirmation {
   safe_summary: string;
   bound: Record<string, JsonValue>;
-  affected?: { kind: "creates" | "updates" | "deletes"; count: number };
+  affected?: { kind: "creates" | "updates" | "deletes" | "imports"; count: number };
 }
 
 interface DomainMutationRequest {
@@ -356,6 +356,10 @@ export function writesNothing(request: Parameters<ComvenioApiClient["request"]>[
   // Which honors are due is only computed by this route of the member-service; nothing is stored.
   if (request.writes_nothing === true && request.method === "POST" && request.redirect === "manual" && request.service === "member"
     && request.query === undefined && request.path === "/honors/compute-due") return true;
+  // The preview of the member import (member-import v1.1): only with the flag in the body, for the club of the call.
+  if (request.writes_nothing === true && request.method === "POST" && request.redirect === "manual" && request.service === "member"
+    && request.query === undefined && request.path === "/members/import/bulk" && request.body !== null && typeof request.body === "object"
+    && !Array.isArray(request.body) && request.body.preview === true && request.body.club_id === request.context.club_id) return true;
   const club = FREE_PREVIEW_PATH.exec(request.path)?.[1];
   return request.writes_nothing === true && request.method === "POST" && request.redirect === "manual"
     && request.service === "finance" && request.query === undefined
@@ -1116,8 +1120,8 @@ export function previewImpact(
   if (count !== null) {
     // A K7 preview also says whether its records are created, changed or deleted.
     const kind = preview.affected_kind;
-    if (kind === "creates" || kind === "updates" || kind === "deletes") {
-      const verb = { creates: "angelegt", updates: "geändert", deletes: "gelöscht" }[kind];
+    if (kind === "creates" || kind === "updates" || kind === "deletes" || kind === "imports") {
+      const verb = { creates: "angelegt", updates: "geändert", deletes: "gelöscht", imports: "importiert" }[kind];
       return {
         creates: 0, updates: 0, deletes: 0, publishes: 0, imports: 0, exports: 0, [kind]: count, affected_total: count,
         summary: `Eine kritische Comvenio-Wirkung wird ausgeführt: ${count === 1 ? "1 Datensatz wird" : `${count} Datensätze werden`} ${verb}.`,

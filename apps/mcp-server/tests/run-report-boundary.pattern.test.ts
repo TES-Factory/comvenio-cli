@@ -75,6 +75,10 @@ const GUARDED: Record<string, readonly string[]> = {
 const CONTENT: Record<string, { fields: readonly string[]; why: string }> = {
   "cai.feedback.01.create": { fields: ["$.message"], why: "the person's own feedback text" },
   "cai.feedback.02.list": { fields: ["[].message"], why: "the person's own feedback texts" },
+  // contract member-import v1.1: why a row of the person's own list is refused. The member-service writes fixed sentences,
+  // an unexpected failure as "this row could not be stored"; what they quote comes from the row itself.
+  "cai.member.06.import": { fields: [".rows[].reason"], why: "the member-service's fixed sentence about a row of the caller's own list (member-import v1.1)" },
+  "cai.member.77.import_check": { fields: [".rows[].reason"], why: "the member-service's fixed sentence about a row of the caller's own list (member-import v1.1)" },
   // contract club-friendships-cli v1: the greeting one club sends with its friendship request
   "cai.club.27.friendship_requests": { fields: [".incoming[].message", ".sent[].message"], why: "the clubs' own friendship request text" },
   "cai.club.29.friendship_request": { fields: ["$.message"], why: "the club's own friendship request text" },

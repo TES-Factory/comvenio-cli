@@ -1,0 +1,101 @@
+{
+ "pruefungen": [
+  {"gegenstand": "PRUEF-1", "stichtag": "2026-12-26"},
+  {"gegenstand": "GRENZ-1", "stichtag": "2026-12-26"},
+  {"gegenstand": "RECHT-1", "stichtag": "2026-12-26"},
+  {"gegenstand": "RECHT-2", "stichtag": "2026-12-26"},
+  {"gegenstand": "STAND-1", "stichtag": "2026-12-26"},
+  {"gegenstand": "LISTE-1", "stichtag": "2026-12-26"},
+  {"gegenstand": "LISTE-2", "stichtag": "2026-12-26"},
+  {"gegenstand": "LEER-1", "stichtag": "2026-12-26"},
+  {"gegenstand": "FAM-1", "stichtag": "2026-12-26"},
+  {"gegenstand": "NAME-1", "stichtag": "2026-12-26"},
+  {"gegenstand": "MENGE-1", "stichtag": "2026-12-26"},
+  {"gegenstand": "ALLE-1", "stichtag": "2026-12-26"},
+  {"gegenstand": "TEXT-1", "stichtag": "2026-12-26"},
+  {"gegenstand": "NETZ-1", "stichtag": "2026-12-26"}
+ ],
+ "dienste": {"member-service": "1f505408"},
+ "aktionen": ["cai.member.06.import", "cai.member.77.import_check"],
+ "werte": {
+  "PRUEF-1": {
+   "regel": "Die Prüfung sagt je Zeile, was der Import damit täte (neu, zugeordnet, vielleicht schon da, abgelehnt), welche Angaben sich ändern und was wegbleibt; gespeichert wird nichts, und ein Mitglied eines anderen Vereins ist im Verein unbekannt",
+   "zahlen": {"total_rows": 6, "new_members": 1, "new": 1, "assigned": 2, "duplicates": 1, "refused": 2},
+   "zeilen": [
+    [2, "new", [], 0, "Die Abteilung „Kegeln“ gibt es im Verein nicht, sie bleibt weg.", 0],
+    [3, "assigned", ["phone_number", "membership_period"], 1, null, 0],
+    [4, "duplicate", [], 0, null, 1],
+    [5, "refused", [], 0, "Vor- und Nachname sind Pflichtfelder", 0],
+    [6, "assigned", ["last_name"], 0, null, 0],
+    [7, "refused", [], 0, "Das Mitglied, dem die Zeile zugeordnet ist, gibt es im Verein nicht.", 0]
+   ]
+  },
+  "GRENZ-1": {"regel": "Mehr als 100 Zeilen, doppelte Zeilennummern, unmögliche Tage und der Abgleich „wer fehlt, ist ausgetreten“ werden nicht angenommen; lässt sich keine Zeile speichern, endet der Import vor der Bestätigung mit diesem Grund"},
+  "RECHT-1": {"regel": "Ohne das Recht, Mitglieder zu verwalten, bietet die CLI weder Prüfung noch Import an, und die Ablehnung nennt kein Mitglied"},
+  "RECHT-2": {"regel": "Wer Mitglieder verwalten, aber ihre Kontaktdaten nicht sehen darf, bekommt auf einen richtigen und einen falschen Geburtstag dieselbe Antwort, und eine fremde E-Mail-Adresse führt zu niemandem"},
+  "STAND-1": {"regel": "Hat sich seit der Vorschau etwas geändert, das die Liste betrifft, speichert die Bestätigung nichts"},
+  "LISTE-1": {
+   "regel": "Die Vorschau nennt, wer dazukommt, bei wem sich was ändert, wer umbenannt wird, wer austritt und was wegbleibt; nach der Bestätigung steht genau das in den Tabellen, und die Antwort sagt je Zeile dasselbe wie die Prüfung",
+   "vorschau": "Importiert 3 Zeilen in die Mitgliederliste. Neu dazu: Nora Neu. Der Name ändert sich bei Anna Beispiel (neu: Anna Maier). Bei vorhandenen Mitgliedern ändert sich: Max Muster: Mitgliedschaft laut Liste bis 30.11.2026, weitere Abteilungen, Telefonnummer. Weg bleibt, bis geklärt ist, wer gemeint ist: Zeile 4 (Eva Huber). Abgelehnt werden Zeile 5, Zeile 7 (Fritz Fremd). Hinweise zu 1 Zeile zeigt cai.member.77.import_check. Im Ganzen zurücknehmen lässt sich ein Import nicht.",
+   "zahlen": {"total_rows": 6, "members_added": 1, "imported": 1, "assigned": 2, "duplicates": 1, "refused": 2},
+   "vorher": {
+    "Anna Beispiel": [null, "1985-06-07", null, null, ["2019-01-01 bis heute"], 0],
+    "Eva Huber": [null, "1970-01-05", null, null, ["2010-01-01 bis heute"], 0],
+    "Max Muster": ["0851 123", "1980-02-03", null, null, ["2018-01-01 bis heute"], 0],
+    "Mona Moser": [null, null, null, null, ["2020-01-01 bis heute"], 0],
+    "Petra Berg": ["0851 789", "1982-04-04", "familie.berg@example.org", null, ["2015-01-01 bis heute"], 0],
+    "Tina Thoma": [null, null, null, null, ["2020-01-01 bis heute"], 0],
+    "Vera Vogl": [null, null, null, null, ["2020-01-01 bis heute"], 0]
+   },
+   "danach": {
+    "Anna Maier": [null, "1985-06-07", null, null, ["2019-01-01 bis heute"], 0],
+    "Eva Huber": [null, "1970-01-05", null, null, ["2010-01-01 bis heute"], 0],
+    "Max Muster": ["0851 456", "1980-02-03", null, null, ["2018-01-01 bis 2026-11-30"], 1],
+    "Mona Moser": [null, null, null, null, ["2020-01-01 bis heute"], 0],
+    "Nora Neu": [null, "1990-05-17", "nora@example.org", "Aktiv", ["2026-01-01 bis heute"], 1],
+    "Petra Berg": ["0851 789", "1982-04-04", "familie.berg@example.org", null, ["2015-01-01 bis heute"], 0],
+    "Tina Thoma": [null, null, null, null, ["2020-01-01 bis heute"], 0],
+    "Vera Vogl": [null, null, null, null, ["2020-01-01 bis heute"], 0]
+   }
+  },
+  "LISTE-2": {
+   "regel": "Dieselbe Bestätigung speichert nicht noch einmal, und dieselbe Liste hat danach nichts mehr zu tun: Nora ist schon da, bei Max und Anna ändert sich nichts",
+   "vorschau": "Importiert 2 Zeilen in die Mitgliederliste. Nichts ändert sich bei Max Muster, Anna Maier. Weg bleibt, bis geklärt ist, wer gemeint ist: Zeile 2 (Nora Neu), Zeile 4 (Eva Huber). Abgelehnt werden Zeile 5, Zeile 7 (Fritz Fremd). Im Ganzen zurücknehmen lässt sich ein Import nicht.",
+   "zeilen": [[2, "duplicate", [], 0], [3, "assigned", [], 0], [4, "duplicate", [], 0], [5, "refused", [], 0], [6, "assigned", [], 0], [7, "refused", [], 0]]
+  },
+  "LEER-1": {"regel": "Kommt die Antwort auf den Import nicht an, heißt es „Ausgang unbekannt“; die Prüfung zeigt danach, was schon da ist, und niemand kommt doppelt in die Liste; mit force_new sagt die Vorschau, dass sie niemanden vergleicht",
+   "vorschau": "Importiert 1 Zeile in die Mitgliederliste. Neu dazu: Lena Leitung. Davon ohne Abgleich mit vorhandenen Mitgliedern: Lena Leitung. Im Ganzen zurücknehmen lässt sich ein Import nicht."},
+  "FAM-1": {
+   "regel": "Teilen sich Kinder die E-Mail-Adresse ihrer Mutter, fragt die Prüfung nach; mit force_new werden sie eigene Mitglieder, und an der Mutter ändert sich nichts",
+   "zeilen": [[11, "duplicate", ["Petra"], "email"], [12, "duplicate", ["Petra"], "email"]],
+   "vorschau": "Importiert 2 Zeilen in die Mitgliederliste. Neu dazu: Lukas Berg, Mia Berg. Davon ohne Abgleich mit vorhandenen Mitgliedern: Lukas Berg, Mia Berg. Im Ganzen zurücknehmen lässt sich ein Import nicht.",
+   "vorher": [["Petra Berg", "1982-04-04", "familie.berg@example.org", "0851 789", ["2015-01-01 bis heute"]]],
+   "danach": [
+    ["Lukas Berg", "2015-03-03", "familie.berg@example.org", null, ["2026-03-01 bis heute"]],
+    ["Mia Berg", "2017-05-05", "familie.berg@example.org", null, ["2026-03-01 bis heute"]],
+    ["Petra Berg", "1982-04-04", "familie.berg@example.org", "0851 789", ["2015-01-01 bis heute"]]
+   ]
+  },
+  "NAME-1": {
+   "regel": "Zwei Personen mit einem Namen sind zwei und stehen in der Vorschau mit ihrer Zeile; zwei Zeilen einer Person sind eine; ist offen, ob zwei Zeilen dieselbe Person meinen, bleibt die spätere weg, bis es geklärt ist",
+   "zahlen": {"total_rows": 5, "new_members": 3, "new": 4, "assigned": 0, "duplicates": 1, "refused": 0},
+   "zeilen": [
+    [21, 21, "new", null, 0], [22, 21, "new", null, 0], [23, 23, "new", null, 0], [24, 24, "new", null, 0],
+    [25, 25, "duplicate", "Die Liste nennt schon „Ida Wolf“ mit demselben Namen oder derselben E-Mail-Adresse. Ist es dieselbe Person? Bis das geklärt ist, bleibt die Zeile weg.", 0]
+   ],
+   "vorschau": "Importiert 4 Zeilen zu 3 Personen in die Mitgliederliste. Neu dazu: Hans Kern (Zeile 21), Hans Kern (Zeile 23), Ida Wolf. Weg bleibt, bis geklärt ist, wer gemeint ist: Zeile 25 (Ida Wolf). Im Ganzen zurücknehmen lässt sich ein Import nicht.",
+   "danach": [
+    ["Hans Kern", "1950-01-01", null, null, ["1970-01-01 bis 1980-12-31", "1990-01-01 bis heute"]],
+    ["Hans Kern", "1980-02-02", null, null, ["2000-01-01 bis heute"]],
+    ["Ida Wolf", null, null, null, ["2005-01-01 bis heute"]]
+   ]
+  },
+  "MENGE-1": {
+   "regel": "100 Zeilen gehen in einem Aufruf; zwei Zeilen derselben Person werden ein Mitglied mit zwei Zeiträumen, und die Vorschau bleibt lesbar",
+   "zahlen": {"total_rows": 100, "members_added": 50, "imported": 100, "assigned": 0, "duplicates": 0, "refused": 0}
+  },
+  "ALLE-1": {"regel": "Prüfung und Import laufen beide durch, nur der Import verlangt eine Bestätigung", "mit_bestaetigung": [6], "ohne_bestaetigung": [], "lesend": [77]},
+  "TEXT-1": {"regel": "Jede Vorschau, jede Ablehnung und jeder Hinweis ist ein ganzer deutscher Satz ohne Kennung"},
+  "NETZ-1": {"regel": "Kein Aufruf verlässt den Rechner"}
+ }
+}

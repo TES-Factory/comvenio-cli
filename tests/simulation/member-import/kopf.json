@@ -1,0 +1,13 @@
+{
+ "felder": {
+  "Feature": "2026-12-24-2/S5: Eine Mitgliederliste lässt sich über CLI und MCP prüfen und importieren",
+  "Kennungen": "SIM-05, SIM-07, SIM-13",
+  "Nachrechnung": "erwartung.json nennt je Zeile der Liste das Ergebnis und den Bestand danach, von Hand aus dem Vertrag member-import v1.1, ohne Code der CLI; gemessen wird an den Zeilen der Datenbank und, wo nichts gespeichert werden darf, an einer Prüfsumme über alle Tabellen"
+ },
+ "hinweise": [
+  "Echt: comvenio-cli und Connector {cli}, member-service {member-service} mit PostgreSQL 18. {befehle} Aufrufe der CLI, jeder ein eigener Prozess.",
+  "Nachgestellt: Anmeldung und Gateway, role-, club-, user- und notify-service. Kein Aufruf verließ den Rechner. Alle Vereine und Personen sind erfunden.",
+  "Keine Ansicht erwartet: Die CLI hat keine Oberfläche.",
+  "Nicht geprüft: das Auslesen einer Excel- oder CSV-Datei (macht der Aufrufer), Anmeldung über den Browser, andere Clients des Connectors als die CLI."
+ ]
+}

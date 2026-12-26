@@ -39,7 +39,10 @@ export function gateway(answers: Answers) {
   };
 }
 export const lines = (calls: Call[]) => calls.map((call) => `${call.method} ${call.service} ${call.path}`);
-export const writes = (calls: Call[]) => lines(calls.filter((call) => call.method !== "GET" && !call.path.endsWith("/match-candidates")));
+/** Two routes only read although they are no GET: the search for duplicates and the preview of the import. */
+const onlyReads = (call: Call): boolean => call.method === "GET" || call.path.endsWith("/match-candidates")
+  || (call.path === "/members/import/bulk" && (call.body as Json).preview === true);
+export const writes = (calls: Call[]) => lines(calls.filter((call) => !onlyReads(call)));
 export const bodyOf = (calls: Call[]) => calls.filter((call) => call.method !== "GET").at(-1)?.body;
 
 const inputOf = (id: K7ActionId, raw: Json) => K7_ACTION_SCHEMAS[id].input.parse({ club_id: clubId, ...raw }) as JsonValue;
