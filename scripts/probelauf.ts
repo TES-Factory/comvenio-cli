@@ -826,7 +826,7 @@ export function werteAus(aufgabe: Aufgabe, transkript: Transkript | null, bekann
 /** Every cai.* id the documentation publishes — the reference for invented ids. */
 export function bekannteActions(root: string): Set<string> {
   const ids = new Set<string>();
-  for (const datei of Object.values(ARTIKEL).concat(["cli-reference.md", "aufgaben.md", "auth-club.md", "buchungen-objekte.md", "dateien.md", "mitglieder-teams.md", "rollen-rechte.md", "speisekarten.md", "sponsoring.md", "vereinsnews.md", "wochenvorschau.md", "zonen.md", "club-agent.md"])) {
+  for (const datei of Object.values(ARTIKEL).concat(["cli-reference.md", "aufgaben.md", "auth-club.md", "buchungen-objekte.md", "dateien.md", "mitglieder-teams.md", "plattformwerbung.md", "rollen-rechte.md", "speisekarten.md", "sponsoring.md", "vereinsnews.md", "wochenvorschau.md", "zonen.md", "club-agent.md"])) {
     const pfad = join(root, "docs", datei);
     if (!existsSync(pfad)) continue;
     for (const match of readFileSync(pfad, "utf8").matchAll(ACTION_ID)) ids.add(match[0]);

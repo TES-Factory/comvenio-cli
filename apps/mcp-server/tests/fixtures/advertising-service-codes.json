@@ -1,0 +1,112 @@
+{
+  "source": "marketing-service, routes of the cai.advertising.* actions",
+  "commit": "9063ae7fde5be1a0c44fd6a3cc79d2fc88f03468",
+  "made_by": "scripts/advertising-service-codes.ts",
+  "codes": {
+    "GET /advertisers/mine": [],
+    "GET /bookings/": [],
+    "GET /campaigns/": [],
+    "GET /campaigns/{campaign_id}": [
+      "409 club_sponsor_no_platform_ads"
+    ],
+    "GET /campaigns/{campaign_id}/creatives/": [
+      "409 club_sponsor_no_platform_ads"
+    ],
+    "GET /packages/": [],
+    "GET /packages/{package_id}": [],
+    "PATCH /campaigns/{campaign_id}": [
+      "409 booking_exists",
+      "409 club_sponsor_no_platform_ads",
+      "422 package_not_available",
+      "422 start_in_past",
+      "422 too_many_categories"
+    ],
+    "PATCH /campaigns/{campaign_id}/creatives/{creative_id}": [
+      "409 club_sponsor_no_platform_ads",
+      "422 invalid_link"
+    ],
+    "POST /bookings/{booking_id}/cancel": [
+      "409 booking_legacy",
+      "409 booking_paid",
+      "409 booking_state",
+      "409 club_sponsor_no_platform_ads",
+      "409 refund_recorded",
+      "422 note_required",
+      "422 refund_required",
+      "422 refund_too_high",
+      "422 refund_without_payment"
+    ],
+    "POST /campaigns/": [
+      "409 club_sponsor_no_platform_ads",
+      "422 package_not_available",
+      "422 start_in_past",
+      "422 too_many_categories"
+    ],
+    "POST /campaigns/{campaign_id}/creatives/": [
+      "409 club_sponsor_no_platform_ads",
+      "409 creative_exists",
+      "422 invalid_link"
+    ],
+    "POST /campaigns/{campaign_id}/pause": [
+      "409 campaign_state",
+      "409 club_sponsor_no_platform_ads",
+      "422 note_required"
+    ],
+    "POST /campaigns/{campaign_id}/request-offer": [
+      "409 campaign_state",
+      "409 club_sponsor_no_platform_ads",
+      "422 business_confirmation_required"
+    ],
+    "POST /campaigns/{campaign_id}/resume": [
+      "409 campaign_state",
+      "409 club_sponsor_no_platform_ads",
+      "409 paused_by_advertiser",
+      "409 paused_by_platform"
+    ],
+    "POST /campaigns/{campaign_id}/submit": [
+      "409 campaign_state",
+      "409 club_sponsor_no_platform_ads",
+      "422 business_confirmation_required",
+      "422 campaign_incomplete",
+      "422 too_many_categories"
+    ]
+  },
+  "campaign_incomplete_missing": [
+    "creative.body",
+    "creative.cta_text",
+    "creative.cta_url",
+    "creative.title",
+    "requested_package_id"
+  ],
+  "texts": [
+    "401 Invalid token",
+    "401 Invalid token subject",
+    "401 Missing or invalid Authorization header",
+    "401 Missing token",
+    "401 Token missing subject",
+    "403 Advertiser access required",
+    "403 Advertiser verification required",
+    "403 MasterAdmin role required",
+    "403 Missing permission: manage_sponsors",
+    "403 Missing permission: view_sponsors",
+    "404 Advertiser not found",
+    "404 Booking not found",
+    "404 Campaign not found",
+    "404 Creative not found",
+    "404 Package not found"
+  ],
+  "codes_no_action_meets": [
+    "409 account_changed",
+    "409 account_not_verified",
+    "409 advertiser_has_booking",
+    "409 content_changed",
+    "409 content_not_approved",
+    "409 not_paid",
+    "409 package_not_active",
+    "422 not_changeable",
+    "422 package_required",
+    "422 paid_before_offer",
+    "422 paid_in_future",
+    "422 placement_not_served"
+  ]
+}

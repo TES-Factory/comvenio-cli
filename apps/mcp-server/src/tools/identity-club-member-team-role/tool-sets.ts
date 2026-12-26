@@ -13,6 +13,7 @@ import {
 import { z } from "zod";
 
 import { personaServiceDetail } from "../../development-only.ts";
+import { ADVERTISING_REFUSALS } from "./advertising.ts";
 import { K7_ACTION_DEFINITIONS, validateK7Definitions } from "./definitions.ts";
 import { K7_ACTION_HANDLERS, K7_CONFIRMATION_PREPARERS } from "./handlers.ts";
 import { K7_ACTION_SCHEMAS } from "./schemas.ts";
@@ -64,6 +65,17 @@ function personaRefusal(definition: K7ActionDefinition, error: Error & { code: s
   return createConnectorError({
     code: error.code as Parameters<typeof createConnectorError>[0]["code"], message: "Der Dienst hat die Aktion abgelehnt.",
     detail, request_id: context.request_id, retryable: false,
+  });
+}
+
+/**
+ * advertising-portal v2 § 2: a 403 of the advertising routes says whether the account is missing or not verified. Only
+ * these two reasons pass (advertising.ts has read them from the service's fixed texts); any other stays generic.
+ */
+function advertisingRefusal(definition: K7ActionDefinition, error: Error & { detail?: string }, context: RequestContext): Error | null {
+  if (definition.domain !== "advertising" || error.detail === undefined || !ADVERTISING_REFUSALS.has(error.detail)) return null;
+  return createConnectorError({
+    code: "PERMISSION_DENIED", message: "Der Dienst hat die Aktion abgelehnt.", detail: error.detail, request_id: context.request_id, retryable: false,
   });
 }
 
@@ -159,13 +171,14 @@ export abstract class K7ToolSet {
   async prepareConfirmation(requestInput: K7ExecutionRequest): Promise<K7PreparedConfirmation | undefined> {
     const preparer = K7_CONFIRMATION_PREPARERS[requestInput.action_id];
     if (!preparer) return undefined;
-    const { input, context } = this.#authorize(requestInput);
+    const { definition, input, context } = this.#authorize(requestInput);
     try {
       return await preparer(input, context, this.#dependencies.client);
     } catch (error) {
       if (isConnectorError(error) && error.code === "PERMISSION_DENIED") {
         await this.#dependencies.on_backend_forbidden?.({ action_id: requestInput.action_id, context });
-        throw connectorError(context, "PERMISSION_DENIED", "Der Fachservice hat die Aktion im aktuellen Kontext abgelehnt.");
+        throw advertisingRefusal(definition, error, context)
+          ?? connectorError(context, "PERMISSION_DENIED", "Der Fachservice hat die Aktion im aktuellen Kontext abgelehnt.");
       }
       throw error;
     }
@@ -213,7 +226,7 @@ export abstract class K7ToolSet {
     } catch (error) {
       if (isConnectorError(error) && error.code === "PERMISSION_DENIED") {
         await this.#dependencies.on_backend_forbidden?.({ action_id: definition.action_id, context });
-        throw personaRefusal(definition, error, context)
+        throw personaRefusal(definition, error, context) ?? advertisingRefusal(definition, error, context)
           ?? connectorError(context, "PERMISSION_DENIED", "Der Fachservice hat die Aktion im aktuellen Kontext abgelehnt.");
       }
       if (isConnectorError(error) && error.code === "NOT_FOUND") {
@@ -342,6 +355,11 @@ export class NotificationToolSet extends K7ToolSet {
   constructor(dependencies: K7ExecutionDependencies) { super("notification", dependencies); }
 }
 
+// Platform advertising of a firm, the person's own advertising accounts (contract advertising-portal v2).
+export class AdvertisingToolSet extends K7ToolSet {
+  constructor(dependencies: K7ExecutionDependencies) { super("advertising", dependencies); }
+}
+
 export interface K7ToolSets {
   identity: IdentityToolSet;
   club: ClubToolSet;
@@ -355,6 +373,7 @@ export interface K7ToolSets {
   persona: PersonaToolSet;
   follow: FollowToolSet;
   notification: NotificationToolSet;
+  advertising: AdvertisingToolSet;
 }
 
 export function createK7ToolSets(dependencies: K7ExecutionDependencies): K7ToolSets {
@@ -371,5 +390,6 @@ export function createK7ToolSets(dependencies: K7ExecutionDependencies): K7ToolS
     persona: new PersonaToolSet(dependencies),
     follow: new FollowToolSet(dependencies),
     notification: new NotificationToolSet(dependencies),
+    advertising: new AdvertisingToolSet(dependencies),
   };
 }

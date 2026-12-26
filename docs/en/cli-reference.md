@@ -68,6 +68,7 @@ Every area has its own article. The path to its actions is always the same:
 | site plans, zones, tables, markers, guests | [`veranstaltungen.md`](veranstaltungen.md) |
 | series, runs, participants, schedule, results | [`turniere.md`](turniere.md) |
 | local sponsors, products, contracts, assignments | [`sponsoring.md`](sponsoring.md) |
+| platform advertising of a firm: campaigns, offers, bookings (DEV only) | [`plattformwerbung.md`](plattformwerbung.md) |
 | club area: divisions, zones, overview | [`zonen.md`](zonen.md) |
 | club agent: chat, functions, approvals | [`club-agent.md`](club-agent.md) |
 | weekly preview: flyers and templates | [`wochenvorschau.md`](wochenvorschau.md) |

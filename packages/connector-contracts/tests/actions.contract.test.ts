@@ -255,9 +255,25 @@ describe("Comvenio connector inventory contract", () => {
     // +3 club switch for the sign-in with Comvenio Studio (contract comvenio-sign-in v3 § 4.9, § 6, cai.club.45..47).
     // +3 birthdate, joining and leaving the test family of a test persona, DEV only (contract dev-personas-kennwort v2 § E, cai.persona.07..09).
     // +6 publications from Comvenio Studio, DEV only (contracts publication v1 § 7.6, v2, cai.event.52 to .57).
-    expect(directActionIds).toHaveLength(515);
-    expect(new Set(directActionIds).size).toBe(515);
+    // +14 platform advertising of a firm, DEV only (contract advertising-portal v2, party comvenio-cli, cai.advertising.01..14).
+    expect(directActionIds).toHaveLength(529);
+    expect(new Set(directActionIds).size).toBe(529);
     expect(additiveActionIds).toEqual([
+      // Platform advertising of a firm (marketing-service, contract advertising-portal v2), DEV only.
+      "cai.advertising.01.account_list",
+      "cai.advertising.02.package_list",
+      "cai.advertising.03.campaign_list",
+      "cai.advertising.04.campaign_show",
+      "cai.advertising.05.booking_list",
+      "cai.advertising.06.campaign_create",
+      "cai.advertising.07.campaign_update",
+      "cai.advertising.08.creative_create",
+      "cai.advertising.09.creative_update",
+      "cai.advertising.10.campaign_submit",
+      "cai.advertising.11.campaign_pause",
+      "cai.advertising.12.campaign_resume",
+      "cai.advertising.13.offer_cancel",
+      "cai.advertising.14.offer_request",
       // Chronicle backfill (user-service, task ee9703ef): no legacy command; MasterAdmin only.
       "cai.chronicle.01.backfill",
       // Wochenvorschau (ai-service): the classic command ran on the device token only.
@@ -562,8 +578,8 @@ describe("Comvenio connector inventory contract", () => {
     expect(Object.keys(definitions).sort()).toEqual([...directActionIds].sort());
     expect(Object.keys(schemas).sort()).toEqual([...directActionIds].sort());
     expect(summary).toMatchObject({
-      discovered_actions: 515,
-      published_domain_actions: 513,
+      discovered_actions: 529,
+      published_domain_actions: 527,
       blocked_action_ids: [
         "cai.club.01.info",
         "cai.role.15.effective",
@@ -734,14 +750,15 @@ function k7Dependencies(client: ComvenioApiClient): K7ExecutionDependencies {
 }
 
 describe("K7 identity, club, member, team and role contract", () => {
-  test("TC-01/TC-02: maps all seven domains and exactly 151 inventoried actions", () => {
+  test("TC-01/TC-02: maps all seven domains and exactly 165 inventoried actions", () => {
     // +1 cai.persona.05.password (dev-personas-kennwort v1, DEV only).
     // +3 cai.club.42..44 release for Comvenio Studio (club-data-read v1 § 4.4).
     // +1 cai.persona.06.reissue (persona-grant-reissue v1 § 8, DEV only).
     // +3 cai.persona.07..09 (dev-personas-kennwort v2 § E, DEV only).
-    expect(K7_ACTION_IDS).toHaveLength(151);
-    expect(Object.keys(K7_ACTION_DEFINITIONS)).toHaveLength(151);
-    expect(Object.keys(K7_ACTION_SCHEMAS)).toHaveLength(151);
+    // +14 cai.advertising.01..14 (advertising-portal v2, DEV only).
+    expect(K7_ACTION_IDS).toHaveLength(165);
+    expect(Object.keys(K7_ACTION_DEFINITIONS)).toHaveLength(165);
+    expect(Object.keys(K7_ACTION_SCHEMAS)).toHaveLength(165);
 
     const sets = createK7ToolSets(k7Dependencies(k7Client(async () => null)));
     expect({
@@ -756,7 +773,8 @@ describe("K7 identity, club, member, team and role contract", () => {
       profile: sets.profile.listDefinitions().length,
       follow: sets.follow.listDefinitions().length,
       notification: sets.notification.listDefinitions().length,
-    }).toEqual({ identity: 1, club: 46, member: 21, team: 7, teams: 34, role: 15, feedback: 2, chronicle: 1, profile: 4, follow: 10, notification: 1 });
+      advertising: sets.advertising.listDefinitions().length,
+    }).toEqual({ identity: 1, club: 46, member: 21, team: 7, teams: 34, role: 15, feedback: 2, chronicle: 1, profile: 4, follow: 10, notification: 1, advertising: 14 });
     expect(K7_ACTION_IDS.some((id) => /login|logout|log_service|master.?admin/iu.test(id))).toBe(false);
   });
 

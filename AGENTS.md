@@ -128,6 +128,7 @@ Jeder Bereich hat einen Artikel mit Ablauf, geprüften Beispielen, Eingaben, Rec
 | Vereinsnews | `cai.news.*` | `docs/vereinsnews.md` |
 | Dateien | `cai.data.*` | `docs/dateien.md` |
 | Sponsoring | `cai.sponsor.*` | `docs/sponsoring.md` |
+| Werbeanzeigen einer Firma (nur DEV) | `cai.advertising.*` | `docs/plattformwerbung.md` |
 | Finanzen | `cai.finance.*`, `comvenio finance` | `docs/finanzen.md` |
 
 > **Kundendoku pflegen (BLOCKIEREND, wenn du am CLI selbst arbeitest):** Jeder Artikel in `docs/` hat eine englische Fassung unter

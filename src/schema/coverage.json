@@ -978,10 +978,10 @@
       "id": "marketing-platform",
       "service": "marketing-service",
       "verdict": "no-gap",
-      "summary": "Die Club-Ebene des marketing-service ist über sponsor vollständig abgedeckt. Was fehlt, ist Plattform-Ebene.",
+      "summary": "Die Club-Ebene des marketing-service ist über sponsor vollständig abgedeckt, die Anzeigen einer Firma über cai.advertising.* (nur DEV). Was fehlt, ist Plattform-Ebene.",
       "missing_workflows": [],
       "proposed_actions": [],
-      "rationale": "Campaigns, Creatives, Packages, Deals, Boost, Analytics und Revenue-Sharing sind an eine Advertiser-Mitgliedschaft oder MasterAdmin gebunden, nicht an manage_sponsors im Verein. Der globale Anzeigenmarktplatz und die Plattform-Abrechnung liegen außerhalb des lokalen Club-Sponsorings."
+      "rationale": "Prüfung, Angebot, Zahlung, Start, Storno, Zahlen, Pakete und Einstellungen sind Handlungen der Plattform (MasterAdmin) und bekommen bewusst keine Action. Eine Firma steuert Kampagnen, Werbemittel und Angebote ihres eigenen Werbekontos über den Connector; das ist an die Advertiser-Mitgliedschaft gebunden, nicht an manage_sponsors im Verein."
     },
     {
       "id": "notify",

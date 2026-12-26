@@ -13,6 +13,7 @@ import {
   publicWeeklyPreviewRun,
   publicWeeklyPreviewSnapshot,
 } from "../../run-reports.ts";
+import { ADVERTISING_SCHEMAS } from "./advertising.ts";
 import {
   FLEX_TEMPLATE_CONFIG_FIELDS,
   MAX_CUSTOM_CSS_BYTES,
@@ -1580,4 +1581,5 @@ export const K7_ACTION_SCHEMAS: Readonly<Record<K7ActionId, K7ActionSchemaContra
   "cai.follow.09.followers": contract(followUserListInput, z.array(followOutput).max(200)),
   "cai.follow.10.following": contract(followUserListInput, z.array(followOutput).max(200)),
   "cai.notification.01.inbox": contract(notificationInboxInput, z.array(notificationOutput).max(200)),
+  ...ADVERTISING_SCHEMAS,
 });

@@ -72,6 +72,23 @@ export const DEVELOPMENT_RELEASED_ACTION_IDS: ReadonlySet<string> = new Set([
   "cai.club.46.studio_sign_in_permission_set",
   "cai.club.47.studio_sign_in_permission_revoke",
   "cai.task.15.help_offer",
+  // advertising-portal v2 § 12 (feature 2026-12-24-1/S8): the marketing-service answers this contract on DEV first. The
+  // entries leave this list together, in a pull request of their own, after service and advertising portal with v2 run
+  // on PROD (§ 12: the CLI comes last).
+  "cai.advertising.01.account_list",
+  "cai.advertising.02.package_list",
+  "cai.advertising.03.campaign_list",
+  "cai.advertising.04.campaign_show",
+  "cai.advertising.05.booking_list",
+  "cai.advertising.06.campaign_create",
+  "cai.advertising.07.campaign_update",
+  "cai.advertising.08.creative_create",
+  "cai.advertising.09.creative_update",
+  "cai.advertising.10.campaign_submit",
+  "cai.advertising.11.campaign_pause",
+  "cai.advertising.12.campaign_resume",
+  "cai.advertising.13.offer_cancel",
+  "cai.advertising.14.offer_request",
 ]);
 /**
  * Actions that exist only on DEV (Test-Personas, Tom 2026-12-05): never in the production

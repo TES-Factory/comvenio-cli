@@ -48,63 +48,65 @@ import a43 from "../../../docs/en/fussball-turnier.md" with { type: "text" };
 import a44 from "../../../docs/en/homepage.md" with { type: "text" };
 import a45 from "../../../docs/en/meetings.md" with { type: "text" };
 import a46 from "../../../docs/en/mitglieder-teams.md" with { type: "text" };
-import a47 from "../../../docs/en/rollen-rechte.md" with { type: "text" };
-import a48 from "../../../docs/en/speisekarten.md" with { type: "text" };
-import a49 from "../../../docs/en/sponsoring.md" with { type: "text" };
-import a50 from "../../../docs/en/tennis-turnier.md" with { type: "text" };
-import a51 from "../../../docs/en/turnier-ansicht.md" with { type: "text" };
-import a52 from "../../../docs/en/turniere.md" with { type: "text" };
-import a53 from "../../../docs/en/veranstaltungen.md" with { type: "text" };
-import a54 from "../../../docs/en/vereinsnews.md" with { type: "text" };
-import a55 from "../../../docs/en/watten-turnier.md" with { type: "text" };
-import a56 from "../../../docs/en/wochenvorschau.md" with { type: "text" };
-import a57 from "../../../docs/en/zonen.md" with { type: "text" };
-import a58 from "../../../docs/fehler/action-not-found.md" with { type: "text" };
-import a59 from "../../../docs/fehler/action-not-listed.md" with { type: "text" };
-import a60 from "../../../docs/fehler/auth-required.md" with { type: "text" };
-import a61 from "../../../docs/fehler/auth-temporarily-unavailable.md" with { type: "text" };
-import a62 from "../../../docs/fehler/club-agent-not-ready.md" with { type: "text" };
-import a63 from "../../../docs/fehler/club-selection-required.md" with { type: "text" };
-import a64 from "../../../docs/fehler/community-not-in-club.md" with { type: "text" };
-import a65 from "../../../docs/fehler/config-invalid.md" with { type: "text" };
-import a66 from "../../../docs/fehler/confirmation-expired.md" with { type: "text" };
-import a67 from "../../../docs/fehler/confirmation-mismatch.md" with { type: "text" };
-import a68 from "../../../docs/fehler/confirmation-required.md" with { type: "text" };
-import a69 from "../../../docs/fehler/conflict.md" with { type: "text" };
-import a70 from "../../../docs/fehler/copy-key-not-shown.md" with { type: "text" };
-import a71 from "../../../docs/fehler/field-not-saved.md" with { type: "text" };
-import a72 from "../../../docs/fehler/not-found.md" with { type: "text" };
-import a73 from "../../../docs/fehler/outcome-unknown.md" with { type: "text" };
-import a74 from "../../../docs/fehler/permission-denied.md" with { type: "text" };
-import a75 from "../../../docs/fehler/rate-limited.md" with { type: "text" };
-import a76 from "../../../docs/fehler/saved-response-unreadable.md" with { type: "text" };
-import a77 from "../../../docs/fehler/scope-required.md" with { type: "text" };
-import a78 from "../../../docs/fehler/tenant-mismatch.md" with { type: "text" };
-import a79 from "../../../docs/fehler/unknown-error.md" with { type: "text" };
-import a80 from "../../../docs/fehler/upload-not-enabled.md" with { type: "text" };
-import a81 from "../../../docs/fehler/upload-rejected.md" with { type: "text" };
-import a82 from "../../../docs/fehler/upload-timeout.md" with { type: "text" };
-import a83 from "../../../docs/fehler/upstream-timeout.md" with { type: "text" };
-import a84 from "../../../docs/fehler/upstream-unavailable.md" with { type: "text" };
-import a85 from "../../../docs/fehler/usage-error.md" with { type: "text" };
-import a86 from "../../../docs/fehler/validation-failed.md" with { type: "text" };
-import a87 from "../../../docs/fehlerbilder.md" with { type: "text" };
-import a88 from "../../../docs/finanzen.md" with { type: "text" };
-import a89 from "../../../docs/fussball-turnier.md" with { type: "text" };
-import a90 from "../../../docs/homepage.md" with { type: "text" };
-import a91 from "../../../docs/meetings.md" with { type: "text" };
-import a92 from "../../../docs/mitglieder-teams.md" with { type: "text" };
-import a93 from "../../../docs/rollen-rechte.md" with { type: "text" };
-import a94 from "../../../docs/speisekarten.md" with { type: "text" };
-import a95 from "../../../docs/sponsoring.md" with { type: "text" };
-import a96 from "../../../docs/tennis-turnier.md" with { type: "text" };
-import a97 from "../../../docs/turnier-ansicht.md" with { type: "text" };
-import a98 from "../../../docs/turniere.md" with { type: "text" };
-import a99 from "../../../docs/veranstaltungen.md" with { type: "text" };
-import a100 from "../../../docs/vereinsnews.md" with { type: "text" };
-import a101 from "../../../docs/watten-turnier.md" with { type: "text" };
-import a102 from "../../../docs/wochenvorschau.md" with { type: "text" };
-import a103 from "../../../docs/zonen.md" with { type: "text" };
+import a47 from "../../../docs/en/plattformwerbung.md" with { type: "text" };
+import a48 from "../../../docs/en/rollen-rechte.md" with { type: "text" };
+import a49 from "../../../docs/en/speisekarten.md" with { type: "text" };
+import a50 from "../../../docs/en/sponsoring.md" with { type: "text" };
+import a51 from "../../../docs/en/tennis-turnier.md" with { type: "text" };
+import a52 from "../../../docs/en/turnier-ansicht.md" with { type: "text" };
+import a53 from "../../../docs/en/turniere.md" with { type: "text" };
+import a54 from "../../../docs/en/veranstaltungen.md" with { type: "text" };
+import a55 from "../../../docs/en/vereinsnews.md" with { type: "text" };
+import a56 from "../../../docs/en/watten-turnier.md" with { type: "text" };
+import a57 from "../../../docs/en/wochenvorschau.md" with { type: "text" };
+import a58 from "../../../docs/en/zonen.md" with { type: "text" };
+import a59 from "../../../docs/fehler/action-not-found.md" with { type: "text" };
+import a60 from "../../../docs/fehler/action-not-listed.md" with { type: "text" };
+import a61 from "../../../docs/fehler/auth-required.md" with { type: "text" };
+import a62 from "../../../docs/fehler/auth-temporarily-unavailable.md" with { type: "text" };
+import a63 from "../../../docs/fehler/club-agent-not-ready.md" with { type: "text" };
+import a64 from "../../../docs/fehler/club-selection-required.md" with { type: "text" };
+import a65 from "../../../docs/fehler/community-not-in-club.md" with { type: "text" };
+import a66 from "../../../docs/fehler/config-invalid.md" with { type: "text" };
+import a67 from "../../../docs/fehler/confirmation-expired.md" with { type: "text" };
+import a68 from "../../../docs/fehler/confirmation-mismatch.md" with { type: "text" };
+import a69 from "../../../docs/fehler/confirmation-required.md" with { type: "text" };
+import a70 from "../../../docs/fehler/conflict.md" with { type: "text" };
+import a71 from "../../../docs/fehler/copy-key-not-shown.md" with { type: "text" };
+import a72 from "../../../docs/fehler/field-not-saved.md" with { type: "text" };
+import a73 from "../../../docs/fehler/not-found.md" with { type: "text" };
+import a74 from "../../../docs/fehler/outcome-unknown.md" with { type: "text" };
+import a75 from "../../../docs/fehler/permission-denied.md" with { type: "text" };
+import a76 from "../../../docs/fehler/rate-limited.md" with { type: "text" };
+import a77 from "../../../docs/fehler/saved-response-unreadable.md" with { type: "text" };
+import a78 from "../../../docs/fehler/scope-required.md" with { type: "text" };
+import a79 from "../../../docs/fehler/tenant-mismatch.md" with { type: "text" };
+import a80 from "../../../docs/fehler/unknown-error.md" with { type: "text" };
+import a81 from "../../../docs/fehler/upload-not-enabled.md" with { type: "text" };
+import a82 from "../../../docs/fehler/upload-rejected.md" with { type: "text" };
+import a83 from "../../../docs/fehler/upload-timeout.md" with { type: "text" };
+import a84 from "../../../docs/fehler/upstream-timeout.md" with { type: "text" };
+import a85 from "../../../docs/fehler/upstream-unavailable.md" with { type: "text" };
+import a86 from "../../../docs/fehler/usage-error.md" with { type: "text" };
+import a87 from "../../../docs/fehler/validation-failed.md" with { type: "text" };
+import a88 from "../../../docs/fehlerbilder.md" with { type: "text" };
+import a89 from "../../../docs/finanzen.md" with { type: "text" };
+import a90 from "../../../docs/fussball-turnier.md" with { type: "text" };
+import a91 from "../../../docs/homepage.md" with { type: "text" };
+import a92 from "../../../docs/meetings.md" with { type: "text" };
+import a93 from "../../../docs/mitglieder-teams.md" with { type: "text" };
+import a94 from "../../../docs/plattformwerbung.md" with { type: "text" };
+import a95 from "../../../docs/rollen-rechte.md" with { type: "text" };
+import a96 from "../../../docs/speisekarten.md" with { type: "text" };
+import a97 from "../../../docs/sponsoring.md" with { type: "text" };
+import a98 from "../../../docs/tennis-turnier.md" with { type: "text" };
+import a99 from "../../../docs/turnier-ansicht.md" with { type: "text" };
+import a100 from "../../../docs/turniere.md" with { type: "text" };
+import a101 from "../../../docs/veranstaltungen.md" with { type: "text" };
+import a102 from "../../../docs/vereinsnews.md" with { type: "text" };
+import a103 from "../../../docs/watten-turnier.md" with { type: "text" };
+import a104 from "../../../docs/wochenvorschau.md" with { type: "text" };
+import a105 from "../../../docs/zonen.md" with { type: "text" };
 
 export const ARTIKEL: Readonly<Record<string, string>> = {
   "docs/aufgaben.md": a0,
@@ -154,61 +156,63 @@ export const ARTIKEL: Readonly<Record<string, string>> = {
   "docs/en/homepage.md": a44,
   "docs/en/meetings.md": a45,
   "docs/en/mitglieder-teams.md": a46,
-  "docs/en/rollen-rechte.md": a47,
-  "docs/en/speisekarten.md": a48,
-  "docs/en/sponsoring.md": a49,
-  "docs/en/tennis-turnier.md": a50,
-  "docs/en/turnier-ansicht.md": a51,
-  "docs/en/turniere.md": a52,
-  "docs/en/veranstaltungen.md": a53,
-  "docs/en/vereinsnews.md": a54,
-  "docs/en/watten-turnier.md": a55,
-  "docs/en/wochenvorschau.md": a56,
-  "docs/en/zonen.md": a57,
-  "docs/fehler/action-not-found.md": a58,
-  "docs/fehler/action-not-listed.md": a59,
-  "docs/fehler/auth-required.md": a60,
-  "docs/fehler/auth-temporarily-unavailable.md": a61,
-  "docs/fehler/club-agent-not-ready.md": a62,
-  "docs/fehler/club-selection-required.md": a63,
-  "docs/fehler/community-not-in-club.md": a64,
-  "docs/fehler/config-invalid.md": a65,
-  "docs/fehler/confirmation-expired.md": a66,
-  "docs/fehler/confirmation-mismatch.md": a67,
-  "docs/fehler/confirmation-required.md": a68,
-  "docs/fehler/conflict.md": a69,
-  "docs/fehler/copy-key-not-shown.md": a70,
-  "docs/fehler/field-not-saved.md": a71,
-  "docs/fehler/not-found.md": a72,
-  "docs/fehler/outcome-unknown.md": a73,
-  "docs/fehler/permission-denied.md": a74,
-  "docs/fehler/rate-limited.md": a75,
-  "docs/fehler/saved-response-unreadable.md": a76,
-  "docs/fehler/scope-required.md": a77,
-  "docs/fehler/tenant-mismatch.md": a78,
-  "docs/fehler/unknown-error.md": a79,
-  "docs/fehler/upload-not-enabled.md": a80,
-  "docs/fehler/upload-rejected.md": a81,
-  "docs/fehler/upload-timeout.md": a82,
-  "docs/fehler/upstream-timeout.md": a83,
-  "docs/fehler/upstream-unavailable.md": a84,
-  "docs/fehler/usage-error.md": a85,
-  "docs/fehler/validation-failed.md": a86,
-  "docs/fehlerbilder.md": a87,
-  "docs/finanzen.md": a88,
-  "docs/fussball-turnier.md": a89,
-  "docs/homepage.md": a90,
-  "docs/meetings.md": a91,
-  "docs/mitglieder-teams.md": a92,
-  "docs/rollen-rechte.md": a93,
-  "docs/speisekarten.md": a94,
-  "docs/sponsoring.md": a95,
-  "docs/tennis-turnier.md": a96,
-  "docs/turnier-ansicht.md": a97,
-  "docs/turniere.md": a98,
-  "docs/veranstaltungen.md": a99,
-  "docs/vereinsnews.md": a100,
-  "docs/watten-turnier.md": a101,
-  "docs/wochenvorschau.md": a102,
-  "docs/zonen.md": a103,
+  "docs/en/plattformwerbung.md": a47,
+  "docs/en/rollen-rechte.md": a48,
+  "docs/en/speisekarten.md": a49,
+  "docs/en/sponsoring.md": a50,
+  "docs/en/tennis-turnier.md": a51,
+  "docs/en/turnier-ansicht.md": a52,
+  "docs/en/turniere.md": a53,
+  "docs/en/veranstaltungen.md": a54,
+  "docs/en/vereinsnews.md": a55,
+  "docs/en/watten-turnier.md": a56,
+  "docs/en/wochenvorschau.md": a57,
+  "docs/en/zonen.md": a58,
+  "docs/fehler/action-not-found.md": a59,
+  "docs/fehler/action-not-listed.md": a60,
+  "docs/fehler/auth-required.md": a61,
+  "docs/fehler/auth-temporarily-unavailable.md": a62,
+  "docs/fehler/club-agent-not-ready.md": a63,
+  "docs/fehler/club-selection-required.md": a64,
+  "docs/fehler/community-not-in-club.md": a65,
+  "docs/fehler/config-invalid.md": a66,
+  "docs/fehler/confirmation-expired.md": a67,
+  "docs/fehler/confirmation-mismatch.md": a68,
+  "docs/fehler/confirmation-required.md": a69,
+  "docs/fehler/conflict.md": a70,
+  "docs/fehler/copy-key-not-shown.md": a71,
+  "docs/fehler/field-not-saved.md": a72,
+  "docs/fehler/not-found.md": a73,
+  "docs/fehler/outcome-unknown.md": a74,
+  "docs/fehler/permission-denied.md": a75,
+  "docs/fehler/rate-limited.md": a76,
+  "docs/fehler/saved-response-unreadable.md": a77,
+  "docs/fehler/scope-required.md": a78,
+  "docs/fehler/tenant-mismatch.md": a79,
+  "docs/fehler/unknown-error.md": a80,
+  "docs/fehler/upload-not-enabled.md": a81,
+  "docs/fehler/upload-rejected.md": a82,
+  "docs/fehler/upload-timeout.md": a83,
+  "docs/fehler/upstream-timeout.md": a84,
+  "docs/fehler/upstream-unavailable.md": a85,
+  "docs/fehler/usage-error.md": a86,
+  "docs/fehler/validation-failed.md": a87,
+  "docs/fehlerbilder.md": a88,
+  "docs/finanzen.md": a89,
+  "docs/fussball-turnier.md": a90,
+  "docs/homepage.md": a91,
+  "docs/meetings.md": a92,
+  "docs/mitglieder-teams.md": a93,
+  "docs/plattformwerbung.md": a94,
+  "docs/rollen-rechte.md": a95,
+  "docs/speisekarten.md": a96,
+  "docs/sponsoring.md": a97,
+  "docs/tennis-turnier.md": a98,
+  "docs/turnier-ansicht.md": a99,
+  "docs/turniere.md": a100,
+  "docs/veranstaltungen.md": a101,
+  "docs/vereinsnews.md": a102,
+  "docs/watten-turnier.md": a103,
+  "docs/wochenvorschau.md": a104,
+  "docs/zonen.md": a105,
 };
