@@ -12,7 +12,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
 import { K12_SCHEMA_DOMAINS } from "../apps/mcp-server/src/tools/content-homepage-news-data/schema-registry.ts";
-import type { InventoryAction } from "./action-inventory.ts";
+import { notOffered, type InventoryAction } from "./action-inventory.ts";
 import type { Hub, WebAppFuehrung } from "./web-app-fuehrung.ts";
 
 export type Lang = "de" | "en";
@@ -175,6 +175,18 @@ export function actionTopic(action: InventoryAction): string {
 // Domains whose field schema the connector serves through cai.schema.02.
 const SCHEMA_DOMAINS: ReadonlySet<string> = new Set<string>(K12_SCHEMA_DOMAINS);
 
+/** What an article says beside an action nobody can call yet, in its list and wherever its text names the action. */
+export const NOT_OFFERED: Record<Lang, string> = { de: "noch nicht angeboten", en: "not offered yet" };
+// The tournament articles change with the tournament actions of their own pull requests (#489, #495, #498).
+const NOT_OFFERED_LATER: ReadonlySet<string> = new Set(["docs/turniere.md", "docs/en/turniere.md"]);
+
+function offerNote(action: InventoryAction, lang: Lang): string {
+  const missing = notOffered(action);
+  if (!missing.length) return "";
+  if (missing.length === action.operations.length) return ` · **${NOT_OFFERED[lang]}**`;
+  return ` · ${missing.map((operation) => `\`${operation.operation}\``).join(", ")} **${NOT_OFFERED[lang]}**`;
+}
+
 /** The generated block of "Befehle und Actions": the connector actions of the article's domains. */
 export function commandsBlock(root: string, domains: readonly string[], lang: Lang, inventory: readonly InventoryAction[]): string {
   const lines: string[] = [GEN_START];
@@ -191,7 +203,7 @@ export function commandsBlock(root: string, domains: readonly string[], lang: La
       const label = risks.map((risk) => RISK_LABEL[risk]?.[lang] ?? risk).join(", ");
       const operations = action.operations.map((operation) => operation.operation).join(", ");
       const scopes = [...new Set(action.operations.flatMap((operation) => operation.scopes))].map((scope) => `\`${scope}\``).join(", ");
-      lines.push(`- \`${action.action_id}\` — ${operations} (${label})${scopes ? ` · Scopes: ${scopes}` : ""}`);
+      lines.push(`- \`${action.action_id}\` — ${operations} (${label})${scopes ? ` · Scopes: ${scopes}` : ""}${offerNote(action, lang)}`);
     }
     if (SCHEMA_DOMAINS.has(id)) {
       const call = `comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"${id}"}'`;
@@ -637,6 +649,18 @@ export function checkDocs(root: string, inventory: readonly InventoryAction[]): 
         if (!Object.hasOwn(catalog, match[1]!)) {
           findings.push({ file: `${article.path}:${index + 1}`, reason: `Unbekannter Fehlercode: ${match[1]}` });
         }
+      }
+    });
+  }
+
+  // An article that sends the reader to an action nobody can call ends in ACTION_NOT_LISTED (B-2026-12-22-27-193).
+  const closed = inventory.filter((action) => notOffered(action).length === action.operations.length).map((action) => action.action_id);
+  for (const article of articles) {
+    if (NOT_OFFERED_LATER.has(article.path)) continue;
+    article.raw.split("\n").forEach((line, index) => {
+      if (line.includes(NOT_OFFERED[article.lang])) return;
+      for (const id of closed) {
+        if (line.includes(id)) findings.push({ file: `${article.path}:${index + 1}`, reason: `Action wird noch nicht angeboten: ${id}` });
       }
     });
   }

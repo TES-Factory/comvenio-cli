@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import type { InventoryAction } from "../scripts/action-inventory.ts";
+import { REGISTERED_EXECUTORS } from "../apps/mcp-server/src/jobs/registered.ts";
+import { loadActionInventory, notOffered, type InventoryAction } from "../scripts/action-inventory.ts";
 import { checkDocs, FACHWISSEN_DOMAINS, FACHWISSEN_SECTIONS, generateDocs } from "../scripts/docs-lib.ts";
 
 // A tiny connector catalog: the generated section lists these actions.
@@ -147,6 +148,33 @@ describe("check:docs (02-inhalte-und-pruefung)", () => {
     expect(written).toContain("`cai.team.01.list` — list (lesen)");
     expect(written).not.toContain("comvenio team list");
     expect(generateDocs(root, []).get("docs/teams.md")).toContain("Noch keine Action");
+  });
+
+  test("an action nobody can call yet is marked, and no article may send the reader there (B-2026-12-22-27-193)", () => {
+    const root = fixture();
+    const upload = { operation: "add", risk: "reversible_write", scopes: ["files.write"], offered: false };
+    const closed: InventoryAction[] = [...INVENTORY,
+      { action_id: "cai.team.08.import", domain: "team", operations: [upload] },
+      { action_id: "cai.team.09.files", domain: "team", operations: [{ operation: "list", risk: "read", scopes: ["files.read"], offered: true }, upload] }];
+    for (const [path, content] of generateDocs(root, closed)) write(root, path, content);
+    const written = readFileSync(join(root, "docs/teams.md"), "utf8");
+    expect(written).toContain("- `cai.team.08.import` — add (ändern) · Scopes: `files.write` · **noch nicht angeboten**\n");
+    expect(written).toContain("`files.write` · `add` **noch nicht angeboten**\n");
+    expect(readFileSync(join(root, "docs/en/teams.md"), "utf8")).toContain("**not offered yet**");
+    expect(checkDocs(root, closed)).toEqual([]);
+
+    write(root, "docs/teams.md", written.replace("Text.", "Rufe `cai.team.08.import` auf."));
+    expect(checkDocs(root, closed).map((finding) => finding.reason)).toEqual(["Action wird noch nicht angeboten: cai.team.08.import"]);
+    write(root, "docs/teams.md", written.replace("Text.", "Der Import (`cai.team.08.import`) wird noch nicht angeboten."));
+    expect(checkDocs(root, closed)).toEqual([]);
+  });
+
+  test("the real inventory: a job is offered exactly when an executor is registered", async () => {
+    const inventory = await loadActionInventory(join(import.meta.dir, ".."));
+    const byId = new Map(inventory.map((action) => [action.action_id, action]));
+    for (const executor of REGISTERED_EXECUTORS) expect(notOffered(byId.get(executor.action_id)!), executor.action_id).toEqual([]);
+    expect(notOffered(byId.get("cai.verify.04.homepage")!).map((operation) => operation.operation)).toEqual(["live", "preview"]);
+    expect(notOffered(byId.get("cai.meeting.11.attachment_list_add_remove")!).map((operation) => operation.operation)).toEqual(["add"]);
   });
 
   test("an action domain that no article claims fails; seasonal teams belong to team", () => {
