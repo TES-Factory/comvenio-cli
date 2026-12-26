@@ -322,21 +322,21 @@ export function readUploadFile(path: string): LocalUploadFile {
 export function assertTypedUpload(actionId: string, input: Record<string, unknown>, file: LocalUploadFile): void {
   if (actionId !== FILE_UPLOAD_ACTION_ID || input.typ === undefined) return;
   if (typeof input.typ !== "string" || !(TYPED_UPLOAD_KINDS as readonly string[]).includes(input.typ)) {
-    throw new PublicCliError("VALIDATION_FAILED", `typ ist eines von ${TYPED_UPLOAD_KINDS.join(", ")}.`);
+    throw new PublicCliError("VALIDATION_FAILED", `typ ist eines von ${TYPED_UPLOAD_KINDS.join(", ")}.`, { explains: true });
   }
   const kind = input.typ as TypedUploadKind;
   const rule = TYPED_UPLOADS[kind];
   if (file.mime_type !== rule.carrier) {
     const extension = rule.carrier === "application/json" ? ".json" : ".vtt";
-    throw new PublicCliError("VALIDATION_FAILED", `${kind} wird als ${extension}-Datei hochgeladen.`);
+    throw new PublicCliError("VALIDATION_FAILED", `${kind} wird als ${extension}-Datei hochgeladen.`, { explains: true });
   }
   if (file.size_bytes > rule.max_bytes) {
-    throw new PublicCliError("VALIDATION_FAILED", `${kind}: höchstens ${rule.max_bytes / 1024} KiB.`);
+    throw new PublicCliError("VALIDATION_FAILED", `${kind}: höchstens ${rule.max_bytes / 1024} KiB.`, { explains: true });
   }
   if (typedUploadContentError(kind, file.bytes) !== null) {
     throw new PublicCliError("VALIDATION_FAILED", kind === "untertitel"
       ? "Die Datei ist kein WebVTT-Untertitel (UTF-8, erste Zeile WEBVTT)."
-      : "Die Datei ist kein JSON-Objekt in UTF-8.");
+      : "Die Datei ist kein JSON-Objekt in UTF-8.", { explains: true });
   }
 }
 
@@ -625,6 +625,7 @@ export async function runFileUpload(
   const file = readUploadFile(request.path);
   if (target.max_bytes !== undefined && file.size_bytes > target.max_bytes) {
     throw new PublicCliError("VALIDATION_FAILED", `Die Datei ist zu groß: höchstens ${target.max_bytes / (1024 * 1024)} MB.`, {
+      explains: true,
       detail: `${actionId} nimmt höchstens ${target.max_bytes} Bytes an.`,
     });
   }
@@ -668,7 +669,7 @@ export async function runFileUpload(
   const uploadUrl = typeof started.upload_url === "string" ? started.upload_url : null;
   const headers = object(started.required_headers);
   if (!uploadId || !uploadUrl || !headers || new URL(uploadUrl).protocol !== "https:") {
-    throw new PublicCliError("UPSTREAM_UNAVAILABLE", "Der Upload wurde nicht gültig vorbereitet.");
+    throw new PublicCliError("UPSTREAM_UNAVAILABLE", "Der Upload wurde nicht gültig vorbereitet.", { explains: true });
   }
   const expiresAt = typeof started.expires_at === "string" ? Date.parse(started.expires_at) : Number.NaN;
   const uploadDeadline = Math.min(
@@ -732,7 +733,7 @@ export async function runFileUpload(
         });
       }
       if (state === "consumed") {
-        throw new PublicCliError("CONFLICT", "Die Datei wurde bereits verwendet.");
+        throw new PublicCliError("CONFLICT", "Die Datei wurde bereits verwendet.", { explains: true });
       }
       progress("scan", "Die Prüfung läuft noch …");
     }

@@ -27,21 +27,25 @@ import { ConnectorClientError } from "./mcp/client.ts";
 /**
  * An error the CLI raises itself with a known public code. `detail` is the
  * CLI's own sentence shown under the catalog sentence; `required_scopes`
- * feeds the login command of SCOPE_REQUIRED.
+ * feeds the login command of SCOPE_REQUIRED. The message stays inside, some are only a technical
+ * reason; with `explains` it is a sentence for the person and stands in place of the catalog's
+ * general cause (B-2026-12-22-28-384).
  */
 export class PublicCliError extends Error {
   readonly detail: string | undefined;
   readonly required_scopes: readonly string[];
+  readonly explains: boolean;
 
   constructor(
     readonly code: PublicErrorCode,
     message: string,
-    options: { detail?: string; required_scopes?: readonly string[] } = {},
+    options: { detail?: string; required_scopes?: readonly string[]; explains?: boolean } = {},
   ) {
     super(message);
     this.name = "PublicCliError";
     this.detail = options.detail;
     this.required_scopes = options.required_scopes ?? [];
+    this.explains = options.explains ?? false;
   }
 }
 
@@ -183,7 +187,7 @@ export function toPublicError(
   // the run (COMVENIO_DEBUG=1 prints the stack next to it).
   if (code === "UNKNOWN_ERROR" && requestId === null) requestId = randomUUID();
 
-  const rendered = renderPublicError({
+  const general = renderPublicError({
     code,
     lang: options.lang,
     request_id: requestId,
@@ -198,6 +202,7 @@ export function toPublicError(
     keys,
     event_id: eventId ?? null,
   });
+  const rendered = error instanceof PublicCliError && error.explains ? { ...general, cause: cleanDetail(error.message) } : general;
   if (code === "FIELD_NOT_SAVED" && (fields.length > 0 || savedId !== undefined)) {
     // After a create: the entry exists; the field is set on it by a change (v1.5.3 § 2).
     const created = savedId === undefined ? {} : { saved_id: savedId, detail: options.lang === "en" ? `Created, ID: ${savedId}` : `Angelegt, Kennung: ${savedId}` };

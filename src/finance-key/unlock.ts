@@ -24,7 +24,7 @@ const isObject = (value: unknown): value is JsonObject => value !== null && type
 const inner = (answer: JsonObject): JsonObject => (isObject(answer.result) ? answer.result : answer);
 
 function conflict(message: string, detail: string): PublicCliError {
-  return new PublicCliError("CONFLICT", message, { detail });
+  return new PublicCliError("CONFLICT", message, { detail, explains: true });
 }
 
 /** The reviewed code of a refusal (public-tool-error.ts PUBLIC_DETAIL_CODES), if any. */
@@ -135,6 +135,7 @@ export async function unlockIfSetUp(client: Client, store: DeviceKeyStore): Prom
     // app; reading as auditor is not part of the CLI (finance-audit-assignment v1 § 8).
     if (cryptoToolNotOffered(error)) {
       throw new PublicCliError("PERMISSION_DENIED", "Dein Zugang sieht den Finanzbereich dieses Vereins nicht.", {
+        explains: true,
         detail: "Die finance-Befehle brauchen ein Finanzrecht im Verein und den Scope finance.read. Wer als Kassenprüferin oder Kassenprüfer ein Jahr prüft, liest und bestätigt es in der Web-App unter Finanzen → Prüfung.",
       });
     }

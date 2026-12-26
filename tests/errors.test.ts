@@ -13,7 +13,10 @@ import {
   resolveCliLang,
   toPublicError,
 } from "../src/errors.ts";
+import { assertTypedUpload, FILE_UPLOAD_ACTION_ID, type LocalUploadFile } from "../src/commands/action-file-upload.ts";
 import { unknownCommandError } from "../src/commands/removed.ts";
+import type { DeviceKeyStore } from "../src/finance-key/keystore.ts";
+import { openClubSecret } from "../src/finance-key/unlock.ts";
 import { ConnectorClientError } from "../src/mcp/client.ts";
 
 const requestId = "11111111-1111-4111-8111-111111111111";
@@ -67,6 +70,24 @@ describe("CLI customer errors (01-fehlermodell)", () => {
       ["cause", "code", "help", "lang", "message", "next_command", "request_id"],
     );
     expect(rendered.next_command).toBe("comvenio action list");
+  });
+
+  test("a sentence of the CLI for the person takes the place of the general cause (B-2026-12-22-28-384)", async () => {
+    const empty = { load: async () => null } as unknown as DeviceKeyStore;
+    const unpaired = await openClubSecret({ callAction: async () => ({}) } as never, empty).catch((error: unknown) => error);
+    for (const lang of ["de", "en"] as const) {
+      const rendered = toPublicError(unpaired, { lang });
+      expect(rendered.code).toBe("CONFLICT");
+      expect(rendered.cause).toBe("Dieses Gerät ist für die Finanzdaten des Vereins nicht gekoppelt.");
+      expect(rendered.detail).toContain("comvenio finance pair");
+      expect(formatCliError(rendered)).not.toMatch(/inzwischen geändert|changed/u);
+    }
+    const file = { filename: "a.json", mime_type: "application/json", size_bytes: 3, bytes: new Uint8Array(3) } as unknown as LocalUploadFile;
+    let refused: unknown;
+    try { assertTypedUpload(FILE_UPLOAD_ACTION_ID, { typ: "untertitel" }, file); } catch (error) { refused = error; }
+    expect(toPublicError(refused, { lang: "de" }).cause).toBe("untertitel wird als .vtt-Datei hochgeladen.");
+    // Without that mark the message stays inside: some are only a technical reason.
+    expect(toPublicError(new PublicCliError("CONFLICT", "Hintergrundauftrag failed"), { lang: "de" }).cause).not.toContain("Hintergrundauftrag");
   });
 
   test("a removed classic command is USAGE_ERROR with a pointer to action list (geraetetoken-abbau-04 DC-3)", () => {
