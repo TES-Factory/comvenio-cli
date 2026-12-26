@@ -504,10 +504,10 @@ function errorForStatus(status: number): { code: ConnectorErrorCode; retryable: 
   if (status === 428) return { code: "VALIDATION_FAILED", retryable: false };
   if (status === 429) return { code: "RATE_LIMITED", retryable: true };
   if (status === 400 || status === 422) return { code: "VALIDATION_FAILED", retryable: false };
-  // 405 (method) and 415 (media type) refuse the request as sent: nothing ran, and repeating it
-  // unchanged will not help. Counted as an outage, a write kept its key as an unknown outcome
+  // 405 (method), 413 (too large, or the club's storage is full) and 415 (media type) refuse the
+  // request as sent: nothing ran, and repeating it unchanged will not help. Counted as an outage, a write kept its key as an unknown outcome
   // (review 1edc32a6, finding 4).
-  if (status === 405 || status === 415) return { code: "VALIDATION_FAILED", retryable: false };
+  if (status === 405 || status === 413 || status === 415) return { code: "VALIDATION_FAILED", retryable: false };
   return { code: "UPSTREAM_UNAVAILABLE", retryable: status >= 500 };
 }
 

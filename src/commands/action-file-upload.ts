@@ -132,6 +132,8 @@ export const FILE_UPLOAD_ACTIONS: Readonly<Record<string, {
     // A second upload links a second file to the event, so an open outcome is looked up first. A job
     // that broke off reports UPSTREAM_UNAVAILABLE, which does not say how far it got.
     failure_hints: {
+      VALIDATION_FAILED: "Es wurde nichts gespeichert. Prüfen: Dateiart, Größe (höchstens 10 MB), freier Speicherplatz des Vereins, "
+        + "und ob das Event zum gewählten Verein gehört.",
       OUTCOME_UNKNOWN: "Die Datei war schon übergeben. Nicht wiederholen: Nach etwa einer Minute mit cai.event.22 asset_list und "
         + "cai.event.16 list prüfen, ob sie am Event steht; nur wenn sie fehlt, denselben Befehl neu starten.",
       UPSTREAM_UNAVAILABLE: "Vor einem neuen Versuch mit cai.event.22 asset_list prüfen, ob die Datei schon am Event steht.",
@@ -579,7 +581,8 @@ function eventAssetLines(stored: Record<string, unknown>): string[] {
     lines.push("Ob die Eventseite sie zeigt, war nicht lesbar; mit cai.event.16 list nachsehen.");
   }
   if (typeof stored.other_files === "number" && stored.other_files > 0) {
-    lines.push(`Achtung: Am Event hängen noch ${stored.other_files} ältere Dateien dieser Art; die Eventseite kann eine davon zeigen. Ansehen mit cai.event.16 list (attachment_type ${type}), entfernen mit cai.event.16 delete.`);
+    const older = stored.other_files === 1 ? "hängt noch 1 ältere Datei" : `hängen noch ${stored.other_files} ältere Dateien`;
+    lines.push(`Achtung: Am Event ${older} dieser Art; die Eventseite kann ${stored.other_files === 1 ? "sie" : "eine davon"} zeigen. Ansehen mit cai.event.16 list (attachment_type ${type}), entfernen mit cai.event.16 delete.`);
   }
   return lines;
 }
