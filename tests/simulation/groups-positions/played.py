@@ -1,6 +1,5 @@
-"""What this scenario plays beside the shared gateway (common/gateway.py): the bodies and positions of the club-service, a
-role-service that keeps who holds which role, and the merge job of the automation-service. The role-service follows the code
-of the service: idempotent assignments with a source, the derived role of a department admin (role-standard-department-admin
+"""What this scenario plays beside the shared gateway (common/gateway.py): a role-service that keeps
+who holds which role, and the merge job of the automation-service. The role-service follows the code of the service: idempotent assignments with a source, the derived role of a department admin (role-standard-department-admin
 v1), the last admin with an account, and the answers a caller without `manage_roles` gets."""
 from __future__ import annotations
 
@@ -10,56 +9,14 @@ from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "common"))
 
-from starlette.responses import JSONResponse  # noqa: E402
-from starlette.routing import Route  # noqa: E402
-
 import gateway  # noqa: E402
 import world  # noqa: E402
-from gateway import C, CLUB, HOOKS, I, MAIN, STATE, caller, in_club, internal, is_member, job_start, noted, now, real, rules  # noqa: E402
-from world import ADMIN, CLUBS, DEPARTMENT, DEPARTMENT_ADMIN, MEMBER, ORGAN, POSITION, ROLE, ROLES, USER  # noqa: E402
+from gateway import C, HOOKS, I, MAIN, STATE, caller, internal, is_member, job_start, noted, now, real, rules  # noqa: E402
+from world import ADMIN, CLUBS, DEPARTMENT, DEPARTMENT_ADMIN, MEMBER, POSITION, ROLE, ROLES, USER  # noqa: E402
 
 STATE["replaced"] = []  # which services the merge job asked, in this order
 KEY_OF = {club["id"]: key for key, club in CLUBS.items()}
 ACCOUNT = {MEMBER[key]: USER.get(row[6]) for key, row in world.MEMBERS.items()}
-
-# --------------------------------------------------------------------------- club-service
-
-
-def position(club: dict, key: str) -> dict:
-    """ClubPositionRead."""
-    label, organ, places, default = club["positions"][key]
-    return {"name": label, "description": None, "group_id": ORGAN[organ] if organ else None, "department_id": MAIN[club["id"]], "max_count": places, "order_index": 0, "id": POSITION[key],
-            "club_id": club["id"], "is_default": default, "is_active": True, "created_at": now(), "updated_at": now(), "created_by": club["id"], "updated_by": None, "deleted_at": None,
-            "deleted_by": None, "version": 1}
-
-
-def organ(club: dict, key: str) -> dict:
-    """ClubGroupRead."""
-    return {"name": club["organs"][key], "description": None, "parent_group_id": None, "department_id": MAIN[club["id"]], "order_index": 0, "id": ORGAN[key], "club_id": club["id"],
-            "is_default": False, "is_active": True, "created_at": now(), "updated_at": now(), "created_by": club["id"], "updated_by": None, "deleted_at": None, "deleted_by": None, "version": 1}
-
-
-def positions_of_club(request, found, body):
-    if not is_member(caller(request), found["id"]):
-        return 403, {"detail": "Not a member of this club"}
-    return 200, [position(CLUB[found["id"]], key) for key in CLUB[found["id"]]["positions"]]
-
-
-def positions_of_organ(request, found, body):
-    club, key = next(((c, k) for c in CLUBS.values() for k in c["organs"] if ORGAN[k] == found["id"]), (None, None))
-    if club is None:
-        return 404, {"detail": "Gruppe nicht gefunden"}
-    if not internal(request) and not is_member(caller(request), club["id"]):
-        return 403, {"detail": "Not a member of this club"}
-    return 200, [position(club, k) for k, row in club["positions"].items() if row[1] == key]
-
-
-def positions_inside(request, found, body):
-    if not internal(request):
-        return 403, {"detail": "Invalid internal API key"}
-    club = CLUB[found["id"]]
-    return 200, [{**position(club, key), "group_name": club["organs"].get(row[1])} for key, row in club["positions"].items()]
-
 
 # --------------------------------------------------------------------------- role-service
 
@@ -259,11 +216,6 @@ def account_kind(request, found, body):
 
 
 rules(
-    ("GET", f"club/positions/{I}", in_club("positions", position, POSITION, "Position nicht gefunden")),
-    ("GET", f"club/positions/by_club/{I}", positions_of_club),
-    ("GET", f"club/positions/by_group/{I}", positions_of_organ),
-    ("GET", f"club/groups/{I}", in_club("organs", organ, ORGAN, "Gruppe nicht gefunden")),
-    ("GET", f"club/internal/clubs/{I}/positions", positions_inside),
     ("GET", rf"role/roles/user/(?P<user>[0-9a-f-]{{36}})/has_access/club/{C}/permission/(?P<right>\w+)", has_access),
     ("GET", f"role/roles/by-club/{C}", roles_of_club),
     ("GET", f"role/position-roles/by-position/{I}", roles_of_position),
@@ -280,13 +232,5 @@ rules(
 )
 
 
-async def rename(request):
-    """POST /__sim/rename {"kind", "key", "name"}: somebody gives a department another name while an order is open."""
-    order = await request.json()
-    club = next(c for c in CLUBS.values() if order["key"] in c[order["kind"]])
-    club[order["kind"]][order["key"]] = order["name"]
-    return JSONResponse({"ok": True})
-
-
 if __name__ == "__main__":
-    gateway.serve(Route("/__sim/rename", rename, methods=["POST"]))
+    gateway.serve()

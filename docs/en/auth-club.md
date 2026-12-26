@@ -285,11 +285,20 @@ comvenio action call cai.club.34.position_update   --input '{"position_id":"<pos
 A position can belong to an organ (`group_id`) and a department
 (`department_id`); both must belong to your own club. `max_count` limits how
 many people hold the position. The club's default position can be neither
-changed nor deleted. Deleting is critical and runs through preview and
-confirmation:
+changed nor deleted.
+
+Deleting a position ends the terms at it together with their rights; an organ
+also takes its subgroups and all positions in them with it. The preview names
+the people concerned, including terms that have yet to begin. For that the
+sign-in also needs `member.read.basic` and the right to see members; otherwise
+it says so only in general. The last club admin with an account stays protected,
+and whoever the legal notice names as responsible for the content must be
+replaced there first. The id of an organ is the `group_id` in the list of
+positions. Deleting is critical and runs through preview and confirmation:
 
 ```bash
 comvenio action call cai.club.35.position_delete   --input '{"position_id":"<position-id>"}' --json
+comvenio action call cai.club.48.group_delete   --input '{"group_id":"<organ-id>"}' --json
 comvenio action confirm --preview-id <preview-id> --confirmation-token=<token>   --idempotency-key <key> --json
 ```
 
@@ -813,6 +822,7 @@ comvenio action call cai.profile.01.show --json
 - `cai.club.45.studio_sign_in_permission_get` — studio-sign-in-permission-get (read) · Scopes: `club.read`
 - `cai.club.46.studio_sign_in_permission_set` — studio-sign-in-permission-set (change with confirmation) · Scopes: `club.read`, `admin.write`
 - `cai.club.47.studio_sign_in_permission_revoke` — studio-sign-in-permission-revoke (change with confirmation) · Scopes: `club.read`, `admin.write`
+- `cai.club.48.group_delete` — group-delete (change with confirmation) · Scopes: `admin.write`
 
 **feedback**
 

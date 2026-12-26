@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "tool_sync_version": "86fa00452473a69ea67e393c01678054c3e535b1c16c06f3bccf8609d26da8a6",
+  "tool_sync_version": "a9feb32e85b55f79d79111eecc752387a7c0ad7ead96bd5409d2c4c64e574f09",
   "coverage": "every_published_tool",
   "cases": [
     {
@@ -862,6 +862,21 @@
       "tool_name": "cv_club_44_studio_share_revoke",
       "happy_path_prompt": "Führe „Comvenio: Verein – studio share revoke“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
       "permission_denied_prompt": "Prüfe „Comvenio: Verein – studio share revoke“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
+      "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
+      "required_clients": [
+        "mcp_inspector",
+        "claude_custom_connector"
+      ],
+      "required_surfaces": [
+        "web",
+        "desktop",
+        "mobile"
+      ]
+    },
+    {
+      "tool_name": "cv_club_48_group_delete",
+      "happy_path_prompt": "Führe „Comvenio: Verein – group delete“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
+      "permission_denied_prompt": "Prüfe „Comvenio: Verein – group delete“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
       "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
       "required_clients": [
         "mcp_inspector",

@@ -375,20 +375,21 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
 ### Positionen zuweisen
 
 Eine Position (etwa „Kassier“) gehört meist zu einem Organ (etwa „Vorstand“) und kann Rollen mitbringen.
-Die Positionen und Organe selbst legst du in der Web-App an.
+Positionen legst du mit `cai.club.33.position_create` an, Organe in der Web-App; wie du beides löschst, steht
+in [Anmelden und Verein](auth-club.md).
 
 1. Ansehen, wer welche Position hat: im ganzen Verein, für ein Mitglied oder für eine Position.
    `status` ist `active`, `planned` oder `ended`; beendete und geplante Amtszeiten kommen mit
    `"include_inactive":true` dazu.
 2. Position zuweisen. Die Vorschau nennt Person, Position, Zeitraum und die Rollen, die daran hängen.
-   Ist die Person noch nicht im Organ, wird sie dort zusätzlich als Mitglied eingetragen, und zwar ohne
-   Enddatum. Mit Comvenio-Konto steht die Position in ihrem eigenen Feed und in ihrer Chronik. Brach eine
+   Ist die Person noch nicht im Organ, wird sie dort zusätzlich als Mitglied eingetragen, solange
+   sie darin ein Amt hat. Mit Comvenio-Konto steht die Position in ihrem eigenen Feed und in ihrer Chronik. Brach eine
    Zuweisung ab, dieselbe noch einmal senden: Steht die Amtszeit schon, kommt keine zweite dazu; es werden
    nur fehlende Rollen nachgetragen.
 3. Ein Ende ab heute oder eine Notiz eintragen, ohne die Amtszeit zu beenden.
 4. Amtszeit beenden: Die Rollen aus dieser Position enden sofort, die Amtszeit bleibt im Verlauf. Ohne
-   `end_date` gilt heute. Wieder öffnen geht nicht, nur neu zuweisen. Die Zugehörigkeit zum Organ ist
-   eine eigene Zuweisung und bleibt.
+   `end_date` gilt heute. Wieder öffnen geht nicht, nur neu zuweisen. Die Zugehörigkeit zum Organ
+   endet mit dem letzten Amt darin; von Hand eingetragen bleibt sie.
 5. Löschen nur, wenn die Zuweisung ein Versehen war: Sie verschwindet auch aus dem Verlauf.
 
 ```bash

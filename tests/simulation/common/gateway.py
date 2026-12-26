@@ -1,15 +1,16 @@
-"""The played side every scenario shares: the gateway in front of the real member-service, the sign-in, and what the
+"""The played side every scenario shares: the gateway in front of the real member-service (and what else world.REAL names), the sign-in, and what the
 neighbours answer in every simulation. A scenario's played.py adds its own answers and starts it with `serve`. Every answer
 has the form of the real service (commits in erwartung.json, "dienste").
 
-    /api-sim/<service>/<path>   the gateway: `member` leads to the real service, everything else is played
-    /svc/<service>/<path>       what the member-service asks its neighbours
+    /api-sim/<service>/<path>   the gateway: a real service gets the call, everything else is played
+    /svc/<service>/<path>       what a real service asks its neighbours
     /__sim/state                the driver: what was sent, which jobs there are, faults
 
 A fault meets one call of the connector: {"match": "<regex on 'METHOD service/path'>", "body": "<regex on the body, optional>",
 "sql": ..., "how": ...}. `sql` runs
 before the order reaches the service (somebody else was faster), `how` is "lost" (the answer does not arrive), "down" (the
-order does not arrive) or "status:<n>". `off` lists faults that stay, on 'gateway METHOD service/path' or 'service METHOD
+order does not arrive) or "status:<n>". `after` is {"match": ..., "sql": ...}: the sql runs once, right after a service has
+answered that call of a neighbour. `off` lists faults that stay, on 'gateway METHOD service/path' or 'service METHOD
 service/path'."""
 from __future__ import annotations
 
@@ -38,7 +39,8 @@ from world import CLUBS, DEPARTMENT, USER
 
 KEY, SECRET = identity.made_up("internal"), identity.made_up("jwt")
 SEEN = open(world.LOGS / "connector.jsonl", "a", encoding="utf-8")
-STATE: dict = {"fault": None, "off": [], "sent": [], "jobs": [], "unknown": [], "jobs_down": False}
+REAL = getattr(world, "REAL", ("member",))
+STATE: dict = {"fault": None, "after": None, "off": [], "sent": [], "jobs": [], "unknown": [], "jobs_down": False}
 CLUB = {club["id"]: club for club in CLUBS.values()}
 MAIN = {club["id"]: DEPARTMENT[next(iter(club["departments"]))] for club in CLUBS.values()}
 # What a scenario puts in: the rights of a person, and what the driver compares and sees beside the messages and jobs.
@@ -187,6 +189,16 @@ def failed(how: str) -> Response:
     return Response(status_code=599) if how == "down" else JSONResponse({"detail": "error"}, status_code=int(how[7:]))
 
 
+async def answered(request: Request, path: str, raw: bytes) -> Response:
+    """By the real service, or played."""
+    service, _, rest = path.partition("/")
+    if service not in REAL:
+        return await played(request, path, readable(raw))
+    headers = {k: v for k, v in request.headers.items() if k in ("authorization", "content-type", "accept", "x-internal-api-key", "idempotency-key")}
+    got = await real.request(request.method, f"http://127.0.0.1:{world.PORT[service]}/{rest}", params=request.query_params, content=raw, headers=headers)
+    return Response(got.content, got.status_code, media_type=got.headers.get("content-type"))
+
+
 async def front(request: Request) -> Response:
     path, raw = request.path_params["path"], await request.body()
     if path.startswith("auth/oauth/"):
@@ -200,12 +212,8 @@ async def front(request: Request) -> Response:
             run_sql(fault["sql"])
     if how and how != "lost":
         out = failed(how)
-    elif path.startswith("member/"):
-        headers = {k: v for k, v in request.headers.items() if k in ("authorization", "content-type", "accept", "x-internal-api-key", "idempotency-key")}
-        got = await real.request(request.method, f"http://127.0.0.1:{world.PORT['member']}/{path[7:]}", params=request.query_params, content=raw, headers=headers)
-        out = Response(got.content, got.status_code, media_type=got.headers.get("content-type"))
     else:
-        out = await played(request, path, readable(raw))
+        out = await answered(request, path, raw)
     SEEN.write(json.dumps({"from": request.headers.get("x-comvenio-sim-from"), "method": request.method, "path": path, "query": str(request.url.query), "body": readable(raw),
                            "status": out.status_code, "fault": how or bool(fault and STATE["fault"] is None), "answer": readable(out.body)}, ensure_ascii=False) + "\n")
     SEEN.flush()
@@ -221,7 +229,11 @@ async def neighbour(request: Request) -> Response:
         if how == "down":
             raise ConnectionResetError("the simulation cuts this connection")
         return failed(how)
-    return await played(request, path, readable(raw))
+    out, after = await answered(request, path, raw), STATE["after"]
+    if after and re.search(after["match"], f"{request.method} {path}"):
+        STATE["after"] = None
+        run_sql(after["sql"])
+    return out
 
 
 async def state(request: Request) -> Response:

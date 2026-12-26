@@ -37,7 +37,7 @@ const routes = [
   ["cai.club.32.position_list", [["GET", "club", "/positions/by_club/{club_id}"]], "read", "club.read"],
   ["cai.club.33.position_create", [["GET", "club", "/groups/{group_id}"], ["GET", "club", "/departments/by_dep_id/{department_id}"], ["POST", "club", "/positions/{club_id}"]], "reversible_write", "admin.write"],
   ["cai.club.34.position_update", [["GET", "club", "/positions/{position_id}"], ["GET", "club", "/groups/{group_id}"], ["GET", "club", "/departments/by_dep_id/{department_id}"], ["PUT", "club", "/positions/{position_id}"]], "reversible_write", "admin.write"],
-  ["cai.club.35.position_delete", [["GET", "club", "/positions/{position_id}"], ["DELETE", "club", "/positions/{position_id}"]], "critical_write", "admin.write"],
+  ["cai.club.35.position_delete", [["GET", "club", "/positions/{position_id}"], ["GET", "member", "/member-position-assignments/by-club/{club_id}"], ["GET", "member", "/members/by_club/{club_id}"], ["DELETE", "club", "/positions/{position_id}"]], "critical_write", "admin.write"],
   ["cai.club.36.channel_list", [["GET", "message", "/channels/by-club/{club_id}"]], "read", "club.read"],
   ["cai.club.37.channel_create", [["GET", "club", "/departments/by_dep_id/{department_id}"], ["POST", "message", "/channels/"]], "critical_write", "club.write"],
   ["cai.club.38.message_list", [["GET", "message", "/channels/{channel_id}"], ["GET", "message", "/channels/{channel_id}/messages"]], "read", "club.read"],
@@ -130,22 +130,11 @@ describe("Org chart and messenger over OAuth (cli-organigramm-messenger v1)", ()
       ["GET", "club", `/departments/by_dep_id/${departmentId}`, undefined, undefined],
       ["PUT", "club", `/positions/${positionId}`, undefined, { department_id: departmentId, group_id: null }],
     ]);
-
-    out = await run("cai.club.35.position_delete", { club_id: clubId, position_id: positionId }, (r) => (r.method === "GET" ? position : { message: "ok" }));
-    expect(out.calls.map(one)).toEqual([
-      ["GET", "club", `/positions/${positionId}`, undefined, undefined],
-      ["DELETE", "club", `/positions/${positionId}`, undefined, undefined],
-    ]);
-    expect(out.result).toEqual({ deleted: true, id: positionId });
   });
 
   test("a position, group or department of another club is refused before any write", async () => {
-    const foreign = { ...position, club_id: otherClub };
     let calls: Call[] = [];
     const record = (answer: unknown) => (r: Call) => { calls.push(r); return answer; };
-    expect(await refused(run("cai.club.35.position_delete", { club_id: clubId, position_id: positionId }, record(foreign)))).toBe("TENANT_MISMATCH");
-    expect(calls.map((c) => c.method)).toEqual(["GET"]);
-    calls = [];
     expect(await refused(run("cai.club.33.position_create", { club_id: clubId, position: { name: "Obmann", group_id: groupId } }, record({ id: groupId, club_id: otherClub })))).toBe("TENANT_MISMATCH");
     expect(calls.map((c) => c.method)).toEqual(["GET"]);
     calls = [];
@@ -229,8 +218,6 @@ describe("Org chart and messenger over OAuth (cli-organigramm-messenger v1)", ()
 
   test("the confirmation says what happens", async () => {
     const { k7SafeSummary } = await import("../src/domain-runtime.ts");
-    expect(k7SafeSummary("cai.club.35.position_delete", { club_id: clubId, position_id: positionId }))
-      .toBe(`Löscht die Position ${positionId} aus dem Organigramm des Vereins; sie erscheint dort nicht mehr.`);
     expect(k7SafeSummary("cai.club.37.channel_create", { club_id: clubId, channel: { name: "Vorstand" } }))
       .toBe("Legt im Messenger des Vereins den Kanal „Vorstand“ an.");
     expect(k7SafeSummary("cai.club.39.message_post", { club_id: clubId, channel_id: channelId, content: "x" }))

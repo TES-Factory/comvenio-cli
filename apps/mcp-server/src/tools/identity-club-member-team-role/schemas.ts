@@ -1351,6 +1351,7 @@ export const K7_ACTION_SCHEMAS: Readonly<Record<K7ActionId, K7ActionSchemaContra
     positionOutput,
   ),
   "cai.club.35.position_delete": contract(entityContext("position_id"), deleted),
+  "cai.club.48.group_delete": contract(entityContext("group_id"), deleted),
   "cai.club.36.channel_list": contract(clubContext, z.array(channelOutput).max(10_000)),
   "cai.club.37.channel_create": contract(z.object({
     club_id: uuid,

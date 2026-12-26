@@ -9,6 +9,10 @@ Die Einträge folgen
 
 ### Fixed
 
+- `cai.club.35.position_delete` nennt in der Vorschau, wessen Ämter mit der Position enden, auch künftige, und lehnt
+  mit Grund ab, wenn das Impressum sie nennt oder der letzte Vereinsadmin daran hängt. Befund B-2026-12-22-27-142.
+- Beim Zuweisen und Beenden eines Amts sagt die Vorschau jetzt, dass die Zugehörigkeit zum Organ mit dem letzten Amt
+  darin endet; bisher hieß es, sie bleibe.
 - Lehnt der Dienst Mannschaften, Mitglieder, Familien oder Tag-Regeln ab, weil es Abteilung, Anbieter, Platz, Tag,
   Familie, Status oder Mitglied im Verein nicht gibt, steht der Grund jetzt in der Meldung. Bisher hieß es nur
   `VALIDATION_FAILED`. Befund B-2026-12-22-27-191.
@@ -28,6 +32,8 @@ Die Einträge folgen
 
 ### Added
 
+- `cai.club.48.group_delete` löscht ein Organ mit Untergruppen und Positionen; die Vorschau nennt, wessen Ämter enden
+  (Vertrag club-position-delete v1.1). Anleitung: `comvenio help auth-club`.
 - Mitgliederliste importieren (Vertrag member-import v1.1): `cai.member.77.import_check` prüft bis zu 100 Zeilen, ohne
   etwas zu speichern, und sagt je Zeile, ob sie ein neues Mitglied wird, zu wem sie gehören könnte oder warum sie
   abgelehnt wird. `cai.member.06.import` nimmt jetzt dieselben Zeilen statt einer hochgeladenen Datei; die Action war

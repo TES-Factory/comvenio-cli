@@ -10,6 +10,7 @@ PLACE = Place(__file__, "groups", 47700)
 HERE, WORK, LOGS, PORT, PLAYED, DATABASE, uid = PLACE.HERE, PLACE.WORK, PLACE.LOGS, PLACE.PORT, PLACE.PLAYED, PLACE.DATABASE, PLACE.uid
 SCOPES = ("club.read", "club.write", "member.read.basic", "member.read.details", "admin.write")
 TODAY = dt.date.today()
+REAL = ("club", "member")  # these two run; everything else is played
 
 
 def day(offset: int) -> str:
@@ -19,15 +20,19 @@ def day(offset: int) -> str:
 # positions: key: (name, organ or None, places or None, the organ's own „Mitglied“ position)
 CLUBS = {
     "A": {"id": uid("club-a"), "name": "SV Musterbach", "address": "Am Anger 3", "postal_code": "84000", "city": "Musterbach",
-          "departments": {"haupt": "Hauptverein", "fussball": "Fußball", "tennis": "Tennis"}, "organs": {"vorstand": "Vorstandschaft", "ausschuss": "Festausschuss"},
+          "departments": {"haupt": "Hauptverein", "fussball": "Fußball", "tennis": "Tennis"}, "organs": {"vorstand": "Vorstandschaft", "ausschuss": "Festausschuss", "zeltlager": "Zeltlager", "kueche": "Lagerküche"},
           "positions": {"vorsitz": ("1. Vorsitz", "vorstand", 1, False), "kasse": ("Kassier", "vorstand", 1, False), "beisitz": ("Beisitz", "vorstand", 2, False),
                         "vorstand_mitglied": ("Mitglied", "vorstand", None, True), "festleitung": ("Festleitung", "ausschuss", None, False),
-                        "ausschuss_mitglied": ("Mitglied", "ausschuss", None, True), "platzwart": ("Platzwart", None, None, False)}},
+                        "ausschuss_mitglied": ("Mitglied", "ausschuss", None, True), "platzwart": ("Platzwart", None, None, False),
+                        # only deleted, at the end
+                        "lagerleitung": ("Lagerleitung", "zeltlager", None, False), "zeltlager_mitglied": ("Mitglied", "zeltlager", None, True), "koch": ("Küchenchef", "kueche", None, False),
+                        "kueche_mitglied": ("Mitglied", "kueche", None, True), "zeugwart": ("Zeugwart", None, None, False), "chronist": ("Chronist", None, None, False)}},
     "B": {"id": uid("club-b"), "name": "TSV Fremdstadt", "address": "Ringstraße 9", "postal_code": "99000", "city": "Fremdstadt",
           "departments": {"fremd_haupt": "Hauptverein", "fremd_judo": "Judo"}, "organs": {"fremd_vorstand": "Leitung des TSV"},
           "positions": {"fremd_leitung": ("Vorstand Fremdstadt", "fremd_vorstand", 1, False), "fremd_stell": ("Stellvertretung Fremdstadt", "fremd_vorstand", 1, False),
                         "fremd_mitglied": ("Mitglied", "fremd_vorstand", None, True)}},
 }
+ABOVE = {"kueche": "zeltlager"}
 A, B = CLUBS["A"]["id"], CLUBS["B"]["id"]
 DEPARTMENT = {key: uid(f"department-{key}") for club in CLUBS.values() for key in club["departments"]}
 ORGAN = {key: uid(f"organ-{key}") for club in CLUBS.values() for key in club["organs"]}
@@ -35,16 +40,16 @@ POSITION = {key: uid(f"position-{key}") for club in CLUBS.values() for key in cl
 
 # Roles of the role-service. Of its 55 rights those that matter here; the three standard roles are protected, and the role
 # of a department admin holds every right but manage_subscription, in its department only.
-RIGHTS = ("manage_club_settings", "manage_roles", "manage_members", "view_members", "view_members_details", "view_member_statistics", "manage_teams", "manage_honors", "view_honors",
+RIGHTS = ("manage_club_settings", "manage_club_areas", "manage_roles", "manage_members", "view_members", "view_members_details", "view_member_statistics", "manage_teams", "manage_honors", "view_honors",
           "manage_finances", "view_finances", "manage_objects", "manage_meetings", "view_events", "read_news", "read_files", "manage_subscription")
 ADMIN, DEPARTMENT_ADMIN, MEMBER_ROLE = "Vereinsadmin", "Abteilungsadmin", "Mitglied"
 STANDARD = {ADMIN: RIGHTS, DEPARTMENT_ADMIN: RIGHTS[:-1], MEMBER_ROLE: ("view_events", "view_members", "read_news", "read_files", "view_honors")}
 ROLES = {"A": {**STANDARD, "Mitgliederverwaltung": ("manage_members", "view_members", "view_members_details", "view_member_statistics"),
-               "Kassenverwaltung": ("manage_finances", "view_finances"), "Vorstandsarbeit": ("manage_meetings",), "Platzpflege": ("manage_objects",)},
+               "Kassenverwaltung": ("manage_finances", "view_finances"), "Vorstandsarbeit": ("manage_meetings",), "Platzpflege": ("manage_objects",), "Organigrammpflege": ("manage_club_areas",)},
          "B": dict(STANDARD)}
 ROLE = {(club, role): uid(f"role-{club}-{role}") for club in ROLES for role in ROLES[club]}
 # The roles a position brings along: (role, department or None for the whole club).
-POSITION_ROLES = {"vorsitz": [(ADMIN, None)], "kasse": [("Kassenverwaltung", None)], "vorstand_mitglied": [("Vorstandsarbeit", None)], "platzwart": [("Platzpflege", "tennis")],
+POSITION_ROLES = {"vorsitz": [(ADMIN, None)], "kasse": [("Kassenverwaltung", None)], "vorstand_mitglied": [("Vorstandsarbeit", None)], "platzwart": [("Platzpflege", "tennis")], "zeugwart": [("Platzpflege", None)], "lagerleitung": [("Vorstandsarbeit", None)],
                   "fremd_leitung": [(ADMIN, None)], "fremd_stell": [(ADMIN, None)]}
 
 # Persons with a sign-in: (club, name, roles given by hand as (role, department or None)).
@@ -140,7 +145,16 @@ def seed() -> dict[str, list[dict]]:
     distribution lists are made by the commands."""
     double, team, old_team, tags = MEMBER["max_ohne"], uid("team-herren"), uid("team-alte-herren"), uid("tag-category")
     ours = {"club_id": A}
+    clubs = [(club, i) for club in CLUBS.values() for i in [club["id"]]]
     return {
+        "clubs": [{"id": i, "name": club["name"], "slug": f"verein-{n}", "address": club["address"], "postal_code": club["postal_code"], "city": club["city"], "country": "Deutschland", "is_demo": False,
+                   "is_verified": True, "has_paid_plan": False, "is_default": False, "version": 1} for n, (club, i) in enumerate(clubs)],
+        "club_departments": [{"id": DEPARTMENT[key], "club_id": i, "name": label, "slug": key, "is_default": key == next(iter(club["departments"])), "version": 1}
+                             for club, i in clubs for key, label in club["departments"].items()],
+        "club_groups": [{"id": ORGAN[key], "club_id": i, "name": label, "parent_group_id": ORGAN[ABOVE[key]] if key in ABOVE else None, "department_id": DEPARTMENT[next(iter(club["departments"]))], "order_index": 0,
+                         "is_default": False, "version": 1} for club, i in clubs for key, label in club["organs"].items()],
+        "club_positions": [{"id": POSITION[key], "club_id": i, "name": label, "group_id": ORGAN[organ] if organ else None, "department_id": DEPARTMENT[next(iter(club["departments"]))], "max_count": places,
+                            "order_index": 0, "is_default": default, "version": 1} for club, i in clubs for key, (label, organ, places, default) in club["positions"].items()],
         "members": [{"id": MEMBER[key], "club_id": home(key), "first_name": first, "last_name": last, "birthdate": birth, "joined_at": joined, "left_at": left, "user_id": USER.get(account), **MORE.get(key, {})}
                     for key, (_, first, last, birth, joined, left, account) in MEMBERS.items()],
         "membership_periods": [{"id": uid(f"period-{key}"), "club_id": home(key), "member_id": MEMBER[key], "joined_at": MEMBERS[key][4], "left_at": MEMBERS[key][5]} for key in MEMBERS],

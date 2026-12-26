@@ -1,12 +1,12 @@
 {
  "felder": {
-  "Feature": "2026-12-24-2, SIM2 (prüft S2): die Aktionen cai.member.48 bis cai.member.76 für Gruppen, Verteiler, Positionen, Abteilungen, Auswertungen und doppelte Mitglieder",
+  "Feature": "2026-12-24-2, SIM2 (prüft S2): die Aktionen cai.member.48 bis cai.member.76 für Gruppen, Verteiler, Positionen, Abteilungen, Auswertungen und doppelte Mitglieder; dazu das Löschen von Positionen und Organen (B-2026-12-22-27-142, Vertrag club-position-delete v1.1)",
   "Kennungen": "SIM-05, SIM-07, SIM-13",
-  "Nachrechnung": "erwartung.json nennt je Gegenstand die Regel und die Werte, von Hand aus den Regeln des member-service und den erfundenen Personen gerechnet, ohne Code der CLI; verglichen wird jede Antwort mit der Datenbank des Dienstes, mit den Rollen im nachgebildeten role-service und mit dem, was bei Feed, Chronik und Aufträgen ankam; vor jeder Bestätigung und nach jeder Ablehnung steht eine Prüfsumme über alle Tabellen und alle Rollen"
+  "Nachrechnung": "erwartung.json nennt je Gegenstand die Regel und die Werte, von Hand aus den Regeln des member-service und des club-service und den erfundenen Personen gerechnet, ohne Code der CLI; verglichen wird jede Antwort mit der Datenbank des Dienstes, mit den Rollen im nachgebildeten role-service und mit dem, was bei Feed, Chronik und Aufträgen ankam; vor jeder Bestätigung und nach jeder Ablehnung steht eine Prüfsumme über alle Tabellen und alle Rollen"
  },
  "hinweise": [
-  "Echt: comvenio-cli und Connector {cli}, member-service {member-service} mit PostgreSQL 18. {befehle} Aufrufe der CLI, jeder ein eigener Prozess.",
-  "Nachgebildet nach dem Code der Dienste: Anmeldung und Gateway, role-service {role-service} mit den abgeleiteten Rollen und der letzten Administration, club-service {club-service} mit Organen und Positionen, automation-service {automation-service} mit den Schritten des Zusammenführens (die Schritte im member-service laufen echt), content-, message-, user- und ai-service. Kein Aufruf verließ den Rechner. Alle Vereine, Personen und Zugänge sind erfunden.",
+  "Echt: comvenio-cli und Connector {cli}, member-service {member-service} und club-service {club-service} mit PostgreSQL 18. {befehle} Aufrufe der CLI, jeder ein eigener Prozess.",
+  "Nachgebildet nach dem Code der Dienste: Anmeldung und Gateway, role-service {role-service} mit den abgeleiteten Rollen und der letzten Administration, automation-service {automation-service} mit den Schritten des Zusammenführens (die Schritte im member-service laufen echt), content-, message-, user- und ai-service. Kein Aufruf verließ den Rechner. Alle Vereine, Personen und Zugänge sind erfunden.",
   "Was jemand gleichzeitig in der App tut (um Aufnahme bitten, umbenennen, eine Amtszeit ändern), geht mit der Anmeldung dieser Person direkt an den echten member-service.",
   "Angemeldet ist je Person wie nach comvenio login; ein Maschinenzugang trägt die nötigen Scopes nie.",
   "Keine Ansicht erwartet: Die CLI hat keine Oberfläche.",

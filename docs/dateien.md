@@ -68,7 +68,7 @@ Noch nicht als Action verfügbar — in der Web-App erledigen.
 
 ### Kontext nachträglich ändern (`cai.data.03.update`)
 
-`changes` überträgt nur die tatsächlich zu ändernden Felder (`context_type`, `context_id`, `sub_context_id`, `context_label`); mindestens ein Feld ist Pflicht. Der Wert `null` setzt ein Feld ausdrücklich auf leer und entfernt so eine bestehende Zuordnung.
+`changes` überträgt nur die tatsächlich zu ändernden Felder (`context_type`, `context_id`, `sub_context_id`, `context_label`); mindestens ein Feld ist Pflicht. Der Wert `null` setzt ein Feld ausdrücklich auf leer und entfernt so eine bestehende Zuordnung. Die Datei einer anderen Person in einen Zusammenhang mit eigener Löschregel (etwa Besprechung oder Protokoll) zu hängen, braucht das Recht, Dateien endgültig zu löschen; ohne es lehnt der Dienst ab.
 
 ### Datei-Lifecycle
 

@@ -14,10 +14,11 @@ def everything(run: Run, cli: Cli, want: dict, refused: str, hosts: str, *, word
         for _, order, o in cli.seen:
             if o.code == 0 and isinstance(o.body, dict):
                 key = "vorschau" if o.preview else "ausgeführt"
-                action = int((o.body.get("action_id") or order.split(" ")[2]).split(".")[2])
+                action = o.body.get("action_id") or order.split(" ")[2]
+                action = int(action.split(".")[2]) if action.startswith("cai.member.") else action
                 done.setdefault(action, set()).add(key)
-        c.eq("erfolgreich", sorted(a for a, how in done.items() if "ausgeführt" in how), sorted(all_["mit_bestaetigung"] + all_["ohne_bestaetigung"] + all_["lesend"]))
-        c.eq("mit Bestätigung", sorted(a for a, how in done.items() if "vorschau" in how), all_["mit_bestaetigung"])
+        c.eq("erfolgreich", sorted((a for a, how in done.items() if "ausgeführt" in how), key=str), sorted(all_["mit_bestaetigung"] + all_["ohne_bestaetigung"] + all_["lesend"], key=str))
+        c.eq("mit Bestätigung", sorted((a for a, how in done.items() if "vorschau" in how), key=str), sorted(all_["mit_bestaetigung"], key=str))
     with run.step("alle", "TEXT-1", "Alle Vorschauen, Ablehnungen und Hinweise als Text gelesen") as (c, out):
         foreign = re.compile(rf"\b[a-z]+_[a-z_]+\b|\b(?:the|not found|missing|permission|member|must|failed|invalid|error|undefined|null|none|{words})\b", re.I)
         texts = {}

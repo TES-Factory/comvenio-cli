@@ -21,6 +21,7 @@ import {
   type JsonObject,
 } from "./adapter.ts";
 import { ASSIGNMENT_ACTION_HANDLERS, ASSIGNMENT_CONFIRMATION_PREPARERS } from "./assignments.ts";
+import { STRUCTURE_DELETE_HANDLERS, STRUCTURE_DELETE_PREPARERS } from "./structure-delete.ts";
 import { GROUP_ACTION_HANDLERS, GROUP_CONFIRMATION_PREPARERS } from "./groups.ts";
 import { HONOR_ACTION_HANDLERS, HONOR_CONFIRMATION_PREPARERS } from "./honors.ts";
 import { INSIGHT_ACTION_HANDLERS, INSIGHT_CONFIRMATION_PREPARERS } from "./insights.ts";
@@ -724,6 +725,7 @@ export const K7_CONFIRMATION_PREPARERS: Readonly<Partial<Record<K7ActionId, K7Co
   ...HONOR_CONFIRMATION_PREPARERS,
   ...GROUP_CONFIRMATION_PREPARERS,
   ...ASSIGNMENT_CONFIRMATION_PREPARERS,
+  ...STRUCTURE_DELETE_PREPARERS,
   ...INSIGHT_CONFIRMATION_PREPARERS,
   ...MEMBER_IMPORT_CONFIRMATION_PREPARERS,
 });
@@ -979,12 +981,7 @@ const handlers: Partial<Record<K7ActionId, K7ActionHandler>> = {
     await positionReferences(client, context, clubId, changes);
     return publicItem(await request(client, context, "PUT", "club", `/positions/${id}`, { body: changes }));
   },
-  async "cai.club.35.position_delete"(input, context, client) {
-    const id = string(input, "position_id");
-    await ownClubObject(client, context, "club", `/positions/${id}`, string(input, "club_id"));
-    await request(client, context, "DELETE", "club", `/positions/${id}`);
-    return { deleted: true, id };
-  },
+  ...STRUCTURE_DELETE_HANDLERS,
   // Club messenger (contract cli-organigramm-messenger v1 § 2). Personal chats stay out.
   async "cai.club.36.channel_list"(input, context, client) {
     const clubId = string(input, "club_id");

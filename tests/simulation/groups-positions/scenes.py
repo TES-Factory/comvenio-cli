@@ -1,6 +1,6 @@
 """The scenes. Every one compares what the command says with the database, with the roles the played role-service holds and
 with what the neighbours received; the expected values stand in erwartung.json ("werte"), worked out before the run from
-the rules of the member-service."""
+the rules of the member-service and the club-service."""
 from __future__ import annotations
 
 import datetime as dt
@@ -17,7 +17,7 @@ import world
 from cli import Cli, changed, job_done, one, outside, prints, rows, same, sent_now, sent_since, state
 from ground import EXPECT
 from protocol import Check, Run
-from world import A, B, DEPARTMENT, MEMBER, POSITION, USER, day, name
+from world import A, B, DEPARTMENT, MEMBER, ORGAN, POSITION, ROLE, USER, day, name
 
 W = EXPECT["werte"]
 TODAY = day(0)
@@ -51,6 +51,13 @@ def terms(member: str) -> set[tuple]:
             for r in rows("select * from member_position_assignments where member_id = %s and deleted_at is null", MEMBER[member])}
 
 
+def everyone() -> set[tuple]:
+    """Every term of the club that is not deleted: (member, position, start, end, active)."""
+    names = {v: k for k, v in POSITION.items()}
+    return {(who(r["member_id"]), names[str(r["position_id"])], str(r["start_date"]), str(r["end_date"]) if r["end_date"] else None, r["is_active"])
+            for r in rows("select * from member_position_assignments where club_id = %s and deleted_at is null", A)}
+
+
 def term(member: str, position: str, start: str = "") -> str:
     """The id of the newest term that is not deleted."""
     query = "select id from member_position_assignments where member_id = %s and position_id = %s and deleted_at is null and (%s = '' or start_date::text = %s) order by created_at desc"
@@ -70,6 +77,7 @@ def roles(member: str) -> set[tuple]:
     return {(r["role"], next((k for k, v in DEPARTMENT.items() if v == r["department_id"]), None), r["source_type"]) for r in state()["roles"] if r["member_id"] == MEMBER[member]}
 
 
+POSITION_DELETE, GROUP_DELETE = "cai.club.35.position_delete", "cai.club.48.group_delete"
 BY_POSITION, DERIVED = "position_assignment", "club_admin_role"
 
 
@@ -86,9 +94,14 @@ def app(person: str, method: str, path: str, body=None):
         return error.code, None
 
 
+def inside(path: str, body: dict) -> None:
+    """A call between two services, with their key."""
+    head = {"Content-Type": "application/json", "x-internal-api-key": identity.made_up("internal")}
+    urllib.request.urlopen(urllib.request.Request(f"{world.PLAYED}/svc/{path}", json.dumps(body).encode(), head), timeout=30).read()
+
+
 def rename(key: str, label: str) -> None:
-    body = json.dumps({"kind": "departments", "key": key, "name": label}).encode()
-    urllib.request.urlopen(urllib.request.Request(f"{world.PLAYED}/__sim/rename", body, {"Content-Type": "application/json"}), timeout=30).read()
+    rows("update club_departments set name = %s where id = %s", label, DEPARTMENT[key])
 
 
 def events(at: int) -> list[tuple]:
@@ -314,7 +327,7 @@ class Scenes:
         return self.cli.order(c, person, 65, order, says, count, **more)
 
     def positions(self) -> None:
-        cli, board, desk = self.cli, ("Dazu wird die Person ohne Enddatum als „Mitglied“ in das Organ eingetragen.",), ("Vorstandsarbeit", None, BY_POSITION)
+        cli, board, desk = self.cli, ("Dazu wird die Person als „Mitglied“ in das Organ eingetragen, solange sie darin ein Amt hat.",), ("Vorstandsarbeit", None, BY_POSITION)
         start = "2026-01-01"
         with self.run.step("vera", "AMT-1", "Eine Position im Organ: der Eintrag ins Organ und die Rollen (65)") as (c, out):
             before, sent, since = roles("ida"), sent_now(), cli.place()
@@ -327,10 +340,10 @@ class Scenes:
             c.eq("Quelle der Rolle", [r["source_id"] for r in state()["roles"] if r["member_id"] == MEMBER["ida"] and r["role"] == desk[0]], [term("ida", "vorstand_mitglied")])
             c.eq("ohne Konto keine Mitteilung", events(sent), [])
             c.eq("Chat-Kanäle", synced(sent), {"beisitz", "vorstand_mitglied"})
-        with self.run.step("vera", "AMT-2", "Mit Konto und Enddatum: Feed, Chronik, Organ ohne Ende (65)") as (c, out):
+        with self.run.step("vera", "AMT-2", "Mit Konto und Enddatum: Feed, Chronik, der Sitz endet mit dem Amt (65)") as (c, out):
             before, sent = roles("lena"), sent_now()
             self.assign(c, "vera", "lena", "festleitung", day(-10), (f"ab {german(day(-10))} bis {german(day(200))}", *board, "Rollen hängen nicht daran.", "in ihrem eigenen Feed und in ihrer Chronik"), ("creates", 2), day(200))
-            c.eq("Amtszeiten", terms("lena"), {("festleitung", day(-10), day(200), True), ("ausschuss_mitglied", day(-10), None, True)})
+            c.eq("Amtszeiten", terms("lena"), {("festleitung", day(-10), day(200), True), ("ausschuss_mitglied", day(-10), day(200), True)})
             c.eq("Rollen", roles("lena"), before)
             c.eq("Feed und Chronik", events(sent), [("chronicle", "POSITION_ASSIGNED", "Festleitung", "lena"), ("feed", "POSITION_ASSIGNED", "Neue Position: Festleitung", "lena")])
         with self.run.step("mona", "AMT-3", "Rolle nur in einer Abteilung, zugewiesen ohne Einblick in Rollen (65)") as (c, out):
@@ -358,9 +371,10 @@ class Scenes:
             c.eq("geplant", (planned.get("status"), terms("mia")), ("planned", {("beisitz", day(31), None, True), ("vorstand_mitglied", day(31), None, True)}))
             c.eq("vor dem Beginn keine Rolle", roles("mia"), before)
             before = roles("gerd")
-            past = self.assign(c, "vera", "gerd", "kasse", "2020-01-01", ("Diese Amtszeit ist schon vorbei; sie steht nur im Verlauf und gibt selbst keine Rechte.", *board, "Damit bekommt die Person die Rolle „Vorstandsarbeit“."), ("creates", 2), "2021-12-31")
-            c.eq("vergangen", (past.get("status"), terms("gerd")), ("ended", {("kasse", "2020-01-01", "2021-12-31", False), ("vorstand_mitglied", "2020-01-01", None, True)}))
-            c.eq("Rolle nur aus dem Organ", roles("gerd") - before, {desk})
+            past = self.assign(c, "vera", "gerd", "kasse", "2020-01-01", ("Diese Amtszeit ist schon vorbei; sie steht nur im Verlauf und gibt selbst keine Rechte.",), ("creates", 1), "2021-12-31")
+            c.eq("kein Sitz versprochen", [x for x in ("in das Organ eingetragen", "Vorstandsarbeit") if x in cli.last[0].preview], [])
+            c.eq("vergangen", (past.get("status"), terms("gerd")), ("ended", {("kasse", "2020-01-01", "2021-12-31", False)}))
+            c.eq("keine Rolle", roles("gerd"), before)
             out["Ende vor Beginn"] = cli.refused(c, "vera", 65, order("mia", "platzwart", start, end_date="2025-12-31"), "VALIDATION_FAILED").said
         with self.run.step("vera", "AMT-6", "Der role-service fällt nach dem Speichern aus; noch einmal zuweisen trägt die Rolle nach (65)") as (c, out):
             before, order = roles("tim"), {"member_id": MEMBER["tim"], "position_id": POSITION["platzwart"], "start_date": start}
@@ -395,6 +409,7 @@ class Scenes:
             c.eq("Antwort", (got.get("end_date"), got.get("notes"), got.get("status")), (day(300), "Verlängert in der Versammlung", "active"))
             c.eq("gespeichert", one("select end_date::text as e, notes as n, is_active as a from member_position_assignments where id = %s", lena), {"e": day(300), "n": "Verlängert in der Versammlung", "a": True})
             cli.write(c, "mona", 66, {"assignment_id": lena, "changes": {"end_date": None}})
+            c.eq("der Sitz geht mit", terms("lena"), {("festleitung", day(-10), None, True), ("ausschuss_mitglied", day(-10), None, True)})
             c.eq("ohne Ende, Notiz bleibt", one("select end_date as e, notes as n from member_position_assignments where id = %s", lena), {"e": None, "n": "Verlängert in der Versammlung"})
             c.eq("niemand benachrichtigt", events(sent), [])
             why = {"gestern": (lena, day(-1), "VALIDATION_FAILED", "position_end_in_past"), "vor dem Beginn": (term("mia", "beisitz"), day(1), "VALIDATION_FAILED", "position_end_before_start"),
@@ -417,11 +432,12 @@ class Scenes:
             c.eq("im Verlauf", ("platzwart", "2026-01-01", TODAY, False) in terms("tim"), True)
             c.eq("niemand benachrichtigt", events(sent), [])
             before = roles("karl")
-            cli.order(c, "vera", 67, {"assignment_id": term("karl", "vorsitz"), "end_date": day(-30)}, ("„Vereinsadmin“ (dazu „Abteilungsadmin“ in der Standardabteilung)", "Die Zugehörigkeit zum Organ ist eine eigene Zuweisung und bleibt."), ("updates", 1))
-            c.eq("Administration weg, Organ bleibt", (before - roles("karl"), terms("karl")), ({("Vereinsadmin", None, BY_POSITION), ("Abteilungsadmin", "haupt", DERIVED)}, {("vorsitz", "2026-01-01", day(-30), False), ("vorstand_mitglied", "2026-01-01", None, True)}))
+            cli.order(c, "vera", 67, {"assignment_id": term("karl", "vorsitz"), "end_date": day(-30)}, ("„Vereinsadmin“ (dazu „Abteilungsadmin“ in der Standardabteilung)", "Die Zugehörigkeit zum Organ endet samt ihren Rollen mit, wenn sie mit diesem Amt kam"), ("updates", 1))
+            c.eq("Administration und Sitz weg", (before - roles("karl"), terms("karl")), ({("Vereinsadmin", None, BY_POSITION), ("Abteilungsadmin", "haupt", DERIVED), ("Vorstandsarbeit", None, BY_POSITION)}, {("vorsitz", "2026-01-01", day(-30), False), ("vorstand_mitglied", "2026-01-01", day(-30), False)}))
             before = roles("hans")
             cli.order(c, "mona", 67, {"assignment_id": term("hans", "kasse")}, ("Rollen, die nur aus dieser Position kommen, enden für die Person sofort.",), ("updates", 1))
             c.eq("ohne Einblick in Rollen beendet", before - roles("hans"), {("Kassenverwaltung", None, BY_POSITION)})
+            c.eq("der Sitz von Hand bleibt", ("vorstand_mitglied", "2024-01-01", None, True) in terms("hans"), True)
             out["noch einmal"] = cli.refused(c, "vera", 67, {"assignment_id": tim}, "CONFLICT", "position_term_ended").said
             out["wieder öffnen"] = cli.refused(c, "vera", 66, {"assignment_id": tim, "changes": {"end_date": None}}, "CONFLICT", "position_term_ended").said
             out["noch nicht begonnen"] = cli.refused(c, "vera", 67, {"assignment_id": term("mia", "beisitz")}, "CONFLICT", "position_term_not_started").said
@@ -431,11 +447,9 @@ class Scenes:
             c.eq("eine neue Amtszeit", (again.get("status"), again.get("id") != tim), ("planned", True))
         with self.run.step("vera", "AMT-11", "Eine Zuweisung löschen (68)") as (c, out):
             ida, before = term("ida", "beisitz"), roles("ida")
-            got = cli.order(c, "vera", 68, {"assignment_id": ida}, ("Löscht die Zuweisung von Ida Kern zur Position „Beisitz“ (Organ „Vorstandschaft“), ab 01.01.2026 ohne Enddatum, auch aus dem Verlauf.", "bleibt"), ("deletes", 1))
+            got = cli.order(c, "vera", 68, {"assignment_id": ida}, ("Löscht die Zuweisung von Ida Kern zur Position „Beisitz“ (Organ „Vorstandschaft“), ab 01.01.2026 ohne Enddatum, auch aus dem Verlauf.", "von Hand eingetragen bleibt sie"), ("deletes", 1))
             c.eq("Antwort", got, {"deleted": True, "id": ida})
-            c.eq("aus dem Verlauf", (terms("ida"), roles("ida")), ({("vorstand_mitglied", "2026-01-01", None, True)}, before))
-            cli.order(c, "vera", 68, {"assignment_id": term("ida", "vorstand_mitglied")}, ("Löscht die Zuweisung von Ida Kern zur Position „Mitglied“ (Organ „Vorstandschaft“)", "Damit endet für die Person sofort die Rolle „Vorstandsarbeit“"), ("deletes", 1))
-            c.eq("die Rolle geht mit", (terms("ida"), before - roles("ida")), (set(), {("Vorstandsarbeit", None, BY_POSITION)}))
+            c.eq("aus dem Verlauf, der Sitz mit seiner Rolle auch", (terms("ida"), before - roles("ida")), (set(), {("Vorstandsarbeit", None, BY_POSITION)}))
             c.eq("nicht mehr zu lesen", cli.read(c, "vera", 64, {"member_id": MEMBER["ida"], "include_inactive": True})["items"], [])
             cli.refused(c, "vera", 68, {"assignment_id": ida}, "NOT_FOUND")
         with self.run.step("vera", "AMT-12", "Zwischen Vorschau und Bestätigung ändert sich die Amtszeit (65, 67, 68)") as (c, out):
@@ -612,6 +626,7 @@ class Scenes:
             merge = one("select * from member_merges where source_member_id = %s", MEMBER["max_ohne"])
             c.eq("Nachweis", (str(merge["target_member_id"]), str(merge["merged_by"]), str(merge["automation_job_id"])), (MEMBER["max"], USER["vera"], job["id"]))
             c.eq("gefragte Dienste", state()["replaced"], want["dienste"])
+            c.ok("auch der echte club-service hat geantwortet", "club_service" in (job["result"] or {}), job["result"])
             c.eq("niemand benachrichtigt", [e for e in events(0) if e[3] == "max" and e[1] != "GROUP_JOINED"], [])
         with self.run.step("vera", "DOPP-4", "Nach dem Zusammenführen: der alte Eintrag ist nirgends mehr zu sehen (72, 73, 74, 75, 69, 64)") as (c, out):
             gone = cli("vera", "action", "call", "cai.member.02.show", "--input", json.dumps({"member_id": MEMBER["max_ohne"]}), "--json")
@@ -651,10 +666,12 @@ class Scenes:
 
     def last_admin(self) -> None:
         cli = self.cli
-        with self.run.step("fritz", "ADMIN-1", "Die letzte Administration des Vereins bleibt (67, 68)") as (c, out):
+        with self.run.step("fritz", "ADMIN-1", "Die letzte Administration des Vereins bleibt (67, 68, cai.club.35, cai.club.48)") as (c, out):
             mine = term("fritz", "fremd_leitung")
             for action in (67, 68):
                 out[str(action)] = cli.refused(c, "fritz", action, {"assignment_id": mine}, "CONFLICT", "position_last_club_admin", between=lambda: None).said
+            for action, order in ((POSITION_DELETE, {"position_id": POSITION["fremd_leitung"]}), (GROUP_DELETE, {"group_id": ORGAN["fremd_vorstand"]})):
+                out[action] = cli.refused(c, "fritz", action, order, "CONFLICT", "position_last_club_admin", between=lambda: None).said
             self.assign(c, "fritz", "bodo", "fremd_stell", "2026-01-01", ("Bodo Fremdling",), ("creates", 2))
             cli.refused(c, "fritz", 67, {"assignment_id": mine}, "CONFLICT", "position_last_club_admin", between=lambda: None, what="67, die andere Administration hat kein Konto")
             cli.order(c, "fritz", 68, {"assignment_id": term("bodo", "fremd_stell")}, ("Bodo Fremdling",), ("deletes", 1))
@@ -726,10 +743,95 @@ class Scenes:
             orders = [("fremde Person", 54, {"group_id": group(HIKERS), "member_id": MEMBER["berta"]}), ("fremde Person", 62, {"group_id": group(HELPERS), "member_ids": [MEMBER["karl"], MEMBER["berta"]]})]
             out.update(cli.all_refused(c, "gerd", orders, W["FREMD-1"]["ablehnung"], secrets))
 
+    # ------------------------------------------------------------------- deleting a position or an organ
+
+    def deletion(self) -> None:
+        cli, zeug, outdated = self.cli, POSITION["zeugwart"], ("CONFLICT", "member_preview_outdated")
+        there = lambda table, ids: {who_ for who_, id_ in ids.items() if one(f"select deleted_at from {table} where id = %s", id_)["deleted_at"] is None}  # noqa: E731
+        positions, organs = lambda: there("club_positions", POSITION), lambda: there("club_groups", ORGAN)
+        start = "2026-01-01"
+
+        def ended(before: set) -> set:
+            """The terms that have changed, all of them over now: (member, position, start, end)."""
+            now = everyone() - before
+            return {x[:4] for x in now if not x[4]} | {("läuft noch", *x) for x in now if x[4]}
+
+        with self.run.step("vera", "LOE-1", "Eine Position löschen: laufende und geplante Ämter enden mit ihren Rechten (cai.club.35)") as (c, out):
+            self.assign(c, "vera", "bert", "zeugwart", start, ("„Platzpflege“",), ("creates", 1))
+            self.assign(c, "vera", "rita", "zeugwart", day(20), ("Rita Danach",), ("creates", 1))
+            before, held, all_, since = everyone(), roles("bert"), positions(), cli.place()
+            got = cli.order(c, "vera", POSITION_DELETE, {"position_id": zeug}, ("Löscht die Position „Zeugwart“ aus dem Organigramm des Vereins",
+                            f"Damit enden die Ämter von 2 Personen: Bert Heute (Zeugwart), Rita Danach (Zeugwart, ab {german(day(20))}).", "Rechte, die nur daraus kommen, enden sofort.", "Die Amtszeiten bleiben im Verlauf."), ("deletes", 1))
+            self.asks(c, since, f"DELETE club/positions/{zeug}")
+            c.eq("Antwort", got, {"deleted": True, "id": zeug})
+            c.eq("nur sie ist weg", (all_ - positions(), organs()), ({"zeugwart"}, set(ORGAN)))
+            c.eq("beendet, im Verlauf", ended(before), {("bert", "zeugwart", start, day(-1)), ("rita", "zeugwart", day(20), day(20))})
+            c.eq("Rolle weg", (held - roles("bert"), roles("bert") - held), ({("Platzpflege", None, BY_POSITION)}, set()))
+            out["Vorschau"] = cli.last[0].preview
+            cli.refused(c, "vera", POSITION_DELETE, {"position_id": zeug}, "NOT_FOUND")
+        with self.run.step("vera", "LOE-2", "Zwischen Vorschau und Bestätigung ändert sich das Organ, dann mitten im Löschen (cai.club.48)") as (c, out):
+            camp = {"group_id": ORGAN["zeltlager"]}
+            self.assign(c, "vera", "olga", "lagerleitung", start, ("Olga Zweiwochen",), ("creates", 2))
+            give = lambda: app("vera", "POST", "member-position-assignments/", {"club_id": A, "member_id": MEMBER["rita"], "position_id": POSITION["koch"], "start_date": start})  # noqa: E731
+            out["jemand bekommt ein Amt"] = cli.refused(c, "vera", GROUP_DELETE, camp, *outdated, between=give).said
+            before = everyone()
+            shown = cli.preview(c, "vera", GROUP_DELETE, camp, ("Olga Zweiwochen (Lagerleitung), Rita Danach (Küchenchef)",))
+            state(after={"match": "POST member/internal/positions/end-terms", "sql": f"update club_groups set parent_group_id = null where id = '{ORGAN['kueche']}'"})
+            done = cli.confirm("vera", shown)
+            c.eq("Ablehnung", (done.code != 0, done.refusal), (True, ("CONFLICT", "structure_changed"))) or c.bad[-1].update(ausgabe=repr(done))
+            c.ok("sagt, dass die Ämter beendet sind", "Ämter darin sind schon beendet" in done.said, done.said)
+            c.eq("nichts gelöscht", (organs(), positions()), (set(ORGAN), set(POSITION) - {"zeugwart"}))
+            c.eq("und die Ämter sind beendet", ended(before), {(m, p, start, day(-1)) for m, p in (("olga", "lagerleitung"), ("olga", "zeltlager_mitglied"), ("rita", "koch"), ("rita", "kueche_mitglied"))})
+            out["mitten im Löschen"] = done.said
+            rows("update club_groups set parent_group_id = %s where id = %s", ORGAN["zeltlager"], ORGAN["kueche"])
+        with self.run.step("vera", "LOE-3", "Ein Organ mit Untergruppe löschen (cai.club.48)") as (c, out):
+            self.assign(c, "vera", "olga", "lagerleitung", TODAY, ("Olga Zweiwochen",), ("creates", 2))
+            self.assign(c, "vera", "ida", "koch", TODAY, ("Ida Kern",), ("creates", 2))
+            self.assign(c, "vera", "karl", "zeltlager_mitglied", TODAY, ("Karl Amann",), ("creates", 1))
+            before, held, all_, since = everyone(), roles("olga"), positions(), cli.place()
+            got = cli.order(c, "vera", GROUP_DELETE, camp, ("Löscht das Organ „Zeltlager“ mit 4 Positionen und 1 Untergruppe (Lagerküche) aus dem Organigramm des Vereins.",
+                            "Damit enden die Ämter von 3 Personen: Ida Kern (Küchenchef), Karl Amann (Mitglied), Olga Zweiwochen (Lagerleitung)."), ("deletes", 1))
+            self.asks(c, since, f"DELETE club/groups/{ORGAN['zeltlager']}")
+            c.eq("Antwort", got, {"deleted": True, "id": ORGAN["zeltlager"]})
+            c.eq("weg", (all_ - positions(), set(ORGAN) - organs()), ({"lagerleitung", "zeltlager_mitglied", "koch", "kueche_mitglied"}, {"zeltlager", "kueche"}))
+            c.eq("beendet, auch der Sitz von Hand", ended(before), {(m, p, TODAY, TODAY) for m, p in (("olga", "lagerleitung"), ("olga", "zeltlager_mitglied"), ("ida", "koch"), ("ida", "kueche_mitglied"), ("karl", "zeltlager_mitglied"))})
+            c.eq("Rolle weg", (held - roles("olga"), roles("olga") - held), ({("Vorstandsarbeit", None, BY_POSITION)}, set()))
+            out["Vorschau"] = cli.last[0].preview
+            cli.refused(c, "vera", GROUP_DELETE, camp, "NOT_FOUND")
+        with self.run.step("vera", "LOE-4", "Was sich nicht löschen lässt (cai.club.35, cai.club.48)") as (c, out):
+            chronicler = {"position_id": POSITION["chronist"]}
+            rows("update clubs set content_responsible_position_id = %s where id = %s", POSITION["chronist"], A)
+            out["im Impressum"] = cli.refused(c, "vera", POSITION_DELETE, chronicler, "CONFLICT", "structure_in_imprint", between=lambda: None).said
+            rows("update clubs set content_responsible_position_id = null, content_responsible_group_id = %s where id = %s", ORGAN["ausschuss"], A)
+            cli.refused(c, "vera", GROUP_DELETE, {"group_id": ORGAN["ausschuss"]}, "CONFLICT", "structure_in_imprint", between=lambda: None)
+            rows("update clubs set content_responsible_group_id = null where id = %s", A)
+            out["Mitglied"] = cli.refused(c, "vera", POSITION_DELETE, {"position_id": POSITION["ausschuss_mitglied"]}, "VALIDATION_FAILED", "structure_default_stays").said
+            state(off=[{"match": "service POST member/internal/positions/end-terms", "how": "status:503"}])
+            shown, before = cli.preview(c, "vera", POSITION_DELETE, chronicler, ("Niemand hat diese Position.",)), prints()
+            done = cli.confirm("vera", shown)
+            state(off=[])
+            c.eq("der member-service schweigt: kein Erfolg, nichts gelöscht", (done.code != 0, done.refusal[0], changed(before)), (True, W["LOE-4"]["schweigt"], [])) or c.bad[-1].update(ausgabe=repr(done))
+            out["schweigt"] = done.said
+            secrets = ("Fremdstadt", "Bodo", "Fritz")
+            foreign = [("fremde Position", POSITION_DELETE, {"position_id": POSITION["fremd_stell"]}), ("fremdes Organ", GROUP_DELETE, {"group_id": ORGAN["fremd_vorstand"]})]
+            for person, codes in (("vera", W["FREMD-1"]["ablehnung"]), ("paul", ["ACTION_NOT_LISTED"])):  # Paul administers the other club, here he has no such right
+                out.update({f"{person} {k}": v for k, v in cli.all_refused(c, person, foreign, codes, secrets).items()})
+            own = [("ohne Recht", POSITION_DELETE, chronicler), ("ohne Recht", GROUP_DELETE, {"group_id": ORGAN["ausschuss"]})]
+            for person in ("mia", "mona"):
+                out.update({f"{person} {k}": v for k, v in cli.all_refused(c, person, own, W["RECHT-2"]["ablehnung"], ("Lena",)).items()})
+        with self.run.step("omar", "LOE-5", "Wer Mitglieder nicht sehen darf, liest es allgemein (cai.club.35)") as (c, out):
+            inside("role/member-role-assignments/internal", {"member_id": MEMBER["omar"], "role_id": ROLE["A", "Organigrammpflege"], "club_id": A})
+            self.assign(c, "vera", "bert", "chronist", start, ("Bert Heute",), ("creates", 1))
+            before = everyone()
+            cli.order(c, "omar", POSITION_DELETE, chronicler, ("Löscht die Position „Chronist“", "Hat jemand dieses Amt, endet es damit."), ("deletes", 1))
+            c.eq("kein Name", "Bert" in cli.last[0].out + cli.last[1].out, False)
+            c.eq("beendet", ended(before), {("bert", "chronist", start, day(-1))})
+            out["Vorschau"] = cli.last[0].preview
+
     # ------------------------------------------------------------------- over everything
 
     def summary(self, refused: str, hosts: str) -> None:
         closing.everything(self.run, self.cli, W, refused, hosts, words="group|positions|assignment|department|duplicate", keys=())
 
 
-ORDER = ("evaluations", "groups", "lists", "positions", "terms_of_office", "departments", "outages", "duplicates", "last_admin", "rights", "foreign")
+ORDER = ("evaluations", "groups", "lists", "positions", "terms_of_office", "departments", "outages", "duplicates", "last_admin", "rights", "foreign", "deletion")

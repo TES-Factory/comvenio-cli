@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "catalog_source_hash_sha256": "86fa00452473a69ea67e393c01678054c3e535b1c16c06f3bccf8609d26da8a6",
+  "catalog_source_hash_sha256": "a9feb32e85b55f79d79111eecc752387a7c0ad7ead96bd5409d2c4c64e574f09",
   "coverage": "every_published_tool",
   "cases": [
     {
@@ -861,6 +861,21 @@
     {
       "tool_name": "cv_club_44_studio_share_revoke",
       "prompt": "Prüfe „Comvenio: Verein – studio share revoke“ mit synthetischen Daten im ausgewählten Testverein.",
+      "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
+      "required_surfaces": [
+        "web",
+        "mobile"
+      ],
+      "verifies": [
+        "schema",
+        "security_schemes",
+        "annotations",
+        "rbac_recheck"
+      ]
+    },
+    {
+      "tool_name": "cv_club_48_group_delete",
+      "prompt": "Prüfe „Comvenio: Verein – group delete“ mit synthetischen Daten im ausgewählten Testverein.",
       "expected_response_fixture": "fixtures/provider/openai/full-connector-v1.response.json",
       "required_surfaces": [
         "web",

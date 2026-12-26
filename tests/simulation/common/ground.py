@@ -1,4 +1,4 @@
-"""Starts and ends what the simulation needs: an empty database, the played side, one copy of the member-service and the
+"""Starts and ends what the simulation needs: an empty database, the played side, one copy of each real service and the
 connector of this work tree. Only processes written down in pids.json are ended again."""
 from __future__ import annotations
 
@@ -81,13 +81,13 @@ def database() -> None:
     admin.close()
 
 
-def member_code() -> Path:
-    """The member-service at the commit of erwartung.json, by `git archive`."""
-    commit = EXPECT["dienste"]["member-service"]
-    target = WORK / "code" / f"member-{commit[:10]}"
+def code(service: str) -> Path:
+    """A service at the commit of erwartung.json, by `git archive`."""
+    commit = EXPECT["dienste"][f"{service}-service"]
+    target = WORK / "code" / f"{service}-{commit[:10]}"
     if not (target / "app" / "main.py").exists():
         target.mkdir(parents=True, exist_ok=True)
-        packed = subprocess.run(["git", "-C", CFG["member"], "archive", "--format=tar", commit], check=True, capture_output=True).stdout
+        packed = subprocess.run(["git", "-C", CFG[service], "archive", "--format=tar", commit], check=True, capture_output=True).stdout
         with tarfile.open(fileobj=io.BytesIO(packed)) as tar:
             tar.extractall(target, filter="data")
     return target
@@ -114,10 +114,12 @@ def start() -> None:
     wait(f"{world.PLAYED}/__sim/state")
     urls = {f"{name.upper()}_SERVICE_URL": f"{world.PLAYED}/svc/{name}"
             for name in ("auth", "user", "log", "club", "member", "event", "object", "task", "role", "content", "automation", "message", "notify", "ai")}
-    run("member", [python, str(SHARED / "serve.py"), str(member_code()), str(PORT["member"]), str(LOGS / "hosts.txt")],
-        clean_env(**urls, DATABASE_URL=world.DATABASE.replace("postgresql://", "postgresql+psycopg2://"), JWT_SECRET=identity.made_up("jwt"), JWT_REFRESH_SECRET=identity.made_up("refresh"),
-                  INTERNAL_API_KEY=identity.made_up("internal"), ENVIRONMENT="development", PLAYWRIGHT_BROWSERS_PATH=CFG["browsers"], USERPROFILE=str(WORK / "home"), LOCALAPPDATA=str(WORK / "home")))
-    wait(f"http://127.0.0.1:{PORT['member']}/health", 180)
+    for service in getattr(world, "REAL", ("member",)):  # one database: their tables have different names
+        run(service, [CFG.get(f"{service}_python", python), str(SHARED / "serve.py"), str(code(service)), str(PORT[service]), str(LOGS / "hosts.txt")],
+            clean_env(**urls, DATABASE_URL=world.DATABASE.replace("postgresql://", "postgresql+psycopg2://"), JWT_SECRET=identity.made_up("jwt"), JWT_REFRESH_SECRET=identity.made_up("refresh"),
+                      INTERNAL_API_KEY=identity.made_up("internal"), ENVIRONMENT="development", PLAYWRIGHT_BROWSERS_PATH=CFG["browsers"], USERPROFILE=str(WORK / "home"), LOCALAPPDATA=str(WORK / "home"),
+                      REDIS_URL=f"redis://127.0.0.1:{PORT['nothing']}/0"))
+        wait(f"http://127.0.0.1:{PORT[service]}/health", 180)
     command, env = bun("connector", "apps/mcp-server/src/main.ts", COMVENIO_MCP_ENV="development", MCP_RELEASE_SCOPE="full_connector_v1", INTERNAL_API_KEY=identity.made_up("internal"),
                        PORT=str(PORT["connector"]))
     run("connector", command, env)
@@ -133,5 +135,5 @@ def seed() -> None:
     with psycopg2.connect(world.DATABASE) as db, db.cursor() as cursor:
         for table, rows in world.seed().items():
             for row in rows:
-                row = {"created_by": row["club_id"], "is_active": True, **row}
+                row = {"created_by": row.get("club_id", row["id"]), "is_active": True, **row}
                 cursor.execute(f"insert into {table} ({', '.join(row)}, created_at) values ({', '.join(['%s'] * len(row))}, now())", list(row.values()))

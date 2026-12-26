@@ -759,9 +759,6 @@ export function k7SafeSummary(actionId: string, input: JsonValue): string | unde
     return `Beendet die Vereinsfreundschaft ${String(input.friendship_id)}; danach können sich die Vereine nicht mehr gegenseitig zu Festen einladen, außer sie sind in derselben Gemeinschaft.`;
   }
   // Org chart and messenger (contract cli-organigramm-messenger v1 §§ 1, 2).
-  if (actionId === "cai.club.35.position_delete") {
-    return `Löscht die Position ${String(input.position_id)} aus dem Organigramm des Vereins; sie erscheint dort nicht mehr.`;
-  }
   if (actionId === "cai.club.37.channel_create" && input.channel !== null && typeof input.channel === "object" && !Array.isArray(input.channel)) {
     return `Legt im Messenger des Vereins den Kanal „${String(input.channel.name)}“ an.`;
   }

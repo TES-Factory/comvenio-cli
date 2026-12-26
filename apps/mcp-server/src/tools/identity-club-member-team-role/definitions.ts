@@ -120,6 +120,8 @@ const memberTermsPreflight = route(null, "GET", "member", "/member-position-assi
 const positionTermsPreflight = route(null, "GET", "member", "/member-position-assignments/by-position/{position_id}", "preflight");
 const positionPreflight = route(null, "GET", "club", "/positions/{position_id}", "preflight");
 const clubPositionsPreflight = route(null, "GET", "club", "/positions/by_club/{club_id}", "preflight");
+const clubTermsPreflight = route(null, "GET", "member", "/member-position-assignments/by-club/{club_id}", "preflight");
+const clubMembersPreflight = route(null, "GET", "member", "/members/by_club/{club_id}", "preflight");
 const organPreflight = route(null, "GET", "club", "/groups/{group_id}", "preflight");
 const positionRolesPreflight = route(null, "GET", "role", "/position-roles/by-position/{position_id}", "preflight");
 const departmentPreflight = route(null, "GET", "club", "/departments/by_dep_id/{department_id}", "preflight");
@@ -341,7 +343,12 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
   "cai.club.35.position_delete": definition({
     action_id: "cai.club.35.position_delete", domain: "club", source_action: "position-delete", scopes: ADMIN_WRITE,
     permission: policy(["manage_club_areas"]), risk: "critical_write",
-    routes: [route(null, "GET", "club", "/positions/{position_id}", "preflight"), route(null, "DELETE", "club", "/positions/{position_id}")],
+    routes: [
+      route(null, "GET", "club", "/positions/{position_id}", "preflight"),
+      clubTermsPreflight,
+      clubMembersPreflight,
+      route(null, "DELETE", "club", "/positions/{position_id}"),
+    ],
   }),
   // Club messenger (message-service /channels; contract cli-organigramm-messenger v1 § 2): group and
   // announcement channels of the club, their messages, a new channel and a new message. The
@@ -428,6 +435,19 @@ export const K7_ACTION_DEFINITIONS: Readonly<Record<K7ActionId, K7ActionDefiniti
     routes: [
       route(null, "GET", "club", "/clubs/{club_id}/studio-sign-in-permission", "preflight"),
       route(null, "DELETE", "club", "/clubs/{club_id}/studio-sign-in-permission"),
+    ],
+  }),
+  // An organ goes with its subgroups and positions; the terms in it end first (contract club-position-delete v1.1).
+  "cai.club.48.group_delete": definition({
+    action_id: "cai.club.48.group_delete", domain: "club", source_action: "group-delete", scopes: ADMIN_WRITE,
+    permission: policy(["manage_club_areas"]), risk: "critical_write",
+    routes: [
+      organPreflight,
+      route(null, "GET", "club", "/groups/by_club/{club_id}", "preflight"),
+      route(null, "GET", "club", "/positions/by_club/{club_id}", "preflight"),
+      clubTermsPreflight,
+      clubMembersPreflight,
+      route(null, "DELETE", "club", "/groups/{group_id}"),
     ],
   }),
 
