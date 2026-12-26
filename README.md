@@ -318,9 +318,11 @@ comvenio action call cai.event.01.list --json \
   --input '{"range":{"from":"2026-08-01","to":"2026-09-01","timezone":"Europe/Berlin","from_inclusive":true,"to_exclusive":true}}'
 ```
 
-Eine Action, die etwas veröffentlicht, löscht oder schwer umkehrbar ändert, liefert zuerst eine
-Vorschau mit Ziel, Unterschied und Risiko. Ausgeführt wird sie erst mit
+Eine Action, die löscht, schwer umkehrbar ändert oder ein Event oder eine News veröffentlicht,
+liefert zuerst eine Vorschau mit Ziel, Unterschied und Risiko. Ausgeführt wird sie erst mit
 `comvenio action confirm --preview-id <id> --confirmation-token=<token> --idempotency-key <key>`.
+Alle anderen Änderungen wirken sofort, auch an Seiten, die schon öffentlich sind: Ein neues Titelbild
+(`asset_upload`) sehen Gäste gleich.
 
 Beispiele, Eingaben und Regeln je Bereich stehen in eigenen Artikeln, auch offline mit
 `comvenio help <thema>`:

@@ -288,8 +288,8 @@ YouTube.
 ```
 
 Regeln: `autoplay` ist verboten (wird entfernt); `video`/`source`-src nur `https:`;
-kurze Videos für News erzeugt
-`cai.news.09.video_slideshow_result_teaser` aus vier Vorlagen (`docs/vereinsnews.md`).
+ein eigenes Video zuerst mit `cai.data.06.upload` hochladen. Fertige Vorlagen für kurze Videos
+gibt es noch nicht (`docs/vereinsnews.md`).
 
 ## Rechte (serverseitig geprüft)
 
