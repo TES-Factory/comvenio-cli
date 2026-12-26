@@ -51,6 +51,7 @@ import {
   openingCorrectionBody, openingCorrectionKey, openingCorrectionPath,
 } from "./opening-correction.ts";
 import { redactFinanceValue } from "./privacy.ts";
+import { withRefusalNotes } from "../../refusal-notes.ts";
 import type { K14ActionDefinition, K14ActionId, K14ActionSchemaContract, K14BackendRoute, K14ExecutionGate, K14OperationDefinition } from "./types.ts";
 
 type JsonObject = { [key: string]: JsonValue };
@@ -302,8 +303,12 @@ const declarationShape: z.ZodRawShape = {
   document_file_id: z.string().uuid().nullable().optional(), authority_reference: z.string().max(200).nullable().optional(), note: z.string().max(500).nullable().optional(),
 };
 const declarationUpdateShape: z.ZodRawShape = { declaration_id: z.string().uuid(), ...Object.fromEntries(Object.entries(declarationShape).map(([name, schema]) => [name, (schema as z.ZodType).optional()])) };
+// The public answer drops a bare message; as a refusal note the sentence arrives (B-2026-12-22-28-385).
+function conflictSaying(context: RequestContext, message: string, retryable: boolean): Error {
+  return withRefusalNotes(createConnectorError({ code: "CONFLICT", message, request_id: context.request_id, retryable }), [message]);
+}
 function taxNotWritten(context: RequestContext, what: string): Error {
-  return createConnectorError({ code: "CONFLICT", message: `${what} ließ sich vor dem Schreiben nicht lesen; es wurde nichts geschrieben.`, request_id: context.request_id, retryable: true });
+  return conflictSaying(context, `${what} ließ sich vor dem Schreiben nicht lesen; es wurde nichts geschrieben.`, true);
 }
 // PUT replaces the whole declaration: before it goes out, what the caller did not name is taken
 // over from the stored one (null clears on purpose), so no value is lost without a word.
@@ -945,7 +950,7 @@ function taxProfileMarkOf(input: JsonObject): string {
 // service refuses it when profile or entries changed since. Without it nothing is sent.
 function recalculationBody(input: JsonObject, context: RequestContext): JsonValue {
   const token = recalculationTokens.get(input);
-  if (token === undefined) throw createConnectorError({ code: "CONFLICT", message: "Zum Nachrechnen fehlt die bestätigte Vorschau. Bitte erstelle eine neue Vorschau.", request_id: context.request_id, retryable: false });
+  if (token === undefined) throw conflictSaying(context, "Zum Nachrechnen fehlt die bestätigte Vorschau. Bitte erstelle eine neue Vorschau.", false);
   return { preview_token: token };
 }
 function taxProfileBody(input: JsonObject): JsonValue {

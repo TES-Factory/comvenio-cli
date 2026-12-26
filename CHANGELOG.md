@@ -12,6 +12,8 @@ Die Einträge folgen
 - Lehnt das CLI selbst etwas ab, etwa weil das Gerät für die Finanzdaten nicht gekoppelt ist oder eine Datei die falsche
   Endung hat, stand dort nur der allgemeine Satz („Der Eintrag wurde inzwischen geändert …“). Jetzt steht dort der Satz zum
   Fall, der Weg weiter wie bisher darunter. Befund B-2026-12-22-28-384.
+- Ließ sich eine gespeicherte Steuererklärung oder ein Aufteilungsschlüssel vor dem Ändern nicht lesen, stand in der Meldung
+  nur, die Aktion widerspreche dem aktuellen Stand. Jetzt sagt sie, dass nichts geschrieben wurde. Befund B-2026-12-22-28-385.
 - Zahlungstagsvermerk und Beleggruppe: Lehnt das CLI einen Schritt selbst ab, etwa weil eine Gruppe zu viele Mitglieder für die
   Bestätigung hat, nennt die Meldung jetzt den Grund und den Weg weiter. Befund B-2026-12-22-28-381.
 - Hat sich der Stand zwischen Vorschau und `action confirm` einer Finanzaktion geändert, stand in der Meldung nur, die
