@@ -81,7 +81,8 @@ Recht `manage_members`.
 
 - Jede Zeile braucht eine eigene `row_index`, am besten die Zeilennummer der Datei: Die Antwort nennt sie wieder.
 - Tage stehen als `JJJJ-MM-TT`, Postleitzahlen und Telefonnummern als Text (`"84000"`). Ein leeres Feld (`""` oder
-  `null`) sagt nichts und überschreibt nichts.
+  `null`) sagt nichts und überschreibt nichts. `department_names`, `force_new`, `merge_member_id` und `person` lässt man
+  dann ganz weg.
 - Ein Aufruf nimmt höchstens 100 Zeilen; eine längere Liste in Teilen senden. Alle Zeilen einer Person gehören in
   denselben Aufruf.
 - Mehrere Zeiträume einer Person stehen in mehreren Zeilen. `left_at` beendet nur die Mitgliedschaft, zu der die
@@ -104,7 +105,8 @@ Recht `manage_members`.
    - Ist `possible_members` leer, nennt `notice`, wen die Liste schon nennt. Ist es dieselbe Person, beiden
      Zeilen denselben Wert in `person` geben, sonst zwei verschiedene.
 
-   Danach die Liste noch einmal prüfen.
+   Danach die Liste noch einmal prüfen. Ohne das Recht `view_members_details` vergleicht die Prüfung nur Namen: Wer im
+   Verein unter einem anderen Namen steht, fällt dann nicht auf, und `changes` nennt jede Kontaktangabe der Zeile.
 3. Importieren — kritisch. Die Vorschau sagt, wer dazukommt, was sich bei vorhandenen Mitgliedern ändert, wer ohne
    Abgleich neu angelegt wird und welche Zeilen wegbleiben. Bei langen Listen nennt sie nicht jeden Namen; die Prüfung
    nennt alle. Im Ganzen zurücknehmen lässt sich ein Import nicht.

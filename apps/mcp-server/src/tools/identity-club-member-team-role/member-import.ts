@@ -87,9 +87,12 @@ const reportOf = (row: Row): JsonObject => ({
 const bodyOf = (input: JsonValue, preview: boolean): JsonObject => ({ club_id: string(input, "club_id"), rows: record(input).rows!, preview, ...(preview ? { decided: true } : {}) });
 
 async function checked(client: ComvenioApiClient, context: RequestContext, input: JsonValue): Promise<Row[]> {
-  return rowsOf(await client.request<JsonValue>({
+  const rows = rowsOf(await client.request<JsonValue>({
     method: "POST", service: "member", path: "/members/import/bulk", context, body: bodyOf(input, true), timeout_ms: CHECK_TIMEOUT_MS, writes_nothing: true, redirect: "manual",
   }), input, context);
+  // A service before contract v1.1 names no person and does not say what an assigned row overwrites: its preview would promise too little.
+  if (rows.some((row) => typeof row.answer.person_row !== "number")) throw unreadable(context);
+  return rows;
 }
 
 /** The names members have today, a few reads at a time; whoever may not be read is left out. */
@@ -135,12 +138,26 @@ function timesOf(row: Row): string {
   return from && to ? `${germanDay(from)} bis ${germanDay(to)}` : to ? `bis ${germanDay(to)}` : `ab ${germanDay(from)}`;
 }
 
-/** What changes with a member beside the name; an end of the membership is said first. */
+const MOST_TIMES = 3;
+/** The times of a person word for word. Which of them count is a rule of the service, so none is picked here. */
+function timesInList(rows: Row[]): string {
+  const dated = rows.filter((row) => cellOf(row, "joined_at") !== null || cellOf(row, "left_at") !== null);
+  if (dated.length === 0) return "";
+  const times = [...new Set(dated.map(timesOf))];
+  const said = times.slice(0, MOST_TIMES).join(" und ") + (times.length > MOST_TIMES ? " und weitere" : "");
+  return dated.length === 1 ? said : `laut ${dated.length} Zeilen ${said}`;
+}
+function membershipOf(person: Person): string {
+  const times = timesInList(person.rows);
+  if (times === "") return "eine Mitgliedschaft beginnt (die Liste nennt keinen Tag)";
+  return `Mitgliedschaft ${times.startsWith("laut") ? "" : "laut Liste "}${times}`;
+}
+
+/** What changes with a member beside the name; the membership is said first. */
 function changesOf(person: Person): string[] {
-  const times = person.rows.filter((row) => row.changes.includes("membership_period"));
   const fields = new Set(person.rows.flatMap((row) => row.changes.filter((field) => !OWN_WORDS.has(field))).map((field) => LABELS[field] ?? "weitere Angaben"));
   const said = [
-    ...(times.length === 0 ? [] : [times.length === 1 ? `Mitgliedschaft laut Liste ${timesOf(times[0]!)}` : `Mitgliedschaft laut ${times.length} Zeilen`]),
+    ...(person.rows.some((row) => row.changes.includes("membership_period")) ? [membershipOf(person)] : []),
     ...(person.rows.some((row) => Number(row.answer.departments_added ?? 0) > 0) ? ["weitere Abteilungen"] : []),
     ...fields,
   ];
@@ -171,16 +188,20 @@ const importFacts: FactsReader<ImportFacts> = async (input, context, client) => 
   const [fresh, assigned] = [peopleOf(only(rows, "new"), today), peopleOf(only(rows, "assigned"), today)];
   toldApart([...fresh, ...assigned]);
   const label = (person: Person, ...tags: (string | false)[]): string => tagged(person.name, person.tag, ...tags);
-  const renamed = assigned.flatMap((person) => [...new Set(person.rows.filter(renames).map((row) => {
+  const named = assigned.filter((person) => person.rows.some(renames)).map((person) => ({ person, names: [...new Set(person.rows.map((row) => {
     const known = today.get(String(row.answer.member_id));
     return short(personName({ first_name: cellOf(row, "first_name") ?? known?.first_name ?? null, last_name: cellOf(row, "last_name") ?? known?.last_name ?? null }));
-  }))].map((name) => label(person, `neu: ${name}`)));
+  }))] }));
+  const renamed = named.filter(({ names }) => names.length === 1).map(({ person, names }) => label(person, `neu: ${names[0]!}`));
+  const unclear = named.filter(({ names }) => names.length > 1).map(({ person, names }) => label(person, names.join(" und ")));
   const changed = assigned.filter((person) => changesOf(person).length > 0);
   const untouched = assigned.filter((person) => changesOf(person).length === 0 && !person.rows.some(renames));
   const forced = fresh.filter((person) => person.rows.some((row) => row.sent.force_new === true));
+  /** Somebody new of whom the list names an end and no membership that still runs. */
   const over = (person: Person): string | false => {
-    const ends = person.rows.map((row) => cellOf(row, "left_at"));
-    return !ends.includes(null) && `bis ${germanDay(ends.sort().at(-1)!)}`;
+    const ended = person.rows.filter((row) => cellOf(row, "left_at") !== null);
+    if (ended.length === 0 || person.rows.some((row) => cellOf(row, "joined_at") !== null && cellOf(row, "left_at") === null)) return false;
+    return ended.length === 1 ? `bis ${germanDay(cellOf(ended[0]!, "left_at")!)}` : timesInList(person.rows);
   };
   const hints = rows.filter((row) => (row.result === "new" || row.result === "assigned") && text(row.answer.notice) !== null);
   const persons = fresh.length + assigned.length;
@@ -195,6 +216,7 @@ const importFacts: FactsReader<ImportFacts> = async (input, context, client) => 
       fresh.length > 0 && `Neu dazu: ${names(fresh.map((person) => label(person, over(person))))}.`,
       forced.length > 0 && `Davon ohne Abgleich mit vorhandenen Mitgliedern: ${names(forced.map((person) => label(person)))}.`,
       renamed.length > 0 && `Der Name ändert sich bei ${names(renamed)}.`,
+      unclear.length > 0 && `Verschiedene Namen nennt die Liste für ${names(unclear)}.`,
       changed.length > 0 && `Bei vorhandenen Mitgliedern ändert sich: ${names(changed.map((person) => `${label(person)}: ${changesOf(person).join(", ")}`), "; ")}.`,
       untouched.length > 0 && `Nichts ändert sich bei ${names(untouched.map((person) => label(person)))}.`,
       duplicates.length > 0 && `Weg bleibt, bis geklärt ist, wer gemeint ist: ${names(duplicates.map(placeOf))}.`,

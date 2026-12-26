@@ -79,7 +79,8 @@ rows as JSON, for example in a file with `--input @list.json`. Both actions requ
 
 - Every row needs its own `row_index`, ideally the line number in the file: the answer names it again.
 - Dates are written as `YYYY-MM-DD`, postal codes and phone numbers as text (`"84000"`). An empty field (`""` or
-  `null`) says nothing and overwrites nothing.
+  `null`) says nothing and overwrites nothing. Leave out `department_names`, `force_new`, `merge_member_id` and `person`
+  when they have nothing to say.
 - One call takes at most 100 rows; send a longer list in parts. All rows of one person belong in the same call.
 - Several periods of one person are several rows. `left_at` ends only the membership the row belongs to; one that
   began later goes on.
@@ -102,7 +103,8 @@ rows as JSON, for example in a file with `--input @list.json`. Both actions requ
    - If `possible_members` is empty, `notice` names who is already in the list. If it is the same person, give both rows
      the same value in `person`, otherwise two different ones.
 
-   Then check the list again.
+   Then check the list again. Without the `view_members_details` permission the check compares names only: whoever is in
+   the club under another name is not noticed, and `changes` names every contact detail of the row.
 3. Import — critical. The preview says who is added, what changes for existing members, who is added without a
    comparison and which rows are left out. For long lists it does not name everybody; the check does. An import cannot
    be undone as a whole.

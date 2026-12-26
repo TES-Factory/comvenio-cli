@@ -22,7 +22,7 @@ const TABLE: Row<MemberImportActionId>[] = [
 const [anna, max, nora] = [10, 11, 12].map(uid) as [string, string, string];
 const line = (row_index: number, over: Json = {}): Json => ({ row_index, first_name: "Nora", last_name: "Neu", joined_at: "2026-01-01", ...over });
 const answered = (row_index: number, status: string, over: Json = {}): Json =>
-  ({ row_index, status, member_id: null, duplicates: [], departments_added: 0, fields_updated: [], error_message: null, notice: null, ...over });
+  ({ row_index, person_row: row_index, status, member_id: null, duplicates: [], departments_added: 0, fields_updated: [], error_message: null, notice: null, ...over });
 const found = (id: string, over: Json = {}): Json =>
   ({ existing_member_id: id, existing_first_name: "Eva", existing_last_name: "Huber", existing_birthdate: "1970-01-05", existing_email: "eva@example.org", match_type: "name_only", ...over });
 const whole = (...results: Json[]): Json => ({ total_rows: results.length, imported: 0, merged: 0, duplicates_found: 0, errors: 0, skipped: 0, marked_left: 0, results });
@@ -167,6 +167,37 @@ describe("import", () => {
     expect(await said({ left_at: "2015-06-30" })).toContain("Nichts ändert sich bei Max Muster.");
     expect(await said({ joined_at: null, left_at: "2015-06-30" }, "membership_period")).toContain("Max Muster: Mitgliedschaft laut Liste bis 30.06.2015.");
     expect(await said({ joined_at: "2010-01-01", left_at: "" }, "membership_period")).toContain("Max Muster: Mitgliedschaft laut Liste ab 01.01.2010.");
+  });
+
+  test("several rows about one membership name every time of the list, so an end is never hidden", async () => {
+    const max2 = { first_name: "Max", last_name: "Muster", merge_member_id: max };
+    const said = async (rows: Json[], fields: string[] = ["membership_period"]) => (await prepare(IMPORT, { rows },
+      service(whole(...rows.map((row) => answered(row.row_index as number, "merged", { person_row: 1, member_id: max, fields_updated: fields })))))).prepared.safe_summary;
+    expect(await said([line(1, { ...max2, joined_at: "2010-01-01", left_at: "2026-12-31" }), line(2, { ...max2, joined_at: "2015-01-01", left_at: "2026-12-31" })]))
+      .toContain("Max Muster: Mitgliedschaft laut 2 Zeilen 01.01.2010 bis 31.12.2026 und 01.01.2015 bis 31.12.2026.");
+    expect(await said([line(1, { ...max2, joined_at: null, left_at: "2026-12-31" }), line(2, { ...max2, joined_at: null, city: "Passau" })])).toContain("Max Muster: Mitgliedschaft laut Liste bis 31.12.2026.");
+    expect(await said([2010, 2012, 2014, 2016].map((year, index) => line(index + 1, { ...max2, joined_at: `${year}-01-01`, left_at: `${year}-12-31` }))))
+      .toContain("laut 4 Zeilen 01.01.2010 bis 31.12.2010 und 01.01.2012 bis 31.12.2012 und 01.01.2014 bis 31.12.2014 und weitere.");
+    expect(await said([line(1, { ...max2, joined_at: null })])).toContain("Max Muster: eine Mitgliedschaft beginnt (die Liste nennt keinen Tag).");
+  });
+
+  test("two rows with different names for one member do not promise a new name", async () => {
+    const rows = [line(1, { first_name: "Anna", last_name: "Alt", merge_member_id: anna }), line(2, { first_name: "Anna", last_name: "Beispiel", merge_member_id: anna })];
+    const { prepared } = await prepare(IMPORT, { rows }, service(whole(answered(1, "merged", { member_id: anna, fields_updated: ["last_name"] }), answered(2, "merged", { person_row: 1, member_id: anna }))));
+    expect(prepared.safe_summary).toContain("Verschiedene Namen nennt die Liste für Anna Beispiel (Anna Alt und Anna Beispiel).");
+    expect(prepared.safe_summary).not.toContain("Der Name ändert sich");
+  });
+
+  test("somebody new with several ends gets no end picked for them", async () => {
+    const said = async (...rows: Json[]) => (await prepare(IMPORT, { rows }, service(whole(...rows.map((row) => answered(row.row_index as number, "imported", { person_row: 1 })))))).prepared.safe_summary;
+    expect(await said(line(1, { joined_at: "2020-01-01", left_at: "2024-12-31" }), line(2, { joined_at: null, left_at: "2025-12-31" })))
+      .toContain("Neu dazu: Nora Neu (laut 2 Zeilen 01.01.2020 bis 31.12.2024 und bis 31.12.2025).");
+    expect(await said(line(1, { joined_at: "2020-01-01", left_at: "2024-12-31" }), line(2, { joined_at: null }))).toContain("Neu dazu: Nora Neu (bis 31.12.2024).");
+  });
+
+  test("a service that does not name the person of a row is not taken at its word", async () => {
+    const old = service(whole(...PREVIEW.map(({ person_row: _, ...row }) => row as Json)));
+    for (const asked of [run(CHECK, { rows: ROWS }, old), prepare(IMPORT, { rows: ROWS }, old)]) expect((await failure(asked)).code).toBe("UPSTREAM_UNAVAILABLE");
   });
 
   test("somebody new who has left, and somebody new without a look at the members, are named as such", async () => {
