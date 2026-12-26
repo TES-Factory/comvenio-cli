@@ -128,6 +128,8 @@ apply to the whole club (no `--department`).
 1. Find the receipt and the claim: `comvenio finance beleg-liste`, then `comvenio finance beleg-show
    <receipt-id>`. The answer names the claim with its id and the member (`member_id`) under `claim`.
    `has_bank_details` says whether bank details are stored; only the Comvenio app shows the IBAN itself.
+   Without `--status` the list shows only receipts nobody has decided on yet; approved claims that
+   still wait for their money are shown by `comvenio finance beleg-liste --status APPROVED`.
 2. Analyze a receipt again when the first analysis gave nothing useful: `comvenio finance run entry
    receipt_analyze --input '{"scan_id": "…"}'`. The AI reads the file again in the background;
    nothing is booked. The receipt is `PROCESSING` first, then `PENDING_REVIEW` or `ANALYSIS_FAILED`;

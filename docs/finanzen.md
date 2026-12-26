@@ -179,7 +179,8 @@ und gelten für den ganzen Verein (kein `--department`).
 1. Beleg und Auslage finden: `comvenio finance beleg-liste`, dann `comvenio finance beleg-show
    <beleg-id>`. Die Antwort nennt unter `claim` die Auslage mit ihrer Kennung und das Mitglied
    (`member_id`). `has_bank_details` sagt, ob eine Bankverbindung hinterlegt ist; die IBAN selbst zeigt
-   nur die Comvenio-App.
+   nur die Comvenio-App. Ohne `--status` zeigt die Liste nur Belege, über die noch niemand entschieden hat;
+   anerkannte Auslagen, die noch auf ihr Geld warten, zeigt `comvenio finance beleg-liste --status APPROVED`.
 2. Beleg erneut auswerten, wenn die erste Auswertung nichts Brauchbares ergab: `comvenio finance
    run entry receipt_analyze --input '{"scan_id": "…"}'`. Die KI liest die Datei im Hintergrund neu;
    gebucht wird nichts. Der Beleg steht zuerst auf `PROCESSING`, danach auf `PENDING_REVIEW` oder
