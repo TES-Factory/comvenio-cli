@@ -50,6 +50,7 @@ type Call = { name: string; arguments_: Record<string, unknown> };
 function fakeClient(input: {
   tools?: string[];
   complete?: Array<Record<string, unknown> | Error>;
+  start?: Record<string, unknown>;
   jobStart?: Record<string, unknown>;
   jobStatus?: Array<Record<string, unknown>>;
 }) {
@@ -74,6 +75,7 @@ function fakeClient(input: {
           ...handle("pending"),
           upload_url: UPLOAD_URL,
           required_headers: { "Content-Type": arguments_.mime_type },
+          ...input.start,
         };
       }
       if (name === "cv_file_upload_complete_write") {
@@ -302,6 +304,24 @@ describe("action call cai.data.06.upload --file: flow", () => {
     expect(rendered.detail).toContain("MALWARE");
     expect(rendered.detail).toContain("Virenscan");
     expect(calls.some((call) => call.name.startsWith("action:"))).toBe(false);
+  });
+
+  test("refusals with a sentence of their own also say what to do next (B-2026-12-22-28-384)", async () => {
+    const path = localFile("plan.pdf", "%PDF");
+    for (const [scene, code, cause, next] of [
+      [{ start: { upload_url: null } }, "UPSTREAM_UNAVAILABLE", "nicht gültig vorbereitet", "in einigen Minuten"],
+      [{ complete: [handle("consumed")] }, "CONFLICT", "bereits verwendet", "cai.data.01.list prüfen"],
+    ] as const) {
+      const { client, calls } = fakeClient(scene as Parameters<typeof fakeClient>[0]);
+      const error = await runFileUpload({ path, input: EVENT_INPUT }, {
+        client, granted_scopes: ALL_SCOPES, fetch: fakePut().fetchImpl, sleep: recordingSleep().sleep,
+      }).catch((caught: unknown) => caught);
+      const rendered = toPublicError(error, { lang: "de" });
+      expect(rendered.code).toBe(code);
+      expect(rendered.cause).toContain(cause);
+      expect(rendered.detail).toContain(next);
+      expect(calls.some((call) => call.name.startsWith("action:"))).toBe(false);
+    }
   });
 
   test("a scan that outlives the upload's 15 minutes ends with the expiry hint", async () => {

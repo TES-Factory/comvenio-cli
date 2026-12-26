@@ -13,15 +13,19 @@
 // eines Jahres (`run tax-profile recalculate`), die Klärung eines Fehlbetrags von Hand
 // (`run money-account shortfall_resolve`) und jeder kritische Schritt an Zahlungstag und
 // Beleggruppe (`run payment-date …`, `run document-group …`) enden immer mit der Vorschau und dem
-// Befehl `comvenio action confirm …` — die Bestätigung gibt der Mensch ausdrücklich.
+// Befehl `comvenio action confirm …` — die Bestätigung gibt der Mensch ausdrücklich. Ein Storno endet
+// so, wenn es ein abgeschlossenes Jahr ändert oder sein Beleg nicht gespeichert wird (leftToPerson).
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+
+import { PERSON_ALWAYS, leftToPerson } from "@comvenio/connector-contracts";
 
 import type { CliConnectorClient } from "../mcp/client.ts";
 import { readJsonFile } from "../util/file.ts";
 import { readInputObject } from "../util/input.ts";
 import type { FinanceCommandOpts } from "./finance.ts";
+import { AUDIT_AREA, assertAuditOptions, auditInput, auditOperation } from "./finance-audit.ts";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type JsonObject = { [key: string]: Json };
@@ -60,7 +64,8 @@ export const FINANCE_AREAS: Record<string, string> = {
   "payment-date": "cai.finance.46.payment_date",
   "document-group": "cai.finance.47.document_group",
   // finance-audit-assignment v1 § 8, v1.3 § 5, v1.4 § 2: assign a member a budget year to audit
-  // (list, candidates, create, end, notice).
+  // (list, candidates, create, end, notice); v2 § 12: also a person without an account (reissue,
+  // extend, device-remove, access-summary, access-events; finance-audit.ts).
   "audit-assignment": "cai.finance.48.audit_assignment",
   // steuerprofil v2.4 § C, v2 § 5, v2.2 § A: clarification cases, declarations towards the tax office,
   // input tax allocation keys.
@@ -88,6 +93,10 @@ const EXPLICIT_CONFIRMATION = new Set<string>([
   // finance-audit-assignment v1 § 3: a new assignment opens a whole year to a person; it stops after
   // the preview, a person confirms it. Ending is the command itself, like a revoked grant.
   "cai.finance.48.audit_assignment:create",
+  // More time for an assignment (v2 § 2.2 no. 10), the end of the four-eyes rule (v2 § 12: one person could then hand
+  // out the code and approve the device), approving a claim and recording its payout (belegerfassung-03 § 4.4, -05 § 4.3;
+  // with not_paid_by the preview asks a person whether an entry paid it already). The connector reads the same list.
+  ...PERSON_ALWAYS,
   // steuerprofil v2.4 § C.6, v2.2 § A.1: closing a case by hand and finalizing an input tax key
   // (the key is unchangeable afterwards) stop after the preview; a person confirms them.
   "cai.finance.49.tax_clarification:resolve", "cai.finance.51.input_tax_key:finalize",
@@ -127,6 +136,8 @@ export const CLUB_WIDE_OPERATIONS = new Set<string>([
   "investment-item:final_cost",
   "investment-funding:funding_case_create", "investment-funding:funding_case_show", "investment-funding:funding_case_update",
   "investment-funding:decisions", "investment-funding:decision_create", "investment-funding:loan_schedule", "investment-funding:instalment_book",
+  // The receipt inbox and its claims take the club-wide right only.
+  "entry:receipt_analyze", "entry:receipt_approve_claim", "entry:expense_claim_settle",
 ]);
 
 /**
@@ -184,6 +195,9 @@ export function findConfirmation(value: unknown): { preview_id: string; confirma
   return null;
 }
 
+const confirmCommand = (challenge: { preview_id: string; confirmation_token: string }, key: string) =>
+  `comvenio action confirm --preview-id ${challenge.preview_id} --confirmation-token=${challenge.confirmation_token} --idempotency-key ${key}`;
+
 export async function callFinance(
   client: CliConnectorClient,
   actionId: string,
@@ -202,6 +216,10 @@ export async function callFinance(
   }
   if (!challenge || !key) return first;
   if (options.confirm === false) return { confirmation_required: true, idempotency_key: key, ...first };
+  // A reversal into a closed year, or a receipt that pays a member's claim (no payout follows): a person confirms.
+  if (leftToPerson(`${actionId}:${String(input.operation)}`, first.preview_effects)) {
+    return { confirmation_required: true, idempotency_key: key, ...first, next_step: confirmCommand(challenge, key) };
+  }
   return await client.confirm({ ...challenge, idempotency_key: key }) as JsonObject;
 }
 
@@ -353,7 +371,7 @@ export function mapClassic(action: string, id: string | undefined, opts: Finance
 
 /** Lesende Teiloperationen des Hubs — alles andere schreibt und bekommt einen Idempotenz-Schlüssel. */
 const READ_OPERATIONS = new Set([
-  "list", "candidates", "show", "positions", "summary", "journal", "entries_without_receipt", "sphere_report", "dashboard", "audit_check", "audit_labels", "receipt_file",
+  "list", "candidates", "access_summary", "access_events", "show", "positions", "summary", "journal", "entries_without_receipt", "sphere_report", "dashboard", "audit_check", "audit_labels", "receipt_file",
   "opening_versions", "cash_book", "reconciliation", "versions", "account_choices", "result",
   "open_items", "resolutions", "version", "download", "package", "packages", "event", "event_reconciliation", "series_comparison",
   "department_history", "object", "feasibility", "funding_summary", "loan_details", "loan_show", "cashflow_list",
@@ -423,7 +441,8 @@ function fundstelle(f: JsonObject): string {
 function labelText(label: unknown): string {
   if (typeof label === "string") return zelle(label);
   if (!isObject(label)) return "nein";
-  return `ja, am ${zelle(label.labeled_at)} von ${zelle(label.labeled_by)}${label.note ? ` (${zelle(label.note)})` : ""}`;
+  // The connector names no person by id (privacy.ts), only by the name the service gives.
+  return `ja, am ${zelle(label.labeled_at)}${label.labeled_by_name ? ` von ${zelle(label.labeled_by_name)}` : ""}${label.note ? ` (${zelle(label.note)})` : ""}`;
 }
 
 /** Der Bericht in Markdown — Kopf, eine Zeile je Regel, je Befund die Fundstellen. */
@@ -435,7 +454,7 @@ export function renderPruefbericht(ergebnis: JsonObject, jahr: number): string {
     "",
     `- Plan: ${zelle(ergebnis.plan_id)} (${zelle(ergebnis.status)}), Zeitraum ${zelle(ergebnis.period_start)} bis ${zelle(ergebnis.period_end)}`,
     `- Buchungen im Journal: ${zelle(ergebnis.entry_count)}`,
-    `- Geprüft am ${zelle(ergebnis.checked_at)} von ${zelle(ergebnis.checked_by)}`,
+    `- Geprüft am ${zelle(ergebnis.checked_at)}`,
     `- Ergebnis: ${zelle(summe.errors)} Fehler, ${zelle(summe.notes)} Hinweise, ${zelle(summe.check_failed)} nicht prüfbar`,
     `- Haushaltsjahr geprüft: ${labelText(ergebnis.audit_label)}`,
     "",
@@ -656,25 +675,21 @@ export async function runClassic(client: CliConnectorClient, action: string, id:
  * `comvenio finance run <bereich> <operation>` — jede Teiloperation des Hubs.
  * Die Eingabe kommt aus --input/--file; `operation` setzt der Befehl.
  */
-export async function runHub(client: CliConnectorClient, area: string | undefined, operation: string | undefined, opts: FinanceCommandOpts): Promise<JsonObject> {
+export async function runHub(client: CliConnectorClient, area: string | undefined, named: string | undefined, opts: FinanceCommandOpts, ids: readonly string[] = []): Promise<JsonObject> {
   const actionId = area ? FINANCE_AREAS[area] : undefined;
-  if (!actionId || !operation) {
+  if (!actionId || !named) {
     throw new Error(`finance run <bereich> <operation> — Bereiche: ${Object.keys(FINANCE_AREAS).join(", ")}.`);
   }
+  assertAuditOptions("run", area, opts, ids);
+  const operation = area === AUDIT_AREA ? auditOperation(named) : named;
   let input: JsonObject = fileInput(opts);
   // JSON text, @<file> or - (stdin), as in `action call`.
   const parsed = readInputObject(opts.input);
   if (parsed) input = { ...input, ...(parsed as JsonObject) };
   if ("club_id" in input) throw new Error("Der Verein kommt aus der OAuth-Anmeldung; club_id gehört nicht in die Eingabe.");
   assertClubWideOptions(area, opts, operation, input);
-  // finance-audit-assignment v1.3 § 5: --plan names the plan of `audit-assignment candidates`.
-  if (opts.plan !== undefined) {
-    if (area !== "audit-assignment" || operation !== "candidates") throw new Error("--plan gilt nur für finance run audit-assignment candidates.");
-    input = { ...input, finance_plan_id: opts.plan };
-  }
-  if (area === "audit-assignment" && operation === "candidates" && typeof input.finance_plan_id !== "string") {
-    throw new Error("finance run audit-assignment candidates braucht den Plan: --plan <id>.");
-  }
+  // finance-audit-assignment v1.3 § 5, v2 § 12: --plan, --name, --until, the ids behind the operation, …
+  if (area === AUDIT_AREA) input = auditInput(operation, input, opts, ids);
   const write = !READ_OPERATIONS.has(operation);
   if (write && EXPLICIT_CONFIRMATION.has(`${actionId}:${operation}`)) {
     const result = await callFinance(client, actionId, { ...input, operation }, { write, confirm: false, key: opts.idempotencyKey });
@@ -682,7 +697,7 @@ export async function runHub(client: CliConnectorClient, area: string | undefine
     if (!challenge || typeof result.idempotency_key !== "string") return result;
     return {
       ...result,
-      next_step: `comvenio action confirm --preview-id ${challenge.preview_id} --confirmation-token=${challenge.confirmation_token} --idempotency-key ${result.idempotency_key}`,
+      next_step: confirmCommand(challenge, result.idempotency_key),
     };
   }
   assertIdempotencyKey(opts);

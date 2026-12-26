@@ -5,7 +5,9 @@ import type { ComvenioApiClient, ComvenioApiRequest } from "@comvenio/comvenio-c
 import type { CapabilitySnapshot } from "../../../packages/auth/src/index.ts";
 
 import { FINANCE_DETAIL_CODES } from "../src/finance-detail-codes.ts";
+import { publicToolError } from "../src/public-tool-error.ts";
 import { createK14ToolSet, FinanceConfirmationPolicy, HUB_ACTION_DEFINITIONS, HUB_ACTION_SCHEMAS } from "../src/tools/finance/index.ts";
+import { openingCorrectionBody } from "../src/tools/finance/opening-correction.ts";
 import { FINANCE_AREAS } from "../../../src/commands/finance-connector.ts";
 
 // Contract steuerprofil v2.2 § A (input tax keys), v2.4 § C (clarification cases) and v2 § 5
@@ -380,6 +382,27 @@ describe("Aufteilungsschlüssel der Vorsteuer (v2.2 § A)", () => {
     const { calls, client } = recording(() => "kein Schlüssel");
     await expect(run(toolSet(client), KEY, { operation: "update", key_id: keyId, name: "x" })).rejects.toBeDefined();
     expect(lines(calls)).toEqual([`GET /clubs/${clubId}/tax/input-tax-keys/${keyId}`]);
+  });
+
+  test("update: ist der gespeicherte Stand nicht lesbar, sagt die Antwort, dass nichts geschrieben wurde (B-2026-12-22-28-385)", async () => {
+    for (const [action, input, stored, what] of [
+      [KEY, { operation: "update", key_id: keyId, name: "x" }, "kein Schlüssel", "Der gespeicherte Schlüssel"],
+      [DECLARATION, { operation: "update", declaration_id: declarationId, note: "x" }, declarationRow({ kind: null }), "Die gespeicherte Erklärung"],
+    ] as const) {
+      const { calls, client } = recording(() => stored as JsonValue);
+      const refused = await run(toolSet(client), action, input as unknown as Record<string, JsonValue>).catch((cause: unknown) => cause);
+      const answer = publicToolError(context, "https://example.test", refused, "write", action);
+      expect(answer.structuredContent, action).toMatchObject({ code: "CONFLICT", notes: [`${what} ließ sich vor dem Schreiben nicht lesen; es wurde nichts geschrieben. Bitte erneut versuchen.`] });
+      expect(JSON.stringify(answer.content), action).toContain("es wurde nichts geschrieben");
+      expect(calls.map((call) => call.method), action).toEqual(["GET"]);
+    }
+  });
+
+  test("eine Bestandskorrektur ohne bestätigte Vorschau nennt den Weg weiter (B-2026-12-22-28-385)", () => {
+    let refused: unknown;
+    try { openingCorrectionBody({ data: {} }, context); } catch (cause) { refused = cause; }
+    expect(publicToolError(context, "https://example.test", refused, "write").structuredContent)
+      .toMatchObject({ code: "CONFLICT", notes: ["Zur Bestandskorrektur fehlt die bestätigte Vorschau. Bitte erstelle eine neue Vorschau."] });
   });
 
   test("finalize: Vorschau nennt den Endanteil und dass der Schlüssel danach unveränderlich ist; die Bestätigung sendet share_bp", async () => {

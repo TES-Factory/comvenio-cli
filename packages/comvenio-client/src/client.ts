@@ -75,7 +75,8 @@ export interface ComvenioApiRequest {
   on_club_guard?: (guarded: boolean) => void;
   /**
    * Receives the coded object of a refused answer of `request` (`{"detail": {"code": "…", …}}`)
-   * with its status, before the error is thrown; never a success or a plain text. The caller
+   * with its status, before the error is thrown; never a success or a plain text (of a text detail
+   * only the lists named in CODED_LISTS and CODED_JSON_LISTS, with their code). The caller
    * reviews what it uses (409 scope_changed carries the stored scope and the preview,
    * event-festival-catering-supply v1 § 12.14).
    */
@@ -278,6 +279,28 @@ const DETAIL_EXTRA_FIELDS = [
   // tennis-core v3: the entries a group stage needs at least; v5: the rounds of a schleiferl.
   "minimum", "rounds",
 ] as const;
+/**
+ * Lists beside a text detail that the caller may read over on_error_detail, by the code of the detail:
+ * the names finance-service 409 audit_auditor_name_similar found (finance-audit-assignment v2 § 8.2).
+ */
+const CODED_LISTS: Readonly<Record<string, string>> = { audit_auditor_name_similar: "similar_to" };
+/**
+ * Lists in the JSON behind a text detail "<code>: {…}", the same way: the entries finance-service 409
+ * claim_maybe_paid found (claim_payouts.refuse_unassigned), with the amount in cents named beside them.
+ */
+const CODED_JSON_LISTS: Readonly<Record<string, { list: string; amount: string }>> = { claim_maybe_paid: { list: "entries", amount: "open_amount_cents" } };
+function listBehindCode(detail: string, code: string): JsonValue | undefined {
+  if (!Object.hasOwn(CODED_JSON_LISTS, code)) return undefined;
+  const { list, amount } = CODED_JSON_LISTS[code]!;
+  try {
+    const body = JSON.parse(detail.slice(code.length + 1)) as Record<string, unknown> | null;
+    const value = body?.[list];
+    const total = body?.[amount];
+    return Array.isArray(value) && isJsonValue(value) ? { code, ...(typeof total === "number" && Number.isSafeInteger(total) ? { [amount]: total } : {}), [list]: value } : undefined;
+  } catch {
+    return undefined;
+  }
+}
 const DETAIL_EXTRA_WORD = /^[A-Za-z0-9_.:-]{1,80}$/u;
 // A list of start numbers ("3,4,7", at most 20) is the only extra with commas.
 const DETAIL_EXTRA_LIST: Partial<Record<(typeof DETAIL_EXTRA_FIELDS)[number], RegExp>> = { missing_start_nos: /^[0-9]{1,4}(?:,[0-9]{1,4}){0,19}$/u };
@@ -328,6 +351,10 @@ async function upstreamBody(response: Response, liveMatch = false, tournament = 
     let coded: JsonValue | undefined;
     if (typeof detail === "string") {
       line = SNAKE_ERROR_CODE.test(detail) ? `${detail}${detailExtras(body as Record<string, unknown>, tournament)}` : detail;
+      const list = ownCode !== null && Object.hasOwn(CODED_LISTS, ownCode) ? CODED_LISTS[ownCode]! : null;
+      const beside = list === null ? undefined : (body as Record<string, unknown>)[list];
+      if (list !== null && isJsonValue(beside)) coded = { code: ownCode, [list]: beside };
+      else if (ownCode !== null) coded = listBehindCode(detail, ownCode);
     }
     else if (Array.isArray(detail) && detail.length > 0) {
       const first = detail[0] as { msg?: unknown; loc?: unknown; type?: unknown };
@@ -385,13 +412,27 @@ async function upstreamBody(response: Response, liveMatch = false, tournament = 
   }
 }
 
-/** finance-service 503 codes that refuse before any write (steuerprofil v2.9 § 7, finanz-fluss v1.1a § 7). */
-const FINANCE_NOTHING_WRITTEN_503: ReadonlySet<string> = new Set(["recording_clock_behind", "switch_evidence_unavailable"]);
+/**
+ * finance-service 503 codes that refuse before any write (steuerprofil v2.9 § 7, finanz-fluss v1.1a § 7;
+ * finance-audit-assignment v2 § 8.1: the audit link is not set up, the accounts of an e-mail are unknown).
+ * member_service_unavailable is none of them: some routes answer it after a commit. On the three
+ * routes of AUDIT_MEMBER_CHECK_FIRST it can only come before one.
+ */
+const FINANCE_NOTHING_WRITTEN_503: ReadonlySet<string> = new Set(["recording_clock_behind", "switch_evidence_unavailable", "audit_link_not_configured", "user_service_unavailable"]);
+/**
+ * Create, reissue and extend of finance-audit-assignment v2 § 8.2: the service asks for rights and
+ * membership before it takes its lock and stores anything, and nothing after the commit answers
+ * this code (finance-service crud/audit_link_admin.py, crud/audit_assignments.py). Only a POST.
+ */
+const AUDIT_MEMBER_CHECK_FIRST = /^\/clubs\/[0-9a-f-]{36}\/finance\/audit-assignments(?:\/[0-9a-f-]{36}\/(?:link\/reissue|extend))?$/iu;
+/** Create alone also asks for the finance rights of the person, before the lock too (v2.2 § 5 no. 7). */
+const AUDIT_CREATE = /^\/clubs\/[0-9a-f-]{36}\/finance\/audit-assignments$/iu;
 
 function upstreamError(
   status: number,
   body: UpstreamBody,
   service: ComvenioApiRequest["service"],
+  request: Pick<ComvenioApiRequest, "method" | "path">,
 ): { code: ConnectorErrorCode; retryable: boolean; required_scope?: OAuthScope; detail?: string; nothing_written?: true } {
   if (status === 403 && body.required_scope) {
     return { code: "SCOPE_REQUIRED", retryable: false, required_scope: body.required_scope };
@@ -411,6 +452,13 @@ function upstreamError(
     // (PUBLIC_REASON_SENTENCES), never a message of another service that begins with it
     // (Gegenlesen 5c043fdd).
     return { code: "CONFLICT", retryable: false, detail: body.code, nothing_written: true };
+  }
+  // The same promise for two more codes, bound to their routes; the reason is the connector's own
+  // word, because the codes themselves stay an outage everywhere else.
+  if (status === 503 && service === "finance" && request.method === "POST"
+    && ((body.code === "member_service_unavailable" && AUDIT_MEMBER_CHECK_FIRST.test(request.path))
+      || (body.code === "finance_right_unavailable" && AUDIT_CREATE.test(request.path)))) {
+    return { code: "CONFLICT", retryable: false, detail: "audit_member_check_unavailable", nothing_written: true };
   }
   // event-service page skeleton 503 (event-seite-geruest v1 § 3.1, § 9.5): the write lock is
   // set, or the design check of the club-service could not answer. Both refuse before the
@@ -454,6 +502,11 @@ function upstreamError(
   }
   if (status === 503 && service === "task" && (body.code === "mitglied_nicht_pruefbar" || body.code === "mitglieder_nicht_verfuegbar")) {
     return { code: "CONFLICT", retryable: false, detail: body.code, nothing_written: true };
+  }
+  // finance-service 413 receipt_too_large (finanz-pruefsicherheit v1c § 1): refused before the entry is
+  // written; the same file will not pass unchanged.
+  if (status === 413 && service === "finance" && body.code === "receipt_too_large") {
+    return { code: "VALIDATION_FAILED", retryable: false, detail: "receipt_too_large" };
   }
   if (status === 413 && service === "event" && body.code === "plan_3d_too_large") {
     return { code: "VALIDATION_FAILED", retryable: false, detail: "plan_3d_too_large" };
@@ -616,7 +669,7 @@ export function createComvenioApiClient(
         });
         if (!response.ok) {
           const body = await upstreamBody(response);
-          const mapped = upstreamError(response.status, body, request.service);
+          const mapped = upstreamError(response.status, body, request.service, request);
           const shown = mapped.detail ?? body.detail;
           throw createConnectorError({
             code: mapped.code,
@@ -713,7 +766,7 @@ export function createComvenioApiClient(
             }
 
             if (body?.coded !== undefined) request.on_error_detail?.(response.status, body.coded);
-            const mapped = upstreamError(response.status, body ?? { detail: null, required_scope: null }, request.service);
+            const mapped = upstreamError(response.status, body ?? { detail: null, required_scope: null }, request.service, request);
             const retryAfter = retryAfterSeconds(response);
             emit({
               request_id: context.request_id,

@@ -117,13 +117,18 @@ describe("Entsperren vor jedem finance-Befehl (D-08, AK-08)", () => {
     expect(calls).toHaveLength(0);
   });
 
-  test("ohne Zugang des Geräts: Hinweis auf Koppeln in der Web-App, kein Entsperren", async () => {
+  test("ohne Zugang des Geräts: wer ihn gibt und mit welchem Befehl, kein Entsperren", async () => {
     const { store } = await pairedStore();
     const calls: Call[] = [];
     const client = { async callAction(c: Call) { calls.push(c); throw refusal("NOT_FOUND"); } };
     const error = await ensureFinanceUnlocked(client as never, store).catch((e: unknown) => e);
     expect((error as PublicCliError).message).toContain("noch keinen Zugang");
-    expect((error as PublicCliError).detail).toContain("Datenhoheit → Verschlüsselung");
+    // Only the club admin sees that part of the web app: the command comes first (B-2026-12-22-28-387).
+    const record = await store.load();
+    expect((error as PublicCliError).detail).toContain(`Kassier oder der Vereinsadmin: mit „comvenio finance grant --device ${record!.device_id}“`);
+    expect((error as PublicCliError).detail).toContain("der Vereinsadmin auch in der Web-App");
+    const status = await keyStatus({ async callAction(c: Call) { if (c.input.operation === "status") return { set_up: true, unlocked: false }; throw refusal("NOT_FOUND"); } } as never, store);
+    expect(status.next).toContain(`comvenio finance grant --device ${record!.device_id}`);
     expect(calls.map((c) => c.input.operation)).toEqual(["grant_mine"]);
   });
 
@@ -183,6 +188,20 @@ describe("Entsperren nur, wo der Verein eingerichtet ist", () => {
     expect((error as PublicCliError).code).toBe("PERMISSION_DENIED");
     expect((error as PublicCliError).detail).toContain("Web-App");
     expect((error as PublicCliError).detail).toContain("Prüfung");
+  });
+
+  test("pair, unpair und key-status sagen dasselbe statt UNKNOWN_ERROR (B-2026-12-22-28-389)", async () => {
+    const { store } = await pairedStore();
+    const notOffered = async () => { throw new ConnectorClientError("MCP error -32602: Tool cv_finance_40_crypto not found"); };
+    const fresh = new DeviceKeyStore("dev", () => memoryBackend());
+    for (const step of [() => pairDevice(notOffered, fresh), () => unpairDevice(notOffered, store), () => keyStatus({ callAction: notOffered } as never, store)]) {
+      const error = await step().catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(PublicCliError);
+      expect((error as PublicCliError).code).toBe("PERMISSION_DENIED");
+      expect((error as PublicCliError).message).toBe("Dein Zugang sieht den Finanzbereich dieses Vereins nicht.");
+    }
+    // The device stays registered at the service, so its key stays too.
+    expect((await store.load())?.device_id).toBeTruthy();
   });
 
   test("andere Fehler beim Status werden nicht verschluckt", async () => {

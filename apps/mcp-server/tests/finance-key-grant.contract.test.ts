@@ -119,6 +119,46 @@ describe("finance-key-grant-cli v1 § 2: definitions", () => {
   });
 });
 
+// B-2026-12-22-28-386: every finance command of a club with encryption asks for a paired device,
+// also a read. The service keeps both routes to the devices of the caller.
+describe("the own device with the reading finance right", () => {
+  const with_ = (permissions: Record<string, boolean>): CapabilitySnapshot => ({ ...snapshot, permissions });
+  const reader = with_({ view_finances: true });
+  const ownDevice = { id: deviceId, user_id: actorId, kind: "cli", label: "CLI Leserin", public_key: PUBLIC_KEY, created_at: "2026-12-26T08:00:00+00:00" };
+  const register = { club_id: clubId, operation: "device_register", label: "CLI Leserin", public_key: PUBLIC_KEY };
+  const revoke = { club_id: clubId, operation: "device_revoke", device_id: deviceId };
+  const own = () => recording((request) => (request.method === "GET" ? { devices: [ownDevice] } : request.method === "POST" ? ownDevice : null));
+
+  test("view_finances registers its own device", async () => {
+    const { calls, client } = own();
+    const answer = await createK14ToolSet({ client, write_safety: allowWrites }).execute({ action_id: ACTION, input: register, context, capability_snapshot: reader });
+    expect(answer.status).not.toBe("confirmation_required");
+    expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual(["POST /finance-crypto/me/devices"]);
+  });
+
+  test("view_finances revokes its own device, with preview and confirmation", async () => {
+    const { calls, client } = own();
+    const finance = createK14ToolSet({ client, write_safety: allowWrites });
+    const shown = await finance.execute({ action_id: ACTION, input: revoke, context, capability_snapshot: reader });
+    expect(shown.status).toBe("confirmation_required");
+    expect(calls.every((call) => call.method === "GET")).toBe(true);
+    const { preview_id, confirmation_token } = (shown.result as { preview: { preview_id: string; confirmation_token: string } }).preview;
+    await finance.execute({ action_id: ACTION, input: { ...revoke, confirmation: { preview_id, confirmation_token } }, context, capability_snapshot: reader });
+    expect(calls.filter((call) => call.method !== "GET").map((call) => `${call.method} ${call.path}`)).toEqual([`DELETE /finance-crypto/me/devices/${deviceId}`]);
+  });
+
+  test("without a finance right, without finance.write and for the access of another device nothing is sent", async () => {
+    const { calls, client } = own();
+    const finance = createK14ToolSet({ client, write_safety: allowWrites });
+    for (const input of [register, revoke]) {
+      await expect(finance.execute({ action_id: ACTION, input, context, capability_snapshot: with_({ manage_events: true }) })).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+      await expect(finance.execute({ action_id: ACTION, input, context: { ...context, scopes: ["finance.read"] }, capability_snapshot: reader })).rejects.toBeDefined();
+    }
+    await expect(finance.execute({ action_id: ACTION, input: grantInput, context, capability_snapshot: reader })).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    expect(calls).toHaveLength(0);
+  });
+});
+
 describe("finance-key-grant-cli v1 § 2: waiting_devices", () => {
   test("answers only the waiting devices with id, user_id, kind, label, public_key, created_at", async () => {
     const { calls, client } = service();

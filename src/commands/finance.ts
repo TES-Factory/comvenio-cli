@@ -3,6 +3,7 @@ import { loadState } from "../auth.ts";
 import { PublicCliError } from "../errors.ts";
 import { output } from "../format.ts";
 import { connector } from "./action.ts";
+import { AUDIT_AREA, assertAuditOptions, auditTextOptions } from "./finance-audit.ts";
 import { assertClubWideOptions, assertKeyOptionTaken, callFinance, checkClubChoice, FINANCE_AREAS, needsFinanceUnlock, runBelege, runClassic, runHub, runPruefung } from "./finance-connector.ts";
 import { deviceKeyStoreFor } from "../finance-key/keystore.ts";
 import { explainKeyRefusal, keyStatus, pairDevice, unlockIfSetUp, unpairDevice } from "../finance-key/unlock.ts";
@@ -47,8 +48,14 @@ export type FinanceCommandOpts = {
   // belegerfassung-01/-03: beleg-anhaengen, beleg-buchen.
   entry?: string;
   position?: string;
-  // finance-audit-assignment v1.3 § 5: finance run audit-assignment candidates --plan <id>.
+  // finance-audit-assignment v1.3 § 5: finance run audit-assignment candidates --plan <id>; v2 § 12:
+  // create --plan --name --email --appointment-basis --until, extend --until, list|access-events --kinds.
   plan?: string;
+  email?: string;
+  appointmentBasis?: string;
+  until?: string;
+  confirmSimilarName?: boolean;
+  kinds?: string;
   // belegerfassung-10: beleg-event --event, beleg-event --none, beleg-buchen --event-posten.
   event?: string;
   none?: boolean;
@@ -88,13 +95,13 @@ export function removedFinanceActionError(action: string): PublicCliError {
 export function registerFinanceCommands(cli: CAC): void {
   cli
     .command(
-      "finance <action> [id] [operation]",
+      "finance <action> [id] [operation] [...ids]",
       "Vereins-Buchhaltung und Investitionsplaner über die Anmeldung mit comvenio login — der ganze Finance Hub (finance run <bereich> <operation>)",
     )
     .option("--club <id>", "Nur zur Kontrolle: muss dem Verein der Anmeldung entsprechen")
     .option("--year <jahr>", "Planjahr — Pflicht bei allen plan-*, position-list/create und summary")
     .option("--file <path>", "JSON-Payload; einzelne Optionen überschreiben einzelne Felder daraus")
-    .option("--name <text>", "Name einer Budgetposition")
+    .option("--name <text>", "Name einer Budgetposition; finance run audit-assignment create: Name der Person ohne Konto")
     .option("--description <text>", "Beschreibung einer Buchung")
     .option("--category <text>", "Kategorie einer Budgetposition (Vorgabe: Allgemein)")
     .option("--department <id>", "Abteilung: filtert position-list und summary, setzt sie bei create/update")
@@ -107,14 +114,19 @@ export function registerFinanceCommands(cli: CAC): void {
     .option("--source-type <typ>", "entry-list nach Herkunft filtern (manual, supply, sponsoring, …)")
     .option("--reason <text>", "Begründung — PFLICHT bei plan-reopen (mindestens 3 Zeichen); bei entry-update der Grund der Korrektur (Pflicht, solange die Buchung beanstandet ist)")
     .option("--force", "plan-close auch bei offenen Posten erzwingen")
-    .option("--kennzeichnen", "finance pruefung: ein abgeschlossenes, fehlerfreies Jahr als „Haushaltsjahr geprüft“ kennzeichnen (--notes wird die Notiz)")
+    .option("--kennzeichnen", "finance pruefung: als „Haushaltsjahr geprüft“ kennzeichnen — der Dienst lehnt das hier ab: Bestätigen kann nur, wem das Jahr zur Prüfung zugewiesen ist, mit eigener Erklärung in der Web-App")
     .option("--overwrite", "position-import-shopping: vorhandene Schätzung überschreiben")
     .option("--include-non-recurring", "plan-copy: auch einmalige Posten übernehmen")
     .option("--positions <ids>", "plan-copy: nur diese Posten übernehmen (Komma-getrennt)")
     .option("--account <id>", "entry-create: Geldkonto der Buchung (Pflicht, sobald der Verein Geldkonten führt)")
     .option("--receipt-reason <text>", "entry-create: Begründung eines Eigenbelegs (10–500 Zeichen), wenn kein Beleg vorliegt")
     .option("--entry <id>", "beleg-anhaengen: die Buchung, an die der Beleg kommt")
-    .option("--plan <id>", "finance run audit-assignment candidates: der Plan, für den Prüfer gewählt werden")
+    .option("--plan <id>", "finance run audit-assignment candidates|create: der Haushaltsplan, der geprüft wird")
+    .option("--email <adresse>", "finance run audit-assignment create: E-Mail der Person ohne Konto; dorthin geht der Prüflink")
+    .option("--appointment-basis <text>", "finance run audit-assignment create: Beschluss, mit dem die Person ohne Konto bestellt wurde (3 bis 300 Zeichen)")
+    .option("--until <YYYY-MM-DD>", "finance run audit-assignment create|extend: letzter Tag mit Zugang")
+    .option("--confirm-similar-name", "finance run audit-assignment create: trotz einer Zuweisung mit ähnlichem Namen anlegen — es ist eine andere Person")
+    .option("--kinds <arten>", "finance run audit-assignment list: ACCOUNT,LINK; access-events: Arten des Protokolls (Komma-getrennt)")
     .option("--position <id>", "beleg-buchen: der Posten, auf den der Beleg gebucht wird (etwa der Posten eines Events)")
     .option("--event <id>", "beleg-event: das Event, zu dem der Beleg gehört")
     .option("--none", "beleg-event: das Event des Belegs entfernen")
@@ -133,8 +145,10 @@ export function registerFinanceCommands(cli: CAC): void {
     .example("  $ comvenio finance run money-account list")
     .example("  $ comvenio finance run cash-report create --input '{\"data\": {\"period_start\": \"2026-01-01\", \"period_end\": \"2026-01-31\", \"money_account_id\": \"…\"}}'")
     .example("  $ comvenio finance pruefung --year 2025 --out pruefung-2025")
-    .example("  $ comvenio finance pruefung --year 2025 --kennzeichnen --notes \"Kassenprüfung 12.03.\"")
     .example("  $ comvenio finance belege --year 2025 --out belege-2025")
+    .example("  $ comvenio finance run audit-assignment create --plan <plan-id> --name \"Erika Muster\" --email erika@example.org --appointment-basis \"Mitgliederversammlung 14.03.2026, TOP 5\" --until 2027-03-31")
+    .example("  $ comvenio finance run audit-assignment list --kinds ACCOUNT,LINK")
+    .example("  $ comvenio finance run audit-assignment reissue <zuweisungs-id>")
     .example("  $ comvenio finance plan-list")
     .example("  $ comvenio finance plan-create --year 2026 --capital 500000")
     .example("  $ comvenio finance position-create --year 2026 --name Sommerfest --expense 120000")
@@ -144,10 +158,12 @@ export function registerFinanceCommands(cli: CAC): void {
     .example("  $ comvenio finance beleg-buchen <beleg-id> --event-posten --expense 45900 --date 2026-07-05 --account <konto-id> --description \"Getränke Sommerfest\"")
     .example("  $ comvenio finance beleg-liste")
     .example("  $ comvenio finance beleg-buchen <beleg-id> --position <posten-id> --expense 45900 --date 2026-07-01 --account <konto-id> --description \"Getränke Maifest\"")
-    .action(async (action: string, id: string | undefined, operation: string | undefined, opts: FinanceCommandOpts) => {
+    .action(async (action: string, id: string | undefined, operation: string | undefined, ids: string[], given: FinanceCommandOpts) => {
+      const opts = action === "run" && id === AUDIT_AREA ? auditTextOptions(given, cli.rawArgs) : given;
       if (REMOVED_FINANCE_ACTIONS.has(action)) throw removedFinanceActionError(action);
       // A wrong option fails before the sign-in, the key status or an unlock (third reading 2).
       if (action === "run") assertClubWideOptions(id, opts, operation);
+      assertAuditOptions(action, id, opts, ids);
       assertKeyOptionTaken(action, opts);
       const state = await loadState();
       checkClubChoice(opts.club, state.oauth.clubId);
@@ -181,7 +197,7 @@ export function registerFinanceCommands(cli: CAC): void {
       const area = action === "run" && id ? FINANCE_AREAS[id] : undefined;
       if (area === undefined || needsFinanceUnlock(area)) await unlockIfSetUp(via, keys);
       const run = async () => action === "run"
-        ? await runHub(via, id, operation, opts)
+        ? await runHub(via, id, operation, opts, ids)
         : action === "pruefung"
         ? await runPruefung(via, opts, id)
         : action === "belege"

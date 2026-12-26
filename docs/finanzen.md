@@ -31,18 +31,21 @@ Ausgabeform.
 
 Die Finanzdaten eines Vereins mit eingerichteter Verschlüsselung öffnen sich nur mit dem
 Geräteschlüssel eines gekoppelten Geräts. Das CLI entsperrt vor jedem `comvenio finance`-Befehl
-selbst; einmal koppeln genügt.
+selbst; einmal koppeln genügt. Das eigene Gerät an- und abmelden darf jede Person mit einem
+Finanzrecht, auch wer nur lesen darf (`view_finances`). Beides braucht den Scope `finance.write`;
+eine Anmeldung nur mit Lese-Scopes reicht dafür nicht.
 
 1. Gerät anmelden: `comvenio finance pair` (wahlweise `--label "<Name>"`, Action:
    `cai.finance.40.crypto`, Operation `device_register`). Der private Schlüssel entsteht auf
    diesem Rechner und liegt nur im Schlüsselbund des Betriebssystems — nie in einer Datei.
-2. Zugang geben: in der Web-App → Admin-Bereich → Datenhoheit → Verschlüsselung unter
-   „Deine Geräte" auf „Koppeln" — oder ein Kassier gibt dem Gerät „Zugang", in der Web-App oder
-   mit `comvenio finance grant` (siehe unten).
+2. Zugang geben: Das tut ein Kassier oder der Vereinsadmin mit `comvenio finance grant` (siehe
+   unten); der Vereinsadmin auch in der Web-App → Admin-Bereich → Datenhoheit → Verschlüsselung
+   („Zugang", beim eigenen Gerät „Koppeln"). Diesen Bereich sieht nur der Vereinsadmin.
 3. Stand ansehen: `comvenio finance key-status` (gekoppelt, Zugang, entsperrt bis).
 4. Gerät abmelden: `comvenio finance unpair` (Operation `device_revoke`, löscht den Schlüssel
    aus dem Schlüsselbund). Die Abmeldung ist ein Schritt mit Bestätigung: Die Vorschau nennt das
-   Gerät, der Befehl bestätigt sie selbst. Mit `--no-confirm` hält er an der Vorschau an; das
+   Gerät, der Befehl bestätigt sie selbst. Der Zugang endet damit in allen Vereinen, in denen das
+   Gerät ihn hatte. Mit `--no-confirm` hält er an der Vorschau an; das
    Gerät bleibt dann angemeldet und der Schlüssel im Schlüsselbund. Über
    `comvenio action call cai.finance.40.crypto` antwortet `device_revoke` zuerst mit der Vorschau,
    die `comvenio action confirm` ausführt.
@@ -169,6 +172,106 @@ Für seltenere Felder (`position_number`, `context_type`, `context_id`, `parent_
 
 **Beträge sind Cent, immer ganze Zahlen.** 45,50 € sind `4550`. Wer `45.50` schreibt, meint Euro —
 die CLI lehnt das ab, statt klaglos eine Buchung über 45 Cent anzulegen.
+
+### Auslagen von Mitgliedern anerkennen und erstatten
+
+Reicht ein Mitglied eine Auslage ein, liegt sie als Beleg im Belegeingang. Alle drei Schritte
+gehören zu `cai.finance.25.entry_correction`, brauchen das vereinsweite Recht „Finanzen verwalten“
+und gelten für den ganzen Verein (kein `--department`).
+
+1. Beleg und Auslage finden: `comvenio finance beleg-liste`, dann `comvenio finance beleg-show
+   <beleg-id>`. Die Antwort nennt unter `claim` die Auslage mit ihrer Kennung und das Mitglied
+   (`member_id`). `has_bank_details` sagt, ob eine Bankverbindung hinterlegt ist; die IBAN selbst zeigt
+   nur die Comvenio-App. Ohne `--status` zeigt die Liste nur Belege, über die noch niemand entschieden hat;
+   anerkannte Auslagen, die noch auf ihr Geld warten, zeigt `comvenio finance beleg-liste --status APPROVED`.
+2. Beleg erneut auswerten, wenn die erste Auswertung nichts Brauchbares ergab: `comvenio finance
+   run entry receipt_analyze --input '{"scan_id": "…"}'`. Die KI liest die Datei im Hintergrund neu;
+   gebucht wird nichts. Der Beleg steht zuerst auf `PROCESSING`, danach auf `PENDING_REVIEW` oder
+   `ANALYSIS_FAILED`; den Stand zeigt `beleg-show`. Je Beleg gehen höchstens drei Auswertungen, die
+   erste beim Hochladen zählt mit.
+3. Auslage anerkennen: `comvenio finance run entry receipt_approve_claim --input '{"scan_id": "…",
+   "amount_cents": 4550, "position_id": "…"}'`. Statt `position_id` nimmt `"create_event_position":
+   true` die Hauptposition der Veranstaltung des Belegs; fehlt sie, legt der Dienst sie an. Wer
+   weniger anerkennt als eingereicht, begründet es in `note` (10 bis 500 Zeichen); das Mitglied
+   liest die Begründung, und die Vorschau zeigt sie im Wortlaut. `description` ersetzt den Titel der
+   Auslage. Im Journal entsteht noch nichts. Liegt die Belegdatei schon fest in einem Haushaltsplan, lässt
+   sich eine eingereichte Auslage nicht mehr anerkennen; dann mit `receipt_attach` eine Ausgabe über genau
+   ihren Betrag zuordnen.
+   Derselbe Aufruf berichtigt eine anerkannte Auslage, solange sie nicht erstattet ist: Die Vorschau
+   nennt den bisherigen und den neuen Betrag. Ändert sich der Betrag, erhält das Mitglied einen Hinweis
+   mit beiden Beträgen; ohne neue `note` entfällt die bisherige Begründung. Weniger als schon gebucht
+   ist, lässt sich nicht anerkennen; genau dieser Betrag erledigt die Auslage.
+4. Auslage erstatten: `comvenio finance run entry expense_claim_settle --input '{"claim_id": "…",
+   "settlement_method": "CASH"}'`. `settlement_method` ist `CASH` (Kasse), `TRANSFER` (Bankkonto, nur
+   mit hinterlegter Bankverbindung) oder `OTHER` (mit `money_account_id`). Ohne `money_account_id`
+   zählt nur ein eigenes Geldkonto der Abteilung, zu der die Position gehört: bei `TRANSFER` ihr
+   Standardkonto, bei `CASH` ihre einzige Kasse. Gibt es das nicht eindeutig, verlangt der Connector
+   `money_account_id`; das Konto einer anderen Abteilung setzt er nie von selbst ein. Ohne
+   `settled_on` gilt der heutige Tag, ohne `budget_position_id` die Position aus Schritt 3. `note` wird
+   die Notiz der Buchung; die Vorschau zeigt sie im Wortlaut.
+   Erstattet wird der offene Betrag: der anerkannte abzüglich der Buchungen, die schon zu dieser
+   Auslage gehören. Die Vorschau nennt sie. Ist der offene Betrag nicht zu lesen oder nichts mehr
+   offen (`claim_nothing_open`), gibt es keine Bestätigung.
+5. Schritt 3 und 4 sind kritisch: `finance run` endet mit der Vorschau. Sie nennt Auslage, Betrag,
+   Position, beim Erstatten auch Geldkonto und Tag, und was im Journal geschieht. Erst `comvenio
+   action confirm …` führt den Schritt aus. Vorher liest der Connector den Stand erneut; hat er sich
+   geändert, endet die Bestätigung mit `CONFLICT` und es ist eine neue Vorschau nötig. Ist es die eigene
+   Auslage der angemeldeten Person, sagt es die Vorschau; entscheiden darf sie trotzdem.
+
+**Eine Erstattung ist stehen geblieben (`receipt_action_pending`).** `beleg-show` zeigt sie unter
+`pending_action` mit ihren Angaben. Nach etwa fünf Minuten Schritt 4 mit genau diesen Angaben wiederholen,
+auch an einem späteren Tag: denselben Tag (`settled_on`) und dasselbe Geldkonto (`money_account_id`)
+ausdrücklich angeben, die übrigen unverändert lassen.
+
+**Vielleicht schon bezahlt (`claim_maybe_paid`).** Wurde eine Auszahlung der Auslage storniert und steht
+seither im Journal der Abteilung eine Ausgabe, die zu keiner Auslage gehört, bucht der Dienst nicht. Die
+Meldung nennt jede dieser Buchungen mit Nummer, Tag, Betrag und `entry_id`, auch wenn Betrag oder Text
+nicht passen. Ob das Geld schon geflossen ist, beantwortet ein Mensch, nie ein Assistent:
+
+- **Ja, bezahlt:** den Beleg an diese Buchung hängen: `comvenio finance run entry receipt_attach
+  --input '{"scan_id": "…", "data": {"entry_id": "…"}}'`. Die Buchung bezahlt damit die Auslage, ganz
+  oder zum Teil: Die Vorschau nennt ihren Betrag und was danach offen bleibt. Für diesen Betrag folgt
+  keine Erstattung mehr, deshalb endet der Befehl mit der Vorschau; erst `comvenio action confirm …`
+  hängt den Beleg an. Trägt die Buchung schon einen eigenen Beleg oder liegt sie in einem anderen
+  Haushaltsplan, wird ihr nur die Auslage zugeordnet; die Buchung bleibt, wie sie ist. Liegt der Beleg
+  der Auslage noch im Belegeingang, zieht er fest in den Haushaltsplan der Buchung um. Ist die Buchung
+  der Auslage schon zugeordnet, sagt es die Meldung (`entry_pays_claim_already`), zu tun ist dann nichts.
+  Eine Umbuchung zwischen Konten oder Abteilungen und eine Bestandskorrektur bezahlen keine Auslage
+  (`entry_no_payout`).
+  Ein Beleg des Vereins, der keine Auslage ist, wird wie bisher gleich angehängt. „Nicht anhängbar“ in
+  der Meldung heißt: Die Buchung ist höher als der offene Betrag oder steht nicht auf einer Kasse oder
+  einem Bankkonto.
+- **Nein, etwas anderes:** Schritt 4 mit `"not_paid_by": ["<entry-id>"]` wiederholen (höchstens 1000).
+  Die Vorschau stellt die Frage noch einmal und nennt jede Buchung mit Nummer, Tag und Betrag; erst die
+  Bestätigung bucht. Passen nicht alle in den Satz, nennt er im CLI Anzahl und Summe, und jede einzelne
+  steht in der Ausgabe in `preview_effects` unter `not_paid_by`. Ein KI-Assistent zeigt nur den Satz: Dort
+  gibt es dann keine Bestätigung, und die Frage wird in der Comvenio-App beantwortet (Finanzen, „Belege“,
+  Bereich „Offene Erstattungen“). Passen nicht alle Buchungen in die Meldung, nennt der nächste Versuch
+  die übrigen; dafür alle bisher genannten in `not_paid_by` angeben.
+
+**Comvenio zahlt nichts aus.** Das Erstatten verbucht die Auszahlung nur: Das Geld übergibt oder
+überweist der Verein selbst. Im Journal entsteht eine Ausgabe mit eigener Nummer, die auf ihre
+Freigabe wartet (`comvenio finance entry-approve <entry-id>`). Der Beleg gehört danach zu dieser
+Buchung, und die Auslage ist erledigt. Wird die Buchung storniert, ist die Auslage wieder offen: Sie
+lässt sich neu erstatten, bei falschem Betrag vorher mit `receipt_approve_claim` berichtigen.
+
+**Der Beleg einer Auslage an einer weiteren Buchung.** Jede Ausgabe mit dem Beleg einer Auslage zählt
+als ihre Auszahlung und darf nicht höher sein als das, was noch offen ist. Das gilt beim Buchen von Hand
+(`entry-create`, `entry_create`), beim ungeplanten Buchen (`entry_create_unplanned`), wenn eine
+bestehende Buchung den Beleg bekommt (`entry-update`, `receipt`), und bei einer Kreditrate
+(`instalment_book`, Zins und Tilgung zusammen). Sonst lehnt der Dienst mit `claim_receipt_overbooked` ab
+und bucht nichts. Eine andere Ausgabe braucht ihren eigenen Beleg. Solange die Auslage offen ist, liegt
+ihr Beleg im Belegeingang; diese Wege enden dann mit `receipt_scan_open`, und zugeordnet wird er mit
+`expense_claim_settle` oder `receipt_attach`. Dasselbe meldet ein abgelehnter Beleg: Er lässt sich nicht
+mehr zuordnen, die Datei neu hochladen. Nur nach dem Storno einer Buchung mit diesem Beleg lässt
+sich die Auslage auch von Hand (`entry-create`, `entry_create`) neu buchen, höchstens über das, was offen
+ist (`amount_mismatch`).
+
+**Eine erstattete Auslage berichtigen.** Ihr anerkannter Betrag bleibt fest, solange die Auszahlung
+gebucht ist, und die Buchung lässt sich nicht über den offenen Betrag erhöhen (`amount_mismatch`). Der
+Weg: die Buchung mit `reverse` stornieren, den Betrag mit `receipt_approve_claim` berichtigen, mit
+`expense_claim_settle` neu erstatten. Wird die Buchung verkleinert, ist der Rest wieder offen. Lehnt
+der Dienst ab, nennt die Meldung den Grund und was zu tun ist.
 
 ### Steuerprofil führen
 
@@ -351,11 +454,68 @@ Feld nicht. Kennt der Dienst die Prüfroute noch nicht, schreibt die CLI keinen 
 und Bestätigung, wird nichts geschrieben (`CONFLICT` oder `closed_period_confirmation_required`);
 dann eine neue Vorschau anfordern.
 
+**Beleg, Kasse und Steuerhinweis** (Vertrag finanz-fluss v1.5). Verschiebt ein Vermerk Geld in ein
+**geprüftes** Jahr oder aus ihm, braucht er einen Beleg (`receipt_file_id`, etwa den Kontoauszug);
+ein Vermerk innerhalb des Jahres braucht keinen. Ein Vermerk darf das Kassenbuch eines
+abgeschlossenen Jahres an keinem Tag neu oder tiefer unter null bringen. Und er darf einem von Hand
+eingetragenen Anfangsbestand des Folgejahres nicht widersprechen (finanz-fluss v1.7), etwa weil das Konto
+im abgeschlossenen Jahr des Zahlungstags noch keinen eigenen Stand hat oder dieses Jahr erst nach dem
+Folgejahr erfasst wurde. Der Weg führt über dieses Jahr und die abgeschlossenen Jahre danach
+(wiedereröffnen lassen, Anfangsbestand prüfen, Zahlungstag erfassen, der Reihe nach wieder
+abschließen). Wiedereröffnen kann nur Comvenio; bitte den Support darum. Verhindert ein genehmigter Kassenbericht
+das Wiedereröffnen oder den neuen Abschluss, bleibt der Zahlungstag, wie er ist. Alle drei Gründe meldet schon die
+Vorschau: Sie bietet dann keine Bestätigung an, sendet nichts und nennt den Code
+(`payment_day_in_closed_period`, `payment_date_receipt_required` oder `cash_negative`) mit einem Satz, etwa „Ein Vermerk, der Geld
+in das geprüfte Jahr 2022 oder aus ihm verschiebt, braucht einen Beleg (receipt_file_id), etwa den
+Kontoauszug. Nichts wurde geschrieben.“ Berührt ein erlaubter Vermerk eine Kasse, sagt die
+Vorschau, dass sich die Tagesbestände im Kassenbuch des Jahres ändern und kein Tag unter null
+fällt. Verschiebt er Geld in ein abgeschlossenes Jahr oder aus ihm, steht in der Vorschau der
+bedingte Hinweis auf § 153 Abs. 1 AO (ggf. § 63 Abs. 3 AO) in Kurzform; den vollen Satz des
+Finanzdienstes zeigen die Angaben der Vorschau (`preview_effects`, `tax_note`). Lehnt der Dienst
+erst beim Bestätigen mit einem der drei Codes ab, hat sich der Stand seit der Vorschau geändert;
+nichts wurde geschrieben, bitte eine neue Vorschau anfordern. Kennt der Finanzdienst diese
+Prüfung noch nicht, schreibt die CLI keinen Vermerk, der ein abgeschlossenes Jahr berührt
+(`CONFLICT`).
+
+**Kurzform und Folgejahr** (Vertrag finanz-fluss v1.6 § 3, § 2.11). Der Satz der Bestätigung hat
+höchstens 1.000 Zeichen. Ist die volle Form länger (mehrere Jahre oder Konten, Stornopaar, Gruppe),
+zeigt die Vorschau die Kurzform: dieselben Hinweise je Jahr mit allen Beträgen, Konten, Jahren und
+Prüfständen, kurze Schlusssätze und einen Satz zum Vorgang, etwa „Vorgang: Vermerk Tag zum
+30.12.2022 an Buchung Nr. 101 (Ausgabe 10,00 €); Einzelheiten in effects.“ Eine Gruppe steht dort
+als Anzahl mit Summe („mit 30 Mitgliedern (Summe …)“); jedes Mitglied mit Nummer und Betrag zeigen
+die Angaben der Vorschau (`preview_effects`, Vertrag finance-payment-notes-cli v1.1). Gekürzt wird
+nie durch Abschneiden: Gezeigt wird immer eine der beiden vollständig gebauten Formen. Passt auch
+die Kurzform nicht, gibt es keine Bestätigung (`CONFLICT`, `closed_period_hint_too_long`); dann den
+Vorgang in kleinere Schritte teilen. Ändert ein Vermerk über die Eröffnung auch den Endbestand eines
+abgeschlossenen Folgejahres, nennt die Vorschau es mit „Achtung: Damit ändert sich die Eröffnung des
+geprüften Jahres 2023 um -10,00 € (…)“ oder hängt „, Eröffnung …“ an den Hinweis des Jahres an;
+bestätigt werden alle genannten Jahre.
+
+**Storno ins abgeschlossene Jahr** (Vertrag finanz-fluss v1.6 § 2.10, § 4 Nr. 2, v1.7). Ein Storno folgt
+dem Zahlungstag der Buchung. Ändert es dadurch den Endbestand eines abgeschlossenen Jahres gegenüber
+dessen Abschluss, gilt derselbe Schutz wie für einen Vermerk: Die Vorschau von `cai.finance.25.entry_correction`
+(`reverse`), `cai.finance.24.money_account` (`transfer_reverse`), `cai.finance.27.department_transfer`
+(`reverse`) und `cai.finance.47.document_group` (`reverse`) fragt die Prüfroute des Finanzdienstes,
+nennt das Jahr des Zahlungstags mit „Achtung: Das Storno ändert den Endbestand des geprüften Jahres 2022
+um -10,00 € (…)“ und ein Folgejahr über die Eröffnung mit „Achtung: Damit ändert sich die Eröffnung
+…“; erst `comvenio action confirm` sendet die bestätigten Jahre. Das gilt auch, wenn nur ein Folgejahr
+betroffen ist, das nach einem Vermerk abgeschlossen wurde; der Hinweis nennt dann nur die Eröffnung.
+Bei einem geprüften Jahr braucht das Storno einen Beleg: das neue Eingabefeld `receipt_file_id` der
+vier Operationen. Kennt der Finanzdienst die Prüfroute noch nicht, läuft das Storno wie bisher; einen
+mitgegebenen Beleg speichert er dann nicht am Storno, und die Vorschau sagt das vor der Bestätigung.
+Dasselbe gilt für einen Beleg an einem Storno, das den Endbestand keines abgeschlossenen Jahres gegenüber
+dessen Abschluss ändert: Der Finanzdienst speichert ihn nicht. `comvenio finance run` hält in allen diesen Fällen nach der Vorschau an und nennt unter `next_step` den Befehl
+zur Bestätigung; ein Storno ohne abgeschlossenes Jahr bucht es in einem Schritt. Ein älteres CLI, das hier
+nicht anhält, bekommt keine Bestätigung (`CONFLICT`, `cli_update_required`): das CLI aktualisieren.
+
 Im Abgleich der Geldkonten (`cai.finance.24.money_account`, `reconciliation`) und im Ergebnis des
 Plans (`cai.finance.28.plan_result`) erscheinen dazu `post_close_notes_cents`,
 `period_post_close_notes_cents`, `difference_open_cents`, `unexplained_difference_cents` und
 `deviates_unexplained`; die Überleitung (`reconciliation`) nennt an `explained_deviations[]`
-`direction`, `entry_plan_id` und `closed_period_confirmed`.
+`direction`, `entry_plan_id`, `closed_period_confirmed`, `moving_correction_id` und, am Eintrag eines
+Stornos, `reversal_of_entry_id`. Den Grund
+(`reason`) einer erklärten Abweichung gibt die CLI nicht aus, bei keiner Art; auf ihn verweist
+`correction_id`.
 
 ### Anfangsbestand berichtigen (Bestandskorrektur)
 
@@ -394,9 +554,11 @@ eine Korrektur nur als Ganzes (`cai.finance.25.entry_correction` mit `reverse`).
 
 ### Kassenprüfung zuweisen
 
-Wer die Vereinsfinanzen verwaltet, weist einem Mitglied ein Haushaltsjahr zur Kassenprüfung zu,
-sieht die Zuweisungen und beendet sie. Alle drei Schritte setzen das Recht „Finanzen verwalten“
-voraus (auch das Lesen der Liste) und gelten für den ganzen Verein, nicht für eine Abteilung.
+Wer die Vereinsfinanzen verwaltet, weist einem Mitglied oder einer Person ohne Konto (siehe
+„Prüfer ohne Konto“) ein Haushaltsjahr zur Kassenprüfung zu, sieht die Zuweisungen und beendet
+sie. Alle Schritte setzen das Recht „Finanzen verwalten“ voraus (auch das Lesen der Liste) und
+gelten für den ganzen Verein, nicht für eine Abteilung. Die Kennung der Zuweisung steht hinter der
+Operation (`… end <zuweisungs-id>`) oder als `assignment_id` in `--input`.
 
 1. Zuweisungen lesen: `comvenio finance run audit-assignment list` (mit
    `--input '{"include_ended": true}'` auch beendete und abgelaufene). Die Zeile nennt Jahr und
@@ -412,8 +574,10 @@ voraus (auch das Lesen der Liste) und gelten für den ganzen Verein, nicht für 
 3. Zuweisen: `comvenio finance run audit-assignment create --input '{"finance_plan_id": "…",
    "user_id": "…", "valid_until": "2027-03-31"}'`. Die Person muss Mitglied des Vereins sein, der
    Plan darf kein Entwurf sein, und der letzte Tag liegt frühestens heute und höchstens 12 Monate
-   in der Zukunft. Je Person und Plan gibt es nur eine wirksame Zuweisung; verlängern heißt
-   beenden und neu zuweisen. Der Befehl endet mit der Vorschau und nennt unter `next_step` den
+   in der Zukunft. Je Person und Plan gibt es nur eine wirksame Zuweisung; mehr Zeit gibt
+   `comvenio finance run audit-assignment extend <zuweisungs-id> --until 2027-06-30` (die Zuweisung
+   bekommt dabei eine neue Kennung). `create` und `extend` nehmen den letzten Tag mit `--until`,
+   `create` den Plan mit `--plan`. Der Befehl endet mit der Vorschau und nennt unter `next_step` den
    Befehl `comvenio action confirm …`; erst die Bestätigung schreibt. Die Vorschau rechnet
    `may_confirm` aus: ob die Person als unabhängig gilt und ob `valid_until` nach dem Ende des
    Zeitraums (`period_end`) des Plans liegt; sonst steht in `confirm_hints` der Grund und der Text
@@ -429,6 +593,76 @@ voraus (auch das Lesen der Liste) und gelten für den ganzen Verein, nicht für 
    '{"assignment_id": "…"}'`, höchstens dreimal je Zuweisung (danach `audit_notice_limit`); eine
    beendete Zuweisung ergibt `audit_assignment_ended`. Der Hinweis ist kein Zugang.
 
+#### Prüfer ohne Konto
+
+Eine Person ohne Konto bei Comvenio prüft über einen Prüflink mit Code. Der Link geht per E-Mail an
+sie; den Code gibst du ihr selbst, persönlich oder am Telefon. An einen verbundenen KI-Assistenten
+gibt Comvenio den Code nicht heraus: Das Zuweisen einer Person ohne Konto und `reissue` gehen nur im
+CLI und in der Web-App (`audit_link_code_cli_only`), alle anderen Schritte auch über den Assistenten.
+Das schützt nicht, wenn ein KI-Agent das CLI auf deinem Rechner selbst bedient: Er sieht die Ausgabe
+und damit den Code. Führe `create` und `reissue` dann selbst in einem eigenen Terminal aus.
+
+1. Zuweisen: `comvenio finance run audit-assignment create --plan <plan-id> --name "Erika Muster"
+   --email erika@example.org --appointment-basis "Mitgliederversammlung 14.03.2026, TOP 5" --until
+   2027-03-31`. `--appointment-basis` nennt den Beschluss, mit dem die Person bestellt wurde (3 bis
+   300 Zeichen). Der Befehl endet mit der Vorschau; sie nennt Name, Beschluss und Enddatum, nie die
+   E-Mail-Adresse. Ob die Person unabhängig ist, prüft Comvenio erst beim Anlegen: `may_confirm`
+   ist deshalb `null`, oder `false`, wenn sie schon wegen des Enddatums nicht bestätigen kann.
+2. **Der Code erscheint genau einmal:** in der Antwort auf `comvenio action confirm …`, unter
+   `link.code`. Er wird nirgends gespeichert; auch eine Wiederholung mit demselben Schlüssel nennt
+   ihn nicht mehr. Notiere ihn und gib ihn nicht per E-Mail weiter. Ging er verloren:
+   `comvenio finance run audit-assignment reissue <zuweisungs-id>`. Blieb die Antwort aus
+   (`OUTCOME_UNKNOWN`), leg die Person nicht noch einmal an: erst mit `… list --kinds LINK` nachsehen,
+   ob sie schon zugewiesen ist, dann `reissue`.
+   `notice` sagt, ob die E-Mail mit dem Link hinausging: `QUEUED` heißt übergeben. Bei `FAILED` oder
+   `NOT_CONFIGURED` hat die Person vermutlich keinen Link; `reissue` sendet einen neuen mit neuem Code.
+3. Neu senden: `reissue` erzeugt einen neuen Link und einen neuen Code; der bisherige Link gilt
+   sofort nicht mehr und offene Sitzungen enden. Der Befehl bestätigt selbst und zeigt den Code
+   einmal. Das geht höchstens fünfmal je Zuweisung (danach `audit_link_reissue_limit`). `notice` gilt
+   nur für Mitglieder mit Konto (`audit_link_use_reissue`).
+4. Liste: `comvenio finance run audit-assignment list --kinds ACCOUNT,LINK`. Ohne `--kinds` stehen
+   nur Zuweisungen an Mitglieder mit Konto darin. Eine Person ohne Konto hat `user_id: null`, dazu
+   `auditor_name`, `auditor_email`, `appointment_basis`, den Stand des Links (`link.link_state`:
+   `ISSUED` ausgestellt, `REDEEMED` geöffnet, `LOCKED` gesperrt, `EXPIRED`, `REVOKED`), des Geräts
+   (`device_state`) und eine Zusammenfassung der Zugriffe.
+5. Vier Augen: Führt der Verein verschlüsselte Finanzdaten, gibt eine zweite Person das Gerät frei,
+   nicht wer den Code kennt. `four_eyes_possible` sagt, ob es eine solche Person gibt. Vor dem
+   Anlegen steht dort `null` (oder `true`, wenn der Verein die Regel abgeschaltet hat), die Antwort
+   nennt den genauen Wert. Steht in `hints` `FOUR_EYES_NOT_POSSIBLE`, gibt es keine zweite Person, die
+   freigeben darf: Berechtige eine („Finanzen verwalten“ und eigener Zugang zum Finanzschlüssel) oder
+   schalte die Regel ab (siehe unten). Das Gerät einer Person ohne Konto gibst du in der Web-App frei, weil dazu
+   eine Erklärung gehört; `comvenio finance grant` geht dafür nicht.
+6. Ein Gerät entfernen: `comvenio finance run audit-assignment device-remove <zuweisungs-id>
+   <geräte-id>`. Es lässt sich nicht wieder freigeben; die Person meldet ein neues an. Die Kennung
+   eines wartenden Geräts nennt `comvenio finance grant`, die eines freigegebenen `access-events`
+   (Art `DEVICE_APPROVED`, sobald einzelne Zugriffe sichtbar sind). Solange die Kennung eines
+   freigegebenen Geräts nicht sichtbar ist, entfernst du es in der Web-App.
+7. Zugriffe ansehen: `… access-summary <zuweisungs-id>` zeigt die Zusammenfassung, `…
+   access-events <zuweisungs-id> --kinds READ,BUNDLE` einzelne Zugriffe (mit `--input
+   '{"limit": 100, "before": "…"}'` weiter zurück). Solange die Prüfung läuft, hält Comvenio die
+   einzelnen Zugriffe zurück (`detail_visible: false`), wenn der Verein das nicht anders einstellt.
+   Beides gibt es auch für Mitglieder mit Konto. Nach der Aufbewahrungsfrist löscht Comvenio die
+   einzelnen Zugriffe: Dann nennt `purged_at` den Tag, und `redeem_count` ist leer (`null`), nicht 0.
+
+Steht für denselben Plan schon eine Person mit ähnlichem Namen, lehnt Comvenio mit
+`audit_auditor_name_similar` ab und nennt den ähnlichen Namen. Sieh erst mit `… list --kinds
+ACCOUNT,LINK` nach: Ist es dieselbe Person, etwa aus einem Versuch, dessen Antwort ausblieb, leg sie
+nicht noch einmal an, sondern nutze `extend` oder `reissue`. Nur für eine andere Person wiederholst du
+den Befehl mit `--confirm-similar-name`.
+
+Drei Einstellungen des Vereins gehören dazu (`comvenio finance run settings show`, ändern mit
+`comvenio finance run settings update --input '{"data": {"audit_person_retention_years": 3}}'`):
+`audit_link_four_eyes` (Vier-Augen-Freigabe des Geräts), `audit_access_detail_visibility`
+(`AFTER_END` oder `ALWAYS`: ab wann einzelne Zugriffe sichtbar sind) und
+`audit_person_retention_years` (1 bis 10 Jahre bis zum Löschen der Angaben zur Person). Das
+Vier-Augen-Prinzip schaltet `update` nur ein. Abschalten ist ein eigener Schritt mit Bestätigung:
+`comvenio action call cai.finance.23.settings --input '{"operation":"four_eyes_off"}'` zeigt die
+Folgen und endet mit der Vorschau. Nimm dafür nicht `finance run`: Eine ältere Fassung des CLI
+bestätigt den Schritt dort sofort selbst. Kennt
+Comvenio ein gesendetes Feld noch nicht, meldet der Befehl „Feld nicht übernommen“
+(`FIELD_NOT_SAVED`). Den Prüflink selbst öffnet die Person im Browser; im CLI gibt es dafür keinen
+Zugang.
+
 **`has_finance_right`:** `true` heißt, die Person hat daneben ein Finanzrecht (im ganzen Verein
 oder an einer Abteilung). Die Zuweisung begrenzt sie dann nicht: Sie sieht weiter, was dieses
 Recht erlaubt. Die Ausgabe sagt es zusätzlich in `finance_right_note`. Wer wirklich nur ein Jahr
@@ -436,7 +670,8 @@ sehen soll, braucht ein Konto ohne Finanzrolle. Die Prüferansicht selbst (`GET 
 Teil des CLI.
 
 Bleibt die Zuweisung aus, nennt der Befehl den Grund als Code: `audit_plan_is_draft` (Plan im
-Entwurf), `audit_assignment_exists` (es gibt schon eine wirksame), `audit_evidence_pending` (der
+Entwurf), `audit_assignment_exists` (es gibt schon eine wirksame; `extend` gibt mehr Zeit, `reissue`
+einen neuen Link mit Code), `audit_evidence_pending` (der
 Nachweis der Umstellung auf den Zahlungstag fehlt noch; er entsteht, wenn eine Person mit
 Schreibrecht die Finanzdaten entsperrt),
 `audit_assignment_ended` (schon beendet oder abgelaufen), `audit_assignment_date_invalid` (letzter
@@ -447,8 +682,10 @@ Grund steht in der Meldung).
 Das Kennzeichen „Haushaltsjahr geprüft“ setzt nur noch, wer eine wirksame, unabhängige
 Zuweisung für den Plan hat (`audit_label_assignee_only`, 403, bei `plan-period audit_label_set`
 und `finance pruefung --kennzeichnen`), und erst nach dem Ende des Zeitraums
-(`plan_period_not_ended`, 409). Jede Person bestätigt für sich; der Plan gilt als geprüft, wenn
-die Zahl der Bestätigungen die Einstellung des Vereins erreicht.
+(`plan_period_not_ended`, 409). Zum Bestätigen gehört die Erklärung der eigenen Unabhängigkeit, und
+die gibt die Person nur in der Web-App ab: Im CLI endet der Schritt auch für sie mit
+`audit_independence_declaration_required` (422). Jede Person bestätigt für sich; der Plan gilt als
+geprüft, wenn die Zahl der Bestätigungen die Einstellung des Vereins erreicht.
 
 ### Umsatzsteuer: Klärfälle, Erklärungen und Aufteilungsschlüssel
 
@@ -550,14 +787,13 @@ comvenio finance position-create --year 2026 --name Sommerfest --category Feste 
 comvenio finance entry-create <position-id> --description "Getränke" --expense 4550 --date 2026-07-01
 comvenio finance entry-approve <entry-id> --notes "Beleg liegt vor"
 comvenio finance summary --year 2026 --department <department-id>
-comvenio finance pruefung --year 2025 --kennzeichnen --notes "Kassenprüfung" --idempotency-key <uuid>
+comvenio finance pruefung --year 2025 --out pruefung-2025
 ```
 
 `--idempotency-key <uuid>` hält einen Schreibschritt fest: Wer denselben Aufruf mit demselben
 Schlüssel wiederholt, bekommt 24 Stunden lang das erste Ergebnis statt einer zweiten Wirkung.
-Den Schlüssel nehmen `finance run`, die Kurzbefehle (etwa `entry-create`, `beleg-buchen`) und
-`finance pruefung --kennzeichnen`. `pair`, `unpair`, `key-status`, `grant`, `belege` und `pruefung`
-ohne `--kennzeichnen` lehnen ihn ab, bevor etwas gesendet wird.
+Den Schlüssel nehmen `finance run` und die Kurzbefehle (etwa `entry-create`, `beleg-buchen`). `pair`,
+`unpair`, `key-status`, `grant`, `belege` und `pruefung` lehnen ihn ab, bevor etwas gesendet wird.
 
 ## Begriffe und Zusammenhänge
 
@@ -892,9 +1128,9 @@ Zweck: Der Arbeitsplatz des Kassiers für alles, was als Beleg hereinkommt: zuor
 - `cai.finance.20.entry_approve` — approve (ändern mit Bestätigung) · Scopes: `finance.write`
 - `cai.finance.21.plan_period` — list, create, show, update, positions, position_create, summary, journal, entries_without_receipt, sphere_report, audit_check, audit_labels, audit_label_set, dashboard (lesen, ändern) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.22.plan_lifecycle` — close, next_period (ändern mit Bestätigung) · Scopes: `finance.write`
-- `cai.finance.23.settings` — show, update (lesen, ändern) · Scopes: `finance.read`, `finance.write`
+- `cai.finance.23.settings` — show, update, four_eyes_off (lesen, ändern, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.24.money_account` — list, create, update, opening, opening_versions, cash_book, reconciliation, grants, grant_set, grant_revoke, transfers, transfer_show, transfer_create, transfer_reverse, shortfalls, shortfall_show, shortfall_versions, shortfall_assign, shortfall_resolve, shortfall_reopen, opening_correction_position, opening_correction, booking_accounts (lesen, ändern, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
-- `cai.finance.25.entry_correction` — entry_create, entry_create_unplanned, reverse, receipt, versions, receipt_scan_create, receipt_candidates, receipt_attach, receipt_book, receipt_reject, receipt_event_set, receipt_withdraw, receipt_file, position_link_set, position_link_remove, flow_link_set, flow_link_remove, classification, flow_versions, entry_reassign, tax_sphere, entry_vat, vat_default, objection_create, objections, objection_withdraw (ändern, ändern mit Bestätigung, lesen) · Scopes: `finance.write`, `finance.read`
+- `cai.finance.25.entry_correction` — entry_create, entry_create_unplanned, reverse, receipt, versions, receipt_scan_create, receipt_candidates, receipt_attach, receipt_book, receipt_reject, receipt_event_set, receipt_withdraw, receipt_analyze, receipt_approve_claim, expense_claim_settle, receipt_file, position_link_set, position_link_remove, flow_link_set, flow_link_remove, classification, flow_versions, entry_reassign, tax_sphere, entry_vat, vat_default, objection_create, objections, objection_withdraw (ändern, ändern mit Bestätigung, lesen) · Scopes: `finance.write`, `finance.read`
 - `cai.finance.26.cash_report` — list, create, show, submit, reject, entries, deviations, approve_entries, approve, tax_report (lesen, ändern, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.27.department_transfer` — list, account_choices, show, create, confirm, reject, withdraw, reverse (lesen, ändern, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.28.plan_result` — result, reconciliation, open_items, open_item_create, open_item_update, open_item_delete, resolutions, resolution_create, resolution_update, resolution_delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
@@ -916,7 +1152,7 @@ Zweck: Der Arbeitsplatz des Kassiers für alles, was als Beleg hereinkommt: zuor
 - `cai.finance.45.payment_date_probe` — report (lesen) · Scopes: `finance.read`
 - `cai.finance.46.payment_date` — show, set, note (lesen, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.47.document_group` — show, create, add, replace, remove, dissolve, approve, reverse, note (lesen, ändern mit Bestätigung, ändern) · Scopes: `finance.read`, `finance.write`
-- `cai.finance.48.audit_assignment` — list, create, end, notice, candidates (lesen, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
+- `cai.finance.48.audit_assignment` — list, create, end, notice, reissue, extend, device_remove, access_summary, access_events, candidates (lesen, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.49.tax_clarification` — list, show, versions, resolve, reopen (lesen, ändern mit Bestätigung, ändern) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.50.tax_declaration` — list, show, create, update, delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.51.input_tax_key` — list, show, turnover_suggestion, create, update, delete, finalize (lesen, ändern, ändern mit Bestätigung) · Scopes: `finance.read`, `finance.write`

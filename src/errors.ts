@@ -10,6 +10,7 @@ import {
   publicCopyKeys,
   publicErrorCode,
   publicFieldNames,
+  publicRefusalNotes,
   publicLiveRefusal,
   publicVisibilityRefusal, type VisibilityRefusal,
   type LiveRefusal,
@@ -26,21 +27,25 @@ import { ConnectorClientError } from "./mcp/client.ts";
 /**
  * An error the CLI raises itself with a known public code. `detail` is the
  * CLI's own sentence shown under the catalog sentence; `required_scopes`
- * feeds the login command of SCOPE_REQUIRED.
+ * feeds the login command of SCOPE_REQUIRED. The message stays inside, some are only a technical
+ * reason; with `explains` it is a sentence for the person and stands in place of the catalog's
+ * general cause (B-2026-12-22-28-384).
  */
 export class PublicCliError extends Error {
   readonly detail: string | undefined;
   readonly required_scopes: readonly string[];
+  readonly explains: boolean;
 
   constructor(
     readonly code: PublicErrorCode,
     message: string,
-    options: { detail?: string; required_scopes?: readonly string[] } = {},
+    options: { detail?: string; required_scopes?: readonly string[]; explains?: boolean } = {},
   ) {
     super(message);
     this.name = "PublicCliError";
     this.detail = options.detail;
     this.required_scopes = options.required_scopes ?? [];
+    this.explains = options.explains ?? false;
   }
 }
 
@@ -62,6 +67,11 @@ export type CliPublicError = PublicError & {
    * certainly (a UUID). Shown as its own line and in --json.
    */
   saved_id?: string;
+  /**
+   * The connector's own sentences of a refusal (finanz-fluss v1.5 § 6 no. 3, no. 5), built from
+   * checked fields; they take the place of the catalog's cause and stand in --json.
+   */
+  notes?: string[];
   /** FIELD_NOT_SAVED: the sent fields the read-back did not show (field names only). */
   fields?: string[];
   /** COPY_KEY_NOT_SHOWN and copy_value_invalid (event-copy v1 § 5.2): the refused keys, at most 10. */
@@ -115,6 +125,7 @@ export function toPublicError(
   let fields: string[] = [];
   let keys: string[] = [];
   let eventId: string | undefined;
+  let notes: string[] = [];
   let live: LiveRefusal | undefined;
   let visibility: VisibilityRefusal | undefined;
 
@@ -146,6 +157,8 @@ export function toPublicError(
       // The texts of the event page (event-copy v1 § 5.2): key names and the festival root, checked.
       if (code === "COPY_KEY_NOT_SHOWN" || code === "VALIDATION_FAILED") keys = publicCopyKeys(data.keys);
       if (code === "VALIDATION_FAILED" && typeof data.event_id === "string" && SAVED_ID_ANY.test(data.event_id)) eventId = data.event_id;
+      // finanz-fluss v1.5 § 6 no. 3, no. 5: the sentences of a payment-date note refused before or at the confirmation.
+      if (code === "VALIDATION_FAILED" || code === "CONFLICT") notes = publicRefusalNotes(data.notes, data.detail);
     } else {
       // Older tool answers carry only `error`; JSON-RPC errors only the internal `code`.
       const internal = typeof data?.error === "string"
@@ -174,7 +187,7 @@ export function toPublicError(
   // the run (COMVENIO_DEBUG=1 prints the stack next to it).
   if (code === "UNKNOWN_ERROR" && requestId === null) requestId = randomUUID();
 
-  const rendered = renderPublicError({
+  const general = renderPublicError({
     code,
     lang: options.lang,
     request_id: requestId,
@@ -189,6 +202,7 @@ export function toPublicError(
     keys,
     event_id: eventId ?? null,
   });
+  const rendered = error instanceof PublicCliError && error.explains ? { ...general, cause: cleanDetail(error.message) } : general;
   if (code === "FIELD_NOT_SAVED" && (fields.length > 0 || savedId !== undefined)) {
     // After a create: the entry exists; the field is set on it by a change (v1.5.3 § 2).
     const created = savedId === undefined ? {} : { saved_id: savedId, detail: options.lang === "en" ? `Created, ID: ${savedId}` : `Angelegt, Kennung: ${savedId}` };
@@ -218,6 +232,10 @@ export function toPublicError(
     return { ...rendered, ...copyExtras, ...(line ? { detail: line } : {}) };
   }
   const cleaned = detail ? cleanDetail(detail) : "";
+  if (notes.length > 0) {
+    const withNotes = { ...rendered, cause: notes.join(" "), notes };
+    return cleaned ? { ...withNotes, detail: cleaned } : withNotes;
+  }
   // A machine grant cannot run `comvenio login`: the way out is the grant in the club
   // settings (the detail line says so), never a browser sign-in.
   const result = code === "AUTH_REQUIRED" && options.machine_grant ? { ...rendered, next_command: null } : rendered;

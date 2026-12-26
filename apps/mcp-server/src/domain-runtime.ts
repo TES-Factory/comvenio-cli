@@ -9,10 +9,12 @@ import type {
 import { isUnreadableSuccess, type ComvenioApiClient } from "@comvenio/comvenio-client";
 import {
   ACTION_CONFIRM_INPUT_SCHEMA,
+  CLI_UPDATE_REQUIRED,
   CONFIRMATION_WIDGET_SCHEMA,
   createConnectorError,
   createProviderNeutralResult,
   isConnectorError,
+  needsNewerCli,
   type ImageContent,
   type JsonValue,
   type OAuthScope,
@@ -104,6 +106,7 @@ import { hasK11OperationHandler } from "./tools/supply-menu-shopping/handlers.ts
 import { hasK12OperationHandler } from "./tools/content-homepage-news-data/handlers.ts";
 import { hasK13OperationHandler } from "./tools/sponsor-marketing/handlers.ts";
 import { hasK14OperationHandler, isAnswerWithheld } from "./tools/finance/handlers.ts";
+import { auditUnknownOutcome, storedAuditExtendResult, storedAuditLinkResult } from "./tools/finance/audit-link.ts";
 
 type ActionRisk = "read" | "reversible_write" | "critical_write";
 
@@ -343,10 +346,17 @@ const FREE_PREVIEW_PATH = /^\/clubs\/([0-9A-Fa-f-]{36})\/tax-profiles\/\d{4}\/re
 // finanz-fluss v1.4 § 2 no. 3: the check route of a payment-date note runs the way of the note up
 // to its check point and always rolls back — no link, version, log or deviation row. Its body is
 // the body of the note; the club check of entry or group ran before (preflight of the preview).
-const FREE_CHECK_PATH = /^\/(?:entries|document-groups)\/[0-9A-Fa-f-]{36}\/payment-date-correction\/check$/u;
+// finanz-fluss v1.6 § 2.10 no. 5: the same for the check route of a reversal of an entry or a group.
+const FREE_CHECK_PATH = /^\/(?:entries|document-groups)\/[0-9A-Fa-f-]{36}\/(?:payment-date-correction|reverse)\/check$/u;
+// finanz-fluss v1.6 § 2.10 no. 5: the check route of a reversal of a transfer, bound to the club of the call.
+const FREE_TRANSFER_CHECK_PATH = /^\/clubs\/([0-9A-Fa-f-]{36})\/(?:account|department)-transfers\/[0-9A-Fa-f-]{36}\/reverse\/check$/u;
 export function writesNothing(request: Parameters<ComvenioApiClient["request"]>[0]): boolean {
   if (request.writes_nothing === true && request.method === "POST" && request.redirect === "manual" && request.service === "finance"
     && request.query === undefined && FREE_CHECK_PATH.test(request.path)) return true;
+  const transferClub = FREE_TRANSFER_CHECK_PATH.exec(request.path)?.[1];
+  if (request.writes_nothing === true && request.method === "POST" && request.redirect === "manual" && request.service === "finance"
+    && request.query === undefined && transferClub !== undefined && typeof request.context.club_id === "string"
+    && transferClub.toLowerCase() === request.context.club_id.toLowerCase()) return true;
   const club = FREE_PREVIEW_PATH.exec(request.path)?.[1];
   return request.writes_nothing === true && request.method === "POST" && request.redirect === "manual"
     && request.service === "finance" && request.query === undefined
@@ -366,6 +376,11 @@ const WRITE_STEP_PARTIAL = "write_step_partial";
  * link, so a repeat names the preview to revoke instead of handing out the token again.
  */
 const STORED_RESULT: Readonly<Record<string, (result: JsonValue) => JsonValue>> = {
+  // finance-audit-assignment v2 § 8.2: the code of the audit link stands in one answer only; the
+  // store keeps the assignment without code and e-mail, and a repeat names reissue as the way on.
+  "cai.finance.48.audit_assignment:create": storedAuditLinkResult,
+  "cai.finance.48.audit_assignment:reissue": storedAuditLinkResult,
+  "cai.finance.48.audit_assignment:extend": storedAuditExtendResult,
   // The exact venue is read under the rights of the moment, never replayed from the store: a
   // repeat answers the write without it (event-weather-proxy v1.1 § 6; codex CLI 2026-12-08, finding 2).
   "cai.event.04.update:update": (result) => {
@@ -1136,6 +1151,13 @@ const PREVIEW_EFFECTS_OF_OPERATION_IN_META: ReadonlySet<string> = new Set([
   // finanz-fluss v1.4 § 3 no. 1: the closed plans a payment-date note touches (closed_periods,
   // closed_plan_ids) travel beside the hint of the sentence.
   "cai.finance.46.payment_date:note", "cai.finance.47.document_group:note",
+  // finanz-fluss v1.6 § 4 no. 2: the closed plans a reversal touches, and the members of a group (payment-notes-cli v1.1 § 2).
+  "cai.finance.25.entry_correction:reverse", "cai.finance.24.money_account:transfer_reverse",
+  "cai.finance.27.department_transfer:reverse", "cai.finance.47.document_group:reverse",
+  // belegerfassung-03 § 4.4, -05 § 4.3: the CLI stops on the effect claim_payment of receipt_attach; the entries of not_paid_by
+  // and payouts and a long note stand here one by one when the sentence cannot hold them (expense-claims.ts).
+  "cai.finance.25.entry_correction:receipt_attach", "cai.finance.25.entry_correction:receipt_approve_claim",
+  "cai.finance.25.entry_correction:expense_claim_settle",
 ]);
 
 function confirmationWidgetResult(input: {
@@ -1495,6 +1517,7 @@ function executionError(
   effect: "read" | "write",
   actionId?: string,
   phase?: DomainCallPhase,
+  unknownOutcomeReason: string | null = null,
 ): CallToolResult {
   // The write is saved and held (2xx, result stored under the key): whatever failed after it —
   // in every tool set the check of the answer against the output schema — is no unknown outcome
@@ -1502,7 +1525,20 @@ function executionError(
   // homepage-datenanker v1.5.3: a sent field the read-back did not show, without lock.
   if (phase?.not_saved) return fieldNotSavedResult(context, phase.not_saved.fields, phase.not_saved.created_id);
   if (phase?.saved) return savedResponseUnreadable(context, phase.saved.saved_id);
-  return publicToolError(context, publicOrigin, error, effect, actionId);
+  return publicToolError(context, publicOrigin, error, effect, actionId, unknownOutcomeReason);
+}
+
+/** The way on after an unknown outcome, for the steps where "check the state" alone would mislead. */
+const UNKNOWN_OUTCOME_REASON: Readonly<Record<string, (input: JsonValue) => string | null>> = {
+  "cai.finance.48.audit_assignment:create": (input) => auditUnknownOutcome("create", input),
+  "cai.finance.48.audit_assignment:reissue": (input) => auditUnknownOutcome("reissue", input),
+  // A payout recorded or not: never pay or approve again before the receipt was looked at.
+  "cai.finance.25.entry_correction:receipt_analyze": () => "receipt_analyze_unknown",
+  "cai.finance.25.entry_correction:receipt_approve_claim": () => "receipt_approve_claim_unknown",
+  "cai.finance.25.entry_correction:expense_claim_settle": () => "expense_claim_settle_unknown",
+};
+function unknownOutcomeReason(actionId: string, operation: string | undefined, input: JsonValue): string | null {
+  return UNKNOWN_OUTCOME_REASON[`${actionId}:${operation}`]?.(input) ?? null;
 }
 
 function asToolSet(value: unknown): DomainToolSet {
@@ -2071,7 +2107,7 @@ export function registerFullDomainRuntime(input: {
             "comvenio/actionId": definition.action_id,
             securitySchemes: structuredClone(securitySchemes),
           },
-        }, async (arguments_) => {
+        }, async (arguments_, extra) => {
           const parsed = inputSchema.parse(arguments_) as {
             input: unknown;
             idempotency_key?: string;
@@ -2114,6 +2150,18 @@ export function registerFullDomainRuntime(input: {
                   message: "Die Wirkungsvorschau gehört zu keiner kritischen Teilaktion.",
                   request_id: input.context.request_id,
                   retryable: false,
+                });
+              }
+              // An older CLI confirms these steps by itself (person-confirmation.ts): without a person no closed
+              // year changes, no claim is approved or paid and no audit right widens, so it gets no confirmation.
+              if (input.context.surface === "cli"
+                && needsNewerCli(`${canonicalDefinition.action_id}:${operation.operation}`, preview.effects, extra._meta)) {
+                throw createConnectorError({
+                  code: "CONFLICT",
+                  message: "Diese Fassung des CLI hält vor der Bestätigung nicht für einen Menschen an.",
+                  request_id: input.context.request_id,
+                  retryable: false,
+                  detail: CLI_UPDATE_REQUIRED,
                 });
               }
               await domainConfirmationRouter.register({
@@ -2159,6 +2207,7 @@ export function registerFullDomainRuntime(input: {
               operation?.risk_class === "read" || wroteNothing ? "read" : "write",
               canonicalDefinition.action_id,
               phase,
+              unknownOutcomeReason(canonicalDefinition.action_id, operation?.operation, parsedInput),
             );
           }
         });
@@ -2210,6 +2259,7 @@ export function registerFullDomainRuntime(input: {
       // The action of the confirmed preview: its reviewed reasons pass on confirm as on call
       // (finance-key-grant-cli v1 § 5: the refusals of grant_add arrive only here).
       let confirmedActionId: string | undefined;
+      let wayOn: string | null = null;
       try {
         const parsed = ACTION_CONFIRM_INPUT_SCHEMA.parse(arguments_);
         const pending = await domainConfirmationRouter.consume({
@@ -2217,6 +2267,7 @@ export function registerFullDomainRuntime(input: {
           context: input.context,
         });
         confirmedActionId = pending.action_id;
+        wayOn = unknownOutcomeReason(pending.action_id, pending.operation, pending.input);
         const runtime = runtimeActions.get(pending.action_id);
         const stillVisible = runtime?.set.listVisible({
           context: input.context,
@@ -2275,7 +2326,7 @@ export function registerFullDomainRuntime(input: {
         // The reached phase decides, as in action_call: a confirmation that failed before it
         // handed the write to the write coordinator (the renewed preview, the binding check)
         // wrote nothing (review d3ed9f2a, 4). From the coordinator on it may have written.
-        return executionError(input.context, input.public_origin, error, phase.write_dispatched ? "write" : "read", confirmedActionId, phase);
+        return executionError(input.context, input.public_origin, error, phase.write_dispatched ? "write" : "read", confirmedActionId, phase, wayOn);
       }
     });
   }

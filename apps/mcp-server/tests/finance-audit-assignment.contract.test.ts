@@ -65,16 +65,16 @@ const run = (finance: ReturnType<typeof toolSet>, input: Record<string, JsonValu
 const confirmWith = (preview: { preview_id: string; confirmation_token: string }) => ({ preview_id: preview.preview_id, confirmation_token: preview.confirmation_token });
 
 describe("finance-audit-assignment: Inventar und Routen (§ 3, § 8)", () => {
-  test("eine Aktion mit list, create und end; nur die drei Routen der Verwaltung", () => {
+  test("eine Aktion mit den Schritten der Verwaltung; nur ihre Routen (v2 § 12: finance-audit-link.contract.test.ts)", () => {
     const definition = HUB_ACTION_DEFINITIONS[ACTION]!;
     expect(definition.domain).toBe("finance");
-    expect(Object.keys(definition.operations).sort()).toEqual(["candidates", "create", "end", "list", "notice"]);
+    expect(Object.keys(definition.operations).sort()).toEqual(["access_events", "access_summary", "candidates", "create", "device_remove", "end", "extend", "list", "notice", "reissue"]);
     const base = "/clubs/{club_id}/finance/audit-assignments";
     const plan = "/clubs/{club_id}/finance-plans/by-id/{finance_plan_id}";
     const routes = (name: string) => definition.operations[name]!.backend_routes.map((route) => `${route.method} ${route.normalized_path_template}`);
     expect(routes("list")).toEqual([`GET ${base}`]);
-    // v1.3 § 5: the preview of create reads the candidates and the plan.
-    expect(routes("create")).toEqual([`GET ${plan}/audit-candidates`, `GET ${plan}`, `POST ${base}`]);
+    // v1.3 § 5: the preview of create reads the candidates and the plan; v2 § 12: the four-eyes setting of the club.
+    expect(routes("create")).toEqual([`GET ${plan}/audit-candidates`, `GET ${plan}`, "GET /clubs/{club_id}/finance-settings", `POST ${base}`]);
     expect(routes("end")).toEqual([`POST ${base}/{assignment_id}/end`]);
     // v1.4 § 2.5 (resend) and v1.3 § 1.6 (candidates).
     expect(routes("notice")).toEqual([`POST ${base}/{assignment_id}/notice`]);
@@ -102,13 +102,13 @@ describe("finance-audit-assignment: Inventar und Routen (§ 3, § 8)", () => {
     for (const code of ["audit_plan_is_draft", "audit_assignment_exists", "audit_evidence_pending", "audit_assignment_ended", "audit_assignment_date_invalid", "audit_assignee_not_member"]) {
       expect(FINANCE_DETAIL_CODES.has(code), code).toBe(true);
     }
-    // The 404 and the 503 are not listed: a 404 names nothing, the 503 is read by its own client path.
+    // The 404 is not listed: it names nothing. The 503 member_service_unavailable is listed since v2 § 12.
     // v1.3 § 5 and v1.4 § 2: the new reasons of the assignment, the confirmation and the resend.
     for (const code of ["audit_assignee_not_independent", "plan_period_not_ended", "audit_label_assignee_only", "audit_notice_limit"]) {
       expect(FINANCE_DETAIL_CODES.has(code), code).toBe(true);
     }
     expect(FINANCE_DETAIL_CODES.has("audit_assignment_not_found")).toBe(false);
-    expect(FINANCE_DETAIL_CODES.has("member_service_unavailable")).toBe(false);
+    expect(FINANCE_DETAIL_CODES.has("member_service_unavailable")).toBe(true);
   });
 });
 
@@ -307,6 +307,10 @@ describe("finance-audit-assignment v1.3 § 5: may_confirm in der Vorschau von cr
     expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([`GET ${candidatesPath}`, `GET ${planPath}`]);
     expect(effect).toMatchObject({ may_confirm: true, independent: true, period_end: "2026-12-31", confirm_hints: [] });
     expect(effect).not.toHaveProperty("may_mark_as_audited");
+    // The person sees which year it is about, not only the id of the plan (B-2026-12-22-28-382).
+    expect(preview.safe_summary).toContain(`darf den Plan für 2026 (${planId}) bis einschließlich 2027-03-31`);
+    expect((await previewOf([candidate()], "fail")).preview.safe_summary).toContain(`darf den Plan ${planId} bis`);
+    expect((await previewOf([candidate()], planRow({ club_id: otherClubId }))).preview.safe_summary).not.toContain("2026");
     expect(preview.safe_summary).toContain("2027-03-31");
     expect(preview.safe_summary).toContain("bestätigen");
   });

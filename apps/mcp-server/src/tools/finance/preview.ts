@@ -1,15 +1,17 @@
 import type { ComvenioApiClient } from "@comvenio/comvenio-client";
 import type { JsonValue, RequestContext } from "@comvenio/connector-contracts";
 import { createConnectorError, isConnectorError } from "@comvenio/connector-contracts";
+import { auditLinkCreatePreview, auditLinkStepPreview, fourEyesOffPreview, planInWords, type AuditPeriod } from "./audit-link.ts";
+import { CLAIM_CRITICAL, claimPreview } from "./expense-claims.ts";
 import { request } from "./handlers.ts";
 import { OPENING_CORRECTION_ACTION, OPENING_CORRECTION_OPERATION, openingCorrectionPreview } from "./opening-correction.ts";
-import { DOCUMENT_GROUP_ACTION, PAYMENT_DATE_ACTION, paymentNotesPreview } from "./payment-notes.ts";
+import { DATA_REVERSALS, DOCUMENT_GROUP_ACTION, PAYMENT_DATE_ACTION, paymentNotesPreview, reversalPreview } from "./payment-notes.ts";
 import type { K14ActionDefinition, K14OperationDefinition, K14PreviewContent } from "./types.ts";
 
 type JsonObject = { [key: string]: JsonValue };
 function record(value: JsonValue): JsonObject { return value !== null && typeof value === "object" && !Array.isArray(value) ? value : {}; }
 function identifier(input: JsonObject): string {
-  for (const key of ["group_id", "assignment_id", "clarification_id", "declaration_id", "key_id", "entry_id", "transfer_id", "position_id", "year", "club_id"]) if (input[key] !== undefined && input[key] !== null) return String(input[key]);
+  for (const key of ["group_id", "assignment_id", "clarification_id", "declaration_id", "key_id", "entry_id", "transfer_id", "claim_id", "position_id", "year", "club_id"]) if (input[key] !== undefined && input[key] !== null) return String(input[key]);
   return "Finanzen";
 }
 
@@ -661,13 +663,23 @@ async function fundingPreview(operation: string, data: JsonObject, context: Requ
 type AuditReason = "FINANCE_RIGHT" | "BOOKED" | "CLOSED";
 const AUDIT_REASON_WORDS: Readonly<Record<AuditReason, string>> = { FINANCE_RIGHT: "verwaltet Finanzen", BOOKED: "hat im Jahr gebucht", CLOSED: "hat abgeschlossen" };
 function dayOf(value: JsonValue | undefined): string | null { return typeof value === "string" && /^\d{4}-\d{2}-\d{2}/u.test(value) ? value.slice(0, 10) : null; }
-async function auditConfirmCheck(client: ComvenioApiClient | undefined, context: RequestContext, data: JsonObject): Promise<{ effect: { may_confirm: boolean | null; independent: boolean | null; not_independent_reason: JsonValue; period_end: string | null; confirm_hints: string[] }; sentences: string[] }> {
+async function auditPeriod(client: ComvenioApiClient | undefined, context: RequestContext, planId: string | null): Promise<AuditPeriod> {
+  const unknown: AuditPeriod = { known: false, end: null, year: null };
+  if (!client || !context.club_id || !planId) return unknown;
+  try {
+    const plan = record(await request(client, context, "GET", `/clubs/${context.club_id}/finance-plans/by-id/${planId}`));
+    // A plan of another club shows nothing: the preview runs before the service's own checks.
+    return plan.id === planId && plan.club_id === context.club_id ? { known: true, end: dayOf(plan.period_end), year: Number.isInteger(plan.year) ? plan.year as number : null } : unknown;
+  } catch {
+    return unknown;
+  }
+}
+async function auditConfirmCheck(client: ComvenioApiClient | undefined, context: RequestContext, data: JsonObject): Promise<{ effect: { may_confirm: boolean | null; independent: boolean | null; not_independent_reason: JsonValue; period_end: string | null; confirm_hints: string[] }; sentences: string[]; plan: string }> {
   const planId = typeof data.finance_plan_id === "string" ? data.finance_plan_id : null;
   const userId = typeof data.user_id === "string" ? data.user_id : null;
   let independent: boolean | null = null;
   let reason: AuditReason | null = null;
-  let periodKnown = false;
-  let periodEnd: string | null = null;
+  let period: AuditPeriod = { known: false, end: null, year: null };
   if (client && context.club_id && planId && userId) {
     try {
       const rows = await request(client, context, "GET", `/clubs/${context.club_id}/finance-plans/by-id/${planId}/audit-candidates`);
@@ -678,12 +690,9 @@ async function auditConfirmCheck(client: ComvenioApiClient | undefined, context:
         if (word === "FINANCE_RIGHT" || word === "BOOKED" || word === "CLOSED") reason = word;
       }
     } catch { /* unknown stays null */ }
-    try {
-      const plan = record(await request(client, context, "GET", `/clubs/${context.club_id}/finance-plans/by-id/${planId}`));
-      // A plan of another club shows nothing: the preview runs before the service's own checks.
-      if (plan.id === planId && plan.club_id === context.club_id) { periodKnown = true; periodEnd = dayOf(plan.period_end); }
-    } catch { /* unknown stays unread */ }
+    period = await auditPeriod(client, context, planId);
   }
+  const { known: periodKnown, end: periodEnd } = period;
   const validUntil = dayOf(data.valid_until as JsonValue);
   const hints: string[] = [];
   const sentences: string[] = [];
@@ -705,7 +714,7 @@ async function auditConfirmCheck(client: ComvenioApiClient | undefined, context:
     sentences.push(`Mit diesem Enddatum kann die Person lesen, aber nicht bestätigen: Der Zeitraum endet am ${periodEnd}.`);
   }
   const mayConfirm = independent === null || !periodKnown ? null : hints.length === 0;
-  return { effect: { may_confirm: mayConfirm, independent, not_independent_reason: reason, period_end: periodEnd, confirm_hints: hints }, sentences };
+  return { effect: { may_confirm: mayConfirm, independent, not_independent_reason: reason, period_end: periodEnd, confirm_hints: hints }, sentences, plan: planInWords(period, data.finance_plan_id) };
 }
 
 export async function buildK14Preview(definition: K14ActionDefinition, operation: K14OperationDefinition, input: JsonValue, context: RequestContext, client?: ComvenioApiClient): Promise<K14PreviewContent> {
@@ -873,7 +882,7 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
       ends_finance_access: true,
     });
     deviceRevocation = {
-      safe_summary: `${label ? `Das Gerät „${label}“` : "Das Gerät"} wird für die Finanzdaten des Vereins abgemeldet. Danach öffnet es die Finanzdaten nicht mehr; für einen neuen Zugang wird es neu gekoppelt.`,
+      safe_summary: `${label ? `Das Gerät „${label}“` : "Das Gerät"} wird für die Finanzdaten abgemeldet. Danach öffnet es die Finanzdaten nicht mehr, auch nicht in anderen Vereinen, in denen es Zugang hatte; für einen neuen Zugang wird es neu gekoppelt.`,
     };
   }
   // finance-key-grant-cli v1 § 2: the grant names the person and the waiting device (label, kind,
@@ -951,6 +960,24 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
     effects.push(notes.effect);
     paymentNotes = { safe_summary: notes.safe_summary, binding: notes.binding, affected_count: notes.affected };
   }
+  // finanz-fluss v1.6 § 4 no. 2: a reversal of an entry or a transfer asks the check route of its
+  // way; a touched closed year gives the hint, closed_periods in the effects and the binding.
+  let reversal: Pick<K14PreviewContent, "safe_summary" | "binding"> = {};
+  if (DATA_REVERSALS.includes(`${definition.action_id}:${operation.operation}`)) {
+    const shown = await reversalPreview(definition.action_id, operation.operation, data, context, client);
+    effects.push(shown.effect);
+    reversal = { binding: shown.binding, ...(shown.safe_summary === undefined ? {} : { safe_summary: shown.safe_summary }) };
+  }
+  // belegerfassung-03 § 4.4, -05 § 4.3: approving a claim, recording its payout, paying it with an entry
+  // that is booked already (receipt_attach), bound to the state read. A receipt of the club gives null.
+  let expenseClaim: Pick<K14PreviewContent, "safe_summary" | "binding" | "binding_stale" | "affected_count"> = {};
+  if (CLAIM_CRITICAL.includes(`${definition.action_id}:${operation.operation}`)) {
+    const shown = await claimPreview(`${definition.action_id}:${operation.operation}`, data, context, client);
+    if (shown !== null) {
+      effects.push(shown.effect);
+      expenseClaim = shown.content;
+    }
+  }
   // Eine Korrektur nennt die geänderten Felder und ihren Grund.
   if (definition.action_id === "cai.finance.18.entry_update") {
     const changes = record(data.changes ?? null);
@@ -960,7 +987,12 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
   // read: the ids are checked by the service (404 for a plan of another club), and the answer
   // names the plan year and its label.
   let auditAssignment: Pick<K14PreviewContent, "safe_summary"> = {};
-  if (definition.action_id === "cai.finance.48.audit_assignment" && operation.operation === "create") {
+  if (definition.action_id === "cai.finance.48.audit_assignment" && operation.operation === "create" && data.auditor !== undefined) {
+    // finance-audit-assignment v2 § 12: a person without an account, never with the e-mail.
+    const shown = await auditLinkCreatePreview(data, await auditPeriod(client, context, typeof data.finance_plan_id === "string" ? data.finance_plan_id : null), context, client);
+    effects.push(shown.effect);
+    auditAssignment = { safe_summary: shown.safe_summary };
+  } else if (definition.action_id === "cai.finance.48.audit_assignment" && operation.operation === "create") {
     // finance-audit-assignment v1.3 § 5: may_confirm from the independence (candidates) and from
     // valid_until against period_end of the plan. null (never a guess) when a read fails.
     const check = await auditConfirmCheck(client, context, data);
@@ -969,7 +1001,7 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
       read_only: true, ends_access_for_good: false, ...check.effect,
     });
     auditAssignment = {
-      safe_summary: `Die Person ${String(data.user_id)} darf den Plan ${String(data.finance_plan_id)} bis einschließlich ${String(data.valid_until)} lesen`
+      safe_summary: `Die Person ${String(data.user_id)} darf ${check.plan} bis einschließlich ${String(data.valid_until)} lesen`
         + (check.effect.may_confirm === true ? " und nach dem Ende des Zeitraums bestätigen, sonst nichts ändern. " : ", sonst nichts ändern. ")
         + "Sie muss Mitglied des Vereins sein; der Plan darf kein Entwurf sein. Hat die Person daneben ein Finanzrecht, begrenzt die Zuweisung sie nicht."
         + check.sentences.map((sentence) => ` ${sentence}`).join("")
@@ -990,6 +1022,18 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
       safe_summary: `Der Hinweis zur Zuweisung ${String(data.assignment_id)} wird erneut per Comvenio und E-Mail an die Person gesendet (höchstens 3 Wiederholungen). `
         + "Der Zugang ändert sich nicht; der Hinweis ist kein Zugang.",
     };
+  }
+  // finance-audit-assignment v2 § 2.2, § 5: a new link, a longer access, a device taken away.
+  const auditStep = definition.action_id === "cai.finance.48.audit_assignment" ? auditLinkStepPreview(operation.operation, data) : null;
+  if (auditStep) {
+    effects.push(auditStep.effect);
+    auditAssignment = { safe_summary: auditStep.safe_summary };
+  }
+  // finance-audit-assignment v2 § 12: the four-eyes rule of the club is switched off only by a confirmation.
+  if (definition.action_id === "cai.finance.23.settings" && operation.operation === "four_eyes_off") {
+    const shown = fourEyesOffPreview();
+    effects.push(shown.effect);
+    auditAssignment = { safe_summary: shown.safe_summary };
   }
   // steuerprofil v2: what the person confirms before a case is closed by hand, a declaration is
   // deleted or an input tax key is deleted or finalized. Nothing is read: the service refuses
@@ -1032,5 +1076,5 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
   }
   if (definition.action_id === "cai.finance.19.entry_delete") effects.push({ type: "booking_removal", entry_id: data.entry_id ?? null, changes_actual_totals: true });
   if (definition.action_id === "cai.finance.20.entry_approve") effects.push({ type: "booking_approval", entry_id: data.entry_id ?? null, marks_entry_as_verified: true });
-  return { subject: identifier(data), summary: `${definition.source_action}: ${operation.operation}`, effects, ...taxRecalculation, ...deviceRevocation, ...deviceGrant, ...shortfallResolution, ...paymentNotes, ...auditAssignment, ...taxV2, ...funding, ...openingCorrection };
+  return { subject: identifier(data), summary: `${definition.source_action}: ${operation.operation}`, effects, ...taxRecalculation, ...deviceRevocation, ...deviceGrant, ...shortfallResolution, ...paymentNotes, ...reversal, ...auditAssignment, ...taxV2, ...funding, ...openingCorrection, ...expenseClaim };
 }

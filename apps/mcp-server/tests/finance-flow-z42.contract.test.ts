@@ -10,6 +10,7 @@ import { publicToolError } from "../src/public-tool-error.ts";
 import { createK14ToolSet, HUB_ACTION_DEFINITIONS, HUB_ACTION_SCHEMAS } from "../src/tools/finance/index.ts";
 import { REPAYMENT_APPLICATION_NOTE } from "../src/tools/finance/hub.ts";
 import { buildK14Preview, PRIVATE_NAMES_HINT } from "../src/tools/finance/preview.ts";
+import { redactFinanceValue } from "../src/tools/finance/privacy.ts";
 import type { K14ActionId } from "../src/tools/finance/types.ts";
 
 // finanz-fluss v1.3 (stage Z4.2): funding case and decisions, coverage, loan schedule,
@@ -379,6 +380,26 @@ describe("Gegenlesen 704caf8d..51b24773, 9: Vorschau vor der Bestätigung", () =
       expect(preview.safe_summary).toContain(PRIVATE_NAMES_HINT);
       expect(JSON.stringify(preview)).not.toContain("Muster");
     }
+  });
+});
+
+describe("Kennungen von Personen", () => {
+  test("wer etwas eingereicht oder geändert hat, geht nicht hinaus; andere Werte unter by bleiben", () => {
+    const answer = { timeline: [{ kind: "VERSION", by: actorId, version_no: 2 }], submitted_by: actorId, reversed_by_entry_id: caseId, group: { by: "MONTH" } };
+    expect(redactFinanceValue(answer)).toEqual({ timeline: [{ kind: "VERSION", version_no: 2 }], reversed_by_entry_id: caseId, group: { by: "MONTH" } });
+    expect(redactFinanceValue(answer, ["by"])).toMatchObject({ timeline: [{ by: actorId }] });
+  });
+});
+
+describe("Prüfung vor dem Abschluss", () => {
+  test("audit_check nennt Regeln und Zahlen, aber nicht die Kennung der Person, die geprüft hat", async () => {
+    const planId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+    const rec = recording((request): JsonValue => request.path.endsWith("/audit-check")
+      ? { plan_id: planId, year: 2027, status: "ACTIVE", checked_at: "2027-03-07T09:00:00Z", checked_by: actorId, entry_count: 3, rules: [], summary: { errors: 0, notes: 1, check_failed: 0 } }
+      : { id: planId, club_id: clubId, year: 2027, status: "ACTIVE" });
+    const result = await run(rec.client, "cai.finance.21.plan_period", { operation: "audit_check", plan_id: planId });
+    expect(result.result).toMatchObject({ plan_id: planId, checked_at: "2027-03-07T09:00:00Z", summary: { notes: 1 } });
+    expect(JSON.stringify(result.result)).not.toContain(actorId);
   });
 });
 

@@ -7,10 +7,16 @@ function record(value: JsonValue): JsonObject { return value !== null && typeof 
 // freigegeben hat. Der Zeitpunkt (`closed_at`, `approved_at`) bleibt sichtbar,
 // weil er den Zustand des Satzes beschreibt und keine Person benennt.
 const forbidden = /(?:^|_)(?:authorization|token|secret|password|credential|hash|created_by|updated_by|deleted_by|closed_by|approved_by|audit|internal|log)(?:$|_)/iu;
-export function redactFinanceValue(value: JsonValue): JsonValue {
-  if (Array.isArray(value)) return value.map(redactFinanceValue);
+// The other persons of the finance-service, as whole keys: `reversed_by_entry_id` names an entry and stays.
+const person = /^(?:checked|labeled|revoked|granted|requested|decided|changed|resolved|finalized|confirmed|written|locked|reversed|rejected|processed|submitted|objection)_by$/iu;
+const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu;
+/** `by` alone is a person only when it holds an id. */
+const namesPerson = (key: string, value: JsonValue): boolean => person.test(key) || (key === "by" && typeof value === "string" && uuid.test(value));
+/** `keep` names single keys an operation needs although their name matches (audit-link.ts). */
+export function redactFinanceValue(value: JsonValue, keep: readonly string[] = []): JsonValue {
+  if (Array.isArray(value)) return value.map((entry) => redactFinanceValue(entry, keep));
   if (value === null || typeof value !== "object") return value;
-  return Object.fromEntries(Object.entries(value).filter(([key]) => !forbidden.test(key)).map(([key, entry]) => [key, redactFinanceValue(entry)]));
+  return Object.fromEntries(Object.entries(value).filter(([key, entry]) => keep.includes(key) || (!forbidden.test(key) && !namesPerson(key, entry))).map(([key, entry]) => [key, redactFinanceValue(entry, keep)]));
 }
 function select(value: JsonValue, fields: readonly [string, string][]): JsonValue {
   const source = record(redactFinanceValue(value));

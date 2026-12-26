@@ -41,14 +41,22 @@ export function explainGrantRefusal(error: unknown): unknown {
   switch (refusalCode(error)) {
     case "grant_manage_required":
       return new PublicCliError("PERMISSION_DENIED", "Du darfst keinen Zugang zum Finanzschlüssel des Vereins geben.", {
+        explains: true,
         detail: "Zugang gibt, wer Finanzen oder den Verein verwaltet: ein Kassier oder der Vereinsadmin. Ein Kassenprüfer gibt keinen Zugang weiter.",
       });
     case "target_has_no_finance_right":
-      return new PublicCliError("PERMISSION_DENIED", "Die Person hat weder ein Finanzrecht noch eine wirksame Prüferzuweisung.", {
+      return new PublicCliError("PERMISSION_DENIED", "Die Person mit dem wartenden Gerät hat weder ein Finanzrecht noch eine wirksame Prüferzuweisung.", {
+        explains: true,
         detail: "Erst ein Finanzrecht über eine Rolle geben oder ein Haushaltsjahr zur Prüfung zuweisen („comvenio finance run audit-assignment create“), dann „comvenio finance grant --device <id>“ erneut.",
       });
     case "device_not_waiting":
       return notWaiting();
+    // finance-audit-assignment v2.2 § 5 no. 3: the device went away between the list and the grant.
+    case "device_unknown":
+      return new PublicCliError("VALIDATION_FAILED", "Dieses Gerät ist im Verein nicht angemeldet und bekommt keinen Zugang.", {
+        explains: true,
+        detail: "Es wurde entfernt, gehört zu einem anderen Verein oder die Kennung stimmt nicht. „comvenio finance grant“ ohne Angabe listet die Geräte, die jetzt warten.",
+      });
     default:
       return explainKeyRefusal(error);
   }
@@ -56,6 +64,7 @@ export function explainGrantRefusal(error: unknown): unknown {
 
 function notWaiting(): PublicCliError {
   return new PublicCliError("NOT_FOUND", "Das Gerät wartet in diesem Verein nicht auf einen Zugang; es wurde nichts gesendet.", {
+    explains: true,
     detail: "„comvenio finance grant“ ohne Angabe listet die wartenden Geräte mit ihrer Kennung.",
   });
 }
@@ -102,7 +111,7 @@ export function withoutGrantMaterial(value: Json, material: readonly string[]): 
 /** comvenio finance grant --device <id>: seal the club secret for the waiting device and send it. */
 export async function grantDevice(client: Client, write: WriteCall, store: DeviceKeyStore, deviceId: string): Promise<JsonObject> {
   if (!UUID.test(deviceId)) {
-    throw new PublicCliError("USAGE_ERROR", "--device erwartet die Kennung eines wartenden Geräts (UUID).", { detail: "„comvenio finance grant“ ohne Angabe listet die wartenden Geräte mit ihrer Kennung." });
+    throw new PublicCliError("USAGE_ERROR", "--device erwartet die Kennung eines wartenden Geräts (UUID).", { explains: true, detail: "„comvenio finance grant“ ohne Angabe listet die wartenden Geräte mit ihrer Kennung." });
   }
   const device = (await readWaiting(client)).find((row) => row.id.toLowerCase() === deviceId.toLowerCase());
   if (!device) throw notWaiting();
@@ -119,6 +128,7 @@ export async function grantDevice(client: Client, write: WriteCall, store: Devic
       wrapped = b64u(await seal(target, secret, deviceInfo(device.id), grantAad(grantId)));
     } catch {
       throw new PublicCliError("CONFLICT", "Der Schlüssel des wartenden Geräts ist ungültig; es wurde nichts gesendet.", {
+        explains: true,
         detail: "Das Gerät neu koppeln lassen („comvenio finance pair“ bzw. in der Web-App), dann erneut.",
       });
     }

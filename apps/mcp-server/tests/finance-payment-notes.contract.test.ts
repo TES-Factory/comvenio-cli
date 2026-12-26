@@ -129,6 +129,10 @@ function service() {
     if (request.method === "POST" && /^\/(?:entries|document-groups)\/[^/]+\/payment-date-correction\/check$/u.test(request.path)) {
       return { confirmation_required: false, closed_plan_ids: [], closed_periods: [] };
     }
+    // finanz-fluss v1.6 § 2.10 no. 5: the check route of a group reversal; here no closed plan is touched.
+    if (request.method === "POST" && /^\/document-groups\/[^/]+\/reverse\/check$/u.test(request.path)) {
+      return { confirmation_required: false, closed_plan_ids: [], closed_periods: [], refusals: [], cash_shortfalls: [], tax_note: null };
+    }
     match = /^\/entries\/([^/]+)\/payment-date-correction$/u.exec(request.path);
     if (request.method === "POST" && match) {
       const row = entries.get(match[1]!)!;
@@ -164,7 +168,8 @@ function service() {
     async request<T extends JsonValue>(request: ComvenioApiRequest): Promise<T> { calls.push(request); return structuredClone(answer(request)) as T; },
   };
   // The check route of a note (finanz-fluss v1.4 § 2 no. 3) writes nothing.
-  const writes = () => calls.filter((call) => call.method !== "GET" && !call.path.endsWith("/payment-date-correction/check"));
+  // The check route of a group reversal (finanz-fluss v1.6 § 2.10 no. 5) neither.
+  const writes = () => calls.filter((call) => call.method !== "GET" && !call.path.endsWith("/payment-date-correction/check") && !call.path.endsWith("/reverse/check"));
   return { client, calls, writes, entries, groups, overrides };
 }
 
@@ -767,7 +772,8 @@ describe("finance-payment-notes-cli v1 § 4.4: the key keeps every write once se
             const method = init?.method ?? "GET";
             const path = new URL(String(url)).pathname.replace(/^\/finance/u, "");
             // The check route of a note writes nothing (finanz-fluss v1.4 § 2 no. 3): it answers like a read.
-            if (method !== "GET" && path.endsWith("/payment-date-correction/check")) return Response.json(await world.client.request({ method: "POST", service: "finance", path, context: context() }));
+            // So does the check route of a group reversal (finanz-fluss v1.6 § 2.10 no. 5).
+            if (method !== "GET" && (path.endsWith("/payment-date-correction/check") || path.endsWith("/reverse/check"))) return Response.json(await world.client.request({ method: "POST", service: "finance", path, context: context() }));
             if (method !== "GET") { sent++; return outcome(); }
             return Response.json(await world.client.request({ method: "GET", service: "finance", path, context: context(), ...(path.endsWith("/money-accounts") ? { query: { include_archived: "true" } } : {}) }));
           },

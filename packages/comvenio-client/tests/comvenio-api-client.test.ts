@@ -145,6 +145,31 @@ describe("ComvenioApiClient", () => {
     expect(seen).toEqual([[409, { code: "scope_changed", message: "anderer Umfang", stored_scope: "all", preview: { changes: { added: 1 } } }]]);
   });
 
+  test("on_error_detail reads the JSON behind claim_maybe_paid whole, of no other code (finance-service #212)", async () => {
+    const entries = Array.from({ length: 5 }, (_, index) => ({ id: `ab000001-0000-4000-8000-00000000000${index}`, description: "Auslage: Getränke Maifest", amount_cents: 4500 }));
+    let detail = `claim_maybe_paid: ${JSON.stringify({ open_amount_cents: 4500, entries, code: "other", note: "x" })}`;
+    const client = createComvenioApiClient(
+      { gatewayBaseUrl: "https://api.comvenio.app" },
+      { fetch: async () => new Response(JSON.stringify({ detail }), { status: 409, headers: { "Content-Type": "application/json" } }) },
+    );
+    const seen: unknown[] = [];
+    const send = () => client.request({ method: "POST", service: "finance", path: "/expense-claims/x/settle", body: {}, context: cliContext, on_error_detail: (_status, value) => { seen.push(value); } }).then(() => null, (e) => e);
+    // Five entries are longer than the line of the error; the code of the text counts, none beside it.
+    expect((await send()).detail).toHaveLength(300);
+    expect(seen).toEqual([{ code: "claim_maybe_paid", open_amount_cents: 4500, entries }]);
+    // No amount in cents: left out, the entries stay.
+    for (const open_amount_cents of [null, "4500", 45.5]) {
+      detail = `claim_maybe_paid: ${JSON.stringify({ open_amount_cents, entries })}`;
+      await send();
+      expect(seen.pop()).toEqual({ code: "claim_maybe_paid", entries });
+    }
+    for (const other of ["claim_maybe_paid", "claim_maybe_paid: {broken", "claim_maybe_paid: [1]", `receipt_action_pending: ${JSON.stringify({ entries, actor: "x" })}`]) {
+      detail = other;
+      expect((await send()).code, other).toBe("CONFLICT");
+    }
+    expect(seen).toHaveLength(1);
+  });
+
   test("a top-level coded body is read like a coded detail (festival-announcement v1.1, event-service festival routes)", async () => {
     let answer: { status: number; body: unknown } = { status: 409, body: { code: "empfaenger_geaendert", adressiert: 32, vorschau_id: "66666666-6666-4666-8666-666666666666" } };
     const client = createComvenioApiClient(

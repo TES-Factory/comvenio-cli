@@ -15,6 +15,9 @@ import type { DeviceKeyRecord, DeviceKeyStore } from "./keystore.ts";
 export const CRYPTO_ACTION = "cai.finance.40.crypto";
 const CRYPTO_TOOL = "cv_finance_40_crypto";
 const WEB_PATH = "Web-App → Admin-Bereich → Datenhoheit → Verschlüsselung";
+// Only a club admin sees that part of the web app; a treasurer without that right gives the access
+// with the CLI, and whoever only reads asks one of the two (B-2026-12-22-28-387).
+const accessFor = (device = "<Kennung>") => `Zugang gibt ein Kassier oder der Vereinsadmin: mit „comvenio finance grant --device ${device}“; der Vereinsadmin auch in der ${WEB_PATH}.`;
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type JsonObject = { [key: string]: Json };
@@ -24,7 +27,7 @@ const isObject = (value: unknown): value is JsonObject => value !== null && type
 const inner = (answer: JsonObject): JsonObject => (isObject(answer.result) ? answer.result : answer);
 
 function conflict(message: string, detail: string): PublicCliError {
-  return new PublicCliError("CONFLICT", message, { detail });
+  return new PublicCliError("CONFLICT", message, { detail, explains: true });
 }
 
 /** The reviewed code of a refusal (public-tool-error.ts PUBLIC_DETAIL_CODES), if any. */
@@ -47,13 +50,22 @@ function cryptoToolNotOffered(error: unknown): boolean {
 
 /** Turns a key-state refusal of any finance call into the next step; anything else stays. */
 export function explainKeyRefusal(error: unknown): unknown {
+  // A sign-in without the finance area (no finance right, or finance.read missing): the
+  // connector does not offer the tool at all. An assigned auditor reads the year in the web
+  // app; reading as auditor is not part of the CLI (finance-audit-assignment v1 § 8).
+  if (cryptoToolNotOffered(error)) {
+    return new PublicCliError("PERMISSION_DENIED", "Dein Zugang sieht den Finanzbereich dieses Vereins nicht.", {
+      explains: true,
+      detail: "Die finance-Befehle brauchen ein Finanzrecht im Verein und den Scope finance.read. Wer als Kassenprüferin oder Kassenprüfer ein Jahr prüft, liest und bestätigt es in der Web-App unter Finanzen → Prüfung.",
+    });
+  }
   switch (refusalCode(error)) {
     case "finance_locked":
       return conflict("Die Finanzdaten des Vereins sind für dich gesperrt.", "Das CLI entsperrt vor jedem finance-Befehl selbst; ist die Entsperrung inzwischen abgelaufen, den Befehl einfach wiederholen. Hilft das nicht: „comvenio finance key-status“.");
     case "club_encryption_not_set_up":
       return conflict("Der Verein hat die Verschlüsselung der Finanzdaten noch nicht eingerichtet.", "Der Vereinsadmin richtet sie einmal im Finance Hub der Web-App ein; danach „comvenio finance pair“.");
     case "unlock_invalid":
-      return conflict("Der Zugang dieses Geräts passt nicht zum Schlüssel des Vereins.", `Der Zugang ist veraltet. In der ${WEB_PATH} das Gerät neu koppeln lassen.`);
+      return conflict("Der Zugang dieses Geräts passt nicht zum Schlüssel des Vereins.", `Der Zugang ist veraltet. „comvenio finance unpair“, dann „comvenio finance pair“. ${accessFor()}`);
     case "device_revoked":
       return conflict("Dieses Gerät wurde für die Finanzdaten abgemeldet.", "„comvenio finance unpair“ entfernt den alten Schlüssel, „comvenio finance pair“ meldet das Gerät neu an.");
     default:
@@ -64,7 +76,7 @@ export function explainKeyRefusal(error: unknown): unknown {
 async function requireRecord(store: DeviceKeyStore): Promise<DeviceKeyRecord & { device_id: string }> {
   const record = await store.load();
   if (!record?.device_id) {
-    throw conflict("Dieses Gerät ist für die Finanzdaten des Vereins nicht gekoppelt.", `Führe „comvenio finance pair“ aus; danach koppelt ein Kassier oder du selbst das Gerät in der ${WEB_PATH}.`);
+    throw conflict("Dieses Gerät ist für die Finanzdaten des Vereins nicht gekoppelt.", `Führe „comvenio finance pair“ aus. ${accessFor()}`);
   }
   return record as DeviceKeyRecord & { device_id: string };
 }
@@ -89,12 +101,12 @@ export async function openClubSecret(client: Client, store: DeviceKeyStore): Pro
   const record = await requireRecord(store);
   const grant = await deviceGrant(client, record);
   if (!grant) {
-    throw conflict("Dieses Gerät hat noch keinen Zugang zu den Finanzdaten des Vereins.", `Gekoppelt wird in der ${WEB_PATH}: unter „Deine Geräte“ auf „Koppeln“, oder ein Kassier gibt dem Gerät „Zugang“.`);
+    throw conflict("Dieses Gerät hat noch keinen Zugang zu den Finanzdaten des Vereins.", accessFor(record.device_id));
   }
   try {
     return await openSealed(await loadPrivate(unb64u(record.sk)), unb64u(grant.wrapped), deviceInfo(record.device_id), grantAad(grant.id));
   } catch {
-    throw conflict("Der Zugang dieses Geräts lässt sich mit seinem Schlüssel nicht öffnen.", `Der Schlüssel im Schlüsselbund passt nicht zum Zugang. „comvenio finance unpair“, dann „comvenio finance pair“ und in der ${WEB_PATH} neu koppeln.`);
+    throw conflict("Der Zugang dieses Geräts lässt sich mit seinem Schlüssel nicht öffnen.", `Der Schlüssel im Schlüsselbund passt nicht zum Zugang. „comvenio finance unpair“, dann „comvenio finance pair“. ${accessFor()}`);
   }
 }
 
@@ -130,14 +142,6 @@ export async function unlockIfSetUp(client: Client, store: DeviceKeyStore): Prom
     status = inner(await client.callAction({ action_id: CRYPTO_ACTION, input: { operation: "status" } }) as JsonObject);
   } catch (error) {
     if (publicCode(error) === "NOT_FOUND") return { unlocked_until: null, skipped: "not_available" };
-    // A sign-in without the finance area (no finance right, or finance.read missing): the
-    // connector does not offer the tool at all. An assigned auditor reads the year in the web
-    // app; reading as auditor is not part of the CLI (finance-audit-assignment v1 § 8).
-    if (cryptoToolNotOffered(error)) {
-      throw new PublicCliError("PERMISSION_DENIED", "Dein Zugang sieht den Finanzbereich dieses Vereins nicht.", {
-        detail: "Die finance-Befehle brauchen ein Finanzrecht im Verein und den Scope finance.read. Wer als Kassenprüferin oder Kassenprüfer ein Jahr prüft, liest und bestätigt es in der Web-App unter Finanzen → Prüfung.",
-      });
-    }
     throw explainKeyRefusal(error);
   }
   if (status.set_up !== true) return { unlocked_until: null, skipped: "not_set_up" };
@@ -170,7 +174,7 @@ export async function pairDevice(write: WriteCall, store: DeviceKeyStore, label?
     paired: true,
     device_id: device.id,
     label: paired.label,
-    next: `In der ${WEB_PATH} unter „Deine Geräte“ auf „Koppeln“ — oder ein Kassier gibt dem Gerät „Zugang“. Danach liest „comvenio finance …“ die Finanzdaten.`,
+    next: `${accessFor(device.id)} Danach liest „comvenio finance …“ die Finanzdaten.`,
   };
 }
 
@@ -198,7 +202,8 @@ export async function unpairDevice(write: WriteCall, store: DeviceKeyStore): Pro
 export async function keyStatus(client: Client, store: DeviceKeyStore): Promise<JsonObject> {
   const record = await store.load();
   if (!record?.device_id) return { paired: false, next: "comvenio finance pair" };
-  const status = inner(await client.callAction({ action_id: CRYPTO_ACTION, input: { operation: "status" } }) as JsonObject);
+  const answer = await client.callAction({ action_id: CRYPTO_ACTION, input: { operation: "status" } }).catch((error: unknown) => { throw explainKeyRefusal(error); });
+  const status = inner(answer as JsonObject);
   const grant = status.set_up === true ? await deviceGrant(client, record as DeviceKeyRecord & { device_id: string }) : null;
   return {
     paired: true,
@@ -208,6 +213,6 @@ export async function keyStatus(client: Client, store: DeviceKeyStore): Promise<
     device_has_access: grant !== null,
     unlocked: status.unlocked === true,
     unlocked_until: typeof status.unlocked_until === "string" ? status.unlocked_until : null,
-    ...(grant ? {} : { next: status.set_up === true ? `In der ${WEB_PATH} koppeln` : "Der Vereinsadmin richtet die Verschlüsselung im Finance Hub ein." }),
+    ...(grant ? {} : { next: status.set_up === true ? accessFor(record.device_id) : "Der Vereinsadmin richtet die Verschlüsselung im Finance Hub ein." }),
   };
 }

@@ -4,6 +4,10 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { cac } from "cac";
+
+import { assertAuditOptions, auditTextOptions } from "../src/commands/finance-audit.ts";
+import { registerFinanceCommands, type FinanceCommandOpts } from "../src/commands/finance.ts";
 import { assertClubWideOptions, callFinance, CLUB_WIDE_OPERATIONS, checkClubChoice, FINANCE_AREAS, findConfirmation, mapClassic, needsFinanceUnlock, runClassic, runHub } from "../src/commands/finance-connector.ts";
 import type { CliConnectorClient } from "../src/mcp/client.ts";
 import { HUB_ACTION_DEFINITIONS } from "../apps/mcp-server/src/tools/finance/index.ts";
@@ -156,6 +160,19 @@ describe("finance über OAuth: Bestätigung", () => {
     await expect(callFinance(client, "cai.finance.22.plan_lifecycle", { operation: "close" }, { write: true })).rejects.toThrow(/Bestätigungs-Token/);
   });
 
+  test("a reversal whose preview names no effects is left to a person (finanz-fluss v1.6 § 2.10 no. 1)", async () => {
+    for (const [effects, stops] of [[undefined, true], [[{ type: "reversal_closed_periods", closed_plan_ids: [] }], false], [[{ closed_plan_ids: ["p"] }], true]] as const) {
+      let confirmed = false;
+      const client = {
+        async callAction() { return { widget: "confirmation", confirmation: { preview_id: "p-1", confirmation_token: "t".repeat(43) }, ...(effects ? { preview_effects: effects } : {}) }; },
+        async confirm() { confirmed = true; return { status: "completed" }; },
+      } as unknown as CliConnectorClient;
+      const result = await callFinance(client, "cai.finance.25.entry_correction", { operation: "reverse", entry_id: "e" }, { write: true });
+      expect(confirmed).toBe(!stops);
+      expect(result.confirmation_required ?? false).toBe(stops);
+    }
+  });
+
   test("--no-confirm hält vor der Bestätigung an", async () => {
     const client = {
       async callAction() { return { widget: { preview_id: "p-1", confirmation_token: "t".repeat(43) } }; },
@@ -272,12 +289,49 @@ describe("finance run tax-profile: Bestätigung und Abteilung", () => {
     expect(String(result.next_step)).toMatch(/^comvenio action confirm --preview-id p-1 --confirmation-token=t{43} --idempotency-key [0-9a-f-]{36}$/u);
   });
 
+  test("a receipt that pays a member's claim ends with the preview, on both ways; a receipt of the club does not", async () => {
+    const attach = '{"scan_id": "s", "data": {"entry_id": "e"}}';
+    // null: a server that sends no effects leaves open which receipt it is, so a person confirms.
+    for (const pays of [true, false, null]) {
+      for (const run of [
+        (client: CliConnectorClient) => runHub(client, "entry", "receipt_attach", { input: attach }),
+        (client: CliConnectorClient) => runClassic(client, "beleg-anhaengen", "s", { entry: "e" }),
+      ]) {
+        const calls: string[] = [];
+        const client = {
+          async callAction() {
+            calls.push("call");
+            return {
+              widget: "confirmation", data: { preview: { preview_id: "p-1", safe_summary: "Beleg der Auslage …" } }, confirmation: { preview_id: "p-1", confirmation_token: "t".repeat(43), idempotency_key: "k" },
+              ...(pays === null ? {} : { preview_effects: [{ type: "receipt_attach" }, ...(pays ? [{ type: "claim_payment", open_after_cents: 0 }] : [])] }),
+            };
+          },
+          async confirm() { calls.push("confirm"); return { status: "completed" }; },
+        } as unknown as CliConnectorClient;
+        const result = await run(client);
+        expect(calls).toEqual(pays === false ? ["call", "confirm"] : ["call"]);
+        if (pays === false) continue;
+        expect(result.confirmation_required).toBe(true);
+        expect(String(result.next_step)).toMatch(/^comvenio action confirm --preview-id p-1 --confirmation-token=t{43} --idempotency-key [0-9a-f-]{36}$/u);
+      }
+    }
+  });
+
   test("finanz-fluss v1.2: moving a project link or an entry ends with the preview", async () => {
     for (const operation of ["flow_link_set", "flow_link_remove", "entry_reassign"]) {
       const { calls, client } = recorder();
       const result = await runHub(client, "entry", operation, { input: '{"position_id": "x"}' });
       expect(calls).toEqual([`call ${operation}`]);
       expect(result.confirmation_required).toBe(true);
+    }
+  });
+
+  test("expense claims: approval and payout end with the preview", async () => {
+    for (const operation of ["receipt_approve_claim", "expense_claim_settle"]) {
+      const { calls, client } = recorder();
+      const result = await runHub(client, "entry", operation, { input: '{"scan_id": "x"}' });
+      expect(calls, operation).toEqual([`call ${operation}`]);
+      expect(result.confirmation_required, operation).toBe(true);
     }
   });
 
@@ -396,7 +450,7 @@ describe("finance run: vereinsweite Operationen lehnen --department ab", () => {
       const clubWide = operations.filter((op) => op.permission_policy.department_scope === "forbidden");
       if (clubWide.length > 0 && clubWide.length < operations.length) for (const op of clubWide) fromHub.add(`${area}:${op.operation}`);
     }
-    expect([...CLUB_WIDE_OPERATIONS].sort()).toEqual([...fromHub].filter((entry) => entry.startsWith("investment-")).sort());
+    expect([...CLUB_WIDE_OPERATIONS].sort()).toEqual([...fromHub].filter((entry) => /^(?:investment-|entry:)/u.test(entry)).sort());
   });
 
   test("andere Operationen derselben Bereiche nehmen --department weiter an", () => {
@@ -603,6 +657,136 @@ describe("finance run audit-assignment", () => {
     const { calls, client } = recorder();
     await expect(runHub(client, "audit-assignment", "list", { input: "{}", department: "22222222-2222-4222-8222-222222222222" })).rejects.toThrow("--department");
     expect(calls).toEqual([]);
+  });
+});
+
+// v2 § 6.2: confirming a year needs the person's own declaration, which only the web app shows.
+describe("finance pruefung --kennzeichnen", () => {
+  test("die Hilfe sagt, wer bestätigt und wo; kein Beispiel zeigt es mehr als Weg des CLI", () => {
+    const cli = cac("comvenio");
+    registerFinanceCommands(cli);
+    const command = cli.commands.find((entry) => entry.name === "finance")!;
+    const option = command.options.find((entry) => entry.name === "kennzeichnen")!;
+    expect(option.description).toContain("Web-App");
+    expect(command.examples.map((example) => (typeof example === "function" ? example("comvenio") : example)).filter((example) => example.includes("--kennzeichnen"))).toEqual([]);
+    for (const article of ["docs/finanzen.md", "docs/en/finanzen.md"]) {
+      const text = readFileSync(join(import.meta.dir, "..", article), "utf8");
+      expect(text.split("\n").filter((line) => line.trimStart().startsWith("comvenio finance pruefung") && line.includes("--kennzeichnen")), article).toEqual([]);
+    }
+  });
+});
+
+// finance-audit-assignment v2 § 12: the commands for an auditor without an account. The options and the
+// ids after the operation become the input of cai.finance.48; the code comes back in the answer only.
+describe("finance run audit-assignment: Prüfer ohne Konto (v2 § 12)", () => {
+  const ID = "99999999-9999-4999-8999-999999999999";
+  const DEVICE = "d0d0d0d0-d0d0-40d0-80d0-d0d0d0d0d0d0";
+  const READS = ["list", "candidates", "access_summary", "access_events"];
+  function recorder() {
+    const calls: Array<{ action_id: string; input: Record<string, unknown>; idempotency_key?: string }> = [];
+    let confirmed = 0;
+    const client = {
+      async callAction(input: { action_id: string; input: Record<string, unknown>; idempotency_key?: string }) {
+        calls.push(input);
+        if (READS.includes(String(input.input.operation))) return { status: "completed", result: [] };
+        return { widget: "confirmation", confirmation: { preview_id: "p-1", confirmation_token: "t".repeat(43), idempotency_key: "k" } };
+      },
+      async confirm() { confirmed++; return { status: "completed", result: { link: { code: "K7M4-Q9TP" } } }; },
+    } as unknown as CliConnectorClient;
+    return { calls, client, confirmed: () => confirmed };
+  }
+
+  test("create: die Optionen werden die Eingabe; der Befehl endet mit der Vorschau", async () => {
+    const { calls, client, confirmed } = recorder();
+    const opts = { plan: "plan-1", name: "Erika Muster", email: "erika@example.org", appointmentBasis: "Mitgliederversammlung 2026", until: "2027-03-31" };
+    const result = await runHub(client, "audit-assignment", "create", opts);
+    await runHub(client, "audit-assignment", "create", { ...opts, confirmSimilarName: true });
+    const input = {
+      operation: "create", finance_plan_id: "plan-1", auditor: { name: "Erika Muster", email: "erika@example.org" },
+      appointment_basis: "Mitgliederversammlung 2026", valid_until: "2027-03-31",
+    };
+    expect(calls.map((call) => call.input)).toEqual([input, { ...input, confirm_similar_name: true }]);
+    expect(confirmed()).toBe(0);
+    expect(String(result.next_step)).toStartWith("comvenio action confirm --preview-id p-1 ");
+  });
+
+  test("reissue und device-remove bestätigt der Befehl selbst; extend endet mit der Vorschau wie create", async () => {
+    const { calls, client, confirmed } = recorder();
+    const done = await runHub(client, "audit-assignment", "reissue", {}, [ID]);
+    expect(done).toMatchObject({ result: { link: { code: "K7M4-Q9TP" } } });
+    await runHub(client, "audit-assignment", "device-remove", {}, [ID, DEVICE]);
+    expect(confirmed()).toBe(2);
+    const extended = await runHub(client, "audit-assignment", "extend", { until: "2027-06-30" }, [ID]);
+    expect(confirmed()).toBe(2);
+    expect(extended.confirmation_required).toBe(true);
+    expect(calls.map((call) => call.input)).toEqual([
+      { operation: "reissue", assignment_id: ID },
+      { operation: "device_remove", assignment_id: ID, device_id: DEVICE },
+      { operation: "extend", assignment_id: ID, valid_until: "2027-06-30" },
+    ]);
+  });
+
+  // The parser of the command line turns a bare number into a Number and drops leading zeros.
+  test("eine reine Zahl als Name, E-Mail oder Beschluss bleibt der getippte Text", async () => {
+    const cli = cac("comvenio");
+    registerFinanceCommands(cli);
+    const argv = ["bun", "comvenio", "finance", "run", "audit-assignment", "create", "--plan", "plan-1", "--name", "0815", "--email=007", "--appointment-basis", "2026", "--until", "2027-03-31"];
+    cli.parse(argv, { run: false });
+    const opts = auditTextOptions(cli.options as FinanceCommandOpts, cli.rawArgs);
+    expect([opts.name, opts.email, opts.appointmentBasis]).toEqual(["0815", "007", "2026"]);
+    const { calls, client } = recorder();
+    await runHub(client, "audit-assignment", "create", opts);
+    expect(calls[0]?.input).toMatchObject({ auditor: { name: "0815", email: "007" }, appointment_basis: "2026" });
+    // A text stays as it is, a missing option stays missing.
+    expect(auditTextOptions({ name: "Erika Muster" }, ["--name", "Erika Muster"])).toEqual({ name: "Erika Muster" });
+  });
+
+  test("das Vier-Augen-Prinzip schaltet erst eine Bestätigung ab: der Befehl endet mit der Vorschau", async () => {
+    const { calls, client, confirmed } = recorder();
+    const result = await runHub(client, "settings", "four_eyes_off", {});
+    expect(calls.map((call) => call.input)).toEqual([{ operation: "four_eyes_off" }]);
+    expect(confirmed()).toBe(0);
+    expect(String(result.next_step)).toStartWith("comvenio action confirm --preview-id p-1 ");
+  });
+
+  test("access-summary, access-events und list --kinds lesen ohne Schlüssel", async () => {
+    const { calls, client } = recorder();
+    await runHub(client, "audit-assignment", "access-summary", {}, [ID]);
+    await runHub(client, "audit-assignment", "access-events", { kinds: "read, BUNDLE" }, [ID]);
+    await runHub(client, "audit-assignment", "list", { kinds: "ACCOUNT,LINK" });
+    expect(calls.map((call) => [call.input, call.idempotency_key === undefined])).toEqual([
+      [{ operation: "access_summary", assignment_id: ID }, true],
+      [{ operation: "access_events", assignment_id: ID, kinds: ["READ", "BUNDLE"] }, true],
+      [{ operation: "list", kinds: ["ACCOUNT", "LINK"] }, true],
+    ]);
+  });
+
+  test("auch end und notice nehmen die Kennung hinter der Operation; --input bleibt möglich", async () => {
+    const { calls, client } = recorder();
+    await runHub(client, "audit-assignment", "end", {}, [ID]);
+    await runHub(client, "audit-assignment", "reissue", { input: JSON.stringify({ assignment_id: ID }) });
+    expect(calls.map((call) => call.input)).toEqual([{ operation: "end", assignment_id: ID }, { operation: "reissue", assignment_id: ID }]);
+  });
+
+  test("eine fehlende oder überzählige Kennung und eine Option am falschen Ort enden vor jedem Aufruf", async () => {
+    const { calls, client } = recorder();
+    await expect(runHub(client, "audit-assignment", "reissue", {})).rejects.toThrow("<id>");
+    await expect(runHub(client, "audit-assignment", "device-remove", {}, [ID])).rejects.toThrow("<device_id>");
+    await expect(runHub(client, "audit-assignment", "extend", {}, [ID])).rejects.toThrow("--until");
+    await expect(runHub(client, "audit-assignment", "reissue", {}, [ID, DEVICE])).rejects.toThrow(DEVICE);
+    await expect(runHub(client, "audit-assignment", "list", {}, [ID])).rejects.toThrow(ID);
+    await expect(runHub(client, "audit-assignment", "reissue", { until: "2027-06-30" }, [ID])).rejects.toThrow("--until");
+    await expect(runHub(client, "audit-assignment", "end", { kinds: "READ" }, [ID])).rejects.toThrow("--kinds");
+    expect(calls).toEqual([]);
+  });
+
+  test("die neuen Optionen gelten nur für audit-assignment und enden sonst vor der Anmeldung", () => {
+    for (const [option, value] of [["email", "a@b.de"], ["appointmentBasis", "x"], ["until", "2027-01-01"], ["confirmSimilarName", true], ["kinds", "LINK"]] as const) {
+      expect(() => assertAuditOptions("run", "money-account", { [option]: value }), option).toThrow("audit-assignment");
+      expect(() => assertAuditOptions("plan-list", undefined, { [option]: value }), option).toThrow("audit-assignment");
+    }
+    expect(() => assertAuditOptions("run", "audit-assignment", { kinds: "LINK" })).not.toThrow();
+    expect(() => assertAuditOptions("plan-list", undefined, {})).not.toThrow();
   });
 });
 

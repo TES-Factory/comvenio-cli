@@ -33,17 +33,25 @@ import type { ActionRisk, PermissionPolicy } from "@comvenio/tool-catalog";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 
+import { fieldNotSavedError } from "../../field-not-saved.ts";
 import { ANSWER_WITHHELD, addK14Handler, assertHerkunft, assertTenant, request, sendKeepingKey } from "./handlers.ts";
 import {
-  bodyOf, DOCUMENT_GROUP_NOTE_FIELDS, DOCUMENT_GROUP_SHAPES, entryAnswer, groupAnswer, MAX_CLOSED_PERIODS, noteBody, paymentNotesCheck, PAYMENT_DATE_NOTE_FIELDS,
+  bodyOf, DOCUMENT_GROUP_NOTE_FIELDS, DOCUMENT_GROUP_REVERSE_FIELDS, DOCUMENT_GROUP_SHAPES, reversalBody, reversalInputCheck, entryAnswer, groupAnswer, MAX_CLOSED_PERIODS, noteBody, noteRefusedAfterPreview, paymentNotesCheck, PAYMENT_DATE_NOTE_FIELDS,
   PAYMENT_DATE_SHAPES, PREFLIGHT, verifyGroupShow,
 } from "./payment-notes.ts";
+import {
+  AUDIT_EVENTS_KEEPS, AUDIT_SETTINGS, AUDIT_SUMMARY_KEEPS, auditCodeCheck, auditCreateBody, auditCreateCheck, auditCreateRefused, auditEventsAnswer, auditLinkClosed,
+  auditLinkIssued, auditLinkRow, auditSettingsCheck, DETAIL_HELD_BACK_NOTE, FOUR_EYES_NOTE, FOUR_EYES_OFF, LINK_CODE_GONE_NOTE, LINK_CODE_NOTE,
+  LINK_MAIL_FAILED_NOTE, LINK_MAIL_NOT_CONFIGURED_NOTE,
+} from "./audit-link.ts";
+import { claimAnswer, claimApproveBody, claimApproveCheck, claimMaybePaid, claimScanAnswer, claimSettleBody, SETTLEMENT_METHODS, receiptAnswer, receiptRead } from "./expense-claims.ts";
 import { accountTransferShow, periodDefaults, readTaxProfileMarked, recalculationTokens, transferAccounts, transferCheck, transferDateDefault, unplannedCheck } from "./preview.ts";
 import {
   OPENING_CORRECTION_EVIDENCE, OPENING_CORRECTION_POSITION, OPENING_CORRECTION_PREVIEW, OPENING_CORRECTIONS,
   openingCorrectionBody, openingCorrectionKey, openingCorrectionPath,
 } from "./opening-correction.ts";
 import { redactFinanceValue } from "./privacy.ts";
+import { conflictSaying } from "../../refusal-notes.ts";
 import type { K14ActionDefinition, K14ActionId, K14ActionSchemaContract, K14BackendRoute, K14ExecutionGate, K14OperationDefinition } from "./types.ts";
 
 type JsonObject = { [key: string]: JsonValue };
@@ -52,12 +60,13 @@ type JsonObject = { [key: string]: JsonValue };
 //    Kreis definitions → hub → definitions bliebe sonst stehen) ─────────────
 const FINANCE_PERMISSIONS = ["manage_finances", "manage_club_settings"] as const;
 // buchhaltung-16-01: view_finances reads (tax auditor, tax advisor) and never
-// writes — the finance-service decides the same by the kind of request.
+// writes, except the registration of its own device (own_device) — the finance-service decides the same by the kind of request.
 const READ_PERMISSIONS = [...FINANCE_PERMISSIONS, "view_finances"] as const;
 function policy(op: Pick<Op, "risk" | "access" | "clubWide">): PermissionPolicy {
   // Law, not data of the club: the sign-in suffices (steuerprofil v1 § 2). A read that needs
-  // „Finanzen verwalten“ (steuerprofil v2.5 § H.1) takes the rights of a write.
-  const any_of = op.access === "signed_in" ? [] : op.access === "manage" || op.risk !== "read" ? [...FINANCE_PERMISSIONS] : [...READ_PERMISSIONS];
+  // „Finanzen verwalten“ (steuerprofil v2.5 § H.1) takes the rights of a write. The own device
+  // is the one write of a reader: without it no finance command of an encrypted club opens.
+  const any_of = op.access === "signed_in" ? [] : op.access === "manage" || (op.risk !== "read" && op.access !== "own_device") ? [...FINANCE_PERMISSIONS] : [...READ_PERMISSIONS];
   return { all_of: [], any_of, owner_or_self_allowed: false, department_scope: op.clubWide ? "forbidden" : "optional", backend_audit_refs: ["k14:finance-hub"] };
 }
 function route(method: ComvenioHttpMethod, path: string, purpose?: K14BackendRoute["purpose"]): K14BackendRoute {
@@ -127,10 +136,11 @@ interface Op {
   query?: (input: JsonObject, context?: RequestContext) => Record<string, string>;
   /**
    * Who may call it: a finance right (default: view_finances reads too), anyone signed in (no
-   * club right, no finance scope) or only „Finanzen verwalten“ (manage_finances,
-   * manage_club_settings), also for a read.
+   * club right, no finance scope), only „Finanzen verwalten“ (manage_finances,
+   * manage_club_settings), also for a read, or for a write on the own device also view_finances
+   * (decision 2026-12-26, B-2026-12-22-28-386).
    */
-  access?: "signed_in" | "manage";
+  access?: "signed_in" | "manage" | "own_device";
   /** Belongs to the club, never to a department: no department_id in the input, hidden in a department context. */
   clubWide?: true;
   /** Routes read before the call outside the handler (the preview), named in the route contract. */
@@ -159,19 +169,50 @@ interface Op {
   ifMatch?: (input: JsonObject, context: RequestContext) => string;
   /** The key of a write the service keeps by itself, sent as Idempotency-Key (finance-opening-correction v1 § 2). */
   idempotencyKey?: (input: JsonObject, context: RequestContext) => string;
+  /** Single keys of the answer the privacy filter would drop for a word in their name. */
+  keeps?: readonly string[];
   /** Formt die Antwort nach dem Vereinsabgleich (Positivliste statt Durchreichen). */
   map?: (value: JsonValue, input: JsonObject, context: RequestContext) => JsonValue;
-  /** A read checked against further reads before it leaves (the account of a payment group, § 4.1). */
+  /** The raw answer checked before it leaves: against further reads (the account of a payment group, § 4.1) or against what was sent (settings). */
   verify?: (value: JsonValue, input: JsonObject, context: RequestContext, client: ComvenioApiClient) => Promise<void>;
   /** The answer must be the record itself: an empty answer of a DELETE is no success either. */
   answerRequired?: true;
   /** A read whose route an older service lacks: its 404 after the preflight is this answer (v1.3 § 3). */
   onNotFound?: (input: JsonObject) => JsonValue;
+  /**
+   * Sees a refusal of the sent write before it is thrown (finanz-fluss v1.5 § 6 no. 3: attaches the
+   * sentence), with the coded object of the answer or null.
+   */
+  onRefusal?: (cause: unknown, coded: JsonValue | null) => void;
 }
 
+/** finanz-fluss v1.5 § 6 no. 4: explained_deviations[] without reason; every other field unchanged. */
+function withoutDeviationReasons(value: JsonValue): JsonValue {
+  if (value === null || typeof value !== "object" || Array.isArray(value) || !Array.isArray(value.explained_deviations)) return value;
+  return {
+    ...value,
+    explained_deviations: value.explained_deviations.map((row) => {
+      if (row === null || typeof row !== "object" || Array.isArray(row)) return row;
+      const { reason: _reason, ...rest } = row;
+      return rest;
+    }),
+  };
+}
 function str(input: JsonObject, key: string): string { const value = input[key]; if (typeof value !== "string") throw new Error(`${key} fehlt.`); return value; }
 function int(input: JsonObject, key: string): number { const value = input[key]; if (typeof value !== "number" || !Number.isInteger(value)) throw new Error(`${key} fehlt.`); return value; }
 function payload(input: JsonObject): JsonValue { return (input.data ?? {}) as JsonValue; }
+/**
+ * The settings answer names every field the service knows; a field it does not know is dropped
+ * without a word (an older version behind a newer connector). A sent field missing in the answer
+ * was not taken over: FIELD_NOT_SAVED instead of "completed". Only presence is checked.
+ */
+function settingsTaken(sent: (input: JsonObject) => JsonObject): NonNullable<Op["verify"]> {
+  return async (value, input, context) => {
+    const answer = value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
+    const missing = Object.keys(sent(input)).filter((field) => !Object.hasOwn(answer, field));
+    if (missing.length > 0) throw fieldNotSavedError(context, missing);
+  };
+}
 function optional(input: JsonObject, keys: string[]): Record<string, string> {
   return Object.fromEntries(keys.flatMap((key) => (input[key] === undefined || input[key] === null ? [] : [[key, String(input[key])]])));
 }
@@ -201,7 +242,13 @@ function auditCandidatesAnswer(value: JsonValue): JsonValue {
     return { user_id: row.user_id ?? null, member_id: row.member_id ?? null, independent: row.independent ?? null, not_independent_reason: reason };
   });
 }
-function auditAssignmentsAnswer(value: JsonValue): JsonValue { return Array.isArray(value) ? value.map(auditAssignmentRow) : auditAssignmentRow(value); }
+// finance-audit-assignment v2 § 8.2: which answer carries the code or the e-mail (audit-link.ts).
+const auditAnswer = (shape: (value: JsonValue, context: RequestContext) => JsonValue) => (value: JsonValue, _input: JsonObject, context: RequestContext): JsonValue =>
+  Array.isArray(value) ? value.map((row) => auditAssignmentRow(shape(row, context))) : auditAssignmentRow(shape(value, context));
+const AUDIT_ASSIGNMENT_ID = `${AUDIT_ASSIGNMENTS}/{assignment_id}`;
+const auditAssignmentPath = (input: JsonObject) => `${auditAssignments(input)}/${str(input, "assignment_id")}`;
+/** A list of words as the service reads it: one parameter, separated by commas. */
+const kindsQuery = (input: JsonObject): Record<string, string> => (Array.isArray(input.kinds) ? { kinds: input.kinds.join(",") } : {});
 const SHORTFALLS = "/clubs/{club_id}/finance/cash-shortfalls";
 const shortfalls = (input: JsonObject) => `${club(input)}/finance/cash-shortfalls`;
 // A real calendar day: 2026-02-31 never reaches the service (Gegenlesen c2f5d308, 12).
@@ -259,7 +306,7 @@ const declarationShape: z.ZodRawShape = {
 };
 const declarationUpdateShape: z.ZodRawShape = { declaration_id: z.string().uuid(), ...Object.fromEntries(Object.entries(declarationShape).map(([name, schema]) => [name, (schema as z.ZodType).optional()])) };
 function taxNotWritten(context: RequestContext, what: string): Error {
-  return createConnectorError({ code: "CONFLICT", message: `${what} ließ sich vor dem Schreiben nicht lesen; es wurde nichts geschrieben.`, request_id: context.request_id, retryable: true });
+  return conflictSaying(context, `${what} ließ sich vor dem Schreiben nicht lesen; es wurde nichts geschrieben. Bitte erneut versuchen.`, true);
 }
 // PUT replaces the whole declaration: before it goes out, what the caller did not name is taken
 // over from the stored one (null clears on purpose), so no value is lost without a word.
@@ -347,6 +394,7 @@ const listed = (template: string, list: (input: JsonObject) => string, idKey: st
 });
 
 const entryOwn = own("/entries/{entry_id}", (i) => `/entries/${str(i, "entry_id")}`, "Buchung");
+const claimOwn = own("/expense-claims/{claim_id}", (i) => `/expense-claims/${str(i, "claim_id")}`, "Auslage");
 const positionOwn = own("/positions/{position_id}", (i) => `/positions/${str(i, "position_id")}`, "Position");
 const reportOwn = own("/reports/cash/{report_id}", (i) => `/reports/cash/${str(i, "report_id")}`, "Kassenbericht");
 // belegerfassung-01/-03: a receipt of the club's inbox.
@@ -714,6 +762,9 @@ const transferOwn = {
     await accountTransferShow(client, context, str(input, "transfer_id"));
   },
 };
+// The club's accounts: the hint of a protected reversal names each account by kind and IBAN end (v1.6 § 4 no. 2).
+const ACCOUNTS_READ = "/clubs/{club_id}/money-accounts";
+const PLANS_READ = "/clubs/{club_id}/finance-plans";
 const grantPath = (input: JsonObject) => `/money-accounts/${str(input, "account_id")}/grants/${str(input, "node_kind")}/${str(input, "node_id")}`;
 const grantKind = z.enum(["DEPARTMENT", "TEAM"]);
 // buchhaltung-13-04 DC-3: Knotenart und Knoten gehören zusammen — der Fehler
@@ -897,7 +948,7 @@ function taxProfileMarkOf(input: JsonObject): string {
 // service refuses it when profile or entries changed since. Without it nothing is sent.
 function recalculationBody(input: JsonObject, context: RequestContext): JsonValue {
   const token = recalculationTokens.get(input);
-  if (token === undefined) throw createConnectorError({ code: "CONFLICT", message: "Zum Nachrechnen fehlt die bestätigte Vorschau. Bitte erstelle eine neue Vorschau.", request_id: context.request_id, retryable: false });
+  if (token === undefined) throw conflictSaying(context, "Zum Nachrechnen fehlt die bestätigte Vorschau. Bitte erstelle eine neue Vorschau.", false);
   return { preview_token: token };
 }
 function taxProfileBody(input: JsonObject): JsonValue {
@@ -990,8 +1041,13 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     { op: "next_period", method: "POST", template: `${BY_ID}/next-period`, path: (i) => `${byId(i)}/next-period`, risk: "critical", shape: { plan_id: uuid, data: data.optional() }, body: (i) => (i.data ?? {}) as JsonValue, multiDepartment: true },
   ] },
   "cai.finance.23.settings": { source: "settings", ops: [
-    { op: "show", method: "GET", template: "/clubs/{club_id}/finance-settings", path: (i) => `${club(i)}/finance-settings`, risk: "read", shape: {} },
-    { op: "update", method: "PUT", template: "/clubs/{club_id}/finance-settings", path: (i) => `${club(i)}/finance-settings`, risk: "write", shape: { data }, body: payload },
+    { op: "show", method: "GET", template: "/clubs/{club_id}/finance-settings", path: (i) => `${club(i)}/finance-settings`, risk: "read", shape: {}, keeps: AUDIT_SETTINGS },
+    { op: "update", method: "PUT", template: "/clubs/{club_id}/finance-settings", path: (i) => `${club(i)}/finance-settings`, risk: "write", shape: { data }, body: payload, keeps: AUDIT_SETTINGS,
+      check: auditSettingsCheck, verify: settingsTaken((i) => objectOf(payload(i))) },
+    // finance-audit-assignment v2 § 12: without the four-eyes rule one person hands out the code and
+    // approves the device. update runs without a preview, so this one step has its own, confirmed.
+    { op: "four_eyes_off", method: "PUT", template: "/clubs/{club_id}/finance-settings", path: (i) => `${club(i)}/finance-settings`, risk: "critical", shape: {}, body: () => FOUR_EYES_OFF, keeps: AUDIT_SETTINGS,
+      verify: settingsTaken(() => FOUR_EYES_OFF) },
   ] },
   "cai.finance.24.money_account": { source: "money-account", ops: [
     { op: "list", method: "GET", template: "/clubs/{club_id}/money-accounts", path: (i) => `${club(i)}/money-accounts`, risk: "read", shape: { include_archived: z.boolean().optional() }, query: (i) => optional(i, ["include_archived"]), multiDepartment: true },
@@ -1013,7 +1069,9 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     { op: "transfers", method: "GET", template: "/clubs/{club_id}/account-transfers", path: (i) => `${club(i)}/account-transfers`, risk: "read", shape: { money_account_id: uuid.optional(), plan_id: uuid.optional() }, query: (i) => optional(i, ["money_account_id", "plan_id"]), multiDepartment: true },
     { op: "transfer_show", method: "GET", template: "/clubs/{club_id}/account-transfers/{transfer_id}", path: (i) => `${club(i)}/account-transfers/${str(i, "transfer_id")}`, risk: "read", shape: { transfer_id: uuid }, multiDepartment: true },
     { op: "transfer_create", method: "POST", template: "/clubs/{club_id}/account-transfers", path: (i) => `${club(i)}/account-transfers`, risk: "critical", shape: { data }, body: payload, check: transferCheck, prepare: async (i) => transferDateDefault(i), preflight: transferAccountsOwn, multiDepartment: true },
-    { op: "transfer_reverse", method: "POST", template: "/clubs/{club_id}/account-transfers/{transfer_id}/reverse", path: (i) => `${club(i)}/account-transfers/${str(i, "transfer_id")}/reverse`, risk: "critical", shape: { transfer_id: uuid, data }, body: payload, preflight: transferOwn, multiDepartment: true },
+    // finanz-fluss v1.6 § 4 no. 2: a protected reversal — the preview reads the check route, the
+    // confirmed call sends confirmed_closed_plan_ids of that preview and the receipt of the call.
+    { op: "transfer_reverse", method: "POST", template: "/clubs/{club_id}/account-transfers/{transfer_id}/reverse", path: (i) => `${club(i)}/account-transfers/${str(i, "transfer_id")}/reverse`, risk: "critical", shape: { transfer_id: uuid, data, receipt_file_id: uuid.optional() }, body: reversalBody, check: reversalInputCheck, previews: "/clubs/{club_id}/account-transfers/{transfer_id}/reverse/check", reads: ACCOUNTS_READ, onRefusal: noteRefusedAfterPreview, preflight: transferOwn, multiDepartment: true },
     // finanz-fluss v1.1a § 6.5: the cash shortfall cases of the club. The service opens and closes
     // a case; a person assigns, resolves by hand (count, reason, evidence) or reopens it. Every
     // route needs „Finanzen verwalten“, the reading ones too: a case names the responsible person
@@ -1049,12 +1107,15 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     // mit Geldkonten nimmt der Dienst dort keine Buchung an.
     { op: "entry_create", method: "POST", template: "/positions/{position_id}/entries", path: (i) => `/positions/${str(i, "position_id")}/entries`, risk: "write", shape: { position_id: uuid, data }, body: payload, preflight: positionOwn,
       // A second POST is a second booking: once sent, the key keeps the write (review 455a784d, 1).
-      keepsKeyAfterSend: true, noRedirect: true },
+      // With the receipt of a reopened claim the entry pays it: claim_maybe_paid names the entries in question.
+      keepsKeyAfterSend: true, noRedirect: true, onRefusal: claimMaybePaid },
     // bereich-als-sicht-04 §4.3: ungeplant buchen — der Dienst legt beim ersten
     // Mal den Posten „Ungeplant · <Rubrik>“ an (D46); die Vorschau sagt, ob.
     { op: "entry_create_unplanned", method: "POST", template: `${BY_ID}/entries/unplanned`, path: (i) => `${byId(i)}/entries/unplanned`, risk: "critical", shape: { plan_id: uuid, data }, body: payload, check: unplannedCheck, multiDepartment: true },
     // Ein Storno ist eine neue, festgeschriebene Gegenbuchung — nicht umkehrbar.
-    { op: "reverse", method: "POST", template: "/entries/{entry_id}/reverse", path: (i) => `/entries/${str(i, "entry_id")}/reverse`, risk: "critical", shape: { entry_id: uuid, data }, body: payload, preflight: entryOwn },
+    // finanz-fluss v1.6 § 4 no. 2: a protected reversal (check route, confirmation, receipt). A booking
+    // of a source is not refused here: the service takes it with an open objection of the system (§ 2.10 no. 7.5).
+    { op: "reverse", method: "POST", template: "/entries/{entry_id}/reverse", path: (i) => `/entries/${str(i, "entry_id")}/reverse`, risk: "critical", shape: { entry_id: uuid, data, receipt_file_id: uuid.optional() }, body: reversalBody, check: reversalInputCheck, previews: "/entries/{entry_id}/reverse/check", reads: ACCOUNTS_READ, onRefusal: noteRefusedAfterPreview, preflight: entryOwn },
     { op: "receipt", method: "PUT", template: "/entries/{entry_id}/receipt", path: (i) => `/entries/${str(i, "entry_id")}/receipt`, risk: "write", shape: { entry_id: uuid, data }, body: payload, preflight: entryOwn,
       // A 307/308 would send the PUT a second time (Gegenlesen 649702f4, 3); once sent, the key
       // keeps the write, so a repeated call never sends it again (Gegenlesen e440dfc4, 3).
@@ -1064,15 +1125,28 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
     // belegerfassung-01/-03: the receipt inbox of the club — create a receipt
     // from an uploaded file (context finance_receipt_inbox), attach it to an
     // entry, book it onto a position, reject or withdraw it.
-    { op: "receipt_scan_create", method: "POST", template: "/clubs/{club_id}/receipt-scans", path: (i) => `${club(i)}/receipt-scans`, risk: "write", shape: { data }, body: payload },
+    { op: "receipt_scan_create", method: "POST", template: "/clubs/{club_id}/receipt-scans", path: (i) => `${club(i)}/receipt-scans`, risk: "write", shape: { data }, body: payload, map: receiptAnswer },
     { op: "receipt_candidates", method: "GET", template: "/receipt-scans/{scan_id}/candidates", path: (i) => `/receipt-scans/${str(i, "scan_id")}/candidates`, risk: "read", shape: { scan_id: uuid }, preflight: scanOwn, multiDepartment: true },
     // Critical: a receipt once attached is never replaced — the preview names the entry.
-    { op: "receipt_attach", method: "POST", template: "/receipt-scans/{scan_id}/attach", path: (i) => `/receipt-scans/${str(i, "scan_id")}/attach`, risk: "critical", shape: { scan_id: uuid, data }, body: payload, preflight: scanAnd(entryOwn, "entry_id") },
-    { op: "receipt_book", method: "POST", template: "/receipt-scans/{scan_id}/book", path: (i) => `/receipt-scans/${str(i, "scan_id")}/book`, risk: "write", shape: { scan_id: uuid, data }, body: payload, preflight: scanAnd(positionOwn, "position_id") },
-    { op: "receipt_reject", method: "POST", template: "/receipt-scans/{scan_id}/reject", path: (i) => `/receipt-scans/${str(i, "scan_id")}/reject`, risk: "write", shape: { scan_id: uuid, data: data.optional() }, body: (i) => (i.data ?? {}) as JsonValue, preflight: scanOwn },
+    { op: "receipt_attach", method: "POST", template: "/receipt-scans/{scan_id}/attach", path: (i) => `/receipt-scans/${str(i, "scan_id")}/attach`, risk: "critical", shape: { scan_id: uuid, data }, body: payload, preflight: scanAnd(entryOwn, "entry_id"), map: receiptAnswer },
+    { op: "receipt_book", method: "POST", template: "/receipt-scans/{scan_id}/book", path: (i) => `/receipt-scans/${str(i, "scan_id")}/book`, risk: "write", shape: { scan_id: uuid, data }, body: payload, preflight: scanAnd(positionOwn, "position_id"), map: receiptAnswer },
+    { op: "receipt_reject", method: "POST", template: "/receipt-scans/{scan_id}/reject", path: (i) => `/receipt-scans/${str(i, "scan_id")}/reject`, risk: "write", shape: { scan_id: uuid, data: data.optional() }, body: (i) => (i.data ?? {}) as JsonValue, preflight: scanOwn, map: receiptAnswer },
     // belegerfassung-10 D-26: set, change or remove the event of an open receipt.
-    { op: "receipt_event_set", method: "PUT", template: "/receipt-scans/{scan_id}/event", path: (i) => `/receipt-scans/${str(i, "scan_id")}/event`, risk: "write", shape: { scan_id: uuid, data }, body: payload, preflight: scanOwn },
-    { op: "receipt_withdraw", method: "POST", template: "/receipt-scans/{scan_id}/withdraw", path: (i) => `/receipt-scans/${str(i, "scan_id")}/withdraw`, risk: "write", shape: { scan_id: uuid }, body: () => ({}), preflight: scanOwn },
+    { op: "receipt_event_set", method: "PUT", template: "/receipt-scans/{scan_id}/event", path: (i) => `/receipt-scans/${str(i, "scan_id")}/event`, risk: "write", shape: { scan_id: uuid, data }, body: payload, preflight: scanOwn, map: receiptAnswer },
+    { op: "receipt_withdraw", method: "POST", template: "/receipt-scans/{scan_id}/withdraw", path: (i) => `/receipt-scans/${str(i, "scan_id")}/withdraw`, risk: "write", shape: { scan_id: uuid }, body: () => ({}), preflight: scanOwn, map: receiptAnswer },
+    // belegerfassung-02 § 4.3: analyze again. Starts the run and answers at once; one of three per receipt.
+    { op: "receipt_analyze", method: "POST", template: "/receipt-scans/{scan_id}/analyze", path: (i) => `/receipt-scans/${str(i, "scan_id")}/analyze`, risk: "write", clubWide: true, shape: { scan_id: uuid }, preflight: scanOwn,
+      keepsKeyAfterSend: true, noRedirect: true, map: claimScanAnswer },
+    // belegerfassung-03 § 4.4, -05 § 4.3: approve a claim or correct the approval, then record its payout
+    // (expense-claims.ts). Named fields instead of an open data: a typo is refused before the preview.
+    { op: "receipt_approve_claim", method: "POST", template: "/receipt-scans/{scan_id}/approve-claim", path: (i) => `/receipt-scans/${str(i, "scan_id")}/approve-claim`, risk: "critical", clubWide: true,
+      shape: { scan_id: uuid, amount_cents: z.number().int().min(1).max(100_000_000), position_id: uuid.optional(), create_event_position: z.boolean().optional(), description: z.string().trim().min(1).max(300).optional(), note: z.string().trim().min(1).max(500).optional() },
+      check: claimApproveCheck, preflight: scanOwn, reads: ["/positions/{position_id}", PLANS_READ], body: claimApproveBody, keepsKeyAfterSend: true, noRedirect: true, map: claimScanAnswer },
+    { op: "expense_claim_settle", method: "POST", template: "/expense-claims/{claim_id}/settle", path: (i) => `/expense-claims/${str(i, "claim_id")}/settle`, risk: "critical", clubWide: true,
+      shape: { claim_id: uuid, settlement_method: z.enum(SETTLEMENT_METHODS), money_account_id: uuid.optional(), settled_on: calendarDate.optional(), budget_position_id: uuid.optional(), note: z.string().trim().min(1).max(500).optional(),
+        not_paid_by: z.array(uuid).min(1).max(1_000).optional().describe("Nur nach claim_maybe_paid: die Buchungen, von denen ein Mensch gesagt hat, dass sie diese Auslage nicht bezahlt haben. Nie selbst annehmen, immer erst fragen.") },
+      preflight: claimOwn, reads: ["/positions/{position_id}", PLANS_READ, ACCOUNTS_READ, `${BY_ID}/booking-accounts`, "/entries/{entry_id}"], body: claimSettleBody, keepsKeyAfterSend: true, noRedirect: true,
+      onRefusal: claimMaybePaid, map: claimAnswer },
     { op: "receipt_file", method: "GET", template: "/entries/{entry_id}/receipt/file", path: (i) => `/entries/${str(i, "entry_id")}/receipt/file`, risk: "read", shape: { entry_id: uuid }, binary: true, preflight: entryOwn },
     // buchhaltung-10-01/-04: link a position to an event (main or presale), an
     // object, a room or a building — also in a closed plan, with confirm_closed_plan.
@@ -1153,14 +1227,18 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
       op: step, method: "POST", template: `/clubs/{club_id}/department-transfers/{transfer_id}/${step}`, path: (i) => `${club(i)}/department-transfers/${str(i, "transfer_id")}/${step}`,
       risk: "critical", shape: { transfer_id: uuid, data: data.optional() }, body: (i) => (i.data ?? {}) as JsonValue, multiDepartment: true,
     })),
-    { op: "reverse", method: "POST", template: "/clubs/{club_id}/department-transfers/{transfer_id}/reverse", path: (i) => `${club(i)}/department-transfers/${str(i, "transfer_id")}/reverse`, risk: "critical", shape: { transfer_id: uuid, data }, body: payload, multiDepartment: true },
+    // finanz-fluss v1.6 § 4 no. 2: a protected reversal (check route, confirmation, receipt).
+    { op: "reverse", method: "POST", template: "/clubs/{club_id}/department-transfers/{transfer_id}/reverse", path: (i) => `${club(i)}/department-transfers/${str(i, "transfer_id")}/reverse`, risk: "critical", shape: { transfer_id: uuid, data, receipt_file_id: uuid.optional() }, body: reversalBody, check: reversalInputCheck, previews: "/clubs/{club_id}/department-transfers/{transfer_id}/reverse/check", reads: ACCOUNTS_READ, onRefusal: noteRefusedAfterPreview, multiDepartment: true },
   ] },
   "cai.finance.28.plan_result": { source: "plan-result", ops: [
     { op: "result", method: "GET", template: `${BY_ID}/result`, path: (i) => `${byId(i)}/result`, risk: "read", shape: { plan_id: uuid }, multiDepartment: true },
     // finanz-fluss v1 § 8 with v1.1a: from the result of the year to the change of its money, at
     // as_of (default: end of the plan) and as recorded at as_recorded. Reads only.
     { op: "reconciliation", method: "GET", template: `${BY_ID}/reconciliation`, path: (i) => `${byId(i)}/reconciliation`, risk: "read",
-      shape: { plan_id: uuid, as_of: calendarDate.optional(), as_recorded: recordedAt.optional() }, query: (i) => optional(i, ["as_of", "as_recorded"]), multiDepartment: true },
+      shape: { plan_id: uuid, as_of: calendarDate.optional(), as_recorded: recordedAt.optional() }, query: (i) => optional(i, ["as_of", "as_recorded"]), multiDepartment: true,
+      // finanz-fluss v1.5 § 6 no. 4: no reason of an explained deviation leaves the connector, at
+      // every kind; correction_id points to it. Not over the privacy list: reason is a code elsewhere.
+      map: withoutDeviationReasons },
     { op: "open_items", method: "GET", template: `${BY_ID}/open-items`, path: (i) => `${byId(i)}/open-items`, risk: "read", shape: { plan_id: uuid } },
     { op: "open_item_create", method: "POST", template: `${BY_ID}/open-items`, path: (i) => `${byId(i)}/open-items`, risk: "write", shape: { plan_id: uuid, data }, body: payload },
     { op: "open_item_update", method: "PATCH", template: `${BY_ID}/open-items/{item_id}`, path: (i) => `${byId(i)}/open-items/${str(i, "item_id")}`, risk: "write", shape: { plan_id: uuid, item_id: uuid, data }, body: payload },
@@ -1187,8 +1265,8 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
   "cai.finance.31.finance_views": { source: "event-finance|views", ops: [
     // belegerfassung-01/-03: the club's receipt inbox and one receipt (its
     // candidates need the club check first — cai.finance.25).
-    { op: "receipt_inbox", method: "GET", template: "/clubs/{club_id}/receipt-scans", path: (i) => `${club(i)}/receipt-scans`, risk: "read", shape: { status: z.string().max(200).optional() }, query: (i) => optional(i, ["status"]), multiDepartment: true },
-    { op: "receipt_scan", method: "GET", template: "/receipt-scans/{scan_id}", path: (i) => `/receipt-scans/${str(i, "scan_id")}`, risk: "read", shape: { scan_id: uuid }, multiDepartment: true },
+    { op: "receipt_inbox", method: "GET", template: "/clubs/{club_id}/receipt-scans", path: (i) => `${club(i)}/receipt-scans`, risk: "read", shape: { status: z.string().max(200).optional() }, query: (i) => optional(i, ["status"]), multiDepartment: true, map: receiptRead },
+    { op: "receipt_scan", method: "GET", template: "/receipt-scans/{scan_id}", path: (i) => `/receipt-scans/${str(i, "scan_id")}`, risk: "read", shape: { scan_id: uuid }, multiDepartment: true, map: receiptRead },
 
     { op: "event", method: "GET", template: "/clubs/{club_id}/finance/event/{event_id}", path: (i) => `${club(i)}/finance/event/${str(i, "event_id")}`, risk: "read", shape: { event_id: uuid }, multiDepartment: true },
     { op: "event_reconciliation", method: "GET", template: "/events/{event_id}/finance/reconciliation", path: (i) => `/events/${str(i, "event_id")}/finance/reconciliation`, risk: "read", shape: { event_id: uuid }, multiDepartment: true },
@@ -1392,10 +1470,10 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
   "cai.finance.40.crypto": { source: "crypto", ops: [
     { op: "status", method: "GET", template: "/finance-crypto/clubs/{club_id}/status", path: (i) => `/finance-crypto${club(i)}/status`, risk: "read", shape: {} },
     { op: "devices", method: "GET", template: "/finance-crypto/me/devices", path: () => "/finance-crypto/me/devices", risk: "read", shape: {} },
-    { op: "device_register", method: "POST", template: "/finance-crypto/me/devices", path: () => "/finance-crypto/me/devices", risk: "write", shape: { label: deviceLabel, public_key: publicKey }, body: (i) => ({ kind: "cli", label: str(i, "label"), public_key: str(i, "public_key"), club_id: str(i, "club_id") }) },
+    { op: "device_register", method: "POST", template: "/finance-crypto/me/devices", path: () => "/finance-crypto/me/devices", risk: "write", access: "own_device", shape: { label: deviceLabel, public_key: publicKey }, body: (i) => ({ kind: "cli", label: str(i, "label"), public_key: str(i, "public_key"), club_id: str(i, "club_id") }) },
     // Decision 2026-12-07: revoking ends the finance access of a device — a critical write
     // with preview and confirmation; the preview reads the own devices to name it.
-    { op: "device_revoke", method: "DELETE", template: "/finance-crypto/me/devices/{device_id}", path: (i) => `/finance-crypto/me/devices/${str(i, "device_id")}`, risk: "critical", shape: { device_id: uuid }, reads: "/finance-crypto/me/devices" },
+    { op: "device_revoke", method: "DELETE", template: "/finance-crypto/me/devices/{device_id}", path: (i) => `/finance-crypto/me/devices/${str(i, "device_id")}`, risk: "critical", access: "own_device", shape: { device_id: uuid }, reads: "/finance-crypto/me/devices" },
     { op: "grant_mine", method: "GET", template: "/finance-crypto/clubs/{club_id}/grants/mine", path: (i) => `/finance-crypto${club(i)}/grants/mine`, risk: "read", shape: { device_id: uuid }, query: (i) => ({ kind: "device", device_id: str(i, "device_id") }) },
     { op: "unlock", method: "POST", template: "/finance-crypto/clubs/{club_id}/unlock", path: (i) => `/finance-crypto${club(i)}/unlock`, risk: "read", shape: { secret: clubSecret }, body: (i) => ({ secret: str(i, "secret") }), map: unlockAnswer },
     // Contract finance-key-grant-cli v1 § 2: a treasurer gives a waiting device access to the club
@@ -1462,7 +1540,8 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
       // finanz-fluss v1.4 § 3: the preview reads the check route (writes nothing); the confirmed
       // note carries confirmed_closed_plan_ids of that preview, never an input.
       body: noteBody(PAYMENT_DATE_NOTE_FIELDS), previews: `${ENTRY}/payment-date-correction/check`, reads: ACCOUNTS,
-      preflight: { template: ENTRY, check: PREFLIGHT.entryNote }, keepsKeyAfterSend: true, noRedirect: true, map: entryAnswer("note") },
+      // finanz-fluss v1.5 § 6 no. 3: a receipt or cash refusal after the preview means the state changed.
+      preflight: { template: ENTRY, check: PREFLIGHT.entryNote }, keepsKeyAfterSend: true, noRedirect: true, onRefusal: noteRefusedAfterPreview, map: entryAnswer("note") },
   ] },
   // Contract finance-payment-notes-cli v1 § 2.2: the payment groups. Club context only (§ 1): a
   // note of a reversed group writes at its group of reversals too. Every group operation proves
@@ -1489,34 +1568,60 @@ const ACTIONS: Record<string, { source: string; ops: Op[] }> = {
       shape: DOCUMENT_GROUP_SHAPES.approve, body: bodyOf(["note"]), preflight: { template: GROUP, check: PREFLIGHT.group }, reads: GROUP_READS, ...groupWrite, map: groupAnswer("approve") },
     // The answer is the new group of reversals of exactly this group (§ 4.2).
     { op: "reverse", method: "POST", template: `${GROUP}/reverse`, path: (i) => `${groupPath(i)}/reverse`, risk: "critical", clubWide: true,
-      shape: DOCUMENT_GROUP_SHAPES.reverse, body: bodyOf(["reason", "booking_date"]), preflight: { template: GROUP, check: PREFLIGHT.group }, reads: GROUP_READS, ...groupWrite, map: groupAnswer("reverse") },
+      // finanz-fluss v1.6 § 2.9 no. 2, § 4 no. 2: one confirmation and one receipt for the whole group.
+      shape: DOCUMENT_GROUP_SHAPES.reverse, body: noteBody(DOCUMENT_GROUP_REVERSE_FIELDS), previews: `${GROUP}/reverse/check`,
+      preflight: { template: GROUP, check: PREFLIGHT.group }, reads: GROUP_READS, ...groupWrite, onRefusal: noteRefusedAfterPreview, map: groupAnswer("reverse") },
     { op: "note", method: "POST", template: `${GROUP}/payment-date-correction`, path: (i) => `${groupPath(i)}/payment-date-correction`, risk: "critical", clubWide: true,
       shape: DOCUMENT_GROUP_SHAPES.note, check: (i, c) => paymentNotesCheck("cai.finance.47.document_group", "note", i, c),
       body: noteBody(DOCUMENT_GROUP_NOTE_FIELDS), previews: `${GROUP}/payment-date-correction/check`,
-      preflight: { template: GROUP, check: PREFLIGHT.groupNote }, reads: GROUP_READS, ...groupWrite, map: groupAnswer("note") },
+      preflight: { template: GROUP, check: PREFLIGHT.groupNote }, reads: GROUP_READS, ...groupWrite, onRefusal: noteRefusedAfterPreview, map: groupAnswer("note") },
   ] },
   // Contract finance-audit-assignment v1 § 3, § 8: a member is assigned one budget year to audit.
   // Club context only; the service lets only the club-wide write right (manage_finances,
   // manage_club_settings) list, create and end, so a read needs the same right as a write.
-  // GET /mine and the reading as an auditor are not part of the CLI (§ 8).
+  // GET /mine and the reading as an auditor are not part of the CLI (§ 8). v2 § 12: the same for a
+  // person without an account (kind LINK); no session over the audit link in the CLI.
   "cai.finance.48.audit_assignment": { source: "audit-assignment", ops: [
     { op: "list", method: "GET", template: AUDIT_ASSIGNMENTS, path: auditAssignments, risk: "read", access: "manage", clubWide: true,
-      shape: { include_ended: z.boolean().optional() }, query: (i) => optional(i, ["include_ended"]), map: auditAssignmentsAnswer },
+      // v2 § 14 no. 2: without kinds the service names only the assignments with an account.
+      shape: { include_ended: z.boolean().optional(), kinds: z.array(z.enum(["ACCOUNT", "LINK"])).min(1).max(2).optional() },
+      query: (i) => ({ ...optional(i, ["include_ended"]), ...kindsQuery(i) }), keeps: AUDIT_SUMMARY_KEEPS, map: auditAnswer(auditLinkRow) },
     // Critical: the person reads the whole year (figures, bookings, receipts) until valid_until.
+    // v2 § 8.2: either user_id (a member) or auditor with appointment_basis (a person without an account).
     { op: "create", method: "POST", template: AUDIT_ASSIGNMENTS, path: auditAssignments, risk: "critical", clubWide: true,
-      shape: { finance_plan_id: uuid, user_id: uuid, valid_until: calendarDate },
+      shape: {
+        finance_plan_id: uuid, user_id: uuid.optional(), valid_until: calendarDate,
+        auditor: z.object({ name: z.string().max(400), email: z.string().max(400) }).strict().optional(),
+        appointment_basis: z.string().max(2_000).optional(), confirm_similar_name: z.boolean().optional(),
+      },
+      check: auditCreateCheck,
       // v1.3 § 5: the preview reads the candidates (independence) and the plan (period_end) for may_confirm.
-      reads: [`${AUDIT_PLAN}/audit-candidates`, AUDIT_PLAN],
-      body: (i) => ({ finance_plan_id: str(i, "finance_plan_id"), user_id: str(i, "user_id"), valid_until: str(i, "valid_until") }) as JsonValue,
-      keepsKeyAfterSend: true, noRedirect: true, map: auditAssignmentsAnswer },
+      // v2 § 12: for a person without an account the plan and the four-eyes setting.
+      reads: [`${AUDIT_PLAN}/audit-candidates`, AUDIT_PLAN, "/clubs/{club_id}/finance-settings"],
+      body: auditCreateBody, keepsKeyAfterSend: true, noRedirect: true, onRefusal: auditCreateRefused, map: auditAnswer(auditLinkIssued) },
     // Critical like grant_revoke: it ends the person's access to the year for good (a new
     // assignment is needed, and key grants of the club are revoked with it, § 7).
-    { op: "end", method: "POST", template: `${AUDIT_ASSIGNMENTS}/{assignment_id}/end`, path: (i) => `${auditAssignments(i)}/${str(i, "assignment_id")}/end`, risk: "critical", clubWide: true,
-      shape: { assignment_id: uuid }, body: () => ({}), keepsKeyAfterSend: true, noRedirect: true, map: auditAssignmentsAnswer },
+    { op: "end", method: "POST", template: `${AUDIT_ASSIGNMENT_ID}/end`, path: (i) => `${auditAssignmentPath(i)}/end`, risk: "critical", clubWide: true,
+      shape: { assignment_id: uuid }, body: () => ({}), keepsKeyAfterSend: true, noRedirect: true, map: auditAnswer(auditLinkClosed) },
     // v1.4 § 2.5: send the notice again (at most 3 times; 409 audit_assignment_ended, 429 audit_notice_limit).
     // Critical like end: it sends an e-mail to a person, and the confirmation names it.
-    { op: "notice", method: "POST", template: `${AUDIT_ASSIGNMENTS}/{assignment_id}/notice`, path: (i) => `${auditAssignments(i)}/${str(i, "assignment_id")}/notice`, risk: "critical", clubWide: true,
-      shape: { assignment_id: uuid }, body: () => ({}), keepsKeyAfterSend: true, noRedirect: true, map: auditAssignmentsAnswer },
+    { op: "notice", method: "POST", template: `${AUDIT_ASSIGNMENT_ID}/notice`, path: (i) => `${auditAssignmentPath(i)}/notice`, risk: "critical", clubWide: true,
+      shape: { assignment_id: uuid }, body: () => ({}), keepsKeyAfterSend: true, noRedirect: true, map: auditAnswer(auditLinkClosed) },
+    // v2 § 2.2 no. 6: a new link and a new code; the old ones and every session end (at most 5 times).
+    { op: "reissue", method: "POST", template: `${AUDIT_ASSIGNMENT_ID}/link/reissue`, path: (i) => `${auditAssignmentPath(i)}/link/reissue`, risk: "critical", clubWide: true,
+      shape: { assignment_id: uuid }, check: auditCodeCheck, body: () => ({}), keepsKeyAfterSend: true, noRedirect: true, map: auditAnswer(auditLinkIssued) },
+    // v2 § 2.2 no. 10, both kinds: the service ends the row and makes a new one; link and devices go over.
+    { op: "extend", method: "POST", template: `${AUDIT_ASSIGNMENT_ID}/extend`, path: (i) => `${auditAssignmentPath(i)}/extend`, risk: "critical", clubWide: true,
+      shape: { assignment_id: uuid, valid_until: calendarDate }, body: (i) => ({ valid_until: str(i, "valid_until") }), keepsKeyAfterSend: true, noRedirect: true, map: auditAnswer(auditLinkRow) },
+    // v2 § 5 no. 5: ends the access of one device of a person without an account for good.
+    { op: "device_remove", method: "DELETE", template: `${AUDIT_ASSIGNMENT_ID}/devices/{device_id}`, path: (i) => `${auditAssignmentPath(i)}/devices/${str(i, "device_id")}`, risk: "critical", clubWide: true,
+      shape: { assignment_id: uuid, device_id: uuid }, keepsKeyAfterSend: true, noRedirect: true },
+    // v2 § 7.4: the protocol of the access; single lines only when the assignment allows them.
+    { op: "access_summary", method: "GET", template: `${AUDIT_ASSIGNMENT_ID}/access-summary`, path: (i) => `${auditAssignmentPath(i)}/access-summary`, risk: "read", access: "manage", clubWide: true,
+      shape: { assignment_id: uuid }, keeps: AUDIT_SUMMARY_KEEPS },
+    { op: "access_events", method: "GET", template: `${AUDIT_ASSIGNMENT_ID}/access-events`, path: (i) => `${auditAssignmentPath(i)}/access-events`, risk: "read", access: "manage", clubWide: true,
+      shape: { assignment_id: uuid, before: recordedAt.optional(), limit: z.number().int().min(1).max(200).optional(), kinds: z.array(enumWord).min(1).max(30).optional() },
+      query: (i) => ({ ...optional(i, ["before", "limit"]), ...kindsQuery(i) }), keeps: AUDIT_EVENTS_KEEPS, map: auditEventsAnswer },
     // v1.3 § 1.6: who can be chosen and whether they are independent; the same right as the list.
     { op: "candidates", method: "GET", template: `${AUDIT_PLAN}/audit-candidates`, path: auditCandidates, risk: "read", access: "manage", clubWide: true,
       shape: { finance_plan_id: uuid }, map: auditCandidatesAnswer },
@@ -1781,9 +1886,16 @@ const noteKindOut = z.enum(["DAY", "CLARIFICATION", "WITHDRAWAL"]);
 const CLOSED_PERIOD = z.object({
   plan_id: uuid, year: z.number().int().min(1900).max(2999), department_id: uuid.nullable(), period_start: calendarDay, period_end: calendarDay,
   closed_at: isoTime, audit_state: z.enum(["NOT_AUDITED", "IN_PROGRESS", "AUDITED"]), audit_confirmations: count, audit_required: count,
-  money_account_id: uuid, direction: z.enum(["INTO", "OUT_OF", "WITHIN"]), amount_cents: z.number().int(), entry_ids: z.array(uuid).min(1).max(1000),
+  // finanz-fluss v1.6 § 2.10 no. 2, § 2.11: OPENING names a closed following year whose opening changes.
+  money_account_id: uuid, direction: z.enum(["INTO", "OUT_OF", "WITHIN", "OPENING"]), amount_cents: z.number().int(), entry_ids: z.array(uuid).min(1).max(1000),
+  // finanz-fluss v1.5 § 4 no. 2: only from a service after v1.5.
+  money_account_kind: z.enum(["BANK", "CASH", "PAYMENT_PROVIDER"]).optional(), receipt_required: z.boolean().optional(),
 }).strict();
-const closedFields = { closed_periods: z.array(CLOSED_PERIOD).max(MAX_CLOSED_PERIODS).optional(), closed_plan_ids: z.array(uuid).max(1000).optional() };
+const closedFields = {
+  closed_periods: z.array(CLOSED_PERIOD).max(MAX_CLOSED_PERIODS).optional(), closed_plan_ids: z.array(uuid).max(1000).optional(),
+  // v1.5 § 6 no. 2: the full tax note of the service, a fixed sentence (§ 4 no. 3).
+  tax_note: z.string().max(2000).nullable().optional(),
+};
 function paymentNotesOutput(actionId: string, source: string, operations: readonly [string, ...string[]], read: z.ZodType): z.ZodType {
   const base = z.object({ type: z.literal("backend_mutation"), action_id: z.literal(actionId), operation: z.enum(operations), target: z.string().max(64), external_effect: z.enum(["none", "comvenio_private", "comvenio_public"]) }).strict();
   const change = actionId === "cai.finance.46.payment_date"
@@ -1795,6 +1907,8 @@ function paymentNotesOutput(actionId: string, source: string, operations: readon
       type: z.literal("document_group_change"), group: GROUP_FACTS.nullable(), other_group: GROUP_FACTS.nullable(), account_label: z.string().max(80).nullable(),
       joining: z.array(ENTRY_FACTS).max(25), leaving: z.array(uuid).max(1000), new_payment_date: calendarDay.nullable(), kind: noteKindOut.nullable(),
       final: z.boolean(), fixes_open_members: z.boolean(), origin_becomes_entered: z.boolean(), never_deleted: z.boolean(), ...closedFields,
+      // finanz-fluss v1.6 F-28: a receipt of a group reversal the service before v1.6 cannot store.
+      receipt_stored: z.literal(false).optional(),
     }).strict();
   return z.union([
     z.object({
@@ -1814,41 +1928,86 @@ const DOCUMENT_GROUP_OUTPUT = paymentNotesOutput("cai.finance.47.document_group"
 // Typed output of finance-audit-assignment v1 § 3: the answer of the service without the person
 // who assigned (created_by falls to the privacy filter). plan_label is the name of the plan.
 // has_finance_right keeps its name; finance_right_note says in words what true means.
+// v2 § 7.4 no. 2, § 8.2: the summary of the access, the link (the code only beside link_code_note,
+// after create or reissue) and the person without an account. created_by_name falls to the
+// privacy filter like created_by.
+const auditDeviceState = z.enum(["NONE", "PENDING", "APPROVED"]).nullable().optional();
+const AUDIT_ACCESS_SUMMARY = z.object({
+  // v2.2 § 5 no. 11: once the protocol is deleted after its period, purged_at names the day and the count is empty, never 0.
+  purged_at: timestamp.nullable().optional(), redeem_count: count.nullable(), first_redeemed_at: timestamp.nullable().optional(), last_redeemed_at: timestamp.nullable().optional(), last_access_at: timestamp.nullable().optional(),
+  device_state: auditDeviceState, device_waiting_since: timestamp.nullable().optional(), device_approved_at: timestamp.nullable().optional(),
+  device_approved_by_name: z.string().max(400).nullable().optional(), labeled: z.boolean(), labeled_at: timestamp.nullable().optional(), remark_count: count,
+}).strip();
+const AUDIT_ACCESS_EVENTS = z.object({
+  detail_visible: z.boolean(), detail_note: z.literal(DETAIL_HELD_BACK_NOTE).optional(), summary: AUDIT_ACCESS_SUMMARY,
+  events: z.array(z.object({
+    id: uuid, audit_assignment_id: uuid, at: timestamp, kind: enumCode, route: z.string().max(400).nullable().optional(), target_id: uuid.nullable().optional(),
+    status: z.number().int().nullable().optional(), session_id: uuid.nullable().optional(),
+    // The keys the protocol writes (§ 7.2); the figures of a year or a text are never among them.
+    // reason is a word of the independence or the error code of a service that did not answer (v2.1 § 7 no. 2).
+    details: z.object({
+      matched: z.boolean().nullable(), independent: z.boolean().nullable(), reason: z.string().regex(/^[A-Za-z0-9_]{1,80}$/u).nullable(), attempts_left: count.nullable(), end_reason: enumCode.nullable(),
+      bundle_sha256: z.string().max(64).nullable(), manifest_sha256: z.string().max(64).nullable(), with_receipts: z.boolean().nullable(), bytes: count.nullable(),
+      device_id: uuid.nullable(), by: uuid.nullable(), remark_id: uuid.nullable(),
+    }).partial().strip().nullable().optional(),
+  }).strip()).max(200),
+}).strip();
 const AUDIT_ASSIGNMENT = z.object({
   id: uuid, club_id: uuid, finance_plan_id: uuid, plan_year: z.number().int().min(1900).max(2999), plan_label: z.string().max(200).nullable().optional(),
-  user_id: uuid, valid_until: calendarDay, active: z.boolean(), has_finance_right: z.boolean(), finance_right_note: z.literal(FINANCE_RIGHT_NOTE).optional(),
+  // v2 § 14 no. 1: empty for a person without an account.
+  user_id: uuid.nullable(), valid_until: calendarDay, active: z.boolean(), has_finance_right: z.boolean(), finance_right_note: z.literal(FINANCE_RIGHT_NOTE).optional(),
   created_at: timestamp, ended_by: uuid.nullable().optional(), ended_at: timestamp.nullable().optional(),
   // v1.3 § 1.5: independence as of the request; v1.4 § 2.6: the state of the notice (list) and
   // what the call itself did (create, end, notice). QUEUED means accepted, not delivered.
-  independent: z.boolean().optional(), not_independent_reason: z.enum(["FINANCE_RIGHT", "BOOKED", "CLOSED"]).nullable().optional(),
+  // The v2 service answers create, end, notice and extend of an account with null.
+  independent: z.boolean().nullable().optional(), not_independent_reason: z.enum(["FINANCE_RIGHT", "BOOKED", "CLOSED"]).nullable().optional(),
   notice_created_state: z.enum(["PENDING", "QUEUED", "FAILED", "NOT_CONFIGURED"]).nullable().optional(),
   notice: z.enum(["QUEUED", "FAILED", "NOT_CONFIGURED"]).nullable().optional(),
+  // v2 § 8.2
+  auditor_kind: z.enum(["ACCOUNT", "LINK"]).optional(), auditor_key: uuid.nullable().optional(), auditor_name: z.string().max(400).nullable().optional(),
+  auditor_email: z.string().max(400).nullable().optional(), appointment_basis: z.string().max(2_000).nullable().optional(),
+  access_detail_visibility: z.enum(["AFTER_END", "ALWAYS"]).optional(), extended_from_id: uuid.nullable().optional(),
+  link: z.object({
+    code: z.string().min(1).max(64).optional(), issued_at: timestamp, issued_by: uuid.nullable().optional(),
+    link_state: z.enum(["ISSUED", "REDEEMED", "LOCKED", "EXPIRED", "REVOKED"]), reissue_count: count,
+  }).strip().nullable().optional(),
+  link_code_note: z.enum([LINK_CODE_NOTE, LINK_MAIL_FAILED_NOTE, LINK_MAIL_NOT_CONFIGURED_NOTE, LINK_CODE_GONE_NOTE]).optional(), four_eyes_note: z.literal(FOUR_EYES_NOTE).optional(),
+  similar_check: z.enum(["FULL", "PARTIAL"]).nullable().optional(), four_eyes_possible: z.boolean().nullable().optional(), hints: z.array(enumCode).max(20).optional(),
+  device_state: auditDeviceState, device_waiting_since: timestamp.nullable().optional(), summary: AUDIT_ACCESS_SUMMARY.nullable().optional(),
 }).strip();
 // v1.3 § 1.6: one candidate of the choice; no name, no role.
 const AUDIT_CANDIDATE = z.object({
   user_id: uuid, member_id: uuid, independent: z.boolean(), not_independent_reason: z.enum(["FINANCE_RIGHT", "BOOKED", "CLOSED"]).nullable(),
 }).strip();
+const AUDIT_STEPS = ["create", "end", "notice", "reissue", "extend", "device_remove"] as const;
 const AUDIT_ASSIGNMENT_EFFECT = z.object({
-  type: z.enum(["backend_mutation", "audit_assignment_create", "audit_assignment_end", "audit_assignment_notice"]), action_id: z.literal("cai.finance.48.audit_assignment"), operation: z.enum(["create", "end", "notice"]),
+  type: z.enum(["backend_mutation", "audit_assignment_create", "audit_assignment_end", "audit_assignment_notice", "audit_link_reissue", "audit_assignment_extend", "audit_device_remove"]),
+  action_id: z.literal("cai.finance.48.audit_assignment"), operation: z.enum(AUDIT_STEPS),
   target: z.string().max(64), external_effect: z.enum(["none", "comvenio_private", "comvenio_public"]),
   finance_plan_id: uuid, user_id: uuid, valid_until: calendarDay, assignment_id: uuid,
   read_only: z.boolean(), ends_access_for_good: z.boolean(),
   // v1.3 § 5: may_confirm is null when the independence or the period could not be read.
   may_confirm: z.boolean().nullable(), independent: z.boolean().nullable(), not_independent_reason: z.enum(["FINANCE_RIGHT", "BOOKED", "CLOSED"]).nullable(),
-  period_end: calendarDay.nullable(), confirm_hints: z.array(z.enum(["not_independent", "independence_unknown", "period_undefined", "period_unknown", "valid_until_not_after_period_end"])).max(5),
+  period_end: calendarDay.nullable(), confirm_hints: z.array(z.enum(["not_independent", "independence_unknown", "period_undefined", "period_unknown", "valid_until_not_after_period_end", "four_eyes_unknown"])).max(5),
+  // v2 § 12: a person without an account, never with the e-mail; four_eyes_possible is null until the service knows the assignment.
+  auditor_kind: z.literal("LINK"), auditor_name: z.string().max(400), appointment_basis: z.string().max(2_000), confirm_similar_name: z.literal(true),
+  four_eyes_possible: z.literal(true).nullable(), device_id: uuid, ends_running_sessions: z.literal(true),
 }).partial().strip();
 const AUDIT_ASSIGNMENT_OUTPUT = z.union([
   z.object({
     confirmation_required: z.literal(true),
     preview: z.object({
-      preview_id: uuid, confirmation_token: z.string().min(32).max(512), action_id: z.literal("cai.finance.48.audit_assignment"), operation: z.enum(["create", "end", "notice"]),
-      subject: z.string().max(64), summary: z.enum(["audit-assignment: create", "audit-assignment: end", "audit-assignment: notice"]), effects: z.array(AUDIT_ASSIGNMENT_EFFECT).max(10),
+      preview_id: uuid, confirmation_token: z.string().min(32).max(512), action_id: z.literal("cai.finance.48.audit_assignment"), operation: z.enum(AUDIT_STEPS),
+      subject: z.string().max(64), summary: z.enum(AUDIT_STEPS.map((step) => `audit-assignment: ${step}` as const)), effects: z.array(AUDIT_ASSIGNMENT_EFFECT).max(10),
       safe_summary: z.string().min(1).max(1000), affected_count: count.optional(), expires_at: isoTime,
     }).strip(),
   }).strip(),
   AUDIT_ASSIGNMENT,
   z.array(AUDIT_ASSIGNMENT).max(1000),
   z.array(AUDIT_CANDIDATE).max(5000),
+  AUDIT_ACCESS_EVENTS,
+  AUDIT_ACCESS_SUMMARY,
+  z.object({ deleted: z.literal(true) }).strip(),
 ]);
 // Typed outputs of steuerprofil v2 (clarification cases, declarations, input tax keys). Codes and
 // enumerations are patterns, never sentences; the free texts are the club's own (reason,
@@ -1960,7 +2119,12 @@ const MAX_EXPORT_BYTES = 20 * 1024 * 1024;
 // An input the connector refuses gets no preview: the refusal comes before the reads of the
 // preview and before any confirmation (finanz-fluss v1.3, Gegenlesen 704caf8d..51b24773, 9).
 // Only checks that read nothing and change nothing.
-const CHECK_BEFORE_PREVIEW = new Set(["cai.finance.34.investment_funding:decision_create", "cai.finance.34.investment_funding:instalment_book"]);
+// finanz-fluss v1.6 § 4 no. 2: the club check of the entry or transfer before the preview reads its check route.
+const CHECK_BEFORE_PREVIEW = new Set(["cai.finance.34.investment_funding:decision_create", "cai.finance.34.investment_funding:instalment_book",
+  "cai.finance.25.entry_correction:reverse", "cai.finance.24.money_account:transfer_reverse", "cai.finance.27.department_transfer:reverse",
+  // finance-audit-assignment v2 § 8.2: exactly one of user_id and auditor, with a valid name, e-mail and appointment.
+  // create without an account and reissue answer with the code: only over the CLI.
+  "cai.finance.48.audit_assignment:create", "cai.finance.48.audit_assignment:reissue"]);
 /**
  * Before the preview of a decision or an instalment: the input check, and — where the preview
  * reads (client given) — the ownership check of the execution: the case, or the loan of the
@@ -2028,16 +2192,21 @@ for (const [id, spec] of Object.entries(ACTIONS)) {
       const body = op.body ? { body: op.body(input, context) } : {};
       const ifMatch = op.ifMatch?.(input, context);
       const idempotencyKey = op.idempotencyKey?.(input, context);
-      const send = () => request(client, context, op.method, op.path(input), {
+      let coded: JsonValue | null = null;
+      const sendOnce = () => request(client, context, op.method, op.path(input), {
         ...body,
         ...(query && Object.keys(query).length ? { query } : {}),
         ...(op.noRedirect ? { redirect: "manual" as const } : {}),
         ...(ifMatch !== undefined ? { if_match: ifMatch } : {}),
         ...(idempotencyKey !== undefined ? { idempotency_key: idempotencyKey } : {}),
+        ...(op.onRefusal ? { on_error_detail: (_status: number, detail: JsonValue) => { coded = detail; } } : {}),
       });
+      const send = op.onRefusal
+        ? async () => { try { return await sendOnce(); } catch (cause) { op.onRefusal!(cause, coded); throw cause; } }
+        : sendOnce;
       const shape = (value: JsonValue): JsonValue => {
         if (op.method === "DELETE" && value === null && !op.answerRequired) return { deleted: true };
-        const safe = redactFinanceValue(assertTenant(value, context, !op.multiDepartment));
+        const safe = redactFinanceValue(assertTenant(value, context, !op.multiDepartment), op.keeps);
         return op.map ? op.map(safe, input, context) : safe;
       };
       // Only a refusal of the service (4xx) or a client error before sending shows that

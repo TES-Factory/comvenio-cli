@@ -1,4 +1,5 @@
 import {
+  CLI_UPDATE_REQUIRED,
   formatPublicError,
   HOURS_INVALID_REASONS,
   isConnectorError,
@@ -13,6 +14,7 @@ import {
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
 import { copyRefusalExtras } from "./copy-refusal.ts";
+import { refusalNotes } from "./refusal-notes.ts";
 import { insufficientScopeToolResult } from "./oauth-tool-challenge.ts";
 import { FINANCE_DETAIL_CODES } from "./finance-detail-codes.ts";
 import { PERSONA_SERVICE_DETAIL_CODES } from "./development-only.ts";
@@ -1027,6 +1029,8 @@ const REVIEWED_REFUSALS_OF_ACTION: ReadonlyMap<string, string> = new Map([
   ["target_has_no_finance_right", "cai.finance.40.crypto"],
   // finance-audit-assignment v1.3 § 2: only a person with an effective, independent assignment sets the label.
   ["audit_label_assignee_only", "cai.finance.21.plan_period"],
+  // finance-audit-assignment v2 § 2.3 no. 4: whoever knows the code may not approve the device (grant_add).
+  ["audit_link_four_eyes", "cai.finance.40.crypto"],
   // festival-setup v2 § 2.4: naming needs the club-wide view_members; tells nothing about another club or person.
   ["festival_lead_auswahl_ohne_recht", "cai.event.50.festival_lead"],
   // event-kurzadresse v1 § 4.10: the switch of the club and the missing right at the other event; they name no other club.
@@ -1062,6 +1066,9 @@ const REVIEWED_NOT_FOUND: ReadonlyMap<string, string> = new Map([
   // finance-key-grant-cli v1 § 5: the preview of grant_add found the device not in the club's
   // waiting list; nothing was sent. The list is the one of the club of the sign-in.
   ["device_not_waiting", "cai.finance.40.crypto"],
+  // finance-audit-assignment v2 § 8.2: the device is not one of the assignment (device_remove). The
+  // service answers it after the assignment was found in the club of the sign-in.
+  ["audit_device_not_found", "cai.finance.48.audit_assignment"],
   // finance-opening-correction v1 § 2, § 3: plan or account not of the club of the sign-in, or not
   // kept in the plan. The tool set passes it only for the two correction operations; its reviewed
   // sentence ("Nicht gefunden – oder für diese Anmeldung nicht sichtbar.") is the visible detail.
@@ -1484,8 +1491,17 @@ function fontRefusalDetail(actionId: string | undefined, detail: string | undefi
   return FONT_REFUSAL_FORMS.get(actionId)?.(detail) ? detail : null;
 }
 
+/** Kinds whose detail may be "<code>: <english text>" of the finance-service; only the code selects a sentence. */
+const FINANCE_CODED: ReadonlySet<string> = new Set(["VALIDATION_FAILED", "RATE_LIMITED", "UPSTREAM_UNAVAILABLE"]);
+/** finance-audit-assignment v1.4 § 2.5 and v2 § 2.2 no. 6: how often notice and reissue go out per assignment. */
+const AUDIT_LIMITS: ReadonlySet<string> = new Set(["audit_notice_limit", "audit_link_reissue_limit"]);
+/** Limits (429) that no waiting lifts, each only for its action: analysis_limit_reached is the third analysis of a receipt. */
+const LIMITS_OF_ACTION: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["cai.finance.48.audit_assignment", AUDIT_LIMITS],
+  ["cai.finance.25.entry_correction", new Set(["analysis_limit_reached"])],
+]);
 /** Reasons whose fixed sentence says nothing was written: only with the client's mark. */
-const MARKED_REASONS: ReadonlySet<string> = new Set(["recording_clock_behind", "switch_evidence_unavailable", "scaffold_writes_disabled", "scaffold_phases_disabled", "design_check_unavailable", "file_check_unavailable", "area_image_check_unavailable", "pruefung_nicht_moeglich", "mitglied_nicht_pruefbar", "mitglieder_nicht_verfuegbar", "empfaenger_nicht_ermittelbar", "festival_lead_nicht_pruefbar"]);
+const MARKED_REASONS: ReadonlySet<string> = new Set(["recording_clock_behind", "switch_evidence_unavailable", "scaffold_writes_disabled", "scaffold_phases_disabled", "design_check_unavailable", "file_check_unavailable", "area_image_check_unavailable", "pruefung_nicht_moeglich", "mitglied_nicht_pruefbar", "mitglieder_nicht_verfuegbar", "empfaenger_nicht_ermittelbar", "festival_lead_nicht_pruefbar", "audit_link_not_configured", "user_service_unavailable", "audit_member_check_unavailable"]);
 
 /**
  * The customer-facing tool error: public code, cause and next command from
@@ -1508,6 +1524,8 @@ export function publicToolError(
   error: unknown,
   effect: "read" | "write",
   actionId?: string,
+  /** Connector reason of PUBLIC_REASON_SENTENCES that names the way on when the outcome stays unknown. */
+  unknownOutcomeReason: string | null = null,
 ): CallToolResult {
   const connectorError = isConnectorError(error) ? error : null;
   // event-copy v1 § 5.2: a copy refusal of the connector names its keys and the festival root.
@@ -1530,9 +1548,13 @@ export function publicToolError(
   const markedChecked = statedReason !== null && MARKED_REASONS.has(statedReason) && !marked ? null : statedReason;
   // FPS-1: a 422 of the finance-service arrives as "<code>" or "<code>: <english text>". Its
   // reviewed code (not the text) selects the sentence of the code, like the conflicts above.
-  const financeRefusal = connectorError?.code === "VALIDATION_FAILED" && markedChecked !== null
+  // finance-audit-assignment v2 § 8.1, § 8.2: the same for a limit (429) and an outage (503) with a code.
+  const financeRefusal = connectorError !== null && FINANCE_CODED.has(connectorError.code) && markedChecked !== null
     ? publicDetail(markedChecked) : null;
-  const reviewedReason = financeRefusal !== null && FINANCE_DETAIL_CODES.has(financeRefusal) ? financeRefusal : markedChecked;
+  const statedOrReviewed = financeRefusal !== null && FINANCE_DETAIL_CODES.has(financeRefusal) ? financeRefusal : markedChecked;
+  // The way on of this step wins over every other reason of an unknown outcome.
+  const wayOn = code === "OUTCOME_UNKNOWN" ? unknownOutcomeReason : null;
+  const reviewedReason = wayOn ?? statedOrReviewed;
   const requiredScopes = connectorError?.required_scopes
     ?? (connectorError?.required_scope ? [connectorError.required_scope] : []);
   const retryAfter = code === "RATE_LIMITED" && typeof connectorError?.retry_after_seconds === "number"
@@ -1556,10 +1578,14 @@ export function publicToolError(
   // A connector reason with its own sentence (write_result_not_stored) travels as `detail`, so
   // the CLI renders the same sentence in its language.
   const reasonDetail = reviewedReason !== null && publicReasonSentence(code, reviewedReason, "de") !== null ? reviewedReason : null;
+  // finanz-fluss v1.5 § 6 no. 3, no. 5: the connector's own sentences of a refusal, built from
+  // checked fields, take the place of the catalog's cause (a missing receipt is no wrong field).
+  const notes = refusalNotes(error);
+  const shownRendered = notes.length > 0 ? { ...rendered, cause: notes.join(" ") } : rendered;
   const publicFields = {
     code: rendered.code,
     message: rendered.message,
-    cause: rendered.cause,
+    cause: shownRendered.cause,
     next_command: rendered.next_command,
     help: rendered.help,
     request_id: context.request_id,
@@ -1587,14 +1613,17 @@ export function publicToolError(
     ? fontRefusalDetail(actionId, connectorError.detail)
     : null;
   const passedDetail = fontDetail ?? (connectorError?.detail
-    // finance-audit-assignment v1.4 § 2.5: the limit of the resend names itself (a wait of a minute does not lift it).
+    // finance-audit-assignment v1.4 § 2.5, v2 § 2.2: the limits of the resend name themselves (a wait of a minute does not lift them).
     && (connectorError.code === "CONFLICT" || connectorError.code === "VALIDATION_FAILED" || reviewedRefusal || reviewedNotFound
-      || (connectorError.code === "RATE_LIMITED" && actionId === "cai.finance.48.audit_assignment" && connectorError.detail === "audit_notice_limit"))
+      || (connectorError.code === "RATE_LIMITED" && actionId !== undefined && LIMITS_OF_ACTION.get(actionId)?.has(publicDetail(connectorError.detail) ?? "") === true))
     ? publicDetail(connectorError.detail)
     : null);
   // A reason that says "nothing was written" travels as detail only with the client's mark too:
   // the CLI turns the detail into that sentence (codex round event-lageplan-3d, finding 10).
-  const detail = passedDetail !== null && MARKED_REASONS.has(passedDetail) && !marked ? null : passedDetail;
+  const detail = wayOn !== null || (passedDetail !== null && MARKED_REASONS.has(passedDetail) && !marked) ? null : passedDetail;
+  // Only a CLI from before this reason gets it. It renders the message from its own catalog, without our sentence, and
+  // prints `detail` as it comes: there the sentence reaches the person who has to update it.
+  const sentDetail = detail === CLI_UPDATE_REQUIRED ? `${detail}: ${publicReasonSentence("CONFLICT", detail, "de")}` : detail ?? reasonDetail;
   // Assistants read the article through the public help tool (05-ki-zugang).
   const assistantHint = `Hilfe: comvenio_hilfe mit operation "fehler" und code "${rendered.code}".`;
   // The marked reason is shown as the reason as well, also in the text (Gegenlesen c61ed429).
@@ -1602,7 +1631,7 @@ export function publicToolError(
   const shownReason = detail ?? markedReason;
   const copyKeys = copy && copy.public_code === "VALIDATION_FAILED" && copy.keys.length > 0 ? ` (${copy.keys.join(", ")})` : "";
   const reason = shownReason ? `\nGrund: ${shownReason}${copyKeys}` : "";
-  const content = [{ type: "text" as const, text: `${formatPublicError(rendered)}${reason}\n${assistantHint}` }];
+  const content = [{ type: "text" as const, text: `${formatPublicError(shownRendered)}${reason}\n${assistantHint}` }];
   if (connectorError?.code === "SCOPE_REQUIRED" && requiredScopes.length > 0) {
     return insufficientScopeToolResult({
       public_origin: publicOrigin,
@@ -1616,7 +1645,8 @@ export function publicToolError(
       error: connectorError?.code.toLowerCase() ?? "upstream_unavailable",
       ...(connectorError?.required_scope ? { required_scope: connectorError.required_scope } : {}),
       ...publicFields,
-      ...(detail ?? reasonDetail ? { detail: detail ?? reasonDetail } : {}),
+      ...(sentDetail ? { detail: sentDetail } : {}),
+      ...(notes.length > 0 ? { notes: [...notes] } : {}),
       ...live,
       ...visibility,
       ...(retryAfter !== null ? { retry_after_seconds: retryAfter } : {}),

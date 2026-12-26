@@ -237,5 +237,7 @@ describe("decision 2026-12-07: rights and device revocation only after a confirm
       { method: "DELETE", path: `/finance/finance-crypto/me/devices/${deviceId}` },
     );
     expect(JSON.stringify(shown.result.structuredContent)).toContain("Laptop Kasse");
+    // The service ends the access of the device in every club (B-2026-12-22-28-388).
+    expect(JSON.stringify(shown.result.structuredContent)).toContain("auch nicht in anderen Vereinen");
   });
 });

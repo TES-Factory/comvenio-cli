@@ -167,6 +167,8 @@ describe("T1 (command): the device of the list, refusals without a second try (A
     ["CONFLICT", "finance_locked", "CONFLICT", "wiederholen"],
     ["CONFLICT", "club_encryption_not_set_up", "CONFLICT", "Finance Hub"],
     ["NOT_FOUND", "device_not_waiting", "NOT_FOUND", "comvenio finance grant"],
+    // finance-audit-assignment v2.2 § 5 no. 3: a removed, foreign or unknown device.
+    ["VALIDATION_FAILED", "device_unknown", "VALIDATION_FAILED", "comvenio finance grant"],
   ] as const) {
     test(`${detail}: one grant_add, then the next step`, async () => {
       const { store, client } = await scene();

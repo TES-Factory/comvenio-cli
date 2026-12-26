@@ -119,6 +119,103 @@ override individual fields from the file.
 **Amounts are cents, always whole numbers.** €45.50 is `4550`. Writing `45.50` means euros — the
 CLI rejects that instead of silently creating a 45-cent entry.
 
+### Approving and paying out members' expense claims
+
+When a member submits an expense claim, it arrives as a receipt in the receipt inbox. All three
+steps belong to `cai.finance.25.entry_correction`, need the club-wide right "manage finances" and
+apply to the whole club (no `--department`).
+
+1. Find the receipt and the claim: `comvenio finance beleg-liste`, then `comvenio finance beleg-show
+   <receipt-id>`. The answer names the claim with its id and the member (`member_id`) under `claim`.
+   `has_bank_details` says whether bank details are stored; only the Comvenio app shows the IBAN itself.
+   Without `--status` the list shows only receipts nobody has decided on yet; approved claims that
+   still wait for their money are shown by `comvenio finance beleg-liste --status APPROVED`.
+2. Analyze a receipt again when the first analysis gave nothing useful: `comvenio finance run entry
+   receipt_analyze --input '{"scan_id": "…"}'`. The AI reads the file again in the background;
+   nothing is booked. The receipt is `PROCESSING` first, then `PENDING_REVIEW` or `ANALYSIS_FAILED`;
+   `beleg-show` shows the state. A receipt can be analyzed three times at most, the first analysis
+   at the upload included.
+3. Approve the claim: `comvenio finance run entry receipt_approve_claim --input '{"scan_id": "…",
+   "amount_cents": 4550, "position_id": "…"}'`. Instead of `position_id`,
+   `"create_event_position": true` takes the main position of the receipt's event; if it is missing,
+   the service creates it. Approving less than claimed needs a reason in `note` (10 to 500
+   characters); the member reads it, and the preview shows it word for word. `description` replaces the
+   title of the claim. The journal gets no entry yet. If the receipt file already lies in a budget plan
+   for good, a submitted claim cannot be approved any more; then assign it with `receipt_attach` to an
+   expense of exactly its amount. The same call corrects an approved claim as long as it is not paid out: the preview
+   names the previous and the new amount. If the amount changes, the member gets a notice with both
+   amounts; without a new `note` the previous reason is dropped. Less than what is booked already
+   cannot be approved; exactly that amount settles the claim.
+4. Pay out the claim: `comvenio finance run entry expense_claim_settle --input '{"claim_id": "…",
+   "settlement_method": "CASH"}'`. `settlement_method` is `CASH` (cash box), `TRANSFER` (bank
+   account, only with stored bank details) or `OTHER` (with `money_account_id`). Without
+   `money_account_id` only an own money account of the department the position belongs to counts:
+   for `TRANSFER` its default account, for `CASH` its only cash box. If that is not unambiguous, the
+   connector asks for `money_account_id`; it never takes the account of another department by itself.
+   Without `settled_on` today counts, without `budget_position_id` the position of step 3. `note`
+   becomes the note of the entry; the preview shows it word for word.
+   The open amount is paid out: the approved one less the entries that belong to this claim already.
+   The preview names them. If the open amount cannot be read or nothing is open
+   (`claim_nothing_open`), there is no confirmation.
+5. Steps 3 and 4 are critical: `finance run` ends with the preview. It names the claim, the amount
+   and the position, for the payout also the money account and the day, and what happens in the
+   journal. Only `comvenio action confirm …` carries the step out. Before that the connector reads
+   the state again; if it changed, the confirmation ends with `CONFLICT` and a new preview is needed.
+   If it is the own claim of the signed-in person, the preview says so (in German); they may decide on it
+   all the same.
+
+**A payout got stuck (`receipt_action_pending`).** `beleg-show` shows it with its input under
+`pending_action`. Repeat step 4 with exactly this input after about five minutes, on a later day too: give
+the same day (`settled_on`) and the same money account (`money_account_id`) explicitly and leave the rest
+unchanged.
+
+**Maybe paid already (`claim_maybe_paid`).** If a payout of the claim was reversed and since then the
+journal of the department holds an expense that belongs to no claim, the service does not book. The
+message names every one of these entries with its number, day, amount and `entry_id`, even if its amount
+or text does not fit. Whether the money has been paid is answered by a person, never by an assistant:
+
+- **Yes, paid:** attach the receipt to that entry: `comvenio finance run entry receipt_attach --input
+  '{"scan_id": "…", "data": {"entry_id": "…"}}'`. The entry then pays the claim, as a whole or in
+  part: the preview names its amount and what stays open. No payout follows for this amount, so the
+  command ends with the preview; only `comvenio action confirm …` attaches the receipt. If the entry
+  has a receipt of its own or lies in another budget plan, only the claim is linked to it; the entry
+  stays as it is. If the receipt of the claim is still in the receipt inbox, it moves into the budget
+  plan of the entry and stays there. If the entry is assigned to the claim already, the message says so
+  (`entry_pays_claim_already`) and there is nothing to do. A transfer between accounts or departments
+  and a corrected opening balance pay no claim (`entry_no_payout`). A receipt of the club that is no
+  expense claim is attached right away as before. "Nicht anhängbar" (not attachable) in the message means: the entry is higher
+  than the open amount or is not booked on a cash box or a bank account.
+- **No, something else:** repeat step 4 with `"not_paid_by": ["<entry-id>"]` (1000 at most). The
+  preview asks the question once more and names every entry with its number, day and amount; only the
+  confirmation books. If not all of them fit into the sentence, it gives their number and total in the
+  CLI, and each single one stands in the output in `preview_effects` under `not_paid_by`. An AI assistant
+  shows only the sentence: there is no confirmation there then, and the question is answered in the
+  Comvenio app (Finanzen, "Belege", area "Offene Erstattungen"). If not every entry fits into the message,
+  the next attempt names the rest; for that, give all entries named so far in `not_paid_by`.
+
+**Comvenio pays nothing out.** The payout is only recorded: the club hands over or transfers the
+money itself. The journal gets an expense with its own number that waits for its approval
+(`comvenio finance entry-approve <entry-id>`). The receipt then belongs to this entry, and the claim
+is settled. If the entry is reversed, the claim is open again: it can be paid out anew; if the amount
+was wrong, correct it with `receipt_approve_claim` first.
+
+**The receipt of a claim on another entry.** Every expense with the receipt of a claim counts as its
+payout and cannot be higher than what is still open. This holds for booking by hand (`entry-create`,
+`entry_create`), for unplanned booking (`entry_create_unplanned`), when an existing entry gets the
+receipt (`entry-update`, `receipt`), and for a loan instalment (`instalment_book`, interest and principal
+together). Otherwise the service refuses with `claim_receipt_overbooked` and books nothing. A different
+expense needs its own receipt. As long as the claim is open its receipt lies in the receipt inbox; these
+ways then end with `receipt_scan_open`, and `expense_claim_settle` or `receipt_attach` assigns it. A
+rejected receipt gives the same answer: it cannot be assigned any more, upload the file again. Only
+after the reversal of an entry with this receipt the claim can also be booked anew by hand
+(`entry-create`, `entry_create`), at most with what is open (`amount_mismatch`).
+
+**Correcting a claim that is paid out.** Its approved amount stays fixed while the payout is booked,
+and the entry cannot be raised above the open amount (`amount_mismatch`). The way: reverse the entry
+with `reverse`, correct the amount with `receipt_approve_claim`, pay it out again with
+`expense_claim_settle`. If the entry is made smaller, the rest is open again. If the service
+refuses, the message names the reason and what to do (in German).
+
 ### Managing the tax profile
 
 The tax profile states how the club is set up for tax, per calendar year. A year without its own
@@ -299,11 +396,64 @@ not know the check route yet, the CLI writes no note (`CONFLICT` with
 nothing is written (`CONFLICT` or `closed_period_confirmation_required`); then request a new
 preview.
 
+**Receipt, cash box and tax note** (contract finanz-fluss v1.5). A note that moves money into or
+out of an **audited** year needs a receipt (`receipt_file_id`, such as the bank statement); a note
+within the year needs none. A note must not take the cash book of a closed year to a new or deeper
+minus on any day. And it must not contradict an opening balance of the following year that was entered
+by hand (finanz-fluss v1.7), for example because the account has no state of its own yet in the closed
+year of the payment day, or because that year was entered after the following one. The way leads over that
+year and the closed years after it (have them reopened, check the opening balance, record the payment day,
+close them again in order). Only Comvenio can reopen a year; ask the support
+for it. If an approved cash report prevents the reopening or the new
+close, the payment day stays as it is. The preview already reports all three: it offers
+no confirmation, sends nothing and names the code (`payment_day_in_closed_period`,
+`payment_date_receipt_required` or `cash_negative`) with a sentence. If an allowed
+note touches a cash box, the preview says that the daily balances in the cash book of the year
+change and no day falls below zero. If it moves money into or out of a closed year, the preview
+carries the conditional note on § 153 (1) AO (possibly § 63 (3) AO) in short form; the full
+sentence of the finance service is in the details of the preview (`preview_effects`, `tax_note`).
+If the service refuses only at the confirmation with one of the three codes, the state changed since
+the preview; nothing was written, request a new preview. If the finance service does not know this
+check yet, the CLI writes no note that touches a closed year (`CONFLICT`).
+
+**Short form and following year** (contract finanz-fluss v1.6 § 3, § 2.11). The sentence of the
+confirmation has at most 1,000 characters. Where the full form is longer (several years or
+accounts, a reversal pair, a group), the preview shows the short form: the same hint per year with
+every amount, account, year and audit state, short closing sentences and one sentence on the
+operation, such as „Vorgang: Vermerk Tag zum 30.12.2022 an Buchung Nr. 101 (Ausgabe 10,00 €);
+Einzelheiten in effects.“ A group stands there as a count with its sum; every member with its
+number and amount is in the details of the preview (`preview_effects`, contract
+finance-payment-notes-cli v1.1). Nothing is ever cut: the preview shows one of both fully built
+forms. If the short form does not fit either, there is no confirmation (`CONFLICT`,
+`closed_period_hint_too_long`); split the step into smaller ones. If a note also changes the end
+balance of a closed following year over its opening, the preview names it („Achtung: Damit ändert
+sich die Eröffnung des geprüften Jahres 2023 um -10,00 € (…)“, or „, Eröffnung …“ appended to the
+hint of that year); every named year is confirmed.
+
+**Reversal into a closed year** (contract finanz-fluss v1.6 § 2.10, § 4 no. 2, v1.7). A reversal follows
+the payment day of the entry. If it thereby changes the end balance of a closed year compared with
+its closing, it gets the protection of a note: the preview of `cai.finance.25.entry_correction` (`reverse`),
+`cai.finance.24.money_account` (`transfer_reverse`), `cai.finance.27.department_transfer`
+(`reverse`) and `cai.finance.47.document_group` (`reverse`) asks the check route of the finance
+service, names the year of the payment day („Achtung: Das Storno ändert den Endbestand des geprüften
+Jahres 2022 um -10,00 € (…)“) and a following year over its opening („Achtung: Damit ändert sich die
+Eröffnung …“); only `comvenio action confirm` sends the confirmed years. This also holds when only a
+following year is touched that was closed after a note; the hint then names only the opening. An audited year needs a receipt: the new input field `receipt_file_id` of the four
+operations. If the finance service does not know the check route yet, the reversal runs as before; a
+given receipt is then not stored at the reversal, and the preview says so before the confirmation.
+The same holds for a receipt at a reversal that changes the end balance of no closed year compared with
+its closing: the finance service does not store it. `comvenio finance run` stops after the preview in all these cases and names the command of the confirmation
+under `next_step`; a reversal without a closed year it books in one step. An older CLI that does not stop
+here gets no confirmation (`CONFLICT`, `cli_update_required`): update the CLI.
+
 The reconciliation of the money accounts (`cai.finance.24.money_account`, `reconciliation`) and
 the plan result (`cai.finance.28.plan_result`) carry `post_close_notes_cents`,
 `period_post_close_notes_cents`, `difference_open_cents`, `unexplained_difference_cents` and
 `deviates_unexplained`; the plan reconciliation (`reconciliation`) names `direction`,
-`entry_plan_id` and `closed_period_confirmed` at `explained_deviations[]`.
+`entry_plan_id`, `closed_period_confirmed`, `moving_correction_id` and, at the entry of a reversal,
+`reversal_of_entry_id` at `explained_deviations[]`.
+The CLI never shows the reason (`reason`) of an explained deviation, of any kind; `correction_id`
+points to it.
 
 ### Correcting an opening balance (opening correction)
 
@@ -342,9 +492,11 @@ correction: book it on its position. A correction is only reversed as a whole
 
 ### Assigning a cash audit
 
-Whoever manages the club's finances assigns a member one budget year to audit, sees the
-assignments and ends them. All three steps need the right "manage finances" (the list too) and
-apply to the whole club, not to a department.
+Whoever manages the club's finances assigns a member or a person without an account (see "Auditors
+without an account") one budget year to audit, sees the assignments and ends them. All steps need
+the right "manage finances" (the list too) and apply to the whole club, not to a department. The id
+of the assignment stands behind the operation (`… end <assignment-id>`) or as `assignment_id` in
+`--input`.
 
 1. Read assignments: `comvenio finance run audit-assignment list` (with
    `--input '{"include_ended": true}'` also ended and expired ones). A row names the year and
@@ -360,8 +512,10 @@ apply to the whole club, not to a department.
 3. Assign: `comvenio finance run audit-assignment create --input '{"finance_plan_id": "…",
    "user_id": "…", "valid_until": "2027-03-31"}'`. The person must be a member of the club, the
    plan must not be a draft, and the last day lies today at the earliest and 12 months ahead at
-   the latest. A person and plan have only one effective assignment; to extend, end and assign
-   again. The command stops after the preview and names the command `comvenio action confirm …`
+   the latest. A person and plan have only one effective assignment; more time gives
+   `comvenio finance run audit-assignment extend <assignment-id> --until 2027-06-30` (the assignment
+   gets a new id). `create` and `extend` take the last day with `--until`, `create` the plan with
+   `--plan`. The command stops after the preview and names the command `comvenio action confirm …`
    under `next_step`; only the confirmation writes. The preview computes `may_confirm`: whether
    the person counts as independent and whether `valid_until` lies after the end of the period
    (`period_end`) of the plan; otherwise `confirm_hints` names the reason and the text says "the
@@ -376,13 +530,81 @@ apply to the whole club, not to a department.
    '{"assignment_id": "…"}'`, at most three times per assignment (then `audit_notice_limit`); an
    ended assignment gives `audit_assignment_ended`. The notice is not an access.
 
+#### Auditors without an account
+
+A person without a Comvenio account audits over an audit link with a code. The link goes to them by
+e-mail; you pass on the code yourself, in person or by phone. Comvenio does not hand the code to a
+connected AI assistant: assigning a person without an account and `reissue` work only in the CLI and
+in the web app (`audit_link_code_cli_only`), every other step over the assistant too. That does not
+help when an AI agent operates the CLI on your computer itself: it sees the output and with it the
+code. In that case run `create` and `reissue` yourself in a terminal of your own.
+
+1. Assign: `comvenio finance run audit-assignment create --plan <plan-id> --name "Erika Muster"
+   --email erika@example.org --appointment-basis "Mitgliederversammlung 14.03.2026, TOP 5" --until
+   2027-03-31`. `--appointment-basis` names the resolution that appointed the person (3 to 300
+   characters). The command stops after the preview; it names the person, the resolution and the last
+   day, never the e-mail address. Comvenio checks the independence only when it creates the
+   assignment: `may_confirm` is therefore `null`, or `false` when the last day alone rules it out.
+2. **The code appears exactly once:** in the answer to `comvenio action confirm …`, under
+   `link.code`. It is stored nowhere; a repeat with the same key does not name it again. Write it
+   down and do not pass it on by e-mail. If it got lost: `comvenio finance run audit-assignment
+   reissue <assignment-id>`. If the answer did not arrive (`OUTCOME_UNKNOWN`), do not create the
+   assignment again: look first with `… list --kinds LINK` whether the person is assigned already, then
+   use `reissue`. `notice` says whether the e-mail with the link went out: `QUEUED` means handed over.
+   With `FAILED` or `NOT_CONFIGURED` the person probably has no link; `reissue` sends a new one with a
+   new code.
+3. Send again: `reissue` makes a new link and a new code; the previous link stops working at once and
+   open sessions end. The command confirms by itself and shows the code once. This works at most five
+   times per assignment (then `audit_link_reissue_limit`). `notice` is only for members with an
+   account (`audit_link_use_reissue`).
+4. List: `comvenio finance run audit-assignment list --kinds ACCOUNT,LINK`. Without `--kinds` it
+   names only assignments to members with an account. A person without an account has `user_id: null`
+   together with `auditor_name`, `auditor_email`, `appointment_basis`, the state of the link
+   (`link.link_state`: `ISSUED`, `REDEEMED` opened, `LOCKED`, `EXPIRED`, `REVOKED`), of the device
+   (`device_state`) and a summary of the accesses.
+5. Four eyes: if the club keeps encrypted finance data, a second person approves the device, not the
+   one who knows the code. `four_eyes_possible` says whether there is such a person. Before the
+   creation it is `null` (or `true` when the club switched the rule off); the answer names the exact
+   value. If `hints` contains `FOUR_EYES_NOT_POSSIBLE`, there is no second person who may approve: give
+   one the right ("manage finances" and an own access to the finance key) or switch the rule off (see
+   below). You approve the device of a person without an account in the web app, because a declaration
+   belongs to it; `comvenio finance grant` does not work for it.
+6. Remove a device: `comvenio finance run audit-assignment device-remove <assignment-id>
+   <device-id>`. It cannot be approved again; the person registers a new one. `comvenio finance
+   grant` names the id of a waiting device, `access-events` the id of an approved one (kind
+   `DEVICE_APPROVED`, once single accesses are visible). As long as the id of an approved device is
+   not visible, remove it in the web app.
+7. See the accesses: `… access-summary <assignment-id>` shows the summary, `… access-events
+   <assignment-id> --kinds READ,BUNDLE` single accesses (with `--input '{"limit": 100, "before":
+   "…"}'` further back). While the audit runs, Comvenio holds the single accesses back
+   (`detail_visible: false`) unless the club sets it otherwise. Both work for members with an account
+   too.
+
+If a person with a similar name is assigned to the same plan already, Comvenio refuses with
+`audit_auditor_name_similar` and names the similar name. Look first with `… list --kinds
+ACCOUNT,LINK`: if it is the same person, for example from an attempt whose answer did not arrive, do
+not create the assignment again but use `extend` or `reissue`. Only for another person repeat the
+command with `--confirm-similar-name`.
+
+Three settings of the club belong to it (`comvenio finance run settings show`, change with
+`comvenio finance run settings update --input '{"data": {"audit_person_retention_years": 3}}'`):
+`audit_link_four_eyes` (four-eyes approval of the device), `audit_access_detail_visibility`
+(`AFTER_END` or `ALWAYS`: from when single accesses are visible) and `audit_person_retention_years`
+(1 to 10 years until the details of the person are deleted). `update` only switches the four-eyes rule
+on. Switching it off is a step of its own with a confirmation: `comvenio action call cai.finance.23.settings --input '{"operation":"four_eyes_off"}'`
+shows the consequences and stops after the preview. Do not use `finance run` for it: an older version
+of the CLI confirms the step there by itself. If Comvenio does not know a sent
+field yet, the command says "Field not taken over" (`FIELD_NOT_SAVED`). The person opens the audit link
+in the browser; the CLI has no access over it.
+
 **`has_finance_right`:** `true` means the person also holds a finance right (club-wide or at a
 department). The assignment then does not limit them: they keep seeing what that right allows.
 The output says so in `finance_right_note` as well. Whoever should see just one year needs an
 account without a finance role. The auditor's own view (`GET mine`) is not part of the CLI.
 
 When the assignment is refused, the command names the reason as a code: `audit_plan_is_draft`
-(plan is a draft), `audit_assignment_exists` (an effective one exists), `audit_evidence_pending`
+(plan is a draft), `audit_assignment_exists` (an effective one exists; `extend` gives more time,
+`reissue` a new link with a code), `audit_evidence_pending`
 (the proof of the switch to the payment day is missing; it arises when a person with write right
 unlocks the finance data), `audit_assignment_ended` (already ended or expired),
 `audit_assignment_date_invalid` (last day outside the limits), `audit_assignee_not_member` (the
@@ -392,8 +614,10 @@ or closed; the reason is in the message).
 The label "budget year audited" is set only by a person with an effective, independent assignment
 for the plan (`audit_label_assignee_only`, 403, for `plan-period audit_label_set` and
 `finance pruefung --kennzeichnen`), and only after the period has ended (`plan_period_not_ended`,
-409). Each person confirms for themselves; the plan counts as audited once the number of
-confirmations reaches the club's setting.
+409). Confirming includes the person's own declaration of independence, and that is made only in the
+web app: in the CLI the step ends with `audit_independence_declaration_required` (422) for that person
+too. Each person confirms for themselves; the plan counts as audited once the number of confirmations
+reaches the club's setting.
 
 ### VAT: clarification cases, declarations and input tax allocation keys
 
@@ -492,14 +716,17 @@ comvenio finance position-create --year 2026 --name "Summer party" --category Ev
 comvenio finance entry-create <position-id> --description "Beverages" --expense 4550 --date 2026-07-01
 comvenio finance entry-approve <entry-id> --notes "Receipt on file"
 comvenio finance summary --year 2026 --department <department-id>
-comvenio finance pruefung --year 2025 --kennzeichnen --notes "Cash audit" --idempotency-key <uuid>
+comvenio finance pruefung --year 2025 --out audit-2025
 ```
 
 `--idempotency-key <uuid>` pins one write step: whoever repeats the same call with the same key
-gets the first result for 24 hours instead of a second effect. `finance run`, the short commands
-(such as `entry-create`, `beleg-buchen`) and `finance pruefung --kennzeichnen` take the key.
-`pair`, `unpair`, `key-status`, `grant`, `belege` and `pruefung` without `--kennzeichnen` refuse it
-before anything is sent.
+gets the first result for 24 hours instead of a second effect. `finance run` and the short commands
+(such as `entry-create`, `beleg-buchen`) take the key. `pair`, `unpair`, `key-status`, `grant`,
+`belege` and `pruefung` refuse it before anything is sent.
+
+Whoever has a finance right may register and deregister their own device, also with the reading
+right only (`view_finances`). Both need the scope `finance.write`; a sign-in with reading scopes
+only is not enough.
 
 `comvenio finance unpair` (operation `device_revoke` of `cai.finance.40.crypto`) is a step with
 confirmation: the preview names the device, the command confirms it itself. With `--no-confirm` it
@@ -852,9 +1079,9 @@ Purpose: Der Arbeitsplatz des Kassiers für alles, was als Beleg hereinkommt: zu
 - `cai.finance.20.entry_approve` — approve (change with confirmation) · Scopes: `finance.write`
 - `cai.finance.21.plan_period` — list, create, show, update, positions, position_create, summary, journal, entries_without_receipt, sphere_report, audit_check, audit_labels, audit_label_set, dashboard (read, change) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.22.plan_lifecycle` — close, next_period (change with confirmation) · Scopes: `finance.write`
-- `cai.finance.23.settings` — show, update (read, change) · Scopes: `finance.read`, `finance.write`
+- `cai.finance.23.settings` — show, update, four_eyes_off (read, change, change with confirmation) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.24.money_account` — list, create, update, opening, opening_versions, cash_book, reconciliation, grants, grant_set, grant_revoke, transfers, transfer_show, transfer_create, transfer_reverse, shortfalls, shortfall_show, shortfall_versions, shortfall_assign, shortfall_resolve, shortfall_reopen, opening_correction_position, opening_correction, booking_accounts (read, change, change with confirmation) · Scopes: `finance.read`, `finance.write`
-- `cai.finance.25.entry_correction` — entry_create, entry_create_unplanned, reverse, receipt, versions, receipt_scan_create, receipt_candidates, receipt_attach, receipt_book, receipt_reject, receipt_event_set, receipt_withdraw, receipt_file, position_link_set, position_link_remove, flow_link_set, flow_link_remove, classification, flow_versions, entry_reassign, tax_sphere, entry_vat, vat_default, objection_create, objections, objection_withdraw (change, change with confirmation, read) · Scopes: `finance.write`, `finance.read`
+- `cai.finance.25.entry_correction` — entry_create, entry_create_unplanned, reverse, receipt, versions, receipt_scan_create, receipt_candidates, receipt_attach, receipt_book, receipt_reject, receipt_event_set, receipt_withdraw, receipt_analyze, receipt_approve_claim, expense_claim_settle, receipt_file, position_link_set, position_link_remove, flow_link_set, flow_link_remove, classification, flow_versions, entry_reassign, tax_sphere, entry_vat, vat_default, objection_create, objections, objection_withdraw (change, change with confirmation, read) · Scopes: `finance.write`, `finance.read`
 - `cai.finance.26.cash_report` — list, create, show, submit, reject, entries, deviations, approve_entries, approve, tax_report (read, change, change with confirmation) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.27.department_transfer` — list, account_choices, show, create, confirm, reject, withdraw, reverse (read, change, change with confirmation) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.28.plan_result` — result, reconciliation, open_items, open_item_create, open_item_update, open_item_delete, resolutions, resolution_create, resolution_update, resolution_delete (read, change, change with confirmation) · Scopes: `finance.read`, `finance.write`
@@ -876,7 +1103,7 @@ Purpose: Der Arbeitsplatz des Kassiers für alles, was als Beleg hereinkommt: zu
 - `cai.finance.45.payment_date_probe` — report (read) · Scopes: `finance.read`
 - `cai.finance.46.payment_date` — show, set, note (read, change with confirmation) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.47.document_group` — show, create, add, replace, remove, dissolve, approve, reverse, note (read, change with confirmation, change) · Scopes: `finance.read`, `finance.write`
-- `cai.finance.48.audit_assignment` — list, create, end, notice, candidates (read, change with confirmation) · Scopes: `finance.read`, `finance.write`
+- `cai.finance.48.audit_assignment` — list, create, end, notice, reissue, extend, device_remove, access_summary, access_events, candidates (read, change with confirmation) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.49.tax_clarification` — list, show, versions, resolve, reopen (read, change with confirmation, change) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.50.tax_declaration` — list, show, create, update, delete (read, change, change with confirmation) · Scopes: `finance.read`, `finance.write`
 - `cai.finance.51.input_tax_key` — list, show, turnover_suggestion, create, update, delete, finalize (read, change, change with confirmation) · Scopes: `finance.read`, `finance.write`

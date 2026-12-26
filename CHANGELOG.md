@@ -9,6 +9,34 @@ Die Einträge folgen
 
 ### Fixed
 
+- Lehnt das CLI selbst etwas ab, stand in der Meldung nur ein allgemeiner Satz: bei einem Gerät, das für die Finanzdaten nicht
+  gekoppelt ist, „Der Eintrag wurde inzwischen geändert …“, bei einer Datei mit falscher Endung „Ein Feld fehlt, ist zu viel
+  oder hat das falsche Format.“ Jetzt nennt sie den wirklichen Grund. Befund B-2026-12-22-28-384.
+- Ließ sich eine gespeicherte Steuererklärung oder ein Aufteilungsschlüssel vor dem Ändern nicht lesen, stand in der Meldung
+  nur, die Aktion widerspreche dem aktuellen Stand. Jetzt sagt sie, dass nichts geschrieben wurde. Befund B-2026-12-22-28-385.
+- Die Bestätigung einer Prüferzuweisung nannte den Plan nur mit seiner Kennung. Jetzt steht das Jahr dabei.
+  Befund B-2026-12-22-28-382.
+- Wer die Finanzen nur lesen darf, konnte sein Gerät im CLI nicht koppeln und damit in einem Verein mit Verschlüsselung keinen
+  Finanzbefehl nutzen. Jetzt genügt das Leserecht (`view_finances`), um das eigene Gerät an- und abzumelden. Den ersten
+  Zugang gibt weiterhin ein Kassier oder der Vereinsadmin. Befund B-2026-12-22-28-386.
+- Nach dem Koppeln schickte das CLI jede Person in den Admin-Bereich der Web-App, den nur der Vereinsadmin sieht. Jetzt nennt es,
+  wer den Zugang gibt und mit welchem Befehl. Befund B-2026-12-22-28-387.
+- Die Bestätigung beim Abmelden eines Geräts sagt jetzt, dass der Zugang in allen Vereinen endet. Befund B-2026-12-22-28-388.
+- `comvenio finance pair`, `unpair` und `key-status` ohne Finanzrecht meldeten „Ein unerwarteter Fehler“. Jetzt sagen sie, dass
+  das Finanzrecht fehlt. Befund B-2026-12-22-28-389.
+- Zahlungstagsvermerk und Beleggruppe: Lehnt das CLI einen Schritt selbst ab, etwa weil eine Gruppe zu viele Mitglieder für die
+  Bestätigung hat, nennt die Meldung jetzt den Grund und den Weg weiter. Befund B-2026-12-22-28-381.
+- Hat sich der Stand zwischen Vorschau und `action confirm` einer Finanzaktion geändert, stand in der Meldung nur, die
+  Aktion widerspreche dem aktuellen Stand. Jetzt sagt sie, dass nichts geschrieben wurde und eine neue Vorschau nötig ist
+  (`preview_outdated`). Befund B-2026-12-22-28-379.
+- `comvenio finance run plan-period audit_check` nannte die Kennung der Person, die geprüft hat. Wer geprüft, bestätigt,
+  eingereicht, geändert oder widerrufen hat, steht in den Finanzantworten nicht mehr als Kennung; Prüferzuweisungen,
+  Geräte und Zuständigkeiten nennen sie weiter. `finance pruefung` nennt den Namen, wenn der Dienst ihn liefert.
+  Befund B-2026-12-22-28-380.
+- `comvenio finance run entry reverse`, `money-account transfer_reverse` und `transfer reverse` haben ein Storno, das ein
+  abgeschlossenes Jahr ändert, gleich nach der Vorschau selbst bestätigt; der Hinweis zum Jahr war nicht zu sehen. Jetzt
+  halten sie nach der Vorschau an und nennen den Befehl zur Bestätigung, ebenso, wenn der Finanzdienst einen mitgegebenen
+  Beleg nicht speichert. Ein Storno ohne abgeschlossenes Jahr läuft weiter in einem Befehl. Befund B-2026-12-22-28-337.
 - README und AGENTS.md erklärten Befehle, die es nicht mehr gibt (`comvenio tournament`, `plan`, `event`, `news` und
   andere). Beide beschreiben jetzt den Weg über die Actions und verweisen auf die Artikel; ein Test hält sie daran fest.
   Befund B-2026-12-22-18-243.
@@ -32,6 +60,42 @@ Die Einträge folgen
 
 ### Added
 
+- Auslagen und Belege im Finanzhub: `cai.finance.25.entry_correction` hat drei weitere Operationen, auch als
+  `comvenio finance run entry …`. `receipt_analyze` wertet einen Beleg erneut aus (höchstens drei Auswertungen je Beleg),
+  `receipt_approve_claim` erkennt die Auslage eines Mitglieds an, `expense_claim_settle` verbucht ihre Erstattung. Die beiden
+  letzten enden mit einer Vorschau und brauchen `action confirm`; jede Ablehnung des Dienstes nennt ihren Grund auf Deutsch.
+  Eine anerkannte Auslage lässt sich berichtigen, die Vorschau zeigt alten und neuen Betrag; nach dem Storno der
+  Auszahlung ist sie wieder offen. Ohne `money_account_id` nennt die Vorschau genau das Konto, das der Dienst nimmt,
+  oder verlangt eines. Erstattet wird der offene Betrag; schon verknüpfte Buchungen nennt die Vorschau. Ist die
+  Auslage vielleicht schon bezahlt (`claim_maybe_paid`), nennt die Meldung die Buchungen; erst nach der Antwort eines
+  Menschen geht `not_paid_by` mit. Hängt `receipt_attach` den Beleg einer Auslage an eine Buchung, sagt die Vorschau,
+  dass die Buchung die Auslage ganz oder zum Teil bezahlt und was offen bleibt; das CLI verlangt dafür `action confirm`.
+  Bestätigt wird `not_paid_by` nur, wenn jede Buchung mit Nummer, Tag und Betrag zu sehen ist: im Satz oder im CLI in
+  `preview_effects`; sonst führt die Meldung in die App. Die Vorschauen zeigen `note` im Wortlaut und sagen, wenn es die
+  eigene Auslage ist.
+  Nie wird mehr gebucht, als offen ist (Vertrag receipt-capture v1.1): `claim_nothing_open`, `entry_pays_other_claim`,
+  `claim_busy` und `amount_mismatch` nennen den Weg weiter, `not_paid_by` nimmt bis zu 1000 Buchungen. Setzt eine Buchung,
+  ihre Änderung oder eine Kreditrate den Beleg einer Auslage und ist sie höher als der offene Betrag, sagt es
+  `claim_receipt_overbooked`. Ist die Buchung der Auslage schon zugeordnet, meldet `receipt_attach` das als erledigt
+  (`entry_pays_claim_already`); eine Umbuchung oder Bestandskorrektur bezahlt keine Auslage (`entry_no_payout`).
+- Die Antworten der Belege führen keine Bankverbindung und keine Bearbeiter mehr: `receipt_scan_create`,
+  `receipt_attach`, `receipt_book`, `receipt_reject`, `receipt_event_set` und `receipt_withdraw`
+  (`cai.finance.25.entry_correction`) sowie `receipt_inbox` und `receipt_scan` (`cai.finance.31.finance_views`,
+  `comvenio finance beleg-liste` und `beleg-show`) geben `iban`, `account_holder`, `submitted_by`, `processed_by` und
+  `member_copies` nicht mehr aus. Beim Lesen bleiben `claim.member_id` und neu `claim.has_bank_details`.
+- Geschützte Storni und Kurzform des Hinweises (Verträge finanz-fluss v1.5 und v1.6, finance-payment-notes-cli
+  v1.1): Ein Vermerk in ein oder aus einem geprüften Jahr braucht einen Beleg, ein abgeschlossenes Kassenbuch fällt nicht
+  unter null, der Steuerhinweis steht in Kurzform im Satz und voll in `tax_note`. Die Stornowege
+  `cai.finance.25.entry_correction` (`reverse`), `cai.finance.24.money_account` (`transfer_reverse`),
+  `cai.finance.27.department_transfer` (`reverse`) und `cai.finance.47.document_group` (`reverse`) fragen in der Vorschau
+  die Prüfroute `…/reverse/check`, nennen berührte abgeschlossene Jahre und Folgejahre (`OPENING`), senden erst beim
+  Bestätigen `confirmed_closed_plan_ids` und nehmen `receipt_file_id` als neues Eingabefeld; ohne Prüfroute (älterer
+  Dienst) wie bisher. Speichert der Dienst einen mitgegebenen Beleg nicht am Storno (ohne Prüfroute oder ohne berührtes
+  abgeschlossenes Jahr), sagt es die Vorschau. Über 1.000 Zeichen zeigt die Vorschau die Kurzform (Gruppe als Anzahl mit Summe, Mitglieder in
+  `preview_effects`); passt auch sie nicht, `CONFLICT` mit `closed_period_hint_too_long`. Ein älteres CLI, das ein Storno in
+  ein abgeschlossenes Jahr, das Anerkennen oder Erstatten einer Auslage, mehr Zeit für eine Prüfung oder das Ende des
+  Vier-Augen-Prinzips selbst bestätigen würde, bekommt keine Bestätigung (`cli_update_required`). `cai.finance.28`
+  (`reconciliation`) gibt `explained_deviations[]` ohne `reason` aus.
 - Zahlungstagsvermerk in ein abgeschlossenes Jahr (Vertrag finanz-fluss v1.4 § 3): Die Vorschau von
   `cai.finance.46.payment_date` und `cai.finance.47.document_group` (Operation `note`) fragt die neue Prüfroute des
   Finanzdienstes (`POST …/payment-date-correction/check`, schreibt nichts) mit dem Körper, den der Vermerk senden wird.

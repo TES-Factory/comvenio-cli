@@ -1,11 +1,14 @@
 import { ToolVisibilityPolicy, type CapabilitySnapshot, type ProviderToolUpdateMode } from "@comvenio/auth";
 import { createConnectorError, isConnectorError, normalizeRequestContext, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
 import { z } from "zod";
+import { refusalNotes, withRefusalNotes } from "../../refusal-notes.ts";
 import { K14_ACTION_DEFINITIONS, validateK14Definitions } from "./definitions.ts";
+import { AUDIT_ASSIGNMENT_ACTION } from "./audit-link.ts";
+import { CLAIM_CRITICAL, noteClaimRefusal } from "./expense-claims.ts";
 import { executeK14Operation, hasK14OperationHandler, isAnswerWithheld } from "./handlers.ts";
 import { checkBeforePreview, normalizeServiceInput } from "./hub.ts";
 import { OPENING_CORRECTION_ACTION, OPENING_CORRECTION_OPERATION, openingCorrectionNotFound, rememberCliKey } from "./opening-correction.ts";
-import { PAYMENT_NOTES_CRITICAL } from "./payment-notes.ts";
+import { PAYMENT_NOTES_CRITICAL, REVERSAL_CRITICAL } from "./payment-notes.ts";
 import { FinanceConfirmationPolicy } from "./policies.ts";
 import { buildK14Preview, detailCode, DEVICE_NOT_WAITING, recalculationTokens, TAX_PROFILE_MISSING } from "./preview.ts";
 import { RECEIPT_UPLOAD_ACTION_ID, readReceiptPositionTarget, readReceiptTarget } from "./receipt-upload.ts";
@@ -23,14 +26,17 @@ const PLAN_ACTIONS = new Set<string>([
 const GRANT_REFUSALS: ReadonlyMap<string, { code: string; message: string }> = new Map([
   ["grant_manage_required", { code: "grant_manage_required", message: "Zugang zum Finanzschlüssel gibt nur, wer Finanzen oder den Verein verwaltet (Kassier, Vereinsadmin) und entsperrt ist." }],
   ["target_has_no_finance_right", { code: "target_has_no_finance_right", message: "Die Person hat weder ein Finanzrecht noch eine wirksame Prüferzuweisung; erst Recht oder Zuweisung geben." }],
+  // finance-audit-assignment v2 § 2.3 no. 4: the device of a person without an account.
+  ["audit_link_four_eyes", { code: "audit_link_four_eyes", message: "Dieses Gerät darf nur eine andere Person freigeben: Wer den Code des Prüflinks kennt, gibt es nicht selbst frei." }],
 ]);
 const AUDIT_LABEL_ASSIGNEE_ONLY = "audit_label_assignee_only";
+const AUDIT_DEVICE_NOT_FOUND = "audit_device_not_found";
 // Previews that bind the confirmation to the state they read: the confirmed call reads it
 // again, and a changed state stops it (steuerprofil, second reading c13a79a9 finding 4).
 // finance-payment-notes-cli v1 § 4.3: every critical step of the payment day and the payment
 // groups binds its confirmation to a fingerprint of the read state; a change refuses the write.
 // finance-opening-correction v1 § 8: the correction binds the figures of the service's preview.
-const REREAD_ON_CONFIRM = new Set<string>(["cai.finance.42.tax_profile:recalculate", ...PAYMENT_NOTES_CRITICAL, "cai.finance.24.money_account:opening_correction"]);
+const REREAD_ON_CONFIRM = new Set<string>(["cai.finance.42.tax_profile:recalculate", ...PAYMENT_NOTES_CRITICAL, ...REVERSAL_CRITICAL, ...CLAIM_CRITICAL, "cai.finance.24.money_account:opening_correction"]);
 
 export interface K14VisibilityRequest { context: RequestContext; capability_snapshot: CapabilitySnapshot | null; provider_tool_updates?: ProviderToolUpdateMode; }
 function error(context: RequestContext, code: Parameters<typeof createConnectorError>[0]["code"], message: string): Error { return createConnectorError({ code, message, request_id: context.request_id, retryable: false }); }
@@ -180,7 +186,11 @@ export class FinanceToolSet {
         // result (review d3ed9f2a, 3; 7b1dcac0, 1).
         // The same for the payment day and the groups: a stored "day A" never answers a new
         // confirmation made after the day had changed to B (Gegenlesen bc4e4228, 4).
-        const bound = recalculationTokens.has(input as JsonObject) || PAYMENT_NOTES_CRITICAL.includes(`${definition.action_id}:${operation.operation}`);
+        // finanz-fluss v1.6 § 4 no. 2: the check of a reversal (closed periods, refusals, tax note) is bound too.
+        const bound = recalculationTokens.has(input as JsonObject) || PAYMENT_NOTES_CRITICAL.includes(`${definition.action_id}:${operation.operation}`)
+          || REVERSAL_CRITICAL.includes(`${definition.action_id}:${operation.operation}`)
+          // The payout too: a stored "day A" never answers a confirmation made for another day or account.
+          || CLAIM_CRITICAL.includes(`${definition.action_id}:${operation.operation}`);
         const keyed = bound && preview.binding !== undefined
           ? { ...safeMutationRequest, input: { ...(safeMutationRequest.input as JsonObject), preview_binding: preview.binding } }
           : safeMutationRequest;
@@ -195,6 +205,8 @@ export class FinanceToolSet {
       assertJson(parsed.data, context);
       return { action_id: definition.action_id, operation: operation.operation, status, result: parsed.data };
     } catch (cause) {
+      // Expense claims: the sentence of the service's code; a 403 and a 404 keep only that sentence.
+      noteClaimRefusal(`${definition.action_id}:${operation.operation}`, cause);
       if (isConnectorError(cause) && cause.code === "PERMISSION_DENIED") {
         await this.#dependencies.on_backend_forbidden?.({ action_id: definition.action_id, operation: operation.operation, context });
         // finance-key-grant-cli v1 § 5: the two refusals of a grant name their next step (a treasurer
@@ -207,7 +219,7 @@ export class FinanceToolSet {
         if (definition.action_id === "cai.finance.21.plan_period" && operation.operation === "audit_label_set" && detailCode(cause.detail) === AUDIT_LABEL_ASSIGNEE_ONLY) {
           throw createConnectorError({ code: "PERMISSION_DENIED", message: "Als geprüft kennzeichnen darf nur, wer für diesen Plan eine wirksame, unabhängige Prüferzuweisung hat.", detail: AUDIT_LABEL_ASSIGNEE_ONLY, request_id: context.request_id, retryable: false });
         }
-        throw error(context, "PERMISSION_DENIED", "Der Finance-Service hat die Buchhaltungs-Aktion im aktuellen Kontext abgelehnt.");
+        throw withRefusalNotes(error(context, "PERMISSION_DENIED", "Der Finance-Service hat die Buchhaltungs-Aktion im aktuellen Kontext abgelehnt."), refusalNotes(cause));
       }
       if (isConnectorError(cause) && cause.code === "NOT_FOUND") {
         // One reason of a 404 names nothing foreign: the club of the sign-in has no tax profile
@@ -220,7 +232,11 @@ export class FinanceToolSet {
         if (definition.action_id === OPENING_CORRECTION_ACTION && openingCorrectionNotFound(operation.operation, cause.detail)) {
           throw createConnectorError({ code: "NOT_FOUND", message: "Der Plan oder das Geldkonto wurde nicht gefunden oder wird in diesem Plan nicht geführt.", detail: "not_found", request_id: context.request_id, retryable: false });
         }
-        throw error(context, "NOT_FOUND", "Der angeforderte Finanz-Datensatz wurde nicht gefunden.");
+        // finance-audit-assignment v2 § 8.2: the assignment is of the club, the device is none of its devices.
+        if (definition.action_id === AUDIT_ASSIGNMENT_ACTION && operation.operation === "device_remove" && detailCode(cause.detail) === AUDIT_DEVICE_NOT_FOUND) {
+          throw createConnectorError({ code: "NOT_FOUND", message: "Dieses Gerät gehört nicht zu dieser Zuweisung oder wurde schon entfernt.", detail: AUDIT_DEVICE_NOT_FOUND, request_id: context.request_id, retryable: false });
+        }
+        throw withRefusalNotes(error(context, "NOT_FOUND", "Der angeforderte Finanz-Datensatz wurde nicht gefunden."), refusalNotes(cause));
       }
       throw cause;
     }

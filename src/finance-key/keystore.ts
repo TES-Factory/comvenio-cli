@@ -37,6 +37,7 @@ function osBackend(): SecretBackend {
 
 function unavailable(cause: unknown): PublicCliError {
   return new PublicCliError("CONFIG_INVALID", "Der Schlüsselbund des Betriebssystems ist nicht erreichbar.", {
+    explains: true,
     detail: "Der Geräteschlüssel für die Finanzdaten liegt nur im Schlüsselbund des Betriebssystems"
       + " (Windows-Anmeldeinformationen, macOS-Schlüsselbund, unter Linux Secret Service/libsecret)."
       + ` Ohne ihn speichert das CLI keinen Schlüssel — auch nicht in einer Datei. (${(cause as Error)?.message ?? "unbekannt"})`,

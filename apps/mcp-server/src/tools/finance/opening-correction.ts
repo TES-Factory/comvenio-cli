@@ -20,6 +20,7 @@ import { createHash } from "node:crypto";
 import type { ComvenioApiClient } from "@comvenio/comvenio-client";
 import { createConnectorError, type JsonValue, type RequestContext } from "@comvenio/connector-contracts";
 
+import { conflictSaying } from "../../refusal-notes.ts";
 import { request } from "./handlers.ts";
 import type { K14PreviewContent } from "./types.ts";
 
@@ -171,7 +172,7 @@ export async function openingCorrectionPreview(input: JsonObject, context: Reque
 /** § 2: the body of the POST — the input of the caller and the three expected values of the preview. */
 export function openingCorrectionBody(input: JsonObject, context: RequestContext): JsonValue {
   const expected = expectations.get(input);
-  if (expected === undefined) throw createConnectorError({ code: "CONFLICT", message: "Zur Bestandskorrektur fehlt die bestätigte Vorschau. Bitte erstelle eine neue Vorschau.", request_id: context.request_id, retryable: false });
+  if (expected === undefined) throw conflictSaying(context, "Zur Bestandskorrektur fehlt die bestätigte Vorschau. Bitte erstelle eine neue Vorschau.", false);
   return { ...record(input.data), expected_corrections_cents: expected.corrections, expected_end_balance_cents: expected.end, expected_ledger_version: expected.ledger };
 }
 

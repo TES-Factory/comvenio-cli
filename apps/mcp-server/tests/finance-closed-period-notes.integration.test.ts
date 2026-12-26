@@ -74,6 +74,8 @@ const entry = (n: number, extra: Row = {}): Row => ({
   created_at: "2023-01-31T09:00:00Z", payment_date: "2023-01-31", payment_date_origin: "ENTERED", payment_date_unconfirmed: false,
   payment_date_correction: null, document_group_id: n >= 2 ? groupId : null, ...extra,
 });
+/** What the tests change at the group the service answers with. */
+let groupExtra: Row = {};
 const group = (extra: Row = {}): Row => ({
   id: groupId, club_id: clubId, plan_id: plan2023, money_account_id: accountId, payment_date: "2023-01-31", effective_payment_date: "2023-01-31",
   state: "APPROVED", fixed: false, payment_cents: -2000, group_total_cents: null, reversal_group_of: null, group_correction_id: null, reason: null, former_entries: null,
@@ -81,17 +83,26 @@ const group = (extra: Row = {}): Row => ({
   entries: [e(2), e(3)], ...extra,
 });
 
-/** One entry of closed_periods (§ 2 no. 3), with the free texts the service sends. */
-const period = (extra: Row = {}): Row => ({
-  plan_id: plan2022, year: 2022, label: "Haushalt 2022 Max Mustermann", department_id: null,
-  period_start: "2022-01-01", period_end: "2022-12-31", closed_at: "2026-12-21T09:30:00Z",
-  audit_state: "AUDITED", audit_confirmations: 2, audit_required: 2,
-  money_account_id: accountId, money_account_name: ACCOUNT_NAME, direction: "INTO", amount_cents: -1000, entry_ids: [e(1)], ...extra,
-});
+/**
+ * One entry of closed_periods (§ 2 no. 3), with the free texts the service sends — in the form of
+ * the service after finanz-fluss v1.5 § 4 no. 2 (money_account_kind, receipt_required); a CLI after
+ * v1.5 refuses a check without them once a closed year is touched (v1.5 § 6 no. 5, own test file).
+ * The receipt of a note into an audited year is given (receipt_file_id), so nothing is refused.
+ */
+const period = (extra: Row = {}): Row => {
+  const row: Row = {
+    plan_id: plan2022, year: 2022, label: "Haushalt 2022 Max Mustermann", department_id: null,
+    period_start: "2022-01-01", period_end: "2022-12-31", closed_at: "2026-12-21T09:30:00Z",
+    audit_state: "AUDITED", audit_confirmations: 2, audit_required: 2,
+    money_account_id: accountId, money_account_name: ACCOUNT_NAME, money_account_kind: "BANK", direction: "INTO", amount_cents: -1000, entry_ids: [e(1)], ...extra,
+  };
+  return { ...row, receipt_required: row.audit_state === "AUDITED" && row.direction !== "WITHIN" };
+};
 const required = (periods: Row[]): Row => ({
   confirmation_required: periods.length > 0,
   closed_plan_ids: [...new Set(periods.map((row) => String(row.plan_id)))].sort(),
   closed_periods: periods,
+  refusals: [], cash_shortfalls: [], tax_note: periods.some((row) => row.direction !== "WITHIN") ? "Wurde für ein betroffenes Jahr schon … (TAX_NOTE)" : null,
 });
 
 describe("finanz-fluss v1.4 § 3 through the runtime", () => {
@@ -147,7 +158,7 @@ describe("finanz-fluss v1.4 § 3 through the runtime", () => {
         if (request.method === "GET" && path === `/clubs/${clubId}/money-accounts`) {
           return Response.json([{ id: accountId, club_id: clubId, name: ACCOUNT_NAME, kind: "BANK", iban_last4: "2051" }]);
         }
-        if (request.method === "GET" && path === `/document-groups/${groupId}`) return Response.json(group());
+        if (request.method === "GET" && path === `/document-groups/${groupId}`) return Response.json(group(groupExtra));
         const read = /^\/entries\/([^/]+)$/u.exec(path);
         if (request.method === "GET" && read) return Response.json(entry(Number(read[1]!.slice(-12))));
         if (request.method === "POST" && path.endsWith("/payment-date-correction/check")) {
@@ -260,7 +271,8 @@ describe("finanz-fluss v1.4 § 3 through the runtime", () => {
     expect(change.closed_plan_ids).toEqual([plan2022]);
     expect(change.closed_periods).toEqual([{
       plan_id: plan2022, year: 2022, department_id: null, period_start: "2022-01-01", period_end: "2022-12-31", closed_at: "2026-12-21T09:30:00Z",
-      audit_state: "AUDITED", audit_confirmations: 2, audit_required: 2, money_account_id: accountId, direction: "INTO", amount_cents: -1000, entry_ids: [e(1)],
+      audit_state: "AUDITED", audit_confirmations: 2, audit_required: 2, money_account_id: accountId, money_account_kind: "BANK", direction: "INTO", amount_cents: -1000,
+      entry_ids: [e(1)], receipt_required: true,
     }]);
     expect(writes(ENTRY_NOTE)).toHaveLength(0);
 
@@ -319,10 +331,13 @@ describe("finanz-fluss v1.4 § 3 through the runtime", () => {
       expect(moved).toContain("Live gerechnete Werte und neue Exporte von 2022 zeigen den Vermerk als erklärte Abweichung; das Folgejahr zeigt ihn als Überleitung.");
       expect(moved).not.toContain("Kassenbuch");
     }
-    // Mixed: a shift in 2023 and a move inside 2022; each year gets its own words.
+    // Mixed: a shift in 2023 and a move inside 2022. With the short tax note of v1.5 § 6 no. 2 the
+    // full form exceeds 1,000 characters (1,197); since finanz-fluss v1.6 § 3 the short form is
+    // shown, with the short closing sentence per direction.
     const mixed = await summaryFor([period({ direction: "WITHIN", amount_cents: 0 }), period(plan2023Period)]);
-    expect(mixed).toContain("Live gerechnete Werte und neue Exporte von 2023 zeigen den Vermerk als erklärte Abweichung; das Folgejahr zeigt ihn als Überleitung.");
-    expect(mixed).toContain("Im Jahr 2022 ändern sich Kassenbuch und Tagesbestände, und neue Exporte von 2022 führen den Vermerk in zahlungsvermerke.csv; Jahressummen, Endbestände und das Folgejahr bleiben gleich.");
+    expect(mixed.length).toBeLessThanOrEqual(900);
+    expect(mixed).toContain("neue Werte und Exporte von 2023 zeigen den Vermerk als erklärte Abweichung.");
+    expect(mixed).toContain("Im Jahr 2022 ändern sich Kassenbuch, Tagesbestände und neue Exporte, nicht Endbestände und Folgejahr.");
     // WITHIN and a shift in the same year (two accounts): the shift decides, the year is named once.
     const both = await summaryFor([period({ direction: "WITHIN", amount_cents: 0 }), period()]);
     expect(both).toContain("neue Exporte von 2022 zeigen");
@@ -380,7 +395,9 @@ describe("finanz-fluss v1.4 § 3 through the runtime", () => {
     check = required([period()]);
     const refused = await confirm(shown);
     expect(refused.result.isError).toBe(true);
-    expect(refused.result.structuredContent.code).toBe("CONFLICT");
+    expect(refused.result.structuredContent).toMatchObject({ code: "CONFLICT", detail: "preview_outdated" });
+    // finance-payment-notes-cli v1 § 4.3: the person is asked for a new preview, not only told of a conflict.
+    expect(JSON.stringify(refused.result.structuredContent)).toContain("Der Stand hat sich seit der Vorschau geändert; bitte eine neue Vorschau anfordern.");
     expect(writes(ENTRY_NOTE)).toHaveLength(before);
   });
 
@@ -409,6 +426,25 @@ describe("finanz-fluss v1.4 § 3 through the runtime", () => {
     expect(done.result.isError).not.toBe(true);
     expect(writes(GROUP_NOTE)).toHaveLength(1);
     expect(JSON.parse(writes(GROUP_NOTE)[0]!.body)).toMatchObject({ confirmed_closed_plan_ids: [plan2022] });
+  });
+
+  test("payment-notes-cli v1 § 4.3: a group whose members do not fit says so and names the way on", async () => {
+    const members = Array.from({ length: 70 }, (_, n) => e(n + 2));
+    groupExtra = { payment_cents: -70_000, entries: members, parts: members.map((id) => ({ entry_id: id, position_id: positionId, amount_cents: -1000 })) };
+    check = required([]);
+    try {
+      const before = writes(GROUP_NOTE).length;
+      const refused = await rpc(GROUP_TOOL, { input: groupNote, idempotency_key: nextKey() });
+      expect(refused.result.isError).toBe(true);
+      expect(refused.result.structuredContent.code).toBe("CONFLICT");
+      const text = JSON.stringify(refused.result.structuredContent);
+      expect(text).toContain("Die Vorschau passt nicht vollständig in die Bestätigung (über 1.000 Zeichen, meist zu viele Mitglieder); es wurde nichts geschrieben.");
+      expect(text).toContain("Die Gruppe bitte in der Web-App bearbeiten.");
+      expect(writes(GROUP_NOTE)).toHaveLength(before);
+    } finally {
+      groupExtra = {};
+      check = required([period()]);
+    }
   });
 
   test("§ 3 no. 1: an entry id the call does not move is no check answer; nothing is shown or written", async () => {

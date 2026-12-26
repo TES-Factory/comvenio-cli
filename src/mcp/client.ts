@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 
+import { CLI_CALL_META } from "@comvenio/connector-contracts";
+
 type JsonObject = Record<string, unknown>;
 
 type JsonRpcResponse = {
@@ -287,6 +289,8 @@ export class CliConnectorClient {
     const result = await this.#request("tools/call", {
       name,
       arguments: arguments_,
+      // A write says that this CLI stops for a person: without it the connector confirms no reversal into a closed year.
+      ...(typeof arguments_.idempotency_key === "string" ? { _meta: CLI_CALL_META } : {}),
       // A write always carries an idempotency key. So does a read the CLI has no hint about yet; it then ends as
       // OUTCOME_UNKNOWN as well, which asks for nothing harmful.
     }, typeof arguments_.idempotency_key === "string");

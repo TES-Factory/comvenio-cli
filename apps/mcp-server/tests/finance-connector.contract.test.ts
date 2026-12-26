@@ -614,7 +614,9 @@ describe("K14: der Routenvertrag nennt die Vorpruefungen", () => {
       // steuerprofil v2: update reads the stored declaration or key before the PUT (it replaces the record).
       "cai.finance.50.tax_declaration", "cai.finance.51.input_tax_key",
       // finance-audit-assignment v1.3 § 5: the preview of create reads the candidates and the plan.
-      "cai.finance.48.audit_assignment"];
+      "cai.finance.48.audit_assignment",
+      // finanz-fluss v1.6 § 4 no. 2: the preview of a reversal of a department transfer reads the accounts and the check route.
+      "cai.finance.27.department_transfer"];
     for (const definition of finance.listDefinitions()) {
       const routen = Object.values(definition.operations).flatMap((operation) => operation.backend_routes);
       const hatPreflight = routen.some((route) => route.purpose === "preflight");
@@ -624,11 +626,11 @@ describe("K14: der Routenvertrag nennt die Vorpruefungen", () => {
 });
 
 
-// buchhaltung-16-01: view_finances reads and never writes.
+// buchhaltung-16-01: view_finances reads and never writes — except its own device (decision 2026-12-26).
 describe("K16-01: das Leserecht Finanzen einsehen", () => {
   const leser: CapabilitySnapshot = { ...capabilitySnapshot, permissions: { view_finances: true } };
 
-  test("jede lesende Operation öffnet sich mit view_finances, keine schreibende", async () => {
+  test("jede lesende Operation öffnet sich mit view_finances, keine schreibende außer dem eigenen Gerät", async () => {
     const { K14_ACTION_DEFINITIONS, HUB_ACTION_DEFINITIONS } = await import("../src/tools/finance/index.ts");
     // steuerprofil v1 § 2: the tax values are law and need only the sign-in — no finance right at all.
     const offen = new Set(["cai.finance.43.tax_values"]);
@@ -646,7 +648,9 @@ describe("K16-01: das Leserecht Finanzen einsehen", () => {
     // finanz-fluss v1.1a § 6.5: the cash shortfall cases name the responsible person, reasons and
     // references — the service reads them only with „Finanzen verwalten“ (Gegenlesen PR C, 25).
     // finance-audit-assignment v1 § 3: the list of the assignments names persons — the same right as the write.
-    const nurVerwaltenLesen = new Set(["cai.finance.24.money_account shortfalls", "cai.finance.24.money_account shortfall_show", "cai.finance.24.money_account shortfall_versions", "cai.finance.48.audit_assignment list", "cai.finance.48.audit_assignment candidates"]);
+    const nurVerwaltenLesen = new Set(["cai.finance.24.money_account shortfalls", "cai.finance.24.money_account shortfall_show", "cai.finance.24.money_account shortfall_versions", "cai.finance.48.audit_assignment list", "cai.finance.48.audit_assignment candidates",
+      // v2 § 7.4 no. 4: the protocol of the access tells what a person read.
+      "cai.finance.48.audit_assignment access_summary", "cai.finance.48.audit_assignment access_events"]);
     const verwaltet = definitionen.flatMap((definition) => Object.values(definition.operations).filter((operation) => nurVerwaltenLesen.has(`${definition.action_id} ${operation.operation}`)));
     // definitionen lists the hub actions twice (K14 and hub); every named operation is found.
     expect(new Set(definitionen.flatMap((definition) => Object.values(definition.operations).map((operation) => `${definition.action_id} ${operation.operation}`)).filter((key) => nurVerwaltenLesen.has(key)))).toEqual(nurVerwaltenLesen);
@@ -657,9 +661,11 @@ describe("K16-01: das Leserecht Finanzen einsehen", () => {
     const operationen = definitionen.filter((definition) => !offen.has(definition.action_id) && !nurVerwalten.has(definition.action_id))
       .flatMap((definition) => Object.values(definition.operations).filter((operation) => !nurVerwaltenLesen.has(`${definition.action_id} ${operation.operation}`)));
     expect(operationen.length).toBeGreaterThan(20);
+    // B-2026-12-22-28-386: without its own paired device a reader opens nothing in an encrypted club.
+    const eigenesGeraet = new Set(["device_register", "device_revoke"].map((name) => HUB_ACTION_DEFINITIONS["cai.finance.40.crypto"]!.operations[name]!));
     for (const operation of operationen) {
-      const liest = operation.risk_class === "read";
-      expect(operation.permission_policy.any_of.includes("view_finances")).toBe(liest);
+      const offenFuerLeser = operation.risk_class === "read" || eigenesGeraet.has(operation);
+      expect(operation.permission_policy.any_of.includes("view_finances"), operation.operation).toBe(offenFuerLeser);
     }
     // finance-payment-notes-cli v1 § 3: show of the payment day and of a payment group reads with
     // view_finances; every other operation of both actions writes and needs „Finanzen verwalten“.

@@ -189,6 +189,10 @@ describe("a sent write keeps its idempotency key (review 1edc32a6, findings 1 an
             return Response.json({ detail: "receipt_already_set: The entry already carries a receipt" }, { status: 409 });
           }
         }
+        // finanz-fluss v1.6 § 2.10 no. 5: the check route of the reversal writes nothing; no closed year here.
+        if (request.method === "POST" && /^\/finance\/entries\/[0-9a-f-]{36}\/reverse\/check$/u.test(url.pathname)) {
+          return Response.json({ confirmation_required: false, closed_plan_ids: [], closed_periods: [], refusals: [], cash_shortfalls: [], tax_note: null });
+        }
         const reverse = url.pathname.match(/^\/finance\/entries\/([0-9a-f-]{36})\/reverse$/u);
         if (reverse && request.method === "POST") {
           if (reverse[1] === REVERSE.contentDown) {
