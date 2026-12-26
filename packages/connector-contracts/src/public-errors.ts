@@ -374,6 +374,9 @@ export const PUBLIC_REASON_SENTENCES: Readonly<Record<string, {
   scaffold_version_conflict: { code: "CONFLICT", de: "Das Gerüst wurde inzwischen geändert oder besteht schon. Mit show neu lesen und den neuen etag als expected_etag mitgeben.", en: "The skeleton changed in the meantime or exists already. Read it again with show and pass the new etag as expected_etag." },
   // The event row changed or was locked during a preview or its revocation (v1.1 § 3.4).
   scaffold_event_changed: { code: "CONFLICT", de: "Das Event wurde während der Anfrage geändert. Bitte den Schritt erneut senden.", en: "The event changed during the request. Send the step again." },
+  // finance-payment-notes-cli v1 § 4.3, the connector's own: the confirmation read the state again and
+  // found another one than the preview had shown; nothing was sent, the preview is used up.
+  preview_outdated: { code: "CONFLICT", de: "Es wurde nichts geschrieben. Der Stand hat sich seit der Vorschau geändert; bitte eine neue Vorschau anfordern.", en: "Nothing was written. The state changed since the preview; please request a new preview." },
   // finanz-fluss v1.4 § 3 no. 4: the finance-service refused a payment-date note with 422
   // closed_period_confirmation_required — the closed plans it touches are not those confirmed in
   // the preview (a plan was closed or reopened in between). Nothing was written.

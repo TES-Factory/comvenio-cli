@@ -393,7 +393,9 @@ describe("finanz-fluss v1.4 § 3 through the runtime", () => {
     check = required([period()]);
     const refused = await confirm(shown);
     expect(refused.result.isError).toBe(true);
-    expect(refused.result.structuredContent.code).toBe("CONFLICT");
+    expect(refused.result.structuredContent).toMatchObject({ code: "CONFLICT", detail: "preview_outdated" });
+    // finance-payment-notes-cli v1 § 4.3: the person is asked for a new preview, not only told of a conflict.
+    expect(JSON.stringify(refused.result.structuredContent)).toContain("Der Stand hat sich seit der Vorschau geändert; bitte eine neue Vorschau anfordern.");
     expect(writes(ENTRY_NOTE)).toHaveLength(before);
   });
 
