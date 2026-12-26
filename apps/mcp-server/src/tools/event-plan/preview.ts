@@ -567,7 +567,7 @@ function guestByHandPreview(operation: string, input: JsonObject): { effect: Jso
   if (!namesByHandFields(operation, input)) return null;
   const values = record((operation === "update" ? input.changes : input.guest_club) ?? null);
   const sameName = values.allow_same_name === true ? SAME_NAME_SENTENCE : "";
-  const reserved = values.reserved_seats === undefined ? {} : { reserved_seats: values.reserved_seats };
+  const reserved: JsonObject = values.reserved_seats === undefined ? {} : { reserved_seats: values.reserved_seats };
   if (operation === "enter") {
     const slot = typeof values.flag_slot === "number" && values.flag_slot > 0 ? ` Er bekommt den Fahnenplatz ${values.flag_slot}.` : "";
     return {
