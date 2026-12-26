@@ -52,18 +52,9 @@ Eine Datei, die schon vor der News-Erstellung hochgeladen wurde, lässt sich der
 - Für YouTube ausschließlich die datenschutzfreundliche Einbettungsadresse `https://www.youtube-nocookie.com/embed/...` verwenden.
 - Keine Skripte, Ereignis-Handler oder unbekannte eingebettete Adressen einbetten.
 
-### Lokale Videos erzeugen (`cai.news.09.video_slideshow_result_teaser`)
+### Videos
 
-Kurze Videos für Vereinsnews werden aus vier Vorlagen gerendert; die Bilder kommen dabei als bereits in DataShare hochgeladene Datei-IDs. Jede Vorlage verlangt eine Markenfarbe (`brandColor`, Hex-Wert) und weitere Pflichtfelder:
-
-| Vorlage | Pflichtfelder | Optionale Felder |
-|---|---|---|
-| `slideshow` | Titel, mindestens zwei Bild-Datei-IDs, Markenfarbe | Untertitel, Overlays, Dauer je Bild (`duration_per_image`), Logo-Datei-ID |
-| `result` | Heim- und Gastteam, Heim- und Gastergebnis, Markenfarbe | Wettbewerb, Torschützen, Datum, Logo-Datei-ID |
-| `teaser` | Titel, Datum, Markenfarbe | Ort, Aktionstext, Hintergrundbild-Datei-ID, Logo-Datei-ID |
-| `highlight` | Titel, Markenfarbe | Untertitel, Held-Datei-ID, Sponsoren-Datei-IDs, Hinweistext, Logo-Datei-ID |
-
-Der Aufruf mit `operation: render` liefert eine `render_request_id`. Mit dieser Kennung lädt `operation: render_and_upload` das gerenderte Video direkt in einen Kontext (Standard `news`) hoch — das Video-Upload-Limit beträgt 200 MB. `render` ist `read`, `render_and_upload` ist `reversible_write`.
+Ein eigenes Video lädst du mit `cai.data.06.upload` hoch und bindest es im HTML ein. Fertige Vorlagen für kurze Videos (`cai.news.09.video_slideshow_result_teaser`) werden noch nicht angeboten.
 
 ## Beispiele
 
@@ -118,40 +109,6 @@ comvenio action call cai.data.04.url --input '{"file_id":"<file-id>"}'
 comvenio action call cai.data.03.update --input '{"file_id":"<file-id>","changes":{"context_type":"news","context_id":"<news-id>","context_label":"gallery"}}'
 ```
 
-```bash
-comvenio action call cai.news.09.video_slideshow_result_teaser --input '{
-  "operation": "render",
-  "template": "slideshow",
-  "params": {
-    "title": "Sommerfest",
-    "brandColor": "#174a7e",
-    "image_file_ids": ["<file-id-1>", "<file-id-2>"],
-    "duration_per_image": 4
-  }
-}'
-```
-
-```bash
-comvenio action call cai.news.09.video_slideshow_result_teaser --input '{
-  "operation": "render",
-  "template": "highlight",
-  "params": {
-    "title": "Sommerfest",
-    "brandColor": "#174a7e",
-    "note_text": "Bis Samstag!"
-  }
-}'
-
-comvenio action call cai.news.09.video_slideshow_result_teaser --input '{
-  "operation": "render_and_upload",
-  "template": "slideshow",
-  "render_request_id": "<render-request-id>",
-  "context_type": "news",
-  "context_id": "<news-id>",
-  "visibility": "private"
-}'
-```
-
 ## Befehle und Actions
 
 <!-- gen:docs befehle -->
@@ -166,12 +123,12 @@ comvenio action call cai.news.09.video_slideshow_result_teaser --input '{
 - `cai.news.06.apply` — draft, publish (ändern, ändern mit Bestätigung) · Scopes: `content.write`
 - `cai.news.07.preview` — preview (lesen) · Scopes: `content.write`
 - `cai.news.08.publish` — publish (ändern mit Bestätigung) · Scopes: `content.write`
-- `cai.news.09.video_slideshow_result_teaser` — render, render_and_upload (lesen, ändern) · Scopes: `content.read`, `files.export`, `content.write`, `files.import`
+- `cai.news.09.video_slideshow_result_teaser` — render, render_and_upload (lesen, ändern) · Scopes: `content.read`, `files.export`, `content.write`, `files.import` · **noch nicht angeboten**
 <!-- /gen:docs -->
 
 ## Fehler
 
-- `VALIDATION_FAILED` — Titel, Inhalt oder ein Vorlagenfeld für ein Video fehlt oder hat das falsche Format. Mehr: `comvenio help fehler VALIDATION_FAILED`
+- `VALIDATION_FAILED` — Titel oder Inhalt fehlt oder hat das falsche Format. Mehr: `comvenio help fehler VALIDATION_FAILED`
 - `NOT_FOUND` — die News-ID gehört zu keinem sichtbaren Beitrag oder wurde gelöscht. Mehr: `comvenio help fehler NOT_FOUND`
 - `PERMISSION_DENIED` — die Scopes stimmen, aber die Vereinsrolle erlaubt das Anlegen, Bearbeiten oder Veröffentlichen von News nicht. Mehr: `comvenio help fehler PERMISSION_DENIED`
 - `SCOPE_REQUIRED` — der Anmeldung fehlt der Schreib-Scope für News. Mehr: `comvenio help fehler SCOPE_REQUIRED`

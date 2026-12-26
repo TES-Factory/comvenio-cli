@@ -11,8 +11,8 @@ stichwoerter: [cli, referenz, befehle, schema, verify]
 
 Dieser Artikel ist der Einstieg in das comvenio CLI: die Grundregeln jedes
 Aufrufs, die Bereiche im Überblick mit Verweis auf ihren eigenen Artikel,
-sowie die Themenbefehle `schema` und `verify`, die kein eigenes Thema,
-sondern jeden anderen Bereich begleiten.
+sowie die Actions von `schema`, die kein eigenes Thema, sondern jeden
+anderen Bereich begleiten.
 
 ## Voraussetzungen und Rechte
 
@@ -122,29 +122,20 @@ Felder aus Vermutungen werden nicht verwendet.
 comvenio action call cai.homepage.01.preview \
   --input '{"tabs":[{"label":"Start","slug":"start","position":0,"visibility_scope":"public","sections":[]}],"clear_existing":false}' \
   --json
-comvenio action call cai.verify.04.homepage \
-  --input '{"operation":"live","viewports":["mobile","desktop"],"audit":true,"wait_ms":500}' \
+# mit der preview_id aus der Antwort
+comvenio action call cai.homepage.04.screenshot \
+  --input '{"preview_id":"<preview-id>","viewports":["mobile","desktop"]}' \
   --json
 ```
 
 Vorschau und Prüfung ersetzen keine Freigabe. Veröffentlichende oder
 verändernde Schritte laufen erst nach fachlicher oder visueller Prüfung.
 
-### Prüfen mit `verify`
+### Im Bild prüfen
 
-```bash
-comvenio action call cai.verify.01.url \
-  --input '{"target_url":"https://verein.web.comvenio.app","viewports":["mobile","desktop"],"audit":true,"wait_ms":500}' \
-  --json
-comvenio action call cai.verify.04.homepage \
-  --input '{"operation":"live","viewports":["mobile","desktop"],"audit":true,"wait_ms":500}' \
-  --json
-```
-
-Die `verify`-Actions prüfen eine Adresse, eine Veranstaltung, eine
-Speisekarte, die Homepage, eine News oder eine Urkunde visuell und melden
-Befunde statt nur einer bestandenen/nicht bestandenen Aussage. Details je
-Bereich stehen im jeweiligen Themenartikel.
+Eine Homepage-Vorschau zeigt `cai.homepage.04.screenshot` als Bild in Handy- und Desktopbreite. Eine
+schon veröffentlichte Seite, Veranstaltung, Karte oder News öffnest du dafür im Browser: Die
+`verify`-Actions, die das übernehmen sollen, werden noch nicht angeboten.
 
 ### Bewusst entfernte Generatoren
 
@@ -168,14 +159,6 @@ comvenio action call cai.schema.02.show_domain_schema --input '{"domain":"task"}
 comvenio action call cai.task.02.show --input '{"task_id":"<task-id>"}' --json
 ```
 
-Öffentliche Adresse visuell prüfen:
-
-```bash
-comvenio action call cai.verify.01.url \
-  --input '{"target_url":"https://verein.web.comvenio.app","viewports":["mobile","desktop"],"audit":true,"wait_ms":500}' \
-  --json
-```
-
 ## Befehle und Actions
 
 <!-- gen:docs befehle -->
@@ -191,12 +174,12 @@ comvenio action call cai.verify.01.url \
 
 **verify**
 
-- `cai.verify.01.url` — verify (lesen) · Scopes: `club.read`, `files.export`
-- `cai.verify.02.event` — verify (lesen) · Scopes: `event.read`, `files.export`
-- `cai.verify.03.menu` — verify (lesen) · Scopes: `supply.read`, `files.export`
-- `cai.verify.04.homepage` — live, preview (lesen) · Scopes: `club.read`, `files.export`, `club.write`
-- `cai.verify.05.news` — verify (lesen) · Scopes: `content.read`, `files.export`
-- `cai.verify.06.certificate` — verify (lesen) · Scopes: `member.read.details`, `files.export`
+- `cai.verify.01.url` — verify (lesen) · Scopes: `club.read`, `files.export` · **noch nicht angeboten**
+- `cai.verify.02.event` — verify (lesen) · Scopes: `event.read`, `files.export` · **noch nicht angeboten**
+- `cai.verify.03.menu` — verify (lesen) · Scopes: `supply.read`, `files.export` · **noch nicht angeboten**
+- `cai.verify.04.homepage` — live, preview (lesen) · Scopes: `club.read`, `files.export`, `club.write` · **noch nicht angeboten**
+- `cai.verify.05.news` — verify (lesen) · Scopes: `content.read`, `files.export` · **noch nicht angeboten**
+- `cai.verify.06.certificate` — verify (lesen) · Scopes: `member.read.details`, `files.export` · **noch nicht angeboten**
 
 **plan**
 
@@ -210,9 +193,9 @@ comvenio action call cai.verify.01.url \
 - `cai.plan.08.marker_create_update_delete` — create, update, delete (ändern, ändern mit Bestätigung) · Scopes: `event.write`
 - `cai.plan.09.guest_list_add_update_delete` — list, add, update, delete (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.plan.10.detail` — create (ändern) · Scopes: `event.write`
-- `cai.plan.11.export` — export (ändern mit Bestätigung) · Scopes: `files.export`, `event.read`
-- `cai.plan.12.illustrate` — illustrate (ändern mit Bestätigung) · Scopes: `files.export`, `event.read`
-- `cai.plan.13.compose` — compose (ändern mit Bestätigung) · Scopes: `files.write`, `event.write`
+- `cai.plan.11.export` — export (ändern mit Bestätigung) · Scopes: `files.export`, `event.read` · **noch nicht angeboten**
+- `cai.plan.12.illustrate` — illustrate (ändern mit Bestätigung) · Scopes: `files.export`, `event.read` · **noch nicht angeboten**
+- `cai.plan.13.compose` — compose (ändern mit Bestätigung) · Scopes: `files.write`, `event.write` · **noch nicht angeboten**
 - `cai.plan.14.model` — show, set, remove, public_map (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.plan.15.layout` — show, lock, unlock, pin, keep_clear (lesen, ändern, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`
 - `cai.plan.16.surroundings` — show, set, remove (lesen, ändern mit Bestätigung) · Scopes: `event.read`, `event.write`

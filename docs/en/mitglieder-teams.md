@@ -52,15 +52,9 @@ that.
 
 ### Bulk-importing members
 
-1. Upload the import file beforehand (see article "DataShare — files, folders and papers") and note
-   its file identifier.
-2. Trigger the import with that file identifier — critical: check the preview, then confirm.
-
-```bash
-comvenio action call cai.member.06.import --input '{"file_id":"<file-id>"}' --json
-comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
-  --idempotency-key <key> --json
-```
+Import a whole list (CSV or Excel) in the web app under "Members"; it shows beforehand what changes in
+each row. As an action the import (`cai.member.06.import`) is not offered yet. Add single members with
+`cai.member.03.add`.
 
 ### Families
 
@@ -317,7 +311,7 @@ comvenio action confirm --preview-id <preview-id> --confirmation-token=<token> \
 - `cai.member.03.add` — add (change) · Scopes: `admin.write`
 - `cai.member.04.update` — update (change) · Scopes: `admin.write`
 - `cai.member.05.remove` — remove (change with confirmation) · Scopes: `admin.write`
-- `cai.member.06.import` — import (change with confirmation) · Scopes: `files.import`
+- `cai.member.06.import` — import (change with confirmation) · Scopes: `files.import` · **not offered yet**
 - `cai.member.07.family_list` — family-list (read) · Scopes: `member.read.details`
 - `cai.member.08.family_show` — family-show (read) · Scopes: `member.read.details`
 - `cai.member.09.family_add` — family-add (change) · Scopes: `admin.write`
