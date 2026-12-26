@@ -113,7 +113,7 @@ class Cli:
         if len(text) > 8000:
             (world.WORK / "order.json").write_text(text, "utf-8")
             text = f"@{world.WORK / 'order.json'}"
-        return self(person, "action", "call", ACTION[action], "--input", text, *(("--idempotency-key", key) if key else ()), "--json")
+        return self(person, "action", "call", ACTION.get(action, action), "--input", text, *(("--idempotency-key", key) if key else ()), "--json")
 
     def confirm(self, person: str, preview: Out) -> Out:
         c = preview.body["confirmation"]

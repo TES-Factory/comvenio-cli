@@ -110,7 +110,7 @@ const period = (start: string | null, end: string | null): string =>
 
 /** The service ends the seat in the organ with the last office that brought it. */
 const SEAT_ENDS =
-  "Die Zugehörigkeit zum Organ endet mit, wenn sie mit diesem Amt kam und kein anderes darin läuft; von Hand eingetragen bleibt sie.";
+  "Die Zugehörigkeit zum Organ endet samt ihren Rollen mit, wenn sie mit diesem Amt kam und kein anderes darin läuft; von Hand eingetragen bleibt sie.";
 
 // ── Positions: what each critical action concerns ────────────────────────────
 
@@ -147,8 +147,8 @@ const assignFacts: FactsReader<AssignFacts> = async (input, context, client) => 
       throw refusal(context, "CONFLICT", "position_full", "Alle Plätze dieser Position sind in dem Zeitraum besetzt.");
     }
   }
-  const organ = stored ? null : await organPosition(client, context, clubId, position);
-  // The seat lasts as long as an office in the organ; the service lengthens it with every further one.
+  const organ = stored || past ? null : await organPosition(client, context, clubId, position);
+  // A term that is over brings no seat. Any other seat lasts as long as an office in the organ; the service lengthens it with every further one.
   const inOrgan = organ === null ? true : live === null ? null : live.some((term) => term.position_id === organ.id && overlaps(term, start, null));
   const organId = organ === null || inOrgan === true ? [] : [organ.id as string];
   const roles = await roleNames(client, context, [...(past ? [] : [positionId]), ...organId]);
@@ -173,7 +173,7 @@ const assignFacts: FactsReader<AssignFacts> = async (input, context, client) => 
       roles === null
         ? "Die Rollen, die daran hängen, bekommt die Person mit."
         : roles.length > 0 ? `Damit bekommt die Person ${roles.length === 1 ? "die Rolle" : "die Rollen"} ${listing(roles, 200)}.` : !past && "Rollen hängen nicht daran.",
-      typeof position.group_id === "string" && "In die Chat-Kanäle des Organs wird sie von selbst aufgenommen.",
+      !past && typeof position.group_id === "string" && "In die Chat-Kanäle des Organs wird sie von selbst aufgenommen.",
       "Hat sie ein Comvenio-Konto, steht die Position in ihrem eigenen Feed und in ihrer Chronik.",
     ),
   };

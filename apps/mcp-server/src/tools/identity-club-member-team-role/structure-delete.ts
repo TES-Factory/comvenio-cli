@@ -107,7 +107,7 @@ async function remove(client: ComvenioApiClient, context: RequestContext, path: 
   } catch (error) {
     if (!isConnectorError(error) || !(error.detail ?? "").startsWith(CHANGED_MEANWHILE)) throw error;
     throw createConnectorError({
-      code: "CONFLICT", message: "Während des Löschens ist etwas dazugekommen; gelöscht wurde nichts.", detail: "structure_changed",
+      code: "CONFLICT", message: "Während des Löschens ist etwas dazugekommen oder verschoben worden; gelöscht wurde nichts.", detail: "structure_changed",
       request_id: context.request_id, retryable: false,
     });
   }

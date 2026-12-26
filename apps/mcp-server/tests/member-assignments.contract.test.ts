@@ -248,8 +248,8 @@ describe("assign a position", () => {
     expect((await prepare(ASSIGN, { ...assign, start_date: day(10) }, service())).prepared.safe_summary).toContain("Die Rechte gelten erst ab dem Beginn.");
     const past = (await prepare(ASSIGN, { ...assign, start_date: day(-400), end_date: day(-30) }, service())).prepared.safe_summary;
     expect(past).toContain("schon vorbei");
-    // The position's role is not given, the organ's is: that entry has no end.
-    expect(past).toContain("die Rolle „Vorstandsmitglied“");
+    // Neither the position's role nor a seat in the organ: the service gives a seat only for as long as an office runs.
+    for (const word of ["Rolle", "eingetragen", "Chat-Kanäle"]) expect(past).not.toContain(word);
     expect(past).not.toContain("Finanzen");
   });
 
@@ -319,7 +319,7 @@ describe("change, end and delete a term", () => {
     const { prepared, calls, result } = await confirm(END, { assignment_id: termId }, service());
     expect(prepared.safe_summary).toContain(`Beendet die Amtszeit von Anna Beispiel als „Kassier“ (Organ „Vorstand“) zum ${german(day(0))}.`);
     expect(prepared.safe_summary).toContain("sofort die Rolle „Finanzen“");
-    expect(prepared.safe_summary).toContain("Die Zugehörigkeit zum Organ endet mit, wenn sie mit diesem Amt kam");
+    expect(prepared.safe_summary).toContain("Die Zugehörigkeit zum Organ endet samt ihren Rollen mit, wenn sie mit diesem Amt kam");
     expect(prepared.safe_summary).toContain("Wieder öffnen lässt sie sich nicht");
     expect(prepared.affected).toEqual({ kind: "updates", count: 1 });
     expect(bodyOf(calls)).toEqual({ end_date: day(0), is_active: false });

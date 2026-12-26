@@ -20,7 +20,7 @@ class Place:
         self.WORK = Path(self.CFG["work"])
         self.LOGS = self.WORK / "logs"
         first = self.CFG.get("port", port)
-        self.PORT = {what: first + at for at, what in enumerate(("played", "connector", "member", "nothing"))}
+        self.PORT = {what: first + at for at, what in enumerate(("played", "connector", "member", "nothing", "club"))}
         self.PLAYED = f"http://127.0.0.1:{self.PORT['played']}"
         self.BASE = f"{name}_sim"
         self.DATABASE = f"{self.CFG['database'].rstrip('/')}/{self.BASE}"

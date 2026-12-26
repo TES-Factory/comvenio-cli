@@ -2,213 +2,233 @@
  "pruefungen": [
   {
    "gegenstand": "ALLE-1",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "GEB-1",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "GEB-2",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "STAT-1",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "GRUPP-1",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "GRUPP-2",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "GRUPP-3",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "GRUPP-4",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "GRUPP-5",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "GRUPP-6",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "GRUPP-7",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "VERT-1",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "VERT-2",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "VERT-3",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "VERT-4",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "VERT-5",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "AMT-1",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "AMT-2",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "AMT-3",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "AMT-4",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "AMT-5",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "AMT-6",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "AMT-7",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "AMT-8",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "AMT-9",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "AMT-10",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "AMT-11",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "AMT-12",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "ABT-1",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "ABT-2",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "ABT-3",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "ABT-4",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "AUS-1",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "AUS-2",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "AUS-3",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "AUS-4",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "DOPP-1",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "DOPP-2",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "DOPP-3",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "DOPP-4",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "DOPP-5",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "DOPP-6",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "ADMIN-1",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
+  },
+  {
+   "gegenstand": "LOE-1",
+   "stichtag": "2026-12-26"
+  },
+  {
+   "gegenstand": "LOE-2",
+   "stichtag": "2026-12-26"
+  },
+  {
+   "gegenstand": "LOE-3",
+   "stichtag": "2026-12-26"
+  },
+  {
+   "gegenstand": "LOE-4",
+   "stichtag": "2026-12-26"
+  },
+  {
+   "gegenstand": "LOE-5",
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "RECHT-1",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "RECHT-2",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "RECHT-3",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "FREMD-1",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "FREMD-2",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "TEXT-1",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   },
   {
    "gegenstand": "NETZ-1",
-   "stichtag": "2026-12-24"
+   "stichtag": "2026-12-26"
   }
  ],
  "ansichten": [],
  "dienste": {
-  "member-service": "2109b8ab58d5ab70d4b00fd3059964b78618adef",
+  "member-service": "70835cc29793a76e4a7fb5abb5a0aa23a9bd2e21",
   "automation-service": "33fc03bbae79e455f2f99bd748e28742a49acda0",
   "content-service": "6f14f7fefbf1eaf76d5311471bc33025b8272176",
   "role-service": "3cc2908bd4a1bdbde965d872471d11102882cd9b",
   "event-service": "8886eed7b9ca60d6668339fb50a209f11ca40acd",
-  "club-service": "cf60e237166c98b55d8f11bbdfae62c246d9d804",
+  "club-service": "51b29da6c9b1a7429a7c815da5b2a651cf9bf6a6",
   "notify-service": "512646d3453575892fdc748648b670d753d8859d",
   "message-service": "780b7aba2b49d86ab656861c7793ac85124d3e18",
   "user-service": "99eda2bd277b41e114be03d71dc840851dfe0f57",
@@ -248,16 +268,103 @@
  ],
  "werte": {
   "ALLE-1": {
-   "regel": "Jede der 29 Aktionen gelingt mindestens einmal. Zwölf verlangen eine Bestätigung; bis dahin ist nichts gespeichert oder verschickt. Sieben ändern etwas, das sich zurücknehmen lässt, und laufen wie überall in der CLI ohne Bestätigung.",
-   "mit_bestaetigung": [53, 56, 57, 58, 62, 63, 65, 67, 68, 70, 71, 76],
-   "ohne_bestaetigung": [51, 52, 54, 55, 59, 60, 66],
-   "lesend": [48, 49, 50, 61, 64, 69, 72, 73, 74, 75]
+   "regel": "Jede der 29 Aktionen für Mitglieder und die zwei zum Löschen von Position und Organ gelingen mindestens einmal. Vierzehn verlangen eine Bestätigung; bis dahin ist nichts gespeichert oder verschickt. Sieben ändern etwas, das sich zurücknehmen lässt, und laufen wie überall in der CLI ohne Bestätigung.",
+   "mit_bestaetigung": [
+    53,
+    56,
+    57,
+    58,
+    62,
+    63,
+    65,
+    67,
+    68,
+    70,
+    71,
+    76,
+    "cai.club.35.position_delete",
+    "cai.club.48.group_delete"
+   ],
+   "ohne_bestaetigung": [
+    51,
+    52,
+    54,
+    55,
+    59,
+    60,
+    66
+   ],
+   "lesend": [
+    48,
+    49,
+    50,
+    61,
+    64,
+    69,
+    72,
+    73,
+    74,
+    75
+   ]
   },
   "GEB-1": {
    "regel": "GET /members/by_club/{id}/birthdays zeigt alle; nur ein älterer Dienststand hört bei 50 auf, darum meldet die CLI bei genau 50 complete false. Im Mai haben 52 Personen Geburtstag (Tag = 1 + n mod 31), nach Tagen sortiert; das Geburtsjahr ist nie dabei.",
    "gezeigt": 52,
    "vollstaendig": true,
-   "tage": [1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14, 15, 15, 16, 16, 17, 17, 18, 18, 19, 19, 20, 20, 21, 21, 22, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31],
+   "tage": [
+    1,
+    2,
+    2,
+    3,
+    3,
+    4,
+    4,
+    5,
+    5,
+    6,
+    6,
+    7,
+    7,
+    8,
+    8,
+    9,
+    9,
+    10,
+    10,
+    11,
+    11,
+    12,
+    12,
+    13,
+    13,
+    14,
+    14,
+    15,
+    15,
+    16,
+    16,
+    17,
+    17,
+    18,
+    18,
+    19,
+    19,
+    20,
+    20,
+    21,
+    21,
+    22,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31
+   ],
    "fehlen": []
   },
   "GEB-2": {
@@ -368,10 +475,10 @@
    "regel": "Steht eine genannte Person inzwischen im Verteiler oder heißt er anders, gilt die Vorschau nicht mehr."
   },
   "AMT-1": {
-   "regel": "Der Dienst trägt die Person ohne Ende als „Mitglied“ in das Organ ein und gibt die Rollen beider Positionen; genau das nennt die Vorschau."
+   "regel": "Der Dienst trägt die Person als „Mitglied“ in das Organ ein, solange sie darin ein Amt hat, und gibt die Rollen beider Positionen; genau das nennt die Vorschau."
   },
   "AMT-2": {
-   "regel": "Der Eintrag im Organ hat auch bei befristeter Amtszeit kein Ende. Mit Konto gibt es einen Eintrag im eigenen Feed und einen in der Chronik."
+   "regel": "Der Sitz im Organ endet am selben Tag wie das Amt, mit dem er kam. Mit Konto gibt es einen Eintrag im eigenen Feed und einen in der Chronik."
   },
   "AMT-3": {
    "regel": "Wer Rollen nicht lesen darf, bekommt in der Vorschau keine Namen von Rollen, aber den Hinweis darauf. Eine Position ohne Organ bringt keinen zweiten Eintrag."
@@ -380,7 +487,7 @@
    "regel": "Eine Position, deren Rolle den Verein oder Rollen verwalten darf, vergibt nur, wer selbst vereinsweit Rollen verwalten darf; ein Abteilungsadmin mit vereinsweitem manage_members genügt nicht (VEREINSHOHEIT_NUR_VEREINSROLLE)."
   },
   "AMT-5": {
-   "regel": "Voll ist eine Position nur, wenn an einem Tag des Zeitraums alle Plätze besetzt sind. Eine künftige Amtszeit gibt vor ihrem Beginn keine Rolle, eine vergangene nie; der Eintrag ins Organ gilt trotzdem ab dem Beginn und ohne Ende."
+   "regel": "Voll ist eine Position nur, wenn an einem Tag des Zeitraums alle Plätze besetzt sind. Eine künftige Amtszeit und ihr Sitz geben vor dem Beginn keine Rolle; eine vergangene gibt keine und bringt keinen Sitz."
   },
   "AMT-6": {
    "regel": "Der Dienst speichert die Amtszeit vor den Rollen. Fällt der role-service dazwischen aus, ist der Ausgang offen und wird so gemeldet; dieselbe Zuweisung noch einmal trägt nur die Rolle nach.",
@@ -390,16 +497,16 @@
    "regel": "Ohne include_inactive nur laufende Amtszeiten. Fremde sieht nur, wer Mitglieder sehen darf, die eigenen jede Person."
   },
   "AMT-8": {
-   "regel": "Geändert werden nur Ende und Notiz. Ein Ende vor heute, vor dem Beginn, das Verlängern einer beendeten und das Überschneiden mit der nächsten Amtszeit werden abgewiesen."
+   "regel": "Geändert werden nur Ende und Notiz. Ein Ende vor heute, vor dem Beginn, das Verlängern einer beendeten und das Überschneiden mit der nächsten Amtszeit werden abgewiesen. Der Sitz, der mit dem Amt kam, bekommt dasselbe Ende."
   },
   "AMT-9": {
    "regel": "Positionen gehören zum Verein: Das Recht, Mitglieder zu verwalten, muss vereinsweit gelten."
   },
   "AMT-10": {
-   "regel": "Beenden nimmt sofort die Rollen aus genau dieser Amtszeit, samt der abgeleiteten Rolle „Abteilungsadmin“ in der Standardabteilung. Das Organ bleibt, der Verlauf bleibt, wieder öffnen geht nicht."
+   "regel": "Beenden nimmt sofort die Rollen aus genau dieser Amtszeit, samt der abgeleiteten Rolle „Abteilungsadmin“ in der Standardabteilung. Der Sitz, der mit dem Amt kam, endet mit seinen Rollen mit, wenn kein anderes Amt ihn trägt; von Hand eingetragen bleibt er. Der Verlauf bleibt, wieder öffnen geht nicht."
   },
   "AMT-11": {
-   "regel": "Löschen nimmt die Zuweisung auch aus dem Verlauf; der Eintrag im Organ ist eine eigene Zuweisung mit eigener Rolle."
+   "regel": "Löschen nimmt die Zuweisung auch aus dem Verlauf, und mit ihr den Sitz, der mit ihr kam, samt seiner Rolle."
   },
   "AMT-12": {
    "regel": "Kommt ein Eintrag im Organ, eine Rolle oder ein anderes Ende dazwischen, gilt die Vorschau nicht mehr; war jemand anderes schneller, nennt die Ablehnung diesen Grund."
@@ -433,8 +540,11 @@
    "71": "OUTCOME_UNKNOWN"
   },
   "AUS-2": {
-   "regel": "Antwortet der role-service niemandem, lassen sich die Rechte nicht lesen: eine Störung zum Wiederholen (docs/fehler/auth-temporarily-unavailable.md). Fragt nur der member-service vergeblich, antwortet er mit 403 (user_has_access_in_club macht aus jedem Fehler ein Nein, Befund am Dienst); in beiden Fällen geschieht nichts.",
-   "ablehnung": {"gateway|service": "AUTH_TEMPORARILY_UNAVAILABLE", "service": "PERMISSION_DENIED"}
+   "regel": "Antwortet der role-service niemandem, lassen sich die Rechte nicht lesen: eine Störung zum Wiederholen (docs/fehler/auth-temporarily-unavailable.md). Fragt nur der member-service vergeblich, sagt er das mit 503 und nicht „kein Recht“ (B-2026-12-22-27-94); in beiden Fällen geschieht nichts.",
+   "ablehnung": {
+    "gateway|service": "AUTH_TEMPORARILY_UNAVAILABLE",
+    "service": "UPSTREAM_UNAVAILABLE"
+   }
   },
   "AUS-3": {
    "regel": "Nimmt der automation-service den Auftrag nicht an, meldet die CLI keinen Start; geändert ist nichts.",
@@ -559,7 +669,6 @@
     "content",
     "object",
     "role",
-    "club",
     "tournament"
    ]
   },
@@ -573,11 +682,17 @@
    "regel": "Bricht der Auftrag nach dem member-service ab, bleibt der doppelte Eintrag stehen und ist zu finden; die Antwort hat nur den Start gemeldet. Ein zweiter Lauf bringt es zu Ende."
   },
   "ADMIN-1": {
-   "regel": "LAST_CLUB_ADMIN: Der Verein behält eine Administration mit Konto. Eine ohne Konto zählt nicht."
+   "regel": "LAST_CLUB_ADMIN: Der Verein behält eine Administration mit Konto. Eine ohne Konto zählt nicht. Auch über das Löschen ihrer Position oder ihres Organs geht sie nicht verloren."
   },
   "RECHT-1": {
    "regel": "Ohne Rolle sieht ein aktives Mitglied nur Namen der Gruppen und Geburtstage ohne Jahr und darf eine eigene Gruppe anlegen; alles andere wird abgewiesen.",
-   "erlaubt": [48, 49, 51, 61, 73],
+   "erlaubt": [
+    48,
+    49,
+    51,
+    61,
+    73
+   ],
    "ablehnung": [
     "PERMISSION_DENIED",
     "ACTION_NOT_LISTED",
@@ -597,7 +712,16 @@
   },
   "RECHT-2": {
    "regel": "Mit der Rolle „Mitglied“ kommt nur Lesen dazu: Amtszeiten, Abteilungen und Namen der Mitglieder.",
-   "erlaubt": [48, 49, 51, 61, 64, 69, 72, 73],
+   "erlaubt": [
+    48,
+    49,
+    51,
+    61,
+    64,
+    69,
+    72,
+    73
+   ],
    "ablehnung": [
     "PERMISSION_DENIED",
     "ACTION_NOT_LISTED",
@@ -636,6 +760,22 @@
   },
   "NETZ-1": {
    "regel": "Keine Adresse außerhalb dieses Rechners, kein Weg, den es im Dienst nicht gibt."
+  },
+  "LOE-1": {
+   "regel": "Mit der Position enden laufende Ämter zum Vortag und künftige an ihrem ersten Tag, samt Rechten; die Vorschau nennt alle vorher, der Verlauf bleibt (Vertrag club-position-delete v1)."
+  },
+  "LOE-2": {
+   "regel": "Bekommt jemand nach der Vorschau ein Amt darin, gilt sie nicht mehr. Wird während des Löschens ein Teil verschoben, löscht der Dienst nichts und sagt, dass die Ämter schon beendet sind (Vertrag club-position-delete v1.1)."
+  },
+  "LOE-3": {
+   "regel": "Mit dem Organ gehen Untergruppen und alle Positionen darin; auch von Hand eingetragene Sitze enden, weil ihre Position gelöscht wird."
+  },
+  "LOE-4": {
+   "regel": "Was im Impressum steht, was von selbst angelegt wurde und was einem anderen Verein gehört, bleibt; ohne das Recht, Vereinsbereiche zu verwalten, geht nichts. Schweigt der member-service, ist nichts gelöscht.",
+   "schweigt": "OUTCOME_UNKNOWN"
+  },
+  "LOE-5": {
+   "regel": "Ohne Recht, Mitglieder zu sehen, nennt die Vorschau niemanden und sagt es allgemein; das Amt endet genauso."
   }
  }
 }
