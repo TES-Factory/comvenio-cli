@@ -147,7 +147,7 @@ describe("the own device with the reading finance right", () => {
     expect(calls.filter((call) => call.method !== "GET").map((call) => `${call.method} ${call.path}`)).toEqual([`DELETE /finance-crypto/me/devices/${deviceId}`]);
   });
 
-  test("without a finance right, without finance.write and for a foreign device nothing is sent", async () => {
+  test("without a finance right, without finance.write and for the access of another device nothing is sent", async () => {
     const { calls, client } = own();
     const finance = createK14ToolSet({ client, write_safety: allowWrites });
     for (const input of [register, revoke]) {

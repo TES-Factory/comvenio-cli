@@ -38,13 +38,14 @@ eine Anmeldung nur mit Lese-Scopes reicht dafür nicht.
 1. Gerät anmelden: `comvenio finance pair` (wahlweise `--label "<Name>"`, Action:
    `cai.finance.40.crypto`, Operation `device_register`). Der private Schlüssel entsteht auf
    diesem Rechner und liegt nur im Schlüsselbund des Betriebssystems — nie in einer Datei.
-2. Zugang geben: in der Web-App → Admin-Bereich → Datenhoheit → Verschlüsselung unter
-   „Deine Geräte" auf „Koppeln" — oder ein Kassier gibt dem Gerät „Zugang", in der Web-App oder
-   mit `comvenio finance grant` (siehe unten).
+2. Zugang geben: Das tut ein Kassier oder der Vereinsadmin mit `comvenio finance grant` (siehe
+   unten); der Vereinsadmin auch in der Web-App → Admin-Bereich → Datenhoheit → Verschlüsselung
+   („Zugang", beim eigenen Gerät „Koppeln"). Diesen Bereich sieht nur der Vereinsadmin.
 3. Stand ansehen: `comvenio finance key-status` (gekoppelt, Zugang, entsperrt bis).
 4. Gerät abmelden: `comvenio finance unpair` (Operation `device_revoke`, löscht den Schlüssel
    aus dem Schlüsselbund). Die Abmeldung ist ein Schritt mit Bestätigung: Die Vorschau nennt das
-   Gerät, der Befehl bestätigt sie selbst. Mit `--no-confirm` hält er an der Vorschau an; das
+   Gerät, der Befehl bestätigt sie selbst. Der Zugang endet damit in allen Vereinen, in denen das
+   Gerät ihn hatte. Mit `--no-confirm` hält er an der Vorschau an; das
    Gerät bleibt dann angemeldet und der Schlüssel im Schlüsselbund. Über
    `comvenio action call cai.finance.40.crypto` antwortet `device_revoke` zuerst mit der Vorschau,
    die `comvenio action confirm` ausführt.

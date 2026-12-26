@@ -17,8 +17,11 @@ Die Einträge folgen
 - Die Bestätigung einer Prüferzuweisung nannte den Plan nur mit seiner Kennung. Jetzt steht das Jahr dabei.
   Befund B-2026-12-22-28-382.
 - Wer die Finanzen nur lesen darf, konnte sein Gerät im CLI nicht koppeln und damit in einem Verein mit Verschlüsselung keinen
-  Finanzbefehl nutzen. Jetzt genügt das Leserecht (`view_finances`), um das eigene Gerät an- und abzumelden. Zugang gibt
-  weiterhin ein Kassier oder der Vereinsadmin. Befund B-2026-12-22-28-386.
+  Finanzbefehl nutzen. Jetzt genügt das Leserecht (`view_finances`), um das eigene Gerät an- und abzumelden. Den ersten
+  Zugang gibt weiterhin ein Kassier oder der Vereinsadmin. Befund B-2026-12-22-28-386.
+- Nach dem Koppeln schickte das CLI jede Person in den Admin-Bereich der Web-App, den nur der Vereinsadmin sieht. Jetzt nennt es,
+  wer den Zugang gibt und mit welchem Befehl. Befund B-2026-12-22-28-387.
+- Die Bestätigung beim Abmelden eines Geräts sagt jetzt, dass der Zugang in allen Vereinen endet. Befund B-2026-12-22-28-388.
 - Zahlungstagsvermerk und Beleggruppe: Lehnt das CLI einen Schritt selbst ab, etwa weil eine Gruppe zu viele Mitglieder für die
   Bestätigung hat, nennt die Meldung jetzt den Grund und den Weg weiter. Befund B-2026-12-22-28-381.
 - Hat sich der Stand zwischen Vorschau und `action confirm` einer Finanzaktion geändert, stand in der Meldung nur, die

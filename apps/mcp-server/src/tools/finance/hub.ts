@@ -60,7 +60,7 @@ type JsonObject = { [key: string]: JsonValue };
 //    Kreis definitions → hub → definitions bliebe sonst stehen) ─────────────
 const FINANCE_PERMISSIONS = ["manage_finances", "manage_club_settings"] as const;
 // buchhaltung-16-01: view_finances reads (tax auditor, tax advisor) and never
-// writes — the finance-service decides the same by the kind of request.
+// writes, except the registration of its own device (own_device) — the finance-service decides the same by the kind of request.
 const READ_PERMISSIONS = [...FINANCE_PERMISSIONS, "view_finances"] as const;
 function policy(op: Pick<Op, "risk" | "access" | "clubWide">): PermissionPolicy {
   // Law, not data of the club: the sign-in suffices (steuerprofil v1 § 2). A read that needs

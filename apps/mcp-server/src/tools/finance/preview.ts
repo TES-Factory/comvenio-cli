@@ -882,7 +882,7 @@ export async function buildK14Preview(definition: K14ActionDefinition, operation
       ends_finance_access: true,
     });
     deviceRevocation = {
-      safe_summary: `${label ? `Das Gerät „${label}“` : "Das Gerät"} wird für die Finanzdaten des Vereins abgemeldet. Danach öffnet es die Finanzdaten nicht mehr; für einen neuen Zugang wird es neu gekoppelt.`,
+      safe_summary: `${label ? `Das Gerät „${label}“` : "Das Gerät"} wird für die Finanzdaten abgemeldet. Danach öffnet es die Finanzdaten nicht mehr, auch nicht in anderen Vereinen, in denen es Zugang hatte; für einen neuen Zugang wird es neu gekoppelt.`,
     };
   }
   // finance-key-grant-cli v1 § 2: the grant names the person and the waiting device (label, kind,

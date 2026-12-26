@@ -117,13 +117,18 @@ describe("Entsperren vor jedem finance-Befehl (D-08, AK-08)", () => {
     expect(calls).toHaveLength(0);
   });
 
-  test("ohne Zugang des Geräts: Hinweis auf Koppeln in der Web-App, kein Entsperren", async () => {
+  test("ohne Zugang des Geräts: wer ihn gibt und mit welchem Befehl, kein Entsperren", async () => {
     const { store } = await pairedStore();
     const calls: Call[] = [];
     const client = { async callAction(c: Call) { calls.push(c); throw refusal("NOT_FOUND"); } };
     const error = await ensureFinanceUnlocked(client as never, store).catch((e: unknown) => e);
     expect((error as PublicCliError).message).toContain("noch keinen Zugang");
-    expect((error as PublicCliError).detail).toContain("Datenhoheit → Verschlüsselung");
+    // Only the club admin sees that part of the web app: the command comes first (B-2026-12-22-28-387).
+    const record = await store.load();
+    expect((error as PublicCliError).detail).toContain(`Kassier oder der Vereinsadmin: mit „comvenio finance grant --device ${record!.device_id}“`);
+    expect((error as PublicCliError).detail).toContain("der Vereinsadmin auch in der Web-App");
+    const status = await keyStatus({ async callAction(c: Call) { if (c.input.operation === "status") return { set_up: true, unlocked: false }; throw refusal("NOT_FOUND"); } } as never, store);
+    expect(status.next).toContain(`comvenio finance grant --device ${record!.device_id}`);
     expect(calls.map((c) => c.input.operation)).toEqual(["grant_mine"]);
   });
 
