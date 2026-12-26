@@ -138,13 +138,15 @@ function timesOf(row: Row): string {
   return from && to ? `${germanDay(from)} bis ${germanDay(to)}` : to ? `bis ${germanDay(to)}` : `ab ${germanDay(from)}`;
 }
 
-const MOST_TIMES = 3;
+const MOST_NAMED = 3;
+const severalOf = (values: string[]): string => values.slice(0, MOST_NAMED).join(" und ") + (values.length > MOST_NAMED ? " und weitere" : "");
 /** The times of a person word for word. Which of them count is a rule of the service, so none is picked here. */
 function timesInList(rows: Row[]): string {
   const dated = rows.filter((row) => cellOf(row, "joined_at") !== null || cellOf(row, "left_at") !== null);
   if (dated.length === 0) return "";
   const times = [...new Set(dated.map(timesOf))];
-  const said = times.slice(0, MOST_TIMES).join(" und ") + (times.length > MOST_TIMES ? " und weitere" : "");
+  const lastEnd = dated.map((row) => cellOf(row, "left_at")).filter((day) => day !== null).sort().at(-1);
+  const said = severalOf(times) + (times.length > MOST_NAMED && lastEnd ? ` (spätester Austritt ${germanDay(lastEnd)})` : "");
   return dated.length === 1 ? said : `laut ${dated.length} Zeilen ${said}`;
 }
 function membershipOf(person: Person): string {
@@ -188,12 +190,16 @@ const importFacts: FactsReader<ImportFacts> = async (input, context, client) => 
   const [fresh, assigned] = [peopleOf(only(rows, "new"), today), peopleOf(only(rows, "assigned"), today)];
   toldApart([...fresh, ...assigned]);
   const label = (person: Person, ...tags: (string | false)[]): string => tagged(person.name, person.tag, ...tags);
-  const named = assigned.filter((person) => person.rows.some(renames)).map((person) => ({ person, names: [...new Set(person.rows.map((row) => {
-    const known = today.get(String(row.answer.member_id));
-    return short(personName({ first_name: cellOf(row, "first_name") ?? known?.first_name ?? null, last_name: cellOf(row, "last_name") ?? known?.last_name ?? null }));
-  }))] }));
-  const renamed = named.filter(({ names }) => names.length === 1).map(({ person, names }) => label(person, `neu: ${names[0]!}`));
-  const unclear = named.filter(({ names }) => names.length > 1).map(({ person, names }) => label(person, names.join(" und ")));
+  const [renamed, unclear]: [string[], string[]] = [[], []];
+  for (const person of assigned.filter((one) => one.rows.some(renames))) {
+    const known = today.get(String(person.rows[0]!.answer.member_id));
+    const names = [...new Set(person.rows.filter((row) => cellOf(row, "first_name") !== null || cellOf(row, "last_name") !== null)
+      .map((row) => short(personName({ first_name: cellOf(row, "first_name") ?? known?.first_name ?? null, last_name: cellOf(row, "last_name") ?? known?.last_name ?? null }))))];
+    // Which of several names stays is a rule of the service; if today's is one of them, there may be no new one at all.
+    if (names.length === 1) renamed.push(label(person, `neu: ${names[0]!}`));
+    else if (known && names.includes(short(personName(known)))) unclear.push(label(person, severalOf(names)));
+    else renamed.push(label(person, `die Liste nennt ${severalOf(names)}`));
+  }
   const changed = assigned.filter((person) => changesOf(person).length > 0);
   const untouched = assigned.filter((person) => changesOf(person).length === 0 && !person.rows.some(renames));
   const forced = fresh.filter((person) => person.rows.some((row) => row.sent.force_new === true));

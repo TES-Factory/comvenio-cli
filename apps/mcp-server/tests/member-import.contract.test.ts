@@ -177,7 +177,7 @@ describe("import", () => {
       .toContain("Max Muster: Mitgliedschaft laut 2 Zeilen 01.01.2010 bis 31.12.2026 und 01.01.2015 bis 31.12.2026.");
     expect(await said([line(1, { ...max2, joined_at: null, left_at: "2026-12-31" }), line(2, { ...max2, joined_at: null, city: "Passau" })])).toContain("Max Muster: Mitgliedschaft laut Liste bis 31.12.2026.");
     expect(await said([2010, 2012, 2014, 2016].map((year, index) => line(index + 1, { ...max2, joined_at: `${year}-01-01`, left_at: `${year}-12-31` }))))
-      .toContain("laut 4 Zeilen 01.01.2010 bis 31.12.2010 und 01.01.2012 bis 31.12.2012 und 01.01.2014 bis 31.12.2014 und weitere.");
+      .toContain("laut 4 Zeilen 01.01.2010 bis 31.12.2010 und 01.01.2012 bis 31.12.2012 und 01.01.2014 bis 31.12.2014 und weitere (spätester Austritt 31.12.2016).");
     expect(await said([line(1, { ...max2, joined_at: null })])).toContain("Max Muster: eine Mitgliedschaft beginnt (die Liste nennt keinen Tag).");
   });
 
@@ -186,6 +186,14 @@ describe("import", () => {
     const { prepared } = await prepare(IMPORT, { rows }, service(whole(answered(1, "merged", { member_id: anna, fields_updated: ["last_name"] }), answered(2, "merged", { person_row: 1, member_id: anna }))));
     expect(prepared.safe_summary).toContain("Verschiedene Namen nennt die Liste für Anna Beispiel (Anna Alt und Anna Beispiel).");
     expect(prepared.safe_summary).not.toContain("Der Name ändert sich");
+    // A row without a name names nobody; and if today's name is not in the list, it is replaced for sure.
+    const said = async (...names: (string | null)[]) => (await prepare(IMPORT, { rows: names.map((last_name, index) => line(index + 1, { first_name: last_name && "Anna", last_name, city: "Passau", merge_member_id: anna })) },
+      service(whole(...names.map((name, index) => answered(index + 1, "merged", { person_row: 1, member_id: anna, fields_updated: name ? ["last_name"] : ["city"] })))))).prepared.safe_summary;
+    expect(await said("Maier", null)).toContain("Der Name ändert sich bei Anna Beispiel (neu: Anna Maier).");
+    expect(await said("Alt", "Maier")).toContain("Der Name ändert sich bei Anna Beispiel (die Liste nennt Anna Alt und Anna Maier).");
+    const many = await said(...Array.from({ length: 45 }, (_, index) => `Name${index}`));
+    expect(many).toContain("(die Liste nennt Anna Name0 und Anna Name1 und Anna Name2 und weitere).");
+    expect(many.endsWith("Im Ganzen zurücknehmen lässt sich ein Import nicht.")).toBe(true);
   });
 
   test("somebody new with several ends gets no end picked for them", async () => {
