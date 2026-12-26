@@ -45,7 +45,7 @@ export function explainGrantRefusal(error: unknown): unknown {
         detail: "Zugang gibt, wer Finanzen oder den Verein verwaltet: ein Kassier oder der Vereinsadmin. Ein Kassenprüfer gibt keinen Zugang weiter.",
       });
     case "target_has_no_finance_right":
-      return new PublicCliError("PERMISSION_DENIED", "Die Person hat weder ein Finanzrecht noch eine wirksame Prüferzuweisung.", {
+      return new PublicCliError("PERMISSION_DENIED", "Die Person mit dem wartenden Gerät hat weder ein Finanzrecht noch eine wirksame Prüferzuweisung.", {
         explains: true,
         detail: "Erst ein Finanzrecht über eine Rolle geben oder ein Haushaltsjahr zur Prüfung zuweisen („comvenio finance run audit-assignment create“), dann „comvenio finance grant --device <id>“ erneut.",
       });

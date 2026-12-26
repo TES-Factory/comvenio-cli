@@ -9,9 +9,9 @@ Die Einträge folgen
 
 ### Fixed
 
-- Lehnt das CLI selbst etwas ab, etwa weil das Gerät für die Finanzdaten nicht gekoppelt ist oder eine Datei die falsche
-  Endung hat, stand dort nur der allgemeine Satz („Der Eintrag wurde inzwischen geändert …“). Jetzt steht dort der Satz zum
-  Fall, der Weg weiter wie bisher darunter. Befund B-2026-12-22-28-384.
+- Lehnt das CLI selbst etwas ab, stand in der Meldung nur ein allgemeiner Satz: bei einem Gerät, das für die Finanzdaten nicht
+  gekoppelt ist, „Der Eintrag wurde inzwischen geändert …“, bei einer Datei mit falscher Endung „Ein Feld fehlt, ist zu viel
+  oder hat das falsche Format.“ Jetzt nennt sie den wirklichen Grund. Befund B-2026-12-22-28-384.
 - Ließ sich eine gespeicherte Steuererklärung oder ein Aufteilungsschlüssel vor dem Ändern nicht lesen, stand in der Meldung
   nur, die Aktion widerspreche dem aktuellen Stand. Jetzt sagt sie, dass nichts geschrieben wurde. Befund B-2026-12-22-28-385.
 - Zahlungstagsvermerk und Beleggruppe: Lehnt das CLI einen Schritt selbst ab, etwa weil eine Gruppe zu viele Mitglieder für die

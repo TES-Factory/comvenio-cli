@@ -669,7 +669,10 @@ export async function runFileUpload(
   const uploadUrl = typeof started.upload_url === "string" ? started.upload_url : null;
   const headers = object(started.required_headers);
   if (!uploadId || !uploadUrl || !headers || new URL(uploadUrl).protocol !== "https:") {
-    throw new PublicCliError("UPSTREAM_UNAVAILABLE", "Der Upload wurde nicht gültig vorbereitet.", { explains: true });
+    throw new PublicCliError("UPSTREAM_UNAVAILABLE", "Der Upload wurde nicht gültig vorbereitet.", {
+      explains: true,
+      detail: "Es wurde nichts hochgeladen. Den Befehl in einigen Minuten wiederholen.",
+    });
   }
   const expiresAt = typeof started.expires_at === "string" ? Date.parse(started.expires_at) : Number.NaN;
   const uploadDeadline = Math.min(
@@ -733,7 +736,10 @@ export async function runFileUpload(
         });
       }
       if (state === "consumed") {
-        throw new PublicCliError("CONFLICT", "Die Datei wurde bereits verwendet.", { explains: true });
+        throw new PublicCliError("CONFLICT", "Die Datei wurde bereits verwendet.", {
+          explains: true,
+          detail: "Erst am Ziel nachsehen, ob sie dort schon liegt. Fehlt sie, denselben Befehl noch einmal ausführen; er lädt sie neu hoch.",
+        });
       }
       progress("scan", "Die Prüfung läuft noch …");
     }
