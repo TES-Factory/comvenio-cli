@@ -310,7 +310,7 @@ describe("action call cai.data.06.upload --file: flow", () => {
     const path = localFile("plan.pdf", "%PDF");
     for (const [scene, code, cause, next] of [
       [{ start: { upload_url: null } }, "UPSTREAM_UNAVAILABLE", "nicht gültig vorbereitet", "in einigen Minuten"],
-      [{ complete: [handle("consumed")] }, "CONFLICT", "bereits verwendet", "denselben Befehl"],
+      [{ complete: [handle("consumed")] }, "CONFLICT", "bereits verwendet", "cai.data.01.list prüfen"],
     ] as const) {
       const { client, calls } = fakeClient(scene as Parameters<typeof fakeClient>[0]);
       const error = await runFileUpload({ path, input: EVENT_INPUT }, {

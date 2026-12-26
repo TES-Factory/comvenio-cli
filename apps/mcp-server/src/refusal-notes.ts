@@ -6,7 +6,7 @@
  * an address or a link. publicToolError shows them as `notes` and in its
  * text; the CLI renders them in place of the catalog's cause.
  */
-import { publicRefusalNotes } from "@comvenio/connector-contracts";
+import { createConnectorError, publicRefusalNotes, type RequestContext } from "@comvenio/connector-contracts";
 
 const NOTES = new WeakMap<Error, readonly string[]>();
 
@@ -17,6 +17,11 @@ export function withRefusalNotes<E extends Error>(error: E, notes: readonly stri
   const checked = publicRefusalNotes(notes, typeof detail === "string" ? detail.split(":", 1)[0] : undefined);
   if (checked.length > 0) NOTES.set(error, Object.freeze(checked));
   return error;
+}
+
+/** A CONFLICT whose sentence reaches the person: the public answer drops a bare message (B-2026-12-22-28-385). */
+export function conflictSaying(context: RequestContext, message: string, retryable: boolean): Error {
+  return withRefusalNotes(createConnectorError({ code: "CONFLICT", message, request_id: context.request_id, retryable }), [message]);
 }
 
 /** The sentences of an error raised with withRefusalNotes, else an empty list. */

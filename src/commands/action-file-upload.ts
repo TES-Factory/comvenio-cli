@@ -738,7 +738,7 @@ export async function runFileUpload(
       if (state === "consumed") {
         throw new PublicCliError("CONFLICT", "Die Datei wurde bereits verwendet.", {
           explains: true,
-          detail: "Erst am Ziel nachsehen, ob sie dort schon liegt. Fehlt sie, denselben Befehl noch einmal ausführen; er lädt sie neu hoch.",
+          detail: target.check,
         });
       }
       progress("scan", "Die Prüfung läuft noch …");

@@ -51,7 +51,7 @@ import {
   openingCorrectionBody, openingCorrectionKey, openingCorrectionPath,
 } from "./opening-correction.ts";
 import { redactFinanceValue } from "./privacy.ts";
-import { withRefusalNotes } from "../../refusal-notes.ts";
+import { conflictSaying } from "../../refusal-notes.ts";
 import type { K14ActionDefinition, K14ActionId, K14ActionSchemaContract, K14BackendRoute, K14ExecutionGate, K14OperationDefinition } from "./types.ts";
 
 type JsonObject = { [key: string]: JsonValue };
@@ -303,12 +303,8 @@ const declarationShape: z.ZodRawShape = {
   document_file_id: z.string().uuid().nullable().optional(), authority_reference: z.string().max(200).nullable().optional(), note: z.string().max(500).nullable().optional(),
 };
 const declarationUpdateShape: z.ZodRawShape = { declaration_id: z.string().uuid(), ...Object.fromEntries(Object.entries(declarationShape).map(([name, schema]) => [name, (schema as z.ZodType).optional()])) };
-// The public answer drops a bare message; as a refusal note the sentence arrives (B-2026-12-22-28-385).
-function conflictSaying(context: RequestContext, message: string, retryable: boolean): Error {
-  return withRefusalNotes(createConnectorError({ code: "CONFLICT", message, request_id: context.request_id, retryable }), [message]);
-}
 function taxNotWritten(context: RequestContext, what: string): Error {
-  return conflictSaying(context, `${what} ließ sich vor dem Schreiben nicht lesen; es wurde nichts geschrieben.`, true);
+  return conflictSaying(context, `${what} ließ sich vor dem Schreiben nicht lesen; es wurde nichts geschrieben. Bitte erneut versuchen.`, true);
 }
 // PUT replaces the whole declaration: before it goes out, what the caller did not name is taken
 // over from the stored one (null clears on purpose), so no value is lost without a word.
