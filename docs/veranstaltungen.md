@@ -1501,8 +1501,8 @@ Zweck: Wo werden noch Leute gebraucht — und wie trage ich mich ein?
 Zweck: Der Arbeitsplatz für ein Fest. Er legt sich als eigene Ebene über die Anwendung (position: fixed, ganzer Bildschirm) und hält drei Dinge zusammen: die Kopfleiste mit Zustand und Aussenwegen, die Hierarchiekarte für den Festtag, und darunter Schiene plus den gewählten Abschnitt.
 
 - Knopf „Zurück zum Verein" → verlässt den Planer und kehrt in den Vereinsbereich zurück
-- Knopf „Worker Hub" → verlässt den Planer und zeigt die Helferoberfläche (führt zu: „Helfer-Hub“)
-- Knopf „Public-Vorschau" → öffnet die öffentliche Seite in einem neuen Fenster (führt zu: „Öffentlicher Event-Hub“)
+- Knopf „Mein Einsatz" → verlässt den Planer und zeigt die Helferoberfläche (führt zu: „Helfer-Hub“)
+- Knopf „Öffentliche Seite" → öffnet die öffentliche Seite in einem neuen Fenster (führt zu: „Öffentlicher Event-Hub“)
 - Knopf „Veröffentlichen" → setzt die Veranstaltung auf bestätigt — und bei einem mehrtägigen Elternteil zusätzlich alle Festtage, die noch Entwurf sind
 - Knopf „Mit veröffentlichen" → setzt alle Entwurfs-Festtage auf bestätigt
 - Lupensymbol rechts in der Kopfleiste → keine — der Knopf trägt keine Rückmeldung und tut nichts
@@ -1569,7 +1569,7 @@ Zweck: Der Einstieg: Was steht an, wie weit ist das Fest, und wo geht es weiter.
 Zweck: Der Auftritt eines Festes: Farben, Schriften, Abstände, Titelbild, Flyer, die Reihenfolge der Blöcke im öffentlichen Hub und seine Texte. Alles wirkt auf denselben öffentlichen Auftritt.
 
 - Knopf „Auftritt speichern" im Kopf → legt den Auftritt an oder aktualisiert ihn
-- Knopf „Public Preview" im Kopf → öffnet den öffentlichen Auftritt in einem neuen Tab
+- Knopf „Öffentliche Seite" im Kopf → öffnet den öffentlichen Auftritt in einem neuen Tab
 - einer der sechs Reiter → tauscht den Inhaltsbereich aus
 - Feld „Stichwort" plus Knopf zum Hinzufügen → hängt ein Stichwort an; jedes erscheint als Marke mit Löschkreuz
 - Änderung in einem der Farbfelder → jede Änderung wirkt sofort auf die Vorschau
@@ -1587,7 +1587,7 @@ Zweck: Der Auftritt eines Festes: Farben, Schriften, Abstände, Titelbild, Flyer
 - Knopf → stellt die Voreinstellung dieser Phase wieder her
 - einer der Abschnittsreiter → wählt den Hub-Abschnitt, dessen Texte bearbeitet werden
 - eine der vier Phasen — vor dem Fest, live, danach, immer → wählt, für welche Phase der Text gilt
-- Knopf im Reiter „Public-Texte" → verwirft den eigenen Text für dieses Feld
+- Knopf im Reiter „Texte der Seite" → verwirft den eigenen Text für dieses Feld
 - Umschalter Desktop / Mobil → ändert die Breite der Live-Vorschau
 
 ### Planer — Festtage
@@ -1615,7 +1615,7 @@ Zweck: Bilder des Fests sammeln und je Bild entscheiden, ob es öffentlich ersch
 
 - Klick auf „Bilder hochladen“ im Kopf oder im Schrittvorschlag, auf „Bilder auswählen“ im Leerzustand oder Ablegen von Dateien auf dem Raster → Das Event wird frisch gelesen, dann werden die Bilder nacheinander in die Galerie geladen; bei einem öffentlichen, bestätigten Event sofort öffentlich, sonst oder bei unbekanntem Stand privat.
 - Klick auf das Informationssymbol einer Kachel → Ein Dialog zeigt Name, Typ, Größe und die vollständige Dateikennung samt Knopf zum Kopieren.
-- Klick auf das Augensymbol einer Kachel (Hinweis „Öffentlich — klicken, um privat zu schalten“ bzw. „Privat — klicken, um öffentlich zu schalten“) → Das eine Bild wird öffentlich bzw. privat; öffentlich heißt Public Hub, Galerie der Mitglieder in der App und Homepage-Galerie.
+- Klick auf das Augensymbol einer Kachel (Hinweis „Öffentlich — klicken, um privat zu schalten“ bzw. „Privat — klicken, um öffentlich zu schalten“) → Das eine Bild wird öffentlich bzw. privat; öffentlich heißt öffentliche Seite, Galerie der Mitglieder in der App und Homepage-Galerie.
 - Klick auf den Papierkorb einer Kachel → Das Bild wird aus der Galerie entfernt.
 - Klick auf eine Kachel, deren Vorschau geladen ist → Das Bild erscheint groß auf durchsichtigem Grund mit einem Schließkreuz an der Ecke.
 
@@ -1663,7 +1663,7 @@ Zweck: Gäste wünschen sich Titel und stimmen darüber ab; hier wird die Wartes
 - Knopf „QR-Code & Link" → öffnet einen Dialog mit QR-Code und Adresse für die Gäste
 - Knopf „Playlist-Monitor" → verlässt die Anwendung und öffnet die Warteschlangen-Anzeige für einen eigenen Bildschirm
 - Schalter „Musikwünsche aktivieren" → schaltet das Merkmal des Fests — und beim Einschalten zugleich die Funktion selbst, falls die noch aus war
-- Schalter „Public-Seite anzeigen" → blendet die Seite ein oder aus, ohne das Merkmal zu ändern
+- Schalter „Seite für Gäste anzeigen" → blendet die Seite ein oder aus, ohne das Merkmal zu ändern
 - Schalter „Wünsche offen" → Ist er zu, können Gäste nichts Neues einreihen
 - Schalter „Voting offen" → Ist er zu, bleibt die Reihenfolge sichtbar, aber Stimmen ändern sich nicht mehr
 - Schalter „Explicit erlauben" → erlaubt als anstössig gekennzeichnete Titel beim Vorschlagen
@@ -1767,7 +1767,7 @@ Zweck: Titel, Zeitraum, Ort, Beschreibung, Status und Sichtbarkeit — und, ganz
 
 Zweck: Turnierserien und ihre Ausführungen mit einem Fest verknüpfen — und von dort aus in den Turnier-Hub wechseln, wo sie tatsächlich verwaltet werden.
 
-- Knopf „Tournament Hub" im Kopf → verlässt den Planer und öffnet den Turnierbereich des Vereins
+- Knopf „Turnier-Hub" im Kopf → verlässt den Planer und öffnet den Turnierbereich des Vereins
 - Knopf „Serie erstellen" im Kopf → verlässt den Planer und öffnet das Anlegen einer Serie, mit diesem Fest vorbelegt
 - das Feld „Turnierserie" → merkt die gewählte Serie zum Verknüpfen vor; der Knopf zum Verknüpfen wird aktiv
 - Knopf „Aufnehmen" → verknüpft die Serie mit dem Fest — und alle ihre noch unverknüpften Ausführungen gleich mit — und schaltet den Turnier-Abschnitt des Fests ein
