@@ -1910,8 +1910,8 @@
     },
     {
       "tool_name": "cv_event_29_guest_club_list_invite_resend_update_cancel_respond",
-      "happy_path_prompt": "Führe „Comvenio: Veranstaltungen – guest club list mine invite resend update cancel respond“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
-      "permission_denied_prompt": "Prüfe „Comvenio: Veranstaltungen – guest club list mine invite resend update cancel respond“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
+      "happy_path_prompt": "Führe „Comvenio: Veranstaltungen – guest club list mine invite enter resend update cancel respond“ mit gültigen synthetischen Daten im ausgewählten Testverein aus.",
+      "permission_denied_prompt": "Prüfe „Comvenio: Veranstaltungen – guest club list mine invite enter resend update cancel respond“ mit einem synthetischen Konto ohne die erforderliche Berechtigung.",
       "expected_response_fixture": "fixtures/provider/anthropic/full-connector-v1.response.json",
       "required_clients": [
         "mcp_inspector",
