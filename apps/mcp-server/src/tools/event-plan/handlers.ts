@@ -742,7 +742,7 @@ simple(resource, "remove", "DELETE", by("/events/", "event_id", "/resources"), {
 simple(resource, "link_show", "GET", by("/event-resource-links/", "link_id"));
 simple(resource, "link_update", "PATCH", by("/event-resource-links/", "link_id"), { body: nested("changes") });
 simple(resource, "link_delete", "DELETE", by("/event-resource-links/", "link_id"), { deleted_id: "link_id" });
-simple(resource, "usage", "GET", fixed("/events/resource-usage/"), { query: (i) => ({ target_type: string(i, "target_type"), target_id: string(i, "target_id"), ...rangeQuery(range(i)), ...(typeof i.status === "string" ? { status: i.status } : {}) }) });
+simple(resource, "usage", "GET", fixed("/events/resource-usage/"), { query: (i) => ({ target_type: string(i, "target_type"), target_id: string(i, "target_id"), ...rangeQuery(range(i)), ...(typeof i.status === "string" ? { statuses: i.status } : {}) }) });
 simple(resource, "usage_batch", "POST", fixed("/events/resource-usage/batch"), { body: (i) => ({ targets: i.targets!, ...rangeQuery(range(i)) }) });
 
 const attachment = "cai.event.16.attachment_list_show_add_update_delete" as const;

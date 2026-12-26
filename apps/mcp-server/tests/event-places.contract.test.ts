@@ -3,6 +3,7 @@
 // answered 201: "completed", and nothing was booked (seen on DEV on 2026-12-26). `set` sent a bare list: 422.
 import { expect, test } from "bun:test";
 import { executeK8Operation } from "../src/tools/event-plan/handlers.ts";
+import { K8_ACTION_DEFINITIONS } from "../src/tools/event-plan/definitions.ts";
 import { K8_ACTION_SCHEMAS } from "../src/tools/event-plan/schemas.ts";
 
 type Args = Parameters<typeof executeK8Operation>;
@@ -38,6 +39,22 @@ test("set sends every place in the same list, also none", async () => {
   const [request] = await run("set", { event_id: event, resources });
   expect(request).toMatchObject({ method: "PUT", path: `/events/${event}/resources`, body: { targets: resources } });
   expect((await run("set", { event_id: event, resources: [] }))[0].body).toEqual({ targets: [] });
+});
+
+test("the use of a place is asked with the name the service reads for the status", async () => {
+  const requests: any[] = [];
+  const input = K8_ACTION_SCHEMAS[places].input.parse({ club_id: club, operation: "usage", target_type: "room", target_id: room, status: "draft",
+    range: { from: "2027-05-01", to: "2027-05-02" } }) as Args[2];
+  await executeK8Operation(places as Args[0], "usage", input, { club_id: club, request_id: "synthetic" } as Args[3],
+    { request: async (request: any) => { requests.push(request); return []; } } as unknown as Args[4]);
+  expect(requests[0].query).toMatchObject({ target_type: "room", target_id: room, statuses: "draft" });
+  expect(requests[0].query.status).toBeUndefined();
+});
+
+test("replacing every place is critical like removing one", () => {
+  const risk = (name: string) => K8_ACTION_DEFINITIONS[places].operations[name]?.risk_class;
+  expect(risk("set")).toBe("critical_write");
+  expect(risk("add")).toBe("reversible_write");
 });
 
 test("a link is changed with kind and id only", async () => {
