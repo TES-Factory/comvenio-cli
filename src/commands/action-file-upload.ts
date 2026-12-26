@@ -49,6 +49,10 @@ const FINANCE_RECEIPT_MAX_BYTES = 20 * 1024 * 1024;
 export const FEED_IMAGE_ACTION_ID = "cai.event.37.feed_image_upload";
 const FEED_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 
+/** Title picture or flyer of an event (cai.event.22 asset_upload): JPEG, PNG, WebP or GIF, a flyer also PDF, up to 10 MB. */
+export const EVENT_ASSET_ACTION_ID = "cai.event.22.design_theme_and_asset_workflows";
+const EVENT_ASSET_MAX_BYTES = 10 * 1024 * 1024;
+
 /**
  * Actions that take a local file via --file. Each names the scopes its job
  * needs, the step shown while it runs and where to look when the outcome is
@@ -59,6 +63,8 @@ export const FILE_UPLOAD_ACTIONS: Readonly<Record<string, {
   step: string;
   check: string;
   max_bytes?: number;
+  /** The one operation of a grouped action that takes a file; the input must name it. */
+  operation?: string;
   /** Upload purpose; without it the purpose follows the input's context_type. */
   purpose?: UploadPurpose;
   /**
@@ -116,7 +122,46 @@ export const FILE_UPLOAD_ACTIONS: Readonly<Record<string, {
     max_bytes: FEED_IMAGE_MAX_BYTES,
     purpose: "event_asset",
   },
+  [EVENT_ASSET_ACTION_ID]: {
+    operation: "asset_upload",
+    scopes: ["event.write", ...FILE_UPLOAD_SCOPES],
+    step: "Lade die Datei für die Eventseite hoch …",
+    check: "Mit cai.event.22 asset_list prüfen, ob die neue Datei am Event steht, statt neu hochzuladen.",
+    max_bytes: EVENT_ASSET_MAX_BYTES,
+    purpose: "event_asset",
+    // A second upload links a second file to the event, so an open outcome is looked up first. A job
+    // that broke off reports UPSTREAM_UNAVAILABLE, which does not say how far it got.
+    failure_hints: {
+      VALIDATION_FAILED: "Es wurde nichts gespeichert. Prüfen: Dateiart, Größe (höchstens 10 MB), freier Speicherplatz des Vereins, "
+        + "und ob das Event zum gewählten Verein gehört.",
+      OUTCOME_UNKNOWN: "Die Datei war schon übergeben. Nicht wiederholen: Nach etwa einer Minute mit cai.event.22 asset_list und "
+        + "cai.event.16 list prüfen, ob sie am Event steht; nur wenn sie fehlt, denselben Befehl neu starten.",
+      UPSTREAM_UNAVAILABLE: "Vor einem neuen Versuch mit cai.event.22 asset_list prüfen, ob die Datei schon am Event steht.",
+    },
+  },
 };
+
+/** What `action call` names for --file: the action, with its operation where only one takes a file. */
+export const FILE_UPLOAD_NAMES: readonly string[] = Object.entries(FILE_UPLOAD_ACTIONS)
+  .map(([id, target]) => target.operation ? `${id} (${target.operation})` : id);
+
+/** A grouped action takes --file only for its upload operation; said before the sign-in is read. */
+export function assertFileUploadOperation(actionId: string, input: Record<string, unknown>): void {
+  const operation = FILE_UPLOAD_ACTIONS[actionId]?.operation;
+  if (operation !== undefined && input.operation !== operation) {
+    throw new Error(`--file ist bei ${actionId} nur für "operation":"${operation}" vorgesehen.`);
+  }
+}
+
+/** The file types the event asset takes, before anything leaves the machine: an image, a flyer also as PDF. */
+function assertEventAssetFile(actionId: string, input: Record<string, unknown>, file: LocalUploadFile): void {
+  if (actionId !== EVENT_ASSET_ACTION_ID) return;
+  if (["image/jpeg", "image/png", "image/webp", "image/gif"].includes(file.mime_type)) return;
+  if (file.mime_type === "application/pdf" && input.asset_type === "FLYER") return;
+  throw new PublicCliError("VALIDATION_FAILED", input.asset_type === "FLYER"
+    ? "Ein Flyer ist ein Bild (JPEG, PNG, WebP oder GIF) oder ein PDF."
+    : "Das Titelbild ist ein Bild (JPEG, PNG, WebP oder GIF).");
+}
 
 export function isFileUploadAction(actionId: string | undefined): boolean {
   return actionId !== undefined && Object.hasOwn(FILE_UPLOAD_ACTIONS, actionId);
@@ -505,6 +550,43 @@ export function feedImageResult(job: Record<string, unknown>): Record<string, un
   return { kind: "feed_image", event_id: result.event_id, file_id: result.file_id, size_bytes: result.size_bytes };
 }
 
+/** The title picture or flyer a finished cai.event.22 asset_upload job reports, or null. */
+export function eventAssetResult(job: Record<string, unknown>): Record<string, unknown> | null {
+  const result = object(job.result);
+  if (
+    result?.kind !== "event_asset"
+    || typeof result.event_id !== "string"
+    || (result.asset_type !== "FLYER" && result.asset_type !== "TITLE_PICTURE")
+    || typeof result.file_id !== "string"
+    || typeof result.size_bytes !== "number"
+  ) {
+    return null;
+  }
+  return {
+    kind: "event_asset", event_id: result.event_id, asset_type: result.asset_type, file_id: result.file_id, size_bytes: result.size_bytes,
+    attached: typeof result.attached === "boolean" ? result.attached : null,
+    other_files: typeof result.other_files === "number" ? result.other_files : null,
+  };
+}
+
+/** What the event page shows after the upload: the service keeps older files linked and only logs a failed link. */
+function eventAssetLines(stored: Record<string, unknown>): string[] {
+  const flyer = stored.asset_type === "FLYER";
+  const name = flyer ? "Flyer" : "Titelbild";
+  const type = flyer ? "flyer" : "title_picture";
+  const lines = [`${name} hochgeladen: Datei-ID ${String(stored.file_id)}`];
+  if (stored.attached === false) {
+    lines.push(`Achtung: Die Datei ist gespeichert, aber nicht mit dem Event verknüpft; die Eventseite zeigt sie noch nicht. Verknüpfen mit cai.event.16 add (attachment_type ${type}).`);
+  } else if (stored.attached === null) {
+    lines.push("Ob die Eventseite sie zeigt, war nicht lesbar; mit cai.event.16 list nachsehen.");
+  }
+  if (typeof stored.other_files === "number" && stored.other_files > 0) {
+    const older = stored.other_files === 1 ? "hängt noch 1 ältere Datei" : `hängen noch ${stored.other_files} ältere Dateien`;
+    lines.push(`Achtung: Am Event ${older} dieser Art; die Eventseite kann ${stored.other_files === 1 ? "sie" : "eine davon"} zeigen. Ansehen mit cai.event.16 list (attachment_type ${type}), entfernen mit cai.event.16 delete.`);
+  }
+  return lines;
+}
+
 const POSITION_RECEIPT_RETRY = "den Beleg neu hochladen und erst mit der neuen Datei-ID weiterarbeiten.";
 
 /** Human-readable summary of a finished upload (the non-JSON output). */
@@ -558,6 +640,14 @@ export function formatFileUploadResult(result: Record<string, unknown>): string 
       stored
         ? `Bild für die Momente: Datei-ID ${String(stored.file_id)}; innerhalb von 60 Minuten mit cai.event.36 post (image_file_id) veröffentlichen`
         : "Bild: Der Server hat keine Datei-ID gemeldet; bitte neu hochladen.",
+      `Idempotenzschlüssel: ${String(result.idempotency_key)}`,
+    ].join("\n");
+  }
+  if (result.action_id === EVENT_ASSET_ACTION_ID) {
+    return [
+      `Hochgeladen: ${String(file.filename)} (${String(file.content_type)}, ${String(file.size_bytes)} Bytes)`,
+      `Hintergrundauftrag: ${String(job.job_id)} — ${String(job.state)}`,
+      ...(stored ? eventAssetLines(stored) : ["Datei: Der Server hat keine Datei-ID gemeldet; mit cai.event.22 asset_list nachsehen."]),
       `Idempotenzschlüssel: ${String(result.idempotency_key)}`,
     ].join("\n");
   }
@@ -622,6 +712,7 @@ export async function runFileUpload(
 
   // Local checks first: nothing leaves the machine for a request that cannot succeed.
   assertNoFileDerivedFields(request.input);
+  assertFileUploadOperation(actionId, request.input);
   const file = readUploadFile(request.path);
   if (target.max_bytes !== undefined && file.size_bytes > target.max_bytes) {
     throw new PublicCliError("VALIDATION_FAILED", `Die Datei ist zu groß: höchstens ${target.max_bytes / (1024 * 1024)} MB.`, {
@@ -629,6 +720,7 @@ export async function runFileUpload(
     });
   }
   assertTypedUpload(actionId, request.input, file);
+  assertEventAssetFile(actionId, request.input, file);
   const missingScopes = target.scopes.filter((scope) => !deps.granted_scopes.includes(scope));
   if (missingScopes.length > 0) {
     throw new PublicCliError("SCOPE_REQUIRED", "Für Datei-Uploads fehlen Scopes.", {
@@ -806,7 +898,8 @@ export async function runFileUpload(
       ? clubFontResult(job)
       : actionId === PROFILE_HEADER_ACTION_ID ? profileHeaderResult(job)
         : actionId === FINANCE_RECEIPT_ACTION_ID ? financeReceiptResult(job, receiptTarget ?? undefined)
-          : actionId === FEED_IMAGE_ACTION_ID ? feedImageResult(job) : dataShareFileResult(job),
+          : actionId === FEED_IMAGE_ACTION_ID ? feedImageResult(job)
+            : actionId === EVENT_ASSET_ACTION_ID ? eventAssetResult(job) : dataShareFileResult(job),
     file: {
       source_file_id: fileId,
       filename: file.filename,

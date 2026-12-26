@@ -18,7 +18,8 @@ import {
 } from "../mcp/client.ts";
 import { actionNotFound, similarActionsDetail, similarActionsLine } from "./action-not-found.ts";
 import {
-  FILE_UPLOAD_ACTIONS,
+  FILE_UPLOAD_NAMES,
+  assertFileUploadOperation,
   assertNoFileDerivedFields,
   formatFileUploadResult,
   isFileUploadAction,
@@ -27,6 +28,7 @@ import {
 import { formatActionDescription, formatCallText, formatConfirmText, inputVariants, saveScreenshots } from "./action-output.ts";
 import { withFeedbackClient } from "./feedback-client.ts";
 import { forgetTools, peekTool, rememberTools, toolCacheIdentity } from "./tool-cache.ts";
+import { planPictureHint, preparePlanPicture, savePlanPicture } from "../plan-picture/files.ts";
 import { INPUT_OPTION_HELP, readInputObject } from "../util/input.ts";
 
 type Options = {
@@ -36,6 +38,8 @@ type Options = {
   previewId?: string;
   confirmationToken?: string;
   screenshots?: string;
+  out?: string;
+  image?: string;
   json?: boolean;
 };
 
@@ -99,6 +103,7 @@ async function uploadFile(actionId: string, options: Options): Promise<void> {
   const input = parseInput(options);
   // Contradicting input fails before the sign-in is even read.
   assertNoFileDerivedFields(input);
+  assertFileUploadOperation(actionId, input);
   const client = await connector();
   const state = await loadState();
   // A receipt belongs to the finance data: like every finance command, unlock first where the
@@ -159,12 +164,14 @@ export function registerActionCommands(cli: CAC): void {
       "Kanonische Comvenio-Capabilities sicher über den CLI-MCP-Kanal ausführen "
         + "(list | show <id>: Eingabefelder | call <id> | confirm)",
     )
-    .option("--file <path>", `Lokale Datei hochladen (nur für ${Object.keys(FILE_UPLOAD_ACTIONS).join(", ")})`)
+    .option("--file <path>", `Lokale Datei hochladen (nur für ${FILE_UPLOAD_NAMES.join(", ")})`)
     .option("--input <json>", `Strikt typisierte Action-Eingabe: ${INPUT_OPTION_HELP}`)
     .option("--idempotency-key <uuid>", "Stabiler Schlüssel für Schreibaktionen")
     .option("--preview-id <uuid>", "Vorschau-ID für action confirm")
     .option("--confirmation-token <token>", "Einmaliges Bestätigungstoken")
     .option("--screenshots <ordner>", "Bilder der Antwort (Screenshot-Actions) als Dateien in diesen Ordner speichern")
+    .option("--out <ordner>", "Bild des Lageplans auf diesem Rechner zeichnen und in diesen Ordner schreiben (cai.plan.11, cai.plan.12, cai.plan.13)")
+    .option("--image <bild>", "Eigenes KI-Bild, auf das die Beschriftungen kommen (nur cai.plan.13; bleibt auf diesem Rechner)")
     .option("--json", "JSON-Ausgabe (maschinenlesbar)")
     .action(async (
       verb: string,
@@ -182,7 +189,7 @@ export function registerActionCommands(cli: CAC): void {
       // --file is the upload source of the file actions (DataShare upload, club font), nothing else.
       if (options.file !== undefined && (verb !== "call" || !isFileUploadAction(actionId))) {
         throw new Error(
-          `--file ist nur für "action call ${Object.keys(FILE_UPLOAD_ACTIONS).join("\" bzw. \"action call ")}" vorgesehen; `
+          `--file ist nur für "action call ${FILE_UPLOAD_NAMES.join("\" bzw. \"action call ")}" vorgesehen; `
           + "die Action-Eingabe gehört in --input.",
         );
       }
@@ -190,6 +197,7 @@ export function registerActionCommands(cli: CAC): void {
         await uploadFile(actionId, options);
         return;
       }
+      const planPicture = preparePlanPicture(verb === "call" ? actionId : undefined, options);
       // A wrong input (not an object, a club_id) fails before the sign-in is even read (AK-3).
       const callInput = verb === "call" && actionId ? withFeedbackClient(actionId, parseInput(options)) : undefined;
       const client = await connector();
@@ -253,10 +261,16 @@ export function registerActionCommands(cli: CAC): void {
           }
           throw error;
         }
-        const result = saveScreenshots(answer.result, answer.images, {
+        const shown = saveScreenshots(answer.result, answer.images, {
           cwd: process.cwd(),
           ...(options.screenshots ? { dir: options.screenshots } : {}),
         });
+        const result = planPicture
+          ? await savePlanPicture(planPicture, shown, {
+            environment: (await loadState()).environment,
+            progress: (text) => { if (!options.json) console.error(text); },
+          })
+          : planPictureHint(actionId, shown);
         output(
           idempotencyKey ? { ...result, idempotency_key: idempotencyKey } : result,
           options.json,

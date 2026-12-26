@@ -26,6 +26,9 @@ import { ANNOUNCE, announceList, announceMine, announceSend, SUPPLY_REQUESTS, su
 import { AREA_MERGE, areaMergeCompareView, areaMergePath, areaMergeReportView, areaMergeRequest, areaMergeRollbackView, areaMergeStatusView } from "./area-merge.ts";
 import { boundStand, feedCount, feedDecisionView, feedModerationView, findFeedPost, requireFeedPost, requireFeedReports, requireImageReleasable, textOrNull } from "./feed-moderation.ts";
 import { LABEL_RULE_SENTENCE, namesRoleType, readRoleTypes, roleTypeReview, roleTypesMissing, roleTypesPath, roleTypesUnavailable } from "./festival-role-types.ts";
+import { planIllustrate } from "./plan-illustration.ts";
+import { planCompose } from "./plan-labels.ts";
+import { planExport } from "./plan-picture.ts";
 import type { K8ActionId } from "./types.ts";
 
 type JsonObject = { [key: string]: JsonValue };
@@ -733,13 +736,13 @@ specs.get(key("cai.event.14.contact_list_add_update_delete", "add"))!.body = nes
 
 const resource = "cai.event.15.resource_list_add_set_remove_link_show_link_update_link_delete_usage_u" as const;
 simple(resource, "list", "GET", by("/events/", "event_id", "/resources"));
-simple(resource, "add", "POST", by("/events/", "event_id", "/resources"), { body: nested("resource") });
-simple(resource, "set", "PUT", by("/events/", "event_id", "/resources"), { body: (i) => i.resources! });
+simple(resource, "add", "POST", by("/events/", "event_id", "/resources"), { body: (i) => ({ targets: [object(i, "resource")] }) });
+simple(resource, "set", "PUT", by("/events/", "event_id", "/resources"), { body: (i) => ({ targets: i.resources! }) });
 simple(resource, "remove", "DELETE", by("/events/", "event_id", "/resources"), { query: (i) => ({ target_type: string(i, "target_type"), target_id: string(i, "target_id") }), deleted_id: "target_id" });
 simple(resource, "link_show", "GET", by("/event-resource-links/", "link_id"));
 simple(resource, "link_update", "PATCH", by("/event-resource-links/", "link_id"), { body: nested("changes") });
 simple(resource, "link_delete", "DELETE", by("/event-resource-links/", "link_id"), { deleted_id: "link_id" });
-simple(resource, "usage", "GET", fixed("/events/resource-usage/"), { query: (i) => ({ target_type: string(i, "target_type"), target_id: string(i, "target_id"), ...rangeQuery(range(i)), ...(typeof i.status === "string" ? { status: i.status } : {}) }) });
+simple(resource, "usage", "GET", fixed("/events/resource-usage/"), { query: (i) => ({ target_type: string(i, "target_type"), target_id: string(i, "target_id"), ...rangeQuery(range(i)), ...(typeof i.status === "string" ? { statuses: i.status } : {}) }) });
 simple(resource, "usage_batch", "POST", fixed("/events/resource-usage/batch"), { body: (i) => ({ targets: i.targets!, ...rangeQuery(range(i)) }) });
 
 const attachment = "cai.event.16.attachment_list_show_add_update_delete" as const;
@@ -2592,6 +2595,13 @@ simple(guest, "add", "POST", by("/events/", "event_id", "/guests"), { body: nest
 simple(guest, "update", "PATCH", by("/events/guests/", "guest_id"), { body: nested("changes") });
 simple(guest, "delete", "DELETE", by("/events/guests/", "guest_id"), { deleted_id: "guest_id" });
 simple("cai.plan.10.detail", "create", "POST", by("/events/map-zones/", "zone_id", "/detail-plan"), { body: nested("detail_plan") });
+
+// The site plan as a picture: the public plan, the export page and the labels (plan-picture.ts). Reads only; the
+// module checks the event of the call itself, it needs its title and its festival.
+const ownEventCheck = { prepare: async (input: JsonObject) => input };
+add("cai.plan.11.export", "export", { method: "GET", service: "event", path: by("/events/", "event_id", "/map-plans"), ...ownEventCheck, run: (i, c, ctx) => planExport(i, c, ctx) });
+add("cai.plan.12.illustrate", "illustrate", { method: "GET", service: "event", path: by("/public/map-plans/", "plan_id", "/map"), ...ownEventCheck, run: (i, c, ctx) => planIllustrate(i, c, ctx) });
+add("cai.plan.13.compose", "compose", { method: "GET", service: "event", path: by("/public/map-plans/", "plan_id", "/map"), ...ownEventCheck, run: (i, c, ctx) => planCompose(i, c, ctx) });
 
 // 3D model of a main plan (contract event-lageplan-3d v1 § 2, § 6).
 const model3d = "cai.plan.14.model" as const;

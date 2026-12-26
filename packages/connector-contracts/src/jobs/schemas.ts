@@ -3,7 +3,7 @@ import { z } from "zod";
 const uuid = z.string().uuid();
 const instant = z.string().datetime({ offset: true });
 const toolName = z.string().trim().min(1).max(200).regex(/^[a-z0-9_.:-]+$/u);
-const connectorErrorCode = z.enum([
+const jobErrorCode = z.enum([
   "CONFIG_INVALID",
   "AUTH_REQUIRED",
   "AUTH_TEMPORARILY_UNAVAILABLE",
@@ -21,6 +21,8 @@ const connectorErrorCode = z.enum([
   "UPSTREAM_TIMEOUT",
   "UPSTREAM_UNAVAILABLE",
   "NOT_FOUND",
+  // A write that was sent and never answered (types.ts JobErrorCode).
+  "OUTCOME_UNKNOWN",
 ]);
 
 export const JOB_STATE_SCHEMA = z.enum([
@@ -91,6 +93,20 @@ export const FEED_IMAGE_JOB_RESULT_SCHEMA = z.object({
   size_bytes: z.number().int().positive().max(10_485_760),
 }).strict();
 
+/**
+ * Title picture or flyer of an event (cai.event.22 asset_upload); at most 10 MB. attached: the event links the new file;
+ * other_files: older files of the same type it still links. Both null when the links could not be read.
+ */
+export const EVENT_ASSET_JOB_RESULT_SCHEMA = z.object({
+  kind: z.literal("event_asset"),
+  event_id: uuid,
+  asset_type: z.enum(["FLYER", "TITLE_PICTURE"]),
+  file_id: uuid,
+  size_bytes: z.number().int().positive().max(10_485_760),
+  attached: z.boolean().nullable(),
+  other_files: z.number().int().nonnegative().nullable(),
+}).strict();
+
 export const ASYNC_JOB_RESULT_SCHEMA = z.discriminatedUnion("kind", [
   DATASHARE_FILE_JOB_RESULT_SCHEMA,
   CLUB_FONT_JOB_RESULT_SCHEMA,
@@ -98,6 +114,7 @@ export const ASYNC_JOB_RESULT_SCHEMA = z.discriminatedUnion("kind", [
   FINANCE_RECEIPT_JOB_RESULT_SCHEMA,
   FINANCE_RECEIPT_FILE_JOB_RESULT_SCHEMA,
   FEED_IMAGE_JOB_RESULT_SCHEMA,
+  EVENT_ASSET_JOB_RESULT_SCHEMA,
 ]);
 
 export const ASYNC_JOB_HANDLE_SCHEMA = z.object({
@@ -114,7 +131,7 @@ export const ASYNC_JOB_HANDLE_SCHEMA = z.object({
   result_file_id: uuid.nullable(),
   // Records stored before this field existed parse with result = null.
   result: ASYNC_JOB_RESULT_SCHEMA.nullable().default(null),
-  error_code: connectorErrorCode.nullable(),
+  error_code: jobErrorCode.nullable(),
 }).strict();
 
 export const JOB_STATUS_INPUT_SCHEMA = z.object({ club_id: uuid, job_id: uuid }).strict();

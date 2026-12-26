@@ -3,7 +3,7 @@ import type { ComvenioApiClient } from "@comvenio/comvenio-client";
 import {
   ASYNC_JOB_RESULT_SCHEMA,
   type AsyncJobResult,
-  type ConnectorErrorCode,
+  type JobErrorCode,
   type JsonValue,
   type RequestContext,
 } from "@comvenio/connector-contracts";
@@ -42,7 +42,7 @@ export interface DomainJobProcessorDependencies {
   fetch?: FetchLike;
   now?: () => Date;
   /** Receives only the error class name and the connector code, never the error itself. */
-  on_failure?: (event: { job_id: string; action_id: string | null; reason: string; code: ConnectorErrorCode | null }) => void;
+  on_failure?: (event: { job_id: string; action_id: string | null; reason: string; code: JobErrorCode | null }) => void;
 }
 
 function sameBinding(record: InternalJobRecord, envelope: Awaited<ReturnType<JobInputStore["get"]>>, toolName: (actionId: string) => string): boolean {
@@ -81,7 +81,7 @@ export class DomainJobProcessor implements JobProcessorPort {
     const jobId = record.handle.job_id;
     const envelope = await this.dependencies.inputs.get(jobId);
     const actionId = envelope?.action_id ?? null;
-    const fail = async (reason: string, code: ConnectorErrorCode | null = null): Promise<never> => {
+    const fail = async (reason: string, code: JobErrorCode | null = null): Promise<never> => {
       await this.dependencies.inputs.delete(jobId).catch(() => undefined);
       this.dependencies.on_failure?.({ job_id: jobId, action_id: actionId, reason, code });
       throw new UnrecoverableError(jobFailureMessage(code));

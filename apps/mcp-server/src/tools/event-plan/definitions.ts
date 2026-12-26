@@ -216,7 +216,7 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
     write("dienstnummer", "PATCH", "/events/contacts/{contact_id}", "critical_write")] }),
   "cai.event.15.resource_list_add_set_remove_link_show_link_update_link_delete_usage_u": action({
     action_id: "cai.event.15.resource_list_add_set_remove_link_show_link_update_link_delete_usage_u", domain: "event", source_action: "resource list|add|set|remove|link-show|link-update|link-delete|usage|usage-batch", operations: [
-      read("list", "/events/{event_id}/resources"), write("add", "POST", "/events/{event_id}/resources"), write("set", "PUT", "/events/{event_id}/resources"),
+      read("list", "/events/{event_id}/resources"), write("add", "POST", "/events/{event_id}/resources"), write("set", "PUT", "/events/{event_id}/resources", "critical_write"),
       write("remove", "DELETE", "/events/{event_id}/resources", "critical_write"), read("link_show", "/event-resource-links/{link_id}"),
       write("link_update", "PATCH", "/event-resource-links/{link_id}"), write("link_delete", "DELETE", "/event-resource-links/{link_id}", "critical_write"),
       read("usage", "/events/resource-usage/"), op({ name: "usage_batch", risk: "read", routes: [route("POST", "event", "/events/resource-usage/batch", "read")] }),
@@ -252,7 +252,10 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
     ],
   }),
   "cai.event.20.registration_list_add_stats_show_update_adjust_delete_aggregate": action({ action_id: "cai.event.20.registration_list_add_stats_show_update_adjust_delete_aggregate", domain: "event", source_action: "registration list|add|stats|show|update|adjust|delete|aggregate", operations: [read("list", "/events/{event_id}/attendee-registrations"), write("add", "POST", "/events/{event_id}/attendee-registrations"), read("stats", "/events/{event_id}/attendee-stats"), read("show", "/event-attendee-registrations/{registration_id}"), write("update", "PATCH", "/event-attendee-registrations/{registration_id}"), write("adjust", "PATCH", "/event-attendee-registrations/{registration_id}/admin-adjust", "critical_write"), write("delete", "DELETE", "/event-attendee-registrations/{registration_id}", "critical_write"), read("aggregate", "/club-event-invitations/{invitation_id}/aggregate")] }),
-  "cai.event.22.design_theme_and_asset_workflows": action({ action_id: "cai.event.22.design_theme_and_asset_workflows", domain: "event", source_action: "design theme and asset workflows", operations: [read("theme_show", "/events/{event_id}/design/theme"), write("theme_set", "PUT", "/events/{event_id}/design/theme"), write("theme_delete", "DELETE", "/events/{event_id}/design/theme", "critical_write"), read("asset_list", "/events/{event_id}/design/assets"), op({ name: "asset_upload", scopes: ["files.write", "event.write"], permissions: policy(["manage_events"]), risk: "critical_write", job: true, routes: [route("POST", "event", "/events/{event_id}/design/assets/upload")] }), write("asset_delete", "DELETE", "/events/{event_id}/design/assets/{asset_id}", "critical_write")] }),
+  "cai.event.22.design_theme_and_asset_workflows": action({ action_id: "cai.event.22.design_theme_and_asset_workflows", domain: "event", source_action: "design theme and asset workflows", operations: [read("theme_show", "/events/{event_id}/design/theme"), write("theme_set", "PUT", "/events/{event_id}/design/theme"), write("theme_delete", "DELETE", "/events/{event_id}/design/theme", "critical_write"), read("asset_list", "/events/{event_id}/design/assets"), op({ name: "asset_upload", scopes: ["event.write", "files.import", "files.write"], risk: "reversible_write", effect: "comvenio_public", job: true, routes: [
+    // The design studio's route: it replaces the asset of the same type. The links are read back, see event-asset-upload-executor.ts.
+    route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("POST", "event", "/events/{event_id}/design/assets/upload"), route("GET", "event", "/events/{event_id}/attachments"),
+  ] }), write("asset_delete", "DELETE", "/events/{event_id}/design/assets/{asset_id}", "critical_write")] }),
   // Texts of the event page (contract event-copy v1 § 5): keys lists the directory of showable copy
   // keys of the CLI's own copy (no request); list reads the stored values with showable / visible
   // (manage_events, like set); set is checked against the copy before anything is sent; reset
@@ -602,8 +605,15 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
   ] }),
   "cai.plan.09.guest_list_add_update_delete": action({ action_id: "cai.plan.09.guest_list_add_update_delete", domain: "plan", source_action: "guest list|add|update|delete", operations: [read("list", "/events/{event_id}/guests"), write("add", "POST", "/events/{event_id}/guests"), write("update", "PATCH", "/events/guests/{guest_id}"), write("delete", "DELETE", "/events/guests/{guest_id}", "critical_write")] }),
   "cai.plan.10.detail": action({ action_id: "cai.plan.10.detail", domain: "plan", source_action: "detail", operations: [write("create", "POST", "/events/map-zones/{zone_id}/detail-plan")] }),
-  "cai.plan.11.export": action({ action_id: "cai.plan.11.export", domain: "plan", source_action: "export", operations: [op({ name: "export", scopes: ["files.export", "event.read"], permissions: policy(["view_events"]), risk: "critical_write", job: true, routes: [route("GET", "event", "/events/{event_id}/map-plans", "preflight")] })] }),
-  "cai.plan.12.illustrate": action({ action_id: "cai.plan.12.illustrate", domain: "plan", source_action: "illustrate", operations: [op({ name: "illustrate", scopes: ["files.export", "event.read"], permissions: policy(["view_events"]), risk: "critical_write", job: true, effect: "third_party", routes: [route("GET", "event", "/events/{event_id}/map-plans", "preflight")] })] }),
+  // The plan as a picture. The connector makes no picture: it checks club and event and names the export page of the web
+  // app, which the CLI renders on the user's computer. Everything about the plan is read from the public plan answer, so
+  // internal zones and markers stay out for every role (plan-picture.ts). Nothing is written, no AI runs in Comvenio.
+  "cai.plan.11.export": action({ action_id: "cai.plan.11.export", domain: "plan", source_action: "export", operations: [
+    op({ name: "export", scopes: ["files.export", "event.read"], routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", "/events/{event_id}/map-plans"), route("GET", "event", "/public/map-plans/{plan_id}/map"), route("GET", "club", "/public/clubs/{club_id}/profile")] }),
+  ] }),
+  "cai.plan.12.illustrate": action({ action_id: "cai.plan.12.illustrate", domain: "plan", source_action: "illustrate", operations: [
+    op({ name: "illustrate", scopes: ["files.export", "event.read"], routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", "/public/map-plans/{plan_id}/map")] }),
+  ] }),
   // 3D model of a main plan (contract event-lageplan-3d v1 § 2, § 6). The service answers the
   // model only with manage_events, also on show. set and remove change the public event page.
   // Released on DEV only: DEVELOPMENT_RELEASED_ACTION_IDS in domain-runtime.ts.
@@ -655,7 +665,9 @@ export const K8_ACTION_DEFINITIONS: Readonly<Record<K8ActionId, K8ActionDefiniti
     op({ name: "show", permissions: policy(["manage_events"]), routes: [...planPreflight, route("GET", "event", "/events/map-plans/{plan_id}/surfaces"), route("GET", "event", "/events/{event_id}/sponsor-links", "preflight"), route("GET", "event", "/events/{event_id}/children", "preflight")] }),
     op({ name: "set", risk: "critical_write", effect: "comvenio_public", routes: [...planPreflight, route("PUT", "event", "/events/map-plans/{plan_id}/surfaces")] }),
   ] }),
-  "cai.plan.13.compose": action({ action_id: "cai.plan.13.compose", domain: "plan", source_action: "compose", operations: [op({ name: "compose", scopes: ["files.write", "event.write"], permissions: policy(["manage_events"]), risk: "critical_write", job: true, routes: [route("GET", "event", "/events/map-plans/{plan_id}/map", "preflight")] })] }),
+  "cai.plan.13.compose": action({ action_id: "cai.plan.13.compose", domain: "plan", source_action: "compose", operations: [
+    op({ name: "compose", scopes: ["files.export", "event.read"], routes: [route("GET", "event", EVENT_CLUB_PREFLIGHT, "preflight"), route("GET", "event", "/public/map-plans/{plan_id}/map")] }),
+  ] }),
 });
 
 export function validateK8Definitions(): void {

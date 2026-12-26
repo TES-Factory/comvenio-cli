@@ -286,10 +286,10 @@ describe("requestBytes keeps the service's reason like request (BUG b8327c6d)", 
   });
 });
 
-// Review 1edc32a6, findings 4 and 6: a 405 or 415 is a refusal of the request, not an outage —
+// Review 1edc32a6, findings 4 and 6: a 405, 413 or 415 is a refusal of the request, not an outage —
 // for a write it shows that nothing was written; and the download path keeps `redirect`.
 describe("unambiguous refusals and the redirect option", () => {
-  for (const status of [405, 415]) {
+  for (const status of [405, 413, 415]) {
     test(`${status} is a refusal (VALIDATION_FAILED), on the JSON and the download path`, async () => {
       const client = createComvenioApiClient(
         { gatewayBaseUrl: "https://apidev.comvenio.app" },

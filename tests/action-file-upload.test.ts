@@ -379,6 +379,26 @@ describe("action call cai.data.06.upload --file: flow", () => {
     expect(rendered.detail).toContain("cai.club.03.settings");
   });
 
+  test("job failed: an event asset with an unknown outcome is looked up, not sent again", async () => {
+    for (const code of ["OUTCOME_UNKNOWN", "UPSTREAM_UNAVAILABLE"]) {
+      const path = localFile("titel.png", "png");
+      const { client } = fakeClient({ jobStatus: [job("failed", { error_code: code })] });
+      const error = await runFileUpload({
+        path,
+        action_id: "cai.event.22.design_theme_and_asset_workflows",
+        input: { operation: "asset_upload", event_id: JOB_ID, asset_type: "TITLE_PICTURE" },
+      }, {
+        client,
+        granted_scopes: ["event.write", ...ALL_SCOPES],
+        fetch: fakePut().fetchImpl,
+        sleep: recordingSleep().sleep,
+      }).catch((caught: unknown) => caught);
+      const rendered = toPublicError(error, { lang: "de" });
+      expect(rendered.code).toBe(code);
+      expect(rendered.detail).toContain("asset_list");
+    }
+  });
+
   test("job failed: a code without its own sentence keeps the plain detail", async () => {
     const path = localFile("Sicht2.woff2", "wOF2");
     const { client } = fakeClient({ jobStatus: [job("failed", { error_code: "TENANT_MISMATCH" })] });

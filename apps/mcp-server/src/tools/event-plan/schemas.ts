@@ -295,7 +295,9 @@ const programData = z.object({
 export const PLACE_TEXT_NOTICE = "Dieser Text ist öffentlich sichtbar. Keine Privatadresse und keine Namen von Personen ohne deren Einwilligung.";
 // Field names of the event-service (EventContactCreate/Update); club_id comes from OAuth.
 const contactData = z.object({ name: shortText, role: z.string().max(180).nullable().optional(), email: email.nullable().optional(), phone: z.string().max(100).nullable().optional(), notes: text.nullable().optional(), member_id: uuid.nullable().optional(), priority: z.enum(["normal", "important", "emergency"]).optional(), sort_order: z.number().int().optional(), visibility: z.enum(["public", "members", "admin"]).optional() }).strict();
-const resourceTarget = z.object({ target_type: z.string().min(1).max(80), target_id: uuid, quantity: z.number().min(0).max(1_000_000).optional(), notes: text.nullable().optional() }).strict();
+/** What a place booking stores (EventResourceTargetIn of the event-service): no quantity and no notes. */
+const placeKind = z.enum(["object", "room", "building"]);
+const resourceTarget = z.object({ target_type: placeKind, target_id: uuid, event_area_id: uuid.optional() }).strict();
 // EventAttachmentType and the length of the title as in the event-service. Whether guests see a file is
 // decided by the file itself (visibility at the upload), so there is no is_public here.
 const attachmentType = z.enum(["content", "counter", "protocol", "tournament", "title_picture", "flyer", "news", "menu", "shoppinglist", "canva_embed"]);
@@ -2291,6 +2293,14 @@ const overviewTag = uuid.optional().describe("Festtag (Kennung des Festtags dies
 /** Image types and size the content-service takes for a guest-feed image (event_feed.py, image_safety.py). */
 export const FEED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"] as const;
 export const FEED_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
+/**
+ * Title picture and flyer of an event (cai.event.22 asset_upload), as the design studio of the web app takes them:
+ * images, a flyer also as PDF. The service would take 200 MB; a picture every visitor loads stays under 10 MB.
+ */
+export const EVENT_ASSET_TYPES = ["FLYER", "TITLE_PICTURE"] as const;
+const EVENT_ASSET_FILE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif", "application/pdf"] as const;
+export type EventAssetFileType = (typeof EVENT_ASSET_FILE_TYPES)[number];
+export const EVENT_ASSET_MAX_BYTES = 10 * 1024 * 1024;
 const feedPostIn = z.object({
   body: z.string().trim().max(FEED_BODY_MAX).optional(),
   image_file_id: uuid.optional().describe("Nur ein Bild aus dem Gäste-Feed-Upload genau dieses Events, höchstens 60 Minuten vor dem Beitrag hochgeladen; eine andere Datei des Vereins lehnt der Dienst ab."),
@@ -2477,6 +2487,43 @@ const deleteReport = z.object({
 }).strict();
 const eventDeleteOutput = z.object({ bericht: deleteReport, zusammenfassung: z.string().max(10_000) }).strict();
 
+// The site plan as a picture (plan-picture.ts): the hide settings are those of the export in the web app.
+const planPictureParts = {
+  hide_zone_ids: z.array(uuid).max(500).default([]).describe("Bereiche des Plans, die im Bild fehlen sollen."),
+  hide_marker_ids: z.array(uuid).max(500).default([]).describe("Marker, die im Bild fehlen sollen."),
+  hide_tables: z.boolean().default(false).describe("Die Tische weglassen."),
+};
+const planPictureFormat = z.enum(["png", "pdf", "both"]).default("png");
+const planAerialImage = z.boolean().default(false).describe("true lädt das Luftbild von Esri als Hintergrund: Esri erfährt dabei die IP-Adresse dieses Rechners und den Kartenausschnitt. Ohne Angabe bleibt der Hintergrund leer.");
+const planPictureHead = { id: uuid, name: z.string().nullable(), crs_mode: z.enum(["geo", "image"]) };
+const planFrame = z.object({ crs: z.enum(["geo", "image"]), min_x: z.number(), min_y: z.number(), max_x: z.number(), max_y: z.number() }).strict();
+const planPagePath = z.string().regex(/^\/club\/[^/?#]+\/event\/[^/?#]+\/gelaendeplan\/export\?/u);
+const planLabelsOut = z.array(z.object({ text: z.string(), kind: z.enum(["zone", "marker"]), x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).strict());
+const planExportOut = z.object({
+  event_id: uuid, format: z.enum(["png", "pdf", "both"]), aerial_image: z.boolean(),
+  head: z.object({ event_title: z.string().nullable(), club: z.object({ name: z.string().nullable(), logo_url: z.string().nullable() }).strict() }).strict(),
+  plans: z.array(z.object({ ...planPictureHead, frame: planFrame.nullable(), page_path: planPagePath }).strict()),
+  // Plans without a picture: guests cannot open them, or the call had its number of plans already.
+  skipped: z.array(z.object({ id: uuid, name: z.string().nullable(), cause: z.enum(["not_public", "over_limit"]) }).strict()),
+}).strict();
+const planIllustrateOut = z.object({
+  event_id: uuid,
+  plan: z.object({ ...planPictureHead, real_width_m: z.number().nullable(), real_height_m: z.number().nullable() }).strict(),
+  zones: z.array(z.object({ id: uuid, name: z.string().nullable(), shape_type: z.enum(["polygon", "polyline"]), length_m: z.number().nullable(), width_m: z.number().nullable() }).strict()),
+  markers: z.array(z.object({ id: uuid, label: z.string().nullable(), marker_type: z.string().nullable() }).strict()),
+  table_count: z.number().int().nonnegative(),
+  frame: planFrame,
+  labels: planLabelsOut, prompt: z.string(), page_path: planPagePath, aerial_image: z.boolean(),
+  next_step: z.object({
+    action_id: z.literal("cai.plan.13.compose"),
+    input: z.object({ event_id: uuid, plan_id: uuid, hide_zone_ids: z.array(uuid).optional(), hide_marker_ids: z.array(uuid).optional(), hide_tables: z.literal(true).optional() }).strict(),
+  }).strict(),
+  notice: z.string(),
+}).strict();
+const planComposeOut = z.object({
+  event_id: uuid, plan: z.object(planPictureHead).strict(), labels: planLabelsOut, draw_lines: z.boolean(), format: z.enum(["png", "pdf", "both"]),
+}).strict();
+
 export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContract>> = Object.freeze({
   "cai.event.01.list": contract(plain({ range: localRange, view: z.string().max(80).optional(), complexity: z.enum(["simple", "multi_day"]).optional(), limit: z.number().int().min(1).max(200).default(50), cursor: z.string().max(500).optional() })),
   "cai.event.02.show": contract(plain({ event_id: uuid })),
@@ -2527,9 +2574,9 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     }
   })]), output, { dienstnummer: dienstnummerSaved }),
   "cai.event.15.resource_list_add_set_remove_link_show_link_update_link_delete_usage_u": contract(union([
-    branch("list", { event_id: uuid }), branch("add", { event_id: uuid, resource: resourceTarget }), branch("set", { event_id: uuid, resources: z.array(resourceTarget).max(500) }), branch("remove", { event_id: uuid, target_type: z.string().max(80), target_id: uuid }, true),
-    branch("link_show", { link_id: uuid }), branch("link_update", { link_id: uuid, changes: resourceTarget.partial().strict() }), branch("link_delete", { link_id: uuid }, true),
-    branch("usage", { target_type: z.string().max(80), target_id: uuid, range: localRange, status: z.string().max(80).optional() }), branch("usage_batch", { targets: z.array(resourceTarget.pick({ target_type: true, target_id: true })).min(1).max(200), range: localRange }),
+    branch("list", { event_id: uuid }), branch("add", { event_id: uuid, resource: resourceTarget }), branch("set", { event_id: uuid, resources: z.array(resourceTarget).max(500) }, true), branch("remove", { event_id: uuid, target_type: placeKind, target_id: uuid }, true),
+    branch("link_show", { link_id: uuid }), branch("link_update", { link_id: uuid, changes: resourceTarget.omit({ event_area_id: true }).partial().strict().refine((value) => Object.keys(value).length > 0, "Mindestens eine Änderung angeben.") }), branch("link_delete", { link_id: uuid }, true),
+    branch("usage", { target_type: placeKind, target_id: uuid, range: localRange, status: z.string().max(80).optional() }), branch("usage_batch", { targets: z.array(resourceTarget.pick({ target_type: true, target_id: true })).min(1).max(200), range: localRange }),
   ])),
   "cai.event.16.attachment_list_show_add_update_delete": contract(union([branch("list", { event_id: uuid, attachment_type: z.string().max(80).optional() }), branch("show", { attachment_id: uuid }), branch("add", { event_id: uuid, attachment: attachmentData }), branch("update", { attachment_id: uuid, changes: changesOf(attachmentText) }), branch("delete", { attachment_id: uuid }, true)])),
   "cai.event.17.tag_category_and_assignment_workflows": contract(union([
@@ -2546,7 +2593,11 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
     branch("club_list", { event_id: uuid }), branch("club_attending", { event_id: uuid }), branch("club_incoming", {}), branch("club_accepted", { range: localRange.optional() }), branch("club_show", { invitation_id: uuid }), branch("club_add", { event_id: uuid, invited_club_id: uuid, invitation_type: z.enum(["public", "private"]), message: text.nullable().optional() }), branch("club_external", { event_id: uuid, external_email: email, external_club_name: shortText, external_contact_name: z.string().max(300).nullable().optional(), message: text.nullable().optional() }, true), branch("club_self_join", { event_id: uuid }, true), branch("club_update", { invitation_id: uuid, invitation_type: z.enum(["public", "private"]).optional(), message: text.nullable().optional() }), branch("club_respond", { invitation_id: uuid, status: z.enum(["accepted", "declined"]), message: text.nullable().optional() }, true), branch("club_delete", { invitation_id: uuid }, true),
   ])),
   "cai.event.20.registration_list_add_stats_show_update_adjust_delete_aggregate": contract(union([branch("list", { event_id: uuid }), branch("add", { event_id: uuid, registration: registrationData }), branch("stats", { event_id: uuid }), branch("show", { registration_id: uuid }), branch("update", { registration_id: uuid, changes: registrationChanges }), branch("adjust", { registration_id: uuid, participant_count: z.number().int().min(0).max(10_000), reason: text }, true), branch("delete", { registration_id: uuid }, true), branch("aggregate", { invitation_id: uuid })])),
-  "cai.event.22.design_theme_and_asset_workflows": contract(union([branch("theme_show", { event_id: uuid }), branch("theme_set", { event_id: uuid, theme: themeData }), branch("theme_delete", { event_id: uuid }, true), branch("asset_list", { event_id: uuid }), branch("asset_upload", { event_id: uuid, file_id: uuid, asset_type: z.enum(["FLYER", "TITLE_PICTURE"]) }, true), branch("asset_delete", { event_id: uuid, asset_id: uuid }, true)])),
+  "cai.event.22.design_theme_and_asset_workflows": contract(union([branch("theme_show", { event_id: uuid }), branch("theme_set", { event_id: uuid, theme: themeData }), branch("theme_delete", { event_id: uuid }, true), branch("asset_list", { event_id: uuid }), branch("asset_upload", {
+    event_id: uuid, asset_type: z.enum(EVENT_ASSET_TYPES).describe("TITLE_PICTURE: das Titelbild der Eventseite; FLYER: der Flyer. Die neue Datei ersetzt die bisherige dieser Art."),
+    // The CLI fills these four from --file.
+    source_file_id: uuid, filename: z.string().trim().min(1).max(255), content_type: z.enum(EVENT_ASSET_FILE_TYPES), expected_size: z.number().int().min(1).max(EVENT_ASSET_MAX_BYTES),
+  }).refine((value) => value.content_type !== "application/pdf" || value.asset_type === "FLYER", { message: "Ein PDF geht nur als FLYER; das Titelbild ist ein Bild (JPEG, PNG, WebP oder GIF).", path: ["content_type"] }), branch("asset_delete", { event_id: uuid, asset_id: uuid }, true)])),
   // event-copy v1 § 5: keys (the directory, filters ort and herkunft), list (the stored values), set
   // (values: strings, 1-100 keys; checked against the copy before sending), reset (keys: 1-100 names of
   // up to 10 000 characters, also empty or with "/", or key as before; exactly one of both).
@@ -2938,9 +2989,19 @@ export const K8_ACTION_SCHEMAS: Readonly<Record<K8ActionId, K8ActionSchemaContra
   "cai.plan.08.marker_create_update_delete": contract(union([branch("create", { marker: markerData }), branch("update", { marker_id: uuid, changes: markerChanges }), branch("delete", { marker_id: uuid }, true)])),
   "cai.plan.09.guest_list_add_update_delete": contract(union([branch("list", { event_id: uuid }), branch("add", { event_id: uuid, guest: guestData }), branch("update", { guest_id: uuid, changes: guestData.partial().strict() }), branch("delete", { guest_id: uuid }, true)])),
   "cai.plan.10.detail": contract(plain({ zone_id: uuid, detail_plan: planData.omit({ plan_type: true, sort_order: true, bounds_radius_m: true, inherit_to_days: true }).partial({ name: true }).strict() })),
-  "cai.plan.11.export": contract(plain({ event_id: uuid, plan_id: uuid.optional(), format: z.enum(["png", "pdf", "both"]).default("png"), hide_zone_ids: z.array(uuid).max(500).default([]), hide_marker_ids: z.array(uuid).max(500).default([]), hide_tables: z.boolean().default(false), hide_labels: z.boolean().default(false) })),
-  "cai.plan.12.illustrate": contract(plain({ event_id: uuid, plan_id: uuid.optional(), style: z.string().max(2_000).optional(), output_format: z.enum(["png", "pdf"]).default("png") })),
-  "cai.plan.13.compose": contract(plain({ event_id: uuid, plan_id: uuid, illustration_file_id: uuid, draw_lines: z.boolean().default(true), output_format: z.enum(["png", "pdf"]).default("png") })),
+  "cai.plan.11.export": contract(plain({
+    event_id: uuid, plan_id: uuid.optional().describe("Nur dieser Lageplan; ohne Angabe jeder Lageplan des Events, den Gäste sehen."), ...planPictureParts,
+    hide_labels: z.boolean().default(false).describe("Die Namen der Bereiche und Tische weglassen."),
+    aerial_image: planAerialImage, format: planPictureFormat,
+  }), planExportOut),
+  "cai.plan.12.illustrate": contract(plain({
+    event_id: uuid, plan_id: uuid, style: z.string().trim().min(1).max(500).optional().describe("Der gewünschte Stil in eigenen Worten, etwa „Wasserfarben, herbstlich“."), ...planPictureParts,
+    aerial_image: planAerialImage,
+  }), planIllustrateOut),
+  "cai.plan.13.compose": contract(plain({
+    event_id: uuid, plan_id: uuid, ...planPictureParts,
+    draw_lines: z.boolean().default(true).describe("Unter jeder Beschriftung eine Linie zum Ort auf dem Plan."), format: planPictureFormat,
+  }), planComposeOut),
   "cai.plan.14.model": contract(union([
     branch("show", { plan_id: uuid }),
     branch("set", { plan_id: uuid, model: plan3dModel, origin_unchanged: z.literal(true).optional().describe("Bestätigung (lageplan-3d v3 § 6.5): Das neue Modell hat denselben Ursprung und dieselbe Nordrichtung wie das bisherige. Verlangt, solange eine Umgebung gesetzt ist; sonst die Umgebung neu setzen.") }, true),
